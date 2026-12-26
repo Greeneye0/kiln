@@ -64,12 +64,48 @@ struct Pixels {
         return width && height && width <= SIZE_MAX / 4 / height && rgba.size() == size_t(width) * height * 4;
     }
 };
+struct Pose {
+    Word state{}, graph{};
+    uint64_t frame{}, time{};
+    uint32_t session{}, width{}, height{};
+    Projection camera{};
+    Matrix transform{};
+    float exposure{};
+    Image selected{};
+    bool follows(const Pose& p) const {
+        if (!p.frame || p.frame+1 != frame || !session || p.session!=session || p.graph!=graph ||
+            p.state!=state || p.width!=width || p.height!=height || time<p.time || time-p.time>=200) return false;
+        // A change in the lens, a teleport or a sharp turn also breaks history.
+        const auto& old=p.camera;
+        for (unsigned i : {0u,5u,10u,11u,14u,15u})
+            if (camera.projection.v[i]!=old.projection.v[i]) return false;
+        double step{};
+        for (unsigned i=0;i<3;++i) {
+            double delta{};
+            for (unsigned j=0;j<3;++j) {
+                const auto axis=i*4+j;
+                if (std::abs(camera.view.v[axis]-old.view.v[axis])>.5f) return false;
+                delta += double(camera.view.v[axis])*camera.view.v[12+j] -
+                         double(old.view.v[axis])*old.view.v[12+j];
+            }
+            step+=delta*delta;
+        }
+        return step<64;
+    }
+};
+// Mutated only inside the single render recorder, never by the publishing thread.
+struct History { Pose current{}, previous{}; };
 struct Model {
     Matrix transform{Matrix::identity()};
     std::vector<Vertex> vertices;
     std::vector<uint32_t> indices;
     std::shared_ptr<const Pixels> pixels;
     std::shared_ptr<const uint64_t> picture;
+    std::shared_ptr<const uint64_t> watch;
+    uint32_t stage{}, depth{};
+    bool motion{};
+    std::shared_ptr<History> history;
+    std::shared_ptr<uint64_t> consumed;
     bool valid() const {
         if (!transform.valid() || vertices.empty() || indices.empty() || indices.size() % 3 ||
             indices.size() > UINT32_MAX || indices.size() > SIZE_MAX / sizeof(Vertex) ||
@@ -93,6 +129,8 @@ struct Draw {
     mutable uint64_t frame{};
     mutable const char* detail{"Waiting for a primary scene."};
     mutable uint32_t effective{};
+    mutable uint32_t depth{};
+    mutable bool half{}, motion{};
     mutable uint32_t warned{};
     bool publish(uint64_t number, uint32_t stage, const char* why, uint32_t cause = 0) const {
         std::lock_guard lock(status);
@@ -152,7 +190,8 @@ public:
             if (old) for (const auto& d : *old) d->live = false;
         }
     }
-    uint64_t submit(uint64_t owner, std::shared_ptr<const Model> model, int32_t priority, uint64_t id = 0) {
+    uint64_t submit(uint64_t owner, std::shared_ptr<const Model> model, int32_t priority, uint64_t id = 0,
+                    uint64_t expected = 0) {
         if (!owner || !model || !model->valid()) return 0;
         for (;;) {
             auto prev = snapshot();
@@ -161,7 +200,8 @@ public:
             uint64_t key = id;
             if (id) {
                 auto it = by_id(*next, owner, id);
-                if (it == next->end() || (*it)->revision == UINT64_MAX) return 0;
+                if (it == next->end() || !(*it)->live || (*it)->revision == UINT64_MAX ||
+                    (expected && (*it)->revision != expected)) return 0;
                 old = *it;
                 next->erase(it);
             } else {
@@ -200,7 +240,8 @@ public:
     }
 };
 
-enum class Reason { ready, dead, input, device, target, space, pipeline, image, upload, binding, command, pass };
+enum class Reason { ready, dead, input, device, target, space, pipeline, image, upload, binding, command, pass,
+                    depth, projection, exposure, viewport, motion, history, half };
 inline const char* text(Reason why) {
     switch (why) {
     case Reason::ready: return "";
@@ -215,6 +256,13 @@ inline const char* text(Reason why) {
     case Reason::binding: return "The game could not bind the texture for this frame.";
     case Reason::command: return "Waiting for enough contiguous space for the full draw.";
     case Reason::pass: return "The game could not start the colour pass.";
+    case Reason::depth: return "Current depth is missing, incompatible or aliases another attachment.";
+    case Reason::projection: return "Expected a finite reverse-Z perspective and matching camera jitter.";
+    case Reason::exposure: return "Waiting for valid exposure from this view.";
+    case Reason::viewport: return "The active viewport and colour dimensions differ.";
+    case Reason::motion: return "The motion attachment is missing, incompatible or aliases a sampled image.";
+    case Reason::history: return "No continuous previous pose less than 200 ms old.";
+    case Reason::half: return "The downsampled depth was unavailable before the second effects pass.";
     }
     return "Unknown drawing error.";
 }
@@ -273,6 +321,7 @@ struct Block {
                Word(end) - Word(write) >= bytes && count <= UINT64_MAX - 5;
     }
 };
+enum class Pass { colour, test, write, motion };
 struct Target {
     Word graphics{}, backend{}, graph{};
     uint64_t number{}, completed{};
@@ -280,6 +329,12 @@ struct Target {
     uint32_t width{}, height{}, samples{}, format{};
     bool writable{};
     Projection camera{};
+    Pass pass{};
+    Image depth{};
+    float exposure{1};
+    Projection previous{};
+    Matrix before{Matrix::identity()};
+    bool samples_depth() const { return pass == Pass::test || pass == Pass::motion; }
 };
 struct Objects {
     Word bindings{}, layout{}, vertices{}, pipeline{};
@@ -287,6 +342,7 @@ struct Objects {
     Word graphics{}, backend{}, graph{};
     uint32_t format{};
     uint64_t key{}, revision{}, last{};
+    Pass pass{};
 };
 
 // A new set of owned resources is built before replacing the old one. Vertex layouts
@@ -327,6 +383,14 @@ inline Pipeline description(const Objects& o, const Program& program) {
     std::memcpy(d.data + 122, over, sizeof over);
     d.put<176>(uint32_t{0xff00}); d.put<180>(uint32_t{7});
     d.put<184>(uint32_t{0x070000ff}); d.put<188>(uint32_t{0x01000000}); d.put<192>(uint32_t{0x00070000});
+    if (o.pass == Pass::write) {
+        std::memset(d.data + 120, 0, 56);
+        d.put<176>(uint32_t{0xff00} | o.format);
+        d.put<192>(uint32_t{0x01060000}); // reverse-Z, greater or equal, depth writes
+    } else if (o.pass == Pass::motion) {
+        std::memset(d.data + 122, 0, sizeof over);
+        d.data[121] = 3;
+    }
     const char* names[]{"main","tcs_main","tes_main","ms_main","main"};
     for (unsigned i=0; i<5; ++i) {
         const size_t n = std::strlen(names[i]);
@@ -343,8 +407,9 @@ Reason create(Graphics& g, const Draw& draw, const Target& t, const Program& pro
     // Their descriptors change per draw. All draws using the stock program can share
     // one layout and pipeline for this backend, graph and colour format.
     if (!draw.model->picture) { o.key = draw.id; o.revision = draw.revision; }
-    constexpr Entry entries[]{{0,3,2}}; // samplerless sampled image, addressed in integer texels
-    o.bindings = g.bindings(std::span{entries});
+    o.pass = t.pass;
+    constexpr Entry entries[]{{0,3,2},{0,3,2}}; // one samplerless image per binding, in slot order
+    o.bindings = g.bindings(std::span{entries}.first(t.samples_depth() ? 2 : 1));
     if (!o.bindings) return Reason::pipeline;
     Layout layout{};
     layout.put<0>(o.bindings);
@@ -400,14 +465,17 @@ public:
         if (!draw.model || !draw.model->valid()) return Reason::input;
         if (!t.graphics || !t.backend || !t.graph || !t.number || t.completed >= t.number || !g.current(t))
             return Reason::device;
+        const bool format = t.pass == Pass::write ? t.format == 126 || t.format == 124 :
+                            t.pass == Pass::motion ? t.format == 78 : t.format == 97;
         if (t.graph != t.colour.graph || !t.colour || !t.writable || !t.width || !t.height ||
-            t.samples != 1 || t.format != 97) return Reason::target;
+            t.samples != 1 || !format) return Reason::target;
+        if (t.samples_depth() && (!t.depth || t.depth.graph != t.graph || t.depth == t.colour)) return Reason::depth;
         const auto& model = *draw.model;
         if (!t.camera.view.valid() || !t.camera.projection.valid()) return Reason::target;
         const uint64_t bytes = model.indices.size() * sizeof(Vertex);
         auto it = std::find_if(resources.begin(), resources.end(), [&](const Objects& o) {
             const bool match = model.picture ? !o.key : (o.key == draw.id && o.revision == draw.revision);
-            return match && same(t,o) && o.format == t.format;
+            return match && same(t,o) && o.format == t.format && o.pass == t.pass;
         });
         constexpr uint64_t room = sizeof(Packet) + 8;
         const bool make = it == resources.end();
@@ -416,8 +484,18 @@ public:
         std::vector<Vertex> projected;
         try { projected.resize(model.vertices.size()); }
         catch (...) { return Reason::space; }
-        for (size_t i = 0; i < projected.size(); ++i)
-            if (!t.camera.project(model.transform, model.vertices[i], projected[i])) return Reason::input;
+        for (size_t i = 0; i < projected.size(); ++i) {
+            auto& v = projected[i];
+            if (!t.camera.project(model.transform, model.vertices[i], v)) return Reason::input;
+            if (t.pass == Pass::motion) {
+                Vertex old{};
+                if (!t.previous.project(t.before, model.vertices[i], old)) return Reason::history;
+                for (unsigned j = 0; j < 2; ++j)
+                    v.tint[j] = old.clip[j] + (t.camera.projection.v[8+j] - t.previous.projection.v[8+j]) * old.clip[3];
+                v.tint[2] = old.clip[3];
+            } else for (unsigned j = 0; j < 3; ++j) v.tint[j] *= t.exposure;
+            for (float c : v.tint) if (!std::isfinite(c)) return Reason::input;
+        }
         if (make) {
             try { resources.emplace_back(); }
             catch (...) { return Reason::space; }
@@ -432,7 +510,7 @@ public:
         auto& o = *it;
         if (!g.current(t)) return Reason::device;
         const Image picture = g.sample(o.image);
-        if (!picture || picture.graph != t.graph || picture == t.colour) return Reason::target;
+        if (!picture || picture.graph != t.graph || picture == t.colour || picture == t.depth) return Reason::target;
         if (g.stride(o.vertices) != sizeof(Vertex)) return Reason::pipeline;
         const auto available = g.space();
         if (!available.room(bytes, 1)) return Reason::space;
@@ -459,6 +537,7 @@ public:
         if (!draw.live) return Reason::dead;
         o.last = std::max(o.last, t.number);
         if (!g.declare(picture)) return Reason::binding;
+        if (t.samples_depth() && !g.declare(t.depth)) return Reason::binding;
         if (!g.begin(t.colour)) return Reason::pass;
         struct End { Graphics& g; ~End() { g.end(); } } end{g};
         if (!g.flush()) return Reason::pass;

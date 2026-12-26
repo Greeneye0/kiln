@@ -829,8 +829,11 @@ typedef struct KilnRenderStages {
 typedef struct KilnRenderMeshVertex {
     float position[3], uv[2], tint[4];
 } KilnRenderMeshVertex;
+#define KILN_MESH_DEPTH_OFF   0u
+#define KILN_MESH_DEPTH_TEST  1u
+#define KILN_MESH_DEPTH_WRITE 2u
 typedef struct KilnRenderMesh {
-    uint32_t size, stage;       /* KILN_RENDER_AFTER_SCENE */
+    uint32_t size, stage;       /* one stage, or zero for earliest compatible pre-AA placement */
     int32_t priority;          /* smaller first, then creation order */
     uint32_t png;              /* 0 for tightly packed RGBA8 sRGB or white, 1 for PNG */
     float transform[16];       /* row vector, translation in elements 12 through 14 */
@@ -840,11 +843,16 @@ typedef struct KilnRenderMesh {
     const uint8_t* picture;    /* null with zero dimensions and bytes for white */
     size_t bytes;
     uint32_t width, height;    /* dimensions for pixels, zero for PNG */
+    uint32_t depth, motion;    /* KILN_MESH_DEPTH_*, request motion for opaque coverage */
+    uint32_t move, cut;        /* move only replaces the transform, cut discards the previous pose */
 } KilnRenderMesh;
 typedef struct KilnRenderMeshState {
     uint32_t size, requested, effective, drawn;
     uint64_t generation, frame;
     char detail[128];          /* empty on success */
+    uint32_t depth, effective_depth, half_depth, motion;
+    int32_t priority;
+    uint32_t motion_requested;
 } KilnRenderMeshState;
 
 typedef struct KilnRenderApi {
@@ -1103,7 +1111,7 @@ static_assert(offsetof(KilnRenderApi, texture_set_pixels) == 456 && offsetof(Kil
               "the pixel upload (1.0, #440) is appended at 456 (480 bytes)");
 static_assert(sizeof(KilnRenderProbe) == 168 && offsetof(KilnRenderApi, surface_probe) == 480 && offsetof(KilnRenderApi, stages_watch) == 496,
               "surface depth readings (1.0) are appended at 480");
-static_assert(sizeof(KilnRenderMesh) == 128 && sizeof(KilnRenderMeshState) == 160 && sizeof(KilnRenderMeshVertex) == 36 &&
+static_assert(sizeof(KilnRenderMesh) == 144 && sizeof(KilnRenderMeshState) == 184 && sizeof(KilnRenderMeshVertex) == 36 &&
               offsetof(KilnRenderApi, mesh_draw) == 512 && offsetof(KilnRenderApi, mesh_read) == 520);
 static_assert(sizeof(KilnRenderStages) == 160 && offsetof(KilnRenderApi, stages_read) == 504 && sizeof(KilnRenderApi) == 528,
               "world frame watches follow the surface probes");

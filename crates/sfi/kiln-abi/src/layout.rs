@@ -8402,7 +8402,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderMeshVertex, position) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderMeshVertex, uv) == 12);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderMeshVertex, tint) == 20);
-    assert!(core::mem::size_of::<crate::services::kiln_render::KilnRenderMesh>() == 128);
+    assert!(core::mem::size_of::<crate::services::kiln_render::KilnRenderMesh>() == 144);
     assert!(core::mem::align_of::<crate::services::kiln_render::KilnRenderMesh>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderMesh, size) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderMesh, stage) == 4);
@@ -8417,7 +8417,11 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderMesh, bytes) == 112);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderMesh, width) == 120);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderMesh, height) == 124);
-    assert!(core::mem::size_of::<crate::services::kiln_render::KilnRenderMeshState>() == 160);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderMesh, depth) == 128);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderMesh, motion) == 132);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderMesh, r#move) == 136);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderMesh, cut) == 140);
+    assert!(core::mem::size_of::<crate::services::kiln_render::KilnRenderMeshState>() == 184);
     assert!(core::mem::align_of::<crate::services::kiln_render::KilnRenderMeshState>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderMeshState, size) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderMeshState, requested) == 4);
@@ -8426,6 +8430,12 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderMeshState, generation) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderMeshState, frame) == 24);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderMeshState, detail) == 32);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderMeshState, depth) == 160);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderMeshState, effective_depth) == 164);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderMeshState, half_depth) == 168);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderMeshState, motion) == 172);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderMeshState, priority) == 176);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderMeshState, motion_requested) == 180);
     assert!(core::mem::size_of::<crate::services::kiln_render::KilnRenderApi>() == 528);
     assert!(core::mem::align_of::<crate::services::kiln_render::KilnRenderApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderApi, header) == 0);

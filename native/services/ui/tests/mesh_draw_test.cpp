@@ -17,6 +17,9 @@ struct Mem {
     Word ptr() { return Word(data); }
 };
 Mem scope, graph, container, writer, backend, graphics, methods, camera, texture, picture, vertices, heap, ring, memory;
+Mem inputs, z[2], small, vectors;
+unsigned depth_slot{};
+std::string passes;
 alignas(8) uint8_t bytes[512];
 Block chunk;
 int calls{}, links{}, watches{}, pools{}, draws{}, ended{}, released{}, checks{}, messages{}, borrows{};
@@ -37,7 +40,9 @@ KilnResult field(KilnStr key,int64_t* out) {
         {"upscale/client.chunk.write",8},{"upscale/client.chunk.end",16},{"upscale/client.chunk.count",24},
         {"preview/texture.width",4},{"preview/texture.height",8},{"preview/texture.type",12},{"preview/texture.format",13},
         {"preview/texture.layers",14},{"preview/texture.mips",16},{"preview/texture.samples",17},{"preview/texture.usage",18},
-        {"preview/texture.image",24},{"mesh/vertices.stride",34}
+        {"preview/texture.image",24},{"mesh/vertices.stride",34},
+        {"mesh/state.depth_index",160},{"mesh/state.viewport",168},{"mesh/state.half",184},
+        {"upscale/client.in.render",112},{"mesh/input.exposure",160},{"mesh/input.motion",48}
     };
     for (const auto& [name,v] : table) if (n == name) { *out=v; return KILN_OK; }
     return KILN_ERR_NOT_FOUND;
@@ -49,10 +54,15 @@ KilnResult dispatch(KilnOwner owner,uint32_t id,KilnCallFrame* f) {
     auto second = read_arg<Word,1>(f);
     Word ret{};
     switch (id) {
+    case game::meshDepth::kStableId:
+        assert(second==camera.ptr());
+        *reinterpret_cast<Image*>(first)={graph.ptr(),4+depth_slot};
+        ret=first; break;
     case game::resolveHandle::kStableId: {
         const auto& h = *reinterpret_cast<const Image*>(first);
         assert(h.graph == graph.ptr());
-        ret = h.id == 2 || feedback ? texture.ptr() : picture.ptr();
+        ret = h.id == 2 || feedback ? texture.ptr() : h.id==4 || h.id==5 ? z[h.id-4].ptr() :
+              h.id==6 ? small.ptr() : h.id==7 ? vectors.ptr() : picture.ptr();
         break;
     }
     case game::bindingLayoutCreate::kStableId: assert(first == graphics.ptr()); ret=100; break;
@@ -68,13 +78,21 @@ KilnResult dispatch(KilnOwner owner,uint32_t id,KilnCallFrame* f) {
     case game::descriptorSet::kStableId: {
         assert(first == graph.ptr() && second == 42);
         const auto* set = read_arg<const Word*,2>(f);
-        assert(set[0]==3 && set[1]==100 && set[2] && set[3]==1);
+        assert(set[0]==3 && set[1]==100 && set[2] && (set[3]==1 || set[3]==2));
         const auto* binding = reinterpret_cast<const Word*>(set[2]);
         assert(binding[0]==3 && binding[1]==graph.ptr() && binding[2]>2 && binding[3]==7);
+        if (set[3]==2) assert(binding[5]==3 && binding[6]==graph.ptr() &&
+                             binding[7]==4+depth_slot && binding[8]==7);
         ret=104; break;
     }
     case game::passDeclareUse::kStableId: assert(first==scope.ptr()); break;
-    case game::passBegin::kStableId: assert(first==scope.ptr()); ++draws; break;
+    case game::passBegin::kStableId:
+        assert(first==scope.ptr()); ++draws;
+        passes+=reinterpret_cast<Image*>(second)->id==7 ? 'M' : 'C'; break;
+    case game::depthPassBegin::kStableId:
+        assert(first==scope.ptr()); ++draws;
+        assert(reinterpret_cast<Image*>(second)->id==6 || reinterpret_cast<Image*>(second)->id==4+depth_slot);
+        passes+=reinterpret_cast<Image*>(second)->id==6 ? 'H' : 'Z'; break;
     case game::passFlushBarriers::kStableId: assert(draws == ended+1); break;
     case game::passEnd::kStableId: assert(draws == ++ended); break;
     case game::bindingLayoutRelease::kStableId:
@@ -105,6 +123,11 @@ void run() {
     f.kind=kui::stages::Kind::primary; f.graph=graph.ptr(); f.device=graphics.ptr(); f.state=camera.ptr();
     f.number=20; f.completed=18;
     kui::stages::Stage s{};
+    for (unsigned bit = 1; bit <= KILN_RENDER_BEFORE_AA; bit <<= 1) {
+        s.bit = bit;
+        visit(f,s);
+    }
+    assert(!calls && !watches && !checks && !links && !borrows && !pools);
     s.scope=scope.data; s.bit=KILN_RENDER_AFTER_SCENE; s.colour={graph.ptr(),2};
     visit(f,s);
     assert(!room_for_picture(graph.ptr(),heap.ptr(),4));
@@ -118,6 +141,15 @@ void run() {
     deny=true;
     assert(submit(11,0,&d,&a)==KILN_ERR_UNAVAILABLE && !pools && !links && !watches);
     deny=false;
+    d.stage=KILN_RENDER_BEFORE_AA;
+    assert(submit(11,0,&d,&a)==KILN_OK && watches && links);
+    retire(11);
+    assert(!watches && !links && !pools);
+    auto after_stop = calls;
+    s.bit=KILN_RENDER_BEFORE_AA;
+    visit(f,s);
+    assert(after_stop==calls && !borrows);
+    d.stage=s.bit=KILN_RENDER_AFTER_SCENE;
     assert(submit(11,0,&d,&a)==KILN_OK && a);
     assert(submit(22,0,&d,&b)==KILN_OK && b!=a);
     assert(watches==1 && links==1 && pools==2);
@@ -159,7 +191,7 @@ void run() {
     retire(11);
     assert(read(11,a,&status)==KILN_ERR_NOT_FOUND);
     ++f.number; visit(f,s); assert(draws==3 && ended==3 && !released);
-    assert(read(22,b,nullptr)==KILN_OK && watches==1 && links==1 && !pools);
+    assert(read(22,b,nullptr)==KILN_OK && !watches && links==1 && !pools);
     Word owner=graph.ptr();
     KilnGameFuncCall c{}; KilnCallFrame frame{};
     gf::detail::write_arg<0>(&frame,&owner); c.frame=&frame;
@@ -170,9 +202,9 @@ void run() {
     ++f.number; chunk={nullptr,bytes,bytes+sizeof bytes,0};
     assert(submit(11,0,&d,&a)==KILN_OK);
     visit(f,s); assert(draws==4 && ended==4);
-    assert(read(11,a,nullptr)==KILN_OK && watches==1 && links==1 && !pools);
+    assert(read(11,a,nullptr)==KILN_OK && !watches && links==1 && !pools);
     kui::mesh::pictures_pumped(graph.ptr(),f.number-1);
-    assert(released==3 && links && watches);
+    assert(released==3 && links && !watches);
     kui::mesh::pictures_pumped(graph.ptr(),f.number);
     assert(released==6 && !links && !watches);
     // Retired during the first allocation, before a single visit. A failed allocation
@@ -180,13 +212,88 @@ void run() {
     assert(submit(11,0,&d,&a)==KILN_OK);
     assert(room_for_picture(graph.ptr(),heap.ptr(),4));
     retire(11);
-    assert(links && watches && !pools);
+    assert(links && !watches && !pools);
     pictures_pumped(graph.ptr(),f.number);
     assert(!links && !watches && !room_for_picture(graph.ptr(),heap.ptr(),4));
+    for (auto* t : {&z[0],&z[1],&small,&vectors}) {
+        *t=texture;
+        t->put(13,uint8_t{126}); t->put(18,uint8_t{20}); t->put(24,t->ptr());
+    }
+    small.put(4,640); small.put(8,360);
+    vectors.put(13,uint8_t{78}); vectors.put(18,uint8_t{8});
+    Matrix proj{};
+    proj.v[0]=proj.v[5]=proj.v[11]=1; proj.v[14]=.01f; proj.v[8]=.0002f;
+    camera.put(80,proj); camera.put(168,1280); camera.put(172,720);
+    camera.put(184,Image{graph.ptr(),6});
+    inputs.put(48,Image{graph.ptr(),7}); inputs.put(112,1280); inputs.put(116,720); inputs.put(160,1.f);
+    f.session=1;
+    Pose last{1,2,3,1000,4,1280,720}, current=last;
+    current.frame++; current.time=1199; assert(current.follows(last));
+    current.time=1200; assert(!current.follows(last));
+    current.time=1199; current.width++; assert(!current.follows(last));
+    current.width--; current.camera.view.v[12]=10; assert(!current.follows(last));
+    auto step=[&] {
+        ++f.number; f.completed=f.number-2; depth_slot^=1; camera.put(160,depth_slot); f.water_returned=false;
+        chunk={nullptr,bytes,bytes+sizeof bytes,0}; passes.clear();
+    };
+    using kui::stages::Place;
+    auto stage=[&](uint32_t bit, Place place=Place::record) {
+        s.description=inputs.data; s.bit=bit; s.place=place; visit(f,s);
+        assert(read(11,a,&status)==KILN_OK && draws==ended);
+    };
+    auto aa=[&]{ stage(KILN_RENDER_BEFORE_AA); };
+    d.stage=KILN_RENDER_BEFORE_AA; d.depth=KILN_MESH_DEPTH_WRITE; d.motion=1;
+    assert(submit(11,0,&d,&a)==KILN_OK);
+    step(); stage(KILN_RENDER_BEFORE_GLOW,Place::glow); assert(passes.empty()); aa(); aa();
+    assert(passes=="CZ" && status.drawn && status.effective_depth==2 && !status.motion && *status.detail);
+    step(); aa(); aa(); assert(passes=="CZM" && status.motion);
+    d.move=1; d.transform[12]=1;
+    assert(submit(11,a,&d,&next)==KILN_OK && next==a && pools==1);
+    aa(); assert(passes=="CZM");
+    step(); aa(); assert(passes=="CZM");
+    d.cut=1; assert(submit(11,a,&d,&next)==KILN_OK);
+    step(); aa(); assert(passes=="CZ" && !status.motion);
+    d.move=d.cut=0;
+    step(); vectors.put(13,uint8_t{97}); aa(); assert(passes=="CZ" && !status.motion && *status.detail);
+    vectors.put(13,uint8_t{78});
+    step(); z[depth_slot].put(4,640); aa(); assert(!status.drawn && passes.empty()); z[depth_slot].put(4,1280);
+    step(); z[depth_slot].put(24,texture.ptr()); aa(); assert(!status.drawn && passes.empty());
+    z[depth_slot].put(24,z[depth_slot].ptr());
+    step(); inputs.put(160,0.f); aa(); assert(passes.empty()); inputs.put(160,1.f);
+    step(); inputs.put(112,640); aa(); assert(passes.empty()); inputs.put(112,1280);
+    step(); camera.put(160,2u); aa(); assert(passes.empty());
+    step(); proj.v[10]=.1f; camera.put(80,proj); aa(); assert(passes.empty());
+    proj.v[10]=0; camera.put(80,proj);
+    step(); aa(); assert(passes=="CZ");
+    d.stage=0; assert(submit(11,a,&d,&next)==KILN_OK);
+    step(); stage(KILN_RENDER_BEFORE_WATER,Place::water); assert(passes=="CZ");
+    f.water_returned=true;
+    stage(KILN_RENDER_BEFORE_EFFECTS,Place::effects1); stage(KILN_RENDER_BEFORE_EFFECTS,Place::effects2);
+    stage(KILN_RENDER_BEFORE_GLOW,Place::glow); aa();
+    assert(passes=="CZH" && status.half_depth && status.effective==KILN_RENDER_BEFORE_WATER);
+    step(); stage(KILN_RENDER_BEFORE_GLOW,Place::glow); aa();
+    assert(passes=="CZM" && status.effective==KILN_RENDER_BEFORE_GLOW);
+    step(); stage(KILN_RENDER_BEFORE_EFFECTS,Place::effects1);
+    stage(KILN_RENDER_BEFORE_EFFECTS,Place::effects2); aa();
+    assert(passes=="CZM" && !status.half_depth && *status.detail);  // no downsample
+    step(); stage(KILN_RENDER_BEFORE_EFFECTS,Place::effects1);
+    f.water_returned=true;
+    small.put(8,359); stage(KILN_RENDER_BEFORE_EFFECTS,Place::effects2); aa();
+    assert(passes=="CZM" && !status.half_depth && *status.detail);
+    step(); stage(KILN_RENDER_BEFORE_GLOW,Place::glow);
+    depth_slot^=1; camera.put(160,depth_slot); aa();
+    assert(passes=="CZ" && !status.motion && *status.detail);  // changed after blending
+    step(); aa(); assert(passes=="CZM" && status.effective==KILN_RENDER_BEFORE_AA);
+    d.depth=KILN_MESH_DEPTH_TEST; d.motion=0; d.stage=KILN_RENDER_BEFORE_AA;
+    assert(submit(11,a,&d,&next)==KILN_OK);
+    step(); aa(); assert(passes=="C" && status.effective_depth==1);
+    d.depth=0; assert(submit(11,a,&d,&next)==KILN_OK);
+    step(); camera.put(160,2u); aa(); assert(passes=="C" && !status.effective_depth);
+    retire(11); closing(&c,cookie); assert(!links && !watches && !pools);
     shutdown();
     assert(submit(11,0,&d,&next)==KILN_ERR_REVOKED);
     gf::bind(nullptr);
-    std::puts("mesh draw: zero idle work, GF arguments, aliases, 4 draws, shared pipeline, graph close and menu drain passed");
+    std::puts("mesh draw: zero idle work, graph close, menu drain, alternating depth, strict and Auto, motion and half passed");
 }
 }
 namespace kui {
@@ -197,7 +304,7 @@ bool image_decode_png(const void*,size_t,std::vector<uint8_t>*,uint32_t*,uint32_
 namespace stages {
 KilnResult KILN_CALL watch(KilnOwner,uint32_t,KilnHandle* h){ ++watches; *h=1; return KILN_OK; }
 KilnResult KILN_CALL read(KilnOwner,KilnHandle,KilnRenderStages* s) {
-    if (!s) --watches; else s->supported=s->available=KILN_RENDER_AFTER_SCENE;
+    if (!s) --watches; else s->supported=s->available=all;
     return KILN_OK;
 }
 }

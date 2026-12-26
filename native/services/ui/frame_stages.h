@@ -33,7 +33,7 @@ struct Frame {
     uintptr_t state{}, graph{}, device{};
     uint64_t epoch{}, number{}, completed{}, through{};
     uint32_t session{}, wanted{}, seen{}, failed{}, reason{};
-    bool visiting{};
+    bool visiting{}, water_returned{};
 };
 struct Stage {
     uint32_t bit{};

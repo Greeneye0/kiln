@@ -5,14 +5,15 @@
 #include "native_images.h"
 #include "render_texture_core.h"
 #include "shaders/mesh_spv.h"
+#include <chrono>
 
 namespace kui::mesh {
 namespace {
 namespace gf = kiln::gate::functions;
-struct Links {
-    KilnHandle watch{};
-    gf::Subscription closing;
-    ~Links() { if (watch) stages::read(g_owner,watch,nullptr); }
+struct Links { gf::Subscription closing; };
+struct Watch {
+    KilnHandle id{};
+    ~Watch() { if (id) stages::read(g_owner,id,nullptr); }
 };
 struct Picture {
     KilnOwner owner{};
@@ -21,6 +22,10 @@ struct Picture {
     ~Picture() { if (pool) native_images::picture_release(owner,pool); }
 };
 Fields fields;
+EarlyFields early;
+std::once_flag check_early;
+bool has_early{};
+std::weak_ptr<Watch> watchers[stages::all+1];
 std::once_flag check;
 std::atomic<bool> available{};
 std::atomic<bool> stopped{}, failed{};
@@ -66,11 +71,24 @@ std::shared_ptr<Links> demand() {
     }
     auto fresh = std::make_shared<Links>();
     fresh->closing = game::graphClose::before<&close_graph>(g_owner);
-    if (!fresh->closing || stages::watch(g_owner,KILN_RENDER_AFTER_SCENE,&fresh->watch) != KILN_OK) return {};
+    if (!fresh->closing) return {};
     std::lock_guard lock(links_mu);
     if (auto p = current_links.lock()) return p;
     current_links = fresh;
     return fresh;
+}
+
+std::shared_ptr<const uint64_t> stage_watch(uint32_t mask) {
+    {
+        std::lock_guard lock(links_mu);
+        if (auto p=watchers[mask].lock()) return {p,&p->id};
+    }
+    auto fresh=std::make_shared<Watch>();
+    if (stages::watch(g_owner,mask,&fresh->id)!=KILN_OK) return {};
+    std::lock_guard lock(links_mu);
+    if (auto p=watchers[mask].lock()) return {p,&p->id};
+    watchers[mask]=fresh;
+    return {fresh,&fresh->id};
 }
 
 KilnResult make_picture(KilnOwner owner, const KilnRenderMesh& d, Model& model) {
@@ -100,9 +118,9 @@ KilnResult make_picture(KilnOwner owner, const KilnRenderMesh& d, Model& model) 
     model.picture = {picture, &picture->pool};
     return KILN_OK;
 }
-void publish(const Draw& d, uint64_t frame, Reason why) {
+void publish(const Draw& d, uint64_t frame, Reason why, uint32_t effective=0) {
     const auto detail = text(why);
-    if (d.publish(frame,why == Reason::ready ? KILN_RENDER_AFTER_SCENE : 0,detail,
+    if (d.publish(frame,why == Reason::ready ? effective : 0,detail,
                   why == Reason::ready ? 0 : 1u << unsigned(why)))
         logf(KILN_LOG_WARN,"render: mesh %llu skipped (%s)",static_cast<unsigned long long>(d.id),detail);
 }
@@ -111,15 +129,35 @@ void publish(const Draw& d, uint64_t frame, Reason why) {
 KilnResult KILN_CALL submit(KilnOwner owner, KilnHandle id, const KilnRenderMesh* d, KilnHandle* out) {
     if (!out) return KILN_ERR_INVALID_ARGUMENT;
     *out = 0;
-    if (!owner || !d || d->size < sizeof *d || !d->vertices || !d->indices || !d->vertex_count ||
-        !d->index_count || d->index_count % 3 || d->stage != KILN_RENDER_AFTER_SCENE) return KILN_ERR_INVALID_ARGUMENT;
+    if (!owner || !d || d->size < sizeof *d || d->move>1 || d->cut>1 ||
+        (!d->move && (!d->vertices || !d->indices || !d->vertex_count || !d->index_count ||
+         d->index_count % 3 || (d->stage & (d->stage-1)) || d->stage>KILN_RENDER_AFTER_SCENE ||
+         d->depth>KILN_MESH_DEPTH_WRITE || d->motion>1 || (d->motion && !d->depth) ||
+         (d->stage==KILN_RENDER_AFTER_SCENE && d->depth)))) return KILN_ERR_INVALID_ARGUMENT;
     if (stopped || owner_gone(owner)) return KILN_ERR_REVOKED;
-    if (id && !queue.find(owner,id)) return KILN_ERR_NOT_FOUND;
+    auto old=queue.find(owner,id);
+    if ((id || d->move) && !old) return KILN_ERR_NOT_FOUND;
     const auto request = epoch.load();
     try {
         std::call_once(check,[]{ available = fields.resolve(); });
         if (!available || failed) return KILN_ERR_UNAVAILABLE;
+        if (d->move) {
+            auto moved=std::make_shared<Model>(*old->model);
+            std::memcpy(moved->transform.v,d->transform,sizeof d->transform);
+            if (!moved->transform.valid()) return KILN_ERR_INVALID_ARGUMENT;
+            if (d->cut) moved->history=std::make_shared<History>();
+            if (stopped || owner_gone(owner) || request!=epoch) return KILN_ERR_REVOKED;
+            *out=queue.submit(owner,moved,old->priority,id,old->revision);
+            return *out ? KILN_OK : KILN_ERR_NOT_FOUND;
+        }
+        if (d->stage!=KILN_RENDER_AFTER_SCENE)
+            std::call_once(check_early,[]{ has_early=early.resolve(); });
         auto model = std::make_shared<Model>();
+        model->stage=d->stage;
+        model->depth=d->depth;
+        model->motion=d->motion;
+        model->history=std::make_shared<History>();
+        model->consumed=old ? old->model->consumed : std::make_shared<uint64_t>(0);
         std::memcpy(model->transform.v,d->transform,sizeof d->transform);
         model->vertices.reserve(d->vertex_count);
         for (uint32_t i = 0; i < d->vertex_count; ++i) {
@@ -132,6 +170,12 @@ KilnResult KILN_CALL submit(KilnOwner owner, KilnHandle id, const KilnRenderMesh
         const auto rc = make_picture(owner,*d,*model);
         if (rc != KILN_OK) return rc;
         if (stopped || request != epoch || owner_gone(owner)) return KILN_ERR_REVOKED;
+        uint32_t mask=d->stage ? d->stage : stages::early;
+        if (mask & stages::early) mask|=KILN_RENDER_BEFORE_AA;
+        if (d->depth==KILN_MESH_DEPTH_WRITE && (mask & (KILN_RENDER_BEFORE_WATER|KILN_RENDER_BEFORE_EFFECTS)))
+            mask|=KILN_RENDER_BEFORE_WATER|KILN_RENDER_BEFORE_EFFECTS;
+        model->watch=stage_watch(mask);
+        if (!model->watch) return KILN_ERR_UNAVAILABLE;
         const auto handle = queue.submit(owner,model,d->priority,id);
         if (!handle) return id ? KILN_ERR_NOT_FOUND : KILN_ERR_INTERNAL;
         if (stopped || request != epoch || owner_gone(owner)) {
@@ -154,30 +198,76 @@ KilnResult KILN_CALL read(KilnOwner owner, KilnHandle id, KilnRenderMeshState* o
         if (!out) return queue.erase(owner,id) ? KILN_OK : KILN_ERR_NOT_FOUND;
         const auto d = queue.find(owner,id);
         if (!d) return KILN_ERR_NOT_FOUND;
-        std::shared_ptr<Links> links;
-        { std::lock_guard lock(links_mu); links = current_links.lock(); }
         KilnRenderStages stage{};
         stage.size = sizeof stage;
-        if (!links || stages::read(g_owner,links->watch,&stage) != KILN_OK) return KILN_ERR_UNAVAILABLE;
+        if (stages::read(g_owner,*d->model->watch,&stage) != KILN_OK) return KILN_ERR_UNAVAILABLE;
         std::lock_guard lock(d->status);
         if (!d->live) return KILN_ERR_NOT_FOUND;
         *out = {};
         out->size = sizeof *out;
         out->generation = d->revision;
-        out->requested = KILN_RENDER_AFTER_SCENE;
+        out->requested = d->model->stage;
+        out->priority = d->priority;
+        out->depth = d->model->depth;
+        out->motion_requested = d->model->motion;
         out->frame = d->frame;
-        const bool missing = !(stage.supported & out->requested) ||
-                             (stage.frame > d->frame && !(stage.available & out->requested));
+        const auto mask=out->requested ? out->requested : stages::early;
+        const bool missing = !(stage.supported & mask) || (stage.frame > d->frame && !(stage.available & mask));
         const char* why = failed ? "A graphics call failed. Restart the client." :
                           missing ? stage.detail : d->detail;
-        if (!failed && !missing) out->effective = d->effective;
+        if (!failed && !missing && d->effective) {
+            out->effective = d->effective;
+            out->effective_depth = d->depth;
+            out->half_depth = d->half;
+            out->motion = d->motion;
+            if (!*why && stage.frame==d->frame && out->motion_requested && !out->motion)
+                why=text(Reason::motion);
+            if (!*why && stage.frame==d->frame && out->effective==KILN_RENDER_BEFORE_WATER &&
+                out->effective_depth==KILN_MESH_DEPTH_WRITE && !out->half_depth) why=text(Reason::half);
+        }
         out->drawn = out->effective != 0;
         std::snprintf(out->detail,sizeof out->detail,"%s",why);
         return KILN_OK;
     } catch (...) { return KILN_ERR_INTERNAL; }
 }
+namespace {
+struct Exposure {
+    uint64_t frame{};
+    uint32_t session{}, width{}, height{};
+    Word state{}, graph{};
+    float value{};
+    float previous(const stages::Frame& f,const Target& t) const {
+        return state==f.state && graph==f.graph && session==f.session && frame+1==f.number &&
+               width==t.width && height==t.height ? value : 0;
+    }
+} exposure;
+void missed(const Draw& d,Reason cause) {
+    bool warn{};
+    {
+        std::lock_guard lock(d.status);
+        const unsigned bit=1u<<unsigned(cause);
+        warn=!(d.warned&bit);
+        d.warned|=bit;
+        if (!*d.detail) d.detail=text(cause);
+    }
+    if (warn) logf(KILN_LOG_WARN,"render: mesh %llu partial (%s)",
+                   static_cast<unsigned long long>(d.id),text(cause));
+}
+Reason emit(Graphics& g,const Draw& d) {
+    std::span<const uint32_t> frag=kFragment;
+    switch (g.target.pass) {
+    case Pass::colour: break;
+    case Pass::test: frag=kTestDepth; break;
+    case Pass::write: frag=kWriteDepth; break;
+    case Pass::motion: frag=kMotion; break;
+    }
+    const auto rc=renderer.recorder.record(g,d,g.target,{kVertex,frag});
+    if (g.broken) stop_graph();
+    return g.broken ? Reason::device : rc;
+}
+}
 void visit(const stages::Frame& f, const stages::Stage& s) {
-    if (s.bit != KILN_RENDER_AFTER_SCENE || stopped || failed) return;
+    if (stopped || failed || !f.number || f.kind!=stages::Kind::primary) return;
     std::shared_ptr<Links> links;
     { std::lock_guard lock(links_mu); links = current_links.lock(); }
     if (!links) return;
@@ -185,29 +275,110 @@ void visit(const stages::Frame& f, const stages::Stage& s) {
     if (!recording.entered) return;
     auto lease = vkwork::gate.enter();
     if (!lease) return;
-    Graphics g{fields};
-    if (!g.prepare(f,s)) {
-        queue.each(f.number,[&](const Draw& d){ publish(d,f.number,Reason::target); });
-        return;
-    }
-    renderer.recorder.collect(g,g.target,[](auto key,auto rev){ return queue.keep(key,rev); });
-    queue.each(f.number,[&](const Draw& d) {
-        if (g.broken || stopped || failed || !d.live || owner_gone(d.owner)) return;
-        {
-            std::lock_guard lock(d.status);
-            if (d.frame == f.number && d.effective) return;
+    const bool aa=s.bit==KILN_RENDER_BEFORE_AA;
+    const bool second=s.place==stages::Place::effects2;
+    const bool late=s.bit==KILN_RENDER_AFTER_SCENE;
+    bool needed=false, test=false;
+    queue.each(f.number,[&](const Draw& d){
+        const Model& m=*d.model;
+        if (!(m.stage==s.bit || (!m.stage && !late) || (aa && m.stage!=KILN_RENDER_AFTER_SCENE) ||
+              (second && m.depth==KILN_MESH_DEPTH_WRITE && m.stage==KILN_RENDER_BEFORE_WATER))) return;
+        needed=true;
+        test|=m.depth!=0;
+    });
+    if (!needed) return;
+    Graphics base{fields};
+    auto why=base.prepare(f,s) ? Reason::ready : Reason::target;
+    if (why==Reason::ready) {
+        renderer.recorder.collect(base,base.target,[](auto key,auto rev){ return queue.keep(key,rev); });
+        if (!late) {
+            why=has_early ? base.early(early,f,s,exposure.previous(f,base.target)) : Reason::depth;
+            if (aa && why==Reason::ready)
+                exposure={f.number,f.session,base.target.width,base.target.height,f.state,f.graph,base.target.exposure};
+            if (test && why==Reason::ready && !base.select_depth(early,f.state)) base.target.depth={};
         }
-        renderer.drain = links;
+    }
+    const auto now=std::chrono::steady_clock::now().time_since_epoch();
+    const auto ms=uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(now).count());
+    queue.each(f.number,[&](const Draw& d) {
+        if (stopped || failed || !d.live || owner_gone(d.owner)) return;
+        auto& model=*d.model;
+        const bool used=*model.consumed==f.number;
+        const bool colour=!used && (model.stage==s.bit || (!model.stage && !late));
+        bool half=false, motion=false;
+        if (used) {
+            std::lock_guard lock(d.status);
+            if (d.frame!=f.number || !d.effective) return;
+            half=second && !d.half && d.depth==KILN_MESH_DEPTH_WRITE;
+            motion=aa && model.motion && !d.motion;
+        }
+        if (!colour && !half && !motion) return;
+        auto skip=[&](Reason r){ if (colour) publish(d,f.number,r); else missed(d,r); };
+        if (why!=Reason::ready) return skip(why);
+        if (model.depth && !base.target.depth) return skip(Reason::depth);
+        Graphics g=base;
+        renderer.drain=links;
         uint64_t id{};
-        if (!native_images::graph_picture(d.owner,*d.model->picture,f.graph,f.number,id)) {
-            d.publish(f.number,0,"Waiting for the picture upload or free space in the game graph.");
+        if (!native_images::graph_picture(d.owner,*model.picture,f.graph,f.number,id)) {
+            if (colour) d.publish(f.number,0,"Waiting for the picture upload or free space in the game graph.");
+            else missed(d,Reason::image);
             return;
         }
-        if (!g.picture(id)) return publish(d,f.number,Reason::image);
-        const auto result = renderer.recorder.record(g,d,g.target,{kVertex,kFragment});
-        publish(d,f.number,g.broken ? Reason::device : result);
+        if (!g.picture(id)) return skip(Reason::image);
+        auto& history=*model.history;
+        if (!colour) {
+            // A later pass may contribute only to the exact view and depth we blended.
+            const auto& p=history.current;
+            if (p.frame!=f.number || p.selected!=g.target.depth || p.width!=g.target.width ||
+                p.height!=g.target.height || p.graph!=f.graph || p.state!=f.state || p.session!=f.session ||
+                std::memcmp(&p.camera,&g.target.camera,sizeof p.camera)) return missed(d,Reason::depth);
+        }
+        if (colour) {
+            Graphics depth=g;
+            const bool write=model.depth==KILN_MESH_DEPTH_WRITE;
+            if (write && (!game::depthPassBegin::is_resolved() || !depth.depth_target(false,early,f.state)))
+                return skip(Reason::depth);
+            g.target.pass=model.depth ? Pass::test : Pass::colour;
+            const auto rc=emit(g,d);
+            if (rc!=Reason::ready) return skip(rc);
+            *model.consumed=f.number;
+            history.previous=history.current;
+            history.current={f.state,f.graph,f.number,ms,f.session,g.target.width,g.target.height,
+                             g.target.camera,model.transform,g.target.exposure,g.target.depth};
+            publish(d,f.number,Reason::ready,s.bit);
+            {
+                std::lock_guard lock(d.status);
+                d.depth=model.depth ? KILN_MESH_DEPTH_TEST : KILN_MESH_DEPTH_OFF;
+                d.motion=d.half=false;
+            }
+            if (write) {
+                auto result=emit(depth,d);
+                if (result!=Reason::ready) return missed(d,result);
+                std::lock_guard lock(d.status);
+                d.depth=KILN_MESH_DEPTH_WRITE;
+                half=second;
+            }
+            motion=aa && model.motion;
+        }
+        if (half) {
+            if (!f.water_returned || !g.depth_target(true,early,f.state)) return missed(d,Reason::half);
+            const auto rc=emit(g,d);
+            if (rc!=Reason::ready) return missed(d,rc);
+            std::lock_guard lock(d.status);
+            d.half=true;
+        }
+        if (motion) {
+            if (!history.current.follows(history.previous) || ms-history.previous.time>=200)
+                return missed(d,Reason::history);
+            if (!g.motion_target(early,Word(s.description))) return missed(d,Reason::motion);
+            g.target.previous=history.previous.camera;
+            g.target.before=history.previous.transform;
+            const auto rc=emit(g,d);
+            if (rc!=Reason::ready) return missed(d,rc);
+            std::lock_guard lock(d.status);
+            d.motion=true;
+        }
     });
-    if (g.broken) stop_graph();
     renderer.drain_if_done();
 }
 bool room_for_picture(uintptr_t graph, uintptr_t heap, uint64_t bytes) {

@@ -7,11 +7,13 @@
 
 namespace mesh_test {
 template<class Allocate>
-void draw(VkDevice d, VkQueue queue, VkCommandBuffer cb, VkDescriptorPool pool, VkDescriptorSetLayout layout, Allocate allocate) {
+void draw(VkDevice d, VkQueue queue, VkCommandBuffer cb, VkDescriptorPool pool, VkDescriptorSetLayout layout,
+          Allocate allocate, kui::mesh::Pass mode = kui::mesh::Pass::colour) {
     using namespace kui::mesh;
     constexpr uint32_t side = 16;
     const VkExtent2D size{side,side};
-    constexpr VkFormat linear = VK_FORMAT_R16G16B16A16_SFLOAT;
+    const bool motion=mode==Pass::motion, depth=mode==Pass::write, sampled=motion || mode==Pass::test;
+    const VkFormat linear=motion ? VK_FORMAT_R16G16_SNORM : depth ? VK_FORMAT_D32_SFLOAT : VK_FORMAT_R16G16B16A16_SFLOAT;
     VkMemoryRequirements req{};
     const VkImageSubresourceRange one{VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
     struct Picture { VkImage image; VkImageView view; VkDeviceMemory ram; };
@@ -24,11 +26,21 @@ void draw(VkDevice d, VkQueue queue, VkCommandBuffer cb, VkDescriptorPool pool, 
         p.ram = allocate(req,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
         OK(vkBindImageMemory(d,p.image,p.ram,0));
         VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,nullptr,0,p.image,VK_IMAGE_VIEW_TYPE_2D,format,{},one};
+        if (format==VK_FORMAT_D32_SFLOAT) vi.subresourceRange.aspectMask=VK_IMAGE_ASPECT_DEPTH_BIT;
         OK(vkCreateImageView(d,&vi,nullptr,&p.view));
         return p;
     };
-    auto dst = make(linear,side,VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+    auto dst = make(linear,side,(depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT :
+        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)|VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
     auto src = make(VK_FORMAT_R8G8B8A8_UNORM,2,VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+    Picture scene{};
+    if (sampled) {
+        scene=make(VK_FORMAT_R32_SFLOAT,side,VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+        VkDescriptorSetLayoutBinding bindings[]{{0,VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
+                                              {1,VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr}};
+        VkDescriptorSetLayoutCreateInfo l{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,nullptr,0,2,bindings};
+        OK(vkCreateDescriptorSetLayout(d,&l,nullptr,&layout));
+    }
     VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,nullptr,0,4096,
                           VK_BUFFER_USAGE_VERTEX_BUFFER_BIT|VK_BUFFER_USAGE_TRANSFER_DST_BIT};
     VkBuffer buffer{};
@@ -38,8 +50,13 @@ void draw(VkDevice d, VkQueue queue, VkCommandBuffer cb, VkDescriptorPool pool, 
     OK(vkBindBufferMemory(d,buffer,mem,0));
     void* data{};
     OK(vkMapMemory(d,mem,0,4096,0,&data));
-    const Vertex verts[]{{{-1,-1,0,1},{0,0},{1,1,1,0.5f}},{{3,-1,0,1},{2,0},{1,1,1,0.5f}},
+    Vertex verts[]{{{-1,-1,0,1},{0,0},{1,1,1,0.5f}},{{3,-1,0,1},{2,0},{1,1,1,0.5f}},
                          {{-1,3,0,1},{0,2},{1,1,1,0.5f}}};
+    for (auto& v : verts) {
+        v.clip[2]=.5f;
+        if (motion || depth) v.tint[3]=1;
+        if (motion) { v.tint[0]=v.clip[0]+.25f; v.tint[1]=v.clip[1]; }
+    }
     std::memcpy(data,verts,sizeof verts);
     VkDescriptorSetAllocateInfo ai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,nullptr,pool,1,&layout};
     VkDescriptorSet set{};
@@ -47,6 +64,11 @@ void draw(VkDevice d, VkQueue queue, VkCommandBuffer cb, VkDescriptorPool pool, 
     VkDescriptorImageInfo info{VK_NULL_HANDLE,src.view,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
     VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,nullptr,set,0,0,1,VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,&info};
     vkUpdateDescriptorSets(d,1,&write,0,nullptr);
+    if (sampled) {
+        info.imageView=scene.view;
+        write.dstBinding=1;
+        vkUpdateDescriptorSets(d,1,&write,0,nullptr);
+    }
     VkPipelineLayoutCreateInfo li{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,nullptr,0,1,&layout};
     VkPipelineLayout pl{};
     OK(vkCreatePipelineLayout(d,&li,nullptr,&pl));
@@ -57,6 +79,13 @@ void draw(VkDevice d, VkQueue queue, VkCommandBuffer cb, VkDescriptorPool pool, 
     VkSubpassDependency dep{0,VK_SUBPASS_EXTERNAL,VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,
                             VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,VK_ACCESS_TRANSFER_READ_BIT};
     VkRenderPassCreateInfo pi{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO,nullptr,0,1,&color,1,&sub,1,&dep};
+    if (depth) {
+        ref.layout=VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        sub.colorAttachmentCount=0;
+        sub.pDepthStencilAttachment=&ref;
+        dep.srcStageMask=VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT|VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+        dep.srcAccessMask=VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+    }
     VkRenderPass pass{};
     OK(vkCreateRenderPass(d,&pi,nullptr,&pass));
     VkFramebufferCreateInfo fi{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO,nullptr,0,pass,1,&dst.view,side,side,1};
@@ -68,7 +97,11 @@ void draw(VkDevice d, VkQueue queue, VkCommandBuffer cb, VkDescriptorPool pool, 
         OK(vkCreateShaderModule(d,&ci,nullptr,&s.module));
         return s;
     };
-    VkPipelineShaderStageCreateInfo shaders[]{stage(VK_SHADER_STAGE_VERTEX_BIT,kVertex), stage(VK_SHADER_STAGE_FRAGMENT_BIT,kFragment)};
+    std::span<const uint32_t> frag=kFragment;
+    if (motion) frag=kMotion;
+    if (depth) frag=kWriteDepth;
+    if (mode==Pass::test) frag=kTestDepth;
+    VkPipelineShaderStageCreateInfo shaders[]{stage(VK_SHADER_STAGE_VERTEX_BIT,kVertex), stage(VK_SHADER_STAGE_FRAGMENT_BIT,frag)};
     VkVertexInputBindingDescription vb{0,sizeof(Vertex),VK_VERTEX_INPUT_RATE_VERTEX};
     VkVertexInputAttributeDescription a[]{{0,0,VK_FORMAT_R32G32B32A32_SFLOAT,offsetof(Vertex,clip)},
         {1,0,VK_FORMAT_R32G32_SFLOAT,offsetof(Vertex,uv)},{2,0,VK_FORMAT_R32G32B32A32_SFLOAT,offsetof(Vertex,tint)}};
@@ -86,6 +119,14 @@ void draw(VkDevice d, VkQueue queue, VkCommandBuffer cb, VkDescriptorPool pool, 
     VkPipelineColorBlendStateCreateInfo bs{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,nullptr,0,VK_FALSE,{},1,&blend};
     VkGraphicsPipelineCreateInfo pipe{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,nullptr,0,2,shaders,&input,&ia,nullptr,
                                       &vp,&rs,&ms,nullptr,&bs,nullptr,pl,pass};
+    VkPipelineDepthStencilStateCreateInfo ds{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,nullptr,0,
+                                             VK_TRUE,VK_TRUE,VK_COMPARE_OP_GREATER_OR_EQUAL};
+    if (depth) { pipe.pDepthStencilState=&ds; bs.attachmentCount=0; }
+    if (motion) {
+        blend.blendEnable=VK_FALSE;
+        viewport.y=float(side);
+        viewport.height=-float(side);
+    }
     VkPipeline pipeline{};
     OK(vkCreateGraphicsPipelines(d,VK_NULL_HANDLE,1,&pipe,nullptr,&pipeline));
     for (int frame : {0,1}) {
@@ -101,6 +142,18 @@ void draw(VkDevice d, VkQueue queue, VkCommandBuffer cb, VkDescriptorPool pool, 
         vkCmdPipelineBarrier(cb,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,0,0,nullptr,0,nullptr,1,&b);
         VkClearValue bg{};
         bg.color.float32[2]=bg.color.float32[3]=1;
+        if (depth) bg.depthStencil={frame ? .75f : .25f,0};
+        if (sampled) {
+            b.image=scene.image;
+            b.srcAccessMask=0; b.dstAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
+            b.oldLayout=VK_IMAGE_LAYOUT_UNDEFINED; b.newLayout=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+            vkCmdPipelineBarrier(cb,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,0,0,nullptr,0,nullptr,1,&b);
+            VkClearColorValue z{{frame ? .75f : .25f,0,0,0}};
+            vkCmdClearColorImage(cb,scene.image,b.newLayout,&z,1,&one);
+            b.oldLayout=b.newLayout; b.newLayout=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            b.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT; b.dstAccessMask=VK_ACCESS_SHADER_READ_BIT;
+            vkCmdPipelineBarrier(cb,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,0,0,nullptr,0,nullptr,1,&b);
+        }
         VkRenderPassBeginInfo pass_info{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,nullptr,pass,fb,rect,1,&bg};
         vkCmdBeginRenderPass(cb,&pass_info,VK_SUBPASS_CONTENTS_INLINE);
         vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,pipeline);
@@ -110,6 +163,7 @@ void draw(VkDevice d, VkQueue queue, VkCommandBuffer cb, VkDescriptorPool pool, 
         vkCmdDraw(cb,3,1,0,0);
         vkCmdEndRenderPass(cb);
         VkBufferImageCopy copy{256,0,0,{VK_IMAGE_ASPECT_COLOR_BIT,0,0,1},{},{side,side,1}};
+        if (depth) copy.imageSubresource.aspectMask=VK_IMAGE_ASPECT_DEPTH_BIT;
         vkCmdCopyImageToBuffer(cb,dst.image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,buffer,1,&copy);
         OK(vkEndCommandBuffer(cb));
         VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO,nullptr,0,nullptr,nullptr,1,&cb};
@@ -117,7 +171,16 @@ void draw(VkDevice d, VkQueue queue, VkCommandBuffer cb, VkDescriptorPool pool, 
         OK(vkQueueWaitIdle(queue)); // test harness only
         for (unsigned n=0;n<side*side;++n) {
             auto* rgba=static_cast<const uint16_t*>(data)+128+n*4;
-            REQUIRE(rgba[frame] == 0x3800 && rgba[1-frame] == 0 && rgba[2] == 0x3800 && rgba[3] == 0x3c00);
+            if (depth) {
+                REQUIRE(static_cast<const float*>(data)[64+n]==(frame ? .75f : .5f));
+            } else if (motion) {
+                auto* delta=static_cast<const int16_t*>(data)+128+n*2;
+                REQUIRE(delta[0]==(frame ? 0 : 4096) && delta[1]==0);
+            } else if (sampled && frame) {
+                REQUIRE(!rgba[0] && !rgba[1] && rgba[2]==0x3c00 && rgba[3]==0x3c00);
+            } else {
+                REQUIRE(rgba[frame] == 0x3800 && rgba[1-frame] == 0 && rgba[2] == 0x3800 && rgba[3] == 0x3c00);
+            }
         }
     }
     OK(vkResetCommandBuffer(cb,0));
@@ -127,14 +190,18 @@ void draw(VkDevice d, VkQueue queue, VkCommandBuffer cb, VkDescriptorPool pool, 
     vkDestroyRenderPass(d,pass,nullptr);
     vkDestroyPipelineLayout(d,pl,nullptr);
     OK(vkFreeDescriptorSets(d,pool,1,&set));
+    if (sampled) vkDestroyDescriptorSetLayout(d,layout,nullptr);
     vkUnmapMemory(d,mem);
     vkDestroyBuffer(d,buffer,nullptr);
     vkFreeMemory(d,mem,nullptr);
-    for (auto p : {src,dst}) {
+    for (auto p : {src,dst,scene}) {
+        if (!p.image) continue;
         vkDestroyImageView(d,p.view,nullptr);
         vkDestroyImage(d,p.image,nullptr);
         vkFreeMemory(d,p.ram,nullptr);
     }
-    std::puts("mesh_gpu: two RGBA16F blends, replacement and 512 pixel checks passed");
+    std::printf("mesh_gpu: mode %u, 512 pixel checks passed\n",unsigned(mode));
+    if (mode==Pass::colour)
+        for (auto next : {Pass::test,Pass::write,Pass::motion}) draw(d,queue,cb,pool,layout,allocate,next);
 }
 } // namespace mesh_test

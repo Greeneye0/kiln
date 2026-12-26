@@ -127,6 +127,8 @@ void* scene(void* out, void* v, void* c, void* i, void* t) {
         if (!passes[n] || (!water && n == 1)) continue;
         void* obj = n == 5 ? static_cast<void*>(&post) : &state;
         assert(passes[n](&pass, obj, &input) == obj);
+        if (n == 1 && view_kind() == Kind::primary) assert(current->water_returned);
+        if (!water || view_kind() != Kind::primary) assert(!current || !current->water_returned);
     }
     if (aa) aa(&pass, state.data + 64, &inputs);
     return out;

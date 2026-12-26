@@ -178,7 +178,12 @@ void* view(void* result, void* scene, void* context, void* input, void* target) 
 template<Place place> void* before(void* scope, void* object, void* desc) {
     auto original = next<Pass>(place);
     router.stage({masks[unsigned(place)], place, scope, object, desc});
-    return original(scope, object, desc);
+    void* result = original(scope, object, desc);
+    if constexpr (place == Place::water) {
+        if (current && current->kind == Kind::primary && !current->visiting &&
+            (current->seen & KILN_RENDER_BEFORE_WATER)) current->water_returned = true;
+    }
+    return result;
 }
 
 // The outside link brackets the upscaler and the depth consumer regardless of registration

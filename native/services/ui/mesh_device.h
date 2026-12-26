@@ -12,6 +12,23 @@
 
 namespace kui::mesh {
 namespace game = kiln::gate::functions::render;
+struct EarlyFields {
+    uint32_t selector{}, viewport{}, render{}, exposure{}, motion{}, half{};
+    bool resolve() {
+        auto feature = [](const char* k) { return g_api->feature({k,std::strlen(k)}); };
+        auto field = [](const char* k,uint32_t& at) {
+            int64_t v{};
+            if (g_api->constant({k,std::strlen(k)},&v)!=KILN_OK || v<=0 || v>=(1<<20) || v%4) return false;
+            at=uint32_t(v);
+            return true;
+        };
+        if (feature("render.mesh_half")) field("mesh/state.half",half);
+        if (feature("render.mesh_motion")) field("mesh/input.motion",motion);
+        return feature("render.mesh_depth") && game::meshDepth::is_resolved() &&
+               field("mesh/state.depth_index",selector) && field("mesh/state.viewport",viewport) &&
+               field("upscale/client.in.render",render) && field("mesh/input.exposure",exposure);
+    }
+};
 struct Fields {
     UploadFields upload;
     uint32_t device{}, backend{}, heap{}, view{}, projection{}, writer{}, chunk{}, width{}, height{},
@@ -55,7 +72,8 @@ template<class T> bool fetch(Word p, Word offset, T& out) {
 struct Graphics {
     const Fields& l;
     Target target{};
-    Word scope{}, container{}, pool{}, heap{}, target_image{};
+    Word scope{}, container{}, pool{}, heap{}, target_image{}, depth_image{}, picture_image{};
+    uint8_t depth_format{}, depth_usage{};
     Image borrowed{};
     bool broken{};
     bool device(Word graph) {
@@ -67,17 +85,21 @@ struct Graphics {
                fetch(vtbl,8 * sizeof(Word),pipeline) && pipeline &&
                layout == game::meshLayoutCreate::address() && pipeline == game::meshPipelineCreate::address();
     }
-    bool texture(Image h, uint8_t expected, uint8_t required, Word& backing, uint32_t& w, uint32_t& height) {
+    bool texture(Image h, uint8_t expected, uint8_t required, Word& backing, uint32_t& w, uint32_t& height,
+                 uint8_t* format = nullptr, uint8_t* usage = nullptr) {
         if (!h || h.graph != target.graph) return false;
         auto result = game::resolveHandle::call(g_owner,&h);
         if (!result.ok()) return false;
         const Word p = Word(result.value);
         uint16_t layers{};
         uint8_t type{}, samples{}, mips{}, fmt{}, use{};
+        if (!fetch(p,l.format,fmt) || (expected && fmt != expected) ||
+            !fetch(p,l.usage,use) || (use & required) != required) return false;
+        if (format) *format = fmt;
+        if (usage) *usage = use;
         return fetch(p,l.width,w) && w && fetch(p,l.height,height) && height && fetch(p,l.backing,backing) && backing &&
                fetch(p,l.type,type) && type == 1 && fetch(p,l.samples,samples) && samples == 1 &&
-               fetch(p,l.layers,layers) && layers == 1 && fetch(p,l.mips,mips) && mips == 1 &&
-               fetch(p,l.format,fmt) && fmt == expected && fetch(p,l.usage,use) && (use & required) == required;
+               fetch(p,l.layers,layers) && layers == 1 && fetch(p,l.mips,mips) && mips == 1;
     }
     bool prepare(const stages::Frame& f, const stages::Stage& s) {
         scope = Word(s.scope);
@@ -87,7 +109,7 @@ struct Graphics {
         target.samples = 1;
         target.format = 97;
         Word graph{};
-        if (f.kind != stages::Kind::primary || s.bit != KILN_RENDER_AFTER_SCENE ||
+        if (f.kind != stages::Kind::primary || !(s.bit & stages::all) ||
             !device(f.graph) || target.graphics != f.device || !fetch(scope,0,container) ||
             !fetch(container,0,graph) || graph != f.graph || !fetch(container,2*sizeof(Word),pool) || !pool ||
             !fetch(scope,l.heap,heap) || !heap ||
@@ -96,8 +118,65 @@ struct Graphics {
             !target.camera.view.valid() || !target.camera.projection.valid()) return false;
         auto& p = target.camera.projection.v;
         // After AA only. Remove just the temporal sampling offsets of a symmetric view.
-        if (p[11] == 1 && !p[15] && std::abs(p[8]) < .01f && std::abs(p[9]) < .01f) p[8] = p[9] = 0;
+        if (s.bit == KILN_RENDER_AFTER_SCENE && p[11] == 1 && !p[15] && std::abs(p[8]) < .01f &&
+            std::abs(p[9]) < .01f) p[8] = p[9] = 0;
         target.writable = true;
+        return true;
+    }
+    Reason early(const EarlyFields& e, const stages::Frame& f, const stages::Stage& s, float previous) {
+        auto& p = target.camera.projection.v;
+        const auto w = target.width, h = target.height;
+        struct Size { uint32_t x,y; } size{};
+        if (!fetch(f.state,e.viewport,size) || size.x!=w || size.y!=h ||
+            (s.bit==KILN_RENDER_BEFORE_AA && (!fetch(Word(s.description),e.render,size) ||
+             size.x!=w || size.y!=h))) return Reason::viewport;
+        if (p[0]<=0 || p[5]==0 || p[10]>0 || p[11]!=1 || p[14]<=0 || p[15]!=0 ||
+            std::abs(p[8])*w>2.01f || std::abs(p[9])*h>2.01f) return Reason::projection;
+        target.exposure = previous;
+        if (s.bit==KILN_RENDER_BEFORE_AA &&
+            !fetch(Word(s.description),e.exposure,target.exposure)) return Reason::exposure;
+        if (!(target.exposure>0) || !std::isfinite(target.exposure)) return Reason::exposure;
+        return Reason::ready;
+    }
+    bool select_depth(const EarlyFields& e, Word state) {
+        uint32_t i{}, w{}, h{};
+        if (!fetch(state,e.selector,i) || i>1) return false;
+        Image ref{};
+        auto selected=game::meshDepth::call(g_owner,&ref,reinterpret_cast<void*>(state));
+        if (!selected.ok() || selected.value!=&ref || ref==target.colour ||
+            !texture(ref,0,4,depth_image,w,h,&depth_format,&depth_usage) || w!=target.width || h!=target.height ||
+            depth_image==target_image || (depth_format!=124 && depth_format!=126 && depth_format!=100)) return false;
+        target.depth=ref;
+        return true;
+    }
+    bool depth_target(bool half, const EarlyFields& e, Word state) {
+        Image ref=target.depth;
+        uint32_t w{},h{};
+        Word backing{};
+        uint8_t fmt{};
+        if (half && (!e.half || !fetch(state,e.half,ref) || ref==target.depth)) return false;
+        if (ref==target.colour || ref==borrowed || !texture(ref,0,16,backing,w,h,&fmt) ||
+            (fmt!=124 && fmt!=126) || backing==picture_image || backing==target_image ||
+            (half ? backing==depth_image : backing!=depth_image) ||
+            w!=(half ? (target.width+1)/2 : target.width) || h!=(half ? (target.height+1)/2 : target.height))
+            return false;
+        target.colour=ref;
+        target.depth={};
+        target.pass=Pass::write;
+        target.format=fmt;
+        target.width=w; target.height=h;
+        return true;
+    }
+    bool motion_target(const EarlyFields& e, Word input) {
+        Image ref{};
+        uint32_t w{},h{};
+        Word backing{};
+        if (!e.motion || !fetch(input,e.motion,ref) || ref==target.depth || ref==target.colour || ref==borrowed ||
+            !texture(ref,78,8,backing,w,h) || backing==depth_image || backing==target_image || backing==picture_image ||
+            w!=target.width || h!=target.height) return false;
+        target.colour=ref;
+        target.pass=Pass::motion;
+        target.format=78;
         return true;
     }
     bool current(const Target& t) const {
@@ -150,10 +229,10 @@ struct Graphics {
     Image sample(Image) const { return borrowed; }
     void release_image(Image) const {}
     bool picture(uint64_t id) {
-        Word backing{};
         uint32_t w{}, h{};
         borrowed = {target.graph,id};
-        return borrowed != target.colour && texture(borrowed,37,4,backing,w,h) && backing != target_image;
+        return borrowed != target.colour && borrowed != target.depth &&
+               texture(borrowed,37,4,picture_image,w,h) && picture_image != target_image && picture_image != depth_image;
     }
     Range upload(uint64_t bytes) {
         Range range{};
@@ -162,15 +241,18 @@ struct Graphics {
     }
     Word buffer(const Range& range) { return object(game::meshBuffer::call(g_owner,&range)); }
     Word descriptor(Word bindings, Image img) {
-        Record<40> binding{};
-        binding.data[0] = 3;
-        binding.put<8>(img);
-        binding.data[24] = 7;
+        Record<40> binding[2]{};
+        const uint64_t count = target.samples_depth() ? 2 : 1;
+        for (uint64_t i=0; i<count; ++i) {
+            binding[i].data[0] = 3;
+            binding[i].put<8>(i ? target.depth : img);
+            binding[i].data[24] = 7;
+        }
         Record<32> set{};
         set.data[0] = 3;
         set.put<8>(bindings);
-        set.put<16>(&binding);
-        set.put<24>(uint64_t{1});
+        set.put<16>(binding);
+        set.put<24>(count);
         return object(game::descriptorSet::call(g_owner,reinterpret_cast<void*>(target.graph),
                                                   reinterpret_cast<void*>(pool),&set));
     }
@@ -181,7 +263,9 @@ struct Graphics {
     }
     bool begin(Image img) {
         const uint8_t load[]{1,1,0};
-        if (!game::passBegin::call(g_owner,context(),&img,load,"Kiln mesh").ok()) broken = true;
+        if (target.pass==Pass::write) {
+            if (!game::depthPassBegin::call(g_owner,context(),&img,load,"Kiln mesh depth").ok()) broken = true;
+        } else if (!game::passBegin::call(g_owner,context(),&img,load,"Kiln mesh").ok()) broken = true;
         return !broken;
     }
     bool flush() {
