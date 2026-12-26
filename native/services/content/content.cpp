@@ -40,6 +40,7 @@
 #include "gamedata.h"
 #include "gamedata_span_arena.h"
 #include "gamedata_template_room.h"
+#include "template_flags.h"
 #endif
 #include "../../core/src/tickstats_internal.h"  // kiln.internal.tickstats.host: a slow Pre part for tick-stats
 #include "game_functions/content.g.h"
@@ -1703,6 +1704,7 @@ void KILN_CALL registry_ready(void*) {
     registry::altar_ui::arm(g_api, g_owner);
     gd::span_arena::arm(g_api, g_owner);
     gd::template_room::arm(g_api, g_owner);  // over the span arena's two hooks
+    gd::template_flags::arm(g_api, g_owner);
     gd::clones_sequence_room_switch(gd::template_room::expanded_room());  // one player switch for both rooms
     gd_boot_patches_ready();
     gd_impactlife_bind();  // its resources-ready write remains above the ordinary patches

@@ -382,6 +382,12 @@
     "native/services/content/store.cpp#set_field": [
       "KilnResult set_field"
     ],
+    "native/services/content/template_flags.cpp#arm_impl": [
+      "bool arm_impl(const KilnApi"
+    ],
+    "native/services/content/template_flags.h#Manager::sync_world": [
+      "if (!world || !changes"
+    ],
     "native/services/content/tests/fog_live_sigdb_test.py#qualified_consumers": [
       "def qualified_consumers"
     ],
@@ -500,6 +506,9 @@
     "sigdb/symbols/client.d/gamedata.json#gamedata.sequence_map_layout": [
       "\"gamedata.sequence_map_layout"
     ],
+    "sigdb/symbols/client.d/gamedata.json#gamedata.template_flags": [
+      "\"gamedata.template_flags"
+    ],
     "sigdb/symbols/client.d/gamedata.json#gamedata.template_records": [
       "\"gamedata.template_records"
     ],
@@ -514,6 +523,9 @@
     ],
     "sigdb/symbols/server.d/gamedata.json#gamedata.sequence_map_layout": [
       "\"gamedata.sequence_map_layout"
+    ],
+    "sigdb/symbols/server.d/gamedata.json#gamedata.template_flags": [
+      "\"gamedata.template_flags"
     ],
     "sigdb/symbols/server.d/gamedata.json#gamedata.template_records": [
       "\"gamedata.template_records"
