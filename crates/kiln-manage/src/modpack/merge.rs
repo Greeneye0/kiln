@@ -149,10 +149,15 @@ pub fn apply(mode: OverrideMode, file: &str, text: Option<&str>, edits: &[(Key, 
         OverrideMode::Ini => {
             let mut t = text.unwrap_or_default().to_string();
             for (k, v) in edits {
-                let path = k.join(".");
+                // [section, key] or [key]: the parts as they are (a dot can be part of a name)
+                let (sec, key) = match k.as_slice() {
+                    [s, key] => (Some(s.as_str()), key.as_str()),
+                    [key] => (None, key.as_str()),
+                    _ => return Err(Error::new(ErrorCode::Schema, format!("{file}: {} is no INI key", key_text(k)))),
+                };
                 t = match v {
-                    Some(v) => crate::config::ini::set(&t, &path, &crate::config::ini::text_of(v)),
-                    None => crate::config::ini::remove(&t, &path),
+                    Some(v) => crate::config::ini::set_in(&t, sec, key, &crate::config::ini::text_of(v)),
+                    None => crate::config::ini::remove_in(&t, sec, key),
                 };
             }
             Ok(t)
@@ -301,6 +306,25 @@ mod tests {
         assert!(out.contains("; comment") && out.contains("other = x"), "{out}");
         assert_eq!(value_at(OverrideMode::Ini, Some(&out), &["Loot".into(), "range".into()]), Some(json!("12")));
         assert_eq!(value_at(OverrideMode::Ini, Some(&out), &["top".into()]), Some(json!("1")));
+    }
+
+    /// A section or key with a dot in its name ([Better.Loot], a JSON member "a.b") is applied where it is, not split
+    /// at the dot into another section and key.
+    #[test]
+    fn dotted_names_are_applied_where_they_are() {
+        let p = l(OverrideMode::Ini, "[Better.Loot]\nrange = 12\n");
+        let live = "[Better]\nLoot.range = 1\n[Better.Loot]\nrange = 20\n";
+        let out = apply(OverrideMode::Ini, "f.ini", Some(live), &p.into_iter().collect::<Vec<_>>()).unwrap();
+        assert_eq!(out, "[Better]\nLoot.range = 1\n[Better.Loot]\nrange = 12\n");
+        let gone = apply(OverrideMode::Ini, "f.ini", Some(live), &[(vec!["Better.Loot".into(), "range".into()], None)]).unwrap();
+        assert_eq!(gone, "[Better]\nLoot.range = 1\n[Better.Loot]\n");
+        // a key before any section, with a dot in its name
+        let top = apply(OverrideMode::Ini, "f.ini", Some("a.b = 1\n[a]\nb = 2\n"), &[(vec!["a.b".into()], Some(json!("3")))]).unwrap();
+        assert_eq!(top, "a.b = 3\n[a]\nb = 2\n");
+
+        let p = l(OverrideMode::MergePatch, r#"{ "a.b": 3 }"#);
+        let out = apply(OverrideMode::MergePatch, "f.json", Some(r#"{ "a.b": 1, "a": { "b": 2 } }"#), &p.into_iter().collect::<Vec<_>>()).unwrap();
+        assert_eq!(jsonc::parse_tree(&out).unwrap().to_value(), json!({"a.b": 3, "a": {"b": 2}}));
     }
 
     #[test]
