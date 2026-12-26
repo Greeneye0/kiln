@@ -110,12 +110,10 @@ public sealed class ProcessWideEventCodeFix : CodeFixProvider
         var add = root?.FindNode(d.Location.SourceSpan).AncestorsAndSelf().OfType<AssignmentExpressionSyntax>().FirstOrDefault();
         var type = add?.Ancestors().OfType<ClassDeclarationSyntax>().FirstOrDefault();
         if (root is null || add is null || type is null) return;
-        context.RegisterCodeFix(CodeAction.Create("Remove the handler in OnUnload", ct =>
-        {
-            var remove = ExpressionStatement(AssignmentExpression(SyntaxKind.SubtractAssignmentExpression,
-                add.Left.WithoutTrivia(), add.Right.WithoutTrivia()));
-            return Task.FromResult(context.Document.WithSyntaxRoot(root.ReplaceNode(type, OnUnload.Append(type, remove))));
-        }, nameof(ProcessWideEventCodeFix)), d);
+        var remove = ExpressionStatement(AssignmentExpression(SyntaxKind.SubtractAssignmentExpression,
+            add.Left.WithoutTrivia(), add.Right.WithoutTrivia()));
+        if (await OnUnload.AppendAsync(context.Document, type, remove, context.CancellationToken).ConfigureAwait(false) is not { } changed) return;
+        context.RegisterCodeFix(CodeAction.Create("Remove the handler in OnUnload", _ => Task.FromResult(changed), nameof(ProcessWideEventCodeFix)), d);
     }
 }
 
@@ -175,33 +173,48 @@ public sealed class UnreleasedCodeFix : CodeFixProvider
         var root = await context.Document.GetSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
         var type = root?.FindNode(d.Location.SourceSpan).Ancestors().OfType<ClassDeclarationSyntax>().FirstOrDefault();
         if (root is null || type is null) return;
-        context.RegisterCodeFix(CodeAction.Create($"{verb} '{member}' in OnUnload", ct =>
-        {
-            var stmt = ParseStatement($"{member}?.{call};");
-            return Task.FromResult(context.Document.WithSyntaxRoot(root.ReplaceNode(type, OnUnload.Append(type, stmt))));
-        }, nameof(UnreleasedCodeFix)), d);
+        var stmt = ParseStatement($"{member}?.{call};");
+        if (await OnUnload.AppendAsync(context.Document, type, stmt, context.CancellationToken).ConfigureAwait(false) is not { } changed) return;
+        context.RegisterCodeFix(CodeAction.Create($"{verb} '{member}' in OnUnload", _ => Task.FromResult(changed), nameof(UnreleasedCodeFix)), d);
     }
 }
 
 /// <summary>Appends a statement to the class's OnUnload override, creating it when missing.</summary>
 internal static class OnUnload
 {
-    public static ClassDeclarationSyntax Append(ClassDeclarationSyntax type, StatementSyntax statement)
+    /// <summary>The document with <paramref name="statement"/> at the end of the class's OnUnload override: the one in
+    /// any part of a partial class in this file, else a new one in <paramref name="type"/> that first calls the base
+    /// class's OnUnload when a class between it and Mod has one. Null when the override is in another file (no fix).</summary>
+    public static async Task<Document?> AppendAsync(Document document, ClassDeclarationSyntax type, StatementSyntax statement, CancellationToken ct)
     {
+        var root = await document.GetSyntaxRootAsync(ct).ConfigureAwait(false);
+        var model = await document.GetSemanticModelAsync(ct).ConfigureAwait(false);
+        if (root is null || model?.GetDeclaredSymbol(type, ct) is not { } symbol) return null;
         statement = statement.WithAdditionalAnnotations(Formatter.Annotation);
-        var existing = type.Members.OfType<MethodDeclarationSyntax>().FirstOrDefault(m =>
-            m.Identifier.ValueText == "OnUnload" && m.ParameterList.Parameters.Count == 0 && m.Modifiers.Any(SyntaxKind.OverrideKeyword));
-        if (existing is not null)
+        if (Override(symbol) is { } own)
         {
+            if (own.DeclaringSyntaxReferences.FirstOrDefault() is not { } at || at.SyntaxTree != root.SyntaxTree) return null;
+            if (at.GetSyntax(ct) is not MethodDeclarationSyntax existing) return null;
             var body = existing.Body ?? Block(existing.ExpressionBody is { } eb ? new StatementSyntax[] { ExpressionStatement(eb.Expression) } : new StatementSyntax[0]);
             var updated = existing.WithBody(body.AddStatements(statement)).WithExpressionBody(null).WithSemicolonToken(default)
                 .WithAdditionalAnnotations(Formatter.Annotation);
-            return type.ReplaceNode(existing, updated);
+            return document.WithSyntaxRoot(root.ReplaceNode(existing, updated));
         }
+        var callBase = false;
+        for (var b = symbol.BaseType; b is not null && !(b.Name == "Mod" && b.ContainingNamespace?.ToDisplayString() == "Kiln"); b = b.BaseType)
+            if (Override(b) is not null)
+            {
+                callBase = true;
+                break;
+            }
+        var statements = callBase ? new[] { ParseStatement("base.OnUnload();"), statement } : new[] { statement };
         var method = MethodDeclaration(PredefinedType(Token(SyntaxKind.VoidKeyword)), "OnUnload")
             .WithModifiers(TokenList(Token(SyntaxKind.PublicKeyword), Token(SyntaxKind.OverrideKeyword)))
-            .WithBody(Block(statement))
+            .WithBody(Block(statements))
             .WithAdditionalAnnotations(Formatter.Annotation);
-        return type.AddMembers(method);
+        return document.WithSyntaxRoot(root.ReplaceNode(type, type.AddMembers(method)));
     }
+
+    private static IMethodSymbol? Override(INamedTypeSymbol type) =>
+        type.GetMembers("OnUnload").OfType<IMethodSymbol>().FirstOrDefault(m => m.IsOverride && m.Parameters.Length == 0);
 }

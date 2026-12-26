@@ -79,6 +79,61 @@ public sealed class ProcessWideTests
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(s!, "OnUnload"));
     }
 
+    // A local function is not in scope in OnUnload: "ProcessExit -= OnExit;" there would not compile.
+    [Fact]
+    public async Task No_fix_for_a_local_function_handler()
+    {
+        Assert.Empty(await Titles(A, new ProcessWideEventCodeFix(), """
+            public sealed class M : Mod
+            {
+                public override void OnLoad()
+                {
+                    AppDomain.CurrentDomain.ProcessExit += OnExit;
+                    void OnExit(object? s, EventArgs e) { }
+                }
+            }
+            """));
+    }
+
+    // A new OnUnload in a mod whose base class has its own must still run the base's.
+    [Fact]
+    public async Task Fix_calls_the_base_class_OnUnload_in_a_new_one()
+    {
+        var s = await Fix(A, new ProcessWideEventCodeFix(), """
+            public abstract class Base : Mod
+            {
+                public override void OnUnload() => Log.Info("base cleans up");
+            }
+            public sealed class M : Base
+            {
+                public override void OnLoad() => AppDomain.CurrentDomain.ProcessExit += OnExit;
+                private void OnExit(object? s, EventArgs e) { }
+            }
+            """);
+        Assert.Contains("base.OnUnload();", s);
+        Assert.Contains("AppDomain.CurrentDomain.ProcessExit -= OnExit;", s);
+    }
+
+    // A partial mod whose other part has OnUnload: a second one would not compile (CS0111). The removal goes there.
+    [Fact]
+    public async Task Fix_extends_the_OnUnload_of_another_part_of_a_partial_mod()
+    {
+        var s = await Fix(A, new ProcessWideEventCodeFix(), """
+            public sealed partial class M : Mod
+            {
+                public override void OnLoad() => AppDomain.CurrentDomain.ProcessExit += OnExit;
+                private void OnExit(object? s, EventArgs e) { }
+            }
+            public sealed partial class M
+            {
+                public override void OnUnload() => Log.Info("bye");
+            }
+            """);
+        Assert.Contains("Log.Info(\"bye\");", s);
+        Assert.Contains("AppDomain.CurrentDomain.ProcessExit -= OnExit;", s);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(s!, "void OnUnload"));
+    }
+
     [Fact]
     public async Task Mod_objects_in_process_wide_state()
     {
