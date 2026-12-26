@@ -94,21 +94,28 @@ struct Slideshow {
 inline Slideshow intro;
 
 struct Size { float width, height; };
-inline Size fit(Size size, size_t extra) {
-    if (extra) {
-        // The original two tiles share one 10-unit gap. Each additional tile consumes one further gap.
-        const float n = static_cast<float>(extra);
-        size.width = (std::max)(1.f, (2 * size.width - 10.f * n) / (2 + n));
-    }
-    return size;
-}
-
 struct Row {
     Items items;
     Address bundle{};
     Size base{};
+    float gap{}, original_gap{};
+    float spacing(float normal) {
+        original_gap = normal;
+        // Preserve the native gap on normal rows. Even with many contributors, leave at least
+        // three quarters of the row for the actual buttons. The wide tile below is unaffected.
+        if (items.empty() || !(normal > 0)) return gap = normal;
+        return gap = (std::min)(normal, (2 * base.width + normal) / (4 * (1 + static_cast<float>(items.size()))));
+    }
+    Size fit(Size size) const {
+        if (!items.empty()) {
+            const float n = static_cast<float>(items.size());
+            size.width = (2 * size.width + original_gap - gap * (n + 1)) / (n + 2);
+        }
+        return size;
+    }
     bool prepare(Address config, Items buttons) {
         items.clear();
+        original_gap = gap = 0;
         Address app{};
         uint32_t mode{};
         uint64_t columns{};
@@ -132,11 +139,13 @@ inline thread_local Row row;
 
 using EntryFn = bool (*)(void*, const void*);
 using FocusFn = void* (*)(void*, void*);
+using RowFn = void* (*)(void*, const void*, float);
 using SizeFn = void (*)(void*, uint64_t);
 using BoxFn = void (*)(void*, void*);
 using ImageFn = void* (*)(void*, void*, const void*);
 inline std::atomic<EntryFn> next_entry{};
 inline std::atomic<FocusFn> next_focus{};
+inline std::atomic<RowFn> next_row{};
 inline std::atomic<SizeFn> next_start_size{}, next_join_size{};
 inline std::atomic<BoxFn> next_box{};
 inline std::atomic<ImageFn> next_image{};
@@ -150,12 +159,16 @@ inline void* tile_picture(void* ctx, void* scratch, const void* ref) {
     }
     return next_image.load()(ctx, scratch, ref);
 }
-inline void start_size(void* node, uint64_t packed) {
-    next_start_size.load()(node, std::bit_cast<uint64_t>(fit(std::bit_cast<Size>(packed), row.items.size())));
+inline void* tile_row(void* scope, const void* name, float gap) {
+    return next_row.load()(scope, name, row.spacing(gap));
 }
+inline void start_size(void* node, uint64_t packed) {
+    next_start_size.load()(node, std::bit_cast<uint64_t>(row.fit(std::bit_cast<Size>(packed))));
+}
+void end_row();
 inline void join_size(void* node, uint64_t packed) {
-    next_join_size.load()(node, std::bit_cast<uint64_t>(fit(std::bit_cast<Size>(packed), row.items.size())));
-    row.items.clear();
+    next_join_size.load()(node, std::bit_cast<uint64_t>(row.fit(std::bit_cast<Size>(packed))));
+    end_row();
 }
 
 inline bool draw_tile(const Item& item, Size size) {
@@ -180,7 +193,7 @@ inline bool draw_tile(const Item& item, Size size) {
 }
 
 inline void tile_box(void* scope, void* name) {
-    const auto size = fit(row.base, row.items.size());
+    const auto size = row.fit(row.base);
     for (const auto& item : row.items)
         if (item->visible() && draw_tile(*item, size)) item->invoke();
     next_box.load()(scope, name);

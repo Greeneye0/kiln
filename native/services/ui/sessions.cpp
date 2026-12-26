@@ -12,20 +12,27 @@ static Items items;
 static KilnHandle sequence;
 static std::unordered_set<KilnOwner> readers;
 static Requests requests;
-static bool initialized, art_resolved, observing, stopped;
+static bool initialized, art_resolved, observing, stopped, drawing;
 static struct Hooks {
-    gf::Subscription play, focus, box, size, join_size, image;
+    gf::Subscription play, focus, box, size, join_size, image, spacing;
     gf::Subscription state, frame, command, check, error, start;
 } hooks;
 
 static bool active() {
-    return !items.empty() || !readers.empty() || requests.pending.owner;
+    return drawing || !items.empty() || !readers.empty() || requests.pending.owner;
 }
 static void idle() {
     if (active()) return;
     hooks = {};
     observing = false;
     requests = {};
+}
+// A click may dispose the last tile. Keep its width reserved until the game's own two tiles are sized.
+void end_row() {
+    std::lock_guard lock(mu);
+    row.items.clear();
+    drawing = false;
+    idle();
 }
 static Items snapshot(uint32_t location) {
     std::lock_guard lock(mu);
@@ -39,7 +46,10 @@ static void state(gf::emf::pregameState::BeforeEvent& e) {
     std::lock_guard lock(mu);
     if (!observing) return;
     requests.pregame = e.nextState == 2 && e.flag != 2 ? reinterpret_cast<Address>(e.stateMachine) : 0;
-    if (!requests.pregame) requests.ready = false;
+    if (!requests.pregame) {
+        requests.ready = false;
+        if (requests.pending.step == Step::Selecting) requests.finish(KILN_MENU_NOT_READY);
+    }
 }
 
 static void command(ui::pregameCommand::BeforeEvent& e) {
@@ -100,6 +110,7 @@ static void error(ui::errorWindow::BeforeEvent& e) {
 
 static void frame(ui::gameUiFrame::AfterEvent&) {
     std::lock_guard lock(mu);
+    if (drawing) end_row();  // an interrupted row did not reach the Join size call
     if (!observing) return;
     requests.frame();
     requests.error = false;
@@ -122,7 +133,10 @@ static bool play(void* state, const void* desc) {
 
 static void* focus(void* group, void* config) {
     menu();
-    row.prepare(reinterpret_cast<Address>(config), snapshot(KILN_MENU_TILE));
+    {
+        std::lock_guard lock(mu);
+        drawing = row.prepare(reinterpret_cast<Address>(config), snapshot(KILN_MENU_TILE));
+    }
     return next_focus.load()(group, config);
 }
 
@@ -157,7 +171,9 @@ static bool tiles(bool picture) {
         intro.resolve(types);
         art_resolved = true;
     }
-    return link<ui::playSelectMenu::call_tileFocus>(hooks.focus, focus, next_focus) &&
+    if (!hooks.frame) hooks.frame = ui::gameUiFrame::after<&frame>(gf::bound(), g_owner);
+    return hooks.frame && link<ui::playSelectMenu::call_tileFocus>(hooks.focus, focus, next_focus) &&
+           link<ui::playSelectMenu::call_tileRow>(hooks.spacing, tile_row, next_row) &&
            link<ui::playSelectMenu::call_tileSize>(hooks.size, start_size, next_start_size) &&
            link<ui::playSelectMenu::call_joinTileSize>(hooks.join_size, join_size, next_join_size) &&
            link<ui::playSelectMenu::call_sessionStarterTile>(hooks.box, tile_box, next_box) &&
@@ -169,7 +185,7 @@ static bool observe(KilnOwner owner) {
         if (!setup() || !layout.writes || !screens()) return false;
         auto* api = gf::bound();
         hooks.state = gf::emf::pregameState::before<&state>(api, g_owner);
-        hooks.frame = ui::gameUiFrame::after<&frame>(api, g_owner);
+        if (!hooks.frame) hooks.frame = ui::gameUiFrame::after<&frame>(api, g_owner);
         hooks.command = ui::pregameCommand::before<&command>(api, g_owner);
         hooks.check = gf::emf::characterSelected::after<&check>(api, g_owner);
         hooks.error = ui::errorWindow::before<&error>(api, g_owner);
@@ -301,6 +317,7 @@ void sessions_owner_retired(KilnOwner owner) { sessions::retire(owner); }
 void sessions_unload() {
     std::lock_guard lock(sessions::mu);
     sessions::stopped = true;
+    sessions::drawing = false;
     for (auto& item : sessions::items) item->live = false;
     sessions::items.clear();
     sessions::readers.clear();
