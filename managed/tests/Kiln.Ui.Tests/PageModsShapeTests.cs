@@ -137,6 +137,8 @@ public sealed partial class KeysPageClashTests
     [InlineData(1920, 1080, 1f, 1f)]
     [InlineData(1920, 1080, 1f, 1.05f)]
     [InlineData(1920, 1080, 1f, 1.2f)]
+    [InlineData(1944, 1080, 1f, 1f)]  // the control face would fit on one line, the placeholder face does not
+    [InlineData(3440, 1440, 1.3f, 1.05f)]
     [InlineData(3440, 1440, 1.5f, 1.4f)]
     public void The_search_box_has_room_for_its_hint(int width, int height, float size, float text)
     {
