@@ -92,6 +92,15 @@
         }
       ]
     },
+    "ui/PlaySelectMenu.TileRowCall": {
+      "find": [
+        {
+          "scope": { "symbol": "ui/PlaySelectMenu", "size": 1550 },
+          "pattern": "F3 44 0F 10 91 ?? ?? 00 00 F3 44 0F 10 81 ?? ?? 00 00 48 8D 4D ?? E8 {ui/TileRowBegin:rel32} 48 8D 05",
+          "offset": 22
+        }
+      ]
+    },
     "@menu/TileRow": {
       "find": [
         {
@@ -126,7 +135,7 @@
   "features": {
     "ui.play_tiles": {
       "comment": "The Play screen's tile dimensions and default picture must both match the current client.",
-      "symbols": ["@menu/TileRow"],
+      "symbols": ["@menu/TileRow", "ui/PlaySelectMenu.TileRowCall", "ui/TileRowBegin"],
       "constants": ["menu/tile.size", "menu/tile.background"]
     },
     "ui.menu_sessions": {

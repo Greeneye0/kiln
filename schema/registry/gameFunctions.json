@@ -28841,6 +28841,23 @@
       "returns": "opaquePtr"
     },
     {
+      "id": "ui.tileRowBegin",
+      "displayName": "Play Tile Row",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/TileRowBegin",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": ["observe"],
+      "doc": "Opens the named horizontal row on the Play screen. The game closes this scope after drawing both tiles.",
+      "params": [
+        { "name": "scope", "type": "opaquePtr", "reg": "rcx" },
+        { "name": "name", "type": "constOpaquePtr", "reg": "rdx" },
+        { "name": "spacing", "type": "f32", "reg": "xmm2" }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
       "id": "ui.postListWorlds",
       "displayName": "List Saved Worlds",
       "side": "client",
@@ -32820,6 +32837,13 @@
           "callee": "ui.focusGroupBegin",
           "symbol": "ui/PlaySelectMenu.TileFocusCall",
           "notes": "Starts the focus group of the tiles."
+        },
+        {
+          "name": "tileRow",
+          "displayName": "Play Menu: Space Between Tiles",
+          "callee": "ui.tileRowBegin",
+          "symbol": "ui/PlaySelectMenu.TileRowCall",
+          "notes": "Opens the row containing Start and Join."
         },
         {
           "name": "tileSize",
