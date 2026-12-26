@@ -1058,8 +1058,8 @@ void Store::apply_equipment_visuals(const VisualLayout& layout, const VisualMemO
     }
 }
 
-uint32_t Store::apply_preview_colors(const VisualLayout& layout, const VisualMemOps& mem, uintptr_t out_records,
-                                     const void* selections) const {
+uint32_t apply_preview_colors(const Store& store, const VisualLayout& layout, const VisualMemOps& mem,
+                              uintptr_t out_records, const void* selections) {
     PreviewColorStash& st = t_preview_stash;
     const void* const array = st.array;
     const uint32_t    mask = st.used_mask;
@@ -1075,7 +1075,7 @@ uint32_t Store::apply_preview_colors(const VisualLayout& layout, const VisualMem
     // The tick thread can clear an owner between the two hooks, even with the very same
     // selections and dye pointers. Check only this entity and only when the stash has colours.
     EntityEffective current{};
-    if (!copy_entity_effective(st.entity, &current)) return 0;
+    if (!store.copy_entity_effective(st.entity, &current)) return 0;
     if (body_mask) {
         uint32_t colors[3]{};
         body_mask &= body_color_winners(current, colors);
