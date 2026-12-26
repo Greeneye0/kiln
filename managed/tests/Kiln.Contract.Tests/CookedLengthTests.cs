@@ -2,6 +2,7 @@
 // Kiln.Audio ends a mod's cooked line at its cooked length (Lengths in Sound.cs), because the game keeps the instance, and
 // with it the lore queue, for seconds or until the world ends. On a fake kiln.audio.
 using System.Buffers.Binary;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Xunit;
@@ -227,6 +228,20 @@ public sealed unsafe class CookedLengthTests : ManagedReflectionTest
         Thread.Sleep(300);  // and a few more looks
         lock (Sounds) Assert.Equal("32, 33, 34", string.Join(", ", Stopped));
         Assert.DoesNotContain(Backend.Lines, l => l.Contains("pitch cannot be read"));
+    }
+
+    /// <summary>The watcher of a table that is taken away stops with it: it looked for kiln.audio every 100 ms for the rest
+    /// of the run, in the middle of other tests.</summary>
+    [Fact]
+    public void The_watcher_stops_when_its_table_is_taken_away()
+    {
+        var timer = typeof(Lengths).GetField("_timer", BindingFlags.Static | BindingFlags.NonPublic)!;
+        lock (Sounds) Sounds[51] = Playing(Dialogue, 0);
+        Lengths.Track(new SoundHandle(51), 600_000, null, Guid.NewGuid());
+        Assert.NotNull(timer.GetValue(null));
+        AudioNative.SetForTests(null);
+        Assert.Null(timer.GetValue(null));
+        lock (Sounds) Sounds.Clear();  // nobody asks for it any more
     }
 
     private static AudioNative.Info Playing(uint kind, long startedAgoMs) => new()
