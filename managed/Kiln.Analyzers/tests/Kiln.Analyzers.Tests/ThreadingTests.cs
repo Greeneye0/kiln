@@ -342,6 +342,26 @@ public sealed class BlockingTests
         Assert.Equal("awaitResult", d[0].Properties[BlockingAnalyzer.FixKey]);
     }
 
+    // "if (t.IsCompleted) ... t.Result" does not block; the IsCompleted or Status of something else proves nothing.
+    [Fact]
+    public async Task Only_the_same_tasks_IsCompleted_or_Status_makes_its_Result_safe()
+    {
+        var d = await Run(A, """
+            public sealed class M : Mod
+            {
+                private Task<int> _job = Task.Run(() => 1), _other = Task.FromResult(2);
+                public override void OnLoad()
+                {
+                    if (_job.IsCompleted) Log.Info(_job.Result.ToString());
+                    if (_job.Status == TaskStatus.RanToCompletion) Log.Info(_job.Result.ToString());
+                    if (_other.IsCompleted) Log.Info(_job.Result.ToString());
+                    if (_other.Status == TaskStatus.RanToCompletion) Log.Info(_job.Result.ToString());
+                }
+            }
+            """);
+        Ids(d, "KILN105", "KILN105");
+    }
+
     [Fact]
     public async Task Fix_result_to_await()
     {

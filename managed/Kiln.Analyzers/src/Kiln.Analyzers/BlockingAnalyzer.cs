@@ -299,8 +299,10 @@ public sealed class BlockingAnalyzer : DiagnosticAnalyzer
         foreach (var anc in at.Ancestors())
         {
             var cond = anc switch { IfStatementSyntax i => i.Condition, ConditionalExpressionSyntax c => c.Condition, _ => null };
-            if (cond is not null && cond.DescendantNodes().OfType<IdentifierNameSyntax>()
-                    .Any(id => id.Identifier.ValueText.StartsWith("IsCompleted") || id.Identifier.ValueText == "Status"))
+            // t.IsCompleted / t.IsCompletedSuccessfully / t.Status of this task: another task's (or a player's Status) says nothing
+            if (cond is not null && cond.DescendantNodesAndSelf().OfType<MemberAccessExpressionSyntax>()
+                    .Any(ma => (ma.Name.Identifier.ValueText.StartsWith("IsCompleted", StringComparison.Ordinal) || ma.Name.Identifier.ValueText == "Status")
+                               && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(ma.Expression).Symbol, sym)))
                 return true;
             if (anc == body) break;
         }
