@@ -562,9 +562,17 @@ impl<'a> Crucible<'a> {
         };
         let mut parts = Vec::new();
         if u.multipart {
-            let part_size = u.part_size.max(1);
+            // the parts 1 to n, each once, cover the file: Crucible's numbers make the offsets, so a plan that does not is
+            // refused before a byte goes out (a part 0 or past the end, a gap, a part twice)
+            let part_size = u.part_size;
+            let mut numbers: Vec<u64> = u.parts.iter().map(|p| u64::from(p.part_number)).collect();
+            numbers.sort_unstable();
+            let covers = part_size > 0 && numbers.iter().copied().eq(1..=size.div_ceil(part_size).max(1));
+            if !covers {
+                return Err(err(ErrorCode::Network, "Crucible sent an upload in parts that do not make up the file. Nothing was sent. Try again."));
+            }
             for p in &u.parts {
-                let offset = (p.part_number as u64 - 1) * part_size;
+                let offset = (u64::from(p.part_number) - 1) * part_size;
                 let len = part_size.min(size.saturating_sub(offset));
                 let mut f = std::fs::File::open(path).map_err(crate::util::io_at(path, "reading"))?;
                 f.seek(SeekFrom::Start(offset))?;

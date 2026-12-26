@@ -402,6 +402,29 @@ fn creator(t: &Tmp) -> (DataDirs, String) {
     (dirs, p.id)
 }
 
+/// A multipart upload whose parts do not cover the file once each (a part 0, a gap, a part twice, one past the end, no
+/// part size, no parts) is refused before anything is sent: Crucible's numbers are not trusted to make the offsets.
+#[test]
+fn an_upload_plan_that_does_not_cover_the_file_sends_nothing() {
+    let t = tmp("plan");
+    std::fs::create_dir_all(&t.0).unwrap();
+    let fake = Fake::new();
+    let ep = endpoints(&fake.signer.key);
+    let c = Crucible::new(&ep, &fake, "0").with_session(Some(KEY.into()));
+    let path = t.0.join("f.bin");
+    let data = vec![7u8; 25];
+    std::fs::write(&path, &data).unwrap();
+    let sha = crate::hash::sha256_hex(&data);
+    fake.s.lock().unwrap().uploads.insert("u1".into(), ("mod".into(), sha.clone(), 25, None));
+    for (part_size, numbers) in [(10, vec![0, 1, 2]), (10, vec![1, 3]), (10, vec![1, 2, 2, 3]), (10, vec![1, 2, 3, 4]), (0, vec![1]), (10, vec![])] {
+        let u = Upload { id: "u1".into(), sha256: sha.clone(), size: 25, multipart: true, part_size,
+            parts: numbers.iter().map(|&n| UploadPart { part_number: n, url: "https://up.crucible.test/up/u1".into() }).collect(), ..Default::default() };
+        let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| c.upload(&u, &path, &mut |_| {})));
+        assert!(matches!(got, Ok(Err(_))), "{part_size} {numbers:?}: refused, not sent or a panic");
+        assert!(fake.s.lock().unwrap().puts.is_empty(), "{part_size} {numbers:?}: nothing sent");
+    }
+}
+
 #[test]
 fn share_receive_update_and_undo() {
     let t = tmp("flow");
