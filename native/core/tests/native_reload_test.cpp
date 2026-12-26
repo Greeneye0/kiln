@@ -736,6 +736,73 @@ void test_nested_ready_and_late_forwarder() {
     check(result == KILN_NATIVE_RELOAD_OK, "a rejected late call holds no gate while forwarding");
 }
 
+void test_closed_admission() {
+    FakeWorld w;
+    g_world = &w;
+    Engine eng(make_env(w));
+    Generation* old = start_mod_a(eng, w, false);
+    auto& mod = *old->mod;
+    mod.active.store(nullptr);
+    // Hold the exclusive barrier open. An arriving detour that is already known to be
+    // inactive must forward without competing for the gate with the retiring generation.
+    if (!mod.gate.try_lock()) {
+        check(false, "an idle mod has no leases");
+        return;
+    }
+    std::atomic<bool> finished{};
+    bool refused = false;
+    std::thread arrival([&] {
+        {
+            kiln::NativeLease lease(&old->ctx);
+            refused = !lease;
+        }
+        finished = !Engine::thread_leases().any_held();
+    });
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+    while (!finished && std::chrono::steady_clock::now() < deadline) std::this_thread::yield();
+    const bool forwarded = finished.load();
+    mod.gate.unlock();
+    arrival.join();
+    mod.active.store(old);
+    check(forwarded && refused, "closed admission forwards immediately without acquiring the gate");
+}
+
+void test_preempted_reader() {
+    // A worker is descheduled for one time slice just before leaving a very short lease.
+    struct ClockWorld : FakeWorld {
+        std::atomic<bool> entered{}, release{}, done{};
+        Generation* old = nullptr;
+        int samples = 0;
+    } w;
+    g_world = &w;
+    Env env = make_env(w);
+    env.now_ms = [](void* p) {
+        auto& clock = *static_cast<ClockWorld*>(static_cast<FakeWorld*>(p));
+        if (clock.old && !clock.old->mod->active.load() && ++clock.samples == 2) {
+            clock.release = true;
+            while (!clock.done) std::this_thread::yield();
+        }
+        return clock.done ? 16.0 : 0.0;
+    };
+    Engine eng(env);
+    w.old = start_mod_a(eng, w, false);
+    std::thread reader([&] {
+        {
+            kiln::NativeLease lease(&w.old->ctx);
+            w.entered = static_cast<bool>(lease);
+            while (!w.release) std::this_thread::yield();
+        }
+        w.done = true;
+    });
+    while (!w.entered) std::this_thread::yield();
+    std::string answer;
+    const auto result = eng.reload("mod-a", &answer);
+    w.release = true;
+    reader.join();
+    check(result == KILN_NATIVE_RELOAD_OK && w.prepare_calls == 1,
+          "a lease ending after a single scheduling gap does not spuriously refuse the reload");
+}
+
 void test_safe_handover() {
     FakeWorld w;
     g_world = &w;
@@ -877,6 +944,8 @@ int main() {
     test_refusals_and_leases();
     test_safe_handover();
     test_nested_ready_and_late_forwarder();
+    test_closed_admission();
+    test_preempted_reader();
     test_100_reloads_and_two_mods_under_load();
     std::printf("native_reload_test: %d/%d checks passed\n", g_checks - g_failures, g_checks);
     return g_failures ? 1 : 0;
