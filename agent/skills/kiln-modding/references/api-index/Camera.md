@@ -94,11 +94,13 @@ enum: EntityCamera, PlayerCameraSpawning, PlayerCameraSpawningDolly, PlayerCamer
 - `CameraOverride(CameraModeRequest? Mode = null, CameraProfile? Profile = null, CameraPath? Path = null, CameraLens? Lens = null, CameraShake? Shake = null, TimeSpan Duration = default(TimeSpan), int Priority = 0, CameraBlend? Blend = null, CameraInputPolicy InputPolicy = CameraInputPolicy.VisualOnly)`
 - `Blend { get; init; } -> CameraBlend?` — Fade in and out; null: none.
 - `Duration { get; init; } -> TimeSpan` — How long the lease lasts, 1 ms to 120 s in whole milliseconds; zero means 10 s.
+- `FarPlane { get; init; } -> float?` `1.0.0` — Local far clip distance in metres.
 - `static FromJson(Json.JsonElement json) -> CameraOverride` — Reads one request object in a larger authoring document, with the rules of `CameraOverride.FromJson`.
 - `static FromJson(string json) -> CameraOverride` — Reads an authored request: camelCase fields, exact enum names, position/vector/quaternion arrays, and integer...
 - `InputPolicy { get; init; } -> CameraInputPolicy` — What the request may touch besides the picture.
 - `Lens { get; init; } -> CameraLens?` — A field of view.
 - `Mode { get; init; } -> CameraModeRequest?` — A stock camera mode lock.
+- `NearPlane { get; init; } -> float?` `1.0.0` — Local near clip distance in metres.
 - `Path { get; init; } -> CameraPath?` — A keyed camera.
 - `Priority { get; init; } -> int` — -1000 to 1000.
 - `Profile { get; init; } -> CameraProfile?` — A follow camera.

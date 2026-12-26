@@ -409,10 +409,13 @@ enum: None, Bool, Int, Float, Time, Guid
 
 ## LocalCamera `1.0.0` — The local player's camera as this client drew it (kiln.camera's rendered snapshot) and its render-only leases (kiln.camera's LOCAL_VISUAL endpoint: a lens, a shake...
 - `static Apply(GateKey key, long durationMs, double? fov = null, double? shakeAmplitude = null, double? shakeFrequency = null, long? shakeFalloffMs = null, long? priority = null, long? blendInMs = null, long? blendOutMs = null) -> GateAction` — A render-only camera lease of the calling mod for the local player (a lens, a shake or both), as Kiln.Camera's...
+- `static Clip(GateKey key, double near, double far, long durationMs, double? fov = null, long? priority = null) -> GateAction` — Sets both clip planes on the local camera for one lease.
 - `static End(GateKey key, long lease) -> GateAction` — Ends a camera lease of the calling mod.
+- `static readonly Far -> GateField<double>` — Far clip distance of the most recent rendered frame, in metres.
 - `static readonly Fov -> GateField<double>` — The vertical field of view the newest frame was drawn with, degrees.
 - `static readonly Leases -> GateField<int>` — kiln.camera's live leases of every endpoint in this process.
 - `const Name = "localCamera" -> string` — The registry's name: `localCamera`.
+- `static readonly Near -> GateField<double>` — Near clip distance of the most recent rendered frame, in metres.
 
 ## LocalCamera.Position `1.0.0` — The `position` fields.
 - `static readonly X -> GateField<double>` — Where the newest frame was drawn from: x, world metres.
@@ -454,12 +457,20 @@ enum: None, Bool, Int, Float, Time, Guid
 - `static readonly Z -> GateField<double>` — The hit point: z, world metres.
 
 ## LocalRender `1.0.0` — What Kiln draws over or into this client's frames (kiln.ui: outlines of entities in the game's own highlight, the overlay, the graphics tools and the upscaler behind...
+- `static ClearLightReach(GateKey key) -> GateAction` — Releases the calling mod's hold on far lights.
 - `static ClearOutlines(GateKey key) -> GateAction` — Removes every outline of the calling mod.
 - `static GameUi(GateKey key) -> GateAction` — Kiln's own lines in the game's menus and popups (the menu footer, the Kiln page, popups), recorded once each under...
 - `const Name = "localRender" -> string` — The registry's name: `localRender`.
 - `static Outline(GateKey key, long entity, long rgba, long? priority = null, long? durationMs = null) -> GateAction` — Outlines an entity for the calling mod in the game's own highlight (kiln_render.h outline).
 - `static readonly Outlines -> GateField<int>` — Entity outlines of every mod drawn now.
 - `static readonly OverlayOpen -> GateField<bool>` — Kiln's overlay has the input (its menu or a window takes the mouse).
+- `static SetLightReach(GateKey key, double min, double max) -> GateAction` — Holds the far lights' draw distances on this client.
+
+## LocalRender.Lights `1.0.0` — The `lights` fields.
+
+## LocalRender.Lights.Reach `1.0.0` — The `reach` fields.
+- `static readonly Max -> GateField<double>` — Distance where the far lights disappear on this client, in metres.
+- `static readonly Min -> GateField<double>` — Distance where the far lights start fading on this client, in metres.
 
 ## LocalScreen `1.0.0` — Full-screen effects on this client's picture (kiln.screen: exposure, contrast, saturation, tint, vignette, a fill colour).
 - `const Name = "localScreen" -> string` — The registry's name: `localScreen`.
