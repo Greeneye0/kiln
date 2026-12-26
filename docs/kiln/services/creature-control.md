@@ -403,7 +403,7 @@ what players have built. The Y of either counts for nothing.
 | `FlightReading.Walk` | What it means |
 |---|---|
 | `OnGround` | it follows the ground, going or standing |
-| `ComingDown` | still above the ground, on its way down |
+| `ComingDown` | still above the ground, on its way down. Over water too deep to walk in it goes on at its height |
 | `Ledge` | stopped: the ground falls away by more than the body steps down, or than a slope it can stand on |
 | `TooSteep` | stopped: a wall, or a slope too steep to stand on (45 degrees at most) |
 | `Water` | stopped: water deeper than a third of its height, at least half a metre. Already in water that deep, it may walk out |

@@ -311,13 +311,14 @@ bool collider_ready(KilnEntity entity) {
     return collider_distance(entity, &distance);
 }
 
-// ResolveActorCollider snaps CurrentTransform back to LastTransform every step when isWorldColliderReady is 0.
+// ResolveActorCollider snaps CurrentTransform back to LastTransform every step when isWorldColliderReady is 0. A body
+// whose collider is off (isEnabled 0) it leaves alone before it looks at that.
 bool collider_world_ready(KilnEntity entity) {
     if (!collider_hash) return true;
     uint32_t n = 0;
     const auto* collider = static_cast<const uint8_t*>(world->component(entity, collider_hash, &n));
-    if (!collider || n <= g_layout.collider_world_ready) return true;
-    return collider[g_layout.collider_world_ready] != 0;
+    if (!collider || n <= std::max(g_layout.collider_world_ready, g_layout.collider_enabled)) return true;
+    return collider[g_layout.collider_world_ready] != 0 || collider[g_layout.collider_enabled] == 0;
 }
 
 // The state flags alone, whether or not the body is ready or alive.
@@ -623,7 +624,8 @@ uint32_t check_ahead(KilnOwner owner, const KilnVec3& p, const FlightVector& v, 
 
 // The velocity of a ground order in this step, from where the body is: the order's way over the ground, and up or down
 // to the ground under and ahead of it. It stops at a drop, a wall or a slope too steep and deep water, and stands
-// where the ground can't be read. Terrain and player buildings; what else is in the way, the body's collision meets.
+// where the ground can't be read. High over deep water it goes on at its height, and comes down past it. Terrain and
+// player buildings; what else is in the way, the body's collision meets.
 FlightVector walk_velocity(Flight& f, double seconds) {
     const KilnEntity entity = f.authority.body.entity;
     f.walk = KILN_FLIGHT_WALK_UNKNOWN;
@@ -651,6 +653,18 @@ FlightVector walk_velocity(Flight& f, double seconds) {
     const bool high = p.y > most;
     uint32_t state = high ? KILN_FLIGHT_WALK_COMING_DOWN : KILN_FLIGHT_WALK_ON_GROUND;
     double rest = below + kWalkGap;
+    // Water is deep from here up over its ground (water_at adds 0.1).
+    const double deep = std::max(kWalkWater, shape.height / 3.0) - 0.1;
+    bool over_deep = false;  // it keeps its height: under it is water it can't walk in
+    if (high) {
+        bool unchecked = false;
+        const uint32_t under = water_at(f.owner, {p.x, below + deep, p.z}, &unchecked);
+        if (under == KILN_LANDING_WATER) {
+            over_deep = water_at(f.owner, p, &unchecked) != KILN_LANDING_WATER;  // in it already: down to its ground
+        } else if (under != KILN_LANDING_OK) {
+            return {};
+        }
+    }
     if (speed > kNoWay) {
         const double dx = f.order.x / speed, dz = f.order.z / speed;
         const double far = std::max(front, kWalkAhead + speed * seconds + kWalkGap);
@@ -691,12 +705,11 @@ FlightVector walk_velocity(Flight& f, double seconds) {
             }
             if (state == KILN_FLIGHT_WALK_ON_GROUND) {
                 // Deep water ahead stops it, unless it already stands as deep: then it may walk out.
-                const double depth = std::max(kWalkWater, shape.height / 3.0), over = depth - 0.1;  // water_at adds 0.1
                 bool unchecked = false;
                 const uint32_t ahead =
-                    water_at(f.owner, {p.x + dx * last_at, last + over, p.z + dz * last_at}, &unchecked);
+                    water_at(f.owner, {p.x + dx * last_at, last + deep, p.z + dz * last_at}, &unchecked);
                 if (ahead == KILN_LANDING_WATER) {
-                    if (water_at(f.owner, {p.x, below + over, p.z}, &unchecked) != KILN_LANDING_WATER)
+                    if (water_at(f.owner, {p.x, below + deep, p.z}, &unchecked) != KILN_LANDING_WATER)
                         state = KILN_FLIGHT_WALK_WATER;
                 } else if (ahead != KILN_LANDING_OK) {
                     state = KILN_FLIGHT_WALK_UNKNOWN;
@@ -718,7 +731,7 @@ FlightVector walk_velocity(Flight& f, double seconds) {
     }
     if (state == KILN_FLIGHT_WALK_ON_GROUND && p.y - rest > step_up + kWalkGap) state = KILN_FLIGHT_WALK_COMING_DOWN;
     // Up or down to where it rides, no faster than it climbs or goes.
-    const double limit = std::max<double>(f.tuning.climb_mps, speed), away = rest - p.y;
+    const double limit = std::max<double>(f.tuning.climb_mps, speed), away = over_deep ? 0 : rest - p.y;
     if (std::abs(away) >= 0.02) v.y = static_cast<float>(std::clamp(away / seconds, -limit, limit));
     f.walk = state;
     return v;

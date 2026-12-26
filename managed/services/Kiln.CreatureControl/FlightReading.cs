@@ -116,7 +116,7 @@ public readonly record struct FlightVelocity(Vector3 MetresPerSecond, Vector3 Lo
     /// plays its own) and faces, leans and turns about <see cref="Pivot"/> as ordered. It stops where the ground falls away
     /// ahead, at a wall or a slope too steep for the body and at water deeper than a third of its height (at least half a
     /// metre), and stands where the ground can't be read: <see cref="FlightReading.Walk"/> says which. From high up it
-    /// comes down first. Props, doors and creatures are not looked for: the body's collision meets them. A server from
+    /// comes down first; over water that deep it goes on at its height and comes down past it. Props, doors and creatures are not looked for: the body's collision meets them. A server from
     /// before Kiln 1.0 answers <see cref="FlightResult.Unavailable"/> and carries nothing out. Since 1.0.</summary>
     public bool StayOnGround { get; init; }
 }
@@ -243,7 +243,7 @@ public enum FlightWalk
     None = 0,
     /// <summary>It follows the ground, going or standing.</summary>
     OnGround = 1,
-    /// <summary>It is still above the ground, on its way down.</summary>
+    /// <summary>It is still above the ground, on its way down. Over water too deep to walk in it keeps its height.</summary>
     ComingDown = 2,
     /// <summary>Stopped: the ground ahead falls away by more than the body steps down or a slope it stands on.</summary>
     Ledge = 3,
