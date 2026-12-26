@@ -464,7 +464,6 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         foreach (var (c, cookErr) in cookFailed)
         {
             SetRecord(c, ModState.Failed, cookErr);
-            _host.Log(LogLevel.Error, $"mod {c} not loaded: {cookErr}");
         }
         foreach (var d in clashes) SetRecord(d, ModState.Skipped, DropinReasons.ProfileWins(d.Manifest!.Id));
         foreach (var d in packageClashes) SetRecord(d, ModState.Skipped, PackageConflict(d.Id));

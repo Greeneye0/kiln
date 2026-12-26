@@ -43,6 +43,43 @@ class Refused(Exception):
     pass
 
 
+def _server_files():
+    """In an automatic cook, keep recipe sources (including nested glTF and patch inputs) in the
+    private mod copy. Dispatched tools import this same module. The only other inputs are the
+    interpreter, these tools and the server archive. No mod code is imported or evaluated."""
+    import sys
+    work = Path(os.environ["KILN_SERVER_WORK"]).resolve()
+    game = Path(os.environ["KILN_SERVER_GAME"]).resolve()
+    read = [Path(__file__).resolve().parents[2], *(Path(p).resolve() for p in sys.path if p)]
+    write = [work]
+    for key in ("KILN_OUT", "KILN_COOK_PLACES", "KILN_COOK_REPLACED", "KILN_SERVER_RECEIPTS"):
+        if os.environ.get(key):
+            write.append(Path(os.environ[key]).resolve())
+    archive = re.compile(r"enshrouded_server(?:\.exe|\.kfc(?:_resources)?(?:\.bak)?|_[0-9]+\.dat)", re.I)
+    def check(event, args):
+        if event != "open" or isinstance(args[0], int):
+            return
+        raw = os.fsdecode(args[0])
+        if os.name == "nt":
+            raw = raw.removeprefix("\\\\?\\")
+            if raw.startswith(("\\\\", "//")) or ":" in os.path.splitdrive(raw)[1]:
+                raise PermissionError("a cook cannot use a network or device path")
+        path = Path(raw).resolve()
+        if any(path.is_relative_to(root) for root in write):
+            return
+        if not (args[2] & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND)):
+            if path.parent == game and archive.fullmatch(path.name):
+                return
+            if any(path.is_relative_to(root) for root in read) or str(path) in (os.devnull, "/proc/meminfo", "/proc/self/cgroup"):
+                return
+        raise PermissionError("this file is outside the mod's cook folder")
+    sys.addaudithook(check)
+
+
+if os.environ.get("KILN_SERVER_COOK") == "1":
+    _server_files()
+
+
 def fs_path(path):
     """Use Windows' extended spelling only for disk access. Keep receipts and relative asset names portable."""
     p = Path(path)
@@ -385,9 +422,13 @@ def receipt(game, recipe_path, tool, written):
         recipe = Path(os.path.abspath(recipe_path)).relative_to(os.path.abspath(mod)).as_posix()
     except ValueError:
         recipe = Path(recipe_path).name
+    if os.environ.get("KILN_SERVER_COOK") == "1":
+        # Stamp the actual destination and keep the receipts private until the entire mod succeeds.
+        mod = Path(os.environ["KILN_SERVER_MOD"])
     where = os.path.normcase(os.path.normpath(os.path.abspath(mod)))
     key = hashlib.sha256(f"{where}\n{recipe}\n{tool}".encode()).hexdigest()[:24]
-    folder = kiln.joinpath(*RECEIPTS[1:])
+    folder = (Path(os.environ["KILN_SERVER_RECEIPTS"]) if os.environ.get("KILN_SERVER_COOK") == "1"
+              else kiln.joinpath(*RECEIPTS[1:]))
     for d in (kiln / RECEIPTS[1], folder):
         if fs_path(d).is_symlink():
             raise Refused(f"{d} is a link: the cook's receipt is not written through one")

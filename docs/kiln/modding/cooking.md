@@ -108,16 +108,15 @@ what it says.
   that can run when no game is found. Cooking against an installed game requires a decoder. Use Python 3.14
   or newer, the `zstandard` package or the system's libzstd. Set `KILN_PYTHON` to the interpreter's path to
   have Kiln check it first.
-- **A dedicated server itself (since 1.0)** checks due server cooks at start before plugins and the world load, using
-  the cook tools shipped in `kiln/cooktools/` (no `.exe` files). Purely client-only recipes (meshes, worn looks, body
-  regions, bone sets/clips) are skipped and never cause the server to refuse a mod. To cook due server mods, Kiln looks
-  for Python 3.10+ with zstd via `KILN_PYTHON`, `kiln/config/cook.json` `"python"`, `kiln/python/python.exe`, a
-  pre-uploaded pinned `kiln/cook/python.zip` (checked against the pinned SHA-256 and unpacked offline, avoiding `.exe`
-  FTP uploads), or `PATH`. Nothing is downloaded unless the server owner explicitly sets `"download": true` in
-  `kiln/config/cook.json`. Several mods cook in parallel through the shared `kiln-cook-slots` pool with bounded memory
-  and time limits; a failed cook never stops the server from starting (the mod is switched off with the failure reason).
-  On hosts that forbid starting another program (or with `"enabled": false` in `kiln/config/cook.json`), Kiln logs one
-  clear line per due mod saying what is due and what to do.
+- **A dedicated server (since 1.0)** checks recipes before plugins load. It uses the shipped
+  `kiln/cooktools/` and Python 3.10 or newer with zstd. For FTP hosts, see the
+  [Python zip and server settings](../dedicated-servers.md#mods-on-the-server).
+  Downloading Python needs the owner's permission. The server cooks a private copy, checks receipts, then
+  replaces the previous outputs. Allow space for both copies. A failed required cook leaves the mod off.
+  Save the mod or `kiln/config/cook.json` again to retry. The server shares cook slots with the launcher.
+  `timeoutSeconds` limits the pool's run and `quietTimeoutSeconds` limits a silent tool.
+  A Windows job limits each cook to 2 GiB by default when the host supports it. Use `memoryLimitMb` to change this.
+  On hosts that refuse job limits, Kiln still checks available memory and limits concurrent cooks.
 - **A dedicated server's operator** can also run `kiln cook <server>/kiln/mods/<mod> --game <server>` (`<mod>.kiln` for a
   package) by hand for each mod with a recipe,
   after installing or updating the mod and after a game update, and **once after updating Kiln to 0.2.0-dev.27 or

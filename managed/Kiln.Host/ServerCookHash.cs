@@ -86,6 +86,7 @@ internal static class ServerCookHash
     {
         var fullRoot = Path.GetFullPath(root);
         var fullTarget = Path.GetFullPath(target);
+        if (IsLinkOrReparse(fullRoot)) return false;
         var rel = Path.GetRelativePath(fullRoot, fullTarget);
         if (rel == "." || string.IsNullOrEmpty(rel)) return !IsLinkOrReparse(fullRoot);
         if (rel == ".." || rel.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
@@ -95,7 +96,7 @@ internal static class ServerCookHash
         foreach (var part in rel.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries))
         {
             cur = Path.Combine(cur, part);
-            if (Path.Exists(cur) && IsLinkOrReparse(cur)) return false;
+            if (IsLinkOrReparse(cur)) return false;
         }
         return true;
     }
@@ -118,24 +119,29 @@ internal static class ServerCookHash
 
     private static void Walk(string dir, string prefix, List<(byte[] Key, long Size, string Sha256)> items, bool skipCooked)
     {
-        foreach (var entry in Directory.EnumerateFileSystemEntries(dir))
+        var pending = new Stack<(string Dir, string Prefix)>();
+        pending.Push((dir, prefix));
+        while (pending.TryPop(out var current))
         {
-            var name = Path.GetFileName(entry);
-            if (name.StartsWith('.')) continue;
-            var attrs = File.GetAttributes(entry);
-            if ((attrs & FileAttributes.ReparsePoint) != 0)
-                throw new InvalidDataException($"{entry}: symlinks are not allowed in a mod folder");
-            var rel = prefix.Length == 0 ? name : prefix + "/" + name;
-            if ((attrs & FileAttributes.Directory) != 0)
+            foreach (var entry in Directory.EnumerateFileSystemEntries(current.Dir))
             {
-                if (skipCooked && KeyOf(rel) == CookedRel) continue;
-                Walk(entry, rel, items, skipCooked);
-            }
-            else
-            {
-                if (KeyOf(rel) is not { } key) continue;
-                var (hex, size) = Sha256File(entry);
-                items.Add((Encoding.UTF8.GetBytes(key), size, hex));
+                var name = Path.GetFileName(entry);
+                if (name.StartsWith('.')) continue;
+                var attrs = File.GetAttributes(entry);
+                if ((attrs & FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidDataException($"{entry}: symlinks are not allowed in a mod folder");
+                var rel = current.Prefix.Length == 0 ? name : current.Prefix + "/" + name;
+                if ((attrs & FileAttributes.Directory) != 0)
+                {
+                    if (skipCooked && rel == CookedRel) continue;
+                    pending.Push((entry, rel));
+                }
+                else
+                {
+                    if (KeyOf(rel) is not { } key) continue;
+                    var (hex, size) = Sha256File(entry);
+                    items.Add((Encoding.UTF8.GetBytes(key), size, hex));
+                }
             }
         }
     }
@@ -186,10 +192,10 @@ internal static class ServerCookHash
     internal sealed record CookReceipt(string FilePath, string Tool, string ModFolder, string Recipe, string? Kiln, string? ToolId,
         IReadOnlyDictionary<string, string> Files);
 
-    internal static List<CookReceipt> ReceiptsOf(string gameDir, string modDir)
+    internal static List<CookReceipt> ReceiptsOf(string gameDir, string modDir, string? staged = null)
     {
         var outList = new List<CookReceipt>();
-        var dir = ReceiptsDir(gameDir);
+        var dir = staged ?? ReceiptsDir(gameDir);
         if (!Directory.Exists(dir) || !PlainPathUnder(gameDir, dir)) return outList;
         string normMod;
         try { normMod = NormalizeFolderKey(modDir); }
@@ -206,7 +212,7 @@ internal static class ServerCookHash
                     using var doc = JsonDocument.Parse(File.ReadAllText(file));
                     var root = doc.RootElement;
                     if (root.ValueKind != JsonValueKind.Object) continue;
-                    if (!root.TryGetProperty("format", out var fmt) || fmt.ValueKind != JsonValueKind.Number || fmt.GetInt32() != 1) continue;
+                    if (!root.TryGetProperty("format", out var fmt) || fmt.ValueKind != JsonValueKind.Number || !fmt.TryGetInt32(out var format) || format != 1) continue;
                     var mod = root.TryGetProperty("mod", out var mv) && mv.ValueKind == JsonValueKind.String ? mv.GetString() : null;
                     if (string.IsNullOrEmpty(mod) || !SameFolder(mod, normMod)) continue;
                     var tool = root.TryGetProperty("tool", out var tv) && tv.ValueKind == JsonValueKind.String ? tv.GetString()! : "";
@@ -248,7 +254,7 @@ internal static class ServerCookHash
 
     internal static bool SafeListed(string rel)
     {
-        if (string.IsNullOrEmpty(rel) || rel.StartsWith('/') || rel.Contains('\\')) return false;
+        if (string.IsNullOrEmpty(rel) || rel.StartsWith('/') || rel.Contains('\\') || rel.Contains(':') || rel.Contains('\0')) return false;
         var parts = rel.Split('/');
         if (parts[0] != "cooked") return false;
         return Array.TrueForAll(parts, static p => !string.IsNullOrEmpty(p) && p != "." && p != "..");
@@ -324,6 +330,7 @@ internal static class ServerCookHash
         public bool Files { get; set; }
         public string? Error { get; set; }
         public string? Kiln { get; set; }
+        public string? RetryKey { get; set; }
     }
 
     internal static CookedStateDoc ReadCookedState(string gameDir)
@@ -332,8 +339,8 @@ internal static class ServerCookHash
         if (!File.Exists(file) || !PlainPathUnder(gameDir, file)) return new CookedStateDoc();
         try
         {
-            var text = File.ReadAllText(file);
-            var doc = JsonSerializer.Deserialize<CookedStateDoc>(text, StateJsonOptions);
+            using var input = File.OpenRead(file);
+            var doc = JsonSerializer.Deserialize<CookedStateDoc>(input, StateJsonOptions);
             if (doc is { Format: 1 })
             {
                 doc.Mods ??= new(StringComparer.Ordinal);
@@ -350,9 +357,12 @@ internal static class ServerCookHash
         {
             var file = StateFile(gameDir);
             var dir = Path.GetDirectoryName(file)!;
-            Directory.CreateDirectory(dir);
             if (!PlainPathUnder(gameDir, file))
                 throw new IOException($"{file}: refuses writing through a symlink");
+            Directory.CreateDirectory(dir);
+            // A different server can finish an unrelated mod in the same game folder.
+            using var writer = ServerCookPool.PlacesLock.TryAcquireFolder(gameDir)
+                ?? throw new IOException("another server is writing the cook state");
             var state = ReadCookedState(gameDir);
             state.Format = 1;
             state.Mods[modId] = record;

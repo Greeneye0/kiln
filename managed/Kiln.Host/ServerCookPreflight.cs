@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-using System.Diagnostics;
+using System.Text.Json;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
@@ -97,120 +97,151 @@ internal static unsafe class ServerCookPreflight
         CancellationToken ct = default)
     {
         var candidates = manager.ServerCookCandidates();
-        if (candidates.Count == 0) return new Summary(0, 0, 0, new(StringComparer.Ordinal), false, false);
+        var failed = new Dictionary<string, string>(StringComparer.Ordinal);
+        var due = new List<ServerCookJob>();
+        var clientOnly = 0;
+        var spawnForbidden = false;
+        Summary Done(int cooked = 0, bool ran = false) => new(due.Count, cooked, clientOnly, failed, ran, spawnForbidden);
+        if (candidates.Count == 0) return Done();
+
+        void Fail(string id, string reason)
+        {
+            reason = reason.Replace('\r', ' ').Replace('\n', ' ');
+            if (failed.TryAdd(id, reason)) log(LogLevel.Warn, $"cook: mod {id} switched off for this start. {reason}");
+        }
+
+        static string Due(ServerCookJob job, string action) =>
+            $"Cook due because {ServerCookAnalyzer.ReasonText(job.Reason)}. {action}";
 
         var gameBuild = ServerCookHash.GameBuild(gameDir);
         var cookedState = ServerCookHash.ReadCookedState(gameDir);
-        var due = new List<ServerCookJob>();
-        var clientOnlyCount = 0;
-
+        using var locks = new FolderLocks();
         foreach (var c in candidates)
         {
-            if (c.Manifest is not { } m) continue;
-            if (m.Side == ManifestSide.Client) continue;
-            var kilnDep = m.Dependencies.FirstOrDefault(d => d.Id == Manifest.KilnId)?.Range.Text;
-            var shipsCooked = c.Package is not null &&
-                c.Package.Names.Any(n => n.StartsWith("assets/cooked/", StringComparison.OrdinalIgnoreCase));
-            var contentDir = c.PhysicalDirectory;
-            var inspection = ServerCookAnalyzer.Inspect(
-                gameDir, m.Id, m.Name, contentDir,
-                packagePath: c.Package is not null ? c.SourcePath : null,
-                packageShipsCooked: shipsCooked,
-                kilnRange: kilnDep,
-                runtimeKilnVersion: runtimeKilnVersion,
-                gameBuild: gameBuild,
-                cookedState: cookedState);
-
-            if (inspection.Kind == ServerCookKind.ClientOnly)
+            if (c.Manifest is not { } m || m.Side == ManifestSide.Client) continue;
+            var folder = c.PhysicalDirectory;
+            try
             {
-                clientOnlyCount++;
-                continue;
-            }
-            if (inspection.WaitForKilnReason is { } waitWhy)
-            {
-                log(LogLevel.Warn, $"cook: mod {m.Id}: not cooked yet ({waitWhy})");
-                continue;
-            }
-            if (inspection.DueJob is { } job)
+                var transaction = new ServerCookTransaction(gameDir, folder);
+                if (transaction.Pending)
+                {
+                    locks.Acquire(folder);
+                    transaction.Recover();
+                }
+                var kilnDep = m.Dependencies.FirstOrDefault(d => d.Id == Manifest.KilnId)?.Range.Text;
+                var shipsCooked = c.Package is not null &&
+                    c.Package.Names.Any(n => n.StartsWith("assets/cooked/", StringComparison.OrdinalIgnoreCase) && !n.EndsWith('/'));
+                var inspection = ServerCookAnalyzer.Inspect(gameDir, m.Id, m.Name, folder,
+                    c.Package is not null ? c.SourcePath : null, shipsCooked, kilnDep, runtimeKilnVersion, gameBuild, cookedState);
+                if (inspection.Kind == ServerCookKind.ClientOnly) { clientOnly++; continue; }
+                if (inspection.WaitForKilnReason is { } waitWhy) { Fail(m.Id, waitWhy); continue; }
+                if (inspection.DueJob is not { } job) continue;
+                locks.Acquire(folder);
+                transaction.CheckLocation();
                 due.Add(job);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or JsonException)
+            {
+                Fail(m.Id, $"Cannot prepare its cook. {e.Message}");
+            }
         }
-
-        if (due.Count == 0)
-            return new Summary(0, 0, clientOnlyCount, new(StringComparer.Ordinal), false, false);
+        if (due.Count == 0) return Done();
 
         var config = ServerCookConfig.Read(configDir, log);
-
-        // Off switch in kiln/config/cook.json -> Point 1 only.
+        // A sound namespace also works without the optional cue index. A stale index or a
+        // server voice-over needs a complete cook like any other server output.
+        bool Optional(ServerCookJob job) => job.SoundsOnly && !ServerCookHash.HasCookedFiles(job.Folder);
         if (!config.Enabled)
         {
-            var action = config.Unreadable
-                ? "fix kiln/config/cook.json or cook the mod with kiln cook <mod> --game <server>"
-                : "server cooking is off in kiln/config/cook.json (set \"enabled\": true, or run kiln cook <mod> --game <server>)";
-            foreach (var job in due)
-                log(LogLevel.Warn, ServerCookAnalyzer.FormatDueLine(job, action));
-            return new Summary(due.Count, 0, clientOnlyCount, new(StringComparer.Ordinal), false, false);
+            foreach (var job in due.Where(j => !Optional(j)))
+                Fail(job.Id, Due(job, config.Unreadable
+                    ? "Fix kiln/config/cook.json." : "Automatic server cooking is off. Set \"enabled\": true in kiln/config/cook.json."));
+            return Done();
         }
 
-        // Resolve cooktools + Python (never downloads unless config.Download == true).
+        var retry = RetryKey(gameDir, configDir, runtimeKilnVersion, config, envOverrides);
+        var jobs = new List<ServerCookJob>();
+        foreach (var job in due)
+        {
+            if (job.Reason == ServerCookReason.LastFailed && job.Last is { Ok: false } last && last.RetryKey == retry)
+                Fail(job.Id, $"{last.Error} Change the mod or save kiln/config/cook.json to retry.");
+            else jobs.Add(job);
+        }
+        if (jobs.Count == 0) return Done();
+
         var resolution = ServerCookPython.Resolve(gameDir, dataDir, config, log, envOverrides);
         if (resolution.Status != PythonResolutionStatus.Ok)
         {
+            spawnForbidden = resolution.Status == PythonResolutionStatus.SpawnForbidden;
             var action = resolution.Status switch
             {
                 PythonResolutionStatus.SpawnForbidden =>
-                    $"this host forbids starting another program ({resolution.Message}); cook the mod on a PC with the same game build and copy assets/cooked to the server",
+                    "This host forbids starting another program. Ask the host to allow Kiln to start Python.",
                 PythonResolutionStatus.HashMismatch =>
-                    $"{resolution.Message}; replace it with the official python-{ServerCookConfig.PinnedPythonVersion}-embed-amd64.zip or cook on a PC",
-                PythonResolutionStatus.CookToolsMissing =>
-                    $"{resolution.Message}, or run kiln cook <mod> --game <server>",
+                    $"Python verification failed. Upload python-{ServerCookConfig.PinnedPythonVersion}-embed-amd64.zip as kiln/cook/python.zip.",
+                PythonResolutionStatus.CookToolsMissing => "Missing cook tools. Install the complete Kiln server pack.",
+                PythonResolutionStatus.DownloadFailed => $"{resolution.Message}. Upload python-{ServerCookConfig.PinnedPythonVersion}-embed-amd64.zip as kiln/cook/python.zip.",
                 _ => resolution.Message,
             };
-            foreach (var job in due)
-                log(LogLevel.Warn, ServerCookAnalyzer.FormatDueLine(job, action));
-            return new Summary(due.Count, 0, clientOnlyCount, new(StringComparer.Ordinal), false,
-                resolution.Status == PythonResolutionStatus.SpawnForbidden);
+            foreach (var job in jobs.Where(j => !Optional(j)))
+            {
+                Fail(job.Id, Due(job, action));
+                if (resolution.Status == PythonResolutionStatus.DownloadFailed)
+                    ServerCookPool.RecordFailure(gameDir, gameBuild, job, runtimeKilnVersion, action, retry);
+            }
+            return Done();
         }
 
         var tools = resolution.Tools!;
-        var python = resolution.Python!;
-        foreach (var job in due)
-            log(LogLevel.Info, ServerCookAnalyzer.FormatDueLine(job, $"cooking now ({resolution.Message})"));
-
-        var sw = Stopwatch.StartNew();
+        using var python = resolution.Python!;
         var budget = budgetOverride ?? ServerCookPool.Budget.Detect(config.MaxJobs);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(config.TimeoutSeconds));
         var cookOne = cookOneOverride ?? ((job, places, token) =>
             ServerCookPool.CookOneMod(gameDir, gameBuild, job, tools, python, config, places, log, token, envOverrides?.ExtraToolEnv));
 
-        var outcomes = ServerCookPool.Run(due, budget, cookOne, log, ct);
-        var failedCooks = new Dictionary<string, string>(StringComparer.Ordinal);
-        var cookedCount = 0;
-        var spawnForbidden = false;
-
-        foreach (var o in outcomes)
+        var outcomes = ServerCookPool.Run(jobs, budget, cookOne, log, deadline.Token);
+        var cooked = 0;
+        for (var i = 0; i < outcomes.Count; i++)
         {
-            if (o.SpawnForbidden)
-            {
-                spawnForbidden = true;
-                var job = due.First(j => j.Id == o.ModId);
-                log(LogLevel.Warn, ServerCookAnalyzer.FormatDueLine(job,
-                    $"this host forbids starting another program ({o.Error}); cook the mod on a PC with the same game build and copy assets/cooked to the server"));
-                continue;
-            }
-            if (o.Ok)
-            {
-                cookedCount++;
-            }
-            else
-            {
-                var reason = $"server cook failed: {o.Error ?? "unknown error"}";
-                failedCooks[o.ModId] = reason;
-                log(LogLevel.Error, $"cook: mod {o.ModId} switched off for this start: {reason} (the server continues without it)");
-            }
+            var outcome = outcomes[i];
+            if (outcome.Ok) { cooked++; continue; }
+            spawnForbidden |= outcome.SpawnForbidden;
+            if (Optional(jobs[i])) continue;
+            var reason = $"Server cook failed. {outcome.Error ?? "Unknown error"}";
+            Fail(outcome.ModId, reason);
+            if (outcome.Error is not ("no cook slot available" or "not enough free memory to cook safely" or "cook did not run") &&
+                !outcome.SpawnForbidden)
+                ServerCookPool.RecordFailure(gameDir, gameBuild, jobs[i], tools.Version, reason, retry);
         }
+        return Done(cooked, true);
+    }
 
-        log(failedCooks.Count > 0 ? LogLevel.Warn : LogLevel.Info,
-            $"cook: finished {due.Count} due mod(s) in {sw.Elapsed.TotalSeconds:F1} s: {cookedCount} cooked, {failedCooks.Count} failed");
+    private static string RetryKey(string game, string configDir, string? version, ServerCookConfig config,
+        ServerCookPython.EnvironmentOverrides? env)
+    {
+        var stamps = new List<string?> { version, config.ToString(), env?.PathEnv ?? Environment.GetEnvironmentVariable("PATH"),
+            env?.EnvPython ?? Environment.GetEnvironmentVariable("KILN_PYTHON"), env?.EnvRepo ?? Environment.GetEnvironmentVariable("KILN_REPO") };
+        foreach (var path in new[] { Path.Combine(configDir, ServerCookConfig.FileName),
+            Path.Combine(game, "kiln", "cooktools", "VERSION"), Path.Combine(game, "kiln", "cook", "python.zip"),
+            Path.Combine(game, "kiln", "python", OperatingSystem.IsWindows() ? "python.exe" : "python3"),
+            config.Python, env?.EnvPython ?? Environment.GetEnvironmentVariable("KILN_PYTHON") })
+            if (path is not null && File.Exists(path)) stamps.Add(File.GetLastWriteTimeUtc(path).Ticks.ToString());
+        return ServerCookHash.Sha256Hex(System.Text.Encoding.UTF8.GetBytes(string.Join('\n', stamps)));
+    }
 
-        return new Summary(due.Count, cookedCount, clientOnlyCount, failedCooks, true, spawnForbidden);
+    private sealed class FolderLocks : IDisposable
+    {
+        private readonly Dictionary<string, ServerCookPool.PlacesLock> _held = new();
+        public void Acquire(string folder)
+        {
+            if (_held.ContainsKey(folder)) return;
+            _held.Add(folder, ServerCookPool.PlacesLock.TryAcquireFolder(folder) ??
+                throw new IOException("Another cook is using this folder or its lock is unavailable. Restart after it finishes."));
+        }
+        public void Dispose()
+        {
+            foreach (var held in _held.Values) held.Dispose();
+        }
     }
 }

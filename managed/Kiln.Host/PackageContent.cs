@@ -34,7 +34,7 @@ internal sealed partial class ModManager
     internal List<ServerCookCandidate> ServerCookCandidates()
     {
         var list = new List<ServerCookCandidate>();
-        foreach (var c in EnabledCandidates())
+        foreach (var c in ResolveProcess(EnabledCandidates(), selectingLibraryFiles: true).Order)
         {
             if (c.Manifest is null) continue;
             string physical;

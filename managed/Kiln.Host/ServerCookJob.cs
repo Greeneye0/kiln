@@ -92,7 +92,7 @@ internal static class ServerCookJobRunner
 
             void HandleLine(bool isErr, string raw)
             {
-                var line = raw.Length > MaxLineChars ? raw[..MaxLineChars] + "…" : raw;
+                var line = raw;
                 Volatile.Write(ref lastOutputTicks, Stopwatch.GetTimestamp());
                 lock (gate)
                 {
@@ -107,8 +107,8 @@ internal static class ServerCookJobRunner
                     }
                     if (isErr && firstError is null && !string.IsNullOrWhiteSpace(line))
                         firstError = line.Trim();
+                    try { onLine?.Invoke(isErr, line); } catch { }
                 }
-                try { onLine?.Invoke(isErr, line); } catch { }
             }
 
             var outReader = Task.Run(() => DrainLines(process.StandardOutput, false, HandleLine));
@@ -116,12 +116,12 @@ internal static class ServerCookJobRunner
 
             var started = Stopwatch.StartNew();
             string? stopped = null;
-            DateTime? exitedAt = null;
+            TimeSpan? exitedAt = null;
 
             while (true)
             {
                 var exited = process.HasExited;
-                if (exited && exitedAt is null) exitedAt = DateTime.UtcNow;
+                if (exited && exitedAt is null) exitedAt = started.Elapsed;
                 var readersDone = outReader.IsCompleted && errReader.IsCompleted;
                 if (exited && readersDone) break;
 
@@ -141,8 +141,11 @@ internal static class ServerCookJobRunner
                     stopped = $"stopped: the cook tool said nothing for {FormatDuration(quietTimeout)}";
                     break;
                 }
-                if (exitedAt is { } at && DateTime.UtcNow - at >= AfterExitGrace)
+                if (exitedAt is { } at && started.Elapsed - at >= AfterExitGrace)
+                {
+                    stopped = "a child process still holds the cook output open";
                     break;
+                }
 
                 Thread.Sleep(50);
             }
@@ -183,8 +186,24 @@ internal static class ServerCookJobRunner
     {
         try
         {
-            while (reader.ReadLine() is { } line)
-                handle(isErr, line);
+            var chunk = new char[4096];
+            var line = new StringBuilder(MaxLineChars);
+            int read;
+            while ((read = reader.Read(chunk, 0, chunk.Length)) > 0)
+            {
+                for (var i = 0; i < read; ++i)
+                {
+                    var c = chunk[i];
+                    if (c is '\n' or '\r')
+                    {
+                        if (line.Length != 0) handle(isErr, line.ToString());
+                        line.Clear();
+                    }
+                    else if (line.Length < MaxLineChars) line.Append(c);
+                    else line[MaxLineChars - 1] = '…';
+                }
+            }
+            if (line.Length != 0) handle(isErr, line.ToString());
         }
         catch (Exception e) when (e is IOException or ObjectDisposedException) { }
     }

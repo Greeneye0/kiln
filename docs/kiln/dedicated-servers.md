@@ -352,36 +352,31 @@ Restart the server. Since 0.2.0-dev.30.3, `kiln/logs/kiln.log` warns at the star
 `kiln/eml/mods` do not run either (ShroudForge reads only its own folder): move them to `mods/`. Without ShroudForge,
 Kiln runs the EML mods in `mods/` and `kiln/eml/mods` itself; the file does no harm there.
 
-**Mods with a cook recipe (automatic server cooking since 1.0).** Mods with a `cook.json` (`assets/cook.json`,
-`impact/cook.json`: player animations, creature bodies/animations, visual templates, Impact programs, voice-overs,
-sound indexes) are made from the game's files on each machine; a mod archive doesn't carry them. A mod with player
-animation states needs its cooked clips on the server too: without them the server refuses those states, and then
-refuses every player whose game has them.
+**Mods with a cook recipe (since 1.0).** Copy the mod into `kiln/mods/` and restart the server. Kiln
+uses the tools in `kiln/cooktools/` to make the files the server needs before it opens the world. These include
+player animation clips, creature bodies, Impact programs and voice-overs. The server skips client meshes and textures.
+A missing player animation clip can keep players with that animation from joining.
 
-Since 1.0, Kiln checks due server cooks at start before the world loads:
-- **Nothing due or client-only only:** servers without a due server cook pay no startup cost. Mods whose recipes only
-  make client-only files (meshes, worn looks, body regions, bone sets/clips, icons, textures) are skipped cleanly and
-  never refused by the server.
-- **What is logged (Point 1):** when a mod's server cook is due and cooking cannot run (turned off, no Python, or the
-  host forbids starting another program), `kiln/logs/kiln.log` logs one clear line naming the mod, why it is due, and
-  what to do.
-- **How the server cooks by itself (Point 2):** the server pack and runtime ship the Python cook tools in
-  `kiln/cooktools/` (pure Python and data, no `.exe` files). To run them, Kiln checks `KILN_PYTHON`, `"python"` in
-  `kiln/config/cook.json`, `kiln/python/python.exe`, a cached verified unpack under `kiln/data/cook/python/`, a
-  pre-uploaded `kiln/cook/python.zip`, and `PATH` for Python 3.10+ with a zstd decoder.
-  - **No unconsented downloads:** Kiln never downloads anything at server start unless you opt in. Set
-    `{"download": true}` in `kiln/config/cook.json` to let Kiln download the pinned Windows embeddable Python 3.14.10
-    archive from `python.org` once (~12.6 MB), verify its exact SHA-256, and unpack it into `kiln/data/cook/python/`.
-  - **Rented FTP hosts without downloads:** download `python-3.14.10-embed-amd64.zip` from `python.org` on your PC and
-    upload it as `kiln/cook/python.zip` (it is a `.zip`, not an `.exe`). Kiln checks its pinned SHA-256 and unpacks it
-    automatically on the next start without touching the network.
-  - **Pool, bounds, and failure isolation:** several due mods cook side by side using Kiln's shared `kiln-cook-slots`
-    pool with bounded memory and per-tool run/quiet time limits. A cook that fails never stops the server from starting:
-    the previous cooked files are restored, that mod is switched off for this start with the cook error as its reason in
-    `kiln.log` and `kiln/state/mods.json`, and the other mods load normally.
-  - **Off switch:** put `{"enabled": false}` in `kiln/config/cook.json`.
-  - **Hosts that forbid starting another program:** Kiln logs the clear line naming the due mod(s) and continues
-    starting; cook the mod on a PC running the same Enshrouded build and copy `assets/cooked` to the server.
+**FTP only, no Python installed?** Download
+[python-3.14.10-embed-amd64.zip](https://www.python.org/ftp/python/3.14.10/python-3.14.10-embed-amd64.zip)
+(12,619,664 bytes) to your PC. Upload that zip in binary mode as `kiln/cook/python.zip` and restart. Create the
+`cook` folder if needed. Leave the zip intact. Kiln checks its SHA-256 before unpacking a private copy for that start.
+Use the same Windows package under Wine. Your host must allow the server to start Python.
+The automatic workflow has been tested with synthetic server files. A live game under Wine and a rented FTP host
+still need testing.
+
+The server makes no download by default. To have it fetch the same zip from python.org and keep it for future cooks,
+put `{"download": true}` in `kiln/config/cook.json`. You can also give an absolute path to an installed Python
+3.10 or newer with zstd in `KILN_PYTHON` or the `"python"` setting. Kiln checks those paths first, then
+`kiln/python/python.exe`, the uploaded or saved zip, and system `PATH` outside game and mod folders.
+Set `{"enabled": false}` to turn off automatic cooking.
+
+Kiln starts no cook process for an up-to-date mod. For a due cook, leave free space for a working copy of the mod
+and its new outputs. Kiln checks the results before replacing the old files. If it stops during replacement, the next
+start restores the previous files first. A mod missing a required cook stays off with the reason in
+`kiln/logs/kiln.log`. Other mods can still load. After correcting a failed cook, change the mod or save
+`kiln/config/cook.json` again to retry. If Kiln cannot even publish the list of safe mods, the server starts without mods.
+Earlier servers still need the manual step. Players keep using their own version's normal launcher cook.
 
 You can still cook a mod by hand with the `kiln` CLI whenever you have shell access:
 
@@ -400,7 +395,7 @@ cook tools itself and unpacks them on first use into Kiln's data folder (`cookto
 needs from the machine is Python 3.10 or newer (`python3`). Python 3.14 reads the game's archives by itself; an older
 one uses the system's zstd library (libzstd, which nearly every Linux has) or the `zstandard` package, and `kiln cook`
 says in one sentence what is missing. On Windows, set `KILN_PYTHON` to a `python.exe`, or cook with the launcher, which
-brings its own Python. So this works on your own server, not on a rented one with only FTP. A developer's checkout
+brings its own Python. This manual command requires shell access. A developer's checkout
 still wins when `KILN_REPO` names one. The cook makes what the server uses
 (animations, skeletons, graphs, templates) and skips what only a player's game draws (models), one line each:
 `step 5 model moves_blade_anim: skipped on a dedicated server: only a game client draws it`. Cook again after every game
@@ -410,17 +405,15 @@ update.
 `kiln/state/cook-receipts`, and Kiln compares every cooked file it loads with those receipts
 ([modding/cooking.md](modding/cooking.md)). A cooked file no receipt lists (copied from your PC, from a download, or
 cooked by Kiln 0.2.0-dev.26 or older) is loaded with a warning by default (`… cooked files loaded that were not cooked
-on this machine …`); with `"cooked": "local"` in `kiln/kiln.json` it is not loaded. You do not have to do anything after
-updating Kiln: the server keeps running as before. You should run the `kiln cook` line above once more for each mod with
-a recipe all the same: it writes the receipts for what is there (it cooks each recipe that has none), the warnings go,
-and the default may change to `"local"` in a later release, which does not load cooked files without one. `"cooked": "any"` loads every cooked file without a
+on this machine …`); with `"cooked": "local"` in `kiln/kiln.json` it is not loaded. On 1.0, a due recipe still needs a complete cook, even if you copied files from a PC.
+A successful automatic or manual cook writes the receipts. `"cooked": "any"` loads every cooked file without a
 word (development servers).
 
 **A cooked mod is the same mod on the server and in a player's game.** Everything the cook makes from the game goes into
 the mod's `assets/cooked` folder, and that folder does not count as the mod: the hash the server advertises for the mod,
 the hash a modpack names and the one a player's game compares all leave it out (the mod's identity,
-[launcher/contracts.md](launcher/contracts.md) 5.11). Nothing else in the mod's folder changes: the server reads the
-shipped `assets/assets.json` as it is and skips a model's entries by what they are, with one line in `kiln/logs/kiln.log`:
+[launcher/contracts.md](launcher/contracts.md) 5.11). Ship the manifest the author’s cook writes. The server keeps a matching
+`assets/assets.json` and skips a model’s entries by what they are, with one line in `kiln/logs/kiln.log`:
 `assets: …/kiln/mods/<mod>: icons 0 (4 entries for clients only, skipped on this server), …`. So the launcher no longer
 lists a cooked mod as missing or changed after a join, and a modpack built from the server's folder (which leaves
 `assets/cooked` out) is the mod your players have, cooked or not.

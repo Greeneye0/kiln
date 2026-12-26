@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Win32.SafeHandles;
 
@@ -10,7 +9,7 @@ namespace Kiln.Host;
 /// <summary>Shared cook pool for dedicated-server startup cooking: interops with <c>kiln-manage::cook_pool</c> and
 /// <c>tools/modelcook/cook/places.py</c> through the same kernel-locked <c>kiln-cook-slots</c> folder
 /// (<c>slot0..slotN</c>, <c>peer0..peer63</c>, <c>play</c>, <c>wait</c>), orders mods smallest-first, bounds
-/// concurrent memory (<see cref="ReserveBytes"/> + per-mod peak estimate + warmup), isolates each mod with SetAside
+/// concurrent memory (<see cref="ReserveBytes"/> + per-mod peak estimate + warmup), isolates each mod with staging
 /// rollback on failure, and never stops server startup when a mod's cook fails.</summary>
 internal sealed class ServerCookPool
 {
@@ -19,9 +18,9 @@ internal sealed class ServerCookPool
     internal const long PerModMaxBytes = 2048L << 20;    // 2 GiB   (matches cook_pool.rs PER_MOD_MAX_BYTES)
     internal const long SmallMachineRam = 9L << 30;      // <= 9 GiB
     internal const int MaxPeers = 64;
-    private static readonly TimeSpan Warmup = TimeSpan.FromSeconds(8);
-    private static readonly TimeSpan FirstWaitMax = TimeSpan.FromSeconds(2);
-    private const string PrevPrefix = ".kiln-cooked-prev-";
+    private static readonly TimeSpan Warmup = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan FirstWaitMax = TimeSpan.FromMilliseconds(250);
+
 
     internal sealed record ModOutcome(string ModId, bool Ok, bool FilesWritten, string? Error, bool SpawnForbidden);
 
@@ -94,14 +93,20 @@ internal sealed class ServerCookPool
             {
                 if (!ct.IsCancellationRequested && pending.Count > 0)
                 {
-                    while (pending.Count > 0 && running.Count < maxMods)
+                    while (!ct.IsCancellationRequested && pending.Count > 0 && running.Count < maxMods)
                     {
                         var node = FindNextEligible(pending, due, activeIds, activeFolders);
                         if (node is null) break;
                         var (planIdx, _, peakMem) = node.Value;
                         var job = due[planIdx];
 
-                        // Memory gate for any second (or later) concurrent mod; the first mod always starts.
+                        // Even the first process must leave room for the server.
+                        if (running.Count == 0 && budget.FreeMemory() is long available && available < ReserveBytes + peakMem)
+                        {
+                            pending.Remove(node);
+                            results[planIdx] = new(job.Id, false, false, "not enough free memory to cook safely", false);
+                            continue;
+                        }
                         if (running.Count > 0)
                         {
                             var free = budget.FreeMemory();
@@ -134,6 +139,12 @@ internal sealed class ServerCookPool
                             }
                         }
 
+                        if (place is null)
+                        {
+                            pending.Remove(node);
+                            results[planIdx] = new(job.Id, false, false, "no cook slot available", false);
+                            continue;
+                        }
                         var peer = PlacesLock.TryAcquirePeer(placesDir, Math.Max(MaxPeers, cap), heldPeers, out var peerIdx);
                         pending.Remove(node);
 
@@ -313,12 +324,16 @@ internal sealed class ServerCookPool
         var runTimeout = TimeSpan.FromSeconds(config.TimeoutSeconds);
         var quietTimeout = TimeSpan.FromSeconds(config.QuietTimeoutSeconds);
         var stepTimeout = TimeSpan.FromSeconds(Math.Clamp(config.QuietTimeoutSeconds, 60, 180));
-        var memBytes = config.MemoryLimitMb > 0 ? (long)config.MemoryLimitMb << 20 : 0L;
+        var memBytes = config.MemoryLimitMb > 0 ? (long)config.MemoryLimitMb << 20 : PerModMaxBytes;
 
         var env = new Dictionary<string, string?>(StringComparer.Ordinal)
         {
             ["KILN_COOK_RECEIPT"] = "1",
-            ["KILN_COOK_LEAVE_OUT"] = "1",
+            ["KILN_COOK_LEAVE_OUT"] = null,
+            ["KILN_SERVER_COOK"] = "1",
+            ["KILN_SERVER_GAME"] = gameDir,
+            ["KILN_COOK_CLIPS"] = null,
+            ["KILN_MODEL_CACHE"] = "0",
             ["KILN_COOK_PLAY"] = "1",
             ["KILN_COOK_PLACES"] = placesDir,
             ["KILN_SOUNDCOOK_NO_BUILD"] = "1",
@@ -329,34 +344,21 @@ internal sealed class ServerCookPool
         if (tools.Version is not null) env["KILN_COOK_VERSION"] = tools.Version;
         if (tools.ToolId is not null) env["KILN_COOK_TOOL_ID"] = tools.ToolId;
         if (tools.SoundHelper is not null) env["KILN_SOUNDCOOK"] = tools.SoundHelper;
-        if (config.MaxJobs > 0) env["KILN_COOK_JOBS"] = config.MaxJobs.ToString();
+        env["KILN_COOK_JOBS"] = "1"; // The outer pool owns the shared slots.
         if (extraEnv is not null)
             foreach (var (k, v) in extraEnv) env[k] = v;
 
-        SetAside? kept = null;
-        try
-        {
-            kept = SetAside.Begin(job.Folder, gameDir);
-            env["KILN_COOK_REPLACED"] = kept.ReplacedDir;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            var err = $"could not prepare clean cook folder: {e.Message}";
-            RecordOutcome(gameDir, gameBuild, job, tools.Version, ok: false, files: false, error: err);
-            return new ModOutcome(job.Id, false, false, err, false);
-        }
+        using var stage = new ServerCookTransaction(gameDir, job.Folder);
+        stage.Begin(job, ct);
+        env["KILN_SERVER_WORK"] = stage.Work;
+        env["KILN_SERVER_MOD"] = job.Folder;
+        env["KILN_SERVER_RECEIPTS"] = stage.Receipts;
+        env["KILN_COOK_REPLACED"] = stage.Replaced;
+        env.TryAdd("KILN_OUT", Path.Combine(stage.Replaced, "out"));
 
         var allOk = true;
         var spawnForbidden = false;
         string? firstFailure = null;
-        var lastLines = new Queue<string>();
-
-        void NoteLine(string line)
-        {
-            if (string.IsNullOrWhiteSpace(line)) return;
-            lastLines.Enqueue(line.Trim());
-            while (lastLines.Count > 12) lastLines.Dequeue();
-        }
 
         try
         {
@@ -365,8 +367,8 @@ internal sealed class ServerCookPool
             {
                 var sc = Path.Combine(tools.Root, "tools", "soundcook", "soundcook.py");
                 var res = ServerCookJobRunner.RunProcess(
-                    python.Program, ["-B", "-I", "-X", "utf8", sc, "blocks", job.Folder],
-                    tools.Root, env, stepTimeout, stepTimeout, memBytes, (_, l) => NoteLine(l), ct);
+                    python.Program, ["-B", "-I", "-X", "utf8", sc, "blocks", stage.Work],
+                    tools.Root, env, stepTimeout, stepTimeout, memBytes, null, ct);
                 if (res.SpawnForbidden) { spawnForbidden = true; allOk = false; firstFailure = res.StoppedReason; }
                 else if (!res.Succeeded)
                 {
@@ -376,7 +378,7 @@ internal sealed class ServerCookPool
             }
 
             // Re-scan recipes after sound blocks may have created assets/cook.json.
-            var recipes = ServerCookAnalyzer.FindRecipes(job.Folder);
+            var recipes = ServerCookAnalyzer.FindRecipes(stage.Work);
 
             // 2. Each */cook.json recipe
             foreach (var recipe in recipes)
@@ -397,9 +399,9 @@ internal sealed class ServerCookPool
                 args.Add(recipe);
                 args.Add("--update-manifest");
 
-                log(LogLevel.Info, $"cook: cooking {job.Id} ({toolName}: {Path.GetRelativePath(job.Folder, recipe).Replace('\\', '/')})");
+                log(LogLevel.Info, $"cook: cooking {job.Id} ({toolName}: {Path.GetRelativePath(stage.Work, recipe).Replace('\\', '/')})");
                 var res = ServerCookJobRunner.RunProcess(
-                    python.Program, args, tools.Root, env, runTimeout, quietTimeout, memBytes, (_, l) => NoteLine(l), ct);
+                    python.Program, args, tools.Root, env, runTimeout, quietTimeout, memBytes, null, ct);
                 if (res.SpawnForbidden)
                 {
                     spawnForbidden = true;
@@ -410,7 +412,7 @@ internal sealed class ServerCookPool
                 if (!res.Succeeded)
                 {
                     allOk = false;
-                    firstFailure ??= SummarizeFailure($"{toolName} ({Path.GetRelativePath(job.Folder, recipe).Replace('\\', '/')})", res);
+                    firstFailure ??= SummarizeFailure($"{toolName} ({Path.GetRelativePath(stage.Work, recipe).Replace('\\', '/')})", res);
                 }
             }
 
@@ -420,8 +422,8 @@ internal sealed class ServerCookPool
                 var mc = Path.Combine(tools.Root, "tools", "modelcook", "modelcook.py");
                 log(LogLevel.Info, $"cook: cooking {job.Id} (blocks bodies)");
                 var res = ServerCookJobRunner.RunProcess(
-                    python.Program, ["-B", "-I", "-X", "utf8", mc, "--game", gameDir, "looks", job.Folder, "--update-manifest"],
-                    tools.Root, env, runTimeout, quietTimeout, memBytes, (_, l) => NoteLine(l), ct);
+                    python.Program, ["-B", "-I", "-X", "utf8", mc, "--game", gameDir, "looks", stage.Work, "--update-manifest"],
+                    tools.Root, env, runTimeout, quietTimeout, memBytes, null, ct);
                 if (res.SpawnForbidden)
                 {
                     spawnForbidden = true;
@@ -441,32 +443,19 @@ internal sealed class ServerCookPool
                 firstFailure = "stopped: the cook was canceled";
             }
 
-            // A .kiln package is read-only: its own shipped files must not have been altered by the cook.
-            if (allOk && job.PackagePath is not null && kept.OwnFilesChanged(job.Folder) is { Count: > 0 } altered)
+            if (!allOk) return new(job.Id, false, false, firstFailure ?? "cook failed", spawnForbidden);
+            stage.Commit(job, () => ServerCookHash.RecordCookedMod(gameDir, job.Id, new()
             {
-                allOk = false;
-                firstFailure = $"the cook changed files shipped inside the .kiln package ({string.Join(", ", altered)}): " +
-                               "ship assets/assets.json, assets/cook.json and blocks/*.materials.json as the cook writes them";
-            }
-
-            if (allOk)
-            {
-                kept.Commit(job.Folder, gameDir);
-                var (listed, _) = ServerCookHash.CheckReceipts(gameDir, job.Folder);
-                var filesWritten = listed > 0 || ServerCookHash.HasCookedFiles(job.Folder);
-                RecordOutcome(gameDir, gameBuild, job, tools.Version, ok: true, files: filesWritten, error: null);
-                return new ModOutcome(job.Id, true, filesWritten, null, false);
-            }
-
-            kept.Restore(job.Folder, gameDir);
-            var errSummary = firstFailure ?? (lastLines.Count > 0 ? string.Join(" | ", lastLines.TakeLast(3)) : "cook failed");
-            if (!spawnForbidden)
-                RecordOutcome(gameDir, gameBuild, job, tools.Version, ok: false, files: false, error: errSummary);
-            return new ModOutcome(job.Id, false, false, errSummary, spawnForbidden);
+                Identity = ServerCookHash.ModIdentity(job.Folder),
+                GameBuild = gameBuild,
+                At = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"),
+                Ok = true, Files = true, Kiln = tools.Version,
+            }));
+            return new(job.Id, true, true, null, false);
         }
-        finally
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            kept?.Dispose();
+            return new(job.Id, false, false, e.Message, false);
         }
     }
 
@@ -474,6 +463,7 @@ internal sealed class ServerCookPool
     {
         try
         {
+            if (new FileInfo(recipePath).Length > 4L << 20) throw new InvalidDataException("the recipe is too large to inspect safely");
             using var doc = JsonDocument.Parse(File.ReadAllText(recipePath), new JsonDocumentOptions
             {
                 CommentHandling = JsonCommentHandling.Skip,
@@ -483,7 +473,7 @@ internal sealed class ServerCookPool
                 doc.RootElement.TryGetProperty("tool", out var tv) && tv.ValueKind == JsonValueKind.String)
                 return tv.GetString()!;
         }
-        catch { }
+        catch (JsonException) { }
         return "modelcook";
     }
 
@@ -495,216 +485,17 @@ internal sealed class ServerCookPool
         return string.IsNullOrWhiteSpace(last) ? $"{step}: exited with code {res.ExitCode}" : $"{step}: {last}";
     }
 
-    private static void RecordOutcome(string gameDir, string gameBuild, ServerCookJob job, string? toolsVersion,
-        bool ok, bool files, string? error)
+    internal static void RecordFailure(string gameDir, string gameBuild, ServerCookJob job, string? version, string error, string retryKey)
     {
         try
         {
-            // Recompute post-cook identity (mirrors kiln-manage cook.rs): --update-manifest may write assets/assets.json
-            // or blocks/*.materials.json inside a folder mod, so recording the post-cook kdh1 prevents a second start
-            // from re-cooking an already-fresh mod.
-            var identity = job.Identity;
-            if (ok && job.PackagePath is null)
+            ServerCookHash.RecordCookedMod(gameDir, job.Id, new()
             {
-                try { identity = ServerCookHash.ModIdentity(job.Folder); } catch { }
-            }
-            ServerCookHash.RecordCookedMod(gameDir, job.Id, new ServerCookHash.CookedModRecord
-            {
-                Identity = identity,
-                GameBuild = gameBuild,
-                At = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"),
-                Ok = ok,
-                Files = files,
-                Error = error,
-                Kiln = toolsVersion,
+                Identity = job.Identity, GameBuild = gameBuild, At = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"),
+                Ok = false, Files = false, Error = error, Kiln = version, RetryKey = retryKey,
             });
         }
-        catch { }
-    }
-
-    /// <summary>Moves existing <c>assets/cooked</c> aside before a clean cook and restores it + receipts + own files
-    /// if the cook fails.</summary>
-    private sealed class SetAside : IDisposable
-    {
-        private readonly string? _prevDir;
-        private readonly List<(string Path, byte[] Bytes, DateTime Mtime)> _receipts;
-        private readonly List<(string Path, byte[]? Bytes)> _own;
-        internal readonly string ReplacedDir;
-
-        private SetAside(string? prevDir, List<(string, byte[], DateTime)> receipts, List<(string, byte[]?)> own, string replacedDir)
-        {
-            _prevDir = prevDir;
-            _receipts = receipts;
-            _own = own;
-            ReplacedDir = replacedDir;
-        }
-
-        internal static SetAside Begin(string modDir, string gameDir)
-        {
-            var assets = Path.Combine(modDir, "assets");
-            var cooked = Path.Combine(assets, "cooked");
-            if (Path.Exists(cooked) && !ServerCookHash.PlainPathUnder(modDir, cooked))
-                throw new IOException($"{cooked}: refuses symlink in mod assets/cooked");
-
-            var receipts = new List<(string, byte[], DateTime)>();
-            foreach (var r in ServerCookHash.ReceiptsOf(gameDir, modDir))
-            {
-                if (File.Exists(r.FilePath))
-                    receipts.Add((r.FilePath, File.ReadAllBytes(r.FilePath), File.GetLastWriteTimeUtc(r.FilePath)));
-            }
-
-            var own = new List<(string, byte[]?)>();
-            foreach (var f in OwnFiles(modDir))
-                own.Add((f, File.Exists(f) && !ServerCookHash.IsLinkOrReparse(f) ? File.ReadAllBytes(f) : null));
-
-            var replacedDir = Path.Combine(Path.GetTempPath(), ".kiln-server-cook-replaced-" + RandomNumberGenerator.GetHexString(8, lowercase: true));
-            Directory.CreateDirectory(replacedDir);
-
-            string? prevDir = null;
-            if (Directory.Exists(cooked))
-            {
-                prevDir = Path.Combine(assets, PrevPrefix + RandomNumberGenerator.GetHexString(6, lowercase: true));
-                Directory.CreateDirectory(prevDir);
-                try { Directory.Move(cooked, Path.Combine(prevDir, "cooked")); }
-                catch
-                {
-                    try { Directory.Delete(prevDir, recursive: true); } catch { }
-                    throw;
-                }
-            }
-            else if (File.Exists(cooked))
-            {
-                File.Delete(cooked);
-            }
-            return new SetAside(prevDir, receipts, own, replacedDir);
-        }
-
-        internal List<string> OwnFilesChanged(string modDir)
-        {
-            var changed = new List<string>();
-            var before = _own.ToDictionary(x => x.Path, x => x.Bytes, StringComparer.Ordinal);
-            foreach (var f in OwnFiles(modDir).Union(before.Keys, StringComparer.Ordinal))
-            {
-                var prev = before.GetValueOrDefault(f);
-                byte[]? now = File.Exists(f) && !ServerCookHash.IsLinkOrReparse(f) ? File.ReadAllBytes(f) : null;
-                var same = (prev is null && now is null) || (prev is not null && now is not null && prev.AsSpan().SequenceEqual(now));
-                if (!same) changed.Add(Path.GetRelativePath(modDir, f).Replace('\\', '/'));
-            }
-            return changed;
-        }
-
-        internal void Commit(string modDir, string gameDir)
-        {
-            // Remove receipts that were NOT rewritten by this cook (same bytes and timestamp).
-            foreach (var r in ServerCookHash.ReceiptsOf(gameDir, modDir))
-            {
-                if (_receipts.Exists(old => old.Path == r.FilePath && File.Exists(r.FilePath) &&
-                    File.GetLastWriteTimeUtc(r.FilePath) == old.Mtime && File.ReadAllBytes(r.FilePath).AsSpan().SequenceEqual(old.Bytes)))
-                {
-                    try { File.Delete(r.FilePath); } catch { }
-                }
-            }
-            RemoveLeftOvers(modDir);
-        }
-
-        internal void Restore(string modDir, string gameDir)
-        {
-            var cooked = Path.Combine(modDir, "assets", "cooked");
-            try
-            {
-                if (Directory.Exists(cooked) && !ServerCookHash.IsLinkOrReparse(cooked)) Directory.Delete(cooked, recursive: true);
-                else if (File.Exists(cooked)) File.Delete(cooked);
-            }
-            catch { }
-
-            if (_prevDir is not null)
-            {
-                var before = Path.Combine(_prevDir, "cooked");
-                try
-                {
-                    if (Directory.Exists(before)) Directory.Move(before, cooked);
-                    if (Directory.Exists(_prevDir) && !Directory.EnumerateFileSystemEntries(_prevDir).Any())
-                        Directory.Delete(_prevDir);
-                }
-                catch { }
-            }
-
-            // Restore receipts
-            var oldPaths = _receipts.Select(r => r.Path).ToHashSet(StringComparer.Ordinal);
-            foreach (var cur in ServerCookHash.ReceiptsOf(gameDir, modDir))
-                if (!oldPaths.Contains(cur.FilePath))
-                    try { File.Delete(cur.FilePath); } catch { }
-            foreach (var (path, bytes, _) in _receipts)
-            {
-                try
-                {
-                    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                    File.WriteAllBytes(path, bytes);
-                }
-                catch { }
-            }
-
-            // Restore own files that this cook touched
-            var allOwn = OwnFiles(modDir).Union(_own.Select(o => o.Path), StringComparer.Ordinal);
-            var map = _own.ToDictionary(o => o.Path, o => o.Bytes, StringComparer.Ordinal);
-            foreach (var file in allOwn)
-            {
-                if (!ServerCookHash.PlainPathUnder(modDir, file)) continue;
-                var prev = map.GetValueOrDefault(file);
-                try
-                {
-                    if (prev is null) { if (File.Exists(file)) File.Delete(file); }
-                    else File.WriteAllBytes(file, prev);
-                }
-                catch { }
-            }
-        }
-
-        public void Dispose()
-        {
-            try { if (Directory.Exists(ReplacedDir)) Directory.Delete(ReplacedDir, recursive: true); } catch { }
-        }
-
-        private static List<string> OwnFiles(string modDir)
-        {
-            var list = new List<string>
-            {
-                Path.Combine(modDir, "assets", "assets.json"),
-                Path.Combine(modDir, "assets", "cook.json"),
-            };
-            var blocksDir = Path.Combine(modDir, "blocks");
-            if (Directory.Exists(blocksDir))
-            {
-                try
-                {
-                    foreach (var f in Directory.EnumerateFiles(blocksDir, "*.materials.json"))
-                        list.Add(f);
-                }
-                catch { }
-            }
-            list.Sort(StringComparer.Ordinal);
-            return list;
-        }
-
-        private static void RemoveLeftOvers(string modDir)
-        {
-            var assets = Path.Combine(modDir, "assets");
-            if (!Directory.Exists(assets) || !ServerCookHash.PlainPathUnder(modDir, assets)) return;
-            try
-            {
-                foreach (var entry in Directory.EnumerateFileSystemEntries(assets))
-                {
-                    if (!Path.GetFileName(entry).StartsWith(PrevPrefix, StringComparison.Ordinal)) continue;
-                    try
-                    {
-                        if (ServerCookHash.IsLinkOrReparse(entry) || File.Exists(entry)) File.Delete(entry);
-                        else if (Directory.Exists(entry)) Directory.Delete(entry, recursive: true);
-                    }
-                    catch { }
-                }
-            }
-            catch { }
-        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     // ---- Shared places directory & OS locking (interoperates with places.py & cook_pool.rs) ----
@@ -830,6 +621,45 @@ internal sealed class ServerCookPool
             return null;
         }
 
+        // Rust's cook_folder_lock_path hashes canonicalize(dir), including the verbatim Windows prefix.
+        private static string RealFolder(string path)
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                using var dir = CreateFileW(path, 0, FileShare.ReadWrite | FileShare.Delete, 0, FileMode.Open, 0x02000000, 0);
+                if (dir.IsInvalid) throw new IOException("cannot open the cook folder for locking");
+                var name = new char[32768];
+                var size = GetFinalPathNameByHandleW(dir, name, (uint)name.Length, 0);
+                if (size == 0 || size >= name.Length) throw new IOException("cannot resolve the cook folder for locking");
+                return new string(name, 0, (int)size);
+            }
+            var resolved = RealPath(path, 0);
+            if (resolved == 0) throw new IOException("cannot resolve the cook folder for locking");
+            try { return Marshal.PtrToStringUTF8(resolved)!; }
+            finally { Free(resolved); }
+        }
+
+        [DllImport("kernel32.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
+        private static extern SafeFileHandle CreateFileW(string file, uint access, FileShare share, nint security,
+            FileMode mode, uint flags, nint template);
+
+        [DllImport("kernel32.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
+        private static extern uint GetFinalPathNameByHandleW(SafeFileHandle file, [Out] char[] name, uint capacity, uint flags);
+
+        [DllImport("libc", EntryPoint = "realpath")]
+        private static extern nint RealPath([MarshalAs(UnmanagedType.LPUTF8Str)] string path, nint buffer);
+
+        [DllImport("libc", EntryPoint = "free")]
+        private static extern void Free(nint ptr);
+
+        internal static PlacesLock? TryAcquireFolder(string folder)
+        {
+            var dir = Path.Combine(Path.GetTempPath(), "kiln-cook-locks" + GetUnixUid());
+            if (!PrepareDir(dir)) return null;
+            var path = Path.Combine(dir, ServerCookTransaction.Key(RealFolder(folder)) + ".lock");
+            return TryOpenAndLock(path, true, out var fs) == LockState.Ok && fs is not null ? new PlacesLock(fs) : null;
+        }
+
         private static bool PrepareDir(string dir)
         {
             try
@@ -847,8 +677,8 @@ internal sealed class ServerCookPool
             stream = null;
             try
             {
-                if (Path.Exists(path) && ServerCookHash.IsLinkOrReparse(path)) return LockState.Unsupported;
-                var fs = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);
+                if (ServerCookHash.IsLinkOrReparse(path)) return LockState.Unsupported;
+                var fs = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.ReadWrite);
                 var st = LockByte0(fs.SafeFileHandle, exclusive);
                 if (st == LockState.Ok) { stream = fs; return LockState.Ok; }
                 fs.Dispose();

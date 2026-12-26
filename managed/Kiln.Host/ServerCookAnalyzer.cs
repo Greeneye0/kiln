@@ -90,6 +90,7 @@ internal static class ServerCookAnalyzer
         if (packagePath is not null && packageShipsCooked)
             return new ServerCookInspection(ServerCookKind.None, null, null, "package ships assets/cooked");
 
+        if (ServerCookHash.IsLinkOrReparse(folder)) throw new IOException("the mod folder is a link");
         var recipes = FindRecipes(folder);
         var blocks = ScanBlocks(folder);
         if (recipes.Count == 0 && !blocks.HasAnyCookable)
@@ -121,20 +122,15 @@ internal static class ServerCookAnalyzer
         if (WaitsForKiln(kilnRange, runtimeKilnVersion) is { } waitWhy)
             return new ServerCookInspection(ServerCookKind.ServerNeeded, null, waitWhy, null);
 
-        string identity;
-        try { identity = ServerCookHash.ModIdentity(folder); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
-        {
-            // Let the cook stage surface or skip unreadable folders cleanly.
-            identity = "unreadable:" + e.Message;
-        }
-
+        var identity = ServerCookHash.ModIdentity(folder);
         cookedState.Mods.TryGetValue(modId, out var last);
         var intact = true;
         if (last is { Ok: true } && last.Identity == identity && last.GameBuild == gameBuild)
         {
-            var (listed, asMade) = ServerCookHash.CheckReceipts(gameDir, folder);
-            intact = listed > 0 ? asMade : (!last.Files && !ServerCookHash.HasCookedFiles(folder));
+            var receipts = ServerCookHash.ReceiptsOf(gameDir, folder);
+            intact = receipts.Any(r => r.Files.Count > 0)
+                ? receipts.All(r => ServerCookHash.AsMade(folder, r)) && RecipesCovered(folder, recipes, receipts)
+                : !last.Files && !ServerCookHash.HasCookedFiles(folder);
         }
 
         var reason = NeedsCook(last, identity, gameBuild, kilnRange, runtimeKilnVersion, intact)
@@ -159,6 +155,31 @@ internal static class ServerCookAnalyzer
             Recipes: recipes);
 
         return new ServerCookInspection(ServerCookKind.ServerNeeded, job, null, null);
+    }
+
+    internal static bool RecipesCovered(string folder, IEnumerable<string> recipes, List<ServerCookHash.CookReceipt> receipts)
+    {
+        foreach (var path in recipes)
+        {
+            var recipe = Path.GetRelativePath(folder, path).Replace('\\', '/');
+            var classification = ClassifyRecipe(folder, path);
+            if (!classification.ServerNeeded) continue;
+            bool Has(string tool) => receipts.Any(r => r.Recipe == recipe && r.Tool == tool && r.Files.Count > 0);
+            if (!Has(classification.TopTool) && !(classification.TopTool == "modelcook" && Has("modelcook.looks"))) return false;
+            if (new FileInfo(path).Length > 4L << 20) return false;
+            try
+            {
+                using var doc = JsonDocument.Parse(File.ReadAllText(path), JsonOptions);
+                if (doc.RootElement.ValueKind != JsonValueKind.Object) return false;
+                if (!doc.RootElement.TryGetProperty("steps", out var steps) || steps.ValueKind != JsonValueKind.Array) continue;
+                foreach (var step in steps.EnumerateArray())
+                    if (step.ValueKind == JsonValueKind.Object && step.TryGetProperty("tool", out var tool) &&
+                        tool.ValueKind == JsonValueKind.String && tool.GetString() is "animcook" or "impact" or "soundcook" &&
+                        !Has(tool.GetString()!)) return false;
+            }
+            catch (JsonException) { return false; }
+        }
+        return true;
     }
 
     internal static ServerCookReason? NeedsCook(
@@ -212,7 +233,10 @@ internal static class ServerCookAnalyzer
                 var name = Path.GetFileName(sub);
                 if (name.StartsWith('.')) continue;
                 var candidate = Path.Combine(sub, "cook.json");
-                if (File.Exists(candidate)) list.Add(candidate);
+                if (!File.Exists(candidate)) continue;
+                if (!ServerCookHash.PlainPathUnder(modDir, candidate))
+                    throw new InvalidDataException("a cook recipe is reached through a link");
+                list.Add(candidate);
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
@@ -223,7 +247,7 @@ internal static class ServerCookAnalyzer
     private static bool RecipeHasBlockSounds(string modDir)
     {
         var path = Path.Combine(modDir, "assets", "cook.json");
-        if (!File.Exists(path)) return false;
+        if (!File.Exists(path) || new FileInfo(path).Length > 4L << 20) return false;
         try
         {
             using var doc = JsonDocument.Parse(File.ReadAllText(path), JsonOptions);
@@ -346,6 +370,7 @@ internal static class ServerCookAnalyzer
             ?? (st.TryGetProperty("name", out var nv) && nv.ValueKind == JsonValueKind.String ? nv.GetString() : null)
             ?? (st.TryGetProperty("gltf", out var gv) && gv.ValueKind == JsonValueKind.String ? Path.GetFileNameWithoutExtension(gv.GetString()) : null);
         if (string.IsNullOrEmpty(stem)) return true;
+        if (stem.IndexOfAny(['/', '\\', ':', '\0']) >= 0) return true;
         return !File.Exists(Path.Combine(modDir, "blocks", stem + ".materials.json"));
     }
 
@@ -358,6 +383,7 @@ internal static class ServerCookAnalyzer
     {
         var blocksDir = Path.Combine(modDir, "blocks");
         if (!Directory.Exists(blocksDir)) return default;
+        if (!ServerCookHash.PlainPathUnder(modDir, blocksDir)) throw new InvalidDataException("the blocks folder is a link");
         var hasServer = false;
         var hasBodies = false;
         var hasSounds = false;
@@ -369,6 +395,7 @@ internal static class ServerCookAnalyzer
                 if (Path.GetFileName(file).StartsWith('.')) continue;
                 try
                 {
+                    if (ServerCookHash.IsLinkOrReparse(file)) throw new InvalidDataException("a blocks file is a link");
                     if (new FileInfo(file).Length > 4L << 20) continue;
                     using var doc = JsonDocument.Parse(File.ReadAllText(file), JsonOptions);
                     var root = doc.RootElement;
