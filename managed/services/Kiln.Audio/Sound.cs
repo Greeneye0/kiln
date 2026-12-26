@@ -114,13 +114,13 @@ public enum SoundEndReason
     StartFailed = 4,
     /// <summary>Failed: the game's sound system was never captured, so nothing can play.</summary>
     NoSoundSystem = 5,
-    /// <summary>Failed: the sound waited 10 s and never started (no client world for a followed sound, no voice-over manager, or a voice-over resource that never loaded).</summary>
+    /// <summary>The sound waited for the group deadline, or 10 s for a world, voice-over manager or resource.</summary>
     TimedOut = 6,
     /// <summary>Another line took the voice-over channel or the music slot.</summary>
     Replaced = 7,
     /// <summary>Voice-over: the line has no take for the player's voice language (the mod's cooked data).</summary>
     Silent = 8,
-    /// <summary>Narration: the lore queue did not take it (auto-play "never", queue full).</summary>
+    /// <summary>The mixer refused a layer or the lore queue declined a narration.</summary>
     Refused = 9,
     /// <summary>The client world ended: Game and Ambience sounds, followed sounds and voice-over lines stop with it.</summary>
     WorldEnded = 10,
@@ -450,7 +450,7 @@ public static unsafe class Sound
         if (t == null || h.IsNone || h.IsRemote) return null;
         var i = new AudioNative.Info { Size = (uint)sizeof(AudioNative.Info) };
         if (t->GetInfo(h.Value, &i) != AudioNative.Ok) return null;
-        if (!SoundSceneNames.Map.TryFrom(i.Scene, out var scene, out var why))
+        if (!SoundSceneNames.TryFrom(i.Scene, out var scene, out var why))
         {
             SoundSceneNames.Warn(why);
             return null;
@@ -537,7 +537,7 @@ public static unsafe class Sound
             var scenes = new uint[7];
             for (var i = 0; i < 7; i++) scenes[i] = s.Scenes[i];
             foreach (var scene in SoundSceneNames.Public)
-                scenes[(int)scene] = SoundSceneNames.Map.TryTo(scene, out var raw, out _) && raw < scenes.Length
+                scenes[(int)scene] = SoundSceneNames.TryTo(scene, out var raw, out _) && raw < scenes.Length
                     ? s.Scenes[(int)raw] : 0;
             return new AudioStatus((s.Flags & AudioNative.HasPlay) != 0, (s.Flags & AudioNative.System) != 0,
                 (s.Flags & AudioNative.HasVoiceover) != 0, (s.Flags & AudioNative.HasNarration) != 0,
@@ -629,7 +629,7 @@ internal static unsafe class AudioCore
     {
         var t = AudioNative.T;
         if (t == null || cue.IsNone) return SoundHandle.None;
-        if (!SoundSceneNames.Map.TryTo(scene, out var rawScene, out var why))
+        if (!SoundSceneNames.TryTo(scene, out var rawScene, out var why))
         {
             SoundSceneNames.Warn(why);
             return SoundHandle.None;

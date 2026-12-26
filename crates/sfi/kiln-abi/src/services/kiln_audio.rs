@@ -145,6 +145,15 @@ pub struct KilnAudioGameSound {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnAudioTrack {
+    pub cue: [u8; 16],
+    pub clip: [u8; 16],
+    pub age_ns: u64,
+    pub name: [core::ffi::c_char; 64],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnAudioApi {
     pub header: KilnServiceHeader,
     pub status: Option<unsafe extern "C" fn(*mut KilnAudioStatus) -> KilnResult>,
@@ -166,4 +175,13 @@ pub struct KilnAudioApi {
     pub pitch: Option<unsafe extern "C" fn(KilnSound, *mut f32) -> KilnResult>,
     pub subscribe_game_sound: Option<unsafe extern "C" fn(KilnOwner, KilnAudioGameSoundFn, *mut core::ffi::c_void, *mut KilnHandle) -> KilnResult>,
     pub unsubscribe_game_sound: Option<unsafe extern "C" fn(KilnHandle) -> KilnResult>,
+    pub hold_music: Option<unsafe extern "C" fn(KilnOwner, f32, i64, i64, i64, u32) -> KilnHandle>,
+    pub release_music: Option<unsafe extern "C" fn(KilnHandle)>,
+    pub music_held: Option<unsafe extern "C" fn(KilnHandle) -> u32>,
+    pub music_read: Option<unsafe extern "C" fn(*mut f32, *mut KilnAudioTrack, usize) -> usize>,
+    pub play_group: Option<unsafe extern "C" fn(KilnOwner, *const KilnAudioPlay, u32, i64, *mut KilnSound) -> KilnResult>,
+    pub stop_group: Option<unsafe extern "C" fn(KilnSound)>,
+    pub preload: Option<unsafe extern "C" fn(KilnOwner, *const u8) -> KilnHandle>,
+    pub release_preload: Option<unsafe extern "C" fn(KilnHandle)>,
+    pub load_state: Option<unsafe extern "C" fn(KilnHandle) -> u32>,
 }
