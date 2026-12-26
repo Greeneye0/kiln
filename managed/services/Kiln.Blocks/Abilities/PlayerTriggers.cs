@@ -25,7 +25,9 @@ internal static class PlayerTriggers
     private static readonly Dictionary<PlayerStateId, List<Entry>> States = new(), Actions = new();
     private static readonly List<Entry> Eating = new(), Eaten = new();
     private static readonly Dictionary<PlayerStateId, List<While>> Whiles = new();
-    private static readonly Dictionary<(uint Entity, Guid Give), bool> Held = new();
+    // whether a while-block's status is on, per player session (the slot entity and when that player joined): the next
+    // player in a slot starts without it
+    private static readonly Dictionary<(uint Entity, Guid Give), (bool On, ulong Joined)> Held = new();
     private static IDisposable? _states, _actions, _eating, _eaten, _reconcile;
     private static bool _warned;
 
@@ -319,17 +321,29 @@ internal static class PlayerTriggers
         lock (Gate)
             if (Whiles.TryGetValue(e.State, out var list) && list.Count > 0) whiles = list.ToList();
         if (whiles == null) return;
-        foreach (var w in whiles) Hold(w, e.Player.Entity, e.Entered);
+        foreach (var w in whiles) Hold(w, e.Player, e.Entered);
     }
 
-    private static void Hold(While w, EntityId who, bool on)
+    private static void Hold(While w, Player who, bool on)
     {
         lock (Gate)
-        {
-            if (Held.TryGetValue((who.Value, w.Give), out var was) && was == on) return;
-            Held[(who.Value, w.Give)] = on;
-        }
-        Run(on ? w.Give : w.Take, who, w.State.ToString());
+            if (!Changes(Held, who.Entity.Value, w.Give, who.JoinedStep, on)) return;
+        Run(on ? w.Give : w.Take, who.Entity, w.State.ToString());
+    }
+
+    /// <summary>Whether the status changes for this player session (and records it): not when the same session already has
+    /// it so. Another session in the slot (a player who joined since) counts as a change.</summary>
+    internal static bool Changes(Dictionary<(uint, Guid), (bool On, ulong Joined)> held, uint entity, Guid give, ulong joined, bool on)
+    {
+        if (held.TryGetValue((entity, give), out var was) && was.On == on && was.Joined == joined) return false;
+        held[(entity, give)] = (on, joined);
+        return true;
+    }
+
+    /// <summary>Forgets the players no longer in game.</summary>
+    internal static void Prune(Dictionary<(uint, Guid), (bool On, ulong Joined)> held, IReadOnlyCollection<uint> inGame)
+    {
+        foreach (var key in held.Keys.Where(k => !inGame.Contains(k.Item1)).ToList()) held.Remove(key);
     }
 
     private static void OnAction(PlayerActionEvent e)
@@ -385,11 +399,14 @@ internal static class PlayerTriggers
         While[] whiles;
         lock (Gate) whiles = Whiles.Values.SelectMany(x => x).ToArray();
         if (whiles.Length == 0) return;
+        var inGame = new HashSet<uint>();
         foreach (var p in Players.All)
         {
             if (!p.InGame || p.Entity.IsNone) continue;
+            inGame.Add(p.Entity.Value);
             foreach (var w in whiles)
-                if (PlayerStates.Check(p.Entity, w.State) is { } on) Hold(w, p.Entity, on);
+                if (PlayerStates.Check(p.Entity, w.State) is { } on) Hold(w, p, on);
         }
+        lock (Gate) Prune(Held, inGame);
     }
 }
