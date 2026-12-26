@@ -16,6 +16,8 @@ internal interface IGlowHost
     EntityId LocalPlayer { get; }
     bool WorldAvailable { get; }
     bool WorldExists(EntityId entity);
+    /// <summary>The entity's incarnation in the server's world (kiln.world); 0 when it isn't there or this game can't say.</summary>
+    uint Generation(EntityId entity) => 0;
 
     bool NativeRenderGlowAvailable { get; }
     string NativeRenderGlowDetail { get; }
@@ -50,6 +52,8 @@ internal sealed unsafe class LiveGlowHost : IGlowHost
     public EntityId LocalPlayer => VisualsRuntime.LocalPlayerOverride ?? (Client.Available && Client.HasLocalPlayer ? Client.LocalPlayer : EntityId.None);
     public bool WorldAvailable => World.Available;
     public bool WorldExists(EntityId entity) => World.Available && World.Exists(entity);
+    public uint Generation(EntityId entity) =>
+        LiveModelColorsHost.Instance.Look(entity, out var generation) == ModelColorsLook.Alive ? generation : 0;
 
     public bool NativeRenderGlowAvailable =>
         VisualsGlowNative.TryStatus(out var st) && st.Available != 0;
@@ -154,6 +158,7 @@ internal static unsafe partial class VisualsRuntime
         public WeaponGlow Glow;
         public ulong Owner;
         public bool SeenAlive;
+        public uint Generation;  // the entity's incarnation when first seen alive; 0: not known
     }
 
     private readonly record struct GlowChangedHandler(Action<EntityId, WeaponGlow?> Fn, ModContext? Mod);
@@ -644,7 +649,18 @@ internal static unsafe partial class VisualsRuntime
                 foreach (var (entityId, w) in ServerGlowWinners)
                 {
                     if (_glowHost.WorldExists(new EntityId(entityId)))
+                    {
+                        // the id has another incarnation: the glowing one despawned and another got the id since the last look
+                        var generation = _glowHost.Generation(new EntityId(entityId));
+                        if (w.SeenAlive && w.Generation != 0 && generation != 0 && generation != w.Generation)
+                        {
+                            despawned ??= [];
+                            despawned.Add(entityId);
+                            continue;
+                        }
                         w.SeenAlive = true;
+                        if (w.Generation == 0) w.Generation = generation;
+                    }
                     else if (w.SeenAlive)
                     {
                         despawned ??= [];
@@ -967,9 +983,11 @@ internal static unsafe partial class VisualsRuntime
             {
                 if (!ServerGlowWinners.TryGetValue(entityId, out var w))
                 {
+                    var alive = _glowHost.WorldAvailable && _glowHost.WorldExists(new EntityId(entityId));
                     w = new ServerGlowWinner
                     {
-                        SeenAlive = _glowHost.WorldAvailable && _glowHost.WorldExists(new EntityId(entityId)),
+                        SeenAlive = alive,
+                        Generation = alive ? _glowHost.Generation(new EntityId(entityId)) : 0,
                     };
                     ServerGlowWinners[entityId] = w;
                 }

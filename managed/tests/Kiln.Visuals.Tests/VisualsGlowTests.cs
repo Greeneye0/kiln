@@ -43,6 +43,8 @@ public sealed unsafe class VisualsGlowTests : IDisposable
         public List<string> Logs { get; } = [];
 
         public bool WorldExists(EntityId entity) => AliveEntities.Contains(entity.Value);
+        public Dictionary<uint, uint> Generations { get; } = [];
+        public uint Generation(EntityId entity) => AliveEntities.Contains(entity.Value) ? Generations.GetValueOrDefault(entity.Value) : 0;
 
         public bool TryGetHeldItem(EntityId entity, out ItemInstanceRef held)
         {
@@ -550,6 +552,19 @@ public sealed unsafe class VisualsGlowTests : IDisposable
         Visuals.SetHeldGlow(new EntityId(30), WeaponGlow.Steady(IceBlue, clearOnUnequip: false));
         VisualsRuntime.OnGlowServerStopping();
         Assert.Null(Visuals.EffectiveHeldGlow(new EntityId(30)));
+    }
+
+    [Fact]
+    public void An_entity_that_gets_a_despawned_ones_id_before_the_poll_has_none_of_its_glow()
+    {
+        var npc = new EntityId(20);
+        _gHost.Generations[npc.Value] = 5;
+        Visuals.SetHeldGlow(npc, WeaponGlow.Steady(PoisonGreen, clearOnUnequip: false));
+        for (var i = 0; i < 16; i++) VisualsRuntime.PumpGlows();
+        Assert.NotNull(Visuals.EffectiveHeldGlow(npc));  // the same one: kept
+        _gHost.Generations[npc.Value] = 6;  // it despawned and another one has the id
+        for (var i = 0; i < 16; i++) VisualsRuntime.PumpGlows();
+        Assert.Null(Visuals.EffectiveHeldGlow(npc));
     }
 
     [Fact]
