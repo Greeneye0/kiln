@@ -145,6 +145,11 @@ public static partial class Coverage
             "neither, so AltarClasses.UncountedAvailable is false and AltarClasses.Room() answers not Available with the reason, " +
             "without throwing (off the tick thread it says to call it there). Kiln.Rules.Tests drive the room's rules on a fake game",
             "kiln.rules.base_count");
+        Row("Sounds and the game's music (Kiln.Audio)", CoverageKind.RecordingFake,
+            "opt-in: use using var audio = new FakeAudio() inside the harness. Holds, loads, ordered layers, per-layer volume and " +
+            "stop take effect at once; set Missing or Refused to fail a cue. No decoding, real time or playback. Without the fake " +
+            "the row stays offline",
+            "kiln.audio");
         foreach (var fake in KitFakes.All) fake.AddCoverage(rows);  // dev.28 on: Fakes/<Service>/ (IKitFake)
     }
 }
