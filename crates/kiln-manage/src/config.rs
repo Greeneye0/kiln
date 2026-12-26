@@ -1247,7 +1247,11 @@ pub mod ini {
             }
             let Some((k, v)) = key_value(l.text) else { continue };
             let target = match &section {
-                Some(s) => root.get_mut(s).and_then(Value::as_object_mut).expect("section inserted"),
+                // (a key before the sections took the name: one name is a value or a section, never both)
+                Some(s) => match root.get_mut(s).and_then(Value::as_object_mut) {
+                    Some(t) => t,
+                    None => continue,
+                },
                 None => &mut root,
             };
             target.insert(k.to_string(), Value::String(v.to_string()));
@@ -1394,6 +1398,20 @@ pub mod ini {
         let mut out = text.to_string();
         out.replace_range(start..e, "");
         out
+    }
+}
+
+#[cfg(test)]
+mod ini_values_tests {
+    use super::ini;
+
+    /// A key before the sections with the name of a later section (a stranger's pack can bring such a file): read
+    /// without a panic, that section's keys left out (one name is a value or a section, never both).
+    #[test]
+    fn a_key_named_as_a_later_section_reads_without_a_panic() {
+        let v = std::panic::catch_unwind(|| ini::values("Loot=1\n[Loot]\nx=1\n[Other]\ny=2\n")).expect("no panic");
+        assert_eq!(v["Loot"], "1");
+        assert_eq!(v["Other"]["y"], "2");
     }
 }
 
