@@ -156,13 +156,13 @@ int main() {
     {
         g_wine = true;
         dualsense_attached();
-        CHECK(g_rows.size() == 2 && g_rows[0].second.state == KILN_CAP_UNAVAILABLE &&
+        CHECK(g_rows.size() == 3 && g_rows[0].second.state == KILN_CAP_UNAVAILABLE &&
               g_rows[0].second.text.find("Wine") != std::string::npos);
         g_rows.clear();
         CHECK(!dualsense_start());
         CHECK(g_state == 2 && g_loads == 0 && g_threads == 0 && g_events == 0 && !g_mgr && g_probes == 0);
-        CHECK(g_rows.size() == 2 && g_rows[1].first == "ui.pad_touch" && g_rows[1].second.state == KILN_CAP_UNAVAILABLE &&
-              g_rows[1].second.reason == KILN_CAP_REASON_SERVICE_MISSING && g_rows[1].second.text.find("Wine") != std::string::npos);
+        CHECK(g_rows.size() == 3 && g_rows[2].first == "ui.pad_touch" && g_rows[2].second.state == KILN_CAP_UNAVAILABLE &&
+              g_rows[2].second.reason == KILN_CAP_REASON_SERVICE_MISSING && g_rows[2].second.text.find("Wine") != std::string::npos);
         CHECK(!dualsense_start() && g_loads == 0);  // decided once
         g_wine = false;
         reset();
@@ -171,7 +171,7 @@ int main() {
     // polled stays invisible to Kiln, exactly as before this backend.
     {
         dualsense_attached();
-        CHECK(g_rows.size() == 2 && g_rows[0].second.state == KILN_CAP_PENDING);
+        CHECK(g_rows.size() == 3 && g_rows[0].second.state == KILN_CAP_PENDING);
         CHECK(dualsense_start() && g_state == 1 && g_threads == 1 && g_mgr);
         g_probe_answer = 1;  // an XInput pad the game has not polled yet
         g_probed = 1;        // and a stale mask from an earlier scan with a DualSense

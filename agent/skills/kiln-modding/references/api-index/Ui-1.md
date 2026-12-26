@@ -448,6 +448,18 @@ enum: After, Before
 ## GameTextStyle `0.2.35` — Named game text appearances for `RenderDraw.GameText`.
 enum: None, PlayerName, MapPlayerName, MapLabel, PlaceName, BossName, Title, Notice, Hint, UiScreenTitle `1.0.0`, UiWindowTitle `1.0.0`, UiSubsection `1.0.0`, UiListName `1.0.0`, UiBody `1.0.0`, UiControl `1.0.0`, UiSecondary `1.0.0`, UiCaption `1.0.0`, UiMark `1.0.0`, UiTab `1.0.0`, UiButton `1.0.0`, UiKeycap `1.0.0`, UiPlaceholder `1.0.0`
 
+## GameTriggerChange `1.0.0` — A change of the game's requested trigger effect or of the player's setting, for `PadTriggers.OnGameEffect`.
+- `GameTriggerChange(GameTriggerEffect Effect, bool Enabled)`
+- `DisplayName { get; } -> string` — The change as text, for example "game trigger effect: BowFire".
+- `Effect { get; init; } -> GameTriggerEffect` — The effect that the game requests from now on.
+- `Enabled { get; init; } -> bool` — False: the player turned adaptive triggers off in the game's settings.
+- `Gap { get; init; } -> bool` — True: changes before this one were lost, because more than 64 came since the last call.
+- `Sequence { get; init; } -> ulong` — The number of this change.
+- `TimeMs { get; init; } -> ulong` — When Kiln saw the change, in milliseconds since Windows started (GetTickCount64).
+
+## GameTriggerEffect `1.0.0` — An adaptive trigger effect that the game requests (`PadTriggers.OnGameEffect`), with the game's own names.
+enum: None, BowCharging, BowChargingComplete, BowFire, SpellCharging, SpellChargingComplete, SpellFire, SpellChannelling, SpecialAbilityIdle, SpecialAbilityCharging, SpecialAbilityFire, FishingIdle, FishingCharging, FishingCasting, FishingFishHooked, FishingReelIn
+
 ## GameUiState — keen::UiState: the game's top-level UI state.
 enum: None, Preload, PreGame, Load, LoreIntro, LoreOutro, Credits, Play
 

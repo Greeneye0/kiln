@@ -79,7 +79,7 @@ internal sealed partial class ModPackage
             }
             var package = new ModPackage(length, bytes, bytes == null ? new PackageInput(input, owns) : null)
                 { _source = (input as FileStream)?.Name, _stamp = stamp };
-            package.Validate(Large(length) && stamp != null ? Prior(receipt, package._source) : null);
+            package.Validate(receipt);
             if (bytes == null && (input.Length != length || (stamp != null && stamp != PackageStamp.Of(input))))
                 throw Bad("package changed while reading");
             if (bytes == null) owns = false; // transferred to the package until ReadFrom
@@ -101,6 +101,19 @@ internal sealed partial class ModPackage
         var length = _length;
         var same = true;
         var handle = (input as FileStream)?.SafeFileHandle;
+        if (handle != null && length <= Block)
+        {
+            // Several looks per start. Reuse a right-sized buffer instead of faulting in a
+            // native work buffer for each of the small packages on every look.
+            var bytes = ArrayPool<byte>.Shared.Rent((int)length);
+            try
+            {
+                var part = bytes.AsSpan(0, (int)length);
+                return OnCores.ReadInTurn(handle, part, 0) == length &&
+                    SHA256.HashData(part).AsSpan().SequenceEqual(_blocks[0]) && input.Length == length;
+            }
+            finally { ArrayPool<byte>.Shared.Return(bytes); }
+        }
         void Compare(int i, OnCores.Buffer buffer)
         {
             if (!Volatile.Read(ref same)) return;
@@ -122,7 +135,7 @@ internal sealed partial class ModPackage
     internal long Size(string name) => _entries.TryGetValue(name, out var e) ? e.Size : 0;
 
     // Only large data files of a large package qualify. Recovery and DLLs always get a full check.
-    private bool Track(string name, Entry e) => Large(_length) && e.Size > Block &&
+    private bool Track(string name, Entry e) => _largeTree && e.Size > Block &&
         !name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase);
 
     internal void Remember(string name, string path)
@@ -131,6 +144,17 @@ internal sealed partial class ModPackage
         if (!Track(name, entry)) return;
         using var file = File.OpenRead(path);
         entry.FileStamp = PackageStamp.Of(file);
+    }
+
+    // Boot and registry fingerprints count binary inputs by the same SHA-256 as the unpacker.
+    // A different file (including one edited since preflight) must be read by the walk instead.
+    internal bool HasFileStamp(string name) => _entries.TryGetValue(name, out var e) && e.FileStamp != null;
+
+    internal string? CheckedDigest(string name, string path, long length)
+    {
+        if (!_entries.TryGetValue(name, out var e) || e.Size != length || e.FileStamp == null) return null;
+        using var file = File.OpenRead(path);
+        return file.Length == length && PackageStamp.Of(file) == e.FileStamp ? Convert.ToHexStringLower(e.Digest) : null;
     }
 
     internal bool Matches(string name, FileStream file, OnCores.Buffer buffer)
@@ -232,6 +256,19 @@ internal sealed partial class ModPackage
     internal void Extract(string path, Stream target)
     {
         var entry = Find(path);
+        if (_bytes != null && entry.Method == 0)
+        {
+            bool held = false;
+            try
+            {
+                _bytes.DangerousAddRef(ref held);
+                var part = _bytes.Span.Slice((int)entry.Offset, (int)entry.Size);
+                if (!SHA256.HashData(part).AsSpan().SequenceEqual(entry.Digest)) throw PackageInput.Changed();
+                target.Write(part);
+                return;
+            }
+            finally { if (held) _bytes.DangerousRelease(); }
+        }
         using var stream = Packed(entry, verify: false);
         using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var buffer = ArrayPool<byte>.Shared.Rent(128 << 10);
@@ -381,7 +418,7 @@ internal sealed partial class ModPackage
         return value <= long.MaxValue ? (long)value : throw Bad("unrepresentable size");
     }
 
-    private void Validate(ModPackage? saved)
+    private void Validate(string? receipt)
     {
         // EOCD can have a uint16-sized comment. Its declared count and directory size bound our scan, not a policy cap.
         var end = _length - 22;
@@ -494,9 +531,10 @@ internal sealed partial class ModPackage
         // first bad entry in the archive's order.
         var entries = _entries.ToArray();
         _latest = _other = null;
-        if (Reuse(saved)) return;
+        _largeTree = Large(_length) || Large(declaredTotal);
+        if (_largeTree && Reuse(Prior(receipt, _source))) return;
         var sizes = new long[entries.Length];
-        OnCores.For(entries.Length + 1, i => i < entries.Length ? entries[i].Value.Size : long.MaxValue, (i, buffer) =>
+        OnCores.For(entries.Length + (Hash.Length == 0 ? 1 : 0), i => i < entries.Length ? entries[i].Value.Size : long.MaxValue, (i, buffer) =>
         {
             if (i < entries.Length) sizes[i] = Check(entries[i].Key, entries[i].Value);
             else HashArchive(buffer);

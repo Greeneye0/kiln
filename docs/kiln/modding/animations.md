@@ -1228,7 +1228,7 @@ refused, and another name fixes it.
 
 Since 0.2.0-dev.33.33. The game's villagers on the player's skeleton use one graph of their own, not the player's. With
 `"villagers": true` (in code, `Villagers = true` in `Define` or `DefinePlayerPose`) Kiln adds your state to that graph too, on
-every machine that has your mod, over its own merge of the player's melee moves into it
+every machine that has your mod, over its own merge of the player's combat moves into it
 ([villager-moves.md](../services/villager-moves.md)). That merge runs when one state asks for it, also in a start without a
 fighting villager.
 
@@ -1239,7 +1239,11 @@ fighting villager.
 | a state of `SM_Attack_Unarmed_FullBody`, `SM_Attack_Sword_Shield_FullBody`, `SM_Attack_Greatsword_FullBody`, `SM_Attack_Hammer_FullBody` or `SM_Attack_Dual_Daggers_FullBody` | the same place |
 | `Block_FullBody` | the same place; `SM_Main/Block_FullBody` names it too |
 | a pose like `Parry_FullBody` | beside the villagers' hit state: they have no parry |
-| staff, wand, bow, jump attack, dodge, sneak attack, kick, every overlay | no such place: refused for villagers, and the player's graph still takes it |
+| a supported staff, wand or bow state or overlay present in both graphs | the same place since 1.0. The built-in shots need no added state. |
+| jump attack, dodge, sneak attack, kick, overlays missing from the villager graph | refused for villagers. The player's graph still takes them. |
+
+The [eight crafters with separate skeletons](../services/villager-moves.md#the-eight-crafters) receive the built-in combat moves.
+`Villagers = true` adds your own states only to the shared graph on the player skeleton.
 
 An attack, a guard and a pose, whole. `assets/player-states.json`, with three clips of the mod's own cook:
 

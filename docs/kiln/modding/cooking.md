@@ -147,14 +147,17 @@ changes: the cooked files, `assets/assets.json`, the report and the error of a f
   `KILN_DATA_DIR` / `KILN_OUT`), prints `modelcook: N of M model(s) from cache` when hits are reused, and prunes its
   oldest entries automatically above 1024 MiB (`KILN_MODEL_CACHE_MB`). Pass `--no-cache` to `kiln cook` or
   `modelcook.py`, or set `KILN_MODEL_CACHE=0`, to turn it off (`KILN_MODEL_CACHE=<dir>` picks another folder).
-- **Different meshes are made side by side**, by helper processes. Every cook running for this user (parallel mod cooks,
+- **Kiln makes ordinary rigid and skinned meshes in batches.** The launcher or `kiln` reads the vertex data, binds the
+  skin, builds missing normals and tangents, packs the mesh and checks it against the source. Python handles cloth,
+  bone chains, blend shapes, transparent surfaces and other unsupported inputs. If a batch fails or takes more than
+  two minutes, Python repeats the work. There is no extra program to install. A dedicated server still uses Python.
+- **Different meshes are made side by side.** Every cook running for this user (parallel mod cooks,
   model helpers, and the compiled clip helper) draws from one shared budget of places (`kiln-cook-slots<uid>` on Unix,
   `kiln-cook-slots` on Windows): half the machine's threads in the background at lowest priority (capped at two places
   when another game keeps the machine more than half busy), expanding to all threads but one at normal priority while
-  Play waits. Memory is checked before every new helper, helpers yield between pieces when another cook waits or when
-  background free memory drops below reserve, and a small mod spawns none. In a container its own limits count, not the
-  machine's. If a helper cannot be started, the cook makes the models one after the other; one that dies, or does not
-  answer for four minutes, leaves its models to the cook.
+  Play waits. Kiln checks free memory before adding workers and returns their places after each batch.
+  In a container its own limits count. When running on its own, Python can also share the work among helper
+  processes. It takes over from a missing helper or one that stops answering for four minutes.
 - **A clip reads its own animation only.** An animation of a glTF file is decoded when a clip is cooked from it, so a
   file with a hundred animations is not decoded a hundred times. A broken animation that no clip uses is not noticed.
 - **Clips are made side by side.** Plain linear clips from `.glb` files are cooked by `kiln` or the launcher itself across

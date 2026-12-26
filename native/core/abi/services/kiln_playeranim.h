@@ -238,6 +238,9 @@ typedef struct KilnPlayerAnimApi {
     /* Since 1.0. Any thread. Hash of the exact 33.x merge from these inputs for the join check.
      * Empty if there is no compatible older graph. villager_graph_hash still reports the full merge. */
     KilnStr(KILN_CALL* villager_legacy_hash)(void);
+    /* Since 1.0. Installed crafter graphs and their retargeted assets, for the join check.
+     * Empty when no crafter on a skeleton of their own got a combat body. */
+    KilnStr(KILN_CALL* villager_crafter_hash)(void);
 } KilnPlayerAnimApi;
 
 #ifdef __cplusplus

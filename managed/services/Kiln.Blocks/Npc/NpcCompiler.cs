@@ -1504,7 +1504,7 @@ internal static partial class NpcCompiler
         if (n.Combat is { } combat)
         {
             if (authored || !VillagerCombatBlock.SupportsTemplate(body.Block.Template))
-                throw new BlockError(ctx.Block, "combat", "a combat body needs a game villager on the player's skeleton, such as Bodies.Fisher");
+                throw new BlockError(ctx.Block, "combat", "a combat body needs a supported game villager, such as Bodies.Fisher");
             if (VillagerCombatBlock.FightProblem(combat.Brain, combat.Styles) is { } problem)
                 throw new BlockError(ctx.Block, "combat", problem);
         }

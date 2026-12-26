@@ -24,6 +24,7 @@
 
 #include "services/kiln_caps.h"
 #include "services/kiln_content.h"
+#include "services/kiln_ui_gamehud.h"
 
 #include "game_rows.h"
 
@@ -479,6 +480,7 @@ uint8_t* ui_data(uint64_t epoch) {
 
 const KilnRenderApi* g_render = nullptr;
 const KilnUiApi* g_uiapi = nullptr;
+const KilnUiGameHudApi* g_gamehud = nullptr;
 bool g_ui_status = false;  // kiln.ui's status() is in its table
 
 void read_view(View* v) {
@@ -1047,6 +1049,10 @@ void KILN_CALL on_frame(const KilnUiFrame* f, void*) {
     if (g_uiapi->screen(&sc) != KILN_OK || !sc.available || sc.ui_state != KILN_UI_STATE_PLAY ||
         (sc.hud_screen != KILN_UI_HUD_INGAME && sc.hud_screen != KILN_UI_HUD_TEXT_CHAT))
         return;
+    if (sc.hud_screen == KILN_UI_HUD_INGAME && !f->menu_open && g_gamehud) {
+        uint8_t hidden = 0;
+        if (g_gamehud->play_hidden(nullptr, &hidden) == KILN_OK && hidden) return;
+    }
     KilnRenderCamera c{};
     c.size = sizeof c;
     double fwd[3];
@@ -1341,6 +1347,8 @@ void surfaces_ready() {
     }
     g_render = static_cast<const KilnRenderApi*>(g.api->service(str(KILN_RENDER_SERVICE), 1));
     if (g_render && g_render->header.size < offsetof(KilnRenderApi, outline)) g_render = nullptr;
+    const auto* hud = static_cast<const KilnUiGameHudApi*>(g.api->service(str(KILN_UI_GAMEHUD_SERVICE), KILN_UI_GAMEHUD_VERSION));
+    g_gamehud = hud && hud->header.size >= sizeof(KilnUiGameHudApi) && hud->play_hidden ? hud : nullptr;
     g_uiapi = static_cast<const KilnUiApi*>(g.api->service(str(KILN_UI_SERVICE), KILN_UI_VERSION));
     g_ui_status = g_uiapi && g_uiapi->header.size >= offsetof(KilnUiApi, status) + sizeof(g_uiapi->status) && g_uiapi->status;
     map_setup();

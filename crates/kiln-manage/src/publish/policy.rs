@@ -10,12 +10,14 @@
 use crate::{Error, ErrorCode};
 
 /// Bumped with every change of a rule or a limit in this file.
-pub const POLICY_VERSION: u32 = 2;
+pub const POLICY_VERSION: u32 = 3;
 
-pub const MAX_ZIP_BYTES: u64 = 512 * 1024 * 1024;
-pub const MAX_EXPANDED_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+/// GitHub requires each release asset to be strictly smaller than 2 GiB.
+pub const MAX_ZIP_BYTES: u64 = (2 << 30) - 1;
+pub(crate) const ASSET_LIMIT: &str = "GitHub requires each release file to be under 2 GiB";
+pub const MAX_EXPANDED_BYTES: u64 = crate::mod_size::PACK;
 pub const MAX_MEMBERS: usize = 4096;
-pub const MAX_MEMBER_BYTES: u64 = 256 * 1024 * 1024;
+pub const MAX_MEMBER_BYTES: u64 = crate::mod_size::FILE;
 /// Expanded bytes per compressed byte, per member and for the whole zip.
 pub const MAX_RATIO: u64 = 100;
 /// Path components of a member, the mod's root folder included.

@@ -130,9 +130,12 @@ public sealed class ModManagerTests : ModsFixture
         HostAccess.Current = mod.ModContext;  // subscribe as the mod
         Events.On<ProbeEvent>(_ => throw new InvalidOperationException("handler boom"));
         HostAccess.Current = null;
+        var released = 0;
+        mod.ModContext.CallbackFaulted += _ => released++;
         for (var i = 0; i < 2; i++) mod.ModContext.Scheduler.Post(() => throw new InvalidOperationException("task boom"));
         mods.Pre(Tick(1), []);
         Assert.Equal(2, mod.Faults);
+        Assert.Equal(2, released);
         Assert.True(host.Has("threw in scheduled work"));
         for (var i = 0; i < 3; i++) Events.Post(new ProbeEvent());
         Assert.True(mod.Disabled);

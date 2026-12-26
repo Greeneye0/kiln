@@ -57,8 +57,10 @@ constexpr const char* kHintsRow = "ui.game_hints";
 constexpr const char* kCompassRow = "ui.game_compass";
 constexpr const char* kPartsRow = "ui.game_hud_parts";
 constexpr const char* kScaleRow = "ui.game_hud_scale";
+constexpr const char* kPlayHideRow = "ui.game_hud_play_hide";
 constexpr uint32_t kBoth = KILN_UI_GAMEHUD_HINTS | KILN_UI_GAMEHUD_COMPASS;
 constexpr uint32_t kPartKinds = KILN_UI_GAMEHUD_PARTS | KILN_UI_GAMEHUD_PART_SCALE;
+constexpr uint32_t kAllKinds = kBoth | kPartKinds | KILN_UI_GAMEHUD_PLAY_HIDE;
 constexpr int64_t kMaxStride = 0x100;  // the largest bar stride Kiln copies (the bar's entries are 0x48 or 0x50)
 
 struct Layout {
@@ -104,6 +106,10 @@ struct PartsGfSubs {
 PartsGfSubs* g_parts_subs = new PartsGfSubs;
 std::atomic<bool> g_parts_scale{false};  // the engine was configured with scale
 
+// Whole play-display opacity hold (KILN_UI_GAMEHUD_PLAY_HIDE): installed lazily on first hold.
+parts::PlayHideEngine g_play_hide;
+gf::Subscription* g_play_hide_sub = new gf::Subscription;
+
 // The entries set now (set_hints), copied into the frame by the bar's hook.
 std::mutex g_set_mu;
 KilnUiGameHint g_set[KILN_UI_GAMEHUD_HINTS_MAX];
@@ -144,6 +150,10 @@ void refuse(uint32_t kinds, const char* why) {
     if (kinds & KILN_UI_GAMEHUD_PART_SCALE) {
         logf(KILN_LOG_WARN, "ui.game_hud_scale: not available: %s. The game's HUD parts are not scaled", why);
         if (env().row_off) env().row_off(kScaleRow, why);
+    }
+    if (kinds & KILN_UI_GAMEHUD_PLAY_HIDE) {
+        logf(KILN_LOG_WARN, "ui.game_hud_play_hide: not available: %s. The whole play display cannot be hidden", why);
+        if (env().row_off) env().row_off(kPlayHideRow, why);
     }
 }
 
@@ -412,6 +422,76 @@ uint32_t prepare_parts(uint32_t want) {
     return KILN_UI_GAMEHUD_PARTS | (scale ? KILN_UI_GAMEHUD_PART_SCALE : 0u);
 }
 
+// ---- whole play-display hold (KILN_UI_GAMEHUD_PLAY_HIDE) ----
+
+void KILN_CALL on_play_hide_mid(KilnRegisters* r, void*) {
+    if (!r) return;
+    float op = 0.0f;
+    std::memcpy(&op, r->xmm0.bytes, sizeof op);
+    if (g_play_hide.apply(&op)) std::memcpy(r->xmm0.bytes, &op, sizeof op);
+}
+
+void play_hide_notices() {
+    if (g_play_hide.take_fault_notice()) {
+        logf(KILN_LOG_WARN, "ui.game_hud_play_hide: a read of the game's UI screen state failed; hiding the whole play "
+                            "display is off this session");
+        if (env().row_off) env().row_off(kPlayHideRow, "a read of the game's UI screen state failed");
+    }
+}
+
+uint32_t prepare_play_hide() {
+    if (!env().feature_open || !env().feature_open(kPlayHideRow)) {
+        refuse(KILN_UI_GAMEHUD_PLAY_HIDE, "its sigdb feature did not resolve on this game build, or the client gate holds it");
+        return 0;
+    }
+    uintptr_t site = 0;
+    parts::PlayHideLayout hl{};
+    if (!sig_symbol("ui/PlayStateUiOpacity", &site) || !site || !sig_symbol("ui/UiApp", &hl.ui_app) ||
+        !constant("ui/ui.data", &hl.ui_data) || !constant("ui/state.ui_state", &hl.state_ui_state) ||
+        !constant("ui/state.play", &hl.state_play) || !constant("ui/play.hud_screen", &hl.play_hud_screen)) {
+        refuse(KILN_UI_GAMEHUD_PLAY_HIDE,
+               "PlayStateUi's opacity scope or current screen offsets (ui/PlayStateUiOpacity, ui/UiApp, ui/ui.data, "
+               "ui/state.ui_state, ui/state.play, ui/play.hud_screen) did not resolve");
+        return 0;
+    }
+    if (env().hud_value) {
+        const int64_t ingame = env().hud_value("InGame");
+        if (ingame < 0 || ingame > 255) {
+            refuse(KILN_UI_GAMEHUD_PLAY_HIDE, "kiln.types did not name keen::HudScreenType::InGame");
+            return 0;
+        }
+        hl.hud_ingame = static_cast<uint8_t>(ingame);
+    } else {
+        hl.hud_ingame = KILN_UI_HUD_INGAME;
+    }
+    hl.ui_state_play = KILN_UI_STATE_PLAY;
+    if (!g_play_hide.configure(hl, parts::Mem{&game_read_bytes, &game_write_bytes})) {
+        refuse(KILN_UI_GAMEHUD_PLAY_HIDE, "PlayStateUi screen layout offsets did not fit");
+        return 0;
+    }
+    if (const KilnGateFunctionsApi* api = gf_api();
+        gf_use_or_prod(api, api && gf::ui::playStateUiOpacity::tap_opacity::is_resolved(api))) {
+        *g_play_hide_sub = gf::ui::playStateUiOpacity::tap_opacity::modify(
+            api, 0,
+            [](gf::ui::playStateUiOpacity::tap_opacity::ModifyEvent& ev) {
+                float op = ev.opacity;
+                if (g_play_hide.apply(&op)) ev.opacity = op;
+            },
+            0, 0, "ui.gamehud/PlayStateUiOpacity");
+        if (!g_play_hide_sub->ok()) {
+            g_play_hide_sub->reset();
+            refuse(KILN_UI_GAMEHUD_PLAY_HIDE, "kiln.hooks refused the tap on PlayStateUi's outer opacity scope");
+            return 0;
+        }
+    } else {
+        if (!env().hook_mid || env().hook_mid(site, "ui.gamehud/PlayStateUiOpacity", &on_play_hide_mid) != KILN_OK) {
+            refuse(KILN_UI_GAMEHUD_PLAY_HIDE, "kiln.hooks refused the mid hook on PlayStateUi's outer opacity scope");
+            return 0;
+        }
+    }
+    return KILN_UI_GAMEHUD_PLAY_HIDE;
+}
+
 // ---- the table ----
 
 KilnResult KILN_CALL prepare(uint32_t kinds, KilnUiGameHudState* out) {
@@ -419,7 +499,7 @@ KilnResult KILN_CALL prepare(uint32_t kinds, KilnUiGameHudState* out) {
     if (!env().client_side || !env().client_side()) return KILN_ERR_UNAVAILABLE;
     try {
         std::lock_guard lk(g_mu);
-        uint32_t want = kinds & (kBoth | kPartKinds) & ~g_tried;
+        uint32_t want = kinds & kAllKinds & ~g_tried;
         // the two part kinds are one install (one engine, one set of taps): asking for either prepares both, once; a second
         // install would configure the engine again (a part fault would be forgotten) and subscribe the taps twice
         if (want & kPartKinds) want |= kPartKinds & ~g_tried;
@@ -496,6 +576,8 @@ KilnResult KILN_CALL prepare(uint32_t kinds, KilnUiGameHudState* out) {
             }
             if ((want & kPartKinds) && env().layout_supported && env().layout_supported())
                 ok |= prepare_parts(want & kPartKinds);
+            if ((want & KILN_UI_GAMEHUD_PLAY_HIDE) && env().layout_supported && env().layout_supported())
+                ok |= prepare_play_hide();
             if (ok) {
                 g_ready.fetch_or(ok, std::memory_order_acq_rel);
                 if (ok & KILN_UI_GAMEHUD_HINTS)
@@ -508,12 +590,17 @@ KilnResult KILN_CALL prepare(uint32_t kinds, KilnUiGameHudState* out) {
                     logf(KILN_LOG_INFO, "ui.game_hud_parts: kiln-core taps the game's UI scope open and close (a HUD part is "
                                         "moved or hidden by its node's position at its scope's close%s)",
                          (ok & KILN_UI_GAMEHUD_PART_SCALE) ? ", scaled by a transform on its layer" : "; scale is off");
+                if (ok & KILN_UI_GAMEHUD_PLAY_HIDE)
+                    logf(KILN_LOG_INFO, "ui.game_hud_play_hide: kiln-core taps PlayStateUi's outer opacity scope (whole play "
+                                        "display hides on InGame only; menus, dialogs, pause, chat and death screen stay visible)");
             }
         }
         parts_notices();
+        play_hide_notices();
         uint32_t ready = g_ready.load(std::memory_order_acquire);
         if ((ready & KILN_UI_GAMEHUD_PARTS) && !g_parts.on()) ready &= ~kPartKinds;  // faulted: off
         else if ((ready & KILN_UI_GAMEHUD_PART_SCALE) && !g_parts.scale_on()) ready &= ~KILN_UI_GAMEHUD_PART_SCALE;
+        if ((ready & KILN_UI_GAMEHUD_PLAY_HIDE) && !g_play_hide.on()) ready &= ~KILN_UI_GAMEHUD_PLAY_HIDE;
         out->ready = ready;
         out->hints = g_count_hint.load(std::memory_order_relaxed);
         out->reserved = 0;
@@ -572,7 +659,7 @@ KilnResult KILN_CALL parts_copy(KilnUiGameHudPart* out, uint32_t cap, uint32_t* 
     const auto space = g_parts.space();
     if (space_w) *space_w = space[0];
     if (space_h) *space_h = space[1];
-    return cap < KILN_UI_GAMEHUD_PART_COUNT ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
+    return cap < KILN_UI_GAMEHUD_PART_STAMINA_RING ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;  // 33.x reads 13
 }
 
 KilnResult KILN_CALL set_part_edits(const KilnUiGameHudPartEdit* edits, uint32_t count) {
@@ -581,8 +668,24 @@ KilnResult KILN_CALL set_part_edits(const KilnUiGameHudPartEdit* edits, uint32_t
     return g_parts.set_edits(edits, count, env().tick_ms ? env().tick_ms() : 0);
 }
 
+KilnResult KILN_CALL set_play_hidden(uint8_t hide_game, uint8_t hide_kiln_overlay) {
+    if (hide_game > 1 || hide_kiln_overlay > 1) return KILN_ERR_INVALID_ARGUMENT;
+    play_hide_notices();
+    if (!(g_ready.load(std::memory_order_acquire) & KILN_UI_GAMEHUD_PLAY_HIDE) || !g_play_hide.on())
+        return KILN_ERR_UNAVAILABLE;
+    g_play_hide.set_hidden(hide_game != 0, hide_kiln_overlay != 0);
+    return KILN_OK;
+}
+
+KilnResult KILN_CALL play_hidden(uint8_t* out_game, uint8_t* out_kiln_overlay) {
+    const bool ready = (g_ready.load(std::memory_order_acquire) & KILN_UI_GAMEHUD_PLAY_HIDE) != 0 && g_play_hide.on();
+    if (out_game) *out_game = (ready && g_play_hide.hide_game()) ? 1u : 0u;
+    if (out_kiln_overlay) *out_kiln_overlay = (ready && g_play_hide.hide_kiln_overlay()) ? 1u : 0u;
+    return KILN_OK;
+}
+
 const KilnUiGameHudApi g_api = {{sizeof(KilnUiGameHudApi), KILN_UI_GAMEHUD_VERSION}, &prepare, &set_hints, &parts_copy,
-                                &set_part_edits};
+                                &set_part_edits, &set_play_hidden, &play_hidden};
 
 }  // namespace gh
 

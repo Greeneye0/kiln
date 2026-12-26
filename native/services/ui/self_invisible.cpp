@@ -57,7 +57,7 @@ std::atomic<int32_t> g_actor_slot{-1};
 std::atomic<int32_t> g_link_slot{-1}, g_vhide_slot{-1};
 std::atomic<uint32_t> g_hidden_at{0}, g_parent_at{0}, g_state_at{0}, g_bit_at{0};
 // The local player while invisible, and whether the attachment stage has any work this step.
-std::atomic<uint32_t> g_local{0};
+auto& g_local = kui::invisible::hidden_local;
 std::atomic<bool> g_attach_on{false};
 std::atomic<uint64_t> g_att_hid{0}, g_att_full{0};
 KilnHandle g_wrap_equip = 0, g_wrap_att = 0;

@@ -42,11 +42,24 @@ internal interface IItemColorHost
 }
 
 /// <summary>The saved value: the three colours as <see cref="Color.Rgba"/> (0xRRGGBBAA).</summary>
-internal sealed class ItemColorsValue
+internal sealed record ItemColorsValue
 {
     public uint Color0 { get; set; }
     public uint Color1 { get; set; }
     public uint Color2 { get; set; }
+    // Absent in older saves. Such a row still has the three original colours.
+    public bool TintOnly { get; set; }
+    public uint? Tint { get; set; }
+    public string? TintMod { get; set; }
+    public string? DyeMod { get; set; }
+
+    internal bool DyesActive => !TintOnly && (DyeMod == null || Mods.IsLoaded(DyeMod));
+    internal uint? ActiveTint => TintMod == null || Mods.IsLoaded(TintMod) ? Tint : null;
+
+    internal ItemColorsValue WithDyes(VisualColors colors, string? owner) => this with
+    {
+        Color0 = colors.Color0.Rgba, Color1 = colors.Color1.Rgba, Color2 = colors.Color2.Rgba, TintOnly = false, DyeMod = owner,
+    };
 
     public VisualColors ToColors() => new(Color.FromRgba(Color0), Color.FromRgba(Color1), Color.FromRgba(Color2));
 
@@ -142,7 +155,7 @@ internal sealed class LiveItemColorHost : IItemColorHost
 
     public bool TryGet(ItemInstanceRef item, out VisualColors colors)
     {
-        if (item.TryGet(Key(), out var v))
+        if (item.TryGet(Key(), out var v) && v.DyesActive)
         {
             colors = v.ToColors();
             return true;
@@ -151,9 +164,22 @@ internal sealed class LiveItemColorHost : IItemColorHost
         return false;
     }
 
-    public void Set(ItemInstanceRef item, VisualColors colors) => item.Set(Key(), ItemColorsValue.From(colors));
+    public void Set(ItemInstanceRef item, VisualColors colors) => SetDyes(item, colors, null);
 
-    public bool Remove(ItemInstanceRef item) => item.Remove(Key());
+    internal static void SetDyes(ItemInstanceRef item, VisualColors colors, string? mod)
+    {
+        var key = Key();
+        item.Set(key, (item.TryGet(key, out var v) ? v : new ItemColorsValue()).WithDyes(colors, mod));
+    }
+
+    public bool Remove(ItemInstanceRef item)
+    {
+        var key = Key();
+        if (!item.TryGet(key, out var v) || v.TintOnly) return false;
+        if (v.Tint == null) return item.Remove(key);
+        item.Set(key, v with { TintOnly = true, DyeMod = null });
+        return true;
+    }
 
     public ulong CreateOwner() => Backend.Current.OwnerCreate("kiln.visuals.items");
 
@@ -211,14 +237,38 @@ internal static class VisualsItemColors
 
     // ---- the public calls (Visuals.SetItemColors / ClearItemColors / ItemColors) ----
 
-    internal static void Set(ItemInstanceRef item, VisualColors colors)
+    internal static bool Tint(ItemInstanceRef item, Color? tint, string? mod)
+    {
+        string api = tint.HasValue ? "Visuals.SetItemTint" : "Visuals.ClearItemTint";
+        VisualsRuntime.RequireServerTick(api);
+        RequireItem(item, api);
+        VisualsRuntime.EnsureStarted();
+        var key = LiveItemColorHost.Key();
+        var before = item.TryGet(key, out var row) ? row : new ItemColorsValue { TintOnly = true };
+        if (tint == null && before.Tint == null) return false;
+        if (tint == null && before.TintOnly) item.Remove(key);
+        else item.Set(key, before with { Tint = tint?.Rgba, TintMod = mod });
+        lock (Gate) _dirty = true;
+        return true;
+    }
+
+    internal static Color? ReadTint(ItemInstanceRef item)
+    {
+        const string api = "Visuals.ItemTint";
+        VisualsRuntime.RequireServerTick(api);
+        RequireItem(item, api);
+        return item.TryGet(LiveItemColorHost.Key(), out var row) && row.Tint is { } tint ? Color.FromRgba(tint) : null;
+    }
+
+    internal static void Set(ItemInstanceRef item, VisualColors colors, string? mod = null)
     {
         const string api = "Visuals.SetItemColors";
         VisualsRuntime.RequireServerTick(api);
         RequireItem(item, api);
         VisualsCaps.Require(VisualsCaps.Colors);
         VisualsRuntime.EnsureStarted();
-        _host.Set(item, colors);
+        if (_host is LiveItemColorHost) LiveItemColorHost.SetDyes(item, colors, mod);
+        else _host.Set(item, colors);
         lock (Gate)
         {
             _hasColored = true;
@@ -299,16 +349,21 @@ internal static class VisualsItemColors
             _steps++;
             run = _dirty || _steps % SweepSteps == 0;
         }
-        if (run) Reconcile();
+        if (run || HeldTints.Tracked != 0) Reconcile(heldOnly: !run);
     }
 
     /// <summary>Gives every player's visual slots the colours of the items they draw, and takes them away where the item
     /// changed or lost its colours.</summary>
-    internal static void Reconcile()
+    internal static void Reconcile(bool heldOnly = false)
     {
-        lock (Gate) _dirty = false;
+        if (!heldOnly) lock (Gate) _dirty = false;
         try
         {
+            if (heldOnly)
+            {
+                HeldTints.Refresh();
+                return;
+            }
             if (!_host.Available || !VisualsRuntime.IsColorsAvailable() || !VisualsRuntime.IsEquipmentAvailable())
             {
                 DropAll();
@@ -341,12 +396,15 @@ internal static class VisualsItemColors
             }
 
             var desired = new Dictionary<(uint Player, int Slot), VisualColors>();
-            foreach (var player in _host.Players)
+            var players = _host.Players;
+            if (_host is LiveItemColorHost) HeldTints.Refresh(players);
+            foreach (var player in players)
             {
                 for (var s = 0; s <= (int)VisualSlot.MainHand; s++)
                 {
                     var item = _host.Rendered(player, (VisualSlot)s);
-                    if (!item.IsNone && _host.TryGet(item, out var c))
+                    if (item.IsNone) continue;
+                    if (_host.TryGet(item, out var c))
                         desired[(player.Value, s)] = c;
                 }
             }
@@ -392,6 +450,7 @@ internal static class VisualsItemColors
         }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException or InvalidDataException)
         {
+            HeldTints.Publish([]);
             if (!_faultLogged)
             {
                 _faultLogged = true;
@@ -402,6 +461,7 @@ internal static class VisualsItemColors
 
     private static void DropAll()
     {
+        HeldTints.Publish([]);
         List<(uint Player, int Slot)> keys;
         ulong owner;
         lock (Gate)

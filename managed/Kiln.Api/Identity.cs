@@ -5,7 +5,7 @@ namespace Kiln;
 /// after an entity is destroyed; the serial tells a later entity with the same id apart, so <see cref="IsAlive"/> is
 /// false once the id belongs to another spawn. <c>default</c> is <see cref="None"/>. Converts to <see cref="EntityId"/>,
 /// so every API that takes an id takes a ref. Capture one with <see cref="Of"/>.</summary>
-/// <remarks>When no service supplies entity serials, which is the case until the release notes say otherwise,
+/// <remarks>When no service supplies entity serials, for example before the first service tick,
 /// <see cref="Of"/> for a non-none id and <see cref="IsAlive"/> on a non-none ref throw
 /// <see cref="KilnUnavailableException"/> (<c>identity.entities</c>).</remarks>
 /// <param name="Id">The entity id.</param>
@@ -28,7 +28,8 @@ public readonly record struct EntityRef(EntityId Id, ulong Serial)
     /// <summary>True when the ref carries a serial. False: <see cref="IsAlive"/> can only check that the id exists, not
     /// that it is still the same entity.</summary>
     /// <remarks>Since 1.0 a ref from <see cref="Of"/> carries a serial for every server-world entity that kiln.world's
-    /// entity lifetime ledger saw born (capability <c>world.entity_incarnation</c>): props, stations, NPCs the save
+    /// entity lifetime ledger saw born (capability <c>world.entity_incarnation</c>), including ordinary chests,
+    /// their linked inventory pages, props, stations and NPCs the save
     /// loaded (no SpawnTime), besides the players, items and spawns that had one before. It is still 0 on a
     /// game build without that capability or while it is off, for an entity that was there before Kiln's hooks went in,
     /// for one whose incarnation the ledger forgot (it forgets every one when it cannot account for a birth or a

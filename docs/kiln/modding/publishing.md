@@ -104,7 +104,8 @@ One mod: a managed release ZIP containing one `.kiln`, or the existing folder-la
 when it is frozen. The auditor reads inside the `.kiln` too; wrapping a mod does not bypass the publishing policy.
 The original release ZIP is kept unchanged, and its digest is the one bound to the release.
 
-The existing publisher policy remains: at most 512 MiB, 4096 files, 256 MiB per file, and the exclusions below.
+GitHub requires each release file to be under 2 GiB. The publisher accepts up to 4,096 entries, 64 GiB per
+unpacked file and 128 GiB unpacked in total. The compression ratio check and the exclusions below still apply.
 KilnPack includes symbols for runtime debugging by default; this publisher still excludes `.pdb` files. When using
 it, choose `KilnPackExclude` to leave symbols out of that release (`assets/cooked/**;**/*.pdb`). This is the existing
 publish audit, not a signature or a requirement for installing a `.kiln`. See [packages.md](packages.md).

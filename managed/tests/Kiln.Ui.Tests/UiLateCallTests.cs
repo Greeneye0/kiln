@@ -258,6 +258,7 @@ public sealed class UiLateCallTests : IDisposable
         ("Ui.Tooltip.AddLines", () => Ui.Tooltip.AddLines(Lines), Refused),
         ("Ui.Tooltip.AddValues", () => Ui.Tooltip.AddValues(Values), Refused),
         ("Ui.GameHud.Hide", () => Ui.GameHud.Hide(GameHudPart.Vitals), NoHandle),
+        ("Ui.GameHud.HidePlayDisplay", () => Ui.GameHud.HidePlayDisplay(), NoHandle),
         ("Ui.GameHints.Set", () => Ui.GameHints.Set("late", new GameHint("Late")), Refused),
         ("Ui.GameHints.Get", () => Ui.GameHints.Get("late"), Null),
         ("Ui.GameHints.Remove", () => Ui.GameHints.Remove("late"), False),

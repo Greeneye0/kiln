@@ -11598,6 +11598,7 @@
       "changed": "Seus mods mudaram nesse meio-tempo.",
       "gone": "O perfil ou a nova versão não existe mais.",
       "disk": "O Kiln não conseguiu gravar os arquivos. Veja se o disco não está cheio.",
+      "space": "O Kiln precisa de {needed} de espaço livre em disco, mas há apenas {free} disponíveis.",
       "canceled": "Você cancelou.",
       "unknown": "Não entrou.",
       "stops": "{other} pararia de funcionar, então nada mudou."

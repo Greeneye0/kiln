@@ -13,7 +13,8 @@ namespace kiln::devbridge {
 namespace {
 
 constexpr const char* kNames[KILN_UI_GAMEHUD_PART_COUNT] = {"vitals", "buffs", "hotbar", "compass", "shroud", "quests", "oxygen",
-                                                            "loot", "boss", "crosshair", "chat", "notifications", "multitool"};
+                                                            "loot", "boss", "crosshair", "chat", "notifications", "multitool",
+                                                            "stamina_ring"};
 
 bool same_nocase(const std::string& a, const char* b) {
     const size_t n = std::strlen(b);
@@ -63,7 +64,7 @@ bool prepare(const KilnUiGameHudApi* api, KilnUiGameHudState* st, HudAnswer* no)
         !api->parts || !api->set_part_edits) {
         *no = fail("unavailable", "this Kiln core is older than the HUD parts: kiln.ui.gamehud's table has no parts and set_part_edits (header.size " +
                                       std::to_string(api->header.size) + ", needs " +
-                                      std::to_string(sizeof(KilnUiGameHudApi)) + ")");
+                                      std::to_string(offsetof(KilnUiGameHudApi, set_play_hidden)) + ")");
         return false;
     }
     std::memset(st, 0, sizeof *st);
@@ -133,7 +134,7 @@ bool parse_hud_edits(const json::Value& list, std::vector<KilnUiGameHudPartEdit>
         const auto id = part ? hud_part_id(*part) : std::nullopt;
         if (!id) {
             *err = at + "\"part\" must be a part name (vitals, buffs, hotbar, compass, shroud, quests, oxygen, loot, boss, crosshair, chat, "
-                        "notifications, multitool) or its number 0-12";
+                        "notifications, multitool, stamina_ring) or its number 0-13";
             return false;
         }
         KilnUiGameHudPartEdit d{};

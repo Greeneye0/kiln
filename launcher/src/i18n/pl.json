@@ -12180,6 +12180,7 @@
       "changed": "W międzyczasie mody się zmieniły.",
       "gone": "Profilu albo nowej wersji już nie ma.",
       "disk": "Kiln nie mógł zapisać swoich plików. Sprawdź, czy dysk nie jest pełny.",
+      "space": "Kiln potrzebuje {needed} wolnego miejsca na dysku, a dostępne jest tylko {free}.",
       "canceled": "Anulowano.",
       "unknown": "Nie udało się zainstalować.",
       "stops": "Mod {other} przestałby działać, więc nic się nie zmieniło."

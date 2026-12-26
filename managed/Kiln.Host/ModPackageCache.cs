@@ -24,22 +24,15 @@ internal static class ModPackageCache
     private static void RequireSpace(ModPackage package, string parent)
     {
         long bytes = 0, count = 0;
-        bool recipes = false, cooked = false;
         foreach (var name in package.Names)
         {
-            if (name == "assets/cooked" || name.StartsWith("assets/cooked/", StringComparison.Ordinal)) cooked = true;
             if (name.EndsWith('/')) continue;
             ++count;
             bytes += package.Size(name); // sum checked at validation
-            int slash = name.IndexOf('/');
-            if (slash >= 0 && slash == name.LastIndexOf('/') &&
-                (name.AsSpan(slash + 1).SequenceEqual("cook.json") ||
-                (name.StartsWith("blocks/", StringComparison.Ordinal) && name.EndsWith(".json", StringComparison.Ordinal))))
-                recipes = true;
         }
-        // As in kiln-manage, the package is already here. A cook can stage a second whole tree.
-        int copies = recipes && !cooked ? 2 : 1;
-        PackageSpace.Require(parent, (decimal)bytes * copies, count * copies);
+        // The download is already here. Loading needs one tree. A possible later cook
+        // and the installer's reserve must not cause an installed mod to disappear.
+        PackageSpace.Require(parent, bytes, count, reserve: false);
     }
 
     internal static FileStream? TryExisting(ModPackage package, string root)
@@ -68,7 +61,23 @@ internal static class ModPackageCache
             Directory.CreateDirectory(staging);
             try
             {
-                Populate(from, staging);
+                try { Populate(from, staging); }
+                catch (IOException e) when (PackageInput.WasChanged(e))
+                {
+                    // A writer may already have finished. Retry once from a fresh handle, only if
+                    // the entire archive still matches the hash which admission and this root used.
+                    Delete(staging);
+                    ModPackage fresh;
+                    try { fresh = package.Reread(); }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                    { throw PackageInput.Changed(error); }
+                    try
+                    {
+                        Directory.CreateDirectory(staging);
+                        Populate(fresh, staging);
+                    }
+                    finally { fresh.ReadFrom(root); }
+                }
                 // Never expose a partially populated tree. Move a damaged one aside only once staging is complete.
                 var damaged = staging + ".old";
                 NoLinks(staging, parent);

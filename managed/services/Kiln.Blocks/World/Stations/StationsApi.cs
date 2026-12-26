@@ -109,8 +109,8 @@ public static partial class Bases
     /// <para>No component of the game tells a chest from another plain container, and Kiln does not guess from template
     /// names: a container the game gives an inventory that is not a chest (none is known) would be listed too, and so are the
     /// refilling fruit trees and palms of the base's crafting stock, which the game marks as it marks a Magic chest.</para>
-    /// <para>Being listed grants nothing: a mod that takes from or deposits into these for a player checks that player's
-    /// permission itself (the game's chest permissions are not read here). Reads every container of the world and looks up the
+    /// <para>Being listed grants nothing. Check <see cref="Items.MayAccessChest"/> for a player and one chest.
+    /// This list reads every container of the world and looks up the
     /// base of each: poll it every few seconds, not every step.</para>
     /// </remarks>
     /// <exception cref="KilnUnavailableException">stations.read or <see cref="Items.InventoryKindsCapability"/> is off.</exception>

@@ -1123,7 +1123,7 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
                 }
                 const auto key = "npcs." + id.substr(colon + 1) + ".combat";
                 if (!supported)
-                    return kiln::boot::refuse(out, issue, mod, villagercombat::kKind, key, "combat needs a game villager on the player's skeleton, side: both and clients: mod");
+                    return kiln::boot::refuse(out, issue, mod, villagercombat::kKind, key, "combat needs a supported game villager, side: both and clients: mod");
                 const auto& setup = row["combat"];
                 if (!setup.is_object() || std::any_of(setup.begin(), setup.end(), [](const auto& value) { return value.is_null(); }) ||
                     setup.size() != setup.count("styles") + setup.count("brain"))
