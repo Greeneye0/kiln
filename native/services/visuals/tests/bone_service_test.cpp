@@ -715,11 +715,30 @@ void unused() {
     assert(nothing_in_the_game() && g_calls == calls && g_log.empty() && g_posted.empty() && !g_game->creates);
     for (auto& a : g_game->actors) assert(as_the_game_has_it(*a));
 
+    // An outline reads only the body it watches. It must not start graph or matrix modification.
+    double at[3]{};
+    float turn[4]{}, scale[3]{}, palette[kJ * 16]{};
+    auto read = [&](uint32_t cap) { return g_layer->silhouette(1000, at, turn, scale, palette, cap); };
+    assert(!read(kJ - 1));
+    steps(2);
+    assert(nothing_in_the_game() && g_calls == calls);
+    assert(!read(kJ)); // wait for the first matching pose
+    steps(4);
+    assert(read(kJ) == kJ && !g_link && g_taps.empty() && !g_game->creates);
+    assert(std::memcmp(palette, g_game->matrices_of(g_game->find(1000)->pose), sizeof palette) == 0);
+    for (auto& actor : g_game->actors) assert(as_the_game_has_it(*actor));
+    g_layer->silhouette(1000, nullptr, nullptr, nullptr, nullptr, 0);
+    steps(3);
+    assert(nothing_in_the_game());
+    const uint64_t idle_calls = g_calls;
+    steps(60);
+    assert(g_calls == idle_calls);
+
     const auto set = set_file(1, 9, 17, 3), clip = clip_file(9, {5, 102}, 90);
     give_set(kMod, 1, set, "mymod:line");
     give_clip(kMod, 2, clip, "mymod:wave");
     steps(3);
-    assert(nothing_in_the_game() && g_calls == calls);  // files alone are no use of it
+    assert(nothing_in_the_game() && g_calls == idle_calls);  // files alone are no use of it
 
     play(kMod, 1000, 2, 1);
     size(1000, {{17, 0, 1, 1.5f}});

@@ -44,3 +44,17 @@ public sealed class LanternRing : Mod
 }
 #line default
 }
+
+namespace DocSnippets.docs_modding_model_presentation_2
+{
+    public sealed partial class Snippet : Mod
+    {
+#line 188 "docs/kiln/modding/model-presentation.md"
+static void SetSelfView(EntityId player, bool enabled)
+{
+    if (enabled) Visuals.SetInvisibleOutline(player, new Color(146, 201, 255, 64));
+    else Visuals.ClearInvisibleOutline(player);
+}
+#line default
+    }
+}

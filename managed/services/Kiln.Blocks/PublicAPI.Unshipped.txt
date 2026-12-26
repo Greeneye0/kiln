@@ -644,3 +644,5 @@ override Kiln.ResourceCopyInfo.GetHashCode() -> int
 override Kiln.ResourceCopyInfo.ToString() -> string!
 static Kiln.ResourceCopyInfo.operator !=(Kiln.ResourceCopyInfo? left, Kiln.ResourceCopyInfo? right) -> bool
 static Kiln.ResourceCopyInfo.operator ==(Kiln.ResourceCopyInfo? left, Kiln.ResourceCopyInfo? right) -> bool
+Kiln.StatusBlock.InvisibleOutline.get -> string?
+Kiln.StatusBlock.InvisibleOutline.init -> void

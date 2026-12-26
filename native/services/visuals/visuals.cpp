@@ -690,7 +690,7 @@ void on_appearance_prefix_after(gf::preview::appearancePrefix::AfterEvent& ev) {
         return;
     }
     t_preview_epoch = 0;
-    (void)kvis::apply_preview_colors(g_layout, kLiveMemOps, reinterpret_cast<uintptr_t>(ev.out), ev.selections);
+    (void)kvis::apply_preview_colors(g_store, g_layout, kLiveMemOps, reinterpret_cast<uintptr_t>(ev.out), ev.selections);
 }
 
 void on_resolve_spawn_entity_mid(gf::visuals::resolveSpawnEntity::tap_resolveMid::ModifyEvent& ev) {

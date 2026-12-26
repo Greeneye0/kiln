@@ -30,6 +30,7 @@
 #include "mesh_glow.h"
 #include "model_colors.h"
 #include "model_colors_core.h"
+#include "overlay_patch.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_world.h"
 #include "ui.h"
@@ -170,6 +171,8 @@ __declspec(noinline) bool seh_colour(uint8_t* data, const Packed& p) {
         std::memcpy(&tint, data + g_tint_at, 4);
         std::memcpy(&glow, data + g_glow_at, 4);
         apply(p, tint, glow);
+        static_assert(kui::overlay_patch::kTintOffset + 3 * sizeof(uint32_t) <= kInstanceBytes);
+        apply_dyes(p.dyes, data + kui::overlay_patch::kTintOffset);
         std::memcpy(data + g_tint_at, &tint, 4);
         std::memcpy(data + g_glow_at, &glow, 4);
         return true;
