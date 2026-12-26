@@ -1041,6 +1041,47 @@ def served_digest(c):
 BEFORE_FLATTEN_GRASS = "4193803c4b6a4610eb8af1732f7f3b3ff328d5d494ae9f247ae02ac06ddc8e44"
 
 
+class ParticleSpace(Base):
+    def layers(self, name, model, sprite_space):
+        layers = [{"burst": 1, "model": "prop:Lantern", "speed": 0}, {"burst": 3, "gravity": -4}]
+        for layer, space in zip(layers, (model, sprite_space)):
+            if space is not None:
+                layer["space"] = space
+        root = self.tmp / name
+        return cook(Mod(root, "m", {"x": {"particles": layers}}), tmp=root)
+
+    def test_world_bytes_and_budget(self):
+        plain = self.layers("plain", None, None)
+        self.assertEqual(served_digest(plain), "BASELINE")
+        world = self.layers("world", "world", "world")
+        self.assertEqual(served_digest(plain), served_digest(world))
+        local = self.layers("local", "local", "local")
+        self.assertEqual(plain.report["budget"], local.report["budget"])
+        self.assertEqual(plain.blocks()["x"]["guid"], local.blocks()["x"]["guid"])
+
+    def test_only_the_selected_children_change_module(self):
+        for i, (m, s) in enumerate((("local", None), (None, "local"), ("local", "local"))):
+            c = self.layers(str(i), m, s)
+            v = c.decoded(c.blocks()["x"]["guid"], "keen::VfxResource")
+            names = ["kiln_emitter", "kiln_model" + ("_local" if m else ""), "kiln_emitter", "kiln_sprite" + ("_local" if s else "")]
+            self.assertEqual(len(v["particles"]), 4)
+            for entry, name in zip(v["particles"], names):
+                self.assertEqual(c.blob(entry["strippedCode"]["hash"]), (SHADERS / "build" / (name + ".spv")).read_bytes())
+            self.assertEqual(checks.check_vfx(v, strict=True), [])
+
+    def test_bad_space_and_unsupported_layers(self):
+        for i, (block, why) in enumerate((
+                ({"particles": [sprite(space="object")]}, 'particles[0].space: expected "world" or "local"'),
+                ({"particles": [sprite(space=1)]}, 'particles[0].space: expected "world" or "local"'),
+                ({"particles": [sprite(space="local", shader="hook.spv")]}, "particles[0].space: shader"),
+                ({"particles": [sprite(space="local")], "gameSpriteModule": True}, "particles[0].space: gameSpriteModule"),
+                ({"light": {"space": "local"}}, "light.space: lights already follow"),
+                ({"decals": [{"texture": "t.png", "space": "local"}]}, "decals[0].space: decals already follow"))):
+            root = self.tmp / str(i)
+            c = cook(Mod(root, "m", {"x": block}), tmp=root, ok=(1,))
+            self.assertTrue(any(why in e for e in c.report["errors"]), c.report["errors"])
+
+
 class Decals(Base):
     """A DecalBlock: the RenderDecal the game loads, the VFX entry that names it and draws with kiln_decal; with flattenGrass above 0
     (the default) also its scatter map and kiln_decal_grass."""
@@ -1799,6 +1840,12 @@ class Schema(Base):
 
     def check(self, section):
         return validate(section, self.schema, self.schema)
+
+    def test_particle_space(self):
+        for word in ("local", "world"):
+            self.assertEqual(self.check({"x": {"particles": [sprite(space=word)]}}), [])
+        self.assertTrue(self.check({"x": {"particles": [sprite(space="object")]}}))
+        self.assertTrue(self.check({"x": {"light": {"space": "local"}}}))
 
     def test_the_sample_fits(self):
         text = (SAMPLE / "blocks" / "frost.json").read_text()

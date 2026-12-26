@@ -229,6 +229,34 @@ public sealed class VfxAbi2Tests
     }
 
     [Fact]
+    public void Particle_space_round_trips_and_is_absent_by_default()
+    {
+        var block = new VfxBlock { Particles = [Spark, Spark with { Space = ParticleSpace.World },
+            Spark with { Space = ParticleSpace.Local, Model = GameModelRef.Prop("Prop_Lantern_01"), Speed = 0 }] };
+        var particles = Compiler.VfxDefinition(block)["particles"]!.AsArray();
+        Assert.False(particles[0]!.AsObject().ContainsKey("space"));
+        Assert.Equal("world", (string?)particles[1]!["space"]);
+        Assert.Equal("local", (string?)particles[2]!["space"]);
+        var options = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)
+        {
+            Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter(System.Text.Json.JsonNamingPolicy.CamelCase) }
+        };
+        Assert.Equal(block.Particles, System.Text.Json.JsonSerializer.Deserialize<ParticleBlock[]>(particles.ToJsonString(), options));
+        WithVfx(block);
+    }
+
+    [Fact]
+    public void Invalid_space_and_world_shader_on_a_local_sprite_name_the_layer()
+    {
+        foreach (var p in new[] { Spark with { Space = (ParticleSpace)99 },
+                                  Spark with { Space = ParticleSpace.Local, Shader = "custom.spv" } })
+        {
+            var e = Assert.Throws<BlockError>(() => WithVfx(new VfxBlock { Particles = [Spark, p] }));
+            Assert.Contains("particles[1].space", e.Message);
+        }
+    }
+
+    [Fact]
     public void Nonfinite_shape_and_shader_values_name_the_field()
     {
         foreach (var p in new[] { Spark with { Shape = SpawnShape.Shell(float.NaN) },
