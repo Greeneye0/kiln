@@ -130,9 +130,9 @@ public sealed class ServerCookTests : IDisposable
         var script = File.ReadAllText(Path.Combine(RepoRoot(), "tools", "package", "fetch-python.sh"));
         var version = Regex.Match(script, @"^VERSION=(\S+)$", RegexOptions.Multiline).Groups[1].Value;
         var sha = Regex.Match(script, @"^SHA256=([0-9a-f]{64})$", RegexOptions.Multiline).Groups[1].Value;
-        Assert.Equal(version, ServerCookConfig.PinnedPythonVersion);
-        Assert.Equal(sha, ServerCookConfig.PinnedPythonSha256);
-        Assert.Equal($"https://www.python.org/ftp/python/{version}/python-{version}-embed-amd64.zip", ServerCookConfig.PinnedPythonUrl);
+        Assert.Equal(ServerCookConfig.PinnedPythonVersion, version);
+        Assert.Equal(ServerCookConfig.PinnedPythonSha256, sha);
+        Assert.Equal(ServerCookConfig.PinnedPythonUrl, $"https://www.python.org/ftp/python/{version}/python-{version}-embed-amd64.zip");
     }
 
     // ---- kdh1 Mod Identity Parity ----
@@ -360,6 +360,7 @@ public sealed class ServerCookTests : IDisposable
         using var manager = new ModManager(host, mods, data, new ModManagerOptions { Side = ManifestSide.Server });
         var summary = ServerCookPreflight.Run(
             game, data, config, "1.0.0", manager, host.Log,
+            ct: TestContext.Current.CancellationToken,
             envOverrides: new ServerCookPython.EnvironmentOverrides
             {
                 EnvPython = "",
@@ -405,7 +406,8 @@ public sealed class ServerCookTests : IDisposable
                 Interlocked.Decrement(ref activeTight);
                 return new ServerCookPool.ModOutcome(job.Id, true, true, null, false);
             },
-            (_, _) => { });
+            (_, _) => { },
+            TestContext.Current.CancellationToken);
         Assert.Equal(1, maxConcurrentTight);
         Assert.Equal(["mod-small", "mod-mid", "mod-big"], orderTight);
         Assert.Equal(["mod-big", "mod-mid", "mod-small"], tightOutcomes.Select(o => o.ModId).ToArray());
@@ -428,7 +430,8 @@ public sealed class ServerCookTests : IDisposable
                 Interlocked.Decrement(ref activeWide);
                 return new ServerCookPool.ModOutcome(job.Id, true, true, null, false);
             },
-            (_, _) => { });
+            (_, _) => { },
+            TestContext.Current.CancellationToken);
         Assert.True(maxConcurrentWide >= 2, $"expected parallel cooking, saw max {maxConcurrentWide}");
         Assert.All(wideOutcomes, o => Assert.True(o.Ok));
     }
@@ -461,6 +464,7 @@ public sealed class ServerCookTests : IDisposable
         using var preflightMgr = new ModManager(host, mods, data, new ModManagerOptions { Side = ManifestSide.Server });
         var summary = ServerCookPreflight.Run(
             game, data, config, "1.0.0", preflightMgr, host.Log,
+            ct: TestContext.Current.CancellationToken,
             envOverrides: new ServerCookPython.EnvironmentOverrides
             {
                 EnvPython = "",
@@ -524,7 +528,7 @@ public sealed class ServerCookTests : IDisposable
 
         var host = new TestHost();
         using var mgr = new ModManager(host, mods, data, new ModManagerOptions { Side = ManifestSide.Server });
-        var summary = ServerCookPreflight.Run(game, data, config, "1.0.0", mgr, host.Log);
+        var summary = ServerCookPreflight.Run(game, data, config, "1.0.0", mgr, host.Log, ct: TestContext.Current.CancellationToken);
 
         Assert.Equal(1, summary.DueCount);
         Assert.False(summary.RanCook);
@@ -537,6 +541,7 @@ public sealed class ServerCookTests : IDisposable
     {
         var py = FindSystemPython();
         if (py is null) return;
+        var ct = TestContext.Current.CancellationToken;
         var res = ServerCookJobRunner.RunProcess(
             py, ["-c", "import time; time.sleep(30)"],
             _root, null,
@@ -544,7 +549,7 @@ public sealed class ServerCookTests : IDisposable
             quietTimeout: TimeSpan.FromSeconds(10),
             memoryLimitBytes: 0,
             onLine: null,
-            ct: CancellationToken.None);
+            ct: ct);
         Assert.False(res.Succeeded);
         Assert.NotNull(res.StoppedReason);
         Assert.Contains("stopped after", res.StoppedReason);
@@ -556,7 +561,7 @@ public sealed class ServerCookTests : IDisposable
             quietTimeout: TimeSpan.FromMilliseconds(400),
             memoryLimitBytes: 0,
             onLine: null,
-            ct: CancellationToken.None);
+            ct: ct);
         Assert.False(quiet.Succeeded);
         Assert.NotNull(quiet.StoppedReason);
         Assert.Contains("said nothing", quiet.StoppedReason);
@@ -565,12 +570,15 @@ public sealed class ServerCookTests : IDisposable
     [Fact]
     public void EndToEnd_Real_Python_Cooks_Synthetic_Server_Mod_And_Second_Start_Is_Up_To_Date()
     {
-        var py = FindSystemPython();
-        if (py is null) return;
+        var ct = TestContext.Current.CancellationToken;
         var repo = RepoRoot();
-        var probe = ServerCookPython.DefaultProbe(py, repo, TimeSpan.FromSeconds(30));
-        if (!probe.Ok || probe.Major < 3 || (probe.Major == 3 && probe.Minor < 10) || string.IsNullOrEmpty(probe.Zstd))
-            return;  // runner Python lacks zstd
+        var py = FindPythonWithStdlibZstd(repo);
+        if (py is null)
+        {
+            if (Environment.GetEnvironmentVariable("KILN_REQUIRE_PY314") == "1")
+                Assert.Fail("KILN_REQUIRE_PY314=1 set, but no Python 3.14+ with stdlib compression.zstd was found");
+            return;  // runner lacks Python 3.14 needed by fakegame.py's build_kfc
+        }
 
         var (game, _, mods, data, config, _) = MakeServer("e2e-real");
         var outDir = Path.Combine(_root, "e2e-out");
@@ -588,9 +596,9 @@ public sealed class ServerCookTests : IDisposable
             """;
         var modDir = Path.Combine(mods, "fake-server-mod");
         var setup = ServerCookJobRunner.RunProcess(
-            py, ["-I", "-X", "utf8", "-c", setupCode, repo, game, modDir, outDir],
-            repo, new Dictionary<string, string?> { ["KILN_OUT"] = outDir },
-            TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60), 0, null, CancellationToken.None);
+            py, ["-B", "-I", "-X", "utf8", "-c", setupCode, repo, game, modDir, outDir],
+            repo, new Dictionary<string, string?> { ["KILN_OUT"] = outDir, ["PYTHONDONTWRITEBYTECODE"] = "1" },
+            TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60), 0, null, ct);
         Assert.True(setup.Succeeded, setup.Tail);
         File.WriteAllText(Path.Combine(modDir, "kiln.mod.json"),
             $$"""{"id": "fake-server-mod", "name": "Fake Server Mod", "version": "1.0.0", "apiVersion": "{{Kiln.Mods.RuntimeApiVersion}}", "side": "both"}""");
@@ -609,7 +617,7 @@ public sealed class ServerCookTests : IDisposable
         var budget = new ServerCookPool.Budget { Threads = 4, FreeMemoryOverride = 8L << 30, PlacesDir = Path.Combine(_root, "pl-e2e") };
 
         // Start 1: cooks mod against synthetic enshrouded_server.kfc
-        var s1 = ServerCookPreflight.Run(game, data, config, "1.0.0", mgr, host.Log, envOverrides: envOv, budgetOverride: budget);
+        var s1 = ServerCookPreflight.Run(game, data, config, "1.0.0", mgr, host.Log, ct: ct, envOverrides: envOv, budgetOverride: budget);
         Assert.Equal(1, s1.DueCount);
         Assert.Equal(1, s1.CookedCount);
         Assert.Empty(s1.FailedCooks);
@@ -621,14 +629,14 @@ public sealed class ServerCookTests : IDisposable
         Assert.True(listed > 0 && intact, $"expected valid receipts (listed={listed}, intact={intact})");
 
         // Start 2: completely up to date -> DueCount == 0, nothing re-cooked!
-        var s2 = ServerCookPreflight.Run(game, data, config, "1.0.0", mgr, host.Log, envOverrides: envOv, budgetOverride: budget);
+        var s2 = ServerCookPreflight.Run(game, data, config, "1.0.0", mgr, host.Log, ct: ct, envOverrides: envOv, budgetOverride: budget);
         Assert.Equal(0, s2.DueCount);
         Assert.False(s2.RanCook);
 
         // Break the recipe -> Start 3 fails cleanly, rolls back prior assets/cooked, and marks mod failed!
         var brokenPath = Path.Combine(modDir, "assets", "cook.json");
         File.WriteAllText(brokenPath, "{ broken json");
-        var s3 = ServerCookPreflight.Run(game, data, config, "1.0.0", mgr, host.Log, envOverrides: envOv, budgetOverride: budget);
+        var s3 = ServerCookPreflight.Run(game, data, config, "1.0.0", mgr, host.Log, ct: ct, envOverrides: envOv, budgetOverride: budget);
         Assert.Equal(1, s3.DueCount);
         Assert.Equal(0, s3.CookedCount);
         Assert.True(s3.FailedCooks.ContainsKey("fake-server-mod"));
@@ -637,14 +645,32 @@ public sealed class ServerCookTests : IDisposable
 
     private static string? FindSystemPython()
     {
-        var pathEnv = Environment.GetEnvironmentVariable("PATH") ?? "";
-        string[] names = OperatingSystem.IsWindows() ? ["python3.exe", "python.exe"] : ["python3", "python"];
-        foreach (var dir in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
-            foreach (var n in names)
-            {
-                var p = Path.Combine(dir, n);
-                if (File.Exists(p)) return p;
-            }
+        foreach (var p in EnumerateSystemPythons()) return p;
         return null;
+    }
+
+    private static string? FindPythonWithStdlibZstd(string repo)
+    {
+        foreach (var p in EnumerateSystemPythons())
+        {
+            var probe = ServerCookPython.DefaultProbe(p, repo, TimeSpan.FromSeconds(30));
+            if (probe.Ok && probe.Zstd == "stdlib") return p;
+        }
+        return null;
+    }
+
+    private static IEnumerable<string> EnumerateSystemPythons()
+    {
+        var seen = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        var env = Environment.GetEnvironmentVariable("KILN_PYTHON");
+        if (!string.IsNullOrWhiteSpace(env) && File.Exists(env) && seen.Add(env)) yield return env;
+        var pathEnv = Environment.GetEnvironmentVariable("PATH") ?? "";
+        string[] names = OperatingSystem.IsWindows() ? ["python3.14.exe", "python3.exe", "python.exe"] : ["python3.14", "python3", "python"];
+        foreach (var name in names)
+            foreach (var dir in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var p = Path.Combine(dir, name);
+                if (File.Exists(p) && seen.Add(p)) yield return p;
+            }
     }
 }

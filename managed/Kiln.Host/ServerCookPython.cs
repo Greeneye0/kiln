@@ -431,7 +431,7 @@ internal static class ServerCookPython
     private static IEnumerable<string> FindOnPath(string? pathEnv)
     {
         if (string.IsNullOrWhiteSpace(pathEnv)) yield break;
-        string[] names = OperatingSystem.IsWindows() ? ["python3.exe", "python.exe"] : ["python3", "python"];
+        string[] names = OperatingSystem.IsWindows() ? ["python3.exe", "python.exe"] : ["python3.14", "python3", "python"];
         foreach (var dir in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
         {
             var trimmed = dir.Trim().Trim('"');
