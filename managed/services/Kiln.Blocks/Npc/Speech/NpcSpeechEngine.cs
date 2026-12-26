@@ -168,6 +168,7 @@ internal static partial class NpcSpeechEngine
     {
         Start();
         ClassifyEntityIfOnTickThread(npc);
+        Claim(npc);
         Book.Set(SpeechLayer.Local, npc.Value, owner, kind, mode, lines, priority, pick);
         return kind == NpcLineKind.Greeting ? Changed(npc.Value) : ChangedLines(npc.Value, kind);
     }
@@ -175,6 +176,7 @@ internal static partial class NpcSpeechEngine
     internal static SpeechResult Say(EntityId npc, string owner, UiText text, TimeSpan duration, SayOptions options)
     {
         ClassifyEntityIfOnTickThread(npc);
+        Claim(npc);
         lock (Order)
         {
             var now = Clock();
@@ -184,6 +186,66 @@ internal static partial class NpcSpeechEngine
             Book.Say(SpeechLayer.Local, npc.Value, owner, text, now + (long)duration.TotalMilliseconds);
             return Changed(npc.Value);
         }
+    }
+
+    // ------------------------------------------------------------------------------------------- whose id ----
+
+    // The serial each NPC with this side's entries had at their last change (0: not known). What a mod set is that NPC's: an
+    // id the game gave another entity since (the NPC died, its area unloaded) starts without the old NPC's lines, Says and
+    // topics. An NPC that is only gone keeps them (they end as the docs say: Clear, the mod's unload, the world's end).
+    private static readonly Dictionary<uint, ulong> LocalSerials = new();
+    private static long _sweepAt;
+
+    /// <summary>Tests: the serial of an entity now (0: not known).</summary>
+    internal static Func<EntityId, ulong>? SerialOf;
+
+    private static ulong ReadSerial(EntityId e)
+    {
+        if (SerialOf is { } f) return f(e);
+        try { return EntityRef.Of(e).Serial; }
+        catch (Exception x) when (x is KilnUnavailableException or InvalidOperationException or NotSupportedException) { return 0; }
+    }
+
+    /// <summary>Records the serial; true when the id had another known serial (another entity has it now).</summary>
+    internal static bool Reused(Dictionary<uint, ulong> serials, uint npc, ulong now)
+    {
+        if (now == 0) return false;
+        var reused = serials.TryGetValue(npc, out var was) && was != 0 && was != now;
+        serials[npc] = now;
+        return reused;
+    }
+
+    /// <summary>Before a change of this side's entries of <paramref name="npc"/>: the old NPC's go when its id is another entity's.</summary>
+    private static void Claim(EntityId npc) => Recheck(npc.Value);
+
+    private static void Recheck(uint npc)
+    {
+        var now = ReadSerial(new EntityId(npc));
+        bool reused;
+        lock (Gate) reused = Reused(LocalSerials, npc, now);
+        if (reused && Book.DropNpc(SpeechLayer.Local, npc)) ChangedAll(npc);
+    }
+
+    /// <summary>The host's tick, once a second (and tests): the NPCs whose id another entity has now lose the old NPC's
+    /// entries; ids without entries are forgotten.</summary>
+    internal static void SweepReused()
+    {
+        uint[] ids;
+        lock (Gate) ids = LocalSerials.Keys.ToArray();
+        if (ids.Length == 0) return;
+        var have = new HashSet<uint>(Book.Npcs());
+        foreach (var id in ids)
+        {
+            if (have.Contains(id)) Recheck(id);
+            else lock (Gate) LocalSerials.Remove(id);
+        }
+    }
+
+    internal static void SweepReusedEverySecond(long now)
+    {
+        if (now < Volatile.Read(ref _sweepAt)) return;
+        Volatile.Write(ref _sweepAt, now + 1000);
+        SweepReused();
     }
 
     internal static void StopSay(EntityId npc, string owner)
@@ -472,6 +534,7 @@ internal static partial class NpcSpeechEngine
         {
             Applied.Clear();
             Sent.Clear();
+            LocalSerials.Clear();
         }
         ForgetDialog();
         SpeechNative.ClearAll();
@@ -489,7 +552,9 @@ internal static partial class NpcSpeechEngine
         {
             Applied.Clear();
             Sent.Clear();
+            LocalSerials.Clear();
         }
+        Volatile.Write(ref _sweepAt, 0);
         ForgetDialog();
         SpeechNative.ForgetTexts();
     }
