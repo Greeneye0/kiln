@@ -23,7 +23,7 @@
       "1": { "wrap": "method", "stubs": ["void DrawShelf(UiDraw ui) { }"] }
     } },
     "docs/kiln/services/server-characters.md": { "cover": "all", "fences": { "1": { "wrap": "members" } } },
-    "docs/kiln/services/creature-control.md": { "cover": "listed", "fences": { "3": { "wrap": "members" }, "5": { "wrap": "members" } } },
+    "docs/kiln/services/creature-control.md": { "cover": "listed", "fences": { "3": { "wrap": "members" }, "5": { "wrap": "members" }, "6": { "wrap": "members" } } },
     "docs/kiln/services/ride-seats.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["AttachmentEntity horse", "AttachmentOffset saddle"] },
       "2": { "wrap": "members" },

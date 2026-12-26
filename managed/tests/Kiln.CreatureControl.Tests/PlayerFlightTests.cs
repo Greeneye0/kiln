@@ -32,7 +32,7 @@ public sealed unsafe class PlayerFlightTests
         public uint NextDriveResult = (uint)FlightResult.Accepted;
         public CreatureControlNative.FlightReadingReply NextReading;
         public CreatureControlNative.LandingCheckReply NextCheck;
-        public int ReadRc = CreatureControlNative.Ok;
+        public int ReadRc = CreatureControlNative.Ok, DriveRc = CreatureControlNative.Ok;
         public uint? PreResult, PreTakeOff, PreFlags;  // what read_flight found in the caller's struct
         public int Total => TakeOffCalls + DriveCalls + ReadCalls + CheckCalls + LandCalls + CancelCalls;
     }
@@ -64,7 +64,7 @@ public sealed unsafe class PlayerFlightTests
         _stub.DriveCalls++;
         _stub.LastVelocity = *v;
         *result = _stub.NextDriveResult;
-        return CreatureControlNative.Ok;
+        return _stub.DriveRc;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -209,6 +209,7 @@ public sealed unsafe class PlayerFlightTests
             (nameof(CreatureControlNative.FlightReadingReply.Ahead), 304), (nameof(CreatureControlNative.FlightReadingReply.AheadAttitude), 328),
             (nameof(CreatureControlNative.FlightReadingReply.AheadSeconds), 344),
             (nameof(CreatureControlNative.FlightReadingReply.Place), 352), (nameof(CreatureControlNative.FlightReadingReply.MaxSpeed), 376),
+            (nameof(CreatureControlNative.FlightReadingReply.Walk), 380),
         };
         foreach (var (field, at) in reading)
             Assert.Equal(at, (int)Marshal.OffsetOf<CreatureControlNative.FlightReadingReply>(field));
@@ -535,6 +536,37 @@ public sealed unsafe class PlayerFlightTests
             })
                 Assert.Throws<ArgumentException>(() => CreatureControl.DriveFlightVelocity(Authority, bad));
         });
+    });
+
+    [Fact]
+    public void An_order_can_stay_on_the_ground() => OnStub(kiln =>
+    {
+        kiln.Run(() =>
+        {
+            var order = new FlightVelocity(new Vector3(3, 0, 1), Vector3.UnitX) { StayOnGround = true };
+            Assert.Equal(FlightResult.Accepted, CreatureControl.DriveFlightVelocity(Authority, order));
+            Assert.Equal(8u, _stub.LastVelocity.Flags);
+            _ = CreatureControl.DriveFlightVelocity(Authority, order with { Attitude = Quaternion.Identity });
+            Assert.Equal(9u, _stub.LastVelocity.Flags);
+            _ = CreatureControl.DriveFlightVelocity(Authority,
+                new FlightVelocity(default, Vector3.UnitX) { StayOnGround = true, Place = new WorldPosition(1, 2, 3), MaxMetresPerSecond = 4 });
+            Assert.Equal(12u, _stub.LastVelocity.Flags);
+
+            // A service from before the flag refuses it: the order isn't carried out, and nothing throws.
+            _stub.DriveRc = CreatureControlNative.InvalidArgument;
+            Assert.Equal(FlightResult.Unavailable, CreatureControl.DriveFlightVelocity(Authority, order));
+            Assert.Throws<ArgumentException>(() => CreatureControl.DriveFlightVelocity(Authority, order with { StayOnGround = false }));
+        });
+
+        foreach (var (sent, read) in new (uint, FlightWalk)[]
+                 {
+                     (0, FlightWalk.None), (1, FlightWalk.OnGround), (2, FlightWalk.ComingDown), (3, FlightWalk.Ledge),
+                     (4, FlightWalk.TooSteep), (5, FlightWalk.Water), (6, FlightWalk.Unknown), (99, FlightWalk.Unknown),
+                 })
+        {
+            _stub.NextReading = new CreatureControlNative.FlightReadingReply { Size = 384, Step = 7, Walk = sent };
+            kiln.Run(() => Assert.Equal(read, CreatureControl.ReadFlight(Authority).Walk));
+        }
     });
 
     private static Quaternion Sent(CreatureControlNative.FlightVelocityCommand c) =>

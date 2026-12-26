@@ -322,8 +322,12 @@ public static unsafe partial class CreatureControl
             request.Place = new() { X = place.X, Y = place.Y, Z = place.Z };
             request.MaxSpeed = velocity.MaxMetresPerSecond ?? 0;
         }
+        if (velocity.StayOnGround) request.Flags |= CreatureControlNative.VelocityOnGround;
         var result = (uint)FlightResult.NotReady;  // an unwritten result is not a yes
-        Check(table->DriveVelocity(OwnerOfCaller(), &request, &result), "CreatureControl.DriveFlightVelocity");
+        var rc = table->DriveVelocity(OwnerOfCaller(), &request, &result);
+        // Everything else of the order was checked above: a service from before mod API 0.2.80 refuses the flag alone.
+        if (rc == CreatureControlNative.InvalidArgument && velocity.StayOnGround) return FlightResult.Unavailable;
+        Check(rc, "CreatureControl.DriveFlightVelocity");
         return (FlightResult)result;
     }
 
@@ -663,6 +667,7 @@ public static unsafe partial class CreatureControl
             SecondsAhead = ahead ? r.AheadSeconds : 0,
             Place = placed ? new WorldPosition(r.Place.X, r.Place.Y, r.Place.Z) : null,
             MaxMetresPerSecond = placed && r.MaxSpeed > 0 ? r.MaxSpeed : null,
+            Walk = r.Walk <= (uint)FlightWalk.Unknown ? (FlightWalk)r.Walk : FlightWalk.Unknown,
         };
     }
 

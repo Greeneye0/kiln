@@ -1,2 +1,14 @@
 #nullable enable
+[KILNX038]Kiln.FlightReading.Walk.get -> Kiln.FlightWalk
+[KILNX038]Kiln.FlightReading.Walk.init -> void
+[KILNX038]Kiln.FlightVelocity.StayOnGround.get -> bool
+[KILNX038]Kiln.FlightVelocity.StayOnGround.init -> void
+[KILNX038]Kiln.FlightWalk
+[KILNX038]Kiln.FlightWalk.ComingDown = 2 -> Kiln.FlightWalk
+[KILNX038]Kiln.FlightWalk.Ledge = 3 -> Kiln.FlightWalk
+[KILNX038]Kiln.FlightWalk.None = 0 -> Kiln.FlightWalk
+[KILNX038]Kiln.FlightWalk.OnGround = 1 -> Kiln.FlightWalk
+[KILNX038]Kiln.FlightWalk.TooSteep = 4 -> Kiln.FlightWalk
+[KILNX038]Kiln.FlightWalk.Unknown = 6 -> Kiln.FlightWalk
+[KILNX038]Kiln.FlightWalk.Water = 5 -> Kiln.FlightWalk
 [KILNX038]Kiln.FlightPhase.Suspended = 7 -> Kiln.FlightPhase

@@ -297,6 +297,8 @@ struct Harness {
     bool water_wet = false, water_ok = true;
     KilnResult water_rc = KILN_OK;
     uint32_t water_calls = 0;
+    std::function<bool(double x, double y, double z)> wet_at;  // set: where the water is, instead of water_wet
+    bool solid_inside = false;  // a ray that starts below the ground hits at its own start, as the game's does
     // kiln.attachments: the flight controller's watch
     KilnAttachmentsApi attachments_api{};
     KilnAttachmentWatchFn watch_fn = nullptr;
@@ -641,6 +643,7 @@ struct Harness {
         if (!g_h->voxel_hit) return KILN_OK;
         double y = g_h->force_floor_override ? g_h->column_floor_y : g_h->floor_y;
         if (g_h->floor_at && !g_h->floor_at(req->from.x, req->from.z, &y)) return KILN_OK;
+        if (g_h->solid_inside && y > req->from.y) y = req->from.y;
         if (y <= req->from.y && y >= req->to.y) {
             out->hit = 1;
             out->position = {req->from.x, y, req->from.z};
@@ -688,7 +691,7 @@ struct Harness {
         ++g_h->water_calls;
         if (g_h->water_rc != KILN_OK) return g_h->water_rc;
         out->ok = g_h->water_ok;
-        out->wet = g_h->water_ok && g_h->water_wet;
+        out->wet = g_h->water_ok && (g_h->wet_at ? g_h->wet_at(req->at.x, req->at.y, req->at.z) : g_h->water_wet);
         return KILN_OK;
     }
 
@@ -1149,6 +1152,18 @@ struct Harness {
     uint32_t fly_to(const KilnFlightAuthority& a, const KilnVec3& place, float max = 0) {
         uint32_t res = 99;
         CHECK(place_order(a, place, max, &res) == KILN_OK);
+        return res;
+    }
+    // A velocity order that stays on the ground.
+    uint32_t walk(const KilnFlightAuthority& a, FlightVector v, uint32_t more = 0) {
+        KilnFlightVelocity q{};
+        q.size = sizeof q;
+        q.flags = KILN_FLIGHT_VELOCITY_ON_GROUND | more;
+        q.authority = a;
+        q.velocity_x = v.x, q.velocity_y = v.y, q.velocity_z = v.z;
+        q.attitude[3] = 1;
+        uint32_t res = 99;
+        CHECK(flight_submit_velocity(kOwner, &q, &res) == KILN_OK);
         return res;
     }
     uint32_t tilt(const KilnFlightAuthority& a, const Quat& q, FlightVector v = {5, 0, 0}) {
@@ -2181,6 +2196,8 @@ void test_player_flight_switch_and_limits() {
     }
 }
 
+void plane(Harness& h, double degrees, int eighth);
+
 void test_velocity_orders() {
     {
         Harness h;
@@ -2284,6 +2301,220 @@ void test_velocity_orders() {
         h.tick();
         const auto wrote = h.invoke_store(true, 3014);
         CHECK(wrote.velocity.x == 2 && wrote.velocity.y == 7 && wrote.velocity.z == 3);
+    }
+}
+
+// A ground order (KILN_FLIGHT_VELOCITY_ON_GROUND): the way over the ground as ordered, the height from the ground. The
+// body of these tests is 0.6 m wide, 1.8 m high, steps up 0.6 m and stands on 45 degrees.
+struct Walker {
+    Harness h;
+    FakeEntity* body = nullptr;
+    KilnFlightAuthority a{};
+    KilnEntity id;
+    explicit Walker(KilnEntity who, float width = 0.6f) : id(who) {
+        CHECK(h.register_flight());
+        h.solid_inside = true;
+        body = &h.add_entity(id);
+        body->collider_width = width;
+        body->position = {0, 0.1f, 0};
+        a = flying(h, id, h.hover_profile());
+    }
+    FlightVector step(FlightVector v) {
+        CHECK(h.walk(a, v) == KILN_FLIGHT_ACCEPTED);
+        h.tick();
+        return h.invoke_store(true, id).velocity;
+    }
+    uint32_t state() { return h.read(a).walk; }
+};
+
+void test_ground_order_on_level_and_uneven_ground() {
+    {
+        Walker w(3600);
+        auto v = w.step({6, 9, -2});  // the ordered height counts for nothing
+        CHECK(v.x == 6 && v.y == 0 && v.z == -2 && w.state() == KILN_FLIGHT_WALK_ON_GROUND);
+        CHECK(w.h.read(w.a).commanded[1] == 0);
+        v = w.step({});
+        CHECK(v.x == 0 && v.y == 0 && v.z == 0 && w.state() == KILN_FLIGHT_WALK_ON_GROUND);
+        // A plain velocity order says nothing about the ground, and flies as given.
+        CHECK(w.h.fly(w.a, {6, 9, 0}) == KILN_FLIGHT_ACCEPTED);
+        w.h.tick();
+        v = w.h.invoke_store(true, w.id).velocity;
+        CHECK(v.x == 6 && v.y == 9 && w.state() == KILN_FLIGHT_WALK_NONE);
+    }
+    {
+        Walker w(3601);  // high up: it comes down, on its way
+        w.body->position = {0, 12, 0};
+        auto v = w.step({6, 9, 0});
+        CHECK(v.x == 6 && v.y < -3.9f && v.y > -8.1f && w.state() == KILN_FLIGHT_WALK_COMING_DOWN);
+        v = w.step({});
+        CHECK(v.x == 0 && v.y < -0.5f && w.state() == KILN_FLIGHT_WALK_COMING_DOWN);
+    }
+    {
+        Walker w(3602);  // a step of 0.5 m: up before the front reaches it
+        w.h.floor_at = [](double x, double, double* y) { return *y = x > 0.4 ? 0.5 : 0, true; };
+        auto v = w.step({6, 0, 0});
+        CHECK(v.x == 6 && v.y > 1 && w.state() == KILN_FLIGHT_WALK_ON_GROUND);
+        w.body->position = {0.6f, 0.6f, 0};  // on it
+        v = w.step({6, 0, 0});
+        CHECK(v.x == 6 && std::abs(v.y) < 0.01f && w.state() == KILN_FLIGHT_WALK_ON_GROUND);
+    }
+    {
+        Walker w(3603);  // a step down of 0.5 m is walked down, not flown over
+        w.h.floor_at = [](double x, double, double* y) { return *y = x > 0.4 ? -0.5 : 0, true; };
+        auto v = w.step({6, 0, 0});
+        CHECK(v.x == 6 && v.y == 0 && w.state() == KILN_FLIGHT_WALK_ON_GROUND);
+        w.body->position = {0.5f, 0.1f, 0};
+        v = w.step({6, 0, 0});
+        CHECK(v.x == 6 && v.y < -1 && w.state() == KILN_FLIGHT_WALK_ON_GROUND);
+    }
+    {
+        Walker w(3604);  // a slope of 30 degrees, up and down
+        plane(w.h, 30, 4);  // rises towards +x
+        auto v = w.step({6, 0, 0});
+        CHECK(v.x == 6 && v.y > 1 && w.state() == KILN_FLIGHT_WALK_ON_GROUND);
+        v = w.step({-6, 0, 0});
+        CHECK(v.x == -6 && v.y <= 0 && w.state() == KILN_FLIGHT_WALK_ON_GROUND);
+    }
+    {
+        // A wide body goes up a slope as high as its front needs, well above the ground under its middle: it is not in
+        // the air there, and it stays at that height when it stands.
+        Walker w(3605, 2.0f);
+        plane(w.h, 30, 4);
+        const double rise = 0.5773502691896257;  // the tangent of 30 degrees
+        const auto moved = [&](FlightVector order) {
+            const auto v = w.step(order);
+            auto& at = w.body->position;
+            at = {at.x + v.x / 60, at.y + v.y / 60, at.z + v.z / 60};
+            CHECK(w.state() == KILN_FLIGHT_WALK_ON_GROUND);
+            return v;
+        };
+        for (int i = 0; i < 20; ++i) moved({6, 0, 0});  // up to that height first
+        for (int i = 0; i < 60; ++i) {
+            const auto v = moved({6, 0, 0});
+            CHECK(v.x == 6 && v.y > 3 && v.y < 4);  // as steep as the ground: tan 30 degrees of 6
+        }
+        const double over = w.body->position.y - w.body->position.x * rise;
+        CHECK(over > 0.7 && over < 0.9);
+        for (int i = 0; i < 10; ++i) CHECK(std::abs(moved({}).y) < 0.01f);
+        // Somewhere else it stands on what is there.
+        w.body->position = {40, 40 * rise + 0.8, 0};
+        CHECK(w.step({}).y < -1);
+    }
+    {
+        Walker w(3606, 2.0f);  // on level ground the same height is a way down
+        w.body->position = {0, 1.2f, 0};
+        const auto v = w.step({6, 0, 0});
+        CHECK(v.x == 6 && v.y < -1 && w.state() == KILN_FLIGHT_WALK_COMING_DOWN);
+    }
+}
+
+void test_ground_order_stops() {
+    const auto stopped = [](Walker& w, uint32_t why) {
+        const auto v = w.step({6, 0, 0});
+        CHECK(v.x == 0 && v.z == 0 && std::abs(v.y) < 0.01f);
+        CHECK(w.state() == why);
+    };
+    {
+        Walker w(3610);  // a ledge
+        w.h.floor_at = [](double x, double, double* y) { return *y = x > 0.4 ? -3 : 0, true; };
+        stopped(w, KILN_FLIGHT_WALK_LEDGE);
+        const auto v = w.step({-6, 0, 0});  // away from it
+        CHECK(v.x == -6 && w.state() == KILN_FLIGHT_WALK_ON_GROUND);
+    }
+    {
+        Walker w(3611);  // a wall: the ray starts inside it
+        w.h.floor_at = [](double x, double, double* y) { return *y = x > 0.4 ? 3 : 0, true; };
+        stopped(w, KILN_FLIGHT_WALK_STEEP);
+    }
+    {
+        Walker w(3612);  // 60 degrees up
+        plane(w.h, 60, 4);
+        stopped(w, KILN_FLIGHT_WALK_STEEP);
+        plane(w.h, 60, 0);  // and down
+        stopped(w, KILN_FLIGHT_WALK_LEDGE);
+    }
+    {
+        Walker w(3613, 4.0f);  // a wide body stops with its front at the edge, not its middle
+        CHECK(w.step({6, 0, 0}).x == 6);
+        w.h.floor_at = [](double x, double, double* y) { return *y = x > 1.8 ? -3 : 0, true; };
+        stopped(w, KILN_FLIGHT_WALK_LEDGE);
+    }
+    {
+        Walker w(3614);  // deep water ahead
+        w.h.wet_at = [](double x, double y, double) { return x > 0.4 && y < 2; };
+        stopped(w, KILN_FLIGHT_WALK_WATER);
+        w.h.wet_at = [](double x, double y, double) { return x > 0.4 && y < 0.3; };  // a ford
+        auto v = w.step({6, 0, 0});
+        CHECK(v.x == 6 && w.state() == KILN_FLIGHT_WALK_ON_GROUND);
+        w.h.wet_at = [](double, double y, double) { return y < 2; };  // already in it: it may walk out
+        v = w.step({6, 0, 0});
+        CHECK(v.x == 6 && w.state() == KILN_FLIGHT_WALK_ON_GROUND);
+    }
+    {
+        Walker w(3617);  // high over deep water: it goes on at its height, and doesn't sink to the ground below the water
+        w.body->position = {0, 12, 0};
+        w.h.wet_at = [](double, double y, double) { return y < 4; };
+        auto v = w.step({6, 0, 0});
+        CHECK(v.x == 6 && v.y == 0 && w.state() == KILN_FLIGHT_WALK_COMING_DOWN);
+        v = w.step({});
+        CHECK(v.x == 0 && v.y == 0 && w.state() == KILN_FLIGHT_WALK_COMING_DOWN);
+        w.h.wet_at = [](double, double y, double) { return y < 0.3; };  // a ford: it comes down in it
+        v = w.step({6, 0, 0});
+        CHECK(v.x == 6 && v.y < -1 && w.state() == KILN_FLIGHT_WALK_COMING_DOWN);
+        w.body->position = {0, 3, 0};  // under the water already: down to the ground, where it may walk out
+        w.h.wet_at = [](double, double y, double) { return y < 4; };
+        v = w.step({6, 0, 0});
+        CHECK(v.x == 6 && v.y < -1 && w.state() == KILN_FLIGHT_WALK_COMING_DOWN);
+    }
+    {
+        Walker w(3615);  // nothing can be read: it stands
+        w.h.ray_reason = "NotLoaded";
+        stopped(w, KILN_FLIGHT_WALK_UNKNOWN);
+    }
+    {
+        Walker w(3616);  // nothing below at all
+        w.body->position = {0, 20, 0};
+        w.h.voxel_hit = false;
+        stopped(w, KILN_FLIGHT_WALK_UNKNOWN);
+    }
+}
+
+void test_ground_order_to_a_place_and_with_an_attitude() {
+    {
+        Walker w(3620);
+        const auto to = [&](const KilnVec3& place) {
+            KilnFlightVelocity q{};
+            q.size = sizeof q;
+            q.flags = KILN_FLIGHT_VELOCITY_ON_GROUND | KILN_FLIGHT_VELOCITY_PLACE;
+            q.authority = w.a;
+            q.place = place;
+            q.max_mps = 6;
+            uint32_t res = 99;
+            CHECK(flight_submit_velocity(kOwner, &q, &res) == KILN_OK && res == KILN_FLIGHT_ACCEPTED);
+            w.h.tick();
+            return w.h.invoke_store(true, w.id).velocity;
+        };
+        auto v = to({3, 70, 0});  // the place's height counts for nothing
+        CHECK(std::abs(v.x - 6) < 0.01f && v.y == 0 && v.z == 0 && w.state() == KILN_FLIGHT_WALK_ON_GROUND);
+        w.body->position = {3, 0.1f, 0};
+        v = to({3, 70, 0});
+        CHECK(std::abs(v.x) < 0.01f && std::abs(v.y) < 0.01f && std::abs(v.z) < 0.01f);
+    }
+    {
+        Walker w(3621);
+        CHECK(w.h.walk(w.a, {6, 0, 0}, KILN_FLIGHT_VELOCITY_ATTITUDE) == KILN_FLIGHT_ACCEPTED);
+        w.h.tick();
+        CHECK(w.h.invoke_store(true, w.id).velocity.x == 6 && w.state() == KILN_FLIGHT_WALK_ON_GROUND);
+        // Not refreshed: the mode brakes it as after any order.
+        w.h.tick();  // the order of the step before still counts once
+        w.h.tick(1, 6);
+        CHECK(w.state() == KILN_FLIGHT_WALK_NONE);
+        KilnFlightVelocity q{};
+        q.size = sizeof q;
+        q.authority = w.a;
+        q.flags = 1u << 4;  // a flag no build has
+        uint32_t res = 99;
+        CHECK(flight_submit_velocity(kOwner, &q, &res) == KILN_ERR_INVALID_ARGUMENT);
     }
 }
 
@@ -4602,7 +4833,7 @@ void test_no_yes_behind_an_error() {
         CHECK(flight_submit_velocity(kOwner, &v, &result) == KILN_ERR_INVALID_ARGUMENT && result == KILN_FLIGHT_NOT_READY);
     }
     v.velocity_x = 0;
-    v.flags = 8;  // a flag of a later Kiln
+    v.flags = 16;  // a flag of a later Kiln
     uint32_t result = KILN_FLIGHT_ACCEPTED;
     CHECK(flight_submit_velocity(kOwner, &v, &result) == KILN_ERR_INVALID_ARGUMENT && result == KILN_FLIGHT_NOT_READY);
     // Too short for the result field: nothing is written past it.
@@ -6159,7 +6390,7 @@ void test_a_place_order_holds_a_body() {
     KilnFlightReading older{};
     std::memset(&older, 0x5a, sizeof older);
     older.size = offsetof(KilnFlightReading, ahead), older.flags = 0;
-    CHECK(flight_read(kOwner, &t.a, &older) == KILN_OK && !(older.flags & KILN_FLIGHT_READING_PLACE) && older.reserved4 != 0);
+    CHECK(flight_read(kOwner, &t.a, &older) == KILN_OK && !(older.flags & KILN_FLIGHT_READING_PLACE) && older.walk != 0);
     // The engine sees it stand: the rounding of the last way is no direction.
     CHECK(t.body->read_input_world_move().x == 0 && t.body->read_input_world_move().y == 0);
     // An order holds for one step: without a new one the body isn't pulled to the place.
@@ -6622,6 +6853,9 @@ int main() {
     test_landing_requires_current_evidence();
     test_player_flight_switch_and_limits();
     test_velocity_orders();
+    test_ground_order_on_level_and_uneven_ground();
+    test_ground_order_stops();
+    test_ground_order_to_a_place_and_with_an_attitude();
     test_readings();
     test_take_off_entry();
     test_take_off_while_the_lease_waits();

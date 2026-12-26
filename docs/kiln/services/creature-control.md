@@ -377,6 +377,57 @@ looks, so the creature shows none. For a look of your own, listen to `EntityHurt
 got its flight from Kiln doesn't, unless its block sets `fallsWhenHit`. A clip that moves the body by its root can take over
 while it moves it, and the orders count again after it.
 
+#### Walking: an order that stays on the ground
+
+Since mod API 0.2.80, `new FlightVelocity(metresPerSecond, look) { StayOnGround = true }` walks a flying creature: a big flyer
+can cross a meadow without ever rising or landing. It goes over the ground at the order's X and Z (with a `Place`, to
+that place over X and Z), and Kiln takes the height from the ground, so that the feet ride 10 cm above the terrain and
+what players have built. `MetresPerSecond.Y` and `Place.Y` count for nothing.
+
+- **To the game it flies.** The flight's clips play unless your mod plays its own, `Creatures.FootingOf` says `InAir`,
+  and `Look`, `Attitude` and `Pivot` work as in any flight order. It holds for one step, like every flight order.
+- **Get it into flight first;** `TakeOffStyle.Running` does that on the run. Ordered from higher up, it comes down on
+  its way, no faster than its climb speed or the ordered speed, whichever is more.
+- **It stops where walking would end.** It looks ahead at the front of its body and about a metre further:
+
+| `FlightReading.Walk` | What it means |
+|---|---|
+| `OnGround` | it follows the ground, going or standing |
+| `ComingDown` | still above the ground, on its way down. Over water too deep to walk in it goes on at its height |
+| `Ledge` | stopped: the ground falls away by more than the body steps down, or than a slope it can stand on |
+| `TooSteep` | stopped: a wall, or a slope too steep to stand on (45 degrees at most) |
+| `Water` | stopped: water deeper than a third of its height, at least half a metre. Already in water that deep, it may walk out |
+| `Unknown` | stands: the ground can't be read (not loaded, or the server's [ray budget](queries.md#the-budget) is used up) |
+| `None` | no such order was carried out in this step |
+
+```csharp
+using System.Numerics;
+
+private float _heading;   // radians
+
+// Once every server step, for a creature in flight: it walks on, and turns where it can't go.
+private void Walk(ControlLeaseSnapshot now)
+{
+    if (!Capabilities.Is("creature_control.flight")) return;
+    var walk = CreatureControl.ReadFlight(now).Walk;   // what became of the order of the step before
+    if (walk is FlightWalk.Ledge or FlightWalk.TooSteep or FlightWalk.Water) _heading += 0.1f;
+    var ahead = new Vector3(MathF.Sin(_heading), 0, MathF.Cos(_heading));
+    _ = CreatureControl.DriveFlightVelocity(now, new FlightVelocity(ahead * 5, ahead) { StayOnGround = true });
+}
+```
+
+- A step it takes is what the game lets the body step up, at least half a metre. On a slope a wide body rides as high as
+  the ground under its front needs, and stands at that height too.
+- Only terrain and buildings are looked for. A prop, a door or a creature in the way is met by the body's collision, as
+  in flight. A ceiling less than about a metre and a half above the ground reads as a wall.
+- A flight uses one voxel ray a step, and up to three more while it walks. All mods share the server's budget (64 a step
+  by default), so with many walking at once some stand and read `Unknown` until there are rays for them again.
+- During a landing at a run the order gives only the way over the ground; the landing sinks it.
+- A server from before mod API 0.2.80 answers `FlightResult.Unavailable` and carries nothing out.
+
+Not yet seen in a running game: how the flight clips look on a walking creature, and how the body takes a step in the
+ground.
+
 #### Tilting the body
 
 `FlightVelocity.Attitude` is the body's whole rotation in the world. It counts as long as the order it came with. Null flies

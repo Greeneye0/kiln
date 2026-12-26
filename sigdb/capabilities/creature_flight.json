@@ -107,7 +107,7 @@
       "api": ["CreatureControl.LandFlight", "CreatureControl.Land", "CreatureControl.CheckLanding", "CreatureControl.CancelLanding",
               "RideSeats.Land"],
       "evidence": [
-        "native/services/creature_control/flight.cpp",
+        "native/services/creature_control/flight.cpp#walk_velocity",
         "native/services/creature_control/flight.cpp#status",
         "native/services/creature_control/flight.cpp#flight_register",
         "native/services/creature_control/tests/flight_test.cpp",
