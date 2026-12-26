@@ -8,9 +8,10 @@ pub(crate) const PACK: u64 = 2 * FILE;
 pub(crate) const SITE_UPLOAD: u64 = 2 << 30;
 pub(crate) const INSPECT: u64 = 512 << 20;
 
-/// Keep small, highly compressed archives usable without letting a tiny download consume the drive.
+/// Keep at least the former allowances for plain imports (1 GiB), downloads (2 GiB) and packs (4 GiB),
+/// even when very compressible. Disk space is checked separately before extraction.
 pub(crate) fn expanded(packed: u64) -> u64 {
-    packed.saturating_mul(128).clamp(512 << 20, PACK)
+    packed.saturating_mul(128).clamp(4 << 30, PACK)
 }
 
 pub(crate) fn too_large(limit: u64) -> Error {

@@ -248,10 +248,14 @@ fn direct_library_zip_limits_and_links_are_refused_before_extraction() {
     let mut z = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
     z.start_file("init.lua", zip::write::SimpleFileOptions::default()).unwrap();
     std::io::Write::write_all(&mut z, b"return {}").unwrap();
+    z.start_file("asset.bin", zip::write::SimpleFileOptions::default()).unwrap();
+    std::io::Write::write_all(&mut z, b"x").unwrap();
     z.finish().unwrap();
     let mut bytes = std::fs::read(&path).unwrap();
-    let cd = bytes.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
-    bytes[cd + 24..cd + 28].copy_from_slice(&(1u32 << 30).to_le_bytes());
+    let entries: Vec<_> = bytes.windows(4).enumerate().filter(|(_, x)| *x == b"PK\x01\x02").map(|(i, _)| i).collect();
+    for cd in entries {
+        bytes[cd + 24..cd + 28].copy_from_slice(&(3u32 << 30).to_le_bytes());
+    }
     std::fs::write(&path, bytes).unwrap();
     assert_eq!(library::import(&dirs, &[path], &mut NoProgress).unwrap_err().code, ErrorCode::Refused);
     assert!(library::list(&dirs, None).unwrap().is_empty());
