@@ -521,15 +521,18 @@ plays seconds 4.13 to 4.73:
 ```csharp
 public sealed class Pieces : Mod
 {
-    public override void OnBoot(BootContext boot) =>
-        PlayerAnimStates.DefinePlayerPose(boot, new PlayerAnimPose("all-moves") { Clip = "long-clip", Loop = false, BlendIn = 0.1f });
+    public override void OnBoot(BootContext boot)
+    {
+        var all = PlayerAnimStates.DefinePlayerPose(boot, new PlayerAnimPose("all-moves") { Clip = "long-clip", Loop = false, BlendIn = 0.1f });
+        if (all.Status == PlayerAnimStateStatus.Refused) Log.Warn($"No pieces: {all.Reason}");
+    }
 
     public async Task Wave(EntityId player)   // server tick thread
     {
         var request = PlayerAnimStates.RequestPoseFrom(player, "all-moves", AnimationStart.Ago(TimeSpan.FromSeconds(4.13)));
         if (request.Lease is not { } lease) return;
         await Task.Delay(TimeSpan.FromSeconds(0.6));
-        lease.Dispose();
+        ActorAnimations.Release(lease);
     }
 }
 ```
@@ -537,7 +540,7 @@ public sealed class Pieces : Mod
 `Ago` fixes a moment on the server's clock. The server, the player's own prediction and every other screen work out the same
 second of the clip from it, with or without a blend. What to know when you cut the clip:
 
-- **The end is not a picture.** After the lease is gone the pose fades out, and for that time the clip goes on past the end of the
+- **The end is not a picture.** After `Release` the pose fades out, and for that time the clip goes on past the end of the
   piece, up to half a second. The end also reaches each screen as late as the beginning did. Leave quiet pictures after a
   piece, or use `To` in a pose of its own, which holds the last picture.
 - **The beginning can lose a tenth or two** on other screens, as with any pose, because the clock starts at the call. Take the
