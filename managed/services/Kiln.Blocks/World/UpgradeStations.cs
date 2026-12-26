@@ -337,6 +337,18 @@ internal static class UpgradeStations
 
     private static async Task<UpgradeResult?> PickCore(EntityId player, UpgradePick m)
     {
+        // always answered: the window waits on "Upgrading..." until the server says something (a use logs the same way)
+        try { return await PickChecked(player, m); }
+        catch (Exception e)
+        {
+            BlocksBridge.Log(LogLevel.Warn, $"blocks: upgrade: the pick of {player} failed: {e.Message}");
+            Tell(player, "The upgrade did not go through: use the station again.", false);
+            return null;
+        }
+    }
+
+    private static async Task<UpgradeResult?> PickChecked(EntityId player, UpgradePick m)
+    {
         Session? ses;
         lock (Gate) ses = Sessions.GetValueOrDefault(player.Value);
         if (ses == null || ses.Token != m.Token || Clock() > ses.Until)
@@ -347,6 +359,7 @@ internal static class UpgradeStations
         if (!ses.Offered.Contains((m.Entity, m.Serial)))
         {
             BlocksBridge.Log(LogLevel.Warn, $"blocks: upgrade: {player} picked {m.Entity}#{m.Serial}, which the window did not offer: ignored");
+            Tell(player, "That item can't be upgraded here now.", false);
             return null;
         }
         if (!Near(player, ses.Station, ses.S.Range))
@@ -584,6 +597,8 @@ internal static class UpgradeWindow
 
     internal static void Toast(UpgradeNotice n)
     {
+        // the server answered the pick: the buttons work again (a refusal sends no new window)
+        lock (Gate) _waiting = false;
         if (Ui.Available) Hud.Toast(n.Text, n.Ok ? ToastKind.Info : ToastKind.Warning, 6);
     }
 
