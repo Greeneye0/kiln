@@ -1252,7 +1252,7 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
             .OrderBy(t => t.Y).ToList();
         var owners = info.Where(t => t.Style == (uint)GameTextStyle.UiSecondary && t.Text.StartsWith("Owner ", StringComparison.Ordinal))
             .OrderBy(t => t.Y).ToList();
-        Assert.InRange(actions.Count, 2, 11);
+        Assert.Equal(12, actions.Count);  // all of them: the list scrolls (1.0; it cut them off before)
         Assert.Equal(actions.Count, owners.Count);
         for (var i = 0; i < actions.Count; i++)
         {

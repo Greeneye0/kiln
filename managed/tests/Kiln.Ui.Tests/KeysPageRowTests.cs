@@ -79,6 +79,18 @@ public sealed partial class KeysPageClashTests
         return Frame(page, device: device);
     }
 
+    // the captured press reaches ImGui too, so the page ignores presses for a moment after it: this is that moment passed
+    private static void Moment() => UiEngine.ResetCaptureForTests();
+
+    // the player presses one of the question's buttons, a moment after the captured key
+    private static void Click(PageKeys page, string button, ShellDevice device = ShellDevice.Keyboard)
+    {
+        Moment();
+        _clickButton = button;
+        Frame(page, device: device);
+        Assert.True(_clickButton is null, "not there to click: " + button);
+    }
+
     // (the theories say pad or not: ShellDevice is internal, a public test method can't take it)
     private static ShellDevice Device(bool pad) => pad ? ShellDevice.Gamepad : ShellDevice.Keyboard;
 
@@ -198,6 +210,7 @@ public sealed partial class KeysPageClashTests
         Assert.True(PressKey(0x4B));  // K, which the third mod has
         Frame(page);
         Assert.NotNull(page.AskedForTests);
+        Moment();
         var calls = Activate(page, target == "name" ? NameTarget(c) : CapTarget(c));
         Assert.Null(page.AskedForTests);
         Assert.False(page.Capture.Armed);
@@ -222,9 +235,7 @@ public sealed partial class KeysPageClashTests
         Frame(page);
         Assert.Equal(b.Id, page.AskedForTests!.Action.Id);
         Assert.Equal("F6", b.Key.ToString());
-        _clickButton = "kiln.keys.confirm";
-        Frame(page);
-        Assert.Null(_clickButton);
+        Click(page, "kiln.keys.confirm");
         calls = Frame(page);
         Assert.Equal("K", b.Key.ToString());
         Assert.Equal((a.Id, KeyDevice.Keyboard, 0), page.SelectedForTests);
@@ -236,6 +247,7 @@ public sealed partial class KeysPageClashTests
     [InlineData("cancel")]
     [InlineData("keep")]
     [InlineData("again")]
+    [InlineData("same")]
     public void Leaving_a_rows_change_leaves_all_as_it_was(string how) => Clashing((page, a, b) =>
     {
         Activate(page, CapTarget(b));
@@ -246,20 +258,20 @@ public sealed partial class KeysPageClashTests
                 Assert.True(PressKey(0x1B));
                 break;
             case "cancel":
-                _clickButton = "kiln.keys.cancel";
-                Frame(page);
+                Click(page, "kiln.keys.cancel");
                 break;
             case "keep":
                 Assert.True(PressKey(0x4B));
                 Frame(page);
-                _clickButton = "kiln.keys.keepkey";
-                Frame(page);
+                Click(page, "kiln.keys.keepkey");
+                break;
+            case "same":  // the key it has: nothing is asked
+                Assert.True(PressKey(0x75));  // F6
                 break;
             default:  // the listening cap pressed again, as a listening cell is
                 Activate(page, CapTarget(b));
                 break;
         }
-        Assert.Null(_clickButton);
         Frame(page);
         var calls = Frame(page);
         Assert.False(page.Capture.Armed);
@@ -280,9 +292,9 @@ public sealed partial class KeysPageClashTests
         Activate(page, CapTarget(b), ShellDevice.Gamepad);
         Assert.True(PressKey(0x4B));
         Frame(page, device: ShellDevice.Gamepad);
-        _clickButton = solved ? "kiln.keys.confirm" : "kiln.keys.keepkey";
-        Frame(page, device: ShellDevice.Gamepad);
+        Click(page, solved ? "kiln.keys.confirm" : "kiln.keys.keepkey", ShellDevice.Gamepad);
         var calls = Frame(page, device: ShellDevice.Gamepad);
+        Assert.Equal(solved ? "K" : "F6", b.Key.ToString());
         Focused(calls, solved ? ListCell(a) : CapTarget(b));
     });
 
@@ -295,8 +307,7 @@ public sealed partial class KeysPageClashTests
         Activate(page, CapTarget(b));
         Assert.True(PressKey(0x4B));
         Frame(page);
-        _clickButton = "kiln.keys.confirm";
-        Frame(page);
+        Click(page, "kiln.keys.confirm");
         var calls = Frame(page);
         Assert.Equal("K", b.Key.ToString());
         Assert.Equal(a.Id, page.SelectedForTests.Id);  // the panel is still the first action's
@@ -333,8 +344,7 @@ public sealed partial class KeysPageClashTests
         Assert.Equal(a.Id, page.Capture.Id);
         Assert.True(PressKey(0x4B));
         Frame(page);
-        _clickButton = "kiln.keys.confirm";
-        Frame(page);
+        Click(page, "kiln.keys.confirm");
         Frame(page);
         Assert.Equal("K", a.Key.ToString());
         Assert.Equal("F6", b.Key.ToString());
@@ -354,8 +364,7 @@ public sealed partial class KeysPageClashTests
         PressKey(0x20E);  // X on a controller, pressed and let go
         Frame(page, device: ShellDevice.Gamepad);
         Assert.Equal(b.Id, page.AskedForTests!.Action.Id);
-        _clickButton = "kiln.keys.confirm";
-        Frame(page, device: ShellDevice.Gamepad);
+        Click(page, "kiln.keys.confirm", ShellDevice.Gamepad);
         Frame(page, device: ShellDevice.Gamepad);
         Assert.Equal("Pad:X", b.PadKey.ToString());
         Assert.Equal((a.Id, KeyDevice.Controller, 0), page.SelectedForTests);
@@ -372,8 +381,7 @@ public sealed partial class KeysPageClashTests
         Assert.Equal(a.Id, page.Capture.Id);
         Assert.True(PressKey(0x4B));
         Frame(page);
-        _clickButton = "kiln.keys.confirm";
-        Frame(page);
+        Click(page, "kiln.keys.confirm");
         Frame(page);
         Assert.Equal("K", a.Key.ToString());
         Assert.Equal(a.Id, page.SelectedForTests.Id);
