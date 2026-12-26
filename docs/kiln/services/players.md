@@ -546,6 +546,40 @@ is empty (the client's own list of the others is below). What a joined client ca
   `LocalJournal.Watch(queries)` reads requirements through the client's own journal code, against the knowledge copy
   the client keeps from what the server sends ([knowledge.md](knowledge.md#the-journal-on-a-joined-client-since-020-dev3317)). Read-only. The rest of kiln.knowledge (grants, the maps, events) stays server-side.
 
+## The ranged hand
+
+Since 1.0, check `Capabilities.Is(Client.RangedWeaponCapability)`, then call
+`Client.GetRangedWeapon(player)` on the game's main thread, for example in `Client.Tick`.
+Pass `Client.LocalPlayer` or the `Entity` of a loaded friend. The result has four useful answers.
+
+* `Known` is false for an unloaded player, an unreadable hand, a call off the client
+  thread or a dedicated server. `Step` is then `Unknown`. Wait for a reading before
+  putting a preview back.
+* `InHand` tells you whether the character holds a ranged weapon, including quick aim.
+* `Kind` is `Bow`, `Staff`, `Wand` or `None`. `Item` is the item id in hand or `ItemId.None`.
+* `Step` follows the game's action through `Holster`, `Aim`, `AimAndCharge`, `Fire`
+  and `FireEaseOut`. A weapon selected on the bar can still be in hand at `Holster`.
+
+`Client.RangedWeaponChanged` passes the player id and the new reading. Subscribe once
+and use the getter for players already present. There is no replay. A player becoming
+readable, changing weapon or changing step produces a reading. Losing sight of the
+player, travel or leaving the world ends that observation with one unknown reading.
+A new occupant of the same id starts afresh. Kiln disconnects an unloaded mod and
+removes a handler that throws five times in a row. With no listeners there is no scan.
+
+The handler runs on the main thread before that frame's client programs, even between
+simulation ticks. For you, Kiln takes the result of this frame's prediction when present.
+The matching server update produces no second event. For a friend, the first possible
+frame is the one whose client step sees the server's update. There is no extra frame
+of waiting in Kiln. The server can correct a prediction. Several changes before one
+client step give you the final reading.
+
+This works solo, hosting or joined, including with a 33.x server or a server without
+Kiln. There are no mod messages. An older client keeps its existing API. A dedicated
+server reports `characters.ranged` as client only. See the [bow preview example](appearance.md#hide-a-bow-preview-while-a-weapon-is-in-hand).
+The timing above comes from game code. Nobody has measured the gap between the event
+and the visible model on either player's screen yet.
+
 ## In a game client (hosted worlds)
 - Only the server world's `ServerPlayers` / `BasicPlayerInfos` are used: a client also registers `BasicPlayerInfos` in
   its own client world, and the RegisterSingleton hook ignores worlds whose kind is not 0.

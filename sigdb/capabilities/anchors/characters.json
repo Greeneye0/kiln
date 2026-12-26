@@ -12,6 +12,9 @@
     "docs/re/characters.md#server-held-characters-dis": [
       "### Server-held characters"
     ],
+    "docs/re/player-state.md#ranged-weapons-on-a-viewing-client": [
+      "## Ranged weapons on"
+    ],
     "managed/Kiln.Host/GameplayBuildDemand.cs#GameplayBuildDemand.DemandClientReads": [
       "internal static unsafe void DemandClientReads"
     ],
@@ -43,6 +46,24 @@
     "native/services/characters/local_character_core.h#read_selection": [
       "const uint32_t storage",
       "if (read(&text, record"
+    ],
+    "native/services/characters/ranged.cpp#attach": [
+      "bool attach() {"
+    ],
+    "native/services/characters/ranged.cpp#observe": [
+      "template<class Source"
+    ],
+    "native/services/characters/ranged.cpp#read": [
+      "KilnResult KILN_CALL read"
+    ],
+    "native/services/characters/ranged.cpp#ready": [
+      "void KILN_CALL ready"
+    ],
+    "native/services/characters/ranged.cpp#resolve": [
+      "bool resolve(const KilnTypesApi"
+    ],
+    "native/services/characters/ranged.cpp#watch": [
+      "KilnResult KILN_CALL watch"
     ],
     "native/services/characters/server_transport.cpp#SpawnResult": [
       "struct SpawnResult {"

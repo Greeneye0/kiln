@@ -41,3 +41,10 @@ override Kiln.TestKit.FakeRenderTexture.ToString() -> string!
 static Kiln.TestKit.FakeRenderTexture.operator !=(Kiln.TestKit.FakeRenderTexture? left, Kiln.TestKit.FakeRenderTexture? right) -> bool
 static Kiln.TestKit.FakeRenderTexture.operator ==(Kiln.TestKit.FakeRenderTexture? left, Kiln.TestKit.FakeRenderTexture? right) -> bool
 Kiln.TestKit.HarnessInput.SetGameTrigger(Kiln.GameTriggerEffect effect, bool enabled = true) -> void
+Kiln.TestKit.HarnessRangedWeapons
+Kiln.TestKit.HarnessRangedWeapons.ChangeWorld() -> void
+Kiln.TestKit.HarnessRangedWeapons.HarnessRangedWeapons(Kiln.TestKit.KilnHarness! harness) -> void
+Kiln.TestKit.HarnessRangedWeapons.Reads.get -> int
+Kiln.TestKit.HarnessRangedWeapons.Remove(Kiln.EntityId player) -> void
+Kiln.TestKit.HarnessRangedWeapons.Set(Kiln.EntityId player, Kiln.RangedWeapon weapon, ulong occupant = 1, uint travel = 0) -> void
+Kiln.TestKit.KilnHarness.RangedWeapons.get -> Kiln.TestKit.HarnessRangedWeapons!

@@ -383,6 +383,36 @@ var hidden = BodyRegions.HiddenOn(player.Entity);              // each with who 
 - **Capabilities:** `visuals.body_places` (drawing parts) and `visuals.body_regions` (hiding regions). `Capabilities.Why`
   tells why one is off on a given game build. Saving and sending work without them.
 
+### Hide a bow preview while a weapon is in hand
+
+Since 1.0, a client mod can follow [the ranged hand](players.md#the-ranged-hand) on its own
+player and everyone it has loaded. This example gives everyone the same decorative bow.
+Run it once on the client thread when the world and player list are ready, for example in
+a one-time `Client.Tick` handler. The mod supplies the place and part. Body places still
+use the experimental opt-in `KILNX037`.
+
+```csharp
+if (!Capabilities.Is(Client.RangedWeaponCapability) || !Capabilities.Is(BodyPlaces.Capability)) return;
+if (BodyPlaces.FindPart("my-mod:bow") is not { } bow) return;
+void UpdateBow(EntityId who, RangedWeapon hand)
+{
+    if (!hand.Known || hand.InHand)
+    {
+        if (BodyPlaces.EndTryOnAt(who, "my-mod:back")) Log.Info($"Removed the bow preview for {who}");
+    }
+    else if (!BodyPlaces.TryOn(who, "my-mod:back", bow.Id)) Log.Warn($"Cannot show the bow for {who}");
+}
+Client.RangedWeaponChanged += UpdateBow;
+UpdateBow(Client.LocalPlayer, Client.GetRangedWeapon(Client.LocalPlayer));
+if (Client.TryGetOtherPlayers(out var others))
+    foreach (var p in others)
+        if (p.IsLoaded) UpdateBow(p.Entity, Client.GetRangedWeapon(p.Entity));
+```
+
+This removes only this mod's preview in that place. It leaves equipment and saved looks
+alone. The preview returns on a known empty hand. The event runs before the client builds
+the frame's equipment models. Nobody has timed the visible change in a game yet.
+
 ## Server characters
 
 A server character profile can name a look instead of giving its 38 bytes

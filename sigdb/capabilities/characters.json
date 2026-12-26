@@ -62,6 +62,63 @@
       "confidence": "checked",
       "note": "static only: not tried in a running game yet; whether a server sends far players' characters is not measured."
     },
+    "kiln.characters.ranged": {
+      "kind": "service",
+      "sides": ["client"],
+      "producer": "kiln.characters",
+      "class": 2,
+      "inputs": {
+        "features": ["characters.client_players", "client.local_player", "singletons", "tick", "world.lifecycle"],
+        "symbols": ["GetComponent"],
+        "constants": [
+          "players/roster.stride", "players/roster.bytes", "players/roster.account",
+          "client.local_player.entity", "world.storage",
+          "client/nrw.hash", "client/nrw.size", "client/nrw.state", "client/nrw.type", "client/nrw.item"
+        ],
+        "layouts": [
+          "keen::ecs::NetworkRangedWeapon@size", "keen::ecs::EquipmentAnimationSets.primaryAnimationSet",
+          "keen::ecs::SlotSelection.actionItem", "keen::ecs::SlotSelection.actionbarEntityIds",
+          "keen::ecs::SlotSelection.actionbarSlotSelection", "keen::ActionbarSlotSelection.index",
+          "keen::ItemInstanceInfo.itemId", "keen::ecs::Inventory.slots", "keen::ItemStack@size",
+          "keen::ItemStack.id", "keen::ItemStack.data", "keen::ItemData.count", "keen::ecs::TeleportCount.counter"
+        ],
+        "enums": [
+          "keen::ranged_weapon::State.Holster", "keen::ranged_weapon::State.Aim",
+          "keen::ranged_weapon::State.AimAndCharge", "keen::ranged_weapon::State.Fire",
+          "keen::ranged_weapon::State.FireEaseOut", "keen::ranged_weapon::WeaponType.Bow",
+          "keen::ranged_weapon::WeaponType.Staff", "keen::ranged_weapon::WeaponType.Wand",
+          "keen::PrimaryAnimationSet.Bow", "keen::PrimaryAnimationSet.Staff", "keen::PrimaryAnimationSet.Wand"
+        ],
+        "literals": [
+          "native/services/characters/ranged.cpp#read BasicPlayerInfos has sixteen slots with the entity id first",
+          "native/services/characters/ranged.cpp#observe the selected slot indexes two pages of eight stacks"
+        ]
+      },
+      "hooks": [
+        {"symbol": "SimStep", "mode": "observe", "at": "native/services/characters/ranged.cpp#attach"}
+      ],
+      "api": ["kiln.characters.ranged.read", "kiln.characters.ranged.watch"],
+      "evidence": [
+        "native/services/characters/ranged.cpp#resolve",
+        "native/services/characters/ranged.cpp#observe",
+        "docs/re/player-state.md#ranged-weapons-on-a-viewing-client"
+      ],
+      "confidence": "checked",
+      "note": "The client reads its own prediction and the replicated hands. Visual timing still needs two clients."
+    },
+    "characters.ranged": {
+      "kind": "service-row",
+      "sides": ["client"],
+      "producer": "kiln.characters",
+      "class": 2,
+      "inputs": {"capabilities": ["kiln.characters.ranged"]},
+      "hooks": [
+        {"symbol": "SimStep", "mode": "observe", "at": "native/services/characters/ranged.cpp#attach"}
+      ],
+      "api": ["Client.GetRangedWeapon", "Client.RangedWeaponChanged"],
+      "evidence": ["native/services/characters/ranged.cpp#ready", "native/services/characters/ranged.cpp#watch"],
+      "confidence": "checked"
+    },
     "characters.id": {
       "kind": "sigdb-feature",
       "sides": [

@@ -535,7 +535,8 @@
       "4": { "wrap": "method", "stubs": ["Player player"] },
       "5": { "wrap": "method", "stubs": ["Player player"] },
       "6": { "wrap": "method", "stubs": ["Player player"] },
-      "7": { "wrap": "method", "stubs": ["Player player"] }
+      "7": { "wrap": "method", "stubs": ["Player player"] },
+      "8": { "wrap": "method" }
     } },
     "docs/kiln/services/character-editor.md": { "cover": "all", "fences": {
       "1": { "wrap": "members" },
