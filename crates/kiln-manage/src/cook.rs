@@ -844,11 +844,57 @@ enum SourcesState {
     Doubt,
 }
 
+// A path alone can't identify bytes across the report and receipt checks. Save the file's
+// identity and change time from before the read. Without a reliable key, read it again.
+type Verified = std::collections::HashMap<PathBuf, (crate::filecache::FileKey, String)>;
+
+#[derive(Default)]
+struct FileChecks<'a> {
+    files: Vec<(PathBuf, &'a str, Option<u64>, u64)>,
+    queued: std::collections::HashMap<PathBuf, (Option<crate::filecache::FileKey>, &'a str)>,
+}
+
+impl<'a> FileChecks<'a> {
+    fn add(&mut self, verified: &Verified, file: PathBuf, want: &'a str) -> bool {
+        let Ok(meta) = std::fs::symlink_metadata(&file) else { return false };
+        if !meta.is_file() || crate::util::is_link_path(&file, &meta) {
+            return false;
+        }
+        #[cfg(unix)]
+        let key = crate::filecache::FileKey::from_metadata(&meta);
+        #[cfg(not(unix))]
+        let key = crate::filecache::FileKey::of(&file);
+        if let Some((was, have)) = verified.get(&file)
+            && Some(*was) == key
+        {
+            return have.eq_ignore_ascii_case(want);
+        }
+        if let Some((was, previous)) = self.queued.get(&file) {
+            return *was == key && previous.eq_ignore_ascii_case(want);
+        }
+        self.queued.insert(file.clone(), (key, want));
+        self.files.push((file, want, Some(meta.len()), meta.len()));
+        true
+    }
+
+    fn verify(self, verified: &mut Verified, workers: usize, stop: &dyn Fn() -> bool) -> bool {
+        if !self.files.is_empty() && crate::mod_package::fast_read::verify_files_sha256(&self.files, workers, stop) != Some(true) {
+            return false;
+        }
+        for (path, (key, digest)) in self.queued {
+            if let Some(key) = key {
+                verified.insert(path, (key, digest.to_owned()));
+            }
+        }
+        true
+    }
+}
+
 fn report_sources_state(
     mod_dir: &Path,
     base_dir: &Path,
     sources: &serde_json::Value,
-    verified: &mut std::collections::HashMap<PathBuf, String>,
+    verified: &mut Verified,
     workers: usize,
     stop: &dyn Fn() -> bool,
 ) -> SourcesState {
@@ -877,51 +923,18 @@ fn report_sources_state(
         }
         _ => return SourcesState::Doubt,
     }
-    let mut to_hash: Vec<(PathBuf, &str, Option<u64>, u64)> = Vec::new();
-    let mut queued: std::collections::HashMap<PathBuf, String> = std::collections::HashMap::new();
+    let mut checks = FileChecks::default();
     for (rel, want) in items {
         let Some(p) = resolve_in_mod(mod_dir, base_dir, rel) else { continue };
-        match want {
-            None => {
-                if p.exists() {
-                    return SourcesState::Stale;
-                }
-            }
-            Some(want) => {
-                let want_lower = want.to_ascii_lowercase();
-                if let Some(have) = verified.get(&p) {
-                    if have != &want_lower {
-                        return SourcesState::Stale;
-                    }
-                    continue;
-                }
-                if let Some(prev) = queued.get(&p) {
-                    if prev != &want_lower {
-                        return SourcesState::Stale;
-                    }
-                    continue;
-                }
-                let Ok(meta) = std::fs::metadata(&p) else { return SourcesState::Stale };
-                if !meta.is_file() {
-                    return SourcesState::Stale;
-                }
-                queued.insert(p.clone(), want_lower);
-                to_hash.push((p, want, None, meta.len()));
-            }
+        let ok = match want {
+            None => !p.exists(),
+            Some(want) => checks.add(verified, p, want),
+        };
+        if !ok {
+            return SourcesState::Stale;
         }
     }
-    if to_hash.is_empty() {
-        return SourcesState::Current;
-    }
-    match crate::mod_package::fast_read::verify_files_sha256(&to_hash, workers, stop) {
-        Some(true) => {
-            for (p, want_lower) in queued {
-                verified.insert(p, want_lower);
-            }
-            SourcesState::Current
-        }
-        Some(false) | None => SourcesState::Stale,
-    }
+    if checks.verify(verified, workers, stop) { SourcesState::Current } else { SourcesState::Stale }
 }
 
 /// Whether the outputs recorded in a cook report are still present and intact on disk.
@@ -929,46 +942,20 @@ fn report_outputs_current(
     mod_dir: &Path,
     base_dir: &Path,
     outputs: &serde_json::Value,
-    verified: &mut std::collections::HashMap<PathBuf, String>,
+    verified: &mut Verified,
     workers: usize,
     stop: &dyn Fn() -> bool,
 ) -> bool {
     let Some(arr) = outputs.as_array() else { return false };
-    let mut to_hash: Vec<(PathBuf, &str, Option<u64>, u64)> = Vec::new();
-    let mut queued: std::collections::HashMap<PathBuf, String> = std::collections::HashMap::new();
+    let mut checks = FileChecks::default();
     for entry in arr {
         let (Some(rel), Some(want)) = (entry["file"].as_str(), entry["sha256"].as_str()) else { return false };
         let Some(p) = resolve_in_mod(mod_dir, base_dir, rel) else { return false };
-        let want_lower = want.to_ascii_lowercase();
-        if let Some(have) = verified.get(&p) {
-            if have != &want_lower {
-                return false;
-            }
-            continue;
-        }
-        if let Some(prev) = queued.get(&p) {
-            if prev != &want_lower {
-                return false;
-            }
-            continue;
-        }
-        let Ok(meta) = std::fs::metadata(&p) else { return false };
-        if !meta.is_file() {
+        if !checks.add(verified, p, want) {
             return false;
         }
-        queued.insert(p.clone(), want_lower);
-        to_hash.push((p, want, None, meta.len()));
     }
-    if to_hash.is_empty() {
-        return true;
-    }
-    if crate::mod_package::fast_read::verify_files_sha256(&to_hash, workers, stop) != Some(true) {
-        return false;
-    }
-    for (p, want_lower) in queued {
-        verified.insert(p, want_lower);
-    }
-    true
+    checks.verify(verified, workers, stop)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1004,7 +991,7 @@ fn recipe_reports_verified(
     mod_dir: &Path,
     recipe: &Path,
     top_tool: &str,
-    verified: &mut std::collections::HashMap<PathBuf, String>,
+    verified: &mut Verified,
     workers: usize,
     stop: &dyn Fn() -> bool,
 ) -> ActiveReports {
@@ -1031,6 +1018,7 @@ fn recipe_reports_verified(
         if crate::engine_mods::refuse_symlink_path(mod_dir, &report_path).is_err() {
             return ActiveReports::Doubt;
         }
+        let key = crate::filecache::FileKey::of(&report_path);
         let Ok(bytes) = std::fs::read(&report_path) else { return ActiveReports::Doubt };
         let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes) else { return ActiveReports::Doubt };
         let Some(rec_sha) = v["recipe_sha256"].as_str() else { return ActiveReports::Doubt };
@@ -1048,7 +1036,9 @@ fn recipe_reports_verified(
         if !v["outputs"].is_null() && !report_outputs_current(mod_dir, base_dir, &v["outputs"], verified, workers, stop) {
             return ActiveReports::Doubt;
         }
-        verified.insert(report_path, crate::hash::sha256_hex(&bytes));
+        if let Some(key) = key {
+            verified.insert(report_path, (key, crate::hash::sha256_hex(&bytes)));
+        }
         active.push(ActiveReport {
             tool: tool.to_string(),
             kiln: v["kiln"].as_str().map(str::to_owned),
@@ -1894,13 +1884,12 @@ fn as_made(folder: &Path, receipt: &Receipt) -> bool {
 fn as_made_with(
     folder: &Path,
     receipt: &Receipt,
-    verified: &mut std::collections::HashMap<PathBuf, String>,
+    verified: &mut Verified,
     workers: usize,
     stop: &dyn Fn() -> bool,
 ) -> bool {
     let mut checked_dirs = std::collections::HashSet::<PathBuf>::new();
-    let mut to_hash: Vec<(PathBuf, &str, Option<u64>, u64)> = Vec::new();
-    let mut queued: std::collections::HashMap<PathBuf, String> = std::collections::HashMap::new();
+    let mut checks = FileChecks::default();
     let assets = folder.join("assets");
     for (rel, want) in &receipt.files {
         if !safe_listed(rel) {
@@ -1918,36 +1907,11 @@ fn as_made_with(
             }
             checked_dirs.insert(parent.to_path_buf());
         }
-        let Ok(meta) = std::fs::symlink_metadata(&file) else { return false };
-        if crate::util::is_link_path(&file, &meta) || !meta.is_file() {
+        if !checks.add(verified, file, want) {
             return false;
         }
-        let want_lower = want.to_ascii_lowercase();
-        if let Some(have) = verified.get(&file) {
-            if have != &want_lower {
-                return false;
-            }
-            continue;
-        }
-        if let Some(prev) = queued.get(&file) {
-            if prev != &want_lower {
-                return false;
-            }
-            continue;
-        }
-        queued.insert(file.clone(), want_lower);
-        to_hash.push((file, want.as_str(), None, meta.len()));
     }
-    if to_hash.is_empty() {
-        return true;
-    }
-    if crate::mod_package::fast_read::verify_files_sha256(&to_hash, workers, stop) != Some(true) {
-        return false;
-    }
-    for (p, want_lower) in queued {
-        verified.insert(p, want_lower);
-    }
-    true
+    checks.verify(verified, workers, stop)
 }
 
 /// Whether a file a receipt lists stays in the mod's `assets/cooked`.
@@ -2253,11 +2217,42 @@ pub fn package_folder(install: &GameInstall, package: &Path) -> Result<PathBuf> 
     Ok(folder)
 }
 
+/// Prepare a CLI cook of a package. Never unpack under the running game or over the author's
+/// cooked files. A read-only check calls [`package_content`] instead.
+pub fn unpack_for_cook(install: &GameInstall, package: &Path) -> Result<(crate::mod_package::Content, PathBuf)> {
+    let stopped = || {
+        if crate::proc::find_game(install)?.is_some() {
+            return Err(Error::new(ErrorCode::GameRunning, format!(
+                "the game in {} is running: stop it before cooking {}, a cook writes the folder it reads the package's files from",
+                install.path.display(), package.display())));
+        }
+        Ok(())
+    };
+    #[cfg(feature = "zip")]
+    {
+        let file = crate::profile::read_game_profile(&install.path).ok().flatten();
+        if let Some(data) = data_dir(install, file.as_ref())
+            && let Some(pair) = crate::mod_package::first_cook(package, &data, &stopped)?
+        {
+            return Ok(pair);
+        }
+    }
+    let (c, folder) = package_content(install, package)?;
+    if !c.ships_cooked() {
+        stopped()?;
+        c.unpack(package, &folder)?;
+    }
+    Ok((c, folder))
+}
+
 /// What [`package_folder`] reads, without unpacking anything: the package's content and the folder Kiln.Host of that
 /// game unpacks it into (`kiln cook --check` writes nothing; [`crate::mod_package::Content::complete`] says whether it
 /// is there as the package holds it).
 pub fn package_content(install: &GameInstall, package: &Path) -> Result<(crate::mod_package::Content, PathBuf)> {
     let file = crate::profile::read_game_profile(&install.path).ok().flatten();
+    #[cfg(feature = "zip")]
+    let c = planned_package_content(package, crate::mod_package::fast_read::play_workers(), &|| false)?.0;
+    #[cfg(not(feature = "zip"))]
     let c = crate::mod_package::content(package)?;
     let folder = c.folder(&data_dir(install, file.as_ref()).ok_or_else(|| Error::not_found("the game's data folder is not on this machine"))?);
     Ok((c, folder))
@@ -2268,8 +2263,15 @@ pub fn package_content(install: &GameInstall, package: &Path) -> Result<(crate::
 /// cook's files with it: the folder is unpacked again now, and the sentence that says so comes back. A set-aside that
 /// could not go yet (another program has a file of it open) is no such change: [`mend`] and the next cook see to it.
 pub fn package_changed(package: &Path, folder: &Path) -> Option<String> {
+    let workers = crate::mod_package::fast_read::play_workers();
+    #[cfg(feature = "zip")]
+    let c = match crate::mod_package::fast_read::handoff::get(package) {
+        Some((c, st)) if crate::mod_package::same_package(package, &st) => c,
+        _ => crate::mod_package::content_until(package, workers, &|| false).ok()?,
+    };
+    #[cfg(not(feature = "zip"))]
     let c = crate::mod_package::content(package).ok()?;
-    package_changed_with(&c, package, folder, crate::mod_package::fast_read::play_workers()).0
+    package_changed_with(&c, package, folder, workers).0
 }
 
 /// Checks whether a cook altered `package`'s own files in `folder` using an already-read `Content` `c`:
@@ -4080,5 +4082,56 @@ mod tests {
         assert!(matches!(recipe_reports_verified(&mod_dir, &recipe, "modelcook", &mut verified, 4, &|| false), ActiveReports::Current(_)));
         assert!(!as_made_with(&mod_dir, &bad_receipt, &mut verified, 4, &|| false));
         assert_eq!(out2_sha.len(), 64);
+
+        // A new file with the same name, length and modification time isn't the one we verified.
+        let old = cooked.join("out2.blob");
+        let modified = old.metadata().unwrap().modified().unwrap();
+        std::fs::rename(&old, cooked.join("saved.blob")).unwrap();
+        std::fs::write(&old, b"cooked-bad").unwrap();
+        std::fs::File::options().write(true).open(&old).unwrap().set_modified(modified).unwrap();
+        assert!(!as_made_with(&mod_dir, &receipt, &mut verified, 4, &|| false));
+    }
+
+    #[cfg(feature = "zip")]
+    #[test]
+    fn package_changed_reuses_package_content_handoff() {
+        use std::io::Write;
+        let d = crate::library::TempDir::new(&std::env::temp_dir(), "cook-pkg-handoff").unwrap();
+        let game = d.path().join("game");
+        std::fs::create_dir_all(game.join("kiln/state")).unwrap();
+        let package = d.path().join("demo.kiln");
+        let write_pkg = |body: &[u8]| {
+            let mut z = zip::ZipWriter::new(std::fs::File::create(&package).unwrap());
+            for (name, data) in [
+                ("kiln.mod.json", &br#"{"id":"demo","name":"Demo","version":"1.0.0","apiVersion":"0.2","entryAssembly":"Mod.dll"}"#[..]),
+                ("Mod.dll", body),
+                ("assets/cook.json", br#"{ "format": 1, "tool": "modelcook", "out": "cooked", "steps": [] }"#),
+            ] {
+                z.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+                z.write_all(data).unwrap();
+            }
+            z.finish().unwrap();
+        };
+        write_pkg(b"code-v1");
+        let install = GameInstall {
+            id: "g".into(), kind: crate::game::GameKind::Client, path: game.clone(), exe: "enshrouded.exe".into(),
+            app_id: crate::CLIENT_APP_ID, library: None, platform: crate::game::Platform::Proton, prefix: None,
+            build_id: Some("1".into()), exe_sha256: None, steam_flavor: None, path_mode: crate::game::PathMode::Copy, source: "manual".into(),
+        };
+        let ((c, folder), first) = crate::mod_package::fast_read::counters::measure(|| package_content(&install, &package).unwrap());
+        assert_eq!(first.zip_entries_inflated, 3);
+        c.unpack(&package, &folder).unwrap();
+
+        // Unchanged package: package_changed reuses the handoff entry without re-inflating the .kiln.
+        let (why, second) = crate::mod_package::fast_read::counters::measure(|| package_changed(&package, &folder));
+        assert!(why.is_none());
+        assert_eq!(second.zip_entries_inflated, 0);
+        assert_eq!(second.zip_whole_hashes, 0);
+
+        // Package replaced on disk: stamp/directory hash misses and package_changed re-reads the .kiln.
+        write_pkg(b"code-v2-longer");
+        let (why, third) = crate::mod_package::fast_read::counters::measure(|| package_changed(&package, &folder));
+        assert!(why.is_some());
+        assert!(third.zip_entries_inflated >= 3);
     }
 }

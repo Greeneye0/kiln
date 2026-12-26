@@ -240,7 +240,34 @@ class Compiled(M.Base):
             blob[i:i + 4] = blob[i + 2:i + 4] + blob[i:i + 2]
         path = self.root / "colours.glb"
         F.write_glb(path, doc, blob)
-        self.compare([(([str(path)], None), dict(guid=C.NEW, material=C.fakegame.MATERIAL), "colour")])
+        from cook import validate as V
+        with mock.patch.object(V, "_lod0", wraps=V._lod0) as lod0:
+            self.compare([(([str(path)], None), dict(guid=C.NEW, material=C.fakegame.MATERIAL), "colour")])
+            # Python reference calls _lod0 once; compiled path computes faces_away in Rust and never falls back to _lod0.
+            self.assertEqual(lod0.call_count, 1)
+
+        # Double-sided model (back faces paired with front twins): Rust faces_away must match Python (0% away, no warning).
+        twin_doc, twin_blob = C.rigged_figure.build()
+        twin_blob = bytearray(twin_blob)
+        tp = twin_doc["meshes"][1]["primitives"][0]
+        tix = twin_doc["accessors"][tp["indices"]]
+        tbv = twin_doc["bufferViews"][tix["bufferView"]]
+        front_idx = bytes(twin_blob[tbv["byteOffset"]:tbv["byteOffset"] + tix["count"] * 2])
+        back_idx = bytearray()
+        for i in range(0, len(front_idx), 6):
+            back_idx += front_idx[i:i + 2] + front_idx[i + 4:i + 6] + front_idx[i + 2:i + 4]
+        both = front_idx + bytes(back_idx)
+        twin_doc["bufferViews"].append(dict(buffer=0, byteOffset=len(twin_blob), byteLength=len(both)))
+        twin_blob += both
+        twin_doc["buffers"][0]["byteLength"] = len(twin_blob)
+        tix.update(bufferView=len(twin_doc["bufferViews"]) - 1, byteOffset=0, count=tix["count"] * 2)
+        tclub = next(node for node in twin_doc["nodes"] if node.get("mesh") == 1)
+        twin_doc["scenes"][0]["nodes"] = [twin_doc["nodes"].index(tclub)]
+        twin_path = self.root / "twins.glb"
+        F.write_glb(twin_path, twin_doc, twin_blob)
+        with mock.patch.object(V, "_lod0", wraps=V._lod0) as lod0:
+            self.compare([(([str(twin_path)], None), dict(guid=C.NEW, material=C.fakegame.MATERIAL), "twins")])
+            self.assertEqual(lod0.call_count, 1)
 
     @skipUnless(EXE, "set KILN_TEST_MODELS to kiln")
     def test_malformed_and_unsupported(self):
@@ -270,7 +297,7 @@ class Compiled(M.Base):
         from cook import native
         with mock.patch.dict(os.environ, KILN_COOK_MODELS=""):
             reference = self.cook(jobs=1)
-        for i, body in enumerate(("exit 1", "ulimit -c 0\nkill -ILL $$", "printf 'KMR1\\377\\377\\377\\177'", "exec sleep 60", "exec cat /dev/zero")):
+        for i, body in enumerate(("exit 1", "ulimit -c 0\nkill -ILL $$", "printf 'KMR2\\377\\377\\377\\177'", "exec sleep 60", "exec cat /dev/zero")):
             exe = self.root / f"broken{i}"
             exe.write_text("#!/bin/sh\n" + body + "\n")
             exe.chmod(0o700)
@@ -346,7 +373,7 @@ import hashlib, os, signal, struct, sys
 data = sys.stdin.buffer.read()
 count, = struct.unpack_from('<I', data, 4)
 out = sys.stdout.buffer
-out.write(b'KMR1' + struct.pack('<I', 1) + hashlib.sha256(b'x').digest() + b'x')
+out.write(b'KMR2' + struct.pack('<I', 1) + hashlib.sha256(b'x').digest() + b'x')
 out.flush()
 if count > 1:
     out.write(struct.pack('<I', 1024) + b'partial')

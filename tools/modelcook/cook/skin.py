@@ -54,7 +54,14 @@ def _mirror(m):
 
 
 def _diff(a, b):
-    return max(abs(a[r][c] - b[r][c]) for r in range(4) for c in range(4))
+    a0, a1, a2, a3 = a
+    b0, b1, b2, b3 = b
+    return max(
+        abs(a0[0] - b0[0]), abs(a0[1] - b0[1]), abs(a0[2] - b0[2]), abs(a0[3] - b0[3]),
+        abs(a1[0] - b1[0]), abs(a1[1] - b1[1]), abs(a1[2] - b1[2]), abs(a1[3] - b1[3]),
+        abs(a2[0] - b2[0]), abs(a2[1] - b2[1]), abs(a2[2] - b2[2]), abs(a2[3] - b2[3]),
+        abs(a3[0] - b3[0]), abs(a3[1] - b3[1]), abs(a3[2] - b3[2]), abs(a3[3] - b3[3]),
+    )
 
 
 def _trs(t, q, s):
