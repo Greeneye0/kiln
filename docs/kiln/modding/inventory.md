@@ -183,6 +183,33 @@ if (r.Status == ItemsStatus.SlotChanged) { /* the view was old: send the player 
   member as false, as Flamebound Ledger does.
 - The test kit does not model moves: offline, `CheckedMovesAvailable` is false and `MoveChecked` is `Unavailable`.
 
+### One item between a player and a chest
+
+Since 1.0, on the server tick, use `Items.MayAccessChest(actor, chest, checkLocks)` for a chest in either direction.
+Only `Allowed` means yes. Use `Answer` in code and `Reason` for the player. Pass `checkLocks: true` to count an
+`InteractionLock`, including one your mod added. Pass false to handle locks yourself. The read never pays a lock.
+
+Here `actor` is a `Player`, `chest` is an `EntityId`, and `coatSlot` and `bagSlot` are the two selected `SlotId`s.
+Keep the **same** refs and slots from when you showed the choice if the player replies later.
+
+```csharp
+if (!Items.Available || !Items.ChestMovesAvailable || !Capabilities.Is(Items.InventoryKindsCapability)) return;
+var access = Items.MayAccessChest(actor, chest, checkLocks: true);
+if (!access.Allowed || !access.Chest.HasSerial) return;  // show access.Reason, or wait for a serial
+var owner = ((PlayerRef)actor).Entity;
+var coat = Items.Read(chest)?.Slots.FirstOrDefault(s => s.Slot == coatSlot && s.IsGear);
+var bag = Items.Read(actor.Entity)?.Slots.FirstOrDefault(s => s.Slot == bagSlot && s.IsEmpty);
+if (coat is null || bag is null) return;
+MoveResult result = await Items.MoveChestItem(actor, access.Chest, coat, owner, bag);
+if (!result.Succeeded) { /* show result.Message and refresh both inventories on the next tick */ }
+```
+
+To put the coat back, take a fresh read and reverse the two owner and slot pairs. The move checks the login, the
+group's inventory right, the chest's life and storage type, and both slot contents in one transaction. It moves
+exactly one item into the selected slot or leaves both inventories alone. It does **not** check the interaction
+lock again. Your mod chooses which chests are in reach and which base or other restrictions to apply.
+See [chest access and moves](../services/items.md#chest-access-and-moves) for refusals and older versions.
+
 ### Moves within one owner
 
 `Items.Move` and `Items.MoveChecked` move between two owners and refuse `from == to`. To rearrange one owner's inventory, as

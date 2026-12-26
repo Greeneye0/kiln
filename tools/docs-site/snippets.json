@@ -231,8 +231,9 @@
       "2": { "wrap": "method", "method": "public override void OnLoad()" },
       "3": { "wrap": "method", "stubs": ["EntityId player", "ItemId freshMeat", "ItemId spoiledMeat"] },
       "4": { "wrap": "method", "stubs": ["EntityId player", "EntityId chest", "ItemId flint"] },
-      "5": { "wrap": "method", "stubs": ["EntityId player", "ItemId flint"] },
-      "12": { "wrap": "members" }
+      "5": { "wrap": "method", "stubs": ["Player actor", "EntityId chest", "SlotId coatSlot", "SlotId bagSlot"] },
+      "6": { "wrap": "method", "stubs": ["EntityId player", "ItemId flint"] },
+      "13": { "wrap": "members" }
     } },
     "docs/kiln/services/damage-numbers.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "method": "public override void OnLoad()" },
