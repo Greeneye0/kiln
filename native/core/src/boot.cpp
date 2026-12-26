@@ -1181,6 +1181,10 @@ void boot() {
         progress_state::step("dotnet", {}, "Preparing mod package files");
         if (!clr::prepare_mod_files(api())) KLOG_E("packages: native file views could not be prepared before plugins");
     }
+    if (side == KILN_SIDE_SERVER && allow_mods && config().clr && clr::server_cook_candidates_present()) {
+        progress_state::step("dotnet", {}, "Checking mod cooks");
+        if (!clr::prepare_server_cook(api())) KLOG_E("cook: server mod cook preflight failed");
+    }
     // A boot profile (an enabled mod with "boot": true) defers the six collectors' definitions to one generation that
     // is published after OnBoot: decided here, so the collectors know it in kiln_plugin_main and on_ready.
     boot_svc::decide(hooks, f.safe_idle);
