@@ -503,6 +503,76 @@ public sealed partial class KeysPageClashTests
         });
     }
 
+    [Theory]
+    [InlineData("en")]
+    [InlineData("de")]
+    [InlineData("es")]
+    [InlineData("fr")]
+    [InlineData("it")]
+    [InlineData("ja")]
+    [InlineData("ko")]
+    [InlineData("pl")]
+    [InlineData("pt-BR")]
+    [InlineData("ru")]
+    [InlineData("zh-CN")]
+    public void Hud_buttons_and_search_hint_stay_whole_in_every_language(string language)
+    {
+        KilnText.Directory = Path.Combine(RepoRoot(), "runtime", "locales");
+        KilnText.Configure(language);
+        using var hud = HudMouseKey.Register();
+        Register("journal.open", "F2", "Open notes", "Journal");
+        var page = new PageKeys();
+        WithRows(page, () =>
+        {
+            _letters = true;
+            _focusSelectableId = ListCell(hud);
+            var labels = new[] { HudMouseKey.ModeLabel, KilnText.T("keyspage.unbind_keyboard"),
+                KilnText.T("keyspage.add_key"), KilnText.T("keyspage.show_raw") };
+            foreach (var (w, h) in new[] { (1280, 800), (1920, 1080), (3440, 1440) })
+            foreach (var scale in new[] { 1f, 1.25f, 1.5f })
+            foreach (var text in new[] { 1f, 1.2f, 1.4f })
+            {
+                Calls.Clear();
+                DrawPageAt(page, w, h, scale * Math.Min(w / 1920f, h / 1080f), text, 0, navVisible: true);
+                Assert.Equal(labels.Select(Joined), Enumerable.Range(0, ButtonPlaces.Count).Select(i => Joined(ButtonText(i))));
+                Assert.Contains(_searchHint, new[] { KilnText.T("keyspage.search"), KilnText.T("shell.hints.search") });
+                var letters = _searchHint!.EnumerateRunes().Sum(c => c.Value >= 0x2E80 ? 1f : .6f);
+                var needed = letters * UiGameLook.Tokens.TypeOf(GameTextStyle.UiPlaceholder).Size * text + 55;
+                Assert.True(needed * _scale <= _searchField.X1 - _searchField.X0 + .5f, $"'{_searchHint}' overlaps the selector");
+            }
+        });
+    }
+
+    [Fact]
+    public void Clash_rows_stack_only_the_names_that_need_room_and_wrap_a_long_action()
+    {
+        var ledger = Register("ledger", "F6", "Open settlement ledger", "Flamebound Ledger");
+        Register("map", "F6", "Go", "Map");
+        const string longName = "Find the nearest waypoint on the settlement map";
+        Register("travel", "F6", longName, "Travel");
+        Register("notes", "F6", "Open notes", "Journal");
+        Register("craft", "F6", "Make", "Forge");
+        var page = new PageKeys();
+        WithRows(page, () =>
+        {
+            _letters = true;
+            Look(page, ledger);
+            var info = SystemSplit.Of(ShellLayout.Compute(1920, 1080, 1, UiGameLook.Tokens).Content, 1).Info;
+            var panel = Texts.Where(t => t.X >= info.X && t.Y >= info.Y).ToList();
+            DrawnText Owner(string s) => Assert.Single(panel, t => t.Text == s && t.Style == (uint)GameTextStyle.UiSecondary && t.Size == 16);
+            DrawnText Action(string s) => Assert.Single(panel, t => t.Text == s && t.Style == (uint)GameTextStyle.UiControl);
+            var mod = Owner("Flamebound Ledger");
+            var name = Action("Open settlement ledger");
+            Assert.True(mod.X == name.X && mod.Y < name.Y);
+            Assert.True(Owner("Map").X < Action("Go").X);
+            var owner = Owner("Travel");
+            var lines = panel.Where(t => t.Y > owner.Y && t.X == owner.X && t.Style == (uint)GameTextStyle.UiControl)
+                .TakeWhile(t => t.Y < owner.Y + 115).ToArray();
+            Assert.True(lines.Length >= 2);
+            Assert.Equal(longName, string.Join(" ", lines.Select(t => t.Text)));
+        });
+    }
+
     // ImGui restores the current item's child on submission, cancelling any focus request in another child that
     // came before it. Keep the name focused on the return frame, as in the preview (the move lands one frame later).
     [Theory]

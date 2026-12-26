@@ -1973,13 +1973,12 @@ public sealed unsafe partial class KeysPageClashTests : IDisposable
         Assert.True(a.X1 <= b.X0 || a.Y1 <= b.Y0, $"{a} and {b}");
     }
 
-    // kiln.ui draws an empty search field's hint whole, past the field's end ("Search by mod name", as it was, ran into the sort selector
-    // at the largest Kiln size): the page cuts it to the field (its magnifier and padding: 55 units of it)
+    // Leave room for the magnifier and padding, and use the shorter search hint when necessary.
     [Theory]
     [InlineData(1920, 1080, 1f)]
     [InlineData(1920, 1080, 1.5f)]
     [InlineData(1024, 768, 1.5f)]
-    public void The_search_hint_is_cut_to_its_field(float width, float height, float scale)
+    public void The_search_hint_fits_its_field_whole(float width, float height, float scale)
     {
         var page = new PageKeys();
         _searchHint = null;
@@ -1990,7 +1989,7 @@ public sealed unsafe partial class KeysPageClashTests : IDisposable
         if (size <= 0) size = 18;
         Assert.True(_searchHint!.Length * size * 0.45f <= room + 0.5f, $"\"{_searchHint}\" in {room} units");
         if ("Search mods and actions".Length * size * 0.45f <= room) Assert.Equal("Search mods and actions", _searchHint);
-        else Assert.EndsWith("…", _searchHint);
+        else Assert.Equal(KilnText.T("shell.hints.search"), _searchHint);
     }
 
     // The sort selector's open list takes the arrows and Enter, and it is no text field: a capture that was listening would take
@@ -2075,8 +2074,7 @@ public sealed unsafe partial class KeysPageClashTests : IDisposable
             Assert.NotEmpty(heading);
             var under = heading.Max(t => t.Y) + 43 * UiKit.LineEm * textScale * s;  // the heading's last line's bottom
             Assert.Equal(5, ButtonPlaces.Count);  // Reset to default, Unbind keyboard, Add a second key, Reset <owner>, Show raw ID
-            // a label the narrow panel does not fit is its short one, or cut with "…" (FitButton)
-            Assert.StartsWith("Add ", ButtonPlaces[2].Label, StringComparison.Ordinal);
+            Assert.Equal("Add a second key", ButtonText(2));
             var top = float.MinValue;
             foreach (var (label, x, y, width, compact) in ButtonPlaces)
             {
@@ -2919,9 +2917,27 @@ public sealed unsafe partial class KeysPageClashTests : IDisposable
         page.FilterForTests(false, false);
     }
 
-    // At a large Kiln size and text scale "Add a second key" and "Add a second button" were both cut to "Add a second…": a
-    // player could not tell the Keyboard column's button from the Controller column's. Where the whole label does not fit, the
-    // panel uses its short one, in every language.
+    // Read what was painted on the button, including any lines the page centred inside the stone itself.
+    private static string ButtonText(int index)
+    {
+        var b = ButtonPlaces[index];
+        if (b.Label.Length != 0) return b.Label;
+        var bottom = b.Y + (b.Compact ? 40 : 49) * _scale;
+        var lines = Texts.Where(t => t.Style == (uint)GameTextStyle.UiButton && t.Y >= b.Y - .5f && t.Y < bottom).ToArray();
+        Assert.NotEmpty(lines);
+        foreach (var line in lines)
+        {
+            var letters = line.Text.EnumerateRunes().Sum(c => c.Value >= 0x2E80 ? 1f : .6f);
+            if (_letters) Assert.True(letters * line.Size <= b.Width + 0.5f, $"'{line.Text}' spills out of its button");
+            Assert.True(line.Y + line.Size * 1.2f * _scale <= bottom + .5f, $"'{line.Text}' below its button");
+        }
+        return string.Join(" ", lines.Select(t => t.Text));
+    }
+
+    // A line break may replace a space or come between two characters in Japanese or Chinese.
+    private static string Joined(string text) => text.Replace(" ", "");
+
+    // The two devices used to offer identical "Add a second…" buttons.
     [Theory]
     [InlineData("en")]
     [InlineData("de")]
@@ -2958,7 +2974,7 @@ public sealed unsafe partial class KeysPageClashTests : IDisposable
                 var at = Calls.Where(c => c.StartsWith("button ", StringComparison.Ordinal)).ToList()
                     .FindIndex(c => c.EndsWith("kiln.keys." + button, StringComparison.Ordinal));
                 Assert.True(at >= 0, $"no {button} on {cell}");
-                return ButtonPlaces[at].Label.Split("##")[0];
+                return ButtonText(at);
             }
             Assert.NotEqual(Shown(free.Id + ".k", "addkey", 1.5f, 1.4f), Shown(free.Id + ".c", "addkey", 1.5f, 1.4f));
             Assert.NotEqual(Shown(full.Id + ".k.1", "unbind", 1.5f, 1.4f), Shown(full.Id + ".c.1", "unbind", 1.5f, 1.4f));
@@ -2969,14 +2985,8 @@ public sealed unsafe partial class KeysPageClashTests : IDisposable
                      })
             {
                 var whole = KilnText.T("keyspage." + key);
-                var brief = KilnText.T("keyspage." + key + "_short");
-                Assert.True(brief.Length < whole.Length, $"{language}: '{brief}' is not shorter than '{whole}'");
-                Assert.Equal(whole, Shown(cell, button, 1f, 1f));  // the whole label where it fits
-                // else the short one (cut in its turn where that is too long too)
-                var shown = Shown(cell, button, 1.5f, 1.4f);
-                if (shown.EndsWith('…')) Assert.StartsWith(shown[..^1].TrimEnd(), brief, StringComparison.Ordinal);
-                else Assert.Contains(shown, new[] { whole, brief });
-                if (language == "en" && button == "addkey") Assert.Equal(brief, shown);
+                Assert.Equal(whole, Shown(cell, button, 1f, 1f));
+                Assert.Equal(Joined(whole), Joined(Shown(cell, button, 1.5f, 1.4f)));
             }
         }
         finally
@@ -2987,8 +2997,7 @@ public sealed unsafe partial class KeysPageClashTests : IDisposable
         }
     }
 
-    // A side panel button whose label is short or cut says it whole in a tip while the pointer is on it or it has the focus,
-    // as a row whose name was cut does.
+    // A button with smaller lettering also offers the full label in a tip at the usual size.
     [Fact]
     public void A_button_whose_label_does_not_fit_says_it_whole_in_a_tip()
     {
