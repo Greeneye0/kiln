@@ -526,7 +526,12 @@ pub fn run(inst: &Instance, o: &GateOpts) -> Result<GateResult> {
     let g = prepare(inst, o)?;
     let sha = util::sha256(&g.exe())?;
     let log = g.dir.join("kiln/logs/kiln.log");
-    ops::start(&g, false, o.boot_timeout).context("gate: starting the copy")?;
+    if let Err(e) = ops::start(&g, false, o.boot_timeout) {
+        // a copy that missed its boot time keeps running (ops::start leaves a slow server be): the gate's own copy is stopped,
+        // or it stays up next to the instance the update starts after a failed gate
+        let _ = ops::stop(&g, None);
+        return Err(e.context("gate: starting the copy"));
+    }
     let t0 = Instant::now();
     let mut last = String::new();
     loop {
