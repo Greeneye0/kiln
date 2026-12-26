@@ -408,24 +408,8 @@ void start_sound(Entry& e, bool client_tick, uintptr_t world) {
          static_cast<unsigned long long>(e.started_ms - e.queued_ms));
 }
 
-void update_sound(Entry& e, bool client_tick, uintptr_t world) {
-    if (e.stop_req) {
-        g_sound_stop(e.instance, e.stop_fade);
-        finish(e, KILN_SOUND_STOPPED, KILN_AUDIO_END_STOPPED);
-        return;
-    }
-    if (g_world_ended && (e.following || e.scene == KILN_AUDIO_SCENE_GAME || e.scene == KILN_AUDIO_SCENE_AMBIENCE)) {
-        g_sound_stop(e.instance, kFollowGoneFadeNs);
-        finish(e, KILN_SOUND_STOPPED, KILN_AUDIO_END_WORLD_ENDED);
-        return;
-    }
-    bool playing = false;
-    if (!g_sound_is_playing(e.instance, &playing) || !playing) {
-        finish(e, KILN_SOUND_STOPPED, KILN_AUDIO_END_FINISHED);
-        return;
-    }
-    step_volume(e);
-    step_pitch(e);
+// Hands the game an asked-for place, or where the followed entity stands now. False: the entity is gone.
+bool step_position(Entry& e, bool client_tick, uintptr_t world) {
     if (e.pos_req) {
         e.pos_req = false;
         e.following = false;
@@ -444,20 +428,39 @@ void update_sound(Entry& e, bool client_tick, uintptr_t world) {
             e.info_flags = (e.info_flags & ~KILN_AUDIO_INFO_UNMATCHED) | KILN_AUDIO_INFO_FOLLOWING;
         }
     }
-    if (e.following && client_tick) {
-        KilnVec3 ep{};
-        if (!g_entity_position(world, e.entity, &ep)) {
-            g_sound_stop(e.instance, kFollowGoneFadeNs);
-            finish(e, KILN_SOUND_STOPPED, KILN_AUDIO_END_ENTITY_GONE);
-            return;
-        }
-        if (dist(ep, e.position) > 0.01) {
-            e.position = ep;
-            int64_t f[3];
-            fixed3(ep, f);
-            g_sound_set_position(e.instance, f);
-        }
+    if (!e.following || !client_tick) return true;
+    KilnVec3 ep{};
+    if (!g_entity_position(world, e.entity, &ep)) return false;
+    if (dist(ep, e.position) > 0.01) {
+        e.position = ep;
+        int64_t f[3];
+        fixed3(ep, f);
+        g_sound_set_position(e.instance, f);
     }
+    return true;
+}
+
+void update_sound(Entry& e, bool client_tick, uintptr_t world) {
+    if (e.stop_req) {
+        g_sound_stop(e.instance, e.stop_fade);
+        finish(e, KILN_SOUND_STOPPED, KILN_AUDIO_END_STOPPED);
+        return;
+    }
+    if (g_world_ended && (e.following || e.scene == KILN_AUDIO_SCENE_GAME || e.scene == KILN_AUDIO_SCENE_AMBIENCE)) {
+        g_sound_stop(e.instance, kFollowGoneFadeNs);
+        finish(e, KILN_SOUND_STOPPED, KILN_AUDIO_END_WORLD_ENDED);
+        return;
+    }
+    bool playing = false;
+    if (!g_sound_is_playing(e.instance, &playing) || !playing) {
+        finish(e, KILN_SOUND_STOPPED, KILN_AUDIO_END_FINISHED);
+        return;
+    }
+    step_volume(e);
+    step_pitch(e);
+    if (step_position(e, client_tick, world)) return;
+    g_sound_stop(e.instance, kFollowGoneFadeNs);
+    finish(e, KILN_SOUND_STOPPED, KILN_AUDIO_END_ENTITY_GONE);
 }
 
 #include "music.h"
@@ -1064,7 +1067,7 @@ KilnResult KILN_CALL api_set_position(KilnSound h, const KilnVec3* pos) {
     Entry& e = it->second;
     if (e.kind != KILN_AUDIO_KIND_SOUND) return KILN_ERR_UNAVAILABLE;
     if (final_state(e.state)) return KILN_OK;
-    if (e.state == KILN_SOUND_PENDING) {
+    if (e.state == KILN_SOUND_PENDING && !e.instance) {
         e.position = *pos;
         e.req_flags = (e.req_flags | KILN_AUDIO_AT) & ~(KILN_AUDIO_FOLLOW | KILN_AUDIO_VERIFY);
         return KILN_OK;

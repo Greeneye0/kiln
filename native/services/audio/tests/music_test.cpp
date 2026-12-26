@@ -77,6 +77,14 @@ void exercise_hooks() {
     render();
     check(near(gain(later), .4) && mix::tracks.size() == 2, "Music bus refresh picks up new track");
     check(near(gain(mod), .8) && near(gain(instrument), .8) && near(gain(created), .8), "exclusions at the hook");
+    // The mod stopped its music with a fade: its handle has ended, the voice still sounds on the bus.
+    auto stopped = std::make_shared<mix::Plan>();
+    stopped->music = 22;
+    mix::plan.store(stopped);
+    render();
+    render();
+    check(near(gain(mod), .8) && mix::tracks.size() == 2, "a mod's voice fading out stays the mod's");
+    mix::plan.store(plan);
     mix::multiplier = 0;
     check(gain(game) == 0, "silence never cancels the game's voice");
     auto b = std::make_shared<mix::Batch>(2);
@@ -187,6 +195,28 @@ int main() {
     drain_at(g_ns + kMs);
     check(g_alive.empty() && api_state(ids[0]) == KILN_SOUND_STOPPED && api_state(ids[2]) == KILN_SOUND_STOPPED,
           "stop all");
+    submit(500 * kMs);
+    mix::simulate({4, 4, 4});
+    drain_at(g_ns + kMs);
+    g_stops.clear();
+    for (auto id : ids) api_stop(id, 1000 * kMs);
+    kTable.stop_group(ids[0]);
+    drain_at(g_ns + kMs);
+    kTable.stop_group(ids[0]);
+    drain_at(g_ns + kMs);
+    check(g_stops.size() == 3 && std::all_of(g_stops.begin(), g_stops.end(), [](auto& s) { return s.second == 1000 * kMs; }),
+          "letting go of a group does not cut the fade it was stopped with");
+    submit(500 * kMs);
+    const auto waiting = g_entries[ids[1]].instance;
+    api_set_volume(ids[1], .1f, 0);
+    const KilnVec3 moved{7, 0, 0};
+    check(api_set_position(ids[1], &moved) == KILN_OK, "a waiting layer takes a place");
+    g_moved.clear();
+    drain_at(g_ns + kMs);
+    check(!g_calls.empty() && g_calls.back().instance == waiting && near(g_calls.back().volume, .1) &&
+          g_moved.size() == 1 && near(g_moved[0], 7), "changes reach a waiting layer before the mixer lets it go");
+    kTable.stop_group(ids[0]);
+    drain_at(g_ns + kMs);
     submit(0);
     mix::simulate({4, 0, 4});
     drain_at(g_ns + kMs);
@@ -218,6 +248,25 @@ int main() {
     check(mix::blocked_count() == 3, "stop racing readiness cancels a pending start");
     drain_at(g_ns + kMs);
     check(g_alive.empty() && !mix::active, "cancel releases the last mixer user");
+    {
+        const uint8_t cue[16]{9};
+        const auto sys = g_sys.exchange(0); // a mod's load runs before the game has its sound system
+        const auto early = kTable.preload(77, cue);
+        drain_at(g_ns + kMs);
+        check(early && kTable.load_state(early) == 1, "a preload waits for the sound system");
+        g_sys = sys;
+        drain_at(g_ns + kMs);
+        check(kTable.load_state(early) == 0, "then a cue nobody has reads missing");
+        kTable.release_preload(early);
+        drain_at(g_ns + kMs);
+    }
+    {
+        check(kTable.music_read(nullptr, nullptr, 0) == 0, "reading the tracks");
+        drain_at(g_ns + 2000 * kMs);
+        check(mix::active, "a mod that looks every two seconds keeps the list alive");
+        drain_at(g_ns + 4000 * kMs);
+        check(!mix::active, "the hooks go when nobody looks any more");
+    }
     exercise_hooks();
     std::printf("audio music_test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
