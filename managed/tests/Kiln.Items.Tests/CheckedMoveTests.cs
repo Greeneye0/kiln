@@ -308,6 +308,67 @@ public sealed unsafe class CheckedMoveTests : IDisposable
 /// unavailable, as an answer, not an exception (docs/kiln/modding/inventory.md, "Checked moves").</summary>
 public sealed class CheckedMoveKitTests
 {
+    private sealed class Lives : IEntityIncarnationSource
+    {
+        public uint Life = 3;
+        public ulong Session() => 7;
+        public ulong StampOf(EntityId entity) =>
+            entity.Value == 5000 && Life != 0 ? IdentitySources.IncarnationStamp(Session(), Life) : 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe int Storage(uint actor, uint id, uint rights, uint locks, uint* answer)
+    {
+        *answer = 1;
+        return actor == 1 && id == 5000 && rights == (uint)PlayerPermissions.AccessInventories && locks == 1
+            ? ItemsNative.Ok : ItemsNative.InvalidArgument;
+    }
+
+    [Fact]
+    public unsafe void Public_read_ties_the_chest_to_the_view_and_rereads_the_login()
+    {
+        using var kiln = new KilnHarness();
+        var joined = kiln.Players.Join("Ada", rights: PlayerPermissions.AccessInventories);
+        var guest = kiln.Players.Join("Guest");
+        kiln.Step();
+        var actor = Players.Find(joined.Entity)!;
+        var chest = new EntityId(5000);
+        ChestAccessCheck Check(Player who) => kiln.Run(() => Items.MayAccessChest(who, chest, checkLocks: true));
+        Assert.Equal(ChestAccessAnswer.Unknown, Check(actor).Answer); // original 16-byte table
+        Assert.Equal(ChestAccessAnswer.NoGroupRight,
+            Check(Players.Find(guest.Entity)! with { Permissions = PlayerPermissions.AccessInventories }).Answer);
+
+        var saved = IdentitySources.Incarnations;
+        var lives = new Lives();
+        InventoryKindsNative.ChestTable t = default;
+        t.Base.Header.Size = (uint)sizeof(InventoryKindsNative.ChestTable);
+        t.CheckChest = &Storage;
+        InventoryKindsNative.UseForTests(&t.Base);
+        IdentitySources.Incarnations = lives;
+        try
+        {
+            var seen = Check(actor);
+            Assert.True(seen.Allowed);
+            Assert.Equal(new EntityRef(chest, IdentitySources.IncarnationStamp(7, 3)), seen.Chest);
+            lives.Life++;
+            Assert.NotEqual(seen.Chest, Check(actor).Chest);
+            lives.Life = 0;
+            Assert.False(Check(actor).Chest.HasSerial);
+            joined.Leave();
+            kiln.Step();
+            Assert.Equal(ChestAccessAnswer.Unknown, Check(actor).Answer);
+            var next = kiln.Players.Join("Bo", rights: PlayerPermissions.AccessInventories);
+            kiln.Step();
+            Assert.Equal(actor.Entity, next.Entity);
+            Assert.Equal(ChestAccessAnswer.Unknown, Check(actor).Answer);
+        }
+        finally
+        {
+            IdentitySources.Incarnations = saved;
+            InventoryKindsNative.ResetForTests();
+        }
+    }
+
     [Fact]
     public void In_the_test_kit_checked_moves_are_unavailable()
     {

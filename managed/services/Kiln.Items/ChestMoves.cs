@@ -13,7 +13,7 @@ public enum ChestAccessAnswer
     /// <summary>The interaction lock has an unmet condition, including an unpaid item.</summary>
     Locked = 3,
     /// <summary>The player's group lacks <see cref="PlayerPermissions.AccessInventories"/>.</summary>
-    NoGroupRight = 4,
+    NoGroupRight = 4, // kiln-game-value: not a game value: Kiln's own answer for a missing inventory right
 }
 
 /// <summary>A server tick's answer about one chest. It reserves neither the chest nor the right.</summary>
