@@ -1308,7 +1308,7 @@ bool take_off(Target& t) {
     if (!t.written) return true;
     CallSite* under = nullptr;
     if (const auto it = s.calls.find(t.addr); it != s.calls.end()) {
-        if (!it->second->order.empty()) return false;
+        if (!it->second->order.empty() || !it->second->suspended.empty()) return false;
         under = it->second->call.get();
     }
     PatchBytes pb;
@@ -1317,7 +1317,7 @@ bool take_off(Target& t) {
     const bool over_call = under && under->written && original.size() == sizeof under->patched &&
                            std::memcmp(original.data(), under->patched, sizeof under->patched) == 0;
     const uint8_t* const game = over_call ? under->original : original.data();  // what goes back over the function
-    if (!t.order.empty() || outside_exe(t.addr) || !make_patch(t, pb) || pb.len != original.size() || !s.env.file_bytes ||
+    if (!t.order.empty() || !t.suspended.empty() || outside_exe(t.addr) || !make_patch(t, pb) || pb.len != original.size() || !s.env.file_bytes ||
         !s.env.file_bytes(t.addr, file, pb.len) || std::memcmp(file, game, pb.len) != 0 ||
         !read_guarded(t.addr, now, pb.len) || std::memcmp(now, pb.b, pb.len) != 0)
         return false;
@@ -1347,7 +1347,7 @@ bool take_off(Target& t) {
 // g_mutex and the code lock held, after a rebuild. A mod's own first instructions (raw_detour_ex) run only while somebody
 // hooks the function: they are not Kiln's, and the mod that knew them may be gone. An ordinary detour stays, as ever.
 void let_go(Target& t) {
-    if (!t.is_brought() || !t.written || !t.order.empty() || take_off(t)) return;
+    if (!t.is_brought() || !t.written || !t.order.empty() || !t.suspended.empty() || take_off(t)) return;
     KLOG_W("hooks: %s: nobody hooks it any more, but the detour with %s's own first instructions stays: another module "
            "changed the same bytes, or the threads could not be listed", t.where.text.c_str(), t.brought_by.c_str());
 }
@@ -1357,7 +1357,8 @@ void let_go(Target& t) {
 void end_in_call(Target& t) {
     State& s = S();
     const auto it = s.calls.find(t.addr);
-    const bool wrapped = it != s.calls.end() && !it->second->order.empty() && !t.is_brought() &&
+    const bool wrapped = it != s.calls.end() && (!it->second->order.empty() || !it->second->suspended.empty()) &&
+                         !t.is_brought() &&
                          t.hook.original_bytes().size() == sizeof it->second->call->patched;
     t.tail.store(wrapped ? reinterpret_cast<uintptr_t>(it->second->call->moved) : 0, std::memory_order_release);
 }
@@ -2103,10 +2104,10 @@ void release_call(Target& t) {
 
 // After a call point's links changed: give the call back when none is left, and tell the other writers of game code.
 void settle_call(Target& t) {
-    if (t.order.empty()) {
+    if (t.order.empty() && t.suspended.empty()) {
         release_call(t);
         code::registry().unwrap_call_locked(t.addr);
-    } else {
+    } else if (!t.order.empty()) {
         code::registry().wrap_call_locked(t.addr, link_owners(t));
     }
 }

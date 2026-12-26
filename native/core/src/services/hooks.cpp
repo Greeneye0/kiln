@@ -827,7 +827,7 @@ void let_leaving_groups_finish(const std::vector<std::pair<uintptr_t, size_t>>& 
     const auto leaving = [&] {
         std::lock_guard lock(g_mutex);
         for (const auto& g : groups()) {
-            if (!g->removed) continue;
+            if (!g->removed && !(g->suspended && g->on)) continue;
             for (const GroupPlace& p : g->places)
                 for (const auto& [address, n] : at)
                     if (address < p.address + p.original.size() && p.address < address + n) return true;
