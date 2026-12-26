@@ -1283,6 +1283,7 @@ w.Toggle();   // Show / Hide / Open = true; the X button closes it too
   - frame info: `Width`/`Height`/`Scale`/`DeltaSeconds`/`MenuOpen`/`Capturing`.
 - **Interactive** windows (the default) take the mouse and keyboard while open: the game stops seeing input, the
   cursor is free, and ImGui draws it. `Interactive = false` gives a panel the player only looks at.
+  Add `HudMouse = true` to [let the player click it in play](#one-key-for-hud-panels-since-10).
 - Under Proton the mouse works fully wherever the game leaves the pointer free (main menu, pause menu). During play the game
   holds the pointer, and under XWayland that is a pointer lock: only relative motion arrives. A real mouse works there: Kiln moves
   its cursor from the motion (seen: 1014 moves and 10 clicks in a window opened by a key during play). An absolute
@@ -2383,6 +2384,41 @@ PadRumbleState m = PadRumble.State(0);           // the motors as Kiln last set 
   For a Bluetooth DualSense, use Steam Input. `PadRumble.State(c).Backend` and `Reason` identify the path for each slot.
 - **Where.** `PadRumble.Available` requires a game client with kiln.ui.input's rumble and either XInput or an open
   wired DualSense. Elsewhere `Play` returns the default handle. Any thread.
+
+### One key for HUD panels (since 1.0)
+
+Hold **F2** to click any participating mod's panel while you keep walking with the keyboard.
+Release it to look around again. On a controller, hold the left stick button and press and
+hold the right stick button. The controller now navigates the panels. Release the right stick
+button to return to play. Under **Keys → Kiln → Use HUD panels**, change either binding, see
+which Kiln actions share it, or choose **Switch to toggle** to press once to start and again
+to finish. A hint by each panel follows the binding and mode. With no such panel open the
+shortcut passes through to the game.
+
+```csharp
+var done = false;
+var supplies = Ui.Window("Building supplies", ui =>
+{
+    ui.Checkbox("Gather wood", ref done);
+    if (Hud.MouseActive) ui.Text("Click to update");
+}, new UiWindowOptions { Interactive = false, HudMouse = true, AutoResize = true });
+Hud.MouseChanged += active => Log.Info($"HUD mouse active = {active}");
+foreach (var panel in Hud.MousePanels) Log.Info($"{panel.ModId} · {panel.DisplayName}");
+```
+
+- `HudMouse` defaults to false. It only applies to a window with `Interactive = false`.
+  Use `Hide()` or `Dispose()` when the panel has nothing to show. An empty drawing callback still
+  leaves an open window. The last participating panel to close gives the input back.
+- `Hud.MousePanels` lists open participants in registration order, even between presses.
+  `Hud.MouseActive` includes toggle mode. `Hud.MouseChanged` reports each start and end
+  on the thread handling the change. Keep handlers short and draw in the window callback.
+  Kiln removes handlers when their mod unloads.
+- Kiln takes one `GameInputShare` for the mouse, adding the controller when started on a pad.
+  A mod's own window share stays separate. Escape, focus loss, death, leaving the world or
+  opening a game screen ends the shared input. Panels stay open. Press again to resume.
+- This runs on the client. A 1.0 client can use it on a 33.x or vanilla server. A 33.x client
+  gets no new key from a 1.0 server. On a server the list is empty and the mouse is inactive.
+  The shortcut has not yet been tried in a real game.
 
 ### Sharing the game's input (`GameInput.Share`, since 1.0)
 A mod takes some of what the game reads of the player's input while a **share** lives, and gives it back when the share
