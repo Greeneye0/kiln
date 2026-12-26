@@ -178,7 +178,7 @@
         "sigdb/symbols/server.d/anim-time.json#creatures.animation_time",
         "native/services/creatures/anim_time.cpp#read_build",
         "native/services/creatures/anim_time.cpp#read_time",
-        "native/services/creatures/anim_time.h#down",
+        "native/services/creatures/anim_time.h#Walk",
         "native/services/creatures/anim_time.h#time_of",
         "native/services/creatures/record_read.h#record_of"
       ],
