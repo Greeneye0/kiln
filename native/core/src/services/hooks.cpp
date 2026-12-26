@@ -105,13 +105,30 @@ R guarded(const char* what, std::atomic<bool>& once, R fallback, F&& f) noexcept
 
 // ---- memory ----
 bool poke(uintptr_t addr, const void* bytes, size_t n) {
-    if (!addr || n == 0) return false;
+    if (!addr || n == 0 || n > UINTPTR_MAX - addr) return false;
+    // Each region gets its own protection back: VirtualProtect answers the first page's alone, and setting that back over
+    // the whole range gave every later page the first one's (a data page after code turned read-only and executable).
+    struct Region {
+        uintptr_t base;
+        size_t size;
+        DWORD protect;
+    };
+    std::vector<Region> regions;
+    for (uintptr_t at = addr; at < addr + n;) {
+        MEMORY_BASIC_INFORMATION mbi{};
+        if (!VirtualQuery(reinterpret_cast<void*>(at), &mbi, sizeof mbi) || mbi.State != MEM_COMMIT) return false;
+        const uintptr_t end = std::min(reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize, addr + n);
+        regions.push_back({at, static_cast<size_t>(end - at), mbi.Protect});
+        at = end;
+    }
     DWORD old = 0;
     if (!VirtualProtect(reinterpret_cast<void*>(addr), n, PAGE_EXECUTE_READWRITE, &old)) return false;
     const bool ok = seh::copy(reinterpret_cast<void*>(addr), bytes, n);
     FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(addr), n);
-    DWORD tmp = 0;
-    VirtualProtect(reinterpret_cast<void*>(addr), n, old, &tmp);
+    for (const Region& r : regions) {
+        DWORD tmp = 0;
+        VirtualProtect(reinterpret_cast<void*>(r.base), r.size, r.protect, &tmp);
+    }
     return ok;
 }
 

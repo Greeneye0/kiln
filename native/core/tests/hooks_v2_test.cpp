@@ -810,6 +810,27 @@ void test_code_inspection() {
 // The range limit on the real members: exactly KILN_HOOKS_CODE_RANGE_MAX (64 KiB) is accepted; one byte more is refused
 // with nothing written, and the generation and the remembered range are left alone. game_code_filler makes the
 // test's code section longer than that.
+// write() across two pages of different protections gives each page its own back: VirtualProtect answers the first
+// page's alone, and that set back over the whole range turned a data page after code read-only and executable.
+void test_write_across_pages() {
+    auto* mem = static_cast<uint8_t*>(VirtualAlloc(nullptr, 0x2000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    check(mem != nullptr, "two pages for the write across them");
+    if (!mem) return;
+    DWORD old = 0;
+    VirtualProtect(mem, 0x1000, PAGE_EXECUTE_READ, &old);  // code, then data
+    const uint8_t bytes[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+    check(A->write(reinterpret_cast<uintptr_t>(mem) + 0xFFC, bytes, sizeof bytes) == KILN_OK &&
+              !std::memcmp(mem + 0xFFC, bytes, sizeof bytes),
+          "a write across a code page and a data page lands");
+    MEMORY_BASIC_INFORMATION code{}, data{};
+    VirtualQuery(mem, &code, sizeof code);
+    VirtualQuery(mem + 0x1000, &data, sizeof data);
+    check(code.Protect == PAGE_EXECUTE_READ, "the code page is execute-read again");
+    check(data.Protect == PAGE_READWRITE, "the data page is read-write again, not the code page's protection",
+          "protect " + std::to_string(data.Protect));
+    VirtualFree(mem, 0, MEM_RELEASE);
+}
+
 void test_code_range_limit() {
     std::puts("-- original code: a range of exactly 64 KiB is accepted, one byte more is refused");
     constexpr size_t cap = KILN_HOOKS_CODE_RANGE_MAX;
@@ -3860,6 +3881,7 @@ int main(int argc, char** argv) {
     check(A->raw_detour && A->caller && A->detour2 && A->call_original2 && A->mid2 && A->map_json, "every v2 entry is set");
 
     test_code_inspection();
+    test_write_across_pages();
     test_code_range_limit();
     test_code_lock_order();
     test_code_wait_during_stop();
