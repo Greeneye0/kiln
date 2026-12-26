@@ -92,7 +92,7 @@ internal static class BootHandles
             foreach (var s in committed)
             {
                 definitions[s.Key] = s;
-                if (s.Kind is BootDefinitions.ResourcePatches or BootDefinitions.BaseRules or BootDefinitions.VillagerCombat) continue;  // a game resource's fields: no block, no handle
+                if (s.Kind is BootDefinitions.ResourcePatches or BootDefinitions.ResourceCopies or BootDefinitions.BaseRules or BootDefinitions.VillagerCombat) continue;  // a game resource's fields or copy: no block, no handle
                 var type = BootDefinitions.Kinds.FirstOrDefault(k => k.Value == s.Kind).Key;
                 if (type == null) continue;
                 try

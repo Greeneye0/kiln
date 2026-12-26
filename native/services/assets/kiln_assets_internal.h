@@ -93,6 +93,16 @@ typedef struct KilnAssetsInternalApi {
     KilnResult(KILN_CALL* memory)(char* out, size_t cap, size_t* out_len);                     /* 0.2.0-dev.33.35 */
     KilnResult(KILN_CALL* model_mods)(KilnStr debug_name, char* out, size_t cap, size_t* out_len); /* 0.2.0-dev.33.35 */
     void(KILN_CALL* blob_for)(KilnOwner owner, KilnStr mod, const KilnContentHash* hash);      /* 0.2.0-dev.33.35 */
+    /* 1.0's two rows, here so that the rows after them sit at 1.0's offsets: null in this release, nothing calls them. */
+    uint32_t(KILN_CALL* resource_late)(const KilnAssetKey* key);
+    uint32_t(KILN_CALL* resource_block)(const KilnAssetKey* key, const void* data, size_t length);
+    /* Resource copies (since mod API 0.2.80): reserve VFX table room for `extra_vfx` boot-copied keen::VfxResources before resources-ready
+     * starts (calls kiln.vfx's room request if held + extra_vfx exceeds capacity). Returns capacity in force. */
+    uint32_t(KILN_CALL* vfx_need_room)(uint32_t extra_vfx);
+    /* Resource copies (since mod API 0.2.80): report a served boot-copied keen::VfxResource's gpuResourceData size to kiln.vfx's effect data
+     * store (buffered until kiln.vfx registers its sink, or delivered immediately). */
+    void(KILN_CALL* vfx_data_notify)(KilnStr mod, KilnStr id, uint32_t bytes);
+    void(KILN_CALL* vfx_set_data_sink)(void(KILN_CALL* fn)(KilnStr mod, KilnStr id, uint32_t bytes, void* user), void* user);
 } KilnAssetsInternalApi;
 
 #ifdef __cplusplus

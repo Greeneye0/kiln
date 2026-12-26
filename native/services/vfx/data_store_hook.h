@@ -18,6 +18,10 @@ void start(const KilnApi* api, KilnOwner owner, uint32_t (*table_places)() = nul
 // hooks the store's buffer and allocator. {}: none (a build that was taken back).
 void set_mods(std::vector<Effect> effects);
 
+// Adds one extra mod effect (e.g., a boot-copied game VfxResource served in when_resources_ready) to the data store plan
+// without replacing cooked effects, installing the buffer/allocator hooks if not already installed.
+void add_effect(Effect effect);
+
 // The bytes preloads may hold for the session: what Kiln added to the store, nothing while the mods' textures do not fit their pool,
 // and a part of the game's own where it is the game's.
 uint32_t hold_limit();
