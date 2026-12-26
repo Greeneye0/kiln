@@ -24,22 +24,15 @@ internal static class ModPackageCache
     private static void RequireSpace(ModPackage package, string parent)
     {
         long bytes = 0, count = 0;
-        bool recipes = false, cooked = false;
         foreach (var name in package.Names)
         {
-            ++count; // one allocation unit per archive entry, as in kiln-manage
-            if (name.TrimEnd('/').StartsWith("assets/cooked/", StringComparison.Ordinal)) cooked = true;
             if (name.EndsWith('/')) continue;
+            ++count;
             bytes += package.Size(name); // sum checked at validation
-            int slash = name.IndexOf('/');
-            if (slash >= 0 && slash == name.LastIndexOf('/') &&
-                (name.AsSpan(slash + 1).SequenceEqual("cook.json") ||
-                (name.StartsWith("blocks/", StringComparison.Ordinal) && name.EndsWith(".json", StringComparison.Ordinal))))
-                recipes = true;
         }
-        // As in kiln-manage, the package is already here. A cook can stage a second whole tree.
-        int copies = recipes && !cooked ? 2 : 1;
-        PackageSpace.Require(parent, (decimal)bytes * copies, count);
+        // The download is already here. Loading needs one tree. A possible later cook
+        // and the installer's reserve must not cause an installed mod to disappear.
+        PackageSpace.Require(parent, bytes, count, reserve: false);
     }
 
     internal static FileStream? TryExisting(ModPackage package, string root)

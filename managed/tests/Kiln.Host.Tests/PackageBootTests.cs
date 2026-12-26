@@ -7,7 +7,7 @@ namespace Kiln.Host.Tests;
 
 public sealed class PackageBootTests : ModsFixture
 {
-    private string Pack(string version)
+    private string Pack(string version, int bytes = 5 << 20)
     {
         var path = Path.Combine(ModsDir, "example.kiln");
         using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
@@ -15,32 +15,51 @@ public sealed class PackageBootTests : ModsFixture
             writer.Write($$"""{"id":"example","version":"{{version}}","apiVersion":"0.2","side":"both"}""");
         using var output = zip.CreateEntry("asset", CompressionLevel.NoCompression).Open();
         var block = new byte[65536];
-        for (int i = 0; i < 80; i++) output.Write(block);
+        for (int left = bytes; left > 0; left -= block.Length)
+            output.Write(block, 0, Math.Min(left, block.Length));
         return path;
+    }
+
+    [Fact]
+    public void A_fifty_KiB_mod_loads_with_ten_MiB_free()
+    {
+        Pack("1.0.0", 50 << 10);
+        var host = new FakeHost();
+        using var mods = NewManager(host);
+        PackageSpace.TestSpace = (10 << 20, 4096);
+        try
+        {
+            mods.PreparePackageFiles();
+            mods.LoadAll();
+            using var file = Assert.Single(mods.Mods).ModContext.Files.Open("asset");
+            Assert.Equal(50 << 10, file.Length);
+            Assert.DoesNotContain(host.Lines, line => line.Contains("bytes free"));
+        }
+        finally { PackageSpace.TestSpace = null; }
     }
 
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void Cook_space_counts_the_second_tree_and_the_launcher_entry_allowance(bool emptyCookedFolder)
+    public void The_host_needs_one_unpacked_tree_even_when_a_cook_may_follow(bool oneByteShort)
     {
         var path = Pack("1.0.0");
         using (var zip = ZipFile.Open(path, ZipArchiveMode.Update))
         {
             zip.CreateEntry("assets/cook.json");
-            if (emptyCookedFolder) zip.CreateEntry("assets/cooked/");
+            zip.CreateEntry("assets/cooked/");
         }
         var package = ModPackage.Read(path);
         var root = Path.Combine(DataDir, "cache", package.Hash);
-        long copies = 2 * package.Names.Sum(package.Size);
-        long required = copies + copies / 20 + (256L << 20) + 4096L * package.Names.Count();
-        PackageSpace.TestSpace = (emptyCookedFolder ? required - 1 : required, 4096);
+        long required = package.Names.Sum(package.Size) + 4096L * package.Names.Count(n => !n.EndsWith('/'));
+        PackageSpace.TestSpace = (oneByteShort ? required - 1 : required, 4096);
         try
         {
-            if (emptyCookedFolder)
+            if (oneByteShort)
             {
                 var error = Assert.Throws<IOException>(() => ModPackageCache.Materialize(package, root).Dispose());
-                Assert.Contains("needed", error.Message);
+                Assert.Contains($"{required:N0} bytes needed", error.Message);
+                Assert.Contains($"{required - 1:N0} bytes free", error.Message);
                 Assert.False(Directory.Exists(root));
             }
             else ModPackageCache.Materialize(package, root).Dispose();

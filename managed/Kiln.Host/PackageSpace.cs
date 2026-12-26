@@ -9,10 +9,11 @@ internal static class PackageSpace
 {
     internal static (long Free, long Unit)? TestSpace { get; set; }
 
-    internal static void Require(string directory, decimal bytes, long files)
+    internal static void Require(string directory, decimal bytes, long files, bool reserve = true)
     {
         if (bytes <= 0 || (TestSpace ?? Available(directory)) is not { } space) return;
-        decimal needed = bytes + decimal.Floor(bytes / 20) + (256L << 20) + (decimal)files * space.Unit;
+        decimal needed = bytes + (decimal)files * space.Unit;
+        if (reserve) needed += decimal.Floor(bytes / 20) + (256L << 20);
         if (space.Free < needed)
             throw new IOException($"Not enough space on the drive holding {directory}. {needed:N0} bytes needed, {space.Free:N0} bytes free.");
     }

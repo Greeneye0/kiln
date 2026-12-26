@@ -48,10 +48,10 @@ file over 2 GB. The host sets no package size limit. Older hosts need packages s
 (about 2 GB). Check the limits of your distribution service separately.
 
 Kiln keeps the package and unpacks it into `kiln/data/<id>/.kiln-content/<sha256>/` in the active data folder.
-Allow room for both. During an update, keep room for the old files until the new version loads. Before unpacking,
-Kiln checks for the expanded bytes, a second tree if a cook is needed, one allocation unit per new file, 5% extra
-and 256 MiB free. For example, unpacking 10 GiB of files without a cook needs about 10.75 GiB free in addition to
-the package and anything already installed. The log gives both the space needed and the space available.
+Allow room for both. During an update, keep room for the old files until the new version loads. At startup,
+the game or server checks only the space needed to unpack one copy, including one allocation unit per file.
+For 10 GiB of expanded files, allow 10 GiB free plus that rounding, in addition to what is already installed.
+A later cook may need extra space. If the files won't fit, the log gives the amount needed and the amount free.
 
 The first start and each update read and check the whole package, then check every file as it is unpacked.
 Kiln reads large packages in pieces of up to 4 MiB per worker. A mod can still allocate memory for assets it uses.
