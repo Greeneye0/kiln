@@ -356,7 +356,7 @@ public static unsafe partial class ActorAnimations
         return Play(owner, player, PlayerAnimStates.GuidOf(owner.Info.Id, "player-pose/" + name), priority, resume: true, inputs);
     }
 
-    private const string NoStart = "the pose has no start on the server's clock: declare it with Timed, or with Loop = false";
+    private const string NoStart = "the pose has no start on the server's clock: declare it with Timed, with Loop = false or with a part of its clip";
 
     /// <summary>Moves a requested animation to another start while it plays: on, back, or once more from its first picture
     /// (<see cref="AnimationStart.Now"/>). Every screen follows with its next news from the server. A late call (code of a mod

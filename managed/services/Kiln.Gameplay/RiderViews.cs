@@ -105,6 +105,7 @@ internal static unsafe partial class RiderViews
                 .Register<Picture>(6, static (m, w) => m.Encode(w), Picture.Decode, Report, NetDirection.ToServer);
             // This game strikes as on the ground from a seat that asks for it (RiderBlows.cs): a server asks before it does.
             Network.SetHandshakeProperty(RiderBlows.Property, static () => RiderBlows.Able);
+            Network.SetHandshakeProperty(EaseProperty, static () => Eases);
             SeatedRiders.Somebody += RiderSplash.Want;
             Network.Disconnected += static _ => { SeatedRiders.Clear(); ForgetArrivals(); };
         }

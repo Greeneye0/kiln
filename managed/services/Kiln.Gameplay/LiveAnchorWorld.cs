@@ -231,7 +231,7 @@ internal sealed class LiveAnchorWorld : IAnchorWorld
         line.Current = null;
         Quiet(player, line);
         if (_host != null && _host.Lines.TryGetValue(player, out var prediction)) prediction.Current = null;
-        else AnchorSync.Send(new(player, AnchorSync.Next(), 0, 0, default, default, 0));
+        else AnchorSync.Send(new(player, AnchorSync.Next(), 0, 0, 0, default, default, 0));
     }
 
     private static void Quiet(EntityId player, GrappleStages.Line line)

@@ -78,14 +78,14 @@ Kiln.ActorSequenceInfo.Part.get -> Kiln.AnimationClipPart?
 Kiln.ActorSequenceInfo.Part.init -> void
 Kiln.AnimationClipPart
 Kiln.AnimationClipPart.AnimationClipPart() -> void
-Kiln.AnimationClipPart.AnimationClipPart(System.Guid Clip, float From, float To, float Speed = 1, bool Loop = false) -> void
-Kiln.AnimationClipPart.Deconstruct(out System.Guid Clip, out float From, out float To, out float Speed, out bool Loop) -> void
+Kiln.AnimationClipPart.AnimationClipPart(System.Guid Clip, float From = 0, float? To = null, float Speed = 1, bool Loop = false) -> void
+Kiln.AnimationClipPart.Deconstruct(out System.Guid Clip, out float From, out float? To, out float Speed, out bool Loop) -> void
 Kiln.AnimationClipPart.Equals(Kiln.AnimationClipPart other) -> bool
 Kiln.AnimationClipPart.Clip.get -> System.Guid
 Kiln.AnimationClipPart.Clip.init -> void
 Kiln.AnimationClipPart.From.get -> float
 Kiln.AnimationClipPart.From.init -> void
-Kiln.AnimationClipPart.To.get -> float
+Kiln.AnimationClipPart.To.get -> float?
 Kiln.AnimationClipPart.To.init -> void
 Kiln.AnimationClipPart.Speed.get -> float
 Kiln.AnimationClipPart.Speed.init -> void
