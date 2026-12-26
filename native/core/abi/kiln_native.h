@@ -28,7 +28,7 @@
  *   - `kiln_mod_ready(const KilnNativeContext* ctx)`: called on the new generation once it is active.
  *   - `kiln_mod_resume(const char* reason)`: called on the old generation if the new generation failed to start (after
  *     its hooks and subscriptions have been restored).
- * Every detour of a reloadable mod brackets its mod-state access with `enter(ctx->token)` / `leave()`.
+ * Every callback or worker of a reloadable mod brackets its mod-state access with `enter(ctx->token)` / `leave()`.
  */
 #ifndef KILN_NATIVE_H
 #define KILN_NATIVE_H
@@ -82,7 +82,7 @@ typedef struct KilnNativeContext {
     /* ---- hot reload tail (since 1.0.0; check KILN_NATIVE_CONTEXT_HAS before reading) ----
      * Without `"reload": true` in native.json: generation is 1, reload_enabled is 0, token/enter/leave/safe_point are
      * NULL (zero overhead on the mod's hooks), and keep still works for process-lived zeroed memory. */
-    uint32_t generation;     /* 1 at first load, 2, 3, ... for each reload of this mod */
+    uint32_t generation;     /* 1 at first load, increases on reload. Failed attempts can leave gaps. */
     uint32_t reload_enabled; /* 1 when native.json sets "reload": true, else 0 */
     void* token;             /* opaque generation token passed to enter(token); NULL when reload_enabled == 0 */
     /* Per-thread counted lease (same model as Greeneye Loader's enter/leave):
@@ -91,8 +91,8 @@ typedef struct KilnNativeContext {
      * the original. Every enter() MUST be paired with leave() on the same thread (even when enter() returned false). */
     bool(KILN_CALL* enter)(void* token);
     void(KILN_CALL* leave)(void);
-    /* Safe point offered by a reloadable mod (must be called with no lease held on this thread): drives pending
-     * reload work / deferred owner retirement if no lease is held. Never waits. */
+    /* Offer a safe point outside a lease. Drains deferred retirement and, at server Pre or joined client Pre,
+     * checks for reload files at most once per second. Can synchronously run a reload. */
     void(KILN_CALL* safe_point)(void);
     /* Zeroed memory for NUL-terminated UTF-8 `key` that outlives reloads (process lifetime; shared by key name).
      * First call with `size > 0` allocates `size` zeroed bytes and decides the size for the life of the process.
