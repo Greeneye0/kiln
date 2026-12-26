@@ -529,7 +529,10 @@ bool export_flags(const unsigned char* b, size_t n, unsigned* flags) {
         memcpy(&name_rva, names + i * sizeof(DWORD), sizeof(DWORD));
         size_t left = 0;
         const auto* name = reinterpret_cast<const char*>(pe.rva(name_rva, 1, &left));
-        if (!name || !memchr(name, 0, left < 1024 ? left : 1024)) return false;
+        if (!name) return false;
+        // a name with no end in its first 1024 bytes (a long C++ decorated name) is none of the names below: passed
+        // over, not a reason to call the file no DLL (kiln-manage pe.rs agrees)
+        if (!memchr(name, 0, left < 1024 ? left : 1024)) continue;
         if (!strcmp(name, "KilnProxyInfo") || !strcmp(name, "kiln_boot")) *flags |= 1;
         if (!strcmp(name, "emf_loader_identity") || !strcmp(name, "emf_loader_play_once") || !strcmp(name, "emf_core_start")) *flags |= 2;
         // Keep every ShroudForge file out of the chain, including renamed helpers and runtimes (engines::ENGINES).
