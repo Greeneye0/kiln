@@ -51,6 +51,17 @@ pub fn sha256_file(path: &Path) -> Result<(String, u64)> {
 }
 
 pub(crate) fn sha256_file_io(path: &Path) -> std::io::Result<(String, u64)> {
+    hash_file(path, &mut crate::task::NoProgress)
+}
+
+pub(crate) fn sha256_file_with(path: &Path, progress: &mut dyn crate::task::Progress) -> Result<(String, u64)> {
+    match hash_file(path, progress) {
+        Err(_) if progress.canceled() => Err(Error::new(ErrorCode::Canceled, "Canceled.")),
+        result => Ok(result?),
+    }
+}
+
+fn hash_file(path: &Path, progress: &mut dyn crate::task::Progress) -> std::io::Result<(String, u64)> {
     let mut f = fs::File::open(path)?;
     let mut h = Sha256::new();
     let mut buf = vec![0u8; 1 << 16];
@@ -61,6 +72,7 @@ pub(crate) fn sha256_file_io(path: &Path) -> std::io::Result<(String, u64)> {
             break;
         }
         size += n as u64;
+        crate::task::bytes(progress, "Checking file", size, n).map_err(std::io::Error::other)?;
         h.update(&buf[..n]);
     }
     Ok((hex(h.finalize().as_slice()), size))
@@ -177,15 +189,19 @@ pub(crate) fn mod_records(root: &Path) -> Result<Vec<Record>> {
 }
 
 fn records_of(root: &Path, mod_files: bool) -> Result<Vec<Record>> {
+    records_with(root, mod_files, &mut crate::task::NoProgress)
+}
+
+pub(crate) fn records_with(root: &Path, mod_files: bool, progress: &mut dyn crate::task::Progress) -> Result<Vec<Record>> {
     if !fs::metadata(root)?.is_dir() {
         return Err(Error::invalid(format!("{}: not a folder", root.display())));
     }
     let mut records = Vec::new();
-    walk(root, "", &mut records, mod_files && is_kiln_mod(root))?;
+    walk(root, "", &mut records, mod_files && is_kiln_mod(root), progress)?;
     Ok(records)
 }
 
-fn walk(dir: &Path, prefix: &str, out: &mut Vec<Record>, skip_cooked: bool) -> Result<()> {
+fn walk(dir: &Path, prefix: &str, out: &mut Vec<Record>, skip_cooked: bool, progress: &mut dyn crate::task::Progress) -> Result<()> {
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let name = entry.file_name();
@@ -206,9 +222,9 @@ fn walk(dir: &Path, prefix: &str, out: &mut Vec<Record>, skip_cooked: bool) -> R
             if skip_cooked && key_of(&rel).as_deref() == Some(COOKED) {
                 continue;
             }
-            walk(&entry.path(), &rel, out, skip_cooked)?;
+            walk(&entry.path(), &rel, out, skip_cooked, progress)?;
         } else if ft.is_file() {
-            let (sha256, size) = sha256_file(&entry.path())?;
+            let (sha256, size) = sha256_file_with(&entry.path(), progress)?;
             out.push(Record { path: rel, size, sha256 });
         } else {
             return Err(bad(format!("{}: not a regular file or folder", entry.path().display())));

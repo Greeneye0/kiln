@@ -1411,7 +1411,11 @@ pub fn native_gate_generation(text: &str) -> Result<u8> {
 /// File.ReadAllText: a BOM picks the encoding (UTF-8, UTF-16 LE/BE, UTF-32 LE), else UTF-8 (invalid bytes become
 /// U+FFFD).
 pub(crate) fn read_text(path: &Path) -> Result<String> {
-    let b = std::fs::read(path).map_err(|e| Error::from(e).with_detail(path.display().to_string()))?;
+    use std::io::Read;
+    let mut b = Vec::new();
+    std::fs::File::open(path).and_then(|f| f.take(crate::mod_size::INSPECT + 1).read_to_end(&mut b))
+        .map_err(|e| Error::from(e).with_detail(path.display().to_string()))?;
+    if b.len() as u64 > crate::mod_size::INSPECT { return Err(Error::invalid("The manifest is larger than 512 MiB.")); }
     Ok(decode_text(&b))
 }
 

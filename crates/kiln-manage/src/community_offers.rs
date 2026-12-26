@@ -116,15 +116,16 @@ pub(crate) fn snapshot(source: &Path, dest: &Path) -> Result<(Pin, KilnManifest)
 /// owning provider are checked by the installer. Peer selections stay library-only.
 pub(crate) fn package_snapshot(source: &Path, dest: &Path) -> Result<(Pin, KilnManifest)> {
     use std::io::Read;
-    const MAX_PACKAGE: u64 = 64 * 1024 * 1024;
     if !crate::mod_package::is_package(source) || !source.symlink_metadata()?.is_file() {
         return Err(bad("select a regular .kiln file"));
     }
     let input = std::fs::File::open(source)?;
     let metadata = input.metadata()?;
-    if !metadata.is_file() || metadata.len() > MAX_PACKAGE { return Err(bad("expected an archive of at most 64 MiB")); }
+    if !metadata.is_file() { return Err(bad("select a regular .kiln file")); }
+    crate::mod_size::file_size(metadata.len())?;
+    crate::mod_size::room(dest, metadata.len(), 0, false, 1)?;
     let mut output = std::fs::File::create_new(dest)?;
-    let size = std::io::copy(&mut input.take(MAX_PACKAGE + 1), &mut output)?;
+    let size = std::io::copy(&mut input.take(metadata.len() + 1), &mut output)?;
     if size != metadata.len() { return Err(bad("package changed while reading")); }
     drop(output);
     let m = crate::mod_package::manifest(dest)?;

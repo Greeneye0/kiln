@@ -25,8 +25,8 @@ fn direct_library_call_refuses_oversized_and_deep_engine_folders() {
     let t = tmp("limits");
     let src = t.0.join("set");
     set_mod(&src, "setmod", "1.0.0");
-    let huge = src.join("huge");
-    std::fs::File::create(&huge).unwrap().set_len(quick::MAX_IMPORT_FILE + 1).unwrap();
+    let huge = src.join("huge.dll");
+    std::fs::File::create(&huge).unwrap().set_len((512 << 20) + 1).unwrap();
     let dirs = DataDirs::at(t.0.join("data"));
     assert!(library::import(&dirs, &[src.clone()], &mut NoProgress).is_err());
     assert!(library::detect(&src).is_err());
@@ -251,7 +251,7 @@ fn direct_library_zip_limits_and_links_are_refused_before_extraction() {
     z.finish().unwrap();
     let mut bytes = std::fs::read(&path).unwrap();
     let cd = bytes.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
-    bytes[cd + 24..cd + 28].copy_from_slice(&((quick::MAX_IMPORT_FILE + 1) as u32).to_le_bytes());
+    bytes[cd + 24..cd + 28].copy_from_slice(&(1u32 << 30).to_le_bytes());
     std::fs::write(&path, bytes).unwrap();
     assert_eq!(library::import(&dirs, &[path], &mut NoProgress).unwrap_err().code, ErrorCode::Refused);
     assert!(library::list(&dirs, None).unwrap().is_empty());

@@ -31,8 +31,8 @@ use std::path::{Path, PathBuf};
 pub const PREFIX: &str = "kiln://mod?";
 /// The longest mod link accepted (bytes).
 pub const MAX_LINK_BYTES: usize = 2048;
-/// The largest file a link downloads (Crucible's largest file): a bound for the disk, not a rule of the format.
-pub const MAX_PACKAGE_BYTES: u64 = 512 * 1024 * 1024;
+/// A bound for downloads of a single package.
+pub const MAX_PACKAGE_BYTES: u64 = crate::mod_size::FILE;
 /// Redirects followed for one link (GitHub's `releases/latest/download/<file>` takes two).
 pub const MAX_REDIRECTS: usize = 3;
 /// The bridge page: the https address any page, README or chat can carry. With the slash: the site answers
@@ -483,6 +483,8 @@ struct Sink<'p> {
     hash: sha2::Sha256,
     n: u64,
     shown: u64,
+    space: Option<crate::data_folder::Space>,
+    no_room: Option<Error>,
     host: String,
     progress: &'p mut dyn Progress,
 }
@@ -491,6 +493,10 @@ impl Write for Sink<'_> {
     fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
         if self.progress.canceled() {
             return Err(std::io::Error::other("canceled"));
+        }
+        if let Err(e) = crate::mod_size::check(self.space, self.n.saturating_add(b.len() as u64), 1) {
+            self.no_room = Some(e);
+            return Err(std::io::Error::other("not enough space"));
         }
         self.file.write_all(b)?;
         self.hash.update(b);
@@ -533,13 +539,15 @@ fn download_into(dirs: &DataDirs, dir: &Path, id: &str, link: &ModLink, sites: &
     let mut url = link.url.clone();
     let mut hops = vec![url.host.clone()];
     progress.report(None, &format!("Downloading from {}", url.host));
+    let space = crate::fetch::space(dir);
     let (size, sha256) = loop {
         let client = Client::new(Policy::new(&format!("the mod's site {}", url.host)).plain_host(&url.host), transport, agent);
         let req = Request::get(url.wire()).header("Accept-Encoding", "identity").max_response(MAX_PACKAGE_BYTES).return_redirect();
         let file = std::fs::File::create(&part).map_err(crate::util::io_at(&part, "writing"))?;
-        let mut sink = Sink { file, hash: sha2::Sha256::new(), n: 0, shown: 0, host: url.host.clone(), progress: &mut *progress };
+        let mut sink = Sink { file, hash: sha2::Sha256::new(), n: 0, shown: 0, space, no_room: None, host: url.host.clone(), progress: &mut *progress };
         let resp = client.download(req, &mut sink);
-        let Sink { file, hash, n, .. } = sink;
+        let Sink { file, hash, n, no_room, .. } = sink;
+        if let Some(e) = no_room { return Err(e); }
         if progress.canceled() {
             return Err(Error::new(ErrorCode::Canceled, "Canceled. Nothing was installed."));
         }
@@ -584,10 +592,11 @@ fn download_into(dirs: &DataDirs, dir: &Path, id: &str, link: &ModLink, sites: &
     progress.report(None, &format!("Checking the file from {file_host}"));
     // the strict package checks and the manifest in one pass the player can cancel: a hostile file can inflate to far
     // more than it weighs
-    let m = {
-        let p: &dyn Progress = &*progress;
-        crate::mod_package::manifest_until(&staged, &|| p.canceled()).map_err(not_a_package)?
-    };
+    let count = crate::modpack::pack::MAX_ENTRIES;
+    if crate::modpack::check::claimed_entries(&staged).is_some_and(|n| n > count as u64) {
+        return Err(Error::new(ErrorCode::Refused, format!("A linked mod may contain up to {count} entries.")));
+    }
+    let m = crate::mod_package::manifest_with(&staged, &|| false, progress).map_err(not_a_package)?;
     let via = &hops[..hops.len() - 1];
     let mut unknown_hosts: Vec<String> = Vec::new();
     for (i, h) in hops.iter().enumerate() {

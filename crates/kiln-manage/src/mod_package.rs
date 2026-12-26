@@ -20,9 +20,28 @@ pub(crate) fn place(src: &Path, rec: &crate::library::ImportRecord, dst: &Path) 
     let hash = hash.filter(|_| crate::hash::mod_identity_records(records).is_ok_and(|h| h == rec.hash))
         .ok_or_else(|| Error::new(ErrorCode::HashMismatch, format!("{}: package changed in the Library", rec.id)))?;
     if dst.is_file() && crate::hash::sha256_file(dst)?.0 == hash { return Ok((hash, false)); }
+    let size = std::fs::metadata(src.join(name))?.len();
+    crate::mod_size::file_size(size)?;
+    #[cfg(feature = "zip")]
+    {
+        // The game-side copy and the unpacked files coexist. Do not count the installed version again.
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(src.join(name))?).map_err(zip_error)?;
+        let (mut unpacked, mut recipe, mut baked) = (0u64, false, false);
+        for i in 0..zip.len() {
+            let e = zip.by_index_raw(i).map_err(zip_error)?;
+            let name = e.name().map_err(zip_error)?;
+            unpacked = unpacked.saturating_add(e.size());
+            recipe |= !e.is_dir() && cook_input(&name);
+            baked |= crate::hash::is_cooked_key(name.trim_end_matches('/'));
+        }
+        crate::mod_size::room(dst, size, unpacked, recipe && !baked, 1 + zip.len() as u64)?;
+    }
+    #[cfg(not(feature = "zip"))]
+    crate::mod_size::room(dst, size, 0, false, 1)?;
     let tmp = crate::library::TempDir::new(dst.parent().unwrap(), "kiln-place")?;
     let staged = tmp.path().join("payload");
-    std::io::copy(&mut std::fs::File::open(src.join(name))?, &mut std::fs::File::create_new(&staged)?)?;
+    crate::task::stream(std::fs::File::open(src.join(name))?, std::fs::File::create_new(&staged)?, size,
+        &mut crate::task::NoProgress, "Copying mod")?;
     if crate::hash::sha256_file(&staged)?.0 != hash { return Err(Error::new(ErrorCode::HashMismatch, "package changed while copying")); }
     crate::util::rename_replace(&staged, dst)?;
     Ok((hash, true))
@@ -41,7 +60,7 @@ fn archive(path: &Path) -> Result<zip::ZipArchive<std::fs::File>> {
 /// package whose entries inflate to far more than its own size (a hostile download) can be given up on. `limit` is the
 /// declared size plus one byte, so a dishonest size shows without inflating an unbounded stream.
 #[cfg(feature = "zip")]
-fn drain_until(entry: &mut impl std::io::Read, limit: u64, stop: &dyn Fn() -> bool) -> Result<u64> {
+fn drain_until(entry: &mut impl std::io::Read, limit: u64, stop: &dyn Fn() -> bool, progress: &mut dyn crate::task::Progress) -> Result<u64> {
     use std::io::Read;
     let mut buf = vec![0u8; 64 * 1024];
     let (mut total, mut since) = (0u64, 0u64);
@@ -57,7 +76,8 @@ fn drain_until(entry: &mut impl std::io::Read, limit: u64, stop: &dyn Fn() -> bo
         since += n;
         if since >= 4 << 20 {
             since = 0;
-            if stop() { return Err(Error::new(ErrorCode::Canceled, "Canceled while checking the .kiln.")); }
+            progress.report(None, &format!("Checking mod ({} MiB)", total >> 20));
+            if stop() || progress.canceled() { return Err(Error::new(ErrorCode::Canceled, "Canceled while checking the .kiln.")); }
         }
     }
 }
@@ -66,15 +86,18 @@ fn drain_until(entry: &mut impl std::io::Read, limit: u64, stop: &dyn Fn() -> bo
 /// `ErrorCode::Canceled`. The checks are the same.
 #[cfg(feature = "zip")]
 fn archive_until(path: &Path, stop: &dyn Fn() -> bool) -> Result<zip::ZipArchive<std::fs::File>> {
-    archive_checked(path, stop, true)
+    archive_checked(path, stop, true, &mut crate::task::NoProgress)
 }
 
 /// [`archive_until`]; without `inflate` every check but the ones that need an entry's bytes (its real size and CRC):
 /// only for a caller that makes those for each entry it reads ([`Reader::read`]).
 #[cfg(feature = "zip")]
-fn archive_checked(path: &Path, stop: &dyn Fn() -> bool, inflate: bool) -> Result<zip::ZipArchive<std::fs::File>> {
+fn archive_checked(path: &Path, stop: &dyn Fn() -> bool, inflate: bool, progress: &mut dyn crate::task::Progress) -> Result<zip::ZipArchive<std::fs::File>> {
     use std::io::{Read, Seek, SeekFrom};
     let mut headers = std::fs::File::open(path)?;
+    let packed = headers.metadata()?.len();
+    crate::mod_size::file_size(packed)?;
+    let limit = crate::mod_size::expanded(packed);
     let mut zip = zip::ZipArchive::new(headers.try_clone()?).map_err(zip_error)?;
     if zip.has_duplicate_names() || zip.has_overlapping_entries().map_err(zip_error)? {
         return Err(Error::invalid("duplicate or overlapping .kiln entries"));
@@ -83,7 +106,7 @@ fn archive_checked(path: &Path, stop: &dyn Fn() -> bool, inflate: bool) -> Resul
     let mut total = 0u64;
     let zip_len = zip.len();
     for i in 0..zip_len {
-        if stop() { return Err(Error::new(ErrorCode::Canceled, "Canceled while checking the .kiln.")); }
+        if stop() || progress.canceled() { return Err(Error::new(ErrorCode::Canceled, "Canceled while checking the .kiln.")); }
         let mut entry = zip.by_index(i).map_err(zip_error)?; // encrypted / unsupported entries refuse here
         let name = entry.name().map_err(zip_error)?.into_owned();
         let rel = name.strip_suffix('/').unwrap_or(&name);
@@ -97,9 +120,13 @@ fn archive_checked(path: &Path, stop: &dyn Fn() -> bool, inflate: bool) -> Resul
         }
         let declared = entry.size();
         total = total.checked_add(declared).ok_or_else(|| Error::invalid(".kiln declared size overflow"))?;
-        // No policy caps: the declared size is the bound, not an arbitrary byte/entry limit. Reading through EOF also
-        // checks the CRC. One extra byte detects dishonest sizes without inflating an unbounded stream.
-        if inflate && drain_until(&mut entry, declared.saturating_add(1), stop)? != declared {
+        crate::mod_size::file_size(declared)?;
+        if total > limit { return Err(crate::mod_size::too_large(limit)); }
+        if name == crate::manifest::KILN_MANIFEST && declared > 4 << 20 {
+            return Err(Error::invalid("The mod manifest is larger than 4 MiB."));
+        }
+        // Reading through EOF checks the CRC. One extra byte detects dishonest sizes.
+        if inflate && drain_until(&mut entry, declared.saturating_add(1), stop, progress)? != declared {
             return Err(Error::invalid(format!(".kiln entry size mismatch: {name}")));
         }
 
@@ -151,6 +178,12 @@ fn zip_error(e: zip::result::ZipError) -> Error { Error::new(ErrorCode::Parse, f
 /// Integrity check used before the import's legacy folder/zip policy limits. Packages have their own declared bounds.
 #[cfg(feature = "zip")]
 pub fn validate(path: &Path) -> Result<()> { archive(path).map(|_| ()) }
+#[cfg(feature = "zip")]
+pub(crate) fn validate_with(path: &Path, progress: &mut dyn crate::task::Progress) -> Result<()> {
+    archive_checked(path, &|| false, true, progress).map(|_| ())
+}
+#[cfg(not(feature = "zip"))]
+pub(crate) fn validate_with(path: &Path, _: &mut dyn crate::task::Progress) -> Result<()> { validate(path) }
 #[cfg(not(feature = "zip"))]
 pub fn validate(_: &Path) -> Result<()> { Err(Error::new(ErrorCode::Unsupported, ".kiln needs zip support")) }
 
@@ -164,8 +197,13 @@ pub(crate) fn manifest(path: &Path) -> Result<crate::manifest::KilnManifest> {
 /// download the player may give up on while it is checked (crate::install_link).
 #[cfg(feature = "zip")]
 pub(crate) fn manifest_until(path: &Path, stop: &dyn Fn() -> bool) -> Result<crate::manifest::KilnManifest> {
+    manifest_with(path, stop, &mut crate::task::NoProgress)
+}
+
+#[cfg(feature = "zip")]
+pub(crate) fn manifest_with(path: &Path, stop: &dyn Fn() -> bool, progress: &mut dyn crate::task::Progress) -> Result<crate::manifest::KilnManifest> {
     use std::io::Read;
-    let mut zip = archive_until(path, stop)?;
+    let mut zip = archive_checked(path, stop, true, progress)?;
     let entry = zip.by_name(crate::manifest::KILN_MANIFEST).map_err(zip_error)?;
     let size = entry.size();
     let mut bytes = Vec::new();
@@ -230,11 +268,13 @@ pub(crate) fn read_files(path: &Path, want: &dyn Fn(&str) -> bool) -> Result<Vec
     use std::io::Read;
     let mut zip = archive(path)?;
     let mut out = Vec::new();
+    let mut budget = crate::mod_size::INSPECT;
     for i in 0..zip.len() {
         let entry = zip.by_index(i).map_err(zip_error)?;
         let name = entry.name().map_err(zip_error)?.into_owned();
         if entry.is_dir() || !want(&name) { continue; }
         let size = entry.size();
+        budget = budget.checked_sub(size).ok_or_else(|| Error::invalid("The files selected for inspection exceed 512 MiB."))?;
         let mut bytes = Vec::new();
         entry.take(size.saturating_add(1)).read_to_end(&mut bytes)?;
         if bytes.len() as u64 != size { return Err(Error::invalid(format!(".kiln entry size mismatch: {name}"))); }
@@ -330,7 +370,7 @@ impl Reader {
     /// `stop`: as [`archive_until`] asks it.
     pub(crate) fn open(path: &Path, stop: &dyn Fn() -> bool) -> Result<Reader> {
         let stamp = stamp(&std::fs::metadata(path)?);
-        drop(archive_checked(path, stop, false)?);
+        drop(archive_checked(path, stop, false, &mut crate::task::NoProgress)?);
         let handle = std::rc::Rc::new(std::cell::RefCell::new(Handle { path: path.to_path_buf(), stamp, file: None }));
         let mut zip = zip::ZipArchive::new(Reopening(handle.clone())).map_err(zip_error)?;
         let (mut files, mut folded) = (std::collections::BTreeMap::new(), std::collections::HashMap::new());
@@ -465,23 +505,19 @@ pub fn may_cook(_: &Path) -> bool { true }
 /// assets/cooked omitted. ZIP order, compression, timestamps and mirrored Library metadata do not count.
 #[cfg(feature = "zip")]
 pub fn logical_hash(path: &Path) -> Result<String> {
-    use std::io::Read;
-    use sha2::{Digest, Sha256};
-    let mut zip = archive(path)?;
+    logical_hash_with(path, &mut crate::task::NoProgress)
+}
+
+#[cfg(feature = "zip")]
+pub(crate) fn logical_hash_with(path: &Path, progress: &mut dyn crate::task::Progress) -> Result<String> {
+    let mut zip = archive_checked(path, &|| false, false, progress)?;
     let mut records = Vec::new();
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(zip_error)?;
-        if entry.is_dir() { continue; }
         let path = entry.name().map_err(zip_error)?.into_owned();
         let size = entry.size();
-        let mut digest = Sha256::new();
-        let mut buf = [0u8; 65536];
-        loop {
-            let n = entry.read(&mut buf)?;
-            if n == 0 { break; }
-            digest.update(&buf[..n]);
-        }
-        records.push(crate::hash::Record { path, size, sha256: crate::hash::hex(&digest.finalize()) });
+        let (sha256, _) = copy_hashed(&mut entry, &mut std::io::sink(), size, progress)?;
+        if !entry.is_dir() { records.push(crate::hash::Record { path, size, sha256 }); }
     }
     crate::hash::mod_identity_records(records)
 }
@@ -520,12 +556,15 @@ fn cook_output(name: &str, dir: bool) -> bool {
 }
 
 #[cfg(feature = "zip")]
-fn copy_hashed(from: &mut impl std::io::Read, to: &mut impl std::io::Write) -> Result<(String, u64)> {
+fn copy_hashed(from: &mut impl std::io::Read, to: &mut impl std::io::Write, declared: u64,
+    progress: &mut dyn crate::task::Progress) -> Result<(String, u64)> {
     use sha2::{Digest, Sha256};
     let (mut digest, mut size, mut buf) = (Sha256::new(), 0u64, vec![0u8; 65536]);
     loop {
         let n = from.read(&mut buf)?;
-        if n == 0 { return Ok((crate::hash::hex(&digest.finalize()), size)); }
+        if n == 0 && size == declared { return Ok((crate::hash::hex(&digest.finalize()), size)); }
+        if n == 0 || n as u64 > declared - size { return Err(Error::invalid(".kiln entry size mismatch")); }
+        crate::task::bytes(progress, "Checking mod", size + n as u64, n)?;
         digest.update(&buf[..n]);
         to.write_all(&buf[..n])?;
         size += n as u64;
@@ -568,17 +607,22 @@ fn held(_: &Path) -> bool { false }
 #[cfg(feature = "zip")]
 pub fn content(path: &Path) -> Result<Content> {
     let (sha256, _) = crate::hash::sha256_file(path)?;
-    let mut zip = archive(path)?;
+    let mut zip = archive_checked(path, &|| false, false, &mut crate::task::NoProgress)?;
     let (mut entries, mut records, mut manifest) = (std::collections::BTreeMap::new(), Vec::new(), None);
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(zip_error)?;
         let name = entry.name().map_err(zip_error)?.into_owned();
+        let declared = entry.size();
+        let mut bytes = Vec::new();
+        let (sha, size) = if name == crate::manifest::KILN_MANIFEST {
+            copy_hashed(&mut entry, &mut bytes, declared, &mut crate::task::NoProgress)?
+        } else {
+            copy_hashed(&mut entry, &mut std::io::sink(), declared, &mut crate::task::NoProgress)?
+        };
         if entry.is_dir() {
             entries.insert(name, None);
             continue;
         }
-        let mut bytes = Vec::new();
-        let (sha, size) = if name == crate::manifest::KILN_MANIFEST { copy_hashed(&mut entry, &mut bytes)? } else { copy_hashed(&mut entry, &mut std::io::sink())? };
         if name == crate::manifest::KILN_MANIFEST { manifest = Some(bytes); }
         records.push(crate::hash::Record { path: name.clone(), size, sha256: sha.clone() });
         entries.insert(name, Some((sha, size)));
@@ -678,23 +722,30 @@ impl Content {
             Ok(())
         };
         not_in_use()?;
+        let expanded = self.entries.values().flatten().map(|(_, n)| *n).sum();
+        crate::mod_size::room(root, 0, expanded, self.cookable() && !self.ships_cooked(), self.entries.len() as u64)?;
         let parent = root.parent().ok_or_else(|| Error::invalid("no package folder"))?;
         std::fs::create_dir_all(parent).map_err(crate::util::io_at(parent, "creating"))?;
         if std::fs::symlink_metadata(parent).is_ok_and(|m| m.file_type().is_symlink() || crate::hash::is_reparse_point(&m)) {
             return Err(Error::new(ErrorCode::Refused, format!("{}: the package folder is a link", parent.display())));
         }
         let staging = crate::library::TempDir::new(parent, "tmp")?;
-        let mut zip = archive(package)?;
+        let mut zip = archive_checked(package, &|| false, false, &mut crate::task::NoProgress)?;
+        let changed = || Error::new(ErrorCode::HashMismatch, format!("{}: the package changed while it was unpacked", package.display()));
+        if zip.len() != self.entries.len() { return Err(changed()); }
         for i in 0..zip.len() {
             let mut entry = zip.by_index(i).map_err(zip_error)?;
             let name = entry.name().map_err(zip_error)?.into_owned();
+            let expected = self.entries.get(&name).ok_or_else(changed)?;
+            if expected.is_none() != entry.is_dir() || expected.as_ref().map_or(0, |v| v.1) != entry.size() { return Err(changed()); }
             let path = staging.path().join(name.trim_end_matches('/'));
             std::fs::create_dir_all(if entry.is_dir() { &path } else { path.parent().unwrap_or(staging.path()) })?;
             if entry.is_dir() {
                 continue;
             }
             let mut file = std::fs::File::create_new(&path).map_err(crate::util::io_at(&path, "creating"))?;
-            if Some(&Some(copy_hashed(&mut entry, &mut file)?)) != self.entries.get(&name) {
+            let size = entry.size();
+            if Some(copy_hashed(&mut entry, &mut file, size, &mut crate::task::NoProgress)?) != *expected {
                 return Err(Error::new(ErrorCode::HashMismatch, format!("{}: the package changed while it was unpacked", package.display())));
             }
             let mut perms = file.metadata()?.permissions();
@@ -724,10 +775,19 @@ impl Content {
 /// keeps its update, profile, rollback, icon and list behavior; profile rendering points the host at the package file.
 #[cfg(feature = "zip")]
 pub fn stage(path: &Path, parent: &Path) -> Result<crate::library::TempDir> {
+    stage_with(path, parent, &mut crate::task::NoProgress)
+}
+
+#[cfg(feature = "zip")]
+pub(crate) fn stage_with(path: &Path, parent: &Path, progress: &mut dyn crate::task::Progress) -> Result<crate::library::TempDir> {
+    let input = std::fs::File::open(path)?;
+    let size = input.metadata()?.len();
+    crate::mod_size::file_size(size)?;
+    crate::mod_size::room(parent, size, 0, false, 1)?;
     let tmp = crate::library::TempDir::new(parent, "kiln-mod-package")?;
     let snapshot = tmp.path().join(".package");
-    std::io::copy(&mut std::fs::File::open(path)?, &mut std::fs::File::create_new(&snapshot)?)?;
-    let mut zip = archive(&snapshot)?;
+    crate::task::stream(input, std::fs::File::create_new(&snapshot)?, size, progress, "Copying mod")?;
+    let mut zip = archive_checked(&snapshot, &|| false, true, progress)?;
     let mut entry = zip.by_name(crate::manifest::KILN_MANIFEST).map_err(zip_error)?;
     mirror(&mut entry, &tmp.path().join(crate::manifest::KILN_MANIFEST))?;
     drop(entry);
@@ -768,13 +828,15 @@ pub fn stage(_: &Path, _: &Path) -> Result<crate::library::TempDir> {
 /// Import a single immutable mod package. Library updates select another package atomically through the profile;
 /// neither that selection nor replacing its game-side copy touches config/ or data/.
 pub(crate) fn import(dirs: &crate::paths::DataDirs, path: &Path, source: &crate::library::ImportSource,
-    report: &mut crate::library::ImportReport) -> Result<()> {
+    report: &mut crate::library::ImportReport, progress: &mut dyn crate::task::Progress) -> Result<()> {
+    #[cfg(feature = "zip")]
+    let tmp = stage_with(path, &dirs.library(), progress)?;
+    #[cfg(not(feature = "zip"))]
     let tmp = stage(path, &dirs.library())?;
-    let rec = staged_record(tmp.path(), source)?;
-    let pkg = tmp.path().join(filename(&rec.id));
-    let sha256 = crate::hash::sha256_file(&pkg).ok().map(|x| x.0);
+    let (rec, sha256) = staged_record_with(tmp.path(), source, progress)?;
     let before = report.order.len();
-    crate::library::commit_folder(dirs, tmp.path(), rec, report)?;
+    let mut finder = crate::proc::Finder::default();
+    crate::library::commit_progress(dirs, tmp.path(), rec, report, &mut |dir, exe| finder.find(dir, exe), progress)?;
     // Update checks: bind every imported/re-imported package to its .kiln SHA-256 (an enclosing release
     // .zip imported via library::import_inner overwrites this with the outer archive's digest).
     // Modpack installs (`import_exact`) do not write per-mod release receipts, matching folder imports.
@@ -787,16 +849,27 @@ pub(crate) fn import(dirs: &crate::paths::DataDirs, path: &Path, source: &crate:
 
 /// Use the same immutable wrapper and import identity for direct imports and a reviewed local selection.
 pub(crate) fn staged_record(folder: &Path, source: &crate::library::ImportSource) -> Result<crate::library::ImportRecord> {
+    Ok(staged_record_with(folder, source, &mut crate::task::NoProgress)?.0)
+}
+
+fn staged_record_with(folder: &Path, source: &crate::library::ImportSource, progress: &mut dyn crate::task::Progress)
+    -> Result<(crate::library::ImportRecord, Option<String>)> {
     let m = crate::manifest::read_kiln(folder)?;
     let file = filename(&m.id);
     let pkg = folder.join(&file);
-    Ok(crate::library::ImportRecord {
-        content_hash: Some(logical_hash(&pkg)?),
+    #[cfg(feature = "zip")]
+    let content_hash = logical_hash_with(&pkg, progress)?;
+    #[cfg(not(feature = "zip"))]
+    let content_hash = logical_hash(&pkg)?;
+    let records = crate::hash::records_with(folder, true, progress)?;
+    let sha256 = records.iter().find(|r| r.path == file).map(|r| r.sha256.clone());
+    Ok((crate::library::ImportRecord {
+        content_hash: Some(content_hash),
         format: 1, kind: crate::manifest::ModKind::Kiln, id: m.id, name: Some(m.name), version: m.version,
-        hash: crate::hash::mod_identity(folder)?, imported: crate::util::now_rfc3339(), source: Some(source.clone()),
+        hash: crate::hash::mod_identity_records(records)?, imported: crate::util::now_rfc3339(), source: Some(source.clone()),
         size: std::fs::metadata(&pkg)?.len(), side: Some(m.side), clients: Some(m.clients),
         file: Some(file), manifest_id: None, game_folder: None, loader_part: None, addon_for: None,
-    })
+    }, sha256))
 }
 
 /// Only a canonical wrapper may pair a storage hash with the ZIP's logical identity. In particular the

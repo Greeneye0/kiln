@@ -103,7 +103,12 @@ fn manifest_text(path: &Path) -> Result<String> {
 /// Code files and private mappings never enter the output. A thin manifest is useful for a
 /// contract diff, but cannot establish that installed bytes match its claims.
 pub fn inspect(path: &Path) -> Result<Artifact> {
-    let text = manifest_text(path)?;
+    // The manifest call below still checks the complete archive and its inventory.
+    let text = if is_package(path) {
+        let bytes = mod_package::small_entry(path, KILN_MANIFEST, 4 << 20)
+            .ok_or_else(|| Error::invalid("Expected a root kiln.mod.json of at most 4 MiB in the package"))?;
+        manifest::decode_text(&bytes)
+    } else { manifest_text(path)? };
     let (m, source) = if path.is_dir() {
         (manifest::read_kiln(path)?, "folder")
     } else if is_package(path) {

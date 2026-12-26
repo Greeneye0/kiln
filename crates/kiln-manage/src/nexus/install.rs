@@ -1,5 +1,5 @@
 //! Getting a mod file from Nexus Mods into the game: download links (premium: by the API alone; free: with the key and
-//! expiry of a Mod Manager Download link), the download (https, at most 2 GB, into `<data>/nexus/downloads/`), the
+//! expiry of a Mod Manager Download link), the download (https, bounded by the package limit, into `<data>/nexus/downloads/`), the
 //! check (a zip or a DLL; every file whose path and size Nexus's archive manifest lists must match, and its sha256 when
 //! the manifest has one; something Kiln can load must be inside), then the simple flow (`quick::add`: import, add to
 //! the active profile, write profile.json; Undo is `quick::revert`) and the install record. The file's requirements on
@@ -115,14 +115,16 @@ fn sniff(head: &[u8]) -> Format {
     }
 }
 
-/// Downloads `url` into `dir` (https only; at most 2 GB), naming it from the URL (else `fallback`) with the right
+/// Downloads `url` into `dir` (https only; bounded by the package limit), naming it from the URL (else `fallback`) with the right
 /// extension. Returns the path, its sha256 and size.
 pub fn download(catalog: &Catalog, url: &str, dir: &Path, fallback: &str, progress: &mut dyn Progress) -> Result<(PathBuf, String, u64)> {
         super::require_enabled()?;
     use sha2::Digest;
     let mut s = catalog.client().open_download(url)?;
-    if s.length.is_some_and(|n| n > super::MAX_DOWNLOAD) {
-        return Err(Error::new(ErrorCode::Refused, "The file is over Kiln's 2 GB limit."));
+    let space = crate::fetch::space(dir);
+    if let Some(n) = s.length {
+        crate::mod_size::file_size(n)?;
+        crate::mod_size::check(space, n, 1)?;
     }
     std::fs::create_dir_all(dir).map_err(crate::util::io_at(dir, "creating"))?;
     // A separate directory per attempt keeps simultaneous installs from truncating or replacing each other's files.
@@ -159,9 +161,8 @@ pub fn download(catalog: &Catalog, url: &str, dir: &Path, fallback: &str, progre
                 head[got as usize..got as usize + k].copy_from_slice(&buf[..k]);
             }
             got += n as u64;
-            if got > super::MAX_DOWNLOAD {
-                return Err(Error::new(ErrorCode::Refused, "The file is over Kiln's 2 GB limit."));
-            }
+            crate::mod_size::file_size(got)?;
+            crate::mod_size::check(space, got, 1)?;
             h.update(&buf[..n]);
             f.write_all(&buf[..n])?;
             if last.elapsed() > std::time::Duration::from_millis(150) {
@@ -207,7 +208,7 @@ fn norm(p: &str) -> String {
 }
 
 /// Maximum aggregate expanded size, and maximum number of entries, before an archive may reach the importer.
-pub const MAX_UNPACKED: u64 = 2 * 1024 * 1024 * 1024;
+pub const MAX_UNPACKED: u64 = crate::mod_size::PACK;
 pub const MAX_ARCHIVE_ENTRIES: usize = 100_000;
 
 /// Reject dangerous paths consistently on Unix and Windows before hashing or extraction.
@@ -237,8 +238,17 @@ pub fn check_zip(path: &Path, manifest: &[ManifestEntry]) -> Result<CheckReport>
 
 #[cfg(feature = "zip")]
 fn check_zip_bounded(path: &Path, manifest: &[ManifestEntry], max_size: u64, max_entries: usize) -> Result<CheckReport> {
+    check_with(path, manifest, max_size, max_entries, &mut crate::task::NoProgress)
+}
+
+#[cfg(feature = "zip")]
+fn check_with(path: &Path, manifest: &[ManifestEntry], max_size: u64, max_entries: usize, progress: &mut dyn Progress) -> Result<CheckReport> {
     use sha2::Digest;
     let f = std::fs::File::open(path).map_err(crate::util::io_at(path, "opening"))?;
+    let max_size = max_size.min(crate::mod_size::expanded(f.metadata()?.len()));
+    if crate::modpack::check::claimed_entries(path).is_some_and(|n| n > max_entries as u64) {
+        return Err(Error::new(ErrorCode::Refused, "The archive contains too many entries."));
+    }
     let mut a = zip::ZipArchive::new(f).map_err(|e| Error::new(ErrorCode::Parse, format!("not a readable zip: {e}")))?;
     if a.len() > max_entries {
         return Err(Error::new(ErrorCode::Refused, "The archive contains too many entries."));
@@ -258,21 +268,23 @@ fn check_zip_bounded(path: &Path, manifest: &[ManifestEntry], max_size: u64, max
         if e.is_dir() {
             continue;
         }
+        crate::mod_size::file_size(e.size())?;
         if e.size() > max_size.saturating_sub(total) {
-            return Err(Error::new(ErrorCode::Refused, "The expanded archive exceeds Kiln's 2 GB limit."));
+            return Err(crate::mod_size::too_large(max_size));
         }
         let mut h = sha2::Sha256::new();
         let mut size = 0u64;
         let mut buf = [0u8; 64 * 1024];
         // Read every file, even without a manifest hash: this checks actual inflation and the ZIP CRC before import.
         loop {
-            let remaining = max_size.saturating_sub(total).saturating_sub(size);
+            let remaining = e.size().saturating_sub(size);
             let want = (remaining.saturating_add(1)).min(buf.len() as u64) as usize;
             let n = e.read(&mut buf[..want]).map_err(|e| Error::new(ErrorCode::Parse, format!("zip: {e}")))?;
             if n == 0 { break; }
             size += n as u64;
-            if size > max_size.saturating_sub(total) {
-                return Err(Error::new(ErrorCode::Refused, "The expanded archive exceeds Kiln's 2 GB limit."));
+            crate::task::bytes(progress, "Checking download", size, n)?;
+            if size > e.size() {
+                return Err(crate::mod_size::too_large(max_size));
             }
             h.update(&buf[..n]);
         }
@@ -360,13 +372,17 @@ pub(crate) fn fetch_checked(catalog: &Catalog, mod_id: &str, file_id: &str, key:
     progress.report(Some(0.82), "Checking the file");
     let mut check = if path.extension().is_some_and(|x| x.eq_ignore_ascii_case("zip")) {
         let manifest = version.manifest_url.as_deref().map(|u| client.manifest(u)).transpose()?.unwrap_or_default();
-        check_zip(&path, &manifest)?
+        #[cfg(feature = "zip")]
+        let result = check_with(&path, &manifest, MAX_UNPACKED, MAX_ARCHIVE_ENTRIES, progress);
+        #[cfg(not(feature = "zip"))]
+        let result = check_zip(&path, &manifest);
+        result?
     } else {
         CheckReport { files: 1, no_manifest: true, ..Default::default() }
     };
     check.sha256 = sha;
     check.size = size;
-    let detected = crate::library::detect(&path)?;
+    let detected = crate::library::detect_progress(&path, None, progress)?;
     let loadable = |d: &crate::library::Detected| d.kind.importable();
     if !loadable(&detected) && !detected.items.iter().any(loadable) {
         return Err(Error::new(ErrorCode::Unsupported, format!("{name}: {}. Kiln can't load it.", detected.reason)));
