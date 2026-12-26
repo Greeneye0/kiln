@@ -131,6 +131,11 @@ impl<'a> Pe<'a> {
         if dirs > 16 || add(112, dirs * 8)? > optional_size {
             return Err(bad("invalid data directory count"));
         }
+        // the loader maps a section from its file offset rounded down to 0x200, whole units of the file alignment long:
+        // only an image whose sections already are so shows the gate the bytes the loader maps (an alignment the loader
+        // would refuse counts as 0x200: such an image never loads)
+        let file_alignment = u32_at(b, add(optional, 36)?)? as usize;
+        let file_alignment = if file_alignment.is_power_of_two() && (0x200..=0x10000).contains(&file_alignment) { file_alignment } else { 0x200 };
         let headers = u32_at(b, add(optional, 60)?)? as usize;
         let image_size = u32_at(b, add(optional, 56)?)?;
         let table = add(optional, optional_size)?;
@@ -151,6 +156,9 @@ impl<'a> Pe<'a> {
             if raw_size > 0 {
                 if raw < headers {
                     return Err(bad("section file data overlaps headers"));
+                }
+                if raw % 0x200 != 0 || raw_size % file_alignment != 0 {
+                    return Err(bad("section file data off the loader's alignment"));
                 }
                 bytes(b, raw, raw_size)?;
             }
