@@ -1,0 +1,97 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "The client menu on 27410447. Scope captures to the game's own command posters and Play screen. The save layout and four selection and start command ids are shared with menu-start.json.",
+  "symbols": {
+    "ui/PlaySelectTile.PictureCall": {
+      "find": [
+        {
+          "scope": { "symbol": "ui/PlaySelectTile", "size": 800 },
+          "pattern": "E8 ?? ?? ?? ?? 4C 8D 45 ?? 48 8D 4D ?? 8B 10 E8 ?? ?? ?? ?? 41 0F 28 C0"
+        }
+      ]
+    },
+    "@menu/StartFlags": {
+      "find": [
+        {
+          "scope": { "symbol": "ui/StartWorld", "size": 128 },
+          "pattern": "48 83 38 00 48 8D 90 {menu/ui.start_option:d32} 0F B6 41 ?? 4C 0F 45 C2 41 88 00"
+        },
+        {
+          "scope": { "symbol": "ui/StartWorld", "size": 128 },
+          "pattern": "48 8B 08 48 8D 50 {menu/ui.starting:d8} 48 85 C9 41 8B C0 48 0F 45 C2 C6 00 01"
+        }
+      ]
+    },
+    "@menu/BrowserQueue": {
+      "find": [
+        {
+          "scope": { "symbol": "ui/CloseServerBrowser", "size": 180 },
+          "pattern": "4C 8D 43 {menu/queue.capacity:d8} 8B 43 ?? 49 3B 00 75 ?? 33 FF"
+        },
+        {
+          "scope": { "symbol": "ui/CloseServerBrowser", "size": 180 },
+          "pattern": "C6 07 {menu/cmd.close_browser:d8} 89 43 {menu/queue.used:d8} 48 8B 53 ?? 48 FF C2"
+        },
+        {
+          "scope": { "symbol": "ui/CloseServerBrowser", "size": 180 },
+          "pattern": "48 8B 43 {menu/queue.entries:d8} 48 89 3C C8 48 FF 43"
+        }
+      ]
+    },
+    "@menu/PasswordText": {
+      "find": [
+        {
+          "scope": { "symbol": "ui/PushTextCommand", "size": 180 },
+          "pattern": "33 C0 C6 07 {menu/cmd.text:d8} 66 89 87 {menu/text.length:d32} 8D 83 04 04 00 00"
+        },
+        {
+          "pattern": "41 C6 06 {menu/cmd.password:d8} 66 41 89 B6 02 04 00 00 48 8D 95 ?? ?? 00 00 49 8D 4F 08"
+        }
+      ]
+    },
+    "@menu/ServerCommand": {
+      "find": [
+        {
+          "pattern": "88 43 22 41 8D 40 23 66 C7 03 {menu/cmd.join:d8} 00 89 47 40"
+        }
+      ]
+    },
+    "@menu/SessionError": {
+      "find": [
+        {
+          "scope": { "symbol": "ui/ErrorWindow", "size": 64 },
+          "pattern": "80 B9 {menu/error.visible:d32} 00 48 8B F1 0F 84"
+        }
+      ]
+    },
+    "@menu/TileRow": {
+      "find": [
+        {
+          "scope": { "symbol": "ui/PlaySelectMenu", "size": 1550 },
+          "pattern": "F3 44 0F 10 91 {menu/tile.size:d32} F3 44 0F 10 81 ?? ?? 00 00 48 8D 4D"
+        },
+        {
+          "scope": { "symbol": "ui/PlaySelectMenu.SessionStarterTileCall", "size": 90 },
+          "pattern": "0F 10 81 {menu/tile.background:d32} 48 8D 4C 24 ?? 0F 29 44 24 ?? E8"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "menu/ui.start_option": { "min_votes": 1 },
+    "menu/ui.starting": { "min_votes": 1 },
+    "menu/queue.capacity": { "min_votes": 1 },
+    "menu/queue.entries": { "min_votes": 1 },
+    "menu/queue.used": { "min_votes": 1 },
+    "menu/cmd.close_browser": { "min_votes": 1 },
+    "menu/cmd.join": { "min_votes": 1 },
+    "menu/cmd.text": { "min_votes": 1 },
+    "menu/cmd.password": { "min_votes": 1 },
+    "menu/text.length": { "min_votes": 1 },
+    "menu/error.visible": { "min_votes": 1 },
+    "menu/tile.size": { "min_votes": 1 },
+    "menu/tile.background": { "min_votes": 1 }
+  },
+  "features": {}
+}

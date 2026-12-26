@@ -28841,6 +28841,110 @@
       "returns": "opaquePtr"
     },
     {
+      "id": "ui.postSelectCharacter",
+      "displayName": "Select Character",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "emf/PostSelectCharacter",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Selects a character for a local player in the menu. Use Client.Sessions for the checked sequence. Only inside the main menu on the UI thread.",
+      "params": [
+        {
+          "name": "uiRoot",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "player",
+          "type": "u32",
+          "reg": "edx"
+        },
+        {
+          "name": "slot",
+          "type": "u16",
+          "reg": "r8w"
+        }
+      ],
+      "returns": "bool"
+    },
+    {
+      "id": "ui.postSelectWorld",
+      "displayName": "Select World",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "emf/PostSelectWorld",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Selects an existing save slot in the menu. Use Client.Sessions for the checked sequence. Only inside the main menu on the UI thread.",
+      "params": [
+        {
+          "name": "uiRoot",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "slot",
+          "type": "u16",
+          "reg": "dx"
+        }
+      ],
+      "returns": "bool"
+    },
+    {
+      "id": "ui.postSessionArea",
+      "displayName": "Set Session Mode",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "emf/PostSessionArea",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Chooses the session mode in the menu. Use Client.Sessions for the checked sequence. Only inside the main menu on the UI thread.",
+      "params": [
+        {
+          "name": "uiRoot",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "mode",
+          "type": "u8",
+          "reg": "dl"
+        }
+      ],
+      "returns": "bool"
+    },
+    {
+      "id": "ui.postStart",
+      "displayName": "Start Play",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "emf/PostStart",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Asks the menu to start the selected session. Use Client.Sessions for the checked sequence. Only inside the main menu on the UI thread.",
+      "params": [
+        {
+          "name": "uiRoot",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "bool"
+    },
+    {
       "id": "ui.playSelectTile",
       "displayName": "Play Screen Tile",
       "side": "client",
@@ -28874,7 +28978,16 @@
           "reg": "r9b"
         }
       ],
-      "returns": "bool"
+      "returns": "bool",
+      "calls": [
+        {
+          "name": "picture",
+          "displayName": "Play Tile Picture",
+          "callee": "ui.image",
+          "symbol": "ui/PlaySelectTile.PictureCall",
+          "notes": "Resolves the background image inside a Play tile."
+        }
+      ]
     },
     {
       "id": "ui.playSelectTileTexts",
