@@ -148,6 +148,8 @@ internal sealed class TamingEngine
     private readonly HashSet<TameAttemptId> _tombstones = new();
     private readonly Queue<TameAttemptId> _tombOrder = new();
     private readonly Dictionary<PlayerRef, Queue<double>> _rate = new();
+    /// <summary>The rate table is cleared of players whose last second is over when it reaches this many entries.</summary>
+    internal const int RatePruneAt = 256;
     private ulong _epoch;
 
     /// <summary>Refunds held for an owner who was not in game when the attempt ended (TamingDefinition.HoldRefunds).</summary>
@@ -404,7 +406,14 @@ internal sealed class TamingEngine
     private bool RateLimited(PlayerRef owner)
     {
         var now = _world.Now;
-        if (!_rate.TryGetValue(owner, out var q)) _rate[owner] = q = new Queue<double>();
+        if (!_rate.TryGetValue(owner, out var q))
+        {
+            // a PlayerRef is a session's: players whose last second is over go before a new one is added
+            if (_rate.Count >= RatePruneAt)
+                foreach (var gone in _rate.Where(kv => kv.Value.Count == 0 || kv.Value.Last() <= now - 1).Select(kv => kv.Key).ToList())
+                    _rate.Remove(gone);
+            _rate[owner] = q = new Queue<double>();
+        }
         while (q.Count > 0 && q.Peek() <= now - 1) q.Dequeue();
         if (q.Count >= MaxRequestsPerSecond) return true;
         q.Enqueue(now);
