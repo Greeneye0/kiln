@@ -78,6 +78,7 @@ pub mod kiln_markers_map;
 pub mod kiln_mod_values;
 pub mod kiln_model_ref;
 pub mod kiln_native_image;
+pub mod kiln_native_reload;
 pub mod kiln_net;
 pub mod kiln_net_holds;
 pub mod kiln_nightlight;
