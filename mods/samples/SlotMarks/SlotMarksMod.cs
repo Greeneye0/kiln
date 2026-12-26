@@ -67,6 +67,11 @@ public sealed class SlotMarksMod : Mod
             .Register<MarkAnswer>(OnAnswer, NetDirection.ToClient)
             .Register<ChestCountRequest>(OnChestCount, NetDirection.ToServer)
             .Register<ChestCountAnswer>(OnChestAnswer, NetDirection.ToClient);
+        // the marks are per player and per world: a player's id is their slot, which the next player in it gets, and a
+        // "both" mod stays loaded from one hosted world to the next, whose item ids start again
+        Events.On<PlayerLeftEvent>(e => _serverMarks.RemoveWhere(k => k.Player == e.Player.Entity));
+        Events.On<ServerStoppingEvent>(_ => _serverMarks.Clear());
+        Events.On<ServerStartedEvent>(_ => _serverMarks.Clear());
         if (!Ui.Available) return;  // a dedicated server: the server half above is all
         try
         {
