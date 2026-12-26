@@ -64,13 +64,15 @@ fn bad(what: impl std::fmt::Display) -> Error {
     Error::new(ErrorCode::Schema, format!("{FILE_NAME}: {what}"))
 }
 
-/// An asset base name: 1 to 200 characters of `A-Z a-z 0-9 . _ -`, not `.` or `..`, no `..` inside.
+/// An asset base name: 1 to 200 characters of `A-Z a-z 0-9 . _ -`, not `.` or `..`, no `..` inside, and no name Windows
+/// keeps for a device (aux.zip, NUL, COM1.kiln: the download would go to the device).
 pub fn is_asset_name(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 200
         && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
         && s != "."
         && !s.contains("..")
+        && !crate::modpack::pack::windows_device(s)
 }
 
 pub fn is_sha256_hex(s: &str) -> bool {
@@ -245,6 +247,18 @@ mod tests {
     use super::*;
 
     const SHA: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    /// A name Windows keeps for a device (aux.zip, NUL, COM1.kiln) is no asset name: its download (`<name>.part`) would go to
+    /// the device on Windows, on every try.
+    #[test]
+    fn a_windows_device_name_is_no_asset_name() {
+        for name in ["aux.zip", "NUL", "con.kiln", "COM1.zip", "lpt9.tar.gz"] {
+            assert!(!is_asset_name(name), "{name}");
+        }
+        for name in ["auxiliary.zip", "console-1.0.zip", "com10.zip", "example-1.2.3.zip"] {
+            assert!(is_asset_name(name), "{name}");
+        }
+    }
 
     fn sample() -> BoundMod {
         BoundMod {
