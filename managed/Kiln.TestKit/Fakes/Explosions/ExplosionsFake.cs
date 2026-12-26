@@ -55,7 +55,13 @@ internal sealed class ExplosionsFake : IKitFake
         public KilnHarness Harness => harness;
 
         public string? Unavailable() => null;
-        public ulong OwnerSerial(EntityId owner) => owner.Value;  // the recording fake has no entity reuse
+        // as Explosions' own world: a player's id is their slot, which the next player in it gets, so the serial is
+        // EntityRef's (the session stamp of a player, a spawn's); 0 for an owner that is gone
+        public ulong OwnerSerial(EntityId owner)
+        {
+            var now = EntityRef.Of(owner);
+            return now.IsNone ? 0 : now.Serial != 0 ? now.Serial : ExplosionCore.Unstamped;
+        }
         public ulong Step => harness.CurrentStep;
 
         public ExplosionBudget LocalBudget { get; } = new();
