@@ -18,5 +18,7 @@
   <ItemGroup>
     <!-- PetsSample's revive cooldown (ReviveCooldownTests): only the sample's own pets -->
     <Compile Include="../../../mods/samples/PetsSample/ReviveCooldown.cs" Link="PetsSampleReviveCooldown.cs" />
+    <!-- PetsSample's duel rule (DuelsTests): both characters ask -->
+    <Compile Include="../../../mods/samples/PetsSample/Duels.cs" Link="PetsSampleDuels.cs" />
   </ItemGroup>
 </Project>
