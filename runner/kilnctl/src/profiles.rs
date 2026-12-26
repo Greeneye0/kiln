@@ -212,6 +212,13 @@ fn versions_of(dirs: &DataDirs, spec: &str, all: bool) -> Result<Vec<kiln_manage
     } else {
         let build = |v: &kiln_manage::library::LibraryVersion| v.folder.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let named = |builds: &mut dyn Iterator<Item = String>| builds.map(|b| format!("{}:{id}@{b}", kind.as_str())).collect::<Vec<_>>().join(", ");
+        // A version may itself end in +<hash8>. Don't let the list order decide which build to remove.
+        if let Some(w) = version
+            && e.versions.iter().any(|v| v.version == w)
+            && e.versions.iter().any(|v| v.version != w && build(v) == w)
+        {
+            bail!("{spec:?} is ambiguous: that version is also the folder of another build");
+        }
         let Some(v) = e.versions.iter().find(|v| version.map_or(v.kept.is_none(), |w| v.version == w || build(v) == w)) else {
             match version {
                 Some(w) => bail!("{id}: no version {w}"),
@@ -324,15 +331,43 @@ pub fn list_profiles() -> Result<i32> {
 /// takes it, the only way the launcher offers for one (its queued update goes too).
 pub fn delete(profile: &str) -> Result<i32> {
     use kiln_manage::modpack::pack;
+    use kiln_manage::{game, playonce, proc, util};
     let dirs = data_dirs()?;
     let p = kiln_manage::profile::get(&dirs, profile).km()?;
-    let active: Vec<String> = kiln_manage::profile::list(&dirs).km()?.into_iter().filter(|s| s.id == p.id).flat_map(|s| s.active).collect();
+    // The list is best effort. Before moving settings, check the actual files, including local servers without
+    // an install record. A client consumes the play-once flag at startup but can keep using the file until exit.
+    let installs = game::known(&dirs).km()?;
+    let mut active = Vec::new();
+    for g in &installs {
+        if kiln_manage::profile::read_game_profile(&g.path).km()?.is_some_and(|f| f.id == p.id) {
+            active.push(g.id.clone());
+        }
+        let once = g.path.join(kiln_manage::paths::game::PROFILE_ONCE);
+        if g.kind == game::GameKind::Client && once.try_exists()?
+            && (playonce::reads_once_profile(&g.path, false, util::now_unix()) || proc::find_exe(&g.path, &g.exe).km()?.is_some())
+            && util::read_json::<kiln_manage::profile::ProfileFile>(&once).km()?.is_some_and(|f| f.id == p.id)
+        {
+            active.push(format!("{} (play-once)", g.id));
+        }
+    }
+    for server in kiln_manage::server::instance::list().km()? {
+        if let Some(dir) = server.dir
+            && !installs.iter().any(|g| g.path == dir)
+            && kiln_manage::profile::read_game_profile(&dir).km()?.is_some_and(|f| f.id == p.id)
+        {
+            active.push(server.id);
+        }
+    }
     if !active.is_empty() {
         bail!("profile {} is active on {}, which reads its mods' settings from the profile's folder: activate another one there first \
                (kilnctl client activate OTHER, or client activate --deactivate)", p.id, active.join(", "));
     }
     let own_saves = dirs.profile(&p.id).join("saves").is_dir();
-    let instance = pack::instance(&dirs, &p.id).ok().flatten();
+    let instance = pack::instance(&dirs, &p.id).km()?;
+    if instance.is_some() && kiln_manage::saves::profile_saves::is_live_owner(&dirs, &p.id).km()? {
+        // Uninstall removes the queued pack update before profile::delete checks the live saves.
+        bail!("profile {} owns the game's active isolated saves: activate another profile first", p.id);
+    }
     let unused = match &instance {
         Some(_) => pack::uninstall(&dirs, &p.id).km()?.unused,
         None => {
