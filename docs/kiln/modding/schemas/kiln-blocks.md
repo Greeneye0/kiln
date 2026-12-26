@@ -867,6 +867,7 @@ A creature: its body, animation, AI and behaviour.
 | `spawns` | array of [creatureSpawn](#creaturespawn) |  |  |
 | `stats` | [creatureStats](#creaturestats) |  |  |
 | `tweak` | [tweak](#tweak) |  |  |
+| `visibilityRange` | number |  | Server-only horizontal replication visibility range in metres (0 or omitted: game default — 100 m normal, 200 m with farCulling, infinite with alwaysRelevant). Works with unmodified clients; values above 400 m warn once and run as asked. min 0 |
 | `was` | string |  |  |
 
 ## creatureAttack
