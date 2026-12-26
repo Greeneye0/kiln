@@ -326,6 +326,39 @@ bool base64_decode(const std::string& in, std::vector<uint8_t>* out) {
     return true;
 }
 
+// A resource entry's "patch" list: each names a blob of the mod whose ContentHash is written into the resource at "offset".
+// Every patch is read, judged and placed before any blob is added, and one that cannot be made (a refused path, an
+// unreadable blob, an offset past the resource's end, a blob this game's cook did not make, a blob Kiln cannot serve)
+// leaves the resource out whole: nothing names bytes Kiln does not serve, and the game is never handed a resource whose
+// hash was not filled in. false: leave it out (fail said why; made_here says it for a cooked file). Host-tested
+// (tests/test_patch_resource.cpp).
+template <class Read, class MadeHere, class Fail, class AddBlob>
+bool patch_resource(const json& list, const fs::path& base, std::vector<uint8_t>* bytes, Read&& read, MadeHere&& made_here,
+                    Fail&& fail, AddBlob&& add_blob) {
+    std::vector<std::pair<size_t, std::vector<uint8_t>>> patches;
+    std::string why;
+    for (const json& p : list) {
+        const size_t off = p.value("offset", 0);
+        const std::string bf = p.value("blob", "");
+        fs::path bp;
+        if (!safe_path(base, bf, &bp, &why)) return fail("patch blob " + bf + ": " + why), false;
+        std::vector<uint8_t> bb;
+        if (!read(bp, &bb, &why)) return fail("patch blob " + bf + ": " + why), false;
+        if (!made_here(bp, bb)) return false;
+        // off comes from the mod's manifest, and a negative number there is a huge one here: the room is asked of the
+        // resource's size, never of off + 16 (which wraps, and wrote before the buffer)
+        if (off > bytes->size() || bytes->size() - off < 16) return fail("patch blob " + bf + ": offset past resource end"), false;
+        patches.emplace_back(off, std::move(bb));
+    }
+    for (auto& [off, bb] : patches) {
+        // refused (the disk container could not take it, kiln.log says why): the resource is not put either
+        if (!add_blob(bb)) return fail("patch blob: Kiln could not serve it"), false;
+        const HashK h = content_hash_of(bb.data(), bb.size());
+        std::memcpy(bytes->data() + off, &h, 16);
+    }
+    return true;
+}
+
 // `doc_in`: a manifest that is not the file (a boot generation's document, chapter 08), its files still the mod's own.
 // `errors`: each entry error, "entries[<i>] (<kind> <file>): <what>" (a boot generation's prepare refuses a required mod for
 // the first one), a cooked file this game's cook did not make and that is therefore not loaded included.
@@ -541,37 +574,11 @@ KilnResult load_manifest(KilnOwner owner, const std::string& mod_dir, std::strin
                 if (!read(fp, &bytes, &why)) { fail("resource " + file + ": " + why); continue; }
                 if (!made_here(fp, bytes)) continue;
             }
-            // patch: write a referenced blob's ContentHash at the given offset. Every blob is read and judged before
-            // anything is added: a resource whose blob this game's cook did not make is left out whole.
-            std::vector<std::pair<size_t, std::vector<uint8_t>>> patches;
-            bool blobs_here = true;
-            for (const json& p : e.value("patch", json::array())) {
-                const size_t off = p.value("offset", 0);
-                const std::string bf = p.value("blob", "");
-                fs::path bp;
-                if (!safe_path(base, bf, &bp, &why)) { fail("patch blob " + bf + ": " + why); continue; }
-                std::vector<uint8_t> bb;
-                if (!read(bp, &bb, &why)) { fail("patch blob " + bf + ": " + why); continue; }
-                if (!made_here(bp, bb)) { blobs_here = false; break; }
-                patches.emplace_back(off, std::move(bb));
-            }
-            if (!blobs_here) continue;
-            bool served = true;
-            for (auto& [off, bb] : patches) {
-                HashK h = content_hash_of(bb.data(), bb.size());
-                // refused (the disk container could not take it, kiln.log says why): the resource is not put either, so
-                // nothing names bytes Kiln does not serve
-                if (op_blob_add(owner, bb.data(), bb.size(), nullptr) != KILN_OK) {
-                    fail("patch blob: Kiln could not serve it");
-                    served = false;
-                    break;
-                }
-                // off comes from the mod's manifest, and a negative number there is a huge one here: the room is
-                // asked of the resource's size, never of off + 16 (which wraps, and wrote before the buffer)
-                if (off <= bytes.size() && bytes.size() - off >= 16) std::memcpy(bytes.data() + off, &h, 16);
-                else fail("patch offset past resource end");
-            }
-            if (!served) continue;
+            // patch: write a referenced blob's ContentHash at the given offset (patch_resource): any patch that cannot be
+            // made leaves the resource out whole
+            if (!patch_resource(e.value("patch", json::array()), base, &bytes, read, made_here, fail,
+                                [&](const std::vector<uint8_t>& bb) { return op_blob_add(owner, bb.data(), bb.size(), nullptr) == KILN_OK; }))
+                continue;
             KilnAssetKey k{};
             std::memcpy(k.guid, g, 16);
             k.type = type_hash(e.value("type", "0x0"), &ok);
