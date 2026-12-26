@@ -34,6 +34,7 @@ KilnResult stations_publish(const KilnApi* api, KilnOwner owner);
 bool stations_base_stock(std::vector<KilnEntity>* out);
 // The entity carries keen::ecs::FactoryStation (a production station as kiln.stations reads it).
 bool stations_is_factory(KilnEntity e);
+KilnResult KILN_CALL check_chest(KilnEntity player, KilnEntity chest, uint32_t permissions, uint32_t check_locks, uint32_t* answer);
 
 // kiln.stations.client (client_stations.cpp, since 0.2.0-dev.31.13): one recipe of a world's g38_items::RecipeRegistry
 // (the client world's): its craftingDuration (the i64 at duration_at, unscaled), its output items and every input item

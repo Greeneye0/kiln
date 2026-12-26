@@ -505,6 +505,24 @@ typedef struct KilnItemsCheckedMoveRequest {
     KilnItemsSlotWitness destination;
 } KilnItemsCheckedMoveRequest;
 
+/* Since 1.0: exactly one item, one named destination, CHECKED | CHEST only. An older move refuses the new bit.
+ * The player's full login (the handle and join step behind the player's EntityRef), and the other owner's server
+ * world incarnation stamp (place 4, low 28 session bits, 32-bit incarnation). Never an event's life_serial.
+ * The transaction checks both owners, storage and CanAccessInventories. Interaction locks are a separate read. */
+#define KILN_ITEMS_MOVE_CHEST 0x80u
+#define KILN_ITEMS_HAS_CHEST_MOVE 0x200u
+typedef struct KilnItemsChestWitness {
+    KilnEntity player;
+    uint32_t handle;
+    uint64_t joined_step;
+    uint64_t chest_serial;
+} KilnItemsChestWitness;
+
+typedef struct KilnItemsChestMoveRequest {
+    KilnItemsCheckedMoveRequest checked;
+    KilnItemsChestWitness chest;
+} KilnItemsChestMoveRequest;
+
 /* Moves within one owner (since 0.2.0-dev.32.11; asked for by Flamebound Ledger): a checked move between two slots of
  * one owner's inventories (a player's backpack, a chest), through the game's own slot transfer, the call a player's drag
  * inside an inventory makes (docs/re/items.md section 26). Set KILN_ITEMS_MOVE_WITHIN with KILN_ITEMS_MOVE_CHECKED on a

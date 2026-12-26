@@ -55,6 +55,20 @@ typedef struct KilnItemsInventoryKindsApi {
     KilnResult(KILN_CALL* find)(uint32_t flags, KilnInventoryKindRow* out, uint32_t capacity, uint32_t* out_count);
 } KilnItemsInventoryKindsApi;
 
+/* Since 1.0, appended to v1. Check base.header.size before calling. The caller checks the player's login and
+ * CanAccessInventories. check_chest checks one initialized storage container and, when asked, the interaction lock
+ * (permissions from that player's snapshot). Tick thread. No payment. A failed read gives no answer. */
+enum {
+    KILN_CHEST_ALLOWED = 1,
+    KILN_CHEST_NOT_STORAGE = 2,
+    KILN_CHEST_LOCKED = 3,
+};
+typedef struct KilnItemsChestApi {
+    KilnItemsInventoryKindsApi base;
+    KilnResult(KILN_CALL* check_chest)(KilnEntity player, KilnEntity chest, uint32_t permissions, uint32_t check_locks,
+                                        uint32_t* answer);
+} KilnItemsChestApi;
+
 #ifdef __cplusplus
 }
 #endif
@@ -64,6 +78,7 @@ static_assert(sizeof(KilnInventoryKindRow) == 8, "KilnInventoryKindRow is 8 byte
 static_assert(offsetof(KilnInventoryKindRow, kind) == 4, "kind follows the entity");
 static_assert(offsetof(KilnItemsInventoryKindsApi, find) == 8, "find follows the header");
 static_assert(sizeof(KilnItemsInventoryKindsApi) == 16, "KilnItemsInventoryKindsApi is 16 bytes on x64");
+static_assert(sizeof(KilnItemsChestApi) == 24 && offsetof(KilnItemsChestApi, check_chest) == 16);
 #endif
 
 #endif /* KILN_ITEMS_INVENTORY_KINDS_H */
