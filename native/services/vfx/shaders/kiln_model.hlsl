@@ -148,7 +148,7 @@ void cs_main(uint3 id : SV_DispatchThreadID)
         life = max(kRandomRange(p.rng, kParamF(p.params + KS_LIFE_MIN), kParamF(p.params + KS_LIFE_MAX)), 0.001f);
         float speed = kRandomRange(p.rng, kParamF(p.params + KS_SPEED_MIN), kParamF(p.params + KS_SPEED_MAX)) * play.speed;
         float3 outward;
-        float3 offset = kSpawnOffset(p.params, p.rng, outward) * instScale;
+        float3 offset = kSpawnOffset(p.params, p.rng, outward);
         uint  kind = kParamU(p.params + KS_SPREAD_KIND);
         float3 dir;
         if (kind == KS_SPREAD_OUTWARD) {
@@ -160,8 +160,14 @@ void cs_main(uint3 id : SV_DispatchThreadID)
             float phi  = kRandomRange(p.rng, 0.0f, 6.28318548f);
             dir = float3(sinT * cos(phi), cosT, sinT * sin(phi));
         }
-        position = origin + kQuatRotate(rotation, offset);
+#ifdef KILN_LOCAL_SPACE
+        // Keep the whole path in the attachment's unscaled axes, including acceleration and gravity below.
+        position = offset;
+        velocity = dir * speed;
+#else
+        position = origin + kQuatRotate(rotation, offset * instScale);
         velocity = kQuatRotate(rotation, dir) * speed * instScale;
+#endif
         roll = kRandomRange(p.rng, kParamF(p.params + KS_ROLL_MIN), kParamF(p.params + KS_ROLL_MAX));
         spin = kRandomRange(p.rng, kParamF(p.params + KS_SPIN_MIN), kParamF(p.params + KS_SPIN_MAX));
         orbitRate = orbit ? kRandomRange(p.rng, kParamF(p.params + KMP_ORBIT_RATE_MIN), kParamF(p.params + KMP_ORBIT_RATE_MAX)) : 0.0f;
@@ -193,7 +199,10 @@ void cs_main(uint3 id : SV_DispatchThreadID)
     life = max(life, 0.001f);
     float t = saturate(age / life);
 
-    bool alive = age < life && kFinite(position) && kFinite(velocity) && all(abs(position) < (float)KILN_VFX_MAX_WORLD);
+    bool alive = age < life && kFinite(position) && kFinite(velocity);
+#ifndef KILN_LOCAL_SPACE
+    alive = alive && all(abs(position) < (float)KILN_VFX_MAX_WORLD);
+#endif
 
     uint instFlags = kInstU(p.instance, KI_FLAGS);
     uint model = kParamU(p.params + KMP_MODEL);
@@ -206,8 +215,16 @@ void cs_main(uint3 id : SV_DispatchThreadID)
         if (orbit) {
             float3 axis = kUnitAxis(p.params + KMP_ORBIT_AXIS);
             float3 arm = kQuatRotate(kQuatAxisAngle(axis, orbitAngle), kOrbitStart(axis)) * kParamF(p.params + KMP_ORBIT_RADIUS);
+#ifdef KILN_LOCAL_SPACE
+            world += arm;
+#else
             world += kQuatRotate(rotation, arm) * instScale;
+#endif
         }
+#ifdef KILN_LOCAL_SPACE
+        // Only this draw can be out of the world. The slot can come back, even on a draw-only step.
+        world = origin + kQuatRotate(rotation, world * instScale);
+#endif
         if (size > 0.0f && alpha > 0.0f && kFinite(world) && all(abs(world) < (float)KILN_VFX_MAX_WORLD) && kFinite(orientation.xyz) &&
             kFinite1(orientation.w) && kFinite(color))
             kAppendModel(p, model, world, size, orientation, color, alpha);
