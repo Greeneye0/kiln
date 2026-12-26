@@ -7,3 +7,6 @@ mkdir -p "$out"
 "${CXX:-g++}" -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined \
    -I"$here/../../../core/abi" "$here/mesh_recorder_test.cpp" -o "$out/mesh_recorder_test"
 "$out/mesh_recorder_test"
+"${CXX:-g++}" -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+   "$here/mesh_material_test.cpp" -o "$out/mesh_material_test"
+"$out/mesh_material_test"
