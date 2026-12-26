@@ -920,6 +920,20 @@ void LocalBackend::on_select(const Renderer& r, uint64_t selection, float* fov) 
             ex.aim_rotation[2] = static_cast<float>(aim.z), ex.aim_rotation[3] = static_cast<float>(aim.w);
         }
     }
+    const auto& req = shown->request.req;
+    if ((req.parts & KILN_CAMERA_CLIP) && (ex.wrote || still_live())) {
+        ex.clip[0] = req.near_plane;
+        ex.clip[1] = req.far_plane;
+        if (!r.read(l.sel_near, ex.original_clip, sizeof ex.clip, &fault) ||
+            (std::memcmp(ex.clip, ex.original_clip, sizeof ex.clip) && !r.write(l.sel_near, ex.clip, sizeof ex.clip, &fault))) {
+            write_fault_.store(true, std::memory_order_release);
+            c_faults_.fetch_add(1, std::memory_order_relaxed);
+            frames_->expect(selection, none);
+            last_overridden_ = false;
+            return;
+        }
+        ex.wrote |= Frames::kWroteClip;
+    }
     if (out.fov && (ex.wrote || still_live())) {  // after a pose write the frame is committed to: the lens goes with it
         *fov = static_cast<float>(out.view.fov);  // the original instruction stores it
         c_fov_.fetch_add(1, std::memory_order_relaxed);

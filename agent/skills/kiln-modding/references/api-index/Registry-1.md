@@ -566,3 +566,27 @@ enum: Disabled, Rare, Normal, Often
 ## Registry.FishingBiteAttempts `1.0.0` — How many nibbles occur before the fish commits to biting.
 - `Max { get; set; } -> int` — Maximum bite attempts before a hook.
 - `Min { get; set; } -> int` — Minimum bite attempts before a hook.
+
+## Registry.FishingEntry `1.0.0` — An entry of the fishing registry.
+- `AdvancedMinigame { get; set; } -> bool` — Whether this catch template uses the advanced fishing minigame (read on every cast).
+- `BiteAttempts { get; } -> Registry.FishingBiteAttempts` — How many nibbles occur before the fish commits to biting.
+- `CanSpawnTrash { get; set; } -> bool` — Whether this spawn table can roll trash/treasure catches (restart; null on catch and spot templates).
+- `CatchCountFactor { get; set; } -> double` — Multiplier on how many items the server hands out when a player catches this catch template (1 = game default, 3 =...
+- `DisplayName { get; } -> string` — The name players see for this entry, never null or empty (since 0.2.0-dev.32): a readable display name derived from...
+- `DisplayNameSource { get; } -> DisplayNameSource` — Where `FishingEntry.DisplayName` comes from.
+- `Endurance { get; set; } -> double` — Fish endurance in the minigame for this catch template (read on every cast).
+- `Fights { get; set; } -> int` — Number of fight rounds in the fishing minigame for this catch template (read on every cast).
+- `Fish { get; } -> Registry.RegistryEntryList<Registry.FishingSpawnEntry>` — Fish entries rolled by a spawn table (restart; supports adding, removing and replacing entries).
+- `Id { get; } -> Registry.RegistryId` — The entry's Kiln id (game:\<stable name> or \<mod id>:\<name>).
+- `IsFish { get; } -> bool` — True for fish catch templates, false for boot and treasure catch templates, and null on spots and spawn tables.
+- `Kind { get; } -> Registry.FishingEntryKind` — What kind of fishing entry this is: a catch template (catch), a fishing spot template (spot), or a spawn table (table).
+- `Outbreak { get; } -> Registry.FishingOutbreak` — Duration range of each fish struggle outbreak during the minigame, in seconds.
+- `Power { get; set; } -> double` — Fish pulling power in the minigame for this catch template (read on every cast).
+- `QteWindow { get; set; } -> TimeSpan` — Reaction window for the minigame quick-time prompt, in seconds (read on every cast).
+- `Registry { get; } -> string` — The registry's name.
+- `Shoes { get; } -> Registry.RegistryEntryList<Registry.FishingShoeEntry>` — Boot/shoe entries rolled by a spawn table (restart; supports adding, removing and replacing entries).
+- `SpawnTable { get; set; } -> Registry.RegistryId?` — The fishing spawn table entry used by a fishing spot (read when the float lands; null on catch templates and spawn...
+- `Speed { get; set; } -> double` — Fish movement speed in the minigame for this catch template (read on every cast).
+- `SpotRadius { get; set; } -> double` — Horizontal radius of a fishing spot in metres (read when the float lands; null on catch templates and spawn tables).
+- `TrashChance { get; set; } -> double` — Base percentage for rolling a trash/treasure catch on this spawn table (restart; null on catch and spot templates).
+- `Wait { get; } -> Registry.FishingWait` — How long a catch waits before appearing and biting on each cast, in seconds.

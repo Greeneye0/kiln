@@ -109,6 +109,7 @@ void test_layout() {
     CHECK(l.readable(0x4672a8, 56) && l.readable(0x4672e0, 12) && !l.readable(0x4672e0, 13) && !l.readable(0x4672a0, 8));
     CHECK(l.readable(0x4693b4, 20) && !l.readable(0x4693b4, 21) && !l.readable(0x4693b0, 4));
     CHECK(l.writable(0x4672a8, 52) && !l.writable(0x4672a8, 53) && !l.writable(0x4672dc, 4) && !l.writable(0x4672e8, 4) && !l.writable(0x1d0, 8));
+    CHECK(l.writable(l.sel_near, 8) && !l.writable(l.sel_near, 4) && !l.writable(l.sel_far(), 8) && !l.writable(l.sel_near, 12));
     CHECK(!l.readable(UINT64_MAX - 2, 8) && !l.writable(UINT64_MAX - 2, 8));
     // a set that does not hang together is refused, whatever the reason
     for (const char* moved : {"camera/render.pose_tail", "camera/render.far", "camera/render.proj_fov", "camera/render.pose_block1"}) {

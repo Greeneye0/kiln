@@ -771,8 +771,8 @@ number cannot hold. The receipt is `{"removed": true}`. It takes the providers o
 details lines) and of `Ui.Tooltip` (lines and values). Everything else is refused with nothing changed: another mod's
 registration, a handle no live provider has (disposed already, its mod unloaded), a slot or Gem Forge observer, and a
 native plugin's own registration (dispose those where they were made). A request without `handle` (the key-only
-`LocalUi.Provider(key)` sends none) is refused `gate:range`. Registering a provider stays code. The action stays
-unproven, refused `gate:unproven`, until a game client has shown it.
+`LocalUi.Provider(key)` sends none) is refused `gate:range`. Registering a provider stays code. The action is enabled.
+Removing a provider through the Gate still needs a check in the game.
 
 **Reading the providers back** (API contract, section 5; since 1.0). `Ui.Values.Providers` lists every provider that
 replaces what the game draws now: the bars (`ItemBar`, `InstanceItemBar`, `SlotBar`, `HeldBar`), the HUD pairs (`Hud`)

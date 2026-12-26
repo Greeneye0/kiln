@@ -116,6 +116,25 @@ the merge shows the move: a look, nothing else), and the villager's own states a
 with a villager combat mod for his own worlds can still join other servers. Any change to the merge changes the hash: with
 the harvest swing, a 0.2.0-dev.33.2 side and a 0.2.0-dev.33.3 side that both have combat bodies refuse each other.
 
+### Playing across versions
+
+Since 1.0, Kiln appends the player's grounded ranged state to Main. The additive ranged layer and the
+upper-body override sit over the villager's existing movement. They can play a shot while he stands or walks.
+
+With the same files and mods, the following applies to both hosted worlds and dedicated servers.
+The 33.x rows describe 0.2.0-dev.33.33 through 33.36.
+
+| Server | Client | What the client sees |
+|---|---|---|
+| 1.0 | 1.0 | Ranged poses, the game's projectiles and the tool swings |
+| 1.0 | 33.x | The game can still show the projectile and the old tool states. For an unknown ranged input the old graph keeps its existing pose. |
+| 33.x | 1.0 | The client can show the new poses when the server sends their inputs. Targeting and swing triggers follow the old server's rules. |
+| 33.x | 33.x | The old poses and trigger rules on both sides |
+
+Kiln builds the older graph hash from the same game files and mods. The old handshake key carries that hash
+when available, and a second key carries the full hash. Two new sides compare both. A different mod graph
+or a missing state still fails the check. See [how the client handles an unknown input](../../re/villager-ranged.md#8-targeting-and-poses-in-10).
+
 ### The harvest swing
 
 `Abilities.HarvestSequenceOf` answers one swing per tool kind, the same at every tier: `Mine_Chop_Tree_Interaction1` for the 8
@@ -130,16 +149,14 @@ state is merged:
 
 `MineOre` picks by the moving bool (`0x0D5E0B74`): standing, the full-body ore swing (`SM_Mining/Mine`); moving, the tools'
 lower-body walk. The player's upper-body ore swing for a moving player (`SM_UpperBodyOverride/MineOre_Overlay`, a root
-machine of his graph) is not merged.
+machine of his graph) is included since 1.0.
 
-**On a villager** (lab 12-14, server 27235125, `mods/tests/villager-harvest-probe`, reading his `ServerAnimationGraphInput`
-every step): `Mine_Chop_Tree_Interaction3` takes his state input to `Mine_Wood_Loop`, then `Mine_Wood_End`, and the served
-graph enters both; when the sequence ends (1.8 s) his state input is `Idle` again and `Main`'s own Idle entry takes him out
-(`SM_Mine_FullBody` has no transition of its own: it is left only on another entry id). `Mine_Chop_Tree_Interaction1`, the
-axe's `HarvestSequenceOf` answer, requires the actor state `Grounded`, which the game did not set on him (standing, idle or
-on Hold): it does not start (`PlaySequence` returns `true`); with `Grounded` written on him it runs and reaches the same two
-states. The pickaxe swing runs (0.9 s) and his state input stays `Idle`, also with `Mining` written on him: the game does not
-write `MineOre` for a villager, so the merged `MineOre` is never reached.
+**On a villager**: `Mine_Chop_Tree_Interaction3` takes his state input to `Mine_Wood_Loop`, then `Mine_Wood_End`, and the served
+graph enters both; when the sequence ends his state input returns to `Idle`. Since 1.0, `PlaySequence` / `TryPlaySequence`
+also handles the tool swings returned directly by `Abilities.HarvestSequenceOf`: for `Mine_Chop_Tree_Interaction1` (and
+`Interaction2`), Kiln temporarily grants `Grounded` to the villager. For
+`Mine_Terraforming_Ore_Interaction_StoneMining`, Kiln holds animation state `MineOre` (`0x6390DE69`, with retrigger) via
+`kiln.creatures` for the duration of the swing and releases it when the swing finishes, drops, or is replaced.
 
 Only `Mine`: the machine's other states (`Sleep`, `Sit` and the rest) are entered on ids the villager's own states already
 compare, which the merge refuses. Not merged either: `Mine_Chop_Tree_Interaction2` (a `SM_Main` state of its own) and the

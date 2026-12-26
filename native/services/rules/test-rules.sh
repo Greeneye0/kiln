@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Host checks of rule publication, ABI compatibility, Shroud floors, client ray guards and the flight (its look and ranged
+# Host checks of rule publication, ABI compatibility, Shroud floors and the Shroud hook, client ray guards and the flight (its look and ranged
 # weapon since 0.2.0-dev.32.37), NoClip, creative,
 # glider-steering, the glider's turn factor and held dive, NoGlider and fall-speed, jumps in the air, updrafts per flight, build-cursor and local-viewer HUD distance hooks, the landing read (0.2.0-dev.32.17), tool tuning, and the altar count's stages.
 set -euo pipefail
@@ -19,6 +19,13 @@ grep -q "void hk_damage_after" "$out/rules_terrain_damage.inc"
 "$cxx" -std=c++20 -O2 -Wall -Wextra -Wno-unused-function -pthread -I"$here/tests/stubs" -I"$here/../../core/abi" -I"$here/../../core/src" \
     -I"$out" -o "$out/tuning_hook_test" "$here/tuning_hook_test.cpp" "$out/game_functions_core.o"
 "$out/tuning_hook_test"
+# rules.cpp's Shroud hook (Windows-only part): whose rules it takes (local_player and glide_rules), then the hook itself
+awk '/^uint32_t local_player\(\) \{/{on=1} /^struct GlidePre \{/{on=0} /^\/\/ =+ Shroud =+$/{on=1} /^\/\/ =+ cursor =+$/{on=0} on' \
+    "$here/rules.cpp" > "$out/rules_shroud.inc"
+grep -q "bool glide_rules" "$out/rules_shroud.inc" && grep -q "void hk_shroud" "$out/rules_shroud.inc"
+"$cxx" -std=c++20 -O2 -Wall -Wextra -Wno-unused-function -pthread -I"$here/tests/stubs" -I"$here/../../core/abi" -I"$here/../../core/src" \
+    -I"$out" -o "$out/shroud_hook_test" "$here/shroud_hook_test.cpp" "$out/game_functions_core.o"
+"$out/shroud_hook_test"
 "$cxx" -std=c++20 -O2 -Wall -Wextra -o "$out/creative_math_test" "$here/creative_math_test.cpp"
 "$out/creative_math_test"
 "$cxx" -std=c++20 -O2 -Wall -Wextra -o "$out/flight_math_test" "$here/flight_math_test.cpp"

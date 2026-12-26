@@ -80,7 +80,7 @@ public sealed class NoGliderFallSpeedTests
     [Fact]
     public void TheNativePartAppendsTheFallSpeedAndTheFlag()
     {
-        Assert.Equal(136, Marshal.SizeOf<RulesNative.Player>());  // 0.2.0-dev.33.23 appended the flight's vertical speeds, 1.0 the air jumps and updrafts
+        Assert.Equal(140, Marshal.SizeOf<RulesNative.Player>());  // 0.2.0-dev.33.23 appended the flight's vertical speeds, 1.0 the air jumps, updrafts and glide turn back
         Assert.Equal(68, (int)Marshal.OffsetOf<RulesNative.Player>(nameof(RulesNative.Player.FallSpeed)));
         Assert.Equal(0x100000u, RulesNative.NoGlider);
         Assert.Equal((0x400000u, 0x800000u), (RulesNative.HookNoGlider, RulesNative.HookFallSpeed));
@@ -88,7 +88,7 @@ public sealed class NoGliderFallSpeedTests
         Assert.Equal(RulesNative.NoGlider, part.Flags);
         Assert.Equal(0.5f, part.FallSpeed);
         var n = RulesNative.Of(part);
-        Assert.Equal((136u, 0.5f, RulesNative.NoGlider), (n.Size, n.FallSpeed, n.Flags));
+        Assert.Equal((140u, 0.5f, RulesNative.NoGlider), (n.Size, n.FallSpeed, n.Flags));
         Assert.Equal(1f, RulesNative.Of(RulesNativePart.Default).FallSpeed);  // the default struct falls at the game's speed
         Assert.Contains("fall speed x0.5", part.ToString());
     }

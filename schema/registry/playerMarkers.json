@@ -139,8 +139,7 @@
         "refused": "int",
         "delivery": "string"
       },
-      "state": "unproven",
-      "reason": "a Gate request sends the marker through kiln.markers send as Markers.Send does (host tests); not yet proven on a server with a Kiln client"
+      "state": "proven"
     },
     "unsend": {
       "doc": "Takes a sent marker of the calling mod back by its key.",

@@ -269,6 +269,63 @@ struct FakeDaytime {
     }
 };
 
+void local_clock_tests() {
+    LocalClock local;
+    KilnTimeClientState s{};
+    s.hours = 6;
+    s.day_start_hours = 6;
+    s.night_start_hours = 22;
+    s.day_length_s = 160;
+    s.night_length_s = 40;
+    int writes = 0;
+    int64_t game = 1000000000000LL, sync = 10;
+    const auto step = [&] {
+        local.step(100, sync, game, s, 0.05, [&](int64_t to) { game = to; ++writes; return true; });
+    };
+    step();
+    check(writes == 0 && !local.wanted(), "local clock: no writes without a request");
+    KilnHandle a = 0, b = 0, later = 0;
+    check(local.take(1001, NAN, &a) == KILN_ERR_INVALID_ARGUMENT &&
+          local.take(1001, 24, &a) == KILN_ERR_INVALID_ARGUMENT, "local clock: hours are finite and below 24");
+    check(local.take(1001, 12, &a) == KILN_OK && a, "local clock: noon hold");
+    step();
+    check(game == 1060000000000LL && writes == 1, "local clock: noon maps to 60 seconds into the day");
+    s.hours = 12;
+    step();
+    auto view = local.view(s);
+    check(view.shown_hours == 12 && view.true_hours == 6 && view.holder == 1001, "local clock: shown versus true");
+    ++sync;
+    game = 1200000000000LL;
+    step();
+    check(game == 1260000000000LL, "local clock: apply the shift to a fresh sync before the display recomputes");
+    check(local.take(1002, 0, &b) == KILN_OK, "local clock: second owner");
+    step();
+    check(game == 1370000000000LL, "local clock: midnight, unequal lengths");
+    s.hours = 0;
+    local.retire(1002);
+    step();
+    check(game == 1260000000000LL, "local clock: retiring the newest reveals the earlier hour");
+    s.hours = 12;
+    check(local.take(1001, 12, &later) == KILN_OK && later != a &&
+          local.drop(1001, a) == KILN_ERR_NOT_FOUND && local.drop(1002, later) == KILN_ERR_NOT_FOUND,
+          "local clock: old or foreign lease cannot release its replacement");
+    check(local.drop(1001, later) == KILN_OK, "local clock: release");
+    step();
+    check(game > 1260000000000LL && game < 1262000000000LL && local.view(s).catching_up,
+          "local clock: advance toward the next day's true time without jumping back");
+    for (int i = 0; i < 200 && local.wanted(); ++i) step();
+    check(!local.wanted() && game == 1200000000000LL, "local clock: restores latest sync exactly at wrap");
+    local.take(1003, 0, &a);
+    step();
+    check(local.close(100, sync, game, [&](int64_t to) { game = to; return true; }) && game == 1200000000000LL &&
+          !local.wanted(), "local clock: world stop restores and drops leases");
+    local.take(1004, 12, &a);
+    step();
+    game = 555;
+    local.close(100, sync + 1, game, [&](int64_t to) { game = to; return true; });
+    check(game == 555 && !local.wanted(), "local clock: never clobber a later sync");
+}
+
 void client_clock_tests() {
     static_assert(offsetof(KilnTimeApi, client_get) == offsetof(KilnTimeApi, set_time_scale_by) + sizeof(void*),
                   "v4 appends client_get after set_time_scale_by");
@@ -389,7 +446,7 @@ void owner_hold_tests() {
                   offsetof(KilnTimeApi, weather_change_owner) == offsetof(KilnTimeApi, weather_holder) + sizeof(void*) &&
                   offsetof(KilnTimeApi, reset_weather_by) == offsetof(KilnTimeApi, weather_change_owner) + sizeof(void*),
                   "v5 appends the owner functions after client_get");
-    static_assert(KILN_TIME_VERSION == 6u, "v5 is the holds with an owner, v6 the client's weather");
+    static_assert(KILN_TIME_VERSION == 7u, "v5 is the holds with an owner, v6 the client weather, v7 local time");
     constexpr KilnOwner A = 11, B = 22, C = 33, D = 44;
     reset_scale_state();
     float applied = -99;
@@ -510,7 +567,8 @@ void owner_hold_tests() {
 void client_weather_tests() {
     static_assert(offsetof(KilnTimeApi, client_weather) == offsetof(KilnTimeApi, reset_weather_by) + sizeof(void*),
                   "v6 appends client_weather after v5's last member");
-    static_assert(sizeof(KilnTimeApi) == offsetof(KilnTimeApi, client_weather) + sizeof(void*), "client_weather is last");
+    static_assert(offsetof(KilnTimeApi, set_local) == offsetof(KilnTimeApi, client_weather) + sizeof(void*));
+    static_assert(sizeof(KilnTimeApi) == offsetof(KilnTimeApi, get_local) + sizeof(void*) && sizeof(KilnTimeLocalState) == 48);
     static_assert(sizeof(KilnTimeClientWeather) == 124, "the record Kiln.Time mirrors");
     ClientWeatherCopy w;
     KilnTimeClientWeather out{};
@@ -581,6 +639,7 @@ void client_weather_tests() {
 }
 
 int main() {
+    local_clock_tests();
     // An old caller's prefix has exactly the old layout; the added pointers never change get/set/weather offsets.
     struct OldApi { KilnServiceHeader header; decltype(KilnTimeApi::get) get;
         decltype(KilnTimeApi::set_time_of_day) set; decltype(KilnTimeApi::reset_weather) weather; };

@@ -394,7 +394,7 @@ def validate(types, pristine, player, merged, copies, kiln, main_id, changed_par
         raise MergeOff(str(e)) from None
 
 
-def _validate(types, pristine, player, merged, copies, kiln, main_id, changed_parents, walk_sel_id, run_sel_id, run_gt_idx):
+def _links(types, merged):
     nodes = [n["value"] for n in merged["nodeDefinitions"]]
     pos = {}
     for i, v in enumerate(nodes):
@@ -436,6 +436,11 @@ def _validate(types, pristine, player, merged, copies, kiln, main_id, changed_pa
             raise MergeOff(f"machine {v['debugName']}: {n} global transitions, the game holds {MAX_GLOBAL}")
         if any(e["toState"]["value"] == 0 for e in v["globalTransitions"][:n]) or any(e != blank for e in v["globalTransitions"][n:]):
             raise MergeOff(f"machine {v['debugName']}: numGlobalTransitions {n} does not match its entries")
+    return nodes
+
+
+def _validate(types, pristine, player, merged, copies, kiln, main_id, changed_parents, walk_sel_id, run_sel_id, run_gt_idx):
+    nodes = _links(types, merged)
     # the villager's nodes: all there, in order, equal except Walk/Run's SelectPoseByBool (inputA/inputB) and Main (states/globalTransitions)
     before = pristine["nodeDefinitions"]
     added = copies | kiln
@@ -526,6 +531,102 @@ def _finish(report, graph, reason=None, raw=None, out=None):
     return (out if graph == "merged" else None), report
 
 
+# Ranged overlays are driven by SetAnimationOverlayEvent even when Main is still in Idle.
+# Use the player's two blend modes (including the wand's upper-body mask) over the finished
+# villager pose. This separate pass can also extend a graph with the 33.x merge already in it.
+def _ranged(types, value, gp, report):
+    places = gp.states_named("Ranged_FullBody", "SM_GroundedLocomotion")
+    layers = ("SM_Ranged_Attack_Additive", "SM_UpperBodyOverride")
+    if not places and not any(m["debugName"] in layers for m in gp.machines):
+        return  # older player graph with no ranged states
+    gv = PG.Graph(value)
+    state, parent = _one(places, "the player's grounded ranged state")
+    sid = state["id"]["value"]
+    entry = _one([gt for gt in parent["globalTransitions"][:parent["numGlobalTransitions"]] if gt["toState"] == state["id"]],
+                 "the player's grounded ranged transition")
+    cond = entry["conditionNode"]["value"]
+    keys = list(dict.fromkeys(_entry_ids(gp, gp.by_id.get(cond), "the player's grounded ranged state")))
+    machines = [_one([m for m in gp.machines if m["debugName"] == name], f"the player's machine {name}") for name in layers]
+    roots = [m["id"]["value"] for m in machines]
+    if any(m["parentStateMachineStateId"]["value"] for m in machines):
+        raise MergeOff("the player's ranged layers are not root machines")
+    reached = _closure(gp, [sid, cond] + roots)
+    # The moving pickaxe overlay uses the pose already copied with the full-body Mine.
+    # Share that cache only if every node still means exactly the same thing.
+    for mid in roots:
+        for x in _closure(gp, [mid]):
+            v = gp.by_id[x]
+            if v["type"] == "SaveCachedPose" and v.get("debugName") == "Mining" and x in gv.by_id:
+                shared = _closure(gp, [x])
+                if any(gv.by_id.get(y) != gp.by_id[y] for y in shared):
+                    raise MergeOff("the villager's mining pose differs from the player's")
+                reached -= shared
+    # Give ranged its own entry in Main. Appending it to the combat machine
+    # would shift mod poses next to Block or Hit compared with their 33.x indices.
+    combat = gv.by_id[gv.by_id[node_id("wrapper")]["parentStateMachineId"]["value"]]
+    root = gv.by_id[value["rootNode"]["value"]]
+    if root["type"] != "PoseResult":
+        raise MergeOff("the villager's root is not a pose")
+    a, b = node_id("ranged"), node_id("upper")
+    report["states"].append("SM_GroundedLocomotion/Ranged_FullBody")
+    report["entryIds"] += len(keys)
+    report["copies"] += len(reached)
+    if a in gv.ids or b in gv.ids:
+        if not (root["input"]["value"] == b and b in gv.by_id and a in gv.by_id and
+                gv.by_id[b].get("base") == {"value": a} and gv.by_id[b].get("layer") == machines[1]["id"] and
+                gv.by_id[a].get("layer") == machines[0]["id"] and entry in combat["globalTransitions"][:combat["numGlobalTransitions"]] and
+                state["id"] in combat["states"] and reached <= gv.by_id.keys()):
+            raise MergeOff("the villager's ranged states are incomplete")
+        _links(types, value)
+        return
+    if (reached & gv.ids) or a in reached or b in reached or gv.compared.intersection(keys):
+        raise MergeOff("the villager's graph already uses a ranged node or state id")
+    n = combat["numGlobalTransitions"]
+    if n >= MAX_GLOBAL:
+        raise MergeOff("the villager's Main has no room for a ranged transition")
+    combat["states"].append({"value": sid})
+    combat["globalTransitions"][n] = copy.deepcopy(entry)
+    combat["numGlobalTransitions"] += 1
+    block = [copy.deepcopy(w) for w in gp.wrapped if w["value"]["id"]["value"] in reached]
+    for w in block:
+        if w["value"]["id"]["value"] == sid:
+            w["value"]["parentStateMachineId"] = combat["id"]
+    # The ordinary villager lean uses Additive/LocalSpace. For the override use the
+    # player's actual layer over the UpperBodyOverride container, with its bone mask.
+    lean = gv.by_id[root["input"]["value"]]
+    if lean["type"] != "LayerBlend" or lean["blendOptions"]["blendMode"] != "Additive":
+        raise MergeOff("the villager's lean is not an additive layer")
+    upper = _one([v for v in gp.nodes if v["type"] == "LayerBlend" and
+                  gp.by_id.get(v["layer"]["value"], {}).get("debugName") == "UpperBodyOverride" and
+                  v["blendOptions"]["blendMode"] == "Override"], "the player's upper-body layer")
+    pair = [PG._copy_of("LayerBlend", lean, id={"value": a}, base=lean["id"], layer=machines[0]["id"]),
+            PG._copy_of("LayerBlend", upper, id={"value": b}, base={"value": a}, layer=machines[1]["id"])]
+    root["input"] = {"value": b}
+    nodes = []
+    for w in gv.wrapped:
+        if w["value"] is combat:
+            nodes += block
+        if w["value"] is root:
+            nodes += pair
+        nodes.append(w)
+    value["nodeDefinitions"] = nodes
+    used = value["usedInputIds"]
+    new = [{"value": x} for x in used_rule([w["value"] for w in nodes])]
+    report["usedInputIds"] += len(new) - len(used["parameterIds"])
+    used["parameterIds"] = new
+    for link in gp.value["syncNodes"]:
+        x, y = link["node1"]["value"], link["node2"]["value"]
+        if x in reached or y in reached:
+            if x in reached and y in reached:
+                value["syncNodes"].append(copy.deepcopy(link))
+                report["syncNodes"]["added"] += 1
+            else:
+                report["syncNodes"]["dropped"] += 1
+    report["nodesAdded"] += len(block) + len(pair)
+    report.pop("already", None)
+    _links(types, value)
+
+
 def merge(villager_raw, player_raw, types):
     """`villager_raw`, `player_raw`: the game's two graphs as bytes (None: not there). -> (merged villager graph or None, report)."""
     report = _new_report()
@@ -549,13 +650,13 @@ def merge(villager_raw, player_raw, types):
             gv, gp = PG.Graph(value), PG.Graph(player)
         except PG.MergeOff as e:
             raise MergeOff(str(e)) from None
-        if _already(gv, gp, types, report):
-            return _finish(report, "merged", raw=villager_raw, out=villager_raw)
-        _check_villager_used(gv)
-        main, picked, overlay, layer, loco = _find(gv, gp, types)
-        out = _build(gv, gp, types, main, picked, overlay, layer, loco, report)
-        copies, kiln, changed, walk_sel_id, run_sel_id, run_gt_idx = out
-        validate(types, pristine, player, value, copies, kiln, main["id"]["value"], changed, walk_sel_id, run_sel_id, run_gt_idx)
+        if not _already(gv, gp, types, report):
+            _check_villager_used(gv)
+            main, picked, overlay, layer, loco = _find(gv, gp, types)
+            out = _build(gv, gp, types, main, picked, overlay, layer, loco, report)
+            copies, kiln, changed, walk_sel_id, run_sel_id, run_gt_idx = out
+            validate(types, pristine, player, value, copies, kiln, main["id"]["value"], changed, walk_sel_id, run_sel_id, run_gt_idx)
+        _ranged(types, value, gp, report)
         merged = enc.encode(GRAPH_TYPE, value)
         back = dec.decode(GRAPH_TYPE, merged)
         if back != value or enc.encode(GRAPH_TYPE, back) != merged:

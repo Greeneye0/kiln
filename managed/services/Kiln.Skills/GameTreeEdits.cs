@@ -93,6 +93,12 @@ public sealed class GameNodeEdit
     public Guid? Icon { get; set; }
     /// <summary>A PNG for its icon (absolute, or relative to the kiln folder; a data file's: to the mod folder).</summary>
     public string? IconFile { get; set; }
+    /// <summary>UiTexture GUID before learning this node. Without a separate picture, <see cref="Icon"/> or
+    /// <see cref="IconFile"/> supplies both states. Since 1.0.</summary>
+    public Guid? IconInactive { get; set; }
+    /// <summary>PNG before learning this node, with the same path rules as <see cref="IconFile"/>.
+    /// If the cache cannot serve it, the original unlearned picture is used. Since 1.0.</summary>
+    public string? IconInactiveFile { get; set; }
     /// <summary>The Ability_* item the node unlocks; <see cref="Guid.Empty"/>: none.</summary>
     public Guid? UnlocksAbility { get; set; }
     /// <summary>The node's links in the game's tree become exactly these (each one linked to this node); an empty list cuts them
@@ -157,6 +163,8 @@ public sealed class GameNodeEdit
         if (Texts is { Count: > 0 }) j["texts"] = GameNodeDefinition.TextsJson(Texts);
         if (Icon is { } ic) j["icon"] = ic.ToString();
         if (IconFile is not null) j["iconFile"] = IconFile;
+        if (IconInactive is { } inactive) j["iconInactive"] = inactive.ToString();
+        if (IconInactiveFile is not null) j["iconInactiveFile"] = IconInactiveFile;
         if (UnlocksAbility is { } ab) j["unlocksAbility"] = ab == Guid.Empty ? null : ab.ToString();
         if (Links is not null) j["links"] = Refs(Links);
         if (AddLinks is { Count: > 0 }) j["addLinks"] = Refs(AddLinks);

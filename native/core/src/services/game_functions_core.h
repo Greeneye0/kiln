@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "../gate_functions_schema.g.h"
+#include "game_functions_use_log.h"
 #include "services/kiln_gate_functions.h"
 #include "services/kiln_hooks.h"
 
@@ -154,8 +155,7 @@ struct GameFunctionsEnv {
     // Called once per fault, after the subscriptions were removed, outside every lock, on the faulting thread (so a
     // host can still read the fault code its guarded_invoke_* recorded).
     void (*report_fault)(void* ctx, const GameFunctionFault& fault) = nullptr;
-    // Called once per (mod owner name, function) on a mod's first call, subscribe, or tap of a non-ADVANCED entry,
-    // outside every lock. Optional.
+    // Called outside every lock for the first eight distinct non-ADVANCED functions per loaded mod.
     void (*report_non_advanced_use)(void* ctx, KilnOwner owner, std::string_view owner_name,
                                     std::string_view func_id, uint32_t stability) = nullptr;
     // Checks whether `owner` was created by the managed host (reg::owner_managed_host). Required to admit dynamic entries.
@@ -255,7 +255,8 @@ public:
     // ---- host helpers ----
     std::string resolve_address_string(uintptr_t addr);
     std::string resolve_symbol_label(std::string_view symbol);
-    std::string report_json_string();
+    // File writes also take the pending summaries. Queries leave them for the next write.
+    std::string report_json_string(std::vector<game_functions::NonAdvancedUseSummary>* summaries = nullptr);
 
     // Direct dispatch entry points (used by physical trampolines and offline tests).
     KilnResult dispatch_entry(uint32_t func_idx, KilnCallFrame* frame, uintptr_t caller);

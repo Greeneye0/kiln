@@ -131,6 +131,10 @@ bool gd_value_slot(uint32_t, const Entry&, const std::string&, GdValueSlot*, std
 bool gd_shown_config(uint32_t, const Entry&, const std::string&, std::string*, std::string* why) { return *why = "none here", false; }
 bool gd_list_size(uint32_t, const Entry&, const std::string&, uint32_t*, std::string* why) { return *why = "none here", false; }
 bool gd_event_slots(uint32_t, const Entry&, const std::string&, std::vector<GdValueSlot>*, std::string* why) { return *why = "none here", false; }
+bool gd_variant_slots(uint32_t, const Entry&, const std::string&, const std::string&,
+                      const std::vector<std::string>&, std::vector<std::vector<GdValueSlot>>*, std::string* why) {
+    return *why = "none here", false;
+}
 void gd_section_written() {}
 bool read_recipe_stacks(const Entry&, uint32_t, std::vector<KilnContentStack>*) { return false; }
 bool nc_is_new(uint32_t, uint32_t) { return false; }
@@ -196,9 +200,15 @@ const FogLiveHooks kFake = {&f_refusal, &f_check, &f_publish, [] { return g_upda
     }};
 
 std::shared_ptr<registry::map::RegMap> g_regmap;
-const char* const kFields[] = {"decorative.density", "decorative.extinction", "dangerous.density", "dangerous.extinction", "deadly.density",
-                               "deadly.extinction", "cloud.density", "cloud.extinction", "trees.density", "trees.extinction", "weather.rain",
-                               "weather.snow", "weather.blizzard", "barrier.dangerous", "barrier.deadly", "height.density", "height.extinction"};
+const char* const kFields[] = {
+    "decorative.density", "decorative.extinction", "dangerous.density", "dangerous.extinction", "deadly.density",
+    "deadly.extinction", "cloud.density", "cloud.extinction", "trees.density", "trees.extinction", "weather.rain",
+    "weather.snow", "weather.blizzard", "barrier.dangerous", "barrier.deadly", "height.density", "height.extinction",
+    "decorative.noiseBlend", "dangerous.noiseBlend", "deadly.noiseBlend", "cloud.noiseBlend", "trees.noiseBlend",
+    "cameraFade.slope", "cameraFade.offset", "cameraFade.power",
+    "noise.detail.scaleX", "noise.detail.scaleY", "noise.detail.scaleZ", "noise.detail.morphSpeed",
+    "noise.cloud.tiling", "noise.cloud.windScale", "noise.barrier.scale", "noise.barrier.morphSpeed",
+};
 
 // The start: game:fog's base (every field 1.0 but the height pair), an optional GameStart edit, installed; then a world.
 const std::thread::id tick = std::this_thread::get_id();
@@ -405,15 +415,23 @@ void world_load() {
         auto boot = gamestart("packmod", f, 0.2);
         std::vector<registry::Refusal> refused;
         registry::refuse_unmapped_edits(*g_regmap, registry_schema(), &boot.batches[0], &refused);
-        const bool height = std::string(f).starts_with("height.");
+        const bool height = std::string_view(f).starts_with("height.");
         check(fog_height_readable(f) == height, std::string("only the live height pair is live-height-readable ") + f);
         check(refused.empty() && boot.batches[0].edits.size() == 1, std::string("boot ") + f);
     }
-    auto r = change({{"height.density", R"({"mul":3})"}, {"trees.density", "0.4"}}, nullptr, nullptr, KILN_REGISTRY_LIVE_WORLD_LOAD);
-    check(r.outcome == RegistryLiveOutcome::PendingResource && r.accepted == 2 && is(last("trees.density"), 0.4, 1), "WorldLoad pending");
+    auto r = change({{"height.density", R"({"mul":3})"}, {"trees.density", "0.4"},
+                     {"cameraFade.slope", R"({"mul":0.5})"}, {"cameraFade.offset", R"({"mul":0.5})"},
+                     {"noise.detail.scaleX", R"({"mul":2})"}, {"decorative.noiseBlend", "0.25"}},
+                    nullptr, nullptr, KILN_REGISTRY_LIVE_WORLD_LOAD);
+    check(r.outcome == RegistryLiveOutcome::PendingResource && r.accepted == 6 &&
+          is(last("trees.density"), 0.4, 1) && is(last("cameraFade.slope"), 0.5, 1) &&
+          is(last("cameraFade.offset"), 0.5, 1) && is(last("noise.detail.scaleX"), 2.0, 1) &&
+          is(last("decorative.noiseBlend"), 0.25, 1), "WorldLoad pending");
     std::string v;
     check(registry_live_read("fog", "game:fog", "height.density", &v) == KILN_OK && std::stod(v) == 1.5, "live height composition readable");
     check(registry_live_read("fog", "game:fog", "height.density", &v, "change") == KILN_OK && std::stod(v) == 0.5, "reauthor excludes own height");
+    check(registry_live_read("fog", "game:fog", "cameraFade.slope", &v) == KILN_OK && std::stod(v) == 0.5, "live cameraFade.slope readable");
+    check(registry_live_read("fog", "game:fog", "cameraFade.slope", &v, "change") == KILN_OK && std::stod(v) == 1.0, "reauthor excludes own cameraFade.slope");
     g_off["height.density"] = "unqualified";
     check(!fog_height_readable("height.density"), "unqualified height is not live-height-readable");
     check(registry_live_read("fog", "game:fog", "height.density", &v) == KILN_OK && std::stod(v) == 1.5,

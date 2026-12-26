@@ -419,6 +419,7 @@ public static unsafe class Camera
         if ((r.Parts & CameraNative.PartPath) != 0) parts.Add("camera path");
         if ((r.Parts & CameraNative.PartProfile) != 0) parts.Add("follow camera");
         if ((r.Parts & CameraNative.PartLens) != 0) parts.Add("lens");
+        if ((r.Parts & CameraNative.PartClip) != 0) parts.Add("clip");
         if ((r.Parts & CameraNative.PartShake) != 0) parts.Add("shake");
         return parts.Count == 0 ? "camera" : string.Join(", ", parts);
     }

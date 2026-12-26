@@ -6,7 +6,7 @@
   "version": "1.0.0",
   "stability": "stable",
   "side": "client",
-  "doc": "Client-authored fog settings control density and extinction on this client. They are never sent to a server or compared when a player joins. The Shroud's location, danger and timer stay unchanged. GameStart edits take effect after a restart. On qualified clients, WorldLoad and live edits return PendingResource while they wait for the next fog update. Height fields require live fog because the game recalculates them every frame. Not checked in a real game yet. Since 0.2.0-dev.32.2.",
+  "doc": "Client-authored fog settings control density and extinction on this client. They are never sent to a server or compared when a player joins. The Shroud's location, danger and timer stay unchanged. At GameStart, camera fade and noise go to the renderer when the world opens. Other startup edits require a restart. On qualified clients, WorldLoad and live edits return PendingResource while they wait for the next fog update. Height fields require live fog because the game recalculates them every frame. Not checked in a real game yet. Since 0.2.0-dev.32.2.",
   "ids": {
     "game": "game:fog",
     "mod": "(none: one entry)",
@@ -37,6 +37,15 @@
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,
           "ops": "number"
+        },
+        "noiseBlend": {
+          "type": "float",
+          "applies": "now",
+          "joinedClient": "localOnly",
+          "doc": "How strongly the detail noise modulates decorative fog (0.5 on this build). Requires live fog on qualified clients. Since 1.0.",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number"
         }
       }
     },
@@ -60,6 +69,15 @@
           "applies": "restart",
           "joinedClient": "localOnly",
           "doc": "How much light it takes away per metre: how thick it looks (0.35 on this build). Since 0.2.0-dev.32.2.",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number"
+        },
+        "noiseBlend": {
+          "type": "float",
+          "applies": "now",
+          "joinedClient": "localOnly",
+          "doc": "How strongly the detail noise modulates dangerous Shroud fog (0 on this build). Requires live fog on qualified clients. Since 1.0.",
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,
           "ops": "number"
@@ -89,6 +107,15 @@
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,
           "ops": "number"
+        },
+        "noiseBlend": {
+          "type": "float",
+          "applies": "now",
+          "joinedClient": "localOnly",
+          "doc": "How strongly the detail noise modulates deadly Shroud fog (0 on this build). Requires live fog on qualified clients. Since 1.0.",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number"
         }
       }
     },
@@ -115,6 +142,15 @@
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,
           "ops": "number"
+        },
+        "noiseBlend": {
+          "type": "float",
+          "applies": "now",
+          "joinedClient": "localOnly",
+          "doc": "How strongly the detail noise modulates cloud fog (1 on this build). Requires live fog on qualified clients. Since 1.0.",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number"
         }
       }
     },
@@ -138,6 +174,15 @@
           "applies": "restart",
           "joinedClient": "localOnly",
           "doc": "How much light it takes away per metre: how thick it looks (0.015 on this build). Since 0.2.0-dev.32.2.",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number"
+        },
+        "noiseBlend": {
+          "type": "float",
+          "applies": "now",
+          "joinedClient": "localOnly",
+          "doc": "How strongly the detail noise modulates fog around trees (0 on this build). Requires live fog on qualified clients. Since 1.0.",
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,
           "ops": "number"
@@ -228,6 +273,150 @@
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,
           "ops": "number"
+        }
+      }
+    },
+    "cameraFade": {
+      "type": "struct",
+      "applies": "now",
+      "joinedClient": "localOnly",
+      "doc": "Camera fade-out of the volumetric fog ray march: density factor = saturate(distance * slope + offset) ^ power. Scaling both slope and offset by the same share thins the Shroud fog evenly (0 = clear, 1 = game default). Requires live fog on qualified clients; the game's own values stay readable and are restored when the edit ends. Since 1.0.",
+      "fields": {
+        "slope": {
+          "type": "float",
+          "applies": "now",
+          "joinedClient": "localOnly",
+          "formula": "fog.cameraFadeSlope",
+          "doc": "Distance slope of camera fade-out in the fog shader (about 0.002655 on this build), derived from the fog resource's fade-out scale, end distance and exponent. Scale together with offset by the same factor to thin fog evenly. Since 1.0.",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number"
+        },
+        "offset": {
+          "type": "float",
+          "applies": "now",
+          "joinedClient": "localOnly",
+          "formula": "fog.cameraFadeOffset",
+          "doc": "Near-camera offset of camera fade-out in the fog shader (about 0.05 on this build), derived from the fog resource's fade-out scale. Scale together with slope by the same factor to thin fog evenly. Since 1.0.",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number"
+        },
+        "power": {
+          "type": "float",
+          "applies": "now",
+          "joinedClient": "localOnly",
+          "doc": "Exponent of camera fade-out applied to the clamped fade factor. Since 1.0.",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number"
+        }
+      }
+    },
+    "noise": {
+      "type": "struct",
+      "applies": "now",
+      "joinedClient": "localOnly",
+      "doc": "Volumetric fog noise scale, tiling and animation speed. Requires live fog on qualified clients; values restore when the edit ends. Since 1.0.",
+      "fields": {
+        "detail": {
+          "type": "struct",
+          "typeName": "FogNoiseDetail",
+          "applies": "now",
+          "joinedClient": "localOnly",
+          "doc": "World-space detail noise scale and morph speed. Since 1.0.",
+          "fields": {
+            "scaleX": {
+              "type": "float",
+              "applies": "now",
+              "joinedClient": "localOnly",
+              "doc": "X axis scale of volumetric fog detail noise. Since 1.0.",
+              "min": -3.4028234663852886e+38,
+              "max": 3.4028234663852886e+38,
+              "ops": "number"
+            },
+            "scaleY": {
+              "type": "float",
+              "applies": "now",
+              "joinedClient": "localOnly",
+              "doc": "Y axis scale of volumetric fog detail noise. Since 1.0.",
+              "min": -3.4028234663852886e+38,
+              "max": 3.4028234663852886e+38,
+              "ops": "number"
+            },
+            "scaleZ": {
+              "type": "float",
+              "applies": "now",
+              "joinedClient": "localOnly",
+              "doc": "Z axis scale of volumetric fog detail noise. Since 1.0.",
+              "min": -3.4028234663852886e+38,
+              "max": 3.4028234663852886e+38,
+              "ops": "number"
+            },
+            "morphSpeed": {
+              "type": "float",
+              "applies": "now",
+              "joinedClient": "localOnly",
+              "doc": "Animation speed of volumetric fog detail noise. Since 1.0.",
+              "min": -3.4028234663852886e+38,
+              "max": 3.4028234663852886e+38,
+              "ops": "number"
+            }
+          }
+        },
+        "cloud": {
+          "type": "struct",
+          "typeName": "FogNoiseCloud",
+          "applies": "now",
+          "joinedClient": "localOnly",
+          "doc": "Cloud detail noise tiling and wind scale. Since 1.0.",
+          "fields": {
+            "tiling": {
+              "type": "float",
+              "applies": "now",
+              "joinedClient": "localOnly",
+              "doc": "Cloud detail noise tiling scale (must be non-zero). Since 1.0.",
+              "min": -3.4028234663852886e+38,
+              "max": 3.4028234663852886e+38,
+              "ops": "number"
+            },
+            "windScale": {
+              "type": "float",
+              "applies": "now",
+              "joinedClient": "localOnly",
+              "doc": "Cloud detail noise wind speed scale. Since 1.0.",
+              "min": -3.4028234663852886e+38,
+              "max": 3.4028234663852886e+38,
+              "ops": "number"
+            }
+          }
+        },
+        "barrier": {
+          "type": "struct",
+          "typeName": "FogNoiseBarrier",
+          "applies": "now",
+          "joinedClient": "localOnly",
+          "doc": "Shroud barrier detail noise scale and morph speed. Since 1.0.",
+          "fields": {
+            "scale": {
+              "type": "float",
+              "applies": "now",
+              "joinedClient": "localOnly",
+              "doc": "Shroud barrier detail noise scale. Since 1.0.",
+              "min": -3.4028234663852886e+38,
+              "max": 3.4028234663852886e+38,
+              "ops": "number"
+            },
+            "morphSpeed": {
+              "type": "float",
+              "applies": "now",
+              "joinedClient": "localOnly",
+              "doc": "Shroud barrier detail noise animation speed. Since 1.0.",
+              "min": -3.4028234663852886e+38,
+              "max": 3.4028234663852886e+38,
+              "ops": "number"
+            }
+          }
         }
       }
     }

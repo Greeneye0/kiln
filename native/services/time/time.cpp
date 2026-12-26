@@ -16,7 +16,7 @@
 // Everything that writes runs on the tick thread (Pre or Post): the Daytime readers and the weather update run in
 // the same thread's frame, before (programs inside the step) or after (weather) Kiln's handlers, never concurrently.
 // v4 (since 0.2.0-dev.32.12): on a game client, the client world's own Daytime (client_update_daytime advances it every
-// client step from the server's sync; the HUD reads it) is copied, read-only, at the end of each client-world step on the
+// client step from the server's sync; the HUD reads it) is copied at the end of each client-world step on the
 // main thread, for client_get: a joined client's time of day, a vanilla server's too.
 #ifndef KILN_TIME_HOST_TEST
 #include <windows.h>
@@ -45,6 +45,7 @@
 #include "../client_reads_internal.h"
 #include "../owner_retire.h"
 #include "services/kiln_time.h"
+#include "local_clock.h"
 #ifndef KILN_TIME_HOST_TEST
 #include "services/kiln_client.h"
 #endif
@@ -864,6 +865,9 @@ bool g_ignored_logged = false;
 // v4: the game client's own clock (the client world's Daytime), copied at the end of each client step on the main thread.
 ClientClockFields g_client_fields;
 ClientClock g_client_clock;
+LocalClock g_local_time;
+std::mutex g_local_transition;
+bool g_local_cleanup = false;
 std::atomic<bool> g_client_logged{false};  // the first clock of each client world is logged once
 
 // client_weather: the client's own WeatherSystem (mode 1) sampled at the local player
@@ -1812,6 +1816,7 @@ KilnResult KILN_CALL weather_holder(uint32_t layer, KilnOwner owner, KilnOwner* 
 // at the next Pre, a weather layer at the next weather update.
 void KILN_CALL on_owner_retiring(KilnOwner owner, void*) {
     kiln::retire::mark(owner);
+    g_local_time.retire(owner);
     const bool speed = retire_scale_hold(owner);
     const uint32_t layers = retire_weather_holds(owner);
     if (speed || layers)
@@ -2146,9 +2151,54 @@ void bind_server_world() {
 
 // The game closes the server world (a client leaving its hosted game): nothing of it may be used any more.
 bool g_closed = false;  // tick thread: the last server world was closed with a STOPPING
+// The tick's only write is the client singleton's game-time anchor. Do not bump the server's
+// change counter. A sync or world transition that arrived after our sample wins.
+bool set_client_anchor(uintptr_t d, int64_t sync, int64_t game, int64_t target) {
+    if (!d || d == reinterpret_cast<uintptr_t>(g_server_daytime.load())) return false;
+    __try {
+        auto* p = reinterpret_cast<uint8_t*>(d);
+        if (at<int64_t>(p, D.anchor_ecs) != sync || at<int64_t>(p, D.anchor_game) != game) return false;
+        at<int64_t>(p, D.anchor_game) = target;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+
+void close_client_time(bool stopping) {
+    uintptr_t d = 0;
+    int64_t sync = 0, game = 0;
+    if (stopping && g_local_time.wanted()) {
+        const auto world = g_api->world(KILN_WORLD_CLIENT);
+        if (world) d = g_api->singleton(world, KilnStr{"g38_daytime::Daytime", 20});
+        if (d && (!g_copy_bytes(&sync, reinterpret_cast<void*>(d + D.anchor_ecs), 8) ||
+                  !g_copy_bytes(&game, reinterpret_cast<void*>(d + D.anchor_game), 8))) d = 0;
+    }
+    g_local_time.close(d, sync, game, [&](int64_t to) { return set_client_anchor(d, sync, game, to); });
+}
+
+KilnResult KILN_CALL set_local(KilnOwner owner, double hour, KilnHandle* lease) {
+    if (!owner || !lease || !std::isfinite(hour) || hour < 0 || hour >= 24) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lock(g_local_transition);
+    KilnTimeClientState s{};
+    s.size = sizeof s;
+    if (!g_local_cleanup || !g_api->feature(KilnStr{"world.lifecycle", sizeof("world.lifecycle") - 1}) ||
+        g_client_clock.get(&s) != KILN_OK || !s.game_client || !LocalClock::usable(s)) return KILN_ERR_UNAVAILABLE;
+    return g_local_time.take(owner, hour, lease);
+}
+KilnResult KILN_CALL clear_local(KilnOwner owner, KilnHandle lease) { return g_local_time.drop(owner, lease); }
+KilnResult KILN_CALL get_local(KilnTimeLocalState* out) {
+    if (!out || out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lock(g_local_transition);
+    KilnTimeClientState s{};
+    s.size = sizeof s;
+    if (g_client_clock.get(&s, g_api->feature(KilnStr{"world.lifecycle", sizeof("world.lifecycle") - 1})) != KILN_OK) return KILN_ERR_UNAVAILABLE;
+    *out = g_local_time.view(s);
+    return KILN_OK;
+}
 
 void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     if (ev->kind == KILN_WORLD_CLIENT && (ev->event == KILN_WORLD_STARTED || ev->event == KILN_WORLD_STOPPING)) {
+        std::lock_guard lock(g_local_transition);
+        close_client_time(ev->event == KILN_WORLD_STOPPING);
         // another client world's clock must not show (STOPPING needs world.lifecycle; a new STARTED clears it too)
         g_client_clock.clear(ev->event == KILN_WORLD_STARTED ? "the client world has not finished a step yet"
                                                              : "the client world stopped (the main menu, or loading)");
@@ -2277,7 +2327,17 @@ void KILN_CALL on_client_post(const KilnTickInfo* tick, void*) {
     KilnTimeClientState s{};
     if (const char* why = client_clock_of(bytes, static_cast<size_t>(n), g_client_fields, tick ? tick->step : 0, &s))
         return g_client_clock.skip(why);
-    g_client_clock.publish(s);
+    if (g_local_time.wanted() && D.anchor_ecs >= 0 && D.anchor_game >= 0 &&
+        D.anchor_ecs <= n - 8 && D.anchor_game <= n - 8) {
+        int64_t sync = 0, game = 0;
+        std::memcpy(&sync, bytes + D.anchor_ecs, 8);
+        std::memcpy(&game, bytes + D.anchor_game, 8);
+        std::lock_guard lock(g_local_transition);
+        const double elapsed = tick && std::isfinite(tick->wall_delta_ms) && tick->wall_delta_ms > 0
+            ? tick->wall_delta_ms * 0.001 : 1. / 60;
+        g_local_time.step(d, sync, game, s, elapsed, [&](int64_t to) { return set_client_anchor(d, sync, game, to); });
+        g_client_clock.publish(s);
+    } else g_client_clock.publish(s);
     if (!g_client_logged.exchange(true)) {
         logf(KILN_LOG_INFO, "time: client world %p: Daytime %p: %.4f h, %s, day %.2f-%.2f h, day %.0f s, night %.0f s, "
              "scale %.2f, counter %u (the game client's own clock, client_get)", reinterpret_cast<void*>(world),
@@ -2304,7 +2364,8 @@ const KilnTimeApi kTable = {{sizeof(KilnTimeApi), KILN_TIME_VERSION}, &get, &set
                             &set_time_scale, &time_scale_hold, &weather_table, &weather_layers, &weather_set,
                             &weather_room, &weather_change_seq, &weather_changes, &set_time_of_day_by, &set_time_scale_by,
                             &client_get, &time_scale_holder, &time_scale_held_by, &release_time_scales,
-                            &weather_holder, &weather_change_owner, &reset_weather_by, &client_weather};
+                            &weather_holder, &weather_change_owner, &reset_weather_by, &client_weather,
+                            &set_local, &clear_local, &get_local};
 
 bool cst(const char* name, int64_t* out) {
     return g_api->constant(KilnStr{name, std::strlen(name)}, out) == KILN_OK;
@@ -2322,10 +2383,11 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     gf::bind_from(api);
     g_base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
     info->id = KilnStr{KILN_TIME_SERVICE, sizeof(KILN_TIME_SERVICE) - 1};
-    info->version = KilnStr{"6", 1};
+    info->version = KilnStr{"7", 1};
     clear_holds();
     start_world_state(api, owner);
-    if (!kiln::retire::attach(api, owner, &on_owner_retiring))
+    g_local_cleanup = kiln::retire::attach(api, owner, &on_owner_retiring);
+    if (!g_local_cleanup)
         logf(KILN_LOG_WARN, "time: this core does not say when a mod goes; its holds stay until released or the world closes");
     kiln::wind::start(api, owner);  // kiln.wind (the cloud drift, the weather at a place): on its own feature
 

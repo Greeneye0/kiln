@@ -1,18 +1,5 @@
 # Ui (Kiln.Ui): part 2 of 6
 
-## HudPanelLayout `0.2.57` — A player's layout for one panel in the active profile, before fitting to the current display.
-- `HudPanelLayout()`
-- `HudPanelLayout(HudAnchor Anchor, float OffsetX, float OffsetY, float Scale = 1, bool Hidden = false)`
-- `Anchor { get; init; } -> HudAnchor` — Viewport anchor for this panel.
-- `Deconstruct(out HudAnchor Anchor, out float OffsetX, out float OffsetY, out float Scale, out bool Hidden) -> void`
-- `Equals(HudPanelLayout other) -> bool`
-- `Hidden { get; init; } -> bool` — Hide this panel during ordinary play.
-- `OffsetX { get; init; } -> float` — Signed horizontal offset from the anchor, in the panel's units.
-- `OffsetY { get; init; } -> float` — Signed vertical offset from the anchor, in the panel's units.
-- `static operator !=(HudPanelLayout left, HudPanelLayout right) -> bool`
-- `static operator ==(HudPanelLayout left, HudPanelLayout right) -> bool`
-- `Scale { get; init; } -> float` — Uniform multiplier on the panel dimensions.
-
 ## HudPanelOptions `0.2.57` — The default placement and drawing options of a mod's own HUD panel.
 - `Anchor { get; init; } -> HudAnchor` — Where the panel's pivot sits on the viewport before adding the offsets.
 - `Height { get; init; } -> float` — Height at scale 1, in `HudPanelOptions.Units`.
@@ -322,15 +309,15 @@ enum: Play, SpatialHud, Map, MapFilter, Skills, TextDialog, MainMenu, Loading, A
 
 ## NativeUiPassInfo `1.0.0` — One registered native UI pass or recorded list returned by `NativePanel.Passes`.
 - `NativeUiPassInfo(NativeUiPart Part, NativeUiPhase Phase, int Order, ulong Handle, ulong Owner, bool IsRecordedList, int CommandCount, bool Disabled)`
-- `CommandCount { get; init; } -> int`
-- `Disabled { get; init; } -> bool`
+- `CommandCount { get; init; } -> int` — Commands in the recorded list, 0 for a callback.
+- `Disabled { get; init; } -> bool` — True once Kiln stopped it because its callback failed.
 - `DisplayName { get; } -> string` — Short readable description for diagnostics and tools; never null.
-- `Handle { get; init; } -> ulong`
-- `IsRecordedList { get; init; } -> bool`
-- `Order { get; init; } -> int`
-- `Owner { get; init; } -> ulong`
-- `Part { get; init; } -> NativeUiPart`
-- `Phase { get; init; } -> NativeUiPhase`
+- `Handle { get; init; } -> ulong` — The registration's number while the game runs.
+- `IsRecordedList { get; init; } -> bool` — True for a recorded list, false for a callback.
+- `Order { get; init; } -> int` — Its place among the passes of the same part and phase, lower first.
+- `Owner { get; init; } -> ulong` — The number of the mod that registered it.
+- `Part { get; init; } -> NativeUiPart` — The panel or screen of the game it draws in.
+- `Phase { get; init; } -> NativeUiPhase` — Before or after the game draws that part.
 
 ## NativeUiPhase `1.0.0` — When a pass or recorded list runs relative to the game's own content in a `NativeUiPart`.
 enum: Before, After
@@ -338,22 +325,22 @@ enum: Before, After
 ## NativeUiStatus `1.0.0` — Live status and timing counters for `NativePanel` (`kiln.ui.native`).
 - `NativeUiStatus()`
 - `NativeUiStatus(bool Available, bool Hooked, bool HintGuard, bool DrawOrder, bool TextField, bool ToggleOption, int ActivePasses, int ActiveLists, ulong CallbackRuns, ulong ListReplays, ulong CallbackNanoseconds, ulong ListNanoseconds, ulong Faults, ulong AutoClosed, ulong HintsRestored, string Reason)`
-- `ActiveLists { get; init; } -> int`
-- `ActivePasses { get; init; } -> int`
-- `AutoClosed { get; init; } -> ulong`
-- `Available { get; init; } -> bool`
-- `CallbackNanoseconds { get; init; } -> ulong`
-- `CallbackRuns { get; init; } -> ulong`
-- `DrawOrder { get; init; } -> bool`
-- `Faults { get; init; } -> ulong`
-- `HintGuard { get; init; } -> bool`
-- `HintsRestored { get; init; } -> ulong`
-- `Hooked { get; init; } -> bool`
-- `ListNanoseconds { get; init; } -> ulong`
-- `ListReplays { get; init; } -> ulong`
-- `Reason { get; init; } -> string`
-- `TextField { get; init; } -> bool`
-- `ToggleOption { get; init; } -> bool`
+- `ActiveLists { get; init; } -> int` — Recorded lists registered now, by all mods.
+- `ActivePasses { get; init; } -> int` — Callbacks registered now, by all mods.
+- `AutoClosed { get; init; } -> ulong` — Boxes, layers, scroll areas and draw orders a callback left open and Kiln closed.
+- `Available { get; init; } -> bool` — Native passes work on this game build.
+- `CallbackNanoseconds { get; init; } -> ulong` — Time spent in callbacks since the game started.
+- `CallbackRuns { get; init; } -> ulong` — How often callbacks have run since the game started.
+- `DrawOrder { get; init; } -> bool` — A pass can choose what it is drawn over or under.
+- `Faults { get; init; } -> ulong` — Callbacks that failed and were stopped.
+- `HintGuard { get; init; } -> bool` — Key hints a pass adds are taken out again after it.
+- `HintsRestored { get; init; } -> ulong` — Passes after which Kiln took added key hints out again.
+- `Hooked { get; init; } -> bool` — At least one part of the game's UI is hooked now, which happens with the first pass in it.
+- `ListNanoseconds { get; init; } -> ulong` — Time spent drawing recorded lists since the game started.
+- `ListReplays { get; init; } -> ulong` — How often recorded lists have been drawn since the game started.
+- `Reason { get; init; } -> string` — Why it is unavailable or limited, in plain words.
+- `TextField { get; init; } -> bool` — A pass can show the game's text field.
+- `ToggleOption { get; init; } -> bool` — A pass can show the game's on/off option.
 
 ## NativeUiTextAlign `1.0.0` — Horizontal text alignment for `NativeUiDraw.Text` and `NativeUiListBuilder.Text`.
 enum: Left, Center, Right
@@ -509,41 +496,3 @@ enum: Health, Mana, Stamina, Focus
 - `TickSpacingSet { get; init; } -> bool` — True when a mod's `PlayerBars.SetTickSpacing` drew this bar's ticks.
 - `Value { get; init; } -> int` — The bar's value as the HUD drew it.
 - `WasSeen { get; init; } -> bool` — True when the bar was drawn at least once since the client world started; the rectangle is then the last one drawn.
-
-## Render — Render events, the game's camera and frame diagnostics (client).
-- `static Available { get; } -> bool` — Render events and drawing work in this process (a game client with Kiln's overlay).
-- `static Camera { get; } -> RenderCamera` — The latest camera.
-- `static CameraAvailable { get; } -> bool` — The game's camera is found on this build (world drawing works).
-- `static CreateFaces(ReadOnlySpan<WorldFace> faces, WorldFaceOptions? options = null, string? displayName = null) -> WorldFaceBatch` `0.2.44` — A batch of world faces for the calling mod (since 0.2.0-dev.32.16), drawn at every frame until it is disposed.
-- `static CreateRings(ReadOnlySpan<WorldRing> rings, WorldRingOptions? options = null, string? displayName = null) -> WorldRingBatch` `0.2.73` — A batch of rings on the scene for the calling mod (since 0.2.0-dev.33.27), drawn at every frame until it is disposed.
-- `static CreateTexture(int width, int height, string? displayName = null) -> RenderTexture` `0.2.42` — A render texture of `width` x `height` pixels (1..4096 each) for the calling mod (since 0.2.0-dev.32.14).
-- `static CreateTextureFromPng(ReadOnlySpan<byte> png, string? displayName = null, bool mipmaps = true, bool readBack = false) -> RenderTexture` `1.0.0` — A render texture with a PNG on it: as large as the picture, filled as `RenderTexture.SetPng` fills one.
-- `static DrawSurface(SceneSurface surface, SurfacePass pass) -> SurfaceDraw` `0.2.61` — Draws `surface` with `pass` for the calling mod (since 0.2.0-dev.33.3), at every frame until the result is disposed.
-- `static FaceDepthAvailable { get; } -> bool` `0.2.44` — `Render.FaceDepthCapability` is available now.
-- `const FaceDepthCapability = "ui.world_faces.depth" -> string` `0.2.44` — The game's scene depth for world faces (`WorldFaceDepth.Tested`): the sigdb feature that finds the game's upscaler...
-- `static FacesAvailable { get; } -> bool` `0.2.44` — `Render.FacesCapability` is available now.
-- `const FacesCapability = "ui.world_faces" -> string` `0.2.44` — World faces (`Render.CreateFaces`): available on a game client once Kiln's overlay draws with Vulkan on the game's...
-- `static FaceStats { get; } -> WorldFaceStats?` `0.2.44` — Every mod's world faces together, the scene depth's state, and why they are off; null without kiln.render v7.
-- `static FieldOfViewIsHorizontal { get; set; } -> bool` — Calibration: read the camera's field of view as horizontal instead of vertical.
-- `static GpuFrames { get; } -> GpuFrameClock` `0.2.45` — The game's GPU frame clock now (`GpuFrameClock`): Available with the game's numbers, or not with the reason in...
-- `static GpuFramesAvailable { get; } -> bool` `0.2.45` — `Render.GpuFramesCapability` is available now.
-- `const GpuFramesCapability = "render.gpu_frames" -> string` `0.2.45` — The game's GPU frame clock (`Render.GpuFrames`): the sigdb feature that finds the game's frame counters on this...
-- `static HandlerBudgetMs { get; set; } -> double` — Milliseconds a `RenderFrameEvent` handler may take per frame (0.1 to 100, default 2).
-- `const MaxFacesPerBatch = 131072 -> int` `0.2.44` — Faces a batch holds at most (131,072).
-- `static OverrideSurface(Func<SceneSurface, SurfacePass, SurfacePass> edit) -> IDisposable` `0.2.61` — Edits the pass of every scene surface, every mod's, before Kiln hands it to the overlay (since 0.2.0-dev.33.3)...
-- `static RingsAvailable { get; } -> bool` `0.2.73` — Rings on the scene (`Render.CreateRings`) work on this client: `Render.FacesAvailable` and `Render.FaceDepthAvailable`.
-- `static Stats { get; } -> RenderStats` — Frame diagnostics.
-- `static SurfaceDepthAvailable { get; } -> bool` `0.2.61` — `Render.SurfaceDepthCapability` is available now.
-- `const SurfaceDepthCapability = "render.surface_depth" -> string` `0.2.61` — Scene surfaces tested against the game's scene depth (`WorldFaceDepth.Tested`): the depth world faces read...
-- `const SurfacePassCapability = "render.surface_pass" -> string` `0.2.61` — Scene surfaces (`Render.DrawSurface`): available on a game client once Kiln's overlay draws with Vulkan on the...
-- `static SurfacesAvailable { get; } -> bool` `0.2.61` — `Render.SurfacePassCapability` is available now.
-- `static SurfaceStats { get; } -> SceneSurfaceStats?` `0.2.61` — Every mod's scene surfaces together and why they are off; null without kiln.render's scene surfaces.
-- `const TextureCapability = "ui.render_texture" -> string` `0.2.42` — Render textures and frame capture (`Render.CreateTexture`): available on a game client once Kiln's overlay draws...
-- `static TexturesAvailable { get; } -> bool` `0.2.42` — `Render.TextureCapability` is available now.
-- `static TextureStats { get; } -> RenderTextureStats?` `0.2.42` — Every mod's render textures together, and why they are off; null without kiln.render v6.
-- `static TexturesUploadAvailable { get; } -> bool` `1.0.0` — `Render.TextureUploadCapability` is available now.
-- `const TextureUploadCapability = "ui.render_texture_upload" -> string` `1.0.0` — A mod's own pictures on render textures (`RenderTexture.SetPixels`, `RenderTexture.SetPng`...
-- `static WorldCaptureAvailable { get; } -> bool` `0.2.61` — `Render.WorldCaptureCapability` and `Render.TextureCapability` are available now (a frame without an upscaler pass...
-- `const WorldCaptureCapability = "render.capture_world" -> string` `0.2.61` — World captures (`RenderTexture.CaptureWorld`): the picture of the world before the game's HUD, read where the game's...
-- `const WorldImageCapability = "ui.world_image" -> string` `0.2.42` — Images on planes in the world (`WorldDraw.Image`) and four-cornered image draws (`RenderDraw.ImageQuad`)...
-- `static WorldImagesAvailable { get; } -> bool` `0.2.42` — `Render.WorldImageCapability` is available now.

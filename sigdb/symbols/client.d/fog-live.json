@@ -159,6 +159,54 @@
           "pattern": "49 8B 76 ?? 33 D2 41 8B 5E {fog/live.handle:d8} 0F 57 C0 66 0F 73 D8 08 0F 57 C9 66 49 0F 7E C5"
         }
       ]
+    },
+    "@fog/client.FogCameraFade": {
+      "comment": "The camera fade-out pair (offset = 1 - scale, slope = pow(scale, 1 / max(power, 0.1)) / max(end, 1)) and power stored into the fog object when the resource generation changes.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "fog/client.FogUpdate",
+            "size": 1792
+          },
+          "pattern": "F3 41 0F 5C 85 {fog/res.camera_fade_scale:d32} F3 41 0F 11 86 {fog/live.camera_fade_offset:d32} F3 41 0F 10 95 {fog/res.camera_fade_power:d32} F3 0F 5F 15 ?? ?? ?? ?? F3 41 0F 10 85 {fog/res.camera_fade_scale:d32} F3 0F 5E CA E8 ?? ?? ?? ?? F3 41 0F 10 8D {fog/res.camera_fade_end:d32} F3 0F 5F CE F3 0F 5E C1 F3 41 0F 11 86 {fog/live.camera_fade_slope:d32} 41 8B 85 {fog/res.camera_fade_power:d32} 41 89 86 {fog/live.camera_fade_power:d32}"
+        }
+      ]
+    },
+    "@fog/client.FogDetailNoise": {
+      "comment": "Detail noise scale (float3: xy copied as 8 bytes, z as 4) and morph speed (4 bytes) copied into the fog object.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "fog/client.FogUpdate",
+            "size": 1792
+          },
+          "pattern": "F2 41 0F 10 45 {fog/res.detail_noise_xy:d8} 48 8D 55 ?? 49 8B 4E ?? F2 41 0F 11 46 {fog/live.detail_noise_xy:d8} 41 8B 45 {fog/res.detail_noise_z:d8} 41 89 46 {fog/live.detail_noise_z:d8} 41 8B 45 {fog/res.detail_noise_morph:d8} 41 89 46 {fog/live.detail_noise_morph:d8}"
+        }
+      ]
+    },
+    "@fog/client.FogCloudNoise": {
+      "comment": "Cloud detail noise tiling (stored as 1 / tiling) and wind scale (stored as windScale / tiling) in the fog object.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "fog/client.FogUpdate",
+            "size": 1792
+          },
+          "pattern": "F3 41 0F 5E 85 {fog/res.cloud_noise_tiling:d32} F3 41 0F 11 86 {fog/live.cloud_noise_inv_tiling:d32} F3 41 0F 59 85 {fog/res.cloud_noise_wind:d32} F3 41 0F 11 86 {fog/live.cloud_noise_wind_scale:d32}"
+        }
+      ]
+    },
+    "@fog/client.FogBarrierNoise": {
+      "comment": "Barrier detail noise scale and morph speed copied right after deadlyBarrierFogMaterial into the fog object.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "fog/client.FogUpdate",
+            "size": 1792
+          },
+          "pattern": "F2 41 0F 11 8E ?? ?? ?? ?? 41 8B 85 {fog/res.barrier_noise_scale:d32} 41 89 86 {fog/live.barrier_noise_scale:d32} 41 8B 85 {fog/res.barrier_noise_morph:d32} 41 89 86 {fog/live.barrier_noise_morph:d32}"
+        }
+      ]
     }
   },
   "constants": {
@@ -169,6 +217,12 @@
       "min_votes": 4
     },
     "fog/renderer.object": {
+      "min_votes": 2
+    },
+    "fog/res.camera_fade_scale": {
+      "min_votes": 2
+    },
+    "fog/res.camera_fade_power": {
       "min_votes": 2
     }
   },
@@ -278,6 +332,116 @@
               "fog/res.height_density": 148,
               "fog/live.height_density": 224,
               "fog/renderer.object": 91296
+            }
+          }
+        ]
+      }
+    },
+    "render.fog_fade": {
+      "symbols": [
+        "fog/client.FogUpdate",
+        "fog/client.FogUpdated",
+        "fog/client.FogCached",
+        "@fog/client.FogGeneration",
+        "@fog/client.FogCameraFade",
+        "fog/client.FogFrame",
+        "fog/client.RendererUpdate",
+        "@fog/client.PrimaryFog",
+        "fog/client.FogRetire",
+        "@fog/client.ResourceHandle"
+      ],
+      "constants": [
+        "fog/live.generation",
+        "fog/renderer.object",
+        "fog/live.handle",
+        "fog/res.camera_fade_scale",
+        "fog/res.camera_fade_end",
+        "fog/res.camera_fade_power",
+        "fog/live.camera_fade_slope",
+        "fog/live.camera_fade_offset",
+        "fog/live.camera_fade_power"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "fog/live.generation": 80,
+              "fog/renderer.object": 91296,
+              "fog/live.handle": 76,
+              "fog/res.camera_fade_scale": 208,
+              "fog/res.camera_fade_end": 212,
+              "fog/res.camera_fade_power": 216,
+              "fog/live.camera_fade_slope": 272,
+              "fog/live.camera_fade_offset": 276,
+              "fog/live.camera_fade_power": 280
+            }
+          }
+        ]
+      }
+    },
+    "render.fog_noise": {
+      "symbols": [
+        "fog/client.FogUpdate",
+        "fog/client.FogUpdated",
+        "fog/client.FogCached",
+        "@fog/client.FogGeneration",
+        "@fog/client.FogDetailNoise",
+        "@fog/client.FogCloudNoise",
+        "@fog/client.FogBarrierNoise",
+        "fog/client.FogFrame",
+        "fog/client.RendererUpdate",
+        "@fog/client.PrimaryFog",
+        "fog/client.FogRetire",
+        "@fog/client.ResourceHandle"
+      ],
+      "constants": [
+        "fog/live.generation",
+        "fog/renderer.object",
+        "fog/live.handle",
+        "fog/res.detail_noise_xy",
+        "fog/live.detail_noise_xy",
+        "fog/res.detail_noise_z",
+        "fog/live.detail_noise_z",
+        "fog/res.detail_noise_morph",
+        "fog/live.detail_noise_morph",
+        "fog/res.cloud_noise_tiling",
+        "fog/live.cloud_noise_inv_tiling",
+        "fog/res.cloud_noise_wind",
+        "fog/live.cloud_noise_wind_scale",
+        "fog/res.barrier_noise_scale",
+        "fog/live.barrier_noise_scale",
+        "fog/res.barrier_noise_morph",
+        "fog/live.barrier_noise_morph"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "fog/live.generation": 80,
+              "fog/renderer.object": 91296,
+              "fog/live.handle": 76,
+              "fog/res.detail_noise_xy": 16,
+              "fog/live.detail_noise_xy": 88,
+              "fog/res.detail_noise_z": 24,
+              "fog/live.detail_noise_z": 96,
+              "fog/res.detail_noise_morph": 28,
+              "fog/live.detail_noise_morph": 100,
+              "fog/res.cloud_noise_tiling": 196,
+              "fog/live.cloud_noise_inv_tiling": 260,
+              "fog/res.cloud_noise_wind": 200,
+              "fog/live.cloud_noise_wind_scale": 264,
+              "fog/res.barrier_noise_scale": 272,
+              "fog/live.barrier_noise_scale": 288,
+              "fog/res.barrier_noise_morph": 276,
+              "fog/live.barrier_noise_morph": 292
             }
           }
         ]

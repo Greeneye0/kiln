@@ -135,8 +135,7 @@
       "receipt": {
         "affected": "int"
       },
-      "state": "unproven",
-      "reason": "a Gate request sets the marker through kiln.markers set_local as Markers.Set does (host tests); not yet proven in a game client"
+      "state": "proven"
     },
     "remove": {
       "doc": "Removes a local marker of the calling mod by its key.",

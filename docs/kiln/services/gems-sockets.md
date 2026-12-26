@@ -136,8 +136,8 @@ takes it back, and the lists show the categories any mod allows plus the game's 
 (this mod's mask) and `effective` (every mod's masks together, without the weapons bit the game lists anyway). The server's part of `AllowSockets` (which gear may hold a
 socket, the roll) is not in it. A request without `categories` (the key-only `LocalUi.GemForge(key)` sends none) is
 refused `gate:range`; where the row `gems.sockets` is off (a server, this game build, its hooks) it is refused
-`gate:unavailable`. Sources, payers and linked stock stay code. The action stays unproven, refused `gate:unproven`,
-until a game client has shown it.
+`gate:unavailable`. Sources, payers and linked stock stay code. The action is enabled. The socket list after a Gate request
+still needs a check in the game.
 
 ## Tooltips
 

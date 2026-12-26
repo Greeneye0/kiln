@@ -27,6 +27,7 @@
 #include "engine.h"
 #include "game_functions/content.g.h"
 #include "game_functions/items.g.h"
+#include "game_functions/players.g.h"
 #include "game_functions/world.g.h"
 #include "kiln_game_enum.hpp"
 #include "kiln_hook.hpp"
@@ -86,6 +87,8 @@ struct Layout {
     uint32_t state_item = 0, state_rarity = 0, state_level = 0, state_size = 0;  // state_level 0: not on this build
     uint32_t input_flags = 0, input_size = 0;
     int collect_bit = -1;  // PlayerSettingFlags.AutoCollectLooseLoot
+    int64_t input_at = 0;  // byte offset in the loot system's context, zero if unavailable
+    uint8_t area_loot = 0;
 };
 
 struct PlayerSettings {
@@ -246,6 +249,23 @@ bool auto_collects(const Reader& r, uint32_t player) {
     return (flags >> g_l.collect_bit) & 1;
 }
 
+// The loot system's job worker, with this pass's own input. An ordinary typed call goes through the entry, so
+// observers of players.buttonHeld see this question too. The game's collecting answer alone can stay false when
+// every nearby drop was filtered out last time, or true from the option even after the key was released.
+bool by_hand(const uint64_t* context, const Reader& reader, uint32_t player, bool collecting) {
+    if (g_l.input_at) {
+        auto* input = reinterpret_cast<void*>(context[g_l.input_at / sizeof(uint64_t)]);
+        if (input) {
+            const auto held = gf::players::buttonHeld::call(g_owner, input, g_l.area_loot);
+            if (held.ok()) return held.value;
+        }
+    }
+    static std::atomic<bool> warned{false};
+    if (!warned.exchange(true, std::memory_order_relaxed))
+        items_log(KILN_LOG_WARN, "items loot: cannot read the loot key, using the game's collecting answer and option");
+    return collecting && !auto_collects(reader, player);
+}
+
 // ---- a pass ----
 struct Pass {
     bool on = false;
@@ -320,7 +340,7 @@ void begin_pass(uint64_t* context, bool collecting) {
     t_pass.reader = reader;
     t_pass.player = player;
     t_pass.knowledge = knowledge;
-    t_pass.by_hand = collecting && !auto_collects(reader, player);
+    t_pass.by_hand = by_hand(context, reader, player, collecting);
     t_pass.on = true;
 }
 
@@ -630,6 +650,13 @@ bool resolve_layout() {
     uint64_t settings = 0, flags = 0;
     uint32_t settings_size = 0, flags_size = 0;
     const int64_t bit = ge::value(t, "keen::ecs::PlayerSettingFlags", "AutoCollectLooseLoot");
+    const int64_t key = ge::value(t, "keen::ecs::PlayerInputType", "AreaLoot");
+    int64_t input_at = 0;
+    if (key >= 0 && key < 64 && feature("items.loot.key") && gf::players::buttonHeld::is_resolved() &&
+        constant("items/loot.ctx_input", &input_at) && input_at % sizeof(uint64_t) == 0 && input_at < 0x4000) {
+        g_l.input_at = input_at;
+        g_l.area_loot = static_cast<uint8_t>(key);
+    }
     if (ge::field(t, "keen::ecs::PlayerInput", "fromClientSettings", &settings, &settings_size) &&
         // kiln-game-value: not a game value: the size of the u16 flags the type data is checked against
         ge::field(t, "keen::ecs::PlayerClientSettings", "flags", &flags, &flags_size) && flags_size == 2 && bit >= 0 && bit < 16) {

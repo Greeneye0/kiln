@@ -170,15 +170,18 @@ void with_guard() {
     check(ops == "+cm", "an EnemySettings added, the copies and the collider merge (no removes): " + ops);
     for (const StructOp& o : g->docs[0].ops)
         if (o.op == '+') check(o.names == std::vector<std::string>{villagercombat::kSettings}, "only the chase leash's component is added");
-    check(copied == 21, "20 brain components and the player's hit reactions copied");
+    check(copied == 22, "20 brain components, hit reactions and an empty ranged weapon copied");
+    bool target = false;
     bool features = false, never_destroyed = false, no_suspicious = false, no_friend_hit = false, run_speed = false;
     for (const Set& s : g->docs[0].sets) {
         features |= s.path == "Enemy01BehaviorState.enabledFeatures";
         never_destroyed |= s.path == "Enemy01BehaviorState.deathSetup.destroyAfterDeathSequenceDuration" && s.value == false;
         no_suspicious |= s.path == "Enemy01BehaviorState.investigateSetup.useSuspiciousSequence" && s.value == false;
         no_friend_hit |= s.path == "Enemy01BehaviorState.awarenessSetup.checkFriendHitDistance" && s.value == 0;
+        target |= s.path == "RangedWeapon.shallPlayerTurnTowardsTarget" && s.value == true;
         run_speed |= s.path == "ClientLocomotion.runSpeed" && s.value == 4.5;
     }
+    check(target, "a combat body aims at the selected target");
     check(features && never_destroyed && no_suspicious && no_friend_hit && run_speed,
           "the brain's switches, no suspicious sequence, no friend-hit investigate, and runSpeed are set");
     check(rows.count(villagercombat::kBodyRow) && rows[villagercombat::kBodyRow].first == KILN_CAP_AVAILABLE &&

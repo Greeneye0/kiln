@@ -44,6 +44,7 @@ pub const KILN_ITEM_USE_NOT_A_PLAYER: i32 = 4;
 pub const KILN_ITEM_USE_NOT_OWN_SLOT: i32 = 1;
 pub const KILN_ITEM_USE_NOT_READY: i32 = 6;
 pub const KILN_ITEM_USE_OTHER_ITEM: i32 = 3;
+pub const KILN_ITEM_USE_REQUIREMENTS_NOT_MET: i32 = 11;
 pub const KILN_ITEM_USE_STARTED: i32 = 0;
 pub const KILN_NATIVE_AFTER: i32 = 2;
 pub const KILN_NATIVE_APPLY_BUFF: u32 = 2448624422;
@@ -101,6 +102,15 @@ pub const KILN_SEQUENCE_TRIGGER_ABORT_OVERRIDE: i32 = 24;
 pub const KILN_SEQUENCE_TRIGGER_EXTERNAL: i32 = 22;
 pub const KILN_SEQUENCE_USE_AMMUNITION: i32 = 2;
 pub const KILN_SEQUENCE_USE_COST_ITEM: i32 = 1;
+pub const KILN_SEQ_DROP_CLEARED: i32 = 1;
+pub const KILN_SEQ_DROP_ENTITY_GONE: i32 = 4;
+pub const KILN_SEQ_DROP_NONE: i32 = 0;
+pub const KILN_SEQ_DROP_REPLACED: i32 = 2;
+pub const KILN_SEQ_DROP_TIMED_OUT: i32 = 3;
+pub const KILN_SEQ_OUTCOME_DROPPED: i32 = 3;
+pub const KILN_SEQ_OUTCOME_NONE: i32 = 0;
+pub const KILN_SEQ_OUTCOME_PENDING: i32 = 1;
+pub const KILN_SEQ_OUTCOME_STARTED: i32 = 2;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -309,6 +319,34 @@ pub struct KilnItemUse {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnSequencePlay {
+    pub size: u32,
+    pub entity: KilnEntity,
+    pub sequence: u32,
+    pub trigger: u32,
+    pub status: u32,
+    pub reserved: u32,
+    pub trigger_time: i64,
+    pub missing_states: u64,
+    pub forbidden_states: u64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnSequenceOutcome {
+    pub size: u32,
+    pub entity: KilnEntity,
+    pub sequence: u32,
+    pub outcome: u32,
+    pub drop_reason: u32,
+    pub steps: u32,
+    pub trigger_time: i64,
+    pub step: u64,
+    pub guid: [u8; 16],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnSequenceUse {
     pub size: u32,
     pub entity: KilnEntity,
@@ -434,4 +472,7 @@ pub struct KilnAbilitiesApi {
     pub impact_notes: Option<unsafe extern "C" fn(*mut KilnImpactNote, u32, *mut u32) -> KilnResult>,
     pub impact_self: Option<unsafe extern "C" fn(u32, *mut KilnEntity) -> KilnResult>,
     pub sequence_play_used: Option<unsafe extern "C" fn(*mut KilnSequenceUse) -> KilnResult>,
+    pub sequence_play_ex: Option<unsafe extern "C" fn(*mut KilnSequencePlay) -> KilnResult>,
+    pub sequence_outcomes: Option<unsafe extern "C" fn(*mut KilnSequenceOutcome, u32, *mut u32, *mut u32) -> KilnResult>,
+    pub sequence_last_play: Option<unsafe extern "C" fn(KilnEntity, *mut KilnSequenceOutcome) -> KilnResult>,
 }

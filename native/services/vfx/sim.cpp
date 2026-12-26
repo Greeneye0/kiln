@@ -3,6 +3,7 @@
 // FX pool that follows the FxController's rules (a start for an unknown GUID finishes the entry; an entry lives until its end
 // time, its handles are generation-checked) and two entities. It proves the queue, the guard's logic and the C# to C layouts;
 // nothing about the real game. Used by tests/ and by a lab with kiln/config/vfx.json {"sim": true}.
+// gate: exempt lab tier (writes only into the memory of this simulated game, records_ below)
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -20,6 +21,7 @@ namespace kvx {
 namespace {
 
 constexpr uint64_t kCapacity = 4096;
+std::atomic<unsigned> distance_reads{0}, distance_writes{0};
 constexpr uint32_t kSimFloatType = 0x90b5085du, kSimColorType = 0x53039620u;  // DsTypeIds: VfxEffectParameterFloat, VfxEffectParameterColor
 
 struct SimFx {
@@ -77,6 +79,24 @@ public:
         uint8_t bytes[kResourceBytes];
         if (!read_resource(fxc,guid,bytes,sizeof bytes)) return false;
         read_params(bytes,ResLayout{},out); return true;
+    }
+    bool enable_culling() override { return true; }
+    uintptr_t culling_slot(void*, const uint8_t* guid, KilnVfxDistance* out) override {
+        ++distance_reads;
+        uintptr_t p = 0;
+        if (!resource_pointer(map(nullptr), guid, sizeof *out, 0xc0, 0x10,
+            [&](ResourceTable* t) {
+                t->records = reinterpret_cast<uintptr_t>(records_);
+                t->capacity = table_capacity_;
+                return t->capacity <= kSimKnown;
+            }, [](uintptr_t src, void* dst, size_t n) { std::memcpy(dst, reinterpret_cast<void*>(src), n); return true; }, &p)) return 0;
+        std::memcpy(out, reinterpret_cast<void*>(p), sizeof *out);
+        return p;
+    }
+    bool write_culling(uintptr_t p, const KilnVfxDistance& value) override {
+        ++distance_writes;
+        std::memcpy(reinterpret_cast<void*>(p), &value, sizeof value);
+        return true;
     }
     bool read_resource(void*, const uint8_t guid[16], void* out, size_t n) override {
         if (n > kResourceBytes) return false;
@@ -415,7 +435,11 @@ std::atomic<int64_t> g_sim_skew{0};
 }
 void sim_advance(int64_t ns) { g_sim_skew.fetch_add(ns); }
 
+unsigned sim_culling_reads() { return distance_reads.load(); }
+unsigned sim_culling_writes() { return distance_writes.load(); }
+
 void sim_update() {
+    core_culling_frame(nullptr);
     static std::atomic<int64_t> t0{0};
     const int64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
     int64_t expect = 0;
