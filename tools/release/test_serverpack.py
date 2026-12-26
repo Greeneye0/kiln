@@ -331,6 +331,24 @@ class NoExeTests(Base):
                  "kiln/client-only.exe": ("client-tool", b"MZ client tool"), **NOT_EXES, **EXES, **(extra or {})}
         return runtime_fixture(self.dir / name, files, components=comps), files
 
+    def test_cooktools_preserves_linked_destination(self):
+        target = self.dir / "existing"
+        target.mkdir()
+        keep = target / "unrelated"
+        keep.write_bytes(b"saved")
+        dest = self.dir / "cooktools"
+        try:
+            dest.symlink_to(target, target_is_directory=True)
+        except OSError as exc:
+            self.skipTest(str(exc))
+        done = subprocess.run([sys.executable, "-I", str(HERE.parent / "package" / "stage-cooktools.py"),
+                               str(HERE.parent.parent), str(dest), "--version", "1.0.0"],
+                              capture_output=True, text=True)
+        self.assertTrue(keep.exists(), "staging removed unrelated files")
+        self.assertEqual(keep.read_bytes(), b"saved")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("link", done.stderr)
+
     def test_no_exe_file_is_in_the_pack(self):
         rt, files = self.runtime()
         out, r = self.build(rt)

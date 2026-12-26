@@ -83,6 +83,9 @@ def stage(repo: Path, dest: Path, version: str | None = None) -> tuple[int, int,
     files = collect(repo)
     tid = tool_id_of(files)
     ver = resolve_version(repo, version)
+    # A deployment can already have a cooktools link. Never erase the tree it points at.
+    if dest.is_symlink() or getattr(dest, "is_junction", lambda: False)():
+        raise SystemExit(f"stage-cooktools: refusing linked destination {dest}")
     if dest.exists():
         shutil.rmtree(dest)
     dest.mkdir(parents=True, exist_ok=True)
@@ -106,7 +109,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("dest", type=Path)
     ap.add_argument("--version", default=None)
     args = ap.parse_args(argv)
-    count, size, tid = stage(args.repo.resolve(), args.dest.resolve(), args.version)
+    count, size, tid = stage(args.repo.resolve(), args.dest.absolute(), args.version)
     print(f"cooktools: {count} files ({size} bytes, tool_id={tid}) -> {args.dest}")
     return 0
 
