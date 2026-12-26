@@ -17,7 +17,6 @@
 namespace kui::trigger {
 
 inline constexpr uint32_t kZones = 10, kStrengths = 8, kMaxHz = 255;
-inline constexpr uint32_t kWeaponFirst = 2, kWeaponLast = 8;  // the controller's limits for a weapon effect
 
 enum class Side : uint32_t { L2 = 0, R2 = 1 };
 
@@ -57,9 +56,9 @@ inline std::optional<Bytes> resistance(uint32_t start, uint32_t strength) {
     return from_zone(kModeResistance, start, strength);
 }
 
-// Pushes back from zone `start` (2 to 7) to zone `end` (start + 1 to 8), then gives way, like the trigger of a gun.
+// Two distinct bits specify the start and end. The usual range is 2..8, but all ten zones fit.
 inline std::optional<Bytes> weapon(uint32_t start, uint32_t end, uint32_t strength) {
-    if (start < kWeaponFirst || end <= start || end > kWeaponLast || !strength_ok(strength)) return std::nullopt;
+    if (end <= start || end >= kZones || !strength_ok(strength)) return std::nullopt;
     const uint32_t zones = (1u << start) | (1u << end);
     return Bytes{kModeWeapon, static_cast<uint8_t>(zones), static_cast<uint8_t>(zones >> 8), static_cast<uint8_t>(strength - 1)};
 }

@@ -1469,7 +1469,7 @@ int main() {
             return kui::trigger_play(31, &bad, &a) == KILN_ERR_INVALID_ARGUMENT && a == 0;
         };
         CHECK(refused([](auto& x) { --x.size; }) && refused([](auto& x) { x.controller = 4; }) && refused([](auto& x) { x.trigger = 2; }));
-        CHECK(refused([](auto& x) { x.effect = 0; }) && refused([](auto& x) { x.effect = 4; }) && refused([](auto& x) { x.end = 9; }));
+        CHECK(refused([](auto& x) { x.effect = 0; }) && refused([](auto& x) { x.effect = 4; }) && refused([](auto& x) { x.end = 10; }));
         CHECK(w.empty());
         const auto sets = kui::g_sets[0];
         CHECK(kui::trigger_play(31, &e, &a) == KILN_OK && a && w.size() == 1 && w[0][1] == 0x04 && r2_is(w[0], kClick));

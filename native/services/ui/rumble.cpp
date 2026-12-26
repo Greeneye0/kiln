@@ -325,6 +325,11 @@ KilnResult trigger_play(KilnOwner owner, const KilnUiTrigger* t, KilnHandle* out
     else if (t->effect == KILN_UI_TRIGGER_WEAPON) bytes = trigger::weapon(t->start, t->end, t->strength);
     else if (t->effect == KILN_UI_TRIGGER_VIBRATION) bytes = trigger::vibration(t->start, t->strength, t->hz);
     if (!bytes) return KILN_ERR_INVALID_ARGUMENT;
+    if (t->effect == KILN_UI_TRIGGER_WEAPON && (t->start < 2 || t->end > 8)) {
+        static std::atomic<bool> warned{false};
+        if (!warned.exchange(true))
+            logf(KILN_LOG_WARN, "ui: DualSense weapon effect uses zones outside 2 to 8. Some controllers may ignore it.");
+    }
     const bool served = dualsense_start();  // true also without a DualSense: the effect then waits for one
     const uint32_t c = t->controller == KILN_UI_PAD_ACTIVE ? input_rumble_active_pad() : t->controller;
     {

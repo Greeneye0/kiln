@@ -14,7 +14,7 @@ public sealed unsafe class PadTriggersTests : IDisposable
     private static readonly List<string> Calls = [];
     private static readonly List<UiNative.GameTrigger> Changes = [];
     private static readonly HashSet<ulong> Listeners = [];
-    private static int _playResult, _stateResult, _listenResult;
+    private static int _playResult, _stateResult, _listenResult, _readResult;
     private static UiNative.TriggerState _state;
     private static ulong _handle;
     private static nint _uiTick;
@@ -29,7 +29,7 @@ public sealed unsafe class PadTriggersTests : IDisposable
         lock (Calls) Calls.Clear();
         Changes.Clear();
         Listeners.Clear();
-        _playResult = _stateResult = _listenResult = 0;
+        _playResult = _stateResult = _listenResult = _readResult = 0;
         _state = default;
         _handle = 900;
         _uiTick = 0;
@@ -38,6 +38,7 @@ public sealed unsafe class PadTriggersTests : IDisposable
         PadRumble.ResetForTests();
         GameTriggerPump.ResetForTests();
         UiNative.T->SubscribeUiTick = &SubscribeTick;
+        UiNative.T->Unsubscribe = &UnsubscribeTick;
         _input = (UiNative.InputTable*)NativeMemory.AllocZeroed((nuint)sizeof(UiNative.InputTable));
         _input->Header = new ServiceHeader { Size = (uint)sizeof(UiNative.InputTable), Version = 1 };
         _input->TriggerPlay = &Play;
@@ -66,6 +67,14 @@ public sealed unsafe class PadTriggersTests : IDisposable
     {
         _uiTick = (nint)fn;
         *handle = 912;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int UnsubscribeTick(ulong handle)
+    {
+        if (handle != 912 || _uiTick == 0) return 2;
+        _uiTick = 0;
         return 0;
     }
 
@@ -122,7 +131,7 @@ public sealed unsafe class PadTriggersTests : IDisposable
         foreach (var c in Changes)
             if (c.Seq > after && n < cap) out_[n++] = c;
         *written = n;
-        return itemSize == sizeof(UiNative.GameTrigger) ? 0 : 4;
+        return itemSize == sizeof(UiNative.GameTrigger) ? _readResult : 4;
     }
 
     private static void Change(GameTriggerEffect effect, uint setting = 1, uint flags = 0) => Changes.Add(new UiNative.GameTrigger
@@ -184,8 +193,8 @@ public sealed unsafe class PadTriggersTests : IDisposable
         Action[] wrong =
         [
             () => PadTriggerEffect.Resistance(-1, 1), () => PadTriggerEffect.Resistance(10, 1), () => PadTriggerEffect.Resistance(0, 0),
-            () => PadTriggerEffect.Resistance(0, 9), () => PadTriggerEffect.Weapon(1, 5, 1), () => PadTriggerEffect.Weapon(8, 9, 1),
-            () => PadTriggerEffect.Weapon(3, 3, 1), () => PadTriggerEffect.Weapon(3, 9, 1), () => PadTriggerEffect.Weapon(3, 4, 9),
+            () => PadTriggerEffect.Resistance(0, 9), () => PadTriggerEffect.Weapon(-1, 5, 1), () => PadTriggerEffect.Weapon(8, 10, 1),
+            () => PadTriggerEffect.Weapon(3, 3, 1), () => PadTriggerEffect.Weapon(3, 2, 1), () => PadTriggerEffect.Weapon(3, 4, 9),
             () => PadTriggerEffect.Vibration(10, 1, 1), () => PadTriggerEffect.Vibration(0, 9, 1), () => PadTriggerEffect.Vibration(0, 1, 0),
             () => PadTriggerEffect.Vibration(0, 1, 256), () => PadTriggers.Set(-2, PadTrigger.L2, Any, TimeSpan.Zero),
             () => PadTriggers.Set(4, PadTrigger.L2, Any, TimeSpan.Zero), () => PadTriggers.Set(0, (PadTrigger)2, Any, TimeSpan.Zero),
@@ -194,6 +203,14 @@ public sealed unsafe class PadTriggersTests : IDisposable
         foreach (var w in wrong) Assert.Throws<ArgumentOutOfRangeException>(w);
         Assert.Throws<ArgumentException>(() => PadTriggers.Set(0, PadTrigger.L2, default, TimeSpan.Zero));
         Assert.Empty(Calls);
+    }
+
+    [Fact]
+    public void Weapon_can_use_all_ten_encodable_zones()
+    {
+        Assert.Equal("weapon from zone 0 to 9, strength 5", PadTriggerEffect.Weapon(0, 9, 5).ToString());
+        Assert.True(PadTriggers.Set(0, PadTrigger.L2, PadTriggerEffect.Weapon(8, 9, 1), TimeSpan.Zero).IsValid);
+        Assert.Contains("zones 8-9", Assert.Single(Calls));
     }
 
     [Fact]
@@ -274,12 +291,14 @@ public sealed unsafe class PadTriggersTests : IDisposable
         a.Dispose();
         a.Dispose();
         Assert.Empty(Listeners);
+        Assert.Equal(0, _uiTick);
 
         var mod = Mod("trigger.listener", 72);
         AsMod(mod, () => PadTriggers.OnGameEffect(got.Add));
         Assert.Single(Listeners);
         mod.Retire();
         Assert.Empty(Listeners);
+        Assert.Equal(0, _uiTick);
         Change(GameTriggerEffect.BowFire);
         Frame();
         Assert.Empty(got);
@@ -335,11 +354,26 @@ public sealed unsafe class PadTriggersTests : IDisposable
     }
 
     [Fact]
+    public void A_failed_history_read_or_tick_registration_leaves_no_listener()
+    {
+        _readResult = UiNative.Unavailable;
+        Assert.Throws<KilnUnavailableException>(() => PadTriggers.OnGameEffect(_ => { }));
+        Assert.Empty(Listeners);
+        Assert.Equal(0, _uiTick);
+        _readResult = 0;
+        UiNative.T->SubscribeUiTick = null;
+        Assert.Throws<KilnUnavailableException>(() => PadTriggers.OnGameEffect(_ => { }));
+        Assert.Empty(Listeners);
+        Assert.Equal(0, _uiTick);
+    }
+
+    [Fact]
     public void Where_it_is_not_available()
     {
         Assert.Throws<ArgumentNullException>(() => PadTriggers.OnGameEffect(null!));
         _listenResult = UiNative.Unavailable;  // Kiln can't read the effect in this game build
         Assert.Equal(PadTriggers.GameCapability, Assert.Throws<KilnUnavailableException>(() => PadTriggers.OnGameEffect(_ => { })).Capability);
+        Assert.Equal(0, _uiTick);
         _input->Header.Size = UiNative.InputTouchSize;  // before 1.0.0
         Assert.Throws<KilnUnavailableException>(() => PadTriggers.OnGameEffect(_ => { }));
         Assert.False(PadTriggers.Set(0, PadTrigger.L2, Any, TimeSpan.Zero).IsValid);

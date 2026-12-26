@@ -40,7 +40,9 @@ static void bytes() {
 static void refused_values() {
     CHECK(resistance(9, 1) && !resistance(10, 1) && !resistance(0, 0) && !resistance(0, 9));
     CHECK(weapon(2, 3, 1) && weapon(2, 8, 8));
-    CHECK(!weapon(1, 5, 1) && !weapon(5, 5, 1) && !weapon(5, 4, 1) && !weapon(7, 9, 1) && !weapon(8, 9, 1));
+    CHECK(weapon(0, 9, 1) == (Bytes{0x25, 0x01, 0x02, 0}));
+    CHECK(weapon(1, 5, 1) && weapon(8, 9, 1));
+    CHECK(!weapon(5, 5, 1) && !weapon(5, 4, 1) && !weapon(7, 10, 1));
     CHECK(!weapon(2, 5, 0) && !weapon(2, 5, 9));
     CHECK(vibration(9, 8, 1) && !vibration(10, 1, 1) && !vibration(0, 0, 1) && !vibration(0, 9, 1));
     CHECK(!vibration(0, 1, 0) && !vibration(0, 1, 256));

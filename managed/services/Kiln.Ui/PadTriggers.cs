@@ -42,15 +42,17 @@ public readonly record struct PadTriggerEffect
 
     /// <summary>The trigger pushes back from zone <paramref name="start"/> to zone <paramref name="end"/>, then gives way,
     /// like the trigger of a gun.</summary>
-    /// <param name="start">2 to 7.</param>
-    /// <param name="end"><paramref name="start"/> + 1 to 8.</param>
+    /// <remarks>Use zones 2 through 8 for the usual feel. Kiln warns once about other zones and still sends them.
+    /// A controller may ignore them.</remarks>
+    /// <param name="start">0 to 8.</param>
+    /// <param name="end"><paramref name="start"/> + 1 to 9.</param>
     /// <param name="strength">1 to 8.</param>
     /// <exception cref="ArgumentOutOfRangeException">A value is outside its range.</exception>
     public static PadTriggerEffect Weapon(int start, int end, int strength) => new()
     {
         Kind = UiNative.TriggerWeapon,
-        Start = InRange(start, 2, 7, nameof(start)),
-        End = InRange(end, start + 1, 8, nameof(end)),
+        Start = InRange(start, 0, 8, nameof(start)),
+        End = InRange(end, start + 1, 9, nameof(end)),
         Strength = InRange(strength, 1, 8, nameof(strength)),
     };
 
@@ -399,7 +401,17 @@ internal static unsafe class GameTriggerPump
                 mod.Retiring -= Dispose;
                 if (Volatile.Read(ref _inside) == 0) mod.UnloadStarting -= UnloadWait;
             }
-            lock (Lock) _subs = Array.FindAll(_subs, s => !ReferenceEquals(s, this));
+            ulong tick = 0;
+            lock (Lock)
+            {
+                _subs = Array.FindAll(_subs, s => !ReferenceEquals(s, this));
+                if (_subs.Length == 0 && _tick != ulong.MaxValue)
+                {
+                    tick = _tick;
+                    _tick = 0;
+                }
+            }
+            if (tick != 0) UiNative.T->Unsubscribe(tick);
             if (UiNative.InputHasTriggers) UiNative.Input->GameTriggerUnlisten(listener);
         }
     }
@@ -408,7 +420,7 @@ internal static unsafe class GameTriggerPump
     private static int _pumping;
     private static int _errorLogged;
     private static Sub[] _subs = [];
-    private static ulong _tick;  // handle of the UI tick subscription, which stays until the game exits
+    private static ulong _tick;  // shared while the list is nonempty, ulong.MaxValue for a manually pumped test
 
     internal static int Subscribers
     {
@@ -419,7 +431,6 @@ internal static unsafe class GameTriggerPump
     {
         UiModCalls.RequireAlive(mod);
         if (mod is { Unloading: true }) throw new InvalidOperationException("the mod is unloading");
-        EnsureTick();
         ulong listener = 0;
         var rc = UiNative.Input->GameTriggerListen(UiModCalls.OwnerId(mod), &listener);
         if (rc != UiNative.Ok)
@@ -429,10 +440,23 @@ internal static unsafe class GameTriggerPump
                 rc == UiNative.Unavailable ? "Kiln can't read the game's trigger effect in this game build"
                     : $"kiln.ui.input refused to listen ({rc})");
         }
-        var sub = new Sub(handler, mod, listener) { After = BeforeNewest() };
-        if (mod is not null) mod.UnloadStarting += sub.UnloadWait;
-        // Add the subscriber to the list before TryOnRetiring: from then on the mod's unload can call Dispose, which removes it.
-        lock (Lock) _subs = [.. _subs, sub];
+        var sub = new Sub(handler, mod, listener);
+        try
+        {
+            sub.After = BeforeNewest();
+            if (mod is not null) mod.UnloadStarting += sub.UnloadWait;
+            // The last Dispose cannot take the tick away between registration and publishing this subscriber.
+            lock (Lock)
+            {
+                EnsureTick();
+                _subs = [.. _subs, sub];
+            }
+        }
+        catch
+        {
+            sub.Dispose();
+            throw;
+        }
         if (mod is null || (mod.TryOnRetiring(sub.Dispose) && mod is { Alive: true, Unloading: false })) return sub;
 
         sub.Dispose();
@@ -442,17 +466,14 @@ internal static unsafe class GameTriggerPump
         return UiModCalls.Nothing();
     }
 
-    private static void EnsureTick()
+    private static void EnsureTick()  // under Lock
     {
-        lock (Lock)
-        {
-            if (_tick != 0) return;
-            ulong handle = 0;
-            if (!UiNative.HasGameUi || UiNative.T->SubscribeUiTick == null ||
-                UiNative.T->SubscribeUiTick(0, &OnTick, null, &handle) != UiNative.Ok || handle == 0)
-                throw new KilnUnavailableException(PadTriggers.GameCapability, "the client UI tick is unavailable");
-            _tick = handle;
-        }
+        if (_tick != 0) return;
+        ulong handle = 0;
+        if (!UiNative.HasGameUi || UiNative.T->SubscribeUiTick == null || UiNative.T->Unsubscribe == null ||
+            UiNative.T->SubscribeUiTick(0, &OnTick, null, &handle) != UiNative.Ok || handle == 0)
+            throw new KilnUnavailableException(PadTriggers.GameCapability, "the client UI tick is unavailable");
+        _tick = handle;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -473,7 +494,9 @@ internal static unsafe class GameTriggerPump
     {
         uint n = 0;
         var rc = UiNative.Input->GameTriggerRead(after, buf, (uint)sizeof(UiNative.GameTrigger), Batch, &n);
-        return rc == UiNative.Ok ? (int)n : 0;
+        if (rc != UiNative.Ok || n > Batch)
+            throw new KilnUnavailableException(PadTriggers.GameCapability, $"kiln.ui.input could not read trigger changes ({rc})");
+        return (int)n;
     }
 
     /// <summary>The number before the newest change. A subscriber that starts there receives the newest change first.</summary>
