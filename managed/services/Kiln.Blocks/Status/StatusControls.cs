@@ -37,6 +37,7 @@ internal static class StatusControls
         public uint BarColor => ShieldColor ?? Ui.ShieldBars.DefaultColor.Rgba;
         /// <summary>A player who has it is invisible (<see cref="StatusBlock.Invisible"/>).</summary>
         public bool Invisible { get; init; }
+        public Color? InvisibleOutline { get; init; }
         /// <summary>A player who has it is sheltered (<see cref="StatusBlock.Shelter"/>).</summary>
         public bool Shelter { get; init; }
         /// <summary>It ends when its holder acts (<see cref="StatusBlock.BreakOnAction"/>).</summary>
@@ -392,6 +393,7 @@ internal static class StatusControls
     {
         foreach (var (entity, tag, spec) in ends)
         {
+            if (spec.InvisibleOutline != null) InvisibleOutlines.Set(new EntityId(entity), null, tag, null);
             if (spec.Invisible) Invisibility(new EntityId(entity), InvisibleKey(tag), false);
             IDisposable? shelter = null;
             lock (Gate)
@@ -506,6 +508,9 @@ internal static class StatusControls
             try
             {
                 Invisibility(holder, InvisibleKey(tag), true);
+                if (spec.InvisibleOutline is { } tint)
+                    lock (Gate)
+                        if (IsHeld(holder.Value, tag)) InvisibleOutlines.Set(holder, null, tag, tint);
             }
             catch (Exception e) when (e is InvalidOperationException or ArgumentException or KilnUnavailableException)
             {

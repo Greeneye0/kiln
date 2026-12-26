@@ -27,6 +27,7 @@ class Shared:
         self.left = Counter(uses) if uses is not None else None
         self.meshes = {}
         self.asked = {}
+        self.compiled = None  # a recipe's pending batches, keyed by the same mesh id
 
     def once(self, key, work):
         """work()'s value, worked out once per cook: a base model, a skeleton's scale and the like, the same for every step."""

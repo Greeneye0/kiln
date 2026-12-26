@@ -173,9 +173,9 @@ struct Game {
             });
             return KILN_OK;
         };
-        b.equip = [](void* u, const KilnItemsEquipRequest& r, gi::DoneFn done, void* ctx) -> KilnResult {
+        b.equip = [](void* u, const KilnItemsEquipRequest&, gi::DoneFn done, void* ctx) -> KilnResult {
             Game* g = of(u);
-            g->queue.push_back([r, done, ctx] {
+            g->queue.push_back([done, ctx] {
                 gi::Done d;
                 d.ok = true;
                 d.receipt = "{\"status\":\"done\"}";
@@ -183,9 +183,9 @@ struct Game {
             });
             return KILN_OK;
         };
-        b.rename = [](void* u, const KilnItemsRenameRequest& r, gi::DoneFn done, void* ctx) -> KilnResult {
+        b.rename = [](void* u, const KilnItemsRenameRequest&, gi::DoneFn done, void* ctx) -> KilnResult {
             Game* g = of(u);
-            g->queue.push_back([r, done, ctx] {
+            g->queue.push_back([done, ctx] {
                 gi::Done d;
                 d.ok = true;
                 d.receipt = "{\"status\":\"done\",\"changed\":true}";

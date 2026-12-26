@@ -61,6 +61,19 @@ void items_log(int level, const char* fmt, ...) {
     std::printf("  log[%d] %s\n", level, b);
 }
 const KilnApi* items_api() { return hooks_shim::api(); }  // the hooks go through the kiln.hooks stand-in
+// The station service's answers are exercised separately over BasicPlayerInfos in respec_sources_test.
+bool chest_open = false, chest_right = true, chest_online = true;
+uint64_t chest_life = 0;
+int chest_reads = 0, chest_commits = 0;
+int32_t check_chest_move(const KilnItemsChestWitness& w, KilnEntity chest, const char** why) {
+    ++chest_reads;
+    if (!chest_open || !chest_life) return *why = "world unavailable", KILN_ITEMS_UNAVAILABLE;
+    if (!chest_online || w.player != 1 || w.handle != 64 || w.joined_step != 20)
+        return *why = "player left", KILN_ITEMS_REFUSED;
+    if (chest != 2100 || w.chest_serial != chest_life) return *why = "chest changed", KILN_ITEMS_SLOT_CHANGED;
+    if (!chest_right) return *why = "permission lost", KILN_ITEMS_REFUSED;
+    return KILN_ITEMS_DONE;
+}
 // received.cpp reads a delivered piece of gear's level and rarity through gear.cpp (not in this test): item entity 9001 is
 // a level 20 Epic sword, anything else has no gear to read
 KilnResult gear_read(KilnEntity entity, uint32_t, KilnItemsGearState* out) {
@@ -3591,6 +3604,171 @@ void storage_guard_test() {
     storage_guards.store(nullptr);
 }
 
+void chest_move_test() {
+    const auto saved = E;
+    E.sets_ok = false; // receiving an item must still detect a commit that rolls itself back
+    E.commit_guards_ok = true;
+    E.tx_guard_flags = 0x170; E.tx_empty_state = 0xa0; E.tx_touched_count = 0x178;
+    set_tx_ctor(&fake_tx_ctor);
+    set_tx_init(+[](void*, const void*) { chest_open = true; });
+    set_commit(+[](void*) { ++chest_commits; });
+    set_rollback(&fake_tx_rollback);
+    set_free_arrays(+[](void*) { chest_open = false; });
+    set_slot_transfer_amount(nullptr);
+    E.instances_ok = true;
+    stamps().reset();
+    FakeTx tx;
+    Access a;
+    check(access_from_tx(&tx, &a), "chest: usable transaction");
+    constexpr uint32_t chest = 2100, page = 2101;
+    constexpr uint64_t life = 0x4000000700000003ull;
+    MoveJob job{};
+    auto prepare = [&] {
+        reset_world();
+        make_setup(chest, {page});
+        comp(T_SETUP, P, kSetupSize)[kSetupFlags] = 1;
+        put(page, 0, WOOD, 7);
+        chest_life = life;
+        chest_right = chest_online = true;
+        chest_commits = chest_reads = 0;
+        job = {};
+        job.r.kind = KILN_MOVE_STACK;
+        job.r.flags = KILN_ITEMS_MOVE_CHECKED | KILN_ITEMS_MOVE_CHEST;
+        job.r.from = chest;
+        job.r.to = P;
+        job.r.slot = KILN_SLOT_ID(page, 0);
+        job.r.to_slot = KILN_SLOT_ID(P, 5);
+        job.r.count = 1;
+        job.source = {WOOD, 7, 0, 0};
+        job.chest = {P, 64, 20, life};
+    };
+    auto run = [&] {
+        unsigned long code = 0;
+        KilnItemsMoveResult r{};
+        check(run_move(a, job, reinterpret_cast<uint8_t*>(&tx), &r, &code) && !chest_open, "chest: transaction closed");
+        return r;
+    };
+    auto refused = [&](int status, const char* reason) {
+        const auto before = g_comps;
+        const auto commits = chest_commits;
+        const auto r = run();
+        check(r.status == status && r.message[0] && !r.done && !r.change_count && before == g_comps &&
+              commits == chest_commits, reason);
+    };
+    prepare(); E.commit_guards_ok = false;
+    refused(KILN_ITEMS_UNAVAILABLE, "chest: without the game's commit checks nothing starts");
+    E.commit_guards_ok = true;
+    prepare(); chest_right = false;
+    refused(KILN_ITEMS_REFUSED, "chest: right revoked with both slots unchanged");
+    prepare(); ++chest_life;
+    refused(KILN_ITEMS_SLOT_CHANGED, "chest: same id and contents, different life");
+    prepare(); chest_online = false;
+    refused(KILN_ITEMS_REFUSED, "chest: player gone");
+    prepare(); ++job.chest.joined_step;
+    refused(KILN_ITEMS_REFUSED, "chest: player id reused");
+    prepare(); chest_life = 0;
+    refused(KILN_ITEMS_UNAVAILABLE, "chest: world stopped or ledger busy");
+    prepare(); put(P, 5, WOOD, 250); job.destination = {WOOD, 250, 0, 0};
+    refused(KILN_ITEMS_NO_ROOM, "chest: full target never spills into another slot");
+    prepare(); put(P, 5, IRON, 1);
+    refused(KILN_ITEMS_SLOT_CHANGED, "chest: empty target filled since the read");
+    prepare(); put(page, 0, WOOD, 6);
+    refused(KILN_ITEMS_SLOT_CHANGED, "chest: another request took one");
+    prepare(); comp(T_SETUP, chest, kSetupSize)[kSetupFlags] = 2;
+    refused(KILN_ITEMS_REFUSED, "chest: an NPC is no container");
+    prepare(); make_setup(chest, {page, P});
+    refused(KILN_ITEMS_REFUSED, "chest: a page shared by both owners is ambiguous");
+    prepare(); g_comps.erase({T_INV, P});
+    refused(KILN_ITEMS_UNAVAILABLE, "chest: an unreadable target page is not an empty one");
+    prepare(); g_comps.erase({T_SEL, P});
+    refused(KILN_ITEMS_UNAVAILABLE, "chest: unreadable player selection");
+    prepare();
+    set_slot_transfer(+[](Result12* r, void* t, uint64_t dst, uint64_t src, int mode) {
+        fake_transfer(r, t, dst, src, mode);
+        put(P, 6, WOOD, 1);
+        return r;
+    });
+    refused(KILN_ITEMS_REFUSED, "chest: an extra copy elsewhere rolls the entire move back");
+    prepare();
+    set_slot_transfer(+[](Result12* r, void* t, uint64_t dst, uint64_t src, int mode) {
+        fake_transfer(r, t, dst, src, mode);
+        static_cast<uint8_t*>(t)[E.tx_guard_flags] |= 0x40;
+        return r;
+    });
+    refused(KILN_ITEMS_REFUSED, "chest: a rollback flagged after transfer cannot report success");
+    prepare();
+    set_slot_transfer(+[](Result12* r, void* t, uint64_t dst, uint64_t src, int mode) {
+        fake_transfer(r, t, dst, src, mode);
+        static_cast<FakeTx*>(t)->words[E.tx_empty_state / 8] = nullptr;
+        static_cast<uint8_t*>(t)[E.tx_touched_count] = 1;
+        return r;
+    });
+    refused(KILN_ITEMS_REFUSED, "chest: a touched inventory without empty state cannot commit");
+    prepare();
+    set_slot_transfer(+[](Result12* r, void* t, uint64_t dst, uint64_t src, int mode) {
+        fake_transfer(r, t, dst, src, mode);
+        put(P, 5, 0, 0);
+        return r;
+    });
+    refused(KILN_ITEMS_REFUSED, "chest: a missing gain rolls back the loss");
+    prepare();
+    set_slot_transfer(+[](Result12* r, void* t, uint64_t, uint64_t src, int mode) {
+        return fake_transfer(r, t, KILN_SLOT_ID(P, 6), src, mode);
+    });
+    refused(KILN_ITEMS_REFUSED, "chest: a correct amount in the wrong slot rolls back");
+    prepare();
+    set_slot_transfer(+[](Result12* r, void* t, uint64_t dst, uint64_t src, int mode) {
+        fake_transfer(r, t, dst, src, mode);
+        g_fault_inventory_once = P; // the post-transfer read faults after both slots have changed
+        return r;
+    });
+    {
+        const auto before = g_comps;
+        KilnItemsMoveResult result{};
+        unsigned long code = 0;
+        check(!run_move(a, job, reinterpret_cast<uint8_t*>(&tx), &result, &code) && code &&
+              !chest_open && !chest_commits && !g_fault_inventory_once && g_comps == before,
+              "chest: an exception before commit rolls back both sides and closes the transaction");
+    }
+    set_slot_transfer(&fake_transfer);
+    prepare(); set_commit(nullptr);
+    refused(KILN_ITEMS_UNAVAILABLE, "chest: the game could not start commit, both sides roll back");
+    set_commit(+[](void*) { ++chest_commits; });
+    prepare();
+    set_slot_transfer_amount(&fake_amount);
+    g_amount_eats = 1;
+    refused(KILN_ITEMS_REFUSED, "chest: game took one and refused the put, no item lost");
+    g_amount_eats = 0;
+    prepare(); put(P, 5, WOOD, 2); job.destination = {WOOD, 2, 0, 0};
+    const auto calls = g_amount_calls;
+    auto merged = run();
+    check(merged.status == KILN_ITEMS_DONE && merged.done == 1 && chest_commits == 1 && g_amount_calls == calls + 1 &&
+          count_at(page, 0) == 6 && count_at(P, 5) == 3, "chest: merge takes and adds exactly one");
+    set_slot_transfer_amount(nullptr);
+    prepare();
+    auto r = run();
+    check(r.status == KILN_ITEMS_DONE && r.done == 1 && r.change_count == 1 && chest_commits == 1 && chest_reads > 0 &&
+          count_at(page, 0) == 6 && count_at(P, 5) == 1, "chest: one from a stack, checked inside the transaction");
+    refused(KILN_ITEMS_SLOT_CHANGED, "chest: duplicate request cannot commit twice");
+    prepare(); put(page, 0, 0, 0); put(P, 5, SWORD, 1, 3077);
+    std::swap(job.r.from, job.r.to); std::swap(job.r.slot, job.r.to_slot);
+    job.source = {SWORD, 1, 3077, stamp_for(3077, SWORD)};
+    chest_right = false;
+    refused(KILN_ITEMS_REFUSED, "chest: deposit also needs the right");
+    chest_right = true;
+    ++job.source.stamp;
+    refused(KILN_ITEMS_SLOT_CHANGED, "chest: another piece of gear with the same id");
+    --job.source.stamp;
+    r = run();
+    check(r.status == KILN_ITEMS_DONE && r.done == 1 && chest_commits == 1 && !item_at(P, 5) &&
+          pide_at(page, 0) == 3077 && r.changes[0].reserved == job.source.stamp, "chest: deposit keeps the exact gear");
+    job.r.flags = KILN_ITEMS_MOVE_CHECKED;
+    chest_reads = 0;
+    (void)run();
+    check(!chest_reads, "chest: released moves never consult the new checks");
+    E = saved;
+}
+
 void checked_move_test() {
     set_tx_ctor(&fake_tx_ctor);
     set_tx_init(&fake_tx_init);
@@ -5484,6 +5662,7 @@ void take_unchanged_test() {
 int main(int argc, char** argv) {
     setup_engine();
     const std::string mode = argc > 1 ? argv[1] : "all";
+    if (mode == "chest") { chest_move_test(); return failures ? EXIT_FAILURE : EXIT_SUCCESS; }
     if (mode == "checked") { checked_move_test(); return failures ? EXIT_FAILURE : EXIT_SUCCESS; }
     if (mode == "within") {
         within_move_test();
@@ -5557,6 +5736,8 @@ int main(int argc, char** argv) {
         std::printf("items move test (%s): %d failure(s)\n", mode.c_str(), failures);
         return failures ? EXIT_FAILURE : EXIT_SUCCESS;
     }
+    chest_move_test();
+    setup_engine();
     checked_move_test();
     setup_engine();
     within_move_test();

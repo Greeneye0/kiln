@@ -48,6 +48,21 @@ fn archive(root: &Path, epoch: u8) -> PathBuf {
     path
 }
 
+#[test]
+fn review_checks_the_whole_selection_on_the_data_drive() {
+    let root = TempDir::new(&std::env::temp_dir(), "review-space").unwrap();
+    let dirs = DataDirs::at(root.path().join("data"));
+    let id = profile::create(&dirs, "Locked", None).unwrap().id;
+    let lock = archive(root.path(), 1);
+    let bytes: u64 = SOURCES.iter().map(|name| fs::metadata(root.path().join(format!("{name}-1.kiln"))).unwrap().len()).sum();
+    crate::fetch::with_free_space_for_tests(Some(1), || {
+        let e = preview(&dirs, &id, &lock, &labels()).unwrap_err();
+        assert!(e.detail.unwrap()["neededBytes"].as_u64().unwrap() >= crate::data_folder::needed_bytes(bytes, 2, 4096));
+    });
+    let plan = prepare(&dirs, &id, &lock, &labels()).unwrap();
+    assert!(plan.scratch.path().starts_with(&dirs.root));
+}
+
 fn interrupt_name(point: Point) -> String { format!("{point:?}") }
 
 /// Exit without unwinding or running TempDir and lock destructors. The parent checks the

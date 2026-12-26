@@ -447,7 +447,55 @@ transaction, in the step it runs, so nothing changes between the check and the m
   the game's side: Flamebound Ledger's lab fixture (a deposit into a magic chest, a stale drag refused, a withdraw into an
   exact bag slot, a request sent twice moving once). The guide: [modding/inventory.md](../modding/inventory.md#checked-moves).
 
-**Transfers without a Fuel accessor** (after 0.2.0-dev.32.38, KR-3B7E). A Quick Stack Station, the R key and Move All
+### Chest access and moves
+
+Since 1.0, on the server tick, `Items.MayAccessChest(player, chestId, checkLocks)` answers for both taking and
+putting. See the [one-item example](../modding/inventory.md#one-item-between-a-player-and-a-chest).
+
+| `ChestAccessCheck.Answer` | Meaning |
+|---|---|
+| `Allowed` | The requested checks passed for this login. |
+| `NoGroupRight` | The current player lacks `PlayerPermissions.AccessInventories`. |
+| `NotStorage` | No initialized storage container, or a player, NPC, player storage holder or production station. |
+| `Locked` | A requested interaction lock condition failed. |
+| `Unknown` | Kiln could not confirm the login, right, storage or requested lock. |
+
+An ordinary chest and another plain container with the same inventory setup look alike. Choose the containers
+your mod offers. Pass true to test the active `InteractionLock` (required item already paid, group permissions,
+buffs, time of day, toggle and water). The read spends nothing. Pass false to skip that lock, including one your
+mod supplied. Neither call tests base membership, building rights, proximity, actor health, another mod's protections
+or whether the game offers an interaction. The [game's transfer handler](../../re/admin-protect.md) (section 3.1)
+checks a 50 m range and the target actor's life. It has no separate take and put rights or base test.
+
+Keep `access.Chest` and `((PlayerRef)player).Entity` with the slots you showed. The chest ref carries the
+[server world's serial](../modding/contract.md) even for a newly placed chest whose `EntityRef.Of` uses a spawn
+stamp. A read can allow access while `access.Chest.HasSerial` is false. In that case wait and read everything
+again. Never attach a fresh serial to an old selection.
+
+`Items.MoveChestItem(player, from, expected, to, destination)` moves one item. Both slots are required, including
+an empty destination. The transaction checks the current login and inventory right, the chest's world and life,
+storage type, page membership and both slots as for `MoveChecked`. It refuses equipped, held and action bar slots.
+Only the read checks locks. The move cannot grant another slot or a partial amount. It verifies that just one item
+left and arrived before committing. A plain stack replaced with the same item and count still matches.
+
+Check `MoveResult.Succeeded` and `Message`. A replaced chest or changed slot gives `SlotChanged`, a full destination
+`NoRoom`, a lost right or login `Refused`, a closed world `Dropped`. A missing or busy lifetime ledger gives
+`Unavailable`. `Items.ChestMovesAvailable` checks move support, including the game's commit checks. The move also
+needs player records, the [linked storage checks](stations.md), `world.entity_incarnation`, and `items.instances`
+for gear. With an older native service the read gives `Unknown` and the move is unavailable. A 33.x server lacks
+these APIs. A 1.0 server can use them with 33.x clients. No new network messages are needed.
+
+Native callers check `KilnItemsStatus2.reserved & KILN_ITEMS_HAS_CHEST_MOVE` and use `KilnItemsChestMoveRequest`
+with `KILN_ITEMS_MOVE_CHECKED | KILN_ITEMS_MOVE_CHEST`. The player witness keeps the full handle and join step.
+An older kiln.items refuses the flag. The `kiln.items.inventory_kinds` v1 table appends `check_chest` in
+`KilnItemsChestApi`. Check the table size first. This part checks storage and optional locks using the supplied
+permissions. The managed read checks the login and group right.
+
+Tested with simulated inventories and player records. A live server and a hosted world still need a game check.
+
+### Transfers without a Fuel accessor
+
+After 0.2.0-dev.32.38 (KR-3B7E), a Quick Stack Station, the R key and Move All
 leave the setup's Fuel word at `+0x70` zero. `InventoryTxInit` copies that zero to `tx[7]`. Neither the transfer hooks
 nor craft payments need Fuel. A handler's `move` uses the game's own slot transfer on that same transaction.
 

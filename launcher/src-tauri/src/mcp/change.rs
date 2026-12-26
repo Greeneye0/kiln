@@ -247,7 +247,7 @@ async fn library_add(ctx: Arc<Ctx>, a: Value) -> Result<Value, Error> {
             return Err(Error::invalid(format!("{s} is a Crucible pack: package_install installs it.")));
         }
         let p = existing_path(&s)?;
-        kiln_manage::quick::validate_import_path(&p)?;
+        kiln_manage::quick::preflight_import_path(&p)?;
         paths.push(s);
     }
     let g = game(&game_id).await?;

@@ -151,6 +151,57 @@ public enum GameHudPart
     Notifications = 11,
     /// <summary>The multitool. Not seen on the current game build.</summary>
     Multitool = 12,
+    /// <summary>The floating stamina ring drawn beside the player while sprinting, gliding or climbing. Since 1.0.</summary>
+    StaminaRing = 13,
+}
+
+/// <summary>Options for <see cref="Ui.GameHud.HidePlayDisplay"/>: a disposable hold that hides the game's whole play
+/// display (all HUD parts, floating stamina ring, prompts, world names and health bars, damage numbers, tips, banners
+/// and vignettes) while keeping menus, dialogs, the pause menu, chat and the death screen visible. Since 1.0.</summary>
+public sealed class PlayDisplayHoldOptions
+{
+    /// <summary>Maximum time this hold stays active before releasing automatically. Null: no timeout (the hold still
+    /// releases on dispose, mod unload, a mod throw, or returning to the main menu). Must be positive when set.</summary>
+    public TimeSpan? Timeout { get; init; }
+
+    /// <summary>Also hide Kiln's own play-time overlays (mod HUD lines, <see cref="RenderFrameEvent"/> overlays,
+    /// <see cref="Ui.Frame"/> callbacks, non-interactive <see cref="UiWindow"/>s, everyday toasts, native markers and
+    /// creature speech bubbles) while playing. Default: <c>false</c>, so a mod's subtitles or skip prompt stay visible
+    /// over the hidden game display. Interactive windows, screens, confirmations, safety notices and the Kiln menu
+    /// always stay visible.</summary>
+    public bool HideKilnOverlay { get; init; }
+
+    /// <summary>Optional short diagnostic label shown in <see cref="Ui.GameHud.PlayDisplay"/> readback (for example,
+    /// <c>"intro-cutscene"</c>).</summary>
+    public string? Reason { get; init; }
+}
+
+/// <summary>One active hold hiding the game's play display (<see cref="Ui.GameHud.PlayDisplay"/>). Since 1.0.</summary>
+/// <param name="Owner">Id of the mod holding it (<c>"kiln"</c> for Kiln's own holds).</param>
+/// <param name="Until">UTC wall time when this hold's timeout expires, or null when it has no timeout.</param>
+/// <param name="HideKilnOverlay">Whether this hold also hides Kiln's own play-time overlays.</param>
+/// <param name="Reason">Optional diagnostic label supplied by the holder, or null.</param>
+public sealed record PlayDisplayHolder(string Owner, DateTimeOffset? Until, bool HideKilnOverlay, string? Reason)
+{
+    /// <summary>Short label for logs and diagnostics; never null.</summary>
+    public string DisplayName => string.IsNullOrEmpty(Reason) ? Owner : $"{Owner} ({Reason})";
+}
+
+/// <summary>Current state of the whole play-display hold (<see cref="Ui.GameHud.PlayDisplay"/>). A detached copy: read
+/// the property again to see changes. Since 1.0.</summary>
+/// <param name="IsHidden">True while at least one live hold is hiding the game's play display.</param>
+/// <param name="KilnOverlayHidden">True while at least one live hold also asked for <see cref="PlayDisplayHoldOptions.HideKilnOverlay"/>.</param>
+/// <param name="HiddenUntil">UTC wall time when the last hold expires if every active hold has a timeout; null when
+/// visible or when any active hold has no timeout.</param>
+/// <param name="Holders">The active holds in acquisition order.</param>
+public sealed record PlayDisplayState(
+    bool IsHidden,
+    bool KilnOverlayHidden,
+    DateTimeOffset? HiddenUntil,
+    IReadOnlyList<PlayDisplayHolder> Holders)
+{
+    /// <summary>Empty state: nothing is hiding the play display.</summary>
+    public static readonly PlayDisplayState Visible = new(false, false, null, []);
 }
 
 /// <summary>One of the game's own HUD parts as <see cref="Ui.GameHud.Parts"/> reports it. A detached copy: read the list
@@ -215,6 +266,43 @@ public static partial class Ui
 
         /// <summary>The capability row for scaling the parts: <c>ui.game_hud_scale</c>.</summary>
         public const string ScaleCapability = "ui.game_hud_scale";
+
+        /// <summary>The capability row for hiding the whole play display: <c>ui.game_hud_play_hide</c>. Since 1.0.</summary>
+        public const string PlayDisplayCapability = "ui.game_hud_play_hide";
+
+        /// <summary>The whole play display can be hidden here (capability <c>ui.game_hud_play_hide</c>): a game client
+        /// whose PlayStateUi opacity scope Kiln found, with a kiln-core that has play-display hide. A check only: it
+        /// installs no hook. <see cref="PlayDisplayUnavailableReason"/> says why not. Any thread. Since 1.0.</summary>
+        [AnyThread, CapabilityGuard(PlayDisplayCapability)]
+        public static bool PlayDisplayAvailable => GameHudPlayHide.Available(out _);
+
+        /// <summary>Why <see cref="PlayDisplayAvailable"/> is false, in plain words; empty when it is true. Any thread.
+        /// Since 1.0.</summary>
+        [AnyThread]
+        public static string PlayDisplayUnavailableReason => GameHudPlayHide.Available(out var why) ? "" : why;
+
+        /// <summary>Current state of the whole play-display hold: whether it is hidden, whether Kiln's own play-time
+        /// overlays are hidden too, when the last timed hold expires, and who holds it. A check only: it installs no
+        /// hook. Any thread. Since 1.0.</summary>
+        [AnyThread]
+        public static PlayDisplayState PlayDisplay => GameHudPlayHide.Read();
+
+        /// <summary>Hides everything the game draws while playing (all HUD parts, floating stamina ring, interaction
+        /// prompts, names and health bars over heads, damage numbers, tips, banners and vignettes) until the returned
+        /// handle is disposed, its <see cref="PlayDisplayHoldOptions.Timeout"/> expires, your mod unloads or throws an
+        /// unhandled exception, or the player returns to the main menu. Multiple mods' holds are reference-counted: the
+        /// display stays hidden until the last hold releases. Menus, dialogs, the pause menu, chat being typed and the
+        /// death screen always remain visible and reachable. By default Kiln's own overlay stays visible so a mod's
+        /// subtitles or skip hint still show; set <see cref="PlayDisplayHoldOptions.HideKilnOverlay"/> to hide Kiln's
+        /// play-time overlays too. Any thread. Since 1.0.</summary>
+        /// <param name="options">Optional timeout, Kiln overlay flag, and diagnostic reason.</param>
+        /// <returns>A disposable hold handle owned by your mod.</returns>
+        /// <exception cref="ArgumentOutOfRangeException"><see cref="PlayDisplayHoldOptions.Timeout"/> is zero or negative.</exception>
+        /// <exception cref="KilnUnavailableException"><see cref="PlayDisplayAvailable"/> is false.</exception>
+        /// <remarks>A late call (your mod has unloaded) holds nothing and returns a handle that does nothing.</remarks>
+        [AnyThread, RequiresCapability(PlayDisplayCapability)]
+        public static IDisposable HidePlayDisplay(PlayDisplayHoldOptions? options = null) =>
+            UiModCalls.TryOwner("Ui.GameHud.HidePlayDisplay", out var mod) ? GameHudPlayHide.Hide(mod, options) : UiModCalls.Nothing();
 
         /// <summary>The parts can be read, moved and hidden here (capability <c>ui.game_hud_parts</c>): a game client whose HUD
         /// scopes Kiln found, with a kiln-core that has the parts. A check only: it does not hook the HUD (reading
@@ -442,13 +530,14 @@ internal static unsafe class GameHudNative
 {
     public const string Service = "kiln.ui.gamehud";
     public const uint Version = 1;
-    public const uint Hints = 1, Compass = 2, Parts = 4, PartScale = 8;
+    public const uint Hints = 1, Compass = 2, Parts = 4, PartScale = 8, PlayHide = 16;
     public const uint PartHidden = 1, PartOutline = 2;
     public const uint PartSeen = 1, PartDrawn = 2, PartEdited = 4;
-    public const int PartCount = 13;
+    public const int PartCount = 14;
     public const int LabelBytes = 128;
     public const string NoService = "kiln.ui.gamehud is not here (a dedicated server, or a kiln-core older than 0.2.0-dev.32.13)";
     public const string NoParts = "kiln.ui.gamehud has no HUD parts (a kiln-core older than 0.2.0-dev.33.1)";
+    public const string NoPlayHide = "kiln.ui.gamehud has no play-display hide (a kiln-core older than 1.0)";
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct Hint
@@ -502,6 +591,15 @@ internal static unsafe class GameHudNative
         public delegate* unmanaged[Cdecl]<PartEdit*, uint, int> SetPartEdits;
     }
 
+    /// <summary>The 56-byte table: the 40-byte prefix, then set_play_hidden and play_hidden (since 1.0).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct PlayHideTable
+    {
+        public PartsTable Base;
+        public delegate* unmanaged[Cdecl]<byte, byte, int> SetPlayHidden;
+        public delegate* unmanaged[Cdecl]<byte*, byte*, int> PlayHidden;
+    }
+
     private static Table* _t;
     private static int _tried;
 
@@ -530,6 +628,18 @@ internal static unsafe class GameHudNative
             if (t == null || t->Header.Size < (uint)sizeof(PartsTable)) return null;
             var p = (PartsTable*)t;
             return p->Parts != null && p->SetPartEdits != null ? p : null;
+        }
+    }
+
+    /// <summary>The 56-byte table, or null where kiln-core's table is older than 1.0 (no play-display hide).</summary>
+    internal static PlayHideTable* H
+    {
+        get
+        {
+            var t = T;
+            if (t == null || t->Header.Size < (uint)sizeof(PlayHideTable)) return null;
+            var h = (PlayHideTable*)t;
+            return h->SetPlayHidden != null && h->PlayHidden != null ? h : null;
         }
     }
 
@@ -563,9 +673,13 @@ internal static unsafe class GameHudNative
             ServiceCaps.LowerOff(Ui.GameHints.Capability, CapabilityReason.ServiceOlder, NoService);
             ServiceCaps.LowerOff(Ui.GameCompass.Capability, CapabilityReason.ServiceOlder, NoService);
         }
-        if (P != null) return;
-        ServiceCaps.LowerOff(Ui.GameHud.Capability, CapabilityReason.ServiceOlder, T == null ? NoService : NoParts);
-        ServiceCaps.LowerOff(Ui.GameHud.ScaleCapability, CapabilityReason.ServiceOlder, T == null ? NoService : NoParts);
+        if (P == null)
+        {
+            ServiceCaps.LowerOff(Ui.GameHud.Capability, CapabilityReason.ServiceOlder, T == null ? NoService : NoParts);
+            ServiceCaps.LowerOff(Ui.GameHud.ScaleCapability, CapabilityReason.ServiceOlder, T == null ? NoService : NoParts);
+        }
+        if (H == null)
+            ServiceCaps.LowerOff(Ui.GameHud.PlayDisplayCapability, CapabilityReason.ServiceOlder, T == null ? NoService : NoPlayHide);
     }
 }
 

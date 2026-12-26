@@ -219,6 +219,28 @@ void instances() {
     CHECK(table.empty());
 }
 
+void equipment() {
+    KilnRenderModelDyes e{colors(7, 1, 1, 1), {0x112233, 0x223344, 0x334455}};
+    e.colors.size = sizeof e;
+    e.colors.flags = 1;
+    CHECK(valid(&e.colors));
+    Book b;
+    b.set(7, e.colors, 0, 1);
+    std::unordered_map<KilnEntity, Packed> shown;
+    b.show(10, shown);
+    Table table;
+    table.set(41, shown.at(7));
+    Packed got;
+    CHECK(table.get(41, &got) && got.dyes.present);
+    uint32_t words[] = {0xaa000000, 0xbb000000, 0xcc000000};
+    apply_dyes(got.dyes, reinterpret_cast<uint8_t*>(words));
+    CHECK(words[0] == 0xaa112233 && words[1] == 0xbb223344 && words[2] == 0xcc334455);
+    table.remove(41);
+    CHECK(table.empty() && !table.get(41, &got));
+    e.colors.size = sizeof e.colors;
+    CHECK(!valid(&e.colors));
+}
+
 void readers() {
     Table table;
     std::atomic<bool> stop{false};
@@ -245,6 +267,7 @@ int main() {
     beat();
     worlds();
     instances();
+    equipment();
     readers();
     std::printf("model_colors_test: %d checks PASSED\n", g_checks);
     return 0;

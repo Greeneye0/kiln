@@ -13,11 +13,11 @@ and their [MIT licence](../../../licenses/GreeneyeGameHud-LICENSE.txt), included
 
 | Layer | Where |
 |---|---|
-| Managed | `managed/services/Kiln.Ui/GameHud.cs` (`Ui.GameHints`, `Ui.GameCompass`, `GameHint`, `GameCompassMark`, `GameCompassGlyph`, `GameCompassPlace`, `GameHudResult`) |
-| Native | kiln-core's `kiln.ui.gamehud` v1 (`native/core/abi/services/kiln_ui_gamehud.h`, `native/core/src/services/ui_native_gamehud.cpp`, rules in `ui_gamehud_core.h`). Internal: mods use Kiln.Ui |
-| sigdb | `sigdb/symbols/client.d/ui-game-hud.json`: features `ui.game_hints` and `ui.game_compass`; `ui-game-hud-parts.json`: features `ui.game_hud_parts` and `ui.game_hud_scale` |
-| Tests | `native/core/tests/test-ui-gamehud.sh` (`ui_gamehud_test.cpp`, `ui_gamehud_parts_test.cpp`, `ui_game_hud_parts_sigdb_test.py`); `managed/tests/Kiln.Ui.Tests/GameHudTests.cs` |
-| Capability | `ui.game_hints`, `ui.game_compass`, `ui.game_hud_parts`, `ui.game_hud_scale` |
+| Managed | `managed/services/Kiln.Ui/GameHud.cs`, `GameHudParts.cs`, `GameHudPlayHide.cs` (`Ui.GameHints`, `Ui.GameCompass`, `Ui.GameHud`, `GameHudPart`, `PlayDisplayHoldOptions`, `PlayDisplayHolder`, `PlayDisplayState`) |
+| Native | kiln-core's `kiln.ui.gamehud` v1 (`native/core/abi/services/kiln_ui_gamehud.h`, `native/core/src/services/ui_native_gamehud.cpp`, rules in `ui_gamehud_core.h`, `ui_gamehud_parts_core.h`). Internal: mods use Kiln.Ui |
+| sigdb | `sigdb/symbols/client.d/ui-game-hud.json` (`ui.game_hints`, `ui.game_compass`); `ui-game-hud-parts.json` (`ui.game_hud_parts`, `ui.game_hud_scale`); `ui-game-hud-play-hide.json` (`ui.game_hud_play_hide`) |
+| Tests | `native/core/tests/test-ui-gamehud.sh` (`ui_gamehud_test.cpp`, `ui_gamehud_parts_test.cpp`, `ui_game_hud_parts_sigdb_test.py`); `managed/tests/Kiln.Ui.Tests/GameHudTests.cs`, `GameHudPartsTests.cs`, `GameHudPlayDisplayTests.cs` |
+| Capability | `ui.game_hints`, `ui.game_compass`, `ui.game_hud_parts`, `ui.game_hud_scale`, `ui.game_hud_play_hide` |
 
 ```csharp
 // an entry on the inventory and chest screens, following the player's binding of "mymod.stack"
@@ -121,6 +121,7 @@ method is EMF's HUD editor (MIT, EMF contributors; see [CREDITS.md](../../../CRE
 | 10 `CHAT` | Chat | `chatParent` |
 | 11 `NOTIFICATIONS` | Notifications | `notificationParent` |
 | 12 `MULTITOOL` | The multi-tool | `multiToolRoot` |
+| 13 `STAMINA_RING` | Floating stamina ring | `floatingResourceWidgetRoot` (since 1.0) |
 
 The bars of health, mana and stamina alone, and EMF's lines of mod text, are not parts here.
 
@@ -139,7 +140,7 @@ The bars of health, mana and stamina alone, and EMF's lines of mod text, are not
   inner rectangle does not show it and nothing is taken out. The rectangle is 0 until the part was drawn once. It is in the
   game's own layout units for that part's node. Whether `ui/node.rect` is relative to the node's parent or absolute is not determined from the code: the
   crosshair reported `-50, -50, 100 x 100` while the other parts report screen positions, so do not assume one space for all
-  13 parts; compare a part with its own earlier values.
+  14 parts. Compare a part with its own earlier values.
 - **Menu screens.** A part is the play HUD's piece. The game also draws its hotbar, with the oxygen and glider meter inside
   it, on the inventory screen (the Backpack, inside `backpackRoot`) and on a chest's screen (inside `actionbarContainer`),
   through the same function and the same scope names. The play HUD calls it inside `doActionbarHudLayer()`, the hotbar's
@@ -241,9 +242,53 @@ Neither feature has been seen in a running game. Read from the game's code and G
 
 Since 0.2.0-dev.32.13.
 
+## Hide the play display
+
+Since 1.0, a mod can hide the play display on one client for a shot. The last hold to end brings
+the display back. Dispose the hold to end the shot early. A timeout uses elapsed time. Leaving the
+world, unloading the mod or a fault in its tick, scheduled work, event, network, render or UI handler
+also releases its holds. Check `Ui.GameHud.PlayDisplay.Holders` for each owner, reason and expiry.
+
+Kiln keeps its own overlay visible by default so that subtitles and skip hints can stay up.
+`HideKilnOverlay = true` also hides overlay drawing callbacks, HUD panels and lines, non-interactive
+windows, everyday toasts, markers and speech bubbles during play. Interactive windows, confirmations,
+safety notices and the Kiln menu remain available. A mod drawing directly inside the game's play
+display shares that display's opacity.
+
+The hold is local. A 1.0 client can use it on a 33.x server. A 33.x client keeps its usual display
+on a 1.0 server. A mod that wants to start a shot from the server can use an optional
+[network channel](../network.md). Call `_shots.SendTo(player, new Shot(true))` on the server,
+then send `new Shot(false)` to stop. For the host's own screen, call the same local handler directly.
+
+```csharp
+private sealed record Shot(bool Start);
+private NetChannel? _shots;
+private IDisposable? _hold;
+public override void OnLoad() =>
+    _shots = Network.Channel("mymod:shot", "1", required: false)
+        .RegisterJson<Shot>((shot, _) => ShowShot(shot), NetDirection.ToClient);
+private void ShowShot(Shot shot)
+{
+    _hold?.Dispose();
+    _hold = null;
+    if (!shot.Start) return;
+    try { _hold = Ui.GameHud.HidePlayDisplay(new() { Timeout = TimeSpan.FromSeconds(15), Reason = "intro" }); }
+    catch (KilnUnavailableException) { } // Keep the ordinary HUD on this client.
+}
+public bool StartShot(EntityId player) => _shots?.SendTo(player, new Shot(true)) == true;
+```
+
+The first hold asks `kiln.ui.gamehud` to tap `ui.playStateUiOpacity` on the UI thread. The 56-byte
+table keeps the 40-byte prefix. The tap reads game memory only during a hold. It sets the outer
+opacity to zero only for `Play` and `InGame`. The status bars and world HUD (including the stamina
+ring, prompts, names and damage numbers) are drawn inside that scope. The game draws the respawn
+screen separately. These paths have been checked in the client binaries. The visible result,
+including transitions to chat, menus and dialogs, still needs an in-game check.
+
 ## Read it back
 
 What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
 
 - `Ui.GameHints.Set(id, hint)` / `Remove` / `Clear` → `Ui.GameHints.Get(id)` (new): the calling mod's own entry, or null.
 - `Ui.GameCompass.Set(id, mark)` / `Remove` / `Clear` → `Ui.GameCompass.Get(id)` (new): the calling mod's own mark, or null.
+- `Ui.GameHud.HidePlayDisplay(options?)` → `Ui.GameHud.PlayDisplay` (since 1.0): `IsHidden`, `KilnOverlayHidden`, `HiddenUntil` and `Holders` (`Owner`, `Until`, `HideKilnOverlay`, `Reason`).

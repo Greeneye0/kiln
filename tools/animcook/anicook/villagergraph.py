@@ -182,19 +182,29 @@ def _closure(g, roots):
 def _entry_ids(g, cond, where):
     """Rule 3: the state-input ids a condition enters on (IdParameterEqualsConstant, IdParameterEqualsConstantList, BoolOrMultiple of
     them), in order."""
-    if cond is None:
-        raise MergeOff(f"{where}: its entry has no condition")
-    t = cond["type"]
-    if t in ("IdParameterEqualsConstant", "IdParameterEqualsConstantList"):
-        if cond["parameterHash"]["value"] != STATE_INPUT:
-            raise MergeOff(f"{where}: its entry compares input {_h(cond['parameterHash']['value'])}, not the state input")
-        return [cond["value"]["value"]] if t == "IdParameterEqualsConstant" else [x["value"] for x in cond["values"]]
-    if t == "BoolOrMultiple":
-        out = []
-        for e in cond["entries"]:
-            out += _entry_ids(g, g.by_id.get(e["value"]), where)
-        return out
-    raise MergeOff(f"{where}: its entry is a {t}, not a compare of the state input")
+    todo, seen, out = [cond], set(), []
+    while todo:
+        current = todo.pop()
+        if current is None:
+            raise MergeOff(f"{where}: its entry has no condition")
+        nid = current["id"]["value"]
+        if nid in seen:
+            continue
+        seen.add(nid)
+        t = current["type"]
+        if t in ("IdParameterEqualsConstant", "IdParameterEqualsConstantList"):
+            if current["parameterHash"]["value"] != STATE_INPUT:
+                raise MergeOff(f"{where}: its entry compares input {_h(current['parameterHash']['value'])}, not the state input")
+            out += [current["value"]["value"]] if t == "IdParameterEqualsConstant" else [x["value"] for x in current["values"]]
+        elif t == "BoolOrMultiple":
+            for e in reversed(current["entries"]):
+                child = g.by_id.get(e["value"])
+                if child and g.pos[e["value"]] >= g.pos[nid]:
+                    raise MergeOff(f"{where}: its entry points forward")
+                todo.append(child)
+        else:
+            raise MergeOff(f"{where}: its entry is a {t}, not a compare of the state input")
+    return out
 
 
 def _one(found, what):

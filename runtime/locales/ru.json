@@ -2430,7 +2430,8 @@
       "crosshair": "Прицел",
       "chat": "Чат",
       "notifications": "Уведомления",
-      "multitool": "Универсальный инструмент"
+      "multitool": "Универсальный инструмент",
+      "stamina_ring": "Кольцо выносливости"
     }
   },
   "settingspage": {

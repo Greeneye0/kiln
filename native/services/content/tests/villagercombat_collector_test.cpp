@@ -200,9 +200,11 @@ void with_guard() {
               has(issue.reason, "living-legends"),
           "a second brain for one villager refuses the later mod");
     // a bad block refuses its mod, naming the block
-    check(!prepared(envelope({{"living-legends", "villagerCombat@sidekicks", {{"villagers", {"game:npc_workshop_blacksmith01"}}}}})) &&
-              std::string(issue.mod_id) == "living-legends" && std::string(issue.key) == "sidekicks" && has(issue.reason, "skeleton of their own"),
-          "a crafter refuses the mod");
+    check(!prepared(envelope({{"living-legends", "villagerCombat@sidekicks", {{"villagers", {"game:npc_workshop_unknown"}}}}})) &&
+              std::string(issue.mod_id) == "living-legends" && std::string(issue.key) == "sidekicks" && has(issue.reason, "game:npc_workshop_unknown"),
+          "an unknown template refuses the mod");
+    check(prepared(envelope({{"guards", "villagerCombat@post", {{"villagers", {"game:npc_workshop_blacksmith01"}}}}})) &&
+              plan_of->resources.size() == 1, "a combat body for the blacksmith");
     // "$mergeColliders" is not a mod's own key
     check(!prepared(envelope({{"sneaky", "colliders", {{"resource", kGuntherGuid}, {"type", "keen::ecs::TemplateResource"}, {"set", {{"Faction.faction", "Player"}}},
                                                        {"$mergeColliders", {{"from", "c3db66d6-89a5-4a6c-a8e3-d9a1f6009812"}, {"isA", {"Combat"}}}}}}})) &&
@@ -339,7 +341,7 @@ void npc_blocks() {
     auto crafter = index;
     crafter["village:other"]["template"] = "NPC_Workshop_Blacksmith01";
     bootpack::npc_blocks = crafter.dump();
-    check(!prepared(foreign) && has(issue.reason, "skeleton"), "own skeleton refused");
+    check(prepared(foreign) && !plan_of->clones.empty(), "a clone on the blacksmith skeleton");
     auto both = envelope({{"village", "villagerCombat@also", {{"villagers", {"game:npc_workshop_fisher_trader"}}, {"brain","heavy"}}}});
     bootpack::npc_blocks = index.dump();
     check(prepared(both) && plan_of->clones.empty() && plan_of->resources.size() == 1, "already patched base inherited once");

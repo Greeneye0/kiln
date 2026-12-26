@@ -9,6 +9,9 @@
 
 namespace kui::invisible {
 
+// Set by the existing client Pre, also read by the optional local outline.
+inline std::atomic<uint32_t> hidden_local{0};
+
 // Player entity ids (EntityId.IsPlayer): the server's ids, and the same ids in every client world.
 // kiln-game-value: kept: the game's player entity range, 1 to 1023 (docs/re/world.md: the live-player mask, ids 1..1023)
 constexpr uint32_t kPlayerFirst = 1, kPlayerLast = 1023;

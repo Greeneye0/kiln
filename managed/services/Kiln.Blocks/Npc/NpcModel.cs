@@ -840,7 +840,7 @@ public sealed record NpcBlock : INpcBlock
     public string? Was { get; init; }
     /// <summary>The body, as a block or the name of one defined once: a game NPC's (<see cref="Bodies.Villager"/>, <see cref="Bodies.Fisher"/>), or an authored roster body (a <see cref="BodyBlock.Model"/> of this mod on the Fisher chassis, with <see cref="Animation"/> and <see cref="Motions"/>), which needs the <c>blocks.npc_body</c> capability.</summary>
     public required PartRef<BodyBlock> Body { get; init; }
-    /// <summary>Give this clone a combat body at startup. Needs a game villager on the player's skeleton,
+    /// <summary>Give this clone a combat body at startup. Needs a supported game villager,
     /// <c>boot: true</c>, <c>side: both</c> and <c>clients: mod</c>. The villager stays a civilian until ordered.
     /// A definition from code takes effect at the next start. See <see cref="NpcCombat"/>.</summary>
     public NpcCombat? Combat { get; init; }

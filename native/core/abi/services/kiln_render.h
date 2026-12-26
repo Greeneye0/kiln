@@ -754,8 +754,15 @@ typedef struct KilnRenderModelColors {
     float pulse_low;         /* with pulse_ms: the share of glow at the bottom of a beat, 0..1 */
     uint32_t pulse_ms;       /* 0: steady; else one beat, 50..65535 */
     uint32_t pulse_phase_ms; /* how far into its beat the call is (below pulse_ms) */
-    uint32_t flags;          /* 0 */
+    uint32_t flags;          /* 0, or 1 for KilnRenderModelDyes (since 1.0) */
 } KilnRenderModelColors;
+
+/* Optional tail. Pass &colors with size = sizeof(KilnRenderModelDyes), flags = 1. The three low
+ * bytes of each colour are RGB. The renderer owns the upper byte of the instance word. */
+typedef struct KilnRenderModelDyes {
+    KilnRenderModelColors colors;
+    uint32_t dyes[3];
+} KilnRenderModelDyes;
 
 typedef struct KilnRenderModelColorsStatus {
     uint32_t size;
@@ -946,7 +953,8 @@ typedef struct KilnRenderApi {
     /* ---- colours of one entity's model (0.2.0-dev.33.28, appended without a version bump: check
      * header.size >= offsetof(KilnRenderApi, model_colors_status) + sizeof(void*) and non-NULL) ----
      * model_colors_set: sets this owner's colours for colors->entity. KILN_ERR_INVALID_ARGUMENT: a short record,
-     *   entity 0, a value out of its range, flags not 0. KILN_ERR_UNAVAILABLE: off here (model_colors_status says why).
+     *   entity 0, a value out of its range, or unknown flags. Flag 1 requires KilnRenderModelDyes.
+     *   KILN_ERR_UNAVAILABLE: off here (model_colors_status says why).
      *   KILN_ERR_REVOKED: a retired owner.
      * model_colors_clear: ends this owner's for entity, back over fade_ms (idempotent).
      * model_colors_clear_owner: ends everything of owner at once (also done when the owner retires).
@@ -1011,6 +1019,8 @@ static_assert(sizeof(KilnRenderTextureReads) == 24 && offsetof(KilnRenderTexture
               "KilnRenderTextureReads is 24 bytes");
 static_assert(sizeof(KilnRenderModelColors) == 56 && offsetof(KilnRenderModelColors, fade_ms) == 32 &&
               offsetof(KilnRenderModelColors, pulse_ms) == 44, "KilnRenderModelColors is 56 bytes");
+static_assert(sizeof(KilnRenderModelDyes) == 68 && offsetof(KilnRenderModelDyes, dyes) == 56,
+              "the optional model dyes follow the 56-byte model colour entry");
 static_assert(sizeof(KilnRenderModelColorsStatus) == 192 && offsetof(KilnRenderModelColorsStatus, uploads) == 16 &&
               offsetof(KilnRenderModelColorsStatus, detail) == 32, "KilnRenderModelColorsStatus is 192 bytes");
 static_assert(sizeof(KilnRenderGlow) == 32 && offsetof(KilnRenderGlow, intensity) == 12 &&

@@ -11,7 +11,7 @@ use std::io::Read;
 #[cfg(not(feature = "cooktools"))]
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 #[cfg(feature = "zip")]
 use std::sync::Arc;
 use std::sync::{Condvar, Mutex};
@@ -191,6 +191,24 @@ impl Pass {
     }
 }
 
+/// Workers only count bytes. The thread polling StopWatch owns the task and reports cumulative work,
+/// including the sequential read ahead when it would otherwise leave a large entry waiting in silence.
+pub(crate) fn reporting<'a>(
+    bytes: &'a AtomicU64, progress: &'a mut dyn crate::task::Progress, action: &'static str,
+) -> impl Fn() -> bool + 'a {
+    let progress = std::cell::RefCell::new(progress);
+    let shown = std::cell::Cell::new(0);
+    move || {
+        let mut p = progress.borrow_mut();
+        let done = bytes.load(Ordering::Relaxed);
+        if done / STOP_EVERY_BYTES > shown.get() {
+            shown.set(done / STOP_EVERY_BYTES);
+            p.report(None, &format!("{action} ({} MiB)", done >> 20));
+        }
+        p.canceled()
+    }
+}
+
 /// Relays a non-`Sync` `stop: &dyn Fn() -> bool` into scoped workers by polling `stop` on the calling thread.
 struct StopWatch {
     stopped: AtomicBool,
@@ -246,6 +264,7 @@ pub(crate) fn sha256_file_with(
     path: &Path,
     io: Option<&IoLimiter>,
     buf: &mut [u8],
+    bytes: Option<&AtomicU64>,
     stop: &dyn Fn() -> bool,
 ) -> Result<(String, u64)> {
     #[cfg(test)]
@@ -266,8 +285,9 @@ pub(crate) fn sha256_file_with(
         if n == 0 { break; }
         h.update(&buf[..n]);
         total += n as u64;
+        if let Some(bytes) = bytes { bytes.fetch_add(n as u64, Ordering::Relaxed); }
         since_stop += n as u64;
-        if since_stop >= STOP_EVERY_BYTES {
+        if bytes.is_some() || since_stop >= STOP_EVERY_BYTES {
             since_stop = 0;
             if stop() { return Err(Error::new(ErrorCode::Canceled, "Canceled while reading mod files.")); }
         }
@@ -385,13 +405,14 @@ where
 pub(crate) fn hash_file_list(
     files: &[(PathBuf, String, u64)],
     workers: usize,
+    bytes: Option<&AtomicU64>,
     stop: &dyn Fn() -> bool,
 ) -> Result<Vec<crate::hash::Record>> {
     let total_bytes: u64 = files.iter().map(|(_, _, sz)| *sz).fold(0u64, u64::saturating_add);
     let slots: Vec<Mutex<Option<crate::hash::Record>>> = (0..files.len()).map(|_| Mutex::new(None)).collect();
     run_indexed(files.len(), total_bytes, PARALLEL_MIN_FILES, workers, stop, |i, io, buf, check| {
         let (path, rel, _) = &files[i];
-        let (sha256, size) = sha256_file_with(path, io, buf, check)?;
+        let (sha256, size) = sha256_file_with(path, io, buf, bytes, check)?;
         *slots[i].lock().unwrap_or_else(|e| e.into_inner()) = Some(crate::hash::Record { path: rel.clone(), size, sha256 });
         Ok(())
     })?;
@@ -408,7 +429,7 @@ pub(crate) fn verify_files_sha256(
     let total_bytes: u64 = files.iter().map(|(_, _, _, sz)| *sz).fold(0u64, u64::saturating_add);
     match run_indexed(files.len(), total_bytes, PARALLEL_MIN_FILES, workers, stop, |i, io, buf, check| {
         let (path, want, expected_size, _) = &files[i];
-        let (have, actual_size) = sha256_file_with(path, io, buf, check)?;
+        let (have, actual_size) = sha256_file_with(path, io, buf, None, check)?;
         if !have.eq_ignore_ascii_case(want) || expected_size.is_some_and(|s| s != actual_size) {
             return Err(Error::new(ErrorCode::HashMismatch, "file mismatch"));
         }
@@ -616,7 +637,7 @@ impl AtReader {
     }
 
     /// Reads the whole file from the front to the end, telling `pass` how far it came; its SHA-256 when `hash`.
-    pub(crate) fn pass_over(&self, hash: bool, pass: &Pass, buf: &mut [u8], stop: &dyn Fn() -> bool, abort: &AtomicBool) -> Result<Option<String>> {
+    pub(crate) fn pass_over(&self, hash: bool, pass: &Pass, buf: &mut [u8], bytes: Option<&AtomicU64>, stop: &dyn Fn() -> bool, abort: &AtomicBool) -> Result<Option<String>> {
         #[cfg(test)]
         if hash { counters::inc_zip_whole_hash(); }
         let _end = PassEnd(pass);
@@ -626,10 +647,11 @@ impl AtReader {
             let n = reader.read_at_raw(offset, buf)?;
             if n == 0 { break; }
             offset += n as u64;
+            if let Some(bytes) = bytes { bytes.fetch_add(n as u64, Ordering::Relaxed); }
             pass.come_to(offset);
             if let Some(h) = &mut h { h.update(&buf[..n]); }
             since_stop += n as u64;
-            if since_stop >= STOP_EVERY_BYTES {
+            if bytes.is_some() || since_stop >= STOP_EVERY_BYTES {
                 since_stop = 0;
                 if stop() { return Err(Error::new(ErrorCode::Canceled, "Canceled while checking the .kiln.")); }
                 if abort.load(Ordering::Relaxed) {

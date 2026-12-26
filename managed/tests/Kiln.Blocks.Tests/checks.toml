@@ -7,6 +7,7 @@ reads = [
     "mods/samples/*/blocks/*.json",
     "mods/samples/UiBlocks/assets/ui/campfire.png",
     "native/services/content/villagercombat.hpp",
+    "native/services/villager_templates.h",
     "schema/fixtures/block-*.json",
     "schema/kiln-blocks.schema.json",
     "schema/kiln-vfx.schema.json",

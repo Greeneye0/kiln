@@ -24,6 +24,13 @@ internal static unsafe class InventoryKindsNative
         public delegate* unmanaged[Cdecl]<uint, Row*, uint, uint*, int> Find;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ChestTable
+    {
+        public Table Base;
+        public delegate* unmanaged[Cdecl]<uint, uint, uint, uint, uint*, int> CheckChest;
+    }
+
     private static Table* _table;
     private static Table* _forTests;
     private static bool _testSeam;

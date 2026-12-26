@@ -208,14 +208,6 @@ fn one(ctx: &Ctx, m: &PlanMod, progress: &mut dyn Progress) -> Result<Vec<Librar
     }
 }
 
-/// Room for `bytes` where `folder` is, in words.
-fn room(folder: &Path, bytes: u64) -> Result<()> {
-    crate::fetch::room(folder, bytes, 64).map_err(|(free, need)| {
-        Error::new(ErrorCode::Io, format!("Not enough free disk space: {} needed, {} free. Make room and try again.",
-            crate::util::human_size(need), crate::util::human_size(free)))
-    })
-}
-
 /// A path segment of a download URL.
 fn segment(text: &str) -> String {
     text.bytes()
@@ -246,12 +238,14 @@ pub(crate) fn pinned_file(dirs: &DataDirs, client: &Client, pinned: &PinnedFile,
     let (name, size) = (pinned.label, pinned.size);
     let folder = download_dir(dirs).join(&pinned.sha256[..16]);
     let file = folder.join(pinned.name);
-    if crate::hash::sha256_file(&file).is_ok_and(|(sha, _)| sha == pinned.sha256) {
+    crate::mod_size::file_size(size)?;
+    if crate::hash::sha256_file_with(&file, progress).is_ok_and(|(sha, _)| sha == pinned.sha256) {
         return Ok(file);
     }
-    room(&folder, size)?;
-    // and for what it unpacks to
-    room(&dirs.library(), size.saturating_mul(3))?;
+    if progress.canceled() { return Err(Error::new(ErrorCode::Canceled, "The update was canceled.")); }
+    let held = std::fs::symlink_metadata(pinned.part(&folder)).ok()
+        .filter(|m| m.is_file() && m.len() < size).map_or(0, |m| m.len());
+    crate::mod_size::room(&folder, size - held, 0, false, 1)?;
     std::fs::create_dir_all(&folder).map_err(crate::util::io_at(&folder, "creating"))?;
     crate::fetch::fetch(&folder, pinned, client, Meter { done: 0, total: size }, progress).map_err(|stop| match stop {
         Stop::Canceled => Error::new(ErrorCode::Canceled, "The update was canceled."),
@@ -272,7 +266,6 @@ pub(crate) fn pinned_file(dirs: &DataDirs, client: &Client, pinned: &PinnedFile,
 fn import(dirs: &DataDirs, m: &PlanMod, file: &Path, version: Option<&str>, title: Option<&str>, progress: &mut dyn Progress)
           -> Result<Vec<LibraryRef>> {
     progress.stage("import");
-    crate::quick::validate_import_path(file)?;
     let hints = crate::library::ImportHints { title: title.map(str::to_string), version: version.map(str::to_string), ..Default::default() };
     let paths = [file.to_path_buf()];
     let report = crate::library::with_import_hints(hints, || crate::library::import(dirs, &paths, progress))?;

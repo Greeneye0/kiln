@@ -63,6 +63,18 @@ public sealed class VillagerGraphGateTests
     }
 
     [Fact]
+    public void CombatCraftersNeedTheSameConvertedResources()
+    {
+        const string full = "0000000000000001", prior = "0000000000000002", rigs = "0000000000000003";
+        var peer = VillagerGraphGate.Properties(full, prior, rigs);
+        Assert.Null(VillagerGraphGate.Compare(full, prior, peer, "1.0.0", rigs));
+        Assert.Contains("crafter", VillagerGraphGate.Compare(full, prior, peer, "1.0.0", prior));
+        peer.Remove(VillagerGraphGate.Crafters);
+        Assert.Contains("crafter", VillagerGraphGate.Compare(full, prior, peer, "1.0.0", rigs));
+        Assert.Null(VillagerGraphGate.Compare(full, prior, peer, "1.0.0"));
+    }
+
+    [Fact]
     public void TwoMergesThatDifferAreRefused() =>
         Assert.Contains("yours have them merged differently", VillagerGraphGate.Describe("879f3c947c7cb635", "1111111111111111"));
 

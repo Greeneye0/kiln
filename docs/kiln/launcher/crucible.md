@@ -59,8 +59,9 @@ No kiln.json in packs and no client world settings (decided).
   entries one file on Windows or macOS (NFC + Unicode lower case: `A.json`/`a.json`, `Ä`/`ä`), no dot entries (kdh1
   skips them, so no hash would cover one; the build never packs them), no Windows device names (`aux`, `nul.json`,
   `COM1`); at most 50 000 entries (counted from the zip's end records before its table is built, as the pack check
-  does, so a file that claims millions is refused without reading them; 33.19), 512 MiB a file, 4 GiB unpacked, 64 KiB
-  an override and 1 MiB of overrides;
+  does, so a file that claims millions is refused without reading them; 33.19), 64 GiB a file and 128 GiB for a local pack.
+  The unpacked limit is 128 times the packed size, with a minimum allowance of 4 GiB and a maximum of 128 GiB.
+  ZIP64 is supported. Overrides may use 64 KiB each and 1 MiB together. Site uploads remain limited to 2 GiB.
 - each mod's and the layer's kdh1 recomputed from the entries; each override's sha256 (and size when given); a Kiln mod carrying cook
   outputs (`assets/cooked/`) is refused (they are made on each machine);
 - JSON and INI overrides must parse.
@@ -363,7 +364,7 @@ holds; Crucible runs it in a sandbox without network (crucible repo, `src/worker
 | Check | Level | Code |
 |---|---|---|
 | index rules, zip safety (no symlinks, absolute or `..` paths, dot entries, device names, case twins, every entry in a listed part), kdh1 of every mod and the layer, override sha256/size, cooked files | error | `index`, `zip`, `refused`, `hash`, `format` |
-| sizes: 512 MiB a file, 2 GiB a pack, 50 000 entries (read from the zip's end record before its table is built), 4 GiB unpacked, 64 KiB an override, 1 MiB of overrides | error | `size`, `zip`, `refused` |
+| sizes: 64 GiB a file, 128 GiB a local pack, 50 000 entries (read from the zip's end record before its table is built), up to 128 GiB unpacked under the rule above, 64 KiB an override, 1 MiB of overrides | error | `size`, `zip`, `refused` |
 | stored form: every named file present with the index's size and sha256, sha256 values that are hex (never a path) | error | `missing-file`, `size`, `hash`, `index` |
 | blocklist: sha256 of the archives, overrides and the pack, kdh1 of every mod and the layer (`--blocklist`) | error | `blocked` |
 | secret scan of the overrides, server settings and the layer's settings-like files (the build's rules) | error | `secret` |
@@ -372,7 +373,7 @@ holds; Crucible runs it in a sandbox without network (crucible repo, `src/worker
 | kiln lint on the layer with the pack's Kiln mods as its profile (catalog with `--catalog`; Crucible's is built from the dedicated server's files and never shipped) | error / warning | `KLxxx` |
 | data conflicts between every pair of mods (KL701 data-conflict, [lint.md](../modding/lint.md#kl701-data-conflict)); listed in `conflicts[]` | warning | `KL701` |
 | code scan: managed assemblies (CLR header), native DLLs/EXEs (PE imports: networking DLLs, process creation, registry), scripts; manifest capabilities (`advanced`, `boot`, `writes`, `features`). Roslyn analyzers need source, so compiled assemblies are read for the API names they reference instead | warning (touches) / note | `code-network`, `code-process`, `code-registry`, `code`, `capability` |
-| packaged mods (33.19): a mod with `contentHash` is stored as its Library wrapper (`kiln.mod.json`, `mod-icon.png`, `<id>.kiln`). The wrapper must be the package's own and the package must be the `contentHash`'s, as the install asks (`mod_package::pack_import_path`). The package is then unpacked by the launcher's `.kiln` reader in the wrapper's place, so the code scan, resolver, data conflicts and lint see what Kiln.Host loads (its paths show as `<id>.kiln/...`). Any other `.kiln` in a mod is opened for the code scan, one level deep (a package inside a package is a note). Before anything is inflated, each central directory is held to the pack's limits for all packages together (512 MiB an entry, 4 GiB, 50 000 entries; the entry count from every end record and zip64 record a zip reader may use). A package over them or that cannot be read: error for the mod's own (what Kiln.Host loads goes unchecked; an unreadable one does not install), warning for another | error / warning / note | `package` |
+| packaged mods (33.19): a mod with `contentHash` is stored as its Library wrapper (`kiln.mod.json`, `mod-icon.png`, `<id>.kiln`). The wrapper must be the package's own and the package must be the `contentHash`'s, as the install asks (`mod_package::pack_import_path`). The package is then unpacked by the launcher's `.kiln` reader in the wrapper's place, so the code scan, resolver, data conflicts and lint see what Kiln.Host loads (its paths show as `<id>.kiln/...`). Any other `.kiln` in a mod is opened for the code scan, one level deep (a package inside a package is a note). Before anything is inflated, each central directory is held to the pack's limits for all packages together (64 GiB an entry, 128 GiB in all, 50 000 entries; the entry count from every end record and zip64 record a zip reader may use). A package over them or that cannot be read: error for the mod's own (what Kiln.Host loads goes unchecked; an unreadable one does not install), warning for another | error / warning / note | `package` |
 
 Identification (`credits[]`, DESIGN.md 6.2, first match wins): Kiln's own mods (`--own`, Crucible's
 `data/kiln-own-mods.json`: by id "likely", with a listed kdh1 "certain") -> earlier confirmed credits for the same kdh1
@@ -608,7 +609,7 @@ named by its signed index, so a pack that carries a newer version of such a mod 
   the first that applies of `authors` (both name authors, not the same), `unknown` (either names nobody or cannot be
   read) and `not-installed` (a pack found by the public search); the dialog says which and asks again ("Install anyway"
   sends `acceptAuthors`). A Kiln mod packaged as `.kiln` whose archive has `<id>.kiln` at its root and no
-  kiln.mod.json: that one package (nothing else, at most 512 MiB) is copied into a temporary folder under
+  kiln.mod.json: that one package (nothing else, at most 64 GiB) is copied into a temporary folder under
   `<data>/crucible/` and its manifest read as the host reads it (the whole zip checked first); a package that names
   another mod counts as nobody. The mod then goes into the
   Library as a pack's mods do (a pack of this one mod, every kdh1 checked) with an archive receipt that names no source.
