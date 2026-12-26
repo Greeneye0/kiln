@@ -55,6 +55,18 @@ test("the task list shows the background cook and the Play that waits for it as 
   expect(shown(task("play", "steam/", "canceled", "cook_run"), task("bg", "steam/horse"))).toEqual(["play", "bg"]);
   // ended: Play's entry stays, a cook nobody waited for has its own
   expect(shown(task("play", "steam/", "done", "cook_run"), ended("bg", true))).toEqual(["play"]);
+  expect(shown(ended("bg", true))).toEqual(["bg"]);
+  expect(shown(task("play", "steam/", "done", "cook_run"), { ...ended("bg", true), result: { joined: true } })).toEqual(["play", "bg"]);
+  for (const state of ["failed", "canceled"] as const) {
+    expect(shown(task("play", "steam/", state, "cook_run"), ended("bg", true))).toEqual(["play", "bg"]);
+  }
+  expect(shown(task("play", "beta/", "done", "cook_run"), ended("bg", true))).toEqual(["play", "bg"]);
+  const earlier = { ...task("old", "steam/", "done", "cook_run"), started: "2026-01-01T01:00:00Z", finished: "2026-01-01T01:00:10Z" };
+  expect(shown(earlier, { ...ended("bg", true), started: "2026-01-01T01:00:20Z" })).toEqual(["old", "bg"]);
+  const more = { ...ended("bg", true), result: { gameId: "steam", joined: true, mods: [{ id: "first" }, { id: "next" }] } };
+  const play = { ...task("play", "steam/", "done", "cook_run"), result: { mods: [{ id: "first" }] } };
+  expect(shown(play, more)).toEqual(["play", "bg"]);
+  expect(shown({ ...play, result: more.result }, more)).toEqual(["play"]);
   expect(shown(ended("bg", false))).toEqual(["bg"]);
   expect(shown(task("bg", "steam/horse", "failed"))).toEqual(["bg"]);
 });
