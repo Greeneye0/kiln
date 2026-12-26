@@ -1,6 +1,6 @@
 # Scene textures and surfaces: world captures and depth-tested surfaces (since 0.2.0-dev.33.3)
 
-Client only. Two additions to [render textures](render-textures.md):
+Client only. These features complement [render textures](render-textures.md).
 
 - **World capture.** `RenderTexture.CaptureWorld` / `CaptureWorldEvery` fill a render texture with the picture of the
   world *before* the game's HUD and before Kiln's overlay: no hotbar, no compass, no mod windows. The presented capture
@@ -8,6 +8,10 @@ Client only. Two additions to [render textures](render-textures.md):
 - **Scene surfaces.** `Render.DrawSurface` draws a render texture on a rectangle in the world that is tested against the
   game's scene depth, so terrain, walls and characters in front of it cover it. `Render.OverrideSurface` lets any mod
   edit the typed pass (tint, depth mode, texture coordinates, order) of every surface before Kiln hands it to the overlay.
+
+- **Owned models (since 1.0).** [Render.DrawMesh](../modding/scene-textures-and-surfaces.md) places indexed
+  triangles in the game frame. Each instance owns its own RGBA8 or PNG picture. Replacing it with
+  `SceneMesh.Update` leaves other instances and game materials alone.
 
 Two more asks of the same request (REQUESTS.md line 326) are **held** in this build: an independent second viewpoint
 rendered into a texture (`render.scene_view`) and a texture bound to one game model instance's material slot
