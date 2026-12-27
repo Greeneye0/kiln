@@ -16,8 +16,8 @@
 // count of a stack that is thrown away, which that call sets to 0 before the commit.
 //
 // Threads: the hook runs on whatever game thread commits (game programs on worker threads, kiln.items' own programs).
-// Inside it only reads happen, each under a structured-exception guard, into a per-thread scratch (no allocation after a
-// thread's first commit); the queue takes one short lock. Nothing is called back inside the game's transaction.
+// Game reads under a structured-exception guard go into reusable per-thread scratch. Queues grow under one lock.
+// Nothing is called back inside the game's transaction.
 #include "../owner_retire.h"
 #include <windows.h>
 
@@ -89,6 +89,7 @@ bool g_install_failed = false;  // g_mu
 std::atomic<bool> g_hook_broken{false};  // g_install_failed, for any thread (history_available, take-unchanged)
 std::atomic<bool> g_on{false};         // a listener exists and the event is on: the hook reads commits
 std::atomic<bool> g_watch{false};      // the same for listen_contents (v4)
+std::atomic<uint64_t> g_watch_epoch{1};  // a closed world or a new audience must not inherit an old count or commit
 contents::Step g_contents;             // g_mu: what changed in this step, per holder (v4)
 std::atomic<bool> g_destroy_in{false};  // the hook on destroyItemStack is in (v4)
 std::atomic<bool> g_off{false};        // turned off (faults) until a restart
@@ -126,7 +127,7 @@ struct Scratch {
     uint32_t nheld = 0;
     PageSet pages;  // a holder's pages, read after the commit for created gear
     // v4 (listen_contents): this commit's ops as before() read them (they stay valid until after()), who its operator is, and
-    // the stacks this thread's transactions threw away and have not committed yet (the newest of a slot is the right one)
+    // the stacks this thread's transactions threw away and have not committed yet, by op in the transaction
     uint32_t nops = 0;
     bool cut = false;
     bool contents = false;
@@ -134,10 +135,24 @@ struct Scratch {
     received::Tx info;
     struct Thrown {
         const void* tx;
-        uint64_t slot;
+        uint64_t slot, op;
         uint32_t item, count;
     } thrown[kMaxThrown];
-    uint32_t nthrown = 0;  // written so far (a ring)
+    uint32_t nthrown = 0;
+    uint64_t epoch = 0, throw_step = 0;
+    void audience() {
+        const auto now = g_watch_epoch.load(std::memory_order_acquire);
+        const auto step = g_step.load(std::memory_order_relaxed);
+        if (epoch != now || throw_step != step) nthrown = 0;
+        epoch = now;
+        throw_step = step;
+    }
+    void forget(const void* tx) {
+        uint32_t keep = 0;
+        for (uint32_t i = 0; i < nthrown; ++i)
+            if (thrown[i].tx != tx) thrown[keep++] = thrown[i];
+        nthrown = keep;
+    }
 };
 thread_local Scratch* t_scratch = nullptr;
 
@@ -267,21 +282,20 @@ void hold(Scratch* s, uint64_t slot, received::Op* op) {
     if (s->nheld < kMaxHolders) s->held[s->nheld++] = {inventory, holder, player};
 }
 
-received::OpKind kind_of(uint8_t k) {
+received::OpKind kind_of(uint8_t k, bool watch) {
     if (k == kPutNew) return received::OpKind::PutNew;
     if (k == E.op_put_moved) return received::OpKind::PutMoved;
     if (k == E.op_take_moved) return received::OpKind::TakeMoved;
     if (k == E.op_take) return received::OpKind::Take;
-    if (E.contents_ok && k == E.op_destroy) return received::OpKind::Destroy;
+    if (watch && E.contents_ok && k == E.op_destroy) return received::OpKind::Destroy;
     return received::OpKind::Other;
 }
 
 // v4: how many a thrown-away stack held (on_destroy noted it on this thread before the game set the count to 0); 0: not seen.
-uint32_t thrown_count(const Scratch* s, const void* tx, uint64_t slot, uint32_t item) {
-    const uint32_t have = s->nthrown < kMaxThrown ? s->nthrown : kMaxThrown;
-    for (uint32_t i = 1; i <= have; ++i) {
-        const Scratch::Thrown& t = s->thrown[(s->nthrown - i) % kMaxThrown];
-        if (t.tx == tx && t.slot == slot) return t.item == item ? t.count : 0;
+uint32_t thrown_count(const Scratch* s, const void* tx, uint32_t op, uint64_t slot, uint32_t item) {
+    for (uint32_t i = s->nthrown; i > 0; --i) {
+        const Scratch::Thrown& t = s->thrown[i - 1];
+        if (t.tx == tx && t.op == op) return t.slot == slot && t.item == item ? t.count : 0;
     }
     return 0;
 }
@@ -303,7 +317,7 @@ bool before_impl(void* tx, Scratch* s, bool received_rows, bool watch) {
     for (uint32_t i = 0; i < m && !arrival; ++i) {
         const uint8_t k = ops[i * E.op_stride + E.op_type];
         arrival = k == kPutNew || k == E.op_put_moved;
-        leaves = leaves || (watch && contents::out(kind_of(k)));
+        leaves = leaves || (watch && contents::out(kind_of(k, watch)));
     }
     if (!(arrival || leaves) || commit_rolls_back(t)) return false;
     TxWhy why;
@@ -325,13 +339,13 @@ bool before_impl(void* tx, Scratch* s, bool received_rows, bool watch) {
         const uint8_t* op = ops + i * E.op_stride;
         received::Op& o = s->ops[i];
         o = received::Op{};
-        o.kind = kind_of(op[E.op_type]);
+        o.kind = kind_of(op[E.op_type], watch);
         if (o.kind == received::OpKind::Other) continue;
         o.slot = rd<uint64_t>(op, 0);
         o.item = rd<uint32_t>(op, E.op_item);
         o.amount = rd<uint16_t>(op, E.op_amount);
         o.pide = rd<uint32_t>(op, E.op_pide);
-        if (o.kind == received::OpKind::Destroy) o.amount = thrown_count(s, tx, o.slot, o.item);
+        if (o.kind == received::OpKind::Destroy) o.amount = thrown_count(s, tx, i, o.slot, o.item);
         hold(s, o.slot, &o);
     }
     received::Tx info;
@@ -450,7 +464,10 @@ void contents_after_impl(Scratch* s) {
         PtrSize ps{};
         const auto r = gf::world::readOther::call(items_owner(), &ps, s->a.storage, s->a.acc[A_INVENTORY], KILN_SLOT_INVENTORY(o.slot));
         const uint32_t k = KILN_SLOT_INDEX(o.slot);
-        if (!r.ok() || !ps.ptr || ps.size < kInventorySize || k >= kInventorySize / 12) continue;
+        if (!r.ok() || !ps.ptr || ps.size < kInventorySize || k >= kInventorySize / 12) {
+            s->cut = true;
+            continue;
+        }
         if (rd<uint32_t>(ps.ptr, 12 * k) == o.item) o.pide = rd<uint32_t>(ps.ptr, 12 * k + 8);
     }
 }
@@ -460,13 +477,14 @@ void contents_after(Scratch* s) {
     __try {
         contents_after_impl(s);
     } __except (code = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
+        s->cut = true;
         fault(code);  // the pieces stay without their item entity: counted as plain ones
     }
 }
 
 void contents_queue(Scratch* s) {
     std::lock_guard lock(g_mu);
-    if (!g_watch.load(std::memory_order_relaxed)) return;  // the last listener went while this commit ran
+    if (!g_watch.load(std::memory_order_relaxed) || s->epoch != g_watch_epoch.load(std::memory_order_relaxed)) return;
     if (const uint32_t n = g_contents.add(s->ops, s->nops, s->info, s->operator_player, s->cut))
         g_dropped.fetch_add(n, std::memory_order_relaxed);
 }
@@ -482,8 +500,11 @@ void on_destroy_impl(void* tx, uint64_t slot, Scratch* s) {
     if (!r.ok() || !ps.ptr || ps.size < kInventorySize || k >= kInventorySize / 12) return;
     const uint32_t item = rd<uint32_t>(ps.ptr, 12 * k);
     if (!item) return;
-    s->thrown[s->nthrown % kMaxThrown] = {tx, slot, item, rd<uint32_t>(ps.ptr, 12 * k + 4)};
-    if (++s->nthrown >= 2 * kMaxThrown) s->nthrown -= kMaxThrown;  // the ring's place and "full" both stay
+    const uint8_t* ops = nullptr;
+    uint64_t op = 0;
+    tx_op_list(static_cast<const uint8_t*>(tx), &ops, &op);
+    if (s->nthrown < kMaxThrown)
+        s->thrown[s->nthrown++] = {tx, slot, op, item, rd<uint32_t>(ps.ptr, 12 * k + 4)};
 }
 
 void queue(Scratch* s) {
@@ -508,6 +529,7 @@ void on_destroy(void* tx, uint64_t slot) {
     if (!g_watch.load(std::memory_order_acquire) || t_depth) return;
     Scratch* s = scratch();
     if (!s) return;
+    s->audience();
     unsigned long code = 0;
     __try {
         on_destroy_impl(tx, slot, s);
@@ -580,7 +602,8 @@ void refresh_on_locked() {
         if (!l->ended.load()) (l->contents ? watch : any) = true;
     const bool works = !g_off.load() && g_installed.load();
     g_on.store(any && works, std::memory_order_release);
-    g_watch.store(watch && works, std::memory_order_release);
+    if (g_watch.exchange(watch && works, std::memory_order_acq_rel) && !watch)
+        g_watch_epoch.fetch_add(1, std::memory_order_release);
     if (!any) g_queue.clear();
     if (!watch) g_contents.clear();
 }
@@ -844,7 +867,9 @@ void on_commit_before(void* tx) {
             ++t_depth;
             f.depth_bumped = true;
             f.scratch_ptr = s;
+            if (watch) s->audience();
             f.has_rows = before(tx, s, rows, watch);
+            if (watch && s->nthrown) s->forget(tx);  // includes a rollback, cancellation or unreadable transaction
             if (f.has_rows && s->nrows) ask_origin(s);
         }
     }
@@ -977,6 +1002,7 @@ void cancel_owner(KilnOwner owner, bool drain) {
 
 void world_closed() {
     std::lock_guard lock(g_mu);
+    g_watch_epoch.fetch_add(1, std::memory_order_release);
     g_queue.clear();
     g_contents.clear();
 }

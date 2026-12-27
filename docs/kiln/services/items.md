@@ -682,12 +682,14 @@ Items.OnContentsChanged(shelf.PlacedTemplate, e =>
   null when the game had a part in it.
 - **No change:** loading the world, an area that streams in or out, and a container that is dismantled or destroyed. What a
   container held before somebody listened is not told either: read it with `Items.Read`.
-- **`Incomplete`:** the counts may be short, because one transaction had more than 512 entries or a thrown-away stack could
-  not be counted. Read the container when the exact number matters.
+- **`Incomplete`** means a transaction or a container's changes exceeded 512 entries, a discarded stack could not be
+  counted or an inventory page could no longer be read after the commit. Both lists can be empty in this case. Read
+  the container again when the exact number matters.
 - **When:** on the tick thread, in the Pre after the step the change was committed in. A handler that moves items causes the
   next event one step later, never one inside this one; a handler that always answers with a move runs in a circle.
 - **Where:** the server world: a dedicated server, or the game of the player who hosts.
-- **Cost:** nothing is hooked, read or kept while nobody listens. With a listener, every commit of the game's inventories
+- **Cost** starts with the first listener. When the last leaves, the hooks stay installed and stop reading changes for
+  this event. With a listener, every commit of the game's inventories
   costs one pass over its entries and a few reads per inventory it touches; the changes wait in memory for the next Pre (at
   most 4096 containers a step). `OnContentsChanged` reads the kind of each changed container once.
 - `Items.ContentsEventsAvailable`, capability `items.contents`; `Capabilities.Why("items.contents")` says why it is off.

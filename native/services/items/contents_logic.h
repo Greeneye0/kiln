@@ -95,7 +95,9 @@ public:
         for (const Change& c : changes_) {
             const size_t first = rows->size();
             for (const Line& l : c.lines) {
-                if (l.net == 0) continue;
+                // A cut list or an unknown destroy count can hide a change even when the visible part nets
+                // to zero. Keep one row so the listener knows to read this inventory again.
+                if (l.net == 0 && !(c.incomplete && rows->size() == first && &l == &c.lines.back())) continue;
                 KilnItemsContents* r = nullptr;
                 for (size_t k = first; k < rows->size() && !r; ++k)
                     if ((*rows)[k].item == l.item) r = &(*rows)[k];
@@ -127,13 +129,14 @@ private:
     }
 
     Change* change(uint32_t holder, const received::Tx& tx, const Who& w, uint32_t* dropped) {
-        const auto it = index_.find(holder);
+        const Key key{tx.step, holder};
+        const auto it = index_.find(key);
         if (it == index_.end()) {
             if (changes_.size() >= kMaxChanges) {
                 ++*dropped;
                 return nullptr;
             }
-            index_.emplace(holder, static_cast<uint32_t>(changes_.size()));
+            index_.emplace(key, static_cast<uint32_t>(changes_.size()));
             Change c;
             c.container = holder;
             c.player = w.player;
@@ -175,7 +178,15 @@ private:
 
     std::vector<Change> changes_;
     std::vector<uint64_t> touched_;  // per change: the transaction that touched it last
-    std::unordered_map<uint32_t, uint32_t> index_;
+    struct Key {
+        uint64_t step;
+        uint32_t holder;
+        bool operator==(const Key&) const = default;
+    };
+    struct Hash {
+        size_t operator()(Key k) const { return std::hash<uint64_t>{}(k.step) ^ std::hash<uint32_t>{}(k.holder); }
+    };
+    std::unordered_map<Key, uint32_t, Hash> index_;
     uint64_t serial_ = 0;
 };
 

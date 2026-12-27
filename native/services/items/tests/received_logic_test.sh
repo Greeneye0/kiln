@@ -14,7 +14,6 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sa
 fail=0
 "$out/received_test" || fail=1
 g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
-    -I"$here/../../../core/abi" "$here/contents_test.cpp" -o "$out/contents_test" || fail=1
-exit $fail
+    -I"$here/../../../core/abi" "$here/contents_test.cpp" -o "$out/contents_test"
 "$out/contents_test" || fail=1
 exit $fail
