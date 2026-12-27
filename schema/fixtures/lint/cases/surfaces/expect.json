@@ -54,7 +54,7 @@
       "col": 58,
       "file": "blocks/s.json",
       "line": 9,
-      "message": "tex/missing.png: no such file (<case>/tex/missing.png)",
+      "message": "tex/missing.png: no such file (<case>/tex/missing.png): paths start at the mod's folder; put the file there or correct the name",
       "severity": "error"
     },
     {

@@ -3898,7 +3898,7 @@
         "onServer": "En el servidor",
         "otherVersion": "En el servidor: {version}",
         "notNeeded": "No hace falta en un servidor",
-        "leftOutTitle": "No puede ir en un servidor ({count})",
+        "leftOutTitle": "No pueden ir en un servidor ({count})",
         "whyPlugin": "DLL de plugin de Kiln: no se coloca en servidores desde aquí.",
         "whyXhl": "Complemento XHL: requiere activar un perfil, no sincronización de servidor.",
         "whyOther": "Este tipo de mod no se coloca en servidores."

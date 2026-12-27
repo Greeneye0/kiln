@@ -241,6 +241,7 @@ mod tests {
     #[test]
     fn within_tolerates_inaccessible_ancestor_above_game() {
         use std::{ffi::c_void, path::{Path, PathBuf}, process::Command};
+        use mod_loader_lua::test_gate::output;
         #[repr(C)]
         struct Luid { low: u32, high: i32 }
         #[repr(C)]
@@ -285,7 +286,7 @@ mod tests {
             }
             g
         };
-        let out = Command::new("whoami").args(["/user", "/fo", "csv", "/nh"]).output().expect("whoami");
+        let out = output(Command::new("whoami").args(["/user", "/fo", "csv", "/nh"])).expect("whoami");
         assert!(out.status.success());
         let text = String::from_utf8_lossy(&out.stdout);
         let sid = text.trim().rsplit(',').next().unwrap().trim_matches('"');
@@ -296,7 +297,7 @@ mod tests {
             fn drop(&mut self) {
                 self.1.sort();
                 for path in &self.1 {
-                    let _ = Command::new("icacls").arg(path).args(["/reset", "/L", "/Q"]).output();
+                    let _ = output(Command::new("icacls").arg(path).args(["/reset", "/L", "/Q"]));
                 }
                 if let Err(e) = std::fs::remove_dir_all(&self.0) {
                     eprintln!("removing ACL fixture failed: {e}");
@@ -310,7 +311,7 @@ mod tests {
         let mut clean = Cleanup(base.clone(), Vec::new());
         let mut acl = |path: &Path, args: &[&str]| {
             clean.1.push(path.to_owned());
-            assert!(Command::new("icacls").arg(path).args(args).args(["/L", "/Q"]).output().unwrap().status.success(), "setting test ACL");
+            assert!(output(Command::new("icacls").arg(path).args(args).args(["/L", "/Q"])).unwrap().status.success(), "setting test ACL");
         };
         let user = base.join("user");
         let steam = user.join("steam");

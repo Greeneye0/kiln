@@ -4066,9 +4066,9 @@
         "onServer": "Na serwerze",
         "otherVersion": "Na serwerze: {version}",
         "notNeeded": "Niepotrzebny na serwerze",
-        "leftOutTitle": "Nie może trafić na serwer ({count})",
+        "leftOutTitle": "Nie mogą trafić na serwer ({count})",
         "whyPlugin": "DLL wtyczki Kiln: nie trafia stąd na serwer.",
-        "whyXhl": "Dodatek XHL: wymaga aktywacji profilu, nie synchronizacji serwera.",
+        "whyXhl": "Towarzysz XHL: wymaga aktywacji profilu, a nie synchronizacji z serwerem.",
         "whyOther": "Ten rodzaj moda nie trafia na serwery."
       },
       "menu": {

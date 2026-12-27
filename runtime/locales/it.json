@@ -128,7 +128,7 @@
     "sending": "Invio...",
     "paused": "Il gioco è in pausa, quindi questa finestra deve aspettare. Chiudi questo menu e il menu di pausa, poi premi {key} per aprirla con il gioco in corso.",
     "paused_sent": "Il gioco è in pausa: ciò che hai premuto viene inviato una volta sola quando il gioco riprende.",
-    "no_answer": "Il server non ha ancora risposto. Questa finestra prosegue da sola quando risponde.",
+    "no_answer": "Il server non ha ancora risposto. Quando risponde, questa finestra prosegue da sola.",
     "confirm_yes": "Sì",
     "confirm_no": "No",
     "not_sent": "Non inviato: {why}",

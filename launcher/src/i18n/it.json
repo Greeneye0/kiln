@@ -3900,7 +3900,7 @@
         "notNeeded": "Non serve su un server",
         "leftOutTitle": "Non possono andare su un server ({count})",
         "whyPlugin": "DLL di plugin Kiln: non viene messa sui server da qui.",
-        "whyXhl": "Compagno XHL: richiede l'attivazione del profilo, non la sincronizzazione server.",
+        "whyXhl": "Companion XHL: richiede l'attivazione del profilo, non la sincronizzazione server.",
         "whyOther": "Questo tipo di mod non va sui server."
       },
       "menu": {
