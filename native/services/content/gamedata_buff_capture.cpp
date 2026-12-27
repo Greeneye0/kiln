@@ -6,8 +6,9 @@
 #include <cstring>
 #include <string>
 
+#include "gamedata.h"
 #include "gamedata_buff_capture.h"
-#include "kiln_hooks_v2.hpp"
+#include "kiln_hook.hpp"
 #include "services/kiln_caps.h"
 
 namespace kc::gd::buff_capture {
@@ -46,8 +47,9 @@ void report_cap(const KilnApi* api, KilnOwner owner, uint32_t state, uint32_t re
 void KILN_CALL on_capture_call_mid(KilnRegisters* regs, void*) { global_swap().on_mid(regs); }
 
 bool verify_site(const KilnHooksApi* hooks, const CaptureLayout& lay, std::string* why) {
-    if (!hooks || !hooks->read_original || !hooks->code_state || !hooks->install_mid) {
-        *why = "kiln.hooks v2 (read_original, code_state, install_mid) is unavailable";
+    if (!hooks || hooks->header.size < offsetof(KilnHooksApi, mid2_checked) + sizeof(hooks->mid2_checked) ||
+        !hooks->read_original || !hooks->code_state || !hooks->mid2_checked) {
+        *why = "kiln.hooks v2 (read_original, code_state, mid2_checked) is unavailable";
         return false;
     }
     uint32_t st = KILN_CODE_UNKNOWN;
@@ -137,9 +139,14 @@ void arm(const KilnApi* api, KilnOwner owner) {
         return;
     }
 
-    if (const KilnResult rc = hooks->install_mid(owner, lay.call_site, &on_capture_call_mid, nullptr, &g_hook);
-        rc != KILN_OK) {
-        why = "install_mid at gamedata/BuffCaptureCall failed (rc " + std::to_string(rc) + ")";
+    KilnHookOrder order{};
+    order.size = sizeof order;
+    order.label = ks("content/BuffCaptureCall");
+    uint32_t unchecked = 0;
+    if (const KilnResult rc = hooks->mid2_checked(owner, lay.call_site, &order, &on_capture_call_mid, nullptr, &g_hook, &unchecked);
+        rc != KILN_OK || !g_hook) {
+        why = "mid2_checked at gamedata/BuffCaptureCall failed (rc " + std::to_string(rc) +
+              ", unchecked " + std::to_string(unchecked) + ")";
         LOGW("gamedata: buff clone save off: %s", why.c_str());
         report_cap(api, owner, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, why);
         return;
