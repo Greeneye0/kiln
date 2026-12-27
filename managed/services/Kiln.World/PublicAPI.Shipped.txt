@@ -19,11 +19,45 @@ Kiln.AreaLeaseEnd.OwnerRetired = 3 -> Kiln.AreaLeaseEnd
 Kiln.AreaLeaseEnd.PlayerLeft = 5 -> Kiln.AreaLeaseEnd
 Kiln.AreaLeaseEnd.Released = 1 -> Kiln.AreaLeaseEnd
 Kiln.AreaLeaseEnd.WorldStopped = 4 -> Kiln.AreaLeaseEnd
+Kiln.AttachmentArrival
+Kiln.AttachmentArrival.AttachmentArrival() -> void
+Kiln.AttachmentArrival.AttachmentArrival(Kiln.AttachmentArrivalState State, float Progress) -> void
+Kiln.AttachmentArrival.Deconstruct(out Kiln.AttachmentArrivalState State, out float Progress) -> void
+Kiln.AttachmentArrival.Easing.get -> bool
+Kiln.AttachmentArrival.Equals(Kiln.AttachmentArrival other) -> bool
+Kiln.AttachmentArrival.Progress.get -> float
+Kiln.AttachmentArrival.Progress.init -> void
+Kiln.AttachmentArrival.State.get -> Kiln.AttachmentArrivalState
+Kiln.AttachmentArrival.State.init -> void
+Kiln.AttachmentArrivalState
+Kiln.AttachmentArrivalState.Easing = 2 -> Kiln.AttachmentArrivalState
+Kiln.AttachmentArrivalState.Interrupted = 7 -> Kiln.AttachmentArrivalState
+Kiln.AttachmentArrivalState.None = 0 -> Kiln.AttachmentArrivalState
+Kiln.AttachmentArrivalState.NotDrawn = 5 -> Kiln.AttachmentArrivalState
+Kiln.AttachmentArrivalState.Seated = 3 -> Kiln.AttachmentArrivalState
+Kiln.AttachmentArrivalState.TooFar = 4 -> Kiln.AttachmentArrivalState
+Kiln.AttachmentArrivalState.Unavailable = 6 -> Kiln.AttachmentArrivalState
+Kiln.AttachmentArrivalState.Waiting = 1 -> Kiln.AttachmentArrivalState
+Kiln.AttachmentCurve
+Kiln.AttachmentCurve.EaseOut = 1 -> Kiln.AttachmentCurve
+Kiln.AttachmentCurve.Even = 0 -> Kiln.AttachmentCurve
+Kiln.AttachmentEase
+Kiln.AttachmentEase.AttachmentEase() -> void
+Kiln.AttachmentEase.AttachmentEase(System.TimeSpan Over, float MaxDistance = 16, Kiln.AttachmentCurve Curve = Kiln.AttachmentCurve.EaseOut) -> void
+Kiln.AttachmentEase.Curve.get -> Kiln.AttachmentCurve
+Kiln.AttachmentEase.Curve.init -> void
+Kiln.AttachmentEase.Deconstruct(out System.TimeSpan Over, out float MaxDistance, out Kiln.AttachmentCurve Curve) -> void
+Kiln.AttachmentEase.Equals(Kiln.AttachmentEase other) -> bool
+Kiln.AttachmentEase.MaxDistance.get -> float
+Kiln.AttachmentEase.MaxDistance.init -> void
+Kiln.AttachmentEase.Over.get -> System.TimeSpan
+Kiln.AttachmentEase.Over.init -> void
 Kiln.AttachmentEntity
 Kiln.AttachmentEntity.AttachmentEntity() -> void
 Kiln.AttachmentEntity.Id.get -> Kiln.EntityId
 Kiln.AttachmentEntity.World.get -> ulong
 Kiln.AttachmentHandle
+Kiln.AttachmentHandle.Arrival.get -> Kiln.AttachmentArrival
 Kiln.AttachmentHandle.Current.get -> Kiln.AttachmentSnapshot
 Kiln.AttachmentHandle.End() -> Kiln.AttachmentSnapshot
 Kiln.AttachmentHandle.Id.get -> ulong
@@ -81,6 +115,8 @@ Kiln.AttachmentRelation.AttachmentRelation(Kiln.AttachmentEntity Parent, Kiln.At
 Kiln.AttachmentRelation.Child.get -> Kiln.AttachmentEntity
 Kiln.AttachmentRelation.Child.init -> void
 Kiln.AttachmentRelation.Deconstruct(out Kiln.AttachmentEntity Parent, out Kiln.AttachmentEntity Child, out Kiln.AttachmentTarget Target, out Kiln.AttachmentOffset Offset, out bool InheritScale) -> void
+Kiln.AttachmentRelation.EaseIn.get -> Kiln.AttachmentEase?
+Kiln.AttachmentRelation.EaseIn.init -> void
 Kiln.AttachmentRelation.Equals(Kiln.AttachmentRelation other) -> bool
 Kiln.AttachmentRelation.InheritScale.get -> bool
 Kiln.AttachmentRelation.InheritScale.init -> void
@@ -279,6 +315,24 @@ Kiln.ConcurrentSnapshot.Count.get -> int
 Kiln.ConcurrentSnapshot.Status.get -> Kiln.ReadStatus
 Kiln.ConcurrentSnapshot.StatusOf(int index) -> Kiln.ReadStatus
 Kiln.ConcurrentSnapshot.TryGet<T>(int index, out T value) -> bool
+Kiln.CreatureVisibilityRange
+Kiln.CreatureVisibilityRange.<Clone>$() -> Kiln.CreatureVisibilityRange!
+Kiln.CreatureVisibilityRange.CreatureVisibilityRange(float EffectiveMeters, float CustomMeters, Kiln.VisibilityRangeSource Source, System.Guid Template, bool HasTemplate, bool Hooked) -> void
+Kiln.CreatureVisibilityRange.CustomMeters.get -> float
+Kiln.CreatureVisibilityRange.CustomMeters.init -> void
+Kiln.CreatureVisibilityRange.Deconstruct(out float EffectiveMeters, out float CustomMeters, out Kiln.VisibilityRangeSource Source, out System.Guid Template, out bool HasTemplate, out bool Hooked) -> void
+Kiln.CreatureVisibilityRange.DisplayName.get -> string!
+Kiln.CreatureVisibilityRange.EffectiveMeters.get -> float
+Kiln.CreatureVisibilityRange.EffectiveMeters.init -> void
+Kiln.CreatureVisibilityRange.Equals(Kiln.CreatureVisibilityRange? other) -> bool
+Kiln.CreatureVisibilityRange.HasTemplate.get -> bool
+Kiln.CreatureVisibilityRange.HasTemplate.init -> void
+Kiln.CreatureVisibilityRange.Hooked.get -> bool
+Kiln.CreatureVisibilityRange.Hooked.init -> void
+Kiln.CreatureVisibilityRange.Source.get -> Kiln.VisibilityRangeSource
+Kiln.CreatureVisibilityRange.Source.init -> void
+Kiln.CreatureVisibilityRange.Template.get -> System.Guid
+Kiln.CreatureVisibilityRange.Template.init -> void
 Kiln.EntityQuery
 Kiln.EntityQuery.Center.get -> Kiln.WorldPosition?
 Kiln.EntityQuery.Center.init -> void
@@ -487,6 +541,31 @@ Kiln.ReadStatus.TooSmall = 8 -> Kiln.ReadStatus
 Kiln.ReadStatus.Unavailable = 4 -> Kiln.ReadStatus
 Kiln.ReadStatus.Unreadable = 3 -> Kiln.ReadStatus
 Kiln.ReadStatus.Unsupported = 6 -> Kiln.ReadStatus
+Kiln.RelevanceRangeStatus
+Kiln.RelevanceRangeStatus.ActiveEntities.get -> int
+Kiln.RelevanceRangeStatus.ActiveEntities.init -> void
+Kiln.RelevanceRangeStatus.ActiveTemplates.get -> int
+Kiln.RelevanceRangeStatus.ActiveTemplates.init -> void
+Kiln.RelevanceRangeStatus.Available.get -> bool
+Kiln.RelevanceRangeStatus.Available.init -> void
+Kiln.RelevanceRangeStatus.Avx2Hits.get -> ulong
+Kiln.RelevanceRangeStatus.Avx2Hits.init -> void
+Kiln.RelevanceRangeStatus.Deconstruct(out bool Available, out bool Hooked, out bool Faulted, out int ActiveTemplates, out int ActiveEntities, out ulong ScalarHits, out ulong Avx2Hits, out ulong ObserverScans, out ulong Faults, out string! Detail) -> void
+Kiln.RelevanceRangeStatus.Detail.get -> string!
+Kiln.RelevanceRangeStatus.Detail.init -> void
+Kiln.RelevanceRangeStatus.Equals(Kiln.RelevanceRangeStatus other) -> bool
+Kiln.RelevanceRangeStatus.Faulted.get -> bool
+Kiln.RelevanceRangeStatus.Faulted.init -> void
+Kiln.RelevanceRangeStatus.Faults.get -> ulong
+Kiln.RelevanceRangeStatus.Faults.init -> void
+Kiln.RelevanceRangeStatus.Hooked.get -> bool
+Kiln.RelevanceRangeStatus.Hooked.init -> void
+Kiln.RelevanceRangeStatus.ObserverScans.get -> ulong
+Kiln.RelevanceRangeStatus.ObserverScans.init -> void
+Kiln.RelevanceRangeStatus.RelevanceRangeStatus() -> void
+Kiln.RelevanceRangeStatus.RelevanceRangeStatus(bool Available, bool Hooked, bool Faulted, int ActiveTemplates, int ActiveEntities, ulong ScalarHits, ulong Avx2Hits, ulong ObserverScans, ulong Faults, string! Detail) -> void
+Kiln.RelevanceRangeStatus.ScalarHits.get -> ulong
+Kiln.RelevanceRangeStatus.ScalarHits.init -> void
 Kiln.Scale3
 Kiln.Scale3.Deconstruct(out float X, out float Y, out float Z) -> void
 Kiln.Scale3.Equals(Kiln.Scale3 other) -> bool
@@ -541,6 +620,11 @@ Kiln.TeleportResult.TeleportResult(Kiln.TeleportStatus Status, Kiln.EntityId Ent
 Kiln.TeleportStatus
 Kiln.TeleportStatus.Failed = 0 -> Kiln.TeleportStatus
 Kiln.TeleportStatus.Moved = 1 -> Kiln.TeleportStatus
+Kiln.VisibilityRangeSource
+Kiln.VisibilityRangeSource.AlwaysRelevant = 2 -> Kiln.VisibilityRangeSource
+Kiln.VisibilityRangeSource.Custom = 3 -> Kiln.VisibilityRangeSource
+Kiln.VisibilityRangeSource.FarCulling = 1 -> Kiln.VisibilityRangeSource
+Kiln.VisibilityRangeSource.Normal = 0 -> Kiln.VisibilityRangeSource
 Kiln.WaitingTransformScale
 Kiln.WaitingTransformScale.<Clone>$() -> Kiln.WaitingTransformScale!
 Kiln.WaitingTransformScale.Deconstruct(out string! Mod, out System.Guid? Template, out Kiln.WorldPosition Position, out Kiln.Scale3 Scale, out string! Reason) -> void
@@ -681,11 +765,14 @@ const Kiln.World.KeepAreaMaxLeases = 32 -> int
 const Kiln.World.KeepAreaMaxPerMod = 8 -> int
 const Kiln.World.KeepAreaMaxRadius = 256 -> double
 const Kiln.World.KeepAreaMinRadius = 1 -> double
+const Kiln.World.RelevanceRangeCapability = "world.relevance_range" -> string!
 const Kiln.World.TrackedWritesCapability = "world.tracked_writes" -> string!
 const Kiln.World.TransformScaleCapability = "world.transform_scale" -> string!
 const Kiln.WorldConcurrent.Capability = "world.ecs_read" -> string!
 const Kiln.WorldConcurrent.WriteCapability = "world.ecs_write" -> string!
 override Kiln.AreaLease.ToString() -> string!
+override Kiln.AttachmentArrival.GetHashCode() -> int
+override Kiln.AttachmentEase.GetHashCode() -> int
 override Kiln.AttachmentNotice.GetHashCode() -> int
 override Kiln.AttachmentOffset.GetHashCode() -> int
 override Kiln.AttachmentRelation.GetHashCode() -> int
@@ -704,6 +791,9 @@ override Kiln.ConcurrentEntity.Equals(object? obj) -> bool
 override Kiln.ConcurrentEntity.GetHashCode() -> int
 override Kiln.ConcurrentEntity.ToString() -> string!
 override Kiln.ConcurrentRead<T>.ToString() -> string!
+override Kiln.CreatureVisibilityRange.Equals(object? obj) -> bool
+override Kiln.CreatureVisibilityRange.GetHashCode() -> int
+override Kiln.CreatureVisibilityRange.ToString() -> string!
 override Kiln.EntityScaleChangedEvent.ToString() -> string!
 override Kiln.EntityScaleResult.Equals(object? obj) -> bool
 override Kiln.EntityScaleResult.GetHashCode() -> int
@@ -721,6 +811,7 @@ override Kiln.ProgramAccessLimits.ToString() -> string!
 override Kiln.ProgramBudgetResult.Equals(object? obj) -> bool
 override Kiln.ProgramBudgetResult.GetHashCode() -> int
 override Kiln.ProgramBudgetResult.ToString() -> string!
+override Kiln.RelevanceRangeStatus.GetHashCode() -> int
 override Kiln.Scale3.GetHashCode() -> int
 override Kiln.Scale3.ToString() -> string!
 override Kiln.TeleportOptions.Equals(object? obj) -> bool
@@ -739,6 +830,10 @@ override Kiln.WorldWriteInfo.ToString() -> string!
 override Kiln.WorldWriteResult.Equals(object? obj) -> bool
 override Kiln.WorldWriteResult.GetHashCode() -> int
 override Kiln.WorldWriteResult.ToString() -> string!
+static Kiln.AttachmentArrival.operator !=(Kiln.AttachmentArrival left, Kiln.AttachmentArrival right) -> bool
+static Kiln.AttachmentArrival.operator ==(Kiln.AttachmentArrival left, Kiln.AttachmentArrival right) -> bool
+static Kiln.AttachmentEase.operator !=(Kiln.AttachmentEase left, Kiln.AttachmentEase right) -> bool
+static Kiln.AttachmentEase.operator ==(Kiln.AttachmentEase left, Kiln.AttachmentEase right) -> bool
 static Kiln.AttachmentNotice.operator !=(Kiln.AttachmentNotice left, Kiln.AttachmentNotice right) -> bool
 static Kiln.AttachmentNotice.operator ==(Kiln.AttachmentNotice left, Kiln.AttachmentNotice right) -> bool
 static Kiln.AttachmentOffset.operator !=(Kiln.AttachmentOffset left, Kiln.AttachmentOffset right) -> bool
@@ -754,6 +849,7 @@ static Kiln.AttachmentTarget.Root.get -> Kiln.AttachmentTarget
 static Kiln.Attachments.Attach(Kiln.AttachmentRelation relation) -> Kiln.AttachmentStart!
 static Kiln.Attachments.Capture(Kiln.EntityRef entity) -> Kiln.AttachmentEntity?
 static Kiln.Attachments.RootAvailable.get -> bool
+static Kiln.Attachments.ScreenArrival(Kiln.EntityId child) -> Kiln.AttachmentArrival
 static Kiln.Attachments.Watch(System.Func<Kiln.AttachmentNotice, bool>! callback) -> System.IDisposable!
 static Kiln.ComponentChanges.Resume(Kiln.ComponentWatch! watch) -> Kiln.ComponentWatchResult!
 static Kiln.ComponentChanges.Watch(Kiln.ComponentWatchRequest! request) -> Kiln.ComponentWatchResult!
@@ -763,6 +859,8 @@ static Kiln.ComponentWatchResult.operator !=(Kiln.ComponentWatchResult? left, Ki
 static Kiln.ComponentWatchResult.operator ==(Kiln.ComponentWatchResult? left, Kiln.ComponentWatchResult? right) -> bool
 static Kiln.ConcurrentEntity.operator !=(Kiln.ConcurrentEntity left, Kiln.ConcurrentEntity right) -> bool
 static Kiln.ConcurrentEntity.operator ==(Kiln.ConcurrentEntity left, Kiln.ConcurrentEntity right) -> bool
+static Kiln.CreatureVisibilityRange.operator !=(Kiln.CreatureVisibilityRange? left, Kiln.CreatureVisibilityRange? right) -> bool
+static Kiln.CreatureVisibilityRange.operator ==(Kiln.CreatureVisibilityRange? left, Kiln.CreatureVisibilityRange? right) -> bool
 static Kiln.EntityScaleResult.operator !=(Kiln.EntityScaleResult? left, Kiln.EntityScaleResult? right) -> bool
 static Kiln.EntityScaleResult.operator ==(Kiln.EntityScaleResult? left, Kiln.EntityScaleResult? right) -> bool
 static Kiln.EntityTransform.operator !=(Kiln.EntityTransform left, Kiln.EntityTransform right) -> bool
@@ -779,6 +877,8 @@ static Kiln.ProgramAccessLimits.operator !=(Kiln.ProgramAccessLimits? left, Kiln
 static Kiln.ProgramAccessLimits.operator ==(Kiln.ProgramAccessLimits? left, Kiln.ProgramAccessLimits? right) -> bool
 static Kiln.ProgramBudgetResult.operator !=(Kiln.ProgramBudgetResult? left, Kiln.ProgramBudgetResult? right) -> bool
 static Kiln.ProgramBudgetResult.operator ==(Kiln.ProgramBudgetResult? left, Kiln.ProgramBudgetResult? right) -> bool
+static Kiln.RelevanceRangeStatus.operator !=(Kiln.RelevanceRangeStatus left, Kiln.RelevanceRangeStatus right) -> bool
+static Kiln.RelevanceRangeStatus.operator ==(Kiln.RelevanceRangeStatus left, Kiln.RelevanceRangeStatus right) -> bool
 static Kiln.Scale3.One.get -> Kiln.Scale3
 static Kiln.Scale3.Uniform(float factor) -> Kiln.Scale3
 static Kiln.Scale3.operator !=(Kiln.Scale3 left, Kiln.Scale3 right) -> bool
@@ -799,7 +899,9 @@ static Kiln.World.ComponentSize(Kiln.EntityId entity, string! component) -> int
 static Kiln.World.EntityCount.get -> int
 static Kiln.World.Exists(Kiln.EntityId entity) -> bool
 static Kiln.World.Find(string! component) -> System.Collections.Generic.IReadOnlyList<Kiln.EntityId>!
+static Kiln.World.GetEntityVisibilityRange(Kiln.EntityId entity) -> Kiln.CreatureVisibilityRange?
 static Kiln.World.GetProgramBudget(Kiln.CapacityWorldKind kind = Kiln.CapacityWorldKind.Server) -> Kiln.ProgramBudgetResult!
+static Kiln.World.GetTemplateVisibilityRange(System.Guid template) -> float
 static Kiln.World.GetWaitingTransformScales() -> System.Collections.Generic.IReadOnlyList<Kiln.WaitingTransformScale!>!
 static Kiln.World.Has(Kiln.EntityId entity, string! component) -> bool
 static Kiln.World.KeepAreaAvailable.get -> bool
@@ -812,6 +914,8 @@ static Kiln.World.Query(params string![]! with) -> Kiln.EntitySet!
 static Kiln.World.Query<T1, T2>() -> Kiln.EntitySet!
 static Kiln.World.Query<T>() -> Kiln.EntitySet!
 static Kiln.World.ReadBytes(Kiln.EntityId entity, string! component) -> byte[]?
+static Kiln.World.RelevanceRangeAvailable.get -> bool
+static Kiln.World.RelevanceRangeStatus.get -> Kiln.RelevanceRangeStatus
 static Kiln.World.SetTransformScale(Kiln.EntityId entity, Kiln.Scale3 scale) -> System.Threading.Tasks.Task<Kiln.EntityScaleResult!>!
 static Kiln.World.Status.get -> Kiln.WorldStatus
 static Kiln.World.SupportsTrackedWrites.get -> bool
@@ -850,6 +954,10 @@ static readonly Kiln.TeleportOptions.Default -> Kiln.TeleportOptions!
 static readonly Kiln.World.KeepAreaDefaultDuration -> System.TimeSpan
 static readonly Kiln.World.KeepAreaMaxDuration -> System.TimeSpan
 virtual Kiln.WorldChange<T>.Invoke(ref T value) -> void
+~override Kiln.AttachmentArrival.Equals(object obj) -> bool
+~override Kiln.AttachmentArrival.ToString() -> string
+~override Kiln.AttachmentEase.Equals(object obj) -> bool
+~override Kiln.AttachmentEase.ToString() -> string
 ~override Kiln.AttachmentNotice.Equals(object obj) -> bool
 ~override Kiln.AttachmentNotice.ToString() -> string
 ~override Kiln.AttachmentOffset.Equals(object obj) -> bool
@@ -862,6 +970,8 @@ virtual Kiln.WorldChange<T>.Invoke(ref T value) -> void
 ~override Kiln.EntityTransform.ToString() -> string
 ~override Kiln.KeepAreaStatus.Equals(object obj) -> bool
 ~override Kiln.KeepAreaStatus.ToString() -> string
+~override Kiln.RelevanceRangeStatus.Equals(object obj) -> bool
+~override Kiln.RelevanceRangeStatus.ToString() -> string
 ~override Kiln.Scale3.Equals(object obj) -> bool
 ~override Kiln.WorldStatus.Equals(object obj) -> bool
 ~override Kiln.WorldStatus.ToString() -> string

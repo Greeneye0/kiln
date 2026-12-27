@@ -57,6 +57,18 @@ Kiln.TestKit.CoverageRow.Kind.get -> Kiln.TestKit.CoverageKind
 Kiln.TestKit.CoverageRow.Kind.init -> void
 Kiln.TestKit.CoverageRow.Note.get -> string!
 Kiln.TestKit.CoverageRow.Note.init -> void
+Kiln.TestKit.FakeAudio
+Kiln.TestKit.FakeAudio.DisplayName.get -> string!
+Kiln.TestKit.FakeAudio.Dispose() -> void
+Kiln.TestKit.FakeAudio.FakeAudio() -> void
+Kiln.TestKit.FakeAudio.LastGroup.get -> System.Collections.Generic.IReadOnlyList<Kiln.SoundId>!
+Kiln.TestKit.FakeAudio.LastStopFade.get -> System.TimeSpan
+Kiln.TestKit.FakeAudio.LastWait.get -> System.TimeSpan
+Kiln.TestKit.FakeAudio.LeaveWorld() -> void
+Kiln.TestKit.FakeAudio.Missing.get -> Kiln.SoundId
+Kiln.TestKit.FakeAudio.Missing.set -> void
+Kiln.TestKit.FakeAudio.Refused.get -> Kiln.SoundId
+Kiln.TestKit.FakeAudio.Refused.set -> void
 Kiln.TestKit.FakeBlobRegistration
 Kiln.TestKit.FakeBlobRegistration.Deconstruct(out string! Hash, out ulong Owner, out bool Override) -> void
 Kiln.TestKit.FakeBlobRegistration.Equals(Kiln.TestKit.FakeBlobRegistration other) -> bool
@@ -1183,16 +1195,19 @@ Kiln.TestKit.HarnessGameTexts.AddItem(Kiln.ItemId item, Kiln.ItemTextTags tags) 
 Kiln.TestKit.HarnessGameTexts.Languages.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Kiln.TestKit.HarnessGameTexts.Reads.get -> int
 Kiln.TestKit.HarnessGrapple
+Kiln.TestKit.HarnessGrapple.Body(Kiln.EntityRef body, Kiln.WorldPosition at, string? joint = null, bool live = true) -> void
 Kiln.TestKit.HarnessGrapple.ConnectClient(Kiln.EntityId player, bool sameMods = true) -> void
 Kiln.TestKit.HarnessGrapple.DisconnectClient(Kiln.EntityId player) -> bool
 Kiln.TestKit.HarnessGrapple.DisplayName.get -> string!
 Kiln.TestKit.HarnessGrapple.Eligible(Kiln.EntityId player, Kiln.EntityId target, bool original = false, bool flyingEnemy = false) -> bool
+Kiln.TestKit.HarnessGrapple.Hold(Kiln.GrappleAnchor! anchor, Kiln.EntityId player, Kiln.WorldPosition feet) -> bool
 Kiln.TestKit.HarnessGrapple.Linked.get -> bool
 Kiln.TestKit.HarnessGrapple.Linked.set -> void
 Kiln.TestKit.HarnessGrapple.LocalPlayer.get -> Kiln.EntityId
 Kiln.TestKit.HarnessGrapple.LocalPlayer.set -> void
 Kiln.TestKit.HarnessGrapple.Offer(Kiln.EntityId player, Kiln.EntityId target, bool original = false, bool flyingEnemy = false) -> Kiln.GrappleDecision
 Kiln.TestKit.HarnessGrapple.Offers.get -> int
+Kiln.TestKit.HarnessGrapple.Pull(Kiln.EntityId player, Kiln.WorldPosition feet, Kiln.GrappleChangeKind? end = null) -> void
 Kiln.TestKit.HarnessGrapple.Role.get -> Kiln.ClientState
 Kiln.TestKit.HarnessGrapple.Role.set -> void
 Kiln.TestKit.HarnessGrapple.ServerMatches.get -> bool
@@ -1568,6 +1583,7 @@ Kiln.TestKit.HarnessWorldTables.TerrainBrushCells(string! mod, string! key) -> b
 Kiln.TestKit.HarnessWorldTables.TerrainItem(string! name, uint item, byte cell) -> void
 Kiln.TestKit.KilnHarness
 Kiln.TestKit.KilnHarness.AddRespawnAltar(Kiln.EntityId altar, System.Guid baseId, Kiln.WorldPosition position, bool denyChanges = false) -> void
+Kiln.TestKit.KilnHarness.AirStep(Kiln.EntityId player, uint clock, Kiln.WorldPosition position, bool gliding = true, bool seated = false, bool dead = false, bool confirmed = true, bool prediction = false, int ticks = 1) -> Kiln.AirReading!
 Kiln.TestKit.KilnHarness.AmmoList.get -> Kiln.TestKit.HarnessAmmoList!
 Kiln.TestKit.KilnHarness.As(Kiln.TestKit.ModHandle! mod, System.Action! action) -> void
 Kiln.TestKit.KilnHarness.As<T>(Kiln.TestKit.ModHandle! mod, System.Func<T>! func) -> T

@@ -100,6 +100,7 @@ Kiln.GameAction.Interact = 5 -> Kiln.GameAction
 Kiln.GameAction.Jump = 4 -> Kiln.GameAction
 Kiln.GameAction.PrimaryAttack = 0 -> Kiln.GameAction
 Kiln.GameAction.SecondaryAttack = 1 -> Kiln.GameAction
+Kiln.GameAction.SecondaryButton = 10 -> Kiln.GameAction
 Kiln.GameAction.Sneak = 6 -> Kiln.GameAction
 Kiln.GameAction.Special = 8 -> Kiln.GameAction
 Kiln.GameAction.Sprint = 7 -> Kiln.GameAction

@@ -910,6 +910,8 @@ Kiln.BodyBlock.Cloth.init -> void
 Kiln.BodyBlock.Colliders.get -> System.Collections.Generic.IReadOnlyList<Kiln.ColliderBlock!>?
 Kiln.BodyBlock.Colliders.init -> void
 Kiln.BodyBlock.Equals(Kiln.BodyBlock? other) -> bool
+Kiln.BodyBlock.HitShapes.get -> System.Collections.Generic.IReadOnlyList<Kiln.HitShapeBlock!>?
+Kiln.BodyBlock.HitShapes.init -> void
 Kiln.BodyBlock.Key.get -> string!
 Kiln.BodyBlock.Key.init -> void
 Kiln.BodyBlock.Like.get -> string?
@@ -933,6 +935,19 @@ Kiln.BodyBlock.VisualBounds.init -> void
 Kiln.BodyBlock.Workshop.get -> string?
 Kiln.BodyBlock.Workshop.init -> void
 Kiln.BodyFraming
+Kiln.BodyHitShape
+Kiln.BodyHitShape.Center.get -> System.Numerics.Vector3
+Kiln.BodyHitShape.DamageFactor.get -> float
+Kiln.BodyHitShape.DisplayName.get -> string!
+Kiln.BodyHitShape.Enabled.get -> bool
+Kiln.BodyHitShape.HalfLength.get -> float
+Kiln.BodyHitShape.HalfSize.get -> System.Numerics.Vector3
+Kiln.BodyHitShape.Joint.get -> string!
+Kiln.BodyHitShape.JointIndex.get -> int
+Kiln.BodyHitShape.Name.get -> string?
+Kiln.BodyHitShape.Orientation.get -> System.Numerics.Quaternion
+Kiln.BodyHitShape.Radius.get -> float
+Kiln.BodyHitShape.Shape.get -> Kiln.HitShapeKind
 Kiln.BodyPart
 Kiln.BodyPart.ArmorArms = 17 -> Kiln.BodyPart
 Kiln.BodyPart.ArmorFeet = 19 -> Kiln.BodyPart
@@ -1552,6 +1567,8 @@ Kiln.CreatureBlock.Stats.get -> Kiln.CreatureStats?
 Kiln.CreatureBlock.Stats.init -> void
 Kiln.CreatureBlock.Tweak.get -> Kiln.FieldValues!
 Kiln.CreatureBlock.Tweak.init -> void
+Kiln.CreatureBlock.VisibilityRange.get -> double?
+Kiln.CreatureBlock.VisibilityRange.init -> void
 Kiln.CreatureBlock.Was.get -> string?
 Kiln.CreatureBlock.Was.init -> void
 Kiln.CreatureFlightStates
@@ -1581,6 +1598,7 @@ Kiln.CreatureHandle.AttachmentPoints.get -> System.Collections.Generic.IReadOnly
 Kiln.CreatureHandle.DisplayName.get -> string!
 Kiln.CreatureHandle.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.CreatureHandle.FlightStates.get -> Kiln.CreatureFlightStates?
+Kiln.CreatureHandle.HitShapes.get -> System.Collections.Generic.IReadOnlyList<Kiln.BodyHitShape!>!
 Kiln.CreatureHandle.Spawn(Kiln.WorldPosition at, float yawDegrees = 0, Kiln.CreatureSpawnOptions? options = null) -> System.Threading.Tasks.Task<Kiln.EntityId>!
 Kiln.CreatureHandle.StartGaits(Kiln.ControlLeaseId lease, int priority = 0) -> Kiln.CreatureGaitDriver?
 Kiln.CreatureHandle.StartGaits(Kiln.RideSessionId ride, int priority = 0) -> Kiln.CreatureGaitDriver?
@@ -1588,6 +1606,11 @@ Kiln.CreatureHandle.States.get -> System.Collections.Generic.IReadOnlyDictionary
 Kiln.CreatureHandle.Template.get -> string!
 Kiln.CreatureHandle.Variant.get -> string!
 Kiln.CreatureHandle.VisualBounds.get -> Kiln.BodyVisualBounds?
+Kiln.CreatureHitShapes
+Kiln.CreatureHitShapes.extension(Kiln.CreatureRef)
+Kiln.CreatureHitShapes.extension(Kiln.CreatureRef).GetHitShapes() -> System.Collections.Generic.IReadOnlyList<Kiln.LiveHitShape!>!
+Kiln.CreatureHitShapes.extension(Kiln.CreatureRef).IsHitShapeEnabled(string! name) -> bool?
+Kiln.CreatureHitShapes.extension(Kiln.CreatureRef).SetHitShapeEnabled(string! name, bool enabled) -> int
 Kiln.CreatureStats
 Kiln.CreatureStats.<Clone>$() -> Kiln.CreatureStats!
 Kiln.CreatureStats.CreatureStats() -> void
@@ -2378,6 +2401,34 @@ Kiln.Hardness.Soft = 0 -> Kiln.Hardness
 Kiln.Hardness.Unbreakable = 5 -> Kiln.Hardness
 Kiln.Hardness.VeryHard = 4 -> Kiln.Hardness
 Kiln.Harvest
+Kiln.HitShapeBlock
+Kiln.HitShapeBlock.<Clone>$() -> Kiln.HitShapeBlock!
+Kiln.HitShapeBlock.Center.get -> System.Numerics.Vector3
+Kiln.HitShapeBlock.Center.init -> void
+Kiln.HitShapeBlock.DamageFactor.get -> float
+Kiln.HitShapeBlock.DamageFactor.init -> void
+Kiln.HitShapeBlock.Enabled.get -> bool
+Kiln.HitShapeBlock.Enabled.init -> void
+Kiln.HitShapeBlock.Equals(Kiln.HitShapeBlock? other) -> bool
+Kiln.HitShapeBlock.HalfLength.get -> float?
+Kiln.HitShapeBlock.HalfLength.init -> void
+Kiln.HitShapeBlock.HalfSize.get -> System.Numerics.Vector3?
+Kiln.HitShapeBlock.HalfSize.init -> void
+Kiln.HitShapeBlock.HitShapeBlock() -> void
+Kiln.HitShapeBlock.Joint.get -> string!
+Kiln.HitShapeBlock.Joint.init -> void
+Kiln.HitShapeBlock.Name.get -> string?
+Kiln.HitShapeBlock.Name.init -> void
+Kiln.HitShapeBlock.Orientation.get -> System.Numerics.Quaternion?
+Kiln.HitShapeBlock.Orientation.init -> void
+Kiln.HitShapeBlock.Radius.get -> float?
+Kiln.HitShapeBlock.Radius.init -> void
+Kiln.HitShapeBlock.Shape.get -> Kiln.HitShapeKind
+Kiln.HitShapeBlock.Shape.init -> void
+Kiln.HitShapeKind
+Kiln.HitShapeKind.Box = 0 -> Kiln.HitShapeKind
+Kiln.HitShapeKind.Capsule = 1 -> Kiln.HitShapeKind
+Kiln.HitShapeKind.Sphere = 2 -> Kiln.HitShapeKind
 Kiln.HitsDealtBlock
 Kiln.HitsDealtBlock.<Clone>$() -> Kiln.HitsDealtBlock!
 Kiln.HitsDealtBlock.Attacks.get -> Kiln.AttackCategories
@@ -2758,6 +2809,15 @@ Kiln.LightBlock.Offset.get -> System.Numerics.Vector3?
 Kiln.LightBlock.Offset.init -> void
 Kiln.LightBlock.Radius.get -> float?
 Kiln.LightBlock.Radius.init -> void
+Kiln.LiveHitShape
+Kiln.LiveHitShape.Active.get -> bool
+Kiln.LiveHitShape.DamageFactor.get -> float
+Kiln.LiveHitShape.DisplayName.get -> string!
+Kiln.LiveHitShape.Enabled.get -> bool
+Kiln.LiveHitShape.Joint.get -> string?
+Kiln.LiveHitShape.JointIndex.get -> int
+Kiln.LiveHitShape.Name.get -> string?
+Kiln.LiveHitShape.PartEntity.get -> Kiln.EntityId
 Kiln.LootBlock
 Kiln.LootBlock.<Clone>$() -> Kiln.LootBlock!
 Kiln.LootBlock.Equals(Kiln.LootBlock? other) -> bool
@@ -4070,6 +4130,76 @@ Kiln.ResolvedBlock<T>.ModId.init -> void
 Kiln.ResolvedBlock<T>.Name.get -> string!
 Kiln.ResolvedBlock<T>.Name.init -> void
 Kiln.ResolvedBlock<T>.ResolvedBlock() -> void
+Kiln.ResourceCopies
+Kiln.ResourceCopyBlock
+Kiln.ResourceCopyBlock.<Clone>$() -> Kiln.ResourceCopyBlock!
+Kiln.ResourceCopyBlock.AddComponents.get -> System.Collections.Generic.List<string!>?
+Kiln.ResourceCopyBlock.AddComponents.init -> void
+Kiln.ResourceCopyBlock.Append.get -> System.Collections.Generic.Dictionary<string!, Kiln.ResourceListAppend!>?
+Kiln.ResourceCopyBlock.Append.init -> void
+Kiln.ResourceCopyBlock.Clear.get -> System.Collections.Generic.List<string!>?
+Kiln.ResourceCopyBlock.Clear.init -> void
+Kiln.ResourceCopyBlock.CopyComponents.get -> System.Collections.Generic.Dictionary<string!, System.Guid>?
+Kiln.ResourceCopyBlock.CopyComponents.init -> void
+Kiln.ResourceCopyBlock.Equals(Kiln.ResourceCopyBlock? other) -> bool
+Kiln.ResourceCopyBlock.Guid.get -> System.Guid?
+Kiln.ResourceCopyBlock.Guid.init -> void
+Kiln.ResourceCopyBlock.OmitVfxLayers.get -> System.Collections.Generic.List<int>?
+Kiln.ResourceCopyBlock.OmitVfxLayers.init -> void
+Kiln.ResourceCopyBlock.Part.get -> int
+Kiln.ResourceCopyBlock.Part.init -> void
+Kiln.ResourceCopyBlock.Personal.get -> bool
+Kiln.ResourceCopyBlock.Personal.init -> void
+Kiln.ResourceCopyBlock.Remove.get -> System.Collections.Generic.Dictionary<string!, Kiln.ResourceListRemove!>?
+Kiln.ResourceCopyBlock.Remove.init -> void
+Kiln.ResourceCopyBlock.RemoveComponents.get -> System.Collections.Generic.List<string!>?
+Kiln.ResourceCopyBlock.RemoveComponents.init -> void
+Kiln.ResourceCopyBlock.Replace.get -> System.Collections.Generic.Dictionary<string!, Kiln.ResourceListReplace!>?
+Kiln.ResourceCopyBlock.Replace.init -> void
+Kiln.ResourceCopyBlock.Resource.get -> System.Guid
+Kiln.ResourceCopyBlock.Resource.init -> void
+Kiln.ResourceCopyBlock.ResourceCopyBlock() -> void
+Kiln.ResourceCopyBlock.Set.get -> System.Collections.Generic.Dictionary<string!, Kiln.ResourceValue>!
+Kiln.ResourceCopyBlock.Set.init -> void
+Kiln.ResourceCopyBlock.Type.get -> string!
+Kiln.ResourceCopyBlock.Type.init -> void
+Kiln.ResourceCopyInfo
+Kiln.ResourceCopyInfo.<Clone>$() -> Kiln.ResourceCopyInfo!
+Kiln.ResourceCopyInfo.AllFieldsFit.get -> bool
+Kiln.ResourceCopyInfo.AllFieldsFit.init -> void
+Kiln.ResourceCopyInfo.BaseResource.get -> System.Guid
+Kiln.ResourceCopyInfo.BaseResource.init -> void
+Kiln.ResourceCopyInfo.Changes.get -> int
+Kiln.ResourceCopyInfo.Changes.init -> void
+Kiln.ResourceCopyInfo.ClientOnly.get -> bool
+Kiln.ResourceCopyInfo.ClientOnly.init -> void
+Kiln.ResourceCopyInfo.DataBytes.get -> int
+Kiln.ResourceCopyInfo.DataBytes.init -> void
+Kiln.ResourceCopyInfo.Deconstruct(out string! Mod, out string! Name, out System.Guid Guid, out System.Guid BaseResource, out string! Type, out int Part, out bool Personal, out bool Served, out bool AllFieldsFit, out bool UsedFallback, out bool ClientOnly, out int Changes, out int DataBytes, out string? Warning, out string? Error) -> void
+Kiln.ResourceCopyInfo.DisplayName.get -> string!
+Kiln.ResourceCopyInfo.Equals(Kiln.ResourceCopyInfo? other) -> bool
+Kiln.ResourceCopyInfo.Error.get -> string?
+Kiln.ResourceCopyInfo.Error.init -> void
+Kiln.ResourceCopyInfo.Guid.get -> System.Guid
+Kiln.ResourceCopyInfo.Guid.init -> void
+Kiln.ResourceCopyInfo.Mod.get -> string!
+Kiln.ResourceCopyInfo.Mod.init -> void
+Kiln.ResourceCopyInfo.Name.get -> string!
+Kiln.ResourceCopyInfo.Name.init -> void
+Kiln.ResourceCopyInfo.Part.get -> int
+Kiln.ResourceCopyInfo.Part.init -> void
+Kiln.ResourceCopyInfo.Personal.get -> bool
+Kiln.ResourceCopyInfo.Personal.init -> void
+Kiln.ResourceCopyInfo.QualifiedName.get -> string!
+Kiln.ResourceCopyInfo.ResourceCopyInfo(string! Mod, string! Name, System.Guid Guid, System.Guid BaseResource, string! Type, int Part, bool Personal, bool Served, bool AllFieldsFit, bool UsedFallback, bool ClientOnly, int Changes, int DataBytes, string? Warning = null, string? Error = null) -> void
+Kiln.ResourceCopyInfo.Served.get -> bool
+Kiln.ResourceCopyInfo.Served.init -> void
+Kiln.ResourceCopyInfo.Type.get -> string!
+Kiln.ResourceCopyInfo.Type.init -> void
+Kiln.ResourceCopyInfo.UsedFallback.get -> bool
+Kiln.ResourceCopyInfo.UsedFallback.init -> void
+Kiln.ResourceCopyInfo.Warning.get -> string?
+Kiln.ResourceCopyInfo.Warning.init -> void
 Kiln.ResourceListAppend
 Kiln.ResourceListAppend.<Clone>$() -> Kiln.ResourceListAppend!
 Kiln.ResourceListAppend.AboveLast.get -> bool
@@ -7275,6 +7405,7 @@ const Kiln.Notices.PerPlayerBurst = 4 -> int
 const Kiln.NpcTopic.MaxIdLength = 64 -> int
 const Kiln.NpcTopics.MaxTopics = 16 -> int
 const Kiln.Places.Capability = "world.places" -> string!
+const Kiln.ResourceCopies.VfxType = "keen::VfxResource" -> string!
 const Kiln.ScaledShapeBlock.MaxPreviewCells = 4096 -> int
 const Kiln.ScaledShapeBlock.MaxScale = 4 -> int
 const Kiln.ScaledShapeBlock.MinScale = 2 -> int
@@ -7678,6 +7809,9 @@ override Kiln.GreetingBlock.ToString() -> string!
 override Kiln.HairBlock.Equals(object? obj) -> bool
 override Kiln.HairBlock.GetHashCode() -> int
 override Kiln.HairBlock.ToString() -> string!
+override Kiln.HitShapeBlock.Equals(object? obj) -> bool
+override Kiln.HitShapeBlock.GetHashCode() -> int
+override Kiln.HitShapeBlock.ToString() -> string!
 override Kiln.HitsDealtBlock.Equals(object? obj) -> bool
 override Kiln.HitsDealtBlock.GetHashCode() -> int
 override Kiln.HitsDealtBlock.ToString() -> string!
@@ -7932,6 +8066,12 @@ override Kiln.RequiresBlock.ToString() -> string!
 override Kiln.ResolvedBlock<T>.Equals(object? obj) -> bool
 override Kiln.ResolvedBlock<T>.GetHashCode() -> int
 override Kiln.ResolvedBlock<T>.ToString() -> string!
+override Kiln.ResourceCopyBlock.Equals(object? obj) -> bool
+override Kiln.ResourceCopyBlock.GetHashCode() -> int
+override Kiln.ResourceCopyBlock.ToString() -> string!
+override Kiln.ResourceCopyInfo.Equals(object? obj) -> bool
+override Kiln.ResourceCopyInfo.GetHashCode() -> int
+override Kiln.ResourceCopyInfo.ToString() -> string!
 override Kiln.ResourceListAppend.Equals(object? obj) -> bool
 override Kiln.ResourceListAppend.GetHashCode() -> int
 override Kiln.ResourceListAppend.ToString() -> string!
@@ -8898,6 +9038,12 @@ static Kiln.CreatureBlock.operator !=(Kiln.CreatureBlock? left, Kiln.CreatureBlo
 static Kiln.CreatureBlock.operator ==(Kiln.CreatureBlock? left, Kiln.CreatureBlock? right) -> bool
 static Kiln.CreatureFlightStates.operator !=(Kiln.CreatureFlightStates left, Kiln.CreatureFlightStates right) -> bool
 static Kiln.CreatureFlightStates.operator ==(Kiln.CreatureFlightStates left, Kiln.CreatureFlightStates right) -> bool
+static Kiln.CreatureHitShapes.Get(Kiln.EntityId creature) -> System.Collections.Generic.IReadOnlyList<Kiln.LiveHitShape!>!
+static Kiln.CreatureHitShapes.GetHitShapes(this Kiln.CreatureRef creature) -> System.Collections.Generic.IReadOnlyList<Kiln.LiveHitShape!>!
+static Kiln.CreatureHitShapes.IsEnabled(Kiln.EntityId creature, string! name) -> bool?
+static Kiln.CreatureHitShapes.IsHitShapeEnabled(this Kiln.CreatureRef creature, string! name) -> bool?
+static Kiln.CreatureHitShapes.SetEnabled(Kiln.EntityId creature, string! name, bool enabled) -> int
+static Kiln.CreatureHitShapes.SetHitShapeEnabled(this Kiln.CreatureRef creature, string! name, bool enabled) -> int
 static Kiln.CreatureStats.operator !=(Kiln.CreatureStats? left, Kiln.CreatureStats? right) -> bool
 static Kiln.CreatureStats.operator ==(Kiln.CreatureStats? left, Kiln.CreatureStats? right) -> bool
 static Kiln.CreatureVisualBlock.operator !=(Kiln.CreatureVisualBlock? left, Kiln.CreatureVisualBlock? right) -> bool
@@ -9049,6 +9195,11 @@ static Kiln.GreetingBlock.operator !=(Kiln.GreetingBlock? left, Kiln.GreetingBlo
 static Kiln.GreetingBlock.operator ==(Kiln.GreetingBlock? left, Kiln.GreetingBlock? right) -> bool
 static Kiln.HairBlock.operator !=(Kiln.HairBlock? left, Kiln.HairBlock? right) -> bool
 static Kiln.HairBlock.operator ==(Kiln.HairBlock? left, Kiln.HairBlock? right) -> bool
+static Kiln.HitShapeBlock.Box(string! joint, System.Numerics.Vector3 halfSize, System.Numerics.Vector3 center = default(System.Numerics.Vector3), string? name = null, float damageFactor = 1, bool enabled = true, System.Numerics.Quaternion? orientation = null) -> Kiln.HitShapeBlock!
+static Kiln.HitShapeBlock.Capsule(string! joint, float radius, float halfLength, System.Numerics.Vector3 center = default(System.Numerics.Vector3), string? name = null, float damageFactor = 1, bool enabled = true, System.Numerics.Quaternion? orientation = null) -> Kiln.HitShapeBlock!
+static Kiln.HitShapeBlock.Sphere(string! joint, float radius, System.Numerics.Vector3 center = default(System.Numerics.Vector3), string? name = null, float damageFactor = 1, bool enabled = true) -> Kiln.HitShapeBlock!
+static Kiln.HitShapeBlock.operator !=(Kiln.HitShapeBlock? left, Kiln.HitShapeBlock? right) -> bool
+static Kiln.HitShapeBlock.operator ==(Kiln.HitShapeBlock? left, Kiln.HitShapeBlock? right) -> bool
 static Kiln.HitsDealtBlock.operator !=(Kiln.HitsDealtBlock? left, Kiln.HitsDealtBlock? right) -> bool
 static Kiln.HitsDealtBlock.operator ==(Kiln.HitsDealtBlock? left, Kiln.HitsDealtBlock? right) -> bool
 static Kiln.HitsRef.implicit operator Kiln.HitsRef!(Kiln.BlockHandle<Kiln.OnHitBlock!>! handle) -> Kiln.HitsRef!
@@ -9321,6 +9472,17 @@ static Kiln.Req.Quest(string! quest, string! state = "done") -> Kiln.ConditionBl
 static Kiln.Req.Step(string! questDotStep, string! state = "done") -> Kiln.ConditionBlock!
 static Kiln.RequiresBlock.operator !=(Kiln.RequiresBlock? left, Kiln.RequiresBlock? right) -> bool
 static Kiln.RequiresBlock.operator ==(Kiln.RequiresBlock? left, Kiln.RequiresBlock? right) -> bool
+static Kiln.ResourceCopies.All() -> System.Collections.Generic.IReadOnlyList<Kiln.ResourceCopyInfo!>!
+static Kiln.ResourceCopies.Available.get -> bool
+static Kiln.ResourceCopies.DeriveGuid(string! modId, string! name, string! type) -> System.Guid
+static Kiln.ResourceCopies.Find(System.Guid guid, string? type = null) -> Kiln.ResourceCopyInfo?
+static Kiln.ResourceCopies.Find(string! name, string? mod = null) -> Kiln.ResourceCopyInfo?
+static Kiln.ResourceCopies.VfxIdOf(Kiln.ModContext! mod, string! name) -> Kiln.VfxId
+static Kiln.ResourceCopies.VfxIdOf(string! modId, string! name) -> Kiln.VfxId
+static Kiln.ResourceCopyBlock.operator !=(Kiln.ResourceCopyBlock? left, Kiln.ResourceCopyBlock? right) -> bool
+static Kiln.ResourceCopyBlock.operator ==(Kiln.ResourceCopyBlock? left, Kiln.ResourceCopyBlock? right) -> bool
+static Kiln.ResourceCopyInfo.operator !=(Kiln.ResourceCopyInfo? left, Kiln.ResourceCopyInfo? right) -> bool
+static Kiln.ResourceCopyInfo.operator ==(Kiln.ResourceCopyInfo? left, Kiln.ResourceCopyInfo? right) -> bool
 static Kiln.ResourceListAppend.operator !=(Kiln.ResourceListAppend? left, Kiln.ResourceListAppend? right) -> bool
 static Kiln.ResourceListAppend.operator ==(Kiln.ResourceListAppend? left, Kiln.ResourceListAppend? right) -> bool
 static Kiln.ResourceListRemove.operator !=(Kiln.ResourceListRemove? left, Kiln.ResourceListRemove? right) -> bool

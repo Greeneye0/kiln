@@ -333,6 +333,8 @@ Kiln.Registry.Registries
 [KILNX031]Kiln.Registry.CreatureEntry.TamingSteps.get -> int
 [KILNX031]Kiln.Registry.CreatureEntry.TamingSteps.set -> void
 [KILNX031]Kiln.Registry.CreatureEntry.Template.get -> Kiln.Registry.RegistryViewEntry!
+[KILNX031]Kiln.Registry.CreatureEntry.VisibilityRange.get -> double
+[KILNX031]Kiln.Registry.CreatureEntry.VisibilityRange.set -> void
 [KILNX031]Kiln.Registry.CreatureEntry.Xp.get -> double
 [KILNX031]Kiln.Registry.CreatureEntry.Xp.set -> void
 [KILNX031]Kiln.Registry.CreatureFaction

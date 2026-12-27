@@ -215,6 +215,38 @@ Kiln.GameplayStatus.WorldRunning.get -> bool
 Kiln.GameplayStatus.WorldRunning.init -> void
 Kiln.GameplayStatus.Zones.get -> int
 Kiln.GameplayStatus.Zones.init -> void
+Kiln.GrappleAnchor
+Kiln.GrappleAnchor.Active.get -> bool
+Kiln.GrappleAnchor.DisplayName.get -> string!
+Kiln.GrappleAnchor.Dispose() -> void
+Kiln.GrappleAnchor.Entity.get -> Kiln.EntityRef
+Kiln.GrappleAnchor.Live.get -> bool
+Kiln.GrappleAnchor.Move(Kiln.WorldPosition position) -> bool
+Kiln.GrappleAnchor.Options.get -> Kiln.GrappleAnchorOptions!
+Kiln.GrappleAnchor.Players.get -> System.Collections.Generic.IReadOnlyList<Kiln.EntityId>!
+Kiln.GrappleAnchor.Position.get -> Kiln.WorldPosition
+Kiln.GrappleAnchor.Range.get -> double
+Kiln.GrappleAnchor.TimeLeft.get -> System.TimeSpan?
+Kiln.GrappleAnchor.Velocity.get -> System.Numerics.Vector3
+Kiln.GrappleAnchorOptions
+Kiln.GrappleAnchorOptions.ArrivalDistance.get -> double
+Kiln.GrappleAnchorOptions.ArrivalDistance.init -> void
+Kiln.GrappleAnchorOptions.From.get -> Kiln.OfferOrigin
+Kiln.GrappleAnchorOptions.From.init -> void
+Kiln.GrappleAnchorOptions.GameRope.get -> bool
+Kiln.GrappleAnchorOptions.GameRope.init -> void
+Kiln.GrappleAnchorOptions.GrappleAnchorOptions() -> void
+Kiln.GrappleAnchorOptions.Lifetime.get -> System.TimeSpan?
+Kiln.GrappleAnchorOptions.Lifetime.init -> void
+Kiln.GrappleAnchorOptions.Offset.get -> System.Numerics.Vector3
+Kiln.GrappleAnchorOptions.Offset.init -> void
+Kiln.GrappleAnchorOptions.Players.get -> System.Collections.Generic.IReadOnlyList<Kiln.EntityId>?
+Kiln.GrappleAnchorOptions.Players.init -> void
+Kiln.GrappleAnchorOptions.Range.get -> double
+Kiln.GrappleAnchorOptions.Range.init -> void
+Kiln.GrappleAnchorOptions.Slot.get -> Kiln.RideSlot?
+Kiln.GrappleAnchorOptions.Slot.init -> void
+Kiln.GrappleAnchors
 Kiln.GrappleCandidate
 Kiln.GrappleCandidate.<Clone>$() -> Kiln.GrappleCandidate!
 Kiln.GrappleCandidate.Deconstruct(out Kiln.EntityId Player, out Kiln.EntityId Target, out bool Original, out bool HasPullAnchor, out bool? FlyingEnemy, out string! DisplayName) -> void
@@ -233,6 +265,24 @@ Kiln.GrappleCandidate.Player.get -> Kiln.EntityId
 Kiln.GrappleCandidate.Player.init -> void
 Kiln.GrappleCandidate.Target.get -> Kiln.EntityId
 Kiln.GrappleCandidate.Target.init -> void
+Kiln.GrappleChange
+Kiln.GrappleChange.AimedAt.get -> Kiln.WorldPosition
+Kiln.GrappleChange.Anchor.get -> Kiln.GrappleAnchor!
+Kiln.GrappleChange.DisplayName.get -> string!
+Kiln.GrappleChange.Kind.get -> Kiln.GrappleChangeKind
+Kiln.GrappleChange.Player.get -> Kiln.EntityId
+Kiln.GrappleChange.Position.get -> Kiln.WorldPosition
+Kiln.GrappleChange.Target.get -> Kiln.WorldPosition
+Kiln.GrappleChangeKind
+Kiln.GrappleChangeKind.Arrived = 1 -> Kiln.GrappleChangeKind
+Kiln.GrappleChangeKind.Cancelled = 2 -> Kiln.GrappleChangeKind
+Kiln.GrappleChangeKind.Died = 3 -> Kiln.GrappleChangeKind
+Kiln.GrappleChangeKind.Disconnected = 5 -> Kiln.GrappleChangeKind
+Kiln.GrappleChangeKind.Expired = 7 -> Kiln.GrappleChangeKind
+Kiln.GrappleChangeKind.Held = 0 -> Kiln.GrappleChangeKind
+Kiln.GrappleChangeKind.Removed = 8 -> Kiln.GrappleChangeKind
+Kiln.GrappleChangeKind.TargetGone = 6 -> Kiln.GrappleChangeKind
+Kiln.GrappleChangeKind.Travel = 4 -> Kiln.GrappleChangeKind
 Kiln.GrappleDecision
 Kiln.GrappleDecision.Accept = 1 -> Kiln.GrappleDecision
 Kiln.GrappleDecision.Original = 0 -> Kiln.GrappleDecision
@@ -240,6 +290,21 @@ Kiln.GrappleDecision.Reject = 2 -> Kiln.GrappleDecision
 Kiln.GrappleFacts
 Kiln.GrappleFacts.FlyingEnemy = 1 -> Kiln.GrappleFacts
 Kiln.GrappleFacts.None = 0 -> Kiln.GrappleFacts
+Kiln.GrappleLine
+Kiln.GrappleLine.Body.get -> Kiln.EntityId
+Kiln.GrappleLine.Body.init -> void
+Kiln.GrappleLine.DisplayName.get -> string!
+Kiln.GrappleLine.Drawn.get -> bool
+Kiln.GrappleLine.Drawn.init -> void
+Kiln.GrappleLine.Equals(Kiln.GrappleLine other) -> bool
+Kiln.GrappleLine.GameRope.get -> bool
+Kiln.GrappleLine.GameRope.init -> void
+Kiln.GrappleLine.GrappleLine() -> void
+Kiln.GrappleLine.Player.get -> Kiln.EntityId
+Kiln.GrappleLine.Player.init -> void
+Kiln.GrappleLine.Point.get -> Kiln.WorldPosition
+Kiln.GrappleLine.Point.init -> void
+Kiln.GrappleLines
 Kiln.GrappleNames
 Kiln.GrappleReadiness
 Kiln.GrappleReadiness.<Clone>$() -> Kiln.GrappleReadiness!
@@ -385,13 +450,21 @@ Kiln.OfferOptions.<Clone>$() -> Kiln.OfferOptions!
 Kiln.OfferOptions.BuildMode.get -> bool
 Kiln.OfferOptions.BuildMode.init -> void
 Kiln.OfferOptions.Equals(Kiln.OfferOptions? other) -> bool
+Kiln.OfferOptions.From.get -> Kiln.OfferOrigin
+Kiln.OfferOptions.From.init -> void
 Kiln.OfferOptions.LowPriority.get -> bool
 Kiln.OfferOptions.LowPriority.init -> void
 Kiln.OfferOptions.OfferOptions() -> void
 Kiln.OfferOptions.RangeMeters.get -> byte
 Kiln.OfferOptions.RangeMeters.init -> void
+Kiln.OfferOptions.Reach.get -> double?
+Kiln.OfferOptions.Reach.init -> void
 Kiln.OfferOptions.Sequence.get -> uint
 Kiln.OfferOptions.Sequence.init -> void
+Kiln.OfferOrigin
+Kiln.OfferOrigin.Equals(Kiln.OfferOrigin other) -> bool
+Kiln.OfferOrigin.JointName.get -> string?
+Kiln.OfferOrigin.OfferOrigin() -> void
 Kiln.OfferSequences
 Kiln.OfferStatus
 Kiln.OfferStatus.Active = 2 -> Kiln.OfferStatus
@@ -485,6 +558,8 @@ Kiln.RideSeat.BoardingRange.init -> void
 Kiln.RideSeat.Body.get -> Kiln.AttachmentEntity
 Kiln.RideSeat.Body.init -> void
 Kiln.RideSeat.Deconstruct(out Kiln.AttachmentEntity Body, out Kiln.AttachmentOffset Offset, out float BoardingRange, out bool InheritScale) -> void
+Kiln.RideSeat.EaseIn.get -> Kiln.AttachmentEase?
+Kiln.RideSeat.EaseIn.init -> void
 Kiln.RideSeat.Equals(Kiln.RideSeat other) -> bool
 Kiln.RideSeat.Flight.get -> Kiln.RideFlight?
 Kiln.RideSeat.Flight.init -> void
@@ -524,7 +599,11 @@ Kiln.RideSlot.Rest.init -> void
 Kiln.RideSlot.RideSlot() -> void
 Kiln.RideSlot.RideSlot(string! Name) -> void
 Kiln.RideSnapshot
+Kiln.RideSnapshot.Arrival.get -> Kiln.AttachmentArrival
+Kiln.RideSnapshot.Arrival.init -> void
 Kiln.RideSnapshot.Deconstruct(out Kiln.RideSessionId Id, out Kiln.EntityId Rider, out string! Owner, out Kiln.RideStatus Status, out Kiln.RideReason Reason) -> void
+Kiln.RideSnapshot.EaseIn.get -> Kiln.AttachmentEase?
+Kiln.RideSnapshot.EaseIn.init -> void
 Kiln.RideSnapshot.Equals(Kiln.RideSnapshot other) -> bool
 Kiln.RideSnapshot.GroundBlows.get -> bool
 Kiln.RideSnapshot.GroundBlows.init -> void
@@ -712,6 +791,7 @@ override Kiln.GameplayStatus.ToString() -> string!
 override Kiln.GrappleCandidate.Equals(object? obj) -> bool
 override Kiln.GrappleCandidate.GetHashCode() -> int
 override Kiln.GrappleCandidate.ToString() -> string!
+override Kiln.GrappleLine.GetHashCode() -> int
 override Kiln.GrappleReadiness.Equals(object? obj) -> bool
 override Kiln.GrappleReadiness.GetHashCode() -> int
 override Kiln.GrappleReadiness.ToString() -> string!
@@ -722,6 +802,7 @@ override Kiln.OfferAccepted.GetHashCode() -> int
 override Kiln.OfferOptions.Equals(object? obj) -> bool
 override Kiln.OfferOptions.GetHashCode() -> int
 override Kiln.OfferOptions.ToString() -> string!
+override Kiln.OfferOrigin.GetHashCode() -> int
 override Kiln.ProtectedObject.Equals(object? obj) -> bool
 override Kiln.ProtectedObject.GetHashCode() -> int
 override Kiln.ProtectedObject.ToString() -> string!
@@ -759,8 +840,16 @@ static Kiln.GameplayRecipe.operator !=(Kiln.GameplayRecipe? left, Kiln.GameplayR
 static Kiln.GameplayRecipe.operator ==(Kiln.GameplayRecipe? left, Kiln.GameplayRecipe? right) -> bool
 static Kiln.GameplayStatus.operator !=(Kiln.GameplayStatus? left, Kiln.GameplayStatus? right) -> bool
 static Kiln.GameplayStatus.operator ==(Kiln.GameplayStatus? left, Kiln.GameplayStatus? right) -> bool
+static Kiln.GrappleAnchors.Add(Kiln.WorldPosition position, System.Action<Kiln.GrappleChange!>! changed, Kiln.GrappleAnchorOptions? options = null) -> Kiln.GrappleAnchor!
+static Kiln.GrappleAnchors.Attach(Kiln.EntityRef entity, System.Action<Kiln.GrappleChange!>! changed, Kiln.GrappleAnchorOptions? options = null) -> Kiln.GrappleAnchor!
+static Kiln.GrappleAnchors.CanUse(Kiln.EntityId player) -> bool
+static Kiln.GrappleAnchors.Own() -> System.Collections.Generic.IReadOnlyList<Kiln.GrappleAnchor!>!
 static Kiln.GrappleCandidate.operator !=(Kiln.GrappleCandidate? left, Kiln.GrappleCandidate? right) -> bool
 static Kiln.GrappleCandidate.operator ==(Kiln.GrappleCandidate? left, Kiln.GrappleCandidate? right) -> bool
+static Kiln.GrappleLine.operator !=(Kiln.GrappleLine left, Kiln.GrappleLine right) -> bool
+static Kiln.GrappleLine.operator ==(Kiln.GrappleLine left, Kiln.GrappleLine right) -> bool
+static Kiln.GrappleLines.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.GrappleLine>!
+static Kiln.GrappleLines.Of(Kiln.EntityId player) -> Kiln.GrappleLine?
 static Kiln.GrappleNames.DisplayName(this Kiln.GrappleDecision decision) -> string!
 static Kiln.GrappleNames.DisplayName(this Kiln.GrappleFacts facts) -> string!
 static Kiln.GrappleReadiness.operator !=(Kiln.GrappleReadiness? left, Kiln.GrappleReadiness? right) -> bool
@@ -779,11 +868,17 @@ static Kiln.OfferAccepted.operator !=(Kiln.OfferAccepted left, Kiln.OfferAccepte
 static Kiln.OfferAccepted.operator ==(Kiln.OfferAccepted left, Kiln.OfferAccepted right) -> bool
 static Kiln.OfferOptions.operator !=(Kiln.OfferOptions? left, Kiln.OfferOptions? right) -> bool
 static Kiln.OfferOptions.operator ==(Kiln.OfferOptions? left, Kiln.OfferOptions? right) -> bool
+static Kiln.OfferOrigin.Joint(string! name) -> Kiln.OfferOrigin
+static Kiln.OfferOrigin.Skin.get -> Kiln.OfferOrigin
+static Kiln.OfferOrigin.operator !=(Kiln.OfferOrigin left, Kiln.OfferOrigin right) -> bool
+static Kiln.OfferOrigin.operator ==(Kiln.OfferOrigin left, Kiln.OfferOrigin right) -> bool
 static Kiln.Offers.Add(Kiln.EntityId entity, string? text, uint verb, System.Action<Kiln.OfferAccepted>! handler, Kiln.OfferOptions? options = null) -> void
 static Kiln.Offers.Available.get -> bool
 static Kiln.Offers.CustomVerbId(string! text) -> uint
+static Kiln.Offers.Get(Kiln.EntityId entity) -> Kiln.OfferOptions?
 static Kiln.Offers.IsActive(Kiln.EntityId entity) -> bool
 static Kiln.Offers.List() -> System.Collections.Generic.IReadOnlyList<(Kiln.EntityId Entity, string! Owner, uint Verb, long Accepts)>!
+static Kiln.Offers.PickOf(Kiln.EntityId player) -> Kiln.EntityId
 static Kiln.Offers.Remove(Kiln.EntityId entity) -> bool
 static Kiln.Offers.Replace(Kiln.EntityId entity, string? text, uint verb, System.Action<Kiln.OfferAccepted>! handler, Kiln.OfferOptions? options = null) -> void
 static Kiln.Offers.SpawnWithOffer(string! template, Kiln.WorldPosition position, string? text, uint verb, System.Action<Kiln.OfferAccepted>! handler, Kiln.OfferOptions? options = null, Kiln.SpawnOptions? spawn = null) -> System.Threading.Tasks.Task<Kiln.EntityId>!
@@ -818,8 +913,12 @@ static readonly Kiln.Gameplay.Unowned -> Kiln.EntityId
 ~[KILNX038]override Kiln.RideMove.ToString() -> string
 ~override Kiln.GameplayItemStack.Equals(object obj) -> bool
 ~override Kiln.GameplayItemStack.ToString() -> string
+~override Kiln.GrappleLine.Equals(object obj) -> bool
+~override Kiln.GrappleLine.ToString() -> string
 ~override Kiln.OfferAccepted.Equals(object obj) -> bool
 ~override Kiln.OfferAccepted.ToString() -> string
+~override Kiln.OfferOrigin.Equals(object obj) -> bool
+~override Kiln.OfferOrigin.ToString() -> string
 ~override Kiln.RideFlight.Equals(object obj) -> bool
 ~override Kiln.RideFlight.ToString() -> string
 ~override Kiln.RideSeat.Equals(object obj) -> bool
