@@ -259,7 +259,11 @@
       "4": { "wrap": "method", "stubs": ["EntityId player", "EntityId chest", "ItemId flint"] },
       "5": { "wrap": "method", "stubs": ["Player actor", "EntityId chest", "SlotId coatSlot", "SlotId bagSlot"] },
       "6": { "wrap": "method", "stubs": ["EntityId player", "ItemId flint"] },
-      "13": { "wrap": "members" }
+      "10": { "wrap": "members" },
+      "14": { "wrap": "members" }
+    } },
+    "docs/kiln/modding/world-blocks.md": { "cover": "listed", "fences": {
+      "8": { "wrap": "method", "method": "public override void OnLoad()" }
     } },
     "docs/kiln/services/damage-numbers.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "method": "public override void OnLoad()" },

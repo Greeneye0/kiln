@@ -1717,3 +1717,36 @@ So a stack that stays in the host's own `Inventory`, whatever a loot action was 
 
 **Trash** (`inventory_actions` `0x1a8db0`, item action type 2, call at `0x1a95e3` to `0x1a47d0`): one transaction takes the
 piece out, adds what comes out and commits, or rolls back; all before `inventory_actions` returns.
+
+## 33. What a refused slot transfer does, and the game's storage upgrade (client 27410447, server 27410843 `8fbc801b…`) **[dis] [fixture]**
+
+Addresses are the server's unless they say client.
+
+**The slot transfer** (`0x1b77d0`) and its amount form (`0x1b7bd0`) answer 12 bytes: an error byte and how many moved.
+- Mode 0 (whole) onto **another** item changes the two stacks over: the destination's stack lands in the source slot. So a swap puts
+  an item into each of the two inventories, and both have to be asked. Mode 1 (half) and 2 (one) onto another item are an error.
+- Its callers: the transfer request's handler (`0x1a1ac0`), equip (`0x1b80f0`), unequip (`0x1bcdf0`), to the action bar or backpack
+  (`0x1b6670`), a program not identified (`0x7cce0`), quick stack (`0x1b6ab0`) and move all (`0x1b7230`). The first five look at the
+  error byte and take the **whole transaction** back on any error; equip and unequip answer `0x11` themselves. So a refusal there has to
+  be an error. "No error, nothing moved" would let equip point its slot at an item that never left the chest.
+- Quick stack stops with an error on an error byte, move all does not look at it. Inside those two "nothing moved" is the answer, and
+  Kiln keeps the refused stacks from them beforehand, as a transfer rule's.
+- `InventoryAddItems` (`0x1b51e0`) has 23 callers; not all were followed. A cancelled recipe's refund goes into the station's own
+  inventory. No player's request was found that adds into a plain container that way.
+
+**The area deposit** (`0x1b5cf0`, client `0x418310`) reads two things of each listed container: its kind's `InventoryCraftingStock`
+byte (call `0x1b617f`, client `0x41879f`) and the entity's `DynamicInventoryCraftingStock` (call `0x1b619b`, client `0x4187bb`).
+Neither is checked for null. Kiln answers both for a placed container with a setting of its own, or neither.
+
+**The storage upgrade** is part of `inventory_actions` (`0x1a8db0`, client `0x409c70`). Its places:
+- **The request** names the container (`PlayerInput+0x10c`), the target template (+4 from there) and the recipe (+0x14). The server
+  compares neither with the container's template. The check for the edit right, `test bl,bl` at `0x1aa56e` (client `0x40b42e`), is before the
+  recipe is looked up; its way out (`0x1ab2ee`) marks the request as done, and nothing is paid. Kiln's check sets `bl` to 0 there.
+- **The payment** goes into the transaction in the frame (`+0xe790`); `test dil,dil` at `0x1aa86c` (client `0x40b72c`) asks whether it did,
+  and its way out (`0x1aad4a`) rolls the transaction back. `InventoryCommit` leaves the transaction empty, and a rollback of an empty one does
+  nothing. So Kiln can commit the payment of a crafting stock upgrade itself and leave that way: no new container is spawned.
+- **Whose items move**: the new container gets the old one's page links. A page that is the container itself (8 slots or fewer) is copied
+  instead; Kiln does not offer that case.
+- **The window** (client, `ui/PlayerUiUpdate` `0x2bb410`, call `0x2bdc1f`) reads `UpgradeStorage` of the opened container's template: two
+  offers of 32 bytes, a recipe GUID and a target template GUID each; a zero GUID is no offer, and no part is no button. It shows an offer when the
+  player may edit the base and knows the recipe (one of its ingredients). Kiln answers this read for the containers it has offers for.

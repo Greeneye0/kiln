@@ -312,6 +312,36 @@ rename: the name replicates to every player, is in the next save, and shows in t
 
 Details and the native side: [services/items.md](../services/items.md#renaming-a-container-v9-since-020-dev303).
 
+## One container's own settings
+
+Since 1.0. `Containers` sets what **one** placed container takes, whether it is its base's crafting stock, and whether area
+deposits go into it: a container block's, one of the game's chests, or a piece of furniture that got storage.
+
+```csharp
+private void MakeFoodChest(EntityId chest)
+{
+    var change = Containers.SetAccepts(chest, ItemSelector.Where("category", "food"));
+    if (!change.Done) Log.Warn(change.Message);          // no container, or this game version has no filters
+    Containers.SetCraftingStock(chest, true);            // stations of its base use what is in it
+    Containers.SetAreaDeposit(chest, true);              // and the quick stack station fills it
+    Log.Info($"{Containers.Of(chest)}");                 // what counts now
+}
+```
+
+- **Null takes a setting off**: the container is as its kind again. Its own setting counts before its block's
+  (`ContainerBlock.Accepts`, `CraftingStock`, `AreaDeposit`) and before the [`storage` registry](registries/storage.md).
+- **Kept with the world**, for the mod that set it: back after a restart, resting while the mod isn't loaded, gone when the
+  container is picked up or destroyed. `ContainerChange.Kept` says whether the world keeps it. Two mods that set the same thing on one
+  container: the newer one counts, and the other when that mod leaves.
+- **The filter holds players back, not mods.** Every way a player has to put something in is checked on the server; `Items.Give` and
+  `Items.Move` are not. `Containers.Accepts(chest, item)` answers beforehand. `ContainerRefusedEvent` says who was refused what.
+- **What is inside stays inside.** A filter never moves or removes anything, and everything can be taken out.
+- **Crafting stock and area deposits need a base** around the container; the answer's message says so when there is none.
+- **Without your mod, without Kiln or with an older Kiln** the container is an ordinary one again, with all its items: the
+  settings are Kiln's data beside the save, and nothing in the save changes.
+
+A price for it, paid in the storage window: [`StockUpgrade`](world-blocks.md#a-container-that-takes-only-some-items-and-one-that-can-be-upgraded).
+
 ## Transfer rules and events
 
 The game moves a whole inventory with two functions: quick stack, and move all. A player's R key and a Quick Stack Station
