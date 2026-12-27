@@ -222,11 +222,12 @@ public static class CreatureVariants
         if (Resolve(v.Base) is null && !IsKnownLater(v.Base)) throw new ArgumentException($"variant {v.Id}: unknown base template '{v.Base}'");
     }
 
-    internal static Entry Add(CreatureVariant v, Creatures.OwnerKey owner, string source)
+    // registration: what its creatures are remembered by (null: that of the owner's own variant with this id, else a new one)
+    internal static Entry Add(CreatureVariant v, Creatures.OwnerKey owner, string source, object? registration = null)
     {
         CheckAdd(v, owner.Native);
         var e = new Entry { Variant = v, Owner = owner, Source = source };
-        if ((registration ?? old?.Registration) is { } known) e.Registration = known;
+        if ((registration ?? EntryOf(v.Id)?.Registration) is { } known) e.Registration = known;
         // a kiln.content clone that is not in kiln.spawn's list yet: keep it and resolve on first use
         if (!TryResolveBase(e))
             Backend.Current.Log(0, LogLevel.Info, $"Kiln.Creatures: variant {v.Id}: base '{v.Base}' is not loaded yet; resolved when it appears");

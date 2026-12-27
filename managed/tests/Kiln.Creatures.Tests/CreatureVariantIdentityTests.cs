@@ -63,6 +63,33 @@ public sealed class CreatureVariantIdentityTests
         Assert.Null(kiln.Run(() => CreatureVariants.Of(e)));
     }
 
+    /// <summary>A data pack that is loaded again, or a mod that registers its variant again, keeps the creatures that are there:
+    /// they are that variant with the new values. One that is left out of the pack has none.</summary>
+    [Fact]
+    public void Creatures_keep_their_variant_when_its_owner_applies_it_again()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Spawned.AddTemplate("Animal_Wolf_T1", TemplateKind.Creature, "Wolf");
+        kiln.Step(2);
+        var mod = kiln.Load<CreatureSpawnCommandTests.EmptyTestMod>(new ModManifest("variant-again"));
+        kiln.Step();
+        EntityId Spawned(string id) => kiln.As(mod, () => Creatures.Spawn(id, At, options: new CreatureSpawnOptions { DespawnOnUnload = false })).Result;
+        void Pack(string variants) => Assert.Empty(kiln.Run(() => Creatures.ApplyJson($"{{\"variants\": [{variants}]}}", "pack:variant-again", "a.json")).Errors);
+
+        Pack("""{"id": "wolf_pack", "base": "Animal_Wolf_T1", "level": 3}""");
+        var packed = Spawned("wolf_pack");
+        Assert.Equal(3, kiln.Run(() => CreatureVariants.Of(packed)?.Level));
+        Pack("""{"id": "WOLF_pack", "base": "Animal_Wolf_T1", "level": 5}""");
+        Assert.Equal(5, kiln.Run(() => CreatureVariants.Of(packed)?.Level));
+        Pack("");
+        Assert.Null(kiln.Run(() => CreatureVariants.Of(packed)));
+
+        kiln.As(mod, () => CreatureVariants.Register(new CreatureVariant { Id = "wolf_code", Base = "Animal_Wolf_T1", Level = 3 }));
+        var coded = Spawned("wolf_code");
+        kiln.As(mod, () => CreatureVariants.Register(new CreatureVariant { Id = "wolf_code", Base = "Animal_Wolf_T1", Level = 5 }));
+        Assert.Equal(5, kiln.Run(() => CreatureVariants.Of(coded)?.Level));
+    }
+
     [Fact]
     public void A_variant_is_no_longer_the_ids_once_its_creature_went()
     {
