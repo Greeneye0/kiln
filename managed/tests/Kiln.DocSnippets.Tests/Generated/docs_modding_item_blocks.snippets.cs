@@ -50,7 +50,7 @@ namespace DocSnippets.docs_modding_item_blocks_16
     {
         public async Task Run()
         {
-#line 472 "docs/kiln/modding/item-blocks.md"
+#line 486 "docs/kiln/modding/item-blocks.md"
 Blocks.Define("war-saddle", new ItemBlock { Name = "War Saddle" });
 Blocks.Define("make-war-saddle", new RecipeBlock
 {
