@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "client",
-  "comment": "kiln.map since 1.0 (kiln#453 points 6, 7 and 8): the colour and opacity of the layer the map draws over the unexplored area, the terrain left out, and the tint of the player arrows. All are places in the map's own draw where a value is ready and not used yet, so Kiln changes the value and draws nothing itself. Static analysis of clients 27234833 and 27410447; nothing of it was run. Evidence: docs/re/map.md section 14.",
+  "comment": "kiln.map since 1.0 (kiln#453 points 6, 7 and 8): the colour and opacity of the layer the map draws over the unexplored area, the terrain left out, and the tint of the player arrows. All are places in the map's own draw where a value is ready and not used yet, so Kiln changes the value and draws nothing itself. Static analysis of clients 27234833 and 27410447; nothing of it was run. Evidence: docs/re/map.md section 17.",
   "symbols": {
     "ui/MapFogColour": {
       "comment": "The fog layer's material colour, three equal floats stored through rax, right before its fourth is (27410447 0xd97768: movss [rax + 0xc], xmm2, 5 bytes, position-independent).",

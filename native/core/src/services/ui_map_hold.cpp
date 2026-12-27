@@ -12,7 +12,7 @@
 // The rest uses what runs anyway: the mid at ui/MapHoverRead (ui_map.cpp's map.hover: rcx = the live map screen, inside
 // the map screen's own draw) and the end of the UI frame, where a click a marker took while the map was held is taken
 // back before the next ui/MapInput opens its menu. With no hold, point or read, those two calls only store and compare.
-// Evidence: sigdb/symbols/client.d/map-hold.json (static only), docs/re/map.md section 14.
+// Evidence: sigdb/symbols/client.d/map-hold.json (static only), docs/re/map.md section 17.
 #include <algorithm>
 #include <array>
 #include <atomic>

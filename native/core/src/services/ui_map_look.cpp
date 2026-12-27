@@ -9,7 +9,7 @@
 //   mid ui/MapArrowDraw     one player arrow is ready: its colour is a u32 in the frame ([rbp + map/arrow.colour])
 // The mids go in at the UI tick after a mod first asked for that part. They act in the map screen's own draw only: a map
 // canvas and another caller's draw keep the game's look. Each reads one atomic value and takes no lock a mod can hold.
-// Evidence: sigdb/symbols/client.d/map-look.json (static only), docs/re/map.md section 14.
+// Evidence: sigdb/symbols/client.d/map-look.json (static only), docs/re/map.md section 17.
 #include <algorithm>
 #include <atomic>
 #include <cmath>

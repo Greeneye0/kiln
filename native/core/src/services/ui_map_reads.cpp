@@ -5,7 +5,7 @@
 // arrows it draws, read when a mod asks and never by themselves. Nothing is hooked and nothing of the game is changed:
 // the filters are the fixed table in the client's UI data; the arrows are built by the game's own markers/MapPlayers, as
 // its map draw does each frame, into a list of Kiln's.
-// Evidence: sigdb/symbols/client.d/map-reads.json (static only), docs/re/map.md section 14.
+// Evidence: sigdb/symbols/client.d/map-reads.json (static only), docs/re/map.md section 17.
 #include <algorithm>
 #include <array>
 #include <atomic>
