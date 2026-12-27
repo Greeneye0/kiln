@@ -126,7 +126,7 @@ public static class PropModels
     /// without Kiln, the piece shows its own model; the game's save knows nothing of it. Server tick thread.
     /// <para>Any model fits a piece the game draws without a skeleton (nearly all furniture). A piece that moves (a lid, a
     /// flag) takes models with the same skeleton only; another one is <see cref="PropModelState.Refused"/> and the piece keeps
-    /// its own look.</para></summary>
+    /// its own look.</para>A late call after unload does nothing.</summary>
     /// <param name="piece">The placed piece.</param>
     /// <param name="model">The model (<see cref="GameModelRef.Model(Guid)"/>, <see cref="GameModelRef.Prop"/> or
     /// <see cref="GameModelRef.Item"/>); <see cref="GameModelRef.None"/> takes the calling mod's choice back.</param>
@@ -153,12 +153,14 @@ public static class PropModels
     /// <param name="piece">The placed piece.</param>
     /// <param name="info">The look; default when false is returned.</param>
     /// <returns>False when the piece is not in this game's world, its template has no model, or placed pieces' models are off
-    /// (<see cref="Available"/>).</returns>
-    [TickThreadOnly, RequiresCapability(Capability)]
+    /// (<see cref="Available"/>), or after the calling mod unloads.</returns>
+    [TickThreadOnly, RequiresCapability(Capability), MethodImpl(MethodImplOptions.NoInlining)]
+    [System.Security.DynamicSecurityMethod]
     public static bool TryGet(EntityId piece, out PropModelInfo info)
     {
-        Services.RequireTickThread("PropModels.TryGet");
         info = default;
+        if (!ModContext.TryCaller("PropModels.TryGet", Assembly.GetCallingAssembly(), out _)) return false;
+        Services.RequireTickThread("PropModels.TryGet");
         if (!PropModelSync.Sync.TryGet(piece, out var look)) return false;
         info = new PropModelInfo(piece, look.Template, look.TemplateName, GameModelRef.Model(look.Drawn),
             GameModelRef.Model(look.Own), look.Chosen is { } chosen ? GameModelRef.Model(chosen) : GameModelRef.None,

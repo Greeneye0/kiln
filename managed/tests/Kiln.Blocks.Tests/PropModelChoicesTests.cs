@@ -170,6 +170,20 @@ public sealed class PropModelChoicesTests : IDisposable
     }
 
     [Fact]
+    public void Repeating_one_choice_on_reload_wakes_the_mods_other_pieces_too()
+    {
+        var a = Mod("a");
+        var first = Place(3100);
+        var second = Place(3101, x: 20);
+        PropModelLayers.Set(a, first, Full);
+        PropModelLayers.Set(a, second, Dusty);
+        Unload("a");
+        PropModelLayers.Set(Mod("a"), first, Full);
+        Assert.Equal(Full, Shown(first));
+        Assert.Equal(Dusty, Shown(second));
+    }
+
+    [Fact]
     public void Reload_does_not_wake_a_choice_on_an_id_reused_while_asleep()
     {
         var piece = Place(3100);

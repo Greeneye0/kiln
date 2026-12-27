@@ -66,7 +66,8 @@ internal static class PropModelLayers
     private static readonly Dictionary<uint, Piece> Pieces = new();
     private static readonly Dictionary<string, ModContext?> Awake = new(StringComparer.Ordinal);  // mods whose choices show
     private static readonly HashSet<string> Asleep = new(StringComparer.Ordinal);  // mods with choices that aren't loaded
-    private static bool _registered, _looked, _fullTold;
+    private static readonly HashSet<string> Retired = new(StringComparer.Ordinal);
+    private static bool _registered, _looked, _needsStore, _fullTold;
     private static int _sinceRead = -1;  // steps since the world's records were read; -1: nothing waits to be adopted
 
     static PropModelLayers()
@@ -109,7 +110,9 @@ internal static class PropModelLayers
             Pieces.Clear();
             Awake.Clear();
             Asleep.Clear();
-            _registered = _looked = _fullTold = false;
+            Retired.Clear();
+            _registered = _looked = _needsStore = _fullTold = false;
+            _wake = 0;
             _sinceRead = -1;
         }
         LiveMod = LiveModNow;
@@ -130,15 +133,20 @@ internal static class PropModelLayers
         if (!_looked && Lifecycle.ModsLoaded)
         {
             _looked = true;
-            if (!_registered && PropModelSync.Sync.IsServer && AModUsesIt()) Register();
+            _needsStore = !_registered && AModUsesIt();
         }
-        if (!_registered) return;
-        if (_sinceRead >= 0)
+        if (_needsStore && !_registered && PropModelSync.Sync.IsServer) Register();
+        if (_registered && _sinceRead >= 0)
         {
             _sinceRead++;
             if (AdoptAt.Contains(_sinceRead) && !Adopt() || _sinceRead > AdoptAt[^1]) _sinceRead = -1;
         }
-        if (Asleep.Count != 0 && ++_wake % WakeEverySteps == 0) WakeMods();
+        lock (Gate)
+        {
+            foreach (var id in Retired) ShowAgain(id);
+            Retired.Clear();
+            if (Asleep.Count != 0 && ++_wake % WakeEverySteps == 0) WakeMods();
+        }
     }
 
     private static int _wake;
@@ -188,6 +196,7 @@ internal static class PropModelLayers
         {
             Pieces.Clear();
             Asleep.Clear();
+            Retired.Clear();
             _fullTold = false;
         }
     }
@@ -196,6 +205,7 @@ internal static class PropModelLayers
 
     internal static void Set(ModContext mod, EntityId piece, GameModelRef model)
     {
+        if (mod.Gone) return;
         var sync = PropModelSync.Sync;
         if (!sync.IsServer) throw new InvalidOperationException("PropModels.Set: the server chooses, not a joined player's game");
         if (piece.IsNone || sync.Identity(piece) is not { } now)
@@ -223,12 +233,15 @@ internal static class PropModelLayers
             var p = Live(piece, now);
             var at = p?.Choices.FindIndex(c => c.Mod == id) ?? -1;
             if (model.IsNone && at < 0) return;
-            if (at >= 0 && at == p!.Choices.Count - 1 && p.Choices[at].Model == model.Key) return;
+            if (at >= 0 && at == p!.Choices.Count - 1 && p.Choices[at].Model == model.Key &&
+                ReferenceEquals(Awake.GetValueOrDefault(id), mod)) return;
+            var waking = Asleep.Contains(id);
+            if (!Wake(mod)) return;
+            if (waking) ShowAgain(id);
             p ??= Pieces[piece.Value] = new Piece { Template = now.Template, Serial = now.Serial };
             var was = p.Choices.ToArray();
             if (at >= 0) p.Choices.RemoveAt(at);
             if (!model.IsNone) p.Choices.Add(new Choice(id, model.Key));
-            Wake(mod);
             if (Show(piece, p) is { } full)
             {
                 p.Choices.Clear();
@@ -273,6 +286,7 @@ internal static class PropModelLayers
     private static Piece? Live(EntityId piece, (Guid Template, ulong Serial) now)
     {
         if (!Pieces.TryGetValue(piece.Value, out var p)) return null;
+        if (p.Serial == 0) p.Serial = PropModelSync.Sync.HeldSerial(piece);
         if (p.Template == now.Template && (p.Serial == 0 || now.Serial == 0 || p.Serial == now.Serial))
         {
             if (p.Serial == 0) p.Serial = now.Serial;
@@ -311,13 +325,15 @@ internal static class PropModelLayers
 
     // ---- mods that come and go ----
 
-    private static void Wake(ModContext mod)
+    private static bool Wake(ModContext mod)
     {
         var id = mod.Info.Id;
-        if (Awake.TryGetValue(id, out var had) && ReferenceEquals(had, mod)) return;
-        if (!mod.TryOnRetiring(() => Sleep(id, mod))) return;
+        if (mod.Gone) return false;
+        if (Awake.TryGetValue(id, out var had) && ReferenceEquals(had, mod)) return true;
+        if (!mod.TryOnRetiring(() => Sleep(id, mod))) return false;
         Awake[id] = mod;
         Asleep.Remove(id);
+        return true;
     }
 
     private static void Sleep(string id, ModContext mod)
@@ -326,28 +342,32 @@ internal static class PropModelLayers
         {
             if (!Awake.TryGetValue(id, out var now) || !ReferenceEquals(now, mod)) return;  // a newer load of it runs
             Awake.Remove(id);
-            ShowAgain(id);
+            if (Backend.Current.IsTickThread) ShowAgain(id);
+            else Retired.Add(id);  // template and model lookups must run on the tick
         }
     }
 
     private static void WakeMods()
     {
-        lock (Gate)
-            foreach (var id in Asleep.ToList())
-            {
-                if (LiveMod(id) is not { } mod) continue;
-                Wake(mod);
-                if (Awake.ContainsKey(id)) ShowAgain(id);
-            }
+        foreach (var id in Asleep.ToList())
+            if (LiveMod(id) is { } mod && Wake(mod)) ShowAgain(id);
     }
 
     private static void ShowAgain(string id)
     {
-        foreach (var (entity, p) in Pieces)
+        var sync = PropModelSync.Sync;
+        foreach (var (entity, p) in Pieces.ToArray())
         {
             if (!p.Choices.Exists(c => c.Mod == id)) continue;
+            var piece = new EntityId(entity);
+            if (sync.Identity(piece) is not { } now || Live(piece, now) is null)
+            {
+                Pieces.Remove(entity);
+                sync.Publish(piece, p.Template, Guid.Empty, null);
+                continue;
+            }
             if (!Awake.ContainsKey(id)) Asleep.Add(id);
-            Show(new EntityId(entity), p);
+            Show(piece, p);
         }
     }
 

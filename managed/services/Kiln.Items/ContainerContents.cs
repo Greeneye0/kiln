@@ -124,23 +124,22 @@ public static partial class Items
 {
     /// <summary>True when <see cref="ContainerContentsEvent"/> can be posted here: kiln.items reads the game's inventory commit
     /// on this build (capability <c>items.contents</c>) and has not turned it off. Read live. Since 1.0.0.</summary>
-    public static bool ContentsEventsAvailable => Can(Caps.Contents) && ReceivedNative.StatusOf() is { Contents: true };
+    public static bool ContentsEventsAvailable => !ContainerContents.Failed && Can(Caps.Contents) && ReceivedNative.StatusOf() is { Contents: true };
 
     /// <summary>Calls <paramref name="handler"/> when the contents of a container of one kind change: the event of
     /// <see cref="ContainerContentsEvent"/>, only for containers with this template. Dispose the result to stop; it stops by
-    /// itself when the mod unloads. Since 1.0.0.</summary>
+    /// itself when the mod unloads. Subscribe on any thread. A late call after unload subscribes nothing. Since 1.0.0.</summary>
     /// <param name="template">The kind: the template of a container block (its handle's <c>PlacedTemplate</c>; <c>Guid</c> is the item) or of one of the game's
     /// pieces.</param>
     /// <param name="handler">Runs on the tick thread.</param>
     /// <exception cref="ArgumentException"><paramref name="template"/> is empty.</exception>
-    [ServerOnly]
-    public static IDisposable OnContentsChanged(Guid template, Action<ContainerContentsEvent> handler)
-    {
-        ArgumentNullException.ThrowIfNull(handler);
-        if (template == Guid.Empty) throw new ArgumentException("a template", nameof(template));
-        // the mod's own handler goes to the bus as it is: the subscription is that mod's
-        return Events.On(handler, new EventFilter { Where = e => e is ContainerContentsEvent c && c.Template == template });
-    }
+    [ServerOnly, AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public static IDisposable OnContentsChanged(Guid template, Action<ContainerContentsEvent> handler) =>
+        Events.On("Items.OnContentsChanged", System.Reflection.Assembly.GetCallingAssembly(), handler, () =>
+        {
+            if (template == Guid.Empty) throw new ArgumentException("a template", nameof(template));
+            return new EventFilter { Where = e => e is ContainerContentsEvent c && c.Template == template };
+        });
 }
 
 /// <summary>The producer of <see cref="ContainerContentsEvent"/>: a native listener exists exactly while someone subscribes.</summary>
@@ -148,7 +147,8 @@ internal static unsafe class ContainerContents
 {
     private static ulong _listener;
     private static IDisposable? _watch;
-    private static bool _failed;
+    private static volatile bool _failed;
+    internal static bool Failed => _failed;
 
     /// <summary>Tests: a container's template without a game.</summary>
     internal static Func<EntityId, Guid?>? TestTemplate;

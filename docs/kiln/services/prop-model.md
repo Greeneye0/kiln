@@ -45,6 +45,8 @@ public sealed class LampMod : Mod
 
 ## What fits
 
+After your mod unloads, a late `Set` does nothing and `TryGet` returns false, including on a worker thread.
+
 Nearly all furniture is drawn without a skeleton, and there **any model fits**, also one made for an animated piece (it
 stands still). A piece that moves (a chest with a lid, a flag) takes models with the **same skeleton** only. With another
 one, or one without joints, it keeps its own look, `State` is `Refused` and `Reason` says why. A piece never disappears:

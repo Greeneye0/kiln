@@ -647,6 +647,8 @@ Events.On<ItemsReceivedEvent>(e =>
 `ContainerContentsEvent` says that what is in a container changed, whatever changed it: a player's drag, quick stack, move
 all, the deposit of a base, crafting that takes from chests, a villager, the loot a block rolls into itself, any mod's
 `Items.Give`, `Take` or `Move`. One event per container and step, after the change, with what came and what went.
+Subscribe on any thread. Handlers run on the server tick thread. After your mod unloads, a late call to
+`Items.OnContentsChanged` returns an inactive subscription.
 
 ```csharp
 // a shelf of my mod tells its players what they put in and took out
