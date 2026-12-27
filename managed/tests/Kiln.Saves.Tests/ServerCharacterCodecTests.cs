@@ -11,11 +11,12 @@ public sealed class ServerCharacterCodecTests
     private sealed class Books : IServerCharacterJournal
     {
         public int Commits;
+        public CharacterKey Expected = Key;
         public void ValidateRecords(JsonElement records) { }
         public int Points(IReadOnlyDictionary<uint, uint> entries) => 0;
         public Action? Apply(CharacterKey key, ServerCharacterWire current, ServerCharacterWire original, PartRule? quests, PartRule? knowledge)
         {
-            Assert.Equal(Key, key);
+            Assert.Equal(Expected, key);
             if (knowledge?.Mode == PartMode.Reset) current.Knowledge.Clear();
             if (knowledge?.Mode == PartMode.Keep) current.Knowledge = new(original.Knowledge);
             return () => Commits++;
@@ -42,6 +43,15 @@ public sealed class ServerCharacterCodecTests
             if (names.Body != null) bytes[0] = names.Body == "male" ? (byte)1 : (byte)0;
             return bytes;
         }
+    }
+
+    // For ServerCharacterTests: a real character with a value in every part, and the real codec that builds from it.
+    internal static (ServerCharacterCodec Codec, byte[] Upload) RealCharacter(CharacterKey key)
+    {
+        var hero = Progressed();
+        hero.Knowledge[9] = 42;
+        hero.Knowledge[3] = 1;
+        return (Codec(new Books { Expected = key }), hero.Write());
     }
 
     private static ServerCharacterCodec Codec(Books? books = null, Looks? looks = null) => new()
