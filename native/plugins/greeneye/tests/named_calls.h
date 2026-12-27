@@ -30,6 +30,7 @@ constexpr std::string_view kWorld = "world.shroudStep#update", kClient = "world.
                            kCreate = "world.shroudCreate#update";
 std::map<std::string_view, uintptr_t> symbols;
 unsigned lookups = 0, writes = 0;
+constexpr KilnOwner kRefused = 36;
 KilnStr str(std::string_view s) { return {s.data(), s.size()}; }
 KilnResult KILN_CALL symbol(KilnStr name, uintptr_t* out) {
     ++lookups;
@@ -52,7 +53,8 @@ kiln::gate::GameFunctionsEnv environment() {
         return true;
     };
     e.install_call = [](void*, KilnOwner owner, uintptr_t site, uintptr_t callee, const KilnHookOrder* order,
-                        void* fn, void** next, KilnHandle* out, std::string* why) {
+                        void* fn, void** next, KilnHandle* out, std::string* why) -> KilnResult {
+        if (owner == kRefused) return KILN_ERR_UNAVAILABLE;
         return chain::install_call(owner, site, callee, order_of(order), fn, next, out, why);
     };
     e.remove_wrap = [](void*, KilnHandle link) { return chain::revoke(link); };
@@ -110,6 +112,104 @@ KilnGameCallPointLink link(const KilnGateFunctionsApi* gf, std::string_view name
     gf->call_link(str(name), index, &l);
     return l;
 }
+std::string trace(Update site) {
+    Mapping m;
+    if (site) site(&m);
+    return m.trace;
+}
+bool original(uint8_t* site) {
+    uint8_t bytes[5];
+    return file_bytes(reinterpret_cast<uintptr_t>(site), bytes, sizeof bytes) && !std::memcmp(bytes, site, sizeof bytes);
+}
+void reloads(const KilnGateFunctionsApi* gf, gh::Mod& mod) {
+    const auto held = link(gf, kWorld, 0).handle;
+    check(!mod.reload([](const GreeneyeHost* h) {
+              const bool ok = Redirect<'f'>::install(h, a) && Redirect<'x'>::install(h, c);
+              check(ok && trace(create) == "G" && trace(Redirect<'x'>::next) == "G",
+                    "a new link passes through and its original works during staging");
+              return false;
+          }), "a reload declines after rebinding a call and adding a second");
+    check(original(c) && !link(gf, kCreate, 0).handle && trace(Redirect<'x'>::next) == "G" &&
+              trace(world) == "aKGR" && trace(client) == "bKGR",
+          "the declined link is gone, its original works and the previous detours survived");
+
+    auto* previous = mod.mod->active.load();
+    auto* replacement = mod.generation([](const GreeneyeHost* h) {
+        return Redirect<'1'>::install(h, a) && Redirect<'2'>::install(h, a) && Redirect<'3'>::install(h, c);
+    });
+    mod.mod->pending = replacement;
+    const bool active = hot::Enter(previous);
+    hot::Poll();
+    check(active && mod.mod->active.load() == previous && trace(world) == "aKGR" && trace(client) == "bKGR" &&
+              trace(create) == "G", "a lease holds the whole reload back");
+    hot::Leave();
+    hot::Poll();
+    check(mod.mod->active.load() == replacement && trace(world) == "21KGR" && trace(client) == "KGR" &&
+              trace(create) == "3G", "one swap binds both redirects newest first, adds one site and drops another");
+    check(held && link(gf, kWorld, 1).handle == held && link(gf, kClient, 0).handle == Service<2>::handle &&
+              !link(gf, kClient, 1).handle && trace(Redirect<'b'>::next) == "KGR",
+          "the kept link stays and the dropped one leaves only the service and a callable original");
+
+    gh::g_owners["second"] = 32;
+    gh::Mod second("second");
+    check(second.start([](const GreeneyeHost* h) { return Redirect<'s'>::install(h, a); }) &&
+              trace(world) == "s21KGR" && trace(Redirect<'s'>::next) == "21KGR",
+          "a second mod runs outside both redirects and calls on once");
+    check(mod.reload([](const GreeneyeHost*) { return true; }) && trace(world) == "sKGR" &&
+              trace(create) == "G" && original(c) && !link(gf, kCreate, 0).handle,
+          "dropping all redirects leaves the second mod and service, and gives an unused call back");
+    check(gf->revoke_owner(32) == 1 && trace(world) == "KGR" && trace(Redirect<'s'>::next) == "KGR",
+          "retiring a mod's owner takes only its wrapper out");
+    check(gf->unsubscribe(Service<1>::handle) == KILN_OK && gf->unsubscribe(Service<2>::handle) == KILN_OK &&
+              original(a) && original(b) && !writes, "the services leave, both original instructions are back");
+}
+
+__declspec(noinline) void other(void* p) { static_cast<Mapping*>(p)->trace += 'O'; }
+void fallbacks(const KilnApi& api, const KilnGateFunctionsApi* gf) {
+    gh::g_owners["revoked"] = kDeadOwner;
+    gh::Mod dead("revoked");
+    check(!dead.start([](const GreeneyeHost* h) { return Redirect<'d'>::install(h, c); }) && original(c),
+          "a revoked owner cannot bypass refusal with a jump");
+    gh::Mod declined("declined");
+    check(!declined.start([](const GreeneyeHost* h) {
+              Redirect<'e'>::install(h, c);
+              return false;
+          }) && !link(gf, kCreate, 0).handle && original(c) && trace(Redirect<'e'>::next) == "G",
+          "a declined first start also leaves no link or patch");
+
+    const auto delta = static_cast<int32_t>(reinterpret_cast<uintptr_t>(&other) - reinterpret_cast<uintptr_t>(a + 5));
+    gh::Mod changed("changed");
+    check(jumppatch::Write(a + 1, &delta, sizeof delta) &&
+              changed.start([](const GreeneyeHost* h) { return Redirect<'m'>::install(h, a); }) &&
+              trace(world) == "mO" && !link(gf, kWorld, 0).handle && kgreeneye::logged("changed: world.shroudStep#update") &&
+              kgreeneye::logged("changed the call"),
+          "a foreign call stays behind the mod's jump, with the reason logged");
+
+    gh::g_owners["refused"] = kRefused;
+    gh::Mod refused("refused"), later("later");
+    check(refused.start([](const GreeneyeHost* h) {
+              return Redirect<'p'>::install(h, b) && Redirect<'q'>::install(h, b);
+          }) && later.start([](const GreeneyeHost* h) { return Redirect<'r'>::install(h, b); }) &&
+              !link(gf, kClient, 0).handle && trace(client) == "rqpG" && kgreeneye::logged("wrap_call refused"),
+          "a late refusal, a second staged redirect and another mod keep newest-first jumps");
+
+    gh::Mod unnamed("unnamed");
+    check(unnamed.start([](const GreeneyeHost* h) {
+              D<23>::token = h->token;
+              D<23>::orig = reinterpret_cast<Fn>(h->redirectCall(site_call(18), reinterpret_cast<void*>(&D<23>::fn)));
+              return D<23>::orig != nullptr;
+          }) && site18(2, 3) == want(18, 2, 3) + 1001 && kgreeneye::logged("no named call"),
+          "an unlisted call still redirects only that call");
+    KilnGateFunctionsApi old = *gf;
+    old.header.size = offsetof(KilnGateFunctionsApi, wrap_call);
+    gh::wire(&g_hooks_table, &api, &old);
+    gh::Mod legacy("legacy");
+    check(legacy.start([](const GreeneyeHost* h) { return Redirect<'l'>::install(h, c); }) &&
+              trace(create) == "lG" && !link(gf, kCreate, 0).handle && kgreeneye::logged("no wrap_call"),
+          "an older table keeps the redirect without using its missing tail");
+    gh::wire(&g_hooks_table, &api, gf);
+}
+
 void scenario() {
     std::puts("== 11 named calls");
     a = call_of(world);
@@ -157,6 +257,8 @@ void scenario() {
     check(x.trace == "aKGR" && x.updates == 1 && !x.seen && x.cleared, "mod first: the game sees Kiln's change, then the mod's id is restored", x.trace);
     check(y.trace == "bKGR" && y.updates == 1 && !y.seen && y.cleared, "service first: the same order and restoration", y.trace);
     check(z.trace == "G" && z.updates == 1 && !z.cleared, "another caller of the same update stays alone", z.trace);
+    reloads(gf, mod);
+    fallbacks(api, gf);
     hot::SetNote(nullptr);
     gh::wire(&g_hooks_table);
 }
