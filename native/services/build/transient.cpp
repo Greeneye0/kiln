@@ -211,12 +211,17 @@ void transient_refusal(std::string why) {
 }
 }  // namespace
 
+namespace {
+std::vector<std::pair<tj::Key, tj::Entry>> g_write_undo;  // the write in flight (tick thread, one at a time)
+}
+
 KilnResult transient_note_before(const int32_t wo[3], const uint32_t wd[3], const KilnVoxel* old, const KilnVoxel* cur,
                                  const uint8_t* addressed) {
     std::lock_guard lock(g_mu);
     bind_locked();
     std::string why;
-    if (g_j.note_transient(wo, wd, old, cur, addressed, &why)) {
+    g_write_undo.clear();
+    if (g_j.note_transient(wo, wd, old, cur, addressed, &why, nullptr, &g_write_undo)) {
         g_maintenance_needed = true;
         sync_active_locked();
         return KILN_OK;
@@ -225,10 +230,6 @@ KilnResult transient_note_before(const int32_t wo[3], const uint32_t wd[3], cons
     sync_active_locked();
     transient_refusal(std::move(why));
     return KILN_ERR_UNAVAILABLE;
-}
-
-namespace {
-std::vector<std::pair<tj::Key, tj::Entry>> g_write_undo;  // the write in flight (tick thread, one at a time)
 }
 
 KilnResult transient_kept_before(const int32_t wo[3], const uint32_t wd[3], const uint8_t* addressed) {

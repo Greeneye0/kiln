@@ -133,6 +133,10 @@ int main(){
     check(kb::vox_write(&w,&r,KILN_GAMEPLAY_DENY_BUILD)==KILN_ERR_INVALID_ARGUMENT && cells[at(4,4,4)]==KILN_VOXEL_MAKE(6,255),"GAME_SAVE with TRANSIENT is refused");
     w.flags=KILN_BUILD_F_IN_BASES;value=KILN_VOXEL_MAKE(8,255);kb::keeps=0;
     check(kb::vox_write(&w,&r,KILN_GAMEPLAY_DENY_BUILD)==KILN_OK && (r.flags&KILN_BUILD_R_KEPT) && kb::keeps==1,"without GAME_SAVE the write is kept as before");
+    w.flags |= KILN_BUILD_F_TRANSIENT; value=KILN_VOXEL_MAKE(9,255); fail_commit=1;
+    check(kb::vox_write(&w,&r,KILN_GAMEPLAY_DENY_BUILD)==KILN_ERR_INTERNAL && kb::kept_failed_blocks==1 &&
+          cells[at(4,4,4)]==KILN_VOXEL_MAKE(8,255),"a failed transient box restores the journal of its unwritten block");
+    kb::F.write=true; kb::kept_failed_blocks=-1;
     // write_blocks (since 0.2.0-dev.32.18): prepared whole blocks in one call. Three blocks: 0 at (0,8,8), 1 at (8,8,8),
     // 2 at (0,8,0); nothing above y 8 was written before.
     {
