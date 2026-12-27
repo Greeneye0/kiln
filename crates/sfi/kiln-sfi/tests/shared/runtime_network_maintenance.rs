@@ -273,7 +273,6 @@ pub fn the_log_follower_starts_over_when_the_log_is_replaced() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The `SFN1` health state machine.
 /// Rewritten in place (truncated and written again, the same file) with the same first bytes and past what was read
 /// before the next pass: the bytes just before the old offset tell, and it starts over.
 pub fn the_log_follower_starts_over_when_the_log_is_rewritten_with_the_same_start() {
@@ -308,6 +307,7 @@ pub fn the_log_follower_starts_over_when_the_log_is_rewritten_with_the_same_star
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The `SFN1` health state machine.
 pub fn the_health_check_follows_shroudforge() {
     let mut client = Health::default();
     // Echo verbatim, any bytes after the prefix, both roles; the client learns the sender.
