@@ -510,7 +510,7 @@ struct SimHarness {
 
         const uintptr_t r13_init = reinterpret_cast<uintptr_t>(gc.c.buffs);
         const uintptr_t reg = reg_override ? reg_override : collection.addr();
-        bs::CaptureOutcome co = mgr.on_capture_buffs(world.addr(), player, gc.addr(), r13_init, reg, food_status, rsp, tid);
+        bs::CaptureOutcome co = mgr.on_capture_buffs(world.addr(), player, gc.addr(), r13_init, reg, food_status, rsp, tid, rsp);
         if (co_out) *co_out = co;
 
         const bs::BuffRow* cursor = co.redirect ? co.scratch_ptr : gc.c.buffs;
@@ -526,7 +526,7 @@ struct SimHarness {
             }
         }
 
-        if (finish_after) mgr.on_capture_after(world.addr(), player);
+        if (finish_after) mgr.on_capture_after(world.addr(), player, rsp);
 
         // Live container must be byte-for-byte untouched by capture!
         check(std::memcmp(before_phys.data(), gc.c.buffs, sizeof before_phys) == 0,
@@ -1022,6 +1022,18 @@ void test_capture_selection() {
               std::find(cap2.begin(), cap2.end(), 1002u) != cap2.end(),
           "both 1001 and banked 1002 captured before cleanup");
 
+    // A guarded read failure must not turn the resident into a vacancy for a different saved effect.
+    auto mem = bs::default_memory_ops();
+    uintptr_t keys_header = h.collection.addr() + 8;
+    mem.user = &keys_header;
+    mem.read = [](uintptr_t src, void* dst, size_t bytes, void* ctx) {
+        if (src == *static_cast<uintptr_t*>(ctx)) return false;
+        return bs::default_memory_ops().read(src, dst, bytes, nullptr);
+    };
+    bool failed = false;
+    check(!bs::capture_type_is_saved(h.collection.addr(), 1001, h.layout, mem, &failed) && failed,
+          "unreadable key index is a capture fault, not an unsaved type");
+
     // Food capture failure -> must NOT redirect!
     bs::CaptureOutcome co_err{};
     const auto cap_err = h.run_capture(4, gc, 0x27, &co_err);
@@ -1033,7 +1045,11 @@ void test_capture_selection() {
     check(co_outer.redirect, "outer capture active");
     h.run_capture(4, gc, 0, &co_nested, 0, 0x1F000, 1, /*finish_after=*/false);
     check(!co_nested.redirect && co_nested.nested_fault, "nested capture refused and keeps stock cursor");
-    h.mgr.on_capture_after(h.world.addr(), 4);
+    h.mgr.on_capture_after(h.world.addr(), 4, 0x1F000);
+
+    h.run_capture(4, gc, 0, &co_nested, 0, 0x1E000, 1, false);
+    check(!co_nested.redirect && co_nested.nested_fault, "nested After must not release the outer save scratch");
+    h.mgr.on_capture_after(h.world.addr(), 4, 0x20000);
 
     // Cleansed saved buff in bank is skipped; unknown/missing type in bank is skipped; 40 saved -> exactly 16 captured + 1 REFUSED_SAVED!
     for (uint32_t i = 2; i < 40; ++i) check(h.apply(4, gc, 1001 + i) != 0, "apply saved buffs up to 40");
@@ -1686,7 +1702,7 @@ void test_capture_save_proof_and_mid_adapter() {
         if (res.status == 0) res.status = capture_one(3, live->rested[0], false);
         if (res.status == 0) res.status = capture_one(4, live->terrain[0], false);
 
-        if (call_after) h.mgr.on_capture_after(eref.world, player);
+        if (call_after) h.mgr.on_capture_after(eref.world, player, regs.r15);
 
         // Verify live physical BuffContainer AND every bank row are byte-for-byte untouched!
         check(std::memcmp(&before_cont, &gc.c, sizeof before_cont) == 0,
@@ -1701,6 +1717,25 @@ void test_capture_save_proof_and_mid_adapter() {
               "all live bank rows are byte-for-byte untouched after capture");
         return res;
     };
+
+    // Exercise the production register adapter even without spill, and with exactly 40 eligible.
+    for (const uint32_t saved : {0u, 16u, 40u}) {
+        GuardedContainer gc;
+        gc.populate_other_groups();
+        bs::PlayerRecord pr{9, 0x1000 + saved, 1, gc.addr()};
+        h.mgr.sync_players(h.world.addr(), &pr, 1);
+        for (uint32_t i = 0; i < saved; ++i) check(h.apply(9, gc, 10001 + i) != 0, "apply saved");
+        const auto captured = run_full_character_capture(9, gc, 0);
+        const auto expected = std::min(16u, saved);
+        check(captured.status == 0 && !captured.r13_redirected && captured.regs_preserved &&
+                  captured.generic_buff_types.size() == expected && captured.all_records.size() == 22 + expected,
+              "0/16/40 saved with all 22 non-Buff records present");
+        for (uint32_t i = 0; i < expected; ++i)
+            check(captured.generic_buff_types[i] == 10016 - i, "save preserves physical order");
+        KilnBuffRoomRefusal refs[4]{};
+        uint32_t n = 0;
+        h.mgr.service_take_refusals(refs, 4, &n);
+    }
 
     // ---- Case A: 17 saved buffs (with 22 other-group saved records = 38 max total!) ----
     {
@@ -1812,6 +1847,9 @@ void test_capture_save_proof_and_mid_adapter() {
         check(rf2.status == 0x27u && rf2.r13_redirected && rf2.regs_preserved && rf2.generic_buff_types.size() <= 6,
               "mid-Buff capture failure propagates error cleanly and leaves live rows untouched");
 
+        const auto stock = run_full_character_capture(13, gc, 0x99990000ull, -1, 6);
+        check(stock.status == rf2.status && stock.generic_buff_types == rf2.generic_buff_types &&
+                  stock.all_records.size() == rf2.all_records.size(), "halfway failure returns stock status and prefix");
         const FullCaptureResult rok = run_full_character_capture(13, gc, 0);
         check(rok.status == 0 && rok.r13_redirected && rok.generic_buff_types.size() == 16 &&
                   rok.all_records.size() == 38,

@@ -208,7 +208,7 @@ void on_capture_after_event(gf::characters::capture::AfterEvent& ev) {
     const auto mem = default_memory_ops();
     // kiln-game-value: sigdb gamedata/BuffCaptureOne (EntityRef: entity id at +0, world at +8)
     if (!mem.read(ref, &entity, sizeof entity, mem.user) || !mem.read(ref + 8u, &world, sizeof world, mem.user)) return;
-    s.manager->on_capture_after(world, entity);
+    s.manager->on_capture_after(world, entity, ref);
 }
 
 // ---- Layout + reflection + original-code verification -------------------------------------------------------------

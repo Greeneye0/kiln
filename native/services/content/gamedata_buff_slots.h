@@ -341,7 +341,7 @@ inline bool capture_type_is_saved(uintptr_t registry, uint32_t type_id, const La
     const uintptr_t keys_hdr = registry + static_cast<uintptr_t>(l.coll_keys_off);
     int32_t keys_rel = 0;
     if (!rd_i32(keys_hdr, &keys_rel) || keys_rel == 0) {
-        if (read_error) *read_error = (keys_rel != 0);
+        if (read_error) *read_error = true;
         return false;
     }
     const uintptr_t keys_ptr = keys_hdr + static_cast<intptr_t>(keys_rel);
@@ -420,6 +420,7 @@ struct OwnerSlot {
 
     // Capture nesting guard.
     bool capture_busy = false;
+    uintptr_t capture_ref = 0;  // CapturesDone builds an EntityRef in its own frame for each call
     uintptr_t capture_rsp = 0;
     uint32_t capture_tid = 0;
 
@@ -998,7 +999,8 @@ class Manager {
 
     // ---- Hook 9: characters/Capture mid (select up to 16 saveable rows into preallocated per-owner scratch) --------
     CaptureOutcome on_capture_buffs(uintptr_t world, uint32_t entity, uintptr_t real_container, uintptr_t r13,
-                                    uintptr_t registry, uint8_t food_status, uintptr_t caller_rsp, uint32_t caller_tid) {
+                                    uintptr_t registry, uint8_t food_status, uintptr_t caller_rsp, uint32_t caller_tid,
+                                    uintptr_t entity_ref) {
         CaptureOutcome out{};
         if (!active() || food_status != 0 || !real_container || !registry) return out;
         if (r13 != real_container + static_cast<uintptr_t>(l_.buffs_off)) return out;
@@ -1086,6 +1088,7 @@ class Manager {
 
         owner->capture_scratch = scratch;
         owner->capture_busy = true;
+        owner->capture_ref = entity_ref;
         owner->capture_rsp = caller_rsp;
         owner->capture_tid = caller_tid;
         out.redirect = true;
@@ -1094,7 +1097,7 @@ class Manager {
     }
 
     // Release capture scratch lock on Capture After (optional; also auto-reconciled by stack unwind & Pre sync).
-    void on_capture_after(uintptr_t world, uint32_t entity) {
+    void on_capture_after(uintptr_t world, uint32_t entity, uintptr_t entity_ref) {
         {
             std::lock_guard dlock(dir_mu_);
             if (!world_ || world != world_) return;
@@ -1102,6 +1105,8 @@ class Manager {
         OwnerSlot* owner = find_by_entity(entity);
         if (!owner) return;
         std::lock_guard olock(owner->op_mu);
+        // After also fires for nested captures which never borrowed scratch.
+        if (!owner->capture_busy || owner->capture_ref != entity_ref) return;
         owner->capture_busy = false;
         owner->capture_rsp = 0;
         owner->capture_tid = 0;
@@ -1701,7 +1706,7 @@ class MidAdapter {
         }
         const uint32_t tid = env_.current_tid ? env_.current_tid(env_.user) : 0u;
         const CaptureOutcome co =
-            mgr_.on_capture_buffs(world, entity, real_container, r->r13, registry, food_status, r->rsp, tid);
+            mgr_.on_capture_buffs(world, entity, real_container, r->r13, registry, food_status, r->rsp, tid, r->r15);
         if (co.redirect && co.scratch_ptr) {
             r->r13 = reinterpret_cast<uintptr_t>(co.scratch_ptr);
         }
