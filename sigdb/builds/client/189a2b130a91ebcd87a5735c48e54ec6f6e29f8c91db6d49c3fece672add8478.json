@@ -9,6 +9,11 @@
   "verified": true,
   "note": "Signed Steam client 27410447, game build 1326332. Offline port from 27234833 for dev.33.5, with 11 additional confirmation and entity-screen strategies. No client lab. KR-CZUT records startup with the original signed image. The pre-existing SET Hit entry remains off.",
   "qualified": {
+    "render.primary_frame": {
+      "level": "static",
+      "date": "2026-12-27",
+      "evidence": "PrimaryFrame 0x867e50 by entry and FrameReady caller. Stack target and result loads at 0x868267 identify its call to InnerRender 0xf7df0. R9+56 camera copy matches the scene projection input. Perspective descriptor offsets 0/4/8/12/16, rotation at 68 and reversed depth at 72. No client run."
+    },
     "build.filtered_terrain": {
       "level": "static",
       "date": "2026-12-15",

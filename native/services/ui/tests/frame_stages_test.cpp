@@ -77,7 +77,8 @@ struct Block {
 };
 Block app, host, client, primary, preview, secondary, state, inputs, stock;
 uint32_t result = 1;
-int context{}, target{}, eye{}, pass{}, post{};
+int context{}, target{}, pass{}, post{};
+Block eye;
 uint64_t number = 7;
 uint32_t session = 1;
 int active{}, sessions{}, samples{}, messages{}, original_views{}, original_passes{};
@@ -85,6 +86,21 @@ bool water = true, reject_glow{}, replace_aa{}, unwind{}, stop{}, cancel{}, nest
 Image input{42, 7}, output{42, 8};
 std::string trace;
 View invoke{}, borrowed{};
+View named{}, nearest{};
+using Project = void (*)(void*, const void*);
+Project projection{};
+KilnGameTapFn captured{};
+int entered{}, completed{}, snapshots{}, projections{};
+bool spoof{}, twice{}, skip_projection{}, bad_matrix{}, tamper{};
+void matrix(void* out, const void*) {
+    ++projections;
+    float* m = static_cast<float*>(out);
+    m[0] = bad_matrix ? 2 : 1;
+    m[5] = 1;
+    m[10] = -0.01f;
+    m[11] = 1;
+    m[14] = 1.01f;
+}
 float (*threshold)(){};
 uint8_t (*equipment)(void*, uint8_t){};
 bool reject_equipment{}, retire_inside{};
@@ -112,13 +128,13 @@ void original(void* ctx, void* up, void* in) {
     if (cancel) end();
 }
 void middle(void* ctx, void* up, void* in) {
-    if (view_kind() == Kind::primary) {
+    if (view_kind() == Kind::primary && (current->wanted & KILN_RENDER_BEFORE_AA)) {
         assert((current->seen & KILN_RENDER_BEFORE_AA) && !(current->seen & KILN_RENDER_AFTER_SCENE));
     }
     trace += '[';
     if (replace_aa) trace += 'R';
     else (inner ? inner : original)(ctx, up, in);
-    if (current && current->photo) {
+    if (current && current->photo && !replace_aa && !stop) {
         assert(current->area_ready && photo_pass.frame == current && photo_pass.scope == ctx && photo_pass.state == up && photo_pass.input == in);
         ++photos;
     }
@@ -153,7 +169,16 @@ void* scene(void* out, void* v, void* c, void* i, void* t) {
         if (n == 1 && view_kind() == Kind::primary) assert(current->water_returned);
         if (!water || view_kind() != Kind::primary) assert(!current || !current->water_returned);
     }
+    if (projection && !skip_projection) {
+        alignas(16) float m[16]{};
+        Block desc;
+        desc.put(4, 1.f); desc.put(8, 1.f); desc.put(12, 101.f); desc.put(16, 1.57079633f);
+        desc.put(72, uint8_t{1});
+        projection(m, &desc);
+        if (twice) projection(m, &desc);
+    }
     if (aa) aa(&pass, state.data + 64, &inputs);
+    if (tamper) eye.data[56] ^= 1;
     return out;
 }
 void frame() {
@@ -163,6 +188,9 @@ void frame() {
     assert(!current && !Recording::active);
 }
 // The stage link is outside the photo link, regardless of installation order.
+void* subscriber(void* out, void* v, void* c, void* i, void* t) {
+    return (nearest && !spoof ? nearest : scene)(out, v, c, i, t);
+}
 void* inside_view(void* out, void* v, void* c, void* i, void* t) {
     return (borrowed ? borrowed : scene)(out, v, c, i, t);
 }
@@ -175,7 +203,9 @@ KilnResult entry(KilnOwner owner, uint32_t id, const KilnHookOrder* order, void*
         if (reject_equipment) return KILN_ERR_UNAVAILABLE;
         equipment = reinterpret_cast<decltype(equipment)>(fn); *next_fn = reinterpret_cast<void*>(&stock_hide); *h = 21;
     } else if (id == r::view::kStableId && order->priority == 50) {
-        borrowed = reinterpret_cast<View>(fn); *next_fn = reinterpret_cast<void*>(&scene); *h = 22;
+        borrowed = reinterpret_cast<View>(fn); *next_fn = reinterpret_cast<void*>(&subscriber); *h = 22;
+    } else if (id == r::view::kStableId && order->priority == INT32_MIN) {
+        nearest = reinterpret_cast<View>(fn); *next_fn = reinterpret_cast<void*>(&scene); *h = 23;
     } else if (id == r::view::kStableId) {
         assert(order->priority == 100);
         invoke = reinterpret_cast<View>(fn); *next_fn = reinterpret_cast<void*>(&inside_view); *h = 10;
@@ -199,6 +229,14 @@ KilnResult entry(KilnOwner owner, uint32_t id, const KilnHookOrder* order, void*
 KilnResult call(KilnOwner owner, KilnStr name, const KilnHookOrder*, void* fn, void** next_fn, KilnHandle* h) {
     const std::string s(name.ptr, name.len);
     assert(owner == 77);
+    if (s == "render.primaryFrame#primaryView") {
+        named = reinterpret_cast<View>(fn); *next_fn = reinterpret_cast<void*>(invoke); *h = 24;
+        ++active; return KILN_OK;
+    }
+    if (s == "render.sceneDraw#sceneProjection") {
+        projection = reinterpret_cast<Project>(fn); *next_fn = reinterpret_cast<void*>(&matrix); *h = 25;
+        ++active; return KILN_OK;
+    }
     int n = s == "render.sceneDraw#firstEffectPass" ? 2 : s == "render.sceneDraw#secondEffectPass" ? 3 : 4;
     assert(n != 4 || s == "render.sceneDraw#thirdEffectPass");
     passes[n] = reinterpret_cast<Pass>(fn);
@@ -211,6 +249,10 @@ KilnResult remove(KilnHandle h) {
     if (h == 20) threshold = nullptr;
     else if (h == 21) equipment = nullptr;
     else if (h == 22) borrowed = nullptr;
+    else if (h == 23) nearest = nullptr;
+    else if (h == 24) named = nullptr;
+    else if (h == 25) projection = nullptr;
+    else if (h == 26) captured = nullptr;
     else if (h == 10) invoke = nullptr;
     else if (h == 11) aa = nullptr;
     else if (h == 12) inner = nullptr;
@@ -350,6 +392,60 @@ void run() {
     assert(photos == 1 && !photo_pass.frame && sessions + samples == reads);
     assert(!active && !kui::photo::linked() && !kui::photo::active() && allocations == after);
     std::puts("photo: partial attach, both originals, primary recorder, self-retire and idle passed");
+    assert(!entered && !completed && !snapshots && !named && !nearest && !projection && !captured);
+    static const kui::photo::Hooks hooks{
+        [](kui::photo::Visit& visit) {
+            assert(visit.frame.client == uintptr_t(&client) && visit.frame.photo == 2);
+            ++entered;
+            visit.draw.selection = 62;
+            return true;
+        },
+        [](const kui::photo::Visit& visit) {
+            if (visit.complete()) ++completed;
+        },
+        [](uint64_t id, uintptr_t renderer) {
+            assert(id == 2 && renderer == uintptr_t(&client));
+            ++snapshots;
+        }};
+    assert(!kui::photo::connect_camera(hooks, false) && !active);
+    gf.subscribe_tap = [](KilnOwner owner, const KilnGameFuncTapDesc* d, KilnGameTapFn fn, void* user, KilnHandle* h) -> KilnResult {
+        assert(owner == 77 && !user && d->priority < -100 && d->mode == KILN_GF_TAP_OBSERVE);
+        *h = 26; captured = fn; ++active; return KILN_OK;
+    };
+    assert(kui::photo::connect_camera(hooks, false) && named && nearest && projection && captured);
+    assert(!threshold && !equipment);
+    kui::photo::workers.publish(2, 1);
+    kphoto::View v{};
+    v.near_plane = 1; v.far_plane = 101; v.fov = 1.57079633f;
+    eye.put(56, v);
+    eye.data[255] = 127;
+    const Block saved = eye;
+    auto attempt = [&] {
+        ++number;
+        const auto before = original_views;
+        assert(named(&result, &primary, &context, &eye, &target) == &result);
+        assert(!current && !photo_pass.frame && before + 1 == original_views);
+        assert(eye.data[255] == 127);
+    };
+    frame(); // no named caller
+    assert(!entered && projections == 1);
+    attempt();
+    assert(entered == 1 && projections == 2 && completed == 1 && !std::memcmp(&eye, &saved, sizeof eye));
+    KilnRegisters regs{};
+    regs.rsi = uintptr_t(&client);
+    captured(&regs, 0, nullptr);
+    assert(snapshots == 1);
+    for (auto* fault : {&spoof, &twice, &skip_projection, &bad_matrix, &tamper, &replace_aa, &stop}) {
+        *fault = true; attempt(); *fault = false;
+        eye = saved;
+        assert(completed == 1);
+    }
+    result = 0; attempt(); result = 1;
+    assert(completed == 1);
+    kui::photo::workers.clear();
+    kui::photo::disconnect();
+    assert(!active && !named && !nearest && !projection && !captured);
+    std::puts("camera photo: named primary, projection, AA, original result, observer and zero hide links passed");
     const uint32_t early_bits = early & ~KILN_RENDER_BEFORE_AA;
     for (int order : {0, 1}) {
         auto first = [&] { assert(watch(11, early_bits, &a) == KILN_OK); };

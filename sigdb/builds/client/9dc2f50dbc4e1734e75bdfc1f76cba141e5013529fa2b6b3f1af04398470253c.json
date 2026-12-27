@@ -8,6 +8,11 @@
   "verified": true,
   "note": "0.2.0-dev.32.5: static port only (no client lab); features off on this build are listed in the record",
   "qualified": {
+    "render.primary_frame": {
+      "level": "static",
+      "date": "2026-12-27",
+      "evidence": "PrimaryFrame 0x867910 by entry and FrameReady caller. Stack target and result loads at 0x867d27 identify its call to InnerRender 0xf7eb0. R9+56 camera copy matches the scene projection input. Perspective descriptor offsets 0/4/8/12/16, rotation at 68 and reversed depth at 72. No client run."
+    },
     "items.gear.perks": {
       "level": "static",
       "date": "2026-12-14",

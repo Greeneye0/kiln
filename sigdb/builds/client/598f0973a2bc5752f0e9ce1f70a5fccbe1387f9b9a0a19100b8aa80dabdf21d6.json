@@ -9,6 +9,11 @@
   "verified": true,
   "note": "0.2.0-dev.32.30: static port from client 27093864 (ui/Confirm* and ui/EntityScreen* use new find[4] strategies with the same holes and rip/branch/call displacements only; set/Hit.health_copy shared from server.d/); no client lab",
   "qualified": {
+    "render.primary_frame": {
+      "level": "static",
+      "date": "2026-12-27",
+      "evidence": "PrimaryFrame 0x867dc0 by entry and FrameReady caller. Stack target and result loads at 0x8681d7 identify its call to InnerRender 0xf7df0. R9+56 camera copy matches the scene projection input. Perspective descriptor offsets 0/4/8/12/16, rotation at 68 and reversed depth at 72. No client run."
+    },
     "items.gear.perks": {
       "level": "static",
       "date": "2026-12-13",
