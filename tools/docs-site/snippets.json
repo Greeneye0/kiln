@@ -370,9 +370,12 @@
       "10": { "wrap": "method" },
       "11": { "wrap": "method", "stubs": ["MarkerIcon chestType", "MarkerIcon wellType", "MarkerIcon shrineType"] },
       "12": { "wrap": "members" },
-      "13": { "wrap": "members", "types": ["public static class MyTiles { public static IEnumerable<(ulong Key, MapWorldBounds Bounds)> Visible(MapWorldBounds visible, double pixelsPerMetre) => []; public static void PaintLater(ulong generation, ulong key) { } }"] },
-      "14": { "wrap": "method" },
-      "15": { "wrap": "method" }
+      "13": { "wrap": "method", "stubs": ["EntityId root", "MarkerIcon rootIcon", "MarkerIcon spireType", "WorldPosition camp"] },
+      "14": { "wrap": "method", "stubs": ["MarkerIcon spireType"] },
+      "15": { "wrap": "method", "stubs": ["MarkerIcon spireType", "Guid campPicture", "WorldPosition camp"] },
+      "16": { "wrap": "members", "types": ["public static class MyTiles { public static IEnumerable<(ulong Key, MapWorldBounds Bounds)> Visible(MapWorldBounds visible, double pixelsPerMetre) => []; public static void PaintLater(ulong generation, ulong key) { } }"] },
+      "17": { "wrap": "method" },
+      "18": { "wrap": "method" }
     } },
     "docs/kiln/services/pins.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["uint chestIcon"] }
