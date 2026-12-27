@@ -219,6 +219,76 @@ KilnRenderStages status(KilnOwner owner, KilnHandle h) {
     assert(read(owner, h, &out) == KILN_OK);
     return out;
 }
+void absence(KilnApi& api) {
+    using kui::photo::no_equipment;
+    static KilnClientApi source{};
+    static KilnTypesApi types{};
+    static KilnWorldApi world{};
+    static uint32_t player = 9, parent = 10, count = 1;
+    static bool changed{}, unreadable{};
+    source.header.size = sizeof source;
+    source.state = [](KilnClientState* s) -> KilnResult {
+        s->local_player = player;
+        s->client_session = session;
+        return KILN_OK;
+    };
+    types.header.size = sizeof types;
+    types.type_by_name = [](KilnStr n) -> const KilnType* {
+        assert(std::string_view(n.ptr, n.len) == "keen::ecs::DespawnLink");
+        return reinterpret_cast<const KilnType*>(&types);
+    };
+    types.type_info = [](const KilnType*, KilnTypeInfo* t) -> KilnResult {
+        t->kind = KILN_TYPE_STRUCT; t->type_size = 4; t->field_count = 1;
+        return KILN_OK;
+    };
+    types.type_field = [](const KilnType* t, uint32_t, KilnTypeField* f) -> KilnResult {
+        *f = {KilnStr{"parentEntityId", 14}, t, 4};
+        return KILN_OK;
+    };
+    types.type_enum = [](const KilnType*, uint32_t, KilnStr*, int64_t*) -> KilnResult { return KILN_ERR_NOT_FOUND; };
+    world.header.size = sizeof world;
+    world.component_hash = [](KilnStr n) -> uint32_t {
+        const std::string_view name(n.ptr, n.len);
+        return name == "VisualEquipment" ? 1 : name == "DespawnLink" ? 2 : 0;
+    };
+    world.ecs_query = [](KilnOwner owner, const KilnEcsQueryRequest* q, KilnObjectRef* rows,
+                         uint32_t capacity, uint32_t* required, uint32_t*) -> KilnResult {
+        assert(owner == 77 && q->world_kind == KILN_WORLD_CLIENT && q->component_count == 2 &&
+               q->components[0] == 1 && q->components[1] == 2);
+        *required = count;
+        if (capacity < count) return KILN_ERR_BUFFER_TOO_SMALL;
+        for (unsigned i = 0; i < count; ++i) rows[i].entity = i + 1;
+        if (changed) player = parent;
+        return KILN_OK;
+    };
+    world.ecs_snapshot = [](KilnOwner owner, const KilnObjectRef* row, uint32_t component, void* out,
+                            uint32_t capacity, uint32_t* size) -> KilnResult {
+        assert(owner == 77 && component == 2 && capacity >= 8);
+        if (unreadable) return KILN_ERR_UNAVAILABLE;
+        *size = 8;
+        const uint32_t id = row->entity == count ? parent : 100;
+        std::memcpy(static_cast<char*>(out) + 4, &id, 4);
+        return KILN_OK;
+    };
+    api.service = [](KilnStr n, uint32_t) -> const void* {
+        const std::string_view name(n.ptr, n.len);
+        if (name == KILN_CLIENT_SERVICE) return &source;
+        if (name == KILN_TYPES_SERVICE) return &types;
+        if (name == KILN_WORLD_SERVICE) return &world;
+        return nullptr;
+    };
+    assert(!no_equipment(session + 1) && no_equipment(session)); // another player's weapon
+    count = 33; parent = player;
+    assert(!no_equipment(session)); // local attachment on the second walk
+    parent = 10; unreadable = true;
+    assert(!no_equipment(session));
+    unreadable = false; changed = true;
+    assert(!no_equipment(session)); // the character changed while checking its equipment
+    changed = false; count = 0;
+    assert(no_equipment(session));
+    api.service = nullptr;
+    std::puts("photo: remote, local, unreadable, respawn and empty equipment checks passed");
+}
 void run() {
     KilnApi api{};
     KilnGateFunctionsApi gf{};
@@ -228,6 +298,7 @@ void run() {
     gf.unsubscribe = remove;
     kiln::gate::functions::bind(&gf);
     kui::g_api = &api;
+    absence(api);
     api.feature = [](KilnStr) { return true; };
     api.constant = [](KilnStr key, int64_t* out) -> KilnResult {
         const std::string s(key.ptr, key.len);

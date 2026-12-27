@@ -124,12 +124,14 @@ bool connect() {
 // the equipment system processes. Missing layout, partial query or a changed
 // entity is never evidence of absence. Nothing from the query survives this call.
 bool no_equipment(uint32_t session) try {
+    if (!g_api || !g_api->service) return false;
     auto service = [](const char* name, uint32_t v) { return g_api->service({name, std::strlen(name)}, v); };
     const auto* client = static_cast<const KilnClientApi*>(service(KILN_CLIENT_SERVICE, KILN_CLIENT_VERSION));
     const auto* world = static_cast<const KilnWorldApi*>(service(KILN_WORLD_SERVICE, 4));
     KilnClientState state{};
     state.size = sizeof state;
-    if (!client || !world || world->header.size < offsetof(KilnWorldApi, ecs_snapshot) + sizeof(void*) ||
+    if (!client || client->header.size < offsetof(KilnClientApi, state) + sizeof(void*) || !client->state ||
+        !world || world->header.size < offsetof(KilnWorldApi, ecs_snapshot) + sizeof(void*) ||
         !world->ecs_query || !world->ecs_snapshot || !world->component_hash ||
         client->state(&state) != KILN_OK || !state.local_player || state.client_session != session) return false;
     const auto* types = kiln::game_enum::types(g_api);
@@ -159,7 +161,11 @@ bool no_equipment(uint32_t session) try {
         if (world->ecs_snapshot(g_owner, rows.data() + i, hashes[1], link, sizeof link, &bytes) != KILN_OK ||
             offset > bytes || bytes - offset < size || !std::memcmp(link + offset, &state.local_player, size)) return false;
     }
-    return true;
+    // Even a complete walk can straddle a respawn in the same client session.
+    KilnClientState after{};
+    after.size = sizeof after;
+    return client->state(&after) == KILN_OK && after.client_session == session &&
+           after.generation == state.generation && after.local_player == state.local_player;
 } catch (...) {
     return false;
 }
