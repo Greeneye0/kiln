@@ -1,0 +1,131 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "The journal's NPC Directory page (the game's log: 'Journal: Opened Npc Directory'; client 27410447 0xc54070) lists one tab's NPCs in a BaseDynamicArray<NpcResource const*, 64> on its stack with NO allocator (data +0, count +8, capacity +0x10, grow callback +0x18, allocator +0x20, inline entries +0x28; the setup at 0xc541cf sets capacity 64 and allocator 0). The page pushes every unlocked roster entry that has a summon tool and belongs to the open tab (crafters: a workshop, not an assistant; assistants: a workshop and an assistant; villagers: no workshop), placed or not: at the 65th the push calls the list's grow callback (quests/NpcDirectoryListPolicy, 27410447 0xb357c0: capacity doubles) and that calls the one function that changes these lists' capacity, quests/NpcDirectoryListGrow (27410447 0xd9c390), where a list that has no allocator stops the game with the fatal 'No allocator set in BaseDynamicArray'. The journal's document browser (27410447 0xc82350) builds a second list of this type, the crafters with a summon tool whether unlocked or not, with the same callback. The game's own NPCs always fit (at most 11 on one tab); a mod's roster NPCs need not. Kiln gives such a list its own allocator just before the grow (kiln.knowledge, native/services/quests/directory_room.cpp, summon_room_core.h): no count limit. On every client build from 26404966 to 27410447 the callback has two references (the two setups) and the grow function two (the callback's tail jump and the page's release, capacity 0; the browser releases inline through quests/NpcDirectoryListFree). docs/re/npc-roster.md 'The journal's lists'. Own feature and anchor: a missing or changed function turns off only quests.npc_directory_room (the game then stops at a 65th entry as it always did). Offsets, the inline room and the allocator's slots are captured from the game's own code; kiln.knowledge requires them to be the layout it was written for.",
+  "symbols": {
+    "quests/NpcDirectoryListSetup": {
+      "comment": "The page's setup of the list on its stack (27410447 0xc541cf): `lea rax,[inline]; mov [list+0],rax; lea rax,[grow callback]; mov [list+0x18],rax; mov [list+8],rsi(0); mov qword [list+0x10],64` (the allocator word was zeroed just before). The frame offsets differ between builds and are not pinned. One match on each client build; its lea names the list's grow callback.",
+      "find": [
+        {
+          "pattern": "48 8D 85 ?? ?? 00 00 48 89 85 ?? ?? 00 00 48 8D 05 {quests/NpcDirectoryListPolicy:rel32} 48 89 85 ?? ?? 00 00 48 89 B5 ?? ?? 00 00 48 C7 85 ?? ?? 00 00 40 00 00 00"
+        }
+      ]
+    },
+    "@quests/NpcDirectoryListPolicy.tail": {
+      "comment": "The callback (capacity doubles until the wanted count fits) ends by calling on: `movzx r8d, r9b; jmp ChangeCapacity`. Other list types have a callback with the same bytes and another jump, so the function is named from this list's own callback.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "quests/NpcDirectoryListPolicy",
+            "size": 80
+          },
+          "pattern": "49 3B D0 77 05 41 0F B6 C2 C3 45 0F B6 C1 E9 {quests/NpcDirectoryListGrow:rel32}"
+        }
+      ]
+    },
+    "@quests/NpcDirectoryListGrow.body": {
+      "comment": "The grow's own code (27410447 0xd9c390): the list's capacity (+quests/npcdirlist.cap), the allocator word's bit 0 test and its address (+quests/npcdirlist.alloc) with the array's inline room as the threshold (64: quests/npcdirlist.room and room8 agree), the inline path (the entries stay in the list's own buffer at +quests/npcdirlist.buf), then the allocation of newCapacity * 8 bytes with 16-byte alignment through the engine helper quests/NpcDirectoryListAlloc (the call a list that cannot fail makes). Pins the offsets Kiln's allocator word and its inline-room rule were written for.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "quests/NpcDirectoryListGrow",
+            "size": 400
+          },
+          "pattern": "40 56 57 41 56 48 83 EC 30 4C 8B 71 {quests/npcdirlist.cap:d8} 48 8B F2 48 8B F9 49 3B D6 75 0B B0 01 48 83 C4 30 41 5E 5F 5E C3 48 89 6C 24 28 4C 89 7C 24 20 4D 85 F6 74 09 F6 41 {quests/npcdirlist.alloc:d8} 01 49 8B D6 74 05 BA {quests/npcdirlist.room:d32} 48 39 71 08 4C 8B FE 48 8B 29 4C 0F 42 79 08 48 89 5C 24 60 49 83 FE {quests/npcdirlist.room8:d8} 77 22 48 3B F2 77 1D 33 DB 4C 89 79 08 48 85 F6 48 89 71 {quests/npcdirlist.cap:d8} 48 8D 41 {quests/npcdirlist.buf:d8} 48 0F 45 D8 48 89 19 E9 ?? ?? ?? ?? 48 85 F6 75 04 33 DB EB 75 48 3B F2 77 06 48 8D 59 {quests/npcdirlist.buf:d8} EB 6A 48 8B 41 {quests/npcdirlist.alloc:d8} 48 8B C8 48 83 E1 FE 75 0B 45 84 C0 0F 84 ?? ?? ?? ?? EB 39 A8 01 75 0B 45 84 C0 0F 84 ?? ?? ?? ?? EB 2A 45 84 C0 48 8D 14 F5 00 00 00 00 41 B8 10 00 00 00 74 1E 4C 8D 4C 24 ?? C6 44 24 ?? 00 E8 ?? ?? ?? ?? 48 8B D8 48 85 C0 75 ?? 32 C0 E9 ?? ?? ?? ?? 4C 8D 4C 24 ?? C6 44 24 ?? 00 E8 {quests/NpcDirectoryListAlloc:rel32} 48 8B D8"
+        }
+      ]
+    },
+    "@quests/NpcDirectoryListGrow.free": {
+      "comment": "The grow frees the list's old buffer when its old capacity was past the inline room (`cmp r14, 64; jbe`), through the allocator word with the tag cleared and the engine helper quests/NpcDirectoryListFree; the browser's list is freed through the same helper.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "quests/NpcDirectoryListGrow",
+            "size": 400
+          },
+          "pattern": "48 85 ED 74 ?? 49 83 FE {quests/npcdirlist.room8:d8} 76 ?? 48 8B 4F {quests/npcdirlist.alloc:d8} 48 8B D5 48 83 E1 FE E8 {quests/NpcDirectoryListFree:rel32} 48 89 1F"
+        }
+      ]
+    },
+    "@quests/NpcDirectoryListAlloc.slot": {
+      "comment": "The engine helper the grow allocates through: `call [vtbl + quests/npcdirlist.alloc_slot]` (this, size, align, mode 0, flag byte), then the fatal on a null. The engine allocator interface's allocate slot, the one quests.npc_summon_room reads too. Kiln puts its allocate there in its own table.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "quests/NpcDirectoryListAlloc",
+            "size": 48
+          },
+          "pattern": "40 53 48 83 EC 30 41 0F B6 01 49 8B D9 4C 8B 11 45 33 C9 88 44 24 20 41 FF 52 {quests/npcdirlist.alloc_slot:d8} 48 85 C0"
+        }
+      ]
+    },
+    "@quests/NpcDirectoryListFree.slot": {
+      "comment": "The engine helper the grow and the browser's release free through: `jmp [vtbl + quests/npcdirlist.free_slot]` (this, pointer, flag byte 0). Kiln puts its free there in its own table.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "quests/NpcDirectoryListFree",
+            "size": 16
+          },
+          "pattern": "48 8B 01 45 33 C0 48 FF 60 {quests/npcdirlist.free_slot:d8}"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "quests/npcdirlist.cap": {
+      "min_votes": 2,
+      "comment": "The directory list's header: the capacity (u64 at +0x10). Captures: NpcDirectoryListGrow (2: the read of the old capacity, the store of the new)."
+    },
+    "quests/npcdirlist.alloc": {
+      "min_votes": 2,
+      "comment": "The list header's allocator word (+0x20): the allocator's address, bit 0 set when the array may grow through it. Captures: NpcDirectoryListGrow (3: the bit test, the read for the allocation, the read for the free)."
+    },
+    "quests/npcdirlist.room": {
+      "min_votes": 1,
+      "comment": "The entries a list holds inline (64): the threshold the grow uses when the array has an allocator. Capture: NpcDirectoryListGrow (mov edx, imm32)."
+    },
+    "quests/npcdirlist.room8": {
+      "min_votes": 1,
+      "comment": "The same inline room as the grow's old-capacity compares read it (cmp r14, imm8: the inline path and the free of the old buffer); kiln.knowledge requires it to equal quests/npcdirlist.room."
+    },
+    "quests/npcdirlist.buf": {
+      "min_votes": 2,
+      "comment": "The list header's inline entries (+0x28), after the allocator word. Captures: NpcDirectoryListGrow (2: the inline path, the copy path)."
+    },
+    "quests/npcdirlist.alloc_slot": {
+      "min_votes": 1,
+      "comment": "The engine allocator interface's allocate slot (byte offset into the allocator's table: 8) as the grow's allocation helper calls it. Kiln's allocator table puts its allocate here."
+    },
+    "quests/npcdirlist.free_slot": {
+      "min_votes": 1,
+      "comment": "The engine allocator interface's free slot (byte offset: 0x10) as the free helper jumps to it. Kiln's allocator table puts its free here."
+    }
+  },
+  "features": {
+    "quests.npc_directory_room": {
+      "symbols": [
+        "quests/NpcDirectoryListSetup",
+        "quests/NpcDirectoryListPolicy",
+        "@quests/NpcDirectoryListPolicy.tail",
+        "quests/NpcDirectoryListGrow",
+        "@quests/NpcDirectoryListGrow.body",
+        "@quests/NpcDirectoryListGrow.free",
+        "quests/NpcDirectoryListAlloc",
+        "@quests/NpcDirectoryListAlloc.slot",
+        "quests/NpcDirectoryListFree",
+        "@quests/NpcDirectoryListFree.slot"
+      ],
+      "constants": [
+        "quests/npcdirlist.cap",
+        "quests/npcdirlist.alloc",
+        "quests/npcdirlist.room",
+        "quests/npcdirlist.room8",
+        "quests/npcdirlist.buf",
+        "quests/npcdirlist.alloc_slot",
+        "quests/npcdirlist.free_slot"
+      ],
+      "comment": "The journal's lists of NPCs can hold more than 64 entries: a list that must grow and has no allocator gets Kiln's. Needs kiln.gate.functions."
+    }
+  }
+}
