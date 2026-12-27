@@ -120,9 +120,9 @@ var l = Time.Weather[2];                                  // l.HeldBy, l.HeldPhe
 await Time.ReleaseWeather(2);                             // this mod's hold alone ends
 ```
 - It runs in the server's next weather update (the same frame as the next sim step, after it); the task completes in
-  the step after. A mod that unloads meanwhile: the request still runs, the events report it (`By` is that
-  mod), and only the mod's task is never completed. One without a duration then runs as long as the game rolls for it: a mod
-  that is gone holds nothing.
+  the step after. A mod that unloads meanwhile: its request ends unrun (since 1.0), so the weather does not change for a
+  mod that is gone, and the mod's task is never completed. One that already ran without a duration runs on as long as the
+  game rolls for it: a mod that is gone holds nothing.
 - Weather is timed on the day/night clock (game time): a held clock speed (`Time.SetSpeed`) speeds it up too.
 - A duration is the time until the game rolls the layer again; the phenomenon's fade-out follows while the next one
   fades in (the game rolls when a run starts to fade, so Kiln adds the phenomenon's despawn fade to the game's override).
@@ -265,7 +265,8 @@ The functions above keep their write at once for every mod and name their caller
 `set_time_of_day_by(owner, hours, mode)` and `set_time_scale_by(owner, scale)` (Kiln.Time uses them; the v1 members are
 journaled under kiln.time itself), `weather_set` with its owner. When a mod is removed, its time of day stays (the clock
 moved on: drifted), its `Time.SetSpeed` hold ends (kiln.time gives it back; the Gate lists the call as an action) and its
-weather holds end; what another mod holds beneath comes back.
+weather holds end; what another mod holds beneath comes back. Its `weather_set` requests still waiting end unrun, as
+dropped ("the mod that asked was removed"), and no `done` callback of the removed mod runs any more.
 
 ## For Kiln.Admin
 `Time.State` gives `{hours, clock, isDay, dayLength, nightLength}`; a set request maps to `Time.Set(hours)` (or
