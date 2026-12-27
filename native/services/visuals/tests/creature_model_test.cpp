@@ -859,28 +859,20 @@ void a_highlighted_piece_stays_as_chosen() {
     w.steps(4);
     assert(w.swaps == 1 && !w.pieces.open());
     const auto draw = [&](bool hidden) {
-        int jumps = 0;
+        const int before = w.swaps;
         w.game.drawing = 100;
-        for (int pass = 0; pass < 2; ++pass) {
-            Base::Event event{&w.game, &w.game.templates, &w.game.bodies, nullptr, kHorse.lo, kHorse.hi};
-            w.pieces.apply(event, w.game, w.now);
-            if (event.nextIp) {
-                assert(!pass);
-                ++jumps;
-                w.game.bodies[100] = Body{};
-                continue;
-            }
-            if (hidden) w.game.bodies[100] = Body{};
-            else if (!w.game.bodies[100].handle) w.game.bodies[100] = Body{w.game.next_handle++, {event.modelLo, event.modelHi}};
-            break;
-        }
+        Base::Event event{&w.game, &w.game.templates, &w.game.bodies, nullptr, kHorse.lo, kHorse.hi};
+        w.pieces.apply(event, w.game, w.now);
+        w.swap(event, 100);
+        if (hidden) w.game.bodies[100] = Body{};
+        else if (!w.game.bodies[100].handle) w.game.bodies[100] = Body{w.game.next_handle++, {event.modelLo, event.modelHi}};
         w.steps(1);
-        return jumps;
+        return w.swaps - before;
     };
     const uint32_t body = w.game.bodies[100].handle;
     for (int i = 0; i < 5; ++i) assert(!draw(false) && w.game.bodies[100].handle == body);
     assert(w.choose(1, 1, kBlack) == KILN_OK);
-    assert(draw(false) == 1 && w.game.bodies[100].model == kBlack && w.swaps == 1);
+    assert(draw(false) == 1 && w.game.bodies[100].model == kBlack && w.swaps == 2);
     draw(false);
     assert(w.piece(100).state == kcm::kChosen);
     draw(true);
@@ -888,7 +880,8 @@ void a_highlighted_piece_stays_as_chosen() {
     assert(!w.game.bodies[100].handle);
     draw(false);
     assert(w.game.bodies[100].model == kHorse);
-    assert(draw(false) == 1 && w.game.bodies[100].model == kBlack && w.swaps == 1);
+    for (int n = 0; n < 5; ++n) draw(false);
+    assert(w.game.bodies[100].model == kBlack && w.swaps == 3);
 }
 
 // 8192 pieces, and the creatures' table keeps its own bound.

@@ -280,11 +280,6 @@ struct Game {
 };
 Game g_game;
 
-void on_draw(Tap::ModifyEvent& event) {
-    g_table.apply(event, g_game);
-    if (!event.nextIp) g_pieces.apply(event, g_game);  // a piece with one of the five components (highlighted, say)
-}
-
 // One entity's component in the client world, from inside its programs; null: it has none. No object with a destructor
 // here. A structure change moves it, so the pointer is good for this one look.
 struct ComponentSlice {
@@ -329,7 +324,7 @@ struct StageEvent {
 
 // The game's own create and remove: the new body first, and the old one goes only when there is a new one. With anything
 // but kSwapped the old body stays, and the next pass finds it.
-Count swap_body(Game& game, void* scene, uint32_t* component, const Guid& model) {
+Count swap_body(Game& game, void* scene, uint32_t* component, const Guid& model, uint32_t piece) {
     const uintptr_t r = game.renderer(scene);
     uint32_t old = 0;
     if (!r || !read(reinterpret_cast<uintptr_t>(component), &old) || !old) return kNotRead;
@@ -355,7 +350,12 @@ Count swap_body(Game& game, void* scene, uint32_t* component, const Guid& model)
         const uint32_t* data;
         uint64_t count;
     } goes{&old, 1};
-    const bool worn = kvis::seh::copy_out(reinterpret_cast<uintptr_t>(component), &fresh, sizeof fresh);
+    // Do not publish into a component that went away or changed while the renderer made the replacement. Only a
+    // placed piece needs GetComponent: the creature path also runs on builds without that lookup.
+    uint32_t current = 0;
+    const bool worn = (!piece || (model_component(piece) == component &&
+                                  read(reinterpret_cast<uintptr_t>(component), &current) && current == old)) &&
+                      kvis::seh::copy_out(reinterpret_cast<uintptr_t>(component), &fresh, sizeof fresh);
     if (!worn) goes.data = &fresh;
     if (!gf::render::removeInstances::call(g_owner, renderer, &goes).ok())
         logf(KILN_LOG_WARN, "creature model: the game did not remove a body");
@@ -399,9 +399,27 @@ void told_failure(uint32_t entity, Count what) {
 }
 void swap_if_asked(Table& table, StageEvent& event, Game& game, uint32_t entity) {
     if (!event.nextIp) return;
-    const Count what = swap_body(game, event.frameBase, static_cast<uint32_t*>(event.stackPtr), game.target);
+    const Count what = swap_body(game, event.frameBase, static_cast<uint32_t*>(event.stackPtr), game.target,
+                                 &table == &g_pieces ? entity : 0);
     table.note(entity, what);
     told_failure(entity, what);
+}
+
+void on_draw(Tap::ModifyEvent& event) {
+    // nextIp starts at the current instruction. A creature may redirect the game to its model-changed branch.
+    void* const resume = event.nextIp;
+    g_table.apply(event, g_game);
+    if (event.nextIp != resume || !g_pieces.wanted()) return;
+
+    // A highlighted piece may have no other stage. Keep the game's registers intact: its own branch removes
+    // the old body *before* trying to create a new one, and creation can fail. Use the stage's swap here too.
+    Game game;
+    StageEvent piece{event.context, event.stackPtr, event.frameBase, nullptr, event.modelLo, event.modelHi};
+    g_pieces.apply(piece, game);
+    uint32_t entity = 0;
+    if (!piece.nextIp || !game.current(piece.context, &entity)) return;
+    piece.stackPtr = reinterpret_cast<void*>(pointer(reinterpret_cast<uintptr_t>(piece.stackPtr) + g_off.component));
+    swap_if_asked(g_pieces, piece, game, entity);
 }
 void* scene_of(Pass& p, uint64_t* iter) {
     uint32_t size = 0;

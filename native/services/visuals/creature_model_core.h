@@ -381,14 +381,12 @@ class Table {
 
         if (!handle) {  // the game makes the body now, with what the two registers hold
             count(t, kNoBody);
-            const bool jumped = t.jumped;
-            if (!jumped) release(t, game, models);  // hidden, or removed by the game: nothing to wait for
+            if (!t.jumped || options_.fixed) release(t, game, models);  // hidden, or removed by the game
             t.jumped = false;
             t.waiting = {};
             const bool other = !(target == e.own);
             if (e.model.zero() && !other) return finish(e);
-            // A placed piece gets its own look first unless the new model is loaded (after a jump), so it is never missing.
-            const bool steer = other && !once && (!options_.fixed || jumped);
+            const bool steer = other && !once;
             if (once && options_.fixed) t.skip = kWaitSteps;
             if (!publish(e, t.refusal ? kRefused : other ? kLoading : kOwn, t.refusal, steer)) return;
             if (steer) {
@@ -646,7 +644,19 @@ public:
         if (const Match m = game.match(entity, i->templ); m != kMatches)
             return count(t, m == kAbsent ? kNotHere : kTemplate);
         advance(now);
-        step(event, game, *i, false);
+        // Placed pieces always swap create-first, including when highlighted. If the drawing program stops
+        // meeting this one while it waits, leave it on the stage's list.
+        if (options_.fixed) {
+            if (t.generation == i->generation && t.skip) {
+                --t.skip;
+                t.last = clock_;
+                return;
+            }
+            t.skip = 0;
+            t.rest = 0;
+            if (!std::exchange(t.listed, true)) open_.push_back(entity);
+        }
+        step(event, game, *i, options_.fixed);
         flush();
     }
 

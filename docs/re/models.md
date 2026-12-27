@@ -639,7 +639,16 @@ The same swap serves placed props (`PropModels`, rows of their own). They differ
   right before the swap, as for a creature.
 - **A highlighted piece** gets one of the five components, so `dynamic_render_model` draws it. Its own model-changed test
   (client rva `0x30cbca`) compares two GUIDs of its own component, not the instance's model, so it leaves a body that Kiln
-  chose alone.
+  chose alone. On 27410447 the tap at `0x30cca4` runs before the program reads the handle for visibility, highlight and
+  transparency. Its model-changed branch removes the instance at `0x30cc46` and clears the handle at `0x30cc7b` before
+  trying to make a new one at `0x30cdd7`. For a prop Kiln uses the same create-first swap here as in the stages and
+  leaves the program counter alone. A creature still takes the program's own branch.
+- **Who owns the handle on 27410447.** The static program stores the create result in the component at `0x31d4ab`.
+  It reads it back for the group, transparency and unanimated setters. The component remove handler at `0x28a9b0`
+  hands its current handle to the scene's remove forwarder at `0xf7d70`. The renderer checks the generation at
+  `0xf99a0`, releases the model and advances the generation at `0x11197f`. Kiln checks the component and handle
+  again after creating a replacement. If they changed, Kiln discards the new instance. The upload at `0x1175c0`
+  reads the model from the instance. This reading does not establish how a swap looks in a fade or at a distance.
 
 #### Kiln's other stages that stood on `dynamic_render_model` (33.31) **[data] [static]**
 
