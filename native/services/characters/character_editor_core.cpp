@@ -106,6 +106,11 @@ void Core::erase_owner_locked(KilnOwner owner, std::vector<uint64_t>* released_p
     }
     images_.erase(std::remove_if(images_.begin(), images_.end(), [owner](const ImageAsset& a) { return a.owner == owner; }),
                   images_.end());
+    // A request the game was not asked yet goes with its owner. A screen that shows (or is coming) stays the game's.
+    if (open_.id && open_.owner == owner && !open_.asked) {
+        open_ = {};
+        open_waiting_.store(false, std::memory_order_relaxed);
+    }
 }
 
 void Core::mark_owner_revoked(KilnOwner owner, std::vector<uint64_t>* released_pool_keys) {
@@ -578,15 +583,109 @@ void Core::on_barber_page(const uint8_t draft_b[44], uint64_t ui_frame) {
     }
     if (draft_b) std::memcpy(draft_.data(), draft_b, KILN_CHAR_EDITOR_SETUP_BYTES);
     last_frame_seen_ = ui_frame;
-    if (opening) {
+    if (opening) push_barber_opened_locked();
+}
+
+void Core::push_barber_opened_locked() {
+    const bool ours = open_.id && open_.asked;
+    opener_ = ours ? open_.owner : 0;
+    opener_id_ = ours ? open_.id : 0;
+    KilnCharEditorEvent ev{};
+    ev.size = sizeof(ev);
+    ev.kind = KILN_CHAR_EDITOR_EV_OPENED;
+    ev.mode = KILN_CHAR_EDITOR_MODE_BARBER;
+    ev.owner = opener_;
+    ev.tab_id = opener_id_;
+    ev.slot = 0xffffu;
+    std::memcpy(ev.setup, draft_.data(), KILN_CHAR_EDITOR_SETUP_BYTES);
+    push_event_locked(ev);
+    if (ours) end_open_locked(KILN_CHAR_EDITOR_OPEN_SHOWN);
+}
+
+// ---- Opening the barber screen ----
+
+KilnResult Core::request_open(KilnOwner owner, uint64_t* out_id) {
+    if (!owner || !out_id) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lk(mu_);
+    if (std::find(revoked_.begin(), revoked_.end(), owner) != revoked_.end()) return KILN_ERR_REVOKED;
+    const uint64_t id = next_open_id_++;
+    *out_id = id;
+    if (open_.id) {  // answered like every other refusal: by its result event
         KilnCharEditorEvent ev{};
         ev.size = sizeof(ev);
-        ev.kind = KILN_CHAR_EDITOR_EV_OPENED;
-        ev.mode = KILN_CHAR_EDITOR_MODE_BARBER;
-        ev.slot = 0xffffu;
-        std::memcpy(ev.setup, draft_.data(), KILN_CHAR_EDITOR_SETUP_BYTES);
+        ev.kind = KILN_CHAR_EDITOR_EV_OPEN_RESULT;
+        ev.owner = owner;
+        ev.tab_id = id;
+        ev.tab_index = KILN_CHAR_EDITOR_OPEN_BUSY;
         push_event_locked(ev);
+        return KILN_OK;
     }
+    open_ = {};
+    open_.id = id;
+    open_.owner = owner;
+    open_waiting_.store(true, std::memory_order_relaxed);
+    return KILN_OK;
+}
+
+KilnResult Core::cancel_open(KilnOwner owner, uint64_t id) {
+    if (!owner || !id) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lk(mu_);
+    if (open_.id != id || open_.owner != owner || open_.asked) return KILN_ERR_NOT_FOUND;
+    open_ = {};
+    open_waiting_.store(false, std::memory_order_relaxed);
+    return KILN_OK;
+}
+
+void Core::end_open_locked(uint32_t why) {
+    if (!open_.id) return;
+    KilnCharEditorEvent ev{};
+    ev.size = sizeof(ev);
+    ev.kind = KILN_CHAR_EDITOR_EV_OPEN_RESULT;
+    ev.owner = open_.owner;
+    ev.tab_id = open_.id;
+    ev.tab_index = why;
+    open_ = {};
+    open_waiting_.store(false, std::memory_order_relaxed);
+    push_event_locked(ev);
+}
+
+void Core::fail_open(uint32_t why) {
+    std::lock_guard lk(mu_);
+    end_open_locked(why);
+}
+
+bool Core::open_step(const OpenView& v, uint64_t* out_id) {
+    std::lock_guard lk(mu_);
+    if (!open_.id) return false;
+    if (!v.readable) {  // counted by on_ui_frame_tick: never an open without knowing what shows
+        open_.obstacle = KILN_CHAR_EDITOR_OPEN_UNAVAILABLE;
+        return false;
+    }
+    if (!v.in_play) {
+        end_open_locked(KILN_CHAR_EDITOR_OPEN_NOT_IN_WORLD);
+        return false;
+    }
+    if (open_.asked) return false;
+    if (v.hud == 0 || v.hud == v.no_ui) {
+        open_.obstacle = KILN_CHAR_EDITOR_OPEN_HUD_HIDDEN;
+        return false;
+    }
+    // Wait a little: the chat a command was typed in closes in a frame or two, and the last barber screen's close is seen
+    // some frames late (an open before that would not be told from it).
+    if (v.hud != v.in_game || mode_ != KILN_CHAR_EDITOR_MODE_NONE) {
+        open_.obstacle = KILN_CHAR_EDITOR_OPEN_OTHER_SCREEN;
+        return false;
+    }
+    *out_id = open_.id;
+    return true;
+}
+
+void Core::open_asked(uint64_t id) {
+    std::lock_guard lk(mu_);
+    if (open_.id != id) return;
+    open_.asked = true;
+    open_.frames = 0;
+    open_.obstacle = KILN_CHAR_EDITOR_OPEN_NOT_SEEN;
 }
 
 void Core::keep_barber_alive(uint64_t ui_frame) {
@@ -628,13 +727,7 @@ void Core::on_customization_page(uint32_t mode, const uint8_t draft_b[44], std::
         mode_ = KILN_CHAR_EDITOR_MODE_BARBER;
         barber_applied_ = false;
         if (draft_b) std::memcpy(draft_.data(), draft_b, KILN_CHAR_EDITOR_SETUP_BYTES);
-        KilnCharEditorEvent ev{};
-        ev.size = sizeof(ev);
-        ev.kind = KILN_CHAR_EDITOR_EV_OPENED;
-        ev.mode = KILN_CHAR_EDITOR_MODE_BARBER;
-        ev.slot = 0xffffu;
-        std::memcpy(ev.setup, draft_.data(), KILN_CHAR_EDITOR_SETUP_BYTES);
-        push_event_locked(ev);
+        push_barber_opened_locked();
     }
 
     if (draft_b) std::memcpy(draft_.data(), draft_b, KILN_CHAR_EDITOR_SETUP_BYTES);
@@ -669,12 +762,15 @@ void Core::on_customization_page(uint32_t mode, const uint8_t draft_b[44], std::
 
 void Core::on_ui_frame_tick(uint64_t ui_frame) {
     std::lock_guard lk(mu_);
+    if (open_.id && ++open_.frames > KILN_CHAR_EDITOR_OPEN_FRAMES) end_open_locked(open_.obstacle);
     if (mode_ == KILN_CHAR_EDITOR_MODE_BARBER && ui_frame >= last_frame_seen_ + kBarberGoneFrames) {
         KilnCharEditorEvent ev{};
         ev.size = sizeof(ev);
         ev.kind = barber_applied_ ? KILN_CHAR_EDITOR_EV_FINISHED : KILN_CHAR_EDITOR_EV_CANCELLED;
         ev.mode = KILN_CHAR_EDITOR_MODE_BARBER;
         ev.applied = barber_applied_ ? 1u : 0u;
+        ev.owner = opener_;
+        ev.tab_id = opener_id_;
         ev.slot = 0xffffu;
         std::memcpy(ev.setup, draft_.data(), KILN_CHAR_EDITOR_SETUP_BYTES);
         push_event_locked(ev);
@@ -682,6 +778,8 @@ void Core::on_ui_frame_tick(uint64_t ui_frame) {
         clear_editor_previews_locked(false);
         mode_ = KILN_CHAR_EDITOR_MODE_NONE;
         barber_applied_ = false;
+        opener_ = 0;
+        opener_id_ = 0;
         active_tab_ = 0;
         active_mod_tab_id_ = 0;
         active_mod_tab_owner_ = 0;

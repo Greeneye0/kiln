@@ -21,7 +21,7 @@ int main(void) {
     KilnCharEditorEvent ev = {0};
     ev.size = sizeof(ev);
     return (st.size == 184u && state.size == 232u && item.size == 32u && row.size == 88u && tab.size == 72u &&
-            prev.size == 80u && ev.size == 256u && sizeof(KilnCharacterEditorApi) == 88u)
+            prev.size == 80u && ev.size == 256u && sizeof(KilnCharacterEditorApi) == 104u)
                ? 0
                : 1;
 }

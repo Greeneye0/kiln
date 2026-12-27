@@ -8,13 +8,17 @@ Offline (always): verifies fragment parsing, feature qualification builds, const
 With archived client exes (default: /mnt/Dongus/kiln-wave/sfi/out/binaries; never launched, read-only): verifies every
 symbol resolves uniquely at its pinned RVA on clients 27054636..27410447 (and features are off on 26430625), checks
 Capstone instruction boundaries at both mid-hook taps (preview/HairGradientTap and ui/CustomizationTabBarIconTap), and
-verifies byte mutations disable ui.character_editor.native and ui.character_editor.preview.
+verifies byte mutations disable ui.character_editor.native and ui.character_editor.preview. For ui.character_editor.open:
+the barber's dialogue picks the screen Kiln asks for, the HUD menu draws the barber page for that screen only, and Kiln's
+place in the UI frame lies where the UiApp pointer is set.
 """
 import argparse
 import copy
 import hashlib
 import json
 from pathlib import Path
+import re
+import struct
 import sys
 import unittest
 
@@ -36,6 +40,7 @@ NEW_CLIENTS = [27054636, 27063612, 27093864, 27234833, 27410447]
 FEATURES = {
     "ui.character_editor.native": NEW_CLIENTS,
     "ui.character_editor.preview": NEW_CLIENTS,
+    "ui.character_editor.open": NEW_CLIENTS,
 }
 
 PINNED = {
@@ -262,6 +267,42 @@ def exe_cases(build, path):
             self.assertEqual(ins2[0].mnemonic, "mov")
             self.assertEqual(ins2[1].mnemonic, "lea")
             self.assertGreaterEqual(ins2[0].size + ins2[1].size, 5)
+
+        def test_open_is_the_dialogues_way(self):
+            if build not in NEW_CLIENTS:
+                self.skipTest("features off on 26430625")
+            img = self.image.img
+            types = json.loads((ROOT / f"sigdb/types/client/{SHA[build]}.json").read_text())["types"]
+            hud = next(t for t in types if t.get("qualifiedName") == "keen::HudScreenType")
+            names = {v["name"]: v["value"] for v in hud["values"]}
+            self.assertLessEqual({"InGame", "NoUi", "CharacterCustomization"}, set(names))
+            barber = names["CharacterCustomization"]
+            # The dialogue: eax = CharacterCustomization; cmp [partner + workshop], the barber; cmovne eax, NpcCrafting
+            pick = re.compile(rb"\xBA(....)(?:\x41\x89.....)\xB8(....)\x81\xB9....\x12\xE6\x0E\xB8\x0F\x45\xC2", re.S)
+            hits = list(pick.finditer(img))
+            self.assertEqual(len(hits), 1, [hex(h.start()) for h in hits])
+            other, screen = (struct.unpack("<I", g)[0] for g in hits[0].groups())
+            self.assertEqual((screen, other), (barber, names["NpcCrafting"]))
+            # The HUD menu: one call of BarberPage, reached through its screen table for that screen only
+            page = self.symbols["ui/BarberPage"]["rva"]
+            calls = [m.start() for m in re.finditer(rb"\xE8", img)
+                     if m.start() + 5 <= len(img) and m.start() + 5 + struct.unpack_from("<i", img, m.start() + 1)[0] == page]
+            self.assertEqual(len(calls), 1, [hex(c) for c in calls])
+            switch = re.compile(rb"\x8D\x43(.)\x83\xF8(.)\x0F\x87....\x48\x8D\x15....\x48\x98\x0F\xB6\x84\x02(....)"
+                                rb"\x8B\x8C\x82(....)\x48\x03\xCA\xFF\xE1", re.S)
+            sends = []
+            for m in switch.finditer(img, calls[0] - 0x2000, calls[0]):
+                first = -struct.unpack("<b", m[1])[0]
+                cases, jumps = struct.unpack("<I", m[3])[0], struct.unpack("<I", m[4])[0]
+                sends += [first + i for i in range(m[2][0] + 1)
+                          if struct.unpack_from("<I", img, jumps + 4 * img[cases + i])[0] == calls[0]]
+            self.assertEqual(sends, [barber])
+            # UiApp is set at the frame's start and cleared at its end: Kiln's place lies between the two
+            at = {n: self.symbols[f"ui/{n}"]["rva"]
+                  for n in ("ConfirmFramePublish", "ConfirmFrameInsert", "ConfirmFrameClear", "UiApp")}
+            self.assertLess(at["ConfirmFramePublish"], at["ConfirmFrameInsert"])
+            self.assertLess(at["ConfirmFrameInsert"], at["ConfirmFrameClear"])
+            print(f"OPEN client {build}: screen {barber}, page call {calls[0]:#x}, place {at['ConfirmFrameInsert']:#x}", flush=True)
 
         def mutated(self, anchor_rva, size, old, new, feature):
             if build not in NEW_CLIENTS:
