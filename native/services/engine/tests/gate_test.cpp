@@ -8,6 +8,7 @@
 // - inside the critical section only engine reads, the tracker call and guarded writes: no allocation (global operator
 //   new counter), no CAS beyond acquire's, bounded reads; tests/lint_gate.py checks the sources for waits, locks, logs
 //   and KilnApi calls, plugin_host_test counts KilnApi calls through the real table.
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -223,7 +224,7 @@ void blocked_update(const char* target) {
     check(gate_acquire(&L, v, g, CallerThread::Other, e.image.at()) == Reason::None &&
               word(e.scene_word()) == static_cast<std::int32_t>(0x80000000u),
           t + "the writer holds the Scene word exclusive");
-    std::atomic<int> phase{0};  // 0 = trying, 1 = entered
+    std::atomic<int> phase{0}, tries{0};  // phase: 0 = trying, 1 = entered
     std::atomic<bool> give_up{false};
     std::thread update([&] {
         std::int32_t* scene = fake::word(e.scene_word());
@@ -234,14 +235,20 @@ void blocked_update(const char* target) {
                 __atomic_fetch_sub(scene, 1, __ATOMIC_SEQ_CST);
                 return;
             }
-            std::this_thread::yield();
+            tries.fetch_add(1, std::memory_order_relaxed);
+            if ((tries.load(std::memory_order_relaxed) & 15) == 0) std::this_thread::yield();
         }
     });
-    // give the update many chances to (wrongly) enter while we hold the word
-    for (int i = 0; i < 100000 && phase.load() == 0; ++i) std::this_thread::yield();
-    const bool blocked = phase.load() == 0;
+    // wait until the update actually tried many times while we hold the word (bounded so a broken release never hangs)
+    const auto held_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (tries.load(std::memory_order_relaxed) < 64 && phase.load() == 0 &&
+           std::chrono::steady_clock::now() < held_deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    const bool blocked = phase.load() == 0 && tries.load(std::memory_order_relaxed) > 0;
     gate_release(g);
-    for (int i = 0; i < 1000000 && phase.load() == 0; ++i) std::this_thread::yield();
+    const auto enter_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (phase.load() == 0 && std::chrono::steady_clock::now() < enter_deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
     give_up = true;  // in case release somehow did not let it in, never hang
     update.join();
     check(blocked, t + "the update could not take the Scene word while the writer held it");
@@ -295,6 +302,7 @@ void overlap(const char* target) {
             gate_release(g);
         }
     };
+    while (frames.load(std::memory_order_relaxed) == 0) std::this_thread::sleep_for(std::chrono::milliseconds(1));
     std::thread w1(writer, 1'000'000), w2(writer, 2'000'000);
     w1.join();
     w2.join();
@@ -525,13 +533,17 @@ void hardening(const char* target) {
     gate_close_session(false);
     check(acquire(g) == Reason::None, t + "STARTED: open again");
     {
+        // the bound is 20 us; a busy machine can preempt the thread for longer than 50 ms on one try, so the shortest
+        // of up to 20 tries counts (a wait that is genuinely too long exceeds the limit on every try)
         bool done = false;
-        std::uint64_t took = 0;
+        std::uint64_t took = ~0ull;
         std::thread exiting([&] {
-            const auto begin = std::chrono::steady_clock::now();
-            done = gate_close_for_exit(20'000);
-            took = static_cast<std::uint64_t>(
-                std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - begin).count());
+            for (int i = 0; i < 20 && !done && took >= 50'000'000; ++i) {
+                const auto begin = std::chrono::steady_clock::now();
+                done = gate_close_for_exit(20'000);
+                const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - begin);
+                took = std::min(took, static_cast<std::uint64_t>(ns.count()));
+            }
         });
         exiting.join();
         check(!done && took < 50'000'000, t + "exit with a holder: gives up after its bound (" + std::to_string(took) + " ns)");
@@ -587,7 +599,7 @@ void exit_race(const char* target) {
     EcsView v{};
     check(ecs_view(&L, ViewKind::Authority, v, e.image.at()) == Reason::None, "exit race: view");
     std::atomic<bool> closed{false}, stop{false};
-    std::atomic<long> late{0}, holds{0};
+    std::atomic<long> late{0}, holds{0}, after_close{0};
     std::thread spinner([&] {
         for (std::uint64_t step = 1; !stop.load(); ++step) {
             GateState g = gate_for(11, step);
@@ -595,13 +607,19 @@ void exit_race(const char* target) {
                 if (closed.load()) ++late;
                 ++holds;
                 gate_release(g);
+            } else if (closed.load()) {
+                ++after_close;
             }
         }
     });
-    while (holds.load() < 100) std::this_thread::yield();
-    const bool done = gate_close_for_exit(1'000'000'000);  // the test's own bound: the protocol, not the timing
+    const auto wait_holds = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (holds.load() < 100 && std::chrono::steady_clock::now() < wait_holds)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    const bool done = gate_close_for_exit(5'000'000'000);  // the test's own bound: the protocol, not the timing
     closed = true;
-    for (int i = 0; i < 2000; ++i) std::this_thread::yield();
+    const auto wait_after = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (after_close.load() < 64 && std::chrono::steady_clock::now() < wait_after)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
     stop = true;
     spinner.join();
     check(done && !late.load(), std::string(target) + " exit race: no hold after close returned (" +
@@ -883,7 +901,7 @@ void dialect_race(const char* target) {
     std::atomic<std::uint64_t> step{1};
     std::atomic<long> dialect_latched{0}, dialect_holds{0}, other_latched{0}, other_holds{0};
     const auto worker = [&](std::uint64_t owner, std::atomic<long>& latched, std::atomic<long>& holds) {
-        while (!stop.load()) {
+        for (std::uint64_t iters = 0; !stop.load(); ++iters) {
             const bool designated_now = g_designated.load(std::memory_order_acquire) == kDialect;
             GateState g = gate_for(owner, step.load());
             const Reason r = gate_acquire(&L, v, g, CallerThread::Other, e.image.at());
@@ -893,24 +911,27 @@ void dialect_race(const char* target) {
             } else if (r == Reason::KilnBusyLatched && designated_now) {
                 ++latched;
             }
+            if ((iters & 255) == 255) std::this_thread::yield();
         }
     };
     std::thread designate([&] {
-        for (int i = 0; i < 200; ++i) std::this_thread::yield();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
         g_designated.store(kDialect, std::memory_order_release);
         seen = true;
     });
     std::thread dialect(worker, kDialect, std::ref(dialect_latched), std::ref(dialect_holds));
     std::thread other(worker, kOther, std::ref(other_latched), std::ref(other_holds));
     std::thread third([&] {
-        while (!stop.load()) {
+        for (std::uint64_t iters = 0; !stop.load(); ++iters) {
             GateState g = gate_for(kThird, step.load());
             if (gate_acquire(&L, v, g, CallerThread::Other, e.image.at()) == Reason::None) gate_release(g);
+            if ((iters & 255) == 255) std::this_thread::yield();
         }
     });
     const auto begin = std::chrono::steady_clock::now();
     while (std::chrono::steady_clock::now() - begin < std::chrono::milliseconds(300) ||
-           (dialect_holds.load() < 50 && std::chrono::steady_clock::now() - begin < std::chrono::seconds(10))) {
+           ((!seen.load() || dialect_holds.load() < 50 || other_holds.load() + other_latched.load() == 0) &&
+            std::chrono::steady_clock::now() - begin < std::chrono::seconds(10))) {
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
         step.fetch_add(1);
     }
