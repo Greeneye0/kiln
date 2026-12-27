@@ -27473,7 +27473,8 @@
       "callingConvention": "win64",
       "stability": "internal",
       "modes": [
-        "call"
+        "call",
+        "override"
       ],
       "doc": "Sets the world map's built-in visibility filter for one marker type ID (hidden = 1 hides that type, 0 shows it) in markerTypes. Watch out: client-only (sole game caller is ui/GameCommandDispatch on clientMain; the server binary has no callers). Kiln's own way: MapGameMarkers.SetRules and Markers.",
       "params": [
@@ -27491,6 +27492,55 @@
           "name": "hidden",
           "type": "u8",
           "reg": "r8b"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "markers.typeFilterSolo",
+      "displayName": "Marker Type Filter Solo",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "markers/TypeFilterSolo",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call",
+        "after"
+      ],
+      "doc": "Leaves one marker type on in the world map's filter and hides every other type the filter lists: the right click on a type in it. markerTypes is the same object as in markers.typeFilterSet. Watch out: the hidden types are saved with the character, so a call changes what the player finds on the map next time. Kiln's own way: MapGameMarkers.SetRules for the game's markers, MapMarkerKinds for a mod's own.",
+      "params": [
+        {
+          "name": "markerTypes",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "type",
+          "type": "u32",
+          "reg": "edx"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "markers.typeFilterReset",
+      "displayName": "Marker Type Filter Reset",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "markers/TypeFilterReset",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call",
+        "after"
+      ],
+      "doc": "Shows every marker type in the world map's filter again: the right click on the only type that is on. markerTypes is the same object as in markers.typeFilterSet. Watch out: it empties the hidden types that are saved with the character. Kiln's own way: MapGameMarkers.SetRules for the game's markers, MapMarkerKinds for a mod's own.",
+      "params": [
+        {
+          "name": "markerTypes",
+          "type": "opaquePtr",
+          "reg": "rcx"
         }
       ],
       "returns": "void"

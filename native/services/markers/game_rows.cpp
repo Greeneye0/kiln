@@ -119,7 +119,7 @@ bool GameVisibility::from_game(uint8_t byte, uint32_t* value) const {
 
 uint64_t apply_game_rules(uint8_t* data, uint64_t game, uint64_t total, const MapLayout& l, uint32_t tag,
                           const RuleSet& rules, const GameVisibility& visibility, uint64_t* kept,
-                          std::vector<GameRowInfo>* info) {
+                          std::vector<GameRowInfo>* info, MarkerRulePass* marks) {
     const uint32_t size = l.entry_size;
     if (!visibility.valid()) return kGameRowsRefused;
     for (uint64_t i = 0; i < game; ++i) {
@@ -127,6 +127,8 @@ uint64_t apply_game_rules(uint8_t* data, uint64_t game, uint64_t total, const Ma
         if (!visibility.from_game(data[i * size + l.visibility], &value)) return kGameRowsRefused;
     }
     if (info) info->clear();
+    if (marks && !marks->active()) marks = nullptr;
+    if (marks) marks->begin(static_cast<size_t>(game));
     uint64_t out = 0;
     for (uint64_t i = 0; i < game; ++i) {
         uint8_t* e = data + i * size;
@@ -158,11 +160,25 @@ uint64_t apply_game_rules(uint8_t* data, uint64_t game, uint64_t total, const Ma
             row.shown_type = r->value;
             row.flags |= KILN_MARKER_GAME_ROW_RETYPED;
         }
+        const MarkerLook* look =
+            keep && marks ? marks->decide(static_cast<size_t>(i), MarkerFacts{row.entity, type, loca, vis, row.x, row.y, row.z}) : nullptr;
+        if (look && (look->look & KILN_MARKER_LOOK_HIDE)) {
+            keep = false;
+        } else if (look) {
+            if (look->title && l.has_label()) {
+                const uint64_t len = look->title->title_len;
+                std::memcpy(e + l.label, &look->title->title, 8);
+                std::memcpy(e + l.label + 8, &len, 8);
+                std::memcpy(e + l.label_hash, &look->title->title_hash, 8);
+            }
+            if (look->color && l.has_color()) e[l.color] = look->color->scheme;
+        }
         if (!keep) {
             row.flags = KILN_MARKER_GAME_ROW_REMOVED;
             row.shown_type = 0;
         } else {
             if (out != i) std::memmove(data + out * size, e, size);
+            if (look) marks->place(static_cast<size_t>(out), static_cast<size_t>(i));
             ++out;
         }
         if (info) info->push_back(row);
@@ -174,7 +190,8 @@ uint64_t apply_game_rules(uint8_t* data, uint64_t game, uint64_t total, const Ma
 }
 
 uint64_t GameRowPass::apply(uint8_t* data, uint64_t game, uint64_t total, const MapLayout& l, uint32_t tag,
-                            const RuleSet& rules, const GameVisibility& visibility, uint64_t* kept, bool* changed) {
+                            const RuleSet& rules, const GameVisibility& visibility, uint64_t* kept, bool* changed,
+                            MarkerRulePass* marks) {
     *changed = false;
     if (game > total || total > l.capacity || !l.entry_size) return kGameRowsRefused;
     const size_t bytes = static_cast<size_t>(game) * l.entry_size;
@@ -190,7 +207,7 @@ uint64_t GameRowPass::apply(uint8_t* data, uint64_t game, uint64_t total, const 
     std::vector<uint8_t> work = source;
     if (tail) work.insert(work.end(), data + bytes, data + bytes + static_cast<size_t>(tail) * l.entry_size);
     std::vector<GameRowInfo> info;
-    const uint64_t count = apply_game_rules(work.data(), original, original + tail, l, tag, rules, visibility, kept, &info);
+    const uint64_t count = apply_game_rules(work.data(), original, original + tail, l, tag, rules, visibility, kept, &info, marks);
     if (count == kGameRowsRefused) return count; // neither the game nor the remembered source changes on a refusal
     std::vector<Look> looks;
     for (uint64_t i = 0; i < *kept; ++i) {
@@ -199,6 +216,8 @@ uint64_t GameRowPass::apply(uint8_t* data, uint64_t game, uint64_t total, const 
         std::memcpy(&look.type, e + l.type, sizeof look.type);
         look.visibility = e[l.visibility];
         if (tag + sizeof look.loca <= l.entry_size) std::memcpy(&look.loca, e + tag, sizeof look.loca);
+        if (marks && marks->active() && i < marks->slots().size())
+            if (const MarkerLook* m = marks->slots()[i]; m && m->title) look.title = m->title->title_hash;
         looks.push_back(look);
     }
     *changed = looks != looks_;
