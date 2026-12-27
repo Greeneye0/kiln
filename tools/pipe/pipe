@@ -156,6 +156,7 @@ def arguments(argv):
     c.add_argument("target")
     c.add_argument("--post", required=True, metavar="DIR")
     c.add_argument("--kinds", default="", help="only these kinds, with commas (default: all but effect)")
+    c.add_argument("--no-timing", action="store_true", help="no step that measures time: this machine has other work too")
     c.add_argument("--cores", type=int)
     c.add_argument("--ram-gb", type=float)
     c.add_argument("--has", action="append", default=[], metavar="TAG")
@@ -685,7 +686,7 @@ def cmd_work(a):
             signal.signal(s, lambda *_: engine.halt_now())
         say(f"{machine.name} helps with {a.target} @{l.tree.commit[:7]}: {machine.cores} cores, {machine.ram_gb:g} GB")
         try:
-            why = work.Worker(engine, line, shared, steps, kinds, say).go()
+            why = work.Worker(engine, line, shared, steps, kinds, say, not a.no_timing).go()
         finally:
             shared.close()
             execute.make_away(run.path)

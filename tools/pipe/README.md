@@ -207,7 +207,8 @@ records the limits in `cores` and `ram_gb` and the reservations in `held`.
 the engine adds the shards up there. Every shard's script finds out all units (classes, files, specs) of the project and runs its
 own: `tools/pipe/shards.py {shard} "$PIPE_DEP/.times.json" <units` prints them (Python: `shards.pick`; both need `formats.py` beside it).
 `.times.json` holds the last known seconds of each unit, from the last green `ENTRY/NAME` in the store of the machine with the engine; the times are in
-the shard's key, and go along when a helper takes the shard. A step with `class = "timing"` goes to a helper that has nothing else to do, and is alone there.
+the shard's key, and go along when a helper takes the shard. A step with `class = "timing"` goes to a helper that has nothing else to do, and is alone there. It never goes to one that was
+started with `--no-timing`, because its machine has other work too.
 A helper gets what has no room on the run's own machine; only a `lab` goes to one first, away from the compilers.
 A shard reports `"tests":{"run":9,"skipped":0,"units":{"A":[3,1.2]},"whole":{"A":3,"B":6}}`: what it ran (cases, seconds) and all cases there are.
 `ENTRY/NAME` is `BROKEN` when a unit ran in no shard or in two, ran fewer cases than there are, or when two shards see another whole.
