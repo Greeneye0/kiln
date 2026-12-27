@@ -155,4 +155,28 @@ public sealed class CreatureDespawnOnUnloadTests
         Assert.Equal(1, Destroys(kiln, first));
         Assert.Equal(1, Destroys(kiln, second));
     }
+
+    private sealed class MissingIdentity : IEntitySerialSource
+    {
+        public bool TryGetSerial(EntityId entity, out ulong serial) => throw new KilnUnavailableException("identity.entities");
+    }
+
+    [Fact]
+    public void An_unstamped_spawn_still_despawns_when_identity_is_unavailable()
+    {
+        using var kiln = Start();
+        var mod = kiln.Load<CreatureSpawnCommandTests.EmptyTestMod>(new ModManifest("despawn-no-identity"));
+        kiln.Step();
+        var previous = IdentitySources.Entities;
+        try
+        {
+            IdentitySources.Entities = new MissingIdentity();
+            var id = Spawned(kiln.As(mod, () => Creatures.Spawn("Animal_Wolf_T1", At)));
+            kiln.Unload(mod, checkCollected: false);
+            kiln.Step();
+            Assert.Equal(1, Destroys(kiln, id));
+            Assert.Empty(kiln.Spawned.All);
+        }
+        finally { IdentitySources.Entities = previous; }
+    }
 }

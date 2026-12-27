@@ -330,7 +330,12 @@ public static class CreatureVariants
         Persisting.Remove(mod);
         if (Despawn.Remove(mod, out var list))
             foreach (var e in list)
-                try { Spawn.DestroyIfAlive(e); } catch { /* not on the tick thread or already gone */ }
+                try
+                {
+                    if (e.HasSerial) Spawn.DestroyIfAlive(e);
+                    else Spawn.Destroy(e.Id); // without identity keep the original DespawnOnUnload behavior
+                }
+                catch { /* not on the tick thread or already gone */ }
     }
 
     // A DespawnOnUnload spawn has landed (tick thread, as the unload). A mod that only spawns calls nothing else that
@@ -397,7 +402,7 @@ public static class CreatureVariants
         if (v.EnableFeatures != 0) Try("features on", () => c.Features.Enable(v.EnableFeatures));
         if (v.DisableFeatures != 0) Try("features off", () => c.Features.Disable(v.DisableFeatures));
         foreach (var (path, val) in v.Ai) Try($"ai {path}", () => c.Ai.Set(path, val));
-        if (Applied.Count >= DespawnPruneAt && (Applied.Count & (Applied.Count - 1)) == 0)
+        if (Applied.Count >= DespawnPruneAt && (Applied.Count & (Applied.Count - 1)) == 0 && !Applied.ContainsKey(entity))
             foreach (var gone in Applied.Where(kv => !Alive(kv.Value.Creature)).Select(kv => kv.Key).ToList()) Applied.Remove(gone);
         Applied[entity] = (RefOf(entity), v.Id);
         CreatureModelLayers.SetVariant(entity, v.Id);
