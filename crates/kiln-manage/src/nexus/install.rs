@@ -124,9 +124,8 @@ pub fn download(catalog: &Catalog, url: &str, dir: &Path, fallback: &str, progre
     if s.length.is_some_and(|n| n > super::MAX_DOWNLOAD) {
         return Err(crate::quick::limit_error("nexusDownload", "The file is over Kiln's 4 GiB download limit."));
     }
-    let space = crate::quick::space_for(dir);
     if let Some(len) = s.length {
-        crate::quick::check_space(space, len, 1)?;
+        crate::quick::check_free_space(dir, len)?;
     }
     std::fs::create_dir_all(dir).map_err(crate::util::io_at(dir, "creating"))?;
     // A separate directory per attempt keeps simultaneous installs from truncating or replacing each other's files.
@@ -148,7 +147,6 @@ pub fn download(catalog: &Catalog, url: &str, dir: &Path, fallback: &str, progre
         let mut h = sha2::Sha256::new();
         let mut buf = vec![0u8; 256 * 1024];
         let mut got = 0u64;
-        let mut checked = 0u64;
         let mut head = [0u8; 8];
         let mut last = std::time::Instant::now();
         loop {
@@ -166,10 +164,6 @@ pub fn download(catalog: &Catalog, url: &str, dir: &Path, fallback: &str, progre
             got += n as u64;
             if got > super::MAX_DOWNLOAD {
                 return Err(crate::quick::limit_error("nexusDownload", "The file is over Kiln's 4 GiB download limit."));
-            }
-            if s.length.is_none() && (checked == 0 || got.saturating_sub(checked) >= 16 << 20) {
-                crate::quick::check_space(space, got, 1)?;
-                checked = got;
             }
             h.update(&buf[..n]);
             f.write_all(&buf[..n])?;
@@ -483,6 +477,23 @@ mod tests {
         fn open(&self, _: &str, _: &[(String, String)]) -> Result<HttpStream> {
             Ok(HttpStream { status: 200, length: Some(self.0.len() as u64), reader: Box::new(std::io::Cursor::new(self.0.clone())) })
         }
+    }
+
+    #[test]
+    fn space_check_does_not_guess_an_unknown_download_length() {
+        struct Chunked;
+        impl Transport for Chunked {
+            fn send(&self, _: &HttpRequest) -> Result<HttpResponse> { unreachable!() }
+            fn open(&self, _: &str, _: &[(String, String)]) -> Result<HttpStream> {
+                Ok(HttpStream { status: 200, length: None, reader: Box::new(std::io::Cursor::new(b"MZ-test-bytes")) })
+            }
+        }
+        let dir = temp();
+        let catalog = Catalog::new(dir.path().to_owned(), Client::new(Arc::new(Chunked), None, AppId::kiln_launcher("test")));
+        let file = crate::quick::with_free_space_for_tests(Some(0), || {
+            download(&catalog, "https://cdn.test/same.dll", dir.path(), "same.dll", &mut crate::task::NoProgress)
+        }).unwrap();
+        assert_eq!(std::fs::read(file.0).unwrap(), b"MZ-test-bytes");
     }
 
     struct WrongPage;

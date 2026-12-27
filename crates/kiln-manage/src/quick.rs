@@ -60,22 +60,22 @@ pub(crate) fn with_free_space_for_tests<R>(free: Option<u64>, f: impl FnOnce() -
     f()
 }
 
-pub(crate) fn space_for(dest: &Path) -> Option<crate::data_folder::Space> {
+fn space_for(dest: &Path) -> Option<crate::data_folder::Space> {
+    if !dest.is_dir() { return None; }
     #[cfg(test)]
     if let Some(free) = TEST_FREE_SPACE.with(|c| c.get()) {
         return free.map(|free| crate::data_folder::Space { free, unit: 4096 });
     }
-    dest.ancestors().find(|p| p.is_dir()).and_then(crate::data_folder::space_at)
+    crate::data_folder::space_at(dest)
 }
 
-/// Refuses an import, unpack, copy or download when `space` has less free room than `bytes` in `files` files plus
-/// the data-folder margin (256 MiB + 5 %). Unknown free space refuses nothing.
-pub(crate) fn check_space(space: Option<crate::data_folder::Space>, bytes: u64, files: u64) -> Result<()> {
-    if bytes == 0 {
-        return Ok(());
-    }
-    let Some(s) = space else { return Ok(()) };
-    let need = crate::data_folder::needed_bytes(bytes, files, s.unit);
+/// Charge only for this write, rounded to an allocation unit. A missing directory, unknown size or
+/// unreadable volume is no basis for a refusal. A rename or hard link needs no check.
+pub(crate) fn check_free_space(dest: &Path, bytes: u64) -> Result<()> {
+    if bytes == 0 { return Ok(()); }
+    let Some(s) = space_for(dest) else { return Ok(()) };
+    let unit = s.unit.max(1);
+    let need = bytes.div_ceil(unit).saturating_mul(unit);
     if s.free < need {
         return Err(Error::new(
             ErrorCode::Refused,
@@ -87,10 +87,6 @@ pub(crate) fn check_space(space: Option<crate::data_folder::Space>, bytes: u64, 
         ).with_detail(serde_json::json!({ "neededBytes": need, "freeBytes": s.free })));
     }
     Ok(())
-}
-
-pub(crate) fn check_free_space(dest: &Path, bytes: u64, files: u64) -> Result<()> {
-    check_space(space_for(dest), bytes, files)
 }
 
 pub(crate) fn is_disk_space_error(e: &Error) -> bool {
@@ -115,20 +111,25 @@ pub fn validate_import_path(path: &Path) -> Result<()> {
 /// Only the package being installed uses archive integrity bounds. Files inside an ordinary mod folder are its
 /// opaque assets, even when they use the same extension. A prepared Library entry identifies its exact payload.
 pub(crate) fn validate_tree(path: &Path, package: Option<&Path>) -> Result<()> {
-    validate_tree_inner(path, package, true).map(|_| ())
+    validate_tree_inner(path, package, true, None)
 }
 
 /// Validates links, depth, entry counts, UTF-8 paths and declared archive headers without inflating zip entries to a
 /// sink or re-validating a bare `.kiln` payload. Used before paths that immediately unpack or validate the payload
-/// themselves, avoiding redundant multi-gigabyte passes. Returns `(total_bytes, file_count)` for non-archive trees.
-pub(crate) fn validate_tree_headers(path: &Path, package: Option<&Path>) -> Result<(u64, u64)> {
-    validate_tree_inner(path, package, false)
+/// themselves.
+pub(crate) fn validate_tree_headers(path: &Path, package: Option<&Path>) -> Result<()> {
+    validate_tree_inner(path, package, false, None)
 }
 
-fn validate_tree_inner(path: &Path, package: Option<&Path>, verify_payload: bool) -> Result<(u64, u64)> {
-    let mut pending = vec![(path.to_path_buf(), 0)];
-    let (mut entries, mut bytes, mut files) = (0, 0u64, 0u64);
-    while let Some((p, depth)) = pending.pop() {
+/// Validate all entries, but charge only for files the copy includes.
+pub(crate) fn check_tree_copy(from: &Path, to: &Path, skip: Option<&Path>) -> Result<()> {
+    validate_tree_inner(from, None, false, Some((to, skip)))
+}
+
+fn validate_tree_inner(path: &Path, package: Option<&Path>, verify_payload: bool, copy: Option<(&Path, Option<&Path>)>) -> Result<()> {
+    let mut pending = vec![(path.to_path_buf(), 0, false)];
+    let (mut entries, mut bytes, mut copied) = (0, 0u64, 0u64);
+    while let Some((p, depth, omitted)) = pending.pop() {
         entries += 1;
         if entries > MAX_IMPORT_ENTRIES || depth > MAX_IMPORT_DEPTH {
             return Err(Error::new(ErrorCode::Refused, "Too many files or folders in this mod (limit: 10000 entries, 32 levels)."));
@@ -143,7 +144,9 @@ fn validate_tree_inner(path: &Path, package: Option<&Path>, verify_payload: bool
         if m.is_dir() {
             for e in std::fs::read_dir(&p).map_err(crate::util::io_at(&p, "reading"))? {
                 let e = e?;
-                pending.push((e.path(), depth + 1));
+                let child = e.path();
+                let omit = omitted || copy.is_some_and(|(_, skip)| skip == Some(child.as_path()) || e.file_name().to_string_lossy().starts_with('.'));
+                pending.push((child, depth + 1, omit));
                 if pending.len() + entries > MAX_IMPORT_ENTRIES {
                     return Err(Error::new(ErrorCode::Refused, "Too many files in this mod (limit: 10000 entries)."));
                 }
@@ -152,13 +155,12 @@ fn validate_tree_inner(path: &Path, package: Option<&Path>, verify_payload: bool
             if verify_payload {
                 crate::mod_package::validate(&p)?;
             }
-            files += 1;
         } else {
             if is_loose_dll(&p) && m.len() > MAX_IMPORT_DLL {
                 return Err(limit_error("dll", "Loose DLL or ASI file is too large (limit: 512 MiB)."));
             }
             bytes = bytes.saturating_add(m.len());
-            files += 1;
+            if !omitted { copied = copied.saturating_add(m.len()); }
             if m.len() > MAX_IMPORT_FILE || bytes > MAX_IMPORT_BYTES {
                 return Err(limit_error("modSize", "Mod is too large (limit: under 4 GiB per file, 4 GiB total)."));
             }
@@ -172,7 +174,8 @@ fn validate_tree_inner(path: &Path, package: Option<&Path>, verify_payload: bool
     if path.is_file() && path.extension().is_some_and(|s| s.eq_ignore_ascii_case("7z")) {
         crate::archive::validate_sevenz(path)?;
     }
-    Ok((bytes, files))
+    if let Some((to, _)) = copy { check_free_space(to, copied)?; }
+    Ok(())
 }
 
 #[cfg(feature = "zip")]
@@ -1604,18 +1607,28 @@ mod refresh_retry_tests {
     }
 
     #[test]
+    fn space_check_requires_an_existing_destination_and_a_known_size() {
+        let t = library::TempDir::new(&std::env::temp_dir(), "km-space").unwrap();
+        with_free_space_for_tests(Some(0), || {
+            check_free_space(&t.path().join("absent"), 512 << 20).unwrap();
+            check_free_space(t.path(), 0).unwrap();
+        });
+        with_free_space_for_tests(Some(1 << 20), || check_free_space(t.path(), 4096)).unwrap();
+    }
+
+    #[test]
     fn check_free_space_refuses_with_plain_words_and_structured_bytes() {
         let (root, _dirs, _g) = setup("space");
         let e = with_free_space_for_tests(Some(100 * 1024 * 1024), || {
-            check_free_space(&root, 500 * 1024 * 1024, 1)
+            check_free_space(&root, 500 * 1024 * 1024)
         }).unwrap_err();
         assert_eq!(e.code, ErrorCode::Refused);
         assert!(is_disk_space_error(&e));
         assert!(e.message.contains("Not enough free disk space"), "{}", e.message);
         let d = e.detail.as_ref().unwrap();
-        assert!(d["neededBytes"].as_u64().unwrap() > 500 * 1024 * 1024);
+        assert_eq!(d["neededBytes"].as_u64().unwrap(), 500 * 1024 * 1024);
         assert_eq!(d["freeBytes"].as_u64().unwrap(), 100 * 1024 * 1024);
-        with_free_space_for_tests(None, || check_free_space(&root, 500 * 1024 * 1024, 1)).unwrap();
+        with_free_space_for_tests(None, || check_free_space(&root, 500 * 1024 * 1024)).unwrap();
         let _ = std::fs::remove_dir_all(&root);
     }
 }

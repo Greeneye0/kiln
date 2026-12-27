@@ -124,7 +124,7 @@ pub(crate) fn package_snapshot(source: &Path, dest: &Path) -> Result<(Pin, KilnM
     let metadata = input.metadata()?;
     if !metadata.is_file() || metadata.len() > MAX_PACKAGE { return Err(bad("expected a package under 4 GiB")); }
     if let Some(parent) = dest.parent() {
-        crate::quick::check_free_space(parent, metadata.len(), 1)?;
+        crate::quick::check_free_space(parent, metadata.len())?;
     }
     let mut output = std::fs::File::create_new(dest)?;
     let size = std::io::copy(&mut input.take(MAX_PACKAGE + 1), &mut output)?;

@@ -483,9 +483,6 @@ struct Sink<'p> {
     hash: sha2::Sha256,
     n: u64,
     shown: u64,
-    checked: u64,
-    space: Option<crate::data_folder::Space>,
-    space_err: Option<Error>,
     host: String,
     progress: &'p mut dyn Progress,
 }
@@ -495,17 +492,9 @@ impl Write for Sink<'_> {
         if self.progress.canceled() {
             return Err(std::io::Error::other("canceled"));
         }
-        let next = self.n.saturating_add(b.len() as u64);
-        if self.checked == 0 || next.saturating_sub(self.checked) >= 16 << 20 {
-            if let Err(e) = crate::quick::check_space(self.space, next, 1) {
-                self.space_err = Some(e);
-                return Err(std::io::Error::other("disk space"));
-            }
-            self.checked = next;
-        }
         self.file.write_all(b)?;
         self.hash.update(b);
-        self.n = next;
+        self.n += b.len() as u64;
         if self.n - self.shown >= 1 << 20 {
             self.shown = self.n;
             self.progress.report(None, &format!("Downloading from {}: {:.1} MB", self.host, self.n as f64 / 1_048_576.0));
@@ -545,18 +534,14 @@ fn download_into(dirs: &DataDirs, dir: &Path, id: &str, link: &ModLink, sites: &
     let mut hops = vec![url.host.clone()];
     progress.report(None, &format!("Downloading from {}", url.host));
     let (size, sha256) = loop {
-        let space = crate::quick::space_for(dir);
         let client = Client::new(Policy::new(&format!("the mod's site {}", url.host)).plain_host(&url.host), transport, agent);
         let req = Request::get(url.wire()).header("Accept-Encoding", "identity").max_response(MAX_PACKAGE_BYTES).return_redirect();
         let file = std::fs::File::create(&part).map_err(crate::util::io_at(&part, "writing"))?;
-        let mut sink = Sink { file, hash: sha2::Sha256::new(), n: 0, shown: 0, checked: 0, space, space_err: None, host: url.host.clone(), progress: &mut *progress };
+        let mut sink = Sink { file, hash: sha2::Sha256::new(), n: 0, shown: 0, host: url.host.clone(), progress: &mut *progress };
         let resp = client.download(req, &mut sink);
-        let Sink { file, hash, n, space_err, .. } = sink;
+        let Sink { file, hash, n, .. } = sink;
         if progress.canceled() {
             return Err(Error::new(ErrorCode::Canceled, "Canceled. Nothing was installed."));
-        }
-        if let Some(e) = space_err {
-            return Err(e);
         }
         let resp = resp.map_err(|e| match e.code {
             ErrorCode::Network | ErrorCode::Timeout => Error::new(e.code, format!("Kiln could not download the mod from {}. Check your connection and try again.", url.host)),

@@ -657,7 +657,7 @@ fn archive_authors(dirs: &DataDirs, path: &Path, kind: ModKind, id: &str, cap: u
         return None;
     }
     let dir = root(dirs);
-    crate::quick::check_free_space(&dir, size, 1).ok()?;
+    crate::quick::check_free_space(&dir, size).ok()?;
     let tmp = crate::library::TempDir::new(&dir, "mod-update-package").ok()?;
     let package = tmp.path().join(&name);
     let mut out = std::fs::File::create_new(&package).ok()?;

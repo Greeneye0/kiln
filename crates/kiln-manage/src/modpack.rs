@@ -832,9 +832,8 @@ pub fn download(url: &str, sha256: &str, dest: &Path, allow_http: bool, progress
     if total.is_some_and(|n| n > MAX_DOWNLOAD) {
         return Err(err(ErrorCode::Refused, format!("the modpack is {} bytes, over the 4 GiB limit", total.unwrap_or(0))));
     }
-    let space = dest.parent().and_then(crate::quick::space_for);
-    if let Some(len) = total {
-        crate::quick::check_space(space, len, 1)?;
+    if let (Some(dir), Some(len)) = (dest.parent(), total) {
+        crate::quick::check_free_space(dir, len)?;
     }
     let part = crate::util::with_suffix(dest, ".part");
     if let Some(d) = dest.parent() {
@@ -846,7 +845,6 @@ pub fn download(url: &str, sha256: &str, dest: &Path, allow_http: bool, progress
         let mut h = sha2::Sha256::new();
         let mut buf = vec![0u8; 256 * 1024];
         let mut got = 0u64;
-        let mut checked = 0u64;
         let mut last = std::time::Instant::now();
         loop {
             if progress.canceled() {
@@ -859,10 +857,6 @@ pub fn download(url: &str, sha256: &str, dest: &Path, allow_http: bool, progress
             got += n as u64;
             if got > MAX_DOWNLOAD {
                 return Err(err(ErrorCode::Refused, "the modpack is over the 4 GiB limit"));
-            }
-            if total.is_none() && (checked == 0 || got.saturating_sub(checked) >= 16 << 20) {
-                crate::quick::check_space(space, got, 1)?;
-                checked = got;
             }
             h.update(&buf[..n]);
             f.write_all(&buf[..n])?;

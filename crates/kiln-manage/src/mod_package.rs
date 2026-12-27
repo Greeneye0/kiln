@@ -25,7 +25,7 @@ pub(crate) fn place(src: &Path, rec: &crate::library::ImportRecord, dst: &Path) 
     if dst.is_file() && crate::hash::sha256_file(dst)?.0 == hash { return Ok((hash, false)); }
     let src_pkg = src.join(name);
     let size = std::fs::metadata(&src_pkg)?.len();
-    crate::quick::check_free_space(dst.parent().unwrap(), size, 1)?;
+    crate::quick::check_free_space(dst.parent().unwrap(), size)?;
     let tmp = crate::library::TempDir::new(dst.parent().unwrap(), "kiln-place")?;
     let staged = tmp.path().join("payload");
     std::io::copy(&mut std::fs::File::open(&src_pkg)?, &mut std::fs::File::create_new(&staged)?)?;
@@ -306,6 +306,11 @@ fn inspect_archive(path: &Path, mode: InspectMode<'_>, workers: usize, stop: &dy
             crc32: entry.crc32(), flags: entry.flags().as_u16(), compression: entry.compression(),
             header_start: entry.header_start(), central_header_start: entry.central_header_start(),
         });
+    }
+
+    // The first cook writes directly from this pass. A warm unpack checks its own output separately.
+    if let Some(root) = stage && first_meta_err.is_none() {
+        crate::quick::check_free_space(root, total)?;
     }
 
     // Phase 2: per-entry `by_index`, inflate/CRC/size/hash, local header & directory end (+ optional whole-file SHA-256).
@@ -949,7 +954,7 @@ pub(crate) fn first_cook(
         let Some(stage) = &stage else { return Ok(None) };
         let mut checked = match inspect_archive(path, InspectMode::Stage(stage.path()), fast_read::play_workers(), &|| false) {
             Ok(checked) => checked,
-            Err(e) if e.code == ErrorCode::HashMismatch => return Err(e),
+            Err(e) if e.code == ErrorCode::HashMismatch || crate::quick::is_disk_space_error(&e) => return Err(e),
             Err(_) => return Ok(None), // retry without staging to preserve the normal error order
         };
         let Some(stamp) = checked.stamp.take() else { return Ok(None) };
@@ -1153,7 +1158,7 @@ impl Content {
             total_bytes = total_bytes.saturating_add(declared);
             file_jobs.push((i, name, path, declared, sha.as_str(), *expected_size));
         }
-        crate::quick::check_free_space(parent, total_bytes, file_jobs.len() as u64)?;
+        crate::quick::check_free_space(parent, total_bytes)?;
         fast_read::run_indexed_with(
             file_jobs.len(),
             total_bytes,
@@ -1208,7 +1213,7 @@ impl Content {
 #[cfg(feature = "zip")]
 pub fn stage(path: &Path, parent: &Path) -> Result<crate::library::TempDir> {
     let size = std::fs::metadata(path)?.len();
-    crate::quick::check_free_space(parent, size, 4)?;
+    crate::quick::check_free_space(parent, size)?;
     let tmp = crate::library::TempDir::new(parent, "kiln-mod-package")?;
     let snapshot = tmp.path().join(".package");
     std::io::copy(&mut std::fs::File::open(path)?, &mut std::fs::File::create_new(&snapshot)?)?;
@@ -1572,6 +1577,9 @@ mod reader_tests {
         assert!(first_cook(&at, &data, &|| Ok(())).unwrap().is_none());
 
         pack(&at, &[manifest, ("Mod.dll", b"code")]);
+        let error = crate::quick::with_free_space_for_tests(Some(0), || first_cook(&at, &data, &|| Ok(()))).unwrap_err();
+        assert!(crate::quick::is_disk_space_error(&error));
+        assert!(!data.exists());
         let second = std::cell::Cell::new(false);
         let result = first_cook(&at, &data, &|| {
             if second.replace(true) {

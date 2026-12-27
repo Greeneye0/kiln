@@ -153,7 +153,7 @@ may ship while approval is pending. Mock-provider tests demonstrate local flow b
    - From the catalog: the file shown in the details as "Add takes this". That is the Kiln file, else the primary
      file, else the newest main file.
    - From an nxm link: the file the link names.
-2. **The download:** download links (4 hours), then the first link that works (https, at most 4 GiB, after checking free disk space) into
+2. **The download:** download links (4 hours), then the first link that works (https, at most 4 GiB, checking free space when the download size and destination volume are known) into
    an exclusive random folder under `<data>/nexus/downloads/<mod>-<file>/`. The returned file must belong to the
    requested mod page; IDs are validated before constructing local paths.
 3. **The check:**

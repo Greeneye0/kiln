@@ -2325,7 +2325,7 @@ fn detect_with_game(path: &Path, game: Option<(&Path, Option<&crate::install::In
             name: Some(m.name), reason: "a packaged Kiln mod".into(), items: vec![], asi_omit: vec![], engine: None, inventory: None });
     }
     if is_archive(path) {
-        let tmp = unpack_for(path, scratch, 1)?;
+        let tmp = unpack_to_temp(path, scratch)?;
         let mut d = detect_folder_at(tmp.path(), 0, archive_name(path).as_deref(), game);
         relabel(&mut d, tmp.path(), path);
         return Ok(d);
@@ -2409,26 +2409,22 @@ pub(crate) fn is_unpack_folder_name(name: &str) -> bool {
 }
 
 /// Unpacks a package (a zip; a 7z; a rar through a tool the PC already has: [`crate::archive`]) into a temp folder
-/// below `parent`: zip-slip guarded, links refused, the import limits kept, free disk space checked before writing.
+/// below `parent`: zip-slip guarded, links refused, free space checked for known sizes.
 pub fn unpack_to_temp(zip: &Path, parent: &Path) -> Result<TempDir> {
-    unpack_for(zip, parent, 1)
-}
-
-fn unpack_for(zip: &Path, parent: &Path, copies: u64) -> Result<TempDir> {
     // Shared by direct Library callers, detection and modpack installation, which do not necessarily go through
-    // quick::add. Check headers and links before creating output; each unpacker enforces actual bytes and free space.
+    // quick::add. Check headers and links before creating output; each unpacker enforces actual byte limits.
     crate::quick::validate_tree_headers(zip, None)?;
     let tmp = TempDir::new(parent, UNPACK_TAG)?;
     match archive_kind(zip) {
-        Some(ArchiveKind::SevenZ) => crate::archive::unpack_sevenz(zip, tmp.path(), copies)?,
-        Some(ArchiveKind::Rar) => crate::archive::unpack_rar(zip, tmp.path(), parent, copies)?,
-        _ => unpack(zip, tmp.path(), copies)?,
+        Some(ArchiveKind::SevenZ) => crate::archive::unpack_sevenz(zip, tmp.path())?,
+        Some(ArchiveKind::Rar) => crate::archive::unpack_rar(zip, tmp.path(), parent)?,
+        _ => unpack(zip, tmp.path())?,
     }
     Ok(tmp)
 }
 
 #[cfg(feature = "zip")]
-fn unpack(zip: &Path, dest: &Path, copies: u64) -> Result<()> {
+fn unpack(zip: &Path, dest: &Path) -> Result<()> {
     let f = std::fs::File::open(zip).map_err(io(zip, "opening"))?;
     let mut a = zip::ZipArchive::new(f).map_err(|e| Error::new(ErrorCode::Parse, format!("{}: {e}", zip.display())))?;
     if a.has_duplicate_names() || a.has_overlapping_entries().map_err(|e| Error::invalid(e.to_string()))? {
@@ -2439,7 +2435,7 @@ fn unpack(zip: &Path, dest: &Path, copies: u64) -> Result<()> {
     }
     // Pre-pass over the central directory to check limits and free disk space before creating any file on disk.
     let mut names = std::collections::HashSet::with_capacity(a.len());
-    let (mut declared_bytes, mut files) = (0u64, 0u64);
+    let mut declared_bytes = 0u64;
     for i in 0..a.len() {
         let e = a.by_index_data(i).map_err(|e| Error::new(ErrorCode::Parse, format!("{}: {e}", zip.display())))?;
         let name = e.name().map_err(|e| Error::new(ErrorCode::Parse, format!("{}: {e}", zip.display())))?.replace('\\', "/");
@@ -2462,10 +2458,9 @@ fn unpack(zip: &Path, dest: &Path, copies: u64) -> Result<()> {
                 return Err(crate::quick::limit_error("zipSize", "Expanded zip is too large (limit: under 4 GiB per file, 4 GiB total)."));
             }
             declared_bytes += e.size();
-            files += 1;
         }
     }
-    crate::quick::check_free_space(dest, declared_bytes.saturating_mul(copies), files.saturating_mul(copies))?;
+    crate::quick::check_free_space(dest, declared_bytes)?;
     let mut total = 0u64;
     for i in 0..a.len() {
         let mut e = a.by_index(i).map_err(|e| Error::new(ErrorCode::Parse, format!("{}: {e}", zip.display())))?;
@@ -2489,14 +2484,13 @@ fn unpack(zip: &Path, dest: &Path, copies: u64) -> Result<()> {
 }
 
 #[cfg(not(feature = "zip"))]
-fn unpack(zip: &Path, _dest: &Path, _copies: u64) -> Result<()> {
+fn unpack(zip: &Path, _dest: &Path) -> Result<()> {
     Err(Error::new(ErrorCode::Unsupported, format!("{}: kiln-manage was built without the zip feature", zip.display())))
 }
 
 /// Copies a mod folder without its dot entries (not part of its kdh1); symlinks are refused.
 pub(crate) fn copy_mod_tree(from: &Path, to: &Path) -> Result<u64> {
-    let (bytes, files) = crate::quick::validate_tree_headers(from, None)?;
-    crate::quick::check_free_space(to, bytes, files)?;
+    crate::quick::check_tree_copy(from, to, None)?;
     copy_mod_tree_inner(from, to, None, &mut false)
 }
 
@@ -2505,9 +2499,8 @@ pub(crate) fn copy_mod_tree(from: &Path, to: &Path) -> Result<u64> {
 /// folder or archive carries there never reaches the Library: cooked files are made on this PC, by a cook. -> (bytes
 /// copied, whether the source held cook outputs that were left out). A link named `assets/cooked` is refused like any.
 pub(crate) fn copy_kiln_mod_tree(from: &Path, to: &Path) -> Result<(u64, bool)> {
-    let (bytes, files) = crate::quick::validate_tree_headers(from, None)?;
-    crate::quick::check_free_space(to, bytes, files)?;
     let cooked = crate::hash::is_kiln_mod(from).then(|| crate::hash::COOKED.split('/').fold(from.to_path_buf(), |p, part| p.join(part)));
+    crate::quick::check_tree_copy(from, to, cooked.as_deref())?;
     let mut left_out = false;
     let size = copy_mod_tree_inner(from, to, cooked.as_deref(), &mut left_out)?;
     Ok((size, left_out))
@@ -3811,8 +3804,8 @@ fn import_inner(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress)
             progress.report(None, &format!("unpacking {}", file_name(p)));
             // the archive's digest, taken before it is unpacked: what update checks compare a release with
             let digest = crate::hash::sha256_file(p).ok().map(|x| x.0);
-            // Room for both the temporary unpack and the Library copy staged from it on the same volume.
-            let tmp = match unpack_for(p, &dirs.library(), 2) {
+            // Check only the unpack here. Each mod selected for the Library checks its own copy.
+            let tmp = match unpack_to_temp(p, &dirs.library()) {
                 Ok(t) => t,
                 // an archive Kiln can't open (a rar without a tool, a password, a damaged file) is left out with
                 // its reason, and the other paths still go
@@ -5324,6 +5317,24 @@ mod unpack_folder_name_tests {
         for name in ["kiln-unpack-0a1b2c3d4e5f", ".kiln-unpacked", ".kiln-import-0a1b2c3d4e5f", "Glow Tweaks", ""] {
             assert!(!is_unpack_folder_name(name), "{name}");
         }
+    }
+
+    #[cfg(feature = "zip")]
+    #[test]
+    fn space_check_does_not_charge_for_a_second_copy_of_skipped_files() {
+        use std::io::Write;
+        let t = TempDir::new(&std::env::temp_dir(), "km-skip-space").unwrap();
+        let path = t.path().join("files.zip");
+        let mut z = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        z.start_file("readme.txt", zip::write::SimpleFileOptions::default()).unwrap();
+        z.write_all(&[0; 65536]).unwrap();
+        drop(z.finish().unwrap());
+        let dirs = DataDirs::at(t.path().join("data"));
+        let r = crate::quick::with_free_space_for_tests(Some(65536), || {
+            import(&dirs, &[path], &mut crate::task::NoProgress)
+        }).unwrap();
+        assert_eq!(r.skipped.len(), 1);
+        assert!(std::fs::read_dir(dirs.library()).unwrap().next().is_none());
     }
 
     #[cfg(feature = "zip")]
