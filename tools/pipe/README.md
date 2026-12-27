@@ -416,7 +416,7 @@ carries over any connection. The connection, the door and every helper may go aw
   `release` and 0 (`known.py`); in the folders of `build.runs` a run without this field counts for nothing.
 - **The machine of a run is lost**: the same command on another one, with the same door, goes on. Builds come from the shared store. The door
   tells what was found before (`before`): a red or unsure step keeps its answer, a red try still counts, an effect that happened is not done
-  again; checks that passed run once more. A step that was red in an earlier run with the same inputs says so.
+  again, a check that passed keeps its answer. So a full check that ended `UNSURE` ends in moments after `pipe accept`: the same command goes on with it. A step that was red in an earlier run with the same inputs says so.
 - **The cold proof**: an empty store, no effects (their results are taken from the release), then every output is held against the release's:
   bytes first, then `tools/release/lib/compare_release.py`. One `different` makes the run `FAIL`.
 

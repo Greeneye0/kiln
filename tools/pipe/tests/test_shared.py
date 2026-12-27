@@ -40,7 +40,7 @@ class SharedStore(WithCache):
         self.home_run()
         self.assertEqual({"header", "prog"}, {n.split("/")[1] for n in self.bucket.objects if n.startswith("rec/")})
         self.assertEqual([], [n for n in self.bucket.objects if n.startswith("incoming/")], "nothing is left behind")
-        self.door.cut("")
+        self.door.another_run()
         self.home_run(machine="two")
         took = {e["step"]: e["from"]["machine"] for e in self.lines("two") if e["ev"] == "take"}
         self.assertEqual({"header": "one", "prog": "one"}, took)
@@ -177,7 +177,7 @@ out = ["file"]
 
     def test_a_door_that_comes_a_moment_later(self):
         self.home_run()
-        self.door.cut("")
+        self.door.another_run()
         p = self.home_run(machine="two", connect=False, wait=False)
         time.sleep(1)
         self.door.connect("", self.box("two"))
@@ -275,7 +275,7 @@ class NotSealed(WithCache):
     def test_what_was_built_outside_the_image_stays_here(self):
         self.home_run()
         self.assertEqual([], [n for n in self.bucket.objects if n.startswith("rec/")])
-        self.door.cut("")
+        self.door.another_run()
         self.home_run(machine="two")
         self.assertEqual({"header", "prog", "says", "unit"}, set(self.where("two")))
 

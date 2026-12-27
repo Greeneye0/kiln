@@ -145,7 +145,23 @@ class Hold(Several):
         self.write_out("go")
         self.home_run(machine="two")
         self.assertEqual((1, "PASS"), (self.ran("sign"), self.made("two")["sign"]["verdict"]))
-        self.assertIn("after", self.where("two"), "a check that passed there runs once more")
+        self.assertNotIn("after", self.where("two"), "a check that passed there has its answer")
+        self.assertEqual("PASS", self.made("two")["after"]["verdict"])
+
+    def test_a_full_check_goes_on_after_an_accept(self):
+        """Its green checks ran in this very run: on a machine that knows nothing of them they are not run again, though it takes nothing from the store."""
+        self.slow(0)
+        self.red_once(then="exit 0")
+        words = ("all", "--again-checks", "--keep-going")
+        self.home_run(*words, want=2)
+        self.until(lambda: self.door.engine and self.door.engine[0] == "none", "the end at the door")
+        ran = self.ran(2)
+        r = self.door.results["slow1"][0]
+        self.door.machine_is_gone()
+        self.door.accepted = [{"schema": 1, "t": r["began"], "step": "slow1", "key": r["key"], "reason": "a busy machine", "by": "somebody"}]
+        self.home_run(*words, machine="two")
+        self.assertEqual((ran, "PASS", "UNSURE"), (self.ran(2), self.made("two")["slow2"]["verdict"], self.made("two")["slow1"]["verdict"]))
+        self.assertNotIn("slow2", self.where("two"))
 
     def test_a_door_that_is_silent_for_a_moment_is_asked_again(self):
         self.slow(0, target='"slow1"')
