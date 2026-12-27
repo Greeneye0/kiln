@@ -139,7 +139,7 @@ export default function EditorApp() {
           <IconButton data-testid="editor-undo" label={t('editor.page.history.undo')} disabled={!canUndo(s)} onClick={undo} title={`${historyTitle(s, 'undo')} · Ctrl+Z`} icon={<Undo2 size={18} aria-hidden="true" />} />
           <IconButton data-testid="editor-redo" label={t('editor.page.history.redo')} disabled={!canRedo(s)} onClick={redo} title={`${historyTitle(s, 'redo')} · Ctrl+Shift+Z / Ctrl+Y`} icon={<Redo2 size={18} aria-hidden="true" />} />
           {dirty && <Button variant="ghost" disabled={blocked} onClick={() => setAsk({ discard: true })} title="Z">{t('editor.page.discard')}</Button>}
-          <Button disabled={!model || blocked} onClick={() => setBackups(true)} title="B">{t('editor.page.backups')}</Button>
+          <Button disabled={!model || blocked || running} onClick={() => setBackups(true)} title={running ? t('saveBackups.closeGame') : 'B'}>{t('editor.page.backups')}</Button>
           <Button variant="primary" disabled={!ok} loading={saving} onClick={save} title={running ? t('editor.page.gameOpenShort') : 'Ctrl+S'}>{saving ? t('editor.page.saving') : t('editor.page.save')}</Button>
         </div>
       </header>

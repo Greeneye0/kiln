@@ -258,10 +258,13 @@ export async function returnStorageModel() {
   } finally { set({ saving: false }); }
 }
 
-/** Restores a backup over the open save and reads it again (the save before it is kept as a backup). */
+/** Restores a backup over the open save and reads it again (the save before it is kept as a backup). True once the file
+ *  is replaced, also when reading it again fails (the status says why); false: no save open or busy; throws the reason
+ *  while the game runs (it would write over the restored save). */
 export async function restoreBackup(b) {
   const s = useSession.getState();
-  if (!s.model || s.running || mutationsBlocked(s)) return false;
+  if (!s.model || mutationsBlocked(s)) return false;
+  if (s.running) throw new Error(t('saveBackups.closeGame'));
   const target = s.model.path;
   set({ restoring: true });
   try {
@@ -269,7 +272,8 @@ export async function restoreBackup(b) {
     // The file has been replaced, even if the follow-up read fails. Never leave snapshots from the old
     // container editable or replayable against the restored one; a failed restore itself still preserves them.
     set({ model: null, orig: null, history: null, dirty: false, readAt: 0 });
-    return await readSave(target);
+    await readSave(target);
+    return true;
   } finally {
     set({ restoring: false });
   }
