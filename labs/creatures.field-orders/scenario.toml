@@ -1,0 +1,79 @@
+schema = 1
+id = "creatures.field-orders"
+about = "Rollback and loot at a player's feet, who hears a noise, creature speed and a flying enemy's orders"
+level = "server"
+limit_s = 420
+touches = ["managed/services/Kiln.Build/**", "managed/services/Kiln.Players/**", "managed/services/Kiln.Creatures/**", "native/services/creatures/**", "managed/services/Kiln.Combat/**", "managed/services/Kiln.Queries/**"]
+
+[server]
+new = true
+mods = ["lab-agent", "field-lab"]
+rows = ["kiln.labbot", "labbot.join", "spawn.create", "queries.ground", "build.transactions", "items.read", "combat.health"]
+
+[[player]]
+name = "Ona"
+kind = "bot"
+group = "admin"
+ready = "intro_over"
+
+[[step]]
+do = "inventory"
+who = "Ona"
+as = "bag"
+
+[[step]]
+who = "Ona"
+do = "command"
+line = "field"
+mod = "field-lab"
+within_s = 380
+as = "field"
+
+[[step]]
+do = "inventory"
+who = "Ona"
+as = "after"
+
+[[control]]
+id = "Ona reached the meadow and changed two cells in each group"
+expect = "field.HOME.distance < 3 and field.RESTORE.changed == 2 and field.KEEP.changed == 2"
+
+[[control]]
+id = "two live listeners began quiet, on opposite sides of the hearing limit"
+expect = "field.HEARD.both and field.HEARD.clean and field.HEARD.d1 < 15 and field.HEARD.d2 > 15"
+
+[[control]]
+id = "both spatial queries finished without truncation"
+expect = "field.QUERIES.complete"
+
+[[fact]]
+id = "a rollback restores both cells, leaves no history and preserves a later write"
+expect = "rollback(field.RESTORE, field.KEEP)"
+
+[[fact]]
+id = "the drop stayed while disabled and then reached the right bag exactly once"
+expect = "field.PICKUP.blocked and field.PICKUP.stayed and field.PICKUP.prior == 0 and field.PICKUP.released and field.PICKUP.collected == 1 and field.PICKUP.gone and item_count(after, field.PICKUP.item) == item_count(bag, field.PICKUP.item) + 2"
+
+[[fact]]
+id = "the near enemy reacted to the player's noise and ignored itself, the far enemy heard nothing"
+expect = "heard(field.HEARD)"
+
+[[fact]]
+id = "both moving bodies occur in the filtered subset"
+expect = "field.QUERIES.included and field.QUERIES.extra == 0 and field.QUERIES.moving <= field.QUERIES.total"
+
+[[fact]]
+id = "attack speed reads back, clears and the old references and clip end"
+expect = 'field.GONE.fast == 2 and field.GONE.slow == 0.5 and field.GONE.normal == 1 and not field.GONE.alive and field.GONE.clip == "NoCreature"'
+
+[[fact]]
+id = "the grounded dragon takes off, circles the place and holds fire"
+expect = "orbit()"
+
+[[fact]]
+id = "the order follows the moving bot, ends, then changes to a hover"
+expect = "field.FOLLOW.ok and field.FOLLOW.around and field.FOLLOW.moved > 4 and field.FOLLOW.error < 2 and field.FOLLOW.stop and field.FOLLOW.released and field.FOLLOW.hover and field.FOLLOW.radius == 0.5 and field.FOLLOW.flying"
+
+[[fact]]
+id = "direct control reports either the attempt to fly or a reason for refusal on a live dragon"
+expect = 'field.CONTROL.alive and field.CONTROL.result != ""'

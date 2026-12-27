@@ -1,0 +1,244 @@
+// SPDX-License-Identifier: MIT
+using System.Diagnostics;
+using System.Numerics;
+using System.Text.Json;
+using Kiln;
+
+namespace FieldLab;
+
+public sealed class FieldLabMod : Mod
+{
+    private static readonly WorldPosition Meadow = new(3845.25, 810, 1480.25);
+    private static readonly SpawnOptions Temporary = new() { Tag = "field-lab", Flags = SpawnFlags.Transient };
+    private readonly List<EntityRef> _made = [];
+
+    public override void OnLoad() => Commands.Register("field", c =>
+    {
+        if (!c.Source.IsPlayer) return;
+        c.Reply("started");
+        _ = Run(c.Source.Player);
+    });
+
+    private async Task Wait(int n)
+    {
+        for (int i = 0; i < n; i++) await Context.Scheduler.NextTick();
+    }
+
+    private void Note(string kind, object row) => Log.Info($"field-lab: {kind} {JsonSerializer.Serialize(row)}");
+
+    private static WorldPosition Ground(WorldPosition p)
+    {
+        var ray = Queries.GroundBelow(p with { Y = p.Y + 30 }, 70);
+        if (ray.Hit is not { Position: var hit }) throw new InvalidOperationException($"no ground at {p}");
+        return hit with { Y = hit.Y + 0.4 };
+    }
+
+    private async Task Run(EntityId player)
+    {
+        try
+        {
+            await Build.Load(Build.BoxAround(Meadow, 55, 45, 55));
+            var home = Ground(Meadow);
+            await Teleport.To(player, home, new TeleportOptions { FindGround = true });
+            await Wait(90);
+            var p = World.Position(player) ?? throw new InvalidOperationException("bot left");
+            Note("HOME", new { distance = p.DistanceTo(home) });
+            await Rollback(p, player, false);
+            await Rollback(p, player, true);
+            await Pickup(player, p);
+            await Hear(player, p);
+            await Circle(player, p);
+            Log.Info("field-lab: DONE");
+        }
+        catch (Exception e) { Log.Info($"field-lab: FAILED {e}"); }
+        finally
+        {
+            foreach (var e in _made) if (e.IsAlive) Spawn.Destroy(e.Id);
+            _made.Clear();
+        }
+    }
+
+    private async Task Rollback(WorldPosition p, EntityId player, bool conflict)
+    {
+        var cell = Build.CellOf(p);
+        var a = new CellBox(cell.X + 8, cell.Y + 6, cell.Z, 1, 1, 1);
+        var b = a with { X = a.X + 6 };
+        var originalA = (await Build.ReadAsync(a))[0];
+        var originalB = (await Build.ReadAsync(b))[0];
+        await Wait(1);
+        var opts = new BuildOptions { Journal = true, Actor = player, Flags = BuildFlags.InBases };
+        using var group = Build.BeginTransaction(opts);
+        var first = await Build.WriteAsync(a, [Voxel.Of(2)], group.Options);
+        var second = await Build.WriteAsync(b, [Voxel.Of(3)], group.Options);
+        await Wait(1);
+        var separate = opts with { Journal = false };
+        if (conflict) await Build.WriteAsync(b, [Voxel.Of(4)], separate);
+        await Wait(1);
+        var undone = await group.Rollback();
+        await Wait(2);
+        var readA = (await Build.ReadAsync(a))[0];
+        var readB = (await Build.ReadAsync(b))[0];
+        await Wait(1);
+        Note(conflict ? "KEEP" : "RESTORE", new
+        {
+            changed = first.CellsChanged + second.CellsChanged,
+            restored = undone?.CellsRestored, kept = undone?.CellsKept, reason = undone?.Reason,
+            a = readA.Raw, b = readB.Raw, oldA = originalA.Raw, oldB = originalB.Raw, other = Voxel.Of(4).Raw,
+            journal = Build.History(group.Owner).Count
+        });
+        if (conflict) await Build.WriteAsync(b, [originalB], separate);
+    }
+
+    private async Task Pickup(EntityId player, WorldPosition p)
+    {
+        var item = Items.Lookup("Material_T1_Wood_Logs") ?? throw new InvalidOperationException("no logs");
+        var drop = EntityId.None;
+        var collected = 0;
+        using var listen = Events.On<LootEvent>(e =>
+        {
+            if (e.GameCollected && e.Guest == player && e.Host == drop) collected++;
+        });
+        PlayerStates.SetAutoCollect(player, false);
+        await Wait(3);
+        var blocked = PlayerStates.AutoCollectOf(player);
+        drop = await Spawn.Item(item.Id.Value, 2, p, options: Temporary);
+        var loose = EntityRef.Of(drop);
+        _made.Add(loose);
+        await Wait(120);
+        var stayed = loose.IsAlive;
+        var prior = collected;
+        PlayerStates.ReleaseAutoCollect(player);
+        await Wait(3);
+        var released = PlayerStates.AutoCollectOf(player);
+        // A bot has no settings menu. Turn the option on explicitly for the pickup.
+        PlayerStates.SetAutoCollect(player, true);
+        for (int i = 0; i < 300 && collected == 0; i++) await Wait(1);
+        PlayerStates.ReleaseAutoCollect(player);
+        await Wait(10);
+        Note("PICKUP", new { item = item.Id.Value, stayed, prior, blocked = blocked is { Held: true, On: false },
+            released = released is { Held: false }, collected, gone = !loose.IsAlive });
+    }
+
+    private async Task<EntityRef> Ready(EntityId e)
+    {
+        for (int i = 0; i < 240; i++)
+        {
+            await Wait(1);
+            if (World.Exists(e) && Creatures.Of(e).State is not (EnemyState.Invalid or EnemyState.Start or EnemyState.Spawning))
+            {
+                var now = EntityRef.Of(e);
+                _made.Add(now);
+                return now;
+            }
+        }
+        throw new InvalidOperationException($"creature {e} did not become ready");
+    }
+
+    private async Task Hear(EntityId player, WorldPosition p)
+    {
+        var point = Ground(p with { Z = p.Z + 33 });
+        var a = await Ready(await Spawn.Entity("Enemy_Vukah_Melee", Ground(point with { X = p.X + 8 }), options: Temporary));
+        var b = await Ready(await Spawn.Entity("Enemy_Vukah_Melee", Ground(point with { X = p.X - 40 }), options: Temporary));
+        var near = Creatures.Of(a.Id);
+        var far = Creatures.Of(b.Id);
+        var clean = near.LastNoise is null && far.LastNoise is null;
+        var states = new List<string>();
+        using var listen = Events.On<CreatureStateEvent>(e =>
+        {
+            if (e.Entity == a.Id) states.Add($"{e.Condition}/{e.To}");
+        });
+        var d1 = World.Position(a.Id)?.DistanceTo(point);
+        var d2 = World.Position(b.Id)?.DistanceTo(point);
+        Creatures.MakeNoise(point, 15, source: player);
+        CreatureNoiseInfo? heard = null;
+        bool outside = false;
+        for (int i = 0; i < 120; i++)
+        {
+            await Wait(1);
+            heard ??= near.LastNoise;
+            outside |= far.LastNoise is not null;
+        }
+        Creatures.MakeNoise(point, 25, source: a.Id);
+        await Wait(5);
+        Note("HEARD", new { clean, d1, d2, states, outside, distance = heard?.Position.DistanceTo(point),
+            source = heard?.Source == player, latest = heard?.IsLatestSuspicion,
+            self = near.LastNoise?.Source == a.Id, both = a.IsAlive && b.IsAlive });
+
+        var clock = Stopwatch.StartNew();
+        var all = Queries.EntitiesInSphere(point, 50);
+        var first = clock.Elapsed.TotalMilliseconds;
+        clock.Restart();
+        var subset = Queries.EntitiesInSphereWith("Movement", point, 50);
+        Note("QUERIES", new { first, second = clock.Elapsed.TotalMilliseconds,
+            complete = all.Ok && subset.Ok && !all.Truncated && !subset.Truncated,
+            total = all.Total, moving = subset.Total, extra = subset.Entities.Except(all.Entities).Count(),
+            included = subset.Entities.Contains(a.Id) && subset.Entities.Contains(b.Id) });
+
+        CreatureAttackSpeed.Set(a, 2);
+        var fast = CreatureAttackSpeed.Get(a);
+        CreatureAttackSpeed.Set(a, 0.5);
+        var slow = CreatureAttackSpeed.Get(a);
+        CreatureAttackSpeed.Clear(a);
+        var normal = CreatureAttackSpeed.Get(a);
+        Spawn.Destroy(a.Id);
+        Spawn.Destroy(b.Id);
+        await Wait(12);
+        Note("GONE", new { fast, slow, normal, alive = a.IsAlive || b.IsAlive,
+            clip = ActorAnimations.TimeOf(a.Id).Status.ToString() });
+    }
+
+    private async Task Circle(EntityId player, WorldPosition p)
+    {
+        var dragon = await Ready(await Spawn.Entity(new Guid("2a96cb70-4c58-42d9-82b1-2b3163ca0502"),
+            Ground(p with { X = p.X + 28 }), options: Temporary));
+        var creature = Creatures.Of(dragon.Id);
+        var life = Combat.GetHealth(player)?.Current;
+        var order = creature.Circle(CircleOrder.Of(p) with
+            { Radius = 40, Height = 25, HoldFire = true, Direction = CircleDirection.Left });
+        for (int i = 0; i < 20; i++)
+        {
+            await Wait(60);
+            var s = creature.Circling;
+            var at = World.Position(dragon.Id) ?? throw new InvalidOperationException("dragon gone");
+            Note("TURN", new { i, ok = order.Ok, reason = order.Reason, phase = s?.Phase.ToString(),
+                state = s?.State.ToString(), detail = s?.Detail, flying = s?.Flying, hold = s?.HoldingFire,
+                mine = s?.Mine, radius = (at with { Y = p.Y }).DistanceTo(p), height = at.Y - p.Y,
+                hp = Combat.GetHealth(player)?.Current, life });
+        }
+        var follow = creature.Circle(CircleOrder.Of(player) with { Radius = 20, Height = 10 });
+        var before = creature.Circling?.Center;
+        await Teleport.To(player, Ground(p with { X = p.X + 7 }), new TeleportOptions { FindGround = true });
+        await Wait(120);
+        var now = creature.Circling;
+        var target = World.Position(player)!.Value;
+        var stop = creature.StopCircling();
+        await Wait(5);
+        var released = creature.Circling;
+        var hover = creature.FlyTo(p with { Y = p.Y + 15 });
+        await Wait(120);
+        var hoverState = creature.Circling;
+        Note("FOLLOW", new { ok = follow.Ok, around = now?.Around == player,
+            moved = before?.DistanceTo(target), error = now?.Center.DistanceTo(target),
+            phase = now?.Phase.ToString(), stop, released = released is { Mine: false },
+            hover = hover.Ok, radius = hoverState?.Radius, flying = hoverState?.Flying });
+        creature.StopCircling();
+        var ask = CreatureControl.Acquire(dragon, ControlRole.PetFollow, CreatureControl.NewRequestId());
+        string result = ask.Reason ?? "";
+        bool active = false;
+        if (ask.Ok)
+        {
+            var granted = await CreatureControl.WaitActive(ask.Lease, 5);
+            active = granted.Ok;
+            if (active && CreatureControl.Inspect(ask.Lease) is { } grant)
+            {
+                var takeoff = CreatureControl.StartFlight(grant, new FlightProfile(24, 8, 30, float.PositiveInfinity));
+                await Wait(120);
+                var drive = CreatureControl.DriveFlight(grant, Vector3.UnitX, Vector3.UnitX);
+                result = $"{takeoff.Result}/{drive}/{CreatureControl.InspectFlight(grant).Phase}";
+            }
+            else result = granted.Reason ?? "";
+            await CreatureControl.Release(ask.Lease);
+        }
+        Note("CONTROL", new { active, result, alive = dragon.IsAlive });
+    }
+}
