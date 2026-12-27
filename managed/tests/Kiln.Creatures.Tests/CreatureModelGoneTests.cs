@@ -98,4 +98,20 @@ public sealed class CreatureModelGoneTests : IDisposable
         }
         Assert.Empty(CreatureModelSync.Held);
     }
+
+    [Fact]
+    public void A_replacement_given_the_same_armour_keeps_its_own_choice()
+    {
+        _game.SerialNow = 100;
+        CreatureModelLayers.Identity = _ => (Horse, _game.SerialNow);
+        Assert.True(CreatureModelLayers.Set(11, E, Armour));
+        _game.SerialNow = 200;
+        Assert.True(CreatureModelLayers.Set(12, E, Armour));
+        for (var i = 0; i < 2; i++)
+        {
+            _game.NowMs += 1500;
+            CreatureModelSync.ServerTick();
+        }
+        Assert.Equal(Armour.ModelId, CreatureModelSync.Held[E.Value].Model);
+    }
 }

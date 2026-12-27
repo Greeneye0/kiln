@@ -172,7 +172,17 @@ internal static class CreatureModelSync
         lock (Gate)
         {
             var had = Rows.TryGetValue(row.Entity, out var was);
-            if (empty ? !had : had && was == row) return null;
+            if (empty && !had) return null;
+            if (had && was == row)
+            {
+                // A new creature may have been given the very same appearance before the next poll.
+                if (serial != 0 && Serials.GetValueOrDefault(row.Entity) != serial)
+                {
+                    Serials[row.Entity] = serial;
+                    Misses.Remove(row.Entity);
+                }
+                return null;
+            }
             if (!had && Rows.Count >= CreatureModelWire.MaxRows)
                 return $"{CreatureModelWire.MaxRows} creatures already have another model or a variant";
             // The world these rows are for: one chosen after ServerStopping() (a mod's own handler) ends with it.
