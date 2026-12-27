@@ -278,7 +278,14 @@ the old one. `UsedItem` is what the recipe makes. `inventory_setup` (`0x1ab4b0`)
 of the chest without stopping at 0: with more pages than the new count it fills all 16 links. In the lab a chest of 48 slots, upgraded
 to the game's 32, had 128 slots with a generic count of 32, and its item in slot 47 was still there after a restart. A chest of exactly
 8 slots is its own page (`0x1a0e96`), and the new chest becomes the page in its place: in the lab its items stayed. Whether a player's
-screen shows slots above the generic count is not known. The offer comes from the template's `UpgradeStorage`; Kiln.Blocks takes it off a mod's chest.
+screen shows slots above the generic count is unknown.
+
+An inherited `UpgradeStorage` is omitted from a mod's chest unless its author sets a field of it. This changes the template.
+The client button itself has not yet been seen in a real game. In particular client build 27410447 at `0x40b497` handles the
+action on a host. The popup is in a different function (`0xd05e40`). An older client can still supply a target. When
+`gameplay.container_ops` is available the server's `ContainerActionEvent` handler cancels upgrades of those stripped templates.
+In Pre, `protect_pre` → `ops_pre` → `scan_one` consumes a canceled version before the game's check at `0x1aa510` and payment
+at `0x1aa84d`. The same decision applies to held inputs through `t_held_decide`.
 
 ## 4. Mining damage **[dis] [dec]**
 `rules/TerrainDamage` (`0x22c970`, client `0x495410`) `{u8 error; u32; float damage}* (out, settings, setup, u8

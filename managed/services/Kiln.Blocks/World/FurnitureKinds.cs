@@ -66,7 +66,7 @@ internal static class FurnitureParts
     /// The chest is the base and the look is what is copied, not the other way round: the game writes an inventory into the save only for a
     /// template of the family Container, and a clone's family is its base's.</summary>
     /// <param name="template">The template to look like, as a clone names one: <c>item:&lt;name&gt;</c>, a template's name or its GUID.</param>
-    /// <param name="has">What it is and has: <see cref="FurnitureKinds.Of"/>.</param>
+    /// <param name="has">What it is and has, from <see cref="FurnitureKinds.Of(string)"/>.</param>
     /// <param name="vfx">Its effect comes along.</param>
     /// <param name="lid">The chest's lid animation stays, for a look with the chest's skeleton.</param>
     internal static FurnitureChange? ChestOf(string template, FurnitureKinds.Parts has, bool vfx = true, bool lid = false)
