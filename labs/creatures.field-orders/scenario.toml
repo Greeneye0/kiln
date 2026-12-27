@@ -1,14 +1,14 @@
 schema = 1
 id = "creatures.field-orders"
-about = "Rollback and loot at a player's feet, who hears a noise, creature speed and a flying enemy's orders"
+about = "Loot, hearing, speed and flight, then cell and chest rollback across a save and restart"
 level = "server"
-limit_s = 420
+limit_s = 540
 touches = ["managed/services/Kiln.Build/**", "managed/services/Kiln.Players/**", "managed/services/Kiln.Creatures/**", "native/services/creatures/**", "managed/services/Kiln.Combat/**", "managed/services/Kiln.Queries/**"]
 
 [server]
 new = true
 mods = ["lab-agent", "field-lab"]
-rows = ["kiln.labbot", "labbot.join", "spawn.create", "queries.ground", "build.transactions", "items.read", "combat.health"]
+rows = ["kiln.labbot", "labbot.join", "spawn.create", "queries.ground", "build.transactions", "items.read", "combat.health", "saves.request", "kiln.content"]
 
 [[player]]
 name = "Ona"
@@ -34,6 +34,33 @@ do = "inventory"
 who = "Ona"
 as = "after"
 
+[[step]]
+do = "save"
+as = "checkpoint"
+
+[[step]]
+do = "restart"
+
+[[step]]
+who = "Ona"
+do = "command"
+line = "field look"
+mod = "field-lab"
+within_s = 60
+as = "again"
+
+[[control]]
+id = "the restart opened the same world at the requested revision or later"
+expect = "world(2).id == world(1).id and world(2).revision >= checkpoint.revision and checkpoint.revision > world(1).revision"
+
+[[control]]
+id = "the same altar and independent chest were found on both starts"
+expect = "field.SITE.witness == 1 and again.SITE.witness == 1 and field.SITE.X == again.SITE.X and field.SITE.Y == again.SITE.Y and field.SITE.Z == again.SITE.Z"
+
+[[control]]
+id = "each group put one small chest into an empty spot"
+expect = "field.RESTORE.prior == 0 and field.KEEP.prior == 0 and field.RESTORE.present and field.KEEP.present"
+
 [[control]]
 id = "Ona reached the meadow and changed two cells in each group"
 expect = "field.HOME.distance < 3 and field.RESTORE.changed == 2 and field.KEEP.changed == 2 and field.RESTORE.placed and field.KEEP.placed"
@@ -51,8 +78,8 @@ id = "the dragon was standing before the takeoff order"
 expect = "field.GROUND.standing"
 
 [[fact]]
-id = "a rollback restores both cells, leaves no history and preserves a later write"
-expect = "rollback(field.RESTORE, field.KEEP)"
+id = "rollback restores cells and removes the grouped chest, keeping only a later write, including after restart"
+expect = "rollback(field.RESTORE, field.KEEP, again.RESTORE, again.KEEP)"
 
 [[fact]]
 id = "the drop stayed while disabled and then reached the right bag exactly once"

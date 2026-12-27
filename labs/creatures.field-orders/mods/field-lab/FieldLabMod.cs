@@ -17,7 +17,7 @@ public sealed class FieldLabMod : Mod
     {
         if (!c.Source.IsPlayer) return;
         c.Reply("started");
-        _ = Run(c.Source.Player);
+        _ = Run(c.Source.Player, c.Args.Count == 1 && c.Args[0] == "look");
     });
 
     private async Task Wait(int n)
@@ -34,21 +34,25 @@ public sealed class FieldLabMod : Mod
         return hit with { Y = hit.Y + 0.4 };
     }
 
-    private async Task Run(EntityId player)
+    private async Task Run(EntityId player, bool look)
     {
         try
         {
             await Build.Load(Build.BoxAround(Meadow, 55, 45, 55));
-            var home = Ground(Meadow);
-            await Teleport.To(player, home, new TeleportOptions { FindGround = true });
-            await Wait(90);
-            var p = World.Position(player) ?? throw new InvalidOperationException("bot left");
-            Note("HOME", new { distance = p.DistanceTo(home) });
-            await Rollback(p, player, false);
-            await Rollback(p, player, true);
-            await Pickup(player, p);
-            await Hear(player, p);
-            await Circle(player, p);
+            // Add the base after the fight so it cannot change the enemy's behaviour.
+            if (!look)
+            {
+                var home = Ground(Meadow);
+                await Teleport.To(player, home, new TeleportOptions { FindGround = true });
+                await Wait(90);
+                var p = World.Position(player) ?? throw new InvalidOperationException("bot left");
+                Note("HOME", new { distance = p.DistanceTo(home) });
+                await Pickup(player, p);
+                await Hear(player, p);
+                await Circle(player, p);
+                await FoundBase(home);
+            }
+            await CheckBase(player, look);
             Log.Info("field-lab: DONE");
         }
         catch (Exception e) { Log.Info($"field-lab: FAILED {e}"); }
@@ -59,11 +63,58 @@ public sealed class FieldLabMod : Mod
         }
     }
 
-    private async Task Rollback(WorldPosition p, EntityId player, bool conflict)
+    private async Task FoundBase(WorldPosition home)
     {
-        var cell = Build.CellOf(p);
-        var a = new CellBox(cell.X + 8, cell.Y + 6, cell.Z, 1, 1, 1);
-        var b = a with { X = a.X + 6 };
+        static bool IsBase(GameDataEntry t)
+        {
+            try { return t.GetJson("BaseIdComponent") != null; }
+            catch (KeyNotFoundException) { return false; }
+        }
+        var altar = Content.Templates.Where(t => t.Name.Contains("Altar", StringComparison.OrdinalIgnoreCase) && IsBase(t))
+            .OrderBy(t => t.Name, StringComparer.Ordinal).First();
+        var e = Build.PlaceProp(altar.Guid, home, options: new BuildOptions
+            { Journal = false, Flags = BuildFlags.InBases | BuildFlags.AllowAltars });
+        for (var n = 0; n < 600 && !Build.Bases.Any(b => b.Altar == e && !b.Abandoned); n++) await Wait(1);
+    }
+
+    private async Task CheckBase(EntityId player, bool look)
+    {
+        for (var n = 0; n < 600 && !Build.Bases.Any(b => !b.Abandoned && World.Position(b.Altar) != null); n++)
+            await Wait(1);
+        var center = World.Position(Build.Bases.Single(b => !b.Abandoned).Altar)
+            ?? throw new InvalidOperationException("no altar at the rollback site");
+        var cell = Build.CellOf(center);
+        var chest = Content.Templates.Get("Prop_Decoration_T1_Storage_24")!.Guid;
+        // An untouched chest on the other side must survive. A missing prop table cannot pass.
+        var witness = center with { Z = center.Z - 5 };
+        if (!look)
+        {
+            Build.PlaceProp(chest, witness, options: new BuildOptions { Journal = false, Flags = BuildFlags.InBases });
+            await Wait(30);
+        }
+        Note("SITE", new { cell.X, cell.Y, cell.Z, witness = Chests(chest, witness) });
+        foreach (var conflict in new[] { false, true })
+        {
+            var side = conflict ? -1 : 1;
+            var a = new CellBox(cell.X + side * 8, cell.Y + 6, cell.Z, 1, 1, 1);
+            var b = a with { X = a.X + side * 6 };
+            var at = center with { X = center.X + side * 3, Z = center.Z + 5 };
+            if (look)
+            {
+                var first = (await Build.ReadAsync(a))[0];
+                var second = (await Build.ReadAsync(b))[0];
+                await Wait(1);
+                Note(conflict ? "KEEP" : "RESTORE", new { a = first.Raw, b = second.Raw, chests = Chests(chest, at) });
+            }
+            else await Rollback(a, b, chest, at, player, conflict);
+        }
+    }
+
+    private static int Chests(Guid chest, WorldPosition at) =>
+        Build.Props(Build.BoxAround(at, 1, 1, 1), PropFilter.All).Count(prop => prop.Template == chest);
+
+    private async Task Rollback(CellBox a, CellBox b, Guid chest, WorldPosition at, EntityId player, bool conflict)
+    {
         var originalA = (await Build.ReadAsync(a))[0];
         var originalB = (await Build.ReadAsync(b))[0];
         await Wait(1);
@@ -72,6 +123,10 @@ public sealed class FieldLabMod : Mod
         var first = await Build.WriteAsync(a, [Voxel.Of(2)], group.Options);
         var second = await Build.WriteAsync(b, [Voxel.Of(3)], group.Options);
         await Wait(1);
+        var prior = Chests(chest, at);
+        var id = Build.PlaceProp(chest, at, options: group.Options);
+        await Wait(30);
+        var present = !id.IsNone && Build.Prop(id)?.Template == chest && Chests(chest, at) == 1;
         var separate = new BuildOptions { Journal = false, Actor = player, Flags = BuildFlags.InBases };
         if (conflict) await Build.WriteAsync(b, [Voxel.Of(4)], separate);
         await Wait(1);
@@ -79,19 +134,19 @@ public sealed class FieldLabMod : Mod
         var writtenB = (await Build.ReadAsync(b))[0];
         await Wait(1);
         var undone = await group.Rollback();
-        await Wait(2);
+        await Wait(30);
         var readA = (await Build.ReadAsync(a))[0];
         var readB = (await Build.ReadAsync(b))[0];
         await Wait(1);
         Note(conflict ? "KEEP" : "RESTORE", new
         {
             changed = first.CellsChanged + second.CellsChanged,
+            prior, present, removed = undone?.PropsRemoved, chests = Chests(chest, at),
             placed = writtenA.Raw == Voxel.Of(2).Raw && writtenB.Raw == Voxel.Of(conflict ? (byte)4 : (byte)3).Raw,
             restored = undone?.CellsRestored, kept = undone?.CellsKept, reason = undone?.Reason,
             a = readA.Raw, b = readB.Raw, oldA = originalA.Raw, oldB = originalB.Raw, other = Voxel.Of(4).Raw,
             journal = Build.History(group.Owner).Count
         });
-        if (conflict) await Build.WriteAsync(b, [originalB], separate);
     }
 
     private async Task Pickup(EntityId player, WorldPosition p)

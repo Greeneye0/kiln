@@ -2,14 +2,19 @@
 from lab import seen
 
 
-def rollback(record, restore, keep):
+def rollback(record, restore, keep, restored_again, kept_again):
     j = seen.Facts()
-    for r, changed in ((restore, 0), (keep, 1)):
+    for r, changed, after in ((restore, 0, restored_again), (keep, 1, kept_again)):
         j.same("first cell", r["a"], r["oldA"])
         j.same("second cell", r["b"], r["other"] if changed else r["oldB"])
         j.same("restored", r["restored"], 2 - changed)
         j.same("kept", r["kept"], changed)
         j.same("journal entries", r["journal"], 0)
+        j.same("grouped chest removed", r["removed"], 1)
+        j.same("chests after rollback", r["chests"], 0)
+        j.same("chests after restart", after["chests"], 0)
+        j.same("first cell after restart", after["a"], r["a"])
+        j.same("second cell after restart", after["b"], r["b"])
     return j
 
 
