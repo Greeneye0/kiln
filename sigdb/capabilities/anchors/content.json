@@ -48,6 +48,9 @@
     "native/core/abi/services/kiln_base_rules.h#KILN_BASE_RULES_SERVICE": [
       "#define KILN_BASE_RULES_SERVICE"
     ],
+    "native/core/abi/services/kiln_buff_room.h#KILN_BUFF_ROOM_SERVICE": [
+      "#define KILN_BUFF_ROOM_SERVICE"
+    ],
     "native/core/abi/services/kiln_content.h#KILN_CONTENT_SERVICE": [
       "#define KILN_CONTENT_SERVICE"
     ],
@@ -122,6 +125,30 @@
     ],
     "native/services/content/gamedata_bootpatch.cpp#kRow": [
       "constexpr char kRow[]"
+    ],
+    "native/services/content/gamedata_buff_slots.cpp#arm": [
+      "void arm(const KilnApi"
+    ],
+    "native/services/content/gamedata_buff_slots.cpp#boot": [
+      "void boot() {"
+    ],
+    "native/services/content/gamedata_buff_slots.cpp#install_all_nine_hooks": [
+      "bool install_all_nine_hooks"
+    ],
+    "native/services/content/gamedata_buff_slots.cpp#read_layout_and_sites": [
+      "bool read_layout_and_sites"
+    ],
+    "native/services/content/gamedata_buff_slots.cpp#verify_original_sites": [
+      "bool verify_original_sites"
+    ],
+    "native/services/content/gamedata_buff_slots.h#Manager::on_capture_buffs": [
+      "CaptureOutcome on_capture_buffs"
+    ],
+    "native/services/content/gamedata_buff_slots.h#Manager::on_find_slot": [
+      "LookupOutcome on_find_slot"
+    ],
+    "native/services/content/gamedata_buff_slots.h#Manager::place_locked": [
+      "void place_locked(OwnerSlot"
     ],
     "native/services/content/gamedata_clones.cpp#clones_boot": [
       "void clones_boot() {",
@@ -520,6 +547,9 @@
     ],
     "sigdb/symbols/client.d/gamedata.json#gamedata.template_table_layout": [
       "\"gamedata.template_table_layout"
+    ],
+    "sigdb/symbols/server.d/buff-slots.json#gamedata.buff_slots_layout": [
+      "\"gamedata.buff_slots_layout"
     ],
     "sigdb/symbols/server.d/gamedata.json#@gamedata/RegisterTemplateInfo.span1": [
       "\"@gamedata/RegisterTemplateInfo.span1\":"

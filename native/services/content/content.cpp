@@ -38,6 +38,7 @@
 #include "refs.h"
 #if KC_GAMEDATA
 #include "gamedata.h"
+#include "gamedata_buff_slots.h"
 #include "gamedata_span_arena.h"
 #include "gamedata_template_room.h"
 #include "template_flags.h"
@@ -1706,6 +1707,7 @@ void KILN_CALL registry_ready(void*) {
     gd::template_room::arm(g_api, g_owner);  // over the span arena's two hooks
     gd::template_flags::arm(g_api, g_owner);
     gd::clones_sequence_room_switch(gd::template_room::expanded_room());  // one player switch for both rooms
+    gd::buff_slots::arm(g_api, g_owner);  // reads template_room::expanded_room()
     gd_boot_patches_ready();
     gd_impactlife_bind();  // its resources-ready write remains above the ordinary patches
 }
@@ -1735,6 +1737,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     localtexts::attach();  // the Gate's localTexts: the game client's text tables (dev.32 G3b; every side, a server's to be refused)
 #if KC_GAMEDATA
     gd_boot();  // registers kiln.gamedata (available or not)
+    gd::buff_slots::boot();  // registers kiln.internal.buff_room v1 (always present, reports active/reason)
 #endif
     // bind of a boot generation's content part (no definitions are read here either way); kiln.content without its registries takes none
     // kiln.stationmenus (menulayout.cpp): station menu layouts, stored on every side (a dedicated server too), drawn by a client's menu hook
