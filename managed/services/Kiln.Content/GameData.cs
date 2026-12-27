@@ -136,6 +136,8 @@ internal static unsafe class GameDataSectionStarter
         ServiceTick.Add("kiln gamedata sections", static (in TickInfo t) => Tick(t.Step));
         // the buff budget's CapacityChangedEvent: a snapshot read every 25 steps while someone listens, nothing otherwise
         ServiceTick.Add("kiln gamedata buff budget", static (in TickInfo t) => BuffBudgetWatch.Tick(t.Step));
+        // drains kiln.internal.buff_room refusals and >16 saved-buff warnings into kiln.log (zero alloc when empty)
+        ServiceTick.Add("kiln buff slot diagnostics", static (in TickInfo t) => BuffSlotDiagnostics.Tick(t.Step));
     }
 
     private static bool _blocksStarted;
