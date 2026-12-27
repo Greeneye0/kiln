@@ -93,11 +93,16 @@ fn is_package(path: &Path) -> bool {
 fn manifest_text(path: &Path) -> Result<String> {
     if path.is_dir() { return manifest::read_text(&path.join(KILN_MANIFEST)); }
     if !is_package(path) { return manifest::read_text(path); }
-    let files = mod_package::read_files(path, &|name| name == KILN_MANIFEST)?;
-    match &files[..] {
-        [(_, bytes)] => Ok(manifest::decode_text(bytes)),
-        _ => Err(Error::invalid("Expected a single root kiln.mod.json in the package")),
-    }
+    use std::io::Read;
+    let mut text = None;
+    mod_package::visit_files(path, &|name| name == KILN_MANIFEST, |_, entry| {
+        let mut bytes = Vec::new();
+        entry.take((4 << 20) + 1).read_to_end(&mut bytes)?;
+        if bytes.len() > 4 << 20 { return Err(Error::invalid(".kiln kiln.mod.json is larger than 4 MiB")); }
+        text = Some(manifest::decode_text(&bytes));
+        Ok(())
+    })?;
+    text.ok_or_else(|| Error::invalid("Expected a single root kiln.mod.json in the package"))
 }
 
 /// Code files and private mappings never enter the output. A thin manifest is useful for a

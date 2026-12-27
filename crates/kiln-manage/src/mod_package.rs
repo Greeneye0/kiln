@@ -519,30 +519,26 @@ pub(crate) fn registry_input(_: &Path, _: &str, _: bool) -> Result<Option<serde_
     Err(Error::new(ErrorCode::Unsupported, ".kiln needs zip support"))
 }
 
-/// (0.2.0-dev.32.25) The files of a package whose names `want` takes, read without extracting anything (what a mod
-/// does to characters, server::effects).
+/// Visit selected entries one at a time. Never retain a package's combined DLL and JSON bytes.
 #[cfg(feature = "zip")]
-pub(crate) fn read_files(path: &Path, want: &dyn Fn(&str) -> bool) -> Result<Vec<(String, Vec<u8>)>> {
+pub(crate) fn visit_files(path: &Path, want: &dyn Fn(&str) -> bool,
+    mut visit: impl FnMut(String, &mut dyn std::io::Read) -> Result<()>) -> Result<()> {
     use std::io::Read;
     let mut zip = archive(path)?;
-    let mut out = Vec::new();
     for i in 0..zip.len() {
         let entry = zip.by_index(i).map_err(zip_error)?;
         let name = entry.name().map_err(zip_error)?.into_owned();
         if entry.is_dir() || !want(&name) { continue; }
         let size = entry.size();
-        if size > crate::quick::MAX_IMPORT_DLL {
-            return Err(Error::new(ErrorCode::Refused, format!(".kiln entry {name} is larger than 512 MiB")));
-        }
-        let mut bytes = Vec::new();
-        entry.take(size.saturating_add(1)).read_to_end(&mut bytes)?;
-        if bytes.len() as u64 != size { return Err(Error::invalid(format!(".kiln entry size mismatch: {name}"))); }
-        out.push((name, bytes));
+        let mut reader = entry.take(size.saturating_add(1));
+        visit(name, &mut reader)?;
+        if reader.limit() != 1 { return Err(Error::invalid(".kiln entry size mismatch")); }
     }
-    Ok(out)
+    Ok(())
 }
 #[cfg(not(feature = "zip"))]
-pub(crate) fn read_files(_: &Path, _: &dyn Fn(&str) -> bool) -> Result<Vec<(String, Vec<u8>)>> {
+pub(crate) fn visit_files(_: &Path, _: &dyn Fn(&str) -> bool,
+    _: impl FnMut(String, &mut dyn std::io::Read) -> Result<()>) -> Result<()> {
     Err(Error::new(ErrorCode::Unsupported, ".kiln needs zip support"))
 }
 
