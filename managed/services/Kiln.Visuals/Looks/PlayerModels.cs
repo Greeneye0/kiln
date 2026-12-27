@@ -115,6 +115,12 @@ internal static partial class PlayerModels
         }
     }
 
+    /// <summary>The template of the wing the item opens, or none (also when the item data cannot be read here).</summary>
+    internal static Guid WingOf(ItemId item)
+    {
+        lock (Gate) return Model(new PlayerModelRow(0, item.Value, 0, 0, 0, 0, Quaternion.Identity, default, 0, 0, 0, 0));
+    }
+
     private static Guid Model(in PlayerModelRow r)
     {
         if (r.Item == 0) return default;

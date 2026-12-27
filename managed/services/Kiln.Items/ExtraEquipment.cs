@@ -38,13 +38,35 @@ internal static class EquipmentText
     }
 }
 
+/// <summary>Kiln's own extra equipment slot, for a glider that is only looked at (Kiln.Visuals' GliderSlots registers it). Its
+/// name and section go to the players in English; each player's own game shows them in its language.</summary>
+internal static class CosmeticGliderSlot
+{
+    internal const string Owner = "kiln";
+    internal const string Id = "glider";
+    internal const string FullId = Owner + ":" + Id;
+    internal const string Name = "Cosmetic glider";
+    internal const string Group = "Appearance";
+
+    internal static string ShownName(string fullId, string sent) =>
+        fullId == FullId ? KilnText.T("equipment_manager.cosmetic_glider") : sent;
+
+    // Every slot of this section, not only Kiln's: a section is one block of equal names on the page.
+    internal static string ShownGroup(string sent) => sent == Group ? KilnText.T("equipment_manager.appearance") : sent;
+}
+
 /// <summary>One mod-defined equipment slot. The server owns the actual items. Re-read after changes and joins.</summary>
 public sealed class ExtraEquipmentSlot
 {
-    internal readonly PlayerStorage Storage;
+    // Kiln's own glider slot renews its registration when the item list gains a glider (its filter compiles once); the slot
+    // mods hold stays the same object.
+    private volatile PlayerStorage _storage;
+    internal PlayerStorage Storage => _storage;
+    internal void Renew(PlayerStorage storage) => _storage = storage;
+
     internal ExtraEquipmentSlot(PlayerStorage storage, string id, string displayName, ItemId icon, string group, int order)
     {
-        Storage = storage;
+        _storage = storage;
         Id = id;
         FullId = storage.Mod!.Info.Id + ":" + id;
         DisplayName = displayName;
@@ -208,8 +230,8 @@ public sealed class ExtraEquipmentSlotView
     internal ExtraEquipmentSlotView(string fullId, string displayName, string group, ItemId icon, ItemId item, int count, int level)
     {
         FullId = fullId;
-        DisplayName = displayName;
-        Group = group;
+        SentName = displayName;
+        SentGroup = group;
         Icon = icon;
         Item = item;
         Count = count;
@@ -218,10 +240,14 @@ public sealed class ExtraEquipmentSlotView
 
     /// <summary>Mod id and local id, matching ExtraEquipmentSlot.FullId.</summary>
     public string FullId { get; }
-    /// <summary>The name of the slot, never null.</summary>
-    public string DisplayName { get; }
+    // as the server sent them (EquipmentSheet writes these)
+    internal string SentName { get; }
+    internal string SentGroup { get; }
+
+    /// <summary>The name of the slot, never null. Kiln's own glider slot is named in this player's language.</summary>
+    public string DisplayName => CosmeticGliderSlot.ShownName(FullId, SentName);
     /// <summary>The section where the slot appears.</summary>
-    public string Group { get; }
+    public string Group => CosmeticGliderSlot.ShownGroup(SentGroup);
     /// <summary>The item icon shown when empty.</summary>
     public ItemId Icon { get; }
     /// <summary>The equipped item, or ItemId.None.</summary>

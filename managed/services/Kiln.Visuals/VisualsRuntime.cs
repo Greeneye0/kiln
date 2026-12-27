@@ -380,6 +380,7 @@ internal static unsafe partial class VisualsRuntime
         {
             _serverTickSub?.Dispose();
             _serverTickSub = ServiceTick.Add("kiln visuals", OnServiceTick);
+            PlayerStateWatch.ShownGlider = ShownGlider;
 
             _serverStoppingSub?.Dispose();
             _serverStoppingSub = Events.On<ServerStoppingEvent>(_ => OnServerStopping());
@@ -519,6 +520,8 @@ internal static unsafe partial class VisualsRuntime
         PlayerModels.Reset();
         lock (TargetGate) _targetOwner = 0;
         VisualsItemColors.Reset();
+        SlotLooksRuntime.Reset();
+        GliderSlots.Reset();
         AppearanceRuntime.Reset();
         BoneRuntime.Reset();
         ResetGlows();
@@ -582,6 +585,18 @@ internal static unsafe partial class VisualsRuntime
     {
         EnsureStarted();
         SetCore(owner, null, entity, entry, api, extraFlags);
+    }
+
+    /// <summary>The glider a player is seen with in place of the worn one, or null: what kiln.visuals puts at the start of a
+    /// glide (Store::apply_glider_spawn): the winning entry of the glider slot, when its item has a wing. The try-on of this
+    /// client is left out, as the wing is the server's. For <c>PlayerGlideEvent.ShownGlider</c>.</summary>
+    private static uint? ShownGlider(EntityId player)
+    {
+        if (!_host.GliderAvailable ||
+            _host.NativeGetEffective(player.Value, (uint)VisualSlot.Glider, out var entry, out _) != VisualsNative.Ok ||
+            entry.Mode != VisualsNative.ModeItem || entry.ItemId == 0 || (entry.Flags & VisualsNative.FlagLocalPreview) != 0) return null;
+        var item = new ItemId(entry.ItemId);
+        return GliderSlots.IsGlider(item) || PlayerModels.WingOf(item) != default ? entry.ItemId : null;
     }
 
     /// <summary>Clears Kiln's own server entry (see <see cref="SetOwned"/>).</summary>
@@ -1467,7 +1482,10 @@ internal static unsafe partial class VisualsRuntime
                 _host.NativeClearEntity(owner, entityId, VisualsNative.FlagNone);
         }
         if (actuallyPurged is { Count: > 0 })
+        {
             VisualsItemColors.Forget(actuallyPurged);
+            SlotLooksRuntime.Forget(actuallyPurged);
+        }
 
         if (broadcast && actuallyPurged is { Count: > 0 })
             BroadcastClearEntities(CollectionsMarshal.AsSpan(actuallyPurged));
@@ -1480,9 +1498,11 @@ internal static unsafe partial class VisualsRuntime
     private static void OnServiceTick(in TickInfo _)
     {
         ServerPump();
+        GliderSlots.Pump();
         if (!_host.IsClient || _host.IsHosting)
         {
             VisualsItemColors.Pump(_host.ServerWorldSession);
+            SlotLooksRuntime.Pump(_host.ServerWorldSession);
             HeldTints.Send();
         }
         // A joined client sees session zero. Retire a previous host even if the stop event was unavailable.
