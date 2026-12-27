@@ -66,7 +66,11 @@ internal static partial class Compiler
     private static void CheckWorn(BlockContext ctx, WornLook l)
     {
         CheckWornModel(ctx, l);
-        if (l.Vfx is { } vfx) VfxData.Lower(ctx, vfx, "vfx");
+        if (l.Vfx is { } vfx)
+        {
+            VfxData.Lower(ctx, vfx, "vfx");
+            if (ctx.Low != null) ctx.Low.Json["vfx"] = JsonSerializer.SerializeToNode(vfx, BlockJson.SharedOptions);
+        }
     }
 
     private static void CheckWornModel(BlockContext ctx, WornLook l)
@@ -334,6 +338,8 @@ internal static partial class Compiler
         {
             path = $"set.{slot.Key}";
             (visual, worn, owner) = ResolveArmorLook(ctx, fromSet, path);
+            if (fromSet.Worn is { Name: null } && a.Set?.Name is { } set && set.IndexOf(':') is > 0 and var colon)
+                owner = set[..colon];
         }
         ApplyVisual(d, visual, a.Visual != null ? "visual" : path == "look" ? "slot.visual" : path);
         if (worn != null) ApplyWorn(d, worn, owner, WornSlotOf(ctx, slot, path), path);

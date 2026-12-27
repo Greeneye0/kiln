@@ -2088,7 +2088,7 @@
     },
     "armorLook": {
       "anyOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/visual" }, { "$ref": "#/$defs/wornLook" } ],
-      "description": "A set's look for a slot, inline or by name. An inline look with vfx is a worn look."
+      "description": "A set's look for a slot, inline or by name. An inline look with vfx and no visual-only fields is a worn look."
     },
     "wornLookRef": { "anyOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/wornLook" } ], "description": "A worn look: inline, or a block of wornLooks by name." },
     "cosmetic": {

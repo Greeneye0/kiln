@@ -85,6 +85,7 @@ public sealed class WornVfxTests
         Assert.Null(plain.Json["worn"]!["vfx"]);
         var unused = Compiler.Lower(mod, "unused", BlockJson.Parse<WornLook>("""{"like":"Armor_T0_Fur_Helmet","vfx":"glow"}""")).Low;
         Assert.Null(unused.Json["items"]);
+        Assert.Equal("glow", (string?)unused.Json["vfx"]!["name"]);
         plain.RunAfterCommitForTests();
         unused.RunAfterCommitForTests();
         Assert.Equal(0, viewer.Watches);
@@ -118,6 +119,40 @@ public sealed class WornVfxTests
         }};
         var block = BlockJson.Parse<CosmeticBlock>(json.ToJsonString());
         Assert.Equal(field, Assert.Throws<BlockError>(() => Compiler.Lower(Mod(), "boots", block)).Field);
+    }
+
+    [Fact]
+    public void Only_a_mod_effect_on_a_game_look_needs_the_mod_on_every_client()
+    {
+        var mod = Mod();
+        mod.ManifestClients = "kiln";
+        var game = Piece(CosmeticSlot.Head, "game:0043def4-4a46-4df3-9c35-ded487281eb6");
+        var lowered = Compiler.Lower(mod, "lantern", game);
+        Assert.Equal(game, Assert.IsType<BlockHandle<CosmeticBlock>>(lowered.Handle).Block);
+        var error = Assert.Throws<BlockError>(() => Compiler.Lower(mod, "helm", Piece(CosmeticSlot.Head, "glow")));
+        Assert.Equal("look.vfx", error.Field);
+        Assert.Contains("clients", error.Message);
+    }
+
+    [Fact]
+    public void A_staged_look_waits_for_promotion_and_revocation_disarms_it_even_between_worlds()
+    {
+        using var viewer = new Viewer();
+        var plan = Mod();
+        plan.StagesFor = Mod();
+        viewer.Visible[(Self, CosmeticSlot.Head)] = viewer.Commit(plan, "helm", Piece(CosmeticSlot.Head, "glow"));
+        viewer.Tick!(1);
+        Assert.Empty(viewer.Plays);
+        plan.Promoted = true;
+        viewer.Tick(2);
+        Assert.Single(viewer.Plays);
+        viewer.Session = 0;
+        viewer.Tick(3);
+        Assert.Equal([1u], viewer.Stops);
+        Assert.Equal(2, viewer.Reads);
+        plan.Revoked = true;
+        viewer.Tick(4);
+        Assert.Null(viewer.Tick);
     }
 
     [Fact]
@@ -199,6 +234,75 @@ public sealed class WornVfxTests
         Assert.Equal(2u, Item(hidden: 1u << (int)BodyPart.ArmorHead));
         Assert.Equal(0u, Item(change: VisualOverride.Hide(VisualSlot.Arms)));
         Assert.Equal(3u, Item(change: VisualOverride.Show(VisualSlot.Arms, new ItemId(3))));
+    }
+
+    [Fact]
+    public void A_replicated_visual_needs_no_visual_entity_but_cannot_override_an_empty_slot()
+    {
+        var layout = new WornViewer.Layout(256, 4, 8, 8);
+        var bytes = new byte[layout.Size];
+        var place = CosmeticSlot.Feet;
+        BitConverter.TryWriteBytes(bytes.AsSpan(8 + 8 * (int)BodyPart.ArmorFeet), 42u);
+        uint Item(uint? armor) => WornViewer.Visible(place, PlayerGearSlots.Feet, layout.Hidden(bytes),
+            0, armor, layout.Visual(bytes, place), null);
+        Assert.Equal(42u, Item(null));
+        Assert.Equal(0u, Item(0));
+        Assert.Equal(77u, Item(77));
+        BitConverter.TryWriteBytes(bytes.AsSpan(4), 1u << (int)BodyPart.ArmorFeet);
+        Assert.Equal(0u, Item(null));
+        Assert.Equal(0u, Item(77));
+        Assert.Equal(0u, layout.Visual(bytes.AsSpan(0, 8), place));
+    }
+
+    [Fact]
+    public void A_reset_retires_a_pending_name_and_the_same_item_can_be_registered_again()
+    {
+        using var viewer = new Viewer();
+        var mod = Mod();
+        var lamp = Piece(CosmeticSlot.Head, "game:lamp");
+        viewer.Visible[(Self, CosmeticSlot.Head)] = viewer.Commit(mod, "hat", lamp);
+        var late = Assert.Single(mod.VfxLates);
+        mod.Reset();
+        late.Fill(new VfxResolved(Guid.NewGuid(), null, null));
+        Assert.Null(viewer.Tick);
+        mod.ReadyHooked = true;
+        viewer.Commit(mod, "hat", lamp);
+        var second = Guid.NewGuid();
+        Assert.Single(mod.VfxLates).Fill(new VfxResolved(second, null, null));
+        viewer.Tick!(1);
+        Assert.Equal(second, Assert.Single(viewer.Plays).Effect);
+        mod.Reset();
+        Assert.Equal([1u], viewer.Stops);
+        Assert.Null(viewer.Tick);
+    }
+
+    [Fact]
+    public void A_shared_sets_inline_glow_belongs_to_its_author_and_returns_after_a_provider_reload()
+    {
+        using var viewer = new Viewer();
+        var provider = AffixBlockFace.TheBlocks.ModFor("worn-lights", () => 2);
+        var owner = Mod(provider.Id);
+        var glow = owner.Handles["glow"];
+        try
+        {
+            provider.Handles["glow"] = glow;
+            var shared = BlockJson.Parse<ArmorSet>("""{"arms":{"like":"Vanity_TX_noble_Gloves","vfx":"glow"}}""");
+            provider.Handles["shared"] = Compiler.Lower(owner, "shared", shared).Handle;
+            var gloves = BlockJson.Parse<ArmorBlock>("""{"name":"Gloves","slot":"arms","set":"worn-lights:shared"}""");
+            viewer.Visible[(Self, CosmeticSlot.Arms)] = viewer.Commit(Mod(), "gloves", gloves);
+            viewer.Tick!(1);
+            Assert.Equal(2, viewer.Plays.Count);
+            Assert.All(viewer.Plays, play => Assert.Equal(glow.Guid, play.Effect));
+            provider.Reset();
+            Assert.Equal([1u, 2u], viewer.Stops);
+            viewer.Tick(2);
+            Assert.Equal(2, viewer.Plays.Count);
+            provider.Handles["glow"] = glow;
+            viewer.Tick(3);
+            viewer.Tick(4);
+            Assert.Equal(4, viewer.Plays.Count);
+        }
+        finally { provider.Reset(); }
     }
 
     [Fact]

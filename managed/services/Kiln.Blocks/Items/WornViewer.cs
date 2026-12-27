@@ -31,63 +31,80 @@ internal sealed class WornViewer : IWornViewer, IDisposable
     private static readonly PlayerGearSlots[] Flags =
         [PlayerGearSlots.Helmet, PlayerGearSlots.UpperBody, PlayerGearSlots.Gloves, PlayerGearSlots.LowerBody, PlayerGearSlots.Feet];
 
-    internal static uint Visible(CosmeticSlot place, PlayerGearSlots shown, uint hidden, uint vanity, uint armor,
+    internal static uint Visible(CosmeticSlot place, PlayerGearSlots shown, uint hidden, uint vanity, uint? armor,
         uint visual, VisualOverride? changed)
     {
         if ((shown & Flags[(int)place]) == 0 || (hidden & (1u << Index(place))) != 0 || changed is { Hidden: true }) return 0;
         // A viewer without access to another player's inventories still has the replicated visual.
-        var item = vanity != 0 ? vanity : armor != 0 ? armor : visual;
+        // A known empty slot wins over a stale visual left from the last draw.
+        var item = vanity != 0 ? vanity : armor ?? visual;
         if (changed is { Item: { } replacement } over && (item != 0 || (over.Flags & VisualOverrideFlags.ApplyWhenEmpty) != 0))
             return replacement.Value;
         return item;
     }
 
-    private readonly Dictionary<EntityId, PlayerEquipment> _equipment = [];
+    private readonly record struct Sample(PlayerEquipment Slots, PlayerGearSlots Shown, ulong ConfirmAt);
+    private readonly Dictionary<EntityId, Sample> _equipment = [];
     private readonly HashSet<EntityId> _seen = [];
     private readonly List<IDisposable> _subscriptions = [];
     private Layout? _layout;
+    private (int Size, int Mask)? _renderLayout;
     private byte[] _bytes = [];
+    private byte[] _render = [];
     private uint _session;
     private bool _changed;
     private Action? _clear;
     private IDisposable? _tick;
+    private int _subscription;
+    private ulong _nextCheck;
     public bool IsClient => Client.IsClient;
     public uint Session => Client.InGame ? Client.ClientWorldSession : 0;
 
     public IDisposable Watch(Action<ulong> tick, Action clear)
     {
         _clear = clear;
-        _tick = BlocksBridge.AddTick("kiln blocks worn effects", step =>
-        {
-            // Subscribe as the service, not the first mod to define an effect.
-            if (_subscriptions.Count == 0)
-            {
-                _subscriptions.Add(Events.On<PlayerEquipmentChangedEvent>(e =>
-                {
-                    if (e.Slot <= PlayerEquipSlot.ArmourFeet) Changed(e.Player.Entity);
-                }));
-                _subscriptions.Add(Events.On<PlayerStateChangedEvent>(e =>
-                {
-                    if (e.State is PlayerStateId.Dead or PlayerStateId.Invisible or PlayerStateId.HideHelmet or
-                        PlayerStateId.HideUpperbodyArmour or PlayerStateId.HideGloves or PlayerStateId.HideLowerbodyArmour or PlayerStateId.HideFeetArmour)
-                        _changed = true;
-                }));
-                _subscriptions.Add(Events.On<ServerStoppingEvent>(_ => EndWorld()));
-                if (Network.Available) Network.Disconnected += Disconnected;
-                _changed = true;
-            }
-            // No event for a change of the visual mask, loading a remote body or an attachment ending.
-            if (!_changed && step % 6 != 0) return;
-            _changed = false;
-            tick(step);
-        });
+        var subscription = ++_subscription;
+        _tick = BlocksBridge.AddTick("kiln blocks worn effects", OnStep);
         return this;
+
+        void OnStep(ulong step)
+        {
+            lock (WornVfx.Gate)
+            {
+                if (_tick == null || subscription != _subscription) return;
+                // These belong to the service, independent of the mod that registered first.
+                if (_subscriptions.Count == 0)
+                {
+                    _subscriptions.Add(Events.On<PlayerEquipmentChangedEvent>(e =>
+                    {
+                        if (e.Slot <= PlayerEquipSlot.ArmourFeet) Changed(e.Player.Entity);
+                    }));
+                    _subscriptions.Add(Events.On<PlayerStateChangedEvent>(e =>
+                    {
+                        if (e.State is PlayerStateId.Dead or PlayerStateId.Invisible or PlayerStateId.HideHelmet or
+                            PlayerStateId.HideUpperbodyArmour or PlayerStateId.HideGloves or PlayerStateId.HideLowerbodyArmour or PlayerStateId.HideFeetArmour)
+                            Changed(e.Player.Entity);
+                    }));
+                    _subscriptions.Add(Events.On<ServerStoppingEvent>(_ => EndWorld()));
+                    if (Network.Available) Network.Disconnected += Disconnected;
+                    _changed = true;
+                }
+                // No event for a change of the visual mask, loading a remote body or an attachment ending.
+                if (!_changed && step < _nextCheck && _nextCheck - step <= 6) return;
+                _nextCheck = step + 6;
+                _changed = false;
+                tick(step);
+            }
+        }
     }
 
     private void Changed(EntityId who)
     {
-        _equipment.Remove(who);
-        _changed = true;
+        lock (WornVfx.Gate)
+        {
+            _equipment.Remove(who);
+            _changed = true;
+        }
     }
 
     private void Disconnected(NetPeer peer)
@@ -97,9 +114,13 @@ internal sealed class WornViewer : IWornViewer, IDisposable
 
     private void EndWorld()
     {
-        _clear?.Invoke();
-        _equipment.Clear();
-        _session = 0;
+        lock (WornVfx.Gate)
+        {
+            _clear?.Invoke();
+            _equipment.Clear();
+            _session = 0;
+            _changed = true;
+        }
     }
 
     public void Dispose()
@@ -115,12 +136,18 @@ internal sealed class WornViewer : IWornViewer, IDisposable
 
     public void Read(ulong owner, ulong step, Dictionary<(EntityId, CosmeticSlot), uint> visible)
     {
-        if (_session != Session)
-        {
-            _session = Session;
-            _equipment.Clear();
-        }
         if (!GameTypes.Available || !PlayerStates.Available || (_layout ??= Layout.Equipment()) is not { } layout) return;
+        var session = Session;
+        if (_session != session)
+        {
+            _session = session;
+            _equipment.Clear();
+            _renderLayout = GameTypes.Find("keen::ecs::RenderEquipment") is { } render &&
+                render.Field("hideMask") is { Type.Size: 4 } hide && hide.Offset >= 0 && hide.Offset <= render.Size - 4
+                    ? (render.Size, hide.Offset) : null;
+            if (_renderLayout is { } rl) _render = new byte[rl.Size];
+        }
+        if (session == 0) return;
         if (_bytes.Length != layout.Size) _bytes = new byte[layout.Size];
         _seen.Clear();
         var local = Client.LocalPlayer;
@@ -128,7 +155,7 @@ internal sealed class WornViewer : IWornViewer, IDisposable
         if (host && Players.Available)
         {
             foreach (var player in Players.All)
-                if (!player.IsInGameplayKnown || player.IsInGameplay) Visit(player.Entity);
+                if (player.InGame && (!player.IsInGameplayKnown || player.IsInGameplay)) Visit(player.Entity);
         }
         else
         {
@@ -145,44 +172,56 @@ internal sealed class WornViewer : IWornViewer, IDisposable
         {
             if (who.IsNone || !_seen.Add(who)) return;
             var body = WorldConcurrent.OpenForService(owner, who, WorldKind.Client);
-            if (!body.IsOk) return;
-            if (PlayerStates.Read(who) is not { } state || state.Check(PlayerStateId.Dead) != false ||
-                state.Is(PlayerStateId.Invisible) || state.Health == 0) return;
-            var shown = PlayerStates.GearVisibilityOf(who)?.Shown ?? PlayerGearSlots.All;
+            if (!body.IsOk) { _equipment.Remove(who); return; }
+            // PlayerStateWatch covers the host's roster and a guest's local player. Its first
+            // sample is silent. Confirm once after its roster (60 steps) and gear (4) have warmed up.
+            var watched = host || who == local;
+            var cached = _equipment.TryGetValue(who, out var sample);
+            PlayerEquipment? slots;
+            PlayerGearSlots shown;
+            if (cached && step < sample.ConfirmAt)
+            {
+                slots = sample.Slots;
+                shown = sample.Shown;
+            }
+            else
+            {
+                _equipment.Remove(who);
+                if (PlayerStates.Read(who) is not { } state || state.Check(PlayerStateId.Dead) != false ||
+                    state.Is(PlayerStateId.Invisible) || state.Health == 0) return;
+                var flags = PlayerStates.GearVisibilityOf(who);
+                shown = flags?.Shown ?? PlayerGearSlots.None;
+                slots = PlayerStates.EquipmentOf(who);
+                if (watched && slots != null && flags != null)
+                    _equipment[who] = new(slots, shown, cached ? ulong.MaxValue : step + 64);
+            }
             if (shown == PlayerGearSlots.None) return;
             var read = WorldConcurrent.ReadBytesForService(owner, body.Value, "Equipment", _bytes);
             var hasVisuals = read.Status == ReadStatus.Ok && read.Written == layout.Size;
-            if (!hasVisuals && host) hasVisuals = World.TryReadAt(who, "Equipment", 0, _bytes);
+            if (!hasVisuals && host && World.Available) hasVisuals = World.TryReadAt(who, "Equipment", 0, _bytes);
             uint mask = hasVisuals ? layout.Hidden(_bytes) : 0;
             // RenderEquipment.hideMask includes looks replaced on this client, including previews.
-            if (GameTypes.Find("keen::ecs::RenderEquipment") is { } render && render.Field("hideMask") is { Type.Size: 4 } hide)
+            if (_renderLayout is { } render)
             {
-                if (_render.Length != render.Size) _render = new byte[render.Size];
                 var copy = WorldConcurrent.ReadBytesForService(owner, body.Value, "RenderEquipment", _render);
-                if (copy.Status == ReadStatus.Ok && copy.Written == render.Size && hide.Offset >= 0 && hide.Offset <= render.Size - 4)
-                    mask |= BinaryPrimitives.ReadUInt32LittleEndian(_render.AsSpan(hide.Offset));
+                if (copy.Status == ReadStatus.Ok && copy.Written == render.Size)
+                    mask |= BinaryPrimitives.ReadUInt32LittleEndian(_render.AsSpan(render.Mask));
                 else if (!hasVisuals) return;
             }
             else if (!hasVisuals) return;
-            // The equipment change watch covers a host's players and the local player on a joined
-            // client. It has no roster of the others on that client, and no event for its initial sample.
-            if (!_equipment.TryGetValue(who, out var slots))
-            {
-                slots = PlayerStates.EquipmentOf(who);
-                if (slots != null && (host || who == local)) _equipment[who] = slots;
-            }
             for (var n = 0; n < Flags.Length; n++)
             {
                 var place = (CosmeticSlot)n;
-                var item = Visible(place, shown, mask, slots?[(PlayerEquipSlot)n].Id ?? 0,
-                    slots?[(PlayerEquipSlot)(n + Flags.Length)].Id ?? 0, hasVisuals ? layout.Visual(_bytes, place) : 0,
+                var vanity = slots?[(PlayerEquipSlot)n].Id ?? 0;
+                var armor = slots?[(PlayerEquipSlot)(n + Flags.Length)].Id;
+                // A remote inventory may be private even when its SlotSelection is replicated.
+                if (!watched && armor == 0) armor = null;
+                var item = Visible(place, shown, mask, vanity, armor, hasVisuals ? layout.Visual(_bytes, place) : 0,
                     Visuals.Effective(who, (VisualSlot)n));
                 if (item != 0) visible[(who, place)] = item;
             }
         }
     }
-
-    private byte[] _render = [];
 
     public VfxHandle Play(Guid effect, EntityId wearer, Slot slot, Offset offset, VfxParams? parameters) =>
         VfxCore.PlayLocal(effect, VfxNative.On, default, null, 1, wearer, slot, offset, -1, parameters);
