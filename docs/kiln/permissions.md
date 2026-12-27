@@ -35,7 +35,8 @@ earlier session never answers for whoever has that entity slot now. They have na
 
 Written with defaults (and comments) the first time Kiln.Permissions is used; re-read within ~1 s when it or
 `enshrouded_server.json` changes (looked at once a second on a pool timer, off the tick thread); a broken file keeps
-the previous rules.
+the previous rules. If Kiln has to write the file while it is broken (a change from a command or a mod), your text is
+first copied to `permissions.json.broken` (since 0.2.0-dev.33.38).
 ```jsonc
 {
   "kickBanIsAdmin": true,          // a user group that may kick/ban counts as admin for "admin" nodes

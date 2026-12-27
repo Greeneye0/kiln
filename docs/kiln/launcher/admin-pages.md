@@ -55,7 +55,7 @@ On Kilnwarden the Zones page also shows (only after the host calls `setProtectFe
 `src/admin/api/protect-admin.ts`): safe and PvP zones (`pvp: "arena"`), zones that follow a base, the kinds a zone's
 open/loot/move denies cover, and the `transfer` and `altar` actions. The Kiln Launcher's Zones page is unchanged.
 
-**Zone presets and a base's Flame Altars (0.2.0-dev.32.1, AlphaNovaLight; Kilnwarden only).** Behind the same
+**Zone presets and a base's Flame Altars (0.2.0-dev.32.1; Kilnwarden only).** Behind the same
 switch (`useProtectFeatures()`):
 
 - **The kinds of zone** (`src/admin/pages/zones/ZoneKinds.tsx`, rules in `src/admin/zones.ts`). The map's "New zone
@@ -98,7 +98,7 @@ switch (`useProtectFeatures()`):
   `tests/admin-base-altars.spec.ts`, and the goldens of `tests/admin-zone-goldens.spec.ts` (1440 and 390 px, no game
   art).
 
-**Zone shapes: spheres and boxes (0.2.0-dev.32.3, AlphaNovaLight; Kilnwarden only).** Behind the same switch, where
+**Zone shapes: spheres and boxes (0.2.0-dev.32.3; Kilnwarden only).** Behind the same switch, where
 `gameplay_status.zoneShapes` lists `"box"` (Kiln.Admin 0.2.0-dev.32.3; the protocol is in admin-protocol.md, "zone
 shapes"):
 

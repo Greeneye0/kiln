@@ -296,9 +296,21 @@ virtual memory limit (`ulimit -v`, `LimitAS=`) that would not leave the game 16 
 |---|---|
 | Kiln mod | `kiln/mods/<mod>/` (the folder with its `kiln.mod.json`) |
 | Native Kiln mod | `kiln/native/<mod>/` |
+| EMF mod | `emf/mods/<mod>/` (its `mod.json` and DLL or Lua files) |
 | Other loaders' mods (EML, ShroudForge, EMF, ...) | need Kiln's part for that loader. The server pack has the server's default parts (listed in its README); for any other, install the full runtime with kilnctl (`--components`) or the launcher |
 
 Restart the server after adding or removing mods.
+
+**EMF mods (since 0.2.0-dev.33.40).** The launcher, `kilnctl` and the [Docker image](docker-server.md) put EMF mods into
+`emf/mods`, on your own server or a rented one: a single mod, mods inside a larger download, or a modpack. Before, they
+were left out without a word. The server pack already has Kiln's part that runs them.
+- A mod whose `mod.json` starts it off is switched on, unless you already set it in `kiln/config/emf/<id>.ini`.
+- EMF mods that you put there by hand stay as they are.
+- A mod whose `mod.json` says `"side": "client"` is for players only: Kiln leaves it off the server and says so.
+- With `"clients": "mod"` in `mod.json`, the server's list of mods for players names it, and packs for players carry it.
+  One that you switched off, or that could not start, is not listed.
+
+Not seen yet on a real server or a rented one with players joining. See [EMF mods](emf.md).
 
 **Riding (0.2.0-dev.33.21).** Players can use [ground seats](services/ride-seats.md) supplied by mods, and since 0.2.0-dev.33.28 they
 can [fly on a creature](services/ride-seats.md#flying-on-a-creature-since-020-dev3328). To disable player carry, add
@@ -450,6 +462,11 @@ the default applies. (On a player's own game the folder is often another one: [f
 | `characters.json` | `importProgress`, `storage`: whether the server takes the progress and storage a character brings | [services/character-data.md](services/character-data.md) |
 | `combat.json` | `meleeSampling: false` turns melee hit sampling off (read at start) | [services/combat.md](services/combat.md) |
 | `build.json` | `fixBaseWaterSave` (default `true`): with Kiln's save regions on (`build.persist`), base water saved from then on comes back where it was after a restart (water a base edge cuts in half may still be lost); `false` leaves the game's own save, which moves it half a metre at each restart (read at start, since 0.2.0-dev.32.17) | [services/build.md](services/build.md#water-since-020-dev3217) |
+| `build.json` (also) | room for large worlds: `voxelStoreDynamic`, `fogStoreDynamic`, `waterStoreDynamic`, `fogJobOverflow` (all default `true`), `waterStoreMaxMiB` (default `0`, no cap), `waterStoreCapForVanilla` (default `false`) | [services/build.md](services/build.md) |
+| `rules.json` | the server's rules, such as `allowCharacterFlight` (default `true` since 0.2.0-dev.33.27) and `allowNoClip` (default `false`) | [services/rules.md](services/rules.md) |
+| `content.json` | `expandedRoom` (default `true`): Kiln's longer lists for effects and creature templates | [services/gamedata.md](services/gamedata.md) |
+| `vfx.json` | `expandedRoom` (default `true`): room for more particle effects | [services/vfx.md](services/vfx.md) |
+| `skills.json` | `purchaseBurstFix` (default `true`) | [services/skills.md](services/skills.md) |
 
 ```json
 { "fixBaseWaterSave": false }
