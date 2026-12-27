@@ -40,6 +40,15 @@ if (Visuals.Available)
 - **Vanilla client compatibility**: `MainHand`, `Shield`, and `Glider` spawn server-replicated entities, so both vanilla and Kiln clients see swapped weapons, swapped or hidden shields, and swapped gliders. Armour overrides render on Kiln clients via `kiln:visuals` v1 while vanilla clients continue to see the real equipped or native vanity armour cleanly.
 - **Shield hide and animation stance**: Hiding `VisualSlot.Shield` sets the shield hide bit in `VisualEquipmentMask` without clearing `resolved[Shield].itemInfo`, preserving `SingleAndShield` idle and block stances.
 
+## What a player is seen in (since 1.0)
+
+`Visuals.Seen(player, slot)` answers what a player is seen in right now: the item, the entity that is drawn, and where to play an
+effect on it. `SeenGearChangedEvent` tells when it changes. A mod's look counts before the vanity piece, and the vanity piece
+before the armour. It works on a server for every player and on a client for the own player and those it has near. An open wing is
+an entity of its own with five slots; a weapon and a shield have none, so `AttachTo` names the player and the part of the body
+they hang on. `Empty` (nothing is there) and `Unknown` (it can't be read now) are two answers. Nothing is watched while no mod
+listens. The page [effects on what a player wears](../modding/worn-effects.md) has the slots, the wing and an example.
+
 ## Villagers and NPCs
 
 Villagers and other NPCs do not carry the player-only `Equipment` + `PlayerState` components that the game's `equipment_visuals` system queries, so `kiln.visuals` registers a server-only ECS program (`kiln_visuals_entities`) to manage their held `visualEntity` attachments directly:

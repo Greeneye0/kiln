@@ -307,6 +307,21 @@ if (r.Dropped > 0) Log.Info($"{r.Dropped} fell at {player}'s feet");
   pickup at its feet.
 - Blocks give items from an effect with `gives: { item, count }` ([blocks.md](../modding/blocks.md)).
 
+## The class of an item (since Kiln 1.0)
+
+`ItemInfo.Class` is the class the game names for an item: `ItemClass.Warrior`, `Mage`, `Ranger`, or `None` when it names none.
+From an equipment event it is one line: `Items.Get(new ItemId(e.Now.Id))?.Class`. `DisplayName()` gives the word to show.
+
+- **`None` is not "for everybody".** The game names no class for its vanity pieces and gliders, for most weapons and for some
+  armour sets. A mod that wants those too keeps a list of items, by id.
+- **It gives nobody anything.** The game uses it for item lists and for what the screen shows. We found nothing on the server that
+  reads it.
+- A value the game adds later reads as `None`, as it does on a version of the game where Kiln doesn't find the field.
+- To set it: `ItemClass` on [a mod's own item](../modding/item-blocks.md#the-class-of-an-item-since-kiln-10), or `items.itemClass`
+  in the [registry](../modding/registries/items.md) for any item.
+- **Not a skill's numbers.** `SkillNode.ClassAlignment` counts from 0 for the warrior. `ItemClassNames.FromSkillNode` turns it into
+  an `ItemClass`.
+
 ## Water in containers (`Items.Fuel`)
 Watering cans, water pouches, the water pump, barrels and wells hold water in the game's `Fuel` attribute. The default is 64 units per
 charge (a can of 100 charges holds 6,400). `Items.Fuel` reads it and changes it through the game's tracked write, so

@@ -8,15 +8,15 @@ namespace Kiln;
 public static partial class Combat
 {
     /// <summary>What a player's body is made of when something hits it, as the game holds it at this moment: plate, chain mail,
-    /// leather or cloth, by the armour they wear. A player without chest armour is leather. The game picks the sound and the
-    /// sparks of a hit by it; it says nothing about how much the armour protects, and <c>ItemInfo.Class</c> is the way to a
-    /// piece's class (Warrior, Mage, Ranger). Read only. Null when it can't be read now: no such player here, a player who is
-    /// still loading, or a creature. On a dedicated server and a host for every player, on a joined client for the players its
-    /// game has loaded. Call it when you need it, such as in a <c>PlayerEquipmentChangedEvent</c>, not every step for
-    /// everybody. Since Kiln 1.0.</summary>
+    /// leather or cloth, by the chest piece they are seen in (a vanity piece over real armour counts). A player with none is
+    /// leather. The game picks the sound and the sparks of a hit by it; it says nothing about how much the armour protects,
+    /// and <c>ItemInfo.Class</c> is the way to a piece's class (Warrior, Mage, Ranger). Read only. Null when it can't be read
+    /// now: no such player here, a player who is still loading, or a creature. On a dedicated server and a host for every
+    /// player, on a joined client for the players its game has loaded. Call it when you need it, such as in a
+    /// <c>PlayerEquipmentChangedEvent</c>, not every step for everybody. Since Kiln 1.0.</summary>
     /// <param name="player">The player's entity.</param>
     /// <example><code>
-    /// if (Combat.BodyMaterial(player.Entity)?.IsArmour == true) Audio.Play("mymod:clank", player.Position);
+    /// if (Combat.BodyMaterial(player.Entity)?.IsArmour == true) Vfx.PlayAt(sparks, player.Position);
     /// </code></example>
     public static HitMaterial? BodyMaterial(EntityId player) =>
         player.IsNone ? null : (BodyMaterialSource ?? BodyMaterialReader.Read)(player) is { } id ? HitMaterial.FromId(id) : null;

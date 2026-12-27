@@ -721,7 +721,7 @@ Thanks XHL (BD Manager), whose reference named the screen's data.
 |---|---|
 | `ClientSkills.Available` | the view works here |
 | `Points` | `ClientSkillPoints`: `Player`, `Total`, `Spent` (shadow nodes included), `Available` (total minus spent, at least 0: the screen's "available"), `UnlockedNodes`, `TreeNodes`, `Step`, `Age`; null before the first copy |
-| `Nodes` | every node by tree index: `ClientSkillNode` `Id`, `Index`, `Type`, `ClassAlignment`, `Cost`, `MaxLevel`, `Level`, `Unlocked`, `Shadow`, `UiX`, `UiY`, `Incoming`, `Outgoing`, `Spent` |
+| `Nodes` | every node by tree index: `ClientSkillNode` `Id`, `Index`, `Type`, `ClassAlignment` (as on the server: 0 Warrior, 1 Mage, 2 Ranger, 3 Neutral), `Cost`, `MaxLevel`, `Level`, `Unlocked`, `Shadow`, `UiX`, `UiY`, `Incoming`, `Outgoing`, `Spent` |
 | `Unlocked` | the nodes with a level above 0 |
 | `Links` | `ClientSkillLink` `Id`, `From`, `To`, `Bidirectional` |
 | `Find(id)` | one node, or null |
