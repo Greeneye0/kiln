@@ -91,7 +91,7 @@ client a body and the message travel separately, so the own look can show for a 
 - Up to 4,096 creatures can have another model at once; a variant id of up to 64 bytes travels with it.
 - While a player has arachnophobia mode on, the game's replacement wins over your model; turned off again, your model
   is back. A read-back of a spider still names your choice meanwhile.
-- A thing that neither moves nor is animated (a fixed prop) is drawn once and not met again: it keeps its look.
+- Placed pieces have a list of their own: [`PropModels.Set`](prop-model.md) (since 1.0.0).
 - Each change gets one line in `kiln.log`: `drawn N ms after it was set, with model ...` once the creature has its new
   body, `keeps its own look: ...` when it is refused, and `its look hasn't changed: ...` when nothing happened 5 seconds
   after the creature came into view. The line says what met the creature and what stopped the change, with counts.

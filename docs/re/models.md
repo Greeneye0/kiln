@@ -625,6 +625,22 @@ Until 0.2.0-dev.33.31 a change to such a creature's model did nothing.
   whose entity has no `ClientAnimationGraphInput`. Kiln copies the byte and marks the new instance for upload (flag 2).
   The group and transparency values it passes are the create's defaults. `ArachnophobiaModelToggle` is on none of the 757.
 
+### Placed pieces (1.0.0) **[dis] [data] [static]**
+
+The same swap serves placed props (`PropModels`, rows of their own). They differ from creatures in three things:
+
+- **Who meets them:** plain props (`StaticTransform`, no animation graph) are met by neither `move_model` nor
+  `pose_model_2`. A new one is met by `static_render_model`: `ModelComponent` in its WRITE list and `RenderScene` in
+  SYS_WRITE, right after its body was made, on the client world's thread. For a piece that is already there Kiln asks the
+  game's own `GetComponent` for the entity's `ModelComponent` (4 bytes, the handle) from inside the two stages above, for
+  a bounded number of listed pieces a step.
+- **What fits:** 3,965 `Prop` templates are rigid and unposed: the upload never asks for joints, so any model is drawn. A
+  posed one has `AnimationGraphComponent2`, `ItemCollectionComponent` or `DynamicItemCollectionComponent`; there the skeletons are compared
+  right before the swap, as for a creature.
+- **A highlighted piece** gets one of the five components, so `dynamic_render_model` draws it. Its own model-changed test
+  (client rva `0x30cbca`) compares two GUIDs of its own component, not the instance's model, so it leaves a body that Kiln
+  chose alone.
+
 #### Kiln's other stages that stood on `dynamic_render_model` (33.31) **[data] [static]**
 
 - **Model colours** (`native/services/ui/model_colors.cpp`, `g_stages`) had their only stage there, so nothing showed on

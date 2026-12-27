@@ -78,6 +78,20 @@ internal sealed class ServiceEntities(EntityTable? testTable = null) : ServiceEn
     }
 
     /// <inheritdoc />
+    public bool Adopt(string scope, string key, ServiceEntityData.Replay waiting, EntityId entity)
+    {
+        Check(scope, key);
+        var record = Table(scope).Records.FirstOrDefault(r => r.Entity == 0 && r.Placement == 0 && r.Template == waiting.Template &&
+            waiting.Position.DistanceTo(new WorldPosition(r.X, r.Y, r.Z)) < 0.01 &&
+            r.ByMod.TryGetValue(scope, out var k) && k.TryGetValue(key, out var s) && s.Json == waiting.Json);
+        if (record is null || !Set(entity, scope, key, waiting.Json)) return false;
+        var keys = record.ByMod[scope];
+        keys.Remove(key);
+        if (keys.Count == 0) record.ByMod.Remove(scope);  // a record without values is not saved again
+        return true;
+    }
+
+    /// <inheritdoc />
     public IDisposable? BeginHoldBatch(string? fullScope = null)
     {
         if (testTable is null && !SavesRuntime.Ensure()) return null;
