@@ -50,6 +50,45 @@ public sealed class UpgradePickAnswerTests : IDisposable
     }
 
     [Fact]
+    public void A_pick_that_never_leaves_the_client_ends_the_wait()
+    {
+        var waiting = typeof(UpgradeWindow).GetField("_waiting", BindingFlags.Static | BindingFlags.NonPublic)!;
+        try
+        {
+            UpgradeWindow.Submit(new UpgradePick(1, 500, 9, 0x77), _ => false);
+            Assert.False((bool)waiting.GetValue(null)!);
+            UpgradeWindow.Submit(new UpgradePick(1, 500, 9, 0x77), _ => throw new InvalidOperationException());
+            Assert.False((bool)waiting.GetValue(null)!);
+        }
+        finally { waiting.SetValue(null, false); }
+    }
+
+    [Fact]
+    public void A_missing_reply_cannot_leave_a_window_waiting_past_its_lifetime()
+    {
+        var before = Environment.TickCount64;
+        try
+        {
+            UpgradeWindow.Submit(new UpgradePick(1, 500, 9, 0x77), _ => true);
+            Assert.False(UpgradeWindow.ExpireWait(before));
+            Assert.True(UpgradeWindow.ExpireWait(Environment.TickCount64 + (long)UpgradeStations.MenuLife.TotalMilliseconds + 1));
+            Assert.False(UpgradeWindow.ExpireWait(long.MaxValue));
+        }
+        finally { UpgradeWindow.Toast(new UpgradeNotice("", false)); }
+    }
+
+    [Fact]
+    public void A_pick_from_an_earlier_world_is_closed_even_when_the_station_and_slot_match()
+    {
+        using var phase = new ServerPhaseScope();
+        UpgradeStations.OpenMenu(Player, Anvil, S).GetAwaiter().GetResult();
+        var token = Assert.Single(_menus).Token;
+        Lifecycle.Phase = ServerPhase.Booting;
+        Assert.Null(UpgradeStations.Pick(Player, new UpgradePick(token, 500, 9, 0x77)).GetAwaiter().GetResult());
+        Assert.Contains("closed", Assert.Single(_told).Text);
+    }
+
+    [Fact]
     public void Any_answer_of_the_server_ends_the_windows_wait()
     {
         var waiting = typeof(UpgradeWindow).GetField("_waiting", BindingFlags.Static | BindingFlags.NonPublic)!;
