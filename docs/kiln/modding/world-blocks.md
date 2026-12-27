@@ -330,7 +330,7 @@ The save-boundary test stages the real WorldData bundle from the first of two it
 Another fixture queues a grant from the request-time save event: the initial stage sees an empty inventory, and the final Post stage must journal the subsequent simulation's commit before its callback. The committed manifest and a restart must preserve exactly one grant.
 
 ## Upgrade stations
-Since 0.2.0-dev.30 (the equipment wave). A placed thing whose use raises an item's rarity: `Upgrade` on its interaction runs one
+Since 0.2.0-dev.30. A placed thing whose use raises an item's rarity: `Upgrade` on its interaction runs one
 step of a rarity upgrade rule (`RarityUpgradeBlock`, [item-blocks.md](item-blocks.md#rarity-upgrades-rarityupgradeblock)) on the
 server, paid by the player. Sample: `mods/samples/RarityAnvil` (C#, and `blocks/twins.json` as data).
 

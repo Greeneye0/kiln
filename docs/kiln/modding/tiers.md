@@ -1,8 +1,7 @@
 # Tiers: what survives a game update
 
 Every public surface of Kiln is in one of three tiers. The tier says what happens to a mod that uses it when Enshrouded
-updates: whether Kiln keeps it working, checks it, or leaves it to the mod. The tiers are Kiln's decision D5
-(2026-11-20, `dev31/DECISIONS.md`), from the registry design (BRIEF section 7).
+updates: whether Kiln keeps it working, checks it, or leaves it to the mod.
 
 | Tier | What it names | After a game update | API 1.0.0 |
 |---|---|---|---|
