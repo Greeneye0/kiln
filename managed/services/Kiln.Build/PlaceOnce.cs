@@ -66,6 +66,7 @@ public sealed record PlaceOnceResult(bool Placed, bool AlreadyPlaced, PlaceOnceR
 public static partial class Build
 {
     private const string PlaceOnceKey = "kiln.build.placeonce";
+    internal static int PlaceOnceBusyLimitMs = 300_000;
 
     private sealed class PlaceOnceBook
     {
@@ -105,7 +106,8 @@ public static partial class Build
 
     /// <summary>Runs <paramref name="edit"/> (any Kiln.Build edits; return true when it worked) unless the calling
     /// mod already placed <paramref name="key"/> in this world.</summary>
-    /// <remarks>A second call for a key that is being placed waits for the first. Inside another PlaceOnce's edit it gets
+    /// <remarks>A second call for a key that is being placed waits up to five minutes for the first, then returns an
+    /// error without interrupting the original placement. Inside another PlaceOnce's edit it gets
     /// an error at once instead: two edits could wait for each other. A call that is waiting or placing when the mod
     /// unloads or the world stops is answered with an error.</remarks>
     [TickThreadOnly]
@@ -187,6 +189,7 @@ public static partial class Build
         // several ticks), so a second call meanwhile (two players joining) waits for the first and then finds its record,
         // or places when the first failed.
         var slot = (Mod: mod, Session: Lifecycle.ServerSession, Key: key);
+        var waitingSince = Environment.TickCount64;
         bool Ended() => mine.Task.IsCompleted || !mod.Alive || Lifecycle.ServerSession != slot.Session || Lifecycle.Phase is ServerPhase.Stopping or ServerPhase.Idle;
         while (true)
         {
@@ -202,7 +205,12 @@ public static partial class Build
             for (var parent = CurrentPlacement.Value; parent is not null; parent = parent.Parent)
                 if (!parent.Done.IsCompleted)
                     return new PlaceOnceResult(false, false, null, null, "an edit cannot wait for another placement in progress");
-            await running;  // never faults: set in the finally below
+            var left = Math.Max(0, PlaceOnceBusyLimitMs - (Environment.TickCount64 - waitingSince));
+            try { await running.WaitAsync(TimeSpan.FromMilliseconds(left)); }
+            catch (TimeoutException)
+            {
+                return new PlaceOnceResult(false, false, null, null, "the earlier placement is still running");
+            }
         }
         var outer = CurrentPlacement.Value;
         CurrentPlacement.Value = new Placement(mine.Task, outer);

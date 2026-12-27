@@ -106,6 +106,36 @@ public sealed class BuildPlaceOnceTwiceTests
     }
 
     [Fact]
+    public void A_busy_key_times_out_only_the_waiter_and_keeps_the_first_edit_exclusive()
+    {
+        FakeBuildTable.Use();
+        using var kit = new KilnHarness();
+        kit.Step(2);
+        FakeBuildTable.Reset();
+        var mod = kit.Load<TerrainFixture>(new ModManifest("placeonce-busy"));
+        kit.Step(2);
+        var slow = new TaskCompletionSource<bool>();
+        var first = kit.As(mod, () => Build.PlaceOnce("camp", () => slow.Task));
+        var limit = Build.PlaceOnceBusyLimitMs;
+        Assert.Equal(300_000, limit);
+        try
+        {
+            Build.PlaceOnceBusyLimitMs = 0;
+            for (var i = 0; i < 2; i++)
+            {
+                var second = kit.As(mod, () => Build.PlaceOnce("camp", () => Task.FromResult(true)));
+                Assert.True(second.IsCompleted);
+                Assert.Contains("still running", second.Result.Error);
+                Assert.False(first.IsCompleted);
+            }
+        }
+        finally { Build.PlaceOnceBusyLimitMs = limit; }
+        slow.SetResult(true);
+        kit.StepUntil(() => first.IsCompleted, 40);
+        Assert.True(first.Result.Placed);
+    }
+
+    [Fact]
     public void A_waiter_can_place_after_a_failed_edit()
     {
         FakeBuildTable.Use();
