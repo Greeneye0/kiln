@@ -403,7 +403,7 @@ struct OwnerSlot {
     uintptr_t world = 0;
     uint32_t entity = 0;
     uint32_t handle = 0;       // connection handle (incarnation)
-    uint64_t account_id = 0;  // join step (incarnation)
+    uint64_t account_id = 0;  // account when known
     uintptr_t container = 0;   // latest validated BuffContainer* (0 if unknown/stale)
     bool binding_stale = false;
 
@@ -470,13 +470,13 @@ struct OwnerSlot {
         }
     }
 
-    void reset_for_owner(uint64_t epoch, uintptr_t w, uint32_t e, uint32_t h, uint64_t js, uintptr_t c) noexcept {
+    void reset_for_owner(uint64_t epoch, uintptr_t w, uint32_t e, uint32_t h, uint64_t account, uintptr_t c) noexcept {
         in_use = true;
         world_epoch = epoch;
         world = w;
         entity = e;
         handle = h;
-        account_id = js;
+        account_id = account;
         container = c;
         binding_stale = false;
         bank_active = false;
@@ -1545,6 +1545,7 @@ class Manager {
 struct HookSites {
     uintptr_t apply_find_call = 0;
     uintptr_t canuse_find_call = 0;
+    uintptr_t consume_ret = 0;
     uintptr_t canuse_ret_a = 0;
     uintptr_t canuse_ret_b = 0;
     uintptr_t remove_mid = 0;
@@ -1608,9 +1609,15 @@ class MidAdapter {
         // kiln-game-value: sigdb @gamedata/BuffFindSlot.loop (OptionalOld: u32 old_type at +0, u8 present at +4)
         if (!rd(r->r9, &forced_old, sizeof forced_old) || !rd(r->r9 + 4, &has_forced, sizeof has_forced)) return;
         const uint32_t target = static_cast<uint32_t>(r->r14);
+        // kiln-game-value: sigdb rules/BuffConsumed and gamedata/BuffApplyFindCall. Only the consuming
+        // event keeps the item in EDI. Apply saves RDI at entry RSP - 0x18 and sets RBP = entry RSP - 0x548.
+        uintptr_t ret = 0;
+        uint32_t item = 0;
+        if (s_.consume_ret && r->rbp && rd(r->rbp + 0x548, &ret, sizeof ret) && ret == s_.consume_ret)
+            (void)rd(r->rbp + 0x530, &item, sizeof item);
         const uint32_t tid = env_.current_tid ? env_.current_tid(env_.user) : 0u;
         const LookupOutcome lo = mgr_.on_find_slot(storage, target, r->rdx, r->r8, has_forced != 0, forced_old,
-                                                   /*read_only=*/false, r->rsp, tid, 0u, true);
+                                                   /*read_only=*/false, r->rsp, tid, item, true);
         if (lo.action != LookupAction::Handled) return;
         if (!wr(r->rcx, &lo.result, sizeof lo.result)) return;
         r->rax = r->rcx;
@@ -1628,11 +1635,21 @@ class MidAdapter {
         if (!rd(r->r9, &forced_old, sizeof forced_old) || !rd(r->r9 + 4, &has_forced, sizeof has_forced)) return;
         uintptr_t ret_addr = 0;
         (void)rd(r->rsp + static_cast<uintptr_t>(s_.canuse_ret_off), &ret_addr, sizeof ret_addr);
+        // kiln-game-value: sigdb gamedata/BuffCanUseCallA/B. CanUse saves the caller's RSI and RBP
+        // at entry RSP + 0x18 and +0x10. A keeps ItemInfo in RSI. B looked up [caller RBP - 0x28].
+        uint32_t item = 0;
+        uintptr_t saved = 0;
+        if (s_.canuse_ret_a && ret_addr == s_.canuse_ret_a &&
+            rd(r->rsp + s_.canuse_ret_off + 0x18, &saved, sizeof saved) && saved)
+            (void)rd(saved, &item, sizeof item);
+        if (s_.canuse_ret_b && ret_addr == s_.canuse_ret_b &&
+            rd(r->rsp + s_.canuse_ret_off + 0x10, &saved, sizeof saved) && saved >= 0x28)
+            (void)rd(saved - 0x28, &item, sizeof item);
         const bool known_caller = (s_.canuse_ret_a && ret_addr == s_.canuse_ret_a) ||
                                   (s_.canuse_ret_b && ret_addr == s_.canuse_ret_b);
         const uint32_t tid = env_.current_tid ? env_.current_tid(env_.user) : 0u;
         const LookupOutcome lo = mgr_.on_find_slot(storage, /*target_entity=*/0u, r->rdx, r->r8, has_forced != 0,
-                                                   forced_old, /*read_only=*/true, r->rsp, tid, 0u, known_caller);
+                                                   forced_old, /*read_only=*/true, r->rsp, tid, item, known_caller);
         if (lo.action != LookupAction::Handled) return;
         if (!wr(r->rcx, &lo.result, sizeof lo.result)) return;
         r->rax = r->rcx;
@@ -1673,7 +1690,7 @@ class MidAdapter {
             return;
         }
         if (co.dirty_window) {
-            r->r15 = (r->r15 & ~uintptr_t{0xFFu}) | uintptr_t{1u};
+            r->r15 |= 1u;
         }
     }
 

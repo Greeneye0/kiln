@@ -1328,6 +1328,7 @@ void test_mid_adapter_first_eight() {
     bs::HookSites sites{};
     sites.apply_find_call = 0x1401611efull;
     sites.canuse_find_call = 0x1401638e5ull;
+    sites.consume_ret = 0x140077141ull;
     sites.canuse_ret_a = 0x1400b4d1cull;
     sites.canuse_ret_b = 0x1400b5cf1ull;
     sites.remove_mid = 0x14005e4e0ull;
@@ -1408,7 +1409,7 @@ void test_mid_adapter_first_eight() {
         r.rcx = 0xC1C1C1C1C1C1C1C1ull;
         r.rbx = 0xB1B1B1B1B1B1B1B1ull;
         r.rax = 0xA1A1A1A1A1A1A1A1ull;
-        r.rbp = 0xB0B0B0B0B0B0B0B0ull;
+        r.rbp = 0;
         r.rsp = reinterpret_cast<uintptr_t>(stack);
         r.rip = rip;
         return r;
@@ -1434,6 +1435,36 @@ void test_mid_adapter_first_eight() {
         check(mgr.service_take_refusals(refs, 4, &rcnt) == KILN_OK && rcnt == 0, "asleep ApplyFindCall emits 0 refusals");
     }
 
+    mgr.set_active(false, KILN_BUFF_ROOM_REASON_CONFIG);
+    {
+        alignas(16) uint8_t caller[0x600]{};
+        const uintptr_t frame = reinterpret_cast<uintptr_t>(caller) + 0x50;
+        uint32_t item_a = 0xff24634f, item_b = 0xabcde012, consumed = 0x12345678;
+        std::memcpy(caller + 0x50 - 0x28, &item_b, 4);
+        std::memcpy(caller + 0x50 + 0x530, &consumed, 4);
+        std::memcpy(caller + 0x50 + 0x548, &sites.consume_ret, 8);
+        set_stack_u64(0x70, reinterpret_cast<uintptr_t>(&item_a));
+        set_stack_u64(0x68, frame);
+        for (uint32_t expected : {item_a, item_b, consumed}) {
+            const bool apply = expected == consumed;
+            set_stack_u64(0x58, expected == item_b ? sites.canuse_ret_b : sites.canuse_ret_a);
+            auto r = make_sentinels(apply ? sites.apply_find_call : sites.canuse_find_call);
+            r.rbp = frame;
+            r.rcx = reinterpret_cast<uintptr_t>(&out16);
+            r.rdx = gc.addr();
+            r.r8 = b2001.addr();
+            r.r9 = reinterpret_cast<uintptr_t>(&opt_none);
+            if (apply) adapter.on_apply_find_call(&r);
+            else adapter.on_can_use_find_call(&r);
+            KilnBuffRoomRefusal row{};
+            uint32_t count = 0;
+            check(mgr.service_take_refusals(&row, 1, &count) == KILN_OK && count == 1 && row.item == expected,
+                  "both preflights and consuming Apply report the actual item");
+        }
+        set_stack_u64(0x58, 0);
+        set_stack_u64(0x70, 0);
+        set_stack_u64(0x68, 0);
+    }
     // Active: Hook 1 (ApplyFindCall) handles 17th buff -> writes Result16, sets RAX=out, RIP=site+5, preserves all other regs!
     mgr.set_active(true);
     bs::BuffRow* banked_slot = nullptr;
@@ -1592,6 +1623,7 @@ void test_capture_save_proof_and_mid_adapter() {
     bs::HookSites sites{};
     sites.apply_find_call = 0x1401611efull;
     sites.canuse_find_call = 0x1401638e5ull;
+    sites.consume_ret = 0x140077141ull;
     sites.canuse_ret_a = 0x1400b4d1cull;
     sites.canuse_ret_b = 0x1400b5cf1ull;
     sites.remove_mid = 0x14005e4e0ull;
