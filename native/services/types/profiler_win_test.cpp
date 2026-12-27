@@ -7,6 +7,11 @@
 // KILN_TYPES_BEFORE builds the bench over an older copy of types.cpp, for a before and after.
 #include KILN_TYPES_SOURCE
 
+#include "../../core/src/private_pages.h"
+
+#include <intrin.h>
+#include <psapi.h>
+
 #include <algorithm>
 #include <cstdlib>
 #include <thread>
@@ -151,6 +156,41 @@ void h_print(const char* what, int threads, std::pair<uint64_t, double> r) {
     std::fflush(stdout);
 }
 
+// The project's way of reading memory that may not be there: a copy under an exception handler.
+__declspec(noinline) bool h_guarded_read(uint64_t* out, const void* from) noexcept {
+    __try {
+        __movsb(reinterpret_cast<unsigned char*>(out), static_cast<const unsigned char*>(from), sizeof *out);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+std::atomic<uint64_t> h_sink_ok{0}, h_sink_no{0};
+
+// kiln.assets' loaded_prod.cpp committed_readable() (measured, not repaired here): one VirtualQuery per listed resource.
+bool h_assets_committed_readable(uintptr_t address, size_t size) {
+    if (!size) return true;
+    if (!address || size > UINTPTR_MAX - address) return false;
+    const uintptr_t end = address + size;
+    uintptr_t cursor = address;
+    while (cursor < end) {
+        MEMORY_BASIC_INFORMATION info{};
+        if (!VirtualQuery(reinterpret_cast<const void*>(cursor), &info, sizeof info)) return false;
+        const DWORD protection = info.Protect & 0xff;
+        if (info.State != MEM_COMMIT || (info.Protect & (PAGE_GUARD | PAGE_NOACCESS)) ||
+            !(protection == PAGE_READONLY || protection == PAGE_READWRITE || protection == PAGE_WRITECOPY ||
+              protection == PAGE_EXECUTE_READ || protection == PAGE_EXECUTE_READWRITE || protection == PAGE_EXECUTE_WRITECOPY))
+            return false;
+        const auto region = reinterpret_cast<uintptr_t>(info.BaseAddress);
+        if (info.RegionSize > UINTPTR_MAX - region) return false;
+        const uintptr_t region_end = region + info.RegionSize;
+        if (cursor < region || cursor >= region_end) return false;
+        cursor = region_end < end ? region_end : end;
+    }
+    return true;
+}
+
 int h_bench(size_t gigabytes, double seconds) {
     HWorld* w = h_world(gigabytes << 30);
     if (!w) {
@@ -160,17 +200,71 @@ int h_bench(size_t gigabytes, double seconds) {
     SYSTEM_INFO si{};
     GetSystemInfo(&si);
     std::printf("block %zu GB, %lu processors, %d programs, %d slices\n", gigabytes, si.dwNumberOfProcessors, kPrograms, kSlices);
+    auto* const block = reinterpret_cast<uint8_t*>(w) - 0x10000;
+    const size_t bytes = gigabytes << 30;
+    kiln::pages::PrivateRuns known;  // shared here, one per thread in the product: read_write_now changes nothing
+    known.remember(reinterpret_cast<uintptr_t>(block), reinterpret_cast<uintptr_t>(block) + bytes);
+    const auto at = [&](int t, uint64_t n) -> const void* { return &w->slices[(n + uint64_t(t) * 97) % kSlices].entry; };
     for (const int threads : {1, 8, 16}) {
-        h_print("VirtualQuery at the block's start", threads, h_run(threads, seconds, [&](int t, uint64_t n) {
-            MEMORY_BASIC_INFORMATION mbi{};
-            VirtualQuery(&w->slices[(n + uint64_t(t) * 97) % kSlices], &mbi, sizeof mbi);
-        }));
+#ifndef KILN_TYPES_BEFORE
+        // VirtualQuery walks from the page asked to the end of the region of equal pages
+        for (const size_t ahead : {size_t{64} << 20, size_t{512} << 20, bytes - 0x20000}) {
+            if (ahead > bytes) continue;
+            const std::string label = "VirtualQuery, " + std::to_string((ahead + (1u << 20) - 1) >> 20) + " MB of region ahead";
+            h_print(label.c_str(), threads, h_run(threads, seconds, [&](int t, uint64_t n) {
+                MEMORY_BASIC_INFORMATION mbi{};
+                VirtualQuery(block + bytes - ahead + ((n + uint64_t(t)) % 16) * 4096, &mbi, sizeof mbi);
+            }));
+        }
         h_print("ReadProcessMemory, 8 bytes", threads, h_run(threads, seconds, [&](int t, uint64_t n) {
             uint64_t v = 0;
             SIZE_T got = 0;
-            ReadProcessMemory(GetCurrentProcess(), &w->slices[(n + uint64_t(t) * 97) % kSlices].entry, &v, sizeof v, &got);
+            ReadProcessMemory(GetCurrentProcess(), at(t, n), &v, sizeof v, &got);
+        }));
+        h_print("guarded direct read, 8 bytes", threads, h_run(threads, seconds, [&](int t, uint64_t n) {
+            uint64_t v = 0;
+            h_guarded_read(&v, at(t, n));
+        }));
+        h_print("QueryWorkingSetEx, one page", threads, h_run(threads, seconds, [&](int t, uint64_t n) {
+            PSAPI_WORKING_SET_EX_INFORMATION page{const_cast<void*>(at(t, n)), {}};
+            QueryWorkingSetEx(GetCurrentProcess(), &page, sizeof page);
+        }));
+        h_print("remembered private run, 8 bytes writable now", threads, h_run(threads, seconds, [&](int t, uint64_t n) {
+            const auto from = reinterpret_cast<uintptr_t>(at(t, n));
+            if (known.read_write_now(from, from + 8)) h_sink_ok.fetch_add(1, std::memory_order_relaxed);
+            else h_sink_no.fetch_add(1, std::memory_order_relaxed);
+        }));
+#endif
+        h_print("types.cpp's 16 reads of one event_each", threads, h_run(threads, seconds, [&](int t, uint64_t n) {
+            uint64_t v = 0;
+            for (uint64_t k = 0; k < 16; ++k) g_memory.read(reinterpret_cast<uint64_t>(at(t, n + k * 131)), &v, sizeof v);
         }));
     }
+#ifndef KILN_TYPES_BEFORE
+    std::printf("remembered-run checks: %llu ok, %llu no\n", static_cast<unsigned long long>(h_sink_ok.load()),
+                static_cast<unsigned long long>(h_sink_no.load()));
+    // assets loaded_list: one committed_readable (VirtualQuery) per listed resource, spread across the block
+    {
+        constexpr size_t kListed = 100;
+        const size_t stride = (bytes - 0x20000) / kListed;
+        for (const int threads : {1, 8}) {
+            h_print("assets loaded_list, 1 resource (block start)", threads, h_run(threads, seconds, [&](int t, uint64_t n) {
+                h_assets_committed_readable(reinterpret_cast<uintptr_t>(block + 0x10000 + ((n + uint64_t(t)) % 16) * 4096), 256);
+            }));
+            const auto r = h_run(threads, seconds, [&](int t, uint64_t n) {
+                for (size_t i = 0; i < kListed; ++i)
+                    h_assets_committed_readable(
+                        reinterpret_cast<uintptr_t>(block + 0x10000 + i * stride + ((n + uint64_t(t)) % 8) * 4096), 256);
+            });
+            h_print("assets loaded_list, 100 resources across block", threads, r);
+            if (r.first) {
+                const double ms_call = double(threads) * 1e3 * r.second / double(r.first);
+                std::printf("  -> %.2f ms per 100-resource list (%.3f ms/resource)\n", ms_call, ms_call / double(kListed));
+                std::fflush(stdout);
+            }
+        }
+    }
+#endif
     const auto runner = [&](int t, uint64_t n) {
         const size_t s = size_t(n + uint64_t(t) * 137) % kSlices;
         h_call(&w->slices[s], s & 1 ? &w->client : &w->server, s, uint64_t(t));
@@ -257,6 +351,51 @@ int h_test() {
         H_CHECK(h_counted() == 0, "%llu wrong slices counted", (unsigned long long)h_counted());
         h_call(&w->slices[0], reinterpret_cast<HStorage*>(dead), 0, 0);
         H_CHECK(h_counted() == 1, "a good slice with an unreadable storage still counts");
+    }
+
+    // the memory events and writes go through: refused where it cannot be read or written, a guard page left in place
+    {
+        constexpr size_t kPage = 4096;
+        auto* m = static_cast<uint8_t*>(VirtualAlloc(nullptr, 3 * kPage, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+        const auto at = reinterpret_cast<uint64_t>(m);
+        DWORD old = 0;
+        VirtualProtect(m + kPage, kPage, PAGE_READONLY, &old);
+        VirtualProtect(m + 2 * kPage, kPage, PAGE_NOACCESS, &old);
+        uint64_t v = 7, back = 0;
+        uint8_t wide[16]{};
+        H_CHECK(g_memory.write(at, &v, sizeof v) && g_memory.read(at, &back, sizeof back) && back == 7, "write and read");
+        H_CHECK(g_memory.writable(at, kPage) && m[0] == 7, "asking whether it can be written changes nothing");
+        H_CHECK(!g_memory.writable(at + kPage - 8, 16) && !g_memory.writable(at + kPage, 4) &&
+                    !g_memory.write(at + kPage, &v, sizeof v), "a read-only page is not written");
+        H_CHECK(g_memory.read(at + kPage, &back, sizeof back) && back == 0, "a read-only page is read");
+        H_CHECK(!g_memory.read(at + 2 * kPage, &back, sizeof back) && !g_memory.read(at + 2 * kPage - 8, wide, sizeof wide),
+                "a no-access page, also when the range only reaches into it");
+        H_CHECK(!g_memory.read(0, &back, sizeof back) && !g_memory.write(0, &v, sizeof v) && !g_memory.writable(0, 4) &&
+                    !g_memory.read(UINT64_MAX - 2, &back, sizeof back), "null and an overflowing range");
+        MEMORY_BASIC_INFORMATION mbi{};
+        const auto guarded = [&] {
+            VirtualQuery(m + kPage, &mbi, sizeof mbi);
+            return (mbi.Protect & PAGE_GUARD) != 0;
+        };
+        VirtualProtect(m + kPage, kPage, PAGE_READWRITE | PAGE_GUARD, &old);
+        H_CHECK(!g_memory.read(at + kPage + 64, &back, sizeof back) && guarded(), "a guard page read: refused, the guard stays");
+        H_CHECK(!g_memory.read(at + kPage + 64, &back, sizeof back) && guarded(), "a guard page read twice: still refused");
+        H_CHECK(!g_memory.writable(at + kPage + 64, 4) && guarded(), "a guard page probed: refused, the guard stays");
+        H_CHECK(!g_memory.write(at + kPage + 64, &v, sizeof v) && guarded(), "a guard page written: refused, the guard stays");
+        VirtualFree(m, 0, MEM_RELEASE);
+        // An unmapped page and an address in the middle of a freed region.
+        auto* unmapped = static_cast<uint8_t*>(VirtualAlloc(nullptr, kPage, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+        const auto u = reinterpret_cast<uint64_t>(unmapped);
+        VirtualFree(unmapped, 0, MEM_RELEASE);
+        H_CHECK(!g_memory.read(u, &back, sizeof back) && !g_memory.writable(u, 8) && !g_memory.write(u, &v, sizeof v),
+                "an unmapped page: read, probe and write refused");
+        auto* freed = static_cast<uint8_t*>(VirtualAlloc(nullptr, 16 * kPage, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+        const auto mid = reinterpret_cast<uint64_t>(freed + 8 * kPage);
+        H_CHECK(g_memory.write(mid, &v, sizeof v) && g_memory.read(mid, &back, sizeof back) && back == 7,
+                "middle of a 16-page region works before free");
+        VirtualFree(freed, 0, MEM_RELEASE);
+        H_CHECK(!g_memory.read(mid, &back, sizeof back) && !g_memory.writable(mid, 8) && !g_memory.write(mid, &v, sizeof v),
+                "middle of a freed region: read, probe and write refused");
     }
 
     // profile off while 16 threads call: once it returned, no counter changes

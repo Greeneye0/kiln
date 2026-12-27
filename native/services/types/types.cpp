@@ -11,6 +11,7 @@
 //    hash is checked against the world's map first: an unknown hash crashes the game's distributor.
 // Technique credit: Shrouded Engine Tweaks (MIT, Cacaida); docs/re/shrouded-engine-tweaks.md.
 #include <windows.h>
+#include <intrin.h>
 
 #include <atomic>
 #include <array>
@@ -132,7 +133,8 @@ void logf(int level, const char* fmt, ...) {
 KilnStr ks(std::string_view s) { return KilnStr{s.data(), s.size()}; }
 std::string_view sv(KilnStr s) { return s.ptr ? std::string_view(s.ptr, s.len) : std::string_view(); }
 
-bool process_range(uint64_t address, uint64_t size, bool writing = false) {
+// Boot only (image_of_process): VirtualQuery walks the whole region around an address to say how far it reaches.
+bool process_range(uint64_t address, uint64_t size) {
     if (!address || size > UINTPTR_MAX - address) return false;
     const uint64_t end = address + size;
     while (address < end) {
@@ -142,35 +144,61 @@ bool process_range(uint64_t address, uint64_t size, bool writing = false) {
         const DWORD p = mbi.Protect & 0xff;
         const bool readable = p == PAGE_READONLY || p == PAGE_READWRITE || p == PAGE_WRITECOPY ||
                               p == PAGE_EXECUTE_READ || p == PAGE_EXECUTE_READWRITE || p == PAGE_EXECUTE_WRITECOPY;
-        const bool writable = p == PAGE_READWRITE || p == PAGE_WRITECOPY || p == PAGE_EXECUTE_READWRITE || p == PAGE_EXECUTE_WRITECOPY;
-        if (!readable || (writing && !writable)) return false;
+        if (!readable) return false;
         const uint64_t begin = reinterpret_cast<uint64_t>(mbi.BaseAddress);
         if (mbi.RegionSize > UINT64_MAX - begin || begin + mbi.RegionSize <= address) return false;
         address = std::min(end, begin + mbi.RegionSize);
     }
     return true;
 }
-// A copy under a structured-exception guard: false instead of a crash for a wrong pointer. It makes no system call and
-// costs nothing while nothing faults. No object with a destructor lives in its frame.
+// Game memory under a structured-exception guard: false instead of a crash for a wrong pointer. No system call and no
+// cost while nothing faults, whatever the size of the heap around the address. No object with a destructor lives in the
+// guarded frames.
+// A fault on a guard page takes the guard away: it is put back, so a wrong pointer into a thread's stack guard leaves
+// that stack as it was.
+int memory_fault(const EXCEPTION_POINTERS* e) noexcept {
+    const EXCEPTION_RECORD& r = *e->ExceptionRecord;
+    if (r.ExceptionCode == STATUS_GUARD_PAGE_VIOLATION && r.NumberParameters >= 2) {
+        auto* at = reinterpret_cast<void*>(r.ExceptionInformation[1]);
+        MEMORY_BASIC_INFORMATION mbi{};
+        DWORD old = 0;
+        if (VirtualQuery(at, &mbi, sizeof mbi)) VirtualProtect(at, 1, mbi.Protect | PAGE_GUARD, &old);
+    }
+    return EXCEPTION_EXECUTE_HANDLER;
+}
 bool guarded_copy(void* dst, const void* src, size_t n) noexcept {
     __try {
         std::memcpy(dst, src, n);
         return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } __except (memory_fault(GetExceptionInformation())) {
+        return false;
+    }
+}
+// Whether the byte can be written, without changing it (a locked compare-and-swap needs a writable page either way).
+bool guarded_probe(uint64_t address) noexcept {
+    __try {
+        _InterlockedCompareExchange8(reinterpret_cast<volatile char*>(address), 0, 0);
+        return true;
+    } __except (memory_fault(GetExceptionInformation())) {
         return false;
     }
 }
 struct ProcessMemory {
     bool read(uint64_t address, void* out, size_t size) const {
-        if (!out || !process_range(address, size)) return false;
-        SIZE_T got = 0;
-        return ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void*>(address), out, size, &got) && got == size;
+        if (!out || !address || size > UINTPTR_MAX - address) return false;
+        return guarded_copy(out, reinterpret_cast<const void*>(address), size);
     }
-    bool writable(uint64_t address, uint64_t size) const { return process_range(address, size, true); }
+    bool writable(uint64_t address, uint64_t size) const {
+        if (!address || size > UINTPTR_MAX - address) return false;
+        constexpr uint64_t kPage = 0x1000;  // kiln-game-value: not a game value: the OS page size
+        for (uint64_t at = address; at < address + size; at = (at | (kPage - 1)) + 1)
+            if (!guarded_probe(at)) return false;
+        return true;
+    }
     bool write(uint64_t address, const void* data, size_t size) const {
         if (!writable(address, size)) return false;
-        SIZE_T written = 0;
-        return WriteProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(address), data, size, &written) && written == size;
+        std::atomic_thread_fence(std::memory_order_release);  // an earlier write (an event's record) stays earlier
+        return guarded_copy(reinterpret_cast<void*>(address), data, size);
     }
 };
 const ProcessMemory g_memory;

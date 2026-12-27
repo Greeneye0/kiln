@@ -629,15 +629,15 @@ bool res::write(void* dst, const void* src, size_t n, uint32_t& prot) {
         return ok;
     };
     struct RestoreOnExit { decltype(restore)& fn; ~RestoreOnExit() { fn(); } } cleanup{restore};
+    // Page by page, the old protection from VirtualProtect itself: no VirtualQuery, which walks every page of the region
+    // around the address (milliseconds in the game's large heap) at every write a mod makes. It fails on a page that is
+    // not committed; a guard or no-access page is given back its protection and refused.
     while (at < end) {
-        MEMORY_BASIC_INFORMATION region{};
-        if (!VirtualQuery(reinterpret_cast<void*>(at), &region, sizeof region) || region.State != MEM_COMMIT ||
-            (region.Protect & (PAGE_GUARD | PAGE_NOACCESS))) { restore(); return false; }
-        uintptr_t base = reinterpret_cast<uintptr_t>(region.BaseAddress);
-        if (base > at || region.RegionSize > UINTPTR_MAX - base || base + region.RegionSize <= at) { restore(); return false; }
-        const size_t take = std::min<size_t>(end - at, base + region.RegionSize - at);
+        constexpr uintptr_t kPage = 0x1000;  // kiln-game-value: not a game value: the OS page size
+        const size_t take = std::min<size_t>(end - at, kPage - (at & (kPage - 1)));
         changed.push_back({reinterpret_cast<void*>(at), take, 0});
         if (!VirtualProtect(reinterpret_cast<void*>(at), take, PAGE_READWRITE, &changed.back().old)) { changed.pop_back(); restore(); return false; }
+        if (changed.back().old & (PAGE_GUARD | PAGE_NOACCESS)) { restore(); return false; }
         at += take;
     }
     prot = changed.front().old;
