@@ -52,9 +52,15 @@ std::vector<FrontEndEntry> clones_front_end_entries();
 std::vector<FrontEndEntry> nc_front_end_entries();
 
 // Adopts `defs` into `in` (a world's begin, or a deferred base's install): one add per entry and registry under its
-// mod, with `like` its base where the base is an entry there, then the composition again. Returns how many entries; notes:
-// why one was left out (kiln.log).
+// mod, with `like` its base where the base is an entry there, then the composition again (incremental when proven equal
+// to full compose, falling back to full compose otherwise). Returns how many entries; notes: why one was left out (kiln.log).
+struct AdoptStats {
+    bool incremental = false;     // true when incremental compose_adopt succeeded
+    bool full_fallback = false;   // true when full compose() ran as fallback
+    std::string fallback_reason;  // why full compose() ran
+};
 size_t registry_entries_adopt(RegistryLive* in, const std::vector<FrontEndEntry>& defs, std::vector<std::string>* notes);
+size_t registry_entries_adopt(RegistryLive* in, const std::vector<FrontEndEntry>& defs, std::vector<std::string>* notes, AdoptStats* stats);
 // registry_entries_adopt over this process's definitions (clones_front_end_entries, nc_front_end_entries), with the adopted
 // clones marked for the live back-end and the notes in kiln.log. RegistryLive::adopt (stage_service.cpp wires it; registry_live.cpp calls it at each world's begin and at install_live_base).
 size_t registry_entries_adopt_native(RegistryLive* in);

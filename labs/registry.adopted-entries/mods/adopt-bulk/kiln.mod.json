@@ -1,0 +1,11 @@
+{
+  "id": "adopt-bulk",
+  "name": "adopt bulk (lab only)",
+  "version": "1.0.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "AdoptBulk.dll",
+  "side": "both",
+  "clients": "kiln",
+  "license": "MIT",
+  "description": "Lab only: defines 1,000 gamedata clones (buffs, perks, creatures, status block) for incremental adoption timing and parity tests."
+}
