@@ -29,9 +29,49 @@ bool links{}, fail{}, absent{};
 uint64_t delay{};
 int walks{};
 bool connect() { return links = !fail; }
+const Hooks* sink{};
+bool hiding{};
+bool connect_camera(const Hooks& h, bool hide) { sink = &h; hiding = hide; return connect(); }
 void disconnect() { links = false; delay = 0; }
 void schedule(uint64_t d) { delay = d; }
 bool no_equipment(uint32_t session) { ++walks; return session == 42 && absent; }
+}
+namespace kui::gpu_frames {
+uint64_t submitted = 9999;
+bool photo_clock(uintptr_t graph, uintptr_t graphics, uint64_t& value) {
+    value = submitted;
+    return graph == 12 && graphics == 14;
+}
+}
+namespace witness {
+kphoto::Withdraw stop{};
+uint64_t id{}, selection{}, frame{};
+uint32_t player = 7;
+bool verdict = true, lost{};
+int probes{};
+KilnClientApi client{};
+const kphoto::Api api{
+    {sizeof(kphoto::Api), 1},
+    [](kphoto::Pin& p, kphoto::Withdraw signal) {
+        ++probes;
+        if (id || p.session != 42 || p.player != 7 || p.lease != 8 || p.revision != 9) return false;
+        stop = signal; id = p.id; p.plan = 5; p.after = selection; p.remaining_ms = 5000;
+        return true;
+    },
+    [](const kphoto::Pin& p, bool publish) {
+        if (p.id != id || (publish && lost)) return false;
+        if (publish) id = 0;
+        return true;
+    },
+    [](uint64_t i) { if (id == i) id = 0; },
+    [](const kphoto::Pin& p, uintptr_t renderer, kphoto::Draw& d) {
+        d.selection = ++selection;
+        d.frame = ++frame;
+        return id == p.id && renderer == 13;
+    },
+    [](const kphoto::Pin& p, uintptr_t renderer, const kphoto::Draw& d) {
+        return verdict && id == p.id && renderer == 13 && d.selection == selection && d.frame == frame;
+    }};
 }
 #include "../../../core/src/owners_internal.h"
 
@@ -1253,6 +1293,129 @@ static void photos() {
     CHECK(photo().state == KILN_PHOTO_NO_SOURCE && !p::active());
     id = photo(&req).generation;
     CHECK(!rt::photo_pass(id, 43, 1) && !p::active());
+    KilnCameraPhotoRequest request{};
+    request.size = sizeof request;
+    request.capture = req;
+    request.lease = 8; request.revision = 9; request.session = 42; request.player = 7;
+    auto reading = [&](const KilnCameraPhotoRequest* r = nullptr) {
+        KilnCameraPhoto out{};
+        out.size = sizeof out;
+        CHECK(rt::camera_photo(kMod, t, r, &out) == KILN_OK);
+        return out;
+    };
+    CHECK(!reading().progress.generation && !witness::probes && !p::links && !p::delay);
+    CHECK(reading(&request).progress.state == KILN_PHOTO_UNAVAILABLE && !p::links && !p::delay);
+    witness::client.header.size = sizeof(KilnClientApi);
+    witness::client.state = [](KilnClientState* state) -> KilnResult {
+        state->client_session = 42; state->local_player = witness::player; state->generation = 1;
+        return KILN_OK;
+    };
+    const auto service = api::table.service;
+    api::table.service = [](KilnStr n, uint32_t) -> const void* {
+        std::string name(n.ptr, n.len);
+        if (name == KILN_CLIENT_SERVICE) return &witness::client;
+        if (name == kphoto::service) return &witness::api;
+        return nullptr;
+    };
+    auto cancel_request = request;
+    cancel_request.capture.flags = KILN_RENDER_CAPTURE_STOP;
+    --request.revision;
+    CHECK(reading(&request).reason == KILN_CAMERA_PHOTO_REVISION && !p::links && !p::delay);
+    ++request.revision;
+    p::fail = true;
+    CHECK(reading(&request).progress.state == KILN_PHOTO_UNAVAILABLE && !witness::id && !p::links);
+    p::fail = false;
+    KilnCameraPhoto short_output{};
+    CHECK(rt::camera_photo(kMod, t, &request, &short_output) == KILN_ERR_INVALID_ARGUMENT);
+    short_output.size = sizeof short_output;
+    CHECK(rt::camera_photo(kOther, t, &request, &short_output) == KILN_ERR_NOT_FOUND);
+    const auto walked = p::walks;
+    uint64_t recording = 200;
+    auto begin = [&] {
+        auto now = reading(&request);
+        id = now.progress.generation;
+        CHECK(id && now.progress.state == KILN_PHOTO_SETTLING && p::active() == id && !p::hiding && p::delay);
+        o.frame();
+    };
+    auto expose = [&](bool early = false, bool fail = false) {
+        for (unsigned i = 0; i != 25; ++i) {
+            if (i == 23) host::ms += 399;
+            if (i == 24) ++host::ms;
+            p::Visit visit{};
+            visit.id = visit.frame.photo = id;
+            visit.frame.client = 13; visit.frame.device = 14; visit.frame.graph = 12; visit.frame.epoch = 3;
+            visit.frame.session = 42; visit.frame.area_ready = true; visit.frame.number = ++recording;
+            visit.draw.view.position[0] = INT64_C(3) << 32;
+            visit.draw.view.rotation[3] = 1;
+            visit.draw.view.fov = 1; visit.draw.view.near_plane = .25f; visit.draw.view.far_plane = 100;
+            CHECK(p::sink->enter(visit));
+            visit.draw.aspect = 1280.f / 720;
+            visit.frame.photo_passes = 1;
+            visit.projected = visit.inside = true;
+            src = o.world_source(); src.frame = recording; src.photo = id;
+            CHECK(rt::camera_source(visit, src) == (i == 24));
+            if (i == 24) {
+                ++src.nonce; CHECK(!copy()); --src.nonce;
+                ++src.render_w; CHECK(!copy()); --src.render_w;
+                if (early) CHECK(copy() == 1 && !copy());
+            }
+            visit.inside = false;
+            visit.returned = true;
+            p::sink->returned(visit);
+            if (i == 24 && fail) witness::verdict = false;
+            p::sink->ready(id, 13);
+            witness::verdict = true;
+            if (i == 23) CHECK(reading().progress.frames == 24 && reading().progress.ready_ms == 399);
+        }
+    };
+    begin();
+    expose();
+    CHECK(!reading().picture.frame && copy() == 1 && !p::active());
+    o.frame({}, false);
+    CHECK(!reading().picture.frame && pixels(shown));
+    kui::gpu_frames::submitted = recording - 1;
+    o.frame();
+    CHECK(!reading().picture.frame && pixels(shown));
+    kui::gpu_frames::submitted = recording;
+    o.frames(3);
+    auto good = reading();
+    CHECK(good.progress.state == KILN_PHOTO_READY && good.picture.frame == witness::frame &&
+          good.picture.frame != recording && good.picture.lease == 8 && good.picture.revision == 9 &&
+          good.picture.position[0] == 3 && !good.picture.hide_local && pixels(shown) && !witness::id && !p::links);
+    kui::gpu_frames::submitted = 9999;
+    gpu::world_color = kBlue;
+    for (int failure = 0; failure < 4; ++failure) {
+        begin();
+        cancel_request.generation = good.progress.generation;
+        CHECK(reading(&cancel_request).progress.state == KILN_PHOTO_SETTLING);
+        expose(true, failure == 0);
+        if (failure == 1) witness::lost = true;
+        if (failure == 2) {
+            cancel_request.generation = id;
+            CHECK(reading(&cancel_request).progress.state == KILN_PHOTO_CANCELLED);
+        }
+        if (failure == 3) ++witness::player;
+        o.frames(3);
+        witness::lost = false; witness::player = 7;
+        auto retained = reading();
+        CHECK(retained.reason && retained.progress.state != KILN_PHOTO_READY && !p::links && !witness::id);
+        CHECK(retained.picture.frame == good.picture.frame && pixels(shown) && o.look(t) == shown);
+    }
+    begin();
+    witness::id = 0; witness::stop(id);
+    CHECK(!p::active() && p::delay == 1);
+    rt::expire_photo(id);
+    CHECK(!p::links && reading().reason == KILN_CAMERA_PHOTO_REVISION && p::walks == walked);
+    begin();
+    expose(true);
+    o.frames(3);
+    CHECK(reading().picture.frame == witness::frame && pixels(kBlue));
+    CHECK(set(t, 8, 8, kRed, kKeep) == KILN_OK);
+    CHECK(reading().picture.frame == witness::frame);
+    o.frames(3);
+    CHECK(!reading().picture.frame && pixels(kRed));
+    gpu::world_color = shown;
+    api::table.service = service;
     id = photo(&req).generation;
     CHECK(id && rt::release(t) == KILN_OK && !p::active() && !p::links);
     CHECK(rt::texture_photo(kOther, other, &req, &s) == KILN_OK && p::active());

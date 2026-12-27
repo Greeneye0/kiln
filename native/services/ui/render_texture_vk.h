@@ -7,6 +7,7 @@
 #include <vulkan/vulkan.h>
 #include "render_texture.h"
 
+namespace kui::photo { struct Visit; }
 namespace kui::rtex {
 
 // The overlay's frame as vk.cpp records it (the present thread, g_mu held).
@@ -45,7 +46,10 @@ struct WorldSource {
     VkImageView view = VK_NULL_HANDLE;
     uint32_t render_w = 0, render_h = 0, tex_w = 0, tex_h = 0, format = 0;
     uint64_t photo = 0, frame = 0; // carried through the executor, never inferred from its thread
+    uint64_t nonce = 0;
+    bool operator==(const WorldSource&) const = default;
 };
+bool camera_source(photo::Visit&, WorldSource&);
 // A live texture waits for a world capture (lock-free): the tap reads the colour only then.
 bool world_wanted();
 bool photo_pass(uint64_t id, uint32_t session, uint64_t frame, bool area_ready = true);

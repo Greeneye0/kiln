@@ -14,6 +14,7 @@ namespace kui::photo {
 constexpr uint64_t limit = 3000, fresh = 500, settle = 400, ask = 100;
 constexpr uint32_t frames = 24;
 inline std::atomic<uint64_t> generation{};
+inline std::atomic<uint64_t> deadline_id{};
 inline uint64_t active() { return generation.load(std::memory_order_acquire); }
 
 struct Evidence {
@@ -72,7 +73,7 @@ struct Lease {
     uint32_t session{};
     bool has_frame{}, absent{};
     bool expired(uint64_t now) const { return now < start || now - start >= limit; }
-    bool sample(KilnRenderPhoto& s, uint64_t now, uint64_t frame, Evidence e, bool absent) {
+    bool sample(KilnRenderPhoto& s, uint64_t now, uint64_t frame, Evidence e, bool absent, bool hide = true) {
         if (has_frame && frame <= number) return false;
         number = frame;
         has_frame = true;
@@ -80,7 +81,7 @@ struct Lease {
         s.body = e.seen && Evidence::recent(now, e.body);
         s.equipment = e.armed && Evidence::recent(now, e.equipment);
         s.unequipped = absent && s.body && !s.equipment && now - e.first >= fresh;
-        const bool ready = s.body && (s.equipment || s.unequipped) && !expired(now);
+        const bool ready = (!hide || (s.body && (s.equipment || s.unequipped))) && !expired(now);
         if (!ready || breaks != e.breaks || !Evidence::recent(now, last)) s.frames = s.ready_ms = 0;
         last = now;
         breaks = e.breaks;

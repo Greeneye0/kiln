@@ -36,6 +36,7 @@ KilnResult KILN_CALL clear(KilnOwner owner);
 KilnResult KILN_CALL status(KilnRenderTextureStatus* out);
 
 KilnResult KILN_CALL texture_photo(KilnOwner, KilnHandle, const KilnRenderCapture*, KilnRenderPhoto*);
+KilnResult KILN_CALL camera_photo(KilnOwner, KilnHandle, const KilnCameraPhotoRequest*, KilnCameraPhoto*);
 void stop_photo();
 void expire_photo(uint64_t generation);
 

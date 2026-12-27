@@ -331,6 +331,28 @@ void world_cases() {
     check(g_world.empty() && !ran(kfaces::kTapType), "overwritten photo command cannot spend the replacement slot");
     execute(replacement);
     check(g_world.size() == 1 && !g_world[0].src.photo, "the replacement's own command still works");
+    {
+        kui::photo::Visit visit{};
+        visit.frame.kind = kui::stages::Kind::photo;
+        visit.frame.photo = 87;
+        visit.frame.number = 311;
+        visit.nonce = 99;
+        visit.projected = visit.inside = true;
+        kui::stages::Scope scope(&visit.frame);
+        kui::photo::visiting = &visit;
+        auto& pass = kui::stages::photo_pass;
+        pass = {&visit.frame, g_game.ctx, g_game.state, g_game.input};
+        check(!kiln_cmds(record_frame()) && visit.failed, "a different AA input cannot be copied");
+        visit.failed = false;
+        std::memcpy(&pass.colour, g_game.input + 0x10, sizeof pass.colour);
+        picture = record_frame();
+        pass = {};
+        kui::photo::visiting = nullptr;
+    }
+    g_world.clear();
+    execute(picture);
+    check(g_world.size() == 1 && g_world[0].src.photo == 87 && g_world[0].src.frame == 311 && g_world[0].src.nonce == 99,
+          "the exact colour command retains the draw nonce after its scope exits");
 
     // W2. Depth and colour in the same frame: both declared, one command, both copies.
     kui::faces_depth::wanted(true);
@@ -625,6 +647,10 @@ uint32_t record_world(VkCommandBuffer, const WorldSource& src) {
     }
     fdt::g_world.push_back({fdt::g_game.game_ran.size(), src});
     return 1;
+}
+bool camera_source(photo::Visit& visit, WorldSource& src) {
+    src.nonce = visit.nonce;
+    return true;
 }
 bool photo_pass(uint64_t id, uint32_t session, uint64_t frame, bool ready) {
     return id == 56 && session == 19 && frame == 38 && ready;

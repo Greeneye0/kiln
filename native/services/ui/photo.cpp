@@ -160,7 +160,7 @@ PTP_TIMER timer{};
 void CALLBACK timeout(PTP_CALLBACK_INSTANCE, void*, PTP_TIMER) {
     // The callback may already be queued at cancellation. Recheck the current
     // generation and deadline under the texture lock before doing anything.
-    if (const auto id = active()) rtex::expire_photo(id);
+    if (const auto id = deadline_id.load()) rtex::expire_photo(id);
 }
 #endif
 } // namespace
