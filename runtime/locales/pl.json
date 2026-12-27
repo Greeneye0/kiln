@@ -901,9 +901,7 @@
     "now": "Teraz",
     "applies_next": "Zadziała przy następnym uruchomieniu",
     "needs": {
-      "line": "Używane tylko wtedy, gdy {setting} ma wartość {value}",
-      "or": "{first} lub {last}",
-      "more": "{first}, {last}"
+      "line": "Tylko gdy {setting}: {value}"
     },
     "actions": "Akcje: {mod}",
     "actions_failed": "Coś tu poszło nie tak. Szczegóły są w logu moda.",

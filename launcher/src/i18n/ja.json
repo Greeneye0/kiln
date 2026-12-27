@@ -7510,7 +7510,7 @@
       "addItem": "{type} を追加",
       "more": "詳しく",
       "less": "閉じる",
-      "needs": "{setting}が{value}のときだけ使われます",
+      "needs": "{setting}：{value} のみ",
       "on": "オン",
       "off": "オフ",
       "changed": "変更済み",

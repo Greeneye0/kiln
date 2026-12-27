@@ -220,11 +220,11 @@ internal static unsafe class PlatesSettings
         [ShowWhen(nameof(Motion), WaterMotion.Fountain)]
         public bool Spray { get; set; } = true;
 
-        [Comment("Choose the colour yourself.")]
-        public bool OwnLook { get; set; }
+        [Comment("Make the water glow.")]
+        public bool SelfGlow { get; set; }
 
         [Comment("How strongly the water glows.")]
-        [ShowWhen(nameof(OwnLook)), Range(0, 100, 5, Unit = "%")]
+        [ShowWhen(nameof(SelfGlow)), Range(0, 100, 5, Unit = "%")]
         public int Glow { get; set; } = 40;
 
         [Comment("How far away it can be seen.")]
@@ -243,12 +243,22 @@ internal static unsafe class PlatesSettings
 
     /// <summary>A form of five sections of one class, four closed, one of those with a changed setting; <paramref name="caption"/>:
     /// the section whose caption has the focus (null: the inspected setting's row).</summary>
-    internal static void SectionsScene(PlateRun r, string inspected, string? caption = null)
+    internal static void SectionsScene(PlateRun r, string inspected, string? caption = null, bool picked = false, string? search = null)
     {
         Fixture(r);
         var water = Register<WaterConfig>("water-shows", "Water Shows", Path.Combine(r.Work, "session"));
         water.TrySet("harbour.motion", "Fountain", out _);
+        if (picked)
+        {
+            water.TrySet("garden.motion", "Fountain", out _);
+            water.TrySet("garden.selfGlow", true, out _);
+        }
         Scene(r, "water-shows", "water-shows/" + inspected, fixture: false, focus: caption is null ? null : "section:water-shows/" + caption);
+        if (search is not null && KilnShell.Provided(ShellSection.Settings) is PageSettings page)
+        {
+            page.FormTerm = search;
+            r.Settle(4);
+        }
     }
 
     // ---- settings that hold items (the shell scenes settings-items*; mod API 1.0) ----

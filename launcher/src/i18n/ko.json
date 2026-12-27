@@ -7510,7 +7510,7 @@
       "addItem": "{type} 추가",
       "more": "더 보기",
       "less": "간단히",
-      "needs": "{setting} 설정이 {value}일 때만 사용됩니다",
+      "needs": "{setting}: {value}일 때만",
       "on": "켜짐",
       "off": "꺼짐",
       "changed": "변경됨",

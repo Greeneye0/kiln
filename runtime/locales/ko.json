@@ -2382,9 +2382,7 @@
     "now": "현재",
     "applies_next": "다음 실행 때 적용",
     "needs": {
-      "line": "{setting} 설정이 {value}일 때만 사용됩니다",
-      "or": "{first} 또는 {last}",
-      "more": "{first}, {last}"
+      "line": "{setting}: {value}일 때만"
     },
     "actions": "{mod} 동작",
     "actions_failed": "여기서 문제가 생겼습니다. 자세한 내용은 모드의 로그에 있습니다.",

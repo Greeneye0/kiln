@@ -97,7 +97,7 @@ public sealed record ConfigEntry(string Path, string Type, string? Comment, obje
 
     /// <summary>What the entry needs to be used (<see cref="ShowWhenAttribute"/>): the conditions of the sections around it, the
     /// outermost first, then its own; all of them have to hold. Empty when there is none, or it was not valid. Kiln's settings
-    /// form greys the entry out (or leaves it out) while one does not hold; <see cref="ConfigFile.IsUsed"/> answers for a page
+    /// form hides the entry (or greys it out) while one does not hold; <see cref="ConfigFile.IsUsed"/> answers for a page
     /// of your own. Display only. Since 1.0.0.</summary>
     public IReadOnlyList<ConfigCondition> ShowWhen { get; init; } = [];
 
@@ -337,12 +337,12 @@ public abstract partial class ConfigFile
 
     /// <summary>The first condition that does not hold for the entry (its own and its sections', then those of the settings they
     /// name), and whether the entry is left out rather than greyed out for it; null: it is used. (Kiln.Ui)</summary>
-    internal (ConfigCondition Needs, bool Hide)? UnmetCondition(string path, Func<string, object?> valueOf) =>
+    internal (ConfigCondition Needs, bool Hidden)? UnmetCondition(string path, Func<string, object?> valueOf) =>
         _byPath.TryGetValue(path, out var e) ? Unmet(e.Node, valueOf) : null;
 
     // A condition names a sibling. Its enclosing sections have already been checked, so follow only the sibling's
     // own condition. Recursing into each sibling's sections would multiply the work with every level of nesting.
-    private (ConfigCondition Needs, bool Hide)? Unmet(ConfigNode node, Func<string, object?> valueOf)
+    private (ConfigCondition Needs, bool Hidden)? Unmet(ConfigNode node, Func<string, object?> valueOf)
     {
         ConfigCondition? first = null;
         for (var i = 0; i < node.Conditions.Count; i++)
@@ -356,7 +356,7 @@ public abstract partial class ConfigFile
                 else if (_byPath.TryGetValue(next.Path, out var other) && other.Node.Condition is { } sibling) next = sibling;
                 else break;
             }
-            if (first is not null && condition.Hide) return (first, true);
+            if (first is not null && !condition.Greyed) return (first, true);
         }
         return first is null ? null : (first, false);
     }
@@ -688,7 +688,7 @@ public abstract partial class ConfigFile
             ["path"] = c.Path,
             ["values"] = new JsonArray([.. c.Values.Select(v => ConfigSchema.ToJson(other.Node, v))]),
         };
-        if (c.Hide) o["hide"] = true;
+        if (c.Greyed) o["greyed"] = true;
         return o;
     }
 

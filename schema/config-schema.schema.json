@@ -61,12 +61,12 @@
   "$defs": {
     "showWhen": {
       "type": "object",
-      "description": "The entry or section is used only while another entry has one of the values: a form greys it out otherwise, with a line that says what it needs, or leaves it out (hide). It follows the value the form shows. Display only: files, values and checks are as without it. Absent: always used. Readers that do not know it show the entry as always.",
+      "description": "The entry or section is used only while another entry has one of the values: a form hides it otherwise, or greys it out with a line that says what it needs (greyed). It follows the value the form shows. Display only: files, values and checks are as without it. Absent: always used. Readers that do not know it show the entry as always.",
       "required": ["path", "values"],
       "properties": {
         "path": { "type": "string", "minLength": 1, "description": "The other entry's dotted path." },
         "values": { "type": "array", "minItems": 1, "items": { "type": ["boolean", "number", "string"] }, "description": "The values it needs, any one of them, as they stand in the file." },
-        "hide": { "type": "boolean", "default": false, "description": "Leave it out while it is not used, instead of greying it out." }
+        "greyed": { "type": "boolean", "default": false, "description": "Keep the unused setting visible and grey it out." }
       }
     }
   },

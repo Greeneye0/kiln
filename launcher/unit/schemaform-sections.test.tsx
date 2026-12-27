@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
+import Ajv2020 from "ajv/dist/2020";
+import addFormats from "ajv-formats";
 import { renderToStaticMarkup } from "react-dom/server";
+import common from "../../schema/common.schema.json";
+import configSchema from "../../schema/config-schema.schema.json";
+import example from "../../schema/examples/config-schema.json";
 import type { SchemaSnapshot, SnapshotEntry } from "../src/api/shared";
 import { SchemaForm, unusedFor, type SchemaFormProps } from "../src/ui/SchemaForm";
 
@@ -16,6 +21,28 @@ const render = (schema: SchemaSnapshot, filter?: string) => renderToStaticMarkup
 );
 const titles = (html: string) => [...html.matchAll(/class="k-sform-section-title">([^<]*)<\/span>/g)].map((m) => m[1]);
 const labels = (html: string) => [...html.matchAll(/<label[^>]*>([^<]*)<\/label>/g)].map((m) => m[1]);
+
+test("the format-1 example supports hiding by default and an optional boolean greyed flag", () => {
+  const ajv = new Ajv2020({ strict: false });
+  addFormats(ajv);
+  ajv.addSchema(common);
+  const validate = ajv.compile(configSchema);
+  expect(validate(example)).toBe(true);
+  const hidden = { path: "limits.mode", values: ["materials"] };
+  const withHint = (showWhen: unknown) => ({ ...example, sections: [{ ...example.sections[1], showWhen }] });
+  expect(validate(withHint(hidden))).toBe(true);
+  expect(validate(withHint({ ...hidden, greyed: "no" }))).toBe(false);
+});
+
+test("the launcher and in-game form share a single short hint in every language", async () => {
+  for (const lang of ["de", "en", "es", "fr", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-CN"]) {
+    const game = (await Bun.file(new URL(`../../runtime/locales/${lang}.json`, import.meta.url)).json()).settingspage;
+    const form = (await Bun.file(new URL(`../src/i18n/${lang}.json`, import.meta.url)).json()).ui.schemaForm;
+    expect(game.needs).toEqual({ line: form.needs });
+    expect(form.needs.match(/\{\w+\}/g)?.sort()).toEqual(["{setting}", "{value}"]);
+    expect([form.on, form.off]).toEqual([game.on, game.off]);
+  }
+});
 
 const tiers = ["admin", "trusted", "builder", "limited"];
 const tierNames = ["Admin", "Trusted", "Builder", "Limited"];
@@ -135,10 +162,10 @@ test("ServerReads entries show the server-reads line while other entries omit it
 
 const lamp = (path: string) => [
   entry(`${path}.motion`, { type: "enum", default: "Still", options: ["Still", "Fountain", "Cascade"] }),
-  entry(`${path}.height`, { type: "float", default: 3, showWhen: { path: `${path}.motion`, values: ["Fountain", "Cascade"] } }),
-  entry(`${path}.drops`, { showWhen: { path: `${path}.height`, values: [3] } }),
+  entry(`${path}.height`, { type: "float", default: 3, showWhen: { path: `${path}.motion`, values: ["Fountain", "Cascade"], greyed: true } }),
+  entry(`${path}.drops`, { showWhen: { path: `${path}.height`, values: [3], greyed: true } }),
   entry(`${path}.ownLook`, { type: "bool", default: false }),
-  entry(`${path}.look`, { type: "string", default: "", showWhen: { path: `${path}.ownLook`, values: [true], hide: true } }),
+  entry(`${path}.look`, { type: "string", default: "", showWhen: { path: `${path}.ownLook`, values: [true] } }),
 ];
 const lamps = snapshot([section("first"), { ...section("second"), collapsed: true }], [...lamp("first"), ...lamp("second")]);
 const form = (props: Partial<SchemaFormProps>) => renderToStaticMarkup(<SchemaForm schema={lamps} values={{}} onChange={() => {}} {...props} />);
@@ -147,21 +174,21 @@ const row = (html: string, path: string) => html.split('<div class="k-sform-row'
 test("a setting that is not used now is greyed out with its line, off, and follows the values in the form", () => {
   const height = row(form({}), "first.height")!;
   expect(height).toStartWith(" unused");
-  expect(height).toContain('<span id="sf-first-height-needs" class="k-hint k-sform-needs">Only used while Motion is Fountain or Cascade</span>');
+  expect(height).toContain('<span id="sf-first-height-needs" class="k-hint k-sform-needs">Only with Motion: Fountain / Cascade</span>');
   expect(height).toContain("disabled");
-  expect(row(form({}), "first.drops")).toContain("Only used while Motion is");  // what it needs is not used itself
+  expect(row(form({}), "first.drops")).toContain("Only with Motion:");  // what it needs is not used itself
   expect(row(form({}), "first.look")).toBeUndefined();
   const on = form({ values: { first: { motion: "cascade", ownLook: true } } });
-  expect(row(on, "first.height")).not.toContain("Only used");
+  expect(row(on, "first.height")).not.toContain("Only with");
   expect(row(on, "first.height")).not.toContain("disabled");
-  expect(row(on, "first.drops")).not.toContain("Only used");
+  expect(row(on, "first.drops")).not.toContain("Only with");
   expect(row(on, "first.look")).toBeDefined();
-  expect(row(form({ values: { first: { motion: "Fountain", height: 4 } } }), "first.drops")).toContain("Only used while Height is 3");
+  expect(row(form({ values: { first: { motion: "Fountain", height: 4 } } }), "first.drops")).toContain("Only with Height: 3");
 });
 
 test("a filter finds a setting that is left out and shows it greyed out, in a closed section too", () => {
   const html = form({ filter: "look" });
-  expect(row(html, "first.look")).toContain("Only used while Own Look is On");
+  expect(row(html, "first.look")).toContain("Only with Own Look: On");
   expect(row(html, "second.look")).toBeDefined();
   expect(html).not.toContain("aria-expanded");
 });
@@ -201,7 +228,7 @@ test("a section's condition counts for everything in it, and values are compared
   expect(unusedFor(s, { size: 0.1 + 0.2 }, "a.x")).toBeNull();
   expect(unusedFor(s, {}, "a.y")).toBeNull();
   expect(unusedFor(s, {}, "a.z")).toBeNull();
-  expect(unusedFor(s, { on: false }, "a.y")).toEqual({ needs: { path: "on", values: [true] }, hide: false });
+  expect(unusedFor(s, { on: false }, "a.y")).toEqual({ needs: { path: "on", values: [true] }, hidden: true });
 });
 
 test("unknown or incomplete display hints leave controls usable", () => {
@@ -243,4 +270,21 @@ test("a hidden entry only counts towards its closed section when a warning needs
   const both = head({ errors: [{ path: "second.look", message: "no" }], pending: ["second.look"] });
   expect(both).toContain(">Invalid value<");
   expect(both).toContain(">Pending<");
+});
+
+test("conditions hide rows and whole sections by default, keeping errors and matching searches readable", () => {
+  const flag = entry("enabled", { type: "bool", default: false });
+  const needs = { path: "enabled", values: [true] };
+  const schema = snapshot([{ ...section("water"), showWhen: needs }, section("other")], [
+    flag, entry("water.amount"), entry("other.height", { showWhen: needs }), entry("other.size"),
+  ]);
+  const off = form({ schema });
+  expect(titles(off)).toEqual(["Other"]);
+  expect(row(off, "other.height")).toBeUndefined();
+  expect(row(form({ schema, filter: "height" }), "other.height")).toContain("Only with Enabled: On");
+  const bad = row(form({ schema, errors: [{ path: "water.amount", message: "Bad amount" }] }), "water.amount");
+  expect(bad).toContain("Only with Enabled: On");
+  expect(bad).toContain("Bad amount");
+  expect(bad).toContain("disabled");
+  expect(row(form({ schema, values: { enabled: true } }), "other.height")).toBeDefined();
 });

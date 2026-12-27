@@ -78,7 +78,10 @@ internal static unsafe class ShellScenes
         // a mod's Settings form of 13 rows (the row density, 0.2.0-dev.32.3), at 100 % and at the player's Kiln size 150 %
         ["settings-many"] = new(1920, 1080, r => PlatesSettings.ManyScene(r)),
         // [ShowWhen] and [Collapsed]: a setting that is not used now, five sections with four closed, the focus on a closed one's caption
-        ["settings-needs"] = new(1920, 1080, r => PlatesSettings.SectionsScene(r, "garden.height")),
+        ["settings-needs"] = new(1920, 1080, r => PlatesSettings.SectionsScene(r, "garden.height", search: "Height")),
+        ["settings-hidden-still"] = new(1920, 1080, r => PlatesSettings.SectionsScene(r, "garden.motion")),
+        ["settings-hidden-picked"] = new(1920, 1080, r => PlatesSettings.SectionsScene(r, "garden.glow", picked: true)),
+        ["settings-hidden-search"] = new(1920, 1080, r => PlatesSettings.SectionsScene(r, "garden.height", search: "Height")),
         ["settings-sections"] = new(1920, 1080, r => PlatesSettings.SectionsScene(r, "garden.motion")),
         ["settings-section-focus"] = new(1920, 1080, r => PlatesSettings.SectionsScene(r, "garden.motion", "harbour")) { Input = "xbox" },
         ["settings-many-large"] = new(1920, 1080, r => PlatesSettings.ManyScene(r)) { UiScale = 1.5f },

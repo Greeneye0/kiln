@@ -877,9 +877,7 @@
     "now": "Ora",
     "applies_next": "Vale dal prossimo avvio",
     "needs": {
-      "line": "Si usa solo quando {setting} è su {value}",
-      "or": "{first} o {last}",
-      "more": "{first}, {last}"
+      "line": "Solo con {setting}: {value}"
     },
     "actions": "Azioni di {mod}",
     "actions_failed": "Qui qualcosa è andato storto. Il log della mod dice cosa.",

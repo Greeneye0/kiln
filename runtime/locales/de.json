@@ -2413,9 +2413,7 @@
     "now": "Jetzt",
     "applies_next": "Gilt ab dem nächsten Start",
     "needs": {
-      "line": "Gilt nur, solange {setting} auf {value} steht",
-      "or": "{first} oder {last}",
-      "more": "{first}, {last}"
+      "line": "Nur bei {setting}: {value}"
     },
     "actions": "Aktionen von {mod}",
     "actions_failed": "Hier ist etwas schiefgegangen. Das Protokoll der Mod sagt, was.",

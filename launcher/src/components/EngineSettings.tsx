@@ -36,7 +36,7 @@ function entryType(p: Obj, value: Json | undefined): string {
   return "string";
 }
 
-export interface SettingsGroup { title: string | null; schema: SchemaSnapshot; paths: string[][] }
+export interface SettingsGroup { title: string | null; schema: SchemaSnapshot; paths: string[][]; controllers: SnapshotEntry[] }
 
 /** EngineSettings' JSON Schema as SchemaForm snapshots, one per `x-kiln-group` (ungrouped first). Nested objects
  *  (Shroudtopia) become sections with dotted paths. */
@@ -67,14 +67,15 @@ export function settingsGroups(s: EngineSettings): SettingsGroup[] {
         options: Array.isArray(p.enum) ? p.enum.map(String) : undefined,
         // ShroudForge's enabledWhen { setting, equals }: the same as [ShowWhen] with one value (a setting of the same mod)
         showWhen: isObj(when) && typeof when.setting === "string" && ["string", "number", "boolean"].includes(typeof when.equals)
-          ? { path: when.setting, values: [when.equals as string | number | boolean] } : undefined,
+          ? { path: when.setting, values: [when.equals as string | number | boolean], greyed: true } : undefined,
       });
       g.paths.push(parts);
     }
   };
   walk(s.schema, "", null, []);
+  const controllers = [...groups.values()].flatMap((g) => g.entries);
   return [...groups.entries()].filter(([, g]) => g.entries.length).map(([title, g]) => ({
-    title,
+    title, controllers,
     paths: g.paths,
     schema: { format: 1, source: "kiln", file: s.file ?? s.format, valueFormat: "jsonc", id: s.id, mod: s.id, modVersion: null, kind: s.kind, written: null, kiln: null,
       sections: g.sections, entries: g.entries },
@@ -304,7 +305,7 @@ export function EngineSettingsForm({ kind, id, profileId, gameId }: { kind: ModK
             const value = parts.reduce<Json | undefined>((v, k) => isObj(v) && Object.hasOwn(v, k) ? v[k] : undefined, s.values) ?? entry.default;
             const change = (value: Json) => { const c = topLevelChange(s.values, parts, value); set.mutate({ k: c.key, v: c.value }); };
             return <LiteralSetting key={JSON.stringify(parts)} entry={entry} parts={parts} value={value} disabled={set.isPending || !!blocked} onChange={change} />;
-          }) : <SchemaForm schema={g.schema} values={s.values} disabled={set.isPending || !!blocked}
+          }) : <SchemaForm schema={g.schema} conditionEntries={g.controllers} values={s.values} disabled={set.isPending || !!blocked}
             onChange={(path, value) => { const index = g.schema.entries.findIndex((e) => e.path === path); const c = topLevelChange(s.values, g.paths[index], value); set.mutate({ k: c.key, v: c.value }); }} />}
         </div>
       ))}

@@ -676,14 +676,11 @@ internal static class SettingsText
         _ => v as string ?? "",
     };
 
-    /// <summary>What a setting that is not used now needs: "Only used while Motion is Fountain or Cascade", in the form's words.
+    /// <summary>What a setting that is not used now needs: "Only with Motion: Fountain / Cascade", in the form's words.
     /// <paramref name="by"/>: the setting it depends on; null: the form does not show it (its key in words).</summary>
     public static string Needs(SettingField? by, ConfigCondition needs)
     {
-        var words = needs.Values.Select(v => NeededValue(by, v)).Distinct(StringComparer.Ordinal).ToArray();
-        var value = words[0];
-        for (var i = 1; i < words.Length; i++)
-            value = KilnText.T(i == words.Length - 1 ? "settingspage.needs.or" : "settingspage.needs.more", ("first", value), ("last", words[i]));
+        var value = string.Join(" / ", needs.Values.Select(v => NeededValue(by, v)).Distinct(StringComparer.Ordinal));
         return KilnText.T("settingspage.needs.line", ("setting", by?.Label ?? Humanize(needs.Path)), ("value", value));
     }
 

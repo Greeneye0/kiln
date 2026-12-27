@@ -13,10 +13,10 @@ public enum LampMotion { Still, Fountain, Cascade }
 public sealed class LampSection
 {
     public LampMotion Motion { get; set; }
-    [ShowWhen(nameof(Motion), LampMotion.Fountain, LampMotion.Cascade)] public bool High { get; set; }
-    [ShowWhen(nameof(High))] public bool Higher { get; set; }
+    [ShowWhen(nameof(Motion), LampMotion.Fountain, LampMotion.Cascade, Greyed = true)] public bool High { get; set; }
+    [ShowWhen(nameof(High), Greyed = true)] public bool Higher { get; set; }
     public bool OwnLook { get; set; }
-    [ShowWhen(nameof(OwnLook), Hide = true)] public bool Glow { get; set; }
+    [ShowWhen(nameof(OwnLook))] public bool Glow { get; set; }
 }
 
 public sealed class LampConfig
@@ -33,11 +33,71 @@ public sealed class OneLampConfig
 public sealed class DraftConfig
 {
     public string Mode { get; set; } = "plain";
-    [ShowWhen(nameof(Mode), "custom")] public bool Custom { get; set; }
+    [ShowWhen(nameof(Mode), "custom", Greyed = true)] public bool Custom { get; set; }
+}
+
+public sealed class MovingConfig
+{
+    [ShowWhen(nameof(Enabled))] public bool Detail { get; set; } = true;
+    public bool Enabled { get; set; } = true;
 }
 
 public sealed unsafe partial class SettingsRestoreAndHistoryTests
 {
+    [Fact]
+    public void A_disappearing_focused_row_returns_focus_to_the_switch_and_retains_its_value()
+    {
+        var (page, ctx, config, source, mod) = OpenLamps<MovingConfig>();
+        try
+        {
+            config.Set("detail", false);
+            _focusFieldId = Row("detail");
+            LampFrame(page, ctx);
+            Assert.Equal(LampMod + "/detail", page.Inspected);
+            _focusFieldId = _lastFocusedWidgetId = null;
+            config.Set("enabled", false);
+            LampFrame(page, ctx);
+            Assert.False(Greyed("detail") || Changeable("detail"));
+            Assert.Equal(Row("enabled"), _lastFocusedWidgetId);
+            Assert.Equal(LampMod + "/enabled", page.Inspected);
+            Assert.Equal("field:" + LampMod + "/enabled", ctx.Nav.Remembered(ShellSection.Settings, "owner:" + LampMod));
+            Assert.Equal(false, config.Get("detail"));
+            Assert.Equal(0, page.Target.Revision);
+            Assert.Equal(2, SettingsEditor.ResetPlan(source.Owner().Fields).Count);
+            page.Editor.Reset(page.Target, LampMod, source.Owner().Fields, ctx.NowMs);
+            ConfigScreens.RunCommits();
+            Assert.Equal(true, config.Get("detail"));
+            Assert.True(page.Editor.Undo(page.Target, LampMod, ctx.NowMs + 1000));
+            ConfigScreens.RunCommits();
+            Assert.Equal(false, config.Get("detail"));
+        }
+        finally { ConfigScreens.ResetForTests(); CloseLamps(mod); }
+    }
+
+    [Fact]
+    public void Revealing_rows_above_the_active_switch_keeps_its_place()
+    {
+        var (page, ctx, config, _, mod) = OpenLamps<MovingConfig>();
+        try
+        {
+            config.Set("enabled", false);
+            var source = new FakeOwnerSource(LampMod, "Lamps", () =>
+                [.. MakeFields(5, "before/"), .. ConfigFields.Of([config]), .. MakeFields(16, "after/")]);
+            page.SourceOf = _ => source;
+            _bodyWindowH = 176;
+            _bodyScrollY = 200;
+            _focusFieldId = Row("enabled");
+            LampFrame(page, ctx);
+            var before = _bodyScrollY;
+            config.Set("enabled", true);
+            LampFrame(page, ctx);
+            Frames(page, ctx);
+            Assert.Equal(before + PageSettings.FieldRow, _bodyScrollY, 1);
+            Assert.Equal(LampMod + "/enabled", page.Inspected);
+        }
+        finally { CloseLamps(mod); }
+    }
+
     private static readonly List<string> Marks = [];
 
     [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
@@ -221,10 +281,10 @@ public sealed unsafe partial class SettingsRestoreAndHistoryTests
         Assert.True(Greyed("first.high"));      // drawn as a locked row: it can have the focus, never change
         Assert.False(Changeable("first.high"));
         Assert.True(Greyed("first.higher"));    // what it needs is not used itself
-        Assert.False(Greyed("first.glow") || Changeable("first.glow"));  // Hide
+        Assert.False(Greyed("first.glow") || Changeable("first.glow"));  // hidden by default
         var owner = source.Owner();
         var high = page.Dressed(owner, owner.Fields.Single(f => f.Key == LampMod + "/first.high"), out _);
-        Assert.Equal(("Only used while Motion is Fountain or Cascade", true), (high.Locked, high.Unused));
+        Assert.Equal(("Only with Motion: Fountain / Cascade", true), (high.Locked, high.Unused));
         Assert.True(Changeable("first.ownLook"));
         // Reset still takes it and its Modified mark is its own
         Assert.All(source.Owner().Fields, f => Assert.True(f.Editable));
@@ -253,12 +313,12 @@ public sealed unsafe partial class SettingsRestoreAndHistoryTests
     public void The_line_names_what_is_missing_first_in_the_forms_words()
     {
         var by = new SettingField { Key = "a/m", Label = "Bewegung", Kind = SettingControl.Choice, Choices = [new("Still", "Ruhe"), new("Fountain", "Quelle"), new("Cascade", "Fall")] };
-        Assert.Equal("Only used while Bewegung is Quelle or Fall", SettingsText.Needs(by, new ConfigCondition("m", [LampMotion.Fountain, LampMotion.Cascade], false)));
-        Assert.Equal("Only used while Bewegung is Ruhe, Quelle or Fall",
+        Assert.Equal("Only with Bewegung: Quelle / Fall", SettingsText.Needs(by, new ConfigCondition("m", [LampMotion.Fountain, LampMotion.Cascade], false)));
+        Assert.Equal("Only with Bewegung: Ruhe / Quelle / Fall",
             SettingsText.Needs(by, new ConfigCondition("m", [LampMotion.Still, LampMotion.Fountain, LampMotion.Cascade], false)));
-        Assert.Equal("Only used while Glow is On", SettingsText.Needs(null, new ConfigCondition("a.glow", [true], false)));
+        Assert.Equal("Only with Glow: On", SettingsText.Needs(null, new ConfigCondition("a.glow", [true], false)));
         var slider = new SettingField { Key = "a/s", Label = "Size", Kind = SettingControl.Slider, Digits = 1, Unit = " m" };
-        Assert.Equal("Only used while Size is 0.5 m", SettingsText.Needs(slider, new ConfigCondition("s", [0.5f], false)));
+        Assert.Equal("Only with Size: 0.5 m", SettingsText.Needs(slider, new ConfigCondition("s", [0.5f], false)));
     }
 
     [Fact]

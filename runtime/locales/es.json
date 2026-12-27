@@ -2413,9 +2413,7 @@
     "now": "Ahora",
     "applies_next": "Se aplica en el próximo inicio",
     "needs": {
-      "line": "Solo se usa mientras {setting} esté en {value}",
-      "or": "{first} o {last}",
-      "more": "{first}, {last}"
+      "line": "Solo con {setting}: {value}"
     },
     "actions": "Acciones de {mod}",
     "actions_failed": "Algo salió mal aquí. El registro del mod dice qué fue.",

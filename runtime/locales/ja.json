@@ -2382,9 +2382,7 @@
     "now": "現在",
     "applies_next": "次回の起動時に反映",
     "needs": {
-      "line": "{setting}が{value}のときだけ使われます",
-      "or": "{first}または{last}",
-      "more": "{first}、{last}"
+      "line": "{setting}：{value} のみ"
     },
     "actions": "{mod} の操作",
     "actions_failed": "問題が発生しました。詳細はモッドのログにあります。",

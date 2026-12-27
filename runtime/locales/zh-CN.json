@@ -2382,9 +2382,7 @@
     "now": "当前",
     "applies_next": "下次启动游戏时生效",
     "needs": {
-      "line": "仅在{setting}为{value}时使用",
-      "or": "{first}或{last}",
-      "more": "{first}、{last}"
+      "line": "仅限{setting}：{value}"
     },
     "actions": "{mod} 的操作",
     "actions_failed": "这里出了问题。原因见此模组的日志。",

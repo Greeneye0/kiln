@@ -7648,9 +7648,9 @@
       "addItem": "Aggiungi {type}",
       "more": "Altro",
       "less": "Meno",
-      "needs": "Si usa solo quando {setting} è su {value}",
+      "needs": "Solo con {setting}: {value}",
       "on": "Attivo",
-      "off": "Disattivato",
+      "off": "Spento",
       "changed": "Modificato",
       "invalid": "Valore non valido"
     },

@@ -160,7 +160,7 @@ public sealed class LootSettings
 A page you draw yourself has [`UiItemPicker`](modding/ui-kit.md) for choosing one item.
 
 ## Settings that need another one (`[ShowWhen]`)
-Since 1.0.0 a setting can say when it is used. The Settings form greys it out otherwise, with a line that names what it needs:
+Since 1.0.0 the Settings form can hide a setting or a whole section until the player picks an option.
 
 ```csharp
 public enum FountainMotion { Still, Fountain, Cascade }
@@ -170,12 +170,12 @@ public sealed class FountainSettings
     public FountainMotion Motion { get; set; } = FountainMotion.Still;
 
     [ShowWhen(nameof(Motion), FountainMotion.Fountain, FountainMotion.Cascade)]
-    public float Height { get; set; } = 3;                // "Only used while Motion is Fountain or Cascade"
+    public float Height { get; set; } = 3;   // Hidden while Motion is Still
 
     public bool OwnLook { get; set; }
 
-    [ShowWhen(nameof(OwnLook))] public string Look { get; set; } = "";              // no value given: while it is on
-    [ShowWhen(nameof(OwnLook), Hide = true)] public int Seed { get; set; } = 1;     // not there while it is off
+    [ShowWhen(nameof(OwnLook))] public string Look { get; set; } = "";
+    [ShowWhen(nameof(OwnLook), Greyed = true)] public int Seed { get; set; } = 1;
 }
 
 public sealed class WaterSettings
@@ -187,11 +187,13 @@ public sealed class WaterSettings
 ```
 - **Which setting:** a member of the same class, by its C# name (`nameof`): a bool, an enum, a number, a text or a duration (its
   value written as text, `"5m"`). A class used for several sections works in each of them.
-- **Which values:** any one of those listed. They are compared as the other setting's type, so `3` fits a `float`.
+- **Which values** match? Any one of those listed. With no values, a switch must be on. Values are compared as the
+  other setting's type, so `3` fits a `float`. Use named enum values.
 - **It chains:** a setting that needs one that is not used itself is not used either.
-- **Greyed out** means: the name, the value and the line can be read and have the focus, and the value cannot be changed there.
-  `Reset to defaults` and `Undo` still take it, as they take every setting. With `Hide = true` the row is left out instead. The
-  form's search finds both, and shows a left-out one greyed out.
+- **`Greyed = true`** keeps the setting visible while it is unused. The player can read its value and what it needs
+  ("Only with Own look: On"), but cannot edit it there. A search also shows hidden matches this way, for example
+  "Only with Motion: Fountain / Cascade". A hidden row with an error stays visible with the error until it clears.
+- **Reset to defaults** and **Undo** cover hidden and greyed settings too.
 - It follows the value the player sees, while they still drag a slider too.
 - **Display only.** The file, its comments, the saved value, what your mod reads, the sync, the locks and the checks are the same as
   without it, so your mod still decides what the value does.
@@ -205,7 +207,8 @@ Since 1.0.0 the caption of each section in the Settings form opens and closes it
 form has more than one section. Every section starts open. `[Collapsed]` on a section member or on the section's class makes it start
 closed; it counts for the sections inside it too.
 - What the player opened and closed stays that way until the game closes. It is not saved.
-- A closed section says when it holds a refused value, a change that needs a restart, or a setting that is not at its default.
+- A closed section flags errors and changes that need a restart. Its modified mark counts only settings visible when it opens.
+  A section with no visible settings has no caption.
 - A search opens the sections it finds something in while it runs, and going to a setting opens its section.
 - The launcher's config editor and Kilnwarden's do the same, with both attributes. A launcher or a Kiln older than 1.0.0 ignores what
   the schemas say of them: every setting shows as always.
@@ -413,8 +416,9 @@ running. It holds `format`, `source: "kiln"`, `file` (`<id>.json`), `valueFormat
 `modVersion`, `kind`, `kiln`, `sections[]` (path, comment, synced, personal, collapsed, showWhen), `entries[]` (path, type, comment, default,
 requiresRestart, synced, min, max, step, softMin, softMax, options, personal, serverReads, showWhen), `written` and `schemaHash` (sha256 of the rest). Written atomically, and only when the schema changed:
 a reload of the same mod version with the same class keeps the file; a changed class or mod version rewrites it.
-`showWhen` (`path`, `values` as in the file, `hide`) and `collapsed` are there only where they are set, and an entry carries its own
-`showWhen` only: the ones on its sections count too.
+`showWhen` gives the other setting's full `path` and its allowed `values` as written in the file. Only `Greyed = true`
+adds `greyed: true`. An entry carries its own `showWhen` when set. Conditions on enclosing sections also apply.
+A section that starts closed has `collapsed: true`.
 `ConfigFile.SchemaSnapshot()` / `SnapshotPath` give the same in code.
 
 ## Reloading edits

@@ -10,10 +10,10 @@ public enum FountainMotion { Still, Fountain, Cascade }
 public sealed class FountainSettings
 {
     public FountainMotion Motion { get; set; } = FountainMotion.Still;
-    [ShowWhen(nameof(Motion), FountainMotion.Fountain, "cascade")] public float Height { get; set; } = 3;
+    [ShowWhen(nameof(Motion), FountainMotion.Fountain, "cascade", Greyed = true)] public float Height { get; set; } = 3;
     [ShowWhen(nameof(Height), 3)] public int Drops { get; set; } = 5;
     public bool OwnLook { get; set; }
-    [ShowWhen(nameof(OwnLook), Hide = true)] public string Look { get; set; } = "";
+    [ShowWhen(nameof(OwnLook))] public string Look { get; set; } = "";
     [ConfigKey("own-tint"), ShowWhen(nameof(Look), "tinted")] public string Tint { get; set; } = "red";
 }
 
@@ -164,9 +164,9 @@ public sealed class ConfigShowWhenTests : KilnTest
         Assert.Equal(["fountains", "first.motion"], first.Select(c => c.Path));
         Assert.Equal([true], first[0].Values);
         Assert.Equal([FountainMotion.Fountain, FountainMotion.Cascade], first[1].Values);
-        Assert.False(first[1].Hide);
+        Assert.True(first[1].Greyed);
         Assert.Equal(["second.motion"], Entry(cfg, "second.height").ShowWhen.Select(c => c.Path));
-        Assert.True(Assert.Single(Entry(cfg, "second.look").ShowWhen).Hide);
+        Assert.False(Assert.Single(Entry(cfg, "second.look").ShowWhen).Greyed);
         Assert.Equal("second.look", Assert.Single(Entry(cfg, "second.own-tint").ShowWhen).Path);
         Assert.Equal("closed.inner.every", Assert.Single(Entry(cfg, "closed.inner.count").ShowWhen).Path);
         Assert.Empty(Entry(cfg, "fountains").ShowWhen);
@@ -193,7 +193,7 @@ public sealed class ConfigShowWhenTests : KilnTest
         Assert.True(cfg.IsUsed("first.motion", path => path == "fountains" ? true : cfg.Get(path)));  // a page's own value
         Assert.Throws<KeyNotFoundException>(() => cfg.IsUsed("gone"));
         // left out wins over greyed out, and the first one that does not hold is the one to name
-        Assert.True(cfg.UnmetCondition("first.look", cfg.Get)!.Value.Hide);
+        Assert.True(cfg.UnmetCondition("first.look", cfg.Get)!.Value.Hidden);
         Assert.Equal("fountains", cfg.UnmetCondition("first.height", cfg.Get)!.Value.Needs.Path);
         Assert.Null(cfg.UnmetCondition("closed.on", cfg.Get));
     }
@@ -272,8 +272,8 @@ public sealed class ConfigShowWhenTests : KilnTest
         {
             var entries = schema["entries"]!.AsArray().ToDictionary(e => (string)e!["path"]!, e => e!.AsObject());
             var sections = schema["sections"]!.AsArray().ToDictionary(e => (string)e!["path"]!, e => e!.AsObject());
-            Assert.Equal("""{"path":"first.motion","values":["Fountain","Cascade"]}""", entries["first.height"]["showWhen"]!.ToJsonString());
-            Assert.Equal("""{"path":"second.ownLook","values":[true],"hide":true}""", entries["second.look"]["showWhen"]!.ToJsonString());
+            Assert.Equal("""{"path":"first.motion","values":["Fountain","Cascade"],"greyed":true}""", entries["first.height"]["showWhen"]!.ToJsonString());
+            Assert.Equal("""{"path":"second.ownLook","values":[true]}""", entries["second.look"]["showWhen"]!.ToJsonString());
             Assert.Equal("""{"path":"closed.inner.every","values":["5m"]}""", entries["closed.inner.count"]["showWhen"]!.ToJsonString());
             Assert.False(entries["first.motion"].ContainsKey("showWhen"));  // the section's is on the section
             Assert.Equal("""{"path":"fountains","values":[true]}""", sections["first"]["showWhen"]!.ToJsonString());

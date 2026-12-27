@@ -7534,7 +7534,7 @@
       "addItem": "Ajouter {type}",
       "more": "Plus",
       "less": "Moins",
-      "needs": "Utilisé seulement quand {setting} est sur {value}",
+      "needs": "Seulement avec {setting} : {value}",
       "on": "Activé",
       "off": "Désactivé",
       "changed": "Modifié",

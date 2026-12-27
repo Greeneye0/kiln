@@ -32,6 +32,8 @@ internal sealed partial class PageSettings
     private IReadOnlyList<SettingField> _visible = [];
     private string? _openFor;  // a setting the form is opened on: its section opens
     private string? _focusCaption;
+    private readonly Dictionary<string, string> _hiddenBy = new(StringComparer.Ordinal);
+    private float? _focusedTop;
     private (string Owner, string File) _valuesOf;
     private Func<string, object?>? _valueOf;
 
@@ -52,6 +54,8 @@ internal sealed partial class PageSettings
         _shown = (null, "", [], null);
         _formPlan = [];
         _lastCaption = _focusCaption = null;
+        _focusedTop = null;
+        _hiddenBy.Clear();
         _openFor = null;
     }
 
@@ -89,9 +93,10 @@ internal sealed partial class PageSettings
         MapFields(owner);
         _valuesOf = (owner.Id, needs.File.Id);
         if (needs.File.UnmetCondition(needs.Path, _valueOf ??= ShownValue) is not { } unmet) return f;
-        hide = unmet.Hide && f.Error is null && !f.RestartPending;
-        if (f.Locked is not null) return f;
+        hide = unmet.Hidden && f.Error is null && !f.RestartPending;
         var by = _fieldMap.ByPath!.GetValueOrDefault((needs.File.Id, unmet.Needs.Path));
+        if (hide && by is not null) _hiddenBy[f.Key] = by.Key;
+        if (f.Locked is not null) return f;
         if (_unused.TryGetValue(f.Key, out var had) && ReferenceEquals(had.Of, f) && ReferenceEquals(had.By, by) && ReferenceEquals(had.Needs, unmet.Needs))
             return had.Field;
         var dressed = f with { Locked = SettingsText.Needs(by, unmet.Needs), Unused = true };
@@ -108,6 +113,7 @@ internal sealed partial class PageSettings
     private IReadOnlyList<SettingField> Visible(SettingsOwner owner, IReadOnlyList<SettingField> shown, string term)
     {
         MapFields(owner);
+        _hiddenBy.Clear();
         if (_fieldMap.ByPath is null) return shown;
         _drawn.Clear();
         foreach (var f in shown)
@@ -118,6 +124,14 @@ internal sealed partial class PageSettings
         var same = _visible.Count == _drawn.Count;
         for (var i = 0; same && i < _drawn.Count; i++) same = ReferenceEquals(_visible[i], _drawn[i]);
         return same ? _visible : _visible = _drawn.ToArray();
+    }
+
+    // A dependency may itself be hidden. Follow it to the first control that the player can actually see.
+    private string? VisibleController(string? key)
+    {
+        if (key is null || !_hiddenBy.TryGetValue(key, out var target)) return null;
+        for (var i = 0; i < _hiddenBy.Count && _hiddenBy.TryGetValue(target, out var parent); i++) target = parent;
+        return target;
     }
 
     // ---- sections ----
