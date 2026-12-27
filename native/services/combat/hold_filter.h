@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder creatureState (kiln.combat's hit records: where the entity ids of a hit lie, read from the build for combat.cpp)
 // kiln.combat's entity pre-test of held hits (since 0.2.0-dev.27, kiln_combat.h hold_filter): the listener's handlers
 // watch some entities (managed event filters), so only a hit that names one of them waits a step for them. Header-only,
 // so the host test (tests/hold_test.cpp) checks the same code.
