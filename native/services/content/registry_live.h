@@ -59,6 +59,9 @@ struct RegistryLive {
     // spells-registry-builder (32.37): the last adoption met a front-end definition whose base this partial base cannot name
     // (its ids hold only the registries the start's edits touched): the whole base is prepared and the adoption runs again
     size_t adopt_unresolved = 0;
+    // A reload or world exclusion changed the stage outside ordinary composition. Rebuild at the next
+    // actual adoption, including when a deferred base still has the original start's inputs.
+    bool adopt_recompose = false;
     std::set<std::string> decoded;  // "<registry>.<field>" the base holds values for
     // Kept across a hot reload's recomposition (review finding 6): the refusals the stage made outside compose (its mapping
     // check, skipped mods, unusable sections, faulted callbacks, failed boot writes) and the restart fields' outcomes as the

@@ -676,6 +676,63 @@ void one_adoption() {
     g_stage_extra = nullptr;
 }
 
+// A block arriving during a transaction must not turn the live layer into a permanent stage edit.
+void adopt_during_live_change() {
+    world();
+    g_files.clear();
+    uint64_t gen = 0;
+    std::vector<FrontEndEntry> defs;
+    g_stage_extra = [&](RegistryLive& in) {
+        in.adopt = [&](RegistryLive* target) { return registry_entries_adopt(target, defs, nullptr); };
+        in.front_end_gen = [&]() { return gen; };
+    };
+    stage({});
+    g_stage_extra = nullptr;
+    registry_live_world_begin();
+    apply_registry_files({});
+    uint64_t h = 0;
+    RegistryLiveReply reply;
+    const std::string ir = R"({"ir":1,"mod":"change","stage":"alter","edits":[{"registry":"items","select":"game:material_t1_wood_logs","field":"maxStack","op":{"mul":3}}]})";
+    g6(registry_live_begin(77, "change", KILN_REGISTRY_LIVE_MANUAL, &h) == KILN_OK &&
+           registry_live_submit(77, h, ir, &reply, nullptr) == KILN_OK &&
+           registry_live_commit(77, h, &reply) == KILN_OK && at<uint32_t>(WOOD_AT) == 30, "apply live multiplier before adoption");
+    defs.push_back({false, KILN_CONTENT_ITEMS, "0b0b0b0b-0000-4000-8000-000000000021", "x.Late", guid_text(G2), "x", "a block"});
+    ++gen;
+    registry_live_publish();
+    g6(g.stage_result->definitions.contains({"items", "x:late"}) &&
+           !g.stage_result->fields.contains({"items", "game:material_t1_wood_logs", "maxStack"}), "adoption snapshots only the stage");
+    g6(at<uint32_t>(WOOD_AT) == 30, "live multiplier applied exactly once after adoption");
+    g6(registry_live_revert(77, h, &reply) == KILN_OK && at<uint32_t>(WOOD_AT) == 10, "reverting restores the original after adoption");
+    registry_live_world_stop();
+    defs.push_back({false, KILN_CONTENT_ITEMS, "0b0b0b0b-0000-4000-8000-000000000022", "x.Next", guid_text(G2), "x", "a block"});
+    ++gen;
+    registry_live_world_begin();
+    apply_registry_files({});
+    g6(g.stage_result->definitions.contains({"items", "x:next"}) && at<uint32_t>(WOOD_AT) == 10, "second world has no previous multiplier");
+    registry_live_world_stop();
+}
+
+// Reload strips every restart field. A subsequent adoption still owes the earlier clone's refusal.
+void adopt_after_reload() {
+    world();
+    g.in = std::make_shared<RegistryLive>(g6_live());
+    RegistryLive& in = *g.in;
+    in.mods = {g6_mod(in, "b", {
+        {{"registry", "creatures"}, {"select", "blocks:wolf"}, {"field", "size"}, {"op", 4}},
+    }, "alter")};
+    in.mods.front().batches.front().source = "code:b";
+    compose_into(in);
+    std::vector<FrontEndEntry> defs = {
+        {true, KILN_GD_TEMPLATES, fake_guid("creatures", "blocks:wolf"), "blocks.wolf", G6_WOLF, "blocks", "kiln.gamedata define"},
+    };
+    const char* why = "RestartRequired: creatures[blocks:wolf].size";
+    g6(registry_entries_adopt(&in, defs, nullptr) == 1 && refused_with(in.result, why), "first adoption refuses late restart field");
+    snapshot_stage();
+    recompose({});
+    defs.push_back({false, KILN_CONTENT_ITEMS, fake_guid("items", "x:copy"), "x.copy", G6_WOOD, "x", "NewContent.Register"});
+    g6(registry_entries_adopt(&in, defs, nullptr) == 1 && refused_with(in.result, why), "restart refusal restored after reload and another adoption");
+}
+
 // ---- the one adoption gives what the two gave ----
 // Everything of a composition a world or a client can tell apart: ids, numbers, the entries (which base, whose, from where), every
 // field's value and writers, what was refused. Not in it: the order the entries are listed in.
@@ -1317,6 +1374,8 @@ int main() {
     following();
     world_adoption();
     one_adoption();
+    adopt_during_live_change();
+    adopt_after_reload();
     one_adoption_gives_what_two_gave();
     one_adoption_same_world();
     adoption_that_does_not_wait();
