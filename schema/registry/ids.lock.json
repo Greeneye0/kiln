@@ -42332,6 +42332,35 @@
             }
           ]
         },
+        "ui.mapCardTexts": {
+          "id": 938,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "markers/TooltipTexts",
+          "modes": [
+            "observe",
+            "before",
+            "after"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "marker:constOpaquePtr@rcx",
+            "title:opaquePtr@rdx",
+            "text:opaquePtr@r8",
+            "colour:opaquePtr@r9"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
         "ui.settingOptionBool": {
           "id": 945,
           "since": "1.0.0",

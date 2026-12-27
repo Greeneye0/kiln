@@ -462,6 +462,16 @@ bool Layers::any_visible() const {
     return false;
 }
 
+bool Layers::hides_terrain() const {
+    if (state() != State::on) return false;  // no layer draws: the terrain stays
+    std::lock_guard g(mu_);
+    for (const auto& [h, l] : layers_)
+        if (!l->dead.load() && !l->faulted.load() && (l->flags & KILN_MAP_LAYER_HIDE_TERRAIN) &&
+            !(l->flags & KILN_MAP_LAYER_HIDDEN))
+            return true;
+    return false;
+}
+
 size_t Layers::count() const {
     std::lock_guard g(mu_);
     return layers_.size();

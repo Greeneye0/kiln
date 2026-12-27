@@ -369,6 +369,38 @@ void map_pan_plan();                // plan_map: map.pan_bounds' sites and value
 void map_pan_hook();                // install_map: the mid in the map view update
 void map_pan_owner_retired(KilnOwner owner);
 void map_pan_reset_for_tests();
+// kiln.map since 1.0 (kiln#453): the held map, a marker pointed at or selected, the hover card (ui_map_hold.cpp); the
+// unexplored area's colour and opacity, the terrain left out, the arrows' tint (ui_map_look.cpp); the filters and the
+// player arrows (ui_map_reads.cpp). ui_map.cpp calls the plans, ticks, retirements and resets as the other parts'.
+void map_hold_plan(bool hover);     // hover: map.hover is planned (its mid gives the live map screen)
+void map_hold_no_screen();          // install_map: that mid did not go in
+void map_hold_tick();               // each UI tick once installed: the links a mod asked for
+void map_hold_card(uintptr_t screen);                 // the hover card's entry, in the map screen's own draw
+void map_hold_frame(bool open, uint64_t generation);  // after each UI frame: whether and which map screen drew in it
+void map_hold_owner_retired(KilnOwner owner);
+void map_hold_reset_for_tests();
+void map_look_plan();
+void map_look_tick();               // each UI tick once installed: the mids a mod asked for
+void map_look_want_terrain();       // a layer that hides the terrain was made or changed (any thread)
+bool map_layers_hide_terrain();     // ui_map_layers.cpp: a layer that is drawn hides the terrain
+void map_look_owner_retired(KilnOwner owner);
+void map_look_reset_for_tests();
+void map_reads_plan();
+void map_reads_reset_for_tests();
+bool map_screen_draw();             // ui_map.cpp: the map screen's own draw runs on this thread (no canvas, no other caller)
+bool map_ui_thread();               // this is the thread of the game's UI frames
+uintptr_t map_play_data();          // the client's UI data of the last UI frame, 0 without a world (guarded reads)
+KilnResult KILN_CALL map_hold(KilnOwner owner, const KilnMapPick* pick, KilnHandle* out);
+KilnResult KILN_CALL map_hold_remove(KilnHandle hold);
+KilnResult KILN_CALL map_hold_info(KilnHandle hold, KilnMapHoldInfo* out);
+KilnResult KILN_CALL map_selected(KilnMapSelection* out);
+KilnResult KILN_CALL map_select(KilnOwner owner, const KilnMapPick* pick, uint32_t* why);
+KilnResult KILN_CALL map_card(KilnMapCard* out);
+KilnResult KILN_CALL map_look_set(KilnOwner owner, const KilnMapLook* look, KilnHandle* out);
+KilnResult KILN_CALL map_look_remove(KilnHandle look);
+KilnResult KILN_CALL map_look_info(KilnHandle look, KilnMapLookInfo* out);
+KilnResult KILN_CALL map_filters(KilnMapFilter* out, uint32_t cap, uint32_t* count);
+KilnResult KILN_CALL map_players(KilnMapPlayer* out, uint32_t cap, uint32_t* count);
 uintptr_t map_frame_sys10();        // ui_map.cpp: this UI frame's system while its frame link collects one; 0 outside
 bool map_in_canvas_call();          // Kiln's own MapCanvasDraw call (a canvas) runs on this thread: the map's links skip it
 void map_set_canvas_call(bool on);  // ui_map_canvas.cpp, around that call

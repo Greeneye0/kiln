@@ -772,6 +772,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `players.writeMotion` | Write Motion | both | jobWorker | internal | call | `-` | `players/WriteMotion` | - |
 | `ui.hintDivider` | Hint Divider | client | clientMain | internal | call | `-` | `ui/HintDivider` | - |
 | `ui.mapInput` | World Map Input | client | clientMain | internal | observe, before, override | `-` | `ui/MapInput` | - |
+| `ui.mapCardTexts` | Map Card Texts | client | clientMain | internal | observe, before, after | `-` | `markers/TooltipTexts` | - |
 | `ui.mapFilterMenu` | Map Filter Menu | client | clientMain | internal | observe, before, after, override | `-` | `ui/MapFilterMenu` | - |
 | `ui.mapMarkerMenu` | Map Marker Menu | client | clientMain | internal | observe, before, after | `-` | `ui/MapMarkerMenu` | - |
 | `markers.mapPlayers` | Map Player Markers | client | clientMain | internal | observe, before, after | `-` | `markers/MapPlayers` | - |
@@ -9331,7 +9332,7 @@ Draws a thin 2-unit full-height white vertical divider between two key hints in 
 
 ### `ui.mapInput`
 
-Handles the mouse, the keys and the controller on the open world map for one frame: panning, zooming and clicks on markers. Watch out: it runs every frame while the map is open, and a hook that skips it leaves the map without any input. Kiln's own way: Map.Clicked, Map.LimitPan, Map.CenterOn and MapGameMenu.
+Handles the mouse, the keys and the controller on the open world map for one frame: panning, zooming and clicks on markers. Watch out: it runs every frame while the map is open, and a hook that skips it leaves the map without any input. Kiln's own way: Map.Hold (the map stands still while a mod drags), Map.Select, Map.Clicked, Map.LimitPan, Map.CenterOn and MapGameMenu.
 
 - Stable id: `0x003602f6`
 - Symbol: `ui/MapInput` (client, clientMain, win64)
@@ -9343,9 +9344,19 @@ Handles the mouse, the keys and the controller on the open world map for one fra
 |---|---|---|---|---|---|
 | `ui.mapInput#pinEditor` | World Map Input: Edit a custom pin name | `ui.pinEditor` | client | `ui/MapInput.PinEditorCall` | Edit a custom pin name. |
 
+### `ui.mapCardTexts`
+
+Writes the title and the text of one marker for the world map's hover card, the head of its marker menu and its marker list. title and text are the game's own string objects and colour is a u32; the caller owns all three. Watch out: it runs in every frame while a card or menu is open, and not only for the marker under the cursor. Kiln's own way: Map.Card and MapGameMarkers.SetRules.
+
+- Stable id: `0x003603aa`
+- Symbol: `markers/TooltipTexts` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: marker: constOpaquePtr (rcx), title: opaquePtr (rdx), text: opaquePtr (r8), colour: opaquePtr (r9)
+- Returns: `void`
+
 ### `ui.mapFilterMenu`
 
-Draws the box with the marker filters on the world map for one frame. Watch out: a hook that skips it also takes the clicks on the filters away. Kiln's own way: MapGameMarkers.SetRules and Map.AddLayer.
+Draws the box with the marker filters on the world map for one frame. Watch out: a hook that skips it also takes the clicks on the filters away. Kiln's own way: Map.Filters, MapGameMarkers.SetRules and Map.AddLayer.
 
 - Stable id: `0x003602f7`
 - Symbol: `ui/MapFilterMenu` (client, clientMain, win64)
@@ -9369,7 +9380,7 @@ Fills the list of entries for the menu that opens on a map marker (Remove Marker
 
 ### `markers.mapPlayers`
 
-Builds the list of player arrows the world map draws in this frame. listOut is {pointer to the entries, u64 count}. Watch out: the list is built anew in every frame while the map is open, so keep no pointer to an entry. Kiln's own way: Players.All, Players.PositionOf and Map.AddLayer.
+Builds the list of player arrows the world map draws in this frame. listOut is {pointer to the entries, u64 count}. Watch out: the list is built anew in every frame while the map is open, so keep no pointer to an entry. The function does not read mapState. Kiln's own way: Map.PlayerArrows, Map.TintPlayerArrows, Players.All, Players.PositionOf and Map.AddLayer.
 
 - Stable id: `0x003602f9`
 - Symbol: `markers/MapPlayers` (client, clientMain, win64)
