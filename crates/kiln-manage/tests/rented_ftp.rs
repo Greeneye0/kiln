@@ -91,8 +91,8 @@ fn start(root: &Path, rules: Rules) -> Server {
     let ctrl = TcpListener::bind("127.0.0.1:0").unwrap();
     // one passive port for every data connection, as G-Portal's (58000)
     let data = Arc::new(TcpListener::bind("127.0.0.1:0").unwrap());
-    // a port that was free a moment ago, closed again: nothing listens there
-    let dead = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    // Nothing listens on port 1, and the system never hands it out. A port that was free a moment ago can be another test's by now.
+    let dead = 1;
     let port = ctrl.local_addr().unwrap().port();
     let seen = Arc::new(Mutex::new(Seen::default()));
     let faults = Arc::new(Mutex::new(Faults::default()));
