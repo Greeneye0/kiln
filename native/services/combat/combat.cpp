@@ -4134,16 +4134,25 @@ void resolve_reflected() {
 }
 
 void inline_caps() {
-    const auto* caps=static_cast<const KilnCapsApi*>(g_api->service(KilnStr{KILN_CAPS_SERVICE,sizeof(KILN_CAPS_SERVICE)-1},1));
-    if(!caps || caps->header.size<offsetof(KilnCapsApi,report)+sizeof(caps->report) || !caps->report)return;
-    const bool fault=g_inline_faulted.load();const bool on=g_inline_on.load() && !fault;
-    const std::string text=fault?"candidate copy/write faulted; inline hit changes are off until restart":
-        on?"worker-safe snapshot and inline changes; entity hits only":
-        !g_inline_layout.why.empty()?g_inline_layout.why:"qualified hit hooks are unavailable";
-    static std::string previous;static const KilnCapsApi* reported=nullptr;
-    if(caps==reported && previous==text)return;
-    if(caps->report(g_owner,KilnStr{"combat.before_hit",17},on?KILN_CAP_AVAILABLE:KILN_CAP_UNAVAILABLE,
-        on?KILN_CAP_REASON_NONE:fault?KILN_CAP_REASON_FAULTED:KILN_CAP_REASON_SYMBOL_MISSING,KilnStr{text.data(),text.size()})==KILN_OK){previous=text;reported=caps;}
+    static const KilnCapsApi* reported_caps = nullptr;
+    static int reported_state = -1;  // -1 unreported, 0 unavailable, 1 available, 2 faulted
+    const bool fault = g_inline_faulted.load(std::memory_order_acquire);
+    const bool on = g_inline_on.load(std::memory_order_acquire) && !fault;
+    const int state = fault ? 2 : (on ? 1 : 0);
+    if (reported_caps && state == reported_state) return;
+    const auto* caps = reported_caps ? reported_caps
+        : static_cast<const KilnCapsApi*>(g_api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, 1));
+    if (!caps || caps->header.size < offsetof(KilnCapsApi, report) + sizeof(caps->report) || !caps->report) return;
+    const char* text = fault ? "candidate copy/write faulted; inline hit changes are off until restart"
+        : on ? "worker-safe snapshot and inline changes; entity hits only"
+        : !g_inline_layout.why.empty() ? g_inline_layout.why.c_str()
+        : "qualified hit hooks are unavailable";
+    if (caps->report(g_owner, KilnStr{"combat.before_hit", 17}, on ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,
+                     on ? KILN_CAP_REASON_NONE : fault ? KILN_CAP_REASON_FAULTED : KILN_CAP_REASON_SYMBOL_MISSING,
+                     KilnStr{text, std::strlen(text)}) == KILN_OK) {
+        reported_caps = caps;
+        reported_state = state;
+    }
 }
 
 // The deaths program (kiln_combat_deaths): EntityDiedEvent through kiln.world, read in Pre (died_each).

@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <string_view>
 #include <thread>
 namespace kc::environment {
 namespace {
@@ -24,6 +25,15 @@ KilnOwner owner = 0;
 Read reader = nullptr;
 std::atomic<bool> qualified{false};
 std::atomic<uint32_t> mask{0}, session{0};
+KilnHandle caps_sub = 0;
+std::atomic<bool> recheck{true};
+uint32_t checked_session = 0;
+bool wraps_settled = false;
+uint64_t active_sub_ticks = 0;
+uint32_t missing_find_tries = 0;
+thread_local bool tl_in_report = false;
+constexpr uint64_t kActiveSubCheckEvery = 60;  // re-verify wraps ~1 Hz while subscribers are active
+constexpr uint32_t kMissingFindFastTries = 10;
 struct Program {
     const char *name;
     KilnHandle before = 0, after = 0;
@@ -38,17 +48,29 @@ struct Before {
     std::vector<std::pair<KilnEntity, Snapshot>> rows;
 };
 thread_local std::array<Before, 4> before;
-void report(uint32_t active, const std::string &why) {
+void KILN_CALL on_caps_changed(const KilnCapRow *row, uint32_t, void *) {
+    if (!row || !row->name.ptr)
+        return;
+    if (row->name.len == 13 && std::memcmp(row->name.ptr, "systems.wraps", 13) == 0)
+        recheck.store(true, std::memory_order_release);
+    else if (!tl_in_report && row->name.len == 25 &&
+             std::memcmp(row->name.ptr, "combat.environment_damage", 25) == 0)
+        recheck.store(true, std::memory_order_release);
+}
+void report(uint32_t active, std::string_view why) {
     static std::string previous;
     static uint32_t last = UINT32_MAX;
-    if (previous == why && last == active)
+    if (last == active && previous == why)
         return;
-    previous = why;
+    previous.assign(why.data(), why.size());
     last = active;
-    if (caps && caps->report)
+    if (caps && caps->report) {
+        tl_in_report = true;
         caps->report(
             owner, KilnStr{"combat.environment_damage", 25}, active == 30 ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,
             active == 30 ? KILN_CAP_REASON_NONE : KILN_CAP_REASON_SERVICE_MISSING, KilnStr{why.data(), why.size()});
+        tl_in_report = false;
+    }
 }
 void KILN_CALL stage(KilnGameSlice *slice, void *raw) {
     const auto index = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(raw));
@@ -113,16 +135,36 @@ void KILN_CALL stage(KilnGameSlice *slice, void *raw) {
                         });
     }
 }
-bool active_wrap(KilnHandle h) {
+struct WrapState {
+    bool active = false;
+    bool pending = false;
+};
+WrapState inspect_wrap(KilnHandle h) {
     KilnGameWrapInfo info{};
     info.size = sizeof info;
-    return world->game_wrap_info(h, &info) == KILN_OK && info.state == KILN_WRAP_ACTIVE && info.disabled == 0;
+    if (world->game_wrap_info(h, &info) != KILN_OK)
+        return {};
+    if (info.state == KILN_WRAP_ACTIVE && info.disabled == 0)
+        return {true, false};
+    if (info.state == KILN_WRAP_PENDING && info.disabled == 0)
+        return {false, true};
+    return {};
 }
 } // namespace
 void ready(const KilnApi *a, KilnOwner o, Read read, bool health) {
+    if (caps && caps_sub && caps->header.size >= offsetof(KilnCapsApi, unsubscribe) + sizeof(caps->unsubscribe) &&
+        caps->unsubscribe) {
+        caps->unsubscribe(caps_sub);
+        caps_sub = 0;
+    }
     api = a;
     owner = o;
     reader = read;
+    checked_session = 0;
+    wraps_settled = false;
+    active_sub_ticks = 0;
+    missing_find_tries = 0;
+    recheck.store(true, std::memory_order_release);
     world = static_cast<const KilnWorldApi *>(
         api->service(KilnStr{KILN_WORLD_SERVICE, sizeof(KILN_WORLD_SERVICE) - 1}, KILN_WORLD_VERSION));
     caps = static_cast<const KilnCapsApi *>(api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, 1));
@@ -133,11 +175,22 @@ void ready(const KilnApi *a, KilnOwner o, Read read, bool health) {
                 world->game_program_unwrap && world->game_wrap_info;
     if (kiln_caps_held(caps, KilnStr{"combat.environment_damage", 25}))
         qualified = false;
+    if (qualified.load() && caps &&
+        caps->header.size >= offsetof(KilnCapsApi, subscribe) + sizeof(caps->subscribe) && caps->subscribe) {
+        KilnHandle h = 0;
+        if (caps->subscribe(owner, &on_caps_changed, nullptr, &h) == KILN_OK)
+            caps_sub = h;
+    }
     report(0, qualified.load() ? "waiting for the four server environment programs"
                                : "core session, qualified health reader or native world slice wraps unavailable");
 }
 void world_closed() {
     const auto previous_session = session.exchange(0);
+    checked_session = 0;
+    wraps_settled = false;
+    active_sub_ticks = 0;
+    missing_find_tries = 0;
+    recheck.store(true, std::memory_order_release);
     mask = 0;
     for (auto &p : programs)
         p.active = false;
@@ -145,7 +198,7 @@ void world_closed() {
         report(0, "waiting for the next server world");
 }
 void tick() {
-    if (!qualified.load())
+    if (!qualified.load(std::memory_order_acquire))
         return;
     KilnSessionInfo info{};
     info.size = sizeof info;
@@ -153,8 +206,22 @@ void tick() {
         world_closed();
         return;
     }
-    session = info.sessions[KILN_WORLD_SERVER];
+    const uint32_t cur_session = info.sessions[KILN_WORLD_SERVER];
+    session.store(cur_session, std::memory_order_release);
+    const bool session_changed = cur_session != checked_session;
+    if (session_changed) {
+        wraps_settled = false;
+        active_sub_ticks = 0;
+        missing_find_tries = 0;
+    }
+    const bool has_subs = subscribers.any();
+    const bool periodic_sub_check = has_subs && (++active_sub_ticks % kActiveSubCheckEvery == 0);
+    const bool dirty = recheck.exchange(false, std::memory_order_acq_rel);
+    if (!session_changed && wraps_settled && !dirty && !periodic_sub_check)
+        return;
     uint32_t active = 0;
+    bool any_pending = false;
+    bool any_missing = false;
     std::string why;
     for (uint32_t i = 0; i < 4; ++i) {
         auto &p = programs[i];
@@ -178,8 +245,17 @@ void tick() {
                 }
             }
         }
-        p.active = p.before && p.after && active_wrap(p.before) && active_wrap(p.after);
-        if (p.active.load())
+        bool is_active = false;
+        if (p.before && p.after) {
+            const WrapState sb = inspect_wrap(p.before);
+            const WrapState sa = inspect_wrap(p.after);
+            is_active = sb.active && sa.active;
+            any_pending = any_pending || sb.pending || sa.pending;
+        } else {
+            any_missing = true;
+        }
+        p.active.store(is_active, std::memory_order_release);
+        if (is_active)
             active |= 1u << (i + 1);
         else {
             if (!why.empty())
@@ -187,9 +263,20 @@ void tick() {
             why += p.name;
         }
     }
-    mask = active;
-    report(active, active == 30 ? "fall, shroud, cold and drowning observed after their actual health changes"
-                                : "pending, missing or disabled environment wraps: " + why);
+    checked_session = cur_session;
+    if (any_missing)
+        ++missing_find_tries;
+    else
+        missing_find_tries = 0;
+    wraps_settled = !any_pending && (!any_missing || missing_find_tries >= kMissingFindFastTries);
+    mask.store(active, std::memory_order_release);
+    if (active == 30) {
+        report(active, "fall, shroud, cold and drowning observed after their actual health changes");
+    } else {
+        std::string msg = "pending, missing or disabled environment wraps: ";
+        msg += why;
+        report(active, msg);
+    }
 }
 KilnResult KILN_CALL subscribe(KilnOwner o, KilnEnvironmentDamageFn fn, void *user, KilnHandle *out) {
     if (out)
@@ -201,7 +288,10 @@ KilnResult KILN_CALL subscribe(KilnOwner o, KilnEnvironmentDamageFn fn, void *us
     if (!qualified.load())
         return KILN_ERR_UNAVAILABLE;
     try {
-        return subscribers.add(o, fn, user, out);
+        const auto rc = subscribers.add(o, fn, user, out);
+        if (rc == KILN_OK)
+            recheck.store(true, std::memory_order_release);
+        return rc;
     } catch (...) {
         return KILN_ERR_INTERNAL;
     }
@@ -210,7 +300,10 @@ KilnResult KILN_CALL unsubscribe(KilnOwner o, KilnHandle h) {
     if (!o || !h)
         return KILN_ERR_INVALID_ARGUMENT;
     try {
-        return subscribers.remove(o, h);
+        const auto rc = subscribers.remove(o, h);
+        if (rc == KILN_OK)
+            recheck.store(true, std::memory_order_release);
+        return rc;
     } catch (...) {
         return KILN_ERR_INTERNAL;
     }
@@ -223,7 +316,9 @@ KilnResult KILN_CALL status(uint32_t *out) {
 }
 KilnResult release(KilnOwner o) {
     try {
-        return subscribers.retire(o);
+        const auto rc = subscribers.retire(o);
+        recheck.store(true, std::memory_order_release);
+        return rc;
     } catch (...) {
         return KILN_ERR_INTERNAL;
     }
@@ -231,6 +326,7 @@ KilnResult release(KilnOwner o) {
 void close_owner(KilnOwner o) {
     try {
         subscribers.close_owner(o);
+        recheck.store(true, std::memory_order_release);
     } catch (...) {
     }
 }
@@ -238,6 +334,16 @@ void shutdown() {
     qualified = false;
     mask = 0;
     session = 0;
+    checked_session = 0;
+    wraps_settled = false;
+    active_sub_ticks = 0;
+    missing_find_tries = 0;
+    recheck.store(true, std::memory_order_release);
+    if (caps && caps_sub && caps->header.size >= offsetof(KilnCapsApi, unsubscribe) + sizeof(caps->unsubscribe) &&
+        caps->unsubscribe) {
+        caps->unsubscribe(caps_sub);
+        caps_sub = 0;
+    }
     if (world && world->game_program_unwrap && world->game_wrap_info) {
         for (auto &p : programs) {
             p.active = false;

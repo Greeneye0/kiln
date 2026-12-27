@@ -251,3 +251,15 @@ sed -n '/^void KILN_CALL on_world_event(/,/^}/p' "$here/../combat.cpp" > "$out/e
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined \
     -I"$here/../../../core/abi" -I"$out" "$here/environment_damage_test.cpp" -o "$out/environment-damage-test"
 "$out/environment-damage-test"
+# Idle inline_caps() caching and immediate re-report on state/fault transitions.
+python3 -I - "$here/../combat.cpp" "$out/inline_caps_under_test.h" <<'PYCODE'
+from pathlib import Path
+import sys
+s = Path(sys.argv[1]).read_text()
+a = s.index("void inline_caps() {")
+b = s.index("\n}\n", a) + 3
+Path(sys.argv[2]).write_text(s[a:b])
+PYCODE
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -D__fastcall= \
+    -I"$here/../../../core/abi" -I"$out" "$here/inline_caps_test.cpp" -o "$out/inline-caps-test"
+"$out/inline-caps-test"
