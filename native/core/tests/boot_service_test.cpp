@@ -623,6 +623,8 @@ void staging_cases() {
     CHECK(B.stage(a, 1, ks("weapons"), ks("w"), ks(doc), &r) == KILN_ERR_INVALID_ARGUMENT);  // not a boot kind
     // villager combat bodies (since 0.2.0-dev.31.33): a boot kind, lowered to kiln.content's patches collector
     CHECK(B.stage(a, 1, ks("villagerCombat"), ks("sidekicks"), ks(doc), &r) == KILN_OK && r.ok == 1);
+    // changed copies of game resources (since mod API 0.2.80): the same collector
+    CHECK(B.stage(a, 1, ks("resourceCopies"), ks("soft-breath"), ks(doc), &r) == KILN_OK && r.ok == 1);
     CHECK(B.stage(a, 1, ks("items"), ks("k"), ks("[1]"), &r) == KILN_ERR_INVALID_ARGUMENT);   // not an object
     CHECK(B.stage(a, 1, ks("items"), ks("k"), ks("{"), &r) == KILN_ERR_INVALID_ARGUMENT);
     CHECK(B.stage(a, 2, ks("items"), ks("k"), ks(doc), &r) == KILN_ERR_INVALID_ARGUMENT);     // wrong generation
@@ -656,8 +658,8 @@ void staging_cases() {
     // state
     KilnBootOwnerStateV1 s{};
     s.size = sizeof s;
-    // the 96-letter item, the villagerCombat block, "token" and the spell "token"
-    CHECK(B.owner_state(ks("a"), &s) == KILN_OK && s.state == KILN_BOOT_STATE_STAGED && s.definition_count == 4 &&
+    // the 96-letter item, the villagerCombat block, the resource copy, "token" and the spell "token"
+    CHECK(B.owner_state(ks("a"), &s) == KILN_OK && s.state == KILN_BOOT_STATE_STAGED && s.definition_count == 5 &&
           s.issue_count == 1 && s.generation == 1 && std::string(s.mod_id) == "a");
     CHECK(B.owner_state(ks("nobody"), &s) == KILN_OK && s.state == KILN_BOOT_STATE_NOT_PARTICIPATING);
     KilnBootOwnerStateV1 s_small{};

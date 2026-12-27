@@ -4,8 +4,9 @@
 
 Run with --exe for each supported build (no installed-game defaults). Per exe: every entity field of a HitCandidate
 that kiln.combat's hit hooks read (target, root target, source, root source, impact id; since 0.2.0-dev.32.16) resolves
-from @combat/HitConclusion.entities to its historical value (no fixed fallback), the captures are inputs of combat.hits
-alone (the hooks that read them), and losing the probe holds exactly the features that read them and nothing else.
+from @combat/HitConclusion.entities to its historical value (no fixed fallback), and losing a probe holds exactly the
+features that can't do without it: the entities combat.hits, the struck child (@combat/ApplyDamage.part, since mod API
+0.2.80) creatures.hit_shapes alone. A hit without it names its target, as before 0.2.80.
 """
 import argparse
 import copy
@@ -28,12 +29,13 @@ EXPECTED = {
     'combat/hit.root_source': 0x90,
     'combat/hit.impact': 0xD4,
 }
-PROBES = ('@combat/HitConclusion.entities', '@combat/ApplyDamage.part')
+PART = 'combat/hit.part'
 # The sigdb features each lost probe must hold, and only these: combat.hits (its hit hooks read the fields; damage
-# requests, the hold filter, the shelter's and the villager guard's hit rules run inside them).
+# requests, the hold filter, the shelter's and the villager guard's hit rules run inside them), and hit shapes, whose
+# damage factor and name go by the struck child.
 HOLDS = {
     '@combat/HitConclusion.entities': {'combat.hits'},
-    '@combat/ApplyDamage.part': {'combat.hits'},
+    '@combat/ApplyDamage.part': {'creatures.hit_shapes'},
 }
 
 
@@ -53,14 +55,16 @@ def main():
             assert 'value' not in doc['constants'].get(name, {}), f'{name}: fixed fallback, not a capture'
             checks += 2
         # inputs of the feature whose code reads them, of no other feature
-        readers = {f for f, d in doc['features'].items()
-                   if (set(d.get('constants', [])) & set(EXPECTED)) or (set(d.get('symbols', [])) & set(PROBES))}
-        assert readers == {'combat.hits'}, f'{exe.parent.name}: the entity captures are inputs of {sorted(readers)}'
-        hits = doc['features']['combat.hits']
-        assert set(EXPECTED) <= set(hits['constants']) and set(PROBES) <= set(hits['symbols']), (
-            f'{exe.parent.name}: combat.hits inputs'
-        )
-        checks += 2
+        for probe, held in HOLDS.items():
+            fields = {PART} if probe == '@combat/ApplyDamage.part' else set(EXPECTED) - {PART}
+            readers = {f for f, d in doc['features'].items()
+                       if set(d.get('constants', [])) & fields or probe in d.get('symbols', [])}
+            assert readers == held, f'{exe.parent.name}: {probe} and its captures are inputs of {sorted(readers)}'
+            for f in held:
+                assert fields <= set(doc['features'][f]['constants']) and probe in doc['features'][f]['symbols'], (
+                    f'{exe.parent.name}: {f} inputs'
+                )
+            checks += 2
 
         # Reuse the independently resolved bindings of everything but this capture layer (no whole-exe scans for
         # unchanged anchors), then lose the probe and compare every feature with the same baseline.
@@ -87,11 +91,14 @@ def main():
             after = layered(probe)
             moved = {n for n in base if after[n] != base[n]}
             want = {n for n in held if n in base}
-            assert want and all(base[n] for n in want), f'{exe.parent.name}: {probe}: {sorted(want)} not on at baseline'
+            assert want, f'{exe.parent.name}: {probe}: no feature needs it'
+            if held == {'creatures.hit_shapes'} and not all(base[n] for n in want):
+                want = set()  # an older build where hit shapes are off for another reason: nothing moves
+            assert all(base[n] for n in want), f'{exe.parent.name}: {probe}: {sorted(want)} not on at baseline'
             assert moved == want, f'{exe.parent.name}: lost {probe} changed {sorted(moved)}, expected {sorted(want)}'
             checks += 1
-        print(f'PASS {exe.parent.name}: {len(EXPECTED)} hit entity fields resolved; each lost probe holds exactly '
-              f'["combat.hits"]', flush=True)
+        print(f'PASS {exe.parent.name}: {len(EXPECTED)} hit entity fields resolved; a lost probe holds '
+              f'{ {p: sorted(h) for p, h in HOLDS.items()} }', flush=True)
     print(f'combat hit fields sigdb: {checks} checks passed across {len(args.exe)} static exes')
 
 

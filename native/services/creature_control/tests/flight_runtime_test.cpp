@@ -5478,6 +5478,57 @@ void test_flight_suspended_when_world_collider_not_ready() {
     CHECK(h.read(a).phase == KILN_FLIGHT_AIRBORNE && h.read(a).result == KILN_FLIGHT_ACCEPTED && h.read(a).velocity[0] == 18);
 }
 
+// The collider alone counts only for a flight in the air that waits. The others go on as in 0.2.0-dev.33.36, which read the
+// Actor's word alone: the game writes that one every 16 steps, so a collider without its world for a moment ended nothing.
+void test_a_collider_without_its_world_ends_no_flight() {
+    for (const bool followed : {false, true}) {
+        Harness h;
+        CHECK(h.register_flight());
+        auto& body = h.add_entity(3432);
+        body.position = {0, 200, 0};
+        const auto a = armed(h, 3432);  // a flight of the older calls
+        flight_lines();
+        body.collider_world_ready = false;
+        for (int i = 0; i < 15; ++i) {
+            CHECK(h.drive(a, {1, 0, 0}) == KILN_FLIGHT_ACCEPTED);
+            h.tick();
+            CHECK(h.invoke_store(true, 3432).velocity.x > 0);
+            if (!followed) continue;
+            const auto r = h.look(a);  // the followers hear that the body is held, and that it goes nowhere
+            CHECK(r.phase == KILN_FLIGHT_SUSPENDED && r.result == KILN_FLIGHT_NOT_READY);
+            CHECK((r.flags & KILN_FLIGHT_READING_AHEAD) && r.ahead_seconds == 0 && r.ahead.x == body.position.x);
+        }
+        CHECK(h.inspect(a).phase == KILN_FLIGHT_AIRBORNE && h.inspect(a).result == KILN_FLIGHT_ACCEPTED);
+        CHECK(flight_owns_body(3432) && flight_lines().empty());
+        body.collider_world_ready = true;
+        h.tick();
+        CHECK(h.inspect(a).phase == KILN_FLIGHT_AIRBORNE);
+        if (followed) CHECK(h.look(a).phase == KILN_FLIGHT_AIRBORNE);
+        body.actor_flags = kFlyingBit;  // the Actor's word ends it, as it always has
+        h.tick();
+        CHECK(h.inspect(a).phase == KILN_FLIGHT_LOST_AUTHORITY);
+    }
+    // A take-off, old or new, begins and goes on.
+    for (const bool older : {true, false}) {
+        Harness h;
+        CHECK(h.register_flight());
+        h.tick();
+        auto& body = h.add_entity(3433);
+        body.actor_flags = kReadyBit | kGroundedBit;
+        body.collider_world_ready = false;
+        const auto a = h.authority_of(h.grant_lease(3433));
+        const auto profile = h.hover_profile();
+        KilnFlightState s{};
+        s.size = sizeof s;
+        if (older) CHECK(flight_start(kOwner, &a, &profile, &s) == KILN_OK && s.result == KILN_FLIGHT_ACCEPTED);
+        else CHECK(h.take_off(a, KILN_TAKE_OFF_LIFT, &profile).result == KILN_FLIGHT_ACCEPTED);
+        h.tick(2);
+        CHECK(!h.emitted.empty());
+        CHECK(h.inspect(a).phase == KILN_FLIGHT_TAKING_OFF);
+        if (!older) CHECK(h.read(a).phase == KILN_FLIGHT_TAKING_OFF && h.read(a).result == KILN_FLIGHT_ACCEPTED);
+    }
+}
+
 // It doesn't wait for good, and a body that lost what a flight needs, or is gone, ends it at once.
 void test_flight_ends_when_nobody_can_steer() {
     // dead: in the same step, also for a body that isn't ready
@@ -6910,6 +6961,7 @@ int main() {
     test_drop();
     test_flight_waits_for_a_body_that_is_not_ready();
     test_flight_suspended_when_world_collider_not_ready();
+    test_a_collider_without_its_world_ends_no_flight();
     test_flight_ends_when_nobody_can_steer();
     test_landing_waits_for_a_body_that_is_not_ready();
     test_many_flyers_share_the_query();

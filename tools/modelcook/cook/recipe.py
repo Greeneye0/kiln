@@ -389,7 +389,7 @@ def needs_cook(path, given=None):
             return True
     for src, h in had.items():
         f = p.parent / src
-        if not f.exists() or S.sha256(f.read_bytes()) != h:
+        if not f.exists() or CP.file_sha256(f) != h:
             return True
     return any(not CP.matches(p.parent / o["file"], o["sha256"]) for o in r.get("outputs", []))
 
@@ -1130,7 +1130,7 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
         "recipe": CP.named(p), "recipe_sha256": S.sha256(_recipe_bytes(p, given)), "ok": ok,
         "game": dict({"kfc": Path(k.path).name, "version": k.version, "exe_sha256": exe_sha256}, **({"side": "server"} if server else {})),
         "inputs": in_report,
-        "sources": {src: S.sha256((base_dir / src).read_bytes()) for src in sources_of(doc, p) if not _made_here(base_dir / src, mod_dir, mod_files)},
+        "sources": {src: CP.file_sha256(base_dir / src) for src in sources_of(doc, p) if not _made_here(base_dir / src, mod_dir, mod_files)},
         "outputs": [{"file": rel, "size": len(d), "sha256": output_digest(d)} for rel, d in files.items()],
         "manifest": dict({"missing": missing, "mismatched": mismatched, "marked": [x["file"] for x in marked]}, **({"unmarked": unmarked} if unmarked else {}),
                          **({"legacyMarks": True} if legacy and marked else {})),

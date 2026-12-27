@@ -178,7 +178,7 @@ internal sealed class LiveAnchorWorld : IAnchorWorld
                 }
                 else
                 {
-                    old.Current = f;
+                    old.Follow(f, Travel(p));
                     if (local && _host!.Lines.TryGetValue(p, out var prediction)) prediction.Current = f;
                 }
                 if (!local) AnchorSync.Send(f);
@@ -205,14 +205,14 @@ internal sealed class LiveAnchorWorld : IAnchorWorld
             }
             var feet = World.Position(p);
             var lost = Players.Find(p)?.IsDead == true || Players.IsDowned(p) ? GrappleChangeKind.Died :
-                feet == null || Travel(p) != line.Travel ? GrappleChangeKind.Travel :
+                feet == null || line.Travelled(Travel(p)) ? GrappleChangeKind.Travel :
                 line.Current == null ? GrappleChangeKind.Cancelled : (GrappleChangeKind?)null;
             // An Update can enter and exit within the same step. Let the actual feet
             // decide arrival before classifying a short shot as cancelled.
             if (feet is { } at && lost == null) result.Add(new(p, line.Session, at, null));
             if (lost != null || line.Ended)
             {
-                result.Add(new(p, line.Session, feet ?? default, lost ?? GrappleChangeKind.Cancelled));
+                result.Add(new(p, line.Session, feet, lost ?? GrappleChangeKind.Cancelled));
                 Release(p, id);
             }
         }

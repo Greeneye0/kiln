@@ -278,6 +278,9 @@ A range above 30 m and a speed above 24 m/s give a warning and work as asked. A 
 `RideSeats.Board` there. Otherwise the end is `Died`, `Travel`, `Disconnected`, `Expired`, `Removed`, `TargetGone` or
 `Cancelled`. The game does not tell us a blocked pull from a cancel.
 
+The creature's death alone does not end a pull. While its body is there the pull should go on to it, to `Arrived`, or to
+`TargetGone` when the body goes. To let go earlier, `Dispose()` the point when the creature dies.
+
 The game pulls the player to where the point was when the step began. `AimedAt` is that place, `Target` is where the
 point is now, and `Position` has the feet, or the last known ones on a loss. A body at 24 m/s is up to 1.2 m further on
 after a step of 50 ms. No callback runs into an unloading mod. The next hook update releases a retired line through the

@@ -124,6 +124,17 @@ void test_compose_child_transform() {
     check(nearf(rt.scale[0], 2.0f), "scale round-trip");
 }
 
+// Whether a new creature may give up its own colliders for hit shapes: only while the program that moves them can run.
+void test_program_can_run() {
+    check(program_can_run(true, KILN_OK, KILN_PROGRAM_PENDING), "accepted and waiting for the world: it will run");
+    check(program_can_run(true, KILN_OK, KILN_PROGRAM_ACTIVE), "running");
+    check(!program_can_run(false, KILN_OK, KILN_PROGRAM_ACTIVE), "kiln.world never took it (its table is full)");
+    check(!program_can_run(true, KILN_OK, KILN_PROGRAM_REFUSED), "the world refused it (a component it doesn't know)");
+    check(!program_can_run(true, KILN_OK, KILN_PROGRAM_FAULTED), "off after a fault");
+    check(!program_can_run(true, KILN_OK, KILN_PROGRAM_SKIPPED), "the game skips it");
+    check(!program_can_run(true, KILN_ERR_NOT_FOUND, KILN_PROGRAM_PENDING), "kiln.world doesn't know it");
+}
+
 void test_toggle_and_live_scale_rebuild() {
     float built_scale = 0.0f;
     bool active = false;
@@ -529,6 +540,7 @@ void test_pose_filter_and_part_recycle_prune() {
 int main() {
     test_extract_joint_pose();
     test_compose_child_transform();
+    test_program_can_run();
     test_toggle_and_live_scale_rebuild();
     test_scale_pulse_vs_same_step_mod_toggle();
     test_pose_bounds_teleport_and_owner_release();

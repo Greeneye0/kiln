@@ -24,6 +24,7 @@ own dictionaries. Contents live in `<stem>_<container:03d>.dat` at `offset` (4 K
 import re
 import struct
 from collections import OrderedDict
+from functools import cached_property
 from pathlib import Path
 
 from .util import guid_bytes, guid_text
@@ -273,11 +274,11 @@ class Kfc:
         ko, kn = self._loc(0x48)
         vo, vn = self._loc(0x50)
         assert kn == vn
-        self.contents = {}
-        for i in range(kn):
-            key = ContentHash(*struct.unpack_from("<4I", b, ko + 16 * i))
-            off, flags, cont = struct.unpack_from("<IHH", b, vo + 16 * i)
-            self.contents[key] = (cont, off, flags)
+        # Resource-only cooks never open a .dat. Still check both content tables
+        # here, so a truncated index fails as soon as the archive is opened.
+        if kn:
+            struct.unpack_from("<4I", b, ko + 16 * (kn - 1))
+            struct.unpack_from("<IHH", b, vo + 16 * (kn - 1))
         ko, kn = self._loc(0x60)
         vo, vn = self._loc(0x68)
         assert kn == vn
@@ -299,6 +300,17 @@ class Kfc:
             layout, first, count = struct.unpack_from("<3I", b, vo + 12 * i)
             self.bundles[th] = {"layout": layout, "first": first, "count": count}
         self._by_guid = None
+
+    @cached_property
+    def contents(self):
+        ko, count = self._loc(0x48)
+        vo, _ = self._loc(0x50)
+        result = {}
+        for i in range(count):
+            key = ContentHash(*struct.unpack_from("<4I", self.b, ko + 16 * i))
+            off, flags, cont = struct.unpack_from("<IHH", self.b, vo + 16 * i)
+            result[key] = (cont, off, flags)
+        return result
 
     # ---- queries ----
     def summary(self):

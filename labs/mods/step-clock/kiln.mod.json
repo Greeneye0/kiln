@@ -1,0 +1,11 @@
+{
+  "id": "step-clock",
+  "name": "step-clock (lab only)",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "StepClock.dll",
+  "side": "server",
+  "clients": "none",
+  "license": "MIT",
+  "description": "Lab only: takes bots to open ground and measures how long the server's steps are."
+}

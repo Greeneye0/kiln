@@ -1,0 +1,144 @@
+schema  = 1
+id      = "creatures.visibility-range"
+about   = "creatures.visibilityRange goes into the live registry and back, a creature with 300 m is relevant to a player as far as that and no farther, and a mod's own creature keeps its range over an unload"
+level   = "server"
+gate    = false
+touches = [
+  "native/services/world/relevance_range*",
+  "native/core/abi/services/kiln_world_relevance.h",
+  "sigdb/symbols/server.d/world-relevance.json",
+  "managed/services/Kiln.World/RelevanceRange.cs",
+  "managed/services/Kiln.Blocks/Npc/VisibilityRangeRuntime.cs",
+  "managed/services/Kiln.Blocks/Npc/NpcCompiler.cs",
+  "managed/services/Kiln.Registry/**",
+  "labs/creatures.visibility-range/**",
+]
+limit_s = 480
+
+# Not in here: that a player's game gets the creature and draws it. A bot's game is sent nothing but the handshake; what these facts read
+# is the server's own list of what is relevant to the player (mods/visibility-range-lab).
+[server]
+new  = true
+mods = ["lab-agent", "visibility-range-lab", "visibility-range-own"]
+rows = ["kiln.labbot", "labbot.join", "spawn.create", "world.relevance_range", "repl.observe"]
+
+[[player]]
+name  = "Ona"
+kind  = "bot"
+group = "admin"
+ready = "intro_over"
+
+[[player]]
+name  = "Bea"
+kind  = "bot"
+ready = "intro_over"
+
+[[player]]
+name  = "Cal"
+kind  = "bot"
+ready = "intro_over"
+
+[[step]]
+who      = "Ona"
+do       = "command"
+line     = "vr ready"
+mod      = "visibility-range-lab"
+within_s = 90
+
+[[step]]
+who      = "Ona"
+do       = "command"
+line     = "vr registry"
+mod      = "visibility-range-lab"
+within_s = 30
+
+[[step]]
+who      = "Ona"
+do       = "command"
+line     = "vr distance"
+mod      = "visibility-range-lab"
+within_s = 60
+
+[[step]]
+who      = "Ona"
+do       = "command"
+line     = "vr own"
+mod      = "visibility-range-lab"
+within_s = 60
+
+[[step]]
+who      = "Ona"
+do       = "command"
+line     = "vr reload"
+mod      = "visibility-range-lab"
+within_s = 90
+
+[[step]]
+who      = "Ona"
+do       = "command"
+line     = "vr cost"
+mod      = "visibility-range-lab"
+within_s = 90
+
+[[step]]
+who      = "Ona"
+do       = "command"
+line     = "vr bytes"
+mod      = "visibility-range-lab"
+within_s = 60
+
+[[fact]]
+id     = "a range written into the live registry is read back by the registry, the template and a living creature, and 0 brings the game's rule back"
+expect = "registry_round_trip()"
+
+[[fact]]
+id     = "a creature with 300 m is relevant at 60, 150, 250 and 290 m and not at 310 m"
+expect = "reaches_300()"
+
+[[fact]]
+id     = "the same creature without a range is relevant at 90 m and not at 150 m, before and after"
+expect = "game_rule_before_and_after()"
+
+[[fact]]
+id     = "a creature without a range is not reached by the other one's"
+expect = "plain_stays_at_100()"
+
+[[fact]]
+id     = "the hooks come with the first range, do their work and go with the last"
+expect = "hooks_come_and_go()"
+
+[[fact]]
+id     = "a mod's own creature with visibilityRange 300 is relevant at 60, 150, 250 and 290 m and not at 310 m, its neighbour without one not at 150 m"
+expect = "own_creature()"
+
+[[fact]]
+id     = "the mod goes and comes back while its creature lives: its range goes and comes back with it"
+expect = "reload_with_creatures_alive()"
+
+[[fact]]
+id     = "with ten such creatures and three players the server keeps its pace"
+expect = "keeps_its_pace()"
+
+[[fact]]
+id     = "Kiln wrote no error"
+expect = "len(errors()) == 0"
+
+[[fact]]
+id     = "the lab mod could do all it was asked for"
+expect = 'len(lines("visibility-range-lab", "FAILED")) == 0'
+
+[[control]]
+id     = "every creature stood at the distance it is counted for"
+expect = "stood_there()"
+
+[[control]]
+id     = "Ona is sent the game's full 100 m: a plain creature at 60 and 90 m is relevant the whole time"
+expect = "full_distance()"
+
+[[control]]
+id     = "leaving can be seen: a plain creature that goes from 60 to 150 m is no longer relevant"
+expect = "leaving_is_seen()"
+
+[[control]]
+id     = "Bea stood about 300 m away"
+expect = 'last(lines("visibility-range-lab", "PLACES")).bea_moved == true and near(last(lines("visibility-range-lab", "PLACES")).ona_to_bea, 302.7, 8)'
