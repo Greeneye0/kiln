@@ -5,6 +5,7 @@ channels = ["dev", "beta"]
 headline = "No more hitch in worlds with effects from mods, effects a mod saves should stay with your character, and safer server backups."
 summary  = "Kiln, the framework for Enshrouded mods: no more hitch in worlds with effects from mods, effects a mod saves should stay with your character, safer server backups, and bug fixes."
 hold     = ""
+unchecked = "The full check ran on the commit that was built, and 920 of its 929 steps are green, one of them on its second try. The other nine are no fault of anything in the release. Four tests of the build tools, one line of the notes, four old lines in the list of the API and the stand-in of one pack test were wrong; they are repaired in later commits, and all of these checks pass there. Two timing tests failed on busy machines and passed with the same files afterwards: one at once, the other in all its 46 parts on a machine with nothing else to do. The second check, of what changed since 0.2.0-dev.33.38, was not run: it holds the same steps."
 
 [nexus]
 banner = "Kiln 0.2.0-dev.33.39 takes away a hitch of 33.38, keeps effects that mods save, and makes server backups safer."

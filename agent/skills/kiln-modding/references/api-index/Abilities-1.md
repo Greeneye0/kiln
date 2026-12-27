@@ -28,7 +28,7 @@
 - `static IdOf(Guid guid) -> uint` — FNV-1a of a GUID's bytes (program, sequence, skill ids).
 - `static ImmunitiesInForce() -> IReadOnlyList<BuffImmunity>` `0.2.56` — The immunities in force (every mod's).
 - `static Instance(uint impactId) -> ImpactInstance?` — A live instance by impact id (null when it does not exist).
-- `static IsBuffSaved(uint buffId) -> bool` `0.2.36` — Reads the type's `isSaved` flag from kiln.gamedata (also exposed as `buffs.saved`).
+- `static IsBuffSaved(uint buffId) -> bool` `0.2.36` — Whether this type is eligible for capture before the group limit.
 - `static IsImmune(EntityId target, BuffId buff) -> bool` `0.2.56` — Whether an immunity (any mod's, of the entity or of every entity) keeps `buff` off `target` now.
 - `static LastSequencePlay(EntityId actor) -> SequencePlayRecord?` `1.0.0` — The latest tracked outcome (`SequencePlayStatus.Pending`, `SequencePlayStatus.Started`, or...
 - `static OnDamage(DamageHandler handler, int priority = 0) -> IDisposable` — Synchronous applyDamage hook (job thread): scale or cancel a program's hit before the game computes it (armour, crit...

@@ -15,8 +15,8 @@
 - `Ok { get; init; } -> bool` — True when authoritative Buff slot counts were read (`BuffSlotBudgetResult.Status` is `BuffSlotBudgetStatus.Ready`).
 - `Reason { get; init; } -> string?` — Why `BuffSlotBudgetResult.Ok` is false; null when ready.
 - `SavedCapacity { get; init; } -> int` — Maximum Buff-group effects the character file keeps (16 when ready, 0 otherwise).
-- `SavedCount { get; init; } -> int` — Active Buff-group effects whose `BuffType.isSaved` is true.
-- `SavedOver { get; } -> int` — Minimum flagged effects that cannot carry over.
+- `SavedCount { get; init; } -> int` — Active Buff-group effects eligible for capture before the character file's 16-effect limit.
+- `SavedOver { get; } -> int` — Active saveable Buff-group effects beyond the 16-effect character save cap that cannot carry over.
 - `Status { get; init; } -> BuffSlotBudgetStatus` — Read outcome (`BuffSlotBudgetStatus.Ready`, `BuffSlotBudgetStatus.RemoteIncomplete`, etc.).
 - `Target { get; init; } -> EntityId` — The queried entity.
 - `Used { get; init; } -> int` — Occupied Buff-group rows across window and bank.
@@ -43,7 +43,7 @@ enum: Ready, NotReady, TargetNotFound, RemoteIncomplete, Unavailable
 - `PartialRow { get; } -> bool` — True when the row carries a buff type id without an effect entity (`entity == 0, type != 0`).
 - `PendingCleanse { get; init; } -> bool` — True while the row's pending-removal flag is set.
 - `Remaining { get; init; } -> TimeSpan?` — Time left until expiry on the server clock, or null when permanent or unknown.
-- `Saved { get; init; } -> bool?` — `BuffType.isSaved` when buff definitions can be read, else null.
+- `Saved { get; init; } -> bool?` — Whether this type is eligible for capture before the group limit, or null when unknown.
 
 ## BuffSlotRoomReason `0.2.81` — Why a target does not have Kiln's 128-slot Buff room active.
 enum: None, DisabledByConfig, UnsupportedBuild, HookUnavailable, RemoteWorld, DefinitionsUnavailable, MemoryUnavailable, NotReady, ServiceMissing, NotPlayer
