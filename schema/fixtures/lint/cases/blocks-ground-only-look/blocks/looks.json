@@ -22,7 +22,8 @@
     "wing": { "name": "Wing", "tool": { "harvests": "glider" }, "visual": { "model": "11111111-2222-3333-4444-555555555555" } },
     "own-wing": { "name": "Own Wing", "tool": { "harvests": "glider" }, "visual": { "model": "11111111-2222-3333-4444-555555555555", "animated": { "model": "wing" } } },
     "hand-wing": { "name": "Hand Wing", "tool": { "harvests": "glider" }, "visual": "bare", "tweak": { "equipment.placedEntity": "22222222-3333-4444-5555-666666666666" } },
-    "honey": { "name": "Honey", "kind": "food", "visual": { "model": "11111111-2222-3333-4444-555555555555" } }
+    "honey": { "name": "Honey", "kind": "food", "visual": { "model": "11111111-2222-3333-4444-555555555555" } },
+    "glow": { "name": "Glow", "tool": { "harvests": "glider" }, "visual": { "model": "11111111-2222-3333-4444-555555555555", "vfx": "85e60392-52e2-4488-8653-2d539c18c80c" } }
   },
   "abilities": {
     "call": { "name": "Call", "onCast": [ { "heal": 1 } ], "item": { "name": "Call Horn", "visual": "bare" } },

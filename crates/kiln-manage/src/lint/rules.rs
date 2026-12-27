@@ -3333,17 +3333,20 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
                     None => visual,
                 };
                 let Some(model) = look.get("model").filter(|x| x.as_str().is_some_and(is_guid)) else { continue };
-                let carried = hand_less && look.get("carry").is_some();
-                if carried || look.get("vfx").is_some() || look.get("animated").is_some() || item.get("tweak").is_some_and(|t| t.get("equipment.visualEntity").is_some()) {
+                if look.get("animated").is_some() {
                     continue;
                 }
                 let span = if visual.as_str().is_some() { visual.span } else { model.span };
-                // a glider is not held either: what a player sees is its wing, which is "animated"
+                // An effect on a wing never promotes a rigid ground model to a skinned wing.
                 if item.get("tool").and_then(|t| t.get("harvests")).and_then(Node::as_str) == Some("glider") {
                     if item.get("tweak").is_none_or(|t| t.get("equipment.placedEntity").is_none()) {
                         out.push(Diagnostic::new(&f.display, codes::LOOK_GROUND_ONLY, span, &format!(
                             "block \"{}\": its model shows lying on the ground only, not as the wing: a wing is a skinned model. Name one in \"animated\": {{ \"model\": ... }}", b.key)));
                     }
+                    continue;
+                }
+                let carried = hand_less && look.get("carry").is_some();
+                if carried || look.get("vfx").is_some() || item.get("tweak").is_some_and(|t| t.get("equipment.visualEntity").is_some()) {
                     continue;
                 }
                 let why = if hand_less {
