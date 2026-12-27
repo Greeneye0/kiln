@@ -182,9 +182,9 @@ void PutBack(ItemInstanceRef item, ItemUid uid)                  // on the serve
     }
 }
 
-namespace DocSnippets.docs_modding_inventory_16
+namespace DocSnippets.docs_modding_inventory_17
 {
-    using static DocSnippets.docs_modding_inventory_16.Stubs;
+    using static DocSnippets.docs_modding_inventory_17.Stubs;
     internal static class Stubs
     {
         public static ItemId hatItem => default!;
@@ -193,7 +193,7 @@ namespace DocSnippets.docs_modding_inventory_16
     {
         public async Task Run()
         {
-#line 799 "docs/kiln/modding/inventory.md"
+#line 829 "docs/kiln/modding/inventory.md"
 if (Capabilities.Is("items.storage"))
 {
     var hat = Items.RegisterEquipmentSlot("hat", "Hat", hatItem, StorageFilter.Items(hatItem), group: "Appearance");
@@ -204,13 +204,13 @@ if (Capabilities.Is("items.storage"))
     }
 }
 
-namespace DocSnippets.docs_modding_inventory_17
+namespace DocSnippets.docs_modding_inventory_18
 {
     public sealed partial class Snippet : Mod
     {
         public override void OnLoad()
         {
-#line 810 "docs/kiln/modding/inventory.md"
+#line 840 "docs/kiln/modding/inventory.md"
 Visuals.AddGliderSlot();
 #line default
         }

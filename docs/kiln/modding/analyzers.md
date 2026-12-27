@@ -968,7 +968,7 @@ The guide: [registries/README.md](registries/README.md).
 
 <a id="kilnx032"></a>
 ## KILNX032: the Gate (retired in 1.0.0)
-**What.** `Kiln.Gate` (`Gate`, `GateField<T>`, `GateTransaction`, `GateActions`, the generated instance registries and
+**What.** `Kiln.Gate` (`Gate`, `GateRaw`, `GateField<T>`, `GateTransaction`, `GateActions`, the generated instance registries and
 `AssetRegistry`; [gate.md](../services/gate.md)) was `[Experimental("KILNX032")]` from 0.2.0-dev.32 until 1.0.0. It is normal API
 since mod API 1.0.0; an existing suppression is harmless and can go. On an older SDK, opt in with
 `<NoWarn>$(NoWarn);KILNX032</NoWarn>`.

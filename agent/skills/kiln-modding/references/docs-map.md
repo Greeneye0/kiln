@@ -322,6 +322,24 @@ dev.32+ samples: PetsSample, TamingSample, HungryCrafter, RegistryEdits, SpellRe
 dev.32.9+ samples: CritMultiplies, WeaponSpeeds, TalentLoadout.
 dev.32.15+ samples: AltarRows.
 
+More pages for dev.33 and late dev.32 features (repository `docs/kiln/`):
+
+| Question | Page |
+|---|---|
+| The player's body: parts, bones, clips, proportions (33.34+) | `modding/player-body.md`, `modding/character-bones.md` |
+| A villager who fights from range or casts; a villager's walk; creature AI and behaviour blocks | `modding/ranged-villagers.md`, `modding/villager-walk-and-travel.md`, `modding/npc-ai.md` |
+| Change a living creature's model; creature attack speed; a glow on a held weapon | `services/creature-model.md`, `modding/creature-attack-speed.md`, `modding/held-weapon-glow.md` |
+| Model particles; a live picture on a rectangle in the world; faces in the world | `modding/model-presentation.md`, `modding/scene-textures-and-surfaces.md`, `services/world-faces.md` |
+| A minimap, pan limits; windows that keep their corner; DualSense rumble and touchpad | `modding/map-views-and-pan.md`, `modding/ui-layout-and-client-views.md`, `modding/windows-content-and-controller.md` |
+| Staff spell events; explosions and the grappling hook; air currents; darker nights | `modding/spell-events.md`, `modding/blast-and-grapple.md`, `services/air-currents.md`, `services/nightlight.md` |
+| Rule zones, loot chests, the game's tamed animals | `services/rule-zones.md`, `services/loot-chests.md`, `services/animals.md` |
+| Prop boxes, creature attachments; a mod's target for the building cursor; the hammer's material | `modding/prop-geometry-and-attachments.md`, `services/client-build-cursor.md`, `services/gameplay-hammer.md` |
+| Ship a `.kiln`; read your own mod's files; one name and text for one game item; where Kiln keeps files | `modding/packages.md`, `modding/mod-files.md`, `modding/registry-and-world-identities.md`, `files.md` |
+| Mod configs; permissions; settings a server locks for its players | `config.md`, `permissions.md`, `server-locked-settings.md` |
+| Put the finished mod on a dedicated server (the server owner's steps: rented, Windows, Linux) | `dedicated-servers.md` ("Mods on the server") |
+| One page per registry (`items`, `buffs`, `creatures`, `loot`, `perks`, `lore`, ...) | `modding/registries/intro.md`; the other pages in that folder carry the registry's name |
+| Other engines' mods (EML, EMF, ShroudForge, Greeneye, SET) | `engines.md`, `engines/greeneye.md`, `engines/flame.md`, `engines/enshwick.md`, `engines/shroudtopia.md`, `set.md`, `emf-lua.md` |
+
 Sample mods: Hello, SampleLib, SampleConsumer, SampleTests, BigStacks, NewItems, SpellTweaks, CreatureTweaks, EliteVukah, FireNova,
 ImpactSample, AssetSample, ModelSample, SoundSample, VfxSample, SkillTreeSample, quests-sample, NpcSample, Schematics, MenuButtons, UiSample,
 NetSample, Claims. dev.20+: UiBlocks, WorldPrograms and the block templates in [setup.md](setup.md).

@@ -85,7 +85,7 @@ Host tests: `tests/reflected_test.cpp`, `tests/sampler_test.cpp` (`hands_by_name
 ## Managed (mods)
 
 Reference `managed/services/Kiln.Combat/Kiln.Combat.csproj` with `Private="false" ExcludeAssets="runtime"`. All calls
-are tick-thread only (mod callbacks, after `await NextTick()`); other threads get `InvalidOperationException`.
+are tick-thread only (mod callbacks, after `await NextTick()`); other threads get `InvalidOperationException`. God mode on a player (`SetInvulnerable`) ends when the player leaves (since 1.0.0). Before, it stayed with the player's number, also when somebody else got it: end it at `Players.Left` when your mod runs on an older Kiln too.
 
 ```csharp
 using Kiln;
@@ -1931,7 +1931,9 @@ Combat.OnRegen((ref RegenEvent e) =>
   one without does not; a stamina ability's check names the player; `regen_pools` is 0x1e and a mana handler (x2) doubles
   the regeneration a player sees; with a health handler `EntityHealEvent` (Regeneration) reports the faster points.
 
-## Inline entity hits (upcoming mod API 0.2.47)
+<a id="inline-entity-hits-upcoming-mod-api-0247"></a>
+
+## Inline entity hits (since 0.2.0-dev.32.23, mod API 0.2.47)
 
 The appended native `hit_subscribe(owner, callback, user, out_handle)` and `hit_unsubscribe(owner, handle)` are
 independent of `set_listener`, which retains its existing one-step managed event behavior. Check the table's byte size.
@@ -1970,7 +1972,7 @@ fell from 119 to 110. This test did not exercise a client or an enemy order.
 A managed counterpart needs worker-safe callback lifetime/dispatch support and remains follow-up, not a thin wrapper
 over managed tick events. Native API reference: `native/core/abi/services/kiln_combat.h`.
 
-## Environment-damage observations (upcoming mod API 0.2.47)
+## Environment-damage observations (since 0.2.0-dev.32.23, mod API 0.2.47)
 
 Native `environment_subscribe(owner, callback, user, out_handle)` / `environment_unsubscribe(owner, handle)` append
 a separate read-only multicast stream. `environment_status(out_active_kinds)` returns a bit per active kind: 1 fall,

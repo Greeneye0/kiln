@@ -2,14 +2,17 @@
 
 Kiln loads C# mods into the Enshrouded server and client. Each feature page says what has not been seen in a real game. This folder is the modder's guide; the
 framework's internals are in `docs/kiln/architecture.md`. What is available on a build, and each guided client check's last verdict, is in the
-generated [../status.generated.md](../status.generated.md) (a snapshot of 2026-11-12, server build 26430253); what has no API yet is in [limits.md](limits.md).
+generated [../status.generated.md](../status.generated.md) (an old snapshot of 2026-11-12, server build 26430253; ask `Capabilities` at run time); what has no API yet is in [limits.md](limits.md).
 
 | Page | What |
 |---|---|
 | [community-libraries.md](community-libraries.md) | C# package APIs, [shared game functions and hooks](community-libraries.md#share-a-game-function), contract pins, decisions, modifiers, final notices and checked observations |
 | [library-install.md](library-install.md) | Offline review of exact local archives in a disposable workspace and recovery after interruption |
+| [libraries-contract.md](libraries-contract.md) | Community library contracts: binding and API versions, the sample libraries, compatibility and failure words; their generated API pages are in [libraries/](libraries/) |
+| [libraries-qualification.md](libraries-qualification.md) | Checks and test fixtures for a community library: packages, registry inputs, save recovery, paired queries |
 | [mdk.md](mdk.md) | The MDK: `dotnet new kiln-mod`, Kiln.Sdk, build, deploy, pack, local NuGet feed |
 | [packages.md](packages.md) | Read-only `.kiln` mod packages, release ZIPs, install/update, `deploy --package`, and migrating own-file reads to `Context.Files` |
+| [mod-files.md](mod-files.md) | `Context.Files`: reading the files your mod ships, from a development folder or a `.kiln` package |
 | [baked.md](baked.md) | Definitions baked at build: quests, game-tree nodes, VFX and materials a mod defines in code, there at the first start |
 | [manifest.md](manifest.md) | `kiln.mod.json` v2: fields, version ranges, dependencies, load order, exports, sides |
 | [data-packs.md](data-packs.md) | Data-only changes, startup registry edits, and root/well/level skill-point rewards |
@@ -63,6 +66,7 @@ generated [../status.generated.md](../status.generated.md) (a snapshot of 2026-1
 | [vfx.md](vfx.md) | Effects: particles, lights and the game's VFX by name, in `blocks/*.json` or C#, the budget, VfxSample |
 | [shaders.md](shaders.md) | Particle shaders (advanced): your own HLSL hooks for a particle, linked into Kiln's sprite; `kiln-vfxcook shader` |
 | [screen-effects.md](screen-effects.md) | Full-screen effects: colour grading, tint, vignette, fades and flashes, on a status, an effect or from code |
+| [held-weapon-glow.md](held-weapon-glow.md) | A lasting glow in any colour on the mesh of a held weapon (since 0.2.0-dev.33.10): `Visuals.SetHeldGlow` |
 | [models.md](models.md) | Weapons and creature bodies from glTF, rigid or skinned: tools/modelcook, cook.json model steps |
 | [cooking.md](cooking.md) | Cooking: the files a mod makes from each player's game (models, animations, sounds, Impact programs), who cooks and when (the launcher, `kiln cook`, a server), and why only what this PC cooked is loaded |
 | [textures.md](textures.md) | Textures in code: game texture data (BC1 to BC7, packed, 8 to 64-bit formats, mip chains) to RGBA8 pixels and back, `GameTexture` (since 0.2.0-dev.30.3) |
@@ -84,7 +88,7 @@ generated [../status.generated.md](../status.generated.md) (a snapshot of 2026-1
 | [../services/queries.md](../services/queries.md) | `Kiln.Queries`: what is on a line through the terrain, the ground below a point, voxel line of sight, the entities in a sphere or a box; the ray budget all mods share |
 | [../typegen.md](../typegen.md) | Typed reads of the game's ECS components: `Kiln.Ecs` (`TryGet`, `Get`, `Has`, `All`, `Supports`), generated per game build; example in §4.3 |
 | [typed-fields.md](typed-fields.md) | The game's data as typed C# structures, for what blocks don't cover: `GameFields`, `GameEnums`, checked string paths |
-| [registries/README.md](registries/README.md) | Kiln's 19 registries (items, recipes, loot, drops, balance, creatures, arsenals, perks, skills, stations, storage, buffs, abilities, impacts, world, difficulty, limits, lootRules, randomLoot): the game's data under Kiln-owned names and ids, with when each field takes effect; one page each, the same sections on all |
+| [registries/README.md](registries/README.md) | Kiln's 55 registries (items, recipes, loot, creatures, perks, skills, buffs, abilities, world, limits, live player and world values and more): the game's data under Kiln-owned names and ids, with when each field takes effect; one page each, listed there. |
 | [registries/views.md](registries/views.md) | One read-only view over every registry and every other resource type of the game, under Kiln names (since 0.2.0-dev.32) |
 | [pets.md](pets.md) | Pets (since 0.2.0-dev.32): make a hound that follows its owner, then define, give, summon, order, revive and release, per-pet choices, measured clearance, the HUD |
 | [taming.md](taming.md) | Taming (since 0.2.0-dev.32): make a wolf tamed in two steps, then declare steps and costs, drive an attempt, refunds, the game's own taming |
@@ -92,7 +96,7 @@ generated [../status.generated.md](../status.generated.md) (a snapshot of 2026-1
 | [gear-rules.md](gear-rules.md) | Gear rules: make gear last longer and sockets likelier with a data-only mod: the `gear` section and the `gearRules` boot values |
 | [terrain-tiles.md](terrain-tiles.md) | Terrain: make a mound with an overlay, and the baked tiles behind it: read, check and cook a lab pack with `kfc.py terrain` |
 | [item-costs.md](item-costs.md) | Item costs (since 0.2.0-dev.32): charge an exact price from one slot, once, with a receipt, and give it back |
-| [tiers.md](tiers.md) | Stable, Advanced, Native: what each public surface promises across a game update, what API 1.0.0 freezes, and how to move a mod up a tier |
+| [tiers.md](tiers.md) | Stable, Advanced, Native: what each public surface promises across a game update, and how to move a mod up a tier |
 | [resource-patches.md](resource-patches.md) | Change a field of the game's data before the game reads it (the balancing table and the like): `resourcePatches` in a boot mod |
 | [player-states.md](player-states.md) | Every state and action a player can be in: `player.Is(...)`, `PlayerStateChangedEvent`, `PlayerActionEvent`, and what is left out |
 | [../services/client-building-input.md](../services/client-building-input.md) | Building input (0.2.0-dev.30.3, game client only): select, place, remove, undo and dismantle through the local player's own input (`kiln.client`); the server still checks permissions, resources and range; one request at a time; game client 26430625 (`client.building_input`), not checked in a real game yet. Guide: [building-input.md](building-input.md) |
@@ -181,7 +185,7 @@ first). `mods/samples/build.sh` builds the loader samples (`SampleLib`, `SampleC
 | `LootBlocks` | loot tables, a creature that drops one, and recipes at the game's workbench |
 | `CreatureBlocks` | reusable bodies, animation, AI, behaviour and NPCs: a creature made of its own files, a Vukah that rallies, a sentinel driven by C#, a trader, and `/jointprop` for a prop on a named joint |
 | `CreatureControlSample` | kiln.creature_control: `/hold` takes a lease on a game Vukah by itself (Acquire, WaitActive, Inspect, Release: its AI off and its steering removed while held, both given back), `/pacer` a creature whose brain walks it to you under the lease Kiln.Blocks takes, `/stroll` for scripted ground movement |
-| `Paperwing` | This [source-only flight sample](controlled-creatures.md) requires controlled landing, so it refuses the command before spawning on every current build. |
+| `Paperwing` | A [source-only flight sample](controlled-creatures.md): `/paperwing ride` mounts a flying creature, `/paperwing hover` flies a route (needs `creature_control.flight` and `creature_control.flight.landing`) |
 | `StationBlocks` | a drying rack and a forge with workshops and recipes of their own, a bench, props on the game's art |
 | `MenuBlocks` | menu blocks: a forge that opens the drying rack's menu, a menu part two stations share |
 | `FurnitureBlocks` | a chest that wants a key, a door that opens only at night, a camp bed, seats, a wall shape with an arched window, a haircut |
@@ -210,11 +214,11 @@ first). `mods/samples/build.sh` builds the loader samples (`SampleLib`, `SampleC
 | `BlobCatalog` | `Assets.OpenBlobCatalog`: `/blobs` counts the content blobs the game serves by where they come from, lists the ones mods registered, and writes the first entries as JSON |
 | `TransformScale` | `World.SetTransformScale`: `/tscale <entity> <x> <y> <z>` draws an entity larger or smaller on each axis (the drawn size only, not collision) |
 
-Templates: `kiln new --list` shows all 34 with their options. Block templates: `kiln-spell`, `kiln-item-blocks`,
+Templates: `kiln new --list` shows all 35 with their options. Block templates: `kiln-spell`, `kiln-item-blocks`,
 `kiln-ability-blocks`, `kiln-creature-blocks`, `kiln-world-blocks`, `kiln-npc`, `kiln-quest`, `kiln-body`, `kiln-vfx`,
 `kiln-cosmetic`, `kiln-building-material` and `kiln-screen-effect`. Code templates for one topic each: `kiln-events`,
 `kiln-saved-data`, `kiln-rules`, `kiln-network`, `kiln-system-wrap` (a typed wrap of one of the game's own programs), and for
 the advanced tier `kiln-hooks`, `kiln-shader`, `kiln-world-program` and `kiln-client-program` (a program in this player's
 client world, since 0.2.0-dev.29). The others: `kiln-mod`, `kiln-test`, `kiln-unit-test`,
-`kiln-datapack`, `kiln-items`, `kiln-ability`, `kiln-creature`, `kiln-talents`, `kiln-ui`, `kiln-model`, `kiln-sound`,
+`kiln-datapack`, `kiln-library`, `kiln-items`, `kiln-ability`, `kiln-creature`, `kiln-talents`, `kiln-ui`, `kiln-model`, `kiln-sound`,
 `kiln-native` and `kiln-service` (a service inside the Kiln repository). See [mdk.md](mdk.md).

@@ -2,26 +2,21 @@
 // tools/docs-site/snippets.json and run python3 -I tools/docs-site/snippets.py
 #pragma warning disable CS1591
 
-namespace DocSnippets.docs_services_items_23
+namespace DocSnippets.docs_services_items_8
 {
-    using static DocSnippets.docs_services_items_23.Stubs;
-    internal static class Stubs
-    {
-        public static EntityId player => default!;
-        public static EntityId chest => default!;
-        public static ItemId wood => default!;
-    }
     public sealed partial class Snippet : Mod
     {
-        public async Task Run()
+        public override void OnLoad()
         {
-#line 2358 "docs/kiln/services/items.md"
-if (!Capabilities.Is("items.transfer")) return;
-if (!Capabilities.Is("items.move")) return;
-using var keep = Items.Transfers.KeepAmount(wood, 10, player);
-uint minimum = Items.Transfers.KeptAmount(wood, player);
-var moved = await Items.QuickStack(player, chest);
-Log.Info($"Kept at least {minimum} if available. Move result {moved.Status}.");
+#line 655 "docs/kiln/services/items.md"
+// a shelf of my mod tells its players what they put in and took out
+var shelf = Blocks.Define("bookshelf", new ContainerBlock { Name = "Bookshelf", Slots = 16 });
+Items.OnContentsChanged(shelf.PlacedTemplate, e =>
+{
+    Log.Info($"{e.Container}: {string.Join(", ", e.Came)} in, {string.Join(", ", e.Went)} out");
+    if (!e.Player.IsNone) Log.Info($"by {e.Player}");
+    if (Capabilities.Is("kiln.items") && Items.Read(e.Container) is { } now) Log.Info($"{now.UsedSlots} of {now.AvailableSlots} slots are in use");
+});
 #line default
         }
     }
@@ -33,6 +28,31 @@ namespace DocSnippets.docs_services_items_24
     internal static class Stubs
     {
         public static EntityId player => default!;
+        public static EntityId chest => default!;
+        public static ItemId wood => default!;
+    }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 2417 "docs/kiln/services/items.md"
+if (!Capabilities.Is("items.transfer")) return;
+if (!Capabilities.Is("items.move")) return;
+using var keep = Items.Transfers.KeepAmount(wood, 10, player);
+uint minimum = Items.Transfers.KeptAmount(wood, player);
+var moved = await Items.QuickStack(player, chest);
+Log.Info($"Kept at least {minimum} if available. Move result {moved.Status}.");
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_services_items_25
+{
+    using static DocSnippets.docs_services_items_25.Stubs;
+    internal static class Stubs
+    {
+        public static EntityId player => default!;
         public static EntityId station => default!;
         public static ItemId wood => default!;
     }
@@ -40,7 +60,7 @@ namespace DocSnippets.docs_services_items_24
     {
         public async Task Run()
         {
-#line 2377 "docs/kiln/services/items.md"
+#line 2436 "docs/kiln/services/items.md"
 if (!Capabilities.Is("items.deposit")) return;
 if (!Capabilities.Is("items.transfer")) return;
 var target = DepositTarget.ForStation(station);
@@ -54,9 +74,9 @@ foreach (var row in result.Entries)
     }
 }
 
-namespace DocSnippets.docs_services_items_25
+namespace DocSnippets.docs_services_items_26
 {
-    using static DocSnippets.docs_services_items_25.Stubs;
+    using static DocSnippets.docs_services_items_26.Stubs;
     internal static class Stubs
     {
         public static EntityId station => default!;
@@ -65,7 +85,7 @@ namespace DocSnippets.docs_services_items_25
     {
         public async Task Run()
         {
-#line 2405 "docs/kiln/services/items.md"
+#line 2464 "docs/kiln/services/items.md"
 if (!Capabilities.Is("items.station_use")) return;
 var blocked = station;
 Events.On<StationUsedEvent>(use =>

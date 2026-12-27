@@ -1,6 +1,6 @@
 # Mod configs (`Kiln.Config`, like Forge's `ForgeConfigSpec` + `ModConfig`)
 
-`managed/Kiln.Api/Config*.cs`. Tests: `managed/tests/Kiln.Api.Tests/ConfigTests.cs`; lab: `mods/tests/api-test`.
+`managed/Kiln.Api/Config*.cs`. Tests are in `managed/tests/Kiln.Api.Tests/ConfigTests.cs` and `mods/tests/api-test`. This page is about a mod's own settings; for Kiln's see [Kiln's own settings](#kilns-own-settings-kilnkilnjson).
 
 ## Declaring
 ```csharp
@@ -499,3 +499,73 @@ Kiln reads it, to tell its own earlier comments from an admin's after a mod upda
   lists in `exports`, and a lambda that only returns `Register`'s result (`() => Config.Register<T>()`), where .NET can drop
   the lambda from the call stack. Store the result in a variable first to avoid the second.
 - A mod's configs leave the registry when it unloads; the file stays.
+
+## Kiln's own settings (`kiln/kiln.json`)
+`<game or server folder>/kiln/kiln.json` says how Kiln itself runs. Every key is optional. The table gives the value
+Kiln uses when a key is absent. Kiln reads most keys when the game or server starts.
+
+A `"server"` or `"client"` section overrides top-level keys on that side, for the keys marked "sides" below
+([kiln.json per side](client.md#kilnjson-per-side) says more about most keys).
+
+| Key | Default | Values and what it does |
+|---|---|---|
+| `policy` (sides) | `"ask"` | On an unverified game version, `ask` prompts the player or warns and continues on a dedicated server. `any` continues. To keep Kiln idle, set `verified-only` inside `client` or `server`. At the top level Kiln treats it as `ask`. |
+| `clr` (sides) | `true` | `false`: no .NET, so no C# mods or Kiln services |
+| `plugins` (sides) | `true` | `false`: no native plugins |
+| `log_level` (sides) | `"info"` | `error`, `warn` (or `warning`), `info`, `debug`, `trace` |
+| `native.policy` (sides) | `"always"` | `always`, `verified-only`, `never`: whether native mods load ([Native mods](native-mods.md)) |
+| `preview` (sides) | `false` | `true`, `"all"` or a list of capability names lifts the client gate for what waits for a game test ([Capabilities](services/caps.md)) |
+| `developer_debugging` (sides) | `false` | the debug file and pipe for `kiln debug` ([Debugging](modding/debugging.md)) |
+| `mapLayersTrace` (sides) | `false` | extra map drawing lines in `kiln.log` |
+| `tasks.workers` (sides) | a quarter of the processor cores, 1 to 4 | 1 to 8 ([Tasks](services/tasks.md)) |
+| `tasks.long_running_global` (sides) | `8` | 1 to 16 |
+| `tasks.watchdog_running_s`, `tasks.watchdog_queued_s` (sides) | `30` | 5 to 600 seconds |
+| `new_build_backup.enabled` (sides) | `true` | the world backup at a new game version, and the copy of a world that misses a mod |
+| `new_build_backup.max_mib` (sides) | `4096` | 1 to 1048576: a bigger backup is not made |
+| `new_build_backup.keep` (sides) | `3` | 1 to 50 automatic backups of a new game version |
+| `unloadAtExit` | `"auto"` | `auto`, `on`, `off`: exit steps when the game closes; `auto` calls native plugins under Wine only ([Native mods](native-mods.md)) |
+| `cooked` (sides) | `"warn"` | `warn`, `local`, `any`: a mod's cooked file that no cook of this game made ([Cooking](modding/cooking.md)) |
+| `assets.ioRing` | `"auto"` | `auto`, `off`, `on`, `disk`: the game's I/O ring on Windows 11 ([Assets](services/assets.md#the-games-io-ring-020-dev3237)) |
+| `riding.playerCarry` (sides) | `true` | players can ride ([Riding](services/ride-seats.md)) |
+| `riding.playerFlight` (sides) | `true` | players can fly on creatures |
+| `mods.community_libraries` | `true` | mods can use community libraries ([Community libraries](modding/community-libraries.md)) |
+| `mods.hosted` | `true` | a game that hosts a world also loads `server` mods |
+| `mods.fault_limit`, `mods.fault_window_s` | `5`, `60` | a mod with this many errors within this many seconds is switched off |
+| `mods.stop_timeout_ms` | `5000` | how long Kiln waits for a mod to stop (at most 60000) |
+| `mods.test_timeout_s` | `30` | the time limit of one mod test |
+| `mods.crash_reports` | `true` | Kiln writes a crash report file, for example when it switches a failing mod off |
+| `impacts.staminaLifeTime` | `true` | ends the stamina-damage hits of Chain Lightning and Lightning Channel |
+| `impacts.orphanCleanup`, `impacts.orphanCleanupAfter` | `false`, `60` | ends hits the game can no longer end, after this many seconds (10 to 3600) |
+| `gate.holds` | `true` | `false` switches all gate holds off |
+| `gate.frameBudget.reads`, `gate.frameBudget.hard` | `20000`, `false` | reads each owner may make per step; `true` enforces the limit |
+| `gate.turnBudgetUs`, `gate.holdBudgetUs` | `1000`, `500` | time budgets in microseconds (server world) |
+| `shroudforge.backend` | `"hosted"` | `hosted`, `installed`, `kiln`: what runs ShroudForge mods ([ShroudForge mods](shroudforge-compat.md)) |
+
+**Menus, chat and overlay** (`"ui"`, on the player's PC, top level only). Most of them are in the game under
+Settings > Kiln or in the launcher's Settings.
+
+| Key | Default | Values |
+|---|---|---|
+| `ui.look`, `ui.theme` | `"game"`, `""` | `game`, `translucent`, `kiln`, `theme` ([Looks and themes](ui.md)) |
+| `ui.background`, `ui.opacity`, `ui.scale` | `0.55`, `1`, `1` | 0.1 to 1, 0.3 to 1, 0.75 to 1.5 |
+| `ui.text_scale` | `1` | `0.8`, `1`, `1.2`, `1.4` |
+| `ui.language` | `"auto"` | the game's language, or a tag such as `de-de` |
+| `ui.sounds`, `ui.reduced_motion` | `true`, `false` | |
+| `ui.glyphs` | `"auto"` | `auto`, `xbox`, `playstation`, `switch` |
+| `ui.rumble`, `ui.rumble_strength`, `ui.rumble_quiet_ms` | `false`, `1`, `300` | strength 0 to 2, quiet time at least 50 ms |
+| `ui.kilnMenusAndNotices` | `true` | `false` keeps Kiln out of the game's menus |
+| `ui.item_icons.max_icons`, `ui.item_icons.max_mib` | `512`, `48` | 64 to 512 icons, 8 to 128 MiB |
+| `ui.overlay` | `"auto"` | `auto`, `on`, `off` |
+| `ui.overlayMemoryCheck`, `ui.fogPatch`, `ui.meshGlowPatch`, `ui.backpackScroll` | `true` | |
+| `ui.chatHistory` | `false` | Up/Down history in the chat field |
+| `ui.chatCompletion`, `ui.chatColors`, `ui.chatRich`, `ui.chatPad`, `ui.chatClicks`, `ui.chatLinks`, `ui.chatLog`, `ui.offlineChat` | `true` | [Chat history and the chat log](chat-history.md) |
+| `ui.chatLogLines` | `2000` | 200 to 10000 |
+| `ui.outlines` | `"game-first"` | `game-first`, `mods-first`, `off` |
+| `ui.imguiErrors` | `"log"` | `log`, `show`, `break` (for mod authors) |
+| `ui.ammoTrace` | `false` | a log of which ammunition the game picked |
+
+**Graphics** (`"graphics"`): `fpsCap`, DLSS settings, `readout`, `upscaler` and `amdUpscaler`, with their defaults, are
+listed in [Kiln's graphics tools](graphics.md).
+
+Kiln's services keep their settings in other files, mostly in `kiln/config/`: see [Files](files.md) and, on a server,
+[Kiln's server settings](dedicated-servers.md#kilns-server-settings-kilnconfig).

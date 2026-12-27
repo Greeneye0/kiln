@@ -539,7 +539,7 @@ engines' mods") and 5.8.
   Engine settings writes are refused while a game reading these files runs. Active copy-mode Shroudtopia profiles
   edit the game-side config copy, so activation's copy-back preserves the change. Without a matching selected game,
   a unique active copy is used; multiple active copies require selecting which game to edit.
-- **The live settings file of EML, XHL and ShroudForge mods** (0.2.0-dev.32.3; HadToRegister via support: his XHL
+- **The live settings file of EML, XHL and ShroudForge mods** (0.2.0-dev.32.3; a case that was seen: XHL
   Workshop Speed ran at 2 from a pre-Kiln `config.txt` while the Library's said 20). Many of these mods keep their
   values in a `config.txt` or `config.ini` in their own folder.
   - *Where they live and which one wins.* The game reads the file in the folder it runs the mod from, never the

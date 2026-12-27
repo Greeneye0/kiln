@@ -23,6 +23,18 @@ When updating dev.19 C# code, an item's `item.Loot.Tables` entries are now `Drop
 selects UI blocks. Consult `kiln new --list` for the installed template's options. Clone templates remain useful only when
 blocks do not express the required field.
 
+**A weapon or item with a model of its own.** Ship your glTF and a recipe, never game files: `kiln new model MyBlade`
+writes `assets/src/blade.gltf`, `assets/cook.json` (a `model` step with a GUID you keep; run `kiln cook`) and a sword
+that wears it, as a data pack. For a weapon block use the same model GUID as a string (`modelGuid` below).
+Set `"clients": "mod"` and `"side": "both"`. Check the held and dropped model in game. See `docs/kiln/modding/models.md`.
+```csharp
+var sword = new WeaponBlock
+{
+    Name = "Longblade", Class = WeaponClass.Sword,
+    Visual = new VisualBlock { Model = modelGuid }
+};
+```
+
 **Spells (dev.32.37; docs/kiln/modding/spells.md):** `Spells.Define(name, SpellBlock)` = `Blocks.Define` with a `SpellHandle`
 (its `Eternal` names the twin's item). `SpellBlock.Like = "<game spell item>"` starts from a game spell (cast, delivery, hand look,
 rows kept); `Delivery = GameDelivery.Keep` (JSON `{ "type": "game" }`) keeps its projectile/beam/meteor, `Damage` its kinds; a
@@ -116,7 +128,7 @@ dev.32.37+ effect parts (generic, server side):
 **Stats (`Modifies`, `AffixBlock.Stat`).** dev.32.37+: any of the game's 307 attributes, not only the premades:
 `[Stat.Of(GameAttributes.Movement_SwimRun)] = 1.0` (kind from the attribute: whole points for integers, a share otherwise,
 subtracted for DamageSusceptibility; `Stat.Of(id, StatKind.Points)` picks one). JSON: a premade's key, a `GameAttributes`
-name (`"Movement_SwimRun"`, `":points"` picks the kind), `"0x..."`, or a mod attribute `"mod:name"` (`":base"`, `":multiplier"`, `":adder"`; the schema takes it since the teleport-blink lane). New premades: `ManaCost`, `*RegenDelay` (ms),
+name (`"Movement_SwimRun"`, `":points"` picks the kind), `"0x..."`, or a mod attribute `"mod:name"` (`":base"`, `":multiplier"`, `":adder"`). New premades: `ManaCost`, `*RegenDelay` (ms),
 `SpellChargeTime`, `DrawTime`, `CritChanceMelee`/`Ranged`/`Magic`, `CritDamageBonus`, `Stagger` (+ per kind), weapon-class
 damage (`BowDamage`...), `DamageVs*` per enemy family, `SkillshotDamage`, `ParryPower`. `Stat.SprintSpeed` adds m/s and
 `Stat.Parry` a flat base (both obsolete; `SprintSpeedMetersPerSecond`, `ParryBase`). ManaRechargeMod does nothing on
@@ -292,6 +304,24 @@ takes the status off when the holder attacks/casts/uses an item or special abili
 `ProjectileBlock.Count` (1..255) + `Spread` (degrees between extras, default 5) on a staff spell, a wand attack or an arrow:
 the game's own shot through `Combat.OnRelease`, extras free. Abilities and creature attacks: error (Kiln spawns those).
 Kiln's handler runs first (priority int.MaxValue): the block's count is the base, mods' handlers add to it.
+
+## Added in dev.33
+
+Fields are in `docs/kiln/modding/blocks.md` and the other block pages; `kiln lint` names a wrong one.
+- **Texts per language** (33.23+): `texts` on spells, eternal spells, statuses, perks and abilities.
+- **Revive** (33.23+): `"revives": { "health": 0.5 }` in an effect stands downed players in reach back up (say
+  `"affects": "friends"` for a friendly spell; C# `EffectBlock.Revives`).
+- **Damage as a share of maximum health** (33.23+): `maxHealthShare` per damage kind in a damage block, with
+  `maxHealthCap`, `elite` and `boss`.
+- **A block with a missing part** (33.31+): `Blocks.Define` returns a handle and `handle.LeftOut` says why; the block is
+  not in the game. A mistake inside your own block still throws.
+- **Hit shapes** (33.37+): `BodyBlock.HitShapes` puts boxes, capsules and spheres on the joints of your creature, each
+  with a damage factor; `CreatureHitShapes` switches them by name.
+- **A recipe only some players have** (33.28+): `"unlock": "knowledge:<name>"` on a recipe block, with a knowledge
+  your `quests/*.json` declares.
+- **A game effect under your own name** (33.37+): `"resourceCopies"` in a blocks file, changed or with layers left out.
+- **Character looks and body parts** (33.17+, experimental `KILNX037`): `docs/kiln/modding/cosmetics.md`,
+  `player-body.md`. Much of this has not been seen in a real game.
 
 ## Creature visibility range (since 1.0)
 
