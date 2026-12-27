@@ -6,6 +6,9 @@ to yours. Signatures are the common ones; the XML docs and the generated API ref
 rest.
 
 ## Hooks (Native tier only) and other DLL mods
+dev.33.7+: to share a function or an API between C# mods, look at community libraries first (experimental `KILNX036`),
+and `GameFunctions.Observe` / `Override` / `Before` (33.8+, `KILNX035`) for a game function somebody already named. A
+provider publishes `mymod:api.harvest`; others import it without its DLL. `docs/kiln/modding/community-libraries.md`.
 Use these Native APIs when no service covers the job. A call requires a current mod context. Register from
 `OnLoad` or another Kiln callback. For `NativeCall.Bytes`, Kiln uses the mod that registered the handler.
 An unloaded mod can no longer install hooks. Since dev.21 every hook Kiln places on the game exe goes
