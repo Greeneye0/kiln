@@ -4,7 +4,7 @@
   "comment": "The game's storage upgrade, for containers whose block says what they become (native/services/items/container_upgrade.cpp).",
   "symbols": {
     "@items/UpgradeStorage.fields": {
-      "comment": "What the game's storage upgrade reads (UpgradeStorageAction in PlayerInput: the container's entity, the template it becomes, the recipe that is paid) and where its frame keeps the acting player and the transaction. The last one pins what Kiln relies on after the payment: leaving there takes the transaction back, which does nothing once it is committed.",
+      "comment": "The storage request, acting player and transaction. The last pattern pins the rollback of the very same transaction. A stock upgrade replaces this rollback with a commit.",
       "find": [
         {
           "scope": {

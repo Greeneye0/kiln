@@ -34923,7 +34923,7 @@
             }
           ],
           "mutatesMemory": true,
-          "notes": "The recipe's items are in the transaction (paid 1) and nothing is committed yet. paid 0 takes the transaction back and leaves the container as it is; back is nothing once a listener has committed it."
+          "notes": "The recipe's items are in the transaction (paid 1) and nothing is committed yet. Setting paid to 0 leaves the container in place and calls InventoryRollback. Never commit here. Even an empty rollback needs the program context that commit clears."
         }
       ]
     }

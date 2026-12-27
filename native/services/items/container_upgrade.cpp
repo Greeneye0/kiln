@@ -4,15 +4,15 @@
 //
 // The player's window reads the opened container's UpgradeStorage from its template and shows a button per offer; the press
 // sends the container, the target template and the recipe, and the server pays the recipe out of the player's bag and their
-// base's stock, puts the target there and hands it the old container's pages. Three places, only for templates listed here:
+// base's stock, puts the target there and hands it the old container's pages. Only for templates listed here:
 //
 //  - the window's read (a player's game): the container's own offers, instead of the template's.
 //  - the request, before anything is paid (the server's world): it has to be one of the container's offers. The game does not
 //    check that. A refused one takes the game's own way out: the request is used up, nothing is paid.
 //  - after the payment went into the transaction, before anything is committed: a container that becomes something bigger goes
-//    the game's way from here. One that becomes crafting stock stays the entity it is: Kiln commits the payment, and the game
-//    leaves as if it had not been paid. Its way out takes back a transaction that is empty by then. So nothing is moved, and a
-//    container whose items lie in its own entity (8 slots, a piece of furniture) keeps them.
+//    the game's way from here. For crafting stock the game takes the path without a spawn.
+//  - on that path replace the rollback of this particular transaction with a commit. Even an empty rollback reads the
+//    program context that commit clears. The game must finish the transaction exactly once (docs/re/items.md 33).
 //
 // Threads: the requests run on a game worker thread, the window on the client's; offers are set from any thread.
 #include "container_upgrade.h"
@@ -70,6 +70,7 @@ struct Pending {
     const void* frame = nullptr;
     Ask ask = Ask::None;
     Row row;
+    void* payment = nullptr;
 };
 thread_local Pending t_pending;
 
@@ -135,10 +136,8 @@ bool rolls_back(const uint8_t* tx) {
 
 void note(const Row& row) {
     std::lock_guard lock(g_mu);
-    if (g_rows.size() >= kMaxRows) {
-        items_log(KILN_LOG_WARN, "containers: %zu storage upgrades wait to be looked at: the oldest is dropped", g_rows.size());
-        g_rows.erase(g_rows.begin());
-    }
+    // Refusals are only notices. A paid row is the tick thread's only way to keep the upgrade with the world.
+    if (row.what == What::Refused && g_rows.size() >= kMaxRows) return;
     g_rows.push_back(row);
     g_waiting.store(true, std::memory_order_release);
 }
@@ -154,7 +153,10 @@ void on_request(Actions::ModifyEvent& ev) {
         return;
     }
     Guid16 guid;
-    if (!containers::template_of(r.storage, r.container, &guid)) return;  // the game refuses what is not there
+    if (!containers::template_of(r.storage, r.container, &guid)) {
+        ev.mayEdit = 0;  // the game already found this entity, but we could not check its offers
+        return;
+    }
     const auto table = g_table.load();
     const auto it = table->find(guid);
     if (it == table->end()) return;  // the game's own chests
@@ -171,7 +173,11 @@ void on_request(Actions::ModifyEvent& ev) {
     row.container = r.container;
     row.player = r.player;
     row.step = g_step.load(std::memory_order_relaxed);
-    stations_place(r.container, &at, &facts.base);
+    if (!stations_place(r.container, &at, &facts.base)) {
+        ev.mayEdit = 0;  // no safe way to identify its replacement
+        row.why = Refuse::StockOff;
+        return note(row);
+    }
     row.at[0] = at.x, row.at[1] = at.y, row.at[2] = at.z;
     if (ask == Ask::Bigger) {
         uint32_t links[kLinks];
@@ -198,20 +204,33 @@ void on_paid(Paid::ModifyEvent& ev) {
     t_pending = {};
     if (p.frame != ev.frameBase || !ev.paid) return;
     if (p.ask == Ask::Bigger) return note(p.row);
-    auto* tx = static_cast<uint8_t*>(ev.frameBase) + F.tx;
-    ev.paid = 0;  // whatever happens now, no new container is put there
+    ev.paid = 0;  // no new container. The next call is InventoryRollback on this frame's transaction.
+    p.payment = static_cast<uint8_t*>(ev.frameBase) + F.tx;
+    t_pending = p;
+}
+
+void on_rollback(gf::items::inventoryRollback::BeforeEvent& ev) {
+    if (!t_pending.payment || ev.tx != t_pending.payment) return;
+    Pending p = t_pending;
+    t_pending = {};
+    auto* tx = static_cast<uint8_t*>(ev.tx);
     int32_t before = -1;
-    if (rolls_back(tx) || basestock_set_placed_stock(p.row.container, 1, &before) != KILN_OK) {
+    if (rolls_back(tx) || basestock_set_placed_stock(p.row.container, 1, &before) != KILN_OK || before == 1) {
         p.row.what = What::Refused;
-        p.row.why = Refuse::StockOff;
+        p.row.why = before == 1 ? Refuse::AlreadyStock : Refuse::StockOff;
         return note(p.row);
     }
     const auto done = gf::items::inventoryCommit::call(items_owner(), tx);
-    if (!done.ok() && done.status != KILN_GF_ERR_FAULTED) {  // it never ran: the game takes the payment back
+    // The game returns void. Gate can report success for a cancelled call. A completed commit always clears tx[0]
+    // (ProgramContext, as in access_from_tx_reads). A fault can have happened half way through, never replay the ops.
+    if (done.status != KILN_GF_ERR_FAULTED && rd<void*>(tx, 0)) {
         basestock_set_placed_stock(p.row.container, before, nullptr);
         p.row.what = What::Refused;
         p.row.why = Refuse::StockOff;
-    } else if (!done.ok()) {
+        return note(p.row);  // still open, let the game roll back
+    }
+    ev.cancel();
+    if (!done.ok()) {
         items_log(KILN_LOG_ERROR, "containers: the payment for container %u's upgrade faulted: it is crafting stock, what was "
                                   "paid is not known", p.row.container);
     }
@@ -243,7 +262,8 @@ bool install_locked() {
     if (g_failed || !g_ready) return false;
     auto request = Actions::modify(items_owner(), &on_request, 0, 0, "items/UpgradeStorage");
     auto paid = Paid::modify(items_owner(), &on_paid, 0, 0, "items/UpgradePaid");
-    bool ok = request.ok() && paid.ok();
+    auto rollback = gf::items::inventoryRollback::before(items_owner(), &on_rollback, 0, 0, "items/UpgradeRollback");
+    bool ok = request.ok() && paid.ok() && rollback.ok();
     if (ok && items_api()->side() == KILN_SIDE_CLIENT) {
         KilnHookOrder order{};
         order.size = sizeof order;
@@ -261,6 +281,7 @@ bool install_locked() {
     }
     request.detach();
     paid.detach();
+    rollback.detach();
     g_installed = true;
     items_log(KILN_LOG_INFO, "containers: storage upgrades of mods' containers are on");
     return true;

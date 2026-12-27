@@ -19,7 +19,7 @@ namespace kitems::upgrades {
 using containers::Guid16;
 
 constexpr uint32_t kMaxKinds = 65536;
-constexpr size_t kMaxRows = 256;           // rows waiting for the tick thread
+constexpr size_t kMaxRows = 256;           // stop accepting refusals this far behind the tick thread
 constexpr size_t kOfferSize = 0x20;  // kiln-game-value: kept: a recipe GUID and a target template GUID (docs/re/items.md 33)
 constexpr size_t kPartSize = 2 * kOfferSize;  // kiln-game-value: kept: UpgradeStorage is two offers, bigger and crafting stock (docs/re/items.md 33)
 constexpr uint32_t kLinks = 16;            // an inventory's pages

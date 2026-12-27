@@ -325,6 +325,20 @@ void a_cancelled_commit_does_not_make_stock() {
     const auto r = rows();
     CHECK(commits == 0 && rollbacks == 1 && stock[500] != 1 && bag == 10 && chest == 10);
     CHECK(r.size() == 1 && r[0].what == KILN_UPGRADE_REFUSED);
+    cancel.reset();
+    commit_fake.reset();
+    commit_fake.emplace(gf::items::inventoryCommit::set_fake([](void*) -> KilnResult { return KILN_GF_ERR_FAULTED; }));
+    Press(500, 78, 1).run();
+    CHECK(rollbacks == 1 && stock[500] == 1);  // partial commit possible, never refund a second time
+}
+void no_charge_without_the_rollback_hook() {
+    reset();
+    gf_test_shim::state().on_subscribe = [](uint32_t id, uint32_t, const char*) -> KilnResult {
+        return id == gf::items::inventoryRollback::kStableId ? KILN_ERR_UNAVAILABLE : KILN_OK;
+    };
+    const auto up = offer(0x21, 1, 78);
+    CHECK(set(guid(1).b, nullptr, &up) == KILN_ERR_UNAVAILABLE && !g_any.load());
+    CHECK(gf_test_shim::state().tap_subs.empty());
 }
 void a_paid_upgrade_cannot_be_pushed_out_by_refusals() {
     reset();
@@ -470,6 +484,7 @@ int main() {
     crafting_stock();
     crafting_stock_that_cannot_be_paid_or_set();
     a_cancelled_commit_does_not_make_stock();
+    no_charge_without_the_rollback_hook();
     a_paid_upgrade_cannot_be_pushed_out_by_refusals();
     two_players_reaching_payment_at_once();
     a_request_that_cannot_be_read_costs_nothing();
