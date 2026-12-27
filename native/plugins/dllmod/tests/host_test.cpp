@@ -87,7 +87,7 @@ int main(int argc, char** argv) {
     g_bin = argv[1];
     g_root = fs::path(argv[2]) / "Mods" / "EnshroudedModLoader";
     const std::string scenario = argv[3];
-    fs::remove_all(argv[2]);
+    if (scenario != "linked") fs::remove_all(argv[2]);
     std::string why;
 
     if (scenario == "start") {
@@ -100,6 +100,7 @@ int main(int argc, char** argv) {
         package("shared", "dllmod_test_lib.dll", "dllmod_test_lib.dll", "ENSHROUDED_PACKAGE_V1\nkind=library\nversion=1.5\nabi=1\n");
         CHECK(s.may_join(&why));
         CHECK(s.start_world(kWorld, &why));
+        CHECK(!logged("linked library"));
         std::printf("  why: %s\n", why.c_str());
         CHECK(s.mods[0].status == "started" && s.mods[1].status == "started" && s.mods[2].status == "started");
         // Configure first with every value sorted by key, then Initialize with the 24-byte ABI 1 context, same world
@@ -119,6 +120,57 @@ int main(int argc, char** argv) {
         CHECK(!s.start_world(kOther, &why) && why.find("another world") != std::string::npos);
         // joining another player's world while mods are loaded: refused
         CHECK(!s.may_join(&why) && why.find("Restart Enshrouded") != std::string::npos);
+    } else if (scenario == "linked") {
+        Session s;
+        make(s, {package("user", "dllmod_test_uses_lib.dll", "user.dll",
+                         "ENSHROUDED_PACKAGE_V1\nkind=mod\nversion=2\nabi=1\nrequire=shared/dllmod_test_lib.dll@1.5\n")});
+        package("shared", "dllmod_test_lib.dll", "dllmod_test_lib.dll",
+                "ENSHROUDED_PACKAGE_V1\nkind=library\nversion=1.5\nabi=1\n");
+        s.mark_start = [](const std::string& id, const std::string&, const fs::path& dll, std::string* reason) {
+            if (id.starts_with("shared/")) CHECK(dll.parent_path().filename() == L"real-library");
+            *reason = "skipped";
+            return std::shared_ptr<void>();
+        };
+        CHECK(!s.start_world(kWorld, &why));
+        s.mark_start = {};
+        CHECK(s.start_world(kWorld, &why));
+        CHECK(logged("3 [user] the library answered 42"));
+        CHECK(std::count_if(g_log.begin(), g_log.end(), [](const auto& line) {
+            return line.starts_with("2 [shared/dllmod_test_lib.dll]") && line.find("real-library") != std::string::npos;
+        }) == 1);
+    } else if (scenario == "held") {
+        Session s;
+        make(s, {package("user", "dllmod_test_uses_lib.dll", "user.dll",
+                         "ENSHROUDED_PACKAGE_V1\nkind=mod\nversion=2\nabi=1\nrequire=shared/dllmod_test_lib.dll@1.5\n")});
+        auto lib = package("shared", "dllmod_test_lib.dll", "dllmod_test_lib.dll",
+                           "ENSHROUDED_PACKAGE_V1\nkind=library\nversion=1.5\nabi=1\n");
+        auto writable = [](const fs::path& file) {
+            HANDLE h = CreateFileW(file.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                   nullptr, OPEN_EXISTING, 0, nullptr);
+            if (h == INVALID_HANDLE_VALUE) {
+                CHECK(GetLastError() == ERROR_SHARING_VIOLATION);
+                return false;
+            }
+            CloseHandle(h);
+            return true;
+        };
+        // Both packages stay replaceable until the world starts. A skipped start releases both for Try again.
+        CHECK(writable(lib.dll) && writable(s.mods[0].dll));
+        bool skip = true;
+        std::vector<std::string> calls;
+        s.mark_start = [&](const std::string& id, const std::string&, const fs::path& dll, std::string* reason) {
+            calls.push_back(id);
+            CHECK(!writable(dll));
+            if (skip) *reason = "skipped";
+            return std::shared_ptr<void>();
+        };
+        CHECK(!s.start_world(kWorld, &why));
+        CHECK(writable(lib.dll) && writable(s.mods[0].dll));
+        skip = false;
+        calls.clear();
+        CHECK(s.start_world(kWorld, &why));
+        CHECK((calls == std::vector<std::string>{"shared/dllmod_test_lib.dll", "user", "shared/dllmod_test_lib.dll", "user"}));
+        CHECK(logged("3 [user] the library answered 42"));
     } else if (scenario == "fail") {
         Session s;
         make(s, {package("bad", "dllmod_test_fail.dll", "bad.dll", kPlain)});

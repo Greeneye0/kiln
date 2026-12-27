@@ -15,9 +15,14 @@ unset DISPLAY
 mkdir -p "$work"
 [[ -f $WINEPREFIX/system.reg ]] || wine wineboot -i >/dev/null 2>&1
 scenarios=("$@")
-((${#scenarios[@]})) || scenarios=(start fail fault rejected missing-lib already-loaded no-world settings-invalid no-export crash-skipped none)
+((${#scenarios[@]})) || scenarios=(start held linked fail fault rejected missing-lib already-loaded no-world settings-invalid no-export crash-skipped none)
 failed=0
 for s in "${scenarios[@]}"; do
+    if [[ $s == linked ]]; then
+        # One shared package through a Unix directory link (a junction on Windows).
+        mkdir -p "$work/run-$s/Mods/EnshroudedModLoader" "$work/run-$s/real-library"
+        ln -sfn ../../real-library "$work/run-$s/Mods/EnshroudedModLoader/shared"
+    fi
     if ! wine "$bin/dllmod_host_test.exe" "Z:$bin" "Z:$work/run-$s" "$s"; then
         echo "scenario $s FAILED"
         failed=1

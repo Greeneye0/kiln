@@ -64,13 +64,20 @@ constexpr std::array<void(__cdecl*)(const char*), sizeof...(I)> make_thunks(std:
 }
 const auto kThunkTable = make_thunks(std::make_index_sequence<kThunks + 1>{});
 
+// One per plan item. The menu's check is for reporting only. Check the current files at world start
+// and keep their paths open through the loader call, including while other packages initialize.
+struct PlanDll {
+    kcompat::CheckedDll checked;
+    fs::path path;
+};
+
 // ---- guarded calls into a mod ----
-HMODULE load(const fs::path& dll, DWORD* error, DWORD* fault) {
+HMODULE load(const PlanDll& dll, DWORD* error, DWORD* fault) {
     *error = 0;
     *fault = 0;
     __try {
         // the package's own folder and System32: the DLLs it depends on come from there, never from the game folder
-        HMODULE h = LoadLibraryExW(dll.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
+        HMODULE h = LoadLibraryExW(dll.path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
         if (!h) *error = GetLastError();
         return h;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -104,10 +111,6 @@ std::string hex32(DWORD v) {
 }
 
 std::string lower(std::string s) { return kcompat::lower(s); }
-
-bool has_export(const std::vector<std::string>& exports, const char* name) {
-    return std::find(exports.begin(), exports.end(), name) != exports.end();
-}
 
 }  // namespace
 
@@ -232,19 +235,37 @@ bool Session::start_world(const std::string& world_id, std::string* why) {
     for (auto& m : mods) by_package[m.package] = &m;
     for (Mod* m : wanted)
         if (std::find(roots.begin(), roots.end(), m->root) == roots.end()) roots.push_back(m->root);
-    std::map<std::string, fs::path> files;  // package id -> DLL
+    std::map<std::string, PlanDll> files;
     auto lookup = [&](const std::string& id, PlanItem* item) {
         item->id = id;
         if (auto it = by_package.find(id); it != by_package.end()) {
             item->manifest = it->second->manifest;
-            files[id] = it->second->dll;
+            auto& dll = files[id];
+            dll.path = it->second->dll;
+            if (!dll.checked.open(dll.path.parent_path(), dll.path, kInitializeExport))
+                item->error = dll.checked.error.find(kInitializeExport) != std::string::npos
+                                  ? "does not export EnshroudedModInitialize"
+                                  : dll.checked.error;
             return true;
         }
         for (const auto& root : roots) {
             const fs::path dll = root / kcompat::to_wide(id);
             std::error_code ec;
             if (!fs::is_regular_file(dll, ec)) continue;
-            files[id] = dll;
+            auto& file = files[id];
+            file.path = fs::canonical(dll, ec);
+            if (ec) {
+                item->error = "cannot resolve " + path_utf8(dll) + ": " + ec.message();
+                return true;
+            }
+            const fs::path expected = (fs::canonical(root, ec) / kcompat::to_wide(id)).make_preferred();
+            if (!ec && _wcsicmp(expected.c_str(), file.path.c_str()) != 0 && warned_links_.insert(file.path).second)
+                say(KILN_LOG_WARN, id, "linked library " + id + " loads from " + path_utf8(file.path));
+            // Libraries have no required export. Check and hold the resolved target, even outside the package tree.
+            if (!file.checked.CheckedPath::open(file.path.parent_path(), file.path, true)) {
+                item->error = file.checked.error;
+                return true;
+            }
             read_manifest(dll, &item->manifest, &item->error);
             return true;
         }
@@ -269,7 +290,7 @@ bool Session::start_world(const std::string& world_id, std::string* why) {
         Mod* m = by_package.count(item.id) ? by_package[item.id] : nullptr;
         const std::string shown = m && !m->name.empty() ? m->name : item.id;
         std::string skipped;
-        mark_start(m ? m->id : item.id, shown, files[item.id], &skipped);  // the returned mark ends at once
+        mark_start(m ? m->id : item.id, shown, files.at(item.id).path, &skipped);  // the returned mark ends at once
         if (!skipped.empty()) {
             if (m) {
                 m->status = "skipped";
@@ -291,9 +312,8 @@ bool Session::start_world(const std::string& world_id, std::string* why) {
     // before anything runs: each DLL once, none already in the process, the exports the package format asks for, and
     // each mod's settings
     std::set<std::string> names;
-    std::map<std::string, std::vector<std::string>> exports;
     for (const auto& item : plan) {
-        const fs::path& dll = files[item.id];
+        const fs::path& dll = files.at(item.id).path;
         const std::string base = lower(path_utf8(dll.filename()));
         if (!names.insert(base).second) {
             *why = "Two packages have a DLL named " + base + ": Windows would load only one of them.";
@@ -304,17 +324,11 @@ bool Session::start_world(const std::string& world_id, std::string* why) {
                    "plain DLL mod), so Kiln does not start it a second time.";
             return false;
         }
-        exports[item.id] = kcompat::pe_exports(dll);
-        const auto& ex = exports[item.id];
-        if (item.manifest.is_mod && !has_export(ex, kInitializeExport)) {
-            *why = item.id + " does not export EnshroudedModInitialize, which a mod for Enshrouded ModLoader must.";
-            return false;
-        }
-        if (item.manifest.is_mod && !item.manifest.settings.empty() && !has_export(ex, kConfigureExport)) {
+        if (item.manifest.is_mod && !item.manifest.settings.empty() && !kcompat::pe_exports_name(dll, kConfigureExport)) {
             *why = item.id + " has settings but does not export EnshroudedModConfigure.";
             return false;
         }
-        if (!item.manifest.is_mod && has_export(ex, kInitializeExport)) {
+        if (!item.manifest.is_mod && kcompat::pe_exports_name(dll, kInitializeExport)) {
             *why = item.id + " says it is a library but exports EnshroudedModInitialize.";
             return false;
         }
@@ -345,12 +359,13 @@ bool Session::start_world(const std::string& world_id, std::string* why) {
     for (const auto& item : plan) {
         Mod* m = by_package.count(item.id) ? by_package[item.id] : nullptr;
         const std::string tag = m ? m->id : item.id;
-        const fs::path& dll = files[item.id];
+        const fs::path dll = files.at(item.id).path;
         std::string skipped;  // asked above; this writes the start down until this package's start returns
         const std::shared_ptr<void> mark =
             mark_start ? mark_start(tag, m && !m->name.empty() ? m->name : item.id, dll, &skipped) : nullptr;
         DWORD err = 0, fault = 0;
-        HMODULE h = load(dll, &err, &fault);
+        HMODULE h = load(files.at(item.id), &err, &fault);
+        files.erase(item.id);  // Windows now owns the image, or the load failed
         resident_ = resident_ || h || fault;
         auto fail = [&](const std::string& reason) {
             if (m) {
