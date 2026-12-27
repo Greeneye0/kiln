@@ -40,6 +40,7 @@
 #include "world_state.h"
 #include "wind.h"  // kiln.wind, a table of its own
 #endif
+#include "../owner_retire.h"
 #include "services/kiln_time.h"
 #include "include/kiln_worldstate.h"  // kiln_worldstate_float_value (portable)
 #include "../play_clock.h"
@@ -1142,6 +1143,9 @@ KilnResult KILN_CALL weather_layers(KilnTimeWeatherLayer* out, uint32_t capacity
     return total > capacity ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
 }
 
+// kiln.hooks' owner-retiring path (any thread, no game call): close weather admission and callbacks for a revoked owner.
+void KILN_CALL on_owner_retiring(KilnOwner owner, void*) { kiln::retire::mark(owner); }
+
 KilnResult KILN_CALL weather_set(KilnOwner owner, const KilnTimeWeatherRequest* r, KilnTimeWeatherDoneFn done, void* user,
                                  uint64_t* out_ticket) {
     if (out_ticket) *out_ticket = 0;
@@ -1149,6 +1153,7 @@ KilnResult KILN_CALL weather_set(KilnOwner owner, const KilnTimeWeatherRequest* 
         return KILN_ERR_INVALID_ARGUMENT;
     if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
     uint8_t *ws = nullptr, *res = nullptr;
+    if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
     if (!weather_ready(&ws, &res)) return KILN_ERR_UNAVAILABLE;
     KilnTimeWeatherLayer l{};
     if (r->layer >= kMaxWeatherLayers || !layer_of(res, r->layer, &l)) return KILN_ERR_INVALID_ARGUMENT;
@@ -1205,7 +1210,7 @@ void weather_pre(uint64_t step) {
     }
     for (const auto& [r, op] : done) {
         if (op.gate) gate_weather_done(op, r);
-        if (op.done && !guarded_weather_done(op.done, &r, op.user))
+        if (op.done && !kiln::retire::gone(op.owner) && !guarded_weather_done(op.done, &r, op.user))
             logf(KILN_LOG_ERROR, "time: a weather result callback (owner %llu) faulted; ignored",
                  static_cast<unsigned long long>(op.owner));
     }
@@ -1964,6 +1969,8 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     KilnHandle h = 0;
     const bool world_events = api->subscribe_world(owner, &on_world, nullptr, &h) == KILN_OK;
     api->subscribe_tick(owner, KILN_TICK_PRE, &on_pre, nullptr, &h);
+    if (!kiln::retire::attach(api, owner, &on_owner_retiring))
+        logf(KILN_LOG_WARN, "time: this core has no owner cleanup: a revoked owner's queued weather callbacks stay");
     // v4: the game client's own clock (the same time/daytime.* offsets time.read resolved above)
     g_client_fields = ClientClockFields{D.tod, D.day_start, D.night_start, D.day_length, D.night_length, D.scale, D.is_day,
                                        D.counter};
