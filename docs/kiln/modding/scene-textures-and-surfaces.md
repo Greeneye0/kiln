@@ -327,6 +327,8 @@ watch when finished. Both end on unload or world exit. Open a new watch on rejoi
 - `Update(minimum, maximum)` starts over, even for the same box. A change of
   terrain source also invalidates the old grids. A failed update leaves the
   previous box in place. Read occasionally, since each read copies the data.
+  Don't call `Update` every frame: each revision with a refresh has the client
+  build that patch of ground again.
 - The fixture uses a 24 metre box. Larger boxes work with a warning and can
   cost more frame time. Each watch reserves `capacityBytes` (8 MiB by default).
   Budget 32 bytes per chunk plus two per sample, rounded up to eight bytes.
