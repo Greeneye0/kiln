@@ -24,3 +24,15 @@ check = "check-commit-words"
 file = "commit 2f3083718b98 of kiln"
 finding = "line 1 matches entry 5 of words.attribution"
 reason = "I read the message: it names a part of the launcher, the questions that a player's assistant program asks through it, and credits nobody."
+
+[[accept]]
+check = "check-commit-words"
+file = "commit f0219f19c038 of kiln"
+finding = "line 3 matches entry 5 of words.attribution"
+reason = "I read the message: it means the behaviour of the game's own creatures, and credits nobody."
+
+[[accept]]
+check = "check-commit-words"
+file = "commit 71ff587fe227 of kiln"
+finding = "line 1 matches entry 5 of words.attribution"
+reason = "I read the message: it means the behaviour of the game's own creatures, and credits nobody."
