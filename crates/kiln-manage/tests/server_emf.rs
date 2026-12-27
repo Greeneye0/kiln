@@ -716,3 +716,28 @@ fn review_player_pack_matches_advertise_engines_exact_policy() {
     let source = kiln_manage::server::players_pack::source(&dirs, &inst).unwrap();
     assert_eq!(source.plan.mods.iter().filter(|m| m.needs == "both").map(|m| m.id.as_str()).collect::<Vec<_>>(), ["needed"]);
 }
+
+#[test]
+fn review_standalone_owner_switch_and_settings_win_on_first_add() {
+    let t = tmp("standalone");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let server = t.0.join("server");
+    let inst = instance(&server);
+    for (id, raw) in [("first", "[first]\nenabled=0\nkey=x"), ("second", "[second]\nkey=y")] {
+        put(&server, &format!("emf/config/{id}.ini"), raw.as_bytes());
+        let r = import_one(&dirs, &emf_lua_mod(&t.0, id, id, "1.0.0", r#""enabled":false"#), ModKind::Emf, id);
+        add::add(&dirs, &inst, &[r], &mut NoProgress).unwrap();
+        assert_eq!(std::fs::read_to_string(server.join(format!("emf/config/{id}.ini"))).unwrap(), raw);
+    }
+    assert!(!server.join("kiln/config/emf/first.ini").exists(), "leave the one-time import to kiln-emf");
+    assert_eq!(std::fs::read_to_string(server.join("kiln/config/emf/second.ini")).unwrap(), "[second]\nenabled=1\nkey=y");
+}
+
+#[test]
+fn duplicate_sections_follow_the_first_like_the_loader() {
+    use kiln_manage::emf_content::ensure_server_enabled_bytes;
+    let first = b"[first]\nenabled=0\n[first]\nenabled=1";
+    assert_eq!(ensure_server_enabled_bytes(Some(first), "first"), None);
+    let later = b"[first]\r\nx=y\r\n[FIRST]\r\nenabled=0";
+    assert_eq!(ensure_server_enabled_bytes(Some(later), "first").unwrap(), b"[first]\r\nenabled=1\r\nx=y\r\n[FIRST]\r\nenabled=0");
+}

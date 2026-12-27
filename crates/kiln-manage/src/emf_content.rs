@@ -412,6 +412,13 @@ pub fn ensure_server_enabled_bytes(before: Option<&[u8]>, id: &str) -> Option<Ve
     Some(t.encode())
 }
 
+/// The server folder and its settings stem must be unambiguous on Windows. emf_core.ini
+/// belongs to the network service, never to an installed mod.
+pub(crate) fn server_id(id: &str) -> bool {
+    id.len() <= 48 && crate::manifest::is_mod_id(id) && !id.ends_with(['.', '\n'])
+        && !crate::winpath::dos_device_name(id) && id != "emf_core"
+}
+
 /// Server-side counterpart of [`switched_on`]: when an EMF mod placed enabled on `server` declares `"enabled": false`
 /// in its `mod.json`, ensures `enabled=1` in `<server>/kiln/config/emf/<id>.ini` without overwriting an owner-written
 /// `enabled` value or touching any other byte. Refuses symlinks along the path.
@@ -425,21 +432,28 @@ pub(crate) fn ensure_server_enabled(server: &std::path::Path, mod_dir: &std::pat
     if v.get("enabled").and_then(|b| b.as_bool()) != Some(false) {
         return Ok(None);
     }
+    if emf.id != entry_id || !server_id(&emf.id) { return Ok(None); }
     let path = server.join("kiln").join("config").join(MOD_DIR).join(format!("{}.ini", emf.id));
-    crate::engine_mods::refuse_symlink_path(server, &path)?;
-    let before = match std::fs::symlink_metadata(&path) {
-        Ok(meta) => {
-            if crate::quick::import_is_link(&meta) || !meta.is_file() || meta.len() > MAX_BYTES {
-                return Ok(Some(format!("{}: left as it is (a link, a folder or a large file)", path.display())));
+    let legacy = server.join("emf/config").join(format!("{}.ini", emf.id));
+    let mut edit = None;
+    for file in [&path, &legacy] {
+        crate::engine_mods::refuse_symlink_path(server, file)?;
+        match std::fs::symlink_metadata(file) {
+            Ok(meta) => {
+                if crate::quick::import_is_link(&meta) || !meta.is_file() || meta.len() > MAX_BYTES {
+                    return Ok(Some(format!("{}: left as it is (a link, a folder or a large file)", file.display())));
+                }
+                let bytes = std::fs::read(file).map_err(crate::util::io_at(file, "reading"))?;
+                // Do not mask a standalone switch by making Kiln's file newer. make_store will
+                // decide whether to import it. With no Kiln file, seed from the owner's other keys.
+                let Some(after) = ensure_server_enabled_bytes(Some(&bytes), &emf.id) else { return Ok(None) };
+                edit.get_or_insert(after);
             }
-            Some(std::fs::read(&path).map_err(crate::util::io_at(&path, "reading"))?)
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(crate::util::io_at(file, "reading")(e)),
         }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(e) => return Err(crate::util::io_at(&path, "reading")(e)),
-    };
-    let Some(after) = ensure_server_enabled_bytes(before.as_deref(), &emf.id) else {
-        return Ok(None);
-    };
+    }
+    let after = edit.unwrap_or_else(|| format!("[{}]\nenabled=1\n", emf.id).into_bytes());
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(crate::util::io_at(parent, "creating"))?;
     }

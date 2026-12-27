@@ -500,6 +500,9 @@ pub(super) fn plan_one(dirs: &DataDirs, server: &Path, copies: &control::EngineC
         };
         return refuse(item, why.into());
     }
+    if r.kind == ModKind::Emf && !crate::emf_content::server_id(&r.id) {
+        return refuse(item, format!("Its id {:?} is not a safe EMF server folder and settings name.", r.id));
+    }
     if !control::folder_ok(&r.id) {
         return refuse(item, format!("Its id {:?} cannot be a folder name.", r.id));
     }

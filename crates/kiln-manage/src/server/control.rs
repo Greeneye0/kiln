@@ -477,6 +477,9 @@ fn sync_impl_with(dirs: &DataDirs, instance: &ServerInstance, mods: &[LibraryRef
         if !folder_ok(&r.id) { return Err(Error::invalid(format!("mod id {:?} cannot be a folder name", r.id))); }
         let src = crate::library::path_of(dirs, r)?;
         if r.kind == ModKind::Emf {
+            if !crate::emf_content::server_id(&r.id) {
+                return Err(Error::invalid(format!("invalid EMF server id {:?}", r.id)));
+            }
             // Direct and exact sync do not necessarily go through the add dialog. Check before removals.
             crate::engine_mods::refuse_symlink_path(&dirs.root, &src.join("mod.json"))?;
             if crate::engine_mods::manifest_side(&src).0 == Some(crate::manifest::Side::Client) {
