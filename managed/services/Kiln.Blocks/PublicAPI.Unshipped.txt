@@ -1,4 +1,6 @@
 #nullable enable
+Kiln.WornLook.Vfx.get -> Kiln.VfxRef?
+Kiln.WornLook.Vfx.init -> void
 Kiln.GoToTask
 Kiln.GoToTask.DisplayName.get -> string!
 Kiln.GoToTask.Equals(Kiln.GoToTask? other) -> bool
