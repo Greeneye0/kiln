@@ -99,7 +99,9 @@ pub const MAX_ENTRIES: usize = 400;
 /// A candidate must fit the same limit as an import.
 pub const MAX_ZIP: u64 = kiln_manage::quick::MAX_IMPORT_FILE;
 /// DLLs bigger than this are not read.
-pub const MAX_DLL: u64 = 96 * 1024 * 1024;
+pub const MAX_DLL: u64 = 512 << 20;
+/// Keep directory listings cheap even when a small download expands into a large tree.
+const LARGE_PREVIEW_BYTES: u64 = 64 << 20;
 
 /// The manifests that make a folder (or a zip) a mod.
 const MANIFESTS: &[&str] = &["kiln.mod.json", "native.json", "mod.json", "kiln-modpack.json", "flame.json", "pack.toml", "init.lua", "shroudtopia.json"];
@@ -207,15 +209,16 @@ fn detect_cached(path: &Path, meta: &std::fs::Metadata, dir: bool, scratch: &Pat
             return zip_preview(path);
         }
         // Solid archives can require decoding the whole stream to find one manifest. Bound that work.
-        if !dir && ext.eq_ignore_ascii_case("7z") && kiln_manage::archive::validate_sevenz(path).ok()? > 64 << 20 {
+        if !dir && ext.eq_ignore_ascii_case("7z")
+            && (meta.len() > LARGE_PREVIEW_BYTES || kiln_manage::archive::validate_sevenz(path).ok()? > LARGE_PREVIEW_BYTES) {
             return Some(candidate(path, DetectKind::Unknown));
         }
         if !dir && ext.eq_ignore_ascii_case("rar") {
             // Do not start an external extractor just to display a directory.
             use std::io::Read;
-            let mut header = [0; 6];
+            let mut header = [0; 7];
             std::fs::File::open(path).ok()?.read_exact(&mut header).ok()?;
-            return (header == *b"Rar!\x1a\x07").then(|| candidate(path, DetectKind::Unknown));
+            return (&header[..6] == b"Rar!\x1a\x07" && header[6] <= 1).then(|| candidate(path, DetectKind::Unknown));
         }
         kiln_manage::library::detect_in(path, scratch).ok().filter(recognised)
     }).flatten();
@@ -233,17 +236,26 @@ fn has_manifest(dir: &Path) -> bool {
     MANIFESTS.iter().any(|m| dir.join(m).is_file())
 }
 
+fn has_package(dir: &Path) -> bool {
+    std::fs::read_dir(dir).into_iter().flatten().flatten().take(kiln_manage::quick::MAX_IMPORT_ENTRIES).any(|e| {
+        kiln_manage::mod_package::is_package(&e.path()) && e.file_type().is_ok_and(|t| t.is_file())
+    })
+}
+
 fn folder_candidate(dir: &Path) -> bool {
     if has_manifest(dir) {
         return true;
     }
-    std::fs::read_dir(dir).into_iter().flatten().flatten().take(64).any(|e| {
-        (e.path().is_dir() && has_manifest(&e.path())) || e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("dll"))
+    std::fs::read_dir(dir).into_iter().flatten().flatten().take(kiln_manage::quick::MAX_IMPORT_ENTRIES).any(|e| {
+        let p = e.path();
+        (p.is_dir() && (has_manifest(&p) || has_package(&p)))
+            || p.extension().is_some_and(|x| x.eq_ignore_ascii_case("dll"))
+            || kiln_manage::mod_package::is_package(&p)
     })
 }
 
 fn file_candidate(path: &Path, size: u64) -> bool {
-    if kiln_manage::mod_package::is_package(path) { return true; }
+    if kiln_manage::mod_package::is_package(path) { return size <= MAX_ZIP; }
     let lower = path.to_string_lossy().to_lowercase();
     if lower.ends_with(".dll") {
         return size <= MAX_DLL;
@@ -263,6 +275,10 @@ fn zip_preview(path: &Path) -> Option<Detected> {
         return Some(candidate(path, DetectKind::Modpack));
     }
     if zip.file_names().any(|n| n.is_ok_and(|n| n == "kiln.mod.json")) {
+        let expanded = (0..zip.len()).try_fold(0u64, |n, i| n.checked_add(zip.by_index_data(i).ok()?.size()))?;
+        if expanded > LARGE_PREVIEW_BYTES {
+            return Some(candidate(path, DetectKind::Kiln));
+        }
         let m = kiln_manage::mod_package::preview_zip_manifest(&mut zip).ok()?;
         return Some(Detected { id: Some(m.id), name: Some(m.name), version: Some(m.version), ..candidate(path, DetectKind::Kiln) });
     }
@@ -521,6 +537,19 @@ mod tests {
     }
 
     #[test]
+    fn rar_listing_leaves_the_external_extractor_to_add() {
+        let t = Tmp::new("rar-signature");
+        let e = env(&t);
+        let dl = e.home.join("Downloads");
+        std::fs::create_dir_all(&dl).unwrap();
+        std::fs::write(dl.join("candidate.rar"), b"Rar!\x1a\x07\x01\x00").unwrap();
+        std::fs::write(dl.join("notes.rar"), b"Rar! text").unwrap();
+        let f = browse(None, &e).unwrap();
+        assert_eq!((f.mods.len(), f.other), (1, 1));
+        assert_eq!(f.mods[0].file, "candidate.rar");
+    }
+
+    #[test]
     fn browsing_finds_the_game_and_the_parent() {
         let t = Tmp::new("game");
         let e = env(&t);
@@ -618,5 +647,133 @@ mod tests {
         if std::env::var_os("XDG_CONFIG_HOME").is_none() {
             assert_eq!(xdg_download_dir(&home), Some(home.join("Telechargements")));
         }
+    }
+
+    #[test]
+    fn package_preview_accepts_the_same_commented_manifest_as_add() {
+        let t = Tmp::new("commented");
+        let src = t.0.join("src");
+        kiln_mod(&src, "commented", "1.0.0");
+        let m = src.join("kiln.mod.json");
+        let text = std::fs::read_to_string(&m).unwrap();
+        std::fs::write(m, format!("// release\n{text}")).unwrap();
+        let pkg = t.0.join("commented.kiln");
+        zip_dir(&src, &pkg);
+        let exact = kiln_manage::library::detect(&pkg).unwrap();
+        let preview = detect_cached(&pkg, &pkg.metadata().unwrap(), false, &t.0).expect("valid large package");
+        assert_eq!((preview.id, preview.version, preview.name), (exact.id, exact.version, exact.name));
+    }
+
+    #[test]
+    fn browsing_two_hundred_archives_finds_mods_and_reuses_the_listing() {
+        let t = Tmp::new("many-archives");
+        let e = env(&t);
+        let dl = e.home.join("Downloads");
+        std::fs::create_dir_all(&dl).unwrap();
+        let src = t.0.join("src");
+        kiln_mod(&src, "sample", "1.0.0");
+        let docs = t.0.join("docs");
+        std::fs::create_dir_all(&docs).unwrap();
+        std::fs::write(docs.join("notes.txt"), [b'x'; 65536]).unwrap();
+        for i in 0..200 {
+            zip_dir(if i % 2 == 0 { &src } else { &docs }, &dl.join(format!("{i}.zip")));
+        }
+        for pass in 1..=2 {
+            let start = std::time::Instant::now();
+            let f = browse(None, &e).unwrap();
+            eprintln!("200 archives, pass {pass} took {:?}", start.elapsed());
+            assert_eq!((f.mods.len(), f.other), (100, 100));
+            assert!(f.mods.iter().all(|m| m.detected.id.as_deref() == Some("sample")));
+        }
+    }
+
+    #[test]
+    fn compressed_large_archives_are_browsed_from_the_directory_too() {
+        let t = Tmp::new("packed");
+        let e = env(&t);
+        let dl = e.home.join("Downloads");
+        std::fs::create_dir_all(&dl).unwrap();
+        let pkg = dl.join("packed.zip");
+        let mut z = zip::ZipWriter::new(std::fs::File::create(&pkg).unwrap());
+        let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        z.start_file("kiln.mod.json", opts).unwrap();
+        z.write_all(br#"{"id":"packed","version":"1.0.0","apiVersion":"0.2","entryAssembly":"Mod.dll"}"#).unwrap();
+        z.start_file("Mod.dll", opts).unwrap();
+        z.write_all(b"MZ").unwrap();
+        z.start_file("data.bin", opts).unwrap();
+        std::io::copy(&mut std::io::Read::take(std::io::repeat(0), LARGE_PREVIEW_BYTES + 1), &mut z).unwrap();
+        drop(z.finish().unwrap());
+        assert!(std::fs::metadata(&pkg).unwrap().len() < LARGE_PREVIEW_BYTES);
+        let f = browse(None, &e).unwrap();
+        assert_eq!(f.mods.len(), 1);
+        assert_eq!(f.mods[0].detected.id, None, "no manifest read or full unpack just to list a large mod");
+    }
+
+    #[test]
+    fn folder_holding_kiln_package_and_large_zip_preview_respect_import_limits() {
+        assert_eq!(MAX_ZIP, 64 << 30);
+        assert!(file_candidate(Path::new("large.kiln"), 10 << 30));
+        assert!(!file_candidate(Path::new("huge.kiln"), MAX_ZIP + 1));
+        assert!(file_candidate(Path::new("large.dll"), MAX_DLL));
+        assert!(!file_candidate(Path::new("huge.dll"), MAX_DLL + 1));
+        assert!(file_candidate(Path::new("large-mod.7z"), 1200 * 1024 * 1024));
+        assert!(!file_candidate(Path::new("huge.7z"), MAX_ZIP + 1));
+
+        let t = Tmp::new("big-zip-deck");
+        let e = env(&t);
+        let dl = e.home.join("Downloads");
+        std::fs::create_dir_all(&dl).unwrap();
+
+        // 1. A folder holding only a .kiln (what "Extract all" produces) must show up as a mod, not a plain folder.
+        let src = t.0.join("src/big-mod");
+        kiln_mod(&src, "big-mod", "1.0.0");
+        let extracted = dl.join("big-mod-extracted");
+        std::fs::create_dir_all(&extracted).unwrap();
+        zip_dir(&src, &extracted.join("big-mod-1.0.0.kiln"));
+
+        let f = browse(None, &e).unwrap();
+        assert!(f.mods.iter().any(|m| m.file == "big-mod-extracted" && m.folder), "extracted .kiln folder must be listed: {:?}", f.mods);
+        assert!(f.folders.is_empty(), "must not be demoted to plain folder: {:?}", f.folders);
+
+        // Use the real browse preflight. A tiny ZIP still has the expansion floor.
+        let preview = |p: &Path| detect_cached(p, &p.metadata().unwrap(), false, &e.library);
+        let make_patched_zip = |name: &str, entries: &[(&str, u32)]| -> PathBuf {
+            let p = t.0.join(name);
+            {
+                let mut z = zip::ZipWriter::new(std::fs::File::create(&p).unwrap());
+                for (en, _) in entries {
+                    z.start_file(*en, zip::write::SimpleFileOptions::default()).unwrap();
+                    z.write_all(b"x").unwrap();
+                }
+                z.finish().unwrap();
+            }
+            let mut raw = std::fs::read(&p).unwrap();
+            let cds: Vec<usize> = raw.windows(4).enumerate().filter(|(_, w)| *w == b"PK\x01\x02").map(|(i, _)| i).collect();
+            for (cd, (_, sz)) in cds.into_iter().zip(entries.iter()) {
+                raw[cd + 24..cd + 28].copy_from_slice(&sz.to_le_bytes());
+            }
+            std::fs::write(&p, raw).unwrap();
+            p
+        };
+
+        let ok_1_2_gib = make_patched_zip("large-mod.zip", &[("large-mod.kiln", 1_225_280_727)]);
+        let d = preview(&ok_1_2_gib).expect("1.2 GiB .kiln zip must preview");
+        assert_eq!(d.name.as_deref(), Some("large-mod"));
+
+        let over_ratio = make_patched_zip("over-ratio.zip", &[("a.kiln", 3u32 << 30), ("b.bin", 3u32 << 30)]);
+        assert!(preview(&over_ratio).is_none(), "the declared sum exceeds the expansion allowance");
+
+        let huge_dll = make_patched_zip("huge-dll.zip", &[("mod.dll", (512u32 << 20) + 1)]);
+        assert!(preview(&huge_dll).is_none(), ">512 MiB loose DLL zip must not preview");
+
+        let zip64 = t.0.join("zip64.zip");
+        {
+            let mut z = zip::ZipWriter::new(std::fs::File::create(&zip64).unwrap());
+            z.set_raw_zip64_extensible_data_sector(Box::new([]));
+            z.start_file("a.kiln", zip::write::SimpleFileOptions::default()).unwrap();
+            z.write_all(b"x").unwrap();
+            z.finish().unwrap();
+        }
+        assert!(preview(&zip64).is_some(), "ZIP64 can be previewed");
     }
 }
