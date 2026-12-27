@@ -71,8 +71,9 @@ what it says.
 
 ## Who cooks, and when
 
-- **The launcher**, for a player: before the game starts (Play, on the desktop and on the Deck), it applies the active
-  profile if it changed, then cooks every enabled Kiln mod of that profile that needs it, in the folder the game loads it
+- **The launcher**, for a player: since 0.2.0-dev.33.29 it cooks in the background as soon as a mod is installed or
+  switched on, and pauses while the game runs. Before the game starts (Play, on the desktop and on the Deck), it applies
+  the active profile if it changed, then cooks what is still left: every enabled Kiln mod of that profile that needs it, in the folder the game loads it
   from (the Library entry, or Kiln's copy in the game). A mod needs a cook when it was never cooked for this game (it
   was installed or switched on), it was updated, the game was updated, its last cook failed, its manifest asks for a
   newer Kiln than the one that cooked it (0.2.0-dev.33.28: a mod that uses something new in the cook tools says so with
@@ -188,7 +189,7 @@ While it works, a cook with several models or clips prints a line before each: `
 
 ## For players
 
-You do not run anything: the launcher cooks before the game starts, and cooks once more what an older Kiln cooked
+You do not run anything: the launcher cooks when you install a mod and finishes before the game starts, and cooks once more what an older Kiln cooked
 (it has no receipt). On Linux it needs `python3` (3.10 or newer) with a
 zstd decoder (Python 3.14 has one; else the system's libzstd, which nearly every distribution has, or the `zstandard`
 package); the notice says what to install when one is missing. On Windows the launcher brings its own Python. A mod that
