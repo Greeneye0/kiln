@@ -561,7 +561,8 @@ typedef struct KilnQueriesApi {
      * owner 0 is counted for nobody, used by Kiln's own rider-recovery safety queries). An incomplete query never
      * reports empty. ok+total=1 proves a blocking contact; ok+total=0 proves the requested checks completed on the
      * same tick. written reports the subset of checks that passed, even on partial results. Exclusions have the
-     * same lifetime qualification as placement_origins_by. */
+     * same lifetime qualification as placement_origins_by. Since 0.2.0-dev.33.37 bit 1 leaves out what the game has under
+     * an excluded entity too (a creature's hit shapes, what a body holds), unless it has a MovementCollider. */
     KilnResult(KILN_CALL* placement_volume_by)(KilnOwner owner, uint32_t realm, const KilnQueryEntityRequest* box,
                                                const KilnEntity* excluded, uint32_t count, uint32_t checks,
                                                KilnQueryEntityResult* result);
