@@ -623,6 +623,25 @@ public sealed class PermissionsTests : KilnTest
     }
 
     [Fact]
+    public void A_same_stamp_save_just_after_replacement_is_seen_on_the_next_poll()
+    {
+        PermissionStore.PollerOffForTests = true;
+        Permissions.SetPlayerNode(Gus, "t.x", true);
+        PermissionStore.ReplaceFile = (tmp, file, copy) =>
+        {
+            var stamp = File.GetLastWriteTimeUtc(tmp);
+            File.Replace(tmp, file, copy);
+            Rules(File.ReadAllText(file).Replace("t.x", "t.h", StringComparison.Ordinal));
+            File.SetLastWriteTimeUtc(file, stamp);
+        };
+        Permissions.SetPlayerNode(Gus, "t.y", true);
+        Assert.True(PermissionStore.PollStamps());
+        Assert.True(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.h"));
+        Assert.False(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.x"));
+        Assert.False(PermissionStore.PollStamps());
+    }
+
+    [Fact]
     public void A_save_after_the_last_disk_check_is_kept_in_the_recovery_copy()
     {
         PermissionStore.PollerOffForTests = true;

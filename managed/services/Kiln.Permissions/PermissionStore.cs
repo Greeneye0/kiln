@@ -548,7 +548,6 @@ internal static class PermissionStore
         {
             Directory.CreateDirectory(KilnPaths.Config);
             File.WriteAllText(tmp, text, new UTF8Encoding(false));
-            var stamp = StampOf(tmp);
             if (expected is not null)
             {
                 // Leave a save made while the mod supplied its rules in place for the next poll.
@@ -570,7 +569,9 @@ internal static class PermissionStore
             _lastText = text;
             _readFailing = false;
             _badText = null;  // the file holds this text now
-            _stamp = stamp;
+            // An editor can save immediately after publication with the same size and timestamp.
+            // Have the next off-thread poll check the text once, then resume stamp-only polling.
+            _stamp = default;
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
