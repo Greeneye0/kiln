@@ -12,7 +12,26 @@ namespace TerrainTests;
 public sealed class TerrainSaveWaitTests
 {
     [Fact]
-    public void A_save_wait_of_a_world_that_ended_before_its_first_save_is_not_kept()
+    public void A_final_save_still_counts_and_ends_both_subscriptions()
+    {
+        FakeBuildTable.Use();
+        using var kit = new KilnHarness();
+        var mod = kit.Load<TerrainFixture>(new ModManifest("terrain-save-final"));
+        kit.Step(2);
+        int Waits() => Events.HandlersOf(typeof(WorldSavedEvent)).Length + Events.HandlersOf(typeof(ServerStartingEvent)).Length;
+        var before = kit.Run(Waits);
+        var ran = 0;
+        kit.As(mod, () => { new BuildTerrainBackend(mod.Context).AfterNextSave((_, _) => ran++); return 0; });
+        kit.Run(() => Events.Post(new ServerStoppingEvent(2, "world-stopping")));
+        kit.World.Save();
+        Assert.Equal(1, ran);
+        Assert.Equal(before, kit.Run(Waits));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_save_wait_of_a_world_that_ended_before_its_first_save_is_not_kept(bool nextWorldSaves)
     {
         FakeBuildTable.Use();
         using var kit = new KilnHarness();
@@ -27,7 +46,8 @@ public sealed class TerrainSaveWaitTests
 
         // the world ends before its first save and the next one runs (one server at a time in this process)
         kit.Run(() => { var phase = Lifecycle.Phase; Lifecycle.Phase = ServerPhase.Booting; Lifecycle.Phase = phase; return 0; });
-        kit.World.Save();
+        if (nextWorldSaves) kit.World.Save();
+        else kit.Run(() => Events.Post(new ServerStartingEvent(1)));
 
         Assert.Equal(0, ran);
         Assert.Equal(before, kit.Run(Waits));
