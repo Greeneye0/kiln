@@ -55,7 +55,6 @@ internal static class DoorSight
     private static int _builtIn = -1;
     private static int _stamp;
     private static ulong _placedAt;
-    private static int _entities;
     private static bool _complete;
     private static object? _backend;
     private static ulong _session;
@@ -116,16 +115,15 @@ internal static class DoorSight
         var (step, generation) = (ServiceTick.Step, ServiceTick.Generation);
         var backend = TaskBackend.Current;
         var session = backend?.WorldSession(WorldKind.Server, out _) ?? 0;
-        var entities = World.EntityCount;
         if (!_built || generation != _builtIn || !ReferenceEquals(_backend, backend) || session != _session ||
             step < _builtAt || step - _builtAt >= RefreshSteps)
         {
             // Mark the rebuild so all queries in this snapshot share its discovery.
-            (_built, _builtAt, _builtIn, _backend, _session, _entities) = (true, step, generation, backend, session, entities);
+            (_built, _builtAt, _builtIn, _backend, _session) = (true, step, generation, backend, session);
             _complete = false;
             Entries.Clear();
             Count = 0;
-            if (entities < 0) return false;
+            if (World.EntityCount < 0) return false;
             var seen = new HashSet<uint>();
             foreach (var component in Parts)
             {
@@ -140,7 +138,7 @@ internal static class DoorSight
             _complete = true;
             _placedAt = ulong.MaxValue;
         }
-        if (!_complete || entities != _entities) return false;
+        if (!_complete) return false;
         // Positions and boxes, unlike membership, are refreshed every step. Reusing yesterday's cell after a move
         // would miss a closed door entirely. Queries in one tick share this bounded placement pass.
         if (_placedAt != step)
