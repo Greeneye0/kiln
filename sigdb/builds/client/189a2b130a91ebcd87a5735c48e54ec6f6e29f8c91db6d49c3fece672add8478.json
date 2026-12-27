@@ -94,9 +94,9 @@
     }
   },
   "declared": {
-    "symbols": 2730,
-    "constants": 2973,
-    "features": 578
+    "symbols": 2740,
+    "constants": 2980,
+    "features": 579
   },
   "features": {
     "abilities.attributes": true,
@@ -417,6 +417,7 @@
     "quests.knowledge": true,
     "quests.local_journal": true,
     "quests.npc": true,
+    "quests.npc_directory_room": true,
     "quests.npc_pages": true,
     "quests.npc_summon_room": true,
     "quests.objects": true,
@@ -1528,6 +1529,11 @@
     "quests/KnowledgeInputPush": "0x4211e6",
     "quests/LocalKnowledgeVersion": "0xf2a0f0",
     "quests/LocalQueryEval": "0xf2ba70",
+    "quests/NpcDirectoryListAlloc": "0x88d1a0",
+    "quests/NpcDirectoryListFree": "0x8a2f00",
+    "quests/NpcDirectoryListGrow": "0xd9c390",
+    "quests/NpcDirectoryListPolicy": "0xb357c0",
+    "quests/NpcDirectoryListSetup": "0xc541cf",
     "quests/NpcEvalUnlocks": "0xf2d560",
     "quests/NpcFind": "0xeb8be0",
     "quests/NpcIsUnlocked": "0xec5d30",
@@ -3959,6 +3965,13 @@
     "quests/list.entry": "0x10",
     "quests/npc.stride": "0x88",
     "quests/npcdialog.resource": "0x14",
+    "quests/npcdirlist.alloc": "0x20",
+    "quests/npcdirlist.alloc_slot": "0x8",
+    "quests/npcdirlist.buf": "0x28",
+    "quests/npcdirlist.cap": "0x10",
+    "quests/npcdirlist.free_slot": "0x10",
+    "quests/npcdirlist.room": "0x40",
+    "quests/npcdirlist.room8": "0x40",
     "quests/npceval.error": "0x1",
     "quests/npcfind.npcs": "0x20",
     "quests/npcquery.invalid": "0x1",
@@ -10455,6 +10468,35 @@
         "quests.npc_pages": "static",
         "quests.objects": "static",
         "quests.quest_rewards": "static"
+      }
+    },
+    "quests-directory-room": {
+      "level": "static",
+      "date": "2026-12-26",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@quests/NpcDirectoryListAlloc.slot": "static",
+        "@quests/NpcDirectoryListFree.slot": "static",
+        "@quests/NpcDirectoryListGrow.body": "static",
+        "@quests/NpcDirectoryListGrow.free": "static",
+        "@quests/NpcDirectoryListPolicy.tail": "static",
+        "quests/NpcDirectoryListAlloc": "static",
+        "quests/NpcDirectoryListFree": "static",
+        "quests/NpcDirectoryListGrow": "static",
+        "quests/NpcDirectoryListPolicy": "static",
+        "quests/NpcDirectoryListSetup": "static"
+      },
+      "constants": {
+        "quests/npcdirlist.alloc": "static",
+        "quests/npcdirlist.alloc_slot": "static",
+        "quests/npcdirlist.buf": "static",
+        "quests/npcdirlist.cap": "static",
+        "quests/npcdirlist.free_slot": "static",
+        "quests/npcdirlist.room": "static",
+        "quests/npcdirlist.room8": "static"
+      },
+      "features": {
+        "quests.npc_directory_room": "static"
       }
     },
     "quests-summon-room": {
