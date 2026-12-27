@@ -18,6 +18,9 @@
     "native/services/players/progression.cpp#quest_reward": [
       "// kiln.knowledge ->"
     ],
+    "native/services/quests/directory_room.cpp#directory_room_wanted": [
+      "void directory_room_wanted"
+    ],
     "native/services/quests/flame.cpp#apply_one": [
       "void apply_one(KilnProgramCtx",
       "if (!write_u32(slot,"
