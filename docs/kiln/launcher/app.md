@@ -1246,7 +1246,7 @@ only SIGTERM ended it).
 
 ### A window that can't draw: a broken font cache (Linux) (0.2.0-dev.31.14)
 `src-tauri/src/fonthang.rs`, `src-tauri/src/dialog.rs` (`hint`), the watchdog in `src-tauri/src/render.rs`. A player
-(ZorinOS 18.1, kernel 7.0) saw only a black window in the AppImage and the .deb: an eu-stack of the stuck
+(on ZorinOS 18.1, kernel 7.0) saw only a black window in the AppImage and the .deb: an eu-stack of the stuck
 `WebKitWebProcess` showed one thread in fontconfig's `FcPatternGetString` (called from libwebkit2gtk-4.1) and the rest
 in `pthread_cond_timedwait`. Clearing the fontconfig cache fixed it; GNOME Web hung the same way. No renderer change
 helps there, and up to 31.13 the watchdog's restarts (and their sticky markers) were all the launcher did.
@@ -1810,8 +1810,6 @@ FSR 3"). A client with Kiln in it only.
   `kiln/state/graphics.json`; "Now" while the mock game runs).
 
 ## Known limits
-- Profiles/library depend on kiln-manage M3; until then those screens show `not_implemented` (or mock data in dev
-  builds, flagged MOCK).
 - HTML5 drag-and-drop inside the webview is replaced by pointer events (SortableList): Tauri's file-drop handler
   disables it on Windows.
 - The editor's game assets are local only: the launcher extracts them from the installed client into
