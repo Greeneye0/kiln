@@ -8,7 +8,13 @@ namespace Kiln.PlayerTests;
 
 public sealed class GameNodeUnlockingTests : IDisposable
 {
-    public unsafe void Dispose()
+    // A class that ran before may have started the skills service, which registers this event with a capability that no
+    // test has. Which class runs first depends on the checkout's path.
+    public GameNodeUnlockingTests() => Reset();
+
+    public void Dispose() => Reset();
+
+    private static unsafe void Reset()
     {
         GameNodeUnlockingHost.ResetForTests();
         SkillsNative.UseForTests(null);
