@@ -217,7 +217,7 @@ fn hand_placed_and_server_changed_emf_folders_are_never_overwritten_moved_or_rem
     assert_eq!(control::sync(&dirs, &inst, &[lib_ref.clone()], &mut NoProgress).unwrap_err().code, ErrorCode::Conflict);
     assert_eq!(std::fs::read_to_string(hand_dir.join("main.lua")).unwrap(), "-- hand placed\n");
 
-    // 3. Explicit removal of hand-placed EMF refuses without by_hand consent
+    // 3. Explicit removal of hand-placed EMF is never available
     let rem_err = manage::remove(
         &dirs,
         &inst,
@@ -226,7 +226,7 @@ fn hand_placed_and_server_changed_emf_folders_are_never_overwritten_moved_or_rem
         &mut NoProgress,
     )
     .unwrap_err();
-    assert_eq!(rem_err.code, ErrorCode::ConsentRequired);
+    assert_eq!(rem_err.code, ErrorCode::Refused);
     assert!(hand_dir.join("main.lua").is_file());
 
     // 4. Launcher-synced EMF folder whose main.lua was edited on the server is left alone with reason
@@ -628,4 +628,50 @@ fn multi_part_download_places_emf_lua_mod_with_portraits_and_three_eml_packs_in_
     for pack_id in ["pack_alpha", "pack_beta", "pack_gamma"] {
         assert!(server.join(format!("kiln/eml/mods/{pack_id}/src/mod.lua")).is_file());
     }
+}
+
+#[test]
+fn review_hand_folders_are_read_only_even_with_consent() {
+    let t = tmp("hand-actions");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let server = t.0.join("server");
+    let inst = instance(&server);
+    for id in ["switch", "direct", "consent"] {
+        put(&server, &format!("emf/mods/{id}/mod.json"), format!(r#"{{"id":"{id}","main":"main.lua"}}"#).as_bytes());
+    }
+    let switch = control::set_enabled(&inst, "switch", false);
+    let direct = control::remove_folder(&dirs, &inst, "direct", &mut NoProgress);
+    let consent = manage::remove(&dirs, &inst, &[manage::ModTarget { kind: Some(ModKind::Emf), folder: "consent".into() }],
+        manage::RemoveOptions { by_hand: true, skill_costs: true }, &mut NoProgress);
+    assert_eq!((switch.is_err(), direct.is_err(), consent.is_err()), (true, true, true));
+    for id in ["switch", "direct", "consent"] {
+        assert!(server.join("emf/mods").join(id).join("mod.json").is_file());
+    }
+}
+
+#[test]
+fn review_other_folder_with_same_id_blocks_add_sync_switch_and_undo() {
+    let t = tmp("other-folder");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let server = t.0.join("server");
+    let inst = instance(&server);
+    let src = emf_lua_mod(&t.0, "first", "one", "1.0.0", "");
+    let r = import_one(&dirs, &src, ModKind::Emf, "one");
+    add::add(&dirs, &inst, &[r.clone()], &mut NoProgress).unwrap();
+    let rem = manage::remove(&dirs, &inst, &[manage::ModTarget { kind: Some(ModKind::Emf), folder: "one".into() }],
+        Default::default(), &mut NoProgress).unwrap();
+    let owner = server.join("emf/mods/Owners Copy");
+    std::fs::rename(&src, &owner).unwrap();
+    let undone = manage::undo(&dirs, &inst, rem.backup.as_deref().unwrap(), &mut NoProgress).unwrap();
+    assert!(undone.restored.is_empty() && !undone.notes.is_empty());
+    assert_eq!(add::plan_refs(&dirs, &server, &[r.clone()], false).unwrap()[0].action, AddAction::Refused);
+    assert!(control::sync_add(&dirs, &inst, &[r.clone()], &mut NoProgress).is_err());
+    assert!(!server.join("emf/mods/one").exists());
+    std::fs::rename(&owner, &src).unwrap();
+    manage::undo(&dirs, &inst, rem.backup.as_deref().unwrap(), &mut NoProgress).unwrap();
+    control::set_enabled(&inst, "one", false).unwrap();
+    std::fs::rename(&src, &owner).unwrap();
+    assert!(control::set_enabled(&inst, "one", true).is_err());
+    assert!(server.join("kiln/disabled/emf/one/main.lua").exists());
+    assert!(owner.join("main.lua").is_file());
 }

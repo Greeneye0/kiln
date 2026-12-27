@@ -552,6 +552,9 @@ pub(super) fn plan_one(dirs: &DataDirs, server: &Path, copies: &control::EngineC
         }
     }
     item.to = Some(rel(server, &target));
+    if r.kind == ModKind::Emf && let Some(other) = control::emf_collision(server, &r.id, &target)? {
+        return refuse(item, format!("This EMF mod is already in {}. That copy stays in place.", rel(server, &other)));
+    }
     // (0.2.0-dev.32.25 review) Kiln.Admin and the places Kiln's receipt lists are never replaced from the Library (a copy
     // of one imported there): their copy put there "by hand" is Kiln's own
     if let Some(why) = super::manage::kiln_owned(server, r.kind, &r.id, &target)? {
