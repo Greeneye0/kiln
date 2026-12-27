@@ -13,7 +13,7 @@ import time
 
 import formats
 import keys
-from execute import OVERSELL, flaw, share, unfit
+from execute import OVERSELL, fits, flaw, share, unfit
 from formats import PipeError
 from shared import shareable
 
@@ -46,7 +46,9 @@ class Helper:
             return None   # one that measures time has nothing beside it
         ram = s.ram_gb * t.next[1]
         got = share(s, ram, seen, self.cores, self.free_cores(empty))
-        return got if got and ram <= self.ram_gb and got[2] <= self.ram_gb - sum(x[2] for x in used) else None
+        free = self.ram_gb - sum(x[2] for x in used)
+        growth = max((other.step.ram_gb * other.next[1] - held for other, _, held, _ in used), default=0)
+        return got if got and fits(free, growth, ram, got[2]) else None
 
 
 class Far:

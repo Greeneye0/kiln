@@ -35,7 +35,7 @@ from formats import PipeError, infra
 HERE = os.path.dirname(os.path.abspath(__file__))
 LAB_ENV = ("KILN_LAB_GAME",)   # where this machine has the game's server. It is in no key: a lab always runs, and its result names the game by its hash
 OVERSELL = 1.25          # so many times the cores are promised at most
-LEAST_CORES = 0.5        # the smallest share of the cores that a step may hold
+LEAST_GB, LEAST_CORES = 0.5, 0.5   # minimum reservations, capped at the step limit
 AGE_S = 14 * 86400   # so long after a check was really run its green still answers for the same inputs
 SAMPLE = 3           # of a hundred green checks that could be taken, so many run all the same, picked by the run's name
 MORE_MEMORY = 1.5        # after a memory limit
@@ -383,18 +383,23 @@ def settle(tries, verdict, message):
 
 # ---------------------------------------------------------------- the engine
 
+def fits(free, growth, limit, held):
+    """After this reservation any single step, including this one, must be able to reach its limit.
+    free is the budget less existing reservations. growth is the largest existing limit minus its reservation."""
+    return held + max(growth, limit - held) <= free
+
+
 def share(step, ram_gb, seen, most, free):
-    """What a step gets on a machine whose engine has `most` cores, `free` of them not yet promised: (cores it may use, cores held back for it,
-    GB held back for it), or None if too few are free. seen gives peak MB and busy cores from plan.sizes. CPU work can queue, but
-    several compiles can grow to their limits together between two readings of free memory. Always reserve the full limit, including
-    any increase for a retry. The engine, helpers and forecast all use this rule."""
+    """(cores available to the step, cores held for it, GB held for it), or None if too few cores are free.
+    seen is (peak MB, busy cores) from plan.sizes, absent for unknown steps and retries. Always check fits() as well."""
     want = min(step.cores, most)
     if seen is None or step.cls == "timing" or step.kind in ("lab", "effect"):
         cores = min(want, int(free))
         return (cores, cores, ram_gb) if cores >= (want + 1) // 2 else None
-    _, busy = seen
+    peak_mb, busy = seen
     cores = min(want, max(LEAST_CORES, math.ceil(busy * 2 - 1e-6) / 2))   # up to the next half
-    return (want, cores, ram_gb) if cores <= free else None
+    held = min(ram_gb, max(LEAST_GB, 1.5 * peak_mb / 1024))
+    return (want, cores, held) if cores <= free else None
 
 
 def flaw(r):
@@ -817,8 +822,10 @@ class Engine:
             return False  # what a step reads there is told by the files' read times: one at a time
         got = share(s, ram, self.seen(t), self.cores, int(self.cores * OVERSELL) - sum(x.grant[0] for x in running))
         cores, held_cores, held_gb = got or (0, 0, 0.0)
+        free = self.ram_gb - sum(x.grant[1] for x in running)
+        growth = max((x.step.ram_gb * x.next[1] - x.grant[1] for x in running), default=0)
         young = sum(x.grant[1] for x in running if time.monotonic() - x.since < GROWS_S)
-        if not got or ram > self.ram_gb or held_gb > self.ram_gb - sum(x.grant[1] for x in running) or (running and held_gb + young > self.machine.free_gb()):
+        if not got or not fits(free, growth, ram, held_gb) or (running and held_gb + young > self.machine.free_gb()):
             if self.far and self.far.give(t):
                 return True
             t.held = t.held or time.monotonic()
