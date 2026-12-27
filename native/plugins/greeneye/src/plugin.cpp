@@ -28,7 +28,6 @@
 #include "../../compat/start_guard.h"
 #include "kiln_hook.hpp"
 #include "bridge.h"
-#include "chain_place.h"
 #include "greeneye_internal.h"
 #include "greeneye_json.h"
 #include "own_off_greeneye.h"
@@ -78,15 +77,11 @@ void note_jump(const std::string& id, uintptr_t at, const uint8_t* before, const
     }
 }
 
-// greeneye-chain: a hook at a function's start is a raw link of the mod's Gate sub-owner in kiln.hooks' chain (chain_place.h; the
-// hook owner's side is hot.cpp ChainHook). The loader's own safe point (mod id "") is kiln-greeneye's own.
-const KilnHooksApi* g_chain_hooks = nullptr;
-KilnResult chain_place(const std::string& id, uintptr_t target, void* fn, void** original, KilnHandle* link, const char** why) {
+// Entry and named call links share the mod's Gate sub-owner. The loader's own safe point has no mod id.
+KilnOwner chain_owner(const std::string& id) {
     KilnOwner owner = id.empty() ? 0 : gate_owner_of(id);
-    return PlaceLink(g_chain_hooks, owner ? owner : H.owner, id, target, fn, original, link, why, H.api, g_gf);
+    return owner ? owner : H.owner;
 }
-void chain_revoke(KilnHandle link) { g_chain_hooks->revoke(link); }
-const hot::ChainFns g_chain_fns{&chain_place, &chain_revoke};
 
 // bugs-1206 (owner go 12-06): a generation's own Kiln owner (kiln_greeneye_bridge, bridge.h). A plain core owner with the
 // sub-owner's name "greeneye:<id>": kiln.gate takes it as that hosted package by its name (generation 0, the same mod for
@@ -490,8 +485,8 @@ void KILN_CALL on_ready(void*) {
               KILN_HOOKS_CODE_RANGE_MAX);
     hot::SetNote(&note_jump);  // G5b
     g_gf = kcompat::gf::bind(H.api);
-    g_chain_hooks = kiln::hooks_v2(H.api);  // greeneye-chain
-    if (g_chain_hooks && g_chain_hooks->raw_detour && g_chain_hooks->revoke) hot::SetChain(&g_chain_fns);
+    static const hot::ChainFns chain{kiln::hooks_v2(H.api), H.api, g_gf, &chain_owner};
+    hot::SetChain(&chain);
     hot::SetRevoke(&revoke_generation);  // bugs-1206
     hot::SetRetry(&retry_idle);  // greeneye-run-idle
     size_t started = 0;

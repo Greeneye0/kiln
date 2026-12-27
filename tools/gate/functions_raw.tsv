@@ -9,7 +9,7 @@ native/plugins/dllmod/src/plugin.cpp	raw_hook 1
 native/plugins/emf/include/emf/emf.hpp	fn_cast 1
 native/plugins/emf/src/api_hooks.cpp	raw_hook 4, symbol_lookup 2
 native/plugins/enshwick/src/plugin.cpp	fn_cast 2
-native/plugins/greeneye/src/chain_place.h	raw_hook 1
+native/plugins/greeneye/src/chain_place.h	raw_hook 1, symbol_lookup 1
 native/plugins/greeneye/src/hot.cpp	fn_cast 1
 native/plugins/set/src/hooks.cpp	raw_hook 1
 native/plugins/set/src/plugin.cpp	symbol_lookup 1

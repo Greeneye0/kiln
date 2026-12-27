@@ -9,6 +9,7 @@
 #include <greeneye/greeneye.h>
 
 #include "kiln_api.h"
+#include "services/kiln_gate_functions.h"
 
 // Greeneye's hooks at a function's start are links in kiln.hooks' chain (SetChain below, hot.cpp ChainHook). The host tests build
 // their chain wiring only when this is defined, so they run Greeneye's own jump on a base without it.
@@ -104,18 +105,13 @@ void SetRevoke(RevokeFn fn);
 using RetryFn = void (*)();
 void SetRetry(RetryFn fn);
 
-// How a hook at a function's start becomes a raw link in kiln.hooks' chain (plugin.cpp, over chain_place.h). `place`: a link of
-// mod `mod_id`'s owner (the loader's own safe point is the id ""), `fn` its entry; KILN_OK has written *original (the link's
-// continuation, before the link can be reached) and *link. Anything else says in *why (static text) why the hook keeps
-// Greeneye's own jump; KILN_ERR_REVOKED (the mod's owner was revoked) refuses the hook instead. `revoke` takes a link out
-// again (a start that did not finish). Either may be called from any thread that starts a generation, with no lock of the hook
-// owner held. Set before the first StartMod; null: every hook is Greeneye's own jump.
-using PlaceFn = KilnResult (*)(const std::string& mod_id, uintptr_t target, void* fn, void** original, KilnHandle* link,
-                               const char** why);
-using RevokeLinkFn = void (*)(KilnHandle link);
+// Set before the first StartMod. The mod's Gate owner lasts across generations, as its slots do.
+// Entry links belong to kiln.hooks, named call handles to kiln.gate.functions.
 struct ChainFns {
-    PlaceFn place;
-    RevokeLinkFn revoke;
+    const KilnHooksApi* hooks;
+    const KilnApi* api;
+    const KilnGateFunctionsApi* functions;
+    KilnOwner (*owner)(const std::string& mod_id);
 };
 void SetChain(const ChainFns* fns);
 

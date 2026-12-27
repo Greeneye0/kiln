@@ -38,8 +38,8 @@
 // its own when kiln.hooks takes it (SetChain, ChainHook): the slot's thunk is the entry of a raw link of the mod in Kiln's chain
 // (priority 1, newest first, as every hosted engine's mod links), and the thunk's destination is first the link's own
 // continuation, so the link only passes through until Swap stores the detour. Kiln's links on the same function then see the
-// game's caller(), not the mod's detour. Places inside a function, a prologue that is not the game's bytes, a function kiln.hooks
-// does not take, and redirectCall keep Greeneye's own jump, as before.
+// game's caller(), not the mod's detour. A redirected call with an exact name uses the same thunk in a wrap_call link.
+// Other places and calls Kiln cannot wrap keep Greeneye's own jump.
 //
 // Reloads (only with greeneye\hotreload.enable): mods load from shadow copies in
 // greeneye\<id>\.hot\, so a build can replace greeneye\<id>\<dll> while the game runs. A watcher
@@ -81,6 +81,7 @@
 #include <greeneye/jumppatch.h>
 
 #include "bridge.h"
+#include "chain_place.h"
 #include "greeneye_internal.h"
 #include "hot_reload_core.h"
 #include "original_code.h"
@@ -131,6 +132,7 @@ struct Slot {
     size_t length = 0;
     uint8_t saved[32] = {}; // the bytes before this slot patched them
     bool call = false;      // a redirected "call rel32", not a function start
+    std::string callName;   // the named call when Kiln owns the redirect
     uint8_t* thunk = nullptr;
     void* base = nullptr;   // what to call on: trampoline, previous jump target or callee
     void* pending = nullptr;
@@ -357,10 +359,10 @@ uint8_t* NewThunk(void* destination, const uint8_t* near_)
 
 // The mod's next slot at target not yet bound by generation g: a mod may hook the same place
 // twice (Auto Loot's chat line for its window and for /loot), each in order, every generation.
-Slot* OwnSlot(Generation* g, uint8_t* target)
+Slot* OwnSlot(Generation* g, uint8_t* target, bool call = false)
 {
     for (auto& s : g_slots)
-        if (s->owner == g->mod && s->target == target && s->boundBy != g)
+        if (s->owner == g->mod && s->target == target && s->call == call && s->boundBy != g)
             return s.get();
     return nullptr;
 }
@@ -447,27 +449,33 @@ const char* OwnJumpReason(const Slot& s, const uint8_t* code, size_t codeSize)
     return nullptr;
 }
 
-// Makes s a link in Kiln's chain: its thunk is the link's entry and gets the link's continuation (written by kiln.hooks before
-// the link is reachable) as its destination, which is also what the mod gets as its original. True: done. False: Greeneye's own
-// jump (s.own says why), or, with *refused, a hook that is refused (the mod's Kiln owner was revoked).
-bool ChainHook(Slot& s, bool* refused)
+enum class Link { Installed, OwnJump, Refused };
+
+// Both registries write the continuation straight into the thunk before it becomes reachable.
+// It passes through until Swap, and is the original the mod receives.
+Link ChainHook(Slot& s, std::string& why)
 {
-    s.thunk = NewThunk(s.target, nullptr); // the destination is replaced by the continuation below, before the link can be reached
-    if (!s.thunk) return *refused = true, false;
-    const char* why = "";
-    const KilnResult rc = g_chain->place(s.owner->info.id, reinterpret_cast<uintptr_t>(s.target), s.thunk,
-                                         reinterpret_cast<void**>(s.thunk + 16), &s.link, &why);
+    s.thunk = NewThunk(nullptr, nullptr);
+    if (!s.thunk) {
+        why = "could not allocate a thunk";
+        return s.call ? Link::OwnJump : Link::Refused;
+    }
+    const auto& id = s.owner->info.id;
+    const KilnOwner owner = g_chain->owner(id);
+    auto** original = reinterpret_cast<void**>(s.thunk + 16);
+    const KilnResult rc = s.call
+        ? kgreeneye::PlaceCall(g_chain->functions, owner, id, s.callName, s.thunk, original, &s.link, why)
+        : kgreeneye::PlaceLink(g_chain->hooks, owner, id, reinterpret_cast<uintptr_t>(s.target), s.thunk,
+                               original, &s.link, &s.own, g_chain->api, g_chain->functions);
     if (rc != KILN_OK) {
-        VirtualFree(s.thunk, 0, MEM_RELEASE);
+        // wrap_call can lose its owner just after publication. A thread may still be on its way into that thunk.
+        if (!*original) VirtualFree(s.thunk, 0, MEM_RELEASE);
         s.thunk = nullptr;
-        s.own = why;
-        *refused = rc == KILN_ERR_REVOKED;
-        return false;
+        return rc == KILN_ERR_REVOKED ? Link::Refused : Link::OwnJump;
     }
     s.chained = true;
-    // kiln-game-value: not a game value: the destination cell of Greeneye's own thunk (see the top of this file)
-    s.base = *reinterpret_cast<void**>(s.thunk + 16);
-    return true;
+    s.base = *original;
+    return Link::Installed;
 }
 
 // The generation's tally for its summary line (Commit).
@@ -504,12 +512,16 @@ void* Hook(uint8_t* target, void* detour, size_t n, const uint8_t* code, size_t 
     }
     auto s = NewSlot(g, target, n, detour);
     if (!s) return Refuse(nullptr);
-    bool refused = false;
-    if (g_chain && !(s->own = OwnJumpReason(*s, code, codeSize)) && ChainHook(*s, &refused)) {
-        // a link in Kiln's chain: nothing is patched, the thunk is passing through until Swap
-    } else if (refused) {
-        return Refuse(s.get());
-    } else if (Slot* first = StagedAt(target, false)) {
+    if (g_chain && g_chain->hooks && !(s->own = OwnJumpReason(*s, code, codeSize))) {
+        std::string why;
+        const auto rc = ChainHook(*s, why);
+        if (rc == Link::Installed) {
+            Tally(g, *s);
+            return Place(std::move(s));
+        }
+        if (rc == Link::Refused) return Refuse(s.get());
+    }
+    if (Slot* first = StagedAt(target, false)) {
         // This generation hooks a new place twice: in front of its first hook, as if written.
         s->base = first->lead;
         s->thunk = NewThunk(s->base, nullptr);
@@ -579,20 +591,49 @@ void* Hook(uint8_t* target, void* detour, size_t n, const uint8_t* code, size_t 
     return Place(std::move(s));
 }
 
+// Once a call has a Greeneye patch (even a staged one), later redirects must stay in front of it.
+Link NamedCall(Slot& s, std::string& why)
+{
+    const auto* gf = g_chain ? g_chain->functions : nullptr;
+    if (!gf || gf->header.size < offsetof(KilnGateFunctionsApi, call_at) + sizeof(gf->call_at) ||
+        !gf->wrap_call || !gf->unsubscribe)
+        return why = "this Kiln has no wrap_call", Link::OwnJump;
+    static const auto names = kgreeneye::CallNames(g_chain->api, gf);
+    const auto it = names.find(reinterpret_cast<uintptr_t>(s.target));
+    if (it == names.end()) return why = "no named call here in this game build", Link::OwnJump;
+    s.callName = it->second;
+    for (const auto& slot : g_slots)
+        if (slot->call && slot->target == s.target && slot->writeLength)
+            return why = "an earlier redirect uses Greeneye's own jump", Link::OwnJump;
+    return ChainHook(s, why);
+}
+
 void* RedirectCall(uint8_t* call, void* detour)
 {
     Generation* g = g_staging;
-    uint8_t opcode = 0;
-    if (!g || !call || !detour || !Copy(&opcode, call, 1) || opcode != 0xE8)
-        return Refuse(nullptr);
-    if (Slot* s = OwnSlot(g, call)) {
+    if (!g || !call || !detour) return Refuse(nullptr);
+    if (Slot* s = OwnSlot(g, call, true)) {
+        uint8_t opcode = 0;
+        if (!s->chained && (!Copy(&opcode, call, 1) || opcode != 0xE8)) return Refuse(nullptr);
         s->pending = detour;
         s->boundBy = g;
+        Tally(g, *s);
         return s->base;
     }
     auto s = NewSlot(g, call, 5, detour);
     if (!s) return Refuse(nullptr);
     s->call = true;
+    // A Kiln tap can have moved the call, so let the registry check it before requiring a live E8.
+    std::string why;
+    const auto rc = NamedCall(*s, why);
+    if (rc == Link::Installed) {
+        Tally(g, *s);
+        return Place(std::move(s));
+    }
+    if (rc == Link::Refused || s->saved[0] != 0xE8) return Refuse(s.get());
+    Log("%s: %s at %p keeps Greeneye's own jump (%s)", g->mod->info.name.c_str(),
+        s->callName.empty() ? "redirectCall" : s->callName.c_str(), call, why.c_str());
+    s->callName.clear();
     Slot* first = StagedAt(call, true); // this generation redirects a new call twice
     s->base = first ? first->lead : jumppatch::CallTarget(call);
     s->thunk = NewThunk(s->base, call); // the call's rel32 must reach it
@@ -772,22 +813,26 @@ bool SafeBool(bool (*fn)(), bool fallback, DWORD* fault)
     }
 }
 
-// Drops the hook sites mod's new generation staged: none of it was ever written.
-void DropStaged(Mod& mod)
+// On decline drop only staged slots. After a swap, named calls the new generation left out
+// already pass through and can leave the chain. Never call either registry under g_slotsLock.
+void DropSlots(Mod& mod, Generation* active = nullptr)
 {
-    std::vector<KilnHandle> links; // the links in Kiln's chain these slots made: out of it now (never while g_slotsLock is held)
+    std::vector<Slot*> links;
     AcquireSRWLockExclusive(&g_slotsLock);
     std::erase_if(g_slots, [&](std::unique_ptr<Slot>& s) {
-        if (s->owner != &mod || !s->staged)
-            return false;
+        if (s->owner != &mod) return false;
+        const bool drop = active ? s->call && s->chained && s->boundBy != active : s->staged;
+        if (!drop) return false;
         if (s->chained)
-            links.push_back(s->link);
+            links.push_back(s.get());
         g_retiredSlots.push_back(std::move(s)); // the thunk and the continuation stay: a mod thread may hold the trampoline
         return true;
     });
     ReleaseSRWLockExclusive(&g_slotsLock);
-    for (KilnHandle link : links)
-        g_chain->revoke(link);
+    for (const Slot* s : links) {
+        if (s->call) g_chain->functions->unsubscribe(s->link);
+        else g_chain->hooks->revoke(s->link);
+    }
 }
 
 enum class Patch { Written, Busy, Failed };
@@ -987,12 +1032,12 @@ Patch WriteStaged(Mod& mod, size_t& count, std::string& why)
     }
     for (Slot* s : slots)
         s->staged = false; // written (or, if a write failed, passing through: never dropped)
-    for (Slot* s : links)
-        s->staged = false;
     if (!written) {
         why = "could not write a new hook";
         return Patch::Failed;
     }
+    for (Slot* s : links)
+        s->staged = false;
     return Patch::Written;
 }
 
@@ -1001,10 +1046,14 @@ Patch WriteStaged(Mod& mod, size_t& count, std::string& why)
 void Swap(Generation* g)
 {
     Generation* previous = g->mod->active.exchange(g);
-    for (auto& s : g_slots)
-        if (s->owner == g->mod)
-            // kiln-game-value: not a game value: the destination cell of Greeneye's own thunk (see the top of this file)
-            InterlockedExchangePointer(reinterpret_cast<void* volatile*>(s->thunk + 16), s->pending);
+    bool dropped = false;
+    for (auto& s : g_slots) {
+        if (s->owner != g->mod) continue;
+        // kiln-game-value: not a game value: the destination cell of Greeneye's own thunk (see the top of this file)
+        InterlockedExchangePointer(reinterpret_cast<void* volatile*>(s->thunk + 16), s->pending);
+        if (s->call && s->chained && s->boundBy != g) dropped = true;
+    }
+    if (dropped) DropSlots(*g->mod, g);
     if (previous && previous != g)
         g_retiring.push(previous, true);
 }
@@ -1015,7 +1064,7 @@ void Decline(Generation* g, const std::string& why, bool reload, std::string& ou
 {
     Mod& mod = *g->mod;
     g_retiring.push(g);
-    DropStaged(mod);
+    DropSlots(mod);
     Generation* active = mod.active.load();
     if (active && active->api && active->api->resume)
         if (DWORD fault = SafeCall(active->api->resume))
@@ -1479,12 +1528,18 @@ void WriteHookList()
         const std::string owner = safePoint ? "kiln-greeneye (the reload safe point)" : s.owner ? s.owner->info.name : "?";
         fprintf(out, "exe+0x%06lx  %-4s %2zu bytes  %s", static_cast<unsigned long>(s.target - base), s.call ? "call" : "hook",
                 s.length, owner.c_str());
+        if (first) {
+            seen.push_back(s.target);
+            ++places;
+        }
+        if (s.call && s.chained) {
+            fprintf(out, "  (Kiln: %s)\n", s.callName.c_str());
+            continue;
+        }
         if (!first) {
             fputs("  (also hooked by a mod listed above)\n", out);
             continue;
         }
-        seen.push_back(s.target);
-        ++places;
         // What was there when the hook was made: the game's bytes, or someone else's patch.
         uint8_t own[32] = {};
         bool read = g_kilnCode && g_kilnCode(reinterpret_cast<uintptr_t>(s.target), own, s.length);
@@ -1558,7 +1613,7 @@ void SetRevoke(RevokeFn fn) { g_revoke = fn; }
 
 void SetRetry(RetryFn fn) { g_retry = fn; }
 
-void SetChain(const ChainFns* fns) { g_chain = fns && fns->place && fns->revoke ? fns : nullptr; }
+void SetChain(const ChainFns* fns) { g_chain = fns && fns->owner ? fns : nullptr; }
 
 void Stop()
 {

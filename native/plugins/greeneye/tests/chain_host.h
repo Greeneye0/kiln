@@ -44,21 +44,20 @@ namespace gh {
 using StartFn = bool (*)(const GreeneyeHost*);
 inline std::map<const void*, StartFn> g_starts;  // generation token -> its GreeneyeModStart
 
-// Greeneye's wiring to a kiln.hooks table (plugin.cpp's chain_place and chain_revoke, over the same PlaceLink).
+// Greeneye's chain wiring with stand-in Gate sub-owners.
 inline const KilnHooksApi* g_hooks = nullptr;
 inline std::map<std::string, KilnOwner> g_owners;  // mod id -> the owner its links belong to (3: unknown ids)
 #ifdef KILN_GREENEYE_HAS_CHAIN
-inline KilnResult place(const std::string& id, uintptr_t target, void* fn, void** original, KilnHandle* link,
-                        const char** why) {
+inline KilnOwner owner(const std::string& id) {
     const auto it = g_owners.find(id);
-    return kgreeneye::PlaceLink(g_hooks, it == g_owners.end() ? 3 : it->second, id, target, fn, original, link, why);
+    return it == g_owners.end() ? 3 : it->second;
 }
-inline void revoke(KilnHandle link) { g_hooks->revoke(link); }
 #endif
-inline void wire(const KilnHooksApi* hooks) {
+inline void wire(const KilnHooksApi* hooks, const KilnApi* api = nullptr, const KilnGateFunctionsApi* gf = nullptr) {
     g_hooks = hooks;
 #ifdef KILN_GREENEYE_HAS_CHAIN
-    static const hot::ChainFns fns{&place, &revoke};
+    static hot::ChainFns fns;
+    fns = {hooks, api, gf, &owner};
     hot::SetChain(&fns);
 #endif
 }
