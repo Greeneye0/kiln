@@ -1,7 +1,10 @@
 # SPDX-License-Identifier: MIT
 """The proof from nothing: a commit that is already released is built and checked again with an empty store (`pipe run --cold`),
 and every result is held against the one the release used. A difference means that a stored result was wrong, that a step reads
-something it does not declare, or that it does not make the same thing twice."""
+something it does not declare, or that it does not make the same thing twice.
+
+--same-bytes asks for more: every file that a step made must be the release's to the last byte, also what a check made if it goes into the
+release (the server image). What is only alike, or could not be held against it, is refused too."""
 import os
 import subprocess
 import sys
@@ -10,6 +13,8 @@ import formats
 import store as stores
 
 SAME, ALIKE, DIFFERENT, UNKNOWN = "same", "alike", "different", "unknown"
+CHECKS = ("check", "lab")
+LIST = "ingredients.txt"   # an output of this name: what a step took in that is not the same every day (pipeline/run/server-image.sh)
 
 
 def made(line, steps):
@@ -18,8 +23,21 @@ def made(line, steps):
     return {k: formats.check_result(r) for k, r in answer.items() if r}
 
 
-def compare(run, steps, before, store, shared, tool, scratch):
-    """Writes one `cold` line for each step into the journal. Returns the steps that differ."""
+def lists(steps, before, shared):
+    """{step: the release's list of what it took in}: the step makes the same bytes only from the same things, and finds it as $PIPE_AGAIN."""
+    out = {}
+    for s in steps:
+        for o in before[s.name]["outputs"] if s.name in before and s.kind != "effect" else ():
+            if o["path"] == LIST:
+                if not shared.fetch({o["sha256"]: o["size"]}):
+                    raise formats.infra(f"the release's list of what went into {s.name} is no longer in the shared store: the same bytes cannot be asked for")
+                out[s.name] = shared.store.get(o["sha256"])
+    return out
+
+
+def compare(run, steps, before, store, shared, tool, scratch, products=None):
+    """Writes one `cold` line for each step into the journal. Returns the steps that differ. products: with --same-bytes, the names of the
+    checks whose files go into the release; then every step that is not the same is returned."""
     import execute
     differ = []
     for s in steps:
@@ -28,12 +46,16 @@ def compare(run, steps, before, store, shared, tool, scratch):
             continue
         if now is None or old is None:
             answer, text = UNKNOWN, "it has no result here" if now is None else "the release has no result of it"
+        elif products is not None and now["verdict"] == "INFRA":
+            answer, text = UNKNOWN, ": ".join(["it could not be made here", *(t["message"] for t in now["tries"][-1:])])
         elif now["verdict"] != old["verdict"]:
             answer, text = DIFFERENT, f"{now['verdict']} here, {old['verdict']} in the release"
         elif now["digest"] == old["digest"]:
             answer, text = SAME, ""
-        elif s.kind in ("check", "lab"):   # what a check leaves (a table of times, for example) may differ, its answer may not
+        elif s.kind in CHECKS and s.name not in (products or ()):   # what a check leaves (a table of times, for example) may differ, its answer may not
             answer, text = SAME, "the same answer"
+        elif s.kind in CHECKS:
+            answer, text = DIFFERENT, _named(_unlike(old, now))
         elif not shared.fetch({o["sha256"]: o["size"] for o in old["outputs"]}):
             answer, text = UNKNOWN, "the release's files are no longer in the shared store"
         else:
@@ -42,19 +64,32 @@ def compare(run, steps, before, store, shared, tool, scratch):
             answer, text = _files(f"{scratch}/release", f"{scratch}/cold", tool, old, now) if ok else (UNKNOWN, "an output is gone from the store")
             execute.make_away(scratch)
         run.journal.write("cold", step=s.name, answer=answer, message=text)
-        if answer == DIFFERENT:
+        if answer == DIFFERENT or products is not None and answer != SAME:
             differ.append(s.name)
     return differ
 
 
-def _files(a, b, tool, old, now):
+def products(graph):
+    """The checks whose files another step makes something of, or delivers."""
+    return {d for s in graph.steps.values() if s.kind not in CHECKS for d in s.deps if graph.steps[d].kind in CHECKS}
+
+
+def _unlike(old, now):
     was, is_ = ({o["path"]: (o["mode"], o["sha256"]) for o in r["outputs"]} for r in (old, now))
-    names = sorted(p for p in was.keys() | is_.keys() if was.get(p) != is_.get(p))
-    if was.keys() == is_.keys() and os.path.exists(tool):   # signatures, time stamps and the like are not a difference
+    return sorted(p for p in was.keys() | is_.keys() if was.get(p) != is_.get(p))
+
+
+def _named(names):
+    return ", ".join(names[:5]) + (f" and {len(names) - 5} more" if names[5:] else "")
+
+
+def _files(a, b, tool, old, now):
+    names = _unlike(old, now)
+    if {o["path"] for o in old["outputs"]} == {o["path"] for o in now["outputs"]} and os.path.exists(tool):   # signatures, time stamps and the like are not a difference
         r = subprocess.run([sys.executable, tool, a, b, "--show=5"], stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace")
         if r.returncode == 0:
             return ALIKE, f"{len(names)} files differ only in what differs in every build"
-    return DIFFERENT, ", ".join(names[:5]) + (f" and {len(names) - 5} more" if names[5:] else "")
+    return DIFFERENT, _named(names)
 
 
 def lighten(store, run, steps):
