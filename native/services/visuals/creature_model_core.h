@@ -149,6 +149,7 @@ class Table {
         uint32_t refusal = 0;
         void* held = nullptr;
         void* held_models = nullptr;
+        size_t holder = 0;  // in holders_ while held
         Guid held_model;
         Clock::duration waiting{}, last{};  // program time; waiting zero: not waiting
         bool jumped = false;
@@ -189,6 +190,8 @@ class Table {
     uint64_t mine_version_ = 0;
     std::set<Guid> put_;  // every model Kiln has put on a body in this process
     std::vector<std::shared_ptr<Track>> holders_;
+    size_t holder_at_ = 0;
+    Clock::time_point next_tend_{};
     std::atomic<uint32_t> held_{0};
     Clock::time_point stepped_{};
     Clock::duration clock_{1}, swept_{};  // the program's own time
@@ -305,6 +308,13 @@ class Table {
         if (models == t.held_models) game.release(models, t.held);
         t.held = nullptr;
         held_.fetch_sub(1, std::memory_order_acq_rel);
+        // Remove immediately, even when this was the last reference and there's no later sweep.
+        const size_t slot = t.holder;
+        if (slot != holders_.size() - 1) {
+            holders_[slot] = std::move(holders_.back());
+            holders_[slot]->holder = slot;
+        }
+        holders_.pop_back();  // the sweep may have held the last reference to t
     }
 
     // False: the row changed meanwhile, and nothing may be done for the old one.
@@ -340,16 +350,17 @@ class Table {
     void sweep(Event& event, Game& game) {
         if (held_.load(std::memory_order_acquire)) {
             void* models = game.models(event.frameBase);
-            for (size_t i = 0; models && i < holders_.size();) {
-                Track& t = *holders_[i];
-                if (t.held && (t.dropped.load(std::memory_order_acquire) || clock_ - t.last > options_.unseen)) {
-                    release(t, game, models);
+            size_t left = options_.fixed ? std::min<size_t>(kLookAtMost, holders_.size()) : holders_.size();
+            while (models && left-- && !holders_.empty()) {
+                if (holder_at_ >= holders_.size()) holder_at_ = 0;
+                Track& t = *holders_[holder_at_];
+                if (t.held_models != models || t.dropped.load(std::memory_order_acquire) || clock_ - t.last > options_.unseen) {
                     t.waiting = {};
-                }
-                if (!t.held) holders_.erase(holders_.begin() + static_cast<ptrdiff_t>(i));
-                else ++i;
+                    release(t, game, models);
+                } else ++holder_at_;
             }
         }
+        if (options_.fixed) return;  // inspect() checks absent pieces within the same budget as the swaps
         if (!reverting_.load(std::memory_order_acquire) || clock_ - swept_ < kSweepEvery) return;
         swept_ = clock_;
         const Plan* plan = current_plan();
@@ -378,6 +389,10 @@ class Table {
         if (!game.handle(event.stackPtr, &handle)) return count(t, kNoBody);
         void* models = game.models(event.frameBase);
         if (!models) return count(t, kNoRenderer);
+        if (t.held && t.held_models != models) {
+            release(t, game, models);
+            t.waiting = {};
+        }
 
         if (!handle) {  // the game makes the body now, with what the two registers hold
             count(t, kNoBody);
@@ -472,8 +487,8 @@ class Table {
                 t.held_model = target;
                 t.waiting = clock_;
                 held_.fetch_add(1, std::memory_order_acq_rel);
-                const auto same = [&](const std::shared_ptr<Track>& h) { return h.get() == &t; };
-                if (std::none_of(holders_.begin(), holders_.end(), same)) holders_.push_back(e.track);
+                t.holder = holders_.size();
+                holders_.push_back(e.track);
             }
             failed = false;
             if (!game.ready(models, t.held, &failed)) {
@@ -624,7 +639,12 @@ public:
     void apply(Event& event, Game& game, Clock::time_point now = {}) {
         if (tending()) {
             if (now == Clock::time_point{}) now = Clock::now();
-            tend(event, game, now);
+            // The stages tend pieces once a step. Keep a fallback for scenes with only the dynamic
+            // program, without walking pending references again for every entity in that program.
+            if (!options_.fixed || now >= next_tend_) {
+                if (options_.fixed) next_tend_ = now + std::chrono::milliseconds(16);
+                tend(event, game, now);
+            }
         }
         const Plan* plan = current_plan();
         if (!plan) return;

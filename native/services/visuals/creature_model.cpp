@@ -563,6 +563,15 @@ int32_t slot_of(int32_t program, int32_t list, const char* name) {
         if (std::string_view(names[i].ptr, names[i].len) == name) return i;
     return -1;
 }
+// g_hook_mu held. Placed pieces also need the shared stages to look up pieces already standing.
+bool pieces_off(const char* why) {
+    if (!g_pieces_supported.exchange(false)) return true;
+    g_pieces_why = why;
+    g_pieces_lost = true;
+    logf(KILN_LOG_WARN, "prop model: off: %s", why);
+    return true;
+}
+
 // g_hook_mu held, the other two stages are in. The stage that meets new pieces: only while a piece has a row.
 bool add_first_stage() {
     if (!g_pieces.wanted()) {
@@ -570,25 +579,18 @@ bool add_first_stage() {
         return true;
     }
     if (g_first.wrap || !g_pieces_supported) return true;
-    const auto off = [](const char* why) {
-        g_pieces_why = why;
-        g_pieces_supported = false;
-        g_pieces_lost = true;
-        logf(KILN_LOG_WARN, "prop model: off: %s", why);
-        return true;
-    };
     const int32_t program = g_world->game_program_find(KILN_WORLD_CLIENT, ks(g_first.program));
-    if (program < 0) return off("the client world has no program static_render_model");
+    if (program < 0) return pieces_off("the client world has no program static_render_model");
     const int32_t component = slot_of(program, KILN_GAME_LIST_WRITE, "ModelComponent");
     const int32_t scene = slot_of(program, KILN_GAME_LIST_SYS_WRITE, "RenderScene");
-    if (component < 0 || scene < 0) return off("the game's static_render_model no longer has ModelComponent and RenderScene");
+    if (component < 0 || scene < 0) return pieces_off("the game's static_render_model no longer has ModelComponent and RenderScene");
     g_first.component.store(component, std::memory_order_relaxed);
     g_first.scene.store(scene, std::memory_order_relaxed);
     const KilnResult rc = g_world->game_program_wrap(g_owner, KILN_WORLD_CLIENT, program, g_first.when, 0, &on_first, &g_first,
                                                      &g_first.wrap);
     if (rc == KILN_OK) return true;
     g_first.wrap = 0;
-    if (rc == KILN_ERR_UNAVAILABLE) return off("kiln.world can't add to static_render_model here");
+    if (rc == KILN_ERR_UNAVAILABLE) return pieces_off("kiln.world can't add to static_render_model here");
     g_pieces_why = "kiln.world did not take Kiln's stage on static_render_model yet";
     return false;
 }
@@ -608,7 +610,7 @@ bool add_stages() {
             g_stages_why = "the game's move_model or pose_model_2 no longer has ModelComponent and RenderScene";
             g_stages_supported = false;
             remove_stages();
-            return true;
+            return pieces_off(g_stages_why);
         }
         s.component.store(component, std::memory_order_relaxed);
         s.scene.store(scene, std::memory_order_relaxed);
@@ -617,7 +619,7 @@ bool add_stages() {
             g_stages_why = "kiln.world can't add to the client world's programs here (systems.wraps.client is off)";
             g_stages_supported = false;
             remove_stages();
-            return true;
+            return pieces_off(g_stages_why);
         }
         if (rc != KILN_OK) {
             g_stages_why = "kiln.world did not take Kiln's stage on the game's program";
@@ -697,7 +699,7 @@ bool follow_table() {
     if (g_pieces_lost.exchange(false)) {  // told outside g_hook_mu
         g_pieces.clear();
         report(kPieceCap, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED,
-               "Kiln's stage on static_render_model could not be set, so a placed piece keeps its own model");
+               "a drawing stage needed to change placed pieces could not be set, so they keep their own model");
         (void)sync_hook();
     }
     if (rc == KILN_OK || rc == static_cast<KilnResult>(KILN_HOOKS_ERR_UNCHECKED)) return true;
