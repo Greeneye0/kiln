@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "../damage_core.h"
+#include "../heal_math.h"
 #include "../damaged_capture.h"
 #include "../hit_shape_damage.h"
 #include "../hold_filter.h"
@@ -265,7 +266,7 @@ static void run(std::vector<Attack> attacks, Handler& h, int steps = 12, const R
             put<uint32_t>(r.b, H.target, a.target);
             put<uint32_t>(r.b, H.root_target, a.root);
             put<uint32_t>(r.b, H.impact, a.impact);
-            put<int32_t>(r.b, H.health_change, -a.damage);
+            put<int32_t>(r.b, H.health_change, a.damage == INT32_MIN ? INT32_MIN : -a.damage);
             r.b[HitOffsets::ignore_consecutive] = a.ignore_consecutive;
             inject(nullptr, r);
         }
@@ -296,6 +297,12 @@ int main() {
     CHECK_EQ(watch.events, 1);
 
     Handler change{true, false, 25};  // a changed amount lands once
+    Attack extreme = once;
+    extreme.damage = INT32_MIN;  // the raw health delta can have no positive int32 counterpart
+    Handler changed_extreme{true, false, 20};
+    run({extreme}, changed_extreme);
+    CHECK_EQ(changed_extreme.events, 1);
+    CHECK_EQ(game.taken[kDoll], 20);
     run({once}, change);
     CHECK_EQ(game.applied[kDoll], 1);
     CHECK_EQ(game.taken[kDoll], 25);
