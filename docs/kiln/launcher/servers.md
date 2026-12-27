@@ -405,7 +405,7 @@ list's right-click menu have Open folder for a server on this PC.
     or folder selected in the file manager), Copy path, Copy id, Open its settings (Configs with its file picked),
     Open its log (Logs, Mods tab, its log picked), and while the server runs Reload, Unload, Load (or Try again for a
     failed one). On a Library row: Add to <server>, Add another version..., Show in Library, Open folder (when the mod is on
-    the server and the server is on this PC) and Open library copy (always). Since 0.2.0-dev.32.37 (HTR) **Open folder** on a
+    the server and the server is on this PC) and Open library copy (always). Since 0.2.0-dev.32.37 **Open folder** on a
     Library row opens the mod's copy in the server's mods folder (`libraryRowFolders` in `serverModsModel.ts`:
     `kiln/mods/<id>`, `kiln/native/<id>`, an engine's folder, `kiln/disabled/...` for one that is switched off). A mod that
     is not on the server, and every mod of a rented server, has Open library copy only, and its tooltip says why ("...: it
@@ -503,7 +503,7 @@ list's right-click menu have Open folder for a server on this PC.
       For a mod whose manifest has no `joinEffects` a short built-in list answers, `effects::CHANGES_CHARACTERS`:
       `kiln-kindred-flame` (Kindred Flame merges the world's shared progression into each joining character); the
       manifest's own words come first. Adding or switching on such a mod says what it does and asks first; with other
-      mods in the change, "Add only the others". Adding a mod that raises skill costs asks nothing (owner, 12-06: the
+      mods in the change, "Add only the others". Adding a mod that raises skill costs asks nothing (the
       skill-cost ask is for taking such a mod away or switching it off).
     The backend checks the same on the mod's files (`server_mods_add`, `server_mods_remove` and `server_mod_enable`
     (`manage::switch`: off for skill costs, on for characters; a switch that changes nothing asks nothing) refuse with

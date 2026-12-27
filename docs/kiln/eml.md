@@ -191,7 +191,7 @@ This is EML's own runner (`mod_loader::lua::run`), on the listed mods:
   from `<Steam>/depotcache`; refused with "Verify the game files in Steam", the old pair stays; no manifest: the rules
   below decide as before). Since the stale-game-data patch (0.2.0-dev.31.16) both also ask Steam's manifest about the
   pair itself before they build from it or put it back: a pair an earlier start took of game files another loader had
-  patched (HadToRegister, 2026-11-26: Auto Loot Plus's auto-smash program, weeks after the mod was removed) is whole,
+  patched (seen once: Auto Loot Plus's auto-smash program, weeks after the mod was removed) is whole,
   sealed and built over, and only Steam's word shows it is not the game's own. A pair Steam lists otherwise is retaken
   from the game's files when Steam lists those as they are; otherwise it is refused, with "Your game files still contain
   changes from a mod that isn't installed. Verify the game files in Steam (Properties > Installed Files > Verify
@@ -645,7 +645,7 @@ ShroudForge the Lua part's `io.export` files land in ShroudForge's exports folde
 error in the log and state reasons. One cause is said plainly instead: a file another program has open. The vanilla
 backup (`<exe>.kfc.bak`, `.kfc_resources.bak`) and stage copies, the copies of publication and restore, and the renames that set an old
 backup pair aside are tried again on Windows' sharing violation (os error 32) and lock violation (33) only, after
-pauses of 0.1, 0.2, 0.4, 0.8 and 1 s (six tries, about 2.5 s; 0.2.0-dev.31.25, sosmic's start right after the last game
+pauses of 0.1, 0.2, 0.4, 0.8 and 1 s (six tries, about 2.5 s; 0.2.0-dev.31.25, a start right after the last game
 closed). A file still held after that fails the run with the reason `another program has enshrouded.kfc.bak open (the
 game still closing, an antivirus or a backup); try again in a moment`; the kiln.log warning before it keeps the
 paths, the try count and the system's own words. A copy's last step, its temp renamed over the target (a restore over

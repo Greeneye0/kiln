@@ -683,7 +683,7 @@ Clients name an **area** and a relative path, never a host path.
   target untouched. Files belong to the server's account, because the daemon runs as it.
 - **The disk guard.** A write that would leave less than 2 GiB plus the world's save folder free on that volume is
   refused (507 `disk_full`, with what is needed and what is free). This is the rule of `update_stage`.
-- There are no other size limits (owner: no Kiln-side limits).
+- There are no other size limits.
 
 ## 7. Port rules
 

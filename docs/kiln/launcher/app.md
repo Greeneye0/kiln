@@ -213,7 +213,7 @@ text is about Kiln's own kind it says "Kiln mods".
   the profile's config editor, opened on its file), Use <version> (the Library's other versions), Roll back to <version>
   (dev.29: an earlier version an update kept, with its settings; `library_rollback`, Undo in the toast is
   `profile_revert`; `shell/rollback.ts`), the mod's folders (below), Remove <version> (one of several versions), Remove.
-- **A mod's folders** (0.2.0-dev.32.37, HTR; `pages/mods/openFolder.ts`, `mod_folders`, `kiln_manage::mod_folder`): the same
+- **A mod's folders** (0.2.0-dev.32.37; `pages/mods/openFolder.ts`, `mod_folders`, `kiln_manage::mod_folder`): the same
   entries are in the row's menu and, as buttons, in the mod's details panel (`mod-details-folders`).
   - **Open folder** opens the mod's own folder in the active game, where its settings and ini files are: ShroudForge's and
     SET's mods folders, `greeneye/<id>`, Flame's, EMF Lua mods' and the EML mods a native DLL reads in `mods/`, and in Copy mode
@@ -221,7 +221,7 @@ text is about Kiln's own kind it says "Kiln mods".
     the game folder opens its folder there. It is there only when the mod has such a folder: not for a Kiln or native mod in
     Z or native mode (the game loads it from the Library), a mod that is switched off and was taken out of its folder (SET,
     Greeneye, Flame; ShroudForge keeps a switched-off mod in its folder), or one not activated yet.
-  - **Open library copy** (More menu and panel; HTR asked to keep it) opens the Library's copy, the files as imported. It is
+  - **Open library copy** (More menu and panel) opens the Library's copy, the files as imported. It is
     always there when the Library has the mod. When there is no Open folder it is the mod's one folder entry, and its tooltip
     says why ("Opens the Library's copy of this mod: it is not installed in a folder of its own in the game"). It is left out
     only when it is literally the folder Open folder opens.
@@ -266,7 +266,7 @@ text is about Kiln's own kind it says "Kiln mods".
   the Library already uses `library_remove_settings`. What could not go is a notice ("Some settings stayed", with why).
   Remove… of several selected mods has the same box ("Remove their settings too"), and the Deck's remove dialogs a row
   above the buttons that A switches (Off by default).
-- **Configs** (the window of a row's menu, `components/ConfigEditor.tsx`, and `/mods/configs`; HTR, #general, 31.29: the configs
+- **Configs** (the window of a row's menu, `components/ConfigEditor.tsx`, and `/mods/configs`; since 0.2.0-dev.31.30 configs
   of mods he had removed were listed with switches that looked live, and he asked whether Remove really removes): the
   loaded profile's config folder, a file list beside the form (SchemaForm) and the raw file. For a profile, `config_list`
   says per file whether its mod is installed (`ConfigFileInfo.orphaned`, `kiln_manage::config_orphans`, 0.2.0-dev.31.30):
@@ -690,8 +690,7 @@ Optional slots for server pages (picked up by `import.meta.glob`, no route edit 
 `ModpackOffer.tsx` (props `{gameId, lastServer, open, onClose}`; Play opens it from the refusal banner).
 
 ### Updating a pack without the game (0.2.0-dev.32.25)
-Owner 12-06: "crucible pack updates need to be quicker and allow the user to "update" the pack without launching the
-game". The update screen (`src/crucible/Update.tsx` `UpdateModal`, opened by See changes on Play's banner, in Settings >
+A pack can be updated without starting the game. The update screen (`src/crucible/Update.tsx` `UpdateModal`, opened by See changes on Play's banner, in Settings >
 Profiles and in the pack preview; with a `path` for a dropped .kilnpack of a newer version of an installed pack: the
 preview's `Update to <version>`, from `PackPreview.installed`; an older file loads or repairs as before) has one primary
 button, **Update**, never "Update and play". It opens on the plan without downloading a mod (`crucible_update_plan` /
