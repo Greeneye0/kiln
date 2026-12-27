@@ -405,6 +405,14 @@ static void own_added_entries() {
                   kept_has(L, "recipes Game_Recipe.outputs: stays"),
               "a prefixed exact own name, own-name glob and recipe output stay (any case)");
     }
+    // An own-name glob with many stars is matched in time linear in the name: the start never hangs on a pack's selector
+    // (a backtracking match takes hours for this one against a 40-letter name).
+    {
+        const ojson d = ojson::parse(R"({"items": {"add": [{"name": "gatemod.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],
+                                      "gatemod.*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*b": {"maxStackSize": 8}}})");
+        const auto L = packlow::lower(d, "gatemod", "1.0.0", "content/stars.json");
+        CHECK(L.edits == 1 && !kept_has(L, "*a*b: stays"), "a many-star own-name glob that matches no own entry is lowered as before, and in time");
+    }
     // A prefixed glob is kept whole, not split: on the old path it can also match game entries in that namespace.
     {
         ojson d = doc;

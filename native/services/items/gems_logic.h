@@ -703,6 +703,8 @@ public:
     template <class SessionOf, class Rng>
     bool offer(KilnOwner owner, KilnGemSource* in, uint32_t count, uint64_t now, SessionOf&& session_of, Rng&& rng, const char** why) {
         *why = "";
+        // the checks below are quadratic in the count: a call with more entries than could ever be live stops here
+        if (count > kMaxSources) return *why = "more than 4096 gems in one offer", false;
         for (uint32_t i = 0; i < count; ++i)
             if (!source_valid(in[i])) return *why = "an offered gem is not valid (size, player, holder, slot, gem, item, payer, lifetime)", false;
         std::vector<std::pair<uint32_t, uint32_t>> sessions;  // player, session

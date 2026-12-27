@@ -194,18 +194,26 @@ struct Out {
 };
 const char kStays[] = ": stays a data pack rule of the old path (below every registry edit, its op on the game's value): ";
 
-// "*" any run, "?" one character (lower case both)
+// "*" any run, "?" one character (lower case both). Linear in the name: only the last "*" is tried again (as packs.cpp
+// glob_ci), so a selector with many stars cannot hold up the start.
 bool glob_match(const char* g, const char* s) {
-    for (; *g; ++g, ++s) {
+    const char *star = nullptr, *back = nullptr;
+    while (*s) {
         if (*g == '*') {
-            for (;; ++s) {
-                if (glob_match(g + 1, s)) return true;
-                if (!*s) return false;
-            }
+            star = g++;
+            back = s;
+        } else if (*g && (*g == '?' || *g == *s)) {
+            ++g;
+            ++s;
+        } else if (star) {
+            g = star + 1;
+            s = ++back;
+        } else {
+            return false;
         }
-        if (!*s || (*g != '?' && *g != *s)) return false;
     }
-    return !*s;
+    while (*g == '*') ++g;
+    return !*g;
 }
 
 // pack-own-items: whether sel names the mod's own added entries of registry: exactly or by glob, in either case inside its

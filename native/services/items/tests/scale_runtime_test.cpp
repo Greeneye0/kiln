@@ -3,6 +3,12 @@
 #include "../scale.cpp"
 #include "fake_types.h"
 
+namespace kitems {
+bool instances_on() { return true; }
+uint32_t current_stamp = 7;
+uint32_t instances_peek(uint32_t) { return current_stamp; }
+}
+
 namespace {
 int passed = 0, failed = 0;
 void check(bool ok, const char* text) {
@@ -29,6 +35,12 @@ int main() {
     check(!kitems::armor_layout(&t, why, sizeof why), "a changed ArmorSetup distribution still refuses the hooks");
     wrong.find("keen::ItemInfo")->fields.clear();
     check(!kitems::armor_layout(&t, why, sizeof why), "a missing ItemInfo.armorSetup still refuses the hooks");
+    kitems::g_table.set(6000, KILN_ITEMS_SCALE_POWER, 2.f, 1.f, 7);
+    KilnItemsGearScale scale{};
+    check(kitems::scale_read(6000, 7, &scale) == KILN_OK && scale.power == 2.f, "a move preserves the stamp and its power");
+    ++kitems::current_stamp;
+    check(kitems::scale_read(6000, 0, &scale) == KILN_OK && scale.stamp == 8 && scale.power == 1.f && !scale.flags,
+          "before the sweep, a read of a replacement item already ignores the old scale");
     std::printf("armour runtime: %d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;
 }

@@ -226,7 +226,9 @@ void noted(KilnOwner owner, const std::atomic<uint32_t>& field, const nlohmann::
            const char* source) {
     const KilnWorldStateApi* ws = g_ws.load();
     if (!ws || !field.load()) return;
-    const std::string a = args.dump(), r = receipt.dump();
+    // replace, not throw: a caller's text that is not UTF-8 (an EMF Lua string) would throw out of a KILN_CALL entry
+    const std::string a = args.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace),
+                      r = receipt.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
     // a caller without an owner counts under kiln.build itself (kiln_build.h), also for destroy (kiln.spawn's part)
     ws->noted(owner ? owner : g_owner, field.load(), KilnStr{a.data(), a.size()}, KilnStr{r.data(), r.size()},
               KilnStr{source, std::strlen(source)});
@@ -263,7 +265,7 @@ KilnResult place_for(KilnOwner owner, const KilnBuildProp* p, KilnEntity* out, c
     const KilnResult rc = guarded("prop_place", [&] { return prop_place(p, &e); });
     if (out) *out = e;
     if (rc == KILN_OK && p && !(p->flags & KILN_BUILD_F_DRY_RUN))
-        noted(owner, g_ws_build, {{"template", std::string(p->template_name.ptr ? p->template_name.ptr : "", p->template_name.len)},
+        noted(owner, g_ws_build, {{"template", std::string(sv(p->template_name))},
                                   {"position", v3(p->position)}},
               {{"entity", "e:" + std::to_string(e)}}, source);
     return rc;

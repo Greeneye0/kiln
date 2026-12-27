@@ -15,7 +15,7 @@ namespace DocSnippets.docs_services_items_23
     {
         public async Task Run()
         {
-#line 2356 "docs/kiln/services/items.md"
+#line 2357 "docs/kiln/services/items.md"
 if (!Capabilities.Is("items.transfer")) return;
 if (!Capabilities.Is("items.move")) return;
 using var keep = Items.Transfers.KeepAmount(wood, 10, player);
@@ -40,7 +40,7 @@ namespace DocSnippets.docs_services_items_24
     {
         public async Task Run()
         {
-#line 2375 "docs/kiln/services/items.md"
+#line 2376 "docs/kiln/services/items.md"
 if (!Capabilities.Is("items.deposit")) return;
 if (!Capabilities.Is("items.transfer")) return;
 var target = DepositTarget.ForStation(station);
@@ -65,7 +65,7 @@ namespace DocSnippets.docs_services_items_25
     {
         public async Task Run()
         {
-#line 2403 "docs/kiln/services/items.md"
+#line 2404 "docs/kiln/services/items.md"
 if (!Capabilities.Is("items.station_use")) return;
 var blocked = station;
 Events.On<StationUsedEvent>(use =>

@@ -537,6 +537,18 @@ void commit_replaced(uint8_t* tx, const PideOptions& o, const ReplacedDecl& d) {
     }
 }
 
+// Both gives and recipes report the slot after commit. The game's no-entity word is never an item id or a stamp.
+void read_committed_items(const Access& a, KilnItemsResult* res) {
+    for (uint32_t i = 0; i < res->change_count; ++i) {
+        auto& change = res->changes[i];
+        if (const uint8_t* st = stack_at(a, change.slot)) {
+            const auto pide = rd<uint32_t>(st, 8);
+            change.pide = pide == UINT32_MAX ? 0 : pide;
+        }
+        change.reserved = stamp_for(change.pide, change.item);
+    }
+}
+
 void run_give(const Access& a, const Job& job, uint8_t* tx, KilnItemsResult* res) {
     const KilnItemsRequest& r = job.r;
     // REPLACE re-creates the same item; REPLACE_LINKED (0.2.0-dev.32.11) gives a mod's new item in place of a named one,
@@ -674,12 +686,7 @@ void run_give(const Access& a, const Job& job, uint8_t* tx, KilnItemsResult* res
         std::snprintf(res->message, sizeof res->message, "note: %u queued vs %u reported", queued, res->done);
     }
     if (commit && (linked || recreate)) stamp_destroyed(r.pide, old_item);  // v7: the old item entity is gone (a tombstone)
-    if (commit && gear) {  // the game created each item entity at commit
-        for (uint32_t i = 0; i < res->change_count; ++i) {
-            if (const uint8_t* st = stack_at(a, res->changes[i].slot)) res->changes[i].pide = rd<uint32_t>(st, 8);
-            res->changes[i].reserved = stamp_for(res->changes[i].pide, res->changes[i].item);  // v4: its stamp, at the commit
-        }
-    }
+    if (commit && gear) read_committed_items(a, res);
     if (res->done == 0) {
         res->change_count = 0;
         return fail(res, KILN_ITEMS_NO_ROOM, "no room for item 0x%08x in entity %u", r.item, r.entity);
@@ -766,11 +773,7 @@ void run_recipe(const Access& a, const KilnItemsRequest& r, uint8_t* tx, KilnIte
         return fail(res, KILN_ITEMS_REFUSED, "the game refused the recipe (%u)", rc);
     }
     res->done = r.count;
-    if (!dry)
-        for (uint32_t i = 0; i < res->change_count; ++i) {
-            if (const uint8_t* st = stack_at(a, res->changes[i].slot)) res->changes[i].pide = rd<uint32_t>(st, 8);
-            res->changes[i].reserved = stamp_for(res->changes[i].pide, res->changes[i].item);
-        }
+    if (!dry) read_committed_items(a, res);
     res->status = KILN_ITEMS_DONE;
 }
 
@@ -792,11 +795,12 @@ void run_take(const Access& a, const KilnItemsRequest& r, uint32_t stamp, uint64
             if (!st) return fail(res, KILN_ITEMS_SLOT_CHANGED, "inventory %u could not be read", KILN_SLOT_INVENTORY(r.slot));
             const uint32_t id = rd<uint32_t>(st, 0), cnt = rd<uint32_t>(st, 4);
             const Stack cell{r.slot, id, cnt, rd<uint32_t>(st, 8)};
-            // Checked takes accept both of the game's "no item entity" words, as Items.Read does.
-            const uint32_t pide = checked ? pide_of(cell) : cell.pide;
+            // Both of the game's "no item entity" words are a plain stack, as Items.Read says (checked or not: a plain
+            // exact-slot take of an item cost counts the whole stack too)
+            const uint32_t pide = pide_of(cell);
             if (id != r.item || cnt == 0)
                 return fail(res, KILN_ITEMS_SLOT_CHANGED, "the slot holds item 0x%08x, not 0x%08x", id, r.item);
-            if (r.pide && pide != r.pide)
+            if (r.pide && pide != (r.pide == 0xFFFFFFFFu ? 0u : r.pide))
                 return fail(res, KILN_ITEMS_SLOT_CHANGED, "the slot holds item entity %u, not %u", pide, r.pide);
             const uint32_t have = pide ? 1 : cnt;
             if (have < r.count) return fail(res, KILN_ITEMS_NOT_ENOUGH, "the slot holds %u, not %u", have, r.count);
@@ -834,7 +838,8 @@ void run_take(const Access& a, const KilnItemsRequest& r, uint32_t stamp, uint64
         if (op[E.op_type] != 1) continue;  // op 1 = take (pide destroyed when the stack empties)
         const uint64_t slot = rd<uint64_t>(op, 0);
         if (exact && slot != r.slot) off_slot = true;
-        add_change(res, slot, rd<uint32_t>(op, E.op_item), rd<uint16_t>(op, E.op_amount), op[E.op_emptied] ? rd<uint32_t>(op, E.op_pide) : 0);
+        const uint32_t gone = op[E.op_emptied] ? rd<uint32_t>(op, E.op_pide) : 0;
+        add_change(res, slot, rd<uint32_t>(op, E.op_item), rd<uint16_t>(op, E.op_amount), gone == 0xFFFFFFFFu ? 0 : gone);
     }
     const uint32_t missing = out.error ? r.count : (out.value > r.count ? r.count : out.value);
     res->game_error = out.error;

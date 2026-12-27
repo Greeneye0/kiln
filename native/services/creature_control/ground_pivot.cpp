@@ -91,10 +91,22 @@ uint32_t KILN_CALL after_one(uint64_t* iter, uint32_t, KilnEntity entity, void* 
     double x, z;
     if (!transform || !facing(transform, x, z)) return 0;
     turn.dx = turn.pivot * (turn.facing_x - x), turn.dz = turn.pivot * (turn.facing_z - z);
-    if (std::hypot(turn.dx, turn.dz) < 1e-6 || !mark(slice, iter, transform_slot)) return 0;
-    std::memcpy(&turn.at, transform + g_layout.position, sizeof turn.at);
-    Point to = turn.at;
-    to.x += std::llround(turn.dx * kUnit), to.z += std::llround(turn.dz * kUnit);
+    if (std::hypot(turn.dx, turn.dz) < 1e-6) return 0;
+    Point at;
+    std::memcpy(&at, transform + g_layout.position, sizeof at);
+    // A pivot past any place (finite, so taken with a warning) moves nothing: the body turns about its feet, as the game
+    // turns it, and its place is never wrapped around.
+    const auto translate = [](int64_t& pos, double metres) {
+        const double fixed = metres * kUnit;
+        if (!(fixed >= -0x1p63 && fixed < 0x1p63)) return false;
+        const int64_t delta = std::llround(fixed);
+        if ((delta > 0 && pos > INT64_MAX - delta) || (delta < 0 && pos < INT64_MIN - delta)) return false;
+        pos += delta;
+        return true;
+    };
+    Point to = at;
+    if (!translate(to.x, turn.dx) || !translate(to.z, turn.dz) || !mark(slice, iter, transform_slot)) return 0;
+    turn.at = at;
     std::memcpy(transform + g_layout.position, &to, sizeof to);
     turn.moved = true;
     return 0;
@@ -116,8 +128,8 @@ uint32_t KILN_CALL moved_one(uint64_t* iter, uint32_t, KilnEntity entity, void* 
     std::memcpy(&before, last + g_layout.position, sizeof before);
     // A wall may have stopped the body on the way, or let it slide along: a body that stood before the turn went only
     // because of it, and of one that walks it is as much of the move as is left.
-    double off_x = static_cast<double>(now.x - turn.at.x) / kUnit, off_z = static_cast<double>(now.z - turn.at.z) / kUnit;
-    if (std::hypot(static_cast<double>(turn.at.x - before.x), static_cast<double>(turn.at.z - before.z)) > kStill * kUnit) {
+    double off_x = (static_cast<double>(now.x) - turn.at.x) / kUnit, off_z = (static_cast<double>(now.z) - turn.at.z) / kUnit;
+    if (std::hypot(static_cast<double>(turn.at.x) - before.x, static_cast<double>(turn.at.z) - before.z) > kStill * kUnit) {
         off_x = std::clamp(off_x, std::min(turn.dx, 0.0), std::max(turn.dx, 0.0));
         off_z = std::clamp(off_z, std::min(turn.dz, 0.0), std::max(turn.dz, 0.0));
     }

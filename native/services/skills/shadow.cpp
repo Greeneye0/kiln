@@ -510,8 +510,10 @@ void record_locked(uint64_t key, uint32_t node, uint8_t old_level, uint8_t new_l
     c.old_level = old_level;
     c.new_level = new_level;
     c.reason = reason;
+    // change k sits at (k - 1) % 256, so the 257th takes the first's place: the oldest goes (the 257th took the 2nd's
+    // place, and the ring kept the first change and only the 255 newest)
     if (g_ring.size() < 256) g_ring.push_back(c);
-    else g_ring[c.seq % 256] = c;
+    else g_ring[(c.seq - 1) % 256] = c;
 }
 
 // Changes one player's levels (caller holds g_mu). f(levels&) returns whether anything changed.

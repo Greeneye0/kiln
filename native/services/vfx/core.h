@@ -227,6 +227,8 @@ Game* core_game();
 void core_update(void* fxc, int64_t now);
 // The client world is going away: its handles end without a game call.
 void core_world_ended();
+// A client world event (vfx.cpp on_world, KILN_WORLD_*): true when the world before has ended and core_world_ended is due.
+bool core_client_world_ends(uint32_t event);
 
 // The C table's functions (any thread).
 KilnResult core_status(KilnVfxStatus* out);

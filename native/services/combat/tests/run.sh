@@ -83,6 +83,17 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -D__fastcall= \
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
     -I"$here/../../../core/abi" "$here/hold_test.cpp" -o "$out/hold-test"
 "$out/hold-test"
+# the HEAL correction for heals that change the Health attribute directly (heal_math.h): a handler's int.MaxValue
+# ("heal to full") never wraps
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/heal_math_test.cpp" -o "$out/heal-math-test"
+"$out/heal-math-test"
+# god mode when a player goes (god_table.h): the mods' god mode on a player id ends at the leave (player ids are reused)
+sed -n '/^bool apply_health_target(/,/^}/p; /^Floors& floors_for(/p; /^void restore_floors(/,/^}/p;
+        /^void god_floors(/,/^}/p; /^void KILN_CALL after_roster(/,/^}/p;
+        /^KilnResult t_set_invulnerable(/,/^}/p; /^void KILN_CALL god_on_player(/,/^}/p;
+        /^KilnResult t_set_health(.* {$/,/^}/p; /^KilnResult t_heal(.* {$/,/^}/p' "$here/../combat.cpp" > "$out/god_under_test.h"
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$out" -I"$here/../../../core/abi" "$here/god_table_test.cpp" -o "$out/god-table-test"
+"$out/god-table-test"
 # a blow over several steps and the one-step hold (since 0.2.0-dev.33.31): the real hold, put-back and "already hit?"
 # answer cut out of combat.cpp, in the game's step order
 python3 -I - "$here/../combat.cpp" "$out" <<'PYCODE'

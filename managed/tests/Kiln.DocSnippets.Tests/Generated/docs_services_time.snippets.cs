@@ -53,7 +53,7 @@ namespace DocSnippets.docs_services_time_8
     using Kiln;
     public sealed partial class Snippet : Mod
     {
-#line 342 "docs/kiln/services/time.md"
+#line 343 "docs/kiln/services/time.md"
 
 
 uint seen = 0;
@@ -74,7 +74,7 @@ namespace DocSnippets.docs_services_time_9
     {
         public async Task Run()
         {
-#line 407 "docs/kiln/services/time.md"
+#line 408 "docs/kiln/services/time.md"
 using var noon = Time.SetLocal(12);
 if (noon is null) return;
 await Task.Delay(2000);

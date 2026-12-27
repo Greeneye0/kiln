@@ -33,6 +33,11 @@ public sealed record GameShadowMessage(Dictionary<string, int> Levels, long Revi
 internal static unsafe class GameShadow
 {
     private static ulong _seq;
+
+    // The changes kiln.skills' ring (its last 256) dropped before this tick read them: the first change read follows the last one
+    // read, or the ones between are gone. Null when none was lost.
+    internal static (ulong From, ulong To)? Lost(ulong lastRead, ulong firstNow) =>
+        firstNow > lastRead + 1 ? (lastRead + 1, firstNow - 1) : null;
     private static readonly Dictionary<uint, TalentHolder> Loaded = new();   // entity -> whose levels the table holds
     private static readonly Dictionary<uint, uint> SentTo = new();           // entity -> the peer that has the table's state
     private static readonly HashSet<uint> BudgetPending = new();             // entities whose shadow costs aren't checked yet
@@ -166,6 +171,9 @@ internal static unsafe class GameShadow
         var buf = ChangeBuf;
         uint n;
         fixed (SkillsNative.ShadowChange* b = buf) t->ShadowChanges(_seq, b, (uint)buf.Length, &n);
+        if (n > 0 && Lost(_seq, buf[0].Seq) is { } lost)
+            SkillsInternals.Warn($"shadow changes {lost.From}..{lost.To} were dropped by kiln.skills (it keeps its last 256) before Kiln read " +
+                                 "them, and are not applied");
         var touched = TouchedScratch;
         touched.Clear();
         for (var i = 0; i < Math.Min(n, (uint)buf.Length); ++i)

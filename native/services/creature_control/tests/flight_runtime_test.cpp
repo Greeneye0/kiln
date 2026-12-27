@@ -3940,6 +3940,9 @@ void test_running_landing() {
     h.tick();
     CHECK(h.read(a).phase == KILN_FLIGHT_GROUNDED && !flight_owns_body(3140));
     CHECK(h.invoke_store(true, 3140).velocity.x == 99);
+    // A landing at a run on a body that has landed is refused, and takes nothing off again.
+    CHECK(h.land(a, KILN_LAND_RUNNING).refusal == KILN_LANDING_NOT_FLYING);
+    CHECK(h.read(a).phase == KILN_FLIGHT_GROUNDED && !flight_owns_body(3140));
 
     // Skimming within 0.3 m without contact for 10 steps: stopped there, never higher.
     auto& skim = h.add_entity(3141);

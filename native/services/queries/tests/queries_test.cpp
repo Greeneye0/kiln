@@ -906,6 +906,23 @@ static void test_entity_dependencies() {
     CHECK(t_entities(&r, &id, 1, &out) == KILN_OK && out.ok && out.total == 0);
     position_result = KILN_OK;
     CHECK(t_entities(&r, &id, 1, &out) == KILN_OK && out.ok && out.total == 1 && id == 1);
+    // from inside a program's update (a slice may run on the tick thread) refused like every other query, before kiln.world
+    // is asked or the mod charged: other programs write the positions it would read
+    service_world.in_program = [] { return world_in_program; };
+    world_in_program = 1;
+    static unsigned positions;
+    const auto old_position = service_world.position;
+    service_world.position = [](KilnEntity, KilnVec3*) -> KilnResult { ++positions; return KILN_ERR_INTERNAL; };
+    const auto charges = gate_charges;
+    CHECK(t_entities(&r, &id, 1, &out) == KILN_ERR_WRONG_THREAD && !out.ok && std::string(out.reason.ptr, out.reason.len) == "InsideProgram");
+    CHECK(t_entities_by(7, &r, &id, 1, &out) == KILN_ERR_WRONG_THREAD && !out.ok && !positions && gate_charges == charges);
+    static unsigned hashed;
+    service_world.component_hash = [](KilnStr) -> uint32_t { ++hashed; return 1; };
+    CHECK(t_entities_with_by(7, {"Health", 6}, &r, &id, 1, &out) == KILN_ERR_WRONG_THREAD && !out.ok &&
+          std::string(out.reason.ptr, out.reason.len) == "InsideProgram" && !positions && gate_charges == charges && !hashed);
+    service_world.position = old_position;
+    world_in_program = 0;
+    CHECK(t_entities(&r, &id, 1, &out) == KILN_OK && out.ok && out.total == 1);
 }
 
 static void test_placement_origins() {
@@ -2590,9 +2607,12 @@ static void test_entities_with() {
     out.size = sizeof out;
     std::vector<KilnEntity> ids(4096);
     with_positions = 0;
-    const size_t charged = g_origins_read;
-    CHECK(kTable.entities_with_by(0, creature, &r, ids.data(), 4096, &out) == KILN_OK && out.ok && out.total == 100);
-    CHECK(with_positions == 100 && g_origins_read - charged == 100);
+    static uint32_t charged;
+    const auto old_charge = fake_gate.frame_charge;
+    fake_gate.frame_charge = [](KilnOwner, uint32_t, uint32_t n) -> KilnResult { charged = n; return KILN_OK; };
+    CHECK(kTable.entities_with_by(7, creature, &r, ids.data(), 4096, &out) == KILN_OK && out.ok && out.total == 100);
+    CHECK(with_positions == 100 && charged == 100);
+    fake_gate.frame_charge = old_charge;
     with_positions = 0;
     CHECK(kTable.entities(&r, ids.data(), 4096, &out) == KILN_OK && out.total == 10000 && with_positions == 10000);
     // A component nothing has, and arguments that are no query.

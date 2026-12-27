@@ -70,7 +70,7 @@ Config read_config() {
 }
 
 void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
-    if (ev && ev->event == KILN_WORLD_STOPPING && ev->kind == KILN_WORLD_CLIENT) {
+    if (ev && ev->kind == KILN_WORLD_CLIENT && core_client_world_ends(ev->event)) {
         build_world_ended();
         core_world_ended();
     }
