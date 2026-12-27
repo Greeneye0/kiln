@@ -4042,21 +4042,24 @@ pub fn build(input: &ReportInput) -> Report {
     if clr_failed {
         let detail = kiln_log_boot.as_ref()
             .filter(|s| !s.clr_errors.is_empty())
-            .map(|s| s.clr_errors.iter().take(3).cloned().collect::<Vec<_>>().join("; "))
+            .map(|s| s.clr_errors.iter().filter(|e| !e.starts_with("clr: OptiScaler is loaded as dbghelp.dll"))
+                .take(3).cloned().collect::<Vec<_>>().join("; "))
+            .filter(|detail| !detail.is_empty())
             .or_else(|| boot.as_ref().and_then(|b| b.clr.as_ref()).and_then(|c| c.error.clone()))
             .unwrap_or_else(|| "see [kiln] clr lines in kiln.log".into());
         let _ = writeln!(ls, "CLR host:      failed ({detail})");
         cx.find("clr-failed", Level::Problem, format!(
             "Kiln's .NET host (Kiln.Host) failed to start at the last start, so no C# mods or Kiln menus loaded ({detail})."));
     }
-    // Kiln repairs what kept .NET from starting there (core/src/clr_imports.h): a problem only while no start shows .NET up
-    if is_wine && !log_clr_ok && copies.iter().any(|c| c.eq_ignore_ascii_case("dbghelp.dll")) {
+    // Presence on disk does not establish that Wine loaded it. Only flag the matching assembly failure.
+    let dbghelp_failure = is_wine && log_clr_failed && kiln_log_boot.as_ref().is_some_and(|s|
+        s.clr_errors.iter().any(|e| e.eq_ignore_ascii_case("clr: loading Kiln.Host.Entry.Init failed (0x8007013d)")));
+    if dbghelp_failure && copies.iter().any(|c| c.eq_ignore_ascii_case("dbghelp.dll")) {
         cx.find("optiscaler-dbghelp-wine", Level::Problem,
-            "OptiScaler is installed as dbghelp.dll under Wine/Proton, which blocks Kiln's .NET host from starting (often error 0x8007013d) \
-             so C# mods and Kiln menus do not load. Rename dbghelp.dll to dxgi.dll in the game folder and change WINEDLLOVERRIDES from \
-             dbghelp=n,b to dxgi=n,b.");
+            ".NET failed to start (0x8007013d). If Wine or Proton loaded dbghelp.dll from the game folder, it may lack a function .NET needs. \
+             Please update Kiln and check the clr lines in kiln.log.");
     }
-    check_foreign_dbghelp(&mut cx, &game, &proxies, is_wine, clr_failed);
+    check_foreign_dbghelp(&mut cx, &game, &proxies, dbghelp_failure);
     let mods = crate::state::read_mods(&game).unwrap_or_else(|e| {
         cx.err("kiln/state/mods.json", e.message);
         None
@@ -6742,32 +6745,29 @@ fn check_loaders_in_folder(cx: &mut Ctx, proxies: &[crate::engines::ProxySlot], 
     }
 }
 
-/// A tool's own `dbghelp.dll` next to the game, which the game loads in place of the system's. Under Wine a file with only
-/// the game's one function in it kept .NET from starting (0x8007013d) until Kiln gave Wine's part of .NET the system's own
-/// functions: after a failed start it is the likely reason. OptiScaler under that name has a finding of its own.
-fn check_foreign_dbghelp(cx: &mut Ctx, game: &Path, proxies: &[crate::engines::ProxySlot], is_wine: bool, clr_failed: bool) {
+/// A game-folder `dbghelp.dll` may lack a function Wine needs to load a .NET assembly.
+fn check_foreign_dbghelp(cx: &mut Ctx, game: &Path, proxies: &[crate::engines::ProxySlot], dbghelp_failure: bool) {
     use crate::pe::ProxyKind;
     let Some(p) = proxies.iter().find(|p| p.name.eq_ignore_ascii_case("dbghelp.dll")
         && !matches!(p.class.kind, ProxyKind::None | ProxyKind::NotDll | ProxyKind::Kiln | ProxyKind::OptiScaler)) else { return };
     let known = crate::engines::Engine::of_proxy(p.class.kind).map(|e| e.name().to_string());
     // a known loader without a fault already has its own line (check_loaders_in_folder)
-    if known.is_some() && !(is_wine && clr_failed) {
+    if known.is_some() && !dbghelp_failure {
         return;
     }
     let who = known.unwrap_or_else(|| {
-        let bytes = std::fs::read(game.join(&p.name)).unwrap_or_default();
+        let Some(bytes) = read_plain_bounded(&game.join(&p.name), 64 << 20) else { return "version unavailable".into() };
         let mut about: Vec<String> = ["FileDescription", "CompanyName"].iter().filter_map(|k| crate::library::dll_version_text(&bytes, k)).collect();
         about.extend(crate::library::dll_file_version(&bytes).map(|v| format!("file version {v}")));
         if about.is_empty() { "another tool; the file has no name or version in it".into() } else { about.join(", ") }
     });
-    if is_wine && clr_failed {
+    if dbghelp_failure {
         cx.find("foreign-dbghelp", Level::Problem, format!(
-            "{} in the game folder is not the system's ({who}), and .NET did not start at the last start: under Wine or Proton that file is \
-             the likely reason, and no C# mod runs. Move it out of the game folder and start again, or update Kiln: newer versions start \
-             .NET beside such a file.", p.name));
+            ".NET failed to start (0x8007013d). If Wine or Proton loaded {} from the game folder ({who}), it may lack a function .NET needs. \
+             Please update Kiln and check the clr lines in kiln.log.", p.name));
     } else {
         cx.find("foreign-dbghelp", Level::Info, format!(
-            "{} in the game folder is not the system's ({who}). The game can load it in place of the system's.", p.name));
+            "The game folder contains {} ({who}). The game can load it in place of the system copy.", p.name));
     }
 }
 

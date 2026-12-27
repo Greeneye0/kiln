@@ -4706,12 +4706,15 @@ fn optiscaler_dbghelp_wine_and_vk_insert_conflict_emit_findings() {
     input.install.as_mut().unwrap().platform = Platform::Proton;
     let r = build(&input);
 
-    let dbg = finding(&r, "optiscaler-dbghelp-wine");
+    assert!(!r.findings.iter().any(|x| x.id == "optiscaler-dbghelp-wine"), "no failed assembly load");
+    let log = std::fs::read_to_string(f.game.join("kiln/logs/kiln.log")).unwrap();
+    f.w("kiln/logs/kiln.log", format!("{log}[E 11:00:00.060] [kiln] clr: loading Kiln.Host.Entry.Init failed (0x8007013d)\n"));
+    let failed = build(&input);
+    let dbg = finding(&failed, "optiscaler-dbghelp-wine");
     assert_eq!(dbg.level, Level::Problem);
-    assert!(dbg.text.contains("dbghelp.dll") && dbg.text.contains("dxgi.dll"), "{}", dbg.text);
+    assert!(dbg.text.contains("dbghelp.dll") && dbg.text.contains("update Kiln") && !dbg.text.contains("dxgi.dll"), "{}", dbg.text);
 
     // once a start shows .NET up beside it (Kiln repairs that now), it is no problem any more
-    let log = std::fs::read_to_string(f.game.join("kiln/logs/kiln.log")).unwrap();
     f.w("kiln/logs/kiln.log", format!("{log}[I 11:00:00.200] [kiln] clr: .NET up in 42 ms, Kiln.Host initialised in 15 ms\n"));
     assert!(!build(&input).findings.iter().any(|x| x.id == "optiscaler-dbghelp-wine" || x.id == "foreign-dbghelp"));
     f.w("kiln/logs/kiln.log", log);
@@ -4795,7 +4798,7 @@ fn a_tools_dbghelp_is_named_and_is_the_likely_reason_when_net_did_not_start() {
     let r = build(&input);
     let why = finding(&r, "foreign-dbghelp");
     assert_eq!(why.level, Level::Problem);
-    assert!(why.text.contains("likely reason") && why.text.contains("Move it out of the game folder") && why.text.contains("update Kiln"), "{}", why.text);
+    assert!(why.text.contains("0x8007013d") && !why.text.contains("Move") && why.text.contains("update Kiln"), "{}", why.text);
     assert_eq!(finding(&r, "clr-failed").level, Level::Problem);
     // EML's own loader has only that one function too
     f.w("dbghelp.dll", crate::pe::build_test_dll(&["MiniDumpWriteDump"], b"EML_LOG_FILE_PATH"));
@@ -4808,6 +4811,19 @@ fn a_tools_dbghelp_is_named_and_is_the_likely_reason_when_net_did_not_start() {
     let r = build(&input);
     assert_eq!(finding(&r, "foreign-dbghelp").level, Level::Info);
     assert!(finding(&r, "foreign-dbghelp").text.contains("no name or version in it"));
+}
+
+#[test]
+fn dbghelp_is_only_a_note_on_an_unrelated_clr_failure() {
+    let f = Fx::healthy("dbghelp-unrelated");
+    f.w("dbghelp.dll", crate::pe::build_test_dll(&["MiniDumpWriteDump"], b"another tool"));
+    let mut input = f.input();
+    input.install.as_mut().unwrap().platform = Platform::Proton;
+    f.w("kiln/logs/kiln.log", "[I 11:00:00.000] [kiln] Kiln 0.2.0-dev.22 starting (pid 412)\n\
+        [E 11:00:00.060] [kiln] clr: loading Kiln.Host.Entry.Init failed (0x8007007e)\n");
+    let r = build(&input);
+    assert_eq!(finding(&r, "clr-failed").level, Level::Problem);
+    assert_eq!(finding(&r, "foreign-dbghelp").level, Level::Info);
 }
 
 #[test]
