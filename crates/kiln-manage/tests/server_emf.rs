@@ -392,12 +392,17 @@ fn emf_works_through_control_port_local_kilnctl_and_docker_hosts() {
         w.write_all(br#"{"id":"tamer","name":"Tamer","version":"1.0.0","emf":14,"main":"main.lua","enabled":false}"#).unwrap();
         w.start_file("tamer/main.lua", o).unwrap();
         w.write_all(b"return {}\n").unwrap();
+        w.start_file("invalid/mod.json", o).unwrap();
+        w.write_all(br#"{"id":"INVALID","name":"Bad id","version":"1.0.0","emf":14,"main":"main.lua"}"#).unwrap();
+        w.start_file("invalid/main.lua", o).unwrap();
+        w.write_all(b"return {}\n").unwrap();
         w.finish().unwrap();
     }
 
     // local host helpers (used by both Kilnctl and Docker server-origin ops)
     let res = local::add_path(&dirs, &inst, &zip_path, Consent::default()).unwrap();
     assert_eq!(res["added"][0]["to"], "emf/mods/tamer");
+    assert_eq!(res["refused"].as_array().unwrap().len(), 1, "{res}");
     assert_eq!(std::fs::read_to_string(server.join("kiln/config/emf/tamer.ini")).unwrap(), "[tamer]\nenabled=1\n");
 
     let listed = local::list(&inst).unwrap();

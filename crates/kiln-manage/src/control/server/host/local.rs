@@ -138,9 +138,22 @@ pub fn put_back(dirs: &DataDirs, instance: &ServerInstance, name: &str) -> OpRes
 /// The upload (`path`, under the name its owner gave it) into the Library and onto the server: the launcher's add
 /// (blocking). Refused items say why.
 pub fn add_path(dirs: &DataDirs, si: &ServerInstance, path: &Path, c: Consent) -> OpResult {
-    use crate::server::add::{self, AddAction, AddOptions};
+    use crate::server::add::{self, AddAction, AddOptions, PackSkip};
     let plan = add::plan_paths(dirs, si, &[path.to_path_buf()], &mut NoProgress).map_err(op_err)?;
-    let refused: Vec<Value> = plan.items.iter().filter(|i| i.action == AddAction::Refused).map(|i| json!({"name": i.name, "why": i.reason})).collect();
+    let mut refused: Vec<Value> = plan.items.iter().filter(|i| i.action == AddAction::Refused).map(|i| json!({"name": i.name, "why": i.reason})).collect();
+    for s in &plan.skipped {
+        let name = s.path.rsplit(['/', '\\']).find(|n| !n.is_empty()).unwrap_or("upload");
+        refused.push(json!({"name": name, "why": s.reason}));
+    }
+    for s in &plan.pack_skipped {
+        let why = s.reason.as_deref().unwrap_or(match s.why {
+            PackSkip::Client => "For players only",
+            PackSkip::Off => "Switched off in this pack",
+            PackSkip::Absent => "Not included in this pack file",
+            PackSkip::Refused => "Cannot go on this server",
+        });
+        refused.push(json!({"name": format!("{} ({})", s.name, s.pack), "why": why}));
+    }
     let refs: Vec<_> = plan.items.iter().filter(|i| !matches!(i.action, AddAction::Refused | AddAction::Same)).map(|i| i.entry.clone()).collect();
     if refs.is_empty() {
         if let Some(r) = refused.first() {
