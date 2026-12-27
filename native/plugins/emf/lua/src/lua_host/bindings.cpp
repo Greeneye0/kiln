@@ -1834,9 +1834,9 @@ int l_emits(lua_State* L) {
     Script* s = script_of(L);
     luaL_checktype(L, 1, LUA_TTABLE);
     const uint8_t kind = kind_arg(L, 2, "server");
-    std::lock_guard<std::mutex> l(s->host->m);
-    // raw: luaL_len would run a __len metamethod, the mod's own code, while the host's mutex is held
-    const auto n = static_cast<lua_Integer>(lua_rawlen(L, 1));
+    // The host's mutex is held only around its own tables, never where Lua can raise an error: an xpcall handler runs
+    // before the error unwinds, and the mod's own code there can come back to this mutex.
+    const auto n = static_cast<lua_Integer>(lua_rawlen(L, 1));  // raw: no __len metamethod decides the count
     for (lua_Integer i = 1; i <= n; ++i) {
         lua_rawgeti(L, 1, i);
         const std::string given = luaL_checkstring(L, -1);
@@ -1844,14 +1844,18 @@ int l_emits(lua_State* L) {
         const reflect::Type* t = find_type(given);
         if (!t || !(t->flags & 2)) return luaL_error(L, "%s is not an engine event", given.c_str());
         const std::string name = t->short_name;  // the core knows events by short name
-        if (s->host->load_done && !s->host->emits[kind].count(name)) {
+        bool late = false;
+        {
+            std::lock_guard<std::mutex> l(s->host->m);
+            late = s->host->load_done && !s->host->emits[kind].count(name);
+            if (!late) s->host->emits[kind].insert(name);
+        }
+        if (late) {
             s->host->api->log(s->id.c_str(), "emits(%s) is new since the game started: restart the game to send it",
                               name.c_str());
             if (s->host->api->notify)
                 s->host->api->notify("Lua mod %s: restart the game to send %s", s->id.c_str(), name.c_str());
-            continue;
         }
-        s->host->emits[kind].insert(name);
     }
     return 0;
 }
@@ -1884,18 +1888,24 @@ int l_emit(lua_State* L) {
     const char* given = luaL_checkstring(L, 2);
     const reflect::Type* t = find_type(given);
     const std::string name = t ? t->short_name : given;  // as emits stored it
+    bool declared = false;
     {
         std::lock_guard<std::mutex> l(s->host->m);
-        if (!s->host->emits[kind].count(name))
-            return luaL_error(L, "%s is not in emf.emits (call emf.emits({'%s'}) at the start of main.lua)", name.c_str(),
-                              name.c_str());
+        declared = s->host->emits[kind].count(name) != 0;
     }
+    if (!declared)  // raised without the mutex, as in l_emits
+        return luaL_error(L, "%s is not in emf.emits (call emf.emits({'%s'}) at the start of main.lua)", name.c_str(),
+                          name.c_str());
     QueuedEvent e;
     e.name = name;
     if (lua_istable(L, 3)) flatten(L, 3, "", e.values, 0);
-    std::lock_guard<std::mutex> l(s->host->m);
-    if (s->host->outbox.size() >= 256) return luaL_error(L, "too many events waiting (more than 256)");
-    s->host->outbox.emplace_back(kind, std::move(e));
+    bool full = false;
+    {
+        std::lock_guard<std::mutex> l(s->host->m);
+        full = s->host->outbox.size() >= 256;
+        if (!full) s->host->outbox.emplace_back(kind, std::move(e));
+    }
+    if (full) return luaL_error(L, "too many events waiting (more than 256)");
     return 0;
 }
 
