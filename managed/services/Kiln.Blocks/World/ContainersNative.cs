@@ -41,11 +41,28 @@ internal interface IContainerStock
     int SetRemote(PlacedStockLists lists);
 }
 
-internal sealed unsafe class ContainersNative : IContainerFilters, IContainerStock
+internal sealed unsafe class ContainersNative : IContainerFilters, IContainerStock, IContainerUpgrades
 {
     internal const string Service = "kiln.internal.containers";
     internal const int Ok = 0;
     private const uint Unavailable = 2;  // KILN_CONTAINERS_UNAVAILABLE
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Offer  // KilnContainerOffer
+    {
+        public Guid Recipe, Target;
+        public uint RecipeId;
+        public static Offer Of(UpgradeOffer o) => new() { Recipe = o.Recipe, Target = o.Template, RecipeId = o.RecipeId };
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Upgraded  // KilnContainerUpgrade
+    {
+        public uint Container, Player, What, Why;
+        public double X, Y, Z;
+        public Guid Target;
+        public ulong Step;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Table
@@ -63,6 +80,10 @@ internal sealed unsafe class ContainersNative : IContainerFilters, IContainerSto
         public delegate* unmanaged[Cdecl]<uint*, uint, uint*, uint*, uint, uint*, int> StockLists;
         public delegate* unmanaged[Cdecl]<uint*, uint, uint*, uint, int> SetRemoteStock;
         public delegate* unmanaged[Cdecl]<byte*, uint, uint*, uint> StockStatus;
+        public delegate* unmanaged[Cdecl]<byte*, Offer*, Offer*, int> SetUpgrade;
+        public delegate* unmanaged[Cdecl]<byte*, int> DropUpgrade;
+        public delegate* unmanaged[Cdecl]<Upgraded*, uint, uint> TakeUpgrades;
+        public delegate* unmanaged[Cdecl]<byte*, uint, uint> UpgradeStatus;
     }
 
     private static Table* T
@@ -167,5 +188,39 @@ internal sealed unsafe class ContainersNative : IContainerFilters, IContainerSto
         fixed (uint* pa = lists.Add)
         fixed (uint* pr = lists.Remove)
             return T is var t && t != null ? t->SetRemoteStock(pa, (uint)lists.Add.Length, pr, (uint)lists.Remove.Length) : NotHere;
+    }
+
+    // ---- upgrades ----
+
+    public int SetOffers(Guid template, UpgradeOffer? bigger, UpgradeOffer? stock)
+    {
+        var t = T;
+        if (t == null) return NotHere;
+        var (one, two) = (bigger is null ? default : Offer.Of(bigger), stock is null ? default : Offer.Of(stock));
+        return t->SetUpgrade((byte*)&template, bigger is null ? null : &one, stock is null ? null : &two);
+    }
+
+    public int DropOffers(Guid template) => T is var t && t != null ? t->DropUpgrade((byte*)&template) : NotHere;
+
+    public UpgradeRow[] TakeUpgrades()
+    {
+        var t = T;
+        if (t == null) return [];
+        var rows = stackalloc Upgraded[16];
+        var made = new UpgradeRow[(int)Math.Min(t->TakeUpgrades(rows, 16), 16)];
+        for (var i = 0; i < made.Length; i++)
+        {
+            ref var r = ref rows[i];
+            made[i] = new(new EntityId(r.Container), new EntityId(r.Player), (UpgradeWhat)r.What, (UpgradeWhy)r.Why, new WorldPosition(r.X, r.Y, r.Z), r.Target);
+        }
+        return made;
+    }
+
+    public string? UpgradesOff()
+    {
+        var t = T;
+        if (t == null) return "this kiln-items has no container upgrades (an older one, or not loaded)";
+        var why = stackalloc byte[256];
+        return t->UpgradeStatus(why, 256) == 0 ? Text(why) : null;
     }
 }

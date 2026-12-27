@@ -11,7 +11,7 @@ namespace Kiln;
 public sealed class ContainerRulesCollection;
 
 [Collection("container rules")]
-public sealed class ContainerRulesTests : IDisposable
+public sealed partial class ContainerRulesTests : IDisposable
 {
     private static readonly Guid Box = Guid.Parse("11111111-0000-4000-8000-000000000001"), Cabinet = Guid.Parse("11111111-0000-4000-8000-000000000002");
     private static readonly EntityId A = new(100), B = new(101), Table = new(102), Player = new(3);
@@ -48,6 +48,8 @@ public sealed class ContainerRulesTests : IDisposable
             return NotReady ? new([], ["preparing"], false)
                 : Items.TryGetValue(selector, out var items) ? new(items, [], true) : new([], [$"{selector}: no item here has that"], true);
         }
+        public readonly List<(Guid Template, WorldPosition At)> Coming = [];
+        public void WillStand(Guid template, WorldPosition at) => Coming.Add((template, at));
         public void Tell(EntityId player, Func<string?, string> text) => Told.Add((player, text("de-de")));
         public void Post(KilnEvent e) => Posted.Add(e);
         public void Log(LogLevel level, string text) => Lines.Add(text);
@@ -119,6 +121,7 @@ public sealed class ContainerRulesTests : IDisposable
     private readonly Native _native;
     private readonly Shelf _stock = new();
     private readonly Store _store = new();
+    private readonly Workshop _upgrades = new();
     private readonly ServiceEntityData.IStore? _before = ServiceEntityData.Store;
     private ulong _step;
 
@@ -126,7 +129,8 @@ public sealed class ContainerRulesTests : IDisposable
     {
         _native = new(_game);
         ServiceEntityData.Store = _store;
-        ContainerRules.ResetForTests(_game, _native, _stock);
+        ContainerRules.ResetForTests(_game, _native, _stock, _upgrades);
+        Compiler.TemplateSays = _ => default;
         _game.Chests[A.Value] = (Box, 77, new(1, 2, 3));
         _game.Chests[B.Value] = (Box, 77, new(5, 2, 3));
     }
@@ -134,6 +138,7 @@ public sealed class ContainerRulesTests : IDisposable
     public void Dispose()
     {
         ContainerRules.ResetForTests();
+        Compiler.TemplateSays = Compiler.ReadTemplate;
         ServiceEntityData.Store = _before;
     }
 
@@ -149,7 +154,7 @@ public sealed class ContainerRulesTests : IDisposable
         _native.Kinds.Clear();
         _native.Placed.Clear();
         _stock.Set.Clear();
-        ContainerRules.ResetForTests(_game, _native, _stock);
+        ContainerRules.ResetForTests(_game, _native, _stock, _upgrades);
         ContainerRules.Boot();
     }
 
@@ -177,7 +182,7 @@ public sealed class ContainerRulesTests : IDisposable
         Run();
         Assert.Equal([Iron], _native.Kinds[Box]);
         Assert.Empty(_native.Placed);
-        Assert.Equal(new ContainerSettings(A, "a:iron", false, null, null), ContainerRules.Of(A));
+        Assert.Equal(new ContainerSettings(A, "a:iron", false, null, null, null, null), ContainerRules.Of(A));
         Assert.True(ContainerRules.Accepts(A, new(Iron)));
         Assert.False(ContainerRules.Accepts(A, new(Wood)));
         ContainerRules.Forget("m");
@@ -206,8 +211,8 @@ public sealed class ContainerRulesTests : IDisposable
         Run();
         Assert.Equal([Wood], _native.Placed[A.Value]);
         Assert.False(_native.Placed.ContainsKey(B.Value));
-        Assert.Equal(new ContainerSettings(A, "a:wood", true, null, null), ContainerRules.Of(A));
-        Assert.Equal(new ContainerSettings(B, "a:iron", false, null, null), ContainerRules.Of(B));
+        Assert.Equal(new ContainerSettings(A, "a:wood", true, null, null, null, null), ContainerRules.Of(A));
+        Assert.Equal(new ContainerSettings(B, "a:iron", false, null, null, null, null), ContainerRules.Of(B));
         Assert.True(Set(A, ItemSelector.All).Done);  // everything, though its block takes less
         Run();
         Assert.True(ContainerRules.Accepts(A, new(Iron)) && ContainerRules.Accepts(A, new(Wood)));
@@ -244,7 +249,7 @@ public sealed class ContainerRulesTests : IDisposable
         Assert.False(ContainerRules.SetAccepts(Table, "a:iron", "m", keep: false).Kept);
         Run();
         Assert.Equal([Iron], _native.Placed[Table.Value]);
-        Assert.Equal(new ContainerSettings(Table, "a:iron", false, null, null), ContainerRules.Of(Table));
+        Assert.Equal(new ContainerSettings(Table, "a:iron", false, null, null, null, null), ContainerRules.Of(Table));
         Assert.Empty(_store.Records);
         Set(Table, "a:wood", "other");
         ContainerRules.SetAccepts(Table, "a:iron", "m", keep: false);  // said again at a start, later than the mod's call
@@ -394,8 +399,8 @@ public sealed class ContainerRulesTests : IDisposable
         Run();
         Assert.Equal((true, (bool?)null), _stock.Set[A.Value]);
         Assert.False(_stock.Set.ContainsKey(B.Value));
-        Assert.Equal(new ContainerSettings(A, null, false, true, null), ContainerRules.Of(A));
-        Assert.Equal(new ContainerSettings(B, null, false, null, null), ContainerRules.Of(B));
+        Assert.Equal(new ContainerSettings(A, null, false, true, null, null, null), ContainerRules.Of(A));
+        Assert.Equal(new ContainerSettings(B, null, false, null, null, null, null), ContainerRules.Of(B));
         var calls = _stock.Calls;
         Run();
         Assert.Equal(calls, _stock.Calls);  // told once, not every second
@@ -422,7 +427,7 @@ public sealed class ContainerRulesTests : IDisposable
         Run();
         Assert.Empty(_stock.Set);  // a plain container
         Assert.Null(ContainerRules.Deposit(A));
-        Assert.Equal(new ContainerSettings(A, null, false, null, null), ContainerRules.Of(A));
+        Assert.Equal(new ContainerSettings(A, null, false, null, null, null, null), ContainerRules.Of(A));
         _game.Mods.Add("m");
         Run();
         Assert.Equal((true, true), _stock.Set[A.Value]);

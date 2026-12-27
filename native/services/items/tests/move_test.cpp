@@ -61,6 +61,12 @@ KilnResult basestock_set_placed(uint32_t, int32_t, int32_t) { return KILN_ERR_UN
 KilnResult basestock_placed_lists(uint32_t*, uint32_t, uint32_t*, uint32_t*, uint32_t, uint32_t*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult basestock_set_remote_placed(const uint32_t*, uint32_t, const uint32_t*, uint32_t) { return KILN_ERR_UNAVAILABLE; }
 uint32_t basestock_placed_status(char*, uint32_t, uint32_t*) { return 0; }
+namespace upgrades {  // what containers can be upgraded to: container_upgrade_test.cpp
+KilnResult set(const uint8_t*, const KilnContainerOffer*, const KilnContainerOffer*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult drop(const uint8_t*) { return KILN_ERR_UNAVAILABLE; }
+uint32_t take(KilnContainerUpgrade*, uint32_t) { return 0; }
+uint32_t status(char*, uint32_t) { return 0; }
+}  // namespace upgrades
 uintptr_t items_server_world() { return reinterpret_cast<uintptr_t>(g_test_storage()) - static_cast<uintptr_t>(E.world_storage); }
 void items_log(int level, const char* fmt, ...) {
     char b[512];

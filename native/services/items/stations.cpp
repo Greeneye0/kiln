@@ -7996,6 +7996,16 @@ bool deposit_accepts(KilnEntity player, KilnEntity chest) {
     return takes_deposits(d, own);
 }
 
+bool stations_place(KilnEntity e, KilnVec3* at, int32_t* base) {
+    *base = -1;
+    uint8_t tr[kw::kTransformMinSize];
+    if (!G.read || !comp_read(items_server_world(), H_TRANSFORM, e, sizeof tr, tr) || !kw::transform_position(tr, sizeof tr, at)) return false;
+    bool known = false;
+    const int32_t index = base_index_at(g_srv_bases.load(std::memory_order_acquire), *at, &known);
+    if (known) *base = index >= 0 ? 1 : 0;
+    return true;
+}
+
 bool deposit_base(KilnEntity player, KilnEntity station, int32_t* index, uint32_t* session, std::vector<KilnEntity>* chests) {
     RawBases rb{};
     rb.sys = g_srv_bases.load(std::memory_order_acquire);

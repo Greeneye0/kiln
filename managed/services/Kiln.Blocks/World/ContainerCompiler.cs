@@ -7,7 +7,7 @@ namespace Kiln;
 
 internal static partial class Compiler
 {
-    /// <summary>After DefineFurnitureBlock made the container (<paramref name="made"/>, passed on): what players may put in.</summary>
+    /// <summary>After DefineFurnitureBlock made the container (<paramref name="made"/>, passed on): what players may put in, and what it can be upgraded to.</summary>
     private static BlockHandle? DefineContainerRules<T>(BlockContext ctx, Lowered low, string name, T block, BlockHandle? made) where T : class, IBlock
     {
         if (block is not ContainerBlock c || made is null) return made;
@@ -15,6 +15,7 @@ internal static partial class Compiler
         var (mod, shown, accepts) = (ctx.Mod.Id, ctx.Block, c.Accepts);
         if (accepts is not null && low.Json["furniture"] is JsonObject kind) kind["accepts"] = JsonNode.Parse(accepts.ToJson());
         low.AfterCommit(() => ContainerRules.SetKind(mod, template, shown, accepts));
+        LowerUpgrades(ctx, low, name, c, template);
         return made;
     }
 }

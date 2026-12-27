@@ -23,6 +23,7 @@
 #include <string>
 
 #include "basestock.h"
+#include "container_upgrade.h"
 #include "containers_internal.h"
 #include "entity_template.h"
 #include "game_functions/items.g.h"
@@ -297,10 +298,18 @@ KilnResult KILN_CALL t_set_remote_stock(const uint32_t* add, uint32_t add_n, con
 }
 uint32_t KILN_CALL t_stock_status(char* why, uint32_t cap, uint32_t* deposits) { return basestock_placed_status(why, cap, deposits); }
 
+KilnResult KILN_CALL t_set_upgrade(const uint8_t* guid, const KilnContainerOffer* bigger, const KilnContainerOffer* stock) {
+    return upgrades::set(guid, bigger, stock);
+}
+KilnResult KILN_CALL t_drop_upgrade(const uint8_t* guid) { return upgrades::drop(guid); }
+uint32_t KILN_CALL t_take_upgrades(KilnContainerUpgrade* out, uint32_t cap) { return upgrades::take(out, cap); }
+uint32_t KILN_CALL t_upgrade_status(char* why, uint32_t cap) { return upgrades::status(why, cap); }
+
 const KilnContainersInternalApi kContainersTable = {
     {sizeof(KilnContainersInternalApi), KILN_CONTAINERS_INTERNAL_VERSION},
     &t_set_kind, &t_drop_kind, &t_set_placed, &t_drop_placed, &t_accepts, &t_take, &t_clear, &t_status,
-    &t_set_stock, &t_stock_lists, &t_set_remote_stock, &t_stock_status};
+    &t_set_stock, &t_stock_lists, &t_set_remote_stock, &t_stock_status,
+    &t_set_upgrade, &t_drop_upgrade, &t_take_upgrades, &t_upgrade_status};
 
 }  // namespace
 
@@ -317,6 +326,9 @@ bool refuses(const Access& a, uint32_t container, uint32_t item) {
     const Filter* f = filter_of(*table, a, container);
     return f && !f->takes(item);
 }
+
+bool template_of(uintptr_t storage, uint32_t entity, Guid16* out) { return template_guarded(storage, entity, out) != 0; }
+bool templates_known() { return g_layout.sane(); }
 
 uint32_t acting_player(const void* tx) {
     __try {

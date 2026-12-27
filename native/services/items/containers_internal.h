@@ -11,7 +11,8 @@
  * Nothing in the game is hooked before the first filter.
  *
  * The same table takes the crafting stock and the area deposit of one placed container (Containers.SetCraftingStock,
- * Containers.SetAreaDeposit); basestock.cpp applies them.
+ * Containers.SetAreaDeposit); basestock.cpp applies them. And what a kind of container can be upgraded to in the game's storage
+ * window (ContainerBlock.Upgrade, ContainerBlock.StockUpgrade); container_upgrade.cpp answers the window and the request.
  */
 #pragma once
 #include <cstddef>
@@ -37,6 +38,34 @@ typedef struct KilnContainerRefusal {
     uint32_t kinds;     /* how many different items were refused */
     uint64_t step;      /* the server step */
 } KilnContainerRefusal;
+
+/* One upgrade of a container: what is paid and what it becomes. recipe_id 0: not offered. */
+typedef struct KilnContainerOffer {
+    uint8_t recipe[16]; /* the recipe's GUID (the game's order) */
+    uint8_t target[16]; /* the template it becomes; for the crafting stock upgrade its own */
+    uint32_t recipe_id; /* the recipe's id, as the player's request names it */
+} KilnContainerOffer;
+
+/* KilnContainerUpgrade.what */
+#define KILN_UPGRADE_BIGGER 0u  /* paid: the game puts the target template at `at` now and moves everything over */
+#define KILN_UPGRADE_STOCK 1u   /* paid: this container is crafting stock now (its deposit setting stays) */
+#define KILN_UPGRADE_REFUSED 2u /* not paid, nothing changed: `why` says why */
+/* KilnContainerUpgrade.why */
+#define KILN_UPGRADE_NOT_OFFERED 1u   /* the request names an upgrade this container does not have */
+#define KILN_UPGRADE_NO_BASE 2u       /* crafting stock needs a base */
+#define KILN_UPGRADE_ALREADY_STOCK 3u /* it is crafting stock already */
+#define KILN_UPGRADE_STOCK_OFF 4u     /* no container can be made crafting stock here (stock_status) */
+#define KILN_UPGRADE_OWN_PAGE 5u      /* its items lie in the container itself and would go with it */
+
+typedef struct KilnContainerUpgrade {
+    uint32_t container; /* the container that was upgraded (its entity; a bigger one gets a new entity) */
+    uint32_t player;    /* who pressed the button (entity), 0 when the game names none */
+    uint32_t what;      /* KILN_UPGRADE_* */
+    uint32_t why;       /* KILN_UPGRADE_*, 0 unless refused */
+    double at[3];       /* where it stands */
+    uint8_t target[16]; /* KILN_UPGRADE_BIGGER: the template that takes its place */
+    uint64_t step;      /* the server step */
+} KilnContainerUpgrade;
 
 typedef struct KilnContainersInternalApi {
     KilnServiceHeader header; /* { sizeof(KilnContainersInternalApi), KILN_CONTAINERS_INTERNAL_VERSION } */
@@ -70,6 +99,16 @@ typedef struct KilnContainersInternalApi {
     KilnResult(KILN_CALL* set_remote_stock)(const uint32_t* add, uint32_t add_n, const uint32_t* remove, uint32_t remove_n);
     /* Any thread: KILN_BASESTOCK_* (basestock_internal.h) and why; *deposits 1 where area deposits can be set too. */
     uint32_t(KILN_CALL* stock_status)(char* why, uint32_t capacity, uint32_t* deposits);
+    /* Any thread: what containers of this template can be upgraded to; a null offer: that button is not there. Both null: it
+     * has no upgrade at all, also when its template says one. Set on both sides: the server checks each request against it, a
+     * player's game shows it. KILN_ERR_UNAVAILABLE: upgrade_status says why, nothing kept. */
+    KilnResult(KILN_CALL* set_upgrade)(const uint8_t* guid, const KilnContainerOffer* bigger, const KilnContainerOffer* stock);
+    /* Any thread: the template's upgrades are the game's own again. KILN_ERR_NOT_FOUND: there was nothing. */
+    KilnResult(KILN_CALL* drop_upgrade)(const uint8_t* guid);
+    /* Tick thread: takes up to `capacity` waiting rows, oldest first; returns how many. */
+    uint32_t(KILN_CALL* take_upgrades)(KilnContainerUpgrade* out, uint32_t capacity);
+    /* Any thread: 1 when upgrades work here, else 0 and why. */
+    uint32_t(KILN_CALL* upgrade_status)(char* why, uint32_t capacity);
 } KilnContainersInternalApi;
 
 } /* extern "C" */

@@ -35,6 +35,8 @@ bool stations_base_stock(std::vector<KilnEntity>* out);
 // The entity carries keen::ecs::FactoryStation (a production station as kiln.stations reads it).
 bool stations_is_factory(KilnEntity e);
 KilnResult KILN_CALL check_chest(KilnEntity player, KilnEntity chest, uint32_t permissions, uint32_t check_locks, uint32_t* answer);
+// Where a placed thing of the server's world stands and whether a base covers it: *base 1 yes, 0 no, -1 not known now.
+bool stations_place(KilnEntity e, KilnVec3* at, int32_t* base);
 // Check the player's current login, rights and base on the tick thread and again on the station worker.
 bool deposit_base(KilnEntity player, KilnEntity station, int32_t* index, uint32_t* session, std::vector<KilnEntity>* chests);
 bool deposit_access(KilnEntity player, uint32_t session);

@@ -159,6 +159,12 @@ internal static class ContainerRuntime
     internal static string Spot(Guid template, WorldPosition at) =>
         $"{template:N}/{(long)Math.Round(at.X * 16)}/{(long)Math.Round(at.Y * 16)}/{(long)Math.Round(at.Z * 16)}";
 
+    /// <summary>A container of this template that comes to stand here brings its items with it (an upgrade): it gets no first fill.</summary>
+    internal static void MarkFilled(Guid template, WorldPosition at)
+    {
+        if (Book(out var book)) book.Filled.TryAdd(Spot(template, at), 0);
+    }
+
     private static void OnTick(ulong step)
     {
         if (!ServerSide || !Spawn.Available || !Spawn.WorldRunning)

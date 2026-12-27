@@ -30,6 +30,14 @@ KilnResult basestock_set_remote(const uint8_t* add, uint32_t add_n, const uint8_
 // KILN_ERR_BUFFER_TOO_SMALL: 4096 containers have one. They go when the server's world closes. Any thread.
 KilnResult basestock_set_placed(uint32_t entity, int32_t stock, int32_t deposit);
 int32_t basestock_placed_deposit(uint32_t entity);
+// Its crafting stock value alone, its deposit value stays; *before (may be null): what it was.
+KilnResult basestock_set_placed_stock(uint32_t entity, int32_t stock, int32_t* before);
+// Whether this container (its entity, its template's 16 GUID bytes) is crafting stock by a value of its own or its template's
+// live one; false where neither has one. A joined player's game answers from the server's lists.
+bool basestock_is_stock(uint32_t entity, const uint8_t* guid);
+// Whether a container can be made crafting stock now. prepare() puts the hooks in first, so the answer holds.
+bool basestock_can_add();
+bool basestock_prepare();
 // The server's placed containers made crafting stock and taken out, for its Kiln clients, and a joined client's copy.
 KilnResult basestock_placed_lists(uint32_t* add, uint32_t add_cap, uint32_t* add_n, uint32_t* remove, uint32_t remove_cap, uint32_t* remove_n);
 KilnResult basestock_set_remote_placed(const uint32_t* add, uint32_t add_n, const uint32_t* remove, uint32_t remove_n);

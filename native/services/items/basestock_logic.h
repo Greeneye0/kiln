@@ -88,6 +88,10 @@ public:
     }
     uint64_t version() const { return version_; }
     size_t size() const { return m_.size(); }
+    int32_t value(const Guid& g) const {
+        const auto it = m_.find(g);
+        return it == m_.end() ? -1 : it->second;
+    }
     std::vector<std::pair<Guid, int8_t>> list() const { return {m_.begin(), m_.end()}; }  // sorted by the GUID's bytes
 
 private:
@@ -125,6 +129,10 @@ public:
         if (m_.empty()) return;
         m_.clear();
         ++version_;
+    }
+    int32_t stock(uint32_t entity) const {
+        const auto it = m_.find(entity);
+        return it == m_.end() ? -1 : it->second.stock;
     }
     int32_t deposit(uint32_t entity) const {
         const auto it = m_.find(entity);

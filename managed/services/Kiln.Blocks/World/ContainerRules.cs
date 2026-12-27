@@ -46,6 +46,8 @@ internal interface IContainerWorld
     /// <summary>Changes when the game's item list does.</summary>
     object? ItemList { get; }
     Task<ItemSelectorItems> Resolve(ItemSelector selector);
+    /// <summary>A container of this template takes another's place here: it comes with that one's items, not with a first fill.</summary>
+    void WillStand(Guid template, WorldPosition at);
     void Tell(EntityId player, Func<string?, string> text);
     void Post(KilnEvent e);
     void Log(LogLevel level, string text);
@@ -114,7 +116,7 @@ internal static class ContainerRules
         });
     }
 
-    private static void EnsureTick()
+    internal static void EnsureTick()
     {
         lock (Gate) _tick ??= BlocksBridge.AddTick("kiln blocks container rules", OnTick);
     }
@@ -202,6 +204,24 @@ internal static class ContainerRules
         return keep && Save(entity, rules);
     }
 
+    /// <summary>What is set on this one container, for the container that takes its place.</summary>
+    internal static List<Rule> RulesOf(EntityId entity) => Placed.TryGetValue(entity.Value, out var rules) ? [.. rules] : [];
+
+    /// <summary>The container that took <paramref name="old"/>'s place gets what was set on it. False: some of it is not kept with the world.</summary>
+    internal static bool TakeOver(EntityId old, EntityId now, List<Rule> rules)
+    {
+        Placed.Remove(old.Value);
+        // what the new one was given in the moment since it stands counts before the old one's
+        var have = RulesOf(now);
+        have.AddRange(rules.Where(r => !have.Exists(h => h.Mod == r.Mod && h.Keep == r.Keep)));
+        Placed[now.Value] = have;
+        _dirty = true;
+        return !have.Exists(r => r.Keep) || Save(now, have);
+    }
+
+    /// <summary>Its own crafting stock setting; null: as its kind.</summary>
+    internal static bool? OwnStock(EntityId entity) => Pick(entity.Value, r => r.Stock)?.Value.Is;
+
     /// <summary>Of a placed container's settings of one kind the one that counts now; null: its kind's does.</summary>
     private static (Value<T> Value, bool Own)? Pick<T>(uint entity, Func<Rule, Value<T>?> of)
     {
@@ -226,7 +246,8 @@ internal static class ContainerRules
     {
         if (!World.Running || World.NoContainer(entity) is not null) return null;
         var (accepts, own) = Now(entity.Value);
-        return new(entity, accepts, own, Pick(entity.Value, r => r.Stock)?.Value.Is, Pick(entity.Value, r => r.Deposit)?.Value.Is);
+        var (bigger, stock) = ContainerUpgrades.Offers(entity);
+        return new(entity, accepts, own, OwnStock(entity), Pick(entity.Value, r => r.Deposit)?.Value.Is, bigger, stock);
     }
 
     internal static bool Accepts(EntityId entity, ItemId item)
@@ -322,6 +343,7 @@ internal static class ContainerRules
         Placed.Clear();
         PlacedSet.Clear();  // kiln-items drops them with the world
         StockSet.Clear();
+        ContainerUpgrades.Close();
         _adoptLooks = 0;
         _dirty = true;
     }
@@ -335,6 +357,7 @@ internal static class ContainerRules
             return;
         }
         _running = true;
+        ContainerUpgrades.Step();  // before what no longer stands is let go: an upgraded container's settings move on
         if (step % CheckEvery == 13)
         {
             if (_adoptLooks < AdoptLooks)
@@ -480,8 +503,9 @@ internal static class ContainerRules
     }
 
     /// <summary>Tests: everything back to the start, over a world of the test's.</summary>
-    internal static void ResetForTests(IContainerWorld? world = null, IContainerFilters? filters = null, IContainerStock? stock = null)
+    internal static void ResetForTests(IContainerWorld? world = null, IContainerFilters? filters = null, IContainerStock? stock = null, IContainerUpgrades? upgrades = null)
     {
+        ContainerUpgrades.ResetForTests(upgrades);
         lock (Gate)
         {
             Kinds.Clear();
@@ -629,6 +653,8 @@ internal sealed class ContainerGame : IContainerWorld
     }
 
     public Task<ItemSelectorItems> Resolve(ItemSelector selector) => ModAttribution.WithoutModFlow(() => Task.Run(() => ItemSelectors.Resolve(selector)));
+
+    public void WillStand(Guid template, WorldPosition at) => ContainerRuntime.MarkFilled(template, at);
 
     public void Tell(EntityId player, Func<string?, string> text)
     {

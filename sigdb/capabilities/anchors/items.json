@@ -336,6 +336,15 @@
     "native/services/items/client_stations_logic.h#layout_ok": [
       "return l.size >= 0x40"
     ],
+    "native/services/items/container_upgrade.cpp#offered": [
+      "void* offered(void* record"
+    ],
+    "native/services/items/container_upgrade.cpp#on_paid": [
+      "void on_paid(Paid::ModifyEvent"
+    ],
+    "native/services/items/container_upgrade.cpp#on_request": [
+      "void on_request(Actions"
+    ],
     "native/services/items/costs.cpp#publish": [
       "void publish(const KilnApi"
     ],

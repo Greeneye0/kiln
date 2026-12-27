@@ -971,6 +971,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `render.primaryFrame` | Primary Frame | client | render | internal | taps only | `-` | `render/PrimaryFrame` | - |
 | `world.recordTemplatePart` | Read a Record's Template Part | both | any | internal | taps only | `-` | `world/RecordTemplatePart` | - |
 | `world.recordPart` | Read a Record's Part | both | any | internal | taps only | `-` | `world/RecordPart` | - |
+| `gameplay.inventoryActions` | Gameplay: Inventory Actions | both | jobWorker | internal | taps only | `-` | `gameplay/InventoryActions` | upgradeStorage, upgradePaid |
 
 ## Signatures and taps
 
@@ -2203,6 +2204,10 @@ Client player_ui ECS update pass; hosts 4 mid-function taps across HUD updates, 
 | `heldItemCapture` | `ui/HeldItemCapture` | observe | no | `ui.values.held` | playData:opaquePtr (rsi), networkFuel:constOpaquePtr (rbx), stackPtr:opaquePtr (rsp) | - |
 | `playerNearDistance` | `rules/client.PlayerNearDistance` | modify | no | `rules.player_near` | - | nearDistSq:f32 (xmm0) |
 | `playerNearDistanceExtra` | `rules/client.PlayerNearDistanceExtra` | modify | no | `rules.player_near_extra` | - | nearDistSq:f32 (xmm0) |
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `ui.playerUiUpdate#storageUpgrade` | UI: Player: Storage Upgrade Read | `world.recordTemplatePart` | client | `ui/PlayerUiUpdate.StorageUpgradeCall` | Reads what the opened container can become (UpgradeStorage, 0x40 bytes: two offers of a recipe and a target template). Null: the window shows no upgrade button. |
 
 ### `ui.gemForgeGrid`
 
@@ -11640,4 +11645,19 @@ Finds one part of an entity from the entity's storage record, through a program'
 - Stability: internal; capability: `-`
 - Parameters: resultOut: sretPtr (rcx), record: opaquePtr (rdx), accessor: opaquePtr (r8)
 - Returns: `opaquePtr`
+
+### `gameplay.inventoryActions`
+
+Scope anchor for the mid-function taps in gameplay/InventoryActions, the game's handling of the players' inventory requests (sigdbScopeOnly).
+
+- Stable id: `0x0036050f`
+- Symbol: `gameplay/InventoryActions` (both, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `upgradeStorage` | `items/UpgradeStorage` | modify | yes | `items.container_upgrade` | frameBase:opaquePtr (rbp), action:constOpaquePtr (rdi), programCtx:constOpaquePtr (r13), mayEdit:u8 (bl) | mayEdit:u8 (bl) |
+| `upgradePaid` | `items/UpgradePaid` | modify (mutates memory) | yes | `items.container_upgrade` | frameBase:opaquePtr (rbp), paid:u8 (dil) | paid:u8 (dil) |
 

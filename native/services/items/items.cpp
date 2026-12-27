@@ -97,6 +97,7 @@ struct QueueIdleFlags {
 #include "client_places.h"
 #include "client_items.h"
 #include "basestock.h"
+#include "container_upgrade.h"
 #include "containers.h"
 #include "dyes.h"
 #include "history.h"
@@ -1318,6 +1319,7 @@ void drop_world(const char* why) {
     equip_world_closed();     // v5: waiting equips end as dropped
     gems_world_closed();      // gem wave G3: waiting forge actions end as dropped
     stations_world_closed();  // kiln.stations: waiting station actions end as dropped, watches restart
+    upgrades::world_closed();
     containers::world_closed();  // placed containers' item filters named entities of the world that went
     basestock_server_closed();  // the crafting-stock overlay's entries named this world's templates and entities
     gear_world_closed();      // v8: waiting gear writes end as dropped
@@ -1369,6 +1371,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     storage_pre(tick->step);
     xfer_set_step(tick->step);
     containers::set_step(tick->step);
+    upgrades::set_step(tick->step);
     received_set_step(tick->step);
     {
         const uint64_t epoch = instances_epoch();
@@ -2761,6 +2764,7 @@ void resolve() {
     stations_resolve();  // kiln.stations: bases, stations, the game's fill (after the transaction symbols)
     containers::resolve();  // 1.0: containers that take only some items (after the transfer symbols; nothing hooked yet)
     basestock_resolve();  // 0.2.0-dev.32.3: the live crafting-stock overlay (kiln.internal.basestock)
+    upgrades::resolve();  // 1.0: what containers can be upgraded to (nothing hooked yet)
     client_stations_resolve();  // kiln.stations.client (0.2.0-dev.31.13): the client world's station cache
     client_items_resolve();     // kiln.items.client (0.2.0-dev.32.13): client-world reads, the local player's moves
     dyes_resolve();      // registered sources in the tinting screen and Tint's own transaction

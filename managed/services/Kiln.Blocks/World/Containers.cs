@@ -10,12 +10,16 @@ namespace Kiln;
 /// <param name="OwnAccepts">True: this one container was given <paramref name="Accepts"/>. False: its block has it, or nothing has.</param>
 /// <param name="CraftingStock">This one container's own crafting stock setting; null: it is what its kind is. What its base counts now is <see cref="Bases.Storage"/>.</param>
 /// <param name="AreaDeposit">This one container's own area deposit setting; null: as its kind. Which containers of a base take deposits now is <see cref="Bases.Storage"/> with <c>deposit</c>.</param>
-public sealed record ContainerSettings(EntityId Container, ItemSelector? Accepts, bool OwnAccepts, bool? CraftingStock, bool? AreaDeposit)
+/// <param name="Upgrade">The other container its storage window offers to make of it now (<see cref="ContainerBlock.Upgrade"/>), with the cost; null: none.</param>
+/// <param name="StockUpgrade">What its storage window asks for making it crafting stock now (<see cref="ContainerBlock.StockUpgrade"/>); null: not offered, also once it is.</param>
+public sealed record ContainerSettings(EntityId Container, ItemSelector? Accepts, bool OwnAccepts, bool? CraftingStock, bool? AreaDeposit,
+    ContainerUpgrade? Upgrade, ContainerUpgrade? StockUpgrade)
 {
     /// <summary>The settings in one line, for a log.</summary>
     public override string ToString() =>
         $"container {Container}: takes {Accepts?.ToJson() ?? "everything"}{(OwnAccepts ? " (its own setting)" : "")}" +
-        $"{(CraftingStock is { } s ? $", {(s ? "" : "no ")}crafting stock" : "")}{(AreaDeposit is { } d ? $", {(d ? "" : "no ")}area deposits" : "")}";
+        $"{(CraftingStock is { } s ? $", {(s ? "" : "no ")}crafting stock" : "")}{(AreaDeposit is { } d ? $", {(d ? "" : "no ")}area deposits" : "")}" +
+        $"{(Upgrade is { } up ? $", upgrade to {up}" : "")}{(StockUpgrade is { } on ? $", crafting stock for {on}" : "")}";
 }
 
 /// <summary>What became of a change to a placed container.</summary>

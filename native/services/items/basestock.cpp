@@ -1125,6 +1125,23 @@ int32_t basestock_placed_deposit(uint32_t entity) {
     std::lock_guard lock(g_mu);
     return g_placed.deposit(entity);
 }
+KilnResult basestock_set_placed_stock(uint32_t entity, int32_t stock, int32_t* before) {
+    const uint32_t status = g_status.load();
+    if (!set_accepts(status, stock) || (stock == 1 && !adds_apply(status))) return KILN_ERR_UNAVAILABLE;
+    std::lock_guard lock(g_mu);
+    if (before) *before = g_placed.stock(entity);
+    return g_placed.set(entity, stock, g_placed.deposit(entity));
+}
+bool basestock_is_stock(uint32_t entity, const uint8_t* guid) {
+    Guid g;
+    std::memcpy(g.b, guid, 16);
+    const bool remote = !items_server_world();
+    std::lock_guard lock(g_mu);
+    const int32_t own = (remote ? g_remote_placed : g_placed).stock(entity);
+    return (own >= 0 ? own : (remote ? g_remote : g_values).value(g)) == 1;
+}
+bool basestock_can_add() { return adds_apply(g_status.load()); }
+bool basestock_prepare() { return g_feat && install() && basestock_can_add(); }
 KilnResult basestock_placed_lists(uint32_t* add, uint32_t add_cap, uint32_t* add_n, uint32_t* remove, uint32_t remove_cap, uint32_t* remove_n) {
     if (!add_n || !remove_n || (add_cap && !add) || (remove_cap && !remove)) return KILN_ERR_INVALID_ARGUMENT;
     std::lock_guard lock(g_mu);
