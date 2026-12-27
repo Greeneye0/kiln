@@ -2482,7 +2482,7 @@ inline constexpr uint32_t kStableId = 0x0036007bu;
 inline constexpr const char* kSymbol = "items/SlotTransfer";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_BOTH;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_JOB_WORKER;
-inline constexpr uint32_t kModes = KILN_GF_MODE_CALL;
+inline constexpr uint32_t kModes = KILN_GF_MODE_CALL | KILN_GF_MODE_OVERRIDE;
 inline constexpr uint32_t kStability = KILN_GF_STABILITY_SERVICE;
 
 inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
@@ -2510,6 +2510,41 @@ private:
     void* result_;
 };
 
+struct OverrideEvent {
+    void* resultOut;
+    void* tx;
+    uint64_t dstSlot;
+    uint64_t srcSlot;
+    int32_t mode;
+    uintptr_t caller() const noexcept { return call_->caller; }
+    bool original_called() const noexcept { return (call_->flags & KILN_GF_CALL_ORIG_CALLED) != 0; }
+    KilnResult call_original() noexcept {
+        flush_();
+        if (!api_ || !api_->call_original) return KILN_ERR_UNAVAILABLE;
+        return api_->call_original(call_);
+    }
+    void* result() const noexcept { return detail::read_ret<void*>(call_->frame); }
+    void set_result(void* value) noexcept { detail::write_ret(call_->frame, value); }
+    OverrideEvent(const KilnGateFunctionsApi* kiln_api_, KilnGameFuncCall* kiln_call_) noexcept
+        : resultOut(detail::read_arg<void*, 0>(kiln_call_->frame)), tx(detail::read_arg<void*, 1>(kiln_call_->frame)), dstSlot(detail::read_arg<uint64_t, 2>(kiln_call_->frame)), srcSlot(detail::read_arg<uint64_t, 3>(kiln_call_->frame)), mode(detail::read_arg<int32_t, 4>(kiln_call_->frame)), api_(kiln_api_), call_(kiln_call_), orig_resultOut_(resultOut), orig_tx_(tx), orig_dstSlot_(dstSlot), orig_srcSlot_(srcSlot), orig_mode_(mode) {}
+    void flush_() const noexcept {
+        if (detail::value_changed(resultOut, orig_resultOut_)) { detail::write_arg<0>(call_->frame, resultOut); orig_resultOut_ = resultOut; }
+        if (detail::value_changed(tx, orig_tx_)) { detail::write_arg<1>(call_->frame, tx); orig_tx_ = tx; }
+        if (detail::value_changed(dstSlot, orig_dstSlot_)) { detail::write_arg<2>(call_->frame, dstSlot); orig_dstSlot_ = dstSlot; }
+        if (detail::value_changed(srcSlot, orig_srcSlot_)) { detail::write_arg<3>(call_->frame, srcSlot); orig_srcSlot_ = srcSlot; }
+        if (detail::value_changed(mode, orig_mode_)) { detail::write_arg<4>(call_->frame, mode); orig_mode_ = mode; }
+    }
+
+private:
+    const KilnGateFunctionsApi* api_;
+    KilnGameFuncCall* call_;
+    mutable void* orig_resultOut_;
+    mutable void* orig_tx_;
+    mutable uint64_t orig_dstSlot_;
+    mutable uint64_t orig_srcSlot_;
+    mutable int32_t orig_mode_;
+};
+
 inline CallResult<void*> call(const KilnGateFunctionsApi* kiln_api_, KilnOwner kiln_owner_, void* resultOut, void* tx, uint64_t dstSlot, uint64_t srcSlot, int32_t mode) noexcept {
     return detail::call_impl<void*, 1, true>(kiln_api_, kiln_owner_, kStableId, std::index_sequence<0, 1, 2, 3, 4>{}, resultOut, tx, dstSlot, srcSlot, mode);
 }
@@ -2527,6 +2562,23 @@ inline CallResult<void*> call_downstream(const KilnGateFunctionsApi* kiln_api_, 
 }
 inline CallResult<void*> call_downstream(KilnOwner kiln_owner_, int32_t kiln_below_priority_, void* resultOut, void* tx, uint64_t dstSlot, uint64_t srcSlot, int32_t mode) noexcept {
     return call_downstream(bound(), kiln_owner_, kiln_below_priority_, resultOut, tx, dstSlot, srcSlot, mode);
+}
+
+template <typename Fn, typename OnDisabled = std::nullptr_t> requires std::invocable<Fn&, OverrideEvent&> && detail::disabled_callback<OnDisabled>
+inline Subscription override_fn(const KilnGateFunctionsApi* api, KilnOwner owner, Fn&& cb, int32_t priority = 0, uint32_t flags = 0, const char* label = nullptr, OnDisabled&& on_disabled = nullptr) {
+    return detail::subscribe_impl<OverrideEvent, true, true>(api, owner, kStableId, KILN_GF_PHASE_OVERRIDE, priority, flags, detail::resolve_label(label, kId, 18u), std::forward<Fn>(cb), std::forward<OnDisabled>(on_disabled));
+}
+template <typename Fn, typename OnDisabled = std::nullptr_t> requires std::invocable<Fn&, OverrideEvent&> && detail::disabled_callback<OnDisabled>
+inline Subscription override_fn(KilnOwner owner, Fn&& cb, int32_t priority = 0, uint32_t flags = 0, const char* label = nullptr, OnDisabled&& on_disabled = nullptr) {
+    return override_fn(bound(), owner, std::forward<Fn>(cb), priority, flags, label, std::forward<OnDisabled>(on_disabled));
+}
+template <auto Fn, typename OnDisabled = std::nullptr_t, detail::api_ptr ApiPtr = const KilnGateFunctionsApi*> requires std::invocable<decltype(Fn), OverrideEvent&> && detail::disabled_callback<OnDisabled>
+inline Subscription override_fn(ApiPtr api, KilnOwner owner, int32_t priority = 0, uint32_t flags = 0, const char* label = nullptr, OnDisabled&& on_disabled = nullptr) {
+    return detail::subscribe_nttp_impl<OverrideEvent, true, true, Fn>(static_cast<const KilnGateFunctionsApi*>(api), owner, kStableId, KILN_GF_PHASE_OVERRIDE, priority, flags, detail::resolve_label(label, kId, 18u), std::forward<OnDisabled>(on_disabled));
+}
+template <auto Fn, typename OnDisabled = std::nullptr_t> requires std::invocable<decltype(Fn), OverrideEvent&> && detail::disabled_callback<OnDisabled>
+inline Subscription override_fn(KilnOwner owner, int32_t priority = 0, uint32_t flags = 0, const char* label = nullptr, OnDisabled&& on_disabled = nullptr) {
+    return override_fn<Fn>(bound(), owner, priority, flags, label, std::forward<OnDisabled>(on_disabled));
 }
 
 template <typename Fn> requires std::invocable<Fn&, void*, void*, uint64_t, uint64_t, int32_t>
@@ -2554,7 +2606,7 @@ inline constexpr uint32_t kStableId = 0x003602a1u;
 inline constexpr const char* kSymbol = "items/SlotTransferAmount";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_BOTH;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_JOB_WORKER;
-inline constexpr uint32_t kModes = KILN_GF_MODE_CALL;
+inline constexpr uint32_t kModes = KILN_GF_MODE_CALL | KILN_GF_MODE_OVERRIDE;
 inline constexpr uint32_t kStability = KILN_GF_STABILITY_SERVICE;
 
 inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
@@ -2582,6 +2634,41 @@ private:
     void* result_;
 };
 
+struct OverrideEvent {
+    void* resultOut;
+    void* tx;
+    uint64_t dstSlot;
+    uint64_t srcSlot;
+    uint16_t amount;
+    uintptr_t caller() const noexcept { return call_->caller; }
+    bool original_called() const noexcept { return (call_->flags & KILN_GF_CALL_ORIG_CALLED) != 0; }
+    KilnResult call_original() noexcept {
+        flush_();
+        if (!api_ || !api_->call_original) return KILN_ERR_UNAVAILABLE;
+        return api_->call_original(call_);
+    }
+    void* result() const noexcept { return detail::read_ret<void*>(call_->frame); }
+    void set_result(void* value) noexcept { detail::write_ret(call_->frame, value); }
+    OverrideEvent(const KilnGateFunctionsApi* kiln_api_, KilnGameFuncCall* kiln_call_) noexcept
+        : resultOut(detail::read_arg<void*, 0>(kiln_call_->frame)), tx(detail::read_arg<void*, 1>(kiln_call_->frame)), dstSlot(detail::read_arg<uint64_t, 2>(kiln_call_->frame)), srcSlot(detail::read_arg<uint64_t, 3>(kiln_call_->frame)), amount(detail::read_arg<uint16_t, 4>(kiln_call_->frame)), api_(kiln_api_), call_(kiln_call_), orig_resultOut_(resultOut), orig_tx_(tx), orig_dstSlot_(dstSlot), orig_srcSlot_(srcSlot), orig_amount_(amount) {}
+    void flush_() const noexcept {
+        if (detail::value_changed(resultOut, orig_resultOut_)) { detail::write_arg<0>(call_->frame, resultOut); orig_resultOut_ = resultOut; }
+        if (detail::value_changed(tx, orig_tx_)) { detail::write_arg<1>(call_->frame, tx); orig_tx_ = tx; }
+        if (detail::value_changed(dstSlot, orig_dstSlot_)) { detail::write_arg<2>(call_->frame, dstSlot); orig_dstSlot_ = dstSlot; }
+        if (detail::value_changed(srcSlot, orig_srcSlot_)) { detail::write_arg<3>(call_->frame, srcSlot); orig_srcSlot_ = srcSlot; }
+        if (detail::value_changed(amount, orig_amount_)) { detail::write_arg<4>(call_->frame, amount); orig_amount_ = amount; }
+    }
+
+private:
+    const KilnGateFunctionsApi* api_;
+    KilnGameFuncCall* call_;
+    mutable void* orig_resultOut_;
+    mutable void* orig_tx_;
+    mutable uint64_t orig_dstSlot_;
+    mutable uint64_t orig_srcSlot_;
+    mutable uint16_t orig_amount_;
+};
+
 inline CallResult<void*> call(const KilnGateFunctionsApi* kiln_api_, KilnOwner kiln_owner_, void* resultOut, void* tx, uint64_t dstSlot, uint64_t srcSlot, uint16_t amount) noexcept {
     return detail::call_impl<void*, 1, true>(kiln_api_, kiln_owner_, kStableId, std::index_sequence<0, 1, 2, 3, 4>{}, resultOut, tx, dstSlot, srcSlot, amount);
 }
@@ -2599,6 +2686,23 @@ inline CallResult<void*> call_downstream(const KilnGateFunctionsApi* kiln_api_, 
 }
 inline CallResult<void*> call_downstream(KilnOwner kiln_owner_, int32_t kiln_below_priority_, void* resultOut, void* tx, uint64_t dstSlot, uint64_t srcSlot, uint16_t amount) noexcept {
     return call_downstream(bound(), kiln_owner_, kiln_below_priority_, resultOut, tx, dstSlot, srcSlot, amount);
+}
+
+template <typename Fn, typename OnDisabled = std::nullptr_t> requires std::invocable<Fn&, OverrideEvent&> && detail::disabled_callback<OnDisabled>
+inline Subscription override_fn(const KilnGateFunctionsApi* api, KilnOwner owner, Fn&& cb, int32_t priority = 0, uint32_t flags = 0, const char* label = nullptr, OnDisabled&& on_disabled = nullptr) {
+    return detail::subscribe_impl<OverrideEvent, true, true>(api, owner, kStableId, KILN_GF_PHASE_OVERRIDE, priority, flags, detail::resolve_label(label, kId, 24u), std::forward<Fn>(cb), std::forward<OnDisabled>(on_disabled));
+}
+template <typename Fn, typename OnDisabled = std::nullptr_t> requires std::invocable<Fn&, OverrideEvent&> && detail::disabled_callback<OnDisabled>
+inline Subscription override_fn(KilnOwner owner, Fn&& cb, int32_t priority = 0, uint32_t flags = 0, const char* label = nullptr, OnDisabled&& on_disabled = nullptr) {
+    return override_fn(bound(), owner, std::forward<Fn>(cb), priority, flags, label, std::forward<OnDisabled>(on_disabled));
+}
+template <auto Fn, typename OnDisabled = std::nullptr_t, detail::api_ptr ApiPtr = const KilnGateFunctionsApi*> requires std::invocable<decltype(Fn), OverrideEvent&> && detail::disabled_callback<OnDisabled>
+inline Subscription override_fn(ApiPtr api, KilnOwner owner, int32_t priority = 0, uint32_t flags = 0, const char* label = nullptr, OnDisabled&& on_disabled = nullptr) {
+    return detail::subscribe_nttp_impl<OverrideEvent, true, true, Fn>(static_cast<const KilnGateFunctionsApi*>(api), owner, kStableId, KILN_GF_PHASE_OVERRIDE, priority, flags, detail::resolve_label(label, kId, 24u), std::forward<OnDisabled>(on_disabled));
+}
+template <auto Fn, typename OnDisabled = std::nullptr_t> requires std::invocable<decltype(Fn), OverrideEvent&> && detail::disabled_callback<OnDisabled>
+inline Subscription override_fn(KilnOwner owner, int32_t priority = 0, uint32_t flags = 0, const char* label = nullptr, OnDisabled&& on_disabled = nullptr) {
+    return override_fn<Fn>(bound(), owner, priority, flags, label, std::forward<OnDisabled>(on_disabled));
 }
 
 template <typename Fn> requires std::invocable<Fn&, void*, void*, uint64_t, uint64_t, uint16_t>

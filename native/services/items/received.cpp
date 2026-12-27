@@ -994,6 +994,18 @@ const KilnItemsReceivedApi kReceivedTable = {
     &rcv::t_listen_contents,  // v4, 1.0.0
 };
 
+bool inventory_holder(const Access& given, uint32_t inventory, uint32_t* holder, bool* player) {
+    Access a = given;
+    const bool before = rcv::t_rcv_gf_faulted;
+    bool ok = rcv::accessor_ok(a, A_OWNER);
+    if (ok) {
+        if (!rcv::accessor_ok(a, A_ITEMSTATE)) a.acc[A_ITEMSTATE] = 0;
+        ok = rcv::holder_of(a, inventory, holder, player);
+    }
+    rcv::t_rcv_gf_faulted = before;
+    return ok;
+}
+
 ReceivedTag::ReceivedTag(KilnOwner owner, uint64_t ticket) : active_(rcv::t_kiln), owner_(rcv::t_owner), ticket_(rcv::t_ticket) {
     rcv::t_kiln = true;
     rcv::t_owner = owner;

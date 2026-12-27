@@ -38,6 +38,7 @@
 #include <new>
 #include <vector>
 
+#include "containers.h"
 #include "engine.h"
 #include "game_functions/gameplay.g.h"
 #include "game_functions/items.g.h"
@@ -54,9 +55,13 @@ thread_local bool t_by_mod = false;
 thread_local bool t_silent = false;
 thread_local bool t_canceled = false;
 thread_local bool t_dry_run = false;
+thread_local bool t_for_player = false;
 }  // namespace
 
-void xfer_mod_begin(bool silent, bool dry_run) {
+bool xfer_for_player() { return !t_by_mod || t_for_player; }
+
+void xfer_mod_begin(bool silent, bool dry_run, bool for_player) {
+    t_for_player = for_player;
     t_by_mod = true;
     t_silent = silent;
     t_canceled = false;
@@ -65,7 +70,7 @@ void xfer_mod_begin(bool silent, bool dry_run) {
 
 bool xfer_mod_end() {
     const bool c = t_canceled;
-    t_by_mod = t_silent = t_canceled = t_dry_run = false;
+    t_by_mod = t_silent = t_canceled = t_dry_run = t_for_player = false;
     return c;
 }
 
@@ -269,6 +274,26 @@ bool source_slot(const Call& c, uint64_t slot) {
     return false;
 }
 
+bool has_item(const PageSet& pages, uint32_t item);
+
+// Every stack the container does not take is kept back, worn things and action bars too (the game never sends those). Told
+// are only the stacks the game would have moved. A source or container that cannot be read is left to the game: its slot
+// transfer asks for each stack again.
+uint32_t keep_unwanted(Call& c, const containers::Filter& takes, uint32_t* kinds) {
+    PageSet there;
+    bool init = false;
+    const bool known = c.kind != KILN_TRANSFER_QUICK_STACK || read_pages(c.a, c.to, &there, &init);
+    PlayerGuard player;
+    player_guard(c.a, c.from, &player);
+    return containers::keep_refused(
+        takes, c.from_pages.p, c.from_pages.n,
+        [&](size_t p) {
+            const uint32_t page = c.from_pages.p[p].entity;
+            return c.from_pages.cat[p] == kLinkGeneric && page != player.actionbar[0] && page != player.actionbar[1];
+        },
+        [&](uint32_t item) { return c.kind != KILN_TRANSFER_QUICK_STACK || (known && has_item(there, item)); }, &c.verdict, kinds);
+}
+
 uint32_t kept_amount(const Registry& rules, uint32_t source, uint32_t item, uint32_t kind) {
     uint32_t keep = 0;
     for (const auto& rec : rules.rules) {
@@ -458,14 +483,24 @@ bool call_handler(const HandlerRec& h, const KilnItemsTransferEvent* ev, unsigne
 }
 
 // ---- the hook proper ----
+// The game's slot transfers inside the call may not fail (containers.h): marked until it ends, by a fault too.
+template <class Event>
+void call_whole(Event* ev) {
+    ++containers::t_whole;
+    __try {
+        ev->call_original();
+    } __finally {
+        --containers::t_whole;
+    }
+}
 Result12* vanilla_qs_ev(void* p) {
     auto* ev = static_cast<gf::items::quickStack::OverrideEvent*>(p);
-    ev->call_original();
+    call_whole(ev);
     return static_cast<Result12*>(ev->result());
 }
 Result12* vanilla_ma_ev(void* p) {
     auto* ev = static_cast<gf::items::moveAll::OverrideEvent*>(p);
-    ev->call_original();
+    call_whole(ev);
     return static_cast<Result12*>(ev->result());
 }
 
@@ -492,7 +527,10 @@ Result12* around(uint32_t kind, void* tx, uint32_t from, uint32_t to, Vanilla va
     const bool report = !(by_mod && t_dry_run);
     if (by_mod && t_silent) return vanilla(arg);
     const auto reg = snapshot();
-    if (!reg || (reg->rules.empty() && reg->handlers.empty() && reg->reporters.empty())) return vanilla(arg);
+    const bool plain = !reg || (reg->rules.empty() && reg->handlers.empty() && reg->reporters.empty());
+    // a container that takes only some items (containers.cpp): a player's transfer into it keeps the rest back
+    const auto filters = containers::active() && xfer_for_player() ? containers::snapshot() : nullptr;
+    if (plain && !filters) return vanilla(arg);
 
     Call c;
     c.tx = tx;
@@ -510,6 +548,8 @@ Result12* around(uint32_t kind, void* tx, uint32_t from, uint32_t to, Vanilla va
             break_hooks(why);
             return vanilla(arg);
     }
+    const containers::Filter* takes = filters ? containers::filter_of(*filters, c.a, to) : nullptr;
+    if (plain && !takes) return vanilla(arg);
     apply_rules(reg->views.data(), reg->views.size(), kind, from, to, c.from_pages.p, c.from_pages.n, &c.verdict);
     if (std::any_of(reg->rules.begin(), reg->rules.end(), [&](const RuleRec& rr) {
             const auto& r = rr.r;
@@ -537,6 +577,8 @@ Result12* around(uint32_t kind, void* tx, uint32_t from, uint32_t to, Vanilla va
     uint32_t moved = 0;
     uint32_t flags = c.flags;
     std::vector<Surplus> parts;
+    uint32_t refused = 0, refused_kinds = 0;
+    if (!c.verdict.deny && takes) refused = keep_unwanted(c, *takes, &refused_kinds);
     if (!c.verdict.deny) reserve_amounts(c, parts);
     if (c.verdict.deny) {
         g_canceled.fetch_add(1, std::memory_order_relaxed);
@@ -557,6 +599,7 @@ Result12* around(uint32_t kind, void* tx, uint32_t from, uint32_t to, Vanilla va
         if (r && r->error == 0) {
             r->value += c.extra_moved;
             moved = reg->reporters.empty() ? r->value : lost_items(&c);
+            if (refused && !by_mod) containers::note(to, containers::acting_player(tx), refused, refused_kinds);
         }
         out = r;
     }
@@ -564,8 +607,10 @@ Result12* around(uint32_t kind, void* tx, uint32_t from, uint32_t to, Vanilla va
     return out;
 }
 
+bool idle() { return g_active.load(std::memory_order_acquire) == 0 && !containers::active(); }
+
 void on_quick_stack(gf::items::quickStack::OverrideEvent& ev) {
-    if (g_active.load(std::memory_order_acquire) == 0) {
+    if (idle()) {
         ev.call_original();
         return;
     }
@@ -575,7 +620,7 @@ void on_quick_stack(gf::items::quickStack::OverrideEvent& ev) {
 }
 
 void on_move_all(gf::items::moveAll::OverrideEvent& ev) {
-    if (g_active.load(std::memory_order_acquire) == 0) {
+    if (idle()) {
         ev.call_original();
         return;
     }
@@ -793,6 +838,11 @@ void xfer_init() {
     if (GetEnvironmentVariableA("KILN_ITEMS_HOOKS", v, sizeof v) == 0 || std::strcmp(v, "early") != 0) return;
     std::lock_guard lock(g_mu);
     if (install_locked()) items_log(KILN_LOG_INFO, "transfer hooks: installed early (KILN_ITEMS_HOOKS=early, a lab switch)");
+}
+
+bool xfer_install() {
+    std::lock_guard lock(g_mu);
+    return !g_broken.load() && install_locked();
 }
 
 void xfer_set_step(uint64_t step) { g_step.store(step, std::memory_order_relaxed); }

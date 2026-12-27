@@ -67,8 +67,8 @@ A before that cancels (where the function allows it) skips the rest of the befor
 | `items.attrChanged` | Attribute Changed Float | both | any | service | call | `-` | - |
 | `items.attrChangedU32` | Attribute Changed U32 | both | any | service | call | `items.gear` | - |
 | `items.recipeApply` | Recipe Apply | both | any | service | call, observe, before, after | `-` | - |
-| `items.slotTransfer` | Inventory Slot Transfer | both | jobWorker | service | call | `items.move` | - |
-| `items.slotTransferAmount` | Inventory Slot Transfer Amount | both | jobWorker | service | call | `items.move` | - |
+| `items.slotTransfer` | Inventory Slot Transfer | both | jobWorker | service | call, override | `items.move` | - |
+| `items.slotTransferAmount` | Inventory Slot Transfer Amount | both | jobWorker | service | call, override | `items.move` | - |
 | `items.quickStack` | Inventory Quick Stack | both | jobWorker | service | call, before, after, cancel, override | `-` | - |
 | `items.moveAll` | Inventory Move All | both | jobWorker | service | call, before, after, cancel, override | `-` | - |
 | `items.unequipItem` | Unequip Item | both | jobWorker | service | call | `-` | - |
@@ -970,12 +970,12 @@ Applies a crafting recipe inside an inventory transaction (0 ok, 2 no room, 4 re
 
 ### `items.slotTransfer`
 
-Moves a stack (mode 0 all, 1 half, 2 one) from src slot to dst slot inside a transaction.
+Moves a stack (mode 0 all, 1 half, 2 one) from src slot to dst slot inside a transaction. Mode 0 onto another item swaps the two. An override that refuses writes a nonzero error byte into resultOut: every caller then rolls its transaction back.
 
 - Stable id: `0x0036007b`
 - Side and thread: both, jobWorker
 - Tier: service; capability: `items.move`
-- Stages: call
+- Stages: call, override
 - Arguments: 0 `resultOut`: return buffer (ArgInt), 1 `tx`: pointer (ArgInt), 2 `dstSlot`: slot id (ArgInt), 3 `srcSlot`: slot id (ArgInt), 4 `mode`: s32 (ArgInt)
 - Returns: pointer
 
@@ -986,7 +986,7 @@ Moves a chosen number of items (1 to 65535) from src slot to dst slot inside a t
 - Stable id: `0x003602a1`
 - Side and thread: both, jobWorker
 - Tier: service; capability: `items.move`
-- Stages: call
+- Stages: call, override
 - Arguments: 0 `resultOut`: return buffer (ArgInt), 1 `tx`: pointer (ArgInt), 2 `dstSlot`: slot id (ArgInt), 3 `srcSlot`: slot id (ArgInt), 4 `amount`: u16 (ArgInt)
 - Returns: pointer
 

@@ -193,6 +193,13 @@ public sealed record ContainerBlock : PropBlock
     /// a player took out stays out. Take care with a container a player can make: each new spot is a new fill.</summary>
     public PartRef<LootTableBlock>? DefaultLoot { get; init; }
 
+    /// <summary>The items players may put in (<c>"game:*_food_*"</c>, <c>ItemSelector.Where("category", "food")</c>), by hand or with one of the game's buttons:
+    /// a drag, a part of a stack, a swap, Move All, Quick Stack, the area deposit. A player who tries another item keeps it and reads why. Null: every item.
+    /// <para>It takes nothing out: what is inside when the setting comes or changes stays and can always be taken out. <see cref="DefaultLoot"/> and a mod's own
+    /// calls are not refused: ask <see cref="Containers.Accepts"/> first. One placed container can have its own (<see cref="Containers.SetAccepts"/>). Kiln's, on the
+    /// server: in a game without Kiln the item goes back to where it was.</para></summary>
+    public ItemSelector? Accepts { get; init; }
+
     /// <summary>How its lid moves. Null: the starter's.</summary>
     public LidBlock? Lid { get; init; }
 }

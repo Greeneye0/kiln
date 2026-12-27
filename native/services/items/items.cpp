@@ -97,6 +97,7 @@ struct QueueIdleFlags {
 #include "client_places.h"
 #include "client_items.h"
 #include "basestock.h"
+#include "containers.h"
 #include "dyes.h"
 #include "history.h"
 #include "instances.h"
@@ -1317,6 +1318,7 @@ void drop_world(const char* why) {
     equip_world_closed();     // v5: waiting equips end as dropped
     gems_world_closed();      // gem wave G3: waiting forge actions end as dropped
     stations_world_closed();  // kiln.stations: waiting station actions end as dropped, watches restart
+    containers::world_closed();  // placed containers' item filters named entities of the world that went
     basestock_server_closed();  // the crafting-stock overlay's entries named this world's templates and entities
     gear_world_closed();      // v8: waiting gear writes end as dropped
     kiln::gate_items_live::world_closed();  // the Gate's item binders (lane G8)
@@ -1366,6 +1368,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     const uintptr_t server_world = sw ? sw : g_api->server_world();
     storage_pre(tick->step);
     xfer_set_step(tick->step);
+    containers::set_step(tick->step);
     received_set_step(tick->step);
     {
         const uint64_t epoch = instances_epoch();
@@ -2763,6 +2766,7 @@ void resolve() {
     xfer_init();  // after every symbol above: a lab switch may install the hooks right now
     gems_resolve();  // gem wave G3: the forge actions (kiln.gemcraft), after the transaction symbols
     stations_resolve();  // kiln.stations: bases, stations, the game's fill (after the transaction symbols)
+    containers::resolve();  // 1.0: containers that take only some items (after the transfer symbols; nothing hooked yet)
     basestock_resolve();  // 0.2.0-dev.32.3: the live crafting-stock overlay (kiln.internal.basestock)
     client_stations_resolve();  // kiln.stations.client (0.2.0-dev.31.13): the client world's station cache
     client_items_resolve();     // kiln.items.client (0.2.0-dev.32.13): client-world reads, the local player's moves
@@ -2892,6 +2896,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     client_bases::publish(api, owner);    // kiln.bases.client (1.0): idle until a mod asks
     client_places::publish(api, owner);   // kiln.places.client (1.0): graves and altars, read when a mod asks
     basestock_publish(api, owner);        // kiln.internal.basestock (0.2.0-dev.32.3): also where the overlay is off
+    containers::publish(api, owner);      // kiln.internal.containers (1.0): also where filters are off (status says why)
     gear_publish_internal(api, owner);    // kiln.internal.items (live-balance 4c): durability follows the balance rows
     // kiln.items.inventory_kinds (0.2.0-dev.31): its find answers as find_inventories does where reads are off
     api->register_service(owner, KilnStr{KILN_ITEMS_INVENTORY_KINDS_SERVICE, std::strlen(KILN_ITEMS_INVENTORY_KINDS_SERVICE)}, &kKindsTable);

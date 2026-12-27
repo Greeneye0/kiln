@@ -39,6 +39,7 @@
 
 #include "basestock_internal.h"
 #include "basestock_logic.h"
+#include "entity_template.h"
 #include "game_functions/items.g.h"
 #include "game_functions/stations.g.h"
 #include "game_functions/world.g.h"
@@ -221,31 +222,10 @@ bool guarded(F* job, void (*fn)(F*), unsigned long* code) {
     return seh_ok;
 }
 
-uint32_t id_hash(uint32_t k) {  // the entity map's hash (server 0x650c50; ecs_lookup.h)
-    uint32_t x = ((k >> 16) ^ k) * 0x45d9f3bu;
-    x = ((x >> 16) ^ x) * 0x45d9f3bu;
-    return (x >> 16) ^ x;
-}
 // The entity's template info through the storage's entity map (0: none, gone, or the record disagrees).
 uintptr_t entity_template(uintptr_t storage, uint32_t id) {
-    const auto* s = reinterpret_cast<const uint8_t*>(storage);
-    const uint8_t* map = s + L.entity_map;
-    const uint64_t cap = rd<uint64_t>(s, L.entity_cap);
-    if (!id || cap == 0 || (cap & (cap - 1)) != 0 || cap > (1ull << 26) || rd<uint32_t>(map, L.hmap_count) == 0) return 0;
-    const auto* bits = rd<const uint64_t*>(map, L.hmap_bits);
-    const auto* keys = rd<const uint32_t*>(map, L.hmap_keys);
-    const auto* recs = rd<const uint8_t* const*>(s, L.entity_records);
-    if (!bits || !keys || !recs) return 0;
-    uint64_t i = id_hash(id) & (cap - 1);
-    for (uint64_t steps = 0; steps < cap && steps < 8192; ++steps) {
-        if (!((bits[i >> 6] >> (i & 63)) & 1)) return 0;
-        if (keys[i] == id) {
-            const uint8_t* rec = recs[i];
-            return rec && rd<uint32_t>(rec, L.rec_id) == id ? rd<uintptr_t>(rec, L.rec_template) : 0;
-        }
-        i = (i + 1) & (cap - 1);
-    }
-    return 0;
+    return entity_template_info({L.entity_map, L.entity_cap, L.entity_records, L.rec_id, L.rec_template, L.hmap_bits, L.hmap_keys,
+                                 L.hmap_count}, storage, id);
 }
 
 // plan(): the values against one world's own component

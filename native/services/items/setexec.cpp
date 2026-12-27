@@ -10,6 +10,7 @@
 #include <cstring>
 #include <vector>
 
+#include "containers.h"
 #include "engine.h"
 #include "equip.h"
 #include "game_functions/content.g.h"
@@ -271,7 +272,7 @@ bool g_remove(uint8_t* tx, const Access* a, KilnEntity player, uint8_t slot, uin
     if (!g_deselect(tx, a, player, slot, pide, item, error, call_err)) return false;
     if (*call_err != KILN_OK || *error) return true;
     alignas(8) Result12 moved[3] = {};
-    const auto tr = gf::items::slotTransfer::call(items_owner(), &moved[0], tx, to, equipped, 0);
+    const auto tr = containers::own_transfer([&] { return gf::items::slotTransfer::call(items_owner(), &moved[0], tx, to, equipped, 0); });
     if (tr.status == KILN_GF_ERR_FAULTED) return false;
     if (!tr.ok()) {
         *call_err = tr.status;
@@ -286,7 +287,7 @@ bool g_remove(uint8_t* tx, const Access* a, KilnEntity player, uint8_t slot, uin
 bool g_transfer(uint8_t* tx, uint64_t from, uint64_t to, uint8_t* error, KilnResult* call_err) {
     *call_err = KILN_OK;
     alignas(8) Result12 moved[3] = {};
-    const auto tr = gf::items::slotTransfer::call(items_owner(), &moved[0], tx, to, from, 0);
+    const auto tr = containers::own_transfer([&] { return gf::items::slotTransfer::call(items_owner(), &moved[0], tx, to, from, 0); });
     if (tr.status == KILN_GF_ERR_FAULTED) return false;
     if (!tr.ok()) {
         *call_err = tr.status;

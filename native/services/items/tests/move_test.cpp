@@ -27,6 +27,9 @@
 #include "../instances.cpp"
 #include "../received.cpp"
 #include "../deposit.cpp"
+#include "../containers.cpp"
+
+const uint8_t* g_test_storage();  // the fake world's entity storage (kiln.items' server world lies E.world_storage before it)
 
 // Count array allocations made by a short-lived history-only commit thread, including their destruction at thread exit.
 // An allocation header keeps the counter correct even though the thread-local test flag is already false by then.
@@ -53,6 +56,7 @@ void operator delete[](void* p, size_t) noexcept { ::operator delete[](p); }
 void operator delete[](void* p, const std::nothrow_t&) noexcept { ::operator delete[](p); }
 
 namespace kitems {
+uintptr_t items_server_world() { return reinterpret_cast<uintptr_t>(g_test_storage()) - static_cast<uintptr_t>(E.world_storage); }
 void items_log(int level, const char* fmt, ...) {
     char b[512];
     va_list ap;
@@ -6151,12 +6155,30 @@ void deposit_test() {
     xfer_end(handle);
     check(request(A) && deposit::cancel_ticket(ticket) && !drive(tx, A) && !take_result() &&
           total(WOOD, {A, A2, B, B2}) == 17, "deposit: retiring a managed caller releases its ticket without moving anything");
+    {   // a chest that takes only iron (containers.cpp): the player's deposit passes by with the wood
+        reset_world();
+        put(A, 0, WOOD, 10);
+        put(A, 1, IRON, 8);
+        put(B, 0, WOOD, 5);
+        put(B, 1, IRON, 1);
+        kitems::containers::g_ready = true;
+        const uint32_t iron[] = {IRON};
+        check(kitems::containers::t_set_placed(B, iron, 1) == KILN_OK && request(A) && drive(tx, A) && take_result() &&
+                  count_at(B, 1) == 9 && count_at(A, 0) == 10 && count_at(B, 0) == 5 && n == 2 && rows[0].item == IRON &&
+                  rows[1].item == WOOD && rows[1].reason == KILN_DEPOSIT_PROTECTED,
+              "deposit: a chest that takes only iron: 8 iron in, 10 wood stay, said as protected");
+        kitems::containers::t_clear();
+        check(request(A) && drive(tx, A) && take_result() && count_at(B, 0) == 15, "deposit: its filter gone, the wood goes in");
+    }
     check(request(A), "deposit: queue before close");
     deposit::world_reset();
     check(!waiting() && !drive(tx, A) && !take_result(), "deposit: no old request in a new world");
 }
 
 #include "station_use_fixture.h"
+#include "containers_fixture.h"
+
+const uint8_t* g_test_storage() { return g_storage_bytes; }
 
 int main(int argc, char** argv) {
     setup_engine();
@@ -6165,6 +6187,11 @@ int main(int argc, char** argv) {
     if (mode == "station-use") {
         station_fixture::test();
         std::printf("station use test: %d failure(s)\n", failures);
+        return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+    }
+    if (mode == "containers") {
+        containers_fixture::test();
+        std::printf("items containers test: %d failure(s)\n", failures);
         return failures ? EXIT_FAILURE : EXIT_SUCCESS;
     }
     if (mode == "deposit") {

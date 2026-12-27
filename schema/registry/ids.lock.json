@@ -18990,7 +18990,8 @@
           "stability": "service",
           "symbol": "items/SlotTransfer",
           "modes": [
-            "call"
+            "call",
+            "override"
           ],
           "taps": [],
           "thread": "jobWorker",
@@ -37734,7 +37735,8 @@
           "stability": "service",
           "symbol": "items/SlotTransferAmount",
           "modes": [
-            "call"
+            "call",
+            "override"
           ],
           "taps": [],
           "thread": "jobWorker",

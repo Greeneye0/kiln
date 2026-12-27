@@ -366,3 +366,21 @@ static Kiln.ItemCount.operator ==(Kiln.ItemCount left, Kiln.ItemCount right) -> 
 static Kiln.Items.ContentsEventsAvailable.get -> bool
 static Kiln.Items.OnContentsChanged(System.Guid template, System.Action<Kiln.ContainerContentsEvent!>! handler) -> System.IDisposable!
 ~override Kiln.ItemCount.Equals(object obj) -> bool
+Kiln.ItemSelector
+Kiln.ItemSelector.Equals(Kiln.ItemSelector? other) -> bool
+Kiln.ItemSelector.Or(Kiln.ItemSelector! other) -> Kiln.ItemSelector!
+Kiln.ItemSelector.ToJson() -> string!
+override Kiln.ItemSelector.Equals(object? obj) -> bool
+override Kiln.ItemSelector.GetHashCode() -> int
+override Kiln.ItemSelector.ToString() -> string!
+static Kiln.ItemSelector.implicit operator Kiln.ItemSelector!(Kiln.ItemId item) -> Kiln.ItemSelector!
+static Kiln.ItemSelector.implicit operator Kiln.ItemSelector!(string! id) -> Kiln.ItemSelector!
+static Kiln.ItemSelector.implicit operator Kiln.ItemSelector!(string![]! ids) -> Kiln.ItemSelector!
+static Kiln.ItemSelector.OfItems(params System.Collections.Generic.IEnumerable<Kiln.ItemId>! items) -> Kiln.ItemSelector!
+static Kiln.ItemSelector.Of(params string![]! ids) -> Kiln.ItemSelector!
+static Kiln.ItemSelector.operator !=(Kiln.ItemSelector? a, Kiln.ItemSelector? b) -> bool
+static Kiln.ItemSelector.operator ==(Kiln.ItemSelector? a, Kiln.ItemSelector? b) -> bool
+static Kiln.ItemSelector.Parse(string! json) -> Kiln.ItemSelector!
+static Kiln.ItemSelector.Where(string! field, object! value, string! id = "*") -> Kiln.ItemSelector!
+static Kiln.ItemSelector.Where(System.Collections.Generic.IReadOnlyDictionary<string!, object!>? where, string! id = "*", System.Collections.Generic.IEnumerable<string!>? has = null, System.Collections.Generic.IEnumerable<string!>? hasNot = null) -> Kiln.ItemSelector!
+static readonly Kiln.ItemSelector.All -> Kiln.ItemSelector!
