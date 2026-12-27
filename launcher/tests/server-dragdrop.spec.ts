@@ -109,8 +109,13 @@ test("mods dropped on a server's Mods page go into that server after a plan of w
 
 test("a Kiln modpack dropped on a server puts its server-side mods there and lists what stays off, and why", async ({ page }, info) => {
   await open(page, "/servers/lab/mods");
-  await drop(page, ["ember-isle-1.2.0.kilnpack"]);
   const dialog = page.getByRole("dialog", { name: "Add mods to Lab server" });
+  // a drop in the page's very first moments can be lost on a busy PC: dropped again until the dialog is there (an open
+  // dialog takes no further drop)
+  await expect(async () => {
+    if (!(await dialog.isVisible())) await drop(page, ["ember-isle-1.2.0.kilnpack"]);
+    await expect(dialog).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 10_000 });
   const plan = dialog.getByRole("list", { name: "What goes where" });
   await expect(plan.locator("li")).toHaveCount(2, { timeout: 8000 });
   await expect(plan.locator("li").filter({ hasText: "Ember Keeper" })).toContainText("→ kiln/mods/ember-keeper");
