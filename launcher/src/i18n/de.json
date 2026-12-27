@@ -8967,10 +8967,12 @@
         "models": "Modelle ohne Platz bisher: {models}."
       },
       "program-room": {
-        "title": "Zauber oder Buffs von Mods wirken nicht: die Liste des Spiels war voll",
-        "text": "Das Spiel hat {places} Plätze für das, was Zauber, Buffs und andere Effekte tun. Deine Mods brauchen mehr, und Kiln konnte die Liste nicht verlängern. Weggelassene Effekte von Mods: {left}. Zauber und Buffs, die sie brauchen, bewirken in dieser Welt nichts.",
-        "mods": "Mods mit den meisten Effekten: {mods}.",
-        "out": "Weggelassen: {out}."
+        "title": "Einige Zauber oder Buffs aus Mods bleiben möglicherweise wirkungslos",
+        "text": "Das Spiel hat Platz für {places} Effektprogramme. Kiln konnte die Liste nicht um die fehlenden {left} Einträge erweitern. Zauber und Buffs, die diese Programme benötigen, wirken in dieser Welt nicht.",
+        "mods": "Mods mit den meisten Einträgen – {mods}.",
+        "out": "Fehlende Programme je Mod – {out}.",
+        "unknown": "Unbekannte Mod ({programs})",
+        "more": "Weitere Mods (insgesamt {groups}) – {programs}"
       },
       "effect-textures": {
         "title": "Effekte unsichtbar: kein Platz für ihre Texturen",

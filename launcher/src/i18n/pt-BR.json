@@ -8967,10 +8967,12 @@
         "models": "Modelos sem espaço até agora: {models}."
       },
       "program-room": {
-        "title": "Feitiços ou bônus de mods não fazem nada: a lista do jogo estava cheia",
-        "text": "O jogo tem {places} lugares para o que feitiços, bônus e outros efeitos fazem. Seus mods precisam de mais, e o Kiln não conseguiu aumentar a lista. Efeitos de mods que ficaram de fora: {left}. Feitiços e bônus que precisam deles não fazem nada nesse mundo.",
-        "mods": "Mods com mais efeitos: {mods}.",
-        "out": "Ficaram de fora: {out}."
+        "title": "Alguns feitiços ou bônus de mods podem ficar sem efeito",
+        "text": "O jogo tem espaço para {places} programas de efeitos. O Kiln não conseguiu ampliar a lista. O número de programas de mods que ficaram de fora foi {left}. Os feitiços e bônus que dependem desses programas não funcionam nesse mundo.",
+        "mods": "Mods que ocupam mais espaço na lista — {mods}.",
+        "out": "Programas que ficaram de fora por mod — {out}.",
+        "unknown": "Mod desconhecido ({programs})",
+        "more": "Outros mods ({groups} no total) — {programs}"
       },
       "effect-textures": {
         "title": "Efeitos invisíveis: não há espaço para as texturas",

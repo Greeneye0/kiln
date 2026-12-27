@@ -10828,10 +10828,12 @@
         "models": "Modele bez miejsca do tej pory: {models}."
       },
       "program-room": {
-        "title": "Zaklęcia lub wzmocnienia z modów nie działają: lista gry była pełna",
-        "text": "Gra ma {places} miejsc na to, co robią zaklęcia, wzmocnienia i inne efekty. Twoje mody potrzebują więcej, a Kiln nie mógł wydłużyć listy. Pominięte efekty modów: {left}. Zaklęcia i wzmocnienia, które ich potrzebują, nic nie robią w tym świecie.",
-        "mods": "Mody z największą liczbą efektów: {mods}.",
-        "out": "Pominięte: {out}."
+        "title": "Niektóre zaklęcia lub wzmocnienia z modów mogą nie działać",
+        "text": "Gra ma miejsce na {places} programów obsługujących efekty. Kiln nie mógł powiększyć listy. Liczba niewczytanych programów z modów wynosi {left}. Zaklęcia i wzmocnienia wymagające tych programów nie działają w tym świecie.",
+        "mods": "Mody zajmujące najwięcej miejsc – {mods}.",
+        "out": "Niewczytane programy według modów – {out}.",
+        "unknown": "Nieznany mod ({programs})",
+        "more": "Pozostałe mody (łącznie {groups}) – {programs}"
       },
       "effect-textures": {
         "title": "Niewidzialne efekty: brak miejsca na ich tekstury",

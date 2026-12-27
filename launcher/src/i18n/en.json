@@ -10614,10 +10614,12 @@
         "models": "Models without room so far: {models}."
       },
       "program-room": {
-        "title": "Spells or buffs of mods do nothing: the game's list was full",
-        "text": "The game has {places} places for what spells, buffs and other effects do. Your mods need more, and Kiln could not make the list longer. Effects of mods that were left out: {left}. Spells and buffs that need them do nothing in that world.",
-        "mods": "Mods with the most effects: {mods}.",
-        "out": "Left out: {out}."
+        "title": "Some modded spells or buffs may have no effect",
+        "text": "The game has room for {places} effect programs. Kiln couldn't expand the list to load the remaining {left}. Spells and buffs that need those programs won't work in that world.",
+        "mods": "Mods using the most slots — {mods}.",
+        "out": "Programs left out by mod — {out}.",
+        "unknown": "Unknown mod ({programs})",
+        "more": "Other mods ({groups} total) — {programs}"
       },
       "effect-textures": {
         "title": "Effects turned invisible: no room for their textures",

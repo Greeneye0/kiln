@@ -52,6 +52,17 @@ describe("Kiln Doctor", () => {
       expect(list.title, name).toBe(table["doctor.finding.program-room.title"]);
       for (const part of ["2047", "312", "alpha 900, beta 500", "beta 312"]) expect(list.text, name).toContain(part);
       expect(list.text, name).not.toContain("{");
+      const grouped = {
+        id: "program-room-full", check: "program-room" as const, level: "warning" as const, title: "", text: "",
+        args: { places: "2047", left: "312", mods: "alpha 900, a mod 123, 2 more 45", out: "a mod 312" },
+        fix: { kind: "advice" as const, changes: [], lines: [], undo: false, gameClosed: false, steps: ["Backend step"], token: "" },
+      };
+      const summary = doctorWords((key, ...values) => fill(table[key], values, tag), grouped);
+      for (const part of ["alpha 900", "123", "45", "312"]) expect(summary.text, name).toContain(part);
+      expect(summary.text, name).not.toMatch(/a mod \d|2 more 45|\{/);
+      const advice = doctorSteps((key, ...values) => fill(table[key], values, tag), grouped);
+      expect(advice.length, name).toBe(3);
+      for (const part of ["kiln/config/content.json", '"expandedRoom": false', "true"]) expect(advice[0], name).toContain(part);
       const room = doctorWords((key, ...values) => fill(table[key], values, tag),
         { id: "model-room-full", check: "model-room", level: "warning", title: "", text: "",
           args: { model: "cave_wyrm_body", mod: "Big Mod", models: "3" } });

@@ -9548,10 +9548,12 @@
         "models": "Modèles restés sans place jusqu’ici : {models}."
       },
       "program-room": {
-        "title": "Des sorts ou des bonus de mods ne font rien : la liste du jeu était pleine",
-        "text": "Le jeu a {places} places pour ce que font les sorts, les bonus et les autres effets. Vos mods en demandent plus et Kiln n’a pas pu agrandir la liste. Effets de mods laissés de côté : {left}. Les sorts et les bonus qui en ont besoin ne font rien dans ce monde.",
-        "mods": "Mods avec le plus d’effets : {mods}.",
-        "out": "Laissés de côté : {out}."
+        "title": "Certains sorts ou bonus de mods risquent de rester sans effet",
+        "text": "Le jeu peut accueillir {places} programmes d’effets. Kiln n’a pas pu agrandir la liste. Le nombre de programmes de mods non chargés est de {left}. Les sorts et les bonus qui en dépendent ne fonctionnent pas dans ce monde.",
+        "mods": "Mods qui occupent le plus de places – {mods}.",
+        "out": "Programmes non chargés par mod – {out}.",
+        "unknown": "Mod inconnu ({programs})",
+        "more": "Autres mods ({groups} au total) – {programs}"
       },
       "effect-textures": {
         "title": "Effets invisibles : plus de place pour leurs textures",

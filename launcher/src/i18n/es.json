@@ -8967,10 +8967,12 @@
         "models": "Modelos sin sitio hasta ahora: {models}."
       },
       "program-room": {
-        "title": "Hechizos o mejoras de mods no hacen nada: la lista del juego estaba llena",
-        "text": "El juego tiene {places} sitios para lo que hacen los hechizos, las mejoras y otros efectos. Tus mods necesitan más y Kiln no pudo ampliar la lista. Efectos de mods que se quedaron fuera: {left}. Los hechizos y las mejoras que los necesitan no hacen nada en ese mundo.",
-        "mods": "Mods con más efectos: {mods}.",
-        "out": "Se quedaron fuera: {out}."
+        "title": "Puede que algunos hechizos o mejoras de los mods no tengan efecto",
+        "text": "El juego admite {places} programas de efectos. Kiln no pudo ampliar la lista. El número de programas de mods que quedaron sin cargar es {left}. Los hechizos y las mejoras que dependen de esos programas no funcionan en ese mundo.",
+        "mods": "Mods que ocupan más espacio en la lista — {mods}.",
+        "out": "Programas sin cargar por mod — {out}.",
+        "unknown": "Mod desconocido ({programs})",
+        "more": "Otros mods ({groups} en total) — {programs}"
       },
       "effect-textures": {
         "title": "Efectos invisibles: no hay sitio para sus texturas",

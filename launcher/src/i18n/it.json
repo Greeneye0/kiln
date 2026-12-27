@@ -10322,10 +10322,12 @@
         "models": "Modelli rimasti senza spazio finora: {models}."
       },
       "program-room": {
-        "title": "Incantesimi o potenziamenti delle mod non fanno nulla: la lista del gioco era piena",
-        "text": "Il gioco ha {places} posti per quello che fanno incantesimi, potenziamenti e altri effetti. Le tue mod ne richiedono di più e Kiln non ha potuto allungare la lista. Effetti di mod rimasti fuori: {left}. Gli incantesimi e i potenziamenti che ne hanno bisogno non fanno nulla in quel mondo.",
-        "mods": "Mod con più effetti: {mods}.",
-        "out": "Rimasti fuori: {out}."
+        "title": "Alcuni incantesimi o potenziamenti delle mod potrebbero non avere effetto",
+        "text": "Il gioco ha spazio per {places} programmi che gestiscono gli effetti. Kiln non ha potuto ampliare l’elenco. Il numero di programmi delle mod rimasti esclusi è {left}. Gli incantesimi e i potenziamenti che dipendono da questi programmi non funzionano in quel mondo.",
+        "mods": "Mod che occupano più posti – {mods}.",
+        "out": "Programmi non caricati per mod – {out}.",
+        "unknown": "Mod sconosciuta ({programs})",
+        "more": "Altre mod ({groups} in totale) – {programs}"
       },
       "effect-textures": {
         "title": "Effetti invisibili: non c’è spazio per le loro texture",
