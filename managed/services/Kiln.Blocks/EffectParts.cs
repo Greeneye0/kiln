@@ -139,7 +139,8 @@ public sealed record VfxRef
 
     /// <summary>The block's name, <c>"mod:name"</c>, or <c>"game:name"</c>.</summary>
     public string Name { get; init; }
-    /// <summary>Where on the body it shows, where there is a body. Null: the field's own place, a cast's hand and otherwise the root.</summary>
+    /// <summary>Where on the body it shows. Omit for the field's default, such as the casting hand or a held model's own attachment.
+    /// On daggers, <see cref="VfxSlot.LeftHand"/> or <see cref="VfxSlot.RightHand"/> selects just that blade.</summary>
     public VfxSlot? Slot { get; init; }
     /// <summary>Metres from the slot, in the slot's own axes. Since 1.0 a held effect uses all three coordinates, including zero.
     /// Leave this unset to keep the template's offset (0.8 m along local Y on a rigid item).</summary>

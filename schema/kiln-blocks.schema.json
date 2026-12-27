@@ -870,7 +870,7 @@
           "properties": {
             "name": { "type": "string", "minLength": 1 },
             "slot": { "enum": ["root", "head", "chest", "leftHand", "rightHand", "feet", "weapon"] },
-            "offset": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3, "description": "Metres from the slot, in the slot's own axes." },
+            "offset": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3, "description": "Metres from the slot in its own axes. Since 1.0 a held effect uses all three coordinates, including zero. Omit for the template's offset (0.8 m along local Y on a rigid item)." },
             "attach": { "type": "boolean", "description": "Follows the slot while it plays (default), or stays where it started. What an effect spawns stays where the effect happened." },
             "seconds": { "type": "number", "exclusiveMinimum": 0, "description": "On an effect, how long it plays. Default: the VFX's own length. Since 0.2.0-dev.32.37 a game VFX with a duration parameter also runs that long (by GUID; by name when tint, size or parameters are set too)." },
             "loop": { "type": "boolean", "description": "On a zone: it plays again every seconds (needed for a game VFX; a Kiln VFX's own length by default), at the zone's first hit after that, until the zone ends. Elsewhere an error. Since 0.2.0-dev.32.37." },
@@ -1419,7 +1419,7 @@
         "icon": { "type": "string", "anyOf": [ { "$ref": "#/$defs/iconPng" }, { "not": { "pattern": "\\.[pP][nN][gG]$" } } ], "x-kiln-message": "item:<name>, an item's GUID, or a PNG in the mod's folder by a path relative to it (no full path, no '..')", "description": "The icon alone: item:<name>, or a PNG in the mod's folder. A PNG asks nothing more of players' games: with clients \"kiln\" a player without the mod sees like's icon, or the starter's." },
         "dropped": { "$ref": "#/$defs/itemRef", "description": "An item whose model this shows lying on the ground." },
         "tint": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "description": "The colour of the parts the game lets you tint." },
-        "vfx": { "$ref": "#/$defs/vfx", "description": "A VFX on the thing itself while it is there: in the hand while held (right hand, at the grip, by default), or on what stands there for a placed thing." },
+        "vfx": { "$ref": "#/$defs/vfx", "description": "An effect on the held model or placed prop. Since 1.0 held models follow the starter's hand or arm. Both daggers light up unless slot is leftHand or rightHand. Set offset to [0, 0, 0] for the origin. Armor loads without the effect and warns once." },
         "animated": { "$ref": "#/$defs/animatedModel" }
       },
       "additionalProperties": false
