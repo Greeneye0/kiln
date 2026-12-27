@@ -314,12 +314,14 @@ fn emf_works_on_rented_servers_including_switch_on_ini_and_hand_placed_guard() {
     assert_eq!((tamer_item.action, tamer_item.to.as_deref()), (AddAction::New, Some("emf/mods/tamer")));
     assert_eq!(hand_item.action, AddAction::Refused);
 
-    // Plan + Apply uploads emf/mods/tamer
+    // Plan + Apply uploads both emf/mods/tamer AND kiln/config/emf/tamer.ini (enabled=1)
     let plan = ops::plan_at(&dirs, "r1", layout.clone(), &mut s, &Request::Add { entries: vec![tamer_item.entry.clone()] }, &mut NoProgress).unwrap();
     assert!(plan.changes.iter().any(|c| c.places().contains(&"emf/mods/tamer")), "{plan:#?}");
+    assert!(plan.changes.iter().any(|c| c.places().contains(&"kiln/config/emf/tamer.ini")), "{plan:#?}");
     assert!(plan.notes.iter().any(|n| n.contains("stop it in your host's panel")), "{plan:#?}");
     let applied = ops::apply_at(&dirs, "r1", &spec, layout.clone(), &mut s, &plan.id, &mut NoProgress).unwrap();
     assert!(host.join("emf/mods/tamer/main.lua").is_file());
+    assert_eq!(std::fs::read_to_string(host.join("kiln/config/emf/tamer.ini")).unwrap(), "[tamer]\nenabled=1\n");
     assert_eq!(std::fs::read_to_string(host.join("emf/mods/hand_emf/main.lua")).unwrap(), "-- host hand\n");
     assert!(applied.status.mods.iter().any(|m| m.kind == Some(ModKind::Emf) && m.id == "tamer" && m.enabled));
 
@@ -357,6 +359,15 @@ fn emf_works_on_rented_servers_including_switch_on_ini_and_hand_placed_guard() {
     let res_plan = ops::plan_at(&dirs, "r1", layout.clone(), &mut s, &Request::Restore { backup: backup_name }, &mut NoProgress).unwrap();
     ops::apply_at(&dirs, "r1", &spec, layout.clone(), &mut s, &res_plan.id, &mut NoProgress).unwrap();
     assert!(host.join("emf/mods/tamer/main.lua").is_file());
+
+    // Owner wrote enabled=0 on the host -> stays untouched on update
+    put(&host, "kiln/config/emf/tamer.ini", b"[tamer]\nenabled=0\nkey=val\n");
+    let tamer_v2 = emf_lua_mod(&t.0, "tamer-rented-2", "tamer", "2.0.0", r#""enabled":false"#);
+    let r2 = import_one(&dirs, &tamer_v2, ModKind::Emf, "tamer");
+    let up_plan = ops::plan_at(&dirs, "r1", layout.clone(), &mut s, &Request::Add { entries: vec![r2] }, &mut NoProgress).unwrap();
+    assert!(!up_plan.changes.iter().any(|c| c.places().contains(&"kiln/config/emf/tamer.ini")), "{up_plan:#?}");
+    ops::apply_at(&dirs, "r1", &spec, layout.clone(), &mut s, &up_plan.id, &mut NoProgress).unwrap();
+    assert_eq!(std::fs::read_to_string(host.join("kiln/config/emf/tamer.ini")).unwrap(), "[tamer]\nenabled=0\nkey=val\n");
 }
 
 #[cfg(all(unix, feature = "control-server", feature = "zip"))]
@@ -387,6 +398,7 @@ fn emf_works_through_control_port_local_kilnctl_and_docker_hosts() {
     // local host helpers (used by both Kilnctl and Docker server-origin ops)
     let res = local::add_path(&dirs, &inst, &zip_path, Consent::default()).unwrap();
     assert_eq!(res["added"][0]["to"], "emf/mods/tamer");
+    assert_eq!(std::fs::read_to_string(server.join("kiln/config/emf/tamer.ini")).unwrap(), "[tamer]\nenabled=1\n");
 
     let listed = local::list(&inst).unwrap();
     assert!(listed.iter().any(|m| m.kind == Some(ModKind::Emf) && m.id == "tamer" && m.enabled));
@@ -462,6 +474,7 @@ fn kilnpack_and_format1_modpack_include_emf_mods() {
 
     pack::install_server(&owner, &inst, &req, &mut NoProgress).unwrap();
     assert!(server.join("emf/mods/tamer/main.lua").is_file());
+    assert_eq!(std::fs::read_to_string(server.join("kiln/config/emf/tamer.ini")).unwrap(), "[tamer]\nenabled=1\n");
 
     // Format-1 server modpack includes EMF mod with clients: "mod"
     let required = modpack::required(&server).unwrap();
@@ -515,6 +528,57 @@ fn client_only_emf_mods_stay_out_of_servers_fresh_and_legacy() {
     assert!(legacy_plan[0].reason.as_deref().unwrap_or("").contains("game client only"));
 }
 
+// ----------------------------------------------------------------------------- Point 3
+
+#[test]
+fn emf_mod_with_default_off_gets_enabled_one_without_touching_owners_value_or_other_bytes() {
+    let t = tmp("switch-on");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let server = t.0.join("server");
+    let inst = instance(&server);
+
+    // 1. Default-off EMF mod with no ini yet -> creates kiln/config/emf/tamer.ini with enabled=1
+    let off_mod = emf_lua_mod(&t.0, "tamer-off", "tamer", "1.0.0", r#""enabled":false"#);
+    let r_off = import_one(&dirs, &off_mod, ModKind::Emf, "tamer");
+    add::add(&dirs, &inst, &[r_off], &mut NoProgress).unwrap();
+    assert_eq!(std::fs::read_to_string(server.join("kiln/config/emf/tamer.ini")).unwrap(), "[tamer]\nenabled=1\n");
+
+    // 2. Default-on (or omitted enabled) EMF mod -> does NOT create any ini
+    let on_mod = emf_lua_mod(&t.0, "ward-on", "ward_on", "1.0.0", "");
+    let r_on = import_one(&dirs, &on_mod, ModKind::Emf, "ward_on");
+    add::add(&dirs, &inst, &[r_on], &mut NoProgress).unwrap();
+    assert!(!server.join("kiln/config/emf/ward_on.ini").exists());
+
+    // 3. Existing ini with owner's enabled=0 (and comments / ANSI bytes / CRLF) -> stays byte-for-byte identical
+    let owner_off_bytes = b"\xef\xbb\xbf; owner switched off\r\n[OwnerOff]\r\nEnabled = 0\r\nnote=caf\xe9\r\n[other]\r\nx=1\r\n";
+    put(&server, "kiln/config/emf/owneroff.ini", owner_off_bytes);
+    let owner_off_mod = emf_lua_mod(&t.0, "owneroff-1", "owneroff", "1.0.0", r#""enabled":false"#);
+    let r_owner_off = import_one(&dirs, &owner_off_mod, ModKind::Emf, "owneroff");
+    add::add(&dirs, &inst, &[r_owner_off], &mut NoProgress).unwrap();
+    assert_eq!(std::fs::read(server.join("kiln/config/emf/owneroff.ini")).unwrap(), owner_off_bytes);
+    // Switching off and back on also preserves owner's enabled=0 byte-for-byte
+    control::set_enabled(&inst, "owneroff", false).unwrap();
+    control::set_enabled(&inst, "owneroff", true).unwrap();
+    assert_eq!(std::fs::read(server.join("kiln/config/emf/owneroff.ini")).unwrap(), owner_off_bytes);
+
+    // 4. Existing ini with other settings & ANSI bytes & CRLF but NO enabled key -> inserts enabled=1, keeps other bytes
+    let partial_bytes = b"; kept comment\r\n[partial_emf]\r\nwheel_key=F3\r\nlabel=caf\xe9\r\n[extra]\r\nenabled=0\r\n";
+    put(&server, "kiln/config/emf/partial_emf.ini", partial_bytes);
+    let partial_mod = emf_lua_mod(&t.0, "partial-1", "partial_emf", "1.0.0", r#""enabled":false"#);
+    let r_partial = import_one(&dirs, &partial_mod, ModKind::Emf, "partial_emf");
+    add::add(&dirs, &inst, &[r_partial], &mut NoProgress).unwrap();
+    let expected_partial = b"; kept comment\r\n[partial_emf]\r\nenabled=1\r\nwheel_key=F3\r\nlabel=caf\xe9\r\n[extra]\r\nenabled=0\r\n";
+    assert_eq!(std::fs::read(server.join("kiln/config/emf/partial_emf.ini")).unwrap(), expected_partial);
+
+    // 5. Existing ini without the mod's section at all -> appends [nosec]\nenabled=1\n, keeps existing bytes verbatim
+    let other_sec = b"[other]\nfoo=bar\n";
+    put(&server, "kiln/config/emf/nosec.ini", other_sec);
+    let nosec_mod = emf_lua_mod(&t.0, "nosec-1", "nosec", "1.0.0", r#""enabled":false"#);
+    let r_nosec = import_one(&dirs, &nosec_mod, ModKind::Emf, "nosec");
+    add::add(&dirs, &inst, &[r_nosec], &mut NoProgress).unwrap();
+    assert_eq!(std::fs::read(server.join("kiln/config/emf/nosec.ini")).unwrap(), b"[other]\nfoo=bar\n[nosec]\nenabled=1\n");
+}
+
 // ----------------------------------------------------------------------------- Point 5
 
 #[test]
@@ -560,6 +624,7 @@ fn multi_part_download_places_emf_lua_mod_with_portraits_and_three_eml_packs_in_
     assert!(server.join("emf/mods/tamer/main.lua").is_file());
     assert!(server.join("emf/mods/tamer/portraits/wolf.png").is_file());
     assert!(server.join("emf/mods/tamer/config/defaults.json").is_file());
+    assert_eq!(std::fs::read_to_string(server.join("kiln/config/emf/tamer.ini")).unwrap(), "[tamer]\nenabled=1\n");
     for pack_id in ["pack_alpha", "pack_beta", "pack_gamma"] {
         assert!(server.join(format!("kiln/eml/mods/{pack_id}/src/mod.lua")).is_file());
     }

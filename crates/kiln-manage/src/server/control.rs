@@ -669,6 +669,12 @@ fn sync_impl_with(dirs: &DataDirs, instance: &ServerInstance, mods: &[LibraryRef
             && let Some(said) = crate::engine_mods::carried(&server, r.kind, &r.id, c, done, &target)? {
             progress.report(None, &said);
         }
+        if r.kind == ModKind::Emf
+            && !crate::winpath::same_folder(&dst_root, &crate::engine_mods::server_disabled_root(ModKind::Emf, &server))
+            && let Some(said) = crate::emf_content::ensure_server_enabled(&server, &target, &r.id)?
+        {
+            progress.report(None, &said);
+        }
         if r.kind == ModKind::Kiln && !was_disabled {
             if existed { op(&live, "mod_reload", "id", &r.id, progress) } else { op(&live, "mod_load", "folder", &r.id, progress) }
         }
@@ -1081,6 +1087,9 @@ fn set_engine_enabled(server: &Path, folder: &str, enabled: bool, running: bool,
             copies.insert(from, orig);
             return Err(error);
         }
+    }
+    if enabled && kind == ModKind::Emf {
+        let _ = crate::emf_content::ensure_server_enabled(server, &to, folder)?;
     }
     // Switching on a ShroudForge mod may make ShroudForge run EML mods on this server: move launcher-owned EML copies.
     if reconcile {

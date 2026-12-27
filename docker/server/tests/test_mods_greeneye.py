@@ -295,6 +295,37 @@ class UniversalPackageTests(unittest.TestCase):
             self.assertFalse((m.server / "emf" / "mods" / "hud_emf").exists())
             self.assertTrue(any("emf/mods/hud_emf" in n and mods_sync.CLIENT_ONLY_WHY in n for n in res2["leftOut"]), res2["leftOut"])
 
+    def test_default_off_emf_mod_gets_enabled_one_preserving_owner_ini(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            m = _Mods(Path(td))
+            tamer = {"mod.json": json.dumps({"id": "tamer", "version": "1.0.0", "emf": 14, "main": "main.lua", "enabled": False}).encode(),
+                     "main.lua": b"return {}\n"}
+            owneroff = {"mod.json": json.dumps({"id": "owneroff", "version": "1.0.0", "emf": 14, "main": "main.lua", "enabled": False}).encode(),
+                        "main.lua": b"return {}\n"}
+            partial = {"mod.json": json.dumps({"id": "partial", "version": "1.0.0", "emf": 14, "main": "main.lua", "enabled": False}).encode(),
+                       "main.lua": b"return {}\n"}
+            cfg = m.server / "kiln" / "config" / "emf"
+            cfg.mkdir(parents=True)
+            owner_bytes = b"\xef\xbb\xbf; keep\r\n[OwnerOff]\r\nEnabled = 0\r\nnote=caf\xe9\r\n"
+            partial_bytes = b"; keep\r\n[partial]\r\nwheel_key=F3\r\nnote=caf\xe9\r\n"
+            (cfg / "owneroff.ini").write_bytes(owner_bytes)
+            (cfg / "partial.ini").write_bytes(partial_bytes)
+            mixed = {"mod.json": json.dumps({"id": "MixedCase", "version": "1.0.0", "emf": 14, "main": "main.lua", "enabled": False}).encode(),
+                     "main.lua": b"return {}\n"}
+            bad_dot = {"mod.json": json.dumps({"id": "bad.", "version": "1.0.0", "emf": 14, "main": "main.lua", "enabled": False}).encode(),
+                       "main.lua": b"return {}\n"}
+            write_zip(m.mods / "tamer.zip", tamer, top="tamer")
+            write_zip(m.mods / "owneroff.zip", owneroff, top="owneroff")
+            write_zip(m.mods / "partial.zip", partial, top="partial")
+            write_zip(m.mods / "mixed.zip", mixed, top="mixed")
+            write_zip(m.mods / "baddot.zip", bad_dot, top="baddot")
+            m.sync()
+            self.assertEqual((cfg / "tamer.ini").read_bytes(), b"[tamer]\nenabled=1\n")
+            self.assertEqual((cfg / "owneroff.ini").read_bytes(), owner_bytes)
+            self.assertEqual((cfg / "partial.ini").read_bytes(), b"; keep\r\n[partial]\r\nenabled=1\r\nwheel_key=F3\r\nnote=caf\xe9\r\n")
+            self.assertEqual((cfg / "mixedcase.ini").read_bytes(), b"[mixedcase]\nenabled=1\n")
+            self.assertFalse((cfg / "bad..ini").exists())
+
 
 class ControlPortUploadTests(unittest.TestCase):
     def test_the_launcher_s_library_upload_lands_in_greeneye(self) -> None:

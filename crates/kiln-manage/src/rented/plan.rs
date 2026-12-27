@@ -10,13 +10,15 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-/// Folders whose entries are units, with how deep their units sit: `kiln/mods/<x>`, `kiln/disabled/<kind>/<x>`, `emf/mods/<x>`.
-pub const CONTAINERS: [(&str, usize); 7] = [
+/// Folders whose entries are units, with how deep their units sit: `kiln/mods/<x>`, `kiln/disabled/<kind>/<x>`,
+/// `kiln/config/emf/<id>.ini`, `emf/mods/<x>`.
+pub const CONTAINERS: [(&str, usize); 8] = [
     ("kiln/mods", 3),
     ("kiln/native", 3),
     ("kiln/eml/mods", 4),
     ("kiln/disabled", 4),
     ("kiln/kept-mod-files", 4),
+    ("kiln/config/emf", 4),
     ("emf/mods", 3),
     ("mods", 2),
 ];

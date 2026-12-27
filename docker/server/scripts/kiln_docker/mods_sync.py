@@ -736,6 +736,149 @@ def _write_package_file(dst_path: Path, data: bytes) -> None:
     write_bytes_atomic(dst_path, data, mode=0o644)
 
 
+EMF_ID_RE = re.compile(r"^[a-z0-9_.-]{1,48}$")
+MAX_EMF_INI_BYTES = 1024 * 1024
+
+
+def _ensure_emf_server_enabled_bytes(raw: bytes | None, mod_id: str) -> bytes | None:
+    """Ensure `[<mod_id>] enabled=1` in `<server>/kiln/config/emf/<mod_id>.ini` when an EMF mod's mod.json defaults to
+    `"enabled": false`. Any existing `enabled` key in the first matching section (case-insensitive, as kiln-emf reads
+    it) stays untouched; every other byte (BOM, UTF-16LE, ANSI bytes, comments, line endings, other sections) stays
+    byte for byte. UTF-16BE is left untouched."""
+    if raw is None:
+        return f"[{mod_id}]\nenabled=1\n".encode("utf-8")
+    if raw.startswith(b"\xfe\xff"):
+        return None
+    if raw.startswith(b"\xff\xfe"):
+        bom = raw[:2]
+        body = raw[2:]
+        even = len(body) - (len(body) % 2)
+        tail = body[even:]
+        units = [int.from_bytes(body[i:i + 2], "little") for i in range(0, even, 2)]
+        wide = True
+    elif raw.startswith(b"\xef\xbb\xbf"):
+        bom = raw[:3]
+        tail = b""
+        units = list(raw[3:])
+        wide = False
+    else:
+        bom = b""
+        tail = b""
+        units = list(raw)
+        wide = False
+
+    def trim(start: int, stop: int) -> tuple[int, int]:
+        while start < stop and units[start] in (0x20, 0x09, 0x0D):
+            start += 1
+        while stop > start and units[stop - 1] in (0x20, 0x09, 0x0D):
+            stop -= 1
+        return start, stop
+
+    def ascii_eq(start: int, stop: int, s: str) -> bool:
+        if stop - start != len(s):
+            return False
+        for u, ch in zip(units[start:stop], s.encode("ascii")):
+            if u >= 128 or bytes([u]).lower() != bytes([ch]).lower():
+                return False
+        return True
+
+    at = 0
+    inside = False
+    section_end: int | None = None
+    n = len(units)
+    while at < n:
+        try:
+            stop = units.index(0x0A, at)
+            end = stop + 1
+        except ValueError:
+            stop = n
+            end = n
+        ls, le = trim(at, stop)
+        at = end
+        if ls >= le or units[ls] in (ord(";"), ord("#")):
+            continue
+        if units[ls] == ord("["):
+            if inside:
+                break
+            try:
+                close = units.index(ord("]"), ls, le)
+            except ValueError:
+                close = le
+            ns, ne = trim(ls + 1, close)
+            if ascii_eq(ns, ne, mod_id):
+                inside = True
+                section_end = end
+        elif inside:
+            try:
+                eq = units.index(ord("="), ls, le)
+            except ValueError:
+                continue
+            ks, ke = trim(ls, eq)
+            if ascii_eq(ks, ke, "enabled"):
+                return None
+
+    try:
+        first_nl = units.index(0x0A)
+        eol = [0x0D, 0x0A] if first_nl > 0 and units[first_nl - 1] == 0x0D else [0x0A]
+    except ValueError:
+        eol = [0x0A]
+
+    def units_of(s: str) -> list[int]:
+        if wide:
+            b = s.encode("utf-16-le")
+            return [int.from_bytes(b[i:i + 2], "little") for i in range(0, len(b), 2)]
+        return list(s.encode("ascii"))
+
+    kv = units_of("enabled=1") + eol
+    if section_end is not None:
+        ins = kv if section_end > 0 and units[section_end - 1] == 0x0A else eol + kv
+        units[section_end:section_end] = ins
+    else:
+        if units and units[-1] != 0x0A:
+            units.extend(eol)
+        units.extend(units_of(f"[{mod_id}]") + eol + kv)
+
+    if wide:
+        out = bom + b"".join(u.to_bytes(2, "little") for u in units) + tail
+    else:
+        out = bom + bytes(units) + tail
+    return out
+
+
+def _ensure_emf_server_enabled(server_dir: Path, mod_dir: Path) -> None:
+    """Write `enabled=1` in `<server>/kiln/config/emf/<id>.ini` for a placed default-off EMF mod."""
+    manifest = mod_dir / "mod.json"
+    if not manifest.is_file() or manifest.is_symlink():
+        return
+    doc = _json_doc(manifest.read_bytes()[:MAX_MANIFEST_READ])
+    if doc is None or doc.get("enabled") is not False:
+        return
+    raw_id = doc.get("id")
+    if not isinstance(raw_id, str):
+        return
+    mod_id = raw_id.lower()
+    if not EMF_ID_RE.fullmatch(mod_id) or mod_id.endswith("."):
+        return
+    cfg_dir = server_dir / "kiln" / "config" / "emf"
+    ini_path = cfg_dir / f"{mod_id}.ini"
+    cur = server_dir
+    for part in ("kiln", "config", "emf", f"{mod_id}.ini"):
+        cur = cur / part
+        if cur.is_symlink():
+            log_warn(f"Refusing symlink while enabling EMF mod {mod_id}: {cur}")
+            return
+    before: bytes | None = None
+    if ini_path.exists():
+        if not ini_path.is_file() or ini_path.stat().st_size > MAX_EMF_INI_BYTES:
+            return
+        before = ini_path.read_bytes()
+    after = _ensure_emf_server_enabled_bytes(before, mod_id)
+    if after is None:
+        return
+    cfg_dir.mkdir(parents=True, exist_ok=True)
+    write_bytes_atomic(ini_path, after, mode=0o644)
+
+
 def _place_layout(
     server_dir: Path,
     src_path: Path,
@@ -750,6 +893,8 @@ def _place_layout(
                 extract_zip_safely(src_path, dst_path, strip_prefix=path)
             else:
                 copy_tree_no_links(src_path / path, dst_path)
+            if unit.startswith("emf/mods/"):
+                _ensure_emf_server_enabled(server_dir, dst_path)
         elif is_zip:
             with zipfile.ZipFile(src_path, "r") as zf:
                 _write_package_file(dst_path, zf.read(path))
@@ -919,6 +1064,8 @@ def sync_mods_directory(
                 extract_zip_safely(src_path, dst_path, strip_prefix=what[1])
             else:
                 copy_tree_no_links(src_path, dst_path)
+            if tree and unit.startswith("emf/mods/"):
+                _ensure_emf_server_enabled(server_dir, dst_path)
             new_entries[rel_src] = _manifest_entry(fp, [unit])
             synced.append(unit)
         except Exception as exc:
