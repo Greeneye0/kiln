@@ -58,6 +58,10 @@ const char* verdict_name(Verdict v);
 // compute, when requested, reports the common cs_main prefilter for the voxel pass.
 bool candidate(const uint32_t* w, size_t n, bool* compute = nullptr);
 
+// Shared with the voxel material count pass. Both labels must be in the
+// same function and no path from its entry may reach use without source.
+bool dominates(const uint32_t* w, size_t n, uint32_t source, uint32_t use);
+
 // The whole job. `out` is only written on Verdict::patched (it then holds the input plus 41 words). `info` may be null.
 // Never throws except std::bad_alloc; never reads outside `w[0, n)`.
 Verdict patch(const uint32_t* w, size_t n, std::vector<uint32_t>* out, Info* info);

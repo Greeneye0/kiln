@@ -181,6 +181,7 @@ void case_shape() {
     check(fixture::Brick(1));
     check(fixture::Brick(3));
     check(fixture::Brick(2, true)); // the fetch belongs to another function
+    check(fixture::Brick(2, false, fixture::Brick::bypass)); // a path around the fetch
     fixture::Brick b;
     const auto original = b;
     auto put = [&](size_t at, uint32_t word) {
@@ -212,6 +213,11 @@ void case_shape() {
     EXPECT(out.size() > original.code.size());
     std::vector<uint32_t> twice;
     EXPECT(brick::patch(out.data(), out.size(), twice) != brick::Verdict::patched && twice.empty());
+    fixture::Brick material(2, false, fixture::Brick::material);
+    EXPECT(brick::patch(material.code.data(), material.code.size(), out) == brick::Verdict::patched);
+    std::ofstream file(g_state / "material.spv", std::ios::binary);
+    file.write(reinterpret_cast<const char*>(out.data()), out.size()*4);
+    EXPECT(file.good());
 }
 
 void case_brick() {

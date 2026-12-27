@@ -334,6 +334,15 @@ const char* verdict_name(Verdict v) {
     return "?";
 }
 
+bool dominates(const uint32_t* w, size_t n, uint32_t source, uint32_t use) {
+    Analysis a;
+    if (!a.run(w, n)) return false;
+    const auto from = a.label_block.find(source), to = a.label_block.find(use);
+    if (from == a.label_block.end() || to == a.label_block.end()) return false;
+    const auto fn = a.blocks[from->second].fn;
+    return fn == a.blocks[to->second].fn && a.reach(fn, kNone, to->second) && a.dominates(fn, from->second, to->second);
+}
+
 bool candidate(const uint32_t* w, size_t n, bool* compute) {
     if (compute) *compute = false;
     if (!header_ok(w, n)) return false;

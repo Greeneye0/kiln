@@ -14,7 +14,8 @@ struct Brick {
         code.push_back((uint32_t(args.size()+1) << 16) | opcode);
         code.insert(code.end(), args);
     }
-    explicit Brick(unsigned neighbours = 2, bool other_function = false) {
+    enum Flow { direct, material, bypass };
+    explicit Brick(unsigned neighbours = 2, bool other_function = false, Flow flow = direct) {
         op(17, {1}); // Shader
         op(11, {79,0x4c534c47,0x6474732e,0x3035342e,0}); // GLSL.std.450
         op(14, {0,1});
@@ -30,7 +31,11 @@ struct Brick {
         op(32, {11,0,10});
         op(43, {8,12,0}); op(59, {11,13,0});
         op(46, {9,14}); op(43, {4,15,0}); op(43, {4,16,0x3f800000});
+        op(41,{75,82});
         op(54, {2,1,0,3}); op(248, {17});
+        if (flow == bypass) {
+            op(247,{81,0}); op(250,{82,80,81}); op(248,{80});
+        }
         op(61, {10,18,13});
         op(95, {7,19,18,14,2,12}); // ImageFetch, Lod 0
         op(81, {4,20,19,0});
@@ -39,12 +44,15 @@ struct Brick {
             op(54, {2,70,0,3}); op(248, {71});
         }
         op(80, {6,21,15,15,20}); // pixel
+        if (flow != direct) { op(249,{81}); op(248,{81}); }
         op(80, {7,72,15,15,16,16});
-        op(79, {6,73,72,72,0,1,2}); // XYZ of the homogeneous W row
-        op(81, {4,74,72,3});
-        op(148,{4,76,73,21});
-        op(129,{4,77,76,74});
-        op(136,{4,78,16,77});
+        if (flow == direct) {
+            op(79, {6,73,72,72,0,1,2}); // XYZ of the homogeneous W row
+            op(81, {4,74,72,3});
+            op(148,{4,76,73,21});
+            op(129,{4,77,76,74});
+            op(136,{4,78,16,77});
+        }
         for (unsigned n = 0; n < neighbours; ++n) {
             const auto id = 24 + n*4;
             op(80, {5,id,n ? 15u : 16u,n ? 16u : 15u});
@@ -52,12 +60,14 @@ struct Brick {
             op(80, {6,id+3,id+1,id+2,15});
             operands.push_back(code.size()-1);
             const auto r = 36 + n*12;
-            op(148,{4,r,73,id+3});
-            op(129,{4,r+1,r,74});
-            op(136,{4,r+2,16,r+1});
-            for (unsigned k : {3u,5u,7u}) {
-                op(148,{4,r+k,73,id+3});
-                op(129,{4,r+k+1,r+k,74});
+            const bool split = flow != direct && !n;
+            for (unsigned k : {0u,3u,5u,7u}) {
+                const auto row = split && k ? 80+k : 73u;
+                if (split) op(79,{6,row,72,72,0,1,2});
+                op(148,{4,r+k,row,id+3});
+                if (split) op(81,{4,row+1,72,3});
+                op(129,{4,r+k+1,r+k,row+1});
+                if (!k) op(136,{4,r+2,16,r+1});
             }
             op(80,{6,r+9,r+4,r+6,r+8});
             op(142,{6,r+10,r+9,r+2});
