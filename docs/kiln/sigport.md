@@ -697,8 +697,11 @@ polls require a scratch state/inbox and never download or post to Discord.
 ### Exe cache
 A port needs the old exe after SteamCMD has replaced it. kilnctl keeps a copy of the exes with a verified record in
 `~/.local/state/kiln/exe-cache/<sha256>.exe` (reflinked when the filesystem can, never executed). The copy is made
-by `update` (before SteamCMD), `port` and `gate`. When a new copy is made, the cache keeps the three newest and the
-build each instance runs now; older copies are removed. The port's old exe defaults to the newest cached exe with a verified
+by `update` (before SteamCMD), `port` and `gate`. On Linux, kilnctl writes a `<sha256>.kilnctl-server` receipt for
+each new server copy. After the command it keeps the three newest such copies and each instance's current build.
+Only unchanged copies with a matching receipt count. Client exes, older copies without receipts, hand-kept files,
+links and pairs with a `.kfc` stay. Cleanup skips a busy cache or an unreadable instance or exe.
+The port's old exe defaults to the newest cached exe with a verified
 record (deployed `kiln/sigdb/builds/server/` or the source tree's `sigdb/builds/server/`).
 
 ### `kilnctl update <name>`

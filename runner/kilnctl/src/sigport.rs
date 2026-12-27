@@ -5,6 +5,9 @@
 //! An update replaces the exe, and a port needs the old exe next to the new one, so kilnctl keeps a copy of the exes
 //! that have a verified record (`<state>/exe-cache/<sha256>.exe`, reflinked when the filesystem can): the newest
 //! three, and the build each instance runs now. The copy is never executed.
+#[cfg(target_os = "linux")]
+pub(crate) mod retention;
+
 use crate::config::Instance;
 use crate::{kiln, util};
 use anyhow::{Context, Result, bail};
@@ -16,58 +19,46 @@ pub fn cache_dir() -> PathBuf {
 }
 
 /// Copies `exe` into the cache as `<sha>.exe` (once). Returns the cached path.
-pub fn cache_exe(exe: &Path, sha: &str) -> Result<PathBuf> {
+fn cache_exe(exe: &Path, sha: &str) -> Result<PathBuf> {
     let dst = cache_dir().join(format!("{sha}.exe"));
     if dst.exists() {
         return Ok(dst);
     }
     std::fs::create_dir_all(cache_dir())?;
     let tmp = cache_dir().join(format!(".{sha}.tmp{}", std::process::id()));
-    util::run_status(Command::new("cp").args(["--reflink=auto", "--"]).arg(exe).arg(&tmp), "cp (exe cache)")?;
-    if util::sha256(&tmp)? != sha {
-        let _ = std::fs::remove_file(&tmp);
-        bail!("{} changed while it was copied", exe.display());
+    let _copy = std::fs::File::create_new(&tmp)?;
+    let copied = (|| -> Result<()> {
+        util::run_status(Command::new("cp").args(["--reflink=auto", "--"]).arg(exe).arg(&tmp), "cp (exe cache)")?;
+        if util::sha256(&tmp)? != sha {
+            bail!("{} changed while it was copied", exe.display());
+        }
+        // Publish without replacing a file somebody else just put there.
+        std::fs::hard_link(&tmp, &dst)?;
+        Ok(())
+    })();
+    let _ = std::fs::remove_file(&tmp);
+    if let Err(e) = copied {
+        if e.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == std::io::ErrorKind::AlreadyExists)
+            && util::sha256(&dst).ok().as_deref() == Some(sha)
+        {
+            return Ok(dst); // another kilnctl finished the same copy first
+        }
+        return Err(e);
     }
-    std::fs::rename(&tmp, &dst)?;
-    prune_cache();
+    #[cfg(target_os = "linux")]
+    retention::record(&dst, sha, &_copy);
     Ok(dst)
 }
 
 /// How many cached exes stay besides the builds instances run now: the newest ones are the next ports' baselines.
-pub const KEEP_NEWEST: usize = 3;
+#[cfg(any(target_os = "linux", test))]
+const KEEP_NEWEST: usize = 3;
 
 /// The cached exes (`(cached at, sha)`) to remove: all but the `keep` newest, never a build in `in_use`.
+#[cfg(any(target_os = "linux", test))]
 fn to_prune(mut entries: Vec<(std::time::SystemTime, String)>, keep: usize, in_use: &[String]) -> Vec<String> {
     entries.sort_by(|a, b| b.0.cmp(&a.0));
     entries.into_iter().skip(keep).map(|(_, sha)| sha).filter(|sha| !in_use.contains(sha)).collect()
-}
-
-/// Keeps the cache from growing by one server exe per game build: the [`KEEP_NEWEST`] newest stay, and so does the
-/// build each instance runs now (its exe's sha). Nothing is removed while an instance file or exe cannot be read.
-pub fn prune_cache() {
-    let mut in_use = Vec::new();
-    for name in crate::config::list() {
-        // the plain read: config::load would also make that instance's SteamCMD the one this update runs
-        let Ok(inst) = kiln_manage::server::instance::load(&name) else { return };
-        match util::sha256(&inst.exe()) {
-            Ok(sha) => in_use.push(sha),
-            Err(_) if !inst.exe().exists() => {}
-            Err(_) => return,
-        }
-    }
-    let entries: Vec<(std::time::SystemTime, String)> = std::fs::read_dir(cache_dir())
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| {
-            let sha = e.file_name().to_string_lossy().strip_suffix(".exe")?.to_string();
-            (sha.len() == 64 && sha.bytes().all(|b| b.is_ascii_hexdigit())).then_some(())?;
-            Some((e.metadata().ok()?.modified().ok()?, sha))
-        })
-        .collect();
-    for sha in to_prune(entries, KEEP_NEWEST, &in_use) {
-        let _ = std::fs::remove_file(cache_dir().join(format!("{sha}.exe")));
-    }
 }
 
 /// Build records of the instance (deployed) and of the source tree, by sha: verified?
@@ -428,12 +419,12 @@ mod tests {
         let t = |s: u64| std::time::UNIX_EPOCH + std::time::Duration::from_secs(s);
         let sha = |c: char| c.to_string().repeat(64);
         let entries = vec![(t(10), sha('a')), (t(50), sha('e')), (t(20), sha('b')), (t(40), sha('d')), (t(30), sha('c'))];
-        let mut gone = to_prune(entries.clone(), 3, &[]);
+        let mut gone = to_prune(entries.clone(), KEEP_NEWEST, &[]);
         gone.sort();
         assert_eq!(gone, vec![sha('a'), sha('b')]);
         // an instance still runs build a: it stays
-        assert_eq!(to_prune(entries.clone(), 3, &[sha('a')]), vec![sha('b')]);
+        assert_eq!(to_prune(entries.clone(), KEEP_NEWEST, &[sha('a')]), vec![sha('b')]);
         // three or fewer: nothing goes
-        assert!(to_prune(entries[..3].to_vec(), 3, &[]).is_empty());
+        assert!(to_prune(entries[..3].to_vec(), KEEP_NEWEST, &[]).is_empty());
     }
 }

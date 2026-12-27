@@ -71,10 +71,12 @@ tools, `/mnt/Dongus/kiln-wave/tools/lab-update-base`) does it all:
 It keeps the old exe first (the next `sigport port` needs it: `~/.local/state/kiln/exe-cache/<sha>.exe` and its `.kfc`),
 updates a reflinked copy of lab2 with SteamCMD (anonymous, the steam watcher's private HOME, under its lock), and only then
 swaps it in; the old base stays as `lab2.old-<date>-<build>` (rollback: move it back to `lab2`). It never touches the owner's
-Steam install, running labs or any process. By hand, the same steps:
+Steam install, running labs or any process. [kilnctl's cache cleanup](sigport.md#exe-cache) leaves these pairs and
+manual copies alone. It only removes older server copies with a matching receipt of its own. By hand, the same steps:
 ```sh
 sha=$(sha256sum ~/srv/enshrouded/lab2/enshrouded_server.exe | cut -d' ' -f1)
 cp -n --reflink=auto ~/srv/enshrouded/lab2/enshrouded_server.exe ~/.local/state/kiln/exe-cache/$sha.exe
+cp -n --reflink=auto ~/srv/enshrouded/lab2/enshrouded_server.kfc ~/.local/state/kiln/exe-cache/$sha.kfc
 cp -a --reflink=always ~/srv/enshrouded/lab2 ~/srv/enshrouded/lab2.new
 steamcmd +@sSteamCmdForcePlatformType windows +force_install_dir ~/srv/enshrouded/lab2.new +login anonymous \
   +app_update 2278520 validate +quit                                  # ends with "Success! App '2278520' fully installed."
