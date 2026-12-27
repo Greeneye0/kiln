@@ -112,7 +112,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_item_detail.h `KilnUiItemDetailApi.copy` @8 `0.2.14` — Any thread.
 
 ## services/kiln_ui_native.h — service `kiln.ui.native`
-### KilnUiNativeApi — 296 bytes
+### KilnUiNativeApi — 304 bytes
 - kiln_ui_native.h `KilnUiNativeApi.status` @8 `1.0.0`
 - kiln_ui_native.h `KilnUiNativeApi.subscribe` @16 `1.0.0`
 - kiln_ui_native.h `KilnUiNativeApi.unsubscribe` @24 `1.0.0`
@@ -149,6 +149,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_native.h `KilnUiNativeApi.picture_overlay` @272 `1.0.0`
 - kiln_ui_native.h `KilnUiNativeApi.draw_picture` @280 `1.0.0`
 - kiln_ui_native.h `KilnUiNativeApi.read_bundle` @288 `1.0.0` — Appended in 1.0.
+- kiln_ui_native.h `KilnUiNativeApi.measure_text` @296 `1.0.0` — Same pass, width and style as draw_text.
 
 ## services/kiln_ui_playerbars.h — service `kiln.ui.playerbars`
 ### KilnUiPlayerBarsApi — 88 bytes
@@ -170,13 +171,14 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_screenrows.h `KilnUiScreenRowsApi.take_presses` @24 `0.2.43` — The owner's action rows pressed since its last call, oldest first: up to 'capacity' into out[], *count how...
 
 ## services/kiln_ui_sessions.h — service `kiln.ui.sessions`
-### KilnUiSessionsApi — 56 bytes
+### KilnUiSessionsApi — 64 bytes
 - kiln_ui_sessions.h `KilnUiSessionsApi.read` @8 `1.0.0` — Any thread.
 - kiln_ui_sessions.h `KilnUiSessionsApi.join` @16 `1.0.0` — The three actions return KILN_MENU_* directly.
 - kiln_ui_sessions.h `KilnUiSessionsApi.start` @24 `1.0.0`
 - kiln_ui_sessions.h `KilnUiSessionsApi.cancel` @32 `1.0.0`
 - kiln_ui_sessions.h `KilnUiSessionsApi.add` @40 `1.0.0` — Copies texts. run is called on the client main thread while the menu can take commands.
 - kiln_ui_sessions.h `KilnUiSessionsApi.remove` @48 `1.0.0`
+- kiln_ui_sessions.h `KilnUiSessionsApi.start_with_access` @56 `1.0.0` — UNKNOWN keeps the player's choice, or Friends if Offline.
 
 ## services/kiln_ui_slots.h — service `kiln.ui.slots`
 ### KilnUiSlotsApi — 16 bytes

@@ -235,6 +235,7 @@ enum: AddBackpackMaterials, Everything, NoTombstone
 - `DataDirectory { get; } -> string` — `kiln/data`: each mod's `ModContext.DataDirectory` is `data/<id>`.
 - `Decisions { get; } -> TestKit.HarnessDecisions` `0.2.4` — The kit's fake kiln.decisions of this harness: how the decisions mods were asked about ended.
 - `Dispose() -> void` — Stops the server (`ServerStoppingEvent`, every mod's `OnUnload` in reverse load order), logs any mod whose load...
+- `DrawNativeText(Action<NativeUiDraw> draw) -> void` `1.0.0` — Runs a text-only UI pass on the harness thread.
 - `DumpLogs() -> string` — The captured lines as text, one per line (for an assertion message).
 - `EnterWorld() -> void` `0.2.10` — The player hosts or joins again, for the tasks (#82): new sessions of the side's worlds (the server world first on a...
 - `Entities { get; } -> TestKit.FakeWorld` `0.2.2` — The fake world's entities and components: what Kiln.World (`World`), Kiln.Game's typed reads and tracked writes run...
@@ -294,6 +295,7 @@ enum: AddBackpackMaterials, Everything, NoTombstone
 - `RunTests(TestKit.ModHandle mod, TestKit.KilnTestOptions? options = null) -> IReadOnlyList<TestKit.KilnTestResult>` — Runs every `[KilnTest]` of `mod`, one `KilnHarness.RunTest` each, in the runner's order.
 - `ServerDirectory { get; } -> string` — The temp server folder (the game's install folder in a real server).
 - `SetCreatureAttachments(EntityRef creature, ulong session, params (EntityRef Child, string Point, string TemplateName)[] attachments) -> void` `0.2.61` — Replaces one creature's independent, hideable rigid attachments.
+- `SetMenuAccess(WorldAccess access) -> void` `1.0.0` — Show a simulated main menu with this player's Session Mode.
 - `SetPropBounds(IReadOnlyList<PropGeometry> props, bool resident = true) -> void` `0.2.61` — Replaces the loaded top-level prop snapshots for this harness.
 - `SetVillagerPosition(Villager villager, WorldPosition position) -> void` `0.2.61` — Move a villager added by `KilnHarness.VillagerCombat` in the fake world.
 - `Spawned { get; } -> TestKit.HarnessSpawn` `0.2.2` — What Kiln.Spawn (`Spawn`) did in this server's fake world: the templates the game has, the entities mods spawned...

@@ -292,6 +292,7 @@ enum: Offset, Scale, Swap, FlipU, FlipV, QuarterTurn
 - `IsDrawingPass { get; } -> bool` — True when the game UI context is currently in its drawing pass (as opposed to a layout/input pass).
 - `IsTextDialog { get; } -> bool` — True when executing inside the game's text input dialog.
 - `KeyHint(KeyChord key, string label, bool dividerBefore = false) -> bool` — Draws a key-hint row (and optional vertical divider) inside the pass.
+- `MeasureText(string text, float width, NativeUiTextStyle? style = null) -> Vector2` — Measures wrapped text without drawing it.
 - `NineSlice(float x, float y, float width, float height, NativeUiImageRef image, float left, float top, float right, float bottom, Color color, float brightness = 1) -> void` — Draws an existing game nine-slice picture with unstretched borders (`ui.nineSlice`).
 - `Part { get; } -> NativeUiPart` — The game UI part currently running.
 - `Phase { get; } -> NativeUiPhase` — Whether this callback runs before or after the game's content in `NativeUiDraw.Part`.
