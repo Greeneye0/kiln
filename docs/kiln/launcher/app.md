@@ -870,8 +870,8 @@ Cloudflare) from your network address.
   `/kiln/updates/` and its agent is not the updater's, so the Nexus Mods build still holds nothing the release check
   `release.py updater --absent` looks for (a test in `game_start.rs` reads that check's list).
 
-frostdev.io answers both without an access log: nginx keeps none for `/kiln/updates/`, and none for
-`/kiln/game-start/` (a location of its own that answers 204, in frostdev.io's `ops/public-site.nginx.conf`).
+The server configuration calls for no access log on `/kiln/updates/` and a separate location for `/kiln/game-start/`
+that returns 204 without logging. The launcher cannot check which configuration is deployed.
 Cloudflare, which delivers frostdev.io, sees the requests like any other under its own privacy policy; frostdev.io
 reads Cloudflare's request statistics (31 days back on the zone's plan) and from them stores daily totals per channel,
 country, system and kind of program, numbers only, with no address, id or user-agent text, and keeps those totals.

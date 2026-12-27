@@ -9,7 +9,7 @@ generated [../status.generated.md](../status.generated.md) (an old snapshot of 2
 | [community-libraries.md](community-libraries.md) | C# package APIs, [shared game functions and hooks](community-libraries.md#share-a-game-function), contract pins, decisions, modifiers, final notices and checked observations |
 | [library-install.md](library-install.md) | Offline review of exact local archives in a disposable workspace and recovery after interruption |
 | [libraries-contract.md](libraries-contract.md) | Community library contracts: binding and API versions, the sample libraries, compatibility and failure words; their generated API pages are in [libraries/](libraries/) |
-| [libraries-qualification.md](libraries-qualification.md) | Checks and test fixtures for a community library: packages, catalog observation, registry inputs, save recovery, paired queries |
+| [libraries-qualification.md](libraries-qualification.md) | Checks and test fixtures for a community library: packages, registry inputs, save recovery, paired queries |
 | [mdk.md](mdk.md) | The MDK: `dotnet new kiln-mod`, Kiln.Sdk, build, deploy, pack, local NuGet feed |
 | [packages.md](packages.md) | Read-only `.kiln` mod packages, release ZIPs, install/update, `deploy --package`, and migrating own-file reads to `Context.Files` |
 | [mod-files.md](mod-files.md) | `Context.Files`: reading the files your mod ships, from a development folder or a `.kiln` package |

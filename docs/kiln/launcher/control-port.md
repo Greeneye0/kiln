@@ -60,7 +60,7 @@ updates. Kiln inside the game never listens on the network itself.
   addresses at once can slow logins while they keep at it. Section 3, "What the port cannot do alone", says which
   firewall rule helps; the best is to open the port only to the addresses (or the VPN) that use it.
 - **Files only in named areas** (mods, configs, saves, backups, logs), never a path outside them. A write that would
-  fill the disk is refused. There are no other size limits.
+  leave too little disk space is refused. There is no fixed upload size limit.
 
 **What the host does (Docker)**
 1. In `.env`, set `KILN_CONTROL=on` and `KILN_CONTROL_PUBLISH=0.0.0.0`.
@@ -683,7 +683,7 @@ Clients name an **area** and a relative path, never a host path.
   target untouched. Files belong to the server's account, because the daemon runs as it.
 - **The disk guard.** A write that would leave less than 2 GiB plus the world's save folder free on that volume is
   refused (507 `disk_full`, with what is needed and what is free). This is the rule of `update_stage`.
-- There are no other size limits.
+- There is no fixed upload size limit. One uploader can have up to 64 uploads waiting for use.
 
 ## 7. Port rules
 

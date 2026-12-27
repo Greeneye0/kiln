@@ -3,18 +3,14 @@
 Every public surface of Kiln is in one of three tiers. The tier says what happens to a mod that uses it when Enshrouded
 updates: whether Kiln keeps it working, checks it, or leaves it to the mod.
 
-| Tier | What it names | After a game update | API 1.0.0 |
-|---|---|---|---|
-| **Stable** | Kiln's own names only: registries, Kiln ids and fields, typed blocks, Kiln's services by Kiln name | Kiln updates its mapping; the mod keeps working unchanged. A field Kiln has not proven on the new build yet is refused per entry with a reason until a Kiln update proves it, never guessed | the contract is frozen: names, ids, fields, their types, ranges and when they apply change only additively |
-| **Advanced** | the game's own names: types, members and reflection paths, debug names, resource GUIDs | works while the game's names and layouts hold; Kiln checks each path against the running build's reflection and refuses an entry it cannot resolve, loudly, never with silent corruption | stays, with no removal date; outside the update promise |
-| **Native** | addresses, raw memory, native code | the mod's own risk on every update | stays, with no removal date; outside the update promise |
+| Tier | What it names | After a game update |
+|---|---|---|
+| **Stable** | Kiln's own names only: registries, Kiln ids and fields, typed blocks, Kiln's services by Kiln name | Kiln updates its mapping; the mod keeps working unchanged. A field Kiln has not proven on the new build yet is refused per entry with a reason until a Kiln update proves it, never guessed |
+| **Advanced** | the game's own names: types, members and reflection paths, debug names, resource GUIDs | works while the game's names and layouts hold; Kiln checks each path against the running build's reflection and refuses an entry it cannot resolve, loudly, never with silent corruption |
+| **Native** | addresses, raw memory, native code | the mod's own risk on every update |
 
-What **API 1.0.0 freezes**: the Stable tier's contract, meaning every registry schema at 1.0.0 (`schema/registry/*.json`:
-registry and field names, the id rule, types, ranges, `applies`, `joinedClient`; additive only within the major,
-[registries/README.md](registries/README.md) "Versions"), the C# that edits and reads them, the data packs' `registry` section,
-typed blocks and the Kiln-named services. The C# signatures of every public API, every tier included, stay additive from
-1.0.0 as the mod API's semver says (PublicAPI files); the Advanced and Native tiers are frozen in their signatures, not in
-what they promise across a game update.
+The Stable tier describes who maintains the mapping across game updates. Registry schemas are still experimental.
+See [registry versions](registries/README.md) for the rules on changed fields.
 
 The hints are info level only ([analyzers.md](analyzers.md#kiln124)): they name the stable replacement where one exists
 and never refuse a mod. Nothing old is removed: there is no removal date for the Advanced or Native tier.

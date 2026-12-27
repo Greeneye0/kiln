@@ -18,15 +18,15 @@ catalog (`Kiln.Registry.RegistrySchema`) and these pages ship. The registry stag
 (fields that apply now or at world load also follow a pack's hot reload). Since mod API **0.2.17**, C# mods author through
 `Mod.OnRegistry(RegistryContext)` and make explicit owner-scoped live changes through `Kiln.Registry.Registries.Change`. The
 entry class is `Registries` since 0.2.0-dev.32; `Registry`, also its namespace's name, keeps the 0.2.0-dev.31 members for mods built
-against them: it is `[Obsolete]`, so such a mod builds with a warning that names `Registries` and runs as before, and it is removed
-no earlier than 1.0. The context types (`RegistryContext`, `RegistryEntryPoint`, `RegistryPhase`) are in namespace `Kiln` with
+against them. It is `[Obsolete]`, so such a mod builds with a warning that names `Registries` and runs as before.
+The context types (`RegistryContext`, `RegistryEntryPoint`, `RegistryPhase`) are in namespace `Kiln` with
 `Mod.OnRegistry`, so every mod names them without the registry service; the typed data (`RegistryId`, the entries, the stage) is
 `Kiln.Registry`'s. GameStart entry operations add items and recipes through Kiln's content definitions and hide items, recipes and
 loot without deleting the game's records. Unsupported or unproven operations are refused with their reason in kiln.log and registry.json. Until a registry is
-marked stable its shape may change in any release; from API 1.0.0 the stable registries' contract is frozen (additive only).
+marked stable its shape may change in any release.
 
-**Versions.** Experimental schemas are 0.x; a schema reaches 1.0.0 when it is frozen with API 1.0.0. Within one breaking
-line (0.<minor> while experimental, <major> from 1.0.0) a field may only be added, widen its range, get new enum values
+**Versions.** Experimental schemas have a version of 0.x. Within one breaking
+line (0.<minor> while experimental, <major> for stable schemas) a field may only be added, widen its range, get new enum values
 at the end, or apply earlier; anything else (a narrower range, other values, another type, a later applies, a removed
 field) needs the next breaking version (0.2.0 after 0.1.x; 2.0.0 after 1.x) and ships an id migration
 (`schema/registry/migrations/<registry>-<from>-<to>.json`, Kiln ids and field paths old -> new). `schema/registry/ids.lock.json`
@@ -1521,11 +1521,11 @@ the game runs takes effect at the next start, and is safe either way (the same b
 
 | Tier | What | Promise |
 |---|---|---|
-| Stable | registry schemas, Kiln ids and fields, `Kiln.Registry` C# and data sections, typed blocks, stable registry views | survives game updates: Kiln updates the mapping; frozen by API 1.0.0 |
+| Stable | registry schemas, Kiln ids and fields, `Kiln.Registry` C# and data sections, typed blocks, stable registry views | Kiln updates the mapping after a game update |
 | Advanced | raw reflection paths (`raw` in an edit), raw maps (`buffs.configs`: every config by the game's id, its meaning per key not proven), resource patches, GameFields/GameTypes, boot.GameData keys, advanced registry views | works while the game's names hold; checked and refused per entry, never silent corruption |
 | Native | hooks by address, raw memory, native plugins | the mod's own risk |
 
-Every public surface with its tier, what API 1.0.0 freezes, and how to move a mod up a tier: [tiers.md](../tiers.md). The
+Every public surface with its tier and how to move a mod up a tier: [tiers.md](../tiers.md). The
 analyzers point old paths at the registry field that covers them (KILN124, with a fix for one-to-one data pack values) and mark
 Native-tier code (KILN125), info level only ([analyzers.md](../analyzers.md#kiln124)).
 
