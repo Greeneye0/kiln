@@ -6095,6 +6095,17 @@ bool ensure_live_base() {
     return true;
 }
 
+// Under store_mutex. Incremental adoption extends the stage. Never snapshot live transactions into it:
+// apply_changes will replay them over the new stage, and a later revert must still uncover the original.
+size_t adopt_into_stage() {
+    if (g.changes.empty()) return g.in->adopt(g.in.get());
+    auto live = std::move(g.in->result);
+    g.in->result = *g.stage_result;
+    const size_t count = g.in->adopt(g.in.get());
+    if (!count) g.in->result = std::move(live);
+    return count;
+}
+
 // Under store_mutex, the world's one adoption (G6): the older front-ends' definitions as registry entries, before this world binds
 // anything, those of the boot, of the mods' OnLoad (on a dedicated server it runs after the stage's hand-over), registered by the
 // world's ready just now, and of the data packs when the begin waited for them. A data-only start's partial base already holds the
@@ -6103,7 +6114,7 @@ void adopt_front_ends(std::unique_lock<StoreMutex>* lock) {
     g.adopt_due = false;
     if (!(g.in && (!g.in->prepare || g.in->partial_base) && g.in->adopt)) return;
     if (g.in->front_end_gen) g.front_end_gen = g.in->front_end_gen();
-    if (g.in->adopt(g.in.get())) {
+    if (adopt_into_stage()) {
         snapshot_stage();
         g.prepared.reset();
         index_base();
@@ -6732,7 +6743,7 @@ void registry_live_publish() {
             const uint64_t fg = g.in->front_end_gen();
             if (fg != g.front_end_gen) {
                 g.front_end_gen = fg;
-                const bool adopted_now = g.in->adopt(g.in.get());
+                const bool adopted_now = adopt_into_stage();
                 // a base the partial base cannot name: the whole base, which adopts again (as at a world's begin)
                 if (g.in->partial_base && g.in->adopt_unresolved > 0 && prepare_live_base()) ++g.epoch, ++g.bind_epoch;
                 if (adopted_now) {
