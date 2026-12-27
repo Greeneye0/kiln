@@ -27,6 +27,12 @@ static KilnWorldApi fake_world{};
 static KilnCapsApi fake_caps{};
 static uint32_t reported = KILN_CAP_PENDING;
 static uint32_t fake_session = 1;
+static uintptr_t fake_world_ptr = 0x1000;
+static bool programs_missing = true;
+static bool fail_report = false;
+static uint64_t fake_revision = 1;
+static uint64_t KILN_CALL read_revision() { return fake_revision; }
+static KilnWorldWrapRevisionApi fake_revisions{{sizeof(KilnWorldWrapRevisionApi), 1}, &read_revision};
 static bool disabled_wrap = false;
 static bool pending_wrap = false;
 static int wrap_info_calls = 0;
@@ -72,17 +78,19 @@ int main() {
     core.size = sizeof core;
     core.service = [](KilnStr n, uint32_t) -> const void * {
         const std::string name(n.ptr, n.len);
+        if (name == kWorldWrapRevision) return &fake_revisions;
         if (name == KILN_WORLD_SERVICE) return &fake_world;
         if (name == KILN_CAPS_SERVICE) return &fake_caps;
         return nullptr;
     };
     core.session = [](KilnSessionInfo *out) -> KilnResult {
-        out->worlds[0] = 0x1000;
+        out->worlds[0] = fake_world_ptr;
         out->sessions[0] = fake_session;
         return KILN_OK;
     };
     fake_caps.header.size = sizeof fake_caps;
     fake_caps.report = [](KilnOwner, KilnStr, uint32_t state, uint32_t, KilnStr) -> KilnResult {
+        if (fail_report) return KILN_ERR_UNAVAILABLE;
         reported = state;
         return KILN_OK;
     };
@@ -102,6 +110,7 @@ int main() {
     };
     fake_world.header.size = sizeof fake_world;
     fake_world.game_program_find = [](uint32_t, KilnStr n) -> int32_t {
+        if (programs_missing) return -1;
         for (int i = 0; i < 4; ++i)
             if (std::string(n.ptr, n.len) == programs[i].name)
                 return i;
@@ -131,6 +140,10 @@ int main() {
     CHECK(status(&older) == KILN_ERR_UNAVAILABLE && !older);
     core.size = sizeof core;
     ready(&core, 9, &read_health, true);
+    // Programs can become visible after many Pres without a change to systems.wraps.
+    for (int i = 0; i < 12; ++i) tick();
+    CHECK(wraps.empty());
+    programs_missing = false;
     // Wraps starting PENDING keep polling until ACTIVE, then steady idle ticks make 0 game_wrap_info calls.
     pending_wrap = true;
     wrap_info_calls = 0;
@@ -138,12 +151,19 @@ int main() {
     uint32_t active = 0;
     CHECK(status(&active) == KILN_OK && active == 0 && wrap_info_calls == 8);
     pending_wrap = false;
+    fail_report = true;
     tick();
-    CHECK(status(&active) == KILN_OK && active == 30 && reported == KILN_CAP_AVAILABLE && wrap_info_calls == 16);
+    CHECK(reported == KILN_CAP_UNAVAILABLE);
+    fail_report = false;
+    tick();
+    CHECK(status(&active) == KILN_OK && active == 30 && reported == KILN_CAP_AVAILABLE && wrap_info_calls == 24);
     CHECK(wraps.size() == 8);
     const int after_settle = wrap_info_calls;
     for (int i = 0; i < 100; ++i) tick();
     CHECK(wrap_info_calls == after_settle);  // 0 locked wrap_info calls across 100 steady idle steps
+    fake_world_ptr += 0x1000;
+    tick();
+    CHECK(wrap_info_calls == after_settle + 8);
     // A mod subscribing at runtime triggers an immediate re-check on the very next step.
     KilnHandle a = 0, b = 0;
     CHECK(subscribe(1, &observer, nullptr, &a) == KILN_OK);
@@ -151,10 +171,19 @@ int main() {
     const int before_sub_tick = wrap_info_calls;
     tick();
     CHECK(wrap_info_calls == before_sub_tick + 8 && status(&active) == KILN_OK && active == 30);
-    // Steady ticks with active subscribers skip per-step polling until the 60-step cadence.
+    // Steady ticks with active subscribers need no periodic polling either.
     const int after_sub_tick = wrap_info_calls;
-    for (int i = 0; i < 20; ++i) tick();
+    for (int i = 0; i < 120; ++i) tick();
     CHECK(wrap_info_calls == after_sub_tick);
+    // A single worker stage can be disabled without a systems.wraps capability change.
+    disabled_wrap = true;
+    ++fake_revision;
+    tick();
+    CHECK(status(&active) == KILN_OK && active == 0 && reported == KILN_CAP_UNAVAILABLE);
+    disabled_wrap = false;
+    ++fake_revision;
+    tick();
+    CHECK(status(&active) == KILN_OK && active == 30 && reported == KILN_CAP_AVAILABLE);
     // A kiln.caps notification on systems.wraps triggers a re-check on the very next step.
     CHECK(caps_changed_fn != nullptr);
     disabled_wrap = true;
@@ -229,8 +258,22 @@ int main() {
     disabled_wrap = true;
     tick();
     CHECK(status(&active) == KILN_OK && active == 0);
+    // An older world table or missing caps observer must keep the original next-step polling.
+    fake_revisions.header.size = sizeof(KilnServiceHeader);
+    ready(&core, 9, &read_health, true);
+    tick();
+    disabled_wrap = false;
+    tick();
+    CHECK(status(&active) == KILN_OK && active == 30);
+    fake_revisions.header.size = sizeof fake_revisions;
+    fake_caps.subscribe = nullptr;
+    ready(&core, 9, &read_health, true);
+    tick();
+    disabled_wrap = true;
+    tick();
+    CHECK(status(&active) == KILN_OK && active == 0);
     shutdown();
-    CHECK(caps_unsub_calls == 1);
+    CHECK(caps_unsub_calls == 2);
     for (const auto &[h, w] : wraps)
         CHECK(w.removed);
     CHECK(status(&active) == KILN_ERR_UNAVAILABLE && active == 0);

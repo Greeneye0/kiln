@@ -845,7 +845,17 @@ void foreign_update(void* ctx) {
 }
 
 void wraps_basics() {
+    static const KilnWorldWrapRevisionApi* revision = nullptr;
+    g_fake.register_service = [](KilnOwner, KilnStr name, const void* table) -> KilnResult {
+        if (std::string_view(name.ptr, name.len) == kWorldWrapRevision)
+            revision = static_cast<const KilnWorldWrapRevisionApi*>(table);
+        return KILN_OK;
+    };
     wraps_init();
+    g_fake.register_service = nullptr;
+    check(revision && revision->header.size == sizeof(*revision) && revision->header.version == 1 && revision->read,
+          "private wrap revision is available");
+    auto version = [] { return revision && revision->read ? revision->read() : 0; };
     wworld(0);
     g_live_world[0] = reinterpret_cast<uintptr_t>(g_wworld);
     world_event(KILN_WORLD_STARTED, KILN_WORLD_SERVER);
@@ -877,7 +887,10 @@ void wraps_basics() {
     wrap(2, "fuel_setup", KILN_WRAP_AFTER, 0, &st_trace, a0);
     wrap(1, "fuel_setup", KILN_WRAP_AFTER, -5, &st_trace, am5);
     check(winfo(hb0a).state == KILN_WRAP_PENDING && update_of(e0) == orig0, "a wrap is pending and nothing is swapped before the Pre");
+    const auto pending = version();
     wpre();
+    check(version() != pending, "activating stages invalidates wrap observations");
+    const auto active = version();
     check(winfo(hb0a).state == KILN_WRAP_ACTIVE && winfo(hb0a).program_index == 0 && update_of(e0) != orig0 &&
               wrap_original(e0) == orig0 && wrap_original(wentry(1)) == 0,
           "the Pre swaps the entry; wrap_original names the game's update");
@@ -894,8 +907,12 @@ void wraps_basics() {
     g_tracing = false;
     const std::vector<std::string> want = {"B5", "B0a", "B0b", "B-5", "orig", "A-5", "A0", "A5"};
     check(g_trace == want, "stage order: Before 5, 0, 0 (made first first), -5; the update; After -5, 0, 5");
+    check(version() == active, "successful calls do not invalidate cached wrap state");
     for (auto& [hh, st] : g_stages) game_program_unwrap(hh);
+    check(version() != active, "unwrap invalidates before the next Pre removes the stage");
+    const auto retiring = version();
     wpre();
+    check(version() != retiring, "finished stages invalidate observations");
     check(update_of(e0) == orig0 && winfo(hb0a).state == KILN_WRAP_REMOVED && winfo(hb0a).reason == KILN_WRAP_UNWRAPPED &&
               wraps_test_in_flight(0) == 0,
           "the last unwrap puts the game's update back");
@@ -941,7 +958,9 @@ void wraps_basics() {
     const uint64_t runs2 = g_original_runs[2].load(), mid = g_mid_start.load(), bad = g_bad_index.load();
     g_trace.clear();
     g_tracing = true;
+    const auto before_fault = version();
     run_slice(e2, job);
+    check(version() != before_fault, "a worker fault invalidates immediately without a capability change");
     run_slice(e2, job);
     g_tracing = false;
     check(g_original_runs[2].load() == runs2 + 2 && g_mid_start.load() == mid && g_bad_index.load() == bad,
@@ -1004,7 +1023,9 @@ void wraps_basics() {
     wraps_test_budget_ns(50000);  // 50 us
     const KilnHandle slow = wrap(1, "despawn_link", KILN_WRAP_AFTER, 0, &st_slow, nullptr);
     wpre();
+    const auto before_budget = version();
     for (int i = 0; i < 12; ++i) run_slice(wentry(4), job);
+    check(version() != before_budget, "a worker budget disable invalidates immediately");
     check(winfo(slow).disabled == KILN_WRAP_BUDGET && winfo(slow).calls == 10 && winfo(slow).overruns == 10,
           "10 slices in a row over the budget disable the stage");
     game_program_unwrap(slow);
