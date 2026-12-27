@@ -58,7 +58,7 @@ class Answers(Several):
             now[0] -= 1
             return {"verdict": "PASS", "wall_s": 0.2, "message": "", "outputs": [], "log": None}
         sent = []
-        machine = SimpleNamespace(cls="c", name="m", offers=lambda n: True)
+        machine = SimpleNamespace(cls="c", name="m", offers=lambda n: True, memory=lambda: (4.0, False))
         engine = SimpleNamespace(machine=machine, cores=2, ram_gb=2, tried=tried, stop=threading.Event(), asks=lambda step: held[0],
                                  _no_try=lambda t, view, ram, message, verdict: {"verdict": verdict, "wall_s": 0.0, "message": message, "log": None, "outputs": []})
         line = SimpleNamespace(post=SimpleNamespace(send=lambda **m: sent.append(m)))
