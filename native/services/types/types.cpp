@@ -909,14 +909,13 @@ KilnResult KILN_CALL event_each(uintptr_t world, uint32_t hash, KilnEventFn fn, 
     for (const auto& copy : copies) fn(copy.data(), size, user);
     return KILN_OK;
 }
-KilnResult KILN_CALL event_post(uintptr_t world, uint32_t hash, const void* data, uint32_t size) {
-    if (!data || !size || size >= 256) return KILN_ERR_INVALID_ARGUMENT;
+// Both callers supply their own snapshot. The journal and the poster must see the same bytes.
+KilnResult event_post(uintptr_t world, uint32_t hash, const uint8_t* payload, uint32_t size) {
+    if (!payload || !size || size >= 256) return KILN_ERR_INVALID_ARGUMENT;
     uint64_t storage, type, stream;
     const KilnResult result = prepare_event(world, hash, storage, type, stream);
     if (result != KILN_OK) return result;
-    uint8_t payload[255];
-    if (size != g_im.d(type + td::size) || !g_memory.read(reinterpret_cast<uint64_t>(data), payload, size) ||
-        !valid_payload(g_im, type, payload, size)) return KILN_ERR_INVALID_ARGUMENT;
+    if (size != g_im.d(type + td::size) || !valid_payload(g_im, type, payload, size)) return KILN_ERR_INVALID_ARGUMENT;
     uint64_t poster;
     if (!read_at(g_memory, storage, uint64_t(g_ev_streams) + kPosters, poster)) return KILN_ERR_INTERNAL;
     switch (append_event(g_memory, stream, poster, hash, payload, size)) {
@@ -1021,9 +1020,12 @@ KilnResult KILN_CALL system_set_enabled_noted(KilnOwner owner, uint32_t i, bool 
     return rc;
 }
 KilnResult KILN_CALL event_post_by(KilnOwner owner, uintptr_t world, uint32_t hash, const void* data, uint32_t size) {
-    const KilnResult rc = event_post(world, hash, data, size);
-    if (data && size && size < 256) {
-        nlohmann::json a{{"hash", hash}, {"bytes", hex_of(data, size)}};
+    uint8_t payload[255];
+    if (!size || size > sizeof payload || !g_memory.read(reinterpret_cast<uintptr_t>(data), payload, size))
+        return KILN_ERR_INVALID_ARGUMENT;
+    const KilnResult rc = event_post(world, hash, payload, size);
+    {
+        nlohmann::json a{{"hash", hash}, {"bytes", hex_of(payload, size)}};
         g_ecs_actions.noted(owner ? owner : g_owner, kEcsPostEvent, kWorldKey, 0, a.dump(), {}, "Types.PostEvent",
                             rc == KILN_OK ? KILN_GATE_APPLIED : KILN_GATE_REFUSED,
                             rc == KILN_OK ? std::string_view() : std::string_view("gate:refused: kiln.types refused the event"));

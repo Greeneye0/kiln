@@ -284,6 +284,15 @@ int h_bench(size_t gigabytes, double seconds) {
 }
 
 #ifndef KILN_TYPES_BEFORE
+// The public entry point also journals rejected calls. No fault may escape that wrapper.
+bool h_reject_payload(const void* ptr) {
+    __try {
+        return event_post_old(0, 1, ptr, 4) != KILN_OK;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 int h_test() {
     HWorld* w = h_world(64 << 20);
     H_CHECK(w, "no memory");
@@ -382,6 +391,8 @@ int h_test() {
         H_CHECK(!g_memory.read(at + kPage + 64, &back, sizeof back) && guarded(), "a guard page read twice: still refused");
         H_CHECK(!g_memory.writable(at + kPage + 64, 4) && guarded(), "a guard page probed: refused, the guard stays");
         H_CHECK(!g_memory.write(at + kPage + 64, &v, sizeof v) && guarded(), "a guard page written: refused, the guard stays");
+        H_CHECK(h_reject_payload(m + kPage) && guarded(), "event_post journal leaves a guard page alone");
+        H_CHECK(h_reject_payload(m + 2 * kPage), "event_post journal never reads an inaccessible payload directly");
         VirtualFree(m, 0, MEM_RELEASE);
         // An unmapped page and an address in the middle of a freed region.
         auto* unmapped = static_cast<uint8_t*>(VirtualAlloc(nullptr, kPage, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
