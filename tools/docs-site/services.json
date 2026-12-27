@@ -2274,6 +2274,10 @@
         {
           "name": "ui.world_outline",
           "members": 1
+        },
+        {
+          "name": "ui.world_outline.shape",
+          "members": 1
         }
       ],
       "samples": [
