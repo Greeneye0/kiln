@@ -39,7 +39,7 @@ const Sample* usable_sample(const Sample* t, uint32_t epoch, int64_t now) {
 
 constexpr uint64_t kLocalBits = KILN_CAMERA_CAP_LOCAL_POSE | KILN_CAMERA_CAP_LOCAL_FOV | KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_SHAKE |
                                 KILN_CAMERA_CAP_LOCAL_AIM | KILN_CAMERA_CAP_LOCAL_CLOSER | KILN_CAMERA_CAP_LOCAL_MOTION | KILN_CAMERA_CAP_LOCAL_KICK |
-                                KILN_CAMERA_CAP_LOCAL_TILT;
+                                KILN_CAMERA_CAP_LOCAL_TILT | KILN_CAMERA_CAP_LOCAL_CUT | KILN_CAMERA_CAP_LOCAL_DETAIL;
 constexpr uint32_t kGraveyardMax = 64;
 
 // carry() for a view and for what of it the player aims by.
@@ -88,6 +88,8 @@ KilnResult LocalBackend::admit(Stored& request, uint32_t* reason, const char** t
         *reason = KILN_CAMERA_REASON_WRONG_ENDPOINT;
         *text = "a local camera is for this client's own player";
     }
+    if (!*reason && (request.req.parts & (KILN_CAMERA_CUT_ABOVE | KILN_CAMERA_DETAIL_CENTRE)) &&
+        (!bind_level_ || !bind_level_(request.req.parts))) return KILN_ERR_UNAVAILABLE;
     if (!*reason && request.req.input_policy == KILN_CAMERA_AIM_TOO) {
         // the input path goes in now, before anything is drawn (kiln.client's one input observation, installed once)
         const char* why = nullptr;
@@ -209,6 +211,7 @@ bool LocalBackend::release(KilnCameraLease lease, uint64_t) {
         publish_mail();
         return true;
     }
+    frames_->withdraw_level(active_->gen);
     active_->release_ns.store(clock_->now_ns(), std::memory_order_release);  // the render path blends out; step() reports
     return false;
 }
@@ -231,7 +234,10 @@ void LocalBackend::owner_gone(KilnOwner owner) {
     std::lock_guard<std::mutex> lock(m_);
     if (active_ && active_->owner == owner) withdraw_photo();
     for (const auto* p : {&active_, &staged_})
-        if (*p && (*p)->owner == owner && aim_gen_ == (*p)->gen) aim_clear();
+        if (*p && (*p)->owner == owner) {
+            frames_->withdraw_level((*p)->gen);
+            if (aim_gen_ == (*p)->gen) aim_clear();
+        }
 }
 
 uint32_t LocalBackend::kick(KilnOwner, KilnCameraLease lease, const KilnCameraKick& kick) {
@@ -254,6 +260,7 @@ void LocalBackend::world_stopped(uint32_t epoch) {
 
 void LocalBackend::retire(std::shared_ptr<Plan>& p) {
     if (!p) return;
+    frames_->withdraw_level(p->gen);
     if (p == active_) withdraw_photo();
     graveyard_.emplace_back(mail_count_ + 1, std::move(p));  // the render path holds it until it took a later mailbox
     p.reset();
@@ -991,7 +998,29 @@ void LocalBackend::on_select(const Renderer& r, uint64_t selection, float* fov) 
         shown->first_ns.store(shown->restart || !shown->t0_ns ? now : shown->t0_ns, std::memory_order_release);
         shown->first_selection.store(selection, std::memory_order_release);
     }
+    if ((req.parts & (KILN_CAMERA_CUT_ABOVE | KILN_CAMERA_DETAIL_CENTRE)) && !shown->release_ns.load()) {
+        ex.wrote |= Frames::kWroteLevel;
+        auto& l = ex.level;
+        l.lease = shown->lease;
+        l.detail = (req.parts & KILN_CAMERA_DETAIL_CENTRE) != 0;
+        l.cut = {bool(req.parts & KILN_CAMERA_CUT_ABOVE), req.cut_above, l.detail ? float(req.detail_centre[1]) : req.cut_above};
+        l.radius = req.detail_radius;
+        if (l.detail) {
+            // The mesher's own focus can be the eye on this frame. Prefer the player's
+            // existing Pre sample to recognise an eye directly over a distant room.
+            const Sample* player = usable_sample(r_samples_.find(req.player_entity), epoch, now);
+            if (player) l.player_distance2 = 0;
+            for (int i = 0; i < 3; ++i) {
+                metres_to_fixed(req.detail_centre[i], &l.centre[i]);  // validated on admission
+                if (player) {
+                    const double delta = req.detail_centre[i] - player->position[i];
+                    l.player_distance2 += delta * delta;
+                }
+            }
+        }
+    }
     frames_->expect(selection, ex);
+    if ((ex.wrote & Frames::kWroteLevel) && (!still_live() || shown->release_ns.load())) frames_->withdraw_level(shown->gen);
     last_out_ = out.view;
     last_aim_ = out.aim;
     last_hold_ = out.hold;

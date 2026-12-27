@@ -10,6 +10,8 @@ out=$KILN_OUT/camera-tests
 mkdir -p "$out"
 gcc -std=c11 -Wall -Wextra -Werror -pedantic -I"$abi" "$here/abi_test.c" -o "$out/abi-test"
 "$out/abi-test"
+g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -I"$abi" "$here/level_test.cpp" -o "$out/level-test"
+"$out/level-test"
 g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
     -I"$abi" "$here/state_test.cpp" "$here/../state.cpp" -o "$out/state-test"
 g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
@@ -46,7 +48,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthrea
 g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
     -I"$abi" -I"$here/../../../core/src" -I"$here/../../../third_party" -I"$here/../../../core/tests/stubs" \
     "$here/../../../core/src/services/"{client_input,client_aim}.cpp "$here/client_test.cpp" "$here/../camera.cpp" "$here/../mode.cpp" "$here/../state.cpp" "$here/../capture.cpp" "$here/../local.cpp" "$here/../voxel_source.cpp" "$here/../sampler.cpp" "$here/../render_tx.cpp" "$here/../bridge.cpp" "$here/../../../core/src/services/game_functions_core.cpp" -o "$out/client-test"
-for scenario in ok aim aim-incomplete no-constants no-capture no-mid2 no-client short-client no-state bad-reflection pose-row-off sampler-fault follow-refresh follow-transitions closer no-cells; do "$out/client-test" "$scenario"; done
+for scenario in ok level level-no-mesh level-no-brick aim aim-incomplete no-constants no-capture no-mid2 no-client short-client no-state bad-reflection pose-row-off sampler-fault follow-refresh follow-transitions closer no-cells; do "$out/client-test" "$scenario"; done
 # the render path and the client Pre on their own threads, under ThreadSanitizer (which warns that it does not model
 # the seqlocks' fences; a race it does see still fails the run)
 g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -Wno-tsan -fsanitize=thread -pthread \

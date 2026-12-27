@@ -157,10 +157,18 @@ public:
     void capture(const Renderer& r);
 
     // ---- what the render transaction wrote (render_tx.h) ----
-    enum : uint32_t { kWrotePose = 1, kWroteFov = 2, kWroteClip = 4 };
+    enum : uint32_t { kWrotePose = 1, kWroteFov = 2, kWroteClip = 4, kWroteLevel = 8 };
+    struct Level {
+        uint64_t lease{};
+        kphoto::Cut cut{};
+        bool detail{};
+        float radius{};
+        double player_distance2{-1};
+        int64_t centre[3]{};
+    };
     struct Expected {
         uint64_t gen = 0;    // the plan whose values were written (0: nothing was written this frame)
-        uint32_t wrote = 0;  // kWrotePose | kWroteFov | kWroteClip
+        uint32_t wrote = 0;  // kWrotePose | kWroteFov | kWroteClip | kWroteLevel
         float clip[2]{}, original_clip[2]{};
         float fov = 0;       // radians, as handed to the game's store
         int64_t position[3] = {0, 0, 0};
@@ -170,6 +178,7 @@ public:
         uint32_t sways = 0;
         int64_t aim_position[3] = {0, 0, 0};
         float aim_rotation[4] = {0, 0, 0, 0};
+        Level level{};  // optional tail of the selection mailbox
     };
     // The selection hook, after select() gave `selection`: what it wrote, for this frame's capture to check.
     void expect(uint64_t selection, const Expected& e);
@@ -179,6 +188,12 @@ public:
     // One non-consuming try before FrameReady. Returns the pending selection id
     // or zero. This identifies the plan's writes only, never a completed draw.
     uint64_t selection_for_draw(uintptr_t renderer, uint32_t epoch, uint64_t plan, uint64_t after, Expected* out = nullptr) const;
+    // A render visit borrows this exact, still pending selection. Revoking a
+    // plan invalidates it even if the next selection hasn't happened yet.
+    uint64_t level_gen() const { return level_gen_.load(std::memory_order_acquire); }
+    void withdraw_level(uint64_t gen) { level_gen_.compare_exchange_strong(gen, 0); }
+    bool level_for_draw(uint64_t gen, uintptr_t& renderer, kphoto::Pin&, Level&) const;
+    void level_drawn(uint64_t selection) { level_seen_.store(selection, std::memory_order_release); }
     bool selected_photo(const Renderer&, const kphoto::Pin&, kphoto::Draw&) const;
     bool captured_photo(const Renderer&, const kphoto::Pin&, const kphoto::Draw&) const;
     // A frame's verdict on a plan: the final camera is what was written (position exact in 32.32, rotation and field
@@ -217,7 +232,8 @@ private:
         uint32_t epoch = 0, pad = 0;
         Expected expected;
     };
-    static_assert(sizeof(Expected) == 144 && sizeof(Pending) % 8 == 0, "copied as whole words");
+    static constexpr size_t kPrefix = offsetof(Pending, expected) + offsetof(Expected, level);
+    static_assert(kPrefix % 8 == 0 && sizeof(Pending) % 8 == 0, "copied as whole words");
     struct OutcomeSlot {
         std::atomic<uint64_t> seq{0}, gen{0}, frame{0}, matched{0};  // matched: bit 0 matched, bit 1 the pose below
         std::atomic<uint64_t> position[3]{}, rotation[2]{}, captured{0};
@@ -239,6 +255,7 @@ private:
     std::atomic<uint64_t> selection_{0};   // selection ids handed out (never reused in the process)
     std::atomic<uint64_t> frames_{0};      // snapshots published (the snapshot's frame number)
     std::atomic<bool> faulted_{false};     // a guarded copy faulted: no snapshot for the rest of this world
+    std::atomic<uint64_t> level_gen_{0}, level_seen_{0};
     std::atomic<uint64_t> pend_seq_{0};
     std::atomic<uint64_t> pend_words_[sizeof(Pending) / 8]{};
     std::atomic<uint64_t> captured_selection_{0};  // single writer: the capture hook
