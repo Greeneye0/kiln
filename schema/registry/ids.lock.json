@@ -8952,7 +8952,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.56",
+      "version": "0.1.57",
       "since": "0.1.0",
       "history": [
         {
@@ -9125,6 +9125,9 @@
         },
         {
           "version": "0.1.56"
+        },
+        {
+          "version": "0.1.57"
         }
       ],
       "fields": {
@@ -27262,6 +27265,27 @@
               "writes": []
             }
           ]
+        },
+        "content.workshopAll": {
+          "id": 1201,
+          "since": "0.1.57",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "content/WorkshopAll",
+          "modes": [
+            "after"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "out:sretPtr@rcx",
+            "workshopRegistry:opaquePtr@rdx"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
         }
       },
       "retired": {},

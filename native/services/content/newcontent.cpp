@@ -6399,6 +6399,9 @@ void on_all_after(gf::content::recipeAll::AfterEvent& ev) {
     r->count = c.ext_count;
 }
 
+// WorkshopRegistry -> {the game data's workshop records, count}.
+void on_workshops_after(gf::content::workshopAll::AfterEvent&) {}
+
 // ============================================================================================= definitions =====
 bool parse_stack(const json& j, StackSpec* s, std::string* err) {
     if (j.is_string()) {

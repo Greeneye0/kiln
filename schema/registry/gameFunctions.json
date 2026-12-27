@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.56",
+  "version": "0.1.57",
   "stability": "stable",
   "kind": "function",
   "doc": "Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.",
@@ -10694,6 +10694,34 @@
       ],
       "returns": "opaquePtr",
       "notes": "sret {uintptr_t data, uint64_t count} in rcx. Hooked via RawHook to append new recipes and apply registry visibility."
+    },
+    {
+      "id": "content.workshopAll",
+      "displayName": "Workshop All",
+      "side": "client",
+      "thread": "any",
+      "symbol": "content/WorkshopAll",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "after"
+      ],
+      "capability": "content.workshop_list",
+      "doc": "Returns a Span* of the game data's workshop records (keen::WorkshopResource), which the client UI scans for the item whose picture stands for a workshop. Kiln answers it with mods' own workshops appended (native/services/content/newcontent.cpp).",
+      "params": [
+        {
+          "name": "out",
+          "type": "sretPtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "workshopRegistry",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "opaquePtr",
+      "notes": "sret {uintptr_t data, uint64_t count} in rcx. The records come from the registry's resource, not from its hash map: a workshop added to the map alone has a title and no picture. Appended records go last, so a scan that takes the first match keeps the game's."
     },
     {
       "id": "content.craftMenuCategories",
