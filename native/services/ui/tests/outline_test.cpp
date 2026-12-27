@@ -49,6 +49,8 @@ struct FakeRenderer : kout::RendererIo {
     };
     std::map<uint32_t, Inst> inst;  // index -> instance
     uint64_t writes = 0, calls = 0;
+    kout::OtherTools* tools = nullptr;
+    bool other_tool(uint32_t model) override { return tools && tools->holds(model); }
     uint32_t make(uint32_t index) {
         Inst& i = inst[index];
         i.alive = true;
@@ -101,13 +103,14 @@ struct World {
     FakeRenderer r;
     kout::Applied applied;
     std::unordered_map<KilnEntity, uint32_t> models;
-    kout::Book::Slot slots[2];
+    kout::Book::Slot slots[kout::kSlots];
+    uint8_t usable = kout::kOwnSlots;
     kout::Setting setting = kout::kGameFirst;
     uintptr_t renderer = 0x1000;
     kout::Plan last;
     std::vector<uint8_t> res;  // the latest step's results per target (kShown ...)
     void step() {
-        last = book.plan(models, setting, slots);
+        last = book.plan(models, setting, slots, 0, usable);
         res.clear();
         kout::apply(r, renderer, last, applied, res, nullptr, true);
         book.results(last.generation, res);
@@ -250,8 +253,10 @@ int main() {
         // ---- the box skip (outline-box-skip, 0.2.0-dev.32.28): KILN_RENDER_OUTLINE_NO_SHAPES ----
         check(KILN_RENDER_OUTLINE_NO_SHAPES == 4u && KILN_RENDER_OUTLINE_NO_SHAPES != KILN_RENDER_OUTLINE_PULSE &&
                   KILN_RENDER_OUTLINE_NO_SHAPES != KILN_RENDER_OUTLINE_THROUGH_WALLS &&
-                  kout::kKnownFlags == (KILN_RENDER_OUTLINE_PULSE | KILN_RENDER_OUTLINE_THROUGH_WALLS | KILN_RENDER_OUTLINE_NO_SHAPES) &&
-                  (8u & ~kout::kKnownFlags) != 0,
+                  KILN_RENDER_OUTLINE_COPY == 8u &&
+                  kout::kKnownFlags == (KILN_RENDER_OUTLINE_PULSE | KILN_RENDER_OUTLINE_THROUGH_WALLS | KILN_RENDER_OUTLINE_NO_SHAPES |
+                                        KILN_RENDER_OUTLINE_COPY) &&
+                  (16u & ~kout::kKnownFlags) != 0,
               "box skip: the next free flag bit; outline_add takes it and still refuses a bit after it");
         // the stage's loop (outline.cpp read_shapes): each shown target the plan marks reads its shape through read_shape
         auto stage = [&](World& s) {
@@ -794,6 +799,315 @@ int main() {
             if ((v >> 24) != 0xFF) check(false, "a pulse keeps alpha");
         }
         check(lo >= 79 && lo <= 81 && hi >= 199 && hi <= 200, "a pulse breathes from 40 % to 100 %");
+    }
+    // ---- 1.0: up to four colours at once ----
+    {
+        World w;
+        const uint32_t red = 0xFF2020FFu, colours[4] = {gold, green, blue, red};
+        for (uint32_t i = 0; i < 4; ++i) {
+            w.models[1 + i] = w.r.make(10 + i);
+            w.book.add(11, 1 + i, opts(colours[i], static_cast<int32_t>(10 - i)), 0, 1 + i);
+        }
+        w.step();
+        check(w.last.pairs == 4 && w.book.colors().room == 2 && w.book.colors().used == 2 && w.book.colors().wanted == 4,
+              "colours: with Kiln's own two groups four colours share two, as before 1.0");
+        check(info(w.book, 3).merged == 1 && info(w.book, 4).merged == 1 && !w.slots[2].used && !w.slots[3].used,
+              "colours: and the other two groups are not touched");
+        const int g1 = w.r.at(w.models[1]), g2 = w.r.at(w.models[2]);
+        w.usable = kout::kAllSlots;
+        w.step();
+        std::unordered_set<int> seen;
+        for (uint32_t i = 0; i < 4; ++i) seen.insert(w.r.at(w.models[1 + i])), check(info(w.book, 1 + i).merged == 0, "colours: nobody shares with four groups");
+        check(seen == std::unordered_set<int>{4, 5, 6, 7} && w.book.colors().used == 4 && w.book.colors().room == 4,
+              "colours: four outlines, four groups");
+        check(w.r.at(w.models[1]) == g1 && w.r.at(w.models[2]) == g2, "colours: the first two keep their groups");
+        w.models[5] = w.r.make(20);
+        w.book.add(11, 5, opts(0xFF3030FFu, 0), 0, 5);
+        w.step();
+        check(info(w.book, 5).merged == 1 && w.r.at(w.models[5]) == w.r.at(w.models[4]), "colours: a fifth shares the nearest one");
+        // another tool takes group 6: whoever had it moves or shares, the tool's own model is left alone
+        kout::OtherTools tools;
+        w.r.tools = &tools;
+        const uint32_t theirs = w.r.make(30);
+        w.r.inst[30].group = 6;
+        const uint8_t six = 6;
+        tools.seen(&theirs, &six, 1);
+        check(tools.free_slots() == 0b1011 && tools.holds(theirs) && !tools.holds(w.models[1]), "other tool: its group is not free");
+        w.usable = tools.free_slots();
+        w.step();
+        bool on_six = false;
+        for (uint32_t i = 1; i <= 5; ++i) on_six |= w.r.at(w.models[i]) == 6;
+        check(!on_six && !w.slots[2].used && w.r.at(theirs) == 6, "other tool: Kiln's outlines leave its group in the same step");
+        // Kiln wants to outline the tool's model: the tool goes first, under mods-first too
+        w.models[6] = theirs;
+        w.book.add(11, 6, opts(gold, 20), 0, 6);
+        w.setting = kout::kModsFirst;
+        w.step();
+        check(info(w.book, 6).state == KILN_RENDER_OUTLINE_GAME && w.r.at(theirs) == 6, "other tool: its lit model is never taken");
+        // the tool lets go: its group comes back after the cooldown
+        w.r.inst[30].group = 0;
+        for (uint32_t i = 0; i < kout::OtherTools::kCooldown - 1; ++i) tools.tick([&](uint32_t m) { return w.r.group(m); });
+        check(tools.free_slots() == 0b1011 && !tools.holds(theirs), "other tool: its group rests a moment");
+        for (int i = 0; i < 2; ++i) tools.tick([&](uint32_t m) { return w.r.group(m); });
+        check(tools.free_slots() == kout::kAllSlots, "other tool: then it is free again");
+        // a tool that sets the very group and model Kiln had
+        const uint32_t mine = w.models[1];
+        const uint8_t same = static_cast<uint8_t>(w.r.at(mine));
+        tools.seen(&mine, &same, 1);
+        w.step();
+        check(info(w.book, 1).state == KILN_RENDER_OUTLINE_GAME, "other tool: a model it takes over is its own, whatever the group");
+        std::vector<uint32_t> many(2000);
+        std::vector<uint8_t> sevens(2000, 7);
+        for (uint32_t i = 0; i < many.size(); ++i) many[i] = 0x05000000u + i;
+        tools.seen(many.data(), sevens.data(), many.size());
+        check(!(tools.free_slots() & 0b1000) && tools.holds(many[0]), "other tool: thousands of models keep the group marked in a fixed table");
+        const uint8_t game = 2;
+        tools.clear();
+        tools.seen(&mine, &game, 1);
+        check(tools.free_slots() == kout::kAllSlots && !tools.holds(mine), "other tool: the game's own groups are nobody's");
+    }
+    // ---- 1.0: another colour on a running outline ----
+    {
+        World w;
+        for (uint32_t i = 1; i <= 2; ++i) w.models[i] = w.r.make(10 + i), w.book.add(11, i, opts(gold), 0, i);
+        w.step();
+        const int g = w.r.at(w.models[1]);
+        check(g == w.r.at(w.models[2]), "recolour: two of one colour share a group");
+        const uint64_t calls = w.r.calls;
+        check(w.book.set_color(1, green, false) == KILN_OK && w.book.set_color(2, green, false) == KILN_OK, "recolour: both");
+        w.step();
+        check(w.r.calls == calls && w.r.at(w.models[1]) == g && w.slots[g - 4].rgba == green,
+              "recolour: the group stays and only its colour changes, no call to the renderer");
+        w.book.set_color(1, blue, true);
+        w.step();
+        check(w.r.at(w.models[1]) != w.r.at(w.models[2]) && w.slots[w.r.at(w.models[2]) - 4].rgba == green &&
+                  w.slots[w.r.at(w.models[1]) - 4].rgba == blue && w.slots[w.r.at(w.models[1]) - 4].pulse,
+              "recolour: two that shared a group part, and the other keeps its colour");
+        bool dark = false;
+        for (uint32_t k = 0; k < 200; ++k) {  // every frame another colour: never without a group
+            w.book.set_color(1, 0x10000000u + (k << 16) + 0xFFu, false);
+            w.step();
+            dark |= info(w.book, 1).state != KILN_RENDER_OUTLINE_SHOWN || w.r.at(w.models[1]) == w.r.at(w.models[2]) || !w.r.at(w.models[1]);
+        }
+        check(!dark, "recolour: 200 colours in 200 steps without a gap");
+        KilnRenderOutlineColor c{};
+        c.size = sizeof c;
+        check(w.book.color(1, &c) == KILN_OK && c.rgba == 0x10000000u + (199u << 16) + 0xFFu && c.shown_rgba == c.rgba && !c.pulse,
+              "recolour: the colour reads back");
+        w.book.remove(1);
+        check(w.book.set_color(1, gold, false) == KILN_ERR_NOT_FOUND && w.book.color(1, &c) == KILN_OK && w.book.set_color(99, gold, false) == KILN_ERR_NOT_FOUND,
+              "recolour: an ended request keeps its last colour to read and takes no new one");
+    }
+    // ---- 1.0: the palette entries of groups 6 and 7 ----
+    {
+        struct Entries : kout::PaletteKeeper::Io {
+            std::map<uintptr_t, uint32_t> at;
+            int writes = 0;
+            bool broken = false;
+            bool read(uintptr_t a, uint32_t* out) override { return !broken && (*out = at[a], true); }
+            bool write(uintptr_t a, uint32_t v) override { return !broken && (at[a] = v, ++writes, true); }
+        } io;
+        kout::PaletteKeeper k;
+        const int64_t off[2] = {0x60, 0x64};
+        uint64_t words[2] = {0, 0};
+        io.at[0x1060] = 0x11, io.at[0x1064] = 0x22;
+        check(k.step(io, 0x1000, off, words, 0) && k.idle() && !io.writes, "palette entries: untouched while Kiln needs neither");
+        words[0] = kout::slot_word(0xFF0000FFu, false);
+        k.step(io, 0x1000, off, words, 0);
+        k.step(io, 0x1000, off, words, 0);
+        check(io.at[0x1060] == 0xFF0000FFu && io.at[0x1064] == 0x22 && io.writes == 1 && !k.idle(), "palette entries: Kiln's colour, written once");
+        io.at[0x1060] = 0x33;  // the game or a tool gives the entry another colour meanwhile
+        k.step(io, 0x1000, off, words, 0);
+        words[0] = 0;
+        k.step(io, 0x1000, off, words, 0);
+        check(io.at[0x1060] == 0x33 && k.idle(), "palette entries: the newest foreign colour comes back at the end");
+        words[1] = kout::slot_word(0x00FF00FFu, false);
+        k.step(io, 0x1000, off, words, 0);
+        io.at[0x2064] = 0x44;
+        k.step(io, 0x2000, off, words, 0);
+        words[1] = 0;
+        k.step(io, 0x2000, off, words, 0);
+        check(io.at[0x2064] == 0x44, "palette entries: another palette resource starts afresh");
+        words[1] = kout::slot_word(0x00FF00FFu, false);
+        io.broken = true;
+        check(!k.step(io, 0x2000, off, words, 0), "palette entries: a fault is told");
+    }
+    // ---- 1.0: living copies ----
+    {
+        kout::ShapeLayout l;
+        for (int k = 0; k < 3; ++k) l.pos[k] = 8 * k, l.scl[k] = 40 + 4 * k;
+        for (int k = 0; k < 4; ++k) l.rot[k] = 24 + 4 * k;
+        auto pose_at = [&](double x, double y, double z, float s = 1) {
+            kout::CopyPose p{};
+            const double at[3] = {x, y, z};
+            for (int k = 0; k < 3; ++k) {
+                const auto f = static_cast<int64_t>(at[k] * 4294967296.0);
+                std::memcpy(p.data() + l.pos[k], &f, 8);
+                std::memcpy(p.data() + l.scl[k], &s, 4);
+            }
+            return p;
+        };
+        auto pos = [&](const kout::CopyPose& p, int k) {
+            int64_t f = 0;
+            std::memcpy(&f, p.data() + l.pos[k], 8);
+            return static_cast<double>(f) / 4294967296.0;
+        };
+        auto scale = [&](const kout::CopyPose& p) {
+            float s = 0;
+            std::memcpy(&s, p.data() + l.scl[0], 4);
+            return s;
+        };
+        const double eye[3] = {1000, 50, 1000}, ahead[3] = {0, 0, 1};
+        kout::CopyPose p = pose_at(1003, 51, 1032);
+        check(kout::copy_pose(l, eye, ahead, 3, 2, p) && std::fabs(scale(p) - 0.1) < 1e-6 && std::fabs(pos(p, 0) - 1000.3) < 1e-6 &&
+                  std::fabs(pos(p, 1) - 50.1) < 1e-6 && std::fabs(pos(p, 2) - 1003.2) < 1e-6,
+              "copy pose: moved along the view ray and shrunk by the same factor: the same pixels");
+        p = pose_at(1000, 50, 990);
+        check(!kout::copy_pose(l, eye, ahead, 3, 2, p), "copy pose: nothing behind the camera");
+        p = pose_at(1000, 50, 1004);
+        check(!kout::copy_pose(l, eye, ahead, 3, 2, p), "copy pose: nothing for one nearer than the copy would be");
+        p = pose_at(1000, 50, 1050);
+        check(!kout::copy_pose(l, eye, ahead, 3, std::nanf(""), p) && !kout::copy_pose(l, eye, ahead, 3, 100, p), "copy pose: a radius that makes no sense");
+        check(kout::copy_nearest(4) == 4 + kout::kCopyPastPlayer && kout::copy_nearest(0) == kout::kCopyNearest && kout::copy_nearest(99) == kout::kCopyFarthest &&
+                  kout::copy_nearest(std::nan("")) == kout::kCopyNearest,
+              "copy pose: just past the player, within bounds");
+
+        struct Game : kout::CopyIo {
+            FakeRenderer* r;
+            uint32_t next = 500;
+            uintptr_t resource = 0xAA00;
+            uint32_t binding = 77;
+            float radius = 2;
+            kout::CopyPose pose{};
+            bool refuse = false, unreadable = false;
+            std::vector<uint32_t> removed;
+            std::vector<std::pair<uint32_t, uint32_t>> binds;
+            int creates = 0, bad = 0;  // bad: a handle that names no instance reached the renderer
+            uintptr_t instance(uint32_t h) override {
+                auto* i = r->find(h);
+                return i ? reinterpret_cast<uintptr_t>(i) : 0;
+            }
+            bool source(uintptr_t, kout::CopySource& s) override {
+                s.resource = resource, s.binding = binding, s.radius = radius, s.pose = pose;
+                return !unreadable;
+            }
+            uint32_t create(const uint8_t*, const kout::CopyPose&) override { return ++creates, refuse ? 0 : r->make(next++); }
+            void remove(const uint32_t* h, size_t n) override {
+                for (size_t k = 0; k < n; ++k) bad += !r->find(h[k]), removed.push_back(h[k]), r->destroy(h[k]);
+            }
+            void bind(uint32_t h, uint32_t b) override { bad += !r->find(h), binds.push_back({h, b}); }
+            void group(uint32_t h, uint8_t g) override {
+                bad += !r->find(h);
+                if (auto* i = r->find(h)) i->group = g;
+            }
+        };
+        constexpr uint32_t kCopy = KILN_RENDER_OUTLINE_THROUGH_WALLS | KILN_RENDER_OUTLINE_COPY;
+        World w;
+        Game io;
+        io.r = &w.r;
+        io.pose = pose_at(1003, 51, 1032);
+        kout::Copies copies;
+        uintptr_t renderer = 0x1000;
+        std::unordered_map<KilnEntity, uint32_t> states;
+        auto step = [&] {
+            w.step();
+            states.clear();
+            copies.step(io, l, renderer, w.last, w.res, states);
+            w.book.set_copies(states);
+        };
+        kout::CopyMoves moves, jumps;
+        auto place = [&](const double* e) {
+            copies.place(l, e, ahead, 3, [&](uint32_t h) { return io.instance(h); }, [&](uintptr_t, kout::CopyPose& o) { return o = io.pose, true; }, moves, jumps);
+        };
+        auto state = [&](KilnHandle h) {
+            uint32_t s = 99;
+            w.book.copy_state(h, &s);
+            return s;
+        };
+        w.models[1] = w.r.make(1);
+        w.models[2] = w.r.make(2);
+        w.book.add(11, 1, opts(gold, 0, kCopy), 0, 1);
+        w.book.add(11, 2, opts(gold, 0, KILN_RENDER_OUTLINE_THROUGH_WALLS), 0, 2);
+        step();
+        check(io.creates == 1 && copies.size() == 1 && io.removed.empty(), "copy: one for the request that asks, none for the other");
+        const uint32_t first = 1u << 24 | 500;
+        check(w.r.at(first) == w.r.at(w.models[1]) && io.binds.size() == 1 && io.binds[0] == std::make_pair(first, 77u),
+              "copy: in the outline's group, bound to the creature's animation");
+        place(eye);
+        check(jumps.n == 1 && moves.n == 0 && jumps.handles[0] == first && scale(jumps.poses[0]) < 0.2f, "copy: from its parking place in front of the walls without a trail");
+        step();
+        check(state(1) == KILN_RENDER_COPY_SHOWN && state(2) == KILN_RENDER_COPY_NONE, "copy: its state reads back");
+        place(eye);
+        check(!moves.n && !jumps.n, "copy: nothing to do while nothing moves");
+        io.pose = pose_at(1004, 51, 1032);
+        place(eye);
+        check(moves.n == 1 && jumps.n == 0, "copy: it follows where the creature stands in this frame");
+        place(nullptr);
+        check(jumps.n == 1 && scale(jumps.poses[0]) < 0.01f, "copy: parked without a camera");
+        io.binding = 78;
+        w.book.set_color(1, blue, false);
+        step();
+        check(io.binds.size() == 2 && io.binds[1].second == 78 && w.r.at(first) == w.r.at(w.models[1]) && io.creates == 1,
+              "copy: another animation or group is followed by the same copy");
+        // another model: the old copy goes, a new one comes
+        io.resource = 0xBB00;
+        step();
+        check(io.removed == std::vector<uint32_t>{first} && io.creates == 2 && copies.size() == 1, "copy: a changed model makes a new one");
+        // death: the outline stays, the copy goes
+        w.book.set_dead({1});
+        step();
+        check(copies.size() == 0 && io.removed.size() == 2 && state(1) == KILN_RENDER_COPY_DEAD && info(w.book, 1).state == KILN_RENDER_OUTLINE_SHOWN,
+              "copy: gone with the creature's death, the outline stays");
+        w.book.set_dead({});
+        step();
+        check(copies.size() == 1, "copy: back when it lives again");
+        // the game destroys the copy itself, then the model
+        const uint32_t third = 1u << 24 | 502;
+        w.r.destroy(third);
+        place(eye);
+        check(!moves.n && !jumps.n, "copy: a destroyed one is not moved");
+        step();
+        check(copies.size() == 1 && io.creates == 4 && io.removed.size() == 2, "copy: a destroyed one is not removed twice");
+        w.r.destroy(w.models[1]);
+        place(eye);
+        check(jumps.n + moves.n <= 1, "copy: parked at most when its creature's model is gone");
+        step();
+        check(copies.size() == 0 && io.removed.size() == 3, "copy: gone with its creature's model");
+        // the end of the outline
+        w.models[1] = w.r.make(1);
+        step();
+        check(copies.size() == 1, "copy: a new model, a new copy");
+        w.book.clear(11);
+        step();
+        check(copies.size() == 0 && io.removed.size() == 4, "copy: gone when its mod unloads");
+        // the game makes none: asked again later, not every step
+        io.refuse = true;
+        w.book.add(11, 1, opts(gold, 0, kCopy), 0, 5);
+        const int tried = io.creates;
+        for (uint32_t i = 0; i < kout::kCopyRetrySteps; ++i) step();
+        check(io.creates == tried + 1 && state(5) == KILN_RENDER_COPY_REFUSED, "copy: a refusal is not asked again every step");
+        for (int i = 0; i < 3; ++i) step();
+        check(io.creates == tried + 2, "copy: but later");
+        io.refuse = false;
+        for (uint32_t i = 0; i < kout::kCopyRetrySteps + 2; ++i) step();
+        check(copies.size() == 1, "copy: and then it is there");
+        // another renderer at the same address, another session: old handles are forgotten, never used
+        const size_t gone = io.removed.size();
+        renderer = 0x2000;
+        step();
+        check(io.removed.size() == gone && copies.size() == 1, "copy: another renderer never sees an old handle");
+        copies.drop(io);
+        check(copies.size() == 0 && io.removed.size() == gone + 1, "copy: the world's end gives them back");
+        // the room
+        for (uint32_t i = 0; i < kout::kMaxCopies + 3; ++i) {
+            w.models[100 + i] = w.r.make(1000 + i);
+            w.book.add(12, 100 + i, opts(gold, 0, kCopy), 0, 100 + i);
+        }
+        step();
+        check(copies.size() == kout::kMaxCopies && state(100 + kout::kMaxCopies + 2) == KILN_RENDER_COPY_NO_ROOM, "copy: at most kMaxCopies, the rest is told");
+        place(eye);
+        check(jumps.n == kout::kMaxCopies, "copy: all of them are placed at once");
+        check(io.bad == 0, "copy: no stale handle ever reached the renderer");
     }
     // ---- the player's switch ----
     {

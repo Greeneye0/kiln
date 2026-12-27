@@ -13,11 +13,13 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-s
     -I"$here/../../../core/abi" -I"$here/stubs" -I"$here/.." -I"$here/../../../third_party" "$here/outline_stage_test.cpp" \
     -o "$KILN_OUT/outline_stage_test"
 failed=()
-for scenario in drawn moved_only posed_only stopped; do
+for scenario in drawn moved_only posed_only stopped colours other_tool copy copy_dies copy_world_end; do
     "$KILN_OUT/outline_stage_test" "$scenario" 2>"$KILN_OUT/outline-$scenario.log" || { failed+=("$scenario"); tail -n 4 "$KILN_OUT/outline-$scenario.log"; }
 done
 if ((${#failed[@]})); then echo "outline stage: FAILED: ${failed[*]}"; exit 1; fi
 [[ ${1:-} != --outline-only ]] || exit 0
+# the signatures of the four colours and the living copies on the static client copies
+PYTHONDONTWRITEBYTECODE=1 python3 -I "$here/outline_sigdb_test.py"
 g++ "${flags[@]}" -I"$here/../../../core/abi" "$here/text_style_test.cpp" -o "$KILN_OUT/text_style_test"
 "$KILN_OUT/text_style_test"
 imgui=$here/../../../third_party/imgui
