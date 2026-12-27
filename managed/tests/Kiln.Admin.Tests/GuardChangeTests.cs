@@ -19,6 +19,7 @@ public sealed class GuardChangeTests
         var first = k.Players.Join("first");
         k.Step(2);
         Ops.TickScheduler = mod.Context.Scheduler;
+        var original = k.Run(() => Players.Find(first.Entity)!);
         var pending = new TaskCompletionSource<GuardOutcome>();
         ulong changed = 0;
         async Task Change(Player requested)
@@ -28,7 +29,7 @@ public sealed class GuardChangeTests
             Ops.StillThere(requested);
             changed = Players.Find(requested.Entity)!.SteamId;
         }
-        var task = k.As(mod, () => Change(Players.Find(first.Entity)!));
+        var task = k.As(mod, () => Change(original));
         first.Leave();
         k.Step();
         var next = k.Players.Join("next");
@@ -36,6 +37,9 @@ public sealed class GuardChangeTests
         Assert.Equal(first.Entity, next.Entity);
         k.Run(() =>
         {
+            Assert.Throws<CommandException>(() => Ops.StillThere(original, command: true));
+            Assert.Throws<AdminError>(() => Ops.StillThere(original));
+            Assert.False(Ops.SameTarget(first.Entity, original));
             Assert.True(Ops.SameTarget(EntityId.None, null));
             Assert.False(Ops.SameTarget(first.Entity, null));
             Assert.True(Ops.SameTarget(next.Entity, Players.Find(next.Entity)));

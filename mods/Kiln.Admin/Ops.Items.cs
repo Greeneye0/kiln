@@ -56,6 +56,7 @@ internal static partial class Ops
             {
                 guard = await SteamGuardRelay.LatchFor(player.Entity, "admin bridge give_item");
                 await TickThread();
+                StillThere(player);
             }
             var result = await Items.Give(player.Entity, new ItemId(id), count, gear, GiveOptions.Notify);
             if (!result.Succeeded) throw new AdminError(result.Message.Length > 0 ? result.Message : result.Status.ToString());
