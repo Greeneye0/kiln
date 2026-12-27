@@ -262,7 +262,7 @@ struct Link {
 };
 Link primary, view, projection, mesher, brick;
 int64_t scene_offset{};
-// kiln-game-value: qualified/render.primary_frame checks the primary input at +56.
+// kiln-game-value: sigdb qualified/render.primary_frame checks the primary input at +56.
 constexpr size_t view_offset = 56, view_bytes = offsetof(kphoto::View, kind) + 1;
 
 struct Visit {
@@ -397,7 +397,7 @@ void* bricks(void* object, void* tree, void* focus) {
     const auto next = brick.original<BrickFn>();
     auto* v = inside;
     if (!v || !v->settings.detail || v->brick_seen || !focus || !v->live() || !v->unchanged()) return next(object, tree, focus);
-    // kiln-game-value: render.brickFocus takes a 96-byte stack record, with
+    // kiln-game-value: record render.primary_frame (27410447). render.brickFocus takes a 96-byte stack record, with
     // a fixed position first and the caller's last pointer at byte 88.
     alignas(16) uint8_t copy[96];
     if (!guarded_copy(copy, focus, sizeof copy)) return next(object, tree, focus);

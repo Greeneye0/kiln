@@ -11,7 +11,7 @@
 #include <limits>
 
 namespace kcam::level {
-// kiln-game-value: render.sceneDraw#sceneProjection, qualified/render.primary_frame.
+// render.sceneDraw#sceneProjection in the qualified primary frame.
 // Kind 0 and kind 4 share the turn and reverse fields. Only the first 73 bytes are read.
 struct Perspective {
     uint32_t kind;
@@ -26,6 +26,7 @@ struct alignas(16) Matrix {
     uint32_t turn;
     uint8_t reverse;
 };
+// kiln-game-value: sigdb qualified/render.primary_frame measures the projection descriptor and its flags.
 static_assert(offsetof(Perspective, turn) == 68 && offsetof(Matrix, reverse) == 72 && sizeof(Matrix) == 80);
 struct Projection {
     Matrix description{};
@@ -107,9 +108,10 @@ inline bool matches(const Projection& built, const float (&m)[16]) {
     return true;
 }
 
-// kiln-game-value: render.sceneMesher copies this 40-byte argument. The two
+// render.sceneMesher copies this 40-byte argument. The two
 // later vectors and last word are independent of the fixed-point focus.
 struct Parameters { float radii[3]; uint8_t rest[28]; };
+// kiln-game-value: record render.primary_frame (27410447), SceneMesher argument copy.
 static_assert(sizeof(Parameters) == 40);
 inline bool raise_radii(Parameters& params, float requested, bool remote) {
     if (!requested && !remote) return false;
