@@ -447,11 +447,10 @@ internal static class StationMenuSync
     private sealed record Ready(string StateId, string Session, ulong Generation, uint ContentStateId, string Container, int Menus, TimeSpan Since);
 
     private static readonly TimeSpan FirstPartDeadline = TimeSpan.FromSeconds(120);
-    internal static TimeProvider ClientClock = TimeProvider.System;  // tests control elapsed time
-    private static TimeSpan Elapsed => ReferenceEquals(ClientClock, TimeProvider.System)
-        ? TimeSpan.FromMilliseconds(Environment.TickCount64) : ClientClock.GetElapsedTime(0);
+    internal static TimeProvider? ClientClock;  // tests control elapsed time
+    private static TimeSpan Elapsed => ClientClock?.GetElapsedTime(0) ?? TimeSpan.FromMilliseconds(Environment.TickCount64);
     private static readonly object Lock = new();
-    private static long? _waitingForFirstPartSince;
+    private static TimeSpan? _waitingForFirstPartSince;
     private static StagingState? _staging;
     private static Ready? _ready;              // validated, waiting for its content state
     private static string? _appliedState;      // state id of the remote collection in place
@@ -479,7 +478,7 @@ internal static class StationMenuSync
     /// <summary>A mod's own workshops list nothing until the server's first snapshot is in (tests call it directly).</summary>
     internal static void BeginHold()
     {
-        lock (Lock) _waitingForFirstPartSince = ClientClock.GetTimestamp();
+        lock (Lock) _waitingForFirstPartSince = Elapsed;
         _holding = true;
         StationMenuStore.Backend.SetPending(true);
         Log(LogLevel.Info, "joined a server with station menus: own workshops wait for its snapshot");
@@ -488,7 +487,7 @@ internal static class StationMenuSync
     // Called under Lock. A late part can reach OnPart before ClientTick checks the deadline.
     private static void ExpireFirstPartWait()
     {
-        if (_waitingForFirstPartSince is not { } since || ClientClock.GetElapsedTime(since) < FirstPartDeadline) return;
+        if (_waitingForFirstPartSince is not { } since || Elapsed - since < FirstPartDeadline) return;
         _waitingForFirstPartSince = null;
         EndHold($"no station-menu snapshot part arrived within {FirstPartDeadline.TotalSeconds:0} s of joining");
     }
@@ -843,7 +842,7 @@ internal static class StationMenuSync
         TestContentReady = null;
         TestChannelOpen = false;
         _holding = false;
-        ClientClock = TimeProvider.System;
+        ClientClock = null;
         ReceiptDeadline = DefaultReceiptDeadline;
         ContentDeadline = DefaultContentDeadline;
     }
