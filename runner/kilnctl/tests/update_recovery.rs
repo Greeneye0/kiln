@@ -192,15 +192,23 @@ fn exe_cache_keeps_everything_if_a_reader_or_an_unknown_build_needs_it() {
     // A second update holds its cached path across SteamCMD. Keep it there until our next copy is made.
     use std::io::{BufRead, BufReader};
     use std::process::Stdio;
-    host.script("steamcmd", "if [ \"$PAUSE\" = yes ]; then echo waiting; read done; fi\nexit 8");
+    // SteamCMD gets /dev/null for stdin. Use a file to release it and bound the wait on test failure.
+    host.script("steamcmd", r#"if [ "$PAUSE" = yes ]; then
+    echo waiting
+    i=0
+    while [ ! -f "$HOME/release" ] && [ "$i" -lt 200 ]; do sleep 0.05; i=$((i+1)); done
+fi
+exit 8"#);
     let mut reader = host.command().args(["update", "test", "--no-port"]).env("STATE", "inactive").env("PAUSE", "yes")
-        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+        .stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
     let mut output = BufReader::new(reader.stdout.take().unwrap());
     assert!((&mut output).lines().any(|line| line.unwrap().trim() == "waiting"));
     host.cache(5);
-    assert!(old.exists(), "another command is using the cache");
-    drop(reader.stdin.take());
+    let kept = old.exists();
+    assert!(reader.try_wait().unwrap().is_none(), "first update ended early");
+    fs::write(host.0.join("release"), "").unwrap();
     reader.wait().unwrap();
+    assert!(kept, "another command is using the cache");
     host.cache(6);
     assert!(!old.exists());
 }
