@@ -49,7 +49,7 @@ internal static class GliderSlots
     // inside the storage service's lock, so it must not take this one.
     private static volatile ImmutableDictionary<uint, object> _looks = ImmutableDictionary<uint, object>.Empty;
 
-    private static ExtraEquipmentSlot? _slot;  // one object for the process; its storage is renewed
+    private static ExtraEquipmentSlot? _slot;  // one object for the process, even across a close and later request
     private static bool _open;
     private static ModContext? _context;
     private static int _alone;                 // steps without an asker
@@ -172,9 +172,7 @@ internal static class GliderSlots
     }
 
     /// <summary>On the service tick, on either side of a world: opens the slot when it could not be opened before, ends it
-    /// when nobody has asked for a while, and renews it when the item list has a glider its filter does not know (the filter
-    /// is compiled once per registration). A renewal is one step: the service parks the players' gliders under the key and the
-    /// new registration takes them.</summary>
+    /// when nobody has asked for a while, and updates the list of gliders without releasing any player's holder.</summary>
     internal static void Pump()
     {
         lock (Gate)
@@ -196,17 +194,19 @@ internal static class GliderSlots
             var items = Items.All;
             var looks = _looks;
             if (items.Count == 0 || (ReferenceEquals(items, _catalog) && ReferenceEquals(looks, _catalogLooks))) return;
-            (_catalog, _catalogLooks) = (items, looks);
             var storage = _slot!.Storage;
-            if (storage.CompiledItems is null && storage.Refusal is null)  // still waits for the item list
+            if (storage.CompiledItems is null && storage.Refusal is null) return;  // still waits for the item list
+            try
             {
-                _catalog = null;
-                return;
+                PlayerStorageRuntime.RefreshGliders(storage);
+                (_catalog, _catalogLooks) = (items, looks);
+                _refused = 0;
             }
-            var fits = storage.CompiledItems ?? [];
-            if (!items.Any(i => IsGlider(i) && Array.BinarySearch(fits, i.Id.Value) < 0)) return;
-            Close();
-            Open();
+            catch (Exception e) when (e is NotSupportedException or InvalidOperationException or ArgumentException)
+            {
+                if (++_refused == 1)
+                    Backend.Current.Log(0, LogLevel.Warn, $"visuals: cannot update the cosmetic glider list yet: {e.Message}");
+            }
         }
     }
 }

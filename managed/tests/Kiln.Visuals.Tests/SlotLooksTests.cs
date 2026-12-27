@@ -24,7 +24,7 @@ public sealed class SlotLooksTests : IDisposable
         _first = Glider(GliderSlots.GameGlider);
         _eagle = Glider("Test_Glider_Eagle");
         _hat = _kit.Items.AddItem("Test_Hat", 1, ItemCategory.Equipment);
-        _kit.Items.SetEquipmentSlotType(_hat, EquipmentSlot.Head);
+        _kit.Items.SetEquipmentSlotType(_hat, EquipmentSlot.ArmourHead);
         _food = _kit.Items.AddItem("Test_Food", 5, ItemCategory.Consumables);
         _player = _kit.Players.Join("Test", 1, position: default(WorldPosition));
         _kit.Step(2);
@@ -333,13 +333,45 @@ public sealed class SlotLooksTests : IDisposable
         Put(slot, _eagle);
         Sweep();
         var later = Glider("Test_Glider_Later");
+        var holder = _kit.Run(() => slot.Storage.EntityOf(_player.Entity));
+        var registration = slot.Storage;
+        var changes = new List<ExtraEquipmentChangedEvent>();
+        using var sub = _kit.Run(() => Events.On<ExtraEquipmentChangedEvent>(changes.Add));
+        _kit.Step();
+        changes.Clear();
         Assert.False(_kit.Run(() => slot.Accepts(later)));
         _kit.Step(130);
         Assert.Same(slot, Visuals.GliderSlot);
+        Assert.Same(registration, slot.Storage);
+        Assert.Equal(holder, _kit.Run(() => slot.Storage.EntityOf(_player.Entity)));
+        Assert.Empty(changes);
         Assert.True(_kit.Run(() => slot.Accepts(later)));
         Assert.Equal(_eagle, In(slot));
         Assert.Equal(_eagle, Shown(VisualSlot.Glider));
         Assert.Empty(_kit.PlayerStorage.Parked(_player, Key));
+    }
+
+    [Fact]
+    public void A_cosmetic_mod_leaving_while_another_asks_closes_its_filter_without_moving_the_item()
+    {
+        var look = _kit.Items.AddItem("Test_Limited_Wing", 1, ItemCategory.Tools);
+        var blocks = new object();
+        GliderSlots.AskFor(blocks, look);
+        var slot = Ask(_a);
+        _kit.PlayerStorage.JoinAndRestore(_player);
+        _kit.Step();
+        Put(slot, look);
+        Sweep();
+        Assert.True(_kit.Run(() => slot.Accepts(look)));
+        GliderSlots.Forget(blocks);
+        _kit.Step(130);
+        Assert.False(_kit.Run(() => slot.Accepts(look)));
+        Assert.Equal(look, In(slot)); // still retrievable
+        Assert.Null(Shown(VisualSlot.Glider));
+        GliderSlots.AskFor(blocks, look);
+        _kit.Step(130);
+        Assert.True(_kit.Run(() => slot.Accepts(look)));
+        Assert.Equal(look, Shown(VisualSlot.Glider));
     }
 
     [Fact]

@@ -549,12 +549,26 @@ class Model {
         if (retired.count(owner))
             return KILN_ERR_REVOKED;
         if (!out || d.size < sizeof d || !d.key.ptr || !d.key.len || d.key.len >= KIS_KEY_MAX || !d.slots ||
-            d.slots > KIS_MAX_SLOTS || d.death > 2 || d.flags)
+            d.slots > KIS_MAX_SLOTS || d.death > 2 || (d.flags && d.flags != KIS_DEF_REFRESH_GLIDERS))
             return KILN_ERR_INVALID_ARGUMENT;
         Registration r;
         r.key.assign(d.key.ptr, d.key.len);
         if (!key_ok(r.key) || (equipment_key(r.key) && (d.slots != 1 || d.death != KIS_DEATH_KEEP)) ||
-            registrations.count(r.key) || !r.filter.assign(d.filter))
+            !r.filter.assign(d.filter))
+            return KILN_ERR_INVALID_ARGUMENT;
+        if (d.flags == KIS_DEF_REFRESH_GLIDERS) {
+            // register_storage holds storage_mu. No park/rebuild window for a save, a join, a move or an
+            // automatic backpack return. The old list stays in force on every refusal.
+            auto it = registrations.find(r.key);
+            if (r.key != "kiln:_e1.glider" || it == registrations.end() || !owner || it->second.owner != owner ||
+                r.filter.ids.empty() || r.filter.categories != it->second.filter.categories ||
+                r.filter.flags != it->second.filter.flags)
+                return KILN_ERR_INVALID_ARGUMENT;
+            it->second.filter.ids.swap(r.filter.ids);
+            *out = it->second.handle;
+            return KILN_OK;
+        }
+        if (registrations.count(r.key))
             return KILN_ERR_INVALID_ARGUMENT;
         uint32_t total = 0, own = 0;
         for (const auto& [k, v] : registrations) {

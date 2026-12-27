@@ -812,9 +812,9 @@ All mods share the one slot, so there is never a second. A mod with a [cosmetic 
 the call. When the last mod that asked for it is gone, the glider goes back to the backpack. Both need
 `<KilnServices>Visuals</KilnServices>` ([rules and what wins](../services/visuals.md#show-an-extra-slots-item-since-10)).
 
-Which event tells of a change: worn is `PlayerEquipmentChangedEvent`, cosmetic is `ExtraEquipmentChangedEvent`. The second comes for the
-glider's slot too, also when a player joins with something in it. It can also come once more with the same item, when Kiln renews the
-slot because a new mod glider arrived while the server runs.
+`PlayerEquipmentChangedEvent` reports changes to the worn glider. `ExtraEquipmentChangedEvent` reports changes to the cosmetic
+slot, including a player joining with something in it. Adding another glider to the catalog leaves the current item in place
+and sends no extra change event.
 
 **Effects are up to your mod.** The game still has 20 built-in equipment slots. Extra slots grant no automatic
 stats, perks or set bonuses, show nothing without `Visuals.SetSlotLook`, and are outside `Items.CaptureSet`. They stay equipped through death.

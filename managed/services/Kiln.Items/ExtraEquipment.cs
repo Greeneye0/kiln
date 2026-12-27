@@ -45,6 +45,7 @@ internal static class CosmeticGliderSlot
     internal const string Owner = "kiln";
     internal const string Id = "glider";
     internal const string FullId = Owner + ":" + Id;
+    internal const string StorageKey = Owner + ":_e1." + Id;
     internal const string Name = "Cosmetic glider";
     internal const string Group = "Appearance";
 
@@ -58,8 +59,7 @@ internal static class CosmeticGliderSlot
 /// <summary>One mod-defined equipment slot. The server owns the actual items. Re-read after changes and joins.</summary>
 public sealed class ExtraEquipmentSlot
 {
-    // Kiln's own glider slot renews its registration when the item list gains a glider (its filter compiles once); the slot
-    // mods hold stays the same object.
+    // A later request after the last mod's grace period reuses the handle mods hold.
     private volatile PlayerStorage _storage;
     internal PlayerStorage Storage => _storage;
     internal void Renew(PlayerStorage storage) => _storage = storage;
