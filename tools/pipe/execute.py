@@ -41,6 +41,7 @@ SAMPLE = 3           # of a hundred green checks that could be taken, so many ru
 MORE_MEMORY = 1.5        # after a memory limit
 INFRA_TRIES = 3
 PATIENCE_S = 10          # so long smaller steps may pass one that does not fit; then what runs has to end for it
+QUICK_S = 60             # a red build step that took no longer than this has its next try beside the others when some wait for it
 GROWS_S = 30             # so long after its start a step's memory may not show yet in what the machine has free
 RED_BEFORE = "red before with the same inputs"
 NO_ANSWER_BEFORE = "no answer the first time"   # how the message of a lab begins that was played twice
@@ -703,10 +704,11 @@ class Engine:
                 return
             again = [t for t in self.tasks.values() if t.state == "again"]
             waiting = sorted((t for t in self.tasks.values() if t.state == "waiting" and t.ready), key=lambda t: -t.way)
-            alone = [t for t in again if not t.step.gate] + [t for t in waiting if t.step.cls == "timing"]
+            beside = [t for t in again if t.step.gate or self._blocks(t)]
+            alone = [t for t in again if t not in beside] + [t for t in waiting if t.step.cls == "timing"]
             running = [t for t in self.tasks.values() if t.state == "running" and t.away is None]
             full = False
-            for t in [t for t in again if t.step.gate] + [t for t in waiting if t.step.cls != "timing"]:
+            for t in beside + [t for t in waiting if t.step.cls != "timing"]:
                 if self.halt:
                     return
                 # a lab goes to a helper first: here is where the compilers are, and the lab mods and the labs stay beside each other there
@@ -726,6 +728,12 @@ class Engine:
                     if self._start(alone[0], running, alone=True) and not self.alone:
                         continue   # no room for it here, or the store had it: with nothing running the run would end before the next one
                 return
+
+    def _blocks(self, t):
+        """A red build step that ended quickly and that others wait for. Its next try runs beside the others: alone it would come at the end of
+        the run, and only then somebody would know that all of that is still missing. Not beside a build outside this run, which may be the cause."""
+        return t.step.kind == "build" and t.tries[-1]["wall_s"] <= QUICK_S and not (self.grows and self.grows.beside) and \
+            any(t.step.name in x.step.deps and x.state == "waiting" for x in self.tasks.values())
 
     def _look_at(self, t):
         """A step that waits: must it be left out, does it need no run? True if that ended it; else it may be ready."""
