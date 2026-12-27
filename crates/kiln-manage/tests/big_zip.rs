@@ -489,6 +489,30 @@ fn damaged_zip_in_a_batch_does_not_hide_successful_mods() {
     assert!(std::fs::read_dir(dirs.library()).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().starts_with('.')));
 }
 
+#[cfg(all(feature = "zip", feature = "sevenz"))]
+#[test]
+fn review_move_refused_7z_names_leave_the_other_drops_in_place() {
+    let t = tmp("7z-names");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let game = game(&t.0);
+    let good = t.0.join("good.kiln");
+    write_small_kiln(&good, "good", "1.0.0");
+    let twins = t.0.join("twins.7z");
+    let device = t.0.join("device.7z");
+    for (path, names) in [(&twins, ["A.dll", "a.DLL"]), (&device, ["readme", "mods/aux.txt"])] {
+        let mut writer = sevenz_rust2::ArchiveWriter::create(path).unwrap();
+        for name in names {
+            writer.push_archive_entry(sevenz_rust2::ArchiveEntry::new_file(name), Some(&b"x"[..])).unwrap();
+        }
+        writer.finish().unwrap();
+        assert_eq!(quick::validate_import_path(path).unwrap_err().code, ErrorCode::Refused);
+    }
+    let r = quick::add_with(&dirs, &game, &[twins, good, device], false, &mut NoProgress).unwrap();
+    assert_eq!(r.added.len(), 1, "{r:?}");
+    assert_eq!(r.import.skipped.len(), 2);
+    assert!(r.import.skipped.iter().all(|s| s.reason.contains("duplicate or reserved")));
+}
+
 #[cfg(feature = "zip")]
 #[test]
 fn loose_files_parsed_in_memory_keep_the_old_size_bound() {
