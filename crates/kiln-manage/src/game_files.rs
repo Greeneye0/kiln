@@ -1041,7 +1041,7 @@ fn preflight(dirs: &DataDirs, mods: &[ProfileMod], game: &Path, rc: &Receipts) -
                 break;
             }
             let from = folder.join(src.replace('/', std::path::MAIN_SEPARATOR_STR));
-            let b = std::fs::read(&from).map_err(io_at(&from, "reading"))?;
+            let b = crate::quick::read_in_memory(&from)?;
             let sha = crate::hash::sha256_hex(&b);
             targets.push(rel.clone());
             match sha_of(&dst)? {

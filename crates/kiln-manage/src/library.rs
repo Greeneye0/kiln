@@ -2453,9 +2453,7 @@ fn unpack(zip: &Path, dest: &Path) -> Result<()> {
         if e.is_dir() {
             if e.size() != 0 { return Err(crate::quick::zip_mismatch()); }
         } else {
-            if crate::quick::is_loose_dll(rel_path) && e.size() > crate::quick::MAX_IMPORT_DLL {
-                return Err(crate::quick::limit_error("dll", "Loose DLL or ASI file is too large (limit: 512 MiB)."));
-            }
+            crate::quick::check_memory_limit(rel_path, e.size())?;
             if e.size() > crate::quick::MAX_IMPORT_FILE || declared_bytes.saturating_add(e.size()) > crate::quick::MAX_IMPORT_BYTES {
                 return Err(crate::quick::limit_error("zipSize", "Expanded zip is too large (limit: under 4 GiB per file, 4 GiB total)."));
             }

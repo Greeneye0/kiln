@@ -54,7 +54,7 @@ fn open_sevenz(path: &Path) -> Result<sevenz_rust2::ArchiveReader<std::fs::File>
 /// The entry rules of a 7z, from its header alone: count, names, links, declared sizes. Returns the expanded size.
 #[cfg(feature = "sevenz")]
 fn check_sevenz_entries(archive: &sevenz_rust2::Archive) -> Result<u64> {
-    use crate::quick::{MAX_IMPORT_BYTES, MAX_IMPORT_DEPTH, MAX_IMPORT_DLL, MAX_IMPORT_ENTRIES, MAX_IMPORT_FILE, is_loose_dll, limit_error};
+    use crate::quick::{MAX_IMPORT_BYTES, MAX_IMPORT_DEPTH, MAX_IMPORT_ENTRIES, MAX_IMPORT_FILE, check_memory_limit, limit_error};
     if archive.files.len() > MAX_IMPORT_ENTRIES {
         return Err(Error::new(ErrorCode::Refused, "Too many files in this 7z (limit: 10000 entries)."));
     }
@@ -82,9 +82,7 @@ fn check_sevenz_entries(archive: &sevenz_rust2::Archive) -> Result<u64> {
             }
         }
         if !e.is_directory {
-            if is_loose_dll(rel_path) && e.size > MAX_IMPORT_DLL {
-                return Err(limit_error("dll", "Loose DLL or ASI file is too large (limit: 512 MiB)."));
-            }
+            check_memory_limit(rel_path, e.size)?;
             if e.size > MAX_IMPORT_FILE || total.saturating_add(e.size) > MAX_IMPORT_BYTES {
                 return Err(limit_error("sevenzSize", "Expanded 7z is too large (limit: under 4 GiB per file, 4 GiB total)."));
             }

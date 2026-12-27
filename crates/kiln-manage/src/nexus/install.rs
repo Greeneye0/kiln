@@ -259,7 +259,13 @@ fn check_zip_bounded(path: &Path, manifest: &[ManifestEntry], max_size: u64, max
             return Err(Error::new(ErrorCode::Refused, "The archive contains duplicate paths."));
         }
         if e.is_dir() {
+            if e.size() != 0 { return Err(crate::quick::zip_mismatch()); }
+            crate::quick::copy_zip_entry(&mut e, &mut std::io::sink(), None, 0, 0)?;
             continue;
+        }
+        crate::quick::check_memory_limit(Path::new(&name), e.size())?;
+        if e.size() > crate::quick::MAX_IMPORT_FILE {
+            return Err(crate::quick::limit_error("zipSize", "Expanded zip is too large (limit: under 4 GiB per file, 4 GiB total)."));
         }
         if e.size() > max_size.saturating_sub(total) {
             return Err(crate::quick::limit_error("nexusUnpacked", "The expanded archive exceeds Kiln's 4 GiB limit."));

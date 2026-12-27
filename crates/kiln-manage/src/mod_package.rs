@@ -732,7 +732,7 @@ pub fn content_files(_: &Path, _: &[&str], _: usize, _: u64) -> Result<Vec<(Stri
 
 /// The mod id the kiln.mod.json of a mod (its folder, or its package, unchecked: [`peek`]) says.
 pub fn id_of(path: &Path) -> Option<String> {
-    let manifest = if path.is_dir() { std::fs::read(path.join(crate::manifest::KILN_MANIFEST)).ok()? } else { peek(path, 4 << 20)?.1? };
+    let manifest = if path.is_dir() { crate::quick::read_in_memory(&path.join(crate::manifest::KILN_MANIFEST)).ok()? } else { peek(path, 4 << 20)?.1? };
     crate::manifest::parse_kiln(&crate::manifest::decode_text(&manifest)).ok().map(|m| m.id)
 }
 

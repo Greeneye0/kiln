@@ -1411,7 +1411,7 @@ pub fn native_gate_generation(text: &str) -> Result<u8> {
 /// File.ReadAllText: a BOM picks the encoding (UTF-8, UTF-16 LE/BE, UTF-32 LE), else UTF-8 (invalid bytes become
 /// U+FFFD).
 pub(crate) fn read_text(path: &Path) -> Result<String> {
-    let b = std::fs::read(path).map_err(|e| Error::from(e).with_detail(path.display().to_string()))?;
+    let b = crate::quick::read_in_memory(path)?;
     Ok(decode_text(&b))
 }
 

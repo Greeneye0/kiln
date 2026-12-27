@@ -28,14 +28,44 @@ pub(crate) const MAX_IMPORT_DLL: u64 = 512 * 1024 * 1024;
 pub const MAX_IMPORT_ENTRIES: usize = 10_000;
 pub const MAX_IMPORT_DEPTH: usize = 32;
 
-pub(crate) fn is_loose_dll(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("dll") || e.eq_ignore_ascii_case("asi"))
+fn is_loose_dll(path: &Path) -> bool {
+    // Detection also treats a file named exactly ".dll" as a DLL.
+    path.file_name().and_then(|n| n.to_str()).and_then(|n| n.rsplit_once('.'))
+        .is_some_and(|(_, e)| e.eq_ignore_ascii_case("dll") || e.eq_ignore_ascii_case("asi"))
 }
 
 pub(crate) fn file_limit(path: &Path) -> u64 {
-    if is_loose_dll(path) { MAX_IMPORT_DLL } else { MAX_IMPORT_FILE }
+    let metadata = path.file_name().and_then(|n| n.to_str()).is_some_and(|n| [
+        "kiln.mod.json", "native.json", "mod.json", "extended.mod.json", "kiln-modpack.json",
+        "dinput8-chain.ini", "Native-Plugin.ini", "cook.json", "flame.json", "shroudtopia.json",
+    ].iter().any(|s| n.eq_ignore_ascii_case(s)));
+    if is_loose_dll(path) || metadata { MAX_IMPORT_DLL } else { MAX_IMPORT_FILE }
+}
+
+fn memory_limit_error(path: &Path) -> Error {
+    if is_loose_dll(path) {
+        limit_error("dll", "Loose DLL or ASI file is too large (limit: 512 MiB).")
+    } else {
+        limit_error("memoryFile", "This file must fit in memory (limit: 512 MiB).")
+    }
+}
+
+pub(crate) fn check_memory_limit(path: &Path, len: u64) -> Result<()> {
+    if len > MAX_IMPORT_DLL && file_limit(path) == MAX_IMPORT_DLL { return Err(memory_limit_error(path)); }
+    Ok(())
+}
+
+/// Some engine companions are identified only when a mod is placed. Bound those reads too.
+pub(crate) fn read_in_memory(path: &Path) -> Result<Vec<u8>> {
+    use std::io::Read;
+    let io = |e| crate::util::io_at(path, "reading")(e);
+    let file = std::fs::File::open(path).map_err(io)?;
+    let size = file.metadata().map_err(io)?.len();
+    if size > MAX_IMPORT_DLL { return Err(memory_limit_error(path)); }
+    let mut bytes = Vec::with_capacity(size as usize);
+    file.take(MAX_IMPORT_DLL + 1).read_to_end(&mut bytes).map_err(io)?;
+    if bytes.len() as u64 > MAX_IMPORT_DLL { return Err(memory_limit_error(path)); }
+    Ok(bytes)
 }
 
 pub(crate) fn limit_error(kind: &'static str, msg: impl Into<String>) -> Error {
@@ -168,9 +198,7 @@ fn validate_tree_inner(path: &Path, package: Option<&Path>, verify_payload: bool
                 crate::mod_package::validate(&p)?;
             }
         } else {
-            if is_loose_dll(&p) && m.len() > MAX_IMPORT_DLL {
-                return Err(limit_error("dll", "Loose DLL or ASI file is too large (limit: 512 MiB)."));
-            }
+            check_memory_limit(&p, m.len())?;
             bytes = bytes.saturating_add(m.len());
             if !omitted { copied = copied.saturating_add(m.len()); }
             if m.len() > MAX_IMPORT_FILE || bytes > MAX_IMPORT_BYTES {
@@ -285,9 +313,7 @@ fn validate_zip(path: &Path, verify_payload: bool) -> Result<()> {
         if e.is_dir() {
             if e.size() != 0 { return Err(zip_mismatch()); }
         } else {
-            if is_loose_dll(rel) && e.size() > MAX_IMPORT_DLL {
-                return Err(limit_error("dll", "Loose DLL or ASI file is too large (limit: 512 MiB)."));
-            }
+            check_memory_limit(rel, e.size())?;
             if e.size() > max_file || declared_total.saturating_add(e.size()) > MAX_IMPORT_BYTES {
                 return Err(limit_error("zipSize", "Expanded zip is too large (limit: under 4 GiB per file, 4 GiB total)."));
             }

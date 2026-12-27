@@ -451,3 +451,42 @@ fn damaged_zip_in_a_batch_does_not_hide_successful_mods() {
     assert!(r.import.skipped.iter().any(|s| s.path.ends_with("bad.zip")));
     assert!(std::fs::read_dir(dirs.library()).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().starts_with('.')));
 }
+
+#[cfg(feature = "zip")]
+#[test]
+fn loose_files_parsed_in_memory_keep_the_old_size_bound() {
+    let t = tmp("read-limit");
+    for name in [".dll", "kiln.mod.json", "native.json", "mod.json", "dinput8-chain.ini"] {
+        let path = t.0.join(name);
+        std::fs::File::create(&path).unwrap().set_len((512 << 20) + 1).unwrap();
+        let e = quick::validate_import_path(&t.0).expect_err(name);
+        assert_eq!(e.code, ErrorCode::Refused);
+        assert!(e.message.contains("512 MiB"), "{}", e.message);
+        std::fs::remove_file(path).unwrap();
+    }
+}
+
+#[cfg(all(windows, feature = "zip"))]
+#[test]
+fn windows_long_path_zip_update_releases_both_package_handles() {
+    let t = tmp("long-path");
+    let mut root = t.0.clone();
+    while root.as_os_str().len() < 270 { root.push("nested-mod-folder"); }
+    std::fs::create_dir_all(&root).unwrap();
+    let dirs = DataDirs::at(root.join("data"));
+    let g = game(&root);
+    let package = root.join("mod.kiln");
+    let archive = root.join("mod.zip");
+    std::fs::create_dir_all(&dirs.root).unwrap();
+    std::fs::write(dirs.settings(), r#"{"keepVersions": 0, "removeReplacedVersions": true}"#).unwrap();
+    for version in ["1.0.0", "1.1.0"] {
+        write_small_kiln(&package, "long-mod", version);
+        write_outer_zip(&package, "folder/mod.kiln", &archive);
+        let r = quick::add_with(&dirs, &g, std::slice::from_ref(&archive), false, &mut NoProgress).unwrap();
+        assert_eq!(r.added[0].version, version);
+        assert!(r.not_removed.is_empty());
+        if version == "1.1.0" { assert_eq!(r.removed_from_library[0].version, "1.0.0"); }
+        std::fs::remove_file(&archive).unwrap();
+        std::fs::remove_file(&package).unwrap();
+    }
+}
