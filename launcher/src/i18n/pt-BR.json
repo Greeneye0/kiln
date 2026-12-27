@@ -9597,5 +9597,22 @@
     "sponsored": {
       "label": "Patrocinado"
     }
+  },
+  "errors": {
+    "diskSpace": "Espaço livre em disco insuficiente: {needed} necessários, {free} livres. Libere espaço e tente novamente.",
+    "importLimit": {
+      "dll": "Arquivo DLL ou ASI avulso é grande demais (limite: 512 MiB).",
+      "modSize": "O mod é grande demais (limite: menos de 4 GiB por arquivo, 4 GiB no total).",
+      "zipSize": "O zip extraído é grande demais (limite: menos de 4 GiB por arquivo, 4 GiB no total).",
+      "zip64": "Arquivos ZIP64 não são suportados (limite: menos de 4 GiB por arquivo, 4 GiB no total, 10.000 entradas).",
+      "zipEntries": "Muitos arquivos neste zip (limite: 10.000 entradas).",
+      "zipMismatch": "O zip extraído excede o tamanho declarado ou o limite de importação de 4 GiB.",
+      "sevenzSize": "O 7z extraído é grande demais (limite: menos de 4 GiB por arquivo, 4 GiB no total).",
+      "sevenzMismatch": "O 7z extraído excede o tamanho declarado ou o limite de importação de 4 GiB.",
+      "rarSize": "O .rar extraído excede os limites de importação (10.000 entradas, 4 GiB).",
+      "nexusDownload": "O arquivo excede o limite de download de 4 GiB do Kiln.",
+      "nexusUnpacked": "O arquivo extraído excede o limite de 4 GiB do Kiln.",
+      "linkSize": "O arquivo de {host} é maior que 4 GiB, o máximo baixado por um link. Nada foi instalado."
+    }
   }
 }

@@ -55,5 +55,30 @@ export function splitPath(path: string): [string, string] {
 }
 
 export function errorText(e: unknown): string {
-  return toKilnError(e).message;
+  const k = toKilnError(e);
+  if (k.detail && typeof k.detail === "object") {
+    const d = k.detail as Record<string, unknown>;
+    if (typeof d.neededBytes === "number" && typeof d.freeBytes === "number") {
+      return t("errors.diskSpace", { needed: fmtBytes(d.neededBytes), free: fmtBytes(d.freeBytes) });
+    }
+    if (typeof d.importLimit === "string") {
+      switch (d.importLimit) {
+        case "dll": return t("errors.importLimit.dll");
+        case "modSize": return t("errors.importLimit.modSize");
+        case "zipSize": return t("errors.importLimit.zipSize");
+        case "zip64": return t("errors.importLimit.zip64");
+        case "zipEntries": return t("errors.importLimit.zipEntries");
+        case "zipMismatch": return t("errors.importLimit.zipMismatch");
+        case "sevenzSize": return t("errors.importLimit.sevenzSize");
+        case "sevenzMismatch": return t("errors.importLimit.sevenzMismatch");
+        case "rarSize": return t("errors.importLimit.rarSize");
+        case "nexusDownload": return t("errors.importLimit.nexusDownload");
+        case "nexusUnpacked": return t("errors.importLimit.nexusUnpacked");
+        case "linkSize":
+          if (typeof d.host === "string") return t("errors.importLimit.linkSize", { host: d.host });
+          break;
+      }
+    }
+  }
+  return k.message;
 }

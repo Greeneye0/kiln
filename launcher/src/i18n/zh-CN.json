@@ -9968,5 +9968,22 @@
     "sponsored": {
       "label": "赞助"
     }
+  },
+  "errors": {
+    "diskSpace": "磁盘可用空间不足：需要 {needed}，剩余 {free}。请释放空间后重试。",
+    "importLimit": {
+      "dll": "独立的 DLL 或 ASI 文件过大（上限：512 MiB）。",
+      "modSize": "模组过大（上限：单文件小于 4 GiB，总计 4 GiB）。",
+      "zipSize": "解压后的 zip 过大（上限：单文件小于 4 GiB，总计 4 GiB）。",
+      "zip64": "不支持 ZIP64 压缩包（上限：单文件小于 4 GiB，总计 4 GiB，10,000 个条目）。",
+      "zipEntries": "此 zip 中的文件过多（上限：10,000 个条目）。",
+      "zipMismatch": "解压后的 zip 超出了声明大小或 4 GiB 导入上限。",
+      "sevenzSize": "解压后的 7z 过大（上限：单文件小于 4 GiB，总计 4 GiB）。",
+      "sevenzMismatch": "解压后的 7z 超出了声明大小或 4 GiB 导入上限。",
+      "rarSize": "解压后的 .rar 超出了导入上限（10,000 个条目，4 GiB）。",
+      "nexusDownload": "文件超出了 Kiln 的 4 GiB 下载上限。",
+      "nexusUnpacked": "解压后的压缩包超出了 Kiln 的 4 GiB 上限。",
+      "linkSize": "来自 {host} 的文件超过 4 GiB（链接下载上限）。未安装任何内容。"
+    }
   }
 }
