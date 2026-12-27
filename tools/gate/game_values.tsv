@@ -346,6 +346,7 @@ mods/samples/ImpactSample/ImpactSampleMod.cs	layout	TagChain=0xc4a1	1	not a game
 mods/samples/ImpactSample/ImpactSampleMod.cs	layout	TagProjectile=0x4e01	1	not a game value: the sample's own impact signal tags (ImpactSample; gv-gate 32.18)
 mods/samples/ImpactSample/ImpactSampleMod.cs	layout	TagSpawned=0x5a11	1	not a game value: the sample's own impact signal tags (ImpactSample; gv-gate 32.18)
 native/core/src/api.cpp	offset	+0x110	1	not a game value: the Windows PEB, not a game value (PEB loader lock offset; GV-0078)
+native/core/src/clr_imports.h	bytes	\x4c\x8b\x04\x24\x48\xb8	1	not a game value: Wine ntdll/loader.c allocate_stub, x64 instructions in the missing-import stub between the function and handler addresses
 native/core/src/early_plugins.h	offset	+108	1	not a game value: the Windows PE format Kiln parses, not a game value (PE/COFF header and export directory offsets; GV-0079)
 native/core/src/early_plugins.h	offset	+112	1	not a game value: the Windows PE format Kiln parses, not a game value (PE/COFF header and export directory offsets; GV-0079)
 native/core/src/early_plugins.h	offset	+116	1	not a game value: the Windows PE format Kiln parses, not a game value (PE/COFF header and export directory offsets; GV-0079)
