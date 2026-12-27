@@ -170,8 +170,8 @@ static Value result(const Result& r, const std::string& reg, const std::string& 
     return it == r.fields.end() ? Value{} : it->second.result;
 }
 static double ms_since(std::chrono::steady_clock::time_point t0) { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); }
-// The load and the globs may take at most this many reference loops.
-[[maybe_unused]] constexpr double kLoadLoops = 40, kGlobLoops = 4;
+// The load, the globs and the refused over-cap glob append may take at most this many reference loops.
+[[maybe_unused]] constexpr double kLoadLoops = 40, kGlobLoops = 4, kOverLoops = 4;
 // A fixed amount of the composer's own kind of work: 54,096 names built, looked up in a tree of 4,000, a small value
 // appended to each. The time bounds below are multiples of it, so a slow or busy machine moves both alike.
 static double reference_ms() {
@@ -332,11 +332,21 @@ int main() {
             for (int i = 0; i < 1024; ++i) e.list_values.push_back(Value::integer(i % 10));
             out->edits.push_back(e);
         };
-        const auto t0 = std::chrono::steady_clock::now();
-        const Result r4 = compose(s, b, {}, {code});
-        const double over_ms = ms_since(t0);
-        std::printf("registry-review2-test: one 1,024-value append over 4,268 entries (maxItems 32) refused in %.1f ms\n", over_ms);
-        CHECK(r4.refused.size() == 1 && r4.fields.empty() && over_ms < 200, "a too-long append over a glob is refused at its first entry without copying it per entry");
+        double over_ms = 1e9, over_ref = 1e9;
+        size_t over_refused = 0;
+        bool over_empty = false;
+        for (int run = 0; run < 3; ++run) {
+            over_ref = std::min(over_ref, reference_ms());
+            const auto t0 = std::chrono::steady_clock::now();
+            const Result r4 = compose(s, b, {}, {code});
+            over_ms = std::min(over_ms, ms_since(t0));
+            over_refused = r4.refused.size();
+            over_empty = r4.fields.empty();
+        }
+        std::printf("registry-review2-test: one 1,024-value append over 4,268 entries (maxItems 32) refused in %.1f ms (best of 3; ref %.1f ms, %.2f of it)\n",
+                    over_ms, over_ref, over_ms / over_ref);
+        CHECK(over_refused == 1 && over_empty && over_ms < kOverLoops * over_ref,
+              "a too-long append over a glob is refused at its first entry without copying it per entry");
     }
 
     // ---- 4: raw paths against Kiln fields ----
