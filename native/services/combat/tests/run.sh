@@ -120,7 +120,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../
     "$here/repeat_hold_test.cpp" -o "$out/repeat-hold-test"
 "$out/repeat-hold-test"
 # death drops (drops_core.h): the corpse baseline, second-sighting reports, the claim before a first open (kiln#244)
-g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined \
     -I"$here/../../../core/abi" "$here/drops_test.cpp" -o "$out/drops-test"
 "$out/drops-test"
 # the reflected layouts (since 0.2.0-dev.32.16): the transform view, damage requests' transforms, HitEventFlags bits by name
