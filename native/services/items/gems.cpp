@@ -2053,9 +2053,9 @@ KilnResult KILN_CALL t_extras(uint32_t* out_flags, char* why, uint32_t why_cap) 
 KilnResult KILN_CALL t_offer(KilnOwner owner, KilnGemSource* sources, uint32_t count) {
     if (count && !sources) return KILN_ERR_INVALID_ARGUMENT;
     if (sources_off()) return KILN_ERR_UNAVAILABLE;
-    if (count > gems::kMaxSources) {  // before the per-player session reads below, which are quadratic in the count too
-        LOGW("gems: an offer of %u gem(s) was refused: more than 4096 gems in one offer", count);
-        return KILN_ERR_BUFFER_TOO_SMALL;
+    if (count > gems::kMaxSources) {
+        static std::atomic<bool> warned{false};
+        if (!warned.exchange(true)) LOGW("gems: large offer (%u rows). Only the last offer for each player and slot stays live.", count);
     }
     for (uint32_t i = 0; i < count; ++i)
         if (sources[i].pay_from != KILN_GEM_PAY_PLAYER && (!G.payers || g_route_hooks.load() == 2)) return KILN_ERR_UNAVAILABLE;
@@ -2067,17 +2067,14 @@ KilnResult KILN_CALL t_offer(KilnOwner owner, KilnGemSource* sources, uint32_t c
         return KILN_ERR_UNAVAILABLE;
     }
     // each player's session now (kiln.players, read before the lock): an offer belongs to it
-    std::vector<std::pair<uint32_t, uint32_t>> sessions;
+    std::unordered_map<uint32_t, uint32_t> sessions;
     for (uint32_t i = 0; i < count; ++i) {
-        bool seen = false;
-        for (auto& pr : sessions) seen |= pr.first == sources[i].player;
-        if (!seen) sessions.push_back({sources[i].player, session_now(sources[i].player)});
+        const auto player = sources[i].player;
+        if (sessions.count(player)) continue;
+        if (sessions.size() == gems::kMaxSources) return KILN_ERR_BUFFER_TOO_SMALL;
+        sessions.emplace(player, session_now(player));
     }
-    auto session_of = [&](uint32_t player) {
-        for (auto& pr : sessions)
-            if (pr.first == player) return pr.second;
-        return gems::kNoSession;
-    };
+    auto session_of = [&](uint32_t player) { return sessions.find(player)->second; };
     const char* bad = "";
     std::lock_guard lock(g_mu);
     if (!g_sources.offer(owner, sources, count, now_ms(), session_of, &random_token, &bad)) {
