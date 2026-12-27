@@ -21,7 +21,8 @@ fn kiln() -> Command {
 /// the one named.
 fn scratch_env<'a>(cmd: &'a mut Command, root: &Path) -> &'a mut Command {
     for (k, sub) in [("KILN_DATA_DIR", "data"), ("XDG_DATA_HOME", "xdg/data"), ("XDG_CONFIG_HOME", "xdg/config"), ("XDG_CACHE_HOME", "xdg/cache"),
-                     ("XDG_STATE_HOME", "xdg/state"), ("TMPDIR", "tmp"), ("KILN_OUT", "out"), ("HOME", "home")] {
+                     ("XDG_STATE_HOME", "xdg/state"), ("TMPDIR", "tmp"), ("KILN_OUT", "out"), ("HOME", "home"),
+                     ("KILN_STEAM_ROOTS", "steam")] {
         let p = root.join(sub);
         std::fs::create_dir_all(&p).unwrap();
         cmd.env(k, p);
