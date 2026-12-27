@@ -98,7 +98,9 @@ inline std::optional<Record> parse_record(std::optional<std::string_view> text) 
     if (!text || text->empty()) return std::nullopt;
     const auto doc = nlohmann::json::parse(text->begin(), text->end(), nullptr, false);
     if (doc.is_discarded() || !doc.is_object()) return std::nullopt;
-    if (doc.value("format", 0) != 1) return std::nullopt;
+    // checked like every field below: value("format", 0) throws on a string, null, array or object, out of the boot
+    if (const auto it = doc.find("format"); it == doc.end() || !it->is_number_integer() || it->get<int64_t>() != 1)
+        return std::nullopt;
     Record r;
     r.format = 1;
     if (const auto it = doc.find("status"); it != doc.end() && it->is_string()) r.status = it->get<std::string>();
