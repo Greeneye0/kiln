@@ -104,6 +104,25 @@ Also new: `Offers.TryReplace` (33.31+) and `OfferOptions` `Reach` / `From`, `Off
 `ApplySite` and `Water.Lakes` / `SetLakeLevel` (33.7+). Effects a mod adds to a player are gone after the player
 leaves (give them again on join), except its own buffs that say `isSaved: true` (33.39+, [api-content.md](api-content.md)).
 
+### Ride a creature (dev.33.21+)
+Players ride a mod's mount on a seat: `KilnServices` `Gameplay;World`, `"clients": "mod"` (a joined rider needs the mod).
+The seat steers the mount by the rider's own movement. Flying on it is 33.28+, experimental `KILNX038`; pace clips
+(`StartGaits(ride)` on your creature's `CreatureHandle`),
+saddle motion and direct driving (`CreatureControl.DriveGround`) are in
+`docs/kiln/modding/controlled-creatures.md` and `docs/kiln/services/ride-seats.md`.
+```csharp
+// Server tick thread. `creature` is a live creature of your mod; `using System.Numerics;`.
+if (!Capabilities.Is("attachments.player")) return;
+Offers.Add(creature, "Ride", OfferVerbs.Sit, accepted =>
+{
+    if (Attachments.Capture(EntityRef.Of(creature)) is not { } body) return;
+    var saddle = new AttachmentOffset(new Vector3(0, 1.6f, 0), Quaternion.Identity);
+    var ride = RideSeats.Board(new RideSeat(body, saddle, BoardingRange: 3, InheritScale: true), accepted.Player);
+    if (ride.Status == RideStatus.Refused) Log.Info($"no ride: {ride.Reason}");   // a new body: try again a few steps later
+});
+```
+A rider gets off with one press; `RideSeats.End(ride.Id)` ends a ride from code.
+
 ## Damage and attack speed (dev.31.30+, dev.32.9)
 Kiln.Combat. Server or host only; read the page `docs/kiln/services/combat.md` ("Damage calculation", "Usage costs and
 regeneration rate", "Action speed") and
