@@ -540,7 +540,6 @@ public static unsafe partial class Combat
         if (Interlocked.Exchange(ref _listening, 1) != 0) return true;
         t->SetListener(&OnEvents, null);
         CombatCaps.Rows.Ensure();
-        CombatListenerWarmup.StartOnce();
         return true;
     }
 
@@ -739,7 +738,7 @@ public static unsafe partial class Combat
             WatchRespawnTeleports((interest & CombatNative.Mask(CombatNative.Revived)) != 0);
             // kiln#244: EntityDropsEvent before a container's first open (DropsOpenGuard), while it has handlers
             DropsOpenGuard.Update((interest & CombatNative.Mask(CombatNative.Drops)) != 0);
-            if (interest != 0) CombatListenerWarmup.StartHandlersOnce();
+            if (interest != 0) CombatListenerWarmup.StartOnce();
             return interest;
         }
         catch (Exception e)
