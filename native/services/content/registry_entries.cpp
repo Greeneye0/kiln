@@ -6,12 +6,18 @@
 #include "../skills/kiln_skills.h"
 #include "services/kiln_gamedata.h"
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <map>
 #include <mutex>
+#include <string_view>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace kc {
@@ -895,122 +901,199 @@ std::string front_end_id(const std::string& mod, const std::string& name) {
 }
 
 size_t registry_entries_adopt(RegistryLive* target, const std::vector<FrontEndEntry>& defs, std::vector<std::string>* notes) {
+    return registry_entries_adopt(target, defs, notes, nullptr);
+}
+
+size_t registry_entries_adopt(RegistryLive* target, const std::vector<FrontEndEntry>& defs, std::vector<std::string>* notes, AdoptStats* stats) {
+    if (stats) *stats = {};
     auto& in = *target;
     if (!in.schema || defs.empty()) return 0;
-    // who each game identity is, per registry
-    struct Names {
-        std::map<std::string, std::string> by_guid;
-        std::map<uint32_t, std::string> by_num;
-        std::set<std::string> ids;
-    };
-    std::map<std::string, Names> names;
-    for (const auto& [key, guid] : in.ids) {
-        const size_t bar = key.find('|');
-        if (bar == std::string::npos) continue;
-        auto& n = names[key.substr(0, bar)];
-        n.ids.insert(key.substr(bar + 1));
-        if (!guid.empty()) n.by_guid.emplace(lower_text(guid), key.substr(bar + 1));
-    }
-    for (const auto& [key, num] : in.nums) {
-        const size_t bar = key.find('|');
-        if (bar == std::string::npos) continue;
-        auto& n = names[key.substr(0, bar)];
-        n.ids.insert(key.substr(bar + 1));
-        if (num) n.by_num.emplace(num, key.substr(bar + 1));
-    }
-    for (const auto& [reg, list] : in.base.registries)
-        for (const auto& e : list) names[reg].ids.insert(e.id);
-    for (const auto& [ref, d] : in.result.definitions) names[ref.registry].ids.insert(ref.id);
-    auto in_base = [&](const std::string& reg, const std::string& id) {
-        const auto r = in.base.registries.find(reg);
-        return r != in.base.registries.end() && std::any_of(r->second.begin(), r->second.end(), [&](const auto& e) { return e.id == id; });
-    };
-    auto like_of = [&](const std::string& reg, const std::string& base) -> std::string {
-        const auto n = names.find(reg);
-        if (n == names.end() || base.empty()) return {};
-        if (base.size() == 36) {
-            const auto it = n->second.by_guid.find(lower_text(base));
-            return it == n->second.by_guid.end() ? std::string() : it->second;
-        }
-        if (base.size() > 2 && base[0] == '0' && (base[1] == 'x' || base[1] == 'X')) {
-            const auto it = n->second.by_num.find(static_cast<uint32_t>(std::strtoul(base.c_str() + 2, nullptr, 16)));
-            return it == n->second.by_num.end() ? std::string() : it->second;
-        }
-        const std::string id = "game:" + lower_text(base);
-        return n->second.ids.count(id) ? id : std::string();
-    };
+
     struct Group {
         std::string mod, what;
         std::vector<registry::Edit> edits;
     };
     std::map<std::pair<std::string, std::string>, Group> groups;
+    std::vector<registry::EntryRef> new_entries;
     size_t count = 0;
     in.adopt_unresolved = 0;
-    // join-steps-3336: a world adopts once, after its data packs, where it did before them and again after them. The ids and the bases
-    // found stay those of the two: the definitions of code first (of two that want one id the code's gets it), then all of them once more
-    // (one whose base is defined after it finds it now).
-    std::vector<const FrontEndEntry*> order;
-    for (const FrontEndEntry& def : defs)
-        if (def.what.rfind(kPackFrontEnd, 0) != 0) order.push_back(&def);
-    if (order.size() < defs.size())
-        for (const FrontEndEntry& def : defs) order.push_back(&def);
-    for (const FrontEndEntry* one : order) {
-        const FrontEndEntry& def = *one;
-        std::vector<std::string> registries;
-        if (!def.gamedata) registries = {def.section == KILN_CONTENT_ITEMS ? "items" : "recipes"};
-        else if (def.section == KILN_GD_TEMPLATES) registries = {"creatures", "impacts", "storage"};
-        else if (def.section == KILN_GD_BUFFS) registries = {"buffs"};
-        else if (def.section == KILN_GD_PERKS) registries = {"perks"};
-        else if (def.section == KILN_GD_SEQUENCES) registries = {"abilities"};
-        std::string invalid;
-        if (def.mod.empty() || !registry::mod_id_ok(def.mod, &invalid)) continue;
-        uint8_t g[16]{};
-        if (!guid_parse(def.guid, g)) continue;
-        // a partial base (a data-only start) may name none of a registry's entries: its base is unknown here, not missing
-        bool named_by_one = false, unknown_here = false;
-        for (const std::string& reg : registries)
-            if (in.schema->registry(reg)) {
-                named_by_one = named_by_one || !like_of(reg, def.base).empty();
-                unknown_here = unknown_here || names[reg].ids.empty() || !in.base.registries.count(reg);
+    {
+        struct SvHash {
+            using is_transparent = void;
+            size_t operator()(std::string_view s) const noexcept { return std::hash<std::string_view>{}(s); }
+        };
+        struct SvEq {
+            using is_transparent = void;
+            bool operator()(std::string_view a, std::string_view b) const noexcept { return a == b; }
+        };
+        struct Names {
+            std::unordered_map<std::string_view, std::string_view, SvHash, SvEq> by_guid;
+            std::unordered_map<uint32_t, std::string_view> by_num;
+            std::unordered_set<std::string_view, SvHash, SvEq> ids;
+            std::unordered_set<std::string_view, SvHash, SvEq> base_ids;
+            bool need_num = false;
+        };
+        std::deque<std::string> owned_strings;
+        auto own = [&](std::string s) -> std::string_view {
+            owned_strings.push_back(std::move(s));
+            return owned_strings.back();
+        };
+
+        auto regs_for = [](const FrontEndEntry& def, const char* out[3]) -> size_t {
+            if (!def.gamedata) {
+                out[0] = def.section == KILN_CONTENT_ITEMS ? "items" : "recipes";
+                return 1;
             }
-        if (in.partial_base && !named_by_one && unknown_here) {
-            ++in.adopt_unresolved;
-            continue;
+            if (def.section == KILN_GD_TEMPLATES) {
+                out[0] = "creatures", out[1] = "impacts", out[2] = "storage";
+                return 3;
+            }
+            if (def.section == KILN_GD_BUFFS) { out[0] = "buffs"; return 1; }
+            if (def.section == KILN_GD_PERKS) { out[0] = "perks"; return 1; }
+            if (def.section == KILN_GD_SEQUENCES) { out[0] = "abilities"; return 1; }
+            return 0;
+        };
+
+        // Only index the registries that `defs` can actually touch (at most 8, skipping loot/drops/randomLoot/skills/lore/...).
+        // All views point into immutable base/definitions, node-based std::map in.ids/in.nums, or owned_strings, and die before compose_adopt.
+        std::unordered_map<std::string, Names, SvHash, SvEq> names;
+        {
+            const char* regs[3];
+            for (const FrontEndEntry& def : defs) {
+                const bool hex_base = def.base.size() > 2 && def.base[0] == '0' && (def.base[1] == 'x' || def.base[1] == 'X');
+                const size_t nr = regs_for(def, regs);
+                for (size_t i = 0; i < nr; ++i)
+                    if (in.schema->registry(regs[i])) {
+                        auto& n = names[regs[i]];
+                        if (hex_base) n.need_num = true;
+                    }
+            }
         }
-        for (const std::string& reg : registries) {
-            if (!in.schema->registry(reg)) continue;
-            const std::string like = like_of(reg, def.base);
-            // a template is an entry of the registries its base is one of (a creature's clone is a creature, a projectile's an impact)
-            if (like.empty()) {
-                if (registries.size() == 1 && notes)
-                    notes->push_back(reg + ": " + def.what + " " + def.name + " of " + def.mod + " is no registry entry: its base " + def.base +
-                                     " is no " + reg + " entry on this build");
+        for (auto& [reg, n] : names) {
+            const std::string prefix = reg + "|";
+            const size_t plen = prefix.size();
+            if (const auto br = in.base.registries.find(reg); br != in.base.registries.end()) {
+                const size_t reserve = br->second.size() * 2 + 16;
+                n.ids.reserve(reserve);
+                n.by_guid.reserve(reserve);
+                n.base_ids.reserve(reserve);
+                if (n.need_num) n.by_num.reserve(reserve);
+                for (const auto& e : br->second) {
+                    n.ids.insert(e.id);
+                    n.base_ids.insert(e.id);
+                }
+            }
+            for (auto it = in.ids.lower_bound(prefix); it != in.ids.end() && it->first.compare(0, plen, prefix) == 0; ++it) {
+                const std::string_view id(it->first.data() + plen, it->first.size() - plen);
+                n.ids.insert(id);
+                if (!it->second.empty()) {
+                    const bool has_upper = std::any_of(it->second.begin(), it->second.end(), [](char c) { return c >= 'A' && c <= 'Z'; });
+                    const std::string_view gv = has_upper ? own(lower_text(it->second)) : std::string_view(it->second);
+                    n.by_guid.emplace(gv, id);
+                }
+            }
+            for (auto it = in.nums.lower_bound(prefix); it != in.nums.end() && it->first.compare(0, plen, prefix) == 0; ++it) {
+                const std::string_view id(it->first.data() + plen, it->first.size() - plen);
+                n.ids.insert(id);
+                if (n.need_num && it->second) n.by_num.emplace(it->second, id);
+            }
+            for (auto it = in.result.definitions.lower_bound(registry::EntryRef{reg, ""});
+                 it != in.result.definitions.end() && it->first.registry == reg; ++it) {
+                n.ids.insert(it->first.id);
+            }
+        }
+        auto in_base = [&](const Names& n, std::string_view id) { return n.base_ids.contains(id); };
+        auto like_of = [&](const Names& n, const std::string& base) -> std::string_view {
+            if (base.empty()) return {};
+            if (base.size() == 36) {
+                const bool has_upper = std::any_of(base.begin(), base.end(), [](char c) { return c >= 'A' && c <= 'Z'; });
+                if (has_upper) {
+                    const std::string lc = lower_text(base);
+                    const auto it = n.by_guid.find(lc);
+                    return it == n.by_guid.end() ? std::string_view() : it->second;
+                }
+                const auto it = n.by_guid.find(base);
+                return it == n.by_guid.end() ? std::string_view() : it->second;
+            }
+            if (base.size() > 2 && base[0] == '0' && (base[1] == 'x' || base[1] == 'X')) {
+                const auto it = n.by_num.find(static_cast<uint32_t>(std::strtoul(base.c_str() + 2, nullptr, 16)));
+                return it == n.by_num.end() ? std::string_view() : it->second;
+            }
+            const std::string id = "game:" + lower_text(base);
+            const auto it = n.ids.find(id);
+            return it == n.ids.end() ? std::string_view() : *it;
+        };
+        // join-steps-3336: a world adopts once, after its data packs, where it did before them and again after them. The ids and the bases
+        // found stay those of the two: the definitions of code first (of two that want one id the code's gets it), then all of them once more
+        // (one whose base is defined after it finds it now).
+        std::vector<const FrontEndEntry*> order;
+        order.reserve(defs.size() * 2);
+        for (const FrontEndEntry& def : defs)
+            if (def.what.rfind(kPackFrontEnd, 0) != 0) order.push_back(&def);
+        if (order.size() < defs.size())
+            for (const FrontEndEntry& def : defs) order.push_back(&def);
+        for (const FrontEndEntry* one : order) {
+            const FrontEndEntry& def = *one;
+            const char* regs[3];
+            const size_t nr = regs_for(def, regs);
+            std::string invalid;
+            if (def.mod.empty() || !registry::mod_id_ok(def.mod, &invalid)) continue;
+            uint8_t g[16]{};
+            if (!guid_parse(def.guid, g)) continue;
+            // a partial base (a data-only start) may name none of a registry's entries: its base is unknown here, not missing
+            bool named_by_one = false, unknown_here = false;
+            for (size_t ri = 0; ri < nr; ++ri) {
+                const auto nit = names.find(regs[ri]);
+                if (nit == names.end()) continue;
+                named_by_one = named_by_one || !like_of(nit->second, def.base).empty();
+                unknown_here = unknown_here || nit->second.ids.empty() || !in.base.registries.count(regs[ri]);
+            }
+            if (in.partial_base && !named_by_one && unknown_here) {
+                ++in.adopt_unresolved;
                 continue;
             }
-            auto& n = names[reg];
-            if (n.by_guid.count(lower_text(def.guid))) continue;  // already an entry (one the registry added)
-            std::string id = front_end_id(def.mod, def.name);
-            if (!id.empty() && n.ids.count(id)) id += "-" + lower_text(def.guid).substr(0, 8);
-            if (id.empty() || n.ids.count(id)) {
-                if (notes) notes->push_back(reg + ": " + def.what + " " + def.name + " of " + def.mod + " has no free Kiln id; it is no registry entry");
-                continue;
+            const std::string guid_lc = lower_text(def.guid);
+            const uint32_t guid_num = fnv1a(g, 16);
+            for (size_t ri = 0; ri < nr; ++ri) {
+                const auto nit = names.find(regs[ri]);
+                if (nit == names.end()) continue;
+                const std::string reg = regs[ri];
+                Names& n = nit->second;
+                const std::string_view like = like_of(n, def.base);
+                // a template is an entry of the registries its base is one of (a creature's clone is a creature, a projectile's an impact)
+                if (like.empty()) {
+                    if (nr == 1 && notes)
+                        notes->push_back(reg + ": " + def.what + " " + def.name + " of " + def.mod + " is no registry entry: its base " + def.base +
+                                         " is no " + reg + " entry on this build");
+                    continue;
+                }
+                if (n.by_guid.contains(guid_lc)) continue;  // already an entry (one the registry added)
+                std::string id = front_end_id(def.mod, def.name);
+                if (!id.empty() && n.ids.contains(id)) id += "-" + guid_lc.substr(0, 8);
+                if (id.empty() || n.ids.contains(id)) {
+                    if (notes) notes->push_back(reg + ": " + def.what + " " + def.name + " of " + def.mod + " has no free Kiln id; it is no registry entry");
+                    continue;
+                }
+                registry::Edit e;
+                e.registry = reg;
+                e.entry = registry::EntryOp::Add;
+                e.add_id = id;
+                // the like entry where the base model holds it (a data-only start's base may hold only what its edits change)
+                if (in_base(n, like)) e.like = std::string(like);
+                auto& group = groups[{def.mod, def.what}];
+                group.mod = def.mod, group.what = def.what;
+                e.n = static_cast<uint32_t>(group.edits.size());
+                group.edits.push_back(std::move(e));
+                const auto [id_it, _ins] = in.ids.insert_or_assign(reg + "|" + id, guid_lc);
+                const std::string_view id_v(id_it->first.data() + reg.size() + 1, id.size());
+                const std::string_view guid_v(id_it->second);
+                n.ids.insert(id_v);
+                n.by_guid.emplace(guid_v, id_v);
+                in.nums[reg + "|" + id] = guid_num;
+                if (n.need_num) n.by_num.emplace(guid_num, id_v);
+                new_entries.push_back({reg, id});
+                ++count;
             }
-            registry::Edit e;
-            e.registry = reg;
-            e.entry = registry::EntryOp::Add;
-            e.add_id = id;
-            // the like entry where the base model holds it (a data-only start's base may hold only what its edits change)
-            if (in_base(reg, like)) e.like = like;
-            auto& group = groups[{def.mod, def.what}];
-            group.mod = def.mod, group.what = def.what;
-            e.n = static_cast<uint32_t>(group.edits.size());
-            group.edits.push_back(std::move(e));
-            n.ids.insert(id);
-            n.by_guid.emplace(lower_text(def.guid), id);
-            in.ids[reg + "|" + id] = lower_text(def.guid);
-            in.nums[reg + "|" + id] = fnv1a(g, 16);
-            n.by_num.emplace(fnv1a(g, 16), id);
-            ++count;
         }
     }
     if (!count) return 0;
@@ -1028,6 +1111,109 @@ size_t registry_entries_adopt(RegistryLive* target, const std::vector<FrontEndEn
             mod = std::prev(in.mods.end());
         }
         mod->batches.insert(mod->batches.begin(), std::move(b));  // adds run first in load order whatever the batch
+    }
+
+    auto refusal_eq = [](const registry::Refusal& a, const registry::Refusal& b) {
+        return a.mod == b.mod && a.source == b.source && a.stage == b.stage && a.n == b.n && a.reason == b.reason &&
+               a.entry == b.entry && a.registry == b.registry && a.id == b.id && a.field == b.field && a.raw == b.raw;
+    };
+    auto is_adopted_restart_refusal = [](const registry::Refusal& r) {
+        return r.stage == registry::Stage::Alter && r.reason.starts_with("RestartRequired: ") &&
+               r.reason.ends_with(" defines after the start wrote its restart fields; this edit was not applied");
+    };
+
+    std::string fallback_reason;
+    bool can_incremental = true;
+    bool pre_already_present = false;
+    if (!in.pre_refused.empty()) {
+        if (in.result.refused.size() >= in.pre_refused.size() &&
+            std::equal(in.pre_refused.begin(), in.pre_refused.end(), in.result.refused.begin(), refusal_eq)) {
+            pre_already_present = true;
+        } else {
+            for (const auto& pr : in.pre_refused)
+                if (std::any_of(in.result.refused.begin(), in.result.refused.end(), [&](const auto& r) { return refusal_eq(r, pr); })) {
+                    can_incremental = false;
+                    fallback_reason = "pre_refused split in result";
+                    break;
+                }
+        }
+    }
+    if (can_incremental) {
+        for (const auto& [ref, _] : in.boot_fields) {
+            const auto def = in.result.definitions.find({ref.registry, ref.id});
+            if (def != in.result.definitions.end() && front_end_definition(def->second)) {
+                can_incremental = false;
+                fallback_reason = "boot_fields targets adopted entry";
+                break;
+            }
+        }
+    }
+
+    const size_t compose_ref_begin = pre_already_present ? in.pre_refused.size() : 0;
+    size_t compose_ref_end = in.result.refused.size();
+    while (compose_ref_end > compose_ref_begin && is_adopted_restart_refusal(in.result.refused[compose_ref_end - 1])) --compose_ref_end;
+    const size_t prior_restart_tail = in.result.refused.size() - compose_ref_end;
+
+    std::vector<registry::FieldRef> newly_touched_fields;
+    if (can_incremental &&
+        registry::compose_adopt(*in.schema, in.base, in.old, in.mods, new_entries, &in.result, compose_ref_begin, compose_ref_end,
+                                &newly_touched_fields, &fallback_reason)) {
+        if (stats) stats->incremental = true;
+        if (!in.pre_refused.empty() && !pre_already_present)
+            in.result.refused.insert(in.result.refused.begin(), in.pre_refused.begin(), in.pre_refused.end());
+        for (const auto& [ref, field] : in.boot_fields) in.result.fields[ref] = field;
+
+        // Check restart fields on the newly composed fields (plus any boot_fields targeting a newly adopted entry).
+        std::vector<registry::FieldRef> check_fields = std::move(newly_touched_fields);
+        for (const auto& [ref, _] : in.boot_fields) {
+            const auto def = in.result.definitions.find({ref.registry, ref.id});
+            if (def != in.result.definitions.end() && front_end_definition(def->second)) check_fields.push_back(ref);
+        }
+        std::sort(check_fields.begin(), check_fields.end());
+        check_fields.erase(std::unique(check_fields.begin(), check_fields.end()), check_fields.end());
+
+        std::vector<registry::Refusal> new_restart;
+        for (const registry::FieldRef& fr : check_fields) {
+            const auto it = in.result.fields.find(fr);
+            if (it == in.result.fields.end()) continue;
+            const auto def = in.result.definitions.find({fr.registry, fr.id});
+            const auto* rs = in.schema->registry(fr.registry);
+            const auto* f = rs ? rs->field(fr.field) : nullptr;
+            if (def == in.result.definitions.end() || !front_end_definition(def->second) || !f || f->applies != registry::Applies::Restart) continue;
+            for (const auto& row : it->second.chain) {
+                if (row.mod.empty()) continue;
+                registry::Refusal r;
+                r.mod = row.mod, r.source = row.source, r.stage = registry::Stage::Alter, r.registry = fr.registry, r.id = fr.id;
+                r.field = fr.field;
+                r.reason = "RestartRequired: " + fr.text() + " is a restart field of an entry " +
+                           def->second.source.substr(sizeof(kFrontEndSource) - 1) +
+                           " defines after the start wrote its restart fields; this edit was not applied";
+                new_restart.push_back(std::move(r));
+            }
+            in.result.fields.erase(it);
+        }
+        if (!new_restart.empty()) {
+            if (prior_restart_tail == 0) {
+                in.result.refused.insert(in.result.refused.end(), std::make_move_iterator(new_restart.begin()),
+                                         std::make_move_iterator(new_restart.end()));
+            } else {
+                const size_t tail_start = in.result.refused.size() - prior_restart_tail;
+                std::vector<registry::Refusal> tail(std::make_move_iterator(in.result.refused.begin() + static_cast<std::ptrdiff_t>(tail_start)),
+                                                    std::make_move_iterator(in.result.refused.end()));
+                in.result.refused.resize(tail_start);
+                tail.insert(tail.end(), std::make_move_iterator(new_restart.begin()), std::make_move_iterator(new_restart.end()));
+                std::stable_sort(tail.begin(), tail.end(), [](const registry::Refusal& a, const registry::Refusal& b) {
+                    return registry::FieldRef{a.registry, a.id, a.field} < registry::FieldRef{b.registry, b.id, b.field};
+                });
+                in.result.refused.insert(in.result.refused.end(), std::make_move_iterator(tail.begin()), std::make_move_iterator(tail.end()));
+            }
+        }
+        return count;
+    }
+
+    if (stats) {
+        stats->full_fallback = true;
+        stats->fallback_reason = fallback_reason;
     }
     in.result = registry::compose(*in.schema, in.base, in.old, in.mods);
     for (const auto& [ref, field] : in.boot_fields) in.result.fields[ref] = field;
@@ -1056,6 +1242,10 @@ size_t registry_entries_adopt(RegistryLive* target, const std::vector<FrontEndEn
     return count;
 }
 
+namespace {
+std::atomic<size_t> g_adopt_fallbacks{0};
+}  // namespace
+
 // A world's begin (RegistryLive::adopt): every older front-end's definition of this process adopted, its clone found by
 // the live back-end, the count and what was left out in kiln.log.
 size_t registry_entries_adopt_native(RegistryLive* in) {
@@ -1064,19 +1254,34 @@ size_t registry_entries_adopt_native(RegistryLive* in) {
     std::vector<FrontEndEntry> content = nc_front_end_entries();
     defs.insert(defs.end(), std::make_move_iterator(content.begin()), std::make_move_iterator(content.end()));
     std::vector<std::string> notes;
-    const size_t n = registry_entries_adopt(in, defs, &notes);
-    for (const auto& [ref, d] : in->result.definitions) {
-        if (!front_end_definition(d)) continue;
-        const auto guid = in->ids.find(ref.registry + "|" + ref.id);
-        if (guid == in->ids.end()) continue;
-        remember(ref, guid->second, true);
-        uint8_t g[16]{};
-        if ((registry_entry_backend(ref.registry) == EntryBackend::GameData || ref.registry == "storage") && guid_parse(guid->second, g)) clones_registry_mark(g);
+    AdoptStats stats;
+    const size_t n = registry_entries_adopt(in, defs, &notes, &stats);
+    std::vector<std::array<uint8_t, 16>> to_mark;
+    {
+        std::lock_guard lock(g_guids_mu);
+        for (const auto& [ref, d] : in->result.definitions) {
+            if (!front_end_definition(d)) continue;
+            const auto guid = in->ids.find(ref.registry + "|" + ref.id);
+            if (guid == in->ids.end()) continue;
+            g_known[ref] = {lower_text(guid->second), true};
+            if (registry_entry_backend(ref.registry) == EntryBackend::GameData || ref.registry == "storage") {
+                std::array<uint8_t, 16> g{};
+                if (guid_parse(guid->second, g.data())) to_mark.push_back(g);
+            }
+        }
     }
+    for (const auto& g : to_mark) clones_registry_mark(g.data());
     for (const std::string& note : notes) LOGI("registry: %s", note.c_str());
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-    if (n) LOGI("registry: %zu entr%s made by older front-ends (NewContent.Register, kiln.gamedata define, packs' add lists, blocks) are registry entries of their mods (%zu definitions looked at, %.1f ms with the composition)",
-                n, n == 1 ? "y" : "ies", defs.size(), ms);
+    if (n) {
+        const size_t fallbacks = stats.full_fallback ? g_adopt_fallbacks.fetch_add(1) + 1 : g_adopt_fallbacks.load();
+        if (stats.full_fallback)
+            LOGI("registry: %zu entr%s made by older front-ends (NewContent.Register, kiln.gamedata define, packs' add lists, blocks) are registry entries of their mods (%zu definitions looked at, %.1f ms full compose: %s, %zu full-compose fallback(s))",
+                 n, n == 1 ? "y" : "ies", defs.size(), ms, stats.fallback_reason.c_str(), fallbacks);
+        else
+            LOGI("registry: %zu entr%s made by older front-ends (NewContent.Register, kiln.gamedata define, packs' add lists, blocks) are registry entries of their mods (%zu definitions looked at, %.1f ms incremental, %zu full-compose fallback(s))",
+                 n, n == 1 ? "y" : "ies", defs.size(), ms, fallbacks);
+    }
     return n;
 }
 }  // namespace kc
