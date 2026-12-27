@@ -107,6 +107,54 @@ public sealed partial class ServerCharacterTests : IDisposable
         Assert.True(ServerCharacterOptions.Parse(ServerCharacters.ReadOptionsJson()).Enabled);
     }
 
+    private static string Repo([System.Runtime.CompilerServices.CallerFilePath] string self = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(self)!, "..", "..", ".."));
+
+    // docs/kiln/services/server-characters.md, "Your server already has players": the guide's own two files, read by the real
+    // loaders and played by the real codec. Every byte of the character a player brings must reach the server.
+    [Fact]
+    public void TheGuidesProfileForAServerWithPlayersLosesNothing()
+    {
+        var guide = File.ReadAllText(Path.Combine(Repo(), "docs", "kiln", "services", "server-characters.md")).ReplaceLineEndings("\n");
+        var section = guide[guide.IndexOf("## Your server already has players", StringComparison.Ordinal)..];
+        Assert.True(guide.IndexOf("## Your server already has players", StringComparison.Ordinal) <
+            guide.IndexOf("## Start everyone fresh", StringComparison.Ordinal));
+        var json = section.Split("```json\n").Skip(1).Take(2).Select(b => b[..b.IndexOf("```", StringComparison.Ordinal)]).ToArray();
+
+        // the schema knows every part, and the example names every part: one left out would follow fresh
+        using var schema = JsonDocument.Parse(File.ReadAllText(Path.Combine(Repo(), "schema", "character-profile.schema.json")));
+        using var example = JsonDocument.Parse(json[0]);
+        var root = schema.RootElement.GetProperty("properties");
+        Assert.Equal(root.EnumerateObject().Select(p => p.Name).Order(), example.RootElement.EnumerateObject().Select(p => p.Name).Order());
+        Assert.Equal(root.GetProperty("parts").GetProperty("properties").EnumerateObject().Select(p => p.Name).Order(),
+            example.RootElement.GetProperty("parts").EnumerateObject().Select(p => p.Name).Order());
+
+        var (codec, brought) = ServerCharacterCodecTests.RealCharacter(Hero);
+        ServerCharacterParts.Codec = codec;
+        CharacterProfiles.SaveJson(json[0]);
+        var profile = CharacterProfiles.Load("keep-everything")!;
+        Assert.All(CharacterProfiles.Names.Values, part => Assert.Equal(PartMode.Keep, profile.Parts[part].Mode));
+        var options = ServerCharacterOptions.Parse(json[1], startup: true);
+        Assert.True(options.Enabled);
+        Assert.Equal("keep-everything", options.Profile.Select(1, 2, ["Anyone"]));
+        Options.SetValue(null, options);
+        var spawns = 0;
+        ServerCharacterManager Start() => new(_world.Root, options) { Connected = _ => true, Spawn = (_, _) => { spawns++; return null; } };
+
+        var server = Start();
+        Assert.Null(server.PlanSpawn(1, Hero, "Hero", null));
+        Assert.Equal(brought, server.Join(1, Hero, "Hero", null, brought));
+        Assert.Equal(brought, server.Store.Read(Hero)!.Upload);
+        Assert.Equal(0, spawns);   // the world's own spawn point stays
+        Assert.Equal(PartMode.Keep, server.TakeImportRule(1, Hero)!.Mode);   // every mod's carried data may come along
+
+        // the next visit plays the server's copy, whatever the player's file says by then
+        var later = ServerCharacterWire.Read(brought);
+        later.Level = 12;
+        server.Save(1, Hero, later.Write(), true);
+        Assert.Equal(later.Write(), Start().Join(2, Hero, "Hero", null, brought));
+    }
+
     [Theory]
     [InlineData("""{"enabled":true,"enabled":false}""")]
     [InlineData("""{"enable":true}""")]

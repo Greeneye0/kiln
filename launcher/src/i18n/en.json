@@ -10776,6 +10776,14 @@
         "mod": "It belongs to the mod {mod}.",
         "models": "Models without room so far: {models}."
       },
+      "program-room": {
+        "title": "Some modded spells or buffs may have no effect",
+        "text": "The game has room for {places} effect programs. Kiln couldn't expand the list to load the remaining {left}. Spells and buffs that need those programs won't work in that world.",
+        "mods": "Mods using the most slots — {mods}.",
+        "out": "Programs left out by mod — {out}.",
+        "unknown": "Unknown mod ({programs})",
+        "more": "Other mods ({groups} total) — {programs}"
+      },
       "effect-textures": {
         "title": "Effects turned invisible: no room for their textures",
         "text": "The game keeps the textures of all effects in one block of graphics memory, and there was no room for all of them. Some effects, the game's own or a mod's, stay invisible.",
@@ -10874,6 +10882,7 @@
       "runtime-in-library": "If any of those runtime DLLs were added to a profile, remove them from the profile first.\nClose Enshrouded, then open Settings > Mods & profiles > Library and click Clean up to remove unused copies.",
       "creature-room": "To see what each mod uses, an admin types /kiln.templates in the chat.\nIf creatures from a mod are missing or do not react, update Kiln and your mods, then start again. If it stays, send a support report from Kiln so we can see what takes the room.",
       "model-room": "Close the game and start it again: the block starts empty.\nIt can help to have fewer different mounts, creatures and building pieces around you at once.\nUpdate your mods: a newer version may use smaller models.\nIf models stay missing, send a support report from Kiln so we can see what takes the room.",
+      "program-room": "If kiln/config/content.json says \"expandedRoom\": false, change it to true.\nUpdate Kiln and your mods, then start the game again.\nIf spells or buffs still do nothing, send a support report from Kiln so we can see why.",
       "effect-textures": "Close the game and start it again. What found no room is loaded anew.\nUpdate your mods: a newer version may use smaller textures.\nIf effects stay invisible, send a support report from Kiln so we can see what takes the room.",
       "effect-data": "Close the game and start it again.\nUpdate Kiln and your mods.\nIf effects stay invisible, send a support report from Kiln so we can see what takes the room.",
       "missing-content": {

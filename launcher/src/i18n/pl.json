@@ -11387,6 +11387,14 @@
         "mod": "Należy do moda {mod}.",
         "models": "Modele bez miejsca do tej pory: {models}."
       },
+      "program-room": {
+        "title": "Niektóre zaklęcia lub wzmocnienia z modów mogą nie działać",
+        "text": "Gra ma miejsce na {places} programów obsługujących efekty. Kiln nie mógł powiększyć listy. Liczba niewczytanych programów z modów wynosi {left}. Zaklęcia i wzmocnienia wymagające tych programów nie działają w tym świecie.",
+        "mods": "Mody zajmujące najwięcej miejsc – {mods}.",
+        "out": "Niewczytane programy według modów – {out}.",
+        "unknown": "Nieznany mod ({programs})",
+        "more": "Pozostałe mody (łącznie {groups}) – {programs}"
+      },
       "effect-textures": {
         "title": "Niewidzialne efekty: brak miejsca na ich tekstury",
         "text": "Gra trzyma tekstury wszystkich efektów w jednym bloku pamięci graficznej i nie wszystkie się zmieściły. Część efektów, z gry lub z moda, pozostaje niewidzialna.",
@@ -11485,6 +11493,7 @@
       "runtime-in-library": "Jeśli którekolwiek z tych bibliotek DLL zostały dodane do profilu, najpierw usuń je z profilu.\nZamknij Enshrouded, następnie otwórz Ustawienia > Mody i profile > Biblioteka i kliknij Wyczyść, aby usunąć nieużywane kopie.",
       "creature-room": "Aby zobaczyć, ile używa każdy mod, administrator wpisuje na czacie /kiln.templates.\nJeśli brakuje stworzeń z moda lub nie reagują, zaktualizuj Kiln i mody, a potem uruchom ponownie. Jeśli to nie pomoże, wyślij z Kiln raport pomocy, abyśmy zobaczyli, co zajmuje miejsce.",
       "model-room": "Zamknij grę i uruchom ją ponownie: blok zaczyna pusty.\nMoże pomóc, gdy w pobliżu jest naraz mniej różnych wierzchowców, stworzeń i elementów budowli.\nZaktualizuj mody: nowsza wersja może mieć mniejsze modele.\nJeśli modeli nadal brakuje, wyślij z Kiln raport pomocy, abyśmy zobaczyli, co zajmuje miejsce.",
+      "program-room": "Jeśli w kiln/config/content.json jest \"expandedRoom\": false, zmień to na true.\nZaktualizuj Kiln i mody, a potem uruchom grę ponownie.\nJeśli zaklęcia lub wzmocnienia nadal nic nie robią, wyślij z Kiln raport pomocy, abyśmy zobaczyli dlaczego.",
       "effect-textures": "Zamknij grę i uruchom ją ponownie. To, co się nie zmieściło, wczyta się od nowa.\nZaktualizuj mody: nowsza wersja może mieć mniejsze tekstury.\nJeśli efekty nadal są niewidzialne, wyślij z Kiln raport pomocy, abyśmy zobaczyli, co zajmuje miejsce.",
       "effect-data": "Zamknij grę i uruchom ją ponownie.\nZaktualizuj Kiln i mody.\nJeśli efekty nadal są niewidzialne, wyślij z Kiln raport pomocy, abyśmy zobaczyli, co zajmuje miejsce.",
       "missing-content": {

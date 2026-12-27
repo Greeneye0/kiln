@@ -10,13 +10,18 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <map>
 #include <mutex>
 #include <string>
 #include <thread>
 #include <unordered_map>
 
+#include "../../owner_retire.h"
+#include "../program_grow.h"
 #include "../program_ref.h"
+#include "../program_room.h"
 #include <unordered_set>
 #include <vector>
 
@@ -88,6 +93,8 @@ int VirtualFree(void* p, size_t, int) {
 struct FakeReg {
     std::unordered_map<uint32_t, const void*> map;
     uint32_t count = 0;
+    bool writable = true;
+    uint64_t cap = 2048;  // the game's slots; Kiln keeps one empty (since 0.2.0-dev.33.40)
     void fresh();  // what the game fills while a world loads: its own programs only
 };
 std::mutex g_reg_mu;  // the fake's own (a real registry is only touched on the tick thread)
@@ -100,6 +107,7 @@ void FakeReg::fresh() {
     map[kVanillaB] = kVanillaBlob;
     count = static_cast<uint32_t>(map.size());
 }
+size_t g_lookups = 0;
 namespace kab {
 Engine E;
 bool read_bytes(const void* p, void* out, size_t n) {
@@ -110,23 +118,45 @@ const uint8_t* get_program(uintptr_t reg, uint32_t id) {
     if (!reg) return nullptr;
     auto* r = reinterpret_cast<FakeReg*>(reg);
     std::lock_guard l(g_reg_mu);
+    ++g_lookups;
     auto it = r->map.find(id);
     return it == r->map.end() ? nullptr : static_cast<const uint8_t*>(it->second);
 }
 bool program_map(uintptr_t reg, MapView* m) {
     if (!reg) return false;
     m->count = &reinterpret_cast<FakeReg*>(reg)->count;
+    m->cap = reinterpret_cast<FakeReg*>(reg)->cap;
     return true;
 }
 bool program_map_insert(uintptr_t reg, uint32_t id, const void* program, bool* existed) {
     auto* r = reinterpret_cast<FakeReg*>(reg);
     std::lock_guard l(g_reg_mu);
     *existed = r->map.count(id) != 0;
+    if (!r->writable || (!*existed && r->count + 1 >= r->cap)) return false;
     if (!*existed) r->map[id] = program;
     r->count = static_cast<uint32_t>(r->map.size());
     return true;
 }
 }  // namespace kab
+
+// since 0.2.0-dev.33.40: the game's map made longer (program_grow_test.cpp has the real one)
+int g_grows = 0, g_frees = 0;
+const char* g_grow_fails = nullptr;
+namespace kab {
+bool program_grow(uintptr_t reg, uint64_t need, ReplacedPrograms* old, ProgramGrowth* g, std::string* why) {
+    ++g_grows;
+    if (g_grow_fails) return *why = g_grow_fails, false;
+    auto* r = reinterpret_cast<FakeReg*>(reg);
+    const uint64_t from = r->cap;
+    while (r->cap / 2 < r->count + need) r->cap *= 2;
+    old->reg = reg, old->bytes = from;
+    *g = {from, r->cap, r->count};
+    return true;
+}
+bool program_free_replaced(ReplacedPrograms&, std::string*) { return ++g_frees > 0; }
+}  // namespace kab
+static std::string g_mod_of_7 = "code-mod";
+std::string owner_mod(KilnOwner owner);
 
 // ---- what the extracted code uses from the rest of abilities.cpp ----
 std::mutex g_mu, g_ev_mu;
@@ -209,7 +239,9 @@ static size_t refs_with(KilnOwner owner, const std::string& state) {
     return n;
 }
 
+bool on_tick() { return true; }
 #include "programs_under_test.h"
+std::string owner_mod(KilnOwner owner) { return owner == 7 ? g_mod_of_7 : std::string(); }
 
 // ---- programs (tools/impact's layout; the verifier is the real one) ----
 static std::vector<uint8_t> program(const char* tag, uint32_t marker = 0) {
@@ -286,6 +318,45 @@ KilnResult KILN_CALL fake_read(const KilnAssetKey*, void* buf, size_t cap, size_
     std::memcpy(buf, kAsset.data(), kAsset.size());
     return KILN_OK;
 }
+
+// kiln.assets with many programs of mods (since 0.2.0-dev.33.40, the full list), and how often their bytes are read
+std::vector<std::vector<uint8_t>> g_many;
+size_t g_many_reads = 0, g_name_asks = 0;
+bool g_list_throws = false;
+KilnResult KILN_CALL many_list(uint32_t type, KilnAssetKey* out, size_t cap, size_t* n) {
+    if (g_list_throws) throw 123;
+    *n = type == kTypeImpactProgram ? g_many.size() : 0;
+    for (size_t i = 0; i < *n && out && i < cap; ++i) {
+        out[i] = KilnAssetKey{};
+        std::memcpy(out[i].guid, g_many[i].data() + 4, 16);
+        out[i].type = type;
+    }
+    return KILN_OK;
+}
+KilnResult KILN_CALL many_read(const KilnAssetKey* k, void* buf, size_t cap, size_t* len) {
+    ++g_many_reads;
+    for (const auto& b : g_many)
+        if (std::memcmp(b.data() + 4, k->guid, 16) == 0) {
+            *len = b.size();
+            if (!buf || cap < b.size()) return KILN_ERR_BUFFER_TOO_SMALL;
+            std::memcpy(buf, b.data(), b.size());
+            return KILN_OK;
+        }
+    return KILN_ERR_NOT_FOUND;
+}
+// the first 40 are "big-mod"'s, the next 10 "small-mod"'s, the rest nobody's kiln.assets knows
+KilnResult KILN_CALL many_names(char* out, size_t cap, size_t* n) {
+    ++g_name_asks;
+    std::string j = "{\"entries\":[{\"id\":\"game:impactProgram/00000000-0000-0000-0000-000000000000\"}";
+    for (size_t i = 0; i < std::min<size_t>(50, g_many.size()); ++i)
+        j += ",{\"id\":\"" + std::string(i < 40 ? "big-mod" : "small-mod") + ":impactProgram/" + program_guid_text(g_many[i].data() + 4) + "\"}";
+    j += "]}";
+    *n = j.size();
+    if (!out || cap < j.size()) return KILN_ERR_BUFFER_TOO_SMALL;
+    std::memcpy(out, j.data(), j.size());
+    return KILN_OK;
+}
+static std::vector<uint8_t> numbered(const char* tag, size_t i) { return program((tag + std::to_string(i)).c_str()); }
 
 // What Kiln.Abilities' EnsureBuffProgram / EnsureRemoveProgram do: Programs.Info (the live registry), then
 // Programs.RegisterCore when it has nothing (OK + an error text = waiting).
@@ -587,6 +658,304 @@ int main() {
         CHECK(kab::program_ref_state(false, false, true, "the GUID is in the registry already") == "refused: the GUID is in the registry already");
         CHECK(kab::program_ref_state(false, false, true, "") == "refused: the program was refused");
         CHECK(std::string(kab::program_wait_reason(false)) == "waiting for the game to load its ImpactRegistry");
+    }
+
+    // since 0.2.0-dev.33.40: more programs than the list has places. A mod asks for a refresh every few steps: the bytes are
+    // read once in a world, and kiln.log gets one line for all, with the numbers and the mods that hold most of the list.
+    {
+        stop_world(g_setup_world);
+        {
+            std::lock_guard l(g_mu);
+            g_programs.clear();
+            g_program_at.clear();
+            g_waiting.clear();
+        }
+        for (size_t i = 0; i < 80; ++i) g_many.push_back(numbered("many.", i));
+        KilnAssetsApi many{};
+        many.header.size = sizeof many;
+        many.resource_list = &many_list;
+        many.resource_read = &many_read;
+        many.registry_json = &many_names;
+        g_assets = &many;
+        static FakeReg small, roomy;
+        small.cap = 64;  // 63 programs fit: the game's two and 61 of mods
+        g_step.store(1000);
+        const size_t warned = g_warnings.size();
+        start_world(small, 0x1000);
+        report_left();
+        CHECK(small.map.size() == 63 && g_left.size() == 19 && kiln_programs() == 61);
+        const size_t reads = g_many_reads;
+        const size_t lookups = g_lookups;
+        CHECK(reads == 160);  // size and bytes, once each
+        for (int i = 0; i < 40; ++i) {
+            g_step.fetch_add(3);
+            CHECK(refresh_programs() == 0);
+            report_left();
+        }
+        CHECK(g_many_reads == reads && g_name_asks == 2);
+        // Each known entry is checked from the live map and again by the assets scan. No probes for missing ids.
+        CHECK(g_lookups - lookups == 40 * 61 * 2);
+        CHECK(g_warnings.size() == warned + 1);
+        const std::string line = g_warnings.back();
+        for (const char* part : {"the game's list of effect programs is full: 63 of 63 places used", "19 program(s) of mods left out",
+                                 "big-mod 40", "small-mod 10", "Left out: a mod 19", "The next world tries them again"})
+            CHECK(line.find(part) != std::string::npos);
+
+        // a mod that registers its own program: an error it can read, quickly the second time, and the number changes: one more line
+        const auto extra = program("mod.Extra");
+        std::string err;
+        uint32_t id = 0;
+        bool w = true;
+        for (int i = 0; i < 20; ++i) {
+            CHECK(add_program(extra.data(), extra.size(), 7, "a mod (program_register)", &id, err, &w) == KILN_ERR_INTERNAL && !w);
+            CHECK(err.find("list of effect programs") != std::string::npos && id == id_of(extra));
+            g_step.fetch_add(20);
+            report_left();
+        }
+        CHECK(g_warnings.size() == warned + 2 && g_warnings.back().find("20 program(s) of mods left out") != std::string::npos &&
+              g_warnings.back().find("code-mod 1") != std::string::npos);
+
+        // The same GUID on a reload can name a different program. Never hide a verifier error behind an old refusal.
+        auto broken = extra;
+        broken.resize(sizeof(ProgramHeader));
+        CHECK(mod_register(broken, &w) == KILN_ERR_INVALID_ARGUMENT);
+        // the next world, as small, at the same address: the ones Kiln has come back, the same number is left out, one line
+        stop_world(0x1000);
+        CHECK(g_left.empty() && g_left_n.load() == 0);
+        start_world(small, 0x2000);
+        for (int i = 0; i < 20; ++i) (void)refresh_programs(), report_left(), g_step.fetch_add(20);
+        CHECK(small.map.size() == 63 && g_warnings.size() == warned + 3 && warnings_with("could not be re-inserted") == 0);
+
+        // a world whose own programs leave less room: programs Kiln had put in an earlier world do not fit, one line again
+        stop_world(0x2000);
+        static FakeReg tight;
+        tight.cap = 32;
+        start_world(tight, 0x3000);
+        for (int i = 0; i < 20; ++i) (void)refresh_programs(), report_left(), g_step.fetch_add(20);
+        CHECK(tight.map.size() == 31 && g_left.size() == 51 && g_warnings.size() == warned + 4);
+
+        // a program that waited for the world and has no place: no line of its own, its reference says why, the next world has it
+        const auto late = program("mod.Late");
+        stop_world(0x3000);
+        CHECK(mod_register(late, &w) == KILN_OK && w);
+        start_world(tight, 0x4000);
+        (void)refresh_programs(), report_left();
+        const bool fits = live(late);  // first in the queue: it goes in before the others
+        CHECK(fits && g_warnings.size() == warned + 5);
+        stop_world(0x4000);
+        roomy.cap = 2048;
+        start_world(roomy, 0x5000);
+        report_left();
+        CHECK(roomy.map.size() == 2 + 80 + 1 && g_left.empty() && g_warnings.size() == warned + 5);
+        for (const auto& b : g_many) CHECK(live(b));
+
+        // the queue's program has no place either, in a world whose list is full without Kiln
+        stop_world(0x5000);
+        static FakeReg full;
+        full.cap = 3;
+        const auto last = program("mod.Last");
+        CHECK(mod_register(last, &w) == KILN_OK && w);
+        const size_t refused = warnings_with("refused");
+        start_world(full, 0x6000);
+        report_left();
+        CHECK(!live(last) && warnings_with("refused") == refused && refs_with(7, std::string("refused: ") + kListFull) == 1);
+        stop_world(0x6000);
+        start_world(roomy, 0x7000);
+        CHECK(live(last) && refs_with(7, "registered") >= 1);
+
+        // the list can grow: in the world's own Pre it is made long enough for everything at once, and all programs are in
+        stop_world(0x7000);
+        g_room_ready = true;
+        g_grows = g_frees = 0;
+        const size_t before = g_warnings.size();
+        static FakeReg grows;
+        grows.cap = 64;
+        start_world(grows, 0x8000, false);
+        programs_pre();
+        CHECK(g_grows == 1 && g_frees == 0 && grows.cap == 256 && grows.map.size() == 2 + 80 + 2 && g_left.empty());
+        for (const auto& b : g_many) CHECK(live(b));
+        CHECK(live(last) && live(late) && g_warnings.size() == before && infos_with("grew from 64 to 256 slots") == 1);
+        programs_pre();
+        CHECK(g_frees == 1 && g_replaced.empty());  // the old table goes a step later
+        for (int i = 0; i < 20; ++i) (void)refresh_programs(), programs_pre();
+        CHECK(g_grows == 1 && g_frees == 1);
+
+        // a list that has room never grows, and a program added outside Pre goes in at once, as always
+        CHECK(mod_register(program("mod.Now"), &w) == KILN_OK && !w && g_grows == 1);
+
+        // outside Pre a full list does not change: the program waits and is in after the next Pre
+        while (grows.count + 1 < grows.cap) {
+            CHECK(mod_register(numbered("fill.", grows.count), &w) == KILN_OK);
+            CHECK(!w);
+        }
+        const auto outside = program("mod.Outside"), outside2 = program("mod.Outside2");
+        CHECK(mod_register(outside, &w) == KILN_OK && w && !live(outside) && g_grows == 1 && g_room_due.load());
+        CHECK(mod_register(outside2, &w) == KILN_OK && w);
+        g_many.push_back(numbered("many.", 80));
+        CHECK(refresh_programs() == 0 && g_grows == 1 && !live(outside));  // a mod's refresh: the same
+        programs_pre();
+        CHECK(g_grows == 2 && live(outside) && live(outside2) && live(g_many.back()) && g_left.empty() && g_warnings.size() == before);
+        CHECK(refs_with(7, "registered") >= 3 && !g_room_due.load());
+
+        // the next world gets them all with one growth of its own; a table not freed yet is forgotten with its world
+        CHECK(g_replaced.size() == 1);
+        stop_world(0x8000);
+        CHECK(g_replaced.empty());
+        static FakeReg next;
+        next.cap = 64;
+        start_world(next, 0x9000, false);
+        const int grown = g_grows;
+        programs_pre();
+        CHECK(g_grows == grown + 1 && live(outside) && live(outside2) && live(last) && next.cap == 1024 && g_left.empty());
+
+        // it can't grow (another loader's map, no memory): filled to the last place, one line that says why, one try
+        stop_world(0x9000);
+        g_grow_fails = "the game could not allocate a longer one";
+        static FakeReg stuck;
+        stuck.cap = 64;
+        start_world(stuck, 0xA100, false);
+        for (int i = 0; i < 20; ++i) programs_pre(), (void)refresh_programs(), g_step.fetch_add(20);
+        CHECK(g_grows == grown + 2 && stuck.map.size() == 63 && g_warnings.size() == before + 1);
+        CHECK(g_warnings.back().find("Kiln can't make the list longer: the game could not allocate a longer one.") != std::string::npos);
+        // switched off: the same, and nothing is tried
+        stop_world(0xA100);
+        g_room_ready = false, g_room_off = "\"expandedRoom\" is false in kiln/config/content.json";
+        start_world(stuck, 0xA200, false);
+        for (int i = 0; i < 3; ++i) programs_pre();
+        CHECK(g_grows == grown + 2 && g_warnings.size() == before + 2 && g_warnings.back().find("expandedRoom") != std::string::npos);
+        // the game itself made its list longer: what was left out goes in at the next Pre
+        stuck.cap = 2048;
+        programs_pre();
+        programs_pre();
+        CHECK(g_left.empty() && live(outside) && live(g_many.back()));
+        // On a live reload the asset that triggered growth may change or disappear before the next Pre.
+        stop_world(0xA200);
+        g_programs.clear();
+        g_program_at.clear();
+        g_grow_fails = nullptr;
+        g_room_ready = true;
+        g_many = {program("first")};
+        static FakeReg reload;
+        reload.cap = 4;
+        g_lookups = 0;
+        start_world(reload, 0xA300, false);
+        programs_pre();
+        CHECK(g_lookups == 2);  // 33.39: the asset scan and add_program, without a third lookup to size a future map
+        const auto old = program("reloaded"), changed = program("reloaded", 42);
+        g_many.push_back(old);
+        CHECK(refresh_programs() == 0 && g_room_due.load());
+        g_many.back() = changed;
+        programs_pre();
+        CHECK(live(changed) && !live(old));
+        // Even if the old header is readable, a different registry must never free it.
+        const int freed = g_frees;
+        g_prog_registry.store(reinterpret_cast<uintptr_t>(&roomy));
+        programs_pre();
+        CHECK(g_frees == freed && g_replaced.empty());
+        g_prog_registry.store(reinterpret_cast<uintptr_t>(&reload));
+        while (reload.count + 1 < reload.cap) CHECK(mod_register(numbered("reload.", reload.count), &w) == KILN_OK && !w);
+        const auto removed = program("removed");
+        g_many.push_back(removed);
+        CHECK(refresh_programs() == 0 && g_room_due.load());
+        g_many.pop_back();
+        const int prior = g_grows;
+        programs_pre();
+        CHECK(!live(removed) && g_grows == prior);
+
+        // A code registration waits for growth once, even across repeated refreshes before that Pre.
+        while (reload.count + 1 < reload.cap) CHECK(mod_register(numbered("again.", reload.count), &w) == KILN_OK && !w);
+        const auto queued = program("queued");
+        CHECK(mod_register(queued, &w) == KILN_OK && w);
+        const size_t allocated = g_allocs->size();
+        for (int i = 0; i < 20; ++i) (void)refresh_programs();
+        CHECK(g_allocs->size() == allocated);
+        programs_pre();
+        CHECK(live(queued));
+
+        // A program that never went in cannot outlive its mod and take the reloaded mod's GUID next world.
+        stop_world(0xA300);
+        g_room_ready = false;
+        const auto gone = program("reload.owner");
+        const auto updated = program("reload.owner", 7);
+        CHECK(add_program(gone.data(), gone.size(), 91, kProgramRegisterSource, &id, err, &w) == KILN_OK && w);
+        start_world(full, 0xA400);
+        CHECK(!live(gone) && !g_left_bytes.empty());
+        kiln::retire::mark(91);
+        stop_world(0xA400);
+        start_world(roomy, 0xA500);
+        CHECK(!live(gone));
+        CHECK(mod_register(updated, &w) == KILN_OK && !w && live(updated));
+        // A newer registration waiting for natives wins over a previous version left out for lack of room.
+        stop_world(0xA500);
+        g_programs.clear();
+        g_program_at.clear();
+        g_many.clear();
+        const auto earlier = program("queued.old");
+        auto newer = calling("queued.old");
+        const uint32_t unknown = 0x0badf00du;
+        std::memcpy(newer.data() + newer.size() - 3 * 4, &unknown, 4);
+        CHECK(mod_register(earlier, &w) == KILN_OK && w);
+        start_world(full, 0xA600);
+        CHECK(!live(earlier) && g_left_bytes.size() == 1);
+        CHECK(mod_register(newer, &w) == KILN_OK && w);
+        stop_world(0xA600);
+        CHECK(g_waiting.size() == 1 && g_waiting[0].bytes == newer);
+        start_world(roomy, 0xA700);
+        CHECK(!live(earlier) && g_waiting.size() == 1);
+        stop_world(0xA700);
+        g_waiting.clear();
+        g_programs.clear();
+        g_program_at.clear();
+
+        // A readable count does not guarantee the arrays are writable. Do not retry the entire list every step.
+        g_many = {program("unwritable")};
+        static FakeReg blocked;
+        blocked.writable = false;
+        const size_t before_reads = g_many_reads, before_warn = g_warnings.size();
+        start_world(blocked, 0xA800);
+        for (int i = 0; i < 12; ++i) programs_pre();
+        CHECK(!g_room_due.load() && g_many_reads == before_reads + 2);
+        CHECK(g_warnings.size() == before_warn + 1 && g_warnings.back().find("can't be written") != std::string::npos);
+        blocked.writable = true;
+        blocked.map.erase(kVanillaB);
+        --blocked.count;
+        programs_pre();
+        programs_pre();
+        CHECK(live(g_many.front()));
+        // No work on an ordinary step, and even an interrupted Pre must leave growth off outside Pre.
+        const uint64_t seq = g_pre_seq;
+        programs_pre();
+        CHECK(g_pre_seq == seq);
+        stop_world(0xA800);
+        g_room_ready = true;
+        start_world(full, 0xA900, false);
+        g_list_throws = true;
+        try { programs_pre(); CHECK(false); } catch (int e) { CHECK(e == 123); }
+        g_list_throws = false;
+        CHECK(!g_in_pre);
+        const int growths = g_grows;
+        const auto deferred = program("deferred");
+        char message[256]{};
+        CHECK(t_program_register(7, deferred.data(), deferred.size(), &id, message, sizeof message) == KILN_OK &&
+              std::string(message) == kProgramWaitRoom && g_grows == growths);
+        // Another program can wait for a native at the same time. Each registration must explain its own wait.
+        CHECK(t_program_register(8, newer.data(), newer.size(), &id, message, sizeof message) == KILN_OK &&
+              std::string(message) == program_wait_reason(true));
+        CHECK(refs_with(8, std::string("pending: ") + program_wait_reason(true)) == 1);
+        programs_pre();
+        CHECK(live(program("deferred")));
+        g_assets = &assets;
+        std::printf("programs_test: a full list is said once, read once and tried again in the next world\n");
+    }
+
+    // the lines Kiln Doctor reads (crates/kiln-manage/src/doctor/program_room.rs) are full_list_lines.txt's
+    {
+        std::ifstream file(std::filesystem::path(__FILE__).parent_path() / "full_list_lines.txt");
+        std::string first, second;
+        CHECK(std::getline(file, first) && std::getline(file, second));
+        CHECK(first == full_line({2047, 2047, {{"gamma", 75}, {"alpha", 900}, {"beta", 500}}, {{"gamma", 12}, {"beta", 300}},
+                                  "\"expandedRoom\" is false in kiln/config/content.json"}));
+        CHECK(second == full_line({2047, 2047, {}, {{"beta", 1}}, ""}));
     }
 
     std::printf("programs_test: %d passed, %d failed\n", g_passed, g_failed);

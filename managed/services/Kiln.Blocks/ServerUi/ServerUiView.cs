@@ -212,6 +212,31 @@ internal static class ServerUiView
         Page(ui, client, shown);
     }
 
+    /// <summary>How long a window waits for its server before it says so.</summary>
+    internal const long NoAnswerMs = 2_000;
+
+    /// <summary>What the window waits for, as its text's key (null: nothing): its first page or a button's answer, and why
+    /// neither can come while the hosted world is <paramref name="paused"/>.</summary>
+    internal static string? WaitKey(ServerUiClient.Shown shown, bool paused, long now)
+    {
+        if (shown.Closed is not null) return null;
+        var opening = shown.Revision == 0;
+        if (!opening && !shown.Waiting) return null;
+        if (paused) return opening ? "server_windows.paused" : "server_windows.paused_sent";
+        if (now - (opening ? shown.AskedAt : shown.PressedAt) >= NoAnswerMs) return "server_windows.no_answer";
+        return opening ? "server_windows.opening" : "server_windows.sending";
+    }
+
+    private static void SayWait(UiDraw ui, string key) =>
+        Say(ui, key is "server_windows.opening" or "server_windows.sending" ? TextInk.Muted : TextInk.Orange, KilnText.T(key, ("key", MenuKeyText())));
+
+    // The Kiln menu's key as the player's keyboard names it.
+    private static string MenuKeyText()
+    {
+        try { return KeyLayout.Show(KeyBindings.MenuKey); }
+        catch (Exception) { return KeyLayout.Show(KeyBindings.MenuDefault); }
+    }
+
     private static void Page(UiDraw ui, ServerUiClient client, ServerUiClient.Shown shown, bool title = true)
     {
         if (title) Say(ui, TextInk.Plain, shown.Title);  // the shell's dialog has the title in its own head
@@ -227,6 +252,12 @@ internal static class ServerUiView
             }
             return;
         }
+        var wait = WaitKey(shown, ServerUiChannel.WorldPaused, client.Clock());
+        if (shown.Revision == 0)
+        {
+            if (wait is not null) SayWait(ui, wait);  // no page yet: without this line the window was empty
+            return;
+        }
         if (shown.Version != _pageVersion)
         {
             if (shown.Revision != _pageRevision) Reconcile(shown);
@@ -239,7 +270,7 @@ internal static class ServerUiView
             else ui.TextWrapped(notice);
         }
         if (shown.Rows.Any(r => r is { Type: "field", Kind: "secret" })) Say(ui, TextInk.Orange, KilnText.T("server_windows.never_password"));
-        if (shown.Waiting) Say(ui, TextInk.Muted, KilnText.T("server_windows.sending"));
+        if (wait is not null) SayWait(ui, wait);
         else if (shown.LastReply is { } reply) Say(ui, shown.LastOk ? TextInk.Green : TextInk.Red, reply);
         foreach (var r in shown.Rows) Row(ui, client, shown, r);
     }

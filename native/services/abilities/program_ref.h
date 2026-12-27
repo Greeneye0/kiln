@@ -35,6 +35,9 @@ inline const char* program_wait_reason(bool registry_ready) {
     return registry_ready ? "waiting for natives that are not registered or declared yet" : "waiting for the game to load its ImpactRegistry";
 }
 
+// ... or, since 0.2.0-dev.33.40, for the longer list the world's next step makes (program_grow.h)
+inline constexpr const char* kProgramWaitRoom = "waiting for the world's next step, which makes the game's list of effect programs longer";
+
 // The reference's state after a registration try (program_register, or the retry once the world's ImpactRegistry or a native
 // is there: review of INT3a, the first try's "pending" stayed for the whole session): registered, pending: <why>, refused: <why>
 inline std::string program_ref_state(bool ok, bool waiting, bool registry_ready, const std::string& refused) {

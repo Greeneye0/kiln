@@ -10845,6 +10845,14 @@
         "mod": "Es gehört zum Mod {mod}.",
         "models": "Modelle ohne Platz bisher: {models}."
       },
+      "program-room": {
+        "title": "Einige Zauber oder Buffs aus Mods bleiben möglicherweise wirkungslos",
+        "text": "Das Spiel hat Platz für {places} Effektprogramme. Kiln konnte die Liste nicht um die fehlenden {left} Einträge erweitern. Zauber und Buffs, die diese Programme benötigen, wirken in dieser Welt nicht.",
+        "mods": "Mods mit den meisten Einträgen – {mods}.",
+        "out": "Fehlende Programme je Mod – {out}.",
+        "unknown": "Unbekannte Mod ({programs})",
+        "more": "Weitere Mods (insgesamt {groups}) – {programs}"
+      },
       "effect-textures": {
         "title": "Effekte unsichtbar: kein Platz für ihre Texturen",
         "text": "Das Spiel hält die Texturen aller Effekte in einem einzigen Block Grafikspeicher, und nicht alle haben hineingepasst. Manche Effekte, vom Spiel oder von einem Mod, bleiben unsichtbar.",
@@ -10943,6 +10951,7 @@
       "runtime-in-library": "Falls einige dieser Laufzeit-DLLs einem Profil hinzugefügt wurden, entferne sie zuerst aus dem Profil.\nSchließe Enshrouded, öffne dann Einstellungen > Mods & Profile > Bibliothek und klicke auf Aufräumen, um ungenutzte Kopien zu entfernen.",
       "creature-room": "Was jeder Mod belegt, sieht ein Admin, wenn er /kiln.templates in den Chat eingibt.\nFehlen Kreaturen eines Mods oder reagieren sie nicht, aktualisiere Kiln und deine Mods und starte neu. Bleibt es so, sende einen Supportbericht aus Kiln, damit wir sehen, was den Platz belegt.",
       "model-room": "Beende das Spiel und starte es neu: Der Block ist dann wieder leer.\nEs kann helfen, weniger verschiedene Reittiere, Kreaturen und Bauteile gleichzeitig um dich zu haben.\nAktualisiere deine Mods: Eine neuere Version nutzt vielleicht kleinere Modelle.\nFehlen weiter Modelle, sende einen Supportbericht aus Kiln, damit wir sehen, was den Platz belegt.",
+      "program-room": "Steht in kiln/config/content.json \"expandedRoom\": false, ändere es auf true.\nAktualisiere Kiln und deine Mods und starte das Spiel neu.\nWirken Zauber oder Buffs dann immer noch nicht, sende einen Supportbericht aus Kiln, damit wir den Grund sehen.",
       "effect-textures": "Beende das Spiel und starte es neu. Was keinen Platz hatte, wird neu geladen.\nAktualisiere deine Mods: Eine neuere Version nutzt vielleicht kleinere Texturen.\nBleiben Effekte unsichtbar, sende einen Supportbericht aus Kiln, damit wir sehen, was den Platz belegt.",
       "effect-data": "Beende das Spiel und starte es neu.\nAktualisiere Kiln und deine Mods.\nBleiben Effekte unsichtbar, sende einen Supportbericht aus Kiln, damit wir sehen, was den Platz belegt.",
       "missing-content": {

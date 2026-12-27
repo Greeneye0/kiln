@@ -10843,6 +10843,14 @@
         "mod": "Appartiene alla mod {mod}.",
         "models": "Modelli rimasti senza spazio finora: {models}."
       },
+      "program-room": {
+        "title": "Alcuni incantesimi o potenziamenti delle mod potrebbero non avere effetto",
+        "text": "Il gioco ha spazio per {places} programmi che gestiscono gli effetti. Kiln non ha potuto ampliare l’elenco. Il numero di programmi delle mod rimasti esclusi è {left}. Gli incantesimi e i potenziamenti che dipendono da questi programmi non funzionano in quel mondo.",
+        "mods": "Mod che occupano più posti – {mods}.",
+        "out": "Programmi non caricati per mod – {out}.",
+        "unknown": "Mod sconosciuta ({programs})",
+        "more": "Altre mod ({groups} in totale) – {programs}"
+      },
       "effect-textures": {
         "title": "Effetti invisibili: non c’è spazio per le loro texture",
         "text": "Il gioco tiene le texture di tutti gli effetti in un unico blocco di memoria grafica, e non ci sono state tutte. Alcuni effetti, del gioco o di una mod, restano invisibili.",
@@ -10941,6 +10949,7 @@
       "runtime-in-library": "Se alcune di queste DLL di runtime sono state aggiunte a un profilo, rimuovile prima dal profilo.\nChiudi Enshrouded, poi apri Impostazioni > Mod e profili > Libreria e fai clic su Pulisci per rimuovere le copie inutilizzate.",
       "creature-room": "Per vedere quanto usa ogni mod, un amministratore scrive /kiln.templates nella chat.\nSe delle creature di una mod mancano o non reagiscono, aggiorna Kiln e le tue mod, poi riavvia. Se continua, invia un rapporto di supporto da Kiln così vediamo cosa occupa lo spazio.",
       "model-room": "Chiudi il gioco e riavvialo: il blocco riparte vuoto.\nPuò aiutare avere intorno meno cavalcature, creature e pezzi da costruzione diversi allo stesso tempo.\nAggiorna le tue mod: una versione più recente può usare modelli più piccoli.\nSe continuano a mancare dei modelli, invia un rapporto di supporto da Kiln così vediamo cosa occupa lo spazio.",
+      "program-room": "Se in kiln/config/content.json c'è \"expandedRoom\": false, cambialo in true.\nAggiorna Kiln e le tue mod, poi riavvia il gioco.\nSe incantesimi o potenziamenti continuano a non fare nulla, invia un rapporto di supporto da Kiln così vediamo perché.",
       "effect-textures": "Chiudi il gioco e riavvialo. Ciò che non ci stava viene caricato di nuovo.\nAggiorna le tue mod: una versione più recente può usare texture più piccole.\nSe gli effetti restano invisibili, invia un rapporto di supporto da Kiln così vediamo cosa occupa lo spazio.",
       "effect-data": "Chiudi il gioco e riavvialo.\nAggiorna Kiln e le tue mod.\nSe gli effetti restano invisibili, invia un rapporto di supporto da Kiln così vediamo cosa occupa lo spazio.",
       "missing-content": {

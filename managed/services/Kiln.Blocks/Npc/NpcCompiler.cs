@@ -170,7 +170,7 @@ internal static partial class NpcCompiler
         if (!file.EndsWith(".glb", StringComparison.OrdinalIgnoreCase) && !file.EndsWith(".gltf", StringComparison.OrdinalIgnoreCase))
             throw new BlockError(ctx.Block, path, $"\"{file}\" is not a glTF file (.glb or .gltf)");
         var dir = ctx.Mod.DirectoryOf(ctx.Mod.Id);
-        if (dir.Length > 0 && !File.Exists(Path.Combine(dir, file))) throw new BlockError(ctx.Block, path, $"no file {file} in the mod's folder");
+        if (dir.Length > 0 && !File.Exists(Path.Combine(dir, file))) throw new BlockError(ctx.Block, path, $"no file {file} in the mod's folder. {BlockFiles.NotPacked}");
     }
 
     private static IEnumerable<(string Field, Clip Clip)> EngineClips(AnimationBlock a) =>

@@ -10693,6 +10693,14 @@
         "mod": "Il appartient au mod {mod}.",
         "models": "Modèles restés sans place jusqu’ici : {models}."
       },
+      "program-room": {
+        "title": "Certains sorts ou bonus de mods risquent de rester sans effet",
+        "text": "Le jeu peut accueillir {places} programmes d’effets. Kiln n’a pas pu agrandir la liste. Le nombre de programmes de mods non chargés est de {left}. Les sorts et les bonus qui en dépendent ne fonctionnent pas dans ce monde.",
+        "mods": "Mods qui occupent le plus de places – {mods}.",
+        "out": "Programmes non chargés par mod – {out}.",
+        "unknown": "Mod inconnu ({programs})",
+        "more": "Autres mods ({groups} au total) – {programs}"
+      },
       "effect-textures": {
         "title": "Effets invisibles : plus de place pour leurs textures",
         "text": "Le jeu garde les textures de tous les effets dans un seul bloc de mémoire graphique, et elles n’ont pas toutes tenu. Certains effets, du jeu ou d’un mod, restent invisibles.",
@@ -10791,6 +10799,7 @@
       "runtime-in-library": "Si certaines de ces DLL d'exécution ont été ajoutées à un profil, retirez-les d'abord du profil.\nFermez Enshrouded, puis ouvrez Paramètres > Mods et profils > Bibliothèque et cliquez sur Nettoyer pour supprimer les copies inutilisées.",
       "creature-room": "Pour voir ce que chaque mod utilise, un administrateur tape /kiln.templates dans le chat.\nSi des créatures d’un mod manquent ou ne réagissent pas, mettez à jour Kiln et vos mods, puis relancez. Si cela continue, envoyez un rapport d’assistance depuis Kiln pour que nous voyions ce qui prend la place.",
       "model-room": "Fermez le jeu et relancez-le : le bloc repart vide.\nAvoir autour de vous moins de montures, de créatures et de pièces de construction différentes à la fois peut aider.\nMettez vos mods à jour : une version plus récente utilise peut-être des modèles plus petits.\nSi des modèles manquent toujours, envoyez un rapport d’assistance depuis Kiln pour que nous voyions ce qui prend la place.",
+      "program-room": "Si kiln/config/content.json contient \"expandedRoom\": false, mettez true à la place.\nMettez à jour Kiln et vos mods, puis relancez le jeu.\nSi des sorts ou des bonus ne font toujours rien, envoyez un rapport d’assistance depuis Kiln pour que nous voyions pourquoi.",
       "effect-textures": "Fermez le jeu et relancez-le. Ce qui n’a pas tenu est chargé à nouveau.\nMettez vos mods à jour : une version plus récente utilise peut-être des textures plus petites.\nSi des effets restent invisibles, envoyez un rapport d’assistance depuis Kiln pour que nous voyions ce qui prend la place.",
       "effect-data": "Fermez le jeu et relancez-le.\nMettez à jour Kiln et vos mods.\nSi des effets restent invisibles, envoyez un rapport d’assistance depuis Kiln pour que nous voyions ce qui prend la place.",
       "missing-content": {

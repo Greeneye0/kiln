@@ -432,7 +432,7 @@ internal static class HarvestCaps
     }
 
     /// <summary>Kiln's harvest program is in this world's ImpactRegistry with the variables Harvest sets: null, else why
-    /// not. A refusal (a program kiln.abilities will not take) turns the row off for the process.</summary>
+    /// not. A verifier refusal turns the row off for the process.</summary>
     internal static string? EnsureProgram()
     {
         var id = Abilities.Programs.IdOf(Harvesting.Program);
@@ -440,7 +440,7 @@ internal static class HarvestCaps
         {
             Abilities.EnsureProgram(() => Abilities.Programs.Info(id) is not null, static () =>
             {
-                Abilities.Programs.RegisterCore(Blob, out var waiting);
+                Abilities.Programs.RegisterCore(Blob, out var waiting, retryRegistryFailure: true);
                 return waiting;
             }, "Harvesting.Hit");
         }
