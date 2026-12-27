@@ -278,6 +278,26 @@ GUID whichever tool runs first.
 | `globalScale` | Rarely needed, see [below](#globalscale) |
 | `bounds` | A wider box for a model that moves past its bind pose, see [below](#bounds) |
 
+### A glider's wing
+
+A wing model for `Visual.Animated` on a glider block ([item-blocks.md](item-blocks.md#a-gliders-wing), since 1.0) is cooked on the skeleton of the game's glider, so that the glider's own animation graph poses it:
+
+```json
+{ "format": 1, "tool": "modelcook",
+  "inputs": { "wing": { "guid": "6b5e94b1-8e15-4355-84ec-8471bd680fe2", "type": "keen::ModelHierarchyResource" },
+              "cloth": { "guid": "<a keen::RenderMaterialResource>", "type": "keen::RenderMaterialResource" } },
+  "steps": [ { "op": "model", "name": "drake_wing", "stem": "drake_wing", "gltf": "src/drake_wing.glb", "skeleton": "@wing", "material": "@cloth" } ] }
+```
+
+| Glider | Skeleton | Its graph |
+|---|---|---|
+| `Tool_Glider_T1`, the one a glider block starts from, and the T2 and T3 gliders | `6b5e94b1-8e15-4355-84ec-8471bd680fe2` | `da286ade-733d-46cf-9316-d4903d2ad4d7` |
+| `Tool_Glider_T4_REWARD` | `b24a2c2b-dc5c-4d3e-822a-8d14282be701` | `627e44a5-9f8b-4cf7-82a7-371073c021b9` |
+
+- Bind to the skeleton's joints by name, `j<index>`: export a game glider's model with its armature and bind pose (`python3 tools/kfc/kfc.py model <guid> --gltf wing.gltf --skin`), and weight your mesh to those bones.
+- A model on another skeleton, for example on the T4 glider's, is not posed by the T1 glider's graph. Name that skeleton's graph too (`"graph": "627e44a5-9f8b-4cf7-82a7-371073c021b9"`), or cook the model on the first one.
+- The numbers were read from the game's files, and a mod's wing hasn't been seen in a game yet.
+
 ### bounds
 
 A cooked model's box is the exact size of its vertices in the bind pose, as in the game's own models. A wing that is raised, a neck that stretches or a long cloth goes outside that box. Give the

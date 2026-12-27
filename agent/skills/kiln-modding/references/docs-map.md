@@ -140,6 +140,7 @@ dev.26+ (pages in the repository's `docs/kiln/`):
 | Typed ECS reads (`Kiln.Ecs`), layout stamps | `typegen.md` §4, §6 |
 | Unit tests with no game (`Kiln.TestKit`) | `modding/unit-tests.md` |
 | Guided client checks (`[ClientCheck]`) | `modding/testing.md`; the pack: `client-pass.md` |
+| A glider with a wing model of your own (1.0+) | `modding/item-blocks.md` "A glider's wing"; `modding/models.md` "A glider's wing" |
 | The achievement guard (`Kiln.SteamGuard`) | `services/steamguard.md` |
 | Persistent per-player bags, quivers and spellbooks (dev.30.7+, mod API 0.2.16) | `modding/player-storage.md`, `services/player-storage.md` |
 | Data on one item (`InstanceData`) | `modding/inventory.md` "Data on one item"; `services/saves.md`, `services/items.md` |

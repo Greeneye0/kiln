@@ -2,7 +2,7 @@
 // A glider's wing from its look. The game shows no held model for a glider: while a player glides it spawns the template in the item's
 // equipment.placedEntity, a skinned model with the graph that poses it. So a look with moving parts (VisualBlock.Animated) or an effect (VisualBlock.Vfx) gets
 // a copy of the starter's wing, <mod>.<item>.wing, and the item points at it; a look like another glider (VisualBlock.Like) points at that glider's wing. A
-// block that says none of these compiles as before. GliderWing.Set and Visuals.Show(VisualSlot.Glider, item) follow the item's placedEntity, so they
+// block that says none of these compiles as before. GliderWing.Set and VisualOverride.Show(VisualSlot.Glider, item) follow the item's placedEntity, so they
 // work with these wings too. docs/kiln/modding/item-blocks.md, "A glider's wing".
 using System.Text.Json.Nodes;
 
