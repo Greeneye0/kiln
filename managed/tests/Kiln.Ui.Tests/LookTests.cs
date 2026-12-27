@@ -151,6 +151,23 @@ public unsafe class LookTests : IDisposable
     }
 
     [Fact]
+    public void A_look_change_does_not_wait_for_a_worker_reading_kiln_json()
+    {
+        PlayerLook.PathOverride = Path.Combine(_dir, "kiln.json");
+        var edit = new Thread(() => PlayerLook.Change(LookSettings.Default with { Opacity = 0.5f }));
+        bool finished;
+        lock (PlayerLook.FileLock)
+        {
+            edit.Start();
+            finished = edit.Join(2000);
+        }
+        edit.Join();
+        PlayerLook.FlushSave();
+        Assert.True(finished);
+        Assert.Equal(0.5f, PlayerLook.Read(PlayerLook.KilnJson).Opacity);
+    }
+
+    [Fact]
     public void A_kiln_json_that_can_be_read_again_is_read_although_it_did_not_change()
     {
         var path = PlayerLook.PathOverride = Path.Combine(_dir, "kiln.json");

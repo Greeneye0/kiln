@@ -109,6 +109,8 @@ internal static unsafe class PlayerLook
     /// (GraphicsTools), which write their sections of the same file (each reads the file, changes its section, writes it
     /// back: two at once would lose one's change).</summary>
     internal static readonly object FileLock = new();
+    // The menu only schedules a save. It must not wait for a worker reading or flushing kiln.json.
+    private static readonly object SaveTimerLock = new();
     private static volatile LookSettings _current = LookSettings.Default;
     private static int _started;
     private static Timer? _watch, _save;
@@ -371,7 +373,7 @@ internal static unsafe class PlayerLook
         Apply();
         UiLanguage.Apply(s.Language);
         _savePending = true;
-        lock (FileLock)
+        lock (SaveTimerLock)
         {
             _save ??= new Timer(_ => SaveNow(), null, Timeout.Infinite, Timeout.Infinite);
             _save.Change(500, Timeout.Infinite);
