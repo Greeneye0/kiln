@@ -2,6 +2,7 @@
 // The kit's render textures (Fakes/Render/RenderTextureFake.cs, 1.0, GitHub issue #440): a mod's test sets a picture, sees it
 // after the next step and reads it back, on Kiln.Ui's own RenderTexture.
 using TkFakes;
+using System.Numerics;
 using Xunit;
 
 namespace Kiln.TestKit.Tests;
@@ -9,6 +10,64 @@ namespace Kiln.TestKit.Tests;
 [Collection("RenderFake")]
 public sealed class RenderTextureFakeTests
 {
+    [Fact]
+    public void SceneMeshReplacementIsIndependentAndOwned()
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<TkFakesMod>();
+        kiln.Step();
+        MeshVertex[] vertices = [new(Vector3.Zero, Vector2.Zero, Vector4.One),
+            new(Vector3.UnitX, Vector2.UnitX, Vector4.One), new(Vector3.UnitY, Vector2.UnitY, Vector4.One)];
+        SceneMesh Draw() => Render.DrawMesh(vertices, [0, 1, 2], Matrix4x4.Identity);
+        var one = kiln.As(mod, Draw);
+        var two = kiln.As(mod, Draw);
+        Assert.False(kiln.As(mod, one.Read).Drawn);
+        kiln.Step();
+        Assert.True(kiln.As(mod, one.Read).Drawn);
+        Assert.False(kiln.Run(() => one.Update(vertices, [0, 1, 2], Matrix4x4.Identity)));
+        Assert.False(kiln.As(mod, () => one.Update(vertices, [0, 1, 2], Matrix4x4.Identity, [1, 2, 3])));
+        Assert.True(kiln.As(mod, () => one.Update(vertices, [0, 1, 2], Matrix4x4.Identity, Png(2, 2, 10))));
+        Assert.False(kiln.As(mod, one.Read).Drawn);
+        Assert.Equal(2ul, kiln.As(mod, one.Read).Generation);
+        Assert.Equal(1ul, kiln.As(mod, two.Read).Generation);
+        Assert.True(kiln.As(mod, two.Read).Drawn);
+        Assert.False(kiln.As(mod, () => two.Update(vertices, [0, 1, 2], Matrix4x4.Identity, depth: MeshDepth.Test)));
+        Assert.False(kiln.As(mod, () => two.Update(vertices, [0, 1, 2], Matrix4x4.Identity,
+            stage: MeshStage.BeforeAA, motion: true)));
+        Assert.True(kiln.As(mod, () => two.Update(vertices, [0, 1, 2], Matrix4x4.Identity,
+            priority: -5, stage: MeshStage.Auto, depth: MeshDepth.TestAndWrite, motion: true)));
+        Assert.True(kiln.As(mod, () => two.Move(Matrix4x4.CreateTranslation(4, 1, 0), cut: true)));
+        Assert.False(kiln.As(mod, () => two.Move(Matrix4x4.CreateTranslation(float.NaN, 1, 0))));
+        kiln.Step();
+        var moved = kiln.As(mod, two.Read);
+        Assert.Equal(3ul, moved.Generation);
+        Assert.Equal(MeshStage.Auto, moved.Requested);
+        Assert.Equal(MeshStage.BeforeWater, moved.Effective);
+        Assert.Equal(MeshDepth.TestAndWrite, moved.EffectiveDepth);
+        Assert.Equal(-5, moved.Priority);
+        Assert.True(moved.MotionRequested);
+        Assert.NotNull(kiln.As(mod, () => two.ProjectLight(Vector3.One, 1)));
+        Assert.NotNull(kiln.Run(() => one.SetMaterial([], [MeshRgbOp.Mix], Vector4.One)));
+        Assert.NotNull(kiln.As(mod, () => one.SetMaterial([(MeshUvOp)16], [], Vector4.Zero)));
+        Assert.NotNull(kiln.As(mod, () => one.SetMaterial([], [MeshRgbOp.DepthFade], Vector4.One)));
+        Assert.NotNull(kiln.As(mod, () => one.ProjectLight(Vector3.One, 1)));
+        Assert.Equal(2ul, kiln.As(mod, one.Read).Generation);
+        Assert.Null(kiln.As(mod, () => one.SetMaterial([MeshUvOp.Offset], [MeshRgbOp.Mix], Vector4.One)));
+        Assert.Equal(3ul, kiln.As(mod, one.Read).Generation);
+        Assert.True(kiln.As(mod, () => one.Update(vertices, [0, 1, 2], Matrix4x4.Identity,
+            stage: MeshStage.BeforeAA, depth: MeshDepth.Test)));
+        Assert.Null(kiln.As(mod, () => one.ProjectLight(Vector3.One, 1)));
+        Assert.NotNull(kiln.As(mod, () => one.ProjectLight(Vector3.One, float.NaN)));
+        Assert.Null(kiln.As(mod, one.ClearMaterial));
+        Assert.Equal(6ul, kiln.As(mod, one.Read).Generation);
+        Assert.Equal(3ul, kiln.As(mod, two.Read).Generation);
+        kiln.As(mod, one.Dispose);
+        Assert.NotNull(kiln.As(mod, one.ClearMaterial));
+        kiln.As(mod, one.Dispose);
+        Assert.Equal(0ul, kiln.As(mod, one.Read).Generation);
+        kiln.As(mod, two.Dispose);
+    }
+
     private static byte[] Rgba(int w, int h, byte value) =>
         [.. Enumerable.Range(0, w * h * 4).Select(i => (byte)(i % 4 == 3 ? 128 : value + i % 4))];
 

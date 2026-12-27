@@ -123,7 +123,7 @@ void Core::retire_locked(uint64_t image, bool drop) {
     if (it == images_.end()) return;
     Image& img = it->second;
     img.pool = 0, img.key = 0;
-    img.drop = drop;
+    img.drop = drop || img.graph_only;
     set_state_locked(image, img, St::retired);
 }
 
@@ -249,6 +249,78 @@ KilnResult Core::picture_update(KilnOwner owner, KilnHandle pool, const uint8_t*
 KilnResult Core::picture_release(KilnOwner owner, KilnHandle pool) {
     if (!picture_read(owner, pool)) return KILN_ERR_NOT_FOUND;
     return pool_destroy(pool);
+}
+
+bool Core::graph_pending() const {
+    std::lock_guard lk(mu_);
+    for (const auto& entry : images_) if (entry.second.graph_only) return true;
+    return false;
+}
+
+// The engine has quiesced the graph and is about to release its twelve own references.
+// Do not wait for the next pump or depend on a closing mod to dispose its last frame.
+void Core::graph_close(uintptr_t graph) {
+    for (;;) {
+        ImageRef ref{};
+        {
+            std::lock_guard lk(mu_);
+            if (!graph || graph != owner_) return;
+            auto it = std::find_if(images_.begin(),images_.end(),[](const auto& e) { return e.second.graph_only; });
+            if (it == images_.end()) { update_busy(); return; }
+            auto& img = it->second;
+            if (auto p = pools_.find(img.pool); p != pools_.end()) p->second.keys.erase(img.key);
+            ref = img.ref;
+            set_state_locked(it->first,img,St::ready);
+            images_.erase(it);
+        }
+        if (ref.lo == graph) e_.release(graph,&ref);
+    }
+}
+
+ImageRef Core::graph_picture(KilnOwner owner, KilnHandle pool, uintptr_t graph, uint64_t frame) {
+    if (!owner || !pool || !graph || !frame) return {};
+    std::shared_ptr<const Pixels> px;
+    uint64_t key = 0;
+    {
+        std::lock_guard lk(mu_);
+        auto it = pools_.find(pool);
+        if (it == pools_.end() || it->second.owner != owner || !it->second.picture ||
+            !avail_ || off_ || graph != owner_ || retiring_.count(owner)) return {};
+        auto& p = it->second;
+        p.graph_only = true;
+        key = p.latest;
+        auto entry = p.keys.find(key);
+        if (entry != p.keys.end()) {
+            auto& k = entry->second;
+            k.wanted = frame;
+            const auto i = images_.find(k.image);
+            if (i == images_.end() || i->second.owner != graph || i->second.st != St::ready) return {};
+            auto& image = i->second;
+            // Promotion occurs in a later RecordFrame. An owner end on a second thread
+            // can retire this key as soon as we return. Stamp the borrow before unlock.
+            if (!image.ref.lo || image.ref.lo != graph || image.uploaded_at >= frame) return {};
+            image.last_use = std::max(image.last_use, frame);
+            if (p.front && p.front != key) drop_key_locked(p, p.front);
+            p.front = key;
+            p.pending = 0;
+            return image.ref;
+        }
+        px = p.picture;
+    }
+    uint32_t status{}, why{};
+    if (supply(pool, key, px->w, px->h, px->rgba.data(), 0, &status, &why) != KILN_OK || status != kAccepted)
+        return {};
+    std::lock_guard lk(mu_);
+    auto it = pools_.find(pool);
+    if (it != pools_.end() && it->second.owner == owner) {
+        auto& p = it->second;
+        if (p.latest != key) drop_key_locked(p,key);
+        else {
+            if (p.pending && p.pending != key && p.pending != p.front) drop_key_locked(p,p.pending);
+            p.pending = key;
+        }
+    }
+    return {};
 }
 
 // UI thread only. At most one replacement in flight. Continuous updates coalesce without starving
@@ -587,7 +659,7 @@ void Core::promote_locked(uint64_t next) {
         k->image = id;
         k->incoming = 0;
         // a UI frame may draw it from now on: counted as a use, so a fresh image is never the first victim
-        img.last_use = std::max(img.last_use, next + kUiLead);
+        img.last_use = std::max(img.last_use, next + (img.graph_only ? 0 : kUiLead));
         set_state_locked(id, img, St::ready);
         if (old) retire_locked(old);
     }
@@ -617,7 +689,7 @@ uint64_t Core::victim_locked(uint64_t completed, bool need_ids) const {
     bool best_idle = false;
     uint64_t best_use = 0;
     for (const auto& [id, img] : images_) {
-        if (img.st != St::ready || img.pins || completed < img.last_use || img.owner != owner_) continue;
+        if (img.st != St::ready || img.pins || completed < img.last_use || img.owner != owner_ || img.graph_only) continue;
         if (need_ids && img.ids.empty()) continue;
         auto pit = pools_.find(img.pool);
         const bool idle = pit != pools_.end() && pit->second.idle;
@@ -698,7 +770,13 @@ void Core::commit_locked(std::vector<Job>& jobs, uint64_t next, uint64_t complet
             Image& img = images_[j.image];
             img.ref = j.ref, img.owner = owner_, img.w = j.copy.w, img.h = j.copy.h;
             img.st = St::uploading;
+            img.graph_only = j.graph_only;
             alloc_ok = true;
+        }
+        if (j.deferred) {
+            if (j.image) retire_locked(j.image);
+            requeue_locked(j);
+            continue;
         }
         if (!j.image) {
             if (j.no_image) failed.push_back(&j);
@@ -762,12 +840,13 @@ void Core::commit_locked(std::vector<Job>& jobs, uint64_t next, uint64_t complet
     Job& first = *failed.front();
     Pool* p = nullptr;
     Key* k = nullptr;
-    if (again && v.w == first.copy.w && v.h == first.copy.h && key_live_locked(first, &p, &k)) {
+    if (again && !first.graph_only && v.w == first.copy.w && v.h == first.copy.h && key_live_locked(first, &p, &k)) {
         // same size: reused in place, uploaded in this render frame still
         set_state_locked(victim, v, St::uploading);
         Job j;
         j.image = victim, j.ref = v.ref;
         j.pool = first.pool, j.key = first.key, j.gen = first.gen;
+        j.graph_only = first.graph_only;
         queued_bytes_ += first.copy.px.size();
         j.copy = std::move(first.copy);
         again->push_back(std::move(j));
@@ -782,6 +861,7 @@ void Core::commit_locked(std::vector<Job>& jobs, uint64_t next, uint64_t complet
 void Core::pump(const Frame& f) {
     std::vector<Job> jobs;
     std::vector<ImageRef> releases;
+    bool touched_graph = false;
     uint64_t next = 0, completed = 0;
     uintptr_t owner = 0;
     {
@@ -802,7 +882,11 @@ void Core::pump(const Frame& f) {
 
         promote_locked(next);
         retire_done_locked(next, completed);
-        for (uint64_t id : release_) releases.push_back(images_.at(id).ref);
+        for (uint64_t id : release_) {
+            const auto& image = images_.at(id);
+            touched_graph |= image.graph_only;
+            releases.push_back(image.ref);
+        }
         for (uint64_t id : release_) images_.erase(id);
         release_.clear();
         // out of images: supplies are taken again once room may be there
@@ -855,7 +939,8 @@ void Core::pump(const Frame& f) {
                 if (spent && spent + bytes > budget) break;
                 if (k.uploading) continue;  // one copy per key in flight
                 Job j;
-                j.image = take_free_locked(k.copy.w, k.copy.h);
+                j.graph_only = p.graph_only;
+                if (!j.graph_only) j.image = take_free_locked(k.copy.w, k.copy.h);
                 if (!j.image && hold) continue;
                 if (j.image) j.ref = images_.at(j.image).ref;
                 j.pool = ph, j.key = key, j.gen = k.gen;
@@ -887,6 +972,11 @@ void Core::pump(const Frame& f) {
         bool alloc_failed = false;
         for (Job& j : jobs) {
             if (fault) break;
+            touched_graph |= j.graph_only;
+            if (j.graph_only && !e_.graph_room(owner, j.copy.px.size())) {
+                j.deferred = true;
+                continue;
+            }
             if (!j.image) {
                 if (alloc_failed) {
                     j.no_image = true;
@@ -902,6 +992,10 @@ void Core::pump(const Frame& f) {
                     continue;
                 }
                 j.allocated = true;
+                if (j.graph_only && !e_.graph_room(owner, j.copy.px.size())) {
+                    j.deferred = true;
+                    continue;
+                }
             }
             Mapped m;
             const Call c = e_.upload(owner, j.ref, &m);
@@ -910,7 +1004,8 @@ void Core::pump(const Frame& f) {
                 break;
             }
             const uint64_t row = uint64_t{j.copy.w} * 4;
-            if (c == Call::ok && m.data && m.pitch >= row && m.bytes >= m.pitch * (j.copy.h - 1) + row) {
+            if (c == Call::ok && m.data && m.pitch >= row && m.bytes >= row &&
+                j.copy.h - 1 <= (m.bytes - row) / m.pitch && uintptr_t(m.data) <= UINTPTR_MAX - m.bytes) {
                 for (uint32_t y = 0; y < j.copy.h; ++y) std::memcpy(m.data + y * m.pitch, j.copy.px.data() + y * row, row);
                 j.mapped = true;
             }
@@ -925,6 +1020,9 @@ void Core::pump(const Frame& f) {
         update_busy();
         jobs = std::move(again);
     }
+    // The player can return to the menu before another primary view. Release the
+    // graph lease after failed allocations too. Never detach hooks under mu_.
+    if (touched_graph) e_.pictures_pumped(owner, completed);
 }
 
 // ---- the UI thread, after the game's UI frame ----

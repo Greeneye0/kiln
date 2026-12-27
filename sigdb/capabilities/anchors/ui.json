@@ -578,6 +578,18 @@
     "native/services/ui/faces_depth.cpp#write_guarded": [
       "bool write_guarded(void"
     ],
+    "native/services/ui/frame_stages.cpp#load_layout": [
+      "bool load_layout(Layout"
+    ],
+    "native/services/ui/frame_stages.cpp#record": [
+      "void record(void* scope"
+    ],
+    "native/services/ui/frame_stages.cpp#view": [
+      "void* view(void* result"
+    ],
+    "native/services/ui/frame_stages.cpp#witness": [
+      "void witness(void* scope"
+    ],
     "native/services/ui/game.cpp#game_install": [
       "\"Kiln.Ui reports factory",
       "L.language = feat(\"ui",

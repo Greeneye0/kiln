@@ -80,6 +80,8 @@ inline bool upload_room_fits(bool have, uint64_t game_bytes, size_t room, char (
 // The game, as native_images.cpp calls it (each under its guard); the host test: a fake.
 struct Engine {
     virtual ~Engine() = default;
+    virtual bool graph_room(uintptr_t, uint64_t) { return false; }
+    virtual void pictures_pumped(uintptr_t, uint64_t) {}
     // any thread: the GPU frame clock (kiln.render gpu_frames); false when it cannot be read now
     virtual bool clock(uint64_t* next, uint64_t* completed) = 0;
     // the render thread (pump)
@@ -139,6 +141,11 @@ public:
     KilnResult picture_release(KilnOwner owner, KilnHandle pool);
     std::shared_ptr<const Pixels> picture_read(KilnOwner owner, KilnHandle pool);
     uint32_t picture_resolve(KilnOwner owner, KilnHandle pool, const void* widget);
+    // Render thread. Borrow a private picture only for an already verified game graph
+    // and frame. Does not visit a UI registry or share the overlay's descriptor.
+    ImageRef graph_picture(KilnOwner owner, KilnHandle pool, uintptr_t graph, uint64_t frame);
+    bool graph_pending() const;
+    void graph_close(uintptr_t graph);
     KilnResult supply(KilnHandle pool, uint64_t key, uint32_t width, uint32_t height, const uint8_t* rgba8, uint32_t stride,
                       uint32_t* status, uint32_t* why);
     KilnResult release(KilnHandle pool, uint64_t key);
@@ -183,6 +190,7 @@ private:
         uint64_t free_since = 0;   // next when it went on the free list
         uint32_t pins = 0;         // a resolve is registering or binding it outside the lock
         bool drop = false;         // retired to be given back (not kept on the free list)
+        bool graph_only = false;
         std::vector<std::pair<uintptr_t, uint32_t>> ids;  // (registry, UI id)
         uint64_t bytes() const { return uint64_t{w} * h * 4; }
     };
@@ -208,6 +216,7 @@ private:
         std::unordered_map<uint64_t, Key> keys;
         uint64_t uploaded = 0, evicted = 0;
         std::shared_ptr<const Pixels> picture;
+        bool graph_only = false;
         uint64_t latest = 0, pending = 0, front = 0;
     };
     struct Job {
@@ -217,6 +226,7 @@ private:
         uint64_t key = 0, gen = 0;
         Copy copy;
         bool allocated = false;    // ImageAllocate made ref in this pump
+        bool graph_only = false, deferred = false;
         bool no_image = false;     // ImageAllocate failed (or was not tried after a failure)
         bool mapped = false;       // Upload answered a mapping and the rows were copied
     };

@@ -41,6 +41,18 @@ using knimg::Call;
 // the bind plus one: a UI frame built ahead), an id is bound only while registered and its image lives, and an image's
 // ids are unregistered before it is released.
 struct Fake final : knimg::Engine {
+    unsigned drains{};
+    void pictures_pumped(uintptr_t graph, uint64_t done) override {
+        ++drains;
+        CHECK(graph == owner && done == completed);
+    }
+    unsigned room_checks{};
+    bool room = true;
+    bool graph_room(uintptr_t, uint64_t bytes) override {
+        ++room_checks;
+        CHECK(bytes == 4);
+        return room;
+    }
     std::recursive_mutex mu;
     uint64_t next = 10, completed = 8;
     bool clock_ok = true;
@@ -341,7 +353,57 @@ void test_immutable_keys() {
     CHECK(r.f.violations == 0);
 }
 
-// 3. the clock rule, driven by hand, with a UI frame built ahead of the render thread
+// A graph draw requires its own staging check, including the last free upload handle.
+void test_graph_picture() {
+    Rig r;
+    KilnHandle pool{};
+    const uint8_t red[]{255,0,0,255};
+    const uint8_t green[]{0,255,0,255};
+    CHECK(r.c.picture_create(11,1,1,red,sizeof red,&pool) == KILN_OK);
+    r.pump();
+    auto draw = [&] { return r.c.graph_picture(11,pool,r.f.owner,r.f.next); };
+    CHECK(!r.c.graph_picture(22,pool,r.f.owner,r.f.next).lo);
+    CHECK(!r.c.graph_picture(11,pool,r.f.owner+1,r.f.next).lo);
+    r.pump();
+    CHECK(r.f.allocs == 0 && !r.f.room_checks && !draw().lo);
+    r.f.room = false;
+    r.pump();
+    CHECK(r.f.room_checks == 1 && !r.f.allocs && !draw().lo);
+    r.f.room = true;
+    r.pump();
+    CHECK(!draw().lo);
+    ++r.f.next;
+    r.pump();
+    CHECK(draw().lo == r.f.owner && draw().hi == 1);
+    CHECK(r.c.picture_update(11,pool,green,sizeof green) == KILN_OK);
+    CHECK(!draw().lo);
+    r.pump();
+    ++r.f.next;
+    r.pump();
+    CHECK(draw().hi == 2 && r.f.pixel(2,0,0) == 0xff00ff00u);
+    r.c.owner_retiring(11);
+    CHECK(!draw().lo);
+    r.pump();
+    CHECK(!r.c.free_images() && !r.f.releases);
+    CHECK(r.f.drains == 3);  // deferred, uploaded, replacement
+    r.f.next += 2;
+    r.f.completed = r.f.next - 1;
+    r.pump();
+    CHECK(r.c.free_images() + r.f.releases == 2);
+    CHECK(r.f.drains == 4);
+    CHECK(!r.c.graph_pending());
+    CHECK(r.c.picture_create(12,1,1,red,sizeof red,&pool) == KILN_OK);
+    CHECK(!r.c.graph_picture(12,pool,r.f.owner,r.f.next).lo);
+    r.pump();
+    CHECK(r.c.graph_pending());
+    r.c.graph_close(r.f.owner+1);
+    CHECK(r.c.graph_pending() && r.f.releases == 2);
+    r.c.graph_close(r.f.owner);
+    r.c.graph_close(r.f.owner);
+    CHECK(!r.c.graph_pending() && r.f.releases == 3);
+    CHECK(!r.f.registers && !r.f.binds && !r.f.unregisters && !r.f.violations);
+}
+
 void test_clock_rule() {
     Rig r;
     const KilnHandle p = r.pool();
@@ -1071,6 +1133,7 @@ void test_upload_room() {
 }  // namespace
 
 int main() {
+    test_graph_picture();
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     test_state_machine();
     test_panel_picture();

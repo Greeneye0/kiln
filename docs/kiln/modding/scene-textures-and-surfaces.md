@@ -165,6 +165,112 @@ there is no estimate. The camera sees a darker wall at night, so the picture dar
 person walking in front can have the same effect. This estimate gives the whole picture one brightness.
 It adds no game material, shadows or highlights.
 
+## Draw your model before the HUD (since 1.0)
+
+Use `Render.DrawMesh` for triangles in the player's finished world picture. At
+`MeshStage.AfterScene` the model is unlit and visible through walls. Local positions
+are in metres. Use a row-vector model matrix and UV coordinates from zero at the
+top left to one at the bottom right. Kiln copies the vertices, indices and picture.
+Keep the handle and dispose it when done. A change of world ends the draw.
+
+```csharp
+using System.Numerics;
+
+static MeshVertex[] Flag() => [
+    new(Vector3.Zero, Vector2.Zero, Vector4.One),
+    new(Vector3.UnitX, Vector2.UnitX, Vector4.One),
+    new(-Vector3.UnitY, Vector2.UnitY, Vector4.One)];
+public SceneMesh FlagAt(Vector3 point, byte[] png) =>
+    Render.DrawMesh(Flag(), [0, 1, 2], Matrix4x4.CreateTranslation(point), png,
+        displayName: "Flag", stage: MeshStage.BeforeAA, depth: MeshDepth.Test);
+public bool Repaint(SceneMesh flag, Vector3 point) =>
+    flag.Update(Flag(), [0, 1, 2], Matrix4x4.CreateTranslation(point), [255, 128, 0, 255], 1, 1,
+        stage: MeshStage.BeforeAA, depth: MeshDepth.Test);
+```
+
+Call `FlagAt` twice and pass just the first handle to `Repaint`. Only its picture
+changes. A PNG has no width or height arguments. Raw pixels are tightly packed
+RGBA8 with sRGB colour and straight alpha, up to 4096 pixels on a side. Without a
+picture you get white multiplied by each vertex's linear tint. Kiln draws lower
+priorities first, then older models. An invalid update returns false and preserves
+the previous revision. After a valid update the new picture can take several frames
+to upload. Read `flag.Read().Detail` for a skipped draw. A drawn triangle may be
+outside the camera. The GPU test checked one triangle and two pictures. More
+triangles can take more upload space and defer a frame. Kiln warns above 131,072
+triangles, 16 models for one mod or 64 overall. Those are warning levels. A draw
+still needs room for every triangle in one upload chunk.
+
+Use `MeshStage.BeforeAA` with `MeshDepth.Test` to hide the flag behind walls.
+The other strict stages are `BeforeWater`, `BeforeEffects` and `BeforeGlow`.
+They need exposure from the preceding frame, so allow one frame to warm up.
+`Auto` takes the first compatible early stage, including BeforeAA. It never falls
+back to `AfterScene`, the default, which ignores walls and requires `MeshDepth.Off`.
+An update replaces all options. Use `flag.Move(matrix)` to change just the pose.
+
+`TestAndWrite` also writes the depth of opaque pixels for later effects.
+With a depth test, `motion: true` requests motion vectors for opaque pixels.
+Call `Move(matrix, cut: true)` on a teleport or camera cut. Missing history,
+a resize, a sharp camera change or a gap of 200 ms skips motion. Check
+`Read().Effective`, `EffectiveDepth`, `HalfDepth`, `Motion` and `Detail` separately.
+Half depth applies only before the second effects pass. Missing contributions
+leave the model's colour in place.
+
+This is local to each client. Either side can run an older Kiln. A dedicated server
+or a client without the mesh calls returns an inert handle and sends nothing.
+
+### Project light or animate a material
+
+Use a separate horizontal mesh just above the ground, with `MeshDepth.Test`,
+an early stage and motion off. Call `patch.ProjectLight(new Vector3(1, .3f, 0), .5f)`
+to brighten visible surfaces behind its triangles. The picture masks the light.
+The gain fades to zero over half a unit along the camera's view axis. A nearer
+wall blocks the projection. Sky receives nothing. This screen-space effect
+cannot cast shadows or light a surface off screen. For a point light in the
+world use a [VFX light block](vfx.md#lights-and-fog).
+
+For a custom material on the flag, pass elapsed seconds each tick. This moves
+the UVs left and right and mixes the picture with a changing colour.
+
+```csharp
+public string? AnimateFlag(SceneMesh flag, float seconds)
+{
+    float wave = System.MathF.Sin(seconds);
+    return flag.SetMaterial([MeshUvOp.Offset], [MeshRgbOp.Mix],
+        new System.Numerics.Vector4(.05f * wave, 0, 1, .25f + .2f * wave));
+}
+```
+
+Each program has four vertex slots for UV operations and four fragment slots
+for colour operations. Both read the same four finite parameters. Kiln keeps
+the program when only the values change. Use depth Off or Test and turn motion
+off. An operation that needs scene depth requires Test. These calls return null
+on acceptance and a reason on refusal. Check `Read().Detail` for a later driver
+rejection. The previous working program stays available. `Move` keeps the
+material. `ClearMaterial` and full model replacement restore the stock program.
+See the [stage interface](../services/scene-textures-and-surfaces.md#mesh-materials-since-10).
+
+## Watch for a drawing stage (native, since 1.0)
+
+For a native mod with the client's `KilnRenderApi`, keep a watch across frames.
+Pass zero in `handle` on the first call. See the [stage list](../services/scene-textures-and-surfaces.md#primary-frame-stages-native-since-10)
+for what each bit means. Pass `end = true` when done.
+
+```cpp
+bool hasGlow(const KilnRenderApi* api, KilnOwner owner, KilnHandle& handle, bool end) {
+    if (!api || api->header.size < offsetof(KilnRenderApi, stages_read) + sizeof(api->stages_read)
+        || !api->stages_watch || !api->stages_read) return false;
+    if (end) {
+        if (handle) api->stages_read(owner, handle, nullptr);
+        handle = 0;
+        return false;
+    }
+    if (!handle && api->stages_watch(owner, KILN_RENDER_BEFORE_GLOW, &handle) != KILN_OK) return false;
+    KilnRenderStages frame{};
+    frame.size = sizeof frame;
+    return api->stages_read(owner, handle, &frame) == KILN_OK && frame.available != 0;
+}
+```
+
 ## Good to know
 
 - **Never null.** `DrawSurface` always returns a `SurfaceDraw`. Where surfaces cannot work (a dedicated server, Kiln's
@@ -195,7 +301,6 @@ It adds no game material, shadows or highlights.
   keeps the picture it has. Ask again later, as `Place` does.
 - **Overrides.** An edit runs on the thread that draws or updates, never inside the game's frame. It must not draw,
   update or override surfaces itself. One that throws or returns a bad value is skipped for that surface and logged once.
-- **Not here yet.** A surface program of your own (surfaces always draw with Kiln's stock pass), a second camera
-  rendering another place into a texture, and a texture on one creature's or prop's material are held in this build (see
-  the service page's Held table). Use a world capture of what the player sees.
-- **No feedback.** A world capture is taken before any surface is drawn, so a billboard never shows itself.
+- **Scope.** Use `SceneMesh.SetMaterial` for your own triangles. Overlay surfaces still use Kiln's stock pass.
+  A second camera and a picture on a creature's or prop's shared game material remain in the service page's Held table.
+- **No overlay feedback.** A world capture precedes overlay surfaces. It may include models drawn in the game frame.

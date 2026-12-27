@@ -31,6 +31,7 @@
 #include "gpu_frames.h"
 #include "native_images.h"
 #include "native_images_core.h"
+#include "mesh_draw.h"
 #include "ui.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_client.h"
@@ -130,6 +131,15 @@ bool call_upload(uintptr_t owner, const knimg::ImageRef* ref, knimg::Mapped* out
 
 // The game, as the core calls it.
 struct GameEngine final : knimg::Engine {
+    void pictures_pumped(uintptr_t graph, uint64_t completed) override {
+        kui::mesh::pictures_pumped(graph, completed);
+    }
+    bool graph_room(uintptr_t owner, uint64_t bytes) override {
+        uintptr_t device{}, heap{};
+        return seh_ptr(owner + g_s.owner_device, &device) && device &&
+               seh_ptr(device + g_s.device_upload_heap, &heap) && heap &&
+               kui::mesh::room_for_picture(owner, heap, bytes);
+    }
     bool clock(uint64_t* next, uint64_t* completed) override {
         KilnRenderGpuFrames f{};
         f.size = sizeof f;
@@ -366,8 +376,18 @@ KilnHandle KILN_CALL picture_overlay(KilnOwner owner, KilnHandle pool) {
 uint32_t picture_resolve(KilnOwner owner, KilnHandle pool, const void* widget) {
     return g_core.picture_resolve(owner, pool, widget);
 }
+bool graph_picture(KilnOwner owner, KilnHandle pool, uintptr_t graph, uint64_t frame, uint64_t& id) {
+    id = 0;
+    if (!g_on.load(std::memory_order_acquire)) return false;
+    const auto ref = g_core.graph_picture(owner, pool, graph, frame);
+    if (!ref.lo || ref.lo != graph) return false;
+    id = ref.hi;
+    return true;
+}
 
 bool busy() { return g_on.load(std::memory_order_relaxed) && g_core.busy(); }
+bool graph_pending() { return g_core.graph_pending(); }
+void graph_close(uintptr_t graph) { g_core.graph_close(graph); }
 
 void frame(uintptr_t app) {
     if (!busy()) return;

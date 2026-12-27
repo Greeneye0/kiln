@@ -41,6 +41,7 @@
 #include "model_colors.h"
 #include "overlay.h"
 #include "gpu_frames.h"
+#include "frame_stages.h"
 #include "native_images.h"
 #include "native_pass.h"
 #include "sessions.h"
@@ -1097,6 +1098,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     }
     gate_attach(api, owner);  // the Gate's client-owned kind localRender (gate_kind.cpp), before the game's UI goes in
     const bool owner_cleanup = owner_retire_attach(api, owner);
+    stages::ready(owner_cleanup);
     kiln::gate::functions::bind_from(api);  // kiln.gate.functions v1 typed C++ bindings (game_functions/ui.g.h)
     // the game's own UI (screens, menu entries, crafting): independent of the overlay's Vulkan hooks
     const bool game = game_install();
@@ -1124,6 +1126,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     // (chat_input_probe.cpp); the rich chat lines' crash guard knows the game did not end in their drawing (chat_rich.cpp)
     if (info->size >= offsetof(KilnPluginInfo, on_unload) + sizeof(info->on_unload))
         info->on_unload = [](void*) {
+            stages::shutdown();
             art_exit();
             preview_unload();
             game_unload();

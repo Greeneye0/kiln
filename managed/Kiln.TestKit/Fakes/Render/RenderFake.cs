@@ -27,6 +27,8 @@ internal sealed class RenderFakeState
 
     public readonly object Lock = new();
     public readonly List<Req> All = [];
+    public readonly Dictionary<ulong, (ulong Owner, ulong Revision, ulong Submitted,
+        uint Stage, uint Depth, uint Motion, int Priority)> Meshes = [];
     public readonly HashSet<uint> GameHighlights = [];
     public readonly HashSet<uint> NoModel = [];
     public uint Setting;  // 0 game-first, 1 mods-first, 2 off
@@ -54,9 +56,9 @@ internal sealed unsafe class RenderFake : IKitFake
         if (_table == null)
         {
             // the whole 1.0 table; what the kit does not answer stays null, and Kiln.Ui and Kiln.Visuals say so
-            var v2 = (RenderNative.TableV2*)NativeMemory.AllocZeroed((nuint)sizeof(RenderNative.TableUploads));
+            var v2 = (RenderNative.TableV2*)NativeMemory.AllocZeroed((nuint)sizeof(RenderNative.TableMaterials));
             var t = &v2->Base;
-            t->Header = new ServiceHeader { Size = (uint)sizeof(RenderNative.TableUploads), Version = 6 };  // v6: render textures
+            t->Header = new ServiceHeader { Size = (uint)sizeof(RenderNative.TableMaterials), Version = 6 };  // other v7-v9 features remain absent
             t->GetStatus = &Status;
             t->AcquireFrames = &AcquireFrames;
             t->Release = &Release;
@@ -76,6 +78,9 @@ internal sealed unsafe class RenderFake : IKitFake
             v2->ClearOutlines = &ClearOutlines;
             v2->GetOutlineStatus = &OutlineStatus;
             RenderTextureFake.Fill((RenderNative.TableUploads*)v2);
+            ((RenderNative.TableMeshes*)v2)->MeshDraw = &DrawMesh;
+            ((RenderNative.TableMeshes*)v2)->MeshRead = &ReadMesh;
+            ((RenderNative.TableMaterials*)v2)->MeshMaterial = &Material;
             _table = v2;  // process lifetime
         }
         KitBackend.Instance.RegisterTable(Service, (nint)_table);
@@ -101,8 +106,11 @@ internal sealed unsafe class RenderFake : IKitFake
     {
         var st = KitFakes.State<RenderFakeState>(harness);
         lock (st.Lock)
+        {
+            st.Meshes.Clear();
             foreach (var r in st.All)
                 if (r.State != Ended) EndReq(r, World);
+        }
         harness.RenderTextures.EndWorld();
     }
 
@@ -118,6 +126,91 @@ internal sealed unsafe class RenderFake : IKitFake
             "Offline: the game's highlight itself, RenderFrameEvent's drawing (the draw functions do nothing; Render.Available " +
             "is false without kiln.ui) and the camera (render.camera)."));
         rows.Add(RenderTextureFake.Coverage);
+        rows.Add(new CoverageRow("Scene meshes", CoverageKind.RecordingFake, [Service],
+            "Render.DrawMesh records the owner and revision. The next step marks that revision drawn. No camera, pixels or GPU."));
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int DrawMesh(ulong owner, ulong id, RenderNative.Mesh* d, ulong* result)
+    {
+        try
+        {
+            if (State is not { } st || owner == 0 || d == null || result == null || d->Size < sizeof(RenderNative.Mesh))
+                return FakeTables.InvalidArgument;
+            if (d->Png != 0) DataImage.DecodePng(new ReadOnlySpan<byte>(d->Picture, checked((int)d->Bytes)));
+            lock (st.Lock)
+            {
+                ulong revision = 1;
+                var stage = d->Stage;
+                var depth = d->Depth;
+                var motion = d->Motion;
+                var priority = d->Priority;
+                if (id == 0) id = st.NextHandle++;
+                else
+                {
+                    if (!st.Meshes.TryGetValue(id, out var old) || old.Owner != owner) return FakeTables.NotFound;
+                    revision = old.Revision + 1;
+                    if (d->Move != 0)
+                        (stage, depth, motion, priority) = (old.Stage, old.Depth, old.Motion, old.Priority);
+                }
+                st.Meshes[id] = (owner, revision, st.Steps, stage, depth, motion, priority);
+                *result = id;
+                return FakeTables.Ok;
+            }
+        }
+        catch { return FakeTables.InvalidArgument; }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Material(ulong owner, ulong id, RenderNative.Material* m)
+    {
+        try
+        {
+            if (State is not { } st || m == null || m->Size < sizeof(RenderNative.Material))
+                return FakeTables.InvalidArgument;
+            lock (st.Lock)
+            {
+                if (!st.Meshes.TryGetValue(id, out var model) || model.Owner != owner) return FakeTables.NotFound;
+                if (m->Kind != 0 && (model.Motion != 0 || model.Depth == 2 || (m->Kind == 1 && model.Depth == 0)))
+                    return FakeTables.InvalidArgument;
+                for (int i = 0; i < 4; ++i)
+                    if (m->Fragment[i] == (uint)MeshRgbOp.DepthFade && model.Depth == 0) return FakeTables.InvalidArgument;
+                model.Revision++;
+                model.Submitted = st.Steps;
+                st.Meshes[id] = model;
+                return FakeTables.Ok;
+            }
+        }
+        catch { return FakeTables.InvalidArgument; }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ReadMesh(ulong owner, ulong id, RenderNative.MeshResult* result)
+    {
+        try
+        {
+            if (State is not { } st) return FakeTables.NotFound;
+            lock (st.Lock)
+            {
+                if (!st.Meshes.TryGetValue(id, out var model) || model.Owner != owner) return FakeTables.NotFound;
+                if (result == null) { st.Meshes.Remove(id); return FakeTables.Ok; }
+                if (result->Size < sizeof(RenderNative.MeshResult)) return FakeTables.InvalidArgument;
+                result->Requested = model.Stage;
+                result->Depth = model.Depth;
+                result->MotionRequested = model.Motion;
+                result->Priority = model.Priority;
+                result->Generation = model.Revision;
+                if (st.Steps > model.Submitted)
+                {
+                    result->Effective = model.Stage == 0 ? (uint)MeshStage.BeforeWater : model.Stage;
+                    result->EffectiveDepth = model.Depth;
+                    result->Frame = st.Steps;
+                    result->Drawn = 1;
+                }
+                return FakeTables.Ok;
+            }
+        }
+        catch { return FakeTables.NotFound; }
     }
 
     internal static RenderFakeState? State =>

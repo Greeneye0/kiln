@@ -31,6 +31,8 @@
 #include "render_texture.h"
 #include "faces.h"
 #include "gpu_frames.h"
+#include "frame_stages.h"
+#include "mesh_draw.h"
 #include "scene_surface.h"
 #include "mesh_glow.h"
 #include "model_colors.h"
@@ -223,6 +225,9 @@ void on_frame_ready(const kiln::gate::functions::camera::visualFrameReady::tap_f
 
 void KILN_CALL on_camera_world(const KilnWorldEvent* e, void*) {
     if (!e || e->kind != KILN_WORLD_CLIENT) return;
+    // Models and watches end with the world they were made in, never at a start: a mod told of the new world before
+    // this handler has already made its own for it.
+    if (e->event != KILN_WORLD_STARTED) stages::invalidate(KILN_RENDER_STAGES_NO_FRAME);
     if (e->event == KILN_WORLD_STARTED) {
         g_visual_faulted.store(false, std::memory_order_release);
         g_client_world.store(static_cast<uint64_t>(e->world), std::memory_order_release);
@@ -566,13 +571,15 @@ const KilnRenderApi kTable = {
     // 1.0, appended without a version bump: a mod's own picture on a texture (render_texture.cpp, #440)
     &kui::rtex::set_pixels, &kui::rtex::set_png, &kui::rtex::reads,
     &kui::scene::probe, &kui::scene::probe_read,
+    &kui::stages::watch, &kui::stages::read,
+    &kui::mesh::submit, &kui::mesh::read, &kui::mesh::material,
 };
 // kiln-game-value: not a game value: the size of Kiln's own kiln.render C ABI table (kiln_render.h)
-static_assert(sizeof(kTable) == 496 && offsetof(KilnRenderApi, gpu_frames) == 304 && offsetof(KilnRenderApi, surface_create) == 312 &&
+static_assert(sizeof(kTable) == 536 && offsetof(KilnRenderApi, gpu_frames) == 304 && offsetof(KilnRenderApi, surface_create) == 312 &&
               offsetof(KilnRenderApi, glow_set) == 352 && offsetof(KilnRenderApi, overlay_image_create) == 384 &&
               offsetof(KilnRenderApi, model_colors_set) == 424 && offsetof(KilnRenderApi, texture_set_pixels) == 456,
               "kiln.render v9 with scene surfaces (33.3), mesh glow (33.10), overlays (1.0), model colours (33.28) and the "
-              "pixel upload and surface probes (1.0): 496 bytes");
+              "pixel upload, surface probes, frame watches, meshes and materials (1.0): 536 bytes");
 
 bool cst(const char* n, int64_t* out) { return g_api->constant(KilnStr{n, std::strlen(n)}, out) == KILN_OK; }
 bool feat(const char* n) { return g_api->feature(KilnStr{n, std::strlen(n)}); }
@@ -736,6 +743,7 @@ KilnResult styled_text(ImDrawList* d, uint32_t id, float x, float y, const char*
 const void* render_table() { return &kTable; }
 
 void render_owner_retired(KilnOwner owner) {
+    stages::retire(owner);
     {
         std::lock_guard lk(g_mu);
         if (std::erase_if(g_holders, [&](const Holder& x) { return owner && x.owner == owner; }))

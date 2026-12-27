@@ -1,6 +1,6 @@
 # Scene textures and surfaces: world captures and depth-tested surfaces (since 0.2.0-dev.33.3)
 
-Client only. Two additions to [render textures](render-textures.md):
+Client only. These features complement [render textures](render-textures.md).
 
 - **World capture.** `RenderTexture.CaptureWorld` / `CaptureWorldEvery` fill a render texture with the picture of the
   world *before* the game's HUD and before Kiln's overlay: no hotbar, no compass, no mod windows. The presented capture
@@ -8,6 +8,12 @@ Client only. Two additions to [render textures](render-textures.md):
 - **Scene surfaces.** `Render.DrawSurface` draws a render texture on a rectangle in the world that is tested against the
   game's scene depth, so terrain, walls and characters in front of it cover it. `Render.OverrideSurface` lets any mod
   edit the typed pass (tint, depth mode, texture coordinates, order) of every surface before Kiln hands it to the overlay.
+
+- **Owned models (since 1.0).** [Render.DrawMesh](../modding/scene-textures-and-surfaces.md) places indexed
+  triangles in the game frame. Each instance owns its own RGBA8 or PNG picture. Replacing it with
+  `SceneMesh.Update` leaves other instances and game materials alone. Choose an
+  early stage for wall occlusion or opaque depth and motion. A separate
+  [material](#mesh-materials-since-10) can animate UVs and colour or project light.
 
 Two more asks of the same request (REQUESTS.md line 326) are **held** in this build: an independent second viewpoint
 rendered into a texture (`render.scene_view`) and a texture bound to one game model instance's material slot
@@ -30,11 +36,40 @@ rendered into a texture (`render.scene_view`) and a texture bound to one game mo
 | `render.surface_pass` | client | Kiln's overlay draws with Vulkan on the game's device | pending until then; unavailable (dedicated server, overlay off) with the reason |
 | `render.surface_depth` | client | `render.surface_pass` and the scene depth world faces read (`ui.world_faces.depth`) | Tested surfaces are not drawn (`NoDepth`); TestedOrPlain ones draw untested |
 
-`render.surface_shader`, `render.scene_view` and `render.model_texture` have **no** row and **no** public API: nothing
-reports them, and no type or member names them until they qualify (see Held).
+The overlay shader slot, second camera and vanilla material override remain
+[held](#held). For user geometry, `SceneMesh.SetMaterial` supplies a pair of
+cooked stages through the render table. Its status is local to the model.
 
 Hosted worlds work like any client: a host's game client draws its own surfaces and captures its own frame. Nothing here
 runs on a server, touches the server world, replicates, or changes what the server streams or makes relevant.
+
+## Primary frame stages (native, since 1.0)
+
+On a client, `stages_watch` requests a mask of places in the player's own world view.
+Only the requested links are shared. The last release removes them. Registration
+works in the middle of a world because each view is compared with the current
+client's scene, world, view state and device. A cached read takes no game sample.
+The picture can still be missing while the world loads.
+
+| Mask in `kiln_render.h` | What was observed |
+|---|---|
+| `KILN_RENDER_BEFORE_WATER` | The last pass before water shading |
+| `KILN_RENDER_BEFORE_EFFECTS` | At least one of three effect calls for this view |
+| `KILN_RENDER_BEFORE_GLOW` | The glow preparation call with this view's post object and colour |
+| `KILN_RENDER_BEFORE_AA` | The scene colour at the entrance to the anti-aliasing recorder |
+| `KILN_RENDER_AFTER_SCENE` | The recorder returned through the game link and the scene's output selector picked a valid colour handle |
+
+The native v9 table appends `stages_watch` and `stages_read` at 496 and 504.
+Test the length and both pointers. Use the same owner for every call. The frame
+number is the GPU clock's `next` during recording. A nonzero number means the view
+reported a draw. It says nothing about GPU completion. Compare `requested` with
+`supported` for missing build support and `available` for skipped stages.
+`reason` and `detail` describe the first gap. When upscaling is off, the final
+colour is the scene input. A replacement that bypasses the recorder has no
+verified final colour. The watch ends on release or owner retirement. A new
+world invalidates the sample and leaves the watch waiting for the next view.
+No command is added by a watch. Checks so far use archived clients and host
+frames. A 33.x server needs no update. A 33.x client lacks this table extension.
 
 ## World capture
 
@@ -196,7 +231,7 @@ non-null pointers; the version stays 9.
 
 | Capability | Ask | Why held | What qualifying needs |
 |---|---|---|---|
-| `render.surface_shader` | a mod's own surface program instead of the stock pass (no public API yet) | no validated binder: the program's inputs, uniforms and draw ABI are not proved against the stock pass's pipeline | a binder that accepts a cooked program of the owning mod only, checks its declared inputs against Kiln's set layout and push block, and builds its pipeline per output format |
+| `render.surface_shader` | replace the overlay SceneSurface program | the overlay has a different set layout and push block from the game-frame mesh pass | a validated overlay program and pipeline per output format |
 | `render.scene_view` | render another viewpoint into a texture without moving the player camera | independent secondary submission of the game's scene is not proved: the one known implementation (a native mod) hooks about 45 renderer functions (view create and destroy, world bind, projection, culling, allocators, water, glow, instance mirroring) and none of them is pinned in Kiln | pinned scene builder, recorder and release sites with client frame provenance; its own transient state, depth, history and target; a recursion guard; the player camera and all renderer state restored; proof by recording |
 | `render.model_texture` | bind a render texture to a material slot of one model instance | a render instance carries no material or texture of its own (group, transparency, dissolve, mask and view mask only); textures come from the model's material table, so an override would mutate shared material data | a per-instance material redirect with generation-pinned images, restoration on LOD, streaming and teardown, and no shared material mutation |
 
@@ -208,3 +243,84 @@ non-null pointers; the version stays 9.
 - `Crosshair.TryGet` on world pillars, props and displaced stone walls in a running client.
 - Whether a world capture publishes one present after the copy (the copy recorded on the present thread) or two.
 - A world capture with the HUD visible on screen showing no HUD pixels.
+
+## Retained meshes in scene colour (since 1.0)
+
+The [mesh example](../modding/scene-textures-and-surfaces.md#draw-your-model-before-the-hud-since-10)
+uses the v9 tail at 512 and 520. Check the size through `mesh_read` and both
+function pointers. Pass zero to `mesh_draw` for a new handle or the owning
+handle for a full replacement. Read with that owner and a sized
+`KilnRenderMeshState`. A null result pointer ends the draw. The native vertex
+has three position, two UV and four tint floats. Indices are unsigned 32-bit
+triangle lists. The caller retains its input buffers.
+
+Kiln borrows a graph image each frame. The CPU projects indexed vertices through
+the current view, removes symmetric temporal jitter for completed colour and
+checks the mapped range before copying. The pass loads single-sample RGBA16F and
+blends premultiplied source over it. It never writes history. The recorder leaves
+the game at least 128 handles and 8 MiB beyond another 64 KiB upload. A pressure
+failure skips that frame. A graph close releases the last private references
+through the game's deferred GPU queue. The overlay and the native UI registry
+have no part in this draw.
+
+Set `stage` to one stage bit, or zero for Auto. Depth is off (0), tested (1),
+or tested with an opaque write (2). Motion needs a depth test. A move-only
+request updates the pose and keeps the same image. Compare requested and
+effective stage and depth, half depth, motion and the reason on each read.
+Auto takes the first compatible early stage, ending with AA. Choose
+completed colour explicitly and turn depth off for that stage. A colour draw consumes
+the frame even if a later contribution fails.
+
+Before AA the scene still uses its jittered projection and pre-exposure.
+Only a matched primary view, viewport and single-sample image qualify.
+Reverse-Z rejects fragments below the sampled value. Opaque writes use a
+separate depth attachment pass with greater-or-equal testing. Half depth
+needs the original water call to return and a matching second effects call.
+Motion uses previous minus current UV. A cut, resize, new model, missing
+consecutive pose or a gap of at least 200 ms leaves motion untouched.
+
+A Vulkan test exercised the stock shaders, wall test, motion, depth writes,
+ground light and cooked programs on a private image.
+The game, visible HUD ordering and upscaler combinations still need observation.
+
+## Mesh materials (since 1.0)
+
+Check the v9 table size through `mesh_material` at 528 and its pointer. Pass the
+mesh owner, handle and a sized `KilnRenderMaterial`. Kind 0 restores stock,
+1 projects light and 2 cooks a vertex and a fragment program. A program is
+private to this handle. Repeating the same code changes parameters without
+invalidating the pipeline. Check `detail` immediately and `mesh_read` later.
+For an [example](../modding/scene-textures-and-surfaces.md#project-light-or-animate-a-material)
+see the flag animation.
+
+The local-to-world, view and projection matrices produce clip XYZW before the
+vertex stage. Locations 0 through 4 contain clip, UV, linear RGBA tint, XYZW
+parameters and frame data (exposure, projection elements 10 and 14, reserved).
+The vertex stage preserves clip and emits UV and tint plus flat parameters and
+frame data. Set 0 has sampled RGBA8 at binding 0 and matching scene depth at
+binding 1 only for Test. Both use bounded texel reads. The fragment stage
+receives filtered linear colour multiplied by tint. Its only output is
+premultiplied RGBA16F over scene colour. It cannot change coverage, read
+another image, write storage or emit depth or motion.
+
+Each array has four slots in order. Zero is a no-op. The native numbers match
+the managed enums.
+
+| Vertex | UV operation | Fragment | RGB operation |
+|---|---|---|---|
+| 1 | Add XY | 16 | Multiply by XYZ |
+| 2 | Scale by ZW | 17 | Add XYZ |
+| 3 | Exchange U and V | 18 | Invert |
+| 4 | Flip U | 19 | Linear luminance |
+| 5 | Flip V | 20 | Mix toward XYZ by W |
+| 6 | Replace with (1 − V, U) | 21 | Cycle to GBR |
+| | | 22 | Fade by view depth gap times W, Test only |
+| | | 23 | Divide by exposure |
+
+UV clamps to the picture after interpolation. Mix and fade weights saturate
+at zero and one. Exposure multiplies final RGB, with one after AA. Ground
+light uses empty stages, RGB gain and positive W reach in view Z. It multiplies
+the existing scene by one plus the masked, attenuated gain and keeps alpha.
+It requires early Test. This effect has no game shadow or material inputs.
+Both custom modes require motion and depth writes off because the stock
+opaque passes would sample the original UVs.

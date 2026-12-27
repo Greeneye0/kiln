@@ -1,5 +1,7 @@
 # Credits
 
+The frame stage order, image selection, draw packets and upload sizing in Kiln 1.0 follow [Town Portals 2.0.14](https://github.com/Greeneye0/town-portals-enshrouded) by GreeneyeDS ([MIT](licenses/TownPortals-LICENSE.txt)) and [The Worst Map Mod 1.4.7](https://github.com/Greeneye0/worst-map-mod-enshrouded) by Greeneye0 ([MIT](licenses/WorstMap-LICENSE.txt)).
+
 Kiln builds on the work of the Enshrouded modding community.
 
 | Project | Author / licence | Used for |

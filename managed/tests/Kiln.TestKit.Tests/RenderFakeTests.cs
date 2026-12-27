@@ -17,11 +17,11 @@ public sealed unsafe class RenderFakeTests
     [Fact]
     public void TheTableIsTheHeaders()
     {
-        // kiln_render.h as of 1.0: the kit answers v1's thirteen functions, the outlines and the render textures (v6 and the
-        // three for a mod's own picture); the rest of the table is null
+        // The kit reports v6 plus pictures, retained scene meshes and the material tail from kiln_render.h.
+        // The other appended functions remain null.
         var t = (uint*)KitBackend.Instance.Service("kiln.render", 1);  // KilnServiceHeader { size, version }
         Assert.True(t != null);
-        Assert.Equal((480u, 6u), (t[0], t[1]));
+        Assert.Equal((536u, 6u), (t[0], t[1]));
     }
 
     [Fact]
