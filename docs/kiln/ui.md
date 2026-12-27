@@ -2783,7 +2783,7 @@ being made is a tool's (the game can only ask once its `vkCreateDevice` returned
 afterwards; Kiln does not draw on a tool's queue, whatever its family. Until 0.2.0-dev.29.18 Kiln did not know such a
 queue and drew for the game's first queue family: its submit (and ImGui's texture upload before it) went to a queue of
 another family. In the player's report it failed with `VK_ERROR_UNKNOWN` and the game died right after (inbox 80; the
-most likely cause, not yet confirmed on his PC). Now kiln.log says how many queues a tool handed out when the device is
+most likely cause, not yet confirmed on that PC). Now kiln.log says how many queues a tool handed out when the device is
 made, Kiln draws nothing on them, and says so (since 0.2.0-dev.33.4 with the tool's name and what to do, and not offering
 the "draw it anyway" switch, which cannot draw there; [OptiScaler and frame generation](#optiscaler-and-frame-generation)):
 the Mods entry reads "Mods: the overlay's drawing is off: OptiScaler's frame generation is on (turn it off in OptiScaler.ini
