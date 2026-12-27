@@ -51,7 +51,8 @@ launcher downloads, checks and installs it into a profile. Formats: [contracts.m
    switched off after errors the banner says to restart the game), or a welcome that still lists missing mods from a
    server that advertises a modpack. Not when the user dismissed it (`modpack_dismiss`, kept in
    `<data>/modpacks/dismissed.json` per game and server): a dismissed modpack isn't offered again, a dismissed refusal
-   without a modpack stays away until the next refusal.
+   without a modpack stays away until the next refusal. Dismissing restart advice leaves the server's pack available
+   for a later version mismatch or missing mod.
 2. **The consent modal** (`ModpackOffer`, opened from Play's refusal banner): server name and id, the refusal reason,
    the modpack's name, version, URL, size and sha256, what is missing (`modpack_inspect`, which downloads nothing),
    whether it holds native code, a "this runs code on your PC" warning, and a checkbox the user must tick. http URLs are

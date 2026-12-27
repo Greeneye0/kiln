@@ -36,14 +36,19 @@ internal static partial class NetRefusal
     /// carries running ones only. <c>Off</c>: it is here in the server's version, off since the fault policy switched it off
     /// in this process (a restart brings it back). Off in another version: <c>ClientHas</c> says which. A mod the player
     /// switched off, or one that failed to load, stays one to get, as before.</summary>
-    internal static List<(string Id, string Version, string? ClientHas, bool Off)> NamedHere(IReadOnlyList<string> details)
+    internal readonly record struct LocalMod(string Id, string Version, string? ClientHas, bool Off, bool DisabledHere);
+
+    internal static List<LocalMod> NamedHere(IReadOnlyList<string> details, IReadOnlyList<ModEntry> snapshot)
     {
-        var list = new List<(string, string, string?, bool)>();
+        var list = new List<LocalMod>();
         foreach (var (id, version, clientHas) in NamedMods(details))
         {
-            var here = clientHas is null && Mods.Get(id) is { OffAfterErrors: true } m ? Wire.WireField(m.Version) : null;
+            // A disabled record can outlive its files or a change to the player's .disabled switch.
+            var here = clientHas is null && snapshot.FirstOrDefault(m => m.Id == id) is
+                { Side: ModSide.Both, State: ModState.Disabled } m && NetAdvertise.Counts(m.State, m.Error, m.Directory) &&
+                (Directory.Exists(m.Directory) || File.Exists(m.Directory)) ? Wire.WireField(m.Version) : null;
             var off = here is not null && (version.Length == 0 || version == here);
-            list.Add((id, version, off ? null : clientHas ?? here, off));
+            list.Add(new(id, version, off ? null : clientHas ?? here, off, here is not null));
         }
         return list;
     }
@@ -53,22 +58,22 @@ internal static partial class NetRefusal
     /// client lacks; a required mod the server didn't name (say one whose <c>clients</c> only defaults from
     /// <c>side</c>) is not why it was refused. A REJECT without details (a client refused before its handshake was
     /// read, or one that didn't decode) names nothing: then every required id this client lacks. Without the mods that are
-    /// here but off after errors (<see cref="SwitchedOff"/>): the launcher has nothing to add for those.</summary>
-    public static IReadOnlyList<string> Missing(IReadOnlyList<string> details, IReadOnlyList<string> lacking) =>
-        details.Count == 0 ? lacking : NamedHere(details).Where(m => !m.Off).Select(m => m.Id).ToList();
-
-    /// <summary>last-server.json's <c>switchedOff</c>: the mods the server refused this client for that are on this PC in
-    /// its version, off after errors since the game started.</summary>
-    public static IReadOnlyList<string> SwitchedOff(IReadOnlyList<string> details) =>
-        NamedHere(details).Where(m => m.Off).Select(m => m.Id).ToList();
+    /// here but off after errors (<c>switchedOff</c>): the launcher has nothing to add for those.</summary>
+    public static IReadOnlyList<string> Missing(IReadOnlyList<string> details, IReadOnlyList<string> lacking,
+        List<LocalMod>? named = null) =>
+        details.Count == 0 ? lacking : (named ?? NamedHere(details, Mods.All)).Where(m => !m.Off).Select(m => m.Id).ToList();
 
     /// <summary>The notice Kiln.Ui shows (a few short lines): who refused, the mods it named (else its reason), and
     /// where to get them; for those that are only off after errors, that a restart brings them back.</summary>
     public static string Notice(string? serverName, string reason, IReadOnlyList<string> details, bool modpack)
     {
+        var header = string.IsNullOrWhiteSpace(serverName) ? KilnText.T("refusal.server") : KilnText.T("refusal.named", ("server", Clip(serverName.Trim(), 64)));
+        return header + "\n" + Body(reason, NamedHere(details, Mods.All), modpack);
+    }
+
+    internal static string Body(string? reason, List<LocalMod> named, bool modpack)
+    {
         var sb = new StringBuilder();
-        sb.Append(string.IsNullOrWhiteSpace(serverName) ? KilnText.T("refusal.server") : KilnText.T("refusal.named", ("server", Clip(serverName.Trim(), 64))));
-        var named = NamedHere(details);
         var mods = named.Where(m => !m.Off).ToList();
         var off = named.Where(m => m.Off).ToList();
         if (mods.Count > 0)
@@ -93,9 +98,9 @@ internal static partial class NetRefusal
             foreach (var line in Wrap(fallback ? KilnText.T("refusal.no_reason") : trimmed, 80)) sb.Append('\n').Append(line);
             if (emptyModList && modpack) sb.Append('\n').Append(KilnText.T("refusal.modpack"));
         }
-        return sb.ToString();
+        return sb.ToString().TrimStart('\n');
 
-        void List(List<(string Id, string Version, string? ClientHas, bool Off)> list)
+        void List(List<LocalMod> list)
         {
             var shown = list.Take(8).Select(m =>
                 m.ClientHas is { } has ? KilnText.T("refusal.you_have", ("mod", m.Id), ("version", m.Version), ("have", has))

@@ -890,9 +890,10 @@ switchedOff[], and the previous entries as history (newest first, at most 20). W
   is what the server refused for. Under the default policy that's only mods that state `clients: "mod"`; required[]
   can hold more (a `side: both` mod whose `clients` only defaults to `"mod"` is in the modpack, but no reason to refuse).
   A REJECT without details falls back to the rule below.
-- `switchedOff[]` on a refusal (since 0.2.0-dev.33.41): those of them that are installed here in the server's version, but
-  off after errors in this run of the game. They are not in `missing[]`: there is nothing to get, a restart of the game
-  brings them back. The launcher's Play page says so.
+- Since 0.2.0-dev.33.41, `switchedOff[]` lists the shared mods the server named that the fault policy disabled in this
+  game and whose version matches (or the server gave no version). A different version stays in `missing[]`.
+  For a disabled mod the file's `reason` gives the local advice or the version difference. If only a restart is needed,
+  `missing[]` is empty and `modpack` is null so even older launchers skip the offer. The wire REJECT stays unchanged.
 - `missing[]` otherwise: required ids this client lacks, has switched off or has with another hash, from its loaded
   mods, `state/native.json` and the other engines' mods in its game folder (the folders and ids the server reads its own
   from: ShroudForge, Flame, Green Eye, SET ...). Each kind is compared by the hash the server advertises: a Kiln mod by

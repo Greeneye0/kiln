@@ -514,6 +514,62 @@ public sealed class HostDisabledModTests : IDisposable
     }
 
     [Fact]
+    public void A_client_only_mod_cannot_satisfy_a_required_shared_mod_after_restart()
+    {
+        WriteMod(side: "client");
+        using var mods = StartManager();
+        SwitchOff(mods);
+        var reject = RefusedFor($"{ModId} {ModVersion} (missing)");
+        Assert.Equal([ModId], NetRefusal.Missing(reject.Details, []));
+        Assert.DoesNotContain("kiln.log", NetRefusal.Notice(null, reject.Reason, reject.Details, false));
+    }
+
+    [Fact]
+    public void A_single_snapshot_supplies_both_lists_and_the_reason_an_older_launcher_displays()
+    {
+        var mod = new ModEntry(ModId, "Sample", ModVersion, _root, ModSide.Both, ModState.Disabled, null, [], 0, null);
+        var backend = new SwitchingModsBackend([mod], []);
+        ModsBackend.Current = backend;
+        var pack = new NetModpack("https://example.org/mods.zip", new string('c', 64));
+        var advert = new NetServerAdvert("srv-test", "Ember Isles", "0.2.0-dev.33.39", pack, [], 0, false, false);
+        var reject = RefusedFor($"{ModId} {ModVersion} (missing)");
+        var entry = LastServer.Answer("rejected", reject.Reason, advert, null, reject.Details, false, [], _root, DateTime.UtcNow);
+        Assert.Empty(Names(entry, "missing"));
+        Assert.Equal([ModId], Names(entry, "switchedOff"));
+        Assert.Contains("kiln.log", entry["reason"]!.GetValue<string>());
+        Assert.DoesNotContain("missing", entry["reason"]!.GetValue<string>());
+        Assert.Null(entry["modpack"]);  // before switchedOff, its presence alone offered Get modpack
+        Assert.Equal(1, backend.Reads);
+    }
+
+    [Fact]
+    public void A_different_version_is_actionable_in_an_older_launcher_too()
+    {
+        WriteMod();
+        using var mods = StartManager();
+        SwitchOff(mods);
+        var advert = new NetServerAdvert("srv-test", "Ember Isles", null, null, [], 0, false, false);
+        var reject = RefusedFor($"{ModId} 2.0.0 (missing)");
+        var entry = LastServer.Answer("rejected", reject.Reason, advert, null, reject.Details, false, [], _root, DateTime.UtcNow);
+        Assert.Equal([ModId], Names(entry, "missing"));
+        Assert.Empty(Names(entry, "switchedOff"));
+        Assert.Contains($"{ModId} 2.0.0 (you have {ModVersion})", entry["reason"]!.GetValue<string>());
+        Assert.DoesNotContain("Restart", entry["reason"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void A_player_switch_after_the_fault_still_takes_precedence()
+    {
+        var dir = WriteMod();
+        using var mods = StartManager();
+        SwitchOff(mods);
+        File.WriteAllText(Path.Combine(dir, ".disabled"), "");
+        var reject = RefusedFor($"{ModId} {ModVersion} (missing)");
+        Assert.Equal([ModId], NetRefusal.Missing(reject.Details, []));
+        Assert.DoesNotContain("kiln.log", NetRefusal.Notice(null, reject.Reason, reject.Details, false));
+    }
+
+    [Fact]
     public void A_mod_the_player_switched_off_is_still_one_to_get()
     {
         var dir = WriteMod();
