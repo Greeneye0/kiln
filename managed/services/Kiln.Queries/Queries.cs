@@ -125,6 +125,8 @@ public static unsafe partial class Queries
     /// <exception cref="ArgumentException">A number is not finite, <paramref name="radius"/> is below 0, or
     /// <paramref name="max"/> is not 1 to <see cref="MaxEntities"/>.</exception>
     /// <exception cref="KilnUnavailableException"><c>queries.overlap_origins</c> is off.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread, or (since 1.0) inside a world program's update,
+    /// a wrap stage or a game system hook.</exception>
     [ServerOnly, TickThreadOnly, RequiresCapability("queries.overlap_origins")]
     public static EntityQueryResult EntitiesInSphere(WorldPosition center, double radius, EntityId exclude = default, int max = MaxEntities)
     {
@@ -137,6 +139,8 @@ public static unsafe partial class Queries
     /// <exception cref="ArgumentException">A number is not finite, a half extent is below 0, or <paramref name="max"/>
     /// is not 1 to <see cref="MaxEntities"/>.</exception>
     /// <exception cref="KilnUnavailableException"><c>queries.overlap_origins</c> is off.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread, or (since 1.0) inside a world program's update,
+    /// a wrap stage or a game system hook.</exception>
     [ServerOnly, TickThreadOnly, RequiresCapability("queries.overlap_origins")]
     public static EntityQueryResult EntitiesInBox(WorldPosition center, WorldPosition halfExtents, EntityId exclude = default, int max = MaxEntities)
     {
@@ -193,7 +197,7 @@ public static unsafe partial class Queries
         {
             case QueriesNative.Ok: break;
             case QueriesNative.InvalidArgument: throw new ArgumentException($"{api}: kiln.queries refused the shape");
-            case QueriesNative.WrongThread: throw new InvalidOperationException($"{api} must be called on the tick thread (use Scheduler.Post)");
+            case QueriesNative.WrongThread: throw WrongThread(api, result.Reason);
             case QueriesNative.Unavailable: throw QueriesCaps.Off(QueriesCaps.OverlapOrigins);
             default: throw new InvalidOperationException($"{api}: kiln.queries failed ({rc})");
         }

@@ -484,7 +484,7 @@ public static unsafe partial class Combat
     /// <summary>God mode for one entity (players too): damage hits on it are dropped before they apply (no reaction
     /// either), and health it loses another way (fall damage, drowning) is restored before the game's death check.
     /// Healing still works. Held per mod: it ends when the mod turns it off or unloads (and every mod that turned it
-    /// on has let go). Posts <see cref="CombatChangedEvent"/> (<c>Invulnerable</c>) when the entity's god mode changed
+    /// on has let go). On a player it also ends when that player leaves (since 1.0), so turn it on again when they join. Posts <see cref="CombatChangedEvent"/> (<c>Invulnerable</c>) when the entity's god mode changed
     /// (not when another mod still holds it), also when a mod's unload ended it (its origin is that mod). A mod that has
     /// unloaded changes nothing here (since 1.0).</summary>
     [TickThreadOnly]

@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Mod API 0.2.80: Queries.EntitiesInSphereWith, the entities near a point that have a component.
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Kiln;
 using Kiln.TestKit;
 using Xunit;
 
 namespace QueriesTests;
 
-public sealed class EntitiesWithTests
+public sealed unsafe class EntitiesWithTests
 {
     private static KilnHarness Started()
     {
@@ -61,5 +63,48 @@ public sealed class EntitiesWithTests
         Assert.Throws<ArgumentException>(() => kiln.Run(() => Queries.EntitiesInSphereWith("Movement", center, -1)));
         Assert.Throws<ArgumentException>(() => kiln.Run(() => Queries.EntitiesInSphereWith("Movement", center, double.NaN)));
         Assert.Throws<ArgumentException>(() => kiln.Run(() => Queries.EntitiesInSphereWith("Movement", center, 5, max: 0)));
+    }
+
+    private static int RefusedInside(QueriesNative.EntityResult* result)
+    {
+        var why = "InsideProgram"u8;  // constant data: it has a fixed place
+        result->Reason = new NativeStr { Ptr = (byte*)Unsafe.AsPointer(ref MemoryMarshal.GetReference(why)), Len = (nuint)why.Length };
+        return QueriesNative.WrongThread;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int By(ulong owner, QueriesNative.EntityRequest* request, uint* ids, uint capacity, QueriesNative.EntityResult* result) =>
+        RefusedInside(result);
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int WithBy(ulong owner, NativeStr component, QueriesNative.EntityRequest* request, uint* ids, uint capacity,
+        QueriesNative.EntityResult* result) => RefusedInside(result);
+
+    [Fact]
+    public void Inside_a_world_program_the_searches_throw_and_say_so()
+    {
+        using var kiln = Started();
+        var owned = QueriesNative.Owned;
+        var with = QueriesNative.EntitiesWith;
+        Assert.True(owned != null && with != null);
+        var (by, withBy) = ((nint)owned->EntitiesBy, (nint)with->EntitiesWithBy);
+        try
+        {
+            owned->EntitiesBy = &By;
+            with->EntitiesWithBy = &WithBy;
+            var at = new WorldPosition(0, 10, 0);
+            foreach (var ask in new Action[]
+                     {
+                         () => Queries.EntitiesInSphere(at, 5),
+                         () => Queries.EntitiesInBox(at, at),
+                         () => Queries.EntitiesInSphereWith("Movement", at, 5),
+                     })
+                Assert.Contains("inside a world program's update", Assert.Throws<InvalidOperationException>(() => kiln.Run(ask)).Message);
+        }
+        finally
+        {
+            owned->EntitiesBy = (delegate* unmanaged[Cdecl]<ulong, QueriesNative.EntityRequest*, uint*, uint, QueriesNative.EntityResult*, int>)by;
+            with->EntitiesWithBy = (delegate* unmanaged[Cdecl]<ulong, NativeStr, QueriesNative.EntityRequest*, uint*, uint, QueriesNative.EntityResult*, int>)withBy;
+        }
     }
 }
