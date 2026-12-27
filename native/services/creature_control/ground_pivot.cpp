@@ -91,8 +91,14 @@ uint32_t KILN_CALL after_one(uint64_t* iter, uint32_t, KilnEntity entity, void* 
     double x, z;
     if (!transform || !facing(transform, x, z)) return 0;
     turn.dx = turn.pivot * (turn.facing_x - x), turn.dz = turn.pivot * (turn.facing_z - z);
-    if (std::hypot(turn.dx, turn.dz) < 1e-6 || !mark(slice, iter, transform_slot)) return 0;
-    std::memcpy(&turn.at, transform + g_layout.position, sizeof turn.at);
+    if (std::hypot(turn.dx, turn.dz) < 1e-6) return 0;
+    Point at;
+    std::memcpy(&at, transform + g_layout.position, sizeof at);
+    // A pivot past any place (finite, so taken with a warning) moves nothing: the body turns about its feet, as the game
+    // turns it, and its place is never wrapped around.
+    const double nx = static_cast<double>(at.x) + turn.dx * kUnit, nz = static_cast<double>(at.z) + turn.dz * kUnit;
+    if (!(std::abs(nx) < 0x1p62 && std::abs(nz) < 0x1p62) || !mark(slice, iter, transform_slot)) return 0;
+    turn.at = at;
     Point to = turn.at;
     to.x += std::llround(turn.dx * kUnit), to.z += std::llround(turn.dz * kUnit);
     std::memcpy(transform + g_layout.position, &to, sizeof to);
