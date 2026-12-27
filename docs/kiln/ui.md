@@ -2671,7 +2671,8 @@ of key hints. Tab / Shift+Tab or LB / RB switch sections; arrows or the d-pad mo
   `kiln/data/kiln-ui/server-windows.json`); off, this game does not answer the server's windows at all. A page with a masked
   field always shows "Never type your Steam, Discord or game password here". Closing the menu or picking another section
   closes the window, and nothing it showed or that was typed stays. Tab and LB / RB do not switch sections while a field
-  there has the keyboard.
+  there has the keyboard. In the pause menu of a world hosted offline a window cannot fill (the world stands still): it says so, with
+  the key that opens it from the running game ([server windows](services/server-ui.md#while-the-game-is-paused)).
 
 Where the list comes from (`ModCatalog.cs`, internal; usable on a dedicated server, which has no menu):
 `Mods.All` for Kiln mods; `<game>/kiln/state/` for the rest: `boot.json` (chain DLLs, Kiln plugins, the profile in use),
@@ -3388,8 +3389,9 @@ builds come from; not yet seen on a PC with OptiScaler):
 
 With `OverlayMenu=false` and no frame generation OptiScaler makes none of the device, present or window patches, so
 Kiln's overlay works as it does without OptiScaler. Its upscaling still works; set it up in OptiScaler.ini instead of
-its menu. Under Wine/Proton, avoid naming OptiScaler `dbghelp.dll` (it blocks Kiln's .NET host with `0x8007013d` —
-prefer `dxgi.dll` with `WINEDLLOVERRIDES="dxgi=n,b"`). When forcing `ui.overlay="on"` while OptiScaler's menu is active
+its menu. Under Wine or Proton, a `dbghelp.dll` in the game folder can lack functions needed to start .NET.
+Kiln should supply those missing functions. If C# mods still fail to load with `0x8007013d`, update Kiln and check
+the `clr` lines in `kiln.log`. When forcing `ui.overlay="on"` while OptiScaler's menu is active
 and both default to `Insert`, rebind one menu key (for example `ShortcutKey=0x24` for Home in OptiScaler.ini, or Kiln's
 Keys tab) or turn one overlay off.
 

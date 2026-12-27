@@ -395,7 +395,7 @@ internal static partial class Compiler
         if (dir.Length == 0) return null;
         var full = Path.Combine(dir, file);
         if (!File.Exists(full))
-            throw new BlockError(ctx.Block, path, $"\"{file}\" is not in the mod's folder. The build copies a mod's folders to where it runs: a folder of models has to be one of them (KilnModFolders, or a None item with CopyToOutputDirectory)");
+            throw new BlockError(ctx.Block, path, $"\"{file}\" is not in the mod's folder. {BlockFiles.NotPacked}");
         return full;
     }
 

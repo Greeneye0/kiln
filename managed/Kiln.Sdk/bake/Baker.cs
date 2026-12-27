@@ -45,6 +45,9 @@ internal static class Baker
     private static readonly JsonSerializerOptions Pretty = new() { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     private static readonly JsonDocumentOptions Relaxed = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
 
+    /// <summary>What <see cref="KilnUnavailableException"/> says of a capability ("kiln.gamedata is not available: ...").</summary>
+    private static readonly System.Text.RegularExpressions.Regex NotHere = new(@"(?<=: |^)([a-z0-9_]+(?:[.-][a-z0-9_]+)+) is not available(?:: | here\.)", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
     /// <summary>The mod id of a folder's kiln.mod.json; null when it has none.</summary>
     internal static string? ModIdOf(string folder) =>
         JsonNode.Parse(File.ReadAllText(Path.Combine(folder, "kiln.mod.json")), documentOptions: Relaxed)?["id"]?.GetValue<string>() is { Length: > 0 } id ? id : null;
@@ -124,8 +127,17 @@ internal static class Baker
                 Clean(folder, id, result, options);
                 return result;
             }
+            var needsGame = new SortedSet<string>(StringComparer.Ordinal);
             foreach (var line in harness.LogsOf(id).Concat(harness.Logs.Where(l => l.ModId is null && l.Text.Contains(id, StringComparison.Ordinal))))
-                if (line.Level == LogLevel.Error) result.Warnings.Add($"[{line.Source}] {line.Text}");
+                if (line.Level == LogLevel.Error)
+                {
+                    // KilnUnavailableException's words: the block asked for a service that only the running game has. No fault of the mod's
+                    if (NotHere.Match(line.Text) is { Success: true } m) needsGame.Add(m.Groups[1].Value);
+                    else result.Warnings.Add($"[{line.Source}] {line.Text}");
+                }
+            if (needsGame.Count > 0)
+                result.Notes.Add($"some of the mod's blocks are made when the game starts, not in a build, which runs no game and so checks only a part of them " +
+                                 $"(they need {string.Join(", ", needsGame)}): nothing to repair (docs/kiln/modding/baked.md)");
             if (!handle.IsLoaded)
             {
                 result.Notes.Add($"not baked: the mod does not load without the game ({handle.State.ToString().ToLowerInvariant()}: {handle.Error ?? "no reason given"}); " +

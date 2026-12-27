@@ -9,6 +9,7 @@ reads = [
     "native/core/src/services/boot_service.cpp",
     "native/services/content/villagercombat.hpp",
     "native/services/villager_templates.h",
+    "runtime/locales/*.json",
     "schema/fixtures/block-*.json",
     "schema/kiln-blocks.schema.json",
     "schema/kiln-vfx.schema.json",

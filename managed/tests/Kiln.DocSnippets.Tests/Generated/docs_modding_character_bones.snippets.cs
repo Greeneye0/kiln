@@ -8,7 +8,7 @@ namespace DocSnippets.docs_modding_character_bones_1
     {
         public async Task Run()
         {
-#line 173 "docs/kiln/modding/character-bones.md"
+#line 175 "docs/kiln/modding/character-bones.md"
 Blocks.Define("braid", new BoneSetBlock
 {
     Model = "models/braid.glb",
@@ -37,7 +37,7 @@ namespace DocSnippets.docs_modding_character_bones_2
     {
         public async Task Run()
         {
-#line 196 "docs/kiln/modding/character-bones.md"
+#line 198 "docs/kiln/modding/character-bones.md"
 CharacterBones.Play(player, "open");                                    // the block's weight, speed and fade
 CharacterBones.Play(player, "open", new() { Weight = 0.8f, Fade = 0.3f });
 CharacterBones.SetPlace(player, "open", 0.5f);                          // held half way: one number, sent only when it changes
@@ -60,7 +60,7 @@ namespace DocSnippets.docs_modding_character_bones_3
     {
         public async Task Run()
         {
-#line 214 "docs/kiln/modding/character-bones.md"
+#line 216 "docs/kiln/modding/character-bones.md"
 CharacterBones.Set(me, "j17_Head", BoneTurn.Euler(0, 0, 10));           // degrees, added to the pose
 CharacterBones.Set(me, "frill/frill_l", new BoneTurn { Rotation = BoneTurn.Euler(0, 25, 0).Rotation, Weight = 0.5f });
 CharacterBones.Set(me, "Head", new BoneTurn { Scale = new(1.2f, 1.2f, 1.2f) });
@@ -78,7 +78,7 @@ namespace DocSnippets.docs_modding_character_bones_4
 {
     public sealed partial class Snippet : Mod
     {
-#line 236 "docs/kiln/modding/character-bones.md"
+#line 238 "docs/kiln/modding/character-bones.md"
 [Subscribe]
 private void Opened(BoneClipStartedEvent e)
 {

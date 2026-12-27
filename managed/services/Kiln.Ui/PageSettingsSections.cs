@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-// The Settings page's form: the settings a [ShowWhen] greys out or leaves out, and its sections, which open and close.
+// The Settings page's form: the settings a [ShowWhen] greys out or leaves out, drawn under the setting they need with an arrow
+// before its name (PageSettingsTree.cs has the order and the arrows), and its sections, which open and close.
 // Both only change what is drawn: SettingsOwner.Fields stay as they are, so Undo, Reset to defaults, the Modified marks and
 // the saving know nothing of either.
 using System.Globalization;
@@ -40,6 +41,7 @@ internal sealed partial class PageSettings
     private void ForgetSections()
     {
         _sections.Clear();
+        _arrows.Clear();
         ReleaseSectionFields();
     }
 
@@ -57,6 +59,7 @@ internal sealed partial class PageSettings
         _focusedTop = null;
         _hiddenBy.Clear();
         _openFor = null;
+        ReleaseTree();
     }
 
     // ---- [ShowWhen] ----
@@ -107,24 +110,6 @@ internal sealed partial class PageSettings
     private object? ShownValue(string path) =>
         _fieldMap.ByPath!.TryGetValue((_valuesOf.File, path), out var f) ? _editor.Shown(_valuesOf.Owner, f)
             : Config.All.FirstOrDefault(x => x.Id == _valuesOf.File)?.Get(path);
-
-    // The fields to draw of those the term leaves: greyed out, or left out (never while a term is set: the search finds them).
-    // The same list as the frame before while nothing changed.
-    private IReadOnlyList<SettingField> Visible(SettingsOwner owner, IReadOnlyList<SettingField> shown, string term)
-    {
-        MapFields(owner);
-        _hiddenBy.Clear();
-        if (_fieldMap.ByPath is null) return shown;
-        _drawn.Clear();
-        foreach (var f in shown)
-        {
-            var d = Dressed(owner, f, out var hide);
-            if (!hide || term.Length > 0) _drawn.Add(d);
-        }
-        var same = _visible.Count == _drawn.Count;
-        for (var i = 0; same && i < _drawn.Count; i++) same = ReferenceEquals(_visible[i], _drawn[i]);
-        return same ? _visible : _visible = _drawn.ToArray();
-    }
 
     // A dependency may itself be hidden. Follow it to the first control that the player can actually see.
     private string? VisibleController(string? key)

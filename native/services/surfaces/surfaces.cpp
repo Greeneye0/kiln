@@ -257,7 +257,7 @@ void KILN_CALL write_tables(const KilnWorldTablesApi* wt, void*) {
         opt.load = [](const std::string& dir, const std::string& rel, kvb::RawImage* img, std::string* why) {
             Bytes png;
             if (!read_file(to_path(dir) / to_path(rel), &png)) {
-                *why = "no such file in the mod";
+                *why = kvb::kNotInMod;
                 return false;
             }
             return kvb::decode_png(png, kvb::kMaxTextureFormatSide, img, why);

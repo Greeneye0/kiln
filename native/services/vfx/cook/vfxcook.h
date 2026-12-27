@@ -509,6 +509,11 @@ struct RawImage {
 
 // A plain host file reader by default; boot.cpp supplies one that handles wide paths.
 using ReadFile = std::function<bool(const std::string& utf8_path, Bytes* out, std::string* why)>;
+
+// Why a file a mod names can't be read, when it isn't there: what a package holds (managed/Kiln.Sdk/Sdk/Kiln.Mod.targets).
+inline constexpr const char* kNotInMod =
+    "not in the mod's folder. Kiln.Sdk's build packs the files a JSON file of the mod names, the PNGs of textures/ and the folders content, assets, "
+    "skills, quests, blocks, icons, impact, audio, vfx, models and registries: put the file there, or build the mod again with a newer Kiln.Sdk";
 // A cache of encoded mip chains by key (kiln/data/vfx/cache). Either may be empty.
 struct TextureCache {
     std::function<bool(const std::string& key, Bytes* out)> get;

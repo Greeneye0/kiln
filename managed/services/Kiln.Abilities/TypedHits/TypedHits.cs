@@ -129,7 +129,7 @@ internal static class TypedHits
         {
             Abilities.EnsureProgram(() => Abilities.Programs.Info(id) is not null, static () =>
             {
-                Abilities.Programs.RegisterCore(Blob, out var waiting);
+                Abilities.Programs.RegisterCore(Blob, out var waiting, retryRegistryFailure: true);
                 return waiting;
             }, "Combat.DamageOfKind");
         }
@@ -138,7 +138,7 @@ internal static class TypedHits
             _refused = e.Message;
             return $"Kiln's typed hit program was refused: {e.Message}";
         }
-        catch (Exception e) when (e is NotSupportedException)
+        catch (Exception e) when (e is InvalidOperationException or NotSupportedException)
         {
             return e.Message;
         }

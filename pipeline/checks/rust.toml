@@ -98,7 +98,7 @@ run      = "pipeline/run/cargo-each.sh test --locked --no-fail-fast -- '--manife
 src      = ["VERSION", "LICENSE", "crates/**", "native/core/abi/**", "native/plugins/**", "native/services/**", "schema/**", "tools/sfi/**", "gpl/**",
             "mods/tests/**",
             "pipeline/run/cargo.sh", "pipeline/run/rustc-threads.sh"]
-covers   = ["crates/sfi/*/tests/*.rs"]
+covers   = ["crates/sfi/*/tests/*.rs", "crates/sfi/tests/ancestor_acl.rs"]
 needs    = ["cargo", "clang"]
 cache    = ["cargo"]
 cores    = 16

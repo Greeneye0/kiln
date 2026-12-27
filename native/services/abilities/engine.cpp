@@ -141,7 +141,8 @@ bool program_map_insert(uintptr_t reg, uint32_t id, const void* program, bool* e
     MapView m{};
     if (!program_map(reg, &m)) return false;
     __try {
-        if (*m.count + 1 >= m.cap) return false;  // keep at least one empty slot: lookups stop at the first one
+        const uint32_t next = *m.count + 1;
+        if (!next || next >= m.cap) return false;  // keep at least one empty slot: lookups stop at the first one
         uint64_t i = id & (m.cap - 1);
         for (uint64_t steps = 0; steps < m.cap; ++steps) {
             const bool used = (m.bits[i >> 6] >> (i & 63)) & 1;
@@ -149,7 +150,11 @@ bool program_map_insert(uintptr_t reg, uint32_t id, const void* program, bool* e
                 reinterpret_cast<const void**>(m.values)[i] = program;
                 m.keys[i] = id;
                 m.bits[i >> 6] |= 1ull << (i & 63);
-                *m.count += 1;
+                if (!write_bytes(m.count, &next, sizeof next)) {
+                    // The caller frees a failed insertion. Do not leave its program reachable through the map.
+                    m.bits[i >> 6] &= ~(1ull << (i & 63));
+                    return false;
+                }
                 return true;
             }
             if (m.keys[i] == id) {

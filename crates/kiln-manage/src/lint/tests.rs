@@ -322,6 +322,30 @@ fn ui_text_field_needs_the_keyboard() {
     assert_eq!(f.iter().filter(|x| x.0 == "KL360").count(), 1, "a screen and an interactive window take the keyboard: {f:?}");
 }
 
+/// A material's PNG lies in any folder of the mod (the build packs what a block names). One that is nowhere is an error that
+/// says the path, where paths start and the file that was meant.
+#[test]
+fn a_materials_png_may_lie_in_any_folder_and_a_wrong_name_says_which_was_meant() {
+    let dir = std::env::temp_dir().join(format!("kiln-lint-material-png-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    for d in ["blocks", "textures", "art"] {
+        std::fs::create_dir_all(dir.join(d)).unwrap();
+    }
+    std::fs::write(dir.join("kiln.mod.json"), r#"{"id":"png-test","name":"PNG test","version":"1.0.0","apiVersion":"0.2","side":"both","clients":"mod","license":"MIT"}"#).unwrap();
+    std::fs::write(dir.join("textures/steel.png"), PNG_1X1).unwrap();
+    std::fs::write(dir.join("art/steel_n.png"), PNG_1X1).unwrap();
+    std::fs::write(dir.join("blocks/m.json"), r#"{"format":1,"materials":{"steel":{"albedo":"textures/steel.png","normal":"art/steel_n.png"},
+      "typo":{"albedo":"textures/stele.png","normal":{"map":"textures/steel_n.png"}}}}"#).unwrap();
+    let r = lint_paths(std::slice::from_ref(&dir), &LintOptions { no_catalog: true, ..Default::default() });
+    let missing: Vec<(String, String)> = r.diagnostics.iter().filter(|d| d.code == "KL501").map(|d| (d.pointer.clone().unwrap_or_default(), d.message.clone())).collect();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(missing.len(), 2, "{missing:?}");
+    assert_eq!(missing[0].0, "/materials/typo/albedo");
+    assert!(missing[0].1.contains("paths start at the mod's folder") && missing[0].1.contains("did you mean \"textures/steel.png\""), "{missing:?}");
+    assert_eq!(missing[1].0, "/materials/typo/normal/map");
+    assert!(missing[1].1.contains("did you mean \"art/steel_n.png\""), "{missing:?}");
+}
+
 /// An image row's asset is a PNG of the mod's folder: lint checks the path, that the file is there and that it is a PNG.
 #[test]
 fn ui_image_asset_is_a_png_of_the_mod() {
