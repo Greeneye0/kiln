@@ -871,8 +871,7 @@ Cloudflare) from your network address.
   `release.py updater --absent` looks for (a test in `game_start.rs` reads that check's list).
 
 frostdev.io answers both without an access log: nginx keeps none for `/kiln/updates/`, and none for
-`/kiln/game-start/` once that location (a 204, frostdev.io's `ops/public-site.nginx.conf`) is deployed, which has to
-happen before a launcher that sends the count ships (until then the path falls to `location ^~ /kiln/`, which logs).
+`/kiln/game-start/` (a location of its own that answers 204, in frostdev.io's `ops/public-site.nginx.conf`).
 Cloudflare, which delivers frostdev.io, sees the requests like any other under its own privacy policy; frostdev.io
 reads Cloudflare's request statistics (31 days back on the zone's plan) and from them stores daily totals per channel,
 country, system and kind of program, numbers only, with no address, id or user-agent text, and keeps those totals.
