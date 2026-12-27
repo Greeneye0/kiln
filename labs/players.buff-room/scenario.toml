@@ -480,7 +480,7 @@ expect = "at17.APPLY.buff_count == 17 and at17.APPLY.last_applied_present and at
 
 [[fact]]
 id     = "[needs A+B] 129th buff is refused at 128/128 and kiln.log names holders"
-expect = "at129.APPLY.buff_count == 128 and not at129.APPLY.last_applied_present and not potion129.USE_ITEM.buff_present and refusal_logged(1)"
+expect = "at129.APPLY.buff_count == 128 and not at129.APPLY.last_applied_present and not potion129.USE_ITEM.buff_present and potion129.USE_ITEM.item_consumed == 0 and refusal_logged(1)"
 
 [[fact]]
 id     = "[needs A+B] banked buffs past 16 answer hasBuff VM, expire naturally, and are removed by hand"
@@ -495,7 +495,7 @@ id     = "[needs A+B] two simultaneous players hold over 16 buffs each and slot 
 expect = "two_ada.APPLY.buff_count == 25 and two_ben.APPLY.buff_count == 20 and cara_20.APPLY.buff_count == 20 and ada_after_cara.SNAP.buff_count == 25"
 
 [[fact]]
-id     = "[needs A+B] 40 saved kinds stay active through save and kiln.log warns once about >16 saved"
+id     = "[needs A+B] 40 saved kinds stay active through save and kiln.log warns once each for Cara and Ada"
 expect = "prep40.PREP_SAVE.buff_count == 40 and prep40.PREP_SAVE.saved_active == 40 and after_save40.SNAP.buff_count == 40 and saved_overflow_logged(1)"
 
 [[fact]]

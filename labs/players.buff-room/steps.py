@@ -10,7 +10,7 @@ def _kiln_lines(record, start):
 
 
 def refusal_logged(record, start=1):
-    """True when Kiln logged a 128/128 buff-slot refusal naming at least one holder from buff-room-lab."""
+    """Check both the direct and the consuming attempt, including holder names and the flask ID."""
     lines = _kiln_lines(record, start)
     hits = [
         ln for ln in lines
@@ -18,7 +18,10 @@ def refusal_logged(record, start=1):
         and re.search(r"\[\d+\] Lab (?:Hidden|Visible|Saved) ", ln)
     ]
     j = seen.Facts()
-    j.fact(f"start {start}: {len(hits)} refusal line(s) with holder names", len(hits) >= 1)
+    direct = [ln for ln in hits if "requested Lab Saved 10 " in ln and ", item " not in ln]
+    flask = [ln for ln in hits if ", item " in ln and "(0x838b5002) refused" in ln]
+    j.fact(f"start {start}: {len(direct)} direct, {len(flask)} flask refusals with holder names",
+           len(direct) == len(flask) == 1)
     return j
 
 
@@ -30,7 +33,11 @@ def saved_overflow_logged(record, start=1):
         if "saved buffs over 16 (" in ln and "will end on leaving" in ln
     ]
     j = seen.Facts()
-    j.fact(f"start {start}: {len(hits)} saved-overflow warning line(s)", len(hits) == 1)
+    # Cara crosses 16 after reusing Ben's slot. Ada later crosses 16 before the world save.
+    # An aggregate count can both reject correct logs and hide duplicate warnings for one player.
+    players = [name for name in ("Ada", "Cara") for ln in hits if f"player Lab {name} (entity " in ln]
+    j.fact(f"start {start}: {len(hits)} saved-overflow warnings for {players}",
+           len(hits) == 2 and players == ["Ada", "Cara"])
     return j
 
 
