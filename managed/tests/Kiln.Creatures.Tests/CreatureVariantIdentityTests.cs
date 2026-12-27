@@ -87,8 +87,10 @@ public sealed class CreatureVariantIdentityTests
         public bool TryGetSerial(EntityId entity, out ulong serial) { serial = Current; return true; }
     }
 
-    [Fact]
-    public void A_live_replacement_gets_neither_the_variant_nor_the_unload_of_its_predecessor()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_live_replacement_gets_neither_the_variant_nor_the_unload_of_its_predecessor(bool delayed)
     {
         using var kiln = new KilnHarness();
         kiln.Spawned.AddTemplate("Animal_Wolf_T1", TemplateKind.Creature, "Wolf");
@@ -96,7 +98,7 @@ public sealed class CreatureVariantIdentityTests
         var mod = kiln.Load<CreatureSpawnCommandTests.EmptyTestMod>(new ModManifest("variant-reuse"));
         kiln.Step();
         var previous = IdentitySources.Entities;
-        var serials = new Serials();
+        var serials = new Serials { Current = delayed ? 0UL : 1UL };
         try
         {
             IdentitySources.Entities = serials;
@@ -104,6 +106,7 @@ public sealed class CreatureVariantIdentityTests
             var spawn = kiln.As(mod, () => Creatures.Spawn("wolf_reuse", At));
             Assert.True(spawn.IsCompletedSuccessfully, spawn.Exception?.ToString());
             var id = spawn.Result;
+            serials.Current = 1;
             Assert.Equal("wolf_reuse", kiln.Run(() => CreatureVariants.Of(id)?.Id));
             serials.Current++;
             var variant = kiln.Run(() => CreatureVariants.Of(id));
