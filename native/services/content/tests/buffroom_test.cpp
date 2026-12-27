@@ -554,6 +554,22 @@ void test_batches() {
     uintptr_t slot = 0;
     std::memcpy(&slot, g_registry + 0x20, 8);
     check(slot == BM.header && BM.attaches == 1, "and one swap of the world's registry to it");
+    {
+        // The pass every 25th step tells the player Buff room of a change only when a record of the game changed: its answer
+        // to one is to read the definitions again.
+        static int told = 0;
+        buff_slots_content_changed_fn().store(+[] { ++told; });
+        for (int i = 0; i < 40; ++i) buffs_sync();
+        check(told == 0, "40 passes over unchanged records tell nobody (" + std::to_string(told) + ")");
+        auto* byte = reinterpret_cast<uint8_t*>(BM.orig + 7 * uintptr_t{kStride} + kStride - 8);
+        *byte ^= 1;
+        buffs_sync();
+        check(told == 1, "a record that changed is told (" + std::to_string(told) + ")");
+        *byte ^= 1;
+        buffs_sync(), buffs_sync();
+        check(told == 2, "and so is its way back, once (" + std::to_string(told) + ")");
+        buff_slots_content_changed_fn().store(nullptr);
+    }
 
     const size_t headers = BM.headers.size();
     {
