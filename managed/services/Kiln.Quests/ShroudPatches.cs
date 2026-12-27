@@ -47,6 +47,9 @@ public static class ShroudPatches
     private static IDisposable? _tick;
     private static uint _session;
     private static bool _restore;
+    // This world holds choices of a mod that isn't running. While it does, a new mod list is looked at.
+    private static bool _waiting;
+    private static IReadOnlyList<ModEntry>? _mods;
     private static readonly ShroudPatch?[] Last = new ShroudPatch?[ShroudMapping.Roots.Length];
     private static readonly uint[] Ids = ShroudMapping.Roots.Select(p => p.Patch).ToArray();
     private static Dictionary<int, (string Mod, bool Clear)> _effective = [];
@@ -59,6 +62,7 @@ public static class ShroudPatches
         if (!QuestsInternals.TryCaller("ShroudPatches.Read", out var mod)) return null;
         Services.RequireTickThread("ShroudPatches.Read");
         if (!Current() || Root(rootId) is not { } root) return null;
+        if (mod != null && Adopt(mod)) Publish();
         int i = ShroudMapping.Index(root);
         if (i < 0) return null;
         Span<byte> game = stackalloc byte[1];
@@ -73,8 +77,9 @@ public static class ShroudPatches
     {
         if (!QuestsInternals.TryCaller("ShroudPatches.Set", out var mod) || mod == null) return false;
         Services.RequireTickThread("ShroudPatches.Set");
-        if (!Current() || !Saves.Available || !Saves.WorldDataReady || Unreadable.Contains(mod.Info.Id) ||
-            Root(rootId) is not { } root || ShroudMapping.Index(root) < 0 || !Watch(mod)) return false;
+        if (!Current() || !Saves.Available || !Saves.WorldDataReady) return false;
+        Adopt(mod);
+        if (Unreadable.Contains(mod.Info.Id) || Root(rootId) is not { } root || ShroudMapping.Index(root) < 0 || !Watch(mod)) return false;
         Owners.TryGetValue(mod, out var old);
         var book = old == null ? new Dictionary<string, bool>() : new(old);
         if (cleared.HasValue) book[root.Id] = cleared.Value;
@@ -107,13 +112,45 @@ public static class ShroudPatches
         else Owners.Remove(mod);
     }
 
+    /// <summary>A mod loaded after the world brings its saved choices: with its first call at the latest, or the
+    /// call would replace them. True when there were some.</summary>
+    private static bool Adopt(ModContext mod) =>
+        !Watching.Contains(mod) && !Unreadable.Contains(mod.Info.Id) && Saves.Available && Saves.WorldDataReady && Take(mod);
+
+    private static bool Take(ModContext mod)
+    {
+        // WorldData.TryGet creates a live, watched bundle. Leave unrelated mods alone.
+        if (SavesRuntime.Store.FindBundle("world/" + mod.Info.Id)?.Keys.ContainsKey(Key) != true) return false;
+        var taken = false;
+        try
+        {
+            QuestsInternals.RunAs(mod, () =>
+            {
+                if (WorldData.TryGet<Dictionary<string, bool>>(Key, out var book) && book.Count > 0 && Watch(mod))
+                {
+                    Put(mod, book);
+                    taken = true;
+                }
+            });
+        }
+        catch (InvalidDataException ex)
+        {
+            if (Unreadable.Add(mod.Info.Id))
+                QuestsInternals.Warn($"Shroud choices for {mod.Info.Id} left intact: {ex.Message}");
+        }
+        return taken;
+    }
+
     private static bool Watch(ModContext mod)
     {
         if (Watching.Contains(mod)) return true;
         if (!QuestsInternals.OnRetiring(mod, () =>
             {
                 Watching.Remove(mod);
-                if (Owners.Remove(mod) && !Publish())
+                if (!Owners.Remove(mod)) return;
+                (_waiting, _mods) = (true, Mods.All);
+                Wake();
+                if (!Publish())
                 {
                     // Never retain the departing owner's list when a replacement was refused.
                     ShroudMapping.Replace(0, _session, []);
@@ -173,7 +210,8 @@ public static class ShroudPatches
     {
         if (_session != 0) ShroudMapping.Replace(0, _session, []);
         _session = 0;
-        _restore = false;
+        _restore = _waiting = false;
+        _mods = null;
         Owners.Clear();
         Unreadable.Clear();
         _effective.Clear();
@@ -201,30 +239,16 @@ public static class ShroudPatches
         {
             Owners.Clear();
             Unreadable.Clear();
-            foreach (var entry in Mods.All)
-            {
-                // WorldData.TryGet creates a live, watched bundle. Leave unrelated mods alone.
-                if (!entry.IsLoaded || SavesRuntime.Store.FindBundle("world/" + entry.Id)?.Keys.ContainsKey(Key) != true ||
-                    entry.Info is not { } info || ModContext.FindLive(info) is not { } mod) continue;
-                try
-                {
-                    QuestsInternals.RunAs(mod, () =>
-                    {
-                        if (WorldData.TryGet<Dictionary<string, bool>>(Key, out var book) && book.Count > 0 && Watch(mod))
-                            Put(mod, book);
-                    });
-                }
-                catch (InvalidDataException ex)
-                {
-                    Unreadable.Add(entry.Id);
-                    QuestsInternals.Warn($"Shroud choices for {entry.Id} left intact: {ex.Message}");
-                }
-            }
+            var mods = _mods = Mods.All;
+            foreach (var entry in mods)
+                if (entry.IsLoaded && entry.Info is { } info && ModContext.FindLive(info) is { } mod) Take(mod);
+            _waiting = SavesRuntime.Store.BundlesWithPrefix("world/").Any(b => b.Keys.ContainsKey(Key) &&
+                !mods.Any(m => m.IsLoaded && "world/" + m.Id == b.Scope));
             _restore = Owners.Count > 0 && !WorldProgress.PlacesReady;
             if (!_restore && (Owners.Count > 0 || _effective.Count > 0) && !Publish())
                 QuestsInternals.Warn("Could not restore Shroud patch choices in this world.");
         }
-        if (_restore || Events.HasSubscribers<ShroudPatchChangedEvent>()) Wake();
+        if (_restore || _waiting || Events.HasSubscribers<ShroudPatchChangedEvent>()) Wake();
     }
 
     private static void Wake()
@@ -237,6 +261,7 @@ public static class ShroudPatches
 
     private static void Tick(in TickInfo _)
     {
+        if (_waiting && !ReferenceEquals(_mods, Mods.All)) Restore();
         if (_restore && (WorldProgress.PlacesReady || WorldIndex.PlacesState == WorldIndexState.Failed))
         {
             _restore = false;
@@ -248,7 +273,7 @@ public static class ShroudPatches
             if (!Events.HasSubscribers<ShroudPatchChangedEvent>())
             {
                 Array.Clear(Last);
-                if (!_restore) { _tick?.Dispose(); _tick = null; }
+                if (!_restore && !_waiting) { _tick?.Dispose(); _tick = null; }
                 return;
             }
         }

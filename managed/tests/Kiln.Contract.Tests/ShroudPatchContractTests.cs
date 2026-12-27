@@ -50,6 +50,8 @@ public sealed unsafe class ShroudPatchContractTests : FakeTableTest
     {
         var old = ModsBackend.Current;
         var second = HostAccess.CreateContext(new ModInfo("z", "Z", "1.0.0", "."), 79, ".");
+        var late = HostAccess.CreateContext(new ModInfo("late", "Late", "1.0.0", "."), 80, ".");
+        var again = HostAccess.CreateContext(new ModInfo("late", "Late", "1.0.1", "."), 81, ".");
         try
         {
             _game = false;
@@ -104,11 +106,31 @@ public sealed unsafe class ShroudPatchContractTests : FakeTableTest
             Assert.Null(_held);
             Assert.True(ShroudPatches.Read("root")!.Cleared);
             Assert.False(WorldData.Contains("kiln.shroud.patches"));
+
+            // A mod loaded while the world runs: its first call adds to what it saved before.
+            HostAccess.Current = late;
+            WorldData.Set("kiln.shroud.patches", new Dictionary<string, bool> { ["elsewhere"] = true });
+            Assert.True(ShroudPatches.Set("root", false));
+            Assert.False(_held);
+            Assert.True(WorldData.TryGet<Dictionary<string, bool>>("kiln.shroud.patches", out var book));
+            Assert.Equal(2, book.Count);
+
+            // It is unloaded and comes back without a call: the saved choice holds from the next step on.
+            late.Retire();
+            Assert.Null(_held);
+            HostAccess.Current = null;
+            Step();
+            Assert.Null(_held);
+            ModsBackend.Current = new Live(second, again);
+            Step();
+            Assert.False(_held);
         }
         finally
         {
             ShroudPatches.Stop();
             second.Retire();
+            late.Retire();
+            again.Retire();
             Mod.Retire();
             ModsBackend.Current = old;
             SavesRuntime.Store.CloseWorld();
