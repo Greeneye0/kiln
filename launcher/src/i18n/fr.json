@@ -4372,7 +4372,7 @@
       "refusedReason": "{server} : {reason}",
       "refusedMissing": "{server} : il manque {mods}.",
       "refusedNeeds": "{server} : il faut des mods que vous n'avez pas.",
-      "refusedOff": "Désactivé après des erreurs pendant le jeu : {mods}. Redémarrez le jeu, puis rejoignez de nouveau. Les erreurs sont dans kiln.log.",
+      "refusedOff": "Mods désactivés après des erreurs pendant le jeu : {mods}. Redémarrez le jeu, puis rejoignez de nouveau. Les erreurs sont dans kiln.log.",
       "changeFailed": "Échec : {what}",
       "runtime": "Runtime",
       "noReason": "Arrêté sans raison.",
