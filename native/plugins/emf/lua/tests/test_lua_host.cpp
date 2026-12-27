@@ -68,7 +68,9 @@ TEST_CASE("lua host: sandbox: a __gc finalizer is refused (it would run outside 
                              "emf.log('gc ok', tostring(ok), tostring(e))\n"
                              "local t = setmetatable({}, {__index = {word = 'meta'}})\nemf.log('index says', t.word)\n"
                              "local mt = {}\nlocal u = setmetatable({}, mt)\nmt.__gc = function() while true do end end\n"
-                             "u = nil\ncollectgarbage()\ncollectgarbage()\nemf.log('collected')\n");
+                             "u = nil\ncollectgarbage()\ncollectgarbage()\nemf.log('collected')\n"
+                             "assert(type(getmetatable(io.stdout)) ~= 'table', 'file finalizer exposed')\n"
+                             "assert(io.type(io.stdout) == 'file')\n");
     Host host(&r.api, r.dir);
     host.load_all();
     CHECK(logged("gc ok false"));

@@ -189,6 +189,8 @@ end
 -- or the game's exit alike: a metatable with one is refused. Lua marks an object for finalization only when __gc is in
 -- the metatable (read raw) at setmetatable, so adding it to the table later finalizes nothing.
 local raw_setmetatable, rawget, type, error = setmetatable, rawget, type, error
+-- File handles already have a native finalizer. Keep it intact when scripts inspect a handle.
+getmetatable(io.stdout).__metatable = false
 setmetatable = function(t, mt)
   if type(mt) == 'table' and rawget(mt, '__gc') ~= nil then
     error('setmetatable: __gc finalizers are not allowed (they would run outside the time limit)', 2)
