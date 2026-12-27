@@ -360,7 +360,7 @@ internal static class UpgradeStations
         catch (Exception e)
         {
             BlocksBridge.Log(LogLevel.Warn, $"blocks: upgrade: the pick of {player} failed: {e.Message}");
-            Tell(player, "The upgrade did not go through: use the station again.", false);
+            Tell(player, "Check your item before using the station again.", false);
             return null;
         }
     }
@@ -393,6 +393,8 @@ internal static class UpgradeStations
             Tell(player, "That item is no longer in your inventory.", false);
             return null;
         }
+        // A second pick can already be in the inbox, even if sending the next menu fails.
+        lock (Gate) Sessions.Remove(player.Value);
         var r = await Run(player, item, ses.S);
         // Run already sent the result. A later menu failure must not tell the player the upgrade failed.
         try

@@ -14,6 +14,7 @@ public sealed class UpgradePickAnswerTests : IDisposable
 {
     private static readonly EntityId Player = new(7), StationEntity = new(70);
     private static readonly UpgradeStations.Station S = new("anvil-mod", "anvil", "anvil-mod:rule", UpgradeTarget.Choose, 4, "Anvil");
+    private readonly Func<EntityId, WorldPosition?> _position = UpgradeStations.PositionOf;
     private readonly List<UpgradeNotice> _told = [];
     private readonly List<UpgradeMenu> _menus = [];
     private readonly (Action<EntityId, UpgradeNotice>, Action<EntityId, UpgradeMenu>, Func<EntityId, IReadOnlyList<InventorySlot>>) _was =
@@ -29,7 +30,7 @@ public sealed class UpgradePickAnswerTests : IDisposable
     public void Dispose()
     {
         (UpgradeStations.SendNotice, UpgradeStations.SendMenu, UpgradeStations.SlotsOf) = _was;
-        UpgradeStations.PositionOf = static e => World.Exists(e) ? World.Position(e) : null;
+        UpgradeStations.PositionOf = _position;
         UpgradeStations.Reset();
     }
 
