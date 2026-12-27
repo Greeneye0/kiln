@@ -11,7 +11,6 @@
 //    hash is checked against the world's map first: an unknown hash crashes the game's distributor.
 // Technique credit: Shrouded Engine Tweaks (MIT, Cacaida); docs/re/shrouded-engine-tweaks.md.
 #include <windows.h>
-#include <intrin.h>
 
 #include <atomic>
 #include <array>
@@ -36,6 +35,7 @@
 #include "services/kiln_caps.h"
 #include "ecs_registry.h"
 #include "../../core/src/gate_actions.h"
+#include "../../core/src/page_access.h"
 #include "../../core/src/page_fault.h"
 #include "../../plugins/set/src/coexist.h"
 
@@ -163,26 +163,27 @@ bool guarded_copy(void* dst, const void* src, size_t n) noexcept {
         return false;
     }
 }
-// Whether the byte can be written, without changing it (a locked compare-and-swap needs a writable page either way).
-bool guarded_probe(uint64_t address) noexcept {
-    __try {
-        _InterlockedCompareExchange8(reinterpret_cast<volatile char*>(address), 0, 0);
-        return true;
-    } __except (kiln::pages::memory_fault(GetExceptionInformation())) {
-        return false;
-    }
-}
+// Event streams and mod buffers have no runner-argument lifetime guarantee.
+// An x64 load can succeed even on PAGE_EXECUTE. Keep the original protection table.
 struct ProcessMemory {
+    static bool allowed(uint64_t address, size_t size, DWORD mask) {
+        if (!address || size > UINTPTR_MAX - address) return false;
+        while (size) {
+            DWORD protection = 0;
+            const size_t take = std::min(size, kiln::pages::protection_at(address, protection));
+            if (!take || (protection & PAGE_GUARD) || !(protection & mask)) return false;
+            size -= take;
+            address += take;
+        }
+        return true;
+    }
+    static constexpr DWORD writable_pages = PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
     bool read(uint64_t address, void* out, size_t size) const {
-        if (!out || !address || size > UINTPTR_MAX - address) return false;
-        return guarded_copy(out, reinterpret_cast<const void*>(address), size);
+        return out && allowed(address, size, writable_pages | PAGE_READONLY | PAGE_EXECUTE_READ) &&
+               guarded_copy(out, reinterpret_cast<const void*>(address), size);
     }
     bool writable(uint64_t address, uint64_t size) const {
-        if (!address || size > UINTPTR_MAX - address) return false;
-        constexpr uint64_t kPage = 0x1000;  // kiln-game-value: not a game value: the OS page size
-        for (uint64_t at = address; at < address + size; at = (at | (kPage - 1)) + 1)
-            if (!guarded_probe(at)) return false;
-        return true;
+        return allowed(address, size, writable_pages);
     }
     bool write(uint64_t address, const void* data, size_t size) const {
         if (!writable(address, size)) return false;
@@ -222,7 +223,7 @@ bool image_of_process(Image& im) {
         const uint64_t mb = reinterpret_cast<uint64_t>(mbi.BaseAddress);
         if (mbi.RegionSize > UINT64_MAX - mb || mb + mbi.RegionSize <= at) return false;
         const uint64_t end = std::min(im.all.hi, mb + mbi.RegionSize);
-        if (process_range(at, end - at) && g_memory.read(at, g_image_bytes.data() + (at - base), end - at)) {
+        if (process_range(at, end - at) && guarded_copy(g_image_bytes.data() + (at - base), reinterpret_cast<const void*>(at), end - at)) {
             if (!g_image_readable.empty() && g_image_readable.back().hi == at) g_image_readable.back().hi = end;
             else g_image_readable.push_back({at, end});
         }
@@ -389,7 +390,9 @@ bool owner_revoked(KilnOwner owner) { return g_api->post(owner, &noop, nullptr) 
 // here may ask the system about the memory first: VirtualQuery walks every page after the address that shares its
 // attributes (milliseconds in the game's heap) under a lock all threads share.
 template<class T> bool read_live(const void* base, uint64_t offset, T& value) noexcept {
-    return base && guarded_copy(&value, static_cast<const uint8_t*>(base) + offset, sizeof value);
+    uint64_t at;
+    return base && add_address(reinterpret_cast<uintptr_t>(base), offset, at) && sizeof value <= UINTPTR_MAX - at &&
+           guarded_copy(&value, reinterpret_cast<const void*>(at), sizeof value);
 }
 int64_t sys_index_of_slice(const void* slice) {
     const void* entry = nullptr;

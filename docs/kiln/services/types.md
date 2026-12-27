@@ -139,9 +139,9 @@ What a call costs, so it can run every step:
 | `e["field.path"]` on an event copy | a dictionary lookup per path part (the fields of a type are worked out once) |
 | `GameTypes.Find`, `Events`, `Components`, `All` | a dictionary lookup, or the list built once |
 
-Through 0.2.0-dev.33.37 `event_each` and `event_post` also asked Windows about each part of the event streams before
-reading it, which takes milliseconds in a game with several GB of memory. The reads are direct now, under an exception
-guard (not yet seen in a real game).
+On Windows, `event_each` and `event_post` check access to the pages they use and copy the data under an exception
+guard. For resident pages this should avoid scanning a whole region of the game heap. A page outside the working
+set still gets the full region check (not yet seen in a real game).
 
 Before 0.2.0-dev.30.3 every `Each` and `Post` by name read the whole list of event types again to check one name:
 48-67 ms a step on a hosted world (issue #114). A mod for older Kilns can listen through `Events.On<T>` instead, or

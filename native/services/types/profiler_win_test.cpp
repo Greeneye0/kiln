@@ -393,6 +393,11 @@ int h_test() {
         H_CHECK(!g_memory.write(at + kPage + 64, &v, sizeof v) && guarded(), "a guard page written: refused, the guard stays");
         H_CHECK(h_reject_payload(m + kPage) && guarded(), "event_post journal leaves a guard page alone");
         H_CHECK(h_reject_payload(m + 2 * kPage), "event_post journal never reads an inaccessible payload directly");
+        VirtualProtect(m + kPage, kPage, PAGE_EXECUTE, &old);
+        H_CHECK(!g_memory.read(at + kPage, &back, sizeof back), "events still refuse execute-only pages on x64");
+        VirtualProtect(m + kPage, kPage, PAGE_READWRITE | PAGE_GUARD, &old);
+        h_call(reinterpret_cast<const HSlice*>(m + kPage), &w->server, 0, 0);
+        H_CHECK(guarded(), "a fault on the runner argument restores the guard");
         VirtualFree(m, 0, MEM_RELEASE);
         // An unmapped page and an address in the middle of a freed region.
         auto* unmapped = static_cast<uint8_t*>(VirtualAlloc(nullptr, kPage, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
