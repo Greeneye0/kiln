@@ -412,7 +412,7 @@ internal sealed class LiveSeenGearHost : ISeenGearHost
         _searchedAt = now;
         if (!joined)
         {
-            if (!Capabilities.IsAvailable(EntitySet.Capability) || !Spawn.Available) return false;
+            if (!Capabilities.Is(EntitySet.Capability) || !Spawn.Available) return false;
             foreach (var entity in World.Query(ServerSlot))
                 if (Spawn.Inspect(entity) is { Parent.IsPlayer: true, Template: { } template } info &&
                     WingItem(info.Parent, template) is { } item && WorldConcurrent.OpenForService(_owner, entity) is { IsOk: true } open)
