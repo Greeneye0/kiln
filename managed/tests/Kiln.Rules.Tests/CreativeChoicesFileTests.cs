@@ -31,5 +31,6 @@ public sealed class CreativeChoicesFileTests : IDisposable
         Assert.True(choices.Put("character/b", "B", "stamina", false));
         Assert.False(choices.Get("character/b")!.Effects["stamina"]);
         Assert.Null(choices.Problem);
+        Assert.False(Choices().Get("character/b")!.Effects["stamina"]);
     }
 }
