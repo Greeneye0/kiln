@@ -16,6 +16,7 @@
 #include <string_view>
 #include <memory>
 #include <tuple>
+#include <unordered_map>
 #include <unordered_set>
 
 namespace kc::registry {
@@ -516,6 +517,7 @@ struct Ctx {
     bool pending_reward_family = false;
     uint64_t reward_order = 0;
     std::set<EntryRef> game_text_refs{};  // 0.2.0-dev.33.3 F: entries a gameTexts edit reached (Result::game_texts)
+    bool adopt_mini = false;              // compose_adopt: mini State holds adopted entries only; map key scan reads base
 };
 std::map<EntryRef, std::string> unsafe_item_removals(const Ctx& c, const State& s, const std::string& table_id = {});
 
@@ -1087,7 +1089,14 @@ bool map_target(Ctx& c, State& s, const Edit& e, const std::string& id, Target* 
         if (auto kk = c.key_kinds.find(ck); kk != c.key_kinds.end()) return kk;
         std::pair<std::string, std::vector<std::string>> found{"float", {}};
         bool carried = false;
-        if (const auto rr = s.root()->regs.find(e.registry); rr != s.root()->regs.end())
+        if (c.adopt_mini) {
+            if (const auto rr = c.base.registries.find(e.registry); rr != c.base.registries.end())
+                for (const BaseModel::Entry& other : rr->second)
+                    if (const auto om = other.fields.find(map); om != other.fields.end() && map_cell(om->second, key, &found.first, nullptr, &found.second)) {
+                        carried = true;
+                        break;
+                    }
+        } else if (const auto rr = s.root()->regs.find(e.registry); rr != s.root()->regs.end())
             for (const EntryState& other : rr->second)
                 if (const auto om = other.base.find(map); om != other.base.end() && map_cell(om->second, key, &found.first, nullptr, &found.second)) {
                     carried = true;
@@ -2063,6 +2072,77 @@ std::shared_ptr<const PreparedBase> prepare_base(const BaseModel& base, const Re
     return prepared;
 }
 
+static void apply_old_write(const Schema& schema, const BaseModel& base, const Ctx& c, State& s, const OldWrite& given,
+                            std::map<FieldRef, Value>& below_packs, Result* out) {
+    if (given.batch) return;  // G4: a mod built for the Gate's boot document, its mod's edits (the stage took them)
+    OldWrite w = given;
+    const RegistrySpec* reg = schema.registry(w.field.registry);
+    if (!reg || !s.entry(w.field.registry, w.field.id)) return;
+    ElementRef el;  // an old write into an element of a covered list
+    if (is_raw_field(w.field.field)) {  // a covered member is its Kiln field's place
+        const std::string key = cover_key(w.field.field.substr(4));
+        const auto covers = c.cover.find(w.field.registry);
+        if (covers != c.cover.end()) {
+            if (const auto k = covers->second.find(key); k != covers->second.end() && !k->second.converted) {
+                w.field.field = k->second.field;
+            } else if (const size_t at = key.find('['); at != std::string::npos && key.back() == ']' && key.find('[', at + 1) == std::string::npos) {
+                const auto o = covers->second.find(key.substr(0, at));
+                if (o != covers->second.end() && !o->second.converted) {
+                    el.on = true, el.list = o->second.field, el.index = static_cast<uint32_t>(std::stoul(key.substr(at + 1, key.size() - at - 2)));
+                    w.field.field = o->second.field;
+                }
+            }
+        }
+    }
+    const FieldSpec* f = reg->field(w.field.field);
+    const RawMember* m = nullptr;
+    if (!f && is_raw_field(w.field.field)) {
+        std::string why;
+        if ((m = s.raw_member(base, w.field.registry, w.field.id, w.field.field.substr(4), &why))) f = &m->spec;
+    }
+    if (!f) return;
+    FieldOutcome& fo = s.touch(w.field);
+    if (m) {
+        if (fo.raw.empty()) fo.raw = m->spec.name;
+        if (!fo.raw_spec) fo.raw_spec = std::make_shared<const FieldSpec>(m->spec);
+    }
+    Value from = fo.result;
+    if (w.kind == WriterKind::OldPack || w.kind == WriterKind::Code) from = below_packs.try_emplace(w.field, fo.result).first->second;
+    ChainRow r;
+    r.kind = w.kind;
+    r.mod = w.mod;
+    r.who = w.who;
+    r.op = w.op;
+    r.list = w.list;
+    r.list_values = w.list_values;
+    r.front = w.front;
+    if (el.on) {  // an element row; one that does not apply there (no such element, a value out of range) is left out
+        if (f->type != FieldType::List || f->element == FieldType::Struct) return;
+        FieldSpec es = *f;
+        es.type = f->element, es.element_fields.clear(), es.name = el.list + "[" + std::to_string(el.index) + "]";
+        Value next;
+        std::string why;
+        if (!element_step(el, w.op, es, from, &next, &why)) return;
+        r.element = el, r.element_spec = std::make_shared<const FieldSpec>(es), r.after = next;
+    } else {
+        if (w.list == ListOp::None) {
+            std::string why;
+            if (!op_result(w.op, from, *f, &r.after, &why)) {
+                if (out) {
+                    const bool raw = is_raw_field(w.field.field);
+                    out->refused.push_back({w.mod, w.who, Stage::Alter, 0, w.field.text() + ": " + why, "",
+                                            w.field.registry, w.field.id, raw ? w.field.field.substr(4) : w.field.field, raw});
+                }
+                return;
+            }
+        } else r.after = list_step(w.list, w.list_values, from, f);
+    }
+    fo.result = r.after;
+    fo.winner = w.who;
+    fo.chain.push_back(std::move(r));
+    note_row(fo);
+}
+
 static Result compose_impl(const Schema& schema, const BaseModel& base, const std::vector<OldWrite>& old,
                            const std::vector<ModInput>& mods, const Result* previous, const State* prepared = nullptr,
                            const Result* established = nullptr) {
@@ -2092,73 +2172,7 @@ static Result compose_impl(const Schema& schema, const BaseModel& base, const st
     // loaded: the archive writer's and old boot patches' result), the later one winning (packs.cpp parse_value); so two
     // packs' mul 2 and mul 3 give x3, not x6. Registry edits above them compose on the result.
     std::map<FieldRef, Value> below_packs;
-    for (const OldWrite& given : old) {
-        if (given.batch) continue;  // G4: a mod built for the Gate's boot document, its mod's edits (the stage took them)
-        OldWrite w = given;
-        const RegistrySpec* reg = schema.registry(w.field.registry);
-        if (!reg || !s.entry(w.field.registry, w.field.id)) continue;
-        ElementRef el;  // an old write into an element of a covered list
-        if (is_raw_field(w.field.field)) {  // a covered member is its Kiln field's place
-            const std::string key = cover_key(w.field.field.substr(4));
-            const auto covers = c.cover.find(w.field.registry);
-            if (covers != c.cover.end()) {
-                if (const auto k = covers->second.find(key); k != covers->second.end() && !k->second.converted) {
-                    w.field.field = k->second.field;
-                } else if (const size_t at = key.find('['); at != std::string::npos && key.back() == ']' && key.find('[', at + 1) == std::string::npos) {
-                    const auto o = covers->second.find(key.substr(0, at));
-                    if (o != covers->second.end() && !o->second.converted) {
-                        el.on = true, el.list = o->second.field, el.index = static_cast<uint32_t>(std::stoul(key.substr(at + 1, key.size() - at - 2)));
-                        w.field.field = o->second.field;
-                    }
-                }
-            }
-        }
-        const FieldSpec* f = reg->field(w.field.field);
-        const RawMember* m = nullptr;
-        if (!f && is_raw_field(w.field.field)) {
-            std::string why;
-            if ((m = s.raw_member(base, w.field.registry, w.field.id, w.field.field.substr(4), &why))) f = &m->spec;
-        }
-        if (!f) continue;
-        FieldOutcome& fo = s.touch(w.field);
-        if (m) {
-            if (fo.raw.empty()) fo.raw = m->spec.name;
-            if (!fo.raw_spec) fo.raw_spec = std::make_shared<const FieldSpec>(m->spec);
-        }
-        Value from = fo.result;
-        if (w.kind == WriterKind::OldPack || w.kind == WriterKind::Code) from = below_packs.try_emplace(w.field, fo.result).first->second;
-        ChainRow r;
-        r.kind = w.kind;
-        r.mod = w.mod;
-        r.who = w.who;
-        r.op = w.op;
-        r.list = w.list;
-        r.list_values = w.list_values;
-        r.front = w.front;
-        if (el.on) {  // an element row; one that does not apply there (no such element, a value out of range) is left out
-            if (f->type != FieldType::List || f->element == FieldType::Struct) continue;
-            FieldSpec es = *f;
-            es.type = f->element, es.element_fields.clear(), es.name = el.list + "[" + std::to_string(el.index) + "]";
-            Value next;
-            std::string why;
-            if (!element_step(el, w.op, es, from, &next, &why)) continue;
-            r.element = el, r.element_spec = std::make_shared<const FieldSpec>(es), r.after = next;
-        } else {
-            if (w.list == ListOp::None) {
-                std::string why;
-                if (!op_result(w.op, from, *f, &r.after, &why)) {
-                    const bool raw = is_raw_field(w.field.field);
-                    out.refused.push_back({w.mod, w.who, Stage::Alter, 0, w.field.text() + ": " + why, "",
-                                           w.field.registry, w.field.id, raw ? w.field.field.substr(4) : w.field.field, raw});
-                    continue;
-                }
-            } else r.after = list_step(w.list, w.list_values, from, f);
-        }
-        fo.result = r.after;
-        fo.winner = w.who;
-        fo.chain.push_back(std::move(r));
-        note_row(fo);
-    }
+    for (const OldWrite& given : old) apply_old_write(schema, base, c, s, given, below_packs, &out);
     if (previous) {
         out.game_texts = previous->game_texts;  // preserved across passes; live lore gameTexts compose on top
         for (const auto& [ref, gt] : previous->game_texts) {
@@ -2336,6 +2350,752 @@ Result compose_after(const Schema& schema, const BaseModel& base, const Result& 
 Result compose_after(const Schema& schema, const BaseModel& base, const PreparedBase& prepared,
                      const Result& previous, const std::vector<ModInput>& mods) {
     return compose_impl(schema, base, {}, mods, &previous, &prepared.state);
+}
+
+namespace {
+
+struct AdoptSvHash {
+    using is_transparent = void;
+    size_t operator()(std::string_view s) const noexcept { return std::hash<std::string_view>{}(s); }
+};
+struct AdoptSvEq {
+    using is_transparent = void;
+    bool operator()(std::string_view a, std::string_view b) const noexcept { return a == b; }
+};
+using AdoptStrSet = std::unordered_set<std::string, AdoptSvHash, AdoptSvEq>;
+
+std::string normalize_select_id(const std::string& raw_id) {
+    const bool upper = std::any_of(raw_id.begin(), raw_id.end(), [](char ch) { return ch >= 'A' && ch <= 'Z'; });
+    return raw_id.find(':') == std::string::npos && raw_id != "*" ? "game:" + lower(raw_id) : upper ? lower(raw_id) : raw_id;
+}
+
+bool value_names_any(const Value& v, const AdoptStrSet& ids) {
+    if (v.kind == Value::Text) {
+        if (v.t.find(':') == std::string::npos) return false;
+        const bool upper = std::any_of(v.t.begin(), v.t.end(), [](char ch) { return ch >= 'A' && ch <= 'Z'; });
+        return upper ? ids.count(lower(v.t)) != 0 : ids.count(v.t) != 0;
+    }
+    if (v.kind == Value::List || v.kind == Value::Struct)
+        for (const Value& x : v.list)
+            if (value_names_any(x, ids)) return true;
+    return false;
+}
+
+bool json_names_any(const json& j, const AdoptStrSet& ids) {
+    if (j.is_string()) {
+        const std::string& s = j.get_ref<const std::string&>();
+        if (s.find(':') == std::string::npos) return false;
+        const bool upper = std::any_of(s.begin(), s.end(), [](char ch) { return ch >= 'A' && ch <= 'Z'; });
+        return upper ? ids.count(lower(s)) != 0 : ids.count(s) != 0;
+    }
+    if (j.is_array()) {
+        for (const json& x : j)
+            if (json_names_any(x, ids)) return true;
+    } else if (j.is_object()) {
+        for (auto it = j.begin(); it != j.end(); ++it)
+            if (json_names_any(it.value(), ids)) return true;
+    }
+    return false;
+}
+
+bool edit_fails_before_select(const Schema& schema, const ModInput& m, const Batch& b, const Edit& e) {
+    std::string bad_id;
+    if (!mod_id_ok(m.id, &bad_id)) return true;
+    if (b.mod != m.id) return true;
+    if (e.entry == EntryOp::Add) return true;
+    const RegistrySpec* reg = schema.registry(e.registry);
+    if (!reg) return true;
+    if (b.stage == Stage::Alter) {
+        if (e.entry == EntryOp::None && !e.texts.empty()) {
+            for (const auto& [slot, _] : e.texts)
+                if (!reg->texts.count(slot)) return true;
+        } else {
+            const FieldSpec* f = e.entry != EntryOp::Remove && e.raw.empty() ? reg->field(e.element.on ? e.element.list : e.field) : nullptr;
+            if (e.entry != EntryOp::Remove && e.raw.empty() && !f) return true;
+            if (e.entry == EntryOp::None && e.raw.empty() && !e.map_key) {
+                std::string why;
+                if (!ops_allow(*f, e, &why)) return true;
+            }
+            if (e.element.on && !e.element.leaf.empty() && !reg->field(e.element.list)->element_field(e.element.leaf)) return true;
+        }
+    } else if (b.stage == Stage::Final) {
+        if (e.entry != EntryOp::Remove && e.raw.empty() && e.texts.empty() && !reg->field(e.element.on ? e.element.list : e.field)) return true;
+    }
+    if (e.select.where.is_object()) {
+        for (const auto& [k, _] : e.select.where.items())
+            if (k.find('[') != std::string::npos || !reg->field(k)) return true;
+    }
+    return false;
+}
+
+bool is_final_take_refusal(const Refusal& r) {
+    if (r.reason.rfind("mod id ", 0) == 0 || r.reason.rfind("a batch of mod ", 0) == 0 ||
+        r.reason == "an entry is added in stage add" || r.reason.rfind("no registry \"", 0) == 0 ||
+        r.reason.rfind("where: ", 0) == 0 || r.reason.rfind("no entry ", 0) == 0)
+        return true;
+    if (!r.registry.empty() && r.reason.rfind(r.registry + " has no field \"", 0) == 0) return true;
+    if (r.reason.find(" was removed by game build ") != std::string::npos ||
+        r.reason.find(" is retired (ids are never reused)") != std::string::npos)
+        return true;
+    return false;
+}
+
+}  // namespace
+
+bool compose_adopt(const Schema& schema, const BaseModel& base, const std::vector<OldWrite>& old,
+                   const std::vector<ModInput>& mods, const std::vector<EntryRef>& new_entries, Result* result,
+                   size_t compose_refused_begin, size_t compose_refused_end,
+                   std::vector<FieldRef>* newly_touched_fields, std::string* fallback_reason) {
+    auto fail = [&](const char* why) {
+        if (fallback_reason) *fallback_reason = why;
+        return false;
+    };
+    if (!result || new_entries.empty()) return true;
+    if (compose_refused_begin > compose_refused_end || compose_refused_end > result->refused.size())
+        return fail("refused slice out of bounds");
+
+    // Step A: compact hash indices over newly adopted entries + retired-id check.
+    AdoptStrSet new_keys;
+    AdoptStrSet new_ids;
+    AdoptStrSet new_regs;
+    new_keys.reserve(new_entries.size() * 2);
+    new_ids.reserve(new_entries.size() * 2);
+    std::unordered_map<std::string, std::unordered_map<std::string, std::vector<std::string>, AdoptSvHash, AdoptSvEq>, AdoptSvHash, AdoptSvEq> new_by_reg_ns;
+    for (const EntryRef& er : new_entries) {
+        const std::string key = er.registry + "|" + er.id;
+        if (base.retired.count(key)) return fail("adopted id is retired");
+        if (!new_keys.insert(key).second) return fail("duplicate adopted entry");
+        new_ids.insert(er.id);
+        new_regs.insert(er.registry);
+        const size_t colon = er.id.find(':');
+        if (colon == std::string::npos) return fail("adopted id lacks namespace");
+        new_by_reg_ns[er.registry][er.id.substr(0, colon + 1)].push_back(er.id);
+    }
+
+    // A loot row depends on its item by identity, even with no explicit reference in an edit.
+    for (const EntryRef& er : result->removed)
+        if (er.registry == "loot" && new_keys.count("items|" + er.id)) return fail("adopted item may restore a loot row");
+
+    // Step B: scan mods to validate preconditions, collect new Stage::Add edits in exact order, and find matching Alter/Final edits.
+    struct NewAdd {
+        size_t mi = 0, bi = 0, ei = 0;
+        EntryRef ref;
+        std::string like, mod, source;
+        uint32_t n = 0;
+    };
+    struct MatchEdit {
+        size_t mi = 0, bi = 0, ei = 0;
+        uint8_t gen = 0;
+        bool exact = false;
+        std::string norm_id;
+    };
+    std::vector<NewAdd> new_adds;
+    new_adds.reserve(new_entries.size());
+    std::vector<EntryRef> merged_added;
+    merged_added.reserve(result->added.size() + new_entries.size());
+    std::vector<MatchEdit> matches;
+
+    // Precompute non-game ids in base for any registry in new_regs (empty in real games; guards synthetic bases).
+    std::unordered_map<std::string, std::vector<std::string_view>, AdoptSvHash, AdoptSvEq> base_non_game;
+    for (const std::string& reg : new_regs) {
+        if (const auto r = base.registries.find(reg); r != base.registries.end()) {
+            for (const BaseModel::Entry& be : r->second)
+                if (be.id.rfind("game:", 0) != 0) base_non_game[reg].push_back(be.id);
+        }
+    }
+
+    for (size_t mi = 0; mi < mods.size(); ++mi) {
+        const ModInput& m = mods[mi];
+        if (m.code) return fail("mod has code callback");
+        const uint8_t gen = m.generation ? 1 : 0;
+        std::string bad_id;
+        const bool m_ok = mod_id_ok(m.id, &bad_id);
+        for (size_t bi = 0; bi < m.batches.size(); ++bi) {
+            const Batch& b = m.batches[bi];
+            if (b.stage == Stage::Add) {
+                for (size_t ei = 0; ei < b.edits.size(); ++ei) {
+                    const Edit& e = b.edits[ei];
+                    if (e.entry != EntryOp::Add) continue;
+                    const std::string key = e.registry + "|" + e.add_id;
+                    const bool is_new = new_keys.count(key) != 0 && b.source.rfind("front-end:", 0) == 0 && m_ok && b.mod == m.id;
+                    if (is_new) {
+                        if (!e.add_fields.empty() || !e.texts.empty()) return fail("adopted add has fields or texts");
+                        new_adds.push_back({mi, bi, ei, {e.registry, e.add_id}, lower(e.like), m.id, b.source, e.n});
+                        merged_added.push_back({e.registry, e.add_id});
+                    } else {
+                        if (new_keys.count(key)) return fail("existing add collides with adopted id");
+                        if (!e.like.empty() && new_keys.count(e.registry + "|" + lower(e.like)))
+                            return fail("existing add likes adopted entry");
+                        if (m_ok && b.mod == m.id) {
+                            if (result->definitions.count({e.registry, e.add_id})) {
+                                merged_added.push_back({e.registry, e.add_id});
+                            } else {
+                                // A previously refused add may now succeed if its reference/like was adopted.
+                                return fail("previously refused add in mods");
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
+            // Alter / Final
+            for (size_t ei = 0; ei < b.edits.size(); ++ei) {
+                const Edit& e = b.edits[ei];
+                // F4: any edit value referencing a newly adopted id may un-refuse an existing entry's edit in check_references.
+                if (value_names_any(e.op.value, new_ids)) return fail("edit value references adopted entry");
+                for (const Value& lv : e.list_values)
+                    if (value_names_any(lv, new_ids)) return fail("edit list references adopted entry");
+                if (e.map_key && json_names_any(e.map_op, new_ids)) return fail("map edit references adopted entry");
+                for (const RawWrite& rw : e.raw)
+                    if (json_names_any(rw.op, new_ids)) return fail("raw edit references adopted entry");
+                if (e.select.where.is_object() && json_names_any(e.select.where, new_ids))
+                    return fail("where condition references adopted entry");
+
+                // Programs and mod attributes may have become known after the stage. map_target must
+                // classify existing item configs again, even when adopting an unrelated registry.
+                const bool config = e.map_key && e.registry == "items" && e.field.starts_with("configs.");
+                if (!new_regs.count(e.registry) && !config) continue;
+                const std::string norm = normalize_select_id(e.select.id);
+                const size_t wild = norm.find_first_of("*?");
+                bool matched = false;
+                if (wild == std::string::npos) {
+                    matched = new_keys.count(e.registry + "|" + norm) != 0;
+                } else {
+                    const std::string prefix = norm.substr(0, wild);
+                    const size_t colon = prefix.find(':');
+                    if (colon != std::string::npos) {
+                        const std::string_view ns(prefix.data(), colon + 1);
+                        if (const auto rm = new_by_reg_ns.find(e.registry); rm != new_by_reg_ns.end()) {
+                            if (const auto nm = rm->second.find(ns); nm != rm->second.end()) {
+                                for (const std::string& aid : nm->second) {
+                                    if (aid.compare(0, prefix.size(), prefix) == 0 && glob_ci(norm, aid)) {
+                                        matched = true;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        if (matched) {
+                            // Q1: verify this namespaced glob cannot also match any pre-existing entry.
+                            for (auto it = result->definitions.lower_bound(EntryRef{e.registry, prefix});
+                                 it != result->definitions.end() && it->first.registry == e.registry &&
+                                 it->first.id.compare(0, prefix.size(), prefix) == 0;
+                                 ++it) {
+                                if (glob_ci(norm, it->first.id)) return fail("glob matches both existing and adopted entries");
+                            }
+                            if (const auto bng = base_non_game.find(e.registry); bng != base_non_game.end()) {
+                                for (std::string_view bid : bng->second)
+                                    if (bid.size() >= prefix.size() && bid.compare(0, prefix.size(), prefix) == 0 &&
+                                        glob_ci(norm, std::string(bid)))
+                                        return fail("glob matches base non-game and adopted entries");
+                            }
+                        }
+                    }
+                }
+                if (!matched) {
+                    if (config) return fail("existing item config needs current attribute facts");
+                    continue;
+                }
+                if (edit_fails_before_select(schema, m, b, e)) continue;
+                if (e.entry == EntryOp::Remove) return fail("remove targets adopted entry");
+                matches.push_back({mi, bi, ei, gen, wild == std::string::npos, norm});
+            }
+        }
+    }
+    if (new_adds.size() != new_entries.size()) return fail("adopted add edits mismatch");
+    if (merged_added.size() != result->added.size() + new_entries.size()) return fail("added entries count mismatch");
+
+    // Verify exact-ID matching edits' prior "no entry" refusals exist in result->refused[compose_refused_begin..compose_refused_end).
+    std::vector<uint8_t> drop_prior(compose_refused_end - compose_refused_begin, 0);
+    {
+        struct EditKey {
+            std::string_view mod, source;
+            Stage stage;
+            uint32_t n;
+            auto operator<=>(const EditKey&) const = default;
+        };
+        std::set<EditKey> match_keys;
+        for (const MatchEdit& me : matches) {
+            const ModInput& m = mods[me.mi];
+            const Batch& b = m.batches[me.bi];
+            const Edit& e = b.edits[me.ei];
+            if (!match_keys.emplace(EditKey{m.id, b.source, b.stage, e.n}).second)
+                return fail("duplicate matching edit key");
+            if (!me.exact) continue;
+            const std::string want_reason = "no entry " + me.norm_id + " in " + e.registry;
+            size_t found = SIZE_MAX;
+            for (size_t i = compose_refused_begin; i < compose_refused_end; ++i) {
+                if (drop_prior[i - compose_refused_begin]) continue;
+                const Refusal& r = result->refused[i];
+                if (r.mod == m.id && r.source == b.source && r.stage == b.stage && r.n == e.n &&
+                    r.registry == e.registry && r.id == me.norm_id && r.reason == want_reason) {
+                    if (found != SIZE_MAX) return fail("ambiguous prior no-entry refusal");
+                    found = i;
+                }
+            }
+            if (found == SIZE_MAX) return fail("expected prior no-entry refusal not found");
+            drop_prior[found - compose_refused_begin] = 1;
+        }
+    }
+
+    // Step C: resolve `like` base entries (only for registries in new_regs that have non-empty like) and replay OldWrites on touched likes.
+    std::unordered_map<std::string, std::unordered_map<std::string_view, const BaseModel::Entry*, AdoptSvHash, AdoptSvEq>, AdoptSvHash, AdoptSvEq> base_idx;
+    AdoptStrSet like_regs;
+    for (const NewAdd& na : new_adds)
+        if (!na.like.empty()) like_regs.insert(na.ref.registry);
+    for (const std::string& reg : like_regs) {
+        if (const auto r = base.registries.find(reg); r != base.registries.end()) {
+            auto& m = base_idx[reg];
+            m.reserve(r->second.size() * 2);
+            for (const BaseModel::Entry& be : r->second) m.insert_or_assign(be.id, &be);  // last row wins, as in State::add_entry
+        }
+    }
+
+    std::set<EntryRef> removed_set(result->removed.begin(), result->removed.end());
+    std::vector<const BaseModel::Entry*> add_like_ptrs(new_adds.size(), nullptr);
+    AdoptStrSet used_likes;
+    for (size_t i = 0; i < new_adds.size(); ++i) {
+        const NewAdd& na = new_adds[i];
+        if (na.like.empty()) continue;
+        const auto rm = base_idx.find(na.ref.registry);
+        const auto it = rm == base_idx.end() ? decltype(rm->second.end()){} : rm->second.find(na.like);
+        if (rm == base_idx.end() || it == rm->second.end()) return fail("adopted like missing from base");
+        if (!it->second->removed_in.empty()) return fail("adopted like removed in game build");
+        if (removed_set.count({na.ref.registry, na.like})) return fail("adopted like was removed");
+        add_like_ptrs[i] = it->second;
+        used_likes.insert(na.ref.registry + "|" + na.like);
+    }
+
+    Result mini;
+    Ctx c{schema, mini, base, {}, {}, {}, {}, {}};
+    c.adopt_mini = true;
+    for (const std::string& reg : new_regs) {
+        if (const auto rc = base.raw_cover.find(reg); rc != base.raw_cover.end()) {
+            for (const auto& [key, cover] : rc->second) {
+                const std::string k = cover_key(key);
+                c.cover[reg][k] = cover;
+                if (cover.converted) c.converted[{reg, cover.field}].push_back(k);
+            }
+        }
+    }
+    for (const ModInput& m : mods)
+        for (const Refusal& x : m.refused)
+            if (const size_t bar = x.entry.find('|'); bar != std::string::npos)
+                c.refused_add.try_emplace({x.entry.substr(0, bar), lower(x.entry.substr(bar + 1))}, x.reason);
+
+    // Replay OldWrites ONLY for `like` entries actually targeted by `old`.
+    std::unordered_map<std::string, std::map<std::string, Value>, AdoptSvHash, AdoptSvEq> like_post_old;
+    if (!old.empty() && !used_likes.empty()) {
+        std::unordered_map<std::string, std::vector<const OldWrite*>, AdoptSvHash, AdoptSvEq> old_by_like;
+        for (const OldWrite& ow : old) {
+            if (ow.batch) continue;
+            if (!like_regs.count(ow.field.registry)) continue;
+            const std::string lk = ow.field.registry + "|" + ow.field.id;
+            if (used_likes.count(lk)) old_by_like[lk].push_back(&ow);
+        }
+        for (const auto& [lk, writes] : old_by_like) {
+            const size_t bar = lk.find('|');
+            const std::string reg = lk.substr(0, bar), id = lk.substr(bar + 1);
+            const BaseModel::Entry* be = base_idx.at(reg).at(id);
+            State ls;
+            EntryState es;
+            es.id = be->id;
+            es.traits = be->traits;
+            es.base = be->fields;
+            es.archive = be->archive;
+            es.archive_fields = be->archive_fields;
+            es.covers = be->covers;
+            ls.add_entry(reg, std::move(es));
+            std::map<FieldRef, Value> below_packs;
+            for (const OldWrite* ow : writes) apply_old_write(schema, base, c, ls, *ow, below_packs, nullptr);
+            auto merged = ls.entry(reg, id)->base;
+            for (auto it = ls.fields.lower_bound({reg, id, ""}); it != ls.fields.end() && it->first.registry == reg && it->first.id == id; ++it)
+                merged[it->first.field] = it->second.result;
+            like_post_old.emplace(lk, std::move(merged));
+        }
+    }
+
+    auto like_fields_of = [&](size_t i) -> const std::map<std::string, Value>* {
+        if (!add_like_ptrs[i]) return nullptr;
+        if (!like_post_old.empty()) {
+            const std::string lk = new_adds[i].ref.registry + "|" + new_adds[i].like;
+            if (const auto it = like_post_old.find(lk); it != like_post_old.end()) return &it->second;
+        }
+        return &add_like_ptrs[i]->fields;
+    };
+
+    // Step D: run Alter + Final ONLY on adopted entries that at least one matching edit can actually select.
+    State s;
+    std::vector<uint8_t> entry_touched(new_adds.size(), 0);
+    std::map<EntryRef, std::map<std::string, Value>> saved_constructors;
+    if (!matches.empty()) {
+        // Track which registries have matching raw/map_key edits (only those can mutate EntryState::base after Stage::Add).
+        AdoptStrSet base_mutating_regs;
+        for (const MatchEdit& me : matches) {
+            const Edit& e = mods[me.mi].batches[me.bi].edits[me.ei];
+            if (!e.raw.empty() || e.map_key) base_mutating_regs.insert(e.registry);
+        }
+        // Mark only the adopted entries that at least one matching edit's registry + id/glob can hit.
+        AdoptStrSet exact_targets;
+        struct GlobPat {
+            std::string_view reg;
+            std::string_view prefix;
+            const std::string* norm;
+        };
+        std::vector<GlobPat> glob_pats;
+        for (const MatchEdit& me : matches) {
+            const Edit& e = mods[me.mi].batches[me.bi].edits[me.ei];
+            if (me.exact) {
+                exact_targets.insert(e.registry + "|" + me.norm_id);
+            } else {
+                const size_t wild = me.norm_id.find_first_of("*?");
+                glob_pats.push_back({e.registry, std::string_view(me.norm_id.data(), wild), &me.norm_id});
+            }
+        }
+        for (size_t i = 0; i < new_adds.size(); ++i) {
+            const NewAdd& na = new_adds[i];
+            bool hit = exact_targets.count(na.ref.registry + "|" + na.ref.id) != 0;
+            if (!hit) {
+                for (const GlobPat& gp : glob_pats) {
+                    if (gp.reg == na.ref.registry && na.ref.id.size() >= gp.prefix.size() &&
+                        na.ref.id.compare(0, gp.prefix.size(), gp.prefix) == 0 && glob_ci(*gp.norm, na.ref.id)) {
+                        hit = true;
+                        break;
+                    }
+                }
+            }
+            if (!hit) continue;
+            entry_touched[i] = 1;
+            EntryState n;
+            n.id = na.ref.id;
+            n.added = true;
+            n.adopted = true;
+            n.like = na.like;
+            if (add_like_ptrs[i]) {
+                n.traits = add_like_ptrs[i]->traits;
+                n.base = *like_fields_of(i);
+            }
+            if (base_mutating_regs.count(na.ref.registry)) saved_constructors[na.ref] = n.base;
+            s.add_entry(na.ref.registry, std::move(n));
+            c.adders[na.ref] = {na.mod, na.source, na.n};
+        }
+        // Group matching edits by (gen, stage) preserving exact (mi, bi, ei) order.
+        for (uint8_t generation = 0; generation < 2; ++generation) {
+            c.generation = generation;
+            // Alter
+            for (const MatchEdit& me : matches) {
+                if (me.gen != generation) continue;
+                const ModInput& m = mods[me.mi];
+                const Batch& b = m.batches[me.bi];
+                if (b.stage != Stage::Alter) continue;
+                run_edit(c, s, {m.id, b.source, Stage::Alter}, b.edits[me.ei], true, nullptr);
+            }
+            // Final: per-mod scratch overlay over post-alter state, then held edits in load order.
+            struct Held {
+                Who who;
+                Edit edit;
+                std::vector<std::string> ids;
+                std::string dropped_by;
+            };
+            std::vector<Held> held;
+            size_t idx = 0;
+            while (idx < matches.size()) {
+                if (matches[idx].gen != generation || mods[matches[idx].mi].batches[matches[idx].bi].stage != Stage::Final) {
+                    ++idx;
+                    continue;
+                }
+                const size_t cur_mi = matches[idx].mi;
+                const ModInput& m = mods[cur_mi];
+                State scratch;
+                scratch.parent = &s;
+                Result ignored;
+                Ctx sc{schema, ignored, base, c.converted, {}, {}, c.cover, {}};
+                sc.generation = c.generation;
+                sc.adopt_mini = true;
+                while (idx < matches.size() && matches[idx].mi == cur_mi) {
+                    const MatchEdit& me = matches[idx++];
+                    if (me.gen != generation) continue;
+                    const Batch& b = m.batches[me.bi];
+                    if (b.stage != Stage::Final) continue;
+                    const Edit& e = b.edits[me.ei];
+                    const Who w{m.id, b.source, Stage::Final};
+                    std::vector<std::string> ids;
+                    std::string why, dropped_by;
+                    if (!select(StateView(scratch, &schema), schema, scratch, e.registry, e.select, &ids, &why, &dropped_by)) {
+                        refuse(c, w, e, why);
+                        continue;
+                    }
+                    held.push_back({w, e, ids, dropped_by});
+                    if (dropped_by.empty()) run_edit(sc, scratch, w, e, false, &ids);
+                }
+            }
+            for (const Held& h : held) {
+                if (!h.dropped_by.empty()) {
+                    mini.lines.push_back({LineKind::Dropped, {h.edit.registry, h.edit.select.id, edit_field(h.edit)}, h.dropped_by, h.who.mod,
+                                          "dropped: " + h.edit.select.id + " was removed by " + h.dropped_by + "; " + h.who.mod + "'s edit into it is not applied"});
+                    continue;
+                }
+                run_edit(c, s, h.who, h.edit, true, &h.ids);
+            }
+        }
+        c.generation = 0;
+        refuse_short_lists(c, s);
+    }
+
+    // Step E: verify references on adopted entries only (if any reference is gone, fall back to full compose).
+    {
+        std::unordered_map<std::string, std::vector<const FieldSpec*>, AdoptSvHash, AdoptSvEq> ref_fields;
+        AdoptStrSet target_regs;
+        for (const std::string& reg : new_regs) {
+            const RegistrySpec* rs = schema.registry(reg);
+            if (!rs) continue;
+            for (const auto& [fname, f] : rs->fields) {
+                if (fname.find("[]") != std::string::npos || !has_refs(schema, f)) continue;
+                ref_fields[reg].push_back(&f);
+                auto add_target = [&](const std::string& tr) {
+                    if (tr.empty()) return;
+                    target_regs.insert(tr);
+                    if (tr == "templates")
+                        for (const char* kr : kTemplateRegistries) target_regs.insert(kr);
+                };
+                if (f.type == FieldType::Id || (f.type == FieldType::List && f.element == FieldType::Id)) add_target(f.ref);
+                else if (f.type == FieldType::List && f.element == FieldType::Struct)
+                    for (const FieldSpec& leaf : f.element_fields)
+                        if (leaf.type == FieldType::Id) add_target(leaf.ref);
+            }
+        }
+        if (!ref_fields.empty()) {
+            AdoptStrSet gone_keys;
+            for (const EntryRef& er : result->removed) gone_keys.insert(er.registry + "|" + er.id);
+            for (const std::string& rid : base.retired) gone_keys.insert(rid);
+            std::unordered_map<std::string, AdoptStrSet, AdoptSvHash, AdoptSvEq> target_base_non_game;
+            for (const std::string& tr : target_regs) {
+                if (const auto r = base.registries.find(tr); r != base.registries.end()) {
+                    for (const BaseModel::Entry& be : r->second) {
+                        if (!be.removed_in.empty()) gone_keys.insert(tr + "|" + be.id);
+                        if (be.id.rfind("game:", 0) != 0) target_base_non_game[tr].insert(be.id);
+                    }
+                }
+            }
+            auto is_gone_in = [&](const std::string& reg, const std::string& id) -> bool {
+                const std::string key = lower(id);
+                const std::string rk = reg + "|" + key;
+                if (gone_keys.count(rk)) return true;
+                if (new_keys.count(rk)) return false;
+                if (result->definitions.count({reg, key})) return false;
+                if (key.rfind("game:", 0) == 0) {
+                    if (c.refused_add.count({reg, key})) {
+                        // A pre-stage refused add for a game: id only matters if the base doesn't hold it.
+                        if (const auto r = base.registries.find(reg); r != base.registries.end())
+                            for (const BaseModel::Entry& be : r->second)
+                                if (be.id == key) return false;
+                        return true;
+                    }
+                    return false;
+                }
+                if (const auto it = target_base_non_game.find(reg); it != target_base_non_game.end() && it->second.count(key)) return false;
+                return true;
+            };
+            auto is_gone = [&](const std::string& reg, const std::string& id) -> bool {
+                if (!is_gone_in(reg, id)) return false;
+                if (reg != "templates") return true;
+                const std::string key = lower(id);
+                for (const char* kr : kTemplateRegistries) {
+                    const std::string rk = std::string(kr) + "|" + key;
+                    const bool known = new_keys.count(rk) || result->definitions.count({kr, key}) || gone_keys.count(rk) ||
+                                       c.refused_add.count({kr, key}) ||
+                                       (target_base_non_game.count(kr) && target_base_non_game[kr].count(key));
+                    if (known) return is_gone_in(kr, id);
+                }
+                return true;
+            };
+            AdoptStrSet clean_likes;
+            std::vector<Ref> refs;
+            for (size_t i = 0; i < new_adds.size(); ++i) {
+                const NewAdd& na = new_adds[i];
+                const auto rfi = ref_fields.find(na.ref.registry);
+                if (rfi == ref_fields.end()) continue;
+                const bool has_field_edits = entry_touched[i] &&
+                    s.fields.lower_bound({na.ref.registry, na.ref.id, ""}) != s.fields.end() &&
+                    s.fields.lower_bound({na.ref.registry, na.ref.id, ""})->first.registry == na.ref.registry &&
+                    s.fields.lower_bound({na.ref.registry, na.ref.id, ""})->first.id == na.ref.id;
+                const std::string lk = na.ref.registry + "|" + na.like;
+                if (!has_field_edits && !na.like.empty() && clean_likes.count(lk)) continue;
+                const std::map<std::string, Value>* base_fields = entry_touched[i] ? &s.entry(na.ref.registry, na.ref.id)->base : like_fields_of(i);
+                for (const FieldSpec* f : rfi->second) {
+                    const Value* val = nullptr;
+                    if (has_field_edits) {
+                        if (const FieldOutcome* fo = s.find_field({na.ref.registry, na.ref.id, f->name})) val = &fo->result;
+                    }
+                    if (!val && base_fields) {
+                        if (const auto bf = base_fields->find(f->name); bf != base_fields->end()) val = &bf->second;
+                    }
+                    if (!val) continue;
+                    refs.clear();
+                    refs_of(schema, *f, *val, f->name, &refs);
+                    for (const auto& [path, target_id] : refs)
+                        if (is_gone(ref_registry(*f, path), target_id)) return fail("adopted entry has bad reference");
+                }
+                if (!has_field_edits && !na.like.empty()) clean_likes.insert(lk);
+            }
+        }
+    }
+
+    // Step F: verify conflict lines and refusals can be merged in 100% exact order (BEFORE mutating *result).
+    if (!mini.lines.empty() && !result->lines.empty()) return fail("conflict lines interleave");
+
+    std::vector<Refusal> remaining_prior;
+    remaining_prior.reserve(compose_refused_end - compose_refused_begin);
+    for (size_t i = compose_refused_begin; i < compose_refused_end; ++i)
+        if (!drop_prior[i - compose_refused_begin]) remaining_prior.push_back(result->refused[i]);
+
+    std::vector<Refusal> merged_compose_refused;
+    if (mini.refused.empty()) {
+        merged_compose_refused = std::move(remaining_prior);
+    } else if (remaining_prior.empty()) {
+        merged_compose_refused = std::move(mini.refused);
+    } else {
+        // Rank every refusal by its exact execution phase and (mi, bi, ei) position in mods.
+        struct RefKey {
+            std::string_view mod, source;
+            Stage stage;
+            uint32_t n;
+            auto operator<=>(const RefKey&) const = default;
+        };
+        struct Loc {
+            uint8_t gen = 0;
+            size_t mi = 0, bi = 0, ei = 0;
+            bool dup = false;
+        };
+        std::map<RefKey, Loc> edit_loc;
+        for (size_t mi = 0; mi < mods.size(); ++mi) {
+            const ModInput& m = mods[mi];
+            const uint8_t gen = m.generation ? 1 : 0;
+            for (size_t bi = 0; bi < m.batches.size(); ++bi) {
+                const Batch& b = m.batches[bi];
+                for (size_t ei = 0; ei < b.edits.size(); ++ei) {
+                    const auto [it, ins] = edit_loc.emplace(RefKey{m.id, b.source, b.stage, b.edits[ei].n}, Loc{gen, mi, bi, ei, false});
+                    if (!ins) it->second.dup = true;
+                }
+            }
+        }
+        std::set<std::pair<std::string_view, std::string_view>> old_who;
+        for (const OldWrite& ow : old)
+            if (!ow.batch) old_who.emplace(ow.mod, ow.who);
+
+        using OrderKey = std::tuple<uint8_t, size_t, size_t, size_t>;
+        auto rank_of = [&](const Refusal& r, OrderKey* out_key) -> bool {
+            if (r.reason.find("drop group") != std::string::npos ||
+                r.reason.find("drop tables were not read") != std::string::npos)
+                return false;
+            if (r.reason.ends_with("; this edit was not applied there")) {
+                *out_key = {9, 0, 0, 0};
+                return true;
+            }
+            if (r.reason.find("conflicts with removal of ") != std::string::npos ||
+                (!r.entry.empty() && r.reason.find(" refused: ") != std::string::npos)) {
+                *out_key = {9, 0, 0, 0};
+                return true;
+            }
+            if (r.reason.find(" would be left with ") != std::string::npos &&
+                r.reason.find("; it holds at least ") != std::string::npos) {
+                *out_key = {8, 0, 0, 0};
+                return true;
+            }
+            const auto it = edit_loc.find(RefKey{r.mod, r.source, r.stage, r.n});
+            const bool is_old = r.stage == Stage::Alter && r.n == 0 && old_who.count({r.mod, r.source}) != 0;
+            if (it == edit_loc.end()) {
+                if (!is_old) return false;
+                *out_key = {0, 0, 0, 0};
+                return true;
+            }
+            if (it->second.dup || is_old) return false;
+            const Loc& loc = it->second;
+            uint8_t phase = 1;
+            if (r.stage == Stage::Add) phase = 1;
+            else if (r.stage == Stage::Alter) phase = loc.gen ? 5 : 2;
+            else phase = is_final_take_refusal(r) ? (loc.gen ? 6 : 3) : (loc.gen ? 7 : 4);
+            *out_key = {phase, loc.mi, loc.bi, loc.ei};
+            return true;
+        };
+
+        std::vector<OrderKey> prior_keys(remaining_prior.size()), mini_keys(mini.refused.size());
+        bool prior_has_short = false, mini_has_short = false;
+        for (size_t i = 0; i < remaining_prior.size(); ++i) {
+            if (!rank_of(remaining_prior[i], &prior_keys[i])) return fail("prior refusal rank ambiguous");
+            if (i > 0 && prior_keys[i] < prior_keys[i - 1]) return fail("prior refusals not monotonic");
+            if (std::get<0>(prior_keys[i]) == 8) prior_has_short = true;
+        }
+        for (size_t i = 0; i < mini.refused.size(); ++i) {
+            if (!rank_of(mini.refused[i], &mini_keys[i])) return fail("mini refusal rank ambiguous");
+            if (i > 0 && mini_keys[i] < mini_keys[i - 1]) return fail("mini refusals not monotonic");
+            if (std::get<0>(mini_keys[i]) == 8) mini_has_short = true;
+            if (std::get<0>(mini_keys[i]) == 9) return fail("mini check_references refusal");
+        }
+        if (prior_has_short && mini_has_short) return fail("short-list refusals interleave");
+        merged_compose_refused.reserve(remaining_prior.size() + mini.refused.size());
+        size_t pi = 0, mi_idx = 0;
+        while (pi < remaining_prior.size() && mi_idx < mini.refused.size()) {
+            if (prior_keys[pi] <= mini_keys[mi_idx]) merged_compose_refused.push_back(std::move(remaining_prior[pi++]));
+            else merged_compose_refused.push_back(std::move(mini.refused[mi_idx++]));
+        }
+        while (pi < remaining_prior.size()) merged_compose_refused.push_back(std::move(remaining_prior[pi++]));
+        while (mi_idx < mini.refused.size()) merged_compose_refused.push_back(std::move(mini.refused[mi_idx++]));
+    }
+
+    // Step G: commit in-place to *result (zero fallbacks possible past this point).
+    for (size_t i = 0; i < new_adds.size(); ++i) {
+        const NewAdd& na = new_adds[i];
+        EntryDefinition d;
+        d.like = na.like;
+        d.base = na.like;
+        d.mod = na.mod;
+        d.source = na.source;
+        d.n = na.n;
+        if (!entry_touched[i]) {
+            if (add_like_ptrs[i]) {
+                d.traits = add_like_ptrs[i]->traits;
+                const auto* bf = like_fields_of(i);
+                d.constructor_values = *bf;
+                d.values = *bf;
+            }
+        } else {
+            EntryState* e = s.entry(na.ref.registry, na.ref.id);
+            d.traits = std::move(e->traits);
+            d.texts = std::move(e->texts);
+            d.texts_by = std::move(e->texts_by);
+            if (const auto sc = saved_constructors.find(na.ref); sc != saved_constructors.end()) {
+                d.constructor_values = std::move(sc->second);
+                d.values = std::move(e->base);
+            } else {
+                d.constructor_values = e->base;
+                d.values = std::move(e->base);
+            }
+            for (auto f = s.fields.lower_bound({na.ref.registry, na.ref.id, ""});
+                 f != s.fields.end() && f->first.registry == na.ref.registry && f->first.id == na.ref.id; ++f)
+                if (!is_raw_field(f->first.field) && !is_map_key(f->first.field)) d.values[f->first.field] = f->second.result;
+        }
+        result->definitions[na.ref] = std::move(d);
+    }
+    if (newly_touched_fields) {
+        newly_touched_fields->clear();
+        newly_touched_fields->reserve(s.fields.size());
+    }
+    for (auto& [fr, fo] : s.fields) {
+        if (newly_touched_fields) newly_touched_fields->push_back(fr);
+        result->fields[fr] = std::move(fo);
+    }
+    result->added = std::move(merged_added);
+    if (!mini.lines.empty()) result->lines = std::move(mini.lines);
+    {
+        std::vector<Refusal> rebuilt;
+        rebuilt.reserve(compose_refused_begin + merged_compose_refused.size() + (result->refused.size() - compose_refused_end));
+        for (size_t i = 0; i < compose_refused_begin; ++i) rebuilt.push_back(std::move(result->refused[i]));
+        for (Refusal& r : merged_compose_refused) rebuilt.push_back(std::move(r));
+        for (size_t i = compose_refused_end; i < result->refused.size(); ++i) rebuilt.push_back(std::move(result->refused[i]));
+        result->refused = std::move(rebuilt);
+    }
+    return true;
 }
 
 }  // namespace kc::registry

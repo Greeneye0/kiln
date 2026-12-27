@@ -315,6 +315,16 @@ std::shared_ptr<const PreparedBase> prepare_base(const BaseModel& base, const Re
 Result compose_after(const Schema& schema, const BaseModel& base, const PreparedBase& prepared,
                      const Result& previous, const std::vector<ModInput>& mods);
 
+// Incremental composition for newly adopted front-end entries (registry_entries_adopt): composes only what `new_entries`
+// (already inserted into `mods` as Stage::Add batches with source "front-end:...") can change over `*result` (whose
+// compose-stage refusals sit in `result->refused[compose_refused_begin .. compose_refused_end)`). Returns true after
+// updating `*result` in place and recording every newly composed FieldRef in `newly_touched_fields`; returns false with
+// `*result` unchanged and names why in `*fallback_reason` whenever equivalence with full compose() is not proven.
+bool compose_adopt(const Schema& schema, const BaseModel& base, const std::vector<OldWrite>& old,
+                   const std::vector<ModInput>& mods, const std::vector<EntryRef>& new_entries, Result* result,
+                   size_t compose_refused_begin, size_t compose_refused_end,
+                   std::vector<FieldRef>* newly_touched_fields, std::string* fallback_reason);
+
 // The registry rows of a chain over another value below them (the live back-end: a pack's value under a relative layer).
 Value evaluate(const std::vector<ChainRow>& rows, const Value& below, const FieldSpec& f);
 // A back-end with a refusal path must use this overload: false + *why names the failed row (when requested).
