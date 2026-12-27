@@ -4,7 +4,78 @@ A dedicated server can give each character a separate life on one world. The pla
 single-player and other servers. Progress here stays here across saves, leaving, rejoining and restarting the server.
 The feature is off by default.
 
+**Choose the starting profile before you turn it on.** The first join after that makes the server's copy of a character,
+and the profile decides what goes into it. The built-in `fresh` starts every character at level 1 with empty bags and no
+quests or skills on this server, also those of players who have played here for months. For a server that already has
+players, use the first of the two setups below.
+
+## Your server already has players: keep what they have
+
+1. Stop the dedicated server and make a backup of its world.
+2. Save this profile as `kiln/config/character-profiles/keep-everything.json`:
+
+```json
+{
+  "name": "keep-everything",
+  "displayName": "Keep everything",
+  "revision": 1,
+  "parts": {
+    "quests": "keep",
+    "knowledge": "keep",
+    "level": "keep",
+    "skills": "keep",
+    "inventory": "keep",
+    "equipment": "keep",
+    "buffs": "keep",
+    "appearance": "keep",
+    "spawn": "keep",
+    "modData": "keep"
+  }
+}
+```
+
+3. Put this in `kiln/config/server-characters.json`:
+
+```json
+{
+  "enabled": true,
+  "profile": { "default": "keep-everything" },
+  "key": "character",
+  "mode": "persist"
+}
+```
+
+4. Start the server and check `kiln.log` for `server-characters: enabled`. At a player's first join the log says
+   `server-characters: created`, with `keep-everything`, the character's level and `Applied` behind each part.
+
+Write out all ten parts: a part you leave out follows `fresh` and is reset. At the first join the server takes the character
+as the player brings it: level and XP, skills, bags, worn gear, food, recipes and other knowledge, the game's quest journal
+and the look. The spawn point stays the one this world has for that player. From then on the server plays its own copy, and
+progress made here no longer goes into the player's own file. Leave `mode` on `persist`: with `everyJoin` the server would
+take the player's own file again at each join and drop what was earned here.
+
+**What `keep` cannot bring over**
+
+- **What Kiln mods stored for this character on this server before:** progress of quests a mod adds, currencies and other
+  values that belong to the world, items in extra storage a mod adds, and data a mod keeps on a single item. Server
+  characters keep their own set of these, and it starts empty. The old set stays in the world's files and counts again when
+  you turn the feature off. If your mods store such things, try it with one character on a copy of the server first.
+- **Mod data that travels with the character** (counters, mod skills) comes from the player's own Kiln, once, at that first
+  join. A player without Kiln brings none, and the server's earlier copy is not used. With `"importProgress": false` in
+  `characters.json` the server refuses the join instead.
+- **The explored map and heard voice lines** are only on the player's PC. The player still sees them.
+
+A character that has never been saved is refused, and so is one whose skills cost more points than this server grants or
+include a skill it doesn't have. The log gives the reason. `keep` believes the character it is given, edits included.
+
+**Already started with `fresh` by mistake?** Nothing is lost on the players' side: their own characters were not changed. Set
+up `keep-everything` as above, restart, and run `chars delete <player>` for each affected player while they are offline.
+What they did with that character since then is deleted with it. Their next join takes over their own character. `fresh`
+also put their respawn point back to the start of the world; they choose a new one in the game.
+
 ## Start everyone fresh
+
+This is for a new server or a new season: everyone begins at level 1 here, whatever they bring.
 
 1. Stop the dedicated server. Put the following in `kiln/config/server-characters.json`.
 2. Start the server and check `kiln.log` for `server-characters: enabled`.
