@@ -124,6 +124,22 @@ programs may use it.
 | `profile create NAME [--copy-from P]`, `profile add P kind:id[@version]... [--disabled]`, `profile show P [--side S]` | Launcher profiles. `show` prints the resolved load order. First adds can include an installed [settings companion](modding/manifest.md#settings-for-a-gameplay-mod-settingsfor) or its gameplay mod. `--disabled` adds only the named entries. Paired updates keep disabled entries off. Add a single entry explicitly to switch it on. |
 | `profile list`, `profile delete P` | (dev.33) The profiles with their mods by kind, when each changed and the games it is active on; `delete` moves the profile's folder (its mods' settings, and its own worlds and characters when it has them) to `<data>/backups/profiles/<id>-<date>/` and leaves the Library as it is. A known game or local server with the profile active blocks deletion. So do a pending play-once start, its profile file while the client is running, and isolated saves still active in the game. On a Mac, close the game first because kilnctl cannot detect it. A pack's profile goes as with `pack uninstall` |
 | `profile enable\|disable P kind:id...`, `profile remove P kind:id...` | (dev.33) Switches mods of a profile on or off, or drops them from it; the Library keeps its copies either way (`library remove` takes those). They go by the profile's own list, so a mod whose Library copy is gone can still be switched off or dropped; an `@version` has to be the one listed. Only the mods named: the launcher's switch also moves a paired [settings companion](modding/manifest.md#settings-for-a-gameplay-mod-settingsfor), here it is named too. Switching one on clears its companion opt-out, as an explicit `add` does, and so does dropping it. Like `add` they save the profile only: the game's `kiln/profile.json` and the mods' settings in the game folder follow at the profile's next activation (`client activate P`) |
+| `cook [--dir D] [--real] [--mod ID]`, `cook --check [--dir D]` | [Prepare assets](#cooking-without-the-launcher) for enabled mods in the active client profile, or list what needs cooking and why. |
+
+### Cooking without the launcher
+
+The [launcher](launcher/app.md#cooking-mods) prepares models, animations and sounds in the background.
+Without it, run `kilnctl client activate PROFILE --real`, then `kilnctl cook --real` with the game closed.
+For a copy outside Steam, use `--dir "path to the client"` in place of `--real` on both commands.
+Activation names the mods that need a cook. A cook applies pending changes to the active profile first.
+Use `--mod ID` to cook one enabled mod again. If a mod fails, the others still run and the command exits 1.
+
+`kilnctl cook --check` reads the profile already in the game folder. Activate edits before checking.
+It starts no tools and needs no `--real`. Exit 0 means nothing is due, 1 means a cook is due and 2 means the check failed.
+
+A cook needs Python 3.10 or later with zstd support (built in from 3.14, otherwise `zstandard` or libzstd).
+Releases unpack the tools under `<data>/cooktools/` on first use. On macOS, Kiln cannot tell if the game is running.
+Server commands do not run this cook. A build without the `cook` feature omits the command and the activation note.
 
 ### Runtime bundles: the zip or its folder
 Every command that takes a runtime bundle (`bundle verify`, `bundle install`, `client install`, `deploy --bundle`)
@@ -407,6 +423,7 @@ previous build where the side has none yet; `--accept <registry.field>` takes a 
 | `<dir>/dinput8.dll`, `<dir>/kiln/` | `deploy` (through `tools/deploy-server.sh`), `deploy --bundle` / `bundle install` (+ `kiln/.install.json`, `kiln/backups/install-<ts>/`, `kiln/chain/`) |
 | `<data>/installs/`, `<data>/library/`, `<data>/profiles/`, `<data>/backups/install/` | `bundle`, `client`, `library`, `profile` (`<data>` = `$KILN_DATA_DIR` or `~/.local/share/kiln`) |
 | `<client>/kiln/profile.json`, `play-once.ini`, `profile.once.json`, `chain.ini`, `chain/once.ini` | `client activate`, `client play-once` |
+| `<data>/cooktools/`, `<client>/kiln/state/cooked.json`, `<client>/kiln/state/cook-receipts/`, prepared assets in the folders the game loads | `cook` |
 | `<backup_dir>/<name>-savegame-*.tar.gz` | `backup`, `update` (never pruned) |
 | `<backup_dir>/<name>-before-mods-off/<UTC stamp>/` (+ `backup.json`, `starts.json`) | `run`, before a start without Kiln's mods (0.2.0-dev.32.9): the savegame folder (`savegame/`) and Kiln's world records (`kiln-worlds/`, `kiln-worldtables/`, `kiln-build-regions/`, `kiln-terrain/`), `backup.json` `withoutMods` `unverified`, `safe-idle` or `vanilla`; 10 kept, among them the first one since the last start with mods (`starts.json` `lastWithMods`), never deleted; a world unchanged since the newest one is not copied again |
 | `~/.local/state/kiln/<name>.run.log`, `<name>.sigdb.json` | `start` (detached runner output), `update` |

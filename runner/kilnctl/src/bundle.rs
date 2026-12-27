@@ -91,8 +91,9 @@ pub fn verify(bundle: &Path) -> Result<i32> {
 /// A game folder as an install, refusing a Steam library folder unless `real` (tests run on copies).
 pub fn game_at(dir: &Path, real: bool) -> Result<GameInstall> {
     let g = kiln_manage::game::inspect(dir).km()?;
-    let s = format!("{}/", g.path.display());
-    if s.contains("/steamapps/common/") && !real {
+    // Check native components, including Windows paths and Steam libraries on case-insensitive volumes.
+    if !real && g.path.ancestors().any(|p| p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("common"))
+        && p.parent().and_then(Path::file_name).is_some_and(|n| n.eq_ignore_ascii_case("steamapps"))) {
         bail!("{} is inside a Steam library (the real game): add --real to change it", g.path.display());
     }
     Ok(g)
