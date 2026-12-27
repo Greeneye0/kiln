@@ -27,6 +27,22 @@ interface TaskStore {
 const waiters = new Map<TaskId, Waiter[]>();
 const finished = (task: Task) => task.state === "done" || task.state === "failed" || task.state === "canceled";
 
+// Pages that watch a task they started read it by id after it ended, so finished tasks stay well past the tray's 30. Past
+// this many in all, the oldest finished ones the tray doesn't show go; a running or queued task never does.
+const KEEP_TASKS = 200;
+function pruned(tasks: Record<TaskId, Task>, order: TaskId[]): Record<TaskId, Task> {
+  const ids = Object.keys(tasks) as TaskId[];
+  let over = ids.length - KEEP_TASKS;
+  if (over <= 0) return tasks;
+  const shown = new Set(order);
+  const kept = {} as Record<TaskId, Task>;
+  for (const id of ids) {  // first added first
+    if (over > 0 && finished(tasks[id]) && !shown.has(id)) { over--; continue; }
+    kept[id] = tasks[id];
+  }
+  return kept;
+}
+
 function settle(task: Task) {
   const ws = waiters.get(task.id);
   if (!ws || !finished(task)) return;
@@ -55,7 +71,8 @@ export const useTasks = create<TaskStore>((set, get) => ({
     // must not bring it back to running (Play waits for running activations, shell/applying.ts)
     const was = s.tasks[task.id];
     if (was && finished(was) && !finished(task)) return;
-    set({ tasks: { ...s.tasks, [task.id]: task }, order: s.order.includes(task.id) ? s.order : [task.id, ...s.order].slice(0, 30) });
+    const order = s.order.includes(task.id) ? s.order : [task.id, ...s.order].slice(0, 30);
+    set({ tasks: pruned({ ...s.tasks, [task.id]: task }, order), order });
     settle(task);
   },
   clearFinished: () => {
