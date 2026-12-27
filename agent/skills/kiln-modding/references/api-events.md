@@ -31,6 +31,15 @@ with `OwnerPlayer` and `Spawner` resolved. All `Kiln.Combat` events and `EntityS
 co-op host only; joined clients receive none of them (use `Kiln.Network`, `Ui.DamageNumbers`, `Ui.Values`, or
 `Gems.EnableClientDamageAttribution`). `GemDamageEvent` fires on the server / co-op host and on subscribed joined Kiln
 clients over `kiln:gemdmg`.
+dev.33+ events: `PlayerDownedEvent`, `PlayerRevivedEvent`, `PlayerGaveUpEvent` (33.23+), `PlayerSelectingAmmoEvent`
+(33.23+, cancel to stop a choice of arrow, spell or bait), `SequenceCostEvent` (33.3+, cancelable),
+`VillagerTargetChangedEvent` (33.2+), `SurvivorSummoningEvent` (33.7+), `PetOrderStateChangedEvent`,
+`CreatureModelChangedEvent`, `PlayerSettingChangedEvent`, `GameSoundEvent` (33.28+). A hit you cancel is offered again
+in every step the swing stays on the target: since 33.31 `EntityHurtEvent.IsRepeat` marks those.
+```csharp
+[Subscribe] private void OnDown(PlayerDownedEvent e) => Log.Info($"{e.Player} is down");
+[Subscribe] private void OnHit(EntityHurtEvent e) { if (!e.IsRepeat) _hits++; }
+```
 Since 0.2.0-dev.32.37 (kiln#244), `EntityDropsEvent.LootLevel` / `LootNode` / `LootTier` (with `LootTiers`) set what a death
 container fills with while `Filled` is false (most enemy containers fill when first opened; the event comes before that open):
 the item level of its drop-table items, and the loot node, or by number the tier group, of its drop table that drops (the game
@@ -104,7 +113,8 @@ slash commands work). `"unknownCommands": "reply"` in `kiln/config/chat.json` br
 
 ## Players and progression
 `Players.Available`, `Players.All`, `Players.Find(name | EntityId)`, `FindBySteamId`, `PositionOf`,
-`Players.Joined/Left` (`Action<Player>`). Progression: `player.Progression.Read()`, `AddExperience(n, source)`,
+`Players.Joined/Left` (`Action<Player>`). Keep what you save for a player under `player.SteamId`.
+`Players.LanguageOf(entity)` (33.23+) is the player's language, null when not known. Progression: `player.Progression.Read()`, `AddExperience(n, source)`,
 `SetLevel`, `GiveSkillPoints(n)` (up to the game's givable flags), `Unlock(node)`, `Lock`, `Respec()`;
 `PlayerLevelChangedEvent`, `PlayerSkillsChangedEvent`. Changes return `Task<ProgressionResult>`; game refusals come
 back as `Ok = false`, not exceptions. Level cap 50. New nodes and trees: [talents](quests-talents-sounds.md). A client asking the

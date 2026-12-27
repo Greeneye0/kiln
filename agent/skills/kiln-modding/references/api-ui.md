@@ -83,7 +83,7 @@ images. Crafting panels show at production stations only with `CraftingPanelOpti
 
 **Values in the game's own UI (dev.28+, client; not confirmed in a real game).** `Ui.Values` replaces the numbers and bars
 the game draws for an item (`ItemBar`, `SlotBar`, `HeldBar`) and the local player's health, stamina and mana (`Hud`):
-the picture only, never the values. `InstanceItemBar` (next release) is `ItemBar` for a provider that reads the exact item
+the picture only, never the values. `InstanceItemBar` (dev.32.35+) is `ItemBar` for a provider that reads the exact item
 (`UiItemView.ServerEntity`, see the tooltip entry below). `Ui.Values.Slots()` / `SubscribeSlots` read the slots drawn each frame;
 dev.29.11+ `GemForgeCandidates()` the forge's GEMS list. Rows `ui.values.*`, `ui.slots.inspect`.
 
@@ -212,8 +212,8 @@ Kiln.Ui, client only; not yet seen in a running game. Page: `docs/kiln/services/
 - **Key hints.** Check `Ui.GameHints.Available` (capability `ui.game_hints`; off on client 26430625), then
   `Ui.GameHints.Set(id, new GameHint(label) { Key = ..., Pad = ..., Binding = ..., Screens = [HudScreen.StorageChest], When = s => ..., Order = 0 })`.
   The game draws the entry like its own (its key cap or controller glyph, your label) before its own entries, on the screen's main
-  bar; Kiln shows it only while the device in use has a glyph (`Key` or a keyboard `Binding` for the keyboard, `Pad` or a
-  "Pad:" binding for a controller). At most `Ui.GameHints.MaxShown` (8) from every mod. `When` runs as your mod on the UI thread
+  bar. Since 0.2.0-dev.33.40 the cap is the key or button your `Binding` really uses, and an entry with no key for the device in
+  use shows its label without a cap. At most `Ui.GameHints.MaxShown` (8) from every mod. `When` runs as your mod on the UI thread
   each UI frame; one that throws takes its entry off. `Set` returns `GameHudResult` (`Ok`, `Reason`) and never throws for a refusal;
   `Remove(id)`, `Clear()`, unload removes all. The entry only shows a key: handle the key with a `KeyBinding`.
 - **Compass marks.** Check `Ui.GameCompass.Available` (`ui.game_compass`, also needs kiln.render and `render.camera`), then
@@ -266,6 +266,7 @@ Kiln.Ui (dev.32.34+), client only; not yet seen in a running game. Page: `docs/k
   `Alpha`, `Scale`, `Health`, `MaxHealth`, `Level`, `Kind`, `IsHiddenByMod`, `IsHiddenByGame`, `IsVisible`, `IsHostile`,
   `IsClamped`, `DisplayName`), recorded before suppression skips drawing. Native: `kiln.ui.enemybars` v1.
 
+Since 0.2.0-dev.33.25 `UiWindowOptions.Movable` and `Resizable` say whether the player may move or resize a window.
 ## The game's own HUD parts
 Kiln.Ui (dev.33.1+), client only; seen in a game on one build (read, hide, arrange), the saved layout as a difference from the game's place not yet. Page: `docs/kiln/ui.md`, "The game's own HUD parts".
 - **Read where a part is.** Check `Ui.GameHud.PartsAvailable` (capability `ui.game_hud_parts`), then `Ui.GameHud.Parts` or
@@ -277,6 +278,19 @@ Kiln.Ui (dev.33.1+), client only; seen in a game on one build (read, hide, arran
 - **Arrange the parts.** Each seen part is a `Hud.Panels` entry (`ModId` `@kiln`, id `game-<name>`, `GamePart` set) that
   `HudArrangement` moves, scales, hides and resets like a mod's panel. `Buffs` and `Shroud` follow `Vitals` and `Compass`, and
   `Oxygen` follows `Hotbar`.
+- **Hide the whole play display** (33.37+): `using var hold = Ui.GameHud.HidePlayDisplay();` for a cutscene or a photo.
+
+## Also new in dev.33
+Client only. Each has its own capability or refusal: read it in the XML docs before relying on it.
+- `Ui.OpenSettings()` (33.11+, experimental `KILNX033`): opens Kiln's settings at your mod; false when it cannot.
+- Map: `Map.DrawCanvas`, `Map.LimitPan` (33.3+), `Map.OpenMenu(MapMenuTab.Inventory)` (33.7+, the game's menu at a tab).
+- World: `Render.DrawSurface(surface, pass)` (33.3+, a render texture on a rectangle in the world, hidden by walls).
+- `Ui.CreateEntityPreview(subject, width, height)` (33.7+, a creature or player drawn in your window).
+- Input: `GameInput.OnSampleWith` (33.18+, also while the game window is not in front), `PadInput.OnTouchpad` (33.3+),
+  `KeyBindings.RegisterSlots` (33.7+, several keys for one action), `Ui.Inventory.MarkOf` (33.23+).
+```csharp
+var keys = KeyBindings.RegisterSlots("cast", "F", new Dictionary<string, string> { ["second"] = "G" }, () => Cast());
+```
 
 ## The player's own HUD bars
 Kiln.Ui (dev.32.37+), client only; not yet seen in a running game. Page: `docs/kiln/services/player-bars.md`.
@@ -344,7 +358,7 @@ Ui.Tooltip.AddValues(myItem, (in UiValueContext c, in UiItemView v) => UiTooltip
   the fallback where the game's view cannot take them. 16 lines per view for all providers. Rows `ui.values.tooltip_lines`,
   `ui.tooltip.lines`, `ui.tooltip.values`. Which item a provider is shown: `AddLines` / `AddValues` (and `Ui.Values.TooltipLines`, `ItemBar` and the other bars) know
   the item's type only. `AddInstanceLines` / `AddInstanceValues` and `Ui.Values.InstanceItemBar(item, provider)` (the
-  detail view's number and bar; same arguments as `ItemBar`) (new in the next release) also get
+  detail view's number and bar; same arguments as `ItemBar`) (dev.32.35+) also get
   `UiItemView.ServerEntity` (flag 2): the server's id of an item in the local player's or the open container's inventory
   that the last UI frame drew (read its synced values with `InstanceData.Synced(v.ServerEntity)`); it is `EntityId.None` for
   another holder's item, a plain stack and a synthetic detail (flag 16, a recipe): a provider needing the instance passes

@@ -67,7 +67,7 @@ Signatures are the common ones; the XML docs and the generated API reference ([d
 - Combat (dev.20+): `Attributes.Get(entity, GameAttribute.Stamina)` and `Set` / `Add` (also Mana, BodyHeat, Oxygen);
   check `Available`/read results. These use the game attribute path, on the tick thread.
 - Combat: `Combat.GetHealth`, `SetHealth`, `Heal`, `await Combat.Damage(target, n, attacker)`, `Kill`,
-  `SetInvulnerable`; `EntityHurtEvent` (cancel, change `Amount`), `EntityDamagedEvent`, `EntityHealEvent`, `EntityDeathEvent`,
+  `SetInvulnerable` (end it on `Players.Left` too: it stays with the player number, and another player can get it); `EntityHurtEvent` (cancel, change `Amount`), `EntityDamagedEvent`, `EntityHealEvent`, `EntityDeathEvent`,
   ... The parts of a hit, attack speed, player against player, sheltering, summon ownership, and hit cause:
   [Damage and attack speed](#damage-and-attack-speed-dev3130-dev329) and
   [Summon ownership, hit cause, and unheld combat events](#summon-ownership-hit-cause-and-unheld-combat-events-dev3230).
@@ -77,6 +77,32 @@ Signatures are the common ones; the XML docs and the generated API reference ([d
   it needs collision and cannot already have a game/other-mod offer. Check availability/status; pending is not visible proof.
 - Gameplay: `InteractEvent`, `CraftEvent`, `LootEvent`, `TeleportEvent`, `NaturalSpawnEvent`,
   protection zones (`Gameplay.Protect`).
+
+## New in dev.33
+
+One line each; the generated API reference has every member. Server unless it says otherwise.
+
+```csharp
+// A downed player waits for a revive (dev.33.23+): PlayerDownedEvent, PlayerRevivedEvent, PlayerGaveUpEvent.
+if (Players.IsDowned(player)) await Players.Revive(player, 0.5f, reviver);
+// A hit of one element (33.23+). A creature's own health maximum (33.28+).
+await Combat.DamageOfKind(target, 40, DamageType.Fire, attacker);
+Combat.SetMaxHealth(creature, 500);
+// What is there (33.28+): check Ok first, a refusal is a value, not an exception.
+var ground = Queries.GroundHeight(WorldKind.Game, position);
+var cast = Queries.ShapeCast(WorldKind.Game, from, to, CastShape.Ball(0.5));
+var shroud = Queries.ShroudAt(position);   // InShroud, Deadly, Level
+// A sight only your mod's code creates (33.37+): a column of rising air.
+var air = AirCurrents.Create(new AirColumn(Foot: position, Ceiling: 40, Radius: 6, Speed: 8, Duration: 30));
+```
+
+Also new: `Offers.TryReplace` (33.31+) and `OfferOptions` `Reach` / `From`, `Offers.PickOf` (33.37+);
+`GrappleAnchors` (33.37+, a point of your mod the hook takes); `RideSeats` slots (`SetSlot`, 33.28+) and
+[flight](gameplay.md); `Factions.RelatePair` (33.2+, two creatures, not two kinds); `Players.LanguageOf` (33.23+),
+`Players.SetRespawnAltar` (33.3+); `Creatures.FootingOf` (33.37+); `Time.WeatherAt` / `KilnWindAt` and
+`NightLight.HoldFor` (33.34+, one player's night); `Attributes.RestoreShroudTime` (33.7+); `Build.PlanSite` /
+`ApplySite` and `Water.Lakes` / `SetLakeLevel` (33.7+). Effects a mod adds to a player are gone after the player
+leaves (give them again on join), except its own buffs that say `isSaved: true` (33.39+, [api-content.md](api-content.md)).
 
 ## Damage and attack speed (dev.31.30+, dev.32.9)
 Kiln.Combat. Server or host only; read the page `docs/kiln/services/combat.md` ("Damage calculation", "Usage costs and
