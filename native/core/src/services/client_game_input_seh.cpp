@@ -10,15 +10,22 @@
 #endif
 #include <windows.h>
 
+#include <malloc.h>  // _resetstkoflw
+
 #include "services/kiln_client_game_input.h"
 
 namespace kiln::game_input_seh {
+
+static void reset_stack(unsigned long code) {
+    if (code == EXCEPTION_STACK_OVERFLOW) _resetstkoflw();
+}
 
 bool call(KilnGameInputFn fn, KilnGameInputSample* sample, void* user, unsigned long* code) {
     __try {
         fn(sample, user);
         return true;
     } __except (*code = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
+        reset_stack(*code);
         return false;
     }
 }
@@ -28,6 +35,7 @@ bool call_cond(KilnGameInputCondFn fn, const KilnGameInputSample* sample, void* 
         *out = fn(sample, user);
         return true;
     } __except (*code = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
+        reset_stack(*code);
         return false;
     }
 }
@@ -38,6 +46,7 @@ bool done(KilnGameInputDoneFn fn, const KilnGameInputResult* result, void* user,
         fn(result, user);
         return true;
     } __except (*code = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
+        reset_stack(*code);
         return false;
     }
 }
