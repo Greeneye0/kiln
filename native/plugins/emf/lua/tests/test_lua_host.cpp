@@ -124,6 +124,27 @@ TEST_CASE("lua host: the time limit stops a string search that backtracks for lo
     CHECK(logged("pattern/main.lua:2: the script ran longer than 1000 ms"));
 }
 
+TEST_CASE("lua host: scans inside a pattern also let the host check the time") {
+    Rig r(L"longscans");
+    add_script(r.dir, "balance", "local s=('('):rep(4096)\ns:match('%b()')\n");
+    add_script(r.dir, "literal", "local s=('a'):rep(4096)\ns:match(('a'):rep(1024)..'b')\n");
+    uint64_t t = 0;
+    Host host(&r.api, r.dir);
+    host.set_clock([&t] { return t += 100; });
+    host.load_all();
+    CHECK(logged("balance/main.lua:2: the script ran longer than 1000 ms"));
+    CHECK(logged("literal/main.lua:2: the script ran longer than 1000 ms"));
+}
+
+TEST_CASE("lua host: the world metatable used again next tick cannot acquire a finalizer") {
+    Rig r(L"worldmeta");
+    add_script(r.dir, "meta", "emf.on_tick(function(w) assert(type(getmetatable(w)) ~= 'table') end)\n");
+    Host host(&r.api, r.dir);
+    host.load_all();
+    host.tick(kServer);
+    CHECK(host.status("meta") == "running");
+}
+
 TEST_CASE("lua host: on_tick callbacks run on tick; a callback error pauses the mod") {
     Rig r(L"ticks");
     add_script(r.dir, "ticker", "count = 0\nemf.on_tick(function(w)\n  count = count + 1\n"
