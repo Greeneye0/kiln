@@ -18,6 +18,7 @@ public sealed unsafe class CharacterEditorTests : IDisposable
         public bool HooksAvailable { get; set; } = true;
         public bool NativeTabsAvailable { get; set; } = true;
         public bool PreviewAvailable { get; set; } = true;
+        public bool OpenAvailable { get; set; } = true;
         public uint ClientWorldSession { get; set; }
         public bool IsDedicatedServer { get; set; }
         public bool IsHosting { get; set; }
@@ -132,6 +133,55 @@ public sealed unsafe class CharacterEditorTests : IDisposable
             while (count < buffer.Length && PendingEvents.Count > 0)
                 buffer[count++] = PendingEvents.Dequeue();
             return 0;
+        }
+
+        // Opening the barber screen, as kiln.character_editor v2: one request at a time, answered by an event.
+        public readonly List<(ulong Owner, ulong Id)> Opens = [];
+        public readonly List<ulong> CancelledOpens = [];
+        public int OpenResult;
+        public bool GameAsked;   // too late to take a request back
+        public bool Dead;
+
+        public int Open(ulong owner, out ulong id)
+        {
+            id = 0;
+            if (OpenResult != 0) return OpenResult;
+            id = (ulong)Opens.Count + 1;
+            Opens.Add((owner, id));
+            return 0;
+        }
+
+        public int CancelOpen(ulong owner, ulong id)
+        {
+            if (GameAsked) return 2;
+            CancelledOpens.Add(id);
+            return 0;
+        }
+
+        public bool IsDead(EntityId player) => Dead;
+
+        public void AnswerOpen(ulong id, uint result)
+        {
+            if (result == CharacterEditorNative.OpenShown)
+            {
+                EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", BaseLook());
+                Tag(id);
+            }
+            CharacterEditorNative.EventStruct ev = default;
+            ev.Size = (uint)sizeof(CharacterEditorNative.EventStruct);
+            ev.Kind = CharacterEditorNative.EvOpenResult;
+            ev.TabId = id;
+            ev.TabIndex = result;
+            PendingEvents.Enqueue(ev);
+        }
+
+        /// <summary>The last event queued is about request <paramref name="id"/>'s screen.</summary>
+        public void Tag(ulong id)
+        {
+            var all = PendingEvents.ToArray();
+            all[^1].TabId = id;
+            PendingEvents.Clear();
+            foreach (var ev in all) PendingEvents.Enqueue(ev);
         }
 
         public void SaveNewCharacterOverlay(Guid characterId, LookOverlayValue overlay) =>
