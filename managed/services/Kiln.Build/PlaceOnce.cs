@@ -135,20 +135,29 @@ public static partial class Build
         // One placement of a key at a time: the record is written only once the edit is done (a paste waits for tiles over
         // several ticks), so a second call meanwhile (two players joining) waits for the first and then finds its record,
         // or places when the first failed.
-        var slot = (mod, Lifecycle.ServerSession, key);
+        var slot = (Mod: mod, Session: Lifecycle.ServerSession, Key: key);
+        bool Ended() => !mod.Alive || Lifecycle.ServerSession != slot.Session || Lifecycle.Phase is ServerPhase.Stopping or ServerPhase.Idle;
         var mine = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         while (true)
         {
             Task? running;
             lock (Placing)
                 if (!Placing.TryGetValue(slot, out running)) { Placing[slot] = mine.Task; break; }
+            // An edit may call PlaceOnce itself. Never wait for an ancestor that is awaiting this call.
+            for (var parent = CurrentPlacement.Value; parent is not null; parent = parent.Parent)
+                if (ReferenceEquals(running, parent.Done))
+                    return new PlaceOnceResult(false, false, null, null, "the edit is already placing this key");
             await running;  // never faults: set in the finally below
         }
+        var outer = CurrentPlacement.Value;
+        CurrentPlacement.Value = new Placement(mine.Task, outer);
         try
         {
+            if (Ended()) return new PlaceOnceResult(false, false, null, null, "the world ended or the mod unloaded");
             var book = WorldData.Get<PlaceOnceBook>(PlaceOnceKey);
             if (book.Records.TryGetValue(key, out var have)) return new PlaceOnceResult(false, true, have, null);
             var (ok, paste, record) = await run();
+            if (Ended()) return new PlaceOnceResult(false, false, null, paste, "the world ended or the mod unloaded");
             if (!ok) return new PlaceOnceResult(false, false, null, paste, paste is null ? "the edit reported failure" : $"paste: {paste.Cells.Refusal}, {paste.PropsFailed} prop(s) failed");
             record.Key = key;
             record.PlacedAt = DateTimeOffset.UtcNow;
@@ -161,10 +170,14 @@ public static partial class Build
         }
         finally
         {
+            CurrentPlacement.Value = outer;
             lock (Placing) Placing.Remove(slot);
             mine.SetResult();
         }
     }
+
+    private sealed record Placement(Task Done, Placement? Parent);
+    private static readonly AsyncLocal<Placement?> CurrentPlacement = new();
 
     // The PlaceOnce calls that are placing now, by mod, server world and key.
     private static readonly Dictionary<(ModContext Mod, long Session, string Key), Task> Placing = new();

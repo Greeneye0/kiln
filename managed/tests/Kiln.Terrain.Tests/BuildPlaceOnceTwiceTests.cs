@@ -35,4 +35,50 @@ public sealed class BuildPlaceOnceTwiceTests
         Assert.False(second.Result.Placed);
         Assert.True(second.Result.AlreadyPlaced);
     }
+
+    [Fact]
+    public void A_nested_placement_does_not_wait_on_itself()
+    {
+        FakeBuildTable.Use();
+        using var kit = new KilnHarness();
+        kit.Step(2);
+        FakeBuildTable.Reset();
+        var mod = kit.Load<TerrainFixture>(new ModManifest("placeonce-nested"));
+        kit.Step(2);
+        var ran = 0;
+        var first = kit.As(mod, () => Build.PlaceOnce("camp", async () =>
+        {
+            ran++;
+            var nested = await Build.PlaceOnce("camp", () => { ran++; return Task.FromResult(true); });
+            return !nested.Placed;
+        }));
+        kit.StepUntil(() => first.IsCompleted, 40);
+        Assert.True(first.Result.Placed);
+        Assert.Equal(1, ran);
+    }
+
+    [Fact]
+    public void A_pending_edit_and_its_waiter_cannot_commit_in_the_next_world()
+    {
+        FakeBuildTable.Use();
+        using var kit = new KilnHarness();
+        kit.Step(2);
+        FakeBuildTable.Reset();
+        var mod = kit.Load<TerrainFixture>(new ModManifest("placeonce-world"));
+        kit.Step(2);
+        var slow = new TaskCompletionSource<bool>();
+        var ran = 0;
+        Func<Task<bool>> edit = () => { ran++; return slow.Task; };
+        var first = kit.As(mod, () => Build.PlaceOnce("camp", edit));
+        var second = kit.As(mod, () => Build.PlaceOnce("camp", edit));
+        kit.Step(2);
+        Lifecycle.Phase = ServerPhase.Booting;
+        Lifecycle.Phase = ServerPhase.Running;
+        slow.SetResult(true);
+        kit.StepUntil(() => first.IsCompleted && second.IsCompleted, 60);
+        Assert.False(first.Result.Ok);
+        Assert.False(second.Result.Ok);
+        Assert.False(kit.As(mod, () => Build.WasPlaced("camp")));
+        Assert.Equal(1, ran);
+    }
 }
