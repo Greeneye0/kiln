@@ -149,8 +149,8 @@ fn print_cook_due(g: &GameInstall) {
     if due.is_empty() {
         return;
     }
-    println!("  note: {} of {} mod(s) with a recipe need a cook: {}", due.len(), jobs.len(), due.join(", "));
-    println!("  run `kilnctl cook` with the game closed; until then they load without their cooked assets");
+    println!("  note: due for a cook: {}", due.join(", "));
+    println!("  close the game and run `kilnctl cook` with the same --dir and --real options. Some assets may be missing or out of date.");
 }
 
 /// The warnings the check before Play would show for a start of `request` (kiln_manage::sfi_launch): printed, never

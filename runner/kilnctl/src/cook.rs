@@ -10,18 +10,7 @@ use crate::util::Km;
 use anyhow::Result;
 use kiln_manage::cook;
 use kiln_manage::cooktools::Locate;
-use kiln_manage::game::{GameInstall, GameKind};
 use std::path::{Path, PathBuf};
-
-/// The client a `--check` reads: the folder given, else the one Steam knows. Reads only, so the real folder needs no
-/// `--real` (as `client status`).
-fn client_read(dir: Option<&Path>) -> Result<GameInstall> {
-    Ok(match dir {
-        Some(d) => kiln_manage::game::inspect(d).km()?,
-        None => kiln_manage::game::detect().km()?.into_iter().find(|g| g.kind == GameKind::Client)
-            .ok_or_else(|| anyhow::anyhow!("no Enshrouded client in any Steam library (pass --dir)"))?,
-    })
-}
 
 /// The Kiln repository: `$KILN_REPO`, else the checkout this kilnctl was built from, as `kiln`'s `tools::repo`. A
 /// build carrying the tools needs none; one without them cooks only with a checkout, and a checkout also brings
@@ -42,13 +31,14 @@ fn repo() -> Option<PathBuf> {
         .then(|| kiln_manage::winpath::plain(built.canonicalize().unwrap_or(built)))
 }
 
-/// What a cook would do and why each mod is due ([`cook::plan`]): no tool is started and nothing is written. Exit 1
+/// What a cook would do and why each mod is due ([`cook::plan`]): no tool is started and no mod or profile is changed. Exit 1
 /// when any mod needs a cook, so a script can ask before it starts the game.
 pub fn check(dir: Option<PathBuf>) -> Result<i32> {
-    let g = client_read(dir.as_deref())?;
+    // As for client status, a read is safe in the real Steam folder. Still require a client.
+    let g = client_at(dir.as_deref(), true)?;
     let jobs = cook::plan(&g).km()?;
     if jobs.is_empty() {
-        println!("no mod of this game's profile has a recipe to cook");
+        println!("no enabled mod to cook in the active profile");
         return Ok(0);
     }
     let mut due = 0;
@@ -61,7 +51,7 @@ pub fn check(dir: Option<PathBuf>) -> Result<i32> {
             None => println!("cooked    {} ({})", j.name, j.id),
         }
     }
-    println!("{due} of {} mod(s) with a recipe need a cook", jobs.len());
+    println!("due for a cook: {due} of {}", jobs.len());
     Ok(if due == 0 { 0 } else { 1 })
 }
 

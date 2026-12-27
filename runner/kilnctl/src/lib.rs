@@ -412,7 +412,7 @@ enum Cmd {
         /// This mod whatever its record says, as the launcher's "Cook again"
         #[arg(long = "mod")]
         mod_id: Option<String>,
-        /// Only say which mods need a cook and why; starts no tool and writes nothing (exit 1 when any does)
+        /// Check the activated profile without starting a tool (exit 0 if ready, 1 if due, 2 on error)
         #[arg(long, conflicts_with_all = ["mod_id", "real"])]
         check: bool,
         /// Allow the real Steam client folder
@@ -1030,13 +1030,19 @@ pub fn main(version: &'static str) -> ExitCode {
     // folder brought, its version and SHA-256 from that install: kiln_manage::sfi_inspection::Installed)
     #[cfg(feature = "sfi")]
     kiln_manage::profile::sfi::use_installed_inspector();
+    // For scripts, a failed check (including a busy data folder) must not look like a cook is due.
+    let failure = match &cli.cmd {
+        #[cfg(feature = "cook")]
+        Cmd::Cook { check: true, .. } => ExitCode::from(2),
+        _ => ExitCode::FAILURE,
+    };
     // the data folder's lock, before the command does anything, for as long as it runs (dropped after dispatch)
     let _held = match data_use(&cli.cmd) {
         lock::Use::Whole => match lock::hold() {
             Ok(h) => Some(h),
             Err(e) => {
                 eprintln!("kilnctl: error: {e:#}");
-                return ExitCode::from(1);
+                return failure;
             }
         },
         lock::Use::None | lock::Use::Part => None,
@@ -1045,7 +1051,7 @@ pub fn main(version: &'static str) -> ExitCode {
         Ok(code) => ExitCode::from(code.clamp(0, 255) as u8),
         Err(e) => {
             eprintln!("kilnctl: error: {e:#}");
-            ExitCode::from(1)
+            failure
         }
     }
 }
@@ -1058,6 +1064,20 @@ mod data_use_tests {
     fn use_of(args: &[&str]) -> Use {
         let cli = Cli::try_parse_from(std::iter::once("kilnctl").chain(args.iter().copied())).unwrap();
         data_use(&cli.cmd)
+    }
+
+    #[cfg(feature = "cook")]
+    #[test]
+    fn cook_checks_and_writes_are_distinct() {
+        let cli = Cli::try_parse_from(["kilnctl", "cook", "--mod", "forge", "--real", "--dir", "my game"]).unwrap();
+        assert_eq!(data_use(&cli.cmd), Use::Whole);
+        assert!(matches!(cli.cmd, Cmd::Cook { dir: Some(dir), mod_id: Some(id), real: true, check: false }
+            if dir == PathBuf::from("my game") && id == "forge"));
+        assert_eq!(use_of(&["cook", "--check"]), Use::Whole);
+        for flag in ["--real", "--mod=forge"] {
+            let err = Cli::try_parse_from(["kilnctl", "cook", "--check", flag]).err().unwrap();
+            assert_eq!(err.kind(), clap::error::ErrorKind::ArgumentConflict);
+        }
     }
 
     /// The lock for what uses the data root; none for the long runs on the server folder; one step of an update.
