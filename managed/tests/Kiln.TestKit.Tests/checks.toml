@@ -8,6 +8,8 @@ reads = [
     "native/**/*.h",
     "native/services/ui/tests/own_parity.json",
     "native/services/world/tests/*.json",
+    "sigdb/programs/*/*.json",
+    "sigdb/types/*/*.json",
     "tools/modelcook/cook/features.py",
 ]
 deps = [
