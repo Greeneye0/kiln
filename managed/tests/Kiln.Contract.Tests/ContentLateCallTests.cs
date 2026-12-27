@@ -102,6 +102,37 @@ public sealed unsafe class ContentLateCallTests : FakeTableTest
         HostAccess.CreateContext(new ModInfo(id, id, "1.0.0", "/mods/" + id), owner, ".");
 
     [Fact]
+    public void Retirement_drops_only_the_looks_still_owned_by_that_load()
+    {
+        var first = NewMod("first-look", 911);
+        var next = NewMod("next-look", 912);
+        var item = new ItemDefinition { Guid = Guid.NewGuid(), Name = "My_Item", BaseOn = "0x1", VanillaLook = "0x2" };
+        var other = item with { Guid = Guid.NewGuid(), Name = "Other_Item" };
+        try
+        {
+            HostAccess.Current = first;
+            NewContent.Register(item);
+            NewContent.Register(other);
+            HostAccess.Current = next;
+            NewContent.Register(other with { VanillaLook = "0x3" });
+            HostAccess.Current = Mod;
+            first.Retire();
+            Assert.False(NewContent.VanillaLooks.ContainsKey(item.Guid));
+            Assert.Equal("0x3", NewContent.VanillaLooks[other.Guid]);
+            next.Retire();
+            Assert.False(NewContent.VanillaLooks.ContainsKey(other.Guid));
+        }
+        finally
+        {
+            HostAccess.Current = Mod;
+            first.Retire();
+            next.Retire();
+            NewContent.VanillaLooks.TryRemove(item.Guid, out _);
+            NewContent.VanillaLooks.TryRemove(other.Guid, out _);
+        }
+    }
+
+    [Fact]
     public void A_late_call_of_an_unloaded_mod_keeps_no_ready_handler()
     {
         var mod = NewMod("late-ready", 901);

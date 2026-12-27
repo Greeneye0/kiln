@@ -414,6 +414,7 @@ public static unsafe partial class Content
             Watched.Remove(mod);
             ReadyHandlers.RemoveAll(h => ReferenceEquals(h.Mod, mod));
         }
+        NewContent.ForgetLooks(mod.Owner);
         var tt = T;
         if (tt != null) tt->RevertOwner(mod.Owner);  // Retire runs on the tick thread
     }

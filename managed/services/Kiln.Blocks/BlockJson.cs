@@ -415,6 +415,7 @@ internal static class BlockJson
         var ownedByMod = mod.OwnedByMod;
         var load = mod.LoadInfo;
         var service = ownedByMod ? mod.DataOwner : owner;
+        if (service is > 0) NewContent.ForgetLooks(service.Value);
         mod.Reset();
         if (mod.Owner != owner || mod.OwnedByMod != ownedByMod || mod.LoadInfo != load) return;
 
