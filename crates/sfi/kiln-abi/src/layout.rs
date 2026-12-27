@@ -8444,7 +8444,19 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderMaterial, fragment) == 24);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderMaterial, parameters) == 40);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderMaterial, detail) == 56);
-    assert!(core::mem::size_of::<crate::services::kiln_render::KilnRenderApi>() == 536);
+    assert!(core::mem::size_of::<crate::services::kiln_render::KilnRenderPhoto>() == 48);
+    assert!(core::mem::align_of::<crate::services::kiln_render::KilnRenderPhoto>() == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderPhoto, size) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderPhoto, state) == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderPhoto, generation) == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderPhoto, frame) == 16);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderPhoto, frames) == 24);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderPhoto, ready_ms) == 28);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderPhoto, elapsed_ms) == 32);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderPhoto, body) == 36);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderPhoto, equipment) == 40);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderPhoto, unequipped) == 44);
+    assert!(core::mem::size_of::<crate::services::kiln_render::KilnRenderApi>() == 544);
     assert!(core::mem::align_of::<crate::services::kiln_render::KilnRenderApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderApi, status) == 8);
@@ -8513,6 +8525,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderApi, mesh_draw) == 512);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderApi, mesh_read) == 520);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderApi, mesh_material) == 528);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderApi, texture_photo) == 536);
     assert!(core::mem::size_of::<crate::services::kiln_repl::KilnReplPeerStats>() == 120);
     assert!(core::mem::align_of::<crate::services::kiln_repl::KilnReplPeerStats>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_repl::KilnReplPeerStats, size) == 0);

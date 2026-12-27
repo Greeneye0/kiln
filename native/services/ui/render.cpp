@@ -573,13 +573,14 @@ const KilnRenderApi kTable = {
     &kui::scene::probe, &kui::scene::probe_read,
     &kui::stages::watch, &kui::stages::read,
     &kui::mesh::submit, &kui::mesh::read, &kui::mesh::material,
+    &kui::rtex::texture_photo,
 };
 // kiln-game-value: not a game value: the size of Kiln's own kiln.render C ABI table (kiln_render.h)
-static_assert(sizeof(kTable) == 536 && offsetof(KilnRenderApi, gpu_frames) == 304 && offsetof(KilnRenderApi, surface_create) == 312 &&
+static_assert(sizeof(kTable) == 544 && offsetof(KilnRenderApi, gpu_frames) == 304 && offsetof(KilnRenderApi, surface_create) == 312 &&
               offsetof(KilnRenderApi, glow_set) == 352 && offsetof(KilnRenderApi, overlay_image_create) == 384 &&
               offsetof(KilnRenderApi, model_colors_set) == 424 && offsetof(KilnRenderApi, texture_set_pixels) == 456,
               "kiln.render v9 with scene surfaces (33.3), mesh glow (33.10), overlays (1.0), model colours (33.28) and the "
-              "pixel upload, surface probes, frame watches, meshes and materials (1.0): 536 bytes");
+              "pixel upload, surface probes, frame watches, meshes, materials and photos (1.0): 544 bytes");
 
 bool cst(const char* n, int64_t* out) { return g_api->constant(KilnStr{n, std::strlen(n)}, out) == KILN_OK; }
 bool feat(const char* n) { return g_api->feature(KilnStr{n, std::strlen(n)}); }

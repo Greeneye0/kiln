@@ -44,15 +44,17 @@ void device_gone(VkDevice device);
 struct WorldSource {
     VkImageView view = VK_NULL_HANDLE;
     uint32_t render_w = 0, render_h = 0, tex_w = 0, tex_h = 0, format = 0;
+    uint64_t photo = 0, frame = 0; // carried through the executor, never inferred from its thread
 };
 // A live texture waits for a world capture (lock-free): the tap reads the colour only then.
 bool world_wanted();
+bool photo_pass(uint64_t id, uint32_t session, uint64_t frame, bool area_ready = true);
 // Records this frame's due world copies into the game's command buffer `cb` (inside its executor, at Kiln's command):
 // the number recorded. A copy goes into the texture's image no overlay frame in flight samples; none free: next frame.
 uint32_t record_world(VkCommandBuffer cb, const WorldSource& src);
 // This game frame has no picture of the world before the HUD (no upscaler pass, a colour the copy does not read):
 // waiting world captures are refused with NO_WORLD_SOURCE and `why`.
-void world_no_source(const char* why);
+void world_no_source(const char* why, uint64_t photo = 0);
 // The tap's state: `feature` sigdb's render.capture_world resolved; `ok` its layout check, links and run are fine
 // (false: world captures are refused with `why`, and the row says so when the feature resolved). Any thread.
 void world_source(bool feature, bool ok, const char* why);

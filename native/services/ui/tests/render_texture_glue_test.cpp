@@ -24,6 +24,14 @@
 #include <vector>
 
 #include "../render_texture.cpp"
+namespace kui::photo {
+bool links{}, fail{}, absent{};
+uint64_t delay{};
+bool connect() { return links = !fail; }
+void disconnect() { links = false; delay = 0; }
+void schedule(uint64_t d) { delay = d; }
+bool no_equipment(uint32_t session) { return session == 42 && absent; }
+}
 #include "../../../core/src/owners_internal.h"
 
 static std::atomic<int> checks{0}, failures{0};
@@ -1061,6 +1069,161 @@ static void owner_unloads_during_a_set() {
     o.close();
 }
 
+static void photos() {
+    namespace p = kui::photo;
+    Overlay o;
+    g_backend.world = true;
+    api::table.size = sizeof api::table;
+    api::table.session = [](KilnSessionInfo* s) -> KilnResult {
+        s->worlds[KILN_WORLD_CLIENT] = 1;
+        s->sessions[KILN_WORLD_CLIENT] = 42;
+        return KILN_OK;
+    };
+    api::table.subscribe_world = [](KilnOwner, KilnWorldEventFn, void*, KilnHandle*) -> KilnResult { return KILN_OK; };
+    kui::g_api = &api::table;
+    rt::ready(kui::g_api, 1);
+    const auto t = make(8, 8), other = make(8, 8, kOther);
+    CHECK(set(t, 8, 8, kRed) == KILN_OK);
+    o.frames(2);
+    CHECK(o.look(t) == kRed && !p::links && !p::active());
+    KilnRenderCapture req{}, stop{};
+    req.size = stop.size = sizeof req;
+    req.flags = KILN_RENDER_CAPTURE_READBACK;
+    stop.flags = KILN_RENDER_CAPTURE_STOP;
+    auto photo = [&](const KilnRenderCapture* r = nullptr) {
+        KilnRenderPhoto s{};
+        s.size = sizeof s;
+        CHECK(rt::texture_photo(kMod, t, r, &s) == KILN_OK);
+        return s;
+    };
+    KilnRenderPhoto s{};
+    CHECK(rt::texture_photo(kMod, t, &req, &s) == KILN_ERR_INVALID_ARGUMENT);
+    s.size = sizeof s;
+    CHECK(rt::texture_photo(kOther, t, &req, &s) == KILN_ERR_NOT_FOUND);
+    CHECK(photo().state == KILN_PHOTO_IDLE && !p::links);
+    p::fail = true;
+    CHECK(photo(&req).state == KILN_PHOTO_UNAVAILABLE && !p::links && !p::active());
+    p::fail = false;
+    auto id = photo(&req).generation;
+    CHECK(id && p::active() == id && p::links && p::delay == 3000);
+    CHECK(rt::texture_photo(kOther, other, &req, &s) == KILN_OK && s.state == KILN_PHOTO_BUSY);
+    CHECK(ask(t) == KILN_ERR_UNAVAILABLE && set(t, 8, 8, kGreen) == KILN_ERR_UNAVAILABLE);
+    CHECK(ask(other, KILN_RENDER_CAPTURE_WORLD) == KILN_OK);
+    o.frames(2);
+    auto body = [&] { CHECK(p::workers.observe(id, false, host::ms)); };
+    auto equipped = [&] { body(); CHECK(p::workers.observe(id, true, host::ms)); };
+    auto pass = [&](uint64_t frame) { return rt::photo_pass(id, 42, frame); };
+    body();
+    host::ms += 499;
+    p::absent = true;
+    CHECK(!pass(1) && !photo().unequipped);
+    ++host::ms;
+    CHECK(!pass(2) && photo().unequipped && photo().frames == 1);
+    ++host::ms;
+    CHECK(!pass(3) && !photo().frames);
+    p::absent = false;
+    body();
+    host::ms += 500;
+    CHECK(!pass(4) && !photo().frames);
+    CHECK(photo(&stop).state == KILN_PHOTO_CANCELLED && !p::active() && !p::links);
+    auto old = id;
+    id = photo(&req).generation;
+    CHECK(id > old && !p::workers.observe(old, true, host::ms));
+    rt::expire_photo(old);
+    o.frame();
+    equipped();
+    for (int n = 1; n <= 23; ++n) CHECK(!pass(n));
+    CHECK(!pass(23) && photo().frames == 23);
+    host::ms += 399;
+    CHECK(!pass(24) && photo().ready_ms == 399);
+    ++host::ms;
+    CHECK(pass(25) && photo().ready_ms == 400);
+    auto src = o.world_source();
+    src.frame = 25;
+    auto copy = [&] { return rt::record_world(reinterpret_cast<VkCommandBuffer>(&o.game), src); };
+    CHECK(!copy());
+    src.photo = old;
+    CHECK(!copy());
+    src.photo = id;
+    CHECK(copy() == 1 && !copy() && photo().state == KILN_PHOTO_RECORDED);
+    CHECK(!info(other).captures);
+    o.frame({}, false);
+    CHECK(photo().state == KILN_PHOTO_RECORDED);
+    o.frame();
+    CHECK(photo().state == KILN_PHOTO_READY && photo().frame == 25 && photo().frames == 25);
+    CHECK(!p::links && !p::active() && o.look(t) == gpu::world_color);
+    o.frames(2);
+    CHECK(info(other).captures == 1 && info(t).captures == 1);
+    id = photo(&req).generation;
+    auto at = host::ms.load();
+    CHECK(ask(other) == KILN_OK);
+    o.frames(2);
+    CHECK(info(other).captures == 1);
+    equipped();
+    CHECK(!pass(1));
+    host::ms += 501;
+    equipped();
+    CHECK(!pass(2) && photo().frames == 1);
+    CHECK(!rt::photo_pass(id, 42, 3, false) && !photo().frames);
+    host::ms = at + 2999;
+    rt::expire_photo(id);
+    CHECK(p::active() && p::delay == 1);
+    ++host::ms;
+    rt::expire_photo(id);
+    CHECK(photo().state == KILN_PHOTO_TIMEOUT && !p::active() && !p::links);
+    CHECK(o.look(t) == gpu::world_color && info(other).captures == 2);
+    id = photo(&req).generation;
+    gpu::fail_memory = 1;
+    o.frame();
+    CHECK(!gpu::fail_memory && photo().state == KILN_PHOTO_UNAVAILABLE && !p::active());
+    CHECK(o.look(t) == gpu::world_color && info(t).captures == 1);
+    id = photo(&req).generation;
+    o.frame();
+    equipped();
+    CHECK(!pass(1));
+    host::ms += 400;
+    for (int n = 2; n <= 23; ++n) CHECK(!pass(n));
+    CHECK(pass(24));
+    src.photo = id;
+    src.frame = 24;
+    CHECK(copy() == 1);
+    CHECK(photo(&stop).state == KILN_PHOTO_CANCELLED && !p::active());
+    o.frames(3);
+    CHECK(o.look(t) == gpu::world_color && info(t).captures == 1);
+    id = photo(&req).generation;
+    rt::world_no_source("lost source", id);
+    CHECK(photo().state == KILN_PHOTO_NO_SOURCE && !p::active());
+    id = photo(&req).generation;
+    CHECK(!rt::photo_pass(id, 43, 1) && !p::active());
+    id = photo(&req).generation;
+    CHECK(id && rt::release(t) == KILN_OK && !p::active() && !p::links);
+    CHECK(rt::texture_photo(kOther, other, &req, &s) == KILN_OK && p::active());
+    rt::world_source(true, false, "tap lost");
+    CHECK(!p::active() && !p::links);
+    g_backend.world = true;
+    auto retire = make(8, 8, 1234);
+    CHECK(rt::texture_photo(1234, retire, &req, &s) == KILN_OK && p::active());
+    api::retiring(1234, nullptr);
+    CHECK(!p::active() && !p::links);
+    CHECK(rt::texture_photo(kOther, other, &req, &s) == KILN_OK && p::active());
+    KilnWorldEvent event{};
+    event.kind = KILN_WORLD_CLIENT;
+    event.session = 42;
+    event.event = KILN_WORLD_STARTED;
+    world_event(&event, nullptr);
+    CHECK(p::active());
+    event.event = KILN_WORLD_STOPPING;
+    world_event(&event, nullptr);
+    CHECK(!p::active() && !p::links);
+    auto next = make(8, 8);
+    CHECK(rt::texture_photo(kMod, next, &req, &s) == KILN_OK && p::active());
+    o.device_goes();
+    CHECK(!p::active() && !p::links);
+    o.close();
+    kui::g_api = nullptr;
+    g_backend.world = false;
+}
+
 // World captures beside a mod's own pixels.
 static void world_captures() {
     Overlay o;
@@ -1281,6 +1444,7 @@ int main(int argc, char** argv) {
     RUN(ends_anywhere);
     RUN(owner_unloads_during_a_set);
     RUN(world_captures);
+    RUN(photos);
     RUN(many_textures);
     RUN(the_warning_names_the_mod);
     RUN(png_sizes);

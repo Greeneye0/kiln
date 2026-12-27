@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include "../frame_stages.h"
+#include "../photo.h"
 
 static unsigned allocations{};
 void* operator new(std::size_t bytes) {
@@ -35,6 +36,8 @@ void no_consumer() {
     assert(router.read(11, 44, &info) == KILN_ERR_NOT_FOUND);
     assert(router.watch(11, 0, &handle) == KILN_ERR_INVALID_ARGUMENT);
     assert(!handle && host.idle() && allocations == before);
+    assert(!kui::photo::active() && !kui::photo::linked());
+    assert(allocations == before);
     assert(router.watch(11, KILN_RENDER_BEFORE_WATER, &handle) == KILN_OK && host.links);
     assert(allocations > before);
     router.retire(11);
@@ -54,6 +57,11 @@ void no_consumer() {
 #include <string>
 #include <array>
 #include "../frame_stages.cpp"
+#include "../photo.cpp"
+namespace kui {
+uint64_t now_ms() { return 50; }
+void rtex::stop_photo() { photo::workers.clear(); }
+}
 namespace kui::mesh {
 void visit(const stages::Frame&, const stages::Stage&) {}
 void retire(KilnOwner) {}
@@ -76,7 +84,18 @@ int active{}, sessions{}, samples{}, messages{}, original_views{}, original_pass
 bool water = true, reject_glow{}, replace_aa{}, unwind{}, stop{}, cancel{}, nested{}, device = true;
 Image input{42, 7}, output{42, 8};
 std::string trace;
-View invoke{};
+View invoke{}, borrowed{};
+float (*threshold)(){};
+uint8_t (*equipment)(void*, uint8_t){};
+bool reject_equipment{}, retire_inside{};
+int bodies{}, weapons{}, photos{};
+float stock_body() { ++bodies; return 0.6f; }
+uint8_t stock_hide(void* camera, uint8_t mode) {
+    assert(camera == &eye && mode == 17);
+    ++weapons;
+    if (retire_inside) kui::photo::workers.clear();
+    return 7;
+}
 Pass passes[6]{};
 Record aa{}, inner{};
 KilnHandle a{}, b{};
@@ -99,6 +118,10 @@ void middle(void* ctx, void* up, void* in) {
     trace += '[';
     if (replace_aa) trace += 'R';
     else (inner ? inner : original)(ctx, up, in);
+    if (current && current->photo) {
+        assert(current->area_ready && photo_pass.frame == current && photo_pass.scope == ctx && photo_pass.state == up && photo_pass.input == in);
+        ++photos;
+    }
     trace += ']';
 }
 template<int N> void* effect(void* ctx, void* o, void* in) {
@@ -142,7 +165,14 @@ void frame() {
 KilnResult entry(KilnOwner owner, uint32_t id, const KilnHookOrder* order, void* fn, void** next_fn, KilnHandle* h) {
     assert(owner == 77 && order && order->size == sizeof *order);
     *next_fn = nullptr;
-    if (id == r::view::kStableId) {
+    if (id == r::hideThreshold::kStableId) {
+        threshold = reinterpret_cast<decltype(threshold)>(fn); *next_fn = reinterpret_cast<void*>(&stock_body); *h = 20;
+    } else if (id == kiln::gate::functions::players::equipmentVisibility::kStableId) {
+        if (reject_equipment) return KILN_ERR_UNAVAILABLE;
+        equipment = reinterpret_cast<decltype(equipment)>(fn); *next_fn = reinterpret_cast<void*>(&stock_hide); *h = 21;
+    } else if (id == r::view::kStableId && order->priority == 50) {
+        borrowed = reinterpret_cast<View>(fn); *next_fn = reinterpret_cast<void*>(&scene); *h = 22;
+    } else if (id == r::view::kStableId) {
         invoke = reinterpret_cast<View>(fn); *next_fn = reinterpret_cast<void*>(&scene); *h = 10;
     } else if (id == r::passRecord::kStableId) {
         if (order->priority > 0) {
@@ -173,7 +203,10 @@ KilnResult call(KilnOwner owner, KilnStr name, const KilnHookOrder*, void* fn, v
     return KILN_OK;
 }
 KilnResult remove(KilnHandle h) {
-    if (h == 10) invoke = nullptr;
+    if (h == 20) threshold = nullptr;
+    else if (h == 21) equipment = nullptr;
+    else if (h == 22) borrowed = nullptr;
+    else if (h == 10) invoke = nullptr;
     else if (h == 11) aa = nullptr;
     else if (h == 12) inner = nullptr;
     else { assert(h <= 5 && passes[h]); passes[h] = nullptr; }
@@ -198,7 +231,7 @@ void run() {
     api.feature = [](KilnStr) { return true; };
     api.constant = [](KilnStr key, int64_t* out) -> KilnResult {
         const std::string s(key.ptr, key.len);
-        *out = s == "preview/client.preview" ? 32 : s == "stages/view.post" ? 32 : s == "stages/view.colour" ? 16 :
+        *out = s == "ui/client.area_ready" ? 40 : s == "preview/client.preview" ? 32 : s == "stages/view.post" ? 32 : s == "stages/view.colour" ? 16 :
                s == "stages/view.aa" ? 64 : s == "stages/view.output" ? 128 :
                s == "upscale/client.in.color" ? 16 : s == "camera/render.client_world" ? 24 : 8;
         return KILN_OK;
@@ -210,6 +243,7 @@ void run() {
         return KILN_OK;
     };
     app.put(8, &host); host.put(8, &client); client.put(8, &primary); client.put(24, uintptr_t{99});
+    client.put(40, uint8_t{1});
     client.put(32, &stock); stock.put(8, &preview);
     primary.put(8, &state); state.put(16, input); state.put(32, &post); state.put(128, output);
     inputs.put(16, input);
@@ -218,6 +252,28 @@ void run() {
     ready(true);
     assert(read(11, 1, nullptr) == KILN_ERR_NOT_FOUND);
     assert(!active && !sessions && !samples);
+    reject_equipment = true;
+    assert(!kui::photo::connect() && !active && !kui::photo::active());
+    reject_equipment = false;
+    assert(kui::photo::connect() && active == 6);
+    assert(threshold() == 0.6f && equipment(&eye, 17) == 7);
+    kui::photo::workers.publish(1, 1);
+    assert(threshold() == 1e30f && equipment(&eye, 17) == 1);
+    {
+        Frame f{};
+        f.scene = &primary; f.context = &context; f.input = &eye; f.target = &target;
+        ++number;
+        router.begin(f);
+        Scope scope(&f);
+        assert(borrowed(&result, &primary, &context, &eye, &target) == &result);
+        assert(photos == 1 && !photo_pass.frame && current == &f && !current->seen);
+    }
+    retire_inside = true;
+    assert(equipment(&eye, 17) == 7 && threshold() == 0.6f && bodies == 3 && weapons == 3);
+    kui::photo::disconnect();
+    const auto after = allocations;
+    assert(!active && !kui::photo::linked() && !kui::photo::active() && allocations == after);
+    std::puts("photo: partial attach, both originals, primary recorder, self-retire and idle passed");
     const uint32_t early_bits = early & ~KILN_RENDER_BEFORE_AA;
     for (int order : {0, 1}) {
         auto first = [&] { assert(watch(11, early_bits, &a) == KILN_OK); };
