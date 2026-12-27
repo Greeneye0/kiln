@@ -281,6 +281,29 @@ public sealed class PermissionsTests : KilnTest
         Assert.False(PermissionStore.PollStamps());
     }
 
+    [Fact]
+    public void A_locked_permissions_file_cannot_swallow_a_server_group_revocation()
+    {
+        PermissionStore.PollerOffForTests = true;
+        ServerGroups();
+        Rules("""{ "groups": { "builders": { "nodes": ["t.build"] } }, "userGroups": { "Friend": ["builders"] } }""");
+        Permissions.Register("t.build", PermissionLevel.Admin);
+        Permissions.Reload();
+        var friend = PermissionSubject.ForSteamId(Gus, "Gus",
+            PlayerPermissions.AccessInventories | PlayerPermissions.EditBase | PlayerPermissions.EditWorld);
+        Assert.True(Permissions.Has(friend, "t.build"));
+        File.WriteAllText(PermissionStore.ServerConfigPath, """{ "userGroups": [] }""");
+        using (File.Open(Permissions.FilePath, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.True(PermissionStore.PollStamps());
+            Assert.True(Backend.Logged("cannot read"));
+            Assert.False(Permissions.Has(friend, "t.build"));
+        }
+        Assert.True(PermissionStore.PollStamps());
+        Assert.False(Permissions.Has(friend, "t.build"));
+        Assert.False(PermissionStore.PollStamps());
+    }
+
     /// <summary>An admin's hand edit that the poller has not read yet is not written over by the next change from the game (a
     /// command, the API): the edit reads the file first, then changes it.</summary>
     [Fact]
@@ -540,6 +563,34 @@ public sealed class PermissionsTests : KilnTest
         Permissions.SetPlayerNode(Gus, "t.z", true);
         Assert.Contains("t.x", File.ReadAllText(path));
         Assert.Contains("t.y", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void A_displaced_file_waits_for_its_path_without_blocking_a_group_revocation()
+    {
+        PermissionStore.PollerOffForTests = true;
+        ServerGroups();
+        Rules("""{ "groups": { "builders": { "nodes": ["t.build"] } }, "userGroups": { "Friend": ["builders"] } }""");
+        Permissions.Reload();
+        var friend = PermissionSubject.ForSteamId(Gus, "Gus",
+            PlayerPermissions.AccessInventories | PlayerPermissions.EditBase | PlayerPermissions.EditWorld);
+        Assert.True(Permissions.Has(friend, "t.build"));
+        var original = File.ReadAllBytes(Permissions.FilePath);
+        PermissionStore.ReplaceFile = (_, file, copy) =>
+        {
+            File.Move(file, copy);
+            Directory.CreateDirectory(file);
+            throw new IOException("cannot install replacement", 1177);
+        };
+        Permissions.SetPlayerNode(Gus, "t.y", true);
+        File.WriteAllText(PermissionStore.ServerConfigPath, """{ "userGroups": [] }""");
+        Assert.True(PermissionStore.PollStamps());
+        Assert.False(Permissions.Has(friend, "t.build"));
+        Assert.True(Permissions.Has(friend, "t.y"));
+        Directory.Delete(Permissions.FilePath);
+        Assert.True(PermissionStore.PollStamps());
+        Assert.Equal(original, File.ReadAllBytes(Permissions.FilePath));
+        Assert.False(Permissions.Has(friend, "t.build"));
     }
 
     [Fact]

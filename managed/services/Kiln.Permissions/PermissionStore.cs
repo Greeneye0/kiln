@@ -118,14 +118,16 @@ internal static class PermissionStore
         bool changed;
         lock (Lock)
         {
-            if (_displaced is { } copy && !RestoreOriginal(copy)) return;
             var first = !_loaded;
             _loaded = true;
             var serverGroups = ReadServerGroups(out var serverChanged);
             var model = _model;
             var fileChanged = false;
-            _stamp = StampOf(FilePath);
-            if (!File.Exists(FilePath))
+            // A stranded original blocks creating or editing permissions.json, but the server
+            // can still revoke a group while the path is unavailable.
+            var ready = _displaced is not { } copy || RestoreOriginal(copy);
+            _stamp = ready ? StampOf(FilePath) : default;
+            if (ready && !File.Exists(FilePath))
             {
                 _readFailing = false;
                 if (first || _lastText is not null)
@@ -146,9 +148,9 @@ internal static class PermissionStore
                     }
                 }
             }
-            else
+            else if (ready)
             {
-                string text;
+                string? text = null;
                 try
                 {
                     text = ReadTextOf(FilePath);
@@ -161,10 +163,11 @@ internal static class PermissionStore
                     if (!_readFailing) Backend.Current.Log(0, LogLevel.Warn, $"permissions: cannot read {FilePath}: {e.Message} (retrying)");
                     _readFailing = true;
                     _stamp = default;
-                    return;
+                    // ReadServerGroups has already consumed its stamp. Publish any change to those
+                    // groups against the last good rules even while permissions.json is locked.
                 }
-                if (text == _lastText) _badText = null;
-                else if (text != _badText)
+                if (text is not null && text == _lastText) _badText = null;  // the editor put the last good file back
+                else if (text is not null && text != _badText)
                 {
                     if (Parse(text, out var parsed, out var error))
                     {
