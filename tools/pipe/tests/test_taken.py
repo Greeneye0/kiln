@@ -220,7 +220,7 @@ class OnAnotherMachine(SeveralMachines):
         self.home_run()
         kept = {n.split("/")[1] for n in self.bucket.objects if n.startswith("rec/")}
         self.assertEqual({"header", "prog", "says", "unit"}, kept)
-        self.door.cut("")
+        self.door.another_run()
         self.home_run(machine="two")
         took = {e["step"]: e["from"]["machine"] for e in self.lines("two") if e["ev"] == "take"}
         self.assertEqual({"header": "one", "prog": "one", "says": "one", "unit": "one"}, took)
@@ -229,7 +229,7 @@ class OnAnotherMachine(SeveralMachines):
     def test_a_newer_red_answer_from_elsewhere_counts(self):
         self.home_run()
         says = self.made()["says"]
-        self.door.cut("")
+        self.door.another_run()
         self.door.red = [{**says, "verdict": "FAIL", "exit": 1, "machine": "three", "began": "2999-01-01T00:00:00Z"}]
         self.home_run()
         self.assertEqual({"says": "one"}, self.where())

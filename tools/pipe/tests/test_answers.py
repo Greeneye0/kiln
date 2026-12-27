@@ -107,7 +107,7 @@ class Answers(Several):
                     self.assertIn(text, self.said(m))
                 self.assertNotIn("Traceback", self.said(m))
                 self.assertLessEqual({r["machine"] for r in self.made(m).values()}, {m, "m0"}, "header and prog are the first machine's")
-                self.door.cut("")
+                self.door.another_run()
 
     def test_a_helper_that_is_being_ended_says_nothing_red(self):
         """Its job ends: the step gets its signal a moment before the helper does."""

@@ -233,7 +233,7 @@ class FromTheDoor(SeveralMachines):
         self.door.ask_usage = lambda _, m: {"usage": {s: [20, 0.1] for s in m["steps"]}}
         self.home_run("two", "--ram-gb", "1.99")
         self.assertEqual(["start", "end", "start", "end"], self.order(), "the door cannot promise more memory than this machine has")
-        self.door.cut("")
+        self.door.another_run()
         self.home_run("two", "--ram-gb", "2", "--cores", "1", machine="two")
         self.assertEqual(["start", "start", "end", "end"], [e["ev"] for e in self.lines("two") if e["ev"] in ("start", "end")])
 
