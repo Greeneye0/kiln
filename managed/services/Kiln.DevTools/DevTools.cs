@@ -151,8 +151,25 @@ public static partial class KilnDevTools
         if (ProfilerNote(GameTypes.Status) is { } note) by.Reply(note + "; /systems top shows what it measured");
     }
 
+    // "no system named ...", and where the profiler's words belong when somebody typed them after /system.
+    private static string NoSystem(string name, bool on)
+    {
+        if (GameSystems.All.Count == 0) return "the game's systems are unavailable: " + GameTypes.Status;
+        var meant = name.ToLowerInvariant() switch
+        {
+            "profile" => on ? "/systems profile on" : "/systems profile off",
+            "top" => "/systems top",
+            "list" => "/systems",
+            "allon" => "/systems allon",
+            _ => null,
+        };
+        return meant is null ? $"no system named '{name}'; /systems find <words> searches them"
+            : $"no system named '{name}'; did you mean {meant}?";
+    }
+
     internal static string Switch(string name, bool on)
     {
+        if (GameSystems.Find(name) is null) throw new CommandException(NoSystem(name, on));
         GameSystems.SetEnabled(name, on);
         var enabled = GameSystems.Find(name)?.Enabled == true;
         KilnLog.Info($"devtools: system {name} is {(enabled ? "on" : "off")}");
