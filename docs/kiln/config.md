@@ -1,6 +1,6 @@
 # Mod configs (`Kiln.Config`, like Forge's `ForgeConfigSpec` + `ModConfig`)
 
-`managed/Kiln.Api/Config*.cs`. Tests: `managed/tests/Kiln.Api.Tests/ConfigTests.cs`; lab: `mods/tests/api-test`. This page is about a mod's own settings; for Kiln's see [Kiln's own settings](#kilns-own-settings-kilnkilnjson).
+`managed/Kiln.Api/Config*.cs`. Tests are in `managed/tests/Kiln.Api.Tests/ConfigTests.cs` and `mods/tests/api-test`. This page is about a mod's own settings; for Kiln's see [Kiln's own settings](#kilns-own-settings-kilnkilnjson).
 
 ## Declaring
 ```csharp

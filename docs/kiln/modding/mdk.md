@@ -230,7 +230,8 @@ cd MyItems && dotnet build && kiln lint .
 ```
 
 Templates with C# block definitions also have `blocks/*.json` with the same kinds as data, under other names, so
-you can keep the half you like. Loading `kiln-item-blocks` or `kiln-world-blocks` on a server logs one `Blocks.Lowered` line per block.
+you can keep the half you like. To see what Kiln made from a block, call `Blocks.Lowered(name)` in your mod. It returns
+the JSON or `null` if no entry is available.
 Crafting props written in C# enter the game's tables on the second start; the JSON versions work on the first.
 `NeedsProps` is for a player's craft at a manual station. Automated stations reject it.
 Container starter loot fills once per placed location. Lid movement, door direction and crafting menus need a client check.

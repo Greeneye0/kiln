@@ -48,7 +48,8 @@ players, use the first of the two setups below.
 4. Start the server and check `kiln.log` for `server-characters: enabled`. At a player's first join the log says
    `server-characters: created`, with `keep-everything`, the character's level and `Applied` behind each part.
 
-Write out all ten parts: a part you leave out follows `fresh` and is reset. At the first join the server takes the character
+Write out all ten parts. For omitted parts, `fresh` keeps appearance and resets everything else.
+At the first join the server takes the character
 as the player brings it: level and XP, skills, bags, worn gear, food, recipes and other knowledge, the game's quest journal
 and the look. The spawn point stays the one this world has for that player. From then on the server plays its own copy, and
 progress made here no longer goes into the player's own file. Leave `mode` on `persist`: with `everyJoin` the server would
@@ -68,10 +69,13 @@ take the player's own file again at each join and drop what was earned here.
 A character that has never been saved is refused, and so is one whose skills cost more points than this server grants or
 include a skill it doesn't have. The log gives the reason. `keep` believes the character it is given, edits included.
 
-**Already started with `fresh` by mistake?** Nothing is lost on the players' side: their own characters were not changed. Set
-up `keep-everything` as above, restart, and run `chars delete <player>` for each affected player while they are offline.
-What they did with that character since then is deleted with it. Their next join takes over their own character. `fresh`
-also put their respawn point back to the start of the world; they choose a new one in the game.
+**Already started with `fresh` by mistake?** The players' own characters are unchanged. Deleting a server copy loses
+the progress that character made here. Stop the server and back up the world before doing this.
+
+1. Set up `keep-everything` as above and start the server. Check `kiln.log` for `server-characters: enabled, profile keep-everything`.
+2. With the affected player offline, find the character in `chars list`. Check the name and copy the full key.
+3. Run `chars delete <key>` only for the copy you want to replace. At the next join the server takes the player's own
+   character. `fresh` also reset the respawn point. The player can choose a new one in the game.
 
 ## Start everyone fresh
 

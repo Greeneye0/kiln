@@ -725,12 +725,12 @@ are replaced every few months): if one is later replaced by a self-signed one, t
 not as "changed". The kept password goes only to the host, port, protocol and login it was kept for: a test of an
 edited connection asks for it again.
 
-**What the launcher writes there.** Inside `kiln/`, `mods/` and (since 0.2.0-dev.33.40) `emf/mods/` only, plus the
-game folder's `dinput8.dll` while Kiln is
+**What the launcher writes there.** Inside `kiln/`, `mods/` and (since 0.2.0-dev.33.40) `emf/mods/<id>/` only, plus
+the game folder's `dinput8.dll` while Kiln is
 installed (`rented::transport::may_write`). It deletes only what it renamed to a `.kiln-up-`, `.kiln-old-` or `.kiln-rm-`
 name first, and a mod's `.disabled` switch (`may_delete`): nothing live is ever deleted by its own name. The one
 exception (0.2.0-dev.32.18): putting back a change on a host that refuses the `.kiln-rm-` name, what that same change
-uploaded under its own name inside `kiln/` or `mods/` (the journal's `Stored` step: nothing was there before it) is
+uploaded under its own name inside `kiln/`, `mods/` or `emf/mods/<id>/` (the journal's `Stored` step: nothing was there before it) is
 deleted under that name (`may_delete_stored`); never in the game folder itself. Engine mods
 whose server folder is elsewhere (Shrouded Engine Tweaks', GreenEye's, Shroudlink's, Ember's) are
 refused with the reason; place those by hand. Before 0.2.0-dev.33.40 EMF mods were left out too.
