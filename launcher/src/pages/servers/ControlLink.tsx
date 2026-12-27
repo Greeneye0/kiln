@@ -7,10 +7,11 @@
 // password" is on, never into a file. The same dialog changes a linked server's connection (an empty password keeps the
 // kept one); a key that changed since is shown with both pins, in red, before it is trusted again.
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Banner, Button, Field, Modal, NumberInput, TextInput, Toggle, toast } from "../../ui";
 import { useT } from "../../i18n";
+import { latest } from "../../ui/latest";
 import { sk } from "./serverApi";
 import {
   blankControlForm, ck, controlAdd, controlFormProblems, controlProbe, controlProblem, controlSpecOf, controlUpdate, formOfControl, hostStateWord, pinChangeOf,
@@ -65,13 +66,20 @@ export function ControlLinkDialog({ open, onClose, editing }: { open: boolean; o
   const [busy, setBusy] = useState<"probe" | "link" | null>(null);
   const [problem, setProblem] = useState<unknown>(null);
   const [tried, setTried] = useState(false);
+  // the key read for one address: a later Connect or an edited address makes an answer still out stale
+  const asked = useRef(latest()).current;
   useEffect(() => {
     if (!open) return;
+    asked.drop();
     setF(editing ? formOfControl(editing.name, editing.spec) : blankControlForm());
     setProbe(null); setProblem(null); setTried(false); setRemember(true);
   }, [open, editing]);
   // a changed address is another server: its key is read again
-  const set = <K extends keyof ControlForm>(k: K, v: ControlForm[K], again = false) => { setF((x) => ({ ...x, [k]: v })); if (again) setProbe(null); };
+  const addressChanged = () => { asked.drop(); setProbe(null); setBusy((b) => (b === "probe" ? null : b)); };
+  const set = <K extends keyof ControlForm>(k: K, v: ControlForm[K], again = false) => {
+    setF((x) => ({ ...x, [k]: v }));
+    if (again) addressChanged();
+  };
   const problems = controlFormProblems(f, !!editing);
   const bad = (p: (typeof problems)[number]) => tried && problems.includes(p);
   const addressBad = problems.includes("host") || problems.includes("port");
@@ -79,13 +87,14 @@ export function ControlLinkDialog({ open, onClose, editing }: { open: boolean; o
   const connect = async () => {
     setTried(true);
     if (addressBad) return;
+    const mine = asked.take();
     setBusy("probe"); setProblem(null);
     try {
-      setProbe(await controlProbe(f.host.trim(), f.port, editing?.id ?? null));
+      const answer = await controlProbe(f.host.trim(), f.port, editing?.id ?? null);
+      if (asked.is(mine)) setProbe(answer);  // else the address changed meanwhile: that key is another server's
     } catch (e) {
-      setProbe(null);
-      setProblem(e);
-    } finally { setBusy(null); }
+      if (asked.is(mine)) { setProbe(null); setProblem(e); }
+    } finally { if (asked.is(mine)) setBusy(null); }
   };
   const link = async () => {
     setTried(true);
@@ -137,7 +146,7 @@ export function ControlLinkDialog({ open, onClose, editing }: { open: boolean; o
                 onChange={(e) => {
                   const v = e.target.value;
                   const split = splitAddress(v);
-                  if (split) { setF((x) => ({ ...x, host: split.host, port: split.port })); setProbe(null); } else set("host", v, true);
+                  if (split) { setF((x) => ({ ...x, host: split.host, port: split.port })); addressChanged(); } else set("host", v, true);
                 }} />
             </Field>
           </div>
