@@ -15,9 +15,10 @@ The Gate and UI guides are in [docs-map.md](docs-map.md).
   https://frostdev.io/kiln/wiki/registries, `new-registries`, `loot-rules`. Samples: `RegistryEdits` (C# and a data pack),
   `SpellRegistry` (timing in data, a buff duration in C#).
 - Status: the dev.31 registries (`items`, `recipes`, `loot`, `drops`, `balance`) ran on dedicated servers and in offline tests;
-  the dev.32 registries ran in dedicated-server labs. Unproven fields stay refused: `items.fuel.burnTime`, five
-  `perks.damage.*` kinds (healing, wood, stone, metal, explosion), `movement.slope.steepFloor` and the five `movement.slide.*`
-  fields. The Mapping column on each registry page is the current list. **Nothing of the registries was seen in a real game client** (creature, arsenal and
+  the dev.32 registries ran on test servers. Kiln refuses unproven mappings. Since 33.36, it accepts edits to mapped
+  fields the game never reads, such as `items.fuel.burnTime` and `movement.slide.*`, and logs each field once. These
+  edits have no effect. For fog height density and extinction use WorldLoad or live edits, since weather overwrites
+  the startup values. Check the Mapping column on each registry page. **Nothing of the registries was seen in a real game client** (creature, arsenal and
   perk edits in play, the joined client's skill screen, buff and ability timing, altars above 16, gifting beyond 50 m, cleared
   no-build zones, real loot rolls). Say so.
 
@@ -39,7 +40,7 @@ the game's entries, `<your mod id>:<name>` for yours (`game` and `kiln` are rese
 | `balance` | one, `game:balance` | experience, levels, flame altars, durability, sockets, perk costs, the 19 `gearRules` keys | no |
 | `creatures` (dev.32) | every creature (`game:<name>`) | level, faction, scale, xp, health and damage scaling, 14 resistances, speeds, loot slots, enemy sight, a wild animal's `tamingSteps`; `kind`, `arsenal`, `tameable`, `favoriteBait` read only | no |
 | `arsenals` (dev.32) | enemies' arsenals (`game:<first creature>`) | each attack's `chance`, `threat`, `minRange`, `maxRange`, `maxHeight` | no (values only) |
-| `perks` (dev.32) | every perk | `value`, `armor.*`, `damage.*` (cut, pierce, blunt, fire, ice, shroud, lightning, poison; healing and the four whole-number kinds stay refused) | no |
+| `perks` (dev.32) | every perk | `value`, `armor.*`, `damage.*` (cut, pierce, blunt, fire, ice, shroud, lightning, poison; the tooltip also reads healing, the game ignores the four whole-number kinds) | no |
 | `skills` (dev.32) | skill tree nodes (`game:skill_<node id>`) | `cost`, `amount`, `amountPerLevel`, `links`; `maxLevel`, `kind`, `class`, `unlocks` read only | no (mods add nodes through `skills/*.json`) |
 | `stations` (dev.32) | crafting stations (`game:<station's item>`) | read only; a recipe names its station | no |
 | `storage` (dev.32) | what a base's containers give its crafting (its crafting stock, area deposits) | fields | no |

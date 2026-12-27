@@ -792,7 +792,8 @@ Three registries over the game's creature and perk data ([creatures](creatures.m
   it; an edit reaches every enemy that uses it, at its next decision. It keeps its attacks (only their values change).
 - A **perk**'s `value` is read when its effect starts (the item equipped, the perk unlocked): an effect already running keeps its
   value. A perk whose game value is a whole number takes whole numbers only (`not_exact: ...`, never rounded). The simple armour perks'
-  `armor.*` is read whenever armour is computed; `damage.*` is refused until a Kiln update traces when the game reads it.
+  `armor.*` is read whenever armour is computed. Each hit reads the perk's cut, pierce, blunt, fire, ice, shroud,
+  lightning and poison shares. The tooltip also reads `damage.healing`. The game ignores the four whole-number shares.
 
 `creatures` and `arsenals` are `serverOnly` (`clients: "none"`); `perks.value` and `perks.armor.*` follow the content sync to Kiln
 clients (`clients: "kiln"` for matching tooltips and armour; a vanilla client keeps its own numbers). The
@@ -809,11 +810,12 @@ Every field of every registry says when an edit of it takes effect, in the schem
 | `worldLoad` | when a world loads: in place before the world's save is read | `items.maxStack` (a lower value cuts stacks in that save) |
 | `restart` | after a game restart: Kiln writes it at the start (the game reads it only then, or Kiln has no live back-end for it yet: the balance table) | the balance table |
 
-A field whose read time Kiln has not traced yet ships with the more cautious value (worldLoad or restart, never now) and an
-unproven mapping (refused per entry, with a reason, until a Kiln update proves it). Twelve fields are in that state on the
-current build, each because no game code reads it, so an edit would change nothing: `items.fuel.burnTime`, five of the
-`perks.damage.*` bonus fields (healing, wood, stone, metal, explosion) and, since 0.2.0-dev.32.1, `movement.slope.steepFloor` and
-the five `movement.slide.*` values.
+Kiln refuses an unproven mapping with a reason. Since 0.2.0-dev.33.36 it accepts edits to mapped fields the game
+never reads and logs each field once. The edit has no effect in the game. This includes `items.fuel.burnTime`,
+`movement.slide.*`, the wood, stone, metal and explosion shares of `perks.damage.*`, and the `difficultyUi` fields
+`durability` and `worldRefreshTime`. For `fog.height.density` and `fog.height.extinction` this applies only at startup.
+Use WorldLoad or a live edit for those two. See [the log messages](../../services/registry-and-world-identities.md#j1--not-applicable-reason-12).
+
 `recipes.station` is mapped since 0.2.0-dev.32 (read-only: it names a `stations` id, `null` for a recipe of the player's
 own crafting), so data packs and C# can select recipes by station (`"where": {"station": "game:prop_production_t1_forge"}`).
 Each page's Mapping column says which fields this Kiln maps, which are unproven and why.
@@ -874,7 +876,7 @@ each generated page's **Joined client** column describe the multiplayer path (si
 | `serverOnly` | The client needs no copy for this field; server outcomes apply. There is no client-held value to refresh. |
 | `localOnly` | The server does not author/sync this field (for example client-side recipe unlock rules). The client's own mod authors it locally. |
 | `rejoin` | A client-held field would refresh only at the next join, not during the current connection. No shipped registry field currently uses this marker. |
-| `unknown` | Read timing/mapping is unproven or missing; the edit is refused, not promised to become visible on rejoin. |
+| `unknown` | Check the Mapping column. Kiln refuses unproven fields. For mapped fields the game never reads, it accepts the edit and logs it once. |
 
 These are field contracts, not proof of a specific UI refreshing or an equipped/save-backed instance being rebuilt.
 ContentSync must be enabled on both sides; vanilla clients keep their own UI/prediction numbers.
@@ -928,7 +930,7 @@ refunds): what the client sees is the outcome, a hit that hurt less, a creature 
 
 For `items`, `rolled`, `socket` and the read-only `hasDamage` / `hasArmor` are `serverOnly` under the current
 mapping (`staminaCost` follows ContentSync like `manaCost`: the server charges it, but a client's tooltip and prediction
-read their own copy); `block`, `comfort` and `fuel.burnTime` are `unknown` until their read timing is proven. Other item
+read their own copy). `block` and `comfort` apply at the next use. The game ignores `fuel.burnTime`. Other item
 fields follow ContentSync. `recipes.station` is read-only/server-only; the remaining recipe fields sync except
 `unlock`. `loot`/`drops` never require a client copy. `skills.cost`, `amount` and `amountPerLevel` follow ContentSync; the other
 `skills` fields and every `stations` field are read-only. `storage.loot.*` is `serverOnly`; `storage.areaDeposit` follows ContentSync (a client's inventory
