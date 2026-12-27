@@ -541,10 +541,20 @@ fn import_kilnctl(_id: &str, _dir: &Path, _name: &str) -> Result<ServerInstance>
 /// server's own. Their defaults (`<dir>.pfx`, `<dir>.backups`) are; a folder the instance file names may serve other
 /// servers as well (one backup_dir for several: crate::saves), so there only this server's backups go
 /// (`<id>-savegame-<stamp>.tar.gz`, `<id>-before-mods-off/`) and the folder itself only when nothing else is left in it,
-/// and a prefix it names stays. Never a folder in a Steam library (any `steamapps` in the path, either slash, any case).
-pub(crate) fn delete_own_files(s: &ServerInstance, dir: &Path) -> Result<()> {
+/// and a prefix it names stays. A default counts as named when one of `others` uses it too, and nothing at all is deleted
+/// when one of them has its own folder, prefix or backups in this server's folder.
+/// Never a folder in a Steam library (any `steamapps` in the path, either slash, any case).
+pub(crate) fn delete_own_files(s: &ServerInstance, dir: &Path, others: &[ServerInstance]) -> Result<()> {
     if s.runner == ServerRunner::Steam || in_steam_library(dir) {
         return Err(Error::new(ErrorCode::Refused, "a Steam install is removed through Steam, not here"));
+    }
+    let user_of = |p: &Path| {
+        others.iter().filter(|o| o.id != s.id).find(|o| {
+            [o.dir.clone(), o.prefix.clone(), o.backups()].into_iter().flatten().any(|q| within(&q, p))
+        })
+    };
+    if let Some(o) = user_of(dir) {
+        return Err(Error::new(ErrorCode::Refused, format!("{} keeps files in this server's folder ({}); nothing was deleted", o.name, dir.display())));
     }
     let gone = |p: &Path| -> Result<()> {
         if p.is_dir() {
@@ -557,11 +567,12 @@ pub(crate) fn delete_own_files(s: &ServerInstance, dir: &Path) -> Result<()> {
     gone(dir)?;
     if let Some(p) = &s.prefix
         && *p == crate::util::with_suffix(dir, ".pfx")
+        && user_of(p).is_none()
     {
         gone(p)?;
     }
     if let Some(b) = s.backups() {
-        if b == crate::util::with_suffix(dir, ".backups") {
+        if b == crate::util::with_suffix(dir, ".backups") && user_of(&b).is_none() {
             gone(&b)?;
         } else if b.is_dir() {
             for e in std::fs::read_dir(&b).map_err(crate::util::io_at(&b, "reading"))?.flatten() {
@@ -573,6 +584,12 @@ pub(crate) fn delete_own_files(s: &ServerInstance, dir: &Path) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Whether `p` is `folder` or lies in it, through links as well.
+fn within(p: &Path, folder: &Path) -> bool {
+    same_dir(p, folder) || p.starts_with(folder)
+        || p.canonicalize().ok().zip(folder.canonicalize().ok()).is_some_and(|(p, f)| p.starts_with(f))
 }
 
 /// A backup of server `id` by its name in a backup folder: `<id>-savegame-<stamp>[-n].tar.gz` (the stamp starts with
@@ -611,7 +628,7 @@ pub fn remove(id: &str, delete_files: bool) -> Result<()> {
         return Err(Error::new(ErrorCode::Conflict, format!("{id} is running; stop it first")));
     }
     if delete_files {
-        delete_own_files(&s, s.local_dir()?)?;
+        delete_own_files(&s, s.local_dir()?, &list()?)?;
     }
     if let Some(name) = &s.kilnctl {
         let f = instance_file(name);
@@ -1139,7 +1156,7 @@ mod delete_tests {
         s.backup_dir = Some(shared.clone());
         s.prefix = Some(custom_prefix.clone());
         let dir = s.dir.clone().unwrap();
-        super::delete_own_files(&s, &dir).unwrap();
+        super::delete_own_files(&s, &dir, &[]).unwrap();
         assert!(!dir.exists());
         let mut left: Vec<String> = std::fs::read_dir(&shared).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
         left.sort();
@@ -1153,7 +1170,7 @@ mod delete_tests {
         std::fs::create_dir_all(pfx.join("drive_c")).unwrap();
         std::fs::create_dir_all(backups.join("anything")).unwrap();
         s.prefix = Some(pfx.clone());
-        super::delete_own_files(&s, &dir).unwrap();
+        super::delete_own_files(&s, &dir, &[]).unwrap();
         assert!(!dir.exists() && !pfx.exists() && !backups.exists());
 
         // a Steam library's folder, Windows' way of writing it included, is never deleted
@@ -1163,8 +1180,42 @@ mod delete_tests {
         let s = fake_instance(&root.join("three"), ServerRunner::Windows);
         let steam_like = root.join("three").join("steamapps").join("common").join("x");
         std::fs::create_dir_all(&steam_like).unwrap();
-        assert_eq!(super::delete_own_files(&s, &steam_like).unwrap_err().code, crate::ErrorCode::Refused);
+        assert_eq!(super::delete_own_files(&s, &steam_like, &[]).unwrap_err().code, crate::ErrorCode::Refused);
         assert!(steam_like.is_dir());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A server may name another one's default backup folder or prefix: removing that other one keeps them, and a server
+    /// whose folder holds something of another server is not deleted at all.
+    #[test]
+    fn deleting_a_servers_files_keeps_defaults_another_server_uses() {
+        let root = scratch("delete-shared-default");
+        let mut a = fake_instance(&root.join("one"), ServerRunner::Kilnctl);
+        a.id = "a".into();
+        let dir = a.dir.clone().unwrap();
+        let (pfx, backups) = (crate::util::with_suffix(&dir, ".pfx"), crate::util::with_suffix(&dir, ".backups"));
+        std::fs::create_dir_all(pfx.join("drive_c")).unwrap();
+        std::fs::create_dir_all(&backups).unwrap();
+        for f in ["a-savegame-20261226-010000Z.tar.gz", "b-savegame-20261226-010000Z.tar.gz"] {
+            std::fs::write(backups.join(f), b"x").unwrap();
+        }
+        a.prefix = Some(pfx.clone());
+        let mut b = fake_instance(&root.join("two"), ServerRunner::Kilnctl);
+        b.id = "b".into();
+        b.backup_dir = Some(backups.clone());
+        b.prefix = Some(pfx.clone());
+
+        // something of b lies in a's folder: refused, and nothing is gone
+        let mut inside = b.clone();
+        inside.backup_dir = Some(dir.join("logs"));
+        let e = super::delete_own_files(&a, &dir, &[a.clone(), inside]).unwrap_err();
+        assert_eq!(e.code, crate::ErrorCode::Refused);
+        assert!(dir.join("logs").is_dir() && pfx.is_dir() && backups.join("a-savegame-20261226-010000Z.tar.gz").exists());
+
+        super::delete_own_files(&a, &dir, &[a.clone(), b]).unwrap();
+        assert!(!dir.exists() && pfx.join("drive_c").is_dir());
+        let left: Vec<String> = std::fs::read_dir(&backups).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        assert_eq!(left, ["b-savegame-20261226-010000Z.tar.gz"]);
         let _ = std::fs::remove_dir_all(&root);
     }
 }
