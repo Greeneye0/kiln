@@ -9,6 +9,9 @@ here=$(cd "$(dirname "$0")" && pwd)
 : "${KILN_OUT:=$here/../../../build}"
 out=$KILN_OUT/assets-host-test
 mkdir -p "$out"
+# Each program is a job of its own, up to $PIPE_CORES side by side (core/tests/par.sh). The checks of the sources' text stay in order here,
+# each before the job whose extracted file it guards.
+. "$here/../../../core/tests/par.sh"
 
 # The service's header is C: it compiles as C11.
 printf '#include <stddef.h>\n#include "services/kiln_assets.h"\n#include "services/kiln_assets_vfx.h"\n_Static_assert(KILN_ASSET_PUT_PIN == 4, "KILN_ASSET_PUT_PIN");\n_Static_assert(KILN_ASSET_PUT_GAME_LAYOUT == 8, "KILN_ASSET_PUT_GAME_LAYOUT");\n_Static_assert(sizeof(KilnBlobCatalogInfo) == 32, "info");\n_Static_assert(sizeof(KilnBlobCatalogEntry) == 48, "entry");\n_Static_assert(sizeof(KilnAssetsVfxBudget) == 16, "vfx budget");\n_Static_assert(offsetof(KilnAssetsApi, texture_rgba) == offsetof(KilnAssetsApi, blob_catalog_close) + sizeof(void*), "texture_rgba appended");\n_Static_assert(offsetof(KilnAssetsApi, texture_rgba) == 216 && offsetof(KilnAssetsApi, blob_read_resident) == 224, "x64 layout");\n_Static_assert(sizeof(KilnLoadedInfo) == 24 && offsetof(KilnLoadedInfo, bytes) == 16, "loaded info");\n_Static_assert(offsetof(KilnAssetsApi, loaded_snapshot) == 232 && offsetof(KilnAssetsApi, loaded_list) == 240 && offsetof(KilnAssetsApi, loaded_scalar_compare_exchange) == 248, "x64 layout, loaded resources appended");\n_Static_assert(offsetof(KilnAssetsApi, loaded_scalar_compare_exchange_named) == 256 && offsetof(KilnAssetsApi, loaded_write_records) == 264, "x64 layout, named loaded writes appended");\n_Static_assert(offsetof(KilnAssetsApi, registry_json) == 272 && offsetof(KilnAssetsApi, ref_declare) == 280 && offsetof(KilnAssetsApi, ref_remove) == 288 && sizeof(KilnAssetsApi) == 296, "x64 layout, the asset registry appended");\n_Static_assert(sizeof(KilnLoadedWriteRecord) == 336 && offsetof(KilnLoadedWriteRecord, writer) == 80 && offsetof(KilnLoadedWriteRecord, field) == 208 && KILN_LOADED_WRITE_NAME_MAX == 127 && KILN_LOADED_WRITE_PLACES == 16384, "write record");\n' |
@@ -17,15 +20,21 @@ echo "PASS kiln_assets.h compiles as C11"
 
 # The dump entry point with fake file handles and resource reads.
 sed -n -e '/^KilnResult dump(/,/^}/p' -e '/^KilnResult KILN_CALL t_dump(/,/^}/p' "$here/../assets.cpp" > "$out/dump.inc"
+t_dump() {
 g++ -std=c++20 -O1 -g -Wall -Wextra -D_GLIBCXX_ASSERTIONS -fsanitize=address,undefined -fno-sanitize-recover=undefined \
   -I"$here/platform" -I"$here/.." -I"$here/../../../core/abi" -I"$out" "$here/test_dump.cpp" "$here/../util.cpp" -o "$out/test_dump"
 "$out/test_dump"
+}
+par dump t_dump
 
 # Compile the production index-copy function with only its game-memory seams replaced.
 sed -n '/^GameIndex game_index_keys(/,/^std::string game_container_path/p' "$here/../hooks.cpp" | sed '$d' > "$out/catalog_index.inc"
+t_catalog_index() {
 g++ -std=c++20 -O1 -g -Wall -Wextra -I"$here/platform" -I"$here/.." \
   -I"$here/../../../core/abi" -I"$out" "$here/test_catalog_index.cpp" -o "$out/test_catalog_index" -pthread
 "$out/test_catalog_index"
+}
+par catalog_index t_catalog_index
 
 # KR-KZRX: the production hk_GetProcAddress (the game's I/O ring lookups are not found, so Windows 11 reads Kiln's container
 # through the ReadFile + IOCP queue Kiln answers), and install_content_hooks puts it in the game's GetProcAddress import slot.
@@ -43,9 +52,12 @@ gate_line=$(grep -n 'patch_iat("KERNEL32.dll", "GetProcAddress"' <<<"$content_bo
 [ -n "$hooks_line" ] && [ -n "$gate_line" ] && [ "$gate_line" -gt "$hooks_line" ] ||
   { echo "FAIL ioring.content-off: install_content_hooks patches GetProcAddress (line ${gate_line:-none}) before the content hooks are in (line ${hooks_line:-none})"; exit 1; }
 echo "PASS ioring.content-off: the GetProcAddress patch only follows the KfcContentMap and AsyncIoCreate hooks (content off keeps the I/O ring)"
+t_ioring_gate() {
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$here/.." -I"$here/../../../third_party" -I"$out" \
   "$here/test_ioring_gate.cpp" -o "$out/test_ioring_gate"
 "$out/test_ioring_gate"
+}
+par ioring_gate t_ioring_gate
 # 0.2.0-dev.33.4: kiln.log's startup line comes from ioring_gate_install_line (tested above) and never says "kept off" before the
 # decision; every log line of the decision (ioring_decide_now's switch) starts with KA_IORING_DECISION, so the decision is one
 # findable line. (assets.cpp is not compiled here: it is the whole service, so this reads it as text, as the checks above do.)
@@ -73,24 +85,34 @@ grep -q '^BOOL WINAPI hk_CloseHandle(' "$out/container_handle.inc" || { echo "FA
 grep -qF 'patch_iat("KERNEL32.dll", "CloseHandle", reinterpret_cast<void*>(&hk_CloseHandle))' "$here/../hooks.cpp" ||
   { echo "FAIL container.install: install_content_hooks does not patch the game's CloseHandle import"; exit 1; }
 echo "PASS container.install: install_content_hooks patches the game's CloseHandle import"
+t_container_handle() {
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$out" \
   "$here/test_container_handle.cpp" -o "$out/test_container_handle"
+"$out/test_container_handle"
+}
+par container_handle t_container_handle
 
+t_container_disk() {
 # dev.33 assets.disk_container: Kiln's content container as a real file the game's I/O ring reads (container_disk.h): byte
 # comparisons over a fake file (a full disk, a short write, a bad read-back) and a real temporary file, random 16 KiB steps,
 # offsets past 4 GiB and 2^48, the per-process names and the start-up sweep.
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$here/.." \
   "$here/test_container_disk.cpp" -o "$out/test_container_disk"
 "$out/test_container_disk" "$out/container-disk-scratch"
-"$out/test_container_handle"
+}
+par container_disk t_container_disk
 
 # AsyncIoCreate override: appends Kiln's container, restores cfg->paths/count, and retries downstream of it if refused.
 sed -n '/^struct IoPath {/,/^\/\/ IAT hooks:/p' "$here/../hooks.cpp" | sed '$d' > "$out/io_create.inc"
+t_io_create() {
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
   -I"$here/../../../core/abi" -I"$here/../../../core/src" -I"$here/../../../third_party" -I"$out" \
   "$here/test_io_create.cpp" "$here/../../../core/src/services/game_functions_core.cpp" -o "$out/test_io_create" -pthread
 "$out/test_io_create"
+}
+par io_create t_io_create
 
+t_iat_reassert() {
 # 0.2.0-dev.33.13: Ultimate ASI Loader loaded before Kiln writes Windows' own CreateFileW / GetProcAddress back over Kiln's
 # import hooks (cooked mod models invisible). The slot decision (iat_reassert.h: Ours, PutBack, Foreign; a foreign or null
 # slot is never written), then the production code's shape: on_io_create_override checks Kiln's import slots exactly once
@@ -99,6 +121,8 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-r
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
   "$here/test_iat_reassert.cpp" -o "$out/test_iat_reassert"
 "$out/test_iat_reassert"
+}
+par iat_reassert t_iat_reassert
 io_body=$(sed -n '/^void on_io_create_override(/,/^}/p' "$here/../hooks.cpp")
 reassert_at=$(grep -n 'reassert_content_imports()' <<<"$io_body" | cut -d: -f1 || true)
 other_start=$(grep -n '^    if (!kfc) {$' <<<"$io_body" | head -1 | cut -d: -f1 || true)
@@ -129,6 +153,7 @@ echo "PASS assets.reassert-slots: reassert_content_imports checks the five slots
 # The two hooks.cpp lookups by handle, tested over the real store (KILN_ASSETS_HOOK_HANDLES).
 sed -n '/^void on_data_before(/,/^void merge_by_type_out(/p' "$here/../hooks.cpp" | sed '$d' > "$out/hook_handles.inc"
 grep -q '^void on_key_of_before(' "$out/hook_handles.inc" || { echo "FAIL assets.hook-handles: hooks.cpp has no on_key_of_before"; exit 1; }
+t_store() {
 g++ -std=c++20 -O1 -g -Wall -Wextra -DKILN_ASSETS_CATALOG_TEST -DKILN_ASSETS_HOOK_HANDLES -fsanitize=address,undefined -fno-sanitize-recover=undefined \
   -I"$here/platform" -I"$here/.." -I"$here/../../../core/abi" -I"$here/../../../third_party" -I"$out" \
   "$here/test_store.cpp" "$here/../store.cpp" "$here/../carry.cpp" "$here/../catalog.cpp" "$here/../util.cpp" "$here/../registry.cpp" "$here/../../vfx/cook/contenthash.cpp" -o "$out/test_store" -pthread
@@ -137,13 +162,19 @@ ASAN_OPTIONS=detect_leaks=0 "$out/test_store"
 # The concurrent readers again with AddressSanitizer: here ReadGuard takes the game's path (no fence in a reader, the writer's
 # barrier reaches every thread), which ThreadSanitizer below does not. A blob's copy freed under a reader is a use after free.
 ASAN_OPTIONS=detect_leaks=0 "$out/test_store" --ebr-only
+}
+par store t_store
 
+t_store_tsan() {
 # Per-thread EBR ReadGuard, concurrent readers, short-lived exiting threads, and rapid snapshot reclamation under ThreadSanitizer.
 g++ -std=c++20 -O1 -g -Wall -Wextra -DKILN_ASSETS_CATALOG_TEST -fsanitize=thread \
   -I"$here/platform" -I"$here/.." -I"$here/../../../core/abi" -I"$here/../../../third_party" \
   "$here/test_store.cpp" "$here/../store.cpp" "$here/../carry.cpp" "$here/../catalog.cpp" "$here/../util.cpp" "$here/../registry.cpp" "$here/../../vfx/cook/contenthash.cpp" -o "$out/test_store_tsan" -pthread
 TSAN_OPTIONS=halt_on_error=1 "$out/test_store_tsan" --ebr-only
+}
+par store_tsan t_store_tsan
 
+t_carry() {
 # An override that keeps the game's layout follows the game's copy (carry.cpp, KILN_ASSET_PUT_GAME_LAYOUT): the trap where
 # Kiln serves a copy and another writer changes the game's own (nyss-points), over the same store and fakes.
 g++ -std=c++20 -O1 -g -Wall -Wextra -DKILN_ASSETS_CATALOG_TEST -fsanitize=address,undefined -fno-sanitize-recover=undefined \
@@ -151,13 +182,19 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -DKILN_ASSETS_CATALOG_TEST -fsanitize=addres
   "$here/test_carry.cpp" "$here/../store.cpp" "$here/../carry.cpp" "$here/../catalog.cpp" "$here/../util.cpp" "$here/../registry.cpp" "$here/../../vfx/cook/contenthash.cpp" \
   -o "$out/test_carry" -pthread
 ASAN_OPTIONS=detect_leaks=0 "$out/test_carry"
+}
+par carry t_carry
+t_carry_tsan() {
 # the same under ThreadSanitizer: the poller's passes, carry_now, reads, puts and the thread-end cleanup share one lock
 g++ -std=c++20 -O1 -g -Wall -Wextra -DKILN_ASSETS_CATALOG_TEST -fsanitize=thread \
   -I"$here/platform" -I"$here" -I"$here/.." -I"$here/../../../core/abi" -I"$here/../../../third_party" \
   "$here/test_carry.cpp" "$here/../store.cpp" "$here/../carry.cpp" "$here/../catalog.cpp" "$here/../util.cpp" "$here/../registry.cpp" "$here/../../vfx/cook/contenthash.cpp" \
   -o "$out/test_carry_tsan" -pthread
 TSAN_OPTIONS=halt_on_error=1 "$out/test_carry_tsan"
+}
+par carry_tsan t_carry_tsan
 
+t_registry() {
 # The asset registry (registry.cpp over the same store and fakes, DESIGN 6.1): ids, layers with their owners, the served one,
 # conflicts, references, registry.json's "assets" member.
 g++ -std=c++20 -O1 -g -Wall -Wextra -DKILN_ASSETS_CATALOG_TEST -fsanitize=address,undefined -fno-sanitize-recover=undefined \
@@ -165,7 +202,10 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -DKILN_ASSETS_CATALOG_TEST -fsanitize=addres
   "$here/test_registry.cpp" "$here/../store.cpp" "$here/../carry.cpp" "$here/../catalog.cpp" "$here/../util.cpp" "$here/../registry.cpp" "$here/../../vfx/cook/contenthash.cpp" \
   -o "$out/test_registry" -pthread
 ASAN_OPTIONS=detect_leaks=0 "$out/test_registry"
+}
+par registry t_registry
 
+t_gate_binder() {
 # kiln.assets as the Gate's asset binder (gate_binder.cpp) over the real Gate core (gate_core.cpp): the kind, layer writes,
 # reads and the journal through the Gate, refusals, removal, the loaded scalars' journal and revert.
 g++ -std=c++20 -O1 -g -Wall -Wextra -DKILN_ASSETS_CATALOG_TEST -fsanitize=address,undefined -fno-sanitize-recover=undefined \
@@ -173,25 +213,40 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -DKILN_ASSETS_CATALOG_TEST -fsanitize=addres
   -I"$here/../../../third_party" "$here/test_gate_binder.cpp" "$here/../store.cpp" "$here/../carry.cpp" "$here/../catalog.cpp" "$here/../util.cpp" \
   "$here/../registry.cpp" "$here/../../vfx/cook/contenthash.cpp" "$here/../gate_binder.cpp" "$here/../../../core/src/services/gate_core.cpp" -o "$out/test_gate_binder" -pthread
 ASAN_OPTIONS=detect_leaks=0 "$out/test_gate_binder"
+}
+par gate_binder t_gate_binder
 
+t_vfx() {
 KILN_OUT="$KILN_OUT" bash "$here/run_vfx.sh"
+}
+par vfx t_vfx
 
 # The loaded-resource reads and the scalar compare-exchange (loaded.cpp: loaded_snapshot, loaded_list,
 # loaded_scalar_compare_exchange) over a fake engine, gate and guard: ASan+UBSan for every case, TSan for readers on four
 # threads beside a writer that changes the fake engine's index and bytes, and for four compare-exchange writers.
 loaded_flags=(-std=c++20 -O1 -g -Wall -Wextra -I"$here/.." -I"$here/../../../core/abi" -I"$here/../../engine/include")
+t_loaded() {
 g++ "${loaded_flags[@]}" -fsanitize=address,undefined -fno-sanitize-recover=undefined \
   "$here/test_loaded.cpp" "$here/../loaded.cpp" -o "$out/test_loaded" -pthread
 "$out/test_loaded"
+}
+par loaded t_loaded
+t_loaded_tsan() {
 g++ "${loaded_flags[@]}" -fsanitize=thread "$here/test_loaded.cpp" "$here/../loaded.cpp" -o "$out/test_loaded_tsan" -pthread
 TSAN_OPTIONS=halt_on_error=1 "$out/test_loaded_tsan" --concurrent
+}
+par loaded_tsan t_loaded_tsan
 
+t_cooktrust() {
 # Which cooked files a game loads (cooktrust.cpp): SHA-256, the cook receipts, kiln.json's "cooked".
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
   -I"$here/.." -I"$here/../../../third_party" \
   "$here/test_cooktrust.cpp" "$here/../cooktrust.cpp" -o "$out/test_cooktrust"
 "$out/test_cooktrust" "$out/cooktrust-scratch"
+}
+par cooktrust t_cooktrust
 
+t_texture_rgba() {
 # A game texture's pixels as RGBA8 (texture_rgba.h, kiln_assets.h texture_rgba): resource layouts, the mip level, decoding.
 # The vendored decoders and encoders are built once, without warnings (they are upstream code).
 bc7=$here/../../../third_party/bc7enc
@@ -202,21 +257,33 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-r
   -I"$here/.." -I"$here/../../../third_party" \
   "$here/test_texture_rgba.cpp" "$out/bc7decomp.o" "$out/rgbcx.o" "$out/bc7enc.o" -o "$out/test_texture_rgba"
 "$out/test_texture_rgba"
+}
+par texture_rgba t_texture_rgba
 
+t_scan() {
 # Reading a mod's files from its own folder, the portable half (scan.cpp): the identity scan, the alias verdict, the
 # by-name check of the assets folder and below.
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
   -I"$here/.." -I"$here/../../../third_party" \
   "$here/test_scan.cpp" "$here/../scan.cpp" "$here/../cooktrust.cpp" -o "$out/test_scan"
 "$out/test_scan" "$out/scan-scratch"
+}
+par scan t_scan
 
+t_svc_reader() {
 # Where the resource service keeps its content reader comes from sigdb (assets/svc.reader, svc_reader_sigdb_test.py): the
 # source and definition checks, and on read-only exe copies (KILN_SERVER_EXE / KILN_CLIENT_EXE, read as files, never run)
 # the captured slot, ResourceInit's store and the lost capture.
 python3 -I "$here/svc_reader_sigdb_test.py" ${KILN_SERVER_EXE:+--exe "$KILN_SERVER_EXE"} ${KILN_CLIENT_EXE:+--exe "$KILN_CLIENT_EXE"}
+}
+par svc_reader t_svc_reader
 
 # Production map publication, with a reader closed during the last external call.
 sed -n '/^struct MapView {/,/^\/\/ ---- content: the async IO queue/p' "$here/../hooks.cpp" > "$out/disk_map.inc"
+t_disk_map() {
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
   -I"$here/platform" -I"$here/.." -I"$here/../../../core/abi" -I"$out" "$here/test_disk_map.cpp" -o "$out/test_disk_map" -pthread
 "$out/test_disk_map"
+}
+par disk_map t_disk_map
+par_wait

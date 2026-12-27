@@ -315,13 +315,14 @@ class Proved(unittest.TestCase):
         made("eb-refused", "check:changed", base=[built], door={"trust": "release", "exit": 3})
         made("ec-nothing-said", "check:full", place=1)
         made("ed-here", "check:full")
+        made("ee-cached", "check:full", trust="release", ended=[{"step": "x", "kind": "check", "state": "ended", "verdict": "PASS", "key": "k", "from": {"commit": first}}])
         made("ee-red", "check:full", trust="release", **red("y", ""))
         made("ef-gone", "check:changed", base=[built], commit=accepts, trust="release", **red("y", known.release.BY_DATA))
         found, open_ = known.before_freeze(l, built, V, places)
         self.assertEqual([], found)
         for command, whys in ((full, ("a-red: its answer is FAIL", "b-dirty: it looked at a checkout with changes", "c-elsewhere: its commit ", "ea-any-lane: it was no run for a release",
                                       "ed-here: it was no run for a release",
-                                      "ee-red: y was FAIL, and nothing says who", "ec-nothing-said: its door says nothing about it")),
+                                      "ee-cached: x was taken", "ee-red: y was FAIL, and nothing says who", "ec-nothing-said: its door says nothing about it")),
                               (touched, ("d-no-base: it compared with something younger", "e-young: it compared with something younger", "eb-refused: its door ended it with 3",
                                          "ef-gone: y was accepted there by an [[accept]] that this checkout's data file has no more"))):
             self.assertEqual(len(whys), len(open_[command]))

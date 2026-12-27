@@ -6,19 +6,21 @@ A helper is `pipe work` on another machine with the same commit (work.py). It ge
 here, when this machine does not offer what the step needs, or when it is a lab. It works out the step's key itself and refuses a step whose key
 is another one there. A helper that is silent for SILENT_S is given up: its steps run here, and what it still says is ignored.
 """
+import concurrent.futures
 import os
 import threading
 import time
 
 import formats
 import keys
-from execute import OVERSELL, unfit
+from execute import OVERSELL, fits, flaw, share, unfit
 from formats import PipeError
 from shared import shareable
 
 SILENT_S = float(os.environ.get("PIPE_HELPER_SILENT_S", 60))
 PC_WAIT_S = float(os.environ.get("PIPE_PC_WAIT_S", 7200))   # so long an effect waits for the machine that can run it
 BEAT_S = min(15.0, SILENT_S / 4)
+CHECKS_AT_ONCE = 4       # so many checks are asked for in the shared store at a time: the door answers eight questions at once
 LOST = {"effect": 3}     # so often a step may be lost with its helper before it is not given away any more; others: once
 
 
@@ -28,20 +30,26 @@ class Helper:
         self.cores, self.ram_gb = about["cores"], about["ram_gb"]
         self.offers, self.kinds = set(about["offers"]), set(about["kinds"])
         self.heard = time.monotonic()
-        self.tasks = {}          # number -> (Task, cores, GB, since when)
+        self.tasks = {}          # number -> (Task, cores and GB held back for it, since when)
         self.refused = 0
+        self.pressure = bool(about.get("pressure"))
 
-    def room(self, t, empty=False):
-        """The cores the step would get there, or 0. empty: if nothing else ran there."""
+    def free_cores(self, empty=False):
+        return int(self.cores * OVERSELL) - (0 if empty else sum(x[1] for x in self.tasks.values()))
+
+    def room(self, t, seen, empty=False):
+        """What the step would get there, as execute.share says it, or None. empty: if nothing else ran there."""
         s = t.step
-        if s.kind not in self.kinds or not set(s.needs) <= self.offers:
-            return 0
+        if (self.pressure and not empty) or s.kind not in self.kinds or not set(s.needs) <= self.offers:
+            return None
         used = [] if empty else list(self.tasks.values())
         if used and "timing" in (s.cls, *(x[0].step.cls for x in used)):
-            return 0   # one that measures time has nothing beside it
-        want = min(s.cores, self.cores)
-        cores = min(want, int(self.cores * OVERSELL) - sum(x[1] for x in used))
-        return cores if cores >= (want + 1) // 2 and s.ram_gb * t.next[1] <= self.ram_gb - sum(x[2] for x in used) else 0
+            return None   # one that measures time has nothing beside it
+        ram = s.ram_gb * t.next[1]
+        got = share(s, ram, seen, self.cores, self.free_cores(empty))
+        free = self.ram_gb - sum(x[2] for x in used)
+        growth = max((other.step.ram_gb * other.next[1] - held for other, _, held, _ in used), default=0)
+        return got if got and fits(free, growth, ram, got[2]) else None
 
 
 class Far:
@@ -50,6 +58,8 @@ class Far:
         self.engine = None
         self.helpers = {}
         self._found = set()      # (step, key) that came from the shared store
+        # a thousand checks ask for their answers: a few at a time, so that the door's other questions get through
+        self._asking = concurrent.futures.ThreadPoolExecutor(CHECKS_AT_ONCE, thread_name_prefix="seek")
         self._mx = threading.RLock()
         self._over = threading.Event()
 
@@ -64,11 +74,19 @@ class Far:
 
     def seek(self, t):
         """Looks for the result there, beside the engine's loop. False if there is nothing to look for."""
-        if t.sought or not self.line.post.there() or not shareable(t.step, self.engine.image(t.step)):
+        if t.sought or not self.line.post.there():
+            return False
+        check = keys.takeable(t.step)
+        if check and self.engine.store.result(t.step.name, t.key):   # this machine knows this answer, and may know it is a red one
+            return False
+        if not (check or shareable(t.step, self.engine.image(t.step))):
             return False
         t.sought = True
         self._away(t, "the shared store")
-        threading.Thread(target=self._seek, args=(t,), daemon=True, name=f"seek {t.step.name}").start()
+        if check:
+            self._asking.submit(self._seek, t)
+        else:
+            threading.Thread(target=self._seek, args=(t,), daemon=True, name=f"seek {t.step.name}").start()
         return True
 
     def _seek(self, t):
@@ -85,6 +103,10 @@ class Far:
         s, r = t.step, t.result
         if r["verdict"] != "PASS":
             return
+        if keys.takeable(s):   # a clean pass that was really run: others may take it, and compare their counts with it
+            if r["reused_from"] is None and r["image"].startswith("unsealed+") and not flaw(r):
+                self.shared.offer(r, True)
+            return
         record = shareable(s, self.engine.image(s)) and (s.name, t.key) not in self._found
         # what an effect made must outlive this machine: it is not simply done again (runs.learn_before)
         if record or ((self.helpers or s.kind == "effect") and r["outputs"] and not self.shared.has(r)):
@@ -100,7 +122,7 @@ class Far:
         if t.lost >= LOST.get(t.step.kind, 1):
             return None
         with self._mx:
-            if self._may_go(t) and any(h.room(t, empty=True) for h in self.helpers.values()):
+            if self._may_go(t) and any(h.room(t, self.engine.seen(t), empty=True) for h in self.helpers.values()):
                 return False
         if "pc" not in lacks:
             return None
@@ -121,9 +143,11 @@ class Far:
         if not self._may_go(t) or not self.line.post.there():
             return False
         with self._mx:
-            h, cores = max(((h, h.room(t)) for h in self.helpers.values()), key=lambda x: x[1], default=(None, 0))
-            if not cores:
+            seen = e.seen(t)
+            fits = [(h, got) for h in self.helpers.values() if (got := h.room(t, seen))]
+            if not fits:
                 return False
+            h, (cores, held_cores, held_gb) = max(fits, key=lambda x: (x[1][0], x[0].free_cores()))
             deps = {d: keys.part(s, d, e.tasks[d].result) for d in s.deps}
             missing = [d for d, r in deps.items() if not self.shared.has(r)]
             for d in missing:
@@ -133,10 +157,10 @@ class Far:
             if t.state == "done" or e.held(t):  # another engine of this machine had just made it, or somebody stops the run
                 return True
             n, ram = os.urandom(8).hex(), s.ram_gb * t.next[1]
-            h.tasks[n] = (t, cores, ram, time.monotonic())
+            h.tasks[n] = (t, held_cores, held_gb, time.monotonic())
             self._away(t, h.name)
             t.waits = None
-        e.started(t, "declared", cores, ram)
+        e.started(t, "declared", cores, ram, (held_cores, held_gb))
         e.run.journal.write("send", step=s.name, to=h.name)
         self.line.post.send(to=h.name, do={"n": n, "step": s.name, "key": t.key, "cores": cores, "ram_gb": ram, "deps": {
             d: {"digest": r["digest"], "outputs": r["outputs"]} for d, r in deps.items()}, **({"times": dict(s.times)} if s.shard else {})})
@@ -185,6 +209,7 @@ class Far:
                         for t in self.engine.tasks.values():
                             t.waits = None
                 h.heard = time.monotonic()
+                h.pressure = bool(about.get("pressure"))
                 for n, (t, _, _, since) in list(h.tasks.items()):   # a message may be lost with a connection, on either way
                     if n not in about["has"] and time.monotonic() - since > SILENT_S / 2:
                         del h.tasks[n]
@@ -246,8 +271,8 @@ class Far:
                 for h in self.helpers.values():
                     if h.tasks:
                         self.line.post.send(to=h.name, stop=1)
-                    for t, _, ram, _ in h.tasks.values():
-                        self.engine.ended.put((t, self.engine._no_try(t, "declared", ram, "stopped", "STOPPED")))
+                    for t, *_ in h.tasks.values():
+                        self.engine.ended.put((t, self.engine._no_try(t, "declared", t.step.ram_gb * t.next[1], "stopped", "STOPPED")))
                     h.tasks.clear()
 
     def _lose(self, h, why):
@@ -265,6 +290,7 @@ class Far:
     def close(self, longest_s=900):
         """After the run: the helpers go, and what is still being sent is sent."""
         self._over.set()
+        self._asking.shutdown(wait=False, cancel_futures=True)
         for name in self.helpers:
             self.line.post.send(to=name, stop=1)
         if not self.shared.wait(longest_s):

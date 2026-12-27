@@ -24,7 +24,7 @@ export ASAN_OPTIONS=detect_leaks=0
 calm=(setarch "$(uname -m)" -R)
 "${calm[@]}" true 2>/dev/null || calm=()
 case $1 in *.py) by=python3 ;; *) by=bash ;; esac
-TMPDIR=$room/tmp "${calm[@]}" "$by" "$room/src/$1" 2>&1 | tee "$TMPDIR/said"
+TMPDIR=$room/tmp "${calm[@]}" "$by" "$src/$1" 2>&1 | tee "$TMPDIR/said"
 rc=${PIPESTATUS[0]}
 python3 - "$TMPDIR/said" "$rc" "$(compiler_facts)" >"$PIPE_REPORT" <<'PY'
 import json, re, sys

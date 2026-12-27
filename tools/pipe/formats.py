@@ -27,7 +27,7 @@ LAB_FIELDS = ("facts", "controls", "parts", "health", "evidence")
 REPORT_FIELDS = ("verdict", "message", "tests", "findings") + LAB_FIELDS
 JOURNAL_EVENTS = {
     "begin": ("run", "target", "commit", "tree", "dirty", "machine", "class", "pid", "cores", "ram_gb"),
-    "start": ("step", "key", "try", "cores", "ram_gb", "view"),
+    "start": ("step", "key", "try", "cores", "ram_gb", "view", "held"),
     "end": ("step", "key", "verdict", "wall_s", "message"),
     "again": ("step", "verdict", "message"),
     "take": ("step", "key", "from"),

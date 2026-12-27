@@ -391,6 +391,7 @@ struct Loop {
     bool latched = false;                        // the last answer was busy: no try before a step past busy_step
     bool aligned = false;                        // the next try comes right at post_delay after a Post edge
     uint64_t post_delay = 0;                     // how long after a Post edge the gate has been free (learned)
+    uint64_t post_delay_max = 0;                 // largest learned delay used for a Post edge, without retry jitter
     uint64_t edge_waits = 0, edge_timeouts = 0;  // waits for a Post edge, and those that saw none for 250 ms
     std::vector<uint64_t> holds;          // hold_ns of every successful exchange (the summary's percentiles)
     std::vector<uint64_t> restores;       // restore_ns of the same, when this Kiln measures it
@@ -505,8 +506,12 @@ struct Loop {
             if (g->world_stopping.load() || (cancellable && run && run->cancelled && run->cancelled(run))) return Edge::Stop;
             const uint64_t now = steady_ns();
             if (g->edge_post.load(std::memory_order_acquire) > after &&
-                now >= g->edge_post_ns.load(std::memory_order_relaxed) + delay_ns)
+                now >= g->edge_post_ns.load(std::memory_order_relaxed) + delay_ns) {
+                // Only count what a completed wait actually used. A delay learned and immediately forgotten
+                // never reaches this point, and after_busy's extra 1..3 ms must not count as learning.
+                post_delay_max = std::max(post_delay_max, std::min(post_delay, delay_ns));
                 return Edge::Seen;
+            }
             if (now >= until) {
                 if (now - began >= kEdgeWaitNs) ++edge_timeouts;
                 return Edge::Timeout;
@@ -950,7 +955,8 @@ void Loop::write_run_json(bool final) {
         j << ",\n  \"restored\": " << (restored ? "true" : "false") << ",\n  \"verified\": " << (verified ? "true" : "false")
           << ",\n  \"verify_ok\": " << verify_ok << ",\n  \"verify_mismatches\": " << verify_bad << ",\n  \"reopened\": " << reopened
           << ",\n  \"steps_dropped\": " << g->steps.dropped() << ",\n  \"post_edge_waits\": " << edge_waits
-          << ",\n  \"post_edge_timeouts\": " << edge_timeouts << ",\n  \"post_delay_ns\": " << post_delay;
+          << ",\n  \"post_edge_timeouts\": " << edge_timeouts << ",\n  \"post_delay_ns\": " << post_delay
+          << ",\n  \"post_delay_max_ns\": " << post_delay_max;
     }
     j << "\n}\n";
 }

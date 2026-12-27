@@ -27,7 +27,7 @@ src      = ["Cargo.toml", "Cargo.lock", "VERSION", "LICENSE", "agent/skills/**",
             "mods/samples/Community/**", "native/core/gates/**", "native/plugins/emf/tests/**", "native/services/content/tests/**",
             "native/services/vfx/**", "runner/**", "schema/**", "templates/**", "tools/winres/**", "tools/package/admin.json",
             "native/core/src/profile.h", "launcher/src/api/commands.ts", "launcher/src/assets/mod-icons/default-*.png",
-            "launcher/unit/fixtures/partial-mode/*.json", "tools/vscode/scripts/fetch-netcoredbg.mjs", "pipeline/run/cargo.sh"]
+            "launcher/unit/fixtures/partial-mode/*.json", "tools/vscode/scripts/fetch-netcoredbg.mjs", "pipeline/run/cargo.sh", "pipeline/run/rustc-threads.sh"]
 needs    = ["cargo"]
 cache    = ["cargo"]
 cores    = 8
@@ -60,7 +60,7 @@ why      = "the launcher's library is one build for the direct and the Nexus Mod
 run      = "pipeline/run/rust-tests.sh test --locked --no-fail-fast -- '-p kiln-manage --all-features' '-p kilnctl' '-p kiln-cli' '-p kiln-stamp' '-p kiln-manage --lib -- without_the_feature needs_the_feature'"
 src      = ["Cargo.toml", "Cargo.lock", "VERSION", "LICENSE", "README.md", ".github/workflows/nuget-publish.yml", "agent/**", "crates/**", "docker/**",
             "docs/**", "launcher/**", "licenses/**", "managed/**", "mods/**", "native/**", "regmap/**", "runner/**", "schema/**", "sigdb/**", "templates/**",
-            "tests/fixtures/**", "tools/**", "pipeline/run/cargo.sh", "pipeline/run/cargo-each.sh", "pipeline/run/launcher.sh"]
+            "tests/fixtures/**", "tools/**", "pipeline/run/cargo.sh", "pipeline/run/rustc-threads.sh", "pipeline/run/cargo-each.sh", "pipeline/run/launcher.sh"]
 covers   = ["crates/kiln-manage/**/tests/*.rs", "crates/kiln-cli/tests/*.rs", "crates/kiln-stamp/tests/*.rs", "runner/kilnctl/tests/*.rs"]
 needs    = ["cargo", "python3.14", "bun", "node"]
 cache    = ["cargo", "bun"]
@@ -77,12 +77,13 @@ why      = "the Rust tests of kiln-manage, kilnctl, kiln-cli and kiln-stamp"
 [check.rust-launcher]
 run      = "pipeline/run/cargo-each.sh test --locked --no-fail-fast -- '-p kiln-launcher' '-p kiln-launcher-lib --features sfi' '-p kiln-launcher-update'"
 src      = ["Cargo.toml", "Cargo.lock", "VERSION", "LICENSE", "agent/**", "crates/**", "launcher/**", "managed/**", "mods/**", "native/**", "runner/**",
-            "schema/**", "templates/**", "tools/**", "pipeline/run/cargo.sh"]
+            "schema/**", "templates/**", "tools/**", "pipeline/run/cargo.sh", "pipeline/run/rustc-threads.sh"]
 covers   = ["launcher/src-tauri/tests/*.rs"]
 needs    = ["cargo", "pkg-config"]
 cache    = ["cargo"]
 cores    = 16
-ram_gb   = 16
+# 6.3 GB at its peak in 33.36's full check, with debug information: 16 kept it off a rented machine that others shared
+ram_gb   = 12
 limit_s  = 2700
 est_s    = 600
 tier     = "full"
@@ -96,7 +97,7 @@ why      = "the Rust tests of the launcher"
 run      = "pipeline/run/cargo-each.sh test --locked --no-fail-fast -- '--manifest-path crates/sfi/Cargo.toml --workspace'"
 src      = ["VERSION", "LICENSE", "crates/**", "native/core/abi/**", "native/plugins/**", "native/services/**", "schema/**", "tools/sfi/**", "gpl/**",
             "mods/tests/**",
-            "pipeline/run/cargo.sh"]
+            "pipeline/run/cargo.sh", "pipeline/run/rustc-threads.sh"]
 covers   = ["crates/sfi/*/tests/*.rs"]
 needs    = ["cargo", "clang"]
 cache    = ["cargo"]
@@ -114,7 +115,7 @@ why      = "the Rust tests of crates/sfi"
 run      = "pipeline/run/cargo-each.sh test --locked --no-fail-fast -- '--manifest-path gpl/kiln-eml/Cargo.toml --workspace'"
 src      = ["VERSION", "LICENSE", "gpl/**", "crates/sfi/**", "native/core/src/*.h", "native/core/abi/**", "native/plugins/**",
             "native/services/**", "schema/**", "tools/**",
-            "pipeline/run/cargo.sh"]
+            "pipeline/run/cargo.sh", "pipeline/run/rustc-threads.sh"]
 covers   = ["gpl/kiln-eml/eml/*/tests/*.rs", "gpl/kiln-eml/kiln-eml/tests/*.rs"]
 needs    = ["cargo", "clang"]
 cache    = ["cargo"]
@@ -136,7 +137,7 @@ src      = ["report-relay:relay/zipcheck.mjs", "Cargo.toml", "Cargo.lock", "VERS
             "native/services/content/tests/**", "native/services/vfx/**", "runner/**", "schema/**", "templates/**", "tools/winres/**", "tools/package/admin.json",
             "native/core/src/profile.h", "launcher/src/api/commands.ts", "launcher/src/assets/mod-icons/default-*.png",
             "launcher/unit/fixtures/partial-mode/*.json", "tools/vscode/scripts/fetch-netcoredbg.mjs",
-            "pipeline/run/cargo.sh"]
+            "pipeline/run/cargo.sh", "pipeline/run/rustc-threads.sh"]
 needs    = ["cargo", "node"]
 cache    = ["cargo"]
 cores    = 16

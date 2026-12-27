@@ -190,14 +190,13 @@ def killed_on_the_machine():
         return 0
 
 
-def rather(score):
-    """How gladly the kernel ends this process, and what it starts from now on, when memory runs out. Returns how it was."""
+def prefer_child(score):
+    """Only the step and its children should be preferred to the watcher, keeper and engine when the kernel needs memory.
+    Run after fork in the single-threaded watcher. Never raise the watcher's own score, even during process creation."""
     with open("/proc/self/oom_score_adj", "r+", encoding="ascii") as f:
         before = int(f.read())
-        if score != before:
-            f.seek(0)
-            f.write(str(score))
-    return before
+        f.seek(0)
+        f.write(str(min(1000, max(score, before + 1))))
 
 
 def answer(**fields):
@@ -250,16 +249,12 @@ def watch(task, group):
     began, killed = time.monotonic(), killed_on_the_machine()
     out = {"why": "exit", "exit": None, "signal": 0, "left": 0, "note": ""}
     with open(task["log"], "ab") as log:
-        mine = rather(task["rather"]) if task.get("rather") else None   # for the step, not for this watcher
         try:
             child = subprocess.Popen(task["argv"], cwd=task["cwd"], env=task["env"], stdin=subprocess.DEVNULL, stdout=log,
-                                     stderr=log, start_new_session=True)
+                                     stderr=log, start_new_session=True, preexec_fn=lambda: prefer_child(task["rather"]))
         except OSError as e:
             answer(note=f"cannot start {task['argv'][0]}: {e.strerror}. Its first line must be #! and a program that this machine has")
             return
-        finally:
-            if mine is not None:
-                rather(mine)
     gate = select.poll()
     gate.register(0, select.POLLIN | select.POLLHUP)
     main_fd = os.pidfd_open(child.pid)

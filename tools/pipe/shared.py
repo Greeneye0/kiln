@@ -121,7 +121,8 @@ class Shared:
         if not self.fetch(needed):
             return False
         self.kept.update(needed)
-        self.fetch({x: None for x in (r["key"], (r["log"] or "").removeprefix("sha256:")) if x})   # for pipe why and pipe log only
+        if not r["image"].startswith("unsealed+"):   # a check's are not sent (blobs_of)
+            self.fetch({x: None for x in (r["key"], (r["log"] or "").removeprefix("sha256:")) if x})   # for pipe why and pipe log only
         self.store.put_result(r)
         return True
 
@@ -200,9 +201,10 @@ class Shared:
     # ------------------------------------------------------------ into the shared store
 
     def blobs_of(self, r):
-        """{hash: size} of everything a result speaks of that is here."""
+        """{hash: size} of everything a result speaks of that is here. Of a check only what it made: a thousand logs and keys would take longer
+        to send than the checks to run, and who takes a check works its key out."""
         out = {o["sha256"]: o["size"] for o in r["outputs"]}
-        for sha in (r["key"], (r["log"] or "").removeprefix("sha256:")):
+        for sha in () if r["image"].startswith("unsealed+") else (r["key"], (r["log"] or "").removeprefix("sha256:")):
             path = self.store.get(sha) if sha else None
             if path:
                 out[sha] = os.path.getsize(path)
@@ -250,6 +252,8 @@ class Shared:
         answer = self.line.ask("keep", patience_s=900, blobs=[[s, n] for s, n in new.items() if s not in bad], record=record, pack=pack)
         self.kept.update(answer.get("kept", ()))
         for sha, why in answer.get("refused", {}).items():
+            if sha == "the result" and record and record["image"].startswith("unsealed+"):
+                continue   # a door that takes no checks yet: nothing is lost but the taking
             self.say(f"the shared store did not take {sha[:12]}: {why}")
         return [s for s in new if s not in self.kept]
 
