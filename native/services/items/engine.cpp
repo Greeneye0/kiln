@@ -537,6 +537,18 @@ void commit_replaced(uint8_t* tx, const PideOptions& o, const ReplacedDecl& d) {
     }
 }
 
+// Both gives and recipes report the slot after commit. The game's no-entity word is never an item id or a stamp.
+void read_committed_items(const Access& a, KilnItemsResult* res) {
+    for (uint32_t i = 0; i < res->change_count; ++i) {
+        auto& change = res->changes[i];
+        if (const uint8_t* st = stack_at(a, change.slot)) {
+            const auto pide = rd<uint32_t>(st, 8);
+            change.pide = pide == UINT32_MAX ? 0 : pide;
+        }
+        change.reserved = stamp_for(change.pide, change.item);
+    }
+}
+
 void run_give(const Access& a, const Job& job, uint8_t* tx, KilnItemsResult* res) {
     const KilnItemsRequest& r = job.r;
     // REPLACE re-creates the same item; REPLACE_LINKED (0.2.0-dev.32.11) gives a mod's new item in place of a named one,
@@ -674,12 +686,7 @@ void run_give(const Access& a, const Job& job, uint8_t* tx, KilnItemsResult* res
         std::snprintf(res->message, sizeof res->message, "note: %u queued vs %u reported", queued, res->done);
     }
     if (commit && (linked || recreate)) stamp_destroyed(r.pide, old_item);  // v7: the old item entity is gone (a tombstone)
-    if (commit && gear) {  // the game created each item entity at commit
-        for (uint32_t i = 0; i < res->change_count; ++i) {
-            if (const uint8_t* st = stack_at(a, res->changes[i].slot)) res->changes[i].pide = rd<uint32_t>(st, 8);
-            res->changes[i].reserved = stamp_for(res->changes[i].pide, res->changes[i].item);  // v4: its stamp, at the commit
-        }
-    }
+    if (commit && gear) read_committed_items(a, res);
     if (res->done == 0) {
         res->change_count = 0;
         return fail(res, KILN_ITEMS_NO_ROOM, "no room for item 0x%08x in entity %u", r.item, r.entity);
@@ -766,11 +773,7 @@ void run_recipe(const Access& a, const KilnItemsRequest& r, uint8_t* tx, KilnIte
         return fail(res, KILN_ITEMS_REFUSED, "the game refused the recipe (%u)", rc);
     }
     res->done = r.count;
-    if (!dry)
-        for (uint32_t i = 0; i < res->change_count; ++i) {
-            if (const uint8_t* st = stack_at(a, res->changes[i].slot)) res->changes[i].pide = rd<uint32_t>(st, 8);
-            res->changes[i].reserved = stamp_for(res->changes[i].pide, res->changes[i].item);
-        }
+    if (!dry) read_committed_items(a, res);
     res->status = KILN_ITEMS_DONE;
 }
 
