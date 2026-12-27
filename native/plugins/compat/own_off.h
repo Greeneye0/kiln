@@ -17,7 +17,9 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -108,6 +110,14 @@ struct Seen {
     bool move_too = true;           // the reason adds "or move <folder> out of <game>\\<folder>" (turn_off says no move)
 };
 
+// One report only. The directory order and file identities stay fixed across its profile entries.
+// Check containment and copy markers before consulting a cached identity, as for an uncached read.
+struct FolderScan {
+    bool listed = false;
+    std::vector<fs::path> entries;
+    std::map<fs::path, std::optional<Seen>> seen;
+};
+
 // One engine's own loader.
 struct Loader {
     std::string name;         // "Greeneye Loader", "EMF", "Shroudtopia", "Flame"
@@ -121,6 +131,7 @@ struct Loader {
     std::function<bool(const fs::path& root, const fs::path& entry)> contained;
     // Kiln's copy marker in a folder (.kiln-library.json: kind, id); compat.h passes read_library_marker.
     std::function<bool(const fs::path& dir, std::string* kind, std::string* id)> marker;
+    FolderScan* scan = nullptr;
 };
 
 // What a profile entry that is off does under that loader.
@@ -196,14 +207,18 @@ inline Verdict off_entry(const Loader& l, std::string_view profile_id, const std
     none.reason = "switched off in the profile";
     std::error_code ec;
     if (!l.read || l.folder.empty() || !fs::is_directory(l.folder, ec)) return none;
-    std::vector<fs::path> entries;
-    for (const auto& d : fs::directory_iterator(l.folder, ec)) {
-        const auto name = d.path().filename().native();
-        if (name.empty() || name[0] == '.') continue;
-        entries.push_back(d.path());
-        if (entries.size() > 4096) break;
+    std::vector<fs::path> local;
+    auto& entries = l.scan ? l.scan->entries : local;
+    if (!l.scan || !l.scan->listed) {
+        for (const auto& d : fs::directory_iterator(l.folder, ec)) {
+            const auto name = d.path().filename().native();
+            if (name.empty() || name[0] == '.') continue;
+            entries.push_back(d.path());
+            if (entries.size() > 4096) break;
+        }
+        std::sort(entries.begin(), entries.end());
+        if (l.scan) l.scan->listed = true;
     }
-    std::sort(entries.begin(), entries.end());
     const auto contained = l.contained ? l.contained : default_contained;
     const auto marker = l.marker ? l.marker : default_marker;
     const std::string pid = low(profile_id);
@@ -220,7 +235,13 @@ inline Verdict off_entry(const Loader& l, std::string_view profile_id, const std
                 kilns = true;
             }
         }
-        const auto seen = l.read(e, dir);
+        std::optional<Seen> single;
+        const auto& seen = [&]() -> const std::optional<Seen>& {
+            if (!l.scan) return single = l.read(e, dir);
+            auto [it, added] = l.scan->seen.try_emplace(e);
+            if (added) it->second = l.read(e, dir);
+            return it->second;
+        }();
         if (!seen) continue;
         auto any = [&](const std::vector<std::string>& keys) {
             for (const auto& k : keys)
@@ -358,7 +379,7 @@ inline Loader emf(const fs::path& game, bool server) {
 // What identifies a Shroudtopia mod: its DLL files (Shroudtopia has no manifest id). Each DLL gives two keys, its
 // bytes (size and FNV-1a hash: the very same build) and its file name (another build of the same mod).
 // The file is hashed in 64 KiB blocks: it is never held in memory whole (a game process; a DLL up to 512 MiB counts).
-inline std::vector<std::string> dll_keys_of_file(const fs::path& f) {
+inline std::vector<std::string> dll_keys_of_file(const fs::path& f, const std::set<std::string>* sizes = nullptr) {
     std::vector<std::string> keys;
     std::error_code ec;
     if (low(utf8(f.extension())) != ".dll" || !fs::is_regular_file(f, ec)) return keys;
@@ -366,6 +387,9 @@ inline std::vector<std::string> dll_keys_of_file(const fs::path& f) {
     if (ec || n > 512ull * 1024 * 1024) return keys;
     std::ifstream in(f, std::ios::binary);
     if (!in) return keys;
+    const std::string name = "name:" + low(utf8(f.filename()));
+    const std::string size = "bytes:" + std::to_string(n);
+    if (sizes && !sizes->count(size)) return {name};  // another build can still have the same file name
     uint64_t h = 1469598103934665603ull, total = 0;
     std::vector<char> block(64 * 1024);
     while (in) {
@@ -378,29 +402,29 @@ inline std::vector<std::string> dll_keys_of_file(const fs::path& f) {
     if (total != n) return {};
     char hex[17];
     std::snprintf(hex, sizeof hex, "%016llx", static_cast<unsigned long long>(h));
-    keys.push_back("bytes:" + std::to_string(n) + ":" + hex);
-    keys.push_back("name:" + low(utf8(f.filename())));
+    keys.push_back(size + ":" + hex);
+    keys.push_back(name);
     return keys;
 }
 
 // A Shroudtopia profile entry (a DLL, or a folder with its DLLs) or an entry of <game>/mods.
-inline std::vector<std::string> dll_keys(const fs::path& p) {
+inline std::vector<std::string> dll_keys(const fs::path& p, const std::set<std::string>* sizes = nullptr) {
     std::error_code ec;
-    if (!fs::is_directory(p, ec)) return dll_keys_of_file(p);
+    if (!fs::is_directory(p, ec)) return dll_keys_of_file(p, sizes);
     std::vector<fs::path> files;
     for (const auto& f : fs::directory_iterator(p, ec))
         if (f.is_regular_file(ec)) files.push_back(f.path());
     std::sort(files.begin(), files.end());
     std::vector<std::string> keys;
     for (const auto& f : files)
-        for (auto& k : dll_keys_of_file(f)) keys.push_back(std::move(k));
+        for (auto& k : dll_keys_of_file(f, sizes)) keys.push_back(std::move(k));
     return keys;
 }
 
 // Shroudtopia's own loader (docs/kiln/engines/shroudtopia.md): every DLL in <game>/mods and in <game>/mods/<name>/
 // (the 1.0 layout). It loads each mod's DLL and calls Load while its settings file <game>/shroudtopia.json has
 // "active" on; the per-mod "active" under the mod's own name in "mods" only activates or deactivates it after that.
-inline Loader shroudtopia(const fs::path& game) {
+inline Loader shroudtopia(const fs::path& game, FolderScan* scan = nullptr, const std::set<std::string>* sizes = nullptr) {
     Loader l;
     l.name = "Shroudtopia";
     l.kind = "shroudtopia";
@@ -408,10 +432,11 @@ inline Loader shroudtopia(const fs::path& game) {
     l.folder_text = "mods";
     l.files = true;
     const fs::path settings = game / "shroudtopia.json";
-    l.read = [settings](const fs::path& e, bool) -> std::optional<Seen> {
+    l.scan = scan;
+    l.read = [settings, sizes](const fs::path& e, bool) -> std::optional<Seen> {
         Seen s;
-        for (auto& k : dll_keys(e)) (k.rfind("name:", 0) == 0 ? s.weak_keys : s.keys).push_back(std::move(k));
-        if (s.keys.empty()) return std::nullopt;
+        for (auto& k : dll_keys(e, sizes)) (k.rfind("name:", 0) == 0 ? s.weak_keys : s.keys).push_back(std::move(k));
+        if (s.keys.empty() && s.weak_keys.empty()) return std::nullopt;
         s.move_too = false;
         s.turn_off = "it has no switch that keeps a DLL in <game>\\mods from loading (\"active\" under the mod's name in "
                      "<game>\\shroudtopia.json \"mods\" only deactivates it after its DLL loaded), so move it out of "
