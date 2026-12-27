@@ -14,9 +14,10 @@ namespace DocSnippets.skill_quests_talents_sounds_3
         public async Task Run()
         {
 #line 252 "agent/skills/kiln-modding/references/quests-talents-sounds.md"
-if (!Capabilities.Is("audio.mixer")) return;
-using var hold = Audio.HoldGameMusic(0.2f);
-await scene;
+IDisposable? hold = null;
+try { hold = Audio.HoldGameMusic(0.2f); }
+catch (KilnUnavailableException e) { Log.Warn(e.Message); }
+using (hold) { await scene; }
 #line default
         }
     }

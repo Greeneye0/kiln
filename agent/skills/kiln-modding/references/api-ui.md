@@ -231,7 +231,7 @@ Kiln.Ui, client only; not yet seen in a running game. Page: `docs/kiln/services/
 - **Key hints.** Check `Ui.GameHints.Available` (capability `ui.game_hints`; off on client 26430625), then
   `Ui.GameHints.Set(id, new GameHint(label) { Key = ..., Pad = ..., Binding = ..., Screens = [HudScreen.StorageChest], When = s => ..., Order = 0 })`.
   The game draws the entry like its own (its key cap or controller glyph, your label) before its own entries, on the screen's main
-  bar. Since 0.2.0-dev.33.40 the cap is the key or button your `Binding` really uses, and an entry with no key for the device in
+  bar. Since 0.2.0-dev.33.40 the cap should match the key or button your `Binding` uses. An entry with no key for the device in
   use shows its label without a cap. At most `Ui.GameHints.MaxShown` (8) from every mod. `When` runs as your mod on the UI thread
   each UI frame; one that throws takes its entry off. `Set` returns `GameHudResult` (`Ok`, `Reason`) and never throws for a refusal;
   `Remove(id)`, `Clear()`, unload removes all. The entry only shows a key: handle the key with a `KeyBinding`.
@@ -312,10 +312,10 @@ tests, not in a running game ([versions.md](versions.md)).
 - World: `Render.DrawSurface(surface, pass)` (33.3+, a render texture on a rectangle in the world, hidden by walls).
 - `Ui.CreateEntityPreview(subject, width, height)` (33.7+, a creature or player drawn in your window).
 - Input: `GameInput.OnSampleWith` (33.18+, also while the game window is not in front), `PadInput.OnTouchpad` (33.3+),
-  `KeyBindings.RegisterSlots` (33.7+, several keys for one action), `Ui.Inventory.MarkOf` (33.23+),
+  `KeyBindings.RegisterSlots` (33.7+, extra slots named `keyboard.name` or `controller.name`), `Ui.Inventory.MarkOf` (33.23+),
   `GameInputAmmo.AmmoOf(kind)` (33.23+, the arrows, spells or bait the player can pick for the item in hand).
 ```csharp
-var keys = KeyBindings.RegisterSlots("cast", "F", new Dictionary<string, string> { ["second"] = "G" }, () => Cast());
+var keys = KeyBindings.RegisterSlots("cast", "F", new Dictionary<string, string> { ["keyboard.second"] = "G" }, () => Cast());
 ```
 
 ## The player's own HUD bars

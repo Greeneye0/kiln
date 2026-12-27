@@ -58,7 +58,7 @@ namespace DocSnippets.skill_api_ui_3
         public async Task Run()
         {
 #line 318 "agent/skills/kiln-modding/references/api-ui.md"
-var keys = KeyBindings.RegisterSlots("cast", "F", new Dictionary<string, string> { ["second"] = "G" }, () => Cast());
+var keys = KeyBindings.RegisterSlots("cast", "F", new Dictionary<string, string> { ["keyboard.second"] = "G" }, () => Cast());
 #line default
         }
     }

@@ -96,7 +96,7 @@ if (Capabilities.Is("players.revive") && Players.IsDowned(player))
     if (!revive.Ok) Log.Warn($"revive refused: {revive.Reason}");
 }
 // A hit of one element (33.23+). A creature's own health maximum (33.28+).
-if (Combat.Available)
+if (Combat.Available && Capabilities.Is("abilities.programs"))
 {
     var hit = await Combat.DamageOfKind(target, 40, DamageType.Fire, attacker);
     if (!hit.Ok) Log.Warn($"hit refused: {hit.Reason}");
@@ -106,7 +106,7 @@ if (Capabilities.Is("combat.max_health"))
     var health = Combat.SetMaxHealth(creature, 500);
     if (!health.Ok) Log.Warn($"health change refused: {health.Reason}");
 }
-// Ground, obstacles and Shroud (33.28+). Check Ok before using a reading.
+// Ground, terrain and buildings, and Shroud (33.28+). Keep from and to within 64 m. Check Ok before using a reading.
 if (Capabilities.Is("queries.cells"))
 {
     var ground = Queries.GroundHeight(WorldKind.Server, position);

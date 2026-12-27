@@ -249,9 +249,10 @@ Npcs.Topics(npc).Set(new NpcTopic("feed", "Here, have some bread.") // rows afte
 - `Sound.Replace` isn't any-thread: call it from `Client.Post` or mod code.
 - dev.33.37+: turn the game's music down on the client until a scene ends (`scene` is its task):
   ```csharp
-  if (!Capabilities.Is("audio.mixer")) return;
-  using var hold = Audio.HoldGameMusic(0.2f);
-  await scene;
+  IDisposable? hold = null;
+  try { hold = Audio.HoldGameMusic(0.2f); }
+  catch (KilnUnavailableException e) { Log.Warn(e.Message); }
+  using (hold) { await scene; }
   ```
   On the server, `Audio.HoldGameMusicFor(player, ...)` asks one player's game to do this.
   `Audio.PlayGroup(layers)` starts several sounds in the same moment or none.
