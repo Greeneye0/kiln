@@ -239,6 +239,7 @@ static size_t refs_with(KilnOwner owner, const std::string& state) {
     return n;
 }
 
+bool on_tick() { return true; }
 #include "programs_under_test.h"
 std::string owner_mod(KilnOwner owner) { return owner == 7 ? g_mod_of_7 : std::string(); }
 
@@ -933,7 +934,14 @@ int main() {
         g_list_throws = false;
         CHECK(!g_in_pre);
         const int growths = g_grows;
-        CHECK(mod_register(program("deferred"), &w) == KILN_OK && w && g_grows == growths);
+        const auto deferred = program("deferred");
+        char message[256]{};
+        CHECK(t_program_register(7, deferred.data(), deferred.size(), &id, message, sizeof message) == KILN_OK &&
+              std::string(message) == kProgramWaitRoom && g_grows == growths);
+        // Another program can wait for a native at the same time. Each registration must explain its own wait.
+        CHECK(t_program_register(8, newer.data(), newer.size(), &id, message, sizeof message) == KILN_OK &&
+              std::string(message) == program_wait_reason(true));
+        CHECK(refs_with(8, std::string("pending: ") + program_wait_reason(true)) == 1);
         programs_pre();
         CHECK(live(program("deferred")));
         g_assets = &assets;

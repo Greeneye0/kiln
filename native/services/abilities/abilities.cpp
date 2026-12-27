@@ -2029,6 +2029,7 @@ KilnResult add_program(const uint8_t* blob, size_t len, KilnOwner owner, const s
         if (put == Put::Later) {  // Pre lists assets anew: a mod can replace or remove one in the meantime
             if (!source.starts_with("kiln.assets "))
                 queue_waiting(PendingProgram{std::vector<uint8_t>(blob, blob + len), owner, source, {}});
+            err = kProgramWaitRoom;
             *waiting = true;
             return KILN_OK;
         }
@@ -2967,9 +2968,9 @@ KilnResult KILN_CALL t_program_register(KilnOwner owner, const void* blob, size_
     std::string err;
     bool waiting = false;
     const KilnResult rc = add_program(static_cast<const uint8_t*>(blob), len, owner, kProgramRegisterSource, out_id, err, &waiting);
-    const bool room = waiting && g_room_due.load(std::memory_order_relaxed);  // since 0.2.0-dev.33.40
-    if (rc == KILN_OK && waiting) err = room ? kProgramWaitRoom : program_wait_reason(g_programs_ready.load());
-    if (rc == KILN_OK) declare_program_ref(owner, blob, len, room ? std::string("pending: ") + kProgramWaitRoom : program_ref_state(true, waiting, g_programs_ready.load(), err));
+    // Only this program's reason belongs in its reference. Others may wait for room at the same time.
+    if (rc == KILN_OK && waiting && err.empty()) err = program_wait_reason(g_programs_ready.load());
+    if (rc == KILN_OK) declare_program_ref(owner, blob, len, waiting ? "pending: " + err : "registered");
     put_error(error, error_cap, err);
     return rc;
 }

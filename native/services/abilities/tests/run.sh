@@ -193,7 +193,9 @@ programs = s[s.index("// ---- programs ----"):s.index("// ----------------------
 ready = s[s.index("void check_programs_ready()"):s.index("\nvoid expire()")]
 stop = s[s.index("void KILN_CALL on_world("):s.index("// ------------------------------------------------------------------------------------------- table")]
 pre = s[s.index("void programs_pre()"):s.index("\nvoid KILN_CALL on_pre(")]
-Path(sys.argv[2]).write_text(programs + "\n" + ready + "\n" + pre + "\n" + stop)
+error = s[s.index("void put_error("):s.index("// INT3 (G12's seam)")]
+register = s[s.index("KilnResult KILN_CALL t_program_register("):s.index("KilnResult KILN_CALL t_program_refresh(")]
+Path(sys.argv[2]).write_text(programs + "\n" + ready + "\n" + pre + "\n" + stop + "\n" + error + register)
 PYCODE
 g++ "${flags[@]}" -I"$out" "$here/programs_test.cpp" "$here/../verify.cpp" -o "$out/programs_test"
 "$out/programs_test"
