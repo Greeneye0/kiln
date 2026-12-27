@@ -1491,13 +1491,15 @@ void KILN_CALL on_ready(void*) {
         if (g_play_once) play_once_not_run(why);
         return finish("off", why);
     }
-    if (!bundled.present && !installed.present) {
+    const bool installed_in_dbghelp = runtime_in_dbghelp(installed.version);
+    if (!bundled.present && (!installed.present || installed_in_dbghelp)) {
         // an installed ShroudForge 1.8.5 or newer has no shroudforge-runtime.dll (its runtime is in its dbghelp.dll,
         // contract.h runtime_in_dbghelp): it is installed, but not a runtime Kiln can host (0.2.0-dev.33.17)
-        if (runtime_in_dbghelp(installed.version)) {
+        if (installed_in_dbghelp) {
             const std::string why = "Kiln's bundled ShroudForge runtime is not installed (kiln/plugins/shroudforge/), and "
                                     "the installed ShroudForge " + installed.version + " keeps its runtime inside its "
-                                    "own dbghelp.dll, which Kiln can't drive";
+                                    "own dbghelp.dll, which Kiln can't drive" +
+                                    (installed.present ? " (its shroudforge-runtime.dll is left from an older ShroudForge)" : "");
             logf(KILN_LOG_INFO, "no ShroudForge runtime to host: %s", why.c_str());
             if (g_play_once) play_once_not_run("no ShroudForge runtime Kiln can host is installed");
             return finish("not-installed", "no ShroudForge runtime to host: " + why);
@@ -1536,7 +1538,6 @@ void KILN_CALL on_ready(void*) {
     // shroudforge-runtime.dll an older release left in its folder (0.2.0-dev.33.17).
     std::vector<Candidate*> order;
     std::string last_error;
-    const bool installed_in_dbghelp = runtime_in_dbghelp(installed.version);
     const std::string in_dbghelp = "the installed ShroudForge " + installed.version + " keeps its runtime inside its "
                                    "own dbghelp.dll, which Kiln can't drive";
     if (installed_in_dbghelp && installed.present) last_error = in_dbghelp + " (its shroudforge-runtime.dll is left from "
