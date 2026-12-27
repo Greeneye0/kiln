@@ -77,7 +77,7 @@ std::string scenario;
 std::string str(KilnStr s) { return std::string(s.ptr ? s.ptr : "", s.len); }
 
 const std::map<std::string, int64_t> kConstants = {
-    {"stages/client.scene", 160},
+    {"stages/client.scene", 160}, {"stages/scene.view", 24}, {"stages/view.features", 16},
     {"camera/render.client_world", 464},     {"camera/render.pose_start", 4616872},   {"camera/render.pose_block1", 4616888},
     {"camera/render.pose_block2", 4616904},  {"camera/render.pose_tail", 4616920},    {"camera/render.near", 4616928},
     {"camera/render.far", 4616932},          {"camera/render.selected_fov", 4616936}, {"camera/render.proj_aspect", 4625336},
@@ -424,12 +424,16 @@ void* (*mesh)(void*, const void*, void*, uint64_t){};
 void* (*brick)(void*, void*, void*){};
 unsigned links{}, seen{};
 const void* portal{};
-int scene{}, target{}, context{};
+struct State { uint32_t pad[4]{}; uint32_t features{0x5aa5}; } state, second;
+struct Scene { uint64_t pad[3]{}; State* view{&state}; } scene, other_scene{{},&second};
+int target{}, context{};
+uint32_t original{};
+bool interrupt{}, replaced{}, near_plane{}, after_projection{};
 bool nested{};
 enum class Parts { both, cut, terrain };
 Parts parts{};
 double x{};
-bool expect_cut() { return x != 0 && !nested && parts != Parts::terrain; }
+bool expect_cut() { return x != 0 && !nested && !near_plane && parts != Parts::terrain; }
 bool expect_focus() { return x != 0 && !nested && parts != Parts::cut; }
 float radius{};
 kphoto::Pin pin{};
@@ -481,6 +485,8 @@ void projection(void* output, const void* arg) {
     ++seen;
 }
 void* execute(void* r, void* s, void* c, void* input, void* t) {
+    CHECK(state.features == original && second.features == 0x5aa5);
+    if (after_projection) return r;
     if (!nested) {
         nested = true;
         int other{};
@@ -504,6 +510,17 @@ void* execute(void* r, void* s, void* c, void* input, void* t) {
         CHECK(!std::memcmp(&copy,&other,sizeof other) && v.near_plane == before.near_plane);
     }
     project(matrix,&lens);
+    CHECK(state.features == (expect_cut() ? original & ~1u : original));
+    if (expect_cut()) {
+        // Suspend the change even when an inner view reuses the very same scene.
+        after_projection = true;
+        CHECK(view(r,&other_scene,c,input,t) == r);
+        CHECK(view(r,s,c,input,t) == r);
+        after_projection = false;
+        CHECK(state.features == (original & ~1u) && second.features == 0x5aa5);
+        if (interrupt) return nullptr;
+        if (replaced) state.features = 0x42;
+    }
     CHECK(!std::memcmp(&lens,&before,sizeof lens));
     if (expect_cut()) CHECK(v.near_plane >= 30 && v.near_plane < 32);
     else CHECK(v.near_plane == before.near_plane);
@@ -545,8 +562,10 @@ void run() {
     }
     int result{};
     seen = 0;
-    CHECK(primary(&result,&scene,&context,&in,&target) == &result);
-    CHECK(seen == 6 && !std::memcmp(&in,&before,sizeof in));
+    original = state.features;
+    CHECK(primary(&result,&scene,&context,&in,&target) == (interrupt ? nullptr : &result));
+    CHECK(state.features == (replaced ? 0x42 : original) && second.features == 0x5aa5);
+    CHECK(seen == (interrupt ? 5u : 6u) && !std::memcmp(&in,&before,sizeof in));
 }
 } // namespace draw
 
@@ -763,6 +782,7 @@ int main(int argc, char** argv) {
         KilnCameraLease id{};
         Done d;
         CHECK(!draw::links);
+        CHECK(draw::state.features == 0x5aa5);
         if (scenario != "level") {
             CHECK(camera->apply(kAuthor, &q, &id, &on_done, &d) == KILN_ERR_UNAVAILABLE && !id && !draw::links);
         } else {
@@ -795,6 +815,17 @@ int main(int argc, char** argv) {
             photos->release(draw::pin.id);
             draw::pin = {};
             pre();
+            draw::state.features &= ~1u;
+            frame(); pre(); // already off
+            draw::state.features |= 1u;
+            draw::replaced = true;
+            frame(); pre(); // another writer changed the word
+            draw::replaced = false;
+            draw::state.features = 0x5aa5;
+            draw::interrupt = true;
+            frame(); pre(); // no result from the underlying draw
+            draw::interrupt = false;
+            frame(); pre();
             auto update = [&](const KilnCameraRequest& request) {
                 Done updated;
                 CHECK(camera->update(kAuthor,id,KILN_CAMERA_PRESERVE_TIMELINE,&request,&on_done,&updated) == KILN_OK);

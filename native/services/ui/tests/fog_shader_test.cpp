@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "../fog_shader.cpp"
+#include "brick_fixture.h"
 
 namespace kui {
 const KilnApi* g_api = nullptr;
@@ -157,6 +158,27 @@ size_t patched_size() {
     return out.size() * 4;
 }
 void start() { fog_shader_start(); }
+
+void case_brick() {
+    setenv("KILN_FOG_PATCH", "0", 1); // independent of fog
+    start();
+    fixture::Brick b;
+    EXPECT(game_makes(b.code) == VK_SUCCESS);
+    EXPECT(D.modules.size() == 1 && D.modules[0].code != b.code);
+    EXPECT(D.pipelines.size() == 1 && D.pipelines[0].marker != "(none)");
+    EXPECT(!fs::exists(g_state / "fog-patch.trying"));
+}
+
+void case_brick_refused() {
+    start();
+    fixture::Brick b;
+    D.pipeline_result = [](size_t n) { return n == 0 ? VK_ERROR_INITIALIZATION_FAILED : VK_SUCCESS; };
+    EXPECT(game_makes(b.code) == VK_SUCCESS);
+    EXPECT(D.modules.size() == 2 && D.modules[0].code != b.code && D.modules[1].code == b.code);
+    EXPECT(D.pipelines.size() == 2 && D.pipelines[0].marker != "(none)" && D.pipelines[1].marker == "(none)");
+    EXPECT(fs::exists(g_state / "fog-patch.off") && !fs::exists(g_state / "fog-patch.trying"));
+    EXPECT(game_makes(b.code) == VK_SUCCESS && D.modules.back().code == b.code);
+}
 
 void case_switches() {
     const auto w = fog_module();
@@ -399,7 +421,7 @@ int main(int argc, char** argv) {
                           {"module_refused", case_module_refused}, {"device_lost", case_device_lost}, {"pipeline_refused", case_pipeline_refused},
                           {"off_list", case_off_list}, {"old_version_ignored", case_old_version_ignored}, {"crash_marker", case_crash_marker},
                           {"marker_not_writable", case_marker_not_writable}, {"patched_input_not_repatched", case_patched_input_not_repatched},
-                          {"other_thread", case_other_thread},
+                          {"other_thread", case_other_thread}, {"brick", case_brick}, {"brick_refused", case_brick_refused},
                           {"not_found_at_600", case_not_found_at_600}, {"off_costs_nothing", case_off_costs_nothing}};
     unsigned bad = 0;
     for (const Case& c : cases) bad += !run_case(c, work);
