@@ -47,6 +47,12 @@ public static unsafe class ClientPlaces
         public delegate* unmanaged[Cdecl]<NativePlace*, uint, uint*, int> Graves;
         public delegate* unmanaged[Cdecl]<NativePlace*, uint, uint*, int> Altars;
         public delegate* unmanaged[Cdecl]<uint*, int> TrackedQuest;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RenameTable
+    {
+        public Table Previous;
         public delegate* unmanaged[Cdecl]<uint, byte*, uint, byte*, int> AltarRename;
     }
 
@@ -114,28 +120,29 @@ public static unsafe class ClientPlaces
     public static bool OpenAltarRename(EntityId altar)
     {
         if (!ModContext.TryCaller("ClientPlaces.OpenAltarRename", out _) || altar.IsNone || !RenamingAltar.IsNone) return false;
-        var t = Places;
-        if (t == null || t->Header.Size < sizeof(Table) || t->AltarRename == null || Client.LocalPlayer.IsNone ||
+        var t = (RenameTable*)Places;
+        if (t == null || t->Previous.Header.Size < sizeof(RenameTable) || t->AltarRename == null || Client.LocalPlayer.IsNone ||
             t->AltarRename(altar.Value, null, 0, null) != Ok) return false;
         uint session = Client.ClientWorldSession;
         if (session == 0) return false;
         byte[] name = System.Text.Encoding.UTF8.GetBytes((NameOf(altar) ?? "") + "\0");
+        NativeUiPass? request = null;
         void Draw(NativeUiDraw _)
         {
             byte open = 0;
             if (session == Client.ClientWorldSession && !Client.LocalPlayer.IsNone)
             {
                 fixed (byte* text = name)
-                    if (Places->AltarRename(altar.Value, text, (uint)name.Length - 1, &open) != Ok) open = 0;
+                    if (((RenameTable*)Places)->AltarRename(altar.Value, text, (uint)name.Length - 1, &open) != Ok) open = 0;
             }
-            if (open == 0) _rename?.Dispose();
+            if (open == 0) request?.Dispose();
         }
         try
         {
             _rename?.Dispose();
             _session = session;
             _altar = altar;
-            _rename = Ui.NativePanel.AddPass(NativeUiPart.Play, Draw);
+            _rename = request = Ui.NativePanel.AddPass(NativeUiPart.Play, Draw);
             return _rename.Active;
         }
         catch (Exception ex) when (ex is KilnUnavailableException or InvalidOperationException) { return false; }
