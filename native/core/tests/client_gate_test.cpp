@@ -539,6 +539,14 @@ void camera_mapper() {
               kcam::visual_from_args(a, KILN_CAMERA_LOCAL_VISUAL, 0, &r, &why) && r.parts == KILN_CAMERA_CLIP &&
               r.near_plane == 2 && r.far_plane == 500 &&
               !kcam::visual_from_args(a, KILN_CAMERA_REMOTE_VISUAL, 9, &r, &why), "camera: clip pair alone and local only");
+    check(args_of(gs::kLocalCameraActions, gs::kLocalCameraActLevel,
+                  R"({"durationMs":350,"cutAbove":0,"detailX":170.25,"detailY":-3,"detailZ":4,"detailRadius":120,"near":1,"far":900})", &a, &why) &&
+              kcam::visual_from_args(a, KILN_CAMERA_LOCAL_VISUAL, 0, &r, &why) &&
+              r.parts == (KILN_CAMERA_CLIP | KILN_CAMERA_CUT_ABOVE | KILN_CAMERA_DETAIL_CENTRE | KILN_CAMERA_DETAIL_RADIUS) &&
+              r.detail_centre[0] == 170.25 && r.detail_centre[1] == -3 && r.detail_radius == 120 && r.cut_above == 0 &&
+              !kcam::visual_from_args(a, KILN_CAMERA_REMOTE_VISUAL, 9, &r, &why), "camera: local level cut with terrain centre and planes");
+    check(args_of(gs::kLocalCameraActions, gs::kLocalCameraActLevel, R"({"durationMs":350,"detailRadius":20})", &a, &why) &&
+              !kcam::visual_from_args(a, KILN_CAMERA_LOCAL_VISUAL, 0, &r, &why), "camera: radius alone refused");
     check(args_of(gs::kLocalCameraActions, gs::kLocalCameraActClip, R"({"near":2,"far":2,"durationMs":350})", &a, &why) &&
               !kcam::visual_from_args(a, KILN_CAMERA_LOCAL_VISUAL, 0, &r, &why), "camera: coincident planes refused");
     check(args_of(gs::kPlayerCameraActions, gs::kPlayerCameraActVisual, R"({"durationMs": 800, "shakeAmplitude": 0.2, "shakeFalloffMs": 300})", &a, &why) &&

@@ -212,6 +212,84 @@
         "lease": "int"
       },
       "state": "proven"
+    },
+    "level": {
+      "doc": "Hide the scene above a height or move terrain detail for the local view. Accepts both settings together with optional clip planes.",
+      "arguments": {
+        "durationMs": {
+          "type": "int",
+          "doc": "Length of the local lease in milliseconds.",
+          "min": 1,
+          "max": 120000
+        },
+        "cutAbove": {
+          "type": "number",
+          "doc": "Hide the scene above this world height in metres.",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "required": false
+        },
+        "detailX": {
+          "type": "number",
+          "doc": "World X of the terrain detail centre in metres. Set all three coordinates together.",
+          "min": -1000000,
+          "max": 1000000,
+          "required": false
+        },
+        "detailY": {
+          "type": "number",
+          "doc": "World Y of the terrain detail centre in metres. Set all three coordinates together.",
+          "min": -1000000,
+          "max": 1000000,
+          "required": false
+        },
+        "detailZ": {
+          "type": "number",
+          "doc": "World Z of the terrain detail centre in metres. Set all three coordinates together.",
+          "min": -1000000,
+          "max": 1000000,
+          "required": false
+        },
+        "detailRadius": {
+          "type": "number",
+          "doc": "Minimum full-detail radius in metres. Requires a centre and a positive distance.",
+          "min": 0,
+          "max": 3.4028234663852886e+38,
+          "required": false
+        },
+        "near": {
+          "type": "number",
+          "doc": "Positive near distance for frames without a cut. Set both clip distances together.",
+          "min": 0,
+          "max": 3.4028234663852886e+38,
+          "required": false
+        },
+        "far": {
+          "type": "number",
+          "doc": "Far distance in metres. Must exceed the near distance.",
+          "min": 0,
+          "max": 3.4028234663852886e+38,
+          "required": false
+        },
+        "fov": {
+          "type": "number",
+          "doc": "Vertical field of view in degrees.",
+          "min": 1,
+          "max": 179,
+          "required": false
+        },
+        "priority": {
+          "type": "int",
+          "doc": "A competing lease needs a higher priority.",
+          "min": -1000,
+          "max": 1000,
+          "required": false
+        }
+      },
+      "receipt": {
+        "lease": "int"
+      },
+      "state": "proven"
     }
   }
 }

@@ -36,6 +36,26 @@ inline bool visual_from_args(const kiln::gate::actions::Args& a, uint32_t endpoi
             return *why = "gate:range: clip planes need 0 < near < far", false;
         r.parts |= KILN_CAMERA_CLIP;
     }
+    if (a.has("cutAbove") || a.has("detailX") || a.has("detailY") || a.has("detailZ") || a.has("detailRadius")) {
+        if (endpoint != KILN_CAMERA_LOCAL_VISUAL) return *why = "gate:range: a level view belongs to the local camera", false;
+        if (a.has("cutAbove")) {
+            r.cut_above = static_cast<float>(a.number("cutAbove"));
+            r.parts |= KILN_CAMERA_CUT_ABOVE;
+        }
+        if (a.has("detailX") || a.has("detailY") || a.has("detailZ") || a.has("detailRadius")) {
+            if (!a.has("detailX") || !a.has("detailY") || !a.has("detailZ"))
+                return *why = "gate:range: terrain detail needs detailX, detailY and detailZ together", false;
+            r.detail_centre[0] = a.number("detailX");
+            r.detail_centre[1] = a.number("detailY");
+            r.detail_centre[2] = a.number("detailZ");
+            r.parts |= KILN_CAMERA_DETAIL_CENTRE;
+            if (a.has("detailRadius")) {
+                r.detail_radius = static_cast<float>(a.number("detailRadius"));
+                if (!(r.detail_radius > 0)) return *why = "gate:range: detailRadius must be positive", false;
+                r.parts |= KILN_CAMERA_DETAIL_RADIUS;
+            }
+        }
+    }
     if (a.has("fov")) {
         r.parts |= KILN_CAMERA_LENS;
         r.lens_source = KILN_CAMERA_LENS_CONSTANT;
@@ -49,7 +69,7 @@ inline bool visual_from_args(const kiln::gate::actions::Args& a, uint32_t endpoi
     } else if (a.has("shakeFrequency") || a.has("shakeFalloffMs")) {
         return *why = "gate:range: a shake needs its shakeAmplitude", false;
     }
-    if (!r.parts) return *why = "gate:range: a lens (fov) or a shake (shakeAmplitude), or both", false;
+    if (!r.parts) return *why = "gate:range: set a lens, shake, clip planes, cut or terrain centre", false;
     if (static_cast<uint64_t>(r.blend_in_ms) + r.blend_out_ms > r.duration_ms)
         return *why = "gate:range: blendInMs + blendOutMs is more than durationMs", false;
     if (r.shake.falloff_ms > r.duration_ms) return *why = "gate:range: shakeFalloffMs is more than durationMs", false;

@@ -179,7 +179,7 @@ void record_call(KilnOwner owner, uint32_t endpoint, uint32_t player, bool end, 
 void gate_apply(void*, ga::Call& c) {
     KilnCameraRequest r{};
     std::string why;
-    const bool local = c.key.kind == KILN_GATE_KEY_WORLD && (c.index == gs::kLocalCameraActApply || c.index == gs::kLocalCameraActClip);
+    const bool local = c.key.kind == KILN_GATE_KEY_WORLD && (c.index == gs::kLocalCameraActApply || c.index == gs::kLocalCameraActClip || c.index == gs::kLocalCameraActLevel);
     if (!kcam::visual_from_args(c.args, local ? KILN_CAMERA_LOCAL_VISUAL : KILN_CAMERA_REMOTE_VISUAL, static_cast<uint32_t>(c.key.a), &r, &why))
         return c.refuse(why);
     KilnCameraLease lease = 0;
@@ -212,6 +212,7 @@ void gate_end(void*, ga::Call& c) {
 void attach_gate() {
     local_kind().table().on(gs::kLocalCameraActApply, &gate_apply, nullptr);
     local_kind().table().on(gs::kLocalCameraActClip, &gate_apply, nullptr);
+    local_kind().table().on(gs::kLocalCameraActLevel, &gate_apply, nullptr);
     local_kind().table().on(gs::kLocalCameraActEnd, &gate_end, nullptr);
     player_kind().table().on(gs::kPlayerCameraActMode, &gate_mode, nullptr);
     player_kind().table().on(gs::kPlayerCameraActVisual, &gate_apply, nullptr);

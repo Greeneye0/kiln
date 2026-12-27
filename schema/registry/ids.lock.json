@@ -11204,6 +11204,74 @@
             "lease": "int"
           },
           "pending": false
+        },
+        "level": {
+          "arguments": {
+            "durationMs": {
+              "type": "int",
+              "required": true,
+              "min": 1,
+              "max": 120000
+            },
+            "cutAbove": {
+              "type": "number",
+              "required": false,
+              "min": -3.4028234663852886e+38,
+              "max": 3.4028234663852886e+38
+            },
+            "detailX": {
+              "type": "number",
+              "required": false,
+              "min": -1000000,
+              "max": 1000000
+            },
+            "detailY": {
+              "type": "number",
+              "required": false,
+              "min": -1000000,
+              "max": 1000000
+            },
+            "detailZ": {
+              "type": "number",
+              "required": false,
+              "min": -1000000,
+              "max": 1000000
+            },
+            "detailRadius": {
+              "type": "number",
+              "required": false,
+              "min": 0,
+              "max": 3.4028234663852886e+38
+            },
+            "near": {
+              "type": "number",
+              "required": false,
+              "min": 0,
+              "max": 3.4028234663852886e+38
+            },
+            "far": {
+              "type": "number",
+              "required": false,
+              "min": 0,
+              "max": 3.4028234663852886e+38
+            },
+            "fov": {
+              "type": "number",
+              "required": false,
+              "min": 1,
+              "max": 179
+            },
+            "priority": {
+              "type": "int",
+              "required": false,
+              "min": -1000,
+              "max": 1000
+            }
+          },
+          "receipt": {
+            "lease": "int"
+          },
+          "pending": false
         }
       }
     },
