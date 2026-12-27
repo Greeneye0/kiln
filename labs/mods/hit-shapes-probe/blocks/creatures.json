@@ -1,0 +1,157 @@
+{
+  "format": 1,
+  "comment": "aim: three parts so far apart that a blow from outside reaches one of them. The figure has no tail joint: its tail hangs on the pelvis. many: 30 parts on 15 joints; the at_ ones lie on the joint itself. plain: the same body without parts.",
+  "animations": {
+    "hs-moves": {
+      "clips": "models/figure.glb",
+      "idle": "Idle",
+      "walk": "Walk",
+      "run": "Run",
+      "dead": "Dead",
+      "states": {
+        "bend": {"clip": "Bend", "loop": true}
+      }
+    },
+    "hs-flight": {
+      "clips": "models/figure.glb",
+      "idle": "Idle",
+      "walk": "Walk",
+      "run": "Run",
+      "dead": "Dead",
+      "states": {
+        "bend": {"clip": "Bend", "loop": true}
+      },
+      "flightRoles": {
+        "grounded": "Idle",
+        "looks": "mod"
+      }
+    }
+  },
+  "bodies": {
+    "aim-body": {
+      "model": "models/figure.glb",
+      "scale": 1.0,
+      "size": {
+        "radius": 0.5,
+        "height": 2.0
+      },
+      "colliders": [{"shape": "capsule", "radius": 0.45, "height": 2.0}],
+      "hitShapes": [
+        {"joint": "head", "shape": "sphere", "center": [0, -0.75, 2.6], "radius": 0.5, "name": "head", "damageFactor": 2.0},
+        {"joint": "chest", "shape": "sphere", "center": [0, -0.35, 0], "radius": 0.5, "name": "body", "damageFactor": 1.0},
+        {"joint": "pelvis", "shape": "sphere", "center": [0, 0.05, -2.6], "radius": 0.5, "name": "tail", "damageFactor": 0.25}
+      ]
+    },
+    "many-body": {
+      "model": "models/figure.glb",
+      "scale": 1.5,
+      "slots": {
+        "Head": "head",
+        "HandR": "hand_r"
+      },
+      "attachmentPoints": [{"name": "at_head", "slot": "Head", "offset": [0, 0, 0]}, {"name": "at_hand_r", "slot": "HandR", "offset": [0, 0, 0]}],
+      "size": {
+        "radius": 0.5,
+        "height": 2.0
+      },
+      "colliders": [{"shape": "capsule", "radius": 0.45, "height": 2.0}],
+      "hitShapes": [
+        {"joint": "head", "shape": "sphere", "center": [0, 0.15, 0], "radius": 0.35, "name": "head", "damageFactor": 2.0},
+        {"joint": "head", "shape": "box", "center": [0, 0.35, 0], "halfSize": [0.15, 0.15, 0.15], "name": "head", "damageFactor": 2.0},
+        {"joint": "chest", "shape": "box", "center": [0, 0.1, 0], "halfSize": [0.3, 0.22, 0.24], "name": "shell", "damageFactor": 0.25},
+        {"joint": "spine", "shape": "box", "center": [0, 0.08, 0], "halfSize": [0.26, 0.18, 0.22], "name": "shell", "damageFactor": 0.25},
+        {"joint": "pelvis", "shape": "box", "center": [0, 0.0, 0], "halfSize": [0.26, 0.18, 0.22], "name": "shell", "damageFactor": 0.25},
+        {"joint": "hand_l", "shape": "sphere", "center": [0, 0.0, 0], "radius": 0.28, "name": "guard", "damageFactor": 0.0, "enabled": true},
+        {"joint": "hand_r", "shape": "sphere", "center": [0, 0.0, 0], "radius": 0.28, "name": "claw_r", "damageFactor": 0.0, "enabled": false},
+        {"joint": "arm_r", "shape": "capsule", "center": [0, -0.12, 0], "radius": 0.14, "halfLength": 0.12, "name": "arm_r", "damageFactor": 1.0},
+        {"joint": "arm_r", "shape": "sphere", "center": [0, 0.0, 0], "radius": 0.16, "name": "shldr_r", "damageFactor": 1.0},
+        {"joint": "forearm_r", "shape": "capsule", "center": [0, -0.12, 0], "radius": 0.12, "halfLength": 0.12, "name": "fore_r", "damageFactor": 1.0},
+        {"joint": "forearm_r", "shape": "box", "center": [0, -0.05, 0], "halfSize": [0.1, 0.1, 0.1], "name": "bracer_r", "damageFactor": 0.5},
+        {"joint": "arm_l", "shape": "capsule", "center": [0, -0.12, 0], "radius": 0.14, "halfLength": 0.12, "name": "arm_l", "damageFactor": 1.0},
+        {"joint": "arm_l", "shape": "sphere", "center": [0, 0.0, 0], "radius": 0.16, "name": "shldr_l", "damageFactor": 1.0},
+        {"joint": "forearm_l", "shape": "capsule", "center": [0, -0.12, 0], "radius": 0.12, "halfLength": 0.12, "name": "fore_l", "damageFactor": 1.0},
+        {"joint": "forearm_l", "shape": "box", "center": [0, -0.05, 0], "halfSize": [0.1, 0.1, 0.1], "name": "bracer_l", "damageFactor": 0.5},
+        {"joint": "leg_r", "shape": "capsule", "center": [0, -0.18, 0], "radius": 0.15, "halfLength": 0.16, "name": "leg_r", "damageFactor": 1.0},
+        {"joint": "leg_r", "shape": "box", "center": [0, -0.1, 0], "halfSize": [0.12, 0.14, 0.12], "name": "thigh_r", "damageFactor": 1.0},
+        {"joint": "shin_r", "shape": "capsule", "center": [0, -0.18, 0], "radius": 0.12, "halfLength": 0.16, "name": "shin_r", "damageFactor": 1.0},
+        {"joint": "shin_r", "shape": "sphere", "center": [0, -0.35, 0], "radius": 0.13, "name": "foot_r", "damageFactor": 1.0},
+        {"joint": "leg_l", "shape": "capsule", "center": [0, -0.18, 0], "radius": 0.15, "halfLength": 0.16, "name": "leg_l", "damageFactor": 1.0},
+        {"joint": "leg_l", "shape": "box", "center": [0, -0.1, 0], "halfSize": [0.12, 0.14, 0.12], "name": "thigh_l", "damageFactor": 1.0},
+        {"joint": "shin_l", "shape": "capsule", "center": [0, -0.18, 0], "radius": 0.12, "halfLength": 0.16, "name": "shin_l", "damageFactor": 1.0},
+        {"joint": "shin_l", "shape": "sphere", "center": [0, -0.35, 0], "radius": 0.13, "name": "foot_l", "damageFactor": 1.0},
+        {"joint": "root", "shape": "box", "center": [0, 0.1, 0], "halfSize": [0.16, 0.08, 0.16], "name": "root_pad", "damageFactor": 1.0},
+        {"joint": "head", "shape": "sphere", "center": [0, 0, 0], "radius": 0.05, "name": "at_head", "damageFactor": 1.0},
+        {"joint": "hand_r", "shape": "sphere", "center": [0, 0, 0], "radius": 0.05, "name": "at_hand_r", "damageFactor": 1.0},
+        {"joint": "chest", "shape": "sphere", "center": [0, 0, 0], "radius": 0.05, "name": "at_chest", "damageFactor": 1.0},
+        {"joint": "pelvis", "shape": "sphere", "center": [0, 0, 0], "radius": 0.05, "name": "at_pelvis", "damageFactor": 1.0},
+        {"joint": "forearm_l", "shape": "sphere", "center": [0, 0, 0], "radius": 0.05, "name": "at_forearm_l", "damageFactor": 1.0},
+        {"joint": "shin_l", "shape": "sphere", "center": [0, 0, 0], "radius": 0.05, "name": "at_shin_l", "damageFactor": 1.0}
+      ]
+    },
+    "plain-body": {
+      "model": "models/figure.glb",
+      "scale": 1.5,
+      "slots": {
+        "Head": "head",
+        "HandR": "hand_r"
+      },
+      "attachmentPoints": [{"name": "at_head", "slot": "Head", "offset": [0, 0, 0]}, {"name": "at_hand_r", "slot": "HandR", "offset": [0, 0, 0]}],
+      "size": {
+        "radius": 0.5,
+        "height": 2.0
+      },
+      "colliders": [{"shape": "capsule", "radius": 0.45, "height": 2.0}]
+    }
+  },
+  "creatures": {
+    "aim": {
+      "name": "Aim",
+      "body": "aim-body",
+      "animation": "hs-moves",
+      "ai": {
+        "like": "still",
+        "faction": "Vukah"
+      },
+      "stats": {
+        "level": 30
+      }
+    },
+    "many": {
+      "name": "Many",
+      "body": "many-body",
+      "animation": "hs-moves",
+      "ai": {
+        "like": "still",
+        "faction": "Vukah"
+      },
+      "stats": {
+        "level": 30
+      }
+    },
+    "plain": {
+      "name": "Plain",
+      "body": "plain-body",
+      "animation": "hs-moves",
+      "ai": {
+        "like": "still",
+        "faction": "Vukah"
+      },
+      "stats": {
+        "level": 30
+      }
+    },
+    "flyer": {
+      "name": "Flyer",
+      "body": "many-body",
+      "animation": "hs-flight",
+      "ai": {
+        "like": "still",
+        "faction": "Vukah",
+        "flight": {"startsFlying": true}
+      },
+      "stats": {
+        "level": 30
+      }
+    }
+  }
+}

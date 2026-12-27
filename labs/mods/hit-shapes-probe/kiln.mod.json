@@ -1,0 +1,11 @@
+{
+  "id": "hit-shapes-probe",
+  "name": "hit-shapes-probe (lab only)",
+  "version": "0.1.0",
+  "apiVersion": "0.2.80",
+  "entryAssembly": "HitShapesProbe.dll",
+  "side": "both",
+  "clients": "mod",
+  "license": "MIT",
+  "description": "Lab only: creatures with hit shapes on their joints for bots to strike at, to fly and to take away again. It writes down what the server says."
+}
