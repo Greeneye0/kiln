@@ -829,6 +829,43 @@ void test_write_across_pages() {
     check(data.Protect == PAGE_READWRITE, "the data page is read-write again, not the code page's protection",
           "protect " + std::to_string(data.Protect));
     VirtualFree(mem, 0, MEM_RELEASE);
+
+    // A write crossing from a committed page into a reserved (uncommitted) page refuses without changing a byte.
+    auto* res = static_cast<uint8_t*>(VirtualAlloc(nullptr, 0x2000, MEM_RESERVE, PAGE_NOACCESS));
+    check(res != nullptr && VirtualAlloc(res, 0x1000, MEM_COMMIT, PAGE_READWRITE) != nullptr,
+          "committed page followed by reserved page");
+    if (res) {
+        std::memset(res + 0xFF8, 0xAA, 8);
+        check(A->write(reinterpret_cast<uintptr_t>(res) + 0xFFC, bytes, sizeof bytes) != KILN_OK,
+              "write into reserved second page is refused");
+        check(res[0xFFC] == 0xAA && res[0xFFF] == 0xAA, "first page stays untouched when second page is reserved");
+        VirtualFree(res, 0, MEM_RELEASE);
+    }
+
+    // A write crossing from a writable committed page into a committed read-only file mapping fails VirtualProtect
+    // on the second region: it must roll back the first region's protection and leave its bytes untouched.
+    HANDLE mapping = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, 0x10000, nullptr);
+    auto* slot = static_cast<uint8_t*>(VirtualAlloc(nullptr, 0x20000, MEM_RESERVE, PAGE_NOACCESS));
+    if (mapping && slot) {
+        VirtualFree(slot, 0, MEM_RELEASE);
+        auto* rw = static_cast<uint8_t*>(VirtualAlloc(slot, 0x10000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+        auto* ro = rw ? static_cast<uint8_t*>(MapViewOfFileEx(mapping, FILE_MAP_READ, 0, 0, 0x10000, slot + 0x10000))
+                      : nullptr;
+        if (rw && ro) {
+            std::memset(rw + 0xFFF8, 0xCC, 8);
+            VirtualProtect(rw, 0x10000, PAGE_EXECUTE_READ, &old);
+            check(A->write(reinterpret_cast<uintptr_t>(rw) + 0xFFFC, bytes, sizeof bytes) != KILN_OK,
+                  "write into read-only mapped second region is refused");
+            MEMORY_BASIC_INFORMATION first{};
+            VirtualQuery(rw, &first, sizeof first);
+            check(first.Protect == PAGE_EXECUTE_READ, "first region's protection is restored after second region fails");
+            check(rw[0xFFFC] == 0xCC && rw[0xFFFF] == 0xCC,
+                  "first region stays untouched when second region's VirtualProtect fails");
+        }
+        if (ro) UnmapViewOfFile(ro);
+        if (rw) VirtualFree(rw, 0, MEM_RELEASE);
+    }
+    if (mapping) CloseHandle(mapping);
 }
 
 void test_code_range_limit() {

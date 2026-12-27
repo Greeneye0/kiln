@@ -106,30 +106,45 @@ R guarded(const char* what, std::atomic<bool>& once, R fallback, F&& f) noexcept
 // ---- memory ----
 bool poke(uintptr_t addr, const void* bytes, size_t n) {
     if (!addr || n == 0 || n > UINTPTR_MAX - addr) return false;
-    // Region by region, each with its own protection back: VirtualProtect answers the first page's alone, and setting that
-    // back over the whole range gave every later page the first one's (a data page after code turned read-only and
-    // executable). Nothing allocates: a patch's restore (restore_patch_locked) must not fail for want of memory.
+    // Raise every region's protection before writing any byte, without heap allocation (restore_patch_locked must not
+    // fail for want of memory). If a later region cannot be made writable (for example a read-only file mapping),
+    // every earlier region gets its own protection back and nothing is written.
+    struct Region {
+        uintptr_t base;
+        size_t size;
+        DWORD old;
+    };
     const uintptr_t end = addr + n;
-    for (uintptr_t at = addr; at < end;) {  // all of it committed before a byte changes, as one VirtualProtect required
-        MEMORY_BASIC_INFORMATION mbi{};
-        if (!VirtualQuery(reinterpret_cast<void*>(at), &mbi, sizeof mbi) || mbi.State != MEM_COMMIT) return false;
-        at = reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize;
-    }
+    Region regs[64];
+    size_t count = 0;
     for (uintptr_t at = addr; at < end;) {
         MEMORY_BASIC_INFORMATION mbi{};
-        if (!VirtualQuery(reinterpret_cast<void*>(at), &mbi, sizeof mbi)) return false;
-        const uintptr_t stop = std::min(reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize, end);
-        const size_t part = static_cast<size_t>(stop - at);
-        DWORD old = 0;
-        if (!VirtualProtect(reinterpret_cast<void*>(at), part, PAGE_EXECUTE_READWRITE, &old)) return false;
-        const bool ok = seh::copy(reinterpret_cast<void*>(at), static_cast<const uint8_t*>(bytes) + (at - addr), part);
-        FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(at), part);
-        DWORD tmp = 0;
-        VirtualProtect(reinterpret_cast<void*>(at), part, old, &tmp);
-        if (!ok) return false;
+        if (!VirtualQuery(reinterpret_cast<void*>(at), &mbi, sizeof mbi) || mbi.State != MEM_COMMIT || mbi.RegionSize == 0)
+            return false;
+        const uintptr_t base = reinterpret_cast<uintptr_t>(mbi.BaseAddress);
+        const uintptr_t limit = mbi.RegionSize > UINTPTR_MAX - base ? UINTPTR_MAX : base + mbi.RegionSize;
+        if (limit <= at) return false;
+        const uintptr_t stop = std::min(limit, end);
+        if (count == std::size(regs)) return false;
+        regs[count++] = {at, static_cast<size_t>(stop - at), 0};
         at = stop;
     }
-    return true;
+    size_t raised = 0;
+    for (; raised < count; ++raised) {
+        if (!VirtualProtect(reinterpret_cast<void*>(regs[raised].base), regs[raised].size, PAGE_EXECUTE_READWRITE,
+                            &regs[raised].old))
+            break;
+    }
+    bool ok = false;
+    if (raised == count) {
+        ok = seh::copy(reinterpret_cast<void*>(addr), bytes, n);
+        FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(addr), n);
+    }
+    for (size_t i = raised; i-- > 0;) {
+        DWORD tmp = 0;
+        VirtualProtect(reinterpret_cast<void*>(regs[i].base), regs[i].size, regs[i].old, &tmp);
+    }
+    return ok;
 }
 
 // write() has no owner: its refusals count as this requester's.
