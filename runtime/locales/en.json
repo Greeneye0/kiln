@@ -920,7 +920,8 @@
     "form_none": "No setting here matches \"{term}\". Clear the search to see them all.",
     "marker": {
       "restart": "Needs restart",
-      "modified": "Modified"
+      "modified": "Modified",
+      "error": "Invalid value"
     },
     "empty": {
       "title": "No matching settings",
@@ -932,6 +933,11 @@
     "general": "General",
     "now": "Now",
     "applies_next": "Applies at the next launch",
+    "needs": {
+      "line": "Only used while {setting} is {value}",
+      "or": "{first} or {last}",
+      "more": "{first}, {last}"
+    },
     "actions": "{mod} actions",
     "actions_failed": "Something went wrong here. The mod's log says what.",
     "form_failed": "These settings could not be shown: something went wrong in Kiln while drawing them (kiln.log says what). Go back and open them again to try once more; every other mod's settings work as before.",

@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: MIT
+// The Settings page's form: the settings a [ShowWhen] greys out or leaves out, and its sections, which open and close.
+// Both only change what is drawn: SettingsOwner.Fields stay as they are, so Undo, Reset to defaults, the Modified marks and
+// the saving know nothing of either.
+using System.Globalization;
+
+namespace Kiln;
+
+internal sealed partial class PageSettings
+{
+    /// <summary>Every section's caption opens and closes it. False: only the sections a mod marks with [Collapsed].</summary>
+    internal static bool EverySectionCloses = true;
+
+    /// <summary>A run of a form's shown fields under one caption (null: none over it). <paramref name="Id"/> is unique in the
+    /// form; <paramref name="Closes"/>: its caption opens and closes it.</summary>
+    private sealed record FieldGroup(string? Caption, string Id, int Start, int End, bool Closes, bool StartsClosed)
+    {
+        public string FocusKey { get; } = SectionPrefix + Id;
+        public string Widget { get; } = "##" + SectionPrefix + Id;
+    }
+
+    private const string SectionPrefix = "section:";
+
+    // the sections the player opened (true) or closed since the game started, by owner and section
+    private readonly Dictionary<(string Owner, string Section), bool> _sections = [];
+    private (IReadOnlyList<SettingField>? Of, FieldGroup[] Groups) _groups = (null, []);
+
+    // the open form's fields by config and path, and what of them needs another setting: made again when the owner is read again
+    private (IReadOnlyList<SettingField>? Of, Dictionary<(string File, string Path), SettingField>? ByPath, int Captions) _fieldMap;
+    private readonly Dictionary<string, (SettingField Of, SettingField? By, ConfigCondition Needs, SettingField Field)> _unused = new(StringComparer.Ordinal);
+    private readonly List<SettingField> _drawn = [];
+    private IReadOnlyList<SettingField> _visible = [];
+    private string? _openFor;  // a setting the form is opened on: its section opens
+    private (string Owner, string File) _valuesOf;
+    private Func<string, object?>? _valueOf;
+
+    private void ForgetSections()
+    {
+        _sections.Clear();
+        _groups = (null, []);
+        _fieldMap = default;
+        _unused.Clear();
+        _visible = [];
+        _openFor = null;
+    }
+
+    // ---- [ShowWhen] ----
+
+    private void MapFields(SettingsOwner owner)
+    {
+        if (ReferenceEquals(_fieldMap.Of, owner.Fields)) return;
+        Dictionary<(string, string), SettingField>? byPath = null;
+        if (owner.Fields.Any(f => f.Needs is not null))
+        {
+            byPath = new Dictionary<(string, string), SettingField>(owner.Fields.Count);
+            foreach (var f in owner.Fields)
+                if (f.Key.IndexOf('/') is var slash and > 0) byPath[(f.Key[..slash], f.Key[(slash + 1)..])] = f;
+        }
+        var captions = 0;
+        string? last = null;
+        foreach (var f in owner.Fields)
+            if (f.Section is { } sec && sec != last)
+            {
+                last = sec;
+                captions++;
+            }
+        _fieldMap = (owner.Fields, byPath, captions);
+        _unused.Clear();
+    }
+
+    /// <summary>The field as the form shows it now: one whose [ShowWhen] does not hold by the values shown (a drag in progress
+    /// counts) is locked with a line that says what it needs; its name, value and focus stay. A server's lock says its own
+    /// line. <paramref name="hide"/>: it is to be left out.</summary>
+    internal SettingField Dressed(SettingsOwner owner, SettingField f, out bool hide)
+    {
+        hide = false;
+        if (f.Needs is not { } needs) return f;
+        MapFields(owner);
+        _valuesOf = (owner.Id, needs.File.Id);
+        if (needs.File.UnmetCondition(needs.Path, _valueOf ??= ShownValue) is not { } unmet) return f;
+        hide = unmet.Hide;
+        if (f.Locked is not null) return f;
+        var by = _fieldMap.ByPath!.GetValueOrDefault((needs.File.Id, unmet.Needs.Path));
+        if (_unused.TryGetValue(f.Key, out var had) && ReferenceEquals(had.Of, f) && ReferenceEquals(had.By, by) && ReferenceEquals(had.Needs, unmet.Needs))
+            return had.Field;
+        var dressed = f with { Locked = SettingsText.Needs(by, unmet.Needs), Unused = true };
+        _unused[f.Key] = (f, by, unmet.Needs, dressed);
+        return dressed;
+    }
+
+    private object? ShownValue(string path) =>
+        _fieldMap.ByPath!.TryGetValue((_valuesOf.File, path), out var f) ? _editor.Shown(_valuesOf.Owner, f)
+            : Config.All.FirstOrDefault(x => x.Id == _valuesOf.File)?.Get(path);
+
+    // The fields to draw of those the term leaves: greyed out, or left out (never while a term is set: the search finds them).
+    // The same list as the frame before while nothing changed.
+    private IReadOnlyList<SettingField> Visible(SettingsOwner owner, IReadOnlyList<SettingField> shown, string term)
+    {
+        MapFields(owner);
+        if (_fieldMap.ByPath is null) return shown;
+        _drawn.Clear();
+        foreach (var f in shown)
+        {
+            var d = Dressed(owner, f, out var hide);
+            if (!hide || term.Length > 0) _drawn.Add(d);
+        }
+        var same = _visible.Count == _drawn.Count;
+        for (var i = 0; same && i < _drawn.Count; i++) same = ReferenceEquals(_visible[i], _drawn[i]);
+        return same ? _visible : _visible = _drawn.ToArray();
+    }
+
+    // ---- sections ----
+
+    private FieldGroup[] Groups(SettingsOwner owner, IReadOnlyList<SettingField> shown)
+    {
+        if (ReferenceEquals(_groups.Of, shown)) return _groups.Groups;
+        MapFields(owner);
+        var groups = new List<FieldGroup>();
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        for (var start = 0; start < shown.Count;)
+        {
+            var first = shown[start];
+            var end = start + 1;
+            while (end < shown.Count && (shown[end].Section is null || shown[end].Section == first.Section)) end++;
+            var id = first.SectionId ?? first.Section ?? "";
+            for (var n = 2; !ids.Add(id); n++) id = (first.SectionId ?? first.Section ?? "") + "#" + n.ToString(CultureInfo.InvariantCulture);
+            var closes = first.Section is not null && _fieldMap.Captions > 1 && (EverySectionCloses || first.SectionStartsClosed);
+            groups.Add(new FieldGroup(first.Section, id, start, end, closes, first.SectionStartsClosed));
+            start = end;
+        }
+        _groups = (shown, groups.ToArray());
+        return _groups.Groups;
+    }
+
+    private bool IsOpen(string ownerId, FieldGroup g, bool searching) =>
+        searching || !g.Closes || (_sections.TryGetValue((ownerId, g.Id), out var open) ? open : !g.StartsClosed);
+
+    private static FieldGroup? GroupOf(FieldGroup[] groups, IReadOnlyList<SettingField> shown, string key)
+    {
+        foreach (var g in groups)
+            for (var i = g.Start; i < g.End; i++)
+                if (shown[i].Key == key) return g;
+        return null;
+    }
+
+    // a jump to a setting (a focus target, the match the player went to, the setting a form is opened on) opens its section
+    private void OpenSectionOf(string ownerId, FieldGroup[] groups, IReadOnlyList<SettingField> shown, string? key)
+    {
+        if (key is not null && GroupOf(groups, shown, key) is { } g && !IsOpen(ownerId, g, false)) _sections[(ownerId, g.Id)] = true;
+    }
+
+    // what the menu remembers as focused for the setting explained: its row, or its section's caption while that is closed
+    private string FocusKeyOf(SettingsOwner owner, IReadOnlyList<SettingField> shown, string key, bool searching) =>
+        !searching && GroupOf(Groups(owner, shown), shown, key) is { } g && !IsOpen(owner.Id, g, false) ? g.FocusKey : FieldKey(key);
+
+    // what a closed section says of the settings in it: a refused value and a change that waits for a restart always, else that
+    // one is off its default
+    internal static string? SectionMark(IReadOnlyList<SettingField> shown, int start, int end)
+    {
+        bool error = false, restart = false, modified = false;
+        for (var i = start; i < end; i++)
+        {
+            var f = shown[i];
+            error |= f.Error is not null;
+            restart |= f.RestartPending;
+            modified |= (f.Editable || f.Unused) && !f.IsDefault;
+        }
+        if (error)
+            return restart ? KilnText.T("settingspage.marker.error") + " · " + KilnText.T("settingspage.marker.restart") : KilnText.T("settingspage.marker.error");
+        return restart ? KilnText.T("settingspage.marker.restart") : modified ? KilnText.T("settingspage.marker.modified") : null;
+    }
+
+    // half a caption's row, in units: it ends where the first row under it starts
+    private const float CaptionReach = CaptionToField;
+
+    // A section's caption that opens and closes it: a row of its own for the pointer, the keys and the controller, the arrow in
+    // the margin before the words, so they stand where a caption without one has them. Answers whether it has the focus.
+    private bool CaptionDraw(UiDraw ui, ShellPageContext ctx, UiTokens t, SettingsOwner owner, IReadOnlyList<SettingField> shown, FieldGroup g, bool open,
+        float x0, float x1, float pad, float cy, bool focus)
+    {
+        var s = ctx.Scale;
+        var reach = CaptionReach * s * Grow(t);
+        if (focus) ui.FocusKeyboardHere();
+        SettingsDraw.MoveTo(ui, x0 - pad, cy - reach);
+        var pressed = ui.Selectable(g.Widget, false, x1 - x0 + 2 * pad, 2 * reach);
+        var it = ui.LastItem;
+        SettingsDraw.Arrow(ui, x0 - pad / 2, cy, 8 * s, open, t[it.Hovered || it.Focused ? UiToken.Ink : UiToken.CaptionGold]);
+        var mark = open ? null : SectionMark(shown, g.Start, g.End);
+        var room = x1 - x0 - (mark is null ? 0 : ui.MeasureStyledText(mark, GameTextStyle.UiSecondary).Width + 40 * s);
+        SettingsDraw.Divider(ui, x0, cy, SettingsDraw.Fit(ui, g.Caption!, GameTextStyle.UiCaption, room), s, mark);
+        if (it.Focused) ctx.Focused(g.FocusKey);
+        if (!pressed) return it.Focused;
+        _editor.Flush(_target, ctx.NowMs);  // a value being typed in it applies, as when its box loses the focus
+        _sections[(owner.Id, g.Id)] = !open;
+        ctx.Focused(g.FocusKey);
+        UiGameLook.PlaySound(open ? UiSound.Close : UiSound.Open);
+        return true;
+    }
+}

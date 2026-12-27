@@ -887,7 +887,8 @@
     "form_none": "Żadne ustawienie tutaj nie pasuje do „{term}”. Wyczyść wyszukiwanie, aby zobaczyć wszystkie.",
     "marker": {
       "restart": "Wymaga restartu",
-      "modified": "Zmienione"
+      "modified": "Zmienione",
+      "error": "Nieprawidłowa wartość"
     },
     "empty": {
       "title": "Brak pasujących ustawień",
@@ -899,6 +900,11 @@
     "general": "Ogólne",
     "now": "Teraz",
     "applies_next": "Zadziała przy następnym uruchomieniu",
+    "needs": {
+      "line": "Używane tylko wtedy, gdy {setting} ma wartość {value}",
+      "or": "{first} lub {last}",
+      "more": "{first}, {last}"
+    },
     "actions": "Akcje: {mod}",
     "actions_failed": "Coś tu poszło nie tak. Szczegóły są w logu moda.",
     "form_failed": "Nie udało się pokazać tych ustawień: coś poszło nie tak w Kiln podczas ich rysowania (szczegóły w kiln.log). Wróć i otwórz je ponownie, aby spróbować jeszcze raz; ustawienia wszystkich innych modów działają jak wcześniej.",

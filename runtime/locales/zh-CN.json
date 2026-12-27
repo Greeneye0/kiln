@@ -2368,7 +2368,8 @@
     "form_none": "这里没有与“{term}”匹配的设置。清除搜索即可查看全部。",
     "marker": {
       "restart": "需重启",
-      "modified": "已修改"
+      "modified": "已修改",
+      "error": "无效的值"
     },
     "empty": {
       "title": "没有匹配的设置",
@@ -2380,6 +2381,11 @@
     "general": "常规",
     "now": "当前",
     "applies_next": "下次启动游戏时生效",
+    "needs": {
+      "line": "仅在{setting}为{value}时使用",
+      "or": "{first}或{last}",
+      "more": "{first}、{last}"
+    },
     "actions": "{mod} 的操作",
     "actions_failed": "这里出了问题。原因见此模组的日志。",
     "form_failed": "无法显示这些设置：Kiln 绘制时出错（原因见 kiln.log）。返回后重新打开即可再试一次；其他模组的设置照常可用。",

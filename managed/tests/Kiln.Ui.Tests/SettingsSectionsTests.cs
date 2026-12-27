@@ -1,0 +1,280 @@
+// SPDX-License-Identifier: MIT
+// The Settings page's form with [ShowWhen] and [Collapsed] (PageSettingsSections.cs): what is greyed out or left out, what a
+// closed section draws, says and remembers, and where the focus goes. On the fake widget table of SettingsPageTests.cs.
+using Kiln.FakeUi;
+using Xunit;
+
+#pragma warning disable KILNX033 // the redesign's experimental surface
+
+namespace Kiln.SettingsPageTests;
+
+public enum LampMotion { Still, Fountain, Cascade }
+
+public sealed class LampSection
+{
+    public LampMotion Motion { get; set; }
+    [ShowWhen(nameof(Motion), LampMotion.Fountain, LampMotion.Cascade)] public bool High { get; set; }
+    [ShowWhen(nameof(High))] public bool Higher { get; set; }
+    public bool OwnLook { get; set; }
+    [ShowWhen(nameof(OwnLook), Hide = true)] public bool Glow { get; set; }
+}
+
+public sealed class LampConfig
+{
+    public LampSection First { get; set; } = new();
+    [Collapsed] public LampSection Second { get; set; } = new();
+}
+
+public sealed class OneLampConfig
+{
+    [Collapsed] public LampSection Only { get; set; } = new();
+}
+
+public sealed unsafe partial class SettingsRestoreAndHistoryTests
+{
+    private const string LampMod = "lamp-mod";
+    private readonly List<string> _selectables = [];
+    private string? _press;
+
+    private (PageSettings Page, ShellPageContext Ctx, ConfigFile Config, FakeOwnerSource Source, ModContext Mod) OpenLamps<T>() where T : class, new()
+    {
+        Config.Reset();
+        KilnText.ResetForTests();
+        var mod = HostAccess.CreateContext(new ModInfo(LampMod, "Lamps", "1.0.0", _root), 0, _root);
+        var before = HostAccess.Current;
+        HostAccess.Current = mod;
+        ConfigFile config;
+        try { config = Config.Register<T>(); }
+        finally { HostAccess.Current = before; }
+        var source = new FakeOwnerSource(LampMod, "Lamps", () => ConfigFields.Of([config]));
+        var nav = new ShellNav();
+        nav.Open(ShellSection.Settings);
+        var ctx = new ShellPageContext(nav) { Content = new PageRect(356, 154, 1492, 804) };
+        var page = new PageSettings { SourceOf = id => id == LampMod ? source : null };
+        FakeUiTable.OnSelectable = label =>
+        {
+            if (_inBodyChild) _selectables.Add(label);
+            if (_focusNextPending && _inBodyChild)
+            {
+                _focusNextPending = false;
+                _lastFocusedWidgetId = label;
+            }
+            if (label != _press) return false;
+            _press = null;
+            return true;
+        };
+        Assert.True(page.Open("owner:" + LampMod, ctx));
+        return (page, ctx, config, source, mod);
+    }
+
+    private void LampFrame(PageSettings page, ShellPageContext ctx)
+    {
+        _selectables.Clear();
+        DrawFrame(page, ctx, ctx.NowMs + 300);
+        Assert.Null(page.Failed);
+    }
+
+    private static void CloseLamps(ModContext mod)
+    {
+        mod.Retire();
+        Config.Reset();
+    }
+
+    private static string Row(string path) => "##" + LampMod + "/" + path;
+    private static string Head(string section) => "##section:" + LampMod + "/" + section;
+    private bool Greyed(string path) => _selectables.Contains(Row(path));
+    private static bool Changeable(string path) => DrawnFieldIds.Contains(Row(path));
+
+    [Fact]
+    public void A_setting_that_is_not_used_is_greyed_out_with_its_line_and_follows_the_value_shown()
+    {
+        var (page, ctx, config, source, mod) = OpenLamps<LampConfig>();
+        LampFrame(page, ctx);
+        Assert.True(Greyed("first.high"));      // drawn as a locked row: it can have the focus, never change
+        Assert.False(Changeable("first.high"));
+        Assert.True(Greyed("first.higher"));    // what it needs is not used itself
+        Assert.False(Greyed("first.glow") || Changeable("first.glow"));  // Hide
+        var owner = source.Owner();
+        var high = page.Dressed(owner, owner.Fields.Single(f => f.Key == LampMod + "/first.high"), out _);
+        Assert.Equal(("Only used while Motion is Fountain or Cascade", true), (high.Locked, high.Unused));
+        Assert.True(Changeable("first.ownLook"));
+        // Reset still takes it and its Modified mark is its own
+        Assert.All(source.Owner().Fields, f => Assert.True(f.Editable));
+
+        // the value held by a gesture counts before it is saved
+        var look = source.Owner().Fields.Single(f => f.Key == LampMod + "/first.ownLook");
+        page.Editor.Change(new SettingsOwners.Target(), LampMod, look, true, true, ctx.NowMs);
+        LampFrame(page, ctx);
+        Assert.True(Changeable("first.glow"));
+        page.Editor.Cancel(new SettingsOwners.Target(), LampMod, look.Key);
+        LampFrame(page, ctx);
+        Assert.False(Changeable("first.glow"));
+
+        // a saved one, from anywhere
+        config.Set("first.motion", "Cascade");
+        LampFrame(page, ctx);
+        Assert.True(Changeable("first.high"));
+        Assert.True(Greyed("first.higher"));
+        config.Set("first.high", true);
+        LampFrame(page, ctx);
+        Assert.True(Changeable("first.higher"));
+        CloseLamps(mod);
+    }
+
+    [Fact]
+    public void The_line_names_what_is_missing_first_in_the_forms_words()
+    {
+        var by = new SettingField { Key = "a/m", Label = "Bewegung", Kind = SettingControl.Choice, Choices = [new("Still", "Ruhe"), new("Fountain", "Quelle"), new("Cascade", "Fall")] };
+        Assert.Equal("Only used while Bewegung is Quelle or Fall", SettingsText.Needs(by, new ConfigCondition("m", [LampMotion.Fountain, LampMotion.Cascade], false)));
+        Assert.Equal("Only used while Bewegung is Ruhe, Quelle or Fall",
+            SettingsText.Needs(by, new ConfigCondition("m", [LampMotion.Still, LampMotion.Fountain, LampMotion.Cascade], false)));
+        Assert.Equal("Only used while Glow is On", SettingsText.Needs(null, new ConfigCondition("a.glow", [true], false)));
+        var slider = new SettingField { Key = "a/s", Label = "Size", Kind = SettingControl.Slider, Digits = 1, Unit = " m" };
+        Assert.Equal("Only used while Size is 0.5 m", SettingsText.Needs(slider, new ConfigCondition("s", [0.5f], false)));
+    }
+
+    [Fact]
+    public void A_search_finds_a_setting_that_is_left_out_and_shows_it_greyed_out()
+    {
+        var (page, ctx, _, _, mod) = OpenLamps<LampConfig>();
+        LampFrame(page, ctx);
+        page.FormTerm = "glow";
+        LampFrame(page, ctx);
+        Assert.True(Greyed("first.glow"));
+        Assert.True(Greyed("second.glow"));  // in a closed section too
+        Assert.DoesNotContain(_selectables, l => l.StartsWith("##section:", StringComparison.Ordinal));
+        page.FormTerm = "";
+        LampFrame(page, ctx);
+        Assert.False(Greyed("first.glow") || Greyed("second.glow"));
+        Assert.False(Changeable("second.motion") || Changeable("second.ownLook"));  // closed as before
+        CloseLamps(mod);
+    }
+
+    [Fact]
+    public void A_section_opens_and_closes_by_its_caption_and_stays_so_until_the_session_ends()
+    {
+        var (page, ctx, _, _, mod) = OpenLamps<LampConfig>();
+        LampFrame(page, ctx);
+        Assert.Contains(Head("first"), _selectables);
+        Assert.Contains(Head("second"), _selectables);
+        Assert.True(Changeable("first.ownLook"));
+        Assert.False(Changeable("second.ownLook"));
+
+        _press = Head("second");
+        LampFrame(page, ctx);
+        LampFrame(page, ctx);
+        Assert.True(Changeable("second.ownLook"));
+        Assert.Equal("section:" + LampMod + "/second", ctx.Nav.Remembered(ShellSection.Settings, "owner:" + LampMod));
+
+        _press = Head("first");
+        LampFrame(page, ctx);
+        LampFrame(page, ctx);
+        Assert.False(Changeable("first.ownLook"));
+
+        // the form left and opened again
+        ctx.PopToRoot();
+        LampFrame(page, ctx);
+        Assert.True(page.Open("owner:" + LampMod, ctx));
+        LampFrame(page, ctx);
+        LampFrame(page, ctx);
+        Assert.False(Changeable("first.ownLook"));
+        Assert.True(Changeable("second.ownLook"));
+
+        page.ResetSession();
+        LampFrame(page, ctx);
+        LampFrame(page, ctx);
+        Assert.True(Changeable("first.ownLook"));
+        Assert.False(Changeable("second.ownLook"));
+        CloseLamps(mod);
+    }
+
+    [Fact]
+    public void A_form_with_one_section_has_no_caption_to_press_and_shows_it_open()
+    {
+        var (page, ctx, _, _, mod) = OpenLamps<OneLampConfig>();
+        LampFrame(page, ctx);
+        Assert.DoesNotContain(_selectables, l => l.StartsWith("##section:", StringComparison.Ordinal));
+        Assert.True(Changeable("only.ownLook"));
+        CloseLamps(mod);
+    }
+
+    [Fact]
+    public void A_jump_to_a_setting_opens_its_section_and_a_caption_can_have_the_focus()
+    {
+        var (page, ctx, _, _, mod) = OpenLamps<LampConfig>();
+        LampFrame(page, ctx);
+        _press = Head("first");
+        LampFrame(page, ctx);
+
+        // both closed: the page's first control is the first caption
+        ctx.Nav.Focused("section:" + LampMod + "/gone");
+        ctx.Nav.Close();
+        LampFrame(page, ctx);
+        page.Hidden();
+        ctx.Nav.Open(ShellSection.Settings);
+        _lastFocusedWidgetId = null;
+        LampFrame(page, ctx);
+        LampFrame(page, ctx);
+        Assert.Equal(Head("first"), _lastFocusedWidgetId);
+
+        // the menu opened again on a setting in the closed one
+        ctx.Nav.Focused("field:" + LampMod + "/second.ownLook");
+        ctx.Nav.Close();
+        LampFrame(page, ctx);
+        page.Hidden();
+        ctx.Nav.Open(ShellSection.Settings);
+        LampFrame(page, ctx);
+        LampFrame(page, ctx);
+        Assert.True(Changeable("second.ownLook"));
+        Assert.False(Changeable("first.ownLook"));
+        CloseLamps(mod);
+    }
+
+    [Fact]
+    public void The_inspector_keeps_explaining_a_setting_whose_section_closed_and_the_search_box_remembers_the_caption()
+    {
+        var (page, ctx, _, _, mod) = OpenLamps<LampConfig>();
+        LampFrame(page, ctx);
+        Assert.Equal(LampMod + "/first.motion", page.Inspected);
+        _press = Head("first");
+        LampFrame(page, ctx);
+        LampFrame(page, ctx);
+        Assert.Equal(LampMod + "/first.motion", page.Inspected);
+        _searchFocused = true;
+        LampFrame(page, ctx);
+        Assert.Equal("section:" + LampMod + "/first", ctx.Nav.Remembered(ShellSection.Settings, "owner:" + LampMod));
+        CloseLamps(mod);
+    }
+
+    [Fact]
+    public void A_closed_section_says_what_is_off_its_default_refused_or_waiting_for_a_restart()
+    {
+        var plain = new SettingField { Key = "a", Label = "A", Kind = SettingControl.Toggle, Value = false, Default = false };
+        var changed = plain with { Value = true };
+        var restart = changed with { RequiresRestart = true, Active = false };
+        var error = plain with { Error = "no" };
+        Assert.Null(PageSettings.SectionMark([plain, plain], 0, 2));
+        Assert.Equal("Modified", PageSettings.SectionMark([plain, changed], 0, 2));
+        Assert.Null(PageSettings.SectionMark([plain, changed], 0, 1));  // its own fields only
+        Assert.Equal("Modified", PageSettings.SectionMark([changed with { Locked = "needs", Unused = true }], 0, 1));
+        Assert.Null(PageSettings.SectionMark([changed with { Locked = "Set by the server" }], 0, 1));
+        Assert.Equal("Needs restart", PageSettings.SectionMark([changed, restart], 0, 2));
+        Assert.Equal("Invalid value", PageSettings.SectionMark([changed, error], 0, 2));
+        Assert.Equal("Invalid value · Needs restart", PageSettings.SectionMark([restart, error], 0, 2));
+    }
+
+    [Fact]
+    public void Only_the_marked_sections_close_with_the_switch_off()
+    {
+        PageSettings.EverySectionCloses = false;
+        try
+        {
+            var (page, ctx, _, _, mod) = OpenLamps<LampConfig>();
+            LampFrame(page, ctx);
+            Assert.DoesNotContain(Head("first"), _selectables);
+            Assert.Contains(Head("second"), _selectables);
+            CloseLamps(mod);
+        }
+        finally { PageSettings.EverySectionCloses = true; }
+    }
+}

@@ -2399,7 +2399,8 @@
     "form_none": "Ninguna opción de aquí coincide con «{term}». Borra la búsqueda para verlas todas.",
     "marker": {
       "restart": "Por reiniciar",
-      "modified": "Modificado"
+      "modified": "Modificado",
+      "error": "Valor no válido"
     },
     "empty": {
       "title": "No hay opciones que coincidan",
@@ -2411,6 +2412,11 @@
     "general": "General",
     "now": "Ahora",
     "applies_next": "Se aplica en el próximo inicio",
+    "needs": {
+      "line": "Solo se usa mientras {setting} esté en {value}",
+      "or": "{first} o {last}",
+      "more": "{first}, {last}"
+    },
     "actions": "Acciones de {mod}",
     "actions_failed": "Algo salió mal aquí. El registro del mod dice qué fue.",
     "form_failed": "No se pudo mostrar esta configuración: algo salió mal en Kiln al dibujarla (kiln.log dice qué fue). Vuelve atrás y ábrela otra vez para reintentarlo; la configuración de los demás mods funciona igual que antes.",

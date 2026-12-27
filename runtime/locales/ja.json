@@ -2368,7 +2368,8 @@
     "form_none": "「{term}」に一致する設定はここにはありません。検索をクリアするとすべて表示されます。",
     "marker": {
       "restart": "要再起動",
-      "modified": "変更済み"
+      "modified": "変更済み",
+      "error": "無効な値"
     },
     "empty": {
       "title": "一致する設定がありません",
@@ -2380,6 +2381,11 @@
     "general": "全般",
     "now": "現在",
     "applies_next": "次回の起動時に反映",
+    "needs": {
+      "line": "{setting}が{value}のときだけ使われます",
+      "or": "{first}または{last}",
+      "more": "{first}、{last}"
+    },
     "actions": "{mod} の操作",
     "actions_failed": "問題が発生しました。詳細はモッドのログにあります。",
     "form_failed": "この設定は表示できませんでした。描画中に Kiln で問題が発生しました（詳細は kiln.log）。戻ってもう一度開くと再試行します。他のモッドの設定は通常どおり使えます。",

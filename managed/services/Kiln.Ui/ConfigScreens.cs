@@ -482,7 +482,7 @@ internal static class ConfigScreens
         ? "\"" + s + "\""
         : System.Text.Json.JsonSerializer.Serialize(s, ConfigSchema.JsonText);
 
-    private static string FormatDuration(TimeSpan t)
+    internal static string FormatDuration(TimeSpan t)
     {
         if (t == TimeSpan.Zero) return "0s";
         var parts = new List<string>();

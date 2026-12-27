@@ -863,7 +863,8 @@
     "form_none": "Nessuna impostazione qui corrisponde a «{term}». Cancella la ricerca per vederle tutte.",
     "marker": {
       "restart": "Richiede riavvio",
-      "modified": "Modificato"
+      "modified": "Modificato",
+      "error": "Valore non valido"
     },
     "empty": {
       "title": "Nessuna impostazione corrispondente",
@@ -875,6 +876,11 @@
     "general": "Generali",
     "now": "Ora",
     "applies_next": "Vale dal prossimo avvio",
+    "needs": {
+      "line": "Si usa solo quando {setting} è su {value}",
+      "or": "{first} o {last}",
+      "more": "{first}, {last}"
+    },
     "actions": "Azioni di {mod}",
     "actions_failed": "Qui qualcosa è andato storto. Il log della mod dice cosa.",
     "form_failed": "Non è stato possibile mostrare queste impostazioni: qualcosa è andato storto in Kiln mentre le disegnava (kiln.log dice cosa). Torna indietro e riaprile per riprovare; le impostazioni di tutte le altre mod funzionano come prima.",

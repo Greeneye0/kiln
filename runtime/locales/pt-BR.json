@@ -2399,7 +2399,8 @@
     "form_none": "Nenhuma configuração aqui corresponde a “{term}”. Limpe a busca para ver todas.",
     "marker": {
       "restart": "Requer reinício",
-      "modified": "Alterada"
+      "modified": "Alterada",
+      "error": "Valor inválido"
     },
     "empty": {
       "title": "Nenhuma configuração corresponde",
@@ -2411,6 +2412,11 @@
     "general": "Geral",
     "now": "Agora",
     "applies_next": "Vale no próximo início",
+    "needs": {
+      "line": "Só é usado enquanto {setting} estiver em {value}",
+      "or": "{first} ou {last}",
+      "more": "{first}, {last}"
+    },
     "actions": "Ações de {mod}",
     "actions_failed": "Algo deu errado aqui. O log do mod explica o que foi.",
     "form_failed": "Não foi possível mostrar estas configurações: algo deu errado no Kiln ao desenhá-las (o kiln.log explica o que foi). Volte e abra-as de novo para tentar outra vez; as configurações dos outros mods funcionam como antes.",
