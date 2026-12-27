@@ -862,6 +862,20 @@ mod last_server_tests {
         assert!(v.get("hosted").is_none(), "an older file stays without the field when written back");
     }
 
+    #[test]
+    fn switched_off_mods_are_read_and_absent_in_an_older_file() {
+        let g = game("switched-off");
+        let path = g.0.join("kiln/state/last-server.json");
+        let mut v = serde_json::to_value(welcome(Some(false))).unwrap();
+        assert!(v.get("switchedOff").is_none(), "an older file stays without the field when written back");
+        v["outcome"] = serde_json::json!("rejected");
+        v["missing"] = serde_json::json!([]);
+        v["switchedOff"] = serde_json::json!(["npcsample"]);
+        std::fs::write(&path, v.to_string()).unwrap();
+        let last = read_last_server(&g.0).unwrap().unwrap();
+        assert_eq!((last.switched_off, last.missing.len()), (vec!["npcsample".to_string()], 0));
+    }
+
     // Kiln.Network says hosted: false after checking that no world ran in the game: a dedicated server with the game's
     // own id (a hand-set serverId copied over, or a server started from the same folder) is someone else's server, and
     // its modpack is still offered. Only a file without the field falls back to the id.
