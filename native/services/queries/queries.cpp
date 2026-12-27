@@ -323,8 +323,12 @@ KilnResult entities_listed(KilnOwner owner, const KilnStr* component, const Kiln
     out->size = size;
     out->reason = KilnStr{"", 0};
     if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
-    // a program slice may run on the tick thread: other programs write the positions read below
-    if (kq::in_program()) return out->reason = KQ_STR(kq::kInsideProgram), KILN_ERR_WRONG_THREAD;
+    // Keep the original tick-thread entity queries available to existing programs.
+    if (kq::in_program()) {
+        static std::atomic<bool> warned{false};
+        if (!warned.exchange(true, std::memory_order_relaxed))
+            logf(KILN_LOG_WARN, "queries: entity positions may change during a world program. Query between world steps when possible.");
+    }
     if (req->shape != KILN_QUERY_SHAPE_SPHERE && req->shape != KILN_QUERY_SHAPE_BOX) return KILN_ERR_INVALID_ARGUMENT;
     kq::Shape shape;
     shape.box = req->shape == KILN_QUERY_SHAPE_BOX;
@@ -345,7 +349,7 @@ KilnResult entities_listed(KilnOwner owner, const KilnStr* component, const Kiln
         out->reason = KQ_STR("WorldNotReady");
         return KILN_OK;
     }
-    // every entity with that component, then each one's position in the same callback: nothing moves in between
+    // Every entity with that component, then each one's position in the same callback.
     uint32_t count = 0;
     if (g_ids.size() < 4096) g_ids.resize(4096);
     for (int attempt = 0; attempt < 4; ++attempt) {
