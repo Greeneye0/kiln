@@ -4966,9 +4966,9 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
   settingsRemoved: () => [...settingsRemoved],
   worldResets: () => [...worldResets],
   configsCleared: () => [...configsCleared],
-  /** One more config file in a target's folder (tests: a long Configs list); `mod`: the mod its snapshot names. */
-  addConfig: (target: ConfigTarget, file: string, mod: string | null) => {
-    configFolder(target).set(file, { text: "{}", values: {}, schema: null, mod, kind: file.startsWith("emf/") ? "emf" : "kiln", modified: "2026-11-04T09:00:00Z" });
+  /** One more config file in a target's folder (tests: a long Configs list, a form of their own); `mod`: the mod its snapshot names. */
+  addConfig: (target: ConfigTarget, file: string, mod: string | null, schema: SchemaSnapshot | null = null, values: Json = {}) => {
+    configFolder(target).set(file, { text: JSON.stringify(values, null, 2), values, schema, mod, kind: file.startsWith("emf/") ? "emf" : "kiln", modified: "2026-11-04T09:00:00Z" });
   },
   /** One Kiln config's schema snapshot in a target's folder (tests: "Locked for players", "Use my settings"); `values` null:
    *  the snapshot alone, as a client config sits on a dedicated server (it reads as its defaults). */

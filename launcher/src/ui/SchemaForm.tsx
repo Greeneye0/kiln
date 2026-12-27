@@ -241,7 +241,7 @@ interface RowProps {
   name?: string;
   optionLabels?: Record<string, string>;
   clamp?: boolean;
-  /** Why the setting is not used now (its line; the control and Reset are off); undefined: it is used. */
+  /** Why the setting is not used now (its line; the control is off, Reset still works); undefined: it is used. */
   needs?: string;
 }
 
@@ -286,7 +286,7 @@ function EntryRow({ entry: e, value, onChange, onReset, error, pending, disabled
         {changed && (
           <span className="k-sform-default">
             {rich("ui.schemaForm.default", { value: <span className="k-mono">{fmt(e.default)}</span> })}
-            {onReset && <> · <button type="button" className="k-link" aria-label={t("ui.schemaForm.resetLabel", { name })} onClick={() => onReset(e.path)} disabled={disabled}>{t("common.reset")}</button></>}
+            {onReset && <> · <button type="button" className="k-link" aria-label={t("ui.schemaForm.resetLabel", { name })} onClick={() => onReset(e.path)} disabled={off}>{t("common.reset")}</button></>}
           </span>
         )}
       </div>
