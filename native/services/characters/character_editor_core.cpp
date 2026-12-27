@@ -93,7 +93,7 @@ std::string format_slider_value(float v, float step) {
     return std::string(buf);
 }
 
-Core::Core() = default;
+Core::Core(Now now) : now_(now) {}
 
 void Core::erase_owner_locked(KilnOwner owner, std::vector<uint64_t>* released_pool_keys) {
     tabs_.erase(std::remove_if(tabs_.begin(), tabs_.end(), [owner](const TabDef& t) { return t.owner == owner; }), tabs_.end());
@@ -638,6 +638,7 @@ KilnResult Core::request_open(KilnOwner owner, uint64_t* out_id, uint32_t sessio
     open_.id = id;
     open_.owner = owner;
     open_.session = session;
+    open_.started = now_();
     if (session) open_waiting_.store(true, std::memory_order_relaxed);
     else end_open_locked(KILN_CHAR_EDITOR_OPEN_NOT_IN_WORLD);
     return KILN_OK;
@@ -705,6 +706,7 @@ uint64_t Core::open_step(const OpenView& v, uint32_t session) {
     }
     open_.asked = true;
     open_.frames = 0;
+    open_.started = now_();
     open_.obstacle = KILN_CHAR_EDITOR_OPEN_NOT_SEEN;
     return open_.id;
 }
@@ -783,7 +785,9 @@ void Core::on_customization_page(uint32_t mode, const uint8_t draft_b[44], std::
 
 void Core::on_ui_frame_tick(uint64_t ui_frame) {
     std::lock_guard lk(mu_);
-    if (open_.id && ++open_.frames > KILN_CHAR_EDITOR_OPEN_FRAMES) end_open_locked(open_.obstacle);
+    // The first tick can be the very frame of the request or call. Allow 30 more and at least one second per wait.
+    if (open_.id && ++open_.frames > KILN_CHAR_EDITOR_OPEN_FRAMES &&
+        now_() - open_.started >= std::chrono::seconds(1)) end_open_locked(open_.obstacle);
     if (mode_ == KILN_CHAR_EDITOR_MODE_BARBER && ui_frame >= last_frame_seen_ + kBarberGoneFrames) {
         KilnCharEditorEvent ev{};
         ev.size = sizeof(ev);

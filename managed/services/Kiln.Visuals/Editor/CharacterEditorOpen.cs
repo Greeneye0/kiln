@@ -18,17 +18,17 @@ public enum CharacterEditorOpenRefusal
     /// <summary>The player is in no game world (the main menu, loading), or it ended before the screen showed.</summary>
     NotInWorld = 1,
 
-    /// <summary>The player has hidden the game's HUD, and it stayed hidden while Kiln waited (30 frames).</summary>
+    /// <summary>The HUD stayed hidden for at least 30 UI frames and one second.</summary>
     HudHidden = 2,
 
-    /// <summary>Another of the game's screens was up and stayed up while Kiln waited (30 frames): the inventory, the map, a
-    /// dialogue, the chat, or the barber screen itself.</summary>
+    /// <summary>Another screen stayed open for at least 30 UI frames and one second. This includes the inventory, map,
+    /// dialogue, chat and the barber screen itself.</summary>
     AnotherScreen = 3,
 
-    /// <summary>The game was asked, but did not draw the screen within 30 frames.</summary>
+    /// <summary>The game could not queue the command or the page did not appear after at least 30 UI frames and one second.</summary>
     NotSeen = 4,
 
-    /// <summary>Another request to open the screen is still waiting on that player's game.</summary>
+    /// <summary>Another request is waiting or the event queue has no room for another answer.</summary>
     Busy = 5,
 
     /// <summary>Kiln cannot open the screen on that player's game: a game build Kiln has not checked, or a hook that was refused

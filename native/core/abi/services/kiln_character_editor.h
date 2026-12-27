@@ -25,7 +25,7 @@ extern "C" {
 
 #define KILN_CHAR_EDITOR_SETUP_BYTES 44u
 #define KILN_CHAR_EDITOR_NAME_CAP 128u
-#define KILN_CHAR_EDITOR_OPEN_FRAMES 30u /* UI frames open() waits: for the plain HUD, then for the screen */
+#define KILN_CHAR_EDITOR_OPEN_FRAMES 30u /* minimum UI frames before either wait times out */
 #define KILN_CHAR_EDITOR_MAX_MOD_TABS 6u /* free inline slots 10..15 in CustomizationPage's 16-slot stack array */
 
 /* Active screen mode */
@@ -246,7 +246,8 @@ typedef struct KilnCharacterEditorApi {
     KilnResult(KILN_CALL* release_image)(KilnOwner owner, uint64_t key);
     KilnResult(KILN_CALL* poll_events)(KilnCharEditorEvent* out, uint32_t cap, uint32_t* count);
     /* v2 (1.0). open: asks the game for its barber screen (HudScreenType CharacterCustomization) with the call the
-     * barber's dialogue makes, in the next UI frame that shows the plain HUD (KILN_CHAR_EDITOR_OPEN_FRAMES at most). KILN_OK:
+     * barber's dialogue makes, in the next UI frame that shows the plain HUD. Kiln waits for the plain HUD, then for
+     * the barber page. Each wait times out only after at least 30 UI frames and one second. KILN_OK:
      * *out_id is the request; its one OPEN_RESULT event says how it ended, after the OPENED event when it opened.
      * KILN_ERR_UNAVAILABLE: AVAIL_OPEN is off. KILN_ERR_REVOKED: the owner is unloading.
      * KILN_ERR_BUFFER_TOO_SMALL: the event queue cannot hold another result. No request was accepted.

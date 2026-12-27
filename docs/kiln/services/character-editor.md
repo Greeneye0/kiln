@@ -62,14 +62,14 @@ void OnEditorFinished(CharacterEditorFinishedEvent e)
 ## Opening the barber screen
 
 Since 1.0. A server's mod opens the game's barber screen on a player's game with `CharacterEditor.Open(player)`. This example
-gives every mirror around a player a prompt that does it (`<KilnServices>Visuals;Gameplay;Spawn;Chat</KilnServices>`):
+gives nearby castle mirrors a prompt that does it (`<KilnServices>Visuals;Gameplay;Spawn;Chat</KilnServices>`):
 
 ```csharp
 [Command("mirrors", Description = "makes the mirrors around you work as a barber")]
 void Mirrors(CommandContext c)
 {
     if (!Capabilities.Is("spawn.entities") || !World.TryGetPosition(c.Source.Player, out var here)) return;
-    foreach (var mirror in Spawn.FindByName("Mirror", here, radius: 30))
+    foreach (var mirror in Spawn.FindByName("Furniture_Castle_Mirror", here, radius: 30))
         Offers.TryAdd(mirror, "Change your looks", 0, a => _ = OpenFor(a.Player), out _);
 }
 
@@ -80,7 +80,7 @@ async Task OpenFor(EntityId player)
 }
 ```
 
-`Spawn.Templates` lists the names. Offers end with the world: add them again in the next one ([offers](../modding/offers.md)).
+`Spawn.Templates` lists the names. This matches large, small and broken castle mirrors. Add [offers](../modding/offers.md) again in each world.
 
 A client's mod opens it for the player at that game, for example from a key or a button of its own:
 
@@ -90,9 +90,9 @@ if (!mine.Opened) Log.Info(mine.Reason ?? "");
 ```
 
 **It is the game's own screen.** Kiln makes the call the barber's dialogue makes. Styles, unlocks, mod hairstyles with
-`Unlock`, controller buttons and every way out are those at the barber. Back leads to the game; closing without Apply changes
-nothing and sends nothing. The screen draws the character with its own light and camera, so the place around the player
-doesn't matter. The server checks a choice as it always does, and never asked for a barber near.
+`Unlock`, controller buttons and every way out are those at the barber. Back leads to the game. Closing without Apply sends
+no change. The screen draws the character in its own preview. Its lighting in a dark cellar still needs a live check.
+The server checks a choice as it always does, without requiring a barber nearby.
 
 **The answer** is a `CharacterEditorOpenResult`: `Opened`, or a `Refusal` with words in `Reason`. A refusal is never an
 exception.
@@ -102,8 +102,8 @@ exception.
 | `NotInWorld` | the main menu, loading, or the world ended meanwhile |
 | `HudHidden` | the player has hidden the HUD |
 | `AnotherScreen` | another screen stayed open (inventory, map, dialogue, chat, the barber screen itself) |
-| `NotSeen` | the game was asked and did not draw the screen |
-| `Busy` | another request is waiting on that game |
+| `NotSeen` | the game could not queue the command or did not draw the screen in time |
+| `Busy` | another request is waiting or the game's event queue has no room for another answer |
 | `Unavailable` | a game build Kiln hasn't checked, or its hook was refused or failed |
 | `Dead` | the player is dead |
 | `NoKiln` | that player's game has no Kiln, one older than 1.0, or is still joining; nothing is sent to it |
@@ -112,8 +112,8 @@ exception.
 
 Things to know:
 
-- Kiln never closes a screen the player has open. It waits up to 30 frames for the plain HUD, so a prompt's or a dialogue's own
-  closing is no problem, and up to 30 more until the game draws the page.
+- Kiln never closes a screen the player has open. Kiln waits for the plain HUD, then for the barber page.
+  Each wait times out only after at least 30 UI frames and one second.
 - **Fights, mounts and flight:** the game has no rule against this screen there, and the world goes on around the player, as
   behind the inventory. Kiln adds none. A mod that doesn't want it asks first, for example `player.IsInCombat`.
 - `CanOpenFor(player)` says whether that player's game can be asked at all. `CanOpen` and `OpenUnavailableReason` say it on a
@@ -123,7 +123,7 @@ Things to know:
 - **The full creator** (name, saving a new character) can't be opened in a world. The game runs it only from the main menu, and
   its end writes a new character into a save slot. The barber screen has the same tabs for body, skin, hair, beard, eyes, brows
   and voice.
-- Nothing is hooked, and nothing runs per frame, before the first request.
+- The extra hook is installed on demand. Before then the editor's frame callback only checks for a waiting request.
 
 ## Adding native tabs and controls
 

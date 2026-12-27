@@ -91,11 +91,10 @@ public static class CharacterEditor
 
     /// <summary>Opens the game's barber screen for the player at this game, with no barber near. It is the screen the barber's
     /// dialogue opens: the same styles, unlocks and mod hairstyles, the same ways out, and closing it without a choice changes
-    /// nothing. The screen brings its own light and camera, so it looks the same in a dark cellar. Since 1.0.</summary>
+    /// nothing. The game uses its own preview camera. Since 1.0.</summary>
     /// <remarks>
-    /// <para>Kiln asks the game in the next frame that shows the plain HUD, and waits 30 frames at most for another screen
-    /// (a dialogue, the chat) to close. The task ends when the game draws the screen, or with the reason it did not:
-    /// a refusal is a result, never an exception.</para>
+    /// <para>Kiln waits for the plain HUD, then for the barber page. Each wait times out only after at least 30 UI frames
+    /// and one second. The task returns as soon as the page appears or the request is refused.</para>
     /// <para>The game itself opens the screen in a fight, on a mount and in the air, and so does Kiln. A mod that wants another
     /// rule asks first (<see cref="Player.IsInCombat"/>). A dead player is refused.</para>
     /// <para><see cref="CharacterEditorOpenedEvent"/> and <see cref="CharacterEditorFinishedEvent"/> come as at the barber, with

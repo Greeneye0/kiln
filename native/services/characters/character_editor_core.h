@@ -11,6 +11,7 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -220,7 +221,9 @@ struct OpenView {
 // Core state machine (thread-safe via internal mutex).
 class Core {
 public:
-    Core();
+    using Clock = std::chrono::steady_clock;
+    using Now = Clock::time_point (*)();
+    explicit Core(Now now = Clock::now);
 
     // ---- API methods (any thread) ----
     KilnResult set_tab(KilnOwner owner, const KilnCharEditorTab* tab);
@@ -324,6 +327,7 @@ private:
         KilnOwner owner = 0;
         uint32_t session = 0;
         bool asked = false;
+        Clock::time_point started{};
         uint32_t frames = 0;  // UI frames since it was made, then since the game was asked
         uint32_t obstacle = KILN_CHAR_EDITOR_OPEN_NOT_IN_WORLD;  // what it waits for: its refusal when the wait ends
     };
@@ -361,6 +365,7 @@ private:
     uint64_t last_frame_seen_ = 0;
     bool barber_applied_ = false;
 
+    const Now now_;
     OpenRequest open_{};
     bool open_disabled_ = false;
     std::atomic<bool> open_waiting_{false};

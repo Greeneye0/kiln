@@ -349,7 +349,9 @@ void test_stale_tab_index() {
 constexpr int64_t kInGame = 1, kChat = 43, kBarber = 46, kNoUi = 51;
 
 struct FakeGame {
-    Core core;
+    static inline thread_local Core::Clock::time_point now{};
+    Core core{[] { return now; }};
+    int frame_ms = 40;
     int64_t hud = kInGame;
     bool in_play = true, readable = true, obeys = true;
     int64_t asked_for = 0;  // toggleHudScreen's queue: applied after the frame
@@ -358,6 +360,7 @@ struct FakeGame {
     std::vector<KilnCharEditorEvent> events;
 
     void frame() {
+        now += std::chrono::milliseconds(frame_ms);
         ++frame_no;
         const uint8_t look[44]{1};
         if (in_play && hud == kBarber) core.on_barber_page(look, frame_no);
@@ -583,6 +586,45 @@ void test_open_event_pressure() {
     assert(g.last(KILN_CHAR_EDITOR_EV_OPENED)->tab_id == 0);
 }
 
+void test_open_fast_frames() {
+    FakeGame g;
+    g.frame_ms = 4;  // 250 fps, both waits used to end after 124 ms
+    g.hud = kChat;
+    const uint64_t id = ask(g, 9);
+    g.frames(249);
+    assert(g.result(id) == -1 && g.asks == 0);
+    g.hud = kInGame;
+    g.obeys = false;
+    g.frame();  // 1000 ms since the request, time for the second wait to start
+    g.frames(249);
+    assert(g.result(id) == -1 && g.asks == 1);
+    g.frame();
+    assert(g.result(id) == KILN_CHAR_EDITOR_OPEN_NOT_SEEN);
+    // A visit after the answer is untagged. A new request waiting for this visit to end cannot claim it.
+    g.hud = kBarber;
+    const auto next = ask(g, 8);
+    g.frame();
+    assert(g.last(KILN_CHAR_EDITOR_EV_OPENED)->tab_id == 0 && g.result(next) == -1);
+    g.frames(249);
+    assert(g.result(next) == KILN_CHAR_EDITOR_OPEN_OTHER_SCREEN && g.asks == 1);
+}
+
+void test_open_slow_frames() {
+    FakeGame g;
+    g.frame_ms = 100;
+    g.hud = kChat;
+    const auto id = ask(g, 9);
+    g.frames(29);
+    assert(g.result(id) == -1);
+    g.hud = kInGame;
+    g.obeys = false;
+    g.frame();
+    g.frames(29);
+    assert(g.result(id) == -1 && g.asks == 1);
+    g.frame();
+    assert(g.result(id) == KILN_CHAR_EDITOR_OPEN_NOT_SEEN);
+}
+
 void test_concurrent_stress() {
     Core core;
     std::atomic<bool> stop{false};
@@ -644,6 +686,8 @@ int main() {
     test_open_handoff();
     test_open_owner_retired_before_cancel();
     test_open_event_pressure();
+    test_open_fast_frames();
+    test_open_slow_frames();
     test_concurrent_stress();
     std::printf("character_editor_core_test: ALL PASSED\n");
     return 0;
