@@ -440,6 +440,7 @@ void world_reset(bool revert, const char* why) {
     {
         std::lock_guard lock(store_mutex());
         n = store_reset(revert, &err);
+        g_write_batch_epoch.fetch_add(1, std::memory_order_release);
         drops_clear_rules();
         Registry& D = reg(KILN_CONTENT_DROPS);
         D.entries.clear(), D.by_id.clear(), D.by_name.clear(), D.by_lower.clear(), D.by_addr.clear();

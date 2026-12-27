@@ -24,3 +24,19 @@ set_target_properties(near-win-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE
 # Pending store Windows handles, filesystem replacement and optional symlink checks; no game.
 add_executable(pending-win-test tests/pending_win_test.cpp)
 set_target_properties(pending-win-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/content-tests")
+
+# Real-Windows benchmark and safety test for write_batch (tests/bench-write-batch-win.sh).
+add_executable(write-batch-win EXCLUDE_FROM_ALL tests/write_batch_win_test.cpp game.cpp nearmem.cpp)
+target_include_directories(write-batch-win PRIVATE "${CMAKE_SOURCE_DIR}/core/abi" "${CMAKE_SOURCE_DIR}/core/src"
+                                                   "${KILN_GENERATED_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(write-batch-win PRIVATE psapi)
+set_target_properties(write-batch-win PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/content-tests")
+if(KILN_CONTENT_BEFORE_DIR)
+    add_executable(write-batch-before EXCLUDE_FROM_ALL tests/write_batch_win_test.cpp
+                   "${KILN_CONTENT_BEFORE_DIR}/game.cpp" "${KILN_CONTENT_BEFORE_DIR}/nearmem.cpp")
+    target_include_directories(write-batch-before PRIVATE "${KILN_CONTENT_BEFORE_DIR}" "${CMAKE_SOURCE_DIR}/core/abi"
+                                                          "${CMAKE_SOURCE_DIR}/core/src" "${KILN_GENERATED_DIR}")
+    target_compile_definitions(write-batch-before PRIVATE KILN_WRITE_BATCH_BEFORE)
+    target_link_libraries(write-batch-before PRIVATE psapi)
+    set_target_properties(write-batch-before PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/content-tests")
+endif()
