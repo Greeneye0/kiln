@@ -1,7 +1,7 @@
 // Answers that come back out of order (src/ui/latest.ts): only the newest request's answer is used, and a change that makes
 // every request still out stale (an edited address, a typed key) drops them without a request of its own.
 import { expect, test } from "bun:test";
-import { latest, oneAtATime } from "../src/ui/latest";
+import { inbox, latest } from "../src/ui/latest";
 
 test("only the newest request's answer counts, however the answers arrive", () => {
   const asked = latest();
@@ -30,24 +30,26 @@ test("two of them don't share their count", () => {
   expect(one.is(a)).toBe(true);
 });
 
-const tick = () => new Promise((r) => setTimeout(r, 0));
+test("an inbox: an entry is worked on by one read, and entries don't wait for each other", () => {
+  const box = inbox();
+  const first = box.read();
+  expect(box.waits("big", first)).toBe(true);
+  box.begin("big");
+  const second = box.read();                      // another link arrives while the big one downloads
+  expect(box.waits("big", second)).toBe(false);
+  expect(box.waits("small", second)).toBe(true);  // and starts at once
+  box.begin("small");
+  box.end("small");
+  expect(box.waits("small", first)).toBe(false);  // the first read's list is older than the end of it
+});
 
-test("one at a time: calls while it runs make it run once more after, never two at once", async () => {
-  let active = 0, most = 0, runs = 0;
-  let release = () => {};
-  const go = oneAtATime(async () => {
-    runs++; active++; most = Math.max(most, active);
-    await new Promise<void>((r) => (release = r));
-    active--;
-  });
-  const a = go(), b = go(), c = go();
-  expect(runs).toBe(1);
-  release(); await tick();
-  expect(runs).toBe(2);  // once more, for b and c together
-  release(); await Promise.all([a, b, c]);
-  expect(runs).toBe(2);
-  expect(most).toBe(1);
-  const d = go();        // idle again: a new call runs at once
-  expect(runs).toBe(3);
-  release(); await d;
+test("an inbox: a read from before an entry's end leaves it alone, a later one may try it again", () => {
+  const box = inbox();
+  const early = box.read();
+  const other = box.read();
+  box.begin("link");
+  box.end("link");                                // refused: it stays in the inbox
+  expect(box.waits("link", early)).toBe(false);
+  expect(box.waits("link", other)).toBe(false);
+  expect(box.waits("link", box.read())).toBe(true);  // signed in meanwhile, and another link came
 });
