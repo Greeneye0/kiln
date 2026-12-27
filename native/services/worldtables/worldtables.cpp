@@ -6,6 +6,7 @@
 // The moment: the game reads these tables once its resource service is up (the renderer resolves its tables at creation, a world takes its
 // GUID table when it's made). kiln.assets calls back right after the service comes up, on the game's thread and before any of those reads.
 // Everything here is either complete and served, or nothing is: a problem leaves the game's tables untouched, with a line in kiln.log.
+#include "../owner_retire.h"
 #include "kiln_mod_files.hpp"
 #include <windows.h>
 
@@ -1442,7 +1443,8 @@ void KILN_CALL on_resources_ready(void*) {
     }
     // a required boot mod's blocks that could not be applied: kiln.boot stops the start (the call does not return then)
     for (const auto& [mod, why] : faults) kiln::boot::activation_fault(g_api, g_self, mod, "worldtables", "", "kiln.worldtables: " + why);
-    for (const Writer& w : writers) w.fn(table(), w.user);
+    for (const Writer& w : writers)
+        if (!kiln::retire::gone(w.owner)) w.fn(table(), w.user);
 }
 
 // ---- the per-world record --------------------------------------------------------------------------------------------
@@ -1610,6 +1612,7 @@ int32_t KILN_CALL t_first_new_id() {
 KilnResult KILN_CALL t_add_writer(KilnOwner owner, KilnWtWriterFn fn, void* user) {
     if (!fn) return KILN_ERR_INVALID_ARGUMENT;
     std::lock_guard lock(g_mu);
+    if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
     if (g_merge_started) return KILN_ERR_UNAVAILABLE;
     g_writers.push_back({owner, fn, user});
     return KILN_OK;
@@ -1645,7 +1648,17 @@ void KILN_CALL pool_owners_post(const KilnTickInfo* tick,void*) {
         it=g_pool_owner_leases.erase(it);  // a revoked owner never comes back: no more probes
     }
 }
+void KILN_CALL owner_retiring(KilnOwner owner, void*) {
+    kiln::retire::mark(owner);
+    std::lock_guard lock(g_mu);
+    std::erase_if(g_writers, [owner](const Writer& w) { return w.owner == owner; });
+    // Leave lease storage to the Post sweep. A Pre in flight can still have its address.
+    for (const auto& [definition, current] : g_pool_owners)
+        if (current == owner) g_pool_registrations.owner_inactive(definition);
+}
+
 bool track_pool_owner(const Guid& definition,KilnOwner owner) {
+    if (kiln::retire::gone(owner)) return false;
     g_pool_owners[definition]=owner;
     if(!g_pool_owner_post) {
         if(g_api->subscribe_world_tick(g_self,g_client?KILN_WORLD_CLIENT:KILN_WORLD_SERVER,KILN_TICK_POST,&pool_owners_post,nullptr,&g_pool_owner_post)!=KILN_OK) {
@@ -2280,6 +2293,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     if (api->abi_version != KILN_ABI_VERSION || api->size < sizeof(KilnApi)) return KILN_ERR_UNAVAILABLE;
     g_api = api;
     g_self = owner;
+    kiln::retire::attach(api, owner, &owner_retiring);
     kiln::gate::functions::bind_from(api);
     g_pending_boot.capture(pending_base()); // before managed OnBoot/OnLoad; never recaptured
     info->id = KilnStr{KILN_WORLDTABLES_SERVICE, sizeof(KILN_WORLDTABLES_SERVICE) - 1};

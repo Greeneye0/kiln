@@ -4168,7 +4168,7 @@ KilnResult KILN_CALL t_buff_apply_item(KilnOwner owner, KilnEntity target, KilnG
     try {
         {
             std::lock_guard lock(g_mu);
-            if (g_gates.of(owner)->closed.load())
+            if (kiln::retire::gone(owner) || g_gates.of(owner)->closed.load())
                 return KILN_ERR_REVOKED;
         }
         if (buff_item_unavailable())

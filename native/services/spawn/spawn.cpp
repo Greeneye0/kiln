@@ -2,6 +2,7 @@
 // gate: binder worldState (kiln.spawn's part: the spawn and destroy actions; its old members are noted per mod)
 // kiln.spawn: create/destroy server-world entities from templates and track what Kiln spawned per world.
 // Engine evidence: docs/re/spawn.md. Usage: docs/kiln/services/spawn.md. Table: native/core/abi/services/kiln_spawn.h.
+#include "../owner_retire.h"
 #include <windows.h>
 
 #include <algorithm>
@@ -149,6 +150,13 @@ struct OwnerListener {
 };
 std::mutex g_owner_listen_mu;
 std::vector<OwnerListener> g_owner_listeners;
+
+void KILN_CALL owner_retiring(KilnOwner owner, void*) {
+    kiln::retire::mark(owner);
+    std::lock_guard lock(g_owner_listen_mu);
+    std::erase_if(g_owner_listeners, [owner](const OwnerListener& l) { return l.owner == owner; });
+    g_spawn_owners.set_has_listener(!g_owner_listeners.empty());
+}
 
 bool owner_fetch_comp(void*, uint32_t entity, uint32_t hash, const void** data, uint64_t* size) {
     void* p = nullptr;
@@ -1549,7 +1557,7 @@ void drain_spawn_owners() {
             for (KilnSpawnOwnerEvent& ev : events) {
                 resolve_owner_template_name(ev.tmpl, ev.template_name, sizeof ev.template_name);
                 for (const OwnerListener& l : ls) {
-                    if (l.fn) l.fn(&ev, l.user);
+                    if (l.fn && !kiln::retire::gone(l.owner)) l.fn(&ev, l.user);
                 }
             }
         }
@@ -1629,6 +1637,7 @@ KilnResult KILN_CALL t_set_owner_listener(KilnOwner owner, KilnSpawnOwnerListene
     return guarded("set_owner_listener", [&]() -> KilnResult {
         if (!owner) return KILN_ERR_INVALID_ARGUMENT;
         std::lock_guard lock(g_owner_listen_mu);
+        if (fn && kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
         for (auto it = g_owner_listeners.begin(); it != g_owner_listeners.end(); ++it) {
             if (it->owner == owner) {
                 if (fn) {
@@ -1952,6 +1961,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         return KILN_ERR_UNAVAILABLE;
     g_api = api;
     g_owner = owner;
+    kiln::retire::attach(api, owner, &owner_retiring);
     kiln::gate::functions::bind_from(api);
     info->id = KilnStr{KILN_SPAWN_SERVICE, sizeof(KILN_SPAWN_SERVICE) - 1};
     info->version = KilnStr{"1", 1};
