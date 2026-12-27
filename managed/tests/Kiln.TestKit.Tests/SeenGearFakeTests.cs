@@ -4,11 +4,7 @@ using Xunit;
 
 namespace Kiln.TestKit.Tests;
 
-public sealed class SeenGearFakeMod : Mod
-{
-    public readonly List<SeenGearChangedEvent> Seen = [];
-    public override void OnLoad() => Events.On<SeenGearChangedEvent>(Seen.Add);
-}
+public sealed class SeenGearFakeMod : Mod;
 
 public sealed class SeenGearFakeTests
 {
@@ -18,30 +14,32 @@ public sealed class SeenGearFakeTests
         using var kiln = new KilnHarness();
         var loaded = kiln.Load<SeenGearFakeMod>(new ModManifest("seen-gear"));
         kiln.Boot();
+        kiln.Step();
+        var seen = new List<SeenGearChangedEvent>();
+        kiln.As(loaded, () => Events.On<SeenGearChangedEvent>(seen.Add));
         var player = kiln.Players.Join("Tester");
         kiln.Step(8);
-        var mod = (SeenGearFakeMod)loaded.Instance!;
-        Assert.Empty(mod.Seen);
+        Assert.Empty(seen);
 
         Assert.Equal(player.Entity, kiln.Visuals.Wear(player.Entity, VisualSlot.UpperBody, new ItemId(71)));
         kiln.Step(4);
-        var chest = Assert.Single(mod.Seen);
+        var chest = Assert.Single(seen);
         Assert.Equal((player.Entity, SeenGearState.OnBody, 71u, Slot.Chest),
             (chest.Player, chest.Now.State, chest.Now.Item.Value, chest.Now.AttachSlot));
 
         var wing = kiln.Visuals.OpenWing(player.Entity, new ItemId(60));
         kiln.Step(4);
-        Assert.Equal(2, mod.Seen.Count);
-        Assert.Equal((wing, wing, Slot.Root), (mod.Seen[1].Now.Entity, mod.Seen[1].Now.AttachTo, mod.Seen[1].Now.AttachSlot));
+        Assert.Equal(2, seen.Count);
+        Assert.Equal((wing, wing, Slot.Root), (seen[1].Now.Entity, seen[1].Now.AttachTo, seen[1].Now.AttachSlot));
         kiln.Visuals.CloseWing(player.Entity);
         kiln.Step(4);
-        Assert.Equal(SeenGearState.Empty, mod.Seen[2].Now.State);
+        Assert.Equal(SeenGearState.Empty, seen[2].Now.State);
         Assert.False(kiln.Entities.Exists(wing));
 
         kiln.Visuals.SetReadable(player.Entity, false);
         kiln.Step(4 * 5);
-        Assert.Equal(SeenGearState.Unknown, mod.Seen[3].Now.State);
-        Assert.Equal(4, mod.Seen.Count);
+        Assert.Equal(SeenGearState.Unknown, seen[3].Now.State);
+        Assert.Equal(4, seen.Count);
     }
 
     [Fact]
@@ -50,16 +48,18 @@ public sealed class SeenGearFakeTests
         using var kiln = new KilnHarness();
         var loaded = kiln.Load<SeenGearFakeMod>(new ModManifest("seen-gear"));
         kiln.Boot();
+        kiln.Step();
+        var seen = new List<SeenGearChangedEvent>();
+        kiln.As(loaded, () => Events.On<SeenGearChangedEvent>(seen.Add));
         var player = kiln.Players.Join("Tester");
         kiln.Visuals.Wear(player.Entity, VisualSlot.Head, new ItemId(70));
         kiln.Step(8);
-        var mod = (SeenGearFakeMod)loaded.Instance!;
-        Assert.Equal(70u, Assert.Single(mod.Seen).Now.Item.Value);
+        Assert.Equal(70u, Assert.Single(seen).Now.Item.Value);
         kiln.As(loaded, () => Visuals.Set(player.Entity, VisualOverride.Show(VisualSlot.Head, new ItemId(77))));
         kiln.Step(2);
-        Assert.Equal(77u, mod.Seen[1].Now.Item.Value);
+        Assert.Equal(77u, seen[1].Now.Item.Value);
         SeenGear now = default;
         kiln.As(loaded, () => now = Visuals.Seen(player.Entity, VisualSlot.Head));
-        Assert.Equal(mod.Seen[1].Now, now);
+        Assert.Equal(seen[1].Now, now);
     }
 }

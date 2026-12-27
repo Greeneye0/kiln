@@ -4,40 +4,37 @@ using Xunit;
 
 namespace Kiln.TestKit.Tests;
 
-public sealed class GuardFakeMod : Mod
+public sealed class GuardFakeMod : Mod;
+
+/// <summary>What the mod's handlers got. The lists are the test's: a mod's own class is loaded a second time, in the mod's context.</summary>
+public sealed class GuardSeen
 {
     public readonly List<HitBlockedEvent> Blocks = [];
     public readonly List<AttackParriedEvent> Parries = [];
-    public readonly List<KilnEvent> Hits = [];
-
-    public override void OnLoad()
-    {
-        Events.On<HitBlockedEvent>(Blocks.Add);
-        Events.On<AttackParriedEvent>(Parries.Add);
-        Events.On<EntityDamagedEvent>(Hits.Add);
-    }
-}
-
-/// <summary>Only the damage: nobody asks for blocks.</summary>
-public sealed class GuardBystanderMod : Mod
-{
     public readonly List<EntityDamagedEvent> Hits = [];
-    public override void OnLoad() => Events.On<EntityDamagedEvent>(Hits.Add);
 }
 
 public sealed class GuardFakeTests
 {
-    private static (KilnHarness Kiln, GuardFakeMod Mod, FakePlayer Ada, EntityId Wolf) Start()
+    private static (KilnHarness Kiln, GuardSeen Mod, FakePlayer Ada, EntityId Wolf) Start()
     {
         var kiln = new KilnHarness();
         var mod = kiln.Load<GuardFakeMod>(new ModManifest("guard-fake"));
         kiln.Boot();
+        kiln.Step();
+        var seen = new GuardSeen();
+        kiln.As(mod, () =>
+        {
+            Events.On<HitBlockedEvent>(seen.Blocks.Add);
+            Events.On<AttackParriedEvent>(seen.Parries.Add);
+            Events.On<EntityDamagedEvent>(seen.Hits.Add);
+        });
         var ada = kiln.Players.Join("Ada", position: new WorldPosition(1, 2, 3));
         var wolf = kiln.Entities.Create(new WorldPosition(4, 0, 0));
         kiln.Combat.SetHealth(ada.Entity, 150, 150);
         kiln.Combat.SetHealth(wolf, 100, 100);
         kiln.Step(2);
-        return (kiln, (GuardFakeMod)mod.Instance, ada, wolf);
+        return (kiln, seen, ada, wolf);
     }
 
     [Fact]
@@ -112,8 +109,11 @@ public sealed class GuardFakeTests
     public void Nothing_that_was_there_starts_to_fire_for_a_block()
     {
         using var kiln = new KilnHarness();
-        var bystander = kiln.Load<GuardBystanderMod>(new ModManifest("guard-bystander"));
+        var bystander = kiln.Load<GuardFakeMod>(new ModManifest("guard-bystander"));
         kiln.Boot();
+        kiln.Step();
+        var hits = new List<EntityDamagedEvent>();  // only the damage: nobody asks for blocks
+        kiln.As(bystander, () => Events.On<EntityDamagedEvent>(hits.Add));
         var ada = kiln.Players.Join("Ada");
         var wolf = kiln.Entities.Create(default);
         kiln.Combat.SetHealth(ada.Entity, 150, 150);
@@ -121,7 +121,7 @@ public sealed class GuardFakeTests
         kiln.Combat.Block(ada.Entity, wolf, 25, guardBroken: true);
         kiln.Combat.Parry(ada.Entity, wolf);
         kiln.Step(3);
-        Assert.Empty(((GuardBystanderMod)bystander.Instance).Hits);
+        Assert.Empty(hits);
         Assert.True(kiln.Run(() => Combat.Status) is { Blocks: true, Parries: true });
         Assert.Equal(CapabilityState.Available, kiln.Run(() => Capabilities.Get("combat.blocks")).State);
         Assert.Equal(CapabilityState.Available, kiln.Run(() => Capabilities.Get("combat.parries")).State);
