@@ -525,14 +525,14 @@ internal static partial class Compiler
         {
             uint[] aimIds = eternal != null && !eternalOwnDelivery ? [baseId, eternal.Id] : [baseId];
             var demands = spellAim.ToArray();
-            low.AfterCommit(() => AimCache.WantForSpells(aimIds, demands));
+            low.AfterCommit(() => AimCache.WantForSpells(aimIds, demands, ctx.Mod.Authored.AimOwner));
         }
         // while a player holds it, Kiln's aim is the ring's point (Kiln.Abilities' aim cache, Players.AimPoint)
         if (ring != null)
         {
             uint[] ids = eternal == null ? [baseId] : [baseId, eternal.Id];
             low.Json["groundRing"] = new JsonObject { ["range"] = ring.Range, ["radius"] = ring.Radius };
-            low.AfterCommit(() => { foreach (var id in ids) AimCache.FollowRing(id); });
+            low.AfterCommit(() => { foreach (var id in ids) AimCache.FollowRing(id, ctx.Mod.Authored.AimOwner); });
         }
         return new SpellHandle(mod, name, itemGuid, game, s, eternal);
     }
@@ -640,7 +640,7 @@ internal static partial class Compiler
             {
                 var eternalId = BlockIds.Fnv(guid);
                 var demands = eternalAim.ToArray();
-                low.AfterCommit(() => AimCache.WantForSpells([eternalId], demands));
+                low.AfterCommit(() => AimCache.WantForSpells([eternalId], demands, ctx.Mod.Authored.AimOwner));
             }
             // a channel's copy launches one projectile: the twin's own needs a copy of its own
             if (channelLike)

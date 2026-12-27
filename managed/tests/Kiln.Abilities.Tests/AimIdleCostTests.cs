@@ -437,4 +437,22 @@ public sealed class AimIdleCostTests : IDisposable
         }
         for (uint i = 1; i <= 16; ++i) Assert.True(AimCache.EntryOf(i)!.Step >= 11);
     }
+
+    [Fact]
+    public void A_late_unload_cannot_clear_the_next_load_of_the_same_spell()
+    {
+        var old = new object();
+        var next = new object();
+        const uint spell = 0x12987654;
+        AimCache.WantForSpells([spell], [(20f, true)], old);
+        AimCache.FollowRing(spell, old);
+        AimCache.WantForSpells([spell], [(40f, true)], next);
+        AimCache.FollowRing(spell, next);
+        AimCache.ForgetSpells(old);
+        Assert.True(AimCache.HasSpellDemand(spell));
+        Assert.True(GroundCursor.Follows(spell));
+        AimCache.ForgetSpells(next);
+        Assert.False(GroundCursor.Follows(spell));
+        Assert.False(AimCache.Demand);
+    }
 }

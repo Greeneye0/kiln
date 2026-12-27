@@ -56,6 +56,29 @@ public sealed class GroundAimCostTests : IDisposable
     }
 
     [Fact]
+    public void Unloading_one_mod_with_its_own_eternal_delivery_keeps_the_other_mod_warm()
+    {
+        var a = new ModBlocks("zone-first", 1);
+        var b = new ModBlocks("zone-second", 2);
+        var spell = BlockJson.Parse<SpellBlock>("""
+            { "name": "Storm", "level": 20, "cast": { "manaCost": 20, "animation": "lob", "aim": "ground" },
+              "delivery": { "type": "zone", "at": "aim", "groundAim": true, "aimRange": 40,
+                "radius": 3, "seconds": 10, "effects": [ { "heal": 1 } ] } }
+            """) with { Eternal = new EternalSpell { Level = 45, Delivery = new Dictionary<string, EternalValue> { ["radius"] = EternalValue.Times(2) } } };
+        var first = (SpellHandle)Compiler.Define(a, "storm", spell);
+        var second = (SpellHandle)Compiler.Define(b, "storm", spell);
+        Assert.True(AimCache.HasSpellDemand(first.Id));
+        Assert.True(AimCache.HasSpellDemand(first.Eternal!.Id));
+        a.Reset();
+        Assert.False(AimCache.HasSpellDemand(first.Id));
+        Assert.False(AimCache.HasSpellDemand(first.Eternal.Id));
+        Assert.True(AimCache.HasSpellDemand(second.Id));
+        Assert.True(AimCache.HasSpellDemand(second.Eternal!.Id));
+        b.Reset();
+        Assert.False(AimCache.Demand);
+    }
+
+    [Fact]
     public void Ground_aim_ability_keeps_global_demand()
     {
         var mod = new ModBlocks("ground-aim-ability-test", 1);

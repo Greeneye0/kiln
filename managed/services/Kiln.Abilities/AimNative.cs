@@ -101,7 +101,8 @@ internal static class AimCache
     /// respawn): its point was found from another place. A sprint covers about 6 m in the entry's second.</summary>
     internal const double MaxDriftMetres = 8;
 
-    internal sealed record SpellAimSpec(float[] Ranges, float[] Ground);
+    internal sealed record SpellAimSpec(float[] Ranges, float[] Ground, object? Owner, long Order);
+    private static long _spellOrder;
 
     private sealed class PlayerRangeSet
     {
@@ -123,7 +124,7 @@ internal static class AimCache
     internal static AimEntry? ZoneOf(EntityId player) => _zoneEntries?.GetValueOrDefault(player.Value);
 
     private static int _cold, _hot;
-    private static volatile bool _demand, _globalDemand, _off;
+    private static volatile bool _touched, _globalDemand, _off;
     private static IDisposable? _tick;
     private static int _started;
 
@@ -168,36 +169,49 @@ internal static class AimCache
         if (ground) Remember(ref _blockFloors, key);
         Remember(ref _blockRangesLatest, key);
         _globalDemand = true;
-        _demand = true;
         Start();
     }
 
     /// <summary>Spell-scoped aim demand (Kiln.Blocks, when a spell commits): only players who hold or equip one of
     /// <paramref name="items"/> (or who become hot by calling the native, or on builds without equipment reads) have
     /// rays cast for these ranges. Any thread.</summary>
-    internal static void WantForSpells(ReadOnlySpan<uint> items, ReadOnlySpan<(float Range, bool Ground)> demands)
+    internal static void WantForSpells(ReadOnlySpan<uint> items, ReadOnlySpan<(float Range, bool Ground)> demands, object? owner = null)
     {
-        if (items.Length == 0 || demands.Length == 0) return;
-        float[] keys = [], floors = [];
-        foreach (var (range, ground) in demands)
+        if (items.IndexOfAnyExcept(0u) < 0 || demands.IsEmpty) return;
+        lock (SpellDemands)  // registrations and unloads only, never a cast or a native call
         {
-            var key = ground ? ZoneKey(range) : Key(range);
-            Remember(ref keys, key);
-            if (ground) Remember(ref floors, key);
-            Remember(ref _spellAllRangesLatest, key);
+            float[] keys = [], floors = [];
+            foreach (var (range, ground) in demands)
+            {
+                var key = ground ? ZoneKey(range) : Key(range);
+                Remember(ref keys, key);
+                if (ground) Remember(ref floors, key);
+                Remember(ref _spellAllRangesLatest, key);
+            }
+            // The commit contains each item's whole delivery, including a twin that shares it.
+            var spec = new SpellAimSpec(keys, floors, owner, ++_spellOrder);
+            foreach (var item in items)
+                if (item != 0) SpellDemands[item] = spec;
         }
-        var spec = new SpellAimSpec(keys, floors);
-        var added = false;
-        foreach (var item in items)
-        {
-            if (item == 0) continue;
-            // The commit contains this item's whole delivery. A new load replaces its old ranges.
-            SpellDemands[item] = spec;
-            added = true;
-        }
-        if (!added) return;
-        _demand = true;
         Start();
+    }
+
+    internal static void ForgetSpells(object owner)
+    {
+        GroundCursor.Forget(owner);
+        lock (SpellDemands)
+        {
+            foreach (var pair in SpellDemands)
+                if (ReferenceEquals(pair.Value.Owner, owner)) SpellDemands.TryRemove(pair);
+            // When equipment cannot be read, warm only the ranges still owned by a live spell.
+            float[] fallback = [];
+            foreach (var spec in SpellDemands.Values.OrderBy(static s => s.Order))
+            {
+                for (int i = spec.Ranges.Length - 1; i >= 0; --i) Remember(ref fallback, spec.Ranges[i]);
+                for (int i = spec.Ground.Length - 1; i >= 0; --i) ZoneKey(spec.Ground[i]);
+            }
+            Volatile.Write(ref _spellAllRangesLatest, fallback);
+        }
     }
 
     internal static bool HasGlobalDemand => _globalDemand;
@@ -212,7 +226,7 @@ internal static class AimCache
 
     /// <summary>A spell item that shows the game's ground ring (Kiln.Blocks' <c>cast.aim</c> ground): while a player holds it,
     /// their aim is the ring's point (<see cref="GroundCursor"/>; Players.AimPoint follows it too). Any thread.</summary>
-    internal static void FollowRing(uint item) => GroundCursor.Add(item);
+    internal static void FollowRing(uint item, object? owner = null) => GroundCursor.Add(item, owner);
 
     /// <summary>A program asked for <paramref name="player"/>'s aim within <paramref name="range"/>: hot from now on for
     /// <see cref="HotMs"/>. Any thread (the job thread of the native).</summary>
@@ -224,7 +238,7 @@ internal static class AimCache
         Remember(ref _rangesLatest, key);
         var entry = PlayerRanges.GetOrAdd(player, static _ => new PlayerRangeSet());
         Remember(ref entry.Latest, key, MaxPlayerRanges);
-        _demand = true;
+        _touched = true;
     }
 
     /// <summary>The ranges <paramref name="player"/>'s aim is cast at, shortest first: the ones its own calls asked for last, then the
@@ -429,7 +443,7 @@ internal static class AimCache
             Register(NativeName, Call, NativeArgs);
             Register(ZoneGround.NativeName, ZoneGround.Call, ZoneGround.NativeArgs);
         }
-        if (!_demand || _off || !ServerWorldLinks.Here) return;
+        if (!Demand || _off || !ServerWorldLinks.Here) return;
         var previousPreComplete = _zoneEntries != null;
         _zoneEntries = null;
         try
@@ -809,7 +823,7 @@ internal static class AimCache
         _spellAllRangesLatest = [];
         _zoneEntries = null;
         _entries = EmptyEntries;
-        _demand = false;
+        _touched = false;
         _globalDemand = false;
         _off = false;
         _cold = _hot = 0;
@@ -824,6 +838,7 @@ internal static class AimCache
         _zoneEntries = next;
     }
 
-    internal static bool Demand => _demand;
+    internal static bool Demand => _globalDemand || Volatile.Read(ref _spellAllRangesLatest).Length > 0 ||
+        (_touched && !Hot.IsEmpty);
     internal static IReadOnlyCollection<float> WantedRanges => Volatile.Read(ref _rangesLatest).ToArray();
 }

@@ -18,12 +18,18 @@ internal static class GroundCursor
     internal const double RangeSlack = 2;
 
     // the items whose ring Kiln's aim follows (Kiln.Blocks: a spell with cast.aim ground, and its eternal twin)
-    private static readonly ConcurrentDictionary<uint, byte> Items = new();
+    private static readonly ConcurrentDictionary<uint, object?> Items = new();
 
     /// <summary>A spell item whose ring the aim follows from now on (Kiln.Blocks, when a ground-aimed spell commits). Any thread.</summary>
-    internal static void Add(uint item)
+    internal static void Add(uint item, object? owner = null)
     {
-        if (item != 0) Items[item] = 0;
+        if (item != 0) Items[item] = owner;
+    }
+
+    internal static void Forget(object owner)
+    {
+        foreach (var pair in Items)
+            if (ReferenceEquals(pair.Value, owner)) Items.TryRemove(pair);
     }
 
     /// <summary>Whether <paramref name="item"/> is one (tests and the spell's own checks).</summary>
