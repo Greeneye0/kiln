@@ -70,6 +70,7 @@ bash "$here/baserules_test.sh"
 bash "$here/altar_ui_guard_test.sh"
 bash "$here/gamedata_span_arena_test.sh"
 bash "$here/gamedata_template_room_test.sh"  # the template table of 16,384 places (gamedata_template_room.h): the switch, the guard, teardown
+bash "$here/gamedata_buff_slots_test.sh"  # the 128-row player Buff slot room (gamedata_buff_slots.h): window policy, bank, cleanup, capture, refusal ring
 bash "$here/ground_start_test.sh"
 bash "$here/template_flags_test.sh"
 bash "$here/villagercombat_test.sh"
