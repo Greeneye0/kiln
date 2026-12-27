@@ -493,3 +493,11 @@ Kiln.StatusBlock.InvisibleOutline.get -> string?
 Kiln.StatusBlock.InvisibleOutline.init -> void
 static Kiln.ClientPlaces.OpenAltarRename(Kiln.EntityId altar) -> bool
 static Kiln.ClientPlaces.RenamingAltar.get -> Kiln.EntityId
+Kiln.ArmorBlock.ItemClass.get -> Kiln.ItemClass?
+Kiln.ArmorBlock.ItemClass.init -> void
+Kiln.CosmeticBlock.ItemClass.get -> Kiln.ItemClass?
+Kiln.CosmeticBlock.ItemClass.init -> void
+Kiln.WandBlock.ItemClass.get -> Kiln.ItemClass?
+Kiln.WandBlock.ItemClass.init -> void
+Kiln.WeaponBlock.ItemClass.get -> Kiln.ItemClass?
+Kiln.WeaponBlock.ItemClass.init -> void

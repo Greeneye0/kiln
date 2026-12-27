@@ -191,6 +191,10 @@ public sealed record WeaponBlock : IBlock, ITweakable
     public LootBlock? Loot { get; init; }
     /// <summary>The name this block had before a rename. Ids come from the oldest name, so saves keep it.</summary>
     public string? Was { get; init; }
+    /// <summary>The class the item is for: Warrior, Mage or Ranger. The game shows it, and mods read it as <see cref="ItemInfo.Class"/>. It changes no number and stops nobody from
+    /// using the item. Null: the class of the game item this one is made from. <see cref="Kiln.ItemClass.None"/>: no class. Since 1.0.</summary>
+    [JsonConverter(typeof(NamedEnumConverter<ItemClass>))]
+    public ItemClass? ItemClass { get; init; }
     /// <summary>What its attack slots play: its own motions, timing and chains, slot by slot. Null: its class's (docs/kiln/modding/item-blocks.md, "Moves").</summary>
     [RequiresCapability("blocks.weapon_moves")]
     public WeaponMoves? Moves { get; init; }
@@ -336,6 +340,9 @@ public sealed record WandBlock : IBlock, ITweakable
     public LootBlock? Loot { get; init; }
     /// <inheritdoc cref="WeaponBlock.Was"/>
     public string? Was { get; init; }
+    /// <inheritdoc cref="WeaponBlock.ItemClass"/>
+    [JsonConverter(typeof(NamedEnumConverter<ItemClass>))]
+    public ItemClass? ItemClass { get; init; }
 
     /// <summary>Game fields this block does not cover, set on the item it makes: <c>Tweak = { { GameFields.Items.MaxStackSize, 5 } }</c>. It wins over what the block sets.</summary>
     [JsonConverter(typeof(ItemTweakConverter))]
@@ -426,6 +433,9 @@ public sealed record ArmorBlock : IBlock, ITweakable
     public LootBlock? Loot { get; init; }
     /// <inheritdoc cref="WeaponBlock.Was"/>
     public string? Was { get; init; }
+    /// <inheritdoc cref="WeaponBlock.ItemClass"/>
+    [JsonConverter(typeof(NamedEnumConverter<ItemClass>))]
+    public ItemClass? ItemClass { get; init; }
 
     /// <summary>Game fields this block does not cover, set on the item it makes: <c>Tweak = { { GameFields.Items.MaxStackSize, 5 } }</c>. It wins over what the block sets.</summary>
     [JsonConverter(typeof(ItemTweakConverter))]
