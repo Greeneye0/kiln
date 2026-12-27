@@ -733,25 +733,36 @@ pub struct HeldLock {
 /// 100 ms until it is free, `canceled()` says stop (`Canceled`) or `wait` is over (`Busy`, with `busy` as the message).
 /// The lock goes when the [`HeldLock`] is dropped, and with the process. The file itself stays (an empty file).
 pub fn lock_file(path: &Path, wait: std::time::Duration, canceled: &dyn Fn() -> bool, busy: &str) -> Result<HeldLock> {
-    lock_file_mode(path, wait, canceled, busy, false)
+    lock_file_mode(path, wait, canceled, busy, false, None)
 }
 
 /// Like [`lock_file`], taking a shared lock so concurrent readers may run together while blocking exclusive writers.
 pub fn lock_file_shared(path: &Path, wait: std::time::Duration, canceled: &dyn Fn() -> bool, busy: &str) -> Result<HeldLock> {
-    lock_file_mode(path, wait, canceled, busy, true)
+    lock_file_mode(path, wait, canceled, busy, true, None)
 }
 
-fn lock_file_mode(path: &Path, wait: std::time::Duration, canceled: &dyn Fn() -> bool, busy: &str, shared: bool) -> Result<HeldLock> {
+fn lock_file_mode(path: &Path, wait: std::time::Duration, canceled: &dyn Fn() -> bool, busy: &str, shared: bool,
+                  mut game: Option<&Path>) -> Result<HeldLock> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(crate::util::io_at(dir, "creating"))?;
     }
-    let file = std::fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(path).map_err(crate::util::io_at(path, "opening"))?;
+    let mut file = std::fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(path).map_err(crate::util::io_at(path, "opening"))?;
     let start = std::time::Instant::now();
     loop {
-        let locked = if shared { file.try_lock_shared() } else { file.try_lock() };
+        let locked = if game.is_some() {
+            crate::give_way::try_game_lock(&file)
+        } else if shared {
+            file.try_lock_shared()
+        } else {
+            file.try_lock()
+        };
         match locked {
             Ok(()) => return Ok(HeldLock { _file: crate::util::LockedFile(file), _asked: None }),
             Err(std::fs::TryLockError::WouldBlock) => {}
+            Err(std::fs::TryLockError::Error(e)) if crate::give_way::locking_unsupported(&e) && game.is_some() => {
+                file = crate::give_way::local_file(game.take().unwrap(), "game")?;
+                continue;
+            }
             Err(std::fs::TryLockError::Error(e)) => return Err(crate::util::io_at(path, "locking")(e)),
         }
         if canceled() {
@@ -777,7 +788,7 @@ pub fn lock_game(game_dir: &Path, wait: std::time::Duration, canceled: &dyn Fn()
     crate::engine_mods::refuse_symlink_path(game_dir, &file)?;
     // a background cook of this game stops for whoever comes here, however long `wait` is (crate::give_way)
     let asked = crate::give_way::ask(game_dir);
-    let mut held = lock_file(&file, wait, canceled, "Kiln is cooking this game's mods, changing its runtime, or starting the game: wait until that is done (the task list shows it), then try again.")?;
+    let mut held = lock_file_mode(&file, wait, canceled, "Kiln is cooking this game's mods, changing its runtime, or starting the game: wait until that is done (the task list shows it), then try again.", false, Some(game_dir))?;
     held._asked = Some(asked);
     Ok(Some(held))
 }
