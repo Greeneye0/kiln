@@ -116,7 +116,7 @@ void reset() {
     g_forgets.clear();
     g_forgets_ran.clear();
     g_ai_off.clear();
-    g_forget_world = 0;
+    g_rules_world = 0;
     calls.clear();
     forgets.clear();
     released.clear();
