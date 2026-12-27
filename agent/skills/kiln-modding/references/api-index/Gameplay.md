@@ -183,7 +183,7 @@ enum: None, Build, Break, Terraform, Interact, Loot, Craft, Spawn, Transfer `0.2
 - `Position { get; } -> WorldPosition` — Current world point in metres.
 - `Range { get; } -> double` — The starting range in metres.
 - `TimeLeft { get; } -> TimeSpan?` — Time left on the server's game clock.
-- `Velocity { get; } -> Vector3` — How fast the point went over the last step, in metres a second.
+- `Velocity { get; } -> Vector3` — How fast the point goes, in metres a second.
 
 ## GrappleAnchorOptions `0.2.80` — Settings for a collisionless pull-self point.
 - `ArrivalDistance { get; init; } -> double` — How close the player's feet must come, in metres.

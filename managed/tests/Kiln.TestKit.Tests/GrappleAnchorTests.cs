@@ -815,6 +815,43 @@ public sealed class GrappleAnchorTests(ITestOutputHelper output)
         Assert.InRange(line.Sample(0)!.Value.X, 24 * .3, 24 * .35);      // no clock: the round trip
     }
 
+    [Fact]
+    public void OneSlowStepDoesNotMakeAPointFast()
+    {
+        // Steps of a dedicated server under load: the clock in 1/60 s, the body's way in 1/120 s. The clock counts the long step at
+        // once, the body makes up for it two steps later.
+        (int Clock, int Body)[] slow = [(2, 2), (1, 2), (1, 6), (1, 0)];
+        var speed = new GrappleSpeed(default);
+        var x = 0d;
+        double Step(int clock, int body) => speed.Step(new(x += 24 * body / 120d, 0, 0), clock / 60d).X;
+        for (var k = 0; k < 20; ++k) Assert.Equal(24, Step(1, 2), 3);
+        var read = slow.Select(s => Step(s.Clock, s.Body)).ToList();
+        for (var k = 0; k < 5; ++k) read.Add(Step(1, 2));
+        Assert.All(read, v => Assert.InRange(v, 24 * .8, 24 * 1.2));    // the steps alone say 12, 24, 72 and 0
+        for (var k = 0; k < 10; ++k) Assert.Equal(24, Step(1, 2), 3);
+    }
+
+    [Theory]
+    [InlineData(1, 1, 1)]          // 60 steps a second: the last step
+    [InlineData(3, 3, 1)]          // 20
+    [InlineData(2, 3, 2)]          // 24, where the steps take turns
+    [InlineData(1, 2, 3)]
+    public void APointThatTakesOffIsNotReadLate(int odd, int even, int most)
+    {
+        // From a standstill to 24 m/s in 0.4 s.
+        var speed = new GrappleSpeed(default);
+        double x = 0, v = 0, late = 0;
+        for (var k = 0; k < 60; ++k)
+        {
+            var ticks = k % 2 == 0 ? even : odd;
+            for (var t = 0; t < ticks; ++t) x += (v = Math.Min(24, k < 12 ? 0 : v + 1)) / 60;
+            late = Math.Max(late, v - speed.Step(new(x, 0, 0), ticks / 60d).X);
+        }
+        // One metre a second is a 60th of a second here.
+        Assert.InRange(late, -.01, most * (odd + even) / 2d + .01);
+        Assert.Equal(24, v);
+    }
+
     // What the game's program does to a player it pulls to itself, read out of the program (client 27410447) and not measured in
     // a game: 0.3 s of wind-up, then along the line from the start to where the point is now, eased out, no faster than 1.15 times
     // the curve and half a second up to 30 m/s. Straight: at the place Kiln gives it, half a second up to 30 m/s, and it lets go when
