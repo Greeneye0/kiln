@@ -24,10 +24,10 @@
     "ui/ActionHintDrawCall": {
       "reads": {
         "rcx": [
-          "lea rcx, [rsp+?]"
+          "lea rcx, [rsp+0xc0]"
         ],
         "rdx": [
-          "lea rdx, [rsp+?]"
+          "lea rdx, [rsp+0x40]"
         ]
       }
     },

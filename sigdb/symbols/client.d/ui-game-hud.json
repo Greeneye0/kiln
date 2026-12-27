@@ -52,14 +52,14 @@
       ]
     },
     "ui/ActionHintDrawCall": {
-      "comment": "inside ActionHintDraw: the call of ui/ActionHintBindingDraw(rcx=copied record, rdx=copied params) right after both stack copies finish. Kiln's mid link here writes a Kiln entry's binding into [rcx] and sets [rdx+ui/hint.hide_glyph] for a key without a cap",
+      "comment": "inside ActionHintDraw: the call of ui/ActionHintBindingDraw(rcx=copied record, rdx=copied params) right after both stack copies finish. Kiln's mid link here writes a Kiln entry's binding into [rcx] and sets [rdx+ui/hint.hide_glyph] for a key without a cap. Pin the last dword at +0xc0 independently so a changed draw copy cannot veto ActionHint's ui/hint.record_last",
       "find": [
         {
           "scope": {
             "symbol": "ui/ActionHintDraw",
             "size": 512
           },
-          "pattern": "8B 80 {ui/hint.record_last:d32} 0F 10 03 89 41 40 48 8D 8C 24 ?? ?? 00 00 0F 29 4C 24 ?? 0F 10 4B 30 0F 29 44 24 ?? 0F 10 43 20 0F 29 4C 24 ?? 0F 10 4B 50 0F 29 44 24 ?? 0F 10 43 40 0F 29 8C 24 ?? ?? 00 00 F2 0F 10 4B 70 0F 29 84 24 ?? ?? 00 00 0F 10 43 60 F2 0F 11 8C 24 ?? ?? 00 00 0F 29 84 24 ?? ?? 00 00 E8 {ui/ActionHintBindingDraw:rel32}",
+          "pattern": "8B 80 C0 00 00 00 0F 10 03 89 41 40 48 8D 8C 24 C0 00 00 00 0F 29 4C 24 ?? 0F 10 4B 30 0F 29 44 24 ?? 0F 10 43 20 0F 29 4C 24 ?? 0F 10 4B 50 0F 29 44 24 ?? 0F 10 43 40 0F 29 8C 24 ?? ?? 00 00 F2 0F 10 4B 70 0F 29 84 24 ?? ?? 00 00 0F 10 43 60 F2 0F 11 8C 24 ?? ?? 00 00 0F 29 84 24 ?? ?? 00 00 E8 {ui/ActionHintBindingDraw:rel32}",
           "offset": 98
         }
       ]

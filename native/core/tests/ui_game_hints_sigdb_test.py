@@ -11,7 +11,8 @@ ui/hint.chosen, ui/hint.hide_glyph); no game process.
 2. On every client exe at hand (KILN_CLIENT_EXE, else /mnt/Dongus/kiln-wave/sfi/out/binaries, ~/kiln-runner/game-exes,
    or ~/.local/state/kiln/exe-cache): all new symbols resolve uniquely, ui/hint.chosen == 0xb0, ui/hint.hide_glyph == 0x29,
    ui/ActionHintDrawCall lands on an E8 call to ui/ActionHintBindingDraw, ui/ActionHint calls ui/ActionHintDraw twice,
-   ui/ActionHintBindingDraw tests [rdi + 0x29] before both combo-draw calls, and the site pin checks pass.
+   ui/ActionHintBindingDraw tests [rdi + 0x29] before both combo-draw calls, and the site pin checks pass. Set
+   KILN_FPTOOL to the host kiln-fptool path to also run the core's register contract checks.
 3. On client 27410447 (189a2b13): exact RVAs match the build record and the expected addresses, and breaking the
    ActionHintDrawCall pattern leaves ui/ActionHintDrawCall unresolved while ui.game_hints stays true.
 """
@@ -121,19 +122,20 @@ if not exes:
     print(f'ui game hints sigdb: {checks} passed; no client exe here (set KILN_CLIENT_EXE), resolve checks skipped')
     sys.exit(0)
 
-test_doc = {'symbols': {}, 'constants': {}, 'features': {}, 'sites': {}}
-for d in parts.values():
-    for k in ('symbols', 'constants', 'features', 'sites'):
-        test_doc[k].update(copy.deepcopy(d.get(k, {})))
+# Resolve the self-contained hint definitions only. Do not retain seven entire PE images at once.
+test_doc = {'symbols': {k: v for k, v in doc['symbols'].items() if k.lstrip('@').startswith('ui/ActionHint')},
+            'constants': doc['constants'], 'features': {'ui.game_hints': hints_feat}, 'sites': sites_doc}
+fptool = os.environ.get('KILN_FPTOOL')
 
-resolved = {}
+current = None
 for sha, exe in sorted(exes.items(), key=lambda e: records[e[0]]['steam_build']):
     r = records[sha]
     b = r['steam_build']
     image = Image(exe)
     res = Resolver(image, copy.deepcopy(test_doc))
     found, consts, feats = res.run()
-    resolved[b] = (image, res, found, consts, feats, r)
+    if b == 27410447:
+        current = (image, found, r)
 
     for sym in ('ui/ActionHints', 'ui/ActionHint', 'ui/ActionHintCopied', 'ui/ActionHintDraw',
                 'ui/ActionHintDrawCall', 'ui/ActionHintBindingDraw', '@ui/ActionHintBindingDraw.hide',
@@ -144,9 +146,8 @@ for sha, exe in sorted(exes.items(), key=lambda e: records[e[0]]['steam_build'])
           f'{b}: ui/hint.chosen == 0xb0')
     check(consts['ui/hint.hide_glyph']['ok'] and consts['ui/hint.hide_glyph']['value'] == 0x29,
           f'{b}: ui/hint.hide_glyph == 0x29')
-    check(consts['ui/hint.record_last']['ok'] and consts['ui/hint.record_last']['value'] == 0xc0 and
-          consts['ui/hint.record_last'].get('source', '').startswith('2 captures'),
-          f'{b}: ui/hint.record_last == 0xc0 with 2 agreeing captures')
+    check(consts['ui/hint.record_last']['ok'] and consts['ui/hint.record_last']['value'] == 0xc0,
+          f'{b}: ui/hint.record_last == 0xc0')
 
     img = bytes(image.img)
     draw_fn = found['ui/ActionHintDraw']['rva']
@@ -154,6 +155,9 @@ for sha, exe in sorted(exes.items(), key=lambda e: records[e[0]]['steam_build'])
     bind_fn = found['ui/ActionHintBindingDraw']['rva']
     check(img[draw_call] == 0xe8 and rel(img, draw_call) == bind_fn,
           f'{b}: ui/ActionHintDrawCall ({draw_call:#x}) is E8 call to ui/ActionHintBindingDraw ({bind_fn:#x})')
+    check(img[draw_call-0xd2:draw_call-0xcd] == bytes.fromhex('48 8d 54 24 40') and
+          img[draw_call-0x56:draw_call-0x4e] == bytes.fromhex('48 8d 8c 24 c0 00 00 00'),
+          f'{b}: lea rdx,[rsp+0x40] and lea rcx,[rsp+0xc0] before the call')
     # ActionHint calls ActionHintDraw twice (with and without toggle switch)
     ah = found['ui/ActionHint']['rva']
     ah_calls = [ah + off for off in range(0, 0x760) if img[ah + off] == 0xe8 and rel(img, ah + off) == draw_fn]
@@ -165,15 +169,15 @@ for sha, exe in sorted(exes.items(), key=lambda e: records[e[0]]['steam_build'])
     # Site pin checks on the four hint-bar mid links
     site_subset = {'sites': {k: test_doc['sites'][k] for k in ('ui/ActionHints', 'ui/ActionHint',
                                                                 'ui/ActionHintCopied', 'ui/ActionHintDrawCall')}}
-    _sres, bad = check_sites(site_subset, res, found, consts, f'client-{b}', None)
+    _sres, bad = check_sites(site_subset, res, found, consts, str(exe), fptool)
     check(bad == 0, f'{b}: site pin checks pass for all four hint-bar mid links')
 
     if b >= 27054636:
         check(feats['ui.game_hints'], f'{b}: ui.game_hints feature resolves')
 
 # 3. Pinned 27410447 checks + graceful fallback check
-if 27410447 in resolved:
-    image, _res, found, consts, feats, rec = resolved[27410447]
+if current:
+    image, found, rec = current
     for sym, want in EXPECTED_27410447.items():
         check(found[sym]['rva'] == want and int(rec['symbols'][sym], 16) == want,
               f'27410447: {sym} == {want:#x} (matches build record)')
@@ -188,4 +192,13 @@ if 27410447 in resolved:
     check(not bfound['ui/ActionHintDrawCall']['ok'] and bfeats['ui.game_hints'],
           '27410447: missing ui/ActionHintDrawCall keeps ui.game_hints feature open for graceful fallback')
 
-print(f'ui game hints sigdb: {checks} passed ({len(resolved)} client build(s) checked)')
+    # A different last dword in the second copy must not invalidate ActionHint's required record_last.
+    changed = copy.copy(image)
+    changed.img = bytearray(image.img)
+    changed.img[found['ui/ActionHintDrawCall']['rva'] - 96] ^= 4
+    _found, changed_consts, changed_feats = Resolver(changed, test_doc).run()
+    check(not _found['ui/ActionHintDrawCall']['ok'] and changed_feats['ui.game_hints'] and
+          changed_consts['ui/hint.record_last']['value'] == 0xc0,
+          '27410447: a changed second copy cannot close the original hint feature')
+
+print(f'ui game hints sigdb: {checks} passed ({len(exes)} client build(s) checked)')
