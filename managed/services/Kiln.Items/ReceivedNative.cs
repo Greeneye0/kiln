@@ -4,6 +4,7 @@
 // v2 (0.2.0-dev.32.11): listen_v2 at 32 (table 40 bytes) with 96-byte rows: the v1 row, then the item it replaced.
 // v3 (0.2.0-dev.32.12): listen_v3 at 40 (table 48 bytes) with 184-byte rows: the v2 row, then who made a World row's
 // source (kiln.spawn's origin, checked at the commit); the status's reserved2 bit 0x1 says the rows can name it.
+// v4 (1.0.0): listen_contents at 48 (table 56 bytes) with 48-byte rows for the holders that are not players; status bit 0x2.
 using System.Runtime.InteropServices;
 
 namespace Kiln;
@@ -21,6 +22,10 @@ internal static unsafe class ReceivedNative
     public const uint OriginUnknown = 0, OriginGame = 1, OriginMod = 2;
     // kiln-game-value: not a game value: Kiln's own ABI bit KILN_RECEIVED_HAS_SOURCE_ORIGIN (status reserved2, v3)
     public const uint StatusHasSourceOrigin = 0x1;
+    // kiln-game-value: not a game value: Kiln's own ABI bit KILN_RECEIVED_HAS_CONTENTS (status reserved2, v4)
+    public const uint StatusHasContents = 0x2;
+    // kiln-game-value: not a game value: Kiln's own ABI flags KILN_CONTENTS_* (kiln_items_received.h, v4)
+    public const uint ContentsByKiln = 0x1, ContentsManyPlayers = 0x2, ContentsIncomplete = 0x4;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Row
@@ -52,6 +57,14 @@ internal static unsafe class ReceivedNative
         public uint SourceOrigin, Reserved;
         public ulong SourceOwner, SourceStamp;
         public fixed byte SourceMod[64];
+    }
+
+    /// <summary>KilnItemsContents (v4): one item of one container whose contents changed in one step.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ContentsRow
+    {
+        public uint Container, Item, Came, Went, Player, Flags;
+        public ulong Owner, Step, Reserved;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -88,6 +101,24 @@ internal static unsafe class ReceivedNative
     {
         public TableV2 V2;
         public delegate* unmanaged[Cdecl]<ulong, uint, delegate* unmanaged[Cdecl]<RowV3*, uint, void*, void>, void*, ulong*, int> ListenV3;
+    }
+
+    /// <summary>The v4 table: v3, then listen_contents (owner, record size, fn, user, handle).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableV4
+    {
+        public TableV3 V3;
+        public delegate* unmanaged[Cdecl]<ulong, uint, delegate* unmanaged[Cdecl]<ContentsRow*, uint, void*, void>, void*, ulong*, int> ListenContents;
+    }
+
+    /// <summary>The v4 table, or null when kiln-items.dll is older than 1.0.0.</summary>
+    public static TableV4* V4
+    {
+        get
+        {
+            var t = T;
+            return t != null && t->Header.Size >= (uint)sizeof(TableV4) && ((TableV4*)t)->ListenContents != null ? (TableV4*)t : null;
+        }
     }
 
     /// <summary>The v3 table, or null when kiln-items.dll serves v2 or v1 only (before 0.2.0-dev.32.12).</summary>
@@ -137,15 +168,16 @@ internal static unsafe class ReceivedNative
     }
 
     /// <summary>kiln.items.received's status (null: no table, or it refused). SourceOrigins: the status's
-    /// KILN_RECEIVED_HAS_SOURCE_ORIGIN bit (v3; false from an older kiln-items.dll).</summary>
-    public static (bool Available, string Detail, bool SourceOrigins)? StatusOf()
+    /// KILN_RECEIVED_HAS_SOURCE_ORIGIN bit (v3; false from an older kiln-items.dll). Contents: KILN_RECEIVED_HAS_CONTENTS (v4).</summary>
+    public static (bool Available, string Detail, bool SourceOrigins, bool Contents)? StatusOf()
     {
         var t = T;
         if (t == null) return null;
         Status s = default;
         s.Size = (uint)sizeof(Status);
         if (t->GetStatus(&s) != ItemsNative.Ok) return null;
-        return (s.Available != 0, ItemsNative.Text(s.Detail, 160), (s.Reserved2 & StatusHasSourceOrigin) != 0);
+        return (s.Available != 0, ItemsNative.Text(s.Detail, 160), (s.Reserved2 & StatusHasSourceOrigin) != 0,
+            V4 != null && (s.Reserved2 & StatusHasContents) != 0);
     }
 
     /// <summary>Tests: answer <paramref name="table"/> instead of the backend's (null: none).</summary>

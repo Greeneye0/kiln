@@ -170,6 +170,21 @@ public sealed class FakeInventory
         });
     }
 
+    /// <summary>Moves up to <paramref name="count"/> x <paramref name="item"/> into another inventory, as a player who drags them:
+    /// what fits goes, gear keeps its item entity. Returns how many moved. A container on either side changes, so the next
+    /// step posts its <see cref="ContainerContentsEvent"/>, with the player when the other side is theirs. Since 1.0.0.</summary>
+    /// <exception cref="ArgumentException">The game has no such item, or the count is below 1.</exception>
+    public int MoveTo(FakeInventory to, ItemId item, int count = 1)
+    {
+        ArgumentNullException.ThrowIfNull(to);
+        ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
+        return _harness.Run(() =>
+        {
+            var info = Fake.Item(item.Value) ?? throw new ArgumentException($"the game has no item {item} (add it with kiln.Items.AddItem)", nameof(item));
+            return Fake.Move(_inv, to._inv, info, count);
+        });
+    }
+
     /// <summary>Empties every slot, as if the game had (gear's item entities go too).</summary>
     public void Clear() => _harness.Run(() => Fake.Clear(_inv));
 
@@ -216,6 +231,10 @@ public sealed class FakeInventory
 /// the slot must be the owner's and still hold the stack as read (<c>SlotChanged</c> otherwise), then the whole stack goes and
 /// the new item comes in one transaction, in that slot first, then in empty slots, never on other stacks, all or nothing
 /// (<c>NoRoom</c> keeps the old stack). It is recorded in <see cref="Calls"/> as a give of the new item.</para>
+/// <para><b>Container contents</b> (since 1.0, <c>items.contents</c>): <see cref="ContainerContentsEvent"/> and
+/// <see cref="global::Kiln.Items.OnContentsChanged"/> run Kiln.Items' own code. The kit compares each container with what it held
+/// a step before, whatever changed it: a give or take, or a player's drag (<see cref="FakeInventory.MoveTo"/>).
+/// <see cref="FakeInventory.Put"/> and <see cref="FakeInventory.Clear"/> set the scene and post nothing.</para>
 /// <para><b>Not modelled</b> (they report offline): water (<c>items.fuel</c>), moves between inventories
 /// (<c>items.move</c>: the v3 functions are not there), reading container names (<c>items.names</c>), transfer hooks, item instances (locations,
 /// save-record fields, <c>Items.Held</c>), equip and unequip, recipe results, upgrades and gem slots at creation; the

@@ -5338,6 +5338,48 @@
       "confidence": "checked",
       "note": "reads each committed server-world transaction's op list inside the game's commit; nothing written, the commit runs unchanged"
     },
+    "items.contents": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.items",
+      "class": 2,
+      "inputs": {
+        "features": [
+          "items.received"
+        ],
+        "constants": [
+          "items/op.destroy",
+          "items/op.type",
+          "items/op.item"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "items/InventoryCommit",
+          "mode": "observe",
+          "at": "native/services/items/received.cpp#install_locked"
+        },
+        {
+          "symbol": "items/InventoryDestroyStack",
+          "mode": "observe",
+          "at": "native/services/items/received.cpp#install_destroy_locked"
+        }
+      ],
+      "api": [
+        "ContainerContentsEvent",
+        "Items.ContentsEventsAvailable"
+      ],
+      "evidence": [
+        "native/services/items/received.cpp",
+        "native/services/items/contents_logic.h",
+        "docs/re/items.md#25-items-arriving-the-pickup-notice-and-moves-like-a-pickup-020-dev3211-lane-items-received-dis-cap"
+      ],
+      "confidence": "checked",
+      "note": "reads what each committed server-world transaction took out of and put into the holders that are not players; nothing written, both calls run unchanged"
+    },
     "items.move.pickup": {
       "kind": "sigdb-feature",
       "sides": [

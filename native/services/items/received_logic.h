@@ -34,6 +34,8 @@ enum class OpKind : uint8_t {
     PutMoved,    // the put half of a move (putItems): the stack keeps its item entity
     Take,        // removeItems' take
     TakeMoved,   // the take half of a move (takeItems)
+    Destroy,     // a whole stack thrown away (destroyItemStack): only contents_logic.h counts it; the game's own received
+                 // arrivals net against takes alone, as before
 };
 
 // One op of the transaction, with what the hook found about its slot's holder.

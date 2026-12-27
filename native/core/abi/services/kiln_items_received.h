@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT
- * kiln.items.received v2 (v1 since 0.2.0-dev.32.11; v2, the replaced item, below): every item that enters a player's
+ * kiln.items.received v4 (v1 since 0.2.0-dev.32.11; the later parts below): every item that enters a player's
  * inventories, whoever moved it there, with where it came from. Served by kiln-items.dll; a table of its own (kiln.items
  * does not grow). Capability: items.received (the sigdb feature of the same name). Managed face: Kiln.Items
  * (ItemsReceivedEvent, ReceivedKind, Items.ReceivedEventsAvailable). docs/kiln/services/items.md "Items received";
@@ -39,7 +39,17 @@
  * generation and recorded SpawnTime); then the row names the mod, the spawn's owner and its spawn stamp. Everything
  * else is UNKNOWN: an entity the game, another loader's mod or the save made, one Kiln could not check, any row that is
  * not WORLD. Kiln never says GAME: the code is reserved, as nothing yet proves that the game itself made an entity. listen,
- * listen_v2 and their rows stay as they are (frozen). */
+ * listen_v2 and their rows stay as they are (frozen).
+ *
+ * v4 (since 1.0.0): listen_contents, the other side of the same commit: what came into and went out of the inventories of
+ * everything that is NOT a player (a chest, a station, a villager, a corpse, a player storage holder), whatever did it.
+ * Capability items.contents (the sigdb feature of the same name; status reserved2 KILN_RECEIVED_HAS_CONTENTS). The rows
+ * of one sim step are put together per holder before they are delivered: at most one group of rows per holder and step,
+ * with the net per item, so a sort, a split or a take that is put back in the same step is no row. A piece of gear is
+ * followed by its item entity: one piece swapped for another of the same item is came 1 and went 1. World load, an area
+ * streaming in or out and a holder that goes away are no transaction and so no row. The first listen_contents also puts
+ * a hook on the game's "throw this stack away" call, which writes the count to 0 before the commit sees it. While only
+ * listen/listen_v2/listen_v3 listeners exist nothing of this is read, and the other way round. */
 #ifndef KILN_ITEMS_RECEIVED_H
 #define KILN_ITEMS_RECEIVED_H
 #include "../kiln_api.h"
@@ -48,8 +58,8 @@ extern "C" {
 #endif
 
 #define KILN_ITEMS_RECEIVED_SERVICE "kiln.items.received"
-#define KILN_ITEMS_RECEIVED_VERSION 3u /* v2 (0.2.0-dev.32.11) appends listen_v2, v3 (0.2.0-dev.32.12) listen_v3; check
-                                          header.size */
+#define KILN_ITEMS_RECEIVED_VERSION 4u /* v2 (0.2.0-dev.32.11) appends listen_v2, v3 (0.2.0-dev.32.12) listen_v3, v4
+                                          (1.0.0) listen_contents; check header.size */
 
 /* KilnItemsReceived.kind: where the items came from. Append-only stable codes; a reader treats an unknown code as UNKNOWN. */
 enum {
@@ -132,8 +142,37 @@ typedef struct KilnItemsReceivedV3 {
 /* As KilnItemsReceivedFn, with v3 rows. */
 typedef void(KILN_CALL* KilnItemsReceivedV3Fn)(const KilnItemsReceivedV3* rows, uint32_t count, void* user);
 
+/* KilnItemsContents.flags (v4, 1.0.0) */
+enum {
+    KILN_CONTENTS_BY_KILN = 0x1u,      /* every transaction of the step on this holder was a kiln.items request of one owner
+                                          (owner says whose; 0: Kiln's own work, or not known) */
+    KILN_CONTENTS_MANY_PLAYERS = 0x2u, /* more than one player changed it in this step: player is 0 */
+    KILN_CONTENTS_INCOMPLETE = 0x4u,   /* the counts may be short: a transaction with more than 512 ops, more kinds of item
+                                          than Kiln keeps for one step, or a thrown-away stack whose count was not read */
+};
+
+/* v4 (1.0.0): one item of one holder whose contents changed in one step. 48 bytes; listen_contents takes exactly this
+ * size. The rows of a holder follow each other in the batch. */
+typedef struct KilnItemsContents {
+    KilnEntity container; /* 0: the holder of the inventory: the chest itself, never one of its pages */
+    uint32_t item;        /* 4: the item id */
+    uint32_t came;        /* 8: how many came in (net over the step) */
+    uint32_t went;        /* 12: how many went out. came and went are both above 0 only for gear: other pieces of the item */
+    KilnEntity player;    /* 16: the player who did it: the other side of the move, else the transaction's operator; 0 when
+                             the game names none (a mod, a villager, the game itself) or MANY_PLAYERS */
+    uint32_t flags;       /* 20: KILN_CONTENTS_* */
+    KilnOwner owner;      /* 24: BY_KILN: the owner of the request */
+    uint64_t step;        /* 32: the sim step */
+    uint64_t reserved;    /* 40: 0 */
+} KilnItemsContents;
+
+/* Tick thread, Pre of the step after the commits, after the received rows: one call per listener with every row of that
+ * step. The rows are valid during the call. Never called inside a game transaction. */
+typedef void(KILN_CALL* KilnItemsContentsFn)(const KilnItemsContents* rows, uint32_t count, void* user);
+
 /* KilnItemsReceivedStatus.reserved2 bits (v3, 0.2.0-dev.32.12; 0 from an older kiln.items) */
 enum {
+    KILN_RECEIVED_HAS_CONTENTS = 0x2u, /* v4 (1.0.0): listen_contents works on this build */
     KILN_RECEIVED_HAS_SOURCE_ORIGIN = 0x1u, /* v3 rows can say MOD: kiln.items found a kiln.spawn with origin() and that
                                                kiln.spawn can check entities (KILN_SPAWN_CAP_ORIGIN) */
 };
@@ -144,7 +183,7 @@ typedef struct KilnItemsReceivedStatus {
     uint8_t hooked;         /* 1: the commit hook is installed (a listener came once) */
     uint16_t reserved;      /* 0 */
     uint32_t listeners;     /* listeners now */
-    uint32_t reserved2;     /* KILN_RECEIVED_HAS_SOURCE_ORIGIN (v3); 0 from an older kiln.items */
+    uint32_t reserved2;     /* KILN_RECEIVED_HAS_SOURCE_ORIGIN (v3), KILN_RECEIVED_HAS_CONTENTS (v4); 0 from an older one */
     uint64_t commits;       /* server-world commits the hook read while someone listened */
     uint64_t rows;          /* rows queued */
     uint64_t dropped;       /* rows dropped: more than 4096 waited for delivery */
@@ -167,6 +206,11 @@ typedef struct KilnItemsReceivedApi {
      * be sizeof(KilnItemsReceivedV3) (184): any other size is KILN_ERR_INVALID_ARGUMENT. Otherwise as listen_v2. */
     KilnResult(KILN_CALL* listen_v3)(KilnOwner owner, uint32_t record_size, KilnItemsReceivedV3Fn fn, void* user,
                                      uint64_t* out_handle);
+    /* v4 (1.0.0; check header.size): listen to what comes into and goes out of everything that is not a player.
+     * record_size must be sizeof(KilnItemsContents) (48): any other size is KILN_ERR_INVALID_ARGUMENT. KILN_ERR_UNAVAILABLE
+     * where status lacks KILN_RECEIVED_HAS_CONTENTS. Otherwise as listen (the same 64 listeners, end, cancellation). */
+    KilnResult(KILN_CALL* listen_contents)(KilnOwner owner, uint32_t record_size, KilnItemsContentsFn fn, void* user,
+                                           uint64_t* out_handle);
 } KilnItemsReceivedApi;
 
 #ifdef __cplusplus
@@ -192,8 +236,12 @@ static_assert(sizeof(KilnItemsReceivedV3) == 184 && offsetof(KilnItemsReceivedV3
               "KilnItemsReceivedV3 layout");
 static_assert(sizeof(void*) != 8 || (offsetof(KilnItemsReceivedApi, listen) == 8 && offsetof(KilnItemsReceivedApi, status) == 24 &&
                                      offsetof(KilnItemsReceivedApi, listen_v2) == 32 &&
-                                     offsetof(KilnItemsReceivedApi, listen_v3) == 40 && sizeof(KilnItemsReceivedApi) == 48),
-              "KilnItemsReceivedApi is 48 bytes on x64 (v1 ends at 32, v2 at 40)");
+                                     offsetof(KilnItemsReceivedApi, listen_v3) == 40 &&
+                                     offsetof(KilnItemsReceivedApi, listen_contents) == 48 && sizeof(KilnItemsReceivedApi) == 56),
+              "KilnItemsReceivedApi is 56 bytes on x64 (v1 ends at 32, v2 at 40, v3 at 48)");
+static_assert(sizeof(KilnItemsContents) == 48 && offsetof(KilnItemsContents, player) == 16 &&
+                  offsetof(KilnItemsContents, owner) == 24 && offsetof(KilnItemsContents, step) == 32,
+              "KilnItemsContents layout");
 #endif
 
 #endif /* KILN_ITEMS_RECEIVED_H */

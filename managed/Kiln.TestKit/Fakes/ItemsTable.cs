@@ -924,7 +924,7 @@ internal sealed unsafe partial class ItemsFake
     public const string TransactionFeature = "items.transaction", ReadFeature = "items.read", ProgramFeature = "items.program";
 
     public static readonly string[] Features = [TransactionFeature, ReadFeature, ProgramFeature, GearFeature, PowerFeature, ArmorFeature, RenameFeature, GiveEquipFeature,
-        InstanceAmmoFeature];
+        InstanceAmmoFeature, ContentsFeature];
 
     public static readonly string[] OfflineRows = ["items.fuel", "items.move", "items.names", "items.transfer", "items.moves", "items.instances",
         "items.equip", "items.equip_sets", "items.pide_options", "items.result_peek", "items.recipe"];
@@ -1106,6 +1106,7 @@ internal sealed unsafe partial class ItemsFake
             for (var i = 1; i < inventories; i++) links.Add(World.Create(null));  // each further 8-slot inventory is an entity of its own
             var inv = new Inv { Owner = entity, IsPlayer = false, Links = links, Slots = NewSlots(inventories) };
             _inventories[entity] = inv;
+            _held?.Add(entity, []);  // a container made while somebody listens: what comes in from now on is a change
             // the game's container carries keen::ecs::Inventory (sigdb types: 96 bytes, slots: StaticArray<ItemStack, 8>),
             // which World.Has, World.Find and the task-thread queries see; its bytes stay zero here (the contents are the
             // items fake's: Items.Read)
@@ -1370,6 +1371,7 @@ internal sealed unsafe partial class ItemsFake
             {
                 if (r.Status is ItemsAbi.Done or ItemsAbi.Partial && !dry) _committed++;
                 else _rolledBack++;
+                if (!dry && r.Done > 0 && _inventories.TryGetValue(job.Request.Entity, out var touched)) Touched(touched, job.Owner, 0);
                 _calls.Add(new FakeItemsCall(step, job.Mod, job.Take, new EntityId(job.Request.Entity), new ItemId(job.Request.Item),
                     (int)job.Request.Count, (int)r.Done, (ItemsStatus)r.Status, dry));
             }
@@ -1383,6 +1385,7 @@ internal sealed unsafe partial class ItemsFake
         RunUpgrades(step);
         RunRenames(step);
         RunGiveEquips(step);
+        DeliverContents(step);
     }
 
     private const uint ErrorNoItem = 0x15, ErrorNoSetup = 0x16;
@@ -1537,6 +1540,16 @@ internal sealed unsafe partial class ItemsFake
     {
         lock (_lock)
         {
+            var fit = 0;
+            Quietly(inv, () => fit = PutNow(inv, item, count));
+            return fit;
+        }
+    }
+
+    private int PutNow(Inv inv, FakeItem item, int count)
+    {
+        lock (_lock)
+        {
             var left = count;
             for (var pass = 0; pass < 2 && left > 0; pass++)
                 for (var i = 0; i < inv.Slots.Length && left > 0; i++)
@@ -1561,6 +1574,11 @@ internal sealed unsafe partial class ItemsFake
     }
 
     public void Clear(Inv inv)
+    {
+        lock (_lock) Quietly(inv, () => ClearNow(inv));
+    }
+
+    private void ClearNow(Inv inv)
     {
         lock (_lock)
             foreach (var s in inv.Slots)

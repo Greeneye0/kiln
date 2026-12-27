@@ -43,6 +43,10 @@ public static unsafe partial class Items
         /// 0.2.0-dev.32.11); Kiln.Items lowers it when that table is missing (an older kiln-items.dll) or says it is off.</summary>
         public const string Received = "items.received";
 
+        /// <summary>sigdb: the same hook read for what is no player, behind <see cref="ContainerContentsEvent"/> (kiln.items.received
+        /// v4, 1.0.0); Kiln.Items lowers it when that table is older or missing, or says it is off.</summary>
+        public const string Contents = "items.contents";
+
         /// <summary>sigdb: <see cref="MoveOptions.AsPickup"/> (0.2.0-dev.32.11): the commit's pickup notice armed by a move;
         /// Kiln.Items lowers it when kiln.items does not set KILN_ITEMS_HAS_PICKUP_MOVE (an older one, or moves off).</summary>
         public const string MovePickup = "items.move.pickup";
@@ -533,12 +537,17 @@ public static unsafe partial class Items
         {
             var (reason, text) = Cause(CapabilityReason.ServiceMissing, "kiln.items is not loaded", Caps.Service);
             Lower(Caps.Received, reason, text);
+            Lower(Caps.Contents, reason, text);
             return;
         }
         if (ReceivedNative.StatusOf() is not { } status)
             Lower(Caps.Received, CapabilityReason.ServiceOlder, "kiln.items.received is not loaded (an older kiln-items.dll; update Kiln)");
         else if (!status.Available)
             Off(Caps.Received, status.Detail, Caps.Transaction);
+        if (ReceivedNative.V4 == null)
+            Lower(Caps.Contents, CapabilityReason.ServiceOlder, "kiln.items.received has no listen_contents (an older kiln-items.dll; update Kiln)");
+        else if (ReceivedNative.StatusOf() is not { Contents: true })
+            Off(Caps.Contents, ReceivedNative.StatusOf()?.Detail ?? "", Caps.Transaction);
     }
 
     // fishing.catch_count is kiln.fishing's row: what kiln-items.dll resolved at its start, lowered here when the table is

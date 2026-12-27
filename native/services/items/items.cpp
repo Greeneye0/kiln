@@ -2607,8 +2607,15 @@ void resolve() {
                                 E.tx_empty_state > 0 && E.tx_touched_count > 0 && E.tx_touched_count + 8 <= E.tx_size;
             E.received_ok = E.tx_ok && feat("items.received") && op && words && guards &&
                             gf::items::componentMapFind::is_resolved();
+            // 1.0.0 (docs/re/items.md section 25 "A stack thrown away"): the contents of what is no player (listen_contents)
+            int64_t destroy = 0;
+            E.contents_ok = E.received_ok && feat("items.contents") && cst("items/op.destroy", &destroy) && destroy > 0 &&
+                            destroy < 256 && destroy != take && destroy != take_moved && destroy != put_moved &&
+                            gf::items::inventoryDestroyStack::is_resolved();
+            E.op_destroy = static_cast<uint8_t>(destroy);
             E.pickup_move_ok = E.move_ok && feat("items.move.pickup") && words && cst("items/tx.knowledge", &E.tx_knowledge) &&
                                E.tx_knowledge > 0 && E.tx_knowledge + 8 <= E.tx_size;
+            LOGI("container contents (kiln.items.received listen_contents): %s", E.contents_ok ? "on" : "OFF (items.contents)");
             LOGI("items received (kiln.items.received): %s; moves like a pickup (KILN_ITEMS_MOVE_AS_PICKUP): %s",
                  E.received_ok ? "on" : "OFF (items.received)", E.pickup_move_ok ? "on" : "OFF (items.move.pickup)");
         }

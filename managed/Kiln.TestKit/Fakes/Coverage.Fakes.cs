@@ -82,6 +82,12 @@ public static partial class Coverage
             "PlayerStorage, a container what the test sets (FakeInventory.Kind; Unknown by default, as an ordinary chest). Offline: the " +
             "game's components (FactoryStation, the bases' crafting stock) are not read",
             [InventoryKindsNative.Service, Items.InventoryKindsCapability]);
+        Row("Container contents", CoverageKind.RecordingFake,
+            "Kiln.Items' ContainerContentsEvent and Items.OnContentsChanged on the kit's kiln.items.received (listen_contents): each " +
+            "container is compared with what it held a step before, one event per container and step with what came and went; a mod's Give " +
+            "or Take carries its mod, FakeInventory.MoveTo the player whose inventory is one side; the test's own hand (Put, Clear) is no " +
+            "change. Offline: what players receive (ItemsReceivedEvent), and the game's own moves, crafting and loot",
+            [ReceivedNative.Service, ItemsFake.ContentsFeature]);
         Row("Combat", CoverageKind.RecordingFake,
             "Kiln.Combat's own code on the kit's kiln.combat (the v1 table): health is what the test gives an entity of the fake world " +
             "or a fake player (KilnHarness.Combat.SetHealth); a mod's Damage or Kill and the game's hit (KilnHarness.Combat.Hit) apply " +

@@ -83,6 +83,8 @@ struct Engine {
     int64_t tx_attributes = 0, tx_owner = 0, tx_slot_selection = 0, op_emptied = 0;
     bool tx_layout_ok = false, op_layout_ok = false;
     uint8_t op_put_moved = 0, op_take_moved = 0, op_take = 0;
+    uint8_t op_destroy = 0;     // a whole stack thrown away (1.0.0, listen_contents)
+    bool contents_ok = false;   // kiln.items.received v4 (feature items.contents)
     int64_t tx_flags = 0, tx_source = 0, tx_knowledge = 0;
     uint8_t tx_pickup = 0;
     bool received_ok = false;

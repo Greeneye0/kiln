@@ -513,6 +513,26 @@
         }
       ]
     },
+    "items/InventoryDestroyStack": {
+      "comment": "destroyItemStack: throws a whole stack away inside a transaction: (Result12* out, tx, u64 slot). A client's transfer with the Destroy amount, the gem forge's recycling and a few item uses call it. It sets the cell's count and item entity to 0 and queues op kind items/op.destroy with amount 0, so the commit cannot tell how many went. Server 26430253 0x1b27a0, 27410843 0x1b5a20 (docs/re/items.md section 25)",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 18 48 89 6C 24 20 57 48 83 EC 40 48 8B F9 49 8B D8 48 8D 4C 24 20 48 8B EA E8"
+        }
+      ]
+    },
+    "@items/InventoryDestroyStack.op": {
+      "comment": "the op destroyItemStack queues: the emptied byte, its kind items/op.destroy, the slot, the item, amount 0. Server 27410843 0x1b5b0d",
+      "find": [
+        {
+          "scope": {
+            "symbol": "items/InventoryDestroyStack",
+            "size": 384
+          },
+          "pattern": "C6 40 {items/op.emptied:d8} 01 C6 40 {items/op.type:d8} {items/op.destroy:d8} 48 89 18 41 8B 0E 89 48 {items/op.item:d8} 33 C9 66 89 48 {items/op.amount:d8}"
+        }
+      ]
+    },
     "items/QuickStack": {
       "comment": "quick stack (shroudlink hook point `quick_stack`, MIT; a player's R key and, once per chest, a Quick Stack Station): (Result12* out, tx, u32 to, u32 from, feedback*). Server 26430253 0x1b3830",
       "find": [
@@ -1496,6 +1516,21 @@
         "items/tx.guard_flags",
         "items/tx.empty_state",
         "items/tx.touched_count"
+      ]
+    },
+    "items.contents": {
+      "comment": "container contents (1.0.0): the same commit hook also reads what goes, for the holders that are not players, and a hook on destroyItemStack notes a thrown-away stack's count before the game sets it to 0",
+      "requires": [
+        "items.received"
+      ],
+      "symbols": [
+        "items/InventoryDestroyStack",
+        "@items/InventoryDestroyStack.op"
+      ],
+      "constants": [
+        "items/op.destroy",
+        "items/op.type",
+        "items/op.item"
       ]
     },
     "items.move.pickup": {

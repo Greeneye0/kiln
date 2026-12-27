@@ -907,6 +907,12 @@ inline constexpr KilnSigArg kParams_Items_SlotTransferAmount[] = {
     {{"amount", 6}, KILN_SIG_U16, 2u},
 };
 
+inline constexpr KilnSigArg kParams_Items_InventoryDestroyStack[] = {
+    {{"resultOut", 9}, KILN_SIG_PTR, 8u},
+    {{"tx", 2}, KILN_SIG_PTR, 8u},
+    {{"slot", 4}, KILN_SIG_U64, 8u},
+};
+
 inline constexpr KilnSigArg kParams_Items_QuickStack[] = {
     {{"resultOut", 9}, KILN_SIG_PTR, 8u},
     {{"tx", 2}, KILN_SIG_PTR, 8u},
@@ -5847,6 +5853,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"items.recipeApply", "Recipe Apply", "items/RecipeApply", "", 0x0036007au, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 8u, 4u, KILN_SIG_U32, 4u, false, nullptr, 0u},
     {"items.slotTransfer", "Inventory Slot Transfer", "items/SlotTransfer", "items.move", 0x0036007bu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL, 5u, 1u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"items.slotTransferAmount", "Inventory Slot Transfer Amount", "items/SlotTransferAmount", "items.move", 0x003602a1u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL, 5u, 1u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"items.inventoryDestroyStack", "Inventory Destroy Stack", "items/InventoryDestroyStack", "items.contents", 0x00360517u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"items.quickStack", "Inventory Quick Stack", "items/QuickStack", "", 0x0036007cu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL | KILN_GF_MODE_OVERRIDE, 5u, 1u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"items.moveAll", "Inventory Move All", "items/MoveAll", "", 0x0036007du, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL | KILN_GF_MODE_OVERRIDE, 6u, 2u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"items.unequipItem", "Unequip Item", "items/UnequipItem", "", 0x0036007eu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL, 4u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
@@ -6807,6 +6814,7 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 8u, kParams_Items_RecipeApply, KILN_SIG_U32, 4u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 5u, kParams_Items_SlotTransfer, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 5u, kParams_Items_SlotTransferAmount, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Items_InventoryDestroyStack, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 5u, kParams_Items_QuickStack, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 6u, kParams_Items_MoveAll, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 4u, kParams_Items_UnequipItem, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},

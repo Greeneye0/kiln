@@ -4959,6 +4959,40 @@
       "returns": "opaquePtr"
     },
     {
+      "id": "items.inventoryDestroyStack",
+      "displayName": "Inventory Destroy Stack",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "items/InventoryDestroyStack",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe",
+        "before"
+      ],
+      "capability": "items.contents",
+      "doc": "Throws a whole stack away inside an inventory transaction: the cell's count and item entity become 0 at once.",
+      "params": [
+        {
+          "name": "resultOut",
+          "type": "sretPtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "tx",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "slot",
+          "type": "slotId",
+          "reg": "r8"
+        }
+      ],
+      "returns": "opaquePtr",
+      "notes": "The op it queues has amount 0; received.cpp (listen_contents) reads the count before the call."
+    },
+    {
       "id": "items.quickStack",
       "displayName": "Inventory Quick Stack",
       "side": "both",
