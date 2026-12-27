@@ -55,6 +55,21 @@ public sealed class OnHitSweepTests
     }
 
     [Fact]
+    public void A_steady_sweep_does_not_allocate_a_snapshot_on_each_pass()
+    {
+        var running = new Dictionary<(uint, uint), EntityRef>();
+        for (uint i = 1; i <= 500; i++) running.Add((i, 1), new EntityRef(new EntityId(5000 + i), i));
+        var seen = running.Keys.ToHashSet();
+        void Pass() => BlockRuntime.Sweep(running, seen, static _ => true, static _ => throw new InvalidOperationException());
+        Pass();
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 20; i++) Pass();
+        var cost = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal(0, cost);
+        Assert.Equal(500, running.Count);
+    }
+
+    [Fact]
     public void An_unavailable_destroy_does_not_interrupt_the_other_weapons()
     {
         var running = new Dictionary<(uint, uint), EntityRef>
