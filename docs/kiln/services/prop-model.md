@@ -56,7 +56,8 @@ the old body goes only when the new one is there.
 
 Kiln keeps the choice beside the save, never in it. After a restart the piece is found again by its place, its template and
 the item it was placed with, and shows the model as soon as the mod that chose it is loaded.
-Kiln looks within 1 cm. Ambiguous matches wait. A box that came back under a different template needs the same
+Kiln looks within 1 cm. Ambiguous matches wait. If Kiln recorded a placement item, it waits for that item to
+be readable before showing the choice. A box that came back under a different template needs the same
 placement item. Kiln can recognize a fresh replacement by its spawn time. If the piece was replaced while Kiln
 was absent and the save gives both pieces the same template, place and item, Kiln cannot tell them apart.
 Unreadable or newer choices stay in the file. Changes to those pieces last for the current session.

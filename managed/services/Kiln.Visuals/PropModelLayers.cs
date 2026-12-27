@@ -64,6 +64,7 @@ internal static class PropModelLayers
 
     private static readonly object Gate = new();
     private static readonly Dictionary<uint, Piece> Pieces = new();
+    private static readonly HashSet<EntityId> Unconfirmed = [];  // waiting for a saved UsedItem
     private static readonly Dictionary<string, ModContext?> Awake = new(StringComparer.Ordinal);  // mods whose choices show
     private static readonly HashSet<string> Asleep = new(StringComparer.Ordinal);  // mods with choices that aren't loaded
     private static readonly HashSet<string> Retired = new(StringComparer.Ordinal);
@@ -108,6 +109,7 @@ internal static class PropModelLayers
         lock (Gate)
         {
             Pieces.Clear();
+            Unconfirmed.Clear();
             Awake.Clear();
             Asleep.Clear();
             Retired.Clear();
@@ -195,6 +197,7 @@ internal static class PropModelLayers
         lock (Gate)
         {
             Pieces.Clear();
+            Unconfirmed.Clear();
             Asleep.Clear();
             Retired.Clear();
             _fullTold = false;
@@ -225,7 +228,10 @@ internal static class PropModelLayers
         if (store?.Get(piece, Scope, Key) is { } json)
         {
             if (Parse(json) is not { } saved) store = null;  // leave unknown formats intact
-            else if (first) Restore(piece, now, saved);
+            else if (first || saved.Item != 0 && ItemOf(piece) == 0)
+            {
+                if (!Restore(piece, now, saved)) store = null;
+            }
         }
         var id = mod.Info.Id;
         lock (Gate)
@@ -384,13 +390,20 @@ internal static class PropModelLayers
         Restore(piece, now, saved);
     }
 
-    private static void Restore(EntityId piece, (Guid Template, ulong Serial) now, Saved saved)
+    // False while an item the save identified is unreadable. Do not overwrite that record in the meantime.
+    private static bool Restore(EntityId piece, (Guid Template, ulong Serial) now, Saved saved)
     {
-        if (saved.Item != 0 && ItemOf(piece) is var item && item != 0 && item != saved.Item)
+        if (saved.Item != 0 && ItemOf(piece) is var item && item != saved.Item)
         {
+            if (item == 0)
+            {
+                lock (Gate) Unconfirmed.Add(piece);
+                if (_sinceRead < 0) _sinceRead = 0;
+                return false;
+            }
             // the same template at the same place, but another piece was put there
             ServiceEntityData.Store?.Set(piece, Scope, Key, null);
-            return;
+            return true;
         }
         lock (Gate)
         {
@@ -409,6 +422,7 @@ internal static class PropModelLayers
                 Log(LogLevel.Warn, $"a piece keeps its own look: {full}");
             }
         }
+        return true;
     }
 
     internal static Saved? Parse(string json)
@@ -430,9 +444,22 @@ internal static class PropModelLayers
     internal static bool Adopt()
     {
         if (ServiceEntityData.Store is not { } store) return false;
+        EntityId[] check;
+        lock (Gate)
+        {
+            check = [.. Unconfirmed];
+            Unconfirmed.Clear();
+        }
+        // Get rechecks the live record's generation, including after an id was reused.
+        foreach (var piece in check)
+            if (store.Get(piece, Scope, Key) is { } json && Parse(json) is { } saved &&
+                PropModelSync.Sync.Identity(piece) is { } now) Restore(piece, now, saved);
         var waiting = store.Replays(Scope, Key).Where(static r => r.Entity.IsNone && !r.Refused && r.Template is not null)
             .Select(static r => (Record: r, Saved: Parse(r.Json))).Where(static r => r.Saved is { Item: not 0 }).ToList();
-        if (waiting.Count == 0) return false;
+        if (waiting.Count == 0)
+        {
+            lock (Gate) return Unconfirmed.Count > 0;
+        }
         var byCell = new Dictionary<(long, long), List<(EntityId Piece, WorldPosition Place)>>();
         foreach (var at in Placed())
         {
