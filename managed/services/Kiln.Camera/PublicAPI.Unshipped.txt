@@ -19,9 +19,9 @@ Kiln.CameraCutSlope.RiseX.get -> float
 Kiln.CameraCutSlope.RiseX.init -> void
 Kiln.CameraCutSlope.RiseZ.get -> float
 Kiln.CameraCutSlope.RiseZ.init -> void
-override Kiln.CameraCutSlope.Equals(object? obj) -> bool
+~override Kiln.CameraCutSlope.Equals(object obj) -> bool
 override Kiln.CameraCutSlope.GetHashCode() -> int
-override Kiln.CameraCutSlope.ToString() -> string!
+~override Kiln.CameraCutSlope.ToString() -> string
 static Kiln.CameraCutSlope.operator !=(Kiln.CameraCutSlope left, Kiln.CameraCutSlope right) -> bool
 static Kiln.CameraCutSlope.operator ==(Kiln.CameraCutSlope left, Kiln.CameraCutSlope right) -> bool
 Kiln.CameraOverride.DetailCentre.get -> Kiln.WorldPosition?
