@@ -1623,17 +1623,18 @@ fn a_waiting_update_that_can_never_apply_stops_waiting() {
     let second = thin(&b);
     assert_ne!(first, second);
     assert!(!first.exists() && second.is_file(), "the replaced update's thin pack goes");
-    // the same version again: the new thin pack is kept (it has the same name)
+    // A completed retry replaces its predecessor only after its own file is ready.
     update_now(&b, &cb, &req(&v3), &mut |x: &GameInstall| Ok(x.id == gid), &mut NoProgress).unwrap();
-    assert_eq!(thin(&b), second);
-    assert!(second.is_file());
+    let retry = thin(&b);
+    assert_ne!(retry, second);
+    assert!(!second.exists() && retry.is_file());
     // its file changed since: Play says so once, the update stops waiting, the old version stays as it was
-    std::fs::write(&second, b"not that pack").unwrap();
+    std::fs::write(&retry, b"not that pack").unwrap();
     let e = pack::apply_queued(&b, &pid, &mut |_| Ok(false), &mut NoProgress).unwrap_err();
     assert_eq!(e.code, ErrorCode::HashMismatch, "{e:?}");
     assert!(e.message.contains("stopped waiting") && e.message.contains("press Update again"), "{}", e.message);
     assert!(pack::queued_of(&b, &pid).is_none());
-    assert!(!second.exists());
+    assert!(!retry.exists());
     assert_eq!(pack::instance(&b, &pid).unwrap().unwrap().version, "1.0.0");
     assert_eq!(game_profile(&g), game_file);
     // its file gone: the same
