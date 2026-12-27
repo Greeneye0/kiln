@@ -114,7 +114,7 @@ public sealed partial class ContainerRulesTests : IDisposable
         public IReadOnlyList<EntityId> Entities(string scope) => scope == ContainerRules.Scope ? [.. Records.Keys.Select(k => new EntityId(k))] : [];
         public IReadOnlyDictionary<string, string> Values(EntityId entity, string scope) => new Dictionary<string, string> { [ContainerRules.Key] = Records[entity.Value] };
         public bool Holds(EntityId entity, string scope, string key) => Records.ContainsKey(entity.Value);
-        public IReadOnlyList<ServiceEntityData.Replay> Replays(string scope, string key) => Wait;
+        public IReadOnlyList<ServiceEntityData.Replay> Replays(string scope, string key) => Wait.ToArray();
         public bool Adopt(EntityId entity, string scope, string key, ServiceEntityData.Replay waiting) =>
             Wait.Contains(waiting) && Set(entity, scope, key, waiting.Json) && Wait.Remove(waiting);
     }

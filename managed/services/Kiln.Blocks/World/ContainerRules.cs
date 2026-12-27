@@ -112,9 +112,15 @@ internal static class ContainerRules
         ServiceEntityData.UseStrict(Scope);  // a record is one container's, never a look-alike's
         ServiceEntityData.Register(Scope, new ServiceEntityData.Consumer
         {
-            Loaded = static (entity, values) => { if (values.TryGetValue(Key, out var json)) Load(entity, json); },
+            ExactPosition = true,
+            Waiting = EnsureTick,
+            Loaded = static (entity, values) =>
+            {
+                if (values.TryGetValue(Key, out var json) && ServiceEntityData.Store?.Holds(entity, Scope, Key) == true) Load(entity, json);
+            },
             WorldChanged = static () => Close(),
         });
+        if (ServiceEntityData.Store?.Replays(Scope, Key).Any(r => r.Entity.IsNone && !r.Refused) == true) EnsureTick();
     }
 
     internal static void EnsureTick()
@@ -291,6 +297,8 @@ internal static class ContainerRules
             foreach (var (mod, node) in JsonNode.Parse(json) as JsonObject ?? [])
             {
                 if (node is not JsonObject o) continue;
+                if ((string?)o["item"] is { } hex && uint.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var item)
+                    && item != 0 && World.PlacedBy(entity) != item) return;
                 var rule = new Rule(mod, true)
                 {
                     Accepts = Read(o["accepts"], n => ItemSelector.From(n.DeepClone())),
@@ -337,9 +345,8 @@ internal static class ContainerRules
             catch (Exception e) when (e is JsonException or InvalidOperationException) { continue; }
             if (item == 0) continue;
             var entity = World.At(item, r.Position);
-            if (entity.IsNone || store.Get(entity, Scope, Key) is not null) continue;
-            store.Set(entity, Scope, Key, r.Json);
-            Load(entity, r.Json);
+            if (entity.IsNone || World.Template(entity) == r.Template || store.Get(entity, Scope, Key) is not null) continue;
+            if (store.Adopt(entity, Scope, Key, r)) Load(entity, r.Json);
         }
     }
 
@@ -641,10 +648,15 @@ internal sealed class ContainerGame : IContainerWorld
     {
         try
         {
+            var found = EntityId.None;
             foreach (var e in Kiln.World.Find("UsedItem"))
                 if (Kiln.World.TryRead<uint>(e, "UsedItem", out var by) && by == item && Kiln.World.Position(e) is { } at &&
-                    Math.Abs(at.X - place.X) < 0.0625 && Math.Abs(at.Y - place.Y) < 0.0625 && Math.Abs(at.Z - place.Z) < 0.0625 &&
-                    NoContainer(e) is null) return e;
+                    at.DistanceTo(place) <= 0.01 && NoContainer(e) is null)
+                {
+                    if (!found.IsNone) return EntityId.None;
+                    found = e;
+                }
+            return found;
         }
         catch (Exception e) when (Expected(e)) { /* looked for again at the next check */ }
         return EntityId.None;
