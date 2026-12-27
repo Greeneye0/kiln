@@ -1421,7 +1421,7 @@ internal sealed partial class PageSettings : IKilnPage
             var (tw, th) = ui.MeasureStyledText(text, GameTextStyle.UiControl);
             var tx = x1 - mark - LockMarkGap * s - tw;
             SettingsDraw.MoveTo(ui, tx - 6 * s, y + (h - th) / 2 - 6 * s);
-            ui.Selectable(id, false, x1 - tx + 12 * s, th + 12 * s);
+            ui.Selectable(id, false, x1 - tx + 6 * s, th + 12 * s);  // ends at x1: a wider one, focused, moved the whole panel sideways
             var it = ui.LastItem;
             SettingsDraw.Text(ui, t, tx, y + (h - th) / 2, text, GameTextStyle.UiControl, UiToken.Sub);
             // inside it, what is behind: the form's book panel (its gradient, top to bottom of the work area), the row's highlight
