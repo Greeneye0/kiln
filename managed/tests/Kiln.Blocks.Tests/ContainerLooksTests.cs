@@ -24,13 +24,14 @@ public sealed class ContainerLooksTests : IDisposable
         public readonly Dictionary<uint, GameModelRef> Shown = [];
         public readonly List<(uint Entity, GameModelRef Model)> Changes = [];
         public readonly HashSet<GameModelRef> Missing = [];
+        public readonly HashSet<uint> WithoutInventory = [];
         public readonly Dictionary<string, uint> Names = [];
         public readonly Dictionary<ItemSelector, uint[]> Items = new() { ["a:bread"] = [Bread], ["a:iron"] = [Iron] };
         public readonly List<string> Lines = [];
         public bool Listening;
         public int Searches, Reads;
         public bool Ready = true, Initialized = true;
-        public object List = new();
+        public object? List = new();
 
         public bool Running { get; set; } = true;
         public string? Off { get; set; }
@@ -38,7 +39,7 @@ public sealed class ContainerLooksTests : IDisposable
         public IReadOnlyList<EntityId> Containers()
         {
             Searches++;
-            return [.. Here.Keys.Select(e => new EntityId(e))];
+            return [.. Here.Keys.Where(e => !WithoutInventory.Contains(e)).Select(e => new EntityId(e))];
         }
         public Guid? Template(EntityId entity) => Here.TryGetValue(entity.Value, out var c) ? c.Template : null;
         public InventoryContents? Read(EntityId entity)
@@ -292,6 +293,56 @@ public sealed class ContainerLooksTests : IDisposable
     // ---- few changes ----
 
     [Fact]
+    public void An_item_list_replacement_that_fails_once_retries_and_discards_the_old_selection()
+    {
+        ContainerLooks.SetKind("m", Shelf, "pantry", [new(Half, null, null, null, "a:bread"), new(Full, null, null, null, null)]);
+        _game.Fill(A, 10, Bread);
+        Run(80);
+        Assert.Equal(Half, _game.Of(A));
+        _game.List = new();
+        _game.Ready = false;
+        Run(200);
+        Assert.Equal(Full, _game.Of(A));
+        _game.Ready = true;
+        Run(ContainerLooks.Again + 200);
+        Assert.Equal(Half, _game.Of(A));
+        Assert.Single(_game.Lines);
+    }
+
+    [Fact]
+    public void A_missing_item_list_warns_and_leaves_the_other_rules_working()
+    {
+        _game.List = null;
+        ContainerLooks.SetKind("m", Shelf, "pantry", [new(Half, null, null, null, "a:bread"), new(Full, null, null, null, null)]);
+        _game.Fill(A, 10, Bread);
+        Run(ContainerLooks.Again + 200);
+        Assert.Equal(Full, _game.Of(A));
+        Assert.Single(_game.Lines);
+        _game.List = new();
+        Run(200);
+        Assert.Equal(Half, _game.Of(A));
+    }
+
+    [Fact]
+    public void Continuous_changes_do_not_starve_any_of_three_hundred_shelves()
+    {
+        _game.Here.Clear();
+        for (uint e = 5000; e < 5300; e++) _game.Here[e] = (Shelf, new uint[16]);
+        ContainerLooks.SetKind("m", Shelf, "bookshelf", Three);
+        Run(30);
+        _game.Changes.Clear();
+        for (var i = 0; i < ContainerLooks.MaxWait + 40; i++)
+        {
+            foreach (var e in _game.Here.Keys) _game.Fill(new EntityId(e), 15 + i % 2);
+            var reads = _game.Reads;
+            Run(1);
+            Assert.InRange(_game.Reads - reads, 0, ContainerLooks.LooksAStep);
+        }
+        Assert.Equal(300, _game.Changes.Count);
+        Assert.All(_game.Changes, c => Assert.Equal(Full, c.Model));
+    }
+
+    [Fact]
     public void Twenty_stacks_moved_in_are_one_change_or_two_not_twenty()
     {
         ContainerLooks.SetKind("m", Shelf, "bookshelf", Three);
@@ -356,6 +407,32 @@ public sealed class ContainerLooksTests : IDisposable
         _game.Changes.Clear();
         Run(300);
         Assert.Empty(_game.Changes);  // not ours any more: not touched
+    }
+
+    [Fact]
+    public void A_piece_left_standing_without_its_inventory_loses_the_contents_look()
+    {
+        ContainerLooks.SetKind("m", Shelf, "bookshelf", Three);
+        Run(5);
+        Assert.Equal(Empty, _game.Of(A));
+        _game.WithoutInventory.Add(A.Value);
+        Run(100);
+        Assert.Equal(GameModelRef.None, _game.Of(A));
+    }
+
+    [Fact]
+    public void A_failed_revert_is_retried_after_the_last_mod_unloads()
+    {
+        ContainerLooks.SetKind("m", Shelf, "bookshelf", Three);
+        Run(5);
+        _game.Missing.Add(GameModelRef.None);
+        ContainerLooks.Forget("m");
+        Run(150);
+        Assert.Equal(Empty, _game.Of(A));
+        _game.Missing.Clear();
+        Run(150);
+        Assert.Equal(GameModelRef.None, _game.Of(A));
+        Assert.False(_game.Listening);
     }
 
     [Fact]
