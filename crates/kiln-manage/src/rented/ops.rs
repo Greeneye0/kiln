@@ -665,8 +665,28 @@ pub fn apply_at(dirs: &DataDirs, id: &str, spec: &RentedSpec, layout: Layout, s:
     if plan.what == "kiln" {
         return Err(Error::invalid("a Kiln install is written with kiln::apply"));
     }
-    // A switch edited between preview and confirmation may have exactly the same size and time.
-    for p in plan.places() {
+    // Listings can round timestamps to the minute. Check the actual files a swap would
+    // discard and the sibling manifests used to rule out another copy of the same id.
+    let places = plan.places();
+    if places.iter().any(|p| mirror::is_emf_unit(p.as_str())) {
+        let tmp = here.layout.plan().join("emf-verify");
+        for (rel, &(size, _)) in &plan.base {
+            if !mirror::is_emf_unit(rel) || rel.ends_with('/') { continue; }
+            let file = RPath::new(rel)?;
+            if !places.iter().any(|p| file.within(p)) && !file.name().eq_ignore_ascii_case("mod.json") { continue; }
+            progress.report(None, &format!("checking {file}"));
+            if s.plain_file(&file)?.map(|e| e.size) != Some(size) {
+                return Err(Error::new(ErrorCode::Conflict, format!("{file} changed since the plan was made")));
+            }
+            s.download(&file, &tmp, Some(size))?;
+            if crate::hash::sha256_file(&tmp)? != crate::hash::sha256_file(&file.on(&here.base()))? {
+                // Force the next preview to fetch the owner's edit even on a coarse FTP clock.
+                let _ = std::fs::remove_file(here.layout.index());
+                return Err(Error::new(ErrorCode::Conflict, format!("{file} changed since the plan was made")));
+            }
+        }
+    }
+    for p in places {
         if let Some(name) = p.as_str().strip_prefix("kiln/config/emf/") {
             let legacy = RPath::new(&format!("emf/config/{name}"))?;
             for (file, root) in [(&p, here.base()), (&legacy, here.layout.mirror())] {

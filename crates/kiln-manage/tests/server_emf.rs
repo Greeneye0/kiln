@@ -799,3 +799,30 @@ fn review_rented_restore_leaves_later_hand_copy_and_changed_ini_alone() {
     put(&host, "emf/mods/one/main.lua", b"-- changed");
     assert!(ops::plan_at(&dirs, "r", layout.clone(), &mut s, &undo, &mut NoProgress).is_err());
 }
+
+#[cfg(feature = "rented")]
+#[test]
+fn review_rented_preserves_same_size_same_time_owner_edit_before_confirmation() {
+    use kiln_manage::rented::{localfs::LocalFs, mirror::Layout, ops::{self, Request}, transport::Session, Auth, Protocol, RentedSpec};
+    let t = tmp("remote-edit");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let host = t.0.join("host");
+    put(&host, "enshrouded_server.json", b"{}");
+    put(&host, "emf/config/one.ini", b"[one]\nenabled=0");
+    let spec = RentedSpec { host: "203.0.113.9".into(), port: 21, protocol: Protocol::FtpsExplicit, user: "u".into(),
+        auth: Auth::Password, dir: "/".into(), pin: None, plain_ok: false, limit_kib: 0, panel_url: None };
+    let layout = Layout::new(t.0.join("mirror"));
+    let mut s = Session::new(Box::new(LocalFs::new(host.clone())), 0);
+    let r = import_one(&dirs, &emf_lua_mod(&t.0, "one", "one", "1.0.0", r#""enabled":false"#), ModKind::Emf, "one");
+    let plan = ops::plan_at(&dirs, "r", layout.clone(), &mut s, &Request::Add { entries: vec![r] }, &mut NoProgress).unwrap();
+    ops::apply_at(&dirs, "r", &spec, layout.clone(), &mut s, &plan.id, &mut NoProgress).unwrap();
+    assert!(!host.join("kiln/config/emf/one.ini").exists());
+    let plan = ops::plan_at(&dirs, "r", layout.clone(), &mut s, &Request::Remove { folder: "one".into() }, &mut NoProgress).unwrap();
+    let file = host.join("emf/mods/one/main.lua");
+    let old = std::fs::metadata(&file).unwrap();
+    let edit = vec![b'x'; old.len() as usize];
+    std::fs::write(&file, &edit).unwrap();
+    std::fs::File::options().write(true).open(&file).unwrap().set_modified(old.modified().unwrap()).unwrap();
+    assert!(ops::apply_at(&dirs, "r", &spec, layout, &mut s, &plan.id, &mut NoProgress).is_err());
+    assert_eq!(std::fs::read(file).unwrap(), edit);
+}

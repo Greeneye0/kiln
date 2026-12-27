@@ -364,8 +364,7 @@ impl Session {
         self.retry_data(|t, _| t.head(p, n))
     }
 
-    /// Reads a small file whole (at most `max` received bytes), with no linked parents or leaf; None when absent.
-    pub fn read(&mut self, p: &RPath, max: u64) -> Result<Option<Vec<u8>>> {
+    pub(super) fn plain_file(&mut self, p: &RPath) -> Result<Option<Entry>> {
         let mut dir = RPath::root();
         for name in p.segments().take(p.depth().saturating_sub(1)) {
             dir = dir.child(name)?;
@@ -378,6 +377,12 @@ impl Session {
         if e.kind != Kind::File {
             return Err(Error::invalid(format!("{p} on the server is not a file")));
         }
+        Ok(Some(e))
+    }
+
+    /// Reads a small file whole (at most `max` received bytes), with no linked parents or leaf; None when absent.
+    pub fn read(&mut self, p: &RPath, max: u64) -> Result<Option<Vec<u8>>> {
+        let Some(e) = self.plain_file(p)? else { return Ok(None) };
         if e.size > max {
             return Err(Error::new(ErrorCode::Refused, format!("{p} on the server is larger than {max} bytes")));
         }
