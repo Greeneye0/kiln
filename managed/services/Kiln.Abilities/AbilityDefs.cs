@@ -270,7 +270,11 @@ internal static class AbilityRegistry
         before.LanguageId != now.LanguageId ? GameLanguage.KeyOf(now.LanguageId) : null;
 
     private static readonly ConcurrentDictionary<string, Entry> All = new(StringComparer.OrdinalIgnoreCase);
-    private static readonly Dictionary<(uint, string), long> Cooldowns = new();
+    // Cooldowns outlive registrations. A reloaded definition can spell the same id differently.
+    private static readonly Dictionary<(uint, string), long> Cooldowns = new(
+        EqualityComparer<(uint Caster, string Id)>.Create(
+            static (a, b) => a.Caster == b.Caster && StringComparer.OrdinalIgnoreCase.Equals(a.Id, b.Id),
+            static key => HashCode.Combine(key.Caster, key.Id is null ? 0 : StringComparer.OrdinalIgnoreCase.GetHashCode(key.Id))));
     private static readonly Dictionary<uint, long> Locks = new();
     private static readonly List<(long Due, TaskCompletionSource Tcs)> Timers = new();
     private static NetChannel? _channel;
@@ -592,15 +596,12 @@ internal static class AbilityRegistry
 
     public static TimeSpan CooldownLeft(EntityId caster, string id)
     {
-        if (!Cooldowns.TryGetValue((caster.Value, CooldownId(id)), out var until)) return TimeSpan.Zero;
+        if (!Cooldowns.TryGetValue((caster.Value, id), out var until)) return TimeSpan.Zero;
         var left = until - Environment.TickCount64;
         return left > 0 ? TimeSpan.FromMilliseconds(left) : TimeSpan.Zero;
     }
 
-    public static void ResetCooldown(EntityId caster, string id) => Cooldowns.Remove((caster.Value, CooldownId(id)));
-
-    // a cast keeps its cooldown under the registered id; an id is the same in any letter case (All finds it so)
-    private static string CooldownId(string id) => All.TryGetValue(id, out var e) ? e.Def.Id : id;
+    public static void ResetCooldown(EntityId caster, string id) => Cooldowns.Remove((caster.Value, id));
 
     private static T RunAs<T>(ModContext? mod, Func<T> f)
     {
