@@ -286,4 +286,15 @@ public sealed class AimIdleCostTests : IDisposable
         Assert.Null(AimCache.EntryOf(1));
         Assert.Null(AimCache.ZoneOf(new EntityId(1)));
     }
+
+    [Fact]
+    public void Repeated_job_calls_to_an_unchanged_range_do_not_allocate_or_change_order()
+    {
+        for (var i = 1; i <= 7; ++i) AimCache.Touch(1, i);
+        for (var i = 0; i < 30; ++i) AimCache.Touch(1, 7);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 100; ++i) AimCache.Touch(1, 7);
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal([2f, 3f, 4f, 5f, 6f, 7f], AimCache.RangesFor(1));
+    }
 }

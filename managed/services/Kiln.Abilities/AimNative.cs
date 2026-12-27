@@ -101,20 +101,16 @@ internal static class AimCache
 
     private sealed class PlayerRangeSet
     {
-        public readonly ConcurrentDictionary<float, long> Map = new();
-        public volatile float[] Latest = [];
+        public float[] Latest = [];
     }
 
     private static readonly ConcurrentDictionary<uint, long> Hot = new();
-    private static readonly ConcurrentDictionary<float, long> Ranges = new();
     private static readonly ConcurrentDictionary<uint, PlayerRangeSet> PlayerRanges = new();
-    private static readonly ConcurrentDictionary<float, long> BlockRanges = new();  // what non-spell blocks want globally (Want)
-    private static readonly ConcurrentDictionary<float, long> ZoneRanges = new();
     private static readonly ConcurrentDictionary<uint, SpellAimSpec> SpellDemands = new();
-    private static readonly ConcurrentDictionary<float, long> SpellAllRanges = new();  // fallback when equipment reads are unavailable
-    private static volatile float[] _rangesLatest = [];
-    private static volatile float[] _blockRangesLatest = [];
-    private static volatile float[] _spellAllRangesLatest = [];
+    private static float[] _rangesLatest = [];
+    private static float[] _blockRangesLatest = [];
+    private static float[] _zoneRangesLatest = [];
+    private static float[] _spellAllRangesLatest = [];  // fallback when equipment reads are unavailable
     private static readonly Dictionary<uint, AimEntry> EmptyEntries = new();
     private static volatile Dictionary<uint, AimEntry> _entries = EmptyEntries;
     // Published only after a complete server Pre, with every retained floor checked against this world's roster.
@@ -140,20 +136,31 @@ internal static class AimCache
     internal static float Key(float range) =>
         !float.IsFinite(range) || range <= 0 ? DefaultRange : MathF.Min((float)Players.MaxAimRange, MathF.Max(0.5f, MathF.Ceiling(range * 2) / 2));
 
-    private static float[] SnapshotLatest(ConcurrentDictionary<float, long> set) =>
-        set.IsEmpty ? [] : set.OrderByDescending(static kv => kv.Value).Select(static kv => kv.Key).ToArray();
+    // Readers see immutable, bounded lists. Concurrent job calls cannot overwrite a later publication
+    // with an older snapshot, and repeated calls for the same range neither sort nor allocate.
+    private static void Remember(ref float[] latest, float key, int limit = MaxRanges)
+    {
+        while (true)
+        {
+            var old = Volatile.Read(ref latest);
+            var index = Array.IndexOf(old, key);
+            if (index == 0) return;
+            var next = new float[Math.Min(limit, old.Length + (index < 0 ? 1 : 0))];
+            next[0] = key;
+            var n = 1;
+            for (var i = 0; n < next.Length; ++i)
+                if (i != index) next[n++] = old[i];
+            if (ReferenceEquals(Interlocked.CompareExchange(ref latest, next, old), old)) return;
+        }
+    }
 
     /// <summary>Something will ask for aims within <paramref name="range"/> metres (a block that places at the aim): the
     /// cache keeps that range and starts. Any thread.</summary>
     internal static void Want(float range, bool ground = false)
     {
         var key = ground ? ZoneKey(range) : Key(range);
-        Ranges[key] = Now;
-        BlockRanges[key] = Now;
-        while (BlockRanges.Count > MaxRanges) BlockRanges.TryRemove(BlockRanges.OrderBy(kv => kv.Value).First().Key, out _);
-        Trim();
-        _blockRangesLatest = SnapshotLatest(BlockRanges);
-        _rangesLatest = SnapshotLatest(Ranges);
+        Remember(ref _rangesLatest, key);
+        Remember(ref _blockRangesLatest, key);
         _globalDemand = true;
         _demand = true;
         Start();
@@ -167,17 +174,13 @@ internal static class AimCache
         if (items.Length == 0 || demands.Length == 0) return;
         var hasGround = false;
         var keys = new List<float>(demands.Length);
-        var now = Now;
         foreach (var (range, ground) in demands)
         {
             var key = ground ? ZoneKey(range) : Key(range);
             if (ground) hasGround = true;
             if (!keys.Contains(key)) keys.Add(key);
-            SpellAllRanges[key] = now;
+            Remember(ref _spellAllRangesLatest, key);
         }
-        while (SpellAllRanges.Count > MaxRanges)
-            SpellAllRanges.TryRemove(SpellAllRanges.OrderBy(kv => kv.Value).First().Key, out _);
-        _spellAllRangesLatest = SnapshotLatest(SpellAllRanges);
         keys.Sort();
         var sorted = keys.ToArray();
         var spec = new SpellAimSpec(sorted, hasGround);
@@ -207,8 +210,7 @@ internal static class AimCache
     // Ground placement uses the exact view endpoint. Rounding it up could put the zone on a different ledge.
     private static float ZoneKey(float range)
     {
-        ZoneRanges[range] = Now;
-        while (ZoneRanges.Count > MaxRanges) ZoneRanges.TryRemove(ZoneRanges.MinBy(kv => kv.Value).Key, out _);
+        Remember(ref _zoneRangesLatest, range);
         return range;
     }
 
@@ -223,20 +225,9 @@ internal static class AimCache
         var now = Now;
         Hot[player] = now;
         var key = ground ? ZoneKey(range) : Key(range);
-        var known = Ranges.ContainsKey(key);
-        Ranges[key] = now;  // in use: the last to be trimmed
-        // a range a program computes (a charge, a level) must not grow the set: past MaxRanges a player's view and ground
-        // rays no longer fit the step's budget and no aim is cast at all
-        if (!known) Trim();
-        _rangesLatest = SnapshotLatest(Ranges);
+        Remember(ref _rangesLatest, key);
         var entry = PlayerRanges.GetOrAdd(player, static _ => new PlayerRangeSet());
-        var mine = entry.Map;
-        var had = mine.ContainsKey(key);
-        mine[key] = now;
-        if (!had)
-            while (mine.Count > MaxPlayerRanges)
-                mine.TryRemove(mine.OrderBy(kv => kv.Value).First().Key, out _);
-        entry.Latest = SnapshotLatest(mine);
+        Remember(ref entry.Latest, key, MaxPlayerRanges);
         _demand = true;
     }
 
@@ -254,11 +245,11 @@ internal static class AimCache
     {
         var n = 0;
         PlayerRangeSet? mine = null;
-        if (!PlayerRanges.IsEmpty && PlayerRanges.TryGetValue(player, out mine)) Latest(mine.Latest, picked, ref n);
+        if (PlayerRanges.TryGetValue(player, out mine)) Latest(Volatile.Read(ref mine.Latest), picked, ref n);
         if (spell is not null) Latest(spell.Ranges, picked, ref n);
-        Latest(_blockRangesLatest, picked, ref n);
-        if (eqFallback) Latest(_spellAllRangesLatest, picked, ref n);
-        if (_globalDemand || mine is not null) Latest(_rangesLatest, picked, ref n);
+        Latest(Volatile.Read(ref _blockRangesLatest), picked, ref n);
+        if (eqFallback) Latest(Volatile.Read(ref _spellAllRangesLatest), picked, ref n);
+        if (_globalDemand || mine is not null) Latest(Volatile.Read(ref _rangesLatest), picked, ref n);
         if (n > 1) picked[..n].Sort();
         return n;
     }
@@ -284,15 +275,6 @@ internal static class AimCache
         if (e.Body is { } b && b.Distance <= key) return null;  // on a creature, not in the air
         if (!e.GroundAt.TryGetValue(key, out var g) || g is null) return null;
         return AimMath.Along(start, e.Direction, key);
-    }
-
-    private static void Trim()
-    {
-        while (Ranges.Count > MaxRanges)
-        {
-            var oldest = Ranges.OrderBy(kv => kv.Value).First().Key;
-            Ranges.TryRemove(oldest, out _);
-        }
     }
 
     /// <summary>The answer for a call: the point and whether it is on something (the ground ring within the range, a
@@ -527,13 +509,13 @@ internal static class AimCache
         var hasGlobal = _globalDemand;
         var hasSpells = !SpellDemands.IsEmpty;
         var hasHot = !Hot.IsEmpty;
-        if (!hasGlobal && !hasSpells && !hasHot && Ranges.IsEmpty && PlayerRanges.IsEmpty) return;
+        if (!hasGlobal && !hasSpells && !hasHot && Volatile.Read(ref _rangesLatest).Length == 0 && PlayerRanges.IsEmpty) return;
         var began = Cost.Told ? 0 : Stopwatch.GetTimestamp();
         Dictionary<uint, AimEntry>? next = null;
         var rays = 0;
         // A surface needs at most one probe instead of a range endpoint. Only the checked ring
         // can take one further ray. Two players still fit in 16 when all six ranges are requested.
-        var zones = !ZoneRanges.IsEmpty;
+        var zones = Volatile.Read(ref _zoneRangesLatest).Length != 0;
         Live.Clear();
         CastNow.Clear();
         HotPlayers.Clear();
@@ -739,7 +721,7 @@ internal static class AimCache
             if (probe is null) return null;
             var floors = new Dictionary<float, ZoneGround.Anchor>();
             foreach (var range in rs)
-                if (ZoneRanges.ContainsKey(range) && probe.Floor(who, aim, chest, groundSpell, ring, range) is { } point)
+                if (Volatile.Read(ref _zoneRangesLatest).AsSpan().Contains(range) && probe.Floor(who, aim, chest, groundSpell, ring, range) is { } point)
                     floors[range] = point;
             rays += probe.Rays;
             return new ZoneGround(Lifecycle.ServerSession, player, floors);
@@ -780,7 +762,7 @@ internal static class AimCache
     private static bool AnyZone(ReadOnlySpan<float> ranges)
     {
         foreach (var range in ranges)
-            if (ZoneRanges.ContainsKey(range)) return true;
+            if (Volatile.Read(ref _zoneRangesLatest).AsSpan().Contains(range)) return true;
         return false;
     }
 
@@ -789,14 +771,11 @@ internal static class AimCache
     {
         AimScan.Cache.Forget();
         Hot.Clear();
-        Ranges.Clear();
         PlayerRanges.Clear();
-        BlockRanges.Clear();
-        ZoneRanges.Clear();
         SpellDemands.Clear();
-        SpellAllRanges.Clear();
         PrevLive.Clear();
         _rangesLatest = [];
+        _zoneRangesLatest = [];
         _blockRangesLatest = [];
         _spellAllRangesLatest = [];
         _zoneEntries = null;
@@ -817,5 +796,5 @@ internal static class AimCache
     }
 
     internal static bool Demand => _demand;
-    internal static IReadOnlyCollection<float> WantedRanges => Ranges.Keys.ToArray();
+    internal static IReadOnlyCollection<float> WantedRanges => Volatile.Read(ref _rangesLatest).ToArray();
 }
