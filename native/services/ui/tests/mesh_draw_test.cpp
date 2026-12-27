@@ -374,6 +374,13 @@ void run() {
     visit(f,s);
     assert(calls+checks+borrows==idle && !links && !watches && !pools && !renderer.recorder.pending());
     assert(submit(11,0,&d,&a)==KILN_OK);
+    // No memory in the middle of a pass: the pass is closed, the meshes stop, and nothing reaches the game's frame.
+    during_flush=[] { throw std::bad_alloc(); };
+    step(); visit(f,s); during_flush=nullptr;
+    assert(draws==ended && failed);
+    const auto stopped_at=calls;
+    step(); visit(f,s); assert(calls==stopped_at && draws==ended);
+    failed=false;
     mat.fragment[0]=16;
     assert(material(11,a,&mat)==KILN_OK);
     step(); aa(); assert(passes=="C" && status.drawn);

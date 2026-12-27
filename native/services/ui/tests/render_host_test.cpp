@@ -82,7 +82,8 @@ namespace stages {
 KilnResult KILN_CALL watch(KilnOwner, uint32_t, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL read(KilnOwner, KilnHandle, KilnRenderStages*) { return KILN_ERR_NOT_FOUND; }
 void retire(KilnOwner) {}
-void invalidate(uint32_t) {}
+int ends;
+void invalidate(uint32_t) { ++ends; }
 }
 // scene_surface.cpp is Windows glue (its logic is scene_surface_core.h, tests/scene_surface_test.cpp): the scene surfaces
 namespace scene {
@@ -521,7 +522,9 @@ int main() {
             ev.kind = KILN_WORLD_CLIENT;
             ev.session = 1;
             ev.world = kLiveWorld;
+            const int before = kui::stages::ends;
             world_cb(&ev, world_user);
+            assert(kui::stages::ends == before);  // a mod's world-start handler may have run first and made its models
         }
 
         alignas(8) uint8_t fake_game[0x40] = {};
@@ -690,7 +693,9 @@ int main() {
             ev.kind = KILN_WORLD_CLIENT;
             ev.session = 1;
             ev.world = kLiveWorld;
+            const int before = kui::stages::ends;
             world_cb(&ev, world_user);
+            assert(kui::stages::ends == before + 1);
         }
         kui::g_test_presents.store(103);
         {

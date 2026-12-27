@@ -225,7 +225,9 @@ void on_frame_ready(const kiln::gate::functions::camera::visualFrameReady::tap_f
 
 void KILN_CALL on_camera_world(const KilnWorldEvent* e, void*) {
     if (!e || e->kind != KILN_WORLD_CLIENT) return;
-    stages::invalidate(KILN_RENDER_STAGES_NO_FRAME);
+    // Models and watches end with the world they were made in, never at a start: a mod told of the new world before
+    // this handler has already made its own for it.
+    if (e->event != KILN_WORLD_STARTED) stages::invalidate(KILN_RENDER_STAGES_NO_FRAME);
     if (e->event == KILN_WORLD_STARTED) {
         g_visual_faulted.store(false, std::memory_order_release);
         g_client_world.store(static_cast<uint64_t>(e->world), std::memory_order_release);

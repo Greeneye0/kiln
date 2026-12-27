@@ -337,7 +337,8 @@ Reason emit(Graphics& g,const Draw& d) {
     return g.broken ? Reason::device : rc;
 }
 }
-void visit(const stages::Frame& f, const stages::Stage& s) {
+// Inside the game's own frame nothing may escape: no memory, or a fault (/EHa), ends the meshes and not the game.
+void visit(const stages::Frame& f, const stages::Stage& s) try {
     if (stopped || failed || !f.number || f.kind!=stages::Kind::primary) return;
     std::shared_ptr<Links> links;
     { std::lock_guard lock(links_mu); links = current_links.lock(); }
@@ -453,7 +454,7 @@ void visit(const stages::Frame& f, const stages::Stage& s) {
         }
     });
     renderer.drain_if_done();
-}
+} catch (...) { stop_graph(); }
 bool room_for_picture(uintptr_t graph, uintptr_t heap, uint64_t bytes) {
     // The mesh request already resolved these fields. A map or UI picture never needs them.
     if (!available || stopped || failed || vkwork::gate.stopped()) return false;
