@@ -85,20 +85,36 @@ test("a dependency follows a slider before release and an uncommitted number bef
   await expect(child).not.toHaveClass(/unused/);
 });
 
-test("a keyboard toggle keeps focus as an earlier row appears and disappears", async ({ page }) => {
+test("a keyboard toggle keeps focus and its row's place as the row under it appears and disappears", async ({ page }) => {
   await open(page);
   const toggle = page.getByRole("switch", { name: "fountain.self_glow" });
+  const rowTop = () => page.locator('[data-setting="fountain.self_glow"]').evaluate((el) => el.getBoundingClientRect().top);
   await toggle.focus();
-  const top = await toggle.evaluate((el) => el.getBoundingClientRect().top);
+  const top = await rowTop();
   await page.keyboard.press("Space");
   await expect(toggle).toBeChecked();
-  await expect(page.getByRole("slider", { name: "fountain.glow" })).toBeEnabled();
+  await expect(page.getByRole("slider", { name: "fountain.glow" })).toBeEnabled();  // the class has it above the switch
+  await expect(page.locator('[data-setting="fountain.self_glow"] + [data-setting="fountain.glow"]')).toBeVisible();
   await expect(toggle).toBeFocused();
-  await expect.poll(() => toggle.evaluate((el) => el.getBoundingClientRect().top)).toBeCloseTo(top, 0);
+  expect(await rowTop()).toBeCloseTo(top, 0);
+  const switchTop = await toggle.evaluate((el) => el.getBoundingClientRect().top);
   await page.keyboard.press("Space");
   await expect(page.getByText("fountain.glow", { exact: true })).toHaveCount(0);
   await expect(toggle).toBeFocused();
-  await expect.poll(() => toggle.evaluate((el) => el.getBoundingClientRect().top)).toBeCloseTo(top, 0);
+  // (its own "Default ... Reset" line went too: the switch is what stays)
+  await expect.poll(() => toggle.evaluate((el) => el.getBoundingClientRect().top)).toBeCloseTo(switchTop, 0);
+});
+
+test("the focused control keeps its place as rows appear above it", async ({ page }) => {
+  await open(page);
+  const slider = page.getByRole("slider", { name: "fountain.view_distance" });
+  await slider.focus();
+  const top = await slider.evaluate((el) => el.getBoundingClientRect().top);
+  // without moving the focus, as when a server's values change
+  await page.getByRole("switch", { name: "fountain.self_glow" }).evaluate((el: HTMLElement) => el.click());
+  await expect(page.getByRole("slider", { name: "fountain.glow" })).toBeEnabled();
+  await expect(slider).toBeFocused();
+  await expect.poll(() => slider.evaluate((el) => el.getBoundingClientRect().top)).toBeCloseTo(top, 0);
 });
 
 test("resetting a switch while its dependent row has focus returns focus to the switch", async ({ page }) => {
@@ -119,15 +135,55 @@ test("only the picked options and search matches show their extra settings", asy
   await open(page, true);
   const keys = page.locator(".k-sform-key");
   await expect(keys).toHaveText(["fountain.enabled", "fountain.motion", "fountain.self_glow", "fountain.view_distance"]);
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/launcher-hidden-still.png`, animations: "disabled" });
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/launcher-tree-still.png`, animations: "disabled" });
   const filter = page.getByPlaceholder("Filter", { exact: true });
   await filter.fill("height");
   await expect(page.getByText("Only with Motion: Fountain / Cascade")).toHaveCount(names.length - 1);
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/launcher-hidden-search.png`, animations: "disabled" });
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/launcher-tree-search.png`, animations: "disabled" });
   await filter.clear();
   await page.locator("#sf-fountain-motion").selectOption("Fountain");
   await expect(page.getByRole("slider", { name: "fountain.height" })).toBeEnabled();
   await page.locator('label.k-toggle[for="sf-fountain-self-glow"]').click();
   await expect(page.getByRole("slider", { name: "fountain.glow" })).toBeEnabled();
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/launcher-hidden-picked.png`, animations: "disabled" });
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/launcher-tree-picked.png`, animations: "disabled" });
+});
+
+test("a setting's arrow says what shows under it, by the pointer and by the keys, until the setting changes", async ({ page }) => {
+  await open(page, true);
+  const arrow = page.getByRole("button", { name: "Motion", exact: true });
+  const keys = page.locator(".k-sform-key");
+  const still = ["fountain.enabled", "fountain.motion", "fountain.self_glow", "fountain.view_distance"];
+  const all = ["fountain.enabled", "fountain.motion", "fountain.height", "fountain.spread", "fountain.self_glow", "fountain.view_distance"];
+  const left = (name: string) => page.locator(".k-sform-label label", { hasText: new RegExp(`^${name}$`) }).first().evaluate((el) => el.getBoundingClientRect().left);
+  await expect(keys).toHaveText(still);
+  await expect(arrow).toHaveAttribute("aria-expanded", "false");
+  const [name, box] = [await left("Motion"), await arrow.boundingBox()];
+  expect(await left("Enabled")).toBe(name);
+
+  await arrow.click();
+  await expect(keys).toHaveText(all);
+  await expect(arrow).toHaveAttribute("aria-expanded", "true");
+  await expect(arrow).toBeFocused();
+  await expect(page.getByText("Only with Motion: Fountain / Cascade")).toHaveCount(2);
+  await expect(page.getByRole("slider", { name: "fountain.height" })).toBeDisabled();
+  expect(await left("Motion")).toBe(name);
+  expect(await arrow.boundingBox()).toEqual(box);
+  expect(await left("Height")).toBe(name + 18);
+  await page.keyboard.press("Enter");
+  await expect(keys).toHaveText(still);
+  await page.keyboard.press("Space");
+  await expect(keys).toHaveText(all);
+
+  // the option picked: by itself again, and the rows can be changed
+  await page.locator("#sf-fountain-motion").selectOption("Fountain");
+  const height = page.getByRole("slider", { name: "fountain.height" });
+  await expect(height).toBeEnabled();
+  await height.focus();
+  await arrow.click();
+  await expect(keys).toHaveText(still);
+  await expect(arrow).toBeFocused();
+  await expect(arrow).toHaveAttribute("aria-expanded", "false");
+  await page.locator("#sf-fountain-motion").selectOption("Cascade");
+  await expect(keys).toHaveText(all);
+  await expect(arrow).toHaveAttribute("aria-expanded", "true");
 });
