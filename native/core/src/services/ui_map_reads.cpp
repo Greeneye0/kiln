@@ -122,8 +122,9 @@ KilnResult KILN_CALL map_players(KilnMapPlayer* out, uint32_t cap, uint32_t* cou
         for (uint64_t i = 0; i < std::min<uint64_t>(list.count, KILN_MAP_PLAYERS); ++i) {
             const ArrowRow& a = rows[i];
             KilnMapPlayer p{};
-            p.flags = (a.own ? KILN_MAP_PLAYER_OWN : 0u) | (a.at_marker ? KILN_MAP_PLAYER_AT_MARKER : 0u);
+            if (a.own) p.flags |= KILN_MAP_PLAYER_OWN;
             if (a.at_marker) {
+                p.flags |= KILN_MAP_PLAYER_AT_MARKER;
                 p.offset_x = a.offset[0];
                 p.offset_y = a.offset[1];
             }

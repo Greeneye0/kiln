@@ -425,7 +425,7 @@ internal static unsafe class MapHoldRuntime
         var owner = MapCanvasNative.OwnerOf(mod);
         if (owner == 0) return Ended("it has no native owner (called outside a mod)", true);
         // kiln.map ended these itself (the map closed): their handles are only dropped here
-        Mine.DropExpired(static h => StateOf(h) == MapHoldState.Ended);
+        Mine.DropExpired(static h => !Known(h));
         int rc;
         lock (hold.Gate)
         {
@@ -444,6 +444,14 @@ internal static unsafe class MapHoldRuntime
             case MapNative.InvalidArgument: throw new ArgumentException("kiln.map refused the marker", nameof(marker));
             default: return Ended($"kiln.map answered {rc}", true);
         }
+    }
+
+    // kiln.map still has it, whatever it reads (a fault that turned holds off keeps the handle: the unload ends it)
+    private static bool Known(MapHold hold)
+    {
+        var t = MapHoldNative.T;
+        var i = new MapHoldNative.HoldInfo { Size = (uint)sizeof(MapHoldNative.HoldInfo) };
+        return hold.Handle != 0 && t != null && t->ReadHold(hold.Handle, &i) != MapNative.NotFound;
     }
 
     internal static MapHoldState StateOf(MapHold hold)

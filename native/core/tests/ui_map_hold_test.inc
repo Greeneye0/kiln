@@ -669,7 +669,9 @@ void off_with_reasons() {
     fake::client_side = false;
     KilnHandle h = 0;
     uint32_t n = 0;
-    KilnMapLook l{sizeof l, KILN_MAP_LOOK_FOG_OPACITY};
+    KilnMapLook l{};
+    l.size = sizeof l;
+    l.flags = KILN_MAP_LOOK_FOG_OPACITY;
     CHECK(info(0).state == KILN_MAP_HOLD_OFF && map_table()->hold(9, nullptr, &h) == KILN_ERR_UNAVAILABLE &&
               map_table()->look_set(9, &l, &h) == KILN_ERR_UNAVAILABLE && look_info().available == 0 &&
               map_table()->filters(nullptr, 0, &n) == KILN_ERR_UNAVAILABLE &&

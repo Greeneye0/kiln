@@ -97,6 +97,7 @@ internal static unsafe class FakeMapV7
         if (h != 0 && !Holds.ContainsKey(h)) return MapNative.NotFound;
         var point = h != 0 ? Holds[h].Point : i->Kind == MapHoldNative.KindPoint;
         i->State = point ? PointState : HoldState;
+        if (h != 0 && i->State == MapHoldNative.StateNone) i->State = MapHoldNative.StateWaiting;  // NONE is only handle 0's
         if (i->State == MapHoldNative.StateOff) Put(i->Reason, MapNative.ReasonBytes, Reason);
         return MapNative.Ok;
     }
@@ -189,6 +190,7 @@ internal static unsafe class FakeMapV7
 
 public sealed unsafe class MapHoldTests : MapTestBase, IDisposable
 {
+    private readonly IKilnBackend _backend = Backend.Current;
     private readonly ModContext? _outer = ModContext.CurrentMod;
     private readonly ModContext _ada = NewLoad("hold-ada", 10791);
     private readonly ModContext _bo = NewLoad("hold-bo", 10792);
@@ -206,6 +208,7 @@ public sealed unsafe class MapHoldTests : MapTestBase, IDisposable
         _ada.Retire();
         _bo.Retire();
         ModContext.CurrentMod = _outer;
+        Backend.Current = _backend;
         MapRuntime.IsClientOverride = null;
         FakeMapV7.Uninstall();
         FakeMapV5.Uninstall();
@@ -302,7 +305,9 @@ public sealed unsafe class MapHoldTests : MapTestBase, IDisposable
     public void AModsUnloadEndsItsHoldsAndLooksOnly()
     {
         As(_ada, () => Map.Hold());
+        FakeMapV7.HoldState = MapHoldNative.StateOff;  // a fault turned holds off: the first one's handle is still there
         As(_ada, () => Map.PointAt(new MapMarkerPick(At)));
+        FakeMapV7.HoldState = MapHoldNative.StateNone;
         As(_ada, () => MapFog.SetLook(new MapFogLook(Opacity: 0.5f)));
         As(_bo, () => Map.Hold());
         As(_bo, () => Map.TintPlayerArrows(new MapArrowTint(Color.White)));
@@ -557,6 +562,7 @@ public sealed unsafe class MapHoldTests : MapTestBase, IDisposable
     [Fact]
     public void AModsOwnThreadHoldsForThatMod()
     {
+        Backend.Current = new MapLateCallTests.OneTickThread(Environment.CurrentManagedThreadId);
         var flow = ModAttribution.Enter(_ada);
         MapHold? hold = null;
         var thread = new Thread(() => hold = Map.Hold());
