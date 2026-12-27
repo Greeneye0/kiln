@@ -10,8 +10,9 @@
 //                      that the game itself holds on these joints
 //   leave kill|remove  four creatures with 30 parts each die or are taken away: what is left
 //   put many|plain N   creatures with or without parts that move and stay. "away" takes all away
-//   keep               a creature that outlives this mod, and one that does not
-//   back OLD GONE      after the mod was loaded again: how these two are
+//   keep               two creatures that outlive this mod, `many` and `aim`, and one that does not
+//   back MANY AIM GONE after the mod was loaded again: how they are. Then `aim` is the target for `aim PART METRES`
+//   end                all are taken away: what is left
 using System.Globalization;
 using System.Numerics;
 using System.Text.Json.Nodes;
@@ -48,7 +49,7 @@ public sealed partial class HitShapesProbeMod : Mod
         if (!ctx.Source.IsPlayer || ctx.Count == 0) { ctx.Reply("for a player"); return; }
         _ = Do(ctx.Source.Player, ctx.Args.ToArray());
         ctx.Reply("started");
-    }, CommandPermission.Everyone, "target | aim PART METRES | hits | part NAME on|off | blasts | follow ground|air | leave kill|remove | put many|plain N | away | keep | back OLD GONE",
+    }, CommandPermission.Everyone, "target | aim PART METRES | hits | part NAME on|off | blasts | follow ground|air | leave kill|remove | put many|plain N | away | keep | back MANY AIM GONE | end",
         "lab: creatures with hit shapes");
 
     public override void OnUnload()
@@ -76,7 +77,8 @@ public sealed partial class HitShapesProbeMod : Mod
                 case "put": await Put(bot, a[1], int.Parse(a[2], CultureInfo.InvariantCulture)); break;
                 case "away": await Away(); break;
                 case "keep": await Keep(bot); break;
-                case "back": await Back(bot, new(uint.Parse(a[1], CultureInfo.InvariantCulture)), new(uint.Parse(a[2], CultureInfo.InvariantCulture))); break;
+                case "back": await Back(bot, new(uint.Parse(a[1], CultureInfo.InvariantCulture)), new(uint.Parse(a[2], CultureInfo.InvariantCulture)), new(uint.Parse(a[3], CultureInfo.InvariantCulture))); break;
+                case "end": await Away(); await Steps(90); Say("END", Count(bot)); break;
                 default: throw new ArgumentException($"what is '{a[0]}'?");
             }
             Say("DONE");
@@ -105,7 +107,7 @@ public sealed partial class HitShapesProbeMod : Mod
                 _hurt.Add(new JsonObject
                 {
                     ["name"] = e.HitShapeName, ["factor"] = Math.Round(e.HitShapeDamageFactor, 3), ["part"] = Name(e.Part), ["amount"] = e.OriginalAmount,
-                    ["by"] = e.OwnerPlayer.Value, ["blow"] = e.ImpactId, ["at"] = At(e.Position),
+                    ["crit"] = (e.Flags & HitFlags.Crit) != 0, ["by"] = e.OwnerPlayer.Value, ["blow"] = e.ImpactId, ["at"] = At(e.Position),
                 });
                 if (_forced is { } n) e.Amount = n;
             }));
@@ -345,27 +347,37 @@ public sealed partial class HitShapesProbeMod : Mod
         await Away();
         await Steps(60);
         var before = Count(bot);
-        var kept = await Handle("many").Spawn(Ground(Beside(Where(bot), 0, 6)), 0, new CreatureSpawnOptions { Flags = SpawnFlags.Transient, Tag = Id, DespawnOnUnload = false });
-        var gone = await Make("many", Beside(Where(bot), 0, -6));
+        var stays = new CreatureSpawnOptions { Flags = SpawnFlags.Transient, Tag = Id, DespawnOnUnload = false };
+        var kept = await Handle("many").Spawn(Ground(Beside(Where(bot), 9, 9)), 0, stays);
+        var aim = await Handle("aim").Spawn(Ground(Beside(Where(bot), 0, 9)), 0, stays);
         await Parts(kept, Many);
+        await Parts(aim, 3);
+        var withKept = Count(bot);
+        var gone = await Make("many", Beside(Where(bot), 0, -9));
         await Parts(gone, Many);
-        Say("KEEP", new() { ["kept"] = kept.Value, ["gone"] = gone.Value, ["before"] = before, ["with_both"] = Count(bot) });
+        Say("KEEP", new() { ["kept"] = kept.Value, ["aim"] = aim.Value, ["gone"] = gone.Value, ["before"] = before, ["with_kept"] = withKept, ["with_all"] = Count(bot) });
     }
 
-    private async Task Back(EntityId bot, EntityId kept, EntityId gone)
+    private async Task Back(EntityId bot, EntityId kept, EntityId aim, EntityId gone)
     {
-        var alive = World.Exists(kept);
-        if (alive) await Until(() => CreatureHitShapes.Get(kept).Count(p => p.Active) >= Many - 1, 10);  // one of the 30 begins switched off
+        var alive = World.Exists(kept) && World.Exists(aim);
+        // one of the 30 begins switched off
+        if (alive) await Until(() => CreatureHitShapes.Get(kept).Count(p => p.Active) >= Many - 1 && CreatureHitShapes.Get(aim).Count(p => p.Active) >= 3, 10);
         await Steps(30);
         var parts = CreatureHitShapes.Get(kept);
         var said = new JsonObject
         {
             ["kept"] = alive, ["parts"] = parts.Count, ["active"] = parts.Count(p => p.Active), ["there"] = parts.Count(p => World.Exists(p.PartEntity)),
-            ["gone"] = !World.Exists(gone), ["with_one"] = Count(bot),
+            ["aim_parts"] = Told(CreatureHitShapes.Get(aim)), ["gone"] = !World.Exists(gone), ["with_kept"] = Count(bot),
         };
-        if (alive) Spawn.Destroy(kept);
-        await Steps(90);
-        said["at_the_end"] = Count(bot);
+        foreach (var e in new[] { kept, aim })
+            if (World.Exists(e)) _made.Add(e);
+        if (World.Exists(aim))
+        {
+            _aim = aim;
+            Creatures.Of(aim).AiEnabled = false;
+            Hear(aim, true);
+        }
         Say("BACK", said);
     }
 

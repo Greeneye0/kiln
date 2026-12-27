@@ -83,8 +83,8 @@ def switch(lab, who, metres):
     return dict(off=off, at_tail=at_tail, at_head=at_head, on=on, again=strike(lab, who, metres, ("tail",))["tail"])
 
 
-def reload_mod(lab, who):
-    """The mod that made the creatures is loaded again, as `reload` in Kiln's console does."""
+def reload_mod(lab, who, metres):
+    """The mod that made the creatures is loaded again, as `reload` in Kiln's console does, and the bot strikes at one that was there before."""
     keep = told(lab, who, "hs keep").get("KEEP")
     if not keep:
         return dict(failed="no creature to keep")
@@ -95,7 +95,9 @@ def reload_mod(lab, who):
     answer = folder / "hitshapes.result.json"
     lab.until("Kiln did not answer the reload", answer.is_file, 60)
     lab.settle(90)
-    return dict(answer=json.loads(answer.read_text(encoding="utf-8")), keep=keep, back=told(lab, who, f"hs back {keep['kept']} {keep['gone']}").get("BACK"))
+    back = told(lab, who, f"hs back {keep['kept']} {keep['aim']} {keep['gone']}").get("BACK")
+    struck = strike(lab, who, metres, blows=2, tries=4) if back else None
+    return dict(answer=json.loads(answer.read_text(encoding="utf-8")), keep=keep, back=back, struck=struck, end=told(lab, who, "hs end").get("END"))
 
 
 def measure(lab, who, rounds=4, seconds=5):
@@ -139,11 +141,11 @@ def right_part(record, struck):
 
 
 def by_the_factor(record, struck):
-    """Whether head and tail took the body's damage times their factor. The least of several blows: a critical one is more."""
+    """Whether head and tail took the body's damage times their factor. Critical hits are left out."""
     j = seen.Facts()
     least = {}
     for part in FACTORS:
-        amounts = [h["amount"] for h in _hits(struck.get(part) if isinstance(struck, dict) else None) if h["name"] == part]
+        amounts = [h["amount"] for h in _hits(struck.get(part) if isinstance(struck, dict) else None) if h["name"] == part and not h["crit"]]
         least[part] = min(amounts) if amounts else None
     if not least["body"]:
         j.fact(f"no damage on the body to compare with: {least}", None)
@@ -252,27 +254,40 @@ def nothing_left(record, got):
 
 
 def reloaded(record, got):
-    """Whether the creature that stays has its parts once after the mod was loaded again, and the other is gone with all of its own."""
+    """Whether the creatures that stay have their parts once after the mod was loaded again, and the other is gone with all of its own."""
     j = seen.Facts()
-    keep, back = (got.get("keep"), got.get("back")) if isinstance(got, dict) else (None, None)
-    if not keep or not back:
+    keep, back, end = (got.get(x) if isinstance(got, dict) else None for x in ("keep", "back", "end"))
+    if not keep or not back or not end:
         j.fact(f"not seen: {got}", None)
         return j
     if got["answer"].get("ok") is not True:
         j.fact(f"Kiln did not load the mod again: {got['answer']}", None)
         return j
-    j.fact("the creature that outlives its mod is there", back["kept"])
+    j.fact("the creatures that outlive their mod are there", back["kept"])
     j.fact("the other one is gone", back["gone"])
     j.same("its parts: told, in the world, active", (back["parts"], back["there"], back["active"]), (MANY, MANY, MANY - 1))
-    before, both, one, end = keep["before"], keep["with_both"], back["with_one"], back["at_the_end"]
-    j.fact(f"things that can be struck: {before['strikable']} before, {both['strikable']} with both, {one['strikable']} after the reload, {end['strikable']} at the end",
-           both["strikable"] - one["strikable"] == one["strikable"] - before["strikable"] >= MANY and end["strikable"] <= before["strikable"])
+    before, kept, every, after = keep["before"], keep["with_kept"], keep["with_all"], back["with_kept"]
+    j.fact(f"things that can be struck: {before['strikable']} before, {kept['strikable']} with those that stay, {every['strikable']} with all, {after['strikable']} after the reload, "
+           f"{end['strikable']} at the end", every["strikable"] - kept["strikable"] >= MANY and after["strikable"] == kept["strikable"] and end["strikable"] <= before["strikable"])
     j.fact(f"all things: {before['entities']} before, {end['entities']} at the end", end["entities"] - before["entities"] <= 8)
     return j
 
 
 def _told(x):
     return [(h["name"], h["factor"]) for h in x["hurt"]]
+
+
+def still_hit(record, got):
+    """Whether a creature that was there before the mod was loaded again is hit as before: the right part, its factor, one hit for a blow."""
+    j = seen.Facts()
+    struck = got.get("struck") if isinstance(got, dict) else None
+    if not struck:
+        j.fact(f"not seen: {got}", None)
+        return j
+    for ask in (right_part, by_the_factor, once):
+        x = ask(record, struck)
+        j.held, j.wrong, j.blind = j.held + x.held, [*j.wrong, *x.wrong], [*j.blind, *x.blind]
+    return j
 
 
 def blast(record, got):
@@ -314,7 +329,7 @@ def goes_with_the_creature(record, got):
     """Whether size, side and place of the creature are those of its parts too."""
     j = seen.Facts()
     b = got.get("BLASTS") if isinstance(got, dict) else None
-    if not b or not (b["bigger"]["exploded"] and b["tamed"]["exploded"]) or b["higher"] is None:
+    if not b or not (b["bigger"]["exploded"] and b["tamed"]["exploded"] and b["elsewhere"]["exploded"]) or b["higher"] is None:
         j.fact(f"not seen: {got}", None)
         return j
     j.fact(f"1.5 to 2.5: the head is {b['higher']} times as high, the part's own size {b['part_scale']}", abs(b["higher"] - 2.5 / 1.5) <= 0.1 and abs(b["part_scale"] - 2.5) < 0.05)
@@ -322,6 +337,7 @@ def goes_with_the_creature(record, got):
     j.same("the bigger head is hit", _told(b["bigger"]), [("head", 2.0)])
     j.same("a player's own side: hits by a player", (b["tamed"]["hurt"], b["tamed"]["lost"]), ([], 0))
     j.fact(f"put {b['went']} m away: the head is {b['head_off_after_the_way']} m from where it belongs", None if b["went"] < 10 else b["head_off_after_the_way"] <= 0.2)
+    j.same("the head is hit there", _told(b["elsewhere"]), [("head", 2.0)])
     return j
 
 

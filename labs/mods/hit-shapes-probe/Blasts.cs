@@ -92,6 +92,7 @@ public sealed partial class HitShapesProbeMod
         await Steps(20);
         said["went"] = R(moved.Distance);
         said["head_off_after_the_way"] = R((Way(Where(body), Where(PartOf(body, "head"))) - way).Length());
+        await Blast("elsewhere", body, Where(PartOf(body, "head")), 1);
         await Away();
         Say("BLASTS", said);
     }

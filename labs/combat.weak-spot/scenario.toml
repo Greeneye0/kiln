@@ -1,0 +1,164 @@
+schema  = 1
+id      = "combat.weak-spot"
+about   = "One of the game's own creatures and its weak spot are hit as on the last release, while a mod's creature with hit shapes stands beside it"
+level   = "server"
+gate    = false
+touches = [
+  "native/services/combat/**",
+  "managed/services/Kiln.Combat/**",
+  "native/services/creatures/hit_shapes*",
+  "managed/services/Kiln.Blocks/Bodies/HitShapes*",
+  "labs/mods/weak-spot/**",
+]
+limit_s = 600
+
+# The last release is asked the same in its own new world, so it has to be on the machine: pipe lab run --last
+[server]
+new  = true
+mods = ["lab-agent", "hit-shapes-probe", "step-clock", "weak-spot"]
+rows = ["kiln.labbot", "labbot.join", "spawn.create", "items.equip", "combat.hits"]
+
+[[player]]
+name  = "Ada"
+kind  = "bot"
+ready = "intro_over"
+
+[[player]]
+name  = "Bo"
+kind  = "bot"
+ready = "intro_over"
+
+[[step]]
+who  = "Ada"
+do   = "arm"
+item = "Weapon_T1_1H_Sword_01"
+
+[[step]]
+who  = "Bo"
+do   = "arm"
+item = "Ammo_T1_Arrow_Flint_lvl5"
+
+[[step]]
+who  = "Bo"
+do   = "arm"
+item = "Weapon_T1_2H_Bow_01"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "clock ready"
+mod      = "step-clock"
+within_s = 90
+
+[[step]]
+who      = "Bo"
+do       = "command"
+line     = "clock ready"
+mod      = "step-clock"
+within_s = 90
+
+# a creature with 30 parts moves about all the while
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "hs put many 1"
+mod      = "hit-shapes-probe"
+within_s = 60
+as       = "shaped"
+
+[[step]]
+who    = "Ada"
+do     = "strike"
+metres = 1.6
+parts  = ["body"]
+as     = "sword_now"
+
+[[step]]
+who    = "Bo"
+do     = "strike"
+metres = 5
+as     = "bow_now"
+
+# ---- the last release, without the mod that needs the new Kiln ----
+
+[[step]]
+do      = "restart"
+kiln    = "last"
+new     = true
+without = ["hit-shapes-probe"]
+
+[[step]]
+who  = "Ada"
+do   = "arm"
+item = "Weapon_T1_1H_Sword_01"
+
+[[step]]
+who  = "Bo"
+do   = "arm"
+item = "Ammo_T1_Arrow_Flint_lvl5"
+
+[[step]]
+who  = "Bo"
+do   = "arm"
+item = "Weapon_T1_2H_Bow_01"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "clock ready"
+mod      = "step-clock"
+within_s = 90
+
+[[step]]
+who      = "Bo"
+do       = "command"
+line     = "clock ready"
+mod      = "step-clock"
+within_s = 90
+
+[[step]]
+who    = "Ada"
+do     = "strike"
+metres = 1.6
+parts  = ["body"]
+as     = "sword_last"
+
+[[step]]
+who    = "Bo"
+do     = "strike"
+metres = 5
+as     = "bow_last"
+
+# ---- facts ----
+
+[[fact]]
+id     = "an arrow at the weak spot does what it did on the last release"
+expect = 'as_before(bow_now, bow_last, "spot")'
+
+[[fact]]
+id     = "an arrow at the body does what it did on the last release"
+expect = 'as_before(bow_now, bow_last, "body")'
+
+[[fact]]
+id     = "a sword at the body does what it did on the last release"
+expect = 'as_before(sword_now, sword_last, "body")'
+
+[[fact]]
+id     = "no hit on it names a hit shape"
+expect = 'no_shape(sword_now, bow_now)'
+
+[[fact]]
+id     = "no error was logged"
+expect = 'len(errors(1)) == 0'
+
+[[control]]
+id     = "the weak spot is one, on both"
+expect = 'is_weak(bow_now) and is_weak(bow_last)'
+
+[[control]]
+id     = "both had the same creature"
+expect = 'same_creature(bow_now, bow_last)'
+
+[[control]]
+id     = "a creature with hit shapes stood there"
+expect = 'shaped.PUT.creatures == 1 and shaped.PUT.parts == 29'
