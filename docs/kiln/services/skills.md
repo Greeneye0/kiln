@@ -930,6 +930,12 @@ hooks eight of the page's functions (`skills/TreePageInit`, `Update`, `RootWalk`
 `DrawNode`, `DrawLink`, `BestNode` in `sigdb/symbols/client.d/skills-page.json`) and keeps the game's state block the same size.
 
 - **Within the caps** every hook passes straight to the game: the page is the game's own.
+- **Another DLL's tree on the page** is drawn by the game's own functions, past the caps too (not yet seen in a real
+  game). ShroudLink's client addon shows a mod's tree this way: from its own hook on
+  `skills/TreePageUpdate` it puts the tree into the block, with nodes in its own memory. It loads before Kiln, so its
+  hook is under Kiln's: `Update` calls it on every frame (the block gets no links for that call, so the game's `Update`
+  does nothing), and Kiln leaves the block alone while it lists a node that is not one of the records'. Back on the SKILLS
+  tab the addon has the game's `Init` rebuild the page, and Kiln serves the whole tree again in the same frame.
 - **Past any cap** the game's `Init` still runs, then Kiln keeps the whole tree in its own copy: every node's entry,
   the roots, the links and each node's neighbours (up to 4096 nodes and 16384 links). Each frame it projects every node as the game
   does, then runs the game's own per-node code for each of them through a few entries of the block: the hover test and
