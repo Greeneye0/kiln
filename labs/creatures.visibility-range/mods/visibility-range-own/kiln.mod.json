@@ -7,5 +7,5 @@
   "side": "both",
   "clients": "mod",
   "license": "MIT",
-  "description": "Lab only: two creatures of a mod as a data file, one with a visibilityRange of 300 m and one without. The lab unloads and loads this mod while they live."
+  "description": "Lab only: creatures of a mod as a data file, with a visibilityRange of 300 m and without one. The lab unloads and loads this mod while they live."
 }

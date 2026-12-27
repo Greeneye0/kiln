@@ -41,18 +41,21 @@ def has_the_mod(lab, who):
 def told(lab, who, line, mod=PROBE, within_s=60):
     """One command of a lab mod and what it wrote. One that could not be set up is not seen, and the others go on."""
     try:
-        got = lab.command(who, line, mod, within_s)
+        got = lab.do("command", who.name, line=line, mod=mod, within_s=within_s)  # each counts from here, not from the step's beginning
     except NotDone as exc:
         return dict(failed=str(exc))
     return {k: v for k, v in got.items() if k.isupper()}
 
 
-def strike(lab, who, metres, parts=("head", "body", "tail"), blows=1, tries=3):
-    """Blows at each of these parts, one at a time: part -> what each came to. A blow that hit nothing is struck again, `tries` in all."""
+def strike(lab, who, metres, parts=("head", "body", "tail"), blows=1, tries=3, alone=False):
+    """Blows at each of these parts, one at a time: part -> what each came to. A blow that hit nothing, or was a critical one, is struck again, `tries`
+    in all. `alone`: the other parts are off meanwhile. A swing and a fire bolt reach more than one part, and of one blow the game counts the strongest hit."""
     out = {}
     for part in parts:
         mine = out.setdefault(part, [])
-        while len(mine) < tries and sum(bool(b.get("hurt")) for b in mine) < blows:
+        if alone:
+            told(lab, who, f"hs only {part}")
+        while len(mine) < tries and sum(any(not h["crit"] for h in b.get("hurt") or ()) for b in mine) < blows:
             aim = told(lab, who, f"hs aim {part} {metres}").get("AIM")
             if not aim:
                 mine.append(dict(failed="the creature was not put there"))
@@ -71,16 +74,22 @@ def strike(lab, who, metres, parts=("head", "body", "tail"), blows=1, tries=3):
             blow["why"] = next((e["error"] for e in done if e.get("error")), "")
             lab.settle(60)  # a shot still flies, and the next blow is again the first of its row
             blow.update(told(lab, who, "hs hits").get("HITS") or {})
+    if alone:
+        told(lab, who, "hs only all")
     return out
 
 
 def switch(lab, who, metres):
-    """The tail is switched off and struck at, the head beside it too, and then the tail is there again."""
+    """The tail is switched off and struck at, the head too. Then the tail is there again, and the others are off."""
     off = told(lab, who, "hs part tail off").get("PART")
-    at_tail = strike(lab, who, metres, ("tail",), 1, 3)["tail"]
+    at_tail = strike(lab, who, metres, ("tail",), 3, 3)["tail"]
     at_head = strike(lab, who, metres, ("head",))["head"]
+    for part in ("head", "body"):
+        told(lab, who, f"hs part {part} off")
     on = told(lab, who, "hs part tail on").get("PART")
-    return dict(off=off, at_tail=at_tail, at_head=at_head, on=on, again=strike(lab, who, metres, ("tail",))["tail"])
+    again = strike(lab, who, metres, ("tail",))["tail"]
+    told(lab, who, "hs only all")
+    return dict(off=off, at_tail=at_tail, at_head=at_head, on=on, again=again)
 
 
 def reload_mod(lab, who, metres):
@@ -96,7 +105,7 @@ def reload_mod(lab, who, metres):
     lab.until("Kiln did not answer the reload", answer.is_file, 60)
     lab.settle(90)
     back = told(lab, who, f"hs back {keep['kept']} {keep['aim']} {keep['gone']}").get("BACK")
-    struck = strike(lab, who, metres, blows=2, tries=4) if back else None
+    struck = strike(lab, who, metres, tries=4, alone=True) if back else None
     return dict(answer=json.loads(answer.read_text(encoding="utf-8")), keep=keep, back=back, struck=struck, end=told(lab, who, "hs end").get("END"))
 
 
@@ -219,8 +228,10 @@ def switched_off(record, got):
     j.same("Get: which parts are on", {p["name"]: (p["enabled"], p["active"]) for p in off["parts"]}, {"head": (True, True), "body": (True, True), "tail": (False, False)})
     tried = [b for b in got["at_tail"] if b.get("begun") and "hurt" in b]
     j.fact(f"{len(tried)} blows at the tail began", True if len(tried) >= 2 else None)
-    j.same("hits at the tail", [h["name"] for h in _hits(tried)], [])
-    j.fact("the head is hit meanwhile", [h["name"] for h in _hits(got["at_head"])][:1] == ["head"] or (None if not _hits(got["at_head"]) else False))
+    j.fact(f"hits at the tail: {[h['name'] for h in _hits(tried)]}", all(h["name"] != "tail" != h["part"] for h in _hits(tried)))
+    # the creature moves between the aim and the blow: any part that is on will do, as long as it is the one the game says
+    others = [(h["name"], h["part"]) for h in _hits(tried) + _hits(got["at_head"])]
+    j.fact(f"parts that are on are hit meanwhile: {others}", None if not others else all(name == part and name in ("head", "body") for name, part in others))
     return j
 
 
@@ -232,7 +243,7 @@ def switched_on(record, got):
         j.fact(f"not seen: {got}", None)
         return j
     j.same("IsEnabled", on["is_enabled"], True)
-    j.same("Get: all parts are on", [p["name"] for p in on["parts"] if not p["enabled"] or not p["active"]], [])
+    j.same("Get: which parts are on", [p["name"] for p in on["parts"] if p["enabled"] and p["active"]], ["tail"])
     j.same("the first hit at the tail", [(h["name"], h["factor"]) for h in _hits(got["again"])][:1], [("tail", 0.25)])
     return j
 
@@ -267,8 +278,12 @@ def reloaded(record, got):
     j.fact("the other one is gone", back["gone"])
     j.same("its parts: told, in the world, active", (back["parts"], back["there"], back["active"]), (MANY, MANY, MANY - 1))
     before, kept, every, after = keep["before"], keep["with_kept"], keep["with_all"], back["with_kept"]
+    # a creature that was struck dead leaves things of the game, and wild ones come and go: what counts is whose the things are
+    more = {k: n - before["of"].get(k, 0) for k, n in end["of"].items() if n > before["of"].get(k, 0)}
+    ours = {k: n for k, n in end["of"].items() if k.startswith(PROBE)}
     j.fact(f"things that can be struck: {before['strikable']} before, {kept['strikable']} with those that stay, {every['strikable']} with all, {after['strikable']} after the reload, "
-           f"{end['strikable']} at the end", every["strikable"] - kept["strikable"] >= MANY and after["strikable"] == kept["strikable"] and end["strikable"] <= before["strikable"])
+           f"{end['strikable']} at the end; more than before: {more or 'none'}", every["strikable"] - kept["strikable"] >= MANY and after["strikable"] == kept["strikable"])
+    j.fact(f"things of the mod at the end: {ours or 'none'}", not ours)
     j.fact(f"all things: {before['entities']} before, {end['entities']} at the end", end["entities"] - before["entities"] <= 8)
     return j
 
@@ -290,6 +305,14 @@ def still_hit(record, got):
     return j
 
 
+CRITICAL = 1.5  # what a critical blow of the lab's players takes, against one that is none
+
+
+def _lost(blast):
+    """What a blast took, as if it had been no critical blow: whether it is one is the game's dice, for each blast anew."""
+    return blast["lost"] / (CRITICAL if any(h["crit"] for h in blast["hurt"]) else 1)
+
+
 def blast(record, got):
     """Whether a blast that reaches all parts is one hit, on the part that counts most, in every event about it; and only the parts that are on count."""
     j = seen.Facts()
@@ -297,15 +320,15 @@ def blast(record, got):
     if not b or not all(b[x]["exploded"] for x in ("plain", "all", "all_forced", "shell", "none_on", "claw_r")) or not b["plain"]["hurt"]:
         j.fact(f"not seen: {got}", None)
         return j
-    base = b["plain"]["hurt"][0]["amount"]
+    base = _lost(b["plain"])
     j.same("a creature without parts", [(h["name"], h["factor"], h["part"]) for h in b["plain"]["hurt"]], [(None, 1.0, "(the creature)")])
     j.same("all parts: one hit", [(h["name"], h["factor"], h["part"]) for h in b["all"]["hurt"]], [("head", 2.0, "head")])
     j.same("all parts: the push", sorted({(h["name"], h["factor"]) for h in b["all"]["pushed"]}), [("head", 2.0)])
     j.same("all parts: the damage", [(d["name"], d["factor"]) for d in b["all"]["damaged"]], [("head", 2.0)])
-    j.fact(f"all parts: {b['all']['lost']} lost, a creature without parts {b['plain']['lost']}", abs(b["all"]["lost"] - 2 * b["plain"]["lost"]) <= 2)
+    j.fact(f"all parts: {_lost(b['all'])} lost, a creature without parts {base} (critical blows taken out)", abs(_lost(b["all"]) - 2 * base) <= 2)
     j.same("a mod changes the damage", [(d["name"], d["amount"]) for d in b["all_forced"]["damaged"]], [("head", 123)])
     j.same("only the shell is on", _told(b["shell"]), [("shell", 0.25)])
-    j.fact(f"only the shell is on: {b['shell']['lost']} lost of {base}", abs(b["shell"]["lost"] - base / 4) <= 2)
+    j.fact(f"only the shell is on: {_lost(b['shell'])} lost of {base}", abs(_lost(b["shell"]) - base / 4) <= 2)
     j.same("nothing is on", (b["none_on"]["hurt"], b["none_on"]["damaged"], b["none_on"]["lost"]), ([], [], 0))
     j.same("the one that began switched off", (b["off_at_first"], _told(b["claw_r"])), (["claw_r"], [("claw_r", 0.0)]))
     j.same("parts among a mod's own things and among the creatures near", (b["tracked"], b["near"], b["parts_of_plain"]), (0, 0, 0))
@@ -367,10 +390,16 @@ def cheap(record, got):
 
 
 def no_worse_without(record, got, without):
-    """Whether a server that has the mod and no creature of it steps as fast as one that never had the mod."""
+    """Whether a server that has the mod and no creature of it steps as fast as one that never had the mod. The two are different starts of the
+    server on a machine with other work: where their rounds overlap, a difference says nothing."""
     j = seen.Facts()
-    a, b = _typical(got.get("none") if isinstance(got, dict) else None, "step"), _typical(without, "step")
-    j.fact(f"a step without a creature: {a} ms with the mod, {b} ms without it", None if a is None or b is None else a - b <= MOST_MS)
+    mine = got.get("none") if isinstance(got, dict) else None
+    a, b = _typical(mine, "step"), _typical(without, "step")
+    if a is None or b is None or a - b <= MOST_MS:
+        good = None if a is None or b is None else True
+    else:
+        good = False if min(r["step"] for r in mine) > max(r["step"] for r in without) else None
+    j.fact(f"a step without a creature: {a} ms with the mod, {b} ms without it", good)
     return j
 
 

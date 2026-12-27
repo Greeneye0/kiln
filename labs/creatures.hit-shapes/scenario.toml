@@ -108,8 +108,8 @@ as   = "target"
 who    = "Ada"
 do     = "strike"
 metres = 1.5
-blows  = 2
-tries  = 4
+tries  = 5
+alone  = true
 as     = "sword"
 
 [[step]]
@@ -123,7 +123,8 @@ as     = "arrow"
 who    = "Cy"
 do     = "strike"
 metres = 5
-tries  = 2
+tries  = 3
+alone  = true
 as     = "spell"
 
 [[step]]

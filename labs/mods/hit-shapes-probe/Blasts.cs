@@ -87,10 +87,10 @@ public sealed partial class HitShapesProbeMod
         await Blast("tamed", body, Where(PartOf(body, "head")), 1);
         Creatures.Of(body).Faction = Faction.Vukah;
 
-        var way = Way(Where(body), Where(PartOf(body, "head")));
-        var moved = await Teleport.To(body, Beside(Where(body), 15, 0), new TeleportOptions { FindGround = true });
+        var (from, way) = (Where(body), Way(Where(body), Where(PartOf(body, "head"))));
+        await Teleport.To(body, Beside(Where(body), 15, 0), new TeleportOptions { FindGround = true });
         await Steps(20);
-        said["went"] = R(moved.Distance);
+        said["went"] = R(Way(from, Where(body)).Length());
         said["head_off_after_the_way"] = R((Way(Where(body), Where(PartOf(body, "head"))) - way).Length());
         await Blast("elsewhere", body, Where(PartOf(body, "head")), 1);
         await Away();

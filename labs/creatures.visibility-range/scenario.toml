@@ -13,10 +13,10 @@ touches = [
   "managed/services/Kiln.Registry/**",
   "labs/creatures.visibility-range/**",
 ]
-limit_s = 480
+limit_s = 1080
 
 # Not in here: that a player's game gets the creature and draws it. A bot's game is sent nothing but the handshake; what these facts read
-# is the server's own list of what is relevant to the player (mods/visibility-range-lab).
+# is what the server's distance test decides for the player, and the server's own list that is filled from it (mods/visibility-range-lab).
 [server]
 new  = true
 mods = ["lab-agent", "visibility-range-lab", "visibility-range-own"]
@@ -38,54 +38,53 @@ name  = "Cal"
 kind  = "bot"
 ready = "intro_over"
 
+# the server keeps a mod's creatures from a game that never said it has the mod
+[[step]]
+who = "Ona"
+do  = "has_the_mod"
+
 [[step]]
 who      = "Ona"
 do       = "command"
 line     = "vr ready"
 mod      = "visibility-range-lab"
-within_s = 90
+within_s = 120
 
 [[step]]
-who      = "Ona"
-do       = "command"
-line     = "vr registry"
-mod      = "visibility-range-lab"
-within_s = 30
+who     = "Ona"
+do      = "ask"
+part    = "registry"
+seconds = 30
 
 [[step]]
-who      = "Ona"
-do       = "command"
-line     = "vr distance"
-mod      = "visibility-range-lab"
-within_s = 60
+who     = "Ona"
+do      = "ask"
+part    = "distance"
+seconds = 60
 
 [[step]]
-who      = "Ona"
-do       = "command"
-line     = "vr own"
-mod      = "visibility-range-lab"
-within_s = 60
+who     = "Ona"
+do      = "ask"
+part    = "own"
+seconds = 60
 
 [[step]]
-who      = "Ona"
-do       = "command"
-line     = "vr reload"
-mod      = "visibility-range-lab"
-within_s = 90
+who     = "Ona"
+do      = "ask"
+part    = "reload"
+seconds = 90
 
 [[step]]
-who      = "Ona"
-do       = "command"
-line     = "vr cost"
-mod      = "visibility-range-lab"
-within_s = 90
+who     = "Ona"
+do      = "ask"
+part    = "bytes"
+seconds = 60
 
 [[step]]
-who      = "Ona"
-do       = "command"
-line     = "vr bytes"
-mod      = "visibility-range-lab"
-within_s = 60
+who     = "Ona"
+do      = "ask"
+part    = "cost"
+seconds = 420
 
 [[fact]]
 id     = "a range written into the live registry is read back by the registry, the template and a living creature, and 0 brings the game's rule back"
@@ -108,16 +107,28 @@ id     = "the hooks come with the first range, do their work and go with the las
 expect = "hooks_come_and_go()"
 
 [[fact]]
-id     = "a mod's own creature with visibilityRange 300 is relevant at 60, 150, 250 and 290 m and not at 310 m, its neighbour without one not at 150 m"
+id     = "a mod's own creature with visibilityRange 300 is relevant at 60, 150, 250 and 290 m and not at 310 m"
 expect = "own_creature()"
+
+[[fact]]
+id     = "the same creature without a range beside it, the mod's and the game's, comes and goes at 100 m as the game does it"
+expect = "untouched_beside_it()"
+
+[[fact]]
+id     = "a mod's creature on a body of the game shares its range with the game's own creatures of that kind, as the docs say"
+expect = "shared_on_a_game_body()"
 
 [[fact]]
 id     = "the mod goes and comes back while its creature lives: its range goes and comes back with it"
 expect = "reload_with_creatures_alive()"
 
 [[fact]]
-id     = "with ten such creatures and three players the server keeps its pace"
-expect = "keeps_its_pace()"
+id     = "ten far creatures with a range cost a step less than half a millisecond more than ten near ones, which the game sends to the same three players by itself"
+expect = "costs_little()"
+
+[[fact]]
+id     = "a range on a kind of which none lives costs a step less than a quarter of a millisecond"
+expect = "look_costs_little()"
 
 [[fact]]
 id     = "Kiln wrote no error"
@@ -136,8 +147,12 @@ id     = "Ona is sent the game's full 100 m: a plain creature at 60 and 90 m is 
 expect = "full_distance()"
 
 [[control]]
-id     = "leaving can be seen: a plain creature that goes from 60 to 150 m is no longer relevant"
-expect = "leaving_is_seen()"
+id     = "going can be seen: a plain creature that is moved from 60 to 150 m is no longer relevant"
+expect = "going_is_seen()"
+
+[[control]]
+id     = "the cost was measured: the clocks ran, and the world has more than ten thousand entities"
+expect = "cost_was_measured()"
 
 [[control]]
 id     = "Bea stood about 300 m away"
