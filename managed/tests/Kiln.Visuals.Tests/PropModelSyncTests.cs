@@ -21,7 +21,7 @@ public sealed class PropModelSyncTests : IDisposable
         public bool Available => true;
         public bool IsServer { get; set; } = true;
         public bool IsClient { get; set; }
-        public uint ClientWorldSession => 1;
+        public uint ClientWorldSession { get; set; } = 1;
         public uint ServerWorldSession { get; set; } = 1;
         public int MaxMessageBytes => CreatureModelWire.MaxMessageBytes;
         public long NowMs { get; set; }
@@ -171,6 +171,44 @@ public sealed class PropModelSyncTests : IDisposable
         Sync.ServerStopping();
         Sync.ServerTick();
         Assert.Equal(sent, _game.ToOne.Count);
+    }
+
+    [Fact]
+    public void A_snapshot_that_beats_the_world_change_drops_the_previous_world_before_reusing_an_id()
+    {
+        _game.IsServer = false;
+        _game.IsClient = true;
+        void Snapshot(Guid model)
+        {
+            var frame = Assert.Single(CreatureModelWire.EncodeSnapshot([new CreatureModelRow(1, Shelf, model, null)], 4096));
+            Assert.True(Sync.OnFrame(true, CreatureModelWire.MsgSnapshot, frame));
+            Sync.ClientTick();
+        }
+        Snapshot(Full);
+        _game.Native.Clear();
+        _game.ClientWorldSession++;
+        Snapshot(Half);
+        Assert.Equal(2, _game.Native.Count);
+        Assert.Equal(Replace | VisualsNative.CreatureModelsDrop, _game.Native[0].Flags);
+        Assert.Equal(Half, Assert.Single(_game.Native[1].Rows).Model);
+    }
+
+    [Fact]
+    public void A_client_leaving_host_mode_drops_the_host_table_before_drawing_the_joined_server()
+    {
+        _game.IsClient = true;
+        Choose(1, Full);
+        Sync.ClientTick();
+        _game.Native.Clear();
+        _game.IsServer = false;
+        _game.ServerWorldSession = 0;
+        var frame = Assert.Single(CreatureModelWire.EncodeSnapshot([new CreatureModelRow(1, Shelf, Half, null)], 4096));
+        Assert.True(Sync.OnFrame(true, CreatureModelWire.MsgSnapshot, frame));
+        Sync.ServerTick();
+        Sync.ClientTick();
+        Assert.Equal(2, _game.Native.Count);
+        Assert.Equal(Replace | VisualsNative.CreatureModelsDrop, _game.Native[0].Flags);
+        Assert.Equal(Half, Assert.Single(_game.Native[1].Rows).Model);
     }
 
     [Fact]
