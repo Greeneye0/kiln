@@ -50,6 +50,14 @@ internal static partial class Compiler
         var guid = BlockIds.Derive(mod.Id, "template", $"{d.Key}.wing");
         // "item:": the template that item places
         var from = like is { GameItem: null } ? like.Template.ToString() : "item:" + d.Starter;
+        if (like?.GameItem is { } source && GameGliders.Known(source))
+        {
+            // A model and graph alone would leave the starter's GliderTier (streaks) and sound.
+            // Only clone known wings here. Other items still need GameWing's live equipment check.
+            from = "item:" + source;
+            d.Low.Json["wingLike"] = source;
+            like = null;  // no late patch on top of this copy
+        }
         var fields = new JsonObject();
         var add = new List<string>();
         var json = new JsonObject { ["template"] = name, ["guid"] = guid.ToString(), ["base"] = from };

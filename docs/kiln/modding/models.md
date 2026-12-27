@@ -296,7 +296,7 @@ A wing model for `Visual.Animated` on a glider block ([item-blocks.md](item-bloc
 
 - Bind to the skeleton's joints by name, `j<index>`: export a game glider's model with its armature and bind pose (`python3 tools/kfc/kfc.py model <guid> --gltf wing.gltf --skin`), and weight your mesh to those bones.
 - A model on another skeleton, for example on the T4 glider's, is not posed by the T1 glider's graph. Name that skeleton's graph too (`"graph": "627e44a5-9f8b-4cf7-82a7-371073c021b9"`), or cook the model on the first one.
-- The numbers were read from the game's files, and a mod's wing hasn't been seen in a game yet.
+- These identifiers come from the game files. In 33.39 a copy of the first wing displayed both another game model and a custom skinned model. The screenshots show the pilot's view only. Animation and another player's view remain unverified.
 
 ### bounds
 

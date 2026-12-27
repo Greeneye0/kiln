@@ -41,11 +41,10 @@ public sealed class GliderWingTests : IDisposable
     private static string? PlacedOf(JsonObject j) => (string?)j["items"]![0]!["refs"]![Placed];
     private static string Model(string step) => BlockIds.Derive(Mod, "model", step).ToString();
 
-    // Registers a block as a mod does, then runs what waits for the game's content. Returns the errors.
+    // Examine the rules added at content ready, separately from the block's ordinary item and tweak rules.
     private static List<string> Ready(ModBlocks mod, ItemBlock b)
     {
-        using var sink = new CountingSink();
-        Compiler.Lower(mod, "drake", b).Low.Commit();
+        Compiler.Lower(mod, "drake", b).Low.RunAfterCommitForTests();
         var problems = new List<string>();
         foreach (var check in mod.ReadyChecks.ToList()) check(problems.Add);
         return problems;
@@ -60,7 +59,8 @@ public sealed class GliderWingTests : IDisposable
             {
                 ["guid"] = BlockIds.Derive(Mod, "item", "drake").ToString(), ["name"] = "wing-test.drake", ["base"] = Starter, ["displayName"] = "Drake",
                 ["description"] = "", ["fields"] = new JsonObject(), ["refs"] = new JsonObject()
-            })
+            }),
+            ["itemRules"] = new JsonObject()
         };
         var made = Lower(Glider(null));
         Assert.True(JsonNode.DeepEquals(want, made), made.ToJsonString());
@@ -272,12 +272,28 @@ public sealed class GliderWingTests : IDisposable
         Assert.Equal(Wing.ToString(), PlacedOf(j));
     }
 
+    [Theory]
+    [InlineData("Tool_Glider_T1")]
+    [InlineData("Tool_Glider_T2")]
+    [InlineData(Other)]
+    [InlineData("Tool_Glider_T4_REWARD")]
+    public void An_effect_on_a_game_glider_keeps_its_whole_wing_including_tier_and_sound(string source)
+    {
+        var b = Glider(new VisualBlock { Like = source, Vfx = new VfxRef(Ember) });
+        var template = Template(Lower(b));
+        Assert.Equal("item:" + source, (string?)template["base"]);
+        Assert.Equal(Ember, (string?)template["fields"]!["VfxComponentResource.vfx"]);
+        var mod = Blocks();
+        Assert.Empty(Ready(mod, b));
+        Assert.Empty(mod.ReadyRules);
+    }
+
     [Fact]
-    public void An_effect_on_a_game_gliders_wing_takes_that_wings_model_and_graph()
+    public void An_unrecognized_item_is_checked_before_using_its_model_and_graph()
     {
         Compiler.ReadWing = _ => new WingRow(true, OtherTemplate, OtherModel, GameGraph);
         var mod = Blocks();
-        Assert.Empty(Ready(mod, Glider(new VisualBlock { Like = Other, Vfx = new VfxRef(Ember) })));
+        Assert.Empty(Ready(mod, Glider(new VisualBlock { Like = "Tool_Glider_New", Vfx = new VfxRef(Ember) })));
         var (section, entry, rules) = Assert.Single(mod.ReadyRules);
         Assert.Equal(("templates", "wing-test.drake.wing"), (section, entry));
         Assert.Equal((OtherModel.ToString(), GameGraph.ToString()), ((string?)rules[ModelField], (string?)rules[GraphField]));
