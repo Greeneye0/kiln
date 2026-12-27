@@ -439,11 +439,17 @@ public static unsafe partial class Creatures
                 }
             Holds.TryGetValue(key, out var h);
             var flags = on ? h.Flags | hold : h.Flags & ~hold;
-            var until = hold == Hold.Target && on ? Environment.TickCount64 + (long)(Math.Max(seconds, 0) * 1000) : h.TargetUntil;
+            var until = hold == Hold.Target && on ? Environment.TickCount64 + HoldMilliseconds(seconds) : h.TargetUntil;
             if (flags == 0) Holds.Remove(key);
             else Holds[key] = (flags, until);
         }
     }
+
+    // As native holds it (rules.cpp target_prefer_api): NaN holds no time, an endless or huge hold 30 years (until it is let
+    // go). Without the cap the cast saturates and the sum with the clock wraps into the past.
+    private const double LongestHoldSeconds = 30.0 * 365 * 24 * 3600;
+
+    private static long HoldMilliseconds(double seconds) => (long)((seconds > 0 ? Math.Min(seconds, LongestHoldSeconds) : 0) * 1000);
 
     /// <summary>Forgets the owner's holds on the creature and returns those still in effect (a target held for seconds
     /// that have passed is not).</summary>
