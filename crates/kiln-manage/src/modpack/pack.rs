@@ -3256,6 +3256,13 @@ fn snapshot_undo(dirs: &DataDirs, pid: &str, dest: &Path) -> Result<()> {
 fn restore_from(dirs: &DataDirs, pid: &str, snap: &Path, mods: bool, config: bool) -> Result<Profile> {
     let pd = pack_dir(dirs, pid);
     let mut p = crate::profile::get(dirs, pid)?;
+    // Validate the copy and the live record before touching any part of the profile.
+    let record = pd.join(INSTANCE_FILE);
+    let mut previous: Value = crate::util::read_json(&snap.join(INSTANCE_FILE))?
+        .ok_or_else(|| Error::not_found(format!("{}: no instance copy", snap.display())))?;
+    let _: Instance = serde_json::from_value(previous.clone())?;
+    let fields = previous.as_object_mut().ok_or_else(|| Error::invalid("expected an instance record"))?;
+    crate::util::read_json::<Instance>(&record)?;
     if mods {
         let before: Profile = crate::util::read_json(&snap.join(crate::profile::META))?
             .ok_or_else(|| Error::not_found(format!("{}: no profile copy", snap.display())))?;
@@ -3294,19 +3301,17 @@ fn restore_from(dirs: &DataDirs, pid: &str, snap: &Path, mods: bool, config: boo
     let _ = std::fs::remove_dir_all(&tmp);
     crate::util::copy_tree(&snap.join("base"), &tmp)?;
     swap_in(&tmp, &pd.join("base"))?;
-    let record = pd.join(INSTANCE_FILE);
-    // which mods the player manages is their choice of now, not of the version they go back to: read and written back
-    // under the lock set_managed takes, so a choice made meanwhile is not lost
+    // Re-read the player's choice under set_managed's lock. Publish only the
+    // final record so an interrupted undo cannot reinstate an old choice.
     let _held = crate::quick::hold(dirs)?;
-    let managed = crate::util::read_json::<Instance>(&record).ok().flatten().map(|i| i.managed);
-    crate::util::write_atomic(&record, &std::fs::read(snap.join(INSTANCE_FILE)).map_err(crate::util::io_at(snap, "reading"))?)?;
-    if let Some(managed) = managed
-        && let Some(mut i) = crate::util::read_json::<Instance>(&record)?
-        && i.managed != managed
-    {
-        i.managed = managed;
-        crate::util::write_json_atomic(&record, &i)?;
+    if let Some(live) = crate::util::read_json::<Instance>(&record)? {
+        if live.managed.is_empty() {
+            fields.remove("managed");
+        } else {
+            fields.insert("managed".into(), serde_json::to_value(&live.managed)?);
+        }
     }
+    crate::util::write_json_atomic(&record, &previous)?;
     Ok(p)
 }
 
