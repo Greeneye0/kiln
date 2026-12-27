@@ -1811,6 +1811,48 @@
         }
       ]
     },
+    "world/ShroudRootGone": {
+      "comment": "server_remove_fog_init. Both removal programs have the same code apart from call distances. The preceding return and padding distinguish them on the client.",
+      "find": [
+        {
+          "pattern": "84 C0 0F 85 4D FF FF FF 48 8B 5C 24 70 48 83 C4 60 5F C3 CC CC 40 53 48 83 EC 40 41 B8 18 00 00 00 48 8D 54 24 20 48 8B D9 E8 ?? ?? ?? ?? 41 B8 18 00 00 00 48 8D 54 24 20 48 8B CB E8 ?? ?? ?? ?? 84 C0 74 2B",
+          "offset": 21
+        }
+      ]
+    },
+    "world/ShroudRootGone.ClearCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "world/ShroudRootGone",
+            "size": 97
+          },
+          "pattern": "48 8B 54 24 28 45 33 C0 48 8B 4C 24 30 8B 12 E8 ?? ?? ?? ?? 41 B8 18 00 00 00",
+          "offset": 15
+        }
+      ]
+    },
+    "world/ShroudClientRootGone": {
+      "comment": "client_remove_fog_init. Both removal programs have the same code apart from call distances. The preceding return and padding distinguish them on the client.",
+      "find": [
+        {
+          "pattern": "84 C0 75 A3 48 83 C4 70 5B C3 CC CC CC CC CC CC CC CC CC CC CC CC CC 40 53 48 83 EC 40 41 B8 18 00 00 00 48 8D 54 24 20 48 8B D9 E8 ?? ?? ?? ?? 41 B8 18 00 00 00 48 8D 54 24 20 48 8B CB E8 ?? ?? ?? ?? 84 C0 74 2B",
+          "offset": 23
+        }
+      ]
+    },
+    "world/ShroudClientRootGone.ClearCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "world/ShroudClientRootGone",
+            "size": 97
+          },
+          "pattern": "48 8B 54 24 28 45 33 C0 48 8B 4C 24 30 8B 12 E8 ?? ?? ?? ?? 41 B8 18 00 00 00",
+          "offset": 15
+        }
+      ]
+    },
     "world/ShroudStep": {
       "find": [
         {

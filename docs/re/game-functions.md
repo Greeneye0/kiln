@@ -960,6 +960,8 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `world.shroudStep` | World Shroud Step | both | serverTick | internal | taps only | `-` | `world/ShroudStep` | - |
 | `world.shroudCreate` | Create Shroud Mapping | both | any | internal | taps only | `-` | `world/ShroudCreate` | - |
 | `world.shroudClientStep` | Client Shroud Step | client | clientMain | internal | taps only | `-` | `world/ShroudClientStep` | - |
+| `world.shroudRootGone` | World Shroud Root Gone | both | jobWorker | internal | taps only | `-` | `world/ShroudRootGone` | - |
+| `world.shroudClientRootGone` | Client Shroud Root Gone | client | jobWorker | internal | taps only | `-` | `world/ShroudClientRootGone` | - |
 
 ## Signatures and taps
 
@@ -11486,4 +11488,32 @@ Updates the player’s own Shroud mapping.
 | Named call | Display name | Goes to | Side | Symbol | Notes |
 |---|---|---|---|---|---|
 | `world.shroudClientStep#update` | Client Shroud Step: Apply the client mapping | `world.shroudUpdate` | client | `world/ShroudClientStep.UpdateCall` | Apply the client mapping. |
+
+### `world.shroudRootGone`
+
+The game's program server_remove_fog_init. Listed for the named call that clears a Shroud Root's patch.
+
+- Stable id: `0x003604fa`
+- Symbol: `world/ShroudRootGone` (both, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `world.shroudRootGone#clear` | World Shroud Root Gone: Clear Patch | `world.shroudSet` | both | `world/ShroudRootGone.ClearCall` | Clear the root's patch in the server world. |
+
+### `world.shroudClientRootGone`
+
+The game's program client_remove_fog_init. Listed for the named call that clears a Shroud Root's patch.
+
+- Stable id: `0x003604fb`
+- Symbol: `world/ShroudClientRootGone` (client, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `world.shroudClientRootGone#clear` | Client Shroud Root Gone: Clear Patch | `world.shroudSet` | client | `world/ShroudClientRootGone.ClearCall` | Clear the root's patch in the player's own world. |
 

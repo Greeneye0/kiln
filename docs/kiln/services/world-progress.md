@@ -162,6 +162,7 @@ On the server tick thread, pass a `ShroudRoot.Id` to `ShroudPatches.Read(id)`. A
 mapping is still loading gives null. `GameCleared` says whether the game currently clears that patch. `Cleared`
 includes mods' choices. `ModId` names the deciding mod (null when the game decides), and `MyChoice` shows your
 choice even if another mod wins.
+A native mod that edits the game's list of cleared patches directly changes `GameCleared` without registering a choice.
 
 Once `Saves.WorldDataReady` is true, `ShroudPatches.Set(id, true)` keeps the patch clear, `Set(id, false)` brings
 back the Shroud and `Set(id, null)` withdraws your choice. Check the return value. False means Kiln could not take

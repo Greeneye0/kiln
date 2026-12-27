@@ -34496,6 +34496,50 @@
           "notes": "Apply the client mapping."
         }
       ]
+    },
+    {
+      "id": "world.shroudRootGone",
+      "displayName": "World Shroud Root Gone",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "world/ShroudRootGone",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "The game's program server_remove_fog_init. Listed for the named call that clears a Shroud Root's patch.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "clear",
+          "displayName": "World Shroud Root Gone: Clear Patch",
+          "callee": "world.shroudSet",
+          "symbol": "world/ShroudRootGone.ClearCall",
+          "notes": "Clear the root's patch in the server world."
+        }
+      ]
+    },
+    {
+      "id": "world.shroudClientRootGone",
+      "displayName": "Client Shroud Root Gone",
+      "side": "client",
+      "thread": "jobWorker",
+      "symbol": "world/ShroudClientRootGone",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "The game's program client_remove_fog_init. Listed for the named call that clears a Shroud Root's patch.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "clear",
+          "displayName": "Client Shroud Root Gone: Clear Patch",
+          "callee": "world.shroudSet",
+          "symbol": "world/ShroudClientRootGone.ClearCall",
+          "notes": "Clear the root's patch in the player's own world."
+        }
+      ]
     }
   ]
 }

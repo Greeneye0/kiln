@@ -45391,6 +45391,60 @@
               "symbol": "world/ShroudClientStep.UpdateCall"
             }
           ]
+        },
+        "world.shroudRootGone": {
+          "id": 1274,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "world/ShroudRootGone",
+          "modes": [],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "clear",
+              "callee": "world.shroudSet",
+              "symbol": "world/ShroudRootGone.ClearCall"
+            }
+          ]
+        },
+        "world.shroudClientRootGone": {
+          "id": 1275,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "world/ShroudClientRootGone",
+          "modes": [],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "clear",
+              "callee": "world.shroudSet",
+              "symbol": "world/ShroudClientRootGone.ClearCall"
+            }
+          ]
         }
       },
       "retired": {},
