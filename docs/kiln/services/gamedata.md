@@ -158,7 +158,8 @@ if (budget.Ok)
   (`IReadOnlyList<BuffSlotHolder>` in index order `0..15` then `16..127`, with `InBank`, `PartialRow`, `PendingCleanse`,
   `HiddenInUi`, `DurationHiddenInUi`, `Saved`, `ClientDependent`, `Remaining` and `Level`).
 - **Diagnostics.** When all 128 (or 16) slots are full, `kiln.log` warns with the player, the refused item (when known),
-  the requested buff and the active holders (split into numbered `[buff-slots #N]` continuation lines when long). A
+  the requested buff and the active holders (split into numbered `[buff-slots #N]` continuation lines when long).
+  Repeated refusals log at most once per minute for each item, or for each buff if no item is known. A
   saturated window warns when all 16 replicated rows are protected, and crossing 16 saved Buff effects logs one warning
   per player per session.
 - **Admin command:** `/kiln.buffs [player|entityId]` prints the budget summary, saturation/save notes and current

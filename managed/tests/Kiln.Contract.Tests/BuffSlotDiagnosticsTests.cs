@@ -87,9 +87,11 @@ public sealed unsafe class BuffSlotDiagnosticsTests : FakeTableTest
     }
 
     [Fact]
-    public void Full_refusal_splits_long_holder_list_escapes_labels_and_rate_limits_until_holders_change()
+    public void Full_refusal_splits_long_holder_list_escapes_labels_and_rate_limits_per_item()
     {
         ServeRoom();
+        long now = 0;
+        BuffSlotDiagnostics.ClockOverride = () => now;
         var budget = MakeBudget(16, 112, 10);
         BuffSlotDiagnostics.BudgetOverride = _ => budget;
         BuffSlotDiagnostics.PlayerNameOverride = _ => "Ada\r\nFAKE\x07" + new string('x', 80);
@@ -122,8 +124,25 @@ public sealed unsafe class BuffSlotDiagnosticsTests : FakeTableTest
         BuffSlotDiagnostics.Tick(20);
         Assert.Equal(countBefore, _logs.Count);
 
-        // Once holders change, refusal logs immediately even within cooldown, and item == 0 never invents an item.
+        // Frame rate, a second effect on the same consumable and different holders
+        // cannot bypass the one-minute limit. Suppression must precede holder reads.
+        now = 59_999;
+        int reads = 0;
         budget = MakeBudget(16, 111, 10);
+        BuffSlotDiagnostics.BudgetOverride = _ => { reads++; return budget; };
+        s_queue.Add(new BuffRoomNative.Refusal { Step = 5000, Player = 1, Item = 0xff24634f, Type = 0x5556, What = BuffRoomNative.RefusedFull });
+        BuffSlotDiagnostics.Tick(5000);
+        Assert.Equal(0, reads);
+        Assert.Equal(countBefore, _logs.Count);
+
+        now = 60_000;
+        s_queue.Add(new BuffRoomNative.Refusal { Step = 5001, Player = 1, Item = 0xff24634f, Type = 0x5555, What = BuffRoomNative.RefusedFull });
+        BuffSlotDiagnostics.Tick(5001);
+        Assert.Equal(1, reads);
+        Assert.True(_logs.Count > countBefore);
+        countBefore = _logs.Count;
+
+        // Unknown-item events have a distinct key and never invent an item.
         s_queue.Add(new BuffRoomNative.Refusal { Step = 25, Player = 1, Item = 0, Type = 0x5555, What = BuffRoomNative.RefusedFull });
         BuffSlotDiagnostics.Tick(25);
         Assert.True(_logs.Count > countBefore);

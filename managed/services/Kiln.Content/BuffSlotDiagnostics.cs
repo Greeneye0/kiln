@@ -2,7 +2,7 @@
 // kiln.log diagnostics for player Buff-slot refusals and >16 saved-buff warnings (since 0.2.0-dev.33.38).
 // Single consumer draining kiln.internal.buff_room v1 take_refusals() on the server tick thread: zero allocation on
 // steady steps when no refusals are queued, bounded sanitized labels, numbered continuations so lines never clip,
-// per-signature rate limiting for full/window refusals, and once-per-player-per-session warning for >16 saved buffs.
+// per-item rate limiting for full refusals, and once-per-player-per-session warning for >16 saved buffs.
 using System.Text;
 
 namespace Kiln;
@@ -11,7 +11,8 @@ internal static unsafe class BuffSlotDiagnostics
 {
     internal const int MaxLineChars = 700;
     internal const int MaxLabelChars = 64;
-    internal const ulong FullCooldownSteps = 300;    // ~5 s at 60 Hz while holders have not changed
+    internal const long FullCooldownMs = 60_000;
+    internal static Func<long>? ClockOverride;
     internal const ulong WindowCooldownSteps = 600;  // ~10 s at 60 Hz while window holders have not changed
 
     /// <summary>Tests: overrides budget lookup for refusal formatting.</summary>
@@ -28,6 +29,7 @@ internal static unsafe class BuffSlotDiagnostics
     private static long _session = long.MinValue;
     private static long _seq;
     private static readonly HashSet<uint> SavedWarned = [];
+    private static readonly Dictionary<(uint Item, uint Type), long> FullWarnings = [];
     private static readonly Dictionary<(uint Player, uint What, uint Item, uint Type), (ulong Step, ulong Fingerprint)> RateLimits = [];
 
     internal static void ResetForTests()
@@ -36,6 +38,8 @@ internal static unsafe class BuffSlotDiagnostics
         _seq = 0;
         SavedWarned.Clear();
         RateLimits.Clear();
+        FullWarnings.Clear();
+        ClockOverride = null;
         BudgetOverride = null;
         PlayerNameOverride = null;
         ItemNameOverride = null;
@@ -52,6 +56,7 @@ internal static unsafe class BuffSlotDiagnostics
             _session = session;
             SavedWarned.Clear();
             RateLimits.Clear();
+            FullWarnings.Clear();
         }
         var room = BuffRoomNative.Room();
         if (room == null || room->TakeRefusals == null) return;
@@ -68,6 +73,15 @@ internal static unsafe class BuffSlotDiagnostics
 
     internal static void HandleRefusal(in BuffRoomNative.Refusal r, ulong step)
     {
+        if (r.What == BuffRoomNative.RefusedFull)
+        {
+            // Item checks can span several effects and several players can be trying the
+            // same item. For direct, itemless applications use the requested buff instead.
+            var key = (r.Item, r.Item == 0 ? r.Type : 0u);
+            var now = ClockOverride?.Invoke() ?? Environment.TickCount64;
+            if (FullWarnings.TryGetValue(key, out var last) && now - last < FullCooldownMs) return;
+            FullWarnings[key] = now;
+        }
         var player = new EntityId(r.Player);
         var playerLabel = ResolvePlayerLabel(player);
         var budget = TryReadBudget(player);
@@ -75,7 +89,7 @@ internal static unsafe class BuffSlotDiagnostics
         switch (r.What)
         {
             case BuffRoomNative.RefusedFull:
-                LogFull(in r, step, playerLabel, budget);
+                LogFull(in r, playerLabel, budget);
                 break;
             case BuffRoomNative.RefusedWindow:
                 LogWindow(in r, step, playerLabel, budget);
@@ -86,15 +100,9 @@ internal static unsafe class BuffSlotDiagnostics
         }
     }
 
-    private static void LogFull(in BuffRoomNative.Refusal r, ulong step, string playerLabel, BuffSlotBudgetResult? budget)
+    private static void LogFull(in BuffRoomNative.Refusal r, string playerLabel, BuffSlotBudgetResult? budget)
     {
         var holders = budget?.Holders ?? [];
-        var fp = Fingerprint(holders);
-        var key = (r.Player, r.What, r.Item, r.Type);
-        if (RateLimits.TryGetValue(key, out var prev) && prev.Fingerprint == fp && step >= prev.Step && step - prev.Step < FullCooldownSteps)
-            return;
-        RateLimits[key] = (step, fp);
-
         var cap = budget is { Ok: true, Capacity: > 0 } ? budget.Capacity : BuffRoomNative.ExpandedCapacity;
         var used = budget is { Ok: true } ? budget.Used : cap;
         var sb = new StringBuilder(160);
