@@ -175,6 +175,10 @@ size_t write_batch(std::vector<Write>& w, uintptr_t* failed) {
     if (failed) *failed = 0;
     if (w.empty()) return 0;
     std::sort(w.begin(), w.end(), [](const Write& a, const Write& b) { return a.addr < b.addr; });
+    // Store, UI and label writes can share a page without sharing a caller lock. Serialize
+    // from classification through restoration so no writer relies on another's temporary RW.
+    static std::mutex writers;
+    std::lock_guard lock(writers);
     constexpr uintptr_t kPage = 0x1000;  // kiln-game-value: not a game value: the OS page size
     size_t done = 0;
 

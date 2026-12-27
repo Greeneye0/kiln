@@ -770,6 +770,46 @@ int run_tests() {
         }
     }
 
+    // The UI and world can write disjoint bytes in overlapping clusters. Neither can borrow
+    // the other's temporary RW protection, or restore RO while the other is still copying.
+    {
+        auto* m = static_cast<uint8_t*>(VirtualAlloc(nullptr, 3 * page, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+        check(m != nullptr, "two writers: alloc");
+        if (m) {
+            std::memset(m, 0, 3 * page);
+            DWORD old = 0;
+            VirtualProtect(m, 3 * page, PAGE_READONLY, &old);
+            constexpr size_t rounds = 300, per_page = 128;
+            std::atomic<int> ready{0};
+            std::atomic<bool> ok{true};
+            auto writer = [&](size_t side) {
+                std::vector<kc::Write> writes;
+                for (size_t i = 0; i < 2; ++i)
+                    for (size_t j = 0; j < per_page; ++j)
+                        writes.push_back(make_u32(reinterpret_cast<uintptr_t>(m + (i + side) * page + 8 * j + 4 * side),
+                                                  static_cast<uint32_t>(side + 1)));
+                ++ready;
+                while (ready.load() != 2) std::this_thread::yield();
+                for (size_t i = 0; i < rounds; ++i) {
+                    uintptr_t failed = 0;
+                    if (kc::write_batch(writes, &failed) != writes.size() || failed) ok = false;
+                }
+            };
+            const auto s0 = kc::write_stats();
+            std::thread other(writer, 1);
+            writer(0);
+            other.join();
+            const auto s1 = kc::write_stats();
+            check(ok && s1.direct == s0.direct && s1.unprotected - s0.unprotected == 4 * rounds * per_page &&
+                      s1.protect_calls - s0.protect_calls == 2 * rounds && s1.refused == s0.refused &&
+                      page_protect(m) == PAGE_READONLY && page_protect(m + page) == PAGE_READONLY &&
+                      page_protect(m + 2 * page) == PAGE_READONLY && read_u32(reinterpret_cast<uintptr_t>(m + page)) == 1 &&
+                      read_u32(reinterpret_cast<uintptr_t>(m + page + 4)) == 2,
+                  "two writers: overlapping clusters finish every write under their own protection and restore RO");
+            VirtualFree(m, 0, MEM_RELEASE);
+        }
+    }
+
     std::printf("write_batch_win_test: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }
