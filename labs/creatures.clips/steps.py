@@ -55,6 +55,10 @@ def parts_defined_and_played(record):
         j.same("pose reached playing", pp.get("reached_playing", seen.MISSING), True)
         j.fact(f"pose graph state matched {pp.get('matched_steps')} step(s)",
                isinstance(pp.get("matched_steps"), int) and pp["matched_steps"] > 0)
+        p_min, p_max = pp.get("min_seconds"), pp.get("max_seconds")
+        j.fact(f"pose part seconds [{p_min}, {p_max}] bounded to [0.15, 0.55]",
+               isinstance(p_min, (int, float)) and isinstance(p_max, (int, float))
+               and 0.1 <= p_min <= 0.3 and 0.45 <= p_max <= 0.65)
 
     cp = seen.one(j, recs, "CREATURE_PART", "CREATURE_PART")
     if isinstance(cp, dict):

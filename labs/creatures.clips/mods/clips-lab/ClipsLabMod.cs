@@ -40,7 +40,7 @@ public sealed class ClipsLabMod : Mod
         });
         Log.Info($"BOOT part-pose: {poseRes.Status} {poseRes.Reason}");
 
-        // 1b. Creature timed state + sequence part.
+        // 1b. Creature timed state + sequence part (DefineSequencePart on villager timed pose).
         var stateRes = PlayerAnimStates.DefinePlayerPose(boot, new PlayerAnimPose("v-part-state")
         {
             Clip = Parry,
@@ -151,6 +151,7 @@ public sealed class ClipsLabMod : Mod
             });
 
             // ---- 1a. Player pose part playback ----
+            await WaitFree(bot, 180);
             await ProbePosePart(bot, poseInfo?.Id ?? 0u);
 
             // ---- Spawn townsfolk for creature checks ----
@@ -162,7 +163,7 @@ public sealed class ClipsLabMod : Mod
 
             // ---- 1b. Creature timed sequence part playback ----
             await WaitFree(villager);
-            await ProbeCreaturePart(villager, PlayerAnimStates.IdOf(PlayerAnimStates.GuidOf(id, "v-part-state")));
+            await ProbeCreaturePart(villager, PlayerAnimStates.IdOf(PlayerAnimStates.GuidOf(id, "v-part-state")), "v-part-seq", "CREATURE_PART");
 
             // ---- 3. Forestalled animation waits then plays ----
             await WaitFree(villager);
@@ -196,17 +197,31 @@ public sealed class ClipsLabMod : Mod
 
     private async Task ProbePosePart(EntityId bot, uint poseStateId)
     {
+        var actionBefore = OwnAction(bot);
         var req = PlayerAnimStates.RequestPose(bot, "part-pose");
         var reachedPlaying = false;
         var matched = 0;
+        double minSec = double.MaxValue, maxSec = -1;
+        float? clipLen = null;
+        int known = 0;
         if (req.Lease is { } lease)
         {
-            for (var i = 0; i < 60; i++)
+            for (var i = 0; i < 120; i++)
             {
                 await Steps(1);
-                if (lease.Status == AnimationPlaybackStatus.Playing) reachedPlaying = true;
-                if (poseStateId != 0 && StateNow(bot) == poseStateId) matched++;
-                if (reachedPlaying && matched >= 5) break;
+                if (lease.Status == AnimationPlaybackStatus.Playing)
+                {
+                    reachedPlaying = true;
+                    if (poseStateId != 0 && StateNow(bot) == poseStateId) matched++;
+                    var t = ActorAnimations.TimeOf(bot);
+                    if (t.Known && t.Seconds is { } sec)
+                    {
+                        known++;
+                        clipLen ??= t.Length;
+                        minSec = Math.Min(minSec, sec);
+                        maxSec = Math.Max(maxSec, sec);
+                    }
+                }
             }
             ActorAnimations.Release(lease);
             await Steps(15);
@@ -217,6 +232,11 @@ public sealed class ClipsLabMod : Mod
             ["reason"] = req.Reason,
             ["reached_playing"] = reachedPlaying,
             ["matched_steps"] = matched,
+            ["action_before"] = actionBefore,
+            ["known_samples"] = known,
+            ["clip_length"] = clipLen is { } cl ? Math.Round(cl, 3) : null,
+            ["min_seconds"] = minSec < double.MaxValue ? Math.Round(minSec, 3) : null,
+            ["max_seconds"] = maxSec >= 0 ? Math.Round(maxSec, 3) : null,
         });
     }
 
@@ -275,12 +295,13 @@ public sealed class ClipsLabMod : Mod
         });
     }
 
-    private async Task ProbeCreaturePart(EntityId villager, uint stateId)
+    private async Task ProbeCreaturePart(EntityId villager, uint stateId, string sequenceName, string kind)
     {
-        var req = ActorAnimations.Play(villager, "v-part-seq");
+        var req = ActorAnimations.Play(villager, sequenceName);
         bool reachedPlaying = false;
         int asked = 0, known = 0;
-        double maxSec = -1;
+        double minSec = double.MaxValue, maxSec = -1;
+        float? clipLen = null;
         string finalStatus = "None";
 
         if (req.Lease is { } lease)
@@ -297,6 +318,8 @@ public sealed class ClipsLabMod : Mod
                     if (t.Known && t.Seconds is { } sec)
                     {
                         known++;
+                        clipLen ??= t.Length;
+                        minSec = Math.Min(minSec, sec);
                         maxSec = Math.Max(maxSec, sec);
                     }
                 }
@@ -306,7 +329,7 @@ public sealed class ClipsLabMod : Mod
             await Steps(20);
         }
 
-        Say("CREATURE_PART", new JsonObject
+        Say(kind, new JsonObject
         {
             ["ok"] = req.Ok,
             ["reason"] = req.Reason,
@@ -314,6 +337,8 @@ public sealed class ClipsLabMod : Mod
             ["final_status"] = finalStatus,
             ["asked_steps"] = asked,
             ["known_samples"] = known,
+            ["clip_length"] = clipLen is { } cl ? Math.Round(cl, 3) : null,
+            ["min_seconds"] = minSec < double.MaxValue ? Math.Round(minSec, 3) : null,
             ["max_seconds"] = maxSec >= 0 ? Math.Round(maxSec, 3) : null,
         });
     }

@@ -34,6 +34,26 @@ ready = "intro_over"
 
 [[step]]
 who = "Ona"
+do  = "drive"
+x   = 1
+y   = 0
+
+[[step]]
+do    = "settle"
+steps = 30
+
+[[step]]
+who = "Ona"
+do  = "drive"
+x   = 0
+y   = 0
+
+[[step]]
+do    = "settle"
+steps = 10
+
+[[step]]
+who = "Ona"
 do  = "listen_vfx"
 
 [[step]]
