@@ -875,6 +875,18 @@ internal static class AppearanceRuntime
                 if (w.Succeeded) { w.Previous = null; break; }
             var submitted = new SetupWrite(before, (byte[])bytes.Clone(), done, previous);
             Writing[entity.Value] = submitted;
+            // Only a player's pump consumes completed writes. A villager needs the pending bytes
+            // just until the write lands. A later write or another world may already own this id.
+            if (!SeenPlayers.ContainsKey(entity.Value) && _host.IdentityOf(entity) == default && !_host.Players.Contains(entity))
+            {
+                if (done.IsCompleted) Writing.Remove(entity.Value);
+                else _ = done.ContinueWith(_ =>
+                {
+                    lock (Gate)
+                        if (Writing.GetValueOrDefault(entity.Value) == submitted && !SeenPlayers.ContainsKey(entity.Value))
+                            Writing.Remove(entity.Value);
+                }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            }
             return submitted;
         }
     }
@@ -1674,22 +1686,6 @@ internal static class AppearanceRuntime
                     DrawPlacesLocked(new EntityId(id), null);
                     Writing.Remove(id);
                 }
-            // a write for an entity Kiln keeps nothing else for (a villager's game-only look) is read only while it is in
-            // flight (ReadSetup): finished, it goes
-            if (Writing.Count > 0)
-            {
-                List<uint>? done = null;
-                foreach (var (id, w) in Writing)
-                {
-                    if (SeenPlayers.ContainsKey(id) || Others.ContainsKey(id) || w.Latest().Pending) continue;
-                    var player = false;
-                    foreach (var p in players)
-                        if (p.Value == id) { player = true; break; }
-                    if (!player) (done ??= []).Add(id);
-                }
-                if (done is not null)
-                    foreach (var id in done) Writing.Remove(id);
-            }
             if (Others.Count > 0) others = [.. Others.Keys];
         }
         // A villager's session overlay goes with its entity (kiln.visuals drops the entity's entries itself), so a later
