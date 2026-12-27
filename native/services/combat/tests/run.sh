@@ -87,6 +87,9 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
 # ("heal to full") never wraps
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/heal_math_test.cpp" -o "$out/heal-math-test"
 "$out/heal-math-test"
+# god mode when a player goes (god_table.h): the mods' god mode on a player id ends at the leave (player ids are reused)
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/god_table_test.cpp" -o "$out/god-table-test"
+"$out/god-table-test"
 # a blow over several steps and the one-step hold (since 0.2.0-dev.33.31): the real hold, put-back and "already hit?"
 # answer cut out of combat.cpp, in the game's step order
 python3 -I - "$here/../combat.cpp" "$out" <<'PYCODE'
