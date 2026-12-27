@@ -468,8 +468,9 @@ bool copies_ready() {
     const KilnTypesApi* t = kiln::game_enum::types(g_api);
     uint32_t size = 0;
     uint64_t health = 0, most = 0;
-    if (!t || !kiln::game_enum::field(t, "keen::ecs::NetworkHealth", "health", &health, &size) || health != 0 || size != 4 ||
-        !kiln::game_enum::field(t, "keen::ecs::NetworkHealth", "healthMax", &most, &size) || most != 4 || size != 4) {
+    constexpr uint32_t word = sizeof(uint32_t);
+    if (!t || !kiln::game_enum::field(t, "keen::ecs::NetworkHealth", "health", &health, &size) || health != 0 || size != word ||
+        !kiln::game_enum::field(t, "keen::ecs::NetworkHealth", "healthMax", &most, &size) || most != word || size != word) {
         copies_off("kiln.types has no usable keen::ecs::NetworkHealth on this build (a copy must go when its creature dies)");
         return false;
     }

@@ -52,7 +52,7 @@ inline constexpr uint32_t kKnownFlags =
     KILN_RENDER_OUTLINE_PULSE | KILN_RENDER_OUTLINE_THROUGH_WALLS | KILN_RENDER_OUTLINE_NO_SHAPES | KILN_RENDER_OUTLINE_COPY;
 // keen::HighlightColorIndex Group1..Group4, which the game itself never sets. A slot is an index into this list. Slots 0
 // and 1 are Kiln's; 2 and 3 are the groups GreeneyeDS' tools use, taken only while none of them does.
-inline constexpr size_t kSlots = 4;
+inline constexpr size_t kSlots = 4;  // kiln-game-value: not a game value: how many of the groups below Kiln uses
 inline constexpr uint8_t kGroups[kSlots] = {4, 5, 6, 7};
 inline constexpr uint8_t kOwnSlots = 0b0011, kAllSlots = 0b1111;
 inline constexpr uint32_t kMaxPerOwner = 1024;
@@ -518,9 +518,11 @@ inline void read_shape(MemIo& io, const ShapeLayout& l, uintptr_t inst, HeadCach
 // A handle goes to the renderer only while its instance is the one Kiln made: same renderer, same world session, same
 // address, right generation. After a world change the old handles are forgotten, never used.
 inline constexpr size_t kMaxCopies = 32;
-inline constexpr uint32_t kPoseBytes = 56;  // what the game's create and transform functions take: a keen::WorldTransform
+// kiln-game-value: kiln.types keen::WorldTransform, what the game's create and transform functions take (its size is checked at run time)
+inline constexpr uint32_t kPoseBytes = 56;
 inline constexpr uint32_t kCopyRetrySteps = 120;  // the game made no copy: the next try is this many steps later
-inline constexpr double kCopyNearest = 1.5, kCopyFarthest = 12, kCopyPastPlayer = 0.6;  // metres from the eye
+// kiln-game-value: not a game value: where Kiln puts a copy, metres from the eye
+inline constexpr double kCopyNearest = 1.5, kCopyFarthest = 12, kCopyPastPlayer = 0.6;
 using CopyPose = std::array<uint8_t, kPoseBytes>;
 
 // How far from the eye a copy's nearest point goes: just past the player, who is drawn over it.

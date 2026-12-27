@@ -442,7 +442,7 @@ internal static unsafe class MeshShapes
                     again.Size = (uint)sizeof(RenderNative.OutlineShape);
                     int rc;
                     fixed (byte* p = head) rc = t->GetOutlineShape(e.Handle, &again, p, (uint)head.Length);
-                    if (rc == 0 && again.State == RenderNative.ShapeOk && again.ModelKey == e.Key && again.HeadBytes == e.HeadBytes && Current(e))
+                    if (rc == 0 && again.State == RenderNative.ShapeOk && again.ModelKey == e.Key.Drawn && again.HeadBytes == e.HeadBytes && Current(e))
                         points = Decode(head, layout, e.Reader, out no, () => !Current(e));
                 }
                 if (Current(e))

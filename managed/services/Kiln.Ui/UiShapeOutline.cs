@@ -277,7 +277,8 @@ public static partial class Ui
 internal static unsafe class ShapeOutlines
 {
     internal const int MaxPerMod = 1024, MaxPoints = 98;
-    private const uint SettingOff = 2;  // KilnRenderOutlineStatus.setting
+    // kiln-game-value: not a game value: Kiln's own C ABI number (KilnRenderOutlineStatus.setting: off)
+    private const uint SettingOff = 2;
 
     private static readonly object Gate = new();
     private static ShapeOutline[] _live = [];  // replaced, never changed: the render thread walks it without the lock

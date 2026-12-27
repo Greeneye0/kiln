@@ -16946,7 +16946,8 @@
           "stability": "internal",
           "symbol": "outline/SetGroups",
           "modes": [
-            "call"
+            "call",
+            "observe"
           ],
           "taps": [],
           "thread": "clientMain",
@@ -30908,7 +30909,8 @@
           "modes": [],
           "taps": [
             "group1",
-            "group2"
+            "group2",
+            "entries"
           ],
           "thread": "render",
           "params": [],
@@ -30937,12 +30939,22 @@
               "writes": [
                 "rgba:u32@edx"
               ]
+            },
+            {
+              "name": "entries",
+              "mode": "observe",
+              "checked": true,
+              "reads": [
+                "palette:opaquePtr@rbx"
+              ],
+              "writes": []
             }
           ],
           "capability": "ui.world_outline",
           "tapCapabilities": [
             "ui.world_outline",
-            "ui.world_outline"
+            "ui.world_outline",
+            "ui.world_outline.colors"
           ],
           "callingConvention": "win64",
           "sret": false,
@@ -30955,6 +30967,11 @@
             {
               "symbol": "outline/Palette0.Group2",
               "mutatesMemory": false,
+              "order": null
+            },
+            {
+              "symbol": "outline/Palette0.Entries",
+              "mutatesMemory": true,
               "order": null
             }
           ],
@@ -30991,7 +31008,8 @@
           "modes": [],
           "taps": [
             "group1",
-            "group2"
+            "group2",
+            "entries"
           ],
           "thread": "render",
           "params": [],
@@ -31020,12 +31038,22 @@
               "writes": [
                 "rgba:u32@edx"
               ]
+            },
+            {
+              "name": "entries",
+              "mode": "observe",
+              "checked": true,
+              "reads": [
+                "palette:opaquePtr@rbx"
+              ],
+              "writes": []
             }
           ],
           "capability": "ui.world_outline",
           "tapCapabilities": [
             "ui.world_outline",
-            "ui.world_outline"
+            "ui.world_outline",
+            "ui.world_outline.colors"
           ],
           "callingConvention": "win64",
           "sret": false,
@@ -31038,6 +31066,11 @@
             {
               "symbol": "outline/Palette1.Group2",
               "mutatesMemory": false,
+              "order": null
+            },
+            {
+              "symbol": "outline/Palette1.Entries",
+              "mutatesMemory": true,
               "order": null
             }
           ],

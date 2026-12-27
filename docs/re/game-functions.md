@@ -77,7 +77,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `ui.imageRegister` | UI Image Register | client | clientMain | internal | call | `ui.native_images` | `ui/UiImageRegister` | - |
 | `ui.bindImage` | UI Bind Image | client | render | internal | call | `ui.native_images` | `ui/BindImage` | - |
 | `ui.imageUnregister` | UI Image Unregister | client | clientMain | internal | call | `ui.native_images` | `ui/UiImageUnregister` | - |
-| `render.outlineSetGroups` | Outline Set Groups | client | clientMain | internal | call | `ui.world_outline` | `outline/SetGroups` | - |
+| `render.outlineSetGroups` | Outline Set Groups | client | clientMain | internal | call, observe | `ui.world_outline` | `outline/SetGroups` | - |
 | `render.outlineSetTransparency` | Outline Set Transparency | client | clientMain | internal | call | `ui.self_invisible` | `outline/SetTransparency` | - |
 | `render.outlineSetDissolve` | Outline Set Dissolve | client | clientMain | internal | call | `ui.self_invisible` | `outline/SetDissolve` | - |
 | `render.outlineSetDissolveEdge` | Outline Set Dissolve Edge | client | clientMain | internal | call | `ui.self_invisible` | `outline/SetDissolveEdge` | - |
@@ -562,8 +562,8 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `chat.hudChatGate` | HUD Chat Visibility Gate | client | clientMain | internal | taps only | `chat.ui.offline` | `chatui/HudChatGate` | gate |
 | `chat.openGate` | Chat Open Hotkey Gate | client | clientMain | internal | taps only | `chat.ui.offline` | `chatui/ChatOpenGate` | gate |
 | `client.cursorTrace` | Client Cursor And Crosshair Trace | client | clientMain | internal | taps only | `-` | `client/CrosshairObserved` | crosshairObserved, cursorQueryObserved |
-| `render.outlinePalette0` | Outline Colour Palette Pass 0 | client | render | internal | taps only | `ui.world_outline` | `outline/Palette0.Group1` | group1, group2 |
-| `render.outlinePalette1` | Outline Colour Palette Pass 1 | client | render | internal | taps only | `ui.world_outline` | `outline/Palette1.Group1` | group1, group2 |
+| `render.outlinePalette0` | Outline Colour Palette Pass 0 | client | render | internal | taps only | `ui.world_outline` | `outline/Palette0.Group1` | group1, group2, entries |
+| `render.outlinePalette1` | Outline Colour Palette Pass 1 | client | render | internal | taps only | `ui.world_outline` | `outline/Palette1.Group1` | group1, group2, entries |
 | `render.instanceUpload` | Render Instance Data Upload | client | render | internal | taps only | `ui.mesh_glow` | `outline/InstanceUpload` | upload |
 | `items.createPide` | Items: Create Pide | both | jobWorker | internal | taps only | `-` | `items/CreatePide` | pideSpawn, pideRarity |
 | `items.armorSlot` | Items: Armor Slot | both | jobWorker | internal | taps only | `items.gear.armor` | `items/ArmorSlot` | armorSlotBase, armorSlotEnd |
@@ -6818,6 +6818,7 @@ First outline palette colour conversion function (no parent function entry symbo
 |---|---|---|---|---|---|---|
 | `group1` | `outline/Palette0.Group1` | modify | yes | `ui.world_outline` | rgba:u32 (edx) | rgba:u32 (edx) |
 | `group2` | `outline/Palette0.Group2` | modify | yes | `ui.world_outline` | rgba:u32 (edx) | rgba:u32 (edx) |
+| `entries` | `outline/Palette0.Entries` | observe (mutates memory) | yes | `ui.world_outline.colors` | palette:opaquePtr (rbx) | - |
 
 | Named call | Display name | Goes to | Side | Symbol | Notes |
 |---|---|---|---|---|---|
@@ -6840,6 +6841,7 @@ Second outline palette colour conversion function (no parent function entry symb
 |---|---|---|---|---|---|---|
 | `group1` | `outline/Palette1.Group1` | modify | yes | `ui.world_outline` | rgba:u32 (edx) | rgba:u32 (edx) |
 | `group2` | `outline/Palette1.Group2` | modify | yes | `ui.world_outline` | rgba:u32 (edx) | rgba:u32 (edx) |
+| `entries` | `outline/Palette1.Entries` | observe (mutates memory) | yes | `ui.world_outline.colors` | palette:opaquePtr (rbx) | - |
 
 | Named call | Display name | Goes to | Side | Symbol | Notes |
 |---|---|---|---|---|---|
