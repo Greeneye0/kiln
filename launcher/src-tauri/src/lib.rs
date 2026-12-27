@@ -587,7 +587,9 @@ pub fn run(program: &'static program::Program) {
             // Settings > Advanced > AI assistants (crate::mcp)
             commands::mcp::mcp_status,
             commands::mcp::mcp_rotate,
-            commands::mcp::mcp_confirm_answer
+            commands::mcp::mcp_confirm_answer,
+            commands::memory::memory_notice_get,
+            commands::memory::memory_notice_ack
         ]))
         .build(context())
         .expect("error while building the Kiln Launcher")

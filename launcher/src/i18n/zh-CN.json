@@ -5308,6 +5308,7 @@
     "sub": "管理配置方案、模组库、启动器、已识别的游戏和当前游戏的 Kiln 设置。",
     "launcher": {
       "backUpSaves": "模组变化时，游玩前备份存档",
+      "memoryNotice": "内存不足时在游玩前提示",
       "title": "启动器",
       "unavailable": "设置不可用",
       "defaultGame": "默认游戏",
@@ -5750,6 +5751,8 @@
     "rows": {
       "backUpSaves": "关闭后，游玩时不会复制你的存档。",
       "backUpSavesMore": "模组有变化，或游戏在没有模组的情况下启动时，Kiln 会在游玩前复制你的存档。关闭后，请自行备份。你在「存档」页创建的备份和还原仍和以前一样。没有模组时保存的世界，可能丢失模组添加的内容。",
+      "memoryNotice": "当电脑的可用内存少于 Enshrouded 和你的模组可能需要的量时，在游玩按钮旁显示提示。",
+      "memoryNoticeMore": "Kiln 会将电脑的可用内存与上次游玩时的峰值以及已启用模组占用的内存作比较。只有 Windows 内存上限过低时才会在启动前请求确认；任何情况都不会阻止启动。配置页始终显示模组的内存占用。",
       "removeReplaced": "更新后，从库中移除未使用的版本，保留用于回退的版本。",
       "removeReplacedMore": "仅当没有任何配置方案使用该版本，且它未被保留用于回退时才会删除。本次更新导致超过保留数量的更早回退副本也会被删除。关闭时，旧版本会保留到手动清理。",
       "languageLauncher": "设置启动器的界面语言，立即生效。",
@@ -11504,5 +11507,53 @@
       "other": "{count} 个模组会中断游戏启动，但有世界需要它"
     },
     "kept": "没有它，世界可能会丢失内容：{world}。请更新或关闭该模组；关闭后，Kiln 会先复制世界。"
+  },
+  "memoryNotice": {
+    "statLabel": "内存",
+    "statValue": "约 {amount}",
+    "whatUsesIt": "占用明细",
+    "hideDetails": "隐藏详情",
+    "dismiss": "知道了",
+    "dontShowAgain": "不再显示",
+    "noRecordYet": "Enshrouded 本身的内存占用会在你在这台电脑上完成第一次游玩后记录。",
+    "profile": {
+      "title": "内存占用",
+      "headline": "Kiln 和你的模组会在游戏本身之外额外占用约 {amount} 内存。",
+      "headlineNoMods": "Kiln 会在游戏本身之外额外占用约 {amount} 内存。",
+      "effectsAdded": "视觉特效会额外占用约 {amount} 显存。"
+    },
+    "breakdown": {
+      "aria": "各模组内存占用",
+      "kilnBase": "Kiln 本身",
+      "beforeCook": "首次使用前",
+      "videoTag": "显存 {amount}",
+      "diskContainerNote": "在 Windows 11 上，Kiln 可在需要时从磁盘读取大文件。"
+    },
+    "note": {
+      "aria": "游玩前内存提示",
+      "title": "可用内存不足",
+      "commitTitle": "Windows 内存上限偏低",
+      "ram": "电脑当前有 {free} 可用内存。加上你的模组，Enshrouded 可能需要约 {need}，因此可能会卡顿。关闭其他程序会有帮助。",
+      "proton": "电脑当前有 {free} 可用内存与交换空间。加上你的模组，Enshrouded 可能需要约 {need}，因此可能会卡顿。关闭其他程序会有帮助。",
+      "deck": "Steam Deck 当前有 {free} 可用共享内存。加上你的模组，Enshrouded 可能需要约 {need}，因此可能会卡顿。关闭其他程序会有帮助。",
+      "commit": "Windows 还可提供 {free} 内存。关闭其他程序或让 Windows 管理{pageFile}可能会有帮助。",
+      "videoFree": "当前约有 {free} 显存可用。加上你的模组，Enshrouded 可能需要 {need}。关闭其他程序可能会有帮助。"
+    },
+    "dialog": {
+      "commitTitle": "Windows 内存上限偏低",
+      "commitBody": "Windows 还可提供 {free} 内存。加上你的模组，Enshrouded 可能需要约 {need}。关闭其他程序或让 Windows 管理{pageFile}可能会有帮助。",
+      "startAnyway": "仍然启动"
+    },
+    "expand": "展开",
+    "pageFile": {
+      "link": "分页文件",
+      "title": "什么是分页文件？",
+      "explain": "当内存用满时，Windows 会把一部分磁盘空间当作额外的内存。如果分页文件太小或不存在，即使内存看起来还有空余，游戏也可能意外退出。",
+      "windows": "Windows 10 和 11",
+      "open": "按 Windows + R，输入 {command}，然后按回车键。",
+      "performance": "在“高级”选项卡的“性能”下选择“设置”。",
+      "change": "再次打开“高级”选项卡，在“虚拟内存”下选择“更改”。",
+      "automatic": "勾选“自动管理所有驱动器的分页文件大小”，选择“确定”，然后重启电脑。"
+    }
   }
 }

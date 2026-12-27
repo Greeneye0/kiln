@@ -794,9 +794,9 @@ bool in_plugins_dir(const std::filesystem::path& file, const std::filesystem::pa
     return std::filesystem::equivalent(parent, canon_dir, ec) && !ec;
 }
 
-// A plugin's id or version from its KilnPluginInfo, copied under the fault guard with early_plugins.cpp's limits (id 256,
-// version 128 bytes). These are display fields, so shorten long ones without refusing a working plugin.
-// False when the displayed bytes cannot be read. A null pointer is no text, as before.
+// A plugin's id or version from its KilnPluginInfo, copied under the fault guard (id 256, version 128 bytes). These are
+// display fields, so shorten long ones without refusing a working plugin. False when the displayed bytes cannot be read.
+// A null pointer is no text, as before.
 bool plugin_text(KilnStr s, size_t cap, std::string* out) {
     out->clear();
     if (!s.ptr || !s.len) return true;
@@ -805,6 +805,17 @@ bool plugin_text(KilnStr s, size_t cap, std::string* out) {
     out->clear();
     return false;
 }
+
+}  // namespace
+
+// api.h: load_plugins and early_plugins.cpp read a plugin's identity alike.
+bool plugin_identity(const KilnPluginInfo& info, std::string* id, std::string* version, bool* shortened) {
+    if (!plugin_text(info.id, 256, id) || !plugin_text(info.version, 128, version)) return false;
+    *shortened = (info.id.ptr && info.id.len > id->size()) || (info.version.ptr && info.version.len > version->size());
+    return true;
+}
+
+namespace {
 
 void record(const char* kind, const std::filesystem::path& file, const char* status, std::string error,
             std::string id = {}, std::string version = {}) {
@@ -943,7 +954,8 @@ void load_one(const std::filesystem::path& file, const char* kind) {
         return;  // keep the module mapped: it may still be on a stack we cannot see
     }
     std::string id, version;
-    const bool identity = plugin_text(info.id, 256, &id) && plugin_text(info.version, 128, &version);
+    bool shortened = false;
+    const bool identity = plugin_identity(info, &id, &version, &shortened);
     if (rc == KILN_OK && !identity) {  // as early_plugins.cpp: a plugin whose id or version cannot be read is revoked
         KLOG_E("%s %s: invalid identity (id or version unreadable); revoked", kind, name.c_str());
         record(kind, file, "failed", "invalid identity");
@@ -975,7 +987,7 @@ void load_one(const std::filesystem::path& file, const char* kind) {
         caps::owner_gone(owner);
         return;
     }
-    if (info.id.len > id.size() || info.version.len > version.size())
+    if (shortened)
         KLOG_W("%s %s: the id or version was shortened for the log and boot report", kind, name.c_str());
     KLOG_I("%s %s loaded: %s %s", kind, name.c_str(), id.c_str(), version.c_str());
     record(kind, file, "loaded", {}, std::move(id), std::move(version));

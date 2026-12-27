@@ -167,6 +167,7 @@ Open `kiln/logs/kiln.log` after the server has started.
 | `boot: the start stops … (exit code 0x4B01): …` | a mod whose boot content is required could not be applied; the same rule: fix the mod list, do not restart |
 | `net: the game's network session looks stuck (the receive livelock): ...` | the game's packet pool is 98% full or more for 3 s (or 100 "acknowledge not stored" lines come in 10 s), so players freeze. Kiln repeats the line each minute and logs `net: the game's network session sends again after N s stuck` at its end. Since 0.2.0-dev.32.9 Kiln ends the game's receive step after 512 packets or 25 ms so acks and world updates keep going, but it cannot empty a pool that is already full: restart the server. See [network.md](network.md#the-games-session-watch-and-the-receive-budget); the numbers are in the `net` section of `kiln/logs/tick-stats.jsonl` ([architecture.md](architecture.md#tick-model)) |
 | `net: receive budget off: not measured on this game build` | the receive budget runs only on the server builds it was measured on (27054986 and its hotfix 27094742, whose receive step is the same code, and 26430253); on another build the game's own step runs until a Kiln update measures it |
+| `memory check: ...` | logged once at startup after mods load (since 1.0): compares free RAM with the last session's peak from `kiln/state/memory.json` (dedicated servers check RAM only; never stops a start). If no `memory.json` exists yet on this machine, only the mods' own size is logged |
 
 On Linux, `kilnctl status myserver` shows the same build line.
 
@@ -282,7 +283,8 @@ be read is left out: under Wine there is no commit, and a dedicated server has n
 mods are loaded, `memory by mod, largest first:` names what Kiln holds for each mod. The support report shows the latest line, and holds
 the file below.
 
-`kiln/state/memory.json` keeps the peaks of the latest session that wrote it, in bytes, without a mod's name:
+`kiln/state/memory.json` keeps the peaks of the latest session that ran its world for a minute, or went higher than the
+record, in bytes, without a mod's name (a start that ends sooner leaves the earlier record):
 `{"format":1,"side":"server","started":…,"updated":…,"peaks":{"process":…,"commit":…,"dotnet":…,"kiln":…,"video":…,"gameVideo":…},"ramTotal":…,"videoBudget":…}`
 (a value never read is left out; times are UTC).
 

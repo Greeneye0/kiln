@@ -70,4 +70,37 @@ public sealed class MemoryHostTests : ModsFixture
             ((OffTickPoller?)typeof(HostRuntime).GetField("_memoryLook", Private)!.GetValue(host))?.Dispose();
         }
     }
+
+    /// <summary>Only a client hears of world starts (it alone subscribes to world events). A dedicated server loads its mods
+    /// from its world's first step, so that is its world start: a reading a minute later replaces its earlier record.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_dedicated_servers_world_starts_when_its_mods_load(bool client)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "kiln-memory-host-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var state = Path.Combine(dir, "memory.json");
+            var side = client ? "client" : "server";
+            var before = "{\"format\":1,\"side\":\"" + side + "\",\"started\":\"2026-12-25T10:00:00Z\",\"peaks\":{\"process\":" + (10L << 30) +
+                         ",\"commit\":" + (12L << 30) + "}}";
+            File.WriteAllText(state, before);
+            using var mods = NewManager(new FakeHost());
+            var host = (HostRuntime)RuntimeHelpers.GetUninitializedObject(typeof(HostRuntime));
+            void Set(string field, object value) => typeof(HostRuntime).GetField(field, Private)!.SetValue(host, value);
+            var t = 0L;
+            var account = new MemoryAccount(() => new() { Process = 1L << 30 }, () => [], _ => { }, state, side,
+                static (path, text) => File.WriteAllText(path, text), () => t);
+            Set("_mods", mods);
+            Set("_client", client);
+            Set("_memory", account);
+            typeof(HostRuntime).GetMethod("MemoryWithMods", Private)!.Invoke(host, null);
+            t = MemoryAccount.WorldFilledMs;
+            account.Minute();
+            Assert.Equal(client, File.ReadAllText(state) == before);  // a client's world start comes with its world event
+        }
+        finally { Directory.Delete(dir, recursive: true); }
+    }
 }

@@ -201,6 +201,7 @@ function itemsOf(c: SettingsCtx): SearchItem[] {
   add("game", "games", "defaultGame", t("settings.launcher.defaultGame"), t("settings.rows.defaultGame"));
   // (0.2.0-dev.33.2) Play's own copy of the saves (shell/sfiWarnings.ts withSaveBackup)
   add("game", "games", "backUpSaves", t("settings.launcher.backUpSaves"), t("settings.rows.backUpSaves"), t("settings.rows.backUpSavesMore"), ["backup", "saves", "copy", "skip", "skipBackup"]);
+  add("game", "games", "memoryNotice", t("settings.launcher.memoryNotice"), t("settings.rows.memoryNotice"), t("settings.rows.memoryNoticeMore"), ["memory", "RAM", "VRAM", "commit", "page file", "graphics memory"]);
   add("game", "games", "savesKeep", t("settings.launcher.savesKeep"), t("settings.rows.savesKeep"), undefined, ["backup", "saves"]);
   add("game", "games", "steamcmd", t("settings.launcher.steamcmd"), t("settings.rows.steamcmd"), t("settings.rows.steamcmdMore"), ["SteamCMD", "dedicated server", "server", "update", "steamcmd.exe", "steamcmd.sh"]);
   const labels = { ...kilnLabels(), ...graphicsLabels() };

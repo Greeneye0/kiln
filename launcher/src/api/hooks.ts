@@ -47,6 +47,7 @@ export const qk = {
   lastServer: (g: GameId) => ["last_server_get", g] as const,
   dataFolder: ["data_folder_get"] as const,
   dataFolderSize: ["data_folder_size"] as const,
+  memoryNotice: (g: GameId | null, p: ProfileId | null = null) => ["memory_notice_get", g, p] as const,
 };
 
 // ---------------------------------------------------------------- selected game (persisted)
@@ -235,7 +236,7 @@ export function invalidateGame(qc: QueryClient, g: GameId, opts?: { skipStatus?:
     ...(opts?.skipStatus ? [] : [qk.gameStatus(g)]),
     qk.launchState(g), qk.runtimeStatus(g), qk.active(g), qk.pending(g), qk.profiles,
     qk.saves(g), qk.saveSlots(g), qk.saveArchives(g), qk.profileSaves(g), qk.saveTransferSummary(g), qk.voxelEnvelope(g), qk.backups(g),
-    ["cook_plan", g], ["launch_progress", g], ["launch_crash_skips", { game: g }],
+    ["cook_plan", g], ["launch_progress", g], ["launch_crash_skips", { game: g }], ["memory_notice_get", g],
   ];
   for (const k of keys) qc.invalidateQueries({ queryKey: k });
   // Drop cached archive slot occupancy immediately on activation/save changes so RestoreArchiveModal

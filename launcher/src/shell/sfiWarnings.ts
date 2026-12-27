@@ -28,8 +28,9 @@
 import { useEffect } from "react";
 import { create } from "zustand";
 import * as api from "../api/commands";
-import type { BuildCheck, DoctorFinding, DoctorQuick, GameId, KilnError, LaunchRequest, LaunchResult, Preflight, StartWarning, VoxelEnvelopeReport } from "../api/commands";
+import type { BuildCheck, DoctorFinding, DoctorQuick, GameId, KilnError, LaunchRequest, LaunchResult, MemoryNotice, Preflight, StartWarning, VoxelEnvelopeReport } from "../api/commands";
 import { t } from "../i18n";
+import { MEMORY_NOTICE_WAIT_MS } from "./memoryNotice";
 import { MIN_SAFE_KILN_VERSION, isBelowDynamicVoxelStore } from "./voxelGuard";
 
 type StartWarningRequest =
@@ -37,6 +38,7 @@ type StartWarningRequest =
   | { kind: "sfi"; preflight: Preflight; round: number }
   | { kind: "unverified-build"; build: string }
   | { kind: "doctor"; quick: DoctorQuick }
+  | { kind: "memory-commit"; gameId: GameId; notice: MemoryNotice }
   | { kind: "vanilla-voxel-guard"; gameId: GameId; report: VoxelEnvelopeReport }
   | { kind: "rollback-voxel-guard"; gameId: GameId; targetVersion: string; report: VoxelEnvelopeReport };
 
@@ -113,6 +115,13 @@ export const DOCTOR_QUICK_WAIT_MS = 1000;
 export function askDoctorQuick(quick: DoctorQuick): Promise<boolean> {
   if (useStartWarnings.getState().hosts <= 0) return Promise.resolve(true);
   return queueStartWarning({ kind: "doctor", quick });
+}
+
+/** Windows commit limit is >= 1 GB short: asks once to confirm (Start anyway / Cancel). With no dialog host,
+ *  continues immediately so nothing ever refuses a start. */
+export function askMemoryCommit(gameId: GameId, notice: MemoryNotice): Promise<boolean> {
+  if (useStartWarnings.getState().hosts <= 0) return Promise.resolve(true);
+  return queueStartWarning({ kind: "memory-commit", gameId, notice });
 }
 
 /** What the quick check shows before a start: its problems and warnings (notes wait for the Doctor page). Also of a
@@ -209,12 +218,12 @@ export function useStartWarningHost(): StartAsk | null {
   return useStartWarnings((s) => s.asks[0] ?? null);
 }
 
-/** Counts one host; the function it returns takes it away again (only a Doctor hint can continue without consent). */
+/** Counts one host; the function it returns takes it away again (only a Doctor hint or memory notice can continue without consent). */
 export function mountStartWarningHost(): () => void {
   useStartWarnings.setState((s) => ({ hosts: s.hosts + 1 }));
   return () => {
     useStartWarnings.setState((s) => ({ hosts: s.hosts - 1 }));
-    if (useStartWarnings.getState().hosts <= 0) useStartWarnings.getState().asks.forEach((a) => a.answer(a.kind === "doctor"));
+    if (useStartWarnings.getState().hosts <= 0) useStartWarnings.getState().asks.forEach((a) => a.answer(a.kind === "doctor" || a.kind === "memory-commit"));
   };
 }
 
@@ -255,6 +264,10 @@ export interface StartIo {
   played?: PlayedStore | null;
   /** Local save voxel-envelope check for vanilla starts (none: not asked). */
   voxelEnvelope?: (gameId: GameId) => Promise<VoxelEnvelopeReport | null>;
+  /** Advisory pre-Play memory check (none: not asked). Only a short Windows commit limit asks to confirm; errors never block. */
+  memoryNotice?: (gameId: GameId, profileId?: string | null) => Promise<MemoryNotice | null>;
+  /** Marks a shown/confirmed memory notice seen for this mod list and gap. */
+  memoryNoticeAck?: (gameId: GameId, modSetHash: string, maxShortBytes: number) => Promise<unknown>;
   play: (gameId: GameId, req: LaunchRequest) => Promise<LaunchResult>;
   confirm: (gameId: GameId, token: string, req: LaunchRequest) => Promise<LaunchResult>;
   cancel: (gameId: GameId, token: string) => Promise<boolean>;
@@ -265,6 +278,8 @@ const apiIo: StartIo = {
   doctorQuick: api.doctorQuick,
   played: pageStore,
   voxelEnvelope: api.savesVoxelEnvelope,
+  memoryNotice: api.memoryNoticeGet,
+  memoryNoticeAck: api.memoryNoticeAck,
   play: api.launchPlay,
   confirm: api.launchConfirm,
   cancel: api.launchCancel,
@@ -275,7 +290,7 @@ const apiIo: StartIo = {
  *  drops the token and rejects with canceledStart(); any other failure rejects as it came (its token cancelled, in
  *  case the confirm never reached the backend). `gameId` travels with the call: never a closure's game. */
 export async function launchWithPreflight(gameId: GameId, req: LaunchRequest, ask: typeof askStartWarnings = askStartWarnings, io: StartIo = apiIo, askBuild = askUnverifiedBuild,
-  askDoctor = askDoctorQuick, askVoxel = askVanillaVoxelGuard): Promise<LaunchResult> {
+  askDoctor = askDoctorQuick, askVoxel = askVanillaVoxelGuard, askMemory = askMemoryCommit): Promise<LaunchResult> {
   // A retry/preflight may carry an earlier answer. Only this invocation's actual Continue can acknowledge this start.
   req = { ...req };
   delete req.unverifiedBuild;
@@ -306,6 +321,21 @@ export async function launchWithPreflight(gameId: GameId, req: LaunchRequest, as
     }
   } catch { /* Play can proceed without Doctor. The normal launch consent checks still run below. */ }
   if (!proceed) throw canceledStart();
+  // Advisory memory check: ONLY a short Windows commit limit asks to confirm; RAM/VRAM notes never block Play, and
+  // any error or timeout lets the start continue immediately.
+  if (io.memoryNotice && (req.mode === "profile" || req.mode === "once")) {
+    let memoryProceed = true;
+    try {
+      const notice = await within(io.memoryNotice(gameId, req.profileId ?? null), MEMORY_NOTICE_WAIT_MS);
+      if (notice?.confirmCommit) {
+        memoryProceed = await askMemory(gameId, notice);
+        if (memoryProceed) void io.memoryNoticeAck?.(gameId, notice.profile.modSetHash, notice.maxShortBytes).catch(() => {});
+      } else if (notice?.showNote) {
+        void io.memoryNoticeAck?.(gameId, notice.profile.modSetHash, notice.maxShortBytes).catch(() => {});
+      }
+    } catch { /* never refuse a start on memory check errors */ }
+    if (!memoryProceed) throw canceledStart();
+  }
   // launch_play is the prepare: it runs the start up to the check and opens nothing while warnings wait (answering
   // them as a preflight); without warnings it starts at once, so a start with nothing to say costs one refresh, not two
   let p: Preflight;

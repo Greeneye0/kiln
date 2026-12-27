@@ -572,6 +572,12 @@ game opens it. The game can also load mod files from Kiln's memory through its `
   `assets: I/O ring decision:` in kiln.log to see the choice and any setup failure. In `assets status`, the hooks
   object shows `ioRing` as `undecided`, `hidden` or `game`. With `game`, check `diskContainer` and `diskOpen`.
   Both are true when the game has opened Kiln's file and the queue is active.
+- **Launcher memory estimate.** The launcher's per-mod RAM estimate in `crates/kiln-manage/src/memory_notice.rs`
+  (`HoldPolicy::for_kiln_v1` and `disk_container_expected`) models this behavior: `.kiln` package bytes are freed after
+  unpack, cooked blobs are counted as held in RAM only when the Windows 11 disk container is not active (Windows 10,
+  Wine/Proton, Linux, dedicated servers, or `"ioRing": "off"`). Effect texture blobs follow the same rule on clients.
+  Cooked resources stay in memory. Keep `HoldPolicy::for_kiln_v1` in sync if a later release stops holding cooked blobs in RAM on
+  additional platforms.
 - **Another DLL in the same imports (0.2.0-dev.33.13).** Kiln serves its container through five KERNEL32 imports of the
   game exe (`CreateFileW`, `CreateIoCompletionPort`, `ReadFile`, `CloseHandle`, `GetProcAddress`). Just before the game
   makes its kfc queue, Kiln checks each again (`native/services/assets/iat_reassert.h`): Kiln's hook stays; Windows' own

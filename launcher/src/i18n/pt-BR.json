@@ -5441,6 +5441,7 @@
     "sub": "Perfis, a Biblioteca, o launcher, os jogos que ele conhece e as configurações do próprio Kiln para este jogo.",
     "launcher": {
       "backUpSaves": "Fazer backup dos saves antes de Jogar quando os mods mudam",
+      "memoryNotice": "Avisar antes de Jogar quando a memória estiver baixa",
       "title": "Launcher",
       "unavailable": "Configurações indisponíveis",
       "defaultGame": "Jogo padrão",
@@ -5863,6 +5864,8 @@
     "rows": {
       "backUpSaves": "Desativado: Jogar não copia seus saves.",
       "backUpSavesMore": "O Kiln copia seus saves ao Jogar quando os mods mudaram ou quando o jogo começa sem os mods dele. Com isso desativado, faça seu próprio backup. Os backups que você faz na página Saves e a restauração deles funcionam como antes. Um mundo salvo sem os mods pode perder o que eles adicionaram.",
+      "memoryNotice": "Mostra uma nota ao lado de Jogar quando o PC tem menos memória livre do que Enshrouded e seus mods podem precisar.",
+      "memoryNoticeMore": "O Kiln compara a memória livre do PC com o pico da sua última sessão somado ao que os mods ativos ocupam. Apenas um limite baixo de memória do Windows pede confirmação antes de iniciar; nada impede o início. A página de perfis sempre mostra o que seus mods usam.",
       "removeReplaced": "Após a atualização, remover da Biblioteca as versões sem uso, exceto as mantidas para “Voltar para”.",
       "removeReplacedMore": "Somente se nenhum perfil usar essa versão e ela não estiver guardada para “Voltar para”. Esta atualização também remove cópias anteriores que ultrapassem o número escolhido. Desativado: versões antigas ficam até usar Limpar.",
       "languageLauncher": "Os textos do próprio launcher. Vale na hora.",
@@ -11768,5 +11771,53 @@
       "other": "{count} mods interrompem o início do jogo, mas um mundo precisa deles"
     },
     "kept": "Sem ele, um mundo poderia perder coisas: {world}. Atualize o mod ou desative-o; o Kiln copia o mundo antes."
+  },
+  "memoryNotice": {
+    "statLabel": "Memória",
+    "statValue": "cerca de {amount}",
+    "whatUsesIt": "O que usa",
+    "hideDetails": "Ocultar detalhes",
+    "dismiss": "Entendi",
+    "dontShowAgain": "Não mostrar novamente",
+    "noRecordYet": "O uso de memória do próprio Enshrouded é registrado após a primeira sessão neste PC.",
+    "profile": {
+      "title": "Uso de memória",
+      "headline": "O Kiln e seus mods usam cerca de {amount} de memória além do jogo.",
+      "headlineNoMods": "O Kiln usa cerca de {amount} de memória além do jogo.",
+      "effectsAdded": "Os efeitos visuais usam cerca de {amount} a mais de memória gráfica."
+    },
+    "breakdown": {
+      "aria": "Uso de memória por mod",
+      "kilnBase": "Apenas o Kiln",
+      "beforeCook": "antes do primeiro uso",
+      "videoTag": "{amount} de vídeo",
+      "diskContainerNote": "No Windows 11, o Kiln pode ler arquivos grandes do disco quando necessário."
+    },
+    "note": {
+      "aria": "Aviso de memória antes de Jogar",
+      "title": "Pouca memória livre",
+      "commitTitle": "Limite de memória do Windows baixo",
+      "ram": "Seu PC tem {free} de memória livre. Enshrouded com seus mods pode usar cerca de {need}, o que pode causar travamentos. Fechar outros programas ajuda.",
+      "proton": "Seu PC tem {free} de memória e swap livres. Enshrouded com seus mods pode usar cerca de {need}, o que pode causar travamentos. Fechar outros programas ajuda.",
+      "deck": "Seu Steam Deck tem {free} de memória compartilhada livre. Enshrouded com seus mods pode usar cerca de {need}, o que pode causar travamentos. Fechar outros programas ajuda.",
+      "commit": "O Windows ainda tem {free} de memória disponível. Pode ajudar fechar outros programas ou deixar o Windows gerenciar o {pageFile}.",
+      "videoFree": "Há cerca de {free} de memória gráfica disponível. Com seus mods, Enshrouded pode precisar de {need}. Fechar outros programas pode ajudar."
+    },
+    "dialog": {
+      "commitTitle": "Limite de memória do Windows baixo",
+      "commitBody": "O Windows ainda tem {free} de memória disponível. Com seus mods, Enshrouded pode precisar de cerca de {need}. Pode ajudar fechar outros programas ou deixar o Windows gerenciar o {pageFile}.",
+      "startAnyway": "Iniciar mesmo assim"
+    },
+    "expand": "Expandir",
+    "pageFile": {
+      "link": "arquivo de paginação",
+      "title": "O que é o arquivo de paginação?",
+      "explain": "Quando a RAM fica cheia, o Windows usa espaço no disco como memória extra. Se o arquivo for pequeno demais ou não existir, os jogos podem fechar de repente mesmo que pareça haver RAM livre.",
+      "windows": "Windows 10 e 11",
+      "open": "Pressione Windows + R, digite {command} e pressione Enter.",
+      "performance": "Na guia Avançado, em Desempenho, selecione Configurações.",
+      "change": "Abra a guia Avançado de novo e, em Memória virtual, selecione Alterar.",
+      "automatic": "Marque “Gerenciar automaticamente o tamanho do arquivo de paginação para todas as unidades”. Selecione OK e reinicie o PC."
+    }
   }
 }

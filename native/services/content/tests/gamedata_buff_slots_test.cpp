@@ -1227,6 +1227,45 @@ void test_lifecycle_safety_and_contracts() {
 }
 
 // ---- Test 7: Failed guarded write during placement rolls back atomically -------------------------------------------
+// ---- The player scan alone (sync_players): a new handle in a reused entity slot, and a player who leaves the list -----
+// No server record and no bind_on_job in between: the scan itself must retire the old bank in both cases.
+void test_sync_players_alone_retires() {
+    std::unordered_set<uint32_t> ik, pk;
+    auto defs = standard_defs(ik, pk);
+    SimHarness h;
+    h.init_defs(defs, ik, pk);
+
+    GuardedContainer gc1, gc2, gc3;
+    gc1.populate_other_groups();
+    gc2.populate_other_groups();
+    gc3.populate_other_groups();
+
+    bs::PlayerRecord p1{1, 0x101, 5, gc1.addr()};
+    h.mgr.sync_players(h.world.addr(), &p1, 1);
+    for (uint32_t i = 0; i < 20; ++i) check(h.apply(1, gc1, 2001 + i) != 0, "scan alone: player 1 gets 20 buffs");
+    check(h.mgr.service_contains(1, 2017) == 1, "scan alone: player 1 has banked 2017");
+
+    // Player 1 leaves and a new player gets entity 1 with a new handle: the next scan is the first to see it.
+    bs::PlayerRecord p1_new{1, 0x201, 99, gc2.addr()};
+    h.mgr.sync_players(h.world.addr(), &p1_new, 1);
+    check(h.mgr.service_contains(1, 2017) == 0 && !h.mgr.bank_has_type_raw(gc1.addr(), 2017),
+          "scan alone: a new handle in entity 1 retires the old bank");
+    KilnBuffRoomBudget b = make_budget();
+    check(h.mgr.service_budget(1, gc2.addr(), true, true, &b) == KILN_OK && b.used == 0 && b.bank_used == 0,
+          "scan alone: the new player in entity 1 starts with an empty bank");
+
+    // A second player banks buffs, then leaves the list while player 1 stays.
+    bs::PlayerRecord both[2] = {p1_new, {2, 0x302, 7, gc3.addr()}};
+    h.mgr.sync_players(h.world.addr(), both, 2);
+    for (uint32_t i = 0; i < 20; ++i) check(h.apply(2, gc3, 2001 + i) != 0, "scan alone: player 2 gets 20 buffs");
+    check(h.mgr.service_contains(2, 2017) == 1, "scan alone: player 2 has banked 2017");
+    h.mgr.sync_players(h.world.addr(), &p1_new, 1);
+    check(h.mgr.service_contains(2, 2017) == 0 && !h.mgr.bank_has_type_raw(gc3.addr(), 2017),
+          "scan alone: a player who leaves the list has the bank retired");
+    KilnBuffRoomBudget b1 = make_budget();
+    check(h.mgr.service_budget(1, gc2.addr(), true, true, &b1) == KILN_OK, "scan alone: the player who stays keeps the room");
+}
+
 void test_failed_write_rollback() {
     struct FailWriteCtx {
         bool fail_write = false;
@@ -2002,6 +2041,7 @@ int main() {
     test_reentry_forced_provisional_and_policies();
     test_capture_selection();
     test_lifecycle_safety_and_contracts();
+    test_sync_players_alone_retires();
     test_failed_write_rollback();
     test_concurrent_disjoint_owners();
     test_mid_adapter_first_eight();

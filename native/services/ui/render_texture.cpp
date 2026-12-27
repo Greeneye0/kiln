@@ -152,6 +152,7 @@ struct Gpu {
     uint64_t copy_guard = 0;      // retired with a copy in flight: the overlay frame after it (done: the copy is too)
     uintptr_t copy_graph{}, copy_graphics{};
     uint64_t copy_frame{};        // camera candidate, including after cancellation
+    uint32_t copy_unanswered = 0;  // retired: overlay frames submitted in a row while photo_clock could not answer
     VkDescriptorPool pool = VK_NULL_HANDLE;  // the device's world pool the slots' sets came from
     // the record this one replaced: its picture shows (and reads back) until this one has a picture of its own, and it
     // is the texture's record again when that never comes (a world capture refused or stopped before its first copy, a
@@ -189,6 +190,9 @@ struct Staging {
 };
 constexpr size_t kStageBytes = 8u << 20;      // copied into staging buffers a frame, all textures: a millisecond or two
 constexpr uint64_t kStagingKeepMs = 1000;     // a staging buffer not used for this long goes
+// A retired camera copy whose frame clock cannot answer for its graph and device counts as done after this many overlay
+// frames submitted in a row (about two seconds at 60 frames a second): a graph the game let go of has none in flight.
+constexpr uint32_t kCopyUnanswered = 120;
 
 // The device's world copy objects (made on the present thread when a world capture is first asked for).
 struct WorldDev {
@@ -1261,11 +1265,18 @@ void frame_end(uint64_t serial, bool submitted) {
     if (submitted)
         for (Gpu* g : g_retired) {
             if (!g->world || g->writing < 0 || g->copy_guard || g->copy_presents >= g_frame_presents) continue;
-            // A cancelled camera copy has the same submit dependency as a
-            // displayed one. Device teardown drains an abandoned graph.
+            // A cancelled camera copy has the same submit dependency as a displayed one. While the clock cannot answer for
+            // the recorded graph and device (switched off, or the game let go of that graph), the overlay's own submitted
+            // frames count: a graph the game let go of has no frame left in flight after kCopyUnanswered of them.
             uint64_t through{};
-            if (g->copy_graph && (!gpu_frames::photo_clock(g->copy_graph, g->copy_graphics, through) ||
-                                  through < g->copy_frame)) continue;
+            if (g->copy_graph) {
+                if (!gpu_frames::photo_clock(g->copy_graph, g->copy_graphics, through)) {
+                    if (++g->copy_unanswered < kCopyUnanswered) continue;
+                } else {
+                    g->copy_unanswered = 0;
+                    if (through < g->copy_frame) continue;
+                }
+            }
             g->copy_guard = serial;
         }
     // a copy whose capture stopped before it was published: never shown; its image is free once this frame is done
@@ -2111,6 +2122,7 @@ uint32_t record_world(VkCommandBuffer cb, const WorldSource& src) {
         g->whole_view = job.x0 == 0 && job.y0 == 0 && job.x1 == 1 && job.y1 == 1;
         g->copy_presents = presents;
         g->copy_guard = 0;
+        g->copy_unanswered = 0;
         if (src.photo) {
             t->photo.state = KILN_PHOTO_RECORDED;
             t->photo.frame = src.frame;

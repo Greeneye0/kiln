@@ -22,6 +22,8 @@ import { useT } from "../i18n";
 import { advisoryText, playAnyway, strongest, useStartWarningHost, warningText } from "../shell/sfiWarnings";
 import type { StartAsk } from "../shell/sfiWarnings";
 import { formatOvergrownWorld, MIN_SAFE_KILN_VERSION } from "../shell/voxelGuard";
+import { saveSettings } from "../deck/mode";
+import { MemoryCommitBody } from "./MemoryNotice";
 import { WithoutModsNote } from "./WithoutModsNote";
 
 type StartWarningKind = StartAsk["kind"];
@@ -380,12 +382,49 @@ function VoxelGuardDialog({
   );
 }
 
+/** Windows commit limit warning dialog before Play: Cancel or Start anyway (never refuses the start). */
+function MemoryCommitDialog({ ask, deck }: { ask: Extract<StartAsk, { kind: "memory-commit" }>; deck?: boolean }) {
+  const t = useT();
+  const qc = useQueryClient();
+  const [dontShow, setDontShow] = useState(false);
+  const proceed = () => {
+    if (dontShow) {
+      void saveSettings(qc, () => ({ memoryNotice: false })).then(() => {
+        void qc.invalidateQueries({ queryKey: ["memory_notice_get", ask.gameId] });
+      });
+    }
+    ask.answer(true);
+  };
+  const cancel = () => ask.answer(false);
+  if (deck) {
+    return (
+      <Dialog key={ask.id} name="memory-commit" title={t("memoryNotice.dialog.commitTitle")} onClose={cancel} backLabel={t("common.cancel")} wide
+        buttons={<>
+          <DeckButton autoFocus onClick={cancel}>{t("common.cancel")}</DeckButton>
+          <DeckButton primary onClick={proceed}>{t("memoryNotice.dialog.startAnyway")}</DeckButton>
+        </>}>
+        <MemoryCommitBody deck notice={ask.notice} dontShow={dontShow} onDontShow={setDontShow} />
+      </Dialog>
+    );
+  }
+  return (
+    <Modal key={ask.id} open title={t("memoryNotice.dialog.commitTitle")} onClose={cancel} width={560}
+      footer={<>
+        <Button data-autofocus="" onClick={cancel} data-testid="memory-commit-cancel">{t("common.cancel")}</Button>
+        <Button variant="primary" onClick={proceed} data-testid="memory-commit-continue">{t("memoryNotice.dialog.startAnyway")}</Button>
+      </>}>
+      <MemoryCommitBody notice={ask.notice} dontShow={dontShow} onDontShow={setDontShow} />
+    </Modal>
+  );
+}
+
 /** The desktop dialog (mounted once in the shell). */
 export function SfiWarningHost() {
   const t = useT();
   const ask = useStartWarningHost();
   if (!ask) return null;
   if (ask.kind === "doctor") return <DoctorQuickDialog key={ask.id} ask={ask} />;
+  if (ask.kind === "memory-commit") return <MemoryCommitDialog key={ask.id} ask={ask} />;
   if (ask.kind === "vanilla-voxel-guard" || ask.kind === "rollback-voxel-guard") return <VoxelGuardDialog key={ask.id} ask={ask} />;
   const no = () => ask.answer(false);
   const unverified = ask.kind === "unverified-build";
@@ -406,6 +445,7 @@ export function DeckSfiWarningHost() {
   const ask = useStartWarningHost();
   if (!ask) return null;
   if (ask.kind === "doctor") return <DoctorQuickDialog key={ask.id} ask={ask} deck />;
+  if (ask.kind === "memory-commit") return <MemoryCommitDialog key={ask.id} ask={ask} deck />;
   if (ask.kind === "vanilla-voxel-guard" || ask.kind === "rollback-voxel-guard") return <VoxelGuardDialog key={ask.id} ask={ask} deck />;
   const no = () => ask.answer(false);
   const unverified = ask.kind === "unverified-build";

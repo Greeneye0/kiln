@@ -196,6 +196,7 @@ pub mod config;
 pub mod control;
 pub mod jsonc;
 pub mod logs;
+pub mod memory_notice;
 pub mod registry_restart;
 pub mod report;
 pub mod doctor;

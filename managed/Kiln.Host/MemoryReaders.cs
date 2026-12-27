@@ -49,7 +49,13 @@ internal static unsafe class MemoryReaders
             };
         var machine = new MemoryStatus { Length = (uint)sizeof(MemoryStatus) };
         if (Status != null && Status(&machine) != 0 && machine.TotalPhys > 0)
-            r = r with { RamFree = (long)machine.AvailPhys, RamTotal = (long)machine.TotalPhys, CommitFree = wine ? null : (long)machine.AvailPageFile };
+            r = r with
+            {
+                RamFree = (long)machine.AvailPhys,
+                RamTotal = (long)machine.TotalPhys,
+                CommitFree = wine || machine.TotalPageFile == 0 ? null : (long)machine.AvailPageFile,
+                RamPlusSwapFree = wine && machine.AvailPageFile > 0 ? (long)Math.Max(machine.AvailPageFile, machine.AvailPhys) : null,
+            };
         return r;
     }
 }
