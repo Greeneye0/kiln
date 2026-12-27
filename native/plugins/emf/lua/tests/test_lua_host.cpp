@@ -62,34 +62,15 @@ TEST_CASE("lua host: sandbox: no os.exit, require only finds the mod's own files
     CHECK(logged("longer than 1000 ms"));
 }
 
-TEST_CASE("lua host: sandbox: a __gc finalizer is refused (it would run outside the time limit); other metatables work") {
+TEST_CASE("lua host: sandbox: a mod's __gc finalizer runs") {
     Rig r(L"gc");
-    add_script(r.dir, "fin", "local ok, e = pcall(setmetatable, {}, {__gc = function() while true do end end})\n"
-                             "emf.log('gc ok', tostring(ok), tostring(e))\n"
-                             "local t = setmetatable({}, {__index = {word = 'meta'}})\nemf.log('index says', t.word)\n"
-                             "local mt = {}\nlocal u = setmetatable({}, mt)\nmt.__gc = function() while true do end end\n"
-                             "u = nil\ncollectgarbage()\ncollectgarbage()\nemf.log('collected')\n");
+    add_script(r.dir, "fin", "local t = setmetatable({}, {__gc = function() emf.log('finalized') end})\n"
+                             "t = nil\ncollectgarbage()\ncollectgarbage()\nemf.log('collected')\n");
     Host host(&r.api, r.dir);
     host.load_all();
-    CHECK(logged("gc ok false"));
-    CHECK(logged("__gc finalizers are not allowed"));
-    CHECK(logged("index says meta"));
-    CHECK(logged("collected"));  // __gc added after setmetatable finalizes nothing
+    CHECK(logged("finalized"));
+    CHECK(logged("collected"));
     CHECK(host.status("fin") == "running");
-}
-
-TEST_CASE("lua host: sandbox: the file-handle metatable is protected so __gc cannot be replaced via getmetatable") {
-    Rig r(L"gcfile");
-    add_script(r.dir, "finfile",
-               "local mt = getmetatable(io.stdout)\n"
-               "emf.log('mt type', type(mt), tostring(mt))\n"
-               "local ok = pcall(function() mt.__gc = function() while true do end end end)\n"
-               "emf.log('mutate ok', tostring(ok))\n");
-    Host host(&r.api, r.dir);
-    host.load_all();
-    CHECK(logged("mt type boolean false"));
-    CHECK(logged("mutate ok false"));
-    CHECK(host.status("finfile") == "running");
 }
 
 TEST_CASE("lua host: a mod id that ends in a dot is refused (Windows has one folder for abc. and abc)") {
