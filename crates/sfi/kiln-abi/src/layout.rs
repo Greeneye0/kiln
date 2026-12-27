@@ -4191,11 +4191,12 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_hit_shapes_internal::KilnHitShapeHitInfo, found) == 12);
     assert!(core::mem::offset_of!(crate::services::kiln_hit_shapes_internal::KilnHitShapeHitInfo, reserved) == 13);
     assert!(core::mem::offset_of!(crate::services::kiln_hit_shapes_internal::KilnHitShapeHitInfo, name) == 16);
-    assert!(core::mem::size_of::<crate::services::kiln_hit_shapes_internal::KilnHitShapesInternalApi>() == 24);
+    assert!(core::mem::size_of::<crate::services::kiln_hit_shapes_internal::KilnHitShapesInternalApi>() == 32);
     assert!(core::mem::align_of::<crate::services::kiln_hit_shapes_internal::KilnHitShapesInternalApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_hit_shapes_internal::KilnHitShapesInternalApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_hit_shapes_internal::KilnHitShapesInternalApi, lookup_part) == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_hit_shapes_internal::KilnHitShapesInternalApi, any_active) == 16);
+    assert!(core::mem::offset_of!(crate::services::kiln_hit_shapes_internal::KilnHitShapesInternalApi, can_run) == 24);
     assert!(core::mem::size_of::<crate::services::kiln_hooks::KilnHookCall>() == 56);
     assert!(core::mem::align_of::<crate::services::kiln_hooks::KilnHookCall>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_hooks::KilnHookCall, size) == 0);

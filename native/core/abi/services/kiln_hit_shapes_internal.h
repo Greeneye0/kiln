@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT
  * kiln.internal.hit_shapes v1: internal native lookup from kiln.combat into kiln.creatures' custom hit-shape registry.
- * Published by kiln.creatures in on_ready; consumed by kiln.combat in on_ready so incoming hits on child hit-shape
+ * Published by kiln.creatures when it loads; consumed by kiln.combat in on_ready so incoming hits on child hit-shape
  * collider entities apply their per-shape damage factor and report shape name + factor on EntityHurtEvent,
- * EntityKnockbackEvent, and EntityDamagedEvent.
+ * EntityKnockbackEvent, and EntityDamagedEvent, and by kiln.content before it takes a creature's own combat colliders away.
  *
  * Thread safety: lookup_part is safe from any thread (including physics/combat worker threads inside
  * impact_hit_conclusion and applyHitToEntity, and the tick thread inside Pre). */
@@ -32,6 +32,9 @@ typedef struct KilnHitShapesInternalApi {
     uint8_t(KILN_CALL* lookup_part)(KilnEntity part_entity, KilnHitShapeHitInfo* out);
     /* Any thread. Lock-free fast check: returns 1 if at least one creature currently has bound hit shapes, 0 otherwise. */
     uint8_t(KILN_CALL* any_active)(void);
+    /* Any thread, after on_ready. 1 while the program that moves the shapes can run: kiln.world took it, and it waits for
+     * a world or runs in one. 0: no shape will follow a body, so a creature has to keep its own colliders. */
+    uint8_t(KILN_CALL* can_run)(void);
 } KilnHitShapesInternalApi;
 
 #ifdef __cplusplus

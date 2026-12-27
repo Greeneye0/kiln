@@ -5951,13 +5951,14 @@
           "align": 8,
           "fields": {
             "any_active": 16,
+            "can_run": 24,
             "header": 0,
             "lookup_part": 8
           },
-          "size": 24
+          "size": 32
         }
       },
-      "sha256": "b9877fac9b0cf02c565c9b32a833a0a164bcae94227558ad98c94d17d27042ce"
+      "sha256": "045a704d1c8a7458e0f786cf46979230e83f56873446dece2b00c649fb3ae845"
     },
     "native/core/abi/services/kiln_hooks.h": {
       "function_macros": [],
@@ -17877,7 +17878,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "2ed0cc00aa1b96b6e7b04a69a898bc2ac7f9aff2a7309a9be44284d4ba8ebbca",
+    "src/layout.rs": "3364a3e84af466dc07f4a6a502e607baf9c85d5e3d94ec207f37ed74e429368a",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -17931,7 +17932,7 @@
     "src/services/kiln_gate_functions.rs": "faf1b4b790531b9fe115eae8e7afbb9dbbfe1a0b7da9e0e0203abc215a5ac383",
     "src/services/kiln_gemcraft.rs": "07cb3321ad95f3ec8b694f78a02d561a14002338c8ee536b2df6fe17c8f1a4e6",
     "src/services/kiln_grapple.rs": "9130b9234fad4919cbd69e24d6d3e95a31169d3a45b13746a6b12dad574a43b1",
-    "src/services/kiln_hit_shapes_internal.rs": "1a2aa2bd06d4452310d59a1d20b0f958dd7375279bdfdf597b2250d33fb42f17",
+    "src/services/kiln_hit_shapes_internal.rs": "fa4f37c9f1483f0a903f16ea9125a9d6a70fbe892513c466ce8d98c37050f115",
     "src/services/kiln_hooks.rs": "e753bb3c895c620ba747dfd33fe44b666ad763d160f356cbc9ea696e2cb3634d",
     "src/services/kiln_item_costs.rs": "5fa10857366b149d6a3970d60a423518f3b4f060733883a01db12ba41f6cdc1b",
     "src/services/kiln_items.rs": "e72ed58c46d5d2414be4790ca2fae2918368f62198f676b929141d63a79012f3",
