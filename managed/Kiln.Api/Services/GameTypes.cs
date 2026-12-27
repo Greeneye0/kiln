@@ -502,7 +502,7 @@ public static unsafe class GameTypes
 /// <param name="Rva">Where the system's update function is, relative to the image base.</param>
 /// <param name="Enabled">False while the system is switched off (the game skips it).</param>
 /// <param name="Calls">How many times it ran since the profiler started.</param>
-/// <param name="Milliseconds">CPU time since the profiler started, summed over every thread.</param>
+/// <param name="Milliseconds">Elapsed slice time including waits, summed across threads since profiling started.</param>
 /// <param name="World">Where it ran while profiling: <c>"server"</c>, <c>"client"</c> or <c>"both"</c>; empty when it
 /// has no calls.</param>
 public sealed record GameSystem(int Index, string Name, ulong Rva, bool Enabled, ulong Calls, double Milliseconds, string World);
@@ -703,7 +703,7 @@ public static unsafe class GameSystems
     /// <summary>How long the profiler has run (or ran), seconds.</summary>
     public static double ProfileSeconds => StatusOf().ProfileSeconds;
 
-    /// <summary>The systems that ran while profiling, costliest first. CPU time summed over every thread.</summary>
+    /// <summary>The systems that ran while profiling, costliest first. Elapsed times on different threads can overlap.</summary>
     public static IReadOnlyList<GameSystem> Stats() => All.Where(s => s.Calls > 0).OrderByDescending(s => s.Milliseconds).ToList();
 
     private static TypesNative.Status StatusOf()

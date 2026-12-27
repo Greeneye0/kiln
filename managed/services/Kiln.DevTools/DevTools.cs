@@ -137,7 +137,7 @@ public static partial class KilnDevTools
         var secs = Math.Max(GameSystems.ProfileSeconds, 1e-9);
         var stopped = ProfilerNote(GameTypes.Status);
         if (stats.Count == 0) return stopped ?? (GameSystems.Profiling ? "no system ran yet" : "the profiler has not run: /systems profile on");
-        var sb = new StringBuilder($"top {Math.Min(n, stats.Count)} of {stats.Count} systems over {secs:F1} s (CPU ms per second, calls per second, world)");
+        var sb = new StringBuilder($"top {Math.Min(n, stats.Count)} of {stats.Count} systems over {secs:F1} s (summed elapsed ms per second, calls per second, world)");
         foreach (var s in stats.Take(n))
             sb.Append('\n').Append(string.Create(CultureInfo.InvariantCulture, $"{s.Milliseconds / secs,8:F3} ms/s {s.Calls / secs,8:F1}/s  {s.World,-6} {s.Name}"));
         if (stopped is not null) sb.Append('\n').Append(stopped);

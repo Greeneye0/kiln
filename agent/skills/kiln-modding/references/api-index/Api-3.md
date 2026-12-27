@@ -55,7 +55,7 @@ enum: None, R4G4UnormPack8, R4G4B4A4UnormPack16, B4G4R4A4UnormPack16, R5G6B5Unor
 - `Calls { get; init; } -> ulong` — How many times it ran since the profiler started.
 - `Enabled { get; init; } -> bool` — False while the system is switched off (the game skips it).
 - `Index { get; init; } -> int` — The system's position in the list, which is sorted by name.
-- `Milliseconds { get; init; } -> double` — CPU time since the profiler started, summed over every thread.
+- `Milliseconds { get; init; } -> double` — Elapsed slice time including waits, summed across threads since profiling started.
 - `Name { get; init; } -> string` — The system's name (`stamina_depletion_sprint`).
 - `Rva { get; init; } -> ulong` — Where the system's update function is, relative to the image base.
 - `World { get; init; } -> string` — Where it ran while profiling: `"server"`, `"client"` or `"both"`; empty when it has no calls.
