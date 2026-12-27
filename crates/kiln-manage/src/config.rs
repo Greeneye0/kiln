@@ -1216,6 +1216,21 @@ pub mod ini {
         Some((k.trim(), v.trim()))
     }
 
+    /// Keep section and key separate for pack edits. A plain key and a
+    /// section can have the same name, which a JSON object cannot express.
+    pub(crate) fn entries(text: &str) -> impl Iterator<Item = (Vec<String>, String)> + '_ {
+        let mut section = None;
+        text.lines().filter_map(move |line| {
+            if let Some(name) = section_of(line) {
+                section = Some(name);
+                return None;
+            }
+            let (key, value) = key_value(line)?;
+            let path = section.iter().cloned().chain([key.to_owned()]).collect();
+            Some((path, value.to_owned()))
+        })
+    }
+
     /// `{key: "value", section: {key: "value"}}` (strings; a repeated key: the last one).
     pub fn values(text: &str) -> Value {
         let mut root = Map::new();

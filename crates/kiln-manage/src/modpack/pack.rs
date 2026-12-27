@@ -1123,11 +1123,11 @@ pub(crate) fn capture(config_dir: &Path, spec: &OverrideSpec, notes: &mut Vec<St
                 let mut top = String::new();
                 let mut sections: BTreeMap<String, String> = BTreeMap::new();
                 for k in &spec.keys {
-                    let key: Key = match k.split_once('.') {
-                        Some((s, key)) if all.contains_key(&vec![s.to_string(), key.to_string()]) => vec![s.to_string(), key.to_string()],
-                        _ => vec![k.clone()],
-                    };
-                    let Some(Some(v)) = all.get(&key) else { return Err(Error::not_found(format!("{}: no key {k}", spec.path))) };
+                    let mut matches = all.iter().filter(|(path, _)| crate::jsonc::eq_ci(&merge::key_text(path), k));
+                    let Some((key, Some(v))) = matches.next() else { return Err(Error::not_found(format!("{}: no key {k}", spec.path))) };
+                    if matches.next().is_some() {
+                        return Err(Error::invalid(format!("{}: more than one INI setting is named {k}", spec.path)));
+                    }
                     let line = format!("{} = {}\n", key.last().expect("key"), crate::config::ini::text_of(v));
                     if key.len() == 2 { sections.entry(key[0].clone()).or_default().push_str(&line) } else { top.push_str(&line) }
                 }
@@ -2760,7 +2760,8 @@ fn compute(dirs: &DataDirs, profile: &Profile, inst: &Instance, new: &ReadPack, 
         let mine = |k: &[String]| merge::value_at(mode, live.as_deref(), k);
         let empty = Vec::new();
         let kiln_wrote = written.as_ref().map(|w| w.get(&mine_path).unwrap_or(&empty));
-        let wrote_at = |k: &[String]| kiln_wrote.and_then(|l| l.iter().find(|(x, _)| x.as_slice() == k).map(|(_, v)| v.clone()));
+        let wrote_at = |k: &[String]| kiln_wrote.and_then(|l| l.iter().rev()
+            .find(|(x, _)| x.len() == k.len() && x.iter().zip(k).all(|(a, b)| crate::jsonc::eq_ci(a, b))).map(|(_, v)| v.clone()));
         let written_fn: Option<&dyn Fn(&[String]) -> Option<Option<Value>>> = if kiln_wrote.is_some() { Some(&wrote_at) } else { None };
         let m = merge::three_way_since(b.as_ref().map(|x| &x.1), t.as_ref().map(|x| &x.1), &mine, written_fn);
         let (mut start, mut carry) = (None, Vec::new());
@@ -3801,6 +3802,17 @@ pub fn plan_server(dirs: &DataDirs, server: &crate::server::instance::ServerInst
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn review_capture_dotted_ini_section() {
+        let dir = std::env::temp_dir().join(format!("km-capture-{}", crate::util::uuid_v4().unwrap()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("config.ini"), "[A.B]\nX=1\nY=2\n").unwrap();
+        let spec = OverrideSpec { path: "config.ini".into(), side: PartSide::Both, keys: vec!["A.B.X".into()] };
+        let (_, text) = capture(&dir, &spec, &mut Vec::new()).unwrap();
+        assert_eq!(String::from_utf8(text).unwrap().trim(), "[A.B]\nX = 1");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn a_server_takes_its_kinds_and_respects_sides_and_switches() {
