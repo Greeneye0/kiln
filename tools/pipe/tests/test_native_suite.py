@@ -134,6 +134,12 @@ class NativeSuites(MadeUp):
         self.assertEqual(4, len(self.check(KILN_PLAIN_COMPILERS="1")[0]), "without the launcher every call compiles")
         self.assertEqual(0, self.result(self.step())["facts"]["compiler"]["compiled"])
 
+    def test_the_wrapper_keeps_explicit_debug_levels_in_order(self):
+        self.program("g++-16", '#!/bin/sh\nif [ "$1" = -dumpversion ]; then echo 16; else echo "options $*"; fi\n')
+        self.suite("a", 'g++ -g -O1 -g3\ng++ -g2 -g -g0\n')
+        self.check(KILN_PLAIN_COMPILERS="1")
+        self.assertIn("options -g1 -O1 -g3\noptions -g2 -g1 -g0\n", self.said())
+
     def test_a_define_with_the_suites_own_folder(self):
         """$KILN_OUT in an option: the sources that never ask for it are still compiled once for all."""
         text = (SUITE % "a").replace("-g ", '-g -DDATA="\\"$KILN_OUT/data\\"" ')
