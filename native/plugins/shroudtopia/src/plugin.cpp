@@ -291,6 +291,10 @@ std::vector<Candidate> scan() {
             Candidate c;
             std::string why;
             if (folder_dll(r.path, r.id, &c, &why)) {
+                {
+                    std::lock_guard lock(g_mu);
+                    g_refused.erase(r.path.wstring());
+                }
                 c.origin = "profile";
                 if (!r.id.empty()) c.id = r.id;  // profile identity does not rename the manifest's DLL/config key
                 profile_ids.insert(kcompat::lower(c.id));
@@ -398,33 +402,32 @@ Present present_in_process(const fs::path& dll) {
     return {};
 }
 
-// A DLL's size and last write time: a DLL that was refused or failed to load without a fault is tried again only when
-// these change (or at the next start), not on every pass of the loop.
+// A dependency can arrive beside a failed mod without changing the mod DLL itself.
 struct FileStamp {
-    uint64_t size = 0, written = 0;
+    uint64_t size = 0, written = 0, folder = 0;
     bool operator==(const FileStamp&) const = default;
 };
 FileStamp file_stamp(const fs::path& dll) {
     WIN32_FILE_ATTRIBUTE_DATA a{};
     if (!GetFileAttributesExW(dll.c_str(), GetFileExInfoStandard, &a)) return {};
-    return {(static_cast<uint64_t>(a.nFileSizeHigh) << 32) | a.nFileSizeLow,
-            (static_cast<uint64_t>(a.ftLastWriteTime.dwHighDateTime) << 32) | a.ftLastWriteTime.dwLowDateTime};
+    const auto time = [](const WIN32_FILE_ATTRIBUTE_DATA& f) {
+        return (static_cast<uint64_t>(f.ftLastWriteTime.dwHighDateTime) << 32) | f.ftLastWriteTime.dwLowDateTime;
+    };
+    WIN32_FILE_ATTRIBUTE_DATA dir{};
+    GetFileAttributesExW(dll.parent_path().c_str(), GetFileExInfoStandard, &dir);
+    return {(static_cast<uint64_t>(a.nFileSizeHigh) << 32) | a.nFileSizeLow, time(a), time(dir)};
 }
-std::map<std::wstring, FileStamp> g_failed;  // DLL path -> its stamp when it was refused or failed to load (under g_mu)
+std::map<std::wstring, FileStamp> g_failed;  // failed loads only, on the loader thread
 
 // Loads and registers new DLLs (Shroudtopia's CheckAndLoadDlls + LoadAndRegisterMod).
 void check_and_load() {
     for (const auto& c : scan()) {
         std::wstring key = c.dll.lexically_normal().wstring();
         std::transform(key.begin(), key.end(), key.begin(), [](wchar_t ch) { return static_cast<wchar_t>(std::towlower(ch)); });
+        if (g_seen.count(key)) continue;  // only this thread writes g_seen
         const FileStamp stamp = file_stamp(c.dll);
-        {
-            std::lock_guard lock(g_mu);
-            if (g_seen.count(key)) continue;
-            // refused or failed before and not changed since: not read, loaded or logged again on every pass
-            if (const auto it = g_failed.find(key); it != g_failed.end() && it->second == stamp) continue;
-            g_failed.erase(key);
-        }
+        if (const auto it = g_failed.find(key); it != g_failed.end() && it->second == stamp) continue;
+        g_failed.erase(key);
         kcompat::CheckedDll checked;
         if (!checked.open(c.root, c.dll, "CreateModInstance")) {
             std::lock_guard lock(g_mu);
@@ -468,7 +471,7 @@ void check_and_load() {
                 g_refused[key] = "LoadLibraryExW faulted (" + fault_text(code) + ")";
             } else {  // a missing dependency (error 126) and the like: tried again when the file changes
                 g_refused[key] = "LoadLibraryExW failed (error " + std::to_string(err) +
-                                 "); tried again when the DLL changes, or at the next start";
+                                 "); tried again when the DLL or its folder changes, the settings reload, or the game starts again";
                 g_failed[key] = stamp;
             }
             continue;
@@ -656,7 +659,7 @@ void loop() {
     if (!wait(static_cast<uint64_t>(std::max(0, boot)))) return;
     uint64_t last_status = 0;
     for (;;) {
-        config::reload_if_changed();
+        if (config::reload_if_changed()) g_failed.clear();  // explicit retry, including a repair outside the mod folder
         if (WaitForSingleObject(g_stop, 0) == WAIT_OBJECT_0 || observe_own_loader()) break;
         if (json_bool("active", false)) {
             check_and_load();
