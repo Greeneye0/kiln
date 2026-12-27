@@ -60,7 +60,7 @@ static_assert(offsetof(Registry, map) == 0x68);
 constexpr uintptr_t kAllocator = 0xa110c;
 std::set<void*> g_live;  // what the "game's allocator" gave out
 int g_creates = 0, g_destroys = 0;
-enum { kFine, kNoMemory, kWrongSize, kNotEmpty } g_create = kFine;
+enum { kFine, kNoMemory, kWrongSize, kNotEmpty, kShortValues } g_create = kFine;
 bool game_destroy(uintptr_t at) {
     ++g_destroys;
     auto* m = reinterpret_cast<Map*>(at);
@@ -87,6 +87,7 @@ bool game_create(uintptr_t at, uintptr_t allocator, uint64_t count) {
     for (void* p : {static_cast<void*>(m->bits), static_cast<void*>(m->keys), static_cast<void*>(m->values)}) g_live.insert(p);
     m->allocator = m->a_bits = m->a_keys = m->a_values = allocator;
     m->keys_bytes = m->cap * 4, m->values_bytes = m->cap * 8, m->limit = static_cast<uint32_t>(n);
+    if (g_create == kShortValues) m->values_bytes -= 8;
     return true;
 }
 const void* find(const Registry& r, uint32_t id) {  // getProgram (server 0x9a4ed0 on 27410843), step for step
@@ -208,13 +209,21 @@ int main() {
         const Map was = w.r.map;
         const size_t live = g_live.size();
         why.clear();
-        CHECK(!program_grow(w.reg(), 2000, &old, &g, &why));
+        const bool grew = program_grow(w.reg(), 2000, &old, &g, &why);
+        CHECK(!grew);
+        if (grew) {
+            program_free_replaced(old, &why);
+            undo(w);
+            return;
+        }
         if (why.find(says) == std::string::npos) std::printf("%s: %s\n", what, why.c_str());
         CHECK(why.find(says) != std::string::npos && std::memcmp(&was, &w.r.map, sizeof was) == 0 && g_live.size() == live);
         undo(w);
         CHECK(w.whole());
     };
     const auto nothing = [](World&) {};
+    refused("short keys", "another mod loader", [](World& w) { w.r.map.keys_bytes -= 4; }, [](World& w) { w.r.map.keys_bytes += 4; });
+    refused("short values", "did not check out", [](World&) { g_create = kShortValues; }, [](World&) { g_create = kFine; });
     refused("another allocator", "another mod loader", [](World& w) { w.r.map.a_keys = 1; }, [](World& w) { w.r.map.a_keys = kAllocator; });
     refused("another limit", "another mod loader", [](World& w) { w.r.map.limit = 2000; }, [](World& w) { w.r.map.limit = 1024; });
     refused("another registry", "another mod loader", [](World& w) { w.r.allocator = 7; }, [](World& w) { w.r.allocator = kAllocator; });

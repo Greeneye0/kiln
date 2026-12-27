@@ -35,7 +35,7 @@ struct Table {
     uint64_t* bits;
     uint32_t* keys;
     uint64_t* values;
-    uint64_t cap;
+    uint64_t cap, keys_bytes, values_bytes;
     uint32_t count, limit;
     uintptr_t allocator, a_bits, a_keys, a_values;
 };
@@ -45,9 +45,13 @@ bool table_at(uintptr_t at, Table* t) {
     const auto get = [&](uintptr_t o, auto* v) { std::memcpy(v, h + o, sizeof *v); };
     get(0, &t->allocator), get(kBits, &t->bits), get(kCap, &t->cap), get(kAllocBits, &t->a_bits), get(kAllocKeys, &t->a_keys);
     get(kKeys, &t->keys), get(kAllocValues, &t->a_values), get(kValues, &t->values), get(kLimit, &t->limit), get(kCount, &t->count);
+    get(kKeys + sizeof(t->keys), &t->keys_bytes), get(kValues + sizeof(t->values), &t->values_bytes);
     return t->cap && !(t->cap & (t->cap - 1)) && t->cap <= kProgramMapMaxSlots && t->bits && t->keys && t->values && t->count <= t->cap;
 }
-bool of_allocator(const Table& t, uintptr_t a) { return a && t.allocator == a && t.a_bits == a && t.a_keys == a && t.a_values == a; }
+bool game_table(const Table& t, uintptr_t a) {
+    return a && t.allocator == a && t.a_bits == a && t.a_keys == a && t.a_values == a && t.limit == t.cap / 2 &&
+           t.keys_bytes == t.cap * sizeof(*t.keys) && t.values_bytes == t.cap * sizeof(*t.values);
+}
 
 // Every program of `old` into the empty `n` by the game's probe (id & (slots - 1), then the next slot while it is taken).
 bool copy_all(const Table& old, const Table& n, uint32_t* copied) {
@@ -165,7 +169,7 @@ bool program_grow(uintptr_t registry, uint64_t need, ReplacedPrograms* old, Prog
     Table t{};
     if (!registry || g_map <= 0 || !read_bytes(reinterpret_cast<const void*>(registry), &allocator, 8) || !table_at(map, &t))
         return refuse("it can't be read");
-    if (!of_allocator(t, allocator) || t.limit != t.cap / 2) return refuse("it is not as the game makes it (another mod loader?)");
+    if (!game_table(t, allocator)) return refuse("it is not as the game makes it (another mod loader?)");
     const uint64_t want = std::max<uint64_t>(uint64_t{t.count} + need, t.cap);  // the game's load: half the slots
     uint64_t limit = 16;
     while (limit < want) limit <<= 1;
@@ -178,7 +182,7 @@ bool program_grow(uintptr_t registry, uint64_t need, ReplacedPrograms* old, Prog
     if (!program_map_create(header, allocator, limit)) return refuse("the game could not allocate a longer one");
     Table n{};
     uint32_t copied = 0;
-    if (!table_at(header, &n) || n.cap != limit * 2 || n.count != 0 || n.limit != limit || !of_allocator(n, allocator) ||
+    if (!table_at(header, &n) || n.cap != limit * 2 || n.count != 0 || n.limit != limit || !game_table(n, allocator) ||
         !copy_all(t, n, &copied) || copied != t.count || !finds_all(t, n)) {
         program_map_destroy(header);  // never seen by the game
         return refuse("the longer copy did not check out");
@@ -198,7 +202,7 @@ bool program_free_replaced(ReplacedPrograms& old, std::string* why) {
         return refuse("a list can't be read");
     if (live.bits == was.bits || live.keys == was.keys || live.values == was.values || live.cap <= was.cap)
         return refuse("the registry still reads it");
-    if (!of_allocator(was, allocator)) return refuse("its allocators are not the registry's");
+    if (!game_table(was, allocator) || !game_table(live, allocator)) return refuse("a list no longer matches the registry");
     return program_map_destroy(reinterpret_cast<uintptr_t>(old.header)) || refuse("the game's destroy failed");
 }
 
