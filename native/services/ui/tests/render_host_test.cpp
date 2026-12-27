@@ -185,7 +185,7 @@ int main() {
     const float inf = std::numeric_limits<float>::infinity();
     const float nan = std::numeric_limits<float>::quiet_NaN();
     t_line(0, 0, 10, 10, ~0u, 1);  // out of callback: no-op
-    assert(kTable.header.size == 544 && kTable.header.version == 9 && kTable.text_styled && kTable.outline_shape &&
+    assert(kTable.header.size == 560 && kTable.header.version == 9 && kTable.text_styled && kTable.outline_shape &&
            kTable.outline_shape_status && kTable.image_quad && kTable.texture_status && kTable.faces_create &&
            kTable.faces_status && kTable.gpu_frames == &kui::gpu_frames::query && kTable.surface_create == &kui::scene::create &&
            kTable.surface_info == &kui::scene::info && kTable.surface_release == &kui::scene::release &&
