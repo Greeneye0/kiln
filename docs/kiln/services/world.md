@@ -370,6 +370,8 @@ if (World.RelevanceRangeAvailable)
   `CreatureRef.VisibilityRangeInfo` read a living creature's `CreatureVisibilityRange`: `EffectiveMeters`,
   `CustomMeters`, `Source` (`Normal`, `FarCulling`, `AlwaysRelevant`, `Custom`), `Template`, `HasTemplate`, `Hooked` and
   `DisplayName`. `World.RelevanceRangeStatus` (any thread) has the counts and the state of the hooks.
+- **A creature that appears normally gets its range within 16 server steps** (about a third of a second); until then
+  the game's rule counts. A range you set, change or clear counts from the next step for every creature that is alive.
 - **Nothing runs until a mod sets a range.** The first range above 0 puts hooks on `world/ObserverList`,
   `world/RelevanceScalar` and `world/RelevanceAvx2`; the last one to end takes them out again (hot reload, unload, or
   back to `0`). When a hook doesn't go in, or fails later, only `world.relevance_range` turns off, with the reason. Only
