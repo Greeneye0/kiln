@@ -331,8 +331,7 @@ and their Undo need a Windows restart.
 IFEO and compatibility-layer fixes use the normal confirmation. The two that lower a protection have their own
 confirmation: what is lowered, for which programs, why, and a box the player ticks. They are never offered together
 with other fixes. **Keep the protection** is remembered in `<launcher data>/doctor/choices.json`; the finding then
-shows quietly with **Show the fix again**. These follow the owner's rule that security trade-offs are the player's
-choice. The Windows settings are not exposed over MCP. The helper is the launcher exe in the player's own folder, so
+shows quietly with **Show the fix again**. A security trade-off is the player's choice. The Windows settings are not exposed over MCP. The helper is the launcher exe in the player's own folder, so
 the prompt names a program the player installed, with the same trust as the launcher.
 
 ## Integration
@@ -349,7 +348,6 @@ the prompt names a program the player installed, with the same trust as the laun
 - The [support report](support-report.md) includes a redacted summary of known repairs. It omits the private
   snapshots, filenames, free text and errors from the history attachment.
 
-## Later
+## Not covered
 
-From the catalog's later list: the overlay start guard, the Proton DLL override, a mod-crash bisect and Crucible pack
-repair. Not covered yet: the system-wide exploit protection setting, and servers on rented or remote hosts.
+Doctor does not check the system-wide exploit protection setting, or servers on rented or remote hosts.
