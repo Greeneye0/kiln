@@ -1,4 +1,4 @@
-# id	debug name	display name	category  (from the game's own item data and English texts, game data 1314962; rows of older builds kept; first made from the Enshrouded Save Editor's data/items.json, MIT, see ITEMS-LICENSE.txt)
+# id	debug name	display name	category	[older]  (from the game's own item data and English texts, game data 1326332; rows of older builds kept and marked older; first made from the Enshrouded Save Editor's data/items.json, MIT, see ITEMS-LICENSE.txt)
 3087876	Consumable_Potion_Mana_T5	Superior Mana Potion	Consumables
 3372205	Armor_T4_Mage_BattleWand_Chest_Loot	Warlock Shirt	Equipment
 3681806	Prop_Decoration_T3_Window_Round_Ornamented_Stone_Frame	Round Stone Window Frame	BuildTools
@@ -524,7 +524,7 @@
 523691097	Prop_Decoration_Book_Pile_06_F	Collection Of Books III	BuildTools
 526064074	T4_Seedling_Material_Aloe	Aloe Seedling	BuildTools
 526254228	Craft_Weapon_T6_2H_Lore_BowEpic_ministory_39	Dragon's Wing	Weapons
-528166824	Food_T3_CritterBug_Bait	Critter Bait	AnimalFood
+528166824	Food_T3_CritterBug_Bait	Critter Bait	AnimalFood	older
 529262830	Flower_Pot_Round_Large_Coconut	Coconut Plant	BuildTools
 530598269	Vanity_TwitchDrop_PactMoon_Gloves	Scholar Of The Empyrean Gloves	Equipment
 530618702	_Prop_Decoration_Boss_Trophy_Skeleton_Lizard_02_bronze	Bronze Hollow Wispwyvern Trophy	BuildTools
@@ -1876,7 +1876,7 @@
 1838764116	Weapon_T6_1H_WandEpic_02_Lightning	Ancient Drak Wand	Weapons
 1838950390	Armor_T4_Warrior_Tank_Arms	Warden Gloves	Equipment
 1840608548	ZZ_DEPRICATED_Material_Foggy_Slime_Mold	ZZ_DEPRICATED_Material_Foggy_Slime_Mold	Materials
-1843136640	Consumable_Potion_Flask_Fog_Survival_Flask_T5	Greater Shroud Survival Flask	Consumables
+1843136640	Consumable_Potion_Flask_Fog_Survival_Flask_T5	Greater Shroud Survival Flask	Consumables	older
 1843940779	Ammo_T1_Spell_Root_lvl5	Entangle I	Ammunition
 1844659645	_Food_grilled_T6_fish_epic_02	Grilled Yellowfin	Consumables
 1845941074	_Food_grilled_T1_fish_common_02	Grilled Lakehopper	Consumables
@@ -4011,7 +4011,7 @@
 3921293392	Material_T3_Straw	Straw	Materials
 3921820605	Prop_Decoration_Comfort8_T5_SofaChair02	High Elegant Armchair	BuildTools
 3922217339	VC_Body_Head_Male_09_young_caucasian	VC_Body_Head_Male_09_young_caucasian	Customization
-3927024262	Food_T6_common_Fish_Bait_TEST	Common Fish Bait	Ammunition
+3927024262	Food_T6_common_Fish_Bait_TEST	Common Fish Bait	Ammunition	older
 3928141632	VC_Body_Head_Female_13_mid_asian	VC_Body_Head_Female_13_mid_asian	Customization
 3928174717	Armor_T4_Warrior_Tank_Helmet_Loot	Warden Helmet	Equipment
 3928711197	T1_Gem_GemOfSkulls	Gem of Skulls	WeaponGem
@@ -4135,7 +4135,7 @@
 4047385314	T1_Seedling_Material_Shrub	Shrub Seedling	BuildTools
 4048093059	Craft_Weapon_T2_1H_Lore_WandEpic_Ministory_09_Lightning	Cryptic Wand	Weapons
 4049226960	Craft_Weapon_T3_1H_SwordEpic_chineseNewYear_01	Sword Of The Serpent	Weapons
-4050776388	Z_Prop_Component_T5_Anvil_DEPRECATED	Anvil	BuildTools
+4050776388	Z_Prop_Component_T5_Anvil_DEPRECATED	Anvil	BuildTools	older
 4051065693	Ring_TX_HollowHall	Plasmacrystal Ring	Equipment
 4053229560	Key_Skeleton_Bone_Dungeon04	Kindlewastes Bone Key	Tools
 4053516652	Backpack_T2	Medium Backpack	Equipment
