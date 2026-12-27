@@ -89,6 +89,7 @@ public sealed unsafe class NewItemNamesByVersionTests : IDisposable
         DefinedNames.ResetForTests();
         DisplayNames.ResetForTests();
         ItemRegistryNames.ResetForTests();
+        ItemMatcher.ResetForTests();
         ContentNames.ResetForTests();
     }
 
@@ -312,6 +313,50 @@ public sealed unsafe class NewItemNamesByVersionTests : IDisposable
         TakeOut(heir);
         Assert.Null(ContentNames.ItemOfRegistryId("my-mod:frost_lance"));
         Assert.Equal(0, _listings);
+    }
+
+    [Fact]
+    public void A_mods_own_item_is_found_by_its_names_and_follows_its_changes()
+    {
+        ItemMatcher.ClientOverride = false;
+        Assert.Empty(Items.IdsOf("my-mod:frost_lance"));
+        var lance = Add("Frost Lance", "Lance de givre");
+        foreach (var name in new[] { "my-mod:frost_lance", "My-Mod:Frost_Lance", "frost_lance", "Frost Lance", "frost lance" })
+            Assert.Equal([Id(lance)], Items.IdsOf(name));
+        Assert.Equal("Kiln_Registry_items", Items.NameOf(Id(lance)));
+        Assert.Empty(Items.IdsOf("lance de givre"));  // the game's language here is English
+        GameLanguageSource.Override = () => "fr-fr";
+        ItemMatcher.ResetForTests();
+        Assert.Equal([Id(lance)], Items.IdsOf("lance de givre"));
+        Assert.Equal([Id(lance)], Items.IdsOf("Frost Lance"));
+
+        Clear();
+        for (var i = 0; i < 50; i++) Assert.True(Id(lance).Is("my-mod:frost_lance"));
+        Assert.Equal((0, 0), (_copies, _listings));  // nothing changed: nothing is copied
+        Assert.Equal(2, ItemMatcher.Resolved - 1);   // the three names since the reset, each once
+
+        Redefine(lance, "Ice Lance", "Lance de glace");
+        Assert.Empty(Items.IdsOf("Frost Lance"));
+        Assert.True(Id(lance).Is("Ice Lance"));
+        TakeOut(lance);
+        Assert.Empty(Items.IdsOf("my-mod:frost_lance"));
+        Assert.Empty(Items.IdsOf("Ice Lance"));
+    }
+
+    [Fact]
+    public void The_names_a_mod_can_give_its_item()
+    {
+        ContentNames.Def Def(string? mod, string? name, string? registry = null) =>
+            new(1, Guid.NewGuid(), null, null, null, new Dictionary<string, string>(), false) { Mod = mod, Name = name, RegistryId = registry };
+        var block = Def("my-mod", "my-mod.frost-crown");  // an item block's
+        foreach (var name in new[] { "my-mod.frost-crown", "my-mod:frost-crown", "frost-crown", "FROST-Crown" })
+            Assert.True(ContentNames.IsCalled(block, name), name);
+        foreach (var name in new[] { "my-mod", "crown", "other:frost-crown", "my-mod:", ".frost-crown" })
+            Assert.False(ContentNames.IsCalled(block, name), name);
+        Assert.True(ContentNames.IsCalled(Def("my-mod", "FrostCrown"), "frostcrown"));        // NewContent.Define
+        Assert.True(ContentNames.IsCalled(Def("my-mod", "FrostCrown"), "my-mod:frostcrown"));
+        Assert.True(ContentNames.IsCalled(Def(null, null, "my-mod:crown"), "crown"));         // a registry add
+        Assert.False(ContentNames.IsCalled(Def(null, null), "crown"));                        // an older kiln.content's row
     }
 
     [Fact]

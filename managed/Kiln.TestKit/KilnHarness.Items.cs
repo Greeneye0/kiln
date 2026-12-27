@@ -13,7 +13,11 @@ public sealed partial class KilnHarness
     /// <see cref="FakePlayer.Inventory"/>.</summary>
     public HarnessItems Items => _items ??= new HarnessItems(this);
 
-    private void StartItems() => ItemsFake = new ItemsFake(this);
+    private void StartItems()
+    {
+        ItemsFake = new ItemsFake(this);
+        ItemsByName.Start(this);
+    }
 }
 
 /// <summary>One give or take a mod asked for (<see cref="HarnessItems.Calls"/>), as it ran.</summary>
@@ -232,6 +236,10 @@ public sealed class HarnessItems
 
     /// <summary>Says the game has an item, so a mod can give, take, look it up and read it. Returns its id (FNV-1a-32 of
     /// its GUID, as the game's).</summary>
+    /// <remarks>Since 1.0 a <see cref="HarnessSide.JoinedClient"/> has no item list of a world, as in the game: <c>Items.All</c> is
+    /// empty and <c>Items.Get</c> null there, while <c>Items.IdsOf</c>, <c>Items.NameOf</c>, <c>Items.ClassOf</c>,
+    /// <c>SeenGear.Is</c> and <c>GameItemCatalog</c> know the items on every side. A mod's own item is one named after the mod:
+    /// <c>AddItem("my-mod.frost_crown", 1)</c> is <c>"my-mod:frost_crown"</c> once the mod is loaded.</remarks>
     /// <param name="name">The item's debug name (<c>Material_T1_Twigs</c>).</param>
     /// <param name="maxStack">How many one slot holds (1 for gear, whatever is given).</param>
     /// <param name="category">The item's category.</param>
@@ -247,7 +255,12 @@ public sealed class HarnessItems
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentOutOfRangeException.ThrowIfLessThan(maxStack, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(maxStack, 65535);
-        return new ItemId(_harness.Run(() => Fake.AddItem(name, maxStack, category, rarity, gear, levelMin, levelMax, id).Id));
+        return new ItemId(_harness.Run(() =>
+        {
+            var added = Fake.AddItem(name, maxStack, category, rarity, gear, levelMin, levelMax, id).Id;
+            ItemsByName.Changed();
+            return added;
+        }));
     }
 
     /// <summary>Sets the equipment type a fake item fits (both ring slots share one type). Since 0.2.0-dev.30.6.</summary>

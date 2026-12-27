@@ -79,6 +79,45 @@ internal static class DefinedNames
         return Found(ref _registryItems, ref _registryItemsTried, "ItemOfRegistryId", [typeof(string)], "registry-added items' ids") is { } f ? f(kilnId) : null;
     }
 
+    /// <summary>Tests: what Kiln.Content would answer for the items called so (<see cref="ItemsCalled"/>).</summary>
+    internal static Func<string, bool, uint[]>? CalledOverride;
+
+    /// <summary>Tests: what Kiln.Content would answer for <see cref="Changes"/>.</summary>
+    internal static Func<ulong>? ChangesOverride;
+
+    private static Func<string, bool, uint[]>? _called;
+    private static int _calledTried;
+    private static Func<ulong>? _changes;
+    private static int _changesTried;
+    private static Func<uint, string?>? _internalNames;
+    private static int _internalNamesTried;
+
+    /// <summary>The new items called <paramref name="text"/>: by their mods' names for them, or (<paramref name="shown"/>) by the names
+    /// players see (Kiln.Content's <c>ContentNames.ItemsCalled</c>, since 1.0). Never waits for the listing.</summary>
+    public static uint[] ItemsCalled(string text, bool shown)
+    {
+        if (CalledOverride is { } o) return o(text, shown);
+        return Found(ref _called, ref _calledTried, "ItemsCalled", [typeof(string), typeof(bool)], "new items by name") is { } f ? f(text, shown) : [];
+    }
+
+    /// <summary>Moves when <see cref="ItemsCalled"/> may answer differently (<c>ContentNames.Changes</c>, since 1.0).</summary>
+    public static ulong Changes()
+    {
+        if (ChangesOverride is { } o) return o();
+        return Found(ref _changes, ref _changesTried, "Changes", [], "new items' changes") is { } f ? f() : 0;
+    }
+
+    /// <summary>A new item's internal name (<c>ContentNames.InternalNameOf</c>, since 1.0), or null.</summary>
+    public static string? InternalNameOf(uint id) =>
+        Found(ref _internalNames, ref _internalNamesTried, "InternalNameOf", [typeof(uint)], "new items' internal names") is { } f ? f(id) : null;
+
+    private static Func<uint, string?>? _registryIds;
+    private static int _registryIdsTried;
+
+    /// <summary>A new item's id in the items registry (<c>ContentNames.RegistryIdOf</c>, since 1.0), or null.</summary>
+    public static string? RegistryIdOf(uint id) =>
+        Found(ref _registryIds, ref _registryIdsTried, "RegistryIdOf", [typeof(uint)], "new items' registry ids") is { } f ? f(id) : null;
+
     private static readonly object Gate = new();  // the look-ups below, one at a time
 
     // Kiln.Content's ContentNames.<member> as a T, looked up at the first ask. The look-up counts as made only once its member is
@@ -108,6 +147,16 @@ internal static class DefinedNames
 
     internal static void ResetForTests()
     {
+        CalledOverride = null;
+        _called = null;
+        _calledTried = 0;
+        ChangesOverride = null;
+        _changes = null;
+        _changesTried = 0;
+        _internalNames = null;
+        _internalNamesTried = 0;
+        _registryIds = null;
+        _registryIdsTried = 0;
         RegistryItemOverride = null;
         _registryItems = null;
         _registryItemsTried = 0;

@@ -63,7 +63,16 @@ internal static unsafe class ItemCatalog
     /// <summary>The shipped catalog's row of an item: its debug name, English name ("" when it has none of its own) and
     /// category ("" when none), or null. Any thread. Since 0.2.0-dev.32.24 (GameItemCatalog).</summary>
     public static (string Debug, string Name, string Category)? ShippedRow(uint id) =>
+        ShippedOverride?.Invoke(id) is { } scripted ? scripted :
         ShippedNames().TryGetValue(id, out var s) ? (s.Debug, s.Name, s.Category) : null;
+
+    /// <summary>The test kit: rows of the items a test added, asked before the shipped ones (null: not one of them).</summary>
+    internal static Func<uint, (string Debug, string Name, string Category)?>? ShippedOverride;
+
+    /// <summary>Every row of the shipped catalog: id, debug name, English name ("" when it has none). Any thread. Since 1.0
+    /// (ItemMatcher).</summary>
+    public static IEnumerable<(uint Id, string Debug, string Name)> ShippedRows() =>
+        ShippedNames().Values.Select(static s => (s.Id, s.Debug, s.Name));
 
     public static IReadOnlyList<ItemInfo> Load(ItemsNative.Table* t)
     {
@@ -166,11 +175,14 @@ internal static unsafe class ItemCatalog
             r = r with { Rarity = parsed };
         if (fields.TryGetValue("levels.min", out var min) && RegistryReads.Number(min) is { } lo) r = r with { LevelMin = (int)lo };
         if (fields.TryGetValue("levels.max", out var max) && RegistryReads.Number(max) is { } hi) r = r with { LevelMax = (int)hi };
-        if (fields.TryGetValue("itemClass", out var cls) && cls is System.Text.Json.Nodes.JsonValue cv && cv.TryGetValue(out string? cn) &&
-            Enum.TryParse<ItemClass>(cn, true, out var named) && Enum.IsDefined(named))
-            r = r with { Class = named };
+        if (fields.TryGetValue("itemClass", out var cls) && ClassIn(cls) is { } named) r = r with { Class = named };
         return r;
     }
+
+    /// <summary>The class a registry value names, or null.</summary>
+    internal static ItemClass? ClassIn(System.Text.Json.Nodes.JsonNode? value) =>
+        value is System.Text.Json.Nodes.JsonValue v && v.TryGetValue(out string? name) && Enum.TryParse<ItemClass>(name, true, out var named) &&
+        Enum.IsDefined(named) ? named : null;
 
     private static List<ItemInfo> WithRegistry(List<ItemInfo> list, RegistryRows rows)
     {

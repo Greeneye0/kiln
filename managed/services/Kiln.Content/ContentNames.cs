@@ -29,6 +29,13 @@ internal static class ContentNames
         /// item an older API defined.</summary>
         public string? RegistryId { get; init; }
 
+        /// <summary>The mod that defined it, and the internal name it gave it (since 1.0: ItemsCalled); null when the definition
+        /// here doesn't say.</summary>
+        public string? Mod { get; init; }
+
+        /// <inheritdoc cref="Mod"/>
+        public string? Name { get; init; }
+
         /// <summary>The items registry ref for a live cost, including entries adopted from older front-ends.</summary>
         public string? ItemRef { get; init; }
 
@@ -44,6 +51,7 @@ internal static class ContentNames
     private static string? _lastListing;
     private static int _unchanged;    // reads in a row that found the same listing (or none)
     private static long _defines;        // items registered through NewContent.Define since the start (Defined)
+    private static ulong _listingChanges;  // the published listings that differed from the one before
     private static long _listedDefines;  // _defines when the read of the published listing began: older reads never replace it
     // the items registered since the published listing's read began (id -> its registration's _defines): only a miss for one of them
     // reads on the asking thread; a miss for any other id (a game item, an unknown id) keeps to the background reads, never waits
@@ -166,6 +174,7 @@ internal static class ContentNames
             if (from >= _listedDefines)
             {
                 if (next != null) _defs = next;
+                if (next != null && json != _lastListing) _listingChanges++;
                 _unchanged = json != null && json != _lastListing ? 0 : _unchanged + 1;
                 _lastListing = next == null ? null : json;
                 _listedDefines = from;  // also when it failed: the misses go back to the background reads and their backoff
@@ -189,6 +198,7 @@ internal static class ContentNames
             _readAt = 0;
             _reading = null;
             _lastListing = null;
+            _listingChanges = 0;
             _unchanged = 0;
             _defines = 0;
             _listedDefines = 0;
@@ -259,7 +269,8 @@ internal static class ContentNames
                 }
         }
         return new Def(NewContent.IdOf(guid), guid, Ref(Str(e, "iconGuid")), Ref(Str(e, "baseGuid")), display is { Length: > 0 } ? display : null, names,
-            Str(e, "iconFile") is { Length: > 0 }) { Descriptions = descriptions, RootBase = Hex(Str(e, "rootBase")), RegistryId = registryId };
+            Str(e, "iconFile") is { Length: > 0 }) { Descriptions = descriptions, RootBase = Hex(Str(e, "rootBase")), RegistryId = registryId,
+            Mod = Str(e, "mod") is { Length: > 0 } mod ? mod : null, Name = Str(e, "name") is { Length: > 0 } own ? own : null };
     }
 
     private static string? Str(JsonElement e, string name) =>
@@ -319,6 +330,57 @@ internal static class ContentNames
     /// ItemInfo resource, whose flags say what a slot holding it shows on a client that joined another's world. Null: no new
     /// item (yet) by this id. Never waits (a miss reads the listing again in the background, as <see cref="Find"/>).</summary>
     internal static Guid? GuidOf(uint id) => Find(id)?.Guid;
+
+    /// <summary>Kiln.Items' ItemMatcher asks this (by reflection, since 1.0): the internal name of a new item, or null.</summary>
+    internal static string? InternalNameOf(uint id) => Find(id)?.Name;
+
+    /// <summary>Kiln.Items' ItemClassReads asks this (by reflection, since 1.0): a new item's id in the items registry, or null.</summary>
+    internal static string? RegistryIdOf(uint id) =>
+        Find(id) is not { } d ? null : d.RegistryId ?? (d is { Mod: { } mod, Name: { } name } ? ItemRegistryNames.ModRef(mod, name) : null);
+
+    /// <summary>Kiln.Items' ItemMatcher asks this (by reflection, since 1.0): a number that moves when <see cref="ItemsCalled"/> may
+    /// answer differently. Any thread; never waits.</summary>
+    internal static ulong Changes()
+    {
+        if (ItemDefinitions.On) return ItemDefinitions.Changes();
+        lock (Gate)
+        {
+            RefreshIfDue(Stale);
+            return _listingChanges;
+        }
+    }
+
+    /// <summary>Kiln.Items' ItemMatcher asks this (by reflection, since 1.0): the new items called <paramref name="text"/>, capitals
+    /// ignored. <paramref name="shown"/> false: by the names their mods gave them (the internal name with or without the mod's id in
+    /// front, <c>mod:name</c>); true: by the names players see (their text here, the English one, the definition's
+    /// <c>displayName</c>; the base item's for one without any). Any thread; never waits.</summary>
+    internal static uint[] ItemsCalled(string text, bool shown)
+    {
+        IEnumerable<Def> all;
+        if (ItemDefinitions.On) all = ItemDefinitions.All();
+        else
+            lock (Gate) all = [.. _defs.Values];
+        var language = shown ? GameNames.Language : "";
+        return [.. all.Where(d => shown ? IsShownAs(d, text, language) : IsCalled(d, text)).Select(static d => d.Id).Distinct().Order()];
+    }
+
+    /// <summary>The names a mod gave its item (pure; host-tested).</summary>
+    internal static bool IsCalled(Def d, string text)
+    {
+        if (Same(d.Name, text) || Same(d.RegistryId, text)) return true;
+        if (text.Contains(':')) return d is { Mod: { } mod, Name: { } name } && Same(ItemRegistryNames.ModRef(mod, name), text);
+        return Same(After(d.RegistryId, d.RegistryId?.IndexOf(':') ?? -1), text) ||
+               (d is { Mod: { } m, Name: { } n } && n.StartsWith(m + ".", StringComparison.OrdinalIgnoreCase) && Same(After(n, m.Length), text));
+    }
+
+    private static bool IsShownAs(Def d, string text, string language) =>
+        NameFor(d, language) is { } name
+            ? Same(name, text) || Same(NameFor(d, "en-us"), text) || Same(d.DisplayName, text)
+            : Same(Items.DisplayName(new ItemId(d.Id)), text);
+
+    private static bool Same(string? name, string text) => name is not null && name.Equals(text, StringComparison.OrdinalIgnoreCase);
+
+    private static string? After(string? text, int at) => text is not null && at >= 0 ? text[(at + 1)..] : null;
 
     /// <summary>Kiln.Items' items registry names ask this (by reflection, since 0.2.0-dev.32.37) for the item a registry add made
     /// under a mod's Kiln id (<c>"my-mod:frost_lance"</c>): its item id, or null (none, or another thread is reading the listing).

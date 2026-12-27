@@ -186,12 +186,15 @@ Kiln.SeenGear.AttachSlot.init -> void
 Kiln.SeenGear.AttachTo.get -> Kiln.EntityId
 Kiln.SeenGear.AttachTo.init -> void
 Kiln.SeenGear.Deconstruct(out Kiln.VisualSlot Slot, out Kiln.SeenGearState State, out Kiln.ItemId Item, out Kiln.EntityId Entity, out Kiln.EntityId AttachTo, out Kiln.Slot AttachSlot) -> void
+Kiln.SeenGear.DisplayName.get -> string!
 Kiln.SeenGear.Entity.get -> Kiln.EntityId
 Kiln.SeenGear.Entity.init -> void
 Kiln.SeenGear.Equals(Kiln.SeenGear other) -> bool
+Kiln.SeenGear.Is(string! nameOrId) -> bool
 Kiln.SeenGear.IsShown.get -> bool
 Kiln.SeenGear.Item.get -> Kiln.ItemId
 Kiln.SeenGear.Item.init -> void
+Kiln.SeenGear.Name.get -> string!
 Kiln.SeenGear.SeenGear() -> void
 Kiln.SeenGear.SeenGear(Kiln.VisualSlot Slot, Kiln.SeenGearState State, Kiln.ItemId Item, Kiln.EntityId Entity, Kiln.EntityId AttachTo, Kiln.Slot AttachSlot) -> void
 Kiln.SeenGear.Slot.get -> Kiln.VisualSlot

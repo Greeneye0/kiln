@@ -794,7 +794,8 @@ internal static unsafe partial class ItemsTable
     {
         try
         {
-            return (uint)(Fake?.Catalog.Length ?? 0);
+            // a client that joined another's world has no item list of a world (since 1.0, as in the game)
+            return FakeTables.Active(ItemsAbi.Service) is { Options.Side: HarnessSide.JoinedClient } ? 0 : (uint)(Fake?.Catalog.Length ?? 0);
         }
         catch
         {

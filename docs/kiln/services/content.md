@@ -1008,7 +1008,7 @@ c->definitions(buf, cap, &len);   /* JSON array: kind, guid, id, name, base, own
 
 Since 1.0 (check `header.size`) two calls never wait, so a draw callback may make them: `item_definition_version(item_id, &version)`
 says whether an item has a definition here and at which version it last changed (item 0: the newest version of all), and
-`item_definitions(item_id, since, buf, cap, &len, &version)` gives the texts, icon and base of that item, or of every item that
+`item_definitions(item_id, since, buf, cap, &len, &version)` gives the names, texts, icon and base of that item, or of every item that
 changed (item 0), when newer than `since`. Kiln's own item names are read this way.
 
 ### Boot generations (since 0.2.0-dev.28)

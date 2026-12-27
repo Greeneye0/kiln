@@ -56,8 +56,36 @@ public readonly record struct SeenGear(
     /// <summary>Something is seen there: <see cref="SeenGearState.OnBody"/> or <see cref="SeenGearState.OwnEntity"/>.</summary>
     public bool IsShown => State is SeenGearState.OnBody or SeenGearState.OwnEntity;
 
-    /// <summary>The slot, the state and what is there, for a log line.</summary>
-    public override string ToString() => IsShown ? $"{Slot}: {Item} ({State} {Entity}, on {AttachTo} {AttachSlot})" : $"{Slot}: {State}";
+    /// <summary>Whether the piece seen there is the one called <paramref name="nameOrId"/>, on a server, a host and a joined client
+    /// alike. A cosmetic piece that covers the armour is what is seen; for the armour under it ask
+    /// <c>player.Equipment</c>.</summary>
+    /// <remarks>Any thread. The name is looked up once and again when the item list changes, then only ids are compared. A name no
+    /// item has is one warning in the log.</remarks>
+    /// <param name="nameOrId">An id, the internal name, a mod's own item as that mod names it, or the name players see; capitals
+    /// don't matter (<see cref="Items.IdsOf"/>). Several items can share the name players see: each of them counts.</param>
+    /// <returns>True when it is; false when it is another one, when nothing is seen there, and for a wing whose item Kiln can't
+    /// tell.</returns>
+    /// <example><code>
+    /// if (Visuals.Seen(player, VisualSlot.Head).Is("my-mod:frost_crown")) Vfx.PlayOn(frost, player, Slot.Head);
+    /// </code></example>
+    public bool Is(string nameOrId) => IsShown && Item.Is(nameOrId);
+
+    /// <summary>The name players see for the piece, never null or empty: in the player's language on a game client, English on a
+    /// dedicated server. "Nothing" when nothing is seen there, "Unnamed" for a wing whose item Kiln can't tell.</summary>
+    /// <remarks>Any thread; never waits.</remarks>
+    public string DisplayName => !IsShown ? DisplayNames.NoItem
+        : Item.IsNone ? DisplayNames.Unnamed
+        : Items.DisplayName(Item) is { Length: > 0 } known ? known : DisplayNames.Derived(Items.NameOf(Item), $"item_{Item.Value:x8}");
+
+    /// <summary>The piece's internal name (<see cref="Items.NameOf"/>): what <see cref="Is"/> takes and never changes with the
+    /// language. "" when nothing is seen there or Kiln knows none.</summary>
+    /// <remarks>Any thread; never waits.</remarks>
+    public string Name => IsShown ? Items.NameOf(Item) : "";
+
+    /// <summary>The slot, the piece's names and id, the state and where it is, for a log line.</summary>
+    public override string ToString() => IsShown
+        ? $"{Slot}: {DisplayName} ({(Name is { Length: > 0 } name ? name + ", " : "")}{Item}; {State} {Entity}, on {AttachTo} {AttachSlot})"
+        : $"{Slot}: {State}";
 }
 
 /// <summary>What a player is seen in changed, in one slot: a piece put on or off, a vanity piece, a look a mod set, a weapon
