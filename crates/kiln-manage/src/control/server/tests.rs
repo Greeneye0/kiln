@@ -1000,8 +1000,9 @@ async fn an_own_login_does_not_reset_the_wait_for_another() {
 /// stays. A JSON body that does not arrive in time is cut off.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn unsigned_connections_and_slow_bodies_end() {
+    const LIFETIME: Duration = Duration::from_secs(3); // the sign-in below must fit into it on a busy machine too
     let f = fixture_with("lifetime", None, |c| {
-        c.limits.unauthed_lifetime = Duration::from_millis(600);
+        c.limits.unauthed_lifetime = LIFETIME;
         c.limits.body_read = Duration::from_millis(300);
     })
     .await;
@@ -1010,7 +1011,7 @@ async fn unsigned_connections_and_slow_bodies_end() {
     let t0 = std::time::Instant::now();
     let mut probe = connect(f.srv.addr).await.unwrap();
     let mut closed = false;
-    while t0.elapsed() < Duration::from_secs(3) {
+    while t0.elapsed() < LIFETIME * 4 {
         // health every 100 ms: fine for a while, then the server closes the connection
         let req = b"GET /v1/health HTTP/1.1\r\nHost: localhost\r\n\r\n";
         if probe.tls.write_all(req).await.is_err() {
@@ -1028,7 +1029,7 @@ async fn unsigned_connections_and_slow_bodies_end() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     assert!(closed, "an unsigned connection does not live past its lifetime");
-    assert!(t0.elapsed() >= Duration::from_millis(400), "not before it: {:?}", t0.elapsed());
+    assert!(t0.elapsed() >= LIFETIME, "not before it: {:?}", t0.elapsed());
     assert_eq!(signed.op(&ok.session, "host.status", json!({})).await.status, 200, "a signed-in connection stays");
     // a body sent too slowly: 400 and the connection closes
     let mut c = connect(f.srv.addr).await.unwrap();
