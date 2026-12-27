@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.54, stable
+- Version: 0.1.55, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -624,6 +624,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `quests.knowledgeInputPush` | Quests: Knowledge Input Push | both | jobWorker | internal | taps only | `quests.client_input` | `quests/KnowledgeInputPush` | inputPush |
 | `quests.dialogLineFound` | Quests: Dialog Line Found | both | jobWorker | internal | taps only | `quests.dialogue` | `quests/DialogLineFound` | lineFound |
 | `quests.assignNpc` | Assign Survivor to Bed | both | jobWorker | internal | taps only | `survivors.staff` | `survivors/AssignNpcProgram` | staffBed |
+| `quests.npcDirectoryListGrow` | Quests: Npc Directory List Grow | client | clientMain | internal | before | `quests.npc_directory_room` | `quests/NpcDirectoryListGrow` | - |
 | `quests.npcSummonListGrow` | Quests: Npc Summon List Grow | client | clientMain | internal | before | `quests.npc_summon_room` | `quests/NpcSummonListGrow` | - |
 | `tools.brushQueryFrame` | Tools: Brush Query Frame | client | clientMain | internal | taps only | `tools.brush_families` | `tools/BrushQueryFrame` | queryFrame |
 | `visuals.dynamicRenderModel` | Draw Dynamic Model | client | clientMain | internal | taps only | `visuals.attachment_draw` | `visuals/DynamicRenderModel` | attachmentHide, creatureModel |
@@ -7392,6 +7393,16 @@ Server assignment program for the Summoning Staff. Each AssignNpc event has its 
 | Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
 |---|---|---|---|---|---|---|
 | `staffBed` | `survivors/StaffBed` | modify | yes | `survivors.staff` | programCtx:opaquePtr (r13), bed:entityId (rdi), npcId:u32 (rax) | npcId:u32 (rax) |
+
+### `quests.npcDirectoryListGrow`
+
+Changes the capacity of one of the journal's lists of NPCs (a list of NPC resource pointers with room for 64 inline: one tab of the NPC Directory, and the document browser's list); a release is capacity 0. Kiln gives a list that has to grow and has no allocator its own just before this runs (native/services/quests/directory_room.cpp), so the game grows the list itself.
+
+- Stable id: `0x003604af`
+- Symbol: `quests/NpcDirectoryListGrow` (client, clientMain, win64)
+- Stability: internal; capability: `quests.npc_directory_room`
+- Parameters: list: opaquePtr (rcx), newCapacity: u64 (rdx), canFail: u8 (r8b)
+- Returns: `u8`
 
 ### `quests.npcSummonListGrow`
 

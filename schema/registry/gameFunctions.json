@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.54",
+  "version": "0.1.55",
   "stability": "stable",
   "kind": "function",
   "doc": "Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.",
@@ -23492,6 +23492,39 @@
           "notes": "Immediately after the tool lookup. A refusal returns its usual no-match id of zero."
         }
       ]
+    },
+    {
+      "id": "quests.npcDirectoryListGrow",
+      "displayName": "Quests: Npc Directory List Grow",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "quests/NpcDirectoryListGrow",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "before"
+      ],
+      "capability": "quests.npc_directory_room",
+      "doc": "Changes the capacity of one of the journal's lists of NPCs (a list of NPC resource pointers with room for 64 inline: one tab of the NPC Directory, and the document browser's list); a release is capacity 0. Kiln gives a list that has to grow and has no allocator its own just before this runs (native/services/quests/directory_room.cpp), so the game grows the list itself.",
+      "params": [
+        {
+          "name": "list",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "newCapacity",
+          "type": "u64",
+          "reg": "rdx"
+        },
+        {
+          "name": "canFail",
+          "type": "u8",
+          "reg": "r8b"
+        }
+      ],
+      "returns": "u8",
+      "notes": "A before subscription only: Kiln reads the list's allocator word (+0x20) and capacity (+0x10) and, for a list that leaves its inline room with no allocator, writes its own allocator's address with bit 0 set (docs/re/npc-roster.md 'The journal's lists'). The function is named from the grow callback of the NPC Directory page's list (sigdb quests/NpcDirectoryListSetup, quests/NpcDirectoryListPolicy); that callback and the page's release are its only callers. 0xd9c390 on 27410447; it resolves on all client builds from 26404966 (docs/re/npc-roster.md has each build's address)."
     },
     {
       "id": "quests.npcSummonListGrow",

@@ -8952,7 +8952,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.54",
+      "version": "0.1.55",
       "since": "0.1.0",
       "history": [
         {
@@ -9119,6 +9119,9 @@
         },
         {
           "version": "0.1.54"
+        },
+        {
+          "version": "0.1.55"
         }
       ],
       "fields": {
@@ -27199,6 +27202,28 @@
           "thread": "any",
           "params": [],
           "returns": "s64",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "quests.npcDirectoryListGrow": {
+          "id": 1199,
+          "since": "0.1.55",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "quests/NpcDirectoryListGrow",
+          "modes": [
+            "before"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "list:opaquePtr@rcx",
+            "newCapacity:u64@rdx",
+            "canFail:u8@r8b"
+          ],
+          "returns": "u8",
           "returnSize": 0,
           "stackArgs": 0,
           "tapMasks": []
