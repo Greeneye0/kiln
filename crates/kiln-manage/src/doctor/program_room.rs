@@ -31,9 +31,12 @@ pub struct Full {
 /// One line, without its prefix.
 fn line(body: &str) -> Option<Full> {
     let number = |s: &str| (!s.is_empty() && s.len() < 10 && s.bytes().all(|b| b.is_ascii_digit())).then(|| s.to_string());
-    let (_, rest) = body.split_once(" of ")?;
+    let (used, rest) = body.split_once(" of ")?;
     let (places, rest) = rest.split_once(" places used, ")?;
     let (left, rest) = rest.split_once(" program(s) of mods left out. ")?;
+    if used != places || places.starts_with('0') || left.starts_with('0') {
+        return None;
+    }
     let part = |start: &str| rest.split_once(start).and_then(|(_, r)| r.split_once(". ")).map(|(p, _)| p.to_string()).unwrap_or_default();
     Some(Full { places: number(places)?, left: number(left)?, mods: part(" Most of the list is from: "), out: part(" Left out: ") })
 }
@@ -46,7 +49,7 @@ pub fn parse(text: &str) -> Option<Full> {
         let body = parsed.message.trim();
         if parsed.source == "kiln" && body.starts_with("Kiln ") && body.contains(" starting") {
             full = None;
-        } else if parsed.source == SOURCE {
+        } else if parsed.source.eq_ignore_ascii_case(SOURCE) {
             full = body.strip_prefix(PREFIX).and_then(line).or(full);
         }
     }
@@ -55,10 +58,10 @@ pub fn parse(text: &str) -> Option<Full> {
 
 pub fn findings_from(full: &Full) -> DoctorFinding {
     let mut text = format!(
-        "The game has {} places for what spells, buffs and other effects do. Your mods need more, and Kiln could not make the list longer. {} effects of mods were left out: spells and buffs that need them do nothing in that world.",
+        "The game has room for {} effect programs. Kiln couldn't expand the list to load the remaining {}. Spells and buffs that need those programs won't work in that world.",
         full.places, full.left);
     let mut args = BTreeMap::from([("places".to_string(), full.places.clone()), ("left".to_string(), full.left.clone())]);
-    for (key, words, mods) in [("mods", "Mods with the most effects", &full.mods), ("out", "Left out", &full.out)] {
+    for (key, words, mods) in [("mods", "Mods using the most slots", &full.mods), ("out", "Left out", &full.out)] {
         if !mods.is_empty() {
             text.push_str(&format!(" {words}: {mods}."));
             args.insert(key.to_string(), mods.clone());
@@ -73,7 +76,7 @@ pub fn findings_from(full: &Full) -> DoctorFinding {
         id: "program-room-full".into(),
         check: Check::ProgramRoom,
         level: Level::Warning,
-        title: "Spells or buffs of mods do nothing: the game's list was full".into(),
+        title: "Some modded spells or buffs may have no effect".into(),
         text,
         args,
         fix: Some(Fix {
@@ -133,7 +136,7 @@ mod tests {
         assert_eq!(parse(&boot(&lines[1..])).unwrap(), Full { places: "2047".into(), left: "1".into(), mods: String::new(), out: "beta 1".into() });
         let f = findings_from(&full);
         assert_eq!((f.id.as_str(), f.check, f.level), ("program-room-full", Check::ProgramRoom, Level::Warning));
-        assert!(f.text.contains("312 effects of mods were left out") && f.text.contains("alpha 900, beta 500, gamma 75."), "{}", f.text);
+        assert!(f.text.contains("2047 effect programs") && f.text.contains("remaining 312.") && f.text.contains("alpha 900, beta 500, gamma 75."), "{}", f.text);
         assert_eq!((f.args["places"].as_str(), f.args["left"].as_str(), f.args["out"].as_str()), ("2047", "312", "beta 300, gamma 12"));
         assert!(report_finding(&boot(&lines)).unwrap().text.contains("Left out: beta 1."));
     }
@@ -142,6 +145,14 @@ mod tests {
     fn no_step_tells_a_player_to_take_a_mod_out() {
         let steps = findings_from(&Full::default()).fix.unwrap().steps.join(" ").to_lowercase();
         assert!(!steps.contains("remove") && !steps.contains("turn off") && !steps.contains("uninstall") && !steps.contains("disable"), "{steps}");
+    }
+
+    #[test]
+    fn service_filename_case_and_partial_writes() {
+        let log = boot(&[LINES.lines().next().unwrap()]);
+        assert_eq!(parse(&log.replace(SOURCE, "service:Kiln-Abilities.DLL")), parse(&log));
+        assert_eq!(parse(&log.replace("2047 of", "2 of")), None);
+        assert_eq!(parse(&log.replace("312 program(s)", "0 program(s)")), None);
     }
 
     #[test]
