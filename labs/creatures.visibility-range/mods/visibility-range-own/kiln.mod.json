@@ -1,0 +1,11 @@
+{
+  "id": "visibility-range-own",
+  "name": "visibility range own (lab only)",
+  "version": "1.0.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "VisibilityRangeOwn.dll",
+  "side": "both",
+  "clients": "mod",
+  "license": "MIT",
+  "description": "Lab only: two creatures of a mod as a data file, one with a visibilityRange of 300 m and one without. The lab unloads and loads this mod while they live."
+}
