@@ -45,6 +45,7 @@
 #include "natives_core.h"
 #include "natives_json.h"
 #include "program_ref.h"
+#include "program_room.h"
 #include "services/kiln_abilities.h"
 #include "services/kiln_assets.h"
 #include "services/kiln_items.h"
@@ -1615,6 +1616,25 @@ struct PendingProgram {
 };
 std::vector<PendingProgram> g_waiting;  // valid, waiting for natives or for the registry (g_mu)
 
+// since 0.2.0-dev.33.40: the programs this world's list had no place for. Remembered for the registry and its size, so nothing
+// reads, verifies or logs them again until the world or the size changes (a mod can ask for a refresh every few steps). g_mu.
+struct LeftProgram {
+    uint8_t guid[16];
+    KilnOwner owner;
+    std::string source;
+};
+std::unordered_map<uint32_t, LeftProgram> g_left;
+std::vector<PendingProgram> g_left_bytes;  // those that waited (no error went to their mod): the next world or size tries them
+uintptr_t g_left_reg = 0;
+uint64_t g_left_cap = 0;                   // the map's slots then (0: unreadable)
+std::atomic<uint32_t> g_left_n{0};         // g_left.size(), the cheap check of every Pre
+std::unordered_set<uint32_t> g_not_back;   // re-insertions refused in this world for another reason, said once each (g_mu)
+struct {
+    bool any = false;                      // a line was written in this world
+    uint32_t left = 0, used = 0;
+    uint64_t cap = 0, step = 0;
+} g_left_said;                             // (g_mu)
+
 // The game's own programs: the ImpactRegistryResource's list (c4933fae-…), by id. Kiln never inserts one of them.
 std::unordered_set<uint32_t> g_vanilla_programs;  // (g_mu)
 std::atomic<bool> g_programs_ready{false};         // the game filled its ImpactRegistry in this world
@@ -1675,6 +1695,45 @@ void queue_waiting(PendingProgram&& w) {
         }
     g_waiting.push_back(std::move(w));
 }
+
+// since 0.2.0-dev.33.40: the list's slots and how many are used; false (and 0) when it can't be read.
+bool program_places(uintptr_t reg, uint32_t* used, uint64_t* cap) {
+    MapView m{};
+    *used = 0, *cap = 0;
+    if (!program_map(reg, &m) || !read_bytes(m.count, used, 4)) return false;
+    *cap = m.cap;
+    return true;
+}
+// Nothing is left out any more (another world, another size): what waited goes back to the queue. g_mu held.
+void left_forget() {
+    for (auto& w : g_left_bytes) queue_waiting(std::move(w));
+    g_left_bytes.clear();
+    g_left.clear();
+    g_left_n.store(0, std::memory_order_relaxed);
+}
+// What was left out counts only for the registry and the size it was seen with. g_mu held.
+void left_check(uintptr_t reg) {
+    if (g_left.empty()) return;
+    uint32_t used = 0;
+    uint64_t cap = 0;
+    const bool readable = program_places(reg, &used, &cap);
+    if (reg != g_left_reg || cap != g_left_cap || (readable && uint64_t{used} + 1 < cap)) left_forget();
+}
+void leave_out(uintptr_t reg, uint32_t id, const uint8_t* guid, KilnOwner owner, const std::string& source) {  // g_mu held
+    uint32_t used = 0;
+    if (g_left.empty()) g_left_reg = reg, program_places(reg, &used, &g_left_cap);
+    LeftProgram& l = g_left[id];
+    std::memcpy(l.guid, guid, 16);
+    l.owner = owner, l.source = source;
+    g_left_n.store(static_cast<uint32_t>(g_left.size()), std::memory_order_relaxed);
+}
+// The world's list is gone (on_world): the next one may have a place for them. g_mu held.
+void programs_world_stopped() {
+    left_forget();
+    g_not_back.clear();
+    g_left_said = {};
+}
+constexpr const char* kListFull = "the game's list of effect programs (the ImpactRegistry) is full";
 
 // Lab self-test (kiln/data/kiln.abilities/selftest; selftest_programs sets it, since 0.2.0-dev.32.37): each program routed
 // later is checked as the world's were. Kiln's routed copy must pass the verifier with each router's argument count, at
@@ -1813,6 +1872,17 @@ KilnResult add_program(const uint8_t* blob, size_t len, KilnOwner owner, const s
                        std::string& err, bool* waiting) {
     *waiting = false;
     VerifyResult r;
+    if (blob && len >= sizeof(ProgramHeader) && g_left_n.load(std::memory_order_relaxed)) {
+        std::lock_guard lock(g_mu);  // since 0.2.0-dev.33.40: no place for it in this world, known already
+        left_check(g_prog_registry.load());
+        uint32_t id = 0;
+        std::memcpy(&id, blob, 4);
+        if (const auto it = g_left.find(id); it != g_left.end() && std::memcmp(it->second.guid, blob + 4, 16) == 0) {
+            if (out_id) *out_id = id;
+            err = kListFull;
+            return KILN_ERR_INTERNAL;
+        }
+    }
     {
         std::lock_guard lock(g_mu);
         r = verify_program(blob, len, [](uint32_t h) { return argc_of(h); }, [](uint32_t h) { return typed_of(h); });
@@ -1889,7 +1959,8 @@ KilnResult add_program(const uint8_t* blob, size_t len, KilnOwner owner, const s
     bool existed = false;
     if (!program_map_insert(reg, r.id, mem, &existed) || existed) {
         if (!same) VirtualFree(mem, 0, MEM_RELEASE);
-        err = existed ? "the GUID is in the registry already" : "the ImpactRegistry map is full or unreadable";
+        if (!existed) leave_out(reg, r.id, r.guid, owner, source);
+        err = existed ? "the GUID is in the registry already" : kListFull;
         return KILN_ERR_INTERNAL;
     }
     if (known) {  // a program of an earlier world, back in this one's registry
@@ -1932,10 +2003,19 @@ void retry_waiting() {
         std::string err;
         bool waiting = false;
         const KilnResult rc = add_program(p.bytes.data(), p.bytes.size(), p.owner, p.source, &id, err, &waiting);
-        if (rc != KILN_OK) logw("kiln.abilities: program from %s refused: %s", p.source.c_str(), err.c_str());
+        bool left = false;  // since 0.2.0-dev.33.40: no place in the list: one line for all (report_left)
+        if (rc != KILN_OK) {
+            std::lock_guard lock(g_mu);
+            left = g_left.count(id) != 0;
+        }
+        if (rc != KILN_OK && !left) logw("kiln.abilities: program from %s refused: %s", p.source.c_str(), err.c_str());
         // review of INT3a: a mod's program its reference called pending (asked before the world) says what became of it
         if (p.source == kProgramRegisterSource && !(rc == KILN_OK && waiting))
             declare_program_ref(p.owner, p.bytes.data(), p.bytes.size(), program_ref_state(rc == KILN_OK, waiting, g_programs_ready.load(), err));
+        if (left) {
+            std::lock_guard lock(g_mu);
+            g_left_bytes.push_back(std::move(p));
+        }
     }
 }
 
@@ -1943,6 +2023,10 @@ void retry_waiting() {
 uint32_t refresh_programs() {  // tick thread
     const uintptr_t reg = g_prog_registry.load();
     if (!reg || !g_programs_ready.load()) return 0;
+    {
+        std::lock_guard lock(g_mu);
+        left_check(reg);
+    }
     // first what waited for this registry: a program registered again while the world loaded (maybe with new bytes)
     // goes in as it is now, before the copies below are put back
     retry_waiting();
@@ -1956,9 +2040,11 @@ uint32_t refresh_programs() {  // tick thread
                 p.inserted_in = reg;
                 continue;
             }
+            if (g_left.count(p.id)) continue;  // no place for it in this world (since 0.2.0-dev.33.40)
             if (live) {
-                logw("kiln.abilities: program 0x%08x not re-inserted: this world's ImpactRegistry holds another program with "
-                     "its GUID", p.id);
+                if (g_not_back.insert(p.id).second)
+                    logw("kiln.abilities: program 0x%08x not re-inserted: this world's ImpactRegistry holds another program with "
+                         "its GUID", p.id);
                 continue;
             }
             bool existed = false;
@@ -1966,7 +2052,7 @@ uint32_t refresh_programs() {  // tick thread
                 p.inserted_in = reg;
                 ++back;
             } else {
-                logw("kiln.abilities: program 0x%08x could not be re-inserted", p.id);
+                leave_out(reg, p.id, p.guid, p.owner, p.source);
             }
         }
         if (back) {
@@ -1987,6 +2073,7 @@ uint32_t refresh_programs() {  // tick thread
                 {
                     std::lock_guard lock(g_mu);
                     if (g_vanilla_programs.count(id)) continue;  // the game's own (kiln.assets lists those too)
+                    if (g_left.count(id)) continue;  // no place for it in this world (since 0.2.0-dev.33.40)
                 }
                 if (get_program(reg, id)) continue;  // already in the registry
                 size_t len = 0;
@@ -2001,11 +2088,68 @@ uint32_t refresh_programs() {  // tick thread
                 const KilnResult rc = add_program(bytes.data(), len, 0, src, &pid, err, &waiting);
                 if (rc == KILN_OK && !waiting) ++added;
                 else if (rc == KILN_OK) logi("kiln.abilities: program %s waits for natives", src.c_str());
-                else logw("kiln.abilities: program %s refused: %s", src.c_str(), err.c_str());
+                else {
+                    std::lock_guard lock(g_mu);
+                    if (!g_left.count(pid)) logw("kiln.abilities: program %s refused: %s", src.c_str(), err.c_str());
+                }
             }
         }
     }
     return added;
+}
+
+// since 0.2.0-dev.33.40: one line for all programs the full list has no place for: once in a world, and again when the
+// numbers change (at most one in 250 steps, about ten seconds: a mod can add its programs one by one). Tick thread, every Pre.
+constexpr uint64_t kLeftSayEvery = 250;
+std::string owner_mod(KilnOwner owner);  // the mod behind an owner, "" unknown (below, near program_register)
+void report_left() {
+    if (!g_left_n.load(std::memory_order_relaxed)) return;
+    FullList f;
+    std::vector<std::pair<std::string, bool>> unnamed;   // (GUID, in the list) of kiln.assets' programs
+    std::map<std::pair<KilnOwner, bool>, uint32_t> owned;  // (owner, in the list): the Gate names owners, asked without g_mu
+    {
+        std::lock_guard lock(g_mu);
+        const uintptr_t reg = g_prog_registry.load();
+        left_check(reg);
+        if (g_left.empty()) return;
+        uint64_t cap = 0;
+        program_places(reg, &f.used, &cap);
+        f.places = cap ? cap - 1 : 0;  // one slot stays empty: lookups stop there
+        const uint32_t left = static_cast<uint32_t>(g_left.size());
+        const uint64_t step = g_step.load();
+        if (g_left_said.any && ((g_left_said.left == left && g_left_said.used == f.used && g_left_said.cap == cap) ||
+                                step < g_left_said.step + kLeftSayEvery))
+            return;
+        g_left_said = {true, left, f.used, cap, step};
+        const auto count = [&](const uint8_t* guid, KilnOwner owner, const std::string& source, bool in) {
+            if (owner) {
+                ++owned[{owner, in}];
+            } else if (source.starts_with("kiln.assets ")) {
+                unnamed.emplace_back(program_guid_text(guid), in);
+            } else {
+                ++(in ? f.in : f.out)["Kiln"];
+            }
+        };
+        for (const auto& p : g_programs)
+            if (!g_left.count(p.id)) count(p.guid, p.owner, p.source, true);
+        for (const auto& [id, l] : g_left) count(l.guid, l.owner, l.source, false);
+    }
+    for (const auto& [who, n] : owned) {
+        const std::string mod = owner_mod(who.first);
+        (who.second ? f.in : f.out)[mod.empty() ? "a mod" : mod] += n;
+    }
+    std::unordered_map<std::string, std::string> mods;
+    if (size_t n = 0; !unnamed.empty() && g_assets && g_assets->header.size >= offsetof(KilnAssetsApi, registry_json) + sizeof(void*) &&
+                      g_assets->registry_json) {
+        g_assets->registry_json(nullptr, 0, &n);
+        std::string json(n + 4096, 0);
+        if (g_assets->registry_json(json.data(), json.size(), &n) == KILN_OK) mods = program_mods(std::string_view(json).substr(0, n));
+    }
+    for (const auto& [guid, in] : unnamed) {
+        const auto it = mods.find(guid);
+        ++(in ? f.in : f.out)[it == mods.end() ? "a mod" : it->second];
+    }
+    logw("kiln.abilities: %s", full_line(f).c_str());
 }
 
 // ------------------------------------------------------------------------------------------- Pre ---------------
@@ -2301,6 +2445,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     if (g_setup_world) {
         check_layout();
         check_programs_ready();
+        report_left();
     }
     buff_item_caps();
     holds_pre(world);
@@ -2450,6 +2595,7 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
         g_setup_registry = 0;
         g_programs_ready.store(false);
         for (auto& s : g_slots) s.registered_in = 0;
+        programs_world_stopped();
         for (auto& p : g_programs) p.inserted_in = 0;  // #108: the next world's registry gets them again (refresh_programs)
     }
 }
@@ -2672,6 +2818,15 @@ void put_error(char* buf, size_t cap, const std::string& s) {
 // INT3 (G12's seam): a program a mod registered is an asset registry reference of its own, <mod>:impactProgram/code/<guid>
 // (kiln_assets.h ref_declare; the owner's revoke takes it off). An older kiln.assets, an owner the Gate binds to no mod: nothing.
 const KilnGateInternalApi* g_gate_internal = nullptr;
+std::string owner_mod(KilnOwner owner) {
+    KilnGateOwnerInfo oi{};
+    oi.size = sizeof oi;
+    if (!owner || !g_gate_internal || !g_gate_internal->owner_info) return {};
+    const KilnResult rc = g_gate_internal->owner_info(owner, &oi);
+    if (rc != KILN_OK && rc != KILN_ERR_REVOKED) return {};
+    oi.mod[sizeof oi.mod - 1] = 0;
+    return oi.mod;
+}
 void declare_program_ref(KilnOwner owner, const void* blob, size_t len, const std::string& state) {
     if (!g_assets || g_assets->header.size < offsetof(KilnAssetsApi, ref_remove) + sizeof(void*) || !g_assets->ref_declare) return;
     if (!g_gate_internal || !g_gate_internal->owner_info || len < sizeof(ProgramHeader)) return;
