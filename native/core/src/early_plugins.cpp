@@ -298,16 +298,17 @@ void run() {
             reg::owner_revoke(e.owner);
             continue;
         }
-        char id[257]{}, version[129]{};
-        if (e.info.id.len > 256 || e.info.version.len > 128 ||
-            (e.info.id.len && !guard::copy(id, reinterpret_cast<uintptr_t>(e.info.id.ptr), e.info.id.len)) ||
-            (e.info.version.len && !guard::copy(version, reinterpret_cast<uintptr_t>(e.info.version.ptr), e.info.version.len))) {
-            KLOG_E("early plugin %s: invalid identity; revoked", e.name.c_str());
+        // As load_plugins: a long id or version is shortened for the log, one that cannot be read is refused.
+        std::string id, version;
+        bool shortened = false;
+        if (!plugin_identity(e.info, &id, &version, &shortened)) {
+            KLOG_E("early plugin %s: invalid identity (id or version unreadable); revoked", e.name.c_str());
             reg::owner_revoke(e.owner);
             continue;
         }
+        if (shortened) KLOG_W("early plugin %s: the id or version was shortened for the log", e.name.c_str());
         e.ok = true;
-        KLOG_I("early plugin %s: %s %s", e.name.c_str(), id, version);
+        KLOG_I("early plugin %s: %s %s", e.name.c_str(), id.c_str(), version.c_str());
     }
     for (auto& e : early) {
         if (!e.ok || e.info.size < offsetof(KilnPluginInfo, on_ready) + sizeof(void*) || !e.info.on_ready) continue;
