@@ -10,6 +10,7 @@
 #include <cassert>
 #include <cstdarg>
 #include <cstdio>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -188,6 +189,20 @@ void test_prefer_expiry() {
           "test_prefer_expiry: expiry releases the owner's claim (never a target none)");
     rules_pre_work();
     check(calls.size() == 1, "test_prefer_expiry: nothing after it ended");
+    // a hold of NaN seconds is no hold, an endless one lasts until it is let go: neither is a float cast out of range
+    reset();
+    g_test_tick_ms = 1000;
+    target_prefer_api(501, 2, 3, std::numeric_limits<float>::quiet_NaN());
+    target_prefer_api(502, 4, 5, std::numeric_limits<float>::infinity());
+    target_prefer_api(503, 6, 7, 3e38f);
+    check(g_prefer.at(2).until_ms == 1000 && g_prefer.at(4).until_ms > 1000 + 25ull * 365 * 24 * 3600 * 1000 &&
+              g_prefer.at(4).until_ms < UINT64_MAX / 2 && g_prefer.at(6).until_ms == g_prefer.at(4).until_ms,
+          "test_prefer_expiry: NaN holds no time, an endless or huge hold years, never wrapped");
+    g_test_tick_ms = 1001;
+    calls.clear();
+    rules_pre_work();
+    check(count('r') == 1 && !g_prefer.count(2) && g_prefer.count(4) && g_prefer.count(6),
+          "test_prefer_expiry: the NaN one ends at the next pass, the endless ones stay");
     // a dead target or creature ends it the same way, under its owner
     reset();
     target_prefer_api(501, 2, 3, 60.f);
