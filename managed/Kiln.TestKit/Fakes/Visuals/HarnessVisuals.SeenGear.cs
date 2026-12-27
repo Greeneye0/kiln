@@ -12,7 +12,7 @@ public sealed partial class HarnessVisuals
     /// <see cref="OpenWing"/>.</param>
     /// <param name="item">The piece; it needn't be in the player's inventory.</param>
     /// <returns>The entity that is drawn: the player's for armour.</returns>
-    /// <exception cref="ArgumentException">Another slot, no item, or a player who isn't in game yet.</exception>
+    /// <exception cref="ArgumentException">Another slot, or no item.</exception>
     public EntityId Wear(EntityId player, VisualSlot slot, ItemId item)
     {
         if ((int)slot is < 0 or >= SeenFacts.Places) throw new ArgumentException($"{slot} is not a slot to wear a piece in", nameof(slot));
@@ -35,7 +35,7 @@ public sealed partial class HarnessVisuals
     /// <param name="player">The player.</param>
     /// <param name="glider">The glider item.</param>
     /// <returns>The wing's entity, where the player stands.</returns>
-    /// <exception cref="ArgumentException">No item, or a player who isn't in game yet.</exception>
+    /// <exception cref="ArgumentException">No item.</exception>
     public EntityId OpenWing(EntityId player, ItemId glider) => Put(player, VisualSlot.Glider, glider, true);
 
     /// <summary>The wing is gone, with its entity. Since 1.0.</summary>
@@ -55,12 +55,9 @@ public sealed partial class HarnessVisuals
 
     private EntityId Put(EntityId player, VisualSlot slot, ItemId item, bool own)
     {
-        var here = _harness.Players.All.Where(p => p.Entity == player).ToArray();
-        if (player.IsNone || (here.Length > 0 && !here.Any(static p => p.InGame)))
-            throw new ArgumentException("the player isn't in game: a fake player is from the step after Join on", nameof(player));
         if (item.IsNone) throw new ArgumentException("no item: use TakeOff or CloseWing", nameof(item));
         TakeOff(player, slot);
-        var at = here.FirstOrDefault(static p => p.InGame)?.Position;
+        var at = _harness.Players.All.FirstOrDefault(p => p.Entity == player)?.Position;
         var entity = !own ? default : at is { } place ? _harness.Entities.Create(place) : _harness.Entities.Create();
         lock (State.Gate) State.Worn[(player, slot)] = (item, entity);
         return own ? entity : player;
