@@ -454,6 +454,7 @@ public sealed class QuestsLateCallTests : ContractTest
             Assert.True(QuestObjectives.FirstEnd(id, destroy: false));
             Assert.False(QuestObjectives.FirstEnd(id, destroy: false));   // the same death reported twice
             Assert.False(QuestObjectives.FirstEnd(id, destroy: true));    // and its body going: counted already
+            Assert.False(QuestObjectives.FirstEnd(id, destroy: false));   // a late duplicate of the same death
             serial = 8;                                                   // another creature got the id
             Assert.True(QuestObjectives.FirstEnd(id, destroy: false));
         }

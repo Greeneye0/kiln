@@ -26,7 +26,9 @@ internal static class QuestObjectives
         if (Counted.TryGetValue(entity.Value, out var was) && was.Until > now &&
             (was.Serial == 0 || serial == 0 || was.Serial == serial))
         {
-            if (destroy) Counted.Remove(entity.Value);  // the counted death's body goes: nothing more of it comes
+            // Removing the body can be followed by a late death report. Keep the same grace
+            // period in either order, without extending it for duplicate notifications.
+            if (destroy && was.Until == long.MaxValue) Counted[entity.Value] = (was.Serial, now + LateDeathMs);
             return false;
         }
         if (Counted.Count > 4096) Counted.Clear();
