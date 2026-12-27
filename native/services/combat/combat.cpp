@@ -49,6 +49,7 @@
 #include "hit_shape_damage.h"
 #include "reflected_hit.h"
 #include "inline_hit.h"
+#include "heal_math.h"
 #include "fall_taps.h"
 #include "../owner_retire.h"
 #include "inline_hit_layout.h"
@@ -2084,7 +2085,7 @@ void on_pre_impl(const KilnTickInfo* tick) {
         auto* comp = static_cast<uint8_t*>(component(w, kHealthHash, attr[i].entity));
         int32_t cur = 0, max = 0;
         if (!comp || !read_health(w, registry(), attr[i].entity, &cur, &max)) continue;
-        const int32_t target = std::clamp(cur + (want - given), cur >= 1 ? 1 : 0, std::max(max, 0));
+        const int32_t target = corrected_health(cur, max, want, given);
         if (target != cur && add_health_noted(attr[i].entity, comp, target - cur)) c_attr_corrected.fetch_add(1, std::memory_order_relaxed);
     }
 
