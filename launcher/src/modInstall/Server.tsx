@@ -169,10 +169,10 @@ export function ServerRowUpdate({ mi, mod, players, disabled, fallback }: {
   const key = keyOf({ kind: mod.kind, id: mod.id });
   const pending = mi.data.server?.pending.find((e) => e.mods.some((m) => keyOf(m) === key));
   if (pending) {
-    const goes = pending.mods.some((m) => keyOf(m) === key && m.removed);
+    const goes = pending.mods.find((m) => keyOf(m) === key && m.removed);
     return (
       <span className="k-mi-note k-mi-server-row" data-testid="row-pending" onClick={(e) => e.stopPropagation()}>
-        <span>{pending.part ? t("modInstall.server.partWaiting") : goes ? t("modInstall.undo.leaves", { names: mod.id }) : t("modInstall.server.live")}</span>
+        <span>{pending.part ? t("modInstall.server.partWaiting") : goes ? t("modInstall.undo.leaves", { names: goes.name }) : t("modInstall.server.live")}</span>
         <button type="button" className="k-link" disabled={taking} onClick={() => { setTaking(true); void takeBack(qc, mi.at, pending.id).finally(() => setTaking(false)); }}>{t("modInstall.server.takeBack")}</button>
       </span>
     );
