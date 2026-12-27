@@ -328,6 +328,9 @@ await fight;
 band.Stop(TimeSpan.FromSeconds(1)); // yours fades out while the game's music fades back in
 ```
 
+A server mod can ask one player's game to hold its music: `Audio.HoldGameMusicFor(player, ...)`, on a server tick
+([details](../services/audio.md)).
+
 Preload earlier if you know a fight is coming. Hold one preload per cue for `State == SoundLoadState.Loaded`.
 The group can wait for the rest. If one voice is refused, the group cancels the other two.
 The [audio service](../services/audio.md#start-layers-together) explains wait times and how to read the failing layer.
