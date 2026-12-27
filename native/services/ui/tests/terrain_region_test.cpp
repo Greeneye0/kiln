@@ -19,7 +19,9 @@ void operator delete(void* p, std::size_t) noexcept { std::free(p); }
 
 namespace {
 using namespace kui::region;
-unsigned links{}, lookups{}, marks{}, copies{};
+unsigned links{}, lookups{}, marks{};
+std::atomic<unsigned> copies{};
+uint64_t tick = 100;
 void no_consumer() {
     const auto before = allocations.load();
     KilnTerrainSnapshot state{};
@@ -120,6 +122,7 @@ void install(KilnApi& api, KilnGateFunctionsApi& functions) {
     api.session = [](KilnSessionInfo* info) -> KilnResult {
         ++lookups;
         info->side = server ? KILN_SIDE_SERVER : KILN_SIDE_CLIENT;
+        info->lifecycle = 1;
         info->sessions[KILN_WORLD_CLIENT] = session;
         info->worlds[KILN_WORLD_CLIENT] = 1;
         return KILN_OK;
@@ -198,10 +201,15 @@ void run() {
         r.first[0] = 90; sample(&batch, &source);
         assert(poll(11, a).state.omitted == 5 && !poll(11, a).state.bytes);
         r.first[0] = -2;
-        assert(sample(&batch, &source) == 17);
+        Region mip[4]{r, r, r, r};
+        for (int i = 0; i < 3; ++i) mip[i].level = i + 3;
+        Batch all{mip, 4};
+        assert(sample(&all, &source) == 17);
         samples[0] = 0xdead;
+        tick += 55;
         auto saved = poll(11, a);
         assert(saved.state.chunks == 1 && saved.state.bytes == 48 && saved.value() == 0x8221);
+        assert(saved.chunk().age_ms == 55);
         assert(saved.chunk().first[0] == -2 && saved.chunk().extent[2] == 2 && allocations.load() == idle);
         auto dest = saved;
         assert(read(11, a, &dest.state, dest.data.data(), 47) == KILN_ERR_BUFFER_TOO_SMALL && dest.data == saved.data);
@@ -217,6 +225,8 @@ void run() {
         old.join();
         assert(marks == prior + 6 && !poll(11, a).state.chunks && poll(22, b).value() == 0xdead);
         assert(initial.state.revision != poll(11, a).state.revision);
+        std::thread stale([&] { blocked = true; assert(sample(&batch, &source) == 17); });
+        pause_job.arrive_and_wait();
         mesher.primary = &other; mesher.secondary = &source;
         invoke(&mesher);
         assert(!poll(22, b).state.chunks && marks == prior + 10);
@@ -224,6 +234,35 @@ void run() {
         assert(!poll(22, b).state.chunks);
         mesher.primary = &source; mesher.secondary = &other;
         invoke(&mesher);
+        pause_job.arrive_and_wait();
+        stale.join();
+        assert(!poll(11, a).state.chunks && !poll(22, b).state.chunks);
+        // Two workers continually replace the same record while the mod copies it.
+        std::barrier frame(3);
+        auto produce = [&](uint16_t colour) {
+            uint16_t pixels[8];
+            Region grid = r;
+            grid.samples = pixels;
+            Batch one{&grid, 1};
+            for (int i = 0; i < 100; ++i) {
+                std::fill_n(pixels, 8, colour);
+                frame.arrive_and_wait();
+                assert(sample(&one, &source) == 17);
+                std::memset(pixels, 0, sizeof pixels);
+            }
+        };
+        std::thread left(produce, 0x1234), right(produce, 0x5678);
+        for (int i = 0; i < 100; ++i) {
+            frame.arrive_and_wait();
+            auto p = poll(11, a);
+            if (!i && !p.state.bytes) continue;
+            assert(p.state.chunks == 1 && (p.value() == 0x1234 || p.value() == 0x5678));
+            for (size_t j = 1; j < 8; ++j)
+                assert(!std::memcmp(p.data.data() + sizeof(KilnTerrainChunk),
+                                    p.data.data() + sizeof(KilnTerrainChunk) + j * 2, 2));
+        }
+        left.join();
+        right.join();
         retire(22);
         assert(links == 3 && read(22, b, &dest.state, nullptr, 0) == KILN_ERR_NOT_FOUND);
         std::thread ending([&] { blocked = true; assert(sample(&batch, &source) == 17); });
@@ -233,9 +272,10 @@ void run() {
         pause_job.arrive_and_wait();
         ending.join();
         assert(read(11, a, &dest.state, nullptr, 0) == KILN_ERR_NOT_FOUND);
-        const auto end = allocations.load(), checked = lookups, did = marks;
+        const auto end = allocations.load(), checked = lookups, did = marks, copied = copies.load();
         invoke(&mesher);
-        assert(sample(nullptr, &source) == 17 && !links && marks == did && checked == lookups && end == allocations.load());
+        assert(sample(reinterpret_cast<Batch*>(1), &source) == 17 && !links && marks == did &&
+               checked == lookups && end == allocations.load() && copies.load() == copied);
     }
     auto prior = marks;
     for (int mode = 0; mode != 3; ++mode) {
@@ -257,6 +297,8 @@ void run() {
     KilnWorldEvent event{sizeof event, KILN_WORLD_STOPPING, KILN_WORLD_CLIENT, session, 1};
     stopping(&event, nullptr);
     assert(!links && read(11, a, nullptr, nullptr, 0) == KILN_ERR_NOT_FOUND);
+    // session() still reports the old world during the remaining stop callbacks.
+    assert(request(11, 0, &box, &tmp) == KILN_ERR_UNAVAILABLE && !links);
     ++session;
     assert(request(11, 0, &box, &b) == KILN_OK && b != a);
     stopping(&event, nullptr);
@@ -271,7 +313,8 @@ void run() {
 namespace kui {
 const KilnApi* g_api{};
 KilnOwner g_owner = 77;
-uint64_t now_ms() { return 100; }
+// Each stored grid and every private copy gets exactly one clock sample.
+uint64_t now_ms() { ++copies; return tick; }
 void logf(int, const char*, ...) { ++warnings; }
 }
 int main() { run(); }
