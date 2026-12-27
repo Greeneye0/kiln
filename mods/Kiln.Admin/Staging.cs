@@ -151,8 +151,7 @@ internal static class Staging
         }
     }
 
-    /// <summary>The gate for an op on the tick thread (cancel, rollback): taken at once or refused, never waited for, so
-    /// a staging copy in progress on a pool thread can't stall the server's step.</summary>
+    /// <summary>Cancel and rollback run on workers. Report a busy stage immediately instead of waiting for a copy.</summary>
     private readonly struct Turn : IDisposable
     {
         private Turn(bool taken) => Taken = taken;
