@@ -475,8 +475,13 @@ fn sync_impl_with(dirs: &DataDirs, instance: &ServerInstance, mods: &[LibraryRef
     }
     for r in mods {
         if !folder_ok(&r.id) { return Err(Error::invalid(format!("mod id {:?} cannot be a folder name", r.id))); }
-        crate::library::path_of(dirs, r)?;
+        let src = crate::library::path_of(dirs, r)?;
         if r.kind == ModKind::Emf {
+            // Direct and exact sync do not necessarily go through the add dialog. Check before removals.
+            crate::engine_mods::refuse_symlink_path(&dirs.root, &src.join("mod.json"))?;
+            if crate::engine_mods::manifest_side(&src).0 == Some(crate::manifest::Side::Client) {
+                return Err(Error::new(ErrorCode::Refused, format!("{} is made for the game client only.", r.id)));
+            }
             let off = crate::engine_mods::server_disabled_root(r.kind, &server).join(&r.id);
             let target = if off.exists() { off } else { root(&server, r.kind)?.join(&r.id) };
             if let Some(other) = emf_collision(&server, &r.id, &target)? {

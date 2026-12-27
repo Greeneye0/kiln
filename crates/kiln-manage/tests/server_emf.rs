@@ -675,3 +675,20 @@ fn review_other_folder_with_same_id_blocks_add_sync_switch_and_undo() {
     assert!(server.join("kiln/disabled/emf/one/main.lua").exists());
     assert!(owner.join("main.lua").is_file());
 }
+
+#[test]
+fn review_direct_sync_rechecks_side_before_removals_and_tolerates_unknown_side() {
+    let t = tmp("side-direct");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let server = t.0.join("server");
+    let inst = instance(&server);
+    let mut refs = Vec::new();
+    for (id, side) in [("strange", r#""side":"clent""#), ("other", r#""side":3"#), ("plain", "")] {
+        refs.push(import_one(&dirs, &emf_lua_mod(&t.0, id, id, "1.0.0", side), ModKind::Emf, id));
+    }
+    control::sync(&dirs, &inst, &refs, &mut NoProgress).unwrap();
+    let client = import_one(&dirs, &emf_lua_mod(&t.0, "hud", "hud", "1.0.0", r#""side":"CLIENT""#), ModKind::Emf, "hud");
+    assert_eq!(control::sync(&dirs, &inst, &[client], &mut NoProgress).unwrap_err().code, ErrorCode::Refused);
+    assert!(!server.join("emf/mods/hud").exists());
+    for r in refs { assert!(server.join("emf/mods").join(r.id).is_dir()); }
+}
