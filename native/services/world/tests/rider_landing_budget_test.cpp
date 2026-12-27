@@ -680,6 +680,8 @@ void ground_ready() {}
 void ground_world_closed() {}
 KilnResult KILN_CALL t_playable_bounds(KilnQueryPlayableBounds*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL t_shroud_sample(KilnOwner, const KilnQueryShroudRequest*, KilnQueryShroudResult*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL t_shroud_patches(uint32_t, uint32_t, const uint32_t*, const uint8_t*, uint32_t, uint8_t*) { return KILN_ERR_UNAVAILABLE; }
+void shroud_closed(uint32_t, uint32_t) {}
 
 void doors_ready() {}
 void doors_closed() {}
