@@ -617,6 +617,19 @@ class OutFolder(unittest.TestCase):
         texts = {d: (tools / d / "cookpaths.py").read_text() for d in ("modelcook/cook", "animcook/anicook", "soundcook/sndcook", "impact/impact")}
         self.assertEqual(len(set(texts.values())), 1, "cookpaths.py differs between the cook tools: " + ", ".join(texts))
 
+    def test_file_hash_covers_the_last_partial_block(self):
+        import hashlib
+        from cook import cookpaths as CP
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "stream.bin"
+            for data in (b"", b"abc", bytes(1024 * 1024) + b"last"):
+                path.write_bytes(data)
+                expected = hashlib.sha256(data).hexdigest()
+                with mock.patch.object(Path, "read_bytes", side_effect=AssertionError("whole file read")):
+                    self.assertTrue(CP.matches(path, expected))
+                path.write_bytes(data[:-1] + b"x")
+                self.assertFalse(CP.matches(path, expected))
+
     def test_spelling_and_links(self):
         from cook import cookpaths as CP
         with tempfile.TemporaryDirectory() as d:

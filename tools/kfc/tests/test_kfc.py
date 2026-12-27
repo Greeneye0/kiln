@@ -181,6 +181,18 @@ class ArchiveTests(unittest.TestCase):
     def test_resources_across_chunks(self):
         for g, th, part, data in self.res:
             self.assertEqual(self.k.read(ResourceKey(g, th, part)), data)
+        self.assertNotIn("contents", vars(self.k))
+        self.assertEqual(self.k.read_content(self.hashes[0]), self.contents[0])
+        self.assertIs(self.k.contents, self.k.contents)
+
+    def test_content_tables_are_checked_before_first_use(self):
+        for table in (0x48, 0x50):
+            with self.subTest(table=table):
+                data = bytearray(self.k.b)
+                struct.pack_into("<I", data, table, len(data) - table - 1)
+                self.k.path.write_bytes(data)
+                with self.assertRaises(struct.error):
+                    Kfc(self.k.path)
 
     def test_bundles_and_guid_index(self):
         rm = self.k.resources_of_type(0x177394C7)

@@ -3,8 +3,12 @@
 tools/modelcook's loader (.gltf with data URIs or a .bin, .glb). Everything here is glTF space: right-handed, y up, metres.
 `to_game` converts a local transform to the game's left-handed space, the inverse of what tools/kfc exports."""
 import bisect
+import json
 import math
+import os
+import struct
 from collections.abc import Mapping
+from functools import cached_property
 from pathlib import Path
 
 from cook.gltf import GltfError, _accessor, _load  # tools/modelcook
@@ -168,10 +172,42 @@ class _Animation(Mapping):
         return len(self.nodes)
 
 
+def _which(f):
+    """What tells an open file from another one, and from itself after a change (a restored time still has a new change time on Linux and macOS)."""
+    st = os.fstat(f.fileno())
+    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns if os.name == "posix" else 0
+
+
+def _glb_json(path):
+    """(the JSON of a .glb whose buffer is its own binary chunk, (which file, where that chunk starts, its size)) without reading the chunk.
+    (None, None) for every other file: `_load` reads it whole, or says what is wrong with it."""
+    with open(path, "rb") as f:
+        which = _which(f)
+        head = f.read(20)
+        if len(head) < 20 or head[:4] != b"glTF":
+            return None, None
+        length, count, kind = struct.unpack_from("<III", head, 8)
+        end = 20 + count
+        if kind != 0x4E4F534A or length > which[2] or end > length:
+            return None, None
+        raw = f.read(count)
+        size = 0
+        if end < length:
+            size = length - end - 8
+            if size < 0 or f.read(8) != struct.pack("<II", size, 0x004E4942):
+                return None, None
+    doc = json.loads(raw.decode())
+    if doc is None or any(b.get("uri") is not None for b in doc.get("buffers", [])):
+        return None, None
+    return doc, (which, end + 8, size)
+
+
 class Doc:
     def __init__(self, path):
         self.path = Path(path)
-        self.doc, self.buffers = _load(path)
+        self.doc, self.numbers = _glb_json(path)
+        if self.doc is None:
+            self.doc, self.buffers = _load(path)
         self.nodes = self.doc.get("nodes", [])
         self.names = [n.get("name") or f"node{i}" for i, n in enumerate(self.nodes)]
         self.parent = [None] * len(self.nodes)
@@ -181,6 +217,24 @@ class Doc:
         self.by_name = {}
         for i, nm in enumerate(self.names):
             self.by_name.setdefault(nm, i)
+
+    @cached_property
+    def buffers(self):
+        """The file's numbers. The compiled clip helper reads its own, and a skeleton needs none beside its nodes and names. A file changed since its
+        nodes were read is refused: its numbers don't belong to those names."""
+        which, start, size = self.numbers
+        try:
+            with open(self.path, "rb") as f:
+                same = _which(f) == which
+                if same:
+                    f.seek(start)
+                    data = f.read(size)
+                    same = len(data) == size and _which(f) == which
+        except FileNotFoundError:
+            same = False
+        if not same:
+            raise GltfError(f"{self.path.name} changed while it was cooked: cook again")
+        return [data] * len(self.doc.get("buffers", []))
 
     def rest(self, i):
         n = self.nodes[i]

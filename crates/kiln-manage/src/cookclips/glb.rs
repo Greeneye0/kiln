@@ -12,8 +12,6 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use super::num::{Quat, qnorm, slerp};
-
 const MAX_JSON_CHUNK: usize = 128 * 1024 * 1024;
 const MAX_EMPTY_ACCESSOR_VALS: usize = 1_000_000;
 
@@ -35,47 +33,27 @@ fn opt_bool(obj: &Value, key: &str) -> Option<bool> {
     }
 }
 
+fn all_finite(xs: &[f64]) -> bool {
+    xs.chunks(64).all(|c| c.iter().fold(true, |ok, x| ok & x.is_finite()))
+}
+
 pub struct Glb {
     pub doc: Value,
     pub bin: Vec<u8>,
 }
 
+/// One animated property of a node: a value (3 numbers, a rotation 4) per key time.
 pub struct Track {
-    pub times: Vec<f64>,
+    /// Which of [`Channels::times`]: most tracks of an animation share theirs.
+    pub times: usize,
     pub values: Vec<f64>,
-    pub rot: bool,
 }
 
-impl Track {
-    #[inline(always)]
-    fn at(&self, i: usize) -> Quat {
-        if self.rot {
-            [self.values[4 * i], self.values[4 * i + 1], self.values[4 * i + 2], self.values[4 * i + 3]]
-        } else {
-            [self.values[3 * i], self.values[3 * i + 1], self.values[3 * i + 2], 0.0]
-        }
-    }
-
-    pub fn eval(&self, t: f64) -> Quat {
-        let ts = &self.times;
-        let v = if t <= ts[0] {
-            self.at(0)
-        } else if t >= ts[ts.len() - 1] {
-            self.at(ts.len() - 1)
-        } else {
-            let k = ts.partition_point(|x| *x <= t).saturating_sub(1);
-            let k1 = (k + 1).min(ts.len() - 1);
-            let d = ts[k1] - ts[k];
-            let u = if d > 0.0 { (t - ts[k]) / d } else { 0.0 };
-            let (a, b) = (self.at(k), self.at(k1));
-            if self.rot {
-                slerp(&a, &b, u)
-            } else {
-                [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u, 0.0]
-            }
-        };
-        if self.rot { qnorm(&v) } else { v }
-    }
+/// The skeletal channels of one animation.
+pub struct Channels {
+    pub times: Vec<Vec<f64>>,
+    /// Per node its translation, rotation and scale.
+    pub nodes: HashMap<usize, [Option<Track>; 3]>,
 }
 
 impl Glb {
@@ -234,6 +212,10 @@ impl Glb {
                 return None;
             }
         }
+        if comp_type == 5126 && stride == packed && count > 0 {
+            let bytes = &self.bin[base..base + total_vals * 4];
+            return Some(bytes.as_chunks().0.iter().map(|b| f32::from_le_bytes(*b) as f64).collect());
+        }
         let mut out = Vec::with_capacity(total_vals);
         for e in 0..count {
             let eo = base + e * stride;
@@ -261,8 +243,8 @@ impl Glb {
     /// Decode one animation's skeletal channels (`translation`, `rotation`, `scale`).
     /// Matches `gltfdoc.Doc.animations()`: unnamed animations are `animation<i>`, later duplicates win.
     /// Returns `None` if the animation does not exist, has no skeletal channels, uses non-`LINEAR`
-    /// interpolation (`CUBICSPLINE`, `STEP`, ...), or has unsupported/invalid accessors.
-    pub fn animation_channels(&self, anim_name: &str) -> Option<HashMap<usize, [Option<Track>; 3]>> {
+    /// interpolation (`CUBICSPLINE`, `STEP`, ...), moves the same part of a joint twice, or has unsupported/invalid accessors.
+    pub fn animation_channels(&self, anim_name: &str) -> Option<Channels> {
         let anims = self.doc.get("animations")?.as_array()?;
         let mut found: Option<&Value> = None;
         for (ai, a) in anims.iter().enumerate() {
@@ -279,7 +261,8 @@ impl Glb {
         let a = found?;
         let channels = a.get("channels")?.as_array()?;
         let samplers = a.get("samplers")?.as_array()?;
-        let mut out: HashMap<usize, [Option<Track>; 3]> = HashMap::new();
+        let mut out = Channels { times: Vec::new(), nodes: HashMap::new() };
+        let mut read: HashMap<usize, usize> = HashMap::new();
         for ch in channels {
             let Some(target) = ch.get("target") else { continue };
             let node_val = match target.get("node") {
@@ -287,13 +270,17 @@ impl Glb {
                 Some(v) => v,
             };
             let Some(path) = target.get("path").and_then(Value::as_str) else { continue };
-            let (which, comps, rot) = match path {
-                "translation" => (0, 3, false),
-                "rotation" => (1, 4, true),
-                "scale" => (2, 3, false),
+            let (which, comps) = match path {
+                "translation" => (0, 3),
+                "rotation" => (1, 4),
+                "scale" => (2, 3),
                 _ => continue,
             };
             let node = req_usize(node_val)?;
+            // glTF forbids a second channel for the same part of a joint. Python takes the last one.
+            if out.nodes.get(&node).is_some_and(|parts| parts[which].is_some()) {
+                return None;
+            }
             let s_idx = req_usize(ch.get("sampler")?)?;
             let s = samplers.get(s_idx)?;
             let interp = match s.get("interpolation") {
@@ -305,20 +292,25 @@ impl Glb {
             }
             let in_acc = req_usize(s.get("input")?)?;
             let out_acc = req_usize(s.get("output")?)?;
-            let times = self.accessor(in_acc, 1)?;
+            let times = match read.get(&in_acc) {
+                Some(&i) => i,
+                None => {
+                    let times = self.accessor(in_acc, 1)?;
+                    if times.is_empty() || !all_finite(&times) || !times.windows(2).all(|w| w[0] <= w[1]) {
+                        return None;
+                    }
+                    out.times.push(times);
+                    read.insert(in_acc, out.times.len() - 1);
+                    out.times.len() - 1
+                }
+            };
             let values = self.accessor(out_acc, comps)?;
-            if times.is_empty() || values.len() != times.len() * comps {
+            if values.len() != out.times[times].len() * comps || !all_finite(&values) {
                 return None;
             }
-            if !times.iter().all(|x| x.is_finite()) || !values.iter().all(|x| x.is_finite()) {
-                return None;
-            }
-            if !times.windows(2).all(|w| w[0] <= w[1]) {
-                return None;
-            }
-            out.entry(node).or_default()[which] = Some(Track { times, values, rot });
+            out.nodes.entry(node).or_default()[which] = Some(Track { times, values });
         }
-        if out.is_empty() {
+        if out.nodes.is_empty() {
             return None;
         }
         Some(out)

@@ -232,7 +232,7 @@ def needs_cook(path):
         return True
     for src, h in had.items():
         f = p.parent / src
-        if not f.exists() or sha256(f.read_bytes()) != h:
+        if not f.exists() or CP.file_sha256(f) != h:
             return True
     return any(not CP.matches(p.parent / o["file"], o["sha256"]) for o in r.get("outputs", []))
 
@@ -751,7 +751,7 @@ class Run:
         ok = all(r.get("ok") for r in self.reports) and not missing and not mismatched
         digest = CP.output_hasher()
         rep = {"recipe": CP.named(self.p), "recipe_sha256": sha256(self.p.read_bytes()), "ok": ok, "mod": self.mod, "game": game_info, "types": types_info,
-               "sources": {s: sha256((self.dir / s).read_bytes()) for s in sources_of(self.doc, self.dir)},
+               "sources": {s: CP.file_sha256(self.dir / s) for s in sources_of(self.doc, self.dir)},
                "outputs": [{"file": rel, "size": len(d), "sha256": digest(d)} for rel, d in self.files.items()],
                "manifest": {"missing": missing, "mismatched": mismatched}, "steps": self.reports}
         if v := CP.kiln_version():

@@ -57,10 +57,19 @@ def fs_path(path):
     return Path("\\\\?\\" + absolute)
 
 
+def file_sha256(path):
+    """Hash a source or output without keeping a whole model or clip in memory."""
+    digest = hashlib.sha256()
+    with path.open("rb") as f:
+        while chunk := f.read(256 * 1024):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def matches(path, digest):
     """Does a previous cook output still match the report?"""
     f = fs_path(path)
-    return f.is_file() and hashlib.sha256(f.read_bytes()).hexdigest() == digest
+    return f.is_file() and file_sha256(f) == digest
 
 
 def mod_root(recipe_path):

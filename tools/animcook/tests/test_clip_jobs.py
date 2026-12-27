@@ -10,9 +10,11 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -104,6 +106,94 @@ class OneAnimation(Base):
         self.assertEqual(sk.names, with_skin)
         self.assertIn("arm_r", moved)
         self.assertEqual(some, {"arm_r": ["Idle"]})
+
+    def test_the_numbers_of_a_file_are_read_when_a_clip_needs_them(self):
+        whole, buffers = gltfdoc._load(self.glb)
+        doc = gltfdoc.Doc(self.glb)
+        sk = K.from_gltf(doc)
+        self.assertEqual(doc.doc, whole)
+        self.assertNotIn("buffers", vars(doc))
+        C.cook_clip(doc, "Idle", sk)
+        read = doc.buffers
+        self.assertEqual(read, buffers)
+        C.cook_clip(doc, "Slam", sk)
+        self.assertIs(doc.buffers, read)
+
+    def test_a_file_replaced_before_its_numbers_were_read_is_refused(self):
+        path = self.root / "replaced.glb"
+        whole, numbers = gltfdoc._load(self.glb)
+
+        def glb(numbers, **more):
+            text = json.dumps(dict(whole, **more)).encode()
+            text += b" " * (-len(text) % 4)
+            body = struct.pack("<II", len(text), 0x4E4F534A) + text + struct.pack("<II", len(numbers), 0x004E4942) + numbers
+            return struct.pack("<4sII", b"glTF", 2, 12 + len(body)) + body
+
+        def replace(data):
+            beside = self.root / "replacement.glb"
+            beside.write_bytes(data)
+            os.replace(beside, path)  # works on Windows only while nothing holds the file open
+
+        def write_over(data):  # the same file, size and time
+            st = path.stat()
+            self.assertEqual(st.st_size, len(data))
+            time.sleep(0.05)  # the system's file times may move in steps of some milliseconds
+            path.write_bytes(data)
+            os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
+
+        changes = {"other numbers": lambda: replace(glb(bytes(len(numbers[0])), extras="another file")),
+                   "numbers in a file that is not there": lambda: replace(glb(b"", buffers=[{"byteLength": 4, "uri": "nowhere.bin"}])),
+                   "not a glb": lambda: replace(b"{}"),
+                   "nothing": path.unlink}
+        if os.name == "posix":
+            changes["the same size and time"] = lambda: write_over(glb(bytes(len(numbers[0]))))
+        for name, change in changes.items():
+            with self.subTest(name):
+                path.write_bytes(glb(numbers[0]))
+                doc = gltfdoc.Doc(path)
+                sk = K.from_gltf(doc)
+                change()
+                with self.assertRaisesRegex(gltfdoc.GltfError, "^replaced.glb changed while it was cooked"):
+                    C.cook_clip(doc, "Idle", sk)
+
+    def test_an_unusual_file_reads_as_before_or_fails_as_before(self):
+        def chunk(kind, data):
+            return struct.pack("<II", len(data), kind) + data
+
+        def glb(*chunks, length=0):
+            body = b"".join(chunks)
+            return struct.pack("<4sII", b"glTF", 2, 12 + len(body) + length) + body
+
+        def text(**more):
+            return chunk(0x4E4F534A, json.dumps(dict({"nodes": [{"name": "a"}], "buffers": [{"byteLength": 4}]}, **more)).encode())
+
+        numbers, plain = chunk(0x004E4942, b"1234"), text()
+        (self.root / "beside.bin").write_bytes(b"5678")
+        files = {"plain": glb(plain, numbers), "no numbers": glb(plain), "two texts": glb(plain, text(nodes=[]), numbers), "numbers first": glb(numbers, plain),
+                 "two numbers": glb(plain, numbers, numbers), "another chunk": glb(plain, chunk(7, b"abcd"), numbers),
+                 "beside it": glb(text(buffers=[{"uri": "beside.bin"}]), numbers), "in the text": glb(text(buffers=[{"uri": "data:,QUJD"}])),
+                 "more after it": glb(plain, numbers) + b"tail", "cut short": glb(plain, numbers)[:-2], "cut in a header": glb(plain, numbers)[:-9],
+                 "too long": glb(plain, numbers, length=4), "too short": glb(plain, numbers, length=-4), "no text": glb(numbers), "only a head": glb(),
+                 "bad text": glb(chunk(0x4E4F534A, b"{"), numbers), "a list": glb(chunk(0x4E4F534A, b"[]")), "empty": b"", "not a glb": b'{"nodes": []}',
+                 "nothing": glb(chunk(0x4E4F534A, b"null"), numbers)}
+
+        def outcome(read):
+            try:
+                return read()
+            except Exception as e:
+                return type(e), str(e)
+
+        def both(path):
+            doc = gltfdoc.Doc(path)
+            return doc.doc, doc.buffers
+
+        path = self.root / "odd.glb"
+        for name, data in files.items():
+            with self.subTest(name):
+                path.write_bytes(data)
+                self.assertEqual(outcome(lambda: both(path)), outcome(lambda: gltfdoc._load(path)))
+        path.unlink()
+        self.assertEqual(outcome(lambda: both(path)), outcome(lambda: gltfdoc._load(path)))
 
     def test_every_animation_still_reads_when_asked(self):
         doc = gltfdoc.Doc(self.glb)
