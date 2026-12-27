@@ -778,7 +778,7 @@ public static partial class KeyBindings
             {
                 try
                 {
-                    using var file = JsonDocument.Parse(File.ReadAllText(path), new JsonDocumentOptions
+                    using var file = JsonDocument.Parse(ReadHeld(path), new JsonDocumentOptions
                     {
                         CommentHandling = JsonCommentHandling.Skip,
                         AllowTrailingCommas = true,
@@ -816,6 +816,21 @@ public static partial class KeyBindings
                 foreach (var item in node.EnumerateObject())
                     if (item.Value.ValueKind == JsonValueKind.String) into[item.Name] = item.Value.GetString()!;
         }
+    }
+
+    // A virus scan or a sync holds a file for a moment only: a few more tries within a tenth of a second, so that a whole
+    // session does not go without the player's keys.
+    private static string ReadHeld(string path)
+    {
+        for (var attempt = 0; ; attempt++)
+            try
+            {
+                return File.ReadAllText(path);
+            }
+            catch (Exception e) when (attempt < 5 && e is IOException or UnauthorizedAccessException)
+            {
+                Thread.Sleep(20);
+            }
     }
 
     private static readonly object SaveLock = new();  // one writer at a time; each writes the newest bindings
