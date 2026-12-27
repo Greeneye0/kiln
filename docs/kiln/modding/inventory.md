@@ -800,16 +800,16 @@ var hat = Items.RegisterEquipmentSlot("hat", "Hat", hatItem, StorageFilter.Items
 Visuals.SetSlotLook(hat, VisualSlot.Head);
 ```
 
-**A slot for a cosmetic glider** (since 1.0; tests only, not yet seen in the game). The wing everybody sees is the glider in this
-slot. Flight, stamina and stats stay those of the glider the player wears. This one line in `OnLoad` of a server mod gives it to
-every player:
+**A slot for a cosmetic glider** (since 1.0, in-game check pending). The cosmetic glider brings its own wing and streaks.
+Flight, stamina and stats stay with the glider the player wears. Add this line to `OnLoad` of a server mod.
 
 ```csharp
 Visuals.AddGliderSlot();
 ```
 
 All mods share the one slot, so there is never a second. A mod with a [cosmetic glider](cosmetics.md#a-cosmetic-glider) gets it without
-the call. When the last mod that asked for it is gone, the glider goes back to the backpack. Both need
+the call. When the last mod unloads, Kiln waits 1,800 server steps for a reload, then tries to return eligible items to
+the backpack under the storage rules below. On a joined client the call does nothing and returns null. Both visual calls need
 `<KilnServices>Visuals</KilnServices>` ([rules and what wins](../services/visuals.md#show-an-extra-slots-item-since-10)).
 
 `PlayerEquipmentChangedEvent` reports changes to the worn glider. `ExtraEquipmentChangedEvent` reports changes to the cosmetic

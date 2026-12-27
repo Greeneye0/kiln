@@ -93,7 +93,7 @@ An unknown effect is a block error. If the body lacks a slot, Kiln warns once an
 
 ### A cosmetic glider
 
-Since 1.0. Tests only; not yet seen in the game. With `Slot = CosmeticSlot.Glider` the piece is a glider that is only looked at. Everybody sees its wing, while flight, stamina and stats stay those of the glider the player wears.
+Since 1.0. With `Slot = CosmeticSlot.Glider` the piece supplies the wing, streaks and sound. Flight, stamina and stats stay with the worn glider. The [wing model](item-blocks.md#a-gliders-wing) has been seen in 33.39. The cosmetic slot still needs a game check.
 
 ```csharp
 Blocks.Define("festival-glider", new CosmeticBlock
@@ -115,13 +115,13 @@ Blocks.Define("owl-glider", new CosmeticBlock
 ```
 
 - **Its slot comes by itself.** The game has no cosmetic slot for a glider, so Kiln adds one to every player's Character page while a mod with such a piece is loaded, one for all mods. A mod without a piece of its own asks for it with [`Visuals.AddGliderSlot()`](inventory.md#extra-equipment-slots). The slot takes every other glider too.
-- **It is no real glider.** The game's own glider slot refuses it, so nobody flies on a glider without stats by mistake. A player who wears no glider doesn't glide.
+- **You still need to wear a glider.** The cosmetic has equipment type `Invalid`. The game refuses it in the real glider slot, including quick equip. Kiln warns and ignores a `tweak` that would set its equipment type.
 - `Look` takes `Like` (another glider), `Animated` (a wing of your own), `Vfx` (an effect on the wing while gliding) and `Icon`. It says `Like` or `Animated`. What else a `WornLook` has is for the body: it does nothing here, and a warning says so. The wing, its skeleton and its cook step are as for [a glider's wing](item-blocks.md#a-gliders-wing).
 - `Dyes` does nothing: the game does not dye gliders.
 - A piece like a game glider needs `clients: kiln`. One with `Animated` needs `clients: mod`.
 - A new piece shows from the next glide on. The wing that is open keeps its look.
 - To hear when a player puts one in or takes it out, use `ExtraEquipmentChangedEvent`. For the wing they are seen with, use `PlayerGlideEvent.ShownGlider`.
-- If the mod is removed, the piece goes back to the backpack as `[Missing: ...]`, Kiln's stand-in for an item whose mod is gone. On a server that never had the mod, Kiln keeps the piece out of sight until the player is where the mod is.
+- If the mod goes away, the shared slot can stay open for other mods. A piece already there stays retrievable while its item exists. On restore, Kiln can return a known stand-in (`[Missing: ...]`) to the backpack. Without an item definition the record stays parked. [Storage and recovery](../services/player-storage.md#saving-travel-removal-and-trust) explains the conditions.
 
 ## Hair and beards
 Hair styles and beards are items of the game's kind, drawn on the head from the character's choice. Their look is a `WornLook`, cooked like a cosmetic's.

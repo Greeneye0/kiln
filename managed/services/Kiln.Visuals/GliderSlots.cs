@@ -3,7 +3,7 @@
 // loaded mod asks for it (Visuals.AddGliderSlot, or a cosmetic glider of its own), and its item is shown as the player's glider
 // through an ordinary link (SlotLooks.cs). The slot is a storage of Kiln's own context "kiln", so no mod's unload can take it
 // from the others. When the last asker is gone it stays a moment (a mod that reloads asks again), then its registration ends
-// like that of an unloaded mod, and kiln.items.storage puts the gliders back in the backpacks.
+// like that of an unloaded mod, and kiln.items.storage tries to return eligible gliders to backpacks.
 using System.Collections.Immutable;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -17,7 +17,8 @@ public static partial class Visuals
     /// another mod did. Call in OnLoad on the server. Since 1.0.</summary>
     /// <remarks>It takes any glider: the game's, a mod's, or a <c>CosmeticBlock</c> for <c>CosmeticSlot.Glider</c> (a mod with
     /// one of those gets the slot without this call). A glider must be worn to glide, and a change counts from the next glide
-    /// on. The slot stays while at least one mod that asked is loaded; after that the item goes back to the backpack.</remarks>
+    /// on. After the last requester unloads Kiln waits 1,800 server steps for a reload, then tries to return eligible
+    /// items to the backpack. If the backpack is full the record waits for space.</remarks>
     /// <returns>The slot, or null while this game can't keep one (logged once with the reason; Kiln keeps trying). After your
     /// mod unloaded or on a client joined to another server, the call does nothing and returns null.</returns>
     [AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
@@ -28,8 +29,9 @@ public static partial class Visuals
         return GliderSlots.Slot;
     }
 
-    /// <summary>The slot for a glider that is only looked at, or null when no loaded mod asked for it
-    /// (<see cref="AddGliderSlot"/>). Read <c>Equipped</c> on it for the glider a player chose. Since 1.0.</summary>
+    /// <summary>The local registration for a cosmetic glider, including during the reload grace period, or null
+    /// if absent (<see cref="AddGliderSlot"/>). Read <c>Equipped</c> on the server for the glider a player chose.
+    /// On a joined client read <see cref="Items.LocalExtraEquipment"/> for the player's own sheet. Since 1.0.</summary>
     [AnyThread]
     public static ExtraEquipmentSlot? GliderSlot => GliderSlots.Slot;
 }

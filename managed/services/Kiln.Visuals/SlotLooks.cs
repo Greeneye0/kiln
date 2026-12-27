@@ -55,7 +55,8 @@ public static partial class Visuals
         ModContext.TryCaller("Visuals.ClearSlotLook", Assembly.GetCallingAssembly(), out var mod) && mod != null &&
         !VisualsRuntime.JoinedClient && SlotLooksRuntime.Clear(slot, mod);
 
-    /// <summary>Where this extra slot's item is shown, or null when it is not. Since 1.0.</summary>
+    /// <summary>Where this extra slot's item is shown according to this game's local registrations, or null for no link.
+    /// Joined clients receive the resulting looks only. Since 1.0.</summary>
     /// <param name="slot">The extra slot.</param>
     [AnyThread]
     public static SlotLook? SlotLookOf(ExtraEquipmentSlot slot)
@@ -64,7 +65,7 @@ public static partial class Visuals
         return SlotLooksRuntime.Of(slot);
     }
 
-    /// <summary>Every extra slot whose item is shown somewhere, of all mods, in the order of the character sheet. Since 1.0.</summary>
+    /// <summary>All local links in character sheet order. Joined clients receive the resulting looks only. Since 1.0.</summary>
     [AnyThread]
     public static IReadOnlyList<SlotLook> SlotLooks => SlotLooksRuntime.All();
 }

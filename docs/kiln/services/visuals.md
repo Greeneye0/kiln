@@ -190,12 +190,11 @@ A new colour replaces the previous one. Clearing the multiplier leaves the dyes 
 
 From the top:
 
-1. a local try-on on that client (`SetLocalPreview`, with or without colours);
-2. any mod's override of the slot (`Set`: `Show`, `Hide`, `Recolor`), by priority, then owner id: whatever its priority,
-   it wins over item colours;
-3. the item in an extra equipment slot that is shown there ([`SetSlotLook`](#show-an-extra-slots-item-since-10), since 1.0);
-4. the item's colours (`SetItemColors`);
-5. the game: the worn piece with its dye.
+1. A local try-on on that client (`SetLocalPreview`). It never selects the shared wing, even on a host.
+2. A mod's `Set` override (`Show`, `Hide`, `Recolor`), by priority, then owner id.
+3. An extra equipment slot linked with [`SetSlotLook`](#show-an-extra-slots-item-since-10) since 1.0.
+4. The worn item's colours (`SetItemColors`).
+5. The game's worn piece with its dye.
 
 Clearing a layer shows the next. Kiln's entries for extra slots and item colours use the native base layer
 (`KILN_VISUAL_FLAG_BASE_LAYER`), which every entry without it beats.
@@ -543,7 +542,7 @@ private void Calm(EntityId horse)
 
 ## Show an extra slot's item (since 1.0)
 
-Tests only; not yet seen in the game.
+The slot still needs a game check.
 
 An [extra equipment slot](../modding/inventory.md#extra-equipment-slots) of your mod can be a cosmetic slot. One call says where its
 item is shown, and Kiln follows the slot from then on: when a player joins, changes the item, empties the slot or leaves.
@@ -556,6 +555,9 @@ Visuals.SetSlotLook(circlet, VisualSlot.Head);
 Visuals.AddGliderSlot();
 ```
 
+- Register links on the server. On a client joined to another server, `SetSlotLook` does nothing,
+  `ClearSlotLook` returns false and `AddGliderSlot` returns null. `SlotLookOf`, `SlotLooks` and `GliderSlot` read local
+  registrations. The server sends the winning looks and the player's sheet (`Items.LocalExtraEquipment`).
 - It works for the five armour slots, `Shield`, `MainHand` and `Glider`. The worn item keeps its stats, and only its look changes.
 - Every `Visuals.Set` of a mod wins over it, whatever its priority. It wins over the colours of the worn item ([precedence](#precedence)).
   The shown item keeps its own dye and colours.
@@ -570,17 +572,19 @@ Visuals.AddGliderSlot();
 
 `Visuals.AddGliderSlot()` gives every player Kiln's slot for a glider that is only looked at. Call it in `OnLoad` and don't check whether
 another mod did: there is never a second one. It takes any glider, the game's, a mod's or a
-[cosmetic one](../modding/cosmetics.md#a-cosmetic-glider). It stays while at least one mod that asked is loaded. After that the glider goes
-back to the backpack. When the call comes before the services are up it returns null, and Kiln adds the slot as soon as it can:
-read `Visuals.GliderSlot` later. Mods can't point this slot at another place.
+[cosmetic one](../modding/cosmetics.md#a-cosmetic-glider). It stays while any requester is loaded. After the last one unloads,
+Kiln waits 1,800 server steps for a reload, then [tries to return the item](player-storage.md#saving-travel-removal-and-trust).
+If registration has to wait, read `Visuals.GliderSlot` later and check `slot.Status(player).Restored` before using it.
+Mods can't redirect Kiln's link. Players without Kiln have no box. A 33.x client with extra-slot support can use the existing
+sheet protocol with English labels. On a 33.x server there is no shared cosmetic slot.
 
 ### Worn or shown
 
 | Ask | Answer |
 |---|---|
 | `Items.Equipped`, `player.Equipment`, `PlayerGlideEvent.Glider` | the **worn** glider: it flies, with its stats |
-| `PlayerGlideEvent.ShownGlider` | the glider everybody **sees**, whether from the cosmetic slot or a mod's `Visuals.Set`. Same as `Glider` when nothing else is shown |
-| `Visuals.Effective(entity, VisualSlot.Glider)` | the look that wins right now, or null for the worn one. A change in mid-air is here at once, but the open wing keeps its look |
+| `PlayerGlideEvent.ShownGlider` | the shared wing's item when the start was observed, including the worn one if no override applied. The end event remembers that item. A joined client uses the server look it has received so far |
+| `Visuals.Effective(entity, VisualSlot.Glider)` | the local winner right now, including a try-on, or null for no override. A change in mid-air does not replace the open wing |
 | `Visuals.GliderSlot?.Equipped(player)` | the glider in the cosmetic slot, shown or not |
 | `GliderWing.Of(entity)` | no item: the turn a mod gave the wing |
 

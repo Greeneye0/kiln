@@ -195,6 +195,13 @@ registry to change, or for the character's next join. A held record blocks autom
 Unpaired fallback copies, locked documents and quarantine stay protected. Never give replacements for preserved
 records.
 
+Since 1.0 Kiln's shared [cosmetic glider slot](../modding/cosmetics.md#a-cosmetic-glider) uses
+`kiln:_e1.glider`. The same return rules apply. Kiln keeps its registration through catalog changes
+and for 1,800 server steps after the last request goes away. Updating the list of allowed gliders
+leaves live items in place. If no mod requests the slot on restart, the key is unregistered immediately.
+A 33.x server with automatic extra-slot returns can return an eligible game glider too. Older builds
+without that support cannot be relied on to do so.
+
 With Kiln removed, the copies remain in
 `kiln/data/characters` and `kiln/data/worlds`, but vanilla cannot use them. The launcher's offline return tool is a
 separate, explicit operation with the game closed and a backup: eligible base-game records go into new main pages after
