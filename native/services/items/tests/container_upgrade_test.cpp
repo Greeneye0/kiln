@@ -68,11 +68,10 @@ struct Press {
     void* ctx[1] = {&world_mem};  // the job, which the fake storage call ignores
     KilnRegisters r{};
     bool reached = false, spawned = false, back = false;
-    Press(uint32_t container, uint32_t recipe, uint8_t target) {
+    Press(uint32_t container, uint32_t recipe, uint8_t target, uint32_t player = 9) {
         std::memcpy(action, &container, 4);
         std::memcpy(action + 4, guid(target).b, 16);
         std::memcpy(action + 20, &recipe, 4);
-        const uint32_t player = 9;
         std::memcpy(frame + F.player, &player, 4);
         r.rbp = reinterpret_cast<uintptr_t>(frame);
         r.rdi = reinterpret_cast<uintptr_t>(action);
@@ -145,8 +144,7 @@ void reset() {
     template_answer = nullptr;
     g_table.store(std::make_shared<const Table>());
     g_any.store(false);
-    g_rows.clear();
-    g_waiting.store(false);
+    world_closed();
     g_ready = true;
     g_installed = g_failed = false;
     t_pending = {};
@@ -231,6 +229,7 @@ void a_bigger_container() {
           got[0].at[1] == 2 && got[0].target[0] == 2 && got[0].step == 33);
     CHECK(rows().empty());
     // not enough material: nothing is said and nothing happens
+    set_step(34);
     Press poor(500, 77, 2);
     poor.run(false);
     CHECK(poor.back && rows().empty());
@@ -273,6 +272,7 @@ void crafting_stock() {
     auto r = rows();
     CHECK(r.size() == 1 && r[0].what == KILN_UPGRADE_STOCK && r[0].container == 501 && r[0].target[0] == 1 && r[0].incarnation == 42);
     // pressed twice: paid once
+    set_step(35);
     Press again(501, 78, 1);
     again.run();
     r = rows();
@@ -357,6 +357,42 @@ void a_paid_upgrade_cannot_be_pushed_out_by_refusals() {
     for (size_t i = 0; i < kMaxRows; ++i) Press(500, 99, 2).run();
     const auto r = rows();
     CHECK(!r.empty() && r[0].what == KILN_UPGRADE_STOCK);
+}
+void competing_buttons() {
+    for (const bool bigger_first : {false, true}) {
+        reset();
+        const auto bigger = offer(0x20, 2, 77), up = offer(0x21, 1, 78);
+        CHECK(set(guid(1).b, &bigger, &up) == KILN_OK);
+        set_step(75);
+        Press first(500, bigger_first ? 77 : 78, bigger_first ? 2 : 1, 9);
+        Press second(500, bigger_first ? 78 : 77, bigger_first ? 1 : 2, 10);
+        // Both workers have a request before the first one has taken anything.
+        Actions::ModifyEvent pending(&first.r, 0);
+        on_request(pending);
+        CHECK(pending.mayEdit);
+        Press early(500, bigger_first ? 78 : 77, bigger_first ? 1 : 2, 10);
+        early.run();
+        const auto busy = rows();
+        CHECK(!early.reached && bag == 10 && chest == 10 && busy.size() == 1 && busy[0].why == 6);
+        // Start afresh for the case where the first one has already been paid.
+        world_closed();
+        first.run();
+        CHECK(first.reached && first.spawned == bigger_first && bag == 7 && chest == 3);
+        CHECK(rows().size() == 1);  // draining a notice cannot reopen the chest in this step
+        second.run();
+        const auto r = rows();
+        CHECK(!second.reached && !second.spawned && !second.back && !rollbacks && bag == 7 && chest == 3);
+        CHECK(r.size() == 1 && r[0].player == 10 && r[0].container == 500 && r[0].what == KILN_UPGRADE_REFUSED && r[0].why == 6);
+        // A different chest in the same step is unaffected. The fake leaves the original chest in place for a retry.
+        bag = chest = 20;
+        Press other(501, 77, 2, 10);
+        other.run();
+        CHECK(other.spawned);
+        set_step(76);
+        Press retry(500, bigger_first ? 78 : 77, bigger_first ? 1 : 2, 10);
+        retry.run();
+        CHECK(retry.reached && retry.spawned == !bigger_first && bag == 14 && chest == 6);
+    }
 }
 void two_players_reaching_payment_at_once() {
     reset();
@@ -500,6 +536,7 @@ int main() {
     a_cancelled_commit_does_not_make_stock();
     no_charge_without_the_rollback_hook();
     a_paid_upgrade_cannot_be_pushed_out_by_refusals();
+    competing_buttons();
     two_players_reaching_payment_at_once();
     a_request_that_cannot_be_read_costs_nothing();
     a_players_own_copy_of_the_world();

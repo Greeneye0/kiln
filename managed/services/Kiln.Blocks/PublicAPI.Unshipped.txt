@@ -562,6 +562,20 @@ Kiln.ContainerUpgradedEvent.Container.get -> Kiln.EntityId
 Kiln.ContainerUpgradedEvent.CraftingStock.get -> bool
 Kiln.ContainerUpgradedEvent.Involves(Kiln.EntityId entity) -> bool
 Kiln.ContainerUpgradedEvent.Player.get -> Kiln.EntityId
+Kiln.ContainerUpgradeRefusal
+Kiln.ContainerUpgradeRefusal.Unknown = 0 -> Kiln.ContainerUpgradeRefusal
+Kiln.ContainerUpgradeRefusal.NotOffered = 1 -> Kiln.ContainerUpgradeRefusal
+Kiln.ContainerUpgradeRefusal.NoBase = 2 -> Kiln.ContainerUpgradeRefusal
+Kiln.ContainerUpgradeRefusal.AlreadyStock = 3 -> Kiln.ContainerUpgradeRefusal
+Kiln.ContainerUpgradeRefusal.Unavailable = 4 -> Kiln.ContainerUpgradeRefusal
+Kiln.ContainerUpgradeRefusal.UnsafePages = 5 -> Kiln.ContainerUpgradeRefusal
+Kiln.ContainerUpgradeRefusal.Busy = 6 -> Kiln.ContainerUpgradeRefusal
+Kiln.ContainerUpgradeRefusedEvent
+Kiln.ContainerUpgradeRefusedEvent.Container.get -> Kiln.EntityId
+Kiln.ContainerUpgradeRefusedEvent.Player.get -> Kiln.EntityId
+Kiln.ContainerUpgradeRefusedEvent.Reason.get -> Kiln.ContainerUpgradeRefusal
+Kiln.ContainerUpgradeRefusedEvent.Involves(Kiln.EntityId entity) -> bool
+override Kiln.ContainerUpgradeRefusedEvent.ToString() -> string!
 Kiln.ContainerUpgrade.Equals(Kiln.ContainerUpgrade? other) -> bool
 Kiln.ContainerUpgrade.Needs.get -> System.Collections.Generic.IDictionary<Kiln.ItemRef, int>!
 Kiln.ContainerUpgrade.Needs.init -> void

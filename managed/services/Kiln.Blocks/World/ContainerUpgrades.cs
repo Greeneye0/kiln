@@ -22,7 +22,7 @@ internal sealed record UpgradeOffer(Guid Recipe, Guid Template, uint Item, Conta
 
 internal enum UpgradeWhat : uint { Bigger, Stock, Refused }
 
-internal enum UpgradeWhy : uint { None, NotOffered, NoBase, AlreadyStock, StockOff, OwnPage }
+internal enum UpgradeWhy : uint { None, NotOffered, NoBase, AlreadyStock, StockOff, OwnPage, Busy }
 
 /// <summary>What became of one press of an upgrade button.</summary>
 internal readonly record struct UpgradeRow(EntityId Container, EntityId Player, UpgradeWhat What, UpgradeWhy Why, WorldPosition At, Guid Target, uint Incarnation = 0);
@@ -266,6 +266,46 @@ internal static class ContainerUpgrades
     }
 }
 
+/// <summary>Why Kiln refused an upgrade of a placed container. No materials were charged. Since 1.0.</summary>
+public enum ContainerUpgradeRefusal
+{
+    /// <summary>No more specific reason is available.</summary>
+    Unknown = 0,
+    /// <summary>The container does not offer the requested recipe and target together.</summary>
+    NotOffered = 1,
+    /// <summary>A stock upgrade needs a base around the container.</summary>
+    NoBase = 2,
+    /// <summary>The container already counts as crafting stock.</summary>
+    AlreadyStock = 3,
+    /// <summary>The server could not verify the container or apply the setting.</summary>
+    Unavailable = 4,
+    /// <summary>The inventory pages could not be transferred safely.</summary>
+    UnsafePages = 5,
+    /// <summary>Another upgrade of this container was accepted in this server step. Try again next step.</summary>
+    Busy = 6,
+}
+
+/// <summary>Kiln refused an upgrade in the storage window. Posted on the server after the refusal.
+/// The game's own checks for permission and ingredients do not raise this event. Since 1.0.</summary>
+[ServerOnly]
+public sealed class ContainerUpgradeRefusedEvent : KilnEvent, IEntityEvent
+{
+    internal ContainerUpgradeRefusedEvent(EntityId container, EntityId player, ContainerUpgradeRefusal reason) =>
+        (Container, Player, Reason) = (container, player, reason);
+
+    /// <summary>The container at the time of the request. Another upgrade may already have replaced it.</summary>
+    public EntityId Container { get; }
+    /// <summary>The player who tried the upgrade, or <see cref="EntityId.None"/> if unknown.</summary>
+    public EntityId Player { get; }
+    /// <summary>Why the upgrade did not go through.</summary>
+    public ContainerUpgradeRefusal Reason { get; }
+    /// <summary>Whether this is the player or the container involved in the refusal.</summary>
+    /// <param name="entity">The entity to check.</param>
+    public bool Involves(EntityId entity) => entity == Container || entity == Player;
+    /// <summary>The refused request in one line for a log.</summary>
+    public override string ToString() => $"player {Player} could not upgrade container {Container} ({Reason})";
+}
+
 /// <summary>A player upgraded a container from its storage window (<see cref="ContainerBlock.Upgrade"/>,
 /// <see cref="ContainerBlock.StockUpgrade"/>). Posted on the server once it is done and paid. To refuse one before anything is paid,
 /// cancel <c>ContainerActionEvent</c> with the action <c>Upgrade</c>.</summary>
@@ -322,6 +362,23 @@ internal static class UpgradeTexts
         ("uk", "Це сховище не можна так покращити. Нічого не витрачено."),
         ("tr", "Bu kap böyle geliştirilemez. Hiçbir şey ödenmedi."),
         ("th", "ภาชนะนี้อัปเกรดแบบนั้นไม่ได้ ไม่มีการใช้วัสดุ"));
+
+    internal static readonly UiText Busy = UiText.Of(
+        ("en", "Another upgrade is in progress. Try again. Nothing was paid."),
+        ("de", "Eine andere Aufwertung läuft. Versuche es erneut. Es wurde nichts bezahlt."),
+        ("fr", "Une amélioration est en cours. Réessayez. Rien n'a été payé."),
+        ("es", "Hay otra mejora en curso. Inténtalo de nuevo. No se ha pagado nada."),
+        ("pt", "Outra melhoria está em curso. Tenta novamente. Nada foi pago."),
+        ("it", "Un altro potenziamento è in corso. Riprova. Non hai pagato nulla."),
+        ("pl", "Trwa inne ulepszenie. Spróbuj ponownie. Nic nie zapłacono."),
+        ("ru", "Уже идёт улучшение. Попробуйте снова. Ничего не потрачено."),
+        ("ja", "別の強化が進行中です。もう一度お試しください。素材は消費されていません。"),
+        ("ko", "다른 업그레이드가 진행 중입니다. 다시 시도하세요. 재료는 소모되지 않았습니다."),
+        ("zh", "另一项升级正在进行中。请重试。未消耗任何材料。"),
+        ("zh-tw", "另一項升級正在進行中。請重試。未消耗任何材料。"),
+        ("uk", "Уже триває покращення. Спробуйте ще раз. Нічого не витрачено."),
+        ("tr", "Başka bir yükseltme sürüyor. Tekrar dene. Hiçbir şey ödenmedi."),
+        ("th", "กำลังอัปเกรดอยู่ โปรดลองอีกครั้ง ยังไม่ได้ใช้วัสดุ"));
 
     internal static readonly UiText NoBase = UiText.Of(
         ("en", "This upgrade only works inside a base. Nothing was paid."),

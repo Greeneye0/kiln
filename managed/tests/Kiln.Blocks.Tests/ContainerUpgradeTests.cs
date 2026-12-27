@@ -341,16 +341,42 @@ public sealed partial class ContainerRulesTests
     }
 
     [Fact]
+    public void Stock_paid_in_an_earlier_step_goes_to_the_bigger_container_and_survives_restart()
+    {
+        Offer();
+        var at = _game.Chests[A.Value].At;
+        _upgrades.Rows.Add(new(A, Player, UpgradeWhat.Stock, UpgradeWhy.None, at, Box, 1));
+        Run(1);
+        Assert.True(ContainerRules.Of(A)!.CraftingStock);
+        _upgrades.Rows.Add(new(A, B, UpgradeWhat.Bigger, UpgradeWhy.None, at, Big, 1));
+        _game.Chests.Remove(A.Value);
+        _store.Records.Remove(A.Value);
+        _game.Chests[Table.Value] = (Big, BigItem, at);
+        Run(1);
+        Assert.False(_stock.Set.ContainsKey(A.Value));
+        Assert.True(_stock.Set[Table.Value].Stock);
+        Assert.True(ContainerRules.Of(Table)!.CraftingStock);
+        Restart();
+        ContainerRules.Load(Table, _store.Records[Table.Value]);
+        Run();
+        Assert.True(_stock.Set[Table.Value].Stock);
+    }
+
+    [Fact]
     public void A_refused_player_reads_why_and_that_nothing_was_paid()
     {
         Offer();
         _upgrades.Rows.Add(new(A, Player, UpgradeWhat.Refused, UpgradeWhy.NoBase, default, default));
         _upgrades.Rows.Add(new(A, Player, UpgradeWhat.Refused, UpgradeWhy.NotOffered, default, default));
         _upgrades.Rows.Add(new(A, EntityId.None, UpgradeWhat.Refused, UpgradeWhy.OwnPage, default, default));
+        _upgrades.Rows.Add(new(B, Player, UpgradeWhat.Refused, UpgradeWhy.Busy, default, default));
         Run();
-        Assert.Equal([(Player, UpgradeTexts.NoBase.For("de")), (Player, UpgradeTexts.No.For("de"))], _game.Told);
-        Assert.Empty(_game.Posted);
-        foreach (var text in new[] { UpgradeTexts.No, UpgradeTexts.NoBase, UpgradeTexts.Already })
+        Assert.Equal([(Player, UpgradeTexts.NoBase.For("de")), (Player, UpgradeTexts.No.For("de")), (Player, UpgradeTexts.Busy.For("de"))], _game.Told);
+        var refused = _game.Posted.Cast<ContainerUpgradeRefusedEvent>().ToList();
+        Assert.Equal([ContainerUpgradeRefusal.NoBase, ContainerUpgradeRefusal.NotOffered, ContainerUpgradeRefusal.UnsafePages, ContainerUpgradeRefusal.Busy],
+            refused.Select(e => e.Reason));
+        Assert.True(refused[3].Involves(B) && refused[3].Involves(Player) && !refused[3].Involves(A));
+        foreach (var text in new[] { UpgradeTexts.No, UpgradeTexts.NoBase, UpgradeTexts.Already, UpgradeTexts.Busy })
         {
             Assert.Equal(ContainerTexts.One.Languages.Order(), text.Languages.Order());
             Assert.Equal(15, text.Languages.Select(text.For).Distinct().Count());
