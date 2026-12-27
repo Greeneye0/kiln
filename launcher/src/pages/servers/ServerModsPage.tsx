@@ -199,17 +199,17 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
     const m = r.disk;
     const e = m && entryOf(library, m);
     if (!m || !e) return;
-    pickVersion(t("servers.mods.version.title", { name: r.name }), r.name, updateChoices(e, m), (v) => void act(() => addToServer(ms, [refOf(e, v)], disk.data)));
+    pickVersion(t("servers.mods.version.title", { name: r.name }), r.name, updateChoices(e, m), (v) => void act(() => addToServer(ms, [refOf(e, v)], disk.data, setLeftOut)));
   };
   /** A row's Update: the Library's newer version through the server's own add flow (its asks, a stop when one is needed). */
   const updateRow = (r: Row, v: LibraryVersion) => {
     const e = rowUpdates.get(r.key)?.entry;
-    if (e && !remote) void act(() => addToServer(ms, [refOf(e, v)], disk.data));
+    if (e && !remote) void act(() => addToServer(ms, [refOf(e, v)], disk.data, setLeftOut));
   };
   const otherVersion = (l: LibraryRow) => {
     const m = l.onServer[0] ?? null;
     pickVersion(t("servers.mods.version.addTitle", { name: l.entry.name, server: name }), l.entry.name,
-      m ? updateChoices(l.entry, m) : l.entry.versions.map((v) => ({ version: v, current: false })), (v) => void act(() => addToServer(ms, [refOf(l.entry, v)], disk.data)));
+      m ? updateChoices(l.entry, m) : l.entry.versions.map((v) => ({ version: v, current: false })), (v) => void act(() => addToServer(ms, [refOf(l.entry, v)], disk.data, setLeftOut)));
   };
   const drag = useModDrag((load: DragLoad, to: PaneName) => {
     if (!canWrite) return;

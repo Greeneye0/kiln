@@ -145,6 +145,7 @@ export function ModsCard({ id, name, status, onRestart }: { id: string; name: st
   const [library, setLibrary] = useState(false);
   const [putBack, setPutBack] = useState(false);
   const [leftOut, setLeftOut] = useState<LeftOutPart[]>([]);
+  useEffect(() => { setLeftOut([]); }, [id]);
   const changed = (title: string) => {
     qc.invalidateQueries({ queryKey: ck.mods(id) });
     qc.invalidateQueries({ queryKey: ck.removed(id) });
@@ -157,15 +158,15 @@ export function ModsCard({ id, name, status, onRestart }: { id: string; name: st
   };
   const addFile = async () => {
     const paths = await pickPaths({ multiple: true, kind: "addMods", title: t("servers.control.mods.addFile"), filters: [{ name: "Mods", extensions: ["kiln", "zip", "dll"] }] });
-    const left: LeftOutPart[] = [];
+    const completed: HostTask[] = [];
     for (const p of paths ?? []) {
       const r = await controlRunTask<HostTask>(() => controlUploadOp(id, p, "host.mods_add", {}, t("servers.control.mods.sending", { file: p.split(/[\\/]/).pop() ?? p })), { failed: t("servers.control.mods.failed") }).catch(() => null);
       if (r) {
-        left.push(...controlTaskLeftOut([r]));
+        completed.push(r);
         changed(t("servers.control.mods.added", { name: p.split(/[\\/]/).pop() ?? p }));
       }
     }
-    if (paths?.length) setLeftOut(left);
+    if (paths?.length) setLeftOut(controlTaskLeftOut(completed));
   };
   const addLibrary = async (refs: LibraryRef[]) => {
     setLibrary(false);

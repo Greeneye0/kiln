@@ -77,9 +77,11 @@ export const PACK_SKIP_ORDER: PackSkip[] = ["client", "refused", "absent", "off"
 
 /** (dev.32.3) One dropped modpack with its skipped mods, grouped by why (empty groups left out). */
 export function packSections(plan: Pick<ServerAddPlan, "packs" | "packSkipped"> | undefined): { pack: DroppedPack; groups: { why: PackSkip; mods: PackSkipped[] }[]; count: number }[] {
-  const skipped = plan?.packSkipped ?? [];
+  const skipped = uniquePackSkips(plan?.packSkipped ?? []);
+  const shown = new Set<string>();
   return (plan?.packs ?? []).map((pack) => {
-    const mine = skipped.filter((s) => s.pack === pack.name);
+    const mine = shown.has(pack.name) ? [] : skipped.filter((s) => s.pack === pack.name);
+    shown.add(pack.name);
     const groups = PACK_SKIP_ORDER.map((why) => ({ why, mods: mine.filter((s) => s.why === why) })).filter((g) => g.mods.length > 0);
     return { pack, groups, count: mine.length };
   });
@@ -98,6 +100,10 @@ export interface LeftOutPart {
   packWhy?: PackSkip;
 }
 
+function uniquePackSkips(skips: PackSkipped[]) {
+  return [...new Map(skips.map((s) => [JSON.stringify([s.pack, entryKey(s.entry), s.why, s.reason]), s])).values()];
+}
+
 /** Every part of a drop plan that will not go on the server: refused items, skipped files and skipped pack parts. */
 export function leftOutOf(plan: Pick<ServerAddPlan, "items" | "skipped" | "packSkipped"> | undefined): LeftOutPart[] {
   if (!plan) return [];
@@ -111,8 +117,11 @@ export function leftOutOf(plan: Pick<ServerAddPlan, "items" | "skipped" | "packS
     const name = s.path.split(/[\\/]/).pop() || s.path;
     out.push({ key: `skip:${s.path}`, name, reason: s.reason || null, source: "skipped" });
   }
-  for (const s of plan.packSkipped ?? []) {
+  for (const s of uniquePackSkips(plan.packSkipped ?? [])) {
     out.push({ key: `pack:${s.pack}:${entryKey(s.entry)}`, name: s.name, reason: s.reason ?? null, source: "pack", pack: s.pack, packWhy: s.why });
   }
-  return out;
+  return [...new Map(out.map((part) => {
+    const key = JSON.stringify([part.key, part.packWhy, part.reason]);
+    return [key, { ...part, key }] as const;
+  })).values()];
 }

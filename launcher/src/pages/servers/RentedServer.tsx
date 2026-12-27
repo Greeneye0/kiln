@@ -18,7 +18,6 @@ import * as api from "../../api/commands";
 import type { LibraryVersion, ServerAddItem, ServerAddPlan, ServerMod, TaskId } from "../../api/commands";
 import { qk, useLibrary } from "../../api/hooks";
 import { Badge, Banner, Button, Card, ConfirmDanger, EmptyState, Field, IconButton, Menu, Modal, Skeleton, TextInput, Toggle, displayTaskTitle, fmtBytes, pickPaths, runTask, toast, undoAction, type MenuItem } from "../../ui";
-import { importReason } from "../../ui/format";
 import {
   AskHost, CheckUpdatesButton, DragChip, EffectBadges, LibraryPane, MatchDialog, PaneDrop, ServerUpdateMark, VersionDialog, askFirst, useModDrag, useServerUpdates,
   type DragLoad, type PaneName,
@@ -31,8 +30,8 @@ import { actOn } from "./serverModsFlows";
 import { checkTargets, serverModUpdate } from "./serverModUpdates";
 import { copyText } from "./ServerFolder";
 import { useT } from "../../i18n";
-import { LeftOutBanner, PICK, PackSection, useServerDrop } from "./ServerModsDrop";
-import { entryKey as addEntryKey, leftOutOf, packSections, type LeftOutPart } from "./serverAddMods";
+import { DropLeftOut, LeftOutBanner, PICK, useServerDrop } from "./ServerModsDrop";
+import { leftOutOf, type LeftOutPart } from "./serverAddMods";
 import { sk, useServer } from "./serverApi";
 import { RentedLinkDialog, TrustCard } from "./RentedLink";
 import { WorldResetCardView } from "../../admin/pages/WorldResetCard";
@@ -94,7 +93,6 @@ function PlanReview({ plan, onWrite, onCancel, busy }: { plan: RentedPlan; onWri
 function DropReview({ plan, onNext, onCancel }: { plan: ServerAddPlan; onNext: () => void; onCancel: () => void }) {
   const t = useT();
   const go = plan.items.filter((i) => i.action === "new" || i.action === "update");
-  const packs = packSections(plan);
   const leftOut = leftOutOf(plan);
   return (
     <Modal open onClose={onCancel} width={600} title={t("servers.rented.drop.title")}
@@ -102,19 +100,17 @@ function DropReview({ plan, onNext, onCancel }: { plan: ServerAddPlan; onNext: (
         <Button variant="primary" onClick={onNext} disabled={!go.length} data-testid="rented-drop-next">{t("servers.rented.drop.next", { count: go.length })}</Button></>}>
       <div className="k-stack" style={{ gap: 12 }}>
         <ul className="k-rented-changes" data-testid="rented-drop">
-          {plan.items.map((i) => (
+          {plan.items.filter((i) => i.action !== "refused").map((i) => (
             <li key={`${i.entry.kind}/${i.entry.id}`}>
-              <Badge tone={i.action === "refused" ? "err" : i.action === "same" ? "idle" : "ok"}>{t(`servers.rented.drop.${i.action}`)}</Badge>{" "}
+              <Badge tone={i.action === "same" ? "idle" : "ok"}>{t(`servers.rented.drop.${i.action}`)}</Badge>{" "}
               <strong>{i.name}</strong> {i.entry.version}
-              {i.to && i.action !== "refused" && <> <code className="k-mono">{i.to}</code></>}
+              {i.to && <> <code className="k-mono">{i.to}</code></>}
               {i.reason && <div className="k-hint">{i.reason}</div>}
             </li>
           ))}
-          {plan.skipped.map((s) => <li key={s.path} className="k-hint">{s.path}: {importReason(s.reason)}</li>)}
         </ul>
         {/* (0.2.0-dev.32.3) a dropped modpack: what stays off the server and why, as on a server on this PC */}
-        {packs.length > 0 && <div className="k-stack" style={{ gap: 12 }}>{packs.map((p) => <PackSection key={p.pack.file + p.pack.name} section={p} />)}</div>}
-        <LeftOutBanner title={t("servers.addMods.leftOutTitle", { count: leftOut.length })} parts={leftOut} testid="rented-drop-left-out" />
+        <DropLeftOut plan={plan} parts={leftOut} testid="rented-drop-left-out" />
         {plan.notes.map((x, i) => <p key={i} className="k-hint">{x}</p>)}
       </div>
     </Modal>
@@ -165,6 +161,7 @@ function RentedServerPage({ id }: { id: string }) {
   const [plan, setPlan] = useState<RentedPlan | null>(null);
   const [drop, setDrop] = useState<ServerAddPlan | null>(null);
   const [leftOut, setLeftOut] = useState<LeftOutPart[]>([]);
+  useEffect(() => { setLeftOut([]); }, [id]);
   const [writing, setWriting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -314,12 +311,7 @@ function RentedServerPage({ id }: { id: string }) {
     try { items = withReplaced(await api.serverModsCheck(id, refs), mods); } catch (e) { toast.error(e, t("servers.rented.planFailed")); return; } finally { setBusy(false); }
     const refused = items.filter((i) => i.action === "refused");
     let go = items.filter((i) => i.action === "new" || i.action === "update");
-    if (refused.length) {
-      setLeftOut(refused.map((i) => ({ key: addEntryKey(i.entry), name: i.name, reason: i.reason ?? null, source: "refused" })));
-      toast.info(t("servers.mods.cantGo", { server: name }), refused.map((i) => `${i.name}: ${i.reason ?? ""}`).join(" "));
-    } else if (go.length) {
-      setLeftOut([]);
-    }
+    setLeftOut(leftOutOf({ items, skipped: [] }));
     if (!go.length) { if (!refused.length) toast.info(t("servers.mods.alreadyThere", { server: name }), items.map((i) => i.name).join(", ")); return; }
     const asks = addAsk(go);
     if (!askEmpty(asks)) {

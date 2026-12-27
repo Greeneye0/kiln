@@ -44,7 +44,7 @@ test("mods dropped on a server's Mods page go into that server after a plan of w
   const dialog = page.getByRole("dialog", { name: "Add mods to Lab server" });
   await expect(dialog).toBeVisible();
   const plan = dialog.getByRole("list", { name: "What goes where" });
-  await expect(plan.locator("li")).toHaveCount(4, { timeout: 8000 });
+  await expect(plan.locator("li")).toHaveCount(3, { timeout: 8000 });
   const row = (name: string) => plan.locator("li").filter({ hasText: name });
   // a server mod, new; Isle Icons replaces the launcher's 1.1.0; a new native mod; More Hotbars is the game's only
   await expect(row("Big Stacks")).toContainText("New");
@@ -54,9 +54,8 @@ test("mods dropped on a server's Mods page go into that server after a plan of w
   await expect(row("Isle Icons")).toContainText("Replaces 1.1.0.");
   await expect(row("Native Lamp")).toContainText("→ kiln/native/native-lamp");
   await expect(row("Native Lamp")).toContainText("Loads at the next start.");
-  await expect(row("More Hotbars")).toContainText("Can't go here");
-  await expect(row("More Hotbars")).toContainText("Made for the game client only");
-  await expect(row("More Hotbars")).not.toContainText("→");
+  await expect(row("More Hotbars")).toHaveCount(0);
+  await expect(dialog.getByText(/Made for the game client only/)).toHaveCount(1);
   // the server runs: the new native mod waits for a restart
   await expect(dialog.getByText("The server is running")).toBeVisible();
   await expect(dialog.getByText("New native mods load at its next start", { exact: false })).toBeVisible();
@@ -129,6 +128,7 @@ test("a Kiln modpack dropped on a server puts its server-side mods there and lis
   await expect(pack).not.toContainText("made for players");
   // the dialog's left-out banner names every part that stays off the server, and why
   await expect(dialog.getByTestId("add-left-out")).toContainText("XHL Lantern");
+  await expect(dialog.getByText("XHL Lantern", { exact: true })).toHaveCount(1);
   await expect(dialog.getByTestId("add-left-out")).toContainText("XHL companions require original-folder receipt placement.");
   // players get the pack's mods with the pack: no offer for the player's own profile
   await expect(dialog.getByRole("switch")).toHaveCount(0);

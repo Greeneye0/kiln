@@ -94,7 +94,7 @@ test("every change is a plan first: add a drop, switch off, remove and put back,
   const drop = page.getByTestId("rented-drop");
   await expect(drop.locator("li").filter({ hasText: "night-owl" })).toContainText("kiln/mods/night-owl");
   await expect(drop.locator("li").filter({ hasText: "emf-thing" })).toContainText("emf/mods/emf-thing");
-  await expect(drop.locator("li").filter({ hasText: "set-thing" })).toContainText("outside kiln/, mods/ and emf/mods/");
+  await expect(drop.locator("li").filter({ hasText: "set-thing" })).toHaveCount(0);
   await expect(page.getByTestId("rented-drop-left-out")).toContainText("set-thing");
   await expect(page.getByTestId("rented-drop-left-out")).toContainText("outside kiln/, mods/ and emf/mods/");
   // the plan warns when a mod runs at start and the server's Kiln is too old to give it game data then
@@ -166,6 +166,7 @@ test("a Kiln modpack dropped on a rented server shows its server mods and lists 
   await expect(client.locator("li").first()).toHaveAttribute("title", "isle-hud");
   await expect(pack.getByRole("list", { name: "Can't go on a server" })).toContainText("outside kiln/, mods/ and emf/mods/");
   await expect(page.getByTestId("rented-drop-left-out")).toContainText("Tweaks");
+  await expect(page.getByRole("dialog").getByText("Tweaks", { exact: true })).toHaveCount(1);
   await expect(page.getByTestId("rented-drop-next")).toBeEnabled();
   await page.getByRole("button", { name: "Cancel" }).click();
   await expect(drop).toBeHidden();

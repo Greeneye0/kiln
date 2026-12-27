@@ -205,7 +205,7 @@ export function PackSection({ section }: { section: ReturnType<typeof packSectio
               <span className="k-hint">{t(SKIP_TITLE[g.why])}</span>
               <ul className="k-srv-pack-mods" aria-label={t(SKIP_TITLE[g.why])} data-why={g.why}>
                 {g.mods.map((s) => (
-                  <li key={entryKey(s.entry)} className="k-srv-pack-mod" title={s.entry.id}>
+                  <li key={JSON.stringify([entryKey(s.entry), s.reason])} className="k-srv-pack-mod" title={s.entry.id}>
                     <ModIcon kind={s.entry.kind} entry={s.entry} />
                     <span className="k-stack" style={{ gap: 0, minWidth: 0 }}>
                       <b>{s.name}</b>
@@ -232,14 +232,15 @@ function leftOutReason(part: LeftOutPart, t: ReturnType<typeof useT>): string | 
 }
 
 /** Visible warning banner naming every part of a download, pack or add left out of the server, and why. */
-export function LeftOutBanner({ title, parts, testid, onDismiss }: { title: string; parts: LeftOutPart[]; testid: string; onDismiss?: () => void }) {
+export function LeftOutBanner({ title, parts, testid, onDismiss, packs = [] }: { title: string; parts: LeftOutPart[]; testid: string; onDismiss?: () => void; packs?: ReturnType<typeof packSections> }) {
   const t = useT();
   if (!parts.length) return null;
+  const rows = parts.filter((p) => p.source !== "pack" || !packs.some((section) => section.pack.name === p.pack));
   return (
     <div data-testid={testid}>
       <Banner tone="warn" title={title} actions={onDismiss ? <Button size="s" variant="ghost" onClick={onDismiss}>{t("common.dismiss")}</Button> : undefined}>
-        <ul className="k-stack" style={{ gap: 4, margin: 0, paddingLeft: 18 }}>
-          {parts.map((p) => {
+        {rows.length > 0 && <ul className="k-stack" style={{ gap: 4, margin: 0, paddingLeft: 18 }}>
+          {rows.map((p) => {
             const why = leftOutReason(p, t);
             return (
               <li key={p.key}>
@@ -248,10 +249,21 @@ export function LeftOutBanner({ title, parts, testid, onDismiss }: { title: stri
               </li>
             );
           })}
-        </ul>
+        </ul>}
+        {packs.map((p) => <PackSection key={p.pack.file + p.pack.name} section={p} />)}
       </Banner>
     </div>
   );
+}
+
+/** Keep the grouped pack notices and show each skipped part in just one place. */
+export function DropLeftOut({ plan, parts, testid }: { plan: ServerAddPlan; parts: LeftOutPart[]; testid: string }) {
+  const t = useT();
+  const packs = packSections(plan);
+  return <>
+    {packs.filter((p) => !p.count).map((p) => <PackSection key={p.pack.file + p.pack.name} section={p} />)}
+    <LeftOutBanner title={t("servers.addMods.leftOutTitle", { count: parts.length })} parts={parts} testid={testid} packs={packs.filter((p) => p.count)} />
+  </>;
 }
 
 /** The Add mods dialog for `paths` (a drop or the file dialog): the plan, then the install. */
@@ -288,7 +300,7 @@ export function ServerAddDialog({ id, name, paths, onClose, onLeftOut }: { id: s
   const need = liveNeed(plan ?? undefined);
   const stopFor = needStop(plan ?? undefined);
   const entries = installEntries(plan ?? undefined);
-  const packs = packSections(plan ?? undefined);
+  const accepted = plan?.items.filter((i) => i.action !== "refused") ?? [];
   const leftOut = leftOutOf(plan ?? undefined);
   const picks = offers.filter((o) => chosen.has(entryKey(o.entry)) && !!profileId && !!game);
   // (dev.32.25) the plan's rows say what replaces a copy put there by hand and which mod changes characters when
@@ -359,13 +371,13 @@ export function ServerAddDialog({ id, name, paths, onClose, onLeftOut }: { id: s
         {!!error && <Banner tone="err" title={t("servers.addMods.cantRead")}>{errorText(error)}</Banner>}
         {plan && (
           <>
-            {plan.items.length > 0 && (
+            {accepted.length > 0 && (
               <ul className="k-list k-srv-add-list" aria-label={t("servers.addMods.planLabel")} style={{ maxHeight: "40vh", overflow: "auto" }}>
-                {plan.items.map((i) => <PlanRow key={entryKey(i.entry)} item={i} />)}
+                {accepted.map((i) => <PlanRow key={entryKey(i.entry)} item={i} />)}
               </ul>
             )}
             {plan.items.length > 0 && !entries.length && <span className="k-hint">{t("servers.addMods.nothing")}</span>}
-            {packs.map((p) => <PackSection key={p.pack.file + p.pack.name} section={p} />)}
+            <DropLeftOut plan={plan} parts={leftOut} testid="add-left-out" />
             {asks.changesCharacters.length > 0 && (asks.changesCharacters.every((c) => c.world)
               ? <Banner tone="warn" title={t("servers.addMods.worldTitle")}>{t("servers.addMods.worldText", { names: asks.changesCharacters.map((c) => c.name).join(", ") })}</Banner>
               : <Banner tone="warn" title={t("servers.addMods.charsTitle")}>{t("servers.addMods.charsText", { names: asks.changesCharacters.map((c) => c.name).join(", ") })}</Banner>)}
@@ -383,7 +395,6 @@ export function ServerAddDialog({ id, name, paths, onClose, onLeftOut }: { id: s
                 ))}
               </div>
             )}
-            {leftOut.length > 0 && <LeftOutBanner title={t("servers.addMods.leftOutTitle", { count: leftOut.length })} parts={leftOut} testid="add-left-out" />}
             {plan.notes.length > 0 && (
               <Fold title={t("servers.addMods.notesFold", { count: plan.notes.length })}>
                 {plan.notes.map((n) => <span key={n} className="k-hint">{n}</span>)}

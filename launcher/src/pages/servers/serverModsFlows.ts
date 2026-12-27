@@ -18,7 +18,7 @@ import { flowRunning, runFlow, type FlowSpec, type StepSpec } from "./serverActi
 import { restartFlow, stepStart, stepStop } from "./serverFlows";
 import { sk } from "./serverApi";
 import { askFirst, type MatchApply } from "./ServerModsPanes";
-import { entryKey as addEntryKey, type LeftOutPart } from "./serverAddMods";
+import { leftOutOf, type LeftOutPart } from "./serverAddMods";
 import { addAsk, askEmpty, askOf, isAdmin, joinAsk, modName, oneAtATime, removalAsk, targetOf, withReplaced, type ModsAsk } from "./serverModsModel";
 
 /** The server the actions are for. */
@@ -75,11 +75,9 @@ export async function addToServer(s: ModsServer, refs: LibraryRef[], onServer?: 
   } catch (e) { toast.error(e, t("servers.addMods.failed")); return false; }
   const refused = items.filter((i) => i.action === "refused");
   let go = items.filter((i) => i.action === "new" || i.action === "update");
-  if (refused.length) {
-    onLeftOut?.(refused.map((i) => ({ key: addEntryKey(i.entry), name: i.name, reason: i.reason ?? null, source: "refused" })));
+  if (onLeftOut) onLeftOut(leftOutOf({ items, skipped: [] }));
+  else if (refused.length) {
     toast.info(t("servers.mods.cantGo", { server: s.name }), refused.map((i) => `${i.name}: ${i.reason ?? ""}`).join(" "));
-  } else if (go.length) {
-    onLeftOut?.([]);
   }
   if (!go.length) {
     if (!refused.length) toast.info(t("servers.mods.alreadyThere", { server: s.name }), items.map((i) => i.name).join(", "));

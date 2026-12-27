@@ -240,3 +240,12 @@ test("leftOutOf collects refused kinds, skipped files and skipped pack parts, an
   expect(html).toContain("XHL Pack");
   expect(html).not.toContain("<details");
 });
+
+test("repeated reports of a skipped part appear once and different paths remain distinct", () => {
+  const refusal = item("hud", { action: "refused", reason: "client" });
+  const file = { path: "/a/readme.txt", reason: "no mod" };
+  const part = sk("hud", "client");
+  const rows = leftOutOf({ items: [refusal, refusal], skipped: [file, file, { ...file, path: "/b/readme.txt" }], packSkipped: [part, part] });
+  expect(rows.map((r) => r.source)).toEqual(["refused", "skipped", "skipped", "pack"]);
+  expect(new Set(rows.map((r) => r.key)).size).toBe(rows.length);
+});
