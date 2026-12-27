@@ -670,6 +670,38 @@ pub struct KilnRenderPhoto {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnTerrainRequest {
+    pub size: u32,
+    pub refresh: u32,
+    pub minimum: [f32; 3],
+    pub maximum: [f32; 3],
+    pub capacity: u64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnTerrainChunk {
+    pub first: [i32; 3],
+    pub extent: [u32; 3],
+    pub age_ms: u64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnTerrainSnapshot {
+    pub size: u32,
+    pub refreshed: u32,
+    pub request: KilnTerrainRequest,
+    pub revision: u64,
+    pub bytes: u64,
+    pub chunks: u64,
+    pub omitted: u64,
+    pub detail: [core::ffi::c_char; 128],
+    pub omission: [core::ffi::c_char; 128],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnRenderApi {
     pub header: KilnServiceHeader,
     pub status: Option<unsafe extern "C" fn(*mut KilnRenderStatus) -> KilnResult>,
@@ -739,4 +771,6 @@ pub struct KilnRenderApi {
     pub mesh_read: Option<unsafe extern "C" fn(KilnOwner, KilnHandle, *mut KilnRenderMeshState) -> KilnResult>,
     pub mesh_material: Option<unsafe extern "C" fn(KilnOwner, KilnHandle, *mut KilnRenderMaterial) -> KilnResult>,
     pub texture_photo: Option<unsafe extern "C" fn(KilnOwner, KilnHandle, *const KilnRenderCapture, *mut KilnRenderPhoto) -> KilnResult>,
+    pub terrain_watch: Option<unsafe extern "C" fn(KilnOwner, KilnHandle, *const KilnTerrainRequest, *mut KilnHandle) -> KilnResult>,
+    pub terrain_read: Option<unsafe extern "C" fn(KilnOwner, KilnHandle, *mut KilnTerrainSnapshot, *mut u8, usize) -> KilnResult>,
 }

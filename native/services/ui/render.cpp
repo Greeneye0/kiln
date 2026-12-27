@@ -32,6 +32,7 @@
 #include "faces.h"
 #include "gpu_frames.h"
 #include "frame_stages.h"
+#include "terrain_region.h"
 #include "mesh_draw.h"
 #include "scene_surface.h"
 #include "mesh_glow.h"
@@ -574,13 +575,14 @@ const KilnRenderApi kTable = {
     &kui::stages::watch, &kui::stages::read,
     &kui::mesh::submit, &kui::mesh::read, &kui::mesh::material,
     &kui::rtex::texture_photo,
+    &kui::region::request, &kui::region::read,
 };
 // kiln-game-value: not a game value: the size of Kiln's own kiln.render C ABI table (kiln_render.h)
-static_assert(sizeof(kTable) == 544 && offsetof(KilnRenderApi, gpu_frames) == 304 && offsetof(KilnRenderApi, surface_create) == 312 &&
+static_assert(sizeof(kTable) == 560 && offsetof(KilnRenderApi, gpu_frames) == 304 && offsetof(KilnRenderApi, surface_create) == 312 &&
               offsetof(KilnRenderApi, glow_set) == 352 && offsetof(KilnRenderApi, overlay_image_create) == 384 &&
               offsetof(KilnRenderApi, model_colors_set) == 424 && offsetof(KilnRenderApi, texture_set_pixels) == 456,
               "kiln.render v9 with scene surfaces (33.3), mesh glow (33.10), overlays (1.0), model colours (33.28) and the "
-              "pixel upload, surface probes, frame watches, meshes, materials and photos (1.0): 544 bytes");
+              "pixel upload, surface probes, frame watches, meshes, materials, photos and terrain (1.0): 560 bytes");
 
 bool cst(const char* n, int64_t* out) { return g_api->constant(KilnStr{n, std::strlen(n)}, out) == KILN_OK; }
 bool feat(const char* n) { return g_api->feature(KilnStr{n, std::strlen(n)}); }
@@ -744,6 +746,7 @@ KilnResult styled_text(ImDrawList* d, uint32_t id, float x, float y, const char*
 const void* render_table() { return &kTable; }
 
 void render_owner_retired(KilnOwner owner) {
+    region::retire(owner);
     stages::retire(owner);
     {
         std::lock_guard lk(g_mu);

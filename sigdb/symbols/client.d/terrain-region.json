@@ -1,0 +1,37 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "The Worst Map Mod 1.4.7, MIT, Copyright (c) 2026 Greeneye0. Check its MeshRegion span against both caller and callee. The mesher constructor and ready test identify the two sources. Compare the origin with build/world.origin. The locked caller, both root loops and the recursive call must agree with the named entries before requesting any refresh.",
+  "symbols": {
+    "@region/Sources": {"find": [{"pattern": "49 8B 47 28 48 89 87 {region/source:d32} 49 8B 47 30 48 89 87 {region/other:d32} 49 8B 47 38 48 89 87"}]},
+    "@region/Ready": {"find": [{"pattern": "48 8B 8B {region/source:d32} E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 4C 39 B3 ?? ?? 00 00 0F 84 ?? ?? ?? ?? 48 8B 8B {region/other:d32} 48 85 C9 74 0D"}]},
+    "@region/Origin": {"find": [{"pattern": "0F 10 42 {region/origin:d8} 48 8B C1 0F 29 01 C3 CC CC CC CC CC 48 8B 42 20 F2 0F 10 40 0C"}]},
+    "@region/Worker": {"find": [{"pattern": "44 89 BC CD A0 00 00 00 44 89 BC CD A4 00 00 00 44 89 BC CD A8 00 00 00 48 8B 44 FD F8 44 89 A4 CD AC 00 00 00 48 89 84 CD 90 00 00 00 48 8B 44 FD 00 48 89 84 CD 98 00 00 00"}]},
+    "@region/Span": {"find": [{"pattern": "8B 43 28 48 8D 54 24 40 F2 0F 10 43 20 48 8D 4C 24 50 44 8B 4B 1C 4C 8B C5 89 44 24 38 8B 43 18 89 44 24 48 48 8B 03 48 89 44 24 50 48 8B 43 08 48 89 44 24 58 48 8D 44 24 30 F2 0F 11 44 24 30 F2 0F 10 43 10 48 89 44 24 20 F2 0F 11 44 24 40 E8 ?? ?? ?? ?? 40 22 F8 48 8D 5B 30"}]},
+    "@region/Locked": {"find": [{"pattern": "48 8D B9 38 03 00 00 48 8B F1 48 8B CF 49 8B D8 4C 8B ?? E8 ?? ?? ?? ?? 80 BE 68 03 00 00 00 0F 85 ?? ?? ?? ?? 48 8B CE E8 {region/Process:rel32} 8B 86"}]},
+    "@region/Box": {"find": [{"pattern": "48 8B 96 {region/nodes:d32} 4C 8D 44 24 40 48 03 D3 0F 29 44 24 40 48 8B CE 0F 29 4C 24 50 C6 44 24 60 01 E8 {region/BoxMark:rel32} 48 8B 86 {region/count:d32} 48 FF C7 0F 28 44 24 20 48 83 C3 {region/stride:d8} 0F 28 4C 24 30"}]},
+    "@region/All": {"find": [{"pattern": "48 8B 96 {region/nodes:d32} 4C 8D 44 24 40 49 03 D6 C6 44 24 60 00 48 8B CE E8 {region/AllMark:rel32} 49 FF C7 49 83 C6 {region/stride:d8} 4C 3B BE {region/count:d32} 72 D4"}]},
+    "@region/Children": {"find": [{"pattern": "0F 28 03 4C 8D 44 24 20 0F 28 4B 10 48 8B CD 48 6B D0 {region/stride:d8} 0F 29 44 24 20 0F 28 43 20 0F 29 4C 24 30 0F 29 44 24 40 48 03 56 ?? E8 {region/ChildMark:rel32} FF C7 8B C7 48 3B 46 ??"}]},
+    "@region/Pool": {"find": [{"pattern": "FF 0E 44 39 7B ?? 74 17 8B 53 ?? 48 8B 8D {region/pool:d32} E8 ?? ?? ?? ?? FF 07 44 89 7B ?? FF 0E 48 83 7B ?? 00"}]},
+    "@region/Release": {"find": [{"pattern": "45 33 FF 44 39 7A ?? 74 17 8B 52 ?? 48 8B 89 {region/pool:d32} E8 ?? ?? ?? ?? FF 07 44 89 7B ?? FF 0E"}]}
+  },
+  "constants": {
+    "region/source": {"min_votes": 2},
+    "region/other": {"min_votes": 2},
+    "region/origin": {"min_votes": 1},
+    "region/nodes": {"min_votes": 2},
+    "region/count": {"min_votes": 2},
+    "region/stride": {"min_votes": 3},
+    "region/pool": {"min_votes": 2}
+  },
+  "features": {
+    "render.terrain_region": {
+      "symbols": ["@region/Sources", "@region/Ready", "@region/Origin", "@region/Worker", "@region/Span"],
+      "constants": ["region/source", "region/other", "region/origin"]
+    },
+    "render.terrain_refresh": {
+      "symbols": ["@region/Locked", "@region/Box", "@region/All", "@region/Children", "@region/Pool", "@region/Release", "region/Process", "region/BoxMark", "region/AllMark", "region/ChildMark"],
+      "constants": ["region/nodes", "region/count", "region/stride", "region/pool"]
+    }
+  }
+}

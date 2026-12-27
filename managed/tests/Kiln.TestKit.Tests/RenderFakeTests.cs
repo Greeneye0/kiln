@@ -17,11 +17,13 @@ public sealed unsafe class RenderFakeTests
     [Fact]
     public void TheTableIsTheHeaders()
     {
-        // The kit reports v6 plus pictures, retained scene meshes and the material tail from kiln_render.h.
+        // The kit reports v6 plus pictures, retained scene meshes, materials, photos and terrain.
         // The other appended functions remain null.
         var t = (uint*)KitBackend.Instance.Service("kiln.render", 1);  // KilnServiceHeader { size, version }
         Assert.True(t != null);
-        Assert.Equal((544u, 6u), (t[0], t[1]));
+        Assert.Equal((560u, 6u), (t[0], t[1]));
+        var terrain = (RenderNative.TableTerrain*)t;
+        Assert.True(terrain->TerrainWatch != null && terrain->TerrainRead != null);
     }
 
     [Fact]

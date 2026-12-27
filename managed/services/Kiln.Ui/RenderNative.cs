@@ -588,6 +588,49 @@ internal static unsafe class RenderNative
         public delegate* unmanaged[Cdecl]<ulong, ulong, Capture*, Photo*, int> TexturePhoto;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TerrainRequest
+    {
+        public uint Size, Refresh;
+        public System.Numerics.Vector3 Minimum, Maximum;
+        public ulong Capacity;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TerrainResult
+    {
+        public uint Size, Refreshed;
+        public TerrainRequest Request;
+        public ulong Revision, Bytes, Chunks, Omitted;
+        public fixed byte Detail[128], Omission[128];
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TerrainHeader
+    {
+        public int X, Y, Z, SizeX, SizeY, SizeZ;
+        public ulong AgeMs;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableTerrain
+    {
+        public TablePhotos Base;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, TerrainRequest*, ulong*, int> TerrainWatch;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, TerrainResult*, byte*, nuint, int> TerrainRead;
+    }
+
+    public static TableTerrain* Terrain
+    {
+        get
+        {
+            var t = T;
+            if (t == null || t->Header.Size < (uint)sizeof(TableTerrain)) return null;
+            var tail = (TableTerrain*)t;
+            return tail->TerrainWatch != null && tail->TerrainRead != null ? tail : null;
+        }
+    }
+
     public static TableMaterials* Materials
     {
         get
