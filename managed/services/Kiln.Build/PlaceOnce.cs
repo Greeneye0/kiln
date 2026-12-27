@@ -107,7 +107,7 @@ public static partial class Build
     /// mod already placed <paramref name="key"/> in this world.</summary>
     /// <remarks>A second call for a key that is being placed waits for the first. Inside another PlaceOnce's edit it gets
     /// an error at once instead: two edits could wait for each other. A call that is waiting or placing when the mod
-    /// unloads is answered with an error.</remarks>
+    /// unloads or the world stops is answered with an error.</remarks>
     [TickThreadOnly]
     [RequiresCapability("kiln.build")]
     public static Task<PlaceOnceResult> PlaceOnce(string key, Func<Task<bool>> edit)
@@ -128,20 +128,32 @@ public static partial class Build
     {
         var mine = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var mod = ModContext.CurrentMod;
-        var placing = PlaceOnceRun(key, run, mine);
-        if (placing.IsCompleted || mod is null) return placing;
-        // The unload drops what the mod's scheduler still has queued: a call that waits would never answer and one that
-        // places would never let its key go, so the unload does both.
+        if (mod is null) return PlaceOnceRun(key, run, mine);
+        // Register before entering mod code: the edit itself can trigger shutdown. The scheduler
+        // may never resume the edit, so answer its caller and release its key here too.
         var answer = new TaskCompletionSource<PlaceOnceResult>();
-        void Unloaded()
+        EventSubscription? stop = null;
+        void Detach()
         {
-            Release(mine);
-            answer.TrySetResult(new PlaceOnceResult(false, false, null, null, "the mod unloaded"));
+            stop?.Dispose();
+            mod.Retiring -= Unloaded;
         }
+        void End(string reason)
+        {
+            Detach();
+            Release(mine);
+            answer.TrySetResult(new PlaceOnceResult(false, false, null, null, reason));
+        }
+        void Unloaded() => End("the mod unloaded");
+        stop = Events.On<ServerStoppingEvent>(_ => End("the server world ended"), EventPriority.Lowest);
         mod.Retiring += Unloaded;
+        if (!mod.Alive) Unloaded();
+        else if (Lifecycle.Phase == ServerPhase.Stopping) End("the server world ended");
+        if (answer.Task.IsCompleted) return answer.Task;
+        var placing = PlaceOnceRun(key, run, mine);
         _ = placing.ContinueWith(t =>
         {
-            mod.Retiring -= Unloaded;
+            Detach();
             if (t.IsFaulted) answer.TrySetException(t.Exception!.InnerExceptions);
             else if (t.IsCanceled) answer.TrySetCanceled();
             else answer.TrySetResult(t.Result);
@@ -167,6 +179,7 @@ public static partial class Build
         var until = DateTime.UtcNow + TimeSpan.FromMinutes(5);
         while (!(Spawn.Available ? Spawn.WorldRunning : Grid is not null))
         {
+            if (mine.Task.IsCompleted) return new PlaceOnceResult(false, false, null, null, "the world ended or the mod unloaded");
             if (DateTime.UtcNow > until) return new PlaceOnceResult(false, false, null, null, "the world did not start running");
             await mod.Scheduler.NextTick();
         }
@@ -174,9 +187,10 @@ public static partial class Build
         // several ticks), so a second call meanwhile (two players joining) waits for the first and then finds its record,
         // or places when the first failed.
         var slot = (Mod: mod, Session: Lifecycle.ServerSession, Key: key);
-        bool Ended() => !mod.Alive || Lifecycle.ServerSession != slot.Session || Lifecycle.Phase is ServerPhase.Stopping or ServerPhase.Idle;
+        bool Ended() => mine.Task.IsCompleted || !mod.Alive || Lifecycle.ServerSession != slot.Session || Lifecycle.Phase is ServerPhase.Stopping or ServerPhase.Idle;
         while (true)
         {
+            if (Ended()) return new PlaceOnceResult(false, false, null, null, "the world ended or the mod unloaded");
             Task? running;
             lock (Placing)
                 if (!Placing.TryGetValue(slot, out running)) { Placing[slot] = mine.Task; break; }

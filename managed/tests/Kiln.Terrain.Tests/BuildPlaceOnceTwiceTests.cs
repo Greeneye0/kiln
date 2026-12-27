@@ -85,6 +85,27 @@ public sealed class BuildPlaceOnceTwiceTests
     }
 
     [Fact]
+    public void Stopping_answers_both_calls_and_a_late_success_cannot_record_or_place_again()
+    {
+        FakeBuildTable.Use();
+        using var kit = new KilnHarness();
+        kit.Step(2);
+        FakeBuildTable.Reset();
+        var mod = kit.Load<TerrainFixture>(new ModManifest("placeonce-stop"));
+        kit.Step(2);
+        var slow = new TaskCompletionSource<bool>();
+        var first = kit.As(mod, () => Build.PlaceOnce("camp", () => slow.Task));
+        var second = kit.As(mod, () => Build.PlaceOnce("camp", () => Task.FromResult(true)));
+        kit.Run(() => Events.Post(new ServerStoppingEvent(kit.CurrentStep, "SIGINT")));
+        Assert.True(first.IsCompleted && second.IsCompleted);
+        Assert.False(first.Result.Ok);
+        Assert.False(second.Result.Ok);
+        slow.SetResult(true);
+        kit.Step(5);
+        Assert.False(kit.As(mod, () => Build.WasPlaced("camp")));
+    }
+
+    [Fact]
     public void A_waiter_can_place_after_a_failed_edit()
     {
         FakeBuildTable.Use();
