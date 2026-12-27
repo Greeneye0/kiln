@@ -3,6 +3,27 @@ Kiln.CameraCapability.LocalCut = 8192 -> Kiln.CameraCapability
 Kiln.CameraCapability.LocalDetail = 16384 -> Kiln.CameraCapability
 Kiln.CameraOverride.CutAbove.get -> float?
 Kiln.CameraOverride.CutAbove.init -> void
+Kiln.CameraOverride.CutSlope.get -> Kiln.CameraCutSlope?
+Kiln.CameraOverride.CutSlope.init -> void
+Kiln.CameraCutSlope
+Kiln.CameraCutSlope.CameraCutSlope() -> void
+Kiln.CameraCutSlope.CameraCutSlope(double PointX, double PointZ, float RiseX, float RiseZ) -> void
+Kiln.CameraCutSlope.Deconstruct(out double PointX, out double PointZ, out float RiseX, out float RiseZ) -> void
+Kiln.CameraCutSlope.DisplayName.get -> string!
+Kiln.CameraCutSlope.Equals(Kiln.CameraCutSlope other) -> bool
+Kiln.CameraCutSlope.PointX.get -> double
+Kiln.CameraCutSlope.PointX.init -> void
+Kiln.CameraCutSlope.PointZ.get -> double
+Kiln.CameraCutSlope.PointZ.init -> void
+Kiln.CameraCutSlope.RiseX.get -> float
+Kiln.CameraCutSlope.RiseX.init -> void
+Kiln.CameraCutSlope.RiseZ.get -> float
+Kiln.CameraCutSlope.RiseZ.init -> void
+~override Kiln.CameraCutSlope.Equals(object obj) -> bool
+override Kiln.CameraCutSlope.GetHashCode() -> int
+~override Kiln.CameraCutSlope.ToString() -> string
+static Kiln.CameraCutSlope.operator !=(Kiln.CameraCutSlope left, Kiln.CameraCutSlope right) -> bool
+static Kiln.CameraCutSlope.operator ==(Kiln.CameraCutSlope left, Kiln.CameraCutSlope right) -> bool
 Kiln.CameraOverride.DetailCentre.get -> Kiln.WorldPosition?
 Kiln.CameraOverride.DetailCentre.init -> void
 Kiln.CameraOverride.DetailRadius.get -> float?

@@ -22,6 +22,9 @@ public sealed class SchemaTests
     public void Lens_defaults_and_mode_names_are_valid_shapes()
     {
         Check("""{"cutAbove":0}""", true);
+        Check("""{"cutAbove":0,"cutSlope":{"pointX":4.5,"pointZ":7,"riseX":-0.1,"riseZ":2}}""", true);
+        Check("""{"cutAbove":0,"cutSlope":{"pointX":4.5,"pointZ":7,"riseX":-0.1}}""", false);
+        Check("""{"detailCentre":[0,1,2],"cutSlope":{"pointX":1,"pointZ":2,"riseX":0,"riseZ":0}}""", false);
         Check("""{"detailCentre":[0,-20,7],"detailRadius":120}""", true);
         Check("""{"cutAbove":20,"detailRadius":1}""", false);
         Check("""{"detailCentre":[1,2,3],"detailRadius":-1}""", false);

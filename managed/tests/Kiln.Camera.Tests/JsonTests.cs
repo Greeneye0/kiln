@@ -21,6 +21,23 @@ public sealed class JsonTests
     private static string Write(CameraOverride request) => (string)Invoke(typeof(CameraOverride).GetMethod("ToJson", Type.EmptyTypes), request)!;
 
     [Fact]
+    public void CutSlopeRoundTripsWithItsHeight()
+    {
+        var request = Read("""{"cutAbove":12.6,"cutSlope":{"pointX":123456.789,"pointZ":-30,"riseX":-0.2,"riseZ":0.6}}""");
+        using var doc = JsonDocument.Parse(Write(request));
+        var slope = doc.RootElement.GetProperty("cutSlope");
+        Assert.Equal(123456.789, slope.GetProperty("pointX").GetDouble());
+        Assert.Equal(-30, slope.GetProperty("pointZ").GetDouble());
+        Assert.Equal(-.2f, slope.GetProperty("riseX").GetSingle());
+        Assert.Equal(.6f, slope.GetProperty("riseZ").GetSingle());
+        Assert.Equal(request, Read(Write(request)));
+        Assert.Throws<ArgumentException>(() => CameraRequests.Build(request, CameraEndpoint.Remote, new EntityId(1), "test"));
+        Assert.Throws<ArgumentException>(() => Read("""{"cutSlope":{"pointX":0,"pointZ":0,"riseX":0,"riseZ":0}}"""));
+        Assert.Throws<ArgumentException>(() => Read("""{"cutAbove":0,"cutSlope":{"pointX":0,"pointZ":0,"riseX":0}}"""));
+        Assert.Throws<ArgumentException>(() => Read("""{"cutAbove":0,"cutSlope":{"pointX":0,"pointZ":0,"riseX":0,"riseZ":1e80}}"""));
+    }
+
+    [Fact]
     public void LevelViewRoundTripsLocally()
     {
         var request = Read("""{"cutAbove":12.6,"detailCentre":[-1.25,10,170],"detailRadius":120}""");

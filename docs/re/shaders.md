@@ -218,3 +218,51 @@ These are installed only while the overlay draws (`overlay_drawing_on()`), which
 storage image `g_outputAmbientAndPointLightRadiance`), and its light loop is the shape `fog_patch.cpp` matches: `flags` loaded once
 from `g_lightData` at byte +44 of a 52-byte record, an `OpFAdd` of the loop's running sum and the light's radiance. The rest of the
 reading, with the passes that read `flags`, is [vfx.md](vfx.md) §3.3.
+
+## 6. The two voxel texture rays under a camera cut (since 1.0) **[spv]**
+
+Client 27410447, read offline. The Worst Map Mod 1.5.0 and Town Portals 2.0.14 identified a
+loss of texture detail when a plane cuts through a room. In `renderer/bricks/brick_renderer.gpc`
+each of eight indirect fill passes has two variants. Two more variants count materials. All use
+the same pair of neighbouring rays. The material count variants read the depth in an earlier
+block and split the matrix rows during the first neighbour calculation. The depth must dominate
+both uses. The fill variants already have the rows split. See `native/services/ui/brick_patch.h`.
+
+**Which value is used where.** The pixel's Z comes from component zero of an image fetch.
+Each neighbour pairs X and Y extracted from the same offset screen coordinate with a zero Z.
+Four dot products followed by translations give homogeneous W and the three numerators.
+The reciprocal of W scales the XYZ vector. The only consumer of each such vector is Normalize.
+Its direction enters a dot product with the surface normal and a scale by the inferred intersection
+distance. The difference between the intersection and the original pixel position supplies texture
+gradients. The surface calculation clamps a dot product on one side. Reversing the ray can therefore
+change the intersection and pick a coarse mip. Nothing in the correction changes the pixel position,
+the fetched value itself, the surface normal or the depth buffer.
+
+**Why keep zero for an ordinary view.** For a camera-centred perspective and a fixed pixel, XYZ
+before the divide is proportional to the geometric direction and independent of depth. In ordinary
+reversed depth, W at zero equals the reciprocal far distance. W at the fetched depth is an interpolation
+toward the reciprocal near distance. Both directions agree mathematically when W is positive. Floating
+point division followed by normalization can round differently, which matters at a texture boundary.
+Kiln computes W at zero from the neighbour's actual matrix row. It selects the pixel depth only when
+W is strictly negative and the fetched depth is positive. Ordinary views, depth zero (including sky),
+W equal to zero, unordered comparisons and a near pixel in an ordinary view retain the exact original
+operand. This also preserves all downstream uses in ordinary projection. Kiln does not undo another
+loader's prior substitution.
+
+In the host calculation in `native/services/camera/tests/level_test.cpp`, 486 ordinary comparisons
+include depths 0 and 1, near distances from 0.01 to 2 m and far distances from 100 to 100,000 m.
+Unconditionally substituting the depth changed a unit direction by up to 1.91e-7 in Euclidean
+distance. Keeping zero gave zero difference. In 12 samples at 23 and 40 m above level and inclined
+floors, the original neighbour pointed backward and the corrected unit direction was within 3.52e-8
+of the geometric ray. These are host measurements. Driver rounding, the image under each upscaler,
+and black frames during a cut still need a live client check.
+
+**Startup work.** The offline inventory has 74 containers and 1,502 module references
+(28.8 MB), of which 1,144 are distinct. Counting every reference once, the shared fog/voxel
+prefilter traverses about 5.4 MB of headers and declaration spans. It copies and checks
+180 potential voxel modules (11.65 MB). With duplicates removed those figures are 5.0 MB
+and 164 modules (11.11 MB). These are spans and copy sizes, not a timing or a count of
+physical memory reads. Hashing and matching run on the copies. Only 18 distinct voxel
+modules fit, 1,315,296 bytes in total. Each rewritten module adds 85 words and 16 IDs.
+All 18 validate with Vulkan 1.3 scalar block layout. The game can load fewer variants
+on a given start.

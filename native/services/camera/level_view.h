@@ -39,13 +39,32 @@ inline bool same_lens(const Perspective& p, const kphoto::View& v) {
            v.near_plane > 0 && v.near_plane < v.far_plane && std::isfinite(v.far_plane) && v.fov > 0 && v.fov < kPi;
 }
 
+// The normal points into the room. Work relative to the supplied point in
+// double precision, including at distant positions and with large rises.
+struct Plane {
+    Vec3 inward;
+    double above, below;
+};
+inline Plane plane(const kphoto::View& v, const kphoto::Cut& cut) {
+    const double y = fixed_to_metres(v.position[1]);
+    if (!cut.rise_x && !cut.rise_z)
+        return {{0,-1,0}, y - cut.height, std::max(0., double(cut.height) - cut.floor)};
+    const Vec3 slope{cut.rise_x, -1, cut.rise_z};
+    const Vec3 n = slope * (1. / length(slope));
+    const auto inside = [&](double x, double world_y, double z) {
+        return n.x * (x - cut.point_x) + n.y * (world_y - cut.height) + n.z * (z - cut.point_z);
+    };
+    return {n, -inside(fixed_to_metres(v.position[0]), y, fixed_to_metres(v.position[2])),
+            std::max(0., inside(cut.floor_x, cut.floor, cut.floor_z))};
+}
+
 inline bool project(const Perspective& p, const kphoto::View& v, const kphoto::Cut& cut, Projection& out) {
     if (!cut.enabled || !same_lens(p, v)) return false;
-    const double h = fixed_to_metres(v.position[1]) - cut.height;
+    const auto [inward, h, floor] = plane(v, cut);
     if (!(h > 1)) return false;
     Quat inverse{-v.rotation[0], -v.rotation[1], -v.rotation[2], v.rotation[3]};
     if (!engine_unit(&inverse)) return false;
-    const Vec3 n = rotate(inverse, {0,-1,0});
+    const Vec3 n = rotate(inverse, inward);
     const float sy = 1.f / std::tan(p.fov * .5f), sx = sy / p.aspect;
     if (!(sx > 0 && sy > 0 && std::isfinite(sx) && std::isfinite(sy))) return false;
 
@@ -54,7 +73,6 @@ inline bool project(const Perspective& p, const kphoto::View& v, const kphoto::C
     // A smaller positive scale keeps that corner too. Leave depth headroom for
     // lighting, easing from close rooms to the overview bias of one half.
     const double corner = n.z + std::abs(n.x) / sx + std::abs(n.y) / sy - h / p.far_plane;
-    const double floor = std::max(0.0, double(cut.height) - cut.floor);
     const double distance = (h + floor) / std::max(.05, n.z);
     const double bias = .1 + .4 * std::clamp((distance - 22) / 18, 0., 1.);
     double scale = corner > 0 ? 1 / corner : 1;

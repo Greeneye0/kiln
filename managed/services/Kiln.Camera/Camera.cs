@@ -421,6 +421,7 @@ public static unsafe class Camera
         if ((r.Parts & CameraNative.PartLens) != 0) parts.Add("lens");
         if ((r.Parts & CameraNative.PartClip) != 0) parts.Add("clip");
         if ((r.Parts & CameraNative.PartCut) != 0) parts.Add("cutAbove");
+        if ((r.Parts & CameraNative.PartSlope) != 0) parts.Add("cutSlope");
         if ((r.Parts & CameraNative.PartDetail) != 0) parts.Add("detailCentre");
         if ((r.Parts & CameraNative.PartRadius) != 0) parts.Add("detailRadius");
         if ((r.Parts & CameraNative.PartShake) != 0) parts.Add("shake");

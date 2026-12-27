@@ -212,7 +212,7 @@ bool Frames::selected_photo(const Renderer& r, const kphoto::Pin& pin, kphoto::D
     d.selection = selection_for_draw(r.base(), pin.session, pin.plan, pin.after, &e);
     if (!d.selection) return false;
     d.frame = published() + 1;
-    if (e.wrote & kWroteLevel) d.cut = e.level.cut;
+    d.cut = e.wrote & kWroteLevel ? e.level.cut : kphoto::Cut{};
     const auto& v = d.view;
     EnginePose pose{};
     float lens[3]{};
@@ -243,6 +243,7 @@ bool Frames::captured_photo(const Renderer& r, const kphoto::Pin& pin, const kph
         p.selection != d.selection || p.epoch != pin.session || p.expected.gen != pin.plan ||
         captured_selection_.load(std::memory_order_acquire) != d.selection || !store_.try_read(&s) ||
         s.reason || s.epoch != pin.session || s.frame != d.frame) return false;
+    if (d.cut != (p.expected.wrote & kWroteLevel ? p.expected.level.cut : kphoto::Cut{})) return false;
     --cursor;
     if (!next_outcome(&cursor, &o) || !o.matched || o.gen != pin.plan || o.frame != d.frame) return false;
     const auto& v = d.view;

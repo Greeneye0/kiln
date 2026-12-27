@@ -11219,6 +11219,30 @@
               "min": -3.4028234663852886e+38,
               "max": 3.4028234663852886e+38
             },
+            "cutPointX": {
+              "type": "number",
+              "required": false,
+              "min": -1.7976931348623157e+308,
+              "max": 1.7976931348623157e+308
+            },
+            "cutPointZ": {
+              "type": "number",
+              "required": false,
+              "min": -1.7976931348623157e+308,
+              "max": 1.7976931348623157e+308
+            },
+            "cutRiseX": {
+              "type": "number",
+              "required": false,
+              "min": -3.4028234663852886e+38,
+              "max": 3.4028234663852886e+38
+            },
+            "cutRiseZ": {
+              "type": "number",
+              "required": false,
+              "min": -3.4028234663852886e+38,
+              "max": 3.4028234663852886e+38
+            },
             "detailX": {
               "type": "number",
               "required": false,

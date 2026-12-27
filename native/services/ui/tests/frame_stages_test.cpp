@@ -91,7 +91,7 @@ using Project = void (*)(void*, const void*);
 Project projection{};
 KilnGameTapFn captured{};
 int entered{}, completed{}, snapshots{}, projections{};
-bool level_cut{}, wrong_near{};
+bool level_cut{}, wrong_near{}, leaning{};
 bool spoof{}, twice{}, skip_projection{}, bad_matrix{}, tamper{};
 void matrix(void* out, const void*) {
     ++projections;
@@ -100,6 +100,7 @@ void matrix(void* out, const void*) {
         // A straight down view from Y=50, with the cut and reference at Y=10.
         // W-Z from the biased plane is .5 Z + 20.
         m[0] = m[5] = 1;
+        if (leaning) m[2] = -.125f; // .25 m east per metre, reversed depth, half scale
         m[10] = bad_matrix ? .25f : .5f;
         m[11] = 1;
         m[14] = 20;
@@ -413,6 +414,7 @@ void run() {
             ++entered;
             visit.draw.selection = 62;
             if (level_cut) visit.draw.cut = {true, 10, 10};
+            if (leaning) visit.draw.cut.rise_x = .25f;
             return true;
         },
         [](const kui::photo::Visit& visit) {
@@ -468,16 +470,23 @@ void run() {
     bad_matrix = true; attempt(); bad_matrix = false;
     wrong_near = true; attempt(); wrong_near = false;
     assert(completed == 2);
+    leaning = true;
+    attempt();
+    assert(completed == 3);
+    bad_matrix = true; attempt(); bad_matrix = false;
+    wrong_near = true; attempt(); wrong_near = false;
+    assert(completed == 3);
+    leaning = false;
     level_cut = false;
     eye = saved;
-    std::puts("camera photo: level cut, lighting near, foreign matrix and wrong near passed");
+    std::puts("camera photo: horizontal and sloping cuts, lighting near, foreign matrix and wrong near passed");
     for (auto* fault : {&spoof, &twice, &skip_projection, &bad_matrix, &tamper, &replace_aa, &stop}) {
         *fault = true; attempt(); *fault = false;
         eye = saved;
-        assert(completed == 2);
+        assert(completed == 3);
     }
     result = 0; attempt(); result = 1;
-    assert(completed == 2);
+    assert(completed == 3);
     kui::photo::workers.clear();
     kui::photo::disconnect();
     assert(!active && !named && !nearest && !projection && !captured);

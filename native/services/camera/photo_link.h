@@ -21,7 +21,12 @@ struct View {
 };
 struct Cut {
     bool enabled{};
-    float height{}, floor{};
+    float height{};
+    double floor{};
+    double point_x{}, point_z{};
+    float rise_x{}, rise_z{};
+    double floor_x{}, floor_z{};
+    bool operator==(const Cut&) const = default;
 };
 struct Draw {
     View view{};
@@ -38,5 +43,8 @@ struct Api {
     void (*release)(uint64_t);
     bool (*selected)(const Pin&, uintptr_t renderer, Draw&);
     bool (*captured)(const Pin&, uintptr_t renderer, const Draw&);
+    // The compute pipeline became usable, or the driver declined a variant.
+    // This is advisory and never a condition for a cut or photo.
+    void (*brick_status)(bool ready){};
 };
 } // namespace kphoto

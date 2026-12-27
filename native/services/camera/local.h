@@ -23,6 +23,9 @@ KilnResult local_get_visual(KilnCameraVisual* out, uint32_t* out_reason);
 // row: a KILN_CAP_REASON_* in *reason and the words (valid until the next call of local_start). Null: no reason known
 // on this side (a dedicated server, or the bit is on).
 const char* local_why(uint64_t bit, uint32_t* reason);
+// One update from the resident overlay when the voxel pipeline changes.
+void local_brick_status(bool ready);
+const char* local_cut_note();
 
 }  // namespace kcam
 #endif

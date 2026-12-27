@@ -13,7 +13,7 @@ namespace kcam {
 
 namespace {
 
-constexpr uint32_t kLevelParts = KILN_CAMERA_CUT_ABOVE | KILN_CAMERA_DETAIL_CENTRE | KILN_CAMERA_DETAIL_RADIUS;
+constexpr uint32_t kLevelParts = KILN_CAMERA_CUT_ABOVE | KILN_CAMERA_CUT_SLOPE | KILN_CAMERA_DETAIL_CENTRE | KILN_CAMERA_DETAIL_RADIUS;
 constexpr uint32_t kKnownParts = KILN_CAMERA_MODE | KILN_CAMERA_PATH | KILN_CAMERA_PROFILE | KILN_CAMERA_SHAKE | KILN_CAMERA_LENS | KILN_CAMERA_CLIP | kLevelParts;
 // The authored numbers keep only the guards that protect the game (owner, 0.2.0-dev.31.25: no arbitrary limits): finite
 // values, the world bound on positions, unit rotations, a lens the projection can take. No distance from the player, no
@@ -85,6 +85,13 @@ bool validate(const KilnCameraRequest* r, Stored* out) {
     if ((q.parts & kLevelParts) && (size < sizeof q || q.endpoint != KILN_CAMERA_LOCAL_VISUAL)) return false;
     if (!(q.parts & KILN_CAMERA_CUT_ABOVE)) q.cut_above = 0;
     if (!std::isfinite(q.cut_above)) return false;
+    if (q.parts & KILN_CAMERA_CUT_SLOPE) {
+        if (!(q.parts & KILN_CAMERA_CUT_ABOVE) || !std::isfinite(q.cut_point_x) || !std::isfinite(q.cut_point_z) ||
+            !std::isfinite(q.cut_rise_x) || !std::isfinite(q.cut_rise_z)) return false;
+    } else {
+        q.cut_point_x = q.cut_point_z = 0;
+        q.cut_rise_x = q.cut_rise_z = 0;
+    }
     if (!(q.parts & KILN_CAMERA_DETAIL_CENTRE)) std::memset(q.detail_centre, 0, sizeof q.detail_centre);
     if (!finite_position(q.detail_centre)) return false;
     if (q.parts & KILN_CAMERA_DETAIL_RADIUS) {

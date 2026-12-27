@@ -55,7 +55,12 @@ const char* verdict_name(Verdict v);
 
 // A cheap test of the header and preamble only (before the first OpFunction): one compute entry point "cs_main", a 3D
 // storage image, the int32 constants 52 and 44. No allocation, never reads past `w[n - 1]`.
-bool candidate(const uint32_t* w, size_t n);
+// compute, when requested, reports the common cs_main prefilter for the voxel pass.
+bool candidate(const uint32_t* w, size_t n, bool* compute = nullptr);
+
+// Shared with the voxel material count pass. Both labels must be in the
+// same function and no path from its entry may reach use without source.
+bool dominates(const uint32_t* w, size_t n, uint32_t source, uint32_t use);
 
 // The whole job. `out` is only written on Verdict::patched (it then holds the input plus 41 words). `info` may be null.
 // Never throws except std::bad_alloc; never reads outside `w[0, n)`.

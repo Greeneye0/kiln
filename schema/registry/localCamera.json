@@ -214,7 +214,7 @@
       "state": "proven"
     },
     "level": {
-      "doc": "Hide the scene above a height or move terrain detail for the local view. Accepts both settings together with optional clip planes.",
+      "doc": "Cut the local view along a horizontal or sloping plane, move terrain detail or do both. Accepts optional clip distances.",
       "arguments": {
         "durationMs": {
           "type": "int",
@@ -225,6 +225,34 @@
         "cutAbove": {
           "type": "number",
           "doc": "Hide the scene above this world height in metres.",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "required": false
+        },
+        "cutPointX": {
+          "type": "number",
+          "doc": "World X where cutAbove is given, in metres. Set both point coordinates and both rises with the height.",
+          "min": -1.7976931348623157e+308,
+          "max": 1.7976931348623157e+308,
+          "required": false
+        },
+        "cutPointZ": {
+          "type": "number",
+          "doc": "World Z where cutAbove is given, in metres.",
+          "min": -1.7976931348623157e+308,
+          "max": 1.7976931348623157e+308,
+          "required": false
+        },
+        "cutRiseX": {
+          "type": "number",
+          "doc": "Metres the cut rises per metre east.",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "required": false
+        },
+        "cutRiseZ": {
+          "type": "number",
+          "doc": "Metres the cut rises per metre south.",
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,
           "required": false

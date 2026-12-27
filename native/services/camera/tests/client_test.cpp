@@ -77,7 +77,7 @@ std::string scenario;
 std::string str(KilnStr s) { return std::string(s.ptr ? s.ptr : "", s.len); }
 
 const std::map<std::string, int64_t> kConstants = {
-    {"stages/client.scene", 160},
+    {"stages/client.scene", 160}, {"stages/scene.view", 24}, {"stages/view.features", 16},
     {"camera/render.client_world", 464},     {"camera/render.pose_start", 4616872},   {"camera/render.pose_block1", 4616888},
     {"camera/render.pose_block2", 4616904},  {"camera/render.pose_tail", 4616920},    {"camera/render.near", 4616928},
     {"camera/render.far", 4616932},          {"camera/render.selected_fov", 4616936}, {"camera/render.proj_aspect", 4625336},
@@ -351,11 +351,13 @@ bool KILN_CALL feature(KilnStr name) {
     const std::string n = str(name);
     return !(scenario == "pose-row-off" && n == "camera.local_pose") && !(scenario == "no-cells" && n == "build.read");
 }
-unsigned distance_warnings{}, radius_warnings{};
+unsigned distance_warnings{}, radius_warnings{}, slope_warnings{}, shading_warnings{};
 void KILN_CALL log(KilnOwner, int32_t type, KilnStr message) {
     if (type != KILN_LOG_WARN) return;
     if (str(message).find("over 400 m") != std::string::npos) ++distance_warnings;
     if (str(message).find("over 120 m") != std::string::npos) ++radius_warnings;
+    if (str(message).find("cut slope") != std::string::npos) ++slope_warnings;
+    if (str(message).find("Voxel shading") != std::string::npos) ++shading_warnings;
 }
 uint32_t KILN_CALL side() { return KILN_SIDE_CLIENT; }
 bool KILN_CALL on_thread(uint32_t kind) { return kind == KILN_WORLD_CLIENT || kind == KILN_WORLD_SERVER; }
@@ -424,12 +426,16 @@ void* (*mesh)(void*, const void*, void*, uint64_t){};
 void* (*brick)(void*, void*, void*){};
 unsigned links{}, seen{};
 const void* portal{};
-int scene{}, target{}, context{};
+struct State { uint32_t pad[4]{}; uint32_t features{0x5aa5}; } state, second;
+struct Scene { uint64_t pad[3]{}; State* view{&state}; } scene, other_scene{{},&second};
+int target{}, context{};
+uint32_t original{};
+bool interrupt{}, unwind{}, replaced{}, near_plane{}, after_projection{}, leaning{};
 bool nested{};
 enum class Parts { both, cut, terrain };
 Parts parts{};
 double x{};
-bool expect_cut() { return x != 0 && !nested && parts != Parts::terrain; }
+bool expect_cut() { return x != 0 && !nested && !near_plane && parts != Parts::terrain; }
 bool expect_focus() { return x != 0 && !nested && parts != Parts::cut; }
 float radius{};
 kphoto::Pin pin{};
@@ -481,6 +487,8 @@ void projection(void* output, const void* arg) {
     ++seen;
 }
 void* execute(void* r, void* s, void* c, void* input, void* t) {
+    CHECK(state.features == original && second.features == 0x5aa5);
+    if (after_projection) return r;
     if (!nested) {
         nested = true;
         int other{};
@@ -504,8 +512,23 @@ void* execute(void* r, void* s, void* c, void* input, void* t) {
         CHECK(!std::memcmp(&copy,&other,sizeof other) && v.near_plane == before.near_plane);
     }
     project(matrix,&lens);
+    CHECK(state.features == (expect_cut() ? original & ~1u : original));
+    if (expect_cut()) {
+        // Suspend the change even when an inner view reuses the very same scene.
+        after_projection = true;
+        CHECK(view(r,&other_scene,c,input,t) == r);
+        CHECK(view(r,s,c,input,t) == r);
+        after_projection = false;
+        CHECK(state.features == (original & ~1u) && second.features == 0x5aa5);
+        if (interrupt) return nullptr;
+        if (unwind) throw 77;
+        if (replaced) state.features = 0x42;
+    }
     CHECK(!std::memcmp(&lens,&before,sizeof lens));
-    if (expect_cut()) CHECK(v.near_plane >= 30 && v.near_plane < 32);
+    if (expect_cut()) {
+        CHECK(v.near_plane >= (leaning ? 20 : 30) && v.near_plane < 32);
+        CHECK((matrix[2] != 0) == leaning);
+    }
     else CHECK(v.near_plane == before.near_plane);
     CHECK(brick(t,s,&focus) == t);
     CHECK(!std::memcmp(&focus,&feet,sizeof feet) && !std::memcmp(&params,&stock,sizeof stock));
@@ -542,11 +565,20 @@ void run() {
         photo.aspect = 16.f/9;
         CHECK(photos->selected(pin,reinterpret_cast<uintptr_t>(renderer.data()),photo));
         CHECK(photo.cut.enabled && photo.cut.height == 12 && photo.view.near_plane == 2);
+        CHECK((photo.cut.rise_x != 0) == leaning);
+        if (leaning) CHECK(photo.cut.point_x == 4.25 && photo.cut.point_z == -1.5 && photo.cut.rise_z == .4f);
     }
     int result{};
     seen = 0;
-    CHECK(primary(&result,&scene,&context,&in,&target) == &result);
-    CHECK(seen == 6 && !std::memcmp(&in,&before,sizeof in));
+    original = state.features;
+    try {
+        CHECK(primary(&result,&scene,&context,&in,&target) == (interrupt ? nullptr : &result));
+        CHECK(!unwind);
+    } catch (int value) {
+        CHECK(unwind && value == 77);
+    }
+    CHECK(state.features == (replaced ? 0x42 : original) && second.features == 0x5aa5);
+    CHECK(seen == (interrupt || unwind ? 5u : 6u) && !std::memcmp(&in,&before,sizeof in));
 }
 } // namespace draw
 
@@ -594,7 +626,12 @@ float frame() {
         c.rsi = reinterpret_cast<uintptr_t>(renderer.data());
         cap->fn(&c, cap->user);
     }
-    if (draw::pin.id) CHECK(photos->captured(draw::pin,reinterpret_cast<uintptr_t>(renderer.data()),draw::photo));
+    if (draw::pin.id) {
+        CHECK(photos->captured(draw::pin,reinterpret_cast<uintptr_t>(renderer.data()),draw::photo));
+        auto wrong = draw::photo;
+        wrong.cut.rise_z += .01f;
+        CHECK(!photos->captured(draw::pin,reinterpret_cast<uintptr_t>(renderer.data()),wrong));
+    }
     return fov;
 }
 
@@ -763,6 +800,7 @@ int main(int argc, char** argv) {
         KilnCameraLease id{};
         Done d;
         CHECK(!draw::links);
+        CHECK(draw::state.features == 0x5aa5);
         if (scenario != "level") {
             CHECK(camera->apply(kAuthor, &q, &id, &on_done, &d) == KILN_ERR_UNAVAILABLE && !id && !draw::links);
         } else {
@@ -781,7 +819,16 @@ int main(int argc, char** argv) {
                 pre(); frame(); pre();
                 CHECK(d.seen && d.r.ok);
             };
+            available("camera.local_cut");
+            CHECK(!shading_warnings && rows["camera.local_cut"].text.find("Voxel shading") != std::string::npos);
             start();
+            CHECK(shading_warnings == 1 && photos && photos->brick_status);
+            photos->brick_status(true);
+            available("camera.local_cut");
+            CHECK(rows["camera.local_cut"].text.empty());
+            photos->brick_status(false);
+            available("camera.local_cut");
+            CHECK(rows["camera.local_cut"].text.find("Voxel shading") != std::string::npos);
             v.size = sizeof v;
             CHECK(camera->get_visual(&v,&why) == KILN_OK && v.valid && v.near_plane == 2 && v.far_plane == 500);
             KilnCameraLeaseInfo info{};
@@ -795,6 +842,32 @@ int main(int argc, char** argv) {
             photos->release(draw::pin.id);
             draw::pin = {};
             pre();
+            draw::state.features &= ~1u;
+            frame(); pre(); // already off
+            draw::state.features |= 1u;
+            draw::replaced = true;
+            frame(); pre(); // another writer changed the word
+            draw::replaced = false;
+            draw::state.features = 0x5aa5;
+            draw::interrupt = true;
+            frame(); pre(); // no result from the underlying draw
+            draw::interrupt = false;
+            // An unmatched capture ends the lease. Confirm a clean stock
+            // draw and take a fresh lease before testing a thrown exception.
+            auto after_break = [&] {
+                info.size = sizeof info;
+                CHECK(camera->lease_info(id,&info,nullptr,0) == KILN_ERR_NOT_FOUND);
+                draw::x = draw::radius = 0;
+                frame(); pre();
+                draw::x = q.detail_centre[0];
+                draw::radius = 80;
+                start();
+            };
+            after_break();
+            draw::unwind = true;
+            frame(); pre();
+            draw::unwind = false;
+            after_break();
             auto update = [&](const KilnCameraRequest& request) {
                 Done updated;
                 CHECK(camera->update(kAuthor,id,KILN_CAMERA_PRESERVE_TIMELINE,&request,&on_done,&updated) == KILN_OK);
@@ -814,6 +887,28 @@ int main(int argc, char** argv) {
             CHECK(camera->lease_info(id,&info,nullptr,0) == KILN_OK && info.revision == 4);
             CHECK(info.request.detail_centre[0] == draw::x && info.request.detail_radius == 120);
             CHECK(!distance_warnings && !radius_warnings);
+            auto ramp = q;
+            ramp.parts |= KILN_CAMERA_CUT_SLOPE;
+            ramp.cut_point_x = 4.25;
+            ramp.cut_point_z = -1.5;
+            ramp.cut_rise_x = ramp.cut_rise_z = .4f;
+            draw::leaning = true;
+            update(ramp);
+            CHECK(camera->lease_info(id,&info,nullptr,0) == KILN_OK && info.revision == 5);
+            CHECK(info.request.cut_point_x == 4.25 && info.request.cut_rise_x == .4f);
+            draw::pin = {124,kAuthor,id,5,1,1};
+            CHECK(photos->reserve(draw::pin,+[](uint64_t) {}));
+            frame();
+            photos->release(draw::pin.id);
+            draw::pin = {};
+            pre();
+            ramp.cut_above = 42; // 1.1 m vertically from the eye, less than 1 m normally
+            draw::near_plane = true;
+            update(ramp);
+            ramp.cut_above = 50; // under the ramp
+            update(ramp);
+            CHECK(slope_warnings == 1 && shading_warnings == 1);
+            draw::near_plane = draw::leaning = false;
             auto only = q;
             only.parts &= ~(KILN_CAMERA_CLIP | KILN_CAMERA_LENS);
             only.lens_source = KILN_CAMERA_LENS_NONE;

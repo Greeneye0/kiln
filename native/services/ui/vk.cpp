@@ -1471,7 +1471,7 @@ VkResult VKAPI_CALL hk_create_shader_module(VkDevice dev, const VkShaderModuleCr
             return r;
         }
     }
-    const VkResult r = fog_shader_on() ? fog_create_shader_module(fog_real(), dev, info, a, out)
+    const VkResult r = compute_patches_on() ? fog_create_shader_module(fog_real(), dev, info, a, out)
                                        : R.create_shader_module.load()(dev, info, a, out);
     // Double defense against driver handle reuse: a non-candidate module can never refer to an older patched entry.
     if (r == VK_SUCCESS && out && *out != VK_NULL_HANDLE) {
@@ -1945,11 +1945,11 @@ PFN_vkVoidFunction swap_in(const char* name, PFN_vkVoidFunction real) {
     KUI_SWAP("vkCreateSwapchainKHR", create_swapchain, hk_create_swapchain)
     KUI_SWAP("vkDestroySwapchainKHR", destroy_swapchain, hk_destroy_swapchain)
     KUI_SWAP("vkQueuePresentKHR", present, hk_present)
-    // fog (#203), held-weapon mesh glow (#325) with character overlays, and transparent materials' (surface_shader.cpp) shader patches
-    if (fog_shader_on() || mesh_glow_swap_on() || surface_shader_on()) {
+    // Voxel shading and fog (#203), held-weapon mesh glow (#325) with character overlays, and transparent materials' (surface_shader.cpp) shader patches
+    if (compute_patches_on() || mesh_glow_swap_on() || surface_shader_on()) {
         KUI_SWAP("vkCreateShaderModule", create_shader_module, hk_create_shader_module)
     }
-    if (fog_shader_on()) {
+    if (compute_patches_on()) {
         KUI_SWAP("vkCreateComputePipelines", create_compute_pipelines, hk_create_compute_pipelines)
     }
     if (mesh_glow_swap_on() || surface_shader_on()) {
@@ -2272,11 +2272,11 @@ void say_wine_vulkan(const vk_hooks::HandedOut& h) {
 // of what the patch needs installed, kept apart so that an installer which hooks only these two (with the overlay's drawing off)
 // can call it (kiln#203, DESIGN 8: not built, the owner chose overlay-only).
 void prepare_fog_shader_hooks(HMODULE vulkan, bool& attempted, std::vector<PreparedHook>& prepared) {
-    if (!fog_shader_on() && !mesh_glow_swap_on() && !surface_shader_on()) return;
+    if (!compute_patches_on() && !mesh_glow_swap_on() && !surface_shader_on()) return;
     auto P = [&](const char* n) { return reinterpret_cast<void*>(GetProcAddress(vulkan, n)); };
     hook(h_create_shader_module, P("vkCreateShaderModule"), reinterpret_cast<void*>(KUI_VK_ENTRY(hk_create_shader_module)),
          R.create_shader_module, "vkCreateShaderModule", attempted, prepared, false);
-    if (fog_shader_on()) {
+    if (compute_patches_on()) {
         hook(h_create_compute_pipelines, P("vkCreateComputePipelines"),
              reinterpret_cast<void*>(KUI_VK_ENTRY(hk_create_compute_pipelines)), R.create_compute_pipelines,
              "vkCreateComputePipelines", attempted, prepared, false);

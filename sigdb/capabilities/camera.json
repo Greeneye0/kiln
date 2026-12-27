@@ -92,18 +92,18 @@
       "inputs": {
         "capabilities": ["kiln.client"],
         "symbols": ["camera/RenderFovSelected", "camera/VisualFrameReady", "render/PrimaryFrame", "preview/InnerRender", "preview/SceneRender", "render/ProjectionMatrix"],
-        "constants": ["stages/client.scene"]
+        "constants": ["stages/client.scene", "stages/scene.view", "stages/view.features"]
       },
       "writes": [
         {
-          "what": "the primary scene's projection copy and its temporary lighting distance",
+          "what": "the primary scene's projection copy, temporary lighting distance and visibility bit during an applied cut",
           "at": "native/services/camera/local.cpp#project"
         }
       ],
       "api": ["Camera.SetLocal", "LocalCamera.Level"],
       "evidence": ["native/services/camera/camera.cpp#report_rows", "native/services/camera/local.cpp#primary_view", "native/services/camera/level_view.h#project"],
       "confidence": "guess",
-      "note": "Requires the qualified primary frame and both named calls. Client lighting and the clipped photo still need a game run."
+      "note": "Requires the qualified primary frame and both named calls. Two reads must agree to change visibility. The cut still works without the optional voxel shader change. Client lighting and the clipped photo still need a game run."
     },
     "camera.local_detail": {
       "kind": "service-row",
