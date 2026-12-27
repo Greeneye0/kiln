@@ -2,7 +2,7 @@
 
 Wiki: [dev kit](https://frostdev.io/kiln/wiki/dev-kit), [your first mod](https://frostdev.io/kiln/wiki/first-mod).
 
-`Kiln.Api`, `Kiln.Sdk`, `Kiln.Templates` and `Kiln.TestKit` share the full MDK pack version: `0.2.0-dev.33.40` for this release
+`Kiln.Api`, `Kiln.Sdk`, `Kiln.Templates` and `Kiln.TestKit` share the full MDK pack version: `0.2.0-dev.33.41` for this release
 (the four `.nupkg` files on its GitHub release), or a unique
 `0.2.0-dev.local.<date>.<time>` for a local pack. `0.2.0` is only the source's base version. These packages use a local feed,
 not nuget.org: pass the MDK feed as `--feed` or `$KILN_FEED`. Every template writes a `nuget.config` that clears the sources and maps
@@ -50,13 +50,13 @@ installed MDK to confirm availability. These add typed blocks and/or `blocks/*.j
 **dev.26+:** `dotnet new kiln-unit-test -n MyMod.Tests --mod ../MyMod/MyMod.csproj` makes an xunit project on
 the `Kiln.TestKit` package ([testing.md](testing.md)). `Game` in `KilnServices` references `Kiln.Game` (`Kiln.Ecs` typed reads);
 the build then writes `kiln.gametypes.json` beside the mod, which Kiln checks at load. Release packs carry their full version
-(`0.2.0-dev.33.40`) and an SDK feed folder (`sdk/feed/`). The launcher can move its data folder (Settings, Library, Data
+(`0.2.0-dev.33.41`) and an SDK feed folder (`sdk/feed/`). The launcher can move its data folder (Settings, Library, Data
 folder); after a move, delete a native mod project's `build` folder once (CMake keeps the old SDK path). Not run in a real
 launcher window yet.
 
 The project file:
 ```xml
-<Project Sdk="Kiln.Sdk/0.2.0-dev.33.40">
+<Project Sdk="Kiln.Sdk/0.2.0-dev.33.41">
   <PropertyGroup>
     <KilnModId>my-mod</KilnModId>
     <Version>1.0.0</Version>
