@@ -104,7 +104,7 @@ CastTime, Targeting, OnCast = async cast => { await cast.Impact(template, pos, c
 `Abilities.HoldPrograms(ids)`), `await Abilities.RunImpact(...)`, `Abilities.PlaySequence(actor, guid)`,
 `await Abilities.ApplyBuff(target, buffGuid, duration, caster)`, `Abilities.Attributes.Get/Add`,
 `Abilities.Natives.Register(name, argc, call => ...)` for Impact programs.
-dev.33+: `Abilities.TryPlaySequence(actor, guid, options)` (33.3+) answers why nothing started (`SequencePlayResult`);
+dev.33.3+: `Abilities.TryPlaySequence(actor, guid, options)` answers why nothing started (`SequencePlayResult`);
 `Abilities.HarvestSequenceOf(item)` (33.2+) is a tool's harvest swing (only the animation). A mod's buff stays with a
 character who leaves only when its own definition says `isSaved: true` (33.39+, `Abilities.IsBuffSaved(id)`); other
 effects a mod adds are gone on the next join: give them again. (Saved mod buffs were tried with test players, not yet with a

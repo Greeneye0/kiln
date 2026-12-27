@@ -123,7 +123,7 @@ Comments and trailing commas allowed.
   Events: `QuestStartedEvent`, `QuestStepEvent`, `QuestCompletedEvent`, `QuestFailedEvent` (cancelable), `QuestStateChangedEvent`.
 - Test without a player: `QuestHolder.Synthetic("name")`; `/questadmin reload | state | start | step | advance`. `QuestInput` is a
   lab helper: dev.26+ marks it `[Experimental("KILNX001")]` and hides it (a lab-only project adds `KILNX001` to `NoWarn`).
-- dev.33+: `Quests.DefineNpcCopies(id, template, count)` (33.7+) makes several copies of one villager:
+- dev.33.7+: `Quests.DefineNpcCopies(id, template, count)` makes several copies of one villager:
   `copies.Spawn(count, at, wanderRadius)`, `List()`, `Remove(slot)` (keep the slot numbers to find one after a restart).
   `Quests.BoundNpc("mymod:ilse")` (33.23+) is the entity bound to an NPC id. `SurvivorSummoningEvent` /
   `SurvivorSummonAcceptedEvent` (33.7+): a player's Summoning Staff is about to place, move or assign a survivor (cancel
