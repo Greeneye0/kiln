@@ -39,6 +39,7 @@ struct ArrowRow {
     uint8_t at_marker;
     uint8_t pad1[7];
 };
+// kiln-game-value: kept: sigdb @map/Players.row pins the row's size and stores on each build; without it map.players is off
 static_assert(sizeof(ArrowRow) == 0x40 && offsetof(ArrowRow, pos) == 8 && offsetof(ArrowRow, metres) == 0x20 &&
               offsetof(ArrowRow, offset) == 0x30 && offsetof(ArrowRow, at_marker) == 0x38);
 struct ArrowList {

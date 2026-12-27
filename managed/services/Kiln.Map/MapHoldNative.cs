@@ -11,7 +11,7 @@ internal static unsafe class MapHoldNative
 {
     // kiln-game-value: not a game value: kiln.map's own numbers (KILN_MAP_* in kiln_map.h), never the game's
     public const uint KindInput = 1, KindPoint = 2;
-    public const uint StateOff = 0, StateNone = 1, StateActive = 2, StateWaiting = 3;
+    public const uint StateOff = 0, StateNone = 1, StateActive = 2, StateWaiting = 3;  // kiln-game-value: not a game value: KILN_MAP_HOLD_* in kiln_map.h
     public const uint MarkerFound = 1, MarkerPlace = 2;
     public const uint LookFogColour = 1, LookFogOpacity = 2, LookOwnArrow = 4, LookOtherArrows = 8, LookTerrain = 16;
     public const uint WhyNotOpen = 2, WhyBusy = 5, WhyNotSeen = 7;
