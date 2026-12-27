@@ -79,11 +79,15 @@ fn update_recovery_never_starts_an_unreadable_update() {
 #[test]
 fn update_recovery_only_restarts_a_running_server_unless_no_start() {
     let host = Host::new("unchanged");
-    for (state, args) in [("inactive", &[][..]), ("active", &["--no-start"][..])] {
+    for (state, args) in [("inactive", &[][..]), ("deactivating", &[][..]), ("active", &["--no-start"][..])] {
         let err = host.update(state, args);
         assert!(err.contains("steamcmd did not report success"), "{err}");
         assert!(!host.0.join("starts").exists(), "{err}");
     }
+    host.script("steamcmd", "echo \"Success! App '2278520' fully installed.\"");
+    let out = host.command().args(["update", "test", "--no-port", "--timeout", "0"]).env("STATE", "deactivating").output().unwrap();
+    assert!(out.status.success() && !host.0.join("starts").exists(), "{out:?}");
+    host.script("steamcmd", "exit 8");
     let err = host.update("active", &[]);
     assert!(err.contains("steamcmd did not report success") && err.contains("started again"), "{err}");
     fs::create_dir(host.0.join("game/savegame")).unwrap();
