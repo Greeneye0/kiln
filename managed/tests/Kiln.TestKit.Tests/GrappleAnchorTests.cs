@@ -101,6 +101,22 @@ public sealed class GrappleAnchorTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void ALineWaitsUntilItsOfferIsGoneInBothWorldsOfAHost()
+    {
+        GrappleFrame f = new(Host, 1, 1, 5000, 0, Point, default, 1);
+        GrappleStages.Line server = new(f, 1) { Shown = true }, prediction = new(f, 1) { Shown = true };
+        Assert.False(server.Over(prediction));
+        server.Shown = false;  // the server's program ran, the player's own not yet
+        Assert.False(server.Over(prediction));
+        prediction.Shown = false;
+        Assert.True(server.Over(prediction));
+        Assert.True(new GrappleStages.Line(f, 1).Over(null));
+        // Never for long: a program that doesn't run any more must not keep the line.
+        GrappleStages.Line stuck = new(f, 1) { Shown = true };
+        Assert.Equal([false, false, true], new[] { stuck.Over(null), stuck.Over(null), stuck.Over(null) });
+    }
+
+    [Fact]
     public void ALossWithoutReadableFeetTellsTheLastKnownPlace()
     {
         using var kiln = new KilnHarness();
@@ -606,6 +622,51 @@ public sealed class GrappleAnchorTests(ITestOutputHelper output)
         Assert.NotEqual(0, sight.Count);
         sight.Forget(6005 + 2 * AnchorSight.Holds);
         Assert.Equal(0, sight.Count);
+    }
+
+    [Fact]
+    public void OfTwoPointsInOnePlaceTheOlderOneIsTakenAlsoBehindABlockedOne()
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<TkCommandsMod>();
+        kiln.Step();
+        WorldPosition saddle = new(2, 1.5, 14), wall = new(0, 1.5, 14);
+        var sight = new AnchorSight((_, to) => to != wall);
+        GrappleAnchor At(WorldPosition p) => kiln.As(mod, () => GrappleAnchors.Add(p, _ => { }));
+        GrappleAnchor older = At(saddle), newer = At(saddle), blocked = At(wall);
+        Assert.Same(older, sight.Choose([older, newer], Host, 7, default, Vector3.UnitZ, 1000));
+        Assert.Same(older, sight.Choose([older, newer, blocked], Host, 7, default, Vector3.UnitZ, 1000));
+    }
+
+    [Fact]
+    public void AFastPointIsLookedAtAgainAfterTwoMetresAndANewOneAtOnce()
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<TkCommandsMod>();
+        kiln.Step();
+        List<WorldPosition> asked = [];
+        var clear = true;
+        var sight = new AnchorSight((_, to) => { asked.Add(to); return clear; });
+        GrappleAnchor Add(WorldPosition p) => kiln.As(mod, () => GrappleAnchors.Add(p, _ => { }));
+        // 20 m/s across the view, 60 steps a second, behind a wall from the start of the second half on.
+        var flying = Add(new(-3, 1.5, 20));
+        var late = 0;
+        for (var i = 0; i < 18; i++)
+        {
+            clear = i < 9;
+            WorldPosition at = new(-3 + i / 3d, 1.5, 20);
+            Assert.True(kiln.As(mod, () => flying.Move(at)));
+            var got = sight.Choose([flying], Host, 7, default, Vector3.UnitZ, 1000 + i * 1000 / 60);
+            if (clear) Assert.Same(flying, got);
+            else if (got != null) late++;
+        }
+        Assert.InRange(late, 0, 7);  // an eighth of a second at most
+        for (var i = 1; i < asked.Count; i++) Assert.InRange(asked[i].DistanceTo(asked[i - 1]), 0, 2.34);
+        // The player turns to another point in the same moment: it doesn't wait for the first one's turn.
+        clear = true;
+        var other = Add(new(14, 1.5, 0));
+        Assert.Same(other, sight.Choose([flying, other], Host, 7, default, Vector3.UnitX, 1290));
+        Assert.Equal(other.Position, asked[^1]);
     }
 
     [Fact]

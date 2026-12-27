@@ -56,6 +56,11 @@ internal sealed class GrappleStages(WorldKind world, GrappleLayout layout) : IDi
 
         internal bool Travelled(byte? now) => now != Travel;
 
+        // Asked once a step after the point is gone. A retired Update gets the next run of the program to do Exit, and an offer
+        // the next one to go, on a host in both worlds.
+        internal bool Over(Line? prediction) =>
+            !Shown && prediction is not { Shown: true } && (Ended || !(Taken || Held)) || ++Draining > 2;
+
         internal WorldPosition? Sample(long clock)
         {
             if (Current is not { } f) return null;

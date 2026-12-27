@@ -135,8 +135,7 @@ internal sealed class LiveAnchorWorld : IAnchorWorld
         {
             if (line.Current == null)
             {
-                // Give a retired Update the next run of the program to do Exit, and an offer the next one to go.
-                if (!line.Shown && (line.Ended || !(line.Taken || line.Held)) || ++line.Draining > 2) Drop(p);
+                if (line.Over(_host?.Lines.GetValueOrDefault(p))) Drop(p);
             }
             else if (Session(p) != line.Session) Drop(p);
         }
@@ -277,8 +276,8 @@ internal sealed class AnchorSight(Func<WorldPosition, WorldPosition, bool> clear
             var score = Vector3.Dot(Vector3.Normalize(a.Position.ToVector3() - eyes.ToVector3()), look);
             if (score > .9f) _aimed.Add((score, a));
         }
-        // The best one first: nobody asks about the points behind it.
-        if (_aimed.Count > 1) _aimed.Sort((x, y) => y.Score.CompareTo(x.Score));
+        // The best one first, of two alike the older: nobody asks about the points behind it.
+        if (_aimed.Count > 1) _aimed.Sort((x, y) => (y.Score, x.Point.Id).CompareTo((x.Score, y.Point.Id)));
         foreach (var (_, a) in _aimed)
             if (Sees(a, (p, session, a.Id), eyes, now)) return a;
         return null;
