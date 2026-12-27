@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "registry": {
+    "alter": [
+      { "registry": "items",     "select": { "id": "adopt-mix:code_item_01" },     "field": "maxStack", "op": { "set": 77 } },
+      { "registry": "items",     "select": { "id": "adopt-mix:block-shard" },      "field": "maxStack", "op": { "set": 88 } },
+      { "registry": "buffs",     "select": { "id": "adopt-mix:pack_buff_01" },     "field": "duration", "op": { "set": 95 } },
+      { "registry": "perks",     "select": { "id": "adopt-mix:pack_perk_01" },     "field": "value",    "op": { "add": 10 } },
+      { "registry": "creatures", "select": { "id": "adopt-mix:pack_creature_01" }, "field": "level",    "op": { "set": 17 } },
+      { "registry": "impacts",   "select": { "id": "adopt-mix:pack_impact_01" },   "field": "lifetime", "op": { "set": 9 } },
+      { "registry": "buffs",     "select": { "id": "adopt-bulk:bulk_buff_0500" },  "field": "duration", "op": { "set": 180 } },
+      { "registry": "items",     "select": { "id": "adopt-mix:pack_item_*" },      "field": "maxStack", "op": { "set": 66 } },
+      { "registry": "buffs",     "select": { "id": "adopt-bulk:bulk_buff_00*" },   "field": "duration", "op": { "set": 150 } },
+      { "registry": "recipes",   "select": { "id": "adopt-mix:code_recipe_01" },   "field": "inputs",   "list": { "append": [ { "item": "game:material_t1_twigs", "count": 2 } ] } },
+      { "registry": "items",     "select": { "id": "adopt-mix:code_item_03" },     "field": "perks",    "list": { "replace": [ "game:perk_max_adder_health_t7" ] } },
+      { "registry": "items",     "select": { "id": "adopt-mix:missing_item" },     "field": "maxStack", "op": { "set": 10 } },
+      { "registry": "items",     "select": { "id": "adopt-mix:code_item_02" },     "field": "maxStack", "op": { "add": 70000 } },
+      { "registry": "buffs",     "select": { "id": "adopt-bulk:missing_buff" },    "field": "duration", "op": { "set": 30 } }
+    ]
+  }
+}
