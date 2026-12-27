@@ -197,6 +197,7 @@ public sealed unsafe class RenderFakeTests
         kiln.Step();
         Assert.Equal(kiln.Outlines.Of(a)!.Group, kiln.Outlines.Of(b)!.Group);
         Assert.True(a.SetColor(Color.Red, pulse: true));
+        Assert.Equal(Color.Green, a.ShownColor);  // still the last step's colour
         Assert.Equal(OutlineState.Shown, a.State);  // no gap
         kiln.Step();
         Assert.Equal((Color.Red, true, OutlineState.Shown), (kiln.Outlines.Of(a)!.Color, kiln.Outlines.Of(a)!.Pulse, a.State));
@@ -206,6 +207,9 @@ public sealed unsafe class RenderFakeTests
         Assert.Throws<ArgumentException>(() => a.SetColor(Color.Red.WithAlpha(0)));
         a.Dispose();
         Assert.False(a.SetColor(Color.White));
+        kiln.Outlines.Setting = FakeOutlineSetting.Off;
+        kiln.Step();
+        Assert.Equal(0, kiln.Run(() => Ui.World.OutlineColors.Room));
     }
 
     [Fact]

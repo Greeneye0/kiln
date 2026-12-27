@@ -19,6 +19,7 @@ internal sealed class RenderFakeState
     {
         public ulong Handle, Owner;
         public uint Entity, Rgba, Flags, DurationMs;
+        public uint ShownRgba, ShownPulse;
         public int Priority;
         public long Seq, MadeMs;
         public uint State, Reason = RenderFake.Pending, Group, Merged;
@@ -292,6 +293,13 @@ internal sealed unsafe class RenderFake : IKitFake
             r.Group = pairs.OrderBy(p => Distance(p.Rgba, r.Rgba)).First().Group;
             r.Merged = 1;
         }
+        foreach (var r in shown)
+        {
+            if (r.State != Shown) continue;
+            var pair = pairs.First(p => p.Group == r.Group);
+            r.ShownRgba = pair.Rgba;
+            r.ShownPulse = pair.Pulse == 0 ? 0u : 1u;
+        }
         st.Sets += (ulong)shown.Count;
     }
 
@@ -505,10 +513,8 @@ internal sealed unsafe class RenderFake : IKitFake
             c->Rgba = r.Rgba;
             c->Pulse = (r.Flags & RenderNative.OutlinePulse) != 0 ? 1u : 0u;
             if (r.State != Shown) return FakeTables.Ok;
-            // a shared one shows the colour of the request that has the group
-            var shows = r.Merged == 0 ? r : st.All.FirstOrDefault(o => o.State == Shown && o.Group == r.Group && o.Merged == 0) ?? r;
-            c->ShownRgba = shows.Rgba;
-            c->ShownPulse = (shows.Flags & RenderNative.OutlinePulse) != 0 ? 1u : 0u;
+            c->ShownRgba = r.Pinned ? r.Rgba : r.ShownRgba;
+            c->ShownPulse = r.Pinned ? c->Pulse : r.ShownPulse;
         }
         return FakeTables.Ok;
     }
@@ -524,7 +530,7 @@ internal sealed unsafe class RenderFake : IKitFake
         {
             var shown = st.All.Where(r => r.State == Shown).ToArray();
             c->Taken = (uint)st.OtherTools.Count;
-            c->Room = 4 - c->Taken;
+            c->Room = st.Setting == 2 ? 0 : 4 - c->Taken;
             c->Used = (uint)shown.Select(r => r.Group).Distinct().Count();
             c->Wanted = (uint)shown.Select(r => (r.Rgba, r.Flags & RenderNative.OutlinePulse)).Distinct().Count();
         }
