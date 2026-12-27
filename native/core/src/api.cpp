@@ -795,14 +795,13 @@ bool in_plugins_dir(const std::filesystem::path& file, const std::filesystem::pa
 }
 
 // A plugin's id or version from its KilnPluginInfo, copied under the fault guard with early_plugins.cpp's limits (id 256,
-// version 128 bytes): the pointer and length are the plugin's, and a bad one must fault nowhere in the loader. False
-// when the text is longer than `cap` or cannot be read; a null pointer is no text, as before.
+// version 128 bytes). These are display fields, so shorten long ones without refusing a working plugin.
+// False when the displayed bytes cannot be read. A null pointer is no text, as before.
 bool plugin_text(KilnStr s, size_t cap, std::string* out) {
     out->clear();
     if (!s.ptr || !s.len) return true;
-    if (s.len > cap) return false;
-    out->resize(s.len);
-    if (guard::copy(out->data(), reinterpret_cast<uintptr_t>(s.ptr), s.len)) return true;
+    out->resize(std::min(s.len, cap));
+    if (guard::copy(out->data(), reinterpret_cast<uintptr_t>(s.ptr), out->size())) return true;
     out->clear();
     return false;
 }
@@ -946,7 +945,7 @@ void load_one(const std::filesystem::path& file, const char* kind) {
     std::string id, version;
     const bool identity = plugin_text(info.id, 256, &id) && plugin_text(info.version, 128, &version);
     if (rc == KILN_OK && !identity) {  // as early_plugins.cpp: a plugin whose id or version cannot be read is revoked
-        KLOG_E("%s %s: invalid identity (id or version unreadable or too long); revoked", kind, name.c_str());
+        KLOG_E("%s %s: invalid identity (id or version unreadable); revoked", kind, name.c_str());
         record(kind, file, "failed", "invalid identity");
         trusted_plugin_owner_remove(owner);
         reg::owner_revoke(owner);
@@ -976,8 +975,11 @@ void load_one(const std::filesystem::path& file, const char* kind) {
         caps::owner_gone(owner);
         return;
     }
+    if (info.id.len > id.size() || info.version.len > version.size())
+        KLOG_W("%s %s: the id or version was shortened for the log and boot report", kind, name.c_str());
     KLOG_I("%s %s loaded: %s %s", kind, name.c_str(), id.c_str(), version.c_str());
     record(kind, file, "loaded", {}, std::move(id), std::move(version));
+    info.id = info.version = {};  // only callbacks and user data are needed after the entry point
     g_modules.push_back({name, info, h, service});
 }
 
