@@ -3338,6 +3338,14 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
                     continue;
                 }
                 let span = if visual.as_str().is_some() { visual.span } else { model.span };
+                // a glider is not held either: what a player sees is its wing, which is "animated"
+                if item.get("tool").and_then(|t| t.get("harvests")).and_then(Node::as_str) == Some("glider") {
+                    if item.get("tweak").is_none_or(|t| t.get("equipment.placedEntity").is_none()) {
+                        out.push(Diagnostic::new(&f.display, codes::LOOK_GROUND_ONLY, span, &format!(
+                            "block \"{}\": its model shows lying on the ground only, not as the wing: a wing is a skinned model. Name one in \"animated\": {{ \"model\": ... }}", b.key)));
+                    }
+                    continue;
+                }
                 let why = if hand_less {
                     format!("the game holds {noun} in no hand. Give the look a \"carry\" (Kiln then makes a held template with your model; \"None\" holds it plainly)")
                 } else {
