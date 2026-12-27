@@ -178,6 +178,7 @@ public sealed unsafe partial class WorldOutlineTests
             PrepareSilhouettes([Ui.World.OutlineCapability, "render.camera"]);
             InstallMeshTable();
             typeof(MeshShapes).GetField("_layout", BindingFlags.Static | BindingFlags.NonPublic)!.SetValue(null, MeshSilhouetteTests.L);
+            UiCaps.Rows.Ensure();
             Assert.False(Ui.World.ShapeOutlinesAvailable);
             Capabilities.Report(Ui.World.ShapeOutlineCapability, CapabilityState.Available, CapabilityReason.None, "");
             var (head, blob) = MeshSilhouetteTests.Model();
