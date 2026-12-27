@@ -14,8 +14,8 @@ def refusal_logged(record, start=1):
     lines = _kiln_lines(record, start)
     hits = [
         ln for ln in lines
-        if ("128/128" in ln or re.search(r"buff slots? full", ln, re.I))
-        and ("Lab Hidden " in ln or "Lab Visible " in ln or "Lab Saved " in ln)
+        if "buff slots full 128/128" in ln and "holders:" in ln
+        and re.search(r"\[\d+\] Lab (?:Hidden|Visible|Saved) ", ln)
     ]
     j = seen.Facts()
     j.fact(f"start {start}: {len(hits)} refusal line(s) with holder names", len(hits) >= 1)
@@ -27,12 +27,10 @@ def saved_overflow_logged(record, start=1):
     lines = _kiln_lines(record, start)
     hits = [
         ln for ln in lines
-        if re.search(r"saved", ln, re.I)
-        and re.search(r"\b16\b", ln)
-        and re.search(r"buff|omit|carry|end on leav|more than 16|saved_over|over 16", ln, re.I)
+        if "saved buffs over 16 (" in ln and "will end on leaving" in ln
     ]
     j = seen.Facts()
-    j.fact(f"start {start}: {len(hits)} saved-overflow warning line(s)", len(hits) >= 1)
+    j.fact(f"start {start}: {len(hits)} saved-overflow warning line(s)", len(hits) == 1)
     return j
 
 
