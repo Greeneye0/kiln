@@ -11,12 +11,12 @@ set -euo pipefail
 # moby/buildkit:buildx-stable-1 of 2026-12-27. It compresses the layers and writes the archive, so another one may make other bytes: a commit
 # changes it, not the day. Its own buildctl gives the order, so that no machine's buildx has a say.
 builder=moby/buildkit@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
-rel=$TMPDIR/rel; mkdir -p "$rel/runtime"
-cp "$PIPE_IN/release/runtime/kilnctl" "$PIPE_IN/release/runtime/kiln-runtime-$version.zip" "$rel/runtime/"
-cp -a docker "$TMPDIR/docker"; chmod -R u+w "$TMPDIR/docker"   # it stages into its own folder
+umask 022
+cp -a docker "$TMPDIR/docker"
 cd "$TMPDIR"
+chmod -R u=rwX,go=rX docker/server   # build.sh stages into its own folder
 # build.sh's own command line, with an archive as the output in place of image tags
-line=$(bash docker/server/build.sh --dry-run --release-dir "$rel"); echo "$line"
+line=$(bash docker/server/build.sh --dry-run --release-dir "$PIPE_IN/release"); echo "$line"
 eval "cmd=(${line#+ })"
 [[ ${cmd[0]} == docker && ${cmd[1]} == build ]]
 opts=(--opt "build-arg:SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH")
@@ -31,11 +31,12 @@ from=$(sed -n 's/^FROM //p' docker/server/Dockerfile)
 if [[ -n ${PIPE_AGAIN:-} ]]; then
   opts+=(--opt "context:$from=docker-image://$(sed -n 's/^base //p' "$PIPE_AGAIN")")
 fi
-art=docker/server/.artifacts; mkdir -p "$art"
-cp "$rel"/runtime/* "$art/"
+art=docker/server/.artifacts
+# As in the release's read-only input folder. fetch-artifacts.sh keeps the zip's mode in the image.
+install -m 0555 "$PIPE_IN/release/runtime/kilnctl" "$art/"
+install -m 0444 "$PIPE_IN/release/runtime/kiln-runtime-$version.zip" "$art/"
 (cd "$art" && sha256sum kilnctl "kiln-runtime-$version.zip" | tee SHA256SUMS >"$PIPE_OUT/inputs.sha256")
-# the modes and times of a checkout are the machine's. BuildKit turns times back to SOURCE_DATE_EPOCH, but none forward
-chmod -R u=rwX,go=rX docker/server
+# BuildKit turns times back to SOURCE_DATE_EPOCH, but none forward
 find docker/server -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
 b=kiln-image-$$ tag=kiln-image-check:$$
 trap 'docker rm -fv "$b" >/dev/null 2>&1 || true; docker image rm "$tag" >/dev/null 2>&1 || true' EXIT

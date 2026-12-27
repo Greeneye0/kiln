@@ -83,8 +83,11 @@ class ServerImage(unittest.TestCase):
             self.assertNotRegex(f.read(), re.compile("^# *syntax *=", re.M), "that would be a second builder, which no digest names")
         for p in (self.t / "src").rglob("*"):
             self.assertEqual(WHEN, p.stat().st_mtime, p)
-        self.assertEqual(0o755, stat.S_IMODE((self.t / "src/.artifacts/kilnctl").stat().st_mode))
-        self.assertEqual(0o644, stat.S_IMODE((self.t / f"src/.artifacts/kiln-runtime-{V}.zip").stat().st_mode))
+        # The release stages read-only files. fetch-artifacts.sh copies the zip's mode into the finished image.
+        self.assertEqual(0o555, stat.S_IMODE((self.t / "src/.artifacts/kilnctl").stat().st_mode))
+        self.assertEqual(0o444, stat.S_IMODE((self.t / f"src/.artifacts/kiln-runtime-{V}.zip").stat().st_mode))
+        for name in ("entrypoint.sh", "kilnctl", "kiln-healthcheck"):
+            self.assertEqual(0o755, stat.S_IMODE((self.t / "src/scripts" / name).stat().st_mode))
 
     def test_the_archive_itself_is_started(self):
         self.image()
