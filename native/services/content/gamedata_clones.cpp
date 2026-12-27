@@ -2500,6 +2500,12 @@ struct BuffMirror {
     uint64_t attaches = 0;           // registry pointers swapped to a new header
     bool reach_warned = false;
     // Filtered capture table for saves/CapturesDone -> characters/Capture (gamedata_buff_capture.{h,cpp}).
+    struct CaptureInputs {
+        uint64_t clones = 0, definitions = 0;
+        uintptr_t collection = 0, records = 0;
+        uint32_t count = 0;
+        bool operator==(const CaptureInputs&) const = default;
+    } capture_inputs;
     uintptr_t capture_header = 0;
     uint32_t capture_clones = 0;
     uint32_t capture_total = 0;
@@ -2909,6 +2915,7 @@ bool buff_clone_will_save_locked(const Def& d) {
 // store_mutex and g_mu held.
 void sync_buff_capture_locked() {
     if (!BM.ok || !BM.coll || !BM.array) {
+        BM.capture_inputs = {};
         buff_capture::global_swap().clear();
         if (BM.capture_header || BM.capture_clones) {
             BM.capture_header = 0;
@@ -2919,6 +2926,12 @@ void sync_buff_capture_locked() {
         }
         return;
     }
+    // Also remember an empty result. Most worlds with clones have no explicit isSaved at all.
+    const auto revision = buff_capture::buff_revision_fn().load(std::memory_order_acquire);
+    const BuffMirror::CaptureInputs inputs{g_export_changes.load(std::memory_order_relaxed), revision ? revision(false) : 0,
+                                           BM.coll, BM.array, BM.n + BM.used};
+    if (revision && BM.capture_inputs == inputs) return;
+    BM.capture_inputs = inputs;
     std::vector<uint32_t> saveable;
     for (const Def& d : g_defs) {
         if (buff_clone_will_save_locked(d)) saveable.push_back(d.slot);
@@ -4206,6 +4219,7 @@ void clones_world_reset() {
     g_seq_old_n.store(0, std::memory_order_relaxed);
     g_seq_wait.store(0, std::memory_order_relaxed);
     BM.worlds.clear();
+    BM.capture_inputs = {};
     buff_capture::global_swap().clear();
     BM.capture_header = 0;
     BM.capture_clones = 0;

@@ -23,7 +23,7 @@ echo "== gamedata-buff-capture-clones-test (host end-to-end ASan/UBSan)"
 "${CXX:-c++}" -std=c++20 -O1 -g -Wall -Wextra -Wno-unused-function -Wno-unused-parameter -Wno-missing-field-initializers -D__fastcall= \
     -ffunction-sections -fdata-sections -fsanitize=address,undefined -fno-sanitize-recover=undefined \
     -I"$here/host" -I"$here/.." -I"$here/../../../core/abi" -I"$here/../../../third_party" \
-    "$here/gamedata_buff_capture_clones_test.cpp" \
+    -DKILN_CONTENT_GAMEDATA=1 "$here/../store.cpp" "$here/gamedata_buff_capture_clones_test.cpp" \
     "$here/../gamedata_bootstruct.cpp" \
     "$here/../gamedata_walk.cpp" \
     "$here/../gamedata_packs.cpp" \

@@ -296,6 +296,11 @@ inline std::atomic<bool (*)(uintptr_t, Slot*)>& slot_copy_fn() noexcept {
     return fn;
 }
 
+inline std::atomic<uint64_t (*)(bool)>& buff_revision_fn() noexcept {
+    static std::atomic<uint64_t (*)(bool)> fn{nullptr};
+    return fn;
+}
+
 inline std::atomic<bool>& hook_armed_flag() noexcept {
     static std::atomic<bool> on{false};
     return on;

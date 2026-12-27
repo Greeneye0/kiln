@@ -1745,6 +1745,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     localtexts::attach();  // the Gate's localTexts: the game client's text tables (dev.32 G3b; every side, a server's to be refused)
 #if KC_GAMEDATA
     gd::buff_capture::slot_copy_fn().store(&store_slot_copy, std::memory_order_release);
+    gd::buff_capture::buff_revision_fn().store(&store_buff_revision, std::memory_order_release);
     gd_boot();  // registers kiln.gamedata (available or not)
     gd::buff_slots::boot();  // registers kiln.internal.buff_room v1 (always present, reports active/reason)
 #endif

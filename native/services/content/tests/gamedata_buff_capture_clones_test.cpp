@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// End-to-end host test over the real gamedata_clones.cpp, gamedata_bootstruct.cpp, gamedata_walk.cpp,
+// End-to-end host test over the real store.cpp, gamedata_clones.cpp, gamedata_bootstruct.cpp, gamedata_walk.cpp,
 // gamedata_packs.cpp and gamedata_buff_capture.h:
 //  - explicit isSaved:true in Def.fields (unsaved base and already-saved base) -> in capture header
 //  - inherited isSaved:true from game base -> stays unsaved, excluded from capture header
@@ -68,7 +68,7 @@ uint8_t* arena(size_t n) {
     return arena_mem + at;
 }
 
-std::map<uintptr_t, kc::Slot> slots;
+size_t slot_visits = 0, guid_hashes = 0;
 std::map<KilnOwner, std::string> owner_labels = {
     {1, "kiln"}, {2, "gamedata definitions"}, {10, "pack mod_a"}, {20, "mod code_mod"}, {30, "registry"},
 };
@@ -155,17 +155,12 @@ KilnApi g_fake_api = [] {
 const KilnApi* g_api = &g_fake_api;
 KilnOwner g_owner = 1;
 Engine E{};
-StoreMutex g_mu_store;
-StoreMutex& store_mutex() { return g_mu_store; }
-void StoreMutex::lock() { m_.lock(); }
-void StoreMutex::unlock() { m_.unlock(); }
-bool StoreMutex::try_lock() { return m_.try_lock(); }
-PhaseTimer::PhaseTimer(Phase) {}
-PhaseTimer::~PhaseTimer() {}
-LayerModScope::LayerModScope(const std::string&) {}
-LayerModScope::~LayerModScope() {}
-StoreLeafPuts::StoreLeafPuts() {}
-StoreLeafPuts::~StoreLeafPuts() {}
+size_t write_batch(std::vector<Write>& ws, uintptr_t* failed) {
+    if (failed) *failed = 0;
+    for (const Write& w : ws) std::memcpy(reinterpret_cast<void*>(w.addr), w.bytes, w.n);
+    return ws.size();
+}
+bool patch_code_byte(uintptr_t, uint8_t, uint8_t) { return false; }
 
 bool rd(uintptr_t p, void* out, size_t n) {
     if (!p) return false;
@@ -205,15 +200,12 @@ std::string guid_text(const uint8_t g[16]) {
 }
 std::string ref_text(const uint8_t g[16]) { return guid_text(g); }
 uint32_t fnv1a(const void* data, size_t n) {
+    if (n == 16) ++fake::guid_hashes;
     uint32_t h = 2166136261u;
     for (size_t i = 0; i < n; ++i) h = (h ^ static_cast<const uint8_t*>(data)[i]) * 16777619u;
     return h;
 }
 void logf(int, const char*, ...) {}
-std::string owner_label(KilnOwner o) {
-    auto it = fake::owner_labels.find(o);
-    return it == fake::owner_labels.end() ? "kiln" : it->second;
-}
 const KilnAssetsApi* assets_api() { return &fake::assets; }
 uintptr_t active_world() { return fake::world_ptr; }
 uint32_t active_kind() { return KILN_WORLD_SERVER; }
@@ -221,87 +213,7 @@ bool map_read(uintptr_t, std::vector<uint32_t>*, std::vector<uint64_t>*) { retur
 void* near_alloc(uintptr_t, size_t n) { return fake::arena(n); }
 void* near_alloc_between(uintptr_t, uintptr_t, uintptr_t, size_t n) { return fake::arena(n); }
 void near_alloc_add(uintptr_t, size_t) {}
-uint64_t next_code_seq() { static uint64_t s = 100; return ++s; }
-uint64_t store_failed_flush_revision() { return 0; }
-bool store_layout_pending() { return false; }
 bool nc_is_new(uint32_t, uint32_t) { return false; }
-
-bool store_put(KilnOwner owner, uint64_t seq, uint32_t kind, uint32_t id, int32_t field, int32_t sub,
-               uintptr_t addr, uint8_t bytes, const uint8_t* data, const std::string& source) {
-    auto& slot = fake::slots[addr];
-    if (!slot.n) {
-        slot.n = bytes, slot.kind = kind, slot.id = id, slot.field = field, slot.sub = sub;
-        std::memcpy(slot.original, reinterpret_cast<const void*>(addr), bytes);
-        std::memcpy(slot.current, slot.original, bytes);
-    }
-    auto it = std::find_if(slot.layers.begin(), slot.layers.end(), [&](const Layer& l) { return l.owner == owner; });
-    Layer l{};
-    l.owner = owner, l.seq = seq, l.source = source;
-    std::memcpy(l.bytes, data, bytes);
-    if (it != slot.layers.end()) *it = l;
-    else slot.layers.push_back(l);
-    return true;
-}
-bool store_put_eval_below(KilnOwner owner, uint64_t seq, uint32_t kind, uint32_t id, int32_t field, int32_t sub, uintptr_t addr,
-                          uint8_t n, LayerEval eval, const std::string& source) {
-    uint8_t below[16] = {}, out[16] = {};
-    std::memcpy(below, reinterpret_cast<const void*>(addr), n);
-    std::string why;
-    if (!eval(below, n, out, &why)) std::memcpy(out, below, n);
-    return store_put(owner, seq, kind, id, field, sub, addr, n, out, source);
-}
-void store_set_gate(uintptr_t) {}
-bool store_drop(KilnOwner owner, uintptr_t addr) {
-    auto it = fake::slots.find(addr);
-    if (it == fake::slots.end()) return false;
-    auto& ls = it->second.layers;
-    const size_t before = ls.size();
-    std::erase_if(ls, [&](const Layer& l) { return l.owner == owner; });
-    return ls.size() != before;
-}
-uint32_t store_drop_owner(KilnOwner owner) {
-    uint32_t n = 0;
-    for (auto& [a, s] : fake::slots) {
-        const size_t before = s.layers.size();
-        std::erase_if(s.layers, [&](const Layer& l) { return l.owner == owner; });
-        if (s.layers.size() != before) ++n;
-    }
-    return n;
-}
-bool store_original(uintptr_t addr, uint8_t n, uint8_t* out) {
-    auto it = fake::slots.find(addr);
-    if (it == fake::slots.end()) return false;
-    std::memcpy(out, it->second.original, std::min(n, it->second.n));
-    return true;
-}
-bool store_slot_copy(uintptr_t addr, Slot* out) {
-    auto it = fake::slots.find(addr);
-    if (it == fake::slots.end()) return false;
-    *out = it->second;
-    return true;
-}
-bool store_below_registry(uintptr_t, uint8_t, uint8_t*) { return false; }
-void store_originals(uintptr_t addr, size_t size, uint8_t* out) {
-    for (const auto& [sa, slot] : fake::slots)
-        if (sa >= addr && sa + slot.n <= addr + size) std::memcpy(out + (sa - addr), slot.original, slot.n);
-}
-size_t store_flush(std::string*) {
-    size_t n = 0;
-    for (auto it = fake::slots.begin(); it != fake::slots.end();) {
-        const uintptr_t addr = it->first;
-        Slot& s = it->second;
-        const uint8_t* eff = s.layers.empty() ? s.original : s.layers.back().bytes;
-        std::memcpy(reinterpret_cast<void*>(addr), eff, s.n);
-        std::memcpy(s.current, eff, s.n);
-        ++n;
-        if (s.layers.empty()) it = fake::slots.erase(it);
-        else ++it;
-    }
-    return n;
-}
-void store_for_each(const std::function<void(uintptr_t, const Slot&)>& fn) {
-    for (const auto& [a, s] : fake::slots) fn(a, s);
-}
 
 KilnContentValue decode(const Field& f, const uint8_t* p) {
     KilnContentValue v{};
@@ -451,12 +363,17 @@ void make_game() {
     BM.~BuffMirror();
     new (&BM) BuffMirror();
     bc::global_swap().clear();
-    bc::slot_copy_fn().store(&store_slot_copy, std::memory_order_release);
+    bc::buff_revision_fn().store(&store_buff_revision);
+    bc::slot_copy_fn().store([](uintptr_t a, Slot* s) {
+        ++fake::slot_visits;
+        return store_slot_copy(a, s);
+    });
     g_defs.clear();
     g_def_at.clear();
     g_defs_layered.clear();
     g_defs_owner = 2;
-    fake::slots.clear();
+    store_reset(false, nullptr);
+    for (const auto& [owner, name] : fake::owner_labels) set_owner_label(owner, name);
 
     GRegistry& B = greg(KILN_GD_BUFFS);
     B = GRegistry{};
@@ -594,10 +511,13 @@ void test_end_to_end_clones_and_store() {
     check(!buff_will_save_locked(id_reg), "RegClone without registry layer does not save");
     const GEntry* e_reg = greg(KILN_GD_BUFFS).get(id_reg);
     const uint8_t one = 1;
+    const auto defs_before = store_buff_revision(false), values_before = store_value_revision();
     store_put(30, kc::kRegistrySeq + 1, GD_KIND_BASE + KILN_GD_BUFFS, id_reg, 0, -1,
               e_reg->addr + fake::kSavedOff, 1, &one, "registry");
     store_flush(&rep);
     buffs_sync();
+    check(store_buff_revision(false) == defs_before + 1 && store_value_revision() == values_before,
+          "adding an equal-valued layer changes buff policy only");
     check(buff_will_save_locked(id_reg), "FROM-1PO #1 (real store): RegClone with registry layer saves");
     check(find_listing("RegClone").value("willSave", false) == true, "clones_json cache refreshed when live layer flipped willSave=true");
     hdr = bc::global_swap().header();
@@ -607,6 +527,8 @@ void test_end_to_end_clones_and_store() {
     store_drop_owner(30);
     store_flush(&rep);
     buffs_sync();
+    check(store_buff_revision(false) == defs_before + 2 && store_value_revision() == values_before,
+          "removing an equal-valued layer changes buff policy only");
     check(!buff_will_save_locked(id_reg), "FROM-1PO #4 (real store): withdrawing registry layer returns RegClone to unsaved");
     check(find_listing("RegClone").value("willSave", true) == false, "clones_json cache refreshed when live layer withdrawn");
     hdr = bc::global_swap().header();
@@ -656,6 +578,7 @@ void test_end_to_end_clones_and_store() {
     // 8. World reset + reuse of cached capture header with zero extra allocation.
     for (Def& d : g_defs)
         if (d.name == "ExpDebuff") d.orphan = false;
+    ++g_export_changes;  // as in clones_packs_end
     buffs_sync();
     const uintptr_t h_before_reset = bc::global_swap().header();
     const size_t cache_before_reset = BM.capture_cache.size();
@@ -671,11 +594,49 @@ void test_end_to_end_clones_and_store() {
           "clones_status reports buffCapture telemetry accurately");
 }
 
+void test_sync_work() {
+    make_game();
+    std::string rep;
+    g_batch = true;
+    for (unsigned i = 0; i < 1000; ++i) {
+        char body[200];
+        std::snprintf(body, sizeof body,
+                      R"({"guid":"aaaa0010-0000-4000-8000-%012u","name":"Test%u","base":"0x11000002","fields":{}})", i, i);
+        if (clones_define(10, KILN_GD_BUFFS, body, false, "pack.json", &rep) != KILN_OK) break;
+    }
+    batch_finish(fake::kWorld);
+    g_batch = false;
+    check(BM.used == 1000 && g_defs.size() == 1000, "batch registered 1000 inherited clones");
+    buffs_sync();
+    fake::slot_visits = 0;
+    for (unsigned i = 0; i < 100; ++i) buffs_sync();
+    std::printf("100 idle syncs: %zu definition visits\n", fake::slot_visits);
+    check(fake::slot_visits == 0, "idle capture does not revisit definitions with no explicit clones");
+
+    const auto& entry = greg(KILN_GD_BUFFS).entries.back();
+    const uint8_t one = 1;
+    auto enable = [&] {
+        store_put(30, kRegistrySeq + 1, GD_KIND_BASE + KILN_GD_BUFFS, entry.id, 0, -1,
+                  entry.addr + fake::kSavedOff, 1, &one, "registry");
+        store_flush(&rep);
+        buffs_sync();
+    };
+    fake::slot_visits = 0;
+    enable();
+    std::printf("one capture rebuild: %zu definition visits\n", fake::slot_visits);
+    check(BM.capture_clones == 1 && fake::slot_visits <= 1000, "one pass picks up equal-valued layer");
+    fake::slot_visits = 0;
+    enable();
+    for (unsigned i = 0; i < 100; ++i) buffs_sync();
+    check(fake::slot_visits == 0, "same layer and 100 idle syncs leave active capture alone");
+}
+
 }  // namespace
 
 int main() {
     fake::init_types();
     test_end_to_end_clones_and_store();
+    test_sync_work();
     std::printf("gamedata_buff_capture_clones_test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }
