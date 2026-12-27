@@ -298,15 +298,15 @@ if (_found is { State: OutlineState.Waiting, Reason: OutlineReason.NoModel }) Hu
 |---|---|
 | `Color` | the colour; alpha must be above 0. Default `Ui.World.DefaultOutlineColor`, gold (255, 196, 64) |
 | `Pulse` | the colour breathes (1.2 s period, 40 % to 100 % brightness) |
-| `Priority` | among mods' outlines on the same entity: the highest wins; on a tie, the newest. When more than two colours are in use, the colours of the highest-priority outlines keep the two groups |
+| `Priority` | among mods' outlines on the same entity: the highest wins; on a tie, the newest. When more colours are in use than can show at once, the colours of the highest-priority outlines keep a highlight group of their own |
 | `Duration` | null (the default): until disposed. Otherwise above zero and at most `uint.MaxValue` ms (`ArgumentOutOfRangeException`) |
 | `ThroughWalls` | (0.2.0-dev.30.5, mod API 0.2.14) also seen through walls: Kiln draws its own screen-space silhouette on its UI layer every frame, projected with the camera world labels use, as a soft halo, a soft fill and an edge in `Color`, breathing with `Pulse`, ending with the outline. Its shape is `Silhouette`'s. Row `ui.world_outline.through_walls` (`Ui.World.ThroughWallsAvailable`); asking while it is off throws `KilnUnavailableException` with that row's reason. Only a `Shown` outline draws a silhouette; suppression and priority follow the normal outline |
-| `Silhouette` | (since 0.2.0-dev.32.13) the through-walls silhouette's shape; no effect without `ThroughWalls`. `SilhouetteShape.Auto` (the default): the hull of the entity's own model, placed, turned and scaled as the game draws it, and the box while that shape is not known (being read, a model Kiln cannot read, or the row `ui.world_outline.mesh` off). `Box`: always the box, about 1.2 m wide and high at the entity's position (the look before 0.2.0-dev.32.13); since 0.2.0-dev.32.28 Kiln also tells kiln.render not to read the entity's model for the request (`KILN_RENDER_OUTLINE_NO_SHAPES`, on a kiln.render v9 or later), so a Box silhouette costs no model reads each client step. `Mesh`: only the model's shape, nothing while it is not known; asking for it while `Ui.World.MeshSilhouettesAvailable` is false throws `KilnUnavailableException` with the row's reason |
+| `Silhouette` | (since 0.2.0-dev.32.13) the through-walls silhouette's shape; no effect without `ThroughWalls`. `SilhouetteShape.Auto` (the default): the hull of the entity's own model, placed, turned and scaled as the game draws it, and the box while that shape is not known (being read, a model Kiln cannot read, or the row `ui.world_outline.mesh` off). `Box`: always the box, about 1.2 m wide and high at the entity's position (the look before 0.2.0-dev.32.13); since 0.2.0-dev.32.28 Kiln also tells kiln.render not to read the entity's model for the request (`KILN_RENDER_OUTLINE_NO_SHAPES`, on a kiln.render v9 or later), so a Box silhouette costs no model reads each client step. `Mesh`: only the model's shape, nothing while it is not known; asking for it while `Ui.World.MeshSilhouettesAvailable` is false throws `KilnUnavailableException` with the row's reason. `Live` (since 1.0): the model itself, moving as the entity moves ([below](#a-creatures-living-shape-through-walls-since-10)) |
 | `GlowIntensity` | (since 0.2.0-dev.32.13) how strongly the silhouette glows: its halo, fill and edge at this share of `Color`'s alpha. Above 0 and at most 1 (`ArgumentOutOfRangeException`), default 1. The game's highlight on the model is not changed |
 
 ### States
-`WorldOutline.State` and `Reason` ask kiln.render at each read. `Active` is `State != Ended`. `ColorShared`: a
-third colour is in use and this one shows with the nearest other colour.
+`WorldOutline.State` and `Reason` ask kiln.render at each read. `Active` is `State != Ended`. `ColorShared`: more
+colours are in use than can show at once, and this one shows with the nearest other colour (`ShownColor`, since 1.0).
 
 | State | Reasons |
 |---|---|
@@ -318,11 +318,12 @@ third colour is in use and this one shows with the nearest other colour.
 A waiting outline takes over when the reason goes away (the winner ends, the model streams in, the cursor moves on).
 
 `WorldOutline.SilhouetteShown` (since 0.2.0-dev.32.13) is the through-walls silhouette the latest overlay frame drew:
-`Mesh`, `Box`, or null for none. `SilhouetteReason` says why it was not drawn as asked: `None` (it was), `NotThroughWalls`,
+`Mesh`, `Box`, `Live` (since 1.0), or null for none. `SilhouetteReason` says why it was not drawn as asked: `None` (it was), `NotThroughWalls`,
 `OutlineNotShown` (the outline waits, the game's highlight shows, or it ended), `ShapePending` (the model's shape is being
 read: a client step or a few frames; `Auto` shows the box meanwhile), `NoMeshShape` (Kiln cannot read this model's shape;
 `Auto` shows the box), `MeshUnavailable` (the row `ui.world_outline.mesh` is off; `Auto` shows the box) or `NotInView`
-(the camera or the position is not known, or the shape is behind the camera or off the screen).
+(the camera or the position is not known, or the shape is behind the camera or off the screen). For `Live` there are
+three more (since 1.0): `CreatureDead`, `LiveUnavailable` and `NoLiveRoom`.
 ```csharp
 // Find-style: a found chest pulses gold, seen through walls in its own shape
 var found = Ui.World.Outline(chest, new OutlineOptions
@@ -333,11 +334,155 @@ var found = Ui.World.Outline(chest, new OutlineOptions
 });
 ```
 
+### Another colour while it runs (since 1.0)
+`WorldOutline.SetColor(color, pulse)` gives a running outline another colour, every frame if you like. The outline stays
+on: the same handle, the same place among the others, no gap, and nothing is allocated. The silhouette through walls
+takes the colour too. Two outlines that shared a colour go apart when one of them changes. It shows from the next client
+step. `Color` and `Pulse` say what the outline asks for now, `ShownColor` what its model shows (null while it doesn't
+show); `Options` keeps what you asked with. `SetColor` answers false when the outline has ended.
+
+This mod marks a creature through walls. It turns from amber to red as the creature's health drops:
+```csharp
+public sealed class HuntersEye : Mod
+{
+    private static readonly Color Amber = Color.FromRgba(0xFFB020FF), Red = Color.FromRgba(0xFF2A1AFF);
+    private WorldOutline? _mark;
+
+    // on the client, for the creature your mod picked
+    public void Mark(EntityId creature)
+    {
+        _mark?.Dispose();
+        _mark = null;
+        if (!Ui.World.OutlinesAvailable) return;          // a server, an older Kiln, a game build without it
+        _mark = Ui.World.Outline(creature, new OutlineOptions
+        {
+            Color = Amber,
+            ThroughWalls = Ui.World.ThroughWallsAvailable,
+            Silhouette = SilhouetteShape.Live,            // it walks behind the wall as it does in front of it
+        });
+    }
+
+    // whenever its health changes, or every frame: 1 = unhurt, 0 = nearly dead
+    public void Health(float share)
+    {
+        var t = Math.Clamp(share, 0f, 1f);
+        _mark?.SetColor(new Color(Mix(Red.R, Amber.R, t), Mix(Red.G, Amber.G, t), Mix(Red.B, Amber.B, t)), pulse: share < 0.25f);
+    }
+
+    private static byte Mix(byte low, byte high, float t) => (byte)(low + (high - low) * t);
+}
+```
+
+### A creature's living shape through walls (since 1.0)
+`Silhouette = SilhouetteShape.Live` with `ThroughWalls` draws the entity's own model through the walls, in the same
+movement: arms, legs and head, not a hull. The game draws the model a second time, bound to the same animation, in the
+outline's highlight group. Kiln shrinks this copy toward the camera so that it covers the same pixels but stands in front
+of the walls.
+- **The copy goes** when the creature dies (the outline stays while the body does: `CreatureDead`), when it loses or
+  changes its model, when the outline ends or doesn't show, when your mod unloads and when the player leaves the world.
+- **For a few creatures, not for a crowd.** The graphics card draws each copy like one more creature. At most 32 are there
+  at once, of all mods together; the next one is drawn as `Auto` (`NoLiveRoom`) until one goes.
+- **Where a copy can't be,** the silhouette is drawn as `Auto` (`LiveUnavailable`): `Ui.World.LiveSilhouettesAvailable` is
+  false, or the game made no copy of this model. Nothing throws.
+- **Only the creature's own model.** What is a model of its own, a held weapon for example, isn't copied. Nothing is added
+  while the creature is behind the camera or nearer to it than the player.
+- Not yet seen in a running game: how the copy looks close to a wall, whether it throws a small shadow, and what many cost.
+
+### The shape of something that isn't there (since 1.0)
+`Ui.World.OutlineShape(model, position, options)` shows a model's shape at a place, through walls, also when the game
+draws nothing there: a chest too far away to be loaded, the creature that will spawn, a building part before it is placed.
+Kiln draws it over the picture, like the silhouette above.
+```csharp
+if (Ui.World.ShapeOutlinesAvailable)
+{
+    var ghost = Ui.World.OutlineShape(GameModelRef.Item(chest), place, new ShapeOutlineOptions
+    {
+        Color = Color.Green, Pulse = true, Duration = TimeSpan.FromMinutes(1),
+    });
+    ghost.MoveTo(place with { Y = place.Y + 1 }, scale: 1.5f);    // every frame if you like; SetColor too
+    if (ghost.State == ShapeOutlineState.NoModel) Log.Info("this item has no model");
+}
+```
+- `model` is an item, a template or a model GUID (`GameModelRef.Item`, `Prop`, `Model`). An item shows its icon's model,
+  and a creature stands in the pose its model was made in.
+- `ShapeOutlineOptions`: `Color`, `Pulse`, `Rotation`, `Scale`, `GlowIntensity`, and `Duration` (null = until you dispose
+  it). The handle's `Position`, `Rotation`, `Scale`, `Color` and `Pulse` read back what is set.
+- `State`: `Reading` (its model is being looked up or read), `Shown`, `NotInView`, `NoModel`, `NoShape` (the model can't
+  be read), `SwitchedOff` (the player's setting is `off`), `Unavailable`, and when it is over `Removed`, `WorldEnded`,
+  `Expired` or `ModUnloaded`. `Active` is false from then on. `Ui.World.ClearShapeOutlines()` takes all of your mod's away.
+- A model is read once, by a worker: one at a time, at most eight wait, so many new models show one after another. Outside
+  a world a shape is over at once (`WorldEnded`).
+- Row `ui.world_outline.shape` (`Ui.World.ShapeOutlinesAvailable`); while it is off, `OutlineShape` throws
+  `KilnUnavailableException` with the reason. At most 1024 shapes for each mod.
+- Not yet seen in a running game.
+
+### Try it in your own world (since 1.0)
+A whole mod for a world you host yourself: `/seek` marks the creatures around you through walls, the nearest four in a
+colour each, and turns every mark from its colour to red as the creature loses health. `/seek ghost` shows the shape of
+the nearest one where you stand. On a dedicated server the server half would send the ids to the players' own games
+instead.
+```csharp
+public sealed class SeekMod : Mod
+{
+    private static readonly Color[] Colors = [new(255, 176, 32), new(70, 255, 110), new(60, 140, 255), new(220, 90, 255)];
+    private readonly List<(EntityId Creature, Color Color, WorldOutline Mark)> _marks = [];
+
+    public override void OnLoad() => Context.Tick.Pre += OnTick;
+
+    [Command("seek", Description = "marks the creatures around you through walls (/seek ghost: a shape where you stand)")]
+    private void Seek(CommandContext c)
+    {
+        if (!Ui.World.OutlinesAvailable) throw new CommandException(Capabilities.Why(Ui.World.OutlineCapability));
+        if (!World.Available || World.Position(c.Source.Player) is not { } at) throw new CommandException("your position is unknown");
+        var near = Creatures.Near(at, 60);
+        if (near.Count == 0) throw new CommandException("no creature within 60 metres");
+
+        if (c.Count > 0 && c.Args[0] == "ghost")
+        {
+            if (!Ui.World.ShapeOutlinesAvailable) throw new CommandException(Capabilities.Why(Ui.World.ShapeOutlineCapability));
+            if (Creatures.Of(near[0]).Template is not { } template) throw new CommandException("its template is unknown");
+            Ui.World.OutlineShape(GameModelRef.Prop(template.Name), at,
+                new ShapeOutlineOptions { Color = Color.Cyan, Pulse = true, Duration = TimeSpan.FromSeconds(30) });
+            return;
+        }
+
+        Ui.World.ClearOutlines();
+        _marks.Clear();
+        foreach (var creature in near.Take(Colors.Length))
+        {
+            var color = Colors[_marks.Count];
+            _marks.Add((creature, color, Ui.World.Outline(creature, new OutlineOptions
+            {
+                Color = color, Duration = TimeSpan.FromMinutes(2),
+                ThroughWalls = Ui.World.ThroughWallsAvailable, Silhouette = SilhouetteShape.Live,
+            })));
+        }
+        var colors = Ui.World.OutlineColors;
+        c.Reply($"{_marks.Count} marked; {colors.Room} colours can show at once {colors.Why}");
+    }
+
+    private void OnTick(in TickInfo tick)
+    {
+        foreach (var (creature, color, mark) in _marks)
+        {
+            if (!mark.Active || !Combat.TryGetHealth(creature, out var health) || health.Max <= 0) continue;
+            var t = Math.Clamp((float)health.Current / health.Max, 0f, 1f);
+            mark.SetColor(new Color(Mix(255, color.R, t), Mix(40, color.G, t), Mix(30, color.B, t)), pulse: t < 0.25f);
+        }
+    }
+
+    private static byte Mix(byte low, byte high, float t) => (byte)(low + (high - low) * t);
+}
+```
+
 ### Limits
-- **Two colours at once.** Kiln uses two of the game's highlight groups, Group1 and Group2, and colours them itself.
-  Each distinct (colour, pulse) pair in use takes one; a third pair shares the group whose colour is nearest
-  (`ColorShared`). Group3 and Group4 stay free for other tools. Which groups the game uses:
-  [../re/client-render.md](../re/client-render.md#highlight-groups-outlines).
+- **Up to four colours at once (since 1.0; two before).** Kiln colours the game's highlight groups Group1 and Group2, and
+  since 1.0 Group3 and Group4 while no other tool uses them. Each distinct (colour, pulse) pair in use takes one; one pair
+  more shares the group whose colour is nearest (`ColorShared`). Another tool that takes a group gets it at once, and
+  Kiln's outlines move to a free one or share. `Ui.World.OutlineColors` reads how many can show now (`Room`), how many do
+  (`Used`), how many the mods ask for (`Wanted`), how many groups other tools have (`TakenByOthers`, looked at while more
+  than two colours are asked for) and why there are never more than two (`Why`). Row `ui.world_outline.colors`; while it is
+  off there are two. Which groups the game uses: [../re/client-render.md](../re/client-render.md#highlight-groups-outlines).
 - **The game's highlight wins** over every mod outline, unless the player's kiln.json says
   `"ui": {"outlines": "mods-first"}`. `"off"` turns mod outlines off: requests are accepted and wait
   (`SwitchedOff`). The default is `"game-first"` ([client.md](client.md#kilnjson-per-side)). Another tool's highlight
@@ -384,7 +529,8 @@ var found = Ui.World.Outline(chest, new OutlineOptions
 - **Client only.** On a dedicated server `OutlinesAvailable` is false. Nothing is installed for a player whose mods
   never ask: the first request puts kiln.render's hooks in, and they pass the game's colours through again once no
   request is left.
-- Tests: the test kit fakes kiln.render's outlines ([modding/unit-tests.md](modding/unit-tests.md#outlines)).
+- Tests: the test kit fakes kiln.render's outlines, living copies and shapes included
+  ([modding/unit-tests.md](modding/unit-tests.md#outlines)).
 
 ### C table
 Appended to `kiln.render` in v2; check `header.size >= offsetof(KilnRenderApi, outline_status) + sizeof(void*)`.
@@ -392,13 +538,17 @@ Every function works on any thread.
 
 | Function | What |
 |---|---|
-| `outline(owner, entity, opts, out)` | a new request; `opts` is `KilnRenderOutline` (`size`, `rgba` 0xRRGGBBAA, `priority`, `flags` `KILN_RENDER_OUTLINE_PULSE`, `_THROUGH_WALLS` (v3 and later) and `_NO_SHAPES` (v9 and later, since 0.2.0-dev.32.28: with `THROUGH_WALLS`, no model shape is read for the request; check `header.version >= 9`, an older core refuses the flag), `duration_ms` 0 = until removed, `reserved` 0). `KILN_ERR_UNAVAILABLE` (a server, the feature off, the mechanism failed), `KILN_ERR_INVALID_ARGUMENT`, `KILN_ERR_BUFFER_TOO_SMALL` (1024 live requests per owner) |
-| `outline_info(handle, out)` | `KilnRenderOutlineInfo`: `state` (`KILN_RENDER_OUTLINE_WAITING`, `_SHOWN`, `_GAME`, `_ENDED`), `reason`, `entity`, `group` (4 or 5, 0 when none), `merged`. Also after the request ended, until the owner's next `outline_clear` |
+| `outline(owner, entity, opts, out)` | a new request; `opts` is `KilnRenderOutline` (`size`, `rgba` 0xRRGGBBAA, `priority`, `flags` `KILN_RENDER_OUTLINE_PULSE`, `_THROUGH_WALLS` (v3 and later) and `_NO_SHAPES` (v9 and later, since 0.2.0-dev.32.28: with `THROUGH_WALLS`, no model shape is read for the request; check `header.version >= 9`, an older core refuses the flag) and `_COPY` (1.0, with `THROUGH_WALLS`: the living shape; check the table's size through `outline_copy`), `duration_ms` 0 = until removed, `reserved` 0). `KILN_ERR_UNAVAILABLE` (a server, the feature off, the mechanism failed), `KILN_ERR_INVALID_ARGUMENT`, `KILN_ERR_BUFFER_TOO_SMALL` (1024 live requests per owner) |
+| `outline_info(handle, out)` | `KilnRenderOutlineInfo`: `state` (`KILN_RENDER_OUTLINE_WAITING`, `_SHOWN`, `_GAME`, `_ENDED`), `reason`, `entity`, `group` (4 to 7, 0 when none; 4 or 5 before 1.0), `merged`. Also after the request ended, until the owner's next `outline_clear` |
 | `outline_remove(handle)` | ends one request |
 | `outline_clear(owner)` | ends every request of the owner; call it when your plugin unloads |
 | `outline_status(out)` | `KilnRenderOutlineStatus`: available, hooks in, the player's setting, counts, and `detail` (why it is off, in words) |
 | `outline_shape(handle, out, head, cap)` | (v5, since 0.2.0-dev.32.13; check `header.size >= offsetof(KilnRenderApi, outline_shape_status) + sizeof(void*)`) a shown `THROUGH_WALLS` request's model shape: `KilnRenderOutlineShape` `state` (`KILN_RENDER_SHAPE_OK`, `_NONE`, `_OFF`, `_UNREADABLE`), the client `step`, the instance's `position` (metres), `rotation` (x y z w) and `scale`, `model_key` (changes with the instance's model) and `head_bytes`. With `head` non-NULL it also copies the model head: the `keen::RenderModel` as the game holds it, through the end of its root, `meshes` and `lods` (read it with kiln.types); `KILN_ERR_BUFFER_TOO_SMALL` when `cap` is short. Call it with `head` NULL per frame and read the head again when `model_key` changes |
 | `outline_shape_status(out)` | `KilnRenderShapeStatus`: `available`, the shapes read at the latest step, heads copied, and `detail` (why shapes are off) |
+| `outline_set_color(handle, rgba, pulse)` | (1.0, like the next three; check `header.size >= offsetof(KilnRenderApi, outline_copy) + sizeof(void*)`) another colour for a running request; `KILN_ERR_INVALID_ARGUMENT` for alpha 0, `KILN_ERR_NOT_FOUND` when it has ended |
+| `outline_color(handle, out)` | `KilnRenderOutlineColor`: the colour and pulse it asks for, and what its model shows now |
+| `outline_colors(out)` | `KilnRenderOutlineColors`: `room`, `used`, `wanted`, `taken` and `detail`, as `Ui.World.OutlineColors` |
+| `outline_copy(handle, out)` | `KilnRenderOutlineCopy`: what became of the living copy of a request with `KILN_RENDER_OUTLINE_COPY` (with `_THROUGH_WALLS` only): `KILN_RENDER_COPY_NONE`, `_SHOWN`, `_WAITING`, `_NO_ROOM`, `_DEAD`, `_REFUSED`, `_OFF`; `copies`, `max_copies` and `detail`. Handle 0 reads the counts |
 ```c
 const KilnRenderApi* r = api->service(S(KILN_RENDER_SERVICE), 1);
 if (r && r->header.size >= offsetof(KilnRenderApi, outline_status) + sizeof(void*)) {
