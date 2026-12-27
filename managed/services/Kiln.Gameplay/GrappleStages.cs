@@ -45,6 +45,15 @@ internal sealed class GrappleStages(WorldKind world, GrappleLayout layout) : IDi
         internal double Latency;
         internal WorldPosition? Aim;
 
+        // A teleport while the point was only offered is no loss: the count is held from the throw on.
+        internal void Follow(GrappleFrame frame, byte? travel)
+        {
+            if (!(Taken || Held)) Travel = travel;
+            Current = frame;
+        }
+
+        internal bool Travelled(byte? now) => now != Travel;
+
         internal WorldPosition? Sample(long clock)
         {
             if (Current is not { } f) return null;
