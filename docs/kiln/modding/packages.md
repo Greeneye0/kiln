@@ -28,7 +28,10 @@ content stay in the package; the runtime reads its contents without locking the 
 An unreadable or malformed package is reported, not silently installed as another format. Unsafe paths, duplicate
 entry names, encrypted entries, overlapping entries and dishonest expanded sizes are refused. The archive's own
 entry count and declared sizes provide the integrity bounds; there are no arbitrary mod-size or compression-ratio
-caps on package installation.
+caps on direct `.kiln` package installation. When a `.kiln` is wrapped inside a `.zip`, `.7z`, `.rar`, or an extracted
+folder, the launcher's import limit is just under 4 GiB per file (`u32::MAX`) and 4 GiB total (loose `.dll`/`.asi`
+files stay capped at 512 MiB; ZIP64 outer archives remain refused), and free disk space is checked before unpacking or
+copying.
 
 Kiln unpacks a package into `kiln/data/<id>/.kiln-content/<sha256>/` (the profile's data folder when it has its own)
 and reads the files there. Since 0.2.0-dev.33.35 the package's bytes are in memory only while Kiln reads and unpacks

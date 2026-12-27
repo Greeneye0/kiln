@@ -153,7 +153,7 @@ may ship while approval is pending. Mock-provider tests demonstrate local flow b
    - From the catalog: the file shown in the details as "Add takes this". That is the Kiln file, else the primary
      file, else the newest main file.
    - From an nxm link: the file the link names.
-2. **The download:** download links (4 hours), then the first link that works (https, at most 2 GB) into
+2. **The download:** download links (4 hours), then the first link that works (https, at most 4 GiB, after checking free disk space) into
    an exclusive random folder under `<data>/nexus/downloads/<mod>-<file>/`. The returned file must belong to the
    requested mod page; IDs are validated before constructing local paths.
 3. **The check:**
@@ -162,7 +162,7 @@ may ship while approval is pending. Mock-provider tests demonstrate local flow b
      the manifest has one. Missing listed files or a failed manifest fetch refuse the install. An upload with no
      manifest URL can still be installed with `noManifest: true`. Paths are matched as they are, then without a top folder.
    - Before import, every ZIP entry is streamed and checked for CRC, unsafe paths, symlinks/special files and
-     duplicates. Both declared and actual expanded contents are limited to 2 GiB total, with at most 100,000 entries.
+     duplicates. Both declared and actual expanded contents are limited to 4 GiB total, with at most 100,000 entries.
    - `library::detect` must find something Kiln loads.
 4. **Adding it:** `quick::add` imports it into the library and adds it to the active profile ("My mods" for a
    first-time player). It also writes the game's `profile.json`, the same as a dropped file (contracts.md section 7,
