@@ -171,3 +171,7 @@ fixture missing legacy ignored
 fixture api-too-high legacy ignored 50
 fixture version-too-new legacy ignored 14 '>=1.44'
 fixture client-only dedicated ignored 14 '>=1.25' client
+# a green run leaves nothing: the Wine folder and the fixtures' DLL copies are about 570 MB, and every run makes its own
+trap - EXIT
+timeout 60s wineserver -k || true
+rm -rf "$work"
