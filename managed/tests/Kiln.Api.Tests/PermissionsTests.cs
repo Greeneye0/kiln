@@ -281,6 +281,29 @@ public sealed class PermissionsTests : KilnTest
         Assert.False(PermissionStore.PollStamps());
     }
 
+    [Fact]
+    public void A_locked_permissions_file_cannot_swallow_a_server_group_revocation()
+    {
+        PermissionStore.PollerOffForTests = true;
+        ServerGroups();
+        Rules("""{ "groups": { "builders": { "nodes": ["t.build"] } }, "userGroups": { "Friend": ["builders"] } }""");
+        Permissions.Register("t.build", PermissionLevel.Admin);
+        Permissions.Reload();
+        var friend = PermissionSubject.ForSteamId(Gus, "Gus",
+            PlayerPermissions.AccessInventories | PlayerPermissions.EditBase | PlayerPermissions.EditWorld);
+        Assert.True(Permissions.Has(friend, "t.build"));
+        File.WriteAllText(PermissionStore.ServerConfigPath, """{ "userGroups": [] }""");
+        using (File.Open(Permissions.FilePath, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.True(PermissionStore.PollStamps());
+            Assert.True(Backend.Logged("cannot read"));
+            Assert.False(Permissions.Has(friend, "t.build"));
+        }
+        Assert.True(PermissionStore.PollStamps());
+        Assert.False(Permissions.Has(friend, "t.build"));
+        Assert.False(PermissionStore.PollStamps());
+    }
+
     /// <summary>An admin's hand edit that the poller has not read yet is not written over by the next change from the game (a
     /// command, the API): the edit reads the file first, then changes it.</summary>
     [Fact]

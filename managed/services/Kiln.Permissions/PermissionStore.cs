@@ -148,7 +148,7 @@ internal static class PermissionStore
             }
             else
             {
-                string text;
+                string? text = null;
                 try
                 {
                     text = ReadTextOf(FilePath);
@@ -161,10 +161,11 @@ internal static class PermissionStore
                     if (!_readFailing) Backend.Current.Log(0, LogLevel.Warn, $"permissions: cannot read {FilePath}: {e.Message} (retrying)");
                     _readFailing = true;
                     _stamp = default;
-                    return;
+                    // ReadServerGroups has already consumed its stamp. Publish any change to those
+                    // groups against the last good rules even while permissions.json is locked.
                 }
-                if (text == _lastText) _badText = null;  // the editor put the last good file back
-                else if (text != _badText)
+                if (text is not null && text == _lastText) _badText = null;  // the editor put the last good file back
+                else if (text is not null && text != _badText)
                 {
                     if (Parse(text, out var parsed, out var error))
                     {
