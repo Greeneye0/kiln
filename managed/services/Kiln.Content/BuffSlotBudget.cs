@@ -60,9 +60,8 @@ public enum BuffSlotRoomReason
 /// <param name="PendingCleanse">True while the row's pending-removal flag is set.</param>
 /// <param name="HiddenInUi"><c>BuffType.hideInUi</c> when buff definitions can be read, else null.</param>
 /// <param name="DurationHiddenInUi"><c>BuffType.hideDurationInUi</c> when buff definitions can be read, else null.</param>
-/// <param name="Saved">Whether this buff saves with a character when buff definitions can be read, else null (for a game
-/// buff, its live <c>BuffType.isSaved</c>; for a buff clone, true only when its own definition or a later edit sets
-/// <c>isSaved</c> to true—an inherited flag alone does not save).</param>
+/// <param name="Saved">Whether this type is eligible for capture before the group limit, or null when unknown.
+/// A game effect follows its live <c>isSaved</c> flag. A clone must be explicitly included in the capture table.</param>
 /// <param name="ClientDependent">True when an item's <c>equipment.appliedBuff</c> references this buff (must stay in the
 /// replicated window so clients can inspect it); null when unknown (native interaction-lock checks are not exposed here).</param>
 /// <param name="Remaining">Time left until expiry on the server clock, or null when permanent or unknown.</param>
@@ -150,8 +149,7 @@ public sealed record BuffSlotBudgetResult : IKilnResult
     /// <summary>Free rows in Kiln's Buff bank.</summary>
     public int BankFree => Math.Max(0, BankCapacity - BankUsed);
 
-    /// <summary>Active Buff-group effects that will save with the character (game buffs with live <c>isSaved</c> true and
-    /// buff clones whose own definition or a later edit sets <c>isSaved</c> to true).</summary>
+    /// <summary>Active Buff-group effects eligible for capture before the character file's 16-effect limit.</summary>
     public int SavedCount { get; init; }
 
     /// <summary>Maximum Buff-group effects the character file keeps (16 when ready, 0 otherwise).</summary>

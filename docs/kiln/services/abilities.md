@@ -415,12 +415,13 @@ local server simulation, so `Abilities.OwnerPlayerOf` returns `EntityId.None` an
     without Kiln: there the buff runs out as the game counts it. Only for a player's character: another target faults
     the task with an `ArgumentException` (`ParamName` `target`), and a player whose character kiln.characters cannot read
     with a `KilnUnavailableException` (`kiln.characters`). Null options fault it with an `ArgumentNullException`.
-  - **`IsBuffSaved(buffId)`** (since 0.2.0-dev.32.3; updated in 0.2.0-dev.33.39): reports whether the buff should save
-    with a player's character. For a game buff it reads the live `BuffType.isSaved` flag (`buffs.saved`, honouring edits
-    in both directions). For a buff clone it returns `true` only when the clone's own definition or a later edit sets
-    `isSaved` to `true` (a clone that only inherits `isSaved: true` from its base returns `false`, matching character
-    capture; not yet seen in a real game). Persistence also requires `gamedata.buff_clone_save` (for clones) and space
-    in the [saved group](gamedata.md#player-buff-slots-since-020-dev3338). `ArgumentException` for id 0 and for an id the
+  - **`IsBuffSaved(buffId)`** (since 0.2.0-dev.32.3) reports eligibility before the
+    [group limit](gamedata.md#player-buff-slots-since-020-dev3338). Game effects follow the live `buffs.saved`
+    flag. Through 33.38 the method also reported a clone's raw flag even though the game skipped clones.
+    Since 33.39 it returns `true` for a clone only when the capture table includes it. This requires
+    `gamedata.buff_clone_save` and an explicit `isSaved` of `true` in the definition or a later edit. Inheritance
+    alone returns `false`. An eligible clone should return with its remaining time if there is room. This has
+    not yet been seen in a real game. `ArgumentException` for id 0 and for an id the
     table does not have, `KilnUnavailableException` (`kiln.gamedata`) while the table cannot be read. Tick thread; a
     server and a game client alike.
   ```csharp

@@ -979,9 +979,10 @@ public static partial class Abilities
         }
     }
 
-    /// <summary>Whether the game saves buffs of this type with a character. For a game buff this reads its live
+    /// <summary>Whether this type is eligible for capture before the group limit. For a game buff this reads its live
     /// <c>isSaved</c> flag (<c>buffs.saved</c>, edits in both directions count). For a buff clone this returns <c>true</c>
-    /// only when the clone's own definition or a later edit sets <c>isSaved</c> to <c>true</c> (a clone that only inherits
+    /// only when the capture table includes it. Since 33.39 this requires <c>gamedata.buff_clone_save</c> and an explicit
+    /// <c>isSaved</c> of <c>true</c> in the definition or a later edit (a clone that only inherits
     /// its base's flag stays unsaved, and placeholders/orphans never save). The character file still caps each group at its
     /// own limit (16 for Buff and Debuff). A saved effect can return at the next join with the time it had left, so a long
     /// grant of such a type wants <see cref="GrantOptions.EndAtRejoin"/> (<see cref="GrantBuffWith"/>). Throws

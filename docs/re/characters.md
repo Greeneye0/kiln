@@ -143,11 +143,13 @@ ack received, 6 cancelled), `+0x18` entity blob, `+0x98` knowledge, `+0x100` has
      `saves/CapturesDone` (S `0x721640`, C `0xe24570`) passes `BuffTypeCollectionResource*` in `r8` to `characters/Capture`
      (S `0x731cd0`, C `0xe38680`), which runs five loops (Food 4, Buff 16, Debuff 16, Rested 1, TerrainDebuff 1) into
      `CaptureOne` (S `0x730200`, C `0xe35fb0`). `CaptureOne` checks `BuffType.isSaved` (`+0x4a`) and stores **remaining
-     time** via saturating subtraction `sat_sub(endOfLife, worldClock)` (S `0x7303be` / `0x6fc70`, C `0xe3616e` /
-     `0x25e5c0`), never an absolute world timestamp. On join, `RestoreOne` (S `0x7b1f00`, C `0xe6cb80`) looks up the type
-     through the world's `BuffRegistry` (Kiln's copy) and computes `sat_add(remaining, newWorldClock)` (S `0x7b2221` /
-     `0x65d5c0`, C `0xe6cda1`), so remaining time should carry across worlds with different clocks and unknown IDs skip
-     cleanly via `FindSlot` status `0x1f`. Since 0.2.0-dev.33.39, Kiln's `gamedata/BuffCaptureCall` mid-hook (see
+     time** at record offset `+0x10`. It subtracts the world clock from the end time (S `0x7303cc` calls
+     `0x6fc70`, C `0xe3617c` calls `0x25e5c0`). `RestoreOne` (S `0x7b1f00`, C `0xe6cb80`) adds this duration to
+     the new clock at S `0x7b227e`, C `0xe6cefe`. Both paths handle the special minimum and maximum times separately.
+     The world's registry returns null on an unknown ID. `FindSlot` returns status `0x1f` and `RestoreOne` skips
+     the record (S `0x7b1f64`, C `0xe6cbe4`). The caller unconditionally advances to the next 0x78-byte record
+     (S `0x7b3f44`, C `0xe6eab4`). A known placeholder follows the normal restore path. Since 0.2.0-dev.33.39,
+     Kiln's `gamedata/BuffCaptureCall` mid-hook (see
      `docs/re/gamedata.md`) swaps `r8` to a filtered capture table exposing explicitly-saved buff clones without touching
      the original resource (not yet seen in a real game). None of the client/server character readers (`Read`, `Write`,
      `SaveValidation`, `ParseUpload`, `PublishCharacters`, character preview/upload, or `crates/kiln-manage/src/saves/`)
