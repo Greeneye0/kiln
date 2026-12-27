@@ -11676,8 +11676,8 @@
                 "sneak",
                 "sprint",
                 "special",
-                "glide",
-                "secondaryButton"
+                "secondaryButton",
+                "glide"
               ]
             },
             "samples": {
@@ -45494,7 +45494,7 @@
       "retired": {},
       "kind": "function",
       "stability": "stable",
-      "frozen": "0.1.50",
+      "frozen": "0.1.55",
       "contract": {
         "kind": "function",
         "typeName": "GameFunctions",
