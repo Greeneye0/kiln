@@ -334,8 +334,8 @@ More pages for dev.33 and late dev.32 features (repository `docs/kiln/`):
 | Prop boxes, creature attachments; a mod's target for the building cursor; the hammer's material | `modding/prop-geometry-and-attachments.md`, `services/client-build-cursor.md`, `services/gameplay-hammer.md` |
 | Ship a `.kiln`; read your own mod's files; one name and text for one game item; where Kiln keeps files | `modding/packages.md`, `modding/mod-files.md`, `modding/registry-and-world-identities.md`, `files.md` |
 | Mod configs; permissions; settings a server locks for its players | `config.md`, `permissions.md`, `server-locked-settings.md` |
-| One page per registry (`items`, `buffs`, `creatures`, `loot`, `perks`, `lore`, ...) | `modding/registries/<name>.md` |
-| Other engines' mods (EML, EMF, ShroudForge, Greeneye, SET) | `engines.md`, `engines/<name>.md`, `set.md`, `emf-lua.md` |
+| One page per registry (`items`, `buffs`, `creatures`, `loot`, `perks`, `lore`, ...) | `modding/registries/intro.md`; the other pages in that folder carry the registry's name |
+| Other engines' mods (EML, EMF, ShroudForge, Greeneye, SET) | `engines.md`, `engines/greeneye.md`, `engines/flame.md`, `engines/enshwick.md`, `engines/shroudtopia.md`, `set.md`, `emf-lua.md` |
 
 Sample mods: Hello, SampleLib, SampleConsumer, SampleTests, BigStacks, NewItems, SpellTweaks, CreatureTweaks, EliteVukah, FireNova,
 ImpactSample, AssetSample, ModelSample, SoundSample, VfxSample, SkillTreeSample, quests-sample, NpcSample, Schematics, MenuButtons, UiSample,
