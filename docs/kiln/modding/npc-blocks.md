@@ -329,7 +329,9 @@ infinite with `alwaysRelevant`). A `creatures.visibilityRange` registry edit tak
 Read back the active range for a template with `World.GetTemplateVisibilityRange`, or for a live creature with
 `CreatureRef.VisibilityRange` / `CreatureRef.VisibilityRangeInfo`.
 
-The range is the creature's own. A player who rides it is still drawn from 100 m at most, and its [hit
+On a body of your own, only your creature gets the range. On a game body your creature is made from the game's own
+template, so every creature of that template on the server gets it, wild ones too, and two blocks on that body share one
+range. A player who rides a creature with a range is still drawn from 100 m at most, and its [hit
 shapes](#joint-attached-hit-shapes-since-10) stay on the server beyond that, where hits count all the same.
 
 Kiln imposes no upper cap: values above 400 m log one warning per owner, and 50+ live custom creatures or 400+
