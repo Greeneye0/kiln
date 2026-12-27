@@ -62,7 +62,7 @@ fn check_sevenz_entries(archive: &sevenz_rust2::Archive, packed: u64) -> Result<
     let mut total = 0u64;
     let mut folded = std::collections::HashMap::new();
     // This archive alone cannot be extracted. A batch can still install its other files.
-    let bad_name = |name: &str| limit_error("sevenzPaths", format!("{name}: a duplicate or reserved path in this 7z"));
+    let bad_name = |name: &str| crate::quick::limit_error("sevenzPaths", format!("{name}: a duplicate or reserved path in this 7z"));
     for e in &archive.files {
         if e.is_anti_item {
             continue;
