@@ -426,8 +426,8 @@ start, the old one keeps running and keeps its owner; only the failed one's owne
   (`KILN_ERR_REVOKED`): `kiln.hooks` installs and patches, tick subscriptions, `kiln.ui` frame callbacks, keys, input
   and menu entries, `kiln.render` frame demand and outlines, render textures and world faces. A mod that asks the
   bridge again in its new generation, with that generation's token, gets the new owner and works as before.
-- What it does not touch: the mod's hook sites (they stay written for every generation, and kiln.gate keeps recording
-  them under the mod's Gate sub-owner `greeneye:<id>` for the life of the process), its DLL (no generation is ever
+- What it does not touch: the mod's hook sites (the [swap](#kilns-hook-chain) manages them under the mod's Gate
+  sub-owner `greeneye:<id>` across generations), its DLL (no generation is ever
   unloaded, so a callback already running finishes safely), `host->keep` blocks, and threads the mod started itself
   (stop them in `GreeneyeHot.prepare`; their Kiln calls with the old owner are refused). The owner's name stays
   `greeneye:<mod id>`, so kiln.gate, logs and saved data see the same mod. After a reload, values it wrote once through
