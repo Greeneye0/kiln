@@ -335,6 +335,30 @@ public sealed class VisualsRuntimeTests : IDisposable
     }
 
     [Fact]
+    public void A_local_try_on_cannot_choose_the_hosts_or_joined_players_shared_wing()
+    {
+        _host.IsClient = _host.IsHosting = true;
+        var player = _host.LocalPlayer;
+        var server = new ItemId(500);
+        var preview = new ItemId(501);
+        Visuals.Set(player, VisualOverride.Show(VisualSlot.Glider, server));
+        Visuals.SetLocalPreview(VisualOverride.Show(VisualSlot.Glider, preview));
+        Assert.Equal(preview, Visuals.Effective(player, VisualSlot.Glider)!.Value.Item);
+        Assert.Equal(server, VisualsRuntime.ServerGlider(player));
+        Visuals.Clear(player, VisualSlot.Glider);
+        Assert.Null(VisualsRuntime.ServerGlider(player));
+        _host.IsHosting = false;
+        var snap = Assert.Single(VisualsWire.EncodeSnapshotChunks([
+            new VisualsWireEntity(player.Value, 1 << (int)VisualSlot.Glider,
+                [new((byte)VisualSlot.Glider, (byte)VisualsNative.ModeItem, 0, server.Value, 0)]),
+        ]));
+        Assert.True(VisualsRuntime.OnWireMessage(false, VisualsWire.MsgSnapshot, snap));
+        Assert.Equal(server, VisualsRuntime.ServerGlider(player));
+        VisualsRuntime.OnClientDisconnected();
+        Assert.Null(VisualsRuntime.ServerGlider(player));
+    }
+
+    [Fact]
     public void Local_preview_wins_over_synced_server_overrides_and_clears_on_disconnect_and_world_change()
     {
         var localPlayer = new EntityId(10);

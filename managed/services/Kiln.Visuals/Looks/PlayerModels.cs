@@ -115,10 +115,16 @@ internal static partial class PlayerModels
         }
     }
 
-    /// <summary>The template of the wing the item opens, or none (also when the item data cannot be read here).</summary>
-    internal static Guid WingOf(ItemId item)
+    /// <summary>Follow the spawn's check of the current placed template, even for a glider whose wing a mod removed.</summary>
+    internal static bool HasWing(ItemId item)
     {
-        lock (Gate) return Model(new PlayerModelRow(0, item.Value, 0, 0, 0, 0, Quaternion.Identity, default, 0, 0, 0, 0));
+        try
+        {
+            if (Content.GameDataAvailable)
+                return Content.ItemData.Get(item.Value) is { } row && row.Get("equipment.placedEntity").Guid != Guid.Empty;
+        }
+        catch (Exception ex) when (Unavailable(ex)) { }
+        return GliderSlots.IsGlider(item);
     }
 
     private static Guid Model(in PlayerModelRow r)
@@ -166,7 +172,7 @@ internal static partial class PlayerModels
                     glider = new ItemId(1);
                     Models[(glider.Value, true)] = WingOverride(key.Player);
                 }
-                else glider = Visuals.Effective(key.Player, VisualSlot.Glider)?.Item ??
+                else glider = VisualsRuntime.ServerGlider(key.Player) ??
                     Items.Equipped(key.Player, EquipmentSlot.Glider).Item;
             }
             catch (Exception ex) when (Unavailable(ex)) { }

@@ -354,7 +354,7 @@ internal static unsafe class PlayerStateWatch
         public PlayerAction? Running;
         public long RunningSinceMs;
         public long GlideSinceMs;
-        public uint? GlideShown;   // the item whose wing the glide opened with, when it is not the worn one
+        public PlayerItem? GlideShown;   // includes the worn wing when there was no override at the start
         public PlayerStates.Native.Equipment Equip;
         public bool HasEquip;
         // the consumable in use, to see it go
@@ -953,15 +953,20 @@ internal static unsafe class PlayerStateWatch
         if (on == (((was >> raw) & 1) != 0)) return;
         var dur = TimeSpan.Zero;
         // the wing is made as the glide starts and stays till its end, whatever is put on meanwhile
+        var glider = PlayerStates.EquipmentOf(new EntityId(cur.Entity))?[PlayerEquipSlot.Glider] ?? default;
         if (on)
         {
             s.GlideSinceMs = Environment.TickCount64;
-            s.GlideShown = ShownGlider?.Invoke(new EntityId(cur.Entity));
+            var item = ShownGlider?.Invoke(new EntityId(cur.Entity));
+            s.GlideShown = item is > 0 ? new PlayerItem(item.Value) : glider;
         }
         else if (s.GlideSinceMs != 0) dur = TimeSpan.FromMilliseconds(Environment.TickCount64 - s.GlideSinceMs);
-        var glider = PlayerStates.EquipmentOf(new EntityId(cur.Entity))?[PlayerEquipSlot.Glider] ?? default;
-        var shown = (s.GlideShown ?? 0) is var id and not 0 ? new PlayerItem(id) : glider;
-        if (!on) s.GlideShown = null;
+        var shown = s.GlideShown ?? glider;
+        if (!on)
+        {
+            s.GlideShown = null;
+            s.GlideSinceMs = 0;
+        }
         Events.Post(new PlayerGlideEvent(player, on, glider, shown, dur));
     }
 

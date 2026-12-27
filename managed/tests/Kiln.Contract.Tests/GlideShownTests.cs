@@ -15,6 +15,7 @@ public sealed unsafe class GlideShownTests : FakeTableTest
     private const uint Worn = 1001, Shown = 1002, Later = 1003;
     private const int GlidingBit = 5;
     private static bool _gliding;
+    private static uint _worn;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int FakeStatus(PlayerStates.Native.Status* s) => PlayerStates.Native.Ok;
@@ -55,7 +56,7 @@ public sealed unsafe class GlideShownTests : FakeTableTest
     private static int FakeEquipment(uint player, PlayerStates.Native.Equipment* q)
     {
         q->Count = (uint)PlayerEquipSlot.Glider + 1;
-        q->Items[(int)PlayerEquipSlot.Glider] = Worn;
+        q->Items[(int)PlayerEquipSlot.Glider] = _worn;
         return PlayerStates.Native.Ok;
     }
 
@@ -67,6 +68,7 @@ public sealed unsafe class GlideShownTests : FakeTableTest
 
     public GlideShownTests()
     {
+        _worn = Worn;
         _gliding = false;
         var t = Alloc<PlayerStates.Native.Table>();
         t->Header = new ServiceHeader { Size = (uint)sizeof(PlayerStates.Native.Table), Version = 1 };
@@ -109,6 +111,14 @@ public sealed unsafe class GlideShownTests : FakeTableTest
     [Fact]
     public void With_nothing_else_shown_both_are_the_worn_glider() =>
         Assert.All(Glide(), e => Assert.Equal((Worn, Worn), (e.Glider.Id, e.ShownGlider.Id)));
+
+    [Fact]
+    public void The_worn_wing_is_remembered_even_if_equipment_changes_in_the_air()
+    {
+        var seen = Glide(during: () => _worn = Later);
+        Assert.Equal(Later, seen[1].Glider.Id);
+        Assert.Equal(Worn, seen[1].ShownGlider.Id);
+    }
 
     [Fact]
     public void The_shown_glider_is_the_one_the_glide_began_with()
