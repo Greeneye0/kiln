@@ -120,13 +120,13 @@ public static class PropModels
     [CapabilityGuard(Capability)]
     public static bool Available => PropModelSync.Sync.Available;
 
-    /// <summary>Chooses the model <paramref name="piece"/> is drawn with, for every player with Kiln, also those who join or
-    /// walk up later. Each mod has one choice per piece and the newest one shows. Kiln keeps the choice with the world: it is
-    /// there again after a restart, as long as the mod that made it is loaded. Without the mod, without Kiln, and for players
-    /// without Kiln, the piece shows its own model; the game's save knows nothing of it. Server tick thread.
+    /// <summary>Chooses the model for <paramref name="piece"/> on the server tick thread. Players with Kiln 1.0 and the
+    /// model see it, including those who join or walk up later. Each mod has one choice per piece and the newest one shows.
+    /// Kiln keeps choices beside the save and restores them when the mod loads again. Without Kiln, the piece keeps its
+    /// own model. A late call after unload does nothing.
     /// <para>Any model fits a piece the game draws without a skeleton (nearly all furniture). A piece that moves (a lid, a
     /// flag) takes models with the same skeleton only; another one is <see cref="PropModelState.Refused"/> and the piece keeps
-    /// its own look.</para>A late call after unload does nothing.</summary>
+    /// its own look.</para></summary>
     /// <param name="piece">The placed piece.</param>
     /// <param name="model">The model (<see cref="GameModelRef.Model(Guid)"/>, <see cref="GameModelRef.Prop"/> or
     /// <see cref="GameModelRef.Item"/>); <see cref="GameModelRef.None"/> takes the calling mod's choice back.</param>

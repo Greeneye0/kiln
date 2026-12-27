@@ -1,7 +1,8 @@
 # A placed piece's model
 
 Since Kiln 1.0.0 a mod can change the model of one placed piece: a shelf that is full, a lamp that is lit, a sign with
-another picture. It works on any placed prop, the game's own included, and every player with Kiln sees it.
+another picture. The server chooses, and each player with Kiln 1.0 and the model sees it. The game's own props work too.
+The channel is optional. A 33.x client on a 1.0 server sees the original piece, as does a 1.0 client on a 33.x server.
 
 Only the picture changes. What the piece collides with, snaps to, holds and costs, its name, its icon and its build
 preview stay its own. Creatures have [`CreatureRef.Model`](creature-model.md); a container that looks full when it is
@@ -12,8 +13,8 @@ full needs no code at all: [looks by contents](../modding/world-blocks.md#looks-
 | Member | Side and thread | Behavior |
 |---|---|---|
 | `PropModels.Set(piece, model)` | Server or host, server tick | Chooses the model. Each mod has one choice per piece and the newest one shows. `GameModelRef.None` takes your mod's choice back |
-| `PropModels.TryGet(piece, out info)` | Any game, tick thread | What this game draws now: `Model`, `OwnModel`, `Chosen`, `State`, `Reason`. Works for pieces nobody changed |
-| `PropModelChangedEvent` | Every game that draws | Raised when the new model is **drawn**: `Entity`, `Before`, `Now`. Never on a dedicated server, and not for a piece that comes into view already changed |
+| `PropModels.TryGet(piece, out info)` | Any game, tick thread | Returns `Model`, `OwnModel`, `Chosen`, `State` and `Reason`. A dedicated server reports its choice. Returns false if the piece is absent or its own model is unknown |
+| `PropModelChangedEvent` | Client or host, tick thread | Raised when the new model is **drawn**. Carries `Entity`, `Before` and `Now`. A piece that comes into view already changed raises no event |
 | `PropModels.Available` | Any thread | Whether it works here (on a dedicated server: whether it can choose for the players) |
 
 A model is a `GameModelRef`: `Model(guid)` (one of your mod's cooked models, or a game model), `Prop(templateName)` or

@@ -81,8 +81,9 @@ public sealed class ContainerContentsEvent : KilnEvent, IEntityEvent
     /// part in it or several mods did.</summary>
     public string? Mod { get; }
 
-    /// <summary>The counts may be short: more happened in one transaction than Kiln reads (512 entries), or a stack was thrown
-    /// away and its count could not be read. Read the container (<see cref="Items.Read"/>) when the exact number matters.</summary>
+    /// <summary>Counts may be incomplete when a transaction or container exceeds 512 entries, a discarded stack could not be
+    /// counted or a page disappeared during commit. Both lists can be empty. Read the container with <see cref="Items.Read"/>
+    /// when the exact number matters.</summary>
     public bool Incomplete { get; }
 
     /// <summary>The sim step it changed in.</summary>
