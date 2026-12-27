@@ -8,10 +8,12 @@ namespace DocSnippets.skill_quests_talents_sounds_1
     {
         public async Task Run()
         {
-#line 130 "agent/skills/kiln-modding/references/quests-talents-sounds.md"
+#pragma warning disable KILN108
+#line 131 "agent/skills/kiln-modding/references/quests-talents-sounds.md"
 var npc = Quests.BoundNpc("mymod:ilse");
 if (npc.IsNone) return;
 #line default
+#pragma warning restore KILN108
         }
     }
 }
@@ -27,7 +29,7 @@ namespace DocSnippets.skill_quests_talents_sounds_4
     {
         public async Task Run()
         {
-#line 257 "agent/skills/kiln-modding/references/quests-talents-sounds.md"
+#line 258 "agent/skills/kiln-modding/references/quests-talents-sounds.md"
 IDisposable? hold = null;
 try { hold = Audio.HoldGameMusic(0.2f); }
 catch (KilnUnavailableException e) { Log.Warn(e.Message); }

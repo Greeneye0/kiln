@@ -125,7 +125,8 @@ Comments and trailing commas allowed.
   lab helper: dev.26+ marks it `[Experimental("KILNX001")]` and hides it (a lab-only project adds `KILNX001` to `NoWarn`).
 - dev.33.7+: `Quests.DefineNpcCopies(id, template, count)` makes several copies of one villager:
   `copies.Spawn(count, at, wanderRadius)`, `List()`, `Remove(slot)` (keep the slot numbers to find one after a restart).
-  On the tick thread, read the last binding by full NPC id (33.23+). The entity may have left since it was bound.
+  Add `Quests` to `KilnServices`. On the tick thread, read the last binding by full NPC id (33.23+).
+  The entity may have left since it was bound.
   ```csharp
   var npc = Quests.BoundNpc("mymod:ilse");
   if (npc.IsNone) return;

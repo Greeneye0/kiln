@@ -119,7 +119,7 @@
       "1": { "wrap": "method", "stubs": ["string modelGuid"] }
     } },
     "agent/skills/kiln-modding/references/quests-talents-sounds.md": { "cover": "listed", "fences": {
-      "1": { "wrap": "method" },
+      "1": { "wrap": "method", "nowarn": ["KILN108: The page requires Quests in KilnServices. The snippets project references Kiln.Quests but omits it from KilnServicesList."] },
       "4": { "wrap": "method", "stubs": ["Task scene"] }
     } },
     "agent/skills/kiln-modding/references/api-content.md": { "cover": "listed", "fences": {
