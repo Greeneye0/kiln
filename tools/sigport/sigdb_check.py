@@ -90,7 +90,7 @@ class Resolver:
         """Where rx (from parse) matches wholly inside [lo, hi), overlapping matches too, like the core's scanner: the first
         `limit` of them. Python's regex search tries a pattern with wildcards at almost every byte; here bytes.find jumps to
         the pattern's longest run of fixed bytes (which every match holds at the same place) and rx only confirms. The same
-        matches (tools/sigport/tests/scan_test.py), in a small part of the time."""
+        matches (tools/sigport/tests/test_scan.py), in a small part of the time."""
         hits = []
         data = self.img.img
         anchor = ANCHORS.get(rx.pattern)
