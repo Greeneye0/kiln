@@ -22,7 +22,9 @@ public sealed class TerrainSaveWaitTests
         var before = kit.Run(Waits);
         var ran = 0;
         kit.As(mod, () => { new BuildTerrainBackend(mod.Context).AfterNextSave((_, _) => ran++); return 0; });
-        kit.Run(() => Events.Post(new ServerStoppingEvent(2, "world-stopping")));
+        // A stopping dedicated server saves once more after this event. A hosted world that closes ("world-stopping") has
+        // already saved, and Kiln reports no save of it afterwards.
+        kit.Run(() => Events.Post(new ServerStoppingEvent(2, "SIGINT")));
         kit.World.Save();
         Assert.Equal(1, ran);
         Assert.Equal(before, kit.Run(Waits));
