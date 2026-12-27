@@ -220,7 +220,7 @@ only a player can see as "needs a client check". Server and client, edit caps an
 | Waiting on `UnknownItem` from `Items.Give` by name | 33.35+ answers `Unavailable` while items are not read yet (world start, joined game) | handle `Unavailable` too, or wait for `ServerStartedEvent` |
 | Counting hits in `EntityHurtEvent` while cancelling them | a cancelled blow is offered again in every step | skip `e.IsRepeat` (33.31+) |
 | `Combat.DamageOfKind` meant to pass shields | a shield can block it | `new DamageOptions { Blockable = false }` |
-| A long loop in `ctx.Tasks` that never looks at `ctx.Cancellation` | it can freeze an unload or reload | check the token often |
+| A long loop in `ctx.Tasks` that never looks at `ctx.Cancellation` | `Cancel` and an unload do not stop it | check the token every few thousand rounds, and end by itself |
 | A raw network decoder that wants an exact length | messages can end in up to 3 zero bytes | accept the padding |
 | `GameInput.IsHeld` to see your own `Play` | it reads the player's input only | `play.IsHeld(action) \|\| GameInput.IsHeld(action)` |
 | `ReflectedResource.Set` on a creature template | it never reaches creatures on a dedicated server, and blocks other changes to that template | data pack, `Content.Templates` or an `OnBoot` patch |
