@@ -1,8 +1,5 @@
 # Quests (Kiln.Quests): part 3 of 3
 
-## QuestFailedEvent — A quest is about to fail.
-- `Reason { get; } -> string` — Why it fails (may be empty).
-
 ## QuestHolder — Who owns a quest's state: a character on this world (the game's own key: account + CharacterId), or the world.
 - `QuestHolder()`
 - `QuestHolder(string Key, ulong Account, EntityId Entity)`
@@ -159,7 +156,7 @@ enum: Kill, Collect, Deliver, Reach, Talk, Craft, Build, Knowledge, Custom
 - `static EnsureStarted() -> void` — Starts the engine (Kiln does this at its first service tick; a mod may call it earlier).
 - `static Evaluate(QuestCondition condition, QuestContext context) -> bool` — Evaluates a condition the way the engine does.
 - `static Fail(string quest, QuestHolder holder, string reason = "") -> QuestResult` — Fails an active quest for a holder.
-- `static Find(string id, string? modId = null) -> QuestDefinition?` — A quest by full id, or by its own id when only one mod has it.
+- `static Find(string id, string? modId = null) -> QuestDefinition?` — A quest by full id, or by its own id when only one mod has it (or in `modId`).
 - `static LineResolver { get; set; } -> Func<string, string, uint?>?` — Maps a talk objective's `line` to a line id when the knowledge names do not know it (modId, text)...
 - `static NpcDefinitions { get; } -> IReadOnlyList<QuestNpcDefinition>` — Every NPC defined now.
 - `static Of(EntityId player) -> QuestLog` — A player's quests, vanilla and Kiln (tick thread).
@@ -421,7 +418,7 @@ enum: NotStarted, Building, Ready, Failed
 
 ## WorldProgress — What the game stores about this world's progress.
 - `static Available { get; } -> bool` — The knowledge service is loaded (most facts are knowledge).
-- `static Boss(string id) -> Boss?` — A boss by id (`enemy_boss_fog_dragon`), or the first of a template's placements by template name.
+- `static Boss(string id) -> Boss?` — A boss by id (`enemy_boss_fog_dragon`), or the first of a template's placements by template name; null when there is...
 - `static Bosses { get; } -> IReadOnlyList<Boss>` — Every boss placed in the world (empty until `WorldProgress.BossesReady`).
 - `static BossesNear(WorldPosition at, double radius) -> IReadOnlyList<Boss>` — The bosses within `radius` metres of a point, nearest first.
 - `static BossesReady { get; } -> bool` — True once the bosses are listed and every chest is in memory (some seconds after the first call).
