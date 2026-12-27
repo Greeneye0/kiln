@@ -36,6 +36,7 @@
 namespace fdt {
 int g_error_logs = 0;
 std::vector<uint32_t> g_copies;  // the seq of each depth copy recorded (faces.cpp copy_depth)
+kfaces::DepthFrame g_last_frame{};
 // render_texture.cpp's side (defined after the game below)
 bool g_want_world = false;
 bool g_world_faults = false;
@@ -58,9 +59,10 @@ void logf(int level, const char*, ...) {
     if (level == KILN_LOG_ERROR) ++fdt::g_error_logs;
 }
 namespace faces {
-bool copy_depth(VkCommandBuffer, VkImageView view, const kfaces::DepthFrame&, uint32_t seq) {
+bool copy_depth(VkCommandBuffer, VkImageView view, const kfaces::DepthFrame& frame, uint32_t seq) {
     if (reinterpret_cast<uintptr_t>(view) != 0xD00D) return false;
     fdt::g_copies.push_back(seq);
+    fdt::g_last_frame = frame;
     return true;
 }
 void depth_changed() {}
@@ -438,19 +440,56 @@ void run() {
     execute(f1);
     check(g_copies.size() == 1 && ran(0x05) == 1 && ran(0x06) == 1 && ran(kfaces::kTapType) == 0,
           "the executor's link took the command (one copy) and cancelled it; the game's commands ran");
+    check(g_last_frame.jitter_x == 0.0f && g_last_frame.jitter_y == 0.0f,
+          "jitter defaults to (0, 0) when input valid byte is 0");
+
+    // 2b. Jitter propagation: carried when valid byte is set and |J| <= 0.5; cleared when valid == 0 or out of range.
+    put<float>(g_game.input, 0x00, -0.25f);
+    put<float>(g_game.input, 0x04, 0.1667f);
+    g_game.input[0x08] = 0;
+    execute(record_frame());
+    check(g_last_frame.jitter_x == 0.0f && g_last_frame.jitter_y == 0.0f,
+          "nonzero jitter bytes with valid == 0 are ignored (uninitialized in game when jitter skipped)");
+    g_game.input[0x08] = 2;
+    execute(record_frame());
+    check(g_last_frame.jitter_x == 0.0f && g_last_frame.jitter_y == 0.0f,
+          "an unknown presence tag cannot turn stale bytes into a jitter");
+    g_game.input[0x08] = 1;
+    execute(record_frame());
+    check(std::fabs(g_last_frame.jitter_x - (-0.25f)) < 1e-6f && std::fabs(g_last_frame.jitter_y - 0.1667f) < 1e-6f,
+          "valid jitter in [-0.5, 0.5] reaches copy_depth");
+    put<float>(g_game.input, 0x00, 0.75f);
+    execute(record_frame());
+    check(g_last_frame.jitter_x == 0.0f && g_last_frame.jitter_y == 0.0f,
+          "out-of-range jitter (|J| > 0.5) falls back to (0, 0)");
+    put<float>(g_game.input, 0x00, 0.0f);
+    put<float>(g_game.input, 0x04, 0.0f);
+    g_game.input[0x08] = 0;
 
     // 3. S1: the client world stops between the record and the execute, with two frames in flight. faces.cpp's
     //    world_event only says nobody wants depth now (there is no pending count to reset any more).
     g_copies.clear();
     g_game.game_ran.clear();
+    g_game.input[0x08] = 1;
+    put<float>(g_game.input, 0x00, -0.25f);
+    put<float>(g_game.input, 0x04, 0.125f);
     Chunk* f2 = record_frame();
+    put<float>(g_game.input, 0x00, 0.375f);
+    put<float>(g_game.input, 0x04, -0.5f);
+    put<uint32_t>(g_game.input, 0x70, 960);
     Chunk* f3 = record_frame();
+    put<uint32_t>(g_game.input, 0x70, 1280);
+    g_game.input[0x08] = 0;
     kui::faces_depth::wanted(false);  // the world stopped: the batches went
     Chunk* f4 = record_frame();       // the next pass records nothing of Kiln's
     check(kiln_cmds(f2) == 1 && kiln_cmds(f3) == 1 && kiln_cmds(f4) == 0 && exec_subs() == 1,
           "world stop: two commands in flight, the link stays while the window is open");
     execute(f2);
+    check(g_last_frame.render_w == 1280 && g_last_frame.jitter_x == -0.25f && g_last_frame.jitter_y == 0.125f,
+          "the older command kept its own render size and jitter");
     execute(f3);
+    check(g_last_frame.render_w == 960 && g_last_frame.jitter_x == 0.375f && g_last_frame.jitter_y == -0.5f,
+          "the resized command kept its own jitter after the input was reused");
     execute(f4);
     check(g_copies.size() == 2 && ran(kfaces::kTapType) == 0,
           "world stop between record and execute: both in-flight commands are still taken (S1)");

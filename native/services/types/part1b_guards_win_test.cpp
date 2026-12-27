@@ -17,6 +17,7 @@
 #include "emf_internal.h"
 #include "game.h"
 #include "guard.h"
+#include "private_pages.h"
 
 namespace kiln::crash {
 int filter(EXCEPTION_POINTERS*, Capture*, unsigned long*) { return EXCEPTION_EXECUTE_HANDLER; }
@@ -67,9 +68,15 @@ void test_ui_values_map_readable_span(size_t page) {
     if (!m) return;
     const auto base = reinterpret_cast<uintptr_t>(m);
     DWORD old = 0;
+    m[0] = m[page] = 1;
+    check(kiln::guard::readable_span(base, 2 * page) && kiln::guard::readable_span(base, 2 * page),
+          "ui_values: one readable region, including a repeat check");
     VirtualProtect(m + page, page, PAGE_READONLY, &old);
     VirtualProtect(m + 2 * page, page, PAGE_NOACCESS, &old);
-    check(kiln::guard::readable_span(base, 2 * page), "ui_values: RW + RO span readable");
+    check(!kiln::guard::readable_span(base, 2 * page), "ui_values: two different readable regions still refused");
+    VirtualProtect(m + page, page, PAGE_EXECUTE, &old);
+    check(!kiln::guard::readable_span(base + page, 1), "ui_values: execute-only refused");
+    VirtualProtect(m + page, page, PAGE_READONLY, &old);
     check(!kiln::guard::readable_span(base + page, 2 * page), "ui_values: span reaching NOACCESS refused");
     check(!kiln::guard::readable_span(0, 16) && !kiln::guard::readable_span(UINTPTR_MAX - 4, 8), "ui_values: null and overflow refused");
 
@@ -107,8 +114,18 @@ void test_emf_write_memory(size_t page) {
     if (!block) return;
     for (size_t i = 0; i < 16; ++i) block[i * page] = 1;
     uint8_t* mid = block + 8 * page;
+    kiln::pages::PrivateRuns runs;
+    const auto start = reinterpret_cast<uintptr_t>(block);
+    runs.remember(start, start + 8 * page);
+    runs.remember(start + 8 * page, start + 16 * page);
+    check(!runs.read_write_now(start, start + 16 * page), "a span crossing two runs falls back");
+    std::printf("resident private RW fast path: %s\n", runs.read_write_now(start, start + page) ? "yes" : "fallback");
     check(api.write_memory(mid, &val1, sizeof val1) && std::memcmp(mid, &val1, sizeof val1) == 0, "emf: first write warms PrivateRuns");
     check(api.write_memory(mid, &val2, sizeof val2) && std::memcmp(mid, &val2, sizeof val2) == 0, "emf: second write on remembered run");
+    check(VirtualFree(block + 9 * page, page, MEM_DECOMMIT) &&
+              VirtualAlloc(block + 9 * page, page, MEM_COMMIT, PAGE_READWRITE) &&
+              api.write_memory(block + 9 * page, &val1, sizeof val1),
+          "emf: an untouched committed page still writable through fallback");
 
     // Private read-only page inside the remembered block: PrivateRuns rejects it, VirtualQuery unlocks & restores RO.
     DWORD old = 0;
@@ -126,10 +143,31 @@ void test_emf_write_memory(size_t page) {
           "emf: guard page second write still refused");
     check(!api.write_memory(block + 6 * page - 4, &val1, sizeof val1) && is_guard(block + 6 * page),
           "emf: write spanning RW into guard refused, guard stays");
+    check(!api.write_memory(mid, block + 6 * page, sizeof val1) && is_guard(block + 6 * page),
+          "emf: a guard on the source also stays");
 
-    // Free the 16-page block that PrivateRuns remembered, then write to its middle.
+    // Reuse the exact range with a dirtied copy-on-write section. Its working-set page
+    // may now be RW and unshared, while its allocation is still MEM_MAPPED.
+    HANDLE copy = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, static_cast<DWORD>(16 * page), nullptr);
     VirtualFree(block, 0, MEM_RELEASE);
     check(!api.write_memory(mid, &val1, sizeof val1), "emf: middle of freed remembered region refused");
+    auto* replacement = static_cast<uint8_t*>(MapViewOfFileEx(copy, FILE_MAP_COPY, 0, 0, 16 * page, block));
+    check(replacement == block, "emf: reoccupied the remembered allocation");
+    if (replacement) {
+        replacement[8 * page] = 19;
+        check(!api.write_memory(mid, &val1, sizeof val1) && replacement[8 * page] == 19,
+              "emf: stale run does not admit a modified copy-on-write view");
+        UnmapViewOfFile(replacement);
+    }
+    CloseHandle(copy);
+
+    // Simulate the stale thread-local bounds after an image loads at a former heap address.
+    static volatile uint64_t data = 0;
+    data = val1;
+    kiln::pages::PrivateRuns stale;
+    const auto address = reinterpret_cast<uintptr_t>(&data);
+    stale.remember(address, address + sizeof data);
+    check(!stale.read_write_now(address, address + sizeof data), "a dirty image data page is not private memory");
 
     // Unmapped (MEM_FREE) page never remembered.
     auto* unmapped = static_cast<uint8_t*>(VirtualAlloc(nullptr, page, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
@@ -172,6 +210,8 @@ void test_set_res_write(size_t page) {
     check(!res::write(m + 2 * page - 4, &val1, sizeof val1, prot) && is_guard(m + 2 * page) &&
               (page_protect(m + page) & 0xff) == PAGE_READONLY,
           "set: write spanning RO into guard refused, both protections restored");
+    check(!res::write(m, m + 2 * page, sizeof val1, prot) && is_guard(m + 2 * page),
+          "set: a guard on the source also stays");
 
     VirtualProtect(m + 3 * page, page, PAGE_NOACCESS, &old);
     check(!res::write(m + 3 * page, &val1, sizeof val1, prot) && (page_protect(m + 3 * page) & 0xff) == PAGE_NOACCESS,

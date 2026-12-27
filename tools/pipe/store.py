@@ -17,6 +17,7 @@ from keys import file_hash
 
 DAY = 86400
 CAP_GB = 60
+ROOM_GB, SHORT_DAY = 60, 7200   # with less room than this on the drive, what a run used keeps its blobs for two hours, not for a day
 CACHE_GB, CACHE_DAYS = 40, 14
 KEPT_DAMAGED = 14 * DAY
 FICLONE = 0x40049409   # linux/fs.h: a file that shares the other one's blocks (btrfs, xfs)
@@ -285,7 +286,8 @@ class Store:
 
     def trim(self):
         """Removes what was not used for longest until the blobs are under the store's cap (GB, in the file `cap`). What was used
-        in the last day stays, so a running engine loses nothing; and a blob that is gone is only a miss. part/ belongs to the labs, which tidy it themselves."""
+        in the last day stays, so a running engine loses nothing; and a blob that is gone is only a miss. On a drive that gets full it is the
+        last two hours: one night of releases can use three times the cap. part/ belongs to the labs, which tidy it themselves."""
         fd = self.try_lock("trim")
         if fd is None:
             return 0
@@ -307,9 +309,9 @@ class Store:
                     except FileNotFoundError:  # another engine moved it aside just now
                         continue
                     blobs.append((s.st_atime, s.st_size, e.path))
-            total, freed = sum(b[1] for b in blobs), 0
+            total, freed, room = sum(b[1] for b in blobs), 0, free_bytes(self.root)
             for when, size, path in sorted(blobs):
-                if total - freed <= cap or time.time() - when < DAY:
+                if total - freed <= cap or time.time() - when < (DAY if room + freed >= ROOM_GB * 1e9 else SHORT_DAY):
                     break
                 gone(path)
                 freed += size

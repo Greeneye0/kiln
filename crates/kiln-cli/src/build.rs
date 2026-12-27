@@ -763,7 +763,7 @@ mod package_cook_tests {
         running.wait().unwrap();
         let e = refused.expect_err("a running server is not cooked for");
         assert!(e.to_string().contains("is running: stop it before cooking"), "{e}");
-        assert_eq!(e.downcast_ref::<CliError>().map(|e| e.code.as_str()), Some("game_running"));
+        assert_eq!(e.downcast_ref::<kiln_manage::Error>().map(|e| e.code.as_str()), Some("game_running"));
         assert!(!srv.join("kiln/data").exists(), "nothing was unpacked under the running server");
         assert_eq!(checked.unwrap(), 1, "a check still says that a cook is needed");
         std::fs::remove_dir_all(&t).unwrap();

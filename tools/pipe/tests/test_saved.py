@@ -8,6 +8,7 @@ import unittest
 from unittest import mock
 
 from tests.made_up import MadeUp
+import execute
 import saved
 from formats import PipeError
 from post import Away
@@ -150,6 +151,24 @@ class TheImage(MadeUp):
         self.bring()
         self.assertEqual([], self.shared.packs, "half of an image is not kept")
         self.assertIn("no space", self.said[-1])
+
+
+class WhoGetsIt(unittest.TestCase):
+    def test_a_check_of_the_image_itself_and_every_sealed_step(self):
+        """A machine that had only checks to run never got the image, and the tests of the image and the seal ran no test there."""
+        def brought(**step):
+            image = mock.Mock()
+            engine = types.SimpleNamespace(sealing=threading.Lock(), saved=image, _seal=None, tree=types.SimpleNamespace(files={}))
+            engine._bring_image = lambda: execute.Engine._bring_image(engine)
+            with mock.patch("seal.Seal"):
+                for _ in range(2):
+                    execute.Engine._runner(engine, types.SimpleNamespace(**{"kind": "check", "needs": (), "src": (), "fix": (), **step}))
+            return image.bring.call_count
+        with mock.patch.dict(os.environ, {"PIPE_SEAL": "auto"}):
+            self.assertEqual(1, brought(needs=("docker",), src=("pipeline/image/**",)))
+            self.assertEqual(1, brought(kind="build"))
+            self.assertEqual(0, brought(needs=("docker",), src=("docker/**",)), "one that only starts containers of its own")
+            self.assertEqual(0, brought(src=("pipeline/image/**",)), "one that only reads the files")
 
 
 if __name__ == "__main__":

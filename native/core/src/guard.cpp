@@ -8,22 +8,10 @@
 #include <cstdint>
 
 #include "crash.h"
+#include "page_fault.h"
+#include "private_pages.h"
 
 namespace kiln::guard {
-
-namespace {
-// A fault on a guard page takes the guard away: put it back, so a wrong pointer into a stack guard leaves it intact.
-int memory_fault(const EXCEPTION_POINTERS* e) noexcept {
-    const EXCEPTION_RECORD& r = *e->ExceptionRecord;
-    if (r.ExceptionCode == STATUS_GUARD_PAGE_VIOLATION && r.NumberParameters >= 2) {
-        auto* at = reinterpret_cast<void*>(r.ExceptionInformation[1]);
-        MEMORY_BASIC_INFORMATION mbi{};
-        DWORD old = 0;
-        if (VirtualQuery(at, &mbi, sizeof mbi)) VirtualProtect(at, 1, mbi.Protect | PAGE_GUARD, &old);
-    }
-    return EXCEPTION_EXECUTE_HANDLER;
-}
-}  // namespace
 
 bool tick(KilnTickFn fn, const KilnTickInfo* info, void* user, unsigned long* code) {
     crash::Capture cap{};
@@ -75,17 +63,25 @@ bool copy(void* dst, uintptr_t src, size_t n) {
     __try {
         __movsb(static_cast<unsigned char*>(dst), reinterpret_cast<const unsigned char*>(src), n);
         return true;
-    } __except (memory_fault(GetExceptionInformation())) {
+    } __except (pages::memory_fault(GetExceptionInformation())) {
         return false;
     }
 }
 
 bool readable_span(uintptr_t start, size_t bytes) {
     if (!start || !bytes || start > UINTPTR_MAX - bytes) return false;
-    constexpr uintptr_t kPage = 0x1000;  // kiln-game-value: not a game value: the OS page size
-    uint8_t byte = 0;
-    for (uintptr_t at = start; at < start + bytes; at = (at | (kPage - 1)) + 1)
-        if (!copy(&byte, at, 1)) return false;
+    // The map requires a single region. Two readable pages may belong to
+    // different allocations or have different protections.
+    static thread_local pages::PrivateRuns known;
+    if (known.read_write_now(start, start + bytes)) return true;
+    MEMORY_BASIC_INFORMATION m{};
+    constexpr DWORD readable = PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY |
+                               PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
+    if (!VirtualQuery(reinterpret_cast<const void*>(start), &m, sizeof m) || m.State != MEM_COMMIT ||
+        (m.Protect & PAGE_GUARD) || !(m.Protect & readable)) return false;
+    const auto base = reinterpret_cast<uintptr_t>(m.BaseAddress);
+    if (base > start || m.RegionSize > UINTPTR_MAX - base || start + bytes > base + m.RegionSize) return false;
+    if (m.Type == MEM_PRIVATE && m.Protect == PAGE_READWRITE) known.remember(base, base + m.RegionSize);
     return true;
 }
 

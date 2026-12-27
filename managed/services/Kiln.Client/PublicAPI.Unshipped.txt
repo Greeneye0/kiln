@@ -1,2 +1,1 @@
 #nullable enable
-Kiln.GameAction.SecondaryButton = 10 -> Kiln.GameAction

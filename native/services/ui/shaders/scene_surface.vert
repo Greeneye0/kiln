@@ -11,7 +11,7 @@ layout(push_constant) uniform P {
     vec4 depth;   // the game's two planes, bias (m), bias share of the distance
     vec2 scale;   // depth copy size / swapchain size
     uint flags;   // 1: test against the scene depth, 2: the texels are in the output's own encoding (no conversion)
-    uint pad;
+    uint jitter;  // packed sub-pixel render jitter (kfaces::pack_jitter)
 } p;
 layout(location = 0) out vec2 v_uv;
 layout(location = 1) out float v_dist;

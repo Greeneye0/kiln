@@ -8,7 +8,7 @@ set -euo pipefail
 [[ $(uname -r) == *[Mm]icrosoft* ]] || { echo 'this measurement starts in win1 WSL'; exit 2; }
 repo=$(cd "$(dirname "$0")/../../../.." && pwd)
 mode=${1:-current-only}
-base=${2:-75698b60f80}
+base=${2:-96dccf60cd6}
 stage=$(mktemp -d /mnt/c/kiln-runner/jobs/write-batch-bench-XXXXXXXX)
 old=$(mktemp -d)
 trap 'rm -rf -- "$stage" "$old"' EXIT

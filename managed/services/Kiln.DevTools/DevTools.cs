@@ -20,6 +20,8 @@ public static partial class KilnDevTools
     private static readonly ConcurrentQueue<Action> Changes = new();
     // Who started the profiler from a command, told in chat should kiln.types switch it off for its cost.
     private static CommandContext? _profileBy;
+    private static long _profileSession;
+    private static ChatPlayer? _profilePlayer;
     // How kiln.types begins that note in its status (native/services/types/types.cpp).
     private const string ProfilerStopped = "the profiler switched itself off";
 
@@ -57,7 +59,14 @@ public static partial class KilnDevTools
             .Then(Commands.Literal("off").Executes(c => c.Reply(OffSystems())))
             .Then(Commands.Literal("allon").Requires(CommandPermission.Admin).Executes(c => c.Reply($"{GameSystems.TurnAllOn()} system(s) switched back on")))
             .Then(Commands.Literal("profile").Requires(CommandPermission.Admin)
-                .Then(Commands.Literal("on").Executes(c => { GameSystems.Profile(true); _profileBy = c; c.Reply("profiling every system from now"); }))
+                .Then(Commands.Literal("on").Executes(c =>
+                {
+                    GameSystems.Profile(true);
+                    _profileBy = c;
+                    _profileSession = Lifecycle.ServerSession;
+                    _profilePlayer = c.Source.Player.IsNone ? null : Chat.FindPlayer(c.Source.Player);
+                    c.Reply("profiling every system from now");
+                }))
                 .Then(Commands.Literal("off").Executes(c => { GameSystems.Profile(false); c.Reply(Top(30)); })))
             .Then(Commands.Literal("top").Executes(c => c.Reply(Top(30)))
                 .Then(Commands.Argument("count", Arg.Int(1, 500)).Executes(c => c.Reply(Top(c.Get<int>("count"))))))
@@ -128,7 +137,7 @@ public static partial class KilnDevTools
         var secs = Math.Max(GameSystems.ProfileSeconds, 1e-9);
         var stopped = ProfilerNote(GameTypes.Status);
         if (stats.Count == 0) return stopped ?? (GameSystems.Profiling ? "no system ran yet" : "the profiler has not run: /systems profile on");
-        var sb = new StringBuilder($"top {Math.Min(n, stats.Count)} of {stats.Count} systems over {secs:F1} s (CPU ms per second, calls per second, world)");
+        var sb = new StringBuilder($"top {Math.Min(n, stats.Count)} of {stats.Count} systems over {secs:F1} s (summed elapsed ms per second, calls per second, world)");
         foreach (var s in stats.Take(n))
             sb.Append('\n').Append(string.Create(CultureInfo.InvariantCulture, $"{s.Milliseconds / secs,8:F3} ms/s {s.Calls / secs,8:F1}/s  {s.World,-6} {s.Name}"));
         if (stopped is not null) sb.Append('\n').Append(stopped);
@@ -146,9 +155,18 @@ public static partial class KilnDevTools
     // Tick thread: one line to whoever started the profiler when it ended by itself.
     internal static void WatchProfiler()
     {
-        if (_profileBy is not { } by || GameSystems.Profiling) return;
+        if (_profileBy is not { } by) return;
+        bool sameWorld = _profileSession == Lifecycle.ServerSession;
+        if (sameWorld && GameSystems.Profiling) return;
         _profileBy = null;
-        if (ProfilerNote(GameTypes.Status) is { } note) by.Reply(note + "; /systems top shows what it measured");
+        var starter = _profilePlayer;
+        _profilePlayer = null;
+        if (!sameWorld || ProfilerNote(GameTypes.Status) is not { } note) return;
+        // Entity numbers can be reused after a disconnect, even within a world.
+        if (!by.Source.Player.IsNone && (starter is null || Chat.FindPlayer(by.Source.Player) is not { } now ||
+            now.Connection != starter.Connection || now.Account != starter.Account ||
+            (now.Account == 0 && now.Name != starter.Name))) return;
+        by.Reply(note + "; /systems top shows what it measured");
     }
 
     // "no system named ...", and where the profiler's words belong when somebody typed them after /system.

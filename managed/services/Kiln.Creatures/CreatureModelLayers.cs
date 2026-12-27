@@ -153,7 +153,12 @@ internal static class CreatureModelLayers
     private static Entry? Live(EntityId creature, (Guid Template, ulong Serial) now)
     {
         if (!ByEntity.TryGetValue(creature.Value, out var en)) return null;
-        if (en.Template == now.Template && (en.Serial == 0 || now.Serial == 0 || en.Serial == now.Serial)) return en;
+        if (en.Serial == 0) en.Serial = CreatureModelSync.HeldSerial(creature);
+        if (en.Template == now.Template && (en.Serial == 0 || now.Serial == 0 || en.Serial == now.Serial))
+        {
+            if (en.Serial == 0) en.Serial = now.Serial;
+            return en;
+        }
         ByEntity.Remove(creature.Value);
         return null;
     }

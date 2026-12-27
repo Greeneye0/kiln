@@ -284,6 +284,15 @@ int h_bench(size_t gigabytes, double seconds) {
 }
 
 #ifndef KILN_TYPES_BEFORE
+// The public entry point also journals rejected calls. No fault may escape that wrapper.
+bool h_reject_payload(const void* ptr) {
+    __try {
+        return event_post_old(0, 1, ptr, 4) != KILN_OK;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 int h_test() {
     HWorld* w = h_world(64 << 20);
     H_CHECK(w, "no memory");
@@ -382,6 +391,13 @@ int h_test() {
         H_CHECK(!g_memory.read(at + kPage + 64, &back, sizeof back) && guarded(), "a guard page read twice: still refused");
         H_CHECK(!g_memory.writable(at + kPage + 64, 4) && guarded(), "a guard page probed: refused, the guard stays");
         H_CHECK(!g_memory.write(at + kPage + 64, &v, sizeof v) && guarded(), "a guard page written: refused, the guard stays");
+        H_CHECK(h_reject_payload(m + kPage) && guarded(), "event_post journal leaves a guard page alone");
+        H_CHECK(h_reject_payload(m + 2 * kPage), "event_post journal never reads an inaccessible payload directly");
+        VirtualProtect(m + kPage, kPage, PAGE_EXECUTE, &old);
+        H_CHECK(!g_memory.read(at + kPage, &back, sizeof back), "events still refuse execute-only pages on x64");
+        VirtualProtect(m + kPage, kPage, PAGE_READWRITE | PAGE_GUARD, &old);
+        h_call(reinterpret_cast<const HSlice*>(m + kPage), &w->server, 0, 0);
+        H_CHECK(guarded(), "a fault on the runner argument restores the guard");
         VirtualFree(m, 0, MEM_RELEASE);
         // An unmapped page and an address in the middle of a freed region.
         auto* unmapped = static_cast<uint8_t*>(VirtualAlloc(nullptr, kPage, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
@@ -435,6 +451,56 @@ int h_test() {
         profile(false);
         system_set_enabled(7, uint32_t(off), true);
         H_CHECK(h_live == 0, "released: %d subscribed", h_live.load());
+    }
+
+    // Time the same program body on its own and between real callbacks. The recorded
+    // time must include the whole body and cannot exceed the outer elapsed time.
+    {
+        KilnCallFrame frame{};
+        frame.gpr[0] = reinterpret_cast<uint64_t>(&w->server);
+        frame.gpr[1] = reinterpret_cast<uint64_t>(&w->slices[7]);
+        KilnGameFuncCall call{};
+        call.size = sizeof call;
+        call.frame = &frame;
+        auto tick = [] { LARGE_INTEGER n{}; QueryPerformanceCounter(&n); return n.QuadPart; };
+        auto body = [&] {
+            const auto start = tick();
+            while (tick() - start < g_qpf / 500) YieldProcessor();
+            return tick() - start;
+        };
+        const auto plain = body();
+        profile(true);
+        const auto start = tick();
+        h_before.load()(&call, h_before_user.load());
+        const auto inside = body();
+        h_after.load()(&call, h_after_user.load());
+        const auto elapsed = tick() - start;
+        profile(false);
+        const auto measured = g_ticks[7].load();
+        H_CHECK(g_calls[7] == 1 && measured >= uint64_t(inside) && measured <= uint64_t(elapsed),
+                "the program time is between the body and both callbacks");
+        std::printf("program ms: off %.4f, on %.4f, reported %.4f, including hooks %.4f\n",
+                    1000.0 * plain / g_qpf, 1000.0 * inside / g_qpf, 1000.0 * measured / g_qpf, 1000.0 * elapsed / g_qpf);
+
+        // One long step. Inject 33 ms into each sampled before callback without sleeping.
+        // The worker must stop the costly work before a world thread can run Pre.
+        profile(true);
+        g_prof_cost.reset(tick() - 4 * g_qpf);
+        h_log_lines.clear();
+        std::thread worker([&] {
+            for (int i = 0; i < 128; ++i) {
+                h_before.load()(&call, h_before_user.load());
+                if (t_runner_depth) t_runner_stack[t_runner_depth - 1].cost = g_qpf / 30;
+                h_after.load()(&call, h_after_user.load());
+            }
+        });
+        worker.join();
+        H_CHECK(h_counted() > 0 && h_counted() < 128 && h_live == 2 && h_log_lines.empty(),
+                "worker stops timing inside a frozen step, leaving unsubscribe to Pre (%llu calls)", h_counted());
+        guard_step(KILN_WORLD_SERVER);
+        guard_step(KILN_WORLD_SERVER);
+        H_CHECK(h_live == 0 && h_log_lines.size() == 1, "Pre removes both hooks and reports the stop once");
+        profile(false);
     }
 
     // the guard: cheap calls leave the profiler on; dear ones switch it off, once, with a note

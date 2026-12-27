@@ -151,6 +151,12 @@ internal static class CreatureModelSync
         get { lock (Gate) return new Dictionary<uint, CreatureModelRow>(Rows); }
     }
 
+    // The poll may have seen a serial after the layer was first set.
+    internal static ulong HeldSerial(EntityId entity)
+    {
+        lock (Gate) return Serials.GetValueOrDefault(entity.Value);
+    }
+
     /// <summary>What a joined client received (tests and diagnostics).</summary>
     internal static IReadOnlyDictionary<uint, CreatureModelRow> ClientRows
     {
@@ -308,12 +314,16 @@ internal static class CreatureModelSync
         if (check is null) return;
         foreach (var (row, serial) in check)
         {
-            var there = _host.Template(new EntityId(row.Entity)) == row.Template &&
-                        (serial == 0 || _host.Serial(new EntityId(row.Entity)) is var now && (now == 0 || now == serial));
+            var id = new EntityId(row.Entity);
+            var sameTemplate = _host.Template(id) == row.Template;
+            var now = sameTemplate ? _host.Serial(id) : 0;
             lock (Gate)
             {
-                if (there)
+                if (!Rows.TryGetValue(row.Entity, out var current) || current != row || Serials.GetValueOrDefault(row.Entity) != serial)
+                    continue;
+                if (sameTemplate && (serial == 0 || now == 0 || now == serial))
                 {
+                    if (serial == 0 && now != 0) Serials[row.Entity] = now;
                     Misses.Remove(row.Entity);
                     continue;
                 }
@@ -321,8 +331,8 @@ internal static class CreatureModelSync
                 Misses[row.Entity] = misses;
                 if (misses < 2) continue;
             }
-            Publish(new EntityId(row.Entity), row.Template, Guid.Empty, null);
-            CreatureGone?.Invoke(new EntityId(row.Entity), row.Template);
+            Publish(id, row.Template, Guid.Empty, null);
+            CreatureGone?.Invoke(id, row.Template);
         }
     }
 

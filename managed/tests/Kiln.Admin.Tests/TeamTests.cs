@@ -141,6 +141,32 @@ public sealed class TeamTests : AdminTest
         Assert.Contains("is in team Blue", Assert.Throws<TeamRefusal>(() => _rules.Invite(Ann, "Ann", "Cy")).Message);
     }
 
+    [Fact]
+    public void A_failed_team_save_keeps_the_old_teams_members_leaders_and_order()
+    {
+        var red = _teams.Create("Red", Ann);
+        var blue = _teams.Create("Blue", Bo);
+        var before = _teams.ToJson().ToJsonString();
+        var changed = 0;
+        _teams.Changed += () => changed++;
+        Directory.CreateDirectory(_teams.File + ".tmp");
+        foreach (var edit in new Action[]
+        {
+            () => _teams.Member(J.O($$"""{"team":"Blue","steamId":"{{Ann}}","action":"add"}""")),
+            () => _teams.Member(J.O($$"""{"team":"Blue","steamId":"{{Bo}}","action":"unlead"}""")),
+            () => _teams.Join(red, Cy), () => _teams.Leave(blue, Bo, commit: true),
+            () => _teams.Remove(red.Id), () => _teams.Create("Green", Cy),
+            () => _teams.Set(J.O($$"""{"id":"{{red.Id}}","name":"Changed"}""")),
+        })
+        {
+            Assert.ThrowsAny<Exception>(edit);
+            Assert.Equal(before, _teams.ToJson().ToJsonString());
+            Assert.Same(red, _teams.TeamOf(Ann));
+            Assert.Same(blue, _teams.TeamOf(Bo));
+            Assert.Equal(0, changed);
+        }
+    }
+
     /// <summary>An add the full team refuses changes nothing: the player stays in, and leads, the team of their own they
     /// were in (it was left, and deleted as empty, before the refusal).</summary>
     [Fact]

@@ -14,6 +14,7 @@ layout(push_constant) uniform P {
     vec2 scale;       // depth copy size / swapchain size
     uint flags;       // 1: test against the depth, 2: cull back faces
     uint pad;
+    uint jitter;      // packed sub-pixel render jitter (kfaces::pack_jitter)
 } p;
 layout(location = 0) out vec4 v_color;
 layout(location = 1) out float v_dist;

@@ -1,6 +1,172 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.33.37",
+      "date": "2026-12-26",
+      "title": "Preparing large mods takes far less memory, more for creature mods",
+      "summary": "A patch: preparing large mods takes far less memory and time, creature mods can do more, and there are bug fixes.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Preparing large mods",
+          "text": "A mod with many models and sounds now takes far less memory and time to prepare, and models that did not change are used again.",
+          "area": "launcher",
+          "kind": "improved"
+        },
+        {
+          "title": "One entry for a mod in preparation",
+          "text": "Pressing Play while a mod is still being prepared shows it once in the launcher.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "Sooner ready at the main menu",
+          "text": "Mods that bring only data files should be ready several seconds sooner.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "A warning about very long folder paths",
+          "text": "Kiln points out a mod's DLL or shader whose path is so long that the game may not be able to open it. By tomcool420.",
+          "area": "launcher",
+          "kind": "new"
+        },
+        {
+          "title": "What mods save with your character",
+          "text": "It should no longer get lost when another program, such as a virus scanner or a cloud sync, holds the character's file for a moment. By matenm.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Players who take a place on the server",
+          "text": "Kiln should no longer mix up a player with the one who had the place before: quests, status effects, pets and what an admin gives. By matenm.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Loot, hunts and undo",
+          "text": "Ordinary kills should keep their drops and count for quests, and /build undo should no longer hang or reach into the last world. By matenm.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Many characters in the Journal",
+          "text": "The NPC Directory should no longer close the game when mods add many characters.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Several large EML packs together",
+          "text": "They should now load side by side. A pack that is too large on its own is named and the others load.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Body parts that load slowly",
+          "text": "Parts from mods whose model loads slowly, or fails once, are tried again and should then show up.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Creative in deadly Shroud",
+          "text": "On a server you joined, you should no longer be shown as dead over red ground with creative on.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Large creatures from farther away",
+          "text": "A mod's creature can be seen from about 200 m instead of 100 m when its mod asks for it, or from a distance the mod chooses.",
+          "area": "content",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Blows land on the body",
+          "text": "A mod can put hit shapes on the joints of its creature, each with a damage factor of its own.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Prompts where you expect them",
+          "text": "A mod can put a prompt at the head or the side of a long creature.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Up to a creature in flight",
+          "text": "A mod can let your grappling hook pull you up to a flying creature, and you slide into the saddle.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Air currents",
+          "text": "A mod can put rising air in the world, for example above a fire, that lifts your glider.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Parts of a clip",
+          "text": "A mod can play a part of an animation, slower, faster or backwards, and read how far a creature is in its clip.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Changed copies of the game's effects",
+          "text": "A mod can take one of the game's effects under a name of its own and change it. The game's own stays as it is.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Music and sounds together",
+          "text": "A mod can turn the game's music down for a while, start several sounds in the same moment, and load a sound ahead.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "The play display hidden for a shot",
+          "text": "A mod can hide everything the game draws while playing, and the round stamina display is now a part of its own in the HUD editor.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "More effects at once",
+          "text": "Kiln now keeps up to 16,384 running mod effects instead of 1,024.",
+          "area": "content",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Kiln on a Mac finds Steam",
+          "text": "Kiln finds Steam's folder and the game by itself. By tomcool420.",
+          "area": "compat",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Profiles from the command line",
+          "text": "kilnctl can list, delete, switch on and switch off profiles, and remove a mod from the library. By tomcool420.",
+          "area": "tools",
+          "kind": "new"
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.33.36",
       "date": "2026-12-26",
       "title": "Large mods start sooner, body parts from mods",
@@ -9798,174 +9964,7 @@
       ]
     }
   ],
-  "upcoming": [
-    {
-      "version": "0.2.0-dev.33.37",
-      "status": "next",
-      "title": "Preparing large mods takes far less memory, more for creature mods",
-      "summary": "A patch: preparing large mods takes far less memory and time, creature mods can do more, and there are bug fixes.",
-      "patch": true,
-      "features": [
-        {
-          "title": "Preparing large mods",
-          "text": "A mod with many models and sounds now takes far less memory and time to prepare, and models that did not change are used again.",
-          "area": "launcher",
-          "kind": "improved"
-        },
-        {
-          "title": "One entry for a mod in preparation",
-          "text": "Pressing Play while a mod is still being prepared shows it once in the launcher.",
-          "area": "launcher",
-          "kind": "fix"
-        },
-        {
-          "title": "Sooner ready at the main menu",
-          "text": "Mods that bring only data files should be ready several seconds sooner.",
-          "area": "core",
-          "kind": "improved",
-          "gamePending": true
-        },
-        {
-          "title": "A warning about very long folder paths",
-          "text": "Kiln points out a mod's DLL or shader whose path is so long that the game may not be able to open it. By tomcool420.",
-          "area": "launcher",
-          "kind": "new"
-        },
-        {
-          "title": "What mods save with your character",
-          "text": "It should no longer get lost when another program, such as a virus scanner or a cloud sync, holds the character's file for a moment. By matenm.",
-          "area": "core",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Players who take a place on the server",
-          "text": "Kiln should no longer mix up a player with the one who had the place before: quests, status effects, pets and what an admin gives. By matenm.",
-          "area": "core",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Loot, hunts and undo",
-          "text": "Ordinary kills should keep their drops and count for quests, and /build undo should no longer hang or reach into the last world. By matenm.",
-          "area": "core",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Many characters in the Journal",
-          "text": "The NPC Directory should no longer close the game when mods add many characters.",
-          "area": "content",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Several large EML packs together",
-          "text": "They should now load side by side. A pack that is too large on its own is named and the others load.",
-          "area": "core",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Body parts that load slowly",
-          "text": "Parts from mods whose model loads slowly, or fails once, are tried again and should then show up.",
-          "area": "content",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Creative in deadly Shroud",
-          "text": "On a server you joined, you should no longer be shown as dead over red ground with creative on.",
-          "area": "core",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Large creatures from farther away",
-          "text": "A mod's creature can be seen from about 200 m instead of 100 m when its mod asks for it, or from a distance the mod chooses.",
-          "area": "content",
-          "kind": "improved",
-          "gamePending": true
-        },
-        {
-          "title": "Blows land on the body",
-          "text": "A mod can put hit shapes on the joints of its creature, each with a damage factor of its own.",
-          "area": "api",
-          "kind": "new",
-          "gamePending": true
-        },
-        {
-          "title": "Prompts where you expect them",
-          "text": "A mod can put a prompt at the head or the side of a long creature.",
-          "area": "api",
-          "kind": "new",
-          "gamePending": true
-        },
-        {
-          "title": "Up to a creature in flight",
-          "text": "A mod can let your grappling hook pull you up to a flying creature, and you slide into the saddle.",
-          "area": "api",
-          "kind": "new",
-          "gamePending": true
-        },
-        {
-          "title": "Air currents",
-          "text": "A mod can put rising air in the world, for example above a fire, that lifts your glider.",
-          "area": "api",
-          "kind": "new",
-          "gamePending": true
-        },
-        {
-          "title": "Parts of a clip",
-          "text": "A mod can play a part of an animation, slower, faster or backwards, and read how far a creature is in its clip.",
-          "area": "api",
-          "kind": "new",
-          "gamePending": true
-        },
-        {
-          "title": "Changed copies of the game's effects",
-          "text": "A mod can take one of the game's effects under a name of its own and change it. The game's own stays as it is.",
-          "area": "api",
-          "kind": "new",
-          "gamePending": true
-        },
-        {
-          "title": "Music and sounds together",
-          "text": "A mod can turn the game's music down for a while, start several sounds in the same moment, and load a sound ahead.",
-          "area": "api",
-          "kind": "new",
-          "gamePending": true
-        },
-        {
-          "title": "The play display hidden for a shot",
-          "text": "A mod can hide everything the game draws while playing, and the round stamina display is now a part of its own in the HUD editor.",
-          "area": "api",
-          "kind": "new",
-          "gamePending": true
-        },
-        {
-          "title": "More effects at once",
-          "text": "Kiln now keeps up to 16,384 running mod effects instead of 1,024.",
-          "area": "content",
-          "kind": "improved",
-          "gamePending": true
-        },
-        {
-          "title": "Kiln on a Mac finds Steam",
-          "text": "Kiln finds Steam's folder and the game by itself. By tomcool420.",
-          "area": "compat",
-          "kind": "improved",
-          "gamePending": true
-        },
-        {
-          "title": "Profiles from the command line",
-          "text": "kilnctl can list, delete, switch on and switch off profiles, and remove a mod from the library. By tomcool420.",
-          "area": "tools",
-          "kind": "new"
-        }
-      ]
-    }
-  ],
+  "upcoming": [],
   "later": [
     {
       "title": "World light",

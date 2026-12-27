@@ -96,6 +96,26 @@ public sealed unsafe class NpcSpeechTests : IDisposable
     // ------------------------------------------------------------------------------------------------- the rule ----
 
     [Fact]
+    public void Speech_set_before_the_body_arrives_is_bound_when_the_host_first_sees_it()
+    {
+        ulong serial = 0;
+        NpcSpeechEngine.SerialOf = _ => serial;
+        try
+        {
+            Assert.True(Npcs.Speech(Ramone).Replace("Fine wares!").Ok);
+            serial = 5;
+            NpcSpeechEngine.SweepReused();
+            serial = 0;  // out of sight
+            NpcSpeechEngine.SweepReused();
+            Assert.Equal(SpeechMode.Replace, Npcs.SpeechOf(Ramone));
+            serial = 6;
+            NpcSpeechEngine.SweepReused();
+            Assert.Equal(SpeechMode.Game, Npcs.SpeechOf(Ramone));
+        }
+        finally { NpcSpeechEngine.SerialOf = null; }
+    }
+
+    [Fact]
     public void An_entity_that_got_an_npcs_id_starts_without_that_npcs_lines()
     {
         // what a mod set on an NPC is that NPC's: kept by id alone, the creature the game gave the id next (the NPC died,

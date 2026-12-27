@@ -219,21 +219,25 @@ internal static class CropWatch
                 if (!pass) continue;  // a root is followed from the pass that found it
                 Seen[root] = state = new State { IsCrop = world.HasGrowth(root), Serial = world.Serial(root) };
             }
-            else if (pass)
-            {
-                // the id was in the last pass too, but another entity may have it now (an altar went and a crop was planted
-                // between the passes): that one starts as new
-                var serial = world.Serial(root);
-                if (state.Serial != 0 && serial != 0 && serial != state.Serial)
-                    Seen[root] = state = new State { IsCrop = world.HasGrowth(root), Serial = serial };
-                else if (state.Serial == 0) state.Serial = serial;
-            }
+            else if (pass) state = CheckRoot(root, state);
             if (pass) state.Mark = step;
             if (!state.IsCrop || world.ReadRoot(root, out _) is not { } data || data.Stage.IsNone) continue;
             if (state.Has && state.Stage == data.Stage) continue;
             if (!world.Exists(data.Stage)) continue;  // named, not there yet: looked at again in the next step
+            // Between passes a different stage may already belong to a new root. Check only when about to post.
+            if (!pass && !(state = CheckRoot(root, state)).IsCrop) continue;
             (found ??= []).Add((root, data, state));
         }
+
+        State CheckRoot(EntityId root, State state)
+        {
+            var serial = world.Serial(root);
+            if (state.Serial != 0 && serial != 0 && serial != state.Serial)
+                return Seen[root] = new State { IsCrop = world.HasGrowth(root), Serial = serial, Mark = state.Mark };
+            if (state.Serial == 0) state.Serial = serial;
+            return state;
+        }
+
         // roots that are gone (not in this pass) are forgotten: an id can be used again
         if (pass && Seen.Count > roots.Count)
             foreach (var gone in Seen.Where(kv => kv.Value.Mark != step).Select(kv => kv.Key).ToList()) Seen.Remove(gone);

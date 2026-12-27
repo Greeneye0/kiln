@@ -620,7 +620,7 @@ public sealed class BuildPatchTests : IDisposable
                 PlacedProp prop = new(placed, Guid.Empty, "test", default, default, default, 0, default, default);
                 call.Placed.Add(placed);
                 call.PlacedState[placed] = prop;
-                call.PlacedItems[placed] = "test items";
+                call.PlacedItems[placed] = ("test items", (ulong)n);
                 call.AddRemoved(prop with { Entity = removed }, [new NoState(removed)], inventory);
                 call.AddCells(box, before.ToArray(), after.ToArray());
                 entry.Append(call);
@@ -633,6 +633,7 @@ public sealed class BuildPatchTests : IDisposable
         Assert.Equal(300, entry.States.Count);
         Assert.Equal(300, entry.PlacedState.Count);
         Assert.Equal(300, entry.PlacedItems.Count);
+        Assert.All(entry.PlacedItems, pair => Assert.Equal((ulong)pair.Key.Value, pair.Value.Serial));
         Assert.Equal(300, entry.RemovedItems.Count);
         Assert.Equal(300, entry.WaterUnknownUnits);
         Assert.Equal(scan.Count, entry.Cells.Count);

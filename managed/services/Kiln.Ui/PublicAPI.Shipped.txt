@@ -436,6 +436,7 @@ Kiln.GameHudPart.Notifications = 11 -> Kiln.GameHudPart
 Kiln.GameHudPart.Oxygen = 6 -> Kiln.GameHudPart
 Kiln.GameHudPart.Quests = 5 -> Kiln.GameHudPart
 Kiln.GameHudPart.Shroud = 4 -> Kiln.GameHudPart
+Kiln.GameHudPart.StaminaRing = 13 -> Kiln.GameHudPart
 Kiln.GameHudPart.Vitals = 0 -> Kiln.GameHudPart
 Kiln.GameHudPartInfo
 Kiln.GameHudPartInfo.DisplayName.get -> string!
@@ -1122,6 +1123,41 @@ Kiln.PadTouch.Sequence.get -> ulong
 Kiln.PadTouch.Sequence.init -> void
 Kiln.PadTouch.TimeMs.get -> ulong
 Kiln.PadTouch.TimeMs.init -> void
+Kiln.PlayDisplayHoldOptions
+Kiln.PlayDisplayHoldOptions.HideKilnOverlay.get -> bool
+Kiln.PlayDisplayHoldOptions.HideKilnOverlay.init -> void
+Kiln.PlayDisplayHoldOptions.PlayDisplayHoldOptions() -> void
+Kiln.PlayDisplayHoldOptions.Reason.get -> string?
+Kiln.PlayDisplayHoldOptions.Reason.init -> void
+Kiln.PlayDisplayHoldOptions.Timeout.get -> System.TimeSpan?
+Kiln.PlayDisplayHoldOptions.Timeout.init -> void
+Kiln.PlayDisplayHolder
+Kiln.PlayDisplayHolder.<Clone>$() -> Kiln.PlayDisplayHolder!
+Kiln.PlayDisplayHolder.Deconstruct(out string! Owner, out System.DateTimeOffset? Until, out bool HideKilnOverlay, out string? Reason) -> void
+Kiln.PlayDisplayHolder.DisplayName.get -> string!
+Kiln.PlayDisplayHolder.Equals(Kiln.PlayDisplayHolder? other) -> bool
+Kiln.PlayDisplayHolder.HideKilnOverlay.get -> bool
+Kiln.PlayDisplayHolder.HideKilnOverlay.init -> void
+Kiln.PlayDisplayHolder.Owner.get -> string!
+Kiln.PlayDisplayHolder.Owner.init -> void
+Kiln.PlayDisplayHolder.PlayDisplayHolder(string! Owner, System.DateTimeOffset? Until, bool HideKilnOverlay, string? Reason) -> void
+Kiln.PlayDisplayHolder.Reason.get -> string?
+Kiln.PlayDisplayHolder.Reason.init -> void
+Kiln.PlayDisplayHolder.Until.get -> System.DateTimeOffset?
+Kiln.PlayDisplayHolder.Until.init -> void
+Kiln.PlayDisplayState
+Kiln.PlayDisplayState.<Clone>$() -> Kiln.PlayDisplayState!
+Kiln.PlayDisplayState.Deconstruct(out bool IsHidden, out bool KilnOverlayHidden, out System.DateTimeOffset? HiddenUntil, out System.Collections.Generic.IReadOnlyList<Kiln.PlayDisplayHolder!>! Holders) -> void
+Kiln.PlayDisplayState.Equals(Kiln.PlayDisplayState? other) -> bool
+Kiln.PlayDisplayState.HiddenUntil.get -> System.DateTimeOffset?
+Kiln.PlayDisplayState.HiddenUntil.init -> void
+Kiln.PlayDisplayState.Holders.get -> System.Collections.Generic.IReadOnlyList<Kiln.PlayDisplayHolder!>!
+Kiln.PlayDisplayState.Holders.init -> void
+Kiln.PlayDisplayState.IsHidden.get -> bool
+Kiln.PlayDisplayState.IsHidden.init -> void
+Kiln.PlayDisplayState.KilnOverlayHidden.get -> bool
+Kiln.PlayDisplayState.KilnOverlayHidden.init -> void
+Kiln.PlayDisplayState.PlayDisplayState(bool IsHidden, bool KilnOverlayHidden, System.DateTimeOffset? HiddenUntil, System.Collections.Generic.IReadOnlyList<Kiln.PlayDisplayHolder!>! Holders) -> void
 Kiln.PlayerAmmo
 Kiln.PlayerAmmo.Contains(Kiln.ItemId item) -> bool
 Kiln.PlayerAmmo.Count.get -> int
@@ -3778,6 +3814,7 @@ const Kiln.Ui.GameCompass.Capability = "ui.game_compass" -> string!
 const Kiln.Ui.GameHints.Capability = "ui.game_hints" -> string!
 const Kiln.Ui.GameHints.MaxShown = 8 -> int
 const Kiln.Ui.GameHud.Capability = "ui.game_hud_parts" -> string!
+const Kiln.Ui.GameHud.PlayDisplayCapability = "ui.game_hud_play_hide" -> string!
 const Kiln.Ui.GameHud.ScaleCapability = "ui.game_hud_scale" -> string!
 const Kiln.Ui.GameScreenRows.CapabilityPrefix = "ui.screen_rows." -> string!
 const Kiln.Ui.GameScreenRows.MaxRows = 8 -> int
@@ -3871,6 +3908,12 @@ override Kiln.PadState.GetHashCode() -> int
 override Kiln.PadTouch.Equals(object? obj) -> bool
 override Kiln.PadTouch.GetHashCode() -> int
 override Kiln.PadTouch.ToString() -> string!
+override Kiln.PlayDisplayHolder.Equals(object? obj) -> bool
+override Kiln.PlayDisplayHolder.GetHashCode() -> int
+override Kiln.PlayDisplayHolder.ToString() -> string!
+override Kiln.PlayDisplayState.Equals(object? obj) -> bool
+override Kiln.PlayDisplayState.GetHashCode() -> int
+override Kiln.PlayDisplayState.ToString() -> string!
 override Kiln.PlayerAmmo.ToString() -> string!
 override Kiln.RenderCaptureArea.GetHashCode() -> int
 override Kiln.RenderStats.GetHashCode() -> int
@@ -4094,6 +4137,10 @@ static Kiln.PadState.operator !=(Kiln.PadState left, Kiln.PadState right) -> boo
 static Kiln.PadState.operator ==(Kiln.PadState left, Kiln.PadState right) -> bool
 static Kiln.PadTouch.operator !=(Kiln.PadTouch? left, Kiln.PadTouch? right) -> bool
 static Kiln.PadTouch.operator ==(Kiln.PadTouch? left, Kiln.PadTouch? right) -> bool
+static Kiln.PlayDisplayHolder.operator !=(Kiln.PlayDisplayHolder? left, Kiln.PlayDisplayHolder? right) -> bool
+static Kiln.PlayDisplayHolder.operator ==(Kiln.PlayDisplayHolder? left, Kiln.PlayDisplayHolder? right) -> bool
+static Kiln.PlayDisplayState.operator !=(Kiln.PlayDisplayState? left, Kiln.PlayDisplayState? right) -> bool
+static Kiln.PlayDisplayState.operator ==(Kiln.PlayDisplayState? left, Kiln.PlayDisplayState? right) -> bool
 static Kiln.Render.Available.get -> bool
 static Kiln.Render.Camera.get -> Kiln.RenderCamera
 static Kiln.Render.CameraAvailable.get -> bool
@@ -4227,8 +4274,12 @@ static Kiln.Ui.GameHints.Remove(string! id) -> bool
 static Kiln.Ui.GameHints.Set(string! id, Kiln.GameHint! hint) -> Kiln.GameHudResult
 static Kiln.Ui.GameHints.UnavailableReason.get -> string!
 static Kiln.Ui.GameHud.Hide(Kiln.GameHudPart part) -> System.IDisposable!
+static Kiln.Ui.GameHud.HidePlayDisplay(Kiln.PlayDisplayHoldOptions? options = null) -> System.IDisposable!
 static Kiln.Ui.GameHud.Parts.get -> System.Collections.Generic.IReadOnlyList<Kiln.GameHudPartInfo!>!
 static Kiln.Ui.GameHud.PartsAvailable.get -> bool
+static Kiln.Ui.GameHud.PlayDisplay.get -> Kiln.PlayDisplayState!
+static Kiln.Ui.GameHud.PlayDisplayAvailable.get -> bool
+static Kiln.Ui.GameHud.PlayDisplayUnavailableReason.get -> string!
 static Kiln.Ui.GameHud.ScaleAvailable.get -> bool
 static Kiln.Ui.GameHud.TryGetPart(Kiln.GameHudPart part, out Kiln.GameHudPartInfo? info) -> bool
 static Kiln.Ui.GameHud.UnavailableReason.get -> string!
@@ -4428,6 +4479,7 @@ static readonly Kiln.Color.White -> Kiln.Color (forwarded, contained in Kiln.Api
 static readonly Kiln.Color.Yellow -> Kiln.Color (forwarded, contained in Kiln.Api)
 static readonly Kiln.GameScreen.None -> Kiln.GameScreen
 static readonly Kiln.KeyChord.None -> Kiln.KeyChord
+static readonly Kiln.PlayDisplayState.Visible -> Kiln.PlayDisplayState!
 static readonly Kiln.Ui.ShieldBars.DefaultColor -> Kiln.Color
 static readonly Kiln.UiBarEdit.None -> Kiln.UiBarEdit!
 static readonly Kiln.UiProviderDecision.Pass -> Kiln.UiProviderDecision!

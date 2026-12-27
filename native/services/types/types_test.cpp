@@ -543,6 +543,13 @@ static void cost_guard() {
     CHECK(!g.step(1, 31 * kHz / 10, kHz, ms, seconds), "no step of a world that ran programs");
     CHECK(g.step(0, 32 * kHz / 10, kHz, ms, seconds), "its own step judges it");
 
+    g.reset(0);
+    samples(8, kDear, 0);
+    samples(128, kCheap, 2);
+    for (int i = 0; i < 90; ++i) g.step(2, i, kHz, ms, seconds);
+    CHECK(!g.step(2, 31 * kHz / 10, kHz, ms, seconds), "a cheap client step stays cheap");
+    CHECK(g.step(0, 32 * kHz / 10, kHz, ms, seconds), "client samples cannot erase a frozen server step");
+
     g.reset(0);  // a client's two worlds: the dearest one counts
     samples(64, kDear, 2);
     CHECK(g.step(2, 31 * kHz / 10, kHz, ms, seconds), "the client world is judged too");

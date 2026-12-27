@@ -10,25 +10,16 @@
 #include <cstring>
 
 #include "memory.h"
+#include "../../core/src/page_fault.h"
 
 namespace kiln::engine::mem {
-namespace {
-// Contain access faults on a page the engine freed or protected; let everything else (stack overflow, breakpoints,
-// C++/Rust exceptions of our own) go on, as no engine read raises them.
-int filter(unsigned long code) {
-    return code == EXCEPTION_ACCESS_VIOLATION || code == EXCEPTION_IN_PAGE_ERROR || code == EXCEPTION_DATATYPE_MISALIGNMENT ||
-                   code == STATUS_GUARD_PAGE_VIOLATION
-               ? EXCEPTION_EXECUTE_HANDLER
-               : EXCEPTION_CONTINUE_SEARCH;
-}
-}  // namespace
 
 bool read_span(std::uintptr_t address, void* out, std::size_t size) {
     if (!address || address > UINTPTR_MAX - size) return false;
     __try {
         std::memcpy(out, reinterpret_cast<const void*>(address), size);
         return true;
-    } __except (filter(GetExceptionCode())) {
+    } __except (kiln::pages::memory_fault(GetExceptionInformation())) {
         return false;
     }
 }
@@ -38,7 +29,7 @@ bool write_span(std::uintptr_t address, const void* data, std::size_t size) {
     __try {
         std::memcpy(reinterpret_cast<void*>(address), data, size);
         return true;
-    } __except (filter(GetExceptionCode())) {
+    } __except (kiln::pages::memory_fault(GetExceptionInformation())) {
         return false;
     }
 }
@@ -57,7 +48,7 @@ bool try_shared(std::uintptr_t address) {
             if (InterlockedCompareExchange(lock, current + 1, current) == current) return true;
         }
         return false;
-    } __except (filter(GetExceptionCode())) {
+    } __except (kiln::pages::memory_fault(GetExceptionInformation())) {
         return false;
     }
 }
@@ -66,7 +57,7 @@ bool try_exclusive(std::uintptr_t address) {
     if (!address || address % alignof(LONG)) return false;
     __try {
         return InterlockedCompareExchange(reinterpret_cast<volatile LONG*>(address), static_cast<LONG>(0x80000000u), 0) == 0;
-    } __except (filter(GetExceptionCode())) {
+    } __except (kiln::pages::memory_fault(GetExceptionInformation())) {
         return false;
     }
 }
@@ -74,14 +65,14 @@ bool try_exclusive(std::uintptr_t address) {
 void release_shared(std::uintptr_t address) noexcept {
     __try {
         InterlockedDecrement(reinterpret_cast<volatile LONG*>(address));
-    } __except (filter(GetExceptionCode())) {
+    } __except (kiln::pages::memory_fault(GetExceptionInformation())) {
     }
 }
 
 void release_exclusive(std::uintptr_t address) noexcept {
     __try {
         InterlockedExchange(reinterpret_cast<volatile LONG*>(address), 0);
-    } __except (filter(GetExceptionCode())) {
+    } __except (kiln::pages::memory_fault(GetExceptionInformation())) {
     }
 }
 
@@ -91,7 +82,7 @@ bool call_tracker(std::uintptr_t fn, std::uintptr_t manager, std::uintptr_t cont
     __try {
         reinterpret_cast<Callback>(fn)(manager, context, entity, index, 0);
         return true;
-    } __except (filter(GetExceptionCode())) {
+    } __except (kiln::pages::memory_fault(GetExceptionInformation())) {
         return false;
     }
 }

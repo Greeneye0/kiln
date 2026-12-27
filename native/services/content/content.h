@@ -85,8 +85,6 @@ struct WriteStats {
     uint64_t direct = 0, unprotected = 0, protect_calls = 0, refused = 0;
 };
 WriteStats write_stats();  // totals since boot
-// Bumped at world_reset() so write_batch's fallback private-allocation cache drops stale runs across world changes.
-inline std::atomic<uint64_t> g_write_batch_epoch{0};
 // One byte of code (the stack / item-level guards): PAGE_EXECUTE_READ made writable for the write, instruction cache flushed.
 bool patch_code_byte(uintptr_t address, uint8_t expect, uint8_t value);
 // Memory within 2 GB (less 16 MB) of `target` (for self-relative BlobArray offsets into the game's data). Never freed. The policy,

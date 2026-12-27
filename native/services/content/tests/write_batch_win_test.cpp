@@ -6,9 +6,10 @@
 //          (a) 1,000 batches of 1 write across the 422 MB loot region,
 //          (b) 1 batch of 2,347 writes in 766 clusters across the 343 MB items region (single-threaded and with 15 reader threads).
 //   test   Safety and parity checks on real Windows pages: RW, private RO, clustering, untouched gap pages, trimmed WS,
-//          unmapped, reserved, guard pages (guard kept), no-access, image pages (.text/.rdata/.data), mapped file views
-//          (RO & RW), freed mid-sequence, world-change epoch reset, straddling writes (RO+RO, RW+RW, RO+RW, RW+RO,
-//          RO+GUARD, RW+GUARD, RO+NOACCESS, RO+FREE), write_stats() counters, and a concurrent reader thread.
+//          demand-zero private RO, unmapped, reserved, guard pages (guard kept), no-access, image pages (.text/.rdata/
+//          dirtied .data), mapped file views (RO & RW), freed mid-sequence, dirtied CoW view at a freed address,
+//          straddling writes (RO+RO, RW+RW, RO+RW, RW+RO, RO+GUARD, RW+GUARD, RO+NOACCESS, RO+FREE), write_stats()
+//          counters, and a concurrent reader thread.
 #include <windows.h>
 #include <psapi.h>
 
@@ -174,30 +175,32 @@ int run_bench() {
 
 #ifndef KILN_WRITE_BATCH_BEFORE
     {
-        kiln::pages::RegionInfo ri{};
-        const auto st = kiln::pages::query_region(reinterpret_cast<uintptr_t>(block + kItemsOff), &ri);
+        const uintptr_t p_items = reinterpret_cast<uintptr_t>(block + kItemsOff);
+        const uintptr_t end0 = kiln::pages::private_allocation_end(p_items, p_items + kPage);
         const int iters = 1000;
         const auto t0 = Clock::now();
-        for (int i = 0; i < iters; ++i)
-            kiln::pages::query_region(reinterpret_cast<uintptr_t>(block + kItemsOff + (i % 16) * kPage), &ri);
+        for (int i = 0; i < iters; ++i) {
+            const uintptr_t p = reinterpret_cast<uintptr_t>(block + kItemsOff + (i % 16) * kPage);
+            kiln::pages::private_allocation_end(p, p + kPage);
+        }
         const double ms = elapsed_ms(t0);
-        std::printf("micro %-42s: %7.2f us/call (status=%u priv=%d size=%.1f MB base=%p)\n",
-                    "QueryVirtualMemoryInformation (1.5 GB)", (ms * 1000.0) / iters, static_cast<unsigned>(st),
-                    ri.is_private ? 1 : 0, static_cast<double>(ri.size) / double(kMB), reinterpret_cast<void*>(ri.base));
-        kiln::pages::RegionInfo r_img{}, r_map{}, r_free{};
-        const auto s_img = kiln::pages::query_region(reinterpret_cast<uintptr_t>(&run_bench), &r_img);
+        std::printf("micro %-42s: %7.2f us/call (end=%p span=%.1f MB)\n",
+                    "QueryVirtualMemoryInformation (1.5 GB)", (ms * 1000.0) / iters, reinterpret_cast<void*>(end0),
+                    end0 > reinterpret_cast<uintptr_t>(block) ? static_cast<double>(end0 - reinterpret_cast<uintptr_t>(block)) / double(kMB) : 0.0);
+        const uintptr_t img_end = kiln::pages::private_allocation_end(reinterpret_cast<uintptr_t>(&run_bench),
+                                                                      reinterpret_cast<uintptr_t>(&run_bench) + 4);
         HANDLE hm = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, 4096, nullptr);
         void* mv = hm ? MapViewOfFile(hm, FILE_MAP_READ, 0, 0, 4096) : nullptr;
-        const auto s_map = mv ? kiln::pages::query_region(reinterpret_cast<uintptr_t>(mv), &r_map) : kiln::pages::RegionStatus::unsupported;
+        const uintptr_t map_end = mv ? kiln::pages::private_allocation_end(reinterpret_cast<uintptr_t>(mv),
+                                                                           reinterpret_cast<uintptr_t>(mv) + 4) : 1;
         if (mv) UnmapViewOfFile(mv);
         if (hm) CloseHandle(hm);
         void* fr = VirtualAlloc(nullptr, 4096, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
         VirtualFree(fr, 0, MEM_RELEASE);
-        const auto s_free = kiln::pages::query_region(reinterpret_cast<uintptr_t>(fr), &r_free);
-        std::printf("probe query_region: img(st=%u priv=%d) map(st=%u priv=%d) free(st=%u)\n",
-                    static_cast<unsigned>(s_img), r_img.is_private ? 1 : 0,
-                    static_cast<unsigned>(s_map), r_map.is_private ? 1 : 0,
-                    static_cast<unsigned>(s_free));
+        const uintptr_t free_end = kiln::pages::private_allocation_end(reinterpret_cast<uintptr_t>(fr),
+                                                                       reinterpret_cast<uintptr_t>(fr) + 4);
+        std::printf("probe private_allocation_end: priv=%d img=%d map=%d free=%d\n",
+                    end0 != 0 ? 1 : 0, img_end != 0 ? 1 : 0, map_end != 0 ? 1 : 0, free_end != 0 ? 1 : 0);
     }
 #endif
 
@@ -393,7 +396,7 @@ int run_tests() {
         }
     }
 
-    // 3. Trimmed working set on private RO allocation: still lands and restores PAGE_READONLY
+    // 3. Trimmed working set and untouched demand-zero private RO pages: still land in 1 cluster and restore RO
     {
         auto* m = static_cast<uint8_t*>(VirtualAlloc(nullptr, 8 * page, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
         check(m != nullptr, "trimmed: alloc 8 pages");
@@ -414,6 +417,22 @@ int run_tests() {
                       (page_protect(m + 2 * page) & 0xFF) == PAGE_READONLY,
                   "trimmed: private RO writes land in 1 cluster and restore RO");
             VirtualFree(m, 0, MEM_RELEASE);
+        }
+        auto* dz = static_cast<uint8_t*>(VirtualAlloc(nullptr, 2 * page, MEM_RESERVE | MEM_COMMIT, PAGE_READONLY));
+        if (dz) {
+            // Read one byte so the demand-zero RO page is resident (potentially shared zero page), then write.
+            volatile uint8_t z = dz[0];
+            (void)z;
+            const auto s0 = kc::write_stats();
+            std::vector<kc::Write> ws{make_u32(reinterpret_cast<uintptr_t>(dz + 16), 0x13579BDFu)};
+            uintptr_t failed = 1;
+            const size_t done = kc::write_batch(ws, &failed);
+            const auto s1 = kc::write_stats();
+            check(done == 1 && failed == 0 && read_u32(reinterpret_cast<uintptr_t>(dz + 16)) == 0x13579BDFu &&
+                      s1.unprotected - s0.unprotected == 1 && s1.protect_calls - s0.protect_calls == 1 &&
+                      (page_protect(dz) & 0xFF) == PAGE_READONLY,
+                  "demand-zero RO: private zero page lands and restores RO");
+            VirtualFree(dz, 0, MEM_RELEASE);
         }
     }
 
@@ -582,9 +601,11 @@ int run_tests() {
         }
     }
 
-    // 6. Image pages (.text, .rdata, and .data) refused
+    // 6. Image pages (.text, .rdata, and dirtied .data) all refused
     {
         static const uint32_t kConstData = 0xDEADBEEFu;
+        // Dirty the image .data page so its working-set PTE is RW and unshared (copy-on-write split).
+        g_image_rw_global = 0xCAFE1234u;
         const auto s0 = kc::write_stats();
         std::vector<kc::Write> ws{make_u32(reinterpret_cast<uintptr_t>(&run_tests), 0x90909090u),
                                   make_u32(reinterpret_cast<uintptr_t>(&kConstData), 0x12345678u),
@@ -594,7 +615,7 @@ int run_tests() {
         const auto s1 = kc::write_stats();
         check(done == 0 && f != 0 && s1.refused - s0.refused == 3 &&
                   kConstData == 0xDEADBEEFu && g_image_rw_global == 0xCAFE1234u,
-              "image: .text, .rdata, and .data all refused, refused counted");
+              "image: .text, .rdata, and dirtied .data all refused, refused counted");
     }
 
     // 7. Mapped file view (RO and RW) both refused
@@ -629,7 +650,7 @@ int run_tests() {
         }
     }
 
-    // 8. Freed in the middle (warmed private RO allocation freed -> refused; also world-reset epoch bump)
+    // 8. Freed in the middle + exact address reused by a dirtied copy-on-write file mapping
     {
         auto* m = static_cast<uint8_t*>(VirtualAlloc(nullptr, 16 * page, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
         if (m) {
@@ -640,14 +661,26 @@ int run_tests() {
             std::vector<kc::Write> ws{make_u32(mid, 0xABCDEF01u)};
             uintptr_t f = 0;
             check(kc::write_batch(ws, &f) == 1 && f == 0, "freed: initial RO write succeeds");
-#ifndef KILN_WRITE_BATCH_BEFORE
-            kc::g_write_batch_epoch.fetch_add(1, std::memory_order_release);
-            f = 0;
-            check(kc::write_batch(ws, &f) == 1 && f == 0, "epoch reset: RO write still succeeds after world reset");
-#endif
+            HANDLE mapping = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0,
+                                                static_cast<DWORD>(16 * page), nullptr);
             VirtualFree(m, 0, MEM_RELEASE);
             f = 0;
             check(kc::write_batch(ws, &f) == 0 && f == mid, "freed: write to middle of freed allocation refused");
+            if (mapping) {
+                auto* cow = static_cast<uint8_t*>(MapViewOfFileEx(mapping, FILE_MAP_COPY, 0, 0, 16 * page, m));
+                if (cow) {
+                    // Dirty page 8 so the CoW view's working-set PTE becomes RW and unshared while the VAD is MEM_MAPPED.
+                    cow[8 * page + 64] = 0x19;
+                    const auto s0 = kc::write_stats();
+                    f = 0;
+                    const size_t done = kc::write_batch(ws, &f);
+                    const auto s1 = kc::write_stats();
+                    check(done == 0 && f == mid && s1.refused - s0.refused == 1 && cow[8 * page + 64] == 0x19,
+                          "reused freed address: dirtied CoW mapped view refused, bytes untouched");
+                    UnmapViewOfFile(cow);
+                }
+                CloseHandle(mapping);
+            }
         }
     }
 

@@ -11,6 +11,7 @@
 #include <cstring>
 #include <mutex>
 
+#include "../../core/src/page_fault.h"
 #include "../../core/src/private_pages.h"
 #include "content.h"
 #include "game_functions/content.g.h"
@@ -150,7 +151,7 @@ static bool guarded_copy(uintptr_t dst, const void* src, size_t n) {
     __try {
         std::memcpy(reinterpret_cast<void*>(dst), src, n);
         return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } __except (kiln::pages::memory_fault(GetExceptionInformation())) {
         return false;
     }
 }
@@ -170,45 +171,11 @@ static bool plain_readonly(DWORD protect) {
     return !(protect & PAGE_GUARD) && (protect & 0xFF) == PAGE_READONLY;
 }
 
-namespace {
-// Fallback private-allocation cache used only when QueryVirtualMemoryInformation is unavailable (e.g. Wine or pre-Win10).
-// Cleared whenever g_write_batch_epoch moves (world_reset) or a VirtualQuery finds a page free/non-private.
-std::mutex g_priv_mu;
-kiln::pages::PrivateRuns g_priv_runs;
-uint64_t g_priv_epoch = 0;
-
-uintptr_t cached_private_end(uintptr_t lo, uintptr_t hi) {
-    const uint64_t ep = g_write_batch_epoch.load(std::memory_order_acquire);
-    std::lock_guard lock(g_priv_mu);
-    if (g_priv_epoch != ep) {
-        g_priv_runs.clear();
-        g_priv_epoch = ep;
-        return 0;
-    }
-    return g_priv_runs.find_end(lo, hi);
-}
-
-void cache_private_remember(uintptr_t lo, uintptr_t hi) {
-    const uint64_t ep = g_write_batch_epoch.load(std::memory_order_acquire);
-    std::lock_guard lock(g_priv_mu);
-    if (g_priv_epoch != ep) {
-        g_priv_runs.clear();
-        g_priv_epoch = ep;
-    }
-    g_priv_runs.remember(lo, hi);
-}
-
-void cache_private_drop(uintptr_t addr) {
-    std::lock_guard lock(g_priv_mu);
-    g_priv_runs.drop(addr);
-}
-}  // namespace
-
 size_t write_batch(std::vector<Write>& w, uintptr_t* failed) {
     if (failed) *failed = 0;
     if (w.empty()) return 0;
     std::sort(w.begin(), w.end(), [](const Write& a, const Write& b) { return a.addr < b.addr; });
-    constexpr uintptr_t kPage = kiln::pages::kPage;
+    constexpr uintptr_t kPage = 0x1000;  // kiln-game-value: not a game value: the OS page size
     size_t done = 0;
 
     auto record_fail = [&](uintptr_t addr) {
@@ -224,31 +191,6 @@ size_t write_batch(std::vector<Write>& w, uintptr_t* failed) {
         return true;
     };
 
-    // Returns the exclusive end of the MEM_PRIVATE allocation covering [lo, hi), or 0 if not private / unknown.
-    // On Windows 10+, query_region() asks the VAD directly (~0.2 us, no page-table walk).
-    auto private_span_end = [&](uintptr_t lo, uintptr_t hi, bool* live_vad) -> uintptr_t {
-        kiln::pages::RegionInfo ri{};
-        const auto rs = kiln::pages::query_region(lo, &ri);
-        if (rs == kiln::pages::RegionStatus::ok) {
-            *live_vad = true;
-            if (!ri.is_private || ri.size > UINTPTR_MAX - ri.base) return 0;
-            const uintptr_t end = ri.base + ri.size;
-            if (hi <= end) return end;
-            // 2-page write straddling the end of one VAD into the next: both VADs must be MEM_PRIVATE.
-            kiln::pages::RegionInfo ri2{};
-            if (kiln::pages::query_region(lo + kPage, &ri2) == kiln::pages::RegionStatus::ok && ri2.is_private &&
-                ri2.size <= UINTPTR_MAX - ri2.base && hi <= ri2.base + ri2.size)
-                return ri2.base + ri2.size;
-            return 0;
-        }
-        if (rs == kiln::pages::RegionStatus::free_or_invalid) {
-            *live_vad = true;
-            return 0;
-        }
-        *live_vad = false;
-        return cached_private_end(lo, hi);
-    };
-
     // Exact per-page VirtualQuery fallback for refused, unmapped, non-private, guard, no-access, or mixed-straddling writes.
     auto slow_write_one = [&](const Write& wr) {
         uintptr_t lo = 0, hi = 0;
@@ -262,23 +204,15 @@ size_t write_batch(std::vector<Write>& w, uintptr_t* failed) {
         for (size_t p = 0; p < count; ++p) {
             const uintptr_t pg = lo + p * kPage;
             if (!VirtualQuery(reinterpret_cast<void*>(pg), &mbi[p], sizeof mbi[p]) || mbi[p].State != MEM_COMMIT) {
-                cache_private_drop(pg);
                 record_fail(wr.addr);
                 return;
             }
             if (mbi[p].Type != MEM_PRIVATE || (!writable(mbi[p].Protect) && !plain_readonly(mbi[p].Protect))) {
-                if (mbi[p].Type != MEM_PRIVATE) cache_private_drop(pg);
                 ++g_refused;
                 record_fail(wr.addr);
                 return;
             }
             if (!writable(mbi[p].Protect)) all_rw = false;
-        }
-        for (size_t p = 0; p < count; ++p) {
-            const uintptr_t abase = reinterpret_cast<uintptr_t>(mbi[p].AllocationBase);
-            const uintptr_t bbase = reinterpret_cast<uintptr_t>(mbi[p].BaseAddress);
-            const uintptr_t rend = bbase + mbi[p].RegionSize;
-            cache_private_remember(abase && abase <= bbase ? abase : bbase, rend);
         }
         if (all_rw) {
             if (guarded_copy(wr.addr, wr.bytes, wr.n)) ++done, ++g_direct;
@@ -286,8 +220,8 @@ size_t write_batch(std::vector<Write>& w, uintptr_t* failed) {
             return;
         }
         // Unlock only the PAGE_READONLY page(s) of this write, keeping any adjacent RW page RW.
-        if (count == 2 && plain_readonly(mbi[0].Protect) && plain_readonly(mbi[1].Protect) &&
-            mbi[0].Protect == mbi[1].Protect) {
+        if (count == 2 && mbi[0].AllocationBase == mbi[1].AllocationBase && plain_readonly(mbi[0].Protect) &&
+            plain_readonly(mbi[1].Protect) && mbi[0].Protect == mbi[1].Protect) {
             DWORD old = 0;
             if (!VirtualProtect(reinterpret_cast<void*>(lo), hi - lo, PAGE_READWRITE, &old)) {
                 record_fail(wr.addr);
@@ -336,8 +270,9 @@ size_t write_batch(std::vector<Write>& w, uintptr_t* failed) {
         }
     };
 
-    // Fallback clustered step using VirtualQuery when QueryWorkingSetEx is unavailable (e.g. Wine/Proton, where
-    // VirtualQuery does not walk page tables). Preserves 16-page gap-splitting clustering and write_stats().
+    // Fallback clustered step using VirtualQuery when the live O(1) allocation or working-set check cannot answer
+    // (cold/trimmed page, non-private/unmapped/guard page, older OS, or Wine). Preserves 16-page gap-splitting
+    // clustering and write_stats() without touching any page beforehand.
     auto vq_cluster_step = [&](size_t idx) -> size_t {
         uintptr_t lo = 0, hi = 0;
         if (!page_span(w[idx], &lo, &hi)) {
@@ -346,7 +281,6 @@ size_t write_batch(std::vector<Write>& w, uintptr_t* failed) {
         }
         MEMORY_BASIC_INFORMATION mbi{};
         if (!VirtualQuery(reinterpret_cast<void*>(lo), &mbi, sizeof mbi) || mbi.State != MEM_COMMIT) {
-            cache_private_drop(lo);
             record_fail(w[idx].addr);
             return idx + 1;
         }
@@ -355,9 +289,6 @@ size_t write_batch(std::vector<Write>& w, uintptr_t* failed) {
             slow_write_one(w[idx]);
             return idx + 1;
         }
-        const uintptr_t abase = reinterpret_cast<uintptr_t>(mbi.AllocationBase);
-        const uintptr_t bbase = reinterpret_cast<uintptr_t>(mbi.BaseAddress);
-        cache_private_remember(abase && abase <= bbase ? abase : bbase, reg_end);
         if (writable(mbi.Protect)) {
             size_t m = idx;
             while (m < w.size()) {
@@ -397,9 +328,13 @@ size_t write_batch(std::vector<Write>& w, uintptr_t* failed) {
             }
             DWORD dummy = 0;
             VirtualProtect(reinterpret_cast<void*>(c_lo), c_hi - c_lo, old, &dummy);
-        } else {
-            record_fail(w[idx].addr);
+            return m;
         }
+        if (m > idx + 1) {
+            slow_write_one(w[idx]);
+            return idx + 1;
+        }
+        record_fail(w[idx].addr);
         return m;
     };
 
@@ -411,54 +346,26 @@ size_t write_batch(std::vector<Write>& w, uintptr_t* failed) {
             ++i;
             continue;
         }
-        bool live_vad = false;
-        uintptr_t priv_end = private_span_end(lo, hi, &live_vad);
-        if (!priv_end && live_vad) {
-            slow_write_one(w[i]);
-            ++i;
+        // Live O(1) VAD check (no page-table walk, no cached bounds): confirms [lo, hi) belongs to one MEM_PRIVATE
+        // allocation right now. Any failure (unmapped, non-private, straddling VADs, or older OS / Wine) falls back.
+        const uintptr_t priv_end = kiln::pages::private_allocation_end(lo, hi);
+        if (!priv_end) {
+            i = vq_cluster_step(i);
             continue;
         }
 
         const size_t count = (hi - lo) / kPage;  // 1 or 2
         DWORD prot[2]{};
         bool shared[2]{};
-        const auto ps = kiln::pages::query_pages_prot(lo, count, prot, shared, /*allow_touch=*/true);
-        if (ps == kiln::pages::PageProtStatus::unsupported) {
+        // Live working-set check without touching any page (never consumes PAGE_GUARD). Cold/trimmed, guard, or
+        // inaccessible pages fall back to VirtualQuery.
+        if (!kiln::pages::resident_pages_prot(lo, count, prot, shared)) {
             i = vq_cluster_step(i);
             continue;
         }
-        if (ps == kiln::pages::PageProtStatus::invalid) {
-            slow_write_one(w[i]);
-            ++i;
-            continue;
-        }
 
-        // On systems with QueryWorkingSetEx but without QueryVirtualMemoryInformation, populate the private-allocation
-        // cache once per allocation so cluster 0 still clusters all its writes together without splitting.
-        if (!priv_end) {
-            bool cached_ok = true;
-            for (size_t p = 0; p < count; ++p) {
-                MEMORY_BASIC_INFORMATION mbi{};
-                const uintptr_t pg = lo + p * kPage;
-                if (!VirtualQuery(reinterpret_cast<void*>(pg), &mbi, sizeof mbi) || mbi.State != MEM_COMMIT ||
-                    mbi.Type != MEM_PRIVATE || (!writable(mbi.Protect) && !plain_readonly(mbi.Protect))) {
-                    cached_ok = false;
-                    break;
-                }
-                const uintptr_t abase = reinterpret_cast<uintptr_t>(mbi.AllocationBase);
-                const uintptr_t bbase = reinterpret_cast<uintptr_t>(mbi.BaseAddress);
-                cache_private_remember(abase && abase <= bbase ? abase : bbase, bbase + mbi.RegionSize);
-            }
-            if (cached_ok) priv_end = cached_private_end(lo, hi);
-        }
-        if (!priv_end || (!live_vad && (shared[0] || (count == 2 && shared[1])))) {
-            slow_write_one(w[i]);
-            ++i;
-            continue;
-        }
-
-        // Fast path 1: all pages of w[i] are live committed private writable memory.
-        if (writable(prot[0]) && (count == 1 || writable(prot[1]))) {
+        // Fast path 1: all pages of w[i] are live resident unshared private writable memory.
+        if (writable(prot[0]) && !shared[0] && (count == 1 || (writable(prot[1]) && !shared[1]))) {
             size_t m = i;
             while (m < w.size()) {
                 uintptr_t w_lo = 0, w_hi = 0;
@@ -471,7 +378,7 @@ size_t write_batch(std::vector<Write>& w, uintptr_t* failed) {
             continue;
         }
 
-        // Fast path 2: all pages of w[i] are live committed private PAGE_READONLY (matching protection).
+        // Fast path 2: all pages of w[i] are live resident private PAGE_READONLY (matching protection).
         // Group neighbouring writes into small clusters (at most 16 pages, only pages that hold a write) and unlock
         // each cluster with one VirtualProtect pair, restoring protection unconditionally.
         if (plain_readonly(prot[0]) && (count == 1 || prot[1] == prot[0])) {
@@ -489,22 +396,22 @@ size_t write_batch(std::vector<Write>& w, uintptr_t* failed) {
             const size_t num_pages = (c_hi - c_lo) / kPage;
             if (num_pages > count) {
                 std::array<DWORD, 16> c_prot{};
-                std::array<bool, 16> c_shared{};
                 size_t ok_pages = count;
-                const auto cps = kiln::pages::query_pages_prot(c_lo, num_pages, c_prot.data(), c_shared.data(), /*allow_touch=*/true);
-                if (cps == kiln::pages::PageProtStatus::unsupported) {
-                    i = vq_cluster_step(i);
-                    continue;
-                }
-                if (cps == kiln::pages::PageProtStatus::ok) {
+                if (kiln::pages::resident_pages_prot(c_lo, num_pages, c_prot.data())) {
                     ok_pages = 0;
-                    while (ok_pages < num_pages && c_prot[ok_pages] == prot[0] && (live_vad || !c_shared[ok_pages]))
+                    while (ok_pages < num_pages && c_prot[ok_pages] == prot[0]) ++ok_pages;
+                } else {
+                    // One or more later pages are non-resident (e.g. cold or guard); keep any matching resident prefix.
+                    while (ok_pages < num_pages) {
+                        DWORD pg_prot = 0;
+                        if (!kiln::pages::resident_pages_prot(c_lo + ok_pages * kPage, 1, &pg_prot) || pg_prot != prot[0])
+                            break;
                         ++ok_pages;
+                    }
                 }
                 if (ok_pages < num_pages) {
                     if (ok_pages < count) {
-                        slow_write_one(w[i]);
-                        ++i;
+                        i = vq_cluster_step(i);
                         continue;
                     }
                     c_hi = c_lo + ok_pages * kPage;
@@ -534,9 +441,15 @@ size_t write_batch(std::vector<Write>& w, uintptr_t* failed) {
                 }
                 DWORD dummy = 0;
                 VirtualProtect(reinterpret_cast<void*>(c_lo), c_hi - c_lo, old, &dummy);
-            } else {
-                record_fail(w[i].addr);
+                i = m;
+                continue;
             }
+            if (m > i + 1) {
+                slow_write_one(w[i]);
+                ++i;
+                continue;
+            }
+            record_fail(w[i].addr);
             i = m;
             continue;
         }

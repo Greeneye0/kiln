@@ -19,6 +19,17 @@ public sealed class CreativeChoicesFileTests : IDisposable
 
     private CreativeChoices Choices() => new(() => File, (file, text, _) => System.IO.File.WriteAllText(file, text));
 
+    [Fact]
+    public void A_repeated_effect_uses_the_last_setting_and_keeps_the_other_players()
+    {
+        const string json = """{ "players": { "character/a": { "effects": { "Stamina": true, "stamina": false } }, "character/b": {"effects": {"mana": true}} } }""";
+        System.IO.File.WriteAllText(File, json);
+        var choices = Choices();
+        Assert.False(choices.Get("character/a")!.Effects["STAMINA"]);
+        Assert.True(choices.Put("character/a", "A", "stamina", true));
+        Assert.True(Choices().Get("character/b")!.Effects["mana"]);
+    }
+
     [Theory]
     [InlineData("""{ "players": null }""")]
     [InlineData("""{ "players": { "character/a": null } }""")]

@@ -341,6 +341,14 @@ const KilnHooksApi* note_hooks() {
     return h;
 }
 
+bool private_data(uintptr_t at, MEMORY_BASIC_INFORMATION& mbi) {
+    if (!VirtualQuery(reinterpret_cast<void*>(at), &mbi, sizeof mbi) || mbi.State != MEM_COMMIT ||
+        mbi.Type != MEM_PRIVATE || (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD | PAGE_EXECUTE |
+            PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY))) return false;
+    const auto base = reinterpret_cast<uintptr_t>(mbi.BaseAddress);
+    return base <= at && mbi.RegionSize <= UINTPTR_MAX - base && base + mbi.RegionSize > at;
+}
+
 bool api_write_memory(void* dst, const void* src, uint64_t n) {
     Mod* m = caller_mod(_ReturnAddress());
     const uintptr_t lo = reinterpret_cast<uintptr_t>(dst);
@@ -349,12 +357,10 @@ bool api_write_memory(void* dst, const void* src, uint64_t n) {
     // every page must be committed private memory (heap), not code, image data, a file view or a guard page. A mod may
     // write every step: after an allocation's first full look, a write to its read-write pages asks about those pages only.
     static thread_local kiln::pages::PrivateRuns known;
-    const bool plain = known.read_write_now(lo, hi);
+    bool plain = known.read_write_now(lo, hi);
     for (uintptr_t a = lo; !plain && a < hi;) {
         MEMORY_BASIC_INFORMATION mbi{};
-        if (!VirtualQuery(reinterpret_cast<void*>(a), &mbi, sizeof mbi)) return refuse(m, "write_memory", "unmapped memory"), false;
-        if (mbi.State != MEM_COMMIT || mbi.Type != MEM_PRIVATE || (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) ||
-            (mbi.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)))
+        if (!private_data(a, mbi))
             return refuse(m, "write_memory", "only private data pages (template data, item definitions) are written"), false;
         const uintptr_t page = reinterpret_cast<uintptr_t>(mbi.BaseAddress);
         if (mbi.Protect == PAGE_READWRITE) known.remember(page, page + mbi.RegionSize);
@@ -362,25 +368,32 @@ bool api_write_memory(void* dst, const void* src, uint64_t n) {
     }
     // G5b: the bytes before, for the Gate's raw entry of the mod (its first 64 KiB; past that the write stays best effort)
     const size_t noted = static_cast<size_t>(std::min<uint64_t>(n, kNotedMax));
-    std::vector<uint8_t> before(noted);
-    const bool have_before = noted && seh_copy(before.data(), dst, noted);
+    std::vector<uint8_t> before(noted), after(m ? noted : 0);
+    if (!seh_copy(before.data(), dst, noted) || (m && !seh_copy(after.data(), src, noted)))
+        return refuse(m, "write_memory", "the copy faulted"), false;
+    if (m && n == noted) src = after.data();
+    // The allocation or protection can change while capturing the journal. Never
+    // unlock an unchecked second query, and keep the actual copy under SEH.
+    if (plain) plain = known.read_write_now(lo, hi);
     if (plain && !seh_copy(dst, src, n)) return refuse(m, "write_memory", "the copy faulted"), false;
     for (uintptr_t a = lo; !plain && a < hi;) {
         MEMORY_BASIC_INFORMATION mbi{};
-        VirtualQuery(reinterpret_cast<void*>(a), &mbi, sizeof mbi);
+        if (!private_data(a, mbi)) return refuse(m, "write_memory", "the destination changed"), false;
         const uintptr_t end = std::min<uintptr_t>(hi, reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize);
         const bool writable = (mbi.Protect & (PAGE_READWRITE | PAGE_WRITECOPY)) != 0;
         DWORD old = 0;
         if (!writable && !VirtualProtect(reinterpret_cast<void*>(a), end - a, PAGE_READWRITE, &old))
             return refuse(m, "write_memory", "the page could not be unlocked"), false;
-        const bool ok = seh_copy(reinterpret_cast<void*>(a), static_cast<const uint8_t*>(src) + (a - lo), end - a);
-        if (!writable) VirtualProtect(reinterpret_cast<void*>(a), end - a, old, &old);
+        const bool ok = (writable || old == mbi.Protect) &&
+            seh_copy(reinterpret_cast<void*>(a), static_cast<const uint8_t*>(src) + (a - lo), end - a);
+        if (!writable && !VirtualProtect(reinterpret_cast<void*>(a), end - a, old, &old))
+            return refuse(m, "write_memory", "the page protection could not be restored"), false;
         if (!ok) return refuse(m, "write_memory", "the copy faulted"), false;
         a = end;
     }
     // the write landed exactly as before; kiln.gate names it the package's (emf:<mod>), journals the bytes before and
     // after, and puts them back with compare-before-write when the package goes (kiln.hooks note_owned)
-    if (m && have_before && !kcompat::gate::note_write(note_hooks(), m->owner, lo, before.data(), src, noted,
+    if (m && !kcompat::gate::note_write(note_hooks(), m->owner, lo, before.data(), after.data(), noted,
                                                        KILN_GATE_REMOVAL_REVERT, "emf write_memory"))
         m->diff_unrecorded.fetch_add(1, std::memory_order_relaxed);
     if (m && n > kNotedMax) m->diff_over.fetch_add(1, std::memory_order_relaxed);

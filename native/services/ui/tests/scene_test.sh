@@ -33,14 +33,28 @@ check('g_overlay_listener[8]' in vk, 'the overlay listener table has no room for
 body = faces[faces.index('bool surface_depth('):faces.index('void record(VkCommandBuffer cb')]
 check('follow_size_locked(g, f.presents)' in body and 'pick_locked(g, f.presents)' in body, 'surface_depth picks differently')
 check('r.marker = f.serial' in body, 'surface_depth leaves retired depth images unmarked')
-# the depth test is world faces' (same planes, bias and sky rule); the push block matches on both stages
-test = 'if (v_dist > z + p.depth.z + p.depth.w * v_dist)'
-check(test in frag and test in faces_frag, 'the surfaces depth test differs from world faces')
-check('float z = n * f / (n + d * (f - n));' in frag and 'if (d > 0.0) {' in frag, 'reverse-Z decode differs')
+# the depth test is world faces' (same planes, bias, jittered 4x4 filter and sky rule); the push block matches on both stages
+cov_fn = lambda s: s[s.index('vec4 cov4('):s.index('\nvoid main()')]
+check(cov_fn(frag) == cov_fn(faces_frag), 'the surfaces depth test differs from world faces')
+check('(n * fa) / (n + max(d, vec4(0.0)) * (fa - n))' in frag and 'greaterThan(d, vec4(0.0))' in frag, 'reverse-Z decode differs')
+check('greaterThan(zt, zs + p.depth.z + p.depth.w * zt)' in frag, 'absolute or per-metre depth bias differs')
+check('gl_FragCoord.xy * p.scale + jit' in frag and 'grad_inv_z / p.scale' in frag, 'jitter and gradient must use render texels')
+check('fd.push.depth[2] = d.bias, fd.push.depth[3] = d.bias_rel' in glue and
+      'kfaces::pack_jitter(sd.jitter_x, sd.jitter_y)' in glue, 'the picture must use its bias and the jitter of the depth copy')
+main_body = frag[frag.index('void main()'):]
+check('c.a *= 1.0 - scene_coverage(inv_z, grad_inv_z)' in main_body, 'scene coverage must attenuate alpha')
+check(main_body.index('texture(sampler2D(tex, smp), v_uv)') < main_body.index('scene_coverage('), 'texture sampled after depth test')
 block = lambda s: re.sub(r'//[^\n]*', '', s[s.index('uniform P {'):s.index('} p;')]).split()
 check(block(frag) == block(vert), 'vertex and fragment push blocks differ')
 check('static_assert(sizeof(Push) == 128' in glue, 'the push block is not 128 bytes')
-check('(set = 0, binding = 0, r32f) uniform readonly image2D scene' in frag, 'set 0 differs from faces draw_dsl')
+check('(set = 0, binding = 0) uniform sampler2D scene' in frag, 'set 0 differs from faces draw_dsl')
+for source, binding in [(faces, 'draw_b'), (glue, 'depth_b')]:
+    check('VkDescriptorSetLayoutBinding ' + binding + '{0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}' in source,
+          'the depth set layout must match both pipelines')
+dummy = glue[glue.index('bool make_dummy('):glue.index('Gpu* make_gpu(')]
+check('ci.format = VK_FORMAT_R8G8B8A8_UNORM;' in dummy and 'vi.format = ci.format;' in dummy and
+      'VK_IMAGE_USAGE_SAMPLED_BIT' in dummy and 'VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER' in dummy,
+      'the stand-in bound with the linear picture sampler needs guaranteed linear filtering')
 # set 1 binds the overlay's external texture sets (ImGui_ImplVulkan_AddTexture): it must be ImGui's own texture set layout,
 # and the shader must read it as that descriptor type (a SAMPLED_IMAGE set read as a combined image sampler is undefined)
 imgui_tex = re.search(r'CreateDescriptorSetLayout\(&bd->DescriptorSetLayoutTexture, (VK_DESCRIPTOR_TYPE_\w+)\)', imgui)

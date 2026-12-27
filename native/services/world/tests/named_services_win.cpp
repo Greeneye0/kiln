@@ -248,6 +248,11 @@ int main() {
     const KilnResult snap = services.snapshot(kOwner, h, out.data(), C.size, nullptr);
     protect(reg.service(), C.size, old);
     check(snap == KILN_ECS_ERR_UNREADABLE, "a fault under a snapshot: unreadable");
+    g_action = [&] { old = protect(reg.service(), C.size, PAGE_READWRITE | PAGE_GUARD); };
+    const KilnResult guarded = services.snapshot(kOwner, h, out.data(), C.size, nullptr);
+    const DWORD after_guard = protect(reg.service(), C.size, old);
+    check(guarded == KILN_ECS_ERR_UNREADABLE && (after_guard & PAGE_GUARD),
+          "a guard set after the range check survives the fault under the engine gate");
     // read-only before the write: the SEH write faults, the rollback is proven
     g_at = HoldPoint::AfterCompare;
     g_action = [&] { old = protect(reg.service(), C.size, PAGE_READONLY); };

@@ -961,7 +961,7 @@ void wire() {
     e.call_map_layer = &call_map_layer;
     e.call_map_layer_release = &call_map_layer_release;
     e.call_map_canvas = &call_map_canvas;  // kiln.map v5: map canvases
-    // One guarded byte of every page the span touches, so a hole fails it without VirtualQuery walking a large heap.
+    // A single readable region, with a page check for repeated requests in a private read-write heap.
     e.map_readable_span = &guard::readable_span;
     // Subscribe at boot, before mods can register a menu limit. Failure disables only the v5 slots.
     KilnHandle world_events = 0;

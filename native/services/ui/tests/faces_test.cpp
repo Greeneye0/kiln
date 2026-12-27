@@ -610,9 +610,16 @@ static void depth_tap() {
 
     // the upscaler state: 0 = no upscaler pass (anti-aliasing without upscaling): no depth this frame
     CHECK(!kfaces::upscaler_on(0) && kfaces::upscaler_on(1) && kfaces::upscaler_on(3));
-    // the planes from the inputs, either order; a frame whose planes or render size are odd is skipped
+    // the planes from the inputs, either order; a frame whose planes or render size are odd is skipped; jitter validated
     kfaces::DepthFrame df;
-    CHECK(kfaces::depth_frame(1707, 960, 10000.0f, 0.01f, 2560, 1440, 100, &df) && df.near_plane == 0.01f && df.far_plane == 10000.0f);
+    CHECK(kfaces::depth_frame(1707, 960, 10000.0f, 0.01f, 2560, 1440, 100, &df) && df.near_plane == 0.01f && df.far_plane == 10000.0f &&
+          df.jitter_x == 0.0f && df.jitter_y == 0.0f);
+    CHECK(kfaces::depth_frame(1707, 960, 10000.0f, 0.01f, 2560, 1440, 100, &df, -0.25f, 0.125f) &&
+          df.jitter_x == -0.25f && df.jitter_y == 0.125f);
+    CHECK(kfaces::depth_frame(1707, 960, 10000.0f, 0.01f, 2560, 1440, 100, &df, 0.6f, 0.1f) &&
+          df.jitter_x == 0.0f && df.jitter_y == 0.0f);
+    CHECK(kfaces::depth_frame(1707, 960, 10000.0f, 0.01f, 2560, 1440, 100, &df, NAN, 0.1f) &&
+          df.jitter_x == 0.0f && df.jitter_y == 0.0f);
     CHECK(!kfaces::depth_frame(0, 960, 0.01f, 10000.0f, 2560, 1440, 100, &df));
     CHECK(!kfaces::depth_frame(3000, 960, 0.01f, 10000.0f, 2560, 1440, 100, &df));  // larger than the texture
     CHECK(!kfaces::depth_frame(1707, 960, 0.0f, 10000.0f, 2560, 1440, 100, &df));
@@ -662,6 +669,230 @@ static void capability_rows() {
     CHECK(r.state == KILN_CAP_UNAVAILABLE && r.reason == KILN_CAP_REASON_WRONG_SIDE);
 }
 
+static float halton_seq(int i, int base) {
+    float f = 1.0f, r = 0.0f;
+    while (i > 0) {
+        f /= static_cast<float>(base);
+        r += f * static_cast<float>(i % base);
+        i /= base;
+    }
+    return r;
+}
+static float encode_revz(float z, float n, float f) {
+    if (!std::isfinite(z) || z <= 0.0f) return 0.0f;
+    return (n * f / z - n) / (f - n);
+}
+
+static void depth_edge_steadiness() {
+    // Jitter sanitization & snorm2x16 packing roundtrip
+    float jx = 9.0f, jy = 9.0f;
+    kfaces::sanitize_jitter(-0.375f, 0.25f, &jx, &jy);
+    CHECK(std::fabs(jx - (-0.375f)) < 1e-6f && std::fabs(jy - 0.25f) < 1e-6f);
+    kfaces::sanitize_jitter(0.51f, 0.1f, &jx, &jy);
+    CHECK(jx == 0.0f && jy == 0.0f);
+    kfaces::sanitize_jitter(NAN, 0.1f, &jx, &jy);
+    CHECK(jx == 0.0f && jy == 0.0f);
+    kfaces::sanitize_jitter(0.1f, INFINITY, &jx, &jy);
+    CHECK(jx == 0.0f && jy == 0.0f);
+    CHECK(kfaces::pack_jitter(0.0f, 0.0f) == 0u);
+    kfaces::unpack_jitter(0u, &jx, &jy);
+    CHECK(jx == 0.0f && jy == 0.0f);
+    kfaces::unpack_jitter(kfaces::pack_jitter(-0.375f, 0.4375f), &jx, &jy);
+    CHECK(std::fabs(jx - (-0.375f)) < 5e-5f && std::fabs(jy - 0.4375f) < 5e-5f);
+    CHECK(std::fabs(kfaces::face_alpha_cov(0.8f, 0.0f, 0.25f) - 0.8f) < 1e-6f);
+    CHECK(std::fabs(kfaces::face_alpha_cov(0.8f, 1.0f, 0.25f) - 0.2f) < 1e-6f);
+    CHECK(std::fabs(kfaces::face_alpha_cov(0.8f, 0.5f, 0.25f) - 0.5f) < 1e-6f);
+
+    const float kNear = 0.05f, kFar = 6000.0f;
+    constexpr int kPhases = 16;
+    float jxs[kPhases], jys[kPhases];
+    for (int i = 0; i < kPhases; ++i) {
+        jxs[i] = halton_seq(i + 1, 2) - 0.5f;
+        jys[i] = halton_seq(i + 1, 3) - 0.5f;
+    }
+
+    // 1. A rotated box (z = 4 m) in front of a picture on a wall (z = 10 m) across 16 Halton jitter phases,
+    //    at render scales 0.5, 2/3, and 1.0.
+    //    The game's jitter shifts projected screen coordinates by (+jx, +jy) render pixels, so texel (tx, ty)
+    //    samples the unjittered scene at (tx + 0.5 - jx, ty + 0.5 - jy).
+    const struct { uint32_t sw, sh, rw, rh; } scales[] = {
+        {96, 96, 48, 48},   // scale 0.5
+        {96, 96, 64, 64},   // scale 2/3
+        {64, 64, 64, 64},   // scale 1.0
+    };
+    const float d_box = encode_revz(4.0f, kNear, kFar);
+    const float d_wall = encode_revz(10.0f, kNear, kFar);
+    const float cos_a = std::cos(0.45f), sin_a = std::sin(0.45f);
+    const auto in_box_norm = [&](float nx, float ny) {
+        // rotated square centered at (0.5, 0.5) in normalized screen coordinates
+        const float dx = nx - 0.5f, dy = ny - 0.5f;
+        const float rx = dx * cos_a + dy * sin_a, ry = -dx * sin_a + dy * cos_a;
+        return std::fabs(rx) < 0.22f && std::fabs(ry) < 0.22f;
+    };
+    for (const auto& sc : scales) {
+        std::vector<std::vector<float>> frames(kPhases, std::vector<float>(size_t{sc.rw} * sc.rh));
+        for (int p = 0; p < kPhases; ++p) {
+            for (uint32_t ty = 0; ty < sc.rh; ++ty) {
+                for (uint32_t tx = 0; tx < sc.rw; ++tx) {
+                    const float nx = (static_cast<float>(tx) + 0.5f - jxs[p]) / static_cast<float>(sc.rw);
+                    const float ny = (static_cast<float>(ty) + 0.5f - jys[p]) / static_cast<float>(sc.rh);
+                    frames[p][size_t{ty} * sc.rw + tx] = in_box_norm(nx, ny) ? d_box : d_wall;
+                }
+            }
+        }
+        struct Stats { float worst_swing; double mean_diff; bool interior_ok; bool exterior_ok; };
+        auto measure = [&](float jsign) {
+            float worst_swing = 0.0f;
+            double diff_sum = 0.0;
+            size_t edge_px = 0;
+            bool interior_ok = true, exterior_ok = true;
+            for (uint32_t oy = 4; oy + 4 < sc.sh; ++oy) {
+                for (uint32_t ox = 4; ox + 4 < sc.sw; ++ox) {
+                    const float px = static_cast<float>(ox) + 0.5f;
+                    const float py = static_cast<float>(oy) + 0.5f;
+                    float vals[kPhases];
+                    float lo = 1.0f, hi = 0.0f;
+                    for (int p = 0; p < kPhases; ++p) {
+                        vals[p] = kfaces::depth_coverage(frames[p].data(), sc.rw, sc.rh, px, py, sc.sw, sc.sh,
+                                                         jsign * jxs[p], jsign * jys[p], 1.0f / 9.9f, 0.0f, 0.0f,
+                                                         kNear, kFar, 0.02f, 0.001f);
+                        lo = std::min(lo, vals[p]);
+                        hi = std::max(hi, vals[p]);
+                    }
+                    const float nx = px / static_cast<float>(sc.sw), ny = py / static_cast<float>(sc.sh);
+                    const float dx = nx - 0.5f, dy = ny - 0.5f;
+                    const float rx = std::fabs(dx * cos_a + dy * sin_a), ry = std::fabs(-dx * sin_a + dy * cos_a);
+                    const float signed_d = (std::max(rx, ry) - 0.22f) * static_cast<float>(sc.rw);  // ~render texels from edge
+                    if (signed_d < -3.0f) {
+                        for (float v : vals)
+                            if (v != 1.0f) interior_ok = false;
+                    } else if (signed_d > 3.0f) {
+                        for (float v : vals)
+                            if (v != 0.0f) exterior_ok = false;
+                    } else if (std::fabs(signed_d) <= 2.0f) {
+                        worst_swing = std::max(worst_swing, hi - lo);
+                        double fd = 0.0;
+                        for (int p = 0; p < kPhases; ++p)
+                            fd += std::fabs(vals[p] - vals[(p + kPhases - 1) % kPhases]);
+                        diff_sum += fd / kPhases;
+                        ++edge_px;
+                    }
+                }
+            }
+            return Stats{worst_swing, edge_px ? diff_sum / static_cast<double>(edge_px) : 0.0, interior_ok, exterior_ok};
+        };
+        const Stats pos = measure(+1.0f), zero = measure(0.0f), neg = measure(-1.0f);
+        std::printf("edge steadiness %ux%u->%ux%u: +J worst=%.3f mean=%.4f | 0J worst=%.3f mean=%.4f | -J worst=%.3f mean=%.4f\n",
+                    sc.sw, sc.sh, sc.rw, sc.rh, pos.worst_swing, pos.mean_diff, zero.worst_swing, zero.mean_diff, neg.worst_swing, neg.mean_diff);
+        CHECK(pos.interior_ok && pos.exterior_ok);
+        CHECK(pos.worst_swing <= 0.35f);
+        CHECK(pos.mean_diff <= 0.055);
+        CHECK(pos.mean_diff < zero.mean_diff * 0.65);   // right jitter sign drops mean change well below no-jitter
+        CHECK(neg.mean_diff > zero.mean_diff * 1.40);   // wrong jitter sign is strictly worse than no-jitter
+    }
+
+    // 2. Picture 2 cm in front of a slanted wall, also at a flat grazing angle (80 deg from normal):
+    //    must stay 100% visible (cov == 0.0) across all jitter phases.
+    //    Plane in screen space: 1/z(u) = inv_z_center + gx * (u_x - cx) + gy * (u_y - cy).
+    {
+        const uint32_t sw = 1280, sh = 720, rw = 640, rh = 360;
+        const float fov_y = krender::fov_radians(60.0f);
+        const float dtheta_per_out_px = 2.0f * std::tan(fov_y * 0.5f) / static_cast<float>(sh);
+        for (float slant_deg : {45.0f, 80.0f}) {
+            const float z_pic_center = 3.0f;
+            const float slope = std::tan(slant_deg * 3.14159265f / 180.0f);
+            // 1/z of picture plane at overlay pixel (px, py)
+            const float inv_z_c = 1.0f / z_pic_center;
+            const float g_out_x = inv_z_c * slope * dtheta_per_out_px;
+            const float g_out_y = inv_z_c * 0.25f * slope * dtheta_per_out_px;
+            // Wall lies 2 cm behind the picture along the ray (even stricter than 2 cm along normal at 80 deg!)
+            const float wall_gap = 0.02f;
+            const uint32_t cx = 320, cy = 180;
+            // Small 24x24 render patch around (cx, cy), mapped into full 640x360 coords via local 32x32 buffer
+            const uint32_t pw = 32, ph = 32, psw = 64, psh = 64;
+            std::vector<float> buf(size_t{pw} * ph);
+            bool all_visible = true;
+            for (int p = 0; p < kPhases; ++p) {
+                for (uint32_t ty = 0; ty < ph; ++ty) {
+                    for (uint32_t tx = 0; tx < pw; ++tx) {
+                        const float ux = static_cast<float>(tx) + 0.5f - jxs[p];
+                        const float uy = static_cast<float>(ty) + 0.5f - jys[p];
+                        const float ox = ux * 2.0f - 32.0f;
+                        const float oy = uy * 2.0f - 32.0f;
+                        const float inv_zp = inv_z_c + g_out_x * ox + g_out_y * oy;
+                        const float z_wall = 1.0f / inv_zp + wall_gap;
+                        buf[size_t{ty} * pw + tx] = encode_revz(z_wall, kNear, kFar);
+                    }
+                }
+                for (uint32_t oy = 12; oy < 52; oy += 5) {
+                    for (uint32_t ox = 12; ox < 52; ox += 5) {
+                        const float px = static_cast<float>(ox) + 0.5f, py = static_cast<float>(oy) + 0.5f;
+                        const float inv_zp = inv_z_c + g_out_x * (px - 32.0f) + g_out_y * (py - 32.0f);
+                        const float cov = kfaces::depth_coverage(buf.data(), pw, ph, px, py, psw, psh,
+                                                                 jxs[p], jys[p], inv_zp, g_out_x, g_out_y,
+                                                                 kNear, kFar, 0.0f, 0.0f);
+                        if (cov != 0.0f) all_visible = false;
+                    }
+                }
+            }
+            CHECK(all_visible);
+            // Also verify the wall IS occluded when the picture is 2 cm BEHIND the slanted wall (zero bias)
+            for (uint32_t ty = 0; ty < ph; ++ty) {
+                for (uint32_t tx = 0; tx < pw; ++tx) {
+                    const float ux = static_cast<float>(tx) + 0.5f - jxs[0];
+                    const float uy = static_cast<float>(ty) + 0.5f - jys[0];
+                    const float inv_zp = inv_z_c + g_out_x * (ux * 2.0f - 32.0f) + g_out_y * (uy * 2.0f - 32.0f);
+                    const float z_wall_front = 1.0f / inv_zp - wall_gap;
+                    buf[size_t{ty} * pw + tx] = encode_revz(z_wall_front, kNear, kFar);
+                }
+            }
+            const float cov_behind = kfaces::depth_coverage(buf.data(), pw, ph, 32.5f, 32.5f, psw, psh,
+                                                            jxs[0], jys[0], inv_z_c, g_out_x, g_out_y,
+                                                            kNear, kFar, 0.0f, 0.0f);
+            CHECK(cov_behind == 1.0f);
+            (void)sw; (void)rw; (void)rh; (void)cx; (void)cy;
+        }
+        // At a grazing angle the plane can change by more than a factor of two across a 4x4 footprint.
+        for (float factor : {0.95f, 1.05f}) {
+            float wall[8 * 8]{};
+            for (int i = 0; i < 64; ++i) {
+                const float inv = 0.01f + 0.008f * ((i % 8) + 0.125f - 4.25f);
+                if (inv > 0) wall[i] = encode_revz(1.0f / (inv * factor), kNear, kFar);
+            }
+            const float cov = kfaces::depth_coverage(wall, 8, 8, 8.5f, 8.5f, 16, 16, 0.375f, 0.125f,
+                                                      0.01f, 0.004f, 0, kNear, kFar, 0, 0);
+            CHECK(cov == (factor < 1 ? 0.0f : 1.0f));
+        }
+        // Clamped extrapolation at degenerate/extreme gradients: never NaN, never negative depth
+        std::vector<float> flat(16 * 16, encode_revz(5.0f, kNear, kFar));
+        const float c_huge = kfaces::depth_coverage(flat.data(), 16, 16, 8.5f, 8.5f, 16, 16,
+                                                    0.0f, 0.0f, 0.1f, 50.0f, -50.0f, kNear, kFar, 0.0f, 0.0f);
+        CHECK(std::isfinite(c_huge) && c_huge >= 0.0f && c_huge <= 1.0f);
+    }
+
+    // 3. Border clamping (corners of depth copy, no OOB read), sky (0 covers nothing), and invalid/unknown jitter.
+    {
+        const uint32_t w = 8, h = 8;
+        std::vector<float> sky(w * h, 0.0f);
+        CHECK(kfaces::depth_coverage(sky.data(), w, h, 0.5f, 0.5f, 16, 16, -0.45f, -0.45f, 0.001f, 0.0f, 0.0f, kNear, kFar, 0.0f, 0.0f) == 0.0f);
+        CHECK(kfaces::depth_coverage(sky.data(), w, h, 15.5f, 15.5f, 16, 16, 0.45f, 0.45f, 0.001f, 0.0f, 0.0f, kNear, kFar, 0.0f, 0.0f) == 0.0f);
+
+        std::vector<float> wall(w * h, encode_revz(2.0f, kNear, kFar));
+        CHECK(kfaces::depth_coverage(wall.data(), w, h, 0.5f, 0.5f, 16, 16, -0.45f, -0.45f, 0.1f, 0.0f, 0.0f, kNear, kFar, 0.0f, 0.0f) == 1.0f);
+        CHECK(kfaces::depth_coverage(wall.data(), w, h, 15.5f, 15.5f, 16, 16, 0.45f, 0.45f, 0.1f, 0.0f, 0.0f, kNear, kFar, 0.0f, 0.0f) == 1.0f);
+
+        // Out-of-range or NaN jitter falls back to J = 0 while keeping the wider smooth filter on
+        std::vector<float> split(w * h, encode_revz(10.0f, kNear, kFar));
+        for (uint32_t y = 0; y < h; ++y)
+            for (uint32_t x = 0; x < 4; ++x) split[y * w + x] = encode_revz(2.0f, kNear, kFar);
+        const float c_zero = kfaces::depth_coverage(split.data(), w, h, 8.0f, 8.0f, 16, 16, 0.0f, 0.0f, 0.2f, 0.0f, 0.0f, kNear, kFar, 0.0f, 0.0f);
+        const float c_nan = kfaces::depth_coverage(split.data(), w, h, 8.0f, 8.0f, 16, 16, NAN, 0.2f, 0.2f, 0.0f, 0.0f, kNear, kFar, 0.0f, 0.0f);
+        const float c_big = kfaces::depth_coverage(split.data(), w, h, 8.0f, 8.0f, 16, 16, 0.9f, 0.0f, 0.2f, 0.0f, 0.0f, kNear, kFar, 0.0f, 0.0f);
+        CHECK(c_zero > 0.0f && c_zero < 1.0f);  // smooth filter is active even when J = 0
+        CHECK(std::fabs(c_nan - c_zero) < 1e-6f && std::fabs(c_big - c_zero) < 1e-6f);
+    }
+}
+
 int main() {
     abi_layout();
     arguments();
@@ -670,6 +901,7 @@ int main() {
     batching_and_budget();
     culling();
     math();
+    depth_edge_steadiness();
     rings();
     depth_tap();
     capability_rows();

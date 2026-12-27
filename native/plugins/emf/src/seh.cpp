@@ -6,6 +6,7 @@
 #include <cstdio>
 
 #include "emf_internal.h"
+#include "../../../core/src/page_fault.h"
 
 namespace kemf {
 
@@ -35,7 +36,7 @@ bool seh_copy(void* dst, const void* src, size_t n) {
     __try {
         __movsb(static_cast<unsigned char*>(dst), static_cast<const unsigned char*>(src), n);
         return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } __except (kiln::pages::memory_fault(GetExceptionInformation())) {
         return false;
     }
 }

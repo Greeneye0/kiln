@@ -482,6 +482,7 @@ Kiln.CreatureRef.FeatureAccess.Enable(Kiln.EnemyFeatures f) -> void
 Kiln.CreatureRef.FeatureAccess.Enabled.get -> Kiln.EnemyFeatures
 Kiln.CreatureRef.FeatureAccess.Reset() -> void
 Kiln.CreatureRef.Features.get -> Kiln.CreatureRef.FeatureAccess!
+Kiln.CreatureRef.Footing.get -> Kiln.BodyFooting
 Kiln.CreatureRef.ForgetTarget(Kiln.EntityId target) -> void
 Kiln.CreatureRef.Home.get -> Kiln.WorldPosition
 Kiln.CreatureRef.Home.set -> void
@@ -522,6 +523,10 @@ Kiln.CreatureRef.SpeedFactor.set -> void
 Kiln.CreatureRef.State.get -> Kiln.EnemyState
 Kiln.CreatureRef.Target.get -> Kiln.EntityId
 Kiln.CreatureRef.Template.get -> Kiln.CreatureTemplate?
+Kiln.CreatureRef.TopSpeed.get -> float?
+Kiln.CreatureRef.TopSpeed.set -> void
+Kiln.CreatureRef.VisibilityRange.get -> float
+Kiln.CreatureRef.VisibilityRangeInfo.get -> Kiln.CreatureVisibilityRange?
 Kiln.CreatureRef.XpFactor.get -> float
 Kiln.CreatureRef.XpFactor.set -> void
 Kiln.CreatureSpawnOptions
@@ -1520,6 +1525,7 @@ static Kiln.CreatureVariants.SpawnRules.get -> System.Collections.Generic.IReadO
 static Kiln.Creatures.AiFields(string! component = "Enemy01BehaviorState") -> string!
 static Kiln.Creatures.ApplyJson(string! sectionJson, string! owner, string! source = "") -> Kiln.CreaturesPackReport!
 static Kiln.Creatures.Available.get -> bool
+static Kiln.Creatures.FootingOf(Kiln.EntityId body) -> Kiln.BodyFooting
 static Kiln.Creatures.GuardOrders.get -> System.Collections.Generic.IReadOnlyList<Kiln.GuardOrder!>!
 static Kiln.Creatures.Near(Kiln.WorldPosition center, double radius, Kiln.CreatureKind? kind = null) -> System.Collections.Generic.IReadOnlyList<Kiln.EntityId>!
 static Kiln.Creatures.Of(Kiln.EntityId entity) -> Kiln.CreatureRef

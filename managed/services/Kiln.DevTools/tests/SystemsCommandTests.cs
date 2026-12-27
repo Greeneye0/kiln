@@ -84,6 +84,35 @@ public sealed class DevToolsSystemsTests : IDisposable
     }
 
     [Fact]
+    public void AReplyDoesNotFollowAnEntityNumberIntoAnotherWorld()
+    {
+        Assert.True(Run("systems profile on").Ok);
+        var by = (CommandContext)typeof(KilnDevTools).GetField("_profileBy", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+        var phase = Lifecycle.Phase;
+        try
+        {
+            Lifecycle.Phase = ServerPhase.Booting;
+            _types.StopProfiler("the profiler switched itself off: 8 consecutive calls cost over 3 ms each");
+            KilnDevTools.WatchProfiler();
+            Assert.Single(by.Output);
+        }
+        finally { Lifecycle.Phase = phase; }
+    }
+
+    [Fact]
+    public void TopReportsElapsedSliceTimeAndShowsTheReasonWithResults()
+    {
+        _types.WithStats = true;
+        const string note = "the profiler switched itself off: 8 consecutive calls cost over 3 ms each";
+        _types.StopProfiler(note);
+        var top = KilnDevTools.Top(1);
+        Assert.Contains("elapsed", top);
+        Assert.Contains("2.500 ms/s", top);
+        Assert.Contains("4.0/s", top);
+        Assert.EndsWith(note, top);
+    }
+
+    [Fact]
     public void StoppingTheProfilerByHandSaysNothingLater()
     {
         Assert.True(Run("systems profile on").Ok);
@@ -107,6 +136,7 @@ public sealed class DevToolsSystemsTests : IDisposable
         private bool _profiling;
 
         public bool Present = true;
+        public bool WithStats;
         public List<bool> Switched { get; } = [];
 
         [StructLayout(LayoutKind.Sequential)] private record struct Str(nint Ptr, nuint Len);
@@ -153,6 +183,7 @@ public sealed class DevToolsSystemsTests : IDisposable
         private int GetStatus(nint status)
         {
             Marshal.WriteByte(status, At<TypesNative.Status>("Systems"), 1);
+            if (WithStats) Marshal.WriteInt64(status, At<TypesNative.Status>("ProfileSeconds"), BitConverter.DoubleToInt64Bits(2));
             Marshal.WriteByte(status, At<TypesNative.Status>("Profiling"), (byte)(_profiling ? 1 : 0));
             var detail = At<TypesNative.Status>("Detail");
             Marshal.WriteIntPtr(status, detail, _detail);
@@ -167,6 +198,11 @@ public sealed class DevToolsSystemsTests : IDisposable
             Marshal.WriteIntPtr(info, name, _names[index]);
             Marshal.WriteIntPtr(info, name + nint.Size, Names[index].Length);
             Marshal.WriteByte(info, At<TypesNative.SystemInfo>("Enabled"), (byte)(_off[index] ? 0 : 1));
+            if (WithStats && index == 0)
+            {
+                Marshal.WriteInt64(info, At<TypesNative.SystemInfo>("Calls"), 8);
+                Marshal.WriteInt64(info, At<TypesNative.SystemInfo>("Ms"), BitConverter.DoubleToInt64Bits(5));
+            }
             return 0;
         }
 

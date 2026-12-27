@@ -156,9 +156,14 @@ void mod_logf(const Mod*, int, const char* fmt, ...) {
 }
 // a line under a mod's own owner: "<mod id>: text"
 void mod_log(const Mod* m, int, std::string_view text) { g_lines.push_back((m ? m->id : std::string("?")) + ": " + std::string(text)); }
+static const void* change_after_read = nullptr;
 bool seh_copy(void* dst, const void* src, size_t n) {
     if (!dst || !src) return false;
     std::memcpy(dst, src, n);
+    if (src == change_after_read) {
+        change_after_read = nullptr;
+        kemf_test_pages[0].protect = PAGE_EXECUTE_READ;
+    }
     return true;
 }
 bool seh_read_u8(uintptr_t a, uint8_t* out) { return seh_copy(out, reinterpret_cast<const void*>(a), 1); }
@@ -698,6 +703,10 @@ TEST_CASE("api v7: write_memory writes game data the game keeps read-only, and r
         CK(!api->write_memory(page + 8, &w, sizeof(w)));
         std::memcpy(&back, page + 8, 4);
         CK(back == 6.0f);  // not written
+        kemf_test_pages[0].protect = PAGE_READONLY;
+        kemf::change_after_read = page + 8;
+        CK(!api->write_memory(page + 8, &w, sizeof(w)));
+        CK(kemf_test_pages[0].protect == PAGE_EXECUTE_READ && std::memcmp(page + 8, &v, sizeof v) == 0);
         CK(!api->write_memory(nullptr, &v, sizeof(v)));
         CK(!api->write_memory(page + 8, nullptr, sizeof(v)));
         CK(!api->write_memory(page + 8, &v, 0));
