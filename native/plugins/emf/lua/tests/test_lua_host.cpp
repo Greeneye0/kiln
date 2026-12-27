@@ -131,12 +131,15 @@ TEST_CASE("lua host: scans inside a pattern also let the host check the time") {
     Rig r(L"longscans");
     add_script(r.dir, "balance", "local s=('('):rep(4096)\ns:match('%b()')\n");
     add_script(r.dir, "literal", "local s=('a'):rep(4096)\ns:match(('a'):rep(1024)..'b')\n");
+    // one start, 8192 steps back, each comparing the capture again: some 8 MB compared, only the steps counted before
+    add_script(r.dir, "backref", "local s=('a'):rep(8192)\ns:find('^(a*)%1b')\n");
     uint64_t t = 0;
     Host host(&r.api, r.dir);
     host.set_clock([&t] { return t += 100; });
     host.load_all();
     CHECK(logged("balance/main.lua:2: the script ran longer than 1000 ms"));
     CHECK(logged("literal/main.lua:2: the script ran longer than 1000 ms"));
+    CHECK(logged("backref/main.lua:2: the script ran longer than 1000 ms"));
 }
 
 TEST_CASE("lua host: on_tick callbacks run on tick; a callback error pauses the mod") {
