@@ -1611,7 +1611,10 @@ KilnResult KILN_CALL target_prefer_api(KilnOwner owner, KilnEntity e, KilnEntity
         return rc;
     }
     g_prefer_world = world();
-    g_prefer[e] = Prefer{owner, target, GetTickCount64() + static_cast<uint64_t>(std::max(seconds, 0.f) * 1000.f)};
+    // NaN holds no time; an endless or huge hold is held for 30 years (until let go): never a float cast out of range
+    constexpr double kLongestHoldSeconds = 30.0 * 365 * 24 * 3600;
+    const double hold = seconds > 0 ? std::min(static_cast<double>(seconds), kLongestHoldSeconds) : 0.0;
+    g_prefer[e] = Prefer{owner, target, GetTickCount64() + static_cast<uint64_t>(hold * 1000.0)};
     if (replaced) let_target_go(replaced, e);  // after the new claim: the timer is never let go in between
     return KILN_OK;
 }
