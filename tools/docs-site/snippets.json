@@ -1,6 +1,7 @@
 {
   "about": "tools/docs-site/snippets.py: how each C# fence of these pages compiles in managed/tests/Kiln.DocSnippets.Tests. Fences count from 1, C# fences only.",
   "pages": {
+    "docs/kiln/modding/cosmetics.md": {"cover": "listed", "fences": {"2": {"wrap": "method"}}},
     "docs/kiln/services/audio.md": {"cover": "listed", "fences": {"2": {"wrap": "method", "stubs": ["EntityId creature", "float speed"]}, "4": {"wrap": "method", "stubs": ["EntityId horse", "System.Collections.Generic.HashSet<SoundId> hooves"]}, "5": {"wrap": "method", "stubs": ["System.Collections.Concurrent.ConcurrentDictionary<EntityId, float> horses", "System.Collections.Generic.HashSet<SoundId> hooves", "VfxId dust", "Color ground"]}, "6": {"wrap": "method", "stubs": ["Task fight"]}}},
     "docs/kiln/modding/sounds.md": {"cover": "listed", "fences": {"3": {"wrap": "method", "stubs": ["Task fight"]}}},
     "docs/kiln/services/air-currents.md": { "cover": "all", "fences": { "1": { "wrap": "members" }, "2": { "wrap": "members" } } },

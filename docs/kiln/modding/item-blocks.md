@@ -35,7 +35,7 @@ A part is a block of its own. Write it inline, define it once and share the hand
 | `WeaponClass` | `Visual`, `Stats`, `Perks`; in JSON `like` | `Sword`, `Axe`, `Mace`, `Greatsword`, `Greataxe`, `Hammer`, `Daggers`, `Bow`, `Staff`, `Shield`, `Wand` |
 | `ArmorSlot` | `Visual`, `Stats`; in JSON `like` | `Head`, `Chest`, `Arms`, `Legs`, `Feet`, `Ring` |
 | `ArmorSet` | a look per slot: a `VisualBlock` or a `WornLook` | `Warrior`, `Mage`, `Ranger` |
-| `WornLook` | a model on the body: `Model`, `Attach`, `Female`, `Variants`, `Fits`, `Hides`, ... ([cosmetics.md](cosmetics.md)) | |
+| `WornLook` | a model on the body and an optional [effect on the wearer](cosmetics.md#an-effect-on-the-wearer) with `Vfx` since 1.0 | |
 | `OnHitBlock` | `Effects`, `Vfx` | |
 
 ```csharp
@@ -522,6 +522,8 @@ Blocks.Define("big-can", new ItemBlock
 - Lab test: `mods/tests/blocks-water-test` (and `Observer/`). Measurements and the game's code: [docs/re/items.md](../../re/items.md), "Water containers".
 
 ## Effects on items
+Since 1.0, `"look": { "like": "Vanity_TX_noble_Gloves", "vfx": "glow" }` puts an effect on both hands while the gloves show. Use `look.vfx` on armor or vanity, or give an armor set an `"arms": { "like": "Vanity_TX_noble_Gloves", "vfx": "glow" }` entry. A piece with its own look takes that look instead. See [worn effects](cosmetics.md#an-effect-on-the-wearer) for the other slots and the C# example.
+
 `OnHit`, `OnKill` and `OnHitTaken` take the same `EffectBlock` a spell or status does. They run while the item is in an equipment slot, with no unlock:
 - `OnHit`: on what the wielder hit. A hit dealt by an effect doesn't count, so an effect can't trigger itself.
 - `OnKill`: on what the wielder killed.
