@@ -247,8 +247,14 @@ Npcs.Topics(npc).Set(new NpcTopic("feed", "Here, have some bread.") // rows afte
 - `Audio.OnGameSound(e => ...)` (0.2.0-dev.33.28+, client only): every sound the game is about to start, with `e.Entity`
   (whose), `e.Sound` (cue), `e.FromAnimation`; set `e.Volume` (0 silences). Decide at once, no game calls.
 - `Sound.Replace` isn't any-thread: call it from `Client.Post` or mod code.
-- dev.33.37+: `var hold = Audio.HoldGameMusic(0.2f);` turns the game's music down until disposed (`HoldGameMusicFor(player,
-  ...)` asks for it from the server); `Audio.PlayGroup(layers)` starts several sounds in the same moment or none;
+- dev.33.37+: turn the game's music down on the client until a scene ends (`scene` is its task):
+  ```csharp
+  if (!Capabilities.Is("audio.mixer")) return;
+  using var hold = Audio.HoldGameMusic(0.2f);
+  await scene;
+  ```
+  On the server, `Audio.HoldGameMusicFor(player, ...)` asks one player's game to do this.
+  `Audio.PlayGroup(layers)` starts several sounds in the same moment or none.
   `Audio.Preload(cue)` loads a sound before it is needed.
 - The game's vibration sounds (dev.32.37+, mod API 0.2.56, client only): Enshrouded vibrates a pad by sending some sounds
   (412 of 7,019 containers) to a "gamepad vibration" output PC never creates. `Audio.OnGamepadVibration(e => PadRumble.Play(

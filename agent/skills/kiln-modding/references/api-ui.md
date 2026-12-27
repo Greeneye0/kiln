@@ -297,7 +297,12 @@ Kiln.Ui (dev.33.1+), client only; seen in a game on one build (read, hide, arran
 - **Arrange the parts.** Each seen part is a `Hud.Panels` entry (`ModId` `@kiln`, id `game-<name>`, `GamePart` set) that
   `HudArrangement` moves, scales, hides and resets like a mod's panel. `Buffs` and `Shroud` follow `Vitals` and `Compass`, and
   `Oxygen` follows `Hotbar`.
-- **Hide the whole play display** (33.37+): `using var hold = Ui.GameHud.HidePlayDisplay();` for a cutscene or a photo.
+- **Hide the whole play display** (33.37+). Keep the hold until the cutscene ends (`scene` is its task):
+  ```csharp
+  if (!Ui.GameHud.PlayDisplayAvailable) return;
+  using var hold = Ui.GameHud.HidePlayDisplay();
+  await scene;
+  ```
 
 ## Also new in dev.33
 Client only. Each has its own capability or refusal: read it in the XML docs before relying on it. Most were tried only in

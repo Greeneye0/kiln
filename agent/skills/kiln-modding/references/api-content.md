@@ -84,8 +84,12 @@ before the world loads.
 dev.33.38+: a player holds 128 effects instead of 16 (debuffs stay 16; a saved character still keeps at most 16 good,
 16 bad and 4 meals). `Content.Buffs.GetSlotBudget(player)` says what holds the room (capabilities
 `gamedata.buff_slot_budget`, `gamedata.expanded_buff_slots`); the admin's `"expandedRoom": false` in
-`kiln/config/content.json` keeps the game's 16. Items: `await Items.SetBuffDuration(copy, 120)` /
-`Items.SetItemConfig(copy, configId, value)` (33.7+) change one copy of a piece of gear.
+`kiln/config/content.json` keeps the game's 16. To change one piece of gear (33.7+, server tick,
+`copy` is an `ItemInstanceRef`), use `Items.SetItemConfig` or the helper for buff duration:
+```csharp
+var change = await Items.SetBuffDuration(copy, 120);
+if (!change.Ok) Log.Warn($"duration: {change.Reason}");
+```
 dev.21+: `Overrides.Claim`/`Release`/`RestoreAll` from a thread where no mod's code runs (`Task.Run`, a timer) throw
 `InvalidOperationException`; post to the tick thread with `Context.Scheduler.Post`. A `ReflectedResources` handle got in
 `OnLoad` stays your claim from any thread. `Assets.Reflect(key)` returns `null` on a build without kiln.types.
@@ -105,10 +109,10 @@ CastTime, Targeting, OnCast = async cast => { await cast.Impact(template, pos, c
 `await Abilities.ApplyBuff(target, buffGuid, duration, caster)`, `Abilities.Attributes.Get/Add`,
 `Abilities.Natives.Register(name, argc, call => ...)` for Impact programs.
 dev.33.3+: `Abilities.TryPlaySequence(actor, guid, options)` answers why nothing started (`SequencePlayResult`);
-`Abilities.HarvestSequenceOf(item)` (33.2+) is a tool's harvest swing (only the animation). A mod's buff stays with a
-character who leaves only when its own definition says `isSaved: true` (33.39+, `Abilities.IsBuffSaved(id)`); other
-effects a mod adds are gone on the next join: give them again. (Saved mod buffs were tried with test players, not yet with a
-real player's character.)
+`Abilities.HarvestSequenceOf(item)` (33.2+) is a tool's harvest swing (only the animation). A grant ends when a
+player leaves, but the effect can return if its type is saved (`Abilities.IsBuffSaved(id)`). Check what is still active
+before granting it again. For a clone, set `isSaved: true` explicitly (33.39+, [example](data-packs.md#a-buff-of-your-own-that-is-saved-dev3339)).
+Saved clones still need a check with a real player's character.
 dev.27+: `await Abilities.RemoveBuff(target, buffGuid | GameBuffs.Ids.X)` → `BuffRemoveResult` (the game's own removeBuff;
 `Ok` false with a reason when the entity did not have it), then `BuffRemovedEvent`. `Abilities.BuffsOf(entity)` →
 `EntityBuff` (`Id`, `Slot`, `Remaining`, `Level`); the game keeps buffs on the server, so a joined client gets an empty

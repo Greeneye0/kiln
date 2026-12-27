@@ -31,13 +31,33 @@ namespace DocSnippets.skill_api_ui_2
     using static DocSnippets.skill_api_ui_2.Stubs;
     internal static class Stubs
     {
+        public static Task scene => default!;
+    }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 302 "agent/skills/kiln-modding/references/api-ui.md"
+if (!Ui.GameHud.PlayDisplayAvailable) return;
+using var hold = Ui.GameHud.HidePlayDisplay();
+await scene;
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.skill_api_ui_3
+{
+    using static DocSnippets.skill_api_ui_3.Stubs;
+    internal static class Stubs
+    {
         public static void Cast() { }
     }
     public sealed partial class Snippet : Mod
     {
         public async Task Run()
         {
-#line 313 "agent/skills/kiln-modding/references/api-ui.md"
+#line 318 "agent/skills/kiln-modding/references/api-ui.md"
 var keys = KeyBindings.RegisterSlots("cast", "F", new Dictionary<string, string> { ["second"] = "G" }, () => Cast());
 #line default
         }

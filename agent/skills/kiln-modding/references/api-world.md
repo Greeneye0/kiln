@@ -132,8 +132,8 @@ Also new: `Offers.TryReplace` (33.31+) and `OfferOptions` `Reach` / `From`, `Off
 [flight](gameplay.md); `Factions.RelatePair` (33.2+, two creatures, not two kinds); `Players.LanguageOf` (33.23+),
 `Players.SetRespawnAltar` (33.3+); `Creatures.FootingOf` (33.37+); `Time.WeatherAt` / `KilnWindAt` and
 `NightLight.HoldFor` (33.34+, one player's night); `Attributes.RestoreShroudTime` (33.7+); `Build.PlanSite` /
-`ApplySite` and `Water.Lakes` / `SetLakeLevel` (33.7+). Effects a mod adds to a player are gone after the player
-leaves (give them again on join), except its own buffs that say `isSaved: true` (33.39+, [api-content.md](api-content.md)).
+`ApplySite` and `Water.Lakes` / `SetLakeLevel` (33.7+). A grant ends on disconnect. Check for saved effects before
+granting them again, including [a mod's own saved buffs](api-content.md) since 33.39.
 
 ### Ride a creature (dev.33.21+)
 Players ride a mod's mount on a seat: `KilnServices` `Gameplay;World`, `"clients": "mod"` (a joined rider needs the mod).

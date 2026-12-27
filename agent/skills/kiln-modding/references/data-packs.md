@@ -119,18 +119,25 @@ into config values (`"impactValues.ManaCost": 30`).
   `GameDataClone.GrowArrays`, and `GameDataArrayGrow` (`docs/kiln/services/gamedata.md`).
 
 ## A buff of your own that is saved (dev.33.39+)
-A buff of your own is a clone of a game buff. It stays with a character who leaves only when the clone itself says
-`isSaved`; taking it over from the base is not enough. Saved mod buffs were tried with test players only, not yet with a
-real player's character. Stated room and slot limits: [api-content.md](api-content.md).
+A buff clone can return with a character if its own definition or a later edit sets `isSaved` to true.
+Inheriting the flag is not enough. This needs `gamedata.buff_clone_save` and room in the character file.
+It was tried with test players only. See [the slot limits](api-content.md).
 ```json
 { "format": 1,
   "buffs": { "add": [ { "guid": "c7a1e5d2-49b6-4f80-a3d1-2e6b9f0c4a58", "name": "MyMod_Frostbite", "base": "0x5f425faf",
                         "displayName": "Frostbite", "fields": { "defaultLifeTime": 600, "isSaved": true } } ] } }
 ```
-From code (`KilnServices`: `Content;Abilities`; tick thread, a running world):
-`var id = Content.Buffs.Get("MyMod_Frostbite")!.Id;` then
-`await Abilities.GrantBuff(player.Entity, id, TimeSpan.FromMinutes(10), player.Entity);`. `Abilities.IsBuffSaved(id)`
-says whether it is saved. A new GUID for every buff, never changed after release.
+Give each buff a new GUID and keep it after release. On the server tick in a running world (`KilnServices`
+`Content;Abilities;Players`), check the definition before granting it to a `Player`:
+```csharp
+if (!Capabilities.Is("kiln.gamedata") || !Capabilities.Is("abilities.buffs") ||
+    !Capabilities.Is("abilities.buff_list")) return;
+if (Content.Buffs.Get("MyMod_Frostbite") is not { } buff) return;
+if (!Abilities.IsBuffSaved(buff.Id)) Log.Warn("Frostbite cannot carry over.");
+var grant = await Abilities.GrantBuff(player.Entity, buff.Id, TimeSpan.FromMinutes(10), player.Entity);
+if (!grant.Active) Log.Warn("Frostbite is no longer active.");
+```
+The grant ends when the player leaves. `IsBuffSaved` checks whether the effect can return, not whether it fit in the save.
 
 ## Creatures section
 ```json

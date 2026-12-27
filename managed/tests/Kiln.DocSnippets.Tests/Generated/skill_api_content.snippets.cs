@@ -4,9 +4,28 @@
 
 namespace DocSnippets.skill_api_content_2
 {
+    using static DocSnippets.skill_api_content_2.Stubs;
+    internal static class Stubs
+    {
+        public static ItemInstanceRef copy => default!;
+    }
     public sealed partial class Snippet : Mod
     {
-#line 159 "agent/skills/kiln-modding/references/api-content.md"
+        public async Task Run()
+        {
+#line 90 "agent/skills/kiln-modding/references/api-content.md"
+var change = await Items.SetBuffDuration(copy, 120);
+if (!change.Ok) Log.Warn($"duration: {change.Reason}");
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.skill_api_content_3
+{
+    public sealed partial class Snippet : Mod
+    {
+#line 163 "agent/skills/kiln-modding/references/api-content.md"
 public override void OnBoot(BootContext boot)   // manifest: "boot": true, "side": "both", "clients": "mod"
 {
     if (!Capabilities.Is("anim.player_states")) return;
