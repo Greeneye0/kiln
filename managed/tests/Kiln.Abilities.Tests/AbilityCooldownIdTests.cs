@@ -15,7 +15,7 @@ public sealed class AbilityCooldownIdTests
     public void Cast_limits_follow_the_account_across_slots(bool castLock)
     {
         using var kiln = new KilnHarness();
-        const ulong steam = 76561190000000971;
+        ulong steam = castLock ? 76561190000000971UL : 76561190000000973UL;
         var ada = kiln.Players.Join("Ada", steam, position: new WorldPosition());
         kiln.Step(2);
         var id = castLock ? "cd-test:lock" : "cd-test:delay";

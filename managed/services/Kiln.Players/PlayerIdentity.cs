@@ -11,7 +11,8 @@ internal readonly record struct ActorKey(ulong Account, ulong Steam, uint Entity
 {
     internal static ActorKey Of(EntityId actor)
     {
-        if (actor.IsPlayer && Players.Available && Players.Find(actor) is { } p)
+        var roster = PlayerIdentity.Roster;
+        if (actor.IsPlayer && roster.Available && roster.Find(actor) is { } p)
         {
             if (p.AccountId != 0) return new(p.AccountId, 0, 0, 0);
             if (p.SteamId != 0) return new(0, p.SteamId, 0, 0);
