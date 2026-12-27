@@ -10,12 +10,13 @@
 // (/servers/:id/admin/*) of a control-port server: the shared admin session reaches Kiln.Admin through the port's relay.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { AdminProvider } from "../../api/admin";
 import { ConfirmHost } from "../../admin/ui";
 import { Badge, Banner, Button, Card, Field, IconButton, KeyValue, Modal, Segmented, Skeleton, TextInput, Toggle, fmtAgo, toast } from "../../ui";
 import { useT } from "../../i18n";
+import { latest } from "../../ui/latest";
 import { SERVER_SECTIONS } from "../../shell/serverNav";
 import { copyText } from "./ServerFolder";
 import { sk, useServer } from "./serverApi";
@@ -108,9 +109,17 @@ function LogsCard({ id, status }: { id: string; status: HostStatus }) {
   const [lines, setLines] = useState<number>(200);
   const [log, setLog] = useState<HostLog | null>(null);
   const [busy, setBusy] = useState(false);
+  // a file or line count picked while a read is out: only the newest read's answer is shown (or said to have failed)
+  const asked = useRef(latest()).current;
   const read = async (f = file, n = lines) => {
+    const mine = asked.take();
     setFile(f); setLines(n); setBusy(true);
-    try { setLog(await controlCall<HostLog>(id, "host.logs", { file: f, lines: n })); } catch (e) { toast.error(controlFailure(e), t("servers.control.logs.failed")); } finally { setBusy(false); }
+    try {
+      const answer = await controlCall<HostLog>(id, "host.logs", { file: f, lines: n });
+      if (asked.is(mine)) setLog(answer);
+    } catch (e) {
+      if (asked.is(mine)) toast.error(controlFailure(e), t("servers.control.logs.failed"));
+    } finally { if (asked.is(mine)) setBusy(false); }
   };
   return (
     <Card title={t("servers.control.logs.title")} data-testid="control-logs"
