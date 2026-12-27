@@ -551,6 +551,84 @@ public sealed class GrappleAnchorTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void ALookAlongTheLineHoldsForAnEighthOfASecond()
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<TkCommandsMod>();
+        kiln.Step();
+        var asked = new List<WorldPosition>();
+        HashSet<WorldPosition> walls = [];
+        var sight = new AnchorSight((_, to) => { asked.Add(to); return !walls.Contains(to); });
+        GrappleAnchor At(WorldPosition p, double range = 30) => kiln.As(mod, () => GrappleAnchors.Add(p, _ => { }, new() { Range = range }));
+        WorldPosition feet = default, ahead = new(0, 1.5, 14), aside = new(2, 1.5, 14), behind = new(0, 1.5, -14);
+        GrappleAnchor best = At(ahead), next = At(aside), back = At(behind), far = At(new(0, 1.5, 20), 15);
+        GrappleAnchor[] all = [next, back, far, best];
+        GrappleAnchor? Get(long now, EntityId? who = null, ulong session = 7, WorldPosition? from = null, params GrappleAnchor[] of) =>
+            sight.Choose(of.Length > 0 ? of : all, who ?? Host, session, from ?? feet, Vector3.UnitZ, now);
+        int Asked() { var n = asked.Count; asked.Clear(); return n; }
+
+        // The best aimed one, and nobody asks about the one beside it, one out of range or one behind the player.
+        Assert.Same(best, Get(1000));
+        Assert.Equal([ahead], asked);
+        Asked();
+
+        // Two seconds of steps, 60 a second: eight looks a second, not 60.
+        for (var i = 1; i <= 120; i++) Assert.Same(best, Get(1000 + i * 1000 / 60));
+        Assert.InRange(Asked(), 12, 17);
+
+        // A wall in front of the best one: the next one. Both answers hold.
+        walls.Add(ahead);
+        Assert.Same(next, Get(5000));
+        Assert.Same(next, Get(5010));
+        Assert.Equal([ahead, aside], asked);
+        Asked();
+        walls.Clear();
+        Assert.Same(best, Get(5000 + AnchorSight.Holds));
+        Asked();
+
+        // Asked at once: a new point, one set again in the same place, another player, the same player's next session.
+        Get(6000);
+        Asked();
+        var again = At(ahead);
+        Assert.Same(again, Get(6001, of: again));
+        Get(6002, Guest);
+        Get(6003, session: 8);
+        Assert.Equal(3, Asked());
+        // Also after a teleport of the player or of the point.
+        Get(6004, from: new(0, 0, 2.5));
+        Assert.Equal(1, Asked());
+        Assert.True(kiln.As(mod, () => best.Move(new(0, 1.5, 11))));
+        Get(6005, from: new(0, 0, 2.5));
+        Assert.Equal(1, Asked());
+
+        // What nobody asks for any more goes.
+        sight.Forget(6006);
+        Assert.NotEqual(0, sight.Count);
+        sight.Forget(6005 + 2 * AnchorSight.Holds);
+        Assert.Equal(0, sight.Count);
+    }
+
+    [Fact]
+    public void PlayersWhoSeeANewPointTogetherDoNotGoOnAskingTogether()
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<TkCommandsMod>();
+        kiln.Step();
+        var asked = 0;
+        var sight = new AnchorSight((_, _) => { asked++; return true; });
+        GrappleAnchor[] all = [kiln.As(mod, () => GrappleAnchors.Add(new(0, 1.5, 14), _ => { }))];
+        var most = 0;
+        for (var step = 0; step < 60; step++)
+        {
+            asked = 0;
+            for (uint p = 1; p <= 10; p++) Assert.NotNull(sight.Choose(all, new(p), p, default, Vector3.UnitZ, 1000 + step * 1000 / 60));
+            if (step == 0) Assert.Equal(10, asked);  // nobody waits for a prompt
+            else most = Math.Max(most, asked);
+        }
+        Assert.InRange(most, 1, 4);
+    }
+
+    [Fact]
     public void EveryoneNearSeesWhoHangsOnALineUntilItEnds()
     {
         using var kiln = new KilnHarness();
