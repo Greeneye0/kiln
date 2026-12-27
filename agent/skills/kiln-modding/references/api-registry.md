@@ -4,7 +4,7 @@ Part of the mod API guides ([api.md](api.md) is the index). Here: what a registr
 the three ways to edit one (a data pack's `registry` section, `Mod.OnRegistry`, `Registries.Change`), when an edit takes effect,
 re-authoring a pass when settings change (`Registries.Reauthor`), the per-call edit cap, the read-only views over everything else,
 and what a joined player sees. **Experimental (`KILNX031`)**: the shape may change in any release until a registry is marked
-stable; at API 1.0.0 the stable ones are frozen (additive only). [api-index/INDEX.md](api-index/INDEX.md) leaves experimental API
+stable. [api-index/INDEX.md](api-index/INDEX.md) leaves experimental API
 out: registries, the Gate, UiKit and the widget set. For registries, read `docs/kiln/modding/registries/README.md` and the linked
 per-registry pages (every field, its type, range, when it applies and what a joined client sees), or `RegistrySchema` in code.
 The Gate and UI guides are in [docs-map.md](docs-map.md).
