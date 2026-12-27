@@ -8,7 +8,7 @@ For your own file reads, use [`Context.Files`](mod-files.md) (`Open`, `ReadAllBy
 
 A material is a surface for a model: its colour, how metal and rough it is, what glows. You write one from PNGs and numbers, in `blocks/*.json` or C#. There is no game material to start from, no GUID to type and no compiler to install. It draws with the game's own shaders.
 
-**Status:** the bytes pass every check below, and the game's own G-buffer shader reads them correctly on real GPUs, offscreen. It has not been seen in the game yet.
+**Status:** the bytes pass every check below, and the game's own G-buffer shader reads them correctly on real GPUs, offscreen. Seen in the game with 0.2.0-dev.33.39, single player: a prop with a cooked model and a material from `blocks/materials.json` shows its own PNG. The other kinds, the glow and joined players have not been seen in the game yet.
 
 ```jsonc
 { "format": 1,
