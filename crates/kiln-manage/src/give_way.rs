@@ -60,6 +60,39 @@ fn prepare_lock_dir(dir: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(crate) static NO_GAME_LOCKS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub(crate) fn try_game_lock(file: &File) -> std::result::Result<(), std::fs::TryLockError> {
+    #[cfg(test)]
+    if NO_GAME_LOCKS.get() {
+        return Err(std::fs::TryLockError::Error(std::io::ErrorKind::Unsupported.into()));
+    }
+    file.try_lock()
+}
+
+pub(crate) fn local_file(place: &Path, ext: &str) -> std::io::Result<File> {
+    file(&lock_dir(), place, ext)
+}
+
+/// Only a missing locking facility permits a local fallback. Contention
+/// and access errors on the game drive still stop the operation.
+pub(crate) fn locking_unsupported(error: &std::io::Error) -> bool {
+    if error.kind() == std::io::ErrorKind::Unsupported { return true; }
+    #[cfg(unix)]
+    if matches!(error.raw_os_error(), Some(libc::ENOSYS | libc::EOPNOTSUPP)) { return true; }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::{ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED};
+        if matches!(error.raw_os_error().map(|n| n as u32), Some(ERROR_INVALID_FUNCTION | ERROR_NOT_SUPPORTED)) {
+            return true;
+        }
+    }
+    false
+}
+
 fn file(dir: &Path, place: &Path, ext: &str) -> std::io::Result<File> {
     use sha2::Digest;
     // the same name for a folder that is made meanwhile (the data folder's first use, a package's folder)

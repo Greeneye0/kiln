@@ -945,9 +945,8 @@ fn one_install_at_a_time_per_game_folder() {
     assert_eq!(e.code, ErrorCode::Conflict, "{e:?}");
     assert!(install::read_receipt(&game).unwrap().is_none());
     drop(held);
-    // the file alone is no lock, also with a live pid in it (an older Kiln's): only the OS lock counts, and it ends with
-    // its process, so there is nothing stale to take over
-    put(&game, "kiln/.install.lock", format!("{} {}", std::process::id(), kiln_manage::util::now_unix()).as_bytes());
+    // A marker left by a dead OS-lock holder never blocks us, even after pid reuse.
+    put(&game, "kiln/.install.lock", format!("{} {} os", std::process::id(), kiln_manage::util::now_unix()).as_bytes());
     install::install(&dirs, &inst, &b1, &InstallOptions::default(), &mut NoProgress).unwrap();
     // let go after the install: the file stays (unlinking a held lock would let two hold it) and anybody may lock it
     let after = open();
