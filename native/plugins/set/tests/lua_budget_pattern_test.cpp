@@ -43,6 +43,7 @@ int main() {
         "assert(not ('('):rep(4096):match('%b()'))",
         "assert(not ('a'):rep(4096):gmatch(('a'):rep(1024)..'b')())",
         "local _, n = ('('):rep(4096):gsub('%b()', 'x'); assert(n == 0)",
+        "assert(not ('a'):rep(8192):find('^(a*)%1b'))",  // each step back compares the capture again: some 8 MB
     };
     for (const char* test : scans) {
         looks = 0;
