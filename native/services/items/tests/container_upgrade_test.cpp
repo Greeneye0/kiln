@@ -39,6 +39,7 @@ void* given_storage = nullptr;
 void* template_answer = nullptr;
 KilnApi fake_api{};
 uint32_t KILN_CALL side() { return KILN_SIDE_CLIENT; }
+uintptr_t KILN_CALL world(uint32_t kind) { return kind == KILN_WORLD_CLIENT ? reinterpret_cast<uintptr_t>(client_mem) : 0; }
 KilnResult KILN_CALL wrap_call(KilnOwner, KilnStr, const KilnHookOrder*, void*, void** original, KilnHandle* out) {
     ++wraps;
     if (wrap_fails) return KILN_ERR_UNAVAILABLE;
@@ -79,7 +80,7 @@ struct Press {
         r.rbx = 0xabcd0001;
     }
     // the game's own way through: refused, or paid and then a new container, or paid and taken back
-    void run(bool affordable = true) {
+    void run(bool affordable = true, bool close_before_paid = false) {
         Actions::ModifyEvent ask(&r, 0);
         on_request(ask);
         ask.flush_(&r);
@@ -88,6 +89,7 @@ struct Press {
         auto* payment = new (frame + F.tx) Payment{ctx, 3, 7};
         bag -= payment->bag;
         chest -= payment->chest;
+        if (close_before_paid) hosting = false;
         r.rdi = affordable ? 0x7701 : 0x7700;
         Paid::ModifyEvent paid(&r, 0);
         on_paid(paid);
@@ -437,6 +439,20 @@ void a_players_own_copy_of_the_world() {
     CHECK(!p.reached && commits == 0 && q.spawned && stock.empty());
     CHECK(rows().size() == 0);
 }
+void a_closing_server_world_is_not_client_prediction() {
+    for (const bool bigger : {true, false}) {
+        reset();
+        const auto up = offer(0x20, 2, 77), stock_up = offer(0x21, 1, 78);
+        CHECK(set(guid(1).b, &up, &stock_up) == KILN_OK);
+        Press closing(500, bigger ? 77 : 78, bigger ? 2 : 1);
+        closing.run(true, true);
+        CHECK(closing.reached && closing.back && !closing.spawned && rollbacks == 1 && commits == 0);
+        CHECK(bag == 10 && chest == 10 && stock.empty() && rows().empty());
+        Press stale(500, bigger ? 77 : 78, bigger ? 2 : 1);
+        stale.run();
+        CHECK(!stale.reached && bag == 10 && chest == 10 && rows().empty());
+    }
+}
 void the_window() {
     reset();
     const auto bigger = offer(0x20, 2, 77), up = offer(0x21, 1, 78);
@@ -521,6 +537,7 @@ int main() {
     using namespace kitems;
     fake_api.size = sizeof fake_api;
     fake_api.side = &side;
+    fake_api.world = &world;
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     gf_test_shim::bind();
     the_request_has_to_be_an_offer();
@@ -540,6 +557,7 @@ int main() {
     two_players_reaching_payment_at_once();
     a_request_that_cannot_be_read_costs_nothing();
     a_players_own_copy_of_the_world();
+    a_closing_server_world_is_not_client_prediction();
     the_window();
     the_world_closes();
     fakes.clear();
