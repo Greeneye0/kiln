@@ -168,7 +168,7 @@ echo "== near-test (host)"
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/near_test.cpp" "$here/../nearmem.cpp" -o "$out/near-test"
 "$out/near-test"
 echo "== near-win-test (Wine)"
-"$here/../../../build.sh" near-win-test pending-win-test >/dev/null
+"$here/../../../build.sh" near-win-test pending-win-test write-batch-win write-batch-fault-win >/dev/null
 export WINEPREFIX=$KILN_OUT/content-tests-pfx WINEDEBUG=-all WINEDLLOVERRIDES="mscoree=;mshtml=;winedbg.exe=d"
 # no window may reach the desktop: an unset WAYLAND_DISPLAY means the desktop's wayland-0
 unset DISPLAY; export WAYLAND_DISPLAY=kiln-no-display
@@ -178,3 +178,7 @@ wine "$KILN_OUT/cmake/bin/content-tests/near-win-test.exe"
 
 echo "== pending-win-test (Wine)"
 wine "$KILN_OUT/cmake/bin/content-tests/pending-win-test.exe"
+
+echo "== write-batch-win (Wine)"
+wine "$KILN_OUT/cmake/bin/content-tests/write-batch-win.exe" test
+wine "$KILN_OUT/cmake/bin/content-tests/write-batch-fault-win.exe"

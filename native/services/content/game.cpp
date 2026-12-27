@@ -5,11 +5,14 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
 
+#include "../../core/src/page_fault.h"
+#include "../../core/src/private_pages.h"
 #include "content.h"
 #include "game_functions/content.g.h"
 #include "guard_code.h"
@@ -148,7 +151,7 @@ static bool guarded_copy(uintptr_t dst, const void* src, size_t n) {
     __try {
         copy_in_moves(dst, src, n);
         return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } __except (kiln::pages::memory_fault(GetExceptionInformation())) {
         return false;
     }
 }
@@ -159,74 +162,238 @@ std::atomic<uint64_t> g_direct{0}, g_unprotected{0}, g_protect_calls{0}, g_refus
 WriteStats write_stats() { return WriteStats{g_direct.load(), g_unprotected.load(), g_protect_calls.load(), g_refused.load()}; }
 
 static bool writable(DWORD protect) {
+    if (protect & PAGE_GUARD) return false;
     const DWORD p = protect & 0xFF;
     return p == PAGE_READWRITE || p == PAGE_WRITECOPY || p == PAGE_EXECUTE_READWRITE || p == PAGE_EXECUTE_WRITECOPY;
 }
 
+static bool plain_readonly(DWORD protect) {
+    return !(protect & PAGE_GUARD) && (protect & 0xFF) == PAGE_READONLY;
+}
+
 size_t write_batch(std::vector<Write>& w, uintptr_t* failed) {
     if (failed) *failed = 0;
+    if (w.empty()) return 0;
     std::sort(w.begin(), w.end(), [](const Write& a, const Write& b) { return a.addr < b.addr; });
-    constexpr uintptr_t kPage = 0x1000;
+    // Store, UI and label writes can share a page without sharing a caller lock. Serialize
+    // from classification through restoration so no writer relies on another's temporary RW.
+    static std::mutex writers;
+    std::lock_guard lock(writers);
+    constexpr uintptr_t kPage = 0x1000;  // kiln-game-value: not a game value: the OS page size
     size_t done = 0;
+
+    auto record_fail = [&](uintptr_t addr) {
+        if (failed && !*failed) *failed = addr;
+    };
+
+    auto page_span = [&](const Write& wr, uintptr_t* lo, uintptr_t* hi) -> bool {
+        if (!wr.addr || !wr.n || wr.n > sizeof(wr.bytes) || wr.addr > UINTPTR_MAX - wr.n) return false;
+        *lo = wr.addr & ~(kPage - 1);
+        const uintptr_t last = (wr.addr + wr.n - 1) & ~(kPage - 1);
+        if (last > UINTPTR_MAX - kPage) return false;
+        *hi = last + kPage;
+        return true;
+    };
+
+    // One checked, uniformly protected run per unlock. A failed VirtualProtect leaves the
+    // whole run unchanged. Don't retry individual writes from a failed cluster.
+    auto write_cluster = [&](size_t first, size_t end, uintptr_t lo, uintptr_t hi, DWORD expected) {
+        DWORD old = 0;
+        if (!VirtualProtect(reinterpret_cast<void*>(lo), hi - lo, PAGE_READWRITE, &old)) {
+            record_fail(w[first].addr);
+            return;
+        }
+        DWORD ignored = 0;
+        if (old != expected) {
+            // VirtualProtect reports only the first page. Never apply its unexpected flags to the rest.
+            record_fail(w[first].addr);
+        } else {
+            ++g_protect_calls;
+            bool fault = false;
+            for (size_t q = first; q < end; ++q) {
+                if (guarded_copy(w[q].addr, w[q].bytes, w[q].n)) ++done, ++g_unprotected;
+                else {
+                    record_fail(w[q].addr);
+                    fault = true;
+                }
+            }
+            if (!fault && VirtualProtect(reinterpret_cast<void*>(lo), hi - lo, old, &ignored)) return;
+        }
+        // A page may have disappeared mid-copy, or the fault filter may have rearmed a
+        // late guard. Restore surviving pages individually without clearing that guard.
+        for (uintptr_t at = lo; at < hi; at += kPage) {
+            auto* page = reinterpret_cast<void*>(at);
+            MEMORY_BASIC_INFORMATION now{};
+            if (!VirtualQuery(page, &now, sizeof now) || now.State != MEM_COMMIT ||
+                (now.Protect & ~PAGE_GUARD) != PAGE_READWRITE) continue;
+            if (now.Type != MEM_PRIVATE && !(at == lo && old != expected)) continue;
+            const DWORD previous = (at == lo ? old : expected) | (now.Protect & PAGE_GUARD);
+            if (!VirtualProtect(page, kPage, previous, &ignored)) record_fail(w[first].addr);
+        }
+    };
+
+    // Exact per-page VirtualQuery fallback for refused, unmapped, non-private, guard, no-access, or mixed-straddling writes.
+    auto slow_write_one = [&](size_t idx) {
+        const Write& wr = w[idx];
+        uintptr_t lo = 0, hi = 0;
+        if (!page_span(wr, &lo, &hi)) {
+            record_fail(wr.addr);
+            return;
+        }
+        const size_t count = (hi - lo) / kPage;  // 1 or 2
+        MEMORY_BASIC_INFORMATION mbi[2]{};
+        bool all_rw = true;
+        for (size_t p = 0; p < count; ++p) {
+            const uintptr_t pg = lo + p * kPage;
+            if (!VirtualQuery(reinterpret_cast<void*>(pg), &mbi[p], sizeof mbi[p]) || mbi[p].State != MEM_COMMIT) {
+                record_fail(wr.addr);
+                return;
+            }
+            if (!writable(mbi[p].Protect) && (mbi[p].Type != MEM_PRIVATE || !plain_readonly(mbi[p].Protect))) {
+                ++g_refused;
+                record_fail(wr.addr);
+                return;
+            }
+            if (!writable(mbi[p].Protect)) all_rw = false;
+        }
+        if (all_rw) {
+            if (guarded_copy(wr.addr, wr.bytes, wr.n)) ++done, ++g_direct;
+            else record_fail(wr.addr);
+            return;
+        }
+        // The original batch could unlock only the region containing the first byte.
+        // Check a second region before touching either page, never open it for a straddle.
+        if (count == 2 && (mbi[0].AllocationBase != mbi[1].AllocationBase || mbi[0].Protect != mbi[1].Protect)) {
+            if (!writable(mbi[1].Protect)) {
+                record_fail(wr.addr);
+                return;
+            }
+            hi = lo + kPage;
+        }
+        write_cluster(idx, idx + 1, lo, hi, mbi[0].Protect);
+    };
+
+    // Fallback clustered step using VirtualQuery when the live O(1) allocation or working-set check cannot answer
+    // (cold/trimmed page, non-private/unmapped/guard page, older OS, or Wine). Preserves 16-page gap-splitting
+    // clustering and write_stats() without touching any page beforehand.
+    auto vq_cluster_step = [&](size_t idx) -> size_t {
+        uintptr_t lo = 0, hi = 0;
+        if (!page_span(w[idx], &lo, &hi)) {
+            record_fail(w[idx].addr);
+            return idx + 1;
+        }
+        MEMORY_BASIC_INFORMATION mbi{};
+        if (!VirtualQuery(reinterpret_cast<void*>(lo), &mbi, sizeof mbi) || mbi.State != MEM_COMMIT) {
+            record_fail(w[idx].addr);
+            return idx + 1;
+        }
+        const uintptr_t reg_end = reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize;
+        if (hi > reg_end || (!writable(mbi.Protect) && (mbi.Type != MEM_PRIVATE || !plain_readonly(mbi.Protect)))) {
+            slow_write_one(idx);
+            return idx + 1;
+        }
+        if (writable(mbi.Protect)) {
+            size_t m = idx;
+            while (m < w.size()) {
+                uintptr_t w_lo = 0, w_hi = 0;
+                if (!page_span(w[m], &w_lo, &w_hi) || w_lo < lo || w_hi > reg_end) break;
+                if (guarded_copy(w[m].addr, w[m].bytes, w[m].n)) ++done, ++g_direct;
+                else record_fail(w[m].addr);
+                ++m;
+            }
+            return m;
+        }
+        uintptr_t c_lo = lo, c_hi = hi;
+        size_t m = idx + 1;
+        while (m < w.size()) {
+            uintptr_t w_lo = 0, w_hi = 0;
+            if (!page_span(w[m], &w_lo, &w_hi)) break;
+            if (w_lo > c_hi) break;
+            const uintptr_t next_hi = std::max(c_hi, w_hi);
+            if (next_hi - c_lo > 16 * kPage || next_hi > reg_end) break;
+            c_hi = next_hi;
+            ++m;
+        }
+        write_cluster(idx, m, c_lo, c_hi, mbi.Protect);
+        return m;
+    };
+
     size_t i = 0;
     while (i < w.size()) {
-        MEMORY_BASIC_INFORMATION mbi{};
-        if (!VirtualQuery(reinterpret_cast<void*>(w[i].addr), &mbi, sizeof mbi) || mbi.State != MEM_COMMIT) {
-            if (failed && !*failed) *failed = w[i].addr;
+        uintptr_t lo = 0, hi = 0;
+        if (!page_span(w[i], &lo, &hi)) {
+            record_fail(w[i].addr);
             ++i;
             continue;
         }
-        const uintptr_t rbase = reinterpret_cast<uintptr_t>(mbi.BaseAddress), rend = rbase + mbi.RegionSize;
-        // every write that lies inside this region (same protection throughout)
-        size_t j = i;
-        while (j < w.size() && w[j].addr >= rbase && w[j].addr + w[j].n <= rend) ++j;
-        if (j == i) {  // straddles the region's end: write it alone below with its own query
-            j = i + 1;
+        // Live O(1) VAD check (no page-table walk, no cached bounds): confirms [lo, hi) belongs to one MEM_PRIVATE
+        // allocation right now. Any failure (unmapped, non-private, straddling VADs, or older OS / Wine) falls back.
+        const uintptr_t priv_end = kiln::pages::private_allocation_end(lo, hi);
+        if (!priv_end) {
+            i = vq_cluster_step(i);
+            continue;
         }
-        if (writable(mbi.Protect)) {
-            for (size_t k = i; k < j; ++k) {
-                if (guarded_copy(w[k].addr, w[k].bytes, w[k].n)) ++done, ++g_direct;
-                else if (failed && !*failed) *failed = w[k].addr;
-            }
-        } else if ((mbi.Protect & 0xFF) == PAGE_READONLY && mbi.Type == MEM_PRIVATE) {
-            // Small clusters (writes on neighbouring pages, at most 16 pages): one VirtualProtect pair each, and only
-            // over pages that hold a write, so pages the game itself might be working on are never touched. Each
-            // cluster is re-checked right before (the region could change between clusters).
-            size_t k = i;
-            while (k < j) {
-                uintptr_t lo = w[k].addr & ~(kPage - 1);
-                uintptr_t hi = (w[k].addr + w[k].n + kPage - 1) & ~(kPage - 1);
-                size_t m = k + 1;
-                while (m < j && (w[m].addr & ~(kPage - 1)) <= hi && ((w[m].addr + w[m].n + kPage - 1) & ~(kPage - 1)) - lo <= 16 * kPage) {
-                    hi = std::max(hi, (w[m].addr + w[m].n + kPage - 1) & ~(kPage - 1));
-                    ++m;
-                }
-                hi = std::min(hi, rend);
-                MEMORY_BASIC_INFORMATION cq{};
-                const bool still = VirtualQuery(reinterpret_cast<void*>(lo), &cq, sizeof cq) && cq.State == MEM_COMMIT &&
-                                   (cq.Protect & 0xFF) == PAGE_READONLY && cq.Type == MEM_PRIVATE &&
-                                   reinterpret_cast<uintptr_t>(cq.BaseAddress) + cq.RegionSize >= hi;
-                DWORD old = 0;
-                if (still && VirtualProtect(reinterpret_cast<void*>(lo), hi - lo, PAGE_READWRITE, &old)) {
-                    ++g_protect_calls;
-                    for (size_t q = k; q < m; ++q) {
-                        if (guarded_copy(w[q].addr, w[q].bytes, w[q].n)) ++done, ++g_unprotected;
-                        else if (failed && !*failed) *failed = w[q].addr;
-                    }
-                    DWORD dummy = 0;
-                    VirtualProtect(reinterpret_cast<void*>(lo), hi - lo, old, &dummy);
-                } else if (failed && !*failed) {
-                    *failed = w[k].addr;
-                }
-                k = m;
-            }
-        } else {
-            for (size_t k = i; k < j; ++k) {
-                ++g_refused;
-                if (failed && !*failed) *failed = w[k].addr;
-            }
+
+        const size_t count = (hi - lo) / kPage;  // 1 or 2
+        DWORD prot[2]{};
+        bool shared[2]{};
+        // Live working-set check without touching any page (never consumes PAGE_GUARD). Cold/trimmed, guard, or
+        // inaccessible pages fall back to VirtualQuery.
+        if (!kiln::pages::resident_pages_prot(lo, count, prot, shared) || shared[0] || shared[1]) {
+            i = vq_cluster_step(i);
+            continue;
         }
-        i = j;
+
+        // Fast path 1: all pages of w[i] are live resident unshared private writable memory.
+        if (writable(prot[0]) && (count == 1 || writable(prot[1]))) {
+            size_t m = i;
+            while (m < w.size()) {
+                uintptr_t w_lo = 0, w_hi = 0;
+                if (!page_span(w[m], &w_lo, &w_hi) || w_lo < lo || w_hi > hi) break;
+                if (guarded_copy(w[m].addr, w[m].bytes, w[m].n)) ++done, ++g_direct;
+                else record_fail(w[m].addr);
+                ++m;
+            }
+            i = m;
+            continue;
+        }
+
+        // Fast path 2: all pages of w[i] are live resident private PAGE_READONLY (matching protection).
+        // Group neighbouring writes into small clusters (at most 16 pages, only pages that hold a write) and unlock
+        // each cluster with one VirtualProtect pair, restoring protection unconditionally.
+        if (plain_readonly(prot[0]) && (count == 1 || prot[1] == prot[0])) {
+            uintptr_t c_lo = lo, c_hi = hi;
+            size_t m = i + 1;
+            while (m < w.size()) {
+                uintptr_t w_lo = 0, w_hi = 0;
+                if (!page_span(w[m], &w_lo, &w_hi)) break;
+                if (w_lo > c_hi) break;  // never touch an empty page between writes
+                const uintptr_t next_hi = std::max(c_hi, w_hi);
+                if (next_hi - c_lo > 16 * kPage || next_hi > priv_end) break;
+                c_hi = next_hi;
+                ++m;
+            }
+            const size_t num_pages = (c_hi - c_lo) / kPage;
+            if (num_pages > count) {
+                std::array<DWORD, 16> c_prot{};
+                std::array<bool, 16> c_shared{};
+                // Starts are sorted, ends are not. On a split, rebuild the prefix from the
+                // first write against the actual region end, including every straddle.
+                if (!kiln::pages::resident_pages_prot(c_lo, num_pages, c_prot.data(), c_shared.data()) ||
+                    std::any_of(c_shared.begin(), c_shared.begin() + num_pages, [](bool v) { return v; }) ||
+                    !std::all_of(c_prot.begin(), c_prot.begin() + num_pages, [&](DWORD p) { return p == prot[0]; })) {
+                    i = vq_cluster_step(i);
+                    continue;
+                }
+            }
+            write_cluster(i, m, c_lo, c_hi, prot[0]);
+            i = m;
+            continue;
+        }
+
+        // Mixed straddling write (e.g. RW + RO) or refused private protection (e.g. PAGE_EXECUTE_READ).
+        slow_write_one(i);
+        ++i;
     }
     return done;
 }
