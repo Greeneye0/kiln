@@ -1,0 +1,68 @@
+schema  = 1
+id      = "gameplay.prompt-reach"
+about   = "OfferOptions.Reach works from a creature's skin and from a live joint, takes presses up to 0.75 m past Reach and refuses farther ones, while an ordinary prompt beside it keeps normal reach"
+level   = "server"
+gate    = false
+touches = [
+  "managed/services/Kiln.Gameplay/OfferReach.cs",
+  "managed/services/Kiln.Gameplay/OfferReachSync.cs",
+  "managed/services/Kiln.Gameplay/Offers.cs",
+  "native/services/gameplay/offer_reach.cpp",
+  "native/services/gameplay/offer_reach_core.h",
+  "labs/gameplay.prompt-reach/**",
+]
+limit_s = 180
+
+[server]
+new  = true
+mods = ["lab-agent", "prompt-reach-lab"]
+rows = [
+  "kiln.labbot",
+  "labbot.join",
+  "spawn.create",
+  "gameplay.offer_reach",
+  "gameplay.intercept",
+  "gameplay.emit",
+]
+
+[[player]]
+name  = "Ona"
+kind  = "bot"
+group = "admin"
+ready = "intro_over"
+
+[[step]]
+who      = "Ona"
+do       = "command"
+line     = "pr run"
+mod      = "prompt-reach-lab"
+within_s = 90
+as       = "run"
+
+[[fact]]
+id     = "Reach from the skin picks inside, accepts within +0.75 m and refuses past +0.75 m"
+expect = 'reach_probes("skin")'
+
+[[fact]]
+id     = "Reach from a joint picks inside, accepts within +0.75 m and refuses past +0.75 m"
+expect = 'reach_probes("joint")'
+
+[[fact]]
+id     = "an ordinary prompt beside it keeps normal reach"
+expect = "ordinary_unchanged()"
+
+[[fact]]
+id     = "refused presses past the 0.75 m allowance log the turn-down notice"
+expect = 'said("turned down a press") >= 2'
+
+[[fact]]
+id     = "the probe could do all it was asked for"
+expect = 'len(lines("prompt-reach-lab", "FAILED")) == 0'
+
+[[control]]
+id     = "the creature exposed both skin bounds and a live animated joint, and Offers.Get read options back"
+expect = "setup_valid()"
+
+[[control]]
+id     = "the bot stood at the intended distances for every probe"
+expect = "distances_valid()"

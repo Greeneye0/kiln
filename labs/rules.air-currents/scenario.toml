@@ -1,0 +1,88 @@
+# Air currents for gliders (mod API 0.2.80 / 33.37, notes/air-currents.md):
+#   - Two bots on kiln:rules v4: Ada sends ClientHooks(0, FeatureAirCurrents=0x80) as a 33.37 client;
+#     Bea sends ClientHooks(0, 0) as a 33.36 client
+#   - Baseline: Clock > 0, Notice > 0, For(Ada).Support == Ready, For(Bea).Support == Unavailable, invalid columns throw
+#   - Create: server installs resolve_actor_collider wrap, sends AirMessage (msg 6) ONLY to Ada (never Bea);
+#     For(Ada).Support is Pending until Ada sends AirReport(session, active=true, samples=[]) -> Ready;
+#     AnnouncedTo(Ada) carries the current while AnnouncedTo(Bea) is empty
+#   - Update: sends updated AirMessage with the same Id and new speed/radius/ceiling
+#   - Dispose: marks Active=false & Withdrawn=true, sends withdrawal AirMessage (has_col=false), drops Own/All,
+#     post-dispose Update returns false; Bea-targeted current sends nothing to Ada or Bea
+
+schema  = 1
+id      = "rules.air-currents"
+about   = "AirCurrents schedules, updates, withdraws, confirms, and isolates columns across 33.37 and 33.36 clients"
+level   = "server"
+gate    = false
+touches = [
+  "managed/services/Kiln.Rules/AirCurrents.cs",
+  "managed/services/Kiln.Rules/AirMovement.cs",
+  "managed/services/Kiln.Rules/AirRuntime.cs",
+  "managed/services/Kiln.Rules/AirTimeline.cs",
+  "managed/services/Kiln.Rules/AirWire.cs",
+  "managed/services/Kiln.Rules/RulesNet.cs",
+  "native/services/rules/rules.cpp",
+]
+limit_s = 120
+
+[server]
+new  = true
+mods = ["lab-agent", "air-currents-lab"]
+rows = [
+  "kiln.labbot",
+  "labbot.join",
+  "kiln.rules",
+  "rules.air_currents",
+  "players.input.replicated",
+  "systems.wraps",
+]
+
+[[player]]
+name = "Ada"
+kind = "bot"
+
+[[player]]
+name = "Bea"
+kind = "bot"
+
+[[step]]
+do   = "air_and_check"
+ada  = "Ada"
+bea  = "Bea"
+as   = "air"
+
+[[fact]]
+id     = "baseline clock, notice, capability isolation (33.37 vs 33.36), and invalid-column guards hold"
+expect = 'first(lines("air-currents-lab", "BASELINE")).clock > 0 and first(lines("air-currents-lab", "BASELINE")).notice > 0.5 and first(lines("air-currents-lab", "BASELINE")).ada_support == "Ready" and first(lines("air-currents-lab", "BASELINE")).bea_support == "Unavailable" and first(lines("air-currents-lab", "BASELINE")).all_count == 0 and first(lines("air-currents-lab", "BASELINE")).bad_ceiling_threw and first(lines("air-currents-lab", "BASELINE")).bad_radius_threw and first(lines("air-currents-lab", "BASELINE")).bad_duration_threw'
+
+[[fact]]
+id     = "Create schedules the column and delivers AirMessage only to 33.37 Ada"
+expect = 'first(lines("air-currents-lab", "CREATE")).id > 0 and first(lines("air-currents-lab", "CREATE")).all_count == 1 and first(lines("air-currents-lab", "CREATE")).own_count == 1 and first(lines("air-currents-lab", "CREATE")).active and first(lines("air-currents-lab", "CREATE")).start_after_clock and air.create_msg.has_col and air.create_msg.id == first(lines("air-currents-lab", "CREATE")).id and air.create_msg.speed == 15.0 and air.create_msg.radius == 8.0 and air.create_msg.owner == "air-currents-lab" and air.bea_count == 0'
+
+[[fact]]
+id     = "before confirmation Ada is Pending with AnnouncedTo populated while 33.36 Bea stays Unavailable and empty"
+expect = 'first(lines("air-currents-lab", "BEFORE_CONFIRM")).ada_support == "Pending" and first(lines("air-currents-lab", "BEFORE_CONFIRM")).bea_support == "Unavailable" and first(lines("air-currents-lab", "BEFORE_CONFIRM")).ada_announced == 1 and first(lines("air-currents-lab", "BEFORE_CONFIRM")).bea_announced == 0'
+
+[[fact]]
+id     = "Ada's AirReport confirmation moves Support from Pending to Ready with zero disagreements"
+expect = 'first(lines("air-currents-lab", "AFTER_CONFIRM")).ada_support == "Ready" and first(lines("air-currents-lab", "AFTER_CONFIRM")).disagreements == 0'
+
+[[fact]]
+id     = "Update replaces the column on the same Id and delivers the updated AirMessage to Ada"
+expect = 'first(lines("air-currents-lab", "UPDATE")).ok and air.update_msg.has_col and air.update_msg.id == air.create_msg.id and air.update_msg.speed == 18.0 and air.update_msg.radius == 10.0 and air.bea_count == 0'
+
+[[fact]]
+id     = "Dispose withdraws the current, clears Own, sends a withdrawal frame, and isolates a Bea-only column"
+expect = 'not first(lines("air-currents-lab", "DISPOSE")).active and first(lines("air-currents-lab", "DISPOSE")).withdrawn and first(lines("air-currents-lab", "DISPOSE")).own_count == 0 and not first(lines("air-currents-lab", "DISPOSE")).update_after_dispose and air.withdraw_msg.id == air.create_msg.id and not air.withdraw_msg.has_col and air.total_ada_msgs == 3 and air.bea_count == 0'
+
+[[fact]]
+id     = "no error was logged"
+expect = 'len(errors()) == 0'
+
+[[control]]
+id     = "Ada's stand-in decoded all three AirMessage frames cleanly with non-zero session id"
+expect = 'air.total_ada_msgs == 3 and air.decode_errors == 0 and air.create_msg.session > 0 and air.update_msg.session == air.create_msg.session and air.withdraw_msg.session == air.create_msg.session'
+
+[[control]]
+id     = "Bea's 33.36 stand-in connected on kiln:rules v4 and received zero AirMessage frames"
+expect = 'air.bea_connected and air.bea_count == 0'

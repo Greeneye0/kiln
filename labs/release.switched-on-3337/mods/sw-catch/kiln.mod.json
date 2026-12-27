@@ -1,0 +1,10 @@
+{
+  "id": "sw-catch",
+  "name": "Switched-On Seat Catch",
+  "version": "0.1.0",
+  "apiVersion": "0.2.80",
+  "entryAssembly": "SwCatch.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "Switch-on mod for RideSeat.EaseIn in release.switched-on-3337."
+}

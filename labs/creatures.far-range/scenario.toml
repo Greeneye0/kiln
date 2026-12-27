@@ -1,0 +1,68 @@
+schema  = 1
+id      = "creatures.far-range"
+about   = "A creature template with farCulling enabled stays relevant in peer_entities at 150 and 195 m and drops at 205 m, its untouched twin stops near 100 m, and reverting farCulling restores the ~100 m cutoff"
+level   = "server"
+gate    = false
+touches = [
+  "native/services/content/template_flags.*",
+  "native/services/content/store.cpp",
+  "native/services/content/gamedata_packs.cpp",
+  "native/services/content/gamedata_clones.cpp",
+  "managed/services/Kiln.Content/**",
+  "labs/creatures.far-range/**",
+]
+limit_s = 180
+
+[server]
+new  = true
+mods = ["lab-agent", "far-range-lab"]
+rows = [
+  "kiln.labbot",
+  "labbot.join",
+  "spawn.create",
+  "kiln.gamedata",
+  "gamedata.template_flags",
+  "repl.observe",
+]
+
+[[player]]
+name  = "Ona"
+kind  = "bot"
+group = "admin"
+ready = "spawned"
+
+[[step]]
+who      = "Ona"
+do       = "command"
+line     = "fr run"
+mod      = "far-range-lab"
+within_s = 90
+as       = "run"
+
+[[fact]]
+id     = "farCulling reaches 150 and 195 m and stops at 205 m"
+expect = "far_range_works()"
+
+[[fact]]
+id     = "the untouched twin stops near 100 m"
+expect = "twin_stops_near_100()"
+
+[[fact]]
+id     = "reverting farCulling restores the ~100 m cutoff for newly spawned creatures"
+expect = "revert_restores_cutoff()"
+
+[[fact]]
+id     = "the probe could do all it was asked for"
+expect = 'len(lines("far-range-lab", "FAILED")) == 0'
+
+[[control]]
+id     = "both templates started with farCulling off and only the edited one changed"
+expect = "flags_toggled()"
+
+[[control]]
+id     = "both templates replicate to the bot at 60 m before and after the revert"
+expect = "close_replicates()"
+
+[[control]]
+id     = "every spawned creature existed at its measured distance"
+expect = "creatures_placed()"

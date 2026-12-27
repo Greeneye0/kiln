@@ -1,0 +1,10 @@
+{
+  "id": "sw-air-currents",
+  "name": "Switched-On Air Currents",
+  "version": "0.1.0",
+  "apiVersion": "0.2.80",
+  "entryAssembly": "SwAirCurrents.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "Switch-on mod for AirCurrents and simultaneous 120-tick step pacing check in release.switched-on-3337."
+}

@@ -172,6 +172,9 @@ class Server:
             self.say("kiln", "boot complete; handing control to the game")
         self.say("service:kiln-saves.dll", f"saves: world loaded: slot 0x0001 (world0.ksd), {self.world['id']}, revision {self.world['revision']}")
         self.say("kiln", "quests: world progress: 33 boss placements (13 with a kill record) from 12454 templates and 1601 chunks in 9.98 s (views)")
+        if pa := self.how.get("playeranim"):
+            (HERE / "kiln/data/playeranim").mkdir(parents=True, exist_ok=True)
+            (HERE / "kiln/data/playeranim/status.json").write_text(json.dumps({"hash": pa.get("hash", "0" * 16), "villager": {"hash": pa.get("villager", "0" * 16)}}))
         if self.how.get("port_taken"):
             self.say("service:kiln-net.dll", "net: lab transport: the port is taken", "E")
         elif self.port and {"lab-agent", "labbot-test"} & set(good):
@@ -251,6 +254,24 @@ class Server:
     def frame(self, data, addr):
         r = nt.R(data, 4)
         if data[3] == nt.T_HELLO:
+            r.u16(); r.string(); r.u32()
+            for _ in range(r.varu()):
+                r.string(); r.string(); r.u8()
+            for _ in range(r.varu()):
+                r.u16(); r.string(); r.string(); r.boolean()
+            props = dict((r.string(), r.string()) for _ in range(r.varu()))
+            if pa := self.how.get("playeranim"):
+                bad = []
+                if pa.get("hash") and props.get("kiln.playeranim") != pa["hash"]:
+                    bad.append("This server's player animations don't match your game's")
+                if pa.get("villager") and props.get("kiln.playeranim.villager") != pa["villager"]:
+                    bad.append("This server's villager animations don't match your game's")
+                if bad:
+                    w = nt.frame(nt.T_REJECT).string(" ".join(bad)).varu(len(bad))
+                    for line in bad:
+                        w.string(line)
+                    self.sock.sendto(bytes(w.varu(0).b), addr)
+                    return
             channels = [(CID, "labbot:control"), *([(fake_keeper.CID, fake_keeper.CHANNEL)] if self.keeper else [])]
             w = nt.frame(nt.T_WELCOME).u16(1).string("0.2.0-fake").u32(1).string("refuse").u32(8000).varu(0).varu(len(channels))
             for cid, name in channels:

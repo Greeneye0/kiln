@@ -1,0 +1,69 @@
+# Server-side game music hold relay (mod API 0.2.80 / 33.37, notes/game-music.md):
+#   - Audio.HoldGameMusicFor sends kiln:audio v1 message 7 with exact token, volume, fadeOut, fadeIn, timeout, owner, reason
+#     ONLY to the targeted player's Kiln client stand-in (not to another connected Kiln client)
+#   - Disposing the hold sends message 7 with the same token and timeout == -1 (release), and a second Dispose is idempotent
+#   - Invalid arguments throw without sending; client-only Audio.HoldGameMusic / GameMusic / PlayGroup / Preload cleanly
+#     throw KilnUnavailableException("audio.mixer") on a dedicated server
+#   - Player departure cleanly ends the remote hold without errors on later disposal
+
+schema  = 1
+id      = "audio.music-hold"
+about   = "Audio.HoldGameMusicFor relays targeted hold and release messages on kiln:audio, rejects bad inputs, and cleans up on leave"
+level   = "server"
+gate    = false
+touches = [
+  "managed/services/Kiln.Audio/GameMusic.cs",
+  "managed/services/Kiln.Audio/MusicRelay.cs",
+  "managed/services/Kiln.Audio/AudioRelay.cs",
+]
+limit_s = 120
+
+[server]
+new  = true
+mods = ["lab-agent", "music-hold-lab"]
+rows = [
+  "kiln.labbot",
+  "labbot.join",
+]
+
+[[player]]
+name = "Ada"
+kind = "bot"
+
+[[player]]
+name = "Bea"
+kind = "bot"
+
+[[step]]
+do     = "hold_and_check"
+ada    = "Ada"
+bea    = "Bea"
+as     = "wire"
+
+[[fact]]
+id     = "HoldGameMusicFor sends exact hold parameters on kiln:audio message 7 only to Ada"
+expect = 'wire.hold_count == 1 and wire.bea_count == 0 and wire.hold.token != 0 and wire.hold.volume > 0.24 and wire.hold.volume < 0.26 and wire.hold.down_ns == 500000000 and wire.hold.up_ns == 750000000 and wire.hold.timeout_ns == 10000000000 and wire.hold.owner == "music-hold-lab" and wire.hold.reason == "lab-boss"'
+
+[[fact]]
+id     = "disposing the hold sends a matching release with timeout -1 and double-dispose sends nothing extra"
+expect = 'wire.after_release_count == 2 and wire.release.token == wire.hold.token and wire.release.timeout_ns == -1 and wire.release.owner == "music-hold-lab" and wire.bea_count == 0'
+
+[[fact]]
+id     = "invalid arguments throw without sending and client-only audio APIs fail cleanly with audio.mixer"
+expect = 'first(lines("music-hold-lab", "GUARDS")).none_player_threw and first(lines("music-hold-lab", "GUARDS")).nan_vol_threw and first(lines("music-hold-lab", "GUARDS")).zero_timeout_threw and first(lines("music-hold-lab", "GUARDS")).local_hold_unavail and first(lines("music-hold-lab", "GUARDS")).local_read_unavail and first(lines("music-hold-lab", "GUARDS")).local_group_unavail and first(lines("music-hold-lab", "GUARDS")).local_preload_unavail'
+
+[[fact]]
+id     = "holding across player leave cleans up without errors on later disposal"
+expect = 'wire.leave_hold_seen and wire.leave_hold.token != wire.hold.token and wire.leave_hold.reason == "leave-test" and first(lines("music-hold-lab", "AFTER_LEAVE")).disposed_ok and wire.bea_count == 0'
+
+[[fact]]
+id     = "no error was logged"
+expect = 'len(errors()) == 0'
+
+[[control]]
+id     = "Ada's stand-in decoded three distinct kiln:audio message 7 frames in order"
+expect = 'wire.total_ada_msgs == 3 and wire.decode_errors == 0'
+
+[[control]]
+id     = "Bea's stand-in stayed connected on kiln:audio and received no frames meant for Ada"
+expect = 'wire.bea_connected and wire.bea_count == 0'

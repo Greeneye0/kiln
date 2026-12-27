@@ -1,0 +1,128 @@
+# Right mouse button / controller aim trigger on the server (mod API 0.2.80 / 33.37, notes/right-mouse-button.md):
+#   - PlayerStates.InputFields advertises PlayerInputFields.SecondaryButton
+#   - Real game Block press (lab-agent arm Shield_T1_DPS + block on=true/false) produces SecondaryButton Pressed/Held/Released
+#     in PlayerStates.InputOf(session)
+#   - Mode dispatch: in KeyboardMouse mode, RangedCombatArm alone stays up; in controller mode, RangedCombatArm raises
+#     SecondaryButton (Pressed/Held/Released) while Block alone stays up.
+
+schema  = 1
+id      = "players.secondary-button"
+about   = "PlayerInputButtons.SecondaryButton follows Block on keyboard and mouse and RangedCombatArm on a controller"
+level   = "server"
+gate    = false
+touches = [
+  "managed/services/Kiln.Players/PlayerInput.cs",
+  "native/services/players/player_input.cpp",
+  "native/services/players/player_input_history.h",
+]
+limit_s = 120
+
+[server]
+new  = true
+mods = ["lab-agent", "secondary-btn-lab"]
+rows = [
+  "kiln.labbot",
+  "labbot.join",
+  "items.equip",
+  "players.input",
+  "players.input.secondary_button",
+]
+
+[[player]]
+name = "Ada"
+kind = "bot"
+
+# Arm a shield so lab-agent's real Block press enters Blocking.
+[[step]]
+who  = "Ada"
+do   = "arm"
+item = "Shield_T1_DPS"
+
+# Start labbot's synthetic input producer (neutral stick, no buttons) so PlayerStates.InputOf stays Fresh.
+[[step]]
+who = "Ada"
+do  = "drive"
+x   = 0
+y   = 0
+
+[[step]]
+do    = "settle"
+steps = 6
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "secbtn start"
+mod      = "secondary-btn-lab"
+within_s = 20
+as       = "start"
+
+[[step]]
+who = "Ada"
+do  = "block"
+on  = true
+
+[[step]]
+do    = "settle"
+steps = 6
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "secbtn check-down"
+mod      = "secondary-btn-lab"
+within_s = 20
+as       = "down"
+
+[[step]]
+who = "Ada"
+do  = "block"
+on  = false
+
+[[step]]
+do    = "settle"
+steps = 6
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "secbtn check-up"
+mod      = "secondary-btn-lab"
+within_s = 20
+as       = "up"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "secbtn modes"
+mod      = "secondary-btn-lab"
+within_s = 30
+as       = "modes"
+
+[[fact]]
+id     = "InputFields advertises SecondaryButton and baseline reads Fresh and up"
+expect = 'first(lines("secondary-btn-lab", "START")).has_field_cap and first(lines("secondary-btn-lab", "START")).session_ok and first(lines("secondary-btn-lab", "START")).status == "Fresh" and first(lines("secondary-btn-lab", "START")).source == "Synthetic" and first(lines("secondary-btn-lab", "START")).sample_has_field and not first(lines("secondary-btn-lab", "START")).held'
+
+[[fact]]
+id     = "pressing Block on keyboard and mouse raises Pressed and Held for SecondaryButton"
+expect = 'first(lines("secondary-btn-lab", "BLOCK_DOWN")).saw_pressed and first(lines("secondary-btn-lab", "BLOCK_DOWN")).held and first(lines("secondary-btn-lab", "BLOCK_DOWN")).blocking'
+
+[[fact]]
+id     = "releasing Block emits Released and clears Held for SecondaryButton"
+expect = 'first(lines("secondary-btn-lab", "BLOCK_UP")).saw_released and not first(lines("secondary-btn-lab", "BLOCK_UP")).held and not first(lines("secondary-btn-lab", "BLOCK_UP")).blocking'
+
+[[fact]]
+id     = "input mode selects Block for keyboard and mouse and RangedCombatArm for a controller"
+expect = 'first(lines("secondary-btn-lab", "MODES")).layout_ok and not first(lines("secondary-btn-lab", "MODES")).kb_arm_held and not first(lines("secondary-btn-lab", "MODES")).pad_block_held and first(lines("secondary-btn-lab", "MODES")).pad_arm_pressed and first(lines("secondary-btn-lab", "MODES")).pad_arm_held and first(lines("secondary-btn-lab", "MODES")).pad_arm_released and not first(lines("secondary-btn-lab", "MODES")).pad_arm_after_up'
+
+[[fact]]
+id     = "no error was logged"
+expect = 'len(errors()) == 0'
+
+[[control]]
+id     = "the game itself entered and left Blocking during the real guard press"
+expect = 'first(lines("secondary-btn-lab", "BLOCK_DOWN")).blocking and not first(lines("secondary-btn-lab", "BLOCK_UP")).blocking'
+
+[[control]]
+id     = "fresh synthetic samples kept arriving throughout the mode-switch probe"
+expect = 'first(lines("secondary-btn-lab", "MODES")).fresh_samples >= 12'

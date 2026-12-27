@@ -1,0 +1,10 @@
+{
+  "id": "sw-far-range",
+  "name": "Switched-On Far Range",
+  "version": "0.1.0",
+  "apiVersion": "0.2.80",
+  "entryAssembly": "SwFarRange.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "Switch-on mod for gamedata.template_flags (farCulling) in release.switched-on-3337."
+}

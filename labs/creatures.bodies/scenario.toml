@@ -1,0 +1,118 @@
+# Bodies (mod API 0.2.80 / 33.37, notes/bodies.md):
+#   - Queries.EntitiesInSphereWith vs Queries.EntitiesInSphere (component filter, exclude, unknown component, distance order)
+#   - Queries.RayUsage (per-owner shared ray budget of the last finished step, resetting on quiet steps)
+#   - Creatures.FootingOf / CreatureRef.Footing (Standing on player & enemy, InAir on flying creature, Unknown on villager / None / destroyed)
+#   - CreatureRef.TopSpeed (get/set/clear/Reset, invalid negative & NaN rejection preserving prior value, SpeedFactor coexistence, non-creature rejection)
+#   - FlightVelocity.StayOnGround + FlightReading.Walk (descends from height to ground, follows terrain, Walk=None without StayOnGround)
+#   - FlightPhase.Suspended (280 m horizontal hold -> Suspended/NotReady/zero vel/InspectFlight stable/Drive accepted/events, return -> resumes, +400 m vertical control stays Airborne)
+
+schema  = 1
+id      = "creatures.bodies"
+about   = "Component-filtered sphere queries, per-step ray usage, body footing, creature top speed, walking flight, and suspended flight"
+level   = "server"
+gate    = false
+touches = [
+  "managed/services/Kiln.Queries/EntitiesWith.cs",
+  "managed/services/Kiln.Queries/RayUsage.cs",
+  "native/services/queries/**",
+  "managed/services/Kiln.Players/BodyFooting.cs",
+  "managed/services/Kiln.Creatures/CreatureRef.cs",
+  "native/services/creatures/top_speed.cpp",
+  "native/services/creatures/layers.cpp",
+  "managed/services/Kiln.CreatureControl/**",
+  "native/services/creature_control/flight.cpp",
+]
+limit_s = 180
+
+[server]
+new  = true
+mods = ["lab-agent", "bodies-lab"]
+rows = [
+  "kiln.labbot",
+  "labbot.join",
+  "spawn.create",
+  "queries.overlap_origins",
+  "queries.voxel_ray",
+  "queries.ground",
+  "kiln.creatures",
+  "creature_control.flight",
+  "creature_control.flight.landing",
+]
+
+[[player]]
+name = "Ada"
+kind = "bot"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "bodiesprobe"
+mod      = "bodies-lab"
+within_s = 150
+as       = "run"
+
+# ---- Queries.EntitiesInSphereWith ----
+
+[[fact]]
+id     = "EntitiesInSphereWith filters strictly to entities with the requested component"
+expect = 'first(lines("bodies-lab", "SPHERE_WITH")).all_ok and first(lines("bodies-lab", "SPHERE_WITH")).enemies_ok and first(lines("bodies-lab", "SPHERE_WITH")).all_count > first(lines("bodies-lab", "SPHERE_WITH")).enemies_count and first(lines("bodies-lab", "SPHERE_WITH")).enemies_has_enemy and not first(lines("bodies-lab", "SPHERE_WITH")).enemies_has_player and first(lines("bodies-lab", "SPHERE_WITH")).enemies_sorted'
+
+[[fact]]
+id     = "EntitiesInSphereWith honours exclude, separates PlayerInput, and returns empty for an unknown component"
+expect = 'first(lines("bodies-lab", "SPHERE_WITH")).exclude_omitted and first(lines("bodies-lab", "SPHERE_WITH")).players_has_player and not first(lines("bodies-lab", "SPHERE_WITH")).players_has_enemy and first(lines("bodies-lab", "SPHERE_WITH")).unknown_ok and first(lines("bodies-lab", "SPHERE_WITH")).unknown_count == 0'
+
+# ---- Queries.RayUsage ----
+
+[[fact]]
+id     = "Queries.RayUsage attributes this mod's voxel rays on the finished step and resets on a quiet step"
+expect = 'first(lines("bodies-lab", "RAY_USAGE")).after_ok and first(lines("bodies-lab", "RAY_USAGE")).step_advanced and first(lines("bodies-lab", "RAY_USAGE")).max_rays > 0 and first(lines("bodies-lab", "RAY_USAGE")).max_us > 0 and first(lines("bodies-lab", "RAY_USAGE")).own_found and first(lines("bodies-lab", "RAY_USAGE")).own_rays >= 1 and first(lines("bodies-lab", "RAY_USAGE")).own_total == first(lines("bodies-lab", "RAY_USAGE")).asked and first(lines("bodies-lab", "RAY_USAGE")).quiet_after_rays == 0'
+
+# ---- Creatures.FootingOf / CreatureRef.Footing ----
+
+[[fact]]
+id     = "Creatures.FootingOf reports Standing for grounded bodies, InAir for a flyer, and Unknown for non-actor prop, None, and destroyed"
+expect = 'first(lines("bodies-lab", "FOOTING")).player == "Standing" and first(lines("bodies-lab", "FOOTING")).enemy == "Standing" and first(lines("bodies-lab", "FOOTING")).enemy_ref == "Standing" and first(lines("bodies-lab", "FOOTING")).flyer == "InAir" and first(lines("bodies-lab", "FOOTING")).prop == "Unknown" and first(lines("bodies-lab", "FOOTING")).none == "Unknown" and first(lines("bodies-lab", "FOOTING")).destroyed == "Unknown"'
+
+# ---- CreatureRef.TopSpeed ----
+
+[[fact]]
+id     = "CreatureRef.TopSpeed sets, reads back, clears with null and Reset, and coexists with SpeedFactor"
+expect = 'first(lines("bodies-lab", "TOP_SPEED")).initial_null and first(lines("bodies-lab", "TOP_SPEED")).set_ok and first(lines("bodies-lab", "TOP_SPEED")).zero_ok and first(lines("bodies-lab", "TOP_SPEED")).null_cleared and first(lines("bodies-lab", "TOP_SPEED")).reset_cleared and first(lines("bodies-lab", "TOP_SPEED")).with_factor_ok'
+
+[[fact]]
+id     = "CreatureRef.TopSpeed rejects invalid numbers without overwriting and rejects a non-creature"
+expect = 'first(lines("bodies-lab", "TOP_SPEED")).neg_threw and first(lines("bodies-lab", "TOP_SPEED")).nan_threw and first(lines("bodies-lab", "TOP_SPEED")).kept_after_invalid and first(lines("bodies-lab", "TOP_SPEED")).non_creature_threw'
+
+# ---- FlightVelocity.StayOnGround + FlightReading.Walk ----
+
+[[fact]]
+id     = "StayOnGround descends a hovering flyer onto the ground and clears Walk when dropped"
+expect = 'first(lines("bodies-lab", "WALK_FLIGHT")).spawned and first(lines("bodies-lab", "WALK_FLIGHT")).saw_coming_down and first(lines("bodies-lab", "WALK_FLIGHT")).saw_on_ground and first(lines("bodies-lab", "WALK_FLIGHT")).moved_horiz > 1.0 and first(lines("bodies-lab", "WALK_FLIGHT")).walk_cleared'
+
+# ---- FlightPhase.Suspended ----
+
+[[fact]]
+id     = "a flying creature suspends when every player leaves its world square horizontally and stays healthy for older callers"
+expect = 'first(lines("bodies-lab", "SUSPENDED_FLIGHT")).p1_airborne and first(lines("bodies-lab", "SUSPENDED_FLIGHT")).p2_suspended and first(lines("bodies-lab", "SUSPENDED_FLIGHT")).p2_not_ready and first(lines("bodies-lab", "SUSPENDED_FLIGHT")).p2_zero_vel and first(lines("bodies-lab", "SUSPENDED_FLIGHT")).p2_actual_mps < 0.5 and first(lines("bodies-lab", "SUSPENDED_FLIGHT")).p2_inspect_airborne and first(lines("bodies-lab", "SUSPENDED_FLIGHT")).p2_drive_drops == 0 and first(lines("bodies-lab", "SUSPENDED_FLIGHT")).ev_to_suspended'
+
+[[fact]]
+id     = "the suspended flyer resumes when Ada returns and does not suspend 400 m straight up"
+expect = 'first(lines("bodies-lab", "SUSPENDED_FLIGHT")).p3_resumed and first(lines("bodies-lab", "SUSPENDED_FLIGHT")).p3_actual_mps > 5.0 and first(lines("bodies-lab", "SUSPENDED_FLIGHT")).ev_to_airborne and first(lines("bodies-lab", "SUSPENDED_FLIGHT")).p4_high_ok and not first(lines("bodies-lab", "SUSPENDED_FLIGHT")).p4_saw_suspended'
+
+[[fact]]
+id     = "no error was logged"
+expect = 'len(errors()) == 0'
+
+# ---- controls ----
+
+[[control]]
+id     = "Ada moved out of the Cinder Vault onto loaded overworld terrain"
+expect = 'first(lines("bodies-lab", "OPEN_GROUND")).moved and first(lines("bodies-lab", "OPEN_GROUND")).ground_ok'
+
+[[control]]
+id     = "at least one voxel ray hit real overworld ground during the ray-usage probe"
+expect = 'first(lines("bodies-lab", "RAY_USAGE")).ground_hits >= 1'
+
+[[control]]
+id     = "the +150 m flyer actually moved before Ada left and Ada actually moved past the 600 m square boundary"
+expect = 'first(lines("bodies-lab", "SUSPENDED_FLIGHT")).p1_actual_mps > 5.0 and first(lines("bodies-lab", "SUSPENDED_FLIGHT")).far_hdist > 600.0'

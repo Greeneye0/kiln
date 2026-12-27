@@ -1,0 +1,10 @@
+{
+  "id": "air-currents-lab",
+  "name": "Air Currents Lab",
+  "version": "0.1.0",
+  "apiVersion": "0.2.80",
+  "entryAssembly": "AirCurrentsLab.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "Lab-only probe for rules.air-currents: AirCurrents scheduling, wire confirmation, updates, withdrawal, and 33.36 isolation."
+}

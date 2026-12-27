@@ -182,6 +182,21 @@ expect = 'said("admin hello") == 1'
         _, said = self.lab(re.sub(r'(kind\s*= "bot")', r'\1\ngroup = "least"', text))
         self.assertRegex(said, r"BROKEN .*A may not run /admin hello: its group is 'least'")
 
+    def test_control_peer_matches_player_and_villager_graph_hashes(self):
+        """A server with merged player/villager graphs accepts the lab peer when HELLO carries status.json's hashes."""
+        text = HITS.split("[[step]]")[0].replace("lab-agent", "labbot-test") + '''
+[[step]]
+who = "A"
+do = "command"
+line = "lab hello"
+until = { line = "SAID", within_s = 5 }
+[[fact]]
+id = "it ran"
+expect = 'said("lab hello") == 1'
+'''
+        r, said = self.lab(text, playeranim={"hash": "a1b2c3d4e5f60718", "villager": "1807f6e5d4c3b2a1"})
+        self.assertEqual(r["verdict"], "PASS", said)
+
 
 if __name__ == "__main__":
     unittest.main()
