@@ -8,14 +8,21 @@ internal static unsafe class EquipmentScenes
 {
     /// <summary><paramref name="slots"/> sample slots (up to 32); <paramref name="fits"/>: the backpack has items for them;
     /// <paramref name="open"/>: the slot the page opens at.</summary>
-    public static void Page(PlateRun r, int slots, bool fits = true, string? open = null)
+    public static void Page(PlateRun r, int slots, bool fits = true, string? open = null) => Page(r, Sample(slots, fits), open,
+        id => Names[(int)(id.Value % (uint)Names.Length)], "Forged in the old smithies below the Pillars of Creation. Its owner is said to have crossed the Shroud twice.",
+        "+12 Mana Regeneration\n+3 % Critical Chance");
+
+    /// <summary>The page with Kiln's slot for a glider that is only looked at (1.0), a glider in it or empty.</summary>
+    public static void Glider(PlateRun r, bool filled) => Page(r, GliderSheet(filled), CosmeticGliderSlot.FullId,
+        id => id.Value == WornGlider ? "Owl Glider" : id.Value == PackGlider ? "Glider" : "Copper Lantern", "A wing to be seen with. It flies like the glider you wear.", "");
+
+    private static void Page(PlateRun r, EquipmentSheet sheet, string? open, Func<ItemId, string> name, string description, string bonuses)
     {
-        var sheet = Sample(slots, fits);
         var view = new EquipmentView
         {
-            Name = id => Names[(int)(id.Value % (uint)Names.Length)],
-            Description = _ => "Forged in the old smithies below the Pillars of Creation. Its owner is said to have crossed the Shroud twice.",
-            Bonuses = _ => "+12 Mana Regeneration\n+3 % Critical Chance",
+            Name = name,
+            Description = _ => description,
+            Bonuses = _ => bonuses,
             MoveStatus = static _ => (true, ""),  // as with a server that answers
         };
         view.OpenAt(open);
@@ -54,6 +61,17 @@ internal static unsafe class EquipmentScenes
     private static readonly string[] Groups = ["Rings & Amulets", "Hearth & Home", "Relics of Embervale", "Flamebound"];
     private static readonly string[] Names =
         ["Ring of the Flameborn", "Eternal Acid Bite Ring", "Verzauberter Ring der uralten Wächterin", "Amulet of the Hollow Halls", "炎の護符"];
+
+    // the game's first glider is the picture of the empty slot (Kiln.Visuals, GliderSlots.cs)
+    private const uint WornGlider = 201, PackGlider = 301;
+    private static readonly uint EmptyGlider = ItemCatalog.ShippedDebugNames().First(static i => i.Debug == "Tool_Glider_T1").Id;
+
+    /// <summary>What a player has whose server runs a mod with a cosmetic glider and one with a lantern: Kiln's slot stands first.</summary>
+    internal static EquipmentSheet GliderSheet(bool filled) => new(1, 1,
+    [
+        new(CosmeticGliderSlot.FullId, CosmeticGliderSlot.Name, CosmeticGliderSlot.Group, new(EmptyGlider), filled ? new(WornGlider) : default, filled ? 1 : 0, 0),
+        new("lantern-mod:lantern", "Lantern", "Lantern Mod", new(102), new(202), 1, 0),
+    ], [new(new(PackGlider), 1, 0, 1)], ItemsStatus.Done);
 
     internal static EquipmentSheet Sample(int slots, bool fits)
     {

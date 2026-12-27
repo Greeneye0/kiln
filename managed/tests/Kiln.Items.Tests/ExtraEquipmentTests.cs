@@ -376,6 +376,23 @@ public sealed class ExtraEquipmentTests : IDisposable
         _kit.Run(PlayerStorageMirror.Pass);
     }
 
+    // The server sends Kiln's own slot in English; each player's game names it in its language. A mod's names stay as they are.
+    [Fact]
+    public void KilnsGliderSlotIsNamedOnThePlayersSideAndAModsSlotAsItsModSays()
+    {
+        var kiln = new ExtraEquipmentSlotView(CosmeticGliderSlot.FullId, CosmeticGliderSlot.Name, CosmeticGliderSlot.Group, _ring, _ring, 1, 0);
+        var other = new ExtraEquipmentSlotView("accessories:glider", CosmeticGliderSlot.Name, "Jewellery", _ring, default, 0, 0);
+        Assert.Equal((KilnText.T("equipment_manager.cosmetic_glider"), KilnText.T("equipment_manager.appearance")), (kiln.DisplayName, kiln.Group));
+        Assert.Equal((CosmeticGliderSlot.Name, "Jewellery"), (other.DisplayName, other.Group));
+
+        var w = new NetWriter();
+        EquipmentSheet.Encode(new EquipmentSheet(1, 1, [kiln, other], [], ItemsStatus.Done), w);
+        var r = new NetReader(w.WrittenSpan);
+        var got = EquipmentSheet.Decode(ref r);
+        Assert.Equal([(CosmeticGliderSlot.Name, CosmeticGliderSlot.Group), (CosmeticGliderSlot.Name, "Jewellery")], got.Slots.Select(s => (s.SentName, s.SentGroup)));
+        Assert.Equal(kiln.DisplayName, got.Slots[0].DisplayName);
+    }
+
     [Fact]
     public void PeerSeesOnlyFittingChoicesAndPicksCannotOutliveSenderSourceOrRevision()
     {
