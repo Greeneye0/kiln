@@ -25,7 +25,9 @@ public sealed record SurfacePass(Color Tint, WorldFaceDepth Depth, Vector4 UvTra
     public string DisplayName { get => _displayName; init => _displayName = NameOf(value); }
 
     /// <summary>Metres a part may lie behind the scene and still count as in front, 0..1000 (default 0.02: a surface on a
-    /// wall stays visible). Since 0.2.0-dev.33.3.</summary>
+    /// wall stays visible). On rough stone the relief can hide part of a surface placed at the crosshair's point. About
+    /// 0.15 clears that, and the surface then also paints over anything standing less than that far in front of it.
+    /// Since 0.2.0-dev.33.3.</summary>
     public float DepthBias { get; init; } = 0.02f;
 
     /// <summary>Plus this share of the part's distance, 0..1 (default 0.001: 1 mm per metre). Since 0.2.0-dev.33.3.</summary>
