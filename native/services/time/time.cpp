@@ -29,6 +29,7 @@
 #include <cstdio>
 #include <cstring>
 #include <mutex>
+#include <shared_mutex>
 #include <utility>
 #include <vector>
 
@@ -543,6 +544,8 @@ namespace gf = kiln::gate::functions;
 bool g_can_set = false, g_can_weather = false, g_can_probe = false, g_can_scale = false;
 thread_local bool t_kiln_set_tod = false;
 thread_local bool t_kiln_set_scale = false;
+// STOPPING still owns the objects. Keep them alive until the last any-thread get has copied its fields.
+std::shared_mutex g_clock_lifetime;
 std::atomic<uint8_t*> g_daytime{nullptr};
 std::atomic<uint8_t*> g_ws{nullptr};
 std::atomic<uint8_t*> g_gs{nullptr};
@@ -1226,6 +1229,7 @@ void weather_world_closed() {
 // ---- table ----
 KilnResult KILN_CALL get(KilnTimeState* out) {
     if (!out) return KILN_ERR_INVALID_ARGUMENT;
+    std::shared_lock lifetime(g_clock_lifetime);
     uint8_t* d = g_daytime.load();
     if (!d) return KILN_ERR_UNAVAILABLE;
     KilnTimeState s{};
@@ -1735,6 +1739,12 @@ void bind_server_world() {
 // The game closes the server world (a client leaving its hosted game): nothing of it may be used any more.
 bool g_closed = false;  // tick thread: the last server world was closed with a STOPPING
 
+void release_clock() {
+    std::unique_lock lock(g_clock_lifetime);
+    g_daytime.store(nullptr);
+    g_ws.store(nullptr);
+}
+
 void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     if (ev->kind == KILN_WORLD_CLIENT && (ev->event == KILN_WORLD_STARTED || ev->event == KILN_WORLD_STOPPING)) {
         // another client world's clock must not show (STOPPING needs world.lifecycle; a new STARTED clears it too)
@@ -1753,8 +1763,7 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
             g_synced.store(UINT32_MAX);
             g_pending_sync.store(-1);
             g_logged_state = g_logged_owner = g_ignored_logged = false;
-            g_daytime.store(nullptr);
-            g_ws.store(nullptr);
+            release_clock();
             g_gs.store(nullptr);
             g_server_daytime.store(nullptr);
             g_server_ws.store(nullptr);
@@ -1765,8 +1774,7 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     if (ev->event != KILN_WORLD_STOPPING) return;
     g_closed = true;
     weather_world_closed();
-    g_daytime.store(nullptr);
-    g_ws.store(nullptr);
+    release_clock();
     g_gs.store(nullptr);
     g_server_daytime.store(nullptr);
     g_server_ws.store(nullptr);
