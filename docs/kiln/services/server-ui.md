@@ -290,7 +290,7 @@ only picks the words. A mod has nothing to do for any of this.
 
 ## Not seen in a real game yet
 
-The words of a paused or unanswered window (0.2.0-dev.33.41) have been checked in tests only.
+The words of a paused or unanswered window (0.2.0-dev.33.40) have been checked in tests only.
 
 The window drawn in the Kiln menu, the masked field and Open in browser under Proton and Windows have been checked on test
 doubles and a lab server's scripted peer only.
