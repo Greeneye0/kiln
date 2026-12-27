@@ -429,7 +429,7 @@ struct State { uint32_t pad[4]{}; uint32_t features{0x5aa5}; } state, second;
 struct Scene { uint64_t pad[3]{}; State* view{&state}; } scene, other_scene{{},&second};
 int target{}, context{};
 uint32_t original{};
-bool interrupt{}, replaced{}, near_plane{}, after_projection{}, leaning{};
+bool interrupt{}, unwind{}, replaced{}, near_plane{}, after_projection{}, leaning{};
 bool nested{};
 enum class Parts { both, cut, terrain };
 Parts parts{};
@@ -520,6 +520,7 @@ void* execute(void* r, void* s, void* c, void* input, void* t) {
         after_projection = false;
         CHECK(state.features == (original & ~1u) && second.features == 0x5aa5);
         if (interrupt) return nullptr;
+        if (unwind) throw 77;
         if (replaced) state.features = 0x42;
     }
     CHECK(!std::memcmp(&lens,&before,sizeof lens));
@@ -569,9 +570,14 @@ void run() {
     int result{};
     seen = 0;
     original = state.features;
-    CHECK(primary(&result,&scene,&context,&in,&target) == (interrupt ? nullptr : &result));
+    try {
+        CHECK(primary(&result,&scene,&context,&in,&target) == (interrupt ? nullptr : &result));
+        CHECK(!unwind);
+    } catch (int value) {
+        CHECK(unwind && value == 77);
+    }
     CHECK(state.features == (replaced ? 0x42 : original) && second.features == 0x5aa5);
-    CHECK(seen == (interrupt ? 5u : 6u) && !std::memcmp(&in,&before,sizeof in));
+    CHECK(seen == (interrupt || unwind ? 5u : 6u) && !std::memcmp(&in,&before,sizeof in));
 }
 } // namespace draw
 
@@ -836,6 +842,9 @@ int main(int argc, char** argv) {
             draw::interrupt = true;
             frame(); pre(); // no result from the underlying draw
             draw::interrupt = false;
+            draw::unwind = true;
+            frame(); pre();
+            draw::unwind = false;
             frame(); pre();
             auto update = [&](const KilnCameraRequest& request) {
                 Done updated;

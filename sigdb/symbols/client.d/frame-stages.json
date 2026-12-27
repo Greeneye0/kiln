@@ -13,6 +13,18 @@
         {"pattern": "33 F6 48 89 31 48 8B 8B {stages/scene.view:d32} 48 89 7C 24 38"}
       ]
     },
+    "@stages/Visibility": {
+      "comment": "SceneRender after the projection. Test bit zero of this view, then the input flag, before choosing the early and late visibility paths.",
+      "find": [
+        {"pattern": "48 8B 8D ?? ?? ?? ?? 33 D2 48 83 C1 {stages/view.features:d8} E8 ?? ?? ?? ?? 84 C0 74 ?? 48 8B 85 ?? ?? ?? ?? 80 B8 ?? ?? ?? ?? 00 74 ?? C6 44 24 ?? 01"}
+      ]
+    },
+    "@stages/FeatureWord": {
+      "comment": "Independent full-word read in SceneRender for the upscaler selection.",
+      "find": [
+        {"pattern": "4C 8B A7 ?? ?? ?? ?? 8B 57 {stages/view.features:d8} 48 8B B4 CF ?? ?? ?? ?? 48 8D 8F ?? ?? ?? ?? 4C 8B AC C7 ?? ?? ?? ??"}
+      ]
+    },
     "@stages/Glow": {
       "find": [
         {"pattern": "48 8B 8F {stages/view.post:d32} 48 85 C9 74 0C E8 ?? ?? ?? ?? 4C 8D AF"}
@@ -42,6 +54,7 @@
   "constants": {
     "stages/client.scene": {"min_votes": 1},
     "stages/scene.view": {"min_votes": 1},
+    "stages/view.features": {"min_votes": 2},
     "stages/view.post": {"min_votes": 2},
     "stages/view.aa": {"min_votes": 2},
     "stages/view.colour": {"min_votes": 2},

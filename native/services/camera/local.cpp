@@ -261,9 +261,46 @@ struct Link {
     template<class T> T original() const { return reinterpret_cast<T>(next); }
 };
 Link primary, view, projection, mesher, brick;
-int64_t scene_offset{};
+int64_t scene_offset{}, view_state_offset{}, features_offset{};
 // kiln-game-value: sigdb qualified/render.primary_frame checks the primary input at +56.
 constexpr size_t view_offset = 56, view_bytes = offsetof(kphoto::View, kind) + 1;
+
+// The view lives for the synchronous draw. Compare the entire word on both
+// transitions so a concurrent or nested writer keeps its own result.
+bool replace_word(uint32_t* word, uint32_t expected, uint32_t desired) {
+#ifdef _WIN32
+    __try {
+        return uint32_t(InterlockedCompareExchange(reinterpret_cast<volatile LONG*>(word), LONG(desired), LONG(expected))) == expected;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+#else
+    return std::atomic_ref<uint32_t>(*word).compare_exchange_strong(expected, desired);
+#endif
+}
+
+struct Visibility {
+    uint32_t* word{};
+    uint32_t saved{};
+    bool changed{};
+
+    void locate(void* scene) {
+        uintptr_t state{};
+        if (features_offset && guarded_copy(&state, static_cast<uint8_t*>(scene) + view_state_offset, sizeof state) &&
+            state && !(state % alignof(uintptr_t)))
+            word = reinterpret_cast<uint32_t*>(state + features_offset);
+    }
+    void take() {
+        if (word && guarded_copy(&saved, word, sizeof saved) && (saved & 1u))
+            changed = replace_word(word, saved, saved & ~1u);
+    }
+    bool restore() {
+        if (!changed) return false;
+        changed = false;
+        return replace_word(word, saved & ~1u, saved);
+    }
+    void resume() { changed = replace_word(word, saved, saved & ~1u); }
+};
 
 struct Visit {
     void *result{}, *scene{}, *context{}, *input{}, *target{};
@@ -272,6 +309,7 @@ struct Visit {
     kphoto::Draw draw{};
     bool entered{}, projected{}, mesh_seen{}, brick_seen{};
     float pass_near{};
+    Visibility visibility{};
 
     bool live() const {
         return pin.plan == g_frames.level_gen() && pin.session == g_frames.epoch() &&
@@ -302,11 +340,36 @@ void* primary_view(void* result, void* scene, void* context, void* input, void* 
     if (v.draw.cut.enabled && std::hypot(v.draw.cut.rise_x, v.draw.cut.rise_z) > .5f)
         slope_warning.store(v.settings.lease, std::memory_order_relaxed);
     named = &v;
-    auto* answer = next(result, scene, context, input, target);
+    void* answer{};
+#ifdef _WIN32
+    __try {
+        answer = next(result, scene, context, input, target);
+    } __finally {
+        named = nullptr;
+    }
+#else
+    try { answer = next(result, scene, context, input, target); }
+    catch (...) { named = nullptr; throw; }
     named = nullptr;
+#endif
     if (answer == result && v.entered && (!v.draw.cut.enabled || v.projected) && v.live() && v.unchanged())
         g_frames.level_drawn(v.draw.selection);
     return answer;
+}
+
+void leave(Visit* v, Visit* parent, bool paused) {
+    inside = parent;
+    if (v) {
+        v->visibility.restore();
+        if (v->pass_near) {
+            float now{};
+            auto* number = v->eye() + offsetof(kphoto::View, near_plane);
+            if (guarded_copy(&now, number, sizeof now) && now == v->pass_near)
+                guarded_copy(number, &v->draw.view.near_plane, sizeof now);
+            v->pass_near = 0;
+        }
+    }
+    if (paused && parent->live() && parent->unchanged()) parent->visibility.resume();
 }
 
 void* inner(void* result, void* scene, void* context, void* input, void* target) {
@@ -317,16 +380,23 @@ void* inner(void* result, void* scene, void* context, void* input, void* target)
     const bool ours = !v->entered && result == v->result && scene == v->scene && context == v->context &&
                       input == v->input && target == v->target && v->live() && v->unchanged();
     inside = ours ? v : nullptr;
-    if (ours) v->entered = true;
-    auto* answer = next(result, scene, context, input, target);
-    inside = parent;
-    if (ours && v->pass_near) {
-        float now{};
-        auto* number = v->eye() + offsetof(kphoto::View, near_plane);
-        if (guarded_copy(&now, number, sizeof now) && now == v->pass_near)
-            guarded_copy(number, &v->draw.view.near_plane, sizeof now);
-        v->pass_near = 0;
+    if (ours) {
+        v->entered = true;
+        if (v->draw.cut.enabled) v->visibility.locate(scene);
     }
+    const bool paused = parent && parent->visibility.restore();
+    void* answer{};
+#ifdef _WIN32
+    __try {
+        answer = next(result, scene, context, input, target);
+    } __finally {
+        leave(ours ? v : nullptr, parent, paused);
+    }
+#else
+    try { answer = next(result, scene, context, input, target); }
+    catch (...) { leave(ours ? v : nullptr, parent, paused); throw; }
+    leave(ours ? v : nullptr, parent, paused);
+#endif
     return answer;
 }
 
@@ -361,6 +431,9 @@ void project(void* output, const void* description) {
         return;
     }
     v->pass_near = built.near_value;
+    // The bit-zero test follows projection. No change for a failed
+    // projection, a foreign lens, or an eye on or under the threshold.
+    v->visibility.take();
 }
 
 std::atomic<uint64_t> distant_warning{}, radius_warning{};
@@ -439,7 +512,14 @@ uint64_t available() {
     };
     if (!found(Primary::kName)) return 0;
     uint64_t bits{};
-    if (found(ProjectionCall::kName)) bits |= KILN_CAMERA_CAP_LOCAL_CUT;
+    if (found(ProjectionCall::kName)) {
+        bits |= KILN_CAMERA_CAP_LOCAL_CUT;
+        int64_t offset{};
+        if (g_api->constant(str("stages/scene.view"), &view_state_offset) == KILN_OK &&
+            view_state_offset > 0 && view_state_offset < (1 << 24) && !(view_state_offset % 8) &&
+            g_api->constant(str("stages/view.features"), &offset) == KILN_OK &&
+            offset > 0 && offset < 128 && !(offset % 4)) features_offset = offset;
+    }
     if (render::brickFocus::is_resolved() && render::sceneMesher::is_resolved()) bits |= KILN_CAMERA_CAP_LOCAL_DETAIL;
     return bits;
 }

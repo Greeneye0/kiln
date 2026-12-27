@@ -53,7 +53,7 @@ for key, symbol in stages['symbols'].items():
         if token.startswith('{'):
             name, kind = token[1:-1].split(':')
             fields[name] = len(fixture)
-            fixture += struct.pack('<I', 0 if kind == 'rel32' else 8)
+            fixture += struct.pack('<B' if kind == 'd8' else '<I', 0 if kind == 'rel32' else 8)
         else:
             fixture.append(0 if token == '??' else int(token, 16))
     fixture += bytes(16)
@@ -70,3 +70,14 @@ for pos in (site, starts['@stages/Predicate'] + 14, fields['stages/view.output']
     changed[pos] ^= 1
     assert not output(changed), pos
 print('frame stages: changed target, predicate, AA state, output and ambiguous caller rejected')
+
+def feature_word(data):
+    return Resolver(Image(data), copy.deepcopy(stages)).run()[1]['stages/view.features']['ok']
+
+assert feature_word(fixture)
+for pos in (fields['stages/view.features'], starts['@stages/Visibility'], starts['@stages/FeatureWord']):
+    changed = fixture.copy()
+    changed[pos] ^= 1
+    assert not feature_word(changed) and output(changed)
+assert not feature_word(fixture + fixture)
+print('camera cut: both feature word offsets must agree, independently of frame output')
