@@ -342,7 +342,7 @@ internal static class UpgradeStations
         catch (Exception e)
         {
             BlocksBridge.Log(LogLevel.Warn, $"blocks: upgrade: the pick of {player} failed: {e.Message}");
-            Tell(player, "The upgrade did not go through: use the station again.", false);
+            Tell(player, "Check your item before using the station again.", false);
             return null;
         }
     }
@@ -374,8 +374,18 @@ internal static class UpgradeStations
             Tell(player, "That item is no longer in your inventory.", false);
             return null;
         }
+        // Consume the offer before charging. A repeated pick can already be queued, and the next menu can fail.
+        lock (Gate) Sessions.Remove(player.Value);
         var r = await Run(player, item, ses.S);
-        if (r != null && CanChoose(player) && Near(player, ses.Station, ses.S.Range)) await OpenMenu(player, ses.Station, ses.S);
+        try
+        {
+            if (r != null && CanChoose(player) && Near(player, ses.Station, ses.S.Range)) await OpenMenu(player, ses.Station, ses.S);
+        }
+        catch (Exception e)
+        {
+            // Run already told the player the outcome, including any payment.
+            BlocksBridge.Log(LogLevel.Warn, $"blocks: upgrade: could not refresh the window for {player}: {e.Message}");
+        }
         return r;
     }
 
