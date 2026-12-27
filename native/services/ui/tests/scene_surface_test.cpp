@@ -323,7 +323,7 @@ static void wall_patch() {
     CHECK(ksurf::read_surface(&s, &d) == KILN_OK);
     auto frame = frame_in();
     ksurf::Patch patch;
-    CHECK(ksurf::project_patch(d, frame, 960, 540, &patch));
+    CHECK(ksurf::project_patch(d, frame, 960, 540, 0, 0, &patch));
     constexpr float n = 0.1f, f = 100.0f;
     float samples[ksurf::kSamples]{};
     auto read = [&] { return ksurf::fit_patch(patch, n, f, samples); };
@@ -338,6 +338,30 @@ static void wall_patch() {
     CHECK(r.state == KILN_RENDER_PROBE_HIT && std::abs(r.position[2] - 10) < 0.001 && std::abs(r.distance - 10) < 0.001);
     CHECK(std::abs(r.normal[0] + 0.242536) < 0.001 && std::abs(r.normal[2] + 0.970143) < 0.001);
     CHECK(r.protrusion < 0.001 && r.bias > 0.2);
+    // A tilted wall seen through two opposite phases of the depth copy. The centre ray still hits at 10 m.
+    for (float j : {-0.375f, 0.375f}) {
+        CHECK(ksurf::project_patch(d, frame, 960, 540, j, -j, &patch));
+        const auto& centre = patch.points[ksurf::kSamples / 2];
+        CHECK(centre.u == (j < 0 ? 479 : 480) && centre.v == (j < 0 ? 270 : 269));
+        for (size_t i = 0; i < ksurf::kSamples; ++i) {
+            const auto& p = patch.points[i];
+            const double x = (p.u + 0.5 - j - 480) / 270;
+            const double y = (270 - (p.v + 0.5 + j)) / 270;
+            samples[i] = depth(10 / (1 + 0.5 * x + 0.25 * y));
+        }
+        r = read();
+        CHECK(r.state == KILN_RENDER_PROBE_HIT && std::abs(r.distance - 10) < 0.001 && r.protrusion < 0.001);
+    }
+    // The rectangle fits, but the shifted corner lies just beyond the first or last depth texel.
+    for (int sign : {-1, 1}) {
+        auto edge = d;
+        edge.center[0] = sign * (479.875 / 27 - 1);
+        edge.center[1] = -sign * (269.875 / 27 - 1);
+        CHECK(ksurf::project_patch(edge, frame, 960, 540, sign * 0.5, sign * 0.5, &patch));
+        const auto& corner = patch.points[sign < 0 ? ksurf::kSamples - ksurf::kGrid : ksurf::kGrid - 1];
+        CHECK(corner.u == (sign < 0 ? 0 : 959) && corner.v == (sign < 0 ? 0 : 539));
+    }
+    CHECK(ksurf::project_patch(d, frame, 960, 540, 0, 0, &patch));
     for (float& v : samples) v = depth(10);
     samples[ksurf::kSamples - 1] = depth(9.83);
     r = read();
@@ -345,12 +369,12 @@ static void wall_patch() {
     samples[12] = kNan;
     CHECK(read().state == KILN_RENDER_PROBE_UNKNOWN);
     d.center[0] = 18;
-    CHECK(!ksurf::project_patch(d, frame, 960, 540, &patch));  // part of the rectangle is outside the view
+    CHECK(!ksurf::project_patch(d, frame, 960, 540, 0, 0, &patch));  // part of the rectangle is outside the view
     frame.cam.pos[0] = 8;
     frame.cam.rot[1] = frame.cam.rot[3] = std::sqrt(0.5f);
     d.center[2] = 0;
     d.right[0] = 0, d.right[2] = -1;
-    CHECK(ksurf::project_patch(d, frame, 960, 540, &patch));
+    CHECK(ksurf::project_patch(d, frame, 960, 540, 0, 0, &patch));
     for (float& v : samples) v = depth(10);
     r = read();
     CHECK(r.state == KILN_RENDER_PROBE_HIT && std::abs(r.position[0] - 18) < 0.001 && r.normal[0] < -0.999);

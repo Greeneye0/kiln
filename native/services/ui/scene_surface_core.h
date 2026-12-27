@@ -129,7 +129,7 @@ struct Patch {
     krender::Camera cam;
     double center[3];
 };
-inline bool project_patch(const Desc& d, const FrameIn& in, uint32_t w, uint32_t h, Patch* patch) {
+inline bool project_patch(const Desc& d, const FrameIn& in, uint32_t w, uint32_t h, double jx, double jy, Patch* patch) {
     if (!in.camera || !w || !h || !(in.width > 0 && in.height > 0)) return false;
     patch->cam = in.cam;
     krender::to_camera(in.cam, d.center, patch->center);
@@ -144,10 +144,12 @@ inline bool project_patch(const Desc& d, const FrameIn& in, uint32_t w, uint32_t
         if (!krender::project_camera(in.cam, view, in.width, in.height, px) ||
             !(px[0] >= 0 && px[0] < in.width && px[1] >= 0 && px[1] < in.height)) return false;
         auto& p = patch->points[i];
-        p.u = std::min(w - 1, static_cast<uint32_t>(double(px[0]) * w / in.width));
-        p.v = std::min(h - 1, static_cast<uint32_t>(double(px[1]) * h / in.height));
-        p.x = (2 * (p.u + 0.5) / w - 1) * t * in.width / in.height;
-        p.y = (1 - 2 * (p.v + 0.5) / h) * t;
+        // Like the drawing shaders, add this copy's jitter in render pixels. Undo it at the sampled texel centre
+        // so the plane fit uses the ray that produced the depth, even at a clamped screen edge.
+        p.u = static_cast<int32_t>(std::clamp(double(px[0]) * w / in.width + jx, 0.0, double(w - 1)));
+        p.v = static_cast<int32_t>(std::clamp(double(px[1]) * h / in.height + jy, 0.0, double(h - 1)));
+        p.x = (2 * (p.u + 0.5 - jx) / w - 1) * t * in.width / in.height;
+        p.y = (1 - 2 * (p.v + 0.5 - jy) / h) * t;
         p.z = view[2];
     }
     return true;

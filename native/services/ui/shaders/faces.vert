@@ -14,21 +14,19 @@ layout(push_constant) uniform P {
     vec2 scale;       // depth copy size / swapchain size
     uint flags;       // 1: test against the depth, 2: cull back faces
     uint pad;
+    uint jitter;      // packed sub-pixel render jitter (kfaces::pack_jitter)
 } p;
 layout(location = 0) out vec4 v_color;
-layout(location = 1) out float v_dist;
 void main() {
     const vec2 k[6] = vec2[6](vec2(0, 0), vec2(1, 0), vec2(0, 1), vec2(0, 1), vec2(1, 0), vec2(1, 1));
     vec3 at = vec3(p.r0.w, p.r1.w, p.r2.w) + corner;  // the face's corner relative to the camera, world axes
     if ((p.flags & 2u) != 0u && dot(cross(edge_u, edge_v), at) >= 0.0) {
         gl_Position = vec4(0.0, 0.0, -1.0, 1.0);  // a back face: every vertex outside the clip volume
         v_color = vec4(0.0);
-        v_dist = 0.0;
         return;
     }
     vec3 w = at + k[gl_VertexIndex].x * edge_u + k[gl_VertexIndex].y * edge_v;
     vec3 c = vec3(dot(p.r0.xyz, w), dot(p.r1.xyz, w), dot(p.r2.xyz, w));
     gl_Position = vec4(c.x * p.proj.x, -c.y * p.proj.y, c.z - p.proj.z, c.z);
     v_color = vec4(float((rgba >> 24) & 255u), float((rgba >> 16) & 255u), float((rgba >> 8) & 255u), float(rgba & 255u)) / 255.0;
-    v_dist = c.z;
 }

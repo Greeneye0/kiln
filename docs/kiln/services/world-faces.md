@@ -23,7 +23,7 @@ the depth is read at the game's upscaler pass through Kiln's sigdb names, per ga
 | Native | `native/services/ui/faces.cpp` (the batches' GPU buffers, the overlay's draw, the depth copies), `faces_depth.cpp` (the depth tap on the game's upscaler pass), `faces_core.h` (records, limits, budget, culling and depth math; no Vulkan calls), `shaders/faces.vert`, `faces.frag`, `faces_depth.comp` (`gen_faces.sh` makes `faces_spv.h`), `rings.vert`, `rings.frag` (`gen_rings.sh` makes `rings_spv.h`) |
 | sigdb | `sigdb/symbols/client.d/world-faces.json`: feature `ui.world_faces.depth` (with the upscaler swap's names in `client.d/upscale.json`) |
 | Capabilities | `ui.world_faces` (native and managed), `ui.world_faces.depth` (sigdb feature, lowered by the service): `sigdb/capabilities/ui.json` |
-| Tests | `native/services/ui/tests/faces_test.sh` (layouts, arguments, limits, ends, the frame plan and budget, culling, the depth math, the tap's command and layout checks, the rows, rings), `vk_oom_test.sh` (the pipelines over a fake Vulkan, a ring pipeline that fails), `rings_gpu_test.sh` (by hand: rings drawn on a real graphics chip over a made-up depth, compared pixel by pixel; with `cost`, what they cost there); `tools/sigport/tests/test_world_faces_depth.py` (the names on every client build, the feature's exact scope); `managed/tests/Kiln.Ui.Tests/WorldFacesTests.cs` |
+| Tests | `native/services/ui/tests/faces_test.sh` (layouts, arguments, limits, ends, the frame plan and budget, culling, the depth math, the tap's command and layout checks, the rows, rings), `vk_oom_test.sh` (the pipelines over a fake Vulkan, a ring pipeline that fails), `rings_gpu_test.sh` (by hand: rings, faces and surfaces drawn on a real graphics chip over a made-up depth, with pixel checks and optional `cost` measurements for rings and faces); `tools/sigport/tests/test_world_faces_depth.py` (the names on every client build, the feature's exact scope); `managed/tests/Kiln.Ui.Tests/WorldFacesTests.cs` |
 
 ## C#
 ```csharp
@@ -81,7 +81,10 @@ void Done() { preview?.Dispose(); preview = null; }
 `DepthBias` (metres, default 0.02) and `DepthBiasPerMetre` (default 0.001: 1 mm per metre of distance) let a face lie a
 little behind the scene and still count as in front: a face on a surface (a voxel's side on the terrain) stays visible.
 `OccludedAlpha` (0..1, default 0) is the share of a face's alpha kept where the scene covers it: 0 hides it there, 0.3
-shows it faintly through walls.
+shows it faintly through walls. Each depth copy carries the frame's sub-pixel render jitter from the upscaler pass; the
+shader compensates that jitter and filters 4x4 depth texels (comparing each texel against the face's extrapolated depth
+there) so foreground silhouettes crossing a face or ring should be much steadier from frame to frame, with only a one-
+to two-render-texel transition along edges (not yet seen in a real game).
 
 The scene depth is there when:
 - the game build has the sigdb feature `ui.world_faces.depth` (all four supported client builds do) and Kiln's links on
@@ -126,14 +129,14 @@ bool NeedsStandIn() => brush is not { CanDraw: true };
 - **Everything inside the ball that the game drew is painted**, characters, furniture and grass too: the depth does not say
   what a pixel belongs to. In tall grass the line breaks up from blade to blade; a little `Fill` keeps the ring readable.
 - `Width` is in screen pixels and stays the same near and far. `Fill` (0..1) gives the surface inside the ball that share of
-  the colour's alpha. The sky is never painted.
-- **Cost:** a ring counts as one face in the limits and the budget, but the graphics card looks at every pixel its ball
-  covers on the screen: the whole picture while the camera is inside it. One ring over a whole 2560x1440 picture takes about
-  0.03 ms on an RTX 3080 Ti and 1 to 1.4 ms on the small graphics chip inside a Ryzen 7 7800X3D (measured at 1280x720 without
-  the game, scaled by the pixels). A few big rings or many small ones are fine; hundreds of big ones over each other are
-  not. A few thousand balls of 50 m around the camera take about 0.1 s a frame on the RTX and some seconds on the small
-  chip, and a graphics driver may stop a frame that long, which ends the game. Kiln sets no limit there, nor for faces that
-  fill the picture: keep the number of big ones small yourself.
+  the colour's alpha. Sky texels contribute nothing. A distant silhouette can still soften into the sky by one or two
+  render texels.
+- **Cost.** A ring counts as one face in the budget. Its shader runs over the area its ball covers on screen, including
+  the entire picture when the camera is inside. A full-screen ring at 1280×720 took 0.017 to 0.027 ms on an RTX 3080 Ti
+  and 0.56 to 0.74 ms on the integrated graphics of a Ryzen 7 7800X3D in a headless test with synthetic depth.
+  The same test measured 0.022 and 1.22 ms respectively for a full-screen depth-tested face. At 4K there are nine times
+  as many pixels. Overlapping draws pay for the same pixels again. Keep the number of large rings and faces small,
+  especially on slower cards. Kiln has no limit on their combined screen area and a very long frame can stop the driver.
 - A ring batch is a face batch with other records: `Priority`, the limits, the refusals, the ends and the lifetime are those
   of faces, and so are the enums (`WorldFaceBatchState`, `WorldFaceBatchReason`, `WorldFaceShown`). `Options` and `Rings` read
   back what was taken.
@@ -228,7 +231,7 @@ command buffer and passes every other command on to the game. Kiln's overlay the
 shader. Every read of the game's memory, every call into the game and Kiln's recording of the copy run under a fault guard: a
 fault in any of it stops the tap for the session (`ui.world_faces.depth` says why) and the faces draw as their
 depth mode says without depth. The capture names are checked on every supported client build
-(`test_world_faces_depth.py`); a build without them has the feature off and the faces draw untested.
+(`test_world_faces_depth.py`); a build without them has the feature off and each batch follows its no-depth rule.
 
 ## Not here
 - **Faces under the game's HUD or lit by the game's lights**: faces are Kiln's overlay, over the game's picture (and
@@ -238,7 +241,8 @@ depth mode says without depth. The capture names are checked on every supported 
 - **Hiding over game menus by itself**: the mod decides (above).
 
 ## Not yet verified
-Host tests and static reads only. No running game client has drawn a face: the overlay draw, the depth tap's links and
-command, the compute copy's barriers, whether the copy lines up with the picture (render size, jitter, a frame's lag) and
-the cost per frame are unverified until the owner plays with it. Rings were drawn on a real graphics chip over a made-up
-scene (`rings_gpu_test.sh`), not yet in the game.
+The projection code and visibility vertex shaders in client build 27410447 indicate that both jitter components are
+added in render pixels. Headless Vulkan tests exercised faces, surfaces and rings with synthetic depth on NVIDIA and
+AMD hardware. The 4×4 filter has not yet been seen in a real game. The live depth tap and barriers, the match between
+the overlay and the displayed frame on fast turns or with frame generation, the steadiness of silhouettes under DLSS
+and FSR, and the cost during play still need a client check.

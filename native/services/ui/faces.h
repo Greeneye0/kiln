@@ -54,9 +54,10 @@ void device_gone(VkDevice device);  // vk.cpp hk_destroy_device (idle): every GP
 struct SurfaceDepth {
     VkImage image = VK_NULL_HANDLE;  // transfer source for a requested surface reading
     uint64_t presents = 0;
-    VkDescriptorSet set = VK_NULL_HANDLE;  // the copy's set (binding 0: R32 float storage image, FRAGMENT, GENERAL)
+    VkDescriptorSet set = VK_NULL_HANDLE;  // the copy's set (binding 0: R32 float combined image sampler, FRAGMENT, GENERAL)
     float near_plane = 0, far_plane = 0;   // the game's planes for that frame
     float w = 0, h = 0;                    // the copy's size (the game's render size)
+    float jitter_x = 0, jitter_y = 0;      // the frame's validated sub-pixel render jitter (render pixels in [-0.5, +0.5])
 };
 // This overlay frame's copy of the scene depth: the one faces' draws read (picked the same way, kept until this frame
 // completed). False: no copy from the last two frames, or no Vulkan objects on the game's device.

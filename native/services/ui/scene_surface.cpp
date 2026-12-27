@@ -4,7 +4,7 @@
 // a surface, no vertex buffer, alpha blended, no depth attachment. The texture is a render texture's picture through
 // the overlay's external texture set (render_texture.cpp surface_source, which marks its use in this frame like an ImGui
 // draw, so its images stay until the frame completed): ImGui's texture layout, a SAMPLED_IMAGE, sampled with Kiln's own
-// immutable sampler at set 2. A surface tested against the scene depth reads the copy world faces read (faces.cpp
+// sampler at set 2 (selected by mip count). A surface tested against the scene depth reads the copy world faces read (faces.cpp
 // surface_depth: the newest copy recorded before this present began, from the last two frames), with faces.frag's test,
 // and projects with render.cpp's rendered-frame camera (camera/VisualFrameReady, stamped with vk_presents() so it matches
 // the same frame as the depth copy; falling back to ClientPlayerInput.camera). Nothing of the game is read, called or
@@ -193,7 +193,7 @@ struct Push {
     float tint[4];   // RGBA multiplier
     float depth[4];  // the game's planes, bias, bias share of the distance
     float scale[2];  // depth copy size / swapchain size
-    uint32_t flags, pad;  // 1: tested, 2: the texels are in the output's own encoding
+    uint32_t flags, jitter;  // 1: tested, 2: the texels are in the output's own encoding; jitter: kfaces::pack_jitter
 };
 static_assert(sizeof(Push) == 128, "scene_surface.vert / .frag push constants are 128 bytes");  // kiln-game-value: not a game value: Kiln's own shader push constants
 
@@ -211,7 +211,7 @@ struct Gpu {
     std::vector<ProbeCopy> copies;
     VkDevice device = VK_NULL_HANDLE;
     Fns fn;
-    // set 0: as faces.cpp's draw_dsl (R32 float storage image, FRAGMENT): faces' depth copy sets bind to it; set 1: as
+    // set 0: as faces.cpp's draw_dsl (R32 float combined image sampler, FRAGMENT): faces' depth copy sets bind to it; set 1: as
     // ImGui's texture layout (SAMPLED_IMAGE, FRAGMENT): the overlay's external sets bind to it; set 2: Kiln's sampler
     // (a SAMPLER, FRAGMENT; mutable since 1.0 so the mip chains' samplers bind to the same layout), the device's one
     // set for every draw unless the picture carries a mip chain (1.0: a mod's own pixels)
@@ -305,13 +305,15 @@ bool make_dummy(Gpu* g) {
     auto& f = g->fn;
     VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     ci.imageType = VK_IMAGE_TYPE_2D;
-    ci.format = VK_FORMAT_R32_SFLOAT;
+    // Untested draws bind the linear picture sampler here. Vulkan guarantees linear filtering for RGBA8,
+    // while real R32 depth copies use the nearest sampler in faces.cpp. The stand-in is only cleared and sampled.
+    ci.format = VK_FORMAT_R8G8B8A8_UNORM;
     ci.extent = {1, 1, 1};
     ci.mipLevels = 1;
     ci.arrayLayers = 1;
     ci.samples = VK_SAMPLE_COUNT_1_BIT;
     ci.tiling = VK_IMAGE_TILING_OPTIMAL;
-    ci.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    ci.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     ci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     ci.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     if (f.vkCreateImage(g->device, &ci, nullptr, &g->dummy) != VK_SUCCESS) {
@@ -333,7 +335,7 @@ bool make_dummy(Gpu* g) {
     VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
     vi.image = g->dummy;
     vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
-    vi.format = VK_FORMAT_R32_SFLOAT;
+    vi.format = ci.format;
     vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     if (f.vkCreateImageView(g->device, &vi, nullptr, &g->dummy_view) != VK_SUCCESS) {
         g->dummy_view = VK_NULL_HANDLE;
@@ -347,12 +349,12 @@ bool make_dummy(Gpu* g) {
         g->dummy_set = VK_NULL_HANDLE;
         return false;
     }
-    VkDescriptorImageInfo ii{VK_NULL_HANDLE, g->dummy_view, VK_IMAGE_LAYOUT_GENERAL};
+    VkDescriptorImageInfo ii{g->sampler, g->dummy_view, VK_IMAGE_LAYOUT_GENERAL};
     VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
     w.dstSet = g->dummy_set;
     w.dstBinding = 0;
     w.descriptorCount = 1;
-    w.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+    w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     w.pImageInfo = &ii;
     f.vkUpdateDescriptorSets(g->device, 1, &w, 0, nullptr);
     return true;
@@ -389,7 +391,7 @@ Gpu* make_gpu(const kui::faces::Frame& f, const char** why) {
     si.maxLod = 0.0f;
     ok = fn.vkCreateSampler(g->device, &si, nullptr, &g->sampler) == VK_SUCCESS;
     if (!ok) g->sampler = VK_NULL_HANDLE;
-    const VkDescriptorSetLayoutBinding depth_b{0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+    const VkDescriptorSetLayoutBinding depth_b{0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
     // as ImGui's DescriptorSetLayoutTexture (imgui_impl_vulkan.cpp): the overlay's external sets are allocated with it
     const VkDescriptorSetLayoutBinding tex_b{0, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
     // mutable since 1.0 (the device's sampler is written into its set below): the mip chains' samplers bind to the
@@ -421,7 +423,7 @@ Gpu* make_gpu(const kui::faces::Frame& f, const char** why) {
         ok = g->vert && g->frag;
     }
     // the stand-in's set, the device sampler's set and the mip chains' sets (1.0: a 4096 picture has 13 levels)
-    const VkDescriptorPoolSize sizes[2] = {{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1}, {VK_DESCRIPTOR_TYPE_SAMPLER, 15}};
+    const VkDescriptorPoolSize sizes[2] = {{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1}, {VK_DESCRIPTOR_TYPE_SAMPLER, 15}};
     VkDescriptorPoolCreateInfo dp{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     dp.maxSets = 16;
     dp.poolSizeCount = 2;
@@ -792,7 +794,8 @@ bool record_probes(const kui::faces::Frame& f) {
             continue;
         }
         ProbeCopy copy{};
-        if (!ksurf::project_patch(p.rectangle, in, static_cast<uint32_t>(sd.w), static_cast<uint32_t>(sd.h), &copy.patch)) {
+        if (!ksurf::project_patch(p.rectangle, in, static_cast<uint32_t>(sd.w), static_cast<uint32_t>(sd.h),
+                                  sd.jitter_x, sd.jitter_y, &copy.patch)) {
             p.result = ksurf::unknown("the whole picture must be in view");
             continue;
         }
@@ -926,6 +929,7 @@ bool plan(const kui::faces::Frame& f) {
         const uint32_t source_mode = kui::color::output_mode(src.format, src.colorspace);
         const bool native = f.output_mode != 0 && source_mode == f.output_mode;
         fd.push.flags = (d.test ? 1u : 0u) | (native ? 2u : 0u);
+        fd.push.jitter = d.test ? kfaces::pack_jitter(sd.jitter_x, sd.jitter_y) : 0u;
         g_frame.reads_depth = g_frame.reads_depth || d.test;
         g_frame.draws.push_back(fd);
     }
