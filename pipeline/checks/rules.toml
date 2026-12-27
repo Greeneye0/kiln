@@ -16,7 +16,7 @@ why      = "no file that looks like a test, and no tool with --check, is without
 # A release check that lacks a file its crate embeds is BROKEN on the day of the release (33.40: two of them). This finds it with every edit.
 [check.embeds]
 run      = "pipeline/run/rule.py --find ': ' tools/pipe/embeds.py ."
-src      = ["**/*", "!native/third_party/**", "!third_party/shroudforge"]
+src      = ["**/*", "!third_party/shroudforge"]   # whole: it reads every entry, and a pattern without a file is an error
 tier     = "edit"
 class    = "pure"
 est_s    = 3
