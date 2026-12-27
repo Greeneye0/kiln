@@ -82,6 +82,13 @@ and live join or reconnect still need observation.
 
 ## J1 · `not-applicable` (reason 12)
 
+Since 0.2.0-dev.33.36 the fields that the game never reads are not refused any more. `regmap/common` marks them
+`"read": "never"`: an edit is taken, changes nothing in the game, and `kiln.log` says once for each field
+`registry: <registry>.<field>: edit accepted, but this game version does not read this field`. These are `movement.slide.*`,
+`items.fuel.burnTime`, `perks.damage.wood`, `stone`, `metal` and `explosion`, `difficultyUi.durability` and
+`worldRefreshTime`, and `fog.height.density` and `extinction` at the start (while the game runs, fog height works).
+What follows is for a field that a build still has as unproven.
+
 `regmap/notread.json` (outside `regmap/common/`, so the common digest and every record stay as they are) lists exact
 `<registry>.<field>` rows with the game executables (sha256) that have no reader of them, and the evidence. A row counts only
 when the record of the running exe is verified, its exe is listed, and the field is unproven in both the common map and the
