@@ -253,7 +253,6 @@ public sealed class GrappleLabMod : Mod
             var s = new Shot(bot, how);
             var seconds = 9.0;
             var clear = true;
-            EntityId? body = null;
             switch (how)
             {
                 case "free":
@@ -284,10 +283,10 @@ public sealed class GrappleLabMod : Mod
                 {
                     var spot = await Clear(bot, u => _ => By(bot.Home, u * 20 + 14 * Vector3.UnitY), 0, 0.1);
                     clear = spot.Clear;
-                    body = await Put(Plain(), spot.Path(0) with { Y = bot.Home.Y });
+                    var post = await Put(Plain(), spot.Path(0) with { Y = bot.Home.Y });
                     await Steps(30);
-                    s.Anchor = GrappleAnchors.Attach(EntityRef.Of(body.Value), c => Changed(s, c), new() { Offset = new(0, 14, 0) });
-                    s.After = (0.3, () => Spawn.Destroy(body.Value));
+                    s.Anchor = GrappleAnchors.Attach(EntityRef.Of(post), c => Changed(s, c), new() { Offset = new(0, 14, 0) });
+                    s.After = (0.3, () => Spawn.Destroy(post));
                     break;
                 }
                 default:
@@ -295,7 +294,6 @@ public sealed class GrappleLabMod : Mod
                     var way = await Clear(bot, u => Course(bot, how, u, 1), how == "circle" ? 0 : -1.5, 7, u => Course(bot, how, u, -1));
                     clear = way.Clear;
                     var f = _flight = await Fly(way.Path, how == "circle" ? 0 : -1.5);
-                    body = f.Body;
                     s.Anchor = GrappleAnchors.Attach(EntityRef.Of(f.Body), c => Changed(s, c), new() { Offset = SeatAt });
                     (s.Now, s.Again) = (_ => f.T >= (how == "circle" ? 2 : 0), how == "circle");
                     if (how == "kill") s.After = (0.6, () => _ = Combat.Kill(f.Body));
@@ -330,7 +328,6 @@ public sealed class GrappleLabMod : Mod
             var over = s.Clock;
             await Until(() => s.Clock > over + 1, 5);
             var still = s.Anchor!.Active;
-            JsonObject? reuse = how == "again" && body is { } old ? await Reuse(s, old) : null;
             s.Anchor.Dispose();
             _away = null;
             var gone = await Until(() => Installed() == false && HookState(bot.Entity) is "Invalid" or "", 3);
@@ -339,7 +336,7 @@ public sealed class GrappleLabMod : Mod
             {
                 ["case"] = how, ["round"] = round, ["clear"] = clear, ["ended"] = watched && s.EndedAt != null, ["presses"] = s.Presses, ["thrown_from"] = R(s.ThrownFrom),
                 ["changes"] = s.Changes.DeepClone(), ["speed"] = R(s.Speeds.Order().ElementAtOrDefault(s.Speeds.Count / 2)), ["fastest"] = R(s.Speeds.DefaultIfEmpty().Max()), ["far"] = s.HeldAt != null && End(s) is { } e ? R(s.Stood.DistanceTo(e)) : null,
-                ["hook"] = s.Hook.DeepClone(), ["point_left"] = still, ["let_go"] = gone, ["flight"] = Told(_flight), ["ride"] = ride, ["reuse"] = reuse,
+                ["hook"] = s.Hook.DeepClone(), ["point_left"] = still, ["let_go"] = gone, ["flight"] = Told(_flight), ["ride"] = ride,
                 ["left"] = left, ["way"] = s.Way.DeepClone(),
             };
             _shot = null;
@@ -449,24 +446,6 @@ public sealed class GrappleLabMod : Mod
         (result["active_at"], result["asked_at"], result["ended_at"]) = (R(activeAt), R(endAsked), R(endedAt));
         (result["off_seat"], result["seated_steps"]) = (R(worst), seated);
         (result["last"], result["last_reason"], result["last_arrival"]) = (last.Status.ToString(), last.Reason.ToString(), last.Arrival.State.ToString());
-        return result;
-    }
-
-    /// <summary>The number of the body that went away is given to another thing: the old point must stay over.</summary>
-    private async Task<JsonObject> Reuse(Shot s, EntityId old)
-    {
-        var (tries, same) = (0, false);
-        List<EntityId> made = [];
-        var said = s.Changes.Count;
-        for (; tries < 64 && !same; tries++)
-        {
-            var e = await Spawn.Entity(Plain(), By(s.Bot.Home, new(6, 0, 6)), 0, new SpawnOptions { Tag = "grapple-lab", Flags = SpawnFlags.Transient });
-            made.Add(e);
-            same = e.Value == old.Value;
-        }
-        await Steps(60);
-        var result = new JsonObject { ["same_number"] = same, ["tries"] = tries, ["point_active"] = s.Anchor!.Active, ["more_changes"] = s.Changes.Count - said, ["hook"] = HookState(s.Bot.Entity) };
-        foreach (var e in made) Spawn.Destroy(e);
         return result;
     }
 

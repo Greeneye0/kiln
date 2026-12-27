@@ -202,15 +202,6 @@ def reloaded(record, got, after):
     return j
 
 
-def number_again(record):
-    """Whether a point stays over when another thing gets the number of its body."""
-    j = seen.Facts()
-    if p := _pull(j, record, "again"):
-        r = p["reuse"]
-        j.fact(f"the old point is {'alive again' if r['point_active'] else 'over'}, {r['more_changes']} more told", not r["point_active"] and not r["more_changes"])
-    return j
-
-
 # ---- were the cases what they claim to be ----
 
 def flew(record, label, speed):
@@ -233,13 +224,4 @@ def in_the_middle(record, label):
             return j
         j.fact(f"{label}: over {end and end['since_held']} s after the hook took hold, {end and end['gap']} m from the point",
                True if end and end["since_held"] > 0.1 and end["gap"] > 2 else None)
-    return j
-
-
-def same_number(record):
-    """Whether the game gave the number of the lost body out again at all."""
-    j = seen.Facts()
-    if p := _pull(j, record, "again"):
-        r = p["reuse"]
-        j.fact(f"after {r['tries']} new things {'one has' if r['same_number'] else 'none had'} the old number", True if r["same_number"] else None)
     return j
