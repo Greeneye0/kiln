@@ -339,7 +339,7 @@ impl KilnMode {
     pub fn decide(&self, path: &Utf8Path, id: Option<&str>, runtime: bool) -> Decision {
         let plan = match &self.plan {
             Ok(plan) => plan,
-            Err(why) => return Decision::Skip(unreadable(why)),
+            Err(why) => return Decision::Skip(unreadable(why, &self.game)),
         };
         if let Some(held) = self.admitted(plan, path, id) {
             return held;
@@ -469,7 +469,7 @@ impl KilnMode {
         let (path, id) = (Utf8Path::new(&e.path), e.id.as_deref());
         let plan = match &self.plan {
             Ok(plan) => plan,
-            Err(why) => return unreadable(why),
+            Err(why) => return unreadable(why, &self.game),
         };
         match self.admitted(plan, path, id) {
             Some(Decision::Skip(reason) | Decision::Interpreter(reason)) => reason,
@@ -509,10 +509,11 @@ fn left_out(plan: &Plan, p: &Package) -> Decision {
     }
 }
 
-fn unreadable(why: &str) -> String {
+/// The reason of a package when the frozen plan cannot be read again: no startup pass runs this start, so it ends as
+/// [`crate::startup_seam::NO_START`] does (an earlier start's data may still be in use, or the game is as without the mod).
+fn unreadable(why: &str, game: &Utf8Path) -> String {
     format!("Kiln could not read this start's launch plan again ({why}), so kiln-eml cannot tell how Kiln's \
-        interpreter admits this package: it is skipped, its data was not applied, so the game is as without the mod. Start \
-        the game again from the Kiln launcher")
+        interpreter admits this package: it is skipped, {}", crate::startup_seam::not_applied(crate::startup_seam::earlier_publication(game)))
 }
 
 fn dialect_name(d: Dialect) -> &'static str {

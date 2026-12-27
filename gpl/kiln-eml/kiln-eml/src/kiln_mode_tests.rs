@@ -296,9 +296,40 @@ fn kiln_mode_decides_every_package_and_runs_none_on_its_own() {
     for id in ["eml-patch", "skipped", "stray", "rt-stray"] {
         let (state, reason) = entry(&out, id);
         assert!(state == "skipped" && reason.starts_with("Kiln could not read this start's launch plan again \
-            (launch-plans/x.json changed since this start froze it)"), "{id}: {state} {reason}");
+            (launch-plans/x.json changed since this start froze it)") && reason.ends_with(crate::startup_seam::not_applied(false)),
+            "{id}: {state} {reason}");
     }
     i.untouched();
+}
+
+/// A start whose early phase witnessed nothing (or whose plan cannot be read again) on a game folder an earlier start
+/// published to: its vanilla backup or its ownership receipt is there, so the game may still run that start's data, and
+/// the reason says so instead of "as without the mod". A clean game folder keeps NO_START (the test above).
+#[test]
+fn no_start_after_an_earlier_publication_says_its_data_may_still_be_in_use() {
+    for mark in ["enshrouded.kfc.bak", "kiln/eml/ownership/enshrouded.json"] {
+        let i = Install::new(&format!("earlier-{}", mark.replace('/', "-")));
+        let eml_patch = i.eml("mods/eml-patch", "eml-patch", &["patch"]);
+        let at = i.game.join(mark);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(&at, b"an earlier start's").unwrap();
+        let plan = strict_plan(&[p("eml-patch", "mods/eml-patch", "eml", &["patch"], "candidate")]);
+        let out = i.run(Some(i.mode(&plan)), &[&eml_patch]);
+        assert_eq!(entry(&out, "eml-patch"), ("skipped", crate::startup_seam::NO_START_EARLIER), "{mark}");
+        let gone = KilnMode::new(&i.game, Err("launch-plans/x.json changed since this start froze it".into()));
+        let out = i.run(Some(gone), &[&eml_patch]);
+        let (state, reason) = entry(&out, "eml-patch");
+        assert!(state == "skipped" && reason.starts_with("Kiln could not read this start's launch plan again")
+            && reason.ends_with(crate::startup_seam::not_applied(true)), "{mark}: {reason}");
+        assert_eq!(std::fs::read(&at).unwrap(), b"an earlier start's", "{mark}: left as it was");
+    }
+}
+
+#[test]
+fn the_no_start_reasons_end_as_the_plan_read_reasons() {
+    assert!(crate::startup_seam::NO_START.ends_with(crate::startup_seam::not_applied(false)));
+    assert!(crate::startup_seam::NO_START_EARLIER.ends_with(crate::startup_seam::not_applied(true)));
+    assert!(crate::startup_seam::not_applied(true).ends_with("Start the game again from the Kiln launcher"));
 }
 
 /// An excluded package never comes back: a copy of a package the plan leaves out, under
