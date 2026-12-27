@@ -386,9 +386,10 @@ internal static class QuestPlaces
         {
             var session = Lifecycle.ServerSession;
             if (!InWorld(session) || ParkedInstead(q, h, step)) return;
+            var moves = rec.Moves;
             var at = await Where(q, step, h, rec).OnTick();
-            if (!InWorld(session)) return;
-            if (rec.Status != QuestStatus.Active || rec.StepId != step.Id) return;
+            bool StillHere() => InWorld(session) && rec.Moves == moves && rec.Status == QuestStatus.Active && rec.StepId == step.Id;
+            if (!StillHere()) return;
             if (ParkedInstead(q, h, step)) return;  // its quest was removed while the place was looked for
             if (at is not { } p)
             {
@@ -405,7 +406,12 @@ internal static class QuestPlaces
                 NativeQuests.ShowMarker(q, step, p);
                 if (step.Marker?.Waypoint ?? true) QuestMarkers.Set(h, p, q.FullId);
             }
-            for (var i = 0; i < step.Spawns.Count; i++) StartEncounter(q, step, step.Spawns[i], i, h, rec, p);
+            for (var i = 0; i < step.Spawns.Count; i++)
+            {
+                // Each spawn can run a handler that ends the step, unloads its quest or changes worlds.
+                if (!StillHere() || LetGo.TryGetValue(q, out _)) return;
+                StartEncounter(q, step, step.Spawns[i], i, h, rec, p);
+            }
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
