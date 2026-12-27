@@ -50,10 +50,10 @@ public sealed class CreatureDespawnOnUnloadTests
     }
 
     /// <summary>A creature that went before its mod unloads (killed, destroyed) is not destroyed again at the unload: by
-    /// then its id can be another entity's (the game hands ids out again). Nor does the record of the gone ones grow without
-    /// end on a long run.</summary>
+    /// then its id can be another entity's (the game hands ids out again). The record keeps them: a creature that isn't
+    /// there now may only stand in an unloaded area.</summary>
     [Fact]
-    public void A_creature_gone_before_the_unload_is_not_destroyed_again_and_the_record_stays_small()
+    public void A_creature_gone_before_the_unload_is_not_destroyed_again()
     {
         using var kiln = Start();
         var mod = kiln.Load<CreatureSpawnCommandTests.EmptyTestMod>(new ModManifest("despawn-gone-first"));
@@ -69,7 +69,7 @@ public sealed class CreatureDespawnOnUnloadTests
         var record = (System.Collections.IDictionary)typeof(CreatureVariants)
             .GetField("Despawn", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.GetValue(null)!;
         var kept = kiln.Run(() => ((System.Collections.ICollection)record[mod.Context]!).Count);
-        Assert.True(kept <= 128, $"{kept} creatures kept for the unload");
+        Assert.Equal(302, kept);
 
         kiln.Unload(mod, checkCollected: false);
         kiln.Step();

@@ -126,12 +126,11 @@ public static class CreatureVariants
     private static readonly Dictionary<string, Entry> ById = new(StringComparer.OrdinalIgnoreCase);
     private static readonly List<Rule> Rules = [];
     // entity -> the creature (id and serial) and its variant id: the game hands ids out again, so a variant is the id's only
-    // while the same creature has it; the gone ones are dropped as the map grows
+    // while the same creature has it. One that isn't there now is not dropped: its area may only be unloaded
     private static readonly Dictionary<EntityId, (EntityRef Creature, string Id)> Applied = [];
     // the DespawnOnUnload creatures of each mod, with their serials: the game hands ids out again, so the unload destroys
-    // only those still alive, and the ones that went are dropped as the list grows
+    // only those still alive. One that isn't there now stays on the list: its area may only be unloaded
     private static readonly Dictionary<ModContext, List<EntityRef>> Despawn = [];
-    private const int DespawnPruneAt = 64;
     private static readonly HashSet<ModContext> Persisting = [];
     private static readonly Random Rng = new();
     private static EventSubscription? _natural;
@@ -350,9 +349,6 @@ public static class CreatureVariants
         }
         Creatures.Watch(mod);
         if (!Despawn.TryGetValue(mod, out var l)) Despawn[mod] = l = [];
-        // at each doubling past DespawnPruneAt the ones that went are dropped: amortized, and a long run stays small
-        if (l.Count >= DespawnPruneAt && (l.Count & (l.Count - 1)) == 0)
-            l.RemoveAll(r => !Alive(r));
         l.Add(RefOf(e));
         return true;
     }
@@ -402,8 +398,6 @@ public static class CreatureVariants
         if (v.EnableFeatures != 0) Try("features on", () => c.Features.Enable(v.EnableFeatures));
         if (v.DisableFeatures != 0) Try("features off", () => c.Features.Disable(v.DisableFeatures));
         foreach (var (path, val) in v.Ai) Try($"ai {path}", () => c.Ai.Set(path, val));
-        if (Applied.Count >= DespawnPruneAt && (Applied.Count & (Applied.Count - 1)) == 0 && !Applied.ContainsKey(entity))
-            foreach (var gone in Applied.Where(kv => !Alive(kv.Value.Creature)).Select(kv => kv.Key).ToList()) Applied.Remove(gone);
         Applied[entity] = (RefOf(entity), v.Id);
         CreatureModelLayers.SetVariant(entity, v.Id);
         if (v.Persist && e.Owner.Mod is { } mod) Persist(mod, entity, v.Id);
