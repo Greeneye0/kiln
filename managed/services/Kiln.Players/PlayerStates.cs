@@ -817,6 +817,42 @@ public static unsafe partial class PlayerStates
         return t->GetEquipment(player.Value, &q) == Native.Ok ? new PlayerEquipment(in q) : null;
     }
 
+    /// <summary>Zero-allocation read of a player's spell slot, ranged weapon slot and held item (Kiln.Abilities' aim
+    /// cache and GroundCursor.Holds). Sets <paramref name="unavailable"/> when equipment reads are off on this build or
+    /// cannot be queried on this thread; returns false with <paramref name="unavailable"/> == false when the player has
+    /// no equipment record right now.</summary>
+    internal static bool TryGetSpellEquipment(EntityId player, out uint spell, out uint ranged, out uint held, out bool unavailable)
+    {
+        spell = ranged = held = 0;
+        var t = T;
+        if (t == null || t->GetEquipment == null)
+        {
+            unavailable = true;
+            return false;
+        }
+        if (player.IsNone)
+        {
+            unavailable = false;
+            return false;
+        }
+        Native.Equipment q = default;
+        q.Size = (uint)sizeof(Native.Equipment);
+        var rc = t->GetEquipment(player.Value, &q);
+        if (rc != Native.Ok)
+        {
+            unavailable = rc == Native.Unavailable || rc == Native.WrongThread;
+            return false;
+        }
+        unavailable = false;
+        var count = (int)Math.Min(q.Count, (uint)Native.Slots);
+        const int SpellIndex = (int)PlayerEquipSlot.Spell;
+        const int RangedIndex = (int)PlayerEquipSlot.RangedWeapon;
+        if (SpellIndex < count) spell = q.Items[SpellIndex];
+        if (RangedIndex < count) ranged = q.Items[RangedIndex];
+        held = q.HeldItem;
+        return true;
+    }
+
     private static string SlotName(uint slot) => slot switch
     {
         0 => "Food", 1 => "Buff", 2 => "Debuff", 3 => "Rested", 4 => "TerrainDebuff", _ => "",

@@ -1,0 +1,241 @@
+// SPDX-License-Identifier: MIT
+// Red-on-base, green-after cost checks for AimCache.Refresh (zero allocations on unchanged steps, no rays for players
+// who cannot cast an aimed spell). Counts allocations and rays directly; no wall-clock limits.
+using System.Numerics;
+using Xunit;
+
+namespace Kiln.AbilitiesTests;
+
+[Collection("aim step")]
+public sealed class AimIdleCostTests : IDisposable
+{
+    private readonly bool _auto = AimCache.AutoStart;
+    private long _now = 100_000;
+
+    public AimIdleCostTests()
+    {
+        AimCache.AutoStart = false;
+        AimCache.Reset();
+        AimCache.Clock = () => _now;
+    }
+
+    public void Dispose()
+    {
+        AimCache.Clock = null;
+        AimCache.Reset();
+        AimCache.AutoStart = _auto;
+    }
+
+    private static readonly Player[] ThreePlayers =
+    [
+        new() { Entity = new EntityId(1), Handle = 1, JoinedStep = 1, AccountId = 10, State = PlayerState.InGame },
+        new() { Entity = new EntityId(2), Handle = 2, JoinedStep = 1, AccountId = 20, State = PlayerState.InGame },
+        new() { Entity = new EntityId(3), Handle = 3, JoinedStep = 1, AccountId = 30, State = PlayerState.InGame },
+    ];
+    private static readonly PlayerAim Camera = new(new WorldPosition(0, 1.5, -4), Vector3.UnitZ, Quaternion.Identity, 4, 1, default);
+    private static readonly VoxelRayResult Miss = new(true, null, null);
+    private static readonly VoxelRayResult Floor = new(true, null, new VoxelRayHit(new WorldPosition(0, 0, 20), 1.5, 0, 0));
+
+    [Fact]
+    public void Step_that_changes_nothing_allocates_zero_bytes()
+    {
+        AimCache.Want(40f, ground: true);
+        var rays = 0;
+        var reads = new AimReads(
+            static () => true,
+            static () => 1,
+            static () => ThreePlayers,
+            static _ => null,  // no camera -> nothing can be cast, nothing changes
+            static _ => new WorldPosition(0, 0, 0),
+            static _ => false,
+            static _ => null,
+            new AimQueries(
+                (_, _) => { rays++; return Miss; },
+                _ => { rays++; return Miss; },
+                static (_, _, _, _) => null));
+
+        for (ulong s = 1; s <= 20; s++)
+        {
+            _now += 16;
+            AimCache.Refresh(s, previousPreComplete: true, reads);
+        }
+
+        rays = 0;
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (ulong s = 21; s <= 220; s++)
+        {
+            _now += 16;
+            AimCache.Refresh(s, previousPreComplete: true, reads);
+        }
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Equal(0, rays);
+        Assert.Equal(0, allocated);
+    }
+
+    [Fact]
+    public void Spell_scoped_demand_casts_no_rays_and_allocates_zero_bytes_when_no_player_holds_the_spell()
+    {
+        const uint SpellId = 0x12345678u;
+        const uint OtherSpell = 0x99999999u;
+        const uint StaffId = 0x55555555u;
+        AimCache.WantForSpells([SpellId], [(40f, true)]);
+
+        var rays = 0;
+        var aimCalls = 0;
+        var reads = new AimReads(
+            static () => true,
+            static () => 1,
+            static () => ThreePlayers,
+            _ => { aimCalls++; return Camera; },
+            static _ => new WorldPosition(0, 0, 0),
+            static _ => false,
+            static _ => null,
+            new AimQueries(
+                (_, _) => { rays++; return Miss; },
+                _ => { rays++; return Floor; },
+                static (_, _, _, _) => null),
+            static (EntityId who, out uint spell, out uint ranged, out uint held, out bool unavailable) =>
+            {
+                // Player 1 holds a different spell with a staff; players 2 and 3 hold no spell.
+                spell = who.Value == 1 ? OtherSpell : 0u;
+                ranged = who.Value == 1 ? StaffId : 0u;
+                held = who.Value == 1 ? StaffId : 0u;
+                unavailable = false;
+                return true;
+            });
+
+        for (ulong s = 1; s <= 20; s++)
+        {
+            _now += 16;
+            AimCache.Refresh(s, previousPreComplete: true, reads);
+        }
+
+        rays = 0;
+        aimCalls = 0;
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (ulong s = 21; s <= 220; s++)
+        {
+            _now += 16;
+            AimCache.Refresh(s, previousPreComplete: true, reads);
+        }
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Equal(0, rays);
+        Assert.Equal(0, aimCalls);
+        Assert.Equal(0, allocated);
+        Assert.Null(AimCache.EntryOf(1));
+        Assert.Null(AimCache.EntryOf(2));
+        Assert.Null(AimCache.EntryOf(3));
+    }
+
+    [Fact]
+    public void Spell_scoped_demand_casts_only_for_holder_keeps_hot_after_swap_then_drops_to_zero()
+    {
+        const uint SpellId = 0x22223333u;
+        const uint StaffId = 0x55555555u;
+        const uint SwordId = 0x77777777u;
+        AimCache.WantForSpells([SpellId], [(40f, true)]);
+
+        var p1Spell = SpellId;
+        var p1Held = StaffId;
+        var p2Held = 0u;
+        var rays = 0;
+        var reads = new AimReads(
+            static () => true,
+            static () => 1,
+            static () => ThreePlayers,
+            static _ => Camera,
+            static _ => new WorldPosition(0, 0, 0),
+            static _ => false,
+            static _ => null,
+            new AimQueries(
+                (_, _) => { rays++; return Miss; },
+                _ => { rays++; return Floor; },
+                static (_, _, _, _) => null),
+            (EntityId who, out uint spell, out uint ranged, out uint held, out bool unavailable) =>
+            {
+                unavailable = false;
+                if (who.Value == 1) { spell = p1Spell; ranged = StaffId; held = p1Held; return true; }
+                if (who.Value == 2) { spell = 0; ranged = 0; held = p2Held; return true; }
+                spell = ranged = held = 0;
+                return true;
+            });
+
+        // Player 1 equips the spell with staff: only player 1 gets cast; players 2 and 3 get nothing.
+        _now += 16;
+        AimCache.Refresh(1, previousPreComplete: true, reads);
+        Assert.Equal(2, rays);  // 1 view ray + 1 downward ray for player 1 only
+        Assert.NotNull(AimCache.EntryOf(1));
+        Assert.Null(AimCache.EntryOf(2));
+        Assert.Null(AimCache.EntryOf(3));
+
+        // Player 1 casts (becomes hot) and immediately swaps to a sword: stays refreshed while hot.
+        AimCache.Touch(1, 40f, ground: true);
+        p1Held = SwordId;
+        rays = 0;
+        _now += 16;
+        AimCache.Refresh(2, previousPreComplete: true, reads);
+        Assert.Equal(2, rays);
+        Assert.NotNull(AimCache.EntryOf(1));
+
+        // Player 2 holds the spell directly in hand: player 2 is cast too.
+        p2Held = SpellId;
+        rays = 0;
+        _now += 16;
+        AimCache.Refresh(3, previousPreComplete: true, reads);
+        Assert.Equal(4, rays);
+        Assert.NotNull(AimCache.EntryOf(2));
+
+        // Both players swap away and cool past HotMs + MaxAgeMs -> entries expire and steady state is 0 rays / 0 bytes.
+        p2Held = 0;
+        _now += AimCache.HotMs + AimCache.MaxAgeMs + 100;
+        AimCache.Refresh(4, previousPreComplete: true, reads);
+        Assert.Null(AimCache.EntryOf(1));
+        Assert.Null(AimCache.EntryOf(2));
+
+        // Advance past 10*HotMs so Hot cleanup finishes, then verify zero rays and zero bytes.
+        _now += 10 * AimCache.HotMs;
+        AimCache.Refresh(5, previousPreComplete: true, reads);
+        rays = 0;
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (ulong s = 6; s <= 105; s++)
+        {
+            _now += 16;
+            AimCache.Refresh(s, previousPreComplete: true, reads);
+        }
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal(0, rays);
+        Assert.Equal(0, allocated);
+    }
+
+    [Fact]
+    public void Spell_scoped_demand_falls_back_when_equipment_reads_are_unavailable()
+    {
+        AimCache.WantForSpells([0x44445555u], [(40f, true)]);
+        var rays = 0;
+        var reads = new AimReads(
+            static () => true,
+            static () => 1,
+            static () => ThreePlayers,
+            static _ => Camera,
+            static _ => new WorldPosition(0, 0, 0),
+            static _ => false,
+            static _ => null,
+            new AimQueries(
+                (_, _) => { rays++; return Miss; },
+                _ => { rays++; return Floor; },
+                static (_, _, _, _) => null),
+            static (EntityId _, out uint spell, out uint ranged, out uint held, out bool unavailable) =>
+            {
+                spell = ranged = held = 0;
+                unavailable = true;
+                return false;
+            });
+
+        _now += 16;
+        AimCache.Refresh(1, previousPreComplete: true, reads);
+        Assert.True(rays > 0);
+        Assert.NotNull(AimCache.EntryOf(1));
+    }
+}

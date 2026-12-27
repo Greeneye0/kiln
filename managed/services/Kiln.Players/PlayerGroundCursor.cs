@@ -44,8 +44,8 @@ internal static class GroundCursor
     internal static bool Holds(EntityId player)
     {
         if (player.IsNone || !Any || !World.Available) return false;
-        if (PlayerStates.EquipmentOf(player) is not { } eq) return false;
-        return Shows(eq[PlayerEquipSlot.Spell].Id, eq[PlayerEquipSlot.RangedWeapon].Id, eq.Held.Id);
+        return PlayerStates.TryGetSpellEquipment(player, out var spell, out var ranged, out var held, out _) &&
+            Shows(spell, ranged, held);
     }
 
     /// <summary>The ring's point for <paramref name="player"/>, or null: no ground spell in hand, no cursor sent, or the
