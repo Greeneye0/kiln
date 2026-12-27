@@ -71,6 +71,9 @@ struct Ids {
     bool has(uint32_t id) const;     // a player's
     const Timed* clock_for(uint32_t start) const;
     uint32_t progress_of(uint32_t start) const;  // 0 for any other number
+    // Sorts `timed` and leaves one of each start, the first: a pose that a sequence plays too. A pose that chose no part of its clip takes
+    // the sequence's. Returns the starts for which both chose one, and not the same: the pose's stays.
+    std::vector<uint32_t> one_clock_each();
 };
 
 // A start on its way: milliseconds of the server's clock, modulo kRound, in the bits of a float, from the smallest normal one to the largest: the

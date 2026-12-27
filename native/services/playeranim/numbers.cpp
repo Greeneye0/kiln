@@ -495,6 +495,23 @@ const Timed* Ids::clock_for(uint32_t start) const {
     return it != timed.end() && it->start == start ? &*it : nullptr;
 }
 
+std::vector<uint32_t> Ids::one_clock_each() {
+    std::vector<uint32_t> differ;
+    std::stable_sort(timed.begin(), timed.end(), [](const Timed& a, const Timed& b) { return a.start < b.start; });
+    size_t kept = 0;
+    for (const Timed& t : timed) {
+        if (!kept || timed[kept - 1].start != t.start) {
+            timed[kept++] = t;
+            continue;
+        }
+        ClipPart& part = timed[kept - 1].part;
+        if (part == ClipPart{}) part = t.part;
+        else if (t.part != ClipPart{} && t.part != part) differ.push_back(t.start);
+    }
+    timed.resize(kept);
+    return differ;
+}
+
 uint32_t Ids::progress_of(uint32_t start) const {
     const auto* t = clock_for(start);
     return t ? t->progress : 0;

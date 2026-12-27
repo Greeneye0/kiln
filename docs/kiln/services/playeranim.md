@@ -507,6 +507,7 @@ count real time since the pose began. One second in, this pose is at clip second
   the last second (`new AnimationClipPart(clipGuid, 1)`) it goes to the end of the clip and holds the last picture, also when
   the state's own clip repeats. `Loop` is the part's own; `ActorAnimationTime.Loops` keeps saying what the state's clip does.
   The sequence still ends after `duration`. All timed sequences for this state must agree on the part.
+  When the state is a timed pose of your own that villagers share, the pose plays this part too, unless it chose one itself.
   `ActorAnimations.FindSequence(mod, name)?.Part` reads back the request.
 - Every screen needs the same definition. Only the usual start time travels. Check `Network.PeerOf(player)?.KilnVersion`
   for another player. Before 33.37 that clock still plays the whole clip. A newer screen applies its own definition even

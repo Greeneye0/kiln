@@ -805,6 +805,18 @@ void clip_part_at_the_clips_end() {
     }
 }
 
+// A sequence for a villager that plays a player's timed pose: both have the state's one clock. The part that the sequence asks for
+// was lost beside a pose without one, and the villager played the whole clip.
+void one_clock_for_a_pose_and_a_sequence() {
+    const kpa::ClipPart whole{}, part{.1f, .5f, .5f, false, 1.3f}, other{.2f, .5f, .5f, false, 1.3f};
+    n::Ids ids;
+    ids.timed = {{7, 70, whole}, {3, 30, other}, {5, 50, part}, {9, 90, whole}, {7, 70, part}, {3, 30, part}, {5, 50, whole}, {9, 90, whole}, {5, 50, part}};
+    const auto differ = ids.one_clock_each();
+    const std::vector<n::Timed> want = {{3, 30, other}, {5, 50, part}, {7, 70, part}, {9, 90, whole}};
+    check(ids.timed == want, "one clock: a pose without a part takes the sequence's, one with a part keeps it");
+    check(differ == std::vector<uint32_t>{3}, "one clock: only two different parts are told");
+}
+
 // AnimationStart.Ago(4.13 s) on a pose that plays the whole of a long clip, let go after 0.60 s: a piece of the clip without a
 // state of its own.
 void a_piece_without_a_state() {
@@ -1107,6 +1119,7 @@ int main() {
     many_creatures();
     clip_parts();
     clip_part_at_the_clips_end();
+    one_clock_for_a_pose_and_a_sequence();
     a_piece_without_a_state();
     ninety_days();
     beside_the_others();
