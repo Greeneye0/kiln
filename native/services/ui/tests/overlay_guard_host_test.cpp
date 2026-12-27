@@ -849,14 +849,14 @@ int main() {
         g_fake_wine = true;
         start("OptiScaler dbghelp.dll under Wine and Insert conflict", [&] {
             expect(!kui::overlay_guard_start(), "ui.overlay \"on\" draws anyway");
-            expect(logged("rename dbghelp.dll to dxgi.dll"), "warns to rename dbghelp.dll under Wine/Proton");
+            expect(logged("installed as dbghelp.dll") && !logged("rename dbghelp.dll"), "DLL presence alone says nothing about a failed start");
             expect(logged("both default to Insert (VK_INSERT)"), "warns on Insert key conflict");
         });
-        // Rebinding OptiScaler ShortcutKey clears Insert warning (dbghelp Wine warning remains)
+        // Rebinding OptiScaler ShortcutKey clears Insert warning (the dbghelp Wine line remains)
         { std::ofstream f(g_root / "game/OptiScaler.ini"); f << "[Menu]\nOverlayMenu=auto\nShortcutKey=0x24\n"; }
         start("OptiScaler ShortcutKey=0x24 clears Insert conflict", [&] {
             kui::overlay_guard_start();
-            expect(logged("rename dbghelp.dll to dxgi.dll"), "dbghelp Wine warning still logs");
+            expect(logged("installed as dbghelp.dll"), "dbghelp Wine line still logs");
             expect(!logged("both default to Insert (VK_INSERT)"), "Insert conflict clears when ShortcutKey rebound");
         });
         // Restoring ShortcutKey=auto and rebinding keybinds.json clears Insert warning too
@@ -866,11 +866,11 @@ int main() {
             kui::overlay_guard_start();
             expect(!logged("both default to Insert (VK_INSERT)"), "Insert conflict clears when kiln.menu rebound");
         });
-        // Even if OptiScaler is also present as dxgi.dll, dbghelp.dll under Wine still warns
+        // The other name may be in use already.
         std::ofstream(g_root / "game/dxgi.dll", std::ios::binary) << "OptiScaler.ini";
-        start("OptiScaler dxgi.dll + dbghelp.dll under Wine still warns on dbghelp.dll", [&] {
+        start("OptiScaler dxgi.dll + dbghelp.dll under Wine", [&] {
             kui::overlay_guard_start();
-            expect(logged("rename dbghelp.dll to dxgi.dll"), "warns on dbghelp.dll even alongside dxgi.dll");
+            expect(logged("installed as dbghelp.dll") && !logged("rename dbghelp.dll"), "no advice to overwrite dxgi.dll");
         });
         std::filesystem::remove(g_root / "game/dxgi.dll");
         g_fake_wine = false;

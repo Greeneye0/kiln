@@ -1,0 +1,123 @@
+schema  = 1
+id      = "abilities.program-room"
+about   = "More Impact programs than the game's list has places: a buff whose own program comes last works in two starts; with the player's switch off, one line says what was left out"
+level   = "server"
+gate    = false
+touches = ["native/services/abilities/**"]
+limit_s = 420
+
+[server]
+new  = true
+mods = ["lab-agent", "program-room-lab"]
+rows = ["kiln.labbot", "labbot.join", "abilities.programs", "abilities.natives", "abilities.buffs"]
+
+[[player]]
+name  = "Ada"
+kind  = "bot"
+ready = "intro_over"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "proglab buff"
+mod      = "program-room-lab"
+within_s = 15
+as       = "buff1"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "proglab pace"
+mod      = "program-room-lab"
+within_s = 20
+as       = "pace1"
+
+# 16,400 programs of mods in one world, registered while it runs
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "proglab more 2001 14399"
+mod      = "program-room-lab"
+within_s = 60
+as       = "more"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "proglab pace"
+mod      = "program-room-lab"
+within_s = 20
+as       = "pace2"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "proglab buff"
+mod      = "program-room-lab"
+within_s = 15
+as       = "buff2"
+
+[[step]]
+do = "save"
+
+[[step]]
+do  = "restart"
+end = "stop"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "proglab buff"
+mod      = "program-room-lab"
+within_s = 15
+as       = "buff3"
+
+# the player's switch off: the game's own list, and a mod that asks 50 times
+[[step]]
+do     = "restart"
+end    = "stop"
+config = { "kiln/config/content.json" = { expandedRoom = false } }
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "proglab refresh"
+mod      = "program-room-lab"
+within_s = 20
+as       = "refresh4"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "proglab buff"
+mod      = "program-room-lab"
+within_s = 15
+as       = "buff4"
+
+[[fact]]
+id     = "all 2,001 programs of the mod are in the world's list"
+expect = "buff1.BUFF.mine == 2001 and buff1.BUFF.last"
+
+[[fact]]
+id     = "the buff whose program came last runs it"
+expect = "buff1.BUFF.calls == 1"
+
+[[fact]]
+id     = "16,400 programs fit while the world runs, and the buff still works"
+expect = "more.MORE.mine == 16400 and more.MORE.last and buff2.BUFF.calls == 1"
+
+[[fact]]
+id     = "the same in the next start of the server"
+expect = "buff3.BUFF.mine == 2001 and buff3.BUFF.calls == 1"
+
+[[fact]]
+id     = "the list grew at both starts and once more in the first"
+expect = 'said("list of effect programs grew") == 3 and said("grew from 2048 to 8192 slots") == 2 and said("grew from 8192 to 65536 slots") == 1 and said("the replaced list of effect programs") == 3'
+
+[[fact]]
+id     = "with the switch off 526 programs are left out, and one line says so however often a mod asks; Kiln's own buff program, asked for later, is the 527th"
+expect = 'buff4.BUFF.mine == 1475 and buff4.BUFF.calls == 0 and said("list of effect programs is full") == 2 and said("2047 of 2047 places used, 526 program(s) of mods left out") == 1 and said("527 program(s) of mods left out") == 1 and said("Left out: program-room-lab 526.") == 1 and said("could not be re-inserted") == 0 and said("(the ImpactRegistry) is full") == 0'
+
+[[control]]
+id     = "a buff of the game's own works in both starts with room"
+expect = "buff1.BUFF.game_buff_on and buff3.BUFF.game_buff_on"

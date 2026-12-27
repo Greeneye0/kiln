@@ -226,7 +226,10 @@
     "open_browser": "Ouvrir dans le navigateur",
     "copy": "Copier",
     "copied": "Copié.",
-    "copy_failed": "Impossible de copier le lien."
+    "copy_failed": "Impossible de copier le lien.",
+    "paused": "Le jeu est en pause, cette fenêtre doit donc attendre. Fermez ce menu et le menu pause, puis appuyez sur {key} pour l'ouvrir pendant que le jeu tourne.",
+    "paused_sent": "Le jeu est en pause : votre action est envoyée une seule fois quand le jeu reprend.",
+    "no_answer": "Le serveur n'a pas encore répondu. Cette fenêtre continue d'elle-même dès qu'il répond."
   },
   "serverpage": {
     "title": "Serveur",

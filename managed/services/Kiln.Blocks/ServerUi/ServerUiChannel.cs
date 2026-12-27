@@ -213,10 +213,33 @@ internal static class ServerUiChannel
             clipboard ? CapabilityReason.None : CapabilityReason.ServiceMissing, clipboard ? null : "no system clipboard Kiln can write here");
     }
 
+    private static long _dispatchedAt;  // Environment.TickCount64 of the hosted world's last step here (0: none yet)
+
+    /// <summary>How long without a step before the world this game hosts counts as paused (Kiln.Host's HostedPause has the same).</summary>
+    internal const long PausedMs = 1_000;
+
+    /// <summary>The world this game hosts stands still: the pause menu of a world hosted offline stops both worlds, so nothing
+    /// is sent to or answered by a server window until it goes on. A no-step heuristic for the window's words only.</summary>
+    internal static bool WorldPaused
+    {
+        get
+        {
+            bool hosting;
+            try { hosting = Client.Available && Client.IsHosting; }
+            catch (Exception e) when (e is InvalidOperationException or TypeLoadException or FileNotFoundException) { return false; }
+            return PausedAt(hosting, Volatile.Read(ref _dispatchedAt), Environment.TickCount64, PreTiming.Holding() is not null);
+        }
+    }
+
+    /// <summary><paramref name="held"/>: Kiln's or a mod's own part of a step runs long (that is no pause).</summary>
+    internal static bool PausedAt(bool hosting, long lastStep, long now, bool held) =>
+        hosting && lastStep != 0 && !held && now - lastStep >= PausedMs;
+
     // Kiln.Network's end of a server step's dispatch (tick thread): every message delivered so far is in; now the
     // associations, then the queued submits, refreshes and lists.
     private static void OnServerDispatched()
     {
+        Volatile.Write(ref _dispatchedAt, Environment.TickCount64);
         while (TickWork.TryDequeue(out var work)) work();
         Live.Clear();
         foreach (var p in NetEngine.ServerPeers())

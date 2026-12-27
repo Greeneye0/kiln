@@ -83,7 +83,13 @@ public sealed class CreativeSkillPointsTests
     [InlineData("Consumable_Orb_Health")]
     [InlineData("8kLoreText_OpenBook_Item")]
     [InlineData("_Weapon_Unarmed_Fists_Hand_lvl00")]
-    public void Catalog_never_hides_mod_items_with_the_new_base_game_rules(string name)
+    [InlineData("mymod_glider_test")]
+    [InlineData("Ability_Test_Mine")]
+    [InlineData("Debug_Lantern")]
+    [InlineData("Sword_Template_WIP")]
+    [InlineData("Training_Dummy_Straw")]
+    [InlineData("Base_Stairs_Secret_Fake")]
+    public void Catalog_never_hides_a_mods_item_by_its_name(string name)
     {
         var modItemId = new ItemId(0x01020304u);  // not a base-game id in ItemCatalog.Ships
         Assert.True(CreativeCatalog.Listed(modItemId, name, 0));
@@ -92,10 +98,13 @@ public sealed class CreativeSkillPointsTests
     }
 
     [Fact]
-    public void Catalog_keeps_the_older_Hidden_list_unchanged()
+    public void Catalog_still_hides_the_games_own_test_items()
     {
-        // Older Hidden ("_test", "test_", "debug", ...) stays untouched for all names, including Ability_Test_Mine.
-        Assert.False(CreativeCatalog.Listed(new ItemId(0x01020304u), "Ability_Test_Mine", 0));
+        var shipped = new ItemId(0x9b99eafeu);  // any id of the game: the name decides
+        Assert.True(CreativeCatalog.Listed(shipped, "Material_T1_OldBooks", 0));
+        Assert.False(CreativeCatalog.Listed(shipped, "Ability_Test_Mine", 0));
+        Assert.False(CreativeCatalog.Listed(shipped, "Base_Stairs_Secret_Fake", 0));
+        Assert.False(CreativeCatalog.Listed(new ItemId(0x01020304u), " ", 0));
         Assert.False(CreativeCatalog.Listed("Item_Test_Dummy", 0));
         Assert.False(CreativeCatalog.Listed("Base_Stairs_Secret_Fake", 0));
     }

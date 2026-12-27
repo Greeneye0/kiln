@@ -378,7 +378,7 @@ inline bool pin_module(const void* address) {
 // validating/loading. From the authorized root (the mod folder, or the engine folder for a scan) down, reject reparse
 // points (symlinks, junctions), alternate streams, "..", device/path aliases and a final path outside the root.
 // Ancestors above the root are the player's layout (a Steam library behind a symlink, Proton's Z:\ drive link) and
-// are pinned but not judged. Under Wine a symlink to a *file* is invisible to every Win32/NT query (Wine follows it and
+// are pinned when readable but not judged. Under Wine a symlink to a *file* is invisible to every Win32/NT query (Wine follows it and
 // flags only symlinks to directories), so that one case is left to the installer that writes the mod folder.
 class CheckedPath {
     std::vector<HANDLE> handles;
@@ -404,8 +404,7 @@ public:
         auto bi = base.begin(), fi = full.begin();
         for (; bi != base.end(); ++bi, ++fi)
             if (fi == full.end() || _wcsicmp(bi->c_str(), fi->c_str())) return fail("path outside mod folder");
-        // Pin the whole path (ancestors included) rather than trusting a checked leaf folder after a queued worker
-        // has allowed its ancestors to change; only components from the root down are inspected.
+        // Keep readable ancestors pinned as well as the checked root and its descendants.
         std::vector<fs::path> paths{base.root_path()};
         fs::path current = base.root_path();
         for (const auto& part : base.relative_path()) {
@@ -421,21 +420,46 @@ public:
             paths.push_back(current);
         }
         if (regular && paths.size() == root_index + 1) return fail("DLL is not inside mod folder");
+        HANDLE root_handle = INVALID_HANDLE_VALUE;
+        bool denied_ancestor = false;
         for (size_t i = 0; i < paths.size(); ++i) {
             const bool last = i + 1 == paths.size();
             HANDLE h = CreateFileW(paths[i].c_str(), GENERIC_READ,
                                   FILE_SHARE_READ | ((!last || !regular) ? FILE_SHARE_WRITE : 0), nullptr,
                                   OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+            DWORD code = h == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
+            if (h == INVALID_HANDLE_VALUE && code == ERROR_ACCESS_DENIED && i < root_index &&
+                !GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version")) {
+                // NTFS keeps a plain ancestor in place while a descendant is open. A junction can
+                // still be renamed with an attributes-only handle, and denial of listing says
+                // nothing about delete rights. Keep requiring the original handle for links.
+                h = CreateFileW(paths[i].c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+                code = h == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
+                if (h != INVALID_HANDLE_VALUE || code == ERROR_ACCESS_DENIED) {
+                    BY_HANDLE_FILE_INFORMATION info{};
+                    const DWORD attrs = h == INVALID_HANDLE_VALUE ? GetFileAttributesW(paths[i].c_str()) :
+                        (GetFileInformationByHandle(h, &info) ? info.dwFileAttributes : INVALID_FILE_ATTRIBUTES);
+                    if ((attrs & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) == FILE_ATTRIBUTE_DIRECTORY) {
+                        denied_ancestor = true;
+                        if (h == INVALID_HANDLE_VALUE) continue;
+                    } else {
+                        if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+                        h = INVALID_HANDLE_VALUE;
+                        code = ERROR_ACCESS_DENIED;
+                    }
+                }
+            }
             if (h == INVALID_HANDLE_VALUE) {
                 // Which part of the path and Windows' own reason: a missing folder, one another program holds, no rights.
-                const DWORD code = GetLastError();
                 return fail(("cannot open " + path_utf8(paths[i]) + " safely (missing or in use, error " + std::to_string(code) + ")").c_str());
             }
             handles.push_back(h);
             // Components above the authorized root are the player's layout (a Steam library behind a symlink,
-            // Proton's drive links such as Z:\ -> /). They stay open (pinned) but are not judged; containment is
-            // enforced from the root down, and by the final-path comparison below.
+            // Proton's drive links such as Z:\ -> /). They stay open (pinned) when readable but are not judged;
+            // containment is enforced from the root down, and by the final-path comparison below.
             if (i < root_index) continue;
+            if (i == root_index) root_handle = h;
             // Wine ignores FILE_FLAG_OPEN_REPARSE_POINT for Unix symlinks: the handle is the link's target and
             // reports its attributes. Wine's path queries do flag a symlink to a directory as a reparse point, so ask
             // by name as well (on Windows both agree).
@@ -447,15 +471,29 @@ public:
                 (last && regular && (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))) return fail("symlink, junction or wrong file type");
         }
         // Also compare final paths; Wine and filesystem redirectors may resolve links while opening a handle.
-        auto final_path = [](HANDLE h) {
+        auto final_path = [](HANDLE h, DWORD flags, DWORD* err) {
             std::wstring path(32768, L'\0');
-            DWORD n = GetFinalPathNameByHandleW(h, path.data(), static_cast<DWORD>(path.size()), FILE_NAME_NORMALIZED);
-            if (!n || n >= path.size()) return std::wstring();
+            SetLastError(0);
+            DWORD n = GetFinalPathNameByHandleW(h, path.data(), static_cast<DWORD>(path.size()), flags);
+            if (!n || n >= path.size()) {
+                if (err) *err = n ? ERROR_INSUFFICIENT_BUFFER : GetLastError();
+                return std::wstring();
+            }
             path.resize(n);
             return path;
         };
-        const auto resolved_root = final_path(handles[root_index]);
-        const auto resolved_file = final_path(handles.back());
+        DWORD err_root = 0, err_file = 0;
+        auto resolved_root = final_path(root_handle, FILE_NAME_NORMALIZED, &err_root);
+        auto resolved_file = final_path(handles.back(), FILE_NAME_NORMALIZED, &err_file);
+        // On local NTFS, FILE_NAME_NORMALIZED works below an unlistable ancestor; if a redirector or share denies it
+        // with ERROR_ACCESS_DENIED, fall back to FILE_NAME_OPENED for both handles together, never for only one.
+        const bool root_denied = resolved_root.empty() && err_root == ERROR_ACCESS_DENIED;
+        const bool file_denied = resolved_file.empty() && err_file == ERROR_ACCESS_DENIED;
+        if (denied_ancestor && (root_denied || file_denied) &&
+            (root_denied || !resolved_root.empty()) && (file_denied || !resolved_file.empty())) {
+            resolved_root = final_path(root_handle, FILE_NAME_OPENED, nullptr);
+            resolved_file = final_path(handles.back(), FILE_NAME_OPENED, nullptr);
+        }
         if (resolved_root.empty() || resolved_file.empty() ||
             _wcsnicmp(resolved_root.c_str(), resolved_file.c_str(), resolved_root.size()) ||
             (resolved_file.size() > resolved_root.size() && resolved_root.back() != L'\\' && resolved_file[resolved_root.size()] != L'\\'))
