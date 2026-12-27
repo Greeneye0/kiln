@@ -323,6 +323,9 @@ struct World {
     Ops ops;
     std::unique_ptr<Pager> pager;
     std::vector<std::string> faults;
+    // another DLL's hook on skills/TreePageUpdate (empty: none): under Kiln's (it hooked first: Kiln's original runs
+    // it), or over it
+    std::function<void(uintptr_t)> hook_under, hook_over;
 
     World(const Tree& t, const PageLayout* kiln, bool enabled = true, BridgePolicy policy = {}) : tree(t) {
         mem.a = &arena;
@@ -405,7 +408,14 @@ struct World {
 
     // ---- dispatch: the hooked functions' entries ----
     void d_init(uintptr_t s, uintptr_t r) { pager ? pager->on_init(s, r) : g_init(s, r); }
-    void d_update(uintptr_t s) { pager ? pager->on_update(s) : g_update(s); }
+    void d_update(uintptr_t s) {
+        if (hook_over) hook_over(s);
+        pager ? pager->on_update(s) : under_update(s);
+    }
+    void under_update(uintptr_t s) {  // what Kiln's hook calls
+        if (hook_under) hook_under(s);
+        g_update(s);
+    }
     void d_root_walk(uintptr_t s, uintptr_t e, uint32_t skip, uint16_t depth) {
         pager ? pager->on_root_walk(s, e, skip, depth) : g_root_walk(s, e, skip, depth);
     }
@@ -754,7 +764,7 @@ struct World {
 };
 
 void Ops::init(uintptr_t s, uintptr_t r) { w->g_init(s, r); }
-void Ops::update(uintptr_t s) { w->g_update(s); }
+void Ops::update(uintptr_t s) { w->under_update(s); }
 void Ops::root_walk(uintptr_t s, uintptr_t e, uint32_t skip, uint16_t depth) { w->g_root_walk(s, e, skip, depth); }
 uint8_t Ops::can_unlearn(uintptr_t s, uintptr_t e) { return w->g_can_unlearn(s, e); }
 void Ops::draw_nodes(uintptr_t s, void* off, uint8_t allow) { w->g_draw_nodes(s, off, allow); }
@@ -1703,6 +1713,189 @@ void test_bridge_policy() {
     }
 }
 
+// ---- 4. another DLL's tree in the page ----
+
+// ShroudLink's client addon 0.9.0 as it acts on the page (its public source, mod/client/src/skilltree.rs frame_hook):
+// its hook on skills/TreePageUpdate. While a mod's tab is open it puts that tree's lists into the block, with nodes in
+// its own memory; when the tab closes it rebuilds the game's lists with the page's builder; it learns the looks of the
+// game's nodes (the icons its mods' trees borrow) from what the block lists, until it has seen a skill, and again each
+// time it puts a tree in.
+struct Addon {
+    World& w;
+    static constexpr uint32_t kNodes = 7;
+    uintptr_t nodes = 0;  // its runtime nodes
+    const std::pair<uint16_t, uint16_t> links[6] = {{0, 1}, {1, 2}, {2, 3}, {0, 4}, {4, 5}, {5, 6}};
+    bool tab = false, catalog = false;
+    uintptr_t installed = 0;
+    std::set<uint32_t> looks;
+    int calls = 0;
+
+    static uint32_t id(uint32_t i) { return 0x7a000001u + i * 0x1010u; }
+
+    explicit Addon(World& world) : w(world) {
+        nodes = w.arena.alloc(G::R_SIZE * kNodes);
+        for (uint32_t i = 0; i < kNodes; ++i) {
+            const uintptr_t r = nodes + i * G::R_SIZE;
+            put<uint32_t>(r, id(i));
+            put<uint8_t>(r + G::R_TYPE, i ? 1 : 0);
+            put<float>(r + G::R_POS, 300.0f + 110.0f * static_cast<float>(i));
+            put<float>(r + G::R_POS + 4, 400.0f + (i > 3 ? 130.0f : 0.0f));
+            put<uint16_t>(r + G::R_COST, static_cast<uint16_t>(i));
+            put<uint8_t>(r + G::R_MAXL, 1);
+            put<uint8_t>(r + G::R_UNL, i == 1 ? 1 : 0);
+            put<uint8_t>(r + G::R_LVL, i == 1 ? 1 : 0);
+        }
+    }
+    bool ours(uintptr_t s) const {
+        const uintptr_t r = get<uintptr_t>(World::entry(s, 0) + G::E_REC);
+        return get<uint16_t>(s + G::NCOUNT) && r >= nodes && r < nodes + G::R_SIZE * kNodes;
+    }
+    void learn(uintptr_t s) {
+        for (uint16_t i = 0; i < std::min<uint16_t>(get<uint16_t>(s + G::NCOUNT), G::NODE_CAP); ++i) {
+            const uintptr_t r = get<uintptr_t>(World::entry(s, i) + G::E_REC);
+            if (!r) continue;
+            looks.insert(get<uint32_t>(r));
+            catalog = catalog || get<uint8_t>(r + G::R_TYPE) == 2;
+        }
+    }
+    void put_lists(uintptr_t s) {
+        std::memset(reinterpret_cast<void*>(s + G::ENT), 0, G::NODE_CAP * G::ESZ);
+        uint8_t starts = 0;
+        for (uint32_t i = 0; i < kNodes; ++i) {
+            const uintptr_t e = World::entry(s, i), r = nodes + i * G::R_SIZE;
+            put<uint32_t>(e, id(i));
+            put<float>(e + G::E_DIST, FLT_MAX);
+            put<uint16_t>(e + G::E_REACH, 0xff00);
+            put<uintptr_t>(e + G::E_REC, r);
+            if (!get<uint8_t>(r + G::R_TYPE)) put<uintptr_t>(s + G::ROOTS + 8 * starts++, e);
+        }
+        put<uint16_t>(s + G::NCOUNT, kNodes);
+        put<uint8_t>(s + G::RCOUNT, starts);
+        uint16_t n = 0;
+        for (auto [a, b] : links) {
+            put<uint16_t>(s + G::LINKS + 4 * n, a);
+            put<uint16_t>(s + G::LINKS + 4 * n + 2, b);
+            ++n;
+            for (auto [from, to] : {std::make_pair(a, b), std::make_pair(b, a)}) {
+                const uintptr_t e = World::entry(s, from);
+                const uint8_t c = get<uint8_t>(e + G::E_NBC);
+                put<uint16_t>(e + G::E_NB + 2 * c, to);
+                put<uint8_t>(e + G::E_NBC, static_cast<uint8_t>(c + 1));
+            }
+        }
+        put<uint16_t>(s + G::LCOUNT, n);
+        for (auto at_ : {G::HOVERED, G::ACTIVE, G::SELECTED}) put<uint64_t>(s + at_, G::NONE);
+        put<uint16_t>(s + G::VCOUNT, 0);
+    }
+    void frame(uintptr_t s) {
+        ++calls;
+        if (tab) {
+            if (installed != s || !ours(s)) {
+                if (installed != s) learn(s);
+                put_lists(s);
+                installed = s;
+            }
+        } else if (installed) {
+            if (installed == s && get<uintptr_t>(s + G::UIREC)) w.d_init(s, get<uintptr_t>(s + G::UIREC));
+            installed = 0;
+        } else if (!catalog) {
+            learn(s);
+        }
+    }
+    bool drew_only_its_tree(const Frame& f) const {
+        if (f.nodes.size() != kNodes || f.links.size() != 6) return false;
+        for (uint32_t i = 0; i < kNodes; ++i)
+            if (f.nodes[i].id != id(i)) return false;
+        for (size_t i = 0; i < 6; ++i)
+            if (f.links[i] != std::make_pair(id(links[i].first), id(links[i].second))) return false;
+        return true;
+    }
+};
+
+// 264 nodes with skills (type 2: the nodes with an icon) on both sides of the page's 256
+Tree tree_skills() {
+    Tree t = tree_264();
+    for (size_t i : {5u, 90u, 255u, 257u, 259u, 262u}) t.nodes[i].type = 2;
+    return t;
+}
+
+bool knows_every_skill(const Addon& a, const Tree& t) {
+    for (const Node& nd : t.nodes)
+        if (nd.type == 2 && !a.looks.count(nd.id)) return false;
+    return true;
+}
+
+void test_foreign_tree() {
+    std::puts("== another DLL's tree in the page (ShroudLink's client addon) over a tree past the page's caps");
+    if (g_vanilla_only) return;
+    const PageLayout l = client_layout();
+    const Tree t = tree_skills();
+    for (bool under : {true, false}) {  // the addon loaded first (its hook under Kiln's), and loaded late (over it)
+        for (bool open_at_first : {false, true}) {
+            World k(t, &l), v(t, nullptr);  // v: the game and the addon, no Kiln
+            Addon ak(k), av(v);
+            const auto load = [&](World& w, Addon& a) {
+                w.in.view_half = 1e9f;
+                (under ? w.hook_under : w.hook_over) = [&a](uintptr_t s) { a.frame(s); };
+                a.tab = open_at_first;
+            };
+            load(k, ak);
+            load(v, av);
+            Diff diff;
+            auto same = [&](const char* tag) {
+                const Frame fk = k.frame(), fv = v.frame();
+                CHECK(ak.drew_only_its_tree(fk));
+                compare(fv, fk, tag, diff.frames, false, &diff);
+                return fk;
+            };
+            if (!open_at_first) {
+                for (int i = 0; i < 3; ++i) CHECK(k.frame().nodes.size() == 264);
+                v.frame();
+                CHECK(k.pager->served() == 1 && ak.calls >= 3);  // the hook under Kiln's runs on a served page too
+                if (under) CHECK(knows_every_skill(ak, t));      // every icon there is to borrow
+                ak.tab = av.tab = true;
+            }
+            for (int round = 0; round < 2; ++round) {
+                for (int i = 0; i < 4; ++i) same("the mod's tree");
+                k.in.mouse = v.in.mouse = Addon::id(2);
+                for (int i = 0; i < 3; ++i) same("hovering its node");
+                CHECK(k.frame().active == Addon::id(2) && v.frame().active == Addon::id(2));
+                k.in.mouse = v.in.mouse = 0;
+                CHECK(k.pager->served() == 0 && !k.pager->faulted());
+                ak.tab = av.tab = false;  // back to the SKILLS tab: the game's tree, with all of Kiln's nodes, at once
+                const Frame back = k.frame();
+                v.frame();
+                CHECK(back.nodes.size() == 264 && drawn_where_projected(k, back) && k.pager->served() == 1);
+                CHECK(k.frame().nodes.size() == 264 && k.faults.empty());
+                v.frame();
+                ak.tab = av.tab = true;
+            }
+        }
+    }
+    {  // The HUD's badge check (Init, Update, BestNode on its own block) reaches it too: the addon's first look
+        World k(t, &l);
+        Addon a(k);
+        k.hook_under = [&](uintptr_t s) { a.frame(s); };
+        const uint16_t badge = k.hud_badge();
+        CHECK(a.calls == 1 && knows_every_skill(a, t));
+        World plain(t, &l);
+        CHECK(plain.hud_badge() == badge);  // and counts the same
+    }
+    {  // What runs under Kiln's hook gets a served block with no links: the game's own Update does nothing with it
+        World k(t, &l), plain(t, &l);
+        std::vector<uint16_t> links_seen;
+        k.hook_under = [&](uintptr_t s) { links_seen.push_back(get<uint16_t>(s + G::LCOUNT)); };
+        for (World* w : {&k, &plain}) w->in.view_half = 1e9f;
+        Diff diff;
+        for (int i = 0; i < 6; ++i) {
+            k.in.mouse = plain.in.mouse = t.nodes[static_cast<size_t>(40 + 40 * i)].id;
+            compare(plain.frame(), k.frame(), "with a hook under Kiln's", i, false, &diff);
+        }
+        CHECK(links_seen.size() == 6 && std::count(links_seen.begin(), links_seen.end(), 0) == 6);
+        CHECK(!k.pager->faulted() && k.pager->served() == 1);
+    }
+}
+
 void test_layout() {
     std::puts("== the layout's checks");
     const PageLayout l = client_layout();
@@ -1739,6 +1932,7 @@ int main(int argc, char** argv) {
     test_274();
     test_changes();
     test_bridge_policy();
+    test_foreign_tree();
     if (g_failed) {
         std::printf("FAIL test_page_overflow%s: %d of %d checks failed\n", g_vanilla_only ? " --vanilla" : "", g_failed,
                     g_checks);

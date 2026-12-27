@@ -31,6 +31,11 @@
 //               the hover sound and the selection as for that node.
 //   DrawLink    draws every link through two scratch slots at the top of `entries`.
 //   BestNode    answers from all nodes (the HUD badge) through the last slot of `entries`.
+// Another DLL may draw a tree of its own on the page: ShroudLink's client addon does for a mod's tree, from its own hook
+// on skills/TreePageUpdate, under Kiln's when it loads first (its signatures and Kiln's symbols name the same
+// functions). So Update calls what is under it on every frame, on a served block with no links (the game's Update starts
+// at the link count and does nothing then), and a block that lists a node that is not the records' own is left to the
+// game's functions until the game's Init fills it again.
 // After DrawNodes, until the next Update, the block holds a few slots again: r13's node, the picked, selected, hovered
 // and nearest nodes (one copy each), with active / selected / hovered / nearest pointing at them, so the hover, learn
 // and tooltip code (and anything else of the game's between two frames) sees the page as the game would, and every index
@@ -71,6 +76,8 @@ inline constexpr uint64_t kMaxMapCap = 1ull << 16;
 inline constexpr int64_t kMaxEntrySize = 512;
 // kiln-game-value: not a game value: updates after which the sidecar of a block no update reaches any more is dropped
 inline constexpr uint64_t kIdleUpdates = 4096;
+// kiln-game-value: kiln.types keen::SkillNodeType.ActiveSkill (docs/re/progression.md; tree.h's kActive): has its icon
+inline constexpr uint8_t kSkillWithIcon = 2;
 
 // Every offset and cap comes from sigdb client.d/skills-page.json (captured from the page's instructions per build).
 struct PageLayout {
@@ -567,6 +574,48 @@ inline bool root_walk_inline(Mem& m, uintptr_t state, uintptr_t entry, uint32_t 
     return m.wr(at(state, L.visited_count), vc);
 }
 
+// Whether the block lists a node that is not the tree's own: another DLL put its tree into the page. The tree's own are
+// the records map's values (where the game's Init points an entry) and, for a served block, the sidecar's records (a map
+// the game has rebuilt since). False: a read failed.
+inline bool holds_foreign_tree(Mem& m, uintptr_t state, uintptr_t ui_records, const PageLayout& L, const Sidecar* sc,
+                               bool* foreign) {
+    *foreign = false;
+    uint16_t count = 0;
+    uintptr_t values = 0;
+    uint64_t cap = 0;
+    if (!m.rd(at(state, L.node_count), &count) || !m.rd(at(ui_records, L.map_values), &values) ||
+        !m.rd(at(ui_records, L.map_cap), &cap) || cap > kMaxMapCap)
+        return false;
+    const uintptr_t end = values + static_cast<uintptr_t>(cap * static_cast<uint64_t>(L.rec_size));
+    for (int64_t i = 0; i < std::min<int64_t>(count, L.node_cap); ++i) {
+        uintptr_t rec = 0;
+        if (!m.rd(at(state, L.entries + i * L.entry_size + L.entry_record), &rec)) return false;
+        if (rec >= values && rec < end) continue;
+        if (sc && std::binary_search(sc->node_recs.begin(), sc->node_recs.end(), rec)) continue;
+        *foreign = true;
+        break;
+    }
+    return true;
+}
+
+// Right after the game's Init a served block lists the first nodes of the records only. What runs under Kiln's Update
+// hook may learn the skills' icons from it (ShroudLink's client addon lends them to a mod tree's nodes), so for that
+// call the block lists the skills first, then the others. False: a read or a write failed.
+inline bool list_skills_first(Mem& m, uintptr_t state, const Sidecar& sc, const PageLayout& L) {
+    int64_t n = 0;
+    for (const bool skills : {true, false}) {
+        for (uint32_t i = 0; i < sc.node_count() && n < L.node_cap; ++i) {
+            uint8_t type = 0;
+            if (!m.rd(at(sc.node_recs[i], L.rec_type), &type)) return false;
+            if ((type == kSkillWithIcon) != skills) continue;
+            if (!m.write(at(state, L.entries + n * L.entry_size), sc.entry_ptr(i), static_cast<size_t>(L.entry_size)))
+                return false;
+            ++n;
+        }
+    }
+    return m.wr(at(state, L.node_count), static_cast<uint16_t>(n));
+}
+
 // The page's per-frame work over every node, then the proxy slots (Update's place in the frame: after the page's own
 // projection loop, before r13, the badge scan, the respec walk and the draws). The sidecar's picks are this frame's.
 inline bool update_sidecar(Mem& m, uintptr_t state, Sidecar& sc, const PageLayout& L,
@@ -1022,6 +1071,10 @@ public:
             if (!sc) return ops_.update(state);
             return defer_page(state);
         }
+        bool foreign = false;
+        if (!call_under(state, records, sc.get(), generation, &foreign)) return;
+        if (foreign) return drop(state);  // another DLL's tree: the game's own functions draw it
+        sc = find(state);                 // an Init from under the hook replaces it
         auto& sig = scratch_;
         const bool read = read_records_sig(m_, records, L_, sig);
         if (interrupted(state, generation)) return;
@@ -1046,11 +1099,11 @@ public:
             if (!store(state, sc, generation)) return empty_page(state);
         } else if (!sc) {
             // the game's Init saw a tree that fit; one that grew past the page's caps since gets a sidecar now
-            if (sig == last_fit_) return run_inline_update(state, generation);
+            if (sig == last_fit_) return filter_inline(state, generation);
             auto built = std::make_shared<Sidecar>();
             if (!inspect_and_build(sig, L_, nullptr, built.get())) {
                 last_fit_ = sig;
-                return run_inline_update(state, generation);
+                return filter_inline(state, generation);
             }
             Picks picks{};
             if (!read_picks(m_, state, L_, [&](uint64_t i) { return inline_id(m_, state, L_, i); }, &picks))
@@ -1297,8 +1350,37 @@ private:
         return true;
     }
 
+    // What is under Kiln's Update hook, for this frame: a DLL that hooked the function before Kiln does its own per-frame
+    // work there, and has the game's Init put the game's lists back when it is done with the page. A block Kiln serves
+    // gets no links for the call, so the game's Update does nothing to it. False: the frame is over (a fault, or the
+    // world ended under the call). *foreign: the block holds another DLL's tree (put there under this call, or by a hook
+    // over Kiln's before it).
+    bool call_under(uintptr_t state, uintptr_t records, const Sidecar* sc, uint64_t generation, bool* foreign) {
+        const auto failed = [&](const char* what) {
+            if (!interrupted(state, generation)) fail_update(state, what);
+            return false;
+        };
+        if (!holds_foreign_tree(m_, state, records, L_, sc, foreign)) return failed("reading the page's nodes");
+        if (sc && !*foreign) {
+            if (sc->space == Sidecar::Space::Inline && !list_skills_first(m_, state, *sc, L_))
+                return failed("listing the skills for the page's update");
+            if (!m_.wr(at(state, L_.link_count), uint16_t{0})) return failed("setting the page's links aside");
+        }
+        if (interrupted(state, generation)) return false;
+        ops_.update(state);
+        if (interrupted(state, generation)) return false;
+        const auto after = find(state);
+        if (!holds_foreign_tree(m_, state, records, L_, after.get(), foreign)) return failed("reading the page's nodes");
+        return true;
+    }
+
     void run_inline_update(uintptr_t state, uint64_t generation) {
         ops_.update(state);
+        filter_inline(state, generation);
+    }
+
+    // After the game's Update on a block its own page serves.
+    void filter_inline(uintptr_t state, uint64_t generation) {
         if (policy_.blocked()) {
             const bool ok = filter_inline_reachable(m_, state, L_, policy_);
             if (interrupted(state, generation)) return;
