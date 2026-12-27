@@ -122,7 +122,8 @@ pub(crate) fn package_snapshot(source: &Path, dest: &Path) -> Result<(Pin, KilnM
     }
     let input = std::fs::File::open(source)?;
     let metadata = input.metadata()?;
-    if !metadata.is_file() || metadata.len() > MAX_PACKAGE { return Err(bad("expected a package under 4 GiB")); }
+    if !metadata.is_file() { return Err(bad("select a regular .kiln file")); }
+    if metadata.len() > MAX_PACKAGE { return Err(bad("expected a package under 4 GiB").with_detail(serde_json::json!({"importLimit": "modSize"}))); }
     if let Some(parent) = dest.parent() {
         crate::quick::check_free_space(parent, metadata.len())?;
     }

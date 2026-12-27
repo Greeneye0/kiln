@@ -1,6 +1,7 @@
 // Small formatters.
 import { toKilnError } from "../api/shared";
 import { formatLocale, t } from "../i18n";
+import en from "../i18n/en.json" with { type: "json" };
 
 export function fmtBytes(n: number | null | undefined): string {
   if (n === null || n === undefined) return "-";
@@ -54,6 +55,17 @@ export function splitPath(path: string): [string, string] {
   return [trimmed.slice(0, i), trimmed.slice(i)];
 }
 
+// A mixed drop keeps only each skipped item's reason. Translate the same Kiln messages as
+// structured refusals, leaving arbitrary diagnostics and filenames untouched.
+export function importReason(message: string): string {
+  const disk = /^Not enough free disk space: ([\d.]+ [KMGT]?B) needed, ([\d.]+ [KMGT]?B) free\. Free some space and try again\.$/.exec(message);
+  if (disk) return t("errors.diskSpace", { needed: disk[1], free: disk[2] });
+  for (const [key, text] of Object.entries(en.errors.importLimit)) {
+    if (key !== "linkSize" && text === message) return t(`errors.importLimit.${key}`);
+  }
+  return message;
+}
+
 export function errorText(e: unknown): string {
   const k = toKilnError(e);
   if (k.detail && typeof k.detail === "object") {
@@ -68,6 +80,10 @@ export function errorText(e: unknown): string {
         case "zipSize": return t("errors.importLimit.zipSize");
         case "zip64": return t("errors.importLimit.zip64");
         case "zipEntries": return t("errors.importLimit.zipEntries");
+        case "memoryFile": return t("errors.importLimit.memoryFile");
+        case "zipPassword": return t("errors.importLimit.zipPassword");
+        case "zipPaths": return t("errors.importLimit.zipPaths");
+        case "rarTimeout": return t("errors.importLimit.rarTimeout");
         case "zipMismatch": return t("errors.importLimit.zipMismatch");
         case "sevenzSize": return t("errors.importLimit.sevenzSize");
         case "sevenzMismatch": return t("errors.importLimit.sevenzMismatch");
@@ -80,5 +96,5 @@ export function errorText(e: unknown): string {
       }
     }
   }
-  return k.message;
+  return importReason(k.message);
 }

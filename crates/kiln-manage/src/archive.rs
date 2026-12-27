@@ -127,7 +127,7 @@ pub(crate) fn unpack_sevenz(path: &Path, dest: &Path) -> Result<()> {
             let cap = entry.size.min(allowance);
             let n = std::io::copy(&mut reader.take(cap + 1), &mut out).map_err(crate::util::io_at(&target, "writing"))?;
             if n > allowance || n != entry.size {
-                return Err(limit_error("sevenzMismatch", "Expanded 7z exceeds its declared size or the 4 GiB import limit."));
+                return Err(limit_error("sevenzMismatch", "The 7z archive is damaged or an entry does not match its declared size."));
             }
             total += n;
             Ok(())
@@ -294,7 +294,7 @@ pub(crate) fn unpack_rar_with(tool: Option<Tool>, archive: &Path, dest: &Path, s
             let _ = child.kill();
             let _ = child.wait();
             return Err(if started.elapsed() > RAR_TIMEOUT {
-                Error::new(ErrorCode::Refused, "This .rar took too long to unpack.")
+                crate::quick::limit_error("rarTimeout", "This .rar took too long to unpack.")
             } else {
                 crate::quick::limit_error("rarSize", "Expanded .rar exceeds the import limits (10,000 entries, 4 GiB).")
             });

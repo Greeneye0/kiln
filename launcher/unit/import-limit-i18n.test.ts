@@ -15,8 +15,12 @@ const REQUIRED_KEYS = [
   "errors.importLimit.zip64",
   "errors.importLimit.zipEntries",
   "errors.importLimit.zipMismatch",
+  "errors.importLimit.memoryFile",
+  "errors.importLimit.zipPassword",
+  "errors.importLimit.zipPaths",
   "errors.importLimit.sevenzSize",
   "errors.importLimit.sevenzMismatch",
+  "errors.importLimit.rarTimeout",
   "errors.importLimit.rarSize",
   "errors.importLimit.nexusDownload",
   "errors.importLimit.nexusUnpacked",
@@ -75,7 +79,30 @@ test("errorText translates structured disk space and import limit refusals in th
   expect(errorText({ code: "refused", message: "raw", detail: { importLimit: "linkSize", host: "example.org" } }))
     .toContain("example.org");
 
+  // ImportReport.skipped has only a reason string, including for a mixed drop.
+  expect(errorText({ code: "refused", message: loadLocale("en")["errors.importLimit.dll"] })).toBe(loadLocale("de")["errors.importLimit.dll"]);
+  expect(errorText({ code: "refused", message: "Not enough free disk space: 5.0 GB needed, 0 B free. Free some space and try again." }))
+    .toContain("Nicht genug freier Speicherplatz");
+
   // Unknown detail falls back cleanly to backend message.
   expect(errorText({ code: "refused", message: "Something else", detail: { importLimit: "unknownKind" } }))
     .toBe("Something else");
+});
+
+test("every import refusal selects the right localized limit", () => {
+  for (const tag of LOCALES) {
+    const table = loadLocale(tag);
+    if (tag !== "en") registerLocale(tag, JSON.parse(readFileSync(join(import.meta.dir, "..", "src", "i18n", tag + ".json"), "utf8")));
+    setLanguage(tag);
+    for (const key of REQUIRED_KEYS.slice(1)) {
+      const kind = key.split(".").pop()!;
+      const msg = errorText({ code: "refused", message: "raw", detail: { importLimit: kind, host: "example.org" } });
+      expect(msg).toBe(table[key].replace("{host}", "example.org"));
+      if (["modSize", "zipSize", "zip64", "sevenzSize", "rarSize", "nexusDownload", "nexusUnpacked", "linkSize"].includes(kind)) {
+        expect(msg).toMatch(/4\s*GiB/);
+      }
+      if (kind === "dll" || kind === "memoryFile") expect(msg).toMatch(/512\s*MiB/);
+      if (kind === "zipPaths") expect(msg).toContain("32");
+    }
+  }
 });

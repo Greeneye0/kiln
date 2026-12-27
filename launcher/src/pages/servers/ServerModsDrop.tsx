@@ -17,6 +17,7 @@ import * as api from "../../api/commands";
 import type { PackExtra, PackSkip, ServerAddItem, ServerAddOptions, ServerAddPlan, ServerAddResult } from "../../api/commands";
 import { qk, useActiveProfile, useGame, useProfiles } from "../../api/hooks";
 import { Banner, Button, Modal, Skeleton, Toggle, errorText, pickPaths, runTask, toast } from "../../ui";
+import { importReason } from "../../ui/format";
 import { t as tr, useT } from "../../i18n";
 import { flowRunning, runFlow, type FlowSpec } from "./serverActions";
 import { restartFlow, stepStart, stepStop } from "./serverFlows";
@@ -349,7 +350,7 @@ export function ServerAddDialog({ id, name, paths, onClose }: { id: string; name
             )}
             {(plan.skipped.length > 0 || plan.notes.length > 0) && (
               <Fold title={t("servers.addMods.leftOut", { count: plan.skipped.length + plan.notes.length })}>
-                {plan.skipped.map((s) => <span key={s.path} className="k-hint"><span className="k-mono">{s.path.split(/[\\/]/).pop()}</span>: {s.reason}</span>)}
+                {plan.skipped.map((s) => <span key={s.path} className="k-hint"><span className="k-mono">{s.path.split(/[\\/]/).pop()}</span>: {importReason(s.reason)}</span>)}
                 {plan.notes.map((n) => <span key={n} className="k-hint">{n}</span>)}
               </Fold>
             )}

@@ -295,7 +295,7 @@ fn prepare(dirs: &DataDirs, id: &str, lock: &Path, labels: &[String]) -> Result<
             crate::community_offers::snapshot(&file, &copy)?
         };
         total += pin.size;
-        if total > crate::quick::MAX_IMPORT_BYTES { return Err(Error::invalid("The selected packages exceed 4 GiB.")); }
+        if total > crate::quick::MAX_IMPORT_BYTES { return Err(Error::invalid("The selected packages exceed 4 GiB.").with_detail(serde_json::json!({"importLimit": "modSize"}))); }
         if pin.sha256 != source.sha256 || pin.version != source.version || m.id != source.id {
             return Err(Error::new(ErrorCode::HashMismatch, format!(
                 "Locked file {} no longer matches the expected ID, version or SHA-256. Review the new selection.", source.label)));

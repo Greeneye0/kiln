@@ -831,7 +831,7 @@ pub fn download(url: &str, sha256: &str, dest: &Path, allow_http: bool, progress
     let mut resp = agent.get(url).call().map_err(|e| err(ErrorCode::Network, format!("downloading {url}: {e}")))?;
     let total = resp.body().content_length();
     if total.is_some_and(|n| n > MAX_DOWNLOAD) {
-        return Err(err(ErrorCode::Refused, format!("the modpack is {} bytes, over the 4 GiB limit", total.unwrap_or(0))));
+        return Err(crate::quick::limit_error("nexusDownload", "The file is over Kiln's 4 GiB download limit."));
     }
     if let (Some(dir), Some(len)) = (dest.parent(), total) {
         crate::quick::check_free_space(dir, len)?;
@@ -857,7 +857,7 @@ pub fn download(url: &str, sha256: &str, dest: &Path, allow_http: bool, progress
             }
             got += n as u64;
             if got > MAX_DOWNLOAD {
-                return Err(err(ErrorCode::Refused, "the modpack is over the 4 GiB limit"));
+                return Err(crate::quick::limit_error("nexusDownload", "The file is over Kiln's 4 GiB download limit."));
             }
             h.update(&buf[..n]);
             f.write_all(&buf[..n])?;
