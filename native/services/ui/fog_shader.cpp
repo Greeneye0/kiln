@@ -442,7 +442,8 @@ VkResult fog_create_compute_pipelines(const FogReal& real, VkDevice device, VkPi
         if (say_it) say(KILN_LOG_WARN, "kiln/state/fog-patch.trying cannot be written or a parallel compile failed: using the original shader");
         VkResult own = VK_SUCCESS;
         if (remake_with_game_module(real, last, device, cache, count, infos, allocator, pipelines, false, &own)) return own;
-        return VK_ERROR_INITIALIZATION_FAILED; // never send an unguarded patch to the compiler
+        // The driver could not even make the game's own module again: the module the game holds is the last chance.
+        return real.create_compute_pipelines(device, cache, count, infos, allocator, pipelines);
     }
     const VkResult r = real.create_compute_pipelines(device, cache, count, infos, allocator, pipelines);
     marker_end(entry);
