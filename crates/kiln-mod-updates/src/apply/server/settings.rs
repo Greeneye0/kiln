@@ -101,7 +101,12 @@ fn changes(dirs: &DataDirs, host: &dyn Host, entry: u64, mods: &[String], others
     }
     let mut out = Vec::new();
     let before = files_in(&from)?;
-    for (rel, file) in &before {
+    let files = host.config_files().map_err(refused)?;
+    let others = owners(dirs, host, &files, others);
+    // A longer mod id can have taken ownership since this copy was made.
+    // Apply today's ownership rule to replacements as well as removals.
+    let restore = owned(before.iter().map(|(rel, _)| rel.clone()).collect(), mods, &others);
+    for (rel, file) in before.iter().filter(|(rel, _)| restore.contains(rel)) {
         let data = std::fs::read(file).map_err(io_at(file, "reading"))?;
         // (one that has grown too large to copy is left alone)
         if now(host, rel)?.is_none_or(|is| is != data && is.len() <= MAX_CONFIG) {
@@ -109,8 +114,6 @@ fn changes(dirs: &DataDirs, host: &dyn Host, entry: u64, mods: &[String], others
         }
     }
     // a file the new version made
-    let files = host.config_files().map_err(refused)?;
-    let others = owners(dirs, host, &files, others);
     out.extend(owned(files, mods, &others).into_iter()
         .filter(|rel| !before.iter().any(|(old, _)| old.eq_ignore_ascii_case(rel))).map(|rel| (rel, None)));
     Ok(out)

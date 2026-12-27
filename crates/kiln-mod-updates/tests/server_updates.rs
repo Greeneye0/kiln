@@ -886,6 +886,21 @@ fn going_back_asks_about_settings_and_keeps_both_sets() {
     }
 }
 
+#[test]
+fn review_going_back_checks_new_owners_of_old_files() {
+    let w = world("new-owner");
+    w.lamp();
+    put(&w.server.folder, "kiln/config/lamp-post.json", b"old");
+    let id = w.updated(&["lamp"]);
+    w.server.restart();
+    w.check();
+    w.server.an_hour_later();
+    w.seed(server_mod("lamp-post", "1.0.0"));
+    put(&w.server.folder, "kiln/config/lamp-post.json", b"posts");
+    w.back(id, SettingsChoice::Before);
+    assert_eq!(w.config("lamp-post.json").as_deref(), Some("posts"));
+}
+
 /// A mod taken off the server keeps its settings when a mod with a shorter id goes back: `lamp-post.json` is no file
 /// that `lamp`'s new version made, though `lamp-post` is not on the server any more.
 #[test]
