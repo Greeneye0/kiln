@@ -914,7 +914,7 @@ void test_comparator_catches_breaks(const std::shared_ptr<const registry::Schema
     }
 }
 
-// ---- 2,000 seeded generated differential cases (from 1,501 on with 1.0's own rules: "*" texts, list elements in conditions, open enums) ----
+// ---- 2,000 seeded generated differential cases (from 1,501 on with 1.0's own rules: "*" texts, list elements, open enums) ----
 void test_generated_cases(const std::shared_ptr<const registry::Schema>& schema) {
     size_t inc_cnt = 0, fb_cnt = 0, texts_seen = 0, element_game = 0, element_adopted = 0, enum_game = 0, enum_adopted = 0;
     const char* fe_mods[] = {"alpha", "beta", "gamma"};
@@ -1080,20 +1080,26 @@ void test_generated_cases(const std::shared_ptr<const registry::Schema>& schema)
                     if (pick(2)) texts["*"] = m.id + " all";
                     if (pick(2)) texts["de"] = m.id + " de";
                     if (texts.empty() || pick(2)) texts["fr"] = m.id + " fr";
-                    dst.push_back({{"registry", reg_of[t]}, {"select", id}, {pick(2) ? "name" : "description", texts}});
+                    json edit = {{"registry", reg_of[t]}, {"select", id}, {pick(2) ? "name" : "description", texts}};
+                    if (t < 3 && pick(8)) edit["gameTexts"] = true;  // a game entry's texts ask for it; without it the edit is refused
+                    dst.push_back(edit);
                 } else if (shape == 13) {
-                    // a condition that reads one element of a list, on game entries and on adopted ones
-                    if (pick(2))
-                        dst.push_back({{"registry", "recipes"}, {"select", {{"id", "game:*"}, {"where", {{"inputs[0].count", pick(2) ? ">=2" : "<2"}}}}},
-                                       {"field", "duration"}, {"op", {{"mul", 1.5}}}});
+                    // one element of a list, on game entries and on adopted ones; a condition on one is refused
+                    const int e = pick(5);
+                    if (e < 2)
+                        dst.push_back({{"registry", "recipes"}, {"select", "game:*"}, {"field", pick(2) ? "inputs[0].count" : "inputs[*].count"},
+                                       {"op", {{"add", 1 + ei}}}});
+                    else if (e < 4)
+                        dst.push_back({{"registry", "items"}, {"select", std::string(fe_mods[pick(3)]) + ":*"}, {"field", "perks[0]"},
+                                       {"op", pick(2) ? "game:perk_a" : "game:perk_b"}});
                     else
-                        dst.push_back({{"registry", "items"}, {"select", {{"id", std::string(fe_mods[pick(3)]) + ":*"}, {"where", {{"perks[0]", "game:perk_a"}}}}},
+                        dst.push_back({{"registry", "items"}, {"select", {{"id", "*:*"}, {"where", {{"perks[0]", "game:perk_a"}}}}},
                                        {"field", "damage"}, {"op", {{"add", 2.0}}}});
                 } else if (shape == 14) {
                     const std::string pat = pick(2) ? std::string("game:sword") : std::string(fe_mods[pick(3)]) + ":*";
                     dst.push_back({{"registry", "items"}, {"select", pat}, {"raw", {{"mode", pick(2) ? "Hard" : "Nightmare"}}}});
                 } else if (shape == 15) {
-                    // the list a condition reads is changed by another mod first
+                    // the list whose element another mod changes grows first
                     dst.push_back({{"registry", "items"}, {"select", pick(2) ? "game:wood" : "game:sword"}, {"field", "perks"},
                                    {"list", {{"append", json::array({pick(2) ? "game:perk_a" : "game:perk_b"})}}}});
                 } else if (shape == 7) {
@@ -1122,8 +1128,8 @@ void test_generated_cases(const std::shared_ptr<const registry::Schema>& schema)
             texts_seen += !in.result.game_texts.empty();
             for (const auto& [ref, f] : in.result.fields) {
                 const bool game = ref.id.rfind("game:", 0) == 0;
-                if (ref.registry == "recipes" && ref.field == "duration" && !f.chain.empty()) ++element_game;
-                if (ref.registry == "items" && ref.field == "damage" && !game && !f.chain.empty()) ++element_adopted;
+                if (ref.registry == "recipes" && ref.field == "inputs" && !f.chain.empty()) ++element_game;
+                if (ref.registry == "items" && ref.field == "perks" && !game && !f.chain.empty()) ++element_adopted;
                 if (!f.raw.empty() && f.result.kind == Value::Text && (f.result.t == "Hard" || f.result.t == "Nightmare")) ++(game ? enum_game : enum_adopted);
             }
         }
