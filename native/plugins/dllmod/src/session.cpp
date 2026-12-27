@@ -68,7 +68,8 @@ const auto kThunkTable = make_thunks(std::make_index_sequence<kThunks + 1>{});
 // and keep their paths open through the loader call, including while other packages initialize.
 struct PlanDll {
     kcompat::CheckedDll checked;
-    fs::path path;
+    fs::path path;    // where the package says it is: the loader takes a library's name and what it needs from here
+    fs::path target;  // behind a link: the file that is held (empty: `path` itself)
 };
 
 // ---- guarded calls into a mod ----
@@ -253,18 +254,27 @@ bool Session::start_world(const std::string& world_id, std::string* why) {
             std::error_code ec;
             if (!fs::is_regular_file(dll, ec)) continue;
             auto& file = files[id];
-            file.path = fs::canonical(dll, ec);
-            if (ec) {
-                item->error = "cannot resolve " + path_utf8(dll) + ": " + ec.message();
-                return true;
+            file.path = dll;
+            const fs::path target = fs::canonical(dll, ec);
+            const fs::path expected = ec ? fs::path() : (fs::canonical(root, ec) / kcompat::to_wide(id)).make_preferred();
+            if (!ec && _wcsicmp(expected.c_str(), target.c_str()) != 0) {
+                file.target = target;
+                if (warned_links_.insert(target).second)
+                    say(KILN_LOG_WARN, id, "linked library " + id + " loads from " + path_utf8(target));
             }
-            const fs::path expected = (fs::canonical(root, ec) / kcompat::to_wide(id)).make_preferred();
-            if (!ec && _wcsicmp(expected.c_str(), file.path.c_str()) != 0 && warned_links_.insert(file.path).second)
-                say(KILN_LOG_WARN, id, "linked library " + id + " loads from " + path_utf8(file.path));
-            // Libraries have no required export. Check and hold the resolved target, even outside the package tree.
-            if (!file.checked.CheckedPath::open(file.path.parent_path(), file.path, true)) {
-                item->error = file.checked.error;
-                return true;
+            // Libraries have no required export, and one that loaded so far keeps loading: a link is followed, and one
+            // that cannot be held (a network drive, a folder above it that may not be read) is said and loaded as it is.
+            const fs::path& held = file.target.empty() ? file.path : file.target;
+            if (!file.checked.CheckedPath::open(held.parent_path(), held, true)) {
+                // One the loader could not open either: say so now, while nothing is loaded and the start can be repeated.
+                HANDLE h = CreateFileW(held.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+                if (h == INVALID_HANDLE_VALUE) {
+                    item->error = file.checked.error;
+                    return true;
+                }
+                CloseHandle(h);
+                if (warned_links_.insert(file.path).second)
+                    say(KILN_LOG_WARN, id, "library " + id + " is not kept unchanged until it loads: " + file.checked.error);
             }
             read_manifest(dll, &item->manifest, &item->error);
             return true;
@@ -364,7 +374,11 @@ bool Session::start_world(const std::string& world_id, std::string* why) {
         const std::shared_ptr<void> mark =
             mark_start ? mark_start(tag, m && !m->name.empty() ? m->name : item.id, dll, &skipped) : nullptr;
         DWORD err = 0, fault = 0;
-        HMODULE h = load(files.at(item.id), &err, &fault);
+        std::error_code moved;
+        const fs::path& target = files.at(item.id).target;
+        // the held file is the link's target as it was checked; the link itself is the player's and may be set anew
+        const bool same = target.empty() || (_wcsicmp(fs::canonical(dll, moved).c_str(), target.c_str()) == 0 && !moved);
+        HMODULE h = same ? load(files.at(item.id), &err, &fault) : nullptr;
         files.erase(item.id);  // Windows now owns the image, or the load failed
         resident_ = resident_ || h || fault;
         auto fail = [&](const std::string& reason) {
@@ -377,6 +391,7 @@ bool Session::start_world(const std::string& world_id, std::string* why) {
                    ". Restart Enshrouded; switch the mod off in the Kiln launcher if it keeps failing.";
             return false;
         };
+        if (!same) return fail("the link " + path_utf8(dll) + " points to another file since it was checked");
         if (!h)
             return fail(fault ? "loading " + path_utf8(dll) + " faulted (" + hex32(fault) + ")"
                               : "Windows could not load " + path_utf8(dll) + " (error " + std::to_string(err) + ")");
