@@ -49,7 +49,7 @@ Wands: `WandMoves.Heavy with { Animation = ..., HitAt = 1.1 }` (a `like` other t
 (`AnimatedModel`: `Model`, `Graph`, `LeftModel`, `LeftGraph`) is a held model with moving parts; a game that did not cook
 it shows the rigid model. On a `ContainerBlock` or a `DoorBlock` it is a lid that opens or a door that swings: its graph step
 has `furniture` (world-blocks.md, "A lid and a door of your own"); other placed things refuse it. On a glider (1.0+) it is the wing in
-flight: `Model` alone is enough, cooked on the glider's skeleton (`models.md` "A glider's wing"), `Like` takes another glider's wing,
+flight: `Model` alone is enough, cooked on the glider's skeleton (`models.md` "A glider's wing": shape it on `kiln skeleton glider`, cook with `shapedInPose`), `Like` takes another glider's wing,
 and a plain `Model` shows on the ground only. Only the primary and heavy chains link; other follow-ups stay the game's. A name that cannot be
 looked up is reported by block and slot and the move keeps its `like` state. dev.28+: `MoveBlock.FollowUps` points a
 window the motion has (`Primary`, `Heavy`, `Block`, `Parried`) at another move of the same weapon; a weapon with

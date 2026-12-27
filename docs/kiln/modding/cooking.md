@@ -138,7 +138,7 @@ development server with `"cooked": "any"`, or is cooked again through Kiln.
 A mod with many model steps or many clips cooks them faster since 0.2.0-dev.33.28, and nothing about what is written
 changes: the cooked files, `assets/assets.json`, the report and the error of a failing step are the same.
 
-- **One mesh is made once.** Looks of one mesh (the same glTF files, `"skeleton"`, `"attach"`, `"base"`, `"bounds"`,
+- **One mesh is made once.** Looks of one mesh (the same glTF files, `"skeleton"`, `"attach"`, `"shapedInPose"`, `"base"`, `"bounds"`,
   `"pixelSizes"`, `"globalScale"` and physics) read, bind and build it once. A further coat takes a small fraction of
   the first. Looks that make different parts transparent (a block of `"kind": "transparent"`) have a mesh each.
 - **Unchanged models are kept in a local cache across cooks.** When one model or clip of a mod changes, models whose

@@ -276,6 +276,7 @@ GUID whichever tool runs first.
 | `material`, `materialMap`, `base` | What to draw with. One is needed. `base` (a game model) gives the default materials, and is optional on a skinned model |
 | `guid`, `mode` | Without `base` or with `"mode": "new"`, the GUID follows from `<mod>:model:<name>`. For an override: `"guid": "@input"`, `"mode": "override"` |
 | `globalScale` | Rarely needed, see [below](#globalscale) |
+| `shapedInPose` | `true`: the model was shaped on bones that stand in another pose than the skeleton's rest pose, for example [a wing in flight](#a-gliders-wing). See [below](#a-model-shaped-in-another-pose). Since 1.0 |
 | `bounds` | A wider box for a model that moves past its bind pose, see [below](#bounds) |
 
 ### A glider's wing
@@ -286,17 +287,44 @@ A wing model for `Visual.Animated` on a glider block ([item-blocks.md](item-bloc
 { "format": 1, "tool": "modelcook",
   "inputs": { "wing": { "guid": "6b5e94b1-8e15-4355-84ec-8471bd680fe2", "type": "keen::ModelHierarchyResource" },
               "cloth": { "guid": "<a keen::RenderMaterialResource>", "type": "keen::RenderMaterialResource" } },
-  "steps": [ { "op": "model", "name": "drake_wing", "stem": "drake_wing", "gltf": "src/drake_wing.glb", "skeleton": "@wing", "material": "@cloth" } ] }
+  "steps": [ { "op": "model", "name": "drake_wing", "stem": "drake_wing", "gltf": "src/drake_wing.glb", "skeleton": "@wing", "shapedInPose": true, "material": "@cloth" } ] }
 ```
+
+**Shape the wing for the flight.** The game's flying clip bends a glider like a cloth sail, far away from its rest pose. A stiff wing modeled in the rest pose crumples in the air, and its tips stand up. So model it as it shall look in flight:
+
+1. `kiln skeleton glider glider.glb` writes a file from your own game: the bones of the glider as they stand in flight, the gliding player (`reference_body`) and the game's own wing (`reference_wing`) in place. `--body female` gives the other body, `--glider Tool_Glider_T4_REWARD` another glider.
+2. Import it in Blender with the default settings. Set the armature to **Rest Position** (Object Data, Pose): that is the flying pose here. The flyer's head points to +Y, their right hand to +X.
+3. Model the wing around the bones and the player, and weight it:
+   - Give every stiff part (a feather, a plate) one set of weights for all its points: the middle bone `j2`, going over to the hand bone (`j6_HandL` or `j9_HandR`) the closer the part is to that hand.
+   - What the hands hold is weighted to the hand bone alone.
+   - A long bar is one smooth tube with weights that change along it, not a row of pieces.
+4. Look at it in motion. Set the armature to **Pose Position** and play `reference_fly`, then `reference_dive`, `reference_lean_left` and `reference_lean_right`. The dive and the leans move the hand bones a lot.
+5. Set the armature back to Rest Position. Delete everything named `reference_*`, the actions too: it is the game's, and `kiln pack` warns when a file still has it. Export the armature with your wing as glTF.
+6. Cook it with `"shapedInPose": true`, as in the step above. In flight the game bends the wing back to the shape you made.
+
+The pose in the file is the average of the whole flying loop, bone by bone, so the wing sways evenly around your shape. Each bone stays within 10 cm of it.
 
 | Glider | Skeleton | Its graph |
 |---|---|---|
 | `Tool_Glider_T1`, the one a glider block starts from, and the T2 and T3 gliders | `6b5e94b1-8e15-4355-84ec-8471bd680fe2` | `da286ade-733d-46cf-9316-d4903d2ad4d7` |
 | `Tool_Glider_T4_REWARD` | `b24a2c2b-dc5c-4d3e-822a-8d14282be701` | `627e44a5-9f8b-4cf7-82a7-371073c021b9` |
 
-- Bind to the skeleton's joints by name, `j<index>`: export a game glider's model with its armature and bind pose (`python3 tools/kfc/kfc.py model <guid> --gltf wing.gltf --skin`), and weight your mesh to those bones.
+- The bones are found by name, `j<index>`, with or without the rest (`j9_HandR`). Keep the names.
+- A soft wing can also be modeled in the rest pose, on a game glider's model with its armature (`python3 tools/kfc/kfc.py model <guid> --gltf wing.gltf --skin`). It is cooked without `shapedInPose`; with it the result is the same.
 - A model on another skeleton, for example on the T4 glider's, is not posed by the T1 glider's graph. Name that skeleton's graph too (`"graph": "627e44a5-9f8b-4cf7-82a7-371073c021b9"`), or cook the model on the first one.
-- These identifiers come from the game files. In 33.39 a copy of the first wing displayed both another game model and a custom skinned model. The screenshots show the pilot's view only. Animation and another player's view remain unverified.
+- Seen in a real game (0.2.0-dev.33.39) by the player who flies: a wing of a mod's own, shaped for the flight this way, with a script in place of the command and the setting. Those two are checked by Kiln's own tests so far. Another player's view of such a wing hasn't been checked yet.
+
+### A model shaped in another pose
+
+Since 1.0. The game stores a skinned model in the rest pose of its skeleton. `"shapedInPose": true` on a model step says that you shaped yours on bones that stand differently. The cook reads that pose from the file itself, from the bind of its skin, and stores every vertex where it has to be at rest, with its normals, tangents and morph targets. When the game puts the bones in your pose, the model has the shape you made.
+
+- It needs a `skeleton`, and doesn't go with `attach`.
+- The file has to say its pose: a skin with inverse bind matrices, as Blender and other editors write it.
+- Each bone's place, turn and size in the file count. Where the armature stands doesn't.
+- A file bound in the rest pose may have the setting too. It changes nothing then, and nothing is said.
+- A vertex shared by two bones that are turned far apart (near half a turn) can't always be taken back. The cook then uses its heaviest bone alone, or stores it far from its bones, and warns with the names of the bones. Give such vertices to one bone, or put a bone in between.
+- Colliders of [cloth and chains](#physics) move with their bones. Lengths and distances are measured in the rest pose, and a warning says so.
+- The [`worn` step](cosmetics.md) takes the setting too.
 
 ### bounds
 
@@ -311,13 +339,14 @@ box the model needs, and the cook stores the larger of the two:
 - Metres, in the glTF file's axes (`+Y` up), with the model's origin where the file has it. With `attach` the box moves to the joint together with the model.
 - It only grows the box. A `max` below the vertices' own leaves that side as it was.
 - The model's bounding sphere, every mesh's sphere and `wholeModelRadius` follow the box. Positions and the blob are stored as without it.
+- With `shapedInPose` the box is that of the stored model, in the rest pose, and `bounds` is a box around that one. It isn't the shape you see in your editor. If a wing disappears at some angles, give it a box that holds both.
 - `<stem>.model.json` keeps the exact box, so a creature's `size` and what the server aims by don't change.
 - A step of `cook.json` takes it. A look or a body that only `blocks/*.json` names has no step: write one for its file, and it wins over the block.
 - Whether this cures a model that disappears at some angles hasn't been seen in a game: how the renderer culls an animated mesh wasn't read.
 
 ### Authoring
 
-- **Bind in the rest pose.** Export with the armature at rest. glTF allows a mesh bound in another pose; the game can't store that, so the cook stops and says which joints disagree.
+- **Bind in the rest pose.** Export with the armature at rest. glTF allows a mesh bound in another pose; the game can't store that, so the cook stops and says which joints disagree. If you shaped the model in that pose on purpose, say [`"shapedInPose": true`](#a-model-shaped-in-another-pose).
 - **Vertices.** The file's skin decides where they go, so an armature object that is moved, turned or scaled is fine (the skeleton step bakes it into the root). A skinned mesh node's own
   transform is ignored, as in glTF.
 - **Joints are matched by name**, so LOD files with their own node order bind the same way. On a game skeleton the names are `j<index>`, since the game's names are stripped. Start from
@@ -353,7 +382,7 @@ refused most of the second table.
 | Material's effect on a skinned model | `Pbr`, as every skinned model of the game | not known |
 | Cloth colliders of a model | 32 spheres, a capsule counting as two | **the game uses none of them**: the cloth passes through the model |
 | Colliders of a bone chain | 4 spheres | **the game uses none of them**: the chain passes through the model |
-| Rest pose matching the skeleton | within 2 mm of the skeleton's bind pose | the game poses the mesh from the skeleton's bind pose, so vertices shift by the difference |
+| Rest pose matching the skeleton | within 2 mm of the skeleton's bind pose | the game poses the mesh from the skeleton's bind pose, so vertices shift by the difference. With [`shapedInPose`](#a-model-shaped-in-another-pose) the cook takes it out |
 | `globalScale` with cloth or chains | 1 | the game multiplies cloth colliders by `globalScale`, so colliders and simulation may sit wrong; untested on chains |
 | Bone chain length | up to 32.7675 m | the game keeps twice the length in millimetres, in 16 bits: it holds the joints of a longer chain within 65.535 m of the joint it hangs from. A chain that spans more than 65.535 m at rest is an error |
 | Swinging chain joint with child bones, clip animation, chain collider, or cloth weights | none of those on a swinging joint | the game simulates swinging joints instead of playing their clip channels, while child bones, collider spheres and cloth simulation skin still follow the animated pose |

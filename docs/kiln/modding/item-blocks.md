@@ -128,7 +128,7 @@ What each part of the look does on a glider:
 | `Model`, `Dropped`, `Icon` | As on any item: what lies on the ground, and the icon. `Model` never changes the wing; without `Animated` a warning says so ([KL316](lint.md#kl316-look-ground-only) says it before you start the game) |
 | `Vfx` | An effect at the wing's root, with its `Offset`. With `Like` alone the copy keeps the chosen game wing's streaks and sound. With `Animated` it uses the starter's wing and your model |
 
-**Cook the wing on the glider's own skeleton.** The game poses a model only if its skeleton is the one the graph moves. [models.md](models.md#a-gliders-wing) has the skeletons and the step. When content is ready on a player's game, Kiln compares the two and warns with the skeleton to use. It never refuses the block.
+**Cook the wing on the glider's own skeleton.** The game poses a model only if its skeleton is the one the graph moves. `kiln skeleton glider` writes the bones as they stand in flight, with the player in place, to model on; [models.md](models.md#a-gliders-wing) goes from there to the cook step. When content is ready on a player's game, Kiln compares the two and warns with the skeleton to use. It never refuses the block.
 
 - `Animated` asks for `clients: mod`, as every model of your own does: a player without the mod is refused at join. `Like` and `Vfx` ask no more than the item itself.
 - A dedicated server has no models and needs none. Its copy keeps the starter's wing, and it says nothing about it. A player's game on which the model isn't cooked shows the starter's wing. The content sync leaves each machine its own model and graph.
@@ -138,7 +138,7 @@ What each part of the look does on a glider:
 - For a wing that players show over the glider they wear, without stats of its own, make a [cosmetic glider](cosmetics.md#a-cosmetic-glider).
 - To read it back: `Content.ItemData.Get("<mod>.<item>")` has `equipment.placedEntity`, and `Content.Templates.Get("<mod>.<item>.wing")` has `ModelResource.model`. The `wing` entry in the block report says what was made.
 - The wing's program draws its streaks. There is no setting to change or disable them independently.
-- Two screenshots from 33.39 show a hand-made copy of the first glider's wing with another game model and with a custom skinned model. Movement, another player's view and the automatic block copy still need a game check.
+- Seen in a real game (0.2.0-dev.33.39) by the player who flies: a skinned wing of a mod's own on a copy of the first glider's wing, moving with the flight. The copy a block makes by itself and another player's view still need a game check.
 
 ## Blocks
 | Block | Fields |

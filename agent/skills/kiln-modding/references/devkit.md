@@ -16,7 +16,7 @@ Wiki: [dev kit](https://frostdev.io/kiln/wiki/dev-kit), [kiln](https://frostdev.
 | `kiln updates check [--offline] [--refresh]` | dev.28+: newer versions of installed mods, from their `updates` |
 | `kiln blocks list [--mod ID]`, `kiln blocks show NAME [--programs]` | what a server's blocks became, and what went wrong |
 | `kiln boot-snapshot --game DIR [--force]` | dev.28+: the game-data snapshot `OnBoot` reads (the launcher makes it at Play) |
-| `kiln vfx info <name\|guid>`, `kiln skeleton player OUT.glb` | one game VFX from the catalog; the player's skeleton to weight a worn model against |
+| `kiln vfx info <name\|guid>`, `kiln skeleton player OUT.glb`, `kiln skeleton glider OUT.glb` (1.0+) | one game VFX from the catalog; the player's skeleton to weight a worn model against; a glider's bones in flight with the player in place, to shape a wing on (cook it with `"shapedInPose": true`) |
 | `kiln run [--server S] [--stop\|--restart\|--status] [--wait N]` | starts a launcher or kilnctl server; follows the log until up |
 | `kiln reload [ID]`, `kiln test [ID] [FILTER] [--exact NAME]` | through the control folder |
 | `kiln logs [-f] [--mod ID] [--level D\|I\|W\|E] [-n N]` | kiln.log, filtered |
