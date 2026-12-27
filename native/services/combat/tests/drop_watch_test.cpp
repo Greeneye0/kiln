@@ -26,11 +26,17 @@ const KilnWorldApi* g_world_api = &fake_world;
 KilnSpawnApi fake_spawn{};
 const KilnSpawnApi* g_spawn_api = &fake_spawn;
 std::vector<uint32_t> bags, destroyed;
-bool position_of(uint32_t, KilnVec3* p) { *p = {1, 0, 0}; return true; }
+bool moved = false;
+bool position_of(uint32_t e, KilnVec3* p) {
+    *p = {moved && (e == 2000 || e == 2301) ? 20.0 : 1.0, 0, 0};
+    return true;
+}
 bool is_loot_container(uint32_t) { return true; }
 bool on_tick() { return true; }
 uintptr_t world() { return 1; }
-void* component(uintptr_t, uint32_t hash, uint32_t) { return hash == kInventoryHash ? nullptr : &bags; }
+void* component(uintptr_t, uint32_t hash, uint32_t e) {
+    return hash == kInventoryHash && !(moved && e == 2000) ? nullptr : &bags;
+}
 KilnCombatEvent blank(uint32_t kind) {
     KilnCombatEvent e{};
     e.size = sizeof e;
@@ -48,6 +54,11 @@ std::vector<KilnCombatEvent> pre(uint64_t step, uint32_t interest) {
     std::vector<KilnCombatEvent> events;
 #include "drop_pre_under_test.h"
     return events;
+}
+
+void death_interest(KilnCombatEvent ev, uint32_t interest, std::vector<KilnCombatEvent>& events) {
+    const auto e = ev.target;
+#include "drop_died_under_test.h"
 }
 
 void delivered(uint32_t interest, uint32_t next, std::vector<KilnCombatEvent>& events) {
@@ -69,12 +80,15 @@ int main() {
     constexpr auto drops = KILN_COMBAT_MASK(KILN_COMBAT_DROPS);
     constexpr auto died = KILN_COMBAT_MASK(KILN_COMBAT_DIED);
     std::vector<KilnCombatEvent> events;
-    delivered(0, drops, events);
-    check(g_corpses.empty(), "no retroactive watch without a death event");
     auto death = blank(KILN_COMBAT_DIED);
     death.target = 2000;
     death.attacker = 7;
-    events.push_back(death);
+    death_interest(death, 0, events);
+    delivered(0, drops, events);
+    pre(4, drops);
+    check(events.empty() && g_corpses.empty(), "a new listener does not retroactively watch a death nobody heard");
+    death_interest(death, died, events);
+    check(events.size() == 1 && g_corpses.empty(), "death interest alone does not take a drops baseline");
     delivered(died, died | drops, events);
     bags = {2100};
     pre(5, drops);
@@ -112,7 +126,11 @@ int main() {
             ++batches;
             if (component != kDestroyOnLootHash || bags.size() > cap) return KILN_ERR_UNAVAILABLE;
             *n = 0;
-            for (uint32_t e : bags) out[(*n)++] = {e, {1, 0, 0}};
+            for (uint32_t e : bags) {
+                KilnVec3 pos{};
+                position_of(e, &pos);
+                out[(*n)++] = {e, pos};
+            }
             return KILN_OK;
         }};
     g_world_changes = &feed;
@@ -124,6 +142,29 @@ int main() {
     events = pre(96, drops);
     check(batches == 2 && events.size() == 2 && events[0].part == 2201 && events[1].part == 2200,
           "a pair of drops follows current map order through the real scan and delivery path");
+    moved = true;
+    bags.push_back(2300); // at the original death location
+    bags.push_back(2301); // at the moved corpse
+    pre(108, drops);
+    events = pre(120, drops);
+    check(events.size() == 2 && events[0].part == 2300 && events[1].part == 2000 && events[1].position.x == 20,
+          "the radius stays at death, the corpse's own inventory and event position follow it");
+
+    static uint64_t now = 1;
+    kiln::play_clock.now = [] { return now; };
+    kiln::play_clock.tick();
+    for (int i = 0; i < 750; ++i) {
+        now += 40;
+        kiln::play_clock.tick();
+    }
+    pre(132, 0);
+    check(g_corpses.size() == 1, "the watch still exists at exactly 30 seconds of play");
+    now += 40;
+    kiln::play_clock.tick();
+    pre(144, 0);
+    const int final_batches = batches;
+    pre(156, drops);
+    check(g_corpses.empty() && batches == final_batches, "the next scan expires the watch and idle Pre reads no rows");
     std::printf("drop_watch_test: %d failure(s)\n", failures);
     return failures != 0;
 }

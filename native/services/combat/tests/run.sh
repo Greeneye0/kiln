@@ -126,6 +126,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined \
 # Exercise the actual watch, scan, claim, listener changes and cancellation in Pre.
 sed -n '/^void watch_corpse(/,/^void resolve_attributes_if_due(/{ /^void resolve_attributes_if_due(/!p; }
         /^KilnResult t_drop_claim(.* {$/,/^}/p' "$here/../combat.cpp" > "$out/drop_watch_under_test.h"
+sed -n '/^            if ((interest .*KILN_COMBAT_DROPS.*!ev.is_player .*g_world_api)/,/^            if (interest .*KILN_COMBAT_DIED.*events.push_back(ev);/p' "$here/../combat.cpp" > "$out/drop_died_under_test.h"
 sed -n '/^    \/\/ DROPS:/,/^    \/\/ Deliver\./p' "$here/../combat.cpp" > "$out/drop_pre_under_test.h"
 sed -n '/^    \/\/ A handler that wants drops/,/^    \/\/ Falls: the decision/p' "$here/../combat.cpp" > "$out/drop_decide_under_test.h"
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -I"$here/../../../core/abi" -I"$out" \
