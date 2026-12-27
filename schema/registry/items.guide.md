@@ -38,7 +38,7 @@ An item's own effect numbers (items 0.1.2 to 0.1.4, dev.32) are its impact confi
   edit the item's field.
 
 `itemClass` (since Kiln 1.0) is the class the game names for an item: `none`, `warrior`, `mage` or `ranger`. The game uses it for
-item lists and for what the screen shows, and mods read it as `ItemInfo.Class`. We found nothing on the server that reads it, so
+item lists and for what the screen shows, and mods read it with `Items.ClassOf`. We found nothing on the server that reads it, so
 changing it gives nobody a bonus. The game names no class for its vanity pieces, gliders and weapons, for some shields and for
 some armour sets: they read `none`. A 0.2.0-dev.33.x Kiln doesn't know the field and leaves such an edit out.
 

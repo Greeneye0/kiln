@@ -115,7 +115,7 @@ All take `Name`, `Description` and `Was` (the name before a rename: ids come fro
 ### The class of an item (since Kiln 1.0)
 
 `WeaponBlock`, `WandBlock`, `ArmorBlock` and `CosmeticBlock` take `ItemClass` (JSON `"itemClass"`): `none`, `warrior`, `mage` or
-`ranger`. It says whose item it is, and mods read it as `Items.Get(id)?.Class`. The game uses it for item lists and what the
+`ranger`. It says whose item it is, and mods read it as `Items.ClassOf(id)`. The game uses it for item lists and what the
 screen shows; it changes no number and stops nobody from using the item. A weapon's `Class` is something else, the kind of weapon.
 
 ```json

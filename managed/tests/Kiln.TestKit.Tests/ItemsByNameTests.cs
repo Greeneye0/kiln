@@ -73,19 +73,20 @@ public sealed class ItemsByNameTests
     [InlineData(HarnessSide.JoinedClient)]
     public void A_name_no_item_has_is_one_warning(HarnessSide side)
     {
+        var typo = "Armor_Test_Cpa_" + side;  // a name is warned about once per process
         using var kiln = On(side);
         var cap = kiln.Items.AddItem("Armor_Test_Cap", 1, ItemCategory.Equipment, gear: true);
         kiln.Boot();
         kiln.Step(2);
         kiln.Run(() =>
         {
-            for (var i = 0; i < 5; i++) Assert.False(cap.Is("Armor_Test_Cpa"));
+            for (var i = 0; i < 5; i++) Assert.False(cap.Is(typo));
             Assert.Empty(Items.IdsOf("Armor_Other_Typo"));  // the caller sees that there is none: no warning
             return 0;
         });
         kiln.Items.AddItem("Armor_Test_Hat", 1, ItemCategory.Equipment, gear: true);  // the list changes: asked again, not said again
-        kiln.Run(() => cap.Is("Armor_Test_Cpa"));
-        Assert.Single(kiln.Logs, l => l.Level == LogLevel.Warn && l.Text.Contains("\"Armor_Test_Cpa\"", StringComparison.Ordinal));
+        kiln.Run(() => cap.Is(typo));
+        Assert.Single(kiln.Logs, l => l.Level == LogLevel.Warn && l.Text.Contains($"\"{typo}\"", StringComparison.Ordinal));
         Assert.DoesNotContain(kiln.Logs, l => l.Text.Contains("Armor_Other_Typo", StringComparison.Ordinal));
     }
 

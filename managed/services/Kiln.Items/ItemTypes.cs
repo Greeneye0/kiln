@@ -169,9 +169,10 @@ public sealed record ItemInfo(
     Guid Guid)
 {
     /// <summary>The class the game names for the item: Warrior, Mage, Ranger or None, with what a mod or the server changed
-    /// (<c>items.itemClass</c>). From a piece a player just put on:
-    /// <c>Items.Get(new ItemId(e.Now.Id))?.Class</c> (<c>PlayerEquipmentChangedEvent</c>). None says only that the game names
-    /// no class (<see cref="ItemClass.None"/>). Since Kiln 1.0.</summary>
+    /// (<c>items.itemClass</c>). On a server and a host only, as every <see cref="ItemInfo"/>; <see cref="Items.ClassOf"/> answers
+    /// on a joined client too, and from a piece a player just put on: <c>Items.ClassOf(new ItemId(e.Now.Id))</c>
+    /// (<c>PlayerEquipmentChangedEvent</c>). None says only that the game names no class (<see cref="ItemClass.None"/>). Since
+    /// Kiln 1.0.</summary>
     /// <remarks>It is no part of the constructor or of <c>Deconstruct</c>, so mods built before it still load. A record a mod
     /// makes with <c>new</c> has None; <c>with</c> keeps it, and two records are equal only when it is the same.</remarks>
     public ItemClass Class { get; init; }

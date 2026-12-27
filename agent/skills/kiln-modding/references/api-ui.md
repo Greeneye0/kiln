@@ -410,7 +410,10 @@ glides with visually on players and NPCs without modifying inventory or stats.
 - **What a player is seen in (1.0+).** `Visuals.Seen(player, slot)` returns `SeenGear`: `State` (`Unknown` = can't be read now,
   `Empty` = nothing there, `OnBody`, `OwnEntity`), `Item`, `Entity`, and `AttachTo` + `AttachSlot`, the pair to give `Vfx.PlayOn` for
   every slot. `SeenGearChangedEvent` (`Player`, `Slot`, `Before`, `Now`) is how to play a loop on an open glider wing: play when
-  `Now.IsShown`, stop when not. Server and client. A full example: `modding/worn-effects.md`.
+  `Now.IsShown`, stop when not. Server and client. One certain piece: `seen.Is("Armor_T0_Fur_Chest")` (internal name, id,
+  `"my-mod:item"` or the name players see), the same on a joined client, where `Items.Get` and `Items.Lookup` are null; for a worn
+  piece `player.Equipment?[slot].Is(...)`. Lasting loops belong in each player's game (`Client.Post`): a joiner doesn't see a loop the
+  server started. A full example: `modding/worn-effects.md`.
 - **World actors vs. client previews.** Server tick-thread code calls `Visuals.Set(entity, ...)` / `Visuals.Clear(entity, slot)` /
   `Visuals.ClearAll(entity)` (single entry or `ReadOnlySpan<VisualOverride>`), and any thread can read the winning entry via
   `Visuals.Effective(entity, slot)` (watch server-authoritative changes with `Visuals.EffectiveChanged`). Client UIs (such as

@@ -229,6 +229,15 @@ match, `KILN_ERR_BUFFER_TOO_SMALL` past `capacity` (the first `capacity` rows wr
   registry.json), and the catalog is read again at each registry generation, so a live `Registry.Change` shows too (a tick or
   two after the change, when the registry's report moved on); a write the registry reports later within the same
   generation (another loader's, code over the registry's layer) shows within about 10 s.
+- **By name or id on every side** (since 1.0, any thread, never waits; also on a joined client, where `Get` and `Lookup` find
+  nothing): `item.Is("Armor_T0_Fur_Chest")` on an `ItemId` or a `PlayerItem` (and `seen.Is(...)` on a
+  [`SeenGear`](visuals.md#what-a-player-is-seen-in-since-10)) says whether it is that item. `Items.IdsOf(nameOrId)` gives every item
+  called so, and `Items.NameOf(id)` the internal name (`""` when Kiln knows none). A name is an id (`"0x45458b76"`, decimal), a Kiln id
+  (`"game:..."`, `"my-mod:frost_crown"`), the internal name, a mod's own name for its item, or the name players see: in English
+  everywhere, in the player's language on a game client. Capitals don't matter; the first kind that fits decides, and items that
+  share the name players see all match. A name is resolved once and again when the item list changes, so asking at every step is
+  fine. `Is` with a name no item has is one warning, once the items are read. Example:
+  [one piece, its own effect](../modding/worn-effects.md#one-piece-its-own-effect).
 - `Items.DisplayName(item)` (since 0.2.0-dev.29.15, any side, any thread, never waits): the item's name for players. On a game
   client in the game's text language, read from the game's own texts (its loca table of that language), also on a joined
   client and in the main menu; a new item of kiln.content: its definition's text for that language (`Texts`, then
@@ -310,8 +319,12 @@ if (r.Dropped > 0) Log.Info($"{r.Dropped} fell at {player}'s feet");
 ## The class of an item (since Kiln 1.0)
 
 `ItemInfo.Class` is the class the game names for an item: `ItemClass.Warrior`, `Mage`, `Ranger`, or `None` when it names none.
-From an equipment event it is one line: `Items.Get(new ItemId(e.Now.Id))?.Class`. `DisplayName()` gives the word to show.
+`Items.ClassOf(id)` answers it on every side, so from an equipment event it is one line: `Items.ClassOf(new ItemId(e.Now.Id))`.
+`DisplayName()` gives the word to show.
 
+- **On a joined client** `ItemInfo` isn't there (`Items.Get` is null). `Items.ClassOf` reads the class from that game's own data, with
+  what the mods on that machine changed; a class only the server changed isn't in it. `null` says Kiln can't tell (yet): the data is
+  read in the first seconds after the start.
 - **`None` is not "for everybody".** The game names no class for its vanity pieces, gliders and weapons, for some shields and
   for some armour sets. A mod that wants those too keeps a list of items, by id.
 - **It gives nobody anything.** The game uses it for item lists and for what the screen shows. We found nothing on the server that

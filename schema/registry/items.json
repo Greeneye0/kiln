@@ -937,7 +937,7 @@
       ],
       "applies": "now",
       "ops": "set",
-      "doc": "The class the item is for. The game uses it for item lists and what the screen shows of an item, and nothing on the server was found that reads it: a change gives nobody a bonus and stops nobody from using the item. none: the game names no class, which is so for its gliders, vanity pieces, weapons and a few armour sets, so a list of items is the way to tell those apart. Mods read it as ItemInfo.Class. Not a skill's class numbers.",
+      "doc": "The class the item is for. The game uses it for item lists and what the screen shows of an item, and nothing on the server was found that reads it: a change gives nobody a bonus and stops nobody from using the item. none: the game names no class, which is so for its gliders, vanity pieces, weapons and a few armour sets, so a list of items is the way to tell those apart. Mods read it with Items.ClassOf. Not a skill's class numbers.",
       "typeName": "RegistryItemClass",
       "joinedClient": "now"
     },

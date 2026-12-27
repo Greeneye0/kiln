@@ -191,7 +191,7 @@ public sealed record WeaponBlock : IBlock, ITweakable
     public LootBlock? Loot { get; init; }
     /// <summary>The name this block had before a rename. Ids come from the oldest name, so saves keep it.</summary>
     public string? Was { get; init; }
-    /// <summary>The class the item is for: Warrior, Mage or Ranger. The game shows it, and mods read it as <see cref="ItemInfo.Class"/>. It changes no number and stops nobody from
+    /// <summary>The class the item is for: Warrior, Mage or Ranger. The game shows it, and mods read it with <see cref="Items.ClassOf"/>. It changes no number and stops nobody from
     /// using the item. Null: the class of the game item this one is made from. <see cref="Kiln.ItemClass.None"/>: no class. Since 1.0.</summary>
     [JsonConverter(typeof(NamedEnumConverter<ItemClass>))]
     public ItemClass? ItemClass { get; init; }

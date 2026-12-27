@@ -333,7 +333,7 @@ public sealed unsafe class NewItemNamesByVersionTests : IDisposable
         Clear();
         for (var i = 0; i < 50; i++) Assert.True(Id(lance).Is("my-mod:frost_lance"));
         Assert.Equal((0, 0), (_copies, _listings));  // nothing changed: nothing is copied
-        Assert.Equal(2, ItemMatcher.Resolved - 1);   // the three names since the reset, each once
+        Assert.Equal(3, ItemMatcher.Resolved);       // the three names since the reset, each once
 
         Redefine(lance, "Ice Lance", "Lance de glace");
         Assert.Empty(Items.IdsOf("Frost Lance"));

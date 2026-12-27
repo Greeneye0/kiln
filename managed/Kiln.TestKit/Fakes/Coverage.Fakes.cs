@@ -62,7 +62,7 @@ public static partial class Coverage
             "8-slot inventories unless the test says) and per container entity (AddContainer); Give and Take run as one transaction " +
             "at the start of the next step (stacks topped up first, gear one per slot with an item entity, Partial or NoRoom when it " +
             "does not fit, take all or nothing, dry runs), ItemsGivenEvent and ItemsTakenEvent are Kiln.Items'; Read, FindInventories " +
-            "and the catalog read the fake (an item's Class: KilnHarness.Items.SetItemClass); KilnHarness.Items.Calls records each. Gear: every piece has enhancement slots, a level, " +
+            "and the catalog read the fake (an item's Class: KilnHarness.Items.SetItemClass; a JoinedClient has no item list of a world, as in the game: Items.IdsOf, Is, NameOf and ClassOf know the items there); KilnHarness.Items.Calls records each. Gear: every piece has enhancement slots, a level, " +
             "durability and a stamp (FakeSlot.Ref); GearOf, SetRarity, SetEnhancements and SetLevel run with kiln.items' rules at the " +
             "next step, the shown rarity and level a step later, the gear events are Kiln.Items' (the game's own change: " +
             "KilnHarness.Items.SetGear; perk slots of a type: SetPerkSlots). Rarity upgrades: Items.UpgradeRarity runs Kiln.Items' own " +

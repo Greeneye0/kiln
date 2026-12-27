@@ -272,8 +272,8 @@ public sealed record CosmeticBlock : IBlock, ITweakable
     public LootBlock? Loot { get; init; }
     /// <inheritdoc cref="WeaponBlock.Was"/>
     public string? Was { get; init; }
-    /// <summary>The class the piece is for: Warrior, Mage or Ranger. The game names none for its own vanity pieces, so a piece has one only when you say so. Mods read it as
-    /// <see cref="ItemInfo.Class"/>. Null: the class of the game piece this one is made from, which is none. Since 1.0.</summary>
+    /// <summary>The class the piece is for: Warrior, Mage or Ranger. The game names none for its own vanity pieces, so a piece has one only when you say so. Mods read it with
+    /// <see cref="Items.ClassOf"/>. Null: the class of the game piece this one is made from, which is none. Since 1.0.</summary>
     [JsonConverter(typeof(NamedEnumConverter<ItemClass>))]
     public ItemClass? ItemClass { get; init; }
 

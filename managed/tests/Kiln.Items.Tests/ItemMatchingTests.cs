@@ -104,6 +104,7 @@ public sealed class ItemMatchingTests : IDisposable
     public void Asking_again_costs_no_memory()
     {
         const string known = "Material_T1_Wood_Logs", unknown = "no_such_item";
+        GameItemCatalog.TextsInOverride = () => true;  // as in a running game
         Assert.True(Logs.Is(known));
         Assert.False(Logs.Is(unknown));
         var before = GC.GetAllocatedBytesForCurrentThread();

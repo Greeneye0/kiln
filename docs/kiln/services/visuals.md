@@ -47,7 +47,8 @@ effect on it. `SeenGearChangedEvent` tells when it changes. A mod's look counts 
 before the armour. It works on a server for every player and on a client for the own player and those it has near. An open wing is
 an entity of its own with five slots; a weapon and a shield have none, so `AttachTo` names the player and the part of the body
 they hang on. `Empty` (nothing is there) and `Unknown` (it can't be read now) are two answers. Nothing is watched while no mod
-listens. The page [effects on what a player wears](../modding/worn-effects.md) has the slots, the wing and an example.
+listens. `SeenGear.Is("Armor_T0_Fur_Chest")` says whether it is a certain piece, by name or id, on a server and a client alike;
+`DisplayName` (never empty) and `Name` (the internal one) say what it is called. The page [effects on what a player wears](../modding/worn-effects.md) has the slots, the wing and an example.
 
 ## Villagers and NPCs
 
