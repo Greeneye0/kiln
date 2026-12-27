@@ -93,6 +93,12 @@ nothing. Along foreground silhouettes the shader compensates the frame's jitter 
 be much steadier from frame to frame while keeping fully free and fully covered pixels unchanged (not yet seen in a real
 game).
 
+**Drawing cost.** Each depth-tested pixel uses four depth gathers. At 3840×2160, drawing 256 labels of 128×32 pixels
+took about 0.03 to 0.04 ms on an RTX 3080 Ti and 1.46 ms on the integrated graphics of a Ryzen 7 7800X3D. A single
+full-screen picture took about 0.21 and 10.85 ms respectively. These are headless draw times with one white texture
+and half-resolution depth, after subtracting an empty pass. They exclude capture, texture updates and the rest of the
+game. Limit the total area of tested pictures, counting overlaps.
+
 **Placing on walls and pillars.** To aim a surface at terrain, building blocks or props on the client, use
 `Crosshair.TryGet` ([client-crosshair.md](client-crosshair.md); not yet seen in a real game). Unlike
 `Queries.RaycastVoxels` (voxels only, authority) and `Build.PropBounds` / `Build.PropColliderBounds` (bounding boxes,
@@ -173,11 +179,12 @@ non-null pointers; the version stays 9.
 
 ## Remaining real-client observations
 
-- A foreground character, plant, prop or moving wall crossing a `Tested` surface under each upscaling path (FSR, DLSS,
-  and one that does not upscale, where the surface must be omitted or drawn plain): confirm that the jitter-compensated
-  4x4 edge filter makes foreground edges much steadier (not yet seen in a real game; the jitter sign and y-axis were
-  derived statically from the client binary), that a surface hung close to a slanted wall stays visible at flat angles,
-  and that walking, turning, aiming and camera shake keep surfaces locked to the scene with the `VisualFrameReady` camera.
+- Under FSR and DLSS, foreground edges crossing a `Tested` picture should be much steadier. Check a character or
+  lantern against the picture while standing still and walking. Also check a picture close to a slanted wall at a
+  grazing angle, and alignment with the `VisualFrameReady` camera during turns, aiming and camera shake. The 4×4
+  filter has not yet been seen in a real game.
+- Switch to anti-aliasing without an upscaler pass. Once the last usable depth copy expires, `Tested` surfaces should
+  disappear (`LastFrame = NoDepth`) and `TestedOrPlain` surfaces should draw untested.
 - `Crosshair.TryGet` on world pillars, props and displaced stone walls in a running client.
 - Whether a world capture publishes one present after the copy (the copy recorded on the present thread) or two.
 - A world capture with the HUD visible on screen showing no HUD pixels.
