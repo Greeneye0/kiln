@@ -6236,7 +6236,7 @@
     "loadedStaysLoaded": "Le profil chargé reste chargé.",
     "loadIt": "Le charger",
     "deleteAsk": "Supprimer {name} ?",
-    "deleteMessage": "Ses configurations vont dans les copies de secours. Les mods restent.",
+    "deleteMessage": "Ses réglages vont dans {folder}. Les mondes et personnages sont conservés : les sauvegardes du jeu ne sont pas touchées, et les mondes que ce profil gardait pour lui partent aussi dans ce dossier. Les mods restent.",
     "deleted": "Profil supprimé",
     "saveAsTitle": "Copier ce profil",
     "name": "Nom",

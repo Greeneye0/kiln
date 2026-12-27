@@ -12,8 +12,8 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import * as api from "../api/commands";
 import type { ProfileSummary } from "../api/commands";
-import { otherFolderProfile, otherFolderTitle } from "../shell/dataFolderText";
-import { invalidateGame, qk, showActive, useActiveProfile, useGame, useGameStatus, useProfile, useProfiles } from "../api/hooks";
+import { otherFolderProfile, otherFolderTitle, profileBackupsFolder } from "../shell/dataFolderText";
+import { invalidateGame, qk, showActive, useActiveProfile, useDataFolder, useGame, useGameStatus, useProfile, useProfiles } from "../api/hooks";
 import { totalCount } from "../api/kinds";
 import { ProfileSettingsModal } from "../pages/profiles/ProfileLayout";
 import { ProfileIsolationModal } from "./SaveArchives";
@@ -51,6 +51,7 @@ interface CreationSummary {
 export function ProfilesCard({ standalone = false }: { standalone?: boolean } = {}) {
   const t = useT();
   const qc = useQueryClient();
+  const dataFolder = useDataFolder();
   const nav = useNavigate();
   const { game } = useGame();
   const status = useGameStatus(game?.id);
@@ -280,7 +281,7 @@ export function ProfilesCard({ standalone = false }: { standalone?: boolean } = 
           onApplied={(res) => setSummary((s) => (s?.profileId === res.profile.id ? null : s))}
         />
       )}
-      <ConfirmDanger open={!!del} onClose={() => setDel(null)} title={t("profilesSettings.deleteAsk", { name: del?.name ?? "" })} message={t("profilesSettings.deleteMessage")} word={del?.id ?? ""}
+      <ConfirmDanger open={!!del} onClose={() => setDel(null)} title={t("profilesSettings.deleteAsk", { name: del?.name ?? "" })} message={t("profilesSettings.deleteMessage", { folder: profileBackupsFolder(dataFolder.data?.path) })} word={del?.id ?? ""}
         action={t("common.delete")} onConfirm={async () => {
           try {
             const id = del!.id;

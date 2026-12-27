@@ -6335,7 +6335,7 @@
     "loadedStaysLoaded": "The loaded profile stays loaded.",
     "loadIt": "Load it",
     "deleteAsk": "Delete {name}?",
-    "deleteMessage": "Its configs go to backups. The mods stay.",
+    "deleteMessage": "Its settings move to {folder}. Worlds and characters are kept: the game's own saves are not touched, and the worlds this profile kept for itself move into that folder with it. The mods stay.",
     "deleted": "Profile deleted",
     "saveAsTitle": "Copy this profile",
     "name": "Name",
