@@ -218,6 +218,7 @@ constexpr uintptr_t kSymBar = 0x10000;
 constexpr uintptr_t kSymHint = 0x10100;
 constexpr uintptr_t kSymCopied = 0x10200;
 constexpr uintptr_t kSymDrawCall = 0x10300;
+constexpr uintptr_t kSymBindingDraw = 0x10400;
 constexpr int64_t kCopyOff = 0x100;
 constexpr int64_t kChosenOff = 0xb0;
 constexpr int64_t kHideGlyphOff = 0x29;
@@ -229,6 +230,8 @@ struct TestGame {
     std::map<uintptr_t, KilnMidFn> hooks;
     uint64_t now_ms = 1000;
     bool gamepad = false;
+    uint8_t draw_call[5]{0xe8, 0xfb, 0, 0, 0};  // call kSymBindingDraw
+    bool refuse_draw = false;
 
     // Game's own binding table (never written by Kiln) and labels per action id.
     static constexpr size_t kActions = 4;
@@ -264,6 +267,10 @@ bool fake_constant(const char* name, int64_t* out) {
 }
 bool fake_read(void* dst, uintptr_t src, size_t n) {
     if (!src) return false;
+    if (src == kSymDrawCall && n == sizeof g_game->draw_call) {
+        std::memcpy(dst, g_game->draw_call, n);
+        return true;
+    }
     std::memcpy(dst, reinterpret_cast<const void*>(src), n);
     return true;
 }
@@ -274,6 +281,7 @@ bool fake_write(uintptr_t dst, const void* src, size_t n) {
 }
 KilnResult fake_hook_mid(uintptr_t target, const char*, KilnMidFn fn) {
     if (!g_game || !target || !fn) return KILN_ERR_INVALID_ARGUMENT;
+    if (target == kSymDrawCall && g_game->refuse_draw) return KILN_ERR_UNAVAILABLE;
     g_game->hooks[target] = fn;
     return KILN_OK;
 }
@@ -310,7 +318,10 @@ void setup_game(TestGame& g, bool include_draw_call) {
 
     g.features = {"ui.game_hints"};
     g.syms = {{"ui/ActionHints", kSymBar}, {"ui/ActionHint", kSymHint}, {"ui/ActionHintCopied", kSymCopied}};
-    if (include_draw_call) g.syms["ui/ActionHintDrawCall"] = kSymDrawCall;
+    if (include_draw_call) {
+        g.syms["ui/ActionHintDrawCall"] = kSymDrawCall;
+        g.syms["ui/ActionHintBindingDraw"] = kSymBindingDraw;
+    }
 
     const gh::RecordLayout rl = record_layout();
     const gh::EntryLayout el = entry_layout();
@@ -610,15 +621,20 @@ void emulated_d006f0_tests() {
               "emulated: game binding table was never written");
     }
 
-    // 2. Fallback build without ui/ActionHintDrawCall: prepare succeeds, logs reason once, behaves as today.
-    {
+    // The optional site may be missing, patched by another loader, or refused after resolution.
+    for (int failure = 0; failure < 5; ++failure) {
         TestGame g;
-        setup_game(g, /*include_draw_call=*/false);
+        setup_game(g, /*include_draw_call=*/failure != 0);
+        if (failure == 1) g.draw_call[0] = 0xe9;
+        if (failure == 2) g.draw_call[1] ^= 1;  // still a call, different target
+        if (failure == 3) g.syms.erase("ui/ActionHintBindingDraw");
+        if (failure == 4) g.refuse_draw = true;
         const KilnUiGameHudApi* api = kiln::uivalues::gamehud_table();
         KilnUiGameHudState st{};
         st.size = sizeof st;
         CHECK(api->prepare(KILN_UI_GAMEHUD_HINTS, &st) == KILN_OK && (st.ready & KILN_UI_GAMEHUD_HINTS) != 0,
               "fallback build: prepare still enables ui.game_hints without ActionHintDrawCall");
+        CHECK(!g.hooks.count(kSymDrawCall), "fallback: never install over an unknown call or jump");
         size_t warn_count = 0;
         for (const std::string& m : kiln::uivalues::g_logs)
             if (m.find("ActionHintDrawCall") != std::string::npos) ++warn_count;

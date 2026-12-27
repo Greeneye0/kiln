@@ -171,6 +171,17 @@ void refuse(uint32_t kinds, const char* why) {
 
 bool constant(const char* name, int64_t* out) { return sig_constant(name, out); }
 
+// Sigdb may have resolved the file before another loader patched the live call. Only the original
+// doActionBindingInputHint call has the contract to receive these two stack copies.
+bool original_draw_call(uintptr_t site) {
+    uint8_t call[5]{};
+    uintptr_t target = 0;
+    if (!sig_symbol("ui/ActionHintBindingDraw", &target) || !game_read(site, &call) || call[0] != 0xe8) return false;
+    int32_t rel = 0;
+    std::memcpy(&rel, call + 1, sizeof rel);
+    return site + sizeof call + static_cast<uintptr_t>(rel) == target;
+}
+
 bool load_hints(std::string* why, std::string* draw_why, std::string* nocap_why) {
     Layout& l = g_l;
     l.draw_call = 0;
@@ -221,7 +232,15 @@ bool load_hints(std::string* why, std::string* draw_why, std::string* nocap_why)
         return *why = "ActionHint's stack copy (ui/hint.copy) is out of range", false;
     // Optional draw-site hook (ActionHintDrawCall) and label-only no-cap offsets: missing ones degrade gracefully.
     if (!sig_symbol("ui/ActionHintDrawCall", &l.draw_call)) {
+        l.draw_call = 0;
         *draw_why = "ui/ActionHintDrawCall did not resolve on this game build";
+    } else if (!original_draw_call(l.draw_call)) {
+        l.draw_call = 0;
+        *draw_why = "ui/ActionHintDrawCall could not be verified as the original call to ui/ActionHintBindingDraw";
+    // kiln-game-value: sigdb ui/hint.binding_size must match the last dword pinned at +0xc0 by ui/ActionHintDrawCall
+    } else if (r.size != 0xc4) {
+        l.draw_call = 0;
+        *draw_why = "ui/ActionHintDrawCall and ActionHint use different binding record sizes";
     } else if (!constant("ui/hint.chosen", &l.chosen) || !constant("ui/hint.hide_glyph", &l.hide_glyph)) {
         *nocap_why = "ui/hint.chosen or ui/hint.hide_glyph did not resolve on this game build";
     } else if (l.chosen == 0 || l.chosen < -0x10000 || l.chosen > 0x10000 || l.hide_glyph <= 0 ||
