@@ -78,6 +78,11 @@ Signatures are the common ones; the XML docs and the generated API reference ([d
 - Gameplay: `InteractEvent`, `CraftEvent`, `LootEvent`, `TeleportEvent`, `NaturalSpawnEvent`,
   protection zones (`Gameplay.Protect`).
 
+**Creative effects.** Tick-thread `Creative.SetEffect(player, name, on)` only for Creative's own active set; keep the
+caller's existing authorization. On restores the captured preset, off withdraws that group's grant, not another mod's.
+`Creative.Effects` tells requested, effective, locked and other-owner state apart; its display strings are not for parsing
+(`docs/kiln/services/rules.md`, "Modular Creative effects").
+
 ## New in dev.33
 
 One line each; the generated API reference has every member. Server unless it says otherwise. Much of this was tried only
