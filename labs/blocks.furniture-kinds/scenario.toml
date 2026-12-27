@@ -6,6 +6,7 @@ gate    = false
 touches = [
   "managed/services/Kiln.Blocks/World/Furniture*.cs",
   "managed/services/Kiln.Blocks/World/InteractRuntime.cs",
+  "managed/services/Kiln.Blocks/World/ContainerRuntime.cs",
   "managed/services/Kiln.Blocks/World/PropCompiler.cs",
   "labs/blocks.furniture-kinds/**",
 ]
@@ -21,6 +22,9 @@ rows = [
   "kiln.items",
   "kiln.saves",
   "items.read",
+  "items.names",
+  "items.rename",
+  "gameplay.container_ops",
   "items.transaction",
   "build.write",
   "spawn.create",
@@ -39,7 +43,7 @@ ready = "intro_over"
 [[step]]
 who      = "Ada"
 do       = "command"
-line     = "fk inspect, place cabinet, place seat, place bed, place stool, place cot, place plain, place small, place large"
+line     = "fk inspect, place cabinet, place seat, place bed, place stool, place cot, place plain, place small, place large, place large kept"
 mod      = "furniture-kinds-lab"
 within_s = 90
 as       = "placed"
@@ -47,7 +51,7 @@ as       = "placed"
 [[step]]
 who      = "Ada"
 do       = "command"
-line     = "fk look cabinet, use cabinet, use seat, use bed, use stool, use cot, fill plain, fill small, fill large, look plain, look small, look large"
+line     = "fk look cabinet, use cabinet, use seat, use bed, use stool, use cot, fill plain, fill small, fill large, fill kept, rename kept, look kept, look plain, look small, look large"
 mod      = "furniture-kinds-lab"
 within_s = 90
 as       = "old_run"
@@ -74,6 +78,15 @@ mod      = "furniture-kinds-lab"
 within_s = 90
 as       = "new_run"
 
+# The old client's upgrade on a previously working chest, with the same input as the controls from start 1.
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "fk use kept, upgrade kept, look kept"
+mod      = "furniture-kinds-lab"
+within_s = 60
+as       = "protected"
+
 [[step]]
 who      = "Ada"
 do       = "command"
@@ -98,10 +111,26 @@ end = "stop"
 [[step]]
 who      = "Ada"
 do       = "command"
-line     = "fk look cabinet, use cabinet, look fresh, use seat, use bed, comes"
+line     = "fk look cabinet, use cabinet, look fresh, use seat, use bed, comes, use kept, look kept, remove kept"
 mod      = "furniture-kinds-lab"
 within_s = 90
 as       = "after_run"
+
+[[fact]]
+id     = "an older client's upgrade is canceled before it can replace the old chest"
+expect = "protected.UPGRADE_KEPT.taken and protected.UPGRADE_KEPT.canceled and not protected.UPGRADE_KEPT.old_gone and protected.USE_KEPT.accepted and protected.LOOK_KEPT.template == old_run.LOOK_KEPT.template"
+
+[[fact]]
+id     = "the named chest keeps every page, both stacks and the same capacity over both restarts"
+expect = 'protected.LOOK_KEPT.title == "Supplies" and protected.LOOK_KEPT.owners and protected.LOOK_KEPT.generic == 48 and protected.LOOK_KEPT.available == 48 and protected.LOOK_KEPT.slots == 48 and protected.LOOK_KEPT.items == old_run.LOOK_KEPT.items and after_run.LOOK_KEPT.title == "Supplies" and after_run.LOOK_KEPT.owners and after_run.LOOK_KEPT.slots == 48 and after_run.LOOK_KEPT.items == old_run.LOOK_KEPT.items'
+
+[[fact]]
+id     = "it still opens, stays when full and can be taken down once both stacks have been retrieved"
+expect = "after_run.USE_KEPT.accepted and after_run.REMOVE.kept == 2 and after_run.REMOVE.moved == 2 and after_run.REMOVE.gone"
+
+[[control]]
+id     = "the previous release saved a named 48-slot chest with items at both ends and links to the right chest"
+expect = 'old_run.RENAME.set and old_run.LOOK_KEPT.title == "Supplies" and old_run.LOOK_KEPT.owners and old_run.LOOK_KEPT.slots == 48 and old_run.LOOK_KEPT.used == 2 and old_run.FILL_KEPT.first == "done" and old_run.FILL_KEPT.last == "done"'
 
 [[fact]]
 id     = "a container with a cabinet's look has the game's chest parts and keeps the cabinet's model"
@@ -133,7 +162,7 @@ expect = '"UpgradeStorage" not in new_run.INSPECT.blocks.plain.has and "UpgradeS
 
 [[fact]]
 id     = "a spawn bed counts in its own world, and is back with it"
-expect = "beds.SLEPT.lab and beds.WORLDS.before and beds.WORLDS.two != beds.WORLDS.one and beds.WORLDS.fresh and beds.WORLDS.there and beds.WORLDS.again and after_run.COMES.lab"
+expect = "beds.SLEPT.player and beds.SLEPT.lab and beds.WORLDS.before and beds.WORLDS.two != beds.WORLDS.one and beds.WORLDS.fresh and beds.WORLDS.there and beds.WORLDS.again and beds.WORLDS.back == beds.WORLDS.one and after_run.COMES.world == beds.WORLDS.one and after_run.COMES.lab"
 
 [[fact]]
 id     = "no Kiln errors with this Kiln, and no warnings about these blocks"
@@ -144,8 +173,8 @@ id     = "under the last release the cabinet was no chest, and nobody could sit 
 expect = '"InventorySetup" not in placed.INSPECT.blocks.cabinet.has and not old_run.USE_CABINET.offered and not old_run.USE_SEAT.offered and not old_run.USE_BED.offered'
 
 [[control]]
-id     = "the last release offered the upgrade, and the server carried it out"
-expect = '"UpgradeStorage" in placed.INSPECT.blocks.plain.has and upgraded.UPGRADE_PLAIN.taken and upgraded.UPGRADE_PLAIN.old_gone and upgraded.UPGRADE_LARGE.old_gone'
+id     = "the last release had the upgrade component, and the server carried out the request"
+expect = '"UpgradeStorage" in placed.INSPECT.blocks.plain.has and upgraded.UPGRADE_PLAIN.taken and upgraded.UPGRADE_PLAIN.old_gone and upgraded.UPGRADE_LARGE.old_gone and not upgraded.UPGRADE_LARGE.canceled'
 
 [[control]]
 id     = "each start loaded the save of the one before"

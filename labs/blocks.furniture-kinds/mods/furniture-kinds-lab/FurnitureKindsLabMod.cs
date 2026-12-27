@@ -33,11 +33,11 @@ public sealed class FurnitureKindsLabMod : Mod
         // the game's own chair and bed with the same spots, to compare
         Blocks.Define("stool", new SeatBlock { Name = "Stool", Sits = new SpotBlock { At = new Vector3(0, 0.4f, 0) } });
         Blocks.Define("cot", new BedBlock { Name = "Cot", Lies = new SpotBlock { At = new Vector3(0, 0.5f, 0) }, SpawnPoint = true });
-        Commands.Register("fk", Run, CommandPermission.Everyone, "inspect|place|use|fill|look|upgrade|slept|comes|worlds|save", "lab: furniture that looks like something else");
-        Context.Tick.Pre += OnPre;
+        Commands.Register("fk", Run, CommandPermission.Everyone, "inspect|place|use|fill|rename|look|upgrade|remove|slept|comes|worlds|save", "lab: furniture that looks like something else");
+        Context.Tick.Post += OnPost;
     }
 
-    public override void OnUnload() => Context.Tick.Pre -= OnPre;
+    public override void OnUnload() => Context.Tick.Post -= OnPost;
 
     [Subscribe]
     private void OnInteractionResult(InteractionResultEvent e)
@@ -45,8 +45,8 @@ public sealed class FurnitureKindsLabMod : Mod
         if (e.Accepted && _watch != EntityId.None && e.Host == _watch) _accepts++;
     }
 
-    // what the player's game would send: written over the input the bot sent, in the step that reads it
-    private void OnPre(in TickInfo tick)
+    // The request has to be there before the next Pre. Writing it from the mod's Pre would skip the server's decision.
+    private void OnPost(in TickInfo tick)
     {
         if (_action is not { } a) return;
         for (var i = 0; i < a.Action.Length; i++) World.WriteRaw(a.Player, "PlayerInput", _at + i, a.Action[i]);
@@ -99,6 +99,8 @@ public sealed class FurnitureKindsLabMod : Mod
         "place" => Place(words[1], words.Length > 2 ? words[2] : words[1]),
         "use" => Use(player, words[1]),
         "fill" => Fill(player, words[1]),
+        "rename" => Rename(words[1]),
+        "remove" => Remove(player, words[1]),
         "look" => Look(words[1]),
         "upgrade" => Upgrade(player, words[1]),
         "slept" => Slept(player, words[1]),
@@ -173,6 +175,29 @@ public sealed class FurnitureKindsLabMod : Mod
         return null;
     }
 
+    private async Task Rename(string name)
+    {
+        var chest = Find(name) ?? throw new InvalidOperationException($"{name} not found");
+        Say("RENAME", new JsonObject { ["set"] = await Items.SetContainerName(chest, "Supplies") });
+    }
+
+    private async Task Remove(EntityId player, string name)
+    {
+        var chest = Find(name) ?? throw new InvalidOperationException($"{name} not found");
+        var options = new BuildOptions { Flags = BuildFlags.InBases, KeepFilledContainers = true };
+        var full = Build.TryRemoveProp(chest, options);
+        var moved = 0;
+        if (full.Refusal == PropRemoveRefusal.HoldsItems)
+            foreach (var slot in Items.Read(chest)!.Slots.Where(s => !s.IsEmpty))
+            {
+                if ((await Items.Move(chest, slot.Slot, player, slot.Count)).Succeeded) moved++;
+                await Steps(10);
+            }
+        var removed = moved == 2 && Build.TryRemoveProp(chest, options).Ok;
+        await Steps(15);
+        Say("REMOVE", new JsonObject { ["kept"] = full.FilledSlots, ["moved"] = moved, ["gone"] = removed && !World.Exists(chest) });
+    }
+
     private async Task Look(string name)
     {
         await Steps(15);
@@ -184,8 +209,12 @@ public sealed class FurnitureKindsLabMod : Mod
         if (read != null)
             for (var i = 0; i < read.Slots.Count; i++)
                 if (!read.Slots[i].IsEmpty) items[i.ToString(CultureInfo.InvariantCulture)] = $"{names.GetValueOrDefault(read.Slots[i].Item.Value, "?")} x{read.Slots[i].Count}";
+        // A chest owns its pages. Entity IDs may change when the world loads.
+        var owners = read is { Inventories.Count: > 0 } && e is { } chest && read.Inventories.All(i =>
+            i.Inventory == chest || (World.TryRead<uint>(i.Inventory, "OwnerRelationship", out var owner) && owner == chest.Value));
         Say("LOOK_" + name.ToUpperInvariant(), new JsonObject
         {
+            ["owners"] = owners, ["title"] = read != null && e is { } named ? Items.ContainerName(named) : null,
             ["found"] = e != null, ["entity"] = e?.Value, ["template"] = template, ["initialized"] = read?.Initialized,
             ["generic"] = read?.GenericSlots, ["available"] = read?.AvailableSlots, ["slots"] = read?.Slots.Count, ["pages"] = read?.Inventories.Count, ["own_page"] = read?.Inventories.Any(i => i.Inventory == e), ["items"] = items, ["used"] = items.Count,
         });
@@ -284,6 +313,11 @@ public sealed class FurnitureKindsLabMod : Mod
         using var free = Rules.Apply(player, new PlayerRules { BuildCost = 0 });
         await Teleport.To(player, World.Position(chest)!.Value with { Z = World.Position(chest)!.Value.Z + 1.2 }, new TeleportOptions { FindGround = false });
         await Steps(20);
+        var canceled = false;
+        using var watch = Events.On<ContainerActionEvent>(e =>
+        {
+            if (e.Container == chest && e.Action == ContainerActionKind.Upgrade && e.Player == player) canceled = e.Canceled;
+        }, EventPriority.Monitor, receiveCanceled: true);
         _action = (player, bytes);
         uint now = was;
         for (var i = 0; i < 30 && now == was; i++)
@@ -294,7 +328,7 @@ public sealed class FurnitureKindsLabMod : Mod
         await Steps(3);
         _action = null;
         await Steps(20);
-        Say("UPGRADE_" + name.ToUpperInvariant(), new JsonObject { ["taken"] = now == was + 1, ["old_gone"] = !World.Exists(chest), ["target"] = Content.Templates.Get(target)?.Name });
+        Say("UPGRADE_" + name.ToUpperInvariant(), new JsonObject { ["canceled"] = canceled, ["taken"] = now == was + 1, ["old_gone"] = !World.Exists(chest), ["target"] = Content.Templates.Get(target)?.Name });
     }
 
     // ---- beds in two worlds ---------------------------------------------------------------------------------------------
@@ -327,20 +361,20 @@ public sealed class FurnitureKindsLabMod : Mod
         var revision = Saves.Status?.Revision ?? 1;
         var second = Find("other")!.Value;
         var first = World.Position(Find("bed")!.Value)!.Value;
-        static double? X(string key) => ((WorldPosition?)Hidden("SpawnOf", typeof(string)).Invoke(null, [key]))?.X;
-        bool At(double? x, WorldPosition p) => x is { } v && Math.Abs(v - p.X) < 0.05;
-        var before = At(X("lab:1"), first);
+        static WorldPosition? SpawnAt(string key) => (WorldPosition?)Hidden("SpawnOf", typeof(string)).Invoke(null, [key]);
+        static bool At(WorldPosition? at, WorldPosition p) => at is { } v && Math.Abs(v.X - p.X) < 0.05 && Math.Abs(v.Z - p.Z) < 0.05;
+        var before = At(SpawnAt("lab:1"), first);
         Saves.LabCloseWorld();
         Saves.LabWorldLoaded("22222222-2222-4333-8444-555555555555", 1);
         await Steps(60);
         var two = Saves.WorldId;
-        var fresh = X("lab:1") == null;
+        var fresh = SpawnAt("lab:1") == null;
         Hidden("SleptIn", typeof(EntityId), typeof(EntityId), typeof(string)).Invoke(null, [player, second, "lab:1"]);
-        var there = At(X("lab:1"), World.Position(second)!.Value);
+        var there = At(SpawnAt("lab:1"), World.Position(second)!.Value);
         Saves.LabCloseWorld();
         Saves.LabWorldLoaded(one, revision);
         await Steps(60);
-        Say("WORLDS", new JsonObject { ["one"] = one, ["two"] = two, ["back"] = Saves.WorldId, ["before"] = before, ["fresh"] = fresh, ["there"] = there, ["again"] = At(X("lab:1"), first) });
+        Say("WORLDS", new JsonObject { ["one"] = one, ["two"] = two, ["back"] = Saves.WorldId, ["before"] = before, ["fresh"] = fresh, ["there"] = there, ["again"] = At(SpawnAt("lab:1"), first) });
     }
 
     private async Task Save()
