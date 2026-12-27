@@ -497,29 +497,34 @@ internal static class AimCache
     private static Dictionary<uint, AimEntry> Writable(ref Dictionary<uint, AimEntry>? next, Dictionary<uint, AimEntry> current) =>
         next ??= new Dictionary<uint, AimEntry>(current);
 
+    private static void ForgetPlayers()
+    {
+        _entries = EmptyEntries;
+        _zoneEntries = null;
+        if (!Hot.IsEmpty) Hot.Clear();
+        if (!PlayerRanges.IsEmpty) PlayerRanges.Clear();
+        PrevLive.Clear();
+        HotPlayers.Clear();
+        ColdPlayers.Clear();
+        _hot = _cold = 0;
+    }
+
     internal static void Refresh(ulong step, bool previousPreComplete, AimReads reads)
     {
-        if (!reads.Available()) return;
+        // Rehosting can precede the first usable player table. Retire old answers before querying it.
         var session = reads.Session();
-        var players = reads.Players();
-        if (session != _session || players.Count == 0)
+        if (session != _session)
         {
-            if (_session != -1 || players.Count == 0)
-            {
-                _entries = EmptyEntries;
-                _zoneEntries = null;
-                if (!Hot.IsEmpty) Hot.Clear();
-                if (!PlayerRanges.IsEmpty) PlayerRanges.Clear();
-                PrevLive.Clear();
-                _hot = _cold = 0;
-            }
-            if (session != _session)
-            {
-                _session = session;
-                AimScan.Cache.Forget();
-                Cost.Start();
-            }
-            if (players.Count == 0) return;
+            if (_session != -1) ForgetPlayers();
+            _session = session;
+            AimScan.Cache.Forget();
+            Cost.Start();
+        }
+        var players = reads.Available() ? reads.Players() : Array.Empty<Player>();
+        if (players.Count == 0)
+        {
+            ForgetPlayers();
+            return;
         }
         var current = _entries;
         var now = Now;
@@ -812,21 +817,16 @@ internal static class AimCache
     internal static void Reset()
     {
         AimScan.Cache.Forget();
-        Hot.Clear();
-        PlayerRanges.Clear();
+        ForgetPlayers();
         SpellDemands.Clear();
-        PrevLive.Clear();
         _rangesLatest = [];
         _zoneRangesLatest = [];
         _blockFloors = [];
         _blockRangesLatest = [];
         _spellAllRangesLatest = [];
-        _zoneEntries = null;
-        _entries = EmptyEntries;
         _touched = false;
         _globalDemand = false;
         _off = false;
-        _cold = _hot = 0;
         _session = -1;
     }
 

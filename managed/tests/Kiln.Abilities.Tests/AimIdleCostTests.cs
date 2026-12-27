@@ -455,4 +455,20 @@ public sealed class AimIdleCostTests : IDisposable
         Assert.False(GroundCursor.Follows(spell));
         Assert.False(AimCache.Demand);
     }
+
+    [Fact]
+    public void An_unavailable_roster_at_rehost_must_not_leave_a_previous_combat_answer()
+    {
+        AimCache.WantForSpells([77], [(20f, true)]);
+        var reads = WithSpell(77, 44);
+        AimCache.Refresh(1, true, reads with { Session = static () => 1 });
+        Assert.NotNull(AimCache.EntryOf(1));
+        AimCache.Refresh(2, true, reads with
+        {
+            Session = static () => 2, Available = static () => false,
+            Players = static () => throw new InvalidOperationException("roster unavailable"),
+        });
+        Assert.Equal(0, AimCache.Fill(1, 20f, new byte[56], []));
+        Assert.Null(AimCache.ZoneOf(new EntityId(1)));
+    }
 }
