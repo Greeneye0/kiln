@@ -570,7 +570,9 @@ public static unsafe partial class Abilities
             "client: each world it hosts), or ship it as an asset (docs/kiln/modding/lifecycle.md, \"Which thread runs OnLoad\")";
 
         // Kiln's own programs (the buff program of ApplyBuff, run for whichever mod uses buffs) come here past the gate.
-        internal static uint RegisterCore(byte[] blob, out bool waiting)
+        internal static uint RegisterCore(byte[] blob, out bool waiting) => RegisterCore(blob, out waiting, false);
+
+        internal static uint RegisterCore(byte[] blob, out bool waiting, bool retryRegistryFailure)
         {
             ArgumentNullException.ThrowIfNull(blob);
             Game.AssertTickThread();
@@ -584,10 +586,14 @@ public static unsafe partial class Abilities
                 rc = t->ProgramRegister(ModContext.CurrentMod?.Owner ?? 0, b, (nuint)blob.Length, &id, e, (nuint)err.Length);
             string msg;
             fixed (byte* e = err) msg = AbilitiesNative.Text(e, err.Length);
-            // the thread, not the program: a caller may retry on the server world's thread (Harvest and Explosions keep
-            // an ArgumentException as a refusal for the process)
+            // The three helpers that remember verifier failures must retry a full registry in another world.
             if (rc == AbilitiesNative.WrongThread) throw new InvalidOperationException(NotOnServerWorld);
-            if (rc != AbilitiesNative.Ok) throw new ArgumentException($"program refused: {msg} ({AbilitiesNative.Describe(rc)})");
+            if (rc != AbilitiesNative.Ok)
+            {
+                var failure = $"program refused: {msg} ({AbilitiesNative.Describe(rc)})";
+                if (retryRegistryFailure && rc == AbilitiesNative.Internal) throw new InvalidOperationException(failure);
+                throw new ArgumentException(failure);
+            }
             waiting = msg.Length > 0;
             return id;
         }
