@@ -521,7 +521,8 @@ KilnResult KILN_CALL system_hook(KilnOwner owner, uint32_t index, KilnSystemHook
     std::lock_guard lock(g_hooks_mu);
     const int chosen = system_hook_slot<kMaxSystemHooks>(g_sys[index].fn,[](size_t i) {
         const auto hook=g_hooks[i].load();
-        return SystemHookSlot{hook?hook->fn:0,hook && hook->callbacks.identity().handle!=0};
+        const auto id = hook ? hook->callbacks.identity() : SystemHookIdentity{};
+        return SystemHookSlot{hook?hook->fn:0,id.handle && !kiln::retire::gone(id.owner)};
     });
     if (chosen<0) return chosen==-2?KILN_ERR_INVALID_ARGUMENT:KILN_ERR_UNAVAILABLE;
     const size_t slot=static_cast<size_t>(chosen);
@@ -543,7 +544,8 @@ KilnResult KILN_CALL system_hook(KilnOwner owner, uint32_t index, KilnSystemHook
         g_retained_updates=true;
     }
     const KilnHandle handle=g_next_hook++;
-    if (!hook->callbacks.bind(owner,handle,before,after,user)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!hook->callbacks.bind(owner,handle,before,after,user))
+        return kiln::retire::gone(owner) ? KILN_ERR_REVOKED : KILN_ERR_INVALID_ARGUMENT;
     *out=handle;
     return KILN_OK;
 }
@@ -593,7 +595,7 @@ int32_t KILN_CALL system_find(KilnStr name) {
     if (it == g_sys.end() || it->name != n || (std::next(it) != g_sys.end() && std::next(it)->name == n)) return -1;
     return int32_t(it - g_sys.begin());
 }
-bool publish_system_switches() { // g_sys_mu held
+void publish_disabled() { // g_sys_mu held
     uint32_t count = 0;
     for (size_t i = 0; i < g_sys.size(); ++i) {
         const bool off = g_system_owners.disabled.count(static_cast<uint32_t>(i)) != 0;
@@ -601,6 +603,9 @@ bool publish_system_switches() { // g_sys_mu held
         count += off;
     }
     g_off_count.store(count, std::memory_order_release);
+}
+bool publish_system_switches() { // g_sys_mu held
+    publish_disabled();
     return sync_runner_subs();
 }
 void KILN_CALL noop(void*) {}
@@ -612,6 +617,7 @@ KilnResult KILN_CALL system_set_enabled(KilnOwner owner, uint32_t i, bool enable
     if (!enabled && !can_disable(g_sys, i)) return KILN_ERR_UNAVAILABLE;
     if (g_api->post(owner, &noop, nullptr) == KILN_ERR_REVOKED) return KILN_ERR_REVOKED;
     std::lock_guard lock(g_sys_mu);
+    if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
     const bool had_owner =
         g_system_owners.disabled.count(i) != 0 && g_system_owners.disabled[i].count(owner) != 0;
     g_system_owners.set(owner, i, enabled);
@@ -634,6 +640,21 @@ KilnResult KILN_CALL system_release_owner(KilnOwner owner) {
     (void)publish_system_switches();
     return KILN_OK;
 }
+void finish_retirement(KilnOwner owner) {
+    release_system_hooks(owner);
+    std::lock_guard lock(g_sys_mu);
+    if (g_systems_ok) (void)sync_runner_subs();
+}
+
+void KILN_CALL owner_retiring(KilnOwner owner, void*) {
+    // The hooks may be executing on a joined client, with no server Pre. Marking also releases their
+    // claims for the next bind. Do not take a hook's callback lock or drain runner subscriptions here.
+    kiln::retire::mark(owner);
+    std::lock_guard lock(g_sys_mu);
+    if (g_system_owners.reap([owner](KilnOwner o) { return o != owner; })) publish_disabled();
+    kiln::retire::defer<&finish_retirement>(g_api, g_owner, owner);
+}
+
 void KILN_CALL on_pre(const KilnTickInfo*, void*) {
     g_have_step = true;
     const bool reap = reap_due();
@@ -745,6 +766,7 @@ KilnResult KILN_CALL profile(bool on) {
     return KILN_OK;
 }
 void KILN_CALL on_unload(void*) {
+    kiln::retire::shut_down();
     g_modules.disarm();
     g_look.wait();  // no look may run in this service's code once it is unloaded
     release_system_hooks(0, true);
@@ -1040,6 +1062,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     if (!api || !info || api->abi_version != KILN_ABI_VERSION || api->size < sizeof(KilnApi)) return KILN_ERR_UNAVAILABLE;
     g_api = api;
     g_owner = owner;
+    kiln::retire::attach(api, owner, &owner_retiring);
     gf::bind_from(api);
     info->on_unload = &on_unload;
     if (info->size >= offsetof(KilnPluginInfo, on_ready) + sizeof(info->on_ready)) info->on_ready = &on_ready;

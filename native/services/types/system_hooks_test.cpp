@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "../owner_retire.h"
 #include "system_hooks.h"
 #include <array>
 #include <atomic>
@@ -101,5 +102,12 @@ int main() {
         leave_system_callback(outer);
         check(in_system_callback()==0);
     }
+    SystemHookCallbacks revoked;
+    Counts retired;
+    check(revoked.bind(6,16,before,after,&retired));
+    run_system_update(revoked,nullptr,[](void*) {kiln::retire::mark(6);},
+                      [](auto fn,void* ctx,void* user,KilnHandle) {fn(ctx,user);return true;});
+    check(retired.before==1 && retired.after==0);
+    check(revoked.retire(16) && !revoked.bind(6,17,before,after,&retired));
     std::printf("system hook lifetime: PASS %d checks (concurrent worlds, original-running retire/rebind, stale handles, 64-slot bound, wrapped-program identity, external runner, in_system_callback)\n",checks);
 }
