@@ -284,8 +284,11 @@ namespace DocSnippets.docs_services_visuals_10
         public async Task Run()
         {
 #line 551 "docs/kiln/services/visuals.md"
-var circlet = Items.RegisterEquipmentSlot("circlet", "Circlet", circletItem, StorageFilter.Items(circletItem), group: "Appearance");
-Visuals.SetSlotLook(circlet, VisualSlot.Head);
+if (Capabilities.Is("items.storage"))
+{
+    var circlet = Items.RegisterEquipmentSlot("circlet", "Circlet", circletItem, StorageFilter.Items(circletItem), group: "Appearance");
+    Visuals.SetSlotLook(circlet, VisualSlot.Head);
+}
 
 // for a glider there is one slot for all mods, Kiln's own
 Visuals.AddGliderSlot();

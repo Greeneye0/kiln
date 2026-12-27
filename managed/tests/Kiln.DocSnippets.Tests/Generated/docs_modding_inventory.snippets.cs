@@ -177,8 +177,11 @@ namespace DocSnippets.docs_modding_inventory_16
         public async Task Run()
         {
 #line 799 "docs/kiln/modding/inventory.md"
-var hat = Items.RegisterEquipmentSlot("hat", "Hat", hatItem, StorageFilter.Items(hatItem), group: "Appearance");
-Visuals.SetSlotLook(hat, VisualSlot.Head);
+if (Capabilities.Is("items.storage"))
+{
+    var hat = Items.RegisterEquipmentSlot("hat", "Hat", hatItem, StorageFilter.Items(hatItem), group: "Appearance");
+    Visuals.SetSlotLook(hat, VisualSlot.Head);
+}
 #line default
         }
     }
@@ -190,7 +193,7 @@ namespace DocSnippets.docs_modding_inventory_17
     {
         public override void OnLoad()
         {
-#line 807 "docs/kiln/modding/inventory.md"
+#line 810 "docs/kiln/modding/inventory.md"
 Visuals.AddGliderSlot();
 #line default
         }
