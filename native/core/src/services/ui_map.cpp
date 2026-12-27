@@ -93,6 +93,7 @@ struct MapLayout {
     int64_t tooltip = 0, e_pos = 0, e_z = 0, e_type = 0, e_marker = 0, e_loca = 0;
 };
 MapLayout g_ml;  // written by install_map only, before any link that reads it goes in
+std::atomic<uintptr_t> g_last_sys10{0};  // the UI system of the last UI frame (map_play_data)
 std::atomic<bool> g_hover_on{false};  // map.hover's mid is in (install_map); state's KILN_MAP_STATE_HOVER
 
 using FrameFn = void (*)(void*, void*);
@@ -319,6 +320,7 @@ bool screen_draw_now(const MapCollect& c);  // the control section below: the ma
 void on_hover_read_impl(uintptr_t screen) {
     MapCollect* c = t_map;
     if (!c || !g_ml.hover || !screen_draw_now(*c)) return;
+    map_hold_card(screen);  // since 1.0: a marker a mod points at becomes the card's first
     c->hover = {};
     c->hover_session = 0;
     ClientNow now{};
@@ -1160,6 +1162,7 @@ void control_after_frame(const MapCollect& c) {
         t.kiln_closing = false;
     }
     g_tr = t;
+    map_hold_frame(c.shown, t.generation);  // since 1.0: holds end with their map screen
 
     KilnMapState st{};
     st.size = sizeof st;
@@ -1532,6 +1535,7 @@ __declspec(noinline)
 void map_frame_begin_init(uintptr_t sys10) {
     t_map_storage = MapCollect{};
     t_map_storage.sys10 = sys10;
+    g_last_sys10.store(sys10, std::memory_order_release);
     t_map = &t_map_storage;
     map_layers_frame();  // v4: the UI thread, a world change (the layers' next tile generation)
     t_map_storage.trace = map_trace_on();
@@ -1677,6 +1681,9 @@ bool plan_map() {
     map_layers_plan(l.clip);  // v4: map layers (ui_map_layers.cpp)
     map_canvas_plan();        // v5: map canvases (ui_map_canvas.cpp)
     map_pan_plan();           // v5: pan limits (ui_map_pan.cpp)
+    map_hold_plan(l.hover);   // since 1.0: the held map, a marker pointed at or selected, the hover card (ui_map_hold.cpp)
+    map_look_plan();          // the unexplored area's look, no terrain, the arrows' tint (ui_map_look.cpp)
+    map_reads_plan();         // the filters and the player arrows (ui_map_reads.cpp)
     return true;
 }
 
@@ -1749,8 +1756,11 @@ bool install_map(uint32_t list) {
             g_hover_on = true;
         } else {
             g_ml.hover = false;
-            std::lock_guard lk(why_mu());
-            g_ctl.why_hover = "map.hover: hooking the map's hover-card read failed";
+            {
+                std::lock_guard lk(why_mu());
+                g_ctl.why_hover = "map.hover: hooking the map's hover-card read failed";
+            }
+            map_hold_no_screen();
         }
         logf(KILN_LOG_INFO, "kiln.map: the game's own marker under the cursor is %s",
              g_hover_on.load() ? "read in each frame (map.hover)" : "not read: hooking the map's hover-card read failed");
@@ -1827,7 +1837,10 @@ void on_map_tick(uint64_t, void*) {
     // v3, at every tick once installed or refused: the explored map's header, the reveals' ends (ui_map_native.cpp)
     const int s = g_inst.load(std::memory_order_acquire);
     if (s == 2 || s == -1) map_native_tick(s == 2);
-    if (s == 2) map_canvas_turn_tick();  // a turned canvas's mids, once one is asked for
+    if (s != 2) return;
+    map_canvas_turn_tick();  // a turned canvas's mids, once one is asked for
+    map_hold_tick();         // the same for a held map, the hover card's texts,
+    map_look_tick();         // the map's look and the terrain
 }
 
 void install_tick() {
@@ -2038,8 +2051,11 @@ const KilnMapApi g_map_api = {{sizeof(KilnMapApi), KILN_MAP_VERSION}, &map_view,
                                &map_canvas_create, &map_canvas_update, &map_canvas_destroy, &map_canvas_info,
                                &map_pan_limit, &map_pan_limit_remove, &map_pan_info,
                                // since 1.0: a pan limit read back (ui_map_pan.cpp)
-                               &map_pan_limit_info};
-static_assert(sizeof(KilnMapApi) == KILN_MAP_V6_SIZE, "every slot is filled above");
+                               &map_pan_limit_info,
+                               // since 1.0 (kiln#453): ui_map_hold.cpp, ui_map_look.cpp, ui_map_reads.cpp
+                               &map_hold, &map_hold_remove, &map_hold_info, &map_selected, &map_select, &map_card,
+                               &map_look_set, &map_look_remove, &map_look_info, &map_filters, &map_players};
+static_assert(sizeof(KilnMapApi) == KILN_MAP_V7_SIZE, "every slot is filled above");
 
 }  // namespace
 
@@ -2048,6 +2064,22 @@ bool map_native_ensure() { return map_ensure(); }
 bool map_installed() { return g_inst.load(std::memory_order_acquire) == 2; }
 bool map_refused() { return g_inst.load(std::memory_order_acquire) == -1; }
 uintptr_t map_frame_sys10() { return t_map && t_map_frames.depth == 1 ? t_map->sys10 : 0; }
+bool map_screen_draw() { return t_map && !map_in_canvas_call() && screen_draw_now(*t_map); }
+bool map_ui_thread() {
+    KilnUiScreen s{};
+    s.size = sizeof s;
+    return env().thread_id && env().screen && env().screen(&s) && s.ui_thread && env().thread_id() == s.ui_thread;
+}
+uintptr_t map_play_data() {
+    const uintptr_t sys10 = g_last_sys10.load(std::memory_order_acquire);
+    uintptr_t data = 0, state = 0, play = 0;
+    uint8_t ui = 0;
+    if (!g_ctl.live || !sys10 || !game_read(sys10 + static_cast<uintptr_t>(g_ctl.sys_data), &data) || !data ||
+        !game_read(data, &state) || !state || !game_read(state + static_cast<uintptr_t>(g_ctl.state_ui), &ui) ||
+        ui != KILN_UI_STATE_PLAY || !game_read(state + static_cast<uintptr_t>(g_ctl.state_play), &play))
+        return 0;
+    return play;
+}
 uint32_t map_zoom_room() { return g_ctl.zoom.load() ? g_ctl.zl.max_steps : 0; }
 
 void map_owner_retired(KilnOwner owner) {
@@ -2055,6 +2087,8 @@ void map_owner_retired(KilnOwner owner) {
     map_layers_owner_retired(owner);  // v4: its layers end (their release runs once their last callback returned)
     map_canvas_owner_retired(owner);  // v5: its canvases are gone from the next UI frame
     map_pan_owner_retired(owner);     // v5: its pan limits end
+    map_hold_owner_retired(owner);    // since 1.0: the map it held moves again
+    map_look_owner_retired(owner);
     std::lock_guard lk(ctl_mu());
     for (Req& q : g_reqs)
         if (q.owner == owner) q.ended = true;  // without a call
@@ -2084,6 +2118,10 @@ void map_reset_for_tests() {
     map_layers_reset_for_tests();
     map_canvas_reset_for_tests();
     map_pan_reset_for_tests();
+    map_hold_reset_for_tests();
+    map_look_reset_for_tests();
+    map_reads_reset_for_tests();
+    g_last_sys10 = 0;
     g_ml = MapLayout{};
     g_map_frame_next = nullptr;
     g_map_draw_next = nullptr;

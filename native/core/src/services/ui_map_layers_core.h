@@ -132,6 +132,7 @@ public:
     uint64_t generation(KilnHandle layer) const;  // tests: the layer's tile generation now, 0 unknown
     void draw(const DrawPass& pass);      // one drawing call of the map (main thread)
     bool any_visible() const;             // a visible layer exists (the host's early out)
+    bool hides_terrain() const;           // a visible layer has KILN_MAP_LAYER_HIDE_TERRAIN
     size_t count() const;
     void reset();                         // tests
 
