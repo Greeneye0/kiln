@@ -80,12 +80,7 @@ internal static class SeenGearWatch
 
     internal static void Reset(ISeenGearHost? host = null)
     {
-        lock (Gate)
-        {
-            _tick?.Dispose();
-            _tick = null;
-        }
-        Forget();
+        Forget();  // the tick stays: the event's type starts it once in a process, and a kit has many games in one
         _host = host ?? LiveSeenGearHost.Instance;
         LiveSeenGearHost.Instance.Reset();
     }
