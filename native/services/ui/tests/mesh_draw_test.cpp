@@ -30,7 +30,7 @@ int calls{}, links{}, watches{}, pools{}, draws{}, ended{}, released{}, checks{}
 uint64_t picture_serial{};
 KilnGameFuncFn closing{};
 void* cookie{};
-bool loaded{}, deny{}, feedback{};
+bool loaded{}, deny{}, feedback{}, no_memory{};
 KilnResult field(KilnStr key,int64_t* out) {
     ++checks;
     using namespace std::literals;
@@ -374,10 +374,10 @@ void run() {
     visit(f,s);
     assert(calls+checks+borrows==idle && !links && !watches && !pools && !renderer.recorder.pending());
     assert(submit(11,0,&d,&a)==KILN_OK);
-    // No memory in the middle of a pass: the pass is closed, the meshes stop, and nothing reaches the game's frame.
-    during_flush=[] { throw std::bad_alloc(); };
-    step(); visit(f,s); during_flush=nullptr;
-    assert(draws==ended && failed);
+    // No memory while a model is drawn: the meshes stop, and nothing reaches the game's frame.
+    no_memory=true;
+    step(); visit(f,s); no_memory=false;
+    assert(passes.empty() && draws==ended && failed);
     const auto stopped_at=calls;
     step(); visit(f,s); assert(calls==stopped_at && draws==ended);
     failed=false;
@@ -414,7 +414,10 @@ KilnResult KILN_CALL picture_create(KilnOwner,uint32_t,uint32_t,const uint8_t*,s
     ++pools; *out=++picture_serial; return KILN_OK;
 }
 KilnResult KILN_CALL picture_release(KilnOwner,KilnHandle) { --pools; return KILN_OK; }
-bool graph_picture(KilnOwner,KilnHandle h,uintptr_t,uint64_t,uint64_t& id) { ++borrows; id=h+10; return loaded; }
+bool graph_picture(KilnOwner,KilnHandle h,uintptr_t,uint64_t,uint64_t& id) {
+    if (no_memory) throw std::bad_alloc();
+    ++borrows; id=h+10; return loaded;
+}
 bool graph_pending() { return false; }
 void graph_close(uintptr_t) {}
 }
