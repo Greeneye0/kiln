@@ -1,9 +1,9 @@
-use std::rc::Rc;
+use std::{any::Any, panic::{AssertUnwindSafe, catch_unwind, resume_unwind}, rc::Rc};
 
 use mod_loader::{Capability, Mod, ModManifest, ModRegistry};
 use tracing::info;
 
-use crate::{env::{AppFeatures, AppState}, lua::{FunctionArgs, LuaVM}, runner::state::{RunnerLocalState, RunnerState}};
+use crate::{env::{AppFeatures, AppState}, lua::{FunctionArgs, LuaVM}, runner::state::{RunnerLocalState, RunnerState}, util::Held};
 
 mod state;
 
@@ -51,10 +51,22 @@ impl LuaModRunner {
             );
 
             let _writer = app_state.begin_writer(&r#mod.info().id); // kiln-eml
-            self.state.require(
-                &format!("mods.{}", r#mod.info().id),
+            // kiln-eml (kiln#472): mlua panics when Rust holds more references than the Lua state has room for. The mod
+            // that is running is named then, so that the run can leave it out and load the others.
+            let id = &r#mod.info().id;
+            let before = Held::kept_so_far(&self.lua);
+            let ran = catch_unwind(AssertUnwindSafe(|| self.state.require(
+                &format!("mods.{id}"),
                 &self.lua
-            )?;
+            )));
+            let kept = Held::kept_so_far(&self.lua) - before;
+            match ran {
+                Ok(result) => {
+                    result?;
+                }
+                Err(panic) => return Err(out_of_references(id, kept, panic)),
+            }
+            info!(mod_id = %id, values = kept, "Mod ran");
         }
 
         Ok(())
@@ -114,4 +126,19 @@ impl LuaModRunner {
     }
 
 
+}
+
+/// kiln-eml: the error for a mod whose entrypoint ran the Lua state out of references (mlua's panic "cannot create a Lua
+/// reference, out of auxiliary stack space (used N slots)"). Any other panic goes on.
+fn out_of_references(id: &str, kept: u64, panic: Box<dyn Any + Send>) -> mlua::Error {
+    let said = panic.downcast_ref::<String>().map(String::as_str)
+        .or_else(|| panic.downcast_ref::<&str>().copied())
+        .unwrap_or_default();
+    if !said.contains("out of auxiliary stack space") {
+        resume_unwind(panic);
+    }
+    mlua::Error::runtime(format!(
+        "mods.{id}: this mod could not be loaded: it needs more Lua references at once than one run has room for. \
+         Its author can help. (The room is about 1000000. Values held for this mod: {kept}. {said})"
+    ))
 }

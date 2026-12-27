@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! What a run holds of the Lua state's references (kiln#472). mlua gives each value Rust holds one slot of a stack
-//! of a million and panics past it, so packs that load alone must not fill it together, and what the packs see and
-//! what the run writes stays as it was.
+//! of a million and panics past it, so packs that load alone must not fill it together, a pack that does fill it is
+//! the only one left out, and what the packs see and what the run writes stays as it was.
 
 use std::rc::Rc;
 
@@ -164,6 +164,28 @@ fn packs_that_each_load_alone_load_together() {
     assert_eq!((both.phase, states(&both)), (Phase::Done, said(&[("a", "loaded"), ("b", "loaded")])), "{:?}", both.error);
     assert_eq!(both.patched, 120);
     println!("kiln#472 two packs: {} records, {:.0} ms, test {:?}", both.patched, both.ms, started.elapsed());
+}
+
+/// The limit can still be reached by one pack's own doing (here: a million values handed to one call, over the few
+/// hundred the run holds for the pack's modules). That pack is named and left out, and the others load.
+#[test]
+fn a_pack_that_runs_the_references_out_is_the_only_one_dropped() {
+    let hog = r#"
+for i = 1, 500 do require("m" .. i) end
+local many = {}
+for i = 1, 999900 do many[i] = "x" end
+print(table.unpack(many))
+"#;
+    let small = format!(r#"game.assets.create_content(buffer.wrap("kept")) assert(game.assets.get_resource("{}", "{REC}"))"#, guid(1));
+    let game = Fixture::new("hog", &[("fine", &small), ("hog", hog), ("too", &small)]);
+    for i in 1..=500 {
+        std::fs::write(game.root.join(format!("mods/hog/src/m{i}.lua")), "return {}").unwrap();
+    }
+    let out = game.run(&["fine", "hog", "too"]);
+    assert_eq!((out.phase, states(&out)), (Phase::Done, said(&[("fine", "loaded"), ("hog", "failed"), ("too", "loaded")])), "{:?}", out.error);
+    let reason = out.mods.iter().find(|m| m.id.as_deref() == Some("hog")).and_then(|m| m.reason.clone()).unwrap();
+    println!("kiln#472 the reason written for the mod: {reason}");
+    assert!(reason.contains("mods.hog") && reason.contains("references") && reason.contains("1000000") && reason.contains("author"), "{reason}");
 }
 
 /// Every kind of value wrapper, read, changed, copied, replaced and walked, with a stale wrapper held across the
