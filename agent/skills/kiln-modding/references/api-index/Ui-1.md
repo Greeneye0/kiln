@@ -72,6 +72,34 @@ enum: None, Closed, GameMenu, Death, World, Unloaded, Fault
 - `Target { get; } -> WorldPosition?` — The target's world position while one is set; null otherwise (the game's own hit is used).
 - `TargetNormal { get; } -> Vector3?` — The target's surface normal (unit length) while one is set; null otherwise.
 
+## CameraPhotoReading `1.0.0` — A camera photo request and the last stamped picture still on this texture.
+- `Detail { get; init; } -> string` — The awaited step or a short explanation of the result.
+- `DisplayName { get; } -> string` — A short name for the current state.
+- `ElapsedMilliseconds { get; init; } -> uint` — Milliseconds since admission, frozen when the request ends.
+- `Frames { get; init; } -> uint` — Consecutive complete frames with the requested camera and visibility.
+- `Generation { get; init; } -> ulong` — The number to pass to `RenderTexture.CancelCameraPhoto`, or zero if no request started.
+- `Lease { get; init; } -> CameraLease` — The requested local camera lease.
+- `Picture { get; init; } -> CameraPhotoStamp?` — The displayed picture's stamp.
+- `ReadyMilliseconds { get; init; } -> uint` — Milliseconds in this run of complete frames.
+- `Reason { get; init; } -> CameraPhotoReason` — Why a request was refused or ended early.
+- `Revision { get; init; } -> ulong` — The requested revision.
+- `State { get; init; } -> PhotoState` — The request's progress or final result.
+
+## CameraPhotoReason `1.0.0` — Why a camera photo could not start or finish.
+enum: None, Unavailable, Busy, RevisionChanged, DrawMismatch, NoWorldSource, Timeout, Cancelled
+
+## CameraPhotoStamp `1.0.0` — The camera that drew the picture currently on the texture.
+- `Area { get; init; } -> RenderCaptureArea` — The part of the view copied into the texture.
+- `AspectRatio { get; init; } -> float` — Width divided by height before the crop.
+- `FarPlane { get; init; } -> float` — Far clip distance in metres.
+- `FieldOfViewDegrees { get; init; } -> float` — Vertical field of view in degrees.
+- `Frame { get; init; } -> ulong` — The visual camera frame, in the same sequence as `CameraVisualSnapshot.Frame`.
+- `HideLocal { get; init; } -> bool` — Whether Kiln requested hiding the local player for this picture.
+- `Lease { get; init; } -> CameraLease` — The local camera lease that drew this picture.
+- `NearPlane { get; init; } -> float` — Near clip distance in metres.
+- `Pose { get; init; } -> CameraPose` — The rendered world position and rotation.
+- `Revision { get; init; } -> ulong` — The applied revision of that lease.
+
 ## CraftingMenuAddition — A tab or subcategory Kiln added to the game's crafting menu.
 - `DisplayName { get; } -> string` `0.2.71` — Its name for players: `CraftingMenuAddition.Label` in the game's language; never null or empty ("Mod tab" or "Mod...
 - `Dispose() -> void` — Takes it out of the menu (the menu shows the change when it next rebuilds its lists: reopen it).
@@ -571,32 +599,3 @@ enum: TopLeft, TopCenter, TopRight, MiddleLeft, Center, MiddleRight, BottomLeft,
 - `Reset() -> void` — Restore this panel's defaults in the active profile and discard its pending edit.
 - `Scale { get; } -> float` — Effective display pixels per authored unit including user scaling and fitting.
 - `Visible { get; set; } -> bool` — Whether the owner has content to show.
-
-## HudPanelLayout `0.2.57` — A player's layout for one panel in the active profile, before fitting to the current display.
-- `HudPanelLayout()`
-- `HudPanelLayout(HudAnchor Anchor, float OffsetX, float OffsetY, float Scale = 1, bool Hidden = false)`
-- `Anchor { get; init; } -> HudAnchor` — Viewport anchor for this panel.
-- `Deconstruct(out HudAnchor Anchor, out float OffsetX, out float OffsetY, out float Scale, out bool Hidden) -> void`
-- `Equals(HudPanelLayout other) -> bool`
-- `Hidden { get; init; } -> bool` — Hide this panel during ordinary play.
-- `OffsetX { get; init; } -> float` — Signed horizontal offset from the anchor, in the panel's units.
-- `OffsetY { get; init; } -> float` — Signed vertical offset from the anchor, in the panel's units.
-- `static operator !=(HudPanelLayout left, HudPanelLayout right) -> bool`
-- `static operator ==(HudPanelLayout left, HudPanelLayout right) -> bool`
-- `Scale { get; init; } -> float` — Uniform multiplier on the panel dimensions.
-
-## HudPanelOptions `0.2.57` — The default placement and drawing options of a mod's own HUD panel.
-- `Anchor { get; init; } -> HudAnchor` — Where the panel's pivot sits on the viewport before adding the offsets.
-- `Height { get; init; } -> float` — Height at scale 1, in `HudPanelOptions.Units`.
-- `MaxScale { get; init; } -> float` — Largest player scale.
-- `MinScale { get; init; } -> float` — Smallest player scale.
-- `OffsetX { get; init; } -> float` — Distance right of the anchor in `HudPanelOptions.Units`.
-- `OffsetY { get; init; } -> float` — Distance below the anchor in `HudPanelOptions.Units`.
-- `PivotX { get; init; } -> float?` — Horizontal pivot on the panel, from 0 (left) to 1 (right).
-- `PivotY { get; init; } -> float?` — Vertical pivot on the panel, from 0 (top) to 1 (bottom).
-- `PlayHudOnly { get; init; } -> bool` — Hide during play when `GameScreen.CoversWorld` is true.
-- `Preview { get; init; } -> Action<UiDraw>?` — Optional sample drawn on the render thread during arrangement.
-- `Resizable { get; init; } -> bool` — Whether a player can change the uniform scale.
-- `Title { get; init; } -> string?` — Label for a layout editor.
-- `Units { get; init; } -> HudPanelUnits` — Units for both dimensions and offsets.
-- `Width { get; init; } -> float` — Width at scale 1, in `HudPanelOptions.Units`.

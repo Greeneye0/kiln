@@ -1,5 +1,27 @@
 # Ui (Kiln.Ui): part 3 of 6
 
+## PlayDisplayState `0.2.80` — Current state of the whole play-display hold (`GameHud.PlayDisplay`).
+- `PlayDisplayState(bool IsHidden, bool KilnOverlayHidden, DateTimeOffset? HiddenUntil, IReadOnlyList<PlayDisplayHolder> Holders)`
+- `HiddenUntil { get; init; } -> DateTimeOffset?` — UTC wall time when the last hold expires if every active hold has a timeout; null when visible or when any active...
+- `Holders { get; init; } -> IReadOnlyList<PlayDisplayHolder>` — The active holds in acquisition order.
+- `IsHidden { get; init; } -> bool` — True while at least one live hold is hiding the game's play display.
+- `KilnOverlayHidden { get; init; } -> bool` — True while at least one live hold also asked for `PlayDisplayHoldOptions.HideKilnOverlay`.
+- `static readonly Visible -> PlayDisplayState` — Empty state: nothing is hiding the play display.
+
+## PlayerAmmo `0.2.71` — The list of ammunition the game shows for the local player's item in hand, in the game's own order: the arrows for a bow, the spells for a staff or wand, the bait for...
+- `Contains(ItemId item) -> bool` — Whether the list has a row of `item`.
+- `Count { get; } -> int` — The number of rows.
+- `GetEnumerator() -> IEnumerator<AmmoEntry>`
+- `Held { get; } -> ItemId` — The item in hand the list was built for (the bow, the staff); default when the hand is empty or not known.
+- `IndexOf(ItemId item) -> int` — The place of `item`'s row, or -1 when the list does not have it.
+- `Kind { get; } -> AmmoKinds` — Which list: one of `AmmoKinds`; `AmmoKinds.None` when the item in hand takes no list (a sword, empty hands) or the...
+- `Known { get; } -> bool` — False when Kiln has no list to give: the row `ui.ammo.list` is off (a dedicated server, an unmeasured game build...
+- `Revision { get; } -> ulong` — Changes whenever any list, the item in hand or the session changes; 0 when not `PlayerAmmo.Known`.
+- `Selected { get; } -> AmmoEntry?` — The row the game marks chosen (`PlayerAmmo.SelectedIndex`); null for none.
+- `SelectedIndex { get; } -> int` — The place of the row the game marks chosen, -1 for none: the item the weapon uses (the arrow on the string, the...
+- `this[int index] { get; } -> AmmoEntry` — The row at a place: what `play.SelectAmmo(index)` picks.
+- `Truncated { get; } -> bool` — The game lists more rows than the 128 here (every place `GameInputPlayer.SelectAmmo` reaches is here).
+
 ## PlayerBar `0.2.56` — One of the local player's own HUD bars.
 enum: Health, Mana, Stamina, Focus
 
@@ -157,8 +179,10 @@ enum: Health, Mana, Stamina, Focus
 - `MaxFrameMs { get; init; } -> double` — The longest time all handlers took in one frame, in milliseconds.
 
 ## RenderTexture `0.2.42` — A picture Kiln keeps on the GPU for a mod (since 0.2.0-dev.32.14), filled by captures of the game's presented frame: the 3D view with the game's HUD and menus, and...
+- `CancelCameraPhoto(ulong generation) -> CameraPhotoReading` `1.0.0` — Stop just this generation.
 - `CancelPhoto() -> PhotoReading` `1.0.0` — Stop this texture's photo immediately and keep the previous picture.
 - `Capture(RenderCaptureArea? area = null, bool readBack = false) -> RenderTextureReason` — Asks for one capture of `area` (default: the whole picture) at Kiln's next overlay frame (a frame the budget has...
+- `CaptureAtRevision(CameraLease lease, ulong revision, bool hideLocal = true, RenderCaptureArea? area = null, bool readBack = false) -> CameraPhotoReading` `1.0.0` — Start a pre-HUD photo of your applied local VisualOnly camera.
 - `CaptureEvery(TimeSpan interval, RenderCaptureArea? area = null, bool readBack = false) -> RenderTextureReason` — Like `RenderTexture.Capture`, again every `interval` (16 ms to one hour) until `RenderTexture.StopCapturing`...
 - `CapturePhoto(RenderCaptureArea? area = null, bool readBack = false) -> PhotoReading` `1.0.0` — Take one pre-HUD picture while hiding this player's body and equipment on their own screen for up to three seconds.
 - `Captures { get; } -> long` — Captures completed into it.
@@ -177,6 +201,7 @@ enum: Health, Mana, Stamina, Focus
 - `MipLevels { get; } -> int` `1.0.0` — The picture's mip levels: 0 while it holds nothing, 1 without mipmaps (a capture's picture has none), the chain's...
 - `Pending { get; } -> bool` — A capture, or a picture the mod set, waits for one of Kiln's overlay frames.
 - `PixelsReady { get; } -> bool` — The pixels of the picture it shows can be read (`RenderTexture.ReadPixels`; asked with readBack).
+- `ReadCameraPhoto() -> CameraPhotoReading` `1.0.0` — Read the most recent admitted camera photo and the displayed picture's stamp.
 - `ReadPhoto() -> PhotoReading` `1.0.0` — Read the last photo's result without starting a capture or hiding anything.
 - `ReadPixels() -> byte[]?` — The pixels of the picture it shows (asked with readBack): `RenderTexture.Width` x `RenderTexture.Height` x 4 bytes...
 - `Reason { get; } -> RenderTextureReason` — Why the texture is in its state (None when Ready or freshly Waiting).

@@ -1,5 +1,34 @@
 # Ui (Kiln.Ui): part 2 of 6
 
+## HudPanelLayout `0.2.57` — A player's layout for one panel in the active profile, before fitting to the current display.
+- `HudPanelLayout()`
+- `HudPanelLayout(HudAnchor Anchor, float OffsetX, float OffsetY, float Scale = 1, bool Hidden = false)`
+- `Anchor { get; init; } -> HudAnchor` — Viewport anchor for this panel.
+- `Deconstruct(out HudAnchor Anchor, out float OffsetX, out float OffsetY, out float Scale, out bool Hidden) -> void`
+- `Equals(HudPanelLayout other) -> bool`
+- `Hidden { get; init; } -> bool` — Hide this panel during ordinary play.
+- `OffsetX { get; init; } -> float` — Signed horizontal offset from the anchor, in the panel's units.
+- `OffsetY { get; init; } -> float` — Signed vertical offset from the anchor, in the panel's units.
+- `static operator !=(HudPanelLayout left, HudPanelLayout right) -> bool`
+- `static operator ==(HudPanelLayout left, HudPanelLayout right) -> bool`
+- `Scale { get; init; } -> float` — Uniform multiplier on the panel dimensions.
+
+## HudPanelOptions `0.2.57` — The default placement and drawing options of a mod's own HUD panel.
+- `Anchor { get; init; } -> HudAnchor` — Where the panel's pivot sits on the viewport before adding the offsets.
+- `Height { get; init; } -> float` — Height at scale 1, in `HudPanelOptions.Units`.
+- `MaxScale { get; init; } -> float` — Largest player scale.
+- `MinScale { get; init; } -> float` — Smallest player scale.
+- `OffsetX { get; init; } -> float` — Distance right of the anchor in `HudPanelOptions.Units`.
+- `OffsetY { get; init; } -> float` — Distance below the anchor in `HudPanelOptions.Units`.
+- `PivotX { get; init; } -> float?` — Horizontal pivot on the panel, from 0 (left) to 1 (right).
+- `PivotY { get; init; } -> float?` — Vertical pivot on the panel, from 0 (top) to 1 (bottom).
+- `PlayHudOnly { get; init; } -> bool` — Hide during play when `GameScreen.CoversWorld` is true.
+- `Preview { get; init; } -> Action<UiDraw>?` — Optional sample drawn on the render thread during arrangement.
+- `Resizable { get; init; } -> bool` — Whether a player can change the uniform scale.
+- `Title { get; init; } -> string?` — Label for a layout editor.
+- `Units { get; init; } -> HudPanelUnits` — Units for both dimensions and offsets.
+- `Width { get; init; } -> float` — Width at scale 1, in `HudPanelOptions.Units`.
+
 ## HudPanelSnapshot `0.2.57` — One entry in `Hud.Panels`.
 - `Defaults { get; } -> HudPanelLayout` — The layout restored by a reset.
 - `GamePart { get; } -> GameHudPart?` `0.2.59` — The game's own HUD part this entry arranges, or null for a mod's panel and a line box.
@@ -565,25 +594,3 @@ enum: Idle, Settling, Recorded, Ready, Busy, Unavailable, TimedOut, Cancelled, N
 - `HideKilnOverlay { get; init; } -> bool` — Also hide Kiln's own play-time overlays (mod HUD lines, `RenderFrameEvent` overlays, `Ui.Frame` callbacks...
 - `Reason { get; init; } -> string?` — Optional short diagnostic label shown in `GameHud.PlayDisplay` readback (for example, `"intro-cutscene"`).
 - `Timeout { get; init; } -> TimeSpan?` — Maximum time this hold stays active before releasing automatically.
-
-## PlayDisplayState `0.2.80` — Current state of the whole play-display hold (`GameHud.PlayDisplay`).
-- `PlayDisplayState(bool IsHidden, bool KilnOverlayHidden, DateTimeOffset? HiddenUntil, IReadOnlyList<PlayDisplayHolder> Holders)`
-- `HiddenUntil { get; init; } -> DateTimeOffset?` — UTC wall time when the last hold expires if every active hold has a timeout; null when visible or when any active...
-- `Holders { get; init; } -> IReadOnlyList<PlayDisplayHolder>` — The active holds in acquisition order.
-- `IsHidden { get; init; } -> bool` — True while at least one live hold is hiding the game's play display.
-- `KilnOverlayHidden { get; init; } -> bool` — True while at least one live hold also asked for `PlayDisplayHoldOptions.HideKilnOverlay`.
-- `static readonly Visible -> PlayDisplayState` — Empty state: nothing is hiding the play display.
-
-## PlayerAmmo `0.2.71` — The list of ammunition the game shows for the local player's item in hand, in the game's own order: the arrows for a bow, the spells for a staff or wand, the bait for...
-- `Contains(ItemId item) -> bool` — Whether the list has a row of `item`.
-- `Count { get; } -> int` — The number of rows.
-- `GetEnumerator() -> IEnumerator<AmmoEntry>`
-- `Held { get; } -> ItemId` — The item in hand the list was built for (the bow, the staff); default when the hand is empty or not known.
-- `IndexOf(ItemId item) -> int` — The place of `item`'s row, or -1 when the list does not have it.
-- `Kind { get; } -> AmmoKinds` — Which list: one of `AmmoKinds`; `AmmoKinds.None` when the item in hand takes no list (a sword, empty hands) or the...
-- `Known { get; } -> bool` — False when Kiln has no list to give: the row `ui.ammo.list` is off (a dedicated server, an unmeasured game build...
-- `Revision { get; } -> ulong` — Changes whenever any list, the item in hand or the session changes; 0 when not `PlayerAmmo.Known`.
-- `Selected { get; } -> AmmoEntry?` — The row the game marks chosen (`PlayerAmmo.SelectedIndex`); null for none.
-- `SelectedIndex { get; } -> int` — The place of the row the game marks chosen, -1 for none: the item the weapon uses (the arrow on the string, the...
-- `this[int index] { get; } -> AmmoEntry` — The row at a place: what `play.SelectAmmo(index)` picks.
-- `Truncated { get; } -> bool` — The game lists more rows than the 128 here (every place `GameInputPlayer.SelectAmmo` reaches is here).
