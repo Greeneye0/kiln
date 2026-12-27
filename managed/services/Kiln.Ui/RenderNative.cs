@@ -50,6 +50,7 @@ internal static unsafe class RenderNative
     public const uint OutlinePulse = 1;
     public const uint OutlineThroughWalls = 2;  // 0.2.0-dev.30.5 (kiln.render v3)
     public const uint OutlineNoShapes = 4;      // 0.2.0-dev.32.28 (kiln.render v9): no model shape is read for the request
+    public const uint OutlineCopy = 8;          // 1.0 (TableOutlines): a second model instance drawn through walls
     public const uint OutlineWaiting = 0, OutlineShown = 1, OutlineGame = 2, OutlineEnded = 3;
 
     /// <summary>KilnRenderOutline (24 bytes).</summary>
@@ -655,6 +656,69 @@ internal static unsafe class RenderNative
     {
         public TableTerrain Base;
         public delegate* unmanaged[Cdecl]<ulong, ulong, CameraPhotoRequest*, CameraPhoto*, int> CameraPhoto;
+    }
+
+    // ---- outline colours and living copies (1.0) ----
+    // kiln-game-value: not a game value: Kiln's own C ABI numbers (KILN_RENDER_COPY_* states)
+    public const uint CopyNone = 0, CopyShown = 1, CopyWaiting = 2, CopyNoRoom = 3, CopyDead = 4, CopyRefused = 5, CopyOff = 6;
+
+    /// <summary>KilnRenderOutlineColor (24 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct OutlineColor
+    {
+        public uint Size, Rgba, Pulse, ShownRgba, ShownPulse, Reserved;
+    }
+
+    /// <summary>KilnRenderOutlineColors (184 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct OutlineColorCount
+    {
+        public uint Size, Room, Used, Wanted, Taken, Reserved;
+        public fixed byte Detail[160];
+    }
+
+    /// <summary>KilnRenderOutlineCopy (176 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct OutlineCopyState
+    {
+        public uint Size, State, Copies, MaxCopies;
+        public fixed byte Detail[160];
+    }
+
+    /// <summary>1.0: the four functions of outline colours and copies, after camera_photo.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableOutlines
+    {
+        public TableCameraPhoto Base;
+        public delegate* unmanaged[Cdecl]<ulong, uint, uint, int> SetColor;
+        public delegate* unmanaged[Cdecl]<ulong, OutlineColor*, int> GetColor;
+        public delegate* unmanaged[Cdecl]<OutlineColorCount*, int> GetColors;
+        public delegate* unmanaged[Cdecl]<ulong, OutlineCopyState*, int> GetCopy;
+    }
+
+    /// <summary>The 1.0 outline functions, or null without their complete tail (an older kiln-core).</summary>
+    public static TableOutlines* Outlines
+    {
+        get
+        {
+            var t = T;
+            if (t == null || t->Header.Size < (uint)sizeof(TableOutlines)) return null;
+            var o = (TableOutlines*)t;
+            return o->SetColor != null && o->GetColor != null && o->GetColors != null && o->GetCopy != null ? o : null;
+        }
+    }
+
+    /// <summary>The 1.0 outline functions are here (<see cref="Outlines"/> is not null).</summary>
+    public static bool HasOutlineControls => Outlines != null;
+
+    /// <summary>outline_copy of one request (0: the counts and the detail alone), or null when it can't be read.</summary>
+    public static OutlineCopyState? ReadCopy(ulong outline)
+    {
+        var t = Outlines;
+        if (t == null) return null;
+        OutlineCopyState c = default;
+        c.Size = (uint)sizeof(OutlineCopyState);
+        return t->GetCopy(outline, &c) == 0 ? c : null;
     }
 
     public static TableTerrain* Terrain

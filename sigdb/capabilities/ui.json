@@ -2966,6 +2966,32 @@
       "confidence": "guess",
       "note": "outline drawn through walls (a variant of ui.world_outline)"
     },
+    "ui.world_outline.shape": {
+      "kind": "managed-row",
+      "sides": [
+        "client"
+      ],
+      "producer": "managed",
+      "class": 1,
+      "game": false,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui",
+          "kiln.render",
+          "render.camera",
+          "assets.resources"
+        ]
+      },
+      "api": [
+        "Ui.World.OutlineShape"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Ui/UiCapabilities.cs#UiCaps.ShapeOutlinesState",
+        "managed/services/Kiln.Ui/UiShapeOutline.cs#Ui.World.ShapeOutlineCapability"
+      ],
+      "confidence": "checked",
+      "note": "a model's shape at a place in the world, drawn by Kiln's overlay from the model's own bytes; no entity, no hook"
+    },
     "ui.world_outline.mesh": {
       "kind": "sigdb-feature",
       "sides": [

@@ -115,7 +115,8 @@ internal static unsafe class UiCaps
         // Collected lines have one production consumer: the overlay's Item details window.
         ServiceCaps.LowerFeatures(Service, "ui.values.tooltip_lines");
         if (!RenderNative.Available)
-            ServiceCaps.LowerFeatures(Render, "render.camera", Ui.World.OutlineCapability, Kiln.Render.GpuFramesCapability);
+            ServiceCaps.LowerFeatures(Render, "render.camera", Ui.World.OutlineCapability, Ui.World.OutlineColorsCapability,
+                Ui.World.LiveSilhouetteCapability, Kiln.Render.GpuFramesCapability);
         else
         {
             // the GPU frame clock (0.2.0-dev.32.17) is kiln.render v8's; kiln-ui itself lowers the feature when its checks,
@@ -129,6 +130,10 @@ internal static unsafe class UiCaps
             if (RenderNative.T2 == null)
                 ServiceCaps.LowerOff(Ui.World.OutlineCapability, CapabilityReason.ServiceOlder,
                     "kiln.render has no outlines (v1: an older kiln-core)");
+            // 1.0: more colours at once and living copies; kiln.render itself lowers the features when their hooks fail
+            if (!RenderNative.HasOutlineControls)
+                foreach (var row in (string[])[Ui.World.OutlineColorsCapability, Ui.World.LiveSilhouetteCapability])
+                    ServiceCaps.LowerOff(row, CapabilityReason.ServiceOlder, "kiln.render is older than 1.0");
         }
         // the GPU frame clock in a dedicated server: sigdb has render.gpu_frames on no server build, so the core has no
         // row of it there (it would read as unknown); the row says wrong-side
@@ -147,6 +152,8 @@ internal static unsafe class UiCaps
         ReportThroughWalls();
         ReportToolInput();
         ReportMeshSilhouettes();
+        ReportLiveSilhouettes();
+        ReportShapeOutlines();
         ReportCharacterPreview();
         ReportRenderTextures();
         ReportTextureUploads();
@@ -207,6 +214,37 @@ internal static unsafe class UiCaps
         if (!Capabilities.Is(Ui.World.MeshSilhouetteCapability)) return;  // sigdb has it off (or no client): stays as it is
         var (ok, reason, why) = MeshSilhouettesState();
         if (!ok) ServiceCaps.LowerOff(Ui.World.MeshSilhouetteCapability, reason, why);
+    }
+
+    // ui.world_outline.copies (1.0): the sigdb feature, off here when the outline through walls it belongs to is off.
+    private static void ReportLiveSilhouettes()
+    {
+        if (!Capabilities.Is(Ui.World.LiveSilhouetteCapability)) return;
+        var (ok, reason, why) = ThroughWallsState();
+        if (!ok) ServiceCaps.LowerOff(Ui.World.LiveSilhouetteCapability, reason, why);
+    }
+
+    /// <summary>ui.world_outline.shape (1.0): Kiln.Ui's own row for Ui.World.OutlineShape. Kiln.Ui reads and draws the shape:
+    /// kiln.ui's overlay, kiln.render's camera and lines, the game's resources and kiln.types' layout of a model. No outline
+    /// hook, so it can be on where outlines are off.</summary>
+    internal static (bool Ok, CapabilityReason Reason, string Why) ShapeOutlinesState()
+    {
+        if (UiNative.T == null) return Off(ServiceCaps.MissingService(Service, "kiln.ui (Kiln's overlay) is not here"));
+        if (UiNative.T->Status != null && UiNative.DrawingOffReason is { } drawingOff)
+            return (false, CapabilityReason.Faulted, drawingOff);
+        if (!RenderNative.Available) return Off(ServiceCaps.MissingService(Render, "kiln.render is not here"));
+        if (!Capabilities.Is("render.camera"))
+            return (false, CapabilityReason.ServiceOlder, $"the camera is not known: {Capabilities.Why("render.camera")}");
+        if (!ResourceStore.Available)
+            return (false, CapabilityReason.ServiceOlder, $"the game's models can't be read: {Capabilities.Why(ResourceStore.ResourcesRow)}");
+        if (MeshShapes.Layout(out var layoutWhy) == null) return (false, CapabilityReason.SymbolMissing, layoutWhy);
+        return (true, CapabilityReason.None, "");
+    }
+
+    private static void ReportShapeOutlines()
+    {
+        var (ok, reason, why) = ShapeOutlinesState();
+        Capabilities.Report(Ui.World.ShapeOutlineCapability, ok ? CapabilityState.Available : CapabilityState.Unavailable, reason, why);
     }
 
     // ui.character_preview (0.2.0-dev.32.2): kiln.preview's status says whether this build has the backend (installed) and,

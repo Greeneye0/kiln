@@ -140,7 +140,7 @@ internal static unsafe class MeshShapes
     }
 
     /// <summary>The model's support points (model space) from its head and its renderData blob, or null and why not.</summary>
-    /// <param name="head">The model head kiln.render copied (outline_shape).</param>
+    /// <param name="head">The model head kiln.render copied (outline_shape), or the model's own bytes.</param>
     /// <param name="l">The layout.</param>
     /// <param name="readBlob">Reads a content blob by its 16-byte ContentHash (null: not readable).</param>
     /// <param name="why">Why there is no shape, in words.</param>
@@ -267,12 +267,17 @@ internal static unsafe class MeshShapes
         public volatile Vector3[]? Points;
         public volatile string? Failed;
         public long FailedAt, Used;
-        public ulong Key, Handle;
+        public ShapeKey Key;
+        public ulong Handle;     // a model the game draws: the outline whose instance names it
         public uint HeadBytes;
         public Func<byte[], byte[]?> Reader = null!;
+        public Func<Guid, byte[]?> ModelReader = null!;
     }
 
-    private static readonly ConcurrentDictionary<ulong, Entry> Models = new();
+    // A model the game draws goes by kiln.render's key of it, one that isn't drawn (ShapeOutlines, 1.0) by its GUID.
+    private readonly record struct ShapeKey(ulong Drawn, Guid Model);
+
+    private static readonly ConcurrentDictionary<ShapeKey, Entry> Models = new();
     // One worker and at most eight queued/active decodes. Heads and the <=64 MiB resident blob are read only there;
     // eviction/reset cannot leave an unbounded backlog of detached ThreadPool jobs or hold a mod alive.
     private const int MaxPending = 8;
@@ -308,6 +313,15 @@ internal static unsafe class MeshShapes
     /// <summary>Reads a content blob that is resident (kiln.assets' blob_read_resident: any thread, never asks the game).</summary>
     internal static Func<byte[], byte[]?> ReadBlob = hash => ResourceStore.ReadBlob(hash);
 
+    /// <summary>Reads a model's own bytes by its GUID as the game would get them (the worker's thread); null: no such model.</summary>
+    internal static Func<Guid, byte[]?> ReadModel = ModelBytes;
+    private static byte[]? ModelBytes(Guid model) => GameTypes.Find("keen::RenderModel") is { } type
+        ? ResourceStore.Read(new ResourceId(model, type.Hash, 0)) : null;
+
+    /// <summary>The support points of a model that need not be drawn anywhere (1.0), or null and whether to ask again
+    /// (<see cref="SilhouetteReason.ShapePending"/>) or that Kiln can't read it.</summary>
+    internal static Vector3[]? OfModel(Guid model, out SilhouetteReason why) => Points(new ShapeKey(0, model), 0, 0, out why);
+
     /// <summary>The shape of a through-walls outline for this frame: its pose and its model's support points, or false and
     /// why there is none (yet).</summary>
     internal static bool TryShape(ulong handle, out MeshPose pose, out Vector3[] support, out SilhouetteReason why)
@@ -340,31 +354,45 @@ internal static unsafe class MeshShapes
                 why = SilhouetteReason.ShapePending;  // not read yet (the next client step reads it)
                 return false;
         }
+        if (Points(new ShapeKey(s.ModelKey, Guid.Empty), handle, s.HeadBytes, out why) is not { } pts) return false;
+        pose = new MeshPose(new WorldPosition(s.X, s.Y, s.Z), new Quaternion(s.Qx, s.Qy, s.Qz, s.Qw), new Vector3(s.Sx, s.Sy, s.Sz));
+        support = pts;
+        return true;
+    }
+
+    // The points of one model from the cache, else null while the worker reads it or after it could not. A model that
+    // failed is tried again after five seconds.
+    private static Vector3[]? Points(ShapeKey key, ulong handle, uint headBytes, out SilhouetteReason why)
+    {
+        why = SilhouetteReason.ShapePending;
         var now = Environment.TickCount64;
-        if (!Models.TryGetValue(s.ModelKey, out var entry) ||
+        if (!Models.TryGetValue(key, out var entry) ||
             (entry.Failed != null && now - entry.FailedAt >= 5000))
         {
-            if (s.HeadBytes == 0 || s.HeadBytes > 64 * 1024)
+            if (key.Model == Guid.Empty && headBytes is 0 or > 64 * 1024)
             {
                 why = SilhouetteReason.NoMeshShape;
-                return false;
+                return null;
             }
-            if (!Monitor.TryEnter(CacheGate)) { why = SilhouetteReason.ShapePending; return false; }
+            if (!Monitor.TryEnter(CacheGate)) return null;
             try
             {
-                if (!Models.TryGetValue(s.ModelKey, out entry) ||
+                if (!Models.TryGetValue(key, out entry) ||
                     (entry.Failed != null && now - entry.FailedAt >= 5000))
                 {
-                    if (Pending.Count + _active >= MaxPending) { why = SilhouetteReason.ShapePending; return false; }
+                    if (Pending.Count + _active >= MaxPending) return null;
                     if (Models.Count >= MaxModels)
                     {
                         var victim = Models.Where(kv => kv.Value.Points != null || kv.Value.Failed != null)
                             .MinBy(kv => Volatile.Read(ref kv.Value.Used));
-                        if (victim.Value == null) { why = SilhouetteReason.ShapePending; return false; }
+                        if (victim.Value == null) return null;
                         Models.TryRemove(victim.Key, out _);
                     }
-                    entry = new Entry { Key = s.ModelKey, Handle = handle, HeadBytes = s.HeadBytes, Reader = ReadBlob, Used = now };
-                    Models[s.ModelKey] = entry;
+                    entry = new Entry
+                    {
+                        Key = key, Handle = handle, HeadBytes = headBytes, Reader = ReadBlob, ModelReader = ReadModel, Used = now,
+                    };
+                    Models[key] = entry;
                     Pending.Enqueue(entry);
                     if (!_working)
                     {
@@ -376,15 +404,9 @@ internal static unsafe class MeshShapes
             finally { Monitor.Exit(CacheGate); }
         }
         Volatile.Write(ref entry.Used, now);
-        if (entry.Points is { } pts)
-        {
-            pose = new MeshPose(new WorldPosition(s.X, s.Y, s.Z), new Quaternion(s.Qx, s.Qy, s.Qz, s.Qw), new Vector3(s.Sx, s.Sy, s.Sz));
-            support = pts;
-            why = SilhouetteReason.None;
-            return true;
-        }
-        why = entry.Failed != null ? SilhouetteReason.NoMeshShape : SilhouetteReason.ShapePending;
-        return false;
+        var points = entry.Points;
+        why = points != null ? SilhouetteReason.None : entry.Failed != null ? SilhouetteReason.NoMeshShape : SilhouetteReason.ShapePending;
+        return points;
     }
 
     private static bool Current(Entry e) => Models.TryGetValue(e.Key, out var current) && ReferenceEquals(e, current);
@@ -405,7 +427,15 @@ internal static unsafe class MeshShapes
                 Vector3[]? points = null;
                 var no = "the model changed before its head could be copied";
                 var t = RenderNative.T5;
-                if (t != null && Layout(out no) is { } layout)
+                if (e.Key.Model != Guid.Empty)
+                {
+                    if (Layout(out no) is { } l)
+                    {
+                        if (e.ModelReader(e.Key.Model) is { } bytes) points = Decode(bytes, l, e.Reader, out no, () => !Current(e));
+                        else no = "the game has no such model";
+                    }
+                }
+                else if (t != null && Layout(out no) is { } layout)
                 {
                     var head = new byte[e.HeadBytes];
                     RenderNative.OutlineShape again = default;
@@ -450,5 +480,6 @@ internal static unsafe class MeshShapes
             _layoutTried = 0;
         }
         ReadBlob = hash => ResourceStore.ReadBlob(hash);
+        ReadModel = ModelBytes;
     }
 }

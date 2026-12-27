@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Ui.World.Outline (0.2.0-dev.30.3, GitHub issue #111): an entity's model outlined in this player's game with the game's
 // own highlight. Native: kiln.render v2 (native/core/abi/services/kiln_render.h, "Outlines"): Kiln keeps the game's
-// highlight groups Group1 and Group2 and colours them itself. Per-mod handles end with the mod's unload. Usage:
-// docs/kiln/render.md "Outlines".
+// highlight groups Group1 and Group2 and colours them itself, and since 1.0 also Group3 and Group4 while no other tool uses
+// them. 1.0 (GitHub issue #454): a new colour on a running outline, how many colours show at once, and a creature's living
+// shape through walls (SilhouetteShape.Live). Per-mod handles end with the mod's unload. Usage: docs/kiln/render.md "Outlines".
 using System.Collections.Concurrent;
 
 namespace Kiln;
@@ -14,6 +15,7 @@ public sealed record OutlineOptions
 
     /// <summary>The outline's colour. Its alpha must be above 0 (<see cref="Ui.World.Outline"/> throws
     /// <see cref="ArgumentException"/> otherwise). Default: <see cref="Ui.World.DefaultOutlineColor"/> (gold).
+    /// <see cref="WorldOutline.SetColor"/> changes it while the outline runs.
     /// Since 0.2.0-dev.30.3 (mod API 0.2.13).</summary>
     public Color Color { get; init; } = Ui.World.DefaultOutlineColor;
 
@@ -41,7 +43,8 @@ public sealed record OutlineOptions
     /// model reads each client step. <see cref="SilhouetteShape.Mesh"/>
     /// draws only the model's shape, nothing while it is not known; asking for it while the row
     /// <see cref="Ui.World.MeshSilhouetteCapability"/> is off throws <see cref="KilnUnavailableException"/> with the row's
-    /// reason. <see cref="WorldOutline.SilhouetteShown"/> and <see cref="WorldOutline.SilhouetteReason"/> say what was drawn.
+    /// reason. <see cref="SilhouetteShape.Live"/> (since 1.0) draws the model itself, moving as the entity moves; where that
+    /// can't be, it is drawn as <see cref="SilhouetteShape.Auto"/>. <see cref="WorldOutline.SilhouetteShown"/> and <see cref="WorldOutline.SilhouetteReason"/> say what was drawn.
     /// Since 0.2.0-dev.32.13.</summary>
     public SilhouetteShape Silhouette { get; init; }
 
@@ -63,9 +66,9 @@ public sealed record OutlineOptions
     }
 
     /// <summary>Among mods' outlines on the same entity the highest priority shows; on a tie the newest. The others wait
-    /// (<see cref="OutlineReason.Outshone"/>) and take over when it ends. When more than two colours are in use, the
-    /// colours of the highest-priority outlines keep the game's two highlight groups and the others share them
-    /// (<see cref="WorldOutline.ColorShared"/>). Default 0. Since 0.2.0-dev.30.3 (mod API 0.2.13).</summary>
+    /// (<see cref="OutlineReason.Outshone"/>) and take over when it ends. When more colours are in use than can show at
+    /// once (<see cref="Ui.World.OutlineColors"/>), the colours of the highest-priority outlines keep a highlight group of
+    /// their own and the others share them (<see cref="WorldOutline.ColorShared"/>). Default 0. Since 0.2.0-dev.30.3 (mod API 0.2.13).</summary>
     public int Priority { get; init; }
 
     /// <summary>How long the outline lasts; null (the default) = until you dispose it, your mod unloads, the entity
@@ -100,6 +103,14 @@ public enum SilhouetteShape
 
     /// <summary>The hull of the entity's model, placed and turned as the game draws it. Since 0.2.0-dev.32.13.</summary>
     Mesh = 2,
+
+    /// <summary>The living model: the game draws the entity's model a second time through the walls, in the same movement,
+    /// so a creature walks and turns there as it does behind the wall. The copy goes when the creature dies or loses its
+    /// model, and when the outline ends or doesn't show. The graphics card draws every copy like one more creature, and at
+    /// most 32 are there at once: use it for a few. Equipment that is a model of its own (a held weapon) isn't copied.
+    /// Where the copy can't be, the silhouette is drawn as <see cref="Auto"/> and <see cref="WorldOutline.SilhouetteReason"/>
+    /// says why. Its row: <see cref="Ui.World.LiveSilhouetteCapability"/>. Since 1.0.</summary>
+    Live = 3,
 }
 
 /// <summary>Why a through-walls silhouette was not drawn as asked in the latest overlay frame
@@ -132,7 +143,32 @@ public enum SilhouetteReason
     /// <summary>Nothing was drawn this frame: the camera or the position is not known, the shape is behind the camera or
     /// off the screen, or the row <see cref="Ui.World.ThroughWallsCapability"/> is off. Since 0.2.0-dev.32.13.</summary>
     NotInView = 6,
+
+    /// <summary><see cref="SilhouetteShape.Live"/> only: the creature has died. Its outline stays while its body does; the
+    /// shape through walls doesn't. Since 1.0.</summary>
+    CreatureDead = 7,
+
+    /// <summary><see cref="SilhouetteShape.Live"/> only: the game has no living copy of this model now (the row
+    /// <see cref="Ui.World.LiveSilhouetteCapability"/> is off, or the game made none). It is drawn as
+    /// <see cref="SilhouetteShape.Auto"/>. Since 1.0.</summary>
+    LiveUnavailable = 8,
+
+    /// <summary><see cref="SilhouetteShape.Live"/> only: as many living copies as there can be are there already. It is
+    /// drawn as <see cref="SilhouetteShape.Auto"/> until one goes. Since 1.0.</summary>
+    NoLiveRoom = 9,
 }
+
+/// <summary>How many outline colours can show at once now (<see cref="Ui.World.OutlineColors"/>). A colour with and the same
+/// colour without <see cref="OutlineOptions.Pulse"/> count as two. Since 1.0.</summary>
+/// <param name="Room">Different colours that can show at once now: up to 4, fewer while other tools use the game's
+/// highlight groups, 0 while outlines are off.</param>
+/// <param name="Used">Colours that show now, of every mod.</param>
+/// <param name="Wanted">Different colours every mod's outlines ask for now. More than <paramref name="Room"/>: the ones with
+/// the lowest priority show the nearest of the others (<see cref="WorldOutline.ColorShared"/>).</param>
+/// <param name="TakenByOthers">Highlight groups another tool uses now. Kiln looks while more than two colours are asked
+/// for; 0 before that.</param>
+/// <param name="Why">Why there are never more than two on this version of the game, or why there are none; empty otherwise.</param>
+public readonly record struct OutlineColors(int Room, int Used, int Wanted, int TakenByOthers, string Why);
 
 /// <summary>Where an outline stands (<see cref="WorldOutline.State"/>; <see cref="WorldOutline.Reason"/> says why).
 /// Since 0.2.0-dev.30.3 (mod API 0.2.13).</summary>
@@ -211,6 +247,20 @@ public sealed class WorldOutline : IDisposable
         Mod = mod;
         _shown = -1;
         _why = (int)(options.ThroughWalls ? SilhouetteReason.OutlineNotShown : SilhouetteReason.NotThroughWalls);
+        _look = Pack(options.Color, options.Pulse);
+    }
+
+    private ulong _look;  // colour and pulse asked for now, in one word: the render thread reads both at once
+    private static ulong Pack(Color color, bool pulse) => color.Rgba | (pulse ? 1ul << 32 : 0);
+
+    /// <summary>What it asks for now, colour and pulse together.</summary>
+    internal (Color Color, bool Pulse) Look
+    {
+        get
+        {
+            var look = Volatile.Read(ref _look);
+            return (Color.FromRgba((uint)look), look >> 32 != 0);
+        }
     }
 
     private int _shown, _why;  // the latest overlay frame's silhouette (ThroughWalls.Draw): -1 none, else a SilhouetteShape
@@ -235,9 +285,58 @@ public sealed class WorldOutline : IDisposable
     [AnyThread]
     public EntityId Entity { get; }
 
-    /// <summary>The options it was asked with. Since 0.2.0-dev.30.3 (mod API 0.2.13).</summary>
+    /// <summary>The options it was asked with; <see cref="SetColor"/> doesn't change them (<see cref="Color"/> and
+    /// <see cref="Pulse"/> say what it asks for now). Since 0.2.0-dev.30.3 (mod API 0.2.13).</summary>
     [AnyThread]
     public OutlineOptions Options { get; }
+
+    /// <summary>The colour it asks for now: the options' colour, or the last <see cref="SetColor"/>. Since 1.0.</summary>
+    [AnyThread]
+    public Color Color => Look.Color;
+
+    /// <summary>Whether its colour breathes now: the options' <see cref="OutlineOptions.Pulse"/>, or the last
+    /// <see cref="SetColor"/>. Since 1.0.</summary>
+    [AnyThread]
+    public bool Pulse => Look.Pulse;
+
+    /// <summary>The colour its model shows now, null while the outline doesn't show. Another colour than <see cref="Color"/>
+    /// while it shares one (<see cref="ColorShared"/>). Asked of kiln.render at each read. Since 1.0.</summary>
+    [AnyThread]
+    public unsafe Color? ShownColor
+    {
+        get
+        {
+            var h = Handle;
+            var t = RenderNative.Outlines;
+            if (h == 0 || t == null) return null;
+            RenderNative.OutlineColor c = default;
+            c.Size = (uint)sizeof(RenderNative.OutlineColor);
+            return t->GetColor(h, &c) == UiValuesNative.Ok && c.ShownRgba != 0 ? Color.FromRgba(c.ShownRgba) : null;
+        }
+    }
+
+    /// <summary>Gives the running outline another colour, every frame if you like. The outline stays on without a gap, with
+    /// the same place among the others, and the silhouette through walls takes the colour too. Outlines that shared a
+    /// colour go apart when one of them changes. It shows from the next client step. Since 1.0.</summary>
+    /// <param name="color">The new colour; its alpha must be above 0.</param>
+    /// <param name="pulse">Whether the colour breathes from now on; null keeps it as it is.</param>
+    /// <returns>True when it was taken; false when the outline has ended, or with an older kiln-core.</returns>
+    /// <exception cref="ArgumentException"><paramref name="color"/> has alpha 0.</exception>
+    [AnyThread]
+    public unsafe bool SetColor(Color color, bool? pulse = null)
+    {
+        if (color.A == 0) throw new ArgumentException("the outline's colour has alpha 0 (it would never show)", nameof(color));
+        lock (_gate)  // two threads' changes reach kiln.render in the order Look keeps
+        {
+            var t = RenderNative.Outlines;
+            if (_ended || t == null) return false;
+            var look = Pack(color, pulse ?? Look.Pulse);
+            if (look == _look) return true;
+            if (t->SetColor(_handle, color.Rgba, look >> 32 != 0 ? 1u : 0u) != UiValuesNative.Ok) return false;
+            Volatile.Write(ref _look, look);
+            return true;
+        }
+    }
 
     /// <summary>Where it stands now (asked of kiln.render at each read); <see cref="OutlineState.Ended"/> after
     /// <see cref="Dispose"/>. Since 0.2.0-dev.30.3 (mod API 0.2.13).</summary>
@@ -252,13 +351,13 @@ public sealed class WorldOutline : IDisposable
     [AnyThread]
     public bool Active => Read().State != OutlineState.Ended;
 
-    /// <summary>More than two colours are in use at once, and this one shows with the nearest other colour (the game
-    /// has two highlight groups for mods). Since 0.2.0-dev.30.3 (mod API 0.2.13).</summary>
+    /// <summary>More colours are in use than can show at once (<see cref="Ui.World.OutlineColors"/>), and this one shows
+    /// with the nearest other colour (<see cref="ShownColor"/>). Since 0.2.0-dev.30.3 (mod API 0.2.13).</summary>
     [AnyThread]
     public bool ColorShared => Read().Merged;
 
-    /// <summary>The through-walls silhouette drawn in the latest overlay frame: <see cref="SilhouetteShape.Mesh"/> or
-    /// <see cref="SilhouetteShape.Box"/>, null when none was drawn (<see cref="SilhouetteReason"/> says why). Since 0.2.0-dev.32.13.</summary>
+    /// <summary>The through-walls silhouette drawn in the latest overlay frame: <see cref="SilhouetteShape.Mesh"/>,
+    /// <see cref="SilhouetteShape.Box"/> or <see cref="SilhouetteShape.Live"/>, null when none was drawn (<see cref="SilhouetteReason"/> says why). Since 0.2.0-dev.32.13.</summary>
     [AnyThread]
     public SilhouetteShape? SilhouetteShown => Volatile.Read(ref _shown) is var v and >= 0 && !EndedHere ? (SilhouetteShape)v : null;
 
@@ -344,6 +443,25 @@ public static partial class Ui
         /// 0.2.0-dev.32.13) or kiln.types lacks the model's layout. Since 0.2.0-dev.32.13.</summary>
         public const string MeshSilhouetteCapability = "ui.world_outline.mesh";
 
+        /// <summary>The capability row of <see cref="SilhouetteShape.Live"/>, a creature's living shape through walls: a sigdb
+        /// feature of the game client; kiln.render lowers it when the copies stop, Kiln.Ui when
+        /// <see cref="ThroughWallsCapability"/> is off or kiln-core is older than 1.0. Since 1.0.</summary>
+        public const string LiveSilhouetteCapability = "ui.world_outline.copies";
+
+        /// <summary>The capability row of the third and fourth outline colour at once (<see cref="OutlineColors"/>): a sigdb
+        /// feature of the game client. While it is off two colours show at once. Since 1.0.</summary>
+        public const string OutlineColorsCapability = "ui.world_outline.colors";
+
+        /// <summary><see cref="SilhouetteShape.Live"/> works in this process: the row <see cref="LiveSilhouetteCapability"/>
+        /// is on. While it is off, Live is drawn as <see cref="SilhouetteShape.Auto"/>; nothing throws. Since 1.0.</summary>
+        [AnyThread]
+        public static bool LiveSilhouettesAvailable => RenderNative.HasOutlineControls && Capabilities.Is(LiveSilhouetteCapability);
+
+        /// <summary>How many outline colours can show at once now, how many do, and how many the mods ask for. Another tool
+        /// can take one or give it back at any time. Since 1.0.</summary>
+        [ClientOnly, AnyThread]
+        public static OutlineColors OutlineColors => WorldOutlines.Colors();
+
         /// <summary>Kiln draws through-walls silhouettes in the model's shape in this process: the row
         /// <see cref="MeshSilhouetteCapability"/> is on. Asking for <see cref="SilhouetteShape.Mesh"/> while it is off throws
         /// <see cref="KilnUnavailableException"/> with the row's reason; <see cref="SilhouetteShape.Auto"/> draws the box then.
@@ -374,7 +492,9 @@ public static partial class Ui
         /// stations, NPCs, creatures, dropped items, anything drawn with a model. Voxel models and the terrain cannot be
         /// outlined (they wait with <see cref="OutlineReason.NoModel"/>). The highlight is drawn with the model, so what
         /// stands in front of it hides it. <see cref="OutlineOptions.ThroughWalls"/> adds Kiln's own screen-space silhouette.</para>
-        /// <para>Two colours (colour and pulse) show at once; a third shares the nearest one's (<see cref="WorldOutline.ColorShared"/>).
+        /// <para>Up to four colours (colour and pulse) show at once, two of them only while no other tool uses their highlight
+        /// group (<see cref="OutlineColors"/>); one more shares the nearest one's (<see cref="WorldOutline.ColorShared"/>).
+        /// <see cref="WorldOutline.SetColor"/> changes the colour of a running outline.
         /// On one entity the highest <see cref="OutlineOptions.Priority"/> wins, then the newest. The game's own highlight
         /// (the building cursor's) wins over mods unless the player's kiln.json says <c>"ui": {"outlines": "mods-first"}</c>;
         /// <c>"off"</c> keeps every mod outline waiting. Another tool's highlight (Greeneye's Quick Deposit and Find) always
@@ -439,7 +559,10 @@ internal static unsafe class WorldOutlines
                     // a Box silhouette uses no model shape: kiln.render (v9, 0.2.0-dev.32.28) then does not read the model for it.
                     // An older kiln-core refuses the flag, so it is sent only where the table says it is known.
                     (options.ThroughWalls && options.Silhouette == SilhouetteShape.Box && RenderNative.HasOutlineNoShapes
-                        ? RenderNative.OutlineNoShapes : 0),
+                        ? RenderNative.OutlineNoShapes : 0) |
+                    // the living copy: only where the table has it, an older kiln-core refuses the flag
+                    (options.ThroughWalls && options.Silhouette == SilhouetteShape.Live && RenderNative.Outlines != null
+                        ? RenderNative.OutlineCopy : 0),
             DurationMs = options.DurationMs,
         };
         ulong h = 0;
@@ -469,6 +592,18 @@ internal static unsafe class WorldOutlines
         var none = new WorldOutline(0, entity, options, mod);
         none.End(OutlineReason.ModUnloaded);
         return none;
+    }
+
+    internal static OutlineColors Colors()
+    {
+        if (!Ui.World.OutlinesAvailable) return new OutlineColors(0, 0, 0, 0, Capabilities.Why(Ui.World.OutlineCapability));
+        var t = RenderNative.Outlines;
+        if (t == null) return new OutlineColors(2, 0, 0, 0, "this kiln-core is older than 1.0 and shows two colours at once");
+        RenderNative.OutlineColorCount c = default;
+        c.Size = (uint)sizeof(RenderNative.OutlineColorCount);
+        return t->GetColors(&c) == UiValuesNative.Ok
+            ? new OutlineColors((int)c.Room, (int)c.Used, (int)c.Wanted, (int)c.Taken, RenderNative.Text(c.Detail, 160))
+            : new OutlineColors(0, 0, 0, 0, "kiln.render gave no answer");
     }
 
     private static string Detail() => RenderNative.ReadOutlineStatus() is { } s ? RenderNative.DetailOf(s) : "";
@@ -515,7 +650,7 @@ internal static unsafe class WorldOutlines
 
     internal static void Forget(WorldOutline outline, OutlineReason reason)
     {
-        if (reason == OutlineReason.WorldEnded) MeshShapes.Clear();
+        if (reason == OutlineReason.WorldEnded && !ShapeOutlines.Drawing) MeshShapes.Clear();
         outline.End(reason);
         Live.TryRemove(outline, out _);
         ThroughWalls.StopIfIdle();
