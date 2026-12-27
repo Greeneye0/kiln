@@ -183,8 +183,9 @@ public sealed class WornEffects : Mod
 ```
 
 For an effect that goes on until it is stopped, make it a loop and keep the handle, as above. Kiln stops a mod's effects when
-the mod unloads. Somebody who joins or comes near later doesn't see a loop the server started before: play lasting loops in each
-player's game instead, as [the first example](#one-piece-its-own-effect) does.
+the mod unloads. This mod starts its wing glow and its mage loop on the server, so a player who joins or comes near later doesn't
+see the ones that already play: [One piece, its own effect](#one-piece-its-own-effect) starts them in each player's game, which
+reaches those players too.
 
 ## What a player is seen in
 
