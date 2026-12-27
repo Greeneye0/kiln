@@ -26,6 +26,11 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
     -I"$KILN_OUT/queries-tests/stubs" -I"$here/../../../core/abi" -I"$here/../../../core/src" \
     -I"$here/.." -I"$here/../../../third_party" "$here/ground_test.cpp" "$KILN_OUT/queries-tests/game_functions_core.o" -pthread -o "$KILN_OUT/queries-tests/ground-test"
 "$KILN_OUT/queries-tests/ground-test"
+# Which of the game's colliders stand in a body's way: production placement_colliders.cpp over a fake overlap call.
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
+    -I"$KILN_OUT/queries-tests/stubs" -I"$here/../../../core/abi" -I"$here/../../../core/src" \
+    -I"$here/.." -I"$here/../../../third_party" "$here/placement_colliders_test.cpp" "$KILN_OUT/queries-tests/game_functions_core.o" -pthread -o "$KILN_OUT/queries-tests/placement-colliders-test"
+"$KILN_OUT/queries-tests/placement-colliders-test"
 # kiln.queries.cells (dev.33.28): the ground under a point, a ball and a box on their way, on made up worlds.
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/.." "$here/cells_test.cpp" -o "$KILN_OUT/queries-tests/cells-test"
 "$KILN_OUT/queries-tests/cells-test"

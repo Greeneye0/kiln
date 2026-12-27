@@ -4,6 +4,7 @@
 #include "game_functions/queries.g.h"
 #include "internal.h"
 #include "seh.h"
+#include "services/kiln_spawn.h"
 #include <windows.h>
 #include <algorithm>
 #include <array>
@@ -29,6 +30,27 @@ KilnStr str(const char* s) {return {s, std::strlen(s)};}
 
 bool within(int64_t offset, size_t width, int64_t bytes) {
     return offset >= 0 && bytes >= 0 && uint64_t(offset) + width <= uint64_t(bytes);
+}
+
+// The game keeps a creature's hit shapes (chest, wings, a weak spot) and what a body holds as entities of their own under it.
+// They go where an excluded body goes, so they don't stand in its way. What has a MovementCollider moves by itself: it counts,
+// whatever it is under.
+bool part_of(uint32_t entity, const KilnEntity* excluded, uint32_t count) {
+    constexpr int kDeepest = 4;
+    const auto* spawn = static_cast<const KilnSpawnApi*>(g_api->service(str(KILN_SPAWN_SERVICE), KILN_SPAWN_VERSION));
+    if (!spawn || spawn->header.size < offsetof(KilnSpawnApi, entity_info) + sizeof spawn->entity_info || !spawn->entity_info ||
+        !g_world || !g_world->component || !g_world->component_hash) return false;
+    const uint32_t moves = g_world->component_hash(str("MovementCollider"));
+    for (int hop = 0; hop < kDeepest; ++hop) {
+        uint32_t size = 0;
+        if (g_world->component(entity, moves, &size)) return false;
+        KilnEntitySnapshot is{};
+        is.size = sizeof is;
+        if (spawn->entity_info(entity, &is) != KILN_OK || !is.parent) return false;
+        entity = is.parent;
+        if (std::find(excluded, excluded + count, entity) != excluded + count) return true;
+    }
+    return false;
 }
 }
 
@@ -94,6 +116,7 @@ VolumeResult check_collider_volume(const KilnQueryEntityRequest& box, const Kiln
     }
     if (!result.ok()) return {false, false, "ColliderQueryUnavailable"};
     if (out.data != contacts || out.capacity != capacity) return {false, false, "InvalidColliderBuffer"};
-    return classify_contacts(contacts, out.count, capacity, layout.stride, layout.entity, result.value, excluded, count);
+    return classify_contacts(contacts, out.count, capacity, layout.stride, layout.entity, result.value, excluded, count,
+                             [&](uint32_t entity) { return part_of(entity, excluded, count); });
 }
 } // namespace kq
