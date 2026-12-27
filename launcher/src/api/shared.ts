@@ -36,6 +36,13 @@ export function toKilnError(e: unknown): KilnError {
 }
 
 // configs (config_read's schema snapshot; ui/SchemaForm.tsx)
+/** `[ShowWhen]` (mod API 1.0.0): the entry or section is used only while the entry at `path` has one of `values`; a form greys
+ *  it out otherwise, or leaves it out (`hide`). Display only. */
+export interface ShowWhen {
+  path: string;
+  values: (boolean | number | string)[];
+  hide?: boolean;
+}
 export interface SnapshotEntry {
   path: string;
   type: string;
@@ -57,6 +64,17 @@ export interface SnapshotEntry {
   personal?: string | null;
   /** `[Personal(ServerReads = true)]`: the player's game sends this setting's value to the server it joins, whose mods read it. */
   serverReads?: boolean;
+  /** `[ShowWhen]` on the entry itself; the ones on the sections around it count too. */
+  showWhen?: ShowWhen;
+}
+export interface SnapshotSection {
+  path: string;
+  comment: string | null;
+  synced: boolean;
+  personal?: string | null;
+  /** `[Collapsed]` (mod API 1.0.0): the section starts closed. */
+  collapsed?: boolean;
+  showWhen?: ShowWhen;
 }
 export interface SchemaSnapshot {
   format: number;
@@ -69,7 +87,7 @@ export interface SchemaSnapshot {
   kind: string | null;
   written: string | null;
   kiln: string | null;
-  sections: { path: string; comment: string | null; synced: boolean; personal?: string | null }[];
+  sections: SnapshotSection[];
   entries: SnapshotEntry[];
 }
 export interface ValidationError {

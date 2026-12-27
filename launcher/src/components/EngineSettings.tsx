@@ -57,6 +57,7 @@ export function settingsGroups(s: EngineSettings): SettingsGroup[] {
         walk(p, path, group, parts);
         continue;
       }
+      const when = p["x-kiln-enabled-when"];
       const words = [typeof p.title === "string" && p.title !== k ? p.title : null, typeof p.description === "string" ? p.description : null].filter(Boolean);
       g.entries.push({
         path, type: entryType(p, value), comment: words.length ? words.join(". ") : null,
@@ -64,6 +65,9 @@ export function settingsGroups(s: EngineSettings): SettingsGroup[] {
         requiresRestart: p["x-kiln-restart"] === true, synced: false,
         min: typeof p.minimum === "number" ? p.minimum : undefined, max: typeof p.maximum === "number" ? p.maximum : undefined,
         options: Array.isArray(p.enum) ? p.enum.map(String) : undefined,
+        // ShroudForge's enabledWhen { setting, equals }: the same as [ShowWhen] with one value (a setting of the same mod)
+        showWhen: isObj(when) && typeof when.setting === "string" && ["string", "number", "boolean"].includes(typeof when.equals)
+          ? { path: when.setting, values: [when.equals as string | number | boolean] } : undefined,
       });
       g.paths.push(parts);
     }

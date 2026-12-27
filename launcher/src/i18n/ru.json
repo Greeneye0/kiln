@@ -6203,7 +6203,12 @@
       "default": "По умолчанию {value}",
       "resetLabel": "Сбросить {name} на значение по умолчанию",
       "removeItem": "Убрать {item}",
-      "addItem": "Добавить {type}"
+      "addItem": "Добавить {type}",
+      "needs": "Используется, только пока для «{setting}» выбрано {value}",
+      "on": "Вкл.",
+      "off": "Выкл.",
+      "changed": "Изменено",
+      "invalid": "Недопустимое значение"
     },
     "taskProgress": {
       "titleFailed": "{title}: ошибка",

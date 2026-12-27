@@ -13,7 +13,7 @@ import { qk } from "../api/hooks";
 import { useT } from "../i18n";
 import { clearedWords, configName, pickConfig, splitConfigs } from "../shell/configOrphans";
 import { settingsNotes } from "../shell/removeMod";
-import { Badge, Banner, Button, Card, EmptyState, IconButton, Segmented, SchemaForm, Skeleton, TextArea, TextInput, errorText, fmtAgo, toast } from "../ui";
+import { Badge, Banner, Button, Card, EmptyState, IconButton, Segmented, SchemaForm, Skeleton, TextArea, TextInput, errorText, fmtAgo, toast, type SectionFolds } from "../ui";
 import { useMarkUnsaved } from "../shell/unsaved";
 import { useLeaveGuard } from "../shell/leaveGuard";
 
@@ -23,6 +23,7 @@ export function ConfigEditor({ target, readOnly, initial }: { target: ConfigTarg
   const qc = useQueryClient();
   const files = useQuery({ queryKey: qk.configs(target), queryFn: () => api.configList(target) });
   const [picked, setPicked] = useState<string | null>(null);
+  const folds = useRef<SectionFolds>(new Map());  // the sections opened and closed, while the page is open
   /** The files a Clear would take, while its confirmation is open. */
   const [confirm, setConfirm] = useState<string[] | null>(null);
   const list = files.data ?? [];
@@ -97,14 +98,14 @@ export function ConfigEditor({ target, readOnly, initial }: { target: ConfigTarg
             {orphaned.map(row)}
           </div>
         </Card>
-        {sel && <ConfigFile key={sel} target={target} file={sel} readOnly={readOnly} orphan={!!selected?.orphaned} name={selected ? configName(selected) : sel}
+        {sel && <ConfigFile key={sel} target={target} file={sel} folds={folds.current} readOnly={readOnly} orphan={!!selected?.orphaned} name={selected ? configName(selected) : sel}
           onClear={canClear ? () => setConfirm([sel]) : undefined} />}
       </div>
     </div>
   );
 }
 
-function ConfigFile({ target, file, readOnly, orphan, name, onClear }: { target: ConfigTarget; file: string; readOnly?: boolean; orphan?: boolean; name: string; onClear?: () => void }) {
+function ConfigFile({ target, file, folds, readOnly, orphan, name, onClear }: { target: ConfigTarget; file: string; folds: SectionFolds; readOnly?: boolean; orphan?: boolean; name: string; onClear?: () => void }) {
   const t = useT();
   const qc = useQueryClient();
   const key = qk.config(target, file);
@@ -134,7 +135,7 @@ function ConfigFile({ target, file, readOnly, orphan, name, onClear }: { target:
         </div>
       )}
       {doc.isLoading ? <Skeleton lines={5} /> : doc.error ? <EmptyState title={t("configEditor.cantRead")} hint={errorText(doc.error)} /> : d && (mode === "form" ? (
-        <SchemaForm schema={d.schema!} values={d.values} errors={d.errors} disabled={locked || set.isPending} filter={filter}
+        <SchemaForm schema={d.schema!} values={d.values} errors={d.errors} disabled={locked || set.isPending} filter={filter} folds={folds}
           onChange={(path, value) => set.mutate({ path, value })} onReset={(path) => reset.mutate(path)} />
       ) : (
         <RawEditor doc={d} file={file} readOnly={locked} onSave={async (text) => { onDoc(await api.configWrite(target, file, text)); }} />

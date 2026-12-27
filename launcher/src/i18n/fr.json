@@ -6489,7 +6489,12 @@
       "default": "Par défaut {value}",
       "resetLabel": "Remettre {name} par défaut",
       "removeItem": "Retirer {item}",
-      "addItem": "Ajouter {type}"
+      "addItem": "Ajouter {type}",
+      "needs": "Utilisé seulement quand {setting} est sur {value}",
+      "on": "Activé",
+      "off": "Désactivé",
+      "changed": "Modifié",
+      "invalid": "Valeur non valide"
     },
     "taskProgress": {
       "titleFailed": "Échec : {title}",

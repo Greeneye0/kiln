@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { SchemaSnapshot, SnapshotEntry } from "../src/api/shared";
-import { SchemaForm } from "../src/ui/SchemaForm";
+import { SchemaForm, unusedFor, type SchemaFormProps } from "../src/ui/SchemaForm";
 
 const entry = (path: string, extra: Partial<SnapshotEntry> = {}): SnapshotEntry => ({
   path, type: "int", comment: null, default: 1, requiresRestart: false, synced: false, ...extra,
@@ -116,8 +116,8 @@ test("flat configs retain their existing headings, comments, and field labels", 
   const html = render(flat);
   expect(titles(html)).toEqual(["Stack limits", "Chat History"]);
   expect(labels(html)).toEqual(["Enabled", "Max Stacks", "Line count"]);
-  expect(html).toContain('<span class="k-sform-section-title">Stack limits</span><span class="k-hint">Stack limits</span>');
-  expect(html).toContain('<span class="k-sform-section-title">Chat History</span><span class="k-hint">Chat history settings</span>');
+  expect(html).toContain('<span class="k-sform-section-title">Stack limits</span></button><span class="k-hint">Stack limits</span>');
+  expect(html).toContain('<span class="k-sform-section-title">Chat History</span></button><span class="k-hint">Chat history settings</span>');
   expect(html).not.toContain(" · ");
   expect(titles(render(snapshot([], flat.entries)))).toEqual([]);
   expect(labels(render(snapshot([], flat.entries)))).toEqual(labels(html));
@@ -131,4 +131,75 @@ test("ServerReads entries show the server-reads line while other entries omit it
   expect(html).toContain('<span id="sf-camera-fov-reads" class="k-hint">The server you play on can read this setting.</span>');
   expect(html).not.toContain("sf-camera-hud-reads");
   expect(html).not.toContain("sf-camera-bob-reads");
+});
+
+const lamp = (path: string) => [
+  entry(`${path}.motion`, { type: "enum", default: "Still", options: ["Still", "Fountain", "Cascade"] }),
+  entry(`${path}.height`, { type: "float", default: 3, showWhen: { path: `${path}.motion`, values: ["Fountain", "Cascade"] } }),
+  entry(`${path}.drops`, { showWhen: { path: `${path}.height`, values: [3] } }),
+  entry(`${path}.ownLook`, { type: "bool", default: false }),
+  entry(`${path}.look`, { type: "string", default: "", showWhen: { path: `${path}.ownLook`, values: [true], hide: true } }),
+];
+const lamps = snapshot([section("first"), { ...section("second"), collapsed: true }], [...lamp("first"), ...lamp("second")]);
+const form = (props: Partial<SchemaFormProps>) => renderToStaticMarkup(<SchemaForm schema={lamps} values={{}} onChange={() => {}} {...props} />);
+const row = (html: string, path: string) => html.split('<div class="k-sform-row').find((r) => r.includes(`<span class="k-sform-key">${path}</span>`));
+
+test("a setting that is not used now is greyed out with its line, off, and follows the values in the form", () => {
+  const height = row(form({}), "first.height")!;
+  expect(height).toStartWith(" unused");
+  expect(height).toContain('<span id="sf-first-height-needs" class="k-hint k-sform-needs">Only used while Motion is Fountain or Cascade</span>');
+  expect(height).toContain("disabled");
+  expect(row(form({}), "first.drops")).toContain("Only used while Motion is");  // what it needs is not used itself
+  expect(row(form({}), "first.look")).toBeUndefined();
+  const on = form({ values: { first: { motion: "cascade", ownLook: true } } });
+  expect(row(on, "first.height")).not.toContain("Only used");
+  expect(row(on, "first.height")).not.toContain("disabled");
+  expect(row(on, "first.drops")).not.toContain("Only used");
+  expect(row(on, "first.look")).toBeDefined();
+  expect(row(form({ values: { first: { motion: "Fountain", height: 4 } } }), "first.drops")).toContain("Only used while Height is 3");
+});
+
+test("a filter finds a setting that is left out and shows it greyed out, in a closed section too", () => {
+  const html = form({ filter: "look" });
+  expect(row(html, "first.look")).toContain("Only used while Own Look is On");
+  expect(row(html, "second.look")).toBeDefined();
+  expect(html).not.toContain("aria-expanded");
+});
+
+test("sections open and close by a button, start as the mod says and keep what the player did", () => {
+  const folds = (html: string) => [...html.matchAll(/class="k-sform-fold" aria-expanded="(true|false)"/g)].map((m) => m[1]);
+  expect(folds(form({}))).toEqual(["true", "false"]);
+  expect(row(form({}), "second.motion")).toBeUndefined();
+  const kept = form({ folds: new Map([["shaper/first", false], ["shaper/second", true]]) });
+  expect(folds(kept)).toEqual(["false", "true"]);
+  expect(row(kept, "first.motion")).toBeUndefined();
+  expect(row(kept, "second.motion")).toBeDefined();
+  // one group: nothing to close, and it is open
+  const one = form({ schema: snapshot([{ ...section("second"), collapsed: true }], lamp("second")) });
+  expect(folds(one)).toEqual([]);
+  expect(row(one, "second.motion")).toBeDefined();
+});
+
+test("a closed section says what is off its default, refused or waiting for a restart", () => {
+  const head = (props: Partial<SchemaFormProps>) => form(props).split('class="k-sform-section"')[2];
+  expect(head({})).not.toContain("k-word-sm");
+  const values = { second: { ownLook: true } };
+  expect(head({ values })).toContain(">Changed<");
+  expect(head({ values, pending: ["second.ownLook"] })).toContain(">Pending<");
+  const both = head({ values, pending: ["second.ownLook"], errors: [{ path: "second.height", message: "no" }] });
+  expect(both).toContain(">Pending<");
+  expect(both).toContain(">Invalid value<");
+  expect(both).not.toContain(">Changed<");
+});
+
+test("a section's condition counts for everything in it, and values are compared as their type", () => {
+  const s = snapshot([{ ...section("a"), showWhen: { path: "on", values: [true] } }], [
+    entry("on", { type: "bool", default: true }), entry("size", { type: "float", default: 0.1 }), entry("wait", { type: "duration", default: "5m" }),
+    entry("a.x", { showWhen: { path: "size", values: [0.3] } }), entry("a.y", { showWhen: { path: "wait", values: ["300s"] } }), entry("a.z", { showWhen: { path: "gone", values: [1] } }),
+  ]);
+  expect(unusedFor(s, {}, "a.x")?.needs.path).toBe("size");
+  expect(unusedFor(s, { size: 0.1 + 0.2 }, "a.x")).toBeNull();
+  expect(unusedFor(s, {}, "a.y")).toBeNull();
+  expect(unusedFor(s, {}, "a.z")).toBeNull();
+  expect(unusedFor(s, { on: false }, "a.y")).toEqual({ needs: { path: "on", values: [true] }, hide: false });
 });

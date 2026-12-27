@@ -7485,7 +7485,12 @@
       "removeItem": "Remove {item}",
       "addItem": "Add {type}",
       "more": "More",
-      "less": "Less"
+      "less": "Less",
+      "needs": "Only used while {setting} is {value}",
+      "on": "On",
+      "off": "Off",
+      "changed": "Changed",
+      "invalid": "Invalid value"
     },
     "taskProgress": {
       "titleFailed": "{title} failed",
