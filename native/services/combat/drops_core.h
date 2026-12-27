@@ -118,13 +118,18 @@ uint32_t claim(Corpses& corpses, uint32_t container, const KilnVec3* at, IsLoot&
 // those checks the reader audits live membership and positions together, in find order, with one service call.
 // No engine pointer, map slot, or decision about a container survives a scan. Server Pre only.
 class LootTracker {
+    enum class Batch { Unverified, Compared, Live };
+
 public:
     void clear() {
         epoch_ = cursor_ = 0;
-        verified_ = false;
+        batch_ = Batch::Unverified;
+        skip_ = delay_ = 0;
+        reason_ = nullptr;
     }
 
-    bool is_synced() const { return verified_; }
+    bool is_synced() const { return batch_ != Batch::Unverified; }
+    const char* reason() const { return reason_; }
 
     static bool same_pos(const KilnVec3& a, const KilnVec3& b) {
         return a.x == b.x && a.y == b.y && a.z == b.z;
@@ -140,16 +145,20 @@ public:
 
     template <class Ports>
     void drain_idle(Ports& ports) {
-        if (verified_ && !advance(ports)) clear();
+        if (is_synced() && !advance(ports)) clear();
     }
 
     template <class Ports>
     bool collect_nearby(const Locations& watched, Ports& ports, Locations& out) {
         out.clear();
         if (watched.empty()) return true;
-        if (verified_ && advance(ports)) {
+        if (skip_) {
+            --skip_;
+            return full(watched, ports, out, false);
+        }
+        if (is_synced() && advance(ports)) {
             uint32_t n = 0;
-            if (ports.positions(rows_.data(), static_cast<uint32_t>(rows_.size()), &n) && n <= rows_.size()) {
+            if (positions(ports, n)) {
                 bool valid = true;
                 for (uint32_t i = 0; i < n; ++i) {
                     const auto& row = rows_[i];
@@ -162,20 +171,59 @@ public:
                     }
                     out.emplace_back(row.entity, pos);
                 }
-                if (valid) return true;
+                if (valid) {
+                    batch_ = Batch::Live;
+                    delay_ = 0;
+                    return true;
+                }
+                reason_ = "nearby position or membership disagreed";
                 out.clear();
             }
             // A partial, late or inconsistent batch is never a baseline or a sighting.
-            clear();
+            rejected();
             return full(watched, ports, out, false);
         }
-        clear();
+        if (batch_ == Batch::Compared) {
+            // Repeated feed resets can otherwise pay for a comparison every scan without
+            // ever using it. An isolated reset after a live pass still resyncs immediately.
+            reason_ = "change feed interrupted before first live batch";
+            rejected();
+            return full(watched, ports, out, false);
+        }
+        batch_ = Batch::Unverified;
+        epoch_ = cursor_ = 0;
         uint32_t ignored = 0;
         const bool active = ports.read_changes(&epoch_, &cursor_, nullptr, 0, &ignored) == KILN_WORLD_CHANGES_RESYNC;
+        if (!active) reason_ = "change feed inactive";
         return full(watched, ports, out, active);
     }
 
 private:
+    // Skip only the extra comparison, never a scan. Reset the delay after an actual fast pass:
+    // a good comparison followed by a late live read must not restart the cycle every other scan.
+    void rejected() {
+        batch_ = Batch::Unverified;
+        delay_ = delay_ ? std::min(32u, delay_ * 2) : 1;
+        skip_ = delay_;
+    }
+
+    template <class Ports>
+    bool positions(Ports& ports, uint32_t& n) {
+        switch (ports.positions(rows_.data(), static_cast<uint32_t>(rows_.size()), &n)) {
+            case KILN_OK:
+                if (n <= rows_.size()) return true;
+                [[fallthrough]];
+            case KILN_ERR_BUFFER_TOO_SMALL: reason_ = "position buffer too small"; break;
+            case kWorldRowsDeadline: reason_ = "position batch deadline exceeded"; break;
+            case kWorldRowsLimit: reason_ = "world exceeds position scan limits"; break;
+            case kWorldRowsClock: reason_ = "server clock or phase changed"; break;
+            case kWorldRowsLayout: reason_ = "component layout unverified or changed"; break;
+            case kWorldRowsUnreadable: reason_ = "entity map unreadable or changed"; break;
+            default: reason_ = "position reader unavailable"; break;
+        }
+        return false;
+    }
+
     // A zero-capacity read still checks our own cursor for overflow. The next snapshot consumes the
     // whole interval: its contents (including queued-but-not-yet-applied adds) cannot replace the live pass.
     template <class Ports>
@@ -190,9 +238,11 @@ private:
     bool full(const Locations& watched, Ports& ports, Locations& out, bool verify) {
         if (!ports.find_all(found_)) return false;
         uint32_t n = 0, i = 0;
+        const bool attempted = verify;
         if (verify) {
             if (rows_.size() < found_.size() + 256) rows_.resize(found_.size() + 256);
-            verify = ports.positions(rows_.data(), static_cast<uint32_t>(rows_.size()), &n) && n <= rows_.size();
+            verify = positions(ports, n);
+            if (verify) reason_ = "position rows disagree with full scan";
         }
         for (uint32_t e : found_) {
             KilnVec3 p{};
@@ -201,12 +251,17 @@ private:
             ++i;
             if (near_any(p, watched)) out.emplace_back(e, p);
         }
-        verified_ = verify && i == n;
+        if (verify && i == n) {
+            batch_ = Batch::Compared;
+            reason_ = nullptr;
+        } else if (attempted) rejected();
         return true;
     }
 
     uint64_t epoch_ = 0, cursor_ = 0;
-    bool verified_ = false;
+    Batch batch_ = Batch::Unverified;
+    uint32_t skip_ = 0, delay_ = 0;
+    const char* reason_ = nullptr;
     std::vector<uint32_t> found_;
     std::vector<KilnWorldOriginRow> rows_;
 };

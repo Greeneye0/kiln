@@ -49,6 +49,7 @@ public:
         bool need_full = !synced_ || world_epoch_ != epoch || misses != last_misses_ ||
                          step < last_full_ || step - last_full_ >= kAuditSteps;
 
+        bool inactive = false;
         if (!need_full) {
             events_.clear();
             KilnWorldEntityChange buf[256];
@@ -62,6 +63,7 @@ public:
             if (rc == KILN_WORLD_CHANGES_OK) {
                 apply_events(ports);
             } else {
+                inactive = rc == KILN_WORLD_CHANGES_INACTIVE;
                 need_full = true;
             }
         }
@@ -71,7 +73,8 @@ public:
             change_epoch_ = 0;
             change_cursor_ = 0;
             uint32_t dummy = 0;
-            ports.read_changes(&change_epoch_, &change_cursor_, nullptr, 0, &dummy);
+            if (!inactive)
+                inactive = ports.read_changes(&change_epoch_, &change_cursor_, nullptr, 0, &dummy) != KILN_WORLD_CHANGES_RESYNC;
 
             if (found_.empty()) found_.resize(1024);
             uint32_t count = 0;
@@ -82,7 +85,7 @@ public:
             }
             world_epoch_ = epoch;
             // A missing world during startup is not an empty world. Retry at the next drained edge.
-            synced_ = rc == KILN_OK;
+            synced_ = !inactive && rc == KILN_OK;
             last_full_ = step;
             last_misses_ = misses;
             if (rc == KILN_ERR_BUFFER_TOO_SMALL) {
@@ -93,6 +96,12 @@ public:
                 return;
             }
             if (rc != KILN_OK) return;
+            if (inactive) {
+                // Metadata sorts and samples the live IDs itself. Keep only the last observed
+                // incarnations for comparison when the feed resumes, never use them for discovery.
+                wanted.insert(wanted.end(), found_.begin(), found_.begin() + std::min<size_t>(count, found_.size()));
+                return;
+            }
             {
                 // Even a planned audit skips the intervening events. Compare the ledger only at resync
                 // and on new drops: same-step reuse can have the same SpawnTime, while untouched drops

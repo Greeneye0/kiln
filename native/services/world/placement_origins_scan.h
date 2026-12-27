@@ -17,7 +17,7 @@ namespace kw::placement {
 using Timer = std::chrono::steady_clock;
 
 // The scan's bounds. One call visits at most kMaxRecords occupied map entries in a map of at most kMaxSlots slots; a
-// larger map is refused (KILN_WORLD_ORIGIN_LIMIT) before any entry is read. The 3 ms deadline is checked while
+// larger map is refused (KILN_WORLD_ORIGIN_LIMIT) before any entry is read. The caller's deadline is checked while
 // traversing, so a map inside the bounds that cannot finish in time defers (KILN_WORLD_ORIGIN_BUDGET), never "clear".
 // kMaxRecords was 16,384 until the dedicated 27054986 lab reached 22,498 entities after one bot joined; the measured
 // per-entry cost behind 65,536 is in out/scanner-limit/REPORT.md (dev.33).

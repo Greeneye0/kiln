@@ -213,7 +213,7 @@ int main(int argc, char**) {
     uint32_t count = 1;
     const auto positions = [&] { return batch->positions(kTestComponent, rows.data(), rows.size(), &count); };
     find_verified = false;  // find has switched to GetComponent after a bitset disagreement
-    assert(positions() != KILN_OK && count == 0);
+    assert(positions() == kWorldRowsLayout && count == 0);
     find_verified = true;
     assert(positions() == KILN_OK && count == 0);
     origin_fixture::put<uint64_t>(world.with.data(), 8, 2); // in-place component add
@@ -221,23 +221,32 @@ int main(int argc, char**) {
     assert(rows[7].entity == world.kFirstId + 7 && rows[7].position.x == 10 && rows[7].position.z == -10);
     world.position(7, -18, 4, -10);
     assert(positions() == KILN_OK && rows[7].position.x == -18);
-    assert(batch->positions(kTestComponent, rows.data(), 1, &count) != KILN_OK && count == 0);
+    assert(batch->positions(kTestComponent, rows.data(), 1, &count) == KILN_ERR_BUFFER_TOO_SMALL && count == 0);
     phase = KILN_WINDOW_SIM;
     assert(positions() != KILN_OK && count == 0);
     phase = KILN_WINDOW_PRE;
     reads = 0;
     stamp_change_at = 4;
-    assert(positions() != KILN_OK && count == 0);
+    assert(positions() == kWorldRowsLayout && count == 0);
     stamp_change_at = 0;
     window_reads = 0;
     change_at_read = 2;
     epoch_change = 1;
-    assert(positions() != KILN_OK && count == 0);
+    assert(positions() == kWorldRowsClock && count == 0);
     change_at_read = epoch_change = 0;
     request.step = ++step;
     assert(positions() == KILN_OK && count == world.transforms());
     assert(scan->origin_overlap(&request, &result) == KILN_OK && result.status == KILN_WORLD_ORIGIN_CLEAR);
     std::puts("filtered contact positions: live order and movement, short output, phase, registration, epoch and independent quota");
+
+    // A complete combat pass can cost more than the placement deadline and still beat find plus
+    // individual lookups. A late answer must still be rejected, including a delay after the walk.
+    stall_before = kPastDeadline;
+    assert(positions() == KILN_OK && count == world.transforms());
+    stall_before = {};
+    stall_after = 4 * kPastDeadline;
+    assert(positions() == kWorldRowsDeadline && count == 0);
+    stall_after = {};
 
     // The world epoch, the phase or the CurrentTransform registration changing across the scan leaves no answer.
     for (const bool occupied : {false, true}) {
@@ -282,6 +291,7 @@ int main(int argc, char**) {
     assert(next() == KILN_OK && result.status == KILN_WORLD_ORIGIN_UNREADABLE && result.visited == 0);
     chunk_constant = 32;
     world.set_count(kw::placement::kMaxRecords + 1);
+    assert(positions() == kWorldRowsLimit && count == 0);
     assert(next() == KILN_OK && result.status == KILN_WORLD_ORIGIN_LIMIT && result.visited == 0);
     world.set_count(22498);
     assert(next() == KILN_OK && result.status == KILN_WORLD_ORIGIN_OCCUPIED);
