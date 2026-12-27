@@ -2,16 +2,6 @@
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
-## services/kiln_registry_view.h — service `kiln.registry.view`
-### KilnRegistryViewApi — 64 bytes
-- kiln_registry_view.h `KilnRegistryViewApi.views_json` @8 `0.2.33` — Every view: {"format": 1, "views": [{"name", "tier": "stable" | "advanced", "fields": n, "registry"?...
-- kiln_registry_view.h `KilnRegistryViewApi.fields_json` @16 `0.2.33` — One view's fields: {"view", "tier", "fields": [{"path", "type": "int" | "float" | "bool" | "enum" |...
-- kiln_registry_view.h `KilnRegistryViewApi.read` @24 `0.2.33` — One field of one entry, as JSON.
-- kiln_registry_view.h `KilnRegistryViewApi.select` @32 `0.2.33` — The ids a selector names, as a JSON array in the view's order: an id, a case-insensitive glob over ids...
-- kiln_registry_view.h `KilnRegistryViewApi.entry_json` @40 `0.2.33` — Every field of one entry: {"view", "id", "tier", "fields": {"\<path>": value}, "refused": {"\<path>"...
-- kiln_registry_view.h `KilnRegistryViewApi.kind_fields_json` @48 `0.2.33` — (since 0.2.0-dev.32 J1d; header.size >= 56) The fields of one kind of a variant field, kind =...
-- kiln_registry_view.h `KilnRegistryViewApi.read_many_json` @56 `0.2.33` — (since 0.2.0-dev.32; header.size >= 64) Many fields of many entries in one call, each value and each...
-
 ## services/kiln_render.h — service `kiln.render`
 ### KilnRenderApi — 456 bytes
 - kiln_render.h `KilnRenderApi.status` @8 `0.2.0`
@@ -544,3 +534,10 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui.h `KilnCraftMenuApi.describe` @40 — JSON: per workshop the tabs and subcategories (labels as tag ids, recipe counts) and Kiln's additions
 - kiln_ui.h `KilnCraftMenuApi.set_add_to` @48 `0.2.71` — v2 (since 0.2.0-dev.33.23; Kiln.Ui Ui.Crafting.AddSubcategoryTo): set_add into the Kiln tab 'tab' (a...
 - kiln_ui.h `KilnCraftMenuApi.tabs` @56 `0.2.71` — v2 (since 0.2.0-dev.33.23; Kiln.Ui Ui.Crafting.Tabs): JSON of the tabs of 'workshop' (0 = the player's own...
+
+## services/kiln_ui_ammo.h — service `kiln.ui.ammo`
+### KilnUiAmmoApi — 40 bytes
+- kiln_ui_ammo.h `KilnUiAmmoApi.publish` @8 `0.2.15` — Client main/UI thread.
+- kiln_ui_ammo.h `KilnUiAmmoApi.context` @16 `0.2.15` — Any thread, owned copy, set out->size.
+- kiln_ui_ammo.h `KilnUiAmmoApi.take_picks` @24 `0.2.15` — Client main/UI thread.
+- kiln_ui_ammo.h `KilnUiAmmoApi.list` @32 `0.2.71` — v2.

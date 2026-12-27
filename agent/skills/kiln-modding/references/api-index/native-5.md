@@ -2,13 +2,6 @@
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
-## services/kiln_ui_ammo.h — service `kiln.ui.ammo`
-### KilnUiAmmoApi — 40 bytes
-- kiln_ui_ammo.h `KilnUiAmmoApi.publish` @8 `0.2.15` — Client main/UI thread.
-- kiln_ui_ammo.h `KilnUiAmmoApi.context` @16 `0.2.15` — Any thread, owned copy, set out->size.
-- kiln_ui_ammo.h `KilnUiAmmoApi.take_picks` @24 `0.2.15` — Client main/UI thread.
-- kiln_ui_ammo.h `KilnUiAmmoApi.list` @32 `0.2.71` — v2.
-
 ## services/kiln_ui_blocks.h — service `kiln.ui.blocks`
 ### KilnUiBlocksApi — 56 bytes
 - kiln_ui_blocks.h `KilnUiBlocksApi.begin_tab_item_ex` @8 `0.2.17`
@@ -417,6 +410,16 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_world_budget.h `KilnWorldBudgetApi.program_budget` @8 `0.2.4` — world_kind KILN_WORLD_SERVER or KILN_WORLD_CLIENT.
 - kiln_world_budget.h `KilnWorldBudgetApi.program_reservation` @16 `0.2.4` — Since dev.29: immutable boot declaration for (mod id, key), independent of any live world or binding.
 - kiln_world_budget.h `KilnWorldBudgetApi.program_refusal` @24 `0.2.79` — Since 0.2.0-dev.33.34: why kiln.world refused the declaration (mod id, key) of a mod's kiln.programs.json...
+
+## services/kiln_world_relevance.h — service `kiln.world.relevance`
+### KilnWorldRelevanceApi — 64 bytes
+- kiln_world_relevance.h `KilnWorldRelevanceApi.available` @8 `upcoming` — 1 when world.relevance_range resolved on this build and has not faulted.
+- kiln_world_relevance.h `KilnWorldRelevanceApi.set_template` @16 `upcoming` — Sets or clears an owner's direct/block visibility range for a template GUID (game byte order)....
+- kiln_world_relevance.h `KilnWorldRelevanceApi.clear_owner` @24 `upcoming` — Drops every direct/block template layer held by owner (safe on unload / hot reload).
+- kiln_world_relevance.h `KilnWorldRelevanceApi.set_registry` @32 `upcoming` — Registry back-end setter for creatures.visibilityRange: range_meters \< 0 clears the registry layer...
+- kiln_world_relevance.h `KilnWorldRelevanceApi.get_template` @40 `upcoming` — Reads the current custom visibilityRange configuration for a template GUID.
+- kiln_world_relevance.h `KilnWorldRelevanceApi.get_entity` @48 `upcoming` — Reads the live effective visibility range of an entity in the active server world.
+- kiln_world_relevance.h `KilnWorldRelevanceApi.status` @56 `upcoming` — Diagnostics snapshot.
 
 ## services/kiln_worldtables.h — service `kiln.worldtables`
 ### KilnWorldTablesApi — 184 bytes

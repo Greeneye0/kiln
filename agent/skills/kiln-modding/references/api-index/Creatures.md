@@ -340,6 +340,8 @@ enum: Ordinary, Elite, Boss
 - `Target { get; } -> EntityId` — The AI's current target (SelectedTargets[0]); None when it has none.
 - `Template { get; } -> CreatureTemplate?` — Its catalog template (null for non-creatures).
 - `TopSpeed { get; set; } -> float?` `upcoming` — The fastest this creature goes over the ground, in metres a second; null when no mod has set one.
+- `VisibilityRange { get; } -> float` `upcoming` — The live horizontal replication visibility range of this creature on the server, in metres: 100 for a normal...
+- `VisibilityRangeInfo { get; } -> CreatureVisibilityRange?` `upcoming` — Full live visibility-range details for this creature (effective metres, custom setting, source, template GUID, and...
 - `XpFactor { get; set; } -> float` — XP factor of a kill (ExperienceSource.xpMod; 1 = the template's).
 
 ## CreatureRef.FeatureAccess — The enemy AI feature switches of one creature (`CreatureRef.Features`).
