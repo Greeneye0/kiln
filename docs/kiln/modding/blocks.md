@@ -1039,7 +1039,7 @@ To say more, write the reference out: `new VfxRef("frost_burst") { Slot = VfxSlo
 
 | Field | Means |
 |---|---|
-| `Slot` | Where on the body. A cast defaults to the right hand, everything else to the root. On an effect it picks where the VFX starts |
+| `Slot` | Where on the body. A cast defaults to the right hand, a [worn look](cosmetics.md#an-effect-on-the-wearer) to the piece's place, everything else to the root. On an effect it picks where the VFX starts |
 | `Offset` | Metres from the slot, in its axes |
 | `Attach` | Follow the slot while it plays, the default. What an effect spawns stays where the effect happened |
 | `Seconds` | On an effect, how long it plays. A VFX that runs until stopped needs this on an effect, or it is refused. A game VFX defaults to its template's life, else 5 s. Since 0.2.0-dev.32.37 a game VFX with a number parameter `duration` (a cast's ring, a status's glow) also runs that long, on every route, where its block is written: by GUID, by name when `Tint`, `Size` or `Parameters` are set too (or set `Parameters = { ["duration"] = ... }` yourself) |
@@ -1054,7 +1054,7 @@ To say more, write the reference out: `new VfxRef("frost_burst") { Slot = VfxSlo
   "vfx": { "name": "game:VFX_Dummy_Impact", "tint": "#40ff80", "size": 1.5 }, "effects": [ { "damage": { "poison": 2 } } ] } }
 ```
 
-`VisualBlock.Vfx` attaches a VFX to an item's own visual template or a placed prop; it takes the same `VfxRef`.
+Use `WornLook.Vfx` for [armor and vanity](cosmetics.md#an-effect-on-the-wearer) since 1.0. `VisualBlock.Vfx` attaches a VFX to a held item's own visual template or a placed prop. Both take the same `VfxRef`.
 A game VFX plays with its own default parameters (by name: its template's) unless the reference supplies `Parameters`, `Tint` or `Size`.
 
 **Limits.** The game (client 27410447) has room for 2,485 new VFX and about 20 KB of mesh memory for all mods together (437 VFX where Kiln's larger table is off: [vfx.md](vfx.md#limits)). Going over either aborts the game, so a mod that doesn't fit is refused as a whole, and each of its blocks says why when it loads. A server has no builder and counts VFX only. See [the builder's checks](../services/vfx-cook.md#the-limits-and-the-checks-before-them).
