@@ -197,6 +197,7 @@ void Layers::set_state(State s, const std::string& why) {
     std::lock_guard g(mu_);
     if (faulted_.load()) return;  // a game call faulted: off for the session, with that reason
     state_ = s;
+    publish_terrain_locked();
     why_ = why;
 }
 
@@ -227,6 +228,7 @@ KilnResult Layers::create(KilnOwner owner, const KilnMapLayerDesc* desc, KilnMap
     l->handle = next_handle_++;
     l->seq = next_seq_++;
     layers_.emplace(l->handle, l);
+    publish_terrain_locked();
     *out = l->handle;
     return KILN_OK;
 }
@@ -250,6 +252,7 @@ KilnResult Layers::update(KilnHandle layer, const KilnMapLayerDesc* desc) {
         l->sort_order = desc->sort_order;
         l->transparency = desc->transparency;
         l->name = std::move(name);
+        publish_terrain_locked();
         pool = l->pool.load();
     }
     const KilnNativeImageApi* s = nullptr;
@@ -265,6 +268,7 @@ KilnResult Layers::destroy(KilnHandle layer) {
         l = find_locked(layer);
         if (!l) return KILN_ERR_NOT_FOUND;
         layers_.erase(layer);
+        publish_terrain_locked();
     }
     end(l);
     return KILN_OK;
@@ -282,6 +286,7 @@ void Layers::owner_retired(KilnOwner owner) {
                 ++it;
             }
         }
+        publish_terrain_locked();
     }
     for (const auto& l : gone) end(l);
 }
@@ -463,13 +468,16 @@ bool Layers::any_visible() const {
 }
 
 bool Layers::hides_terrain() const {
-    if (state() != State::on) return false;  // no layer draws: the terrain stays
-    std::lock_guard g(mu_);
-    for (const auto& [h, l] : layers_)
-        if (!l->dead.load() && !l->faulted.load() && (l->flags & KILN_MAP_LAYER_HIDE_TERRAIN) &&
-            !(l->flags & KILN_MAP_LAYER_HIDDEN))
-            return true;
-    return false;
+    // Both terrain mids must run even if an owner stalls in a layer update.
+    return hide_terrain_.load() && !faulted_.load();
+}
+
+void Layers::publish_terrain_locked() {
+    hide_terrain_.store(state_ == State::on && std::any_of(layers_.begin(), layers_.end(), [](const auto& item) {
+        const auto& l = item.second;
+        return !l->dead.load() && !l->faulted.load() && (l->flags & KILN_MAP_LAYER_HIDE_TERRAIN) &&
+               !(l->flags & KILN_MAP_LAYER_HIDDEN);
+    }));
 }
 
 size_t Layers::count() const {
@@ -481,6 +489,7 @@ void Layers::reset() {
     std::lock_guard g(mu_);
     for (auto& [h, l] : layers_) l->dead.store(true);
     layers_.clear();
+    hide_terrain_.store(false);
     state_ = State::waiting;
     why_.clear();
     faulted_.store(false);
@@ -576,6 +585,7 @@ void Layers::draw(const DrawPass& p) {
                     {
                         std::lock_guard g(mu_);
                         name = l.name;
+                        publish_terrain_locked();
                     }
                     std::string why = "map layer '" + name + "' faulted in its draw callback; it is off for this session";
                     e_.log(KILN_LOG_ERROR, why.c_str());
