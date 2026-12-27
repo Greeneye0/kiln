@@ -91,22 +91,26 @@ void log_optiscaler_dbghelp_hint(int32_t rc) {
 std::string g_foreign_dbghelp;  // clr_diag.h's words for another tool's dbghelp.dll beside the game
 
 // Another tool's DLLs beside the game that took a system DLL's name: named, and under Wine the imports .NET needs repaired.
-void look_at_foreign_dlls() {
-    const auto foreign = foreign_system_dlls(paths().game.wstring());
+void look_at_foreign_dlls(bool wine) noexcept try {
+    g_foreign_dbghelp.clear();
+    const auto foreign = foreign_system_dlls(paths().game.native());
+    if (foreign.empty()) return;
     std::string names;
     for (const ForeignDll& f : foreign) {
-        const std::string described = describe_dll(to_utf8(f.name), version_resource(f.module));
+        const std::string described = describe_dll(to_utf8(f.name), version_resource(f.module.get()));
         names += (names.empty() ? "" : ", ") + described;
         if (is_dbghelp_dll_name(to_utf8(f.name))) g_foreign_dbghelp = described;
     }
-    if (!names.empty()) KLOG_I("clr: in the game folder and loaded in place of the system's: %s", names.c_str());
-    const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
-    if (!ntdll || !GetProcAddress(ntdll, "wine_get_version")) return;
-    for (const RepairedImport& r : repair_system_imports(foreign, paths().kiln.wstring())) {
+    KLOG_I("clr: loaded from the game folder: %s", names.c_str());
+    if (!wine) return;
+    for (const RepairedImport& r : repair_system_imports(foreign, paths().kiln.native())) {
         const std::string user = to_utf8(r.user), name = to_utf8(r.name);
-        if (r.done) KLOG_I("clr: Wine: %s gets %s from the system, not from the %s in the game folder", user.c_str(), r.function.c_str(), name.c_str());
-        else KLOG_W("clr: Wine: %s needs %s, which the %s in the game folder does not have, and the system's was not found", user.c_str(), r.function.c_str(), name.c_str());
+        if (r.done) KLOG_I("clr: Wine: %s gets the missing %s from the system (%s)", user.c_str(), r.function.c_str(), name.c_str());
+        else KLOG_W("clr: Wine: could not supply %s to %s (%s)", r.function.c_str(), user.c_str(), name.c_str());
+        if (!r.restored) KLOG_W("clr: Wine: could not restore page permissions for %s in %s", r.function.c_str(), user.c_str());
     }
+} catch (...) {
+    KLOG_W("clr: could not check the DLLs in the game folder. Continuing .NET startup");
 }
 
 // Why .NET did not start, when a DLL beside the game is the likely reason.
@@ -169,8 +173,10 @@ static bool load_host() {
     load_assembly_fn load = nullptr;
     get_function_pointer_fn get_fn = nullptr;
     load_assembly_and_get_function_pointer_fn load_isolated = nullptr;
+    bool wine = false;
     {
         WineApcGuard guard;  // the first delegate loads and starts coreclr.dll
+        wine = guard.wine();
         rc = get_delegate(ctx, kHdtLoadAssembly, reinterpret_cast<void**>(&load));
         // with no delegate the runtime did not start: nothing about how Wine stops its threads is the reason
         if (!load)
@@ -185,7 +191,7 @@ static bool load_host() {
     get_delegate(ctx, kHdtGetFunctionPointer, reinterpret_cast<void**>(&get_fn));
     get_delegate(ctx, kHdtLoadAssemblyAndGetFunctionPointer, reinterpret_cast<void**>(&load_isolated));
     close(ctx);
-    look_at_foreign_dlls();  // before the first assembly
+    if ((load && get_fn) || load_isolated) look_at_foreign_dlls(wine);  // before the first assembly
     auto& host_init = g_host_init;
     const char* mode = "default context";
     if (load && get_fn) {

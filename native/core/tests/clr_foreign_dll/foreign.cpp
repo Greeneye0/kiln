@@ -17,10 +17,17 @@ extern "C" __declspec(dllexport) BOOL WINAPI MiniDumpWriteDump(HANDLE, DWORD, HA
 }
 #endif
 
-#if defined(FOREIGN_WHOLE)
+#if defined(FOREIGN_FORWARD)
+#pragma comment(linker, "/export:ImageNtHeader=ntdll.RtlImageNtHeader")
+#endif
+#if defined(FOREIGN_WHOLE) || defined(FOREIGN_PARTIAL)
+extern "C" __declspec(dllexport) unsigned image_calls = 0;
 extern "C" __declspec(dllexport) void* WINAPI ImageNtHeader(void* base) {
+    ++image_calls;
     return static_cast<char*>(base) + reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew;
 }
+#endif
+#if defined(FOREIGN_WHOLE)
 extern "C" __declspec(dllexport) void* WINAPI ImageRvaToVa(IMAGE_NT_HEADERS* nt, void* base, ULONG rva, IMAGE_SECTION_HEADER**) {
     auto* s = IMAGE_FIRST_SECTION(nt);
     for (int i = 0; i < nt->FileHeader.NumberOfSections; ++i, ++s)

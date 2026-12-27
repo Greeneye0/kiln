@@ -9,7 +9,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 export KILN_OUT=${KILN_OUT:-$here/../../build}
 wine=${KILN_TEST_WINE:-wine}
-"$here/../../build.sh" clr-foreign-dll-host >/dev/null
+"$here/../../build.sh" clr-foreign-dll-host
 run=$KILN_OUT/clr-foreign-dll; app=$run/app; dlls=$KILN_OUT/cmake/bin/tests
 rm -rf "$app" "$run/pub"; mkdir -p "$run/pfx" "$app"
 # clr_wine_apc's program, published with its own runtime: here that runtime laid out as in kiln/dotnet, and an assembly to
@@ -55,19 +55,34 @@ try() {
 has() { [[ $out == *"$1"* ]] || { echo "FAIL: not said: $1"; bad=1; }; }
 hasnt() { [[ $out != *"$1"* ]] || { echo "FAIL: said: $1"; bad=1; }; }
 try 0 "dbghelp=n,b" "" repair; hasnt repaired; hasnt foreign:
+has "searches=0 files=0 loads=0 proxy-lookups=0 writes=0"
 try 3 "dbghelp=n,b" dbghelp=one; has 0x8007013d                      # the fault: the missing functions alone ...
 try 0 "dbghelp=n,b" dbghelp=whole; has "game function: the tool's"   # ... and not that the tool redirects a game function
 for kind in one hook; do
   try 0 "dbghelp=n,b" dbghelp=$kind repair
   has "mscoree.dll: ImageNtHeader of dbghelp.dll: repaired"; has "MiniDumpWriteDump: the tool's"
+  has "proxy-lookups=0"
 done
 has "game function: the tool's"
-try 0 "dbghelp=n,b" dbghelp=whole repair; has "ImageNtHeader of dbghelp.dll: repaired"; has "MiniDumpWriteDump: the tool's"
+try 0 "dbghelp=n,b" dbghelp=whole repair; has "writes=0"; has "tool ImageNtHeader called: yes"; has "MiniDumpWriteDump: the tool's"
+for kind in partial forward; do
+  try 0 "dbghelp=n,b" dbghelp=$kind repair
+  hasnt "ImageNtHeader of dbghelp.dll: repaired"; has "ImageRvaToVa of dbghelp.dll: repaired"
+  [[ $kind != partial ]] || has "tool ImageNtHeader called: yes"
+done
+try 0 "dbghelp=n,b" dbghelp=one repair race
+try 0 "dbghelp=n,b" dbghelp=one repair wrong-target
+try 0 "dbghelp=n,b" dbghelp=one repair retry-restore
+try 3 "dbghelp=n,b" dbghelp=one repair no-system; has "loads=0"; has "writes=0"
 try 0 "dbghelp=n" dbghelp=one repair                                 # Wine's own dbghelp.dll cannot load at all
 # the same fault under another name: mscoree.dll and shell32.dll import shlwapi.dll
 try any "shlwapi=n,b" shlwapi=other load:shlwapi.dll
 try 0 "shlwapi=n,b" shlwapi=other load:shlwapi.dll repair
 [[ $out != *"foreign: shlwapi.dll"* ]] || has "of shlwapi.dll: repaired"   # newer Wine takes the system's all the same
+hasnt "shell32.dll:"
 try 0 "version,winmm,dbgcore=n,b" version=other,winmm=other,dbgcore=other load:version.dll load:winmm.dll load:dbgcore.dll repair
+has "loads=0"; has "writes=0"
+try 0 "dxgi,d3d12=n,b" dxgi=other,d3d12=other load:dxgi.dll load:d3d12.dll repair
+hasnt foreign:; has "loads=0"; has "writes=0"
 ((bad == 0)) && echo "PASS: .NET starts beside another tool's DLL, and the tool keeps working"
 exit "$bad"

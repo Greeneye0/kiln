@@ -181,7 +181,7 @@ add_executable(clr-foreign-dll-host EXCLUDE_FROM_ALL core/tests/clr_foreign_dll/
 target_include_directories(clr-foreign-dll-host PRIVATE core/src)
 target_link_libraries(clr-foreign-dll-host PRIVATE dbghelp)
 set_target_properties(clr-foreign-dll-host PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/tests" ENABLE_EXPORTS ON)
-foreach(kind one hook whole other)
+foreach(kind one hook whole partial forward other)
     add_library(clr-foreign-${kind} SHARED EXCLUDE_FROM_ALL core/tests/clr_foreign_dll/foreign.cpp)
     string(TOUPPER "FOREIGN_${kind}" define)
     target_compile_definitions(clr-foreign-${kind} PRIVATE ${define})
