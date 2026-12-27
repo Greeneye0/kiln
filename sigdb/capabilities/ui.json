@@ -2985,6 +2985,54 @@
       "confidence": "guess",
       "note": "a through-walls outline's silhouette in the model's shape (reads the instance's pose and model only; kiln.render v5)"
     },
+    "ui.world_outline.colors": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "ui.world_outline"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the third and fourth colour of the game's highlight palette, only while an outline needs them and no other tool uses their groups; the game's own colours come back afterwards",
+          "at": "native/services/ui/outline_core.h#PaletteKeeper"
+        }
+      ],
+      "evidence": [
+        "native/services/ui/outline.cpp#outline_init"
+      ],
+      "confidence": "guess",
+      "note": "two more outline colours at once (render groups 6 and 7; kiln.render outline_colors)"
+    },
+    "ui.world_outline.copies": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "ui.world_outline"
+        ]
+      },
+      "writes": [
+        {
+          "what": "a second render instance of an outlined creature's model near the camera, bound to the creature's animation; removed with the outline, the creature's death or its model",
+          "at": "native/services/ui/outline_core.h#Copies"
+        }
+      ],
+      "evidence": [
+        "native/services/ui/outline.cpp#outline_init"
+      ],
+      "confidence": "guess",
+      "note": "a living creature's moving shape through walls (kiln.render KILN_RENDER_OUTLINE_COPY)"
+    },
     "ui.mesh_glow": {
       "kind": "sigdb-feature",
       "sides": [

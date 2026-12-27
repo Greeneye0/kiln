@@ -678,6 +678,12 @@
       "const bool ok = feat",
       "g_shape_sigdb = feat"
     ],
+    "native/services/ui/outline_core.h#Copies": [
+      "class Copies {"
+    ],
+    "native/services/ui/outline_core.h#PaletteKeeper": [
+      "struct PaletteKeeper {"
+    ],
     "native/services/ui/overlay_patch.h#kTintOffset": [
       "constexpr uint32_t kTintOffset"
     ],

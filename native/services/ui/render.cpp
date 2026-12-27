@@ -92,6 +92,7 @@ bool g_visual_valid = false;
 std::atomic<uint64_t> g_cam_frames{0}, g_cam_ms{0};
 std::atomic<uint64_t> g_visual_frames{0}, g_visual_ms{0};
 std::atomic<uint64_t> g_client_world{0};
+std::atomic<uintptr_t> g_frame_renderer{0};  // the client world's app renderer, as VisualFrameReady last gave it
 std::atomic<uint64_t> g_draws{0};
 std::atomic<bool> g_cam_on{false}, g_visual_on{false}, g_visual_faulted{false};
 kiln::gate::functions::Subscription& cam_sub() {
@@ -194,6 +195,7 @@ void on_frame_ready(const kiln::gate::functions::camera::visualFrameReady::tap_f
         return;
     }
     if (world != live) return;
+    g_frame_renderer.store(reinterpret_cast<uintptr_t>(renderer), std::memory_order_release);
     VisualPose pose{};
     VisualData d{};
     if (!read_visual_cam(renderer, &pose, &d)) {
@@ -234,6 +236,7 @@ void KILN_CALL on_camera_world(const KilnWorldEvent* e, void*) {
         g_client_world.store(static_cast<uint64_t>(e->world), std::memory_order_release);
     } else if (e->event == KILN_WORLD_STOPPING) {
         g_client_world.store(0, std::memory_order_release);
+        g_frame_renderer.store(0, std::memory_order_release);
         std::lock_guard lk(g_cam_mu);
         g_visual_valid = false;
     }
@@ -577,13 +580,14 @@ const KilnRenderApi kTable = {
     &kui::rtex::texture_photo,
     &kui::region::request, &kui::region::read,
     &kui::rtex::camera_photo,
+    &kui::outline_set_color, &kui::outline_color, &kui::outline_colors, &kui::outline_copy,  // 1.0: outline.cpp
 };
 // kiln-game-value: not a game value: the size of Kiln's own kiln.render C ABI table (kiln_render.h)
-static_assert(sizeof(kTable) == 568 && offsetof(KilnRenderApi, gpu_frames) == 304 && offsetof(KilnRenderApi, surface_create) == 312 &&
+static_assert(sizeof(kTable) == 600 && offsetof(KilnRenderApi, gpu_frames) == 304 && offsetof(KilnRenderApi, surface_create) == 312 &&
               offsetof(KilnRenderApi, glow_set) == 352 && offsetof(KilnRenderApi, overlay_image_create) == 384 &&
               offsetof(KilnRenderApi, model_colors_set) == 424 && offsetof(KilnRenderApi, texture_set_pixels) == 456,
               "kiln.render v9 with scene surfaces (33.3), mesh glow (33.10), overlays (1.0), model colours (33.28) and the "
-              "pixel upload, surface probes, frame watches, meshes, materials, photos and terrain (1.0): 568 bytes");
+              "pixel upload, surface probes, frame watches, meshes, materials, photos, terrain, outline colours and copies (1.0): 600 bytes");
 
 bool cst(const char* n, int64_t* out) { return g_api->constant(KilnStr{n, std::strlen(n)}, out) == KILN_OK; }
 bool feat(const char* n) { return g_api->feature(KilnStr{n, std::strlen(n)}); }
@@ -620,6 +624,24 @@ bool visual_layout_ok(VisualLayout* out) {
 }  // namespace
 
 namespace kui {
+
+bool render_frame_camera(double eye[3], double forward[3], double* distance) {
+    const auto* renderer = reinterpret_cast<const uint8_t*>(g_frame_renderer.load(std::memory_order_acquire));
+    const uint64_t live = g_client_world.load(std::memory_order_acquire);
+    uint64_t world = 0;
+    VisualPose pose{};
+    VisualData d{};
+    if (!renderer || !live || g_visual_faulted.load(std::memory_order_acquire) || !read_visual_world(renderer, &world) ||
+        world != live || !read_visual_cam(renderer, &pose, &d) || !finite_visual(pose, d)) return false;
+    const float norm = std::sqrt(pose.rot[0] * pose.rot[0] + pose.rot[1] * pose.rot[1] + pose.rot[2] * pose.rot[2] + pose.rot[3] * pose.rot[3]);
+    const float rot[4] = {pose.rot[0] / norm, pose.rot[1] / norm, pose.rot[2] / norm, pose.rot[3] / norm};
+    const double ahead[3] = {0, 0, 1};
+    for (int i = 0; i < 3; ++i) eye[i] = static_cast<double>(pose.pos[i]) * kFixed;
+    krender::quat_rotate(rot, ahead, forward);
+    std::lock_guard lk(g_cam_mu);
+    *distance = g_cam_on && g_cam_frames.load(std::memory_order_relaxed) ? g_cam.distance : 0.0;
+    return true;
+}
 
 bool render_install() {
     namespace gf = kiln::gate::functions;

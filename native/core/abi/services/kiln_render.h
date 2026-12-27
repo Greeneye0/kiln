@@ -29,27 +29,30 @@
  *    InvalidState 1, ValidState 2 and MutedState 3 for the building cursor's hovered entity (and the ConstructionCursor
  *    preview); Group1 to Group3 (4 to 6) are transparent in its palette and unused; Group4 (7) is orange and unused by the
  *    game itself. RE: docs/re/client-render.md "Highlight groups (outlines)".
- *  - Kiln keeps two groups for mods, Group1 (4) and Group2 (5), and colours them itself (their palette entries are
- *    replaced as the renderer reads them; a pulse breathes the colour). Each distinct (colour, pulse) pair in use takes
- *    one of the two; a third pair at once shares the group whose colour is nearest (reported as merged). Group3 and
- *    Group4 stay free for other tools (Greeneye's Quick Deposit uses 6, Find and The Worst Map Mod use 7).
+ *  - Each distinct (colour, pulse) pair in use takes one highlight group, which Kiln colours itself (a pulse breathes the
+ *    colour). Group1 (4) and Group2 (5) are Kiln's. Since 1.0 a third and a fourth pair take Group3 (6) and Group4 (7)
+ *    while no other tool uses them (Greeneye's Quick Deposit uses 6, Find and The Worst Map Mod use 7): a tool that sets
+ *    one gets it back at once, and Kiln's outlines move to another group or share. A pair without a group of its own
+ *    shares the group whose colour is nearest (reported as merged). outline_colors reads how many there are now.
  *  - outline(owner, entity, opts, out): asks for an outline of the client-world entity (a replicated entity has the
  *    server's id) until outline_remove, outline_clear, duration_ms, the entity's despawn or the end of the client world.
  *    Requests on one entity: the highest priority wins, then the newest; the others wait (state WAITING, reason
- *    OUTSHONE) and take over when it goes. When more than two (colour, pulse) pairs are in use, the pairs of the highest
- *    priority winners (then the newest) keep the two groups. The game's own highlight wins over every mod unless the
+ *    OUTSHONE) and take over when it goes. When more (colour, pulse) pairs are in use than groups, the pairs of the highest
+ *    priority winners (then the newest) keep the groups. The game's own highlight wins over every mod unless the
  *    player's kiln.json "ui": {"outlines": "mods-first"} says otherwise; "off" turns mod outlines off (requests are
- *    accepted and wait). Mods-first covers only the game's groups 1 to 3: another tool's group (6, 7) is never taken.
+ *    accepted and wait). Mods-first covers only the game's groups 1 to 3: an instance another tool lit is never taken.
  *  - Mechanism: the first request installs, on the game's main thread at a safe point, a checked mid hook on each of the
  *    renderer's two palette reads of Group1 and Group2 (feature ui.world_outline) and an After stage on the client
  *    world's dynamic_render_model program (kiln.world game_program_wrap). That stage, once per client step on the world's
  *    thread, sets and restores the group of each outlined entity's model instance through the renderer's own setter, the
  *    way the game's render programs do. It only takes an instance whose group is 0 or Kiln's, and gives it back to 0 when
  *    the outline ends (unless someone else changed it since). With no request left the stage is removed again; the
- *    palette hooks then pass the game's colours through. Nothing is installed for a player whose mods never ask.
+ *    palette hooks then pass the game's colours through. Nothing is installed for a player whose mods never ask. While
+ *    more than two pairs are wanted Kiln also watches the renderer's setter, to see which groups other tools use.
  *  - Entities drawn through ModelComponent (props, chests, stations, NPCs, creatures, dropped items) can be outlined;
  *    voxel models and the terrain cannot (state WAITING, reason NO_MODEL). The game's highlight is drawn with the model
- *    and hidden by what stands in front of it: there is no through-walls mode.
+ *    and hidden by what stands in front of it. Through walls: KILN_RENDER_OUTLINE_THROUGH_WALLS (a silhouette the caller
+ *    draws) and, since 1.0, KILN_RENDER_OUTLINE_COPY (the living shape, drawn by the game).
  *  - Threads: every outline function on any thread. */
 #ifndef KILN_RENDER_H
 #define KILN_RENDER_H
@@ -151,6 +154,13 @@ enum {
      * this bit. Without THROUGH_WALLS the bit does nothing. A kiln-core before v9 refuses the flag
      * (KILN_ERR_INVALID_ARGUMENT, like any unknown flag): send it only when header.version >= 9. */
     KILN_RENDER_OUTLINE_NO_SHAPES = 4u,
+    /* 1.0, with THROUGH_WALLS (alone it is refused): the entity's own model through walls, moving as it moves. While the
+     * outline shows, the renderer draws the model a second time on the same animation, shrunk toward the eye so that it
+     * covers the same pixels in front of the walls. The copy goes when the entity dies or loses its model, when the
+     * outline ends or is outshone, when the mod unloads and when the world ends. Every copy is drawn by the graphics card
+     * like one more creature: use it for a few. Equipment that is a model of its own is not copied. outline_copy says
+     * what became of it. Send the flag only when the table has outline_copy (an older kiln-core refuses it). */
+    KILN_RENDER_OUTLINE_COPY = 8u,
 };
 /* KilnRenderOutlineInfo.state */
 enum {
@@ -178,7 +188,7 @@ typedef struct KilnRenderOutline {
     uint32_t size;        /* set to sizeof(KilnRenderOutline) */
     uint32_t rgba;        /* 0xRRGGBBAA; alpha 0 is refused */
     int32_t priority;     /* among mods' requests on the same entity: higher wins; ties: the newest. Also which colours
-                             keep the two groups when more than two are in use */
+                             keep a group of their own when more are in use than there are groups */
     uint32_t flags;       /* KILN_RENDER_OUTLINE_* */
     uint32_t duration_ms; /* 0 = until removed */
     uint32_t reserved;    /* 0 */
@@ -189,8 +199,8 @@ typedef struct KilnRenderOutlineInfo {
     uint32_t state;     /* KILN_RENDER_OUTLINE_WAITING / _SHOWN / _GAME / _ENDED */
     uint32_t reason;    /* KILN_RENDER_OUTLINE_* reason */
     KilnEntity entity;
-    uint32_t group;     /* the game's highlight group this request's colour uses now (4 or 5), 0 when none */
-    uint32_t merged;    /* 1: more than two colours are in use, this one shows with another's group */
+    uint32_t group;     /* the game's highlight group this request's colour uses now (4 to 7), 0 when none */
+    uint32_t merged;    /* 1: more colours are in use than groups, this one shows with another's group */
     /* 0.2.0-dev.30.5 (record 56 bytes; a 24-byte record is still answered, without these): for a THROUGH_WALLS request, the
      * entity's position in metres at the latest client step (position_ok 1), else position_ok 0 (no such request, the
      * entity not here or its transform not readable now) and the position zero. position_step: the client step it is of. */
@@ -215,6 +225,46 @@ typedef struct KilnRenderOutlineStatus {
     uint64_t steps;     /* client steps the stage worked in */
     char detail[160];   /* why outlines are off or failed, in words, NUL-terminated; "" when all works */
 } KilnRenderOutlineStatus;
+
+/* The colour of one request (1.0): what it asks for, and what its model shows now (another request's colour while it is
+ * merged; 0 while it is not shown). */
+typedef struct KilnRenderOutlineColor {
+    uint32_t size;        /* set to sizeof(KilnRenderOutlineColor) before calling */
+    uint32_t rgba;        /* 0xRRGGBBAA */
+    uint32_t pulse;       /* 1: the colour breathes */
+    uint32_t shown_rgba;
+    uint32_t shown_pulse;
+    uint32_t reserved;
+} KilnRenderOutlineColor;
+
+/* How many outline colours can show at once now (1.0). A colour with and without a pulse counts as two. */
+typedef struct KilnRenderOutlineColors {
+    uint32_t size;      /* set to sizeof(KilnRenderOutlineColors) before calling */
+    uint32_t room;      /* distinct colours that can show at once now: 2 to 4, fewer while other tools hold Kiln's own */
+    uint32_t used;      /* groups Kiln's outlines have now */
+    uint32_t wanted;    /* distinct colours the outlines ask for now; more than room: some share */
+    uint32_t taken;     /* of the four groups, how many another tool uses now (looked at while more than two are wanted) */
+    uint32_t reserved;
+    char detail[160];   /* why there are only two on this build, NUL-terminated; "" otherwise */
+} KilnRenderOutlineColors;
+
+/* KilnRenderOutlineCopy.state (1.0) */
+enum {
+    KILN_RENDER_COPY_NONE = 0,    /* the request asks for none, has ended or is not shown now */
+    KILN_RENDER_COPY_SHOWN = 1,   /* the copy stands in front of the walls */
+    KILN_RENDER_COPY_WAITING = 2, /* nothing to add now: the entity is behind the camera, or nearer than the player */
+    KILN_RENDER_COPY_NO_ROOM = 3, /* max_copies are there already */
+    KILN_RENDER_COPY_DEAD = 4,    /* the creature has died: its outline stays, the copy does not */
+    KILN_RENDER_COPY_REFUSED = 5, /* the game made no copy of this model (tried again every two seconds or so) */
+    KILN_RENDER_COPY_OFF = 6,     /* no copies on this build, or they stopped: detail says why */
+};
+typedef struct KilnRenderOutlineCopy {
+    uint32_t size;        /* set to sizeof(KilnRenderOutlineCopy) before calling */
+    uint32_t state;       /* KILN_RENDER_COPY_* */
+    uint32_t copies;      /* copies in the scene now, of every mod */
+    uint32_t max_copies;  /* at most this many at once */
+    char detail[160];     /* why copies are off, in words, NUL-terminated; "" when they work */
+} KilnRenderOutlineCopy;
 
 /* ---- mesh shapes of through-walls requests (v5, since 0.2.0-dev.32.13) ----
  * For a THROUGH_WALLS request without NO_SHAPES (v9) whose outline shows (state SHOWN), kiln.render reads, once per client step inside the
@@ -1179,6 +1229,16 @@ typedef struct KilnRenderApi {
     /* Since 1.0. Null request reads. A refusal or cancellation keeps the previous picture and stamp together.
      * hide_local=0 leaves visibility to the game. A successful request starts a three second deadline. */
     KilnResult(KILN_CALL* camera_photo)(KilnOwner owner, KilnHandle texture, const KilnCameraPhotoRequest* request, KilnCameraPhoto* out);
+    /* ---- outline colours and living copies (1.0; check header.size through outline_copy and all four pointers) ----
+     * outline_set_color: another colour for a running request, every frame if wanted. The outline stays on: the same
+     *   handle, the same place among the others, no gap. Requests that shared a group and now differ part. rgba is
+     *   0xRRGGBBAA, alpha 0 is refused (INVALID_ARGUMENT); pulse 0 or 1. NOT_FOUND: ended, or never a request.
+     * outline_color: what a request asks for and what shows. outline_colors: how many colours can show at once now.
+     * outline_copy: what became of a KILN_RENDER_OUTLINE_COPY request's copy; handle 0 reads the counts and detail. */
+    KilnResult(KILN_CALL* outline_set_color)(KilnHandle outline, uint32_t rgba, uint32_t pulse);
+    KilnResult(KILN_CALL* outline_color)(KilnHandle outline, KilnRenderOutlineColor* out);
+    KilnResult(KILN_CALL* outline_colors)(KilnRenderOutlineColors* out);
+    KilnResult(KILN_CALL* outline_copy)(KilnHandle outline, KilnRenderOutlineCopy* out);
 } KilnRenderApi;
 
 #ifdef __cplusplus
@@ -1223,7 +1283,10 @@ static_assert(sizeof(KilnRenderMesh) == 144 && sizeof(KilnRenderMeshState) == 18
 static_assert(sizeof(KilnRenderMaterial) == 184 && offsetof(KilnRenderApi, mesh_material) == 528 && offsetof(KilnRenderApi, texture_photo) == 536);
 static_assert(sizeof(KilnRenderPhoto) == 48 && offsetof(KilnRenderApi, terrain_watch) == 544);
 static_assert(sizeof(KilnTerrainRequest) == 40 && sizeof(KilnTerrainChunk) == 32 && sizeof(KilnTerrainSnapshot) == 336);
-static_assert(offsetof(KilnRenderApi, terrain_read) == 552 && offsetof(KilnRenderApi, camera_photo) == 560 && sizeof(KilnRenderApi) == 568);
+static_assert(offsetof(KilnRenderApi, terrain_read) == 552 && offsetof(KilnRenderApi, camera_photo) == 560);
+static_assert(sizeof(KilnRenderOutlineColor) == 24 && sizeof(KilnRenderOutlineColors) == 184 && sizeof(KilnRenderOutlineCopy) == 176);
+static_assert(offsetof(KilnRenderApi, outline_set_color) == 568 && offsetof(KilnRenderApi, outline_copy) == 592 && sizeof(KilnRenderApi) == 600,
+              "outline colours and copies (1.0) are appended at 568");
 static_assert(sizeof(KilnCameraPhotoRequest) == 72 && sizeof(KilnCameraPhotoStamp) == 112 && sizeof(KilnCameraPhoto) == 352);
 static_assert(sizeof(KilnRenderStages) == 160 && offsetof(KilnRenderApi, stages_read) == 504,
               "world frame watches follow the surface probes");
