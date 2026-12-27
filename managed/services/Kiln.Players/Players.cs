@@ -692,14 +692,15 @@ public static unsafe partial class Players
 
     // Reusable raw buffer + cached immutable Player[] snapshot for tick-thread internal callers (Kiln.Abilities' aim
     // cache) that inspect stable player identity every step and must allocate zero bytes while the roster is unchanged.
-    private static NativePlayer[] _identityBuf = new NativePlayer[16];
+    private static NativePlayer[] _identityBuf = [];
     private static Player[] _identityPlayers = [];
     private static int _identityCount;
     private static nint _identityTable;
 
     internal static IReadOnlyList<Player> InGameIdentities()
     {
-        var t = Require("Players.All");
+        var t = Require(nameof(All));
+        if (_identityBuf.Length == 0) _identityBuf = new NativePlayer[16];
         var cap = (uint)_identityBuf.Length;
         int count;
         while (true)
@@ -713,7 +714,7 @@ public static unsafe partial class Players
                 _identityBuf = new NativePlayer[cap];
                 continue;
             }
-            Check(rc == BufferTooSmall ? Ok : rc, "Players.All");
+            Check(rc == BufferTooSmall ? Ok : rc, nameof(All));
             count = (int)Math.Min(n, cap);
             break;
         }

@@ -103,6 +103,53 @@ public sealed unsafe class PlayerStateTablePrefixTests : IDisposable
         Assert.Equal((1, 2), (_fastReads, _fullReads));
     }
 
+    private static uint _handle;
+    private static ulong _joined;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ListPlayers(uint flags, Players.NativePlayer* rows, uint capacity, uint* count)
+    {
+        *count = 16;
+        if (capacity < *count) return 5;
+        for (uint i = 0; i < *count; ++i)
+            rows[i] = new Players.NativePlayer
+            {
+                Entity = i + 1, Slot = i, State = (uint)PlayerState.InGame, AccountId = i + 1,
+                Handle = i == 15 ? _handle : i + 1, JoinedStep = i == 15 ? _joined : 1,
+            };
+        return 0;
+    }
+
+    [Fact]
+    public void Sixteen_unchanged_aim_identities_allocate_nothing_and_rejoining_replaces_the_snapshot()
+    {
+        var field = typeof(Players).GetField("_table", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        var saved = field.GetValue(null);
+        nint* table = stackalloc nint[14];
+        table[2] = (nint)(delegate* unmanaged[Cdecl]<uint, Players.NativePlayer*, uint, uint*, int>)&ListPlayers;
+        try
+        {
+            field.SetValue(null, System.Reflection.Pointer.Box(table, field.FieldType));
+            _handle = 16;
+            _joined = 1;
+            var first = Players.InGameIdentities();
+            for (var i = 0; i < 20; ++i) Players.InGameIdentities();
+            var start = GC.GetAllocatedBytesForCurrentThread();
+            for (var i = 0; i < 200; ++i) Players.InGameIdentities();
+            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - start);
+            Assert.Same(first, Players.InGameIdentities());
+            _joined = 100;
+            var again = Players.InGameIdentities();
+            Assert.NotSame(first, again);
+            Assert.Equal(1ul, first[15].JoinedStep);
+            Assert.Equal(100ul, again[15].JoinedStep);
+            _handle = 80;
+            Assert.Equal(80u, Players.InGameIdentities()[15].Handle);
+            Assert.Equal(16u, again[15].Handle);
+        }
+        finally { field.SetValue(null, saved); }
+    }
+
     [Fact]
     public void Older_v1_playerstate_tables_stay_usable_while_absent_tail_members_fail_closed()
     {
