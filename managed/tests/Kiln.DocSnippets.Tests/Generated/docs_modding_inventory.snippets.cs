@@ -131,11 +131,28 @@ else if (r.Changes.Count == 2) Log.Info("the two stacks swapped");
     }
 }
 
-namespace DocSnippets.docs_modding_inventory_13
+namespace DocSnippets.docs_modding_inventory_10
 {
     public sealed partial class Snippet : Mod
     {
-#line 548 "docs/kiln/modding/inventory.md"
+#line 321 "docs/kiln/modding/inventory.md"
+private void MakeFoodChest(EntityId chest)
+{
+    var change = Containers.SetAccepts(chest, ItemSelector.Where("category", "food"));
+    if (!change.Done) Log.Warn(change.Message);          // no container, or this game version has no filters
+    Containers.SetCraftingStock(chest, true);            // stations of its base use what is in it
+    Containers.SetAreaDeposit(chest, true);              // and the quick stack station fills it
+    Log.Info($"{Containers.Of(chest)}");                 // what counts now
+}
+#line default
+    }
+}
+
+namespace DocSnippets.docs_modding_inventory_14
+{
+    public sealed partial class Snippet : Mod
+    {
+#line 578 "docs/kiln/modding/inventory.md"
 public sealed class Upgrades { public Dictionary<ItemUid, int> Levels { get; set; } = []; }
 
 void Upgrade(ItemInstanceRef sword)                              // on the server, tick thread

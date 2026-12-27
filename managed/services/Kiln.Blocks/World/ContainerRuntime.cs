@@ -159,6 +159,18 @@ internal static class ContainerRuntime
     internal static string Spot(Guid template, WorldPosition at) =>
         $"{template:N}/{(long)Math.Round(at.X * 16)}/{(long)Math.Round(at.Y * 16)}/{(long)Math.Round(at.Z * 16)}";
 
+    /// <summary>A container of this template that comes to stand here brings its items with it (an upgrade): it gets no first fill.</summary>
+    internal static void MarkFilled(Guid template, WorldPosition at)
+    {
+        if (!Book(out var book)) return;
+        var spot = Spot(template, at);
+        book.Filled.TryAdd(spot, 0);
+        // The first-fill search can run earlier in this tick. Retract its roll before Pump submits a give.
+        if (Active.TryGetValue(spot, out var work) && work.Transaction != null) return;
+        Active.Remove(spot);
+        book.Pending.Remove(spot);
+    }
+
     private static void OnTick(ulong step)
     {
         if (!ServerSide || !Spawn.Available || !Spawn.WorldRunning)

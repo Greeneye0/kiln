@@ -67,8 +67,8 @@ A before that cancels (where the function allows it) skips the rest of the befor
 | `items.attrChanged` | Attribute Changed Float | both | any | service | call | `-` | - |
 | `items.attrChangedU32` | Attribute Changed U32 | both | any | service | call | `items.gear` | - |
 | `items.recipeApply` | Recipe Apply | both | any | service | call, observe, before, after | `-` | - |
-| `items.slotTransfer` | Inventory Slot Transfer | both | jobWorker | service | call | `items.move` | - |
-| `items.slotTransferAmount` | Inventory Slot Transfer Amount | both | jobWorker | service | call | `items.move` | - |
+| `items.slotTransfer` | Inventory Slot Transfer | both | jobWorker | service | call, override | `items.move` | - |
+| `items.slotTransferAmount` | Inventory Slot Transfer Amount | both | jobWorker | service | call, override | `items.move` | - |
 | `items.quickStack` | Inventory Quick Stack | both | jobWorker | service | call, before, after, cancel, override | `-` | - |
 | `items.moveAll` | Inventory Move All | both | jobWorker | service | call, before, after, cancel, override | `-` | - |
 | `items.unequipItem` | Unequip Item | both | jobWorker | service | call | `-` | - |
@@ -376,6 +376,7 @@ One place where a function calls another. A native mod wraps just that call by i
 | `ui.mapCanvasDraw#picture` | Map Canvas Draw: Look up a map tile | `ui.mapPicture` | client | clientMain | Look up a map tile. |
 | `ui.chestFooter#hintBar` | Chest Footer Draw: Hint Bar | `ui.actionHints` | client | clientMain | Draws the chest window's key hints. |
 | `ui.itemDetail#textColumnEnd` | Item Detail Tooltip Draw: Close the text column | `ui.frameEnd` | client | clientMain | Close the text column. |
+| `ui.playerUiUpdate#storageUpgrade` | UI: Player: Storage Upgrade Read | `world.recordTemplatePart` | client | clientMain | - |
 | `combat.graphEval#nodeEval` | Animation Graph Evaluator: Node Evaluation | `combat.graphNodeEval` | client | jobWorker | Evaluates a node of the animation graph. |
 | `ui.actionHints#hint` | Action Hints Bar: Hint | `ui.actionHint` | client | clientMain | Draws one key hint of the bar; runs once per hint. |
 | `client.inputWriter#cameraView` | Client Input Writer: Camera View | `camera.transform` | client | clientMain | Reads where the camera looks, for the input sent with this frame. |
@@ -388,6 +389,8 @@ One place where a function calls another. A native mod wraps just that call by i
 | `render.outlinePalette1#group2Colour` | Outline Colour Palette Pass 1: Group 2 Colour | `render.outlineColour` | client | render | Converts the colour of outline group 2 of this palette. |
 | `render.outlinePalette1#group3Colour` | Outline Colour Palette Pass 1: Group 3 Colour | `render.outlineColour` | client | render | Converts the colour of outline group 3 of this palette. |
 | `render.outlinePalette1#group4Colour` | Outline Colour Palette Pass 1: Group 4 Colour | `render.outlineColour` | client | render | Converts the colour of outline group 4 of this palette. |
+| `items.areaDeposit#kindStock` | Items: Area Deposit: Container Kind | `world.recordTemplatePart` | both | jobWorker | Reads whether containers of this kind take deposits (InventoryCraftingStock, 1 byte). The game reads the answer without a null check. |
+| `items.areaDeposit#ownSwitch` | Items: Area Deposit: Container Switch | `world.recordPart` | both | jobWorker | Reads the switch players have on the container itself (DynamicInventoryCraftingStock, 2 bytes: set, on). The game reads the answer without a null check. |
 | `players.jumpTypeChooser#tryStep` | Jump Type Chooser: Try Jump Step | `players.jumpStep` | both | jobWorker | Tries one kind of jump. |
 | `visuals.dynamicRenderModel#firstRow` | Draw Dynamic Model: First Row | `world.iterNext` | client | clientMain | Asks for the first row before the loop. |
 | `visuals.dynamicRenderModel#nextRow` | Draw Dynamic Model: Next Row | `world.iterNext` | client | clientMain | Asks for the next row at the end of the loop. |
@@ -970,12 +973,12 @@ Applies a crafting recipe inside an inventory transaction (0 ok, 2 no room, 4 re
 
 ### `items.slotTransfer`
 
-Moves a stack (mode 0 all, 1 half, 2 one) from src slot to dst slot inside a transaction.
+Moves a stack (mode 0 all, 1 half, 2 one) from src slot to dst slot inside a transaction. Mode 0 onto another item swaps the two. An override that refuses writes a nonzero error byte into resultOut: every caller then rolls its transaction back.
 
 - Stable id: `0x0036007b`
 - Side and thread: both, jobWorker
 - Tier: service; capability: `items.move`
-- Stages: call
+- Stages: call, override
 - Arguments: 0 `resultOut`: return buffer (ArgInt), 1 `tx`: pointer (ArgInt), 2 `dstSlot`: slot id (ArgInt), 3 `srcSlot`: slot id (ArgInt), 4 `mode`: s32 (ArgInt)
 - Returns: pointer
 
@@ -986,7 +989,7 @@ Moves a chosen number of items (1 to 65535) from src slot to dst slot inside a t
 - Stable id: `0x003602a1`
 - Side and thread: both, jobWorker
 - Tier: service; capability: `items.move`
-- Stages: call
+- Stages: call, override
 - Arguments: 0 `resultOut`: return buffer (ArgInt), 1 `tx`: pointer (ArgInt), 2 `dstSlot`: slot id (ArgInt), 3 `srcSlot`: slot id (ArgInt), 4 `amount`: u16 (ArgInt)
 - Returns: pointer
 

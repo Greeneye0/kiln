@@ -60,6 +60,13 @@ internal sealed class ServiceEntities(EntityTable? testTable = null) : ServiceEn
                SpawnLink.Inspect(entity) is { } info && info.Template is { } t && t == r.Template;
     }
 
+    public bool Adopt(EntityId entity, string scope, string key, ServiceEntityData.Replay waiting)
+    {
+        Check(scope, key);
+        return !entity.IsNone && !entity.IsPlayer && (testTable is not null || SavesRuntime.Ensure()) &&
+               SpawnLink.Available && Persistent(entity) && Table(scope).Adopt(entity, key, waiting);
+    }
+
     private bool Persistent(EntityId entity) => testTable is null ? EntityData.IsPersistent(entity) :
         SpawnLink.Inspect(entity)?.Template is { } g && SpawnLink.Template(g).canPersist;
 

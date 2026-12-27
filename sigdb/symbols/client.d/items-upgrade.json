@@ -1,0 +1,115 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "The game's storage upgrade, for containers whose block says what they become (native/services/items/container_upgrade.cpp).",
+  "symbols": {
+    "@items/UpgradeStorage.fields": {
+      "comment": "The storage request, acting player and transaction. The last pattern pins the rollback of the very same transaction. A stock upgrade replaces this rollback with a commit.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gameplay/InventoryActions",
+            "size": 12288
+          },
+          "pattern": "49 8D BC 24 {items/upgrade.entity:d32} ?? 85 ?? 74 ?? 0F B6 45 ??"
+        },
+        {
+          "scope": {
+            "symbol": "gameplay/InventoryActions",
+            "size": 12288
+          },
+          "pattern": "48 8D 95 {items/upgrade.player:d32} 49 8B CD E8 ?? ?? ?? ?? 4C 8B 45 50 48 8D 8D ?? ?? ?? ?? 8B 10 E8"
+        },
+        {
+          "scope": {
+            "symbol": "gameplay/InventoryActions",
+            "size": 12288
+          },
+          "pattern": "49 81 C7 {items/upgrade.recipe:d32} 48 8B 18 41 8B 0F E8"
+        },
+        {
+          "scope": {
+            "symbol": "gameplay/InventoryActions",
+            "size": 12288
+          },
+          "pattern": "48 81 C1 {items/upgrade.target:d32} C6 44 24 30 00"
+        },
+        {
+          "scope": {
+            "symbol": "gameplay/InventoryActions",
+            "size": 12288
+          },
+          "pattern": "48 8D 8D {items/upgrade.tx:d32} 48 89 74 24 20 E8 ?? ?? ?? ?? 85 C0 48 8D 8D 30 04 00 00 40 0F 94 C7"
+        },
+        {
+          "scope": {
+            "symbol": "gameplay/InventoryActions",
+            "size": 12288
+          },
+          "pattern": "33 D2 E8 ?? ?? ?? ?? 48 8D 8D {items/upgrade.tx:d32} E8 {items/InventoryRollback:rel32} 45 33 C0 48 8D 8D ?? ?? ?? ?? 33 D2 E8"
+        }
+      ]
+    },
+    "items/UpgradeStorage": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "gameplay/InventoryActions",
+            "size": 12288
+          },
+          "pattern": "84 DB 0F 84 ?? ?? ?? ?? 4C 8B 85 B0 00 00 00 48 8D 8D F0 03 00 00 48 8B D0 40 B7 01 E8",
+          "offset": 0
+        }
+      ]
+    },
+    "items/UpgradePaid": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "gameplay/InventoryActions",
+            "size": 12288
+          },
+          "pattern": "40 84 FF 0F 84 ?? ?? ?? ?? 0F 10 03 48 8D 85 58 04 00 00",
+          "offset": 0
+        }
+      ]
+    },
+    "ui/PlayerUiUpdate.StorageUpgradeCall": {
+      "comment": "The storage window's read of what the opened container can become (UpgradeStorage: two offers of a recipe and a target template each); no answer means no upgrade button.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/PlayerUiUpdate",
+            "size": 27164
+          },
+          "pattern": "48 8B 95 80 02 00 00 48 8B CB E8 ?? ?? ?? ?? 48 8B F8 48 85 C0 74 21 48 8B D0 48 8D 8E 18 2B 00 00",
+          "offset": 10
+        }
+      ]
+    }
+  },
+  "features": {
+    "items.container_upgrade": {
+      "symbols": [
+        "gameplay/InventoryActions",
+        "@items/UpgradeStorage.fields",
+        "items/UpgradeStorage",
+        "items/UpgradePaid",
+        "items/InventoryCommit",
+        "items/InventoryRollback",
+        "items/JobStorage",
+        "ui/PlayerUiUpdate",
+        "ui/PlayerUiUpdate.StorageUpgradeCall",
+        "world/RecordTemplatePart"
+      ],
+      "constants": [
+        "items/upgrade.entity",
+        "items/upgrade.player",
+        "items/upgrade.recipe",
+        "items/upgrade.target",
+        "items/upgrade.tx",
+        "spawn/record.id"
+      ]
+    }
+  }
+}

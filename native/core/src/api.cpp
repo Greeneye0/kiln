@@ -585,6 +585,9 @@ constexpr std::string_view kUiMemoryService = "kiln.internal.ui.memory";
 // kiln-gameplay measures a creature's prompt from its skin or a joint, with the geometry Kiln.Gameplay hands it
 // (services/gameplay/offer_reach.cpp, since mod API 0.2.80): without it every OfferOptions.Reach keeps the game's own distance.
 constexpr std::string_view kOfferReachService = "kiln.internal.offer_reach";
+// kiln-items keeps items out of containers that do not take them (services/items/containers_internal.h, since 1.0): without it
+// here Kiln.Blocks could set no filter and every container would take everything.
+constexpr std::string_view kContainersService = "kiln.internal.containers";
 // Kiln.Content reads authoritative budgets and drains refusal diagnostics. Keep
 // the published table private to Kiln services and the managed host.
 constexpr std::string_view kBuffRoomService = "kiln.internal.buff_room";
@@ -607,7 +610,7 @@ const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_versio
         sv(name) == kRiderViewService || sv(name) == kFlightLeadService || sv(name) == kDrawnSlotsService ||
         sv(name) == kRulesInternalService || sv(name) == kCreatureModelService || sv(name) == kPlayerStepLinkService ||
         sv(name) == kBoneLayerService || sv(name) == kOwnBonesService || sv(name) == kWorldRidesService || sv(name) == kUiMemoryService ||
-        sv(name) == kOfferReachService || sv(name) == kBuffRoomService ||
+        sv(name) == kOfferReachService || sv(name) == kBuffRoomService || sv(name) == kContainersService ||
         sv(name) == kSpellEquipmentService)
         return lookup_service(name, min_version, true);  // a published one only (its owner a Kiln service)
     if (sv(name) == KILN_TASKS_HOST_SERVICE)

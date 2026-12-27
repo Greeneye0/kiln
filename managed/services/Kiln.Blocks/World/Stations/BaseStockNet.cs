@@ -10,6 +10,10 @@
 //    world's bases after each of its rebuilds, against its own templates (no entry twice where its own start already made a
 //    template crafting stock);
 //  - a hosting player's own world follows the server world in process: nothing is sent to it;
+//  - since 1.0 the same for one placed container (Containers.SetCraftingStock): its entity, which is the same in both games,
+//    in a message of its own (PlacedStockLists), sent only where such a container is or was;
+//  - and what containers can be upgraded to (ContainerBlock.Upgrade, StockUpgrade; UpgradeOfferList), sent only where a mod
+//    offers one: a player who has Kiln and not the mod gets the containers and recipes with the content sync, not their offers;
 //  - not authority: the server's crafts and fills take from the server's lists.
 // A vanilla client is sent nothing and counts the game's own stock (the server still decides every payment).
 // docs/kiln/services/stations.md, "Crafting stock after the start".
@@ -22,6 +26,12 @@ namespace Kiln;
 internal sealed record BaseStockLists(Guid[] Add, Guid[] Remove)
 {
     internal const ushort Id = 12;  // 1 to 11 are taken on kiln:craftstock (11: RespecStockRows, 31.18)
+
+    /// <summary>One placed container each, by entity: made crafting stock, and taken out. They travel as PlacedStockLists.</summary>
+    internal PlacedStockLists Placed { get; init; } = PlacedStockLists.None;
+
+    /// <summary>What containers can be upgraded to. It travels as UpgradeOfferList.</summary>
+    internal UpgradeOfferList Upgrades { get; init; } = UpgradeOfferList.None;
 
     internal static void Encode(BaseStockLists m, NetWriter w)
     {
@@ -54,6 +64,76 @@ internal sealed record BaseStockLists(Guid[] Add, Guid[] Remove)
     }
 }
 
+/// <summary>Server to client: the placed containers with a crafting stock setting of their own, by entity.</summary>
+internal sealed record PlacedStockLists(uint[] Add, uint[] Remove)
+{
+    internal const ushort Id = 17;  // 1 to 16 are taken on kiln:craftstock (16: GemStockHello)
+    internal const int Max = 4096;  // both lists together, as kiln-items holds them (basestock_logic.h kMaxPlaced)
+    internal static readonly PlacedStockLists None = new([], []);
+    internal bool Empty => Add.Length == 0 && Remove.Length == 0;
+
+    internal static void Encode(PlacedStockLists m, NetWriter w)
+    {
+        var room = Max;
+        foreach (var list in new[] { m.Add, m.Remove })
+        {
+            var n = Math.Min(list.Length, room);
+            room -= n;
+            w.UInt16((ushort)n);
+            for (var i = 0; i < n; i++) w.UInt32(list[i]);
+        }
+    }
+
+    internal static PlacedStockLists Decode(ref NetReader r)
+    {
+        var lists = new uint[2][];
+        var seen = new HashSet<uint>();
+        for (var k = 0; k < 2; k++)
+        {
+            var n = r.UInt16();
+            if (seen.Count + n > Max) throw new InvalidDataException("too many placed crafting stock containers");
+            lists[k] = new uint[n];
+            for (var i = 0; i < n; i++)
+                if ((lists[k][i] = r.UInt32()) == 0 || !seen.Add(lists[k][i])) throw new InvalidDataException("invalid placed container");
+        }
+        return new(lists[0], lists[1]);
+    }
+}
+
+/// <summary>One kind of container and its upgrades, as a player's storage window needs them; an empty recipe: not offered.</summary>
+internal readonly record struct UpgradeOfferRow(Guid Template, Guid Bigger, Guid Target, Guid Stock);
+
+/// <summary>Server to client: the containers with upgrades of their own, by template.</summary>
+internal sealed record UpgradeOfferList(UpgradeOfferRow[] Rows)
+{
+    internal const ushort Id = 18;  // 17: PlacedStockLists
+    internal const int Max = 512;
+    internal static readonly UpgradeOfferList None = new([]);
+    internal bool Empty => Rows.Length == 0;
+
+    internal static void Encode(UpgradeOfferList m, NetWriter w)
+    {
+        var n = Math.Min(m.Rows.Length, Max);
+        w.UInt16((ushort)n);
+        for (var i = 0; i < n; i++) w.Guid(m.Rows[i].Template).Guid(m.Rows[i].Bigger).Guid(m.Rows[i].Target).Guid(m.Rows[i].Stock);
+    }
+
+    internal static UpgradeOfferList Decode(ref NetReader r)
+    {
+        var n = r.UInt16();
+        if (n > Max) throw new InvalidDataException("too many container upgrades");
+        var rows = new UpgradeOfferRow[n];
+        var seen = new HashSet<Guid>();
+        for (var i = 0; i < n; i++)
+        {
+            var row = rows[i] = new(r.Guid(), r.Guid(), r.Guid(), r.Guid());
+            if (row.Template == Guid.Empty || !seen.Add(row.Template) || (row.Bigger == Guid.Empty) != (row.Target == Guid.Empty) ||
+                row.Target == row.Template || (row.Bigger == Guid.Empty && row.Stock == Guid.Empty)) throw new InvalidDataException("invalid container upgrade");
+        }
+        return new(rows);
+    }
+}
+
 internal static class BaseStockNet
 {
     internal const int MaxGuids = StationsNative.MaxBaseStock;
@@ -62,6 +142,8 @@ internal static class BaseStockNet
 
     private static readonly object Gate = new();
     private static readonly Dictionary<uint, string?> Sent = [];  // player -> the key of the last lists that went out
+    private static readonly HashSet<uint> PlacedSent = [];  // the players whose client was sent placed containers: an empty list clears them
+    private static readonly HashSet<uint> UpgradesSent = [];  // the same for the containers' upgrades
     private static readonly Dictionary<uint, (string Key, ulong Step)> Tried = [];  // throttle retries of the same lists
     private static NetChannel? _channel;
     private static IDisposable? _tick;
@@ -87,8 +169,23 @@ internal static class BaseStockNet
     internal static Func<EntityId, bool>? KilnPeerHook;
     internal static Func<EntityId, BaseStockLists, bool>? SendHook;
     internal static Func<Guid[], Guid[], int>? ApplyHook;
+    internal static Func<PlacedStockLists>? PlacedHook;
+    internal static Func<uint[], uint[], int>? ApplyPlacedHook;
+    internal static Func<EntityId, PlacedStockLists, bool>? SendPlacedHook;
+    internal static Func<UpgradeOfferList>? UpgradesHook;
+    internal static Func<EntityId, UpgradeOfferList, bool>? SendUpgradesHook;
     internal static Func<bool>? ServerSideHook;
     internal static Func<bool>? HostingHook;
+
+    internal static void RegisterContainers(NetChannel channel)
+    {
+        static bool FromServer(NetContext ctx) => ctx.Direction == NetDirection.ToClient && !ctx.OverHiddenLines &&
+            ctx.Sender.IsServer && ReferenceEquals(ctx.Sender, Network.Server);
+        channel.Register<PlacedStockLists>(PlacedStockLists.Id, PlacedStockLists.Encode, static (ref NetReader r) => PlacedStockLists.Decode(ref r),
+            static (m, ctx) => { if (FromServer(ctx)) ClientApplyPlaced(m); }, NetDirection.ToClient);
+        channel.Register<UpgradeOfferList>(UpgradeOfferList.Id, UpgradeOfferList.Encode, static (ref NetReader r) => UpgradeOfferList.Decode(ref r),
+            static (m, ctx) => { if (FromServer(ctx)) ClientApplyUpgrades(m); }, NetDirection.ToClient);
+    }
 
     internal static void Attach(NetChannel channel)
     {
@@ -101,6 +198,7 @@ internal static class BaseStockNet
         // An older peer has no such message id and drops it.
         channel.Register<BaseStockLists>(BaseStockLists.Id, BaseStockLists.Encode, static (ref NetReader r) => BaseStockLists.Decode(ref r),
             static (m, _) => ClientApply(m), NetDirection.ToClient);
+        RegisterContainers(channel);
         try
         {
             // Services start in the menu, before a client hosts. Register now so a later server world has its pump too;
@@ -150,6 +248,8 @@ internal static class BaseStockNet
     {
         lock (Gate)
         {
+            PlacedSent.Remove(player.Value);
+            UpgradesSent.Remove(player.Value);
             Sent.Remove(player.Value);
             Tried.Remove(player.Value);
         }
@@ -160,6 +260,8 @@ internal static class BaseStockNet
     {
         lock (Gate)
         {
+            PlacedSent.Remove(player.Value);
+            UpgradesSent.Remove(player.Value);
             Sent.Remove(player.Value);
             Tried.Remove(player.Value);
         }
@@ -171,6 +273,15 @@ internal static class BaseStockNet
         foreach (var g in m.Add) b.Append(g).Append(';');
         b.Append('-');
         foreach (var g in m.Remove) b.Append(g).Append(';');
+        if (!m.Placed.Empty)
+        {
+            b.Append('p');
+            foreach (var e in m.Placed.Add) b.Append(e).Append(';');
+            b.Append('-');
+            foreach (var e in m.Placed.Remove) b.Append(e).Append(';');
+        }
+        if (!m.Upgrades.Empty) b.Append('u');
+        foreach (var u in m.Upgrades.Rows) b.Append(u.Template).Append(u.Bigger).Append(u.Target).Append(u.Stock).Append(';');
         return b.ToString();
     }
 
@@ -187,6 +298,8 @@ internal static class BaseStockNet
             {
                 var (rc, add, remove) = ListsHook?.Invoke() ?? Read();
                 now = rc == StationsNative.Ok ? new BaseStockLists(add.Take(MaxGuids).ToArray(), remove.Take(MaxGuids).ToArray()) : None;
+                if ((PlacedHook?.Invoke() ?? ContainerRules.Lists()) is { Empty: false } placed) now = now with { Placed = placed };
+                if ((UpgradesHook?.Invoke() ?? ContainerUpgrades.Offered()) is { Empty: false } upgrades) now = now with { Upgrades = upgrades };
             }
             catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException)
             {
@@ -262,8 +375,18 @@ internal static class BaseStockNet
 
     private static bool Deliver(EntityId player, BaseStockLists m)
     {
-        if (SendHook is { } hook) return hook(player, m);
-        return _channel is not null && _channel.SendTo(player, m);
+        if (!(SendHook is { } hook ? hook(player, m) : _channel is not null && _channel.SendTo(player, m))) return false;
+        return More(player, PlacedSent, m.Placed, m.Placed.Empty, SendPlacedHook) && More(player, UpgradesSent, m.Upgrades, m.Upgrades.Empty, SendUpgradesHook);
+    }
+
+    // A message of its own, for the players whose client has something of it or is to get something: an empty one takes it back.
+    private static bool More<T>(EntityId player, HashSet<uint> has, T m, bool empty, Func<EntityId, T, bool>? hook) where T : class
+    {
+        lock (Gate)
+            if (empty && !has.Contains(player.Value)) return true;  // nothing there to take back
+        if (!(hook is not null ? hook(player, m) : _channel is not null && _channel.SendTo(player, m))) return false;
+        lock (Gate) _ = empty ? has.Remove(player.Value) : has.Add(player.Value);
+        return true;
     }
 
     /// <summary>The 16-byte template GUIDs kiln-items takes and gives (the game's byte order) from and to Guids.</summary>
@@ -296,12 +419,30 @@ internal static class BaseStockNet
         return rc == StationsNative.Ok;
     }
 
+    /// <summary>The same for the placed containers.</summary>
+    internal static bool ClientApplyPlaced(PlacedStockLists m)
+    {
+        if (Hosting()) return true;
+        var lists = ServerSide() ? m : PlacedStockLists.None;
+        return (ApplyPlacedHook?.Invoke(lists.Add, lists.Remove) ?? ContainerRules.Stock.SetRemote(lists)) == StationsNative.Ok;
+    }
+
+    /// <summary>And what containers can be upgraded to: for the storage window alone, the server checks each request.</summary>
+    internal static bool ClientApplyUpgrades(UpgradeOfferList m)
+    {
+        if (Hosting()) return true;
+        ContainerUpgrades.SetRemote(ServerSide() ? m : UpgradeOfferList.None);
+        return true;
+    }
+
     /// <summary>Tests: everything back to the start.</summary>
     internal static void ResetForTests()
     {
         lock (Gate)
         {
             Sent.Clear();
+            PlacedSent.Clear();
+            UpgradesSent.Clear();
             Tried.Clear();
             _tick?.Dispose();
             _tick = null;
@@ -316,6 +457,11 @@ internal static class BaseStockNet
         KilnPeerHook = null;
         SendHook = null;
         ApplyHook = null;
+        PlacedHook = null;
+        ApplyPlacedHook = null;
+        SendPlacedHook = null;
+        UpgradesHook = null;
+        SendUpgradesHook = null;
         ServerSideHook = null;
         HostingHook = null;
     }

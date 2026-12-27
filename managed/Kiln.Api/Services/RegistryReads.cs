@@ -766,6 +766,13 @@ internal static unsafe class RegistryReads
         int Read(string view, string id, string field, out string text);
         /// <summary>The ids a selector names in a view (kiln.registry.view select), as a JSON array.</summary>
         int Select(string view, string selector, out string text);
+        /// <summary>The ids an edit's selector names among a registry's resolved entries (kiln.registry select): the whole grammar of
+        /// <c>select</c> as JSON (an id, a glob, <c>{ "id", "where", "has", "hasNot" }</c>), the ids as a JSON array.</summary>
+        int SelectResolved(string registry, string selectorJson, out string text)
+        {
+            text = "the registry is not here";
+            return Unavailable;
+        }
         /// <summary>Many fields of many entries of a view in one call (kiln.registry.view read_many_json, 0.2.0-dev.32): the request
         /// and the answer as kiln_registry_view.h describes them. A backend without it (a kiln.registry.view older than its 64-byte
         /// table, a test's that has none) refuses it.</summary>
@@ -943,6 +950,34 @@ internal static unsafe class RegistryReads
         catch (Exception e) when (e is System.Text.Json.JsonException or InvalidOperationException or FormatException)
         {
             reason = "the view's answer is not a list of ids";
+            return null;
+        }
+    }
+
+    /// <summary>The ids of a registry's entries an edit's selector names (<paramref name="selectorJson"/>: a JSON string, or
+    /// <c>{ "id", "where", "has", "hasNot" }</c>), on the registry's resolved values; null with the reason. Off the tick thread: the
+    /// first read prepares the registry's values, which can take seconds (since 1.0).</summary>
+    internal static IReadOnlyList<string>? SelectResolved(string registry, string selectorJson, out string reason)
+    {
+        reason = "";
+        if (Backend() is not { } b)
+        {
+            reason = "the registry is not here";
+            return null;
+        }
+        try
+        {
+            var rc = b.SelectResolved(registry, selectorJson, out var text);
+            if (rc != Ok)
+            {
+                reason = text.Length > 0 ? text : "the registry could not answer";
+                return null;
+            }
+            return JsonNode.Parse(text) is JsonArray a ? a.Select(x => x?.GetValue<string>() ?? "").Where(x => x.Length > 0).ToArray() : [];
+        }
+        catch (Exception e) when (e is System.Text.Json.JsonException or InvalidOperationException or ArgumentException or FormatException)
+        {
+            reason = e.Message;
             return null;
         }
     }
@@ -1418,7 +1453,8 @@ internal static unsafe class RegistryReads
     {
         public ServiceHeader Header;
         public delegate* unmanaged[Cdecl]<StatusRow*, int> Status;
-        public void* SchemaJson, FieldInfo, SubscribeStage, Submit, Read, Select;
+        public void* SchemaJson, FieldInfo, SubscribeStage, Submit, Read;
+        public delegate* unmanaged[Cdecl]<uint, NativeStr, NativeStr, byte*, nuint, nuint*, int> Select;
         public delegate* unmanaged[Cdecl]<byte*, nuint, nuint*, int> ReportJson;
         public void* SubscribeReady, Unsubscribe;
     }
@@ -1581,6 +1617,21 @@ internal static unsafe class RegistryReads
             }
             string result = "";
             var rc = With(view, v => With(selector, s => Text((b, c, l) => _v->Select(v, s, (byte*)b, c, (nuint*)l), out result)));
+            text = result;
+            return rc;
+        }
+
+        private const uint ViewResolved = 2;  // KILN_REGISTRY_VIEW_RESOLVED
+
+        public int SelectResolved(string registry, string selectorJson, out string text)
+        {
+            if (_r->Select == null)
+            {
+                text = "kiln.registry has no select here";
+                return Unavailable;
+            }
+            string result = "";
+            var rc = With(registry, r => With(selectorJson, s => Text((b, c, l) => _r->Select(ViewResolved, r, s, (byte*)b, c, (nuint*)l), out result)));
             text = result;
             return rc;
         }

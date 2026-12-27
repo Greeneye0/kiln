@@ -18321,6 +18321,13 @@
               "mutatesMemory": false,
               "order": null
             }
+          ],
+          "calls": [
+            {
+              "name": "storageUpgrade",
+              "callee": "world.recordTemplatePart",
+              "symbol": "ui/PlayerUiUpdate.StorageUpgradeCall"
+            }
           ]
         },
         "ui.gemForgeGrid": {
@@ -18990,7 +18997,8 @@
           "stability": "service",
           "symbol": "items/SlotTransfer",
           "modes": [
-            "call"
+            "call",
+            "override"
           ],
           "taps": [],
           "thread": "jobWorker",
@@ -31423,6 +31431,18 @@
               "mutatesMemory": true,
               "order": null
             }
+          ],
+          "calls": [
+            {
+              "name": "kindStock",
+              "callee": "world.recordTemplatePart",
+              "symbol": "items/AreaDeposit.KindStockCall"
+            },
+            {
+              "name": "ownSwitch",
+              "callee": "world.recordPart",
+              "symbol": "items/AreaDeposit.OwnSwitchCall"
+            }
           ]
         },
         "stations.clientCraftingMenuOption": {
@@ -37734,7 +37754,8 @@
           "stability": "service",
           "symbol": "items/SlotTransferAmount",
           "modes": [
-            "call"
+            "call",
+            "override"
           ],
           "taps": [],
           "thread": "jobWorker",
@@ -45808,6 +45829,118 @@
           "tapCapabilities": [],
           "callingConvention": "win64",
           "sret": false
+        },
+        "world.recordTemplatePart": {
+          "id": 1293,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "world/RecordTemplatePart",
+          "modes": [],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "record:opaquePtr@rcx",
+            "accessor:opaquePtr@rdx"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "world.recordPart": {
+          "id": 1294,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "world/RecordPart",
+          "modes": [],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "resultOut:sretPtr@rcx",
+            "record:opaquePtr@rdx",
+            "accessor:opaquePtr@r8"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "gameplay.inventoryActions": {
+          "id": 1295,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "gameplay/InventoryActions",
+          "modes": [],
+          "taps": [
+            "upgradeStorage",
+            "upgradePaid"
+          ],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [
+            {
+              "name": "upgradeStorage",
+              "mode": "modify",
+              "checked": true,
+              "reads": [
+                "frameBase:opaquePtr@rbp",
+                "action:constOpaquePtr@rdi",
+                "programCtx:constOpaquePtr@r13",
+                "mayEdit:u8@bl"
+              ],
+              "writes": [
+                "mayEdit:u8@bl"
+              ]
+            },
+            {
+              "name": "upgradePaid",
+              "mode": "modify",
+              "checked": true,
+              "reads": [
+                "frameBase:opaquePtr@rbp",
+                "paid:u8@dil"
+              ],
+              "writes": [
+                "paid:u8@dil"
+              ]
+            }
+          ],
+          "capability": "",
+          "tapCapabilities": [
+            "items.container_upgrade",
+            "items.container_upgrade"
+          ],
+          "callingConvention": "win64",
+          "sret": false,
+          "tapOptions": [
+            {
+              "symbol": "items/UpgradeStorage",
+              "mutatesMemory": false,
+              "order": null
+            },
+            {
+              "symbol": "items/UpgradePaid",
+              "mutatesMemory": true,
+              "order": null
+            }
+          ]
         }
       },
       "retired": {},
@@ -46890,7 +47023,7 @@
           "joinedClient": "serverOnly",
           "min": 1.401298464324817e-45,
           "max": 3.4028234663852886e+38,
-          "unit": "m/s\u00b2"
+          "unit": "m/s²"
         },
         "turnRate": {
           "kind": "float",

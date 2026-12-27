@@ -36,6 +36,7 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
 {
     private const string AmbiguousReason = "two entities of this kind are within reach of the recorded place: Kiln cannot tell which one was scaled; mod must re-apply";
     private readonly Dictionary<string, EntityTable> _strict = new(StringComparer.Ordinal);
+    private string? _scope;
     private EntityTable Root => parent?.Root ?? this;
     private LookupBatch? _batch;
     private int _batchDepth;
@@ -169,7 +170,7 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
     {
         if (_strict.TryGetValue(scope, out var table)) return table;
         Hear();  // before its records move to the new scope
-        table = new EntityTable(true, this);
+        table = new EntityTable(true, this) { _scope = scope };
         _strict.Add(scope, table);
         using (BeginLookupBatch())
         foreach (var r in Records.ToList())
@@ -431,6 +432,7 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
     public void StartMatching()
     {
         foreach (var t in _strict.Values) t.StartMatching();
+        if (_unresolved.Count != 0 && _scope is { } scope) ServiceEntityData.RaiseWaiting(scope);
         _matchUntil = DateTime.UtcNow + MatchWindow;
         _nextMatch = DateTime.MinValue;
         TrimWaiting();
@@ -1328,8 +1330,31 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
         }
     }
 
-    private static double RadiusFor(Guid? template)
+    // A piece saved as a storage box can stand under its furniture template at the next start. Move the original
+    // waiting record with it so that removing an override can't leave a second copy waiting to be replayed.
+    internal bool Adopt(EntityId e, string key, ServiceEntityData.Replay waiting)
     {
+        if (_scope is not { } scope || !ServiceEntityData.ExactPosition(scope) || waiting.Refused || !waiting.Entity.IsNone ||
+            FindOrMatch(e) is not null || SpawnLink.Inspect(e) is not { Template: { } kind } info ||
+            kind == waiting.Template || !CanPersist(kind) || info.Position.DistanceTo(waiting.Position) > RadiusFor(kind)) return false;
+        var candidates = FindBatch(kind, waiting.Position, RadiusFor(kind), 2, required: true);
+        if (candidates.Count != 1 || candidates[0] != e) return false;
+        Rec? record = null;
+        foreach (var r in _unresolved)
+        {
+            if (r.Template != waiting.Template || SavedAt(r) != waiting.Position ||
+                !r.ByMod.TryGetValue(scope, out var keys) || !keys.ContainsKey(key)) continue;
+            if (record is not null || r.WaitingReason is not null || keys[key].Json != waiting.Json) return false;
+            record = r;
+        }
+        if (record is null) return false;
+        Claim(record, info);
+        return true;
+    }
+
+    private double RadiusFor(Guid? template)
+    {
+        if (ServiceEntityData.ExactPosition(_scope)) return ExactMicrometres / 1e6;
         if (template is not { } g) return StaticRadius;
         return SpawnLink.IsMobile(g) ? MobileRadius : StaticRadius;
     }
