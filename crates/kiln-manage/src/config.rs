@@ -749,6 +749,26 @@ pub(crate) fn native_switches(config_dir: &Path) -> BTreeMap<String, NativeModSw
         .collect()
 }
 
+/// One native mod's switch in `<configDir>/native.json` from the player (the config page): `Some` on or off, `None` back
+/// to the profile's. Read, changed and written under the data folder's quick lock ([`crate::quick::hold`]), which an
+/// activation, an add and the profile watcher hold while they write native.json: neither loses the other's switch.
+/// Returns the file as written.
+pub fn set_native_switch(dirs: &crate::paths::DataDirs, config_dir: &Path, id: &str, enabled: Option<bool>) -> Result<NativeUserState> {
+    let _held = crate::quick::hold(dirs)?;
+    let mut st = read_native_state(config_dir)?;
+    st.format = 1;
+    match enabled {
+        None => {
+            st.mods.remove(id);
+        }
+        Some(on) => {
+            st.mods.insert(id.to_owned(), NativeModSwitch { enabled: Some(on) });
+        }
+    }
+    write_native_state(config_dir, &st)?;
+    Ok(st)
+}
+
 pub fn write_native_state(config_dir: &Path, state: &NativeUserState) -> Result<()> {
     if let Some(id) = state.mods.keys().find(|id| !crate::manifest::is_mod_id(id) || id.ends_with('\n')) {
         return Err(Error::invalid(format!("'{id}' is not a valid mod id")));
