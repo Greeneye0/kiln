@@ -189,6 +189,7 @@ creature or object standing closer than that bias in front of the surface is pai
 **Measuring a rectangle (since 1.0).** Call `Render.ProbeSurface(area)` and poll the returned `SurfaceProbe.Read()`
 on later frames. Dispose the probe to free the result or cancel. It draws nothing. Only the geometry of `Area`
 matters. A 17 × 17 grid covers the proposed rectangle, projected into the game's scene depth at its render resolution.
+Kiln accounts for the frame's sub-pixel shift when choosing those samples and fitting the wall to them.
 The first reading can take several frames while the depth copy starts. See the [wall example](../modding/scene-textures-and-surfaces.md#hang-a-picture-on-a-rough-wall-since-10).
 
 | SurfaceReading.State | Meaning |

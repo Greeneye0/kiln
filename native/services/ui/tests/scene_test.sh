@@ -69,6 +69,7 @@ check('(set = 2, binding = 0) uniform sampler smp' in frag and 'sampler2D(tex, s
 check('&kui::scene::create, &kui::scene::info, &kui::scene::release, &kui::scene::clear, &kui::scene::status' in render,
       'kiln.render table misses the surface members')
 check('scene::probes_due()' in vk and 'probes && scene::record_probes(ff)' in vk, 'no demand-only depth read')
+check('sd.jitter_x, sd.jitter_y, &copy.patch' in glue, 'probe rays must follow the selected depth copy')
 check('!surfaces && !probes' in vk and '!surfaces_drawn && !probed' in vk and 'captured || probed' in vk,
       'read alone must submit and wait at TRANSFER')
 check('sizeof(kTable) == 544' in render and

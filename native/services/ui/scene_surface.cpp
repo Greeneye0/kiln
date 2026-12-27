@@ -794,7 +794,8 @@ bool record_probes(const kui::faces::Frame& f) {
             continue;
         }
         ProbeCopy copy{};
-        if (!ksurf::project_patch(p.rectangle, in, static_cast<uint32_t>(sd.w), static_cast<uint32_t>(sd.h), &copy.patch)) {
+        if (!ksurf::project_patch(p.rectangle, in, static_cast<uint32_t>(sd.w), static_cast<uint32_t>(sd.h),
+                                  sd.jitter_x, sd.jitter_y, &copy.patch)) {
             p.result = ksurf::unknown("the whole picture must be in view");
             continue;
         }
