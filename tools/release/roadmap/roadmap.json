@@ -10085,6 +10085,12 @@
           "kind": "fix"
         },
         {
+          "title": "Large mods from a zip",
+          "text": "A downloaded zip or an unpacked folder with a mod of up to 4 GB inside can be added as it is.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
           "title": "Settings stay whole",
           "text": "Keys, look and launcher settings are no longer replaced by the defaults when their file can't be read for a moment.",
           "area": "core",
