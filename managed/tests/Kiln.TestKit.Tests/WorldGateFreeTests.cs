@@ -10,6 +10,25 @@ namespace Kiln.TestKit.Tests;
 public sealed class WorldGateFreeTests
 {
     [Fact]
+    public void An_abandoned_step_cannot_hold_disposal_forever_even_with_the_call_watchdog_off()
+    {
+        using var kiln = new KilnHarness(new KilnHarnessOptions { CallTimeout = Timeout.InfiniteTimeSpan });
+        kiln.Step();
+        kiln.Entities.Create(new WorldPosition(10, 0, 10));
+        var fake = kiln.EntitiesFake!;
+        kiln.GiveUp("abandoned with the world gate held");
+        Task freeing;
+        bool finished;
+        lock (kiln.TickThread.WorldGate)
+        {
+            freeing = Task.Run(fake.Dispose);
+            finished = freeing.Wait(TimeSpan.FromSeconds(2));
+        }
+        Assert.True(freeing.Wait(TimeSpan.FromSeconds(5)));
+        Assert.True(finished);
+    }
+
+    [Fact]
     public void The_fake_world_frees_its_entities_only_between_task_thread_reads()
     {
         var kiln = new KilnHarness();

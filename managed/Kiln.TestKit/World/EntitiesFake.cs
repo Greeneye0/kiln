@@ -777,7 +777,10 @@ internal sealed unsafe class EntitiesFake : IDisposable
         var taken = false;
         try
         {
-            Monitor.TryEnter(gate, _harness.Options.CallTimeout, ref taken);
+            // The watchdog may have abandoned a step that will never release the gate, even when
+            // normal calls have no timeout. In that case only free the world if it is idle now.
+            var wait = _harness.TickThread.AbandonReason is null ? _harness.Options.CallTimeout : TimeSpan.Zero;
+            Monitor.TryEnter(gate, wait, ref taken);
             if (taken)
             {
                 foreach (var e in _entities.Values) Free(e);
