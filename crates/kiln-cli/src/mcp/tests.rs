@@ -399,3 +399,22 @@ fn a_downloaded_bundle_whose_kiln_is_no_release_name_is_refused() {
     assert!(!names(&d).iter().any(|n| n.contains("escaped")), "{:?}", names(&d));
     let _ = std::fs::remove_dir_all(&d);
 }
+
+#[test]
+fn a_bundle_download_clears_only_abandoned_partial_files() {
+    let d = scratch("stale-parts");
+    let cache = d.join("cache");
+    std::fs::create_dir(&cache).unwrap();
+    for name in [".download.part", ".download-1234.part", ".download-mine.part", "other.part"] {
+        std::fs::File::create(cache.join(name)).unwrap().set_modified(std::time::UNIX_EPOCH).unwrap();
+    }
+    let fresh = if std::process::id() == 5678 { ".download-5679.part" } else { ".download-5678.part" };
+    std::fs::write(cache.join(fresh), "fresh").unwrap();
+    super::download_into(&cache, &ServeZip(fixture_zip("0.2.0-dev.31.30", &d)), &[DATA_ZIP.to_string()]).unwrap();
+    assert!(!cache.join(".download.part").exists());
+    assert!(!cache.join(".download-1234.part").exists());
+    for name in [fresh, ".download-mine.part", "other.part"] {
+        assert!(cache.join(name).exists(), "{name}");
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}
