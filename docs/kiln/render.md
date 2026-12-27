@@ -463,6 +463,7 @@ public sealed class SeekMod : Mod
 
     private void OnTick(in TickInfo tick)
     {
+        if (_marks.Count == 0 || !Combat.Available) return;
         foreach (var (creature, color, mark) in _marks)
         {
             if (!mark.Active || !Combat.TryGetHealth(creature, out var health) || health.Max <= 0) continue;
