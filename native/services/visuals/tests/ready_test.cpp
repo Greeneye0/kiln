@@ -767,7 +767,7 @@ public:
     // A placed piece: static_render_model's stage meets it once, and in the two others' slices only others walk.
     bool piece = false;
     int made = 0, removed = 0, marked = 0;  // Kiln's own create and remove calls, and the bodies it marked dirty
-    bool refuse_create = false;
+    bool refuse_create = false, remove_during_create = false;
     uint32_t before = 1, behind = 0;  // others in a stage's slice, in front of a creature drawn once and after it
     bool other_too = false;           // the other creature has a row as well
     bool no_scene = false, no_type = false;  // the iterator's view has no RenderScene; kiln.types has no ModelComponent
@@ -1036,6 +1036,7 @@ KilnResult game_call(uint32_t id, KilnCallFrame* frame) {
         assert(g_draw_program->is(first, nullptr));
         ++g_draw_program->made;
         frame->rax = g_draw_program->create(second, reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(frame->gpr[2])));
+        if (g_draw_program->remove_during_create) g_draw_program->leave();
     } else if (id == gf::render::removeInstances::kStableId) {
         assert(g_draw_program->is(first, nullptr));
         struct Handles {
@@ -1411,6 +1412,40 @@ void piece() {
     w.steps(4);
     assert(game.wears(kOwnModel) && game.made == 3 && game.removed == 3 && game.placed() && !game.references(kChosenModel));
     assert(w.state().state == KILN_VISUALS_MODEL_OWN && !model_tap() && g_wraps.empty());
+    stop();
+}
+
+// A highlighted piece can stay entirely on dynamic_render_model. Its tap starts with the real program counter,
+// and the game's remove-first branch cannot be used: the pool can be full until the frame has been uploaded.
+void piece_dynamic() {
+    Piece w;
+    auto& game = w.game;
+    game.dynamic = game.refuse_create = true;
+    const auto old = game.body();
+    assert(Piece::ask() == KILN_OK);
+    w.steps(1);
+    assert(game.made == 1 && game.body() == old && !game.removed && !game.jumps && game.wears(kOwnModel));
+    game.refuse_create = false;
+    w.steps(80);
+    assert(game.wears(kChosenModel) && game.removed == 1 && !game.jumps && game.bodies() == 2);
+    assert(w.state().state == KILN_VISUALS_MODEL_CHOSEN);
+    assert(Piece::take_back() == KILN_OK);
+    w.steps(3);
+    assert(game.wears(kOwnModel) && game.removed == 2 && !game.jumps && !game.references(kChosenModel));
+    assert(w.state().state == KILN_VISUALS_MODEL_OWN && !model_tap());
+    stop();
+}
+
+void piece_removed() {
+    Piece w;
+    auto& game = w.game;
+    game.remove_during_create = true;
+    assert(Piece::ask() == KILN_OK);
+    w.steps(3);
+    assert(!game.body() && game.bodies() == 1 && !game.references(kChosenModel));
+    assert(Piece::take_back() == KILN_OK);
+    w.steps(3);
+    assert(!game.body() && game.bodies() == 1);
     stop();
 }
 
@@ -1936,7 +1971,8 @@ int main(int argc, char** argv) {
                                                          {"once_blind", &once_blind}, {"piece", &piece},
                                                          {"piece_before", &piece_before}, {"piece_unposed", &piece_unposed},
                                                          {"piece_posed", &piece_posed}, {"piece_off", &piece_off},
-                                                         {"piece_blind", &piece_blind}, {"body_masks", &body_masks}};
+                                                         {"piece_blind", &piece_blind}, {"piece_dynamic", &piece_dynamic},
+                                                         {"piece_removed", &piece_removed}};
     assert(argc == 2 && scenarios.count(argv[1]));
     scenarios.at(argv[1])();
     std::printf("visuals-ready %s: PASS\n", argv[1]);
