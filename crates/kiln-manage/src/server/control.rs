@@ -183,13 +183,20 @@ pub(super) fn loader_folder(server: &Path, path: &Path) -> bool {
             n.trim_end_matches(['.', ' ']).eq_ignore_ascii_case(crate::engine_mods::ENSHWICK_LOADER_FOLDER))
 }
 
-/// The kinds a server takes: Kiln's managed and native mods, then every engine kind with a server folder.
+/// Whether `kind` is managed on a server like an external engine kind: placed in its own folder under the server
+/// (with `kiln/disabled/<kind>/` when off and ownership tracked in `kiln/state/server-library.json`), never
+/// overwritten, moved or removed when placed by hand or changed on the server, and never changed while the server runs.
+pub(crate) fn is_server_engine(kind: ModKind) -> bool {
+    kind.is_engine() || kind == ModKind::Emf
+}
+
+/// The kinds a server takes: Kiln's managed and native mods, then every engine kind (including EMF) with a server folder.
 pub(super) fn server_kinds() -> impl Iterator<Item = ModKind> {
     // External-host companions are placed by profile activation, not this legacy plugin-root sync path.
     // Packages for Enshrouded ModLoader are made for the game client only (kiln-dllmod starts none on a server): no
     // server folder, not synced.
     ModKind::ALL.into_iter().filter(|k| matches!(k, ModKind::Kiln | ModKind::Native)
-        || (k.is_engine() && k.engine().is_some() && crate::engine_mods::server_root(*k, Path::new("")).is_some()))
+        || (is_server_engine(*k) && k.engine().is_some() && crate::engine_mods::server_root(*k, Path::new("")).is_some()))
 }
 
 /// The folders of `kind` in `dir` (a root several engines may share: each folder is checked for the kind).
@@ -200,7 +207,7 @@ pub(super) fn kind_dirs(server: &Path, dir: &Path, kind: ModKind) -> Vec<PathBuf
         .map(|e| e.path())
         .filter(|p| p.is_dir() && !p.file_name().and_then(|n| n.to_str()).unwrap_or(".").starts_with('.'))
         .filter(|p| !loader_folder(server, p))
-        .filter(|p| !kind.is_engine() || read_marker(p).is_some_and(|m| m.library.kind == kind) || crate::engine_mods::folder_is(kind, p))
+        .filter(|p| !is_server_engine(kind) || read_marker(p).is_some_and(|m| m.library.kind == kind) || crate::engine_mods::folder_is(kind, p))
         .collect();
     dirs.sort();
     dirs
@@ -241,6 +248,8 @@ pub(crate) fn placed(server: &Path) -> Result<Vec<(PathBuf, LibraryRef)>> {
     let mut out: Vec<(PathBuf, LibraryRef)> = engine_copies(server)?.into_iter()
         .filter(|(p, c)| c.library.kind == ModKind::Kiln && package_file(p)).map(|(p, c)| (p, c.library)).collect();
     for kind in server_kinds() {
+        // A marker alone cannot authorize repairing an owner's EMF folder.
+        if kind == ModKind::Emf { continue; }
         let mut places = roots(server, kind)?;
         places.push(crate::engine_mods::server_disabled_root(kind, server));
         for d in places.iter().flat_map(|p| kind_dirs(server, p, kind)) {
@@ -254,6 +263,56 @@ pub(crate) fn placed(server: &Path) -> Result<Vec<(PathBuf, LibraryRef)>> {
 
 pub(super) fn folder_ok(f: &str) -> bool {
     !f.is_empty() && f.len() <= 80 && !f.starts_with('.') && f.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+}
+
+/// Standalone EMF discovers a manifest id regardless of the folder name, or a loose DLL by its stem.
+/// Include disabled copies so a later switch or undo cannot introduce a duplicate.
+pub(crate) fn emf_collision(server: &Path, id: &str, except: &Path) -> Result<Option<PathBuf>> {
+    for root in [server.join("emf/mods"), server.join("kiln/disabled/emf")] {
+        crate::emf_content::server_path(server, &root)?;
+        let entries = match std::fs::read_dir(&root) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(crate::util::io_at(&root, "listing")(e)),
+        };
+        for entry in entries {
+            let entry = entry?;
+            let dir = entry.path();
+            crate::engine_mods::refuse_symlink_path(server, &dir)?;
+            if dir == except { continue; }
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name.trim_end_matches(['.', ' ']).eq_ignore_ascii_case(id) { return Ok(Some(dir)); }
+            if entry.file_type()?.is_dir() {
+                crate::emf_content::server_path(server, &dir.join("mod.json"))?;
+                if crate::engine_mods::manifest_id_raw(&dir).is_some_and(|s| s.eq_ignore_ascii_case(id)) {
+                    return Ok(Some(dir));
+                }
+            } else if name.eq_ignore_ascii_case(&format!("{id}.dll")) {
+                return Ok(Some(dir));
+            }
+        }
+    }
+    Ok(None)
+}
+
+pub(super) fn guard_emf(kind: ModKind, owned: bool, folder: &str) -> Result<()> {
+    if kind == ModKind::Emf && !owned {
+        return Err(Error::new(ErrorCode::Refused, format!("{folder} was placed by hand or changed on the server. Manage it there.")));
+    }
+    Ok(())
+}
+
+/// A rented undo replaces entire units. A copy changed since the backup, including new
+/// player files, must not be discarded when putting the old folder back.
+#[cfg(feature = "rented")]
+pub(crate) fn check_emf_restore(server: &Path, path: &Path) -> Result<()> {
+    if path.try_exists()? && !engine_player_files(server, path, ModKind::Emf, &engine_copies(server)?, None)?
+        .is_some_and(|files| files.is_empty())
+    {
+        return Err(Error::new(ErrorCode::Conflict, format!("{} has files placed or changed on the server.", path.display())));
+    }
+    Ok(())
 }
 
 /// A folder a player placed by hand in an engine's folder may have any plain Windows name (EML's `Hoarders Helper`,
@@ -271,7 +330,7 @@ pub fn mods(instance: &ServerInstance) -> Result<Vec<ServerMod>> {
     let mut out = Vec::new();
     for kind in server_kinds() {
         let r = root(server, kind)?;
-        if kind.is_engine() {
+        if is_server_engine(kind) {
             // engine mods: on in any of the engine's roots (EML: kiln/eml/mods + ShroudForge's folder), off in kiln/disabled/<kind>/
             let off = crate::engine_mods::server_disabled_root(kind, server);
             let mut on_dirs = Vec::new();
@@ -424,12 +483,27 @@ fn sync_impl_with(dirs: &DataDirs, instance: &ServerInstance, mods: &[LibraryRef
     let mut copies = engine_copies(&server)?;
     let engine_busy = server_running || super::run::pid(instance).is_some() || engine_running(&server)?;
     // Engine plugins read files directly and have no safe managed hot-reload protocol.
-    if mods.iter().any(|r| r.kind.is_engine()) || (exact && copies.values().any(|c| c.library.kind.is_engine())) {
+    if mods.iter().any(|r| is_server_engine(r.kind)) || (exact && copies.values().any(|c| is_server_engine(c.library.kind))) {
         refuse_running_engine(engine_busy)?;
     }
     for r in mods {
         if !folder_ok(&r.id) { return Err(Error::invalid(format!("mod id {:?} cannot be a folder name", r.id))); }
-        crate::library::path_of(dirs, r)?;
+        let src = crate::library::path_of(dirs, r)?;
+        if r.kind == ModKind::Emf {
+            if !crate::emf_content::server_id(&r.id) {
+                return Err(Error::invalid(format!("invalid EMF server id {:?}", r.id)));
+            }
+            // Direct and exact sync do not necessarily go through the add dialog. Check before removals.
+            crate::engine_mods::refuse_symlink_path(&dirs.root, &src.join("mod.json"))?;
+            if crate::engine_mods::manifest_side(&src).0 == Some(crate::manifest::Side::Client) {
+                return Err(Error::new(ErrorCode::Refused, format!("{} is made for the game client only.", r.id)));
+            }
+            let off = crate::engine_mods::server_disabled_root(r.kind, &server).join(&r.id);
+            let target = if off.exists() { off } else { root(&server, r.kind)?.join(&r.id) };
+            if let Some(other) = emf_collision(&server, &r.id, &target)? {
+                return Err(Error::new(ErrorCode::Conflict, format!("{} is already in {}", r.id, other.display())));
+            }
+        }
         if loader_folder(&server, &root(&server, r.kind)?.join(&r.id)) {
             return Err(Error::new(ErrorCode::Refused, "mods/enshwick is the loader's own folder"));
         }
@@ -439,7 +513,7 @@ fn sync_impl_with(dirs: &DataDirs, instance: &ServerInstance, mods: &[LibraryRef
     // 1. removals: synced folders no longer wanted (engine kinds: also their switched-off copies); an addition has none
     for kind in server_kinds().filter(|_| exact) {
         let mut places = roots(&server, kind)?;
-        if kind.is_engine() || kind == ModKind::Kiln {
+        if is_server_engine(kind) || kind == ModKind::Kiln {
             places.push(crate::engine_mods::server_disabled_root(kind, &server));
         }
         for place in &places { crate::engine_mods::refuse_symlink_path(&server, place)?; }
@@ -460,7 +534,7 @@ fn sync_impl_with(dirs: &DataDirs, instance: &ServerInstance, mods: &[LibraryRef
             if mods.iter().any(|x| x.kind == kind && x.id == m.library.id) {
                 continue;
             }
-            let player = if kind.is_engine() {
+            let player = if is_server_engine(kind) {
                 let Some(player) = engine_player_files(&server, &d, kind, &copies, Some(dirs))? else { continue };
                 player
             } else { Vec::new() };
@@ -515,7 +589,7 @@ fn sync_impl_with(dirs: &DataDirs, instance: &ServerInstance, mods: &[LibraryRef
             continue;
         }
         let mut dst_root = root(&server, r.kind)?;
-        if r.kind.is_engine() {
+        if is_server_engine(r.kind) {
             // a switched-off engine mod stays off: its new version goes to kiln/disabled/<kind>/
             let off = crate::engine_mods::server_disabled_root(r.kind, &server);
             let off_target = off.join(&r.id);
@@ -549,9 +623,9 @@ fn sync_impl_with(dirs: &DataDirs, instance: &ServerInstance, mods: &[LibraryRef
         let target = dst_root.join(&r.id);
         crate::engine_mods::refuse_symlink_path(&server, &target)?;
         let marker = read_marker(&target);
-        let player = if r.kind.is_engine() && target.exists() { engine_player_files(&server, &target, r.kind, &copies, Some(dirs))? } else { None };
+        let player = if is_server_engine(r.kind) && target.exists() { engine_player_files(&server, &target, r.kind, &copies, Some(dirs))? } else { None };
         if target.exists() && (marker.as_ref().is_none_or(|m| m.library.kind != r.kind || m.library.id != r.id)
-            || (r.kind.is_engine() && player.is_none())) {
+            || (is_server_engine(r.kind) && player.is_none())) {
             conflicts.push(format!("{}: {} exists and was not put there by the launcher", r.id, target.display()));
             continue;
         }
@@ -612,13 +686,13 @@ fn sync_impl_with(dirs: &DataDirs, instance: &ServerInstance, mods: &[LibraryRef
             // Write it before computing the signature so the copy stays owned by the launcher.
             crate::shroudforge::set_enabled(&tmp, true)?;
         }
-        let was_disabled = target.join(DISABLED).exists() || (!r.kind.is_engine() && !target.exists() && off_now(r));
+        let was_disabled = target.join(DISABLED).exists() || (!is_server_engine(r.kind) && !target.exists() && off_now(r));
         if was_disabled {
             std::fs::write(tmp.join(DISABLED), b"")?;
         }
         let m = SourceMarker { format: 1, library: r.clone(), synced: crate::util::now_rfc3339(), by: format!("kiln-launcher {}", crate::version()) };
         crate::util::write_json_atomic(&tmp.join(MARKER), &m)?;
-        let signature = if r.kind.is_engine() {
+        let signature = if is_server_engine(r.kind) {
             let mut files = payload_files(&tmp, r.kind)?;
             // Output copied from the Library stays the mod's output when it grows in this copy.
             files.retain(|rel, _| !output.contains(rel));
@@ -628,7 +702,7 @@ fn sync_impl_with(dirs: &DataDirs, instance: &ServerInstance, mods: &[LibraryRef
         let kept_at = crate::engine_mods::kept_dir(&server, r.kind, &r.id);
         let carry = match player {
             Some(entries) => Some(crate::engine_mods::Carry { from: &target, entries, from_kept: false }),
-            None if r.kind.is_engine() && !target.exists() => crate::engine_mods::kept_carry(&server, &kept_at, r.kind)?,
+            None if is_server_engine(r.kind) && !target.exists() => crate::engine_mods::kept_carry(&server, &kept_at, r.kind)?,
             None => None,
         };
         let done = match &carry {
@@ -644,11 +718,16 @@ fn sync_impl_with(dirs: &DataDirs, instance: &ServerInstance, mods: &[LibraryRef
             }
             return Err(error);
         }
-        if r.kind.is_engine() {
+        if is_server_engine(r.kind) {
             let files = signature.expect("engine payload checked before publication");
             let payload = crate::hash::sha256_hex(&serde_json::to_vec(&files)?);
             copies.insert(target.clone(), EngineCopy { library: r.clone(), payload, files: Some(files) });
-            if let Err(error) = save_engine_copies(&server, &copies) {
+            // A failed switch write must roll the new folder back just like a failed receipt.
+            let switch = if r.kind == ModKind::Emf && !crate::winpath::same_folder(&dst_root, &crate::engine_mods::server_disabled_root(ModKind::Emf, &server)) {
+                crate::emf_content::ensure_server_enabled(&server, &target, &r.id)
+            } else { Ok(None) };
+            if let Ok(Some(said)) = &switch { progress.report(None, said); }
+            if let Err(error) = switch.and_then(|_| save_engine_copies(&server, &copies)) {
                 if let Err(e) = std::fs::rename(&target, &tmp) {
                     return Err(crate::engine_mods::preserve_recovery(staging, crate::util::io_at(&target, "rolling back new mod")(e)));
                 }
@@ -690,7 +769,7 @@ pub(super) fn exact_removals(dirs: &DataDirs, server: &Path, mods: &[LibraryRef]
     let mut out = Vec::new();
     for kind in server_kinds() {
         let mut places = roots(server, kind)?;
-        if kind.is_engine() || kind == ModKind::Kiln {
+        if is_server_engine(kind) || kind == ModKind::Kiln {
             places.push(crate::engine_mods::server_disabled_root(kind, server));
         }
         for place in &places { crate::engine_mods::refuse_symlink_path(server, place)?; }
@@ -707,7 +786,7 @@ pub(super) fn exact_removals(dirs: &DataDirs, server: &Path, mods: &[LibraryRef]
             if kind == ModKind::Kiln && !d.starts_with(&places[0]) { continue; } // disabled root holds package files only
             let Some(m) = read_marker(&d) else { continue };
             if m.library.kind != kind || mods.iter().any(|x| x.kind == kind && x.id == m.library.id) { continue; }
-            if kind.is_engine() && engine_player_files(server, &d, kind, copies, Some(dirs))?.is_none() { continue; }
+            if is_server_engine(kind) && engine_player_files(server, &d, kind, copies, Some(dirs))?.is_none() { continue; }
             if !out.iter().any(|(p, _)| crate::winpath::same_folder(p, &d)) {
                 out.push((d, kind));
             }
@@ -733,7 +812,7 @@ fn remove_one(server: &Path, d: &Path, kind: ModKind, id: &str, player: &[String
     if kind == ModKind::Kiln {
         op(live, "mod_unload", "id", id, progress);
     }
-    if kind.is_engine() {
+    if is_server_engine(kind) {
         let parked = d.with_file_name(format!(".kiln-remove-{}", crate::hash::hex(&crate::util::random_bytes::<6>()?)));
         std::fs::rename(d, &parked).map_err(crate::util::io_at(d, "removing"))?;
         if copies.remove(d).is_some()
@@ -764,7 +843,7 @@ pub fn remove_folder(dirs: &DataDirs, instance: &ServerInstance, folder: &str, p
     let mut found: Vec<(PathBuf, ModKind)> = Vec::new();
     for kind in server_kinds() {
         let mut places = roots(&server, kind)?;
-        if kind.is_engine() || kind == ModKind::Kiln {
+        if is_server_engine(kind) || kind == ModKind::Kiln {
             places.push(crate::engine_mods::server_disabled_root(kind, &server));
         }
         for place in places {
@@ -774,7 +853,7 @@ pub fn remove_folder(dirs: &DataDirs, instance: &ServerInstance, folder: &str, p
             if (kind == ModKind::Kiln && place != root(&server, kind)?) || !d.is_dir() || loader_folder(&server, &d) {
                 continue;
             }
-            let ours = !kind.is_engine() || read_marker(&d).is_some_and(|m| m.library.kind == kind) || crate::engine_mods::folder_is(kind, &d);
+            let ours = !is_server_engine(kind) || read_marker(&d).is_some_and(|m| m.library.kind == kind) || crate::engine_mods::folder_is(kind, &d);
             if ours && !found.iter().any(|(p, _)| crate::winpath::same_folder(p, &d)) {
                 found.push((d, kind));
             }
@@ -793,12 +872,13 @@ pub fn remove_folder(dirs: &DataDirs, instance: &ServerInstance, folder: &str, p
     {
         return Err(Error::new(ErrorCode::Refused, format!("{rel} is part of Kiln: it is updated and removed with Kiln")));
     }
-    if kind.is_engine() {
+    if is_server_engine(kind) {
         refuse_running_engine(super::run::pid(instance).is_some() || engine_running(&server)?)?;
+        if kind == ModKind::Emf { guard_emf(kind, owned_engine(&server, &d, kind, &copies)?, folder)?; }
     }
     let (id, player) = match read_marker(&d) {
         _ if kind == ModKind::Kiln && package_file(&d) => (crate::mod_package::manifest(&d).map(|m| m.id).unwrap_or_else(|_| folder.into()), Vec::new()),
-        Some(m) if kind.is_engine() => (m.library.id.clone(), engine_player_files(&server, &d, kind, &copies, Some(dirs))?.unwrap_or_default()),
+        Some(m) if is_server_engine(kind) => (m.library.id.clone(), engine_player_files(&server, &d, kind, &copies, Some(dirs))?.unwrap_or_default()),
         Some(m) => (m.library.id.clone(), Vec::new()),
         None if kind == ModKind::Kiln => (crate::manifest::read_kiln(&d).map(|m| m.id).unwrap_or_else(|_| folder.to_string()), Vec::new()),
         None => (folder.to_string(), Vec::new()),
@@ -819,7 +899,7 @@ pub fn remove_folder(dirs: &DataDirs, instance: &ServerInstance, folder: &str, p
 /// folder; switching on places it into the current [`root`].
 fn engine_switch_candidates(server: &Path, folder: &str, enabled: bool) -> Result<Vec<(PathBuf, PathBuf, ModKind)>> {
     let mut candidates: Vec<(PathBuf, PathBuf, ModKind)> = Vec::new();
-    for kind in server_kinds().filter(|k| k.is_engine()) {
+    for kind in server_kinds().filter(|k| is_server_engine(*k)) {
         let off_root = crate::engine_mods::server_disabled_root(kind, server);
         let pairs: Vec<(PathBuf, PathBuf)> = if enabled {
             let Ok(on_root) = root(server, kind) else { continue };
@@ -1049,6 +1129,13 @@ fn set_engine_enabled(server: &Path, folder: &str, enabled: bool, running: bool,
     let Some((from, to, kind)) = candidates.pop() else { return Err(Error::not_found(format!("no mod folder {folder} to switch"))); };
     if to.exists() { return Err(Error::new(ErrorCode::Conflict, format!("{} exists already", to.display()))); }
     let owned = owned_engine(server, &from, kind, &copies)?;
+    guard_emf(kind, owned, folder)?;
+    if enabled && kind == ModKind::Emf && let Some(other) = emf_collision(server, folder, &from)? {
+        return Err(Error::new(ErrorCode::Conflict, format!("{folder} is already in {}", other.display())));
+    }
+    if enabled && kind == ModKind::Emf {
+        let _ = crate::emf_content::ensure_server_enabled(server, &from, folder)?;
+    }
     if let Some(p) = to.parent() { std::fs::create_dir_all(p).map_err(crate::util::io_at(p, "creating"))?; }
     std::fs::rename(&from, &to).map_err(crate::util::io_at(&from, "moving"))?;
     if owned {

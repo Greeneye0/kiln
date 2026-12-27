@@ -3965,11 +3965,12 @@ const handlers: Record<string, Handler> = {
       rentedTrustFor(r.spec, id);
       if (q.kind === "add") {
         const entries = q.entries ?? [];
-        const changes = entries.map((e) => ({ op: r.mods.some((m) => m.folder === e.id) ? "replace" : "add", path: `kiln/mods/${e.id}`, files: 3, bytes: 24_576 }));
+        const rentedPath = (e: LibraryRef) => e.kind === "emf" ? `emf/mods/${e.id}` : `kiln/mods/${e.id}`;
+        const changes = entries.map((e) => ({ op: r.mods.some((m) => m.folder === e.id && (m.kind ?? "kiln") === e.kind) ? "replace" : "add", path: rentedPath(e), files: 3, bytes: 24_576 }));
         return rentedPlanOf(id, r, "add", `Add ${entries.map((e) => `${e.id} ${e.version}`).join(", ")}`, changes, () => {
           for (const e of entries) {
-            const row = { id: e.id, version: e.version, folder: e.id, enabled: true, source: e, clients: null, state: null, kind: "kiln" };
-            const i = r.mods.findIndex((m) => m.folder === e.id);
+            const row = { id: e.id, version: e.version, folder: e.id, enabled: true, source: e, clients: null, state: null, kind: e.kind };
+            const i = r.mods.findIndex((m) => m.folder === e.id && (m.kind ?? "kiln") === e.kind);
             if (i >= 0) r.mods[i] = row; else r.mods.push(row);
           }
         });
@@ -3983,16 +3984,17 @@ const handlers: Record<string, Handler> = {
         const handAdd = c.replaceByHand ? [] : c.add.filter((e) => r.mods.some((m) => m.folder === e.id && !m.source)).map((e) => e.id);
         const chars = c.changesCharacters ? [] : c.add.filter((e) => MOCK_EFFECTS[e.id]?.changesCharacters).map((e) => ({ id: e.id, name: e.id, what: MOCK_EFFECTS[e.id].changesCharacters! }));
         if (skill.length || handGone.length || handAdd.length || chars.length) reject("consent_required", "Confirm first.", { byHand: [...handGone, ...handAdd], skillCosts: skill, changesCharacters: chars });
+        const pathOf = (k: unknown, f: string) => k === "emf" ? `emf/mods/${f}` : `kiln/mods/${f}`;
         const changes = [
-          ...gone.map((m) => ({ op: "remove", path: `kiln/mods/${S(m.folder)}`, files: 3 })),
-          ...c.add.map((e) => ({ op: r.mods.some((m) => m.folder === e.id) ? "replace" : "add", path: `kiln/mods/${e.id}`, files: 3, bytes: 24_576 })),
+          ...gone.map((m) => ({ op: "remove", path: pathOf(m.kind, S(m.folder)), files: 3 })),
+          ...c.add.map((e) => ({ op: r.mods.some((m) => m.folder === e.id && (m.kind ?? "kiln") === e.kind) ? "replace" : "add", path: pathOf(e.kind, e.id), files: 3, bytes: 24_576 })),
         ];
         const title = [gone.length ? `Remove ${gone.map((m) => S(m.folder)).join(", ")}` : "", c.add.length ? `Add ${c.add.map((e) => `${e.id} ${e.version}`).join(", ")}` : ""].filter(Boolean).join("; ");
         return rentedPlanOf(id, r, c.add.length ? "change" : "remove", title, changes, () => {
           r.mods = r.mods.filter((x) => !gone.includes(x));
           for (const e of c.add) {
-            const row = { id: e.id, version: e.version, folder: e.id, enabled: true, source: e, clients: null, state: null, kind: "kiln" };
-            const i = r.mods.findIndex((m) => m.folder === e.id);
+            const row = { id: e.id, version: e.version, folder: e.id, enabled: true, source: e, clients: null, state: null, kind: e.kind };
+            const i = r.mods.findIndex((m) => m.folder === e.id && (m.kind ?? "kiln") === e.kind);
             if (i >= 0) r.mods[i] = row; else r.mods.push(row);
           }
         });
@@ -4040,26 +4042,28 @@ const handlers: Record<string, Handler> = {
     // (0.2.0-dev.32.3) a .kilnpack: its server-side mods join the plan, the rest is listed per pack with the reason
     const packFiles = paths.filter((p) => /\.kilnpack$/i.test(p));
     const item = (kind: ModKind, id: string, name: string, pack?: string): ServerAddItem => {
-      const emf = kind === "emf";
-      return { entry: { kind, id, version: "1.0.0", hash: `kdh1:${hex(id)}` }, name, action: emf ? "refused" : r.mods.some((m) => m.folder === id) ? "update" : "new",
-        to: emf ? null : `kiln/mods/${id}`, reason: emf ? "emf mods go outside kiln/ and mods/, where the launcher does not write on a rented server: put them there by hand" : null,
+      const outside = kind === "set";
+      const root = kind === "emf" ? "emf/mods" : "kiln/mods";
+      return { entry: { kind, id, version: "1.0.0", hash: `kdh1:${hex(id)}` }, name, action: outside ? "refused" : r.mods.some((m) => m.folder === id) ? "update" : "new",
+        to: outside ? null : `${root}/${id}`, reason: outside ? "set mods go outside kiln/, mods/ and emf/mods/, where the launcher does not write on a rented server: put them there by hand" : null,
         side: "server", clients: null, ...(pack ? { pack } : {}) };
     };
     return startTask("rented_drop_plan", `Reading the drop for ${S(a.serverId)}`, ["Importing", "Planning"], (): ServerAddPlan => {
       const items = paths.filter((p) => !packFiles.includes(p)).map((p) => {
         const file = p.split(/[\\/]/).pop() ?? p;
         const id = file.replace(/\.(zip|7z|rar|dll|kilnpack)$/i, "").toLowerCase().replace(/[^a-z0-9.-]+/g, "-");
-        return item(/emf/i.test(file) ? "emf" : "kiln", id, id);
+        const kind: ModKind = /set/i.test(file) ? "set" : /emf/i.test(file) ? "emf" : "kiln";
+        return item(kind, id, id);
       });
       const packs: NonNullable<ServerAddPlan["packs"]> = [];
       const packSkipped: NonNullable<ServerAddPlan["packSkipped"]> = [];
       for (const file of packFiles) {
         const pack = "Ember Isle";
-        items.push(item("kiln", "ember-keeper", "Ember Keeper", pack), item("kiln", "ember-warden", "Ember Warden", pack));
+        items.push(item("kiln", "ember-keeper", "Ember Keeper", pack), item("kiln", "ember-warden", "Ember Warden", pack), item("emf", "tamer", "Tamer", pack));
         packSkipped.push(
           { entry: { kind: "kiln", id: "isle-hud", version: "1.0.0", hash: kdh("isle-hud") }, name: "Isle HUD", pack, why: "client" },
-          { entry: { kind: "emf", id: "beastmaster", version: "1.0.0", hash: kdh("beastmaster") }, name: "Beastmaster", pack, why: "refused",
-            reason: "emf mods go outside kiln/ and mods/, where the launcher does not write on a rented server: put them there by hand" },
+          { entry: { kind: "set", id: "tweaks", version: "1.0.0", hash: kdh("tweaks") }, name: "Tweaks", pack, why: "refused",
+            reason: "set mods go outside kiln/, mods/ and emf/mods/, where the launcher does not write on a rented server: put them there by hand" },
         );
         packs.push({ name: pack, version: "1.2.0", file: file.split(/[\\/]/).pop() ?? file, format: 2, forPlayers: false, notApplied: ["settings", "layer"] });
       }
@@ -4302,7 +4306,7 @@ const handlers: Record<string, Handler> = {
           }
           packSkipped.push(
             { entry: at("kiln", "isle-hud"), name: "Isle HUD", pack, why: "client" },
-            { entry: at("emf", "beastmaster"), name: "Beastmaster", pack, why: "refused", reason: "EMF mods are not placed on servers from here." },
+            { entry: at("xhl", "xhl-lantern"), name: "XHL Lantern", pack, why: "refused", reason: "XHL companions require original-folder receipt placement." },
             { entry: at("kiln", "night-sky"), name: "Night Sky", pack, why: "off" },
           );
           if (forPlayers) packSkipped.push({ entry: at("kiln", "ember-warden"), name: "Ember Warden", pack, why: "absent" });
@@ -4746,7 +4750,7 @@ function detect(path: string): Detected {
 
 /** Where a server folder keeps each kind (kiln_manage::server::control::root, engine_mods::server_root). */
 const SERVER_ROOTS: Partial<Record<string, string>> = {
-  kiln: "kiln/mods", native: "kiln/native", eml: "kiln/eml/mods", shroudforge: "mods", set: "shrouded_engine_tweaks/mods",
+  kiln: "kiln/mods", native: "kiln/native", emf: "emf/mods", eml: "kiln/eml/mods", shroudforge: "mods", set: "shrouded_engine_tweaks/mods",
   enshwick: "mods", flame: "mods", shroudtopia: "mods", greeneye: "greeneye", shroudlink: "shroudlink_mods", ember: "ember/mods",
 };
 /** One mod of a server drop (kiln_manage::server::add::plan_one) against the mock server's mods. */
@@ -4756,7 +4760,8 @@ function serverAddItem(ref: LibraryRef, running: boolean): ServerAddItem {
   const item: ServerAddItem = { entry: ref, name: e?.name ?? ref.id, action: "refused", to: null, side: v?.side ?? null, clients: v?.clients ?? null };
   const root = SERVER_ROOTS[ref.kind];
   if (!root) {
-    const reason = ref.kind === "plugin" ? "Kiln plugin DLLs are not placed on servers from here." : ref.kind === "emf" ? "EMF mods are not placed on servers from here."
+    const reason = ref.kind === "plugin" ? "Kiln plugin DLLs are not placed on servers from here."
+      : ref.kind === "xhl" ? "XHL companions require original-folder receipt placement."
       : ref.kind === "dllmod" ? "A package for Enshrouded ModLoader, which runs in the game client only: a dedicated server does not load it." : `${ref.kind} mods are not placed on servers.`;
     return { ...item, reason, clientOnly: ref.kind === "dllmod", profileEntry: ref.kind === "dllmod" ? ref : null };
   }
@@ -4764,11 +4769,12 @@ function serverAddItem(ref: LibraryRef, running: boolean): ServerAddItem {
   const to = `${root}/${ref.id}`;
   const cur = (serverModsMockHooks.list() as { id: string; folder: string; kind?: string | null; enabled: boolean; version: string | null; source: LibraryRef | null; effects?: ServerAddItem["effects"] }[])
     .find((m) => m.folder === ref.id && (m.kind ?? "kiln") === ref.kind);
-  // (dev.32.25) a copy put there by hand is replaced on the player's yes (it goes into the launcher's backups)
+  const engine = !["kiln", "native", "plugin"].includes(ref.kind);
+  // (dev.32.25) a copy put there by hand is replaced on the player's yes for Kiln/native; engine/EMF hand copies stay untouched
   const byHand = !!cur && !cur.source;
+  if (byHand && engine) return { ...item, to, reason: `A folder put there by hand has this name (${to}): remove or rename it first.` };
   const action: ServerAddItem["action"] = !cur ? "new" : !byHand && cur.source!.hash === ref.hash ? "same" : "update";
   const staysOff = !!cur && !cur.enabled;
-  const engine = !["kiln", "native", "plugin", "emf"].includes(ref.kind);
   const live: ServerAddItem["live"] = !running || action === "same" ? null : engine ? "stop" : staysOff ? null : ref.kind === "kiln" ? "hot" : action === "new" ? "restart" : "stop";
   // (0.2.0-dev.33.2) as kiln_manage::server::add::with_replaced: an update whose new version says nothing of join-time
   // changes takes the words of the copy it replaces that does

@@ -610,13 +610,14 @@ pub fn remove(dirs: &DataDirs, instance: &ServerInstance, targets: &[ModTarget],
     let mut found: Vec<Located> = Vec::new();
     for t in targets {
         let l = locate(&server, t, &copies)?;
+        control::guard_emf(l.kind, l.owned, &l.folder)?;
         if found.iter().any(|f| f.path == l.path) { continue; }
         control::refuse_admin_mod(l.kind, &l.id, &l.path, false)?;
         if part_of_kiln(&server, &l.rel)? {
             return Err(Error::new(ErrorCode::Refused, format!("{} is part of Kiln: it is updated and removed with Kiln.", l.rel)));
         }
         let label = l.name.clone().unwrap_or_else(|| l.id.clone());
-        if l.kind.is_engine() {
+        if control::is_server_engine(l.kind) {
             control::refuse_running_engine(running || control::engine_running(&server)?)?;
         }
         if l.kind == ModKind::Native && running {
@@ -698,7 +699,7 @@ pub fn remove(dirs: &DataDirs, instance: &ServerInstance, targets: &[ModTarget],
                 end_unit(&server, &l.folder, &label, &files, live.as_ref(), &mut record.unit_state, &mut out.notes)?;
             }
             // a launcher engine copy: the files the mod wrote into it are kept for its next add, as sync's removal keeps them
-            if l.kind.is_engine() && l.owned
+            if control::is_server_engine(l.kind) && l.owned
                 && let Some(player) = control::engine_player_files(&server, &l.path, l.kind, &copies, Some(dirs))?
                 && let Some(said) = crate::engine_mods::keep_player_files(&server, &l.path, l.kind, &l.id, &player)?
             {
@@ -787,8 +788,8 @@ pub fn undo(dirs: &DataDirs, instance: &ServerInstance, name: &str, progress: &m
     let _lock = control::server_library_lock(&server)?;
     let mut copies = control::engine_copies(&server)?;
     let running = super::run::pid(instance).is_some();
-    if running && record.entries.iter().any(|e| e.m.kind.is_engine()) {
-        control::refuse_running_engine(true)?;
+    if record.entries.iter().any(|e| control::is_server_engine(e.m.kind)) {
+        control::refuse_running_engine(running || control::engine_running(&server)?)?;
     }
     let live = if running { control::admin(instance) } else { None };
     let files = dir.join("files");
@@ -830,6 +831,7 @@ pub fn undo(dirs: &DataDirs, instance: &ServerInstance, name: &str, progress: &m
                 continue;
             }
             let taken = std::fs::symlink_metadata(&dst).is_ok()
+                || (k.m.kind == ModKind::Emf && control::emf_collision(&server, &k.m.id, &dst)?.is_some())
                 || (k.m.kind == ModKind::Kiln && crate::mod_package::is_package(&dst) && {
                     // a package's other place (switched on or off since)
                     let other = if dst.starts_with(server.join("kiln/mods")) { crate::engine_mods::server_disabled_root(ModKind::Kiln, &server).join(&k.m.folder) }
@@ -911,7 +913,7 @@ pub(super) fn set_aside(dirs: &DataDirs, instance: &ServerInstance, items: &[Ser
                 else { control::read_marker(&t).is_some_and(|m| m.library.kind == i.entry.kind && m.library.id == i.entry.id) };
             // a copy put there by hand; or a package at the target while other copies of the id go too (the new
             // package is placed on or off as the copies say: super::add::plan_one)
-            let hand = i.by_hand && !owned && !i.entry.kind.is_engine();
+            let hand = i.by_hand && !owned && !control::is_server_engine(i.entry.kind);
             let package = crate::mod_package::is_package(&t) && !i.also_replaces.is_empty();
             if std::fs::symlink_metadata(&t).is_ok() && (hand || package) {
                 goes.push((t, i));
@@ -1089,6 +1091,7 @@ pub fn match_plan(dirs: &DataDirs, instance: &ServerInstance, profile_id: &str) 
     let replaced: Vec<&String> = plan.add.iter().flat_map(|i| &i.also_replaces).collect();
     for m in control::mods(instance)? {
         let kind = m.kind.unwrap_or(ModKind::Kiln);
+        if kind == ModKind::Emf && m.source.is_none() { continue; }
         if wanted.iter().any(|(k, id)| *k == kind && *id == m.id) { continue; }
         let at = mod_path(&server, kind, &m);
         let path = rel(&server, &at);
@@ -1111,7 +1114,7 @@ fn mod_path(server: &Path, kind: ModKind, m: &ServerMod) -> PathBuf {
     let on = control::root(server, kind).unwrap_or_else(|_| server.join("kiln/mods"));
     let off = crate::engine_mods::server_disabled_root(kind, server);
     let packaged = kind == ModKind::Kiln && crate::mod_package::is_package(Path::new(&m.folder));
-    if (kind.is_engine() || packaged) && !m.enabled { off.join(&m.folder) } else { on.join(&m.folder) }
+    if (control::is_server_engine(kind) || packaged) && !m.enabled { off.join(&m.folder) } else { on.join(&m.folder) }
 }
 
 /// A server's backups of removed mods, newest first (what Undo puts back; the Backups section may list them).

@@ -189,7 +189,13 @@ def _json_doc(data: bytes | None) -> dict[str, Any] | None:
     if data is None:
         return None
     try:
-        doc = json.loads(data.decode("utf-8-sig"))
+        text = data.decode("utf-8-sig")
+        try:
+            doc = json.loads(text)
+        except json.JSONDecodeError:
+            # kiln-emf accepts comments in mod.json. Preserve quoted strings, including URLs.
+            tokens = r'"(?:[^"\\]|\\.)*"|//[^\r\n]*|/\*.*?\*/'
+            doc = json.loads(re.sub(tokens, lambda m: " " if m[0].startswith("/") else m[0], text, flags=re.S))
     except Exception:
         return None
     return doc if isinstance(doc, dict) else None
@@ -282,6 +288,7 @@ def _client_only(root: str, top: set[str], read: Any, inner: str) -> bool:
         "kiln/mods/": ("kiln.mod.json",),
         "kiln/native/": ("kiln.native.json", "native.json"),
         "greeneye/": ("mod.json",),
+        "emf/mods/": ("mod.json",),
     }.get(root, ())
     for name in names:
         if name not in top:
@@ -314,7 +321,8 @@ def game_layout(rels: list[str], read: Any) -> tuple[str, list[tuple[str, str, s
         sub = [r[len(base):] for r in rels if r.startswith(base)]
         if any(r in MOD_MANIFESTS for r in sub):
             continue  # a mod of its own at this level
-        if not any(r.startswith("greeneye/") and r.count("/") == 2 and r.endswith("/mod.json") for r in sub):
+        if not any(r.endswith("/mod.json") and ((r.startswith("greeneye/") and r.count("/") == 2)
+                   or (r.startswith("emf/mods/") and r.count("/") == 3)) for r in sub):
             continue
         present = set(sub)
         units: list[tuple[str, str, str]] = []
@@ -621,7 +629,7 @@ NESTED_KIND_ROOTS = frozenset(
 )
 # Bump when the sync places a source somewhere else than before: `mods_in_sync` is then false until the next sync,
 # which moves what an older image placed.
-SYNC_RULES = 2
+SYNC_RULES = 3
 
 
 def mod_sources(base: Path, strict: bool = True) -> list[tuple[str, Path, str | None]]:
@@ -735,6 +743,247 @@ def _write_package_file(dst_path: Path, data: bytes) -> None:
     write_bytes_atomic(dst_path, data, mode=0o644)
 
 
+EMF_ID_RE = re.compile(r"^[a-z0-9_.-]{1,48}$")
+MAX_EMF_INI_BYTES = 1024 * 1024
+
+
+def _ensure_emf_server_enabled_bytes(raw: bytes | None, mod_id: str) -> bytes | None:
+    """Ensure `[<mod_id>] enabled=1` in `<server>/kiln/config/emf/<mod_id>.ini` when an EMF mod's mod.json defaults to
+    `"enabled": false`. Any existing `enabled` key in the first matching section (case-insensitive, as kiln-emf reads
+    it) stays untouched; every other byte (BOM, UTF-16LE, ANSI bytes, comments, line endings, other sections) stays
+    byte for byte. UTF-16BE is left untouched."""
+    if raw is None:
+        return f"[{mod_id}]\nenabled=1\n".encode("utf-8")
+    if raw.startswith(b"\xfe\xff"):
+        return None
+    if raw.startswith(b"\xff\xfe"):
+        bom = raw[:2]
+        body = raw[2:]
+        even = len(body) - (len(body) % 2)
+        tail = body[even:]
+        units = [int.from_bytes(body[i:i + 2], "little") for i in range(0, even, 2)]
+        wide = True
+    elif raw.startswith(b"\xef\xbb\xbf"):
+        bom = raw[:3]
+        tail = b""
+        units = list(raw[3:])
+        wide = False
+    else:
+        bom = b""
+        tail = b""
+        units = list(raw)
+        wide = False
+
+    def trim(start: int, stop: int) -> tuple[int, int]:
+        while start < stop and units[start] in (0x20, 0x09, 0x0D):
+            start += 1
+        while stop > start and units[stop - 1] in (0x20, 0x09, 0x0D):
+            stop -= 1
+        return start, stop
+
+    def ascii_eq(start: int, stop: int, s: str) -> bool:
+        if stop - start != len(s):
+            return False
+        for u, ch in zip(units[start:stop], s.encode("ascii")):
+            if u >= 128 or bytes([u]).lower() != bytes([ch]).lower():
+                return False
+        return True
+
+    at = 0
+    inside = False
+    section_end: int | None = None
+    n = len(units)
+    while at < n:
+        try:
+            stop = units.index(0x0A, at)
+            end = stop + 1
+        except ValueError:
+            stop = n
+            end = n
+        ls, le = trim(at, stop)
+        at = end
+        if ls >= le or units[ls] in (ord(";"), ord("#")):
+            continue
+        if units[ls] == ord("["):
+            if inside:
+                break
+            try:
+                close = units.index(ord("]"), ls, le)
+            except ValueError:
+                close = le
+            ns, ne = trim(ls + 1, close)
+            if ascii_eq(ns, ne, mod_id):
+                inside = True
+                section_end = end
+        elif inside:
+            try:
+                eq = units.index(ord("="), ls, le)
+            except ValueError:
+                continue
+            ks, ke = trim(ls, eq)
+            if ascii_eq(ks, ke, "enabled"):
+                return None
+
+    try:
+        first_nl = units.index(0x0A)
+        eol = [0x0D, 0x0A] if first_nl > 0 and units[first_nl - 1] == 0x0D else [0x0A]
+    except ValueError:
+        eol = [0x0A]
+
+    def units_of(s: str) -> list[int]:
+        if wide:
+            b = s.encode("utf-16-le")
+            return [int.from_bytes(b[i:i + 2], "little") for i in range(0, len(b), 2)]
+        return list(s.encode("ascii"))
+
+    kv = units_of("enabled=1") + eol
+    if section_end is not None:
+        ins = kv if section_end > 0 and units[section_end - 1] == 0x0A else eol + kv
+        units[section_end:section_end] = ins
+    else:
+        if units and units[-1] != 0x0A:
+            units.extend(eol)
+        units.extend(units_of(f"[{mod_id}]") + eol + kv)
+
+    if wide:
+        out = bom + b"".join(u.to_bytes(2, "little") for u in units) + tail
+    else:
+        out = bom + bytes(units) + tail
+    return out
+
+
+def _check_emf_path(server: Path, path: Path) -> None:
+    """Refuse links and aliases that would give Wine a second spelling of the same path."""
+    parent = server
+    for part in path.relative_to(server).parts:
+        child = parent / part
+        if child.is_symlink():
+            raise ValueError(f"{child}: a linked EMF path")
+        if not child.exists():
+            if any(p.name.rstrip(". ").casefold() == part.casefold() for p in parent.iterdir()):
+                raise ValueError(f"{child}: another spelling exists on the server")
+            return
+        parent = child
+
+
+def _ensure_emf_server_enabled(server_dir: Path, mod_dir: Path) -> None:
+    """Write `enabled=1` in `<server>/kiln/config/emf/<id>.ini` for a placed default-off EMF mod."""
+    manifest = mod_dir / "mod.json"
+    if not manifest.is_file() or manifest.is_symlink():
+        return
+    doc = _json_doc(_read_capped(manifest, MAX_MANIFEST_READ))
+    if doc is None or doc.get("enabled") is not False:
+        return
+    raw_id = doc.get("id")
+    if not isinstance(raw_id, str):
+        return
+    mod_id = raw_id.lower()
+    if not EMF_ID_RE.fullmatch(mod_id) or mod_id.startswith(".") or mod_id.endswith(".") or mod_id == "emf_core":
+        return
+    safe_rel_path(f"{mod_id}.ini")
+    cfg_dir = server_dir / "kiln" / "config" / "emf"
+    ini_path = cfg_dir / f"{mod_id}.ini"
+    after = None
+    mode = 0o644
+    # Leave a standalone switch for kiln-emf's one-time import. If only the old settings
+    # exist, use them as the initial contents instead of masking them with a blank file.
+    for file in (ini_path, server_dir / "emf/config" / ini_path.name):
+        _check_emf_path(server_dir, file)
+        try:
+            meta = file.stat()
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISREG(meta.st_mode) or meta.st_size > MAX_EMF_INI_BYTES:
+            return
+        edit = _ensure_emf_server_enabled_bytes(file.read_bytes(), mod_id)
+        if edit is None:
+            return
+        if after is None:
+            after = edit
+            mode = meta.st_mode & 0o777
+    if after is None:
+        after = _ensure_emf_server_enabled_bytes(None, mod_id)
+        assert after is not None
+    cfg_dir.mkdir(parents=True, exist_ok=True)
+    write_bytes_atomic(ini_path, after, mode=mode)
+
+
+def _emf_digest(path: Path) -> str:
+    """Hash the actual copy, including extra files, before replacing or removing an EMF unit."""
+    if path.is_symlink():
+        raise ValueError(f"{path}: a link")
+    if path.is_file():
+        return "file:" + sha256_file(path)
+    if not path.is_dir():
+        raise ValueError(f"{path}: not a regular mod folder")
+    digest = hashlib.sha256()
+    for child in sorted(path.iterdir()):
+        digest.update(os.fsencode(child.name) + b"\0" + _emf_digest(child).encode("ascii"))
+    return "dir:" + digest.hexdigest()
+
+
+def _emf_target(server: Path, unit: str, receipts: dict[str, str]) -> Path:
+    target = server / _assert_allowed_mod_dest(unit)
+    _check_emf_path(server, target)
+    if len(Path(unit).parts) != 3:
+        raise ValueError(f"{unit}: not a plain EMF destination")
+    if target.exists() and (unit not in receipts or _emf_digest(target) != receipts[unit]):
+        raise ValueError(f"{unit}: placed by hand or changed on the server")
+    return target
+
+
+def _emf_identity(path: Path) -> str:
+    if path.is_symlink():
+        raise ValueError(f"{path}: a link")
+    if path.is_file():
+        return path.stem.casefold() if path.suffix.lower() == ".dll" else ""
+    manifest = path / "mod.json"
+    _check_emf_path(path, manifest)
+    doc = _json_doc(_read_capped(manifest, MAX_MANIFEST_READ)) or {}
+    return str(doc.get("id") or path.name).casefold()
+
+
+def _place_emf(server: Path, src: Path, unit: str, inner: str, tree: bool, receipts: dict[str, str]) -> str:
+    target = _emf_target(server, unit, receipts)
+    with tempfile.TemporaryDirectory(dir=server, prefix=".kiln-emf-") as staging:
+        new = Path(staging) / target.name
+        if not tree:
+            write_bytes_atomic(new, src.read_bytes())
+        elif src.is_file():
+            extract_zip_safely(src, new, strip_prefix=inner)
+        else:
+            copy_tree_no_links(src / inner, new)
+        mid = _emf_identity(new)
+        if mid == "emf_core":
+            raise ValueError(f"{unit}: reserved EMF settings name")
+        for root in (target.parent, server / "kiln/disabled/emf"):
+            _check_emf_path(server, root)
+            if root.is_dir():
+                for other in root.iterdir():
+                    if other != target and (other.name.casefold() == target.name.casefold() or (mid and _emf_identity(other) == mid)):
+                        raise ValueError(f"{unit}: the same EMF mod is already in {other.name}")
+        digest = _emf_digest(new)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        old = server / f".kiln-emf-old-{secrets.token_hex(8)}"
+        if target.exists():
+            _emf_target(server, unit, receipts).rename(old)
+        try:
+            new.rename(target)
+            if tree:
+                _ensure_emf_server_enabled(server, target)
+        except Exception:
+            if not new.exists():
+                target.rename(new)
+            if old.exists():
+                old.rename(target)
+            raise
+        if old.is_dir():
+            shutil.rmtree(old, ignore_errors=True)
+        elif old.is_file():
+            old.unlink()
+        return digest
+
+
 def _place_layout(
     server_dir: Path,
     src_path: Path,
@@ -789,6 +1038,11 @@ def _source_plan(src_path: Path, explicit_root: str | None) -> tuple[str, Any]:
                 if data is not None and is_greeneye_loader(data):
                     return ("skip", GREENEYE_LOADER_WHY)
                 return ("file", (_assert_allowed_mod_dest(f"kiln/plugins/{dest_name}"), strip_prefix))
+            if mode == "emf/mods":
+                mod_rel = f"{strip_prefix}/mod.json" if strip_prefix else "mod.json"
+                doc = _json_doc(_zip_reader(src_path)(mod_rel, MAX_MANIFEST_READ))
+                if doc is not None and str(doc.get("side") or "").strip().lower() == "client":
+                    return ("skip", CLIENT_ONLY_WHY)
             return ("zip", (_assert_allowed_mod_dest(f"{mode}/{dest_name}"), strip_prefix))
         return ("skip", "unsupported file extension")
     if src_path.is_dir():
@@ -801,6 +1055,10 @@ def _source_plan(src_path: Path, explicit_root: str | None) -> tuple[str, Any]:
         root = _classify_folder(src_path, explicit_root)
         if root is None:
             return ("skip", "no recognized mod manifest")
+        if root == "emf/mods" and (src_path / "mod.json").is_file():
+            doc = _json_doc(_folder_reader(src_path)("mod.json", MAX_MANIFEST_READ))
+            if doc is not None and str(doc.get("side") or "").strip().lower() == "client":
+                return ("skip", CLIENT_ONLY_WHY)
         return ("dir", _assert_allowed_mod_dest(f"{root}/{name}"))
     return ("skip", "not a file or folder")
 
@@ -821,6 +1079,7 @@ def sync_mods_directory(
     mods_dir: Path,
     state_dir: Path,
     protected_dests: set[str] | None = None,
+    running: bool = False,
 ) -> dict[str, Any]:
     """Sync /data/mods/ entries safely into /data/server/, tracking removals via manifest.
 
@@ -834,6 +1093,8 @@ def sync_mods_directory(
         prev_entries = {}
     protected = protected_dests or set()
     sources_sig = mods_signature(mods_dir, protected)
+    receipts = {u: h for row in prev_entries.values() if isinstance(row, dict) and isinstance(row.get("emfCopies"), dict)
+                for u, h in row["emfCopies"].items() if u in _entry_dests(row)}
 
     def remove_unit(rel_dst: str, why: str) -> bool:
         try:
@@ -841,6 +1102,12 @@ def sync_mods_directory(
         except ValueError:
             return False
         target = server_dir / rel_dst
+        if rel_dst.startswith("emf/mods/"):
+            try:
+                _emf_target(server_dir, rel_dst, receipts)
+            except (ValueError, OSError) as exc:
+                log_warn(f"Keeping {rel_dst}: {exc}")
+                return False
         if target.is_dir() and not target.is_symlink():
             shutil.rmtree(target)
         elif target.is_file() or target.is_symlink():
@@ -850,23 +1117,24 @@ def sync_mods_directory(
         log_info(f"Removed {rel_dst} ({why})")
         return True
 
-    if not mods_dir.exists():
-        removed: list[str] = []
-        for entry in prev_entries.values():
-            for rel_dst in _entry_dests(entry):
-                if rel_dst not in protected and remove_unit(rel_dst, f"{mods_dir} is gone"):
-                    removed.append(rel_dst)
-        write_json_atomic(manifest_path, {"format": 1, "entries": {}, "sourcesSig": sources_sig})
-        return {"synced": [], "removed": removed, "skipped": [], "leftOut": []}
-
-    refuse_symlinks_tree(mods_dir)
+    if mods_dir.exists():
+        refuse_symlinks_tree(mods_dir)
 
     new_entries: dict[str, dict[str, Any]] = {}
     synced: list[str] = []
     skipped: list[str] = []
     left_out_all: list[str] = []
+    keep_emf: set[str] = set()
+    deferred: set[str] = set()
 
-    for rel_src, src_path, explicit_root in mod_sources(mods_dir):
+    def defer(src: str) -> None:
+        if src in prev_entries:
+            new_entries[src] = prev_entries[src]
+        if src not in deferred:
+            deferred.add(src)
+            skipped.append(f"{src}: EMF changes wait for the server to stop")
+
+    for rel_src, src_path, explicit_root in (mod_sources(mods_dir) if mods_dir.exists() else []):
         try:
             plan = _source_plan(src_path, explicit_root)
             kind, what = plan
@@ -877,20 +1145,47 @@ def sync_mods_directory(
                 continue
             fp = _folder_fingerprint(src_path) if src_path.is_dir() else sha256_file(src_path)
             prev = prev_entries.get(rel_src)
+            if running and any(u.startswith("emf/mods/") for u in _plan_units(plan) + _entry_dests(prev)):
+                # Keep the whole source together, including the old receipt for a later update/removal.
+                if (isinstance(prev, dict) and prev.get("fingerprint") == fp and _plan_units(plan) == _entry_dests(prev)
+                        and all((server_dir / u).exists() for u in _entry_dests(prev))):
+                    new_entries[rel_src] = prev
+                else:
+                    defer(rel_src)
+                continue
             if kind == "layout":
                 units, left_out = what
                 dests = [(u, how == "tree") for u, _p, how in units]
                 if _placed(server_dir, prev, fp, dests):
                     new_entries[rel_src] = prev
                     continue
-                _place_layout(server_dir, src_path, units)
-                placed = [u for u, _t in dests]
+                placed = []
+                copies = {}
+                for u, inner, how in units:
+                    if u.startswith("emf/mods/"):
+                        if u in _entry_dests(prev) and prev.get("fingerprint") == fp and (server_dir / u).exists():
+                            if u in receipts:
+                                copies[u] = receipts[u]
+                            placed.append(u)
+                            continue
+                        try:
+                            copies[u] = _place_emf(server_dir, src_path, u, inner, how == "tree", receipts)
+                        except (ValueError, OSError) as exc:
+                            keep_emf.add(u)
+                            left_out.append(f"{u} ({exc})")
+                            continue
+                    else:
+                        _place_layout(server_dir, src_path, [(u, inner, how)])
+                    placed.append(u)
+                    synced.append(u)
                 log_info(f"{rel_src}: a package laid out as the game folder; installed {', '.join(placed)}")
                 for note in left_out:
                     log_info(f"{rel_src}: left out {note}")
                 left_out_all.extend(f"{rel_src}: {note}" for note in left_out)
-                new_entries[rel_src] = _manifest_entry(fp, placed)
-                synced.extend(placed)
+                if placed:
+                    new_entries[rel_src] = _manifest_entry(fp, placed)
+                    if copies:
+                        new_entries[rel_src]["emfCopies"] = copies
                 continue
             unit = _plan_units(plan)[0]
             tree = kind in ("zip", "dir")
@@ -898,6 +1193,11 @@ def sync_mods_directory(
                 new_entries[rel_src] = prev
                 continue
             dst_path = server_dir / unit
+            if unit.startswith("emf/mods/"):
+                digest = _place_emf(server_dir, src_path, unit, what[1] if kind == "zip" else "", tree, receipts)
+                new_entries[rel_src] = {**_manifest_entry(fp, [unit]), "emfCopies": {unit: digest}}
+                synced.append(unit)
+                continue
             if kind == "file":
                 inner = what[1]
                 if inner is None:  # a .kiln checked already (_source_plan), or a .dll
@@ -912,19 +1212,24 @@ def sync_mods_directory(
             new_entries[rel_src] = _manifest_entry(fp, [unit])
             synced.append(unit)
         except Exception as exc:
+            keep_emf.update(u for u in _entry_dests(prev_entries.get(rel_src)) if u.startswith("emf/mods/"))
             log_warn(f"Skipping mod {rel_src!r}: {exc}")
             skipped.append(f"{rel_src}: {exc}")
 
+    if running:
+        for src, old in prev_entries.items():
+            if src not in new_entries and any(u.startswith("emf/mods/") for u in _entry_dests(old)):
+                defer(src)
     active_dests = {d for v in new_entries.values() for d in _entry_dests(v)}
     removed = []
     for old_entry in prev_entries.values():
         for old_dst in _entry_dests(old_entry):
-            if old_dst in active_dests or old_dst in protected or old_dst in removed:
+            if old_dst in active_dests or old_dst in protected or old_dst in removed or old_dst in keep_emf:
                 continue
             if remove_unit(old_dst, f"no longer from {mods_dir}"):
                 removed.append(old_dst)
 
-    write_json_atomic(manifest_path, {"format": 1, "entries": new_entries, "sourcesSig": sources_sig})
+    write_json_atomic(manifest_path, {"format": 1, "entries": new_entries, "sourcesSig": sources_sig, "pendingEmf": bool(deferred)})
     return {"synced": synced, "removed": removed, "skipped": skipped, "leftOut": left_out_all}
 
 
@@ -933,6 +1238,7 @@ def mods_in_sync(
     mods_dir: Path,
     state_dir: Path,
     protected_dests: set[str] | None = None,
+    running: bool = False,
 ) -> bool:
     """Whether the last mods sync is still current, cheaply: /data/mods unchanged since (`mods_signature`, as the
     manifest keeps it) and every unit the manifest lists still in the server. Nothing is read but names and sizes."""
@@ -942,6 +1248,7 @@ def mods_in_sync(
     return (
         isinstance(doc, dict)
         and isinstance(entries, dict)
+        and (running or not doc.get("pendingEmf"))
         and doc.get("sourcesSig") == mods_signature(mods_dir, protected)
         and all(
             (server_dir / d).exists()
@@ -1842,7 +2149,12 @@ def change_mods(
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
     try:
-        sync_fn()
+        report = sync_fn()
+        if isinstance(report, dict) and result.get("src"):
+            prefix = f"{result['src']}: "
+            notes = [line for key in ("leftOut", "skipped") for line in report.get(key, []) if line.startswith(prefix)]
+            if notes:
+                result["leftOut"] = notes
         result["synced"] = True
     except Exception as exc:  # the move is done: the next sync finishes it
         log_warn(f"mods_change {action}: the mods sync failed ({exc}); the next start finishes it")

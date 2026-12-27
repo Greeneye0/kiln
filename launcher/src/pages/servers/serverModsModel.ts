@@ -13,9 +13,9 @@ import { isNewer, libraryMatch, serverVersion, servingCopy } from "./serverModUp
 /** Kiln's own admin mod: it comes and goes with Kiln (the backend refuses to remove or switch it off). */
 export const ADMIN_ID = "kiln-admin";
 
-/** The kinds a server folder takes (kiln_manage::server::control::server_kinds: Kiln, native, and the engines with a
- *  server folder); the backend says why for the others. */
-export const SERVER_KINDS: readonly ModKind[] = ["kiln", "native", "eml", "shroudforge", "set", "greeneye", "flame", "shroudtopia", "enshwick", "shroudlink", "ember"];
+/** The kinds a server folder takes (kiln_manage::server::control::server_kinds: Kiln, native, EMF, and the engines with
+ *  a server folder); the backend says why for the others. */
+export const SERVER_KINDS: readonly ModKind[] = ["kiln", "native", "emf", "eml", "shroudforge", "set", "greeneye", "flame", "shroudtopia", "enshwick", "shroudlink", "ember"];
 /** Kinds made for the game client only: a server never needs them. */
 const CLIENT_KINDS: readonly ModKind[] = ["dllmod"];
 
@@ -33,6 +33,7 @@ export function modPath(m: Pick<ServerMod, "path" | "kind" | "folder" | "enabled
   const kind = m.kind ?? "kiln";
   if (kind === "kiln") return isPackage(m.folder) && !m.enabled ? `kiln/disabled/kiln/${m.folder}` : `kiln/mods/${m.folder}`;
   if (kind === "native") return `kiln/native/${m.folder}`;
+  if (kind === "emf") return m.enabled ? `emf/mods/${m.folder}` : `kiln/disabled/emf/${m.folder}`;
   return m.enabled ? m.folder : `kiln/disabled/${kind}/${m.folder}`;
 }
 
@@ -94,7 +95,7 @@ export interface LibraryRow {
 }
 
 /** The Library pane's rows: entries a server takes and client-only ones (marked), by name, `q` matching name or id.
- *  Other kinds (plugins, EMF, XHL) never go on a server from here and are left out. */
+ *  Other kinds (plugins, XHL) stay out of server sync and are returned by `libraryRefused` so the page can name them. */
 export function libraryRows(library: LibraryEntry[], server: ServerMod[], q = ""): LibraryRow[] {
   const needle = q.trim().toLowerCase();
   const rows: LibraryRow[] = [];
@@ -113,6 +114,15 @@ export function libraryRows(library: LibraryEntry[], server: ServerMod[], q = ""
   }
   const rank = (r: LibraryRow) => (r.state === "notNeeded" ? 1 : 0);
   return rows.sort((a, b) => rank(a) - rank(b) || a.entry.name.localeCompare(b.entry.name, undefined, { sensitivity: "base" }));
+}
+
+/** Library entries whose kind no server takes from here (plugin DLLs, XHL companions), filtered by `q`. */
+export function libraryRefused(library: LibraryEntry[], q = ""): LibraryEntry[] {
+  const needle = q.trim().toLowerCase();
+  return library
+    .filter((e) => !SERVER_KINDS.includes(e.kind) && !CLIENT_KINDS.includes(e.kind))
+    .filter((e) => !needle || `${e.name} ${e.id}`.toLowerCase().includes(needle))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
 }
 
 /** Where a Library pane row's mod runs: the side of the version the row adds (the server's best fit), as the main list

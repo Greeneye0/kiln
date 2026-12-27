@@ -249,21 +249,21 @@ pub enum Request {
     },
 }
 
-/// Where a kind's mods sit on a server: refused for a rented one unless it is a tracked container inside kiln/ or mods/.
+/// Where a kind's mods sit on a server: refused for a rented one unless it is a tracked container inside kiln/, mods/ or emf/mods/.
 fn rented_kind_ok(kind: ModKind, mirror: &Path) -> Result<()> {
     let root = match kind {
         ModKind::Kiln | ModKind::Native => return Ok(()),
-        k if k.is_engine() => crate::engine_mods::server_root(k, mirror),
+        k if crate::server::control::is_server_engine(k) => crate::engine_mods::server_root(k, mirror),
         _ => None,
     };
     let ok = root.as_deref()
         .and_then(|r| RPath::of_local(mirror, r).ok())
-        .is_some_and(|r| super::transport::may_write(&r, false)
+        .is_some_and(|r| (r.as_str() == "emf/mods" || super::transport::may_write(&r, false))
             && plan::CONTAINERS.iter().any(|(c, _)| *c == r.as_str()));
     if ok {
         Ok(())
     } else {
-        Err(Error::new(ErrorCode::Refused, format!("{} mods go outside kiln/ and mods/, where the launcher does not write on a rented server: put them there by hand", kind.as_str())))
+        Err(Error::new(ErrorCode::Refused, format!("{} mods go outside kiln/, mods/ and emf/mods/, where the launcher does not write on a rented server: put them there by hand", kind.as_str())))
     }
 }
 
@@ -296,7 +296,7 @@ fn title_of(req: &Request, dirs: &DataDirs) -> String {
 /// Notes every plan for a rented server carries.
 fn notes(changes: &[Change]) -> Vec<String> {
     let mut n = vec!["Restart the server from your host's panel afterwards: the server reads its mods when it starts.".to_string()];
-    if changes.iter().any(|c| c.places().iter().any(|p| p.starts_with("kiln/native/") || p.starts_with("mods/") || p.starts_with("kiln/disabled/"))) {
+    if changes.iter().any(|c| c.places().iter().any(|p| p.starts_with("kiln/native/") || p.starts_with("mods/") || p.starts_with("emf/mods/") || p.starts_with("kiln/disabled/"))) {
         n.push("Native and engine mods can't be replaced while the server runs on a Windows host: stop it in your host's panel first.".into());
     }
     n
@@ -325,6 +325,51 @@ fn reconcile_rented_eml(dirs: &DataDirs, m: &Path, req: &Request, reconcile_note
     Ok(())
 }
 
+/// Never infer a missing settings file from a missing listing alone, or use a cached switch
+/// based on its size and the host's (sometimes minute-precision) timestamp.
+fn read_switch(s: &mut Session, p: &RPath) -> Result<Option<Vec<u8>>> {
+    mirror::check_emf_path(s, p, super::transport::Kind::File)?;
+    let bytes = s.read(p, crate::emf_content::MAX_BYTES)?;
+    if bytes.as_ref().map(|b| b.len() as u64) != s.stat(p)?.map(|e| e.size) {
+        return Err(Error::new(ErrorCode::Conflict, format!("{p} could not be read completely")));
+    }
+    Ok(bytes)
+}
+
+fn emf_switches(dirs: &DataDirs, m: &Path, s: &mut Session, req: &Request, listing: &mut mirror::Listing) -> Result<()> {
+    let entries = match req {
+        Request::Add { entries } | Request::Change { add: entries, .. } => entries.as_slice(),
+        _ => &[],
+    };
+    let mut mods = Vec::new();
+    for r in entries.iter().filter(|r| r.kind == ModKind::Emf) {
+        mods.push((&r.id, crate::library::path_of(dirs, r)?));
+    }
+    if let Request::Enable { folder, enabled: true, .. } = req {
+        mods.push((folder, m.join("kiln/disabled/emf").join(folder)));
+    }
+    for (id, src) in mods {
+        if !crate::emf_content::server_id(id)
+            || !crate::engine_mods::manifest_json(&src).is_some_and(|v| v["enabled"] == false) { continue; }
+        for dir in ["kiln/config/emf", "emf/config"] {
+            let p = RPath::new(&format!("{dir}/{id}.ini"))?;
+            let file = p.on(m);
+            let bytes = read_switch(s, &p)?;
+            let l = mirror::list_path(s, &p)?;
+            if !l.skipped.is_empty() || !l.dirs.is_empty() || l.files.contains_key(p.as_str()) != bytes.is_some() {
+                return Err(Error::new(ErrorCode::Conflict, format!("{p}: incomplete settings listing")));
+            }
+            if let Some(bytes) = bytes {
+                crate::util::write_atomic(&file, &bytes)?;
+                listing.files.extend(l.files);
+            } else if file.exists() {
+                std::fs::remove_file(&file)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Makes the plan for `req` (nothing on the server changes). It waits for [`apply`] or [`discard`].
 pub fn plan(dirs: &DataDirs, id: &str, spec: &RentedSpec, secret: &Secret, req: &Request, progress: &mut dyn Progress) -> Result<Plan> {
     plan_at(dirs, id, Layout::of(id)?, &mut open(spec, secret)?, req, progress)
@@ -332,8 +377,9 @@ pub fn plan(dirs: &DataDirs, id: &str, spec: &RentedSpec, secret: &Secret, req: 
 
 pub fn plan_at(dirs: &DataDirs, id: &str, layout: Layout, s: &mut Session, req: &Request, progress: &mut dyn Progress) -> Result<Plan> {
     let here = Here::new(dirs, id, layout)?;
-    let (_, listing) = here.ready_listing(s, progress)?;
+    let (_, mut listing) = here.ready_listing(s, progress)?;
     let m = here.layout.mirror();
+    emf_switches(dirs, &m, s, req, &mut listing)?;
     plan::snapshot(&m, &here.base())?;
     let mut reconcile_notes: Vec<String> = Vec::new();
     let mut broken = Vec::new();
@@ -369,7 +415,11 @@ pub fn plan_at(dirs: &DataDirs, id: &str, layout: Layout, s: &mut Session, req: 
             }
         }
         reconcile_rented_eml(dirs, &m, req, &mut reconcile_notes, progress)?;
-        plan::diff(&here.base(), &m)
+        let changes = plan::diff(&here.base(), &m)?;
+        if changes.iter().any(|c| c.places().into_iter().any(mirror::is_emf_unit)) {
+            mirror::check_emf_listing(&listing)?;
+        }
+        Ok(changes)
     })();
     let changes = match made {
         Ok(c) => c,
@@ -411,7 +461,7 @@ pub fn plan_at(dirs: &DataDirs, id: &str, layout: Layout, s: &mut Session, req: 
         base: Default::default(),
     };
     // the host's state the plan (and its backup) was made from: the pull's own listing, not a later one
-    p.base = mirror::fingerprint_of(&listing, &p.places());
+    p.base = mirror::fingerprint_of(&listing, &p.watched());
     crate::util::write_json_atomic(&here.plan_file(), &p)?;
     Ok(p)
 }
@@ -528,6 +578,8 @@ fn back_up(dirs: &DataDirs, id: &str, plan: &Plan, base: &Path) -> Result<Option
     let dir = backup_root(dirs, id)?.join(&name);
     let mut kept = Vec::new();
     for u in units {
+        // An EMF ini belongs to the owner for subsequent installs, even after undoing the first add.
+        if u.starts_with("kiln/config/emf/") { continue; }
         let p = RPath::new(&u)?;
         let src = p.on(base);
         let present = src.exists();
@@ -565,7 +617,13 @@ fn restore_into(dirs: &DataDirs, id: &str, backup: &str, mirror: &Path) -> Resul
     }
     let dir = backup_root(dirs, id)?.join(backup);
     let b: RentedBackup = crate::util::read_json(&dir.join("backup.json"))?.ok_or_else(|| Error::not_found(format!("no backup {backup}")))?;
+    // Check against the current receipt, before any part of the backup replaces it.
+    for u in b.units.iter().filter(|u| mirror::is_emf_unit(&u.path)) {
+        let p = RPath::new(&u.path)?;
+        crate::server::control::check_emf_restore(mirror, &p.on(mirror))?;
+    }
     for u in &b.units {
+        if u.path.starts_with("kiln/config/emf/") { continue; }
         let p = RPath::new(&u.path)?;
         if plan::unit_of(p.as_str()).as_deref() != Some(p.as_str()) {
             return Err(Error::new(ErrorCode::Refused, format!("{p} in the backup is not a mod folder")));
@@ -586,6 +644,12 @@ fn restore_into(dirs: &DataDirs, id: &str, backup: &str, mirror: &Path) -> Resul
             }
         }
     }
+    for u in b.units.iter().filter(|u| u.present && mirror::is_emf_unit(&u.path)) {
+        let p = RPath::new(&u.path)?;
+        if let Some(other) = crate::server::control::emf_collision(mirror, p.name(), &p.on(mirror))? {
+            return Err(Error::new(ErrorCode::Conflict, format!("{} already exists in {}", p.name(), other.display())));
+        }
+    }
     Ok(())
 }
 
@@ -601,6 +665,39 @@ pub fn apply_at(dirs: &DataDirs, id: &str, spec: &RentedSpec, layout: Layout, s:
         .ok_or_else(|| Error::new(ErrorCode::Conflict, "That plan is no longer waiting (another change, or the launcher restarted): review the change again."))?;
     if plan.what == "kiln" {
         return Err(Error::invalid("a Kiln install is written with kiln::apply"));
+    }
+    // Listings can round timestamps to the minute. Check the actual files a swap would
+    // discard and the sibling manifests used to rule out another copy of the same id.
+    let places = plan.places();
+    if places.iter().any(|p| mirror::is_emf_unit(p.as_str())) {
+        let tmp = here.layout.plan().join("emf-verify");
+        for (rel, &(size, _)) in &plan.base {
+            if !mirror::is_emf_unit(rel) || rel.ends_with('/') { continue; }
+            let file = RPath::new(rel)?;
+            if !places.iter().any(|p| file.within(p)) && !file.name().eq_ignore_ascii_case("mod.json") { continue; }
+            progress.report(None, &format!("checking {file}"));
+            if s.plain_file(&file)?.map(|e| e.size) != Some(size) {
+                return Err(Error::new(ErrorCode::Conflict, format!("{file} changed since the plan was made")));
+            }
+            s.download(&file, &tmp, Some(size))?;
+            if crate::hash::sha256_file(&tmp)? != crate::hash::sha256_file(&file.on(&here.base()))? {
+                // Force the next preview to fetch the owner's edit even on a coarse FTP clock.
+                let _ = std::fs::remove_file(here.layout.index());
+                return Err(Error::new(ErrorCode::Conflict, format!("{file} changed since the plan was made")));
+            }
+        }
+    }
+    for p in places {
+        if let Some(name) = p.as_str().strip_prefix("kiln/config/emf/") {
+            let legacy = RPath::new(&format!("emf/config/{name}"))?;
+            for (file, root) in [(&p, here.base()), (&legacy, here.layout.mirror())] {
+                let prior = file.on(&root);
+                let bytes = if prior.try_exists()? { Some(std::fs::read(prior)?) } else { None };
+                if read_switch(s, file)? != bytes {
+                    return Err(Error::new(ErrorCode::Conflict, format!("{file} changed since the plan was made")));
+                }
+            }
+        }
     }
     let backup = back_up(dirs, id, &plan, &here.base())?;
     let r = push::push(s, &here.layout, &plan, &here.layout.mirror(), progress);

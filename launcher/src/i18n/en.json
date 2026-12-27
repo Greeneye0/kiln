@@ -3968,6 +3968,7 @@
       },
       "clientOnly": "Client only",
       "cantGo": "Can't go on {server}",
+      "leftOutTitle": "Left out of {server} ({count})",
       "alreadyThere": "Already on {server}",
       "adminStays": "Kiln.Admin stays",
       "adminWhy": "Kiln.Admin is part of Kiln: it runs the launcher's live pages (players, console, configs) and Kiln's updates on this server, and it comes and goes with Kiln.",
@@ -4006,7 +4007,11 @@
         "addNamed": "Add {name} to {server}",
         "onServer": "On the server",
         "otherVersion": "On the server: {version}",
-        "notNeeded": "Not needed on a server"
+        "notNeeded": "Not needed on a server",
+        "leftOutTitle": "Can't go on a server ({count})",
+        "whyPlugin": "Kiln plugin DLL: not placed on servers from here.",
+        "whyXhl": "XHL companion: needs profile activation, not server sync.",
+        "whyOther": "This kind of mod is not placed on servers."
       },
       "menu": {
         "on": "Switch on",
@@ -4362,6 +4367,8 @@
       "installCount": "Install ({count})",
       "stopInstall": "Stop, install, start again",
       "leftOut": "Left out and notes ({count})",
+      "leftOutTitle": "Left out ({count})",
+      "notesFold": "Notes ({count})",
       "added": "Added to {name}: {mods}",
       "addedHot": "Loaded into the running server.",
       "addedRestart": "They load at the next start: restart the server to load them now.",
@@ -4780,7 +4787,8 @@
         "replaces": "Replaces the one on the server",
         "kind": "{kind} mod",
         "dockerNote": "The image copies its mods folder into the server at every start. The launcher changes that folder, so a change stays.",
-        "kilnctlNote": "Changes go into the server's folder on its host."
+        "kilnctlNote": "Changes go into the server's folder on its host.",
+        "leftOutTitle": "Left out ({count})"
       },
       "backups": {
         "title": "Backups",
@@ -9302,7 +9310,10 @@
       "flowTitle": "Putting the pack on {server}",
       "stepPack": "Putting the pack on the server",
       "runningTitle": "The server is running",
-      "running": "It stops for the install and starts again afterwards (you are asked first)."
+      "running": "It stops for the install and starts again afterwards (you are asked first).",
+      "leftOutTitle": "Left out of the server ({count})",
+      "leftOutKind": "This kind of mod does not go on a server.",
+      "leftOutClient": "Made for the game client only."
     }
   },
   "editor": {

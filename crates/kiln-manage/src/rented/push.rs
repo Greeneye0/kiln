@@ -442,7 +442,7 @@ fn source(p: &RPath, work: &Path, layout: &Layout, tmp: &mut Option<std::path::P
 
 fn push_with(s: &mut Session, layout: &Layout, plan: &Plan, work: &Path, q: &mut Quirks, progress: &mut dyn Progress) -> Result<Pushed> {
     recover(s, layout, progress)?;
-    let now = super::mirror::fingerprint(s, &plan.places())?;
+    let now = super::mirror::fingerprint(s, &plan.watched())?;
     if now != plan.base {
         return Err(Error::new(ErrorCode::Conflict, "The server's files changed since this plan was made (someone else, or the host). Review the change again."));
     }

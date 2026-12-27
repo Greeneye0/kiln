@@ -17,7 +17,7 @@
 // Update puts the Library's newer version on through the add flow above.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { GripVertical, MoreHorizontal, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { create } from "zustand";
 import { invalidateAdmin, useAdminCall, useAdminQuery, useHasOp, useInAdminProvider } from "../../api/admin";
@@ -32,8 +32,8 @@ import {
   Banner, Button, IconButton, KeyValue, Menu, NameId, Page, PageHeader, Table, Toggle, WellInput, badgeWord, fmtAgo, shortHash, toast, type Column, type MenuItem, type Tone,
 } from "../../ui";
 import { sk, useServer, useServerStatus } from "./serverApi";
-import { RemoteAddNote, ServerAddDialog, ServerDropVeil, pickMods, useServerDrop } from "./ServerModsDrop";
-import { isRemote } from "./serverAddMods";
+import { LeftOutBanner, RemoteAddNote, ServerAddDialog, ServerDropVeil, pickMods, useServerDrop } from "./ServerModsDrop";
+import { isRemote, type LeftOutPart } from "./serverAddMods";
 import { WEB_PANEL_MOD_IDS } from "./webPanelMod";
 import { copyText, openServerPath } from "./ServerFolder";
 import { CrucibleCodeButton, ServerCrucibleCode } from "./ServerCrucibleCode";
@@ -43,7 +43,7 @@ import {
 } from "./ServerModsPanes";
 import { actOn, addToServer, applyMatch, removeFromServer, switchMod, type ModsServer } from "./serverModsFlows";
 import {
-  entryKey, entryOf, isAdmin, isPackage, joinPath, joinText, joinTitle, libraryRows, modKey, modName, modPath, packageConflicts, refOf, updateChoices, useModsActing,
+  entryKey, entryOf, isAdmin, isPackage, joinPath, joinText, joinTitle, libraryRefused, libraryRows, modKey, modName, modPath, packageConflicts, refOf, updateChoices, useModsActing,
   type LibraryRow,
 } from "./serverModsModel";
 import { useT } from "../../i18n";
@@ -52,8 +52,8 @@ import { checkTargets, markCount, serverModUpdate, serverVersion, statusFor, upT
 
 const TICK_MS = 1000 / 24.5;
 const STATE_TONE: Record<string, Tone> = { Loaded: "ok", Failed: "err", Disabled: "warn", Unloaded: "idle", Skipped: "idle", Pending: "idle" };
-/** A mod another engine runs (EML, ShroudForge, Flame…): not one of Kiln's own four, so never in Kiln's live list. */
-const engineKind = (m: ServerMod) => !!m.kind && isEngineKind(m.kind);
+/** A mod another engine runs (EMF, EML, ShroudForge, Flame…): never in Kiln's live managed-mod list. */
+const engineKind = (m: ServerMod) => !!m.kind && (isEngineKind(m.kind) || m.kind === "emf");
 
 /** Test reports per server and mod, kept while the launcher runs. */
 const useTests = create<{ by: Record<string, TestReport & { at: number }> }>(() => ({ by: {} }));
@@ -133,6 +133,8 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
   const dir = srv.data?.dir ?? null;
   const ms: ModsServer = { id, name, qc, running: st.data?.state === "running" || live !== null };
   const [adding, setAdding] = useState<string[] | null>(null);
+  const [leftOut, setLeftOut] = useState<LeftOutPart[]>([]);
+  useEffect(() => { setLeftOut([]); }, [id]);
   const take = (paths: string[]) => {
     if (remote) toast.info(t("servers.addMods.remoteTitle"), t("servers.addMods.remote", { host: srv.data?.remote?.host ?? "?" }));
     else if (paths.length) setAdding(paths);
@@ -156,6 +158,7 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
   const library = lib.data ?? [];
   const libAll = useMemo(() => libraryRows(library, disk.data ?? []), [library, disk.data]);
   const libShown = useMemo(() => (lq ? libraryRows(library, disk.data ?? [], lq) : libAll), [library, disk.data, lq, libAll]);
+  const libRefused = useMemo(() => libraryRefused(library, lq), [library, lq]);
   const refresh = () => { qc.invalidateQueries({ queryKey: sk.mods(id) }); void invalidateAdmin(qc, id, ["mods"]); };
   // (0.2.0-dev.33.2) update marks: the shared check's result (read offline until "Check for updates"), per row; not for
   // Kiln.Admin, nor for a .kiln that a folder of the same id beats (it doesn't load: the folder's row has the mark)
@@ -183,7 +186,7 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
   const act = <T,>(f: () => Promise<T>) => actOn(id, f);
   const addRows = (list: LibraryRow[]) => act(async () => {
     const refs = list.filter((r) => r.version && r.state !== "notNeeded").map((r) => refOf(r.entry, r.version!));
-    if (await addToServer(ms, refs, disk.data)) setLibPicked(new Set());
+    if (await addToServer(ms, refs, disk.data, setLeftOut)) setLibPicked(new Set());
   });
   const removeRows = (list: Row[]) => act(async () => {
     const mods = list.map((r) => r.disk).filter((m): m is ServerMod => !!m);
@@ -196,17 +199,17 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
     const m = r.disk;
     const e = m && entryOf(library, m);
     if (!m || !e) return;
-    pickVersion(t("servers.mods.version.title", { name: r.name }), r.name, updateChoices(e, m), (v) => void act(() => addToServer(ms, [refOf(e, v)], disk.data)));
+    pickVersion(t("servers.mods.version.title", { name: r.name }), r.name, updateChoices(e, m), (v) => void act(() => addToServer(ms, [refOf(e, v)], disk.data, setLeftOut)));
   };
   /** A row's Update: the Library's newer version through the server's own add flow (its asks, a stop when one is needed). */
   const updateRow = (r: Row, v: LibraryVersion) => {
     const e = rowUpdates.get(r.key)?.entry;
-    if (e && !remote) void act(() => addToServer(ms, [refOf(e, v)], disk.data));
+    if (e && !remote) void act(() => addToServer(ms, [refOf(e, v)], disk.data, setLeftOut));
   };
   const otherVersion = (l: LibraryRow) => {
     const m = l.onServer[0] ?? null;
     pickVersion(t("servers.mods.version.addTitle", { name: l.entry.name, server: name }), l.entry.name,
-      m ? updateChoices(l.entry, m) : l.entry.versions.map((v) => ({ version: v, current: false })), (v) => void act(() => addToServer(ms, [refOf(l.entry, v)], disk.data)));
+      m ? updateChoices(l.entry, m) : l.entry.versions.map((v) => ({ version: v, current: false })), (v) => void act(() => addToServer(ms, [refOf(l.entry, v)], disk.data, setLeftOut)));
   };
   const drag = useModDrag((load: DragLoad, to: PaneName) => {
     if (!canWrite) return;
@@ -332,6 +335,7 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
           {t("servers.mods.conflictText", { folder: folder?.folder ?? pkg.id, pkg: pkg.folder })}
         </Banner>
       ))}
+      <LeftOutBanner title={t("servers.mods.leftOutTitle", { server: name, count: leftOut.length })} parts={leftOut} testid="server-left-out" onDismiss={() => setLeftOut([])} />
       <div className="k-srv-panes">
         <section ref={drag.zone("server")} className="k-srv-pane k-srv-own" aria-label={t("servers.mods.onServer", { server: name })} data-testid="server-pane">
           <WellInput label={t("servers.mods.filter")} value={q} onChange={(e) => setQ(e.target.value)} onClear={() => setQ("")} note={t("servers.mods.shownOf", { shown: shown.length, total: rows.length })} />
@@ -360,9 +364,9 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
           )}
         </section>
         <LibraryPane server={name} rows={libShown} all={libAll} total={libAll.length} loading={lib.isLoading} q={lq} onQ={setLq} picked={libPicked} onPicked={setLibPicked}
-          onAdd={(list) => void addRows(list)} onVersions={otherVersion} onShow={(l) => nav(`/?filter=${encodeURIComponent(l.entry.name)}`)} dir={dir} remote={remote} drag={drag} disabled={!canWrite} />
+          onAdd={(list) => void addRows(list)} onVersions={otherVersion} onShow={(l) => nav(`/?filter=${encodeURIComponent(l.entry.name)}`)} dir={dir} remote={remote} refused={libRefused} drag={drag} disabled={!canWrite} />
       </div>
-      {adding && <ServerAddDialog id={id} name={name} paths={adding} onClose={() => setAdding(null)} />}
+      {adding && <ServerAddDialog id={id} name={name} paths={adding} onLeftOut={setLeftOut} onClose={() => setAdding(null)} />}
       {version && <VersionDialog title={version.title} name={version.name} choices={version.choices} onPick={version.onPick} onClose={() => setVersion(null)} />}
       {coding && <ServerCrucibleCode id={id} name={name} onClose={() => setCoding(false)} />}
       {matching && <MatchDialog id={id} server={name} onServer={disk.data} onClose={() => setMatching(false)} onApply={async (_, choice) => (await act(() => applyMatch(ms, choice))) === true} />}

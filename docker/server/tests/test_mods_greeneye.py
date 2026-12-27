@@ -271,6 +271,61 @@ class UniversalPackageTests(unittest.TestCase):
             self.assertEqual((r["ok"], r["why"]), (False, "invalid"))
             self.assertIn(mods_sync.CLIENT_ONLY_WHY, r["error"])
 
+    def test_client_only_emf_mod_stays_out_of_server(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            m = _Mods(Path(td))
+            client_emf = {"mod.json": json.dumps({"id": "hud_emf", "version": "1.0.0", "emf": 14, "main": "main.lua", "side": "client"}).encode(),
+                          "main.lua": b"return {}\n"}
+            server_emf = {"mod.json": json.dumps({"id": "srv_emf", "version": "1.0.0", "emf": 14, "main": "main.lua", "side": "server"}).encode(),
+                          "main.lua": b"return {}\n"}
+            write_zip(m.mods / "hud_emf.zip", client_emf, top="hud_emf")
+            write_tree(m.mods / "hud_dir", client_emf)
+            write_zip(m.mods / "srv_emf.zip", server_emf, top="srv_emf")
+            res = m.sync()
+            self.assertEqual(res["synced"], ["emf/mods/srv_emf"])
+            self.assertTrue(any(s.startswith(f"hud_emf.zip: {mods_sync.CLIENT_ONLY_WHY}") for s in res["skipped"]), res["skipped"])
+            self.assertTrue(any(s.startswith(f"hud_dir: {mods_sync.CLIENT_ONLY_WHY}") for s in res["skipped"]), res["skipped"])
+            self.assertFalse((m.server / "emf" / "mods" / "hud_emf").exists())
+            self.assertFalse((m.server / "emf" / "mods" / "hud_dir").exists())
+            # Also skipped inside a game-folder layout package
+            bundle = universal_files("deshrouded", side="both")
+            bundle.update({f"emf/mods/hud_emf/{k}": v for k, v in client_emf.items()})
+            write_zip(m.mods / "bundle.zip", bundle)
+            res2 = m.sync()
+            self.assertFalse((m.server / "emf" / "mods" / "hud_emf").exists())
+            self.assertTrue(any("emf/mods/hud_emf" in n and mods_sync.CLIENT_ONLY_WHY in n for n in res2["leftOut"]), res2["leftOut"])
+
+    def test_default_off_emf_mod_gets_enabled_one_preserving_owner_ini(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            m = _Mods(Path(td))
+            tamer = {"mod.json": json.dumps({"id": "tamer", "version": "1.0.0", "emf": 14, "main": "main.lua", "enabled": False}).encode(),
+                     "main.lua": b"return {}\n"}
+            owneroff = {"mod.json": json.dumps({"id": "owneroff", "version": "1.0.0", "emf": 14, "main": "main.lua", "enabled": False}).encode(),
+                        "main.lua": b"return {}\n"}
+            partial = {"mod.json": json.dumps({"id": "partial", "version": "1.0.0", "emf": 14, "main": "main.lua", "enabled": False}).encode(),
+                       "main.lua": b"return {}\n"}
+            cfg = m.server / "kiln" / "config" / "emf"
+            cfg.mkdir(parents=True)
+            owner_bytes = b"\xef\xbb\xbf; keep\r\n[OwnerOff]\r\nEnabled = 0\r\nnote=caf\xe9\r\n"
+            partial_bytes = b"; keep\r\n[partial]\r\nwheel_key=F3\r\nnote=caf\xe9\r\n"
+            (cfg / "owneroff.ini").write_bytes(owner_bytes)
+            (cfg / "partial.ini").write_bytes(partial_bytes)
+            mixed = {"mod.json": json.dumps({"id": "MixedCase", "version": "1.0.0", "emf": 14, "main": "main.lua", "enabled": False}).encode(),
+                     "main.lua": b"return {}\n"}
+            bad_dot = {"mod.json": json.dumps({"id": "bad.", "version": "1.0.0", "emf": 14, "main": "main.lua", "enabled": False}).encode(),
+                       "main.lua": b"return {}\n"}
+            write_zip(m.mods / "tamer.zip", tamer, top="tamer")
+            write_zip(m.mods / "owneroff.zip", owneroff, top="owneroff")
+            write_zip(m.mods / "partial.zip", partial, top="partial")
+            write_zip(m.mods / "mixed.zip", mixed, top="mixed")
+            write_zip(m.mods / "baddot.zip", bad_dot, top="baddot")
+            m.sync()
+            self.assertEqual((cfg / "tamer.ini").read_bytes(), b"[tamer]\nenabled=1\n")
+            self.assertEqual((cfg / "owneroff.ini").read_bytes(), owner_bytes)
+            self.assertEqual((cfg / "partial.ini").read_bytes(), b"; keep\r\n[partial]\r\nenabled=1\r\nwheel_key=F3\r\nnote=caf\xe9\r\n")
+            self.assertEqual((cfg / "mixedcase.ini").read_bytes(), b"[mixedcase]\nenabled=1\n")
+            self.assertFalse((cfg / "bad..ini").exists())
+
 
 class ControlPortUploadTests(unittest.TestCase):
     def test_the_launcher_s_library_upload_lands_in_greeneye(self) -> None:
@@ -464,6 +519,129 @@ class ManagerModsSyncTests(unittest.TestCase):
                 self.assertEqual((fixed["ok"], fixed["changed"], fixed["synced"]), (True, True, ["greeneye/deshrouded"]))
                 self.assertEqual(len(runs), 2)
             h.stop()
+
+
+class EmfServerReviewTests(unittest.TestCase):
+    def test_live_list_defers_emf_placement_and_removal_until_stopped(self):
+        with tempfile.TemporaryDirectory() as td, quiet():
+            root = Path(td)
+            h = _Harness(root)
+            h.start()
+            src = write_tree(root / "mods/one", self.files(enabled=False))
+            target = root / "server/emf/mods/one"
+            r = h.send({"cmd": "mods_sync"})
+            self.assertTrue(r["skipped"], r)
+            self.assertFalse(target.exists())
+            self.assertFalse((root / "server/kiln/config/emf/one.ini").exists())
+            h.stop()
+            mods_sync.sync_mods_directory(root / "server", root / "mods", root / "state")
+            self.assertTrue(target.is_dir())
+            h = _Harness(root)
+            h.start()
+            shutil.rmtree(src)
+            self.assertTrue(h.send({"cmd": "mods_sync"})["skipped"])
+            self.assertTrue(target.is_dir())
+            h.stop()
+            mods_sync.sync_mods_directory(root / "server", root / "mods", root / "state")
+            self.assertFalse(target.exists())
+
+    @staticmethod
+    def files(mid="one", body=b"-- same", **extra):
+        return {"mod.json": json.dumps({"id": mid, "version": "1.0.0", "main": "main.lua", **extra}).encode(), "main.lua": body}
+
+    def test_hand_emf_folders_even_identical_are_never_claimed(self):
+        for folder in ("one", "Owner Copy"):
+            with self.subTest(folder=folder), tempfile.TemporaryDirectory() as td:
+                m = _Mods(Path(td))
+                owner = write_tree(m.server / "emf/mods" / folder, self.files())
+                source = write_tree(m.mods / "one", self.files())
+                self.assertFalse(m.sync()["synced"])
+                self.assertFalse(m.entries())
+                (source / "main.lua").write_bytes(b"-- next")
+                self.assertTrue(m.sync()["skipped"])
+                shutil.rmtree(source)
+                m.sync()
+                self.assertEqual((owner / "main.lua").read_bytes(), b"-- same")
+
+    def test_second_start_changes_nothing_and_changed_copy_survives_update_and_removal(self):
+        with tempfile.TemporaryDirectory() as td:
+            m = _Mods(Path(td))
+            src = write_tree(m.mods / "one", self.files(enabled=False))
+            self.assertEqual(m.sync()["synced"], ["emf/mods/one"])
+            target = m.server / "emf/mods/one/main.lua"
+            switch = m.server / "kiln/config/emf/one.ini"
+            stamps = (target.stat().st_mtime_ns, switch.stat().st_mtime_ns)
+            self.assertFalse(m.sync()["synced"])
+            self.assertEqual((target.stat().st_mtime_ns, switch.stat().st_mtime_ns), stamps)
+            (src / "main.lua").write_bytes(b"-- release 2")
+            self.assertEqual(m.sync()["synced"], ["emf/mods/one"])
+            target.write_bytes(b"-- owner")
+            (src / "main.lua").write_bytes(b"-- release 3")
+            self.assertTrue(m.sync()["skipped"])
+            shutil.rmtree(src)
+            m.sync()
+            self.assertEqual(target.read_bytes(), b"-- owner")
+
+    def test_emf_only_layout_reports_collisions_keeps_other_parts_and_skips_client(self):
+        with tempfile.TemporaryDirectory() as td:
+            m = _Mods(Path(td))
+            write_tree(m.server / "emf/mods/one", self.files(body=b"-- owner"))
+            parts = {f"emf/mods/{mid}/{f}": v for mid, side in [("one", "server"), ("two", 7), ("three", "CLIENT")]
+                     for f, v in self.files(mid, side=side).items()}
+            write_zip(m.mods / "bundle.zip", parts)
+            r = m.sync()
+            self.assertEqual(r["synced"], ["emf/mods/two"])
+            self.assertTrue(any("one" in x for x in r["leftOut"]))
+            self.assertTrue(any("three" in x for x in r["leftOut"]))
+            self.assertEqual((m.server / "emf/mods/one/main.lua").read_bytes(), b"-- owner")
+            self.assertFalse(m.sync()["synced"])
+
+    def test_standalone_emf_ini_import_and_mode(self):
+        with tempfile.TemporaryDirectory() as td:
+            m = _Mods(Path(td))
+            cfg = m.server / "kiln/config/emf"
+            cfg.mkdir(parents=True)
+            ini = cfg / "two.ini"
+            ini.write_bytes(b"[two]\nkey=x")
+            ini.chmod(0o600)
+            for mid in ["one", "two", "emf_core"]:
+                write_tree(m.mods / mid, self.files(mid, enabled=False))
+            write_tree(m.server / "emf/config", {"one.ini": b"[one]\nenabled=0\nkey=keep"})
+            m.sync()
+            self.assertFalse((cfg / "one.ini").exists())
+            self.assertFalse((cfg / "emf_core.ini").exists())
+            self.assertEqual(ini.read_bytes(), b"[two]\nenabled=1\nkey=x")
+            self.assertEqual(ini.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(ini.stat().st_uid, (m.server / "emf/mods/two/main.lua").stat().st_uid)
+
+    def test_linked_emf_parent_is_never_used(self):
+        with tempfile.TemporaryDirectory() as td:
+            m = _Mods(Path(td))
+            outside = Path(td) / "other"
+            outside.mkdir()
+            (m.server / "emf").symlink_to(outside, target_is_directory=True)
+            write_tree(m.mods / "one", self.files())
+            self.assertTrue(m.sync()["skipped"])
+            self.assertFalse(list(outside.iterdir()))
+
+    def test_emf_respects_wine_paths_and_commented_manifests(self):
+        for alias in ("EMF/Mods/old", "emf/mods/old"):
+            with self.subTest(alias=alias), tempfile.TemporaryDirectory() as td:
+                m = _Mods(Path(td))
+                owner = self.files()
+                owner["mod.json"] = b"/* settings */" + owner["mod.json"]
+                write_tree(m.server / alias, owner)
+                write_tree(m.mods / "one", self.files())
+                self.assertTrue(m.sync()["skipped"])
+                self.assertFalse((m.server / "emf/mods/one").exists())
+        with tempfile.TemporaryDirectory() as td:
+            m = _Mods(Path(td))
+            for mid, side in [("one", "CLIENT"), ("two", "both")]:
+                files = self.files(mid, side=side, enabled=False, url="https://example.test/")
+                files["mod.json"] = b"// mod\n" + files["mod.json"]
+                write_tree(m.mods / mid, files)
+            self.assertEqual(m.sync()["synced"], ["emf/mods/two"])
+            self.assertEqual((m.server / "kiln/config/emf/two.ini").read_bytes(), b"[two]\nenabled=1\n")
 
 
 if __name__ == "__main__":

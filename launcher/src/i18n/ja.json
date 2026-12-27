@@ -2883,6 +2883,7 @@
       },
       "clientOnly": "クライアント専用",
       "cantGo": "{server} には入れられません",
+      "leftOutTitle": "{server} から除外 ({count})",
       "alreadyThere": "すでに {server} にあります",
       "adminStays": "Kiln.Admin は残ります",
       "adminWhy": "Kiln.Admin は Kiln の一部です。このサーバーでランチャーのライブページ（プレイヤー、コンソール、設定）と Kiln の更新を動かしており、Kiln と一緒に入り、一緒に外れます。",
@@ -2921,7 +2922,11 @@
         "addNamed": "{name} を {server} に追加",
         "onServer": "サーバーにあり",
         "otherVersion": "サーバーにあり: {version}",
-        "notNeeded": "サーバーには不要"
+        "notNeeded": "サーバーには不要",
+        "leftOutTitle": "サーバーに入れられません ({count})",
+        "whyPlugin": "Kiln プラグイン DLL：ここからはサーバーに配置しません。",
+        "whyXhl": "XHL コンパニオン：サーバー同期ではなくプロファイルの有効化が必要です。",
+        "whyOther": "この種類の Mod はサーバーには配置しません。"
       },
       "menu": {
         "on": "オンにする",
@@ -3111,6 +3116,8 @@
       "installCount": "インストール ({count})",
       "stopInstall": "停止してインストールし、再び起動",
       "leftOut": "除外とメモ ({count})",
+      "leftOutTitle": "除外 ({count})",
+      "notesFold": "メモ ({count})",
       "added": "{name} に追加しました: {mods}",
       "addedHot": "実行中のサーバーに読み込みました。",
       "addedRestart": "次回の起動時に読み込まれます。今すぐ読み込むにはサーバーを再起動してください。",
@@ -3527,7 +3534,8 @@
         "replaces": "サーバー上のものを置き換えます",
         "kind": "{kind} Mod",
         "dockerNote": "イメージは起動のたびに Mod フォルダーをサーバーにコピーします。ランチャーはそのフォルダーを変更するので、変更は残ります。",
-        "kilnctlNote": "変更はホスト上のサーバーフォルダーに書き込まれます。"
+        "kilnctlNote": "変更はホスト上のサーバーフォルダーに書き込まれます。",
+        "leftOutTitle": "除外 ({count})"
       },
       "backups": {
         "title": "バックアップ",
@@ -7513,7 +7521,10 @@
       "flowTitle": "{server} にパックを入れています",
       "stepPack": "サーバーにパックを入れる",
       "runningTitle": "サーバーは実行中です",
-      "running": "インストールのために停止し、その後また起動します(先に確認します)。"
+      "running": "インストールのために停止し、その後また起動します(先に確認します)。",
+      "leftOutTitle": "サーバーから除外 ({count})",
+      "leftOutKind": "この種類の Mod はサーバーには入れられません。",
+      "leftOutClient": "ゲームクライアント専用です。"
     }
   },
   "editor": {

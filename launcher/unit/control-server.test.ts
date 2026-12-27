@@ -13,6 +13,14 @@ import {
   type ControlForm, type ControlLinked, type ControlProbe, type HostAudit, type HostListOp, type HostMod, type HostTask,
 } from "../src/pages/servers/controlApi";
 import { mockInvoke } from "../src/api/mock";
+import { controlTaskLeftOut } from "../src/pages/servers/ControlCards";
+
+test("a failed upload where every part was refused keeps all reasons alongside partial successes", () => {
+  const failed = { id: "1", kind: "add", state: "failed" as const, result: null,
+    error: { code: "refused", detail: { refused: [{ name: "A", why: "client" }, { name: "B", why: "off" }] } } };
+  const rows = controlTaskLeftOut([failed, { id: "2", kind: "add", state: "done", result: { leftOut: ["C: skipped"] } }]);
+  expect(rows.map((r) => [r.name, r.reason])).toEqual([["A", "client"], ["B", "off"], ["C", "skipped"]]);
+});
 
 const form = (over: Partial<ControlForm> = {}): ControlForm => ({ ...blankControlForm(), host: "srv1.example.com", secret: "pw", ...over });
 

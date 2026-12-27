@@ -825,7 +825,7 @@ class ServerManager:
                 mods_dir,
                 state_dir,
                 req,
-                sync_fn=lambda: sync_mods_directory(server_dir, mods_dir, state_dir, protected_dests=self._protected_dests()),
+                sync_fn=lambda: sync_mods_directory(server_dir, mods_dir, state_dir, protected_dests=self._protected_dests(), running=self.is_running()),
                 uploads_dir=state_dir / control.STATE_SUBDIR / "uploads",
                 save_dir=resolve_save_dir(server_dir, self.dirs["prefix"]),
                 environ=self.environ,
@@ -839,7 +839,7 @@ class ServerManager:
         without a new line in the log."""
         server_dir, mods_dir, state_dir = self.dirs["server"], self.dirs["mods"], self.dirs["state"]
         protected = self._protected_dests()
-        if mods_in_sync(server_dir, mods_dir, state_dir, protected):
+        if mods_in_sync(server_dir, mods_dir, state_dir, protected, running=self.is_running()):
             self._mods_sync_failed = None
             return {"ok": True, "changed": False, "synced": [], "removed": [], "skipped": [], "leftOut": []}
         sig = mods_signature(mods_dir, protected)
@@ -848,7 +848,7 @@ class ServerManager:
         log_info("The mods folder changed since the last sync: syncing it")
         try:
             with self._task_ctx("mods_sync"):
-                res = sync_mods_directory(server_dir, mods_dir, state_dir, protected_dests=protected)
+                res = sync_mods_directory(server_dir, mods_dir, state_dir, protected_dests=protected, running=self.is_running())
         except Exception as exc:
             self._mods_sync_failed = (sig, str(exc))
             raise
