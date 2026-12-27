@@ -821,6 +821,9 @@ void test_window_policy_and_spill_at_16() {
         const auto before_keys = h.all_occupied(1, gc);
         h.run_cleanup(1, gc);
         check(h.all_occupied(1, gc) == before_keys, "all effects conserved even with >16 client keys");
+        check(h.mgr.take_client_key_warnings() == 1, "key overflow reaches the tick log even after saturation");
+        h.run_cleanup(1, gc);
+        check(!h.mgr.take_client_key_warnings(), "key overflow is reported once per owner");
     }
 }
 

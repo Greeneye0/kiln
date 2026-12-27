@@ -533,6 +533,10 @@ class Manager {
     RefusalRing& refusals() noexcept { return refusals_; }
     const RefusalRing& refusals() const noexcept { return refusals_; }
 
+    uint64_t take_client_key_warnings() noexcept {
+        return client_key_warnings_.exchange(0, std::memory_order_relaxed);
+    }
+
     // ---- activation & policy ---------------------------------------------------------------------------------------
     void set_active(bool on, uint32_t inactive_reason = KILN_BUFF_ROOM_REASON_NONE) noexcept {
         inactive_reason_.store(on ? static_cast<uint32_t>(KILN_BUFF_ROOM_REASON_NONE) : inactive_reason,
@@ -579,6 +583,7 @@ class Manager {
         ++world_epoch_;
         records_ = record_stride_ = record_count_ = 0;
         refusals_.clear();
+        client_key_warnings_.store(0, std::memory_order_relaxed);
         world_ = world;
         storage_ = storage;
         step_.store(0, std::memory_order_release);
@@ -593,6 +598,7 @@ class Manager {
         ++world_epoch_;
         records_ = record_stride_ = record_count_ = 0;
         refusals_.clear();
+        client_key_warnings_.store(0, std::memory_order_relaxed);
         world_ = 0;
         storage_ = 0;
         step_.store(0, std::memory_order_release);
@@ -1474,7 +1480,12 @@ class Manager {
 
         out->dirty_window = dirty;
         out->client_keys_over16 = (client_keys > static_cast<int32_t>(kWindow));
-        if (out->client_keys_over16) owner.client_keys_over16_warned = true;
+        if (out->client_keys_over16 && !owner.client_keys_over16_warned && owner.entity && owner.entity <= 64) {
+            // Player entities are slot + 1. Defer logging to Pre, including when the
+            // window was already full of saved effects before the 17th key arrived.
+            client_key_warnings_.fetch_or(uint64_t{1} << (owner.entity - 1), std::memory_order_relaxed);
+            owner.client_keys_over16_warned = true;
+        }
 
         const bool sat = (final_win_used == kWindow && U < static_cast<int32_t>(kCapacity));
         out->window_saturated = sat;
@@ -1533,6 +1544,7 @@ class Manager {
     mutable std::mutex pol_mu_;
     std::shared_ptr<const PolicySnapshot> policy_;
     RefusalRing refusals_;
+    std::atomic<uint64_t> client_key_warnings_{0};
 };
 
 // Resolved addresses and verified frame/struct offsets for the 9 mid-hook callbacks (portable & host-testable).

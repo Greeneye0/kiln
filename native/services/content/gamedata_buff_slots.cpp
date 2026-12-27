@@ -862,6 +862,12 @@ void on_pre_tick_impl(uint64_t step) {
     const uintptr_t world = s.manager->server_world();
     if (!world || s.api->world(KILN_WORLD_SERVER) != world) return;
     s.manager->set_step(step);
+    static_assert(KILN_PLAYERS_MAX_SLOTS <= 64);
+    auto warnings = s.manager->take_client_key_warnings();
+    for (uint32_t player = 1; warnings; ++player, warnings >>= 1)
+        if (warnings & 1)
+            LOGW("gamedata: player %u has more than 16 Buff effects used by item or interaction checks. "
+                 "Their game cannot see all of them and can refuse an action.", player);
     refresh_policy_if_needed();
     sync_live_players(world);
 }
