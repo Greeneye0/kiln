@@ -57,6 +57,24 @@ static std::string read_file(const fs::path& p) {
 int main() {
     using namespace ksf::prepass_guard;
 
+    // 0. kiln: a "format" that is not a number (a hand edit, a damaged file) is no record, as format 2 is: never an
+    // exception out of the core's boot (early_plugins::settle_prepass)
+    {
+        for (const char* text : {R"({"format":"1","status":"running"})", R"({"format":null,"status":"running"})",
+                                 R"({"format":[1],"status":"running"})", R"({"format":{},"status":"running"})"}) {
+            bool threw = false;
+            std::optional<Record> r;
+            try {
+                r = parse_record(std::string_view{text});
+            } catch (...) {
+                threw = true;
+            }
+            check(!threw && !r, "a format that is not a number is no record, and throws nothing", text);
+        }
+        check(parse_record(std::string_view{R"({"format":1,"status":"running"})"}).has_value(), "format 1 is still read");
+        check(!parse_record(std::string_view{R"({"format":2,"status":"running"})"}), "format 2 is still no record");
+    }
+
     // 1. Idle fast path: lock free, no running record, no stage -> Idle with 0 ms wait.
     {
         TempDir d("idle");
