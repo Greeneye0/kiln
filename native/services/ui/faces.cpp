@@ -3,7 +3,7 @@
 // plan; this file owns their Vulkan side on the overlay's device and draws them in the overlay's render pass, before
 // ImGui's draw lists (vk.cpp draw()): one instanced draw per batch (six vertices a face, the faces in a host-visible
 // buffer written once per faces_set), alpha blended, no depth attachment. A batch tested against the scene depth reads
-// Kiln's copy of the game's depth (an R32 float storage image of the game's render size) in its fragment shader.
+// Kiln's R32 float copy of the game's depth with a nearest sampler and that copy's sub-pixel jitter.
 // The depth copies: faces_depth.cpp's command in the game's command buffer calls copy_depth on the game's render thread,
 // which records a compute copy of the game's depth into the oldest of three images (never the one the overlay reads). The
 // overlay takes the newest copy recorded before this present began, from the last two frames (a frame's copy is submitted
@@ -152,7 +152,7 @@ struct Fns {
     }
 };
 
-// An R32 float storage image (a depth copy, or the stand-in a frame without depth binds) and the faces' set for it.
+// An R32 float image for storage and sampling (depth copy or stand-in) and its combined image sampler set.
 struct Image {
     VkImage image = VK_NULL_HANDLE;
     VkDeviceMemory memory = VK_NULL_HANDLE;

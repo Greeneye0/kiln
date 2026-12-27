@@ -25,7 +25,6 @@ layout(push_constant) uniform P {
     uint jitter;
 } p;
 layout(location = 0) in vec2 v_uv;
-layout(location = 1) in float v_dist;
 layout(location = 0) out vec4 o;
 
 vec4 cov4(vec4 d, vec4 du_x, vec4 du_y, float inv_z, vec2 g_tex, float n, float fa) {

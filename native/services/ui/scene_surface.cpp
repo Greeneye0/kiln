@@ -4,7 +4,7 @@
 // a surface, no vertex buffer, alpha blended, no depth attachment. The texture is a render texture's picture through
 // the overlay's external texture set (render_texture.cpp surface_source, which marks its use in this frame like an ImGui
 // draw, so its images stay until the frame completed): ImGui's texture layout, a SAMPLED_IMAGE, sampled with Kiln's own
-// immutable sampler at set 2. A surface tested against the scene depth reads the copy world faces read (faces.cpp
+// sampler at set 2 (selected by mip count). A surface tested against the scene depth reads the copy world faces read (faces.cpp
 // surface_depth: the newest copy recorded before this present began, from the last two frames), with faces.frag's test,
 // and projects with render.cpp's rendered-frame camera (camera/VisualFrameReady, stamped with vk_presents() so it matches
 // the same frame as the depth copy; falling back to ClientPlayerInput.camera). Nothing of the game is read, called or
