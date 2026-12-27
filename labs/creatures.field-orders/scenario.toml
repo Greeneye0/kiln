@@ -46,6 +46,10 @@ expect = "field.HEARD.both and field.HEARD.clean and field.HEARD.d1 < 15 and fie
 id = "both spatial queries finished without truncation"
 expect = "field.QUERIES.complete"
 
+[[control]]
+id = "the dragon was standing before the takeoff order"
+expect = "field.GROUND.standing"
+
 [[fact]]
 id = "a rollback restores both cells, leaves no history and preserves a later write"
 expect = "rollback(field.RESTORE, field.KEEP)"
@@ -81,3 +85,11 @@ expect = "field.FOLLOW.ok and field.FOLLOW.around and field.FOLLOW.moved > 4 and
 [[fact]]
 id = "direct control reports either the attempt to fly or a reason for refusal on a live dragon"
 expect = 'field.CONTROL.alive and field.CONTROL.result != ""'
+
+[[fact]]
+id = "the dragon fought and landed a blow, stopped fighting on hold, then retargeted the bot after release"
+expect = "field.FIGHT.fought and field.FIGHT.damageHits > 0 and field.FIGHT.held and field.FIGHT.resumed and field.FIGHT.resumeTicks < 120"
+
+[[fact]]
+id = "removing a dragon under orders clears its circle"
+expect = "field.REMOVED.ordered and field.REMOVED.gone and field.REMOVED.empty"

@@ -156,16 +156,18 @@ public sealed class FieldLabMod : Mod
         var d2 = World.Position(b.Id)?.DistanceTo(point);
         Creatures.MakeNoise(point, 15, source: player);
         CreatureNoiseInfo? heard = null;
-        bool outside = false;
+        bool outside = false, farReacted = false;
         for (int i = 0; i < 120; i++)
         {
             await Wait(1);
-            heard ??= near.LastNoise;
+            // The position can arrive a step before the AI turns and records a source.
+            if (near.LastNoise is { } sample && heard?.Source != player) heard = sample;
             outside |= far.LastNoise is not null;
+            farReacted |= far.State is EnemyState.Investigate or EnemyState.ReactToNoise or EnemyState.Combat;
         }
         Creatures.MakeNoise(point, 25, source: a.Id);
         await Wait(5);
-        Note("HEARD", new { clean, d1, d2, states, outside, distance = heard?.Position.DistanceTo(point),
+        Note("HEARD", new { clean, d1, d2, states, outside, farReacted, distance = heard?.Position.DistanceTo(point),
             source = heard?.Source == player, latest = heard?.IsLatestSuspicion,
             self = near.LastNoise?.Source == a.Id, both = a.IsAlive && b.IsAlive });
 
@@ -215,7 +217,19 @@ public sealed class FieldLabMod : Mod
         var dragon = await Ready(await Spawn.Entity(new Guid("2a96cb70-4c58-42d9-82b1-2b3163ca0502"),
             Ground(p with { X = p.X + 28 }), options: Temporary));
         var creature = Creatures.Of(dragon.Id);
+        for (var t = 0; t < 120 && Creatures.FootingOf(dragon.Id) != BodyFooting.Standing; t++) await Wait(1);
+        Note("GROUND", new { standing = Creatures.FootingOf(dragon.Id) == BodyFooting.Standing });
         var life = Combat.GetHealth(player)?.Current;
+        int hits = 0;
+        // Keep this first-level probe alive through the release test. Count only applied damage.
+        using var limit = Events.On<EntityHurtEvent>(e =>
+        {
+            if (e.Target == player && e.Amount > 1 && (e.Attacker == dragon.Id || e.Source == dragon.Id)) e.Amount = 1;
+        });
+        using var count = Events.On<EntityDamagedEvent>(e =>
+        {
+            if (e.Target == player && e.Amount > 0 && (e.Attacker == dragon.Id || e.Source == dragon.Id)) hits++;
+        });
         var order = creature.Circle(CircleOrder.Of(p) with
             { Radius = 40, Height = 25, HoldFire = true, Direction = CircleDirection.Left });
         for (int i = 0; i < 20; i++)
@@ -226,7 +240,7 @@ public sealed class FieldLabMod : Mod
             Note("TURN", new { i, ok = order.Ok, reason = order.Reason, phase = s?.Phase.ToString(),
                 state = s?.State.ToString(), detail = s?.Detail, flying = s?.Flying, hold = s?.HoldingFire,
                 mine = s?.Mine, radius = (at with { Y = p.Y }).DistanceTo(p), height = at.Y - p.Y,
-                hp = Combat.GetHealth(player)?.Current, life });
+                x = at.X - p.X, z = at.Z - p.Z, hits, hp = Combat.GetHealth(player)?.Current, life });
         }
         var follow = creature.Circle(CircleOrder.Of(player) with { Radius = 20, Height = 10 });
         var before = World.Position(player);
@@ -234,9 +248,27 @@ public sealed class FieldLabMod : Mod
         await Wait(120);
         var now = creature.Circling;
         var target = World.Position(player)!.Value;
+        bool fought = false;
+        for (var t = 0; t < 1200 && (!fought || hits == 0); t++)
+        {
+            fought |= creature.Circling?.Phase == CirclePhase.Fighting && creature.Target == player;
+            await Wait(1);
+        }
+        var damageHits = hits;
+        var peace = creature.Circle(CircleOrder.Of(player) with { Radius = 20, Height = 10, HoldFire = true });
+        await Wait(120);
+        var silent = creature.Circling;
         var stop = creature.StopCircling();
-        await Wait(5);
+        int resumeTicks = 0;
+        while (resumeTicks < 120 && creature.Target != player)
+        {
+            await Wait(1);
+            resumeTicks++;
+        }
+        await Wait(1);
         var released = creature.Circling;
+        Note("FIGHT", new { fought, damageHits, held = peace.Ok && silent is { HoldingFire: true, Mine: true }
+            && silent.Phase != CirclePhase.Fighting, resumeTicks, resumed = creature.Target == player });
         var hover = creature.FlyTo(p with { Y = p.Y + 15 });
         await Wait(120);
         var hoverState = creature.Circling;
@@ -263,5 +295,11 @@ public sealed class FieldLabMod : Mod
             await CreatureControl.Release(ask.Lease);
         }
         Note("CONTROL", new { acquired = ask.Ok, active, result, alive = dragon.IsAlive });
+        var final = creature.Circle(CircleOrder.Of(player) with { HoldFire = true });
+        await Wait(12);
+        var owned = creature.Circling?.Mine == true;
+        Spawn.Destroy(dragon.Id);
+        await Wait(12);
+        Note("REMOVED", new { ordered = final.Ok && owned, gone = !dragon.IsAlive, empty = creature.Circling is null });
     }
 }
