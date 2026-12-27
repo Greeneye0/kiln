@@ -122,15 +122,33 @@ public:
     static constexpr double kLimitMs = 3.0;     // a step
     static constexpr double kWindowSeconds = 3.0;
 
-    // Job threads: true when this call is timed; `calls` is then how many it stands for.
-    static bool due(uint32_t& calls) noexcept {
-        thread_local uint32_t since = 0, next = 1;
-        if (++since < next) return false;
-        calls = since;
-        since = 0;
-        next = kSampleEvery;
+    // Sample at the start of every profile, even on workers that ran a previous one.
+    static bool due(uint32_t& calls, uint64_t generation = 0) noexcept {
+        auto& s = sampler();
+        if (s.generation != generation) s = Sampler{generation};
+        if (++s.since < s.next) return false;
+        calls = s.since;
+        s.since = 0;
+        s.next = kSampleEvery;
         return true;
     }
+
+    // A step can itself take tens of seconds. After one very slow sample, time the next
+    // call too. Eight in a row after three seconds stop the work on the worker itself.
+    // No lock, log or unsubscribe here. The next world Pre handles those.
+    void observe(uint32_t kind, int64_t ticks, uint32_t calls, int64_t now, int64_t frequency) noexcept {
+        sample(kind, ticks, calls);
+        auto& s = sampler();
+        if (double(ticks) * 1000.0 <= kLimitMs * double(frequency)) {
+            s.slow = 0;
+            return;
+        }
+        s.next = 1;
+        if (++s.slow >= kMinSamples && double(now - began_.load(std::memory_order_relaxed)) >= kWindowSeconds * double(frequency))
+            paused_.store(true, std::memory_order_release);
+    }
+
+    bool paused() const noexcept { return paused_.load(std::memory_order_acquire); }
 
     // Job threads: a timed call spent `ticks` in the profiler itself and stands for `calls` calls of a world of `kind`.
     void sample(uint32_t kind, int64_t ticks, uint32_t calls) noexcept {
@@ -146,6 +164,8 @@ public:
     // Under the caller's lock, with no sampling thread of an older session able to matter.
     void reset(int64_t now) noexcept {
         std::lock_guard lock(mu_);
+        paused_.store(false, std::memory_order_release);
+        began_.store(now, std::memory_order_relaxed);
         clear(now);
     }
 
@@ -194,6 +214,16 @@ public:
     }
 
 private:
+    struct Sampler {
+        uint64_t generation = 0;
+        uint32_t since = 0, next = 1, slow = 0;
+    };
+    static Sampler& sampler() noexcept {
+        thread_local Sampler s;
+        return s;
+    }
+    std::atomic<bool> paused_{false};
+    std::atomic<int64_t> began_{0};
     static constexpr unsigned kCallShift = 48;  // a sample: calls above, ticks below
     static constexpr uint64_t kTickMask = (uint64_t(1) << kCallShift) - 1;
     void clear(int64_t now) noexcept {

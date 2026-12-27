@@ -108,16 +108,19 @@ GameSystems.TurnAllOn();                                   // release this calle
   kiln.types tells it through `external_runner()`.
 - `GameSystems.Hook` hooks the update function's code, so it runs for every world of the process that runs the
   program (on a host: the server world and the client world), and it runs inside any wrap of that program.
-- The profiler measures CPU time summed over every thread (not frame time). `ms / ProfileSeconds` is ms per second.
+- The profiler sums elapsed slice time across threads, including time spent waiting. Concurrent slices overlap.
+  `ms / ProfileSeconds` gives milliseconds per second.
 - What it costs. With nothing switched off and the profiler off, no clock is read and no game memory. While a system
   is switched off, each program slice reads which program it runs (two guarded reads, no system call). While the
   profiler runs, each slice also takes two clock reads and a few atomic writes; its numbers include that. Through
   0.2.0-dev.33.37 each of those reads first asked Windows how large the memory region around it was, which in a game
   with several GB of memory takes milliseconds: `/systems profile on` could stand the game nearly still. The reads are
   direct now (not yet seen in a real game).
-- The profiler watches its own cost: it times one call in 256 of its own two callbacks, and when that passes 3 ms a
-  step over 3 seconds it switches itself off. It says so once in kiln.log, in `status()`'s detail (which `/systems top`
-  shows) and, when a chat command started it, in a reply to that command (not yet seen in a real game).
+- The profiler samples its own callbacks once every 256 calls on each worker. It switches off if the estimated
+  overhead exceeds 3 ms per step over 3 seconds. After a sample above 3 ms it checks the next call too. Once the
+  profile has run for 3 seconds, eight consecutive slow calls stop timing even before the step ends.
+  The next world step removes the profiling subscriptions and records the reason in kiln.log and in the detail
+  shown by `/systems top`. A chat starter should also receive a reply on the server tick (not yet seen in a real game).
 
 ## Events
 ```csharp

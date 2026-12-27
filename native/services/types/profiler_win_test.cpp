@@ -453,6 +453,56 @@ int h_test() {
         H_CHECK(h_live == 0, "released: %d subscribed", h_live.load());
     }
 
+    // Time the same program body on its own and between real callbacks. The recorded
+    // time must include the whole body and cannot exceed the outer elapsed time.
+    {
+        KilnCallFrame frame{};
+        frame.gpr[0] = reinterpret_cast<uint64_t>(&w->server);
+        frame.gpr[1] = reinterpret_cast<uint64_t>(&w->slices[7]);
+        KilnGameFuncCall call{};
+        call.size = sizeof call;
+        call.frame = &frame;
+        auto tick = [] { LARGE_INTEGER n{}; QueryPerformanceCounter(&n); return n.QuadPart; };
+        auto body = [&] {
+            const auto start = tick();
+            while (tick() - start < g_qpf / 500) YieldProcessor();
+            return tick() - start;
+        };
+        const auto plain = body();
+        profile(true);
+        const auto start = tick();
+        h_before.load()(&call, h_before_user.load());
+        const auto inside = body();
+        h_after.load()(&call, h_after_user.load());
+        const auto elapsed = tick() - start;
+        profile(false);
+        const auto measured = g_ticks[7].load();
+        H_CHECK(g_calls[7] == 1 && measured >= uint64_t(inside) && measured <= uint64_t(elapsed),
+                "the program time is between the body and both callbacks");
+        std::printf("program ms: off %.4f, on %.4f, reported %.4f, including hooks %.4f\n",
+                    1000.0 * plain / g_qpf, 1000.0 * inside / g_qpf, 1000.0 * measured / g_qpf, 1000.0 * elapsed / g_qpf);
+
+        // One long step. Inject 33 ms into each sampled before callback without sleeping.
+        // The worker must stop the costly work before a world thread can run Pre.
+        profile(true);
+        g_prof_cost.reset(tick() - 4 * g_qpf);
+        h_log_lines.clear();
+        std::thread worker([&] {
+            for (int i = 0; i < 128; ++i) {
+                h_before.load()(&call, h_before_user.load());
+                if (t_runner_depth) t_runner_stack[t_runner_depth - 1].cost = g_qpf / 30;
+                h_after.load()(&call, h_after_user.load());
+            }
+        });
+        worker.join();
+        H_CHECK(h_counted() > 0 && h_counted() < 128 && h_live == 2 && h_log_lines.empty(),
+                "worker stops timing inside a frozen step, leaving unsubscribe to Pre (%llu calls)", h_counted());
+        guard_step(KILN_WORLD_SERVER);
+        guard_step(KILN_WORLD_SERVER);
+        H_CHECK(h_live == 0 && h_log_lines.size() == 1, "Pre removes both hooks and reports the stop once");
+        profile(false);
+    }
+
     // the guard: cheap calls leave the profiler on; dear ones switch it off, once, with a note
     {
         KilnTypesStatus s{};

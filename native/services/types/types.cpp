@@ -453,11 +453,11 @@ void revoke_runner() {
 void runner_before(gf::types::programRunner::BeforeEvent& ev) {
     const bool switching = g_off_count.load(std::memory_order_acquire) != 0;
     const uint64_t state = g_prof_state.load(std::memory_order_acquire);
-    const bool profiling = profile_state_active(state);
+    const bool profiling = profile_state_active(state) && !g_prof_cost.paused();
     if (!switching && !profiling) return;
     uint32_t calls = 0;
     LARGE_INTEGER entered{};
-    if (profiling && ProfileCostGuard::due(calls)) QueryPerformanceCounter(&entered);
+    if (profiling && ProfileCostGuard::due(calls, profile_state_generation(state))) QueryPerformanceCounter(&entered);
     const int64_t i = sys_index_of_slice(ev.slice);
     // g_off is republished whenever an owner's request changes or a revoked owner is reaped (on_pre)
     if (switching && i >= 0 && g_off[size_t(i)].load(std::memory_order_relaxed)) {
@@ -491,12 +491,11 @@ void runner_after(gf::types::programRunner::AfterEvent& ev) {
     if (!profile_state_accepts(g_prof_state.load(std::memory_order_acquire), frame.generation)) return;
     LARGE_INTEGER b{};
     QueryPerformanceCounter(&b);
+    // Drain samples as well as counters. An old worker must never stop a new profile.
+    const ProfileWriterGate::Guard writer(g_prof_writers);
+    if (!profile_state_accepts(g_prof_state.load(std::memory_order_seq_cst), frame.generation)) return;
     if (frame.system >= 0) {
-        // Guard counter updates with a lock-free striped writer count so profile() zeroing and SET displacement
-        // never race with in-flight counter writes (Dekker seq_cst order against inactive g_prof_state publish).
         const size_t i = size_t(frame.system);
-        const ProfileWriterGate::Guard writer(g_prof_writers);
-        if (!profile_state_accepts(g_prof_state.load(std::memory_order_seq_cst), frame.generation)) return;
         g_calls[i].fetch_add(1, std::memory_order_relaxed);
         g_ticks[i].fetch_add(uint64_t(std::max<int64_t>(0, b.QuadPart - frame.start_qpc)), std::memory_order_relaxed);
         if (frame.kind < 8) g_kinds[i].fetch_or(uint8_t(1u << frame.kind), std::memory_order_relaxed);
@@ -504,7 +503,7 @@ void runner_after(gf::types::programRunner::AfterEvent& ev) {
     if (frame.calls) {
         LARGE_INTEGER c{};
         QueryPerformanceCounter(&c);
-        g_prof_cost.sample(frame.kind, frame.cost + (c.QuadPart - b.QuadPart), frame.calls);
+        g_prof_cost.observe(frame.kind, frame.cost + (c.QuadPart - b.QuadPart), frame.calls, c.QuadPart, g_qpf);
     }
 }
 
@@ -818,13 +817,18 @@ void guard_step(uint32_t kind) {
     LARGE_INTEGER now{};
     QueryPerformanceCounter(&now);
     double ms = 0, seconds = 0;
-    if (!g_prof_cost.step(kind, now.QuadPart, g_qpf, ms, seconds)) return;
+    const bool stalled = g_prof_cost.paused();
+    if (!stalled && !g_prof_cost.step(kind, now.QuadPart, g_qpf, ms, seconds)) return;
     std::lock_guard lock(g_sys_mu);
     if (!g_profile.active || g_profile.generation != profile_state_generation(state)) return;  // stopped or restarted
     (void)set_profile_locked(false);
     char text[200];
-    std::snprintf(text, sizeof text, "the profiler switched itself off: it cost about %.1f ms a step over %.0f s "
-                  "(its limit is %.0f ms)", ms, seconds, ProfileCostGuard::kLimitMs);
+    if (stalled)
+        std::snprintf(text, sizeof text, "the profiler switched itself off: %zu consecutive calls cost over %.0f ms each",
+                      ProfileCostGuard::kMinSamples, ProfileCostGuard::kLimitMs);
+    else
+        std::snprintf(text, sizeof text, "the profiler switched itself off: it cost about %.1f ms a step over %.0f s "
+                      "(its limit is %.0f ms)", ms, seconds, ProfileCostGuard::kLimitMs);
     g_prof_notes.push_back(g_detail.empty() ? std::string(text) : g_detail + "; " + text);
     g_prof_note = &g_prof_notes.back();
     logf(KILN_LOG_WARN, "types: %s; what it measured until then: /systems top", text);
