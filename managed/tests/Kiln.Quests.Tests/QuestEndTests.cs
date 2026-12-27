@@ -69,6 +69,34 @@ public sealed class QuestEndTests
     }
 
     [Fact]
+    public void A_second_spawn_cannot_start_after_the_first_one_changes_worlds()
+    {
+        var q = new QuestDefinition { Id = "wolves", ModId = "test" };
+        var step = new QuestStep { Id = "pack", NoMarker = true, Site = new() { At = new WorldPosition(1, 2, 3), Exact = true },
+            Spawns = [new() { Template = "Wolf" }, new() { Template = "Bear" }] };
+        var phase = Lifecycle.Phase;
+        var spawned = new List<string>();
+        try
+        {
+            QuestPlaces.SpawnForTests = template =>
+            {
+                spawned.Add(template);
+                Lifecycle.Phase = ServerPhase.Booting;
+                QuestPlaces.WorldStarted();
+                return Task.FromResult(new EntityId(92617));
+            };
+            QuestPlaces.EnterStep(q, QuestHolder.World, new() { StepId = step.Id }, step);
+            Assert.Equal(["Wolf"], spawned);
+        }
+        finally
+        {
+            QuestPlaces.SpawnForTests = null;
+            Lifecycle.Phase = phase;
+            QuestPlaces.WorldStarted();
+        }
+    }
+
+    [Fact]
     public void Each_creature_counts_once_even_if_a_body_is_removed_before_a_late_death()
     {
         ulong serial = 7;

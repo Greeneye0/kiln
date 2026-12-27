@@ -381,9 +381,11 @@ internal static class QuestPlaces
         try
         {
             var session = Lifecycle.ServerSession;
+            var moves = rec.Moves;
             var at = await Where(q, step, h, rec).OnTick();
-            if (session != Lifecycle.ServerSession || Lifecycle.Phase == ServerPhase.Stopping) return;
-            if (rec.Status != QuestStatus.Active || rec.StepId != step.Id) return;
+            bool StillHere() => session == Lifecycle.ServerSession && Lifecycle.Phase != ServerPhase.Stopping &&
+                rec.Moves == moves && rec.Status == QuestStatus.Active && rec.StepId == step.Id;
+            if (!StillHere()) return;
             if (at is not { } p)
             {
                 // nobody to search around yet, or the NPC comes later: asked again
@@ -399,7 +401,12 @@ internal static class QuestPlaces
                 NativeQuests.ShowMarker(q, step, p);
                 if (step.Marker?.Waypoint ?? true) QuestMarkers.Set(h, p, q.FullId);
             }
-            for (var i = 0; i < step.Spawns.Count; i++) StartEncounter(q, step, step.Spawns[i], i, h, rec, p);
+            for (var i = 0; i < step.Spawns.Count; i++)
+            {
+                // Each spawn can run a handler that ends the step or changes worlds.
+                if (!StillHere()) return;
+                StartEncounter(q, step, step.Spawns[i], i, h, rec, p);
+            }
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
