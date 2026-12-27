@@ -73,6 +73,80 @@ public sealed class UntaggedPlainConfig
 
 public sealed class ConfigShowWhenTests : KilnTest
 {
+    [Flags]
+    public enum Lights { None = 0, Red = 1, Blue = 2 }
+
+    public class BaseOptions
+    {
+        [ConfigKey("power"), Synced] public bool On = true;
+        [ConfigIgnore] public bool Ignored { get; set; }
+    }
+
+    public sealed class Options : BaseOptions
+    {
+        public Lights Colours { get; set; }
+        [ShowWhen(nameof(On))] public bool Child { get; set; }
+        [ShowWhen(nameof(Ignored))] public bool Gone { get; set; }
+        [ShowWhen(nameof(Colours), (Lights)8)] public bool Unknown { get; set; }
+        [ShowWhen(nameof(Colours), Lights.Red | Lights.Blue)] public bool Unnamed { get; set; }
+        [ShowWhen(nameof(Colours), 1)] public bool Number { get; set; }
+        [ShowWhen(nameof(On), null!)] public bool Missing { get; set; }
+        [ShowWhen(nameof(On), true, null!)] public bool Mixed { get; set; }
+        [Collapsed] public bool Leaf { get; set; }
+    }
+
+    [Theory]
+    [InlineData("unknown")]
+    [InlineData("unnamed")]
+    [InlineData("number")]
+    [InlineData("gone")]
+    [InlineData("missing")]
+    [InlineData("mixed")]
+    [InlineData("leaf")]
+    public void Invalid_tags_on_world_settings_warn_once_and_never_gate_the_entry(string path)
+    {
+        var cfg = As(NewMod("worldshow"), () => Config.RegisterWorld<Options>());
+        Assert.Single(cfg.TagWarnings, w => w.StartsWith($"entry '{path}':", StringComparison.Ordinal));
+        Assert.Empty(Entry(cfg, path).ShowWhen);
+        Assert.True(cfg.IsUsed(path));
+    }
+
+    [Fact]
+    public void An_inherited_field_uses_its_config_key_and_follows_server_values()
+    {
+        var cfg = Register<Options>("syncedshow");
+        Assert.Equal("power", Assert.Single(Entry(cfg, "child").ShowWhen).Path);
+        Assert.True(cfg.IsUsed("child"));
+        using var state = System.Text.Json.JsonDocument.Parse("""{"power":false}""");
+        cfg.ApplyServerValues(state.RootElement);
+        Assert.False(cfg.IsUsed("child"));
+        cfg.ClearServerValues();
+        Assert.True(cfg.IsUsed("child"));
+    }
+
+    [Fact]
+    public void Nearby_numbers_are_distinct_and_unrelated_types_do_not_throw()
+    {
+        var large = new ConfigCondition("size", [1000000000d], false);
+        Assert.False(large.Holds(1000000001d));
+        Assert.False(large.Holds(DateTime.UnixEpoch));
+        Assert.False(new ConfigCondition("size", [float.Epsilon], false).Holds(0d));
+        Assert.True(new ConfigCondition("size", [1e-35f], false).Holds("1e-35"));
+    }
+
+    [Fact]
+    public void A_chain_does_not_recheck_the_same_section_for_every_link()
+    {
+        var cfg = Register<ShowWhenConfig>("chain");
+        var paths = new List<string>();
+        Assert.True(cfg.IsUsed("first.drops", path =>
+        {
+            paths.Add(path);
+            return path == "first.motion" ? FountainMotion.Fountain : cfg.Get(path);
+        }));
+        Assert.Equal(["fountains", "first.height", "first.motion"], paths);
+    }
+
     private ConfigFile Register<T>(string id) where T : class, new()
     {
         var mod = NewMod(id);
