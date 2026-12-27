@@ -426,10 +426,10 @@ internal static class TerrainAnswers
 /// <summary>The terrain observation and pending answers for the current server world.</summary>
 internal sealed class TerrainAnswerTracker(Func<long> session, Func<bool> observe)
 {
-    private sealed class Waiter(DateTime until, object? owner)
+    private sealed class Waiter(long started, TimeSpan timeout, object? owner)
     {
         public object? Owner = owner;
-        public readonly DateTime Until = until;
+        public bool Expired(long now) => TimeSpan.FromMilliseconds(now - started) >= timeout;
         public readonly TaskCompletionSource<TerrainAnswer?> Done = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
@@ -440,7 +440,7 @@ internal sealed class TerrainAnswerTracker(Func<long> session, Func<bool> observ
     // asked for them: a blast started after this step's Pre would run unseen. So Arm keeps the interest on for a while
     // after the last blast, and a blast waits one step when it is not on yet.
     private static readonly TimeSpan KeepArmed = TimeSpan.FromSeconds(10);
-    private DateTime _keepUntil;
+    private long _keepUntil;
     private long _armedSession = -1;
     private long _wantedSession = -1;
 
@@ -462,7 +462,7 @@ internal sealed class TerrainAnswerTracker(Func<long> session, Func<bool> observ
         Volatile.Write(ref _armedSession, nativeOn ? current : -1);
         if (!Wants) return;
         lock (Waiting)
-            if (DateTime.UtcNow >= _keepUntil && !Waiting.Keys.Any(k => k.Session == current))
+            if (Environment.TickCount64 >= _keepUntil && !Waiting.Keys.Any(k => k.Session == current))
                 Volatile.Write(ref _wantedSession, -1);
     }
 
@@ -473,7 +473,7 @@ internal sealed class TerrainAnswerTracker(Func<long> session, Func<bool> observ
         if (!Observe()) return true;  // no answers to see: nothing to wait for
         lock (Waiting)
         {
-            _keepUntil = DateTime.UtcNow + KeepArmed;
+            _keepUntil = Environment.TickCount64 + (long)KeepArmed.TotalMilliseconds;
             Volatile.Write(ref _wantedSession, session());
         }
         return Volatile.Read(ref _armedSession) == session();
@@ -482,7 +482,7 @@ internal sealed class TerrainAnswerTracker(Func<long> session, Func<bool> observ
     internal Task<TerrainAnswer?> Wait(EntityId impact, TimeSpan timeout, object? owner = null)
     {
         if (!Observe()) return Task.FromResult<TerrainAnswer?>(null);
-        var w = new Waiter(DateTime.UtcNow + timeout, owner);
+        var w = new Waiter(Environment.TickCount64, timeout, owner);
         lock (Waiting)
         {
             var key = (Session: session(), Entity: impact.Value);
@@ -541,10 +541,10 @@ internal sealed class TerrainAnswerTracker(Func<long> session, Func<bool> observ
         List<Waiter> late = [];
         lock (Waiting)
         {
-            var now = DateTime.UtcNow;
             if (Waiting.Count == 0) return;
+            var now = Environment.TickCount64;
             foreach (var (k, w) in Waiting.ToArray())
-                if (k.Session != session() || w.Until <= now)
+                if (k.Session != session() || w.Expired(now))
                 {
                     Waiting.Remove(k);
                     late.Add(w);

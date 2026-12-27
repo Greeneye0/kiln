@@ -399,7 +399,7 @@ public static unsafe class TypedHooks
             HooksGate.RequireOpen(api, mod);
             var pending = HookHandle.NewPending();
             HooksGate.Track(mod);
-            mod.Retiring += pending.Remove;
+            if (!mod.TryOnRetiring(pending.Remove)) throw HooksGate.Retired(api, mod);
             void InstallPending()
             {
                 if (!mod.Alive || pending.State == HookRegistrationState.Removed) return;

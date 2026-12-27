@@ -46,21 +46,19 @@ internal static unsafe class PlayerStorageRuntime
         if (!mod.Alive) throw new InvalidOperationException($"{mod.Info.Id} is unloading");
         if (equipment) key = "_e1." + key;
         var storage = new PlayerStorage(key, mod.Info.Id + ":" + key, slots, filter, death, mod.Owner, mod);
-        bool watch;
         lock (Gate)
         {
             if (Registered.Any(s => s.FullKey == storage.FullKey))
                 throw new InvalidOperationException($"{storage.FullKey} is registered already (once per key per mod load)");
             if (Registered.Count(s => s.Mod == mod) >= StorageNative.MaxPerMod)
                 throw new InvalidOperationException($"{mod.Info.Id} has {StorageNative.MaxPerMod} player storages already, the most a mod may have");
+            if (!mod.TryWatchRetirement(Watched, Retire)) throw new InvalidOperationException($"{mod.Info.Id} is unloading");
             // a Where filter is evaluated once over the catalog: now when the world has loaded its items and this is the
             // tick thread (the catalog is read there), else at the service tick once it has
             if (filter.NeedsCatalog && (!Game.IsTickThread || Items.All.Count == 0)) Pending.Add(storage);
             else TakeNative(t, storage, throwing: true);
             Registered.Add(storage);
-            watch = Watched.Add(mod);
         }
-        if (watch) mod.Retiring += () => Retire(mod);
         Start();
         return storage;
     }
@@ -392,16 +390,14 @@ internal static unsafe class PlayerStorageRuntime
         if (mod is { Alive: false }) throw new InvalidOperationException("the mod is unloading");
         var tcs = new TaskCompletionSource<MoveResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         long key;
-        lock (ReturnGate)
+        lock (Gate)
         {
-            key = ++_nextReturn;
-            Returns[key] = new PendingReturn(tcs, mod);
-        }
-        if (mod != null)
-        {
-            bool watch;
-            lock (Gate) watch = Watched.Add(mod);
-            if (watch) mod.Retiring += () => Retire(mod);
+            if (mod != null && !mod.TryWatchRetirement(Watched, Retire)) throw new InvalidOperationException("the mod is unloading");
+            lock (ReturnGate)
+            {
+                key = ++_nextReturn;
+                Returns[key] = new PendingReturn(tcs, mod);
+            }
         }
         var bytes = Encoding.UTF8.GetBytes(fullKey);
         int rc;

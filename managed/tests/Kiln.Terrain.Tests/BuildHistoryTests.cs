@@ -13,6 +13,55 @@ public sealed class BuildHistoryTests
     private static BuildOptions Options(uint actor) => new() { Actor = new EntityId(actor) };
 
     [Fact]
+    public async Task Undo_and_redo_follow_the_account_across_slots()
+    {
+        using var kiln = Start();
+        const ulong steam = 76561190000000981;
+        var ada = kiln.Players.Join("Ada", steam);
+        kiln.Step();
+        var options = Options(ada.Entity.Value);
+        var owner = kiln.Run(() => Build.JournalOwner(options));
+        kiln.Run(() => Build.Write(Box, [Voxel.Of(2), Voxel.Of(2)], options));
+        Assert.Single(Build.History(owner));
+        await kiln.Run(() => Build.Undo(owner));
+        Assert.Single(Build.RedoHistory(owner));
+        Assert.True(ada.Leave());
+        kiln.Step();
+        var bob = kiln.Players.Join("Bob", steam + 1);
+        var back = kiln.Players.Join("Ada", steam);
+        kiln.Step();
+        Assert.Equal(ada.Entity, bob.Entity);
+        Assert.NotEqual(ada.Entity, back.Entity);
+        Assert.Empty(Build.RedoHistory(kiln.Run(() => Build.JournalOwner(options))));
+        var again = kiln.Run(() => Build.JournalOwner(Options(back.Entity.Value)));
+        Assert.Equal(owner, again);
+        await kiln.Run(() => Build.Redo(again));
+        Assert.Single(Build.History(again));
+        Assert.Empty(Build.History(kiln.Run(() => Build.JournalOwner(options))));
+    }
+
+    [Fact]
+    public async Task Numeric_player_filters_still_mean_the_current_occupant()
+    {
+        using var kiln = Start();
+        var ada = kiln.Players.Join("Ada", 76561190000000991);
+        kiln.Step();
+        var slot = $"player:{ada.Entity.Value}";
+        var options = Options(ada.Entity.Value);
+        kiln.Run(() => Build.Write(Box, [Voxel.Of(2), Voxel.Of(2)], options));
+        Assert.Single(Build.History(slot));
+        await kiln.Run(() => Build.Undo(slot));
+        Assert.Single(Build.RedoHistory(slot));
+        Assert.True(ada.Leave());
+        kiln.Step();
+        var bob = kiln.Players.Join("Bob", 76561190000000992);
+        kiln.Step();
+        Assert.Equal(ada.Entity, bob.Entity);
+        Assert.Empty(Build.RedoHistory(slot));
+        Assert.Null(await kiln.Run(() => Build.Redo(slot)));
+    }
+
+    [Fact]
     public void An_owners_edits_do_not_evict_another_owners_history()
     {
         FakeBuildTable.Use();

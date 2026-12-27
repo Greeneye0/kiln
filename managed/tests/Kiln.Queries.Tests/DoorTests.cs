@@ -395,15 +395,17 @@ public sealed class DoorTests : IDisposable
     }
 
     [Fact]
-    public void A_new_door_does_not_leave_a_clear_cached_world()
+    public void Entity_churn_keeps_sight_available_until_new_doors_join_the_next_snapshot()
     {
         using var kiln = Started();
         var (a, b) = Pair(kiln);
         Assert.True(kiln.Run(() => Queries.VoxelLineOfSight(a, b, SeeDoors)).Visible);
         var door = Door(kiln, OnTheLine, Closed);
         var pending = kiln.Run(() => Queries.VoxelLineOfSight(a, b, SeeDoors));
-        Assert.Equal((false, "DoorIndexUnavailable", false), (pending.Ok, pending.Reason, pending.Visible));
-        kiln.Step(DoorSight.RefreshSteps);
+        Assert.True(pending.Ok && pending.Visible);
+        kiln.Step(DoorSight.RefreshSteps - 1);
+        Assert.True(kiln.Run(() => Queries.VoxelLineOfSight(a, b, SeeDoors)).Visible);
+        kiln.Step();
         Assert.Equal(door, kiln.Run(() => Queries.VoxelLineOfSight(a, b, SeeDoors)).Door?.Door);
     }
 

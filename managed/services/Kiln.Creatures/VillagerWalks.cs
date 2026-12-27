@@ -281,7 +281,7 @@ internal sealed class VillagerWalks
         Villagers.Follows.AfterWalk(e);
         Villagers.Holds.AfterWalk(e);
     };
-    internal Action<ModContext, Action> WhenRetired = static (mod, retired) => mod.Retiring += retired;
+    internal Func<ModContext, Action, bool> TryWhenRetired = static (mod, retired) => mod.TryOnRetiring(retired);
     internal bool HooksWorldStop;
     internal bool Scripted;  // TestKit supplies the walk driver and the path result
 
@@ -424,6 +424,7 @@ internal sealed class VillagerWalks
 
         HookWorldStop();
         HookRetired(walk.Mod);
+        if (Retired(walk.Mod)) return Done(walk, VillagerWalkState.Canceled, null, "the mod unloaded");
         _walks[e] = walk;
         var now = Clock();
         walk.Teleports = TeleportsOf(e);
@@ -889,12 +890,12 @@ internal sealed class VillagerWalks
         if (mod is null || _hooked.TryGetValue(mod, out _)) return;
         var retirement = new Retirement();
         _hooked.Add(mod, retirement);
-        WhenRetired(mod, () =>
+        if (!TryWhenRetired(mod, () =>
         {
             retirement.Retired = true;
             if (!OnTickThread() || !ServerThread()) return;  // the pump observes retirement on the server
             RetireWalks(mod);
-        });
+        })) retirement.Retired = true;
     }
 
     // A walk reads the live order dictionaries. Their owners can retire off-thread too.

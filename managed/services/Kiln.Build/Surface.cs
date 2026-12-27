@@ -324,9 +324,8 @@ public static partial class Build
         Services.RequireTickThread("Build.SurfaceAsync");
         var boxes = SurfaceBoxes(box, mask, faceBudget);
         if (!SurfaceAvailable) throw ServiceCaps.Unavailable(Caps.Surface, Capabilities.Why("build.read"));
-        // one deadline for all seven boxes, held inside DateTime's range like Load's (before 0.2.0-dev.32.18, now + a
-        // timeout past the year 9999 threw ArgumentOutOfRangeException here)
-        var until = Until(DateTime.UtcNow, timeout ?? TimeSpan.FromSeconds(20));
+        // One deadline for all seven boxes, as in Load.
+        var until = Until(Build.Elapsed, timeout ?? TimeSpan.FromSeconds(20));
         foreach (var part in boxes)
             if (!await Load(part, Left(until)))
                 throw new BuildException($"voxel tiles under surface {box} and its neighbours did not load", BuildNative.Unavailable);

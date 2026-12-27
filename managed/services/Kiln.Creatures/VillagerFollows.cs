@@ -56,7 +56,7 @@ internal interface IVillagerGame
 
     /// <summary>Calls <paramref name="retired"/> when <paramref name="owner"/> (the mod that started a follow or a stay)
     /// unloads.</summary>
-    void WhenRetired(object owner, Action retired);
+    bool TryWhenRetired(object owner, Action retired);
 
     void Warn(string text);
 }
@@ -202,6 +202,7 @@ internal sealed class VillagerFollows
     internal void Follow(Villager v, EntityId target, double distance, double catchUp, object? owner, double? start = null, bool reAim = true,
         long noPathMs = NoPathCatchUpMs)
     {
+        if (!Watch(owner)) return;
         var f = Take(v, owner);
         if (f.Spot is not null) StayEnded?.Invoke(v.Entity);  // since 0.2.0-dev.32.3: a Follow in a Stay's place
         f.Target = target;
@@ -235,6 +236,7 @@ internal sealed class VillagerFollows
     /// this spot (Living Legends' job loop calls Stay every 2 s at a station: nothing new is sent).</summary>
     internal bool Stay(Villager v, object? owner)
     {
+        if (!Watch(owner)) return false;
         if (!_game.TryGetPosition(v.Entity, out var p))
         {
             Stop(v.Entity);
@@ -244,7 +246,6 @@ internal sealed class VillagerFollows
             s.DistanceTo(p) <= HoldDistance + 2)
         {
             held.Owner = owner;
-            Watch(owner);
             return false;
         }
         if (_all.TryGetValue(v.Entity, out var was) && was.Spot is null && was.Session == _game.Session) FollowEnded?.Invoke(v.Entity);
@@ -277,19 +278,21 @@ internal sealed class VillagerFollows
         }
         f.WalkGeneration = null; // Take can reuse the entry for a different order
         f.Owner = owner;  // a catch-up in flight stays tracked: one teleport at a time
-        Watch(owner);
         return f;
     }
 
     // The owner's unload ends its follows and stays, whichever of Follow and Stay it called first.
-    private void Watch(object? owner)
+    private bool Watch(object? owner)
     {
-        if (owner == null || !_owners.Add(owner)) return;
-        _game.WhenRetired(owner, () =>
+        if (owner == null) return true;
+        if (owner is ModContext { Gone: true }) return false;
+        if (_owners.Contains(owner)) return true;
+        if (!_game.TryWhenRetired(owner, () =>
         {
             if (owner is ModContext { Alive: false } mod) Villagers.Walks.RetireOrder(mod, Cleanup);
             else Cleanup(true);
-        });
+        })) return false;
+        return _owners.Add(owner);
 
         void Cleanup(bool server)
         {
@@ -658,9 +661,9 @@ internal sealed unsafe class GameVillagers : IVillagerGame
         if (t != null) t->ReleaseOwner(Owner.Native);
     }
 
-    public void WhenRetired(object owner, Action retired)
+    public bool TryWhenRetired(object owner, Action retired)
     {
-        if (owner is ModContext mod) mod.Retiring += retired;
+        return owner is not ModContext mod || mod.TryOnRetiring(retired);
     }
 
     public void Warn(string text) => Backend.Current.Log(0, LogLevel.Warn, "Kiln.Creatures: " + text);

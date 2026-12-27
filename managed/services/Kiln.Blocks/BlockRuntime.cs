@@ -43,6 +43,7 @@ internal static class BlockRuntime
     private static Dictionary<uint, (Guid Program, string Name)>? _weaponSnapshot;
     private static uint[] _equippedActors = [];
     private static readonly HashSet<(uint, uint)> SeenWeapons = [];
+    private static readonly Dictionary<uint, ModBlocks> WeaponOwners = new();
     // the OnHit program entity of each held weapon, with its serial: the program can die first (its area, its wielder) and
     // the game hands its id out again
     private static readonly Dictionary<(uint Actor, uint Item), EntityRef> Running = new();
@@ -79,14 +80,34 @@ internal static class BlockRuntime
 
     private const int EquipmentSlots = 11, SlotStride = 0x48;
 
-    public static void AddWeapon(uint itemId, Guid program, string name)
+    public static void AddWeapon(ModBlocks mod, uint itemId, Guid program, string name)
     {
         lock (Gate)
         {
+            WeaponOwners[itemId] = mod.Authored;
             Weapons[itemId] = (program, name);
             _weaponSnapshot = null;
             _tick ??= BlocksBridge.AddTick("kiln blocks", OnTick);
         }
+    }
+
+    /// <summary>The weapons as they are, in a copy the equipment pass keeps until one is added or taken away.</summary>
+    internal static IReadOnlyDictionary<uint, (Guid Program, string Name)> WeaponsNow()
+    {
+        lock (Gate) return _weaponSnapshot ??= new(Weapons);
+    }
+
+    // The next equipment pass ends programs already running, just as when the wielder puts the weapon away.
+    public static void ForgetWeapons(ModBlocks mod)
+    {
+        lock (Gate)
+            foreach (var (item, owner) in WeaponOwners.ToArray())
+                if (ReferenceEquals(owner, mod))
+                {
+                    WeaponOwners.Remove(item);
+                    Weapons.Remove(item);
+                    _weaponSnapshot = null;
+                }
     }
 
     public static void AddRules(ModBlocks mod, string section, string entry, JsonObject rules)
@@ -527,12 +548,8 @@ internal static class BlockRuntime
     {
         if (step % 6 != 2 || !Spawn.WorldRunning) return;
         CheckProgramWorld(Lifecycle.ServerSession);
-        Dictionary<uint, (Guid Program, string Name)> weapons;
-        lock (Gate)
-        {
-            if (Weapons.Count == 0 && Running.Count == 0) return;
-            weapons = _weaponSnapshot ??= new(Weapons);
-        }
+        var weapons = WeaponsNow();
+        if (weapons.Count == 0 && Running.Count == 0) return;
         var seen = SeenWeapons;
         seen.Clear();
         var count = weapons.Count == 0 ? 0 : World.FindInto("Equipment", ref _equippedActors);

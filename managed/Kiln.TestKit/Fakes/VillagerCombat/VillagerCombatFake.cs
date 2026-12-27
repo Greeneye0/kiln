@@ -275,7 +275,7 @@ internal sealed class VillagerCombatState : IVillagerCombatGame
         if (x.Target == target && !x.Held) x.Target = EntityId.None;  // his threat memory and his pick go; a held pick stays (the game: the coming step)
     }
     public int Level(EntityId v) => Of(v)?.Level ?? 0;
-    public void WhenRetired(ModContext mod, Action retired) => mod.Retiring += retired;
+    public bool TryWhenRetired(ModContext mod, Action retired) => mod.TryOnRetiring(retired);
 
     public void Post(KilnEvent e)
     {

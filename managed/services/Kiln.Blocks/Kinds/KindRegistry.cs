@@ -94,15 +94,12 @@ internal static partial class KindRegistry
             if (BySection.ContainsKey(section)) return Refused($"AlreadyRegistered: section {section}");
             if (ByType.ContainsKey(record)) return Refused($"AlreadyRegistered: record {record.Name} (kind {ByType[record].Id})");
             if (ById.Count >= MaxKinds) return Refused($"TooManyKinds: {MaxKinds} kinds are registered in this process");
+            if (provider.Token is ModContext mod && !mod.TryOnRetiring(() => Retire(entry)))
+                return Refused("the provider has unloaded");
             ById[id] = entry;
             BySection[section] = entry;
             ByType[record] = entry;
             entry.Registration = new BlockKindRegistration(entry);
-        }
-        if (provider.Token is ModContext mod)
-        {
-            mod.Retiring += () => Retire(entry);
-            if (!mod.Alive) Retire(entry);   // it retired between the caller check and the subscription
         }
         BlocksBridge.Log(LogLevel.Info, $"blocks: {provider.ModId}: block kind {id} registered (section \"{section}\", record {record.Name})");
         KindEvents.Queue(new BlockKindRegisteredEvent(id, provider.ModId, removed: false));

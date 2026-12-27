@@ -133,8 +133,11 @@ internal static class MoveApplications
         // a mod's code: its unload takes the weapon's layers off, and the status says so. A data-only mod's blocks go with ModBlocks.Reset (Forget).
         if (ModContext.CurrentMod is { } context && context.Info.Id == plan.Mod)
         {
-            context.Retiring += () => Remove(entry);
-            if (!context.Alive) Remove(entry);
+            if (!context.TryOnRetiring(() => Remove(entry)))
+            {
+                Remove(entry);
+                return;
+            }
         }
         Host.Later(mod, problem => Run(entry, problem));
     }

@@ -179,7 +179,11 @@ internal sealed class RegistryDispatch(ModManager mods) : IDisposable
                 _retirements.Remove(context);
             };
             _retirements.Add(context, retirement);
-            context.Retiring += retirement;
+            if (!context.TryOnRetiring(retirement))
+            {
+                retirement();
+                return;
+            }
             var points = RegistryDeclarations.PointsOf(instance.GetType());
             if (points != 0)
             {

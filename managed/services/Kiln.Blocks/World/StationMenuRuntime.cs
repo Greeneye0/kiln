@@ -251,6 +251,7 @@ internal static class StationMenuRuntime
         if (res.Outcome == StationMenuCompiler.Outcome.Refused) throw new ArgumentException(res.Problem, nameof(definition));
         if (res.Outcome == StationMenuCompiler.Outcome.Pending)
             return new MenuDefinitionResult { Ok = false, Reason = res.Problem, Generation = StationMenuStore.Generation };
+        if (!Watch(caller, owner)) return LateDefine;
         var r = StationMenuStore.Define(owner, caller.Info.Id, res.Record, menu.Id, info.WorkshopId);
         if (!r.Ok) return new MenuDefinitionResult { Ok = false, Reason = r.Reason, Generation = r.Generation };
         StationMenuRegistration? registration;
@@ -266,7 +267,6 @@ internal static class StationMenuRuntime
             if (!Registrations.TryGetValue(r.Handle, out registration) || registration.Disposed)
                 Registrations[r.Handle] = registration = new StationMenuRegistration(owner, r.Handle, menu.Id);
         }
-        Watch(caller, owner);
         return new MenuDefinitionResult { Ok = true, Registration = registration, Generation = r.Generation };
     }
 
@@ -347,11 +347,17 @@ internal static class StationMenuRuntime
         if (!r.Ok) BlocksBridge.Log(LogLevel.Warn, $"blocks: station menu {registration.DefinitionId}: taking it off: {r.Reason}");
     }
 
-    private static void Watch(ModContext mod, ulong owner)
+    private static bool Watch(ModContext mod, ulong owner)
     {
         lock (Gate)
-            if (!Watched.Add(mod)) return;
-        mod.Retiring += () =>
+        {
+            if (mod.Gone) return false;
+            if (Watched.Contains(mod)) return true;
+            if (!mod.TryOnRetiring(Retire)) return false;
+            return Watched.Add(mod);
+        }
+
+        void Retire()
         {
             lock (Gate)
             {
@@ -359,7 +365,7 @@ internal static class StationMenuRuntime
                 Watched.Remove(mod);
             }
             _dirty = true;
-        };
+        }
     }
 
     // ---- retirement and the declarations ----------------------------------------------------------------------------

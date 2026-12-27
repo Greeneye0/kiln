@@ -101,9 +101,18 @@ internal static unsafe class WorldTablesEvents
             if(_rider!=null)_rider.Tick.Post-=ServerPost;
             _rider=candidates.FirstOrDefault();
             if(_rider is {} rider) {
+                if (!rider.TryOnRetiring(() =>
+                {
+                    lock (Gate)
+                    {
+                        if (!ReferenceEquals(_rider, rider)) return;
+                        rider.Tick.Post -= ServerPost;
+                        _rider = null;
+                        _tick ??= ServiceTick.Add("worldtables changes", static (in TickInfo _) => Attach());
+                    }
+                })) { _rider = null; return; }
                 rider.Tick.Post+=ServerPost;
                 _tick?.Dispose();_tick=null;
-                rider.Retiring+=()=>{lock(Gate){if(ReferenceEquals(_rider,rider)){rider.Tick.Post-=ServerPost;_rider=null;_tick??=ServiceTick.Add("worldtables changes",static(in TickInfo _)=>Attach());}}};
             }
         }
     }

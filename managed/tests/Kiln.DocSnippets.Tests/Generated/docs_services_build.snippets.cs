@@ -42,7 +42,7 @@ namespace DocSnippets.docs_services_build_6
     {
         public async Task Run()
         {
-#line 809 "docs/kiln/services/build.md"
+#line 814 "docs/kiln/services/build.md"
 if (!Capabilities.Is("kiln.build")) return;
 if (!Capabilities.Is("build.transactions")) return;
 var group = Build.BeginTransaction(new BuildOptions { Label = "gatehouse" });
@@ -73,7 +73,7 @@ namespace DocSnippets.docs_services_build_11
     {
         public async Task Run()
         {
-#line 1102 "docs/kiln/services/build.md"
+#line 1107 "docs/kiln/services/build.md"
 if (!Capabilities.Is("build.placement")) return;
 var spot = Build.CheckAltarPlacement(at);
 if (spot.Allowed == false) Log.Info($"No altar here: {spot.DisplayName}");

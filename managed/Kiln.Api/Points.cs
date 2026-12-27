@@ -569,13 +569,16 @@ public static class Points
                         }
                         Shared.Emit(retireNotes);
                     };
-                    mod.Retiring += cleanup;
+                    if (!mod.TryOnRetiring(cleanup))
+                    {
+                        Watched.Remove(mod);
+                        throw new InvalidOperationException("the mod has unloaded");
+                    }
                 }
                 try { return register(mod.Info.Id, out note); }
                 finally
                 {
-                    // Retire can snapshot the event before our first subscription. Recheck AFTER publishing the
-                    // registration too, so that missed notification cannot leave delegates in the shared registry.
+                    // A registration may itself have triggered retirement.
                     if (!mod.Alive)
                     {
                         cleanupNotes = Shared.RemoveOwnerCore(mod.Info.Id);

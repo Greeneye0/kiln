@@ -212,9 +212,9 @@ public static class Pacing
         lock (Lock)
         {
             if (_tasksStarted || (Sites & PacingSites.TaskWorkers) == 0) return false;
+            Watch(owner);
             Caps.RemoveAll(c => ReferenceEquals(c.Owner, owner) && owner is not null);
             Caps.Add((caps, owner));
-            Watch(owner);
         }
         Changed?.Invoke();
         return true;
@@ -244,9 +244,9 @@ public static class Pacing
         var h = new PacingHandler(site, handler, owner, Interlocked.Increment(ref _sequence));
         lock (Lock)
         {
+            Watch(owner);
             _handlers = [.. _handlers, h];
             Sort();
-            Watch(owner);
         }
         Changed?.Invoke();
         return h;
@@ -283,8 +283,10 @@ public static class Pacing
 
     private static void Watch(ModContext? mod)
     {
-        if (mod is null || !Watched.Add(mod)) return;
-        mod.Retiring += () =>
+        if (mod is null) return;
+        if (mod.Gone) throw new InvalidOperationException("the mod is unloading");
+        if (Watched.Contains(mod)) return;
+        if (!mod.TryOnRetiring(() =>
         {
             lock (Lock)
             {
@@ -294,7 +296,8 @@ public static class Pacing
                 Caps.RemoveAll(c => ReferenceEquals(c.Owner, mod));
             }
             Changed?.Invoke();
-        };
+        })) throw new InvalidOperationException("the mod is unloading");
+        Watched.Add(mod);
     }
 
     private static TaskWorkerCaps Merged()

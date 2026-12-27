@@ -114,10 +114,7 @@ internal static class LibraryGameCatalog
             box = entry;
 
             owner.UnloadStarting += onUnload;
-            owner.Retiring += onRetire;
-
-            // Close the race window where BeginUnload or Retire ran before event subscription completed.
-            if (!owner.Alive || owner.Unloading)
+            if (!owner.TryOnRetiring(onRetire) || owner.Unloading)
             {
                 entry.Detach();
                 owner.UnloadStarting -= onUnload;

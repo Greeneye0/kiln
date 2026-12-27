@@ -415,6 +415,7 @@ internal static class BlockJson
         var ownedByMod = mod.OwnedByMod;
         var load = mod.LoadInfo;
         var service = ownedByMod ? mod.DataOwner : owner;
+        if (service is > 0) NewContent.ForgetLooks(service.Value);
         mod.Reset();
         if (mod.Owner != owner || mod.OwnedByMod != ownedByMod || mod.LoadInfo != load) return;
 
@@ -592,10 +593,14 @@ internal static class BlocksStartup
         if (mod.WatchedOwner != owner)
         {
             mod.WatchedOwner = owner;
-            context.Retiring += () => Retired(mod, owner, info);
+            if (!context.TryOnRetiring(() => Retired(mod, owner, info)))
+            {
+                Retired(mod, owner, info);
+                return false;
+            }
         }
         if (context.Alive) return true;
-        Retired(mod, owner, info); // retirement may have taken the callback list before the subscription
+        Retired(mod, owner, info);
         return false;
     }
 

@@ -268,9 +268,11 @@ public sealed class StationMenuLoopTests : ContractTest
         StationMenuSync.BeginHold();
         var ready = false;
         StationMenuSync.TestContentReady = _ => ready;
+        var clock = new ManualClock();
+        StationMenuSync.ClientClock = clock;
         StationMenuSync.ContentDeadline = TimeSpan.Zero;
         Part(Parts(0x77)[0], FromServer());
-        Thread.Sleep(5);
+        clock.Elapsed += TimeSpan.FromSeconds(1);
         Call("ClientTick");
         Assert.False(_store.Pending);
         Assert.Null(_store.LastRemote);
@@ -283,12 +285,14 @@ public sealed class StationMenuLoopTests : ContractTest
     public void Parts_that_time_out_end_the_hold()
     {
         Call("EnsureChannel");
+        var clock = new ManualClock();
+        StationMenuSync.ClientClock = clock;
         StationMenuSync.BeginHold();
         var parts = Parts(0, partBytes: 64);
         Assert.True(parts.Length > 1);
         Part(parts[0], FromServer());
         StationMenuSync.ReceiptDeadline = TimeSpan.Zero;
-        Thread.Sleep(5);
+        clock.Elapsed += TimeSpan.FromSeconds(1);
         Call("ClientTick");
         Assert.False(_store.Pending);
     }

@@ -544,6 +544,7 @@ internal sealed class ModBlocks(string id, ulong owner)
     {
         var owner = Owner;
         var dataOwner = DataOwner;
+        BlockRuntime.ForgetWeapons(this);
         QuestCompiler.Forget(this);
         Handles.Clear();
         Lowered.Clear();

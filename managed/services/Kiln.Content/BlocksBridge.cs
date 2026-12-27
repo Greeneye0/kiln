@@ -18,11 +18,8 @@ internal static unsafe class BlocksBridge
         var info = caller?.Info.Id == id ? caller.Info : Mods.Get(id)?.Info;
         if (info == null) return null; // no host in unit tests
         var mod = ModContext.FindLive(info);
-        if (mod == null) return (() => false, new UiOwnerWatch(null, retired));
-        mod.Retiring += retired;
-        var watch = new UiOwnerWatch(mod, retired);
-        if (!mod.Alive) retired(); // retirement may have taken its callback snapshot before the subscription
-        return (() => mod.Alive, watch);
+        if (mod == null || !mod.TryOnRetiring(retired)) return (() => false, new UiOwnerWatch(null, retired));
+        return (() => mod.Alive, new UiOwnerWatch(mod, retired));
     }
 
     private sealed class UiOwnerWatch(ModContext? mod, Action retired) : IDisposable

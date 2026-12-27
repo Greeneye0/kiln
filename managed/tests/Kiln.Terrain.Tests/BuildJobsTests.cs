@@ -193,7 +193,7 @@ public sealed class BuildJobsTests
         var clock = typeof(BuildJob).GetField("_loadingSince", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
             ?? typeof(BuildJob).GetField("_deadline", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
         Assert.NotNull(clock);
-        kiln.Run(() => clock.SetValue(job, DateTime.UtcNow - TimeSpan.FromHours(1)));
+        kiln.Run(() => clock.SetValue(job, TimeSpan.FromMilliseconds(Environment.TickCount64) - TimeSpan.FromHours(1)));
         kiln.Step();
         Assert.Equal(BuildJobState.Paused, job.Progress.State);
         kiln.Run(() => Build.ConfigureJobs(new BuildJobSettings { CellsPerTick = 2, MinimumTicksPerSecond = 0 }));

@@ -378,9 +378,9 @@ public static unsafe partial class Items
         long key;
         lock (MoveGate)
         {
+            if (mod != null && !mod.TryWatchRetirement(MovesWatched, RetireMoves)) throw new InvalidOperationException("the mod is unloading");
             key = ++_nextMove;
             MovesInFlight[key] = p;
-            if (mod != null && MovesWatched.Add(mod)) mod.Retiring += () => RetireMoves(mod);
         }
         ulong ticket = 0;
         var rc = t->Move(Services.CallerOwner, request, &OnMoveDone, (void*)key, &ticket);

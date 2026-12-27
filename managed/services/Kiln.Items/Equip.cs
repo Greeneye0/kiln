@@ -372,9 +372,9 @@ public static unsafe partial class Items
     {
         lock (EquipGate)
         {
+            if (mod != null && !mod.TryWatchRetirement(EquipsWatched, RetireEquips)) throw new InvalidOperationException("the mod is unloading");
             var key = ++_nextEquip;
             EquipsInFlight[key] = new PendingEquip(tcs, mod);
-            if (mod != null && EquipsWatched.Add(mod)) mod.Retiring += () => RetireEquips(mod);
             return key;
         }
     }

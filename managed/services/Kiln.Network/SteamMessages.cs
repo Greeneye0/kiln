@@ -480,8 +480,7 @@ public sealed unsafe class SteamMessageLease : IDisposable
     /// <summary>Closes the lease when its mod unloads; a mod that began unloading meanwhile closes it at once.</summary>
     internal void Watch()
     {
-        _mod.Retiring += _retire;
-        if (!_mod.Alive || _mod.Unloading) Close();
+        if (!_mod.TryOnRetiring(_retire) || _mod.Unloading) Close();
     }
 
     /// <summary>Sends one message to <paramref name="steamId"/> on <paramref name="channel"/>.</summary>

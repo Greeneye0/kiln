@@ -110,7 +110,7 @@ internal interface IVillagerCombatGame
     bool Listening(Type eventType);
     int Level(EntityId villager);
     /// <summary>Calls <paramref name="retired"/> once when <paramref name="mod"/> unloads.</summary>
-    void WhenRetired(ModContext mod, Action retired);
+    bool TryWhenRetired(ModContext mod, Action retired);
     void Post(KilnEvent e);
     void Warn(string text);
     /// <summary>An Info line in kiln.log.</summary>
@@ -335,9 +335,9 @@ internal sealed partial class VillagerFights
         var fresh = f == null;
         if (f == null)
         {
+            if (!Watch(mod)) return No(VillagerCombatRefusal.Unavailable, "the mod has unloaded");
             f = new Entry { V = v, Mod = mod, Order = order, Options = options, Session = _game.Session };
             _all[v.Entity] = f;
-            Watch(mod);
             WatchTarget(f);  // the target he has before the order: the first change is measured from it
         }
         var from = f.Mode;
@@ -623,14 +623,17 @@ internal sealed partial class VillagerFights
     private void Changed(Entry f, VillagerCombatMode from, VillagerCombatChange reason) =>
         _game.Post(new VillagerCombatChangedEvent(f.V, from, f.Mode, f.Order, reason, f.Mod?.Info));
 
-    private void Watch(ModContext? mod)
+    private bool Watch(ModContext? mod)
     {
-        if (mod == null || !_hooked.Add(mod)) return;
-        _game.WhenRetired(mod, () =>
+        if (mod == null) return true;
+        if (mod.Gone) return false;
+        if (_hooked.Contains(mod)) return true;
+        if (!_game.TryWhenRetired(mod, () =>
         {
             if (mod.Alive) Cleanup(true);  // a driver ending its reservation before the mod retires
             else Villagers.Walks.RetireOrder(mod, Cleanup);
-        });
+        })) return false;
+        return _hooked.Add(mod);
 
         void Cleanup(bool server)
         {

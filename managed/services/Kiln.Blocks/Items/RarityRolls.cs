@@ -125,9 +125,10 @@ internal static class RarityRollRuntime
     internal static void Register(string mod, string name, BlockHandle handle, RarityRollBlock block)
     {
         var id = $"{mod}:{name}";
-        WatchOwner(mod);
+        var live = ModContext.CurrentMod is { } c && c.Info.Id == mod ? c : Mods.Get(mod)?.Info is { } info ? ModContext.FindLive(info) : null;
         lock (Gate)
         {
+            if (live != null && !WatchOwner(live, mod)) return;
             Defs[id] = new Def(id, mod, name, ++_seq, handle, block);
             _dirty = true;
         }
@@ -149,17 +150,19 @@ internal static class RarityRollRuntime
         lock (Gate) return Defs.GetValueOrDefault(id);
     }
 
-    private static void WatchOwner(string mod)
+    private static bool WatchOwner(ModContext live, string mod)
     {
-        var live = ModContext.CurrentMod is { } c && c.Info.Id == mod ? c : Mods.Get(mod)?.Info is { } info ? ModContext.FindLive(info) : null;
-        if (live == null) return;
-        lock (Gate)
-            if (!Watched.Add(live)) return;
-        live.Retiring += () =>
+        if (live.Gone) return false;
+        if (Watched.Contains(live)) return true;
+        if (!live.TryOnRetiring(() =>
         {
-            lock (Gate) Watched.Remove(live);
-            Forget(mod);
-        };
+            lock (Gate)
+            {
+                Watched.Remove(live);
+                Forget(mod);
+            }
+        })) return false;
+        return Watched.Add(live);
     }
 
     private static void EnsureStarted()

@@ -142,7 +142,7 @@ internal static class PlayerStorageAmmo
             why = e.Message;
         }
         var provider = new PlayerStorageAmmoProvider(fullKey, kinds, options, acceptor, hud, hud is null ? why : null);
-        mod.Retiring += provider.Dispose;
+        if (!mod.TryOnRetiring(provider.Dispose)) provider.Dispose();
         return provider;
     }
 

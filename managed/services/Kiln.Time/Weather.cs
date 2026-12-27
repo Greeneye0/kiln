@@ -574,9 +574,9 @@ public static unsafe partial class Time
     {
         lock (WeatherGate)
         {
+            if (mod != null && !mod.TryWatchRetirement(WeatherWatched, RetireWeather)) throw new InvalidOperationException("the mod is unloading");
             var key = ++_nextWeather;
             WeatherInFlight[key] = new PendingWeather(tcs, mod, layers);
-            if (mod != null && WeatherWatched.Add(mod)) mod.Retiring += () => RetireWeather(mod);
             return key;
         }
     }

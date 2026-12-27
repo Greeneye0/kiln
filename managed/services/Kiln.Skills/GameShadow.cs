@@ -40,7 +40,7 @@ internal static unsafe class GameShadow
     private static readonly Dictionary<uint, ToNativeMove> ToNative = new();  // entity -> levels on their way into its native list
     private static readonly Dictionary<uint, RepairNativeMove> RepairNative = new();  // entity -> native nodes stranded by an over-budget shadow reset (kiln#323)
     internal const string DataKey = "gameShadow";
-    private static readonly Dictionary<(uint Entity, uint Node), (int Level, EntityId Impact)> Effects = new();
+    private static readonly Dictionary<(uint Entity, uint Node), (int Level, EntityRef Impact)> Effects = new();
     private static HashSet<uint> _nodes = new();
     private static Dictionary<uint, (Guid Program, int MaxLevel)>? _programs;
     private static ulong _ticks;
@@ -259,7 +259,7 @@ internal static unsafe class GameShadow
         // effect entities that are gone (streamed out): restart
         if (_ticks % 50 == 0)
             foreach (var (k, v) in Effects.ToArray())
-                if (!v.Impact.IsNone && !World.Exists(v.Impact))
+                if (!v.Impact.IsNone && !ImpactAlive(v.Impact))
                 {
                     Effects.Remove(k);
                     StartEffect(new EntityId(k.Entity), k.Node, v.Level);
@@ -657,7 +657,7 @@ internal static unsafe class GameShadow
             }
             var impact = Abilities.RunProgram(program, pos.Value, new ImpactOptions { Root = e, Components = comps, Tag = "skills-shadow" })
                 .GetAwaiter().GetResult();
-            Effects[(e.Value, node)] = (level, impact);
+            Effects[(e.Value, node)] = (level, CaptureImpact(impact));
         }
         catch (Exception ex)
         {
@@ -665,12 +665,32 @@ internal static unsafe class GameShadow
         }
     }
 
+    private static EntityRef CaptureImpact(EntityId impact)
+    {
+        try { if (EntityRef.Of(impact) is { IsNone: false } captured) return captured; }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { }
+        // Still track existence, but do not adopt a later occupant's serial.
+        return new EntityRef(impact, 0);
+    }
+
+    private static bool ImpactAlive(EntityRef impact)
+    {
+        if (impact.HasSerial)
+            try { return impact.IsAlive; }
+            catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { }
+        return World.Exists(impact.Id);
+    }
+
+    internal static bool CanRemoveImpact(EntityRef impact, Func<EntityId, EntityRef> capture) =>
+        impact.HasSerial && !impact.IsNone && capture(impact.Id) == impact;
+
     private static void StopEffect((uint Entity, uint Node) k)
     {
         if (!Effects.Remove(k, out var v)) return;
         try
         {
-            if (!v.Impact.IsNone) Spawn.Destroy(v.Impact);
+            // IsAlive alone may fall back to existence while the incarnation ledger is unavailable.
+            if (CanRemoveImpact(v.Impact, CaptureImpact)) Spawn.DestroyIfAlive(v.Impact);
         }
         catch (Exception ex)
         {
@@ -690,7 +710,7 @@ internal static unsafe class GameShadow
 
     /// <summary>The effect entities running for a player's shadow nodes (diagnostics).</summary>
     public static IReadOnlyList<(uint Node, int Level, EntityId Impact)> EffectsOf(EntityId e) =>
-        Effects.Where(kv => kv.Key.Entity == e.Value).Select(kv => (kv.Key.Node, kv.Value.Level, kv.Value.Impact)).ToArray();
+        Effects.Where(kv => kv.Key.Entity == e.Value).Select(kv => (kv.Key.Node, kv.Value.Level, kv.Value.Impact.Id)).ToArray();
 
     private static bool Send(EntityId e, Dictionary<uint, int> levels) =>
         TalentNet.SendShadow(e, new GameShadowMessage(

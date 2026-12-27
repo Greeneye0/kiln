@@ -181,12 +181,12 @@ public static partial class Build
                 if (ModContext.LateCall("Build.PlaceOnce", caller) || !mod.TryOnRetiring(Retire)) { Retire(); return; }
                 stop = Events.On<ServerStoppingEvent>(_ => End(), EventPriority.Lowest);
                 if (released.Task.IsCompleted) return;
-                var until = DateTime.UtcNow + TimeSpan.FromMinutes(5);
+                var until = Build.Elapsed + TimeSpan.FromMinutes(5);
                 while (Lifecycle.Phase == ServerPhase.Idle || !(Spawn.Available ? Spawn.WorldRunning : Grid is not null))
                 {
                     if (done.Task.IsCompleted) return;
                     if (Lifecycle.Phase == ServerPhase.Stopping) { End(); return; }
-                    if (DateTime.UtcNow > until)
+                    if (Build.Elapsed > until)
                     {
                         done.TrySetResult(new(false, false, null, null, "the world did not start running"));
                         return;

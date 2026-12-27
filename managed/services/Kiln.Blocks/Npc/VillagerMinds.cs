@@ -210,8 +210,8 @@ internal static partial class VillagerMinds
                 foreach (var owner in mind.Owners)
                 {
                     if (!owner.Alive || owner.Unloading) return;
-                    if (Watched.Add(owner)) owner.Retiring += () => Retire(owner);
-                    if (!owner.Alive) { Watched.Remove(owner); return; }
+                    if (!Watched.Contains(owner) && !owner.TryOnRetiring(() => Retire(owner))) return;
+                    Watched.Add(owner);
                 }
             }
             if (Minds.Remove((mod, key), out var old)) Retired.Add(old);

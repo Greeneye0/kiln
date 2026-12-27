@@ -501,9 +501,9 @@ public static unsafe partial class Items
         long key;
         lock (LayoutGate)
         {
+            if (mod != null && !mod.TryWatchRetirement(LayoutsWatched, RetireLayouts)) throw new InvalidOperationException("the mod is unloading");
             key = ++_nextLayout;
             LayoutsInFlight[key] = new PendingLayout(tcs, mod, player, dry, w.Step, layout.Ranged?.FinalCell ?? default);
-            if (mod != null && LayoutsWatched.Add(mod)) mod.Retiring += () => RetireLayouts(mod);
         }
         var req = new LayoutNative.Request
         {

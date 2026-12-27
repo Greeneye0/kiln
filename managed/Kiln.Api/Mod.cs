@@ -704,6 +704,17 @@ public sealed class ModContext
         }
     }
 
+    // The caller holds its service lock through this check and publishing the entry. Cleanup takes the same
+    // lock to drop the entries and the watch. A mod may have gone since its first registration.
+    internal bool TryWatchRetirement(HashSet<ModContext> watched, Action<ModContext> cleanup)
+    {
+        if (Gone) return false;
+        if (watched.Contains(this)) return true;
+        if (!TryOnRetiring(() => cleanup(this))) return false;
+        watched.Add(this);
+        return true;
+    }
+
     /// <summary>Registers something for this mod so that its unload cannot miss it, the check, add, check-again-and-undo idiom
     /// of <c>Events.Watch</c> and <c>Overrides.Hook</c> in one place: when the mod is <see cref="Gone"/> it runs nothing and
     /// answers false; else it subscribes <paramref name="cleanup"/> (when given) with <see cref="TryOnRetiring"/>, runs

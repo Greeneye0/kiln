@@ -54,6 +54,7 @@ internal sealed partial class VillagerHolds
     {
         Game.AssertTickThread();
         if (BrainOff() is { } why) return why;
+        if (mod != null && !mod.TryWatchRetirement(_hooked, EndHolds)) return "the mod has unloaded";
         // the entity id was another villager's, whose brain nobody ended yet
         if (_held.TryGetValue(v.Entity, out var was) && was.NpcId != v.NpcId) Drop(v.Entity, ForBrain);
         Retain(v.Entity, v.NpcId, ForBrain);
@@ -65,7 +66,6 @@ internal sealed partial class VillagerHolds
         }
         h.Brain ??= new Brain { V = v };
         h.Brain.Mod = mod;
-        Hook(mod);
         return null;
     }
 

@@ -744,7 +744,7 @@ internal static class NpcRuntime
                             table.Remove(name);
                         }
                 }
-                if (NamedOwners.GetValueOrDefault(key) != owner) owner.Retiring += Remove;
+                if (NamedOwners.GetValueOrDefault(key) != owner && !owner.TryOnRetiring(Remove)) return;
                 if (!owner.Alive) return;
                 NamedOwners[key] = owner;
             }

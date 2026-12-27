@@ -231,33 +231,30 @@ public static partial class Build
     public static async Task<bool> Load(CellBox box, TimeSpan? timeout = null)
     {
         var mod = ModContext.CurrentMod;
-        var until = Until(DateTime.UtcNow, timeout ?? TimeSpan.FromSeconds(20));
+        var until = Until(Build.Elapsed, timeout ?? TimeSpan.FromSeconds(20));
         while (true)
         {
             if (IsLoaded(box)) return true;
-            if (DateTime.UtcNow > until) return false;
+            if (Build.Elapsed >= until) return false;
             if (mod is not null) await mod.Scheduler.NextTick();
             else await NextServiceTick();
         }
     }
 
-    // now + wait, held inside DateTime's range (years 1 to 9999: the format's limit, not Kiln's). A wait past its end
-    // (TimeSpan.MaxValue, which FindGroundAsync and world_ground hand on from their caller) threw
-    // ArgumentOutOfRangeException before 0.2.0-dev.32.18; it is DateTime.MaxValue now, a deadline never reached. So is
-    // Timeout.InfiniteTimeSpan (-1 ms), .NET's "no end" (before 0.2.0-dev.32.18 it had already run out, as any other
-    // negative wait still has). Load and SurfaceAsync share it. Also the deadline of a container's items that undo, redo
-    // or a job's rollback puts back (JournalReversal.ItemsTimeout).
-    internal static DateTime Until(DateTime now, TimeSpan wait) =>
-        wait == Timeout.InfiniteTimeSpan || wait >= DateTime.MaxValue - now ? DateTime.MaxValue
-        : wait <= DateTime.MinValue - now ? DateTime.MinValue : now + wait;
+    // Only elapsed time governs waits. Keep persisted dates on the wall clock.
+    internal static TimeSpan Elapsed => TimeSpan.FromMilliseconds(Environment.TickCount64);
+
+    internal static TimeSpan Until(TimeSpan now, TimeSpan wait) =>
+        wait == Timeout.InfiniteTimeSpan || wait >= TimeSpan.MaxValue - now ? TimeSpan.MaxValue
+        : wait < TimeSpan.Zero ? TimeSpan.MinValue : now + wait;
 
     // What is left of a deadline from Until, as a timeout Load takes: no end stays no end, and a deadline already past stays
     // past (never -1 ms, which Load reads as no end).
-    private static TimeSpan Left(DateTime until)
+    private static TimeSpan Left(TimeSpan until)
     {
-        if (until == DateTime.MaxValue) return Timeout.InfiniteTimeSpan;
-        var left = until - DateTime.UtcNow;
-        return left < TimeSpan.Zero ? TimeSpan.MinValue : left;
+        if (until == TimeSpan.MaxValue) return Timeout.InfiniteTimeSpan;
+        var now = Elapsed;
+        return until < now ? TimeSpan.MinValue : until - now;
     }
 
     private static readonly object WaitLock = new();

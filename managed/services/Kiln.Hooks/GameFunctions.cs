@@ -1322,7 +1322,7 @@ public static unsafe partial class GameFunctions
             HooksGate.RequireOpen(api, mod);
             var pending = HookHandle.NewPending();
             HooksGate.Track(mod);
-            mod.Retiring += pending.Remove;
+            if (!mod.TryOnRetiring(pending.Remove)) throw HooksGate.Retired(api, mod);
             var attempts = 1;
             void InstallPending()
             {

@@ -146,10 +146,11 @@ internal sealed class FakeVillagerWorld : IVillagerGame
 
     private readonly Dictionary<object, List<Action>> _retirers = [];
 
-    public void WhenRetired(object owner, Action retired)
+    public bool TryWhenRetired(object owner, Action retired)
     {
         if (!_retirers.TryGetValue(owner, out var l)) _retirers[owner] = l = [];
         l.Add(retired);
+        return true;
     }
 
     /// <summary>The mod unloads: its Retiring handlers run (once).</summary>

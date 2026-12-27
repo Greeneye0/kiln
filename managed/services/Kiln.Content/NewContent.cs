@@ -396,29 +396,53 @@ public static unsafe class NewContent
     /// <exception cref="ArgumentException">The definition is invalid (the message says why).</exception>
     [RequiresCapability("content.new")]
     public static ContentDefinition Register(ItemDefinition def) =>
-        Content.TryOwner("NewContent.Register", out var owner, out _, retired: () =>
+        Content.TryOwner("NewContent.Register", out var owner, out var mod, retired: () =>
         {
             // the unloading instance's own call: 0.2.0-dev.33.23's checks before kiln.content (Register(def, owner) without
             // keeping the look-alike), then nothing is registered
             _ = def.VanillaLook;
             _ = ToJson(def);
             Table($"Content.{ContentKind.Items}.Register");
-        }) ? Register(def, owner) : NotRegistered(ContentKind.Items, def?.Guid, def?.Name);
+        }) ? Register(def, owner, mod) : NotRegistered(ContentKind.Items, def?.Guid, def?.Name);
 
     /// <summary>Registers a new item as a given owner (Kiln.Blocks: a data-only mod's blocks).</summary>
-    internal static ContentDefinition Register(ItemDefinition def, ulong owner)
+    internal static ContentDefinition Register(ItemDefinition def, ulong owner, ModContext? mod = null)
     {
         // the look is the defined item's: a register the game refuses (another mod's GUID, a bad field) throws first and
         // leaves the look that item has
         var defined = Define(ContentKind.Items, ToJson(def), owner);
-        if (def.VanillaLook is { } look && !string.IsNullOrWhiteSpace(look)) VanillaLooks[def.Guid] = look.Trim();
-        else VanillaLooks.TryRemove(def.Guid, out _);
+        lock (LookOwners)
+        {
+            if (mod is { Gone: true }) return defined;
+            if (def.VanillaLook is { } look && !string.IsNullOrWhiteSpace(look))
+            {
+                LookOwners[def.Guid] = owner;
+                VanillaLooks[def.Guid] = look.Trim();
+            }
+            else
+            {
+                LookOwners.Remove(def.Guid);
+                VanillaLooks.TryRemove(def.Guid, out _);
+            }
+        }
         return defined;
     }
 
     /// <summary>The declared look-alikes of new items (ItemDefinition.VanillaLook), by GUID: what Kiln.Replication's item
     /// remap shows players who lack the item.</summary>
     internal static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, string> VanillaLooks = new();
+    private static readonly Dictionary<Guid, ulong> LookOwners = new();
+
+    internal static void ForgetLooks(ulong owner)
+    {
+        lock (LookOwners)
+            foreach (var (guid, current) in LookOwners.ToArray())
+                if (current == owner)
+                {
+                    LookOwners.Remove(guid);
+                    VanillaLooks.TryRemove(guid, out _);
+                }
+    }
 
     /// <summary>The JSON kiln.content's define() takes for a new item (also what a boot generation's IR carries, chapter 08).</summary>
     internal static JsonObject ToJson(ItemDefinition def)

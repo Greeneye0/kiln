@@ -77,9 +77,9 @@ public static unsafe partial class Items
         long key;
         lock (RenameGate)
         {
+            if (mod != null && !mod.TryWatchRetirement(RenamesWatched, RetireRenames)) throw new InvalidOperationException("the mod is unloading");
             key = ++_nextRename;
             RenamesInFlight[key] = new PendingRename(tcs, mod);
-            if (mod != null && RenamesWatched.Add(mod)) mod.Retiring += () => RetireRenames(mod);
         }
         ulong ticket = 0;
         ItemsNative.RenameResult refusal = default;

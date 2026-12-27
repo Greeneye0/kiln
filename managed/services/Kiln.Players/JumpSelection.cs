@@ -214,9 +214,10 @@ internal static unsafe class JumpDispatch
         {
             if (mod is not null && !state.Watched)
             {
+                if (!mod.TryOnRetiring(() => Retire(mod, state)))
+                    throw new InvalidOperationException("Players.OnJumpSelecting: the calling mod is unloading");
                 state.Watched = true;
                 mod.UnloadStarting += () => Close(state);
-                mod.Retiring += () => Retire(mod, state);
             }
             // Watch before checking admission: BeginUnload may otherwise finish its snapshot before we subscribe.
             // If it raced the subscriptions, reject here before publishing any callback into the mod.

@@ -434,9 +434,9 @@ public static unsafe partial class Items
         long key;
         lock (GearGate)
         {
+            if (mod != null && !mod.TryWatchRetirement(GearsWatched, RetireGears)) throw new InvalidOperationException("the mod is unloading");
             key = ++_nextGear;
             GearsInFlight[key] = new PendingGear(tcs, mod, item, source, mod?.Info.Id ?? "kiln", keep);
-            if (mod != null && GearsWatched.Add(mod)) mod.Retiring += () => RetireGears(mod);
         }
         GearWatch.Begin(item);
         ulong ticket = 0;
