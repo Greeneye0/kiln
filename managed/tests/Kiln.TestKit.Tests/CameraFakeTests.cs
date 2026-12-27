@@ -46,10 +46,10 @@ public sealed unsafe class CameraFakeTests
     [Fact]
     public void TheTableIsTheHeadersV1()
     {
-        Assert.Equal(480, sizeof(CameraAbi.Request));
+        Assert.Equal(504, sizeof(CameraAbi.Request));
         Assert.Equal(72, sizeof(CameraAbi.Result));
         Assert.Equal(72, sizeof(CameraAbi.Change));
-        Assert.Equal(536, sizeof(CameraAbi.LeaseInfo));
+        Assert.Equal(560, sizeof(CameraAbi.LeaseInfo));
         Assert.Equal((112, 24), (sizeof(CameraAbi.Table), sizeof(CameraAbi.Push)));
         Assert.True(T != null);
         Assert.Equal((uint)sizeof(CameraAbi.Table), ((uint*)T)[0]);  // header: size, version
@@ -76,6 +76,15 @@ public sealed unsafe class CameraFakeTests
             };
             Assert.Equal(FakeTables.InvalidArgument, kiln.Run(() => T->Apply(3, req, lease, null, null)));
             req->Endpoint = CameraAbi.Local;
+            req->Parts = CameraAbi.PartSlope;
+            Assert.Equal(FakeTables.InvalidArgument, kiln.Run(() => T->Apply(3, req, lease, null, null)));
+            req->Parts |= CameraAbi.PartCut;
+            req->CutPointZ = double.NaN;
+            Assert.Equal(FakeTables.InvalidArgument, kiln.Run(() => T->Apply(3, req, lease, null, null)));
+            req->CutPointZ = 0;
+            req->CutRiseX = float.PositiveInfinity;
+            Assert.Equal(FakeTables.InvalidArgument, kiln.Run(() => T->Apply(3, req, lease, null, null)));
+            req->Parts = CameraAbi.PartClip;
             req->Size = 440;
             Assert.Equal(FakeTables.InvalidArgument, kiln.Run(() => T->Apply(3, req, lease, null, null)));
             req->Size = 448;
@@ -95,6 +104,7 @@ public sealed unsafe class CameraFakeTests
             info->Size = (uint)sizeof(CameraAbi.LeaseInfo);
             Assert.Equal(FakeTables.Ok, T->LeaseInfo(*lease, info, null, 0));
             Assert.Equal((0.02f, 500f), (info->Request.NearPlane, info->Request.FarPlane));
+            Assert.Equal(0, info->Request.CutRiseX);
         }
         finally { NativeMemory.Free(mem); }
     }

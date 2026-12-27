@@ -36,7 +36,13 @@ public sealed class CameraTests
     public void LocalLevelViewFollowsTheConfirmedRevision()
     {
         using var kiln = Started(out var mod);
-        var q = new CameraOverride(Duration: Minute) { CutAbove = 12.6f, DetailCentre = new(-1.25, 10, 170), DetailRadius = 120 };
+        var q = new CameraOverride(Duration: Minute)
+        {
+            CutAbove = 12.6f, CutSlope = new(123456.789, -2, .25f, -.125f), DetailCentre = new(-1.25, 10, 170), DetailRadius = 120
+        };
+        foreach (var invalid in new[] { q with { CutAbove = null }, q with { CutSlope = new(double.NaN, 0, 0, 0) },
+                     q with { CutSlope = new(0, 0, 0, float.PositiveInfinity) } })
+            Assert.Throws<ArgumentException>(() => CameraRequests.Build(invalid, CameraEndpoint.Local, default, "test"));
         kiln.Capabilities.Override("camera.local_detail", false, "one focus missing");
         Assert.Equal("camera.local_detail", Assert.Throws<KilnUnavailableException>(() => Sync(kiln, mod, () => Camera.SetLocal(q))).Capability);
         kiln.Capabilities.ClearOverride("camera.local_detail");
@@ -50,6 +56,7 @@ public sealed class CameraTests
         Assert.True(revision.Result.Ok);
         Assert.Null(Camera.InfoOf(lease)!.Request.DetailCentre);
         Assert.Null(Camera.InfoOf(lease)!.Request.CutAbove);
+        Assert.Null(Camera.InfoOf(lease)!.Request.CutSlope);
         Assert.Null(Camera.InfoOf(lease)!.Request.DetailRadius);
     }
 

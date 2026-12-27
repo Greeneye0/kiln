@@ -21,7 +21,7 @@ public sealed unsafe class AbiTests
         Assert.Equal(16, sizeof(CameraNative.Closer));
         Assert.Equal((16, 280), (sizeof(CameraNative.SpeedRow), sizeof(CameraNative.Motion)));
         Assert.Equal((16, 24), (sizeof(CameraNative.Tilt), sizeof(CameraNative.KickPush)));
-        Assert.Equal(480, sizeof(CameraNative.Request));
+        Assert.Equal(504, sizeof(CameraNative.Request));
         Assert.Equal(72, sizeof(CameraNative.Result));
         Assert.Equal(72, sizeof(CameraNative.Change));
         Assert.Equal(128, sizeof(CameraNative.Visual));
@@ -40,6 +40,8 @@ public sealed unsafe class AbiTests
         Assert.Equal(424, (int)((byte*)&r.Tilt - start));
         Assert.Equal((440, 448, 452, 456), ((int)((byte*)&r.NearPlane - start), (int)((byte*)&r.CutAbove - start),
             (int)((byte*)&r.DetailRadius - start), (int)((byte*)&r.DetailX - start)));
+        Assert.Equal((480, 488, 496, 500), ((int)((byte*)&r.CutPointX - start), (int)((byte*)&r.CutPointZ - start),
+            (int)((byte*)&r.CutRiseX - start), (int)((byte*)&r.CutRiseZ - start)));
         CameraNative.Result result = default;
         Assert.Equal(56, (int)((byte*)&result.Reason - (byte*)&result));
         CameraNative.Visual visual = default;
@@ -73,7 +75,7 @@ public sealed unsafe class AbiTests
     public void The_lease_read_is_appended_as_the_header_says()
     {
         // KilnCameraLeaseInfo (abi_asserts.h) and the table's two slots after transport_ended (88 and 96, version 1; checked above)
-        Assert.Equal(536, sizeof(CameraNative.LeaseInfo));
+        Assert.Equal(560, sizeof(CameraNative.LeaseInfo));
         CameraNative.LeaseInfo info = default;
         var start = (byte*)&info;
         Assert.Equal(20, (int)((byte*)&info.Flags - start));
@@ -128,6 +130,7 @@ public sealed unsafe class AbiTests
         Assert.Equal(h["CAP_SERVER_MODE"], (long)CameraCapability.ServerMode);
         Assert.Equal(h["CAP_LOCAL_POSE"], (long)CameraCapability.LocalPose);
         Assert.Equal(h["CAP_LOCAL_CUT"], (long)CameraCapability.LocalCut);
+        Assert.Equal(h["CUT_SLOPE"], (long)CameraNative.PartSlope);
         Assert.Equal(h["CAP_LOCAL_DETAIL"], (long)CameraCapability.LocalDetail);
         Assert.Equal((h["CUT_ABOVE"], h["DETAIL_CENTRE"], h["DETAIL_RADIUS"]),
             ((long)CameraNative.PartCut, (long)CameraNative.PartDetail, (long)CameraNative.PartRadius));

@@ -417,6 +417,14 @@ public sealed record CameraBlend(TimeSpan In, TimeSpan Out);
 /// <param name="Transition">How the game moves into it; <see cref="CameraTransitionOverride.None"/>: the mode's own transition.</param>
 public sealed record CameraModeRequest(CameraMode Mode, CameraTransitionOverride Transition = CameraTransitionOverride.None);
 
+/// <summary>How a local camera cut follows a ramp. The height at the given point is
+/// <see cref="CameraOverride.CutAbove"/>. Slopes steeper than 0.5 are accepted with a warning. Since 1.0.</summary>
+/// <param name="PointX">World X in metres where the cut height is given.</param>
+/// <param name="PointZ">World Z in metres where the cut height is given.</param>
+/// <param name="RiseX">Metres the cut rises for each metre east. Negative slopes descend east.</param>
+/// <param name="RiseZ">Metres the cut rises for each metre south. Negative slopes descend south.</param>
+public readonly record struct CameraCutSlope(double PointX, double PointZ, float RiseX, float RiseZ);
+
 /// <summary>
 /// One camera request. Either a <see cref="Mode"/> lock alone (with <see cref="CameraInputPolicy.StockMode"/> and no
 /// blend), or visual parts: a <see cref="Path"/> or a <see cref="Profile"/> or neither, plus a <see cref="Lens"/>
@@ -442,8 +450,11 @@ public sealed partial record CameraOverride(CameraModeRequest? Mode = null, Came
     /// <summary>Local far clip distance in metres. Must exceed the positive near distance. Since 1.0.</summary>
     public float? FarPlane { get; init; }
     /// <summary>Hide the scene above this world Y in metres in the local view. Replaces the near plane while the
-    /// camera is more than a metre above the cut. Since 1.0.</summary>
+    /// camera is more than a metre above the cut, measured perpendicular to the plane. Since 1.0.</summary>
     public float? CutAbove { get; init; }
+    /// <summary>Lean the cut through the given point. Requires <see cref="CutAbove"/>.
+    /// Leave out for a horizontal plane. Since 1.0.</summary>
+    public CameraCutSlope? CutSlope { get; init; }
     /// <summary>Build fine terrain around this world point for the local view. Ground near the player may get coarser.
     /// Since 1.0.</summary>
     public WorldPosition? DetailCentre { get; init; }

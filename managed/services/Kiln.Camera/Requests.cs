@@ -46,14 +46,22 @@ internal static class CameraRequests
             r.NearPlane = near;
             r.FarPlane = far;
         }
-        if (request.CutAbove.HasValue || request.DetailCentre.HasValue || request.DetailRadius.HasValue)
+        if (request.CutAbove.HasValue || request.CutSlope.HasValue || request.DetailCentre.HasValue || request.DetailRadius.HasValue)
         {
-            if (endpoint != CameraEndpoint.Local) throw Bad("CutAbove, DetailCentre and DetailRadius belong to the local camera only");
+            if (endpoint != CameraEndpoint.Local) throw Bad("CutAbove, CutSlope, DetailCentre and DetailRadius belong to the local camera only");
             if (request.CutAbove is { } cut)
             {
                 if (!float.IsFinite(cut)) throw Bad("CutAbove needs a finite world height");
                 r.Parts |= CameraNative.PartCut;
                 r.CutAbove = cut;
+            }
+            if (request.CutSlope is { } slope)
+            {
+                if (!request.CutAbove.HasValue || !double.IsFinite(slope.PointX) || !double.IsFinite(slope.PointZ) ||
+                    !float.IsFinite(slope.RiseX) || !float.IsFinite(slope.RiseZ))
+                    throw Bad("CutSlope needs CutAbove, a finite point and two finite rises");
+                r.Parts |= CameraNative.PartSlope;
+                (r.CutPointX, r.CutPointZ, r.CutRiseX, r.CutRiseZ) = slope;
             }
             if (request.DetailCentre is { } centre)
             {
@@ -214,6 +222,7 @@ internal static class CameraRequests
             Duration: duration, Priority: r.Priority, Blend: blend, InputPolicy: policy)
         {
             CutAbove = (r.Parts & CameraNative.PartCut) != 0 ? r.CutAbove : null,
+            CutSlope = (r.Parts & CameraNative.PartSlope) != 0 ? new CameraCutSlope(r.CutPointX, r.CutPointZ, r.CutRiseX, r.CutRiseZ) : null,
             DetailCentre = (r.Parts & CameraNative.PartDetail) != 0 ? new WorldPosition(r.DetailX, r.DetailY, r.DetailZ) : null,
             DetailRadius = (r.Parts & CameraNative.PartRadius) != 0 ? r.DetailRadius : null,
             NearPlane = (r.Parts & CameraNative.PartClip) != 0 ? r.NearPlane : null,

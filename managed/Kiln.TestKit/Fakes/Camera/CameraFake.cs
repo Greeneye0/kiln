@@ -15,7 +15,7 @@ internal static unsafe class CameraAbi
     public const uint PreviousRequestBytes = 440, PreviousInfoBytes = 496, ClipRequestBytes = 448, ClipInfoBytes = 504;
     public const uint ServerMode = 1, Local = 2, Remote = 3;
     public const uint PartMode = 1, PartPath = 2, PartProfile = 4, PartShake = 8, PartLens = 16, PartClip = 32;
-    public const uint PartCut = 64, PartDetail = 128, PartRadius = 256;
+    public const uint PartCut = 64, PartDetail = 128, PartRadius = 256, PartSlope = 512;
     public const uint Applied = 1, Updated = 2, Ended = 3;
     public const uint EndReleased = 1, EndExpired = 2, EndWorldStopped = 5, EndSuperseded = 6, EndOwnerRetired = 8, EndCancelledBeforeApply = 13;
     public const uint StaleWorld = 12;
@@ -104,6 +104,8 @@ internal static unsafe class CameraAbi
         public Tilt Tilt;
         public float NearPlane, FarPlane, CutAbove, DetailRadius;
         public double DetailX, DetailY, DetailZ;
+        public double CutPointX, CutPointZ;
+        public float CutRiseX, CutRiseZ;
     }
 
     /// <summary>KilnCameraLeaseInfo (since 1.0).</summary>
@@ -168,6 +170,7 @@ internal static unsafe class CameraAbi
         Buffer.MemoryCopy(req, &q, sizeof(Request), Math.Min(req->Size, (uint)sizeof(Request)));
         if ((q.Parts & PartClip) == 0) q.NearPlane = q.FarPlane = 0;
         if ((q.Parts & PartCut) == 0) q.CutAbove = 0;
+        if ((q.Parts & PartSlope) == 0) q.CutPointX = q.CutPointZ = q.CutRiseX = q.CutRiseZ = 0;
         if ((q.Parts & PartDetail) == 0) q.DetailX = q.DetailY = q.DetailZ = 0;
         if ((q.Parts & PartRadius) == 0) q.DetailRadius = 0;
         var n = (q.Parts & PartPath) != 0 && q.Keys != null ? (int)Math.Min(q.KeyCount, (uint)MaxKeys) : 0;
@@ -295,7 +298,7 @@ internal sealed unsafe class CameraFake : IKitFake
 
     public void AddCoverage(List<CoverageRow> rows) =>
         rows.Add(new CoverageRow("Camera", CoverageKind.RecordingFake, [CameraAbi.Service, ServiceRow, ModeRow, RemoteRow, .. LocalRows, AimRow, CloserRow, MotionRow, TiltRow, KickRow, CutRow, DetailRow],
-            "Kiln.Camera's own code on the kit's kiln.camera. The fake records local cuts, terrain centres and radii without drawing or loading terrain. The lease rules are the service's: one lease per player and endpoint, AlreadyOwned for the same mod, " +
+            "Kiln.Camera's own code on the kit's kiln.camera. The fake records level and sloping cuts, terrain centres and radii without drawing or loading terrain. The lease rules are the service's: one lease per player and endpoint, AlreadyOwned for the same mod, " +
             "Busy unless another mod's priority is higher (the old lease holds until the new one is applied, then ends superseded just before it), update and end with their refusals, " +
             "answers and Camera.Changed one step after the call; calls outside mod code (owner 0) are refused, and a mod that unloads has its applied leases end " +
             "OwnerRetired. There is no picture and no clock offline: a request counts as applied the step after it was made, and a lease ends only when the mod " +
@@ -419,15 +422,18 @@ internal sealed unsafe class CameraFake : IKitFake
     private static int Admit(CameraAbi.Request* req, out KilnHarness? harness)
     {
         harness = null;
-        if (req == null || req->Size < CameraAbi.PreviousRequestBytes || req->Parts == 0 || (req->Parts & ~511u) != 0 || req->Endpoint is < 1 or > 3) return FakeTables.InvalidArgument;
+        if (req == null || req->Size < CameraAbi.PreviousRequestBytes || req->Parts == 0 || (req->Parts & ~1023u) != 0 || req->Endpoint is < 1 or > 3) return FakeTables.InvalidArgument;
         if ((req->Parts & CameraAbi.PartClip) != 0 &&
             (req->Size < CameraAbi.ClipRequestBytes || req->Endpoint != CameraAbi.Local ||
              !float.IsFinite(req->NearPlane) || !float.IsFinite(req->FarPlane) ||
              req->NearPlane <= 0 || req->NearPlane >= req->FarPlane)) return FakeTables.InvalidArgument;
         static bool Invalid(double value) => !double.IsFinite(value) || Math.Abs(value) > 1_000_000;
-        if ((req->Parts & (CameraAbi.PartCut | CameraAbi.PartDetail | CameraAbi.PartRadius)) != 0 &&
+        if ((req->Parts & (CameraAbi.PartCut | CameraAbi.PartSlope | CameraAbi.PartDetail | CameraAbi.PartRadius)) != 0 &&
             (req->Size < sizeof(CameraAbi.Request) || req->Endpoint != CameraAbi.Local ||
              ((req->Parts & CameraAbi.PartCut) != 0 && !float.IsFinite(req->CutAbove)) ||
+             ((req->Parts & CameraAbi.PartSlope) != 0 &&
+              ((req->Parts & CameraAbi.PartCut) == 0 || !double.IsFinite(req->CutPointX) || !double.IsFinite(req->CutPointZ) ||
+               !float.IsFinite(req->CutRiseX) || !float.IsFinite(req->CutRiseZ))) ||
              ((req->Parts & CameraAbi.PartDetail) != 0 && (Invalid(req->DetailX) || Invalid(req->DetailY) || Invalid(req->DetailZ))) ||
              ((req->Parts & CameraAbi.PartRadius) != 0 &&
               ((req->Parts & CameraAbi.PartDetail) == 0 || !float.IsFinite(req->DetailRadius) || req->DetailRadius <= 0))))
