@@ -162,9 +162,13 @@ villager. The player graph's key cannot be overridden (`Assets.Override`/`Regist
 ```csharp
 public override void OnBoot(BootContext boot)   // manifest: "boot": true, "side": "both", "clients": "mod"
 {
-    if (!Capabilities.Is("anim.player_states")) return;
-    var lunge = PlayerAnimStates.Define(new("lunge", "lunge", "SM_Main/Parry_FullBody") { BlendIn = 0.25f });
-    if (lunge.Status == PlayerAnimStateStatus.Refused) Log.Warn($"lunge: {lunge.Reason}");
+    // The anim.player_states row is decided only after the merge.
+    try
+    {
+        var lunge = PlayerAnimStates.Define(new("lunge", "lunge", "SM_Main/Parry_FullBody") { BlendIn = 0.25f });
+        if (lunge.Status == PlayerAnimStateStatus.Refused) Log.Warn($"lunge: {lunge.Reason}");
+    }
+    catch (KilnUnavailableException e) { Log.Warn(e.Message); }
 }
 ```
 A Kiln impact has no used item: give it its own `Damage1` config or it hits for 0.

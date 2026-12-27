@@ -18,7 +18,7 @@ common ones; the XML docs and the generated API reference ([docs-map.md](docs-ma
 | `Combat.OnCost` and `Combat.OnRegen` handlers (dev.32.37+) | the game's job worker that runs the payer's, the check's or the pool's program (server world, and a client's own checks); touch only the event, post tick-thread work |
 | `Abilities.Natives.Wrap`, `Abilities.OnDamage`, dev.29+ `RegisterSync` natives and `Attach` handlers | the thread that runs the Impact program, inside the sim step: touch only the call |
 | `Context.Tasks.Run` work (dev.29.18+) | Kiln's worker threads: `[AnyThread]` APIs and `WorldConcurrent` only ([tasks.md](tasks.md)) |
-| `OnBoot` (dev.28+) | the boot thread, before the game is entered: no tick, world or service calls ([boot.md](boot.md)) |
+| `OnBoot` (dev.28+) | the boot thread, before the game is entered. Use only APIs documented for boot, such as `PlayerAnimStates.Define`. No tick or world calls ([boot.md](boot.md)) |
 
 Back to the tick thread: `Context.Scheduler.Post(action)` or `await Context.Scheduler.NextTick()`. Check with
 `Game.IsTickThread` / `Game.AssertTickThread()`. On a client in the main menu there is no world: `Scheduler.Post`

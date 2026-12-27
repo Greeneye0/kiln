@@ -217,15 +217,15 @@ only a player can see as "needs a client check". Server and client, edit caps an
 | Removing or switching off a mod with placeable things to test without it | the next save can lose those chests and their contents (33.23+ tries to copy the world first) | back the world up; test removal on a copy |
 | `Combat.SetInvulnerable(player)` with no end at `Players.Left` | it stays with the player number: the next player who gets it is invulnerable | end it in `Players.Left` |
 | Expecting an effect your mod added to be there after a rejoin | grants end but a saved effect can return, including a clone explicitly marked `isSaved: true` since 33.39 | check active effects before granting again |
-| Waiting on `UnknownItem` from `Items.Give` by name | 33.35+ answers `Unavailable` while items are not read yet (world start, joined game) | handle `Unavailable` too, or wait for `ServerStartedEvent` |
-| Counting hits in `EntityHurtEvent` while cancelling them | a cancelled blow is offered again in every step | skip `e.IsRepeat` (33.31+) |
+| Waiting on `UnknownItem` from `Items.Give` by name | 33.35+ answers `Unavailable` while items load on the server and always on a joined client | give on the server and handle `Unavailable` too |
+| Counting hits in `EntityHurtEvent` while cancelling them | a cancelled blow can return each step it lasts | count only when `!e.IsRepeat` (33.31+). Keep cancelling the repeated hits too |
 | `Combat.DamageOfKind` meant to pass shields | a shield can block it | `new DamageOptions { Blockable = false }` |
 | A long loop in `Context.Tasks.Run` that never looks at `ctx.Cancellation` | `Cancel` and an unload do not stop it | check the token every few thousand rounds, and end by itself |
-| A raw network decoder that wants an exact length | messages can end in up to 3 zero bytes | accept the padding |
+| A raw network decoder that wants an exact length | single-part messages can end in up to 3 zero bytes | validate the payload and allow only this padding |
 | `GameInput.IsHeld` to see your own `Play` | it reads the player's input only | `play.IsHeld(action) \|\| GameInput.IsHeld(action)` |
 | `ReflectedResource.Set` on a creature template | it never reaches creatures on a dedicated server, and blocks other changes to that template | data pack, `Content.Templates` or an `OnBoot` patch |
-| `catch (BlockError)` around `Blocks.Define` to use something simpler | 33.31+ returns a handle for a block with a missing part, no throw | ask `handle.LeftOut` |
-| Reading `GearResult.After.Level` after checking only `Ok` | `After` is null when the world closed first (`Reason` says so) | check `After` |
+| `catch (BlockError)` around `Blocks.Define` to use something simpler | since 33.31 a missing block or cooked file returns a handle. An invalid definition can still throw | check `handle.LeftOut` |
+| Reading `After.Level` on a `ProgressionResult` after checking only `Ok` | `After` can be null when the player left or the world closed first | check `After` and read `Reason` |
 | Reading `BuffGainedEvent.Remaining` or `Level` at once | often null and 0 | `Abilities.BuffsOf` 1 to 3 steps later |
 | Waiting for `EntityData.Waiting` to reach 0 | it can stay above 0 for good | don't wait on it |
 | A `side: client` mod every player must have, with no `clients` | it is not listed as needed to join (33.17+) | `"clients": "mod"` |

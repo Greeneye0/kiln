@@ -104,7 +104,8 @@ The tools and their arguments: [references/mcp.md](references/mcp.md).
    a GitHub release in steps you confirm; `updates` in the manifest gives players update notices
    ([references/devkit.md](references/devkit.md)).
 
-`--json` on any `kiln` command gives one JSON document; exit 0 ok, 1 failure, 2 usage.
+Use `--json` with `kiln build`, `kiln lint` and `kiln pack` for one JSON document. Exit 0 means success, 1 failure and
+2 a usage error. The `kiln mcp` server uses its own protocol.
 
 Never deploy to a server players are using. Use a separate local test server; putting the finished mod on a real server is
 its owner's step (`docs/kiln/dedicated-servers.md`).

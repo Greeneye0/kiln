@@ -28,9 +28,13 @@ namespace DocSnippets.skill_api_content_3
 #line 163 "agent/skills/kiln-modding/references/api-content.md"
 public override void OnBoot(BootContext boot)   // manifest: "boot": true, "side": "both", "clients": "mod"
 {
-    if (!Capabilities.Is("anim.player_states")) return;
-    var lunge = PlayerAnimStates.Define(new("lunge", "lunge", "SM_Main/Parry_FullBody") { BlendIn = 0.25f });
-    if (lunge.Status == PlayerAnimStateStatus.Refused) Log.Warn($"lunge: {lunge.Reason}");
+    // The anim.player_states row is decided only after the merge.
+    try
+    {
+        var lunge = PlayerAnimStates.Define(new("lunge", "lunge", "SM_Main/Parry_FullBody") { BlendIn = 0.25f });
+        if (lunge.Status == PlayerAnimStateStatus.Refused) Log.Warn($"lunge: {lunge.Reason}");
+    }
+    catch (KilnUnavailableException e) { Log.Warn(e.Message); }
 }
 #line default
     }
