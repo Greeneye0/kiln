@@ -76,3 +76,14 @@ def files(folder, also=()):
     """A folder's data files in the order the game's readers take them: any case of the extension, names by UTF-16 code unit. `also`: files still to be written there."""
     found = {f for f in Path(folder).glob("*") if f.name.lower().endswith(".json") and f.is_file()}
     return sorted(found.union(also), key=lambda f: f.name.encode("utf-16-be", "surrogatepass"))
+
+
+def block_documents(mod_dir):
+    """Block dictionaries in the game's file order. The block loader and lint diagnose bad JSON."""
+    for path in files(Path(mod_dir) / "blocks"):
+        try:
+            doc = read(path)
+        except ValueError:
+            continue
+        if isinstance(doc, dict):
+            yield path, doc

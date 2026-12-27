@@ -197,7 +197,7 @@ class Game:
 
     def __init__(self, game_dir, exe=None):
         self.dir = Path(game_dir).expanduser()
-        self.kfc = Kfc(self.dir)
+        self.kfc = Kfc(self.dir, chunk_cache=8)  # cues name sounds from all over the game's 7 chunks of them: with fewer kept, most reads unpack one again
         if exe is None:
             exe = next((self.dir / n for n in ("enshrouded.exe", "enshrouded_server.exe") if (self.dir / n).exists()), None)
         self.types = TypeDb.from_exe(exe) if exe else None

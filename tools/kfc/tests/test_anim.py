@@ -94,6 +94,28 @@ class Synthetic(unittest.TestCase):
                         self.assertEqual(anim._fit_track(values, tans, first, last, comps, tol), plain(values, tans, first, last, comps, tol),
                                          (comps, noise, first, last, tol))
 
+    def test_the_shortcuts_give_the_plain_numbers(self):
+        """A joint that never moves, zeros of both signs, and numbers that are none: tangents and the test against one value as their definitions say."""
+        def plain_tangents(v):
+            n = len(v)
+            around = [(v[max(i - 1, 0)], v[min(i + 1, n - 1)], (min(i + 1, n - 1) - max(i - 1, 0)) or 1) for i in range(n)]
+            return [[(b[k] - a[k]) / d for k in range(len(v[0]))] for a, b, d in around]
+
+        def plain_within(v, of, comps, tol):
+            return all(max(abs(x[k] - of[k]) for k in range(comps)) <= tol for x in v)
+
+        same = lambda rows: repr([[x + 0.0 for x in row] for row in rows])  # -0.0 as 0.0, which no key and no maximum tells apart
+        nan, inf = float("nan"), float("inf")
+        for comps in (3, 4):
+            odd = [[0.5] * comps, [0.0] * comps, [-0.0] * comps, [1] * comps, [inf] * comps, [1e300] * comps]
+            odd += [[x if k == at else 0.5 for k in range(comps)] for x in (nan, inf, -inf, 0.5004, 0.6) for at in range(comps)]
+            for a in odd:
+                for b in odd:
+                    for v in ([a], [a] * 5, [a, b], [a, a, a, b], [a, b, a, b, b]):
+                        self.assertEqual(same(anim._tangents(v)), same(plain_tangents(v)), v)
+                        for tol in (-1.0, 0.0, 5e-4, 0.2, inf):
+                            self.assertEqual(anim._within(v, b, comps, tol), plain_within(v, b, comps, tol), (v, b, tol))
+
     def test_the_keys_around_a_frame(self):
         """The two keys the sampler interpolates between, at a segment's first and last frames too (it takes the 63rd bit as after them)."""
         mask = 1 | 1 << 5 | 1 << 62 | 1 << 63

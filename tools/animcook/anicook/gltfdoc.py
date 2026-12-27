@@ -9,6 +9,7 @@ import os
 import struct
 from collections.abc import Mapping
 from functools import cached_property
+from operator import mul
 from pathlib import Path
 
 from cook.gltf import GltfError, _accessor, _load  # tools/modelcook
@@ -28,8 +29,8 @@ def qmul(a, b):
 
 
 def qnorm(q):
-    m = math.sqrt(sum(c * c for c in q)) or 1.0
-    return tuple(c / m for c in q)
+    m = math.sqrt(sum(map(mul, q, q))) or 1.0
+    return tuple([c / m for c in q])
 
 
 def qinv(q):

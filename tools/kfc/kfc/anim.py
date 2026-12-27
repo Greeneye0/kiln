@@ -22,6 +22,8 @@ import json
 import math
 import struct
 from dataclasses import dataclass, field
+from itertools import chain
+from operator import mul
 from pathlib import Path
 
 from .adding import sum  # match Python 3.14 float rounding across 3.10+
@@ -233,7 +235,7 @@ def sample_frame(clip, f, default_pose):
     scl = [None] * n
     for t in s.orientation.animated:
         q = _sample_track(t, s.start, f, ORIENT_VALUE_SCALE, ORIENT_TANGENT_SCALE, 4)
-        m = math.sqrt(sum(x * x for x in q)) or 1.0
+        m = math.sqrt(sum(map(mul, q, q))) or 1.0
         rot[t.joint] = [x / m for x in q]
     for j, v in s.orientation.constant:
         rot[j] = [x * ORIENT_VALUE_SCALE for x in v]
@@ -338,6 +340,8 @@ def _tangents(frames_v):
     """Central differences per frame, one sided at the ends: C1 across segments because all share one dense curve."""
     n = len(frames_v)
     c = len(frames_v[0])
+    if all(v == frames_v[0] for v in frames_v) and all(x - x == 0 for x in frames_v[0]):  # most joints of a clip never move
+        return [[0.0] * c] * n
     out = []
     for i in range(n):
         a = frames_v[max(i - 1, 0)]
@@ -345,6 +349,15 @@ def _tangents(frames_v):
         d = (min(i + 1, n - 1) - max(i - 1, 0)) or 1
         out.append([(b[k] - a[k]) / d for k in range(c)])
     return out
+
+
+def _within(vals, of, comps, tol):
+    """Whether every frame is within tol of one value, in each number."""
+    if comps == 3:
+        x, y, z = of
+        return all(max(abs(v[0] - x), abs(v[1] - y), abs(v[2] - z)) <= tol for v in vals)
+    x, y, z, w = of
+    return all(max(abs(v[0] - x), abs(v[1] - y), abs(v[2] - z), abs(v[3] - w)) <= tol for v in vals)
 
 
 def encode(frames, default_pose, hierarchy_hash, fps=60, loop=False, rot_tol=0.0005, pos_tol=0.0002, scale_tol=0.0005):
@@ -358,7 +371,7 @@ def encode(frames, default_pose, hierarchy_hash, fps=60, loop=False, rot_tol=0.0
     rots = [[list(fr[0][j]) for fr in frames] for j in range(joints)]
     for track in rots:
         for i in range(1, len(track)):
-            if sum(a * b for a, b in zip(track[i - 1], track[i])) < 0:
+            if sum(map(mul, track[i - 1], track[i])) < 0:
                 track[i] = [-x for x in track[i]]
     poss = [[list(fr[1][j]) for fr in frames] for j in range(joints)]
     scls = [[list(fr[2][j]) for fr in frames] for j in range(joints)]
@@ -369,7 +382,7 @@ def encode(frames, default_pose, hierarchy_hash, fps=60, loop=False, rot_tol=0.0
 
     # the clip wide factors: one i16 range for all position / scale values and tangents
     def maxabs(tracks):
-        return max((abs(x) for t in tracks for fr in t for x in fr), default=0.0)
+        return max(map(abs, chain.from_iterable(chain.from_iterable(tracks))), default=0.0)
 
     pf = (maxabs(poss) or 1.0) / 32767.0
     pt = (maxabs(pos_tan) or 1.0) / 32767.0
@@ -385,11 +398,11 @@ def encode(frames, default_pose, hierarchy_hash, fps=60, loop=False, rot_tol=0.0
                 sign = 1.0
                 if normalise and sum(a * b for a, b in zip(vals[0], dv)) < 0:
                     sign = -1.0
-                if all(max(abs(v[k] - sign * dv[k]) for k in range(comps)) <= tol for v in vals):
+                if _within(vals, [sign * dv[k] for k in range(comps)], comps, tol):
                     ch.default.append(j)
                     continue
                 first = vals[0]
-                if all(max(abs(v[k] - first[k]) for k in range(comps)) <= tol for v in vals):
+                if _within(vals, first[:comps], comps, tol):
                     ch.constant.append((j, tuple(_clamp16(first[k] / vscale) for k in range(comps))))
                     continue
 

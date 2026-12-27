@@ -282,16 +282,14 @@ class Kfc:
         ko, kn = self._loc(0x60)
         vo, vn = self._loc(0x68)
         assert kn == vn
-        self.keys = []
-        self.values = []
-        self.index = {}
-        for i in range(kn):
-            g = b[ko + 32 * i:ko + 32 * i + 16]
-            th, part = struct.unpack_from("<II", b, ko + 32 * i + 16)
-            k = ResourceKey(g, th, part)
-            self.keys.append(k)
-            self.values.append(struct.unpack_from("<II", b, vo + 8 * i))
-            self.index[k] = i
+        if kn:  # a cut table fails here: a slice would only end early
+            struct.unpack_from("<24x", b, ko + 32 * (kn - 1))
+            struct.unpack_from("<8x", b, vo + 8 * (kn - 1))
+        entries = b[ko:ko + 32 * kn].ljust(32 * kn, b"\0")  # the file may end without the last entry's 8 bytes of padding
+        make = tuple.__new__  # what ResourceKey's own does, without a call of it for every resource of the game
+        self.keys = [make(ResourceKey, k) for k in struct.iter_unpack("<16sII8x", entries)]
+        self.values = list(struct.iter_unpack("<II", b[vo:vo + 8 * kn]))
+        self.index = dict(zip(self.keys, range(kn)))
         ko, kn = self._loc(0x78)
         vo, vn = self._loc(0x80)
         self.bundles = {}
