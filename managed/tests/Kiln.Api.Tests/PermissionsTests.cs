@@ -432,12 +432,36 @@ public sealed class PermissionsTests : KilnTest
     [Fact]
     public void An_editor_save_during_a_change_is_kept_and_never_silently_enabled()
     {
+        PermissionStore.PollerOffForTests = true;
         Permissions.SetPlayerNode(Gus, "t.x", true);
         var edit = """{ "players": { "76561190000000012": { "nodes": ["t.hand"] } } }""";
         PermissionStore.Edit(m =>
         {
             Rules(edit);
             m.PlayerOf(Gus, "Gus").SetRule("t.y", true);
+        }, "test");
+        Assert.Equal(edit, File.ReadAllText(PermissionStore.FilePath));
+        Assert.False(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.hand"));
+        Assert.True(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.y"));
+        Assert.True(PermissionStore.PollStamps());
+        Assert.True(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.hand"));
+    }
+
+    [Fact]
+    public void A_save_after_the_last_disk_check_is_kept_in_the_recovery_copy()
+    {
+        PermissionStore.PollerOffForTests = true;
+        Permissions.SetPlayerNode(Gus, "t.x", true);
+        var edit = """{ "players": { "76561190000000012": { "nodes": ["t.hand"] } } }""";
+        PermissionStore.Edit(m =>
+        {
+            m.PlayerOf(Gus, "Gus").SetRule("t.y", true);
+            PermissionStore.ReadTextOf = path =>
+            {
+                var before = File.ReadAllText(path);
+                Rules(edit);
+                return before;
+            };
         }, "test");
         Assert.Equal(edit, File.ReadAllText(PermissionStore.FilePath + ".broken"));
         Assert.False(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.hand"));
@@ -464,7 +488,7 @@ public sealed class PermissionsTests : KilnTest
         Permissions.SetPlayerNode(Gus, "t.y", true);
         Assert.True(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.y"));
         Assert.Equal("{ held", File.ReadAllText(PermissionStore.FilePath));
-        Assert.True(Backend.Logged("cannot write"));
+        Assert.True(Backend.Logged("Could not save"));
     }
 
     [Fact]
@@ -523,8 +547,10 @@ public sealed class PermissionsTests : KilnTest
         Assert.Equal(PermissionStore.Format(PermissionStore.Model), PermissionStore.Format(read));
 
         // half a save in an editor: the comments of the last good text
-        File.WriteAllText(Permissions.FilePath, text[..^40]);
+        var interrupted = text[..^40];
+        File.WriteAllText(Permissions.FilePath, interrupted);
         PermissionStore.Edit(m => m.Players.Remove(Gus), "test");
+        Assert.Equal(interrupted, File.ReadAllText(Permissions.FilePath + ".broken"));
         text = File.ReadAllText(Permissions.FilePath);
         Assert.Contains("// STEVE: until May\n", text, StringComparison.Ordinal);
         Assert.Contains("// END\n", text, StringComparison.Ordinal);

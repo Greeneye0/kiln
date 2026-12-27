@@ -128,7 +128,7 @@ internal static class PermissionStore
                 {
                     model = PermissionModel.Default();
                     model.ServerGroups = serverGroups;
-                    if (Write(model)) Backend.Current.Log(0, LogLevel.Info, $"permissions: wrote the default {FilePath}");
+                    if (Write(model, null, null)) Backend.Current.Log(0, LogLevel.Info, $"permissions: wrote the default {FilePath}");
                     fileChanged = !first;
                 }
             }
@@ -184,37 +184,25 @@ internal static class PermissionStore
     public static void Edit(Action<PermissionModel> edit, string what)
     {
         Game.AssertTickThread();
+        // Only explicit edits do the extra read. An editor can preserve both the length and the time.
+        Load("file");
+        PermissionModel before;
+        lock (Lock) before = _model;
+        var m = before.Clone();
+        edit(m); // SetGroup and MapUserGroup can enumerate a mod's own code
         bool written;
         lock (Lock)
         {
-            var m = Model.Clone();
-            // An editor may have saved between polls, even with the same length and write time. Start with
-            // the latest valid rules. A broken edit is never a source of either rules or comments.
-            string? disk = null;
-            var source = _lastText;
-            var readable = true;
-            try
+            if (_model != before)
             {
-                disk = ReadTextOf(FilePath);
-                if (disk != _lastText && Parse(disk, out var current, out _))
-                {
-                    current.ServerGroups = m.ServerGroups;
-                    m = current;
-                    source = disk;
-                }
+                Backend.Current.Log(0, LogLevel.Warn, $"permissions: the rules changed during {what}. Please try again.");
+                return;
             }
-            catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                readable = false;
-                Backend.Current.Log(0, LogLevel.Error, $"permissions: cannot write {FilePath} without reading it first: {e.Message}");
-            }
-            edit(m);
-            written = readable && Write(m, source, replace: disk is not null);
+            written = !_readFailing && Write(m, _lastText, _badText);
             _model = m;
         }
         if (written) Backend.Current.Log(0, LogLevel.Info, $"permissions: {what} (written to {FilePath})");
-        else Backend.Current.Log(0, LogLevel.Warn, $"permissions: {what} is in use but could not be saved");
+        else Backend.Current.Log(0, LogLevel.Warn, $"permissions: {what} applies only until the rules are reloaded. Could not save {FilePath}.");
         PostChanged("api");
     }
 
@@ -471,7 +459,7 @@ internal static class PermissionStore
     }
 
     // `source`: the text the new one replaces, whose comments of an admin's stay at their keys (null: none).
-    private static bool Write(PermissionModel m, string? source = null, bool replace = false)
+    private static bool Write(PermissionModel m, string? source, string? broken)
     {
         var text = ConfigComments.Keep(Format(m), source, null, out var problem);
         if (problem is not null && !_commentsLost)
@@ -485,24 +473,35 @@ internal static class PermissionStore
             Directory.CreateDirectory(KilnPaths.Config);
             File.WriteAllText(tmp, text, new UTF8Encoding(false));
             var stamp = StampOf(tmp);
-            if (replace)
+            if ((broken ?? source) is { } expected)
             {
+                // Leave a save made while the mod supplied its rules in place for the next poll.
+                if (ReadTextOf(FilePath) != expected)
+                {
+                    _stamp = default;
+                    return false;
+                }
                 var copy = FilePath + ".broken." + Guid.NewGuid().ToString("N");
                 File.Replace(tmp, FilePath, copy);
-                KeepEdit(copy, problem is null ? source : null);
+                KeepEdit(copy, problem is null && broken is null ? source : null);
             }
             else File.Move(tmp, FilePath);
             _lastText = text;
+            _readFailing = false;
             _badText = null;  // the file holds this text now
             _stamp = stamp;
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
+            _stamp = default;
             Backend.Current.Log(0, LogLevel.Error, $"permissions: cannot write {FilePath}: {e.Message}");
+            return false;
+        }
+        finally
+        {
             try { File.Delete(tmp); }
             catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
-            return false;
         }
     }
 }
