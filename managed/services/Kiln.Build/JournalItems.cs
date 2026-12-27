@@ -170,19 +170,29 @@ internal static class JournalItems
         // (an endless timeout never would, and whatever later had the id with an inventory got the stacks).
         var session = Lifecycle.ServerSession;
         var serial = io.Serial(container);
+        bool Gone()
+        {
+            if (session != Lifecycle.ServerSession || Lifecycle.Phase is ServerPhase.Stopping or ServerPhase.Idle) return true;
+            if (serial != 0) return !io.IsCurrent(container, serial);
+            // Its stamp can arrive after placement. Remember the first one we see.
+            serial = io.Serial(container);
+            return serial == 0 && !io.IsCurrent(container, 0);
+        }
+        Outcome Lost()
+        {
+            why.Add(items.Stacks.Count == 0 ? $"{name} was gone before its inventory was ready"
+                : $"{name} was gone, so its remaining items were not put back");
+            return new(why, null);  // redo must never remove a replacement, even an empty one
+        }
         while (true)
         {
+            if (Gone()) return Lost();
             InventoryContents? read;
             try { read = io.Read(container); }
             catch (Exception e) when (e is NotSupportedException or InvalidOperationException)
             {
                 why.Add($"the items of {name} could not be put back ({e.Message})");
                 return new(why, null);
-            }
-            if (session != Lifecycle.ServerSession || serial != 0 && !io.IsCurrent(container, serial))
-            {
-                if (items.Stacks.Count > 0) why.Add($"{name} was gone before its inventory was set up, so its items were not put back");
-                return new(why, items.Stacks.Count == 0 ? "" : null);
             }
             if (read is { Initialized: true }) { now = read; break; }
             if (DateTime.UtcNow >= until)
@@ -198,6 +208,7 @@ internal static class JournalItems
         foreach (var (s, task) in gives)
         {
             var r = await Settle(io, task);
+            if (Gone()) return Lost();
             if (r.Given < s.Count) why.Add($"{s.Count - r.Given} x {s.Name} could not be put back into {name} ({r.Why ?? "no room"})");
             else if (r.Why is { } note) why.Add($"{s.Name} was put back into {name} {note}");
             if (r.Given == 0) continue;
@@ -241,6 +252,7 @@ internal static class JournalItems
                 after.Add(Gem(io, container, new JournalStack(-1, 0, g.Gem, 1, g.GemLevel, null, true, null, null, "a gem"), s.Name, name, why));
         }
         foreach (var t in after) await t;
+        if (Gone()) return Lost();
         string? fingerprint;
         try { fingerprint = Fingerprint(io.Read(container)); }
         catch (Exception e) when (e is NotSupportedException or InvalidOperationException) { fingerprint = null; }
@@ -352,10 +364,14 @@ internal sealed class GameJournalItems : IJournalItems
         if (!s.Entity) return Map(await Answer(AsKiln(() => Items.Give(container, s.Item, s.Count, null, options, at))), null);
         if (s.Gear is { } g && ItemSockets.HasV7)
         {
+            var session = Lifecycle.ServerSession;
+            var serial = Serial(container);
             var state = new ItemSockets.GearState(true, true, false, s.Item, container, slot, g.Socket, ItemId.None, 0, g.Level,
                 g.HasDurability, g.Durability, g.DurabilityMax, g.Dye, 0, g.Unlocked);
             var like = await Answer(AsKiln(() => ItemSockets.GiveLike(container, state, s.Rarity, slot)));
             if (like.Status is not (ItemsStatus.Unavailable or ItemsStatus.Invalid)) return Map(like, null);
+            if (session != Lifecycle.ServerSession || Lifecycle.Phase is ServerPhase.Stopping or ServerPhase.Idle ||
+                !IsCurrent(container, serial)) return new JournalGive(0, EntityId.None, "the container is gone");
         }
         // no item entity values (unreadable) or no way to make them again here: its level and rarity
         var gear = new Gear(s.Level is >= 1 and <= 255 ? s.Level : null, s.Rarity);

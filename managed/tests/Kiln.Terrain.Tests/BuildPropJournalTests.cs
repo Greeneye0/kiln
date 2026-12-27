@@ -771,6 +771,29 @@ public sealed class BuildPropJournalTests
     // the rest. Redo removes the chest with what it holds then (read at that removal), so a second undo does not give back
     // what the player took.
     [Fact]
+    public async Task A_replacement_chest_does_not_receive_the_gem_or_become_the_redo_target()
+    {
+        using var kiln = Start();
+        var (items, template) = Containers();
+        var x = Chest(kiln, items, template);
+        items.PutGear(x, 2, Sword, 34, ItemRarity.Epic, Upgraded with { Gem = Ruby, GemLevel = 5 });
+        Assert.True(kiln.Run(() => Build.RemoveProp(x, Options(95062))));
+        ulong serial = 7;
+        items.SerialOf = _ => serial;
+        items.AfterTick = () =>
+        {
+            if (items.Gives.Count == 0 || serial != 7) return;
+            serial++;
+            items.Inventories[FakeBuildTable.LastPlaced] = new() { Ready = true };
+        };
+        var undo = await kiln.Run(() => Build.Undo("player:95062"));
+        Assert.DoesNotContain(items.Gives, g => g.Stack.Item == Ruby);
+        Assert.False(undo!.Complete);
+        var redo = await kiln.Run(() => Build.Redo("player:95062"));
+        Assert.Equal(0, redo!.PropsRemoved);
+    }
+
+    [Fact]
     public async Task A_player_who_takes_items_while_they_are_given_back_does_not_get_them_twice()
     {
         using var kiln = Start();
