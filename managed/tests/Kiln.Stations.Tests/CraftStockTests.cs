@@ -415,8 +415,8 @@ public sealed class CraftStockTests : IDisposable
             // 11 the respec (GitHub #150); 12 the crafting stock overlay's lists (0.2.0-dev.32.3);
             // 13 Shroud Forge linked essence (GitHub #210); 14, 15 Flame Altar / Flame upgrade hello and snapshot (GitHub #211);
             // 16 Shroud Forge snapshot request when entering Play or opening without a cached snapshot;
-            // 17 the placed containers with a crafting stock setting of their own (1.0)
-            Assert.Equal(Enumerable.Range(1, 17).Select(i => (ushort)i), byId.Keys.Cast<ushort>().Order());
+            // 17 placed containers' stock settings and 18 their upgrade offers (1.0)
+            Assert.Equal(Enumerable.Range(1, 18).Select(i => (ushort)i), byId.Keys.Cast<ushort>().Order());
         }
         finally
         {

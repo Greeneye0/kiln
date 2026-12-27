@@ -110,7 +110,6 @@ public sealed partial class ContainerRulesTests
 
     [Theory]
     [InlineData(24, 16, "16 slots")]
-    [InlineData(8, 48, "8 slots or fewer")]
     [InlineData(null, 48, "could not be read")]
     public void An_upgrade_that_would_not_keep_the_items_is_not_offered_and_says_so(int? now, int then, string says)
     {
@@ -122,6 +121,16 @@ public sealed partial class ContainerRulesTests
         Assert.Null(bigger);
         Assert.NotNull(stock);  // that one keeps the container
         Assert.Contains(says, Assert.Single(mod.Warnings));
+    }
+
+    [Fact]
+    public void An_eight_slot_chest_can_grow_because_the_game_copies_its_first_page()
+    {
+        var mod = UpgradeMod();
+        Define(mod, "big", new ContainerBlock { Name = "Big", Slots = 32 });
+        var (_, low) = Define(mod, "small", new ContainerBlock { Name = "Small", Slots = 8, Upgrade = Costs(1, "big") });
+        Ready(mod, low);
+        Assert.NotNull(_upgrades.Offers[Placed("small")].Bigger);
     }
 
     [Fact]
@@ -144,6 +153,31 @@ public sealed partial class ContainerRulesTests
         var small = JsonSerializer.Deserialize<ContainerBlock>("""{ "name": "Small", "tweakPlaced": { "UpgradeStorage.increaseSizeConfig.recipe": "00000000-0000-0000-0000-000000000000" } }""", BlockJson.SharedOptions)!;
         Ready(mod, Define(mod, "small", small).Low);
         Assert.Empty(_upgrades.Offers);
+    }
+
+    [Fact]
+    public void The_stock_channel_ignores_offers_and_lists_from_players()
+    {
+        var channel = new NetChannel("kiln:test-container", "1", false, null, 65536);
+        var client = new NetPeer(7);
+        var server = new NetPeer(NetNative.PeerServer);
+        var hidden = new NetContext(channel, server, NetDirection.ToClient) { HiddenSender = Player };
+        var calls = 0;
+        try
+        {
+            BaseStockNet.RegisterContainers(channel);
+            BaseStockNet.HostingHook = () => false;
+            BaseStockNet.ServerSideHook = () => true;
+            BaseStockNet.ApplyPlacedHook = (_, _) => ++calls;
+            foreach (var ctx in new[] { new NetContext(channel, client, NetDirection.ToServer), new NetContext(channel, client, NetDirection.ToClient), hidden })
+            {
+                channel.ById[17].Handler!(new PlacedStockLists([7], []), ctx);
+                channel.ById[18].Handler!(new UpgradeOfferList([new(Box, default, default, Big)]), ctx);
+            }
+            Assert.Equal(0, calls);
+            Assert.Empty(_upgrades.Offers);
+        }
+        finally { BaseStockNet.ResetForTests(); }
     }
 
     private void Offer()

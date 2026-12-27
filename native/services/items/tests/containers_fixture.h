@@ -50,7 +50,7 @@ Result12* __fastcall slot(Result12* out, void* tx, uint64_t dst, uint64_t src, i
     if (mode == 1) return fake_amount(out, tx, dst, src, static_cast<uint16_t>((sw[1] + 1) / 2));
     return fake_transfer(out, tx, dst, src, mode);
 }
-// A quick stack or move all that asks for stacks the hook did not hide: the slot transfer answers "nothing moved".
+// A whole transfer that asks for stacks the hook did not hide.
 uint64_t g_inside_src = 0, g_inside_dst = 0;
 uint8_t g_inside_error = 0xff;
 uint32_t g_inside_value = 0xff;
@@ -59,6 +59,12 @@ Result12* __fastcall whole_with_slot(Result12* out, void* tx, uint32_t, uint32_t
     fns::slotTransfer::invoke_for_test(&r[0], tx, g_inside_dst, g_inside_src, 0);
     g_inside_error = r[0].error, g_inside_value = r[0].value;
     std::memset(out, 0, 12);
+    return out;
+}
+
+Result12* __fastcall quick_with_slot(Result12* out, void* tx, uint32_t, uint32_t, void*) {
+    whole_with_slot(out, tx, 0, 0, 0, 0);
+    out->error = g_inside_error;
     return out;
 }
 
@@ -219,6 +225,11 @@ void whole_routes() {
     check(g.move_all(A, B) && !g_inside_error && !g_inside_value && count_at(P, 0) == 20 && !count_at(B, 0) && !c::t_whole,
           "containers: inside a whole transfer a refused stack is no error: it moves nothing");
     set_move_all(&fake_move_all);
+    set_quick_stack(&quick_with_slot);
+    check(!g.quick_stack(A, B) && g_inside_error == 0x11 && !g_inside_value && count_at(P, 0) == 20 && !count_at(B, 0) &&
+              told_once(B, WOOD) && !c::t_whole,
+          "containers: quick stack must stop before it could choose the same refused pair again");
+    set_quick_stack(&fake_quick_stack);
 }
 
 void not_a_players() {

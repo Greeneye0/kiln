@@ -175,7 +175,7 @@ void what_is_refused() {
     CHECK(refuse(Ask::Stock, {.base = 1, .stock_now = true}) == Refuse::AlreadyStock);
     CHECK(refuse(Ask::Stock, {.base = 1, .stock_ok = false}) == Refuse::StockOff);
     uint32_t links[kLinks] = {70, 71};
-    CHECK(!own_page(links, 500) && own_page(links, 71) && !own_page(links, 0));
+    CHECK(!own_page(links, 500) && !own_page(links, 70) && own_page(links, 71) && !own_page(links, 0));
 }
 void what_the_window_reads() {
     Kind k;
@@ -240,11 +240,15 @@ void a_bigger_container() {
         const auto r = rows();
         CHECK(!q.reached && r.size() == 1 && r[0].what == KILN_UPGRADE_REFUSED && r[0].why == KILN_UPGRADE_NOT_OFFERED);
     }
-    // the container's first page is the container itself: it would go with it
+    // The engine copies a self-held first page but no later one.
     Press own(501, 77, 2);
     own.run();
+    CHECK(own.spawned && rows().size() == 1);
+    placed[71] = guid(1);
+    Press unsafe(71, 77, 2);
+    unsafe.run();
     const auto r = rows();
-    CHECK(!own.reached && r.size() == 1 && r[0].why == KILN_UPGRADE_OWN_PAGE);
+    CHECK(!unsafe.reached && r.size() == 1 && r[0].why == KILN_UPGRADE_OWN_PAGE);
     // the game's own chests are the game's
     Press theirs(600, 1, 7);
     theirs.run();

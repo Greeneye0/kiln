@@ -177,6 +177,14 @@ internal static class BaseStockNet
     internal static Func<bool>? ServerSideHook;
     internal static Func<bool>? HostingHook;
 
+    internal static void RegisterContainers(NetChannel channel)
+    {
+        channel.Register<PlacedStockLists>(PlacedStockLists.Id, PlacedStockLists.Encode, static (ref NetReader r) => PlacedStockLists.Decode(ref r),
+            static (m, _) => ClientApplyPlaced(m), NetDirection.ToClient);
+        channel.Register<UpgradeOfferList>(UpgradeOfferList.Id, UpgradeOfferList.Encode, static (ref NetReader r) => UpgradeOfferList.Decode(ref r),
+            static (m, _) => ClientApplyUpgrades(m), NetDirection.ToClient);
+    }
+
     internal static void Attach(NetChannel channel)
     {
         lock (Gate)
@@ -188,10 +196,7 @@ internal static class BaseStockNet
         // An older peer has no such message id and drops it.
         channel.Register<BaseStockLists>(BaseStockLists.Id, BaseStockLists.Encode, static (ref NetReader r) => BaseStockLists.Decode(ref r),
             static (m, _) => ClientApply(m), NetDirection.ToClient);
-        channel.Register<PlacedStockLists>(PlacedStockLists.Id, PlacedStockLists.Encode, static (ref NetReader r) => PlacedStockLists.Decode(ref r),
-            static (m, _) => ClientApplyPlaced(m), NetDirection.ToClient);
-        channel.Register<UpgradeOfferList>(UpgradeOfferList.Id, UpgradeOfferList.Encode, static (ref NetReader r) => UpgradeOfferList.Decode(ref r),
-            static (m, _) => ClientApplyUpgrades(m), NetDirection.ToClient);
+        RegisterContainers(channel);
         try
         {
             // Services start in the menu, before a client hosts. Register now so a later server world has its pump too;
