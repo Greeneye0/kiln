@@ -179,6 +179,11 @@ fn validate_tree_inner(path: &Path, package: Option<&Path>, verify_payload: bool
 }
 
 #[cfg(feature = "zip")]
+pub(crate) fn zip_mismatch() -> Error {
+    limit_error("zipMismatch", "The zip is damaged or an entry does not match its declared size.")
+}
+
+#[cfg(feature = "zip")]
 pub(crate) fn copy_zip_entry<R: std::io::Read, W: std::io::Write>(
     reader: &mut R,
     writer: &mut W,
@@ -195,13 +200,13 @@ pub(crate) fn copy_zip_entry<R: std::io::Read, W: std::io::Write>(
             Ok(n) => n,
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(e) if matches!(e.kind(), std::io::ErrorKind::InvalidData | std::io::ErrorKind::UnexpectedEof) => {
-                return Err(limit_error("zipMismatch", "Expanded zip exceeds its declared size or the 4 GiB import limit."));
+                return Err(zip_mismatch());
             }
             Err(e) => return Err(Error::from(e)),
         };
         written = written.saturating_add(n as u64);
         if written > cap {
-            return Err(limit_error("zipMismatch", "Expanded zip exceeds its declared size or the 4 GiB import limit."));
+            return Err(zip_mismatch());
         }
         match writer.write_all(&buf[..n]) {
             Ok(()) => {}
@@ -214,7 +219,7 @@ pub(crate) fn copy_zip_entry<R: std::io::Read, W: std::io::Write>(
         }
     }
     if written != declared || written > allowance {
-        return Err(limit_error("zipMismatch", "Expanded zip exceeds its declared size or the 4 GiB import limit."));
+        return Err(zip_mismatch());
     }
     Ok(written)
 }
@@ -226,7 +231,7 @@ fn validate_zip(path: &Path, verify_payload: bool) -> Result<()> {
     // Bound the central directory before ZipArchive allocates one entry per member. These import limits never
     // need ZIP64 (under 4 GiB and 65535 entries); reject it rather than trusting an overriding ZIP64 record.
     let len = file.metadata()?.len();
-    let tail_len = len.min(65557) as usize;
+    let tail_len = len.min(65557 + 20) as usize; // include the ZIP64 locator even with a full comment
     file.seek(SeekFrom::End(-(tail_len as i64)))?;
     let mut tail = vec![0; tail_len];
     file.read_exact(&mut tail)?;
@@ -254,14 +259,20 @@ fn validate_zip(path: &Path, verify_payload: bool) -> Result<()> {
         let e = a.by_index_data(i).map_err(|e| Error::new(ErrorCode::Parse, e.to_string()))?;
         let name = e.name().map_err(|e| Error::new(ErrorCode::Parse, e.to_string()))?.replace('\\', "/");
         let rel = Path::new(crate::bundle::safe_rel_path(name.trim_end_matches('/'))?);
-        if e.is_symlink() || rel.components().count() > MAX_IMPORT_DEPTH {
-            return Err(Error::new(ErrorCode::Refused, "Links or deeply nested paths in this zip are not allowed."));
+        if e.encrypted() {
+            return Err(limit_error("zipPassword", "This zip needs a password. Extract it first, then drop the folder."));
+        }
+        if e.is_symlink() || e.unix_mode().is_some_and(|mode| !matches!(mode & 0o170000, 0 | 0o040000 | 0o100000))
+            || rel.components().count() > MAX_IMPORT_DEPTH {
+            return Err(limit_error("zipPaths", "The zip contains a link, special file or path deeper than 32 levels."));
         }
         if rel.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.eq_ignore_ascii_case(MODPACK_MANIFEST)) && rel.components().count() != 1 {
             return Err(Error::new(ErrorCode::ConsentRequired, "A wrapped modpack needs its own consent flow; use a zip with kiln-modpack.json at its root."));
         }
         let max_file = file_limit(rel);
-        if !e.is_dir() {
+        if e.is_dir() {
+            if e.size() != 0 { return Err(zip_mismatch()); }
+        } else {
             if is_loose_dll(rel) && e.size() > MAX_IMPORT_DLL {
                 return Err(limit_error("dll", "Loose DLL or ASI file is too large (limit: 512 MiB)."));
             }
@@ -270,17 +281,14 @@ fn validate_zip(path: &Path, verify_payload: bool) -> Result<()> {
             }
             declared_total += e.size();
         }
-        file_limits.push((!e.is_dir(), max_file, e.size()));
+        file_limits.push((max_file, e.size()));
     }
     if !verify_payload {
         return Ok(());
     }
     let mut total = 0u64;
-    for (i, (is_file, max_file, declared)) in file_limits.into_iter().enumerate() {
+    for (i, (max_file, declared)) in file_limits.into_iter().enumerate() {
         let mut e = a.by_index(i).map_err(|e| Error::new(ErrorCode::Parse, e.to_string()))?;
-        if !is_file {
-            continue;
-        }
         // Check actual decompressed bytes as well as the untrusted sizes, without allocating the entry.
         let allowance = max_file.min(MAX_IMPORT_BYTES - total);
         let n = copy_zip_entry(&mut e, &mut std::io::sink(), None, declared, allowance)?;

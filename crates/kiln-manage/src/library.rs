@@ -2450,7 +2450,9 @@ fn unpack(zip: &Path, dest: &Path) -> Result<()> {
         if rel_path.components().count() > crate::quick::MAX_IMPORT_DEPTH {
             return Err(Error::new(ErrorCode::Refused, "Paths in this zip are too deeply nested."));
         }
-        if !e.is_dir() {
+        if e.is_dir() {
+            if e.size() != 0 { return Err(crate::quick::zip_mismatch()); }
+        } else {
             if crate::quick::is_loose_dll(rel_path) && e.size() > crate::quick::MAX_IMPORT_DLL {
                 return Err(crate::quick::limit_error("dll", "Loose DLL or ASI file is too large (limit: 512 MiB)."));
             }
@@ -2468,6 +2470,7 @@ fn unpack(zip: &Path, dest: &Path) -> Result<()> {
         let rel = crate::bundle::safe_rel_path(name.strip_suffix('/').unwrap_or(&name))?;
         let target = dest.join(rel);
         if e.is_dir() {
+            crate::quick::copy_zip_entry(&mut e, &mut std::io::sink(), None, 0, 0)?;
             std::fs::create_dir_all(&target).map_err(io(&target, "creating"))?;
             continue;
         }

@@ -398,3 +398,29 @@ fn loose_dll_over_512_mib_is_still_refused() {
     assert!(e.message.contains("512 MiB"), "{}", e.message);
     std::fs::remove_file(&bare).unwrap();
 }
+
+#[cfg(feature = "zip")]
+#[test]
+fn damaged_directory_in_a_zip_is_refused_before_publishing_its_mod() {
+    let t = tmp("bad-directory");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let path = t.0.join("bad.zip");
+    let mut z = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+    let opts = zip::write::SimpleFileOptions::default();
+    z.start_file("kiln.mod.json", opts).unwrap();
+    z.write_all(br#"{"id":"broken","name":"Broken","version":"1.0.0","apiVersion":"0.2","entryAssembly":"M.dll"}"#).unwrap();
+    z.start_file("M.dll", opts).unwrap();
+    z.write_all(b"MZ").unwrap();
+    z.add_directory("assets/", opts).unwrap();
+    drop(z.finish().unwrap());
+    let mut bytes = std::fs::read(&path).unwrap();
+    let cd = bytes.windows(4).rposition(|w| w == b"PK\x01\x02").unwrap();
+    bytes[cd + 24..cd + 28].copy_from_slice(&1u32.to_le_bytes());
+    std::fs::write(&path, bytes).unwrap();
+
+    assert!(quick::validate_import_path(&path).is_err());
+    assert!(library::detect(&path).is_err());
+    assert!(library::import(&dirs, &[path], &mut NoProgress).is_err());
+    assert!(library::list(&dirs, None).unwrap().is_empty());
+    assert!(std::fs::read_dir(dirs.library()).unwrap().next().is_none());
+}
