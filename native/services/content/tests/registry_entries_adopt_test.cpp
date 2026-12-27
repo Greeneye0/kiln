@@ -112,12 +112,18 @@ bool exact_value(const Value& a, const Value& b) {
     return false;
 }
 
+bool same_field(const FieldSpec& a, const FieldSpec& b) {
+    return a.name == b.name && a.type == b.type && a.element == b.element && a.min == b.min && a.max == b.max &&
+           a.max_items == b.max_items && a.min_items == b.min_items && a.enum_values == b.enum_values &&
+           a.read_only == b.read_only && a.applies == b.applies && a.ref == b.ref && a.ops == b.ops &&
+           a.fixed_length == b.fixed_length && a.length_field == b.length_field && a.length_offset == b.length_offset &&
+           a.optional == b.optional && a.keys == b.keys && a.raw_tier == b.raw_tier && a.adds_keys == b.adds_keys &&
+           a.side == b.side && a.joined_client == b.joined_client &&
+           std::equal(a.element_fields.begin(), a.element_fields.end(), b.element_fields.begin(), b.element_fields.end(), same_field);
+}
+
 bool exact_spec(const std::shared_ptr<const FieldSpec>& a, const std::shared_ptr<const FieldSpec>& b) {
-    if (bool(a) != bool(b)) return false;
-    if (!a) return true;
-    return a->name == b->name && a->type == b->type && a->element == b->element && a->min == b->min && a->max == b->max &&
-           a->max_items == b->max_items && a->min_items == b->min_items && a->enum_values == b->enum_values &&
-           a->read_only == b->read_only && a->applies == b->applies && a->ref == b->ref && a->ops == b->ops;
+    return bool(a) == bool(b) && (!a || same_field(*a, *b));
 }
 
 bool exact_op(const Op& a, const Op& b) {
@@ -261,6 +267,13 @@ std::string diff_results(const Result& got, const Result& want) {
                    "\n  want: " + b.mod + "|" + b.source + "|" + stage_name(b.stage) + "#" +
                    std::to_string(b.n) + " " + b.registry + "|" + b.id + "." + b.field + " :: " + b.reason;
         }
+    }
+    if (got.stand_ins_out != want.stand_ins_out || got.stand_ins_partial != want.stand_ins_partial) return "stand-ins differ";
+    if (got.fog_samples.size() != want.fog_samples.size()) return "fog samples differ";
+    for (const auto& [name, sample] : got.fog_samples) {
+        const auto it = want.fog_samples.find(name);
+        if (it == want.fog_samples.end() || it->second.value != sample.value || it->second.winner != sample.winner)
+            return "fog sample differs for " + name;
     }
     if (got.game_texts != want.game_texts) return "game_texts differs";
     return {};
@@ -468,6 +481,7 @@ void verify_adopt(const std::string& label, RegistryLive& in, const std::vector<
     std::vector<std::string> notes;
     AdoptStats stats;
     const size_t n = registry_entries_adopt(&in, defs, &notes, &stats);
+    if (expect_mode) check(n > 0, label + ": expected an adoption");
     if (n > 0) {
         if (stats.incremental && inc_cnt) ++(*inc_cnt);
         if (stats.full_fallback && fb_cnt) ++(*fb_cnt);
@@ -811,6 +825,21 @@ void test_targeted(const std::shared_ptr<const registry::Schema>& schema) {
 
 // ---- Comparator self-check (must go RED on 3 deliberate corruptions) ----
 void test_comparator_catches_breaks(const std::shared_ptr<const registry::Schema>& schema) {
+    {
+        Result changed;
+        changed.stand_ins_out["test"] = "disabled";
+        check(!diff_results(changed, {}).empty(), "compare removed stand-ins");
+        changed = {};
+        changed.stand_ins_partial["test"] = "partial";
+        check(!diff_results(changed, {}).empty(), "compare partial stand-ins");
+        changed = {};
+        changed.fog_samples["fog"] = {1.0f, "author"};
+        check(!diff_results(changed, {}).empty(), "compare reported fog");
+        auto spec = std::make_shared<FieldSpec>();
+        auto other = std::make_shared<FieldSpec>();
+        spec->element_fields.push_back(*other);
+        check(!exact_spec(spec, other), "compare nested field specs");
+    }
     RegistryLive in = make_base_live(schema);
     ModInput m; m.id = "m";
     m.batches = {mk_batch(*schema, "m", "alter", {
@@ -852,7 +881,7 @@ void test_generated_cases(const std::shared_ptr<const registry::Schema>& schema)
     const char* fe_mods[] = {"alpha", "beta", "gamma"};
     const char* ed_mods[] = {"mod1", "mod2", "mod3", "mod4"};
 
-    for (uint32_t seed = 1; seed <= 200; ++seed) {
+    for (uint32_t seed = 1; seed <= 1500; ++seed) {
         std::mt19937 rng(seed * 2654435761u + 17u);
         auto pick = [&](int n) -> int { return static_cast<int>(rng() % static_cast<unsigned>(n)); };
 
@@ -924,7 +953,7 @@ void test_generated_cases(const std::shared_ptr<const registry::Schema>& schema)
         const int nmods = 2 + pick(3);
         for (int mi = 0; mi < nmods; ++mi) {
             ModInput m;
-            m.id = ed_mods[mi];
+            m.id = seed > 200 && seed % 4 == 0 && mi == 0 ? fe_mods[pick(3)] : ed_mods[mi];
             m.generation = (seed % 3 == 0 && mi == nmods - 1) ? 1 : 0;
 
             if (mi == 0 && pick(4) == 0) {
@@ -938,7 +967,7 @@ void test_generated_cases(const std::shared_ptr<const registry::Schema>& schema)
             const int nedits = 2 + pick(5);
             for (int ei = 0; ei < nedits; ++ei) {
                 json& dst = (pick(4) == 0) ? final_edits : alter_edits;
-                const int shape = pick(8);
+                const int shape = pick(seed <= 200 ? 8 : 12);
                 if (shape == 0 && !planned_ids.empty()) {
                     // exact-id edit targeting a planned adopted entry (sometimes valid, sometimes restart, sometimes out-of-range)
                     const auto& [reg, id] = planned_ids[static_cast<size_t>(pick(static_cast<int>(planned_ids.size())))];
@@ -988,6 +1017,20 @@ void test_generated_cases(const std::shared_ptr<const registry::Schema>& schema)
                     const auto& [reg, id] = planned_ids[static_cast<size_t>(pick(static_cast<int>(planned_ids.size())))];
                     if (reg == "items" || reg == "buffs" || reg == "perks")
                         dst.push_back({{"registry", reg}, {"select", id}, {"name", "Custom"}});
+                } else if (shape == 8) {
+                    const std::string pat = pick(2) ? "ALPHA:WOLF_?" : "beta:*";
+                    dst.push_back({{"registry", "creatures"}, {"select", {{"id", pat}, {"hasNot", json::array({"boss"})},
+                                   {"where", {{"level", pick(2) ? ">=5" : "<3"}}}}}, {"field", "level"}, {"op", {{"add", 4}}}});
+                } else if (shape == 9) {
+                    const std::string pat = std::string(fe_mods[pick(3)]) + ":item_*";
+                    dst.push_back({{"registry", "items"}, {"select", pat}, {"field", "maxStack"},
+                                   {"op", {{"mul", pick(2) ? 2 : 3000}}}, {"exclusive", pick(2) == 0}});
+                } else if (shape == 10) {
+                    dst.push_back({{"registry", "items"}, {"select", pick(2) ? "*:*" : "gamma:i*"},
+                                   {"field", "bootOnly"}, {"op", 6 + ei}});
+                } else if (shape == 11) {
+                    const std::string pat = std::string(fe_mods[pick(3)]) + ":*";
+                    dst.push_back({{"registry", "items"}, {"select", pat}, {"raw", {{"customFloat", {{"mul", 2.0}}}}}});
                 } else if (shape == 7) {
                     // raw map key on adopted buff or item
                     const std::string fmod = fe_mods[pick(3)];
@@ -1011,8 +1054,8 @@ void test_generated_cases(const std::shared_ptr<const registry::Schema>& schema)
             verify_adopt("gen seed=" + std::to_string(seed), in, defs, 0, &inc_cnt, &fb_cnt);
         }
     }
-    std::printf("generated 200 seeds: %zu incremental, %zu fallback\n", inc_cnt, fb_cnt);
-    check(inc_cnt >= 140, "majority of generated cases took incremental fast path (" + std::to_string(inc_cnt) + " incremental, " + std::to_string(fb_cnt) + " fallback)");
+    std::printf("generated 1500 seeds: %zu incremental, %zu fallback\n", inc_cnt, fb_cnt);
+    check(inc_cnt >= 1100 && inc_cnt > fb_cnt, "majority of generated cases took incremental fast path (" + std::to_string(inc_cnt) + " incremental, " + std::to_string(fb_cnt) + " fallback)");
 }
 
 }  // namespace
