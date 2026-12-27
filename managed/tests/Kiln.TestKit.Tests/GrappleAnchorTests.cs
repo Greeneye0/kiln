@@ -254,9 +254,20 @@ public sealed class GrappleAnchorTests(ITestOutputHelper output)
         var aiming = new byte[layout.OfferSize];
         var targets = new byte[layout.SelectedSize];
         Assert.True(layout.Offer(aiming, targets, page, Point));
+        // The game kept the offer of the step before: still ours, at its new place, and no new target.
+        var (first, firstTargets) = (aiming.ToArray(), targets.ToArray());
+        Assert.True(layout.Offer(aiming, targets, page, new(1, 0, 14)));
+        Assert.NotEqual(first, aiming);
+        Assert.NotEqual(firstTargets, targets);
+        Assert.True(layout.Offer(aiming, targets, page, Point));
+        Assert.Equal(first, aiming);
+        Assert.Equal(firstTargets, targets);
+        // To anybody else it is a stock target, and that one wins.
         var stock = aiming.ToArray();
         Assert.False(layout.Offer(aiming, targets, page + 1, default));
+        layout.Withdraw(aiming, targets, page + 1);
         Assert.Equal(stock, aiming);
+        Assert.Equal(firstTargets, targets);
         Assert.False(layout.Take(shot, aiming, page));
         MemoryMarshal.Write(shot.AsSpan(layout.Trigger), page);
         Assert.False(layout.Take(shot, aiming, page + 1));
@@ -325,6 +336,53 @@ public sealed class GrappleAnchorTests(ITestOutputHelper output)
             Assert.True(kiln.Run(stages.Ready));
             GrappleFrame frame = new(who, 1, 1, page, creature, Point, default, 1);
             var line = stages.Lines[who] = new(frame, 1);
+            // The game's rule: nothing pressed, it chooses anew in every step and finds nothing here. The button down, it keeps
+            // its choice of the step before, and that is our offer.
+            var (offerId, hookId) = (Find("ecs::HookShotTargeting").Field("bestInteractionOffer").Offset + Find("ecs::HookShotInteractionOffer").Field("hookEntityId").Offset,
+                list + (int)Find("ecs::TargetType").Value("Hook") * info.Size + info.Field("targetEntityId").Offset);
+            (uint Offer, uint Hook) Seen() => (GrappleLayout.Id(kiln.Entities.GetBytes(who, "HookShotTargeting")!, offerId),
+                GrappleLayout.Id(kiln.Entities.GetBytes(who, "SelectedTargets")!, hookId));
+            void NothingPressed()
+            {
+                Set("HookShotTargeting", new byte[layout.OfferSize]);
+                Set("SelectedTargets", new byte[layout.SelectedSize]);
+                kiln.Step();
+            }
+            void Pressed(uint target)
+            {
+                var pressed = new byte[layout.ShotSize];
+                MemoryMarshal.Write(pressed.AsSpan(layout.Trigger), target);
+                Set("HookShot", pressed);
+                kiln.Step();
+            }
+            byte State() => kiln.Entities.GetBytes(who, "HookShot")![layout.State];
+            NothingPressed();
+            NothingPressed();
+            Assert.Equal((page, page), Seen());
+            Assert.Equal(layout.Invalid, State());
+            // The point went away in the step before the press: nothing is left to throw at, and the line may go.
+            line.Current = null;
+            kiln.Step();
+            Assert.Equal((0u, 0u), Seen());
+            Assert.False(line.Shown);
+            Pressed(page);
+            Assert.Equal(layout.Invalid, State());
+            // The game's own point, chosen and kept: neither the offer nor its end touches it.
+            var game = new byte[layout.OfferSize];
+            MemoryMarshal.Write(game.AsSpan(offerId), 4711u);
+            Set("HookShotTargeting", game);
+            line = stages.Lines[who] = new(frame, 1) { Shown = true };
+            Pressed(4711);
+            Assert.Equal(game, kiln.Entities.GetBytes(who, "HookShotTargeting"));
+            Assert.Equal(layout.Invalid, State());
+            line.Current = null;
+            line.Shown = true;
+            kiln.Step();
+            Assert.Equal(game, kiln.Entities.GetBytes(who, "HookShotTargeting"));
+            // Now a throw at ours.
+            line = stages.Lines[who] = new(frame, 1);
+            Set("HookShot", new byte[layout.ShotSize]);
+            NothingPressed();
             var trigger = new byte[layout.ShotSize];
             MemoryMarshal.Write(trigger.AsSpan(layout.Trigger), page);
             Set("HookShot", trigger);

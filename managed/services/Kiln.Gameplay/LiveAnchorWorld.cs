@@ -138,8 +138,8 @@ internal sealed class LiveAnchorWorld : IAnchorWorld
         {
             if (line.Current == null)
             {
-                // Give a retired Update the next run of the program to do Exit.
-                if (line.Ended || !(line.Taken || line.Held) || ++line.Draining > 2) Drop(p);
+                // Give a retired Update the next run of the program to do Exit, and an offer the next one to go.
+                if (!line.Shown && (line.Ended || !(line.Taken || line.Held)) || ++line.Draining > 2) Drop(p);
             }
             else if (Session(p) != line.Session) Drop(p);
         }
@@ -163,7 +163,7 @@ internal sealed class LiveAnchorWorld : IAnchorWorld
                 var page = ok ? Page(p, layout) : 0;
                 var active = old is { Held: true } or { Taken: true };
                 var a = page == 0 ? null : active ? anchors.FirstOrDefault(a => a.Id == old!.Id) : Choose(anchors, p, session);
-                if (a == null || (active && old!.Page != page))
+                if (a == null || (old != null && old.Page != page))
                 {
                     if (old != null) Release(p, old.Id);
                     continue;

@@ -108,7 +108,7 @@ internal static class AnchorSync
             return;
         }
         if (Environment.TickCount64 - line.Received > 1000) line.Current = null;
-        if (line.Current == null && (line.Ended || ++line.Draining > 2)) Stop();
+        if (line.Current == null && (line.Ended && !line.Shown || ++line.Draining > 2)) Stop();
         else _screen.Ready();
     }
 

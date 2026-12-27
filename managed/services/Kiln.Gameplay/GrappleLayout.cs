@@ -108,24 +108,53 @@ internal sealed class GrappleLayout
         MemoryMarshal.Write(transform[_scale..], Vector3.One);
     }
 
+    // While the button is down the game doesn't choose anew: it goes on with its choice of the step before, and in the step of a
+    // throw that is the offer made here. So an offer with this player's own page is ours, and only its place is new.
     internal bool Offer(Span<byte> aiming, Span<byte> targets, uint page, WorldPosition point)
     {
         var best = aiming.Slice(_best, _size);
         var hook = targets.Slice(_hook, _stride);
-        if (page == 0 || Id(best, _offerId) != 0 || Id(hook, _id) != 0 || Id(targets, _fallback + _id) != 0)
+        bool Theirs(uint id) => id != 0 && id != page;
+        if (page == 0 || Theirs(Id(best, _offerId)) || Theirs(Id(hook, _id)) || Theirs(Id(targets, _fallback + _id)))
             return false; // a stock target always wins
         best.Clear();
         Place(best[_transform..], point);
         best[_offerType] = PullSelf;
         MemoryMarshal.Write(best[_offerId..], page);
         best[_priority] = 1;
-        var next = unchecked((ushort)(MemoryMarshal.Read<ushort>(hook[_counter..]) + 1));
-        hook.Clear();
+        if (Id(hook, _id) != page) Aim(hook, page);
         Place(hook[_target..], point);
-        MemoryMarshal.Write(hook[_root..], page);
-        MemoryMarshal.Write(hook[_id..], page);
-        MemoryMarshal.Write(hook[_counter..], next);
         return true;
+    }
+
+    // The point is gone, but the button is down and the game goes on with our offer: it must not stay as something to throw at.
+    // Leaves what the game leaves when it finds nothing.
+    internal void Withdraw(Span<byte> aiming, Span<byte> targets, uint page)
+    {
+        if (page == 0) return;
+        var best = aiming.Slice(_best, _size);
+        if (Id(best, _offerId) == page)
+        {
+            best.Clear();
+            Place(best[_transform..], default);
+        }
+        foreach (var slot in (ReadOnlySpan<int>)[_hook, _fallback])
+        {
+            var target = targets.Slice(slot, _stride);
+            if (Id(target, _id) != page) continue;
+            Aim(target, 0);
+            Place(target[_target..], default);
+        }
+    }
+
+    // Another target than before: the game counts those.
+    private void Aim(Span<byte> target, uint id)
+    {
+        var next = unchecked((ushort)(MemoryMarshal.Read<ushort>(target[_counter..]) + 1));
+        target.Clear();
+        MemoryMarshal.Write(target[_root..], id);
+        MemoryMarshal.Write(target[_id..], id);
+        MemoryMarshal.Write(target[_counter..], next);
     }
 
     // The game names what a running line hangs on, for its rope, for the turn of the player and for other players. An inventory
