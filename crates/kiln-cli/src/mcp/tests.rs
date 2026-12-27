@@ -443,6 +443,9 @@ fn search_adds_what_the_release_notes_say() {
     assert!(!t.contains("Nothing to see") && !t.contains("is no point") && !t.contains("example.org"), "{t}");
     let t = asked(&b, "kiln_search", json!({"query": "128 effects", "source": "releases"})).unwrap();
     assert!(t.starts_with("Release notes about") && t.contains("128 effects at the same time"), "{t}");
+    // what the API calls a buff, a note may call an effect
+    let t = asked(&b, "kiln_search", json!({"query": "how many buffs can a player have at once"})).unwrap();
+    assert!(t.contains("A player can now have 128 effects"), "{t}");
     // one ordinary word is not enough to quote a note beside the pages
     let t = asked(&b, "kiln_search", json!({"query": "effects"})).unwrap();
     assert!(!t.contains("From the release notes"), "{t}");

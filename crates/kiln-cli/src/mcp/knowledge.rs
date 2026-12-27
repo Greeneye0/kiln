@@ -113,7 +113,10 @@ pub fn search(b: &Bundle, a: &Value) -> Out {
 // ------------------------------------------------------------------------------------------- release notes ----
 
 /// Words that say nothing about a point of a release note: nearly every one has them.
-const NOTE_NOISE: &[&str] = &["much", "many", "have", "has", "once", "when", "which", "why", "any", "some", "mod", "mods", "kiln", "not", "no", "does", "did"];
+const NOTE_NOISE: &[&str] = &["much", "many", "have", "has", "once", "when", "which", "why", "any", "some", "mod", "mods", "kiln", "not", "no", "does", "did", "game", "without", "off"];
+
+/// What the API calls a buff, the release notes often call an effect.
+const SAME_IN_NOTES: &[(&str, &str)] = &[("buff", "effect"), ("buffs", "effects")];
 
 fn telling_terms(q: &str) -> Vec<String> {
     text::terms(q).into_iter().filter(|t| !NOTE_NOISE.contains(&t.as_str())).collect()
@@ -129,11 +132,16 @@ fn notes_about<'a>(b: &'a Bundle, q: &str, limit: usize, lone_word: bool) -> Vec
         return vec![];
     }
     let need = terms.len().min(2);
-    b.note_index.query(&terms.join(" "), usize::MAX, &|_| true).into_iter()
+    // each word of the query with the word the notes may use for it
+    let groups: Vec<Vec<&str>> = terms.iter().map(|t| {
+        std::iter::once(t.as_str()).chain(SAME_IN_NOTES.iter().filter_map(|(a, b)| if t == a { Some(*b) } else { (t == b).then_some(*a) })).collect()
+    }).collect();
+    b.note_index.query(&groups.concat().join(" "), usize::MAX, &|_| true).into_iter()
         .map(|(i, _)| &b.note_list[i])
         .filter(|n| {
             let have: HashSet<String> = text::words(&n.text).into_iter().collect();
-            terms.iter().filter(|t| have.contains(*t) || text::other_forms(t).iter().any(|o| have.contains(o))).count() >= need
+            let has = |w: &str| have.contains(w) || text::other_forms(w).iter().any(|o| have.contains(o));
+            groups.iter().filter(|g| g.iter().any(|w| has(w))).count() >= need
         })
         .take(limit)
         .collect()
