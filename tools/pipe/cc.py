@@ -906,7 +906,9 @@ def total(path):
 def trim(root, gb):
     """Drops the results that were not used for the longest time, and what writes that were cut off left behind."""
     found, size = [], 0
-    for base, _, names in os.walk(root):
+    for base, dirs, names in os.walk(root):
+        if base == root and ".busy" in dirs:
+            dirs.remove(".busy")   # never unlink a lock, including one held while a compiler runs
         for n in names:
             p = os.path.join(base, n)
             try:

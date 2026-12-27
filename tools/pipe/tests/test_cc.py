@@ -172,12 +172,15 @@ class WhatIsTaken(Folder):
         self.write("first/maybe.h", "")
         self.expect("compiled", *self.a)
 
+    def results(self):
+        return [n for _, _, names in os.walk(f"{self.home}/cache") for n in names if n.endswith((".json", ".o"))]
+
     def test_a_name_says_what_a_result_was_made_from(self):
         self.write("a.cpp", '#if __has_include("maybe.h")\nint f() { return 1; }\n#else\nint f() { return 2; }\n#endif\n')
         self.expect("compiled", *self.a)
         self.write("inc/maybe.h", "")
         self.expect("compiled", *self.a)  # the same files were read, with another answer
-        kept = sorted(n for _, _, names in os.walk(f"{self.home}/cache") for n in names)
+        kept = self.results()
         self.assertEqual([4, 2], [len(kept), len({n.partition(".")[0] for n in kept})])
         self.expect("taken", *self.a)
 
@@ -308,13 +311,20 @@ class WhatIsTaken(Folder):
         for n in range(cc.KEEP + 3):
             self.write("inc/a.h", f"#define A {n}\n")
             self.expect("compiled", *self.a)
-        kept = [n for _, _, ns in os.walk(f"{self.home}/cache") for n in ns]
+        kept = self.results()
         self.assertEqual(2 * cc.KEEP, len(kept), kept)
         self.expect("taken", *self.a)
         self.assertEqual(0, self.call("--trim", "1").returncode)
         self.expect("taken", *self.a)
-        self.assertEqual(0, self.call("--trim", "0").returncode)
-        self.assertEqual([], [n for _, _, ns in os.walk(f"{self.home}/cache") for n in ns])
+        import packs
+        cache = f"{self.home}/cache"
+        (lock,) = os.listdir(f"{cache}/.busy")
+        with contextlib.closing(cc.Once(cache, f"{cache}/{lock}").turn()) as held:
+            self.assertCountEqual(kept, [os.path.basename(p) for p, _ in packs.Packs._files(cache)])
+            self.assertFalse(packs._belongs(f".busy/{lock}"), "a pack cannot replace a lock either")
+            self.assertEqual(0, self.call("--trim", "0").returncode)
+            self.assertEqual([], self.results())
+            self.assertTrue(os.path.samefile(held.fd, held.path), "the next caller must meet the same lock")
 
     def test_the_sum(self):
         self.expect("compiled", *self.a)
