@@ -340,6 +340,69 @@ def image_of(step, machine):
     return this_machine(machine, step.needs) if step.kind in ("build", "pack") else "unsealed"
 
 
+# What a check may name in its `needs` and still be taken when it is green (takeable): each says which one it is when asked so. A check that
+# needs anything else (wine and its display, a browser, a graphics card, a device, docker, a Windows SDK) runs every time
+PROGRAMS = {
+    **{n: ((n, "--version"),) for n in ("bun", "clang", "clang++", "clang-cl", "cmake", "curl", "g++", "g++-16", "git", "glslc", "lld-link", "ninja",
+                                        "node", "npm", "objdump", "pkg-config", "python3", "python3.14", "rsync")},
+    "7z": (("7z",),), "zip": (("zip", "-v"),), "cargo": (("cargo", "--version"), ("rustc", "--version")),
+    "dotnet": (("dotnet", "--list-runtimes"), ("dotnet", "--list-sdks")),
+}
+
+
+def takeable(step):
+    """May a green result of this check answer again for the same inputs? Only a check that says it is pure: no value of a machine, no network,
+    no folder outside the repository, and nothing in its needs whose version nobody can tell."""
+    return step.kind == "check" and step.cls == "pure" and not (step.private or step.net or step.inputs) and all(n in PROGRAMS for n in step.needs)
+
+
+@functools.lru_cache(maxsize=None)
+def _said(command, path):
+    """What a program says of itself, or None if it cannot be asked."""
+    env = {**os.environ, "PATH": path, "LC_ALL": "C", "DOTNET_NOLOGO": "1", "DOTNET_SKIP_FIRST_TIME_EXPERIENCE": "1"}
+    program = shutil.which(command[0], path=path)
+    if not program:
+        return None
+    try:
+        r = subprocess.run([program, *command[1:]], capture_output=True, text=True, errors="replace", timeout=60, cwd="/", env=env,
+                           stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return r.stdout + r.stderr if not r.returncode else None
+
+
+def _installed(path):
+    """What the package manager says is installed, or None if there is none to ask."""
+    for command in (("dpkg-query", "-W", "-f", "${Package} ${Version} ${db:Status-Abbrev}\n"), ("pacman", "-Q"), ("rpm", "-qa"), ("apk", "info", "-v")):
+        if shutil.which(command[0], path=path):
+            said = _said(command, path)
+            return None if said is None else sorted(said.splitlines())
+    return None
+
+
+@functools.lru_cache(maxsize=None)
+def checker(needs, path):
+    """What this machine checks with, which the result of a takeable check keeps as its image: "unsealed+<12 hex>", the same on every machine
+    that has the same packages and the same versions of the programs in the step's needs, whatever it is called. "unsealed" when that cannot be
+    told: such a green is never taken. It is not part of the key: known.py and a helper work a key out on a machine with other programs too."""
+    said = [[list(c), _said(c, path)] for n in needs for c in PROGRAMS.get(n, ((n, "--version"),))]
+    # in the engine's own tests somebody may install something while they run (programs)
+    installed = [] if os.environ.get("PIPE_SEAL") == "test" else _installed(path)
+    if installed is None or any(text is None for _, text in said):
+        return "unsealed"
+    try:
+        with open("/etc/os-release", encoding="utf-8", errors="replace") as f:
+            system = f.read()
+    except OSError:
+        system = ""
+    return "unsealed+" + hashlib.sha256(canonical([os.uname().machine, system, installed, said])).hexdigest()[:12]
+
+
+def keyed(image):
+    """The image as a key has it, from the image that a result keeps: what a takeable check ran with (checker) is not in its key."""
+    return "unsealed" if image.startswith("unsealed+") else image
+
+
 def this_machine(machine, needs=()):
     """This machine with what is installed on it, in the place of an image's digest. Object caches lie under it too."""
     return f"unsealed:{machine}:{programs(tuple(needs), os.environ.get('PATH', ''))}"

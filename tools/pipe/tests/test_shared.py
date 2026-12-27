@@ -44,7 +44,7 @@ class SharedStore(WithCache):
         self.home_run(machine="two")
         took = {e["step"]: e["from"]["machine"] for e in self.lines("two") if e["ev"] == "take"}
         self.assertEqual({"header": "one", "prog": "one"}, took)
-        self.assertEqual({"says": "two", "unit": "two"}, self.where("two"), "checks always run")
+        self.assertEqual({"says": "two", "unit": "two"}, self.where("two"), "a check that says nothing of itself always runs")
 
     def test_a_flipped_byte_is_a_miss(self):
         self.home_run()

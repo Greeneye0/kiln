@@ -7,7 +7,7 @@ catalogue file and later part of the pipeline builds on. Tests hold it: `pipe ru
 
 ```
 pipe plan   TARGET              what would run and why, forecast, everything missing; builds and changes nothing
-pipe run    TARGET [--here] [--fresh] [--keep-going] [--only STEP]     the same command again resumes
+pipe run    TARGET [--here] [--fresh] [--again-checks] [--keep-going] [--only STEP]     the same command again resumes
 pipe get    TARGET[@COMMIT] --to DIR    what a target makes, as files in DIR: out of the store, or made here first
 pipe check  [ID…] [--full|--release|--tier T] [--base COMMIT] [--plan]     without an ID: what your changes touch
 pipe fix    ID… [--patch FILE]  makes the generated files a check compares, in the working tree
@@ -279,8 +279,9 @@ made. Every other run may read those too, and writes beside them. The blobs are 
 (`trust`), and a folder that a run made outside this lane is not released.
 
 Everything is written under a temporary name, synced and renamed. A blob's hash is checked on every read; a damaged one is a
-miss. `build`, `pack` and `fetch` results are taken from the store; `check`, `lab` and `effect` always run, an old result is only
-shown. `--fresh` takes nothing from the store and gives each step empty object caches, in the run's folder.
+miss. `build`, `pack` and `fetch` results are taken from the store, and a green check where it may answer again (below); every other
+`check`, a `lab` and an `effect` run each time, an old result is only shown. `--fresh` takes nothing from the store and gives each step
+empty object caches, in the run's folder.
 The step with the longest way behind it starts first. One that does not fit lets smaller ones pass for 10 seconds; then what runs has to
 end for it. The same command again while a run is unfinished goes on with that run, and what ended in it stays ended.
 
@@ -301,6 +302,30 @@ Journal lines: `{"schema":1,"t":"2026-12-25T01:35:49.123Z","ev":"…", …}`. Th
 | `send` | `step to` (after `start`: it runs on that helper) |
 | `wait` | `step for` (an effect waits for the machine that runs them) |
 | `cold` | `step answer message` (`same` `alike` `different` `unknown`, against the release) |
+
+### Green checks that are taken
+
+A check that says `class = "pure"` and has no `private`, no input folder and no `net` is not run again when it was green with the same key.
+What its `needs` names must also be able to say which one it is (`keys.PROGRAMS`): a check that needs wine, a browser, a graphics card,
+docker, a device or a Windows SDK runs every time, as do all timing, network, device and release checks, labs and effects.
+
+A check runs outside the build image, so the key does not say what the machine had. Its result keeps that as `image`:
+`unsealed+<12 digits>`, a hash of the system's installed packages, its architecture and what each program in `needs` says of itself (not the
+machine's name). The answer is believed (`execute.doubt`) only if
+
+- this machine gives the same 12 digits,
+- it was a clean pass: the first try, nothing "left out", and not green after a red with the same inputs,
+- it was really run at most 14 days ago (a taken answer is kept by nobody, so it is never the start of the next one's days),
+- the step has no row in the quarantine file,
+- and the run did not draw it: 3 of a hundred that could be taken run all the same, picked by a hash of the run's and the step's name.
+
+Outside the image nothing stops a test from reading a file that no step names. So a check that runs for real where its last result of the
+same key and programs was green is `UNSURE` if it ran fewer tests than that one, or skipped more.
+
+The result comes from this machine's store, or from the shared store of the same trust lane (`PIPE_TRUST`), where only the record travels,
+not the log. `status` says how many checks were not run and which runs their answers come from; `status --json` has `from`
+(`commit`, `began`, `machine`) on each, and so does a receipt (`built` false, `reused_from`). `--again-checks` runs every check and still
+takes what was built; `--anew STEP` runs one; `--fresh` runs everything.
 
 ## A build that still runs
 
