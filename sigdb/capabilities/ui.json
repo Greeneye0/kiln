@@ -1938,6 +1938,11 @@
           "symbol": "ui/ActionHintCopied",
           "mode": "steer",
           "at": "native/core/src/services/ui_native_gamehud.cpp#prepare"
+        },
+        {
+          "symbol": "ui/ActionHintDrawCall",
+          "mode": "steer",
+          "at": "native/core/src/services/ui_native_gamehud.cpp#prepare"
         }
       ],
       "writes": [
@@ -1976,6 +1981,29 @@
             "ui/hintkey.pad_code"
           ],
           "at": "native/core/src/services/ui_native_gamehud.cpp#handle_copied"
+        },
+        {
+          "what": "Kiln's binding written into ActionHintDraw's own stack copy of the binding record ([rcx]) before doActionBindingInputHint runs, and params[ui/hint.hide_glyph] set to 1 when the active device's chosen combo ([rbp + ui/hint.chosen]) has no key cap; the game's binding table is never written",
+          "via": [
+            "ui/ActionHintDrawCall"
+          ],
+          "constants": [
+            "ui/hint.chosen",
+            "ui/hint.hide_glyph",
+            "ui/hint.binding_size",
+            "ui/hint.record_last",
+            "ui/hintkey.combo",
+            "ui/hintkey.op",
+            "ui/hintkey.keys",
+            "ui/hintkey.pads",
+            "ui/hintkey.kind_key",
+            "ui/hintkey.kind_mouse",
+            "ui/hintkey.kind_pad",
+            "ui/hintkey.key_code",
+            "ui/hintkey.mouse_code",
+            "ui/hintkey.pad_code"
+          ],
+          "at": "native/core/src/services/ui_native_gamehud.cpp#handle_draw_call"
         }
       ],
       "api": [
@@ -1986,6 +2014,7 @@
         "sigdb/symbols/client.d/ui-game-hud.json",
         "native/core/src/services/ui_native_gamehud.cpp#load_hints",
         "native/core/src/services/ui_native_gamehud.cpp#handle_copied",
+        "native/core/src/services/ui_native_gamehud.cpp#handle_draw_call",
         "native/core/src/services/ui_gamehud_core.h"
       ],
       "confidence": "guess",

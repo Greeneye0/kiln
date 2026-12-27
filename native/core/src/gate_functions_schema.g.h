@@ -3231,6 +3231,15 @@ inline constexpr KilnSigArg kParams_Ui_ActionHint[] = {
     {{"params", 6}, KILN_SIG_PTR, 8u},
 };
 
+inline constexpr TapDesc kTaps_Ui_ActionHintDraw[] = {
+    {"bindingDraw", "ui/ActionHintDrawCall", "ui.game_hints", KILN_GF_TAP_OBSERVE, false, KILN_GF_REG_RCX | KILN_GF_REG_RDX, 0ull},
+};
+
+inline constexpr KilnSigArg kParams_Ui_ActionHintDraw[] = {
+    {{"action", 6}, KILN_SIG_U8, 1u},
+    {{"params", 6}, KILN_SIG_PTR, 8u},
+};
+
 inline constexpr TapDesc kTaps_Ui_RegistryDestroy[] = {
     {"entry", "ui/UiRegistryDestroy", "ui.native_images", KILN_GF_TAP_OBSERVE, false, KILN_GF_REG_RCX, 0ull},
 };
@@ -4589,6 +4598,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"core.gameLog", "Core: Game Log", "GameLog", "log.write", 0x003601d1u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL, 4u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"ui.actionHints", "Action Hints Bar", "ui/ActionHints", "", 0x003601d2u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 2u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_ActionHints, 2u},
     {"ui.actionHint", "Single Action Hint Draw", "ui/ActionHint", "ui.game_hints", 0x003601d3u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 2u, 0u, KILN_SIG_U64, 8u, false, kTaps_Ui_ActionHint, 2u},
+    {"ui.actionHintDraw", "Action Hint Binding Draw", "ui/ActionHintDraw", "ui.game_hints", 0x003604b0u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 2u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_ActionHintDraw, 1u},
     {"ui.registryDestroy", "UI Image Registry Destroy", "ui/UiRegistryDestroy", "ui.native_images", 0x003601d4u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 1u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_RegistryDestroy, 1u},
     {"ui.mapHoverCard", "Map Hover Card Draw", "ui/MapHoverRead", "map.hover", 0x003601d5u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 1u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_MapHoverCard, 1u},
     {"ui.drawDamageNumber", "Draw Single Damage Number", "ui/DrawDamageNumber", "ui.damage_numbers", 0x003601d6u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_DrawDamageNumber, 4u},
@@ -5274,6 +5284,7 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 4u, kParams_Core_GameLog, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Ui_ActionHints, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Ui_ActionHint, KILN_SIG_U64, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Ui_ActionHintDraw, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 1u, kParams_Ui_RegistryDestroy, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 1u, kParams_Ui_MapHoverCard, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},

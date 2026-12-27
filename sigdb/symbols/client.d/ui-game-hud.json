@@ -43,6 +43,51 @@
         }
       ]
     },
+    "ui/ActionHintDraw": {
+      "comment": "draws one action's input hint by action id: void(u8 action, DoActionBindingInputHintParams* params). Fills the default label if requested, copies the 0xc4-byte binding record from the game's binding table onto its own stack, copies params, and calls ui/ActionHintBindingDraw (doActionBindingInputHint)",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 57 48 81 EC 90 01 00 00 80 7A 2F 00 48 8B DA 0F B6 F9 74 ?? 48 83 7A 60 00"
+        }
+      ]
+    },
+    "ui/ActionHintDrawCall": {
+      "comment": "inside ActionHintDraw: the call of ui/ActionHintBindingDraw(rcx=copied record, rdx=copied params) right after both stack copies finish. Kiln's mid link here writes a Kiln entry's binding into [rcx] and sets [rdx+ui/hint.hide_glyph] for a key without a cap",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/ActionHintDraw",
+            "size": 512
+          },
+          "pattern": "8B 80 {ui/hint.record_last:d32} 0F 10 03 89 41 40 48 8D 8C 24 ?? ?? 00 00 0F 29 4C 24 ?? 0F 10 4B 30 0F 29 44 24 ?? 0F 10 43 20 0F 29 4C 24 ?? 0F 10 4B 50 0F 29 44 24 ?? 0F 10 43 40 0F 29 8C 24 ?? ?? 00 00 F2 0F 10 4B 70 0F 29 84 24 ?? ?? 00 00 0F 10 43 60 F2 0F 11 8C 24 ?? ?? 00 00 0F 29 84 24 ?? ?? 00 00 E8 {ui/ActionHintBindingDraw:rel32}",
+          "offset": 98
+        }
+      ]
+    },
+    "@ui/ActionHintBindingDraw.hide": {
+      "comment": "inside doActionBindingInputHint (ui/ActionHintBindingDraw): the hide-glyph flag tested before drawControlOperationCombo (params + ui/hint.hide_glyph)",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/ActionHintBindingDraw",
+            "size": 2560
+          },
+          "pattern": "80 7F 2A 00 75 ?? 80 7F {ui/hint.hide_glyph:d8} 00 75 ?? 40 84 F6 74 ?? 48 8B D7 48 8D 4D ?? E8"
+        }
+      ]
+    },
+    "@ui/ActionHint.chosen": {
+      "comment": "inside ActionHint: the stack copy of the active device's chosen ControlOperationCombo (rbp + ui/hint.chosen) right before the non-empty check",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/ActionHint",
+            "size": 768
+          },
+          "pattern": "48 8D 8D {ui/hint.chosen:d32} 0F 10 00 0F 11 85 ?? ?? ?? ?? 0F 10 48 10 0F 11 8D ?? ?? ?? ?? 0F 10 40 20 0F 11 85 ?? ?? ?? ?? E8"
+        }
+      ]
+    },
     "@ui/ActionHint.fields": {
       "find": [
         {
@@ -276,6 +321,14 @@
     },
     "ui/hint.copy": {
       "comment": "ActionHint's stack copy of the binding record: rbp + this"
+    },
+    "ui/hint.chosen": {
+      "comment": "ActionHint's stack copy of the active device's chosen ControlOperationCombo: rbp + this",
+      "min_votes": 1
+    },
+    "ui/hint.hide_glyph": {
+      "comment": "DoActionBindingInputHintParams byte that skips drawControlOperationCombo so the entry draws its label without a key cap",
+      "min_votes": 1
     },
     "ui/hint.binding_size": {
       "comment": "a binding record's size (the action * size imul): 0xc4"
