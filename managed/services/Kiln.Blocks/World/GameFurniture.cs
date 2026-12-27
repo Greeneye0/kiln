@@ -31,7 +31,9 @@ public sealed record GameFurnitureBlock : IBlock
     /// names (<c>"Prop_Decoration_T1_Cabinet_*"</c>). At least one.</summary>
     public required IReadOnlyList<ItemRef> Pieces { get; init; }
 
-    /// <summary>The pieces hold items, as a chest does. Not together with <see cref="Sits"/>: a piece has one prompt.</summary>
+    /// <summary>The pieces hold items, as a chest does. Not together with <see cref="Sits"/>: a piece has one prompt.
+    /// <para>In the world's save a piece that holds something is one of the game's own storage boxes, and itself again when the world loads with your mod.
+    /// Without your mod, or without Kiln, players find that box in its place with everything in it.</para></summary>
     public FurnitureStorage? Holds { get; init; }
 
     /// <summary>The pieces can be sat on: where the player sits, in the piece's own axes, and which way they face. One player at a time.</summary>
@@ -43,18 +45,33 @@ public sealed record GameFurnitureBlock : IBlock
     public PartRef<InteractBlock>? OnInteract { get; init; }
 }
 
-/// <summary>How much a piece of furniture holds, for <see cref="GameFurnitureBlock.Holds"/>.</summary>
+/// <summary>What a piece of furniture holds, for <see cref="GameFurnitureBlock.Holds"/>. <see cref="Containers"/> reads and changes a single piece, as with every
+/// container.</summary>
 [Experimental("KILNX002")]
 public sealed record FurnitureStorage
 {
-    /// <summary>Inventory slots, 1 to 120.</summary>
+    /// <summary>Inventory slots: whole rows of 8, up to 128. Another number is rounded up to the next row, with a warning. The game's largest box has 72: with more,
+    /// a player without your mod may not see every slot of the box that is left, and nothing in it is lost. A piece that holds items when the number changes gets
+    /// the new one when the world is loaded the next time, and never fewer rows than it has items in.</summary>
     public int Slots { get; init; } = 24;
 
     /// <summary>The window's title until a player renames the piece. Null: the game's word for a chest. At most 48 characters.</summary>
     public string? WindowTitle { get; init; }
 
+    /// <summary>The items players may put in, as <see cref="ContainerBlock.Accepts"/>. Null: every item.</summary>
+    public ItemSelector? Accepts { get; init; }
+
     /// <summary>What is in it counts as its base's crafting stock, as with a Magic chest.</summary>
     public bool CraftingStock { get; init; }
+
+    /// <summary>The area deposit puts items into it, as into a Magic chest. It is crafting stock too then.</summary>
+    public bool AreaDeposit { get; init; }
+
+    /// <summary>What the piece looks like by what is in it, as <see cref="ContainerBlock.Looks"/>. Null: always itself.</summary>
+    public IReadOnlyList<ContainerLook>? Looks { get; init; }
+
+    /// <summary>The area deposit reaches crafting stock only.</summary>
+    internal bool Stock => CraftingStock || AreaDeposit;
 }
 
 /// <summary>Where a placed piece stands with its <see cref="GameFurnitureBlock"/>.</summary>
@@ -155,31 +172,39 @@ internal static partial class Compiler
 
         var id = $"{ctx.Mod.Id}:{name}";
         var json = new JsonObject { ["id"] = id, ["pieces"] = new JsonArray(b.Pieces.Select(p => (JsonNode?)JsonValue.Create(p.Value)).ToArray()) };
-        if (b.Holds is { } holds) json["holds"] = FurnitureHolds(ctx, holds);
         if (b.Sits is { } sits)
         {
             CheckSpot(ctx, sits, "sits");
             json["sits"] = new JsonObject { ["at"] = new JsonArray(sits.At.X, sits.At.Y, sits.At.Z), ["facing"] = sits.Facing };
         }
         var plan = new GameFurniturePlan(id, ctx.Mod.Id, name, b, i);
+        if (b.Holds is { } holds) json["holds"] = FurnitureHolds(ctx, holds, plan);
         if (i != null) json["onInteract"] = FurnitureUse(ctx, low, name, i, plan);
-        plan.Verb = i?.Verb?.Id ?? (b.Sits != null ? InteractVerb.Sit.Id : InteractVerb.Use.Id);
-        plan.Sequence = i?.Plays?.Id ?? (b.Sits != null ? InteractPlay.Sit.Id : OfferSequences.Touch);
+        plan.Verb = i?.Verb?.Id ?? (b.Holds != null ? InteractVerb.Open.Id : b.Sits != null ? InteractVerb.Sit.Id : InteractVerb.Use.Id);
+        plan.Sequence = i?.Plays?.Id ?? (b.Holds != null ? InteractPlay.Chest.Id : b.Sits != null ? InteractPlay.Sit.Id : OfferSequences.Touch);
         low.Json["gameFurniture"] = json;
         low.AfterCommit(() => GameFurnitureRuntime.Register(plan));
         return new BlockHandle<GameFurnitureBlock>(ctx.Mod.Id, name, BlockIds.Derive(ctx.Mod.Id, "game-furniture", name), id, b);
     }
 
-    private static JsonObject FurnitureHolds(BlockContext ctx, FurnitureStorage holds)
+    private static JsonObject FurnitureHolds(BlockContext ctx, FurnitureStorage holds, GameFurniturePlan plan)
     {
-        if (holds.Slots is < 1 or > MaxContainerSlots) throw new BlockError(ctx.Block, "holds.slots", $"{holds.Slots} is outside 1..{MaxContainerSlots}");
-        string? title;
-        try { title = ResolveWindowTitle(ctx, holds.WindowTitle); }
+        var slots = ContainerSlots(holds.Slots);
+        if (slots != holds.Slots) ctx.Warn("holds.slots", SlotsSaid(holds.Slots, slots));
+        try { plan.Title = ResolveWindowTitle(ctx, holds.WindowTitle); }
         catch (BlockError e) when (e.Field == "windowTitle") { throw new BlockError(ctx.Block, "holds.windowTitle", e.Problem); }
-        if (holds.Slots > GameFurnitureParts.LargestBox)
-            ctx.Warn("holds.slots", $"{holds.Slots} slots are more than the game's largest box has ({GameFurnitureParts.LargestBox}): without this mod the game keeps what is in them, in a box with more slots than it was made for");
-        var json = new JsonObject { ["slots"] = holds.Slots, ["craftingStock"] = holds.CraftingStock };
-        if (title != null) json["windowTitle"] = title;
+        if (slots > GameFurnitureParts.LargestBox)
+            ctx.Warn("holds.slots", $"{slots} slots are more than the game's largest box has ({GameFurnitureParts.LargestBox}): without this mod the game keeps what is in them, in a box with more slots than it was made for");
+        plan.Slots = slots;
+        var json = new JsonObject { ["slots"] = slots, ["craftingStock"] = holds.Stock };
+        if (holds.AreaDeposit) json["areaDeposit"] = true;
+        if (plan.Title != null) json["windowTitle"] = plan.Title;
+        if (holds.Accepts is { } accepts) json["accepts"] = JsonNode.Parse(accepts.ToJson());
+        if (holds.Looks is { Count: > 0 } looks)
+        {
+            plan.Looks = CompileLooks(ctx, looks, "holds.looks", starter: null, animated: false);
+            json["looks"] = LooksJson(plan.Looks);
+        }
         return json;
     }
 

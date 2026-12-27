@@ -72,6 +72,55 @@ public sealed class GameFurnitureTests : IDisposable
                 else if (data is null) parts.Remove(hash);
                 else Assert.True(parts.TryAdd(hash, data), $"part {hash:x8} added twice to {entity}");
             _changes.Clear();
+            foreach (var parts in Entities.Values)
+                if (SetsUp && parts.TryGetValue(GameFurnitureParts.Inventory, out var room) && parts.Remove(GameFurnitureParts.InventoryStart))
+                {
+                    Assert.True(parts.ContainsKey(GameFurnitureParts.InventoryState));
+                    room[1] = 1;  // the game has set it up
+                }
+        }
+
+        // ---- storage
+        public readonly HashSet<uint> Full = [], Watched = [];
+        public readonly Dictionary<Guid, string> No = [];
+        public readonly List<IReadOnlyList<SavedFurniture>> Told = [];
+        public readonly List<(uint Entity, string Block, string? Before)> Settings = [];
+        public readonly Dictionary<Guid, string> Shown = [];
+        public string? KeepsNothing;
+        public bool SetsUp = true;
+        public bool Hosts { get; set; } = true;
+        public bool NamesReady { get; set; } = true;
+        public int NameCount => Known.Length;
+        public IReadOnlyList<(uint Id, string Name)> Names() => Known;
+        public string? Unfit(Guid template) => No.GetValueOrDefault(template);
+        public GameFurnitureParts.Storage? Chest(int slots, out string why)
+        {
+            why = NoLayout ? "no layout" : "";
+            return NoLayout ? null : new([(GameFurnitureParts.InventoryState, [1]), (GameFurnitureParts.InventoryStart, [0]), (GameFurnitureParts.Inventory, [(byte)slots, 0])], 0, 1, 0);
+        }
+        public string? Keep(IReadOnlyList<SavedFurniture> pieces)
+        {
+            if (KeepsNothing == null) Told.Add(pieces);
+            return KeepsNothing;
+        }
+        public bool StorageReady(EntityId piece) => Entities[piece.Value][GameFurnitureParts.Inventory][1] == 1;
+        public bool? Empty(EntityId piece) => !Full.Contains(piece.Value);
+        public void Watch(EntityId piece, bool on) => Assert.True(on ? Watched.Add(piece.Value) : Watched.Remove(piece.Value));
+        public void Set(EntityId piece, GameFurniturePlan plan, GameFurniturePlan? before) => Settings.Add((piece.Value, plan.Id, before?.Id));
+        public void Look(string mod, Guid template, string block, IReadOnlyList<LookRule>? looks)
+        {
+            if (looks == null) Assert.True(Shown.Remove(template));
+            else Shown[template] = block;
+        }
+
+        /// <summary>It came out of the save with something in it, as kiln.saves makes it.</summary>
+        public void PutFilled(uint entity, uint item, int slots)
+        {
+            Put(entity, item);
+            Entities[entity][GameFurnitureParts.InventoryState] = [0];
+            Entities[entity][GameFurnitureParts.InventoryStart] = [0];
+            Entities[entity][GameFurnitureParts.Inventory] = [(byte)slots, 0];
+            Full.Add(entity);
         }
 
         // IOfferWorld
@@ -177,7 +226,12 @@ public sealed class GameFurnitureTests : IDisposable
         Assert.Equal("night", (string)j["onInteract"]!["requires"]!["time"]!);
         var h = Lower(new() { Pieces = ["a"], Holds = new FurnitureStorage { Slots = 48, WindowTitle = "Pantry", CraftingStock = true } })["holds"]!;
         Assert.Equal((48, "Pantry", true), ((int)h["slots"]!, (string)h["windowTitle"]!, (bool)h["craftingStock"]!));
+        Assert.Null(h["accepts"] ?? h["areaDeposit"] ?? h["looks"]);
         Assert.Equal(24, new FurnitureStorage().Slots);
+        h = Lower(new() { Pieces = ["a"], Holds = new FurnitureStorage { AreaDeposit = true, Accepts = "game:*_food_*", Looks = [new() { Model = "item:Prop_Storage_24_T1_Box", FullAtLeast = 0.5 }] } })["holds"]!;
+        Assert.True((bool)h["areaDeposit"]! && (bool)h["craftingStock"]!);  // the area deposit reaches crafting stock only
+        Assert.Contains("_food_", h["accepts"]!.ToJsonString());
+        Assert.Equal("item:Prop_Storage_24_T1_Box", (string)h["looks"]![0]!["model"]!);
     }
 
     [Fact]
@@ -189,8 +243,7 @@ public sealed class GameFurnitureTests : IDisposable
         Assert.Equal("", Wrong(new() { Pieces = ["a"] }));
         Assert.Equal("sits", Wrong(Bath with { Holds = new() }));
         Assert.Equal("onInteract", Wrong(Look with { Holds = new() }));
-        Assert.Equal("holds.slots", Wrong(new() { Pieces = ["a"], Holds = new() { Slots = 0 } }));
-        Assert.Equal("holds.slots", Wrong(new() { Pieces = ["a"], Holds = new() { Slots = 121 } }));
+        Assert.Equal("holds.looks[0].fullAtLeast", Wrong(new() { Pieces = ["a"], Holds = new() { Looks = [new() { Model = "item:b", FullAtLeast = 2 }] } }));
         Assert.Equal("holds.windowTitle", Wrong(new() { Pieces = ["a"], Holds = new() { WindowTitle = new string('x', 49) } }));
         Assert.Equal("sits.at", Wrong(new() { Pieces = ["a"], Sits = new() { At = new Vector3(0, 11, 0) } }));
         Assert.Equal("sits.facing", Wrong(new() { Pieces = ["a"], Sits = new() { Facing = double.NaN } }));
@@ -200,14 +253,20 @@ public sealed class GameFurnitureTests : IDisposable
         Assert.Equal("onInteract.onRefused", Wrong(new() { Pieces = ["a"], OnInteract = prompt with { OnRefused = [new EffectBlock { Heal = 1 }] } }));
     }
 
-    [Fact]
-    public void More_slots_than_the_games_largest_box_is_a_warning()
+    [Theory]
+    [InlineData(72, 72, 0)]
+    [InlineData(80, 80, 1)]    // more than the game's largest box
+    [InlineData(20, 24, 1)]    // no whole row
+    [InlineData(0, 8, 1)]
+    [InlineData(73, 80, 2)]
+    [InlineData(500, 128, 2)]
+    public void Slots_are_whole_rows_and_more_than_the_games_largest_box_is_a_warning(int asked, int gets, int warnings)
     {
         var mod = new ModBlocks("furn-warn", 1) { ManifestClients = "none" };
-        Define("big", new() { Pieces = ["a"], Holds = new() { Slots = 73 } }, mod);
-        Assert.Contains("holds.slots", Assert.Single(mod.Warnings));
-        Define("small", new() { Pieces = ["a"], Holds = new() { Slots = 72 } }, mod);
-        Assert.Single(mod.Warnings);
+        var made = Compiler.Lower(mod, "things", new GameFurnitureBlock { Pieces = ["a"], Holds = new() { Slots = asked } });
+        Assert.Equal(gets, (int)made.Low.Json["gameFurniture"]!["holds"]!["slots"]!);
+        Define("things", new() { Pieces = ["a"], Holds = new() { Slots = asked } }, mod);
+        Assert.Equal(warnings, mod.Warnings.Count(w => w.Contains("holds.slots")));
     }
 
     [Fact]
@@ -219,6 +278,8 @@ public sealed class GameFurnitureTests : IDisposable
         Assert.Equal(InteractVerb.Use, b.OnInteract!.Inline!.Verb);
         var h = BlockJson.Parse<GameFurnitureBlock>("""{ "pieces": ["a"], "holds": { "slots": 32, "windowTitle": "Pantry", "craftingStock": true } }""");
         Assert.Equal(new FurnitureStorage { Slots = 32, WindowTitle = "Pantry", CraftingStock = true }, h.Holds);
+        h = BlockJson.Parse<GameFurnitureBlock>("""{ "pieces": ["a"], "holds": { "accepts": "game:*_food_*", "areaDeposit": true, "looks": [{ "model": "item:b", "fullAtMost": 0 }] } }""");
+        Assert.True(h.Holds is { Accepts: not null, AreaDeposit: true, CraftingStock: false, Looks: [{ Model: "item:b", FullAtMost: 0 }] });
         Assert.ThrowsAny<System.Text.Json.JsonException>(() => BlockJson.Parse<GameFurnitureBlock>("""{ "pieces": ["a"], "sit": {} }"""));
     }
 
@@ -328,16 +389,6 @@ public sealed class GameFurnitureTests : IDisposable
         Run(200);
         Assert.Equal((GameFurnitureStatus.Refused, GameFurnitureRuntime.OwnPrompt), (Info(2000).Status, Info(2000).Why));
         Assert.Same(before, Assert.Single(_room.Entities[2000]).Value);
-    }
-
-    [Fact]
-    public void Storage_is_not_given_while_it_could_not_be_saved()
-    {
-        _room.Put(2000, Cabinet);
-        Define("cabinets", new() { Pieces = ["Prop_Decoration_T1_Cabinet_*"], Holds = new() });
-        Run(50);
-        Assert.Equal((GameFurnitureStatus.Refused, GameFurnitureRuntime.StorageNotHere), (Info(2000).Status, Info(2000).Why));
-        Assert.Empty(_room.Entities[2000]);
     }
 
     [Fact]
@@ -458,6 +509,224 @@ public sealed class GameFurnitureTests : IDisposable
         Run(20);
         Assert.Null(GameFurniture.Of(new EntityId(2000)));
         Assert.Equal(GameFurnitureStatus.Ready, Info(2010).Status);
+    }
+
+    // ---- storage ---------------------------------------------------------------------------------------------------------
+
+    private static readonly GameFurnitureBlock Pantry = new() { Pieces = ["Prop_Decoration_T1_Cabinet_*"], Holds = new() { Slots = 48 } };
+    private static readonly uint[] StorageParts = [GameFurnitureParts.Inventory, GameFurnitureParts.InventoryState,
+        Offers.InteractionOfferRuntime, Offers.CheckPlayerInRange, Offers.ClientInteractionOffer];
+
+    [Fact]
+    public void A_cabinet_gets_an_inventory_and_a_chests_prompt()
+    {
+        _room.Put(2000, Cabinet);
+        Define("cabinets", Pantry);
+        for (var i = 0; i < 20; i++)
+        {
+            Run(1);
+            // nobody can open it before the game set it up, and none is there without the save knowing of it
+            if (_room.Has(2000, Offers.InteractionOfferRuntime)) Assert.Contains(2000u, _room.Watched);
+            if (_room.Has(2000, GameFurnitureParts.Inventory)) Assert.NotEmpty(_room.Told);
+        }
+        Assert.Equal(GameFurnitureStatus.Ready, Info(2000).Status);
+        Assert.Equal(StorageParts.Order(), _room.Entities[2000].Keys.Order());
+        Assert.Equal(48, _room.Entities[2000][GameFurnitureParts.Inventory][0]);
+        Assert.Equal((0x3e49c160u, 0x4e82e309u), (_room.ReadRuntime(2000)!.Value.Sequence, _room.ReadRuntime(2000)!.Value.Verb));  // what the game's own chests have
+        Assert.Equal((2000u, "furn-test:cabinets", null), Assert.Single(_room.Settings));
+        var told = Assert.Single(Assert.Single(_room.Told));
+        Assert.Equal((Cabinet, Room.TemplateGuid(Cabinet), 48), (told.Item, told.Template, told.Slots));
+    }
+
+    [Fact]
+    public void The_save_knows_the_pieces_before_a_world_runs_and_without_the_item_catalog()
+    {
+        Lifecycle.Phase = ServerPhase.Stopping;
+        Lifecycle.Phase = ServerPhase.Idle;
+        (_room.NamesReady, _room.ItemCount) = (false, 0);
+        Define("cabinets", Pantry with { Holds = new() { Slots = 16, WindowTitle = "Pantry" } });
+        Run(3);
+        Assert.Empty(_room.Told);
+        _room.NamesReady = true;
+        Run(1);
+        var told = Assert.Single(Assert.Single(_room.Told));
+        Assert.Equal((Cabinet, 16, "Pantry"), (told.Item, told.Slots, told.Title));
+        Assert.Equal(0, _room.Reads);  // and nothing of a world was asked for
+        Run(500);
+        Assert.Single(_room.Told);
+    }
+
+    [Fact]
+    public void A_filled_piece_out_of_the_save_keeps_its_inventory_and_gets_its_prompt()
+    {
+        Define("cabinets", Pantry);
+        Run(1);
+        _room.PutFilled(2000, Cabinet, 128);
+        EntitySeen.Tell(true, new EntityId(2000), Room.TemplateGuid(Cabinet), EntityCategories.Prop);  // as the world loads
+        var room = _room.Entities[2000][GameFurnitureParts.Inventory];
+        Run(20);
+        Assert.Equal(GameFurnitureStatus.Ready, Info(2000).Status);
+        Assert.Same(room, _room.Entities[2000][GameFurnitureParts.Inventory]);
+        Assert.Equal(128, room[0]);
+        Assert.Contains(2000u, _room.Watched);
+        _room.Take(2000);
+        EntitySeen.Tell(false, new EntityId(2000), Room.TemplateGuid(Cabinet), EntityCategories.Prop);
+        Assert.Empty(_room.Watched);
+    }
+
+    [Fact]
+    public void Storage_is_not_given_while_it_could_not_be_saved()
+    {
+        _room.KeepsNothing = "no such save here";
+        _room.Put(2000, Cabinet);
+        Define("cabinets", Pantry);
+        Run(50);
+        Assert.Equal((GameFurnitureStatus.Refused, "no such save here"), (Info(2000).Status, Info(2000).Why));
+        Assert.Empty(_room.Entities[2000]);
+    }
+
+    [Fact]
+    public void Without_a_known_layout_nothing_holds_items()
+    {
+        _room.NoLayout = true;
+        _room.Put(2000, Cabinet);
+        Define("cabinets", Pantry);
+        Run(50);
+        Assert.Equal((GameFurnitureStatus.Refused, "no layout"), (Info(2000).Status, Info(2000).Why));
+        Assert.Empty(_room.Entities[2000]);
+    }
+
+    [Fact]
+    public void A_piece_with_an_inventory_or_a_prompt_from_the_game_is_never_storage()
+    {
+        _room.No[Room.TemplateGuid(Chair)] = "it has an inventory of its own from the game";
+        _room.Put(2000, Chair);
+        _room.Put(2001, Cabinet);
+        Define("all", new() { Pieces = ["*Chair*", "*Cabinet*"], Holds = new() });
+        Run(50);
+        Assert.Equal((GameFurnitureStatus.Refused, "it has an inventory of its own from the game"), (Info(2000).Status, Info(2000).Why));
+        Assert.Empty(_room.Entities[2000]);
+        Assert.Equal(GameFurnitureStatus.Ready, Info(2001).Status);
+        Assert.Equal(Cabinet, Assert.Single(Assert.Single(_room.Told)).Item);
+    }
+
+    [Fact]
+    public void A_box_that_was_left_without_the_mod_stays_one_until_the_next_load_and_says_so()
+    {
+        // the game's own box, placed by the cabinet's item: an inventory and a prompt from the game
+        _room.Put(2000, Cabinet, GameFurnitureParts.Inventory, Offers.InteractionOfferRuntime);
+        var before = _room.Entities[2000].ToDictionary();
+        Define("cabinets", Pantry);
+        Run(100);
+        Assert.Equal((GameFurnitureStatus.Refused, GameFurnitureRuntime.ABox), (Info(2000).Status, Info(2000).Why));
+        Assert.Equal(before, _room.Entities[2000]);
+    }
+
+    [Fact]
+    public void A_mod_that_goes_leaves_a_filled_piece_the_chest_it_is_and_takes_an_empty_ones_prompt()
+    {
+        _room.Put(2000, Cabinet);
+        _room.Put(2001, Cabinet);
+        Define("cabinets", Pantry);
+        Run(20);
+        _room.Full.Add(2000);
+        GameFurnitureRuntime.Forget("furn-test");
+        Run(700);
+        Assert.Equal(StorageParts.Order(), _room.Entities[2000].Keys.Order());
+        Assert.True(Pressed(Ann, 2000));  // what is in it can still be reached
+        Assert.Contains(2000u, _room.Watched);
+        Assert.Equal([GameFurnitureParts.InventoryState, GameFurnitureParts.Inventory], _room.Entities[2001].Keys.Order());  // the inventory itself never goes while the world runs
+        Assert.False(_room.Has(2001, Offers.InteractionOfferRuntime));
+        Assert.Empty(_room.Told[^1]);
+        _room.Full.Clear();
+        Run(700);
+        Assert.False(_room.Has(2000, Offers.InteractionOfferRuntime));  // emptied: now its prompt goes too
+        Assert.True(_room.Has(2000, GameFurnitureParts.Inventory));
+    }
+
+    [Fact]
+    public void A_mod_that_reloads_keeps_what_is_in_its_pieces_and_their_prompt()
+    {
+        _room.Put(2000, Cabinet);
+        Define("cabinets", Pantry);
+        Run(20);
+        _room.Full.Add(2000);
+        var (room, prompt) = (_room.Entities[2000][GameFurnitureParts.Inventory], _room.Entities[2000][Offers.InteractionOfferRuntime]);
+        GameFurnitureRuntime.Forget("furn-test");
+        Run(5);
+        Define("cabinets", Pantry with { Holds = new() { Slots = 8, CraftingStock = true } });
+        Run(400);
+        Assert.Equal(GameFurnitureStatus.Ready, Info(2000).Status);
+        Assert.Same(room, _room.Entities[2000][GameFurnitureParts.Inventory]);  // its slots change at the next load
+        Assert.Same(prompt, _room.Entities[2000][Offers.InteractionOfferRuntime]);
+        Assert.True(Info(2000).Settings.Holds!.CraftingStock);
+        Assert.Equal((2000u, "furn-test:cabinets", "furn-test:cabinets"), _room.Settings[^1]);
+        Assert.Equal(8, Assert.Single(_room.Told[^1]).Slots);
+    }
+
+    [Fact]
+    public void A_filled_piece_becomes_nothing_else_before_it_is_empty()
+    {
+        _room.Put(2000, Cabinet);
+        Define("cabinets", Pantry);
+        Run(20);
+        _room.Full.Add(2000);
+        Define("seats", Bath with { Pieces = Pantry.Pieces });
+        Run(400);
+        Assert.Equal((GameFurnitureStatus.Refused, GameFurnitureRuntime.StillFull), (Info(2000).Status, Info(2000).Why));
+        Assert.False(_room.Has(2000, GameFurnitureParts.Place));
+        Assert.True(Pressed(Ann, 2000));
+        _room.Full.Clear();
+        Run(700);
+        Assert.Equal((GameFurnitureStatus.Ready, (string?)null), (Info(2000).Status, Info(2000).Why));
+        Assert.True(_room.Has(2000, GameFurnitureParts.Place));
+    }
+
+    [Fact]
+    public void Storage_the_game_does_not_set_up_shows_no_prompt()
+    {
+        _room.SetsUp = false;
+        _room.Put(2000, Cabinet);
+        Define("cabinets", Pantry);
+        Run(200);
+        Assert.Equal(GameFurnitureStatus.Refused, Info(2000).Status);
+        Assert.False(_room.Has(2000, Offers.InteractionOfferRuntime));
+    }
+
+    [Fact]
+    public void A_world_full_of_cabinets_gets_its_storage_through_a_small_queue()
+    {
+        for (var i = 0u; i < 1000; i++) _room.Put(2000 + i, Cabinet);
+        _room.Capacity = 64;
+        var cabinets = Define("cabinets", Pantry);
+        Run(1500);
+        Assert.True(_room.Refused > 0);
+        Assert.Equal(1000, GameFurniture.Placed(cabinets).Count);
+        Assert.All(GameFurniture.Placed(cabinets), p => Assert.Equal(GameFurnitureStatus.Ready, p.Status));
+        Assert.Equal(1000, _room.Watched.Count);
+    }
+
+    [Fact]
+    public void Looks_by_contents_go_on_the_kinds_a_block_names_and_off_again()
+    {
+        Define("cabinets", Pantry with { Holds = new() { Looks = [new() { Model = "item:Prop_Decoration_T2_Tub", FullAtLeast = 0.5 }] } });
+        Run(5);
+        Assert.Equal([(Room.TemplateGuid(Cabinet), "furn-test:cabinets")], _room.Shown.Select(s => (s.Key, s.Value)));
+        Define("cabinets", Pantry);
+        Run(5);
+        Assert.Empty(_room.Shown);
+    }
+
+    [Fact]
+    public void With_no_storage_block_the_save_is_told_nothing()
+    {
+        _room.Put(2000, Mirror);
+        Define("mirrors", Look);
+        Run(200);
+        GameFurnitureRuntime.Forget("furn-test");
+        Run(200);
+        Assert.Empty(_room.Told);
+        Assert.Empty(_room.Watched);
     }
 
     // ---- a use -----------------------------------------------------------------------------------------------------------

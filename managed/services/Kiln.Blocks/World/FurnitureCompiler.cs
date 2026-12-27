@@ -76,10 +76,7 @@ internal static partial class Compiler
                 if (c.Slots is { } asked)
                 {
                     var slots = ContainerSlots(asked);
-                    if (slots != asked)
-                        ctx.Warn("slots", asked > MaxContainerSlots
-                            ? $"{asked}: the game gives a chest at most {MaxContainerSlots} slots, so it gets {slots}"
-                            : $"{asked}: the game counts a chest's slots in rows of {SlotRow}, so it gets {slots}");
+                    if (slots != asked) ctx.Warn("slots", SlotsSaid(asked, slots));
                     // Vanilla chest templates also carry InventorySetupOverwrite.genericSlotCount, which overrides InventorySetup on placement.
                     // addComponents is idempotent: it preserves the component when the starter has it and adds it zeroed when the starter lacks it.
                     Components(p, "InventorySetupOverwrite");
@@ -406,7 +403,7 @@ internal static partial class Compiler
         }
     }
 
-    private static bool HasComponent(GameDataEntry t, string component)
+    internal static bool HasComponent(GameDataEntry t, string component)
     {
         try { return t.GetJson(component) != null; }
         catch (KeyNotFoundException) { return false; }
@@ -416,6 +413,9 @@ internal static partial class Compiler
     /// game never sets the chest up, and it has no slot at all.</summary>
     private static int ContainerSlots(int asked) => (Math.Clamp(asked, 1, MaxContainerSlots) + SlotRow - 1) / SlotRow * SlotRow;
     private static int? WholeRows(int? asked) => asked is { } n ? ContainerSlots(n) : null;
+    private static string SlotsSaid(int asked, int gets) => asked > MaxContainerSlots
+        ? $"{asked}: the game gives a chest at most {MaxContainerSlots} slots, so it gets {gets}"
+        : $"{asked}: the game counts a chest's slots in rows of {SlotRow}, so it gets {gets}";
 
     // The guest's offset: in the thing's own axes, turned about its vertical.
     private static void Spot(Placed p, BlockContext ctx, SpotBlock s, string path)

@@ -8,6 +8,7 @@
 //  - What a piece gets, a few pieces a step: the place to sit (GameFurnitureParts) and the prompt (Offers, as the block's mod). Both live on the entity only: the
 //    save never has them, players' games get them from the server as they do for the game's own pieces, and a mod that unloads takes them off again.
 //  - A piece with a prompt of the game's own is never changed.
+//  - Storage: GameFurnitureStorage.cs.
 // Nothing here runs, listens or is asked for before a mod defines such a block.
 namespace Kiln;
 
@@ -23,10 +24,15 @@ internal sealed class GameFurniturePlan(string id, string mod, string name, Game
     public PlayerStateId[]? When, Unless;
     public UpgradeStations.Station? Upgrade;
     public long Order;
+    /// <summary>What its pieces hold, in whole rows; null: they hold nothing.</summary>
+    public int? Slots;
+    public string? Title;
+    public IReadOnlyList<LookRule>? Looks;
     /// <summary>The mod's running instance: the prompts are its own, and go with it.</summary>
     public ModContext? Live;
 
-    public bool HasPrompt => Block.Sits != null || Interaction != null;
+    /// <summary>Whose the prompt is. A chest's is Kiln's: it stays on a piece that holds something when the mod goes, or nobody could reach what is in it.</summary>
+    public ModContext? Prompts => Slots != null ? null : Live;
 }
 
 /// <summary>What the runtime asks of the game, beside Offers (whose own seam is <see cref="IOfferWorld"/>).</summary>
@@ -53,19 +59,43 @@ internal interface IFurnitureWorld
     bool Taken(EntityId piece, EntityId except);
     int Carries(EntityId player, uint item);
     bool? IsDay { get; }
+
+    // ---- storage (GameFurnitureStorage.cs)
+
+    /// <summary>A world runs here, or will: a dedicated server, or a player who hosts.</summary>
+    bool Hosts { get; }
+    /// <summary>The names of every item and what each one places are known. True before a dedicated server reads its world.</summary>
+    bool NamesReady { get; }
+    int NameCount { get; }
+    IReadOnlyList<(uint Id, string Name)> Names();
+    /// <summary>Why a template can't get storage of a mod's, or null.</summary>
+    string? Unfit(Guid template);
+    GameFurnitureParts.Storage? Chest(int slots, out string why);
+    /// <summary>These pieces are saved with what they hold from now on. Null, or why none may hold anything.</summary>
+    string? Keep(IReadOnlyList<SavedFurniture> pieces);
+    /// <summary>The game has set the piece's inventory up.</summary>
+    bool StorageReady(EntityId piece);
+    /// <summary>It holds nothing; null: not known.</summary>
+    bool? Empty(EntityId piece);
+    /// <summary>The game's undo leaves the piece while it holds something.</summary>
+    void Watch(EntityId piece, bool on);
+    /// <summary>What the block says about its storage: the filter, the crafting stock, the title. <paramref name="before"/>: the block it had its storage
+    /// from until now.</summary>
+    void Set(EntityId piece, GameFurniturePlan plan, GameFurniturePlan? before);
+    void Look(string mod, Guid template, string block, IReadOnlyList<LookRule>? looks);
 }
 
-internal static class GameFurnitureRuntime
+internal static partial class GameFurnitureRuntime
 {
-    private enum Phase { None, Seat, Prompt, Landing, Leaving, Clearing }
+    private enum Phase { None, Seat, Store, Prompt, Landing, Leaving, Clearing }
 
     private sealed class Piece(uint entity, uint item)
     {
         public readonly uint Entity = entity, Item = item;
         public GameFurniturePlan? Want, On;     // what counts for it, and what it has (or is getting)
         public Phase Phase;
-        public bool Queued, Settled, SeatOurs;
-        public int Tries, Waited;
+        public bool Queued, Settled, SeatOurs, Watched;
+        public int Tries, Waited, Asked;        // Asked: which parts of an inventory were asked for
         public ulong Due;
         public string? Why;                     // settled without it: the reason
     }
@@ -91,7 +121,6 @@ internal static class GameFurnitureRuntime
     private const int ResolveEvery = 48, RetrySteps = 30, MaxTries = 3, LandSteps = 10;
     private const int HooksWait = 600, LookAgain = 600;
     private const int QueueFull = 5;            // KILN_ERR_BUFFER_TOO_SMALL
-    internal const string StorageNotHere = "this Kiln can't keep what a piece of the game's furniture holds yet, so it holds nothing";
     internal const string OwnPrompt = "it has a prompt of its own from the game";
     internal const string OtherPrompt = "another mod's prompt is on it";
 
@@ -137,6 +166,7 @@ internal static class GameFurnitureRuntime
             Plans[plan.Id] = plan;
             _dirty = true;
         }
+        if (plan.Slots != null) StorageAsked();
         EnsureStarted();
     }
 
@@ -147,7 +177,7 @@ internal static class GameFurnitureRuntime
         {
             var gone = Plans.Where(p => p.Value.Mod == mod).Select(p => p.Key).ToList();
             foreach (var id in gone) Plans.Remove(id);
-            if (gone.Count > 0) _dirty = true;
+            if (gone.Count > 0) _dirty = _storeDirty = true;
         }
     }
 
@@ -163,7 +193,7 @@ internal static class GameFurnitureRuntime
                 _uses = [.. _uses.Where(u => u.Owner != live)];
                 // the plans of this instance: a reload's next instance may have made its own by now
                 foreach (var id in Plans.Where(p => p.Value.Mod == mod && ReferenceEquals(p.Value.Live, live)).Select(p => p.Key).ToList()) Plans.Remove(id);
-                _dirty = true;
+                _dirty = _storeDirty = true;
             }
         })) return false;
         return Watched.Add(live);
@@ -207,6 +237,7 @@ internal static class GameFurnitureRuntime
         _step = step;
         if (!_dirty && _rules.Count == 0 && Pieces.Count == 0 && Plans.Count == 0) return;
         var w = World;
+        if (_listening) StepStorage(w, step);
         if (!w.Running)
         {
             if (_session != -1) Leave();
@@ -233,6 +264,7 @@ internal static class GameFurnitureRuntime
     // The world went (or another one came): its entities and what was on them went with it.
     private static void Leave()
     {
+        foreach (var p in Pieces.Values) Unwatch(p);
         Pieces.Clear();
         Work.Clear();
         _rules = new();
@@ -253,25 +285,11 @@ internal static class GameFurnitureRuntime
             plans = [.. Plans.Values.OrderBy(p => p.Order)];
         }
         _itemCount = w.ItemCount;
-        var catalog = plans.Length > 0 ? w.Catalog() : [];
-        var rules = new Dictionary<uint, GameFurniturePlan>();
-        var templates = new HashSet<Guid>();
-        var categories = EntityCategories.None;
-        foreach (var plan in plans)
-            foreach (var named in plan.Block.Pieces)
-            {
-                var places = 0;
-                foreach (var item in RarityRollRuntime.Match(plan.Mod, named.Value, catalog, w.ItemOf))
-                {
-                    if (w.TemplateOf(item) is not { } template) continue;  // an item that places nothing
-                    places++;
-                    if (rules.TryGetValue(item, out var held) && held.Mod != plan.Mod)
-                        Note($"both|{item}|{held.Id}|{plan.Id}", $"game furniture: {DisplayNames.Item(item, null).Name} is named by {held.Id} and {plan.Id}; {plan.Id}, defined later, counts");
-                    rules[item] = plan;
-                    if (templates.Add(template)) categories |= w.CategoryOf(template);
-                }
-                if (places == 0) Note($"none|{plan.Id}|{named.Value}", $"game furniture: {plan.Id}: \"{named.Value}\" names no piece of furniture the game has (yet)");
-            }
+        var named = Named(plans, plans.Length > 0 ? w.Catalog() : [], w, tell: true);
+        var rules = named.ToDictionary(r => r.Key, r => r.Value.Plan);
+        var templates = named.Values.Select(r => r.Template).ToHashSet();
+        var categories = templates.Aggregate(EntityCategories.None, (all, t) => all | w.CategoryOf(t));
+        if (_looks.Count > 0 || plans.Any(p => p.Looks != null)) SetLooks(w, named);
         var more = rules.Keys.Any(item => !_rules.ContainsKey(item));
         (_rules, _templates, _categories) = (rules, templates, categories);
         foreach (var p in Pieces.Values) Want(p, rules.GetValueOrDefault(p.Item));
@@ -302,20 +320,24 @@ internal static class GameFurnitureRuntime
         if (World.ItemOn(entity) is { } item && _rules.ContainsKey(item)) Track(entity.Value, item);
     }
 
-    private static void Left(EntityId entity) => Pieces.Remove(entity.Value);
+    private static void Left(EntityId entity)
+    {
+        if (Pieces.Remove(entity.Value, out var p)) Unwatch(p);
+    }
 
     private static void Track(uint entity, uint item)
     {
         if (Pieces.TryGetValue(entity, out var p) && p.Item == item)
         {
             // seen again: put back what it lost (the entity's number may be another piece's by now)
-            if (p is { Settled: true, On: { } on } && Offers.StatusAs(on.Live, new EntityId(entity)) == OfferStatus.None)
+            if (p is { Settled: true, On: { } on } && Offers.StatusAs(on.Prompts, new EntityId(entity)) == OfferStatus.None)
             {
-                (p.On, p.Phase, p.SeatOurs, p.Settled, p.Tries) = (null, Phase.None, false, false, 0);
+                (p.On, p.Phase, p.SeatOurs, p.Settled, p.Tries, p.Asked) = (null, Phase.None, false, false, 0, 0);
                 Queue(p);
             }
             return;
         }
+        if (p != null) Unwatch(p);
         Pieces[entity] = p = new Piece(entity, item);
         Want(p, _rules.GetValueOrDefault(item));
     }
@@ -342,17 +364,23 @@ internal static class GameFurnitureRuntime
     {
         var entity = new EntityId(p.Entity);
         if (!Offers.World.Exists(p.Entity)) return Drop(p);
+        // it came out of the save with items: nobody undoes it away, whatever becomes of its prompt
+        if (!p.Watched && _stored.Contains(p.Item) && Offers.World.Has(p.Entity, GameFurnitureParts.Inventory)) Watch(w, p);
         if (p.On is { } on && !ReferenceEquals(on, p.Want)) return TakeOff(w, p, on, entity);
         if (p.Want is not { } want) return Drop(p);
         if (p.Settled) return true;
-        if (!want.HasPrompt) return Settle(p, StorageNotHere);
-
         if (p.On == null)
         {
-            if (Offers.HasOtherOffer(p.Entity, want.Live)) return Settle(p, OtherPrompt);
+            if (Offers.HasOtherOffer(p.Entity, want.Prompts)) return Settle(p, OtherPrompt);
             if (Offers.World.Has(p.Entity, Offers.InteractionOfferRuntime))
-                return Offers.StatusAs(want.Live, entity) != OfferStatus.None ? Settle(p, "your mod has a prompt of its own on it (Offers)") : Settle(p, OwnPrompt);
-            (p.On, p.Phase, p.Waited) = (want, want.Block.Sits != null ? Phase.Seat : Phase.Prompt, 0);
+                return want.Slots != null ? Settle(p, Offers.World.Has(p.Entity, GameFurnitureParts.Inventory) ? ABox : OwnPrompt)
+                    : Settle(p, Offers.StatusAs(want.Live, entity) != OfferStatus.None ? "your mod has a prompt of its own on it (Offers)" : OwnPrompt);
+            (p.On, p.Phase, p.Waited) = (want, want.Slots != null ? Phase.Store : want.Block.Sits != null ? Phase.Seat : Phase.Prompt, 0);
+        }
+        if (p.Phase == Phase.Store)
+        {
+            if (Store(w, p, want, entity) is { } answer) return answer;
+            p.Phase = Phase.Prompt;
         }
         if (p.Phase == Phase.Seat)
         {
@@ -371,7 +399,7 @@ internal static class GameFurnitureRuntime
         }
         if (p.Phase == Phase.Prompt)
         {
-            if (!Offers.TryAddAs(want.Live, entity, want.Prompt, want.Verb, a => Used(want, p.Item, a), out var why,
+            if (!Offers.TryAddAs(want.Prompts, entity, want.Prompt, want.Verb, a => Used(p.On ?? want, p.Item, a), out var why,
                     new OfferOptions { Sequence = want.Sequence }, guest => Allows(want, entity, guest)))
             {
                 if (why == Offers.NoRoom) return Later(p, RetrySteps);  // everybody's queue: it empties
@@ -380,7 +408,7 @@ internal static class GameFurnitureRuntime
             p.Phase = Phase.Landing;
             return Later(p, 1);
         }
-        switch (Offers.StatusAs(want.Live, entity))
+        switch (Offers.StatusAs(want.Prompts, entity))
         {
             case OfferStatus.Active: return Settle(p, null);
             case OfferStatus.None:
@@ -392,14 +420,15 @@ internal static class GameFurnitureRuntime
 
     private static bool TakeOff(IFurnitureWorld w, Piece p, GameFurniturePlan on, EntityId entity)
     {
+        if (on.Slots != null && LeaveStorage(w, p, entity) is { } answer) return answer;
         if (p.Phase is not (Phase.Leaving or Phase.Clearing))
         {
-            Offers.RemoveAs(p.Entity, on.Live);  // a mod that is gone took its own off already
+            Offers.RemoveAs(p.Entity, on.Prompts);  // a mod that is gone took its own off already
             p.Phase = Phase.Leaving;
         }
         if (p.Phase == Phase.Leaving)
         {
-            if (Offers.StatusAs(on.Live, entity) != OfferStatus.None) return Later(p, 1);
+            if (Offers.StatusAs(on.Prompts, entity) != OfferStatus.None) return Later(p, 1);
             (p.Phase, p.Waited) = (Phase.Clearing, 0);
         }
         if (p.SeatOurs && Offers.World.Has(p.Entity, GameFurnitureParts.Place))
@@ -412,13 +441,14 @@ internal static class GameFurnitureRuntime
                 return Later(p, p.Waited == 0 ? RetrySteps : 1);
             }
         }
-        (p.On, p.Phase, p.SeatOurs) = (null, Phase.None, false);
+        (p.On, p.Phase, p.SeatOurs, p.Asked, p.Why) = (null, Phase.None, false, 0, null);
         return p.Want == null ? Drop(p) : Later(p, 1);
     }
 
     private static bool Drop(Piece p)
     {
         Pieces.Remove(p.Entity);
+        Unwatch(p);
         return true;
     }
 
@@ -489,13 +519,13 @@ internal static class GameFurnitureRuntime
     private static GameFurnitureInfo InfoOf(Piece p)
     {
         var want = p.Want!;
-        var (status, why) = !p.Settled ? (GameFurnitureStatus.Waiting, null) : p.Why is { } no ? (GameFurnitureStatus.Refused, no) :
-            Offers.StatusAs(want.Live, new EntityId(p.Entity)) == OfferStatus.Active ? (GameFurnitureStatus.Ready, (string?)null) :
+        var (status, why) = p.Why is { } no ? (GameFurnitureStatus.Refused, no) : !p.Settled ? (GameFurnitureStatus.Waiting, null) :
+            Offers.StatusAs(want.Prompts, new EntityId(p.Entity)) == OfferStatus.Active ? (GameFurnitureStatus.Ready, (string?)null) :
             (GameFurnitureStatus.Refused, "its prompt was taken off again");
         return new GameFurnitureInfo(new EntityId(p.Entity), want.Id, new ItemId(p.Item), want.Block, want.Interaction, status, why);
     }
 
-    private static void Note(string key, string text)
+    internal static void Note(string key, string text)
     {
         lock (Gate)
             if (!Noted.Add(key)) return;
@@ -538,6 +568,7 @@ internal static class GameFurnitureRuntime
             (_tick, _seen) = (null, null);
         }
         Leave();
+        ResetStorage();
         Looks = 0;
         _world = null;
     }
@@ -552,7 +583,16 @@ internal sealed class GameFurnitureWorld : IFurnitureWorld
     public int ItemCount => Items.All.Count;
     public IReadOnlyList<(uint Id, string Name)> Catalog() => [.. Items.All.Select(i => (i.Id.Value, i.Name))];
     public uint? ItemOf(string name) => LootRuntime.IdOf(name);
-    public Guid? TemplateOf(uint item) => Build.TemplateOf(item);
+    // kiln.build has the item table from the world's start on; kiln.content's copy is there before the world is read
+    public Guid? TemplateOf(uint item)
+    {
+        if (Build.Available && Build.TemplateOf(item) is { } placed) return placed;
+        try
+        {
+            return NamesReady && Content.ItemData.Get(item) is { } data && data.Get("equipment.placedEntity").Guid is var g && g != Guid.Empty ? g : null;
+        }
+        catch (Exception e) when (e is KeyNotFoundException or ArgumentException or NotSupportedException or InvalidOperationException) { return null; }
+    }
 
     // as kiln.gameplay sorts them (native/services/gameplay/entities.cpp): by the template's kind
     public EntityCategories CategoryOf(Guid template) => Spawn.Template(template)?.Kind switch
@@ -574,4 +614,81 @@ internal sealed class GameFurnitureWorld : IFurnitureWorld
 
     public int Carries(EntityId player, uint item) => Items.Read(player)?.Count(new ItemId(item)) ?? 0;
     public bool? IsDay => Time.Available && Time.TryGetState(out var t) ? t.IsDay : null;
+
+    // ---- storage
+
+    public bool Hosts => Client.IsDedicatedServer || Client.IsHosting;
+    public bool NamesReady => Content.Ready && Content.GameDataAvailable;
+    public int NameCount => Content.Items.Count;
+    public IReadOnlyList<(uint Id, string Name)> Names() => [.. Content.Items.Select(i => (i.Id, i.Name))];
+
+    public string? Unfit(Guid template) => Content.Templates.Get(template) is not { } t ? "its template can't be read"
+        : Compiler.HasComponent(t, "InventorySetup") ? "it has an inventory of its own from the game"
+        : Compiler.HasComponent(t, "InteractionOfferRuntime") ? GameFurnitureRuntime.OwnPrompt : null;
+
+    public GameFurnitureParts.Storage? Chest(int slots, out string why) => GameFurnitureParts.Chest(slots, out why);
+
+    public string? Keep(IReadOnlyList<SavedFurniture> pieces)
+    {
+        var boxes = new List<(Guid, int)>();
+        foreach (var (item, slots) in GameFurnitureParts.Boxes)
+            if (ItemOf(item) is { } id && TemplateOf(id) is { } template) boxes.Add((template, slots));
+        // one is not enough: what doesn't fit the largest box would be a chest with too few slots
+        return boxes.Count == GameFurnitureParts.Boxes.Length ? SavesFurnitureNative.Set(pieces, boxes)
+            : $"{GameFurnitureParts.Boxes.Length - boxes.Count} of the game's storage boxes are not in this game build";
+    }
+
+    public bool StorageReady(EntityId piece) => Flag(piece, "InventorySetup", static p => p.ReadyAt) == true && Items.Read(piece) is { AvailableSlots: > 0 };
+    public bool? Empty(EntityId piece) => Flag(piece, "InventoryEmptyState", static p => p.EmptyAt);
+    public void Watch(EntityId piece, bool on) => SavesFurnitureNative.Track(piece.Value, on);
+
+    private GameFurnitureParts.Storage? _layout;
+
+    private bool? Flag(EntityId piece, string component, Func<GameFurnitureParts.Storage, int> at)
+    {
+        if ((_layout ??= GameFurnitureParts.Chest(8, out _)) is not { } layout) return null;
+        Span<byte> value = stackalloc byte[1];
+        return Kiln.World.TryReadAt(piece, component, at(layout), value) ? value[0] != 0 : null;
+    }
+
+    public void Set(EntityId piece, GameFurniturePlan plan, GameFurniturePlan? before)
+    {
+        FurnitureStorage holds = plan.Block.Holds!, had = before?.Block.Holds ?? new();
+        if (before != null && before.Mod != plan.Mod)  // the other mod's settings go with it
+        {
+            if (had.Accepts != null) Said(ContainerRules.SetAccepts(piece, null, before.Mod, keep: false));
+            if (had.Stock) Said(ContainerRules.SetStock(piece, null, before.Mod, keep: false));
+            if (had.AreaDeposit) Said(ContainerRules.SetDeposit(piece, null, before.Mod, keep: false));
+            had = new();
+        }
+        if ((holds.Accepts ?? had.Accepts) != null) Said(ContainerRules.SetAccepts(piece, holds.Accepts, plan.Mod, keep: false));
+        if (holds.Stock || had.Stock) Said(ContainerRules.SetStock(piece, holds.Stock ? true : null, plan.Mod, keep: false));
+        if (holds.AreaDeposit || had.AreaDeposit) Said(ContainerRules.SetDeposit(piece, holds.AreaDeposit ? true : null, plan.Mod, keep: false));
+        if (plan.Title is { } title) Name(piece, plan, title, before?.Title);
+
+        void Said(ContainerChange c)
+        {
+            if (!c.Done) GameFurnitureRuntime.Note($"rule|{plan.Id}|{c.Message}", $"game furniture: {plan.Id}: {c.Message}");
+        }
+    }
+
+    // The window's title is the piece's name, as with a container's (ContainerRuntime). There is no record of who had it before: the save keeps this name for a
+    // piece that holds something and forgets it for an empty one (SavedFurniture.Title), so one without a name gets it each time it comes.
+    private static void Name(EntityId piece, GameFurniturePlan plan, string title, string? before)
+    {
+        if (!Items.ContainerNamesAvailable || !Items.ContainerRenameAvailable) return;
+        try
+        {
+            if (Items.ContainerName(piece) is { Length: > 0 } now && (now != before || now == title)) return;  // a player's, or another mod's
+            Items.SetContainerName(piece, title).ContinueWith(t =>
+            {
+                if (!t.IsCompletedSuccessfully || !t.Result) Unnamed(t.Exception?.GetBaseException().Message ?? "the game did not take it");
+            }, TaskScheduler.Default);
+        }
+        catch (Exception e) when (e is NotSupportedException or InvalidOperationException or ArgumentException or KeyNotFoundException) { Unnamed(e.Message); }
+
+        void Unnamed(string why) => GameFurnitureRuntime.Note($"title|{plan.Id}", $"game furniture: {plan.Id}: a piece did not get its title \"{title}\": {why}");
+    }
+
+    public void Look(string mod, Guid template, string block, IReadOnlyList<LookRule>? looks) => ContainerLooks.SetKind(mod, template, block, looks);
 }
