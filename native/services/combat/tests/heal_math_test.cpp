@@ -14,6 +14,8 @@ static void check(bool ok, const char* what) {
 
 int main() {
     using kc::corrected_health;
+    check(kc::hit_amount(INT_MIN) == INT_MAX && kc::health_delta(0, 30) == -30, "hit amounts fit and heals keep their sign");
+    check(kc::health_delta(INT_MAX, INT_MIN) == INT_MAX, "attribute gains and regeneration room saturate");
     check(corrected_health(INT_MAX, INT_MAX, 0, int64_t{INT_MAX} - INT_MIN) == 1, "cancel uses the whole gain");
     check(corrected_health(85, 100, 25, 25) == 85, "the handlers want what the game gave: no change");
     check(corrected_health(85, 100, 10, 25) == 70, "a smaller heal takes the difference back");

@@ -1159,7 +1159,7 @@ void on_apply_hit_after(gf::combat::applyHit::AfterEvent& ev) {
         int32_t now = -1, m = 0;
         read_health(world(), registry(), frame.target, &now, &m);
         vguard::Downed d;
-        d.entity = frame.target, d.attacker = frame.vg_attacker, d.health_before = frame.vg_before, d.damage = -frame.hc,
+        d.entity = frame.target, d.attacker = frame.vg_attacker, d.health_before = frame.vg_before, d.damage = kc::health_delta(0, frame.hc),
         d.health_after = now, d.step = g_step.load();
         g_vg.downed(d);
         if (c_vg_clamped.fetch_add(1, std::memory_order_relaxed) == 0)
@@ -1201,7 +1201,7 @@ void on_apply_hit_after(gf::combat::applyHit::AfterEvent& ev) {
             kc::hitshape::attach_active(g_active_hit_shapes, hit_group(copy.b, H), dev);
         }
         kc::damaged::level_identity(dev, frame.target);  // target: the level whose health changed; part: the hit's root target
-        dev.amount = after >= 0 ? frame.before - after : -frame.hc;
+        dev.amount = after >= 0 ? frame.before - after : kc::health_delta(0, frame.hc);
         dev.health_before = frame.before;
         dev.health_after = after;
         dev.health_max = max;
@@ -1779,7 +1779,7 @@ void on_pre_impl(const KilnTickInfo* tick) {
             ev.program_id = held[g.leader].program_id;
             if (held[g.leader].has_damage_parts) kc::damage::remember_event(ev.id, held[g.leader].damage_parts);
             ev.step = held[g.leader].step;
-            ev.amount = std::abs(hc);
+            ev.amount = kc::hit_amount(hc);
             ev.cause = KILN_HEAL_HIT;
             if (held[g.leader].request) ev.origin = KILN_ORIGIN_KILN;
             int32_t cur = 0, max = 0;
@@ -1870,7 +1870,7 @@ void on_pre_impl(const KilnTickInfo* tick) {
         ev.is_player = is_player_id(a.entity);
         ev.origin = KILN_ORIGIN_GAME;
         ev.cause = KILN_HEAL_ATTRIBUTE;
-        ev.amount = a.after - a.before;
+        ev.amount = kc::health_delta(a.after, a.before);
         ev.health_before = a.before;
         ev.health_after = a.after;
         int32_t cur = 0, max = 0;
@@ -2076,19 +2076,20 @@ void on_pre_impl(const KilnTickInfo* tick) {
         auto* comp = static_cast<uint8_t*>(component(w, kHealthHash, regen[i].entity));
         int32_t cur = 0, max = 0;
         if (!comp || !read_health(w, registry(), regen[i].entity, &cur, &max)) continue;
-        const int32_t add = std::min(amount, std::max(0, max - cur));
+        const int32_t add = std::min(amount, std::max(0, kc::health_delta(max, cur)));
         if (add > 0) add_health_noted(regen[i].entity, comp, add);
     }
     for (size_t i = 0; i < attr.size(); ++i) {
         const KilnCombatEvent& ev = events[attr_base + i];
-        const int32_t given = attr[i].after - attr[i].before;
+        const int64_t given = int64_t{attr[i].after} - attr[i].before;
         const int32_t want = ev.canceled ? 0 : std::max(0, ev.amount);
-        if (want == given) continue;
+        if (want == std::min<int64_t>(given, INT32_MAX)) continue;
         auto* comp = static_cast<uint8_t*>(component(w, kHealthHash, attr[i].entity));
         int32_t cur = 0, max = 0;
         if (!comp || !read_health(w, registry(), attr[i].entity, &cur, &max)) continue;
         const int32_t target = corrected_health(cur, max, want, given);
-        if (target != cur && add_health_noted(attr[i].entity, comp, target - cur)) c_attr_corrected.fetch_add(1, std::memory_order_relaxed);
+        if (target != cur && add_health_noted(attr[i].entity, comp, kc::health_delta(target, cur)))
+            c_attr_corrected.fetch_add(1, std::memory_order_relaxed);
     }
 
     kc::damage::clear_events();
@@ -2114,7 +2115,7 @@ void on_pre_impl(const KilnTickInfo* tick) {
         read_materials(held[g.leader].rec.b, ML, &was_a, &was_b);
         for (size_t m : g.members) write_materials(held[m].rec.b, ML, was_a, was_b, ev.material_a, ev.material_b);
         const int32_t amount = std::max(0, ev.amount);
-        if (amount == std::abs(hc)) continue;
+        if (amount == kc::hit_amount(hc)) continue;
         // Every hit of the group gets the decided amount, so whichever one the conclusion keeps applies it.
         const bool is_hurt = hc < 0 || (hc == 0 && g.was_hurt);
         for (size_t m : g.members) at<int32_t>(held[m].rec.b, H.health_change) = is_hurt ? -amount : amount;
