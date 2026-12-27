@@ -103,7 +103,7 @@ public sealed unsafe class TerrainRegion : IDisposable
         var table = RenderNative.Terrain;
         RenderNative.TerrainResult result = new() { Size = (uint)sizeof(RenderNative.TerrainResult) };
         if (table == null || table->TerrainRead(_owner, _handle, &result, null, 0) != 0) return new("The terrain watch has ended.");
-        if (result.Bytes == 0) return new(result, []);
+        if (result.Bytes == 0) return Decode(result, []);
         if (result.Bytes > (ulong)_capacity) return new("The terrain snapshot exceeds its buffer.");
         // Size and copy can race another publication. The second buffer fits every revision of this handle.
         var data = GC.AllocateUninitializedArray<byte>((int)result.Bytes);

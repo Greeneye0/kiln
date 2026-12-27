@@ -446,6 +446,9 @@ public sealed unsafe class RenderTextureTests : IDisposable
         Assert.Contains("incomplete", TerrainRegion.Decode(state, data).Detail);
         state.Chunks = ulong.MaxValue;
         Assert.Contains("incomplete", TerrainRegion.Decode(state, data).Detail);
+        state.Chunks = 1;
+        state.Bytes = 0;
+        Assert.Contains("incomplete", TerrainRegion.Decode(state, []).Detail);
     }
 
     [Fact]

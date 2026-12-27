@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Real service and named wrappers over a synthetic mesher. No game or graphics device.
+#include <algorithm>
 #include <cassert>
 #include <atomic>
 #include <cstdlib>
@@ -9,12 +10,12 @@
 #include <barrier>
 #include <array>
 static std::atomic<unsigned> allocations{};
-void* operator new(std::size_t n) {
+[[gnu::noinline]] void* operator new(std::size_t n) {
     if (void* p = std::malloc(n ? n : 1)) { ++allocations; return p; }
     throw std::bad_alloc{};
 }
-void operator delete(void* p) noexcept { std::free(p); }
-void operator delete(void* p, std::size_t) noexcept { std::free(p); }
+[[gnu::noinline]] void operator delete(void* p) noexcept { std::free(p); }
+[[gnu::noinline]] void operator delete(void* p, std::size_t) noexcept { std::free(p); }
 #include "../terrain_region.cpp"
 
 namespace {

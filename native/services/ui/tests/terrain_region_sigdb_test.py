@@ -3,6 +3,7 @@
 """The two root loops and the recursive step must name the same function and node size."""
 import copy
 import json
+import os
 from pathlib import Path
 import struct
 import sys
@@ -19,10 +20,15 @@ for name, minimum in [('source', 2), ('other', 2), ('nodes', 2), ('count', 2), (
     assert sum(('{region/' + name + ':') in entry['find'][0]['pattern'] for entry in region['symbols'].values()) == minimum
 assert set(region['constants']) == set().union(*(v['constants'] for v in region['features'].values()))
 print('terrain region: independent source and node witnesses')
-for path in map(Path, sys.argv[1:]):
+def copies(side):
+    single = os.getenv(f'KILN_{side}_EXE', '')
+    return [p for p in os.getenv(f'KILN_{side}_EXES', single).split(os.pathsep) if p]
+
+servers = copies('SERVER')
+for path in map(Path, sys.argv[1:] or copies('CLIENT') + servers):
     image = Image(path)
     symbols, values, features = Resolver(image, copy.deepcopy(region)).run()
-    if 'server' in path.name.lower():
+    if 'server' in path.name.lower() or str(path) in servers or str(path) == os.getenv('KILN_SERVER_EXE'):
         assert not any(features.values())
         print(path.parent.name, 'no terrain observer or refresh')
         continue
