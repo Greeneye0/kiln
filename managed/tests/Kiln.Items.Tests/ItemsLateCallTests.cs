@@ -273,6 +273,16 @@ public sealed unsafe class ItemsLateCallTests : IDisposable
 
     private const string Thrown = "throws tick thread";
 
+    [Fact]
+    public void Late_contents_subscriptions_stop_before_validation_on_any_thread()
+    {
+        Late(Mod("late-contents", 811), () =>
+        {
+            using var sub = Items.OnContentsChanged(Guid.Empty, static _ => { });
+            return Assert.IsType<EventSubscription>(sub).Active ? "active" : "inert";
+        }, "inert", "inert", tickOnly: false);
+    }
+
     private static string Try(Func<string> call)
     {
         try { return call(); }

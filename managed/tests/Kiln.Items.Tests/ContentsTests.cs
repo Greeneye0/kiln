@@ -116,6 +116,25 @@ public sealed class ContentsTests
     }
 
     [Fact]
+    public void A_failed_listener_stays_unavailable_when_the_build_supports_it()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Step();
+        using var sub = kiln.Run(() => Events.On<ContainerContentsEvent>(static _ => { }));
+        try
+        {
+            kiln.Capabilities.Override("items.contents", false);
+            kiln.Step();
+            kiln.Capabilities.Override("items.contents", true);
+            Assert.False(kiln.Run(() => Items.ContentsEventsAvailable));
+        }
+        finally
+        {
+            ContainerContents.ResetForTests();
+        }
+    }
+
+    [Fact]
     public void One_kind_or_one_container_only()
     {
         using var kiln = new KilnHarness();

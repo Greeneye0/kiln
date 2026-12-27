@@ -159,6 +159,29 @@ public sealed class PropModelChoicesTests : IDisposable
     }
 
     [Fact]
+    public void A_mod_gone_between_lookup_and_publish_cannot_leave_a_choice_for_its_next_load()
+    {
+        var a = Mod("a");
+        var piece = Place(3100);
+        Unload("a");
+        PropModelLayers.Set(a, piece, Full);
+        Assert.Equal(0, PropModelLayers.Counts.Pieces);
+        Assert.Null(ServiceEntityData.Store!.Get(piece, PropModelLayers.Scope, PropModelLayers.Key));
+    }
+
+    [Fact]
+    public void Reload_does_not_wake_a_choice_on_an_id_reused_while_asleep()
+    {
+        var piece = Place(3100);
+        PropModelLayers.Set(Mod("a"), piece, Full);
+        Unload("a");
+        Place(3100, template: Box);
+        Mod("a");
+        for (int i = 0; i < 25; i++) PropModelLayers.Tick();
+        Assert.Equal(GameModelRef.None, Shown(piece));
+    }
+
+    [Fact]
     public void A_choice_comes_back_after_a_restart_and_only_with_its_mod()
     {
         var piece = Place(3100);
