@@ -1,43 +1,99 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "emf",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/emf.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/emf.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "managed/services/Kiln.Ui/EmfSettingsService.cs:60": "try { _found = Of(Services",
-    "native/core/src/api.cpp:194-197": "return reg::post(owner",
-    "native/core/src/boot.cpp:1160-1164": "if (!tick::install())",
-    "native/core/src/log.cpp:220-225": "bool install_game_listener",
-    "native/core/src/tick.cpp:839-856": {"text": "// A window service begun", "offset": 1},
-    "native/core/src/tick.cpp:856-858": "if (need_post) {",
-    "native/core/src/tick.cpp:1079-1094": "// The engine's own wait",
-    "native/core/src/tick.cpp:1085-1091": "if (waits_before_stop(kind) &&",
-    "native/core/src/tick.cpp:1137-1141": "if (!sigdb::constant",
-    "native/plugins/emf/src/api_game.cpp:1581": "const KilnEmfHudApi g_hud_service",
-    "native/plugins/emf/src/api_net_client.cpp:175-208": "// A matching short signature",
-    "native/plugins/emf/src/api_net_client.cpp:182-203": "g_api->constant(kstr(\"emf/chat_add",
-    "native/plugins/emf/src/api_net_client.cpp:209": "auto flush_sub = gf::",
-    "native/plugins/emf/src/api_windows.cpp:852": "const KilnEmfWindowApi*",
-    "native/plugins/emf/src/canvas_host.cpp:381": "const KilnEmfCanvasApi g_service",
-    "native/plugins/emf/src/plugin.cpp:451": "api->register_service(owner, kstr(KILN_EMF_SETTINGS_SERVICE",
-    "native/plugins/emf/src/plugin.cpp:454": "api->register_service(owner, kstr(KILN_EMF_HUD_SERVICE",
-    "native/plugins/emf/src/plugin.cpp:463": "api->register_service(owner, kstr(KILN_EMF_CANVAS_SERVICE",
-    "native/plugins/emf/src/plugin.cpp:465": "api->register_service(owner, kstr(KILN_EMF_WINDOW_SERVICE",
-    "native/plugins/emf/src/settings.cpp:843": "return g_api->session",
-    "native/services/abilities/abilities.cpp:4312-4316": {"text": "if (feat(\"abilities.attributes", "offset": 1},
-    "native/services/creatures/creatures.cpp:137-143": "if (feat(\"creatures.commands",
-    "native/services/decisions/component_changes.cpp:170": "lower(\"events.component_net\", KILN_CAP_REASON_FAULTED",
-    "native/services/decisions/component_changes.cpp:391-424": "lower(\"events.component_net\", reason",
-    "native/services/decisions/decisions.cpp:614": "if (!g_api->feature(",
-    "native/services/gameplay/gameplay.cpp:569-575": "cst(\"gameplay/events.map.count",
-    "native/services/gameplay/gameplay.cpp:572": "if (feat(\"gameplay.emit",
-    "native/services/queries/queries.cpp:337": "if (!g_world || !g_transform_hash ||",
-    "native/services/saves/saves.cpp:1370": "g_can_wait_jobs = feat",
-    "native/services/spawn/spawn.cpp:1959": "if (!api->feature(KilnStr",
-    "native/services/tools/hooks/presentation.cpp:444-453": "if(!brush_frames.empty",
-    "native/services/world/world.cpp:83": "F.entities = feature",
-    "sigdb/symbols/client.d/emf-net.json:56": "\"emf.net_client\": {",
-    "sigdb/symbols/client.json:243": "\"log.write\": {",
-    "sigdb/symbols/server.json:38-47": "\"WaitWorldJobs\": {",
-    "sigdb/symbols/server.json:231": "\"log.write\": {"
+    "managed/services/Kiln.Ui/EmfSettingsService.cs#EmfSettingsNative.Find": [
+      "try { _found = Of(Services"
+    ],
+    "native/core/src/api.cpp#api_post": [
+      "return reg::post(owner"
+    ],
+    "native/core/src/boot.cpp#boot": [
+      "if (!tick::install())"
+    ],
+    "native/core/src/log.cpp#install_game_listener": [
+      "bool install_game_listener"
+    ],
+    "native/core/src/tick.cpp#hk_world_destroy": [
+      "// The engine's own wait",
+      "if (waits_before_stop(kind) &&"
+    ],
+    "native/core/src/tick.cpp#install": [
+      "if (!sigdb::constant"
+    ],
+    "native/core/src/tick.cpp#server_step": [
+      "// A window service begun",
+      "if (need_post) {"
+    ],
+    "native/plugins/emf/src/api_game.cpp#g_hud_service": [
+      "const KilnEmfHudApi g_hud_service"
+    ],
+    "native/plugins/emf/src/api_net_client.cpp#net_client_install": [
+      "// A matching short signature",
+      "g_api->constant(kstr(\"emf/chat_add",
+      "auto flush_sub = gf::"
+    ],
+    "native/plugins/emf/src/api_windows.cpp#window_service": [
+      "const KilnEmfWindowApi*"
+    ],
+    "native/plugins/emf/src/canvas_host.cpp#g_service": [
+      "const KilnEmfCanvasApi g_service"
+    ],
+    "native/plugins/emf/src/plugin.cpp#kiln_plugin_main": [
+      "api->register_service(owner, kstr(KILN_EMF_SETTINGS_SERVICE",
+      "api->register_service(owner, kstr(KILN_EMF_HUD_SERVICE",
+      "api->register_service(owner, kstr(KILN_EMF_CANVAS_SERVICE",
+      "api->register_service(owner, kstr(KILN_EMF_WINDOW_SERVICE"
+    ],
+    "native/plugins/emf/src/settings.cpp#hosting_here": [
+      "return g_api->session"
+    ],
+    "native/services/abilities/abilities.cpp#kiln_plugin_main": [
+      "if (feat(\"abilities.attributes"
+    ],
+    "native/services/creatures/creatures.cpp#resolve": [
+      "if (feat(\"creatures.commands"
+    ],
+    "native/services/decisions/component_changes.cpp#ready": [
+      "// kiln.decisions' on_ready"
+    ],
+    "native/services/decisions/component_changes.cpp#stop": [
+      "lower(\"events.component_net\", KILN_CAP_REASON_FAULTED"
+    ],
+    "native/services/decisions/decisions.cpp#on_ready": [
+      "if (!g_api->feature("
+    ],
+    "native/services/gameplay/gameplay.cpp#resolve": [
+      "cst(\"gameplay/events.map.count",
+      "if (feat(\"gameplay.emit"
+    ],
+    "native/services/queries/queries.cpp#entities_listed": [
+      "if (!g_world || !g_transform_hash ||"
+    ],
+    "native/services/saves/saves.cpp#kiln_plugin_main": [
+      "g_can_wait_jobs = feat"
+    ],
+    "native/services/spawn/spawn.cpp#kiln_plugin_main": [
+      "if (!api->feature(KilnStr"
+    ],
+    "native/services/tools/hooks/presentation.cpp#report_caps": [
+      "if(!brush_frames.empty"
+    ],
+    "native/services/world/world.cpp#resolve": [
+      "F.entities = feature"
+    ],
+    "sigdb/symbols/client.d/emf-net.json#emf.net_client": [
+      "\"emf.net_client\": {"
+    ],
+    "sigdb/symbols/client.json#log.write": [
+      "\"log.write\": {"
+    ],
+    "sigdb/symbols/server.json#WaitWorldJobs": [
+      "\"WaitWorldJobs\": {"
+    ],
+    "sigdb/symbols/server.json#log.write": [
+      "\"log.write\": {"
+    ]
   }
 }

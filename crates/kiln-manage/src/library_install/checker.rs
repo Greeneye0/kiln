@@ -47,7 +47,7 @@ struct Expected<'a> {
 impl Expected<'static> {
     pub fn current() -> Self {
         Self {
-            kiln: crate::VERSION,
+            kiln: crate::version(),
             api: KILN_API,
             binding_pin: LOCAL_PIN,
             platform: current_platform(),

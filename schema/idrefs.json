@@ -3561,6 +3561,17 @@
         "**/skills/*.json"
       ],
       "forms": [
+        "guid"
+      ],
+      "pointer": "/gameTree/*/iconInactive",
+      "schema": "skills.schema.json",
+      "section": "resources"
+    },
+    {
+      "files": [
+        "**/skills/*.json"
+      ],
+      "forms": [
         "name"
       ],
       "pointer": "/gameTree/*/like",
@@ -3795,6 +3806,17 @@
         "guid"
       ],
       "pointer": "/gameTree/edits/*/icon",
+      "schema": "skills.schema.json",
+      "section": "resources"
+    },
+    {
+      "files": [
+        "**/skills/*.json"
+      ],
+      "forms": [
+        "guid"
+      ],
+      "pointer": "/gameTree/edits/*/iconInactive",
       "schema": "skills.schema.json",
       "section": "resources"
     },
@@ -4059,6 +4081,17 @@
         "guid"
       ],
       "pointer": "/gameTree/nodes/*/icon",
+      "schema": "skills.schema.json",
+      "section": "resources"
+    },
+    {
+      "files": [
+        "**/skills/*.json"
+      ],
+      "forms": [
+        "guid"
+      ],
+      "pointer": "/gameTree/nodes/*/iconInactive",
       "schema": "skills.schema.json",
       "section": "resources"
     },

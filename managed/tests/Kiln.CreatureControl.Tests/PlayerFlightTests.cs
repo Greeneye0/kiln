@@ -52,6 +52,14 @@ public sealed unsafe class PlayerFlightTests
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Inspect(ulong owner, CreatureControlNative.FlightAuthority* a, CreatureControlNative.FlightState* state)
+    {
+        _stub.LastAuthority = *a;
+        *state = _stub.NextState;
+        return CreatureControlNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int DriveVelocity(ulong owner, CreatureControlNative.FlightVelocityCommand* v, uint* result)
     {
         _stub.DriveCalls++;
@@ -128,6 +136,7 @@ public sealed unsafe class PlayerFlightTests
         t.Landing.Flight.Mover.Ground.Base.ReleaseControl = &Release;
         t.Landing.Flight.Mover.Ground.Base.ReleaseBody = &ReleaseBody;
         t.Landing.Flight.Mover.Ground.Base.QueryControl = &Query;
+        t.Landing.Flight.Inspect = &Inspect;
         t.TakeOff = &TakeOff;
         t.DriveVelocity = &DriveVelocity;
         t.ReadFlight = &ReadFlight;
@@ -687,6 +696,30 @@ public sealed unsafe class PlayerFlightTests
         Assert.Equal(Vector3.Zero, read.Velocity);
         Assert.Equal(Vector3.Zero, read.CommandedVelocity);
         Assert.True(CreatureControl.InFlight(read));
+    });
+
+    // A mod made before there was FlightPhase.Suspended would take it for a flight that is lost.
+    [Theory]
+    [InlineData("0.2.79", FlightPhase.Airborne, FlightResult.NotReady, FlightPhase.Airborne)]
+    [InlineData("0.2.79", FlightPhase.Landing, FlightResult.NotReady, FlightPhase.Landing)]
+    [InlineData("0.2.79", FlightPhase.LostAuthority, FlightResult.NotStarted, FlightPhase.Airborne)]  // the engine flies it by itself
+    [InlineData("0.2.80", FlightPhase.Airborne, FlightResult.NotReady, FlightPhase.Suspended)]
+    [InlineData("1.0.0", FlightPhase.Landing, FlightResult.NotReady, FlightPhase.Suspended)]
+    [InlineData(null, FlightPhase.Airborne, FlightResult.NotReady, FlightPhase.Suspended)]  // not known: Kiln's own code
+    public void A_mod_made_before_Suspended_reads_the_phase_under_it(string? madeFor, FlightPhase under, FlightResult result, FlightPhase reads) => OnStub(kiln =>
+    {
+        _stub.NextState = State(under, FlightResult.Accepted);
+        _stub.NextReading = new() { Phase = (uint)FlightPhase.Suspended, Result = (uint)result, Step = 42, Height = -1 };
+        var mod = HostAccess.CreateContext(new ModInfo("flight-made-for", "Flight made for", "1", ""), Backend.Current.OwnerCreate("flight-made-for"), "");
+        mod.BuiltForApi = madeFor is null ? null : Version.Parse(madeFor);
+        var read = kiln.Run(() =>
+        {
+            var before = HostAccess.Current;
+            HostAccess.Current = mod;
+            try { return CreatureControl.ReadFlight(Authority); }
+            finally { HostAccess.Current = before; }
+        });
+        Assert.Equal((reads, (FlightResult?)result, 42ul), (read.Phase, read.Result, read.Step));
     });
 
     [Fact]

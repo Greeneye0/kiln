@@ -61,7 +61,7 @@ A ray result (`VoxelRayResult`) is one of:
 
 | `Ok` | `Hit` | Meaning |
 |---|---|---|
-| `true` | a `VoxelRayHit` | the first voxel surface: position, distance from the start, material id, raw voxel |
+| `true` | a `VoxelRayHit` | the first voxel surface: position, distance from the start, the kind of surface (`Material`, a hash) and the raw voxel (its low byte is the cell's material id) |
 | `true` | `null` | the whole segment was read and is clear |
 | `false` | `null` | nothing is known; `Reason` says why |
 
@@ -272,14 +272,14 @@ query budget. Requests without exclusions continue to check origins normally.
 
 | Status | Meaning |
 |---|---|
-| `Blocked` | A ray found a voxel obstruction or lacked support (`NoVoxelSupport`), an entity origin was inside the box, or the requested volume check found a solid voxel or intersecting collider. Entity checks skip valid exclusions. |
+| `Blocked` | A ray found a voxel obstruction or lacked support (`NoVoxelSupport`), an entity origin was inside the box, or the requested volume check found a solid voxel or intersecting collider. Entity checks skip valid exclusions. Since 0.2.0-dev.33.37 the collider check skips their parts too: the hit shapes of a creature and what a body holds are entities of their own under it. One with a `MovementCollider` moves by itself and counts. |
 | `Unresolved` | The query could not establish the requested coverage. `Reason` distinguishes unloaded cells, an unavailable probe, an unsupported realm, a scan limit and other refusals. |
 | `PendingBudget` | A shared budget or the caller's strict frame-read budget was spent. Retry the complete check on a later tick. |
 | `Candidate` | All requested checks passed at the sampled step. Read the candidate's `Coverage` to see what passed. |
 
 The default `RequiredCoverage` is `FullClearance`. `BodyPlacementCoverage.Sampled` checks entity origins as well as five support rays and five headroom rays. The centre and four corners each need a voxel floor within 0.5 m. A prop alone cannot supply voxel support. The full voxel check reads every loaded half-metre cell touched by the body. A saturated read, unloaded page or world change can leave this coverage incomplete. The native shape query can detect an intersecting prop even when its origin lies outside the body.
 
-An empty physics query requires independent evidence about the streamed terrain, scene cells and shape registration. `ColliderResidencyUnverified` means the required region could not be shown resident. `ColliderRegistrationUnverified` means the game has loaded the region but the build lacks qualification for the source of every intersecting shape. Either result withholds `EntityColliders` and the full candidate. A successful whole-voxel check still appears in `Coverage`. Set `RequiredCoverage = BodyPlacementCoverage.Sampled` for advisory checks that can act on point and ray samples.
+An empty physics query still requires the touched terrain tiles and scene chunks to stay resident before and after the check: `ColliderResidencyUnverified` withholds `EntityColliders` and the full candidate (while a successful whole-voxel check still appears in `Coverage`). Once residency holds and the engine's physics overlap finds no contact, `EntityColliders` and the full candidate now succeed with `Reason` set to `RegisteredCollidersOnly` (not yet seen in a real game for public mod callers). That note reminds callers what registered-only physics can miss: a shape whose entity originates in an unloaded neighbouring scene part, or an entity born on the same step whose collider registers on the next step (`docs/re/collider-registration.md`). Ask again a step later (`RevalidateBodyPlacement`) if a just-spawned or newly streamed body matters. Set `RequiredCoverage = BodyPlacementCoverage.Sampled` for advisory checks that can act on point and ray samples.
 
 Call from a server tick handler between world steps. The check requires the native world-program guard. It uses at most
 ten rays from the shared ray budget. All callers share one origin scan and, independently, one volume check per step. Since 0.2.0-dev.33.28 Kiln's own rider recovery has a volume check of its own beside it, so a rescue and a landing don't wait for each other.

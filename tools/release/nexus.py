@@ -40,6 +40,9 @@ file's INSTALL-RUNTIME.txt.
 The first release creates the files (POST /mod-files); later ones add versions to them (POST /mod-files/{id}/versions).
 Their ids are kept in the state file (default ~/.config/kiln-release/nexus-state.json); a missing id is looked up on
 the page by the file's name before a new file is created.
+A version on the page cannot be taken back, so what a run has put up is written there too, and before each POST the file's
+number of versions: after a run that broke off, the same command goes on where it stopped. When the answer to a POST was
+lost, the page's number of versions says whether it landed.
 
 Credentials: NEXUS_API_KEY in ~/.config/kiln-release/nexus.env (--env). The key goes only to the API host, never to
 the storage URLs uploads go to, and is never printed or written anywhere.
@@ -70,6 +73,7 @@ MOD_ID = "24958054957357"  # Enshrouded (game 5811), game-scoped id 301
 PAGE = "https://www.nexusmods.com/enshrouded/mods/301"
 SINGLE_PART_MAX = 100 * 1024 * 1024
 CONFIG = os.path.expanduser("~/.config/kiln-release")
+SETTLE_S = 600  # after a POST without an answer: the page may show it late, so nothing is sent again before that
 
 KINDS = {
     "launcher-windows": ("main", "Kiln Launcher (Windows)", "The Kiln Launcher for Windows: run the setup (per-user install). New versions come from the Files tab."),
@@ -84,6 +88,10 @@ KINDS = {
 
 class Fail(Exception):
     pass
+
+
+class Refused(Fail):
+    """The API said no (HTTP 4xx): what was asked did not happen."""
 
 
 def log(msg):
@@ -121,36 +129,44 @@ class Api:
                     raise Fail(f"{method} {path}: HTTP {r.status}")
                 return json.loads(raw) if raw else None
         except urllib.error.HTTPError as e:
-            detail = e.read()[:600].decode("utf-8", "replace")
-            raise Fail(f"{method} {path}: HTTP {e.code}: {detail}") from None
+            try:
+                detail = e.read()[:600].decode("utf-8", "replace")
+            except (OSError, http.client.HTTPException):
+                detail = "(no whole answer)"
+            raise (Refused if 400 <= e.code < 500 and e.code != 408 else Fail)(f"{method} {path}: HTTP {e.code}: {detail}") from None
         except urllib.error.URLError as e:
             raise Fail(f"{method} {path}: {e.reason}") from None
+        except (OSError, http.client.HTTPException) as e:  # the connection broke while the answer came
+            raise Fail(f"{method} {path}: no whole answer: {e or type(e).__name__}") from None
+        except ValueError:
+            raise Fail(f"{method} {path}: the answer is not JSON") from None
+
+
+def presigned(method, url, data, headers, what):
+    """(status, headers, body) of a storage URL. No API key: these hosts are not Nexus's API."""
+    u = urllib.parse.urlsplit(url)
+    conn = (http.client.HTTPSConnection if u.scheme == "https" else http.client.HTTPConnection)(u.netloc, timeout=600)
+    try:
+        conn.request(method, u.path + ("?" + u.query if u.query else ""), body=data, headers={**headers, "Content-Length": str(len(data))})
+        r = conn.getresponse()
+        return r.status, {k.lower(): v for k, v in r.getheaders()}, r.read()
+    except (OSError, http.client.HTTPException) as e:
+        raise Fail(f"{what}: no whole answer: {e or type(e).__name__}") from None
+    finally:
+        conn.close()
 
 
 def put_presigned(url, data, headers):
-    """PUT to a storage URL. No API key: these hosts are not Nexus's API."""
-    u = urllib.parse.urlsplit(url)
-    conn = (http.client.HTTPSConnection if u.scheme == "https" else http.client.HTTPConnection)(u.netloc, timeout=600)
-    path = u.path + ("?" + u.query if u.query else "")
-    conn.request("PUT", path, body=data, headers={**headers, "Content-Length": str(len(data))})
-    r = conn.getresponse()
-    body = r.read()
-    headers = {k.lower(): v for k, v in r.getheaders()}
-    conn.close()
-    if r.status not in (200, 201, 204):
-        raise Fail(f"upload to storage: HTTP {r.status}: {body[:300]!r}")
+    status, headers, body = presigned("PUT", url, data, headers, "upload to storage")
+    if status not in (200, 201, 204):
+        raise Fail(f"upload to storage: HTTP {status}: {body[:300]!r}")
     return headers
 
 
 def post_presigned(url, data, headers):
-    u = urllib.parse.urlsplit(url)
-    conn = (http.client.HTTPSConnection if u.scheme == "https" else http.client.HTTPConnection)(u.netloc, timeout=600)
-    conn.request("POST", u.path + ("?" + u.query if u.query else ""), body=data, headers={**headers, "Content-Length": str(len(data))})
-    r = conn.getresponse()
-    body = r.read()
-    conn.close()
-    if r.status not in (200, 201, 204) or b"<Error>" in body:
-        raise Fail(f"completing the multipart upload: HTTP {r.status}: {body[:300]!r}")
+    status, _, body = presigned("POST", url, data, headers, "completing the multipart upload")
+    if status not in (200, 201, 204) or b"<Error>" in body:
+        raise Fail(f"completing the multipart upload: HTTP {status}: {body[:300]!r}")
 
 
 # ---------------------------------------------------------------- the files
@@ -559,6 +575,39 @@ def save_state(path, state):
     os.replace(tmp, path)
 
 
+def landed(sent, now, what):
+    """Whether what an earlier run sent is on the page. `sent` is its record: None (nothing was sent), "done" (the answer
+    came), or without an answer the page's number of versions before the POST and the time; now() is that number now."""
+    if not sent or sent.get("done"):
+        return bool(sent)
+    have, before = now(), sent["before"]
+    if None not in (have, before) and have == before + 1:
+        return True
+    if None in (have, before) or have != before:
+        raise Fail(f"{what}: an earlier run sent it and got no answer; the page had {before} of it before and has {have} now. "
+                   f"Look at {PAGE}: this script cannot tell whether it is there, and sends nothing")
+    left = SETTLE_S - (time.time() - sent["at"])
+    if left > 0:
+        raise Fail(f"{what}: an earlier run sent it and got no answer; the page does not show it yet. Run this again in "
+                   f"{left / 60:.0f} minutes or more: if it is still not there then, it is sent again")
+    return False
+
+
+def send(api, path, body, sent, key, before, save):
+    """One POST that must not happen twice: sent[key] says so before it, and that it landed after it."""
+    sent[key] = {"before": before, "at": time.time()}
+    save()
+    try:
+        r = api.call("POST", path, body)
+    except Refused:
+        del sent[key]
+        save()
+        raise
+    sent[key]["done"] = True
+    save()
+    return r
+
+
 def read_key(env_path):
     if not os.path.isfile(env_path):
         raise Fail(f"no Nexus API key: {env_path} with NEXUS_API_KEY=... is missing")
@@ -656,11 +705,18 @@ def run(argv=None):
         state = load_state(a.state)
         if state.get("releases", {}).get(version) and a.publish:
             raise Fail(f"{version} was already uploaded ({a.state}); nothing to do")
+        sent = state.setdefault("sent", {}).setdefault(version, {})  # what a run of this version that broke off has sent
         work = a.work or folder.rstrip("/") + ".nexus"
         os.makedirs(work, exist_ok=True)
         plan = []
         for k in kinds:
             category, name, desc = KINDS[k]
+            if landed(sent.get(k), lambda: by_name.get(name, {"versions_count": 0}).get("versions_count"), name):
+                if name not in by_name:
+                    raise Fail(f"{name}: an earlier run uploaded it, but the page does not list it: look at {PAGE}")
+                log(f"{k}: an earlier run uploaded {version} already")
+                state.setdefault("files", {})[k] = by_name[name]["id"]
+                continue
             z = make_zip(folder, k, version, work)
             refuse_nested_archives(z)
             if k in LAUNCHER_KINDS:
@@ -700,32 +756,44 @@ def run(argv=None):
             log("dry run: nothing uploaded or changed. --publish does it.")
             return 0
 
+        def save():
+            save_state(a.state, state)
+
         for k, category, name, desc, z, fid in plan:
             log(f"{k}:")
             uid = upload(api, z, a.single_part_max, poll_s=a.poll)
             body = {"upload_id": uid, "name": name, "version": version, "description": desc, "file_category": category,
                     "allow_mod_manager_download": False, "primary_mod_manager_download": False,
                     "update_mod_version": category == "main"}
+            before = by_name.get(name, {"versions_count": 0}).get("versions_count")
             if fid:
                 # a launcher's new version (no self-update) archives the previous one (which may have had it)
                 vbody = {**body, "archive_existing_file": True} if k in LAUNCHER_KINDS else body
-                r = api.call("POST", f"/mod-files/{fid}/versions", vbody)["data"]
+                r = send(api, f"/mod-files/{fid}/versions", vbody, sent, k, before, save)["data"]
                 log(f"  version {r['version']['id']} added to file {fid}" + (", the previous version archived" if k in LAUNCHER_KINDS else ""))
             else:
-                r = api.call("POST", "/mod-files", {**body, "mod_id": a.mod})["data"]
+                r = send(api, "/mod-files", {**body, "mod_id": a.mod}, sent, k, before, save)["data"]
                 listed = {f["name"]: f for f in api.call("GET", f"/mods/{a.mod}/files")["data"]["mod_files"]}
                 fid = (listed.get(name) or {}).get("id") or r["id"]
                 log(f"  file {fid} created")
             state.setdefault("files", {})[k] = fid
-            save_state(a.state, state)
-        api.call("POST", f"/mods/{a.mod}/changelogs", {"version": version, "changelog": notes})
-        log(f"changelog posted for {version}")
+            save()
+
+        def changelogs():
+            return sum(e.get("version") == version for e in api.call("GET", f"/mods/{a.mod}/changelogs")["data"])
+
+        if landed(sent.get("changelog"), changelogs, f"the changelog of {version}"):
+            log(f"an earlier run posted the changelog of {version} already")
+        else:
+            send(api, f"/mods/{a.mod}/changelogs", {"version": version, "changelog": notes}, sent, "changelog", 0, save)
+            log(f"changelog posted for {version}")
         if a.sync_description:
             api.call("PATCH", f"/mods/{a.mod}", {"description": open(a.description, encoding="utf-8").read().strip()})
             log("description replaced")
-        state.setdefault("releases", {})[version] = {"files": {k: state["files"][k] for k, *_ in plan},
+        state.setdefault("releases", {})[version] = {"files": {k: state["files"][k] for k in kinds},
                                                      "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
-        save_state(a.state, state)
+        del state["sent"][version]
+        save()
         log(f"done: {PAGE} (the page's publishing status is unchanged)")
         return 0
     except Fail as e:

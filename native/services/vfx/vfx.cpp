@@ -13,6 +13,7 @@
 #include <string>
 #include <string_view>
 
+#include "../assets/kiln_assets_internal.h"
 #include "boot.h"
 #include "data_store_hook.h"
 #include "expand_runtime.h"
@@ -167,10 +168,23 @@ bool vfx_held(const KilnApi* api) {
     return kiln_caps_held(caps, KilnStr{"mods.boot.vfx", 13}) != 0;
 }
 
+void KILN_CALL on_copied_vfx_data(KilnStr mod, KilnStr id, uint32_t bytes, void*) {
+    if (!id.ptr || !id.len) return;
+    datastore::add_effect(datastore::Effect{
+        mod.ptr && mod.len ? std::string(mod.ptr, mod.len) : std::string(),
+        std::string(id.ptr, id.len),
+        bytes,
+    });
+}
+
 // Before the game's entry point: ordinary client files are served before resource enumeration,
 // including with a boot profile. Retain failures for the required-participant check in prepare.
 void KILN_CALL on_ready(void*) {
     expansion::register_room_request();  // if kiln.assets was not there at the plugin's main
+    if (const auto* ia = static_cast<const KilnAssetsInternalApi*>(
+            g_api->service(KilnStr{KILN_ASSETS_INTERNAL_SERVICE, sizeof(KILN_ASSETS_INTERNAL_SERVICE) - 1}, KILN_ASSETS_INTERNAL_VERSION));
+        ia && ia->header.size >= offsetof(KilnAssetsInternalApi, vfx_set_data_sink) + sizeof(void*) && ia->vfx_set_data_sink)
+        ia->vfx_set_data_sink(&on_copied_vfx_data, nullptr);
     if (!g_boot_build) {
         g_held_failures.clear();
         build_on_ready(g_api, g_owner, nullptr, g_held_build ? &g_held_failures : nullptr);
@@ -189,7 +203,8 @@ static_assert(offsetof(KilnVfxInfo, play_flags) == KILN_VFX_INFO_V1_SIZE && offs
 static_assert(offsetof(KilnVfxApi, bind_guid) == 104 && offsetof(KilnVfxApi, resource_budget) == 112 &&
                   offsetof(KilnVfxApi, define_vfx_result) == 120 && offsetof(KilnVfxApi, vfx_registration) == 128 &&
                   offsetof(KilnVfxApi, move) == 136 && offsetof(KilnVfxApi, get_param) == 144 &&
-                  offsetof(KilnVfxApi, get_block) == 152 && offsetof(KilnVfxApi, usage) == 160 && sizeof(KilnVfxApi) == 168 &&
+                  offsetof(KilnVfxApi, get_block) == 152 && offsetof(KilnVfxApi, usage) == 160 && offsetof(KilnVfxApi, get_culling) == 168 &&
+                  sizeof(KilnVfxApi) == 192 && sizeof(KilnVfxCullingInfo) == 44 &&
                   sizeof(KilnVfxUsage) == 40,
               "kiln.vfx's table grows at its end only");
 
@@ -215,6 +230,9 @@ const KilnVfxApi kTable = {
     &core_get_param,
     &core_get_block,
     &core_usage,
+    &core_get_culling,
+    &core_set_culling,
+    &core_clear_culling,
 };
 
 }  // namespace

@@ -101,5 +101,7 @@ creatures unchanged. A pack with only creature edits is `clients: none`
   of its mod too.
 - A creature already in the world keeps the values it spawned with (see the field's note).
 - `levelMax` lower than before may load a saved creature at a lower level (a warning in `registry.json`).
-- Not yet seen in a real game: creature, faction and speed edits in play on a joined server, the taming steps a real
+- Seen on a joined client (a mod author's report, 2026-12-26: client 27410447, 0.2.0-dev.33.36): template clones made with
+  kiln.gamedata spawn and behave as edited (stats, health bar, model scale).
+- Not yet seen in a real game: creature, faction and speed edits of this registry in play on a joined server, the taming steps a real
   animal takes after `tamingSteps`, and a real client rendering a creature replicated past 200 m via `visibilityRange`.

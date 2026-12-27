@@ -98,7 +98,11 @@ public sealed class HarnessGrapple
     public void ConnectClient(EntityId player, bool sameMods = true)
     {
         if (!player.IsPlayer) throw new ArgumentException("a client needs a player", nameof(player));
-        lock (State.Lock) State.Clients[player.Value] = sameMods;
+        lock (State.Lock)
+        {
+            State.Clients[player.Value] = sameMods;
+            State.Sessions[player.Value] = ++State.Serial;
+        }
     }
 
     /// <summary>The client of <paramref name="player"/> leaves. False when none was connected.</summary>
@@ -132,6 +136,37 @@ public sealed class HarnessGrapple
             GrappleDecision.Reject => false,
             _ => original,
         };
+
+    /// <summary>Script a body root, or its named joint or slot, with identity rotation. While a point runs, a body that is
+    /// there already goes to <paramref name="at"/> during the next step's movement, as in the game. A different serial
+    /// replaces the body at once. Since 1.0.</summary>
+    /// <param name="body">The body.</param>
+    /// <param name="at">Where the root, joint or slot is.</param>
+    /// <param name="joint">The name for <c>OfferOrigin.Joint</c> or <c>RideSlot</c>, or null for the root.</param>
+    /// <param name="live">False: the body's animation doesn't place that joint now (<c>GrappleAnchor.Live</c>).</param>
+    public void Body(EntityRef body, WorldPosition at, string? joint = null, bool live = true) => _harness.Run(() =>
+    {
+        var goes = GrappleAnchors.Running && State.Bodies.TryGetValue(body.Id, out var old) && old.Body == body && old.Joint == joint;
+        State.Bodies[body.Id] = new(body, joint, goes ? State.Bodies[body.Id].At : at, at, live);
+    });
+
+    /// <summary>Take hold if this player can reach and use the point. The next step delivers Held. Since 1.0.</summary>
+    public bool Hold(GrappleAnchor anchor, EntityId player, WorldPosition feet) => _harness.Run(() =>
+    {
+        var session = GrappleAnchors.World.Session(player);
+        if (!anchor.Allows(player, session, feet) || State.Pulls.ContainsKey(player)) return false;
+        State.Pulls[player] = (anchor.Id, new(player, session, feet, null));
+        return true;
+    });
+
+    /// <summary>Script the game's next feet or interruption. The real service decides arrival on the next step. Since 1.0.</summary>
+    public void Pull(EntityId player, WorldPosition feet, GrappleChangeKind? end = null) => _harness.Run(() =>
+    {
+        if (end is GrappleChangeKind.Held or GrappleChangeKind.Arrived)
+            throw new ArgumentException("Use Hold or move the player to the point.", nameof(end));
+        var (id, shot) = State.Pulls[player];
+        State.Pulls[player] = (id, shot with { Feet = feet, End = end });
+    });
 
     /// <summary>How many candidates <see cref="Offer"/> and <see cref="Eligible"/> asked about in this harness.</summary>
     public int Offers

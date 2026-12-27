@@ -21,6 +21,83 @@ struct Extra {
     cwd: Option<PathBuf>,
 }
 
+/// A failed scan is different from a successful scan with no matches. Only this
+/// particular refusal may be resolved by the player. Windows errors (including
+/// a matching process with a hidden image path) keep their original meaning.
+#[cfg(any(not(windows), test))]
+fn unavailable() -> crate::Error {
+    crate::Error::new(crate::ErrorCode::ConsentRequired,
+        "Kiln can't check which programs are running. Close Enshrouded and any local server first.")
+        .with_detail(serde_json::json!({ "kind": "processTableUnavailable" }))
+}
+
+pub fn table_unavailable(e: &crate::Error) -> bool {
+    e.code == crate::ErrorCode::ConsentRequired
+        && e.detail.as_ref().is_some_and(|d| d["kind"] == "processTableUnavailable")
+}
+
+#[derive(Clone, Copy)]
+enum Answer {
+    Unasked,
+    Ask(fn() -> Result<()>),
+    Closed,
+    Declined,
+}
+
+thread_local! {
+    static ANSWER: std::cell::Cell<Answer> = const { std::cell::Cell::new(Answer::Unasked) };
+}
+
+/// One synchronous command or task. Ask at its first inconclusive write guard,
+/// before any retry could replay a partial change. A worker thread may be reused,
+/// so restore its old state even on unwind. Other threads never inherit consent.
+pub fn with_closed_check<T>(ask: fn() -> Result<()>, work: impl FnOnce() -> T) -> T {
+    struct Restore(Answer);
+    impl Drop for Restore {
+        fn drop(&mut self) { ANSWER.set(self.0); }
+    }
+    let _restore = Restore(ANSWER.replace(Answer::Ask(ask)));
+    work()
+}
+
+/// Only for a guard that needs the game closed. Status, watchers and process
+/// identity checks continue to see the real scan result, even after consent.
+pub fn for_change<T: Default>(scan: Result<T>) -> Result<T> {
+    let Err(e) = &scan else { return scan };
+    if !table_unavailable(e) { return scan; }
+    match ANSWER.get() {
+        Answer::Unasked => return scan,
+        Answer::Declined => return Err(crate::Error::new(crate::ErrorCode::Canceled, "Canceled.")),
+        Answer::Closed => {}
+        Answer::Ask(ask) => {
+            ANSWER.set(Answer::Declined);
+            ask()?;
+            ANSWER.set(Answer::Closed);
+        }
+    }
+    Ok(T::default())
+}
+
+pub fn check_game(install: &crate::game::GameInstall) -> Result<Option<ProcessInfo>> {
+    for_change(find_game(install))
+}
+
+pub fn check_exe(dir: &Path, exe: &str) -> Result<Option<ProcessInfo>> {
+    for_change(find_exe(dir, exe))
+}
+
+/// For local server guards that also consult Wine's prefix and working directory.
+/// Windows uses its own process and run-record checks.
+pub fn local_programs() -> Result<()> {
+    #[cfg(not(windows))]
+    imp::pids()?;
+    Ok(())
+}
+
+pub fn check_local_programs() -> Result<()> {
+    for_change(local_programs())
+}
+
 pub fn list() -> Result<Vec<ProcessInfo>> {
     Ok(list_with_extra()?.into_iter().map(|(p, _)| p).collect())
 }
@@ -103,6 +180,10 @@ pub struct Finder {
 }
 
 impl Finder {
+    pub fn check(&mut self, dir: &Path, exe: &str) -> Result<Option<ProcessInfo>> {
+        for_change(self.find(dir, exe))
+    }
+
     pub fn find(&mut self, dir: &Path, exe: &str) -> Result<Option<ProcessInfo>> {
         Ok(self.find_all(dir, exe)?.into_iter().min_by_key(|p| p.pid))
     }
@@ -123,7 +204,7 @@ impl Finder {
     fn find_light_all(&mut self, dir: &Path, exe: &str) -> Result<Vec<ProcessInfo>> {
         let light = match &mut self.light {
             Some(l) => l,
-            None => self.light.insert(imp::list_light()),
+            None => self.light.insert(imp::list_light()?),
         };
         let want_dir = canon(dir);
         let want_exe = want_dir.join(exe);
@@ -209,7 +290,7 @@ struct Row {
 trait Source {
     /// Every pid, with what tells its process from a later one of the same pid (the inode of its /proc folder: part of
     /// the listing, no read of its own).
-    fn pids(&mut self) -> Vec<(u32, u64)>;
+    fn pids(&mut self) -> Result<Vec<(u32, u64)>>;
     fn name(&mut self, pid: u32) -> Option<String>;
     fn argv0(&mut self, pid: u32) -> Option<String>;
 }
@@ -224,16 +305,17 @@ impl Table {
     /// Looks at the process table: once a round, before the round's [`Table::find`]s. `whole`: every process is read, as
     /// [`find_exe`] does (while a start waits for its game: a Wine that updated its prefix first becomes the game after
     /// more than its [`YOUNG_LOOKS`]).
-    pub fn look(&mut self, whole: bool) {
-        self.look_with(&mut imp::Procfs, whole);
+    pub fn look(&mut self, whole: bool) -> Result<()> {
+        self.look_with(&mut imp::Procfs, whole)
     }
 
-    fn look_with(&mut self, source: &mut impl Source, whole: bool) {
+    fn look_with(&mut self, source: &mut impl Source, whole: bool) -> Result<()> {
+        let pids = source.pids()?;
         let first = self.looks == 0;
         self.looks += 1;
         let renames = self.looks % RENAME_LOOKS == 0;
         let mut rows = std::collections::BTreeMap::new();
-        for (pid, life) in source.pids() {
+        for (pid, life) in pids {
             // a pid another process got meanwhile is a new process
             let row = match self.rows.remove(&pid).filter(|row| row.life == life) {
                 Some(row) if whole || row.young > 0 => read(source, pid, life, row.young.saturating_sub(1)),
@@ -251,6 +333,7 @@ impl Table {
             }
         }
         self.rows = rows;
+        Ok(())
     }
 
     /// The processes of the last look that are named after `exe`, by pid.
@@ -266,8 +349,9 @@ impl Table {
 
 #[cfg(windows)]
 impl Table {
-    pub fn look(&mut self, _whole: bool) {
+    pub fn look(&mut self, _whole: bool) -> Result<()> {
         self.finder = Finder::default();
+        Ok(())
     }
 
     pub fn find(&mut self, dir: &Path, exe: &str) -> Option<ProcessInfo> {
@@ -381,6 +465,7 @@ pub fn windows_start_stamp(creation: u64) -> String {
 pub fn runs_exe(pid: u32, dir: &Path, exe: &str) -> Option<bool> {
     #[cfg(not(windows))]
     {
+        if !cfg!(target_os = "linux") || std::fs::read_dir(proc_root()).is_err() { return None; }
         Some(still_running(pid, dir, exe).is_some())
     }
     #[cfg(windows)]
@@ -456,18 +541,55 @@ pub fn parse_stat_state(stat: &str) -> Option<char> {
 }
 
 #[cfg(not(windows))]
+fn proc_root() -> &'static Path {
+    #[cfg(any(test, feature = "test-version"))]
+    if NO_TABLE.get() { return Path::new("/dev/null/no-process-table"); }
+    Path::new("/proc")
+}
+
+#[cfg(all(any(test, feature = "test-version"), not(windows)))]
+thread_local! { static NO_TABLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+
+#[cfg(all(any(test, feature = "test-version"), not(windows)))]
+#[doc(hidden)]
+pub fn without_table(f: impl FnOnce(&crate::game::GameInstall)) {
+    use crate::game::{GameInstall, GameKind, PathMode, Platform};
+    let g = GameInstall {
+        id: "test".into(), kind: GameKind::Client, path: "/dev/null/game".into(),
+        exe: "enshrouded.exe".into(), app_id: 1203620, library: None, platform: Platform::Proton,
+        prefix: None, build_id: None, exe_sha256: None, steam_flavor: None, path_mode: PathMode::Z, source: "manual".into(),
+    };
+    NO_TABLE.set(true);
+    f(&g);
+    NO_TABLE.set(false);
+}
+
+#[cfg(not(windows))]
 mod imp {
     use super::{Extra, ProcessInfo, parse_stat_state};
     use crate::Result;
     use std::fs;
 
-    pub fn pids() -> Vec<u32> {
-        fs::read_dir("/proc")
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter_map(|e| e.file_name().to_str()?.parse().ok())
-            .collect()
+    // A missing mount, an error partway through readdir or an empty stand-in
+    // for procfs cannot establish absence. Individual processes can still exit
+    // between this snapshot and reading their names.
+    fn rows() -> Result<Vec<(u32, u64)>> {
+        use std::os::unix::fs::DirEntryExt;
+        if !cfg!(target_os = "linux") { return Err(super::unavailable()); }
+        let entries = fs::read_dir(super::proc_root()).map_err(|_| super::unavailable())?;
+        let mut rows = Vec::new();
+        for entry in entries {
+            let entry = entry.map_err(|_| super::unavailable())?;
+            if let Some(pid) = entry.file_name().to_str().and_then(|s| s.parse().ok()) {
+                rows.push((pid, entry.ino()));
+            }
+        }
+        if !rows.iter().any(|&(pid, _)| pid == std::process::id()) { return Err(super::unavailable()); }
+        Ok(rows)
+    }
+
+    pub fn pids() -> Result<Vec<u32>> {
+        Ok(rows()?.into_iter().map(|(pid, _)| pid).collect())
     }
 
     pub fn start_time(pid: u32) -> Option<std::time::SystemTime> {
@@ -573,7 +695,7 @@ mod imp {
 
     pub fn list() -> Result<Vec<(ProcessInfo, Extra)>> {
         let mut out = Vec::new();
-        for pid in pids() {
+        for pid in pids()? {
             let Ok(comm) = fs::read_to_string(format!("/proc/{pid}/comm")) else { continue };
             let Some((cmdline, exe, cwd)) = facts(pid, cmdline(pid)) else { continue };
             out.push((ProcessInfo { pid, name: comm.trim_end().to_string(), exe, cmdline }, Extra { cwd }));
@@ -598,10 +720,8 @@ mod imp {
     pub struct Procfs;
 
     impl super::Source for Procfs {
-        fn pids(&mut self) -> Vec<(u32, u64)> {
-            use std::os::unix::fs::DirEntryExt;
-            let entries = fs::read_dir("/proc").into_iter().flatten().flatten();
-            entries.filter_map(|e| Some((e.file_name().to_str()?.parse().ok()?, e.ino()))).collect()
+        fn pids(&mut self) -> Result<Vec<(u32, u64)>> {
+            rows()
         }
         fn name(&mut self, pid: u32) -> Option<String> {
             fs::read_to_string(format!("/proc/{pid}/comm")).ok().map(|c| c.trim_end().to_string())
@@ -612,10 +732,10 @@ mod imp {
     }
 
     /// Every process's pid, comm and argv, by pid (two reads each; `list` does five).
-    pub fn list_light() -> Vec<Light> {
-        let mut out: Vec<Light> = pids().into_iter().filter_map(light).collect();
+    pub fn list_light() -> Result<Vec<Light>> {
+        let mut out: Vec<Light> = pids()?.into_iter().filter_map(light).collect();
         out.sort_by_key(|l| l.pid);
-        out
+        Ok(out)
     }
 
     /// The rest of `list`'s entry for one process (None: it ended, which `list` leaves out). A process whose first
@@ -813,6 +933,70 @@ mod imp {
 mod tests {
     use super::*;
 
+    #[cfg(not(windows))]
+    #[test]
+    fn process_table_unavailable_is_never_an_empty_list() {
+        without_table(|g| {
+            assert!(Table::default().look(false).is_err());
+            assert!(list().is_err());
+            assert!(find_game(g).is_err());
+            assert!(find_game_all(g).is_err());
+            assert!(find_named(&g.exe).is_err());
+            assert!(crate::profile::refuse_running(g).is_err());
+        });
+    }
+
+    #[cfg(not(any(windows, target_os = "linux")))]
+    #[test]
+    fn process_table_has_no_reader_on_this_platform() {
+        assert!(table_unavailable(&list().unwrap_err()));
+        assert!(table_unavailable(&local_programs().unwrap_err()));
+        assert!(table_unavailable(&find_exe(Path::new("/game"), "enshrouded.exe").unwrap_err()));
+        with_closed_check(|| Ok(()), || {
+            assert!(check_exe(Path::new("/game"), "enshrouded.exe").unwrap().is_none());
+            assert!(local_programs().is_err());
+        });
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn process_table_confirmation_allows_guards_but_never_claims_a_read_succeeded() {
+        without_table(|g| {
+            with_closed_check(|| Ok(()), || {
+                assert!(check_game(g).unwrap().is_none());
+                assert!(crate::profile::refuse_running(g).is_ok());
+                assert!(check_local_programs().is_ok());
+                assert!(list().is_err());
+                assert!(find_game(g).is_err());
+            });
+            assert!(check_game(g).is_err());
+        });
+    }
+
+    #[test]
+    fn process_table_confirmation_is_local_and_never_overrides_a_match_or_another_error() {
+        thread_local! { static ASKS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) }; }
+        let unknown = || for_change::<bool>(Err(unavailable()));
+        assert!(unknown().is_err());
+        with_closed_check(|| { ASKS.set(ASKS.get() + 1); Ok(()) }, || {
+            assert!(for_change(Ok(true)).unwrap());
+            assert!(!for_change(Ok(false)).unwrap());
+            assert_eq!(ASKS.get(), 0);
+            assert!(!unknown().unwrap());
+            assert!(!unknown().unwrap());
+            assert_eq!(ASKS.get(), 1);
+            assert!(for_change(Ok(true)).unwrap());
+            let err = crate::Error::new(crate::ErrorCode::Refused, "hidden image");
+            assert_eq!(for_change::<bool>(Err(err.clone())), Err(err));
+            assert!(std::thread::spawn(|| for_change::<bool>(Err(unavailable())).is_err()).join().unwrap());
+            with_closed_check(|| Err(crate::Error::new(crate::ErrorCode::Canceled, "Canceled.")), || {
+                assert_eq!(unknown().unwrap_err().code, crate::ErrorCode::Canceled);
+                assert!(unknown().is_err());
+            });
+        });
+        assert!(unknown().is_err());
+    }
+
     /// The mark of a direct start (the launcher's usage counts) reaches the program a runner starts, and no other has it.
     #[cfg(target_os = "linux")]
     #[test]
@@ -847,9 +1031,9 @@ mod tests {
 
     #[cfg(not(windows))]
     impl Source for Fake {
-        fn pids(&mut self) -> Vec<(u32, u64)> {
+        fn pids(&mut self) -> Result<Vec<(u32, u64)>> {
             self.listings += 1;
-            self.processes.keys().map(|pid| (*pid, self.lives.get(pid).copied().unwrap_or(0))).collect()
+            Ok(self.processes.keys().map(|pid| (*pid, self.lives.get(pid).copied().unwrap_or(0))).collect())
         }
         fn name(&mut self, pid: u32) -> Option<String> {
             self.reads += 1;
@@ -869,18 +1053,18 @@ mod tests {
     fn a_minute_of_the_watchers_looks_reads_every_name_six_times_and_no_more() {
         let mut fake = Fake { processes: (1..=1000).map(|pid| (pid, ("bash", "/bin/bash"))).collect(), ..Default::default() };
         let mut table = Table::default();
-        table.look_with(&mut fake, false);
+        table.look_with(&mut fake, false).unwrap();
         assert_eq!(fake.reads, 2000, "the first look reads every process");
         (fake.listings, fake.reads) = (0, 0);
         for _ in 0..60 {
-            table.look_with(&mut fake, false);
+            table.look_with(&mut fake, false).unwrap();
         }
         assert_eq!((fake.listings, fake.reads), (60, 6000));
         // one new process: its two reads in the look it appears in and in the ten after
         fake.processes.insert(2000, ("sleep", "sleep"));
         fake.reads = 0;
         for _ in 0..20 {
-            table.look_with(&mut fake, false);
+            table.look_with(&mut fake, false).unwrap();
         }
         assert_eq!(fake.reads, 2 * 11 + 2 * 1000 + 1, "22 for the new one, two rename rounds (the new one is in one)");
     }
@@ -893,25 +1077,25 @@ mod tests {
         const EXE: &str = "enshrouded.exe";
         let mut fake = Fake { processes: [(10, ("bash", "/bin/bash"))].into(), ..Default::default() };
         let mut table = Table::default();
-        table.look_with(&mut fake, false);
+        table.look_with(&mut fake, false).unwrap();
         let found = |t: &Table| t.named(EXE).collect::<Vec<_>>();
         assert!(found(&table).is_empty());
         fake.processes.insert(20, ("enshrouded.exe", "Z:\\game\\enshrouded.exe"));
         fake.processes.insert(30, ("wine64", "wine64"));
-        table.look_with(&mut fake, false);
+        table.look_with(&mut fake, false).unwrap();
         assert_eq!(found(&table), [20], "a new process");
         fake.processes.insert(30, ("GameThread", "Z:\\game\\enshrouded.exe"));
-        table.look_with(&mut fake, false);
+        table.look_with(&mut fake, false).unwrap();
         assert_eq!(found(&table), [20, 30], "a young process that exec'd, matched by its first argument");
         fake.processes.remove(&20);
-        table.look_with(&mut fake, false);
+        table.look_with(&mut fake, false).unwrap();
         assert_eq!(found(&table), [30], "it ended");
         for _ in 0..30 {
-            table.look_with(&mut fake, false);
+            table.look_with(&mut fake, false).unwrap();
         }
         fake.processes.insert(10, ("enshrouded.exe", "enshrouded.exe"));
         let looks = (1..=20).find(|_| {
-            table.look_with(&mut fake, false);
+            table.look_with(&mut fake, false).unwrap();
             found(&table).contains(&10)
         });
         assert!(looks.is_some_and(|n| n <= 10), "an old process that became the game: {looks:?}");
@@ -924,11 +1108,11 @@ mod tests {
         let mut fake = Fake { processes: [(10, ("bash", "/bin/bash"))].into(), ..Default::default() };
         let mut table = Table::default();
         for _ in 0..12 {
-            table.look_with(&mut fake, false);
+            table.look_with(&mut fake, false).unwrap();
         }
         fake.processes.insert(10, ("enshrouded.exe", "Z:\\game\\enshrouded.exe"));
         fake.lives.insert(10, 1);
-        table.look_with(&mut fake, false);
+        table.look_with(&mut fake, false).unwrap();
         assert_eq!(table.named("enshrouded.exe").collect::<Vec<_>>(), [10]);
     }
 
@@ -940,10 +1124,10 @@ mod tests {
         let mut fake = Fake { processes: [(10, ("wine64", "wine64"))].into(), ..Default::default() };
         let mut table = Table::default();
         for _ in 0..12 {
-            table.look_with(&mut fake, true);
+            table.look_with(&mut fake, true).unwrap();
         }
         fake.processes.insert(10, ("enshrouded.exe", "Z:\\game\\enshrouded.exe"));
-        table.look_with(&mut fake, true);
+        table.look_with(&mut fake, true).unwrap();
         assert_eq!(table.named("enshrouded.exe").collect::<Vec<_>>(), [10]);
     }
 
@@ -952,7 +1136,7 @@ mod tests {
     #[test]
     fn a_process_keeps_its_life_from_look_to_look() {
         let me = std::process::id();
-        let life = |pid: u32| imp::Procfs.pids().into_iter().find(|(p, _)| *p == pid).map(|(_, life)| life);
+        let life = |pid: u32| imp::Procfs.pids().unwrap().into_iter().find(|(p, _)| *p == pid).map(|(_, life)| life);
         let first = life(me).unwrap();
         assert_ne!(first, 0);
         assert_eq!(life(me), Some(first));
@@ -966,7 +1150,7 @@ mod tests {
         let name = me.file_name().unwrap().to_str().unwrap();
         let dir = std::env::current_dir().unwrap();
         let mut table = Table::default();
-        table.look(false);
+        table.look(false).unwrap();
         let found = table.find(&dir, name).map(|p| p.pid);
         assert_eq!(found, find_exe(&dir, name).unwrap().map(|p| p.pid));
         assert!(found.is_some(), "this test's own process");

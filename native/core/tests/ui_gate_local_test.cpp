@@ -3,8 +3,7 @@
 // real actions store (src/services/gate_actions_store.cpp), with the handlers the services register
 // (src/services/ui_gate_actions.h for kiln.ui.values in kiln-core, services/ui/gate_game_ui.h for kiln.ui) over fakes of
 // kiln.ui.values' functions (sockets and the removal, whose own checks ui_values_test's gate_remove_tests run):
-//  - the catalog lists provider's handle and gemForge's categories with their receipts; production keeps both unproven
-//    (gate:unproven with the reason, the service never called), and gameUi refuses with its plain reason;
+//  - provider and gemForge dispatch with the shipping mappings. gameUi remains a record only;
 //  - provider: the handle as decimal text, its full 64 bits to the service (a JSON number would round it), every outcome
 //    of the removal to its own answer, each refusal before anything changed;
 //  - gemForge: the calling mod's mask to kiln.ui.values' sockets, the effective mask in the receipt, its refusals;
@@ -24,6 +23,7 @@
 #include "../src/services/gate_actions_store.h"
 #include "../src/services/ui_gate_actions.h"
 #include "../../services/ui/gate_game_ui.h"
+#include "../../services/ui/gate_light_reach.h"
 
 namespace {
 using namespace gt;
@@ -136,6 +136,24 @@ ga::Service g_service{&fake_sockets_set, &fake_sockets_effective, &fake_remove};
 
 KilnResult KILN_CALL no_read(void*, uint32_t, const KilnGateKey&, KilnContentValue* out) { return *out = cg::vint(0), KILN_OK; }
 
+KilnVfxApi g_vfx{};
+KilnOwner g_last_light = 0;
+KilnResult KILN_CALL set_light(KilnOwner owner, const uint8_t* id, float lo, float hi) {
+    const uint8_t light[] = {0xd6,0xa0,0x6e,0x82,0x81,0x21,0xea,0x4f,0x8a,0xba,0x34,0x91,0xcd,0x40,0xc3,0x9d};
+    g_last_light = owner;
+    return !std::memcmp(id, light, 16) && lo == 42 && hi == 64 ? KILN_OK : KILN_ERR_INVALID_ARGUMENT;
+}
+KilnResult KILN_CALL clear_light(KilnOwner owner, const uint8_t*) {
+    if (g_last_light != owner) return KILN_ERR_NOT_FOUND;
+    g_last_light = 0;
+    return KILN_OK;
+}
+KilnResult KILN_CALL get_light(KilnOwner, const uint8_t*, KilnVfxCullingInfo* s) {
+    if (s->size != sizeof *s) return KILN_ERR_INVALID_ARGUMENT;
+    s->shown = {42,64};
+    return KILN_OK;
+}
+
 struct Fixture {
     Side c;
     std::unique_ptr<cg::Kind> ui, render;
@@ -153,13 +171,11 @@ struct Fixture {
         ui->table().on(gs::kLocalUiActGemForge, &ga::gem_forge, &g_service);
         ui->table().on(gs::kLocalUiActProvider, &ga::remove_provider, &g_service);
         render->table().on(gs::kLocalRenderActGameUi, &kui::gate_game_ui_request, nullptr);
+        render->table().on(gs::kLocalRenderActSetLightReach, &kui::gate_set_light, &g_vfx);
+        render->table().on(gs::kLocalRenderActClearLightReach, &kui::gate_clear_light, &g_vfx);
         check(ui->attach(&g_internal, &kActionsInternal, c.svc) && render->attach(&g_internal, &kActionsInternal, c.svc),
               "fixture: localUi and localRender register with their handlers");
-        if (activate) {
-            c.g->set_mapping(ui->field(gs::kLocalUiFieldProvider), 0, ks(""));
-            c.g->set_mapping(ui->field(gs::kLocalUiFieldGemForge), 0, ks(""));
-            c.g->set_mapping(render->field(gs::kLocalRenderFieldGameUi), 0, ks(""));
-        }
+        if (activate) c.g->set_mapping(render->field(gs::kLocalRenderFieldGameUi), 0, ks(""));
     }
     ~Fixture() {
         render.reset();
@@ -183,28 +199,20 @@ void catalog_and_production() {
     const std::string p = entry_of(cat, "localUi.provider"), g = entry_of(cat, "localUi.gemForge"),
                       u = entry_of(cat, "localRender.gameUi");
     check(has(p, R"("pending":false)") && has(p, R"("handle":{"type":"string","required":false)") && has(p, R"("removed":"bool")") &&
-              has(p, R"("state":"unproven")"),
+              has(p, R"("state":"proven")"),
           "catalog: provider takes its handle (text) and receipts removed (" + p.substr(0, 240) + ")");
     check(has(g, R"("pending":false)") && has(g, R"("categories":{"type":"int","required":false,"min":0,"max":16383)") &&
-              has(g, R"("categories":"int")") && has(g, R"("effective":"int")") && has(g, R"("state":"unproven")"),
+              has(g, R"("categories":"int")") && has(g, R"("effective":"int")") && has(g, R"("state":"proven")"),
           "catalog: gemForge takes its categories (0..16383) and receipts categories and effective (" + g.substr(0, 240) + ")");
     check(has(u, "a record of Kiln's own lines"), "catalog: gameUi's reason says it is a record (" + u.substr(0, 240) + ")");
-    KilnGateResult r = f.provider(f.c.mod, R"({"handle":"6158109540475731969"})");
-    check(r.outcome == KILN_GATE_REFUSED && has(r.reason, "gate:unproven: a Gate request disposes the calling mod's own registration") &&
-              g_fake.removes.empty(),
-          "production: provider refused gate:unproven with its reason, nothing removed (" + text(r) + ")");
-    r = f.gem(f.c.mod, R"({"categories":5})");
-    check(r.outcome == KILN_GATE_REFUSED && has(r.reason, "gate:unproven: a Gate request sets the calling mod's Gem Forge sockets") &&
-              g_fake.sockets.empty(),
-          "production: gemForge refused gate:unproven with its reason, nothing set (" + text(r) + ")");
-    r = f.c.act(f.c.mod, "localRender[world].gameUi", "{}");
+    const KilnGateResult r = f.c.act(f.c.mod, "localRender[world].gameUi", "{}");
     check(r.outcome == KILN_GATE_REFUSED &&
               has(r.reason, "gate:unproven: a record of Kiln's own lines (kiln.ui puts them in at start); a request for them is refused"),
           "production: gameUi's refusal says in plain words it is a record (" + text(r) + ")");
 }
 
 void provider_requests() {
-    Fixture f(true);
+    Fixture f(false);
     // the handle's full 64 bits through decimal text (a double keeps 53)
     const KilnHandle h = (0x5576ull << 48) | 1;  // 6158109540475731969, rounds to ...968 as a double
     KilnGateResult r = f.provider(f.c.mod, R"({"handle":"6158109540475731969"})");
@@ -246,7 +254,7 @@ void provider_requests() {
 }
 
 void gem_forge_requests() {
-    Fixture f(true);
+    Fixture f(false);
     // Service outputs are supplied by the fixture. ui_values_gate_remove_test.inc
     // checks the actual masks, including Weapons, replacement, clear and retirement.
     g_fake.effective = 1;
@@ -282,6 +290,26 @@ void gem_forge_requests() {
     check(r.outcome == KILN_GATE_REFUSED && has(r.reason, "gate:range: gemForge:"), "gemForge: the service's own refusal: range");
 }
 
+void light_requests() {
+    Fixture f(false);
+    g_vfx.header.size = offsetof(KilnVfxApi, get_culling);
+    g_vfx.set_culling = &set_light;
+    g_vfx.get_culling = &get_light;
+    g_vfx.clear_culling = &clear_light;
+    const auto reach = [&](const char* args) { return f.c.act(f.c.mod, "localRender[world].setLightReach", args); };
+    KilnContentValue out{};
+    check(reach(R"({"min":42,"max":64})").outcome == KILN_GATE_REFUSED && !g_last_light &&
+          kui::gate_light_read(&g_vfx, 2, &out) == KILN_ERR_UNAVAILABLE, "light: short vfx table");
+    g_vfx.header.size = sizeof g_vfx;
+    check(reach(R"({"min":64,"max":42})").outcome == KILN_GATE_REFUSED && !g_last_light, "light: reversed");
+    check(reach(R"({"min":42,"max":64})").outcome == KILN_GATE_APPLIED && g_last_light == f.c.mod,
+          "light: forwards owner and light id");
+    check(kui::gate_light_read(&g_vfx, 2, &out) == KILN_OK && out.f == 42 &&
+          kui::gate_light_read(&g_vfx, 3, &out) == KILN_OK && out.f == 64, "light: renderer pair");
+    check(f.c.act(f.c.mod, "localRender[world].clearLightReach", "{}").outcome == KILN_GATE_APPLIED && !g_last_light,
+          "light: caller gives back reach");
+}
+
 void game_ui_request() {
     Fixture f(true);
     f.render->noted(0, gs::kLocalRenderActGameUi, cg::world_key(), "kiln.ui popup panels");
@@ -303,5 +331,6 @@ int main() {
     provider_requests();
     gem_forge_requests();
     game_ui_request();
+    light_requests();
     return finish("ui_gate_local_test");
 }

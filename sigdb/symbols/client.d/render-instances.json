@@ -19,14 +19,6 @@
         }
       ]
     },
-    "render/InstanceBind": {
-      "comment": "Binds render instances to a skeleton group (its handle, kept at instance +0x130), so they take its pose. handles is {pointer, count}.",
-      "find": [
-        {
-          "pattern": "48 89 5C 24 18 48 89 6C 24 20 56 41 54 41 57 48 83 EC 20 45 33 E4"
-        }
-      ]
-    },
     "render/InstanceTransform": {
       "comment": "Moves render instances. teleport: no motion blur from the old place. handles and transforms are {pointer, count}.",
       "find": [

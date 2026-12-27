@@ -38,9 +38,6 @@ pub mod cook;
 pub mod cook_ahead;
 pub mod data_folder;
 pub mod updates;
-/// Installing mod updates (direct builds only).
-#[cfg(feature = "self-update")] // the Nexus Mods build installs no mod updates
-pub mod mod_updates;
 pub mod vendor;
 pub mod community;
 pub mod pack;
@@ -512,7 +509,7 @@ pub const NAMES: &[&str] = &[
 mod tests {
     #[test]
     fn names_match_commands_ts() {
-        let ts = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../src/api/commands.ts")).unwrap();
+        let ts = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/api/commands.ts")).unwrap();
         let start = ts.find("export const COMMANDS = [").expect("COMMANDS in commands.ts");
         let end = start + ts[start..].find("] as const").unwrap();
         let listed: Vec<&str> = ts[start..end].split('"').skip(1).step_by(2).collect();
@@ -526,6 +523,18 @@ mod tests {
         let block = &lib[start..start + lib[start..].find("])").unwrap()];
         let registered: Vec<&str> = block.split("commands::").skip(1).filter_map(|s| s.split("::").nth(1))
             .map(|s| s.split(|c: char| !c.is_alphanumeric() && c != '_').next().unwrap()).collect();
-        assert_eq!(registered, super::NAMES);
+        let lib_names: Vec<&str> = super::NAMES.iter().copied().filter(|n| !n.starts_with("mod_updates_")).collect();
+        assert_eq!(registered, lib_names);
+
+        let mu = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/selfupdate/mod_updates.rs")).unwrap();
+        let mu_names: Vec<&str> = super::NAMES.iter().copied().filter(|n| n.starts_with("mod_updates_")).collect();
+        let c_start = mu.find("const COMMANDS: &[&str] = &[").expect("COMMANDS in selfupdate/mod_updates.rs");
+        let c_block = &mu[c_start..c_start + mu[c_start..].find("];").unwrap()];
+        let listed: Vec<&str> = c_block.split('"').skip(1).step_by(2).collect();
+        assert_eq!(listed, mu_names);
+        let h_start = mu.find("generate_handler![").expect("generate_handler! in selfupdate/mod_updates.rs");
+        let h_block = &mu[h_start + "generate_handler![".len()..h_start + mu[h_start..].find("],").unwrap()];
+        let handled: Vec<&str> = h_block.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
+        assert_eq!(handled, mu_names);
     }
 }

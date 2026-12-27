@@ -38,6 +38,8 @@ pub struct AdmissionReport {
     pub needs_reviewed_absent_path: bool,
     pub partial: bool,
     pub requires_enforcement: bool,
+    // Package-relative paths and hashes from the same immutable images as the advisory verdict.
+    imports: BTreeMap<String, String>,
 }
 impl NativeContracts {
     /// Read only a host-owned shipped registry, never a player plan's replacement.
@@ -181,6 +183,7 @@ impl NativeContracts {
             needs_reviewed_absent_path: false,
             partial: false,
             requires_enforcement: true,
+            imports: BTreeMap::new(),
         };
         match inspection.verdict {
             GateVerdict::Banned {
@@ -237,9 +240,12 @@ impl NativeContracts {
                     .iter()
                     .map(|e| format!("{name}: banned-name evidence {e}")),
             );
-            let contract = self.contracts.get(&Self::sha256(image.bytes));
+            let digest = Self::sha256(image.bytes);
+            let contract = self.contracts.get(&digest);
             if name.eq_ignore_ascii_case(entry) {
                 result.classification = contract.map(|c| c.verdict.clone());
+            } else if advisory {
+                result.imports.insert(name.clone(), digest);
             }
             match contract {
                 Some(contract) if contract.verdict == "refused" => {
@@ -307,6 +313,10 @@ impl NativeContracts {
 #[derive(Debug, Clone)]
 pub struct AdvisoryInventory(AdmissionReport);
 impl AdvisoryInventory {
+    /// The inspected package-local imports, including transitive ones, without the entry itself.
+    pub fn imports(&self) -> &BTreeMap<String, String> {
+        &self.0.imports
+    }
     pub fn verdict(&self) -> AdmissionVerdict {
         self.0.verdict
     }

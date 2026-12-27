@@ -1,17 +1,37 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "rider_fall",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/rider_fall.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/rider_fall.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "docs/re/rider-fall.md:26": "The dedicated fixture",
-    "native/services/combat/combat.cpp:1277-1282": "if (protected_fall) {",
-    "native/services/combat/combat.cpp:4233-4236": {"text": "return table.ready()", "offset": 1},
-    "native/services/combat/tests/rider_fall_test.cpp:72-81": "assert(combat->ready",
-    "native/services/world/rider_fall.cpp:147-153": "bool reset(const Sample",
-    "native/services/world/rider_fall.cpp:162": "KilnResult KILN_CALL begin",
-    "native/services/world/rider_fall_internal.h:11": "struct KilnRiderFallApi",
-    "native/services/world/rider_fall_internal.h:28-34": "struct KilnRiderFallCombatApi",
-    "native/services/world/tests/rider_fall_test.cpp:17-26": "assert(book.arm(handle",
-    "sigdb/symbols/server.d/rider-fall.json:5": "\"features\": {"
+    "docs/re/rider-fall.md#server-world-rider-fall-protection": [
+      "The dedicated fixture"
+    ],
+    "native/services/combat/combat.cpp#hk_fall_check": [
+      "if (protected_fall) {"
+    ],
+    "native/services/combat/combat.cpp#kiln_plugin_main": [
+      "return table.ready()"
+    ],
+    "native/services/combat/tests/rider_fall_test.cpp#main": [
+      "assert(combat->ready"
+    ],
+    "native/services/world/rider_fall.cpp#begin": [
+      "KilnResult KILN_CALL begin"
+    ],
+    "native/services/world/rider_fall.cpp#reset": [
+      "bool reset(const Sample"
+    ],
+    "native/services/world/rider_fall_internal.h#KilnRiderFallApi": [
+      "struct KilnRiderFallApi"
+    ],
+    "native/services/world/rider_fall_internal.h#KilnRiderFallCombatApi": [
+      "struct KilnRiderFallCombatApi"
+    ],
+    "native/services/world/tests/rider_fall_test.cpp#test_book_fall_holds": [
+      "assert(book.arm(handle"
+    ],
+    "sigdb/symbols/server.d/rider-fall.json#features": [
+      "\"features\": {"
+    ]
   }
 }

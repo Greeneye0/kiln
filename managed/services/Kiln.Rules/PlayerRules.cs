@@ -4,6 +4,25 @@ using System.Text.Json.Serialization;
 
 namespace Kiln;
 
+/// <summary>How far a player collects (<see cref="PlayerRules.LootReach"/>), in metres above 0; a null number is the game's.
+/// Any distance is taken as asked. Above 50 metres, the farthest Auto Loot offers its players, a line in the log says so: every
+/// step searches that much of the world. Since 1.0.</summary>
+/// <param name="Loose">Items lying loose: the pickup radius of the game's own loot pass.</param>
+/// <param name="Corpses">Corpses of creatures: Kiln collects them by itself within this distance.</param>
+/// <param name="Chests">Chests with the world's loot: Kiln opens and collects them by itself within this distance.</param>
+/// <param name="Plants">Ripe wild plants: Kiln gathers them by itself within this distance.</param>
+public sealed record LootReachRule(double? Loose = null, double? Corpses = null, double? Chests = null, double? Plants = null)
+{
+    // Greeneye0's Auto Loot, where the methods come from, goes up to 50 metres: beyond that nobody has tried them
+    internal const double TriedMetres = 50;
+
+    internal IEnumerable<(string Name, double? Metres)> Each() =>
+        [("loose", Loose), ("corpses", Corpses), ("chests", Chests), ("plants", Plants)];
+
+    /// <summary>Whether Kiln collects anything by itself (corpses, chests or plants).</summary>
+    internal bool Collects => Corpses is not null || Chests is not null || Plants is not null;
+}
+
 /// <summary>
 /// What a rule set asks of the game for the players it applies to. Every member is optional: null means "no opinion",
 /// and the game's own rule stands unless another rule set says otherwise. Several rule sets can apply to one player at
@@ -17,7 +36,7 @@ namespace Kiln;
 /// <item>floors (<see cref="MinHealth"/>, <see cref="MinStamina"/>, <see cref="MinMana"/>, <see cref="MinShroudTime"/>): the
 /// highest wins;</item>
 /// <item><see cref="Water"/>: the most generous wins (the fastest rate; the items of every rule set).</item>
-/// <item><see cref="GlideBoost"/>, <see cref="GlideSteer"/>: the most generous wins (each value separately).</item>
+/// <item><see cref="GlideBoost"/>, <see cref="GlideSteer"/>, <see cref="GlideTurn"/>: the most generous wins (each value separately).</item>
 /// <item><see cref="CharacterFlight"/>: an explicit <see cref="CharacterFlightMode.Off"/> wins, then the widest mode.</item>
 /// <item><see cref="FlightPose"/>, <see cref="FlightVerticalSpeed"/>, <see cref="FlightVerticalSprintFactor"/>: the rule set
 /// set last that names one wins.</item>
@@ -246,6 +265,15 @@ public sealed record PlayerRules
     /// angle of every rule set wins.</summary>
     public GlideSteerRule? GlideSteer { get; init; }
 
+    /// <summary>How fast this player's glider turns, and whether a Forward held through take-off dives at once, with or
+    /// without <see cref="GlideSteer"/>. Only this player's glider is changed (the glider item every player shares is
+    /// untouched). Both sides read the same replicated input so the server and the player's prediction agree; applied
+    /// per player only once their game confirmed each hook (<see cref="RulesStatus.GlideTurn"/>,
+    /// <see cref="RulesStatus.GlideDive"/>). Among rule sets the largest <see cref="GlideTurnRule.Factor"/> and the
+    /// largest <see cref="GlideTurnRule.FactorWhileBack"/> win separately, and <see cref="GlideTurnRule.DiveOnHeldForward"/>
+    /// is on if any rule set asks. Since 1.0.</summary>
+    public GlideTurnRule? GlideTurn { get; init; }
+
     // ---- the glider and falling (since 0.2.0-dev.32.12; kiln.rules' NoGlider and FallSpeed hooks) ----
 
     /// <summary>The player cannot open the glider: the game's own check of whether the glider may open (a glider equipped,
@@ -310,6 +338,24 @@ public sealed record PlayerRules
     /// confirmed it has the hooks; until then that player rolls as in the game. Denied where this server's build has no
     /// hook (<c>noLandingRollUnavailable</c>; <see cref="RulesStatus.NoLandingRoll"/>). Since 1.0.</summary>
     public bool? NoLandingRoll { get; init; }
+
+    // ---- loot (since 1.0; kiln.items' loot, server side) ----
+
+    /// <summary>How far this player collects, in metres, with a number each for loose items, corpses, chests and plants; null
+    /// numbers are the game's. A <see cref="LootReachRule.Loose"/> number is the reach of the game's own pickup (holding the
+    /// loot key, or its auto-collect option). A corpse, chest or plant number makes Kiln collect those by itself within that
+    /// distance (the game collects none of them on its own): only loot of the world (never a player's storage, a lost
+    /// backpack, a locked chest or a crop), and never anything a quest, a collection or the map counts. What
+    /// <see cref="Loot.SetFilter"/> leaves stays behind. Among rule sets the largest of each wins. Works for a player whose
+    /// game has no Kiln. Denied where this build cannot do it (<c>lootReachUnavailable</c>, <c>lootCollectUnavailable</c>).
+    /// Since 1.0.</summary>
+    public LootReachRule? LootReach { get; init; }
+
+    /// <summary>Loose items are picked up at once within the pickup distance instead of flying to the player. Combined as a
+    /// switch: an explicit false from any rule set wins. Works for a player whose game has no Kiln (that game may still
+    /// show the item flying until the server's pickup arrives). Denied where this build cannot do it
+    /// (<c>instantPickupUnavailable</c>). Since 1.0.</summary>
+    public bool? InstantPickup { get; init; }
 
     // ---- character flight (needs Kiln in the player's game: the flight runs in the game's prediction too) ----
 
@@ -458,7 +504,7 @@ public sealed record PlayerRules
 
     /// <summary>Kiln's built-in "creative" preset: free flight and building anywhere outside other players' bases,
     /// nothing costs or runs out, tools break blocks in one hit, no damage, a steered glider that never sinks or tires.
-    /// No levels, XP, skill points or unlocks.</summary>
+    /// The preset itself grants no levels, XP, skill points or unlocks.</summary>
     public static PlayerRules Creative { get; } = new()
     {
         FlyAnywhere = true, FlightCarriesBody = true,
@@ -524,10 +570,12 @@ public sealed record PlayerRules
         FreezeShroudTimer = other.FreezeShroudTimer ?? FreezeShroudTimer, MinShroudTime = other.MinShroudTime ?? MinShroudTime,
         UnlimitedGliding = other.UnlimitedGliding ?? UnlimitedGliding, GlideSink = other.GlideSink ?? GlideSink,
         GlideBoost = other.GlideBoost ?? GlideBoost, GlideSteer = other.GlideSteer ?? GlideSteer,
+        GlideTurn = other.GlideTurn ?? GlideTurn,
         NoGlider = other.NoGlider ?? NoGlider, FallSpeed = other.FallSpeed ?? FallSpeed,
         AirJumps = other.AirJumps ?? AirJumps, AirJumpSpeed = other.AirJumpSpeed ?? AirJumpSpeed,
         UpdraftsPerFlight = other.UpdraftsPerFlight ?? UpdraftsPerFlight,
         NoLandingRoll = other.NoLandingRoll ?? NoLandingRoll,
+        LootReach = other.LootReach ?? LootReach, InstantPickup = other.InstantPickup ?? InstantPickup,
         Water = other.Water ?? Water,
         CharacterFlight = other.CharacterFlight ?? CharacterFlight,
         CharacterFlightTakeoff = other.CharacterFlightTakeoff ?? CharacterFlightTakeoff,
@@ -553,15 +601,22 @@ public sealed record PlayerRules
     {
         static string? Odd(string name, double? factor, string at0, string below0, string fast) =>
             factor is { } f && double.IsFinite(f) && f is <= 0 or > GlideSteerRule.FastFactor
-                ? $"glideSteer.{name}: x{f} is taken as asked; {(f == 0 ? at0 : f < 0 ? below0 : fast)}" : null;
-        if (Odd("pullUpFactor", GlideSteer?.PullUpFactor, "S does not raise the nose", "S lowers the nose",
+                ? $"{name}: x{f} is taken as asked; {(f == 0 ? at0 : f < 0 ? below0 : fast)}" : null;
+        if (Odd("glideSteer.pullUpFactor", GlideSteer?.PullUpFactor, "S does not raise the nose", "S lowers the nose",
                 "the nose rises far faster than a stick can follow") is { } up)
             yield return up;
-        if (Odd("turnFactor", GlideSteer?.TurnFactor, "the glider does not turn", "the glider turns the other way",
+        if (Odd("glideTurn.factor", GlideTurn?.Factor, "the glider does not turn", "the glider turns the other way",
                 "the glider turns far faster than a stick can follow") is { } turn)
             yield return turn;
+        if (Odd("glideTurn.factorWhileBack", GlideTurn?.FactorWhileBack, "the glider does not turn while Back is held",
+                "the glider turns the other way while Back is held",
+                "the glider turns far faster than a stick can follow while Back is held") is { } back)
+            yield return back;
         if (AirJumpSpeed is > AirJumpSpeedNoted)
             yield return $"airJumpSpeed: {AirJumpSpeed} m/s is taken as asked; a character thrown up that fast can leave the world";
+        foreach (var (name, metres) in LootReach?.Each() ?? [])
+            if (metres is > LootReachRule.TriedMetres)
+                yield return $"lootReach.{name}: {metres} m is taken as asked; nobody has tried more than {LootReachRule.TriedMetres} m, and every step searches that far";
         if (GlideBoost is not { } g) yield break;
         if (g.MinSpeed > GlideBoostRule.SpeedLimit)
             yield return $"glideBoost.minSpeed: {g.MinSpeed} m/s flies as {GlideBoostRule.SpeedLimit} m/s";
@@ -607,6 +662,10 @@ public sealed record PlayerRules
         if (UpdraftsPerFlight is < 0) p.Add($"updraftsPerFlight: {UpdraftsPerFlight} is not a number of updrafts (0 or more)");
         if (AirJumpSpeed is { } js && !(double.IsFinite(js) && js >= 0) && !double.IsPositiveInfinity(js))
             p.Add($"airJumpSpeed: {js} is not a speed (0 or more m/s)");
+        if (LootReach is { } reach)
+            foreach (var (name, v) in reach.Each())
+                if (v is { } m && !(m > 0 && float.IsFinite((float)m)))
+                    p.Add($"lootReach.{name}: {m} is not a distance (metres above 0)");
         if (FlightPose is { } pose && !Enum.IsDefined(pose)) p.Add($"flightPose: {(int)pose} is not a flight pose");
         if (FlightVerticalSpeed is { } vs && !(double.IsFinite(vs) && vs >= 0))
             p.Add($"flightVerticalSpeed: {vs} is not a speed (0 or more m/s)");
@@ -631,8 +690,10 @@ public sealed record PlayerRules
             p.Add($"glideSteer.maxClimbAngle: {st.MaxClimbAngle} is not 0..{GlideSteerRule.AngleLimit} degrees");
         if (GlideSteer is { PullUpFactor: { } pf } && !double.IsFinite(pf))
             p.Add($"glideSteer.pullUpFactor: {pf} is not a finite number");
-        if (GlideSteer is { TurnFactor: { } tf } && !double.IsFinite(tf))
-            p.Add($"glideSteer.turnFactor: {tf} is not a finite number");
+        if (GlideTurn is { Factor: { } tf } && !double.IsFinite(tf))
+            p.Add($"glideTurn.factor: {tf} is not a finite number");
+        if (GlideTurn is { FactorWhileBack: { } bf } && !double.IsFinite(bf))
+            p.Add($"glideTurn.factorWhileBack: {bf} is not a finite number");
         if (Water is { } w && (double.IsNaN(w.ChargesPerSecond) || w.ChargesPerSecond <= 0))
             p.Add($"water.chargesPerSecond: {w.ChargesPerSecond} must be more than 0 (Infinity keeps the containers full)");
         return p;
@@ -805,37 +866,58 @@ public sealed record GlideSteerRule
 
     /// <summary>x the game's pitch rate while S raises the nose (null or 1: the game's, 85 to 70 degrees a second for T1
     /// to T4; 2 pulls up twice as fast, 0.5 half as fast; 0: S holds the nose where it is; below 0: S lowers it, to 80
-    /// degrees nose down at most). Only what S does (turning has <see cref="TurnFactor"/>): diving and letting go are the
-    /// game's. Any finite number; for 0 or less, and past 10, the log has one line. Among rule sets the largest that is
-    /// set wins. Since 1.0.</summary>
+    /// degrees nose down at most). Only what S does (turning has <see cref="PlayerRules.GlideTurn"/>): diving and
+    /// letting go are the game's. Any finite number; for 0 or less, and past 10, the log has one line. Among rule sets
+    /// the largest that is set wins. Since 1.0.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? PullUpFactor { get; init; }
-
-    /// <summary>x the game's turn rate of this player's glider (null or 1: the game's, the glider item's own; 2 turns
-    /// twice as fast, 0.5 half as fast, 0 not at all, below 0 the other way). Only this player's glider: the item every
-    /// player shares is not changed. Any finite number; for 0 or less, and past 10, the log has one line. Among rule sets
-    /// the largest that is set wins. It has its own hook (<see cref="RulesStatus.GlideTurn"/>): on a server without it
-    /// (<see cref="EffectiveRules.Denied"/> then has <c>glideTurnUnavailable</c>), and for a player whose game has not
-    /// confirmed it, the glider turns as in the game. Since 1.0.</summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public double? TurnFactor { get; init; }
-
-    /// <summary>Whether Forward that is already held when the glider opens makes it dive. The game ignores a Forward held
-    /// through the takeoff until the player lets go and presses again (false, the default: as in the game). True: the
-    /// glider dives as soon as it is open. Among rule sets true wins. It has its own hook
-    /// (<see cref="RulesStatus.GlideDive"/>), and is held back as <see cref="TurnFactor"/> is
-    /// (<c>glideDiveUnavailable</c>). Since 1.0.</summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public bool DiveOnHeldForward { get; init; }
 
     /// <summary>The default steering: every value at its default.</summary>
     public static GlideSteerRule Default { get; } = new();
 
     /// <summary>The steering as text, for logs.</summary>
     public override string ToString() => $"S raises the nose up to {MaxClimbAngle:0.#}°, centred holds, W dives" +
-        (PullUpFactor is { } up && up != 1 ? $", pulls up x{up:0.##}" : "") +
-        (TurnFactor is { } turn && turn != 1 ? $", turns x{turn:0.##}" : "") +
-        (DiveOnHeldForward ? ", a held forward dives" : "");
+        (PullUpFactor is { } up && up != 1 ? $", pulls up x{up:0.##}" : "");
+}
+
+/// <summary>Turning the glider and diving on a held Forward (<see cref="PlayerRules.GlideTurn"/>), with or without
+/// <see cref="PlayerRules.GlideSteer"/>. Only this player's glider is changed (the glider item every player shares is
+/// untouched), and both sides read the same replicated input so the server and the player's prediction agree. Since 1.0.</summary>
+public sealed record GlideTurnRule
+{
+    /// <summary>x the game's turn rate of this player's glider (null or 1: the game's, the glider item's own; 2 turns
+    /// twice as fast, 0.5 half as fast, 0 not at all, below 0 the other way). Applies in both stick modes. Any finite
+    /// number; for 0 or less, and past 10, the log has one line. Among rule sets the largest that is set wins. It has
+    /// its own hook (<see cref="RulesStatus.GlideTurn"/>): on a server without it (<see cref="EffectiveRules.Denied"/>
+    /// then has <c>glideTurnUnavailable</c>), and for a player whose game has not confirmed it, the glider turns as in
+    /// the game. Since 1.0.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? Factor { get; init; }
+
+    /// <summary>x the game's turn rate while Back (S, or back on the movement stick in normal stick mode) is held; while
+    /// held it takes the place of <see cref="Factor"/>. Null (the default): <see cref="Factor"/> counts. Any finite
+    /// number; for 0 or less, and past 10, the log has one line. Among rule sets the largest that is set wins, merged
+    /// apart from <see cref="Factor"/>. Shares <see cref="Factor"/>'s hook (<see cref="RulesStatus.GlideTurn"/>,
+    /// <c>glideTurnUnavailable</c>). Since 1.0.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? FactorWhileBack { get; init; }
+
+    /// <summary>Whether Forward that is already held when the glider opens makes it dive. The game ignores a Forward held
+    /// through the takeoff until the player lets go and presses again (false, the default: as in the game). True: the
+    /// glider dives as soon as it is open. Among rule sets true wins. It has its own hook
+    /// (<see cref="RulesStatus.GlideDive"/>; <c>glideDiveUnavailable</c>). Since 1.0.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool DiveOnHeldForward { get; init; }
+
+    /// <summary>The turning rule as text, for logs.</summary>
+    public override string ToString()
+    {
+        var parts = new List<string>(3);
+        if (Factor is { } f && f != 1) parts.Add($"turns x{f:0.##}");
+        if (FactorWhileBack is { } b && (b != 1 || Factor is { } f2 && f2 != 1)) parts.Add($"turns x{b:0.##} while back");
+        if (DiveOnHeldForward) parts.Add("a held forward dives");
+        return parts.Count > 0 ? string.Join(", ", parts) : "game turn";
+    }
 }
 
 /// <summary>A player's rules after every rule set that applies was combined, and the server's limits held.</summary>
@@ -916,6 +998,9 @@ public sealed record EffectiveRules
     public GlideBoostRule? GlideBoost { get; init; }
     /// <summary>The glider steering in force (<see cref="PlayerRules.GlideSteer"/>); null when no rule set asks for it.</summary>
     public GlideSteerRule? GlideSteer { get; init; }
+    /// <summary>The glider turning and held-dive rule in force (<see cref="PlayerRules.GlideTurn"/>); null when no rule set
+    /// asks for any of its values. Since 1.0.</summary>
+    public GlideTurnRule? GlideTurn { get; init; }
     /// <summary>The player cannot open the glider (<see cref="PlayerRules.NoGlider"/>). Since 0.2.0-dev.32.12.</summary>
     public bool NoGlider { get; init; }
     /// <summary>The multiplier on how fast the character falls outside a glide (<see cref="PlayerRules.FallSpeed"/>), 0 to
@@ -933,6 +1018,11 @@ public sealed record EffectiveRules
     /// <summary>The character does not roll when a glide ends on the ground (<see cref="PlayerRules.NoLandingRoll"/>).
     /// Since 1.0.</summary>
     public bool NoLandingRoll { get; init; }
+    /// <summary>The loot reach in force (<see cref="PlayerRules.LootReach"/>); null when no rule set asks for one.
+    /// Since 1.0.</summary>
+    public LootReachRule? LootReach { get; init; }
+    /// <summary>Loose items are picked up at once (<see cref="PlayerRules.InstantPickup"/>). Since 1.0.</summary>
+    public bool InstantPickup { get; init; }
     /// <summary>The water refill in force (<see cref="PlayerRules.Water"/>); null when no rule set asks for one.</summary>
     public WaterRule? Water { get; init; }
     /// <summary>The character flight mode in force (<see cref="PlayerRules.CharacterFlight"/>); <see cref="CharacterFlightMode.Off"/> when none.</summary>
@@ -1023,8 +1113,9 @@ public sealed record EffectiveRules
                              DigRadius == 1 && RakeRadius == 1 && OvergrowthRadius == 1 && DecayRadius == 1 && !MineAnyMaterial &&
                              !Invulnerable && !NoFallDamage && MinHealth == 0 && MinStamina == 0 && MinMana == 0 && !FreezeShroudTimer &&
                              MinShroudTime == 0 && !UnlimitedGliding && GlideSink == 1 && GlideBoost is null && GlideSteer is null &&
+                             GlideTurn is null &&
                              !NoGlider && FallSpeed == 1 && AirJumps is null && AirJumpSpeed is null && UpdraftsPerFlight is null &&
-                             !NoLandingRoll &&
+                             !NoLandingRoll && LootReach is null && !InstantPickup &&
                              Water is null &&
                              CharacterFlight == CharacterFlightMode.Off && !NoClip && SkillCost == 1 &&
                              PlayerCompassDistance is null && PlayerNameplateDistance is null && PlayerNearDistance is null &&
@@ -1062,10 +1153,12 @@ public sealed record EffectiveRules
         Updrafts: UpdraftsPerFlight is { } lifts ? Math.Max(lifts, 0) : 0,
         GlideMinSpeed: Single(GlideBoost?.MinSpeed ?? 0), GlideDiveThrust: Single(GlideBoost?.DiveThrust ?? 0),
         GlideDiveMax: Single(GlideBoost?.DiveMaxSpeed ?? 0),
-        GlidePullUp: Factor(GlideSteer?.PullUpFactor), GlideTurn: Factor(GlideSteer?.TurnFactor),
+        GlidePullUp: Factor(GlideSteer?.PullUpFactor), GlideTurn: Factor(GlideTurn?.Factor),
         GlideOptions: (GlideSteer?.PullUpFactor is not null ? RulesNative.GlidePullUpSet : 0u) |  // a set 1 beats a native mod's 0.5
-            (GlideSteer?.TurnFactor is not null ? RulesNative.GlideTurnSet : 0u) |
-            (GlideSteer is { DiveOnHeldForward: true } ? RulesNative.GlideDiveOnHeld : 0u));
+            (GlideTurn?.Factor is not null ? RulesNative.GlideTurnSet : 0u) |
+            (GlideTurn?.FactorWhileBack is not null ? RulesNative.GlideTurnBackSet : 0u) |
+            (GlideTurn is { DiveOnHeldForward: true } ? RulesNative.GlideDiveOnHeld : 0u),
+        GlideTurnBack: Factor(GlideTurn?.FactorWhileBack));
 
     // a steering factor, any sign: null is 0 without its bit
     private static float Factor(double? v) => (float)Math.Clamp(v ?? 0, -float.MaxValue, float.MaxValue);
@@ -1142,6 +1235,7 @@ public sealed record EffectiveRules
         if (GlideSink != 1)
             parts.Add(GlideSink != 0 ? $"glide sink x{GlideSink:0.##}" : GlideSteer is null ? "gliding holds altitude" : "no gravity while gliding");
         if (GlideSteer is { } st) parts.Add("glider steering (" + st + ")");
+        if (GlideTurn is { } gt) parts.Add("glider turning (" + gt + ")");
         if (GlideBoost is { } g) parts.Add("glide " + (GlideSteer is null ? g.ToString() : g.SteeredText()));
         if (NoGlider) parts.Add("no glider");
         if (FallSpeed != 1) parts.Add(FallSpeed == 0 ? "no falling" : $"falls x{FallSpeed:0.##}");
@@ -1149,6 +1243,13 @@ public sealed record EffectiveRules
         if (AirJumpSpeed is { } up and > 0) parts.Add($"a jump from a fall at {up:0.##} m/s or more");
         if (UpdraftsPerFlight is { } u) parts.Add($"updrafts per flight: {u}");
         if (NoLandingRoll) parts.Add("no landing roll");
+        if (LootReach is { } lr)
+        {
+            var reaches = new[] { ("loose items", lr.Loose), ("corpses", lr.Corpses), ("chests", lr.Chests), ("plants", lr.Plants) }
+                .Where(x => x.Item2 is not null).Select(x => $"{x.Item1} {x.Item2:0.##} m");
+            parts.Add("loot reach: " + string.Join(", ", reaches));
+        }
+        if (InstantPickup) parts.Add("instant pickup");
         if (Water is { } w) parts.Add("water: " + w);
         if (CharacterFlight != CharacterFlightMode.Off)
             parts.Add((CharacterFlight == CharacterFlightMode.BuildingArea ? "character flight (building areas" : "character flight (anywhere") +
@@ -1281,12 +1382,15 @@ internal static class RulesMath
             GlideSink = Product(r => r.GlideSink),
             GlideBoost = Boost(sets.Select(s => s.Rules.GlideBoost)),
             GlideSteer = Steer(sets.Select(s => s.Rules.GlideSteer)),
+            GlideTurn = Turn(sets.Select(s => s.Rules.GlideTurn)),
             NoGlider = Switch(r => r.NoGlider),
             FallSpeed = Math.Min(Product(r => r.FallSpeed), PlayerRules.FallSpeedLimit),
             AirJumps = Largest(sets.Select(s => s.Rules.AirJumps)),
             AirJumpSpeed = LargestSpeed(sets.Select(s => s.Rules.AirJumpSpeed)),
             UpdraftsPerFlight = Largest(sets.Select(s => s.Rules.UpdraftsPerFlight)),
             NoLandingRoll = Switch(r => r.NoLandingRoll),
+            LootReach = Reach(sets.Select(s => s.Rules.LootReach)),
+            InstantPickup = Switch(r => r.InstantPickup),
             Water = Water(sets.Select(s => s.Rules.Water)),
             CharacterFlight = Flight(sets.Select(s => s.Rules.CharacterFlight)),
             CharacterFlightTakeoff = Takeoff(sets.Select(s => s.Rules.CharacterFlightTakeoff)) ?? pick,
@@ -1315,6 +1419,15 @@ internal static class RulesMath
         foreach (var v in values)
             if (v is { } x && x >= 0) result = result is { } r ? Math.Max(r, x) : x;
         return result;
+    }
+
+    // LootReach: the largest of each number any rule set asks for; null when none asks for any.
+    private static LootReachRule? Reach(IEnumerable<LootReachRule?> rules)
+    {
+        var all = rules.Where(r => r is not null).Select(r => r!).ToArray();
+        double? Most(Func<LootReachRule, double?> of) => all.Select(of).Where(v => v is > 0).DefaultIfEmpty(null).Max();
+        var reach = new LootReachRule(Most(r => r.Loose), Most(r => r.Corpses), Most(r => r.Chests), Most(r => r.Plants));
+        return reach is { Loose: null, Corpses: null, Chests: null, Plants: null } ? null : reach;
     }
 
     private static double? LargestSpeed(IEnumerable<double?> values)
@@ -1437,18 +1550,29 @@ internal static class RulesMath
         {
             if (r is null) continue;
             var a = double.IsNaN(r.MaxClimbAngle) ? 0 : Math.Clamp(r.MaxClimbAngle, 0, GlideSteerRule.AngleLimit);
-            static double? Number(double? factor) => factor is { } f && double.IsFinite(f) ? f : null;
-            var (up, turn) = (Number(r.PullUpFactor), Number(r.TurnFactor));
+            var up = r.PullUpFactor is { } f && double.IsFinite(f) ? f : (double?)null;
             best = best is null
-                ? new GlideSteerRule { MaxClimbAngle = a, PullUpFactor = up, TurnFactor = turn, DiveOnHeldForward = r.DiveOnHeldForward }
-                : new GlideSteerRule
-                {
-                    MaxClimbAngle = Math.Max(best.MaxClimbAngle, a), PullUpFactor = Larger(best.PullUpFactor, up),
-                    TurnFactor = Larger(best.TurnFactor, turn),
-                    DiveOnHeldForward = best.DiveOnHeldForward || r.DiveOnHeldForward,
-                };
+                ? new GlideSteerRule { MaxClimbAngle = a, PullUpFactor = up }
+                : new GlideSteerRule { MaxClimbAngle = Math.Max(best.MaxClimbAngle, a), PullUpFactor = Larger(best.PullUpFactor, up) };
         }
         return best;
+    }
+
+    // GlideTurn: the largest plain Factor and largest FactorWhileBack separately; DiveOnHeldForward if any set asks; null when none does.
+    public static GlideTurnRule? Turn(IEnumerable<GlideTurnRule?> rules)
+    {
+        double? factor = null, back = null;
+        var dive = false;
+        static double? Number(double? v) => v is { } f && double.IsFinite(f) ? f : null;
+        foreach (var r in rules)
+        {
+            if (r is null) continue;
+            factor = Larger(factor, Number(r.Factor));
+            back = Larger(back, Number(r.FactorWhileBack));
+            dive |= r.DiveOnHeldForward;
+        }
+        return factor is null && back is null && !dive ? null
+            : new GlideTurnRule { Factor = factor, FactorWhileBack = back, DiveOnHeldForward = dive };
     }
 
     // The most generous: the fastest rate; the items of every rule set (any without a list means every container).

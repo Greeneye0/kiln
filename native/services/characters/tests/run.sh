@@ -24,6 +24,9 @@ python3 -I "$here/characters_client_sigdb_test.py"
 # When both reads begin: nothing of the game is followed before their first user (the built files, on a fake core and Gate).
 g++ "${flags[@]}" -isystem "$here/../../../core/tests/stubs" -I"$here/.." -I"$here/../../../core/abi" "$here/client_reads_start_test.cpp" -o "$out/client_reads_start"
 "$out/client_reads_start"
+g++ "${flags[@]}" -isystem "$here/../../../core/tests/stubs" -I"$here/.." -I"$here/../../../core/abi" "$here/ranged_test.cpp" -o "$out/ranged"
+"$out/ranged"
+python3 -I "$here/ranged_sigdb_test.py"
 g++ "${flags[@]}" -I"$here/../../../core/abi" "$here/server_transport_test.cpp" "$here/../server_transport.cpp" -o "$out/transport"
 # kiln::RawHook intentionally retains each continuation until process exit (kiln_hook.hpp).
 ASAN_OPTIONS=detect_leaks=0 "$out/transport"

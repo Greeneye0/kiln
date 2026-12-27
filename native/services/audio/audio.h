@@ -131,4 +131,5 @@ int64_t m_to_fixed(double m);
 double fixed_to_m(int64_t v);
 uint64_t now_ms();
 
+void read_track_name(const uint8_t* clip, char* name);
 }  // namespace kau

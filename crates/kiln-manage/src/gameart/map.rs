@@ -398,7 +398,7 @@ pub fn extract_map(game_dir: &Path, dest: &Path, opts: &MapOptions, steam_build:
             bytes: rep.bytes,
             extracted: crate::util::now_rfc3339(),
             seconds: Some((t0.elapsed().as_secs_f64() * 10.0).round() / 10.0),
-            tool: Some(format!("kiln-manage {} gameart", crate::VERSION)),
+            tool: Some(format!("kiln-manage {} gameart", crate::version())),
             problems,
         };
         write_source(dest, &info)?;

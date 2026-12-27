@@ -27,6 +27,7 @@
 #include "nlohmann/json.hpp"
 #include "services/game_functions_core.h"
 #include "services/game_functions_link.h"
+#include "services/game_functions_use_log.h"
 #include "services/hooks_timing.h"
 
 // Minimal portable stubs for compat_rules.h symbols referenced by compat_overlaps.cpp outside compute_overlaps().
@@ -1381,6 +1382,86 @@ void test_compat_overlaps_game_function() {
 }
 
 // ---- Test 9: Generated game_functions.g.h typed bindings end-to-end -------------------------------------------------
+
+// The same before callback and named entries a native mod uses. No game or controller thread.
+// The address-only create and the move at the render sync point call these host stand-ins.
+struct StageScene {
+    uint32_t live = 0;
+    int made = 0, moved = 0, styled = 0, removed = 0;
+};
+uint32_t* stage_create(uint32_t* out, void* scene, const void* id, const void* transform, const void* settings) {
+    auto& s = *static_cast<StageScene*>(scene);
+    if (id && transform && settings && !s.live) ++s.made, s.live = *out = 71;
+    return out;
+}
+void stage_move(void* scene, uint32_t handle, const void* transform) {
+    auto& s = *static_cast<StageScene*>(scene);
+    if (handle && s.live == handle && transform) ++s.moved;
+}
+
+void test_render_stage_effects() {
+    namespace gf = kiln::gate::functions;
+    MockHost host;
+    host.side = KILN_SIDE_CLIENT;
+    host.threads[KILN_GF_THREAD_RENDER] = true;
+    host.threads[KILN_GF_THREAD_CLIENT_MAIN] = false;
+    const auto make = reinterpret_cast<uintptr_t>(&stage_create);
+    const auto move = reinterpret_cast<uintptr_t>(&stage_move);
+    host.image_base = std::min(make, move) - 0x10000;
+    host.symbols[gf::render::instanceStage::kSymbol] = host.image_base + 0x1000;
+    host.symbols[gf::vfx::createInstance::kSymbol] = make;
+    host.symbols[gf::vfx::setTransform::kSymbol] = move;
+    host.symbols[gf::vfx::setSettings::kSymbol] = host.image_base + 0x2000;
+    host.symbols[gf::vfx::destroyInstance::kSymbol] = host.image_base + 0x3000;
+    GameFunctionsCore core(host.make_env(true));
+    gf::bind(core.table());
+    StageScene scene;
+    struct Renderer { StageScene* manager; } renderer{&scene};
+    int frames = 0, visits = 0;
+    std::string order;
+    {
+        auto stage = gf::render::instanceStage::set_fake([&](void* view) {
+            check(view == &renderer, "stage: original gets the renderer");
+            ++frames;
+            order += 'G';
+        });
+        auto style = gf::vfx::setSettings::set_fake([&](void* p, uint32_t id, const void* settings) {
+            if (p == &scene && scene.live == id && settings) ++scene.styled;
+        });
+        auto destroy = gf::vfx::destroyInstance::set_fake([&](void* p, uint32_t id) {
+            if (p == &scene && id && scene.live == id) ++scene.removed, scene.live = 0;
+        });
+        uint8_t guid[16]{1}, transform[56]{}, settings[72]{};
+        uint32_t handle = 0;
+        auto create = reinterpret_cast<decltype(&stage_create)>(gf::vfx::createInstance::address());
+        auto reposition = reinterpret_cast<decltype(&stage_move)>(gf::vfx::setTransform::address());
+        check(create == &stage_create && reposition == &stage_move, "stage: named native entries resolve");
+        auto second = gf::render::instanceStage::before(12, [&](gf::render::instanceStage::BeforeEvent&) {
+            order += 'B';
+        }, 0);
+        auto first = gf::render::instanceStage::before(11, [&](gf::render::instanceStage::BeforeEvent& e) {
+            order += 'A';
+            ++visits;
+            auto* manager = static_cast<Renderer*>(e.scene)->manager;
+            if (visits == 1 && create) create(&handle, manager, guid, transform, settings);
+            if (visits == 2 && reposition) {
+                reposition(manager, handle, transform);
+                check(gf::vfx::setSettings::call(11, manager, handle, settings).ok(), "stage: update light settings");
+            }
+            if (visits == 3)
+                check(gf::vfx::destroyInstance::call(11, manager, handle).ok(), "stage: destroy the effect");
+        }, 10);
+        check(stage && style && destroy && first && second, "stage: two native owners share the entry");
+        for (int i = 0; i < 3; ++i)
+            check(gf::render::instanceStage::invoke_for_test(&renderer).ok(), "stage: frame runs");
+        check(order == "ABGABGABG" && visits == 3 && frames == 3, "stage: once per frame per owner before the game");
+        check(scene.made == 1 && scene.moved == 1 && scene.styled == 1 && scene.removed == 1 && !scene.live,
+              "stage: create, move, restyle, remove on this renderer's manager");
+        check(core.revoke_owner(11) == 1 && gf::render::instanceStage::invoke_for_test(&renderer).ok() &&
+              visits == 3 && frames == 4 && order == "ABGABGABGBG", "stage: removal leaves the other owner and game");
+    }
+    gf::bind(nullptr);
+}
 void test_generated_bindings_e2e() {
     namespace gf = kiln::gate::functions;
     MockHost host;
@@ -5423,8 +5504,11 @@ void test_first_use_note_stays_off_the_hot_path() {
         return ok;
     };
     check(round(), "first-use: every mod calls every function");
-    check(notes.load() == uint64_t{kMods} * kFns,
-          "first-use: one note per mod and function, got " + std::to_string(notes.load()));
+    std::vector<kiln::gate::game_functions::NonAdvancedUseSummary> summaries;
+    (void)core.report_json_string(&summaries);
+    check(notes.load() == uint64_t{kMods} * 8 && summaries.size() == kMods &&
+              std::all_of(summaries.begin(), summaries.end(), [](const auto& s) { return s.count == kFns - 8; }),
+          "first-use: all ten functions per mod accounted for, got " + std::to_string(notes.load()) + " individual");
     const uint64_t after_first = name_lookups.load();
     // Other threads too: what one thread learned holds for all of them.
     std::atomic<bool> all_ok{true};
@@ -5438,7 +5522,305 @@ void test_first_use_note_stays_off_the_hot_path() {
     check(all_ok.load(), "first-use: later rounds succeed");
     check(name_lookups.load() == after_first, "first-use: later calls look up no name and take no lock, got " +
                                                   std::to_string(name_lookups.load() - after_first) + " lookups");
-    check(notes.load() == uint64_t{kMods} * kFns, "first-use: later calls add no note");
+    summaries.clear();
+    (void)core.report_json_string(&summaries);
+    check(notes.load() == uint64_t{kMods} * 8 && summaries.empty(), "first-use: later calls add no note");
+}
+
+void test_non_advanced_use_log_summary() {
+    using kiln::gate::game_functions::NonAdvancedUseLog;
+    using kiln::gate::game_functions::NonAdvancedUseSummary;
+    using kiln::gate::game_functions::format_non_advanced_summary;
+    using kiln::gate::game_functions::phase_writes_hooks_map;
+
+    constexpr uint32_t kNonAdvCount = 25;
+    constexpr uint32_t kBaseSid = 0x00990600u;
+    constexpr uint32_t kAdvSid = 0x009906F0u;
+
+    std::vector<std::string> ids, syms;
+    ids.reserve(kNonAdvCount);
+    syms.reserve(kNonAdvCount);
+    for (uint32_t i = 0; i < kNonAdvCount; ++i) {
+        ids.push_back("quiet.f" + std::to_string(i));
+        syms.push_back("quiet/F" + std::to_string(i));
+    }
+
+    MockHost host;
+    host.side = KILN_SIDE_SERVER;
+    std::vector<FuncDesc> funcs;
+    funcs.reserve(kNonAdvCount + 1);
+    for (uint32_t i = 0; i < kNonAdvCount; ++i) {
+        const uint32_t stab = (i % 2 == 0) ? KILN_GF_STABILITY_SERVICE : KILN_GF_STABILITY_INTERNAL;
+        funcs.push_back({ids[i].c_str(), ids[i].c_str(), syms[i].c_str(), "", kBaseSid + i, KILN_GF_SIDE_BOTH,
+                         KILN_GF_THREAD_ANY, stab, KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE, 1u, 0u, KILN_SIG_U64, 8u,
+                         false, nullptr, 0u});
+        host.symbols[syms[i]] = host.image_base + 0x180000 + i * 0x100;
+    }
+    funcs.push_back({"quiet.adv", "quiet.adv", "quiet/Adv", "", kAdvSid, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY,
+                     KILN_GF_STABILITY_ADVANCED, KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE, 1u, 0u, KILN_SIG_U64, 8u,
+                     false, nullptr, 0u});
+    host.symbols["quiet/Adv"] = host.image_base + 0x18F000;
+
+    const KilnOwner kService = 10;
+    const KilnOwner kModA = 100;
+    const KilnOwner kModAReload = 101;
+    const KilnOwner kModB = 200;
+    const KilnOwner kModExact8 = 300;
+    host.owner_names[kService] = "service:kiln-test.dll";
+    host.owner_names[kModA] = "mod:alpha";
+    host.owner_names[kModAReload] = "mod:alpha";
+    host.owner_names[kModB] = "native:beta";
+    host.owner_names[kModExact8] = "mod:exact8";
+    host.advanced_mod_owners = {kModA, kModAReload, kModB, kModExact8};
+
+    struct Capture {
+        std::mutex mu;
+        std::vector<std::string> lines;
+    };
+    Capture cap;
+    static Capture* s_cap = nullptr;
+    s_cap = &cap;
+
+    GameFunctionsEnv env = host.make_env(true);
+    env.report_non_advanced_use = [](void*, KilnOwner, std::string_view who, std::string_view fn, uint32_t st) {
+        const char* tier = st == KILN_GF_STABILITY_INTERNAL ? "internal" : "service";
+        std::string line = "game_functions: ";
+        line += who;
+        line += " uses ";
+        line += fn;
+        line += ", which is ";
+        line += tier;
+        line += ": it may change in any Kiln release.";
+        std::lock_guard l(s_cap->mu);
+        s_cap->lines.push_back(std::move(line));
+    };
+
+    GameFunctionsCore core(env, funcs.data(), funcs.size());
+    const KilnGateFunctionsApi* api = core.table();
+    KilnCallFrame frame{};
+
+    // 0. Nothing runs / logs before a mod uses a non-advanced function (idle, ADVANCED, or Kiln service).
+    auto drain = [&] {
+        std::vector<NonAdvancedUseSummary> batch;
+        (void)core.report_json_string(&batch);
+        return batch;
+    };
+    check(drain().empty(), "quiet-uses: idle drain produces no summaries");
+    check(api->call(kService, kBaseSid + 0, &frame) == KILN_OK && api->call(kModA, kAdvSid, &frame) == KILN_OK,
+          "quiet-uses: service and ADVANCED calls succeed");
+    {
+        std::lock_guard l(cap.mu);
+        check(cap.lines.empty(), "quiet-uses: service and ADVANCED emit no lines");
+    }
+    check(drain().empty(), "quiet-uses: service and ADVANCED produce no summaries");
+    check(!json::parse(core.report_json_string()).contains("nonAdvancedUses"),
+          "quiet-uses: report_json omits nonAdvancedUses when no mod used non-advanced functions");
+
+    // Helper: simulates game_functions_service.cpp map_extension() for a hooks.json write or query.
+    auto run_map_phase = [&](const char* phase) -> std::vector<std::string> {
+        std::vector<NonAdvancedUseSummary> summaries;
+        (void)core.report_json_string(phase_writes_hooks_map(phase) ? &summaries : nullptr);
+        std::vector<std::string> out;
+        for (const auto& s : summaries) out.push_back(format_non_advanced_summary(s.owner_name, s.count));
+        return out;
+    };
+
+    check(!phase_writes_hooks_map("query") && phase_writes_hooks_map("boot") && phase_writes_hooks_map("world") &&
+              phase_writes_hooks_map("change") && phase_writes_hooks_map(nullptr),
+          "quiet-uses: query phase skips flush while file-write phases flush");
+
+    // 1. 12 functions of mod A -> 8 individual lines + one summary line with 4 on the next hooks.json write.
+    for (uint32_t i = 0; i < 12; ++i) {
+        check(api->call(kModA, kBaseSid + i, &frame) == KILN_OK, "quiet-uses: mod A call " + std::to_string(i));
+    }
+    {
+        std::lock_guard l(cap.mu);
+        check(cap.lines.size() == 8,
+              "quiet-uses: 12 functions of mod A log 8 individual lines, got " + std::to_string(cap.lines.size()));
+    }
+    check(host.notify_count.load() >= 12, "quiet-uses: non-advanced uses mark hooks.json dirty");
+    // A query does not consume the pending burst.
+    check(run_map_phase("query").empty(), "quiet-uses: hooks.json query does not emit or consume summaries");
+    const auto s1 = run_map_phase("change");
+    check(s1.size() == 1 &&
+              s1[0] == "game_functions: mod:alpha uses 4 more functions of the game that may change in any Kiln release "
+                       "(kiln/state/hooks.json lists them).",
+          "quiet-uses: first hooks.json write emits one summary line with 4");
+    check(run_map_phase("change").empty(), "quiet-uses: next write with 0 new uses emits nothing");
+
+    // 2. 3 more functions of mod A later -> 0 new individual lines, one summary with 3; hooks.json has all 15.
+    for (uint32_t i = 12; i < 15; ++i) {
+        check(api->call(kModA, kBaseSid + i, &frame) == KILN_OK, "quiet-uses: mod A later call " + std::to_string(i));
+    }
+    {
+        std::lock_guard l(cap.mu);
+        check(cap.lines.size() == 8, "quiet-uses: later uses of mod A emit no individual lines");
+    }
+    const auto s2 = run_map_phase("change");
+    check(s2.size() == 1 &&
+              s2[0] == "game_functions: mod:alpha uses 3 more functions of the game that may change in any Kiln release "
+                       "(kiln/state/hooks.json lists them).",
+          "quiet-uses: later hooks.json write emits delta summary with 3");
+    check(run_map_phase("change").empty(), "quiet-uses: no duplicate summary after delta flush");
+    {
+        const json rep = json::parse(core.report_json_string());
+        size_t alpha_rows = 0;
+        if (rep.contains("nonAdvancedUses") && rep["nonAdvancedUses"].is_array()) {
+            for (const auto& item : rep["nonAdvancedUses"]) {
+                if (item.value("mod", "") == "mod:alpha") ++alpha_rows;
+            }
+        }
+        check(alpha_rows == 15,
+              "quiet-uses: hooks.json nonAdvancedUses lists all 15 functions of mod A, got " +
+                  std::to_string(alpha_rows));
+    }
+
+    // 3. A second mod counts independently; a mod with exactly 8 gets 8 lines and no summary.
+    for (uint32_t i = 0; i < 10; ++i) {
+        check(api->call(kModB, kBaseSid + i, &frame) == KILN_OK, "quiet-uses: mod B call " + std::to_string(i));
+    }
+    for (uint32_t i = 0; i < 8; ++i) {
+        check(api->call(kModExact8, kBaseSid + i, &frame) == KILN_OK,
+              "quiet-uses: exact8 call " + std::to_string(i));
+    }
+    {
+        std::lock_guard l(cap.mu);
+        check(cap.lines.size() == 8 + 8 + 8,
+              "quiet-uses: mod B and exact8 each get their own 8 lines, got " + std::to_string(cap.lines.size()));
+    }
+    const auto s3 = run_map_phase("change");
+    check(s3.size() == 1 &&
+              s3[0] == "game_functions: native:beta uses 2 more functions of the game that may change in any Kiln "
+                       "release (kiln/state/hooks.json lists them).",
+          "quiet-uses: second mod summary is independent and exact8 emits no summary");
+
+    // 4. Unload and reload starts at 0 (without affecting other mods).
+    {
+        std::lock_guard l(host.mu);
+        host.revoked_owners.insert(kModA);
+    }
+    (void)api->revoke_owner(kModA);
+    // Mod B is untouched by mod A retiring.
+    check(api->call(kModB, kBaseSid + 10, &frame) == KILN_OK, "quiet-uses: mod B still active after mod A retires");
+    const auto s_beta = run_map_phase("change");
+    check(s_beta.size() == 1 &&
+              s_beta[0] == "game_functions: native:beta uses 1 more functions of the game that may change in any Kiln "
+                           "release (kiln/state/hooks.json lists them).",
+          "quiet-uses: retiring mod A does not reset mod B");
+    // Mod A reloads with a new owner id and uses the same 10 functions again -> starts at 0 (8 lines + summary of 2).
+    const size_t before_reload_lines = [&] {
+        std::lock_guard l(cap.mu);
+        return cap.lines.size();
+    }();
+    for (uint32_t i = 0; i < 10; ++i) {
+        check(api->call(kModAReload, kBaseSid + i, &frame) == KILN_OK,
+              "quiet-uses: reloaded mod A call " + std::to_string(i));
+    }
+    {
+        std::lock_guard l(cap.mu);
+        check(cap.lines.size() - before_reload_lines == 8,
+              "quiet-uses: reloaded mod A starts at 0 and logs 8 individual lines, got " +
+                  std::to_string(cap.lines.size() - before_reload_lines));
+    }
+    const auto s4 = run_map_phase("change");
+    check(s4.size() == 1 &&
+              s4[0] == "game_functions: mod:alpha uses 2 more functions of the game that may change in any Kiln release "
+                       "(kiln/state/hooks.json lists them).",
+          "quiet-uses: reloaded mod A summarizes the remaining 2");
+    check(json::parse(core.report_json_string())["nonAdvancedUses"].size() == 15 + 11 + 8,
+          "quiet-uses: reload preserves the old functions without duplicating rows");
+
+    // Unload BEFORE flush discards pending count so a reloaded instance truly starts at 0.
+    {
+        NonAdvancedUseLog fresh;
+        size_t verbose = 0;
+        for (int i = 0; i < 12; ++i)
+            if (fresh.note(400, "mod:early-unload", i) == NonAdvancedUseLog::Notice::Individual) ++verbose;
+        check(verbose == 8, "quiet-uses: early-unload initial 8 verbose");
+        fresh.retire(400);
+        size_t after_verbose = 0;
+        for (int i = 0; i < 5; ++i)
+            if (fresh.note(401, "mod:early-unload", i) == NonAdvancedUseLog::Notice::Individual) ++after_verbose;
+        std::vector<NonAdvancedUseSummary> batch;
+        fresh.drain_summaries(batch);
+        check(after_verbose == 5 && batch.empty(),
+              "quiet-uses: retiring before flush resets pending to 0 for reloaded mod");
+        check(fresh.note(402, "mod:early-unload", 1) == NonAdvancedUseLog::Notice::Repeat,
+              "quiet-uses: simultaneous owners share the same name and first-use set");
+        fresh.retire(401);
+        check(fresh.note(402, "mod:early-unload", 2) == NonAdvancedUseLog::Notice::Repeat,
+              "quiet-uses: only the last retiring owner resets the count");
+    }
+
+    // 5. Concurrent hammer across threads (note + drain_summaries + report_json + retire) under TSan.
+    {
+        constexpr uint32_t kMtMods = 4;
+        constexpr uint32_t kMtFns = 20;
+        for (uint32_t m = 0; m < kMtMods; ++m) {
+            std::lock_guard l(host.mu);
+            host.owner_names[500 + m] = "mod:mt-" + std::to_string(m);
+            host.advanced_mod_owners.insert(500 + m);
+        }
+        for (KilnOwner o = 600; o < 606; ++o) {
+            host.owner_names[o] = "mod:mt-churn";
+            host.advanced_mod_owners.insert(o);
+        }
+        std::atomic<bool> done{false};
+        std::mutex sum_mu;
+        std::map<std::string, size_t> drained_totals;
+        std::thread writer([&] {
+            while (!done.load(std::memory_order_acquire)) {
+                const auto batch = drain();
+                if (!batch.empty()) {
+                    std::lock_guard l(sum_mu);
+                    for (const auto& s : batch) drained_totals[s.owner_name] += s.count;
+                }
+                std::this_thread::yield();
+            }
+        });
+        std::vector<std::thread> workers;
+        for (uint32_t t = 0; t < 4; ++t) {
+            workers.emplace_back([&, t] {
+                KilnCallFrame tf{};
+                for (uint32_t i = 0; i < kMtFns; ++i) {
+                    const uint32_t fi = (i + t * 5) % kMtFns;
+                    for (uint32_t m = 0; m < kMtMods; ++m) {
+                        (void)api->call(500 + m, kBaseSid + fi, &tf);
+                    }
+                }
+            });
+        }
+        std::thread churner([&] {
+            for (KilnOwner o = 600; o < 606; ++o) {
+                KilnCallFrame tf{};
+                for (int i = 0; i < 11; ++i) (void)api->call(o, kBaseSid + i, &tf);
+                (void)api->revoke_owner(o);
+            }
+        });
+        for (auto& w : workers) w.join();
+        churner.join();
+        done.store(true, std::memory_order_release);
+        writer.join();
+        for (const auto& s : drain()) drained_totals[s.owner_name] += s.count;
+
+        std::map<std::string, size_t> verbose_totals;
+        {
+            std::lock_guard l(cap.mu);
+            for (const auto& line : cap.lines) {
+                for (uint32_t m = 0; m < kMtMods; ++m) {
+                    const std::string prefix = "game_functions: mod:mt-" + std::to_string(m) + " uses ";
+                    if (line.rfind(prefix, 0) == 0) ++verbose_totals["mod:mt-" + std::to_string(m)];
+                }
+            }
+        }
+        for (uint32_t m = 0; m < kMtMods; ++m) {
+            const std::string name = "mod:mt-" + std::to_string(m);
+            check(verbose_totals[name] == 8 && drained_totals[name] == kMtFns - 8,
+                  "quiet-uses: mt conservation for " + name + " (verbose=" + std::to_string(verbose_totals[name]) +
+                      ", summarized=" + std::to_string(drained_totals[name]) + ")");
+        }
+    }
+    s_cap = nullptr;
 }
 
 // ---- wrap(): a raw link the service knows about ----------------------------------------------------------------------
@@ -5877,6 +6259,20 @@ void test_reads_while_nobody_wraps() {
               first.callee_id == kTarget && std::string(first.display_name) == "Around: First" &&
               std::string(first.callee) == "test.target" && first.reason[0] == '\0',
           "calls: what a name is");
+    check(std::string(first.symbol) == "calls/First" && first.size == sizeof(KilnGameCallPointInfo), "calls: its symbol");
+    // a caller built before 1.0 passes the size without symbol: it gets what it knows and nothing past it
+    constexpr uint32_t kOldSize = 592;
+    KilnGameCallPointInfo old;
+    std::memset(&old, 0x5A, sizeof old);
+    old.size = kOldSize;
+    check(api->find_call(str("test.around#first"), &old) == KILN_OK && old.size == kOldSize &&
+              std::string(old.name) == "test.around#first" && old.reason[0] == '\0' && old.symbol[0] == 0x5A &&
+              old.symbol[95] == 0x5A,
+          "calls: the older size is answered without the symbol");
+    old.size = kOldSize - 1;
+    check(api->find_call(str("test.around#first"), &old) == KILN_ERR_INVALID_ARGUMENT &&
+              api->call_at(kAround, 0, &old) == KILN_ERR_INVALID_ARGUMENT,
+          "calls: shorter than that is refused");
     KilnGameCallPointInfo at{};
     at.size = sizeof(at);
     check(api->call_at(kAround, 1, &at) == KILN_OK && std::string(at.name) == "test.around#next" && at.call_index == 1,
@@ -6044,6 +6440,7 @@ int main() {
     test_resolve_address();
     test_compat_overlaps_game_function();
     test_generated_bindings_e2e();
+    test_render_stage_effects();
     test_reentrancy_fault_recovery_and_edge_cases();
     test_after_unwind_safety();
     test_call_ex_bypass_and_downstream();
@@ -6072,6 +6469,7 @@ int main() {
     test_sampled_timing_and_fast_paths();
     test_open_stability_tiers_and_first_use_logging();
     test_first_use_note_stays_off_the_hot_path();
+    test_non_advanced_use_log_summary();
     wraps::run();
     calls::run();
     // The seq_cst path (Wine/Proton, TSan, no membarrier) under the same hammer; quiescent here, as the seam requires.

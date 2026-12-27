@@ -63,6 +63,7 @@ struct FuncDesc {
 inline constexpr TapDesc kTaps_Ui_GameUiFrame[] = {
     {"slotLoaded", "preview/UiSlotHook", "ui.character_preview_backend", KILN_GF_TAP_OBSERVE, false, KILN_GF_REG_RCX, 0ull},
     {"confirmInsert", "ui/ConfirmFrameInsert", "", KILN_GF_TAP_OBSERVE, false, 0ull, 0ull},
+    {"screenBegin", "ui/NativeScreenBegin", "", KILN_GF_TAP_OBSERVE, false, 0ull, 0ull},
 };
 
 inline constexpr KilnSigArg kParams_Ui_GameUiFrame[] = {
@@ -561,6 +562,10 @@ inline constexpr KilnSigArg kParams_Ui_EntityCheckSequence[] = {
     {{"registry", 8}, KILN_SIG_PTR, 8u},
 };
 
+inline constexpr CallDesc kCalls_Ui_MapCanvasDraw[] = {
+    {"picture", "Map Canvas Draw: Look up a map tile", "ui/MapCanvasDraw.PictureCall", "", 0x003604ecu, KILN_GF_SIDE_CLIENT},
+};
+
 inline constexpr KilnSigArg kParams_Ui_MapCanvasDraw[] = {
     {{"scope", 5}, KILN_SIG_PTR, 8u},
     {{"view", 4}, KILN_SIG_PTR, 8u},
@@ -679,6 +684,10 @@ inline constexpr TapDesc kTaps_Ui_ItemDetail[] = {
     {"afterStats", "ui/DetailAfterStats", "", KILN_GF_TAP_OBSERVE, false, KILN_GF_REG_R15, 0ull},
     {"contentEnd", "ui/DetailContentEnd", "ui.tooltip.lines", KILN_GF_TAP_OBSERVE, false, KILN_GF_REG_R15 | KILN_GF_REG_RBP, 0ull},
     {"linesAppend", "ui/DetailLinesAppend", "", KILN_GF_TAP_OBSERVE, false, KILN_GF_REG_R15 | KILN_GF_REG_RBP, 0ull},
+};
+
+inline constexpr CallDesc kCalls_Ui_ItemDetail[] = {
+    {"textColumnEnd", "Item Detail Tooltip Draw: Close the text column", "ui/ItemDetail.TextColumnEndCall", "", 0x00360015u, KILN_GF_SIDE_CLIENT},
 };
 
 inline constexpr KilnSigArg kParams_Ui_ItemDetail[] = {
@@ -2351,6 +2360,51 @@ inline constexpr KilnSigArg kParams_Audio_VoiceSetPitch[] = {
     {{"pitch", 5}, KILN_SIG_F32, 4u},
 };
 
+inline constexpr KilnSigArg kParams_Audio_MixVoice[] = {
+    {{"output", 6}, KILN_SIG_PTR, 8u},
+    {{"source", 6}, KILN_SIG_PTR, 8u},
+    {{"voice", 5}, KILN_SIG_PTR, 8u},
+    {{"mixer", 5}, KILN_SIG_PTR, 8u},
+    {{"send", 4}, KILN_SIG_PTR, 8u},
+    {{"listener", 8}, KILN_SIG_PTR, 8u},
+    {{"gain", 4}, KILN_SIG_F32, 4u},
+};
+
+inline constexpr KilnSigArg kParams_Audio_UpdateLoads[] = {
+    {{"mixer", 5}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Audio_QueueAudio[] = {
+    {{"queue", 5}, KILN_SIG_PTR, 8u},
+    {{"command", 7}, KILN_SIG_PTR, 8u},
+    {{"timeout", 7}, KILN_SIG_S64, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Audio_SceneLookup[] = {
+    {{"system", 6}, KILN_SIG_PTR, 8u},
+    {{"scene", 5}, KILN_SIG_U32, 4u},
+};
+
+inline constexpr KilnSigArg kParams_Audio_BusLookup[] = {
+    {{"mixer", 5}, KILN_SIG_PTR, 8u},
+    {{"bus", 3}, KILN_SIG_U32, 4u},
+};
+
+inline constexpr KilnSigArg kParams_Audio_CacheIndex[] = {
+    {{"cache", 5}, KILN_SIG_PTR, 8u},
+    {{"handle", 6}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Audio_RetainSample[] = {
+    {{"mixer", 5}, KILN_SIG_PTR, 8u},
+    {{"handle", 6}, KILN_SIG_U32, 4u},
+};
+
+inline constexpr KilnSigArg kParams_Audio_ReleaseSample[] = {
+    {{"mixer", 5}, KILN_SIG_PTR, 8u},
+    {{"handle", 6}, KILN_SIG_U32, 4u},
+};
+
 inline constexpr KilnSigArg kParams_Audio_InstanceLookup[] = {
     {{"soundSystem", 11}, KILN_SIG_PTR, 8u},
     {{"instance", 8}, KILN_SIG_U32, 4u},
@@ -3329,6 +3383,10 @@ inline constexpr TapDesc kTaps_Client_InputMessage[] = {
 
 inline constexpr TapDesc kTaps_Preview_LocalProducer[] = {
     {"predicateResult", "preview/PredicateResult", "ui.character_preview_backend", KILN_GF_TAP_MODIFY, false, KILN_GF_REG_RAX, KILN_GF_REG_RAX},
+};
+
+inline constexpr CallDesc kCalls_Preview_LocalProducer[] = {
+    {"rowsBegin", "Character Preview Local Producer: Rows Begin", "preview/LocalProducer.RowsBeginCall", "ui.character_preview_backend", 0x00360076u, KILN_GF_SIDE_CLIENT},
 };
 
 inline constexpr TapDesc kTaps_Preview_ClientTeardown[] = {
@@ -4539,6 +4597,10 @@ inline constexpr KilnSigArg kParams_Ui_HintDivider[] = {
     {{"alpha", 5}, KILN_SIG_F32, 4u},
 };
 
+inline constexpr CallDesc kCalls_Ui_MapInput[] = {
+    {"pinEditor", "World Map Input: Edit a custom pin name", "ui/MapInput.PinEditorCall", "", 0x003604f3u, KILN_GF_SIDE_CLIENT},
+};
+
 inline constexpr KilnSigArg kParams_Ui_MapInput[] = {
     {{"widget", 6}, KILN_SIG_PTR, 8u},
     {{"mapState", 8}, KILN_SIG_PTR, 8u},
@@ -4607,6 +4669,42 @@ inline constexpr KilnSigArg kParams_Ui_ErrorRespond[] = {
 inline constexpr KilnSigArg kParams_Ui_FocusGroupBegin[] = {
     {{"group", 5}, KILN_SIG_PTR, 8u},
     {{"config", 6}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Ui_TileRowBegin[] = {
+    {{"scope", 5}, KILN_SIG_PTR, 8u},
+    {{"name", 4}, KILN_SIG_PTR, 8u},
+    {{"spacing", 7}, KILN_SIG_F32, 4u},
+};
+
+inline constexpr KilnSigArg kParams_Ui_PostListWorlds[] = {
+    {{"uiRoot", 6}, KILN_SIG_PTR, 8u},
+    {{"first", 5}, KILN_SIG_U32, 4u},
+    {{"count", 5}, KILN_SIG_U32, 4u},
+};
+
+inline constexpr KilnSigArg kParams_Ui_PostSelectCharacter[] = {
+    {{"uiRoot", 6}, KILN_SIG_PTR, 8u},
+    {{"player", 6}, KILN_SIG_U32, 4u},
+    {{"slot", 4}, KILN_SIG_U16, 2u},
+};
+
+inline constexpr KilnSigArg kParams_Ui_PostSelectWorld[] = {
+    {{"uiRoot", 6}, KILN_SIG_PTR, 8u},
+    {{"slot", 4}, KILN_SIG_U16, 2u},
+};
+
+inline constexpr KilnSigArg kParams_Ui_PostSessionArea[] = {
+    {{"uiRoot", 6}, KILN_SIG_PTR, 8u},
+    {{"mode", 4}, KILN_SIG_U8, 1u},
+};
+
+inline constexpr KilnSigArg kParams_Ui_PostStart[] = {
+    {{"uiRoot", 6}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr CallDesc kCalls_Ui_PlaySelectTile[] = {
+    {"picture", "Play Tile Picture", "ui/PlaySelectTile.PictureCall", "", 0x003602b0u, KILN_GF_SIDE_CLIENT},
 };
 
 inline constexpr KilnSigArg kParams_Ui_PlaySelectTile[] = {
@@ -4697,6 +4795,10 @@ inline constexpr KilnSigArg kParams_World_EntityComponent[] = {
     {{"registry", 8}, KILN_SIG_PTR, 8u},
     {{"type", 4}, KILN_SIG_PTR, 8u},
     {{"entity", 6}, KILN_SIG_U32, 4u},
+};
+
+inline constexpr TapDesc kTaps_World_GuardedTeleportUpdate[] = {
+    {"hold", "world/TeleportApplyHold", "world.teleport_wait", KILN_GF_TAP_MODIFY, true, KILN_GF_REG_RSI | KILN_GF_REG_RBP | KILN_GF_REG_RSP, KILN_GF_REG_RIP},
 };
 
 inline constexpr CallDesc kCalls_World_GuardedTeleportUpdate[] = {
@@ -4940,6 +5042,34 @@ inline constexpr KilnSigArg kParams_Render_BindingLayoutRelease[] = {
 inline constexpr KilnSigArg kParams_Render_VertexLayoutCreate[] = {
     {{"graphics", 8}, KILN_SIG_PTR, 8u},
     {{"entries", 7}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Render_MeshBuffer[] = {
+    {{"range", 5}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Render_MeshLayoutCreate[] = {
+    {{"backend", 7}, KILN_SIG_PTR, 8u},
+    {{"description", 11}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Render_MeshPipelineCreate[] = {
+    {{"backend", 7}, KILN_SIG_PTR, 8u},
+    {{"description", 11}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Render_MeshObjectRelease[] = {
+    {{"graphics", 8}, KILN_SIG_PTR, 8u},
+    {{"object", 6}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Render_GraphClose[] = {
+    {{"ownerSlot", 9}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Render_MeshDepth[] = {
+    {{"destination", 11}, KILN_SIG_PTR, 8u},
+    {{"state", 5}, KILN_SIG_PTR, 8u},
 };
 
 inline constexpr KilnSigArg kParams_Render_MarkerBegin[] = {
@@ -5285,6 +5415,7 @@ inline constexpr CallDesc kCalls_Ui_CollectionMenu[] = {
 
 inline constexpr CallDesc kCalls_Ui_SurvivalMeters[] = {
     {"shroudTimer", "Survival Meters: Shroud Timer", "ui/SurvivalMeters.ShroudTimerCall", "", 0x00360306u, KILN_GF_SIDE_CLIENT},
+    {"shroudMessage", "Survival Meters: Draw the message below the timer", "ui/SurvivalMeters.ShroudMessageCall", "", 0x003604edu, KILN_GF_SIDE_CLIENT},
 };
 
 inline constexpr CallDesc kCalls_Ui_ItemDetailFooter[] = {
@@ -5317,6 +5448,7 @@ inline constexpr CallDesc kCalls_Ui_MaterialCatalog[] = {
 
 inline constexpr CallDesc kCalls_Ui_PlaySelectMenu[] = {
     {"tileFocus", "Play Menu: Tile Focus Group", "ui/PlaySelectMenu.TileFocusCall", "", 0x00360301u, KILN_GF_SIDE_CLIENT},
+    {"tileRow", "Play Menu: Space Between Tiles", "ui/PlaySelectMenu.TileRowCall", "", 0x003603cfu, KILN_GF_SIDE_CLIENT},
     {"tileSize", "Play Menu: Tile Size", "ui/PlaySelectMenu.TileSizeCall", "", 0x003602fdu, KILN_GF_SIDE_CLIENT},
     {"joinTileSize", "Play Menu: Join Tile Size", "ui/PlaySelectMenu.JoinTileSizeCall", "", 0x003602fdu, KILN_GF_SIDE_CLIENT},
     {"sessionStarterTile", "Play Menu: Session Starter Tile", "ui/PlaySelectMenu.SessionStarterTileCall", "", 0x003601cdu, KILN_GF_SIDE_CLIENT},
@@ -5335,6 +5467,10 @@ inline constexpr CallDesc kCalls_Ui_TextInputDialog[] = {
     {"fifthFieldState", "Text Input Dialog: Fifth Field State", "ui/TextInputDialog.FifthFieldStateCall", "", 0x0036002au, KILN_GF_SIDE_CLIENT},
 };
 
+inline constexpr KilnSigArg kParams_Ui_TextInputDialog[] = {
+    {{"desc", 4}, KILN_SIG_PTR, 8u},
+};
+
 inline constexpr CallDesc kCalls_Players_LocalTravelRefusal[] = {
     {"travelCheck", "Local Travel Refusal: Travel Check", "players/LocalTravelRefusal.TravelCheckCall", "", 0x00360307u, KILN_GF_SIDE_CLIENT},
 };
@@ -5350,12 +5486,188 @@ inline constexpr TapDesc kTaps_World_TravelCasts[] = {
     {"passEnd", "world/TravelPassEnd", "world.travel_casts", KILN_GF_TAP_OBSERVE, true, KILN_GF_REG_RBP, 0ull},
 };
 
-inline constexpr TapDesc kTaps_World_TeleportLanding[] = {
-    {"hold", "world/TeleportApplyHold", "world.teleport_wait", KILN_GF_TAP_MODIFY, true, KILN_GF_REG_RSI | KILN_GF_REG_RBP | KILN_GF_REG_RSP, KILN_GF_REG_RIP},
+inline constexpr CallDesc kCalls_Client_Cursor[] = {
+    {"rowsBegin", "Cursor System: Rows Begin", "client/CursorSystem.RowsBeginCall", "", 0x00360076u, KILN_GF_SIDE_CLIENT},
+};
+
+inline constexpr CallDesc kCalls_Items_ActionbarSetup[] = {
+    {"rowsBegin", "Action Bar Setup System: Rows Begin", "items/ActionbarSetupSystem.RowsBeginCall", "", 0x00360076u, KILN_GF_SIDE_BOTH},
+};
+
+inline constexpr CallDesc kCalls_Visuals_CollectionModels[] = {
+    {"rowsBegin", "Collection Models System: Rows Begin", "visuals/CollectionModelsSystem.RowsBeginCall", "", 0x00360076u, KILN_GF_SIDE_CLIENT},
+};
+
+inline constexpr CallDesc kCalls_Items_InventorySetup[] = {
+    {"rowsBegin", "Inventory Setup System: Rows Begin", "items/InventorySetupSystem.RowsBeginCall", "", 0x00360076u, KILN_GF_SIDE_BOTH},
+};
+
+inline constexpr CallDesc kCalls_Items_InventorySetupInit[] = {
+    {"rowsBegin", "Inventory Setup Init System: Rows Begin", "items/InventorySetupInitSystem.RowsBeginCall", "", 0x00360076u, KILN_GF_SIDE_BOTH},
+};
+
+inline constexpr CallDesc kCalls_Ui_UnlockedRecipes[] = {
+    {"rowsBegin", "Unlocked Recipes UI System: Rows Begin", "ui/UnlockedRecipesSystem.RowsBeginCall", "", 0x00360076u, KILN_GF_SIDE_CLIENT},
+};
+
+inline constexpr TapDesc kTaps_Ui_AdaptiveTriggers[] = {
+    {"picked", "triggers/AdaptiveTriggersPicked", "ui.pad_triggers.game", KILN_GF_TAP_OBSERVE, false, KILN_GF_REG_RBX | KILN_GF_REG_RDI, 0ull},
+};
+
+inline constexpr KilnSigArg kParams_Ui_AdaptiveTriggers[] = {
+    {{"context", 7}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Ui_SettingOptionBool[] = {
+    {{"desc", 4}, KILN_SIG_PTR, 8u},
+    {{"value", 5}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr TapDesc kTaps_Ui_PlayStateUiOpacity[] = {
+    {"opacity", "ui/PlayStateUiOpacity", "ui.game_hud_play_hide", KILN_GF_TAP_MODIFY, false, 0ull, KILN_GF_REG_XMM0},
+};
+
+inline constexpr KilnSigArg kParams_Gameplay_OfferDistance[] = {
+    {{"query", 5}, KILN_SIG_PTR, 8u},
+    {{"hits", 4}, KILN_SIG_PTR, 8u},
+    {{"root", 4}, KILN_SIG_U32, 4u},
+    {{"feet", 4}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_World_ShroudSet[] = {
+    {{"mapping", 7}, KILN_SIG_PTR, 8u},
+    {{"patch", 5}, KILN_SIG_U32, 4u},
+    {{"shroudOn", 8}, KILN_SIG_U8, 1u},
+};
+
+inline constexpr KilnSigArg kParams_World_ShroudUpdate[] = {
+    {{"mapping", 7}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Saves_CheckHeader[] = {
+    {{"bytes", 5}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Saves_Start[] = {
+    {{"output", 6}, KILN_SIG_PTR, 8u},
+    {{"writer", 6}, KILN_SIG_PTR, 8u},
+    {{"key", 3}, KILN_SIG_PTR, 8u},
+    {{"id", 2}, KILN_SIG_PTR, 8u},
+    {{"name", 4}, KILN_SIG_PTR, 8u},
+    {{"account", 7}, KILN_SIG_U64, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Build_TilePoll[] = {
+    {{"output", 6}, KILN_SIG_PTR, 8u},
+    {{"queue", 5}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr CallDesc kCalls_Build_TileReads[] = {
+    {"firstPoll", "Finished Tile Reads: First finished tile", "build/TileReads.FirstPollCall", "", 0x003604e6u, KILN_GF_SIDE_BOTH},
+    {"nextPoll", "Finished Tile Reads: Next finished tile", "build/TileReads.NextPollCall", "", 0x003604e6u, KILN_GF_SIDE_BOTH},
+};
+
+inline constexpr KilnSigArg kParams_Render_FogModelLoad[] = {
+    {{"manager", 7}, KILN_SIG_PTR, 8u},
+    {{"handle", 6}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Render_FogModelUpdate[] = {
+    {{"scene", 5}, KILN_SIG_PTR, 8u},
+    {{"level", 5}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr CallDesc kCalls_Ui_MapPictureJob[] = {
+    {"copy", "Map Picture Loading Job: Copy the loaded picture", "ui/MapPictureJob.CopyCall", "", 0x003604ebu, KILN_GF_SIDE_CLIENT},
+};
+
+inline constexpr KilnSigArg kParams_Ui_MapPictureCopy[] = {
+    {{"job", 3}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Ui_MapPicture[] = {
+    {{"ui", 2}, KILN_SIG_PTR, 8u},
+    {{"image", 5}, KILN_SIG_PTR, 8u},
+    {{"key", 3}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Ui_HudShroudMessage[] = {
+    {{"state", 5}, KILN_SIG_PTR, 8u},
+    {{"animation", 9}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr CallDesc kCalls_Ui_ShroudSounds[] = {
+    {"deadly", "Shroud Sounds: Enter deadly Shroud", "ui/ShroudSounds.DeadlyCall", "", 0x00360022u, KILN_GF_SIDE_CLIENT},
+    {"enter", "Shroud Sounds: Enter normal Shroud", "ui/ShroudSounds.EnterCall", "", 0x003604efu, KILN_GF_SIDE_CLIENT},
+};
+
+inline constexpr KilnSigArg kParams_Ui_PlaySoundPaused[] = {
+    {{"last", 4}, KILN_SIG_PTR, 8u},
+    {{"sound", 5}, KILN_SIG_PTR, 8u},
+    {{"wait", 4}, KILN_SIG_S64, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Quests_PlayerHas[] = {
+    {{"registry", 8}, KILN_SIG_PTR, 8u},
+    {{"knowledge", 9}, KILN_SIG_PTR, 8u},
+    {{"player", 6}, KILN_SIG_S32, 4u},
+};
+
+inline constexpr KilnSigArg kParams_Assets_ResourceGet[] = {
+    {{"output", 6}, KILN_SIG_PTR, 8u},
+    {{"registry", 8}, KILN_SIG_PTR, 8u},
+    {{"handle", 6}, KILN_SIG_U32, 4u},
+};
+
+inline constexpr KilnSigArg kParams_Assets_ResourceRelease[] = {
+    {{"registry", 8}, KILN_SIG_PTR, 8u},
+    {{"handle", 6}, KILN_SIG_U32, 4u},
+};
+
+inline constexpr KilnSigArg kParams_Ui_PinEditor[] = {
+    {{"anchor", 6}, KILN_SIG_PTR, 8u},
+    {{"pin", 3}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Ui_AltarRename[] = {
+    {{"unused", 6}, KILN_SIG_PTR, 8u},
+    {{"entity", 6}, KILN_SIG_U32, 4u},
+    {{"name", 4}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr CallDesc kCalls_Ui_LootHud[] = {
+    {"itemView", "Loot Window: Show the selected item", "ui/LootHud.ItemViewCall", "", 0x003604f6u, KILN_GF_SIDE_CLIENT},
+};
+
+inline constexpr KilnSigArg kParams_Ui_ItemView[] = {
+    {{"request", 7}, KILN_SIG_PTR, 8u},
+    {{"b", 1}, KILN_SIG_U64, 8u},
+    {{"c", 1}, KILN_SIG_U64, 8u},
+    {{"d", 1}, KILN_SIG_U64, 8u},
+};
+
+inline constexpr CallDesc kCalls_World_ShroudStep[] = {
+    {"update", "World Shroud Step: Apply the world mapping", "world/ShroudStep.UpdateCall", "", 0x003604e3u, KILN_GF_SIDE_BOTH},
+};
+
+inline constexpr CallDesc kCalls_World_ShroudCreate[] = {
+    {"update", "Create Shroud Mapping: First update of a new mapping", "world/ShroudCreate.UpdateCall", "", 0x003604e3u, KILN_GF_SIDE_BOTH},
+};
+
+inline constexpr CallDesc kCalls_World_ShroudClientStep[] = {
+    {"update", "Client Shroud Step: Apply the client mapping", "world/ShroudClientStep.UpdateCall", "", 0x003604e3u, KILN_GF_SIDE_CLIENT},
+};
+
+inline constexpr CallDesc kCalls_World_ShroudRootGone[] = {
+    {"clear", "World Shroud Root Gone: Clear Patch", "world/ShroudRootGone.ClearCall", "", 0x003604e2u, KILN_GF_SIDE_BOTH},
+};
+
+inline constexpr CallDesc kCalls_World_ShroudClientRootGone[] = {
+    {"clear", "Client Shroud Root Gone: Clear Patch", "world/ShroudClientRootGone.ClearCall", "", 0x003604e2u, KILN_GF_SIDE_CLIENT},
 };
 
 inline constexpr FuncDesc kFunctions[] = {
-    {"ui.gameUiFrame", "Game UI Frame", "ui/GameUiFrame", "", 0x00360001u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_GameUiFrame, 2u},
+    {"ui.gameUiFrame", "Game UI Frame", "ui/GameUiFrame", "", 0x00360001u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_GameUiFrame, 3u},
     {"ui.recordFrame", "Render Frame Recording", "preview/RecordFrame", "", 0x00360002u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, 0u, 1u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_RecordFrame, 2u},
     {"ui.dispatchCommand", "UI Command Dispatch", "clientitems/UiDispatch", "", 0x00360003u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"ui.commandLoop", "UI Command Loop", "clientitems/UiCommandLoop", "", 0x00360004u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
@@ -5398,7 +5710,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"ui.systemMenuEntry", "System Menu Entry", "ui/SystemMenuEntry", "", 0x00360026u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 3u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
     {"ui.craftingMenu", "Crafting Menu Draw", "ui/CraftingMenu", "ui.crafting", 0x00360027u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"chat.chatLogAdd", "Chat Log Add", "chat/ChatLogAdd", "", 0x00360028u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL | KILN_GF_MODE_OVERRIDE, 9u, 5u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
-    {"chat.textInputProcess", "Chat Text Input Process", "chatui/TextInputProcess", "", 0x00360029u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 4u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"chat.textInputProcess", "Chat Text Input Process", "chatui/TextInputProcess", "", 0x00360029u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 4u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"chat.textInputState", "Chat Text Input State", "chatui/TextInputState", "", 0x0036002au, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"chat.editSetText", "Chat Edit Set Text", "chatui/EditSetText", "", 0x0036002bu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"chat.textInputFocus", "Chat Text Input Focus", "chatui/TextInputFocus", "chat.ui.padkeyboard", 0x0036002cu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
@@ -5441,7 +5753,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"items.guidToItemId", "GUID To Sequence Id", "items/GuidToItemId", "", 0x0036004bu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL, 1u, 0u, KILN_SIG_U32, 4u, false, nullptr, 0u},
     {"ui.entityCheckGuidToSeq", "Entity Check GUID To Sequence", "ui/EntityCheckGuidToSeq", "ui.entity_check", 0x00360237u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 1u, 0u, KILN_SIG_U32, 4u, false, nullptr, 0u},
     {"ui.entityCheckSequence", "Entity Check Sequence Lookup", "ui/EntityCheckSequence", "ui.entity_check", 0x0036004cu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
-    {"ui.mapCanvasDraw", "Map Canvas Draw", "ui/MapCanvasDraw", "", 0x0036004du, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"ui.mapCanvasDraw", "Map Canvas Draw", "ui/MapCanvasDraw", "", 0x0036004du, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Ui_MapCanvasDraw, 1u},
     {"ui.entityScreenToggle", "Entity Screen Toggle", "ui/EntityScreenToggle", "", 0x0036004eu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_U64, 8u, false, nullptr, 0u},
     {"ui.mapViewFocus", "Map View Focus", "ui/MapViewFocus", "", 0x0036004fu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"ui.subLayerPush", "UI Sub-Layer Push", "ui/SubLayerPush", "map.layers", 0x00360050u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
@@ -5460,7 +5772,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"ui.xpLineDraw", "XP Line Draw", "ui/XpLineDraw", "ui.hud.lines", 0x0036005du, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"ui.centerMessagePush", "Center Banner Message Push", "ui/CenterMessagePush", "ui.hud.banner", 0x0036005eu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"ui.slotAppearance", "Slot Appearance Options", "ui/SlotAppearance", "ui.slots.tint", 0x0036005fu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE, 4u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
-    {"ui.itemDetail", "Item Detail Tooltip Draw", "ui/ItemDetail", "", 0x00360060u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_ItemDetail, 6u},
+    {"ui.itemDetail", "Item Detail Tooltip Draw", "ui/ItemDetail", "", 0x00360060u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_ItemDetail, 6u, nullptr, nullptr, 0, kCalls_Ui_ItemDetail, 1u},
     {"ui.statValueDraw", "Item Tooltip Stat Value Draw", "ui/StatValueDraw", "", 0x00360061u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"ui.detailPower", "Item Power Formula", "ui/DetailPower", "ui.tooltip.values", 0x00360257u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_AFTER, 4u, 0u, KILN_SIG_U32, 4u, false, nullptr, 0u},
     {"ui.detailArmorAdd", "Item Armour Add", "ui/DetailArmorAdd", "ui.tooltip.values", 0x00360258u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 4u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
@@ -5722,6 +6034,15 @@ inline constexpr FuncDesc kFunctions[] = {
     {"audio.voiceoverUpdate", "Audio: Voiceover Update", "audio/VoiceoverUpdate", "", 0x00360153u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"audio.voiceoverLorePush", "Audio: Voiceover Lore Push", "audio/VoiceoverLorePush", "audio.narration", 0x00360154u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL, 5u, 1u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"audio.voiceSetPitch", "Audio: Voice Set Pitch", "audio/VoiceSetPitch", "audio.pitch", 0x00360298u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"audio.mixVoice", "Audio Mix Voice", "audio/MixVoice", "audio.mixer", 0x003604a6u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE | KILN_GF_MODE_CANCEL, 7u, 3u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
+    {"audio.updateLoads", "Audio Update Loads", "audio/UpdateLoads", "audio.mixer", 0x003604a7u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_AFTER, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"audio.queueAudio", "Audio Queue Audio", "audio/QueueAudio", "audio.mixer", 0x003604a8u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE, 3u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
+    {"audio.sceneLookup", "Audio Scene Lookup", "audio/SceneLookup", "audio.mixer", 0x003604a9u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"audio.busLookup", "Audio Bus Lookup", "audio/BusLookup", "audio.mixer", 0x003604aau, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"audio.cacheIndex", "Audio Cache Index", "audio/CacheIndex", "audio.mixer", 0x003604abu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_U64, 8u, false, nullptr, 0u},
+    {"audio.retainSample", "Audio Retain Sample", "audio/RetainSample", "audio.mixer", 0x003604acu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"audio.releaseSample", "Audio Release Sample", "audio/ReleaseSample", "audio.mixer", 0x003604adu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"audio.soundClock", "Audio Sound Clock", "audio/SoundClock", "audio.mixer", 0x003604aeu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 0u, 0u, KILN_SIG_S64, 8u, false, nullptr, 0u},
     {"audio.instanceLookup", "Audio: Instance Lookup", "audio/InstanceLookup", "audio.play", 0x00360299u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"audio.fxSoundAt", "Audio: FX Sound At A Place", "audio/FxSoundAt", "audio.game_sounds", 0x0036029au, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 6u, 2u, KILN_SIG_U32, 4u, false, nullptr, 0u},
     {"audio.fxSoundAttached", "Audio: FX Sound On An Entity", "audio/FxSoundAttached", "audio.game_sounds", 0x0036029bu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 7u, 3u, KILN_SIG_U32, 4u, false, nullptr, 0u},
@@ -5880,7 +6201,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"chat.hudChatWindow", "HUD Chat Window", "chatui/HudChatWindow", "", 0x003601e1u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Chat_HudChatWindow, 1u},
     {"client.inputWriter", "Client Input Writer", "client/InputWriter", "", 0x003601e2u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Client_InputWriter, 2u, nullptr, nullptr, 0, kCalls_Client_InputWriter, 1u},
     {"client.inputMessage", "Client Input Message Pack", "client/InputMessage", "client.game_input_sites", 0x003601e3u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Client_InputMessage, 1u},
-    {"preview.localProducer", "Character Preview Local Producer", "preview/LocalProducer", "ui.character_preview_backend", 0x003601e4u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Preview_LocalProducer, 1u},
+    {"preview.localProducer", "Character Preview Local Producer", "preview/LocalProducer", "ui.character_preview_backend", 0x003601e4u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Preview_LocalProducer, 1u, nullptr, nullptr, 0, kCalls_Preview_LocalProducer, 1u},
     {"preview.clientTeardown", "Client Teardown", "preview/ClientTeardown", "ui.character_preview_backend", 0x003601e5u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Preview_ClientTeardown, 1u},
     {"preview.rendererInit", "Renderer Init", "preview/RendererInit", "ui.character_preview_backend", 0x00360264u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 3u, 0u, KILN_SIG_PTR, 8u, false, kTaps_Preview_RendererInit, 1u},
     {"ui.itemDetailBar", "Item Detail Thumbnail Bar", "ui/DetailBarDraw", "ui.values.detail", 0x003601e6u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_ItemDetailBar, 1u},
@@ -6066,7 +6387,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"ui.errorWindow", "Error Window", "ui/ErrorWindow", "", 0x003602cfu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"vfx.destroyInstance", "Destroy Effect Instance", "vfx/DestroyInstance", "", 0x003602d0u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"vfx.setSettings", "Set Effect Settings", "vfx/SetSettings", "", 0x003602d1u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
-    {"render.instanceBind", "Bind Render Instances", "render/InstanceBind", "", 0x003602d4u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"render.instanceBind", "Bind Render Instances", "body/InstanceBindPose", "", 0x003602d4u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"render.instanceTransform", "Move Render Instances", "render/InstanceTransform", "", 0x003602d5u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 4u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"render.instanceStage", "Stage Render Instances", "render/InstanceStage", "", 0x003602d6u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"render.sdfDelete", "Delete Distance Field Instance", "render/SdfDelete", "", 0x003602d7u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
@@ -6100,8 +6421,8 @@ inline constexpr FuncDesc kFunctions[] = {
     {"players.writeAttributes", "Write Attributes", "players/WriteAttributes", "", 0x003602f3u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 1u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"players.writeMotion", "Write Motion", "players/WriteMotion", "", 0x003602f4u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 1u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"ui.hintDivider", "Hint Divider", "ui/HintDivider", "", 0x003602f5u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
-    {"ui.mapInput", "World Map Input", "ui/MapInput", "", 0x003602f6u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_OVERRIDE, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
-    {"ui.mapFilterMenu", "Map Filter Menu", "ui/MapFilterMenu", "", 0x003602f7u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_OVERRIDE, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"ui.mapInput", "World Map Input", "ui/MapInput", "", 0x003602f6u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_OVERRIDE, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Ui_MapInput, 1u},
+    {"ui.mapFilterMenu", "Map Filter Menu", "ui/MapFilterMenu", "", 0x003602f7u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_OVERRIDE, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"ui.mapMarkerMenu", "Map Marker Menu", "ui/MapMarkerMenu", "", 0x003602f8u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Ui_MapMarkerMenu, 1u},
     {"markers.mapPlayers", "Map Player Markers", "markers/MapPlayers", "", 0x003602f9u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"markers.mapPinDraw", "Map Pin Draw", "markers/MapPinDraw", "", 0x003602fau, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_OVERRIDE, 3u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
@@ -6112,7 +6433,13 @@ inline constexpr FuncDesc kFunctions[] = {
     {"ui.drawImageRef", "Draw Image By Reference", "ui/DrawImageRef", "", 0x003602ffu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 4u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"ui.errorRespond", "Error Window Respond", "ui/ErrorRespond", "", 0x00360300u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"ui.focusGroupBegin", "Focus Group Begin", "ui/FocusGroupBegin", "", 0x00360301u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
-    {"ui.playSelectTile", "Play Screen Tile", "ui/PlaySelectTile", "", 0x00360302u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 4u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
+    {"ui.tileRowBegin", "Play Tile Row", "ui/TileRowBegin", "", 0x003603cfu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"ui.postListWorlds", "List Saved Worlds", "ui/PostListWorlds", "", 0x003603ceu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
+    {"ui.postSelectCharacter", "Select Character", "emf/PostSelectCharacter", "", 0x003603cau, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
+    {"ui.postSelectWorld", "Select World", "emf/PostSelectWorld", "", 0x003603cbu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
+    {"ui.postSessionArea", "Set Session Mode", "emf/PostSessionArea", "", 0x003603ccu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
+    {"ui.postStart", "Start Play", "emf/PostStart", "", 0x003603cdu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 1u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
+    {"ui.playSelectTile", "Play Screen Tile", "ui/PlaySelectTile", "", 0x00360302u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 4u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Ui_PlaySelectTile, 1u},
     {"ui.playSelectTileTexts", "Play Screen Tile Texts", "ui/PlaySelectTileTexts", "", 0x00360303u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 4u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"ui.pushTextCommand", "Push Text Command", "ui/PushTextCommand", "", 0x00360304u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
     {"ui.closeServerBrowser", "Close Server Browser", "ui/CloseServerBrowser", "", 0x00360305u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 1u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
@@ -6121,12 +6448,12 @@ inline constexpr FuncDesc kFunctions[] = {
     {"world.shroudClear", "Shroud Sample Clear", "world/ShroudClear", "", 0x00360308u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_AFTER | KILN_GF_MODE_OVERRIDE, 1u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
     {"players.jumpStep", "Jump Step", "players/JumpStep", "", 0x00360309u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE, 7u, 3u, KILN_SIG_PTR, 8u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Players_JumpStep, 1u},
     {"players.terminalFallSpeed", "Terminal Fall Speed", "players/TerminalFallSpeed", "", 0x0036030au, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE, 1u, 0u, KILN_SIG_F32, 4u, false, nullptr, 0u},
-    {"players.buttonHeld", "Player Button Test", "players/ButtonHeld", "", 0x0036030bu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE, 2u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
+    {"players.buttonHeld", "Player Button Test", "players/ButtonHeld", "", 0x0036030bu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE, 2u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
     {"abilities.abilityTest", "Ability Test", "abilities/AbilityTest", "", 0x0036030cu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE, 2u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
     {"abilities.startSequence", "Start Sequence", "abilities/StartSequence", "", 0x0036030du, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE, 7u, 3u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"world.collectEvents", "Collect Events", "world/CollectEvents", "", 0x0036030eu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE, 5u, 1u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"world.entityComponent", "Entity Component", "items/ReadOtherImpl", "", 0x0036030fu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL, 4u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
-    {"world.guardedTeleportUpdate", "Teleport System", "world/GuardedTeleportUpdate", "", 0x00360310u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_World_GuardedTeleportUpdate, 2u},
+    {"world.guardedTeleportUpdate", "Teleport System", "world/GuardedTeleportUpdate", "", 0x00360310u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE, 1u, 0u, KILN_SIG_VOID, 0u, false, kTaps_World_GuardedTeleportUpdate, 1u, nullptr, nullptr, 0, kCalls_World_GuardedTeleportUpdate, 2u},
     {"world.despawnCheck", "Despawn Check", "world/DespawnCheck", "", 0x00360311u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"render.outlineColour", "Outline Colour", "outline/ColorConvert", "", 0x00360312u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_OVERRIDE, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"camera.transform", "Player Camera Transform", "rules/client.CameraTransform", "", 0x00360313u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
@@ -6144,10 +6471,10 @@ inline constexpr FuncDesc kFunctions[] = {
     {"render.projectionDescription", "Projection Description", "render/ProjectionDescription", "", 0x0036031fu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE | KILN_GF_MODE_AFTER, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"render.projectionMatrix", "Projection Matrix", "render/ProjectionMatrix", "", 0x00360320u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"render.groupCreate", "Skeleton Group Create", "render/GroupCreate", "", 0x00360321u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_U32, 4u, false, nullptr, 0u},
-    {"render.groupPose", "Skeleton Group Pose", "render/GroupPose", "", 0x00360322u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"render.groupPose", "Skeleton Group Pose", "anim/PoseSubmit", "", 0x00360322u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"render.groupDestroy", "Skeleton Group Destroy", "render/GroupDestroy", "", 0x00360323u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"render.instanceFlag", "Render Instance Flag", "visuals/SetUnanimated", "", 0x00360324u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
-    {"render.skeletonSubmit", "Skeleton Pose Submit", "render/SkeletonSubmit", "", 0x00360325u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"render.skeletonSubmit", "Skeleton Pose Submit", "ownpose/Submit", "", 0x00360325u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"render.brickTreeCreate", "Terrain Brick Tree Create", "render/BrickTreeCreate", "", 0x00360326u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"render.brickTreeDestroy", "Terrain Brick Tree Destroy", "render/BrickTreeDestroy", "", 0x00360327u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"render.fogTilesCreate", "Fog Tile Pool Create", "render/FogTilesCreate", "", 0x00360328u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
@@ -6169,6 +6496,12 @@ inline constexpr FuncDesc kFunctions[] = {
     {"render.bindingLayoutCreate", "Binding Layout Create", "render/BindingLayoutCreate", "", 0x00360338u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"render.bindingLayoutRelease", "Binding Layout Release", "render/BindingLayoutRelease", "", 0x00360339u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"render.vertexLayoutCreate", "Vertex Layout Create", "render/VertexLayoutCreate", "", 0x0036033au, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"render.meshBuffer", "Mesh Buffer", "render/MeshBuffer", "", 0x003603eau, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 1u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"render.meshLayoutCreate", "Mesh Pipeline Layout Create", "render/MeshLayoutCreate", "", 0x003603ebu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"render.meshPipelineCreate", "Mesh Pipeline Create", "render/MeshPipelineCreate", "", 0x003603ecu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"render.meshObjectRelease", "Mesh Graphics Object Release", "render/MeshObjectRelease", "", 0x003603edu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"render.graphClose", "Render Graph Owner Closing", "render/GraphClose", "", 0x003603eeu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"render.meshDepth", "Current Scene Depth", "render/MeshDepth", "", 0x003603efu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"render.markerBegin", "Render Marker Begin", "render/MarkerBegin", "", 0x0036033bu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"render.markerEnd", "Render Marker End", "render/MarkerEnd", "", 0x0036033cu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"render.importImage", "Import Image", "render/ImportImage", "", 0x0036033du, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 5u, 1u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
@@ -6193,7 +6526,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"render.bufferFill", "Buffer Range Fill", "render/BufferFill", "", 0x0036040bu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, 0u, 5u, 1u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"render.cullPixelScale", "Cull Pixel Scale", "render/CullPixelScale", "", 0x0036040cu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, 0u, 3u, 0u, KILN_SIG_F32, 4u, false, nullptr, 0u},
     {"render.cullViewCopy", "Cull View Copy", "render/CullViewCopy", "", 0x0036040du, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, 0u, 4u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
-    {"render.sceneInstanceTransform", "Scene Instance Transform", "render/SceneInstanceTransform", "", 0x0036040eu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, 0u, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"render.sceneInstanceTransform", "Scene Instance Transform", "body/InstanceSetTransformsThunk", "", 0x0036040eu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, 0u, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"render.matrixClear", "Matrix Clear", "render/MatrixClear", "", 0x0036040fu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, 0u, 1u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"render.vfxPass", "Effect Pass", "render/VfxPass", "", 0x00360410u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, 0u, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"client.inputDigital", "Input Buttons", "client/InputDigital", "", 0x00360411u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 12u, 8u, KILN_SIG_U64, 8u, false, nullptr, 0u},
@@ -6232,7 +6565,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"camera.viewRecordRead", "View Record Read", "camera/ViewRecordRead", "", 0x00360432u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Camera_ViewRecordRead, 1u},
     {"ui.airborneHints", "Airborne Action Hints", "ui/AirborneHints", "", 0x00360433u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Ui_AirborneHints, 1u},
     {"ui.collectionMenu", "Collection Menu", "ui/CollectionMenu", "", 0x00360434u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Ui_CollectionMenu, 1u},
-    {"ui.survivalMeters", "Survival Meters", "ui/SurvivalMeters", "", 0x00360435u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Ui_SurvivalMeters, 1u},
+    {"ui.survivalMeters", "Survival Meters", "ui/SurvivalMeters", "", 0x00360435u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Ui_SurvivalMeters, 2u},
     {"ui.itemDetailFooter", "Item Detail Footer", "ui/ItemDetailFooter", "", 0x00360436u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Ui_ItemDetailFooter, 1u},
     {"ui.travelPrompt", "Travel Prompt", "ui/TravelPrompt", "", 0x00360437u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Ui_TravelPrompt, 1u},
     {"ui.loreMenu", "Lore Menu", "ui/LoreMenu", "", 0x00360438u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Ui_LoreMenu, 1u},
@@ -6240,13 +6573,48 @@ inline constexpr FuncDesc kFunctions[] = {
     {"ui.mapControlHints", "Map Control Hints", "ui/MapControlHints", "", 0x0036043au, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Ui_MapControlHints, 1u},
     {"ui.mapTravelNote", "Map Travel Note", "ui/MapTravelNote", "", 0x0036043bu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Ui_MapTravelNote, 1u},
     {"ui.materialCatalog", "Material Catalog", "ui/MaterialCatalog", "", 0x0036043cu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Ui_MaterialCatalog, 1u},
-    {"ui.playSelectMenu", "Play Menu", "ui/PlaySelectMenu", "", 0x0036043du, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Ui_PlaySelectMenu, 4u},
+    {"ui.playSelectMenu", "Play Menu", "ui/PlaySelectMenu", "", 0x0036043du, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Ui_PlaySelectMenu, 5u},
     {"ui.savedWorldInspector", "Saved World Inspector", "ui/SavedWorldInspector", "", 0x0036043eu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Ui_SavedWorldInspector, 1u},
-    {"ui.textInputDialog", "Text Input Dialog", "ui/TextInputDialog", "", 0x0036043fu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Ui_TextInputDialog, 6u},
+    {"ui.textInputDialog", "Text Input Dialog", "ui/TextInputDialog", "", 0x0036043fu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 1u, 0u, KILN_SIG_S32, 4u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Ui_TextInputDialog, 6u},
     {"players.localTravelRefusal", "Local Travel Refusal", "players/LocalTravelRefusal", "", 0x00360440u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Players_LocalTravelRefusal, 1u},
     {"world.travelChecks", "World: Travel Checks", "world/TravelGateRet", "world.travel_rules", 0x00360384u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_World_TravelChecks, 2u},
     {"world.travelCasts", "World: Travel Casts", "world/TravelAsk", "world.travel_casts", 0x00360385u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_World_TravelCasts, 3u},
-    {"world.teleportLanding", "World: Teleport Landing", "world/TeleportApply", "world.teleport_wait", 0x00360386u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_World_TeleportLanding, 1u},
+    {"client.cursor", "Cursor System", "client/CursorSystem", "", 0x00360474u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Client_Cursor, 1u},
+    {"items.actionbarSetup", "Action Bar Setup System", "items/ActionbarSetupSystem", "", 0x00360475u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Items_ActionbarSetup, 1u},
+    {"visuals.collectionModels", "Collection Models System", "visuals/CollectionModelsSystem", "", 0x00360476u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Visuals_CollectionModels, 1u},
+    {"items.inventorySetup", "Inventory Setup System", "items/InventorySetupSystem", "", 0x00360477u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Items_InventorySetup, 1u},
+    {"items.inventorySetupInit", "Inventory Setup Init System", "items/InventorySetupInitSystem", "", 0x00360478u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Items_InventorySetupInit, 1u},
+    {"ui.unlockedRecipes", "Unlocked Recipes UI System", "ui/UnlockedRecipesSystem", "", 0x00360479u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Ui_UnlockedRecipes, 1u},
+    {"ui.adaptiveTriggers", "Player Adaptive Triggers", "triggers/AdaptiveTriggers", "ui.pad_triggers.game", 0x00360441u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE, 1u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_AdaptiveTriggers, 1u},
+    {"ui.settingOptionBool", "Setting Option Widget (Bool)", "ui/SettingOptionBool", "ui.native_pass.option", 0x003603b1u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
+    {"ui.playStateUiOpacity", "Play State UI Opacity Scope", "ui/PlayStateUiOpacity", "ui.game_hud_play_hide", 0x00360492u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_PlayStateUiOpacity, 1u},
+    {"gameplay.offerDistance", "Interaction Offer Distance", "gameplay/OfferDistance", "gameplay.offer_reach", 0x00360493u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_AFTER, 4u, 0u, KILN_SIG_F32, 4u, false, nullptr, 0u},
+    {"world.shroudSet", "Set Shroud Patch", "world/ShroudSet", "", 0x003604e2u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"world.shroudUpdate", "Update Shroud Mapping", "world/ShroudUpdate", "", 0x003604e3u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"saves.checkHeader", "Check Save Header", "saves/CheckHeader", "", 0x003604e4u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE, 1u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"saves.start", "Start Save", "saves/Start", "", 0x003604e5u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE, 6u, 2u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"build.tilePoll", "Poll Tile Read", "build/TilePoll", "", 0x003604e6u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE, 2u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
+    {"build.tileReads", "Finished Tile Reads", "build/TileReads", "", 0x003604e7u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Build_TileReads, 2u},
+    {"render.fogModelLoad", "Load Fog Model", "render/FogModelLoad", "", 0x003604e8u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"render.fogModelUpdate", "Update Fog Models", "render/FogModelUpdate", "", 0x003604e9u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"ui.mapPictureJob", "Map Picture Loading Job", "ui/MapPictureJob", "", 0x003604eau, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Ui_MapPictureJob, 1u},
+    {"ui.mapPictureCopy", "Copy Map Picture", "ui/MapPictureCopy", "", 0x003604ebu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"ui.mapPicture", "Map Picture", "ui/MapPicture", "", 0x003604ecu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"ui.hudShroudMessage", "Shroud Message", "ui/HudShroudMessage", "", 0x003604edu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"ui.shroudSounds", "Shroud Sounds", "ui/ShroudSounds", "", 0x003604eeu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Ui_ShroudSounds, 2u},
+    {"ui.playSoundPaused", "Play Sound with Delay", "ui/PlaySoundPaused", "", 0x003604efu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE, 3u, 0u, KILN_SIG_U64, 8u, false, nullptr, 0u},
+    {"quests.playerHas", "Test Player Knowledge", "quests/PlayerHas", "", 0x003604f0u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE, 3u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
+    {"assets.resourceGet", "Hold Loaded Resource", "assets/ResourceGet", "", 0x003604f1u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"assets.resourceRelease", "Release Resource", "assets/ResourceRelease", "", 0x003604f2u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"ui.pinEditor", "Pin Name Editor", "ui/PinEditor", "", 0x003604f3u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE, 2u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
+    {"ui.altarRename", "Rename Flame Altar", "ui/AltarRename", "", 0x003604f4u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE, 3u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
+    {"ui.lootHud", "Loot Window", "ui/LootHud", "", 0x003604f5u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Ui_LootHud, 1u},
+    {"ui.itemView", "Item View", "ui/ItemView", "", 0x003604f6u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE, 4u, 0u, KILN_SIG_U64, 8u, false, nullptr, 0u},
+    {"world.shroudStep", "World Shroud Step", "world/ShroudStep", "", 0x003604f7u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_SERVER_TICK, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_World_ShroudStep, 1u},
+    {"world.shroudCreate", "Create Shroud Mapping", "world/ShroudCreate", "", 0x003604f8u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_World_ShroudCreate, 1u},
+    {"world.shroudClientStep", "Client Shroud Step", "world/ShroudClientStep", "", 0x003604f9u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_World_ShroudClientStep, 1u},
+    {"world.shroudRootGone", "World Shroud Root Gone", "world/ShroudRootGone", "", 0x003604fau, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_World_ShroudRootGone, 1u},
+    {"world.shroudClientRootGone", "Client Shroud Root Gone", "world/ShroudClientRootGone", "", 0x003604fbu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_World_ShroudClientRootGone, 1u},
 };
 
 inline constexpr uint32_t kFunctionCount = static_cast<uint32_t>(sizeof(kFunctions) / sizeof(kFunctions[0]));
@@ -6619,6 +6987,15 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 1u, kParams_Audio_VoiceoverUpdate, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 5u, kParams_Audio_VoiceoverLorePush, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_Audio_VoiceSetPitch, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 7u, kParams_Audio_MixVoice, KILN_SIG_BOOL, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 1u, kParams_Audio_UpdateLoads, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Audio_QueueAudio, KILN_SIG_BOOL, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Audio_SceneLookup, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Audio_BusLookup, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Audio_CacheIndex, KILN_SIG_U64, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Audio_RetainSample, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Audio_ReleaseSample, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 0u, nullptr, KILN_SIG_S64, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Audio_InstanceLookup, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 6u, kParams_Audio_FxSoundAt, KILN_SIG_U32, 4u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 7u, kParams_Audio_FxSoundAttached, KILN_SIG_U32, 4u, 0u, {0, 0, 0, 0, 0, 0, 0}},
@@ -7009,6 +7386,12 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 4u, kParams_Ui_DrawImageRef, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Ui_ErrorRespond, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Ui_FocusGroupBegin, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Ui_TileRowBegin, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Ui_PostListWorlds, KILN_SIG_BOOL, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Ui_PostSelectCharacter, KILN_SIG_BOOL, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Ui_PostSelectWorld, KILN_SIG_BOOL, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Ui_PostSessionArea, KILN_SIG_BOOL, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 1u, kParams_Ui_PostStart, KILN_SIG_BOOL, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 4u, kParams_Ui_PlaySelectTile, KILN_SIG_BOOL, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 4u, kParams_Ui_PlaySelectTileTexts, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Ui_PushTextCommand, KILN_SIG_BOOL, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
@@ -7066,6 +7449,12 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 2u, kParams_Render_BindingLayoutCreate, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Render_BindingLayoutRelease, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Render_VertexLayoutCreate, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 1u, kParams_Render_MeshBuffer, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Render_MeshLayoutCreate, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Render_MeshPipelineCreate, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Render_MeshObjectRelease, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 1u, kParams_Render_GraphClose, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Render_MeshDepth, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_Render_MarkerBegin, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 1u, kParams_Render_MarkerEnd, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 5u, kParams_Render_ImportImage, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
@@ -7139,6 +7528,41 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 1u, kParams_Ui_TextInputDialog, KILN_SIG_S32, 4u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 1u, kParams_Ui_AdaptiveTriggers, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Ui_SettingOptionBool, KILN_SIG_BOOL, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 4u, kParams_Gameplay_OfferDistance, KILN_SIG_F32, 4u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_World_ShroudSet, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 1u, kParams_World_ShroudUpdate, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 1u, kParams_Saves_CheckHeader, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 6u, kParams_Saves_Start, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Build_TilePoll, KILN_SIG_BOOL, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Render_FogModelLoad, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Render_FogModelUpdate, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 1u, kParams_Ui_MapPictureCopy, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Ui_MapPicture, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Ui_HudShroudMessage, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Ui_PlaySoundPaused, KILN_SIG_U64, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Quests_PlayerHas, KILN_SIG_BOOL, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Assets_ResourceGet, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Assets_ResourceRelease, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Ui_PinEditor, KILN_SIG_BOOL, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Ui_AltarRename, KILN_SIG_BOOL, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 4u, kParams_Ui_ItemView, KILN_SIG_U64, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},

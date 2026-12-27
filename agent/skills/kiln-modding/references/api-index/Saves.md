@@ -78,7 +78,7 @@
 - `static Keys(CharacterKey character) -> IReadOnlyList<string>` — The calling mod's carried keys for the character, a snapshot.
 - `static MigrateFromPlayerData(CharacterKey character, string key, params ulong[] playerIds) -> bool` — See `CharacterData.MigrateFromPlayerData`.
 - `static Remove(CharacterKey character, string key) -> bool` — Removes the carried key (from the next save on).
-- `static Revision(CharacterKey character) -> long` — The revision of this character's carried data on this server (+1 each time a save finds a change).
+- `static Revision(CharacterKey character) -> long` — The revision of this character's carried data on this server (+1 each time a save finds a change, and one back when...
 - `static Set<T>(CharacterKey character, string key, T value) -> void` — Stores `value` for the character to carry under `key` (replacing what was there).
 - `static TryGet<T>(CharacterKey character, string key, out T? value) -> bool` — Reads the object carried by the character under `key` without creating one.
 

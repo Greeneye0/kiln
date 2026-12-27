@@ -18,15 +18,15 @@
       "writes": [
         {
           "what": "Kiln's map rows appended to the game's map list (map_list.h) at each client Post and after each SimStep",
-          "at": "native/services/markers/surfaces.cpp:1-12",
+          "at": "native/services/markers/surfaces.cpp",
           "literals": [
-            "native/services/markers/map_list.h:1 the map list entry layout Kiln appends (see map_list.h)"
+            "native/services/markers/map_list.h the map list entry layout Kiln appends (see map_list.h)"
           ]
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_markers.h:53",
-        "native/core/abi/services/kiln_markers.h:87"
+        "native/core/abi/services/kiln_markers.h",
+        "native/core/abi/services/kiln_markers.h#KILN_MARKERS_SERVICE"
       ],
       "confidence": "guess",
       "note": "markers on the map, compass, world and nameplates; highest class: the map list writes"
@@ -44,7 +44,7 @@
         ]
       },
       "evidence": [
-        "native/core/abi/services/kiln_markers.h:88"
+        "native/core/abi/services/kiln_markers.h#KILN_MARKERS_BRIDGE_SERVICE"
       ],
       "confidence": "guess",
       "note": "the managed bridge to kiln.markers (Kiln calls only)"
@@ -71,20 +71,20 @@
             "world.storage"
           ],
           "literals": [
-            "native/services/markers/anchors.cpp:401-416 the engine's SpawnRequest (0x30 bytes, components at +0x18) and transform (56 bytes) as Kiln builds them",
-            "native/services/markers/world_read.h:31 keen::ecs::CurrentTransform hash 0x027ac564, 56 bytes"
+            "native/services/markers/anchors.cpp#LabRequest the engine's SpawnRequest (0x30 bytes, components at +0x18) and transform (56 bytes) as Kiln builds them",
+            "native/services/markers/world_read.h#kServerTransform keen::ecs::CurrentTransform hash 0x027ac564, 56 bytes"
           ],
-          "at": "native/services/markers/anchors.cpp:418-440"
+          "at": "native/services/markers/anchors.cpp#lab_create_raw"
         }
       ],
       "api": [
         "MarkersLab"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_markers_lab.h:1-7",
-        "native/core/abi/services/kiln_markers_lab.h:40-50",
-        "native/services/markers/anchors.cpp:418-443",
-        "native/services/markers/anchors.cpp:461-466"
+        "native/core/abi/services/kiln_markers_lab.h",
+        "native/core/abi/services/kiln_markers_lab.h#KilnMarkersLabApi",
+        "native/services/markers/anchors.cpp#lab_create_raw",
+        "native/services/markers/anchors.cpp#anchors_start"
       ],
       "confidence": "checked",
       "note": "Published only on a dedicated server started with kiln/control/markers.lab (a lab, never a player's server). Besides the follow read and the counters, its create_raw spawns an entity through the game's CreateEntity with a request Kiln lays out itself: a layout-dependent write."
@@ -105,14 +105,14 @@
       "writes": [
         {
           "what": "Kiln's map rows appended to the game's map list (map_list.h) at each client Post and after each SimStep",
-          "at": "native/services/markers/surfaces.cpp:1-12",
+          "at": "native/services/markers/surfaces.cpp",
           "literals": [
-            "native/services/markers/map_list.h:1 the map list entry layout Kiln appends (see map_list.h)"
+            "native/services/markers/map_list.h the map list entry layout Kiln appends (see map_list.h)"
           ]
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_markers_map.h:46"
+        "native/core/abi/services/kiln_markers_map.h#KILN_MARKERS_MAP_SERVICE"
       ],
       "confidence": "guess",
       "note": "the map's marker side for Kiln.Map"
@@ -140,12 +140,12 @@
           "constants": [
             "pins/ui.registry"
           ],
-          "at": "native/services/markers/pins_watch.cpp:238"
+          "at": "native/services/markers/pins_watch.cpp#kPinsTable"
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_pins.h:55",
-        "native/services/markers/pins_watch.cpp:238"
+        "native/core/abi/services/kiln_pins.h#KILN_PINS_SERVICE",
+        "native/services/markers/pins_watch.cpp#kPinsTable"
       ],
       "confidence": "guess",
       "note": "the player's personal pins: snapshot, subscribe, create, remove"
@@ -166,22 +166,22 @@
         {
           "symbol": "spawn/CreateEntity",
           "mode": "observe",
-          "at": "native/services/markers/anchors.cpp:206"
+          "at": "native/services/markers/anchors.cpp#sync_anchor_subs_locked"
         },
         {
           "symbol": "spawn/DestroyEntity",
           "mode": "observe",
-          "at": "native/services/markers/anchors.cpp:209"
+          "at": "native/services/markers/anchors.cpp#sync_anchor_subs_locked"
         },
         {
           "symbol": "net/CreateTemplateCall",
           "mode": "observe",
-          "at": "native/services/markers/anchors.cpp:237"
+          "at": "native/services/markers/anchors.cpp#sync_anchor_subs_locked"
         }
       ],
       "evidence": [
-        "native/services/markers/anchors.cpp:1-10",
-        "native/services/markers/anchors.cpp:499-517"
+        "native/services/markers/anchors.cpp",
+        "native/services/markers/anchors.cpp#anchors_ready"
       ],
       "confidence": "checked",
       "note": "the client's create/destroy observers and the read-only network-create mid handler; follow reads check the reflected transform layout"
@@ -200,8 +200,8 @@
         ]
       },
       "evidence": [
-        "native/services/markers/surfaces.cpp:5-10",
-        "native/core/abi/services/kiln_markers.h:53-59"
+        "native/services/markers/surfaces.cpp",
+        "native/core/abi/services/kiln_markers.h"
       ],
       "confidence": "checked",
       "note": "the game's map and compass icon catalog read"
@@ -221,15 +221,15 @@
       "writes": [
         {
           "what": "Kiln's map rows appended to the game's map list (map_list.h) at each client Post and after each SimStep",
-          "at": "native/services/markers/surfaces.cpp:1-12",
+          "at": "native/services/markers/surfaces.cpp",
           "literals": [
-            "native/services/markers/map_list.h:1 the map list entry layout Kiln appends (see map_list.h)"
+            "native/services/markers/map_list.h the map list entry layout Kiln appends (see map_list.h)"
           ]
         }
       ],
       "evidence": [
-        "native/services/markers/surfaces.cpp:1-12",
-        "native/services/markers/surfaces.cpp:289-296"
+        "native/services/markers/surfaces.cpp",
+        "native/services/markers/surfaces.cpp#map_setup"
       ],
       "confidence": "guess",
       "note": "the native map list's guards: Kiln's admitted map rows are appended to the game's map list and written again after every client SimStep"
@@ -248,8 +248,8 @@
         ]
       },
       "evidence": [
-        "native/services/markers/surfaces.cpp:5-10",
-        "native/core/abi/services/kiln_markers.h:53-59"
+        "native/services/markers/surfaces.cpp",
+        "native/core/abi/services/kiln_markers.h"
       ],
       "confidence": "checked",
       "note": "markers drawn on Kiln's compass surface from an immutable snapshot (Kiln's overlay)"
@@ -264,8 +264,8 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "native/services/markers/surfaces.cpp:5-10",
-        "native/core/abi/services/kiln_markers.h:53-59"
+        "native/services/markers/surfaces.cpp",
+        "native/core/abi/services/kiln_markers.h"
       ],
       "confidence": "checked",
       "note": "the client world's own markers (Kiln data)"
@@ -286,15 +286,15 @@
       "writes": [
         {
           "what": "Kiln's map rows appended to the game's map list (map_list.h) at each client Post and after each SimStep",
-          "at": "native/services/markers/surfaces.cpp:1-12",
+          "at": "native/services/markers/surfaces.cpp",
           "literals": [
-            "native/services/markers/map_list.h:1 the map list entry layout Kiln appends (see map_list.h)"
+            "native/services/markers/map_list.h the map list entry layout Kiln appends (see map_list.h)"
           ]
         }
       ],
       "evidence": [
-        "native/services/markers/surfaces.cpp:5-10",
-        "native/core/abi/services/kiln_markers.h:53-59"
+        "native/services/markers/surfaces.cpp",
+        "native/core/abi/services/kiln_markers.h"
       ],
       "confidence": "guess",
       "note": "Kiln's markers on the game's map (the map list rows of markers.client_map)"
@@ -319,12 +319,12 @@
             "markers/entry.color",
             "markers/pin_colors.count"
           ],
-          "at": "native/services/markers/surfaces.cpp:364-366"
+          "at": "native/services/markers/surfaces.cpp#color_setup"
         }
       ],
       "evidence": [
-        "native/services/markers/surfaces.cpp:5-10",
-        "native/core/abi/services/kiln_markers.h:53-59"
+        "native/services/markers/surfaces.cpp",
+        "native/core/abi/services/kiln_markers.h"
       ],
       "confidence": "guess",
       "note": "a row's pin colour in its map entry (markers.map_pin_color)"
@@ -345,7 +345,7 @@
         {
           "symbol": "markers/MapDeleteRead",
           "mode": "steer",
-          "at": "native/services/markers/surfaces.cpp:1315"
+          "at": "native/services/markers/surfaces.cpp#delete_setup"
         }
       ],
       "api": [
@@ -354,10 +354,10 @@
         "MarkerChangedEvent.Cause"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/markers-map-delete.json:1-5",
-        "native/services/markers/surfaces.cpp:1273-1288",
-        "native/services/markers/link.cpp:108-117",
-        "native/services/markers/tests/map_delete_sigdb_test.py:1-20"
+        "sigdb/symbols/client.d/markers-map-delete.json",
+        "native/services/markers/surfaces.cpp#on_map_delete",
+        "native/services/markers/link.cpp#report_send",
+        "native/services/markers/tests/map_delete_sigdb_test.py"
       ],
       "confidence": "checked",
       "note": "GitHub issue 163. On a client: a mid at the map's Remove read of the target entry's custom-pin handle (markers/MapDeleteRead), active for Kiln's own appended rows only: it does the site's load itself and continues on the UI command push's own null branch, so no pin removal is queued, and the row leaves Kiln's kept list (no write of game memory beyond the list rows markers.map already writes). Every other entry runs the game's code unchanged; qualified per client SHA with the handle offset and the branch displacement. kiln.markers also reports the row on a dedicated server, where it says whether the server takes its players' deletes over the marker link (markers.send, link.cpp); nothing of the game is read for it there."
@@ -382,15 +382,15 @@
             "markers/pin_colors.count"
           ],
           "literals": [
-            "native/services/markers/map_list.cpp:228-233 the scheme bytes 0-7 (keen::CustomMapMarkerColorScheme) of the game's 8 custom-marker colours and their bundle colours, compiled in; only the count is checked against markers/pin_colors.count"
+            "native/services/markers/map_list.cpp#kPinColors the scheme bytes 0-7 (keen::CustomMapMarkerColorScheme) of the game's 8 custom-marker colours and their bundle colours, compiled in; only the count is checked against markers/pin_colors.count"
           ],
-          "at": "native/services/markers/map_list.cpp:99"
+          "at": "native/services/markers/map_list.cpp#encode_entry"
         }
       ],
       "evidence": [
-        "native/services/markers/surfaces.cpp:356-376",
-        "native/services/markers/map_list.cpp:221-272",
-        "native/services/markers/map_list.cpp:99"
+        "native/services/markers/surfaces.cpp#color_setup",
+        "native/services/markers/map_list.cpp#nearest_pin_color",
+        "native/services/markers/map_list.cpp#encode_entry"
       ],
       "confidence": "checked",
       "note": "a row's pin colour scheme byte written into its map entry (guards only, no calls or hooks)"
@@ -406,7 +406,7 @@
         {
           "symbol": "markers/MapIconDraw",
           "mode": "steer",
-          "at": "native/services/markers/pin_size.cpp:228"
+          "at": "native/services/markers/pin_size.cpp#pin_size_client_post"
         }
       ],
       "writes": [
@@ -417,7 +417,7 @@
             "markers/entry.own_pin",
             "markers/entry.size"
           ],
-          "at": "native/services/markers/pin_size.cpp:148"
+          "at": "native/services/markers/pin_size.cpp#item_size_begin"
         }
       ],
       "api": [
@@ -427,10 +427,10 @@
         "MapPinSize.SetScale"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/markers.json:1-5",
-        "native/services/markers/pin_size.cpp:201",
-        "native/services/markers/tests/pin_size_test.cpp:1-21",
-        "tools/sigport/tests/test_markers_map_pin_size.py:1-5"
+        "sigdb/symbols/client.d/markers.json",
+        "native/services/markers/pin_size.cpp#pin_size_setup",
+        "native/services/markers/tests/pin_size_test.cpp",
+        "tools/sigport/tests/test_markers_map_pin_size.py"
       ],
       "confidence": "checked",
       "note": "GitHub issue 330. A before and an after on the game's map pin draw (markers.mapIconDraw), installed at the first client step with a mod's size set: for an entry with the own-pin byte the draw item's size is multiplied and put back after the call, also on unwind or reentrant draws; a gate fault drops the capability to FAULTED. Nothing of the game's data is written; the game's markers, pings and Kiln's rows carry no own-pin byte. Qualified per client SHA with both offsets. Not yet seen in a running game."
@@ -456,12 +456,12 @@
             "markers/entry.label_len",
             "markers/entry.label_hash"
           ],
-          "at": "native/services/markers/surfaces.cpp:332-334"
+          "at": "native/services/markers/surfaces.cpp#text_setup"
         }
       ],
       "evidence": [
-        "native/services/markers/surfaces.cpp:5-10",
-        "native/core/abi/services/kiln_markers.h:53-59"
+        "native/services/markers/surfaces.cpp",
+        "native/core/abi/services/kiln_markers.h"
       ],
       "confidence": "guess",
       "note": "a NativeTooltip row's text in its map entry (markers.map_tooltip_text)"
@@ -486,11 +486,11 @@
             "markers/entry.label_len",
             "markers/entry.label_hash"
           ],
-          "at": "native/services/markers/surfaces.cpp:332-334"
+          "at": "native/services/markers/surfaces.cpp#text_setup"
         }
       ],
       "evidence": [
-        "native/services/markers/surfaces.cpp:326-336"
+        "native/services/markers/surfaces.cpp#text_setup"
       ],
       "confidence": "checked",
       "note": "a NativeTooltip row's text written into its map entry's label (the feature's symbols are guards; Kiln calls and hooks nothing)"
@@ -509,8 +509,8 @@
         ]
       },
       "evidence": [
-        "native/services/markers/surfaces.cpp:5-10",
-        "native/core/abi/services/kiln_markers.h:53-59"
+        "native/services/markers/surfaces.cpp",
+        "native/core/abi/services/kiln_markers.h"
       ],
       "confidence": "checked",
       "note": "nameplates drawn in Kiln's overlay"
@@ -532,11 +532,11 @@
           "constants": [
             "pins/ui.registry"
           ],
-          "at": "native/services/markers/pins_watch.cpp:238"
+          "at": "native/services/markers/pins_watch.cpp#kPinsTable"
         }
       ],
       "evidence": [
-        "native/services/markers/pins_watch.cpp:238-250"
+        "native/services/markers/pins_watch.cpp#pins_start"
       ],
       "confidence": "guess",
       "note": "the player's own map pins read from the registry G38UiPlayData publishes; kiln.pins' create/remove change them"
@@ -555,8 +555,8 @@
         ]
       },
       "evidence": [
-        "native/services/markers/surfaces.cpp:5-10",
-        "native/core/abi/services/kiln_markers.h:53-59"
+        "native/services/markers/surfaces.cpp",
+        "native/core/abi/services/kiln_markers.h"
       ],
       "confidence": "checked",
       "note": "server markers sent to clients over Kiln's channel"
@@ -571,8 +571,8 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "native/services/markers/surfaces.cpp:5-10",
-        "native/core/abi/services/kiln_markers.h:53-59"
+        "native/services/markers/surfaces.cpp",
+        "native/core/abi/services/kiln_markers.h"
       ],
       "confidence": "checked",
       "note": "marker text styles (Kiln data)"
@@ -591,8 +591,8 @@
         ]
       },
       "evidence": [
-        "native/services/markers/surfaces.cpp:5-10",
-        "native/core/abi/services/kiln_markers.h:53-59"
+        "native/services/markers/surfaces.cpp",
+        "native/core/abi/services/kiln_markers.h"
       ],
       "confidence": "checked",
       "note": "markers drawn at world positions in Kiln's overlay"
@@ -609,12 +609,12 @@
         {
           "symbol": "net/CreateTemplateMiss",
           "mode": "observe",
-          "at": "native/services/net/net.cpp:2298"
+          "at": "native/services/net/net.cpp#init_create_guard"
         },
         {
           "symbol": "net/CreateTemplateCall",
           "mode": "steer",
-          "at": "native/services/net/net.cpp:2299"
+          "at": "native/services/net/net.cpp#init_create_guard"
         }
       ],
       "writes": [
@@ -628,15 +628,15 @@
             "net/create.parent"
           ],
           "literals": [
-            "native/services/net/net.cpp:2297 resume at call + 0x11 (after the call and its test, which the pattern fixes)"
+            "native/services/net/net.cpp#init_create_guard resume at call + 0x11 (after the call and its test, which the pattern fixes)"
           ],
-          "at": "native/services/net/net.cpp:2297"
+          "at": "native/services/net/net.cpp#init_create_guard"
         }
       ],
       "evidence": [
-        "native/services/net/net.cpp:2285-2316",
-        "native/services/net/net.cpp:1435-1509",
-        "native/services/net/create_guard.cpp:22-40"
+        "native/services/net/net.cpp#init_create_guard",
+        "native/services/net/net.cpp#on_create_template",
+        "native/services/net/create_guard.cpp#CreateGuard::at_call"
       ],
       "confidence": "checked",
       "note": "a Kiln client's guard on the network create: the mid hook resumes on the call's failure branch for a create it refuses. Readers since client 27054636 drop a create of a template they lack on their own branch (net/CreateTemplateMiss, observed only: Kiln names the template and drops that create's children at the call); client 26430625's reader falls into the call (CreateTemplateMiss is the call there)"
@@ -649,8 +649,8 @@
       "producer": "kiln.net",
       "class": 1,
       "evidence": [
-        "native/services/net/net.cpp:2310-2317",
-        "sigdb/symbols/client.d/net.json:290"
+        "native/services/net/net.cpp#init_create_guard",
+        "sigdb/symbols/client.d/net.json#net.create_game_drops"
       ],
       "confidence": "checked",
       "note": "a probe only: on a build where the game itself drops a create of an unknown template, kiln.net says so in its log; nothing is hooked or written"
@@ -682,7 +682,7 @@
             "markers/entry.size",
             "markers/main.count"
           ],
-          "at": "native/services/markers/game_rows.cpp:120-168"
+          "at": "native/services/markers/game_rows.cpp#apply_game_rules"
         }
       ],
       "api": [
@@ -690,9 +690,9 @@
         "MapGameMarkers.Current"
       ],
       "evidence": [
-        "native/services/markers/surfaces.cpp:796-853",
-        "native/services/markers/surfaces.cpp:924-960",
-        "native/core/abi/services/kiln_markers_map.h:15-31"
+        "native/services/markers/surfaces.cpp#game_setup",
+        "native/services/markers/surfaces.cpp#game_apply",
+        "native/core/abi/services/kiln_markers_map.h"
       ],
       "confidence": "checked",
       "note": "kiln.markers.map v2 (0.2.0-dev.32.13, gel-native-map). Nothing saved, nothing in the world changes: the game rewrites the list at its next step and the rules apply again. Guided by Worst Map (GreeneyeDS, worst-map-mod-enshrouded, MIT). A dedicated server reports it wrong-side."
@@ -719,7 +719,7 @@
         {
           "symbol": "markers/ReplicateHiddenTest",
           "mode": "steer",
-          "at": "native/services/markers/surfaces.cpp:765-768"
+          "at": "native/services/markers/surfaces.cpp#on_hidden_test"
         }
       ],
       "api": [
@@ -727,8 +727,8 @@
         "MapGameMarkerRule.Show"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/map-native.json:251",
-        "native/core/tests/map_native_sigdb_test.py:140-156"
+        "sigdb/symbols/client.d/map-native.json#markers.game_hidden",
+        "native/core/tests/map_native_sigdb_test.py#run"
       ],
       "confidence": "checked",
       "note": "A mid at replicate_map_markers_for_ui's hidden test, active only while a SHOW rule is set: a hidden marker goes down the game's own path for a marker without visibility, so the list gets it with visibility Hidden and markers.game_rows keeps only the SHOW types' rows. kiln-markers reports the row unavailable on a build the feature is not qualified for. Guided by Worst Map's patch site 1 (GreeneyeDS, worst-map-mod-enshrouded, MIT)."
@@ -756,7 +756,7 @@
         ]
       },
       "evidence": [
-        "sigdb/symbols/client.d/map-native.json:1"
+        "sigdb/symbols/client.d/map-native.json"
       ],
       "confidence": "checked",
       "note": "Named, per-build game visibility translation. Guided by Worst Map (GreeneyeDS, MIT); public ordinals never go into game memory without translation."
@@ -784,7 +784,7 @@
             "markers/entry.size",
             "markers/main.count"
           ],
-          "at": "native/services/markers/game_rows.cpp:120-167"
+          "at": "native/services/markers/game_rows.cpp#apply_game_rules"
         }
       ],
       "api": [
@@ -792,7 +792,7 @@
         "MapGameMarkers.RulesAvailable"
       ],
       "evidence": [
-        "native/services/markers/surfaces.cpp:1"
+        "native/services/markers/surfaces.cpp"
       ],
       "confidence": "checked",
       "note": "Since 0.2.0-dev.32.13. All rule changes need the shared map-layer invalidation and owner-retirement subscription. Without them SetRules refuses nonempty rules with a reason, including Retype; the read-only rows remain usable where their own translation is available."

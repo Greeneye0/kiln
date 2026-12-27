@@ -629,6 +629,229 @@ void world_adoption() {
     g_stage_extra = nullptr;
 }
 
+// join-steps-3336: a world's data packs apply right after its begin and their "add" lists define more, so the begin waits for them: one
+// adoption and composition over the boot's, the OnLoads' and the packs' definitions, not one at each (about 0.6 s each in a big mod list)
+void one_adoption() {
+    world();
+    uint64_t fe_gen = 1;
+    size_t composed = 0;
+    std::vector<FrontEndEntry> defs = {{false, KILN_CONTENT_ITEMS, "0b0b0b0b-0000-4000-8000-000000000001", "x.Blade", guid_text(G2), "x", "NewContent.Register"}};
+    g_stage_extra = [&](RegistryLive& in) {
+        in.adopt = [&](RegistryLive* l) {
+            std::vector<std::string> notes;
+            const size_t n = registry_entries_adopt(l, defs, &notes);
+            composed += n != 0;
+            return n;
+        };
+        in.front_end_gen = [&]() { return fe_gen; };
+    };
+    stage({});
+    registry_live_world_begin(KILN_WORLD_SERVER, true);
+    // apply_all_packs: a pack's "add" list, then the sections' hand-over and the publish
+    defs.push_back({false, KILN_CONTENT_ITEMS, "0b0b0b0b-0000-4000-8000-000000000002", "x.Axe", guid_text(G2), "x", "content/x.json"});
+    ++fe_gen;
+    {
+        std::lock_guard lock(store_mutex());
+        registry_live_apply({}, g.in->schema.get());
+    }
+    registry_live_publish();
+    g6(composed == 1, "one adoption for the world (" + std::to_string(composed) + ")");
+    g6(g.in->result.definitions.count({"items", "x:blade"}) && g.in->result.definitions.count({"items", "x:axe"}) &&
+           g.stage_result->definitions.count({"items", "x:axe"}) && g.kiln_by_guid.count("items|0b0b0b0b-0000-4000-8000-000000000002"),
+       "with the boot's definition and the pack's in the composition the live changes compose over");
+    // the next world: nothing new, nothing composed
+    registry_live_world_stop();
+    registry_live_world_begin(KILN_WORLD_SERVER, true);
+    {
+        std::lock_guard lock(store_mutex());
+        registry_live_apply({}, g.in->schema.get());
+    }
+    registry_live_publish();
+    g6(composed == 1, "the next world composes nothing again (" + std::to_string(composed) + ")");
+    // a definition made after the packs (blocks compiled later) still comes in at the next publish
+    defs.push_back({false, KILN_CONTENT_ITEMS, "0b0b0b0b-0000-4000-8000-000000000003", "x.Pick", guid_text(G2), "x", "a block"});
+    ++fe_gen;
+    registry_live_publish();
+    g6(composed == 2 && g.in->result.definitions.count({"items", "x:pick"}), "a later definition is adopted as before");
+    g_stage_extra = nullptr;
+}
+
+// ---- the one adoption gives what the two gave ----
+// Everything of a composition a world or a client can tell apart: ids, numbers, the entries (which base, whose, from where), every
+// field's value and writers, what was refused. Not in it: the order the entries are listed in.
+std::string all_of(const RegistryLive& in, const registry::Result& r) {
+    std::string out;
+    for (const auto& [k, v] : in.ids) out += "id " + k + "=" + v + "\n";
+    for (const auto& [k, v] : in.nums) out += "num " + k + "=" + std::to_string(v) + "\n";
+    for (const auto& [ref, d] : r.definitions) {
+        out += "entry " + ref.registry + "|" + ref.id + " like " + d.like + " base " + d.base + " mod " + d.mod + " from " + d.source;
+        for (const auto& [f, v] : d.values) out += " " + f + "=" + v.text_of();
+        for (const auto& t : d.traits) out += " #" + t;
+        out += "\n";
+    }
+    for (const auto& [ref, fo] : r.fields) {
+        out += "field " + ref.text() + "=" + fo.result.text_of() + " base " + fo.base.text_of();
+        for (const auto& row : fo.chain) out += " <" + row.mod + "|" + row.source;
+        out += "\n";
+    }
+    std::set<std::string> added, refused;
+    for (const auto& ref : r.added) added.insert(ref.registry + "|" + ref.id);
+    for (const auto& x : r.refused) refused.insert(x.mod + "|" + x.source + "|" + x.registry + "|" + x.id + "|" + x.field + "|" + x.reason);
+    for (const auto& x : added) out += "added " + x + "\n";
+    for (const auto& x : refused) out += "refused " + x + "\n";
+    return out;
+}
+std::string first_difference(const std::string& a, const std::string& b) {
+    std::istringstream x(a), y(b);
+    for (std::string l, m;;) {
+        const bool more = bool(std::getline(x, l)), other = bool(std::getline(y, m));
+        if (!more && !other) return "none";
+        if (l != m || more != other) return "\"" + (more ? l : "(end)") + "\" / \"" + (other ? m : "(end)") + "\"";
+    }
+}
+void one_adoption_gives_what_two_gave() {
+    const std::string parent = "dddddddd-0000-4000-8000-000000000003";
+    uint8_t g16[16]{};
+    guid_parse(parent, g16);
+    char hex[16];
+    std::snprintf(hex, sizeof hex, "0x%08x", fnv1a(g16, 16));
+    // in definition order. Hard cases: a pack's item in the earlier place of the placeholder it took over wants the id of the code's; a
+    // code's item whose base is defined after it; packs' items built on a code's item, by GUID and by number
+    const std::vector<FrontEndEntry> all = {
+        {false, KILN_CONTENT_ITEMS, "dddddddd-0000-4000-8000-000000000001", "Blade", "wood", "x", "a data pack's definition"},
+        {false, KILN_CONTENT_ITEMS, "dddddddd-0000-4000-8000-000000000002", "x.Child", parent, "x", "NewContent.Register"},
+        {false, KILN_CONTENT_ITEMS, parent, "x.Blade", "wood", "x", "NewContent.Register"},
+        {true, KILN_GD_TEMPLATES, "dddddddd-0000-4000-8000-000000000004", "x.wolf", G6_WOLF, "x", "kiln.gamedata define"},
+        {false, KILN_CONTENT_ITEMS, "dddddddd-0000-4000-8000-000000000005", "a.OfTheirs", parent, "a", "a data pack's definition"},
+        {false, KILN_CONTENT_ITEMS, "dddddddd-0000-4000-8000-000000000006", "a.ByNumber", hex, "a", "a data pack's definition"},
+        {true, KILN_GD_TEMPLATES, "dddddddd-0000-4000-8000-000000000007", "a.wolf", G6_WOLF, "a", "a data pack's add list"},
+        {true, KILN_GD_BUFFS, "dddddddd-0000-4000-8000-000000000008", "chill", "0x5f5d2f5c", "x", "a data pack's add list"},
+        {false, KILN_CONTENT_ITEMS, "dddddddd-0000-4000-8000-000000000009", "a.Nothing", "no such item", "a", "a data pack's definition"},
+    };
+    std::vector<FrontEndEntry> code;
+    for (const auto& d : all) if (d.what.rfind(kPackFrontEnd, 0) != 0) code.push_back(d);
+    auto start = [] {
+        RegistryLive in = g6_live();
+        in.mods = {g6_mod(in, "b", {
+            {{"registry", "items"}, {"select", "x:blade"}, {"field", "maxStack"}, {"op", {{"set", 7}}}},
+            {{"registry", "items"}, {"select", "a:oftheirs"}, {"field", "maxStack"}, {"op", {{"set", 9}}}},
+            {{"registry", "creatures"}, {"select", "x:wolf"}, {"field", "size"}, {"op", {{"set", 4}}}},
+            {{"registry", "creatures"}, {"select", "a:*"}, {"field", "level"}, {"op", {{"set", 30}}}},
+            {{"registry", "buffs"}, {"select", "x:chill"}, {"field", "magnitude"}, {"op", {{"mul", 2}}}},
+        }, "alter")};
+        compose_into(in);
+        return in;
+    };
+    std::vector<std::string> notes;
+    RegistryLive two = start(), one = start();
+    const size_t before = registry_entries_adopt(&two, code, &notes), after = registry_entries_adopt(&two, all, &notes);
+    const size_t once = registry_entries_adopt(&one, all, &notes);
+    g6(before == 2 && after == 6 && once == before + after,
+       "the one adoption takes as many as the two: " + std::to_string(before) + " + " + std::to_string(after) + " / " + std::to_string(once));
+    const std::string a = all_of(two, two.result), b = all_of(one, one.result);
+    g6(a == b, "ids, numbers, entries, fields and refusals are those of the two adoptions: " + first_difference(a, b));
+    g6(idof(one.ids, "items|x:blade") == parent && idof(one.ids, "items|x:blade-dddddddd") == "dddddddd-0000-4000-8000-000000000001",
+       "of two definitions that want one id the code's has it");
+    g6(one.result.definitions.count({"items", "x:child"}) && one.result.definitions.count({"items", "a:oftheirs"}) && one.result.definitions.count({"items", "a:bynumber"}),
+       "an entry whose base is a mod's, defined before or after it, is one");
+}
+
+// The same over a whole world load: begin, packs, publish, the way it was (two adoptions) and the way it is (one).
+void one_adoption_same_world() {
+    const uint8_t blade[16] = {0x0b, 0x0b, 0x0b, 0x0b, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 0, 1}, axe[16] = {0x0b, 0x0b, 0x0b, 0x0b, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 0, 2};
+    constexpr uint32_t kBladeAt = 0x60000, kAxeAt = 0x60400;
+    auto load = [&](bool packs_follow, size_t* composed, std::vector<uint8_t>* bytes) {
+        world();
+        Registry& I = g_regs[KILN_CONTENT_ITEMS];
+        add_entry(I, fnv1a(blade, 16), "x.Blade", kBladeAt, blade);
+        add_entry(I, fnv1a(axe, 16), "x.Axe", kAxeAt, axe);
+        mem<uint32_t>(kBladeAt, 3), mem<uint32_t>(kAxeAt, 4);
+        uint64_t fe_gen = 1;
+        std::vector<FrontEndEntry> defs = {{false, KILN_CONTENT_ITEMS, guid_text(blade), "x.Blade", guid_text(G2), "x", "NewContent.Register"}};
+        g_stage_extra = [&](RegistryLive& in) {
+            in.adopt = [&](RegistryLive* l) {
+                std::vector<std::string> notes;
+                const size_t n = registry_entries_adopt(l, defs, &notes);
+                *composed += n != 0;
+                return n;
+            };
+            in.front_end_gen = [&]() { return fe_gen; };
+        };
+        registry::Batch edits;
+        std::vector<registry::Refusal> refused;
+        std::string why;
+        g6(registry::parse_batch(json{{"ir", 1}, {"mod", "y"}, {"stage", "alter"}, {"source", "code"}, {"edits", {
+               {{"registry", "items"}, {"select", "x:blade"}, {"field", "maxStack"}, {"op", {{"set", 77}}}},
+               {{"registry", "items"}, {"select", "x:axe"}, {"field", "maxStack"}, {"op", {{"set", 88}}}},
+               {{"registry", "items"}, {"select", "game:sword_t2"}, {"field", "maxStack"}, {"op", {{"set", 5}}}},
+               {{"registry", "items"}, {"select", "x:none"}, {"field", "maxStack"}, {"op", {{"set", 5}}}}}}}, registry_schema(), &edits, &refused, &why), "the edits parse: " + why);
+        // the mod's own pack: its registry section edits the item its "add" list defines, and the one its code defines
+        g_files["x/content/x.json"] = R"({"registry": {"alter": [{"registry": "items", "select": "x:axe", "field": "rarity", "op": "epic"},
+            {"registry": "items", "select": "x:blade", "field": "rarity", "op": "rare"}]}})";
+        const std::vector<PackFile> files = files_of({{"x", "x/content/x.json"}});
+        stage(files, {edits});
+        registry_live_world_begin(KILN_WORLD_SERVER, packs_follow);
+        defs.push_back({false, KILN_CONTENT_ITEMS, guid_text(axe), "x.Axe", guid_text(G2), "x", "a data pack's definition"});
+        ++fe_gen;
+        apply_registry_files(files);
+        g_files.erase("x/content/x.json");
+        g6(at<uint32_t>(kBladeAt) == 77 && at<uint32_t>(kAxeAt) == 88 && at<uint32_t>(kBladeAt + 4) == 2 && at<uint32_t>(kAxeAt + 4) == 3,
+           "both items have the other mod's edit and their own pack's in the world");
+        bytes->assign(reinterpret_cast<const uint8_t*>(g_arena), reinterpret_cast<const uint8_t*>(g_arena) + sizeof g_arena);
+        const std::string out = all_of(*g.in, g.in->result) + "\nstage\n" + all_of(*g.in, *g.stage_result);
+        registry_live_world_stop();
+        g_stage_extra = nullptr;
+        return out;
+    };
+    size_t two = 0, one = 0;
+    std::vector<uint8_t> was, is;
+    const std::string a = load(false, &two, &was), b = load(true, &one, &is);
+    g6(two == 2 && one == 1, "two compositions before, one now (" + std::to_string(two) + ", " + std::to_string(one) + ")");
+    g6(a == b, "the world's registries are the same: " + first_difference(a, b));
+    g6(was == is, "and so is every byte the game reads");
+}
+
+// What does not wait for the packs: a partial base (its adoption may read the whole base, never under the packs' lock) and a definition
+// that names an entry not adopted yet. And a joined world nobody may see yet (content.cpp ready_now).
+void adoption_that_does_not_wait() {
+    world();
+    size_t adoptions = 0;
+    bool under_lock = false;
+    g_stage_extra = [&](RegistryLive& in) {
+        in.adopt = [&](RegistryLive* l) -> size_t {
+            ++adoptions;
+            under_lock = store_locked_here();
+            l->ids["abilities|x:cast"] = "0b0b0b0b-0000-4000-8000-000000000009";
+            return 1;
+        };
+    };
+    stage({});
+    g.in->partial_base = true;
+    registry_live_world_begin(KILN_WORLD_SERVER, true);
+    g6(adoptions == 1 && !g.adopt_due, "a partial base adopts at the world's begin");
+    g.in->partial_base = false;
+    g.in->ids.erase("abilities|x:cast");
+    registry_live_world_begin(KILN_WORLD_SERVER, true);
+    g6(adoptions == 1 && g.adopt_due, "a whole one waits for the packs");
+    {
+        std::lock_guard lock(store_mutex());
+        g6(!names_unknown_entry(json{{"maxStack", 5}, {"perks", {"game:perk_a", "#guid:00"}}, {"note", "plain"}}), "values without a mod's entry wait");
+        g6(names_unknown_entry(json{{"perks", {"game:perk_a", "x:leech"}}}) && names_unknown_entry(json{{"ability", "x:cast"}}), "a mod's entry nobody knows does not");
+    }
+    std::string why;
+    Entry entry = *g_regs[KILN_CONTENT_ITEMS].get(SWORD);
+    registry_live_initialize_entry(KILN_CONTENT_ITEMS, entry, "x:new", json{{"ability", "x:cast"}}, &why, &g_regs[KILN_CONTENT_ITEMS].schema);
+    g6(adoptions == 2 && !g.adopt_due && !names_unknown_entry(json{{"ability", "x:cast"}}), "a definition naming one adopts first: " + why);
+    g_ready_waits.store(true);
+    g6(registry_live_status().world == 0 && !registry_live_build_report(), "a joined world that waits for its callbacks is none yet for the host");
+    g6(registry_live_world() == 0, "nor for a stable view, which reads the composed values until then");
+    g_ready_waits.store(false);
+    g6(registry_live_status().world != 0, "and is one after them");
+    g6(registry_live_world() == registry_live_status().world, "for a stable view too");
+    registry_live_world_stop();
+    g_stage_extra = nullptr;
+}
+
 // ids as registry_entries_prepare gives them (an added entry's stable GUID; a loot entry has its item's)
 void prepared_ids(RegistryLive& in) {
     for (const auto& [ref, d] : in.result.definitions) {
@@ -1095,6 +1318,10 @@ int main() {
     storage_adoption();
     following();
     world_adoption();
+    one_adoption();
+    one_adoption_gives_what_two_gave();
+    one_adoption_same_world();
+    adoption_that_does_not_wait();
     stations_placed();
     skills_owned();
     loot_pin();

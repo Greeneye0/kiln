@@ -17,6 +17,7 @@
 #include "kiln_characters.h"
 #include "client_players.h"
 #include "local_character.h"
+#include "ranged.h"
 #include "server_transport.h"
 #include "services/kiln_players.h"
 
@@ -238,6 +239,8 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     kiln::chareditor::initialize(api, owner);
     local_characters::initialize(api, owner);
     client_players::initialize(api, owner);
+    ranged::initialize(api, owner);
+    info->on_ready = &ranged::ready;
     if (api->side() == KILN_SIDE_CLIENT)
         api->register_service(owner, KilnStr{KILN_CLIENT_READS_CHARACTERS_SERVICE, sizeof(KILN_CLIENT_READS_CHARACTERS_SERVICE) - 1},
                               &kClientReads);

@@ -127,6 +127,30 @@ fn transitive_banned_import_is_not_hidden_by_unreviewed_root() {
 }
 
 #[test]
+fn api_sets_need_an_os_binding_even_beside_a_file_of_the_same_name() {
+    for name in ["ext-helper.dll", "api-helper.dll"] {
+        let entry = fixture(Some(name), false, false);
+        let sibling = fixture(None, false, false);
+        let images = [
+            Image {
+                path: "entry.dll",
+                bytes: &entry,
+            },
+            Image {
+                path: name,
+                bytes: &sibling,
+            },
+        ];
+        let report = pe_gate::gate("entry.dll", &images, &Policy::default());
+        assert_eq!(report.inspected, ["entry.dll"]);
+        assert!(
+            matches!(report.verdict, GateVerdict::UnknownDynamic { reasons }
+            if reasons.iter().any(|r| r.kind == pe_gate::InspectionIssueKind::UnresolvedDependency))
+        );
+    }
+}
+
+#[test]
 fn no_strings_is_not_a_proof_and_reviews_bind_exact_bytes() {
     let b = fixture(None, false, false);
     assert!(matches!(

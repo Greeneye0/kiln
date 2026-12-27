@@ -316,6 +316,7 @@ void add_folder(const fs::path& folder, const std::string& id, bool enabled, con
             H.logf(KILN_LOG_INFO, "%s: also listed before, the first entry is used (%s skipped)", m.package.c_str(), path_utf8(dll).c_str());
             continue;
         }
+        // Report problems in the menu without keeping a file open there. Session checks the current DLL again at load.
         kcompat::CheckedDll checked;
         if (m.package.empty()) {
             m.status = "rejected";

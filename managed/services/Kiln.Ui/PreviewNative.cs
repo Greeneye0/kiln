@@ -46,6 +46,29 @@ internal static unsafe class PreviewNative
         public TableV2 Base;
         public delegate* unmanaged[Cdecl]<ulong, uint, uint, uint, ulong*, int> CreateEntity;
     }
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Snapshot
+    {
+        internal uint Size, Player;
+        internal double X, Y, Z;
+        internal System.Numerics.Quaternion Rotation;
+        internal System.Numerics.Vector3 Scale;
+        internal uint JointCount, ModelCount;
+        internal fixed byte Models[64 * 16];
+        internal fixed float Matrices[256 * 16];
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct PoseTable
+    {
+        internal EntityTable Base;
+        internal delegate* unmanaged[Cdecl]<Snapshot*, int> LocalSilhouette;
+    }
+    internal static int Pose(Snapshot* outPose)
+    {
+        var t = T;
+        return HasEntity(t) && t->Header.Size >= sizeof(PoseTable) && ((PoseTable*)t)->LocalSilhouette != null ?
+            ((PoseTable*)t)->LocalSilhouette(outPose) : 3; // KILN_ERR_UNAVAILABLE
+    }
     internal static bool HasEntity(Table* t) =>
         t != null && t->Header.Version >= 2 && t->Header.Size >= sizeof(EntityTable) && ((EntityTable*)t)->CreateEntity != null;
 

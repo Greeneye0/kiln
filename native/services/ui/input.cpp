@@ -3357,6 +3357,9 @@ void input_capture_changed() {
             if (should_clip) real_clip(&clip_copy);
         }
     }
+    // No Kiln field has the keyboard without the input. ImGui's flag is the last drawn frame's: a window that closed with its
+    // field in use, and nothing else to draw, left it set, and every key binding took the next presses for typing.
+    if (!cap) g_text_input.store(false);
     // SetCursor belongs on the window's thread: the system arrow hidden for the capture (shown under Wine) and back after
     if (attached) PostMessageW(attached, cap ? kShowCursorMsg : kRestoreCursorMsg, 0, 0);
     if (!cap) say_capture_counts();

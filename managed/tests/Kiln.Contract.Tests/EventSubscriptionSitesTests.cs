@@ -81,6 +81,7 @@ public sealed class EventSubscriptionSitesTests(ITestOutputHelper output)
         ["Kiln.Quests WorldProgressPump"] = Tick,
         ["Kiln.Rules RulesRuntime"] = "Start clears it (AsKiln)",
         ["Kiln.Rules RulesSkillCost"] = Start,
+        ["Kiln.Rules RulesStartup"] = Start,
         ["Kiln.Rules RuleZoneRuntime"] = "Subscribe clears it (Neutral)",
         ["Kiln.Saves ServerCharacters"] = Start,
         ["Kiln.Terrain BuildTerrainBackend"] = "the mod's on purpose: a follow-up to the next save that holds the mod's plans and goes with it",

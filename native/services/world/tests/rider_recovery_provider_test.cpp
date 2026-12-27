@@ -9,6 +9,7 @@
 #include "../rider_landing_checks.h"
 #include "../rider_recovery_destinations.h"
 #include "../kiln_world_airborne_internal.h"
+#include "../kiln_world_rides_internal.h"
 #include "../rider_recovery_teleport.h"
 #include "../world_internal.h"
 #include "../wraps.h"
@@ -35,6 +36,7 @@ void rider_recovery_provider_pre();
 bool rider_recovery_lab_admission();
 bool rider_recovery_player_carry();
 bool rider_recovery_guard_primed();
+bool rider_recovery_riders_expected();
 attachments::RiderAdmission rider_recovery_admission();
 }
 
@@ -44,6 +46,7 @@ uint64_t step = 100;
 bool on_tick = true;
 uint32_t inside_program = 0;
 const RiderRecoveryDestinationsApi* provider = nullptr;
+const KilnWorldRidesInternalApi* rides = nullptr;
 
 bool KILN_CALL on_tick_thread() { return on_tick; }
 KilnResult KILN_CALL tick_info(KilnTickInfo* out) {
@@ -139,6 +142,8 @@ const void* KILN_CALL service(KilnStr name, uint32_t) {
 KilnResult KILN_CALL register_service(KilnOwner, KilnStr name, const void* table) {
     if (std::string_view(name.ptr, name.len) == kRiderRecoveryDestinationsService)
         provider = static_cast<const RiderRecoveryDestinationsApi*>(table);
+    if (std::string_view(name.ptr, name.len) == KILN_WORLD_RIDES_INTERNAL_SERVICE)
+        rides = static_cast<const KilnWorldRidesInternalApi*>(table);
     return KILN_OK;
 }
 KilnResult KILN_CALL path(int32_t kind, char* buffer, size_t capacity, size_t* out_len) {
@@ -794,6 +799,15 @@ int main() {
     kw::rider_recovery_provider_ready();
     assert(provider && provider->place && provider->settled && provider->placement_refused &&
            provider->standing_here && provider->forget && provider->on_ground && provider->look);
+    // kiln.internal.world.rides: nobody is expected until Kiln.Host says that a mod boards riders, and that holds for
+    // the process, over a new server world too.
+    assert(rides && rides->header.size == sizeof *rides && rides->header.version == KILN_WORLD_RIDES_INTERNAL_VERSION &&
+           !kw::rider_recovery_riders_expected());
+    rides->expect_riders();
+    kw::rider_recovery_provider_stop();
+    assert(kw::rider_recovery_riders_expected());
+    kw::rider_recovery_provider_ready();
+    assert(kw::rider_recovery_riders_expected());
     // The creature the rider got off reaches the standing checks and the body look, with whether it is in the air.
     {
         const KilnAttachmentKey key{16, 3, 11, 12}, mount{900, 4, 11, 0};

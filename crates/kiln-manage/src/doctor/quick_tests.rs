@@ -1106,6 +1106,46 @@ fn chain_lines_the_check_does_not_follow_are_named() {
     assert!(q.findings.is_empty() && named(&q, "chain.ini: more lines than Kiln reads"), "{:?}", q.skipped);
 }
 
+/// The line Kiln writes for a loader that was next to the game before it (`install::chain_line`): the file is looked at, and nothing is
+/// said about a name that cannot be checked. A name above the game folder is still refused.
+#[test]
+fn kilns_own_line_to_a_loader_beside_the_game_is_looked_at() {
+    let fx = Fx::new("chain-beside");
+    fx.profile_with_eml();
+    fx.write("xinput9_1_0.dll", &crate::pe::build_test_dll(&["XInputGetState", "IsUltimateASILoader"], b""));
+    fx.write("kiln/chain.ini", b"[chain]\n..\\xinput9_1_0.dll\n[late]\n..\\xinput9_1_0.dll\n");
+    let q = fx.quick();
+    assert!(q.findings.is_empty() && q.skipped.iter().all(|s| !s.contains("cannot check this file name")), "{:?}", q.skipped);
+    // one that is a loader Kiln warns about is found, by the line and by the page too
+    fx.write("own-eml.dll", &crate::pe::build_test_dll(&[], b"EML_LOG_FILE_PATH"));
+    fx.write("kiln/chain.ini", b"[chain]\n../own-eml.dll\n");
+    let q = fx.quick();
+    assert_eq!(ids(&q), ["outside-loader-eml"], "{:?}", q.skipped);
+    assert!(scan(&fx.input()).findings.iter().any(|f| f.id == "outside-loader-eml"), "the page finds it too");
+    // the same file under a name that is looked at anyway is found once, as the file it is
+    fx.write("dbghelp.dll", &crate::pe::build_test_dll(&[], b"EML_LOG_FILE_PATH"));
+    fx.write("kiln/chain.ini", b"[chain]\n..\\dbghelp.dll\n");
+    assert_eq!(ids(&fx.quick()), ["outside-loader-eml"]);
+    fx.write("sub/a.txt", b"");
+    fx.write("kiln/chain/a.txt", b"");
+    fx.write("x.dll", &crate::pe::build_test_dll(&[], b"EML_LOG_FILE_PATH"));
+    std::fs::remove_file(fx.game.join("dbghelp.dll")).unwrap();  // it is found without a line too
+    for above in ["..\\..\\x.dll", "..\\sub\\..\\..\\x.dll", "chain\\..\\..\\x.dll", "..\\sub\\..\\x.dll", ".\\..\\x.dll", "../../x.dll",
+        "..\\x.dll:s.dll", "..\\C:\\x.dll", "..\\NUL.dll", "..\\sub.\\x.dll"] {
+        fx.write("kiln/chain.ini", format!("[chain]\n{above}\n").as_bytes());
+        let q = fx.quick();
+        assert!(q.findings.is_empty() && q.skipped.iter().any(|s| s.contains("cannot check this file name safely")), "{above}: {:?} {:?}", ids(&q), q.skipped);
+    }
+    #[cfg(unix)]
+    {
+        fx.write("kiln/away/x.dll", &crate::pe::build_test_dll(&[], b"EML_LOG_FILE_PATH"));
+        std::os::unix::fs::symlink(fx.game.join("kiln/away"), fx.game.join("link")).unwrap();
+        fx.write("kiln/chain.ini", b"[chain]\n..\\link\\x.dll\n");
+        let q = fx.quick();
+        assert!(q.findings.is_empty() && q.skipped.iter().any(|s| s.contains("symlinks are not allowed")), "{:?}", q.skipped);
+    }
+}
+
 /// The time of a check that reads a 20 MB loader, and one at the cap, for the first time, and of the next one
 /// (`--release --nocapture`; REPORT.md, REVIEW.md).
 #[test]

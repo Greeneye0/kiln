@@ -6,6 +6,9 @@
 //! copy, as the release exe is). Nothing here starts a game or a server, downloads anything or runs an .exe path on
 //! Linux; the scratch folder goes when the process ends.
 
+#[path = "../src/this_program.rs"]
+mod this_program;
+
 use kiln_launcher_lib::mcp::{self, Host};
 use kiln_manage::paths::DataDirs;
 use serde_json::{Value, json};
@@ -87,7 +90,8 @@ fn fx() -> &'static Fx {
                 std::env::set_var(k, USER);
             }
         }
-        // the start's gate, as a launcher start opens it
+        // what a launcher's main says first, then the start's gate, as a launcher start opens it
+        kiln_launcher_lib::program::set(this_program::this_program());
         kiln_launcher_lib::snapshot::startup::start(&data.root, "0.2.0-dev", "dev", None).unwrap();
         // a dedicated server folder known as a game, with Kiln's logs and a crash report
         let game = home.join("Games").join(GAME_ID_HINT);

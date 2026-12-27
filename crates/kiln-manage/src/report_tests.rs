@@ -4639,12 +4639,17 @@ fn full_world_program_slots_and_no_world_write_are_told() {
     let off = finding(&r, "world-writes-off");
     assert_eq!(off.level, Level::Problem);
     assert!(off.text.contains("World.Write was off") && off.text.contains("kiln_world_writes could not be made"), "{}", off.text);
-    assert!(off.text.ends_with("If the world program slots were full too, switch off a mod you do not need."), "{}", off.text);
+    assert!(off.text.ends_with("If the world program slots were full too, update Kiln and your mods: a newer Kiln keeps a slot for this program."), "{}", off.text);
     let full = finding(&r, "world-programs-full");
     assert_eq!(full.level, Level::Warning);
     assert!(full.text.contains("prog_0, prog_1") && full.text.contains("prog_7 and 2 more.") && !full.text.contains("prog_8"), "{}", full.text);
     assert!(full.text.contains("these world programs did not start") && full.text.contains("the mods that use them"), "{}", full.text);
     assert!(r.summary.contains("World.Write was off"), "{}", r.summary);
+    // a world loaded without a mod loses what the mod added: no text sends a player there
+    for text in [&off.text, &full.text] {
+        let low = text.to_lowercase();
+        assert!(!["switch off", "turn off", "take out", "remove", "uninstall", "disable"].iter().any(|w| low.contains(w)), "{text}");
+    }
 
     // one program too many and Kiln's own there: the warning alone
     f.w("kiln/logs/kiln.log", format!("{head}{}", refused(1)));

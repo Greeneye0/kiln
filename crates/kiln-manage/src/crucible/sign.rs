@@ -78,7 +78,7 @@ pub fn open(envelope: &[u8], keys: &[PublicKey]) -> Result<(PackIndex, serde_jso
     Ok((index, value))
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-version"))]
 pub(crate) mod testing {
     //! A test signer with the same envelope as Crucible's src/sign.mjs.
     use base64::Engine;

@@ -15,6 +15,7 @@
 //   client -> server  CharAck      written
 //
 // The newest revision wins; on a tie the server's copy stays. A vanilla client never answers: its data stays on the server.
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
@@ -126,6 +127,9 @@ internal static class CharacterSync
         public readonly string Name = name;
         public NetPeer? Peer;
         public bool Local, HelloTried, HelloSent, Speaks, Offered;
+        /// <summary>This machine's player: their file is held by another program and could not be read yet. Until it could be,
+        /// the visit knows nothing of it and writes nothing to it.</summary>
+        public bool SidecarDue;
         public uint Handle;
         public ulong Serial;  // the player entity's: another one is another visit
         public bool ServerOwned, ValuesOffered;
@@ -242,9 +246,9 @@ internal static class CharacterSync
     /// <summary>What the ordinary progress import of <paramref name="player"/>'s session as <paramref name="character"/>
     /// says for its carried values (CarriedSync, and a claim of a kept carried offer): a refusal by a mod's
     /// <see cref="CharacterImportingEvent"/> handler holds for the whole session (<paramref name="reason"/>). Open with no
-    /// such session (none of this file's), for a hosted game's own player (its sidecar is decided at the session's start),
-    /// a server-owned one, one whose imports are off here (its carried values are refused by the same setting), one
-    /// whose offer came, and a player whose game has no kiln:character. A late offer newer than this server's copy takes
+    /// such session (none of this file's), for a hosted game's own player once its sidecar was read (at the session's start, or
+    /// when the program that holds the file lets go), a server-owned one, one whose imports are off here (its carried values
+    /// are refused by the same setting), one whose offer came, and a player whose game has no kiln:character. A late offer newer than this server's copy takes
     /// nothing in (<see cref="Decide"/>), so no handler was asked: with one there, it is no answer. Tick thread.</summary>
     internal static Progress ProgressGate(EntityId player, CharacterKey character, out string reason)
     {
@@ -255,8 +259,9 @@ internal static class CharacterSync
             reason = veto;
             return Progress.Vetoed;
         }
-        if (s.Local || s.ServerOwned || !s.ProgressAllowed) return Progress.Open;
+        if (s.ServerOwned || !s.ProgressAllowed) return Progress.Open;
         if (s.KeptRevision is not null && Events.HasSubscribers<CharacterImportingEvent>()) return Progress.Waiting;
+        if (s.Local) return s.SidecarDue ? Progress.Waiting : Progress.Open;
         if (s.Offered) return Progress.Open;
         var peer = s.Peer ?? (Network.Available ? Network.PeerOf(s.Entity) : null);
         return peer is { State: NetPeerState.Ready } && !peer.HasChannel(ChannelName) ? Progress.Open : Progress.Waiting;
@@ -272,7 +277,8 @@ internal static class CharacterSync
     {
         if (!_started || ServerCharacters.Status is { Requested: true, Enabled: false }) return false;
         if (!Sessions.TryGetValue(player.Value, out var s)) return true;  // not looked at yet: within a second of joining
-        if (s.ServerOwned || s.Local || s.Offered || _channel is null || !(s.ProgressAllowed || s.StorageTrusted)) return false;
+        if (s.Local) return s.SidecarDue && !s.StorageWindow.Missed;
+        if (s.ServerOwned || s.Offered || _channel is null || !(s.ProgressAllowed || s.StorageTrusted)) return false;
         return !s.StorageWindow.Missed && !(Network.PeerOf(s.Entity) is { State: NetPeerState.Ready } peer && !peer.HasChannel(ChannelName));
     }
 
@@ -375,6 +381,7 @@ internal static class CharacterSync
                 if (s.ServerOwned) s.HelloWindow.Poll(Clock(), false);  // only its time counts: no hello goes to a vanilla peer
                 if (_channel is not null && peer is { State: NetPeerState.Ready } && !vanilla) Greet(s, peer);
             }
+            else if (s.SidecarDue) OfferHeldSidecar(s);
             RestoreStorage(s);
         }
     }
@@ -397,9 +404,28 @@ internal static class CharacterSync
     /// <summary>A hosted game: this machine's player. Client and server are one process, so the sidecar is read directly.</summary>
     private static void OfferSidecar(Session s)
     {
-        var file = CharacterSidecar.Load(s.Key.Id);
+        if (CharacterSidecar.TryLoad(s.Key.Id) is not { } file)
+        {
+            // Not an empty offer: this world would take the character for one that has nothing (or only its older copy here),
+            // and its next save would put that over the file.
+            if (!s.SidecarDue)
+                SavesRuntime.Log(LogLevel.Warn, $"characters: {s}: another program holds its sidecar; it is read as soon as it can be, and nothing is written to it before");
+            s.SidecarDue = true;
+            return;
+        }
+        s.SidecarDue = false;
         var r = Decide(s, file.Revision, file.Mods);
         SavesRuntime.Log(LogLevel.Info, $"characters: {s}: its sidecar (revision {file.Revision}): {r.Reason}");
+    }
+
+    /// <summary>The file could not be read when the visit began: tried again at every check. As for a joined player whose offer
+    /// does not come, the extra storage waits fifteen seconds for it; after that the world's own copy is used, and what is read
+    /// later counts as a late offer (<see cref="Decide"/>).</summary>
+    private static void OfferHeldSidecar(Session s)
+    {
+        OfferSidecar(s);
+        if (s.SidecarDue && s.StorageWindow.Poll(Clock(), false))
+            SavesRuntime.Log(LogLevel.Warn, $"player-storage: {s}: its sidecar could not be read for 15 seconds; using this world's copy, one read later is not loaded this session");
     }
 
     /// <summary>Says hello to a ready Kiln peer: without it the client offers nothing. While the offer window is open (a
@@ -474,8 +500,10 @@ internal static class CharacterSync
     private static void Went(Session s, long revision, Dictionary<string, Dictionary<string, JsonElement?>> changes)
     {
         s.LastSent = revision;
+        var left = 0L;
         if (changes.GetValueOrDefault(PlayerStorageStore.Mod)?.GetValueOrDefault(PlayerStorageStore.Key) is { } storage)
         {
+            if (!s.Local && s.KeptRevision is null) left = revision;  // the next join looks for it in their copy (Decide)
             CharacterStore.SetStorageSent(s.Key, PlayerStorageDocument.PairId(storage));
             if (s.Local) SavesRuntime.Store.Storage.Arrived(s.Key, storage.GetRawText());
         }
@@ -486,6 +514,7 @@ internal static class CharacterSync
             if (s.Waiting.Count > 8) s.Waiting.RemoveAt(0);
         }
         CharacterStore.SetSent(s.Key, revision);
+        CharacterStore.SetLeft(s.Key, left);
     }
 
     /// <summary>A closed session's storage pair that committed after it closed (its leave save): sent once, alone. Nothing
@@ -504,7 +533,15 @@ internal static class CharacterSync
         if (s.Local)
         {
             if (s.KeptRevision is null) CharacterStore.SetRevision(s.Key, revision);
-            CharacterSidecar.ApplyLater(s.Key.Id, revision, changes, SavesRuntime.WorldId);  // off the tick (saves-io)
+            try
+            {
+                CharacterSidecar.ApplyLater(s.Key.Id, revision, changes, SavesRuntime.WorldId);  // off the tick (saves-io)
+            }
+            catch
+            {
+                s.Sent.Remove(at);  // the file could not be read, so nothing was written: the next save tries again
+                throw;
+            }
             _sidecarWrites++;
             s.Acked[at] = storage;
             Went(s, revision, changes);
@@ -682,12 +719,28 @@ internal static class CharacterSync
                 return Answer(s, false, "server characters keep their own mod data");
             offered = offered.Where(kv => ServerModData.Keeps(rule, kv.Key)).ToDictionary();
         }
-        // once a join: whether the copy that came is the one this world last sent
-        if (!s.ServerOwned && CharacterStore.SentOf(s.Key) is var last && last > 0 && last != revision)
-            SavesRuntime.Log(LogLevel.Info, $"characters: {s}: offers revision {revision}, this server last sent revision {last} " +
-                                            (revision < last ? "(its copy is older: it did not get that one, or was restored)" : "(its copy is newer: changed elsewhere since)"));
         var late = !s.ServerOwned && s.StorageWindow.Missed;
         var storage = offered.GetValueOrDefault(PlayerStorageStore.Mod)?.GetValueOrDefault(PlayerStorageStore.Key);
+        // once a join: whether the copy that came is the one this world last sent
+        if (!s.ServerOwned && CharacterStore.SentOf(s.Key) is var last && last > 0)
+        {
+            // Gone out is not arrived: the player's game may have been closing (kiln#456). An update that is not in their copy
+            // stops counting here. Else one update in another world would tie it, and this server's older progress would win
+            // over what they made there. (A copy from before the update before it is an old one, and stays older.)
+            var (unshown, same) = (false, false);
+            if (CharacterStore.LeftOf(s.Key) == last && CharacterStore.RevisionOf(s.Key) == last && revision >= last - 1
+                && !SavesRuntime.Store.Storage.Shows(s.Key, storage, out same))
+            {
+                unshown = true;
+                CharacterStore.SetRevision(s.Key, last - 1);
+            }
+            // (a copy that does not show it and holds the same storage lacks nothing: no line)
+            if ((last != revision || unshown) && !same)
+                SavesRuntime.Log(LogLevel.Info, $"characters: {s}: offers revision {revision}, this server last sent revision {last} " +
+                    (revision < last ? "(its copy is older: it did not get that one, or was restored)"
+                    : unshown ? "(its copy does not show that one: it changed elsewhere without it)"
+                    : "(its copy is newer: changed elsewhere since)"));
+        }
         if (s.StorageTrusted && storage is null) CharacterStore.SetKept(s.Key, 0);  // the player has no copy of their own left
         // ItemCosts.Give's numbers say what is in the bag that came, so the character's own copy of them counts, older or
         // newer than ours (ItemGives.cs, 0.2.0-dev.33.28). A late one is added to ours: gives were made in between.
@@ -993,7 +1046,19 @@ internal static class CharacterSync
             SavesRuntime.Log(LogLevel.Info, $"characters: this server keeps its own copy of character {m.Character}'s progress; your sidecar stays as it is");
             return;
         }
-        var file = CharacterSidecar.Load(m.Character);
+        if (OfferOf(m) is { } offer) ctx.Reply(offer);
+    }
+
+    /// <summary>What this machine keeps of the character, for the server that asked. Null: no answer.</summary>
+    internal static CharOffer? OfferOf(CharHello m)
+    {
+        if (CharacterSidecar.TryLoad(m.Character) is not { } file)
+        {
+            // Not an empty offer: the server would take the character for one that has nothing, and its updates would put that
+            // over the file. Without an answer it asks again (Greet), and sends no updates before.
+            SavesRuntime.Log(LogLevel.Warn, $"characters: character {m.Character}: another program holds its sidecar, so nothing is offered yet; it stays as it is");
+            return null;
+        }
         var mods = new Dictionary<string, Dictionary<string, JsonElement>>(StringComparer.Ordinal);
         var allowed = m.ImportMods?.ToHashSet(StringComparer.Ordinal);
         long size = 0;
@@ -1007,10 +1072,10 @@ internal static class CharacterSync
         {
             // No answer: the server treats this client like a vanilla one and leaves the sidecar alone.
             SavesRuntime.Log(LogLevel.Warn, $"characters: character {m.Character}: the sidecar has {size} bytes, this server takes {m.MaxBytes}: not offered");
-            return;
+            return null;
         }
         SavesRuntime.Log(LogLevel.Info, $"characters: joined as character {m.Character}: offering revision {file.Revision}, {mods.Count} mod(s) (the server has revision {m.Revision})");
-        ctx.Reply(new CharOffer(m.Character, file.Revision, mods));
+        return new CharOffer(m.Character, file.Revision, mods);
     }
 
     private static void OnResult(CharResult m, NetContext ctx)
@@ -1125,28 +1190,75 @@ internal static class CharacterSidecar
 
     /// <summary>The character's carried data: what Kiln last wrote or read of the file (no file read), else the file, else
     /// its <c>.prev</c>.</summary>
-    public static Contents Load(Guid id)
+    public static Contents Load(Guid id) => Load(id, out _);
+
+    /// <summary>As <see cref="Load"/>, but null while the file is there and can't be read (another program holds it). Who offers
+    /// it to a world, or writes back what it read, must not take such a file for an empty one.</summary>
+    internal static Contents? TryLoad(Guid id)
+    {
+        var read = Load(id, out var unreadable);
+        return unreadable ? null : read;
+    }
+
+    /// <param name="unreadable">The file is there but could not be read (another program holds it): the contents are empty,
+    /// not what it holds, and are not kept as such (read again next time).</param>
+    private static Contents Load(Guid id, out bool unreadable)
     {
         var path = PathOf(id);
+        unreadable = false;
         lock (Known)
             if (Known.TryGetValue(path, out var known))
                 return Copy(known.Now);
-        var read = Read(path);
+        var read = Read(path, out unreadable);
+        if (unreadable) return read;
         lock (Known)
             if (!Known.ContainsKey(path))
                 Known[path] = new Latest { Now = Copy(read) };
         return read;
     }
 
-    private static Contents Read(string path)
+    private static readonly TimeSpan HeldWait = TimeSpan.FromMilliseconds(500);
+    private static readonly HashSet<string> Held = new(StringComparer.Ordinal);  // waited for in vain: not waited for again until it was read
+    private static readonly HashSet<string> Said = new(StringComparer.Ordinal);  // under Held: the log has a line about it since it was last read
+
+    /// <summary>The file's bytes. A program that only looks (a virus scan, a sync) holds a file for a moment, and a character
+    /// whose data can't be read starts this visit without it: so half a second is waited, once.</summary>
+    private static byte[] ReadPatiently(string path)
     {
+        for (var since = Stopwatch.StartNew(); ; Thread.Sleep(20))
+            try
+            {
+                using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                var bytes = new byte[file.Length];
+                file.ReadExactly(bytes);
+                lock (Held)
+                {
+                    Held.Remove(path);
+                    Said.Remove(path);
+                }
+                return bytes;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                lock (Held)
+                    if (Held.Contains(path) || since.Elapsed >= HeldWait || !File.Exists(path))
+                    {
+                        Held.Add(path);
+                        throw;
+                    }
+            }
+    }
+
+    private static Contents Read(string path, out bool unreadable)
+    {
+        unreadable = false;
         foreach (var p in new[] { path, path + ".prev" })
         {
             try
             {
                 if (!File.Exists(p)) continue;
                 WorldStore.Io("read");
-                if (JsonNode.Parse(File.ReadAllBytes(p)) is not JsonObject doc) continue;
+                if (JsonNode.Parse(ReadPatiently(p)) is not JsonObject doc) continue;
                 var mods = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
                 if (doc["mods"] is JsonObject ms)
                     foreach (var (mod, keys) in ms)
@@ -1158,7 +1270,18 @@ internal static class CharacterSidecar
                     }
                 return new Contents(doc["revision"]?.GetValue<long>() ?? 0, mods);
             }
-            catch (Exception e) when (e is IOException or JsonException or InvalidOperationException or FormatException or UnauthorizedAccessException)
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // held by another program for a moment (a virus scan, a sync): not empty, and not its older .prev either,
+                // which lacks the newest changes; a merge onto either would be written over the file. The same for a held
+                // .prev of a file that is gone or damaged: it is all that is left of the character's data
+                bool first;
+                lock (Held) first = Said.Add(p);
+                SavesRuntime.Log(first ? LogLevel.Warn : LogLevel.Debug, $"characters: {Path.GetFileName(p)} could not be read: {e.Message}");
+                unreadable = true;
+                break;
+            }
+            catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException)
             {
                 SavesRuntime.Log(LogLevel.Warn, $"characters: {Path.GetFileName(p)} is unusable: {e.Message}");
             }
@@ -1235,7 +1358,9 @@ internal static class CharacterSidecar
     private static string Merge(Guid id, long revision, Dictionary<string, Dictionary<string, JsonElement?>> changes, string? world)
     {
         var path = PathOf(id);
-        var now = Load(id);
+        var now = Load(id, out var unreadable);
+        if (unreadable)
+            throw new IOException($"{Path.GetFileName(path)} could not be read, so it is not written over; the change is written once it can be");
         var storageReadOnly = now.Mods.TryGetValue(PlayerStorageStore.Mod, out var itemKeys) && itemKeys.TryGetValue(PlayerStorageStore.Key, out var storageJson)
             && FutureStorage(storageJson);
         foreach (var (mod, keys) in changes)

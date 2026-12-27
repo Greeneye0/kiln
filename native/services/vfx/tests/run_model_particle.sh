@@ -13,3 +13,6 @@ g++ -std=c++20 -O0 -g0 -Wall -Wextra -fsanitize=address,undefined "${inc[@]}" "$
 mapfile -t objects < <(find "$KILN_OUT/vfxcook/CMakeFiles" -name '*.o' ! -name 'main.cpp.o' | sort)
 g++ -std=c++23 -O0 -g0 -Wall -Wextra -DMODEL_COOK_TEST "${inc[@]}" "$here/test_model_particle.cpp" "${objects[@]}" -o "$out/test_model_particle_cook"
 VFX_MODEL_SAMPLE="$root/mods/samples/VfxSample" "$out/test_model_particle_cook"
+# a model that nobody has when the game's resources start (model_missing.h), on the same cook's effects
+g++ -std=c++23 -O0 -g0 -Wall -Wextra "${inc[@]}" "$here/test_model_missing.cpp" "$here/../model_missing.cpp" "${objects[@]}" -o "$out/test_model_missing"
+"$out/test_model_missing"

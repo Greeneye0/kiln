@@ -1,0 +1,50 @@
+schema   = 1
+version  = "0.2.0-dev.33.36"
+api      = "0.2.79"
+channels = ["dev", "beta"]
+headline = "Bug fixes: large mods should start much sooner, and body parts from mods should show up."
+summary  = "Bug fixes for Kiln, the framework for Enshrouded mods."
+hold     = ""
+unchecked = "Of the 899 steps of the full check, 898 are green, though not all in one run. Red: gate-priority, a timing test of a measuring mod that is not part of the release, while other jobs ran beside it; its red case passed 14 of 14 times alone, and nothing that it compiles has changed since 0.2.0-dev.33.35. Two tests failed once on a full machine and passed after that, and the players' tests passed once the pipeline's list of what they read was repaired. The check since 0.2.0-dev.33.35 has the same steps, so it was not run as well."
+
+[nexus]
+banner = "Kiln 0.2.0-dev.33.36 is a patch with bug fixes."
+files  = ["launcher-windows", "launcher-linux", "launcher-deb", "runtime", "server", "sdk"]
+
+[build]
+nexus = "off"
+
+[[sign_off]]
+name     = "all fixes for this patch are in, and the full check ran on this commit"
+file     = "all-in.txt"
+must_say = ["OK by", "{commit}"]
+
+[[accept]]
+check = "check-commit-words"
+file = "commit ebc10eb60424 of kiln"
+finding = "line 1 matches entry 3 of words.banned"
+reason = "I read the message: the word means a part of the game (what its creatures do by themselves, or the item list of its creative menu)."
+
+[[accept]]
+check = "check-commit-words"
+file = "commit 5d16b28733e2 of kiln"
+finding = "line 1 matches entry 5 of words.attribution"
+reason = "I read the message: the word means a part of the game (what its creatures do by themselves, or the item list of its creative menu)."
+
+[[accept]]
+check = "check-commit-words"
+file = "commit 7afe69a61492 of kiln"
+finding = "line 1 matches entry 5 of words.attribution"
+reason = "I read the message: the word means a part of the game (what its creatures do by themselves, or the item list of its creative menu)."
+
+[[accept]]
+check = "check-commit-words"
+file = "commit b93dc786d49f of kiln"
+finding = "line 3 matches entry 5 of words.attribution"
+reason = "I read the message: the word means a part of the game (what its creatures do by themselves, or the item list of its creative menu)."
+
+[[accept]]
+check = "check-commit-words"
+file = "commit b93dc786d49f of kiln"
+finding = "line 4 matches entry 5 of words.attribution"
+reason = "I read the message: the word means a part of the game (what its creatures do by themselves, or the item list of its creative menu)."

@@ -280,6 +280,13 @@ public static partial class Blocks
         if (Warned.Count < 4096 && Warned.TryAdd(key, 0)) BlocksBridge.Log(LogLevel.Warn, text);
     }
 
+    internal static bool TryFindResourceCopy(string owner, string name, out (Guid Guid, Guid Base, string Type) copy)
+    {
+        if (Mods_.TryGetValue(owner, out var m) && m.ResourceCopies.TryGetValue(name, out copy)) return true;
+        copy = default;
+        return false;
+    }
+
     /// <summary>What a block became, as JSON: the items, recipes, templates, buffs and programs, with the values given to them.
     /// The same document whichever way the block was written.</summary>
     public static string? Lowered(string name, string? mod = null)
@@ -578,6 +585,7 @@ internal sealed class ModBlocks(string id, ulong owner)
         VfxBaked = null;
         VfxLates.Clear();
         Carriers.Clear();
+        ResourceCopies.Clear();
         VfxPreloaded = false;
         Data?.Dispose();
         Data = null;
@@ -608,4 +616,6 @@ internal sealed class ModBlocks(string id, ulong owner)
     public readonly List<(string Item, JsonArray Rows)> RowMerges = new();
     /// <summary>The items whose mod attribute bonuses this mod's gear blocks gave (kiln.combat's item table, under <see cref="Owner"/>).</summary>
     public readonly HashSet<uint> ModBonusItems = new();
+    /// <summary>Boot resource copies declared in this mod's blocks/*.json or OnBoot (name -> copy GUID, base GUID, type).</summary>
+    public readonly ConcurrentDictionary<string, (Guid Guid, Guid Base, string Type)> ResourceCopies = new(StringComparer.Ordinal);
 }

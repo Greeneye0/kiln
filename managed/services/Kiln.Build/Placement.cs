@@ -191,7 +191,9 @@ internal sealed record PlacementData(string Name, uint Id, Vector3 AabbMin, Vect
     [TickThreadOnly]
     public static PlacementData Read(string item)
     {
-        var e = Content.ItemData.Get(item) ?? throw new ArgumentException($"no item '{item}'", nameof(item));
+        var e = Content.ItemData.Get(item) ?? throw new ArgumentException(Content.ItemData.Count > 0
+            ? $"no item '{item}'"
+            : $"the game's items are not read yet, so '{item}' cannot be looked up: try again in a moment", nameof(item));
         Vector3 V(string p) => new((float)e.GetNumber(p + ".x"), (float)e.GetNumber(p + ".y"), (float)e.GetNumber(p + ".z"));
         var shapes = new List<PlacementShape>();
         // [*] fans out to one node per element; an empty list has none

@@ -1184,7 +1184,7 @@ template <class T> const T* service(const char* name, uint32_t version, size_t n
 using namespace gpt;
 
 extern "C" KILN_EXPORT int KILN_CALL kiln_native_init(const KilnNativeContext* ctx) {
-    if (!ctx || ctx->size < sizeof(KilnNativeContext) || !ctx->api) return KILN_NATIVE_INIT_UNSUPPORTED;
+    if (!KILN_NATIVE_CONTEXT_HAS_V1(ctx)) return KILN_NATIVE_INIT_UNSUPPORTED;
     if (g) return KILN_NATIVE_INIT_OK;
     g = new Mod;
     g->api = ctx->api;

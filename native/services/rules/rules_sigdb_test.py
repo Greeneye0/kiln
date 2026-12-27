@@ -247,13 +247,15 @@ def check_glide_stick(side, image, doc, symbols, constants, baseline):
     check(symbols["playerHolds/Movement"]["rva"] == forward.address + forward.size,
           side + " the Movement hold hooks right after the forward-axis load")
     shared = {"rules.glide_stick", "players.action_hold_movement"}
+    if baseline.get("rules.glide_turn"):
+        shared.add("rules.glide_turn")
 
     def stick_and_hold_off(features):
         return not any(features[n] for n in shared) and all(features[n] == ok for n, ok in baseline.items() if n not in shared)
 
     _, _, features = Resolver(changed(image, [(forward_offset, (0x2C8).to_bytes(4, "little"))]), doc).run()
     check(stick_and_hold_off(features),
-          side + " a changed forward-axis load disables only rules.glide_stick and the Movement hold")
+          side + " a changed forward-axis load disables only rules.glide_stick, players.action_hold_movement, and (where present) rules.glide_turn")
     edits = []
     for site_at, captures in [(at, holes), (loco_at, loco_holes)]:
         offset = next(offset for name, kind, offset in captures if name == "rules/input.stick")
@@ -261,14 +263,14 @@ def check_glide_stick(side, image, doc, symbols, constants, baseline):
     _, consts, features = Resolver(changed(image, edits), doc).run()
     check(consts["rules/input.stick"]["ok"] and stick_and_hold_off(features),
           side + " agreeing base captures cannot drift away from the pinned forward-axis field")
-    syms, consts, features = Resolver(changed(image, missing(image, doc, symbols, "rules/InputStickRead")), doc).run()
-    check(not features["rules.glide_stick"] and features["rules.glide"] and features["rules.glide_view"],
-          side + " without the stick pattern only rules.glide_stick is off (the camera pitch stands)")
+    _, _, features = Resolver(changed(image, missing(image, doc, symbols, "rules/InputStickRead")), doc).run()
+    check(not features["rules.glide_stick"] and not features.get("rules.glide_turn") and features["rules.glide"] and features["rules.glide_view"],
+          side + " without the stick pattern rules.glide_stick and rules.glide_turn are off (the camera pitch stands)")
     hole = next((offset, kind) for name, kind, offset in loco_holes if name == "rules/input.stick")
-    syms, consts, features = Resolver(changed(image, [(loco_at + hole[0], (0x2C8).to_bytes(WIDTH[hole[1]], "little"))]), doc).run()
-    check(not consts["rules/input.stick"]["ok"] and not features["rules.glide_stick"] and features["rules.glide"] and
-          features["rules.glide_view"],
-          side + " a locomotion stick offset that disagrees with the control program's turns only rules.glide_stick off")
+    _, consts, features = Resolver(changed(image, [(loco_at + hole[0], (0x2C8).to_bytes(WIDTH[hole[1]], "little"))]), doc).run()
+    check(not consts["rules/input.stick"]["ok"] and not features["rules.glide_stick"] and not features.get("rules.glide_turn") and
+          features["rules.glide"] and features["rules.glide_view"],
+          side + " a locomotion stick offset that disagrees with the control program's turns rules.glide_stick and rules.glide_turn off")
 
 
 def check_glide_steer(side, image, doc, symbols, constants, baseline):
@@ -412,11 +414,15 @@ def check_falls(side, image, doc, symbols, constants, baseline):
 
 
 def check_glide_input(side, image, doc, symbols, baseline):
-    # GlideSteer's turn factor and held-forward dive (glide_input.cpp; docs/re/rules.md 7.7): one mid hook each. A
-    # changed site turns only its own feature off, but for the turn step's first byte: the pitch step's pattern
-    # (rules/GlideSteer) starts at that very instruction, 83 bytes before its own hook.
+    # GlideTurn's turn factors (plain and while Back is held) and held-forward dive (glide_input.cpp; docs/re/rules.md 7.7):
+    # one mid hook each. A changed site turns only its own feature off, but for the turn step's first byte: the pitch
+    # step's pattern (rules/GlideSteer) starts at that very instruction, 83 bytes before its own hook.
     check(symbols["rules/GlideSteer"]["rva"] - symbols["rules/GlideTurnStep"]["rva"] == 83,
           side + " the turn step and the pitch step are hooked 83 bytes apart in one run of code")
+    check("rules.glide_stick" in doc["features"]["rules.glide_turn"].get("requires", []),
+          side + " rules.glide_turn requires rules.glide_stick (for PlayerInput.movementStick.y)")
+    check({"rules/input.stick", "rules/input.stick_mode"} <= set(doc["features"]["rules.glide_turn"].get("constants", [])),
+          side + " rules.glide_turn names rules/input.stick and rules/input.stick_mode")
     for name, feature, missing_too in (("rules/GlideTurnStep", "rules.glide_turn", ("rules.glide_steer",)),
                                        ("rules/GlideDiveArm", "rules.glide_dive", ())):
         check(baseline.get(feature) is True, side + " " + feature + " resolves")
@@ -1305,12 +1311,44 @@ def check_view_ranges(side, path, image, record, off):
           "changed nameplate square register refuses only the nameplate hook")
 
 
+def check_air_current(side, record, symbols):
+    for name in ("players/InputApplied", "gameplay/ProgramTime", "rules/StepDelta", "combat/ActorStateTest"):
+        check(symbols[name]["ok"] and symbols[name]["rva"] == int(record["symbols"][name], 16),
+              f"{side} air current {name} agrees with the build record")
+    file = record["sha256"] + ".json"
+    programs = json.loads((ROOT / "sigdb" / "programs" / side / file).read_text())["programs"]
+    stage = next(p for p in programs if p["name"] == "resolve_actor_collider")
+    slots = stage["lists"]
+    check(stage["flags"] == 0 and stage["update"] and "Actor" in slots["read"] and
+          "CurrentTransform" in slots["write"],
+          side + " movement stage runs in prediction with the two required slots")
+    info = json.loads((ROOT / "sigdb" / "types" / side / file).read_text())
+    types = {t["qualifiedName"]: t for t in info["types"]}
+
+    def offset(name, path, size):
+        at = 0
+        for part in path.split("."):
+            field = next(f for f in types[name]["fields"] if f["name"] == part)
+            name = field["type"]
+            at += field["offset"]
+        assert types[name]["size"] == size
+        return at
+
+    check([offset("keen::ecs::CurrentTransform", "transform.position." + axis, 8) for axis in "xyz"] == [0, 8, 16],
+          side + " fixed-point position starts the current transform")
+    flags = {v["name"]: v["value"] for v in types["keen::actor::StateFlag"]["values"]}
+    check(flags["HangGliding"] == 37 and flags["Dead"] == 7 and 0 <= flags["Sitting"] < 64,
+          side + " gliding, dead and sitting states")
+
+
 def run(side, path):
     tree = Tree(ROOT / "sigdb" / "symbols" / (side + ".json"))
     check(not tree.problems, side + " definition tree has no duplicate entries")
     image = Image(path)
     symbols, constants, features = Resolver(image, tree.doc).run()
     record = build_record(side, path)
+    if record is not None and record.get("steam_build") in (27410843, 27410447):
+        check_air_current(side, record, symbols)
     if record is None:
         print(f"NOTE {side}: sigdb has no build record of this exe; every rules feature must resolve", flush=True)
     off = {name for name, ok in (record or {"features": {}})["features"].items() if not ok}

@@ -17,15 +17,15 @@
           "kiln.hooks"
         ],
         "literals": [
-          "native/services/steamguard/steamguard.cpp:64 the target's expected entry bytes (kEntry, masked) checked before install",
-          "native/services/steamguard/steamguard.cpp:70 \"[online] Achievement\": the text steamguard/AchievementUnlockText must read back as"
+          "native/services/steamguard/steamguard.cpp#kEntry the target's expected entry bytes (kEntry, masked) checked before install",
+          "native/services/steamguard/steamguard.cpp#kUnlockTextPrefix \"[online] Achievement\": the text steamguard/AchievementUnlockText must read back as"
         ]
       },
       "hooks": [
         {
           "symbol": "steamguard/ReportAchievements",
           "mode": "steer",
-          "at": "native/services/steamguard/steamguard.cpp:369"
+          "at": "native/services/steamguard/steamguard.cpp#bk_install"
         }
       ],
       "writes": [
@@ -35,9 +35,9 @@
             "steamguard/ReportAchievements"
           ],
           "literals": [
-            "native/services/steamguard/steamguard.cpp:57 kDropReturn = 0 (the replaced call's return value)"
+            "native/services/steamguard/steamguard.cpp#kDropReturn kDropReturn = 0 (the replaced call's return value)"
           ],
-          "at": "native/services/steamguard/steamguard.cpp:136-144"
+          "at": "native/services/steamguard/steamguard.cpp#on_report_before"
         }
       ],
       "api": [
@@ -45,9 +45,9 @@
         "SteamGuard"
       ],
       "evidence": [
-        "native/services/steamguard/steamguard.cpp:325",
-        "native/services/steamguard/steamguard.cpp:19-21",
-        "native/core/abi/services/kiln_steamguard.h:20-30"
+        "native/services/steamguard/steamguard.cpp#kTable",
+        "native/services/steamguard/steamguard.cpp",
+        "native/core/abi/services/kiln_steamguard.h"
       ],
       "confidence": "checked",
       "note": "client only: on a dedicated server the service is not registered"
@@ -61,15 +61,15 @@
       "class": 3,
       "inputs": {
         "literals": [
-          "native/services/steamguard/steamguard.cpp:64 the target's expected entry bytes (kEntry, masked) checked before install",
-          "native/services/steamguard/steamguard.cpp:70 \"[online] Achievement\": the text steamguard/AchievementUnlockText must read back as"
+          "native/services/steamguard/steamguard.cpp#kEntry the target's expected entry bytes (kEntry, masked) checked before install",
+          "native/services/steamguard/steamguard.cpp#kUnlockTextPrefix \"[online] Achievement\": the text steamguard/AchievementUnlockText must read back as"
         ]
       },
       "hooks": [
         {
           "symbol": "steamguard/ReportAchievements",
           "mode": "steer",
-          "at": "native/services/steamguard/steamguard.cpp:369"
+          "at": "native/services/steamguard/steamguard.cpp#bk_install"
         }
       ],
       "writes": [
@@ -79,9 +79,9 @@
             "steamguard/ReportAchievements"
           ],
           "literals": [
-            "native/services/steamguard/steamguard.cpp:57 kDropReturn = 0 (the replaced call's return value)"
+            "native/services/steamguard/steamguard.cpp#kDropReturn kDropReturn = 0 (the replaced call's return value)"
           ],
-          "at": "native/services/steamguard/steamguard.cpp:136-144"
+          "at": "native/services/steamguard/steamguard.cpp#on_report_before"
         }
       ],
       "api": [
@@ -91,11 +91,11 @@
         "SteamGuard.Status"
       ],
       "evidence": [
-        "native/services/steamguard/steamguard.cpp:1-20",
-        "native/services/steamguard/steamguard.cpp:136-144",
-        "native/services/steamguard/steamguard.cpp:169-194",
-        "native/services/steamguard/steamguard.cpp:367-377",
-        "managed/services/Kiln.Client/SteamGuard.cs:56-61"
+        "native/services/steamguard/steamguard.cpp",
+        "native/services/steamguard/steamguard.cpp#on_report_before",
+        "native/services/steamguard/steamguard.cpp#verify_at_boot",
+        "native/services/steamguard/steamguard.cpp#bk_install",
+        "managed/services/Kiln.Client/SteamGuard.cs#SteamGuard.ProtectingCapability"
       ],
       "confidence": "checked",
       "note": "the hook goes in at the first latch or hold, never at boot"
@@ -117,7 +117,7 @@
         {
           "symbol": "steamguard/ReportAchievements",
           "mode": "steer",
-          "at": "native/services/steamguard/steamguard.cpp:369"
+          "at": "native/services/steamguard/steamguard.cpp#bk_install"
         }
       ],
       "writes": [
@@ -127,9 +127,9 @@
             "steamguard/ReportAchievements"
           ],
           "literals": [
-            "native/services/steamguard/steamguard.cpp:57 kDropReturn = 0 (the replaced call's return value)"
+            "native/services/steamguard/steamguard.cpp#kDropReturn kDropReturn = 0 (the replaced call's return value)"
           ],
-          "at": "native/services/steamguard/steamguard.cpp:136-144"
+          "at": "native/services/steamguard/steamguard.cpp#on_report_before"
         }
       ],
       "api": [
@@ -137,9 +137,9 @@
         "SteamGuard.Protecting"
       ],
       "evidence": [
-        "managed/services/Kiln.Client/SteamGuard.cs:59-61",
-        "managed/services/Kiln.Client/SteamGuard.cs:218-225",
-        "native/core/abi/services/kiln_steamguard.h:26-29"
+        "managed/services/Kiln.Client/SteamGuard.cs#SteamGuard.ProtectingCapability",
+        "managed/services/Kiln.Client/SteamGuard.cs#SteamGuard.Hold",
+        "native/core/abi/services/kiln_steamguard.h"
       ],
       "confidence": "guess",
       "note": "named by kiln_steamguard.h as a session row and thrown by SteamGuard.Hold as a KilnUnavailableException capability, but no Capabilities.Report / caps->report of it was found in managed or native code: the row may never be written to capabilities.json. Class follows the guard it describes"

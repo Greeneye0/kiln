@@ -205,8 +205,9 @@ typedef struct KilnApi {
      * native/core/abi/services/kiln_<name>.h. */
     const void*(KILN_CALL* service)(KilnStr name, uint32_t min_version);
 
-    /* Publishes a service table under `name` (call from kiln_plugin_main). `table` starts with KilnServiceHeader and
-     * must stay valid for the life of the process. A name can be registered once. */
+    /* Publish from kiln_plugin_main or native init. The table starts with KilnServiceHeader and must stay valid
+     * for the life of the process. A name has one publisher. A reloadable native mod must publish its names
+     * again in replacement init. A successful service lookup prevents that publisher from reloading. */
     KilnResult(KILN_CALL* register_service)(KilnOwner owner, KilnStr name, const void* table);
 
     /* ---- server world (advanced) ----
@@ -310,10 +311,9 @@ typedef struct KilnPluginInfo {
      * for a world thread or the main thread, LoadLibrary or FreeLibrary, restore patched game code, end the process.
      * Not called: a killed process (TerminateProcess, kill -9, a forced quit), a crash (also one the game catches and
      * ends with a non-zero exit code), safe idle, kiln_plugin_early (early plugins) and native mods (kiln_native.h).
-     * Where: under Wine (Linux servers, Proton clients, the Steam Deck) it is on. On native Windows a plugin's is off
-     * by default (as of 0.2.0-dev.32.9; not yet proven there; Kiln's own exit steps still run): kiln.json "unloadAtExit":
-     * "on" turns it on, "off" turns the whole exit link off everywhere (Kiln's own steps too), "auto" (the default) is
-     * the rule above. kiln.log's "unload:" line at boot says which and why.
+     * On Windows, Wine and Proton, kiln.json "unloadAtExit" defaults to "auto". Both "auto" and "on" run the
+     * handlers after Kiln's own steps. "off" skips the entire exit link, including Kiln's own steps.
+     * The "unload:" line in kiln.log records the choice at startup.
      * Test hosts may call it at any time. */
     void(KILN_CALL* on_unload)(void* user);
     void* user;

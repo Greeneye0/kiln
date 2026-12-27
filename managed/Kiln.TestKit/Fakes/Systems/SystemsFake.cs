@@ -18,7 +18,7 @@ internal sealed class SystemsFake : IKitFake
     public void Register()
     {
         // the table is World/WorldTable.cs's (kiln.world v4): SystemsTable.Fill put the game-program members in it
-        FakeTables.Features([WrapsRow, TypedRow]);
+        FakeTables.Features([WrapsRow, TypedRow, AirCurrents.Capability]);
         WorldBudgetTable.Register();
         FakeTables.Offline("systems.define", "the test kit has no boot reservations (kiln.programs.json): Systems.Define needs a server");
         FakeTables.Offline("systems.wraps.client", "the test kit fakes a server world only");

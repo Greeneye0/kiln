@@ -11,9 +11,13 @@ What Kiln draws over or into this client's frames (kiln.ui: outlines of entities
 |---|---|---|---|---|---|
 | `outlines` | int 0..65536 | - | - | session | read-only; Entity outlines of every mod drawn now. |
 | `overlayOpen` | bool | - | - | session | read-only; Kiln's overlay has the input (its menu or a window takes the mouse). |
+| `lights.reach.min` | float m 0..3.4028234663852886e+38 | - | - | session | read-only; Distance where the far lights start fading on this client, in metres. |
+| `lights.reach.max` | float m 0..3.4028234663852886e+38 | - | - | session | read-only; Distance where the far lights disappear on this client, in metres. |
 
 | Action | Arguments | What it does |
 |---|---|---|
 | `outline` | `entity` (int, 1..4294967295), `rgba` (int, 1..4294967295), `priority` (int, optional, -1000000..1000000), `durationMs` (int, optional, 1..86400000) | Outlines an entity for the calling mod in the game's own highlight (kiln_render.h outline). Receipt: `outline` (int). |
 | `clearOutlines` | - | Removes every outline of the calling mod. Receipt: `cleared` (bool). |
 | `gameUi` | - | Kiln's own lines in the game's menus and popups (the menu footer, the Kiln page, popups), recorded once each under kiln.ui when they go in. A record of what Kiln shows: no mod's request runs them, so a request is refused. Unproven: refused (a record of Kiln's own lines (kiln.ui puts them in at start); a request for them is refused, since no mod runs them). |
+| `setLightReach` | `min` (number, 0..3.4028234663852886e+38), `max` (number, 0..3.4028234663852886e+38) | Holds the far lights' draw distances on this client. The latest request wins until cleared, the mod unloads or the world ends. Receipt: `queued` (bool). |
+| `clearLightReach` | - | Releases the calling mod's hold on far lights. The previous request or the game's pair returns at the next frame. Receipt: `cleared` (bool). |

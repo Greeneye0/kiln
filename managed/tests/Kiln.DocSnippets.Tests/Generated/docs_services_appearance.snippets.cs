@@ -140,7 +140,7 @@ namespace DocSnippets.docs_services_appearance_7
     {
         public async Task Run()
         {
-#line 330 "docs/kiln/services/appearance.md"
+#line 346 "docs/kiln/services/appearance.md"
 var places = BodyPlaces.All;                                   // every place of the loaded mods, with its parts
 var parts = BodyPlaces.PartsFor("my-mod:back");                // also the registry kiln:bodyPlaces
 BodyPlaces.Set(player.Entity, "my-mod:back", "my-mod:pack");   // server: saved and sent
@@ -157,6 +157,33 @@ var state = BodyPlaces.StateOf(player.Entity, "my-mod:back");  // client: drawn,
 BodyRegions.Hide(player.Entity, "my-mod:ears");                // server: a region of the game's own body
 BodyRegions.Show(player.Entity, "my-mod:ears");
 var hidden = BodyRegions.HiddenOn(player.Entity);              // each with who asks for it
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_services_appearance_8
+{
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 395 "docs/kiln/services/appearance.md"
+if (!Capabilities.Is(Client.RangedWeaponCapability) || !Capabilities.Is(BodyPlaces.Capability)) return;
+if (BodyPlaces.FindPart("my-mod:bow") is not { } bow) return;
+void UpdateBow(EntityId who, RangedWeapon hand)
+{
+    if (!hand.Known || hand.InHand)
+    {
+        if (BodyPlaces.EndTryOnAt(who, "my-mod:back")) Log.Info($"Removed the bow preview for {who}");
+    }
+    else if (!BodyPlaces.TryOn(who, "my-mod:back", bow.Id)) Log.Warn($"Cannot show the bow for {who}");
+}
+Client.RangedWeaponChanged += UpdateBow;
+UpdateBow(Client.LocalPlayer, Client.GetRangedWeapon(Client.LocalPlayer));
+if (Client.TryGetOtherPlayers(out var others))
+    foreach (var p in others)
+        if (p.IsLoaded) UpdateBow(p.Entity, Client.GetRangedWeapon(p.Entity));
 #line default
         }
     }

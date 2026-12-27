@@ -187,6 +187,11 @@ std::string take_off_idle(uintptr_t address, size_t size);
 bool is_link_handle(KilnHandle h);
 KilnResult revoke(KilnHandle h);
 size_t revoke_owner(KilnOwner owner);  // returns the number of links removed
+// Reversible pause for hot-reloading native mods: moves `owner`'s links out of chain order without waiting for in-flight
+// calls or taking detours off; resume_owner restores them on rollback; commit_suspended_owner permanently retires them.
+size_t suspend_owner(KilnOwner owner);
+size_t resume_owner(KilnOwner owner);
+size_t commit_suspended_owner(KilnOwner owner);
 
 // Another owner name the link answers to in other links' (and its own) before/after, besides its owner's: matched like
 // an owner name (the kind prefix and ".dll" optional, '-' = '.'). kiln.gate.functions gives its multiplexer link (owner

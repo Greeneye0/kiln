@@ -281,4 +281,27 @@ public sealed class ApiScanSourceTests
         }
         finally { Directory.Delete(root, recursive: true); }
     }
+
+    [Fact]
+    public void The_list_a_build_leaves_reads_as_msbuilds_answer()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"kiln-apiscan-{Guid.NewGuid():N}");
+        var list = Path.Combine(root, "Service.sources");
+        Directory.CreateDirectory(root);
+        try
+        {
+            File.WriteAllText(list, "nowarn 1701,1702, KILNX002,1701\nmanaged/b.cs\nmanaged/../Linked.cs\nmanaged/B.cs\nmanaged/b.cs\n");
+            Directory.CreateDirectory(Path.Combine(root, "managed"));
+            foreach (var f in new[] { "Linked.cs", "managed/B.cs" }) File.WriteAllText(Path.Combine(root, f), "");
+            Assert.Contains($"names {Path.Combine("managed", "b.cs")}, which is not in", Assert.Throws<FileNotFoundException>(() => ApiScanProjectSources.ReadList(list, root)).Message);
+            File.WriteAllText(Path.Combine(root, "managed/b.cs"), "");
+            var (files, noWarn) = ApiScanProjectSources.ReadList(list, root);
+            Assert.Equal(new[] { "Linked.cs", "managed/B.cs", "managed/b.cs" }.Select(f => Path.GetFullPath(Path.Combine(root, f))), files);
+            Assert.Equal(["1701", "1702", "KILNX002"], noWarn);
+            File.WriteAllText(list, "managed/b.cs\n");
+            Assert.Contains("is not a list of source files", Assert.Throws<InvalidDataException>(() => ApiScanProjectSources.ReadList(list, root)).Message);
+            Assert.Contains("KilnWriteSources", Assert.Throws<FileNotFoundException>(() => ApiScanProjectSources.ReadList(list + "x", root)).Message);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
 }

@@ -158,6 +158,7 @@ public:
 
     void configure(const Layout& lay, LogFn log = nullptr, void* log_user = nullptr,
                    MemoryOps mem = {&default_read, &default_write, nullptr}) noexcept {
+        drop_client();
         std::lock_guard lock(mu_);
         log_ = log;
         log_user_ = log_user;
@@ -165,8 +166,6 @@ public:
         faulted_.store(false, std::memory_order_release);
         fault_logged_ = false;
         caches_.clear();
-        pending_client_.clear();
-        has_pending_client_.store(false, std::memory_order_release);
         if (!lay.valid()) {
             lay_ = Layout{};
             ready_.store(false, std::memory_order_release);
@@ -180,6 +179,7 @@ public:
     }
 
     void set_unavailable(const char* why, LogFn log = nullptr, void* log_user = nullptr) noexcept {
+        drop_client();
         std::lock_guard lock(mu_);
         log_ = log;
         log_user_ = log_user;
@@ -187,8 +187,6 @@ public:
         ready_.store(false, std::memory_order_release);
         why_ = why && *why ? why : "unavailable";
         caches_.clear();
-        pending_client_.clear();
-        has_pending_client_.store(false, std::memory_order_release);
     }
 
     bool ready() const noexcept {
@@ -319,11 +317,7 @@ public:
     }
 
     void reset_worlds() {
-        {
-            std::lock_guard lock(client_mu_);
-            pending_client_.clear();
-            has_pending_client_.store(false, std::memory_order_release);
-        }
+        drop_client();
         std::lock_guard lock(mu_);
         caches_.clear();
     }
@@ -348,6 +342,12 @@ private:
         uint64_t count = 0;
         std::unordered_map<Guid, uintptr_t, GuidHash> by_guid;
     };
+
+    void drop_client() noexcept {
+        std::lock_guard lock(client_mu_);  // guards pending_client_; never held together with mu_
+        pending_client_.clear();
+        has_pending_client_.store(false, std::memory_order_release);
+    }
 
     template <typename T>
     bool read_val(uintptr_t addr, T* out) const noexcept {

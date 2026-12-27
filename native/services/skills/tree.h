@@ -46,6 +46,15 @@ struct TooltipValue {
     bool percent;
 };
 
+struct NodeIcon {
+    uint8_t guid[16] = {};
+    std::string file;
+    bool given = false;  // a missing inactive PNG still requests the donor's inactive picture
+    bool ready = false;
+    bool registered = false;
+    void check_cache(int32_t state);
+};
+
 struct NodeDef {
     uint8_t guid[16] = {};
     uint32_t id = 0;
@@ -69,9 +78,7 @@ struct NodeDef {
     bool has_program = false;
     uint8_t program[16] = {};
     std::vector<std::pair<uint32_t, double>> configs, scales;
-    bool has_icon = false;
-    uint8_t icon[16] = {};
-    std::string icon_file;   // resolved by the service (kiln.assets); then has_icon/icon are set
+    NodeIcon icon, icon_inactive;
     json texts;              // {"en": {"name", "description", "perLevel"}, ...} or null
     std::vector<TooltipValue> tooltip_values;  // kiln#289, %k in the mod's texts only
     bool has_ability = false;
@@ -137,9 +144,7 @@ struct EditDef {
     std::vector<std::pair<uint32_t, std::vector<uint8_t>>> refs;
     bool attribute_effect = false;
     json texts;  // own texts (or null)
-    bool has_icon = false;
-    uint8_t icon[16] = {};
-    std::string icon_file;  // resolved by the service (kiln.assets); then has_icon/icon are set
+    NodeIcon icon, icon_inactive;
     int ability = -1;       // -1 unchanged, 0 none, 1 `ability_guid`
     uint8_t ability_guid[16] = {};
     bool has_links = false;  // "links": the node's game links become exactly these (from each of them to the node)
@@ -222,7 +227,7 @@ struct Built {
 
 // Derived ids (deterministic from the node GUID): LocaTag ids for name / description / perLevel, link ids, icon GUID.
 uint32_t text_tag(const uint8_t guid[16], int slot);
-void icon_guid(const uint8_t guid[16], uint8_t out[16]);
+void icon_guid(const uint8_t guid[16], uint8_t out[16], bool inactive = false);
 
 // Builds the expanded resource from the game's bytes and the live definitions (state kDefined / kInTree). Sets each
 // definition's state, index, level index and error. force_copy: rebuild the node and link arrays even with no

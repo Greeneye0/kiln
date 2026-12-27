@@ -309,5 +309,6 @@ internal static class AbilitiesStartup
         AimBodies.Install();       // aim-entities: the aim stops at creatures, sized from their templates
         VillagerAttackChoicePlays.Install();  // 0.2.0-dev.33.3 (ask S2): a villager's chosen sequence or ability starts here
         TypedHits.Install();       // 0.2.0-dev.33.23: Combat.DamageOfKind runs Kiln's typed hit program
+        TerrainWarmup.StartIfExpected();  // a mod calls Terrain.Damage: its first-time compile at the server's start
     }
 }

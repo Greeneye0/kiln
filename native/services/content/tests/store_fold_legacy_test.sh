@@ -3,8 +3,8 @@
 # kiln.content (the Gate, DESIGN 3.5, risk R2): the store with its stack band against the store before the Gate ("fold_legacy":
 # c97f27ca, the reviewed J3c with its stand-in band, whose store has no change of the Gate's; review of G2: before, 0e2e1cf4, which
 # had no stand-in band to compare): 10,000 generated generation-0 layer sets through both must give the same trace, byte for byte
-# (memory, folds, conflicts, skipped writes). The old store gets today's two changes to re-evaluation first (below). Needs git
-# (the old files come from the repository's history) and python3. Host, ASan/UBSan.
+# (memory, folds, conflicts, skipped writes). The old store gets today's two changes to re-evaluation first (below). Its files
+# are fixtures/before/ (a test sees no history of the repository); STORE_FOLD_LEGACY=<commit> takes another one's, with git. Needs python3. Host, ASan/UBSan.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 : "${KILN_OUT:?set KILN_OUT to the build directory}"
@@ -12,8 +12,10 @@ out=$KILN_OUT/content-tests/store-fold-legacy
 mkdir -p "$out/legacy"
 echo "== store-fold-legacy-test (host)"
 legacy=${STORE_FOLD_LEGACY:-c97f27ca}
-git -C "$here" show "$legacy:native/services/content/store.cpp" > "$out/legacy/store.cpp"
-git -C "$here" show "$legacy:native/services/content/content.h" > "$out/legacy/content.h"
+for f in store.cpp content.h; do
+  kept=$here/fixtures/before/${f%.*}.$legacy.txt
+  if [[ -f $kept ]]; then cat "$kept" > "$out/legacy/$f"; else git -C "$here" show "$legacy:native/services/content/$f" > "$out/legacy/$f"; fi
+done
 # The reference with today's two deliberate changes to when an entry's formulas are evaluated again (737955b05, 18c29f480), and
 # nothing else, so everything else is still compared byte for byte:
 #  - a bug fix: c97f27ca's put_layer reads l->eval after std::sort has moved the layers, so when the put layer sorts below one
@@ -59,6 +61,7 @@ done
 sets=$(grep -c '^reset' "$out/trace-new.txt" || true)
 flushes=$(grep -c '^flush' "$out/trace-new.txt" || true)
 skipped=$(grep -c '<' "$out/trace-new.txt" || true)
+((sets && flushes)) || { echo "store-fold-legacy-test: FAIL: the traces hold no set, so nothing was compared"; exit 1; }
 if ! cmp -s "$out/trace-legacy.txt" "$out/trace-new.txt"; then
   diff "$out/trace-legacy.txt" "$out/trace-new.txt" | head -20 || true  # head ends diff early (SIGPIPE): the verdict is the line below
   echo "store-fold-legacy-test: FAIL: the new store folds a generation-0 set differently from $legacy's"; exit 1

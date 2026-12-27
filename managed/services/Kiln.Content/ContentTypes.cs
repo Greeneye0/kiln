@@ -101,11 +101,14 @@ public sealed record ContentField(int Index, string Path, string TypeName, int O
 public readonly record struct RecipeStack(ItemId Item, int Count, uint Category = 0)
 {
     /// <summary>A stack of <paramref name="count"/> of the item named <paramref name="item"/> (a debug name, id or
-    /// GUID). Throws <see cref="ArgumentException"/> for an item the registry does not know.</summary>
+    /// GUID). Throws <see cref="ArgumentException"/> for an item the registry does not know, and for every item before
+    /// <see cref="Content.Ready"/> (the registries are empty then; the message says which of the two).</summary>
     [TickThreadOnly]
     [RequiresCapability("kiln.content")]
     public static RecipeStack Of(string item, int count) =>
-        new(Content.Items.Get(item) is { } e ? new ItemId(e.Id) : throw new ArgumentException($"unknown item {item}"), count);
+        new(Content.Items.Get(item) is { } e ? new ItemId(e.Id) : throw new ArgumentException(Content.Ready
+            ? $"unknown item {item}"
+            : $"the game's items are not read yet, so {item} cannot be looked up: make the recipe in Content.OnReady"), count);
 
     /// <summary>The item's name (or the category's id) and the count, for logs.</summary>
     [TickThreadOnly]

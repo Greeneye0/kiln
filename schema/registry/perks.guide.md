@@ -6,10 +6,10 @@ perks also have `armor.*`: the share of the item's armour they add per kind.
 
 - `"field": "value", "op": {"mul": 2}`; `"field": "armor.fire", "op": 0.25`; `"armor.enabled"` is `true` or `false`.
 - A perk whose game value is a whole number takes whole numbers only: a fraction is refused (`not_exact: ...`), never rounded.
-- `damage.*` (the simple damage perks' bonus, since round 3) applies **now**: each hit's start adds the shares of every unlocked
-  perk of the weapon used. The game adds cut, pierce, blunt, fire, ice, shroud, lightning and poison; no hit takes `healing`,
-  `wood`, `stone`, `metal` or `explosion` from a perk, and edits of those stay refused. A server never reads them; a player's
-  own game shows `healing` in the perk's tooltip and uses the other four nowhere.
+- Each hit uses the current cut, pierce, blunt, fire, ice, shroud, lightning and poison bonuses from every unlocked perk
+  of the weapon used. Kiln applies `damage.healing` at world load. The client's perk tooltip reads it.
+  The game ignores `wood`, `stone`, `metal` and `explosion` on this build. Kiln accepts edits to these four and logs
+  one notice per field in `kiln.log`.
 - A perk's effect reads `value` when it starts: equipping the item, unlocking the perk. An effect already running keeps its value
   until it starts again.
 
@@ -52,12 +52,16 @@ README's. The values apply at the next use and the tooltip follows.
 ## In multiplayer
 
 `value` and `armor.*` are synced (Joined client `now`): a joined Kiln client gets the server's layer, so its tooltip and armour
-match; a vanilla client keeps its own numbers while the server's decide. `damage.*` reaches a Kiln client through the content sync (`now`), as `armor.*`; healing and the whole-number kinds are `unknown` (refused). A pack of perk edits is
+match; a vanilla client keeps its own numbers while the server's decide. `damage.*` (including `damage.healing`) reaches a Kiln
+client through the content sync (`now`), as `armor.*`; the four whole-number kinds (`wood`, `stone`, `metal`, `explosion`) are
+`unknown` (not read by this build; edits are taken and logged once). A pack of perk edits is
 `clients: kiln` for matching tooltips ([choosing clients](README.md#registry-only-packs-choosing-clients)).
 
 ## Known limits
 
-- `damage.healing`, `.wood`, `.stone`, `.metal` and `.explosion` are refused: no hit takes them from a perk (docs/re/creatures.md 16).
+- `damage.wood`, `.stone`, `.metal` and `.explosion` are not read from a perk on this build (docs/re/creatures.md 16): Kiln
+  accepts edits of them and logs once per field in `kiln.log`. `damage.healing` is read by the client's perk tooltip, not the
+  server's hit damage writer.
 - A perk's value is read when its effect starts: effects running at the edit keep the old value.
 - A perk is not added or removed here: the items' `perks` lists decide where it appears. A new perk is a gamedata clone
   (`PerkBlock`, `Content.Perks.Define`); since 0.2.0-dev.33.3 the game's perk list grows for them, so there is no fixed

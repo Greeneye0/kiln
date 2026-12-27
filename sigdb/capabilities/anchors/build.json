@@ -1,223 +1,496 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "build",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/build.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/build.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "docs/re/build.md:777-832": "## 15. Prop scale, and",
-    "docs/re/build.md:1106-1170": "## 19. The fog VoxelWorld",
-    "docs/re/world.md:1202-1433": "## The water store: World",
-    "docs/re/world.md:1302-1372": "**Waking a sleeping chunk",
-    "docs/re/world.md:1434-1529": "### A player's water",
-    "managed/services/Kiln.Build/BaseLimits.cs:64-94": "public static BaseLimits",
-    "managed/services/Kiln.Build/BaseLimits.cs:77": "private struct NetworkServerProgress",
-    "managed/services/Kiln.Build/Blocks.cs:254-255": "[TickThreadOnly, RequiresCapability(\"build.block_info",
-    "managed/services/Kiln.Build/Blocks.cs:268-269": "[TickThreadOnly, RequiresCapability(\"build.find_wall",
-    "managed/services/Kiln.Build/Blocks.cs:292-293": "[TickThreadOnly, RequiresCapability(\"build.break_building",
-    "managed/services/Kiln.Build/Build.cs:63-64": "ServiceCaps.Static(\"build.transactions",
-    "managed/services/Kiln.Build/Build.cs:67-68": "ServiceCaps.Static(Caps.BaseLimits",
-    "managed/services/Kiln.Build/Build.cs:69-70": "ServiceCaps.Static(Caps.Surface",
-    "managed/services/Kiln.Build/Build.cs:71-73": "// the table alone (",
-    "managed/services/Kiln.Build/Jobs.cs:404": "/// <summary>Queues a",
-    "managed/services/Kiln.Build/Journal.cs:321": "var cap = Build.JobSettings",
-    "managed/services/Kiln.Build/Journal.cs:793-874": "private int StepWater(HistoryGate? gate)",
-    "managed/services/Kiln.Build/Patches.cs:536-545": "[AnyThread, CapabilityGuard",
-    "managed/services/Kiln.Build/Patches.cs:716": "rc = table->WriteBlocks",
-    "managed/services/Kiln.Build/Structures.cs:212-219": "[AnyThread, CapabilityGuard",
-    "managed/services/Kiln.Build/Structures.cs:315-333": "internal static readonly",
-    "managed/services/Kiln.Build/Structures.cs:369-379": "private static void Register",
-    "managed/services/Kiln.Build/Structures.cs:440-467": {"text": "public bool Ready =>", "offset": 1},
-    "managed/services/Kiln.Build/Structures.cs:466": "var once = await Build",
-    "managed/services/Kiln.Build/Surface.cs:212-226": "public static bool SurfaceAvailable",
-    "managed/services/Kiln.Build/Water.cs:14-19": "internal static IWaterWorld",
-    "managed/services/Kiln.Build/Water.cs:279-290": {"text": "// One column's turn", "offset": 1},
-    "managed/services/Kiln.Build/WaterWorld.cs:91-109": "internal sealed class NativeWaterWrites",
-    "managed/services/Kiln.Build/WaterWorld.cs:94": "public (WaterStatus Status, int Units) Add",
-    "managed/services/Kiln.Content/GameData.cs:131": "(\"structures\", \"Kiln",
-    "managed/services/Kiln.Network/VoxelStoreGate.cs:162-275": "/// <summary>Mip-aware",
-    "native/core/abi/services/kiln_build.h:48": "\ntypedef uint16_t KilnVoxel;",
-    "native/plugins/emf/src/api_terrain.cpp:58": "if ((flags & EMF_BREAK_TERRAIN",
-    "native/services/build/block_engine_win.cpp:28": "auto* lock=field<volatile",
-    "native/services/build/block_engine_win.cpp:65-111": "int block_base_brick",
-    "native/services/build/block_engine_win.cpp:70": "alignas(16) uint8_t h",
-    "native/services/build/block_engine_win.cpp:72": "const auto acq=gf::build",
-    "native/services/build/block_engine_win.cpp:81": "if(h[0x90] && field<",
-    "native/services/build/block_engine_win.cpp:107-111": "if(field<uintptr_t>(",
-    "native/services/build/block_engine_win.cpp:114-120": "bool block_damage_read",
-    "native/services/build/block_engine_win.cpp:121-128": "bool block_damage_apply",
-    "native/services/build/block_engine_win.cpp:125": "const auto res=gf::build::voxelDamageAdd",
-    "native/services/build/block_engine_win.cpp:129-135": "bool block_drop_read",
-    "native/services/build/block_engine_win.cpp:136-143": "bool block_config_read",
-    "native/services/build/block_engine_win.cpp:138": "if(!registry || !hardness",
-    "native/services/build/block_ops.cpp:42-48": "if (s.metadata) {",
-    "native/services/build/block_ops.cpp:68": "if((flags&KILN_BUILD_FIND_PLAYER_TERRAIN",
-    "native/services/build/block_ops.cpp:86": "((flags&KILN_BUILD_FIND_TERRAIN",
-    "native/services/build/block_ops.cpp:123-128": "const bool damage_ready",
-    "native/services/build/block_ops.cpp:124-128": "// Every requested seam",
-    "native/services/build/block_ops.cpp:178": "if(!s.metadata(s.context,m,&h,&hp) || h<0 || h>=",
-    "native/services/build/block_ops.cpp:206": "if(!s.metadata(s.context,m,&h,&hp) || h<0 || h>5",
-    "native/services/build/block_ops.cpp:210": "const auto p=s.provenance",
-    "native/services/build/block_ops.cpp:248": "const auto why=s.damage_add",
-    "native/services/build/block_ops.cpp:259": "rc=s.write(s.context,&w,&r.write);\nif(r.write.flags&KILN_BUILD_R_DRY_RUN){*out=r;return rc;}",
-    "native/services/build/block_ops.cpp:285-304": "if(instant)r.damaged",
-    "native/services/build/block_runtime.cpp:50-70": "int32_t provenance(void",
-    "native/services/build/block_runtime.cpp:94-98": "bool metadata(void* p",
-    "native/services/build/block_runtime.cpp:98-117": {"text": "bool drop_info(void*", "offset": 1},
-    "native/services/build/block_runtime.cpp:128-139": "uint32_t damage_add(",
-    "native/services/build/block_runtime.cpp:140-168": "KilnResult prepare(blocks",
-    "native/services/build/block_runtime.cpp:156-166": "if(damage_on && clock_valid",
-    "native/services/build/block_runtime.cpp:213-215": "metadata_on=g_api->feature",
-    "native/services/build/block_runtime.cpp:215": "constant(\"build/block_config.health",
-    "native/services/build/block_runtime.cpp:216-224": "provenance_on=g_api->",
-    "native/services/build/block_runtime.cpp:220": "{\"handle_size\",0xa0},{\"",
-    "native/services/build/block_runtime.cpp:225-226": "damage_on=g_api->feature",
-    "native/services/build/block_runtime.cpp:249": "row(0,\"build.block_info",
-    "native/services/build/block_runtime.cpp:250": "row(1,\"build.find_wall",
-    "native/services/build/block_runtime.cpp:251": "row(2,\"build.block_metadata",
-    "native/services/build/block_runtime.cpp:252": "row(3,\"build.block_provenance",
-    "native/services/build/block_runtime.cpp:253": "row(4,\"build.break_building",
-    "native/services/build/block_runtime.cpp:254": "row(5,\"build.break_damage",
-    "native/services/build/block_runtime.cpp:256": "row(7,\"build.break_terrain",
-    "native/services/build/block_runtime.cpp:258-264": "KilnResult KILN_CALL block_at",
-    "native/services/build/block_runtime.cpp:265-271": "KilnResult KILN_CALL find_wall",
-    "native/services/build/block_runtime.cpp:272-282": "KilnResult KILN_CALL break_box",
-    "native/services/build/build.cpp:304-312": "KilnResult KILN_CALL t_write_blocks",
-    "native/services/build/build.cpp:547-579": "if (!F.read) {",
-    "native/services/build/build.cpp:615-644": "const KilnBuildApi kTable",
-    "native/services/build/build.cpp:685-702": "if (feat(\"build.read",
-    "native/services/build/build.cpp:701": "L.level < 12 && L.grid_iface",
-    "native/services/build/build.cpp:706-715": "if (F.read && feat(\"",
-    "native/services/build/build.cpp:715-720": "if (feat(\"build.items",
-    "native/services/build/build.cpp:717": "cst(\"build/item.placed_entity",
-    "native/services/build/build.cpp:720-723": "if (feat(\"build.zones",
-    "native/services/build/build.cpp:722": "cst(\"build/zone.entity",
-    "native/services/build/build.cpp:724-733": "// the game's placement",
-    "native/services/build/build.cpp:727": "const auto one_bit =",
-    "native/services/build/build.cpp:735-738": "if (F.write && feat(\"",
-    "native/services/build/build.cpp:737": "F.persist = cst(\"build",
-    "native/services/build/build.cpp:766-787": "extern \"C\" KILN_EXPORT",
-    "native/services/build/drop_fields.h:21": "inline DropFields drop_fields",
-    "native/services/build/drop_fields.h:21-48": "inline DropFields drop_fields",
-    "native/services/build/fog_jobs.cpp:148-199": "void on_push(const gf",
-    "native/services/build/fog_jobs.cpp:174-197": "void on_update(gf::build",
-    "native/services/build/fog_jobs.cpp:265": "auto destroy = gf::build",
-    "native/services/build/fog_jobs.cpp:267": "auto update = destroy",
-    "native/services/build/fog_jobs.cpp:271": "auto push = update ?",
-    "native/services/build/fog_jobs.h:120-146": "// Is j the queue's last",
-    "native/services/build/internal.h:88": "constexpr uint32_t kBlock",
-    "native/services/build/placement.cpp:17-56": "KilnResult zone_query",
-    "native/services/build/placement.cpp:31": "alignas(16) const float",
-    "native/services/build/placement.cpp:38-59": "const auto nb_res = gf",
-    "native/services/build/placement.cpp:39": "g_owner, &hit, reinterpret_cast",
-    "native/services/build/placement.cpp:44": "const int64_t lo[3] =",
-    "native/services/build/policy.cpp:8": "// 0x48 bytes {i64 min",
-    "native/services/build/policy.cpp:25-50": "bool read_bases(std::",
-    "native/services/build/prop_bounds_core.h:66": "inline bool world_box",
-    "native/services/build/prop_bounds_core.h:159": "inline Geometry measure",
-    "native/services/build/prop_bounds_core.h:216": "inline Decision decide",
-    "native/services/build/prop_colliders.h:47": "inline Collider decode_collider",
-    "native/services/build/prop_colliders.h:120": "inline Collider read_collider",
-    "native/services/build/prop_colliders.h:237": "inline bool shape_box",
-    "native/services/build/prop_scale.h:96-127": "inline PropScaleView",
-    "native/services/build/props.cpp:42": "constexpr uint32_t kCurrentTransform",
-    "native/services/build/props.cpp:67": "struct WorldTransform",
-    "native/services/build/props.cpp:113": "const auto res = kiln",
-    "native/services/build/props.cpp:497-530": "void props_scale_caps",
-    "native/services/build/props.cpp:538-549": "if (!p || !seh_copy(ref",
-    "native/services/build/props.cpp:571-682": "KilnResult prop_place",
-    "native/services/build/props.cpp:648-686": "xf.scale[0] = xf.scale",
-    "native/services/build/props.cpp:653": "const auto spawn_res",
-    "native/services/build/props.cpp:820": "kpb::Hidden hidden_of",
-    "native/services/build/props.cpp:835": "const KilnGamedataApi* collider_data",
-    "native/services/build/props.cpp:850": "const KilnWorldLifetimeInternalApi* lifetime_api",
-    "native/services/build/props.cpp:906": "KilnResult scan_loaded",
-    "native/services/build/props.cpp:995": "void part_model(const",
-    "native/services/build/props.cpp:1044": "kpb::Part read_part(",
-    "native/services/build/props.cpp:1075": "uint32_t add_colliders",
-    "native/services/build/props.cpp:1105": "kpb::Extent measure_into",
-    "native/services/build/props.cpp:1170": "uint32_t coverage_of",
-    "native/services/build/props.cpp:1217": "KilnResult prop_geometry",
-    "native/services/build/props.cpp:1251": "KilnResult props_overlapping",
-    "native/services/build/props.cpp:1266": "const bool collider =",
-    "native/services/build/props.cpp:1318": "const kpb::Extent extent",
-    "native/services/build/props.cpp:1320": "const kpb::Decision d",
-    "native/services/build/props.cpp:1328": "g.flags |= collider ?",
-    "native/services/build/props.cpp:1343": "void props_geometry_caps",
-    "native/services/build/props.cpp:1360": "caps->report(g_owner, kstr(\"build.prop_collider_bounds",
-    "native/services/build/props.cpp:1366": "caps->report(g_owner, kstr(\"build.props_overlap_collider",
-    "native/services/build/regions.cpp:74": "constexpr size_t kEntry",
-    "native/services/build/regions.cpp:334-369": "constexpr char kCallersRow",
-    "native/services/build/regions.cpp:742": "struct GameArray {",
-    "native/services/build/regions.cpp:742-775": "struct GameArray {",
-    "native/services/build/regions.cpp:761-775": "bool append(GameArray",
-    "native/services/build/regions.cpp:771": "std::memcpy(e + 0x10",
-    "native/services/build/regions.cpp:777-864": "// The water save of",
-    "native/services/build/regions.cpp:1050-1077": "void on_save_regions_after",
-    "native/services/build/regions.cpp:1060-1066": "const bool walk = g_sites",
-    "native/services/build/regions.cpp:1080-1083": "// Snapshot only the",
-    "native/services/build/regions.cpp:1088-1124": "// The world save's water",
-    "native/services/build/regions.cpp:1133-1178": "bool regions_install",
-    "native/services/build/regions.cpp:1152-1157": "uintptr_t v = 0;",
-    "native/services/build/regions.cpp:1158": "gf::Subscription save_sub",
-    "native/services/build/regions.cpp:1178": "gf::build::waterSaveRecord::before",
-    "native/services/build/tests/block_drops_test.cpp:1": "// SPDX-License-Identifier",
-    "native/services/build/voxel.cpp:41-96": "bool resolve(uintptr_t",
-    "native/services/build/voxel.cpp:49": "uint64_t iface[7] = {};",
-    "native/services/build/voxel.cpp:77": "!seh_copy(lvl, reinterpret_cast",
-    "native/services/build/voxel.cpp:244-411": "KilnResult vox_write",
-    "native/services/build/voxel.cpp:346": "if (touches_base(lo,",
-    "native/services/build/voxel.cpp:423-431": "bool vox_commit_block",
-    "native/services/build/voxel.cpp:426": "const auto res = kiln",
-    "native/services/build/voxel.cpp:426-428": "const auto res = kiln",
-    "native/services/build/voxel_save.cpp:32": "static_assert(sizeof",
-    "native/services/build/voxel_save.cpp:33": "template<class T> struct",
-    "native/services/build/voxel_save.cpp:162-227": "bool read_sizes(Sizes",
-    "native/services/build/voxel_save.cpp:245-285": "void begin(const void",
-    "native/services/build/voxel_save.cpp:293-359": "bool same_materials(",
-    "native/services/build/voxel_save.cpp:369-379": "bool publish(void* blob",
-    "native/services/build/voxel_save.cpp:381-418": "void after(Event& ev",
-    "native/services/build/voxel_save.cpp:581": "auto sub = gf::build",
-    "native/services/build/voxel_save.h:25": "constexpr size_t header_size",
-    "native/services/build/voxel_save.h:190-271": "bool decode(View block",
-    "native/services/build/voxel_store_dynamic.cpp:213-293": "void* KILN_VSTORE_VCALL",
-    "native/services/build/voxel_store_dynamic.cpp:297-462": "StoreAttach attach_store",
-    "native/services/build/voxel_store_dynamic.cpp:561-605": "bool store_growth_install",
-    "native/services/build/voxel_store_dynamic.cpp:572": "auto sub_destroy = gf",
-    "native/services/build/voxel_store_dynamic.cpp:582": "auto sub_restore = gf",
-    "native/services/build/voxel_store_dynamic.cpp:638-712": "void voxel_store_dynamic_install",
-    "native/services/build/voxel_store_dynamic.cpp:670": "auto sub_create = gf",
-    "native/services/build/voxel_store_dynamic.cpp:684": "auto sub_budget = gf",
-    "native/services/build/voxel_store_dynamic.h:27": "inline constexpr uint64_t kVanillaSolidSize",
-    "native/services/build/voxel_store_dynamic.h:47": "inline constexpr uint32_t kSpinlockLocked",
-    "native/services/build/voxel_store_dynamic.h:180-253": "inline PoolPlan plan_next_pool",
-    "native/services/build/voxel_store_dynamic.h:283": "static_assert(sizeof(AllocatorStatsSnapshot",
-    "native/services/build/voxel_tasks.cpp:41-56": "bool has_gate(const KilnEngineNativeApi",
-    "native/services/build/voxel_tasks.cpp:112-136": "// The gate's view: the",
-    "native/services/build/voxel_tasks.cpp:123": "EcsGateScope scope(*",
-    "native/services/build/water_store_dynamic.cpp:285-377": "void on_water_heap_create_after",
-    "native/services/build/water_store_dynamic.cpp:320-356": "void on_water_display_create_after",
-    "native/services/build/water_store_dynamic.cpp:763-829": "void* water_store_alloc",
-    "native/services/build/water_store_dynamic.cpp:860-932": "void world_install(const",
-    "native/services/build/water_store_dynamic.cpp:892": "auto sub_create = gf",
-    "native/services/build/water_store_dynamic.cpp:905": "auto sub_budget = gf",
-    "native/services/build/water_store_dynamic.cpp:936-981": "void display_install",
-    "native/services/build/water_store_dynamic.cpp:962": "auto sub = gf::build",
-    "native/services/build/water_store_dynamic.h:32": "inline constexpr std::string_view kServerHeapName",
-    "native/services/build/water_store_dynamic.h:44": "inline constexpr std::string_view kDisplayHeapName",
-    "native/services/build/water_store_dynamic.h:44-214": "inline constexpr std::string_view kDisplayHeapName",
-    "native/services/build/water_store_dynamic.h:104-338": "inline vstore_dyn::Config engine_config",
-    "native/services/build/water_store_dynamic.h:168": "inline vstore_dyn::Config display_engine_config",
-    "native/services/build/water_store_dynamic.h:226": "inline float water_meter_ratio",
-    "native/services/build/water_wake.cpp:40-75": "void on_maintenance(",
-    "native/services/build/water_wake.cpp:40-112": "void on_maintenance(",
-    "native/services/build/water_wake.cpp:101": "auto sub = gf::build",
-    "native/services/build/water_wake.h:71-178": "struct FailedSet {",
-    "native/services/build/water_wake.h:94": "inline constexpr uint64_t kMaxPlaces",
-    "native/services/build/water_wake.h:140": "inline constexpr uint64_t kGapMs",
-    "native/services/build/write_blocks.cpp:204": "if (!vox_commit_block",
-    "sigdb/symbols/client.d/build.json:7-66": "\"build/WaterDisplayCreate\":",
-    "sigdb/symbols/server.d/build-terrain.json:142": "\"build.box_fill_air\":",
-    "sigdb/symbols/server.d/build.json:433-530": "\"build/FogJobPush\": {",
-    "sigdb/symbols/server.d/build.json:529-600": "\"build/WaterHeapCreate\":",
-    "sigdb/symbols/server.d/build.json:609-620": "\"@build/WaterMaintenance.retry\":"
+    "docs/re/build.md#15-prop-scale-and-why-a-prop-is-not-moved-in-place-kp-scale-020-dev3217-all-7-builds": [
+      "## 15. Prop scale, and"
+    ],
+    "docs/re/build.md#19-the-fog-voxelworlds-16-slot-job-queue-and-the-shroud-over-flame-altar-bases-past-the-16th-3312": [
+      "## 19. The fog VoxelWorld"
+    ],
+    "docs/re/world.md#a-players-water-display-memory-since-020-dev3317": [
+      "### A player's water"
+    ],
+    "docs/re/world.md#the-water-store-world-capacity-water-since-020-dev3317": [
+      "## The water store: World",
+      "**Waking a sleeping chunk"
+    ],
+    "managed/services/Kiln.Build/BaseLimits.cs#Build": [
+      "public static BaseLimits"
+    ],
+    "managed/services/Kiln.Build/BaseLimits.cs#Build.NetworkServerProgress": [
+      "private struct NetworkServerProgress"
+    ],
+    "managed/services/Kiln.Build/Blocks.cs#Build.BlockAt": [
+      "[TickThreadOnly, RequiresCapability(\"build.block_info"
+    ],
+    "managed/services/Kiln.Build/Blocks.cs#Build.BreakBox": [
+      "[TickThreadOnly, RequiresCapability(\"build.break_building"
+    ],
+    "managed/services/Kiln.Build/Blocks.cs#Build.FindWall": [
+      "[TickThreadOnly, RequiresCapability(\"build.find_wall"
+    ],
+    "managed/services/Kiln.Build/Build.cs#Build.ReportCapabilities": [
+      "ServiceCaps.Static(\"build.transactions",
+      "ServiceCaps.Static(Caps.BaseLimits",
+      "ServiceCaps.Static(Caps.Surface",
+      "// the table alone ("
+    ],
+    "managed/services/Kiln.Build/Jobs.cs#Build.StartJob": [
+      "/// <summary>Queues a"
+    ],
+    "managed/services/Kiln.Build/Journal.cs#Journal.TrimServer": [
+      "var cap = Build.JobSettings"
+    ],
+    "managed/services/Kiln.Build/Journal.cs#JournalReversal.StepWater": [
+      "private int StepWater(HistoryGate? gate)"
+    ],
+    "managed/services/Kiln.Build/Patches.cs#Build.ApplyPatchStepCore": [
+      "rc = table->WriteBlocks"
+    ],
+    "managed/services/Kiln.Build/Patches.cs#Build.PatchesAvailable": [
+      "[AnyThread, CapabilityGuard"
+    ],
+    "managed/services/Kiln.Build/Structures.cs#Build.StructuresAvailable": [
+      "[AnyThread, CapabilityGuard"
+    ],
+    "managed/services/Kiln.Build/Structures.cs#BuildStructures.GameWorld": [
+      "public bool Ready =>"
+    ],
+    "managed/services/Kiln.Build/Structures.cs#BuildStructures.GameWorld.PlaceAsMod": [
+      "var once = await Build"
+    ],
+    "managed/services/Kiln.Build/Structures.cs#BuildStructures.Register": [
+      "private static void Register"
+    ],
+    "managed/services/Kiln.Build/Structures.cs#BuildStructures.ReportRow": [
+      "private static void ReportRow"
+    ],
+    "managed/services/Kiln.Build/Surface.cs#Build.Surface": [
+      "/// <summary>Reads faces"
+    ],
+    "managed/services/Kiln.Build/Water.cs#Water.Available": [
+      "/// <summary>Whether"
+    ],
+    "managed/services/Kiln.Build/Water.cs#Water.Run": [
+      "// One column's turn"
+    ],
+    "managed/services/Kiln.Build/WaterWorld.cs#NativeWaterWrites": [
+      "internal sealed class NativeWaterWrites"
+    ],
+    "managed/services/Kiln.Build/WaterWorld.cs#NativeWaterWrites.Add": [
+      "public (WaterStatus Status, int Units) Add"
+    ],
+    "managed/services/Kiln.Content/GameData.cs#GameDataSectionStarter.readonly": [
+      "(\"structures\", \"Kiln"
+    ],
+    "managed/services/Kiln.Network/VoxelStoreGate.cs#VoxelStoreGate": [
+      "/// <summary>Mip-aware"
+    ],
+    "native/core/abi/services/kiln_build.h": [
+      "\ntypedef uint16_t KilnVoxel;"
+    ],
+    "native/plugins/emf/src/api_terrain.cpp#mode_unavailable": [
+      "if ((flags & EMF_BREAK_TERRAIN"
+    ],
+    "native/services/build/block_engine_win.cpp#block_base_brick": [
+      "int block_base_brick",
+      "alignas(16) uint8_t h",
+      "const auto acq=gf::build",
+      "if(h[0x90] && field<",
+      "if(field<uintptr_t>("
+    ],
+    "native/services/build/block_engine_win.cpp#block_config_read": [
+      "bool block_config_read",
+      "if(!registry || !hardness"
+    ],
+    "native/services/build/block_engine_win.cpp#block_damage_apply": [
+      "bool block_damage_apply",
+      "const auto res=gf::build::voxelDamageAdd"
+    ],
+    "native/services/build/block_engine_win.cpp#block_damage_read": [
+      "bool block_damage_read"
+    ],
+    "native/services/build/block_engine_win.cpp#block_drop_read": [
+      "bool block_drop_read"
+    ],
+    "native/services/build/block_engine_win.cpp#seh_unlock_column": [
+      "auto* lock=field<volatile"
+    ],
+    "native/services/build/block_ops.cpp#break_box": [
+      "const bool damage_ready",
+      "// Every requested seam",
+      "if(!s.metadata(s.context,m,&h,&hp) || h<0 || h>=",
+      "if(!s.metadata(s.context,m,&h,&hp) || h<0 || h>5",
+      "const auto p=s.provenance",
+      "const auto why=s.damage_add",
+      "rc=s.write(s.context,&w,&r.write);\nif(r.write.flags&KILN_BUILD_R_DRY_RUN){*out=r;return rc;}",
+      "if(instant)r.damaged"
+    ],
+    "native/services/build/block_ops.cpp#find_wall": [
+      "if((flags&KILN_BUILD_FIND_PLAYER_TERRAIN",
+      "((flags&KILN_BUILD_FIND_TERRAIN"
+    ],
+    "native/services/build/block_ops.cpp#read_info": [
+      "if (s.metadata) {"
+    ],
+    "native/services/build/block_runtime.cpp#block_at": [
+      "KilnResult KILN_CALL block_at"
+    ],
+    "native/services/build/block_runtime.cpp#block_caps": [
+      "row(0,\"build.block_info",
+      "row(1,\"build.find_wall",
+      "row(2,\"build.block_metadata",
+      "row(3,\"build.block_provenance",
+      "row(4,\"build.break_building",
+      "row(5,\"build.break_damage",
+      "row(7,\"build.break_terrain"
+    ],
+    "native/services/build/block_runtime.cpp#block_ready": [
+      "metadata_on=g_api->feature",
+      "constant(\"build/block_config.health",
+      "provenance_on=g_api->",
+      "{\"handle_size\",0xa0},{\"",
+      "damage_on=g_api->feature"
+    ],
+    "native/services/build/block_runtime.cpp#break_box_owned": [
+      "KilnResult break_box_owned"
+    ],
+    "native/services/build/block_runtime.cpp#damage_add": [
+      "uint32_t damage_add("
+    ],
+    "native/services/build/block_runtime.cpp#drop_info": [
+      "bool drop_info(void*"
+    ],
+    "native/services/build/block_runtime.cpp#find_wall": [
+      "KilnResult KILN_CALL find_wall"
+    ],
+    "native/services/build/block_runtime.cpp#metadata": [
+      "bool metadata(void* p"
+    ],
+    "native/services/build/block_runtime.cpp#prepare": [
+      "KilnResult prepare(blocks",
+      "if(damage_on && clock_valid"
+    ],
+    "native/services/build/block_runtime.cpp#provenance": [
+      "int32_t provenance(void"
+    ],
+    "native/services/build/build.cpp#kTable": [
+      "const KilnBuildApi kTable"
+    ],
+    "native/services/build/build.cpp#kiln_plugin_main": [
+      "extern \"C\" KILN_EXPORT"
+    ],
+    "native/services/build/build.cpp#resolve": [
+      "if (feat(\"build.read",
+      "L.level < 12 && L.grid_iface",
+      "if (F.read && feat(\"",
+      "if (feat(\"build.items",
+      "cst(\"build/item.placed_entity",
+      "if (feat(\"build.zones",
+      "cst(\"build/zone.entity",
+      "// the game's placement",
+      "const auto one_bit =",
+      "if (F.write && feat(\"",
+      "F.persist = cst(\"build"
+    ],
+    "native/services/build/build.cpp#t_write_blocks": [
+      "KilnResult KILN_CALL t_write_blocks"
+    ],
+    "native/services/build/build.cpp#tasks_ready": [
+      "if (!F.read) {"
+    ],
+    "native/services/build/drop_fields.h": [
+      "inline DropFields drop_fields"
+    ],
+    "native/services/build/drop_fields.h#drop_fields": [
+      "inline DropFields drop_fields"
+    ],
+    "native/services/build/fog_jobs.cpp#fog_jobs_install": [
+      "auto destroy = gf::build",
+      "auto update = destroy",
+      "auto push = update ?"
+    ],
+    "native/services/build/fog_jobs.cpp#on_update": [
+      "void on_update(gf::build"
+    ],
+    "native/services/build/fog_jobs.h#tail": [
+      "// Is j the queue's last"
+    ],
+    "native/services/build/internal.h#kBlock": [
+      "constexpr uint32_t kBlock"
+    ],
+    "native/services/build/placement.cpp#zone_query": [
+      "KilnResult zone_query",
+      "alignas(16) const float",
+      "const auto nb_res = gf",
+      "g_owner, &hit, reinterpret_cast",
+      "const int64_t lo[3] ="
+    ],
+    "native/services/build/policy.cpp": [
+      "// 0x48 bytes {i64 min"
+    ],
+    "native/services/build/policy.cpp#read_bases": [
+      "bool read_bases(std::"
+    ],
+    "native/services/build/prop_bounds_core.h#decide": [
+      "inline Decision decide"
+    ],
+    "native/services/build/prop_bounds_core.h#measure": [
+      "inline Geometry measure"
+    ],
+    "native/services/build/prop_bounds_core.h#world_box": [
+      "inline bool world_box"
+    ],
+    "native/services/build/prop_colliders.h#decode_collider": [
+      "inline Collider decode_collider"
+    ],
+    "native/services/build/prop_colliders.h#read_collider": [
+      "inline Collider read_collider"
+    ],
+    "native/services/build/prop_colliders.h#shape_box": [
+      "inline bool shape_box"
+    ],
+    "native/services/build/prop_scale.h#prop_scale_view": [
+      "inline PropScaleView"
+    ],
+    "native/services/build/props.cpp#WorldTransform": [
+      "struct WorldTransform"
+    ],
+    "native/services/build/props.cpp#add_colliders": [
+      "uint32_t add_colliders"
+    ],
+    "native/services/build/props.cpp#collider_data": [
+      "const KilnGamedataApi* collider_data"
+    ],
+    "native/services/build/props.cpp#coverage_of": [
+      "uint32_t coverage_of"
+    ],
+    "native/services/build/props.cpp#hidden_of": [
+      "kpb::Hidden hidden_of"
+    ],
+    "native/services/build/props.cpp#item_info": [
+      "const auto res = kiln"
+    ],
+    "native/services/build/props.cpp#item_template": [
+      "KilnResult item_template"
+    ],
+    "native/services/build/props.cpp#kCurrentTransform": [
+      "constexpr uint32_t kCurrentTransform"
+    ],
+    "native/services/build/props.cpp#lifetime_api": [
+      "const KilnWorldLifetimeInternalApi* lifetime_api"
+    ],
+    "native/services/build/props.cpp#measure_into": [
+      "kpb::Extent measure_into"
+    ],
+    "native/services/build/props.cpp#part_model": [
+      "void part_model(const"
+    ],
+    "native/services/build/props.cpp#prop_geometry": [
+      "KilnResult prop_geometry"
+    ],
+    "native/services/build/props.cpp#prop_place": [
+      "KilnResult prop_place",
+      "xf.scale[0] = xf.scale",
+      "const auto spawn_res"
+    ],
+    "native/services/build/props.cpp#props_geometry_caps": [
+      "void props_geometry_caps",
+      "caps->report(g_owner, kstr(\"build.prop_collider_bounds",
+      "caps->report(g_owner, kstr(\"build.props_overlap_collider"
+    ],
+    "native/services/build/props.cpp#props_overlapping": [
+      "KilnResult props_overlapping",
+      "const bool collider =",
+      "const kpb::Extent extent",
+      "const kpb::Decision d",
+      "g.flags |= collider ?"
+    ],
+    "native/services/build/props.cpp#props_scale_caps": [
+      "void props_scale_caps"
+    ],
+    "native/services/build/props.cpp#read_part": [
+      "kpb::Part read_part("
+    ],
+    "native/services/build/props.cpp#scan_loaded": [
+      "KilnResult scan_loaded"
+    ],
+    "native/services/build/regions.cpp#GameArray": [
+      "struct GameArray {"
+    ],
+    "native/services/build/regions.cpp#append": [
+      "// Appends one region",
+      "bool append(GameArray",
+      "std::memcpy(e + 0x10"
+    ],
+    "native/services/build/regions.cpp#fix_base_water_save_setting": [
+      "// kiln/config/build.json {\""
+    ],
+    "native/services/build/regions.cpp#kEntry": [
+      "constexpr size_t kEntry"
+    ],
+    "native/services/build/regions.cpp#on_save_regions_after": [
+      "void on_save_regions_after",
+      "const bool walk = g_sites",
+      "// Snapshot only the"
+    ],
+    "native/services/build/regions.cpp#on_water_save_before": [
+      "void on_water_save_before"
+    ],
+    "native/services/build/regions.cpp#regions_install": [
+      "bool regions_install",
+      "uintptr_t v = 0;",
+      "gf::Subscription save_sub",
+      "gf::build::waterSaveRecord::before"
+    ],
+    "native/services/build/regions.cpp#sites_notice": [
+      "SitesNotice sites_notice"
+    ],
+    "native/services/build/voxel.cpp#resolve": [
+      "bool resolve(uintptr_t",
+      "uint64_t iface[7] = {};",
+      "!seh_copy(lvl, reinterpret_cast"
+    ],
+    "native/services/build/voxel.cpp#vox_commit_block": [
+      "bool vox_commit_block",
+      "const auto res = kiln"
+    ],
+    "native/services/build/voxel.cpp#vox_write": [
+      "KilnResult vox_write",
+      "if (touches_base(lo,"
+    ],
+    "native/services/build/voxel_save.cpp#Array::data": [
+      "template<class T> struct"
+    ],
+    "native/services/build/voxel_save.cpp#LevelLayout": [
+      "struct LevelLayout {"
+    ],
+    "native/services/build/voxel_save.cpp#after": [
+      "void after(Event& ev"
+    ],
+    "native/services/build/voxel_save.cpp#begin": [
+      "void begin(const void"
+    ],
+    "native/services/build/voxel_save.cpp#publish": [
+      "bool publish(void* blob"
+    ],
+    "native/services/build/voxel_save.cpp#same_materials": [
+      "bool same_materials("
+    ],
+    "native/services/build/voxel_save.cpp#static_assert": [
+      "static_assert(sizeof"
+    ],
+    "native/services/build/voxel_save.cpp#voxel_save_install": [
+      "auto sub = gf::build"
+    ],
+    "native/services/build/voxel_save.h#FlatKeySet::insert": [
+      "bool insert(uint64_t"
+    ],
+    "native/services/build/voxel_save.h#header_size": [
+      "constexpr size_t header_size"
+    ],
+    "native/services/build/voxel_store_dynamic.cpp#attach_store": [
+      "StoreAttach attach_store"
+    ],
+    "native/services/build/voxel_store_dynamic.cpp#kiln_dyn_tlsf_alloc": [
+      "void* KILN_VSTORE_VCALL"
+    ],
+    "native/services/build/voxel_store_dynamic.cpp#store_growth_install": [
+      "bool store_growth_install",
+      "auto sub_destroy = gf",
+      "auto sub_restore = gf"
+    ],
+    "native/services/build/voxel_store_dynamic.cpp#voxel_store_dynamic_install": [
+      "void voxel_store_dynamic_install",
+      "auto sub_create = gf",
+      "auto sub_budget = gf"
+    ],
+    "native/services/build/voxel_store_dynamic.h#kSpinlockLocked": [
+      "inline constexpr uint32_t kSpinlockLocked"
+    ],
+    "native/services/build/voxel_store_dynamic.h#kVanillaSolidSize": [
+      "inline constexpr uint64_t kVanillaSolidSize"
+    ],
+    "native/services/build/voxel_store_dynamic.h#plan_next_pool": [
+      "inline PoolPlan plan_next_pool"
+    ],
+    "native/services/build/voxel_store_dynamic.h#static_assert": [
+      "static_assert(sizeof(AllocatorStatsSnapshot"
+    ],
+    "native/services/build/voxel_tasks.cpp#Grid::configure": [
+      "void Grid::configure"
+    ],
+    "native/services/build/voxel_tasks.cpp#Grid::grid_for_session": [
+      "// The gate's view: the",
+      "EcsGateScope scope(*"
+    ],
+    "native/services/build/water_store_dynamic.cpp#display_install": [
+      "void display_install",
+      "auto sub = gf::build"
+    ],
+    "native/services/build/water_store_dynamic.cpp#on_water_display_create_after": [
+      "// ---- WaterDisplayCreate",
+      "void on_water_display_create_after"
+    ],
+    "native/services/build/water_store_dynamic.cpp#water_store_alloc": [
+      "void* water_store_alloc"
+    ],
+    "native/services/build/water_store_dynamic.cpp#world_install": [
+      "void world_install(const",
+      "auto sub_create = gf",
+      "auto sub_budget = gf"
+    ],
+    "native/services/build/water_store_dynamic.h": [
+      "inline constexpr std::string_view kDisplayHeapName",
+      "inline vstore_dyn::Config engine_config"
+    ],
+    "native/services/build/water_store_dynamic.h#display_engine_config": [
+      "inline vstore_dyn::Config display_engine_config"
+    ],
+    "native/services/build/water_store_dynamic.h#kDisplayHeapName": [
+      "inline constexpr std::string_view kDisplayHeapName"
+    ],
+    "native/services/build/water_store_dynamic.h#kServerHeapName": [
+      "inline constexpr std::string_view kServerHeapName"
+    ],
+    "native/services/build/water_store_dynamic.h#water_meter_ratio": [
+      "inline float water_meter_ratio"
+    ],
+    "native/services/build/water_wake.cpp": [
+      "void on_maintenance("
+    ],
+    "native/services/build/water_wake.cpp#on_maintenance": [
+      "void on_maintenance("
+    ],
+    "native/services/build/water_wake.cpp#water_wake_install": [
+      "auto sub = gf::build"
+    ],
+    "native/services/build/water_wake.h": [
+      "struct FailedSet {"
+    ],
+    "native/services/build/water_wake.h#kGapMs": [
+      "inline constexpr uint64_t kGapMs"
+    ],
+    "native/services/build/water_wake.h#kMaxPlaces": [
+      "inline constexpr uint64_t kMaxPlaces"
+    ],
+    "native/services/build/write_blocks.cpp#vox_write_blocks": [
+      "if (!vox_commit_block"
+    ],
+    "sigdb/symbols/client.d/build.json": [
+      "\"build/WaterDisplayCreate\":"
+    ],
+    "sigdb/symbols/server.d/build-terrain.json#build.box_fill_air": [
+      "\"build.box_fill_air\":"
+    ],
+    "sigdb/symbols/server.d/build.json#@build/WaterMaintenance.retry": [
+      "\"@build/WaterMaintenance.retry\":"
+    ],
+    "sigdb/symbols/server.d/build.json#symbols": [
+      "\"build/FogJobPush\": {",
+      "\"build/WaterHeapCreate\":"
+    ]
   }
 }

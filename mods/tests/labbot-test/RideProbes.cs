@@ -58,17 +58,38 @@ public sealed partial class LabBotTestMod
         return result;
     }
 
+    private JsonObject Pick(JsonObject rq)
+    {
+        var bot = InGame(rq);
+        if (Picked(bot.Entity) is not { } target) throw new NotSupportedException("this Kiln is older than 1.0.0: it cannot say what the game picked");
+        return new JsonObject { ["guest"] = bot.Entity.Value, ["target"] = target.Value, ["step"] = _probeStep };
+    }
+
+    // What the game would press for this player now. Null: this Kiln cannot say, because the labs compile this mod for the last release too.
+#if KILN_BEFORE_1_0
+    private static EntityId? Picked(EntityId player) => null;
+#else
+    private static EntityId? Picked(EntityId player) => Offers.PickOf(player);
+#endif
+
     private JsonObject Accept(JsonObject rq)
     {
         var bot = InGame(rq);
         var target = FixtureTarget(rq);
+        var bypass = rq["bypassPick"]?.GetValue<bool>() ?? false;
+        if (!bypass && Picked(bot.Entity) is { } picked && picked != target)
+        {
+            var distance = World.Position(bot.Entity) is { } feet && World.Position(target) is { } body
+                ? FormattableString.Invariant($"{feet.DistanceTo(body):F2} m to its position") : "distance unavailable";
+            throw new InvalidOperationException($"out of reach ({distance}): the game did not pick this target");
+        }
         // An explicit ID lets the fixture exercise a stale request. Otherwise take the ID the game is offering now.
         var id = rq["offer"]?.GetValue<uint>() ??
             (Reflected.Component(target, "InteractionOfferRuntime") is { } offer && offer.Get<bool>("isOffered")
                 ? offer.Get<uint>("offerId") : throw new InvalidOperationException("the target has no current offer"));
         Gameplay.Inject.Interact(bot.Entity, target, id);
         return new JsonObject { ["guest"] = bot.Entity.Value, ["target"] = target.Value, ["offer"] = id,
-            ["source"] = "synthetic", ["queuedStep"] = _probeStep };
+            ["source"] = "synthetic", ["bypassPick"] = bypass, ["queuedStep"] = _probeStep };
     }
 
     private void ObserveOfferResult(EntityId host, EntityId guest, uint offer, ulong step, bool accepted, string source)

@@ -15,7 +15,7 @@
 #include "fake_types.h"
 #include "nlohmann/json.hpp"
 #include "engine.h"
-#include "sequence_layout.h"
+#include "sequence_assist.h"
 namespace kab { Engine E; }
 namespace {
 using namespace kab;
@@ -31,6 +31,10 @@ constexpr uint32_t kSeqFlagHold = 0x10000, kActorInput = 0x5c3c6dd8;
 struct HoldSeq { size_t gates = 1; std::vector<int> subs{0}; };
 #include "sequence_hold_struct_under_test.h"
 std::vector<SeqHold> g_seq_holds;
+std::map<uint32_t,int> g_hold_cache;
+static unsigned clears = 0;
+std::atomic<bool> g_sequences_stale{false};
+void assist_clear() { ++clears; }
 std::atomic<uint64_t> c_holds{0}, c_hold_bits{0};
 bool g_have_sequences = true;
 std::map<uint32_t, int> g_sequence_keys;
@@ -52,6 +56,14 @@ KilnResult KILN_CALL type_info(const KilnType* type, KilnTypeInfo* out) {
     }
     return rc;
 }
+std::vector<std::pair<std::string, int64_t>> flags;
+KilnResult KILN_CALL type_enum(const KilnType* type, uint32_t i, KilnStr* name, int64_t* value) {
+    if (type != fake_types::handle(fake_types::current->find("keen::actor::StateFlag")) || i >= flags.size())
+        return KILN_ERR_NOT_FOUND;
+    *name = fake_types::ks(flags[i].first);
+    *value = flags[i].second;
+    return KILN_OK;
+}
 void real_builds(const char* root) {
     int builds = 0;
     for (const char* side : {"client", "server"})
@@ -66,9 +78,23 @@ void real_builds(const char* root) {
                 if (kind == KILN_TYPE_STRUCT && t.contains("fields"))
                     for (const auto& field : t["fields"]) fields.push_back({field.value("name", ""), field.value("type", ""), field.value("offset", 0ull)});
                 const auto name = t.value("qualifiedName", ""); c.add(name, size, kind, 0, std::move(fields));
-                if (kind == KILN_TYPE_STRUCT && t.contains("inner")) bases[name] = t["inner"];
+                if ((kind == KILN_TYPE_STRUCT || kind == KILN_TYPE_BLOB_ARRAY) && t.contains("inner"))
+                    bases[name] = t["inner"];
+                if (name == "keen::actor::StateFlag") {
+                    flags.clear();
+                    for (const auto& v : t["values"]) flags.emplace_back(v.at("name"), v.at("value"));
+                    c.find(name)->count = flags.size();
+                }
             }
             auto types = fake_types::api(&c); types.type_info = &type_info;
+            types.type_enum = &type_enum;
+            assist::Layout swing;
+            assert(assist::resolve(&types, &swing));
+            // The checked-in ECS dumps omit resource types. Their absence must only
+            // disable the preflight, never the swing or the observation of its result.
+            assert(swing.ok_reqs() == bool(c.find("keen::actor::ActorSequenceResource")));
+            assert(swing.ok_grounded() && swing.ok_effective_playback() && swing.dead_bit >= 0);
+            assert(swing.grounded_bit == 0 && swing.actor_state == 0xbf8);
             const auto state = sequence::resolve_state(&types); const auto hold = sequence::resolve_hold(&types);
             assert(state.ok() && hold.ok());
             assert(state.runtime == 0xc08 && state.runtime_size == 24 && state.seq == 0xc08 && state.time == 0xc10 && state.call == 0xc1c && state.minimum == 0xc20);
@@ -88,6 +114,12 @@ void real_builds(const char* root) {
 }
 int main(int argc, char** argv) {
     assert(argc == 2);
+    g_hold_cache.emplace(1, 1);
+    holds_clear();  // the world's destroying thread may only signal the tick thread
+    assert(clears == 0 && g_hold_cache.size() == 1);
+    sequence_session();
+    sequence_session();
+    assert(clears == 1 && g_hold_cache.empty());
     uint32_t sequence = 99, call = 99;
     int64_t time = 99;
     // A missing reflected runtime id must not fall through to the old compiled actor layout.

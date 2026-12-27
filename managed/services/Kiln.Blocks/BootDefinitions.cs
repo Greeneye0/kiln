@@ -83,6 +83,8 @@ public sealed class BootDefinitions
         [typeof(TalentBlock)] = "talents",
         // not a block Kiln.Blocks compiles: the staged record is the document kiln.content's patches collector reads
         [typeof(ResourcePatchBlock)] = ResourcePatches,
+        // not compiled either: kiln.content copies the game resource under a new GUID before the game reads it (since 1.0)
+        [typeof(ResourceCopyBlock)] = ResourceCopies,
         // not compiled either: kiln.content composes every mod's base rules into one change of the balancing table (since 0.2.0-dev.31)
         [typeof(BaseRulesBlock)] = BaseRules,
         // not compiled either: kiln.content gives the villagers it names a combat body (since 0.2.0-dev.31.33)
@@ -93,6 +95,13 @@ public sealed class BootDefinitions
 
     /// <summary>The kind of <see cref="ResourcePatchBlock"/>: fields of a game resource, set before the game reads it.</summary>
     internal const string ResourcePatches = "resourcePatches";
+
+    /// <summary>The kind of <see cref="ResourceCopyBlock"/>: a mod's own changed copy of a game resource under a new GUID (since 1.0).</summary>
+    internal const string ResourceCopies = "resourceCopies";
+
+    /// <summary>A staged resource copy's document key in the patches collector: <c>resourceCopies@&lt;name&gt;</c> (a blocks
+    /// file's copy gets the same key from kiln.content, so a name both have stays the file's).</summary>
+    internal static string ResourceCopyKey(string name) => ResourceCopies + "@" + name;
 
     /// <summary>The kind of <see cref="BaseRulesBlock"/>: Kiln's base rules, composed by kiln.content (since 0.2.0-dev.31).</summary>
     internal const string BaseRules = "baseRules";
@@ -148,6 +157,8 @@ public sealed class BootDefinitions
         PlainData(definition, definition.GetType().Name, 0, new HashSet<object>(ReferenceEqualityComparer.Instance));
         if (definition is ResourcePatchBlock { } patch && patch.Problem() is { } problem)
             throw new ArgumentException($"{kind}/{name}: {problem}", nameof(definition));
+        if (definition is ResourceCopyBlock { } copy && copy.Problem() is { } copyProblem)
+            throw new ArgumentException($"{kind}/{name}: {copyProblem}", nameof(definition));
         if (definition is BaseRulesBlock { } rules && rules.Problem() is { } rulesProblem)
             throw new ArgumentException($"{kind}/{name}: {rulesProblem}", nameof(definition));
         if (definition is VillagerCombatBlock { } combat && combat.Problem() is { } combatProblem)
@@ -187,6 +198,8 @@ public sealed class BootDefinitions
         if (block == null) throw new ArgumentException($"{kind}/{name}: null is not a {type.Name}", nameof(json));
         if (block is ResourcePatchBlock { } patch && patch.Problem() is { } problem)
             throw new ArgumentException($"{kind}/{name}: {problem}", nameof(json));
+        if (block is ResourceCopyBlock { } copy && copy.Problem() is { } copyProblem)
+            throw new ArgumentException($"{kind}/{name}: {copyProblem}", nameof(json));
         if (block is BaseRulesBlock { } rules && rules.Problem() is { } rulesProblem)
             throw new ArgumentException($"{kind}/{name}: {rulesProblem}", nameof(json));
         if (block is VillagerCombatBlock { } combat && combat.Problem() is { } combatProblem)

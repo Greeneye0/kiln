@@ -1,0 +1,11 @@
+{
+  "id": "loaders-probe",
+  "name": "loaders probe (lab only)",
+  "version": "1.0.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "LoadersProbe.dll",
+  "side": "server",
+  "clients": "none",
+  "license": "MIT",
+  "description": "Lab only, for the release gate. Says once what the game's data holds that the mods of other loaders change. It judges nothing."
+}

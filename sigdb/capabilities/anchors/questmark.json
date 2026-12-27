@@ -1,8 +1,10 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "questmark",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/questmark.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/questmark.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "native/services/questmark/kiln_questmark.h:16": "#define KILN_QUESTMARK_SERVICE"
+    "native/services/questmark/kiln_questmark.h#KILN_QUESTMARK_SERVICE": [
+      "#define KILN_QUESTMARK_SERVICE"
+    ]
   }
 }

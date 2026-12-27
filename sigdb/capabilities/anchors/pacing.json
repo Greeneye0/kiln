@@ -1,19 +1,30 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "pacing",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/pacing.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/pacing.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "native/services/pacing/pacing.cpp:114-126": {"text": "void deliver_loop(uint32_t", "offset": 1},
-    "native/services/pacing/pacing.cpp:114-130": {"text": "void deliver_loop(uint32_t", "offset": 1},
-    "native/services/pacing/pacing.cpp:124-184": "void on_loop_wait(const",
-    "native/services/pacing/pacing.cpp:147-164": "void on_server_wait(",
-    "native/services/pacing/pacing.cpp:156": "ev.waitNs = clamp_wait",
-    "native/services/pacing/pacing.cpp:172-184": {"text": "// rax is the group'", "offset": 1},
-    "native/services/pacing/pacing.cpp:176-184": "void on_default_workers",
-    "native/services/pacing/pacing.cpp:237-249": "// Created enabled, on",
-    "native/services/pacing/pacing.cpp:244": "auto sub = subscribe_tap",
-    "native/services/pacing/pacing.cpp:254-264": "bool install(Place p",
-    "native/services/pacing/pacing.cpp:327-332": "if ((found_mask() & KILN_PACING_TASK_WORKERS",
-    "native/services/pacing/pacing.cpp:420-452": "info->on_unload = &on_unload"
+    "native/services/pacing/pacing.cpp#deliver_loop": [
+      "void deliver_loop(uint32_t"
+    ],
+    "native/services/pacing/pacing.cpp#install": [
+      "bool install(Place p"
+    ],
+    "native/services/pacing/pacing.cpp#kiln_plugin_main": [
+      "info->on_unload = &on_unload"
+    ],
+    "native/services/pacing/pacing.cpp#on_default_workers": [
+      "void on_default_workers"
+    ],
+    "native/services/pacing/pacing.cpp#on_server_wait": [
+      "void on_server_wait(",
+      "ev.waitNs = clamp_wait"
+    ],
+    "native/services/pacing/pacing.cpp#put_in": [
+      "// Created enabled, on",
+      "auto sub = subscribe_tap"
+    ],
+    "native/services/pacing/pacing.cpp#t_cap_task_workers": [
+      "if ((found_mask() & KILN_PACING_TASK_WORKERS"
+    ]
   }
 }

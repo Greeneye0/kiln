@@ -553,6 +553,20 @@ fn a_chained_outside_loader_line_is_switched_off_and_back_on() {
     assert_eq!(fx.read("kiln/chain.ini"), "[chain]\nchain\\eml-dinput8.dll\n");
 }
 
+#[test]
+fn a_line_to_an_outside_loader_beside_the_game_is_switched_off_and_back_on() {
+    let fx = Fx::new("aside-beside", Platform::Windows);
+    fx.profile_with_eml();
+    fx.write("own-eml.dll", &eml_loader());
+    fx.write("kiln/chain.ini", b"[chain]\n..\\own-eml.dll\n");
+    let f = fx.finding("outside-loader-eml").expect("EML's loader beside the game, chained by Kiln");
+    let rec = repair(&fx.input(), &f.id, &token(&f), By::Launcher, &no_open).unwrap();
+    assert_eq!(fx.read("kiln/chain.ini"), "[chain]\n; ..\\own-eml.dll\n");
+    assert!(fx.game.join("own-eml.dll").is_file(), "the file stays where it is");
+    undo(&fx.install, &rec.id, By::Launcher).unwrap();
+    assert_eq!(fx.read("kiln/chain.ini"), "[chain]\n..\\own-eml.dll\n");
+}
+
 // ---------------------------------------------------------------- the launcher's own repairs and advice
 
 #[test]

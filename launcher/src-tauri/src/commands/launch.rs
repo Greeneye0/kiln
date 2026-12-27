@@ -433,8 +433,9 @@ pub(crate) async fn start_game(
         // here now): held until this start's own steps are done
         let _claim = claim(&id, now_ms())?;
         // the pass that updates mods by itself never holds up Play
-        #[cfg(feature = "self-update")]
-        crate::commands::mod_updates::stop_automatic();
+        if let Some(u) = crate::program::get().mod_updates {
+            u.stop_automatic();
+        }
         // the start's own steps: the profile is checked now, Steam is asked when the opener runs
         track(&id, |t| t.begin("profile", now_ms()));
         let dirs = dirs()?;
@@ -592,10 +593,9 @@ pub(crate) fn track(game_id: &str, f: impl FnOnce(&mut kiln_manage::start_progre
 }
 
 /// A start of this launcher is under way for some game and its process is not there yet (Play pressed, the cook, the
-/// warning before Play, Steam asked): the update's restart waits (crate::selfupdate::restart; a running game does not hold
-/// it). Such a start is given up by its deadlines (LauncherStart::keep_tracking), so this never holds for long.
-#[cfg_attr(not(feature = "self-update"), allow(dead_code))]
-pub(crate) fn start_tracked() -> bool {
+/// warning before Play, Steam asked): the update's restart waits (kiln-launcher-update's restart; a running game does not
+/// hold it). Such a start is given up by its deadlines (LauncherStart::keep_tracking), so this never holds for long.
+pub fn start_tracked() -> bool {
     STARTS.lock().unwrap_or_else(|e| e.into_inner()).values().any(|t| !t.seen)
 }
 
@@ -663,8 +663,7 @@ pub(crate) fn refuse_pending(game_id: &str, now: i64) -> Result<(), Error> {
 
 /// This launcher is starting `game_id`: a start is pending ([`refuse_pending`]), so its mods may be read before its
 /// process can be seen (the installing of mod updates leaves such a game alone).
-#[cfg_attr(not(feature = "self-update"), allow(dead_code))]
-pub(crate) fn busy_starting(game_id: &str) -> bool {
+pub fn busy_starting(game_id: &str) -> bool {
     refuse_pending(game_id, now_ms()).is_err()
 }
 
@@ -853,7 +852,7 @@ pub async fn launch_state(game_id: String) -> Result<BootState, Error> {
         let log = boot.as_ref().and_then(|b| log_errors(&g.path, b));
         let library = dirs().ok().map(|d| d.library().join(kiln_manage::manifest::ModKind::Greeneye.as_str()));
         let failed = kiln_manage::start_failures::last_start(&g, boot.as_ref(), mods.as_ref(), native.as_ref(), library.as_deref());
-        observe_stop(&g, kiln_manage::proc::find_game(&g).ok().flatten().map(|p| p.pid));
+        if let Ok(found) = kiln_manage::proc::find_game(&g) { observe_stop(&g, found.map(|p| p.pid)); }
         let stopped_start = STOPS.lock().unwrap_or_else(|e| e.into_inner()).get(&game_id).and_then(|s| s.result.clone());
         let capabilities = boot.as_ref().filter(|_| !stale).and_then(|b| kiln_manage::state::read_capabilities_for(&g.path, b));
         let boot_current = boot.as_ref().is_some_and(|_| !stale);

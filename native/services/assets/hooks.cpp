@@ -765,7 +765,8 @@ BOOL WINAPI hk_CloseHandle(HANDLE h) {
 }
 
 // The parts of Kiln's container a read covers. Worked out under a ReadGuard, copied after it: the copy into the game's buffer runs under
-// hk_ReadFile's __try, and a fault there must not leave a reader counted (the blob bytes themselves are never freed).
+// hk_ReadFile's __try, and a fault there must not leave a reader counted. The bytes outlive the guard: only admission to
+// Kiln's content file frees a blob's copy, and then the game reads that file, not this container.
 struct ReadPart {
     uint64_t at;
     const uint8_t* src;
@@ -782,7 +783,8 @@ bool plan_read(uint64_t off, uint64_t n, std::vector<ReadPart>* parts) {
     if (it != cs->extents.begin()) --it;
     for (; it != cs->extents.end() && it->offset < end; ++it) {
         const uint64_t a = std::max(off, it->offset), b = std::min(end, it->offset + it->size);
-        if (a < b) parts->push_back({a - off, it->data + (a - it->offset), b - a, it->note});
+        // no copy in memory: the content file has it, and then the game reads that file itself, not Kiln's container
+        if (a < b && it->data) parts->push_back({a - off, it->data + (a - it->offset), b - a, it->note});
     }
     return true;
 }

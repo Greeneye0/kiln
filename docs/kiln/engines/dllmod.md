@@ -39,7 +39,9 @@ requires. The order matters: mods that patch the same game data expect the order
 with `truncated native resource` when Lantern's crafting-menu patch is already in place). For each mod Kiln:
 
 1. loads the packages it requires first (`require=<package>@<version>`, a `kind=library` package with that exact
-   version; it must be in your profile as well), then the mod's DLL, from its folder and System32 only;
+   version; it must be in your profile as well), then the mod's DLL, from its folder and System32 only.
+   Kiln checks each DLL when the world starts and keeps it from being changed until it is loaded. A library behind a
+   link or a junction works; `kiln.log` says once which file it really is;
 2. calls `EnshroudedModConfigure(world id, settings)` when the mod has settings;
 3. calls `EnshroudedModInitialize` with the ABI 1 context: its size (24 bytes), the ABI version 1, the world's id
    (32 lower-case hex digits) and a log function. Each mod's lines go to `kiln.log` as `[dllmod:<id>] ...`.

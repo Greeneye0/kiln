@@ -1,0 +1,11 @@
+{
+  "id": "offer-lab",
+  "name": "offer-lab (lab only)",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "OfferLab.dll",
+  "side": "server",
+  "clients": "none",
+  "license": "MIT",
+  "description": "Lab only: puts prompts near a standing player and writes down when the game turns them on and off."
+}

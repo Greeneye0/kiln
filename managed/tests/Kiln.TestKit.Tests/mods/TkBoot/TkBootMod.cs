@@ -11,6 +11,9 @@ public sealed class TkBootSettings
 
     /// <summary>The token's PNG icon (a file of the mod's folder), or none.</summary>
     public string? TokenIcon { get; set; }
+
+    /// <summary>Optional unlearned picture for a staged game-tree edit.</summary>
+    public string? UnlearnedIcon { get; set; }
 }
 
 /// <summary>Reads one record of the game's data and its setting in OnBoot and stages a status (its time from the setting) and an item
@@ -32,6 +35,12 @@ public sealed class TkBootMod : Mod
             Visual = settings.TokenIcon is { } icon ? (PartRef<VisualBlock>)new VisualBlock { Icon = icon } : null,
         });
         if (!item.Ok) throw new InvalidOperationException(item.Reason);
+        if (settings.UnlearnedIcon is { } grey)
+        {
+            var tree = d.Define("tk-tree", GameTreeBlock.From(edits:
+                [new GameNodeEdit(0x81d8b64f) { IconFile = "icons/learned.png", IconInactiveFile = grey }]));
+            if (!tree.Ok) throw new InvalidOperationException(tree.Reason);
+        }
     }
 
     public override void OnLoad()

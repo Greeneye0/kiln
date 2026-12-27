@@ -14,6 +14,53 @@ internal static unsafe class HudScenes
 {
     private const int ImGuiKeyDown = 516, ImGuiKeyEscape = 526;
 
+    // A passive HUD and the real Keys inspector, optionally with another mod sharing F2.
+    public static void Mouse(PlateRun r, bool de, bool keys, bool clash = true)
+    {
+        var before = PlayerLook.Current;
+        var locales = KilnText.Directory;
+        KilnText.Directory = PlatesSettings.RuntimeLocales();
+        PlayerLook.Use(before with { Language = de ? "de" : "en" });
+        r.Owned.Add(new Undo(() =>
+        {
+            KilnText.Directory = locales;
+            PlayerLook.Use(before);
+        }));
+        if (keys)
+        {
+            if (clash) r.Owned.Add(KeyBindings.Register("notes.open", "F2", null, de ? "Notizen öffnen" : "Open notes", "Journal"));
+            PlatesSystemPages.Shell(r, ShellSection.Keys);
+            var page = (PageKeys)KilnShell.Provided(ShellSection.Keys)!;
+            page.RefreshForTests();
+            page.Open("binding:" + HudMouseKey.Id, null!);
+            for (var i = 0; i < 6; i++) r.Frame();
+            return;
+        }
+
+        var play = HudMouseKey.InPlay;
+        HudMouseKey.InPlay = () => true;
+        Plates.MenuStatus(false);
+        r.Menu = false;
+        var wood = true;
+        var resin = false;
+        var panel = new UiWindow(de ? "Baumaterial" : "Building supplies", ui =>
+        {
+            ui.Checkbox(de ? "Holz sammeln" : "Gather wood", ref wood);
+            ui.Checkbox(de ? "Harz sammeln" : "Gather resin", ref resin);
+        }, new UiWindowOptions { Interactive = false, HudMouse = true, Position = (0.5f, 0.46f), Width = 360, Height = 194 }, null);
+        r.Owned.Add(panel);
+        // The preview normally draws a capturing screen. Pass the window the passive frame it gets in play.
+        void Draw(UiDraw ui) => UiEngine.DrawWindow(new UiDraw { Frame = ui.Frame with { Capturing = 0 } }, panel);
+        Ui.Frame += Draw;
+        r.Owned.Add(new Undo(() =>
+        {
+            Ui.Frame -= Draw;
+            HudMouseKey.InPlay = play;
+            Plates.MenuStatus(true);
+        }));
+        r.Settle();
+    }
+
     /// <summary>What a scene shows of the world.</summary>
     internal sealed record Setup
     {

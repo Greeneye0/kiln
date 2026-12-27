@@ -55,7 +55,7 @@ internal static class CameraJson
 
     internal static CameraOverride Read(JsonElement root)
     {
-        Fields(root, "request", "mode", "profile", "path", "lens", "shake", "duration", "priority", "blend", "inputPolicy");
+        Fields(root, "request", "mode", "profile", "path", "lens", "nearPlane", "farPlane", "shake", "duration", "priority", "blend", "inputPolicy");
         return new CameraOverride(
             Mode: Maybe(root, "mode", ReadMode),
             Profile: Maybe(root, "profile", ReadProfile),
@@ -73,7 +73,11 @@ internal static class CameraJson
                 Fields(b, "blend", "in", "out");
                 return new CameraBlend(Time(Required(b, "in")), Time(Required(b, "out")));
             }),
-            InputPolicy: Optional(root, "inputPolicy", Name<CameraInputPolicy>, CameraInputPolicy.VisualOnly));
+            InputPolicy: Optional(root, "inputPolicy", Name<CameraInputPolicy>, CameraInputPolicy.VisualOnly))
+        {
+            NearPlane = MaybeValue(root, "nearPlane", Float),
+            FarPlane = MaybeValue(root, "farPlane", Float),
+        };
     }
 
     private static CameraModeRequest ReadMode(JsonElement m)
@@ -314,6 +318,8 @@ internal static class CameraJson
                 w.WriteEndArray();
                 w.WriteEndObject();
             }
+            if (r.NearPlane is { } near) w.WriteNumber("nearPlane", near);
+            if (r.FarPlane is { } far) w.WriteNumber("farPlane", far);
             if (r.Lens is { } lens)
             {
                 w.WriteStartObject("lens");

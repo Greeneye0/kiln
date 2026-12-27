@@ -56241,6 +56241,7 @@ native	services/kiln_mod_values.h	services/kiln_mod_values.h:KilnModValuesApi:re
 native	services/kiln_mod_values.h	services/kiln_mod_values.h:KilnModValuesApi:read_synced	0.2.0-dev.31	0.2.17
 native	services/kiln_mod_values.h	services/kiln_mod_values.h:KilnModValuesApi:subscribe	0.2.0-dev.31	0.2.17
 native	services/kiln_mod_values.h	services/kiln_mod_values.h:KilnModValuesApi:unsubscribe	0.2.0-dev.31	0.2.17
+native	services/kiln_model_ref.h	services/kiln_model_ref.h:KilnModelRefApi:describe	0.2.0-dev.33.35	0.2.79
 native	services/kiln_model_ref.h	services/kiln_model_ref.h:KilnModelRefApi:generation	0.2.0-dev.33.3	0.2.61
 native	services/kiln_model_ref.h	services/kiln_model_ref.h:KilnModelRefApi:resolve	0.2.0-dev.33.3	0.2.61
 native	services/kiln_model_ref.h	services/kiln_model_ref.h:KilnModelRefApi:status	0.2.0-dev.33.3	0.2.61

@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: MIT
 """The runtime a direct launcher downloads: lib/runtimepack.py (the second reader of the .tar.zst, the zip and the pin),
 what release.py's scans make of it, and which launcher build gets the pin and which the runtime in release.sh. No build,
-network, signing or launcher: the shared fixture (crates/kiln-manage/tests/fixtures/runtime-pack, made by
-kiln_manage::runtime_pack) and made-up files.
+network, signing or launcher: the shared fixture (crates/kiln-runtime-fetch/tests/fixtures/runtime-pack, made by
+kiln_runtime_fetch::runtime_pack) and made-up files.
   python3 -I tools/release/test_runtime_pack.py
 """
 import hashlib
@@ -22,7 +22,7 @@ import zipfile
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
-FIXTURE = REPO / "crates/kiln-manage/tests/fixtures/runtime-pack"
+FIXTURE = REPO / "crates/kiln-runtime-fetch/tests/fixtures/runtime-pack"
 VERSION = "0.2.0-dev.99.1"
 PIN, ZIP, PACK = "kiln-runtime-pin.json", f"kiln-runtime-{VERSION}.zip", f"kiln-runtime-{VERSION}.tar.zst"
 
@@ -92,6 +92,20 @@ class Pack(Scratch):
         self.assertIn("+", pin["version"])
         self.assertRegex(pin["about"]["created"], r":[0-5][13579]Z$")
         self.assertEqual(sorted(files), sorted(n for n, _ in self.files))
+
+    def test_a_finished_folder_gives_the_exact_pin_in_the_program(self):
+        path = self.dir / "derived.json"
+        want = (self.dir / PIN).read_bytes()
+        (self.dir / PIN).unlink()
+        rp.derive(self.dir / ZIP, self.dir / PACK, VERSION, VERSION, path)
+        self.assertEqual(want, path.read_bytes())
+        rp.check(path, self.dir / ZIP, self.dir / PACK)
+        other = VERSION + "-beta.2"
+        rp.derive(self.dir / ZIP, self.dir / PACK, other, VERSION, path)
+        got = json.loads(path.read_bytes())
+        self.assertEqual(other, got["release"])
+        self.assertEqual(rp.urls(other, PACK), got["pack"]["urls"])
+        self.assertEqual(rp.urls(other, ZIP), got["zip"]["urls"])
 
     def test_an_equal_version_with_other_build_metadata_is_another_runtime(self):
         self.pin["version"] = self.pin["about"]["version"] = VERSION + "+20261221.def5678"

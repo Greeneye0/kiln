@@ -1144,7 +1144,7 @@ pub fn extract_from(kfc: &Kfc, types: &TypeDb, game: GameSource, dest: &Path, op
             bytes: made.bytes + idx_bytes,
             extracted: crate::util::now_rfc3339(),
             seconds: Some((t0.elapsed().as_secs_f64() * 10.0).round() / 10.0),
-            tool: Some(format!("kiln-manage {} gameart character", crate::VERSION)),
+            tool: Some(format!("kiln-manage {} gameart character", crate::version())),
             problems,
         };
         write_source(&staging, &info)?;

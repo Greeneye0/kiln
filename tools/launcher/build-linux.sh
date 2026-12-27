@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the Kiln Launcher for Linux: AppImage + deb.
 #   tools/launcher/build-linux.sh [--debug] [--bundles appimage,deb] [--runtime ZIP|none] [--version V] [--features F]
-#                                 [--config JSON|FILE]... [--nexus | --bundle-only PROGRAM]
+#                                 [--config JSON|FILE]... [--nexus] [--bundle-only PROGRAM]
 # --runtime: the Kiln runtime to ship (shipped-runtime.sh). Default: built from this tree. A release's direct launcher
 #   ships none: KILN_LAUNCHER_RUNTIME_PIN names the kiln-runtime-pin.json of the one it downloads (src-tauri/build.rs).
 # --version: the launcher's version (a release: tools/release/version.sh); default the crate's (VERSION).
@@ -41,7 +41,6 @@ while (($#)); do
   esac
 done
 if [[ -n $program ]]; then
-  ((!nexus)) || { echo "--bundle-only packs the direct launcher again, not the Nexus build (--nexus)" >&2; exit 2; }
   [[ -f $program ]] || { echo "--bundle-only: no program at $program" >&2; exit 2; }
   # Tauri writes the kind of package over this mark, and only warns when it is not there: the launcher would then not
   # know how to update itself

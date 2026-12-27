@@ -1,0 +1,264 @@
+# What a finished Kiln has to pass on real servers before it goes out: pipe run release-gate --input release=FOLDER
+# The labs are in labs/gate-* (labs/README.md); release.sh asks for them with the word gate in KILN_PIPE_STAGES (docs/kiln/launcher/releasing.md).
+# With --stages they begin when the runtime is there, beside the build; everything that needs no release begins with the build.
+schema = 1
+
+[target.release-gate]
+why   = "the labs that a finished release must pass on real servers: pipe run release-gate --input release=FOLDER"
+steps = ["last-release-current", "gate-lab", "gate-self-update", "gate-self-update-github", "gate-self-update-server", "gate-self-update-server-wine",
+         "gate-self-update-setup"]
+
+[check.last-release-current]
+run      = "pipeline/run/rule.py pipeline/run/last-release.py"
+src      = ["pipeline/checks/last-release.toml", "pipeline/run/last-release.py", "tools/release/roadmap/roadmap.json"]
+tier     = "edit"
+class    = "pure"
+est_s    = 1
+owner    = "release"
+protects = "that a new Kiln is held against the last released one"
+why      = "the last release that a new one is held against is the newest one"
+
+# ---- the two Kilns: this release's and the last one's, each with its players' library
+
+[step.gate-kiln]
+run     = "pipeline/run/gate-kiln.py this"
+src     = ["tools/release/lib/serverpack.py", "tools/release/templates/KILN-SERVER-README.txt", "release:runtime/kiln-runtime-*.zip"]
+deps    = ["stage:runtime"]
+kind    = "pack"
+out     = ["server/**"]
+ram_gb  = 2
+est_s   = 8
+why     = "this release as its server pack leaves it in a server's folder"
+
+[step.gate-kiln-last]
+run     = "pipeline/run/gate-kiln.py last"
+deps    = ["fetch-last-server"]
+kind    = "pack"
+out     = ["server/**"]
+ram_gb  = 2
+est_s   = 4
+why     = "the last release as its server pack leaves it in a server's folder"
+
+[step.gate-labbot]
+run     = "pipeline/run/gate-labbot.sh this"
+src     = ["tools/pipe/cc.py", "release:source/kiln-*-src.tar.gz", "release:runtime/kiln-runtime-*.zip"]
+deps    = ["stage:export", "stage:runtime"]
+kind    = "build"
+cache   = ["cc-native"]
+out     = ["tools/**"]
+cores   = 8
+ram_gb  = 6
+est_s   = 40
+why     = "the labs' players for this release, built from its sources: kiln-labbot.dll is in no release"
+
+[step.gate-labbot-last]
+run     = "pipeline/run/gate-labbot.sh last"
+src     = ["tools/pipe/cc.py"]
+deps    = ["fetch-last-source", "fetch-last-runtime"]
+kind    = "build"
+cache   = ["cc-native"]
+out     = ["tools/**"]
+cores   = 8
+ram_gb  = 6
+est_s   = 40
+why     = "the labs' players for the last release"
+
+# ---- our own mods as players get them. After a new version of one: its address here, then pipeline/run/fetch.py update fetch-mod-NAME
+
+[step.fetch-mod-auto-loot]
+kind   = "fetch"
+run    = "pipeline/run/fetch.py file https://github.com/frostdev-ops/kiln-auto-loot/releases/download/v0.2.37/kiln-auto-loot-0.2.37.zip"
+net    = true
+sha256 = "1a4eeee5f2157b627c2a5d236fabf20cd0536106ff234cb0e8825a374058f916"
+out    = ["*"]
+ram_gb = 1
+why    = "Kiln Auto Loot, as published"
+
+[step.fetch-mod-more-flame-altars]
+kind   = "fetch"
+run    = "pipeline/run/fetch.py file https://github.com/frostdev-ops/more-flame-altars/releases/download/v0.5.12/more-flame-altars-0.5.12.zip"
+net    = true
+sha256 = "e24b0449e81c3e059ad5c6f38d65fa550d399fdf704d29d6e7232a38388a1f8f"
+out    = ["*"]
+ram_gb = 1
+why    = "More Flame Altars, as published"
+
+[step.fetch-mod-large-watering-can]
+kind   = "fetch"
+run    = "pipeline/run/fetch.py file https://github.com/frostdev-ops/large-watering-can/releases/download/v1.1.1/large-watering-can-1.1.1.zip"
+net    = true
+sha256 = "3bc7a5ff3495b335625e0ec44e58be9e41eeffa61ed2503a283cab63b7981aa1"
+out    = ["*"]
+ram_gb = 1
+why    = "Large Watering Can, as published"
+
+[step.fetch-mod-storage-terminal]
+kind   = "fetch"
+run    = "pipeline/run/fetch.py file https://github.com/frostdev-ops/kiln-storage-terminal/releases/download/v0.10.0/kiln-storage-terminal-0.10.0.zip"
+net    = true
+sha256 = "a99440e3f642e246d107e88501be574d7623078b1720be66d5eef7d41995ea89"
+out    = ["*"]
+ram_gb = 1
+why    = "Storage Terminal, as published"
+
+[step.gate-own-mods]
+run     = "pipeline/run/gate-own-mods.py"
+deps    = ["fetch-mod-auto-loot", "fetch-mod-more-flame-altars", "fetch-mod-large-watering-can", "fetch-mod-storage-terminal"]
+kind    = "pack"
+out     = ["own-mods/**"]
+ram_gb  = 1
+est_s   = 1
+why     = "our published mods, laid out as an owner puts them into a server"
+
+# ---- the machine and the labs
+
+[check.gate-ready]
+run      = "pipeline/run/gate-lab.sh ready"
+src      = ["tools/pipe/pipe", "tools/pipe/*.py", "tools/pipe/lab/**", "tools/labbot/labbot.py", "tools/nettest/nettest.py", "docker/server/Dockerfile", "sigdb/builds/server/**"]
+deps     = ["fetch-last-source"]
+kind     = "lab"
+ram_gb   = 2
+limit_s  = 1800   # a fresh machine gets the game's server from Steam, some 8 GB
+est_s    = 5
+tier     = "release"
+class    = "release"
+owner    = "labs"
+protects = "that the labs find a game, a Wine and a prefix on this machine"
+why      = "the machine is ready for labs: the game's server, Wine and a prefix"
+
+# Lab mods are parts under the hash of their own sources and of all that they are compiled against, taken from the step's files. So this step and
+# gate-lab name the same files there (test_gate.py).
+[check.gate-lab-mods]
+run      = "pipeline/run/gate-lab.sh mods"
+src      = ["pipeline/run/dotnet-env.sh", "pipeline/run/unpack.py", "tools/pipe/pipe", "tools/pipe/*.py", "tools/pipe/lab/**", "tools/labbot/labbot.py",
+            "tools/nettest/nettest.py", "labs/**", "native/**", "managed/**", "sigdb/**", "mods/**", "docs/**", "crates/**", "gpl/**", "schema/**", "docker/server/Dockerfile", "*",
+            "!.git*", "agent/skills/kiln-modding/references/versions.md", "tools/typegen/**", "runtime/locales/en.json", "launcher/src/editor/data/skills.json",
+            "launcher/src/data/vendor-components.json", "launcher/src/assets/mod-icons/default-*", "launcher/src-tauri/icons/128x128.png"]
+deps     = ["fetch-check-nuget", "fetch-last-source"]
+kind     = "lab"
+needs    = ["dotnet"]
+cores    = 8
+ram_gb   = 6
+limit_s  = 600
+est_s    = 60
+tier     = "release"
+class    = "release"
+owner    = "labs"
+protects = "that a red lab is Kiln's and not a lab mod that does not compile"
+why      = "the lab mods of the release gate are built"
+
+[check.gate-lab]
+discover = "labs/gate-*/scenario.toml"
+name     = "path"
+run      = "pipeline/run/gate-lab.sh run {dir}"
+src      = ["tools/pipe/pipe", "tools/pipe/*.py", "tools/pipe/lab/**", "tools/labbot/labbot.py",
+            "tools/nettest/nettest.py", "labs/**", "native/**", "managed/**", "sigdb/**", "mods/**", "docs/**", "crates/**", "gpl/**", "schema/**", "docker/server/Dockerfile", "*",
+            "!.git*", "agent/skills/kiln-modding/references/versions.md", "tools/typegen/**", "runtime/locales/en.json", "launcher/src/editor/data/skills.json",
+            "launcher/src/data/vendor-components.json", "launcher/src/assets/mod-icons/default-*", "launcher/src-tauri/icons/128x128.png"]
+deps     = ["gate-kiln", "gate-kiln-last", "gate-labbot", "gate-labbot-last", "gate-own-mods", "gate-ready", "gate-lab-mods", "fetch-last-source"]
+kind     = "lab"
+out      = ["lab/**"]
+cores    = 2
+ram_gb   = 4
+limit_s  = 900    # a red one starts the last release too, and the game without Kiln
+est_s    = 90
+tier     = "release"
+class    = "release"
+owner    = "labs"
+protects = "that a release does on a real server what the last one did"
+why      = "on a real server: {dir}"
+
+# ---- players and servers of the last release update themselves to this one. These wait for the finished folder: it is the manifests and signatures of the
+# release that they are about, and the folder is the last thing that is made.
+
+[step.gate-runtime]
+run      = "pipeline/run/gate-runtime.sh"
+src      = ["pipeline/run/runtime-env.sh", "pipeline/run/rust-env.sh", "pipeline/run/rust-stubs.py", "pipeline/run/unpack.py", "pipeline/run/gate-runtime.rs"]
+deps     = ["fetch-rust-crates", "rust-deps-linux", "rust-sources", "rust-linux"]
+kind     = "build"
+out      = ["gate-runtime"]
+env      = ["KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI", "KILN_LAUNCHER_RELEASED"]
+cores    = 4
+ram_gb   = 6
+est_s    = 20
+why      = "the direct launcher library with the lab's local transport, never packaged"
+
+[check.gate-self-update]
+run      = "pipeline/run/gate-self-update.py launcher frostdev"
+env      = ["KILN_TEST_UPDATER"]
+src      = ["pipeline/run/gate-self-update-inside.py", "tools/release/linux-build/*", "release:updates/**", "release:linux/*.AppImage", "release:windows/*-setup.exe",
+            "release:runtime/kiln-runtime-*.zip", "release:runtime/kiln-runtime-*.tar.zst"]
+deps     = ["fetch-last-appimage", "fetch-last-kilnctl", "fetch-last-runtime", "gate-runtime", "check-runtime-pack"]
+out      = ["*.log", "*.xwd", "facts.json"]
+needs    = ["docker"]
+cores    = 3
+ram_gb   = 4
+limit_s  = 1200
+est_s    = 75
+tier     = "release"
+class    = "release"
+owner    = "release"
+protects = "that a player of the last release gets this one"
+why      = "the last released launcher finds this release at its real address and updates itself and the game's Kiln"
+
+[check.gate-self-update-github]
+run      = "pipeline/run/gate-self-update.py launcher github"
+env      = ["KILN_TEST_UPDATER"]
+src      = ["pipeline/run/gate-self-update-inside.py", "tools/release/linux-build/*", "release:updates/**", "release:linux/*.AppImage", "release:windows/*-setup.exe",
+            "release:runtime/kiln-runtime-*.zip", "release:runtime/kiln-runtime-*.tar.zst"]
+deps     = ["fetch-last-appimage", "fetch-last-kilnctl", "fetch-last-runtime", "gate-runtime", "check-runtime-pack"]
+out      = ["*.log", "*.xwd", "facts.json"]
+needs    = ["docker"]
+cores    = 3
+ram_gb   = 4
+limit_s  = 1200
+est_s    = 75
+tier     = "release"
+class    = "release"
+owner    = "release"
+protects = "that a player of the last release gets this one while frostdev.io does not answer"
+why      = "the same from GitHub, when frostdev.io does not answer"
+
+[check.gate-self-update-server]
+run      = "pipeline/run/gate-self-update.py server linux"
+src      = ["tools/release/lib/serverpack.py", "release:runtime/kiln-runtime-*.zip", "release:runtime/kilnctl"]
+deps     = ["fetch-last-kilnctl", "fetch-last-runtime", "stage:cli", "stage:runtime"]
+ram_gb   = 2
+limit_s  = 300
+est_s    = 15
+tier     = "release"
+class    = "release"
+owner    = "release"
+protects = "that a server of the last release updates and keeps what is its owner's"
+why      = "kilnctl puts this release over the last one in a server's folder"
+
+[check.gate-self-update-server-wine]
+run      = "pipeline/run/gate-self-update-wine.sh server wine"
+src      = ["pipeline/run/gate-self-update.py", "pipeline/run/private-display.sh", "tools/release/lib/serverpack.py", "release:runtime/kiln-runtime-*.zip",
+            "release:runtime/kilnctl.exe"]
+deps     = ["fetch-last-kilnctl-exe", "fetch-last-runtime", "stage:cli", "stage:runtime"]
+needs    = ["wine", "wineserver", "winepath", "Xvfb"]
+cores    = 2
+ram_gb   = 3
+limit_s  = 600
+est_s    = 60
+tier     = "release"
+class    = "release"
+owner    = "release"
+protects = "the same on Windows"
+why      = "kilnctl.exe does the same under Wine"
+
+[check.gate-self-update-setup]
+run      = "pipeline/run/gate-self-update-wine.sh setup"
+src      = ["pipeline/run/gate-self-update.py", "pipeline/run/private-display.sh", "release:windows/*-setup.exe"]
+deps     = ["fetch-last-setup", "stage:launcher-windows"]
+needs    = ["wine", "wineserver", "Xvfb"]
+cores    = 2
+ram_gb   = 3
+limit_s  = 600
+est_s    = 70
+tier     = "release"
+class    = "release"
+owner    = "release"
+protects = "that a player on Windows gets this release over the last one"
+why      = "this release's setup installs over the last one under Wine, as the updater starts it (the launcher's window is not seen there)"

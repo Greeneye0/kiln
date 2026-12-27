@@ -122,6 +122,7 @@ public:
         uintptr_t address;
         size_t size;
         std::string holder;  // the owner's name
+        KilnOwner replacement = 0;  // this candidate alone may reuse a paused owner's reservation
     };
 
     // A call of the game that mods wrap by name (hooks_chain.h install_call): a patch or a patch group over it would
@@ -215,10 +216,14 @@ public:
                                            [=](const Reservation& r) { return r.token == token; }),
                             reservations_.end());
     }
-    const Reservation* reserved_overlap_locked(uintptr_t address, size_t size) const {
+    void allow_replacement_locked(uint64_t token, KilnOwner replacement) {
+        for (Reservation& r : reservations_)
+            if (r.token == token) r.replacement = replacement;
+    }
+    const Reservation* reserved_overlap_locked(uintptr_t address, size_t size, KilnOwner writer = 0) const {
         if (!size) return nullptr;
         for (const Reservation& r : reservations_)
-            if (overlaps(address, size, r.address, r.size)) return &r;
+            if ((!writer || writer != r.replacement) && overlaps(address, size, r.address, r.size)) return &r;
         return nullptr;
     }
     // Wrapped calls (lock() held). A call's five bytes are listed while it has a wrapper.

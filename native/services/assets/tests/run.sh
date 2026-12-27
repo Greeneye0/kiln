@@ -134,6 +134,9 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -DKILN_ASSETS_CATALOG_TEST -DKILN_ASSETS_HOO
   "$here/test_store.cpp" "$here/../store.cpp" "$here/../carry.cpp" "$here/../catalog.cpp" "$here/../util.cpp" "$here/../registry.cpp" "$here/../../vfx/cook/contenthash.cpp" -o "$out/test_store" -pthread
 # Resource bytes are never freed by design (the game keeps pointers into them): no leak check.
 ASAN_OPTIONS=detect_leaks=0 "$out/test_store"
+# The concurrent readers again with AddressSanitizer: here ReadGuard takes the game's path (no fence in a reader, the writer's
+# barrier reaches every thread), which ThreadSanitizer below does not. A blob's copy freed under a reader is a use after free.
+ASAN_OPTIONS=detect_leaks=0 "$out/test_store" --ebr-only
 
 # Per-thread EBR ReadGuard, concurrent readers, short-lived exiting threads, and rapid snapshot reclamation under ThreadSanitizer.
 g++ -std=c++20 -O1 -g -Wall -Wextra -DKILN_ASSETS_CATALOG_TEST -fsanitize=thread \

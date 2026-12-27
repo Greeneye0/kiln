@@ -22,6 +22,7 @@ Those rules were written for the player's graph, where a neighbour is one of a f
 Every node of the game's stays as it was, but for the lists, selects and machines that take the new states."""
 import copy
 
+from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
 from kfc.animgraph import MAX_GLOBAL, STATE_INPUT, ZERO
 from kfc.archive import ResourceKey
 from kfc.blob import DecodeError, Decoder

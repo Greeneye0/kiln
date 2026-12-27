@@ -38,7 +38,7 @@ public enum GateRequestOp
 /// <c>client:&lt;steam id&gt; via &lt;mod&gt;</c>. The client gets the outcome (applied, clamped by a hold, refused) when
 /// the server's Gate has it.</para>
 /// <para>The client is another machine and may be hostile: <see cref="Mod"/> is what the client claims, and the request
-/// names any key it likes. <see cref="TargetsSender"/> says whether the key is the sender's own player or character, the
+/// names any key it likes. <see cref="TargetsSender"/> says whether the key is the sender's own player, character or pet, the
 /// usual condition of a safe policy ("players may change their own stamina"). Raw writes and writes applied at once
 /// never arrive here; requests over 32 a second from one client, and requests for a client-owned field (camera, UI: each
 /// client's own, <c>gate:client_owned</c>), are refused before this event.</para>
@@ -104,7 +104,8 @@ public sealed class GateRequestEvent : KilnEvent
     /// <summary>The client mod's own label for the write ("stamina potion").</summary>
     public string Source { get; }
 
-    /// <summary>The key is the sender's own player entity, or its character.</summary>
+    /// <summary>The key names the sender's player entity, character or a pet of that character. For a pet action,
+    /// <c>request.pet</c> must also match when supplied. Unknown or ambiguous pet keys and tame attempts give false.</summary>
     public bool TargetsSender { get; }
 
     /// <summary>The mod that accepted the request (null: none yet).</summary>

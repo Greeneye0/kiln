@@ -70,4 +70,72 @@ static Kiln.Visuals.OverlaysOf(Kiln.EntityId entity) -> System.Collections.Gener
 static Kiln.Visuals.SetLocalOverlayPreview(Kiln.OverlayLayer! layer) -> void
 static Kiln.Visuals.SetOverlay(Kiln.EntityId entity, Kiln.OverlayLayer! layer) -> void
 [KILNX037]static Kiln.Appearance.ClientOf(Kiln.EntityId character) -> Kiln.CharacterLook?
+[KILNX037]static Kiln.BodyPlaces.EndTryOnAt(Kiln.EntityId character, Kiln.BodyPlaceRef place) -> bool
 [KILNX037]static Kiln.BodyPlaces.TriedOn(Kiln.EntityId character) -> System.Collections.Generic.IReadOnlyDictionary<Kiln.BodyPlaceRef, Kiln.PlacedPart?>!
+static Kiln.Visuals.ClearInvisibleOutline(Kiln.EntityId player) -> bool
+static Kiln.Visuals.InvisibleOutlineOf(Kiln.EntityId player) -> Kiln.Color?
+static Kiln.Visuals.SetInvisibleOutline(Kiln.EntityId player, Kiln.Color tint) -> void
+Kiln.ItemDyeResult
+Kiln.ItemDyeResult.Applied = 0 -> Kiln.ItemDyeResult
+Kiln.ItemDyeResult.NoChannel = 1 -> Kiln.ItemDyeResult
+Kiln.ItemDyeResult.ModelUnavailable = 2 -> Kiln.ItemDyeResult
+Kiln.ItemDyeResult.ModUnloaded = 3 -> Kiln.ItemDyeResult
+static Kiln.Visuals.ClearItemTint(Kiln.ItemInstanceRef item) -> bool
+static Kiln.Visuals.ItemDyeChannels(Kiln.ItemId item) -> int?
+static Kiln.Visuals.ItemTint(Kiln.ItemInstanceRef item) -> Kiln.Color?
+static Kiln.Visuals.SetItemDye(Kiln.ItemInstanceRef item, int channel, Kiln.Color color) -> Kiln.ItemDyeResult
+static Kiln.Visuals.SetItemTint(Kiln.ItemInstanceRef item, Kiln.Color tint) -> void
+Kiln.GliderWing
+Kiln.PlayerAttachment
+Kiln.PlayerAttachment.<Clone>$() -> Kiln.PlayerAttachment!
+Kiln.PlayerAttachment.Deconstruct(out string! Joint, out Kiln.EquipmentSlot? Slot, out Kiln.ItemId Item) -> void
+Kiln.PlayerAttachment.Equals(Kiln.PlayerAttachment? other) -> bool
+Kiln.PlayerAttachment.HideOriginal.get -> bool
+Kiln.PlayerAttachment.HideOriginal.init -> void
+Kiln.PlayerAttachment.HideWhenDrawn.get -> bool
+Kiln.PlayerAttachment.HideWhenDrawn.init -> void
+Kiln.PlayerAttachment.Item.get -> Kiln.ItemId
+Kiln.PlayerAttachment.Item.init -> void
+Kiln.PlayerAttachment.Joint.get -> string!
+Kiln.PlayerAttachment.Joint.init -> void
+Kiln.PlayerAttachment.Offset.get -> System.Numerics.Vector3
+Kiln.PlayerAttachment.Offset.init -> void
+Kiln.PlayerAttachment.PlayerAttachment(string! Joint, Kiln.EquipmentSlot? Slot = null, Kiln.ItemId Item = default(Kiln.ItemId)) -> void
+Kiln.PlayerAttachment.Rotation.get -> System.Numerics.Quaternion
+Kiln.PlayerAttachment.Rotation.init -> void
+Kiln.PlayerAttachment.Scale.get -> float
+Kiln.PlayerAttachment.Scale.init -> void
+Kiln.PlayerAttachment.Slot.get -> Kiln.EquipmentSlot?
+Kiln.PlayerAttachment.Slot.init -> void
+Kiln.PlayerAttachmentState
+Kiln.PlayerAttachmentState.<Clone>$() -> Kiln.PlayerAttachmentState!
+Kiln.PlayerAttachmentState.Attachment.get -> Kiln.PlayerAttachment!
+Kiln.PlayerAttachmentState.Attachment.init -> void
+Kiln.PlayerAttachmentState.Deconstruct(out Kiln.PlayerAttachment! Attachment, out Kiln.ItemId Item, out System.Guid Model) -> void
+Kiln.PlayerAttachmentState.DisplayName.get -> string!
+Kiln.PlayerAttachmentState.Equals(Kiln.PlayerAttachmentState? other) -> bool
+Kiln.PlayerAttachmentState.Item.get -> Kiln.ItemId
+Kiln.PlayerAttachmentState.Item.init -> void
+Kiln.PlayerAttachmentState.Model.get -> System.Guid
+Kiln.PlayerAttachmentState.Model.init -> void
+Kiln.PlayerAttachmentState.PlayerAttachmentState(Kiln.PlayerAttachment! Attachment, Kiln.ItemId Item, System.Guid Model) -> void
+Kiln.PlayerAttachments
+override Kiln.PlayerAttachment.Equals(object? obj) -> bool
+override Kiln.PlayerAttachment.GetHashCode() -> int
+override Kiln.PlayerAttachment.ToString() -> string!
+override Kiln.PlayerAttachmentState.Equals(object? obj) -> bool
+override Kiln.PlayerAttachmentState.GetHashCode() -> int
+override Kiln.PlayerAttachmentState.ToString() -> string!
+static Kiln.GliderWing.Clear(Kiln.EntityId player) -> bool
+static Kiln.GliderWing.Of(Kiln.EntityId player) -> System.Numerics.Quaternion?
+static Kiln.GliderWing.Set(Kiln.EntityId player, System.Numerics.Quaternion rotation) -> bool
+static Kiln.PlayerAttachment.operator !=(Kiln.PlayerAttachment? left, Kiln.PlayerAttachment? right) -> bool
+static Kiln.PlayerAttachment.operator ==(Kiln.PlayerAttachment? left, Kiln.PlayerAttachment? right) -> bool
+static Kiln.PlayerAttachmentState.operator !=(Kiln.PlayerAttachmentState? left, Kiln.PlayerAttachmentState? right) -> bool
+static Kiln.PlayerAttachmentState.operator ==(Kiln.PlayerAttachmentState? left, Kiln.PlayerAttachmentState? right) -> bool
+static Kiln.PlayerAttachments.Clear(Kiln.EntityId player, string! place) -> bool
+static Kiln.PlayerAttachments.EndTryOn(Kiln.EntityId player, string! place) -> bool
+static Kiln.PlayerAttachments.Of(Kiln.EntityId player, string! place) -> Kiln.PlayerAttachmentState?
+static Kiln.PlayerAttachments.Set(Kiln.EntityId player, string! place, Kiln.PlayerAttachment! attachment) -> bool
+static Kiln.PlayerAttachments.Shown(Kiln.EntityId player, string! place) -> Kiln.PlayerAttachmentState?
+static Kiln.PlayerAttachments.TryOn(Kiln.EntityId player, string! place, Kiln.PlayerAttachment! attachment) -> bool

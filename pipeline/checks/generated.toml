@@ -1,0 +1,137 @@
+# Files made from others: the committed ones are what their generator makes today. `pipe fix NAME` makes them again.
+schema = 1
+
+[check.gen-services]
+run      = "pipeline/run/docs-list.sh pipeline/run/rule.py tools/docs-site/gen-services.py --check"
+fix      = "pipeline/run/docs-list.sh pipeline/run/generate.py tools/docs-site/gen-services.py"
+fixes    = ["tools/docs-site/services.json"]
+src      = ["pipeline/run/rule.py", "pipeline/run/generate.py", "docs/**", "managed/**", "tools/docs-site/**", "agent/**", "mods/samples/**", "schema/**"]
+tier     = "full"
+class    = "pure"
+est_s    = 18
+owner    = "docs"
+protects = "the service pages of the API reference"
+why      = "services.json is what the repository gives"
+
+[check.abigen]
+run      = "pipeline/run/rule.py tools/sfi/abigen/generate.py --check"
+fix      = "pipeline/run/generate.py --clear 'crates/sfi/kiln-abi/src/services/*.rs' tools/sfi/abigen/generate.py"
+fixes    = ["crates/sfi/kiln-abi/abi-manifest.json", "crates/sfi/kiln-abi/src/bindings.rs", "crates/sfi/kiln-abi/src/layout.rs",
+            "crates/sfi/kiln-abi/src/services/*.rs"]
+src      = ["crates/sfi/kiln-abi/**", "native/core/abi/**", "tools/sfi/**"]
+needs    = ["clang"]
+tier     = "full"
+class    = "pure"
+cores    = 4
+est_s    = 9
+owner    = "framework"
+protects = "that Rust and C++ agree about the ABI"
+why      = "the Rust ABI is what native/core/abi gives"
+
+[check.gen-engine-profiles]
+run      = "pipeline/run/rule.py tools/engine/generate.py --check"
+fix      = "pipeline/run/generate.py tools/engine/generate.py"
+fixes    = ["native/services/engine/profiles.g.h"]
+src      = ["native/services/engine/**", "sigdb/engine/**", "tools/engine/*"]
+tier     = "full"
+class    = "pure"
+est_s    = 1
+owner    = "game data"
+protects = "the engine profiles of each game build"
+why      = "profiles.g.h is what sigdb/engine gives"
+
+[check.gen-buff-tags]
+run      = "pipeline/run/rule.py tools/bufftags/bufftags.py --check"
+fix      = "pipeline/run/generate.py tools/bufftags/bufftags.py"
+fixes    = ["managed/services/Kiln.Abilities/BuffTags/buff-tags.json"]
+src      = ["managed/services/Kiln.Abilities/**", "tools/bufftags/**"]
+tier     = "full"
+class    = "pure"
+est_s    = 1
+owner    = "game data"
+protects = "buff tags"
+why      = "the buff tag table is what its input gives"
+
+[check.gen-declared-registries]
+run      = "pipeline/run/rule.py tools/registrygen/declared_gen.py --check"
+fix      = "pipeline/run/generate.py tools/registrygen/declared_gen.py"
+fixes    = ["native/services/content/registry/declared_kiln.g.h", "crates/kiln-manage/src/lint/declared.g.json"]
+src      = ["crates/kiln-manage/src/lint/declared.g.json", "native/services/content/registry/declared_kiln.g.h", "schema/registry/kiln/*",
+            "tools/registrygen/*"]
+tier     = "full"
+class    = "pure"
+est_s    = 1
+owner    = "game data"
+protects = "Kiln's own declared registries"
+why      = "declared_kiln.g.h and declared.g.json are what schema/registry/kiln gives"
+
+[check.gen-usage-names]
+run      = "pipeline/run/rule.py tools/launcher/usage_names.py --check"
+fix      = "pipeline/run/generate.py tools/launcher/usage_names.py"
+fixes    = ["launcher/src-tauri/usage/names.json"]
+src      = ["launcher/src-tauri/usage/names.json", "tools/launcher/usage_names.py", "tools/docs-site/api_index.py", "sigdb/symbols/**",
+            "schema/registry/**", "managed/**/PublicAPI.*.txt"]
+tier     = "full"
+class    = "pure"
+est_s    = 2
+owner    = "launcher"
+protects = "that usage counts name only Kiln's own hooks, functions, registries, events and areas"
+why      = "launcher/src-tauri/usage/names.json is what the tree gives"
+
+[check.gen-vendor-pins]
+run      = "pipeline/run/rule.py tools/release/vendor_pins_header.py --check"
+fix      = "pipeline/run/generate.py tools/release/vendor_pins_header.py --write"
+fixes    = ["native/services/ui/vendor_pins.h"]
+src      = ["launcher/src/data/vendor-components.json", "native/services/ui/vendor_pins.h", "tools/release/vendor_pins_header.py"]
+tier     = "full"
+class    = "pure"
+est_s    = 1
+owner    = "launcher"
+protects = "that the game loads only the vendor files the launcher checked"
+why      = "vendor_pins.h is what the launcher's manifest gives"
+
+[check.gen-directory-hashes]
+run      = "pipeline/run/rule.py schema/fixtures/dirhash/dirhash.py --check"
+src      = ["schema/fixtures/dirhash/**"]
+tier     = "full"
+class    = "pure"
+est_s    = 1
+owner    = "launcher"
+protects = "that every reader of a mod folder gives it the same hash"
+why      = "the directory hash's reference cases hold"
+
+[check.gen-engine-identities]
+run      = "pipeline/run/rule.py schema/fixtures/engine-identity/engine_identity.py --check"
+src      = ["schema/fixtures/dirhash/dirhash.py", "schema/fixtures/engine-identity/*"]
+tier     = "full"
+class    = "pure"
+est_s    = 1
+owner    = "launcher"
+protects = "that server and launcher agree which mod of another engine is meant"
+why      = "the engine identity's reference cases hold"
+
+[check.gen-shaders]
+discover = ["native/services/ui/shaders/gen_overlay.sh", "native/services/ui/shaders/gen_rings.sh"]
+run      = "pipeline/run/rule.py {path} --check"
+src      = ["native/services/ui/shaders/**"]
+needs    = ["glslc"]
+tier     = "nightly"
+class    = "pure"
+est_s    = 2
+owner    = "ui"
+protects = "the overlay's shaders"
+why      = "the committed SPIR-V is what the shader source gives: {name}"
+
+[check.gen-character-looks]
+run      = "pipeline/run/launcher.sh run scripts/gen-character-looks.ts --check"
+src      = ["launcher/package.json", "launcher/bun.lock", "launcher/scripts/*.ts", "launcher/src/editor/data/character-looks.json",
+            "managed/services/Kiln.Visuals/Data/*.tsv"]
+covers   = ["launcher/scripts/gen-character-looks.ts"]
+needs    = ["bun"]
+cache    = ["bun"]
+tier     = "nightly"
+class    = "pure"
+est_s    = 10
+owner    = "launcher"
+protects = "the character editor's lists"
+why      = "the character looks are what their source gives"

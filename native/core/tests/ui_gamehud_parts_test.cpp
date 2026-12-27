@@ -213,7 +213,7 @@ static void parts_tests() {
         const char* scope;
         uint64_t hash;
     };
-    static const Want want[13] = {
+    static const Want want[14] = {
         {"vitals", "playerStatusParent", 0x9f1a106062b445daull},
         {"buffs", "buffRow", 0xf6702000f3cbf708ull},
         {"hotbar", "doActionbar", 0x9a6bf8b3c5398fefull},
@@ -227,15 +227,17 @@ static void parts_tests() {
         {"chat", "chatParent", 0x87399c5422eeef43ull},
         {"notifications", "notificationParent", 0x0c18cac4b1d25126ull},
         {"multitool", "multiToolRoot", 0xb17f70bc4de3e8acull},
+        {"stamina_ring", "floatingResourceWidgetRoot", 0xf85144829c77c063ull},
     };
     CHECK(pt::fnv1a64("") == 0xcbf29ce484222325ull);
     CHECK(pt::fnv1a64("doHudCompass()") == 0xb75c8a3e7955cdd4ull);
     CHECK(pt::fnv1a64("doBasicProgressBar()") == 0xb37b692b58e08ab5ull);
     static_assert(pt::fnv1a64("playerStatusParent") == 0x9f1a106062b445daull);
+    static_assert(pt::fnv1a64("floatingResourceWidgetRoot") == 0xf85144829c77c063ull);
     CHECK(pt::fnv1a64("doPlayStateUi()") == 0xf5139eefe5b90316ull);
     CHECK(pt::kUiSpaceHash == 0xf5139eefe5b90316ull);
-    CHECK(pt::kParts.size() == 13 && KILN_UI_GAMEHUD_PART_COUNT == 13);
-    for (size_t i = 0; i < 13; ++i) {
+    CHECK(pt::kParts.size() == 14 && KILN_UI_GAMEHUD_PART_COUNT == 14);
+    for (size_t i = 0; i < 14; ++i) {
         CHECK(std::string(pt::kParts[i].id) == want[i].id);
         CHECK(std::string(pt::kParts[i].scope) == want[i].scope);
         CHECK(pt::kParts[i].hash == want[i].hash);
@@ -246,13 +248,13 @@ static void parts_tests() {
           KILN_UI_GAMEHUD_PART_COMPASS == 3 && KILN_UI_GAMEHUD_PART_SHROUD == 4 && KILN_UI_GAMEHUD_PART_QUESTS == 5 &&
           KILN_UI_GAMEHUD_PART_OXYGEN == 6 && KILN_UI_GAMEHUD_PART_LOOT == 7 && KILN_UI_GAMEHUD_PART_BOSS == 8 &&
           KILN_UI_GAMEHUD_PART_CROSSHAIR == 9 && KILN_UI_GAMEHUD_PART_CHAT == 10 && KILN_UI_GAMEHUD_PART_NOTIFICATIONS == 11 &&
-          KILN_UI_GAMEHUD_PART_MULTITOOL == 12);
+          KILN_UI_GAMEHUD_PART_MULTITOOL == 12 && KILN_UI_GAMEHUD_PART_STAMINA_RING == 13);
     CHECK(pt::find_scope(pt::kUiSpaceHash) == pt::kUiSpace);
     // the play HUD's home of the hotbar and of the oxygen meter inside it; the menu screens' scopes are nothing to Kiln
     CHECK(pt::kHomes.size() == 1 && std::string(pt::kHomes[0].scope) == "doActionbarHudLayer()" &&
           pt::kHomes[0].hash == 0x13f452c88fc6561eull);
     CHECK(pt::find_scope(0x13f452c88fc6561eull) == pt::home_scope(pt::kActionbarHome) && pt::home_scope(0) < pt::kUiSpace);
-    for (size_t i = 0; i < 13; ++i)
+    for (size_t i = 0; i < 14; ++i)
         CHECK(pt::kParts[i].home == (i == KILN_UI_GAMEHUD_PART_HOTBAR || i == KILN_UI_GAMEHUD_PART_OXYGEN ? pt::kActionbarHome
                                                                                                           : pt::kNoHome));
     CHECK(pt::find_scope(pt::fnv1a64("backpackRoot")) == pt::kNoPart && pt::find_scope(pt::fnv1a64("actionbarContainer")) == pt::kNoPart);
@@ -285,7 +287,7 @@ static void edit_tests() {
     CHECK(pt::validate_edits(nullptr, 1, true, &s) == KILN_ERR_INVALID_ARGUMENT);
     CHECK(pt::validate_edits(ok, 1, true, nullptr) == KILN_ERR_INVALID_ARGUMENT);
     KilnUiGameHudPartEdit bad[2];
-    bad[0] = edit(13, 0, 0);
+    bad[0] = edit(14, 0, 0);
     CHECK(pt::validate_edits(bad, 1, true, &s) == KILN_ERR_INVALID_ARGUMENT);  // unknown id
     bad[0] = edit(4, 0, 0);
     bad[1] = edit(4, 1, 1);
@@ -317,14 +319,14 @@ static void edit_tests() {
     bad[0] = edit(1, 0, 0);
     bad[0].reserved = 1;
     CHECK(pt::validate_edits(bad, 1, true, &s) == KILN_ERR_INVALID_ARGUMENT);
-    KilnUiGameHudPartEdit many[14];
-    for (uint32_t i = 0; i < 14; ++i) many[i] = edit(i % 13, 0, 0);
-    CHECK(pt::validate_edits(many, 14, true, &s) == KILN_ERR_INVALID_ARGUMENT);  // more than the parts
-    KilnUiGameHudPartEdit all[13];
-    for (uint32_t i = 0; i < 13; ++i) all[i] = edit(i, 1, 1);
-    CHECK(pt::validate_edits(all, 13, true, &s) == KILN_OK);
+    KilnUiGameHudPartEdit many[15];
+    for (uint32_t i = 0; i < 15; ++i) many[i] = edit(i % 14, 0, 0);
+    CHECK(pt::validate_edits(many, 15, true, &s) == KILN_ERR_INVALID_ARGUMENT);  // more than the parts
+    KilnUiGameHudPartEdit all[14];
+    for (uint32_t i = 0; i < 14; ++i) all[i] = edit(i, 1, 1);
+    CHECK(pt::validate_edits(all, 14, true, &s) == KILN_OK);
     // nothing was kept by a refusal: the output is what the last good call wrote
-    CHECK(pt::validate_edits(bad, 1, true, &s) == KILN_ERR_INVALID_ARGUMENT && s.edits[12].set);
+    CHECK(pt::validate_edits(bad, 1, true, &s) == KILN_ERR_INVALID_ARGUMENT && s.edits[13].set);
 }
 
 // ---- the snapshot box ----
@@ -930,7 +932,7 @@ static void engine_tests() {
         CHECK(eng.live(2).drawn);
         eng.frame_end();  // a frame without it
         CHECK(!eng.live(2).drawn && eng.live(2).seen);
-        CHECK(!eng.live(13).seen && !eng.live(13).drawn);  // no such part
+        CHECK(!eng.live(14).seen && !eng.live(14).drawn);  // no play scope for the map edge
     }
     {  // a part with no snapshot entry is tracked and read, not written
         engine_start(false);
@@ -1329,10 +1331,126 @@ static void menu_screen_tests() {
         open(vitals, "playerStatusParent", &s);
         close(vitals, &s);
         CHECK(vitals.x() == 30.0f);
+        // stamina ring is also play-HUD only (no home): editing it works directly without any wrapper scope
+        set_edit(s, KILN_UI_GAMEHUD_PART_STAMINA_RING, 15, -25);
+        Node ring;
+        ring.set_pos(100, 200);
+        ring.set_rect(100, 200, 64, 64);
+        open(ring, "floatingResourceWidgetRoot", &s);
+        close(ring, &s);
+        eng.frame_end();
+        CHECK(ring.x() == 115.0f && ring.y() == 175.0f);
+        CHECK(eng.live(KILN_UI_GAMEHUD_PART_STAMINA_RING).seen && eng.live(KILN_UI_GAMEHUD_PART_STAMINA_RING).drawn);
+    }
+}
+
+static void play_hide_tests() {
+    CHECK(KILN_UI_GAMEHUD_PLAY_HIDE == 16u);
+    CHECK(sizeof(KilnUiGameHudApi) == 56);
+    CHECK(offsetof(KilnUiGameHudApi, set_play_hidden) == 40);
+    CHECK(offsetof(KilnUiGameHudApi, play_hidden) == 48);
+
+    g_ranges.clear();
+    g_reads = 0;
+    g_read_fails_at = 0;
+
+    alignas(16) uint8_t app_buf[0x120]{};
+    alignas(16) uint8_t data_buf[0x20]{};
+    alignas(16) uint8_t state_buf[0x40]{};
+    alignas(16) uint8_t play_buf[0x3000]{};
+    uintptr_t ui_app_slot = addr(app_buf);
+    put<uintptr_t>(app_buf, 0x100, addr(data_buf));
+    put<uintptr_t>(data_buf, 0x0, addr(state_buf));
+    put<uint8_t>(state_buf, 0x08, 7);  // KILN_UI_STATE_PLAY
+    put<uintptr_t>(state_buf, 0x18, addr(play_buf));
+    put<uint8_t>(play_buf, 0x2e40, 1);  // InGame
+
+    allow(&ui_app_slot, sizeof ui_app_slot);
+    allow(app_buf, sizeof app_buf);
+    allow(data_buf, sizeof data_buf);
+    allow(state_buf, sizeof state_buf);
+    allow(play_buf, sizeof play_buf);
+
+    pt::PlayHideLayout hl{};
+    hl.ui_app = addr(&ui_app_slot);
+    hl.ui_data = 0x100;
+    hl.state_ui_state = 0x08;
+    hl.state_play = 0x18;
+    hl.play_hud_screen = 0x2e40;
+    hl.ui_state_play = 7;
+    hl.hud_ingame = 1;
+
+    pt::PlayHideEngine ph;
+    CHECK(!ph.on());
+    CHECK(ph.configure(hl, mem()));
+    CHECK(ph.on());
+
+    // Zero overhead when inactive: zero memory reads, opacity untouched
+    float op = 1.0f;
+    CHECK(!ph.apply(&op) && op == 1.0f && g_reads == 0);
+
+    // Active in play + InGame -> zeros opacity
+    ph.set_hidden(true, false);
+    CHECK(ph.hide_game() && !ph.hide_kiln_overlay());
+    op = 1.0f;
+    CHECK(ph.apply(&op) && op == 0.0f && g_reads > 0);
+
+    // Pause menu, dialog, inventory, chat -> ALWAYS visible (opacity untouched!)
+    for (uint8_t screen : {uint8_t{0}, uint8_t{2}, uint8_t{5}, uint8_t{10}, uint8_t{14}, uint8_t{25}, uint8_t{26}, uint8_t{43}}) {
+        put<uint8_t>(play_buf, 0x2e40, screen);
+        op = 1.0f;
+        CHECK(!ph.apply(&op) && op == 1.0f);
+    }
+
+    // Back to InGame -> hidden again
+    put<uint8_t>(play_buf, 0x2e40, 1);
+    op = 1.0f;
+    CHECK(ph.apply(&op) && op == 0.0f);
+
+    // Leaving play state (PreGame / MainMenu) -> untouched
+    put<uint8_t>(state_buf, 0x08, 1);
+    op = 1.0f;
+    CHECK(!ph.apply(&op) && op == 1.0f);
+    put<uint8_t>(state_buf, 0x08, 7);
+
+    // Releasing hold restores zero-read fast path
+    ph.set_hidden(false, false);
+    g_reads = 0;
+    op = 1.0f;
+    CHECK(!ph.apply(&op) && op == 1.0f && g_reads == 0);
+
+    // Guarded read failure faults cleanly and notifies once
+    ph.set_hidden(true, true);
+    CHECK(ph.hide_game() && ph.hide_kiln_overlay());
+    g_read_fails_at = addr(play_buf) + 0x2e40;
+    op = 1.0f;
+    CHECK(!ph.apply(&op) && op == 1.0f);
+    CHECK(!ph.on());
+    CHECK(ph.take_fault_notice());
+    CHECK(!ph.take_fault_notice());
+    g_read_fails_at = 0;
+}
+
+static void part_readback_tests() {
+    pt::Engine engine;
+    for (uint32_t cap = 12; cap <= 16; ++cap) {
+        KilnUiGameHudPart rows[17]{};
+        uint32_t count = 99;
+        CHECK(pt::copy_rows(engine, rows, cap, &count, true) == (cap < 13 ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK));
+        CHECK(count == (cap < 15 ? cap : 15));
+        for (uint32_t i = 0; i < count; ++i) CHECK(rows[i].id == i && rows[i].size == sizeof(rows[i]));
+        CHECK(rows[count].size == 0);
+        if (cap >= 14) CHECK(rows[13].id == KILN_UI_GAMEHUD_PART_STAMINA_RING && rows[13].flags == 0);
+        if (cap >= 15) CHECK(rows[14].id == KILN_UI_GAMEHUD_PART_MAP_EDGE && rows[14].flags == KILN_UI_GAMEHUD_PART_EDITED);
+        const uint32_t flags = KILN_UI_GAMEHUD_PART_SEEN | KILN_UI_GAMEHUD_PART_DRAWN;
+        pt::copy_rows(engine, rows, cap, &count, false, &flags);
+        CHECK(count == cap);
+        if (cap == 16) CHECK(rows[15].id == KILN_UI_GAMEHUD_PART_SHROUD_MESSAGE && rows[15].flags == flags);
     }
 }
 
 int main() {
+    part_readback_tests();
     parts_tests();
     edit_tests();
     box_tests();
@@ -1346,6 +1464,7 @@ int main() {
     engine_tests();
     review_tests();
     menu_screen_tests();
+    play_hide_tests();
     if (g_failed) {
         std::fprintf(stderr, "ui_gamehud_parts_test: %d failed\n", g_failed);
         return 1;

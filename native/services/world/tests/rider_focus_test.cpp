@@ -245,6 +245,7 @@ gf::CallResult<void*> observer_list(void* block, void*, uint8_t) {
 kiln_rules_test::GfHost& g_gf = *new kiln_rules_test::GfHost;  // outlives the statics that hold into it
 gf::ScopedFake g_fake_get, g_fake_list;
 bool g_no_observer_list = false;
+bool g_hooks_wanted = false;
 
 void setup_gate() {
     g_fake_get.reset();  // they hold into the table rebuild() replaces
@@ -393,6 +394,25 @@ void nobody_sits() {
     step();
     check(g_reads.empty(), "no rider, nothing read");
     check(g_players[1].seen.near(kCliff), "the game's own focus");
+}
+
+// A mod boards riders (rider_recovery.cpp says so once one could be admitted): the hook is in before anyone sits. Its own
+// run: the unit hooks once for the process.
+void hooked_before_anyone_sits() {
+    Player& rider = player(1, kHome);
+    pre();
+    check(g_gf.installs == 0, "no mod boards riders: no hook");
+    g_hooks_wanted = true;
+    pre();
+    check(g_gf.installs == 1, "a mod boards riders: the observer list is hooked before anyone sits");
+    teleport(rider, kCliff);
+    step();
+    check(g_reads.empty() && rider.seen.near(kCliff), "nothing is read while nobody sits");
+    teleport(rider, kHome);
+    sit(rider);
+    pre();
+    step();
+    check(g_gf.installs == 1 && !g_reads.empty(), "the first rider puts in nothing more");
 }
 
 void seated_and_on_foot() {
@@ -629,12 +649,21 @@ bool seh_call(void (*fn)(void*), void* context, unsigned long* code) {
     }
 }
 bool game_in_slice() { return false; }
+bool rider_hooks_wanted() { return g_hooks_wanted; }  // rider_recovery.cpp: a mod boards riders
 }  // namespace kw
 
-int main() {
+int main(int argc, char**) {
     kw::g_api = core_api();
     kw::L.world_storage = kStorage;
     kw::g_world = reinterpret_cast<uintptr_t>(g_world_memory);
+
+    if (argc > 1) {  // "boards"
+        setup_gate();
+        kw::rider_focus_ready();
+        hooked_before_anyone_sits();
+        std::printf("rider focus, a mod boards riders: %d checks, %d failures\n", checks, failures);
+        return failures ? 1 : 0;
+    }
 
     the_line();
     layouts_missing();

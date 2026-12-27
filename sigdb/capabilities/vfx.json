@@ -13,12 +13,12 @@
       "writes": [
         {
           "what": "blocks' VFX registered",
-          "at": "native/services/vfx/boot.cpp:927"
+          "at": "native/services/vfx/boot.cpp#lower_rows"
         }
       ],
       "evidence": [
-        "native/services/vfx/boot.cpp:927",
-        "native/services/vfx/boot.cpp:1961"
+        "native/services/vfx/boot.cpp#lower_rows",
+        "native/services/vfx/boot.cpp#budget_start"
       ],
       "confidence": "guess",
       "note": "blocks' VFX registered into the game's VFX resources at boot"
@@ -33,14 +33,14 @@
       "writes": [
         {
           "what": "the VFX capacity raised",
-          "at": "sigdb/symbols/client.d/vfx.json:719",
+          "at": "sigdb/symbols/client.d/vfx.json#caps.vfx.expansion_sites",
           "literals": [
-            "sigdb/symbols/client.d/vfx.json:719 expansion sites (see the fragment)"
+            "sigdb/symbols/client.d/vfx.json#caps.vfx.expansion_sites expansion sites (see the fragment)"
           ]
         }
       ],
       "evidence": [
-        "sigdb/symbols/client.d/vfx.json:719"
+        "sigdb/symbols/client.d/vfx.json#caps.vfx.expansion_sites"
       ],
       "confidence": "guess",
       "note": "sites of the VFX capacity expansion (vfx.expanded_room asks it before it writes)"
@@ -60,9 +60,9 @@
       },
       "api": [],
       "evidence": [
-        "native/services/vfx/kiln_vfx_surface_internal.h:27",
-        "native/services/vfx/vfx.cpp:291",
-        "native/services/vfx/surface.cpp:128"
+        "native/services/vfx/kiln_vfx_surface_internal.h#KILN_VFX_SURFACE_INTERNAL_SERVICE",
+        "native/services/vfx/vfx.cpp#kiln_plugin_main",
+        "native/services/vfx/surface.cpp#t_graft"
       ],
       "confidence": "checked",
       "note": "Private table for kiln.ui: the start's surface module grafted into a fragment shader kiln.ui hands it (copies only, no game memory), and kiln.ui's report of how the driver took it, which sets vfx.surface_transparent. The core publishes no row for kiln.internal.* names."
@@ -86,11 +86,11 @@
           "via": [
             "vfx/CreateInstance"
           ],
-          "at": "native/services/vfx/game.cpp:650-678"
+          "at": "native/services/vfx/game.cpp#real_game"
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_vfx.h:38"
+        "native/core/abi/services/kiln_vfx.h#KILN_VFX_SERVICE"
       ],
       "confidence": "guess",
       "note": "VFX play, registration and budget (see the rows)"
@@ -109,7 +109,7 @@
         ]
       },
       "evidence": [
-        "managed/services/Kiln.Vfx/VfxCapabilities.cs:18"
+        "managed/services/Kiln.Vfx/VfxCapabilities.cs#VfxCaps.ScreenRelayRow"
       ],
       "confidence": "guess",
       "note": "screen effects relayed over Kiln's channel"
@@ -124,13 +124,13 @@
       "class": 1,
       "inputs": {
         "literals": [
-          "native/services/vfx/game.cpp:625-626 count limit is the u32 right before the map's count ([map+0x54] vs [map+0x50])"
+          "native/services/vfx/game.cpp#real_game count limit is the u32 right before the map's count ([map+0x54] vs [map+0x50])"
         ]
       },
       "evidence": [
-        "native/services/vfx/boot.cpp:926",
-        "native/services/vfx/boot.cpp:1960",
-        "native/services/vfx/game.cpp:625-627"
+        "native/services/vfx/boot.cpp#lower_rows",
+        "native/services/vfx/boot.cpp#budget_start",
+        "native/services/vfx/game.cpp#real_game"
       ],
       "confidence": "guess",
       "note": "the VFX resource budget read (count limit and state byte)"
@@ -151,11 +151,11 @@
       "writes": [
         {
           "what": "a Kiln VFX decal entry runs kiln_decal, which appends keen::ForwardDecalData records to the VFX update's decal list (set 1 bindings 35-36), as the vanilla decal modules do",
-          "at": "native/services/vfx/shaders/kiln_decal.hlsl:47"
+          "at": "native/services/vfx/shaders/kiln_decal.hlsl#cs_main"
         },
         {
           "what": "the VfxResource names a RenderDecal Kiln built from the mod's images through a decal patch point (VfxDecalPatchPoint at 0x44)",
-          "at": "native/services/vfx/cook/build.cpp:521"
+          "at": "native/services/vfx/cook/build.cpp#build_vfx"
         }
       ],
       "api": [
@@ -164,9 +164,9 @@
         "DecalSurfaces"
       ],
       "evidence": [
-        "native/services/vfx/cook/pack.cpp:559",
-        "native/services/vfx/boot.cpp:888",
-        "native/services/vfx/shaders/test/test_decal.py:1"
+        "native/services/vfx/cook/pack.cpp#cook_mods",
+        "native/services/vfx/boot.cpp#report_decals_row",
+        "native/services/vfx/shaders/test/test_decal.py"
       ],
       "confidence": "checked",
       "note": "the records, the module and the data are proved on the CPU and GPU harnesses; a Windows client drew them on stone and props, also one that follows a character. The grass under a decal goes down and comes back with it (flattenGrass), seen in a tall meadow. Slopes and walls are not seen yet"
@@ -182,7 +182,7 @@
         {
           "symbol": "vfx/CreateInstance",
           "mode": "steer",
-          "at": "native/services/vfx/game.cpp:642"
+          "at": "native/services/vfx/game.cpp#real_game"
         }
       ],
       "writes": [
@@ -199,15 +199,15 @@
             "vfx/map.count",
             "vfx/map.keys"
           ],
-          "at": "native/services/vfx/game.cpp:277-291"
+          "at": "native/services/vfx/game.cpp#on_create_before"
         }
       ],
       "api": [
         "Vfx.Play"
       ],
       "evidence": [
-        "native/services/vfx/game.cpp:277-291",
-        "native/services/vfx/game.cpp:613-649"
+        "native/services/vfx/game.cpp#on_create_before",
+        "native/services/vfx/game.cpp#real_game"
       ],
       "confidence": "checked",
       "note": "the guard looks the GUID up in the scene system's map (reads) and answers 0 instead of calling the game for an unknown one"
@@ -228,7 +228,7 @@
       "writes": [
         {
           "what": "kiln_model turns each model about its spin axis and carries it on an orbit round its simulated position before it appends the record",
-          "at": "native/services/vfx/shaders/kiln_model.hlsl:204-210"
+          "at": "native/services/vfx/shaders/kiln_model.hlsl#cs_main"
         }
       ],
       "api": [
@@ -237,8 +237,8 @@
         "ParticleOrbit"
       ],
       "evidence": [
-        "native/services/vfx/cook/define.cpp:589-617",
-        "native/services/vfx/shaders/test/test_model_particle.py:1"
+        "native/services/vfx/cook/define.cpp#parse_model",
+        "native/services/vfx/shaders/test/test_model_particle.py"
       ],
       "confidence": "guess",
       "note": "the same module as vfx.model_particles; the transform order and right-hand rule are proved on the CPU harness only"
@@ -260,11 +260,11 @@
       "writes": [
         {
           "what": "a Kiln VFX particle entry runs kiln_model, which appends keen::RenderInstanceData records to the VFX update's model-instance list (set 1 bindings 24-26) and the previous-transform hash map (37, 43-45), as the vanilla model modules do",
-          "at": "native/services/vfx/shaders/kiln_model.hlsl:69-129"
+          "at": "native/services/vfx/shaders/kiln_model.hlsl#kAppendModel"
         },
         {
           "what": "the VfxResource names the model through a `models` patch point (VfxModelPatchPoint at 0x3c), the game's own model-particle route; never a null GUID",
-          "at": "native/services/vfx/cook/build.cpp:508-517"
+          "at": "native/services/vfx/cook/build.cpp#build_vfx"
         }
       ],
       "api": [
@@ -272,14 +272,14 @@
         "ParticleBlock.FallbackTexture"
       ],
       "evidence": [
-        "native/services/vfx/cook/pack.cpp:396-419",
-        "native/services/vfx/model_particle.cpp:98",
-        "native/services/vfx/model_particle.cpp:230-239",
-        "native/services/vfx/tests/test_model_particle.cpp:1",
-        "native/services/vfx/shaders/test/test_model_particle.py:1"
+        "native/services/vfx/cook/pack.cpp#cook_mods",
+        "native/services/vfx/model_particle.cpp#learn_tick",
+        "native/services/vfx/model_particle.cpp#report_rows",
+        "native/services/vfx/tests/test_model_particle.cpp",
+        "native/services/vfx/shaders/test/test_model_particle.py"
       ],
       "confidence": "guess",
-      "note": "Static evidence from the vanilla DrawModel module on client 27234833 and CPU tests only. The client registers a sprite at boot when a rigid model is unavailable. A model learned through kiln.internal.model_ref while a world runs draws from the next start."
+      "note": "Static evidence from the vanilla DrawModel module on client 27234833 and CPU tests only. The client registers a sprite at boot when a rigid model is unavailable. A mod's own model named by its files draws from the first start (read from the files; not seen in a game); a model learned through kiln.internal.model_ref while a world runs draws from the next start."
     },
     "vfx.move": {
       "kind": "sigdb-feature",
@@ -305,7 +305,7 @@
             "vfx/render.holder",
             "vfx/holder.scene"
           ],
-          "at": "native/services/vfx/game.cpp:434-438"
+          "at": "native/services/vfx/game.cpp#RealGame::set_transform"
         }
       ],
       "api": [
@@ -313,10 +313,10 @@
         "Vfx.MoveAvailable"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/vfx.json:310",
-        "native/services/vfx/game.cpp:666-669",
-        "native/services/vfx/core.cpp:514-520",
-        "native/services/vfx/core.cpp:1069-1089"
+        "sigdb/symbols/client.d/vfx.json#vfx/SetTransform",
+        "native/services/vfx/game.cpp#real_game",
+        "native/services/vfx/core.cpp#update",
+        "native/services/vfx/core.cpp#core_move"
       ],
       "note": "Pattern from Radiance 1.2.0 (Greeneye0, MIT; its FxMove). Only Kiln's own instances, read from the FxController entry of a live play (vfx.play's lookup), are moved; a stale handle is a no-op in the game."
     },
@@ -331,12 +331,12 @@
         {
           "symbol": "vfx/FxStart",
           "mode": "steer",
-          "at": "native/services/vfx/game.cpp:680"
+          "at": "native/services/vfx/game.cpp#real_game"
         },
         {
           "symbol": "vfx/FxUpdate",
           "mode": "steer",
-          "at": "native/services/vfx/game.cpp:681"
+          "at": "native/services/vfx/game.cpp#real_game"
         }
       ],
       "writes": [
@@ -347,13 +347,12 @@
             "vfx/FxStart",
             "vfx/FxUpdate"
           ],
-          "at": "native/services/vfx/game.cpp:650-678"
+          "at": "native/services/vfx/game.cpp#real_game"
         }
       ],
       "evidence": [
-        "native/services/vfx/game.cpp:650",
-        "native/services/vfx/game.cpp:667-673",
-        "managed/services/Kiln.Vfx/VfxSlots.cs:22"
+        "native/services/vfx/game.cpp#real_game",
+        "managed/services/Kiln.Vfx/VfxSlots.cs#VfxSlots.TryNative"
       ],
       "confidence": "guess",
       "note": "VFX instances created and their start/update driven by Kiln; managed attachments resolve the receiving client's slot by name through kiln.types, with no numeric fallback. These wrapper enum checks are per request/program, not prerequisites of this broad feature; a missing name must not hold unrelated playback, screens or block products."
@@ -372,7 +371,7 @@
         ]
       },
       "evidence": [
-        "managed/services/Kiln.Vfx/VfxCapabilities.cs:14"
+        "managed/services/Kiln.Vfx/VfxCapabilities.cs#VfxCaps.RelayRow"
       ],
       "confidence": "guess",
       "note": "VFX requests relayed over Kiln's channel"
@@ -394,11 +393,11 @@
       "writes": [
         {
           "what": "the game's Grid fragment shader (GridRfx_Transparent_GpuCulling2_Instanced, matched by its interface and shape, never by name or hash) handed to the driver with Kiln's surface module grafted in: every game instruction kept, the colour's uses take OpSelect(hit, hook colour, the game's colour), so any record that is not one of the start's hooked materials draws exactly as before",
-          "at": "native/services/vfx/cook/spvlink.cpp:2737"
+          "at": "native/services/vfx/cook/spvlink.cpp#graft_grid_surface"
         },
         {
           "what": "kiln.ui's vkCreateShaderModule/vkCreateGraphicsPipelines layer: the grafted module, with the game's own module again on a driver refusal and the 4-layer safety (structural match, refusal record surface-patch.off, crash marker surface-patch.trying, kiln.json ui.surfacePatch / KILN_SURFACE_PATCH)",
-          "at": "native/services/ui/surface_shader.cpp:256"
+          "at": "native/services/ui/surface_shader.cpp#surface_create_shader_module"
         }
       ],
       "api": [
@@ -406,15 +405,15 @@
         "MaterialBlock.ShaderConstants"
       ],
       "evidence": [
-        "native/services/vfx/surface.cpp:29",
-        "native/services/vfx/surface.cpp:163",
-        "native/services/vfx/boot.cpp:1384",
-        "native/services/vfx/surface.cpp:241",
-        "native/services/vfx/tests/test_surface_state.cpp:1",
-        "managed/services/Kiln.Vfx/VfxCapabilities.cs:31",
-        "native/services/ui/tests/surface_shader_test.cpp:1",
-        "tools/vfxcook/tests/grid_gpu.py:1",
-        "tools/vfxcook/tests/test_surface.py:1"
+        "native/services/vfx/surface.cpp#kRow",
+        "native/services/vfx/surface.cpp#t_report",
+        "native/services/vfx/boot.cpp#build_on_ready",
+        "native/services/vfx/surface.cpp#publish_build",
+        "native/services/vfx/tests/test_surface_state.cpp",
+        "managed/services/Kiln.Vfx/VfxCapabilities.cs#VfxCaps.SurfaceRow",
+        "native/services/ui/tests/surface_shader_test.cpp",
+        "tools/vfxcook/tests/grid_gpu.py",
+        "tools/vfxcook/tests/test_surface.py"
       ],
       "confidence": "guess",
       "note": "Pending without transparent materials or while a linked module waits for the Grid pipeline. Available when the driver builds it. A Grid variant refusal stays faulted for the session. Switches disabling all hooks give policy, a failed build or no usable enabled hook gives faulted, and a missing UI or VFX service gives service-missing. Dedicated servers report it off through Kiln.Vfx. Host tests and a headless GPU draw used the game's fragment shader with spirv-val and bit-identical stock records. In-game rendering remains unverified."
@@ -428,7 +427,7 @@
       "class": 1,
       "confidence": "checked",
       "evidence": [
-        "native/services/vfx/texture_pool_hook.cpp:59"
+        "native/services/vfx/texture_pool_hook.cpp#read_settings"
       ],
       "note": "the size of the graphics memory, which bounds what vfx.texture_pool adds"
     },
@@ -449,7 +448,7 @@
         {
           "symbol": "vfx/TextureLoaderCreate",
           "mode": "steer",
-          "at": "native/services/vfx/texture_pool_hook.cpp:141"
+          "at": "native/services/vfx/texture_pool_hook.cpp#install"
         }
       ],
       "writes": [
@@ -463,12 +462,12 @@
             "vfx/texture_config.skip",
             "vfx/texture_config.slots"
           ],
-          "at": "native/services/vfx/texture_pool_hook.cpp:85"
+          "at": "native/services/vfx/texture_pool_hook.cpp#make_loader"
         }
       ],
       "evidence": [
-        "native/services/vfx/texture_pool_hook.cpp:85",
-        "docs/re/vfx.md:1091"
+        "native/services/vfx/texture_pool_hook.cpp#make_loader",
+        "docs/re/vfx.md#10-the-effects-texture-pool-dis-logs"
       ],
       "note": "Only when mods bring effect textures. A pool the device refuses is asked for once more at the game's own size: the constructor destroys the loader it could not finish."
     },
@@ -484,12 +483,12 @@
         {
           "symbol": "vfx/GpuBufferCreate",
           "mode": "steer",
-          "at": "native/services/vfx/data_store_hook.cpp:163"
+          "at": "native/services/vfx/data_store_hook.cpp#install"
         },
         {
           "symbol": "vfx/OffsetAllocatorInit",
           "mode": "steer",
-          "at": "native/services/vfx/data_store_hook.cpp:159"
+          "at": "native/services/vfx/data_store_hook.cpp#install"
         }
       ],
       "writes": [
@@ -500,15 +499,15 @@
             "vfx/OffsetAllocatorInit"
           ],
           "literals": [
-            "native/services/vfx/data_store.h:23 0x80000, the size the descriptor and the allocator's argument must read before either is changed",
-            "native/services/vfx/data_store.h:24 0x800, the allocator's blocks argument, compared and left as it is"
+            "native/services/vfx/data_store.h#kGameSize 0x80000, the size the descriptor and the allocator's argument must read before either is changed",
+            "native/services/vfx/data_store.h#kGameBlocks 0x800, the allocator's blocks argument, compared and left as it is"
           ],
-          "at": "native/services/vfx/data_store_hook.cpp:98"
+          "at": "native/services/vfx/data_store_hook.cpp#make_buffer"
         }
       ],
       "evidence": [
-        "native/services/vfx/data_store_hook.cpp:98",
-        "docs/re/vfx.md:1117"
+        "native/services/vfx/data_store_hook.cpp#make_buffer",
+        "docs/re/vfx.md#11-the-effects-data-store-dis"
       ],
       "note": "Only when mods bring effects. The allocator gets the bigger size only when the buffer got it. A size the device refuses is asked for once more at the game's own."
     },
@@ -522,12 +521,12 @@
       "confidence": "checked",
       "inputs": {
         "literals": [
-          "native/services/vfx/data_store.cpp:79 the allocator's u32s from +8: size, blocks, free bytes, used bytes, effects, most so far"
+          "native/services/vfx/data_store.cpp#read_use the allocator's u32s from +8: size, blocks, free bytes, used bytes, effects, most so far"
         ]
       },
       "evidence": [
-        "native/services/vfx/data_store.cpp:79",
-        "docs/re/vfx.md:1117"
+        "native/services/vfx/data_store.cpp#read_use",
+        "docs/re/vfx.md#11-the-effects-data-store-dis"
       ],
       "note": "plain guarded reads of the store's numbers for kiln.log's lines"
     },
@@ -548,7 +547,7 @@
         {
           "symbol": "caps/VfxInitResources",
           "mode": "observe",
-          "at": "native/services/vfx/expand_runtime.cpp:170"
+          "at": "native/services/vfx/expand_runtime.cpp#install_read_locked"
         }
       ],
       "writes": [
@@ -566,15 +565,15 @@
             "caps/vfx.table_capacity",
             "caps/vfx.map_limit_request"
           ],
-          "at": "native/services/vfx/expand.cpp:57-82"
+          "at": "native/services/vfx/expand.cpp#apply"
         }
       ],
       "api": [
         "Vfx.ResourceBudget"
       ],
       "evidence": [
-        "native/services/vfx/expand_runtime.cpp:83-93",
-        "native/services/vfx/expand_runtime.cpp:206-243"
+        "native/services/vfx/expand_runtime.cpp#report_row_locked",
+        "native/services/vfx/expand_runtime.cpp#room_for_locked"
       ],
       "confidence": "guess",
       "note": "the hook goes in only before the five values are written, or where they are not the game's own: an ordinary start has none. static audit of client 27410447 and host tests only: an effect at index 2,048 or above has not been seen in the game"

@@ -34,7 +34,8 @@ for Windows the integration tests build (`cargo xwin test --no-run --target x86_
   kilnctl's helpers (`expand`, `clean`, `state_dir`, `config_dir`, `human_size`, ...).
 
 ## Discovery (Steam, games, processes)
-- `steam::roots()` (`$KILN_STEAM_ROOTS` overrides; native, `~/.steam`, Flatpak, Snap; Windows registry),
+- `steam::roots()` (`$KILN_STEAM_ROOTS` overrides; native, `~/.steam`, Flatpak, Snap; on a Mac
+  `~/Library/Application Support/Steam`; Windows registry),
   `libraries`, `app_manifest` (`updating` from StateFlags), `compat_tool`, `launch_options`: read-only, never written.
 - `game::detect()` finds the client (1203620) and server (2278520) in every library; `inspect(path)` describes a
   folder; `add/remove/known` keep `<data>/installs/<id>.json` = `{format, install, receipt?, added, updated}`;

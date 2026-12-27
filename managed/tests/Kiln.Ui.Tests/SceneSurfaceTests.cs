@@ -20,6 +20,7 @@ public sealed unsafe class SceneSurfaceTests : IDisposable
     private static ulong _owner, _nextHandle;
     private static bool _notFoundOnReplace;
     private static RenderNative.Surface _last;
+    private static ulong _light;
     private static RenderNative.SurfaceInfo _info;
     private static readonly List<ulong> Replaced = new();
 
@@ -27,7 +28,7 @@ public sealed unsafe class SceneSurfaceTests : IDisposable
     {
         FakeUi.FakeUiTable.Install();
         Backend.Current = new FakeUi.FakeUiTable.Backend();
-        _table = (RenderNative.TableSurfaces*)NativeMemory.AllocZeroed((nuint)sizeof(RenderNative.TableSurfaces));
+        _table = (RenderNative.TableSurfaces*)NativeMemory.AllocZeroed((nuint)sizeof(RenderNative.TableProbes));
         var t6 = &_table->Base.Base.Base;
         var t = &t6->Base.Base.Base.Base;
         t->Header = new() { Size = (uint)sizeof(RenderNative.TableSurfaces), Version = 9 };
@@ -52,6 +53,80 @@ public sealed unsafe class SceneSurfaceTests : IDisposable
         Replaced.Clear();
         _info = new() { Size = (uint)sizeof(RenderNative.SurfaceInfo), State = (uint)SurfaceDrawState.Live, WhyNot = (uint)SurfaceDrawOutcome.Waiting };
         UiNative.ResetForTests(); RenderNative.ResetForTests();
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int Probe(ulong owner, RenderNative.Surface* area, ulong* id)
+    {
+        _last = *area;
+        *id = 99;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int ProbeRead(ulong owner, ulong id, RenderNative.ProbeResult* r)
+    {
+        if (id != 99) return 1;
+        if (r == null) { ++_released; return 0; }
+        r->State = 1;
+        r->X = 8;
+        r->Nz = -1;
+        r->Bias = 0.16f;
+        r->Frame = 41;
+        return 0;
+    }
+
+    [Fact]
+    public void DepthProbeUsesItsOwnTailAndReleasesOnce()
+    {
+        using var texture = Render.CreateTexture(32, 32);
+        var area = new SceneSurface(new WorldPosition(8, 2, 1), Vector3.UnitX, Vector3.UnitY, 2, 1, texture, "Wall");
+        using var older = Render.ProbeSurface(area);
+        Assert.Equal(SurfaceProbeState.Unknown, older.Read().State);
+        Assert.NotEmpty(older.Read().Detail);
+        var table = (RenderNative.TableProbes*)_table;
+        ((RenderNative.Table*)table)->Header.Size = (uint)sizeof(RenderNative.TableProbes);
+        Assert.Equal(496, sizeof(RenderNative.TableProbes));
+        Assert.Equal(168, sizeof(RenderNative.ProbeResult));
+        table->Probe = &Probe;
+        table->ProbeRead = &ProbeRead;
+        using var probe = Render.ProbeSurface(area);
+        Assert.Equal(2, _last.Width);
+        var hit = probe.Read();
+        Assert.Equal(SurfaceProbeState.Hit, hit.State);
+        Assert.Equal(8, hit.Position.X);
+        Assert.Equal(-Vector3.UnitZ, hit.Normal);
+        Assert.Equal(0.16f, hit.DepthBias);
+        Assert.Equal(41ul, hit.Frame);
+        probe.Dispose();
+        probe.Dispose();
+        Assert.Equal(1, _released);
+    }
+
+    [Fact]
+    public void LightSourceIsOptionalAndReadsBlackSeparatelyFromMissing()
+    {
+        using var photo = Render.CreateTexture(32, 32);
+        using var light = Render.CreateTexture(64, 36);
+        var area = new SceneSurface(new WorldPosition(0, 2, 3), Vector3.UnitX, Vector3.UnitY, 2, 1, photo, "Wall");
+        using var draw = Render.DrawSurface(area, SurfacePass.Default with { LightFrom = light });
+        Assert.Equal(128u, _last.Size); // older host
+        var table = (RenderNative.TableProbes*)_table;
+        ((RenderNative.Table*)table)->Header.Size = (uint)sizeof(RenderNative.TableProbes);
+        table->Probe = &Probe;
+        table->ProbeRead = &ProbeRead;
+        Assert.Equal(SurfaceDrawReason.None, draw.Update(area, draw.Pass));
+        Assert.Equal(136u, _last.Size);
+        Assert.Equal(light.NativeHandle, _light);
+        Assert.Same(light, draw.EffectivePass.LightFrom);
+        Assert.Null(draw.Brightness);
+        _info.Brightness = 1;
+        Assert.Equal(0f, draw.Brightness);
+        _info.Brightness = 256;
+        Assert.Equal(1f, draw.Brightness);
+        Assert.Equal(SurfaceDrawReason.None, draw.Update(area, SurfacePass.Default));
+        Assert.Equal(128u, _last.Size);
+        Assert.Equal(0ul, _light);
     }
 
     public void Dispose()
@@ -107,6 +182,7 @@ public sealed unsafe class SceneSurfaceTests : IDisposable
         _created++;
         _owner = owner;
         _last = *s;
+        _light = s->Size == 136 ? ((RenderNative.LitSurface*)s)->Light : 0;
         if (s->Replaces != 0) Replaced.Add(s->Replaces);
         *handle = ++_nextHandle;
         return 0;

@@ -9,9 +9,9 @@
 # ignore it.
 #
 # build: what a build of this tree calls itself (native/CMakeLists.txt -> kiln_version.h and the KilnCore/1 marker, the
-# kiln-sfi stamp, tools/package/stage.sh's kiln-runtime.json; managed/KilnVersion.props and crates/kiln-manage/build.rs
-# do the same by this rule, tools/release/test_version.py keeps the three equal). A release export's VERSION is the
-# release's own (release.sh writes it before anything is built: 0.2.0-dev.32.37, 0.2.0): printed as it is. A tree's
+# kiln-sfi stamp, tools/package/stage.sh's kiln-runtime.json; managed/KilnVersion.props and the Rust programs' stamp
+# (crates/kiln-stamp) do the same by this rule, tools/release/test_version.py keeps the three equal). A release export's
+# VERSION is the release's own (release.sh writes it before anything is built: 0.2.0-dev.32.37, 0.2.0): printed as it is. A tree's
 # committed VERSION is the working version (0.2.0-dev), which sorts below every release, so a mod's
 # "kiln": ">=0.2.0-dev.32.36" read as too new for a local build of 32.37's code. There the build is the tree's current
 # release (agent/skills/kiln-modding/references/versions.md, "**Current:** Kiln 0.2.0-dev.32.37, ...") with ".local":

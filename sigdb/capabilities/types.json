@@ -17,20 +17,20 @@
         "GameSystems.All"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_types.h:27",
-        "native/core/abi/services/kiln_types.h:124-145",
-        "native/services/types/scan.h:67-70",
-        "native/services/types/types.cpp:516",
-        "native/services/types/types.cpp:608",
-        "native/services/types/types.cpp:718-720",
-        "native/services/types/types.cpp:781",
-        "native/services/types/types.cpp:999-1004"
+        "native/core/abi/services/kiln_types.h#KILN_TYPES_SERVICE",
+        "native/core/abi/services/kiln_types.h#KilnTypesApi",
+        "native/services/types/scan.h#name",
+        "native/services/types/types.cpp#system_hook",
+        "native/services/types/types.cpp#system_set_enabled",
+        "native/services/types/types.cpp#profile",
+        "native/services/types/types.cpp#prepare_event",
+        "native/services/types/types.cpp#kTable"
       ],
       "confidence": "checked",
       "note": "The reflection by name: types, fields, enum values, sizes, components, events, systems' names and the ECS registry, read from the game's type table through compiled-in TypeMetadata offsets (inputs.literals: a read's literals; the type dump of a new build is made by the same scan, so a moved offset shows there as missing types). Split 12-01 from the writes the same table serves: each write member checks its own row in code and answers KILN_ERR_UNAVAILABLE without it, so those rows carry them: system_set_enabled (and the Gate's systemEnabled action through it), system_hook and profile check g_systems_ok (types.systems, class 3); event_post, event_post_by and the Gate's postEvent go through prepare_event, which checks g_events_ok (types.events, class 4; event_each, a read, too). system_release_owner and system_unhook only take back what that owner set (nothing while types.systems is off). An available table therefore lets a caller read reflection only; rows that write through layouts they look up here name those layouts in their own writes.",
       "inputs": {
         "literals": [
-          "native/services/types/scan.h:67-70 TypeMetadata name +0x00, impact +0x10, qname +0x20, inner +0x38, size +0x40, count +0x48, kind +0x4C, fields +0x58, enums +0x60; a field 0x30 bytes (type +0x10, offset +0x18), an enum value 0x28 bytes (value +0x10)"
+          "native/services/types/scan.h#name TypeMetadata name +0x00, impact +0x10, qname +0x20, inner +0x38, size +0x40, count +0x48, kind +0x4C, fields +0x58, enums +0x60; a field 0x30 bytes (type +0x10, offset +0x18), an enum value 0x28 bytes (value +0x10)"
         ]
       }
     },
@@ -56,13 +56,13 @@
             "world.storage"
           ],
           "literals": [
-            "native/services/types/types.cpp:116 kStreamStride 0x48, kStreamCount 8, kPosters 0x70 (the stream table, its count and the posters pointer)",
-            "native/services/types/types.cpp:1117 the streams start 0x28 after the captured displacement",
-            "native/services/types/runtime.h:179 a stream's element stride at +0x14",
-            "native/services/types/runtime.h:180-181 a poster's buffer +0, capacity +8, used count +0x10",
-            "native/services/types/runtime.h:186-188 the event record layout (hash +0, size +6, payload +8)"
+            "native/services/types/types.cpp#kStreamStride kStreamStride 0x48, kStreamCount 8, kPosters 0x70 (the stream table, its count and the posters pointer)",
+            "native/services/types/types.cpp#kiln_plugin_main the streams start 0x28 after the captured displacement",
+            "native/services/types/runtime.h#append_event a stream's element stride at +0x14",
+            "native/services/types/runtime.h#append_event a poster's buffer +0, capacity +8, used count +0x10",
+            "native/services/types/runtime.h#append_event the event record layout (hash +0, size +6, payload +8)"
           ],
-          "at": "native/services/types/runtime.h:174-191"
+          "at": "native/services/types/runtime.h#append_event"
         }
       ],
       "api": [
@@ -70,10 +70,10 @@
         "GameEvents.Each"
       ],
       "evidence": [
-        "native/services/types/types.cpp:1111-1118",
-        "native/services/types/types.cpp:779-803",
-        "native/services/types/types.cpp:816-833",
-        "native/services/types/runtime.h:174-191"
+        "native/services/types/types.cpp#kiln_plugin_main",
+        "native/services/types/types.cpp#prepare_event",
+        "native/services/types/types.cpp#event_post",
+        "native/services/types/runtime.h#append_event"
       ],
       "confidence": "checked",
       "note": "g_events_ok (this feature and its two constants) gates both event_each (a copy of a stream's events: a read) and event_post / event_post_by (a write into the game's event stream). The write goes through compiled-in stream and poster offsets: class 4."
@@ -92,7 +92,7 @@
         ]
       },
       "evidence": [
-        "native/services/types/types.cpp:58"
+        "native/services/types/types.cpp#kImpactCap"
       ],
       "confidence": "guess",
       "note": "impact names read"
@@ -109,7 +109,7 @@
         {
           "symbol": "types/ProgramRunner",
           "mode": "steer",
-          "at": "native/services/types/types.cpp:1084"
+          "at": "native/services/types/types.cpp#kiln_plugin_main"
         }
       ],
       "writes": [
@@ -118,14 +118,14 @@
           "via": [
             "types/ProgramRunner"
           ],
-          "at": "native/services/types/types.cpp:607-621"
+          "at": "native/services/types/types.cpp#system_set_enabled"
         }
       ],
       "evidence": [
-        "native/services/types/types.cpp:1073-1083",
-        "native/services/types/types.cpp:516",
-        "native/services/types/types.cpp:608",
-        "native/services/types/types.cpp:718-720"
+        "native/services/types/types.cpp#kiln_plugin_main",
+        "native/services/types/types.cpp#system_hook",
+        "native/services/types/types.cpp#system_set_enabled",
+        "native/services/types/types.cpp#profile"
       ],
       "confidence": "guess",
       "note": "the game's program runner detoured for kiln.types' system switches and hooks and for kiln.world wraps (never installed when SET is loaded); kiln.types' table members that steer systems are this row's (split from the kiln.types row 12-01)",

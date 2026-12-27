@@ -425,9 +425,10 @@ client, which `Vfx.Usage` reads.
 | `Instances` | visual effects in the world | 8,192 | nothing more starts |
 | `Simulating` | the visual effects the graphics card simulates | 1,024 | what matters least to the camera is dropped first |
 
-Each has `Running`, `Max` and `Peak` (the most since this world loaded; for `Instances` and `Simulating` the most Kiln read
-at a frame). The numbers in the table are read from the game, not written into Kiln. None of the three ends the game when
-full. `Usage` is null on a dedicated server, at the main menu and on a game build where Kiln does not find the pools.
+Each has `Running`, `Max` and `Peak` (the most Kiln read at a frame since this world loaded). The numbers in the table are read
+from the game, not written into Kiln. None of the three ends the game when full. `Usage` is null on a dedicated server, at the
+main menu and on a game build where Kiln does not find the pools. With pool counting enabled, 600 consecutive failed reads
+produce one warning per world in `kiln.log` starting with `vfx: the game's effect pools`.
 
 ```csharp
 if (Vfx.Usage is { } use && use.Simulating.Running < use.Simulating.Max * 3 / 4)
@@ -436,8 +437,30 @@ if (Vfx.Usage is { } now)
     Log.Info($"effects {now.Effects.Running}/{now.Effects.Max}, at most {now.Effects.Peak}; simulating {now.Simulating.Running}/{now.Simulating.Max}");
 ```
 
-Nobody has read these numbers in a running game yet: where they are was read from the game's code, on every client build
-Kiln knows.
+Where the numbers are was read from the game's code, on every client build Kiln knows. Up to 0.2.0-dev.33.36 `Usage` could stay
+null in a running world: Kiln also read the game's own peak of `Effects`, which the game never gives a start value. Kiln counts
+that peak itself now. Nobody has reported these numbers from a running game yet.
+
+## Draw distance on this client (since 1.0)
+
+A draw range applies to every instance of one effect, including a copy with its own id.
+This example shortens the range of the cloud around a Shroud Root. The effect keeps running.
+
+```csharp
+var cloud = VfxId.Of("569d4687-8ca9-4d06-ace8-5b1ee4a52134");
+if (Vfx.DrawDistance(cloud) is { } range && range.Game.Max > 1)
+{
+    bool queued = Vfx.SetDrawDistance(cloud, 0.01f, 0.02f);
+    // When the view ends, use Vfx.ClearDrawDistance(cloud).
+}
+```
+
+Distances are metres. The first is where fading starts and the second is where drawing ends.
+A successful set queues the change, even while the resource loads. A read returns null until
+the game has loaded it. `Game` is the unmodified pair, `Shown` the current pair, `Wanted`
+the most recent request and `OwnHold` your mod's request. The renderer applies the latest
+request. Clearing it or unloading that mod reveals the preceding one. Leaving the world
+ends all holds. These calls have no effect on the server or other players.
 
 ## In the asset registry (0.2.0-dev.32 round 3)
 

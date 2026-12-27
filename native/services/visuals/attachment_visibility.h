@@ -8,6 +8,7 @@
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -22,6 +23,17 @@ inline bool valid_attachment(const KilnVisualsAttachment& a) {
            a.incarnation && a.parent_incarnation && a.session && a.slot <= UINT8_MAX && !(a.flags & ~known) &&
            (!!(a.flags & KILN_VISUALS_ATTACH_RIGID) != !!(a.flags & KILN_VISUALS_ATTACH_DYNAMIC)) &&
            std::memcmp(a.template_guid, zero, sizeof zero) && std::memcmp(a.model_guid, zero, sizeof zero);
+}
+
+inline bool back_slot(std::string_view name) {
+    return name == "Chest" || name == "Back" || name == "Pelvis";
+}
+
+inline bool player_back(const KilnVisualsAttachment& a) {
+    constexpr uint8_t zero[16]{};
+    return a.size >= sizeof a && a.flags == KILN_VISUALS_ATTACH_PLAYER_BACK && !a.reserved &&
+           a.parent && a.parent <= 1023 && !a.child && !a.session && !a.incarnation && !a.parent_incarnation &&
+           !a.slot && !std::memcmp(a.template_guid, zero, sizeof zero) && std::memcmp(a.model_guid, zero, sizeof zero);
 }
 
 class VisibilityPlan {
@@ -51,7 +63,8 @@ public:
                        uint32_t count, Clock::time_point now = Clock::now()) {
         if (!owner || (count && (!client || !world || !rows))) return KILN_ERR_INVALID_ARGUMENT;
         for (uint32_t i = 0; i < count; ++i)
-            if (!valid_attachment(rows[i].attachment) || rows[i].reserved || !rows[i].remaining_ms)
+            if ((!valid_attachment(rows[i].attachment) && !player_back(rows[i].attachment)) ||
+                rows[i].reserved || !rows[i].remaining_ms)
                 return KILN_ERR_INVALID_ARGUMENT;
         const auto old = snapshot();
         if (!old && !count) return KILN_OK;
@@ -90,7 +103,10 @@ public:
         uint32_t child = 0;
         if (!current(event.context, &child)) return;
         for (; i != rows->end() && i->model == model; ++i) {
-            if (i->attachment.child == child && now < i->expires && match(i->client, i->world, i->attachment)) {
+            if (now >= i->expires || child <= 1023 || (i->attachment.child && i->attachment.child != child)) continue;
+            auto candidate = i->attachment;
+            candidate.child = child;
+            if (match(i->client, i->world, candidate)) {
                 // IsHidden reads up to two bytes synchronously. No game memory
                 // or other owner's input is retained or modified.
                 static constexpr uint8_t hidden[2] = {1, 0};

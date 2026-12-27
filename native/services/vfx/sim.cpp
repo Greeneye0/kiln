@@ -3,6 +3,7 @@
 // FX pool that follows the FxController's rules (a start for an unknown GUID finishes the entry; an entry lives until its end
 // time, its handles are generation-checked) and two entities. It proves the queue, the guard's logic and the C# to C layouts;
 // nothing about the real game. Used by tests/ and by a lab with kiln/config/vfx.json {"sim": true}.
+// gate: exempt lab tier (writes only into the memory of this simulated game, records_ below)
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -20,6 +21,7 @@ namespace kvx {
 namespace {
 
 constexpr uint64_t kCapacity = 4096;
+std::atomic<unsigned> distance_reads{0}, distance_writes{0};
 constexpr uint32_t kSimFloatType = 0x90b5085du, kSimColorType = 0x53039620u;  // DsTypeIds: VfxEffectParameterFloat, VfxEffectParameterColor
 
 struct SimFx {
@@ -78,6 +80,24 @@ public:
         if (!read_resource(fxc,guid,bytes,sizeof bytes)) return false;
         read_params(bytes,ResLayout{},out); return true;
     }
+    bool enable_culling() override { return true; }
+    uintptr_t culling_slot(void*, const uint8_t* guid, KilnVfxDistance* out) override {
+        ++distance_reads;
+        uintptr_t p = 0;
+        if (!resource_pointer(map(nullptr), guid, sizeof *out, 0xc0, 0x10,
+            [&](ResourceTable* t) {
+                t->records = reinterpret_cast<uintptr_t>(records_);
+                t->capacity = table_capacity_;
+                return t->capacity <= kSimKnown;
+            }, [](uintptr_t src, void* dst, size_t n) { std::memcpy(dst, reinterpret_cast<void*>(src), n); return true; }, &p)) return 0;
+        std::memcpy(out, reinterpret_cast<void*>(p), sizeof *out);
+        return p;
+    }
+    bool write_culling(uintptr_t p, const KilnVfxDistance& value) override {
+        ++distance_writes;
+        std::memcpy(reinterpret_cast<void*>(p), &value, sizeof value);
+        return true;
+    }
     bool read_resource(void*, const uint8_t guid[16], void* out, size_t n) override {
         if (n > kResourceBytes) return false;
         return resource_copy(map(nullptr), guid, out, n, 0xc0, 0x10,
@@ -134,15 +154,17 @@ public:
         KV_I("vfx: sim: parameter 0x%08x type 0x%08x on instance 0x%x, %zu B", hash, type, instance, size);
     }
     // the fake's pools: every live entry is one effect, those with an instance are in the scene and simulate
-    bool usage(void*, PoolUse* out) override {
+    bool usage(void*, PoolUse* out, bool warn_on_miss) override {
+        if (usage_missing_) {
+            if (warn_on_miss) KV_W("vfx: the game's effect pools could not be read (sim)");
+            return false;
+        }
         uint32_t live = 0, instances = 0;
         for (const auto& kv : fx_)
             if (!kv.second.dead) ++live, instances += kv.second.instance ? 1 : 0;
-        peak_ = std::max(peak_, live);
-        *out = PoolUse{live, 8192, peak_, instances, 8192, instances, 1024};
+        *out = PoolUse{live, 8192, instances, 8192, instances, 1024};
         return true;
     }
-    uint32_t peak_ = 0;
     bool can_move() const override { return can_move_; }
     void set_transform(const Frame&, uint32_t instance, const WorldTransform& t) override {
         last_move_instance = instance;
@@ -217,6 +239,7 @@ public:
     uint32_t last_move_instance = 0;
     uint64_t moves = 0;
     bool can_move_ = true;
+    bool usage_missing_ = false;
     // as the FxController re-creating an instance (culling, a retried start): every live FX gets a new one
     void renew_instances() {
         for (auto& kv : fx_)
@@ -406,6 +429,7 @@ void sim_last_move(uint32_t* instance, WorldTransform* t) {
 }
 WorldTransform sim_last_start_transform() { return sim()->last_start_transform; }
 void sim_set_can_move(bool on) { sim()->can_move_ = on; }
+void sim_set_usage_missing(bool missing) { sim()->usage_missing_ = missing; }
 void sim_renew_instances() { sim()->renew_instances(); }
 void sim_give_instances() { sim()->give_instances(); }
 bool sim_instance_block(uint32_t instance, uint32_t out[16]) { return sim()->instance_block(instance, out); }
@@ -417,7 +441,11 @@ std::atomic<int64_t> g_sim_skew{0};
 }
 void sim_advance(int64_t ns) { g_sim_skew.fetch_add(ns); }
 
+unsigned sim_culling_reads() { return distance_reads.load(); }
+unsigned sim_culling_writes() { return distance_writes.load(); }
+
 void sim_update() {
+    core_culling_frame(nullptr);
     static std::atomic<int64_t> t0{0};
     const int64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
     int64_t expect = 0;

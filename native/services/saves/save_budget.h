@@ -43,9 +43,12 @@ inline bool read_world_size(const std::filesystem::path& file, WorldSize* out) {
     // kiln-game-value: kept: the file's size, its directory's offset and blob count in that header; all checked below
     const uint32_t stored = u32(head + 0x08), at = u32(head + 0x28), count = u32(head + 0x2C);
     // The directory ends the container: 40 bytes, then 20 bytes a blob {name offset from the entry, name length, blob
-    // offset, blob size, checksum}, then the names.
+    // offset, blob size, checksum}, then the names. The directory's offset counts from its own field at +0x28, which is
+    // where the 40 bytes come from: the entries begin at `blobs_end`, the next multiple of 16 after the last blob, and that
+    // blob always reaches past `at`.
     constexpr uint64_t kLead = 40, kEntry = 20, kMaxDirectory = 1u << 20;
-    if (stored != size || at < sizeof head || at >= size) return false;
+    const uint64_t blobs_end = at + kLead;
+    if (stored != size || blobs_end < sizeof head || at >= size) return false;
     const uint64_t length = size - at;
     if (length > kMaxDirectory || length < kLead || count > (length - kLead) / kEntry) return false;
     std::vector<uint8_t> dir(static_cast<size_t>(length));
@@ -55,8 +58,8 @@ inline bool read_world_size(const std::filesystem::path& file, WorldSize* out) {
     for (uint32_t i = 0; i < count; ++i) {
         const uint64_t e = kLead + kEntry * i;
         const uint64_t name = e + u32(&dir[e]), letters = u32(&dir[e + 4]);
-        const uint32_t offset = u32(&dir[e + 8]), bytes = u32(&dir[e + 12]);
-        if (name > length || letters > length - name || offset > at || bytes > at - offset) return false;
+        const uint64_t offset = u32(&dir[e + 8]), bytes = u32(&dir[e + 12]);
+        if (name > length || letters > length - name || offset + bytes > blobs_end) return false;
         const uint8_t* n = dir.data() + name;
         if (letters > 4 && std::memcmp(n, "base", 4) == 0 &&
             std::all_of(n + 4, n + letters, [](uint8_t c) { return c >= '0' && c <= '9'; })) {

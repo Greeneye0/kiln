@@ -1,18 +1,30 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "npcspeech",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/npcspeech.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/npcspeech.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "native/core/abi/services/kiln_npcspeech.h:21": "#define KILN_NPCSPEECH_SERVICE",
-    "native/services/npcspeech/npcspeech.cpp:1-12": "// SPDX-License-Identifier",
-    "native/services/npcspeech/npcspeech.cpp:9-11": "// bubble widget (BubbleDraw",
-    "native/services/npcspeech/npcspeech.cpp:107-108": "g_bubble_ok = g_api->",
-    "native/services/npcspeech/npcspeech.cpp:114": "g_voice_ok = g_bubble_ok",
-    "native/services/npcspeech/npcspeech.cpp:197": "auto sub_draw = gf::",
-    "native/services/npcspeech/npcspeech.cpp:197-207": "auto sub_draw = gf::",
-    "native/services/npcspeech/npcspeech.cpp:200": "sub_draw ? gf::npcspeech",
-    "native/services/npcspeech/npcspeech.cpp:580": "auto sub_build = gf::",
-    "native/services/npcspeech/npcspeech.cpp:607": "auto sub_after = gf::npcdialog::dialogUpdate",
-    "native/services/npcspeech/npcspeech.cpp:628": "auto sub_after = say_ok"
+    "native/core/abi/services/kiln_npcspeech.h#KILN_NPCSPEECH_SERVICE": [
+      "#define KILN_NPCSPEECH_SERVICE"
+    ],
+    "native/services/npcspeech/npcspeech.cpp": [
+      "// bubble widget (BubbleDraw"
+    ],
+    "native/services/npcspeech/npcspeech.cpp#install": [
+      "auto sub_draw = gf::",
+      "sub_draw ? gf::npcspeech"
+    ],
+    "native/services/npcspeech/npcspeech.cpp#install_close": [
+      "auto sub_after = say_ok"
+    ],
+    "native/services/npcspeech/npcspeech.cpp#install_dialog": [
+      "auto sub_after = gf::npcdialog::dialogUpdate"
+    ],
+    "native/services/npcspeech/npcspeech.cpp#install_topics": [
+      "auto sub_build = gf::"
+    ],
+    "native/services/npcspeech/npcspeech.cpp#resolve": [
+      "g_bubble_ok = g_api->",
+      "g_voice_ok = g_bubble_ok"
+    ]
   }
 }

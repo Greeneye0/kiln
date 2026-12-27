@@ -28,8 +28,9 @@ struct Config {
     bool (*in_care)(KilnEntity rider) = nullptr;           // asked on the game's worker threads
 };
 
-// Server tick thread, when somebody boards. The first call hooks the test; later ones do nothing. When it stays unhooked
-// (its signature wasn't found, or the hook was refused), `missing` is told once and riding goes on without it.
+// Server tick thread, when somebody boards, or at the server's start when a mod boards riders. The first call hooks the
+// test; later ones do nothing. When it stays unhooked (its signature wasn't found, or the hook was refused), `missing` is
+// told once and riding goes on without it.
 using Missing = void (*)(const char* text);
 void arm(KilnOwner owner, const Config& config, Missing missing);
 // Whether the game's test is hooked. Tick thread.

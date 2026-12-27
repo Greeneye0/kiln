@@ -36,6 +36,11 @@
       "default": null,
       "description": "Export of dlls[0] called as int init(const KilnNativeContext*) right after it loads. null: only loaded. Not allowed with phase dllmain."
     },
+    "reload": {
+      "type": "boolean",
+      "default": false,
+      "description": "Opt-in hot reload (since 1.0.0; docs/kiln/native-mods.md \"Hot reload\"). Requires \"init\" and is not allowed with phase \"dllmain\". Without it nothing changes and no extra instruction runs on the mod's hooks."
+    },
     "after": { "$ref": "common.schema.json#/$defs/ids", "description": "Native mods to load before this one, when present (ordering only)." },
     "before": { "$ref": "common.schema.json#/$defs/ids", "description": "Native mods to load after this one, when present." },
     "requires": { "$ref": "common.schema.json#/$defs/ids", "description": "Native mods that must be present and load first; else this one fails." },
@@ -112,7 +117,8 @@
     }
   },
   "allOf": [
-    { "if": { "properties": { "phase": { "const": "dllmain" } }, "required": ["phase"] }, "then": { "properties": { "init": { "type": "null" } } } },
+    { "if": { "properties": { "phase": { "const": "dllmain" } }, "required": ["phase"] }, "then": { "properties": { "init": { "type": "null" }, "reload": { "const": false } } } },
+    { "if": { "properties": { "reload": { "const": true } }, "required": ["reload"] }, "then": { "required": ["init"], "properties": { "init": { "type": "string" }, "phase": { "not": { "const": "dllmain" } } } } },
     { "if": { "not": { "required": ["asi"] } }, "then": { "properties": { "dlls": { "minItems": 1 } } } }
   ],
   "additionalProperties": true

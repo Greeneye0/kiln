@@ -473,7 +473,7 @@ fn failed_restore_does_not_mark_the_beta_as_left() {
     // or claim a release ran: the next beta must retain the original copy.
     let result = prepare_switch_restart(&root, "0.2.0-dev.28", Channel::Dev, true);
     assert!(result.is_err());
-    assert!(!root.join(crate::snapshot::LAST_BUILD).exists());
+    assert!(!root.join(kiln_launcher_lib::snapshot::LAST_BUILD).exists());
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -547,4 +547,31 @@ fn the_status_names_the_shipped_runtime() {
     // the window installs by itself only this one after an update (shell/UpdateNotice.tsx)
     let v = serde_json::to_value(status()).unwrap();
     assert!(v.get("shippedRuntime").is_some(), "{v}");
+}
+
+// ---- what the launcher's library sees (kiln_launcher_lib::program::SelfUpdate)
+
+#[test]
+fn the_library_gets_the_status_as_it_is() {
+    launcher();
+    let own = serde_json::to_string(&initial_status("0.2.0-dev.33", kind::classify("", None, None))).unwrap();
+    let handed = program::UpdateStatus::of(&initial_status("0.2.0-dev.33", kind::classify("", None, None))).unwrap();
+    assert_eq!(serde_json::to_string(&handed).unwrap(), own, "every field, in its order");
+    // the fields the page reads in both builds (launcher/src/api: UpdateStatus)
+    let v: serde_json::Value = serde_json::from_str(&own).unwrap();
+    assert_eq!((v["distribution"].as_str(), v["phase"].as_str(), v["page"].as_str()), (Some("direct"), Some("idle"), Some("https://frostdev.io/kiln")));
+}
+
+#[test]
+fn the_library_asks_by_the_channels_name() {
+    let update: &dyn SelfUpdate = &DirectUpdate;
+    assert!(update.accepts("0.2.0-dev.9", "0.2.0-dev.10", "dev"));
+    assert!(!update.accepts("0.2.0-dev.9", "0.2.0-dev.10", "stable"));
+    assert!(update.accepts("0.2.0-dev.29+beta.1", "0.2.0-dev.29+beta.2", "beta"));
+    assert!(!update.accepts("0.2.0-dev.29+beta.1", "0.2.0-dev.29+beta.2", "dev"));
+    assert!(!update.accepts("0.2.0-dev.9", "0.2.0-dev.10", "nightly"), "a channel nobody knows offers nothing");
+    // these tests are no test build
+    assert_eq!(update.this_build("0.2.0-dev.33"), "0.2.0-dev.33");
+    assert_eq!(update.selftest().unwrap(), "sources frostdev.io, GitHub (https)");
+    assert!(kiln_launcher_lib::distribution::current().self_updates());
 }

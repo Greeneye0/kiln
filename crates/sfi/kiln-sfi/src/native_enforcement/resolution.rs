@@ -47,9 +47,6 @@ fn module_name(raw: &str) -> Result<String, String> {
         format!("{}.dll", raw.to_ascii_lowercase())
     })
 }
-fn api_name(raw: &str) -> bool {
-    raw.starts_with("api-") || raw.starts_with("ext-")
-}
 fn basename(snapshot: &Snapshot) -> Result<String, String> {
     snapshot
         .path
@@ -152,12 +149,13 @@ pub(super) fn resolve(
                 Some((dir, _)) => format!("{dir}/{name}"),
                 None => name.clone(),
             };
-            let package_target =
-                if matches!(out.nodes[index].source, Source::Package(_)) && !api_name(&name) {
-                    package_names.get(&sibling).copied()
-                } else {
-                    None
-                };
+            let package_target = if matches!(out.nodes[index].source, Source::Package(_))
+                && !pe_gate::api_set(&name)
+            {
+                package_names.get(&sibling).copied()
+            } else {
+                None
+            };
             let target = if let Some(p) = package_target {
                 if packages[p].folder != packages[0].folder {
                     return Err("dependency outside the DLL's folder (ShroudForge would not find it either)".into());
@@ -187,7 +185,7 @@ pub(super) fn resolve(
                     return Err("OS resolution returned a banned module".into());
                 }
                 out.verified.names.insert(name.clone());
-                if api_name(&name)
+                if pe_gate::api_set(&name)
                     && !out.apis.iter().any(|a| {
                         a.importer == physical_importer && a.requested == name && a.host == host
                     })

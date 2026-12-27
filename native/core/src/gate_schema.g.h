@@ -1080,11 +1080,11 @@ inline constexpr KilnGateFieldDesc kLocalAudioFields[] = {
      KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
      1.0, 0.0, {"", 0}, {"", 0}},
     {{"voiceover", 9}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
-     KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 0u,
-     1.0, 0.0, {"a Gate request speaks the line through kiln.audio voiceover_play as Voiceover.Play does (host tests); not yet proven in a game client", 133}, {"", 0}},
+     KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
+     1.0, 0.0, {"", 0}, {"", 0}},
     {{"narrate", 7}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
-     KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 0u,
-     1.0, 0.0, {"a Gate request queues the line through kiln.audio narrate as Voiceover.Narrate does (host tests); not yet proven in a game client", 129}, {"", 0}},
+     KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
+     1.0, 0.0, {"", 0}, {"", 0}},
 };
 inline constexpr uint32_t kLocalAudioFieldCount = sizeof(kLocalAudioFields) / sizeof(kLocalAudioFields[0]);
 // localAudio's actions (kiln::gate::actions::Table; field kLocalAudioField<Name>, table index kLocalAudioAct<Name>)
@@ -1150,16 +1150,25 @@ inline constexpr KilnGateFieldDesc kLocalCameraFields[] = {
     {{"leases", 6}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_READ_ONLY | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 2162693u,
      0.0, 65536.0, {"", 0}, {"", 0}},
+    {{"near", 4}, KILN_REGISTRY_TYPE_FLOAT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_READ_ONLY | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 2162694u,
+     0.0, 3.4028234663852886e+38, {"", 0}, {"", 0}},
+    {{"far", 3}, KILN_REGISTRY_TYPE_FLOAT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_READ_ONLY | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 2162695u,
+     0.0, 3.4028234663852886e+38, {"", 0}, {"", 0}},
     {{"apply", 5}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
      1.0, 0.0, {"", 0}, {"", 0}},
     {{"end", 3}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
      1.0, 0.0, {"", 0}, {"", 0}},
+    {{"clip", 4}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
+     1.0, 0.0, {"", 0}, {"", 0}},
 };
 inline constexpr uint32_t kLocalCameraFieldCount = sizeof(kLocalCameraFields) / sizeof(kLocalCameraFields[0]);
 // localCamera's actions (kiln::gate::actions::Table; field kLocalCameraField<Name>, table index kLocalCameraAct<Name>)
-inline constexpr uint32_t kLocalCameraFieldApply = 5;
+inline constexpr uint32_t kLocalCameraFieldApply = 7;
 inline constexpr uint32_t kLocalCameraActApply = 0;
 inline constexpr KilnGateActionArg kLocalCameraApplyArgs[] = {
     {{"fov", 3}, KILN_GATE_ARG_NUMBER, 0u, 1.0, 179.0, {nullptr, 0}, {"Vertical field of view, degrees (a lens); absent: the game's.", 61}},
@@ -1171,15 +1180,26 @@ inline constexpr KilnGateActionArg kLocalCameraApplyArgs[] = {
     {{"blendInMs", 9}, KILN_GATE_ARG_INT, 0u, 0.0, 120000.0, {nullptr, 0}, {"Milliseconds to blend in.", 25}},
     {{"blendOutMs", 10}, KILN_GATE_ARG_INT, 0u, 0.0, 120000.0, {nullptr, 0}, {"Milliseconds to blend out.", 26}},
 };
-inline constexpr uint32_t kLocalCameraFieldEnd = 6;
+inline constexpr uint32_t kLocalCameraFieldEnd = 8;
 inline constexpr uint32_t kLocalCameraActEnd = 1;
 inline constexpr KilnGateActionArg kLocalCameraEndArgs[] = {
     {{"lease", 5}, KILN_GATE_ARG_INT, KILN_GATE_ARG_REQUIRED, 1.0, 9007199254740991.0, {nullptr, 0}, {"The lease id apply (or Kiln.Camera) gave.", 41}},
 };
+inline constexpr uint32_t kLocalCameraFieldClip = 9;
+inline constexpr uint32_t kLocalCameraActClip = 2;
+inline constexpr KilnGateActionArg kLocalCameraClipArgs[] = {
+    {{"near", 4}, KILN_GATE_ARG_NUMBER, KILN_GATE_ARG_REQUIRED, 0.0, 3.4028234663852886e+38, {nullptr, 0}, {"Near plane in metres. Must be positive.", 39}},
+    {{"far", 3}, KILN_GATE_ARG_NUMBER, KILN_GATE_ARG_REQUIRED, 0.0, 3.4028234663852886e+38, {nullptr, 0}, {"Far plane in metres. Must exceed the near distance.", 51}},
+    {{"durationMs", 10}, KILN_GATE_ARG_INT, KILN_GATE_ARG_REQUIRED, 1.0, 120000.0, {nullptr, 0}, {"How long the lease lasts, in milliseconds.", 42}},
+    {{"fov", 3}, KILN_GATE_ARG_NUMBER, 0u, 1.0, 179.0, {nullptr, 0}, {"Optional vertical field of view in degrees.", 43}},
+    {{"priority", 8}, KILN_GATE_ARG_INT, 0u, -1000.0, 1000.0, {nullptr, 0}, {"A competing lease must have a higher priority to take over.", 59}},
+};
 inline constexpr KilnGateActionDesc kLocalCameraActions[] = {
-    {sizeof(KilnGateActionDesc), 5, {"apply", 5}, {"A render-only camera lease of the calling mod for the local player (a lens, a shake or both), as Kiln.Camera's SetLocal: accepted now, decided at the client's next Pre (Kiln.Camera's events say APPLIED or why not).", 214}, {"{\"lease\":\"int\"}", 15}, kLocalCameraApplyArgs, 8u,
+    {sizeof(KilnGateActionDesc), 7, {"apply", 5}, {"A render-only camera lease of the calling mod for the local player (a lens, a shake or both), as Kiln.Camera's SetLocal: accepted now, decided at the client's next Pre (Kiln.Camera's events say APPLIED or why not).", 214}, {"{\"lease\":\"int\"}", 15}, kLocalCameraApplyArgs, 8u,
      KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
-    {sizeof(KilnGateActionDesc), 6, {"end", 3}, {"Ends a camera lease of the calling mod.", 39}, {"{\"ended\":\"bool\"}", 16}, kLocalCameraEndArgs, 1u,
+    {sizeof(KilnGateActionDesc), 8, {"end", 3}, {"Ends a camera lease of the calling mod.", 39}, {"{\"ended\":\"bool\"}", 16}, kLocalCameraEndArgs, 1u,
+     KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
+    {sizeof(KilnGateActionDesc), 9, {"clip", 4}, {"Sets both clip planes on the local camera for one lease. The local camera's usual priority and end rules apply. The server and the input camera stay unchanged.", 159}, {"{\"lease\":\"int\"}", 15}, kLocalCameraClipArgs, 5u,
      KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
 };
 inline constexpr uint32_t kLocalCameraActionCount = sizeof(kLocalCameraActions) / sizeof(kLocalCameraActions[0]);
@@ -1193,8 +1213,8 @@ inline constexpr KilnGateFieldDesc kLocalMarkersFields[] = {
      KILN_GATE_F_READ_ONLY | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 2228225u,
      0.0, 1000000.0, {"", 0}, {"", 0}},
     {{"set", 3}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
-     KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 0u,
-     1.0, 0.0, {"a Gate request sets the marker through kiln.markers set_local as Markers.Set does (host tests); not yet proven in a game client", 127}, {"", 0}},
+     KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
+     1.0, 0.0, {"", 0}, {"", 0}},
     {{"remove", 6}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
      1.0, 0.0, {"", 0}, {"", 0}},
@@ -1273,8 +1293,8 @@ inline constexpr KilnGateFieldDesc kLocalPlayerFields[] = {
      KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
      1.0, 0.0, {"", 0}, {"", 0}},
     {{"input", 5}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
-     KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 0u,
-     1.0, 0.0, {"a Gate request plays the step through kiln.client.game_input's plays as GameInputPlayer does, and answers when the game decided it (host tests); not yet proven in a game client", 176}, {"", 0}},
+     KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
+     1.0, 0.0, {"", 0}, {"", 0}},
 };
 inline constexpr uint32_t kLocalPlayerFieldCount = sizeof(kLocalPlayerFields) / sizeof(kLocalPlayerFields[0]);
 // localPlayer's actions (kiln::gate::actions::Table; field kLocalPlayerField<Name>, table index kLocalPlayerAct<Name>)
@@ -1294,7 +1314,7 @@ inline constexpr uint32_t kLocalPlayerFieldInput = 9;
 inline constexpr uint32_t kLocalPlayerActInput = 1;
 inline constexpr KilnGateActionArg kLocalPlayerInputArgs[] = {
     {{"step", 4}, KILN_GATE_ARG_ENUM, 0u, 1.0, 0.0, {"press,hold,release,select,selectAmmo", 36}, {"What to play: press (the action down for samples samples, then up), hold (down until a release of it), release (ends the calling mod's hold of the action), select (the action bar's selection input for one sample), selectAmmo (the ammunition's selection input for one sample: the spell of the staff in hand, the arrow of a bow, the bait of a fishing rod, the material of a building item). Needed: a request without it is refused (gate:range).", 441}},
-    {{"action", 6}, KILN_GATE_ARG_ENUM, 0u, 1.0, 0.0, {"primaryAttack,secondaryAttack,block,dodge,jump,interact,sneak,sprint,special,glide", 82}, {"The action (GameAction) of a press, hold or release; needed for those, left out for select and selectAmmo. secondaryAttack is the aim: with keyboard and mouse and a bow, a staff or a wand in hand it is the input block has too, else the game's other aim input.", 259}},
+    {{"action", 6}, KILN_GATE_ARG_ENUM, 0u, 1.0, 0.0, {"primaryAttack,secondaryAttack,block,dodge,jump,interact,sneak,sprint,special,glide,secondaryButton", 98}, {"The action (GameAction) of a press, hold or release; needed for those, left out for select and selectAmmo. secondaryAttack is the aim: with keyboard and mouse and a bow, a staff or a wand in hand it is the input block has too, else the game's other aim input. secondaryButton is the right mouse button (or the controller's aim trigger) as itself, whatever is in hand (since 1.0).", 379}},
     {{"samples", 7}, KILN_GATE_ARG_INT, 0u, 1.0, 36000.0, {nullptr, 0}, {"Press: the samples the action stays down (absent: 1; 36000 is about 10 minutes at 60 a second). Only for press.", 111}},
     {{"directionX", 10}, KILN_GATE_ARG_NUMBER, 0u, -1.0, 1.0, {nullptr, 0}, {"Press or hold: the movement stick while the action is down, x (-1 left .. 1 right, from the camera). With directionY: both or neither (row client.game_input_stick).", 164}},
     {{"directionY", 10}, KILN_GATE_ARG_NUMBER, 0u, -1.0, 1.0, {nullptr, 0}, {"Press or hold: the movement stick's y (-1 back .. 1 forward). With directionX.", 78}},
@@ -1321,6 +1341,12 @@ inline constexpr KilnGateFieldDesc kLocalRenderFields[] = {
     {{"overlayOpen", 11}, KILN_REGISTRY_TYPE_BOOL, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_READ_ONLY | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 2359298u,
      1.0, 0.0, {"", 0}, {"", 0}},
+    {{"lights.reach.min", 16}, KILN_REGISTRY_TYPE_FLOAT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_READ_ONLY | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 2359299u,
+     0.0, 3.4028234663852886e+38, {"", 0}, {"", 0}},
+    {{"lights.reach.max", 16}, KILN_REGISTRY_TYPE_FLOAT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_READ_ONLY | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 2359300u,
+     0.0, 3.4028234663852886e+38, {"", 0}, {"", 0}},
     {{"outline", 7}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
      1.0, 0.0, {"", 0}, {"", 0}},
@@ -1330,10 +1356,16 @@ inline constexpr KilnGateFieldDesc kLocalRenderFields[] = {
     {{"gameUi", 6}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 0u,
      1.0, 0.0, {"a record of Kiln's own lines (kiln.ui puts them in at start); a request for them is refused, since no mod runs them", 115}, {"", 0}},
+    {{"setLightReach", 13}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
+     1.0, 0.0, {"", 0}, {"", 0}},
+    {{"clearLightReach", 15}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
+     1.0, 0.0, {"", 0}, {"", 0}},
 };
 inline constexpr uint32_t kLocalRenderFieldCount = sizeof(kLocalRenderFields) / sizeof(kLocalRenderFields[0]);
 // localRender's actions (kiln::gate::actions::Table; field kLocalRenderField<Name>, table index kLocalRenderAct<Name>)
-inline constexpr uint32_t kLocalRenderFieldOutline = 2;
+inline constexpr uint32_t kLocalRenderFieldOutline = 4;
 inline constexpr uint32_t kLocalRenderActOutline = 0;
 inline constexpr KilnGateActionArg kLocalRenderOutlineArgs[] = {
     {{"entity", 6}, KILN_GATE_ARG_INT, KILN_GATE_ARG_REQUIRED, 1.0, 4294967295.0, {nullptr, 0}, {"The client-world entity.", 24}},
@@ -1341,17 +1373,29 @@ inline constexpr KilnGateActionArg kLocalRenderOutlineArgs[] = {
     {{"priority", 8}, KILN_GATE_ARG_INT, 0u, -1000000.0, 1000000.0, {nullptr, 0}, {"Among mods' outlines of one entity the higher wins (ties: the newest).", 70}},
     {{"durationMs", 10}, KILN_GATE_ARG_INT, 0u, 1.0, 86400000.0, {nullptr, 0}, {"How long, milliseconds (absent: until removed).", 47}},
 };
-inline constexpr uint32_t kLocalRenderFieldClearOutlines = 3;
+inline constexpr uint32_t kLocalRenderFieldClearOutlines = 5;
 inline constexpr uint32_t kLocalRenderActClearOutlines = 1;
-inline constexpr uint32_t kLocalRenderFieldGameUi = 4;
+inline constexpr uint32_t kLocalRenderFieldGameUi = 6;
 inline constexpr uint32_t kLocalRenderActGameUi = 2;
+inline constexpr uint32_t kLocalRenderFieldSetLightReach = 7;
+inline constexpr uint32_t kLocalRenderActSetLightReach = 3;
+inline constexpr KilnGateActionArg kLocalRenderSetLightReachArgs[] = {
+    {{"min", 3}, KILN_GATE_ARG_NUMBER, KILN_GATE_ARG_REQUIRED, 0.0, 3.4028234663852886e+38, {nullptr, 0}, {"Start fading here, in metres.", 29}},
+    {{"max", 3}, KILN_GATE_ARG_NUMBER, KILN_GATE_ARG_REQUIRED, 0.0, 3.4028234663852886e+38, {nullptr, 0}, {"Stop drawing here, in metres. At least min.", 43}},
+};
+inline constexpr uint32_t kLocalRenderFieldClearLightReach = 8;
+inline constexpr uint32_t kLocalRenderActClearLightReach = 4;
 inline constexpr KilnGateActionDesc kLocalRenderActions[] = {
-    {sizeof(KilnGateActionDesc), 2, {"outline", 7}, {"Outlines an entity for the calling mod in the game's own highlight (kiln_render.h outline).", 91}, {"{\"outline\":\"int\"}", 17}, kLocalRenderOutlineArgs, 4u,
+    {sizeof(KilnGateActionDesc), 4, {"outline", 7}, {"Outlines an entity for the calling mod in the game's own highlight (kiln_render.h outline).", 91}, {"{\"outline\":\"int\"}", 17}, kLocalRenderOutlineArgs, 4u,
      KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
-    {sizeof(KilnGateActionDesc), 3, {"clearOutlines", 13}, {"Removes every outline of the calling mod.", 41}, {"{\"cleared\":\"bool\"}", 18}, nullptr, 0u,
+    {sizeof(KilnGateActionDesc), 5, {"clearOutlines", 13}, {"Removes every outline of the calling mod.", 41}, {"{\"cleared\":\"bool\"}", 18}, nullptr, 0u,
      KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
-    {sizeof(KilnGateActionDesc), 4, {"gameUi", 6}, {"Kiln's own lines in the game's menus and popups (the menu footer, the Kiln page, popups), recorded once each under kiln.ui when they go in. A record of what Kiln shows: no mod's request runs them, so a request is refused.", 221}, {nullptr, 0}, nullptr, 0u,
+    {sizeof(KilnGateActionDesc), 6, {"gameUi", 6}, {"Kiln's own lines in the game's menus and popups (the menu footer, the Kiln page, popups), recorded once each under kiln.ui when they go in. A record of what Kiln shows: no mod's request runs them, so a request is refused.", 221}, {nullptr, 0}, nullptr, 0u,
      KILN_GATE_ACTION_F_CLIENT},
+    {sizeof(KilnGateActionDesc), 7, {"setLightReach", 13}, {"Holds the far lights' draw distances on this client. The latest request wins until cleared, the mod unloads or the world ends.", 126}, {"{\"queued\":\"bool\"}", 17}, kLocalRenderSetLightReachArgs, 2u,
+     KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
+    {sizeof(KilnGateActionDesc), 8, {"clearLightReach", 15}, {"Releases the calling mod's hold on far lights. The previous request or the game's pair returns at the next frame.", 113}, {"{\"cleared\":\"bool\"}", 18}, nullptr, 0u,
+     KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
 };
 inline constexpr uint32_t kLocalRenderActionCount = sizeof(kLocalRenderActions) / sizeof(kLocalRenderActions[0]);
 
@@ -1431,11 +1475,11 @@ inline constexpr KilnGateFieldDesc kLocalUiFields[] = {
      KILN_GATE_F_READ_ONLY | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 2555906u,
      1.0, 0.0, {"", 0}, {"", 0}},
     {{"provider", 8}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
-     KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 0u,
-     1.0, 0.0, {"a Gate request disposes the calling mod's own registration through Kiln.Ui as Dispose does (host tests); not yet proven in a game client", 136}, {"", 0}},
+     KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
+     1.0, 0.0, {"", 0}, {"", 0}},
     {{"gemForge", 8}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
-     KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 0u,
-     1.0, 0.0, {"a Gate request sets the calling mod's Gem Forge sockets through kiln.ui.values as Gems.AllowSockets does (host tests); not yet proven in a game client", 150}, {"", 0}},
+     KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
+     1.0, 0.0, {"", 0}, {"", 0}},
     {{"closeDetails", 12}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
      1.0, 0.0, {"", 0}, {"", 0}},
@@ -1542,8 +1586,8 @@ inline constexpr KilnGateFieldDesc kPlayerMarkersFields[] = {
      KILN_GATE_F_READ_ONLY, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 2752513u,
      0.0, 1000000.0, {"", 0}, {"", 0}},
     {{"send", 4}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
-     KILN_GATE_F_ACTION, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 0u,
-     1.0, 0.0, {"a Gate request sends the marker through kiln.markers send as Markers.Send does (host tests); not yet proven on a server with a Kiln client", 138}, {"", 0}},
+     KILN_GATE_F_ACTION, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
+     1.0, 0.0, {"", 0}, {"", 0}},
     {{"unsend", 6}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_ACTION, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
      1.0, 0.0, {"", 0}, {"", 0}},

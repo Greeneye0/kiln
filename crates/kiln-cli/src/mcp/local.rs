@@ -271,7 +271,7 @@ pub fn status() -> Value {
         .map(|e| e.file_name().to_string_lossy().into_owned()).collect();
     labs.sort();
     json!({
-        "kiln": kiln_manage::VERSION,
+        "kiln": kiln_manage::version(),
         "sdk": crate::tools::sdk_version(),
         "exe": std::env::current_exe().ok(),
         "dataFolder": dirs.as_ref().map(|d| &d.root),

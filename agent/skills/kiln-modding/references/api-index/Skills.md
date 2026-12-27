@@ -95,6 +95,8 @@ enum: Unknown, Queued, Sent, Consumed, Applied, Delivered, Superseded, TimedOut,
 - `Guid { get; init; } -> Guid` — The node's fixed GUID.
 - `Icon { get; init; } -> Guid?` — A UiTexture GUID (e.g. an icon kiln.assets serves, from assets/assets.json) or null.
 - `IconFile { get; init; } -> string?` — A PNG for the icon (absolute, or relative to the kiln folder); kiln.assets serves it on clients.
+- `IconInactive { get; init; } -> Guid?` `1.0.0` — UiTexture GUID before learning this node.
+- `IconInactiveFile { get; init; } -> string?` `1.0.0` — PNG before learning this node, with the same path rules as `GameNodeDefinition.IconFile`.
 - `Id { get; } -> uint` — This node's id in the game (FNV-1a of the GUID's bytes).
 - `Like { get; init; } -> string?` — A node whose effect (program, config values, tooltip values), icon and texts to copy.
 - `LinkColor { get; init; } -> Color?` `0.2.63` — Tint the SKILLS page links leading to this node (`GameNodeDefinition.From`).
@@ -126,6 +128,8 @@ enum: Unknown, Queued, Sent, Consumed, Applied, Delivered, Superseded, TimedOut,
 - `Hidden { get; set; } -> bool?` — True: the node leaves the tree (the SKILLS page no longer draws it, its links go, the nodes after it move up one index).
 - `Icon { get; set; } -> Guid?` — A UiTexture GUID for its icon.
 - `IconFile { get; set; } -> string?` — A PNG for its icon (absolute, or relative to the kiln folder; a data file's: to the mod folder).
+- `IconInactive { get; set; } -> Guid?` `1.0.0` — UiTexture GUID before learning this node.
+- `IconInactiveFile { get; set; } -> string?` `1.0.0` — PNG before learning this node, with the same path rules as `GameNodeEdit.IconFile`.
 - `Like { get; set; } -> GameNodeRef?` — Another node whose effect to take: its program, config values, tooltip values, icon and (without...
 - `LinkColor { get; set; } -> Color?` `0.2.63` — Tint the links leading to this node on the SKILLS page.
 - `Links { get; set; } -> IReadOnlyList<GameNodeRef>?` — The node's links in the game's tree become exactly these (each one linked to this node); an empty list cuts them all.
@@ -322,6 +326,8 @@ enum: Integer, Percent
 - `DescriptionTag { get; init; } -> uint` — LocaTagId of the node's description.
 - `DisplayName { get; } -> string` — Display name of the node; never null or empty.
 - `DisplayNameSource { get; } -> DisplayNameSource` — Where `GameTreeNodeSnapshot.DisplayName` came from.
+- `Icon { get; init; } -> Guid?` — The base node's learned picture, or null if absent.
+- `IconInactive { get; init; } -> Guid?` — The base node's unlearned picture, or null if absent.
 - `Id { get; init; } -> uint` — The 32-bit node id (`SkillNodeId`).
 - `Incoming { get; init; } -> IReadOnlyList<uint>` — Node ids linked into this node.
 - `Index { get; init; } -> int` — Zero-based index in the base resource.

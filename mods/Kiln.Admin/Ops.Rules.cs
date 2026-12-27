@@ -67,6 +67,7 @@ internal static partial class Ops
             {
                 var player = RequirePlayer(req).Entity;
                 o["player"] = EffectiveJson(Rules.Of(player));
+                o["airDisagreements"] = AirCurrents.For(player).Disagreements;
                 o["effects"] = EffectsJson(player);
             }
             return o;

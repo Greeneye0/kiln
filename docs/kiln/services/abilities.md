@@ -267,11 +267,15 @@ local server simulation, so `Abilities.OwnerPlayerOf` returns `EntityId.None` an
     played the same way, `4 steps without the hold, 18 with it`, until Kiln began to refuse sequences that consume the
     used item: `PlaySequence` gives the game none, and the lab now checks the refusal.) For food, drinks and potions use
     `UseItem` ([Using an item](#using-an-item-since-020-dev303-mod-api-0213)): it gives the game the used item.
-  - **Trigger requirements**: a sequence's `triggerRequirements` (actor states it requires or forbids) are the game's
-    check when it starts the sequence in the actor's next step, not `PlaySequence`'s. On an actor that does not meet them
-    it returns `true` and nothing plays: `SequenceOf` never names it. Lab (12-14, server 27235125): the game did not set
-    `Grounded` on a villager (standing, idle or on Hold), so `Mine_Chop_Tree_Interaction1` (requires `Grounded`) ran 0
-    steps on him, and 40 with `Grounded` written on him.
+  - **Did it start?** Since 1.0, if no sub-sequence accepts the actor's state, `TryPlaySequence` returns
+    `RequirementsNotMet` and `PlaySequence` returns `false`. A successful call means the game received the trigger.
+    Check `Abilities.LastSequencePlay(actor)` after the next step for `Pending`, `Started` or `Dropped` and a reason.
+    `SequenceDroppedEvent` also gives the original actor, sequence and trigger time when the actor leaves or the
+    trigger clears, changes or waits six steps without a visible start. The server keeps the latest 256 drops
+    between drains. A timeout neither cancels a trigger nor refunds a payment made when the call succeeded.
+    A replacement can arrive in the same step. Match the sequence as well as the actor.
+    Tracking needs the server's 1.0 abilities service and the game's actor layout. Older services and plain calls
+    inside a native handler use the original trigger path. They leave no new record. Call from Pre or Post for tracking.
   - C: `sequence_play(entity, id, trigger | 0x10000)` holds (the flag is a Kiln extension; older services answer
     `INVALID_ARGUMENT` and the managed API retries without it).
   - **In a vanilla client joined to a lab, the player's own character:** the Greet and Dance emotes (`queue`, trigger 22) animate on the player's own screen
@@ -1237,18 +1241,16 @@ and `Tool_T7_Pickaxe_Celesthium_Ancientlands` answered the same two swings as T1
 harvest states into it with his combat states ([the harvest swing](villager-moves.md#the-harvest-swing)), in a start
 where a mod's `VillagerCombatBlock` gives villagers a combat body. The 39 villager templates on the player's skeleton
 share that one graph, so in such a start every one of them has the states, not only the villagers with a combat body.
-What a villager shows, in a lab (12-14, server 27235125; the lab read the server's animation state, no client watched):
+The December 14 lab (server 27235125) saw `Mine_Chop_Tree_Interaction3` change the server's animation state.
 
-- **The chop: play `Mine_Chop_Tree_Interaction3`** (`cb26ff73-c687-4292-871b-891860e030ca`). His graph goes to
-  `Mine_Wood_Loop`, then `Mine_Wood_End` (the sequence's own switch at 0.85 s), and back to `Idle` when the sequence
-  ends (1.8 s).
-- The axe's answer, `Mine_Chop_Tree_Interaction1`, does not start on a villager: it requires the actor state `Grounded`,
-  which the game did not set on him in the lab ([trigger requirements](#running-impacts-programs-and-sequences)).
-  `PlaySequence` returns `true` and nothing plays. `Mine_Chop_Tree_Interaction2` requires `Grounded` too.
-- The pickaxe's answer runs (`SequenceOf` names it for its 0.87 s) and shows nothing: the swing sets no animation state
-  of its own, and his state stays `Idle`, also with the actor state `Mining` written on him. The player's ore look
-  (`MineOre`) has no route to a villager in this build. For a pickaxe look, the tools' combat swing
-  (`Attack_Player_2H_Tool_Combat_Chain_1`, the axe's and the pickaxe's) animates on a combat villager (Gaby saw it).
+Since 1.0, play the axe or pickaxe sequence returned by `HarvestSequenceOf` directly on a villager.
+Kiln supplies `Grounded` for the axe's first two chops and asks the animation service to hold `MineOre`
+for the pickaxe. It releases what it added on completion, interruption, death, removal or a dropped trigger.
+These are animation calls. Use `Harvest` separately for the blow. The new swings still need a client viewing test.
+
+A 1.0 server sends the game's usual states. A [33.x client with the matching merge](villager-moves.md#playing-across-versions)
+can show those swings. It lacks the moving pickaxe overlay.
+Joining a 33.x server with a 1.0 client leaves the old server's trigger rules in force.
 
 In 0.2.0-dev.33.2, and in a start without combat bodies, his graph has none of these states and nothing animates. To play a
 swing on a villager, a creature or a player:
@@ -2165,7 +2167,7 @@ goes when that mod unloads (Kiln.Abilities drops it, and the native service drop
 **Pressure.** `Abilities.Impacts.WatchPressure(percent, rearmBelow)` → `ImpactPressureWatch` (`Percent`, `RearmBelow`,
 event `Crossed`, `Dispose()`): `ImpactPoolPressureEvent` (`Pool`, `Threshold`) when the pool's bytes in use reach the
 threshold, once per crossing; it fires again after the usage fell below `rearmBelow` (default 5 points under the
-threshold). Kiln reads the pool every 12 steps (about 0.5 s on a dedicated server) while a watch exists. The watch goes
+threshold). Kiln reads the pool every 12 steps (0.2 s with players, 0.5 s on an empty server) while a watch exists. The watch goes
 with its mod.
 
 **Costs.** With no track the createImpactInstance detour and the Pre are as before. With tracks: each new instance a track

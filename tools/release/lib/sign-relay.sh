@@ -3,7 +3,7 @@
 # lib/remote-vm.sh). No key is on that machine: this asks the PC, where lib/sign_relay.py decides what it signs.
 #   relay_sign authenticode FILE...   each PE file is signed on the PC and changed here
 #   relay_sign updater FILE           the PC signs the release's own AppImage or setup with the updater key: FILE.sig
-# A request is DIR/req/ID/ (kind, paths, files/N) and then DIR/req/ID.ready. The PC changes files/N in place (updater:
+# A request is DIR/req/ID/ (kind, paths, files/N; updater: sha256 of the file) and then DIR/req/ID.ready. The PC changes files/N in place (updater:
 # writes sig) and then makes DIR/resp/ID.done, or DIR/resp/ID.failed with the reason.
 relay_sign() {
   local kind=$1 dir=${KILN_SIGN_RELAY:?} id req i=0 f end
@@ -16,7 +16,8 @@ relay_sign() {
     f=$(realpath -e -- "$f") || return 1
     [[ $f != *$'\n'* ]] || return 1
     printf '%s\n' "$f" >>"$req/paths"
-    [[ $kind == updater ]] || cp -- "$f" "$req/files/$i" || return 1
+    if [[ $kind == updater ]]; then sha256sum <"$f" | cut -d' ' -f1 >"$req/sha256" || return 1
+    else cp -- "$f" "$req/files/$i" || return 1; fi
     i=$((i + 1))
   done
   printf '%s\n' "$kind" >"$req/kind"

@@ -1,0 +1,95 @@
+schema  = 1
+id      = "gameplay.prompt-range"
+about   = "A prompt comes on for a player who stands still within its range, goes off when the player leaves and comes on again"
+level   = "server"
+smoke   = true
+touches = ["managed/services/Kiln.Gameplay/**", "native/services/gameplay/**"]
+limit_s = 200
+
+[server]
+new  = true
+mods = ["labbot-test", "offer-lab"]
+rows = ["kiln.labbot", "labbot.join", "spawn.create"]
+
+[[player]]
+name  = "Ona"
+kind  = "bot"
+ready = "intro_over"
+
+[[step]]
+who = "Ona"
+do  = "position"
+as  = "spot"
+
+# two things appear: one 3 m away with a prompt of 4 m, one 5 m away on the other side with a prompt of 2 m
+[[step]]
+who  = "Ona"
+do   = "command"
+line = "ol go"
+
+[[step]]
+do = "wait"
+line = 'offers: WATCHED {"label":"standing"'
+within_s = 40
+
+[[step]]
+who = "Ona"
+do  = "move"
+to  = { near = "spot", by = [0, 0.5, 12] }
+
+[[step]]
+who  = "Ona"
+do   = "command"
+line = "ol watch away 90"
+
+[[step]]
+do = "wait"
+line = 'offers: WATCHED {"label":"away"'
+within_s = 40
+
+[[step]]
+who = "Ona"
+do  = "move"
+to  = { near = "spot", by = [0, 0.2, 0] }
+
+[[step]]
+who  = "Ona"
+do   = "command"
+line = "ol watch back 90"
+
+[[step]]
+do = "wait"
+line = 'offers: WATCHED {"label":"back"'
+within_s = 40
+
+[[fact]]
+id = "the prompt comes on for a player who stands still"
+expect = 'prompt("standing", true)'
+
+[[fact]]
+id = "it goes off when the player leaves"
+expect = 'prompt("away", false)'
+
+[[fact]]
+id = "it comes on again when the player is back"
+expect = 'prompt("back", true)'
+
+[[fact]]
+id = "a prompt out of the player's reach stays dark"
+expect = "far_is_dark()"
+
+[[fact]]
+id = "the game has the ranges that Kiln writes"
+expect = "ranges()"
+
+[[fact]]
+id = "the probe could do all it was asked for"
+expect = 'len(lines("offer-lab", "FAILED")) == 0'
+
+[[control]]
+id = "the things had no range and no prompt of their own"
+expect = "nothing_before()"
+
+[[control]]
+id = "the player stood where the scenario means"
+expect = 'stood("standing") and stood("away") and stood("back")'

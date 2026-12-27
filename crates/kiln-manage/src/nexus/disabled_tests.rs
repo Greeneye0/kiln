@@ -28,6 +28,12 @@ impl handler::HandlerPlatform for Tripwire {
 }
 fn unsupported<T>(result: Result<T>) { assert!(matches!(result, Err(e) if e.code == ErrorCode::Unsupported)); }
 
+/// In a build with Nexus on the others return at once and are green, so this one says that they looked. (The switch when the test RUNS.)
+#[test]
+fn disabled_nexus_is_off_in_the_manage_build() {
+    if std::env::var("KILN_NEXUS_ENABLED").as_deref() == Ok("0") { assert!(!enabled(), "KILN_NEXUS_ENABLED=0, but this build has Nexus on"); }
+}
+
 #[test]
 fn disabled_nexus_never_reaches_provider_credentials_or_handler_and_preserves_files() {
     if enabled() { return; }

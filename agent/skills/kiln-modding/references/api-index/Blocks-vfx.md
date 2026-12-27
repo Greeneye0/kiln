@@ -143,7 +143,7 @@ enum: Opaque, Metal, Cutout, Foliage, Cloth, Emissive, Dithered, Transparent `1.
 enum: Camera, Velocity, Ground `0.2.74`, Across `0.2.74`
 
 ## ParticleBlock — What spawns and how it looks.
-- `Acceleration { get; init; } -> Vector3?` — Metres per second squared in world space, added to `ParticleBlock.Gravity`.
+- `Acceleration { get; init; } -> Vector3?` — Metres per second squared in `ParticleBlock.Space`, added to `ParticleBlock.Gravity`.
 - `Align { get; init; } -> ParticleAlign?` — `ParticleAlign.Velocity`: a camera-facing quad turns to point the way it moves (sparks, rain, streaks).
 - `AlignAxis { get; init; } -> Vector3?` `0.2.74` — With `ParticleAlign.Across`: the direction the quad stands across, in the effect's space.
 - `Alpha { get; init; } -> Curve?` — 0 to 1 over the particle's life.
@@ -159,7 +159,7 @@ enum: Camera, Velocity, Ground `0.2.74`, Across `0.2.74`
 - `FaceCamera { get; init; } -> bool?` — Turn the mesh to the camera.
 - `FallbackTexture { get; init; } -> VfxTexture?` `0.2.63` — Optional PNG in the mod folder for the sprite drawn while `ParticleBlock.Model` is unavailable.
 - `Flipbook { get; init; } -> Flipbook?` — The texture is a grid of frames.
-- `Gravity { get; init; } -> float?` — Metres per second squared on world y: negative falls.
+- `Gravity { get; init; } -> float?` — Metres per second squared on the y axis of `ParticleBlock.Space`.
 - `Intensity { get; init; } -> float?` — Multiplies the colour, which may then exceed 1.
 - `Lifetime { get; init; } -> VfxRange?` — Seconds a particle lives: a number, or `(min, max)`.
 - `Lit { get; init; } -> bool?` — Take ambient and sun light through the fog volume.
@@ -175,6 +175,7 @@ enum: Camera, Velocity, Ground `0.2.74`, Across `0.2.74`
 - `Shader { get; init; } -> ParticleShader?` — Advanced: this mod's own particle hooks, a hook module built from HLSL with `kiln-vfxcook shader build` and linked...
 - `Shape { get; init; } -> SpawnShape?` — Where particles start, in the effect's space: `SpawnShape.Sphere`, `SpawnShape.Shell`, `SpawnShape.Hemisphere`...
 - `Size { get; init; } -> Curve?` — Metres over the particle's life.
+- `Space { get; init; } -> ParticleSpace?` `1.0.0` — Where a model or sprite moves after it spawns.
 - `SpawnRadius { get; init; } -> float?` — Metres: start inside a sphere this big.
 - `Speed { get; init; } -> VfxRange?` — Metres per second at spawn: a number, or `(min, max)`.
 - `Spin { get; init; } -> VfxRange?` — Degrees per second: a number, or `(min, max)`.
@@ -201,6 +202,9 @@ enum: Quad, QuadXz
 - `Constants { get; init; } -> IReadOnlyList<float>?` — Up to 8 finite numbers the hooks read as `c.user0` and `c.user1`.
 - `File { get; init; } -> string` — The hook module in the mod's folder, built with `kiln-vfxcook shader build` (`"shaders/build/swirl.spv"`).
 - `static implicit operator ParticleShader(string file) -> ParticleShader` — A hook module by its file.
+
+## ParticleSpace `1.0.0` — The axes a particle moves in after it spawns (`ParticleBlock.Space`).
+enum: World, Local
 
 ## ParticleTime `1.0.0` — What the clock of a particle's emitter follows (`ParticleBlock.Time`).
 enum: Real, Speed

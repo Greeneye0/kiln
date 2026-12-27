@@ -5,7 +5,10 @@
 // the overlay's external texture set (render_texture.cpp surface_source, which marks its use in this frame like an ImGui
 // draw, so its images stay until the frame completed): ImGui's texture layout, a SAMPLED_IMAGE, sampled with Kiln's own
 // immutable sampler at set 2. A surface tested against the scene depth reads the copy world faces read (faces.cpp
-// surface_depth: the newest copy recorded before this present began, from the last two frames), with faces.frag's test. Nothing of the game is read, called or hooked here; the depth tap is faces_depth.cpp's.
+// surface_depth: the newest copy recorded before this present began, from the last two frames), with faces.frag's test,
+// and projects with render.cpp's rendered-frame camera (camera/VisualFrameReady, stamped with vk_presents() so it matches
+// the same frame as the depth copy; falling back to ClientPlayerInput.camera). Nothing of the game is read, called or
+// hooked here; the depth tap is faces_depth.cpp's.
 // Locks: vk.cpp's g_mu (draw, device going) -> g_gpu_mu here (GPU objects, the frame's draws) -> faces.cpp's g_gpu_mu,
 // render_texture.cpp's g_rt_mu; g_mu here (the records; any thread) -> render.cpp's g_mu (the overlay's demand).
 #include "scene_surface.h"
@@ -15,6 +18,7 @@
 #include <cstdio>
 #include <cstring>
 #include <mutex>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -42,6 +46,15 @@ const KilnCapsApi* g_caps = nullptr;
 std::mutex g_cap_mu;
 std::atomic<bool> g_cap_dirty{true};
 std::atomic<uint32_t> g_shown{0};  // live surfaces without HIDDEN: the overlay plans a frame for them
+struct Probe {
+    KilnOwner owner;
+    ksurf::Desc rectangle;
+    KilnRenderProbe result{};
+    uint64_t started = kui::now_ms();
+    bool queued() const { return result.state == KILN_RENDER_PROBE_PENDING && !result.frame; }
+};
+std::map<KilnHandle, Probe> g_probes;
+std::atomic<bool> g_queued{false}, g_copying{false};
 std::atomic<uint32_t> g_last_drawn{0};
 std::atomic<bool> g_last_depth{false};
 std::atomic<uint64_t> g_drew_frames{0};
@@ -58,8 +71,10 @@ void refresh_overlay_locked() {
 bool sync_locked() {
     const uint32_t shown = g_core.shown_count();
     g_shown.store(shown, std::memory_order_relaxed);
-    kui::render_surface_demand(shown);
-    const bool depth = g_core.depth_wanted();
+    const bool queued = std::any_of(g_probes.begin(), g_probes.end(), [](const auto& p) { return p.second.queued(); });
+    g_queued.store(queued, std::memory_order_release);
+    kui::render_surface_demand(shown + queued);
+    const bool depth = queued || g_core.depth_wanted();
     kui::faces_depth::surfaces_wanted(depth);  // the tap copies the depth only while a surface or a batch wants it
     return depth;
 }
@@ -111,6 +126,12 @@ bool rows_stale() {
     return !g_reported_any || !(g_reported == RowKey{overlay, ds.feature, ds.layout_ok, ds.hook_failed, ds.faulted});
 }
 void on_overlay_changed() {
+    if (kui::vk::overlay_vk_state() == 2) {
+        std::lock_guard lk(g_mu);
+        for (auto& [h, p] : g_probes)
+            if (p.result.state == KILN_RENDER_PROBE_PENDING) p.result = ksurf::unknown("the overlay stopped drawing");
+        sync_locked();
+    }
     g_cap_dirty.store(false, std::memory_order_relaxed);
     report_rows();
 }
@@ -120,12 +141,14 @@ void KILN_CALL surface_owner_retiring(KilnOwner owner, void*) {
     std::lock_guard lk(g_mu);
     g_gone.insert(owner);
     g_core.owner_retired(owner);
+    std::erase_if(g_probes, [owner](const auto& p) { return p.second.owner == owner; });
     sync_locked();
 }
 void KILN_CALL world_event(const KilnWorldEvent* e, void*) {
     if (!e || e->kind != KILN_WORLD_CLIENT) return;
     std::lock_guard lk(g_mu);
     g_core.world(e->session, e->event == KILN_WORLD_STARTED);
+    g_probes.clear();
     sync_locked();
 }
 
@@ -146,6 +169,13 @@ T device_fn(PFN_vkGetDeviceProcAddr gdpa, VkDevice device, const char* name) {
     X(vkCmdSetScissor) X(vkCreateSampler) X(vkDestroySampler)
 
 struct Fns {
+    PFN_vkCreateBuffer vkCreateBuffer{};
+    PFN_vkDestroyBuffer vkDestroyBuffer{};
+    PFN_vkGetBufferMemoryRequirements vkGetBufferMemoryRequirements{};
+    PFN_vkBindBufferMemory vkBindBufferMemory{};
+    PFN_vkMapMemory vkMapMemory{};
+    PFN_vkUnmapMemory vkUnmapMemory{};
+    PFN_vkCmdCopyImageToBuffer vkCmdCopyImageToBuffer{};
 #define KS_FIELD(n) PFN_##n n = nullptr;
     KS_FNS(KS_FIELD)
 #undef KS_FIELD
@@ -167,15 +197,34 @@ struct Push {
 };
 static_assert(sizeof(Push) == 128, "scene_surface.vert / .frag push constants are 128 bytes");  // kiln-game-value: not a game value: Kiln's own shader push constants
 
+struct ProbeCopy {
+    KilnHandle handle{};
+    uint64_t serial{};
+    VkBuffer buffer{};
+    VkDeviceMemory memory{};
+    void* mapped{};
+    bool resolved = false, submitted = false;
+    float near_z{}, far_z{};
+    ksurf::Patch patch{};
+};
 struct Gpu {
+    std::vector<ProbeCopy> copies;
     VkDevice device = VK_NULL_HANDLE;
     Fns fn;
     // set 0: as faces.cpp's draw_dsl (R32 float storage image, FRAGMENT): faces' depth copy sets bind to it; set 1: as
     // ImGui's texture layout (SAMPLED_IMAGE, FRAGMENT): the overlay's external sets bind to it; set 2: Kiln's sampler
-    // (an immutable SAMPLER, FRAGMENT), one set for every draw
+    // (a SAMPLER, FRAGMENT; mutable since 1.0 so the mip chains' samplers bind to the same layout), the device's one
+    // set for every draw unless the picture carries a mip chain (1.0: a mod's own pixels)
     VkDescriptorSetLayout depth_dsl = VK_NULL_HANDLE, tex_dsl = VK_NULL_HANDLE, smp_dsl = VK_NULL_HANDLE;
     VkSampler sampler = VK_NULL_HANDLE;
     VkDescriptorSet smp_set = VK_NULL_HANDLE;
+    // the mip chains' samplers and their sets, by level count (1.0): linear filtering with a real maxLod (the device's
+    // sampler above has maxLod 0 for the captures' single-level pictures); a 4096 picture has 13 levels
+    struct MipS {
+        VkSampler sampler = VK_NULL_HANDLE;
+        VkDescriptorSet set = VK_NULL_HANDLE;
+    };
+    std::unordered_map<uint32_t, MipS> mips;
     VkPipelineLayout layout = VK_NULL_HANDLE;
     VkShaderModule vert = VK_NULL_HANDLE, frag = VK_NULL_HANDLE, frag_hdr = VK_NULL_HANDLE;
     std::vector<std::pair<std::pair<VkRenderPass, uint32_t>, VkPipeline>> pipes;  // per pass + output mode (newest last)
@@ -195,6 +244,8 @@ std::atomic<bool> g_has_retired{false};
 
 struct FrameDraw {
     VkDescriptorSet tex = VK_NULL_HANDLE;
+    VkDescriptorSet smp = VK_NULL_HANDLE;  // the sampler set: the mip chain's (1.0), or null for the device's
+    uint32_t mips = 1;                     // the picture's mip levels (prepare resolves smp from it)
     bool test = false;
     Push push{};
 };
@@ -211,10 +262,17 @@ struct FrameState {
 krender::Camera g_last_cam{};
 uint32_t g_cam_misses = 3;
 
+void free_probe(Gpu* g, ProbeCopy& copy) {
+    if (copy.mapped) g->fn.vkUnmapMemory(g->device, copy.memory);
+    if (copy.buffer) g->fn.vkDestroyBuffer(g->device, copy.buffer, nullptr);
+    if (copy.memory) g->fn.vkFreeMemory(g->device, copy.memory, nullptr);
+}
+
 void destroy_gpu(Gpu* g) {
     if (!g) return;
     auto& f = g->fn;
     if (f.vkDestroyImage) {
+        for (auto& copy : g->copies) free_probe(g, copy);
         for (auto& [k, p] : g->pipes) f.vkDestroyPipeline(g->device, p, nullptr);
         for (auto& [p, serial] : g->retired) f.vkDestroyPipeline(g->device, p, nullptr);
         if (g->dummy_view) f.vkDestroyImageView(g->device, g->dummy_view, nullptr);
@@ -227,7 +285,9 @@ void destroy_gpu(Gpu* g) {
         if (g->depth_dsl) f.vkDestroyDescriptorSetLayout(g->device, g->depth_dsl, nullptr);
         if (g->tex_dsl) f.vkDestroyDescriptorSetLayout(g->device, g->tex_dsl, nullptr);
         if (g->smp_dsl) f.vkDestroyDescriptorSetLayout(g->device, g->smp_dsl, nullptr);
-        if (g->pool) f.vkDestroyDescriptorPool(g->device, g->pool, nullptr);  // frees the stand-in's and the sampler's sets
+        for (auto& [levels, m] : g->mips)  // the mip chains' samplers (1.0); their sets go with the pool
+            if (m.sampler) f.vkDestroySampler(g->device, m.sampler, nullptr);
+        if (g->pool) f.vkDestroyDescriptorPool(g->device, g->pool, nullptr);  // frees the stand-in's, the sampler's and the mip chains' sets
         if (g->sampler) f.vkDestroySampler(g->device, g->sampler, nullptr);
     }
     delete g;
@@ -332,7 +392,9 @@ Gpu* make_gpu(const kui::faces::Frame& f, const char** why) {
     const VkDescriptorSetLayoutBinding depth_b{0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
     // as ImGui's DescriptorSetLayoutTexture (imgui_impl_vulkan.cpp): the overlay's external sets are allocated with it
     const VkDescriptorSetLayoutBinding tex_b{0, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
-    const VkDescriptorSetLayoutBinding smp_b{0, VK_DESCRIPTOR_TYPE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, &g->sampler};
+    // mutable since 1.0 (the device's sampler is written into its set below): the mip chains' samplers bind to the
+    // same layout, so one pipeline layout serves every draw
+    const VkDescriptorSetLayoutBinding smp_b{0, VK_DESCRIPTOR_TYPE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
     VkDescriptorSetLayoutCreateInfo dl{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
     dl.bindingCount = 1;
     dl.pBindings = &depth_b;
@@ -358,21 +420,33 @@ Gpu* make_gpu(const kui::faces::Frame& f, const char** why) {
         g->frag = make_module(g, kui::scene::kSceneSurfaceFragSpv, sizeof kui::scene::kSceneSurfaceFragSpv);
         ok = g->vert && g->frag;
     }
-    const VkDescriptorPoolSize sizes[2] = {{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1}, {VK_DESCRIPTOR_TYPE_SAMPLER, 1}};
+    // the stand-in's set, the device sampler's set and the mip chains' sets (1.0: a 4096 picture has 13 levels)
+    const VkDescriptorPoolSize sizes[2] = {{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1}, {VK_DESCRIPTOR_TYPE_SAMPLER, 15}};
     VkDescriptorPoolCreateInfo dp{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-    dp.maxSets = 2;
+    dp.maxSets = 16;
     dp.poolSizeCount = 2;
     dp.pPoolSizes = sizes;
     ok = ok && fn.vkCreateDescriptorPool(g->device, &dp, nullptr, &g->pool) == VK_SUCCESS;
     if (!ok) g->pool = VK_NULL_HANDLE;
     ok = ok && make_dummy(g);
-    if (ok) {  // the sampler's set: its one binding is immutable, nothing to write
+    if (ok) {  // the sampler's set: its one binding takes the device's sampler (mutable since 1.0, see smp_b)
         VkDescriptorSetAllocateInfo ai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
         ai.descriptorPool = g->pool;
         ai.descriptorSetCount = 1;
         ai.pSetLayouts = &g->smp_dsl;
         ok = fn.vkAllocateDescriptorSets(g->device, &ai, &g->smp_set) == VK_SUCCESS;
-        if (!ok) g->smp_set = VK_NULL_HANDLE;
+        if (!ok) {
+            g->smp_set = VK_NULL_HANDLE;
+        } else {
+            const VkDescriptorImageInfo info{g->sampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
+            VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+            w.dstSet = g->smp_set;
+            w.dstBinding = 0;
+            w.descriptorCount = 1;
+            w.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+            w.pImageInfo = &info;
+            fn.vkUpdateDescriptorSets(g->device, 1, &w, 0, nullptr);
+        }
     }
     if (!ok) {
         destroy_gpu(g);
@@ -380,6 +454,40 @@ Gpu* make_gpu(const kui::faces::Frame& f, const char** why) {
     }
     *why = "";
     return g;
+}
+
+// The mip chain's sampler and its set (1.0, #440): linear filtering with a real maxLod (the device's sampler has
+// maxLod 0 for the captures' single-level pictures), cached by level count. A failure caches an empty entry: the
+// draw falls back to the device's sampler (the base level only) instead of retrying every frame.
+VkDescriptorSet mip_sampler_set(Gpu* g, uint32_t levels) {
+    auto it = g->mips.find(levels);
+    if (it != g->mips.end()) return it->second.set;
+    Gpu::MipS m;
+    VkSamplerCreateInfo si{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+    si.magFilter = si.minFilter = VK_FILTER_LINEAR;
+    si.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+    si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    si.maxLod = static_cast<float>(levels - 1);
+    if (g->fn.vkCreateSampler(g->device, &si, nullptr, &m.sampler) == VK_SUCCESS) {
+        VkDescriptorSetAllocateInfo ai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+        ai.descriptorPool = g->pool;
+        ai.descriptorSetCount = 1;
+        ai.pSetLayouts = &g->smp_dsl;
+        if (g->fn.vkAllocateDescriptorSets(g->device, &ai, &m.set) == VK_SUCCESS) {
+            const VkDescriptorImageInfo info{m.sampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
+            VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+            w.dstSet = m.set;
+            w.dstBinding = 0;
+            w.descriptorCount = 1;
+            w.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+            w.pImageInfo = &info;
+            g->fn.vkUpdateDescriptorSets(g->device, 1, &w, 0, nullptr);
+        } else {
+            g->fn.vkDestroySampler(g->device, m.sampler, nullptr);
+            m.sampler = VK_NULL_HANDLE;
+        }
+    }
+    return g->mips.emplace(levels, m).first->second.set;
 }
 
 // Per overlay pass + output transfer; an older pass's pipeline goes once the frames that may draw with it completed.
@@ -532,6 +640,7 @@ KilnResult KILN_CALL release(KilnHandle surface) {
 }
 KilnResult KILN_CALL clear(KilnOwner owner) {
     std::lock_guard lk(g_mu);
+    std::erase_if(g_probes, [owner](const auto& p) { return p.second.owner == owner; });
     g_core.clear(owner);
     sync_locked();
     return KILN_OK;
@@ -580,6 +689,186 @@ void ready(const KilnApi* api, KilnOwner owner) {
 
 bool due() { return g_shown.load(std::memory_order_relaxed) > 0; }
 
+KilnResult KILN_CALL probe(KilnOwner owner, const KilnRenderSurface* area, KilnHandle* out) {
+    if (out) *out = 0;
+    if (!out || !area || area->size < sizeof *area) return KILN_ERR_INVALID_ARGUMENT;
+    KilnRenderSurface rectangle{};
+    rectangle.size = sizeof rectangle;
+    std::memcpy(rectangle.center, area->center, sizeof rectangle.center);
+    std::memcpy(rectangle.right, area->right, sizeof rectangle.right);
+    std::memcpy(rectangle.up, area->up, sizeof rectangle.up);
+    rectangle.width = area->width, rectangle.height = area->height;
+    rectangle.texture = 1;  // share read_surface's geometry checks without taking a picture
+    ksurf::Desc d;
+    if (ksurf::read_surface(&rectangle, &d) != KILN_OK) return KILN_ERR_INVALID_ARGUMENT;
+    {
+        std::lock_guard lk(g_mu);
+        if (g_gone.count(owner)) return KILN_ERR_REVOKED;
+        refresh_overlay_locked();
+        if (!g_backend.client || g_backend.overlay == 2) return KILN_ERR_UNAVAILABLE;
+        *out = kui::next_handle();
+        g_probes.emplace(*out, Probe{owner, d});
+        sync_locked();
+    }
+    want_depth(true);
+    return KILN_OK;
+}
+
+KilnResult KILN_CALL probe_read(KilnOwner owner, KilnHandle handle, KilnRenderProbe* out) {
+    if (out && out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lk(g_mu);
+    auto it = g_probes.find(handle);
+    if (it == g_probes.end() || it->second.owner != owner) return KILN_ERR_NOT_FOUND;
+    if (!out) {
+        g_probes.erase(it);
+        sync_locked();
+        return KILN_OK;
+    }
+    auto& p = it->second;
+    if (p.queued() && kui::now_ms() - p.started >= 2000) {
+        p.result = ksurf::unknown("no frame with scene depth arrived within two seconds");
+        sync_locked();
+    }
+    *out = p.result;
+    out->size = sizeof *out;
+    return KILN_OK;
+}
+
+bool probes_due() { return g_queued.load(std::memory_order_acquire); }
+
+static bool make_probe_buffer(Gpu* g, const kui::faces::Frame& f, ProbeCopy& copy) {
+    auto& fn = g->fn;
+    if (!fn.vkCmdCopyImageToBuffer) {
+#define LOAD_PROBE(n) if (!(fn.n = device_fn<PFN_##n>(f.gdpa, f.device, #n))) return false
+        LOAD_PROBE(vkCreateBuffer);
+        LOAD_PROBE(vkDestroyBuffer);
+        LOAD_PROBE(vkGetBufferMemoryRequirements);
+        LOAD_PROBE(vkBindBufferMemory);
+        LOAD_PROBE(vkMapMemory);
+        LOAD_PROBE(vkUnmapMemory);
+        LOAD_PROBE(vkCmdCopyImageToBuffer);
+#undef LOAD_PROBE
+    }
+    VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    bi.size = ksurf::kSamples * sizeof(float);
+    bi.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    if (fn.vkCreateBuffer(f.device, &bi, nullptr, &copy.buffer) != VK_SUCCESS) {
+        copy.buffer = VK_NULL_HANDLE;
+        return false;
+    }
+    VkMemoryRequirements req{};
+    fn.vkGetBufferMemoryRequirements(f.device, copy.buffer, &req);
+    VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    ai.allocationSize = req.size;
+    ai.memoryTypeIndex = fn.memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    if (ai.memoryTypeIndex == UINT32_MAX || fn.vkAllocateMemory(f.device, &ai, nullptr, &copy.memory) != VK_SUCCESS) {
+        copy.memory = VK_NULL_HANDLE;
+        return false;
+    }
+    if (fn.vkBindBufferMemory(f.device, copy.buffer, copy.memory, 0) != VK_SUCCESS ||
+        fn.vkMapMemory(f.device, copy.memory, 0, VK_WHOLE_SIZE, 0, &copy.mapped) != VK_SUCCESS) {
+        copy.mapped = nullptr;
+        return false;
+    }
+    return true;
+}
+
+bool record_probes(const kui::faces::Frame& f) {
+    std::lock_guard gl(g_gpu_mu);
+    ksurf::FrameIn in;
+    in.camera = kui::render_camera(&in.cam);
+    in.width = static_cast<float>(f.extent.width), in.height = static_cast<float>(f.extent.height);
+    kui::faces::SurfaceDepth sd{};
+    // The first call lets faces allocate the ring. Never pair yesterday's depth with a new pose.
+    const bool fresh = kui::faces::surface_depth(f, &sd) && sd.image && sd.presents + 1 == f.presents;
+    Gpu* g = fresh && in.camera ? gpu_locked(f) : nullptr;
+    std::lock_guard lk(g_mu);
+    bool copied = false;
+    for (auto& [handle, p] : g_probes) {
+        if (!p.queued()) continue;
+        if (!fresh || !in.camera) {
+            if (kui::now_ms() - p.started >= 2000)
+                p.result = ksurf::unknown(!in.camera ? "no camera for the picture" : "no current scene depth for the picture");
+            continue;
+        }
+        ProbeCopy copy{};
+        if (!ksurf::project_patch(p.rectangle, in, static_cast<uint32_t>(sd.w), static_cast<uint32_t>(sd.h), &copy.patch)) {
+            p.result = ksurf::unknown("the whole picture must be in view");
+            continue;
+        }
+        if (!g || !make_probe_buffer(g, f, copy)) {
+            if (g) free_probe(g, copy);
+            p.result = ksurf::unknown("could not make the depth read-back buffer");
+            continue;
+        }
+        copy.handle = handle, copy.serial = f.serial;
+        copy.near_z = sd.near_plane, copy.far_z = sd.far_plane;
+        g->copies.push_back(copy);
+        p.result.frame = f.presents;
+        VkBufferImageCopy regions[ksurf::kSamples]{};
+        for (uint32_t i = 0; i < ksurf::kSamples; ++i) {
+            auto& r = regions[i];
+            r.bufferOffset = i * sizeof(float);
+            r.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+            r.imageOffset = {copy.patch.points[i].u, copy.patch.points[i].v, 0};
+            r.imageExtent = {1, 1, 1};
+        }
+        if (!copied)
+            image_barrier(g->fn, f.commands, sd.image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                          VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_MEMORY_WRITE_BIT,
+                          VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
+        g->fn.vkCmdCopyImageToBuffer(f.commands, sd.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, copy.buffer, ksurf::kSamples, regions);
+        copied = true;
+    }
+    if (copied) {
+        image_barrier(g->fn, f.commands, sd.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL,
+                      VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT,
+                      VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+        VkMemoryBarrier mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+        mb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        mb.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+        g->fn.vkCmdPipelineBarrier(f.commands, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &mb, 0, nullptr, 0, nullptr);
+        g_copying.store(true, std::memory_order_release);
+    }
+    sync_locked();
+    return copied;
+}
+
+void probes_submitted(uint64_t serial, bool submitted) {
+    if (!g_copying.load(std::memory_order_acquire)) return;
+    std::lock_guard gl(g_gpu_mu);
+    if (g_gpu)
+        for (auto& copy : g_gpu->copies)
+            if (copy.serial == serial) {
+                copy.submitted = submitted;
+                copy.resolved = true;
+            }
+}
+
+// A release drops the record at once. The allocation stays with its device until the submission completes.
+static void collect_probes() {
+    std::lock_guard gl(g_gpu_mu);
+    if (!g_gpu) return;
+    std::erase_if(g_gpu->copies, [](ProbeCopy& copy) {
+        // A different present may collect between end_frame and probes_submitted.
+        if (!copy.resolved || !kui::vk::use_done(copy.serial)) return false;
+        {
+            std::lock_guard lk(g_mu);
+            auto it = g_probes.find(copy.handle);
+            if (it != g_probes.end() && it->second.result.state == KILN_RENDER_PROBE_PENDING) {
+                auto& r = it->second.result;
+                const uint64_t frame = r.frame;
+                r = copy.submitted ? ksurf::fit_patch(copy.patch, copy.near_z, copy.far_z, static_cast<const float*>(copy.mapped))
+                                   : ksurf::unknown("the frame was not submitted");
+                r.frame = frame;
+            }
+        }
+        free_probe(g_gpu, copy);
+        return true;
+    });
+    g_copying.store(!g_gpu->copies.empty(), std::memory_order_release);
+}
+
 bool plan(const kui::faces::Frame& f) {
     // the camera: the latest one, or the one before for up to two frames the camera's lock was busy (as world faces)
     krender::Camera cam{};
@@ -613,14 +902,19 @@ bool plan(const kui::faces::Frame& f) {
     }
     g_frame.had_depth = depth;
     g_frame.depth = depth ? sd.set : VK_NULL_HANDLE;
-    for (const ksurf::Draw& d : g_frame.plan.draws) {
+    for (ksurf::Draw& d : g_frame.plan.draws) {
         kui::rtex::SurfaceSource src;
         if (!kui::rtex::surface_source(d.texture, &src) || !src.tex_id) {  // marks the texture's use in this frame
             g_frame.failed.push_back({d.handle, KILN_RENDER_SURFACE_SHOWN_NO_TEXTURE});
             continue;
         }
+        if (d.light) {
+            kui::rtex::surface_light(d.light, f.presents, d.clip, d.meter);
+            d.dim();
+        }
         FrameDraw fd;
         fd.tex = reinterpret_cast<VkDescriptorSet>(static_cast<uintptr_t>(src.tex_id));
+        fd.mips = src.mip_levels;  // the picture's mip chain (1.0); prepare resolves the sampler set from it
         fd.test = d.test;
         std::memcpy(fd.push.c, d.clip, sizeof fd.push.c);
         std::memcpy(fd.push.uv, d.uv, sizeof fd.push.uv);
@@ -661,6 +955,9 @@ bool prepare(const kui::faces::Frame& f) {
         return false;
     }
     g_frame.pipe = pipe;
+    // the mip chains' samplers (1.0): resolved here, where the device's objects are; a null falls back to the device's
+    for (FrameDraw& fd : g_frame.draws)
+        if (fd.mips > 1) fd.smp = mip_sampler_set(g, fd.mips);
     // the stand-in (bound by untested draws): GENERAL and cleared, each frame (a 1x1 image)
     image_barrier(g->fn, f.commands, g->dummy, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0,
                   VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
@@ -706,7 +1003,8 @@ void record(VkCommandBuffer cb, VkRenderPass, VkExtent2D extent) {
     f.vkCmdSetViewport(cb, 0, 1, &vp);
     f.vkCmdSetScissor(cb, 0, 1, &sc);
     for (const FrameDraw& d : g_frame.draws) {
-        const VkDescriptorSet sets[3] = {d.test && g_frame.depth ? g_frame.depth : g->dummy_set, d.tex, g->smp_set};
+        const VkDescriptorSet sets[3] = {d.test && g_frame.depth ? g_frame.depth : g->dummy_set, d.tex,
+                                         d.smp ? d.smp : g->smp_set};  // the mip chain's sampler, or the device's (1.0)
         f.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g->layout, 0, 3, sets, 0, nullptr);
         f.vkCmdPushConstants(cb, g->layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(Push), &d.push);
         f.vkCmdDraw(cb, 6, 1, 0, 0);
@@ -715,6 +1013,7 @@ void record(VkCommandBuffer cb, VkRenderPass, VkExtent2D extent) {
 }
 
 void after_present() {
+    if (g_copying.load(std::memory_order_acquire)) collect_probes();
     if (g_has_retired.load(std::memory_order_relaxed)) {
         std::lock_guard gl(g_gpu_mu);
         if (g_gpu) collect_locked(g_gpu);
@@ -726,6 +1025,13 @@ void after_present() {
 void device_gone(VkDevice device) {
     std::lock_guard gl(g_gpu_mu);
     if (g_gpu && g_gpu->device == device) {
+        {
+            std::lock_guard lk(g_mu);
+            for (auto& [h, p] : g_probes)
+                if (p.result.state == KILN_RENDER_PROBE_PENDING) p.result = ksurf::unknown("the graphics device went away");
+            sync_locked();
+        }
+        g_copying.store(false, std::memory_order_release);
         destroy_gpu(g_gpu);  // the device is idle: what was made on it goes now
         g_gpu = nullptr;
         g_frame = FrameState{};

@@ -324,10 +324,19 @@ uint8_t KILN_CALL internal_any_active(void) {
     return g_pose_index.any_tracked() ? 1u : 0u;
 }
 
+uint8_t KILN_CALL internal_can_run(void) {
+    if (!g_prog_registered || !g_world || !g_prog) return 0;
+    KilnWorldProgramInfo info{};
+    info.size = sizeof info;
+    const KilnResult rc = g_world->program_info(g_prog, &info);
+    return hs::program_can_run(true, rc, info.state) ? 1u : 0u;
+}
+
 const KilnHitShapesInternalApi kInternalTable = {
     {sizeof(KilnHitShapesInternalApi), KILN_HIT_SHAPES_INTERNAL_VERSION},
     &internal_lookup_part,
     &internal_any_active,
+    &internal_can_run,
 };
 
 bool runtime_available() {

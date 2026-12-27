@@ -3446,6 +3446,7 @@
           "applies": "worldLoad",
           "ops": "number",
           "readOnly": false,
+          "joinedClient": "now",
           "min": 0,
           "max": 10
         },
@@ -5434,6 +5435,19 @@
           "min": 0,
           "max": 1000000,
           "unit": "m"
+        },
+        "uiTextureBytes": {
+          "id": 946,
+          "since": "1.0.0",
+          "kind": "int",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": 134217728,
+          "max": 2147483647,
+          "unit": "bytes"
         }
       },
       "retired": {},
@@ -11031,6 +11045,34 @@
           "max": 65536,
           "save": "session",
           "replicates": "none"
+        },
+        "near": {
+          "id": 6,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "joinedClient": "localOnly",
+          "min": 0,
+          "max": 3.4028234663852886e+38,
+          "unit": "m",
+          "save": "session",
+          "replicates": "none"
+        },
+        "far": {
+          "id": 7,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "joinedClient": "localOnly",
+          "min": 0,
+          "max": 3.4028234663852886e+38,
+          "unit": "m",
+          "save": "session",
+          "replicates": "none"
         }
       },
       "retired": {},
@@ -11119,6 +11161,44 @@
           },
           "receipt": {
             "ended": "bool"
+          },
+          "pending": false
+        },
+        "clip": {
+          "arguments": {
+            "near": {
+              "type": "number",
+              "required": true,
+              "min": 0,
+              "max": 3.4028234663852886e+38
+            },
+            "far": {
+              "type": "number",
+              "required": true,
+              "min": 0,
+              "max": 3.4028234663852886e+38
+            },
+            "durationMs": {
+              "type": "int",
+              "required": true,
+              "min": 1,
+              "max": 120000
+            },
+            "fov": {
+              "type": "number",
+              "required": false,
+              "min": 1,
+              "max": 179
+            },
+            "priority": {
+              "type": "int",
+              "required": false,
+              "min": -1000,
+              "max": 1000
+            }
+          },
+          "receipt": {
+            "lease": "int"
           },
           "pending": false
         }
@@ -11593,7 +11673,8 @@
                 "sneak",
                 "sprint",
                 "special",
-                "glide"
+                "glide",
+                "secondaryButton"
               ]
             },
             "samples": {
@@ -11676,6 +11757,34 @@
           "joinedClient": "localOnly",
           "save": "session",
           "replicates": "none"
+        },
+        "lights.reach.min": {
+          "id": 3,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "joinedClient": "localOnly",
+          "min": 0,
+          "max": 3.4028234663852886e+38,
+          "unit": "m",
+          "save": "session",
+          "replicates": "none"
+        },
+        "lights.reach.max": {
+          "id": 4,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "joinedClient": "localOnly",
+          "min": 0,
+          "max": 3.4028234663852886e+38,
+          "unit": "m",
+          "save": "session",
+          "replicates": "none"
         }
       },
       "retired": {},
@@ -11689,7 +11798,10 @@
         "key": "world",
         "worldKind": "client",
         "names": {
-          "types": {},
+          "types": {
+            "lights": "Lights",
+            "lights.reach": "Reach"
+          },
           "enums": {},
           "properties": {}
         }
@@ -11737,6 +11849,33 @@
         "gameUi": {
           "arguments": {},
           "receipt": {},
+          "pending": false
+        },
+        "setLightReach": {
+          "arguments": {
+            "min": {
+              "type": "number",
+              "required": true,
+              "min": 0,
+              "max": 3.4028234663852886e+38
+            },
+            "max": {
+              "type": "number",
+              "required": true,
+              "min": 0,
+              "max": 3.4028234663852886e+38
+            }
+          },
+          "receipt": {
+            "queued": "bool"
+          },
+          "pending": false
+        },
+        "clearLightReach": {
+          "arguments": {},
+          "receipt": {
+            "cleared": "bool"
+          },
           "pending": false
         }
       }
@@ -12801,6 +12940,7 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
+          "joinedClient": "restart",
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,
           "unit": "degrees"
@@ -14133,6 +14273,200 @@
           "joinedClient": "localOnly",
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38
+        },
+        "decorative.noiseBlend": {
+          "id": 18,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "dangerous.noiseBlend": {
+          "id": 19,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "deadly.noiseBlend": {
+          "id": 20,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "cloud.noiseBlend": {
+          "id": 21,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "trees.noiseBlend": {
+          "id": 22,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "cameraFade.slope": {
+          "id": 23,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "formula": "fog.cameraFadeSlope"
+        },
+        "cameraFade.offset": {
+          "id": 24,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "formula": "fog.cameraFadeOffset"
+        },
+        "cameraFade.power": {
+          "id": 25,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "noise.detail.scaleX": {
+          "id": 26,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "noise.detail.scaleY": {
+          "id": 27,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "noise.detail.scaleZ": {
+          "id": 28,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "noise.detail.morphSpeed": {
+          "id": 29,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "noise.cloud.tiling": {
+          "id": 30,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "noise.cloud.windScale": {
+          "id": 31,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "noise.barrier.scale": {
+          "id": 32,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "noise.barrier.morphSpeed": {
+          "id": 33,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         }
       },
       "retired": {},
@@ -14164,7 +14498,12 @@
             "trees": "FogTrees",
             "weather": "FogWeather",
             "barrier": "FogBarrier",
-            "height": "FogHeight"
+            "height": "FogHeight",
+            "cameraFade": "FogCameraFade",
+            "noise": "FogNoise",
+            "noise.detail": "FogNoiseDetail",
+            "noise.cloud": "FogNoiseCloud",
+            "noise.barrier": "FogNoiseBarrier"
           },
           "enums": {},
           "properties": {}
@@ -14693,7 +15032,8 @@
           ],
           "taps": [
             "slotLoaded",
-            "confirmInsert"
+            "confirmInsert",
+            "screenBegin"
           ],
           "thread": "clientMain",
           "params": [
@@ -14719,11 +15059,19 @@
               "checked": false,
               "reads": [],
               "writes": []
+            },
+            {
+              "name": "screenBegin",
+              "mode": "observe",
+              "checked": false,
+              "reads": [],
+              "writes": []
             }
           ],
           "capability": "",
           "tapCapabilities": [
             "ui.character_preview_backend",
+            "",
             ""
           ],
           "callingConvention": "win64",
@@ -14736,6 +15084,11 @@
             },
             {
               "symbol": "ui/ConfirmFrameInsert",
+              "mutatesMemory": false,
+              "order": null
+            },
+            {
+              "symbol": "ui/NativeScreenBegin",
               "mutatesMemory": false,
               "order": null
             }
@@ -15964,6 +16317,7 @@
           "stability": "internal",
           "symbol": "chatui/TextInputProcess",
           "modes": [
+            "call",
             "before",
             "after"
           ],
@@ -16977,7 +17331,14 @@
           "capability": "",
           "tapCapabilities": [],
           "callingConvention": "win64",
-          "sret": false
+          "sret": false,
+          "calls": [
+            {
+              "name": "picture",
+              "callee": "ui.mapPicture",
+              "symbol": "ui/MapCanvasDraw.PictureCall"
+            }
+          ]
         },
         "ui.entityScreenToggle": {
           "id": 78,
@@ -17618,6 +17979,13 @@
               "symbol": "ui/DetailLinesAppend",
               "mutatesMemory": false,
               "order": null
+            }
+          ],
+          "calls": [
+            {
+              "name": "textColumnEnd",
+              "callee": "ui.frameEnd",
+              "symbol": "ui/ItemDetail.TextColumnEndCall"
             }
           ]
         },
@@ -29886,6 +30254,13 @@
               "mutatesMemory": false,
               "order": null
             }
+          ],
+          "calls": [
+            {
+              "name": "rowsBegin",
+              "callee": "world.iterBegin",
+              "symbol": "preview/LocalProducer.RowsBeginCall"
+            }
           ]
         },
         "preview.clientTeardown": {
@@ -38397,7 +38772,7 @@
           "kind": "function",
           "side": "client",
           "stability": "internal",
-          "symbol": "render/InstanceBind",
+          "symbol": "body/InstanceBindPose",
           "modes": [
             "call"
           ],
@@ -39419,7 +39794,14 @@
           "capability": "",
           "tapCapabilities": [],
           "callingConvention": "win64",
-          "sret": false
+          "sret": false,
+          "calls": [
+            {
+              "name": "pinEditor",
+              "callee": "ui.pinEditor",
+              "symbol": "ui/MapInput.PinEditorCall"
+            }
+          ]
         },
         "ui.mapFilterMenu": {
           "id": 759,
@@ -39431,6 +39813,7 @@
           "modes": [
             "observe",
             "before",
+            "after",
             "override"
           ],
           "taps": [],
@@ -39751,7 +40134,14 @@
           "capability": "",
           "tapCapabilities": [],
           "callingConvention": "win64",
-          "sret": false
+          "sret": false,
+          "calls": [
+            {
+              "name": "picture",
+              "callee": "ui.image",
+              "symbol": "ui/PlaySelectTile.PictureCall"
+            }
+          ]
         },
         "ui.playSelectTileTexts": {
           "id": 771,
@@ -39976,6 +40366,7 @@
           "stability": "internal",
           "symbol": "players/ButtonHeld",
           "modes": [
+            "call",
             "observe"
           ],
           "taps": [],
@@ -40113,7 +40504,9 @@
           "modes": [
             "observe"
           ],
-          "taps": [],
+          "taps": [
+            "hold"
+          ],
           "thread": "jobWorker",
           "params": [
             "context:opaquePtr@rcx"
@@ -40121,11 +40514,34 @@
           "returns": "void",
           "returnSize": 0,
           "stackArgs": 0,
-          "tapMasks": [],
+          "tapMasks": [
+            {
+              "name": "hold",
+              "mode": "modify",
+              "checked": true,
+              "reads": [
+                "programCtx:opaquePtr@rsi",
+                "frameBase:opaquePtr@rbp",
+                "stack:opaquePtr@rsp"
+              ],
+              "writes": [
+                "nextIp:u64@rip"
+              ]
+            }
+          ],
           "capability": "",
-          "tapCapabilities": [],
+          "tapCapabilities": [
+            "world.teleport_wait"
+          ],
           "callingConvention": "win64",
           "sret": false,
+          "tapOptions": [
+            {
+              "symbol": "world/TeleportApplyHold",
+              "mutatesMemory": false,
+              "order": null
+            }
+          ],
           "calls": [
             {
               "name": "firstRow",
@@ -40599,7 +41015,7 @@
           "kind": "function",
           "side": "client",
           "stability": "internal",
-          "symbol": "render/GroupPose",
+          "symbol": "anim/PoseSubmit",
           "modes": [
             "call"
           ],
@@ -40676,7 +41092,7 @@
           "kind": "function",
           "side": "client",
           "stability": "internal",
-          "symbol": "render/SkeletonSubmit",
+          "symbol": "ownpose/Submit",
           "modes": [
             "observe"
           ],
@@ -41803,50 +42219,330 @@
             }
           ]
         },
-        "world.teleportLanding": {
-          "id": 902,
+        "ui.settingOptionBool": {
+          "id": 945,
           "since": "1.0.0",
           "kind": "function",
-          "side": "both",
+          "side": "client",
           "stability": "internal",
-          "symbol": "world/TeleportApply",
-          "modes": [],
-          "taps": [
-            "hold"
+          "symbol": "ui/SettingOptionBool",
+          "modes": [
+            "call"
           ],
-          "thread": "jobWorker",
-          "params": [],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "desc:opaquePtr@rcx",
+            "value:opaquePtr@rdx"
+          ],
+          "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "ui.native_pass.option",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.postSelectCharacter": {
+          "id": 970,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "emf/PostSelectCharacter",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "uiRoot:opaquePtr@rcx",
+            "player:u32@edx",
+            "slot:u16@r8w"
+          ],
+          "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.postSelectWorld": {
+          "id": 971,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "emf/PostSelectWorld",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "uiRoot:opaquePtr@rcx",
+            "slot:u16@dx"
+          ],
+          "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.postSessionArea": {
+          "id": 972,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "emf/PostSessionArea",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "uiRoot:opaquePtr@rcx",
+            "mode:u8@dl"
+          ],
+          "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.postStart": {
+          "id": 973,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "emf/PostStart",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "uiRoot:opaquePtr@rcx"
+          ],
+          "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.postListWorlds": {
+          "id": 974,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/PostListWorlds",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "uiRoot:opaquePtr@rcx",
+            "first:u32@edx",
+            "count:u32@r8d"
+          ],
+          "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.tileRowBegin": {
+          "id": 975,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/TileRowBegin",
+          "modes": [
+            "observe"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "scope:opaquePtr@rcx",
+            "name:constOpaquePtr@rdx",
+            "spacing:f32@xmm2"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.meshBuffer": {
+          "id": 1002,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/MeshBuffer",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "range:constOpaquePtr@rcx"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.meshLayoutCreate": {
+          "id": 1003,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/MeshLayoutCreate",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "backend:opaquePtr@rcx",
+            "description:constOpaquePtr@rdx"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.meshPipelineCreate": {
+          "id": 1004,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/MeshPipelineCreate",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "backend:opaquePtr@rcx",
+            "description:constOpaquePtr@rdx"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.meshObjectRelease": {
+          "id": 1005,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/MeshObjectRelease",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "graphics:opaquePtr@rcx",
+            "object:opaquePtr@rdx"
+          ],
           "returns": "void",
           "returnSize": 0,
           "stackArgs": 0,
-          "tapMasks": [
-            {
-              "name": "hold",
-              "mode": "modify",
-              "checked": true,
-              "reads": [
-                "programCtx:opaquePtr@rsi",
-                "frameBase:opaquePtr@rbp",
-                "stack:opaquePtr@rsp"
-              ],
-              "writes": [
-                "nextIp:u64@rip"
-              ]
-            }
-          ],
-          "capability": "world.teleport_wait",
-          "tapCapabilities": [
-            "world.teleport_wait"
-          ],
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
           "callingConvention": "win64",
-          "sret": false,
-          "tapOptions": [
-            {
-              "symbol": "world/TeleportApplyHold",
-              "mutatesMemory": false,
-              "order": null
-            }
-          ]
+          "sret": false
+        },
+        "render.graphClose": {
+          "id": 1006,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/GraphClose",
+          "modes": [
+            "before"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "ownerSlot:opaquePtr@rcx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.meshDepth": {
+          "id": 1007,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/MeshDepth",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "destination:opaquePtr@rcx",
+            "state:constOpaquePtr@rdx"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
         },
         "world.actorRotation": {
           "id": 1030,
@@ -42081,7 +42777,7 @@
           "kind": "function",
           "side": "client",
           "stability": "internal",
-          "symbol": "render/SceneInstanceTransform",
+          "symbol": "body/InstanceSetTransformsThunk",
           "modes": [],
           "taps": [],
           "thread": "any",
@@ -43198,6 +43894,11 @@
               "name": "shroudTimer",
               "callee": "ui.hudShroudTimer",
               "symbol": "ui/SurvivalMeters.ShroudTimerCall"
+            },
+            {
+              "name": "shroudMessage",
+              "callee": "ui.hudShroudMessage",
+              "symbol": "ui/SurvivalMeters.ShroudMessageCall"
             }
           ]
         },
@@ -43416,6 +44117,11 @@
               "symbol": "ui/PlaySelectMenu.TileFocusCall"
             },
             {
+              "name": "tileRow",
+              "callee": "ui.tileRowBegin",
+              "symbol": "ui/PlaySelectMenu.TileRowCall"
+            },
+            {
               "name": "tileSize",
               "callee": "ui.frameSetSize",
               "symbol": "ui/PlaySelectMenu.TileSizeCall"
@@ -43466,11 +44172,17 @@
           "side": "client",
           "stability": "internal",
           "symbol": "ui/TextInputDialog",
-          "modes": [],
+          "modes": [
+            "call",
+            "before",
+            "after"
+          ],
           "taps": [],
           "thread": "clientMain",
-          "params": [],
-          "returns": "void",
+          "params": [
+            "desc:opaquePtr@rcx"
+          ],
+          "returns": "s32",
           "returnSize": 0,
           "stackArgs": 0,
           "tapMasks": [],
@@ -43535,6 +44247,1202 @@
               "name": "travelCheck",
               "callee": "players.travelRefusal",
               "symbol": "players/LocalTravelRefusal.TravelCheckCall"
+            }
+          ]
+        },
+        "ui.adaptiveTriggers": {
+          "id": 1089,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "service",
+          "symbol": "triggers/AdaptiveTriggers",
+          "modes": [
+            "observe"
+          ],
+          "taps": [
+            "picked"
+          ],
+          "thread": "clientMain",
+          "params": [
+            "context:opaquePtr@rcx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [
+            {
+              "name": "picked",
+              "mode": "observe",
+              "checked": false,
+              "reads": [
+                "effect:u64@rbx",
+                "settings:opaquePtr@rdi"
+              ],
+              "writes": []
+            }
+          ],
+          "capability": "ui.pad_triggers.game",
+          "tapCapabilities": [
+            "ui.pad_triggers.game"
+          ],
+          "callingConvention": "win64",
+          "sret": false,
+          "tapOptions": [
+            {
+              "symbol": "triggers/AdaptiveTriggersPicked",
+              "mutatesMemory": false,
+              "order": null
+            }
+          ]
+        },
+        "client.cursor": {
+          "id": 1140,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "client/CursorSystem",
+          "modes": [],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "rowsBegin",
+              "callee": "world.iterBegin",
+              "symbol": "client/CursorSystem.RowsBeginCall"
+            }
+          ]
+        },
+        "items.actionbarSetup": {
+          "id": 1141,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "items/ActionbarSetupSystem",
+          "modes": [],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "rowsBegin",
+              "callee": "world.iterBegin",
+              "symbol": "items/ActionbarSetupSystem.RowsBeginCall"
+            }
+          ]
+        },
+        "visuals.collectionModels": {
+          "id": 1142,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "visuals/CollectionModelsSystem",
+          "modes": [],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "rowsBegin",
+              "callee": "world.iterBegin",
+              "symbol": "visuals/CollectionModelsSystem.RowsBeginCall"
+            }
+          ]
+        },
+        "items.inventorySetup": {
+          "id": 1143,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "items/InventorySetupSystem",
+          "modes": [],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "rowsBegin",
+              "callee": "world.iterBegin",
+              "symbol": "items/InventorySetupSystem.RowsBeginCall"
+            }
+          ]
+        },
+        "items.inventorySetupInit": {
+          "id": 1144,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "items/InventorySetupInitSystem",
+          "modes": [],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "rowsBegin",
+              "callee": "world.iterBegin",
+              "symbol": "items/InventorySetupInitSystem.RowsBeginCall"
+            }
+          ]
+        },
+        "ui.unlockedRecipes": {
+          "id": 1145,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/UnlockedRecipesSystem",
+          "modes": [],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "rowsBegin",
+              "callee": "world.iterBegin",
+              "symbol": "ui/UnlockedRecipesSystem.RowsBeginCall"
+            }
+          ]
+        },
+        "ui.playStateUiOpacity": {
+          "id": 1170,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/PlayStateUiOpacity",
+          "modes": [],
+          "taps": [
+            "opacity"
+          ],
+          "thread": "clientMain",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [
+            {
+              "name": "opacity",
+              "mode": "modify",
+              "checked": false,
+              "reads": [],
+              "writes": [
+                "opacity:f32@xmm0"
+              ]
+            }
+          ],
+          "capability": "ui.game_hud_play_hide",
+          "tapCapabilities": [
+            "ui.game_hud_play_hide"
+          ],
+          "callingConvention": "win64",
+          "sret": false,
+          "tapOptions": [
+            {
+              "symbol": "ui/PlayStateUiOpacity",
+              "mutatesMemory": false,
+              "order": null
+            }
+          ]
+        },
+        "gameplay.offerDistance": {
+          "id": 1171,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "gameplay/OfferDistance",
+          "modes": [
+            "after"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "query:opaquePtr@rcx",
+            "hits:opaquePtr@rdx",
+            "root:u32@r8",
+            "feet:opaquePtr@r9"
+          ],
+          "returns": "f32",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "gameplay.offer_reach",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "audio.mixVoice": {
+          "id": 1190,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "audio/MixVoice",
+          "modes": [
+            "before",
+            "cancel"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "output:opaquePtr@rcx",
+            "source:opaquePtr@rdx",
+            "voice:opaquePtr@r8",
+            "mixer:opaquePtr@r9",
+            "send:opaquePtr@stack0",
+            "listener:opaquePtr@stack1",
+            "gain:f32@stack2"
+          ],
+          "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 3,
+          "tapMasks": [],
+          "capability": "audio.mixer",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "audio.updateLoads": {
+          "id": 1191,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "audio/UpdateLoads",
+          "modes": [
+            "after"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "mixer:opaquePtr@rcx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "audio.mixer",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "audio.queueAudio": {
+          "id": 1192,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "audio/QueueAudio",
+          "modes": [
+            "before"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "queue:opaquePtr@rcx",
+            "command:opaquePtr@rdx",
+            "timeout:s64@r8"
+          ],
+          "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "audio.mixer",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "audio.sceneLookup": {
+          "id": 1193,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "audio/SceneLookup",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "system:opaquePtr@rcx",
+            "scene:u32@edx"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "audio.mixer",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "audio.busLookup": {
+          "id": 1194,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "audio/BusLookup",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "mixer:opaquePtr@rcx",
+            "bus:u32@edx"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "audio.mixer",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "audio.cacheIndex": {
+          "id": 1195,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "audio/CacheIndex",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "cache:opaquePtr@rcx",
+            "handle:opaquePtr@rdx"
+          ],
+          "returns": "u64",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "audio.mixer",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "audio.retainSample": {
+          "id": 1196,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "audio/RetainSample",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "mixer:opaquePtr@rcx",
+            "handle:u32@edx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "audio.mixer",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "audio.releaseSample": {
+          "id": 1197,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "audio/ReleaseSample",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "mixer:opaquePtr@rcx",
+            "handle:u32@edx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "audio.mixer",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "audio.soundClock": {
+          "id": 1198,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "audio/SoundClock",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [],
+          "returns": "s64",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "audio.mixer",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "world.shroudSet": {
+          "id": 1250,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "world/ShroudSet",
+          "modes": [
+            "call",
+            "observe"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "mapping:opaquePtr@rcx",
+            "patch:u32@edx",
+            "shroudOn:u8@r8b"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "world.shroudUpdate": {
+          "id": 1251,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "world/ShroudUpdate",
+          "modes": [
+            "observe"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "mapping:opaquePtr@rcx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "saves.checkHeader": {
+          "id": 1252,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "saves/CheckHeader",
+          "modes": [
+            "observe"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "bytes:opaquePtr@rcx"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "saves.start": {
+          "id": 1253,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "saves/Start",
+          "modes": [
+            "observe"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "output:opaquePtr@rcx",
+            "writer:opaquePtr@rdx",
+            "key:constOpaquePtr@r8",
+            "id:constOpaquePtr@r9",
+            "name:opaquePtr@stack0",
+            "account:u64@stack1"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 2,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "build.tilePoll": {
+          "id": 1254,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "build/TilePoll",
+          "modes": [
+            "observe"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "output:opaquePtr@rcx",
+            "queue:opaquePtr@rdx"
+          ],
+          "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "build.tileReads": {
+          "id": 1255,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "build/TileReads",
+          "modes": [],
+          "taps": [],
+          "thread": "any",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "firstPoll",
+              "callee": "build.tilePoll",
+              "symbol": "build/TileReads.FirstPollCall"
+            },
+            {
+              "name": "nextPoll",
+              "callee": "build.tilePoll",
+              "symbol": "build/TileReads.NextPollCall"
+            }
+          ]
+        },
+        "render.fogModelLoad": {
+          "id": 1256,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/FogModelLoad",
+          "modes": [
+            "observe"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "manager:opaquePtr@rcx",
+            "handle:constOpaquePtr@rdx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.fogModelUpdate": {
+          "id": 1257,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/FogModelUpdate",
+          "modes": [
+            "observe"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "scene:opaquePtr@rcx",
+            "level:constOpaquePtr@rdx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.mapPictureJob": {
+          "id": 1258,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/MapPictureJob",
+          "modes": [],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "copy",
+              "callee": "ui.mapPictureCopy",
+              "symbol": "ui/MapPictureJob.CopyCall"
+            }
+          ]
+        },
+        "ui.mapPictureCopy": {
+          "id": 1259,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/MapPictureCopy",
+          "modes": [
+            "observe"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "job:opaquePtr@rcx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.mapPicture": {
+          "id": 1260,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/MapPicture",
+          "modes": [
+            "observe"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "ui:opaquePtr@rcx",
+            "image:opaquePtr@rdx",
+            "key:constOpaquePtr@r8"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.hudShroudMessage": {
+          "id": 1261,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/HudShroudMessage",
+          "modes": [
+            "observe"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "state:opaquePtr@rcx",
+            "animation:opaquePtr@rdx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.shroudSounds": {
+          "id": 1262,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/ShroudSounds",
+          "modes": [],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "deadly",
+              "callee": "ui.playSound",
+              "symbol": "ui/ShroudSounds.DeadlyCall"
+            },
+            {
+              "name": "enter",
+              "callee": "ui.playSoundPaused",
+              "symbol": "ui/ShroudSounds.EnterCall"
+            }
+          ]
+        },
+        "ui.playSoundPaused": {
+          "id": 1263,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/PlaySoundPaused",
+          "modes": [
+            "observe"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "last:opaquePtr@rcx",
+            "sound:opaquePtr@rdx",
+            "wait:s64@r8"
+          ],
+          "returns": "u64",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "quests.playerHas": {
+          "id": 1264,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "quests/PlayerHas",
+          "modes": [
+            "call",
+            "observe"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "registry:opaquePtr@rcx",
+            "knowledge:constOpaquePtr@rdx",
+            "player:s32@r8d"
+          ],
+          "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "assets.resourceGet": {
+          "id": 1265,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "assets/ResourceGet",
+          "modes": [
+            "call",
+            "observe"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "output:opaquePtr@rcx",
+            "registry:opaquePtr@rdx",
+            "handle:u32@r8d"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "assets.resourceRelease": {
+          "id": 1266,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "assets/ResourceRelease",
+          "modes": [
+            "call",
+            "observe"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "registry:opaquePtr@rcx",
+            "handle:u32@edx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.pinEditor": {
+          "id": 1267,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/PinEditor",
+          "modes": [
+            "observe"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "anchor:opaquePtr@rcx",
+            "pin:opaquePtr@rdx"
+          ],
+          "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.altarRename": {
+          "id": 1268,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/AltarRename",
+          "modes": [
+            "call",
+            "observe"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "unused:opaquePtr@rcx",
+            "entity:u32@edx",
+            "name:constOpaquePtr@r8"
+          ],
+          "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.lootHud": {
+          "id": 1269,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/LootHud",
+          "modes": [],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "itemView",
+              "callee": "ui.itemView",
+              "symbol": "ui/LootHud.ItemViewCall"
+            }
+          ]
+        },
+        "ui.itemView": {
+          "id": 1270,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/ItemView",
+          "modes": [
+            "observe"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "request:opaquePtr@rcx",
+            "b:u64@rdx",
+            "c:u64@r8",
+            "d:u64@r9"
+          ],
+          "returns": "u64",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "world.shroudStep": {
+          "id": 1271,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "world/ShroudStep",
+          "modes": [],
+          "taps": [],
+          "thread": "serverTick",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "update",
+              "callee": "world.shroudUpdate",
+              "symbol": "world/ShroudStep.UpdateCall"
+            }
+          ]
+        },
+        "world.shroudCreate": {
+          "id": 1272,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "world/ShroudCreate",
+          "modes": [],
+          "taps": [],
+          "thread": "any",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "update",
+              "callee": "world.shroudUpdate",
+              "symbol": "world/ShroudCreate.UpdateCall"
+            }
+          ]
+        },
+        "world.shroudClientStep": {
+          "id": 1273,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "world/ShroudClientStep",
+          "modes": [],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "update",
+              "callee": "world.shroudUpdate",
+              "symbol": "world/ShroudClientStep.UpdateCall"
+            }
+          ]
+        },
+        "world.shroudRootGone": {
+          "id": 1274,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "world/ShroudRootGone",
+          "modes": [],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "clear",
+              "callee": "world.shroudSet",
+              "symbol": "world/ShroudRootGone.ClearCall"
+            }
+          ]
+        },
+        "world.shroudClientRootGone": {
+          "id": 1275,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "world/ShroudClientRootGone",
+          "modes": [],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "clear",
+              "callee": "world.shroudSet",
+              "symbol": "world/ShroudClientRootGone.ClearCall"
             }
           ]
         }
@@ -44666,7 +46574,9 @@
         "raw": "refused",
         "entries": [],
         "names": {
-          "types": {},
+          "types": {
+            "glideTurn": "KilnGlideTurnRule"
+          },
           "enums": {},
           "properties": {}
         },
@@ -44878,6 +46788,31 @@
           "min": 0,
           "max": 1.7976931348623157e+308
         },
+        "glideTurn.diveOnHeldForward": {
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "joinedClient": "now"
+        },
+        "glideTurn.factor": {
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "now",
+          "min": -1.7976931348623157e+308,
+          "max": 1.7976931348623157e+308
+        },
+        "glideTurn.factorWhileBack": {
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "now",
+          "min": -1.7976931348623157e+308,
+          "max": 1.7976931348623157e+308
+        },
         "ignoreActiveAltarRemovalInhibitors": {
           "kind": "bool",
           "applies": "now",
@@ -44928,6 +46863,13 @@
           "joinedClient": "now"
         },
         "ignoreTooFarAway": {
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "joinedClient": "now"
+        },
+        "instantPickup": {
           "kind": "bool",
           "applies": "now",
           "ops": "set",

@@ -3,6 +3,15 @@
 The formats, flows, names and module boundaries the launcher, kilnctl and the runtime share. Admin transport:
 [admin-protocol.md](admin-protocol.md).
 
+Since 1.0, a process lookup can find a program, find no match, or return
+`consent_required` with `detail.kind` equal to `processTableUnavailable`. The last
+answer means this system has no supported reader or Linux could not list processes.
+For changes that require a closed game, the launcher's worker asks the player in a
+native dialog. The `kiln://process-check-words` event supplies the translated wording.
+Only the native confirmation applies to the current operation. Read-only status checks
+never grant permission. A running game or a Windows access error still blocks changes.
+See [kilnctl](../kilnctl.md) for the command-line flag.
+
 Adding optional fields, new commands, new error codes or new enum values at the end is fine; every reader must
 ignore unknown keys. Anything else is a format change: update every reader with it.
 
@@ -100,7 +109,7 @@ is not written again after `ready`, `idle` or `failed`. boot.json is unchanged.
 | `services` | the tick hook, the in-core services, every service DLL's `kiln_plugin_main` | the service; service DLLs; parts `<name>: starting` |
 | `plugins` | every plugin's `kiln_plugin_main`, then every module's `on_ready` (label "Getting Kiln's services and plugins ready"; kiln-vfx builds the mods' materials and VFX here), the exit link | the module (kiln-vfx: how many of the mods' materials are ready, then the mod and effect it builds); modules with on_ready; parts `<name>: getting ready` |
 | `native` | native mods of phase boot, world armed | - |
-| `dotnet` | .NET and Kiln.Host start; chain.ini `[late]` DLLs | `Kiln.Host` |
+| `dotnet` | .NET and Kiln.Host start; chain.ini `[late]` DLLs | `Kiln.Host`; while a `[late]` DLL starts the label is `Loading <file>` and the detail `named in kiln/chain.ini [late]` (since 0.2.0-dev.33.36) |
 | `mods` | from the end of boot (state `loading`; label "Waiting for the game to load the mods") until Kiln.Host has loaded the managed mods (client: the game's first menu frame; server: the world's first step) | the mod; mods |
 | `content` | Kiln.Blocks compiles the loaded mods' `blocks/*.json` (materials are checked against kiln-vfx's boot build); none: it ends at once | `<mod>: <section> <block>`; data blocks |
 | `game` | Kiln is done; the game goes on loading | - |
@@ -155,7 +164,7 @@ Root: `$KILN_DATA_DIR`, else the folder the pointer `data-folder.json` in the de
 | `state/desktop-entry.json` | Linux AppImage: there when the player turned "Kiln Launcher in the app menu" off (`{format, on: false, at}`); absent, every start writes or updates the app menu entry and icons ([app.md](app.md), "Taskbar icon and app menu") |
 | `state/vendor-licenses.json` | (0.2.0-dev.29) the vendor licences the player agreed to in Settings, Graphics (Upscaler files; the Deck's Settings), per vendor and SHA-256 of the text (`kiln_manage::vendor::agreements`; section 5.15). Here and not in a game's `kiln.json`: the player agrees once on this PC, the game never reads it, and `kiln.json` is per install and written by the game and other tools. Lost or unreadable: the dialog comes again |
 | `state/window.json` | desktop launcher window size, position, and maximized state (`{format, width, height, x?, y?, maximized}`, logical `width`/`height`, physical virtual-desktop `x`/`y` when available and omitted on Wayland, normal unmaximized bounds kept across maximized restarts; written atomically on move/resize/scale-factor debounce, close or hide to tray, and exit, matched and clamped to a connected monitor's work area on startup with centered fallback if unplugged or unreachable; bypassed in Steam Deck mode, gamescope, and Deck fullscreen; invalid or newer-format files fall back to `1280x800`) |
-| `updates/servers/<id>.json`, `<id>.settings/<entry>/before/`, `<id>.lock` | what a server got from mod updates (its "What changed", newest 50 and the older ones that still matter; why chosen mods did not update by themselves), the copies of its mods' `kiln/config` files made before each entry changed anything (going back is an entry of its own), and the lock that lets one change at a time (`kiln_manage::updates::apply::server`) |
+| `updates/servers/<id>.json`, `<id>.settings/<entry>/before/`, `<id>.lock` | what a server got from mod updates (its "What changed", newest 50 and the older ones that still matter; why chosen mods did not update by themselves), the copies of its mods' `kiln/config` files made before each entry changed anything (going back is an entry of its own), and the lock that lets one change at a time (`kiln_mod_updates::apply::server`) |
 | `update.json` | the self-update's state: `{format, skipped, checked, updated: {from, to, at, source, notes}}` (releasing.md) |
 | `servers/<id>.json` | launcher records of servers that are not kilnctl instances (steam, windows, remote) and renames (`ServerInstance`) |
 | `modpacks/downloads/<sha256>.zip`, `modpacks/built/<serverId>/`, `modpacks/staging/`, `modpacks/dismissed.json` | modpack downloads (reused when the sha256 matches), built server modpacks, unpack staging, offers and refusals the user dismissed (`{gameId: {serverId: modpack sha256 | "refused <written>"}}`) |
@@ -1229,6 +1238,13 @@ A client only: a dedicated server is `unsupported`.
   launcher data dir is a normal host path. Every `/` becomes `\`. A component Windows cannot name (`<>:"|?*\`,
   control characters, a trailing dot or space) does not translate: copy mode for the whole profile.
 - **Native mode** (Windows): real paths as they are (no `\\?\` prefix).
+- **Long paths in Z and native mode.** At activation and when Play checks a profile, Kiln warns if an
+  enabled native mod in the Library has a DLL or shader (`.spv`) path over 259 UTF-16 units, counting the full
+  game-side path. Some file readers have this limit. If the game crashes, try a shorter path for the Kiln data
+  folder. The note names one file per affected mod. It does not change the profile or move any files.
+  Play Once reports the selected profile's warnings in `onceWarnings` and leaves the active profile's notes alone.
+  The check looks at up to 64 directories and 4,096 entries per mod and remembers the result for that Library
+  version in memory. It skips links and never searches the profile's writable config or data folders.
 - **Copy mode**: Flatpak or Snap Steam (the sandbox cannot see `~/.local/share/kiln`), a missing or redirected `Z:`,
   or an untranslatable path. Activation copies each enabled mod folder to `<game>/kiln/profiles/<pid>/<kind>/<id>/`
   (verified by kdh1 after the copy; unchanged copies are kept; files are made writable by their owner, 0.2.0-dev.29.18),
@@ -1630,7 +1646,7 @@ Shared types (TypeScript names, defined in `commands.ts`; Rust in kiln-manage un
 | editor | `editor_read_file` | path: string | ArrayBuffer |
 | editor | `editor_zstd_decompress` | data: number[] | ArrayBuffer |
 | editor | `editor_zstd_compress` | data: number[] | ArrayBuffer |
-| editor | `editor_game_running` | - | boolean |
+| editor | `editor_game_running` | - | boolean or `null` if unavailable. Only a write prompts. Returning storage also asks about Steam. |
 | editor | `editor_backup_file` | path: string | string |
 | editor | `editor_write_save` | path: string, data: number[] | null |
 | editor | `editor_list_backups` | target: string | `EditorBackup[]` |
@@ -1722,7 +1738,7 @@ release alternatives retain their existing dev-as-release rule; explicit numbere
 actual installed version (including a legacy bare `dev` stamp). A future floor still fails.
 
 - No `gameId` (`resolve_preview`, `resolve_preview_for`, `resolve_preview_in(..., None)`, and `kilnctl profile show`):
-  the explicitly unbound default remains `kiln_manage::VERSION`, the launcher's/CLI's build stamp, not any discovered
+  the explicitly unbound default remains `kiln_manage::version()`, the launcher's/CLI's build stamp, not any discovered
   game's version. A shipped numbered-dev stamp is therefore meaningful, but this is not an installed-runtime verdict.
 - Missing, unreadable, malformed, unsupported-format or unsafe-path receipts, and receipts with an unparseable runtime
   version: native resolution retains that same launcher-scoped default. When there are resolver-planned native
@@ -1751,7 +1767,7 @@ or emits `kiln://update`; its UI calls none of these commands.
 | library | `library_add` | gameId, paths: string[] | `TaskId` -> `AddReport` (import + add to the game's active profile + write profile.json, section 7 "Add a mod"; rejects at once with `unsupported` when the game has no `kiln/`) |
 | profile | `profile_revert` | profileId, changes: ProfileChange[] | `Profile` (undoes a `library_add`; profile.json follows where the profile is active, as after `profile_save`) |
 | profile | `profile_ensure_default` | gameId | `Activation \| null` (the active profile's; with no profile at all: "My mods" made and activated; null when profiles exist but none is active in the game) |
-| deck | `deck_browse` | dir: string \| null | `DeckFolder` (one folder for the Deck's Add mods, null: Downloads (XDG download dir, else `~/Downloads`, else home): `{dir, name, parent, folders: {name, path}[] (not mods; hidden ones left out), mods: DeckFoundMod {path, file, folder, size, modified, detected: Detected}[] (what `library_detect` recognises: kiln, native, plugin, emf, bare-dll, modpack, or a zip/folder holding mods; newest first; zips listing no manifest or DLL, zips over 512 MiB and DLLs over 96 MiB are not opened), other (files left out), truncated (only the newest 400 entries looked at), hasGame (enshrouded.exe here), places: {name, path, kind: 'downloads'\|'home'\|'desktop'\|'card'\|'games'}[]}`; read-only; [deck.md](deck.md)) |
+| deck | `deck_browse` | dir: string \| null | `DeckFolder` (one folder for the Deck's Add mods, null: Downloads (XDG download dir, else `~/Downloads`, else home): `{dir, name, parent, folders: {name, path}[] (not mods; hidden ones left out), mods: DeckFoundMod {path, file, folder, size, modified, detected: Detected}[] (what `library_detect` recognises: kiln, native, plugin, emf, bare-dll, modpack, or a zip/folder holding mods; newest first; ZIP candidates up to 64 GiB are listed by file names and a bounded root manifest, loose DLLs up to 96 MiB are inspected), other (files left out), truncated (only the newest 400 entries looked at), hasGame (enshrouded.exe here), places: {name, path, kind: 'downloads'\|'home'\|'desktop'\|'card'\|'games'}[]}`; read-only; [deck.md](deck.md)) |
 | deck | `deck_gamepad` | on: boolean | `GamepadStatus` {native (Linux: the evdev reader exists), running, devices: {device, name, vendor, product}[], denied (gamepads in /dev/input that could not be opened)} (starts or stops the reader; events in `kiln://gamepad`) |
 | deck | `deck_fullscreen` | on: boolean | boolean (the main window's fullscreen state after the change) |
 | deck | `deck_quit` | - | null (exits the launcher: Game Mode has no window buttons) |

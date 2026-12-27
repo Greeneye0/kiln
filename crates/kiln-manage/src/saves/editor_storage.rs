@@ -269,11 +269,11 @@ fn check_running() -> Result<()> {
     let running = RUNNING.with(|v| v.get());
     #[cfg(not(test))]
     let running = false;
-    if running || editor::game_running()? { return Err(Error::new(ErrorCode::GameRunning, "quit Enshrouded before returning storage")); }
+    if running || crate::proc::for_change(editor::game_running())? { return Err(Error::new(ErrorCode::GameRunning, "quit Enshrouded before returning storage")); }
     #[cfg(test)]
     let names = PROCESS_NAMES.with(|v| v.borrow().clone());
     #[cfg(not(test))]
-    let names: Vec<String> = crate::proc::list()?.into_iter().flat_map(|p| {
+    let names: Vec<String> = crate::proc::for_change(crate::proc::list())?.into_iter().flat_map(|p| {
         let image = p.exe.as_deref().and_then(|e| e.file_name()).map(|n| n.to_string_lossy().into_owned());
         [Some(p.name), image].into_iter().flatten()
     }).collect();

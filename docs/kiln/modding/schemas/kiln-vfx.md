@@ -141,7 +141,7 @@ A particle emitter. It needs a burst or a rate.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `acceleration` | [vec3](#vec3) |  | Metres per second squared in world space, added to gravity. |
+| `acceleration` | [vec3](#vec3) |  | Metres per second squared in the particle's chosen space, added to gravity. |
 | `align` | `"camera"` \| `"velocity"` \| `"ground"` \| `"across"` |  | velocity: a camera-facing quad turns to point the way it moves (sparks, rain, streaks). ground (since 0.2.0-dev.33.28): the quad lies flat, whatever the camera and the effect's tilt, its picture's top where the effect points. across (since 0.2.0-dev.33.28): the quad stands across alignAxis, or across the way the particle moves. ground and across take no mesh, faceCamera or spinAxis; spin turns them about their own direction. Default camera. |
 | `alignAxis` | [vec3](#vec3) |  | With align across: the direction the quad stands across, in the effect's space. Without it: the way the particle moves, or the effect's forward while it doesn't move. Since 0.2.0-dev.33.28. |
 | `alpha` | [unitCurve](#unitcurve) |  | 0 to 1 over the particle's life. Default 1. |
@@ -156,7 +156,7 @@ A particle emitter. It needs a burst or a rate.
 | `faceCamera` | boolean |  | Turn the mesh to the camera. Default: true for quad, false for others. |
 | `fallbackTexture` | [texture](#particle) |  | With model, a PNG on a camera-facing quad until this client has learned a rigid model and restarted. Defaults to the soft round glow. |
 | `flipbook` | object |  | The texture is a grid of frames. |
-| `gravity` | number |  | Metres per second squared on world y: negative falls. |
+| `gravity` | number |  | Metres per second squared on y. Negative pulls down, along the effect's own down in local space. |
 | `intensity` | number |  | Multiplies the colour, which may then exceed 1. Default 1. min 0 |
 | `lifetime` | [positiveValue](#positivevalue) |  | Seconds a particle lives: a number or [min, max]. Default 1. |
 | `lit` | boolean |  | Take ambient and sun light through the fog volume. Default false. |
@@ -164,7 +164,7 @@ A particle emitter. It needs a burst or a rate.
 | `material` | [name](#name) |  | A material of this mod: its albedo as the texture, its tint in the colour, and lit, as far as the particle says nothing itself. A sprite draws with the game's transparent shaders, so the rest of a material doesn't apply. |
 | `maxCount` | integer |  | Particles alive at once. Derived when left out (held to 4096 unless set explicitly). Explicit values above 4096 warn. 798914 is the end: more never fits the 64 MiB the game keeps for the particles of all effects, and far above that its size calculation wraps round. min 1 max 798914 |
 | `mesh` | `"quad"` \| `"quad-xz"` |  | quad faces the camera; quad-xz lies flat. Default quad. |
-| `model` | string |  | Draw a game model instead of a quad: Kiln.GameModelRef's key, an item (item:0x1234abcd, the model the game draws for it) or a template by name (prop:Prop_Lantern_01). The game's own materials draw it, so texture, sampler, flipbook, mesh, material, shader, blend, lit, faceCamera, align, stretch, depthFade and emissive are refused with it. Rigid models only. Kiln learns the model while a world runs: a model it has not seen yet draws from the next start. |
+| `model` | string |  | Draw a game model instead of a quad: Kiln.GameModelRef's key, an item (item:0x1234abcd, the model the game draws for it) or a template by name (prop:Prop_Lantern_01). The game's own materials draw it, so texture, sampler, flipbook, mesh, material, shader, blend, lit, faceCamera, align, stretch, depthFade and emissive are refused with it. Rigid models only. Your mod's own template or item with a model your mod ships draws it from the first start (0.2.0-dev.33.35). Kiln learns any other model while a world runs: one it has not seen yet draws from the next start. |
 | `orbit` | object |  | With model: the model circles where the particle is, without turning. The circle starts at the effect's +x made perpendicular to the axis (+z when the axis is x). |
 | `rate` | number |  | Particles per second. At most 64 spawn per tick, about 3840 a second: more warns. min 0 |
 | `roll` | [value](#value) |  | Degrees at spawn: a number or [min, max]. |
@@ -172,6 +172,7 @@ A particle emitter. It needs a burst or a rate.
 | `shader` | string or object |  | Advanced: this mod's own particle hooks, a hook module (.spv) built with kiln-vfxcook shader build and linked into Kiln's sprite at start (docs/kiln/modding/shaders.md). If it can't be used, Kiln's own sprite draws the particle. |
 | `shape` | `"point"` or object or object or object or object or object or object or object |  | Where particles start, in the effect's space (its scale and rotation apply). Sizes in metres. Default: the effect's position. |
 | `size` | [curve](#curve) |  | Metres over the particle's life. Default 0.25. Above 64 is clamped. |
+| `space` | `"world"` \| `"local"` |  | Where a model or sprite moves after birth. In local space its path follows the effect's current position, rotation and scale, including its slot. Shader hooks and gameSpriteModule need world space. Default world. Since 1.0. |
 | `spawnRadius` | number |  | Metres: start inside a sphere this big. Default 0, at the effect's position. The same as shape {"sphere": r}: say one or the other. min 0 |
 | `speed` | [value](#value) |  | Metres per second at spawn: a number or [min, max]. Default 1. |
 | `spin` | [value](#value) |  | Degrees per second: a number or [min, max]. |

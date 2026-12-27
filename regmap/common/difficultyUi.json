@@ -179,13 +179,11 @@
         "difficultySettings.settingValues.durability.steps"
       ],
       "conv": "list",
-      "read": "unknown",
+      "read": "never",
       "backend": "boot",
       "clientNeeds": true,
       "resize": true,
-      "state": "unproven",
-      "reason": "no game code is known to read this list on this build, so an edit of it would change nothing",
-      "evidence": "client 5d9ef2f1 (rwl section 2): FbUiBundle {46e14df6, type 0xfef918b8} difficultySettings at +0x13420, its settingValues at +0; each option a 12-byte FbUiDifficultyOptionValue {isAvailable +0, steps BlobArray<float> +4}; the settings panel (C 0xb92d50, its four section functions) adds the option's steps-header offset and copies the floats each time the section is built through C 0xd8b6e0 (+0xb1) into a growable list (32 inline, grow function C 0x38c6b0 doubles it); the server's FbUiBundle is an empty one-byte type with no resource; option durability at settingValues +0x0b4 (steps header at resource +0x134d8); shipped steps 2 down to .5; no reader located: no direct use of this option's offset in the executable search and none in the four traced section functions (rwl section 2, inferred unused; not proof of absence)"
+      "evidence": "client 5d9ef2f1 (rwl section 2, rechecked on client 27410447 via difficulty_ui_steps_sigdb_test.py): FbUiBundle {46e14df6, type 0xfef918b8} difficultySettings at +0x13420 (+0x13a78 on 27410447), its settingValues at +0; each option a 12-byte FbUiDifficultyOptionValue {isAvailable +0, steps BlobArray<float> +4}; option durability at settingValues +0x0b4; shipped steps 2 down to .5; no reader located in the four settings section functions or executable search (27 of 29 lists read; edits taken and logged once in kiln.log)"
     },
     "dayTime": {
       "paths": [
@@ -269,13 +267,11 @@
         "difficultySettings.settingValues.worldRefreshTime.steps"
       ],
       "conv": "list",
-      "read": "unknown",
+      "read": "never",
       "backend": "boot",
       "clientNeeds": true,
       "resize": true,
-      "state": "unproven",
-      "reason": "no game code is known to read this list on this build, so an edit of it would change nothing",
-      "evidence": "client 5d9ef2f1 (rwl section 2): FbUiBundle {46e14df6, type 0xfef918b8} difficultySettings at +0x13420, its settingValues at +0; each option a 12-byte FbUiDifficultyOptionValue {isAvailable +0, steps BlobArray<float> +4}; the settings panel (C 0xb92d50, its four section functions) adds the option's steps-header offset and copies the floats each time the section is built through C 0xd8b6e0 (+0xb1) into a growable list (32 inline, grow function C 0x38c6b0 doubles it); the server's FbUiBundle is an empty one-byte type with no resource; option worldRefreshTime at settingValues +0x114 (steps header at resource +0x13538); shipped steps .5 to 5; no reader located: no direct use of this option's offset in the executable search and none in the four traced section functions (rwl section 2, inferred unused; not proof of absence)"
+      "evidence": "client 5d9ef2f1 (rwl section 2, rechecked on client 27410447 via difficulty_ui_steps_sigdb_test.py): FbUiBundle {46e14df6, type 0xfef918b8} difficultySettings at +0x13420 (+0x13a78 on 27410447), its settingValues at +0; each option a 12-byte FbUiDifficultyOptionValue {isAvailable +0, steps BlobArray<float> +4}; option worldRefreshTime at settingValues +0x114; shipped steps .5 to 5; no reader located in the four settings section functions or executable search (27 of 29 lists read; edits taken and logged once in kiln.log)"
     },
     "miningDamage": {
       "paths": [

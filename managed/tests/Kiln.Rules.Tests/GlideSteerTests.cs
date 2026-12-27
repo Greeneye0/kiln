@@ -98,7 +98,7 @@ public sealed unsafe class GlideSteerTests
         Assert.Contains("steer limit 70", part.ToString());
         var native = RulesNative.Of(part);
         Assert.Equal(70f, native.GlideSteerLimit);
-        Assert.Equal(136, Marshal.SizeOf<RulesNative.Player>());  // 0.2.0-dev.32.16 appended the tool radii, 0.2.0-dev.33.23 the flight's vertical speeds, 1.0 the air jumps and updrafts
+        Assert.Equal(140, Marshal.SizeOf<RulesNative.Player>());  // 0.2.0-dev.32.16 appended the tool radii, 0.2.0-dev.33.23 the flight's vertical speeds, 1.0 the air jumps, updrafts and glide turn back
         Assert.Equal(288, Marshal.SizeOf<RulesNative.Status>());  // 0.2.0-dev.32.16 appended the tool counters, 1.0 hooks2
         Assert.Equal(52, (int)Marshal.OffsetOf<RulesNative.Player>(nameof(RulesNative.Player.GlideSteerLimit)));
         Assert.Equal(248, (int)Marshal.OffsetOf<RulesNative.Status>(nameof(RulesNative.Status.GlideSteered)));
@@ -216,6 +216,8 @@ public sealed unsafe class GlideSteerTests
     private static uint _setFlags;
     private static float _setLimit;
     private static float _setSpeed, _setSprint;  // since 0.2.0-dev.33.23: the flight's vertical speeds kiln.rules was given
+    private static float _setTurn, _setTurnBack;  // since 1.0: GlideTurn values kiln.rules was given
+    private static uint _setOptions;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int NetOk() => 0;
@@ -235,6 +237,9 @@ public sealed unsafe class GlideSteerTests
         _setLimit = p == null ? 0 : p->GlideSteerLimit;
         _setSpeed = p == null ? RulesNativePart.DefaultFlightVerticalSpeed : p->FlightVerticalSpeed;
         _setSprint = p == null ? RulesNativePart.DefaultFlightVerticalSprint : p->FlightVerticalSprint;
+        _setTurn = p == null ? 0 : p->GlideTurn;
+        _setTurnBack = p == null ? 0 : p->GlideTurnBack;
+        _setOptions = p == null ? 0 : p->GlideOptions;
         return 0;
     }
 
@@ -458,6 +463,44 @@ public sealed unsafe class GlideSteerTests
         RulesNet.ClientHooksOf(b, 0);  // a client build without the hook says so
         server.Tick();
         Both(held, "a game reporting no steering hook");
+    }
+
+    [Fact]
+    public void GlideTurnAndDiveWaitForThePlayersGameToConfirmEachHook()
+    {
+        var desired = Combine(new PlayerRules { GlideTurn = new() { Factor = 2, FactorWhileBack = 3, DiveOnHeldForward = true } });
+        using var server = new DedicatedServer(P, desired);
+        void Both(float turn, float back, uint options, string when)
+        {
+            server.Tick();
+            Assert.True((turn, back, options) == (server.ServerWorld.GlideTurn, server.ServerWorld.GlideTurnBack, server.ServerWorld.GlideOptions),
+                $"server world {when}: {server.ServerWorld}");
+            Assert.True((turn, back, options) == (_setTurn, _setTurnBack, _setOptions),
+                $"kiln.rules {when}: turn={_setTurn}, back={_setTurnBack}, opt=0x{_setOptions:x}");
+            Assert.True((turn, back, options) == (server.TheirGame.GlideTurn, server.TheirGame.GlideTurnBack, server.TheirGame.GlideOptions),
+                $"their game {when}: {server.TheirGame}");
+            Assert.Equal(0u, server.ServerWorld.Flags & RulesNative.GlideSteer);
+        }
+
+        // An older Kiln (33.x: sends HookGlideSteer, neither GlideTurn nor GlideDive) gets neither on either side
+        var old = server.Connect(305);
+        RulesNet.ClientHooksOf(old, RulesNative.HookGlideSteer);
+        Both(0, 0, 0, "before the peer confirms glide turn or dive");
+
+        // Confirming FeatureGlideTurn alone enables plain and back turn factors without GlideSteer or DiveOnHeldForward
+        RulesNet.ClientHooksOf(old, 0, RulesNet.FeatureGlideTurn);
+        Both(2, 3, RulesNative.GlideTurnSet | RulesNative.GlideTurnBackSet, "after confirming glide turn only");
+
+        // Confirming FeatureGlideDive as well enables held-forward dive too
+        RulesNet.ClientHooksOf(old, 0, RulesNet.FeatureGlideTurn | RulesNet.FeatureGlideDive);
+        Both(2, 3, RulesNative.GlideTurnSet | RulesNative.GlideTurnBackSet | RulesNative.GlideDiveOnHeld, "after confirming both hooks");
+
+        // Reconnect: a fresh peer starts stripped until it confirms again
+        server.Drop(old);
+        var next = server.Connect(305);
+        Both(0, 0, 0, "after a reconnect before confirmation");
+        RulesNet.ClientHooksOf(next, 0, RulesNet.FeatureGlideDive);
+        Both(0, 0, RulesNative.GlideDiveOnHeld, "after reconnect confirming dive only");
     }
 
     [Fact]

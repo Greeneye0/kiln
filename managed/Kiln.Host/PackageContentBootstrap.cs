@@ -12,19 +12,25 @@ internal static unsafe class PackageContentBootstrap
     private static ModManager.PreparedPackages? _prepared;
     internal static ModManager.PreparedPackages? TakePrepared() => Interlocked.Exchange(ref _prepared, null);
 
-    [MethodImpl(MethodImplOptions.NoInlining)] // resolve host dependencies before this method's ModManager is JIT-compiled
-    internal static void Prepare(IHostServices host, string mods, string data, HostProfile profile, bool pin = false,
-        ModManagerOptions? options = null)
+    internal static void PinPrepared(ModManager.PreparedPackages prepared)
     {
-        using var manager = new ModManager(host, mods, profile.DataDirectory ?? data, options ?? new ModManagerOptions { Profile = profile });
-        manager.PreparePackageFiles();
-        if (pin && Interlocked.Exchange(ref _prepared, manager.TakePackages()) is { } previous)
+        if (Interlocked.Exchange(ref _prepared, prepared) is { } previous)
         {
             foreach (var files in previous.Files.Values) files.RetirePackage();
             previous.Files.Clear();
             foreach (var lease in previous.Leases.Values) lease.Dispose();
             previous.Leases.Clear();
         }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)] // resolve host dependencies before this method's ModManager is JIT-compiled
+    internal static void Prepare(IHostServices host, string mods, string data, HostProfile profile, bool pin = false,
+        ModManagerOptions? options = null)
+    {
+        using var manager = new ModManager(host, mods, profile.DataDirectory ?? data, options ?? new ModManagerOptions { Profile = profile });
+        using var timed = StartTimes.Measure(host.Log, "reading, checking and unpacking the mod packages");
+        manager.PreparePackageFiles();
+        if (pin) PinPrepared(manager.TakePackages());
     }
 
     internal static void Prepare(KilnApi* api)

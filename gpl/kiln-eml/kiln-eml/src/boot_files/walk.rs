@@ -456,11 +456,43 @@ impl std::io::Write for Counter {
     }
 }
 
+/// Compact JSON with each number that is not whole written as the boot snapshot holds it (tools/bootsnap writes it with
+/// Python's json): the shortest digits that read back, in exponent form below 1e-4 and from 1e16 on, the exponent signed
+/// and two digits at least. serde_json alone writes `1e-8` and `0.00001` where the snapshot has `1e-08` and `1e-05`.
+struct AsSnapshot;
+
+impl serde_json::ser::Formatter for AsSnapshot {
+    fn write_f64<W: ?Sized + std::io::Write>(&mut self, out: &mut W, v: f64) -> std::io::Result<()> {
+        let scientific = format!("{v:e}");
+        let (digits, exponent) = scientific.split_once('e').unwrap_or((scientific.as_str(), "0"));
+        let exponent: i32 = exponent.parse().unwrap_or(0);
+        if (-4..16).contains(&exponent) {
+            let plain = format!("{v}");
+            out.write_all(plain.as_bytes())?;
+            if plain.contains('.') { Ok(()) } else { out.write_all(b".0") }
+        } else {
+            let sign = if exponent < 0 { '-' } else { '+' };
+            write!(out, "{digits}e{sign}{:02}", exponent.unsigned_abs())
+        }
+    }
+}
+
+fn write_json<W: std::io::Write, T: serde::Serialize + ?Sized>(out: W, value: &T) -> serde_json::Result<()> {
+    value.serialize(&mut serde_json::Serializer::with_formatter(out, AsSnapshot))
+}
+
+/// `value` as compact JSON, the bytes the boot snapshot holds for it.
+pub fn json_text<T: serde::Serialize + ?Sized>(value: &T) -> Result<String, String> {
+    let mut out = Vec::new();
+    write_json(&mut out, value).map_err(|e| e.to_string())?;
+    String::from_utf8(out).map_err(|e| e.to_string())
+}
+
 /// The bytes `value` takes as compact JSON.
 fn encoded<T: serde::Serialize + ?Sized>(value: &T) -> usize {
     let mut counter = Counter(0);
     // a Counter takes every byte, and a string or a scalar always serializes
-    let _ = serde_json::to_writer(&mut counter, value);
+    let _ = write_json(&mut counter, value);
     counter.0
 }
 

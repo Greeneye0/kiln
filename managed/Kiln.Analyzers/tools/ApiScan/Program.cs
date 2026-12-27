@@ -14,7 +14,9 @@
 //                with its own registry-pass path, `if (RegistryContext.Current is ...) return ...` (Config.Register,
 //                Config.RegisterWorld, Mod.WorldConfig: the pass's input snapshot, on the pass's thread).
 // Usage: ApiScan --repo <kiln repo> --stage <dir with the built Kiln dlls> --refs <Microsoft.NETCore.App.Ref ref dir>
-//                --out <KilnApis.g.cs>
+//                --out <KilnApis.g.cs> [--sources <dir with <project>.sources>]
+// --sources: the lists of source files that a build with -p:KilnWriteSources=true left. Without it MSBuild is asked, once per project.
+using System.Collections.Concurrent;
 using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -28,6 +30,7 @@ var repo = Path.GetFullPath(Opt("repo"));
 var stage = Path.GetFullPath(Opt("stage"));
 var refDir = Path.GetFullPath(Opt("refs"));
 var outFile = Path.GetFullPath(Opt("out"));
+var sources = opts.TryGetValue("sources", out var lists) ? Path.GetFullPath(lists) : null;
 
 var projects = new List<(string Name, string Dir)>
 {
@@ -43,9 +46,12 @@ foreach (var dir in Directory.GetDirectories(Path.Combine(repo, "managed/service
     if (name.StartsWith("Kiln.", StringComparison.Ordinal)) services.Add(name.Substring(5));
 }
 
-var frameworkRefs = Directory.GetFiles(refDir, "*.dll").Select(p => MetadataReference.CreateFromFile(p)).ToList();
-var stageDlls = Directory.GetFiles(stage, "*.dll");
-var parse = new CSharpParseOptions(LanguageVersion.Preview);
+var frameworkRefs = Directory.GetFiles(refDir, "*.dll").Select(p => (MetadataReference)MetadataReference.CreateFromFile(p)).ToList();
+// Only what is scanned: Kiln.Game's GameTypes namespace, for one, conflicts with Kiln.Api's class of that name.
+var projectRefs = projects.Select(p => (p.Name, File: Path.Combine(stage, p.Name + ".dll"))).Where(p => File.Exists(p.File))
+    .Select(p => (p.Name, Ref: (MetadataReference)MetadataReference.CreateFromFile(p.File))).ToList();
+// Without the flow analysis of nullable references: it only makes warnings, and is a good part of the work.
+var parse = new CSharpParseOptions(LanguageVersion.Preview).WithFeatures([KeyValuePair.Create("run-nullable-analysis", "never")]);
 const string implicitUsings = "global using System; global using System.Collections.Generic; global using System.IO; " +
                               "global using System.Linq; global using System.Net.Http; global using System.Threading; " +
                               "global using System.Threading.Tasks;";
@@ -59,83 +65,91 @@ var guardFacts = new Dictionary<string, ApiScanGuards.Guard>(StringComparer.Ordi
 var publicGuards = new HashSet<string>(StringComparer.Ordinal);
 var errors = 0;
 
-// Two passes: the second sees the first's completed-task members of other assemblies (Kiln.Creatures awaits Kiln.Spawn).
-var completedAnywhere = new HashSet<string>(StringComparer.Ordinal);
-var projectFiles = projects.ToDictionary(p => p.Name,
-    p => ApiScanProjectSources.Read(Path.Combine(p.Dir, p.Name + ".csproj")), StringComparer.Ordinal);
-for (var pass = 0; pass < 2; pass++)
-foreach (var (name, dir) in projects)
+// The projects side by side, the largest first: what a project's code says needs no other project's scan.
+var scans = new Scanned[projects.Count];
+var largest = Enumerable.Range(0, projects.Count)
+    .OrderByDescending(i => new FileInfo(Path.Combine(stage, projects[i].Name + ".dll")) is { Exists: true } dll ? dll.Length : 0).ToArray();
+var failed = new ConcurrentBag<string>();
+Parallel.ForEach(Partitioner.Create(largest, loadBalance: true), new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount }, i =>
 {
-    var (files, noWarn) = projectFiles[name];
-    var trees = files.Select(f => CSharpSyntaxTree.ParseText(File.ReadAllText(f), parse, f)).ToList();
+    var (name, dir) = projects[i];
+    try
+    {
+        var (files, noWarn) = sources is null
+            ? ApiScanProjectSources.Read(Path.Combine(dir, name + ".csproj"))
+            : ApiScanProjectSources.ReadList(Path.Combine(sources, name + ".sources"), repo);
+        scans[i] = ScanProject(name, files, noWarn);
+    }
+    catch (Exception e)
+    {
+        failed.Add($"apiscan: {name}: {(e is IOException or InvalidDataException or TimeoutException ? e.Message : e)}");
+    }
+});
+if (!failed.IsEmpty)
+{
+    foreach (var line in failed.Order(StringComparer.Ordinal)) Console.Error.WriteLine(line);
+    return 1;
+}
+foreach (var scan in scans)
+{
+    if (scan.Errors.Count > 0)
+    {
+        // Binding still works for the rest; report so a broken scan is visible.
+        Console.Error.WriteLine($"apiscan: {scan.Name}: {scan.Errors.Count} compile error(s), first: {scan.Errors[0]}");
+        errors += scan.Errors.Count;
+    }
+    foreach (var (id, guard) in scan.Guards) guardFacts[id] = guard;
+    publicGuards.UnionWith(scan.PublicGuards);
+}
+
+// Methods whose returned task is always complete (Task.FromResult & co., directly or through calls). Twice over the projects:
+// the second time sees the first's completed-task members of other assemblies (Kiln.Creatures awaits Kiln.Spawn).
+var completedAnywhere = new HashSet<string>(StringComparer.Ordinal);
+for (var pass = 0; pass < 2; pass++)
+    foreach (var scan in scans)
+    {
+        bool Done((int Member, string? Id) m) => m.Member >= 0 ? scan.Members[m.Member].Completed : m.Id is null || completedAnywhere.Contains(m.Id);
+        bool changed;
+        do
+        {
+            changed = false;
+            foreach (var m in scan.Members)
+                if (!m.Completed && m.CanComplete && m.Needs.All(Done))
+                    m.Completed = changed = true;
+        } while (changed);
+        foreach (var m in scan.Members)
+            if (m.Completed && m.PublicId is { } id) completedAnywhere.Add(id);
+    }
+
+foreach (var m in scans.SelectMany(scan => scan.Members))
+{
+    if (m.PublicId is not { } id || id == "M:Kiln.Game.AssertTickThread") continue;  // the check itself: meant to be called anywhere
+    if (m.TickWhy is not null) tick[id] = $"{m.Shown}: {m.TickWhy}";
+    if (m.BootPath) bootWorks[id] = $"{m.Shown}: if (Game.InBoot) return";
+    else if (m.BootWhy is not null) bootRefused[id] = $"{m.Shown}: {m.BootWhy}";
+    if (m.PassPath) passWorks[id] = $"{m.Shown}: if (RegistryContext.Current is ...) return";
+    if (m.Completed) completed[id] = m.Shown;
+}
+
+Scanned ScanProject(string name, IReadOnlyList<string> files, IReadOnlyList<string> noWarn)
+{
+    var trees = files.AsParallel().AsOrdered().Select(f => CSharpSyntaxTree.ParseText(File.ReadAllText(f), parse, f)).ToList();
     trees.Add(CSharpSyntaxTree.ParseText(implicitUsings, parse, "ImplicitUsings.g.cs"));
-    var refs = frameworkRefs.Concat(stageDlls
-            .Where(p => !string.Equals(Path.GetFileNameWithoutExtension(p), name, StringComparison.OrdinalIgnoreCase))
-            .Select(p => (MetadataReference)MetadataReference.CreateFromFile(p)))
-        .ToList();
-    var comp = CSharpCompilation.Create(name, trees, refs,
+    var comp = CSharpCompilation.Create(name, trees,
+        frameworkRefs.Concat(projectRefs.Where(p => !string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)).Select(p => p.Ref)),
         new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true,
             nullableContextOptions: NullableContextOptions.Enable,
             specificDiagnosticOptions: noWarn.Select(id => KeyValuePair.Create(id, ReportDiagnostic.Suppress))));
     // CS8795: [GeneratedRegex] partials, whose other half a source generator writes (not run here).
     var diags = ApiScanCompilationErrors.Read(comp);
-    if (diags.Count > 0 && pass == 0)
-    {
-        // Binding still works for the rest; report so a broken scan is visible.
-        Console.Error.WriteLine($"apiscan: {name}: {diags.Count} compile error(s), first: {diags[0]}");
-        errors += diags.Count;
-    }
 
+    // The files side by side, put together in their order: the reasons ("via ...") depend on it.
+    var read = new FileFacts[trees.Count];
+    Parallel.For(0, trees.Count, i => read[i] = ReadFile(comp.GetSemanticModel(trees[i]), comp));
     var facts = new Dictionary<IMethodSymbol, Facts>(SymbolEqualityComparer.Default);
-    foreach (var tree in trees)
-    {
-        var model = comp.GetSemanticModel(tree);
-        foreach (var node in tree.GetRoot().DescendantNodes())
-        {
-            IMethodSymbol? m = null;
-            SyntaxNode? body = null;
-            switch (node)
-            {
-                case BaseMethodDeclarationSyntax md:
-                    m = model.GetDeclaredSymbol(md) as IMethodSymbol;
-                    body = (SyntaxNode?)md.Body ?? md.ExpressionBody;
-                    if (md is ConstructorDeclarationSyntax { Initializer: { } init }) Scan(model, init, Get(m), comp);
-                    break;
-                case AccessorDeclarationSyntax ad:
-                    m = model.GetDeclaredSymbol(ad) as IMethodSymbol;
-                    body = (SyntaxNode?)ad.Body ?? ad.ExpressionBody;
-                    break;
-                case PropertyDeclarationSyntax { ExpressionBody: { } eb } pd:
-                    m = (model.GetDeclaredSymbol(pd) as IPropertySymbol)?.GetMethod;
-                    body = eb;
-                    break;
-                case IndexerDeclarationSyntax { ExpressionBody: { } ib } idx:
-                    m = (model.GetDeclaredSymbol(idx) as IPropertySymbol)?.GetMethod;
-                    body = ib;
-                    break;
-            }
-            if (pass == 0 && node is PropertyDeclarationSyntax gpd && ApiScanGuards.Read(model, gpd) is { } guard &&
-                model.GetDeclaredSymbol(gpd) is { GetMethod: { } getter } gp && gp.GetDocumentationCommentId() is { } gid)
-            {
-                guardFacts[gid] = guard;
-                if (IsPublicApi(getter)) publicGuards.Add(gid);
-            }
-            if (m is null || body is null) continue;
-            var facts0 = Get(m);
-            facts0.ReturnsTask = m.ReturnType is INamedTypeSymbol { Name: "Task" or "ValueTask" } rt &&
-                                 rt.ContainingNamespace?.ToDisplayString() == "System.Threading.Tasks";
-            facts0.Async = m.IsAsync;
-            Scan(model, body, facts0, comp);
-        }
-    }
-
-    Facts Get(IMethodSymbol? m)
-    {
-        if (m is null) return new Facts();
-        m = m.OriginalDefinition;
-        if (!facts.TryGetValue(m, out var f)) facts[m] = f = new Facts();
-        return f;
-    }
+    foreach (var (m, f) in read.SelectMany(r => r.Bodies)) facts.Add(m, f);
+    var guards = read.SelectMany(r => r.Guards).ToList();
+    var guardsPublic = read.SelectMany(r => r.PublicGuards).ToList();
 
     // Fixpoint over the same-assembly call graph.
     bool changed;
@@ -163,41 +177,28 @@ foreach (var (name, dir) in projects)
         }
     } while (changed);
 
-    // Methods whose returned task is always complete (Task.FromResult & co., directly or through same-assembly calls).
-    do
+    // What the rest needs of it, without the compilation, which goes.
+    var place = new Dictionary<IMethodSymbol, int>(SymbolEqualityComparer.Default);
+    foreach (var m in facts.Keys) place[m] = place.Count;
+    (int, string?) Needed(IMethodSymbol? m) => m is null ? (-1, null) : place.TryGetValue(m, out var i) ? (i, null) : (-1, m.GetDocumentationCommentId() ?? "");
+    var members = facts.Select(p =>
     {
-        changed = false;
-        foreach (var (m, f) in facts)
+        var (m, f) = p;
+        var isPublic = IsPublicApi(m);
+        return new Member
         {
-            if (f.Completed || !f.ReturnsTask) continue;
-            bool Done(IMethodSymbol? r) => r is null || (facts.TryGetValue(r, out var rf) ? rf.Completed
-                : r.GetDocumentationCommentId() is { } rid && completedAnywhere.Contains(rid));
-            var completes = f.Async
-                ? !f.OtherAwait && f.Awaits.All(a => Done(a))                        // every await finds its task complete
-                : !f.OtherReturn && f.Returns.Count > 0 && f.Returns.All(r => Done(r));
-            if (completes)
-            {
-                f.Completed = true;
-                changed = true;
-            }
-        }
-    } while (changed);
-
-    foreach (var (m, f) in facts)
-    {
-        if (!IsPublicApi(m)) continue;
-        var id = m.GetDocumentationCommentId();
-        if (id is null || id == "M:Kiln.Game.AssertTickThread") continue;  // the check itself: meant to be called anywhere
-        if (f.Tick) tick[id] = $"{Short(m)}: {f.TickWhy}";
-        if (f.BootPath) bootWorks[id] = $"{Short(m)}: if (Game.InBoot) return";
-        else if (f.BootRefused) bootRefused[id] = $"{Short(m)}: {f.BootWhy}";
-        if (f.PassPath) passWorks[id] = $"{Short(m)}: if (RegistryContext.Current is ...) return";
-        if (f.Completed)
-        {
-            completed[id] = Short(m);
-            completedAnywhere.Add(id);
-        }
-    }
+            PublicId = isPublic ? m.GetDocumentationCommentId() : null,
+            Shown = isPublic ? Short(m) : "",
+            TickWhy = f.Tick ? f.TickWhy : null,
+            BootPath = f.BootPath,
+            BootWhy = f.BootRefused ? f.BootWhy : null,
+            PassPath = f.PassPath,
+            // async: every await finds its task complete
+            CanComplete = f.ReturnsTask && (f.Async ? !f.OtherAwait : !f.OtherReturn && f.Returns.Count > 0),
+            Needs = (f.Async ? f.Awaits : f.Returns).Select(Needed).ToArray(),
+        };
+    }).ToArray();
+    return new Scanned(name, diags.Select(d => d.ToString()).ToArray(), members, guards, guardsPublic);
 }
 
 var sb = new StringBuilder();
@@ -267,6 +268,54 @@ File.WriteAllText(outFile, sb.ToString().Replace("\r\n", "\n"));
 Console.WriteLine($"apiscan: {tick.Count} tick-thread, {completed.Count} completed-task members, {guards.Count} capability guards, {services.Count} services, {bootWorks.Count} boot-path, {bootRefused.Count} boot-refused and {passWorks.Count} registry-pass members -> {outFile}" +
                   (errors > 0 ? $" ({errors} compile errors while scanning)" : ""));
 return 0;
+
+// What the bodies of one file say, in the order they stand in it.
+static FileFacts ReadFile(SemanticModel model, Compilation comp)
+{
+    var read = new FileFacts([], [], []);
+    foreach (var node in model.SyntaxTree.GetRoot().DescendantNodes())
+    {
+        IMethodSymbol? m = null;
+        SyntaxNode? body = null;
+        ConstructorInitializerSyntax? initializer = null;
+        switch (node)
+        {
+            case BaseMethodDeclarationSyntax md:
+                m = model.GetDeclaredSymbol(md) as IMethodSymbol;
+                body = (SyntaxNode?)md.Body ?? md.ExpressionBody;
+                initializer = (md as ConstructorDeclarationSyntax)?.Initializer;
+                break;
+            case AccessorDeclarationSyntax ad:
+                m = model.GetDeclaredSymbol(ad) as IMethodSymbol;
+                body = (SyntaxNode?)ad.Body ?? ad.ExpressionBody;
+                break;
+            case PropertyDeclarationSyntax { ExpressionBody: { } eb } pd:
+                m = (model.GetDeclaredSymbol(pd) as IPropertySymbol)?.GetMethod;
+                body = eb;
+                break;
+            case IndexerDeclarationSyntax { ExpressionBody: { } ib } idx:
+                m = (model.GetDeclaredSymbol(idx) as IPropertySymbol)?.GetMethod;
+                body = ib;
+                break;
+        }
+        if (node is PropertyDeclarationSyntax gpd && ApiScanGuards.Read(model, gpd) is { } guard &&
+            model.GetDeclaredSymbol(gpd) is { GetMethod: { } getter } gp && gp.GetDocumentationCommentId() is { } gid)
+        {
+            read.Guards.Add((gid, guard));
+            if (IsPublicApi(getter)) read.PublicGuards.Add(gid);
+        }
+        if (m is null || (body is null && initializer is null)) continue;
+        var facts = new Facts();
+        read.Bodies.Add((m.OriginalDefinition, facts));
+        if (initializer is not null) Scan(model, initializer, facts, comp);
+        if (body is null) continue;
+        facts.ReturnsTask = m.ReturnType is INamedTypeSymbol { Name: "Task" or "ValueTask" } rt &&
+                            rt.ContainingNamespace?.ToDisplayString() == "System.Threading.Tasks";
+        facts.Async = m.IsAsync;
+        Scan(model, body, facts, comp);
+    }
+    return read;
+}
 
 static string Short(IMethodSymbol m) => m.ToDisplayString(SymbolDisplayFormat.CSharpShortErrorMessageFormat);
 
@@ -452,9 +501,26 @@ static bool PassBranch(SemanticModel model, IfStatementSyntax ifs)
 static bool InsideTickGuard(SyntaxNode n) =>
     n.Ancestors().OfType<IfStatementSyntax>().FirstOrDefault() is { } ifs && IsTickGuard(ifs) && ifs.Condition.Span.Contains(n.Span);
 
+// What one file says: each member with a body, the properties that ask a capability row, and which of those are public.
+sealed record FileFacts(List<(IMethodSymbol Member, Facts Facts)> Bodies, List<(string Id, ApiScanGuards.Guard Guard)> Guards, List<string> PublicGuards);
+
+// A project's members as the tables need them.
+sealed record Scanned(string Name, IReadOnlyList<string> Errors, Member[] Members, List<(string Id, ApiScanGuards.Guard Guard)> Guards, List<string> PublicGuards);
+
+sealed class Member
+{
+    public required string? PublicId;
+    public required string Shown;
+    public required string? TickWhy, BootWhy;
+    public required bool BootPath, PassPath, CanComplete;
+    public bool Completed;
+    // What must be complete: the place of a member of this project, or the documentation id of another one's; (-1, null) is always.
+    public required (int Member, string? Id)[] Needs;
+}
+
 sealed class Facts
 {
-    public bool Tick, ThreadAware, Completed, ReturnsTask, Async;
+    public bool Tick, ThreadAware, ReturnsTask, Async;
     // Mod.OnBoot (KILN035): BootPath, the member returns early on the boot thread (`if (Game.InBoot) return`); BootRefused,
     // it throws there.
     public bool BootPath, BootRefused;

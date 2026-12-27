@@ -12,6 +12,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -81,6 +82,7 @@ public:
 
 private:
     mutable std::mutex mu_;
+    std::set<std::filesystem::path> warned_links_;
     bool committed_ = false;  // every package loaded and started for world_
     bool tainted_ = false;    // a start failed part way: packages may be resident half started
     bool resident_ = false;

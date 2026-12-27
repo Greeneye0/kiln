@@ -643,6 +643,11 @@ use it (item-blocks.md, "Follow-ups"); mods do not call it. Host test: `native/s
 - At boot: symbols, the DefaultInventoryAcquire hook (drop tables). In Pre, every 4 steps until ready: the world's
   `g38_items::ItemRegistry` is done loading (`+0x320` = 0, count stable), the recipe resource is in; then layouts from
   the game's reflection, a snapshot of the four registries, the data packs, the ready callbacks.
+- In a joined player's world the server sends the world while these run. When the registries and data packs took about
+  100 ms or more, the ready callbacks (every mod's `OnReady` handler among them) run in the next step, all of them together,
+  so the game can read the server's messages in between (not yet seen in a real game). Until they run `Content.Ready` says
+  no and content calls answer as before the load. A dedicated server and a hosted world do all of it in one step, before the
+  game reads the save.
 - The store keeps each touched field's original bytes and one layer per owner; the newest layer is written, the
   original comes back when no layer is left. Writes go out in batches; the data sits in read-only resource memory and
   is unprotected page cluster by page cluster for the copy.
@@ -1123,7 +1128,8 @@ registering in the client world's Pre is too late: `apply_armor` faulted on a he
   placeholder when needed`.
 - **Definitions made later** cannot be there earlier: data packs' `add` lists and `OnReady` handlers run when kiln.content's registries are ready
   (hosted: long before the client world; a first joined world: ~300 ms after its first step; later worlds keep them from the first). In that
-  window such an item answers "Missing mod item", then its definition takes over.
+  window such an item answers "Missing mod item", then its definition takes over. With many mods the handlers of a first joined world run
+  one step after the registries load, so the window lasts a little longer there.
 - **Perks and buffs** keep their later registration (hosted: the client world's step 11 mod 25; joined: registries ready, ~300 ms after the first
   step). Every game lookup of both tests for a miss (docs/re/content.md section 9), so a Kiln perk on an item is skipped until then. Skill trees are
   served as the game's resource to each new world before it steps (`skills: the new world's skill tree loaded`).

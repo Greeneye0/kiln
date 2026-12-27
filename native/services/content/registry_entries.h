@@ -32,6 +32,8 @@ EntryBackend registry_entry_backend(const std::string& registry, uint32_t* kind 
 
 // The batch source of an adopted entry: "front-end:<what>". Such a definition is never defined again by the registry.
 inline constexpr char kFrontEndSource[] = "front-end:";
+// How FrontEndEntry::what of a data pack's definition begins (newcontent.cpp, gamedata_clones.cpp).
+inline constexpr char kPackFrontEnd[] = "a data pack's";
 inline bool front_end_definition(const registry::EntryDefinition& d) { return d.source.rfind(kFrontEndSource, 0) == 0; }
 
 // A definition an older front-end made (kiln.gamedata define, NewContent.Register, a pack's add list, a block).

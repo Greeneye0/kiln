@@ -63,6 +63,9 @@ void ground_world_closed();  // any thread: the server world stops
 KilnResult KILN_CALL t_playable_bounds(KilnQueryPlayableBounds* out);
 KilnResult KILN_CALL t_shroud_sample(KilnOwner owner, const KilnQueryShroudRequest* request, KilnQueryShroudResult* out);
 
+void shroud_closed(uint32_t kind, uint32_t session);
+KilnResult KILN_CALL t_shroud_patches(uint32_t, uint32_t, const uint32_t*, const uint8_t*, uint32_t, uint8_t*);
+
 // cells.cpp: kiln.queries.cells, the ground under a point and ball and box casts (since 0.2.0-dev.33.28)
 void cells_start();                   // kiln_plugin_main: the table, on servers and clients
 void cells_ready();                   // on_ready: the capability row

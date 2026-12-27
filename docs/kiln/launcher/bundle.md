@@ -224,7 +224,7 @@ part, a player's own mod in the folder refused, the core's version), launcher/un
 Kiln.Host.Tests `Kiln_components_follow_kilnctls_upgrade_rule` and `Dropins_false_still_loads_the_runtimes_own_part_mods`.
 
 ## The core's version
-`kiln/kiln-core.dll` carries `KilnCore/1 <version>` (native/core/src/common.h: `kVersion` is the marker's tail, so every
+`kiln/kiln-core.dll` carries `KilnCore/1 <version>` (native/core/src/core_version.h: `kVersion` is the marker's tail, so every
 use keeps it in the DLL), as `dinput8.dll` carries `KilnProxy/2 <version>`. `status` reports it as
 `InstallState.coreVersion` (`pe::core_version`; for a core from before the marker, the receipt's version less its
 `+build` metadata while the file is the receipt's), and Runtime's load chain shows it for kiln-core.dll. Before 0.2.0-dev.32.37 that step showed the last
@@ -305,7 +305,7 @@ Cargo feature `runtime-fetch` (a default of the launcher, off in the Nexus build
 `tools/launcher/shipped-runtime.sh` `nexus_features`). Without it the download code, the addresses and the pin are not
 compiled in.
 
-**The pin** (`kiln-runtime-pin.json`, `kiln_manage::runtime_pack::RuntimePin`) is made from the finished runtime zip and
+**The pin** (`kiln-runtime-pin.json`, `kiln_runtime_fetch::runtime_pack::RuntimePin`) is made from the finished runtime zip and
 baked into the launcher by `launcher/src-tauri/build.rs` (`KILN_LAUNCHER_RUNTIME_PIN=<file>`). It never changes after that,
 and the launcher asks no server which runtime is the newest. It holds two identities:
 - `release`: the release's name (`0.2.0-dev.33.21`, a test build `0.2.0-dev.33.21-beta.2`), which is where the files are;
@@ -318,14 +318,14 @@ runtime before it is there exactly as it does afterwards. `build.rs` refuses a p
 release build of a direct launcher without one, a pin in a launcher without the feature, and a pin beside a carried runtime.
 A developer's build without a pin downloads nothing and takes the zips the player adds.
 
-**The download** (`kiln-runtime-<v>.tar.zst`, `cargo run -p kiln-manage --features runtime-pack --example runtime-pack -- make
+**The download** (`kiln-runtime-<v>.tar.zst`, `cargo run -p kiln-runtime-fetch --example runtime-pack -- make
 ZIP --release NAME --out DIR`) holds the bundle's files as they are, `kiln-runtime.json` first and the rest in the zip's
 order, as one tar in one zstd frame. The launcher makes the zip again from it (the entry order, times and deflate level
 are fixed, "Building one") and the result must have the published zip's size and SHA-256. A PC where it differs downloads the
 zip itself. So what lands in `<data>/runtime/` is always the published zip, and everything after that (install, rollback,
 repair) is the same as with a zip added by hand. `tools/release/lib/runtimepack.py` checks the format on its own, without Kiln's code.
 
-**Getting it** (`kiln_manage::runtime_fetch`):
+**Getting it** (`kiln_runtime_fetch::runtime_fetch`):
 1. Files come from `https://frostdev.io/kiln/downloads/<release>/runtime/<file>`, then from
    `https://github.com/frostdev-ops/kiln/releases/download/v<release>/<file>`: the pack from both, then the zip from both.
    The launcher's network rules apply (`kiln_manage::net::Policy`): only these hosts and GitHub's file hosts, https, no
@@ -373,6 +373,7 @@ when Kiln had downloaded the same file before: the import takes the note away. B
 and stay too. The player removes those on the Runtime page ([Remove old runtimes](app.md#remove-old-runtimes)), by the same rule
 of what is in use (`kiln_manage::runtime_cleanup`).
 
-Tests: `cargo test -p kiln-manage --features full,runtime-fetch --test runtime_fetch` (a fake transport; the small release in
-`tests/fixtures/runtime-pack/`, which the launcher's and the release scripts' tests read too), `cargo test -p kiln-launcher pair`,
+Tests: `cargo test -p kiln-runtime-fetch --all-features --test runtime_fetch` (a fake transport; the small release in
+`crates/kiln-runtime-fetch/tests/fixtures/runtime-pack/` is shared with the launcher and release checks),
+`cargo test -p kiln-launcher-runtime`, `cargo test -p kiln-launcher-lib pair`,
 `bun x playwright test tests/runtime-download.spec.ts`, `python3 -I tools/release/test_runtime_pack.py`.

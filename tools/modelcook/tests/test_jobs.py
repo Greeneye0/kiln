@@ -98,18 +98,23 @@ class SideBySide(Base):
         self.assertIn("modelcook: no helper processes (TypeError: not this one)", said)
 
     def odd_helper(self, first):
-        """A helper.py whose first process does `first` once it was handed work; the others are the real one."""
-        script, mark = self.root / "odd.py", self.root / "odd.mark"
+        """A helper.py whose first process does `first` once it was handed work; the others are the real one, and begin after that: on a
+        busy machine they had made every model before the first one asked for work."""
+        script, mark, busy = self.root / "odd.py", self.root / "odd.mark", self.root / "odd.busy"
         mark.unlink(missing_ok=True)
+        busy.unlink(missing_ok=True)
         script.write_text(f"""import os, runpy, sys, time
 try:
     os.close(os.open({str(mark)!r}, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
 except FileExistsError:
+    end = time.monotonic() + 60
+    while not os.path.exists({str(busy)!r}) and time.monotonic() < end:
+        time.sleep(0.01)
     runpy.run_path({str(pool.HELPER)!r}, run_name="__main__")
 else:
     sys.path.insert(0, {str(HERE.parent)!r})
     from cook import pool
-    pool.serve = lambda messages, out: (messages(), messages(), {first})
+    pool.serve = lambda messages, out: (messages(), messages(), open({str(busy)!r}, 'w').close(), {first})
     runpy.run_path({str(pool.HELPER)!r}, run_name="__main__")
 """, encoding="utf-8")
         return mock.patch.object(pool, "HELPER", script)
@@ -127,10 +132,11 @@ else:
 
     def test_a_helper_that_never_answers_is_ended_and_the_others_go_on(self):
         watch, procs = self.ended()
+        # The cook waits from its own start on: a helper that a busy machine starts later than that has no work yet, and then all are given up
         t = time.monotonic()
-        with watch, mock.patch.object(pool, "STUCK", 3.0), mock.patch.object(R.S, "model", wraps=R.S.model) as made:
+        with watch, mock.patch.object(pool, "STUCK", 15.0), mock.patch.object(R.S, "model", wraps=R.S.model) as made:
             said = self.fallback(self.odd_helper("time.sleep(600)"))
-        self.assertIn("modelcook: a helper process did not answer for 3 seconds: going on without it", said)
+        self.assertIn("modelcook: a helper process did not answer for 15 seconds: going on without it", said)
         self.assertLess(time.monotonic() - t, 120)
         self.assertEqual(len(procs), 3)
         self.assertLess(made.call_count, 2 * MODELS, "the other helpers' models are theirs")

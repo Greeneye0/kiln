@@ -246,14 +246,14 @@ mod tests {
     }
 
     /// Owner 12-03: the Nexus Mods build of the launcher (`--no-default-features`: no self-update, distribution.rs)
-    /// fetches build packs as every other build does; nothing here depends on the distribution. This test runs in both
-    /// builds: `cargo test -p kiln-launcher --lib buildpacks` and the same with `--no-default-features` (the Nexus build).
+    /// fetches build packs as every other build does; nothing here depends on the distribution. The library is the same in
+    /// both builds, and in its tests it is the Nexus build (program.rs): `cargo test -p kiln-launcher-lib buildpacks`.
     #[test]
     fn nexus_build_fetches_build_packs_too() {
         use kiln_manage::hash::sha256_hex;
         use std::io::Write;
         let sha = "a".repeat(64);
-        let game = std::env::temp_dir().join(format!("kiln-launcher-packs-{}-{}", crate::distribution::CURRENT.as_str(), std::process::id()));
+        let game = std::env::temp_dir().join(format!("kiln-launcher-packs-{}-{}", crate::distribution::current().as_str(), std::process::id()));
         let _ = std::fs::remove_dir_all(&game);
         std::fs::create_dir_all(game.join("kiln/sigdb/builds/server")).unwrap();
         // a pack as buildpack.py makes it (stored, not deflated: the launcher's zip crate has no deflate here)
@@ -284,7 +284,7 @@ mod tests {
         let f = Folder { game: game.clone(), side: "server", sha256: sha.clone(), kiln: kiln.into() };
         let mut seen = Seen::default();
         let lines = sync_one(&t, &f, Instant::now(), &mut seen);
-        assert!(lines.iter().any(|l| l.contains("installed build pack p-nexus")), "{} build: {lines:?}", crate::distribution::CURRENT.as_str());
+        assert!(lines.iter().any(|l| l.contains("installed build pack p-nexus")), "{} build: {lines:?}", crate::distribution::current().as_str());
         assert!(t.sent().iter().all(|r| r.host == buildpacks::HOST) && t.sent().len() == 2, "the index and the pack, from frostdev.io");
         assert!(buildpacks::standing_in(&game, "server", &sha, kiln).is_some_and(|(e, verified)| e.id == id && verified));
         let _ = std::fs::remove_dir_all(&game);

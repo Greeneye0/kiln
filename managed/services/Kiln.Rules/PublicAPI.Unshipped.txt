@@ -1,5 +1,26 @@
 #nullable enable
 Kiln.AltarClassStatus.ModUnloaded = 4 -> Kiln.AltarClassStatus
+Kiln.EffectiveRules.InstantPickup.get -> bool
+Kiln.EffectiveRules.InstantPickup.init -> void
+Kiln.EffectiveRules.LootReach.get -> Kiln.LootReachRule?
+Kiln.EffectiveRules.LootReach.init -> void
+Kiln.LootReachRule
+Kiln.LootReachRule.<Clone>$() -> Kiln.LootReachRule!
+Kiln.LootReachRule.Chests.get -> double?
+Kiln.LootReachRule.Chests.init -> void
+Kiln.LootReachRule.Corpses.get -> double?
+Kiln.LootReachRule.Corpses.init -> void
+Kiln.LootReachRule.Deconstruct(out double? Loose, out double? Corpses, out double? Chests, out double? Plants) -> void
+Kiln.LootReachRule.Equals(Kiln.LootReachRule? other) -> bool
+Kiln.LootReachRule.Loose.get -> double?
+Kiln.LootReachRule.Loose.init -> void
+Kiln.LootReachRule.LootReachRule(double? Loose = null, double? Corpses = null, double? Chests = null, double? Plants = null) -> void
+Kiln.LootReachRule.Plants.get -> double?
+Kiln.LootReachRule.Plants.init -> void
+Kiln.PlayerRules.InstantPickup.get -> bool?
+Kiln.PlayerRules.InstantPickup.init -> void
+Kiln.PlayerRules.LootReach.get -> Kiln.LootReachRule?
+Kiln.PlayerRules.LootReach.init -> void
 Kiln.RuleZoneStatus.ModUnloaded = 5 -> Kiln.RuleZoneStatus
 Kiln.EffectiveRules.AirJumps.get -> int?
 Kiln.EffectiveRules.AirJumps.init -> void
@@ -31,10 +52,25 @@ Kiln.GlideBoostRule.DiveMaxSpeed.get -> double
 Kiln.GlideBoostRule.DiveMaxSpeed.init -> void
 Kiln.GlideSteerRule.PullUpFactor.get -> double?
 Kiln.GlideSteerRule.PullUpFactor.init -> void
-Kiln.GlideSteerRule.TurnFactor.get -> double?
-Kiln.GlideSteerRule.TurnFactor.init -> void
-Kiln.GlideSteerRule.DiveOnHeldForward.get -> bool
-Kiln.GlideSteerRule.DiveOnHeldForward.init -> void
+Kiln.EffectiveRules.GlideTurn.get -> Kiln.GlideTurnRule?
+Kiln.EffectiveRules.GlideTurn.init -> void
+Kiln.GlideTurnRule
+Kiln.GlideTurnRule.<Clone>$() -> Kiln.GlideTurnRule!
+Kiln.GlideTurnRule.DiveOnHeldForward.get -> bool
+Kiln.GlideTurnRule.DiveOnHeldForward.init -> void
+Kiln.GlideTurnRule.Equals(Kiln.GlideTurnRule? other) -> bool
+Kiln.GlideTurnRule.Factor.get -> double?
+Kiln.GlideTurnRule.Factor.init -> void
+Kiln.GlideTurnRule.FactorWhileBack.get -> double?
+Kiln.GlideTurnRule.FactorWhileBack.init -> void
+Kiln.GlideTurnRule.GlideTurnRule() -> void
+Kiln.PlayerRules.GlideTurn.get -> Kiln.GlideTurnRule?
+Kiln.PlayerRules.GlideTurn.init -> void
+override Kiln.GlideTurnRule.Equals(object? obj) -> bool
+override Kiln.GlideTurnRule.GetHashCode() -> int
+override Kiln.GlideTurnRule.ToString() -> string!
+static Kiln.GlideTurnRule.operator !=(Kiln.GlideTurnRule? left, Kiln.GlideTurnRule? right) -> bool
+static Kiln.GlideTurnRule.operator ==(Kiln.GlideTurnRule? left, Kiln.GlideTurnRule? right) -> bool
 Kiln.RulesStatus.GlideTurn.get -> bool
 Kiln.RulesStatus.GlideTurn.init -> void
 Kiln.RulesStatus.GlideDive.get -> bool
@@ -67,3 +103,78 @@ Kiln.PlayerRules.TravelWaitForGround.get -> bool?
 Kiln.PlayerRules.TravelWaitForGround.init -> void
 Kiln.EffectiveRules.TravelWaitForGround.get -> bool
 Kiln.EffectiveRules.TravelWaitForGround.init -> void
+override Kiln.LootReachRule.Equals(object? obj) -> bool
+override Kiln.LootReachRule.GetHashCode() -> int
+override Kiln.LootReachRule.ToString() -> string!
+static Kiln.LootReachRule.operator !=(Kiln.LootReachRule? left, Kiln.LootReachRule? right) -> bool
+static Kiln.LootReachRule.operator ==(Kiln.LootReachRule? left, Kiln.LootReachRule? right) -> bool
+Kiln.AirColumn
+Kiln.AirColumn.<Clone>$() -> Kiln.AirColumn!
+Kiln.AirColumn.AirColumn(Kiln.WorldPosition Foot, double Ceiling, double Radius, double Speed, double Duration) -> void
+Kiln.AirColumn.Ceiling.get -> double
+Kiln.AirColumn.Ceiling.init -> void
+Kiln.AirColumn.Deconstruct(out Kiln.WorldPosition Foot, out double Ceiling, out double Radius, out double Speed, out double Duration) -> void
+Kiln.AirColumn.Delay.get -> double
+Kiln.AirColumn.Delay.init -> void
+Kiln.AirColumn.Duration.get -> double
+Kiln.AirColumn.Duration.init -> void
+Kiln.AirColumn.Equals(Kiln.AirColumn? other) -> bool
+Kiln.AirColumn.Foot.get -> Kiln.WorldPosition
+Kiln.AirColumn.Foot.init -> void
+Kiln.AirColumn.HalfDepth.get -> double?
+Kiln.AirColumn.HalfDepth.init -> void
+Kiln.AirColumn.Radius.get -> double
+Kiln.AirColumn.Radius.init -> void
+Kiln.AirColumn.RampIn.get -> double
+Kiln.AirColumn.RampIn.init -> void
+Kiln.AirColumn.RampOut.get -> double
+Kiln.AirColumn.RampOut.init -> void
+Kiln.AirColumn.SoftBottom.get -> double
+Kiln.AirColumn.SoftBottom.init -> void
+Kiln.AirColumn.SoftEdge.get -> double
+Kiln.AirColumn.SoftEdge.init -> void
+Kiln.AirColumn.SoftTop.get -> double
+Kiln.AirColumn.SoftTop.init -> void
+Kiln.AirColumn.Speed.get -> double
+Kiln.AirColumn.Speed.init -> void
+Kiln.AirCurrent
+Kiln.AirCurrent.Active.get -> bool
+Kiln.AirCurrent.Dispose() -> void
+Kiln.AirCurrent.Info.get -> Kiln.AirCurrentInfo!
+Kiln.AirCurrent.Update(Kiln.AirColumn! column) -> bool
+Kiln.AirCurrentInfo
+Kiln.AirCurrentInfo.Column.get -> Kiln.AirColumn!
+Kiln.AirCurrentInfo.EndClock.get -> long
+Kiln.AirCurrentInfo.Id.get -> ulong
+Kiln.AirCurrentInfo.Owner.get -> string!
+Kiln.AirCurrentInfo.Players.get -> System.Collections.Generic.IReadOnlyList<Kiln.EntityId>?
+Kiln.AirCurrentInfo.StartClock.get -> long
+Kiln.AirCurrentInfo.Withdrawn.get -> bool
+Kiln.AirCurrents
+Kiln.AirReading
+Kiln.AirReading.Clock.get -> long
+Kiln.AirReading.CurrentId.get -> ulong
+Kiln.AirReading.Disagreements.get -> long
+Kiln.AirReading.Lift.get -> double
+Kiln.AirReading.LiftRate.get -> double
+Kiln.AirReading.PredictedLift.get -> double?
+Kiln.AirReading.Speed.get -> double
+Kiln.AirReading.Support.get -> Kiln.AirSupport
+Kiln.AirReading.Ticks.get -> int
+Kiln.AirSupport
+Kiln.AirSupport.Pending = 0 -> Kiln.AirSupport
+Kiln.AirSupport.Ready = 2 -> Kiln.AirSupport
+Kiln.AirSupport.Unavailable = 1 -> Kiln.AirSupport
+const Kiln.AirCurrents.Capability = "rules.air_currents" -> string!
+override Kiln.AirColumn.Equals(object? obj) -> bool
+override Kiln.AirColumn.GetHashCode() -> int
+override Kiln.AirColumn.ToString() -> string!
+static Kiln.AirColumn.operator !=(Kiln.AirColumn? left, Kiln.AirColumn? right) -> bool
+static Kiln.AirColumn.operator ==(Kiln.AirColumn? left, Kiln.AirColumn? right) -> bool
+static Kiln.AirCurrents.AnnouncedTo(Kiln.EntityId player) -> System.Collections.Generic.IReadOnlyList<Kiln.AirCurrentInfo!>!
+static Kiln.AirCurrents.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.AirCurrentInfo!>!
+static Kiln.AirCurrents.Clock.get -> long
+static Kiln.AirCurrents.Create(Kiln.AirColumn! column, System.Collections.Generic.IEnumerable<Kiln.EntityId>? players = null) -> Kiln.AirCurrent!
+static Kiln.AirCurrents.For(Kiln.EntityId player) -> Kiln.AirReading!
+static Kiln.AirCurrents.Notice.get -> double
+static Kiln.AirCurrents.Own.get -> System.Collections.Generic.IReadOnlyList<Kiln.AirCurrentInfo!>!

@@ -65,12 +65,13 @@
   },
   "features": {
     "creatures.hit_shapes": {
-      "comment": "Joint-attached creature hit shapes: reads arbitrary skeleton joint poses via anim/ExportJoints without consuming AttachmentSlots.",
+      "comment": "Joint-attached creature hit shapes: reads arbitrary skeleton joint poses via anim/ExportJoints without consuming AttachmentSlots; the struck child of a hit (@combat/ApplyDamage.part) says which shape was hit.",
       "symbols": [
         "anim/ExportJoints",
         "@anim/ExportJoints.poseLayout",
         "@anim/GraphEval.exportSlots",
-        "@anim/LookupSlots"
+        "@anim/LookupSlots",
+        "@combat/ApplyDamage.part"
       ],
       "constants": [
         "anim/instance.slots",
@@ -78,7 +79,8 @@
         "anim/pose.joint_count",
         "anim/sys.generations",
         "anim/sys.instances",
-        "anim/instance.stride"
+        "anim/instance.stride",
+        "combat/hit.part"
       ]
     }
   }

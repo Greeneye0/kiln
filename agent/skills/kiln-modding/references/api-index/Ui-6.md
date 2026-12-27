@@ -1,5 +1,76 @@
 # Ui (Kiln.Ui): part 6 of 6
 
+## UiStepperOptions `1.0.0` — How a `UiKit.Stepper` steps and looks: `new() { Step = 5, Tip = "Crafts to keep" }`.
+- `Compact { get; init; } -> bool` — The smaller buttons (40 units tall, as a compact `UiDraw.ActionButton`), for an inspector.
+- `Disabled { get; init; } -> bool` — Neither button takes input (both dimmed) and the amount is drawn muted.
+- `PlateWidth { get; init; } -> float` — The plate's least width in UI units (0: 128); it grows to its text.
+- `Step { get; init; } -> long` — One step (above 0).
+- `Text { get; init; } -> string?` — The text on the plate between the buttons ("1.2k", "3 stacks").
+- `Tip { get; init; } -> string?` — The words of the tip over both buttons (what the amount is); Kiln adds the big-step keys to it.
+
+## UiStepSize `1.0.0` — How far one press of a `UiKit.Stepper` goes: one step, ten, or a hundred.
+enum: Normal, Big, Huge
+
+## UiStyle — The look of a Kiln window or screen.
+enum: Kiln, Game, Player `0.2.8`
+
+## UiStyleVar — A spacing or rounding of the current look (`UiDraw.PushVar`); pixels (multiply by `UiDraw.Scale`), the `Align` ones 0..1.
+enum: WindowPadding, FramePadding, ItemSpacing, ItemInnerSpacing, FrameRounding, FrameBorderSize, ChildRounding, ChildBorderSize, SelectableTextAlign, ButtonTextAlign, ScrollbarSize, WindowBorderSize
+
+## UiTableColumn `0.2.60` — A column of a table (`UiDraw.BeginTableWith`).
+- `UiTableColumn(string Name, float Width = 0, UiColumnSizing Sizing = UiColumnSizing.Stretch, TextAlign HeaderAlign = TextAlign.Left, bool NoResize = false)`
+- `HeaderAlign { get; init; } -> TextAlign` — Where the header sits in its column: left (the default), centre or right.
+- `Name { get; init; } -> string` — The header text; ImGui's "##" id rule applies (the text after "##" is not shown).
+- `NoResize { get; init; } -> bool` — The player cannot drag this column's edge.
+- `Sizing { get; init; } -> UiColumnSizing` — How the column takes its width: `UiColumnSizing.Stretch` (the default) or `UiColumnSizing.Fixed`.
+- `Sortable { get; init; } -> bool` `1.0.0` — False: the player cannot sort by this column (an actions column, say) - its header carries no sort arrow and...
+- `Width { get; init; } -> float` — Fixed: the width in UI units (pixels at UI scale 1, times `UiDraw.Scale`), 0 = fits its header and cells.
+
+## UiTableOptions `0.2.60` — How `UiDraw.BeginTableWith` draws a table.
+- `HeaderRow { get; init; } -> bool` — Kiln draws the header row from the columns' names (the default).
+- `Sortable { get; init; } -> bool` `1.0.0` — Sortable headers: the player clicks one to sort the table by it and clicks it again to reverse the direction (Dear...
+
+## UiTableSort `1.0.0` — A sortable table's current sort (`UiDraw.TableSort`).
+- `UiTableSort()`
+- `UiTableSort(int Column, UiSortDirection Direction, bool Changed)`
+- `Changed { get; init; } -> bool` — True on every read in the frame the table first answers this sort - the player clicked a header, or this is the...
+- `Column { get; init; } -> int` — The sorted column's index, in the `UiTableColumn` order the table was begun with.
+- `Direction { get; init; } -> UiSortDirection` — Which way the column sorts.
+
+## UiText — A text in several languages: Kiln shows the one for the game's text language (exact key like "pt-br", then the primary language "pt", then "en", then "*").
+- `UiText(IReadOnlyDictionary<string, string> texts)` — A text per language: the keys are language keys ("en", "pt-br") or `*` for any language.
+- `UiText(string text)` — A text that is the same in every language.
+- `For(string languageKey) -> string` — The text for a game language key ("de-de", "en-us"; see `GameLanguage`).
+- `static implicit operator UiText(string text) -> UiText` — A plain string as a text for every language.
+- `Languages { get; } -> IReadOnlyCollection<string>` — The languages given ("en", "de", "*", ...).
+- `static Of(params (string Language, string Text)[] texts) -> UiText` — `UiText.Of(("en", "Mods"), ("de", "Mods"), ("fr", "Mods"))`.
+
+## UiTextFieldFlags `0.2.17` — How `UiDraw.TextField` behaves.
+enum: None, EnterReturns, ReadOnly, Multiline, Password `0.2.30`
+
+## UiTheme `0.2.8` — A mod's theme (`Themes.Define`): give it to your windows (`UiWindowOptions.Theme`, `UiScreenOptions.Theme`, `CraftingPanelOptions.Theme`) or use it inside your own...
+- `Base { get; } -> UiStyle` — What it starts from (`UiStyle.Game` or `UiStyle.Kiln`).
+- `DisplayName { get; } -> UiText` — Its name in Kiln's Look list.
+- `Dispose() -> void` — Removes the theme (its windows fall back to the player's look; a player who picked it sees the game's look until it...
+- `Id { get; } -> string` — `<mod id>:<name>`: what kiln.json's `ui.theme` names when the player picks it.
+- `IsDisposed { get; } -> bool` — Removed (disposed, or its mod unloaded).
+- `Name { get; } -> string` — The name given to `Themes.Define`.
+- `OfferedToPlayer { get; } -> bool` — Listed in Kiln's Look setting (`UiThemeSpec.OfferToPlayer`), on a game client whose overlay draws.
+
+## UiThemeRole `0.2.8` — A colour role of a look (`UiPalette`, `UiThemeSpec.Roles`).
+enum: Text, TextMuted, WindowBackground, PanelBackground, FrameBackground, Border, Accent, Button, Header, Attention, Warning, Ok
+
+## UiThemeSpec `0.2.8` — A theme's definition (`Themes.Define`).
+- `Background { get; init; } -> float?` — The windows' background opacity, 0..1 (null: the base's).
+- `Base { get; init; } -> UiStyle` — What it starts from: `UiStyle.Game` (the game's look, default) or `UiStyle.Kiln`.
+- `Colors { get; init; } -> Dictionary<UiColorSlot, Color>` — Single colours (with alpha), set after the roles.
+- `Font { get; init; } -> UiFontFile?` — Its windows' text (`Ui.LoadFont`; null: the base's font, the game's for the game look).
+- `Name { get; init; } -> UiText?` — Its name in Kiln's Look list (per language); null: the name given to `Themes.Define`.
+- `OfferToPlayer { get; init; } -> bool` — Lists it in Kiln's Look setting, where the player may pick it for all of Kiln's UI.
+- `Roles { get; init; } -> Dictionary<UiThemeRole, Color>` — Colours by role over the base's (the alpha is ignored: `UiThemeSpec.Background` is the windows' opacity).
+- `Rounding { get; init; } -> float?` — Every corner (windows, frames, panels, pop-ups, grabs, tabs), pixels at scale 1 (null: the base's).
+- `Vars { get; init; } -> Dictionary<UiStyleVar, (float X, float Y)>` — Spacings and sizes in pixels at UI scale 1 (Kiln applies the scale); the `Align` ones 0..1.
+
 ## UiTitleMark `1.0.0` — The picture at the start of the title row of a window or screen in the game's look (`UiWindowOptions.TitleMark`, `UiScreenOptions.TitleMark`): `UiTitleMark.OwnerIcon`...
 - `Icon { get; } -> ModIcon?` — The mod picture this mark draws when it is one (`UiTitleMark.Of`), else null.
 - `Image { get; } -> UiImage?` — The image this mark draws when it is one (`UiTitleMark.Of`); null for `UiTitleMark.OwnerIcon`...
@@ -335,6 +406,7 @@ enum: None, NoScrollbar, NoScrollWithMouse, NoBackground, AlwaysVerticalScrollba
 - `DisplayName { get; } -> string` `0.2.61` — A description for settings and logs, available before the window has a title.
 - `FirstUsePivot { get; init; } -> (float X, float Y)?` `0.2.61` — The point of the window that `UiWindowOptions.Position` places, as fractions of the window (0, 0 = its top left...
 - `Height { get; init; } -> float` — Initial size in pixels at scale 1 (0 = fit the contents).
+- `HudMouse { get; init; } -> bool` `1.0.0` — With `UiWindowOptions.Interactive` false, let the player use this panel in play with the shared HUD key.
 - `Interactive { get; init; } -> bool` — While open, Kiln takes mouse and keyboard from the game (a screen).
 - `Movable { get; init; } -> bool` `0.2.72` — Whether the player can move the window.
 - `PlacementId { get; init; } -> string?` `0.2.20` — The id the remembered placement is kept under, unique among your mod's windows; null = the window's title when it...

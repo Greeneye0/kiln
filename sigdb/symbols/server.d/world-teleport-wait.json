@@ -3,17 +3,11 @@
   "side": "server",
   "comment": "world.teleport_wait: the places in the game's teleport apply system where Kiln leaves a traveller for the next step while the destination is not loaded. Embervale Teleport, Town Portals and Hollow Halls Progression (Greeneye0, MIT) showed that the system waits when the entity is passed over. Found on client 27410447 and server 27410843; the client reads these rows too.",
   "symbols": {
-    "world/TeleportApply": {
-      "comment": "The teleport apply system's first instruction: it moves every entity with a pending keen::ecs::Teleport. The same code is world/GuardedTeleportUpdate of the server.",
-      "find": [
-        {"pattern": "40 55 56 48 8D AC 24 ?? FD FF FF 48 81 EC ?? 03 00 00 41 B8 B0 01 00 00 48 8D 55 90 48 8B F1 E8 ?? ?? ?? ?? 41 B8 B0 01 00 00 48 8D 55 90 48 8B CE E8 ?? ?? ?? ?? 84 C0 0F 84"}
-      ]
-    },
     "world/TeleportApplyHold": {
       "comment": "mov rax, [rbp + 0x90] (the Teleport component), before cmp byte [rax + 0x49], 0 (the ground-snap test). Here the step has not moved the entity yet; a player's second streaming point is set at the destination already, which is what loads it; and the resolved destination is at [rsp + 0x30] (32.32 fixed x, y, z). Jumping to world/TeleportApplyNext is what the game's own ground search does when it has no answer yet.",
       "find": [
         {
-          "scope": {"symbol": "world/TeleportApply", "size": 2304},
+          "scope": {"symbol": "world/GuardedTeleportUpdate", "size": 2304},
           "pattern": "48 8B 85 {world/teleport_wait.component:d32} 80 78 49 00 0F 84"
         }
       ]
@@ -22,7 +16,7 @@
       "comment": "cvtsi2ss xmm7, [rsp + x] ... cvtsi2ss xmm6, [rsp + z]: the player's second streaming point being set from the resolved destination. The two captures are where the destination is on the stack at world/TeleportApplyHold (y is the 8 bytes after x).",
       "find": [
         {
-          "scope": {"symbol": "world/TeleportApply", "size": 2304},
+          "scope": {"symbol": "world/GuardedTeleportUpdate", "size": 2304},
           "pattern": "F3 48 0F 2A 7C 24 {world/teleport_wait.x:d8} 48 8B CE 48 8B D8 0F 57 F6 F3 48 0F 2A 74 24 {world/teleport_wait.z:d8}"
         }
       ]
@@ -31,7 +25,7 @@
       "comment": "mov r8d, 0x1B0, where every way through one entity meets before the iterator is asked for the next one.",
       "find": [
         {
-          "scope": {"symbol": "world/TeleportApply", "size": 2304},
+          "scope": {"symbol": "world/GuardedTeleportUpdate", "size": 2304},
           "pattern": "41 B8 B0 01 00 00 48 8D 55 90 48 8B CE E8 ?? ?? ?? ?? 84 C0 0F 85 ?? ?? FF FF"
         }
       ]
@@ -39,7 +33,7 @@
   },
   "features": {
     "world.teleport_wait": {
-      "symbols": ["world/TeleportApply", "world/TeleportApplyHold", "world/TeleportApplyTarget", "world/TeleportApplyNext", "world/CurrentEntityId", "items/JobStorage"],
+      "symbols": ["world/GuardedTeleportUpdate", "world/TeleportApplyHold", "world/TeleportApplyTarget", "world/TeleportApplyNext", "world/CurrentEntityId", "items/JobStorage"],
       "constants": ["storage.kind", "world/teleport_wait.component", "world/teleport_wait.x", "world/teleport_wait.z"]
     }
   }

@@ -540,12 +540,16 @@ fn cooktools_passes_registered_helper_and_drops_it_when_replaced() {
     let cmd = tools.command("animcook").unwrap();
     let env: HashMap<_, _> = cmd.get_envs().map(|(k, v)| (k.to_string_lossy().into_owned(), v.map(|v| v.to_os_string()))).collect();
     assert_eq!(env.get("KILN_COOK_CLIPS"), Some(&Some(fake_exe.clone().into_os_string())));
+    assert_eq!(env.get("KILN_COOK_MODELS"), Some(&Some(fake_exe.clone().into_os_string())));
+    assert_eq!(env.get("KILN_COOK_SOUNDS"), Some(&Some(fake_exe.clone().into_os_string())));
 
     // Simulate launcher replacing itself on Linux: the registered executable path disappears.
     std::fs::remove_file(&fake_exe).unwrap();
     let cmd2 = tools.command("animcook").unwrap();
     let env2: HashMap<_, _> = cmd2.get_envs().map(|(k, v)| (k.to_string_lossy().into_owned(), v.map(|v| v.to_os_string()))).collect();
     assert_eq!(env2.get("KILN_COOK_CLIPS"), Some(&None), "deleted helper path must be removed from KILN_COOK_CLIPS");
+    assert_eq!(env2.get("KILN_COOK_MODELS"), Some(&None));
+    assert_eq!(env2.get("KILN_COOK_SOUNDS"), Some(&None));
 
     let _ = std::fs::remove_dir_all(&dir);
 }

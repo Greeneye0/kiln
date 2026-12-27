@@ -237,6 +237,7 @@ internal sealed partial class PetRoster
         return list;
     }
     internal IEnumerable<PetRecord> AllStates => _pets.Values;
+    internal readonly HashSet<Guid> GateAttempts = [];  // tame attempts share the Gate's pet keys
     internal IPetWorld World => _world;
 
     public bool DefinitionInUse(string id) =>
@@ -471,6 +472,7 @@ internal sealed partial class PetRoster
         _queue.Clear();
         _owners.Clear();
         _pets.Clear();
+        GateAttempts.Clear();
         _online.Clear();
         _receipts.Clear();
         _retained.Clear();   // a closed world's operation ids never replay in the next one

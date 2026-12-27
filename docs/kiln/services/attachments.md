@@ -63,3 +63,30 @@ The generic reparent operation currently applies to prop and creature children.
 Check `Capabilities.Is("attachments.slot")` before using `AttachmentTarget.Point(slot)`. Pass the [server slot number](../modding/controlled-creatures.md#attach-a-cosmetic-prop-to-a-joint) for a slot initialized on the live parent and set `InheritScale: false`. The child stays at unit scale. The offset is in metres in the animated joint frame. For a named body point, match its cooked graph and skeleton to the live parent and use the point's `OffsetMetres(parentScale)` conversion once. A numeric slot follows that slot on the parent. An unavailable slot refuses the request, and losing the slot after activation ends the relation.
 
 Point attachments accept creatures, props and admitted player riders (the same admission, protection and recovery as a root). Live rider prediction and rendering at a point are not yet checked in a game client. Switching between root and point requires ending the current relation before attaching the new one. A same-kind reparent uses one checked engine write. The server exposes the current confirmed relation and its revision through a read-only native service. Client prediction, render positioning, camera and prompt behavior require separate qualification.
+
+## Easing in
+
+Since 1.0, set `EaseIn` on a root `AttachmentRelation` before `Attachments.Attach`, just as on
+[a ride seat](ride-seats.md#catching-a-falling-player). Read it back with `handle.Current.Relation.EaseIn`.
+The server uses the full offset from the start. A client takes the child's last drawn position and orientation into the
+current parent's frame and approaches the live offset there. The default `AttachmentCurve.EaseOut` slows to a stop.
+Use `AttachmentCurve.Even` for a steady pace. Give a positive duration and a finite, nonnegative `MaxDistance` in metres.
+
+`Attachments.ScreenArrival(child)` describes this screen. `handle.Arrival` on the server describes the child player's
+own screen. Its `State` is `Waiting` until the answer, `Easing` on the way and `Seated` at the end. Check the other answers too.
+
+- `TooFar` means the gap to the seat exceeded `MaxDistance` (16 m by default). The child sat at once.
+- `NotDrawn` means a picture was missing or the attachment did not appear within a second. The game draws it as usual.
+- `Unavailable` on the server covers a server point, a child without a screen, no answer, and a player with 33.x or no Kiln.
+  An older server never asks, so a 1.0 screen reports `None`. Without a request there is no extra message.
+- Losing the attachment interrupts the move. Its end or a world change clears the request. Nothing eases out on removal.
+
+**Choosing `MaxDistance`.** The gap is the one on the screen, and it is longer than the reach on the server. The player's own game
+has let them fall or run on for a whole round trip, and it draws the parent a little behind. With 150 ms each way, add
+0.3 seconds of the child's speed and 0.15 seconds of the parent's to your reach. A reach of 4.5 m, a fall at 20 m/s and a
+creature at 24 m/s make 14 m, which the default of 16 covers. Kiln does not work the number out from the parent's speed: a
+limit that moves would sit the same catch smoothly on one day and at once on the next. Give a higher one for faster
+bodies, a lower one where a long slide would look wrong.
+
+A joined screen needs the request before it first draws the attachment. If the game's replication wins that race, a
+picture already shown cannot be taken back. These paths have been simulated and have yet to be seen in a game.

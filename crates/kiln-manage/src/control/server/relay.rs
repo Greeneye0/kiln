@@ -112,7 +112,7 @@ impl Default for RelayConfig {
             idle: Duration::from_secs(protocol::IDLE_TIMEOUT_S),
             handshake: Duration::from_secs(protocol::HANDSHAKE_TIMEOUT_S),
             slack: Duration::from_secs(15),
-            client: format!("kiln-control/{}", crate::VERSION),
+            client: format!("kiln-control/{}", crate::version()),
         }
     }
 }

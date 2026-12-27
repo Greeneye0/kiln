@@ -6,6 +6,14 @@
     "unnamed": "limits"
   },
   "rows": {
+    "uiTextureBytes": {
+      "paths": ["uiTextureBytes"],
+      "conv": "int",
+      "read": "restart",
+      "backend": "hook",
+      "clientNeeds": true,
+      "evidence": "Client-only limits/UiTextureBudget at 0x859f5b on 27410447. The startup texture heap uses the immediate of mov qword [rbp+0xa8], 0x08000000. The Worst Map Mod 1.4.7, RaiseMapTextureBudget."
+    },
     "maxAltars": {
       "paths": [
         "altarCap"

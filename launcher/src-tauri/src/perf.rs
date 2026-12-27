@@ -262,7 +262,7 @@ fn pm(r: &LibraryRef) -> ProfileMod {
 
 fn state_files(w: &World) {
     let g = &w.game;
-    let ex = |n: &str| fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schema/examples").join(n)).unwrap();
+    let ex = |n: &str| fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../schema/examples").join(n)).unwrap();
     put(g, "kiln/state/boot.json", ex("state-boot.json").as_bytes());
     put(g, "kiln/state/native.json", ex("state-native.json").as_bytes());
     put(g, "kiln/state/last-server.json", ex("state-last-server.json").as_bytes());
@@ -467,7 +467,7 @@ fn bench() {
     time(rows, "engine_status", || run(engines::engine_status(gid.clone())));
     time(rows, "watcher tick (find_game + mtimes)", || {
         let mut processes = kiln_manage::proc::Table::default();
-        processes.look(false);
+        let _ = processes.look(false);
         let _ = crate::watch::game_pid(&mut processes, &g, None);
         for f in [kiln_manage::paths::game::BOOT_JSON, kiln_manage::paths::game::MODS_JSON, kiln_manage::paths::game::NATIVE_JSON, kiln_manage::paths::game::PROFILE] {
             let _ = fs::metadata(g.path.join(f));
@@ -565,7 +565,7 @@ fn bench() {
     if let Ok(mut child) = std::process::Command::new(&fake).arg("600").current_dir(&g.path).spawn() {
         std::thread::sleep(Duration::from_millis(300));
         let mut processes = kiln_manage::proc::Table::default();
-        processes.look(false);
+        let _ = processes.look(false);
         let pid = crate::watch::game_pid(&mut processes, &g, None);
         assert_eq!(pid, Some(child.id()), "the stand-in game is found");
         time(rows, "watcher tick, game running", || Ok(crate::watch::game_pid(&mut processes, &g, pid)));

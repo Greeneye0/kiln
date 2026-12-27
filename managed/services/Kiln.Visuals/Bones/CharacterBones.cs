@@ -208,8 +208,8 @@ public static class CharacterBones
     /// <param name="character">A player's entity.</param>
     public static IReadOnlyList<PlayingBoneClip> Playing(EntityId character) => BoneRuntime.PlayingOf(character);
 
-    /// <summary>Turns a bone, or every bone of a group, on this PC, every frame until changed, cleared, the mod unloaded or the
-    /// world left. Turns apply after clips, in the order of the mod ids; on the same bone the later one wins. Client.</summary>
+    /// <summary>Turns a bone or group on this PC until changed, cleared, the mod unloads or the character leaves this
+    /// client's world. Turns apply after clips in mod id order. On the same bone the later one wins. Client.</summary>
     /// <param name="character">A player's entity.</param>
     /// <param name="bone">A bone or group (see the class).</param>
     /// <param name="turn">What to do to it.</param>

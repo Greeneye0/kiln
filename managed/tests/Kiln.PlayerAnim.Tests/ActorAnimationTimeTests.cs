@@ -68,6 +68,17 @@ public sealed unsafe class ActorAnimationTimeTests : IDisposable
 
     private ActorAnimationTime Screen(uint actor = 2048) => _kiln.As(_mod, () => ActorAnimations.ScreenTimeOf(new EntityId(actor)));
 
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    [InlineData(2f)]
+    public void A_part_reports_seconds_in_the_original_four_second_clip(float second)
+    {
+        _answer = new ClipTime { Status = 1, Share = second / 4, Length = 4, Flags = 4 };
+        Assert.Equal(second, Time().Seconds);
+        Assert.Equal(second, Screen().Seconds);
+    }
+
     [Fact]
     public void A_known_time_carries_everything_the_native_side_said()
     {

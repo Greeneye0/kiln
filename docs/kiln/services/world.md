@@ -439,6 +439,8 @@ if (World.RelevanceRangeAvailable)
   `Source`: `Normal`, `FarCulling`, `AlwaysRelevant`, `Custom`; `Template`, `HasTemplate`, `Hooked`, `DisplayName`).
   `World.RelevanceRangeStatus` (any thread) reports hook state, active template/entity counts, scalar vs AVX2 hits,
   observer scans and faults.
+- **A creature that appears normally gets its range within 16 server steps** (about a third of a second); until then
+  the game's rule counts. A range you set, change or clear counts from the next step for every creature that is alive.
 - **Lazy hooks and isolation.** Nothing is hooked until a mod sets a non-zero `visibilityRange` (mods that do not use it
   pay zero hook cost). On the first non-zero value, `kiln-world.dll` installs hooks on `world/ObserverList`,
   `world/RelevanceScalar` and `world/RelevanceAvx2` atomically, and unsubscribes them again once the last custom range
@@ -513,7 +515,7 @@ presentation; a program that must change what others see belongs in the server w
   program it conflicts with. Its names are checked against **that** world's maps first: a name the client world lacks
   refuses it there only, with the name (`EcsProgramRefusedEvent` for a world after the bind, also when the mod's callback
   threw there: the binding then stays off, and the event comes again in each later client world; `kiln.log`:
-  `program … refused for the client world: …`). Registered: `program kiln_managed_… registered into the client world as #N`. At the client
+  `program <mod id>/<key> refused for the client world: …`, since 0.2.0-dev.33.35). Registered: `program kiln_managed_… registered into the client world as #N`. At the client
   world's first step kiln.log lists its event types (`client world 0x… event map (question 4): …`; a host's server world's
   too) while such a program exists.
 - **Threads.** The callback runs on the game's workers or the main thread, several slices at once: no tick-thread API in
@@ -613,6 +615,11 @@ for a program that changes how the game draws an entity it did not make (the wea
   game's own client programs use (40 of its 197 client programs have a `tpl` list). No game program uses `tpl` on a
   component that also changes per entity (`SlotAttachment`, `Hide`), so that is not proven: read such a template's values
   from its data (`Content.Templates`) or keep the live value before your first write.
+- **Hiding an entity (`Hide`).** `Hide` is replicated: for an entity the server sends, the server's value reaches the
+  client again when the server writes it. Your own client program that writes `Hide` runs after the game's
+  `dynamic_render_model`, which reads it, so its write shows one step later. For equipment drawn on a character
+  (`VisualEquipment`), write `Hide` in an After wrap of the game's client program `local_visual_equipment_hide`
+  instead: it runs before the draw in the same step. Write only when the value differs.
 - **Typed.** Kiln.Game's `Ecs.SlotAttachment` (with `Ecs.Offset`, `Ecs.AttachmentSlot`, `Ecs.AttachmentTarget`),
   `Ecs.EquipmentAnimationSets` (`Ecs.PrimaryAnimationSet`, `Ecs.SecondaryAnimationSet`), `Ecs.DespawnLink` and
   `Ecs.ModelResource` are the game's layouts on the client build too (its type table equals the server's, 1839 types),
@@ -638,8 +645,9 @@ binding = EcsPrograms.TryBind("weapon_pose", c =>
   change there: a prediction wrap ([systems.md](systems.md#the-prediction-storage-worldkindprediction-since-020-dev2918)).
 - **Only a real client shows** that the write moves the model on screen (no guided check writes `SlotAttachment` yet:
   `programs.client-visual` writes a placed barrel's `RenderTransform`, which the game does not draw from, see Writes
-  above), that a prediction wrap's stages run there (a client-world wrap's ran on client 27410447,
-  [systems.md](systems.md#limits)), and that a joined client's ids match in practice.
+  above) and that a joined client's ids match in practice. Wraps have run there: a client-world wrap's stages
+  ([systems.md](systems.md#limits)) and a prediction wrap's After stage on a joined client
+  ([systems.md](systems.md#the-prediction-storage-worldkindprediction-since-020-dev2918)), both on client 27410447.
 
 ## Native (other services)
 
@@ -690,7 +698,8 @@ if (W->register_program(owner, &d, &g_prog) == KILN_OK)
   kept, also when it was not made (a client-world program may then have the slot). Later
   calls return `KILN_ERR_UNAVAILABLE`.
 - **Names** are checked against the world's maps at that moment; one unknown component/event → the program is
-  `KILN_PROGRAM_REFUSED` (logged: `program X refused: read: unknown component 'Y'`). A singleton that is not registered
+  `KILN_PROGRAM_REFUSED` (logged: `program X refused: read: unknown component 'Y'`; since 0.2.0-dev.33.35 a C# mod's
+  program is `X` = `<mod id>/<key>` in every such line, not the engine's `kiln_managed_…`). A singleton that is not registered
   yet only warns; if it is still missing when the world starts, the engine skips the program (`KILN_PROGRAM_SKIPPED`).
   Check `program_info` after the first step if your feature depends on it.
 - **Modes**: `each` (kiln.world iterates, calls you per entity; a fault disables the program but the slice is still

@@ -1,0 +1,6 @@
+# What these tests read of the repository, besides their own build folder (pipeline/checks/managed.toml).
+schema = 1
+reads = [
+    "mods/tests/client-pass/Dev2806bTypedHooks.cs",
+    "mods/tests/hooks-typed-test/HooksTypedTestMod.cs",
+]

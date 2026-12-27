@@ -35,7 +35,8 @@ public static unsafe class WorldProgress
     /// <summary>True once the bosses are listed and every chest is in memory (some seconds after the first call).</summary>
     public static bool BossesReady => WorldIndex.Bosses is not null;
 
-    /// <summary>Waits off the tick thread until the lists are ready (or failed). False on a timeout or failure. Since
+    /// <summary>Waits off the tick thread until the lists are ready (or failed). False on a timeout or failure, and at once
+    /// when the server stops before they are read (the read ends there; another world of a player's own reads again). Since
     /// 0.2.0-dev.32.18 a timeout longer than the clock's dates reach (such as <see cref="TimeSpan.MaxValue"/>; the task
     /// faulted with <see cref="ArgumentOutOfRangeException"/> before) and <see cref="Timeout.InfiniteTimeSpan"/> (false at
     /// once before) wait without an end.</summary>

@@ -102,6 +102,7 @@ void record(VkCommandBuffer cb, VkRenderPass pass, VkExtent2D size) { mesh::reco
 void after_present() {}
 }
 namespace kui::rtex {
+KilnResult KILN_CALL texture_photo(KilnOwner, KilnHandle, const KilnRenderCapture*, KilnRenderPhoto*) { return KILN_ERR_UNAVAILABLE; }
 void frame_begin(const Frame&) {}
 bool due() { return false; }
 bool record(const Frame&) { return false; }
@@ -112,6 +113,8 @@ bool due() { return false; }
 bool plan(const kui::faces::Frame&) { return false; }
 bool prepare(const kui::faces::Frame&) { return false; }
 bool samples_depth() { return false; }
+bool probes_due() { return false; }
+bool record_probes(const kui::faces::Frame&) { return false; }
 void record(VkCommandBuffer, VkRenderPass, VkExtent2D) {}
 void device_gone(VkDevice) {}
 void after_present() {}

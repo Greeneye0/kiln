@@ -1,0 +1,12 @@
+# Checks that are red now and then without a fault of Kiln. They still run and their red is shown, but it blocks nobody, until the date in the
+# row. From the day after, a red one counts again, and the check of the checks is red until the row is gone: mend the test.
+# At most 14 days, also with a new date or a new row for the same step (the file's history counts), and 10 rows in all. Never for a check of a finished release: that is an [[accept]] line in the release's data file.
+#
+#   [[quarantine]]
+#   step   = "native-suites/native/services/x/tests/run.sh"   # one step, as `pipe status` names it; no pattern
+#   test   = "Kiln.X.Tests.Clock.Ticks"                       # as the step's report names it. Without this line the whole step is meant
+#   owner  = "framework"                                      # who mends it
+#   reason = "asks for 50 ms on a machine that others use too"
+#   since  = 2026-12-25
+#   until  = 2027-01-08
+schema = 1

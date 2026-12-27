@@ -108,8 +108,22 @@ what it says.
   that can run when no game is found. Cooking against an installed game requires a decoder. Use Python 3.14
   or newer, the `zstandard` package or the system's libzstd. Set `KILN_PYTHON` to the interpreter's path to
   have Kiln check it first.
-- **A dedicated server's operator** runs `kiln cook <server>/kiln/mods/<mod> --game <server>` (`<mod>.kiln` for a
-  package) for each mod with a recipe,
+- **A dedicated server (since 1.0)** checks recipes before plugins load. It uses the shipped
+  `kiln/cooktools/` and Python 3.10 or newer with zstd. For FTP hosts, see the
+  [Python zip and server settings](../dedicated-servers.md#mods-on-the-server).
+  Downloading Python needs the owner's permission. The server cooks a private copy, checks receipts, then
+  replaces the previous outputs. Allow space for both copies. After an interruption the server restores the
+  previous files on the next start. If cooking fails or is disabled, the mod and its dependents stay enabled.
+  The server uses existing files, including copies from a PC, with the same receipt rules as in 33.x.
+  With `"cooked": "local"` it still requires local receipts. Only things that need missing or refused files may
+  be unavailable. Check `kiln/logs/kiln.log` or the loaded mod's `reason` in `kiln/state/mods.json` for the
+  cause and next step. After fixing it, save the mod or `kiln/config/cook.json` again and restart to retry.
+  The server shares cook slots with the launcher.
+  `timeoutSeconds` limits the pool's run and `quietTimeoutSeconds` limits a silent tool.
+  A Windows job limits each cook to 2 GiB by default when the host supports it. Use `memoryLimitMb` to change this.
+  On hosts that refuse job limits, Kiln still checks available memory and limits concurrent cooks.
+- **A dedicated server's operator** can also run `kiln cook <server>/kiln/mods/<mod> --game <server>` (`<mod>.kiln` for a
+  package) by hand for each mod with a recipe,
   after installing or updating the mod and after a game update, and **once after updating Kiln to 0.2.0-dev.27 or
   newer**: with the default `"warn"` the server keeps loading files cooked by an older Kiln (they have no receipt) and
   warns about each; the default may change to `local` in a later release. The plain command writes their receipts.
@@ -133,14 +147,17 @@ changes: the cooked files, `assets/assets.json`, the report and the error of a f
   `KILN_DATA_DIR` / `KILN_OUT`), prints `modelcook: N of M model(s) from cache` when hits are reused, and prunes its
   oldest entries automatically above 1024 MiB (`KILN_MODEL_CACHE_MB`). Pass `--no-cache` to `kiln cook` or
   `modelcook.py`, or set `KILN_MODEL_CACHE=0`, to turn it off (`KILN_MODEL_CACHE=<dir>` picks another folder).
-- **Different meshes are made side by side**, by helper processes. Every cook running for this user (parallel mod cooks,
+- **Kiln makes ordinary rigid and skinned meshes in batches.** The launcher or `kiln` reads the vertex data, binds the
+  skin, builds missing normals and tangents, packs the mesh and checks it against the source. Python handles cloth,
+  bone chains, blend shapes, transparent surfaces and other unsupported inputs. If a batch fails or takes more than
+  two minutes, Python repeats the work. There is no extra program to install. A dedicated server still uses Python.
+- **Different meshes are made side by side.** Every cook running for this user (parallel mod cooks,
   model helpers, and the compiled clip helper) draws from one shared budget of places (`kiln-cook-slots<uid>` on Unix,
   `kiln-cook-slots` on Windows): half the machine's threads in the background at lowest priority (capped at two places
   when another game keeps the machine more than half busy), expanding to all threads but one at normal priority while
-  Play waits. Memory is checked before every new helper, helpers yield between pieces when another cook waits or when
-  background free memory drops below reserve, and a small mod spawns none. In a container its own limits count, not the
-  machine's. If a helper cannot be started, the cook makes the models one after the other; one that dies, or does not
-  answer for four minutes, leaves its models to the cook.
+  Play waits. Kiln checks free memory before adding workers and returns their places after each batch.
+  In a container its own limits count. When running on its own, Python can also share the work among helper
+  processes. It takes over from a missing helper or one that stops answering for four minutes.
 - **A clip reads its own animation only.** An animation of a glTF file is decoded when a clip is cooked from it, so a
   file with a hundred animations is not decoded a hundred times. A broken animation that no clip uses is not noticed.
 - **Clips are made side by side.** Plain linear clips from `.glb` files are cooked by `kiln` or the launcher itself across
@@ -164,6 +181,14 @@ While it works, a cook with several models or clips prints a line before each: `
 
 - Ship the recipe, the sources and the manifest the cook writes (`assets/assets.json`, with `--update-manifest`, which
   `kiln build` and `kiln cook` pass). Never ship `assets/cooked`: `kiln pack` leaves it out.
+- **Client-only assets on dedicated servers (since 1.0):** `model` (non-body), `worn`, `region`, `boneSet`, `boneClip`,
+  `icon`, `texture`, `sound`, and `cue` entries are skipped on dedicated servers without refusing the mod (`kiln.assets`
+  skips `RenderModel`, `RenderMaterialResource`, `RenderTextureResource`, `UiTextureResource`, `SoundResource`,
+  `SoundContainerResource`, and blobs used only by them). Non-48 kHz WAV, FLAC, OGG, and MP3 sources cook cleanly on
+  servers without `kiln-soundcook.exe` (skipping client-only `.sound.bin`/`.qoa`/`.cue.bin` while still writing
+  `audio.json` and any `voiceover` `.vo.bin`, with WAV/FLAC/OGG duration probed for narration). Pure mod-authored
+  binaries that contain no game data can be placed outside `assets/cooked/` (for example `assets/prebuilt/`) and listed
+  in `assets/assets.json` (which works under `"cooked": "local"` too).
 - A file of your own for the same resource goes after the cook's entry in `assets/assets.json`: the later entry wins, the
   cook keeps that order, and `kiln lint` names the second entry (KL309).
 - Test with your client: `kiln build` cooks against your installed game and records the cook there; `kiln deploy` to

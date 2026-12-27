@@ -1073,6 +1073,10 @@
           "members": 1
         },
         {
+          "name": "items.deposit",
+          "members": 2
+        },
+        {
           "name": "items.equip",
           "members": 3
         },
@@ -1118,11 +1122,19 @@
         },
         {
           "name": "items.inventory_kinds",
+          "members": 2
+        },
+        {
+          "name": "items.loot.filter",
+          "members": 1
+        },
+        {
+          "name": "items.loot.knowledge",
           "members": 1
         },
         {
           "name": "items.move",
-          "members": 10
+          "members": 11
         },
         {
           "name": "items.names",
@@ -1134,6 +1146,10 @@
         },
         {
           "name": "items.rename",
+          "members": 1
+        },
+        {
+          "name": "items.salvage",
           "members": 1
         },
         {
@@ -1150,7 +1166,7 @@
         },
         {
           "name": "items.transfer",
-          "members": 3
+          "members": 4
         },
         {
           "name": "kiln.items",
@@ -1792,6 +1808,10 @@
       ],
       "capabilities": [
         {
+          "name": "rules.air_currents",
+          "members": 1
+        },
+        {
           "name": "rules.altar_classes",
           "members": 4
         },
@@ -2186,6 +2206,10 @@
           "members": 1
         },
         {
+          "name": "ui.game_hud_play_hide",
+          "members": 1
+        },
+        {
           "name": "ui.gemforge.inspect",
           "members": 2
         },
@@ -2198,6 +2222,10 @@
           "members": 2
         },
         {
+          "name": "ui.native_pass",
+          "members": 3
+        },
+        {
           "name": "ui.player_bars",
           "members": 1
         },
@@ -2207,7 +2235,7 @@
         },
         {
           "name": "ui.slots.inspect",
-          "members": 4
+          "members": 5
         },
         {
           "name": "ui.slots.tint",
@@ -2312,7 +2340,7 @@
       "capabilities": [
         {
           "name": "saves.instance_data",
-          "members": 3
+          "members": 7
         },
         {
           "name": "ui.character_editor",
@@ -2332,7 +2360,7 @@
         },
         {
           "name": "visuals.colors",
-          "members": 1
+          "members": 2
         },
         {
           "name": "visuals.creature_attachments",

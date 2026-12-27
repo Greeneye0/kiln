@@ -171,11 +171,15 @@ including the game's HUD and menus. Handlers draw in priority order (a `High` ha
 one's). Full-screen colour effects (`ScreenEffects`, [services/screen.md](services/screen.md)) are under all of it.
 
 ## The camera
-The camera is the local player's view as the client writes it each frame (position, rotation, field of view), read by a
-hook on the game's main thread (feature `render.camera`). Points drawn this way follow the scene; camera shake (a glider's
-wobble) is not in it, so markers may tremble a little against the scene there. The camera expires 500 ms after its last
-write, including when returning to the main menu or loading. On a game build where the camera is not found,
-`Render.CameraAvailable` is false, `RenderCamera.Valid` stays false and world drawing does nothing; screen drawing still works.
+`kiln.render` reads the live client world renderer's finalised camera at `camera/VisualFrameReady` (feature
+`camera.rendered_snapshot`: position, rotation, aspect, near, far and vertical field of view — including camera shake,
+the actual rendered field of view when aiming, and `kiln.camera` overrides), stamped with the present count so each
+presented overlay frame projects with the exact camera that drew the scene (not yet seen in a real game). When no
+matching rendered frame is available, it falls back to `ClientPlayerInput.camera` (feature `render.camera`, which also
+supplies third-person `Distance` and is one frame earlier without camera shake). The camera expires 500 ms after its
+last write, including when returning to the main menu or loading. On a game build where neither camera hook is found,
+`Render.CameraAvailable` is false, `RenderCamera.Valid` stays false and world drawing does nothing; screen drawing still
+works.
 
 ## C (native plugins)
 `kiln_render.h`: draw inside a kiln.ui frame callback (`kiln_ui.h` `subscribe_frame`); call `acquire_frames` so a frame
@@ -412,7 +416,8 @@ r->outline_clear(owner);
 ## Render textures (since 0.2.0-dev.32.14)
 `Render.CreateTexture(width, height)` gives a mod a GPU picture of its own, filled by captures of the picture the game
 presents (`RenderTexture.Capture`, `CaptureEvery`; the game's view with its HUD, never Kiln's overlay) and drawn through
-`RenderTexture.Image` like any `UiImage`. `RenderDraw.ImageQuad` draws an image over four corners in pixels and
+`RenderTexture.Image` like any `UiImage`. Since 1.0 a mod can put a picture of its own on it: `Render.CreateTextureFromPng`,
+`RenderTexture.SetPng` and `SetPixels` (check `Render.TexturesUploadAvailable`). `RenderDraw.ImageQuad` draws an image over four corners in pixels and
 `WorldDraw.Image` on a plane at a world position (over the game's picture, not hidden by the world). Owner-scoped, ended at
 the mod's unload and when the client world changes, with a per-frame and per-second capture budget. Check
 `Render.TexturesAvailable` (capability `ui.render_texture`) and `Render.WorldImagesAvailable` (`ui.world_image`). C:

@@ -549,11 +549,21 @@ mod tests {
 
     #[test]
     fn release_sh_marks_only_a_build_that_may_be_published() {
-        let sh = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/release/release.sh")).unwrap();
+        let sh = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tools/release/release.sh")).unwrap();
         assert!(sh.contains("\nunset KILN_LAUNCHER_RELEASED\n"), "never inherited from the caller");
         assert!(sh.contains("\nif ((to_publish)); then export KILN_LAUNCHER_RELEASED=1; fi\n"), "only with --to-publish");
         assert!(sh.contains("--env KILN_LAUNCHER_RELEASED "), "the Linux build container gets it");
         assert_eq!(sh.matches("KILN_LAUNCHER_RELEASED=").count(), 1, "set in one place");
+
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let engine = std::fs::read_to_string(root.join("tools/pipe/release.py")).unwrap();
+        assert!(engine.contains(r#""KILN_LAUNCHER_RELEASED": "1" if publishing else None"#));
+        assert!(engine.contains(r#"publishing != d["version"] or d["test_keys"]"#));
+        let steps = std::fs::read_to_string(root.join("pipeline/steps.toml")).unwrap();
+        for step in ["rust-linux", "rust-windows", "rust-stamped-linux", "rust-stamped-windows"] {
+            let block = steps.split(&format!("[step.{step}]")).nth(1).unwrap().split("\n[").next().unwrap();
+            assert!(block.contains("KILN_LAUNCHER_RELEASED"), "{step}");
+        }
     }
 
     #[test]

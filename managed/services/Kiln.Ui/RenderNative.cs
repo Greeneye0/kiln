@@ -286,6 +286,7 @@ internal static unsafe class RenderNative
 
     // ---- scene surfaces (0.2.0-dev.33.3, appended at 312 without a version bump) ----
     public const uint SurfaceHidden = 1;
+    public const uint SurfaceLight = 2;
 
     /// <summary>KilnRenderSurface (128 bytes).</summary>
     [StructLayout(LayoutKind.Sequential)]
@@ -304,11 +305,18 @@ internal static unsafe class RenderNative
         public ulong Replaces;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct LitSurface
+    {
+        public Surface Base;
+        public ulong Light;
+    }
+
     /// <summary>KilnRenderSurfaceInfo (160 bytes).</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct SurfaceInfo
     {
-        public uint Size, State, Reason, WhyNot, Tested, Reserved;
+        public uint Size, State, Reason, WhyNot, Tested, Brightness;
         public ulong Frame;
         public fixed byte Detail[128];
     }
@@ -451,6 +459,174 @@ internal static unsafe class RenderNative
         SurfaceStatus s = default;
         s.Size = (uint)sizeof(SurfaceStatus);
         return t->GetSurfaceStatus(&s) == 0 ? s : null;
+    }
+
+    // ---- pixel upload (1.0, issue #440): a texture's own pixels ----
+    public const uint TextureSetMipmaps = 1, TextureSetReadBack = 2;  // KILN_RENDER_TEXTURE_SET_*
+    public const uint TextureContentEmpty = 0, TextureContentPicture = 1, TextureContentWorld = 2, TextureContentPixels = 3;
+
+    /// <summary>KilnRenderTextureReads (24 bytes): what the texture holds now.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TextureReads
+    {
+        public uint Size, Content, MipLevels, Reserved;
+        public ulong MemoryBytes;
+    }
+
+    /// <summary>1.0: the pixel-upload tail appended at offset 456, after the scene surfaces (312..352), the
+    /// held-weapon mesh glow (352..384), the whole-character overlays (384..424) and the model colours (424..456):
+    /// functions this assembly never calls (kiln.visuals bridges the glow and overlay ones), so they sit here as one
+    /// reserved block.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableUploads
+    {
+        public TableSurfaces Base;
+        public fixed byte PostSurfaces[104];  // the glow (4), overlay (5) and model-colour (4) pointers: unused here
+        public delegate* unmanaged[Cdecl]<ulong, byte*, nuint, uint, int> TextureSetPixels;
+        public delegate* unmanaged[Cdecl]<ulong, byte*, nuint, uint, int> TextureSetPng;
+        public delegate* unmanaged[Cdecl]<ulong, TextureReads*, int> TextureReadsOf;
+    }
+
+    /// <summary>The pixel-upload table (1.0, #440), or null without its complete, non-null tail. Probed apart from
+    /// <see cref="TS"/>: each tail degrades on its own.</summary>
+    public static TableUploads* TU
+    {
+        get
+        {
+            var t = T;
+            if (t == null || t->Header.Size < (uint)sizeof(TableUploads)) return null;
+            var tu = (TableUploads*)t;
+            return tu->TextureSetPixels != null && tu->TextureSetPng != null && tu->TextureReadsOf != null ? tu : null;
+        }
+    }
+
+    /// <summary>kiln.render has the pixel-upload tail (1.0, #440: <see cref="RenderTexture.SetPixels"/> and friends).</summary>
+    public static bool HasTextureUpload => TU != null;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ProbeResult
+    {
+        public uint Size, State;
+        public ulong Frame;
+        public double X, Y, Z;
+        public float Nx, Ny, Nz, Distance, Protrusion, Bias;
+        public fixed byte Detail[104];
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableProbes
+    {
+        public TableUploads Base;
+        public delegate* unmanaged[Cdecl]<ulong, Surface*, ulong*, int> Probe;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, ProbeResult*, int> ProbeRead;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Mesh
+    {
+        public uint Size, Stage;
+        public int Priority;
+        public uint Png;
+        public System.Numerics.Matrix4x4 Transform;
+        public MeshVertex* Vertices;
+        public uint* Indices;
+        public uint VertexCount, IndexCount;
+        public byte* Picture;
+        public nuint Bytes;
+        public uint Width, Height;
+        public uint Depth, Motion, Move, Cut;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MeshResult
+    {
+        public uint Size, Requested, Effective, Drawn;
+        public ulong Generation, Frame;
+        public fixed byte Detail[128];
+        public uint Depth, EffectiveDepth, HalfDepth, Motion;
+        public int Priority;
+        public uint MotionRequested;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableMeshes
+    {
+        public TableProbes Base;
+        public nint StagesWatch, StagesRead;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, Mesh*, ulong*, int> MeshDraw;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, MeshResult*, int> MeshRead;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Material
+    {
+        public uint Size, Kind;
+        public fixed uint Vertex[4], Fragment[4];
+        public System.Numerics.Vector4 Parameters;
+        public fixed byte Detail[128];
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableMaterials
+    {
+        public TableMeshes Base;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, Material*, int> MeshMaterial;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Photo
+    {
+        public uint Size, State;
+        public ulong Generation, Frame;
+        public uint Frames, ReadyMs, ElapsedMs, Body, Equipment, Unequipped;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TablePhotos
+    {
+        public TableMaterials Base;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, Capture*, Photo*, int> TexturePhoto;
+    }
+
+    public static TableMaterials* Materials
+    {
+        get
+        {
+            var t = (TableMaterials*)TM;
+            return t != null && ((Table*)t)->Header.Size >= (uint)sizeof(TableMaterials) &&
+                t->MeshMaterial != null ? t : null;
+        }
+    }
+
+    public static TableMeshes* TM
+    {
+        get
+        {
+            var t = (TableMeshes*)T;
+            return t != null && ((Table*)t)->Header.Size >= (uint)sizeof(TableMeshes) &&
+                t->MeshDraw != null && t->MeshRead != null ? t : null;
+        }
+    }
+
+    public static TableProbes* TP
+    {
+        get
+        {
+            var t = T;
+            if (t == null || t->Header.Size < (uint)sizeof(TableProbes)) return null;
+            var p = (TableProbes*)t;
+            return p->Probe != null && p->ProbeRead != null ? p : null;
+        }
+    }
+
+    /// <summary>texture_reads, or null without the upload table or when it fails.</summary>
+    public static TextureReads? ReadTextureReads(ulong texture)
+    {
+        var t = TU;
+        if (t == null) return null;
+        TextureReads r = default;
+        r.Size = (uint)sizeof(TextureReads);
+        return t->TextureReadsOf(texture, &r) == 0 ? r : null;
     }
 
     /// <summary>gpu_frames, or null without the v8 table or when it fails.</summary>

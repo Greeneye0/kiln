@@ -47,4 +47,18 @@
       </AssemblyAttribute>
     </ItemGroup>
   </Target>
+
+  <!-- For the API scan (Kiln.Analyzers/tools/ApiScan): <project>.sources beside the assembly, "nowarn" and the warnings the project
+       turns off, then its own source files, as they are before a target adds generated ones. Only a build with
+       -p:KilnWriteSources=true leaves it, and only a project with a public API record. -->
+  <Target Name="_KilnWriteSources" BeforeTargets="BeforeBuild" Condition="'$(KilnWriteSources)' == 'true' and '$(KilnPublicApi)' == 'true'">
+    <PropertyGroup>
+      <_KilnRepository>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..'))</_KilnRepository>
+      <_KilnNoWarn>$(NoWarn.Replace(';', ','))</_KilnNoWarn>
+    </PropertyGroup>
+    <ItemGroup>
+      <_KilnSource Include="$([MSBuild]::MakeRelative('$(_KilnRepository)', '%(Compile.FullPath)'))" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(OutDir)$(MSBuildProjectName).sources" Lines="nowarn $(_KilnNoWarn);@(_KilnSource)" Overwrite="true" />
+  </Target>
 </Project>

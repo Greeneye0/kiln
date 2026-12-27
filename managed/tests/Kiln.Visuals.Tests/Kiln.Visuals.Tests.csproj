@@ -28,7 +28,7 @@
   <ItemGroup>
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
       <_Parameter1>KilnRepository</_Parameter1>
-      <_Parameter2>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..', '..'))</_Parameter2>
+      <_Parameter2>$(KilnTestRepository)</_Parameter2>
     </AssemblyAttribute>
   </ItemGroup>
 </Project>

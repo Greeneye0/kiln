@@ -71,7 +71,14 @@ CharacterBody.Set(player.Entity, shape with { Proportions = null });
 | Parts in slots and places, regions, size, proportions, colours | the server | yes, also who joins later | yes |
 | Clips | the server | yes, also who joins later, at the same point | no: start them again when a player joins (`while` does it by itself) |
 | Turns (`CharacterBones.Set`), `BodyPlaces.TryOn` | each PC for itself | only this PC | no |
+| Item copies and glider turns | the server | yes, including late joiners | no |
+| `PlayerAttachments.TryOn` | each PC for itself | only this PC | no |
 
+- **Try-ons and turns** end when the player or creature leaves this client's world, including when the game unloads it
+  at a distance. Apply them again when it returns or your own character respawns with a new id. Looking away or taking
+  off an equipped part keeps them. Your own character should keep them through travel or respawn while the client
+  still identifies the same local player. If the client loses its peer or misses a batch of entity events, Kiln
+  clears all try-ons and turns because it cannot tell which ids changed hands.
 - **A client never changes another player's body, nor its own, for others.** Kiln has no message for it. A mod that lets players
   choose sends its own request and lets the server decide.
 - **Players without Kiln** see the game's own body and are sent nothing of this. A Kiln before 0.2.0-dev.33.34 shows the same.
@@ -104,6 +111,84 @@ if (!parts) Log.Info(Capabilities.Why(BodyPlaces.Capability));          // the r
 A block's full name is `mod-id:name`. Two mods can both call a place, a set or a clip `back`: they are two different things. The
 full name always works. `CharacterBones` reads a short name as one of your own mod's; `BodyPlaces` and `BodyRegions` take a short
 name when only one loaded mod uses it. Renaming a block? Keep its old name in `was`, or saved characters lose what they wear there.
+
+## A bow on the back while a sword is in hand
+
+Since 1.0. Give the holster a place in your mod's blocks, for example
+`"bodyPlaces": { "back": { "name": "Back" } }`. On the server tick, set it once for each player.
+
+```csharp
+var holster = new PlayerAttachment("j15_Chest", EquipmentSlot.RangedWeapon)
+{
+    Offset = new System.Numerics.Vector3(0.08f, 0, -0.18f),
+    Rotation = System.Numerics.Quaternion.CreateFromAxisAngle(System.Numerics.Vector3.UnitZ, 0.7f),
+    Scale = 0.9f, HideWhenDrawn = true, HideOriginal = true
+};
+PlayerAttachments.Set(player.Entity, "my-mod:back", holster);
+if (PlayerAttachments.Of(player.Entity, "my-mod:back") is { } current)
+    Log.Info(current.DisplayName);
+```
+
+The copy follows a bow or staff swap. Empty the slot and it goes away. Omit the slot to follow the item in hand,
+or pass `Item: itemId` to show a particular item, such as a quiver, even when the player has none. A joint takes
+one bone name, such as `j1_Pelvis`. Offset is in metres along its axes. Each copy has its own size. Kiln waits for
+the model and the joint before it shows the copy. It never spawns an entity or moves gear.
+
+Call `Set` again as a slider moves. Only the last fit in a tick goes out. On a client, pass the server choice's
+`Attachment` with your changes to `PlayerAttachments.TryOn`, or try a named item. `Shown` reads the local choice
+and `EndTryOn` takes the preview off. `Of` reads the latest server tick on either side. `BodyPlaces.StateOf`
+tells you whether the renderer drew the model. `PlayerAttachments.Clear`, unloading the mod or leaving the world
+ends the temporary choice. It takes precedence over a saved part in that place without changing the save.
+
+The item supplies its model and materials, including variants built into it. Kiln also copies the item's three tint
+colours. Separate effects such as enchantment particles and an animated bowstring aren't part of a rigid copy.
+`HideWhenDrawn` uses the ranged hand on each PC. `HideOriginal` only masks a matching dynamic model on that
+player's chest, back or pelvis. A model in a hand stays visible.
+
+The optional `kiln:player-models` channel carries whole lists by player, including wing turns. A 33.x client sees
+the usual game models. A 1.0 client with a 33.x server can preview a named item locally but gets no server choices.
+Kiln needs the place and item on each PC. The fit and wing mount still need a check in a running game.
+
+For a client program that follows other entities itself, call `EcsPrograms.ClientIncarnation(EntityId.None)` on
+load to start watching births. Compare `context.ClientIncarnation` with `EcsPrograms.ClientIncarnation(id)`
+on the same PC. A new record under the same id gets a different number. Zero means unknown, including an entity
+created before the first watch. Never treat two zeroes as a match.
+
+## Turn a glider
+
+Since 1.0. The wing has no joints. On each server tick of a trick, give it a turn around the same mount as the
+player's hands. The game still controls where the player flies and when the wing opens.
+
+```csharp
+var roll = System.Numerics.Quaternion.CreateFromAxisAngle(System.Numerics.Vector3.UnitZ, radians);
+if (doingTrick)
+    GliderWing.Set(player.Entity, roll);
+else
+    GliderWing.Clear(player.Entity);
+var lastTurn = GliderWing.Of(player.Entity);
+```
+
+## Cast with an animation of your own
+
+Animate the arms on the [player armature](character-bones.md#clips) and cook the clip with your mod.
+Leave out `set` to move the player's own bones. Each client needs the mod.
+
+```jsonc
+{ "format": 1, "boneClips": {
+    "cast": { "gltf": "models/cast.glb", "bones": ["Arms", "Hands"], "loop": false }
+} }
+```
+
+Start the clip once when the cast begins on the server. It ends by itself. Starting a one-shot every tick
+would hold it at the beginning. The clip changes the pose, leaving the spell's timing to your code.
+
+```csharp
+if (castingStarted)
+    CharacterBones.Play(player.Entity, "cast", new() { Fade = 0.08f });
+if (interrupted)
+    CharacterBones.Stop(player.Entity, "cast", 0.1f);
+var clips = CharacterBones.Playing(player.Entity);
+```
 
 ## Not there yet
 

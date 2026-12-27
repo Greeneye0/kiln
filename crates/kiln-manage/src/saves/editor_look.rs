@@ -719,7 +719,7 @@ fn read_if_there(p: &Path) -> Result<Option<Vec<u8>>> {
 /// runs, when either file changed since the editor read it, or when the save's look is one the game cannot draw.
 pub fn write_for_install(install: &GameInstall, r: &LookWriteRequest) -> Result<LookWriteResult> {
     let running = || -> Result<()> {
-        if editor::game_running()? { Err(Error::new(ErrorCode::GameRunning, "quit Enshrouded before saving")) } else { Ok(()) }
+        if crate::proc::for_change(editor::game_running())? { Err(Error::new(ErrorCode::GameRunning, "quit Enshrouded before saving")) } else { Ok(()) }
     };
     running()?;
     if r.game_id != install.id { return Err(Error::new(ErrorCode::Refused, "the selected game changed; read the character again")); }

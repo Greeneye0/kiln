@@ -279,6 +279,10 @@ internal static partial class Compiler
             WarnRange($"{at}.duration", p.Duration, 0, 0, 86400);
             WarnRange($"{at}.delay", p.Delay, 0, 0, 86400);
             if (p.Loop == true && (p.Duration ?? 0) <= 0) Fail($"{at}.loop", "a loop needs a duration above 0");
+            if (p.Space is not (null or ParticleSpace.World or ParticleSpace.Local))
+                Fail($"{at}.space", "expected \"world\" or \"local\"");
+            if (p.Space == ParticleSpace.Local && p.Shader != null)
+                Fail($"{at}.space", "shader hooks use world positions and velocities. Leave out shader or use world space");
             Between($"{at}.maxCount", p.MaxCount, 1, MostAlive);
             if (p.MaxCount > 4096)
                 ctx.Warn($"{at}.maxCount", $"{p.MaxCount} is above 4096, the most known to work (the game's own largest is 20000): all effects share the game's particle memory, and other effects can vanish while this one plays");

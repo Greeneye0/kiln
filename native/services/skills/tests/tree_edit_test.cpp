@@ -16,6 +16,7 @@
 
 #include "canvas_logic.h"
 #include "save_repair.h"
+#include "services/kiln_assets.h"
 #include "tree.h"
 #include "tooltip_values.h"
 #include "game_functions/skills.g.h"
@@ -246,6 +247,83 @@ int main() {
         check(!ok, "a node without links and not an entry is refused: " + why);
         check(parse_node(json::parse(R"({"guid": "3e2f6a1b-7c48-4d95-a1e3-5b9c0d7e8f21", "name": "x", "entry": true, "position": [9000, 100]})"), &d, &why) && d.entry,
               "an entry node needs no link");
+    }
+
+    std::puts("== learned and unlearned pictures");
+    {
+        auto game = v;
+        const size_t a = node_off(game, A);
+        w32(game, a + F::icon_act, 0x11);
+        w32(game, a + F::icon_in, 0x22);
+        const std::string active = "00000033-1234-4321-abcd-123456789abc";
+        const std::string grey = "00000044-1234-4321-abcd-123456789abc";
+        uint8_t seed[16], first[16], second[16];
+        guid_parse(active, seed);
+        icon_guid(seed, first);
+        icon_guid(seed, second, true);
+        check(guid_str(first) == "00000033-1234-4321-c2cd-123456789a96" && std::memcmp(first, second, 16),
+              "the active PNG keeps its old key and the inactive PNG gets a different key");
+        const json base = {{"guid", "3e2f6a1b-7c48-4d95-a1e3-5b9c0d7e8f21"}, {"name", "pictures"},
+                           {"from", {"0x20"}}, {"like", "0x20"}};
+        auto pictures = [](const Built& b, uint32_t id, uint32_t learned, uint32_t unlearned) {
+            if (b.bytes.empty()) return false;
+            const size_t at = node_off(b.bytes, id);
+            return at && r32(b.bytes, at + F::icon_act) == learned && r32(b.bytes, at + F::icon_in) == unlearned;
+        };
+        auto added = [&](json fields, uint32_t learned, uint32_t unlearned) {
+            json j = base;
+            j.update(fields);
+            Def d = node(j.dump(), "tester");
+            std::vector<Def*> defs{&d};
+            auto b = build(game.data(), game.size(), defs, false, true, false);
+            return pictures(b, d.node.id, learned, unlearned);
+        };
+        check(added(json::object(), 0x11, 0x22), "both pictures come from like by default");
+        check(added({{"icon", active}}, 0x33, 0x33), "one picture still sets both");
+        check(added({{"icon", active}, {"iconInactive", grey}}, 0x33, 0x44), "added node uses two pictures");
+        check(added({{"iconInactive", grey}}, 0x11, 0x44), "inactive alone keeps the like node's learned picture");
+        check(added({{"icon", active}, {"iconInactiveFile", "missing.png"}}, 0x33, 0x22),
+              "an unserved inactive PNG uses the like node's unlearned picture");
+        auto edited = [&](std::vector<EditDef*> eds) {
+            return build(game.data(), game.size(), none, false, true, false, nullptr, &eds);
+        };
+        EditDef inactive = edit(json{{"node","0x20"}, {"iconInactive",grey}}.dump(), "one");
+        auto b = edited({&inactive});
+        check(b.edited.count(A) && pictures(b, A, 0x11, 0x44), "inactive-only edit leaves the learned picture alone");
+        EditDef learned = edit(json{{"node","0x20"}, {"icon",active}}.dump(), "two");
+        check(pictures(edited({&learned}), A, 0x33, 0x33), "one picture still edits both");
+        check(pictures(edited({&learned, &inactive}), A, 0x33, 0x44), "different mods can supply the two pictures");
+        EditDef png = edit(json{{"node","0x20"}, {"iconFile","colour.png"}, {"iconInactiveFile","grey.png"}}.dump(), "one");
+        check(png.icon.file == "colour.png" && png.icon_inactive.file == "grey.png", "the two PNG paths are independent");
+        guid_parse(active, png.icon.guid);
+        guid_parse(grey, png.icon_inactive.guid);
+        png.icon.ready = true;
+        check(pictures(edited({&png}), A, 0x33, 0x22), "unserved grey PNG keeps the original unlearned picture");
+        png.icon_inactive.ready = true;
+        check(pictures(edited({&png}), A, 0x33, 0x44), "a later build can serve both PNGs");
+        png.icon.ready = false;
+        check(pictures(edited({&png}), A, 0x11, 0x44), "unserved colour PNG keeps the original learned picture");
+        EditDef both = edit(json{{"node","0x20"}, {"icon",active}, {"iconInactive",grey}}.dump(), "one");
+        b = edited({&both});
+        check(pictures(b, A, 0x33, 0x44), "edit uses two pictures");
+        both.icon.check_cache(KILN_ICON_NONE);
+        both.icon_inactive.check_cache(KILN_ICON_PENDING);
+        check(pictures(edited({&both}), A, 0x33, 0x22), "a game's GUID passes but a pending registered GUID falls back");
+        both.icon_inactive.check_cache(KILN_ICON_FAILED);
+        check(pictures(edited({&both}), A, 0x33, 0x22), "a failed registered GUID falls back");
+        both.icon_inactive.check_cache(KILN_ICON_SERVED);
+        check(pictures(edited({&both}), A, 0x33, 0x44), "a served registered GUID can be used");
+        both.icon_inactive.check_cache(KILN_ICON_NONE);
+        check(pictures(edited({&both}), A, 0x33, 0x22), "a withdrawn registration does not become a game GUID");
+        if (!b.bytes.empty()) {
+            const auto row = base_tree_snapshot(b.bytes.data(), b.bytes.size())["nodes"][1];
+            check(row.value("icon", "") == active && row.value("iconInactive", "") == grey, "snapshot reads both GUIDs");
+        }
+        NodeDef d;
+        auto invalid = base;
+        invalid["iconInactive"] = "bad";
+        std::string why;
+        check(!parse_node(invalid, &d, &why) && why.find("iconInactive") != std::string::npos, "invalid inactive GUID refused");
     }
 
     std::puts("== custom level-scaled descriptions");

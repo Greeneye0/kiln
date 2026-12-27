@@ -23,5 +23,12 @@ assert 'if (allow_mods && config().clr && clr::packages_present())' in boot, 'fo
 prepare = clr[clr.index('bool prepare_mod_files('):clr.index('\nbool boot(')]
 assert 'g_prepare_files(api)' in prepare and 'g_host_init(' not in prepare, 'preflight must not invoke Host.Init'
 assert 'public static int PrepareModFiles(void* pointer)' in entry and 'L"PrepareModFiles"' in clr, 'native and managed preflight entry names match'
-print('package startup ordering: 5 checks passed')
+cook_pre = boot.find('clr::prepare_server_cook(api())')
+assert preflight < cook_pre < decide < plugins, 'server cook preflight must follow package files and precede boot_svc::decide and plugins'
+assert 'side == KILN_SIDE_SERVER && allow_mods && config().clr && clr::server_cook_candidates_present()' in boot, 'server cook preflight must stay server-only and skip servers without cookable mods'
+assert 'public static int PrepareServerCook(void* pointer)' in entry and 'L"PrepareServerCook"' in clr, 'native and managed server cook preflight entry names match'
+# A failed cook preflight must never remove a mod from an existing world.
+fallback = boot[cook_pre:decide]
+assert 'KLOG_E(' in fallback and all(word not in fallback for word in ('allow_mods =', 'hooks =', 'set_runtime_state(', 'return;', 'safe_idle =')), 'cook failure must log and continue with the ordinary mod list'
+print('package and server cook startup ordering: 9 checks passed')
 PY

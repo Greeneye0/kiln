@@ -56,6 +56,18 @@ public enum GameAction
     /// reflection lacks the name never reads it as held, and a press there changes nothing (a
     /// <see cref="GameInputPlayer"/> step answers <see cref="GameInputRefusal.Unsupported"/>). Since Kiln 1.0.</summary>
     Glide,
+    /// <summary>The right mouse button and the controller's aim trigger as themselves, whatever is in the hand. Since Kiln
+    /// 1.0.</summary>
+    /// <remarks>With keyboard and mouse it is the input of the game's <c>Block</c> binding (the right mouse button unless
+    /// the player moved it), with a controller the game's <c>RangedCombatArm</c> (the trigger); decided at each sample.
+    /// Unlike <see cref="SecondaryAttack"/> it does not change with the item, and unlike <see cref="Block"/> it is the
+    /// trigger on a controller: read it to aim something of your own. Once the game has used a press to cancel an action it
+    /// reads as up until the next press. It reads the input and does not take it from the game;
+    /// <see cref="GameInputSample.Release"/> or a hold does, and then the item's own block or aim does not happen either. A
+    /// build whose reflection lacks the input record's device never reads it as held, and a <see cref="GameInputPlayer"/>
+    /// step there answers <see cref="GameInputRefusal.Unsupported"/>. A server reads a player's with
+    /// <c>PlayerStates.InputOf</c> (Kiln.Players, <c>PlayerInputButtons.SecondaryButton</c>).</remarks>
+    SecondaryButton,
 }
 
 /// <summary>The local player's movement input at the newest client step (<see cref="GameInput.Movement"/>): right and
@@ -1556,7 +1568,7 @@ internal static unsafe class GameInputNative
     public const uint MaxTapMs = 10000;   // hold_ms and tap_gap_ms
     public const uint MinRepeatMs = 50;
     public const int MaxSubscriptions = 64;
-    public const int ActionCount = 10;
+    public const int ActionCount = 11;
     public const uint StepPress = 1, StepHold = 2, StepRelease = 3, StepSelect = 4, StepSelectAmmo = 5;  // KILN_GAME_STEP_*
     public const uint StepStick = 1, StepRelative = 2;  // KILN_GAME_STEP_STICK, _RELATIVE
     public const uint ResultQueued = 1, ResultAccepted = 2, ResultRefused = 3;       // KILN_GAME_RESULT_*

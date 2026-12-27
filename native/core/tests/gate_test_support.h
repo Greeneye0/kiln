@@ -5,6 +5,8 @@
 // back-end over three memory regions (game data, game code, Kiln's image). Included by gate_core_test.cpp,
 // gate_raw_test.cpp, gate_queue_tsan_test.cpp and gate_perf_test.cpp.
 #pragma once
+#include <time.h>
+
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -26,6 +28,18 @@ inline int g_fail = 0, g_pass = 0;
 inline void check(bool ok, const std::string& what) {
     std::printf("%s %s\n", ok ? "PASS" : "FAIL", what.c_str());
     ok ? ++g_pass : ++g_fail;
+}
+// The time that this thread has computed, not the time that went by: a cost stays the same on a machine that does other work too.
+inline uint64_t cpu_ns() {
+    timespec t{};
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
+    return static_cast<uint64_t>(t.tv_sec) * 1000000000u + static_cast<uint64_t>(t.tv_nsec);
+}
+// The time that went by. A step that waits or sleeps computes nothing, so its cost shows only here; the fastest of many steps is one that
+// no other work on the machine held up.
+inline uint64_t clock_ns() {
+    return static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
 }
 inline int finish(const char* suite) {
     std::printf("%s: %d passed, %d failed\n", suite, g_pass, g_fail);
@@ -62,6 +76,7 @@ struct Core {
     std::atomic<uint64_t> clock{1000000};
     std::atomic<uint64_t> tick_us{0};  // the clock advances this much per read (budget tests)
     bool real_clock = false;
+    bool cpu_clock = false;  // cpu_ns() of the thread that asks: tests of cost, whose writes and turns are on one thread
     std::vector<std::string> log;
     std::mutex log_mu;
     kiln::gate::Gate* gate = nullptr;  // the core's revoke observer forwards to it
@@ -106,6 +121,7 @@ struct Core {
         e.has_world = [](void* u, uint32_t k) { return static_cast<Core*>(u)->worlds[k]; };
         e.now_us = [](void* u) {
             auto* c = static_cast<Core*>(u);
+            if (c->cpu_clock) return cpu_ns() / 1000;
             if (c->real_clock)
                 return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
                                                  std::chrono::steady_clock::now().time_since_epoch())

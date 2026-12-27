@@ -321,7 +321,7 @@ internal static partial class Compiler
             path = $"set.{slot.Key}";
             (visual, worn, owner) = ResolveArmorLook(ctx, fromSet, path);
         }
-        ApplyVisual(d, visual, a.Visual != null ? "visual" : path == "look" ? "slot.visual" : path);
+        ApplyVisual(d, visual, a.Visual != null ? "visual" : path == "look" ? "slot.visual" : path, armor: true);
         if (worn != null) ApplyWorn(d, worn, owner, WornSlotOf(ctx, slot, path), path);
     }
 

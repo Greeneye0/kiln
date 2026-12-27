@@ -164,6 +164,7 @@ using kq::world_ready;
 
 void KILN_CALL on_world(const KilnWorldEvent* e, void*) {
     if (e && e->event == KILN_WORLD_STOPPING) kq::cells_world_closed(e->kind);
+    if (e && e->event == KILN_WORLD_STOPPING) kq::shroud_closed(e->kind, e->session);
     if (!e || e->kind != KILN_WORLD_SERVER) return;
     if (e->event == KILN_WORLD_STOPPING) {
         g_stopped_session.store(e->session, std::memory_order_release);
@@ -563,6 +564,7 @@ KilnResult KILN_CALL t_placement_volume_by(KilnOwner owner, uint32_t realm, cons
         return KILN_OK;
     };
     const char* collider_uncertainty = nullptr;
+    const char* collider_note = nullptr;
     if (checks & 2u) {
         const bool resident = kq::check_collider_residency(clock, realm, req->center, req->half_extents);
         const auto hit = kq::check_collider_volume(*req, excluded, count);
@@ -570,9 +572,10 @@ KilnResult KILN_CALL t_placement_volume_by(KilnOwner owner, uint32_t realm, cons
         if (!hit.known) collider_uncertainty = hit.reason;
         else if (!resident || !kq::check_collider_residency(clock, realm, req->center, req->half_extents))
             collider_uncertainty = "ColliderResidencyUnverified";
-        else if (!g_api->feature(KQ_STR("qualified/queries.collider_registration")))
-            collider_uncertainty = "ColliderRegistrationUnverified";
-        else covered |= 2u;
+        else {
+            covered |= 2u;
+            collider_note = "RegisteredCollidersOnly";
+        }
     }
     if (checks & 1u) {
         const auto* build = static_cast<const KilnBuildApi*>(g_api->service(KQ_STR(KILN_BUILD_SERVICE), KILN_BUILD_VERSION));
@@ -588,6 +591,7 @@ KilnResult KILN_CALL t_placement_volume_by(KilnOwner owner, uint32_t realm, cons
     if (!world_ready(after) || after.session != clock.session || after.step != clock.step) return KQ_REFUSE(out, "WorldChanged");
     out->ok = 1;
     out->written = covered;
+    if (collider_note) out->reason = {collider_note, std::strlen(collider_note)};
     return KILN_OK;
 }
 
@@ -703,8 +707,9 @@ const KilnQueriesApi kTable = {{sizeof(KilnQueriesApi), KILN_QUERIES_VERSION}, &
                                &kq::t_door_bind, &kq::t_door_state, &kq::t_door_set, &kq::t_door_lock, &kq::t_door_release_owner,
                                &kq::t_playable_bounds, &kq::t_shroud_sample, &t_placement_origins_by, &t_placement_volume_by,
                                &t_coverage, &kq::t_water_lakes, &kq::t_water_lake_set, &t_ray_usage, &t_colliders_by,
-                               &t_entities_with_by};
-static_assert(sizeof(KilnQueriesApi) == 240 && offsetof(KilnQueriesApi, entities_with_by) == 232,
+                               &t_entities_with_by, &kq::t_shroud_patches};
+static_assert(sizeof(KilnQueriesApi) == 248 && offsetof(KilnQueriesApi, shroud_patches) == 240 &&
+                  offsetof(KilnQueriesApi, entities_with_by) == 232,
               "entities_with_by appends to the 232-byte kiln.queries prefix");
 static_assert(offsetof(KilnQueriesApi, colliders_by) == 224 &&
                   offsetof(KilnQueriesApi, ray_usage) == 216 && sizeof(KilnQueryRayUse) == 32 &&

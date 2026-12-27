@@ -44,7 +44,9 @@
     <InternalsVisibleTo Include="Kiln.Api.Tests" />
     <!-- TransportPadding: these channels read their own binary messages (Kiln.Chat's, listed above, too) -->
     <InternalsVisibleTo Include="Kiln.Pets" />
+    <InternalsVisibleTo Include="Kiln.Pets.Tests" />
     <InternalsVisibleTo Include="Kiln.Rules" />
+    <InternalsVisibleTo Include="Kiln.Quests" />
     <InternalsVisibleTo Include="Kiln.Taming" />
   </ItemGroup>
 </Project>

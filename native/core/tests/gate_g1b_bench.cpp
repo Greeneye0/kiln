@@ -3,6 +3,9 @@
 // share on the tick thread), a pump with 16,000 waiting keys, and the server's view pass (every 250 ms) for 64 peers
 // with 10,000 holds and with none. Prints the numbers; fails when a pass is over its budget (5x DESIGN 9.2's targets: host
 // runners differ and run loaded). Run by test-gate-net.sh.
+#include <time.h>
+
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <string>
@@ -13,8 +16,32 @@
 #include "../src/services/gate_net.cpp"
 
 namespace {
-using clk = std::chrono::steady_clock;
-double ms(clk::time_point a) { return std::chrono::duration<double, std::milli>(clk::now() - a).count(); }
+// The time that this thread has computed, not the time that went by: other work on the machine does not count.
+// Work that waits or sleeps computes nothing: Cost has the time by the clock beside it.
+struct clk {
+    static double now() {
+        timespec t{};
+        clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
+        return 1e3 * static_cast<double>(t.tv_sec) + 1e-6 * static_cast<double>(t.tv_nsec);
+    }
+};
+double ms(double a) { return clk::now() - a; }
+
+// What runs on the tick thread again and again: the best of five, since a core that another job shares computes at half its speed.
+struct Cost {
+    double cpu = 1e9, clock = 1e9;  // ms
+    template <typename F>
+    explicit Cost(F&& run) {
+        for (int i = 0; i < 5; ++i) {
+            const auto began = std::chrono::steady_clock::now();
+            const double computed = clk::now();
+            run();
+            cpu = std::min(cpu, ms(computed));
+            clock = std::min(clock, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count());
+        }
+    }
+    bool over(double limit) const { return cpu > limit || clock > limit; }
+};
 
 using namespace kiln::gate_save;
 struct BenchCore final : kiln::gate_save::Core {
@@ -64,25 +91,26 @@ int main() {
         r.last = r.lo;
         core.live.push_back(r);
     }
+    const Cost stage([&] {
+        Engine first(core, host);
+        first.stage(3011, 0);
+    });
     Engine e(core, host);
-    auto t = clk::now();
     const auto staged = e.stage(3011, 0);
-    const double stage_ms = ms(t);
     const size_t bytes = staged.empty() ? 0 : staged[0].second.size();
-    t = clk::now();
+    auto t = clk::now();
     e.load(staged, 3011, 0);
     const double load_ms = ms(t);
     host.match_all = false;
     e.load(staged, 3011, 0);
-    t = clk::now();
-    e.pump(1000);
-    const double pump_ms = ms(t);
-    std::printf("bench: stage 16000 records %.2f ms (%zu KiB), load and re-arm them %.2f ms, a pump with 16000 waiting keys %.2f ms\n",
-                stage_ms, bytes / 1024, load_ms, pump_ms);
+    const Cost pump([&] { e.pump(1000); });
+    std::printf("bench: stage 16000 records %.2f ms (%.2f by the clock, %zu KiB), load and re-arm them %.2f ms, a pump with 16000 "
+                "waiting keys %.2f ms (%.2f by the clock)\n",
+                stage.cpu, stage.clock, bytes / 1024, load_ms, pump.cpu, pump.clock);
     // DESIGN 9.2 estimates 2-5 ms for a save's staging of 16,000 records (on the tick thread, twice per autosave); this
     // build measures ~2 us a record on a loaded host runner (the DOM encoder of the first version: 6 us). Budget: 50 ms
     // for 16,000 (a few hundred records, the usual world, stay under 1 ms). A load happens once per world.
-    if (stage_ms > 50 || load_ms > 500 || pump_ms > 25) {
+    if (stage.over(50) || load_ms > 500 || pump.over(25)) {
         std::printf("FAIL bench: staging over 50 ms, a load over 500 ms or a pump over 25 ms\n");
         ++bad;
     }
@@ -117,14 +145,14 @@ int main() {
     size_t sent = 0;
     for (int peer = 1; peer <= 64; ++peer) sent += v.next(peer, interest[peer], kJoinSnapshotBytes, true).size();
     const double join_ms = ms(t);
-    t = clk::now();
-    for (int peer = 1; peer <= 64; ++peer) sent += v.next(peer, interest[peer], kPeerBytesPerSecond, false).size();
-    const double steady_ms = ms(t);
+    const Cost steady([&] {
+        for (int peer = 1; peer <= 64; ++peer) sent += v.next(peer, interest[peer], kPeerBytesPerSecond, false).size();
+    });
     std::printf("bench: view pass, 64 peers, no hold anywhere %.3f ms; 10000 holds: rebuild %.2f ms, 64 join snapshots of 200 "
-                "holds %.2f ms, a pass with nothing changed %.2f ms (%zu KiB sent)\n",
-                idle_ms, update_ms, join_ms, steady_ms, sent / 1024);
+                "holds %.2f ms, a pass with nothing changed %.2f ms (%.2f by the clock, %zu KiB sent)\n",
+                idle_ms, update_ms, join_ms, steady.cpu, steady.clock, sent / 1024);
     // a view pass runs every 250 ms on the tick thread: with nothing changed it must cost next to nothing
-    if (idle_ms > 1 || steady_ms > 5 || join_ms > 40) {
+    if (idle_ms > 1 || steady.over(5) || join_ms > 40) {
         std::printf("FAIL bench: a view pass over budget (idle 1 ms, unchanged 5 ms, 64 joins 40 ms)\n");
         ++bad;
     }

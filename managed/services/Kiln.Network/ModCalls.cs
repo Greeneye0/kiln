@@ -95,6 +95,7 @@ internal static class NetModCalls
         }
         catch (Exception e)
         {
+            mod?.NotifyCallbackFault();
             if (mod is not null) mod.Log.Error(e, $"{what} threw");
             else Backend.Current.Log(0, LogLevel.Error, $"kiln.network: {what} threw: {e}");
             return false;

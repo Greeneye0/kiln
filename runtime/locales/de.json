@@ -1,4 +1,7 @@
 {
+  "air_current": {
+    "steps": "Spieler {0} · Abweichende Luftströmung in {1} Schritten."
+  },
   "equipment_manager": {
     "right_click_to_unequip": "Rechtsklick zum Ablegen.",
     "more_slots": "Weitere Plätze: {0}",
@@ -1135,7 +1138,8 @@
     "hide_raw": "Rohe ID ausblenden",
     "toast": {
       "bound": "{action}: {key}",
-      "reset": "{owner}: Tasten auf Standard zurückgesetzt"
+      "reset": "{owner}: Tasten auf Standard zurückgesetzt",
+      "unhidden": "{action}: Suche oder Filter ausgeschaltet, damit die Aktion zu sehen ist"
     },
     "pad": {
       "up": "Steuerkreuz oben",
@@ -1148,13 +1152,9 @@
       "back": "Ansicht"
     },
     "add_key": "Zweite Taste hinzufügen",
-    "add_key_short": "Neue Taste",
     "add_button": "Zweite Controller-Taste hinzufügen",
-    "add_button_short": "Neuer Knopf",
     "remove_key": "Diese Taste entfernen",
-    "remove_key_short": "Taste entfernen",
     "remove_button": "Diese Controller-Taste entfernen",
-    "remove_button_short": "Knopf entfernen",
     "shared_with": "Geteilt mit {owner}: {action}",
     "owner_action": "{owner}: {action}",
     "action_context": "{action} ({context})",
@@ -1429,6 +1429,17 @@
       "keep": "Weiter bearbeiten",
       "act": "Verwerfen"
     }
+  },
+  "hudmouse": {
+    "key": "HUD bedienen",
+    "mode": "Mausmodus",
+    "hold": "{key} halten · Maus",
+    "press": "{key} drücken · Maus",
+    "hold_help": "Zum Klicken gedrückt halten.",
+    "toggle_help": "Zum Ein- und Ausschalten drücken.",
+    "sticks": "Linken Stick gedrückt halten, dann den rechten drücken.",
+    "use_hold": "Auf Halten wechseln",
+    "use_toggle": "Auf Umschalten wechseln"
   },
   "hudarrange": {
     "title": "HUD anordnen",
@@ -1764,6 +1775,7 @@
       "empty_hint": "Versuche ein anderes Wort oder eine andere Kategorie, oder leere die Suche.",
       "clear": "Alle Gegenstände zeigen",
       "looks_note": "Das Aussehen des Charakters trägt man über den Barbier und den Charakterbildschirm. Hier genommen liegt es nur in deinem Rucksack.",
+      "skill_point_note": "Gewährt direkt unverteilte Fertigkeitspunkte (nichts landet in deinem Rucksack). Nur so viele, wie die Fertigkeitspunkt-Belohnungen des Spiels noch vergeben können; ein höheres Level bringt mehr.",
       "pick": "Wähle einen Gegenstand.",
       "take_replaced": "Das Spiel ist pausiert: Nur deine letzte Entnahme gilt, sobald du weiterspielst.",
       "previous": "Zurück",
@@ -2357,7 +2369,10 @@
       "crosshair": "Fadenkreuz",
       "chat": "Chat",
       "notifications": "Benachrichtigungen",
-      "multitool": "Mehrzweckwerkzeug"
+      "map_edge": "Kartenrand",
+      "shroud_message": "Miasma-Warnung",
+      "multitool": "Mehrzweckwerkzeug",
+      "stamina_ring": "Ausdauerring"
     }
   },
   "settingspage": {

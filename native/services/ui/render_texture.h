@@ -6,6 +6,14 @@
 
 namespace kui::rtex {
 
+// One per lit picture. Save its clip coordinates with the world copy, not the later frame when the CPU reads it.
+struct SurfaceMeter {
+    float clip[4][4]{};
+    uint64_t frame = 0;
+    int brightness = -1;  // 0..255, -1 when unavailable
+};
+void surface_light(KilnHandle texture, uint64_t presents, const float clip[4][4], SurfaceMeter& meter);
+
 // A capture is due now (the overlay records a frame for it even when it has nothing to draw). Any thread. ui.h's
 // want_draw reads the same from g_texture_due_ms without a lock.
 bool due();
@@ -26,6 +34,15 @@ KilnResult KILN_CALL read(KilnHandle texture, uint8_t* rgba, size_t capacity, si
 KilnResult KILN_CALL release(KilnHandle texture);
 KilnResult KILN_CALL clear(KilnOwner owner);
 KilnResult KILN_CALL status(KilnRenderTextureStatus* out);
+
+KilnResult KILN_CALL texture_photo(KilnOwner, KilnHandle, const KilnRenderCapture*, KilnRenderPhoto*);
+void stop_photo();
+void expire_photo(uint64_t generation);
+
+// Pixel upload (1.0, #440): the texture's own pixels (render.cpp's table).
+KilnResult KILN_CALL set_pixels(KilnHandle texture, const void* rgba, size_t size, uint32_t flags);
+KilnResult KILN_CALL set_png(KilnHandle texture, const void* png, size_t size, uint32_t flags);
+KilnResult KILN_CALL reads(KilnHandle texture, KilnRenderTextureReads* out);
 
 }  // namespace kui::rtex
 

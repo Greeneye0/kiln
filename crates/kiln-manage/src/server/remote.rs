@@ -212,7 +212,10 @@ cat "$from"
 
 /// Runs `body` after [`WALK`] in the server folder of the remote machine, with `args` as `$2` and on and `input` to read.
 fn script(remote: &RemoteSpec, body: &str, args: &[&str], input: Option<&[u8]>, timeout: Duration) -> Result<Vec<u8>> {
-    use std::io::Write;
+    script_with(remote, body, args, input.map(|bytes| std::io::Cursor::new(bytes.to_vec())), timeout)
+}
+
+fn script_with(remote: &RemoteSpec, body: &str, args: &[&str], input: Option<impl std::io::Read + Send + 'static>, timeout: Duration) -> Result<Vec<u8>> {
     remote.validate()?;
     let line = ["sh", "-c", &format!("{WALK}{body}"), "kiln", &remote.dir].iter().chain(args).map(|a| sh_quote(a)).collect::<Vec<_>>().join(" ");
     let mut cmd = remote.ssh(&[]);
@@ -220,9 +223,9 @@ fn script(remote: &RemoteSpec, body: &str, args: &[&str], input: Option<&[u8]>, 
     let Some(input) = input else { return finished(remote, cmd.spawn(), timeout) };
     let mut child = cmd.stdin(Stdio::piped()).spawn().map_err(|e| Error::new(ErrorCode::Network, format!("cannot run ssh: {e}")))?;
     let stdin = child.stdin.take();
-    let data = input.to_vec();
+    let mut data = input;
     // (written beside the wait: a full pipe must not hold the deadline up)
-    let writer = std::thread::spawn(move || stdin.map_or(Ok(()), |mut s| s.write_all(&data)));
+    let writer = std::thread::spawn(move || stdin.map_or(Ok(()), |mut s| std::io::copy(&mut data, &mut s).map(|_| ())));
     let out = finished(remote, Ok(child), timeout)?;
     writer.join().unwrap_or(Ok(())).map_err(|e| Error::new(ErrorCode::Network, format!("ssh {}: {e}", remote.host)))?;
     Ok(out)
@@ -242,6 +245,15 @@ fn parts<'a>(under: &str, relative: &'a str) -> Result<(String, &'a str)> {
 pub fn write_incoming(remote: &RemoteSpec, relative: &str, data: &[u8]) -> Result<()> {
     let (folder, name) = parts(INCOMING, relative)?;
     script(remote, PUT, &[&folder, name, &data.len().to_string()], Some(data), Duration::from_secs(600)).map(|_| ())
+}
+
+/// Send a staged mod without keeping either a package or a large asset in memory.
+#[doc(hidden)]
+pub fn send_file(remote: &RemoteSpec, relative: &str, path: &std::path::Path) -> Result<()> {
+    let (folder, name) = parts(INCOMING, relative)?;
+    let file = std::fs::File::open(path).map_err(crate::util::io_at(path, "reading"))?;
+    let size = file.metadata()?.len();
+    script_with(remote, PUT, &[&folder, name, &size.to_string()], Some(file), Duration::from_secs(600 + size / (1 << 20))).map(|_| ())
 }
 
 /// Removes what [`write_incoming`] put there: one name directly in that folder.

@@ -27,11 +27,11 @@
             "keen::ItemId@size"
           ],
           "literals": [
-            "native/services/repl/layout.h:152 kIndexBytes 0x7d0 (StateIndex result buffer)",
-            "native/services/repl/layout.h:153 kIndexOffsets 0x280 (u16 per component index)",
-            "native/services/repl/layout.h:151 kStateHeader 8 (component data at state + 8 + offset)"
+            "native/services/repl/layout.h#kIndexBytes kIndexBytes 0x7d0 (StateIndex result buffer)",
+            "native/services/repl/layout.h#kIndexOffsets kIndexOffsets 0x280 (u16 per component index)",
+            "native/services/repl/layout.h#kStateHeader kStateHeader 8 (component data at state + 8 + offset)"
           ],
-          "at": "native/services/repl/remap.cpp:62"
+          "at": "native/services/repl/remap.cpp#remap_sites"
         }
       ],
       "api": [
@@ -39,10 +39,10 @@
         "ReplRemapStats"
       ],
       "evidence": [
-        "managed/services/Kiln.Replication/ReplicationCapabilities.cs:90-92",
-        "managed/services/Kiln.Replication/Remap.cs:496-541",
-        "managed/services/Kiln.Replication/Remap.cs:239-250",
-        "native/services/repl/remap.cpp:1-14"
+        "managed/services/Kiln.Replication/ReplicationCapabilities.cs#ReplicationCaps.ReportNet",
+        "managed/services/Kiln.Replication/Remap.cs#ItemRemap.BuildSites",
+        "managed/services/Kiln.Replication/Remap.cs#ItemRemap.Require",
+        "native/services/repl/remap.cpp"
       ],
       "confidence": "checked",
       "note": "the sites are every reflected component field of type keen::ItemId (Remap.BuildSites walks GameTypes.Components at run time), so every replicated component layout with an item id is an input; also registers an admission rule (refuses vanilla clients while the remap does not work)"
@@ -65,12 +65,12 @@
         {
           "symbol": "net/SessionAlloc",
           "mode": "steer",
-          "at": "native/services/repl/messages.cpp:401"
+          "at": "native/services/repl/messages.cpp#apply_hooks"
         },
         {
           "symbol": "net/SessionCommit",
           "mode": "steer",
-          "at": "native/services/repl/messages.cpp:400"
+          "at": "native/services/repl/messages.cpp#apply_hooks"
         }
       ],
       "writes": [
@@ -82,10 +82,10 @@
             "@net.abort_call"
           ],
           "literals": [
-            "native/services/repl/messages.cpp:496 dispatch read-result stack offsets -0x68/-0x60",
-            "native/services/repl/messages.cpp:460 AllocRes.size written before SessionCommit"
+            "native/services/repl/messages.cpp#messages_start dispatch read-result stack offsets -0x68/-0x60",
+            "native/services/repl/messages.cpp#seh_send AllocRes.size written before SessionCommit"
           ],
-          "at": "native/services/repl/messages.cpp:439-461"
+          "at": "native/services/repl/messages.cpp#seh_send"
         }
       ],
       "api": [
@@ -93,8 +93,8 @@
         "Replication.Inject"
       ],
       "evidence": [
-        "managed/services/Kiln.Replication/ReplicationCapabilities.cs:93-95",
-        "native/services/repl/messages.cpp:1-17"
+        "managed/services/Kiln.Replication/ReplicationCapabilities.cs#ReplicationCaps.ReportNet",
+        "native/services/repl/messages.cpp"
       ],
       "confidence": "checked"
     },
@@ -112,10 +112,10 @@
           "kiln.net"
         ],
         "literals": [
-          "native/services/repl/layout.h:101 kCtxStateMap 0x858",
-          "native/services/repl/layout.h:136 engine map kMapBits 0x08 kMapCap 0x10 kMapKeys 0x28 kMapValues 0x40 kMapCount 0x54",
-          "native/services/repl/layout.h:145 engine map hash 0x45d9f3b",
-          "native/services/repl/track.cpp:15 PerPlayerState byte +0 = acked"
+          "native/services/repl/layout.h#kCtxStateMap kCtxStateMap 0x858",
+          "native/services/repl/layout.h#kMapBits engine map kMapBits 0x08 kMapCap 0x10 kMapKeys 0x28 kMapValues 0x40 kMapCount 0x54",
+          "native/services/repl/layout.h#map_slot engine map hash 0x45d9f3b",
+          "native/services/repl/track.cpp PerPlayerState byte +0 = acked"
         ]
       },
       "writes": [
@@ -125,7 +125,7 @@
             "net/SessionAlloc",
             "net/SessionCommit"
           ],
-          "at": "managed/services/Kiln.Replication/SidecarServer.cs:69"
+          "at": "managed/services/Kiln.Replication/SidecarServer.cs#ISidecarHost.Send"
         }
       ],
       "api": [
@@ -133,8 +133,8 @@
         "ReplicatedExtension"
       ],
       "evidence": [
-        "managed/services/Kiln.Replication/ReplicationCapabilities.cs:86-88",
-        "native/services/repl/track.cpp:1-23"
+        "managed/services/Kiln.Replication/ReplicationCapabilities.cs#ReplicationCaps.ReportNet",
+        "native/services/repl/track.cpp"
       ],
       "confidence": "guess",
       "note": "tracking itself is observe (stats.cpp's SendCallback hook, ClientStore on clients) with literal reads of the context state map; the only game write is kiln.net's frame send, whose AllocRes literals are kiln.net's; the managed send site was not traced line by line"

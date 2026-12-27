@@ -139,6 +139,7 @@ using AcceptFn = bool(KNET_STEAM_CALL*)(void*, const Identity*);
 using ReleaseFn = void(KNET_STEAM_CALL*)(MessagePrefix*);
 using IdentityFn = bool(KNET_STEAM_CALL*)(void*, Identity*);
 using RegisterFn = void(KNET_STEAM_CALL*)(void*, int32_t);
+using ShutdownFn = void(KNET_STEAM_CALL*)();
 
 // Written by init before the table is published, read-only afterwards.
 struct Exports {
@@ -171,15 +172,22 @@ constexpr RoleNames kServerNames{"SteamGameServer_GetHSteamUser",
                                  "SteamInternal_FindOrCreateGameServerInterface"};
 
 // ---- the exit gate ----
+constexpr uint32_t kShutdownWaitMs = 2000;
 std::atomic<bool> g_closed{false};
 std::atomic<uint32_t> g_inflight{0};
+void* g_shutdown_next = nullptr;
+std::atomic<bool> g_shutdown_timeout_logged{false};
 struct Entered {  // counts a member call (or the callback) in, then checks the exit flag (seq_cst on both sides)
-    bool open;
+    bool open = false;
     Entered() {
+        if (g_closed.load(std::memory_order_acquire)) return;
         g_inflight.fetch_add(1, std::memory_order_seq_cst);
         open = !g_closed.load(std::memory_order_seq_cst);
+        if (!open) g_inflight.fetch_sub(1, std::memory_order_seq_cst);
     }
-    ~Entered() { g_inflight.fetch_sub(1, std::memory_order_seq_cst); }
+    ~Entered() {
+        if (open) g_inflight.fetch_sub(1, std::memory_order_seq_cst);
+    }
     Entered(const Entered&) = delete;
     Entered& operator=(const Entered&) = delete;
 };
@@ -894,6 +902,43 @@ bool close_for_exit(uint32_t wait_ms) {
     return true;
 }
 
+namespace {
+// Detour on SteamGameServer_Shutdown / SteamAPI_Shutdown: holds no lock, allocates nothing, closes the gate before
+// Steam tears down its pipe, waits at most 2 s for calls already inside Steam, then calls the original shutdown.
+void KNET_STEAM_CALL on_steam_shutdown() {
+    if (!close_for_exit(kShutdownWaitMs) &&
+        !g_shutdown_timeout_logged.exchange(true, std::memory_order_relaxed)) {
+        log_text(KILN_LOG_WARN,
+                 "net: steam messages: a member call was still inside Steam when the game closed Steam "
+                 "(gave up after 2000 ms)");
+    }
+    if (const ShutdownFn orig = reinterpret_cast<ShutdownFn>(g_shutdown_next)) orig();
+}
+}  // namespace
+
+bool watch_shutdown(DetourFn detour, void* user) {
+    if (!g_complete) return false;
+    const char* const name = g_config.server ? "SteamGameServer_Shutdown" : "SteamAPI_Shutdown";
+    void* const target = g_config.lookup ? g_config.lookup(name, g_config.lookup_user) : nullptr;
+    if (!target) {
+        char line[200];
+        std::snprintf(line, sizeof line,
+                      "net: steam messages: steam_api64.dll has no %s; Steam calls stop only at process exit", name);
+        log_text(KILN_LOG_WARN, line);
+        return false;
+    }
+    g_shutdown_next = nullptr;
+    if (!detour || !detour(target, reinterpret_cast<void*>(&on_steam_shutdown), &g_shutdown_next, user)) {
+        g_shutdown_next = nullptr;
+        char line[200];
+        std::snprintf(line, sizeof line,
+                      "net: steam messages: detour on %s was refused; Steam calls stop only at process exit", name);
+        log_text(KILN_LOG_WARN, line);
+        return false;
+    }
+    return true;
+}
+
 bool ready_seen() { return g_ready_seen.load(std::memory_order_relaxed); }
 
 void owner_retired(KilnOwner owner) {
@@ -914,6 +959,8 @@ void reset_for_tests() {
     g_complete = false;
     g_closed.store(false);
     g_inflight.store(0);
+    g_shutdown_next = nullptr;
+    g_shutdown_timeout_logged.store(false);
     g_sessions_accepted.store(0);
     g_sessions_refused.store(0);
     g_callback_faults.store(0);

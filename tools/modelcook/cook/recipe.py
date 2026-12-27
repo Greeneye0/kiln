@@ -88,7 +88,7 @@ from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
 from kfc.archive import ResourceKey
 
 from . import boneclip as BC, boneset as BS, cache as CA, cookpaths as CP, features as FT, material as MB, physics as PH, pool, reuse as RU, shared as SH, steps as S, worn as W
-from . import region as RG
+from . import native, region as RG
 from .gltf import external_buffers
 
 OPS = ("model", "visual", "worn", "region", "boneSet", "boneClip")
@@ -636,7 +636,7 @@ def _json_list(file, key):
         return []
 
 
-def _mesh_bytes(jobs):
+def _mesh_bytes(jobs, python_files=None):
     """{glTF file the model steps read: the bytes of numbers in it}, wherever they are kept (in it, or in a .bin beside it), without its pictures: what
     says whether helpers are worth starting, and how much memory one needs."""
     sizes, numbers = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}, {5120: 1, 5121: 1, 5122: 2, 5123: 2}
@@ -651,6 +651,8 @@ def _mesh_bytes(jobs):
                     continue
                 doc = json.loads(r.read(int.from_bytes(head[12:16], "little")) if head[:4] == b"glTF" else head + r.read())
             out[f] = sum(a["count"] * sizes.get(a["type"], 1) * numbers.get(a["componentType"], 4) for a in doc.get("accessors", []))
+            if python_files is not None and native.needs_python(doc):
+                python_files.add(f)
         except Exception:  # not there, or no glTF: the step that reads it says so
             out[f] = 0
     return out
@@ -773,8 +775,15 @@ def _make_models(k, t, plan, jobs, say, sources, cache=None):
     shared = RU.Shared(mesh for _, (_, _, mesh) in misses)
     shared.asked.update(memo.asked)
     miss_jobs = [job for _, job in misses]
-    miss_pos = {idx: pos for pos, (idx, _) in enumerate(misses)}
-    farm = pool.start_models(k, t, miss_jobs, jobs, _mesh_bytes(miss_jobs)) if miss_jobs and jobs != 1 else None
+    python_files = set() if os.environ.get("KILN_COOK_MODELS") else None
+    sizes = _mesh_bytes(miss_jobs, python_files) if miss_jobs and jobs != 1 else {}
+    compiled = shared.compiled = native.start(k, t, miss_jobs, jobs, sizes, python_files) if miss_jobs else None
+    # Farm results use the index within its own list, even with hits and native jobs in between.
+    python_jobs = [(idx, job) for idx, job in misses if not compiled or job[2] not in compiled.todo]
+    farm_pos = {idx: pos for pos, (idx, _) in enumerate(python_jobs)}
+    farm = pool.start_models(k, t, [job for _, job in python_jobs], jobs, sizes, alongside=compiled) if python_jobs and jobs != 1 else None
+    if compiled:
+        compiled.farm = farm
     n = 0
     attempted = False
     failed = []  # models of blocks a player's cook goes on without: all that fail are found in this pass
@@ -790,7 +799,7 @@ def _make_models(k, t, plan, jobs, say, sources, cache=None):
                     sources |= read
                 else:
                     try:
-                        made = farm.result(miss_pos[n]) if farm else None
+                        made = farm.result(farm_pos[n]) if farm and n in farm_pos else None
                         if made is None:
                             read = set()
                             made = S.model(k, t, *args, shared=shared, mesh=mesh, sources=read, **kwargs)
@@ -1176,12 +1185,13 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
     ok = all(r.get("ok") for r in reports) and not missing and not mismatched
     sources = set(sources_of(doc, p))
     sources.update(_rel(f, base_dir) for f in sidecars)
+    output_digest = CP.output_hasher()
     report = {
         "recipe": CP.named(p), "recipe_sha256": S.sha256(_recipe_bytes(p, given)), "ok": ok,
         "game": dict({"kfc": Path(k.path).name, "version": k.version, "exe_sha256": exe_sha256}, **({"side": "server"} if server else {})),
         "inputs": in_report,
         "sources": {src: S.sha256((base_dir / src).read_bytes()) for src in sorted(sources) if not _made_here(base_dir / src, mod_dir, mod_files)},
-        "outputs": [{"file": Path(os.path.relpath(f, base_dir.resolve())).as_posix(), "size": len(d), "sha256": S.sha256(d)} for f, d in outputs.items()],
+        "outputs": [{"file": Path(os.path.relpath(f, base_dir.resolve())).as_posix(), "size": len(d), "sha256": output_digest(d)} for f, d in outputs.items()],
         "manifest": dict({"missing": missing, "mismatched": mismatched, "marked": [x["file"] for x in marked]}, **({"unmarked": unmarked} if unmarked else {}),
                          **({"legacyMarks": True} if legacy and marked else {})),
         "steps": reports,
@@ -1208,7 +1218,7 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
     # what this cook wrote into assets/cooked, recorded in the game it read: what that game's kiln.assets loads (cookpaths.receipt)
     try:
         game_dir = CP.game_dir_of(getattr(k, "path", None))
-        CP.receipt(game_dir, p, "modelcook.looks" if doc.get("looks") else TOOL, {**outputs, report_file: report_bytes})
+        CP.receipt(game_dir, p, "modelcook.looks" if doc.get("looks") else TOOL, {**outputs, report_file: report_bytes}, output_digest)
         if ok and AB is not None:
             try:
                 AB.body_receipt(p, game_dir)

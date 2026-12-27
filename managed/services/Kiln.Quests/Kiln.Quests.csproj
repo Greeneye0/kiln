@@ -44,5 +44,6 @@
     <ProjectReference Include="../Kiln.Assets/Kiln.Assets.csproj" Private="false" />
     <!-- Survivors.FindBedAt (since 0.2.0-dev.31.33): the entities at a bed's place -->
     <ProjectReference Include="../Kiln.Queries/Kiln.Queries.csproj" Private="false" />
+    <ProjectReference Include="../Kiln.Network/Kiln.Network.csproj" Private="false" />
   </ItemGroup>
 </Project>

@@ -16,6 +16,8 @@
 
 #include "kiln_api.h"
 #include "services/kiln_hooks.h"
+#include "services/kiln_camera.h"
+#include "services/kiln_queries.h"
 #include "services/kiln_nightlight.h"
 #include "windows.h"
 
@@ -82,7 +84,42 @@ KilnResult KILN_CALL fake_mid2_checked(KilnOwner, uintptr_t target, const KilnHo
     *out = 1;
     return KILN_OK;
 }
-const void* KILN_CALL fake_service(KilnStr name, uint32_t) { return text(name) == KILN_HOOKS_SERVICE ? &g_hooks : nullptr; }
+KilnCameraApi camera{};
+KilnQueriesCellsApi cells{};
+int rays = 0, frames = 0;
+enum class Roof { Open, Doorway, Covered };
+Roof roof = Roof::Open;
+bool loaded = true;
+uint32_t world = 1;
+KilnResult KILN_CALL visual(KilnCameraVisual* out, uint32_t* reason) {
+    ++frames;
+    CHECK(out->size == sizeof *out && reason);
+    *reason = 0;
+    out->valid = 1;
+    out->local_generation = world;
+    out->pose.position[0] = 44;
+    out->pose.position[1] = 12;
+    out->pose.position[2] = 32;
+    return KILN_OK;
+}
+KilnResult KILN_CALL cast(KilnOwner owner, const KilnQueryCastRequest* q, KilnQueryCastResult* out) {
+    CHECK(owner == 7 && q->world == KILN_WORLD_CLIENT && q->size == sizeof *q && out->size == sizeof *out);
+    CHECK(q->from.x == 44 && q->from.y == 12 && q->from.z == 32 && q->to.y > q->from.y);
+    CHECK(q->shape == KILN_QUERY_SHAPE_BALL && q->half.x == 0);
+    out->ok = loaded;
+    ++rays;
+    const double dx = q->to.x - q->from.x, dz = q->to.z - q->from.z;
+    CHECK(q->to.y - q->from.y == 32 && (dx == 0 || dz == 0));
+    CHECK((dx == 0 && dz == 0) || std::abs(dx + dz) == 24);
+    // A doorway has the middle under the eaves and the two positive directions open.
+    out->hit = roof == Roof::Covered || (roof == Roof::Doorway && dx <= 0 && dz <= 0);
+    return KILN_OK;
+}
+const void* KILN_CALL fake_service(KilnStr name, uint32_t) {
+    if (text(name) == KILN_CAMERA_SERVICE && camera.get_visual) return &camera;
+    if (text(name) == KILN_QUERIES_CELLS_SERVICE && cells.cast) return &cells;
+    return text(name) == KILN_HOOKS_SERVICE ? &g_hooks : nullptr;
+}
 KilnResult KILN_CALL fake_register(KilnOwner, KilnStr name, const void* table) {
     CHECK(text(name) == KILN_NIGHTLIGHT_SERVICE);
     g_table = static_cast<const KilnNightLightApi*>(table);
@@ -309,6 +346,7 @@ void pictures() {
     s = status();
     CHECK(s.moon == 0.25f && s.sky == 0.25f && s.ambient == 1 && s.fog_glow == 0.25f && s.eye_share == 1 && s.eye_limit == 3.62337f);
     CHECK(s.eye_exposure == 6.71f && s.eye_used == 3.62337f && near(s.eye_black, 0.9f));
+    CHECK(s.reserved[0] == 3);  // camera and cells tables absent
 
     CHECK(set(1, 1, 0.5f, 1, 1.25f) == KILN_OK);  // ambient alone, with a limit of its own
     p = midnight();
@@ -343,6 +381,107 @@ void pictures() {
     const Picture day_before = day;
     draw(day);
     CHECK(same(day, day_before) && status().night == 0);
+}
+
+void shelter() {
+    full_build();
+    camera.header = {sizeof camera, KILN_CAMERA_VERSION};
+    camera.get_visual = &visual;
+    cells.header = {sizeof cells, KILN_QUERIES_CELLS_VERSION};
+    cells.cast = &cast;
+    CHECK(load() == KILN_OK && !frames && !rays);
+    CHECK(set(0, 0, 1, 0) == KILN_OK);
+    auto picture = [](float brightness, float exposure, int ms = 20) {
+        g_ms += ms;
+        Picture p = midnight();
+        put(p.eye + 0x24, brightness);
+        put(p.eye + 0x3c, exposure);
+        put(p.eye + 0x44, 1 / exposure);
+        draw(p);
+        CHECK(get(p.light + 0x0c) == 0 && get(p.light + 0x40) == 0);  // never pulse the moon to measure it
+        CHECK(near(get(p.eye + 0x44), 1 / get(p.eye + 0x3c)));
+        return get(p.eye + 0x3c);
+    };
+
+    // #459: at midnight the starting vault requests 10.4..11.1 despite being darker than the field.
+    roof = Roof::Covered;
+    CHECK(near(picture(-8.8f, 11.1f), 11.1f));
+    CHECK(near(picture(-8.72f, 10.4f), 10.4f));
+    CHECK(frames == 1 && rays == 5 && near(status().eye_limit, 12.4f));
+    CHECK(status().reserved[0] == 2 && status().reserved[1] == 0);
+
+    // Same brightness and same standing hold through the door. No step or reversal, also when
+    // the game draws every other picture on another thread.
+    roof = Roof::Open;
+    float previous = status().eye_limit;
+    for (int i = 0; i < 125; ++i) {
+        if (i % 2) std::thread([&] { picture(-8.5f, 9.5f); }).join();
+        else picture(-8.5f, 9.5f);
+        const float limit = status().eye_limit;
+        CHECK(limit <= previous && previous - limit < 0.8f);
+        previous = limit;
+    }
+    CHECK(near(picture(-7.9f, 6.4f), 3.62337f));
+    CHECK(status().reserved[0] == 2 && status().reserved[1] == 100);
+    CHECK(near(picture(-7.33f, 2.7f), 2.7f));  // a fire in the open already gives a lower exposure
+    CHECK(near(picture(-7.51f, 3.0f), 3.0f));
+
+    // Head back inside. A partially covered view has a limit between the two.
+    roof = Roof::Doorway;
+    for (int i = 0; i < 100; ++i) picture(-8.8f, 11);
+    CHECK(near(status().eye_limit, 3.62337f + (12.4f - 3.62337f) * 0.6f));
+    CHECK(status().reserved[1] == 40);
+    roof = Roof::Covered;
+    for (int i = 0; i < 125; ++i) picture(-8.8f, 11);
+    CHECK(near(picture(-8.8f, 11), 11));
+    loaded = false;
+    CHECK(near(picture(-8.8f, 11, 150), 11));  // one unavailable block must not flash the view
+    loaded = true;
+    ++world;
+    roof = Roof::Open;
+    CHECK(near(picture(-8.5f, 9.5f, 250), 3.62337f));  // no carry to another world
+    ++world;
+    loaded = false;
+    CHECK(near(picture(-8.5f, 9.5f, 250), 3.62337f) && status().reserved[0] == 3);
+    roof = Roof::Covered;
+    loaded = true;
+    CHECK(picture(-8.8f, 11, 150) < 7);  // ease back after the camera could not see the cells
+    for (int i = 0; i < 100; ++i) picture(-8.8f, 11);
+    CHECK(near(status().eye_limit, 12.4f));
+    loaded = false;
+    for (int i = 0; i < 125; ++i) picture(-8.8f, 11);
+    CHECK(status().reserved[0] == 3 && near(status().eye_limit, 3.62337f));
+    const int before = frames;
+    CHECK(set(0, 0, 1, 0, 5) == KILN_OK);
+    CHECK(near(picture(-8.8f, 11, 300), 5) && status().reserved[0] == 1 && frames == before);
+    CHECK(g_table->set(nullptr, 0) == KILN_OK);
+    Picture p = midnight();
+    g_ms += 500;
+    draw(p);
+    CHECK(frames == before && same(p, midnight()) && !status().drawing);
+    // Released hooks do not even read the game's memory.
+    call(kLight, 0);
+    CHECK(status().available);
+
+    loaded = true;
+    roof = Roof::Covered;
+    CHECK(set(0, 0, 1, 0) == KILN_OK);
+    Picture day = midnight();
+    put(day.light + 0x70, 1);
+    put(day.light + 0x80, 0);
+    draw(day);
+    CHECK(frames == before && status().reserved[0] == 0);
+    CHECK(near(picture(-8.8f, 11), 11));  // no stale view from before the release
+    CHECK(set(0, 0, 0, 0, 2) == KILN_OK);
+    p = midnight();
+    call(kLight, reinterpret_cast<uintptr_t>(p.light));  // a picture interrupted by release
+    CHECK(g_table->set(nullptr, 0) == KILN_OK);
+    CHECK(set(1, 1, 1, 1) == KILN_OK);
+    p = midnight();
+    call(kSky, reinterpret_cast<uintptr_t>(p.factors));
+    call(kHistogram, reinterpret_cast<uintptr_t>(p.eye));
+    call(kEyeDone, reinterpret_cast<uintptr_t>(p.eye));
+    CHECK(same(p, midnight()) && !status().eye_known && status().night == -1);
 }
 
 void dead_after(const char* where) {
@@ -434,7 +573,7 @@ int main(int argc, char** argv) {
         {"off", off},         {"not_found", not_found}, {"odd_offset", odd_offset}, {"server", server},
         {"no_fog", no_fog},   {"placement", placement}, {"refused", refused},       {"pictures", pictures},
         {"fault", fault},     {"fault_later", fault_later}, {"strange", strange},   {"fog_fault", fog_fault},
-        {"threads", threads},
+        {"threads", threads}, {"shelter", shelter},
     };
     const auto it = argc == 2 ? scenarios.find(argv[1]) : scenarios.end();
     if (it == scenarios.end()) {

@@ -1,107 +1,232 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "tools",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/tools.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/tools.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "managed/services/Kiln.Tools/ToolMaterials.cs:43": "public static bool Available",
-    "native/core/abi/services/kiln_tools.h:15": "#define KILN_TOOLS_SERVICE",
-    "native/services/tools/ammo_runtime.inl:180": "bool available(){return",
-    "native/services/tools/ammo_runtime.inl:202": "bool write_rows(SelectorGroup",
-    "native/services/tools/ammo_runtime.inl:239": "bool copy_catalog(void",
-    "native/services/tools/ammo_runtime.inl:265": "uint8_t active=7;if(",
-    "native/services/tools/ammo_runtime.inl:320": "if(!readers.context_ok",
-    "native/services/tools/ammo_runtime.inl:397": "if(!write_rows(group_at(groups,i),output",
-    "native/services/tools/ammo_runtime.inl:455": "AmmoInventorySetup setup",
-    "native/services/tools/ammo_runtime.inl:906-927": "if(api->symbol({\"ui/AmmoItemLookup",
-    "native/services/tools/ammo_runtime.inl:913": "finalizer_after_sub.assign",
-    "native/services/tools/ammo_runtime.inl:920": "pick_after_sub.assign",
-    "native/services/tools/ammo_runtime.inl:940": "action_after_sub.assign",
-    "native/services/tools/catalog_layout.h:1": "// SPDX-License-Identifier",
-    "native/services/tools/history.cpp:42-58": "void on_history_begin",
-    "native/services/tools/history.cpp:94-138": "bool kiln_tools_history_install",
-    "native/services/tools/history.cpp:110": "api->constant(str(\"tools",
-    "native/services/tools/history.cpp:112": "constexpr uint8_t begin_entry",
-    "native/services/tools/history.cpp:134": "g_begin_sub.assign(gf_api",
-    "native/services/tools/history_create.h:10-17": "uintptr_t create_history",
-    "native/services/tools/hooks/build_area.cpp:55-82": "bool check_current(uintptr_t",
-    "native/services/tools/hooks/build_area.cpp:60": "if (!add_address(zones",
-    "native/services/tools/hooks/build_area.cpp:117-136": "bool kiln_tools_build_area_init",
-    "native/services/tools/hooks/build_area.cpp:120": "constant_is(api, \"tools/area.access_zones",
-    "native/services/tools/hooks/build_area.h:27": "static_assert(sizeof",
-    "native/services/tools/hooks/presentation.cpp:168-175": "void on_lookup_before",
-    "native/services/tools/hooks/presentation.cpp:183-221": "// same at both sites",
-    "native/services/tools/hooks/presentation.cpp:192": "if(family&&(!access||!",
-    "native/services/tools/hooks/presentation.cpp:214": "if(call->groups&&call",
-    "native/services/tools/hooks/presentation.cpp:259-284": "struct PreviewFrame {",
-    "native/services/tools/hooks/presentation.cpp:289": "if(!ev.cancelled()&&",
-    "native/services/tools/hooks/presentation.cpp:293": "struct RootIdentity {",
-    "native/services/tools/hooks/presentation.cpp:293-309": "struct RootIdentity {",
-    "native/services/tools/hooks/presentation.cpp:295-330": "struct IdentityFrame",
-    "native/services/tools/hooks/presentation.cpp:447": "report(\"ui.ammo.list",
-    "native/services/tools/hooks/presentation.cpp:448": "report(\"ui.ammo.pick",
-    "native/services/tools/hooks/presentation.cpp:449": "report(\"tools.material_lookup",
-    "native/services/tools/hooks/presentation.cpp:450": "report(\"tools.material_picker",
-    "native/services/tools/hooks/presentation.cpp:452": "report(\"tools.preview",
-    "native/services/tools/hooks/presentation.cpp:454": "report(\"tools.identity",
-    "native/services/tools/hooks/presentation.cpp:474-483": "bool install_selector",
-    "native/services/tools/hooks/presentation.cpp:493": "selector_done_sub.assign",
-    "native/services/tools/hooks/presentation.cpp:495": "selector_body_sub.assign",
-    "native/services/tools/hooks/presentation.cpp:600-606": "KilnResult KILN_CALL kiln_tools_material_snapshot",
-    "native/services/tools/hooks/presentation.cpp:665-671": "const uintptr_t lookup_addr",
-    "native/services/tools/hooks/presentation.cpp:668": "lookup_sub.assign(gf_api",
-    "native/services/tools/hooks/presentation.cpp:684": "kiln_tools_report_hook(KILN_TOOL_HOOK_PREVIEW",
-    "native/services/tools/hooks/presentation.cpp:696": "kiln_tools_report_hook(KILN_TOOL_HOOK_IDENTITY",
-    "native/services/tools/hooks/presentation.cpp:700": "if(kiln_tools_hook_installed(KILN_TOOL_HOOK_SELECTOR_BUILDER",
-    "native/services/tools/hooks/terrain_carve.cpp:42-46": "constexpr KilnStr carve_capability",
-    "native/services/tools/hooks/terrain_carve.cpp:58-112": "void on_kernel_override",
-    "native/services/tools/hooks/terrain_carve.cpp:83": "const bool ok = ev.call_original",
-    "native/services/tools/hooks/terrain_carve.cpp:102": "owned_flags[1] = owned_flags",
-    "native/services/tools/hooks/terrain_carve.cpp:104": "(void)ev.call_original();\n}",
-    "native/services/tools/hooks/terrain_carve.cpp:111": "if (policy && policy",
-    "native/services/tools/hooks/terrain_carve.cpp:114": "constexpr uint8_t kernel_prologue",
-    "native/services/tools/hooks/terrain_carve.cpp:172-232": {"text": "void kiln_tools_carve_install", "offset": 4},
-    "native/services/tools/hooks/terrain_carve.cpp:238": "}\ncarve_api = api;",
-    "native/services/tools/hooks/terrain_carve.cpp:239": "carve_api = api;",
-    "native/services/tools/hooks/terrain_carve.cpp:240": "carve_hooks = hooks;",
-    "native/services/tools/hooks/terrain_carve.h:13": "constexpr size_t brush_size",
-    "native/services/tools/hooks/terrain_carve.h:13-15": "constexpr size_t brush_size",
-    "native/services/tools/hooks/terrain_payment.cpp:38": "constexpr size_t cell_offset",
-    "native/services/tools/hooks/terrain_payment.cpp:103-123": "if (raw) static_cast",
-    "native/services/tools/hooks/terrain_payment.cpp:128-157": "bool put_cost(Invocation",
-    "native/services/tools/hooks/terrain_payment.cpp:173-200": "void on_wrapper_override",
-    "native/services/tools/hooks/terrain_payment.cpp:203-210": "void report(const KilnApi",
-    "native/services/tools/hooks/terrain_payment.cpp:222-262": "extern \"C\" bool kiln_tools_payment_install",
-    "native/services/tools/hooks/terrain_payment.cpp:241": "const uint8_t cost_entry",
-    "native/services/tools/hooks/terrain_payment.cpp:260": "cost_sub.assign(gf_api",
-    "native/services/tools/hooks/terrain_payment.cpp:262": "wrapper_sub.assign(gf_api",
-    "native/services/tools/hooks/terrain_payment.h:11-14": "struct Material { uint64_t",
-    "native/services/tools/hooks/terrain_payment.h:13": "static_assert(sizeof(Material)",
-    "native/services/tools/impact_args.h:38": "const auto* root = variable",
-    "native/services/tools/impact_binding.cpp:108": "if (out) { out[0]=0x18",
-    "native/services/tools/impact_binding.cpp:227-323": "void on_impact_before",
-    "native/services/tools/impact_binding.cpp:284": "if (!area_check(zones",
-    "native/services/tools/impact_binding.cpp:306-323": "void on_impact_override",
-    "native/services/tools/impact_binding.cpp:399-407": "bool kiln_tools_actions_ready",
-    "native/services/tools/impact_binding.cpp:443-469": "bool kiln_tools_impact_install",
-    "native/services/tools/impact_binding.cpp:472": "impact_after_sub.assign",
-    "native/services/tools/impact_entry.h:11-30": "// not a fourth push",
-    "native/services/tools/material_runtime.inl:73-149": "struct GameSources final",
-    "native/services/tools/material_runtime.inl:147": "return gf_api&&copy_held_component",
-    "native/services/tools/material_runtime.inl:197-232": "void kiln_tools_material_start",
-    "native/services/tools/material_runtime.inl:246-275": "void kiln_tools_material_world",
-    "native/services/tools/material_runtime.inl:281-317": "KilnResult kiln_tools_material_read",
-    "native/services/tools/material_runtime.inl:321-383": "static void report_material_row",
-    "native/services/tools/presentation.h:148-176": "struct SelectorGroup",
-    "native/services/tools/presentation.h:174": "static_assert(sizeof(SelectorRow",
-    "native/services/tools/presentation.h:176": "static_assert(sizeof(PreviewRow",
-    "native/services/tools/tools.cpp:159-165": "kt::ActionAvailability availability",
-    "native/services/tools/tools.cpp:159-166": "kt::ActionAvailability availability",
-    "native/services/tools/tools.cpp:165-171": "void report_caps() {",
-    "native/services/tools/tools.cpp:172": "report(\"tools.callbacks",
-    "native/services/tools/tools.cpp:173-177": "// tools.build_area is",
-    "native/services/tools/tools.cpp:241-248": "const kt::ToolPackage",
-    "native/services/tools/tools.cpp:251": "world.store(w);kiln_tools_impact_world",
-    "native/services/tools/tools.cpp:298-300": "KilnResult KILN_CALL register_action",
-    "native/services/tools/tools.cpp:302-309": "const KilnToolsApi table"
+    "managed/services/Kiln.Tools/ToolMaterials.cs#ToolMaterials.Available": [
+      "public static bool Available"
+    ],
+    "native/core/abi/services/kiln_tools.h#KILN_TOOLS_SERVICE": [
+      "#define KILN_TOOLS_SERVICE"
+    ],
+    "native/services/tools/ammo_runtime.inl#Frame::Frame": [
+      "uint8_t active=7;if("
+    ],
+    "native/services/tools/ammo_runtime.inl#after": [
+      "if(!readers.context_ok",
+      "if(!write_rows(group_at(groups,i),output"
+    ],
+    "native/services/tools/ammo_runtime.inl#available": [
+      "bool available(){return"
+    ],
+    "native/services/tools/ammo_runtime.inl#backpack": [
+      "AmmoInventorySetup setup"
+    ],
+    "native/services/tools/ammo_runtime.inl#copy_catalog": [
+      "bool copy_catalog(void"
+    ],
+    "native/services/tools/ammo_runtime.inl#start": [
+      "if(api->symbol({\"ui/AmmoItemLookup",
+      "finalizer_after_sub.assign",
+      "pick_after_sub.assign",
+      "action_after_sub.assign"
+    ],
+    "native/services/tools/ammo_runtime.inl#write_rows": [
+      "bool write_rows(SelectorGroup"
+    ],
+    "native/services/tools/history.cpp#kiln_tools_history_install": [
+      "bool kiln_tools_history_install",
+      "api->constant(str(\"tools",
+      "constexpr uint8_t begin_entry",
+      "g_begin_sub.assign(gf_api"
+    ],
+    "native/services/tools/history.cpp#on_history_begin": [
+      "void on_history_begin"
+    ],
+    "native/services/tools/history_create.h#create_history": [
+      "uintptr_t create_history"
+    ],
+    "native/services/tools/hooks/build_area.cpp#check_current": [
+      "bool check_current(uintptr_t",
+      "if (!add_address(zones"
+    ],
+    "native/services/tools/hooks/build_area.cpp#kiln_tools_build_area_init": [
+      "bool kiln_tools_build_area_init",
+      "constant_is(api, \"tools/area.access_zones"
+    ],
+    "native/services/tools/hooks/build_area.h#static_assert": [
+      "static_assert(sizeof"
+    ],
+    "native/services/tools/hooks/presentation.cpp#IdentityStack": [
+      "struct IdentityStack"
+    ],
+    "native/services/tools/hooks/presentation.cpp#RootIdentity::description": [
+      "struct RootIdentity {"
+    ],
+    "native/services/tools/hooks/presentation.cpp#SelectorCall": [
+      "// same at both sites"
+    ],
+    "native/services/tools/hooks/presentation.cpp#SelectorCall::selector_family": [
+      "if(family&&(!access||!"
+    ],
+    "native/services/tools/hooks/presentation.cpp#install_selector": [
+      "bool install_selector",
+      "selector_done_sub.assign",
+      "selector_body_sub.assign"
+    ],
+    "native/services/tools/hooks/presentation.cpp#kiln_tools_material_snapshot": [
+      "KilnResult KILN_CALL kiln_tools_material_snapshot"
+    ],
+    "native/services/tools/hooks/presentation.cpp#kiln_tools_presentation_install": [
+      "const uintptr_t lookup_addr",
+      "lookup_sub.assign(gf_api",
+      "kiln_tools_report_hook(KILN_TOOL_HOOK_PREVIEW",
+      "kiln_tools_report_hook(KILN_TOOL_HOOK_IDENTITY",
+      "if(kiln_tools_hook_installed(KILN_TOOL_HOOK_SELECTOR_BUILDER"
+    ],
+    "native/services/tools/hooks/presentation.cpp#on_identity_before": [
+      "void on_identity_before"
+    ],
+    "native/services/tools/hooks/presentation.cpp#on_lookup_before": [
+      "void on_lookup_before"
+    ],
+    "native/services/tools/hooks/presentation.cpp#on_preview_after": [
+      "if(!ev.cancelled()&&"
+    ],
+    "native/services/tools/hooks/presentation.cpp#on_preview_before": [
+      "void on_preview_before"
+    ],
+    "native/services/tools/hooks/presentation.cpp#report_caps": [
+      "report(\"ui.ammo.list",
+      "report(\"ui.ammo.pick",
+      "report(\"tools.material_lookup",
+      "report(\"tools.material_picker",
+      "report(\"tools.preview",
+      "report(\"tools.identity"
+    ],
+    "native/services/tools/hooks/presentation.cpp#selector_leave": [
+      "if(call->groups&&call"
+    ],
+    "native/services/tools/hooks/terrain_carve.cpp#kernel_prologue": [
+      "constexpr uint8_t kernel_prologue"
+    ],
+    "native/services/tools/hooks/terrain_carve.cpp#kiln_tools_carve_install": [
+      "void kiln_tools_carve_install",
+      "}\ncarve_api = api;",
+      "carve_api = api;",
+      "carve_hooks = hooks;"
+    ],
+    "native/services/tools/hooks/terrain_carve.cpp#on_buildings_before": [
+      "if (policy && policy"
+    ],
+    "native/services/tools/hooks/terrain_carve.cpp#on_dispatch_override": [
+      "owned_flags[1] = owned_flags",
+      "(void)ev.call_original();\n}"
+    ],
+    "native/services/tools/hooks/terrain_carve.cpp#on_kernel_override": [
+      "void on_kernel_override",
+      "const bool ok = ev.call_original"
+    ],
+    "native/services/tools/hooks/terrain_carve.cpp#report_capability": [
+      "void report_capability"
+    ],
+    "native/services/tools/hooks/terrain_carve.h#brush_size": [
+      "constexpr size_t brush_size"
+    ],
+    "native/services/tools/hooks/terrain_payment.cpp#cell_offset": [
+      "constexpr size_t cell_offset"
+    ],
+    "native/services/tools/hooks/terrain_payment.cpp#check_appended_material": [
+      "bool check_appended_material"
+    ],
+    "native/services/tools/hooks/terrain_payment.cpp#kiln_tools_payment_install": [
+      "extern \"C\" bool kiln_tools_payment_install",
+      "const uint8_t cost_entry",
+      "cost_sub.assign(gf_api",
+      "wrapper_sub.assign(gf_api"
+    ],
+    "native/services/tools/hooks/terrain_payment.cpp#on_wrapper_override": [
+      "void on_wrapper_override"
+    ],
+    "native/services/tools/hooks/terrain_payment.cpp#put_cost": [
+      "bool put_cost(Invocation"
+    ],
+    "native/services/tools/hooks/terrain_payment.cpp#report": [
+      "void report(const KilnApi"
+    ],
+    "native/services/tools/hooks/terrain_payment.h#Material::count": [
+      "struct Material { uint64_t"
+    ],
+    "native/services/tools/hooks/terrain_payment.h#static_assert": [
+      "static_assert(sizeof(Material)"
+    ],
+    "native/services/tools/impact_args.h#copy_tool_impact_checked": [
+      "const auto* root = variable"
+    ],
+    "native/services/tools/impact_binding.cpp#kiln_tools_actions_ready": [
+      "bool kiln_tools_actions_ready"
+    ],
+    "native/services/tools/impact_binding.cpp#kiln_tools_impact_install": [
+      "bool kiln_tools_impact_install",
+      "impact_after_sub.assign"
+    ],
+    "native/services/tools/impact_binding.cpp#on_impact_before": [
+      "void on_impact_before",
+      "if (!area_check(zones"
+    ],
+    "native/services/tools/impact_binding.cpp#on_impact_override": [
+      "void on_impact_override"
+    ],
+    "native/services/tools/impact_binding.cpp#write_refuse_out": [
+      "if (out) { out[0]=0x18"
+    ],
+    "native/services/tools/impact_entry.h": [
+      "// not a fourth push"
+    ],
+    "native/services/tools/material_runtime.inl#GameSources": [
+      "struct GameSources final"
+    ],
+    "native/services/tools/material_runtime.inl#GameSources::held": [
+      "return gf_api&&copy_held_component"
+    ],
+    "native/services/tools/material_runtime.inl#kiln_tools_material_read": [
+      "KilnResult kiln_tools_material_read"
+    ],
+    "native/services/tools/material_runtime.inl#kiln_tools_material_start": [
+      "void kiln_tools_material_start"
+    ],
+    "native/services/tools/material_runtime.inl#kiln_tools_material_world": [
+      "void kiln_tools_material_world"
+    ],
+    "native/services/tools/material_runtime.inl#report_material_row": [
+      "static void report_material_row"
+    ],
+    "native/services/tools/presentation.h#SelectorGroup": [
+      "struct SelectorGroup"
+    ],
+    "native/services/tools/presentation.h#static_assert": [
+      "static_assert(sizeof(SelectorRow",
+      "static_assert(sizeof(PreviewRow"
+    ],
+    "native/services/tools/tools.cpp#availability": [
+      "kt::ActionAvailability availability"
+    ],
+    "native/services/tools/tools.cpp#packages": [
+      "const kt::ToolPackage"
+    ],
+    "native/services/tools/tools.cpp#pre": [
+      "world.store(w);kiln_tools_impact_world"
+    ],
+    "native/services/tools/tools.cpp#register_action": [
+      "KilnResult KILN_CALL register_action"
+    ],
+    "native/services/tools/tools.cpp#report_caps": [
+      "void report_caps() {",
+      "report(\"tools.callbacks",
+      "// tools.build_area is"
+    ],
+    "native/services/tools/tools.cpp#table": [
+      "const KilnToolsApi table"
+    ]
   }
 }

@@ -1,259 +1,607 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "world",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/world.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/world.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "docs/re/entity-lifetime.md:1": "# Entity lifetime: where",
-    "docs/re/rider-mount-contact.md:50-64": "## The push",
-    "docs/re/rider-mount-contact.md:67": "\nThe movement step (`rules/ResolveActorCollider`, one call per creature) sends the game's physics queries with two entity",
-    "docs/re/rider-realm.md:5-42": "Addresses below are RVAs",
-    "docs/re/rider-realm.md:28-42": {"text": "## The recovery input", "offset": 1},
-    "docs/re/rider-recovery.md:281": "What starts it, read",
-    "managed/Kiln.Api/EcsPrograms.cs:63": "public const string ClientWorldCapability",
-    "managed/services/Kiln.Systems/Define.cs:155-180": "[TickThreadOnly, ServerOnly",
-    "managed/services/Kiln.Systems/Systems.cs:191-203": "[TickThreadOnly, RequiresCapability(\"systems.wraps.",
-    "managed/services/Kiln.World/KeepArea.cs:186-231": "/// <summary>How long a",
-    "managed/services/Kiln.World/ProgramBudget.cs:44": "public const string Capability",
-    "managed/services/Kiln.World/RelevanceRange.cs:66-140": "public static unsafe",
-    "managed/services/Kiln.World/TransformScale.cs:181": "var write = WriteAt(",
-    "managed/services/Kiln.World/TransformScale.cs:189-250": "public const string Capability",
-    "managed/services/Kiln.World/TransformScale.cs:261-285": "/// bytes, typedefs followed",
-    "managed/services/Kiln.World/WorldCapabilities.cs:50-86": "internal static void Refresh",
-    "managed/services/Kiln.World/WorldConcurrent.cs:302": "public const string Capability",
-    "managed/services/Kiln.World/WorldRows.cs:39-42": "// world.keep_area (",
-    "managed/services/Kiln.World/WorldRows.cs:42-46": "WorldNative.T == null ? \"kiln.world is not loaded\" : \"this kiln.world has no kiln.world.area",
-    "native/core/abi/services/kiln_world.h:48": "#define KILN_WORLD_SERVICE",
-    "native/core/abi/services/kiln_world_area.h:1-30": "/* SPDX-License-Identifier",
-    "native/core/abi/services/kiln_world_budget.h:27": "#define KILN_WORLD_BUDGET_SERVICE",
-    "native/core/abi/services/kiln_world_relevance.h:1-30": "/* SPDX-License-Identifier",
-    "native/core/src/services/rider_realm.h:9-19": "// Trusted native relationship",
-    "native/services/engine/gate.cpp:269-277": "if (!mem::add(image,",
-    "native/services/engine/memory_win.cpp:56": "if (current < 0 || current",
-    "native/services/engine/memory_win.cpp:68": "return InterlockedCompareExchange",
-    "native/services/engine/resolve.cpp:125-140": "Reason resolve_owners",
-    "native/services/engine/resolve.cpp:130-140": "if (!view.image || !add(view.image, layout.write",
-    "native/services/queries/queries.cpp:348": "const KilnResult rc = g_world->find",
-    "native/services/world/ai_target_codec.h:1-6": "// SPDX-License-Identifier",
-    "native/services/world/ai_target_codec.h:96-125": "inline bool forget_slot",
-    "native/services/world/ai_target_layout.h:81-131": {"text": "// The layout of this", "offset": 1},
-    "native/services/world/area.cpp:136-183": "struct RelevanceCtx {",
-    "native/services/world/area.cpp:174-187": {"text": "// Since 1.0: each running", "offset": 2},
-    "native/services/world/area.cpp:207-220": {"text": "void on_observers(gf", "offset": 3},
-    "native/services/world/area.cpp:210-226": "void on_observers(gf",
-    "native/services/world/area.cpp:240-277": "struct CreatureCtx {",
-    "native/services/world/area.cpp:250": "uint8_t* data = *reinterpret_cast",
-    "native/services/world/area.cpp:261-275": "void on_gather(gf::world",
-    "native/services/world/area.cpp:284-312": "void cell_body(void*",
-    "native/services/world/area.cpp:296-313": "void on_unload(gf::world",
-    "native/services/world/area.cpp:309": "ev.cancel(0);",
-    "native/services/world/area.cpp:330-355": "void hook_parts(uint32_t",
-    "native/services/world/area.cpp:361-387": "void report_row() {",
-    "native/services/world/area.cpp:395-430": "KilnResult KILN_CALL a_keep",
-    "native/services/world/area.cpp:484-520": {"text": "// The player's send", "offset": 2},
-    "native/services/world/area.cpp:527-529": "const KilnWorldAreaApi",
-    "native/services/world/area.cpp:597-625": "void area_ready() {",
-    "native/services/world/area.cpp:657-659": "KilnResult area_register",
-    "native/services/world/area_core.h:308-327": "inline bool cell_touches",
-    "native/services/world/area_core.h:333-351": "inline float send_factor",
-    "native/services/world/area_core.h:338": "if (s[0] == 0 || s[L",
-    "native/services/world/area_core.h:386-448": "class Resends {",
-    "native/services/world/area_core.h:467-475": "inline bool set_hot_point",
-    "native/services/world/area_core.h:473": "base[L.hot_set] = 1;",
-    "native/services/world/area_core.h:480-493": "inline bool append_creature_point",
-    "native/services/world/cast.cpp:109-140": "struct AskCtx {",
-    "native/services/world/cast.cpp:144-161": "void started_body(void",
-    "native/services/world/cast.cpp:167-179": "void end_body(void*)",
-    "native/services/world/cast.cpp:223-250": "cast::Seen look(uint32_t",
-    "native/services/world/cast.cpp:262-286": "void apply_body(void",
-    "native/services/world/cast.cpp:391-398": "void cast_at_gate(uint8_t",
-    "native/services/world/cast_core.h:48-83": "struct Injection {",
-    "native/services/world/cast_core.h:61-83": "inline bool inject(uint8_t",
-    "native/services/world/ecs_prod.cpp:163-201": "std::string why;",
-    "native/services/world/ecs_prod.cpp:207-231": "g_reads.store(s.reads",
-    "native/services/world/ecs_prod.cpp:227-240": "KW_I(\"world.ecs_write: on",
-    "native/services/world/ecs_write_hold.cpp:127": "const KilnResult w =",
-    "native/services/world/ecs_write_hold.cpp:159": "scope.write(at.address, in.before",
-    "native/services/world/ecs_write_policy.cpp:41-100": "Plain classify_plain",
-    "native/services/world/ecs_write_policy.cpp:136-138": "if (f.reflected_size",
-    "native/services/world/ecs_writes.cpp:152-163": "const char* Writer::",
-    "native/services/world/game_programs.cpp:29": "constexpr uint16_t kForcedBit",
-    "native/services/world/game_programs.cpp:31": "constexpr uint32_t kEntryName",
-    "native/services/world/game_programs.cpp:222-270": {"text": "uint16_t* mask_at(uintptr_t", "offset": 1},
-    "native/services/world/game_programs.cpp:257-266": {"text": "} else if (m & kForcedBit", "offset": 1},
-    "native/services/world/game_programs.cpp:327-328": "g_players_mask = cst",
-    "native/services/world/game_programs.cpp:327-336": "g_players_mask = cst",
-    "native/services/world/game_programs.cpp:340-345": "g_caps = static_cast",
-    "native/services/world/game_programs.cpp:516-523": "KilnResult KILN_CALL lab_parallel",
-    "native/services/world/gate_ai_target.h:235-247": "// `layout`: this build",
-    "native/services/world/gate_ai_target.h:735-738": "if (!h_.write_now ||",
-    "native/services/world/gate_frame.cpp:202": "if (aitarget::read_layout",
-    "native/services/world/kiln_world_airborne_internal.h:1-11": "/* SPDX-License-Identifier",
-    "native/services/world/kiln_world_aitarget_internal.h:1-15": "/* SPDX-License-Identifier",
-    "native/services/world/kiln_world_lifetime_internal.h:1": "/* SPDX-License-Identifier",
-    "native/services/world/lifetime.cpp:105": "void before_retire",
-    "native/services/world/lifetime.cpp:135": "void before_emplace",
-    "native/services/world/lifetime.cpp:160-179": "void after_emplace",
-    "native/services/world/lifetime.cpp:189-216": "KilnResult KILN_CALL t_ready",
-    "native/services/world/lifetime.cpp:242": "auto entering = destroy",
-    "native/services/world/lifetime.cpp:244": "auto leaving = destroy",
-    "native/services/world/lifetime.cpp:277-318": "void lifetime_init(bool",
-    "native/services/world/lifetime.cpp:326-329": "void lifetime_publish",
-    "native/services/world/lifetime.cpp:331-338": "void lifetime_ready()",
-    "native/services/world/lifetime_ledger.h:1": "// SPDX-License-Identifier",
-    "native/services/world/lifetime_retired.h:1": "// SPDX-License-Identifier",
-    "native/services/world/named_prod.cpp:83-120": {"text": "// on_ready: the exact", "offset": 1},
-    "native/services/world/named_prod.cpp:100-115": "g_named.store(services",
-    "native/services/world/named_services.cpp:86": "if (!L->services.enabled",
-    "native/services/world/named_services.cpp:268": "if (t && src_.types->",
-    "native/services/world/named_services.cpp:326-354": {"text": "if (bytes != c.size)", "offset": 1},
-    "native/services/world/program_budget.cpp:1-6": "// SPDX-License-Identifier",
-    "native/services/world/program_budget.cpp:113-114": "}\n\nnamespace {",
-    "native/services/world/program_budget.cpp:120-134": "// After kiln.world'",
-    "native/services/world/programs.cpp:917-1006": "// main thread in its",
-    "native/services/world/programs.cpp:924": "// first step: the byte",
-    "native/services/world/programs.cpp:954-964": {"text": "void on_world(uintptr_t", "offset": 2},
-    "native/services/world/programs.cpp:999-1008": "void on_register_all_after",
-    "native/services/world/programs.cpp:1045-1056": "EventMapStep step;",
-    "native/services/world/programs.cpp:1089": "auto sub = gf::world",
-    "native/services/world/programs.cpp:1474-1510": {"text": "void* queue_push(KilnProgramCtx", "offset": 1},
-    "native/services/world/programs.cpp:1476": "void* cb = command_buffer",
-    "native/services/world/programs.cpp:1479": "const auto res = gf::world::queuePush",
-    "native/services/world/programs.cpp:1488-1510": {"text": "KilnResult queue_add", "offset": 1},
-    "native/services/world/programs.cpp:1492": "const uint32_t total",
-    "native/services/world/programs.cpp:1505": "if (!command_buffer(c)) return t_in_program ? KILN_ERR_UNAVAILABLE : KILN_ERR_WRONG_THREAD;\nauto* r = static_cast<uint8_t*>(queue_push(c, 4, static_cast<uint32_t>(L.tp_remove_size), entity));",
-    "native/services/world/programs.cpp:1513-1528": "void mark_written(KilnProgramCtx",
-    "native/services/world/programs.cpp:1519-1526": "if (!c || reinterpret_cast",
-    "native/services/world/programs.cpp:1529": "(void)gf::world::markWritten",
-    "native/services/world/programs.cpp:1537-1546": "if (!ctx || ctx != t_context || !t_in_program || !t_prog || !",
-    "native/services/world/programs.cpp:1568-1572": "const auto tracker =",
-    "native/services/world/programs.cpp:1869-1873": "void report_client_row",
-    "native/services/world/relevance_range.cpp:536": "auto s_obs = gf::world",
-    "native/services/world/relevance_range.cpp:536-540": "auto s_obs = gf::world",
-    "native/services/world/relevance_range.cpp:537-538": "auto s_sc_b = gf::world",
-    "native/services/world/relevance_range.cpp:539-540": "auto s_av_b = gf::world",
-    "native/services/world/relevance_range.cpp:703-712": "const KilnWorldRelevanceApi",
-    "native/services/world/relevance_range.cpp:716-764": "void relevance_range_resolve",
-    "native/services/world/relevance_range.cpp:813-816": "KilnResult relevance_range_register",
-    "native/services/world/relevance_range_core.h:182-241": "inline bool apply_custom_range",
-    "native/services/world/relevance_range_core.h:186": "if ((track_flags & 1u",
-    "native/services/world/relevance_range_core.h:217-218": "const uint64_t enter",
-    "native/services/world/relevance_range_core.h:245": "std::memcpy(masks_base",
-    "native/services/world/rider_airborne.cpp:27-32": "KilnResult KILN_CALL",
-    "native/services/world/rider_airborne.cpp:42-46": "void publish() {",
-    "native/services/world/rider_mount_contact.cpp:27": "constexpr uint64_t kFlying",
-    "native/services/world/rider_mount_contact.cpp:89": "return std::max(height",
-    "native/services/world/rider_mount_contact.cpp:113-117": "void second_entity(SecondTap",
-    "native/services/world/rider_mount_contact.cpp:125-142": "void sweep_hits(const",
-    "native/services/world/rider_mount_contact.cpp:147-159": "void push_lookup(PushTap",
-    "native/services/world/rider_mount_contact.cpp:166-167": "g_before = gf::rules",
-    "native/services/world/rider_mount_contact.cpp:176": "g_second = SecondTap",
-    "native/services/world/rider_mount_contact.cpp:182": "g_hits = HitsTap::observe",
-    "native/services/world/rider_mount_contact.cpp:200": "if (server_known() && config",
-    "native/services/world/rider_recovery.h:154-158": "static bool cared_for",
-    "native/services/world/rider_rock_check.cpp:21-26": "void before(gf::world",
-    "native/services/world/rider_rock_check.cpp:37": "g_before = gf::world",
-    "native/services/world/rider_teleport_permit.h:16-21": "inline void seal(Packet",
-    "native/services/world/teleport.cpp:33": "constexpr uint32_t kTeleport =",
-    "native/services/world/teleport.cpp:39": "constexpr uint32_t kTeleportSize",
-    "native/services/world/teleport.cpp:143-149": "bool open_rider(const",
-    "native/services/world/teleport.cpp:170-176": "__try {",
-    "native/services/world/teleport.cpp:179-194": "void KILN_CALL guarded_teleport_slice",
-    "native/services/world/teleport.cpp:218-220": "if (!g_guard_wrap &&",
-    "native/services/world/teleport.cpp:226-239": "bool publish_guard(Request",
-    "native/services/world/teleport.cpp:294": "if (!ct || ct_size <",
-    "native/services/world/teleport.cpp:299-306": "if (F.dead) {",
-    "native/services/world/teleport.cpp:303": "(rd<uint64_t>(actor,",
-    "native/services/world/teleport.cpp:327-345": {"text": "// keen::ecs::Teleport:", "offset": 1},
-    "native/services/world/teleport.cpp:348": "if (q.guarded) rider_teleport",
-    "native/services/world/teleport.cpp:371-386": "constexpr std::string_view tp",
-    "native/services/world/teleport.cpp:447-460": "void rider_teleport_ready",
-    "native/services/world/teleport.cpp:758-774": "bool more = false;",
-    "native/services/world/teleport.cpp:775": "if (auto* c = static_cast",
-    "native/services/world/tests/entity_lifetime_sigdb_test.py:1": "# SPDX-License-Identifier",
-    "native/services/world/tests/rider_realm_test.cpp:279-330": "kw::rider_realm::Book",
-    "native/services/world/transform_layout.h:20-100": "bool fits(int64_t offset",
-    "native/services/world/travel.cpp:90-134": "int world_kind_of(void",
-    "native/services/world/travel.cpp:113-123": {"text": "void answer_body(void", "offset": 1},
-    "native/services/world/travel.cpp:129-133": "void gate_body(void*",
-    "native/services/world/travel.cpp:129-140": "void gate_body(void*",
-    "native/services/world/travel.cpp:148-165": "void start_body(void",
-    "native/services/world/travel.cpp:223-266": "KilnResult KILN_CALL t_set(",
-    "native/services/world/travel_core.h:21-42": "struct StateBits {",
-    "native/services/world/wait.cpp:76-118": "void hold_body(void*",
-    "native/services/world/wait.cpp:109": "ev.nextIp = static_cast",
-    "native/services/world/wait.cpp:119-144": "// The applied flag of",
-    "native/services/world/wait.cpp:132-135": "void drop_teleport(uint32_t",
-    "native/services/world/wait_core.h:93-185": "Verdict at_apply(uint32_t",
-    "native/services/world/world.cpp:85": "F.names = feature(\"world",
-    "native/services/world/world.cpp:87": "F.events = feature(\"",
-    "native/services/world/world.cpp:88": "F.teleport = feature",
-    "native/services/world/world.cpp:91-95": "// Tracked path already",
-    "native/services/world/world.cpp:117-122": "L.job_cmdbuf = cst(\"",
-    "native/services/world/world.cpp:119": "L.job_storage = cst(\"",
-    "native/services/world/world.cpp:123-125": "L.reg_components = cst",
-    "native/services/world/world.cpp:125": "L.storage_entities =",
-    "native/services/world/world.cpp:131-135": "L.tp_applied = cst(\"",
-    "native/services/world/world.cpp:137-140": "L.slice_entry = cst(\"",
-    "native/services/world/world.cpp:142-149": "// The descriptor layout",
-    "native/services/world/world.cpp:153-161": "const int64_t ent = L",
-    "native/services/world/world.cpp:189": "if (F.programs && !gf",
-    "native/services/world/world.cpp:192": "if (!F.entities) F.find",
-    "native/services/world/world.cpp:194": "if (L.actor_state < 0",
-    "native/services/world/world.cpp:535-584": {"text": "area_resolve();", "offset": 1},
-    "native/services/world/world.cpp:546": "wraps_define_row(F.programs",
-    "native/services/world/world.cpp:578": "const KilnResult rc = api",
-    "native/services/world/world_internal.h:48-65": "struct EngineDesc {",
-    "native/services/world/world_internal.h:62": "static_assert(sizeof",
-    "native/services/world/wraps.cpp:7-11": "// Mechanism: ProgramRunner",
-    "native/services/world/wraps.cpp:140": "// engine bit 0x40 (",
-    "native/services/world/wraps.cpp:212-234": "void on_runner_before",
-    "native/services/world/wraps.cpp:516": "constexpr const char* kTypedText",
-    "native/services/world/wraps.cpp:531-539": "constexpr const char* kPredictionText",
-    "native/services/world/wraps.cpp:533-539": "void report_client_rows(uint32_t state, uint32_t reason, const char* text) {",
-    "native/services/world/wraps.cpp:750-770": "seh_copy(&cur, reinterpret_cast<const void*>(ref",
-    "native/services/world/wraps.cpp:898-910": "const auto* hooks = static_cast",
-    "native/services/world/wraps.cpp:916-924": "if (g_ok) {",
-    "native/services/world/wraps.cpp:926-938": "const bool client = g_api",
-    "native/services/world/wraps.cpp:941-949": "// bound by name. It",
-    "native/services/world/wraps.cpp:995-1018": "void record_install()",
-    "native/services/world/wraps.cpp:1019": "auto after_sub = gf::",
-    "native/services/world/wraps.cpp:1311-1317": "bool prediction_wraps_on",
-    "native/services/world/wraps.cpp:1336-1343": {"text": "if (kind == KILN_WORLD_CLIENT", "offset": 1},
-    "native/services/world/wraps.cpp:1640-1649": "if (!F.write || !rec",
-    "native/services/world/wraps.cpp:1647": "(void)gf::world::markWritten",
-    "native/services/world/wraps.h:14": "constexpr uint32_t kEntryUpdateAt",
-    "native/services/world/writes.cpp:95-155": "const uint64_t* iter =",
-    "native/services/world/writes.cpp:107-121": "bool read(uint32_t entity",
-    "native/services/world/writes.cpp:123-142": "bool mark(uint32_t entity",
-    "native/services/world/writes.cpp:152-162": {"text": "bool formulas(uint8_t", "offset": 1},
-    "native/services/world/writes.cpp:157": "const auto res = gf::items::attrChanged",
-    "native/services/world/writes.cpp:472-484": "Facts facts_of(uintptr_t",
-    "native/services/world/writes.cpp:587-592": "if (g_api->feature(kstr",
-    "native/services/world/writes.cpp:885": "out->bits = g_reg_replicated",
-    "sigdb/symbols/client.d/gamedata.json:725": "\"world.template_values",
-    "sigdb/symbols/server.d/entity-lifetime.json:1": "{\n\"format\": 1,",
-    "sigdb/symbols/server.d/gamedata.json:725": "\"world.template_values",
-    "sigdb/symbols/server.d/rider-teleport.json:21-24": "\"world.rider_teleport",
-    "sigdb/symbols/server.d/world-area.json:6-23": "\"world/ObserverList\":",
-    "sigdb/symbols/server.d/world-area.json:30-59": "\"world/DespawnCheck\":",
-    "sigdb/symbols/server.d/world-area.json:60-71": "\"world/SceneCellUnload\":",
-    "sigdb/symbols/server.d/world-area.json:102-114": "\"world.resend\": {",
-    "sigdb/symbols/server.d/world-area.json:115-132": "\"world.keep_area.relevance",
-    "sigdb/symbols/server.d/world-area.json:133-146": "\"world.keep_area.creatures",
-    "sigdb/symbols/server.d/world-area.json:147-157": "\"world.keep_area.cells",
-    "sigdb/symbols/server.d/world-relevance.json:1-76": {"text": "\"format\": 1,", "offset": 1},
-    "sigdb/symbols/server.d/world-teleport-wait.json:6-24": "\"world/TeleportApply\":",
-    "sigdb/symbols/server.d/world-travel.json:6-24": "\"world/TravelGateRet\":",
-    "sigdb/symbols/server.d/world-travel.json:42-50": {"text": "\"constants\": {", "offset": 4},
-    "sigdb/symbols/server.d/world-travel.json:60-63": "\"world.travel_casts\":",
-    "sigdb/symbols/server.d/world.json:408": "\"world/RiderContactId\":",
-    "sigdb/symbols/server.d/world.json:421": "\"world/RiderContactSweep\":",
-    "sigdb/symbols/server.d/world.json:434": "\"world/RiderContactPush\":",
-    "sigdb/symbols/server.d/world.json:452": "\"world/InsideVoxelCollision\":",
-    "sigdb/symbols/server.d/world.json:575": "\"world.names\": {",
-    "sigdb/symbols/server.d/world.json:589": "\"world.names.singletons",
-    "sigdb/symbols/server.d/world.json:598": "\"world.names.events\":",
-    "sigdb/symbols/server.d/world.json:643": "\"world.find\": {",
-    "sigdb/symbols/server.d/world.json:675": "\"world.component_bits"
+    "docs/re/entity-lifetime.md#entity-lifetime-where-entities-are-born-and-retired-dev33-worldentity_incarnation": [
+      "# Entity lifetime: where"
+    ],
+    "docs/re/rider-mount-contact.md#the-collision": [
+      "\nThe movement step (`rules/ResolveActorCollider`, one call per creature) sends the game's physics queries with two entity"
+    ],
+    "docs/re/rider-mount-contact.md#the-push": [
+      "## The push"
+    ],
+    "docs/re/rider-realm.md": [
+      "Addresses below are RVAs"
+    ],
+    "docs/re/rider-realm.md#the-recovery-input": [
+      "## The recovery input"
+    ],
+    "docs/re/rider-recovery.md#stock-emergency-return": [
+      "What starts it, read"
+    ],
+    "managed/Kiln.Api/EcsPrograms.cs#EcsPrograms.ClientWorldCapability": [
+      "public const string ClientWorldCapability"
+    ],
+    "managed/services/Kiln.Systems/Define.cs#Systems.Define": [
+      "[TickThreadOnly, ServerOnly"
+    ],
+    "managed/services/Kiln.Systems/Systems.cs#Systems.Wrap": [
+      "[TickThreadOnly, RequiresCapability(\"systems.wraps."
+    ],
+    "managed/services/Kiln.World/KeepArea.cs#World": [
+      "/// <summary>How long a"
+    ],
+    "managed/services/Kiln.World/ProgramBudget.cs#ProgramBudgetNative.Capability": [
+      "public const string Capability"
+    ],
+    "managed/services/Kiln.World/RelevanceRange.cs#World": [
+      "public static unsafe"
+    ],
+    "managed/services/Kiln.World/TransformScale.cs#TransformScale": [
+      "public const string Capability"
+    ],
+    "managed/services/Kiln.World/TransformScale.cs#TransformScale.Resolve": [
+      "/// bytes, typedefs followed"
+    ],
+    "managed/services/Kiln.World/TransformScale.cs#World.SetTransformScale": [
+      "var write = WriteAt("
+    ],
+    "managed/services/Kiln.World/WorldCapabilities.cs#WorldCapabilities": [
+      "internal static void Refresh"
+    ],
+    "managed/services/Kiln.World/WorldConcurrent.cs#WorldConcurrent.Capability": [
+      "public const string Capability"
+    ],
+    "managed/services/Kiln.World/WorldRows.cs#WorldRows.Report": [
+      "// world.keep_area (",
+      "WorldNative.T == null ? \"kiln.world is not loaded\" : \"this kiln.world has no kiln.world.area"
+    ],
+    "native/core/abi/services/kiln_world.h#KILN_WORLD_SERVICE": [
+      "#define KILN_WORLD_SERVICE"
+    ],
+    "native/core/abi/services/kiln_world_budget.h#KILN_WORLD_BUDGET_SERVICE": [
+      "#define KILN_WORLD_BUDGET_SERVICE"
+    ],
+    "native/core/src/services/rider_realm.h#KilnRiderRealmApi": [
+      "// Trusted native relationship"
+    ],
+    "native/services/engine/gate.cpp#gate_acquire": [
+      "if (!mem::add(image,"
+    ],
+    "native/services/engine/memory_win.cpp#try_exclusive": [
+      "return InterlockedCompareExchange"
+    ],
+    "native/services/engine/memory_win.cpp#try_shared": [
+      "if (current < 0 || current"
+    ],
+    "native/services/engine/resolve.cpp#resolve_owners": [
+      "Reason resolve_owners",
+      "if (!view.image || !add(view.image, layout.write"
+    ],
+    "native/services/queries/queries.cpp#entities_listed": [
+      "const KilnResult rc = g_world->find"
+    ],
+    "native/services/world/ai_target_codec.h#slot_of": [
+      "inline int slot_of(const"
+    ],
+    "native/services/world/ai_target_layout.h#read_layout": [
+      "// The layout of this"
+    ],
+    "native/services/world/area.cpp#a_keep": [
+      "KilnResult KILN_CALL a_keep"
+    ],
+    "native/services/world/area.cpp#area_ready": [
+      "void area_ready() {"
+    ],
+    "native/services/world/area.cpp#area_register": [
+      "KilnResult area_register"
+    ],
+    "native/services/world/area.cpp#creature_body": [
+      "// Each CREATURES point",
+      "uint8_t* data = *reinterpret_cast"
+    ],
+    "native/services/world/area.cpp#hook_parts": [
+      "void hook_parts(uint32_t"
+    ],
+    "native/services/world/area.cpp#kAreaTable": [
+      "const KilnWorldAreaApi"
+    ],
+    "native/services/world/area.cpp#on_gather": [
+      "void on_gather(gf::world"
+    ],
+    "native/services/world/area.cpp#on_observers": [
+      "void on_observers(gf"
+    ],
+    "native/services/world/area.cpp#on_unload": [
+      "// The game asks to unload",
+      "void on_unload(gf::world",
+      "ev.cancel(0);"
+    ],
+    "native/services/world/area.cpp#read_factor": [
+      "// The player's send"
+    ],
+    "native/services/world/area.cpp#relevance_body": [
+      "// Each RELEVANT point"
+    ],
+    "native/services/world/area.cpp#report_row": [
+      "void report_row() {"
+    ],
+    "native/services/world/area.cpp#resend_body": [
+      "// Since 1.0: each running"
+    ],
+    "native/services/world/area_core.h#Resends": [
+      "class Resends {"
+    ],
+    "native/services/world/area_core.h#append_creature_point": [
+      "inline bool append_creature_point"
+    ],
+    "native/services/world/area_core.h#cell_corner": [
+      "// The cell's corner"
+    ],
+    "native/services/world/area_core.h#send_factor": [
+      "inline float send_factor",
+      "if (s[0] == 0 || s[L"
+    ],
+    "native/services/world/area_core.h#set_hot_point": [
+      "inline bool set_hot_point",
+      "base[L.hot_set] = 1;"
+    ],
+    "native/services/world/cast.cpp#apply_body": [
+      "void apply_body(void"
+    ],
+    "native/services/world/cast.cpp#ask_body": [
+      "void ask_body(void* p"
+    ],
+    "native/services/world/cast.cpp#cast_at_gate": [
+      "void cast_at_gate(uint8_t"
+    ],
+    "native/services/world/cast.cpp#end_body": [
+      "void end_body(void*)"
+    ],
+    "native/services/world/cast.cpp#look": [
+      "cast::Seen look(uint32_t"
+    ],
+    "native/services/world/cast.cpp#started_body": [
+      "void started_body(void"
+    ],
+    "native/services/world/cast_core.h#inject": [
+      "// Writes a travel request",
+      "inline bool inject(uint8_t"
+    ],
+    "native/services/world/ecs_prod.cpp#ecs_prod_ready": [
+      "std::string why;",
+      "g_reads.store(s.reads",
+      "KW_I(\"world.ecs_write: on"
+    ],
+    "native/services/world/ecs_write_hold.cpp#hold": [
+      "const KilnResult w =",
+      "scope.write(at.address, in.before"
+    ],
+    "native/services/world/ecs_write_policy.cpp#classify_plain": [
+      "Plain classify_plain"
+    ],
+    "native/services/world/ecs_write_policy.cpp#decide": [
+      "if (f.reflected_size"
+    ],
+    "native/services/world/ecs_writes.cpp#Writer::unavailable_reason": [
+      "const char* Writer::"
+    ],
+    "native/services/world/game_programs.cpp#game_programs_init": [
+      "g_caps = static_cast"
+    ],
+    "native/services/world/game_programs.cpp#game_programs_resolve": [
+      "g_players_mask = cst"
+    ],
+    "native/services/world/game_programs.cpp#kEntryName": [
+      "constexpr uint32_t kEntryName"
+    ],
+    "native/services/world/game_programs.cpp#kForcedBit": [
+      "constexpr uint16_t kForcedBit"
+    ],
+    "native/services/world/game_programs.cpp#lab_parallel": [
+      "KilnResult KILN_CALL lab_parallel"
+    ],
+    "native/services/world/game_programs.cpp#mask_pre": [
+      "void mask_pre(uintptr_t",
+      "} else if (m & kForcedBit"
+    ],
+    "native/services/world/gate_ai_target.h#Backend::Backend": [
+      "// `layout`: this build"
+    ],
+    "native/services/world/gate_ai_target.h#Backend::write_now": [
+      "if (!h_.write_now ||"
+    ],
+    "native/services/world/gate_frame.cpp#gate_frame_init": [
+      "if (aitarget::read_layout"
+    ],
+    "native/services/world/lifetime.cpp#after_emplace": [
+      "void after_emplace"
+    ],
+    "native/services/world/lifetime.cpp#before_emplace": [
+      "void before_emplace"
+    ],
+    "native/services/world/lifetime.cpp#before_retire": [
+      "void before_retire"
+    ],
+    "native/services/world/lifetime.cpp#lifetime_init": [
+      "void lifetime_init(bool"
+    ],
+    "native/services/world/lifetime.cpp#lifetime_publish": [
+      "void lifetime_publish"
+    ],
+    "native/services/world/lifetime.cpp#lifetime_ready": [
+      "void lifetime_ready()"
+    ],
+    "native/services/world/lifetime.cpp#observe_destroys": [
+      "auto entering = destroy",
+      "auto leaving = destroy"
+    ],
+    "native/services/world/lifetime.cpp#t_current": [
+      "KilnResult KILN_CALL t_current"
+    ],
+    "native/services/world/named_prod.cpp#named_services_ready": [
+      "// on_ready: the exact",
+      "g_named.store(services"
+    ],
+    "native/services/world/named_services.cpp#Services::compare_exchange": [
+      "if (bytes != c.size)"
+    ],
+    "native/services/world/named_services.cpp#Services::open": [
+      "if (t && src_.types->"
+    ],
+    "native/services/world/named_services.cpp#Services::unavailable_reason": [
+      "if (!L->services.enabled"
+    ],
+    "native/services/world/program_budget.cpp#program_budget": [
+      "return KILN_OK;"
+    ],
+    "native/services/world/program_budget.cpp#program_budget_register": [
+      "// After kiln.world'"
+    ],
+    "native/services/world/programs.cpp#dump_event_map": [
+      "EventMapStep step;"
+    ],
+    "native/services/world/programs.cpp#mark_written": [
+      "void mark_written(KilnProgramCtx",
+      "if (!c || reinterpret_cast",
+      "(void)gf::world::markWritten"
+    ],
+    "native/services/world/programs.cpp#on_register_all_after": [
+      "void on_register_all_after"
+    ],
+    "native/services/world/programs.cpp#on_world": [
+      "void on_world(uintptr_t"
+    ],
+    "native/services/world/programs.cpp#programs_init": [
+      "auto sub = gf::world"
+    ],
+    "native/services/world/programs.cpp#queue_add": [
+      "KilnResult queue_add",
+      "const uint32_t total"
+    ],
+    "native/services/world/programs.cpp#queue_push": [
+      "void* queue_push(KilnProgramCtx",
+      "void* cb = command_buffer",
+      "const auto res = gf::world::queuePush"
+    ],
+    "native/services/world/programs.cpp#queue_remove": [
+      "if (!command_buffer(c)) return t_in_program ? KILN_ERR_UNAVAILABLE : KILN_ERR_WRONG_THREAD;\nauto* r = static_cast<uint8_t*>(queue_push(c, 4, static_cast<uint32_t>(L.tp_remove_size), entity));"
+    ],
+    "native/services/world/programs.cpp#read_other": [
+      "if (!ctx || ctx != t_context || !t_in_program || !t_prog || !"
+    ],
+    "native/services/world/programs.cpp#report_client_row": [
+      "void report_client_row"
+    ],
+    "native/services/world/programs.cpp#table_closed": [
+      "// first step: the byte"
+    ],
+    "native/services/world/programs.cpp#write_other": [
+      "const auto tracker ="
+    ],
+    "native/services/world/relevance_range.cpp#ensure_hooked": [
+      "auto s_obs = gf::world",
+      "auto s_sc_b = gf::world",
+      "auto s_av_b = gf::world"
+    ],
+    "native/services/world/relevance_range.cpp#kRelevanceTable": [
+      "const KilnWorldRelevanceApi"
+    ],
+    "native/services/world/relevance_range.cpp#relevance_range_register": [
+      "KilnResult relevance_range_register"
+    ],
+    "native/services/world/relevance_range.cpp#relevance_range_resolve": [
+      "void relevance_range_resolve"
+    ],
+    "native/services/world/relevance_range_core.h#apply_custom_range": [
+      "inline bool apply_custom_range",
+      "if ((track_flags & 1u",
+      "const uint64_t enter",
+      "std::memcpy(masks_base"
+    ],
+    "native/services/world/rider_airborne.cpp#publish": [
+      "void publish() {"
+    ],
+    "native/services/world/rider_airborne.cpp#set": [
+      "KilnResult KILN_CALL"
+    ],
+    "native/services/world/rider_mount_contact.cpp#arm": [
+      "if (server_known() && config"
+    ],
+    "native/services/world/rider_mount_contact.cpp#arm_collision": [
+      "g_before = gf::rules",
+      "g_second = SecondTap",
+      "g_hits = HitsTap::observe"
+    ],
+    "native/services/world/rider_mount_contact.cpp#kFlying": [
+      "constexpr uint64_t kFlying"
+    ],
+    "native/services/world/rider_mount_contact.cpp#low_line": [
+      "return std::max(height"
+    ],
+    "native/services/world/rider_mount_contact.cpp#push_lookup": [
+      "void push_lookup(PushTap"
+    ],
+    "native/services/world/rider_mount_contact.cpp#second_entity": [
+      "void second_entity(SecondTap"
+    ],
+    "native/services/world/rider_mount_contact.cpp#sweep_hits": [
+      "void sweep_hits(const"
+    ],
+    "native/services/world/rider_recovery.h#Recovery::cared_for": [
+      "static bool cared_for"
+    ],
+    "native/services/world/rider_rock_check.cpp#arm": [
+      "g_before = gf::world"
+    ],
+    "native/services/world/rider_rock_check.cpp#before": [
+      "void before(gf::world"
+    ],
+    "native/services/world/rider_teleport_permit.h#seal": [
+      "inline void seal(Packet"
+    ],
+    "native/services/world/teleport.cpp#guarded_layout": [
+      "constexpr std::string_view tp"
+    ],
+    "native/services/world/teleport.cpp#guarded_ready": [
+      "if (!g_guard_wrap &&"
+    ],
+    "native/services/world/teleport.cpp#guarded_teleport_slice": [
+      "void KILN_CALL guarded_teleport_slice"
+    ],
+    "native/services/world/teleport.cpp#kTeleport": [
+      "constexpr uint32_t kTeleport ="
+    ],
+    "native/services/world/teleport.cpp#kTeleportSize": [
+      "constexpr uint32_t kTeleportSize"
+    ],
+    "native/services/world/teleport.cpp#open_rider": [
+      "bool open_rider(const"
+    ],
+    "native/services/world/teleport.cpp#publish_guard": [
+      "bool publish_guard(Request"
+    ],
+    "native/services/world/teleport.cpp#rider_teleport_ready": [
+      "void rider_teleport_ready"
+    ],
+    "native/services/world/teleport.cpp#run_authorized": [
+      "__try {"
+    ],
+    "native/services/world/teleport.cpp#stage": [
+      "if (!ct || ct_size <",
+      "if (F.dead) {",
+      "(rd<uint64_t>(actor,",
+      "// keen::ecs::Teleport:",
+      "if (q.guarded) rider_teleport"
+    ],
+    "native/services/world/teleport.cpp#teleport_in_program": [
+      "bool more = false;",
+      "if (auto* c = static_cast"
+    ],
+    "native/services/world/tests/rider_realm_test.cpp#main": [
+      "kw::rider_realm::Book"
+    ],
+    "native/services/world/transform_layout.h": [
+      "bool fits(int64_t offset"
+    ],
+    "native/services/world/travel.cpp": [
+      "int world_kind_of(void"
+    ],
+    "native/services/world/travel.cpp#answer_body": [
+      "void answer_body(void"
+    ],
+    "native/services/world/travel.cpp#gate_body": [
+      "void gate_body(void*"
+    ],
+    "native/services/world/travel.cpp#start_body": [
+      "void start_body(void"
+    ],
+    "native/services/world/travel.cpp#t_check": [
+      "KilnResult KILN_CALL t_check"
+    ],
+    "native/services/world/travel_core.h#waived": [
+      "// The answer bits `"
+    ],
+    "native/services/world/wait.cpp#drop_teleport": [
+      "void drop_teleport(uint32_t"
+    ],
+    "native/services/world/wait.cpp#hold_body": [
+      "void hold_body(void*",
+      "ev.nextIp = static_cast"
+    ],
+    "native/services/world/wait.cpp#pending_teleport": [
+      "// The applied flag of"
+    ],
+    "native/services/world/wait_core.h#Holds": [
+      "Verdict at_apply(uint32_t"
+    ],
+    "native/services/world/world.cpp#kiln_plugin_main": [
+      "area_resolve();",
+      "wraps_define_row(F.programs",
+      "const KilnResult rc = api"
+    ],
+    "native/services/world/world.cpp#resolve": [
+      "F.names = feature(\"world",
+      "F.events = feature(\"",
+      "F.teleport = feature",
+      "// Tracked path already",
+      "L.job_cmdbuf = cst(\"",
+      "L.job_storage = cst(\"",
+      "L.reg_components = cst",
+      "L.storage_entities =",
+      "L.tp_applied = cst(\"",
+      "L.slice_entry = cst(\"",
+      "// The descriptor layout",
+      "const int64_t ent = L",
+      "if (F.programs && !gf",
+      "if (!F.entities) F.find",
+      "if (L.actor_state < 0"
+    ],
+    "native/services/world/world_internal.h#EngineDesc": [
+      "struct EngineDesc {"
+    ],
+    "native/services/world/world_internal.h#static_assert": [
+      "static_assert(sizeof"
+    ],
+    "native/services/world/wraps.cpp": [
+      "// Mechanism: ProgramRunner"
+    ],
+    "native/services/world/wraps.cpp#game_program_wrap": [
+      "if (kind == KILN_WORLD_CLIENT"
+    ],
+    "native/services/world/wraps.cpp#game_slice_mark": [
+      "if (!F.write || !rec",
+      "(void)gf::world::markWritten"
+    ],
+    "native/services/world/wraps.cpp#kNotPredicted": [
+      "// engine bit 0x40 ("
+    ],
+    "native/services/world/wraps.cpp#kTypedText": [
+      "constexpr const char* kTypedText"
+    ],
+    "native/services/world/wraps.cpp#on_runner_before": [
+      "void on_runner_before"
+    ],
+    "native/services/world/wraps.cpp#prediction_wraps_on": [
+      "bool prediction_wraps_on"
+    ],
+    "native/services/world/wraps.cpp#record_install": [
+      "void record_install()",
+      "auto after_sub = gf::"
+    ],
+    "native/services/world/wraps.cpp#report_client_rows": [
+      "void report_client_rows(uint32_t state, uint32_t reason, const char* text) {"
+    ],
+    "native/services/world/wraps.cpp#settle": [
+      "seh_copy(&cur, reinterpret_cast<const void*>(ref"
+    ],
+    "native/services/world/wraps.cpp#wraps_define_row": [
+      "// bound by name. It"
+    ],
+    "native/services/world/wraps.cpp#wraps_init": [
+      "const auto* hooks = static_cast",
+      "if (g_ok) {",
+      "const bool client = g_api"
+    ],
+    "native/services/world/wraps.h#kEntryUpdateAt": [
+      "constexpr uint32_t kEntryUpdateAt"
+    ],
+    "native/services/world/writes.cpp#EngineStore": [
+      "const uint64_t* iter ="
+    ],
+    "native/services/world/writes.cpp#EngineStore::formulas": [
+      "bool formulas(uint8_t",
+      "const auto res = gf::items::attrChanged"
+    ],
+    "native/services/world/writes.cpp#EngineStore::mark": [
+      "bool mark(uint32_t entity"
+    ],
+    "native/services/world/writes.cpp#EngineStore::read": [
+      "bool read(uint32_t entity"
+    ],
+    "native/services/world/writes.cpp#facts_of": [
+      "Facts facts_of(uintptr_t"
+    ],
+    "native/services/world/writes.cpp#write_status": [
+      "out->bits = g_reg_replicated"
+    ],
+    "native/services/world/writes.cpp#writes_resolve": [
+      "if (g_api->feature(kstr"
+    ],
+    "sigdb/symbols/client.d/gamedata.json#world.template_values": [
+      "\"world.template_values"
+    ],
+    "sigdb/symbols/server.d/entity-lifetime.json": [
+      "{\n\"format\": 1,"
+    ],
+    "sigdb/symbols/server.d/gamedata.json#world.template_values": [
+      "\"world.template_values"
+    ],
+    "sigdb/symbols/server.d/rider-teleport.json#world.rider_teleport": [
+      "\"world.rider_teleport"
+    ],
+    "sigdb/symbols/server.d/world-area.json#symbols": [
+      "\"world/ObserverList\":",
+      "\"world/DespawnCheck\":"
+    ],
+    "sigdb/symbols/server.d/world-area.json#world.keep_area.cells": [
+      "\"world.keep_area.cells"
+    ],
+    "sigdb/symbols/server.d/world-area.json#world.keep_area.creatures": [
+      "\"world.keep_area.creatures"
+    ],
+    "sigdb/symbols/server.d/world-area.json#world.keep_area.relevance": [
+      "\"world.keep_area.relevance"
+    ],
+    "sigdb/symbols/server.d/world-area.json#world.resend": [
+      "\"world.resend\": {"
+    ],
+    "sigdb/symbols/server.d/world-area.json#world/SceneCellUnload": [
+      "\"world/SceneCellUnload\":"
+    ],
+    "sigdb/symbols/server.d/world-relevance.json": [
+      "\"format\": 1,"
+    ],
+    "sigdb/symbols/server.d/world-teleport-wait.json#world/TeleportApplyHold": [
+      "\"world/TeleportApplyHold\":"
+    ],
+    "sigdb/symbols/server.d/world-travel.json#constants": [
+      "\"constants\": {"
+    ],
+    "sigdb/symbols/server.d/world-travel.json#symbols": [
+      "\"world/TravelGateRet\":"
+    ],
+    "sigdb/symbols/server.d/world-travel.json#world.travel_casts": [
+      "\"world.travel_casts\":"
+    ],
+    "sigdb/symbols/server.d/world.json#world.component_bits": [
+      "\"world.component_bits"
+    ],
+    "sigdb/symbols/server.d/world.json#world.find": [
+      "\"world.find\": {"
+    ],
+    "sigdb/symbols/server.d/world.json#world.names": [
+      "\"world.names\": {"
+    ],
+    "sigdb/symbols/server.d/world.json#world.names.events": [
+      "\"world.names.events\":"
+    ],
+    "sigdb/symbols/server.d/world.json#world.names.singletons": [
+      "\"world.names.singletons"
+    ],
+    "sigdb/symbols/server.d/world.json#world/InsideVoxelCollision": [
+      "\"world/InsideVoxelCollision\":"
+    ],
+    "sigdb/symbols/server.d/world.json#world/RiderContactId": [
+      "\"world/RiderContactId\":"
+    ],
+    "sigdb/symbols/server.d/world.json#world/RiderContactPush": [
+      "\"world/RiderContactPush\":"
+    ],
+    "sigdb/symbols/server.d/world.json#world/RiderContactSweep": [
+      "\"world/RiderContactSweep\":"
+    ]
   }
 }

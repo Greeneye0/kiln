@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// Wing mount geometry adapted from Air Time, wing.h, Copyright (c) 2026 Greeneye0 (licenses/AirTime-LICENSE.txt).
 // Parts in mods' places (kiln.visuals, body_places.cpp): which models a character gets, when one is drawn and what changes
 // from one step to the next. No game access here (tests/body_places_test.cpp runs it): the stage hands in what it read of
 // the character and a `Game` that makes the calls.
@@ -8,8 +9,8 @@
 // what changed since the last step, the transform excepted. An instance goes when its place is emptied, when the character
 // was not met in a step, when its pose is replaced (a new one is made), and (without a call) with its world.
 //
-// Threads: set_defs, set_entity, retire and states from tick threads; step() only from the render stage, under Runner's own
-// lock (the program's slices can run on several workers). The lock of the table is never held across a call into the game.
+// Threads: set_defs, set_entity, retire and states from tick threads; step() only from the render stage, on the client
+// world's thread and under the stage's lock. The lock of the table is never held across a call into the game.
 #pragma once
 #include <algorithm>
 #include <array>
@@ -24,6 +25,7 @@
 #include <vector>
 
 #include "kiln_api.h"
+#include "bone_layer_core.h"
 
 namespace kpl {
 
@@ -37,9 +39,13 @@ constexpr uint32_t kAllHidden = 0xffffffffu;  // RenderEquipment's hide mask: th
 constexpr uint32_t kSlots = 24;
 // kiln-game-value: not a game value: Kiln's own table bounds (owners together)
 constexpr size_t kMaxEntities = 1024, kMaxParts = 255, kMaxRegions = 255, kMaxDefs = 1 << 20, kMaxModels = 256;
-// kiln-game-value: not a game value: how many program steps a model may take to load, and how often a full scene is tried
-// again, in steps in which the stage ran
-constexpr uint64_t kLoadSteps = 600, kRetrySteps = 60;
+// kiln-game-value: not a game value: after how many program steps a model that is still loading is said to be missing (it is
+// waited for all the same: a far teleport can keep the game's loader busy for longer), how soon a full scene or a model that
+// did not load is tried again, and the longest wait between two tries of a model (doubled each time). In steps in which the
+// stage ran
+constexpr uint64_t kLoadSteps = 600, kRetrySteps = 60, kMaxRetrySteps = 3840;
+// kiln-game-value: not a game value: spread simultaneous failed loads across drawn steps, as for instance creation.
+constexpr uint32_t kRetriesPerStep = 4;
 
 // The numbers of kiln_visuals.h (KilnVisualsPlacedPartState.state): Kiln.PlacedPartState.
 enum State : uint32_t { kDrawn = 0, kHidden = 1, kNotLoaded = 2, kNoPose = 3, kSceneFull = 4, kUnavailable = 5 };
@@ -73,9 +79,74 @@ struct Def {
     std::vector<Guid> regions;
 };
 
+// WorldTransform as submitted to CreateInstance and InstanceSetTransforms. Position is 32.32.
+struct Transform {
+    int64_t xyz[3]{};
+    kbc::Quat turn;
+    kbc::Vec3 scale{1, 1, 1};
+    uint32_t padding = 0;
+};
+// kiln-game-value: kiln.types keen::ecs::RenderTransform.transform, checked in resolve_layout for the running build
+static_assert(sizeof(Transform) == 56 && offsetof(Transform, turn) == 24 && offsetof(Transform, scale) == 40);
+
+struct Rigid {
+    Guid model;
+    uint32_t joint = 0;
+    kbc::Vec3 offset;
+    kbc::Quat turn;
+    float scale = 1;
+};
+
+inline bool unit(const kbc::Quat& q) {
+    return std::abs(q.x*q.x + q.y*q.y + q.z*q.z + q.w*q.w - 1.f) < 0.001f;
+}
+
+inline bool translate(Transform& at, kbc::Vec3 delta) {
+    // kiln-game-value: record keen::WorldPosition: metres in 32.32 fixed point
+    const double steps[] = {delta.x * 4294967296., delta.y * 4294967296., delta.z * 4294967296.};
+    for (int i = 0; i < 3; ++i) {
+        if (!(steps[i] >= -0x1p63 && steps[i] < 0x1p63)) return false;
+        const auto n = static_cast<int64_t>(steps[i]);
+        if ((n > 0 && at.xyz[i] > INT64_MAX - n) || (n < 0 && at.xyz[i] < INT64_MIN - n)) return false;
+        at.xyz[i] += n;
+    }
+    return true;
+}
+
+// The model faces back along the rig. Keep the hands at the same pivot as a body turn, even on a banked glide.
+inline bool turn_wing(const Transform& original, kbc::Quat turn, Transform& result) {
+    if (!unit(original.turn) || !unit(turn)) return false;
+    constexpr float height = 1.10f;  // kiln-game-value: not a game value: Air Time's chosen pivot in metres
+    const auto q = original.turn;
+    const auto up = kbl::rotate(q, {0, height, 0});
+    const kbc::Vec3 arm{-up.x, height - up.y, -up.z};
+    result = original;
+    result.turn = kbc::normalized(kbc::mul(q, kbl::conj(turn)));
+    const auto moved = kbl::rotate(result.turn, kbl::rotate(kbl::conj(q), arm));
+    return translate(result, {moved.x - arm.x, moved.y - arm.y, moved.z - arm.z});
+}
+
+inline bool attach(Transform& at, const Rigid& r, const float* m) {
+    if (!unit(at.turn) || !unit(r.turn)) return false;
+    for (int axis = 0; axis < 3; ++axis) {
+        const auto* a = m + axis * 4;
+        const auto length = a[0]*a[0] + a[1]*a[1] + a[2]*a[2];
+        if (!std::isfinite(length) || length <= 0) return false;
+    }
+    const auto axis = [&](int i) {
+        return m[12+i] + r.offset.x*m[i] + r.offset.y*m[4+i] + r.offset.z*m[8+i];
+    };
+    const auto s = at.scale;
+    if (!translate(at, kbl::rotate(at.turn, {s.x*axis(0), s.y*axis(1), s.z*axis(2)}))) return false;
+    at.turn = kbc::normalized(kbc::mul(kbc::mul(at.turn, kbl::turn_of_axes(m)), r.turn));
+    at.scale = {s.x*r.scale, s.y*r.scale, s.z*r.scale};
+    return std::isfinite(at.scale.x) && std::isfinite(at.scale.y) && std::isfinite(at.scale.z);
+}
+
 // One part of one character, as the caller gave it (KilnVisualsPlacedPart).
 struct Part {
     uint32_t place = 0, item = 0, flags = 0, color0 = 0, color1 = 0, color2 = 0;
+    Rigid rigid{};
 };
 
 // The variant for a character: of those whose fits the character has all, the one with the most, then the one with Female,
@@ -266,7 +337,7 @@ private:
             e.regions = l->regions;
             e.parts.reserve(l->parts.size());
             for (const Part& p : l->parts) {
-                auto d = def_locked(p.item);
+                auto d = p.rigid.model.zero() ? def_locked(p.item) : nullptr;
                 if (d) {
                     e.hides_twice |= e.hides & d->hides;
                     e.hides |= d->hides;
@@ -299,7 +370,7 @@ struct Seen {
     uint32_t place = 0, item = 0, state = kNotLoaded, bone_set = 0;
     Guid model;
     bool there = false;   // it has an instance and nothing worn covers it: the slots it hides are hidden
-    bool failed = false;  // its model is not in this game or did not load
+    bool failed = false;  // its model is not in this game, did not load, or is taking long
 };
 
 class Runner {
@@ -318,6 +389,7 @@ public:
         Guid model;           // of the instance
         uint32_t bone_set = 0, pose = 0;
         uint32_t color[3]{};
+        uint32_t rigid_colors = 0;
         uint32_t gradient = 0;
         int visible = -1;     // unknown
         bool set = false;     // colours and visibility have been sent once
@@ -325,18 +397,20 @@ public:
         Guid wanted;
         const void* held = nullptr;
         uint64_t waiting = 0;  // the step the load began
-        uint64_t again = 0;    // not before this step (the scene was full)
+        uint64_t again = 0;    // not before this step (the scene was full, or the model did not load)
+        uint64_t retry = 0;    // steps between the last two tries of a model that did not load
         bool full = false;     // why `again`
-        bool failed = false;   // the model did not load: not tried again until another one is asked for
+        bool failed = false;   // the model did not load or is taking long: Kiln keeps trying
     };
 
     // A step of the program has begun (`step`: its number). Removes what a character not met in the step before still has,
     // and what the plan no longer asks for. `step` counts only steps in which the stage ran.
     template <class Game>
     void begin(uint64_t step, const Plan* plan, Game& game) {
-        if (step == step_) return;
+        if (begun(step)) return;
         step_ = step;
         ++count_;
+        retries_ = 0;
         for (auto e = entities_.begin(); e != entities_.end();) {
             const PlanEntity* planned = plan ? plan->find(e->first) : nullptr;
             const bool gone = !planned || e->second.seen + 1 < count_;
@@ -379,17 +453,17 @@ public:
             const uint32_t others = p.def ? (planned.hides & ~p.def->hides) | planned.hides_twice : 0;
             row.state = one(*at, p, c, others, game, row);
             row.failed = at->failed;
-            if (row.there) hides |= p.def->hides;
+            if (row.there && p.def) hides |= p.def->hides;
             s.rows.push_back(row);
         }
         publish(planned.entity, s.rows, hides);
         return s.rows;
     }
 
-    // The defs changed (a mod loaded again): a model that did not load is tried once more.
+    // The defs changed (a mod loaded again): a model that did not load is tried at once.
     void try_again() {
         for (auto& [entity, s] : entities_)
-            for (Drawn& d : s.drawn) d.failed = false;
+            for (Drawn& d : s.drawn) loads_anew(d);
     }
 
     // The world is gone: forget everything, call nothing. The references on models are still to be given back (they are
@@ -419,7 +493,7 @@ public:
     }
 
     // Whether begin() already ran for this step.
-    bool begun(uint64_t step) const { return step == step_; }
+    bool begun(uint64_t step) const { return count_ > 0 && step == step_; }
 
     size_t instances() const {
         size_t n = 0;
@@ -476,6 +550,18 @@ private:
         d.held = nullptr;
         d.waiting = 0;
     }
+    static void loads_anew(Drawn& d) {
+        d.again = d.retry = 0;
+        d.failed = false;
+    }
+    // The model did not load now. That can pass (the game's loader is busy after a far teleport), and whoever asked for the
+    // part asked once: it is tried again, less and less often.
+    void try_later(Drawn& d) {
+        d.retry = d.retry ? std::min(d.retry * 2, kMaxRetrySteps) : kRetrySteps;
+        d.again = count_ + d.retry;
+        d.full = false;
+        d.failed = true;
+    }
     template <class Game>
     static void drop(Drawn& d, Game& game) {
         remove_instance(d, game);
@@ -487,9 +573,51 @@ private:
         return (p.flags >> i & 1u) ? own[i] : c.colors[i];
     }
 
+    // Never bind an item's mesh to a player skin. Resolve the final position before creating it, even for
+    // its first frame. On a swap discard the old weapon immediately while the replacement loads.
+    template <class Game>
+    uint32_t rigid_item(Drawn& d, const Part& p, const Character& c, Game& game, Seen& row) {
+        alignas(16) Transform at;
+        alignas(16) float m[16]{};
+        const auto& r = p.rigid;
+        row.model = r.model;
+        if (c.transform) std::memcpy(&at, c.transform, sizeof at);
+        if (!c.transform || !c.pose || !game.joint(c.pose, r.joint, m) || !attach(at, r, m)) {
+            drop(d, game);
+            return kNoPose;
+        }
+        if (d.pose || d.wanted != r.model || (d.rigid_colors & ~p.flags)) {
+            drop(d, game);
+            d.wanted = r.model;
+            loads_anew(d);
+        }
+        if (!d.handle) {
+            Character placed = c;
+            placed.transform = &at;
+            auto state = make(d, r.model, placed, game);
+            if (state != kDrawn) return state;
+            game.visible(d.handle, false);
+            d.visible = 0;
+        }
+        game.place(d.handle, &at, !d.set || c.teleport);
+        d.rigid_colors = p.flags & 7u;
+        for (uint32_t i = 0; i < 3; ++i) {
+            if (!(p.flags >> i & 1u)) continue;
+            const auto color = color_of(p, c, i);
+            if (!d.set || d.color[i] != color) game.color(d.handle, i, color);
+            d.color[i] = color;
+        }
+        const bool show = c.hide != kAllHidden && !c.own_first_person;
+        if (d.visible != int(show)) game.visible(d.handle, show);
+        d.visible = show;
+        d.set = true;
+        return show ? kDrawn : kHidden;
+    }
+
     // One part of one character; returns its state.
     template <class Game>
     uint32_t one(Drawn& d, const PlanPart& p, const Character& c, uint32_t others, Game& game, Seen& row) {
+        if (!p.part.rigid.model.zero()) return rigid_item(d, p.part, c, game, row);
         const Def* def = p.def.get();
         if (!def) {
             drop(d, game);
@@ -516,8 +644,7 @@ private:
         if (d.wanted != model) {  // another model is asked for: what was loading is not needed any more
             release(d, game);
             d.wanted = model;
-            d.failed = false;
-            d.again = 0;
+            loads_anew(d);
         }
         if (d.handle && d.pose != pose) {
             // An instance is never bound to a second pose. A pose the game tears down leaves its instances linked to each
@@ -554,12 +681,12 @@ private:
             game.color(d.handle, i, color);
             d.color[i] = color;
         }
-        if (def->flags & (kHairGradient | kBeardGradient)) {
-            const uint32_t gradient = (def->flags & kHairGradient) ? c.hair_gradient : c.beard_gradient;
-            if (gradient != d.gradient) {
-                game.gradient(d.handle, gradient);
-                d.gradient = gradient;
-            }
+        const uint32_t gradient = (def->flags & kHairGradient)  ? c.hair_gradient
+                                : (def->flags & kBeardGradient) ? c.beard_gradient
+                                                                : 0u;
+        if (gradient != d.gradient) {
+            game.gradient(d.handle, gradient);
+            d.gradient = gradient;
         }
         row.there = !covered(*def, c, others);
         const bool shown = !hidden(*def, c, others);
@@ -575,24 +702,30 @@ private:
     // Loads the model and makes its instance, swapping it for the old one. kDrawn: d.handle is the new one.
     template <class Game>
     uint32_t make(Drawn& d, const Guid& model, const Character& c, Game& game) {
-        if (d.failed) return kNotLoaded;
         if (d.again && count_ < d.again) return d.full ? kSceneFull : kNotLoaded;
         if (!d.held) {
+            if (d.retry) {
+                if (retries_ >= kRetriesPerStep) return kNotLoaded;
+                ++retries_;
+            }
             d.held = game.acquire(model);
             d.waiting = count_;
             if (!d.held) {  // a model this game does not have
-                d.failed = true;
+                try_later(d);
                 return kNotLoaded;
             }
         }
         bool failed = false;
         if (!game.ready(d.held, &failed)) {
-            if (failed || count_ - d.waiting > kLoadSteps) {
+            if (failed) {
                 release(d, game);
+                try_later(d);
+            } else if (count_ - d.waiting > kLoadSteps) {
                 d.failed = true;
             }
             return kNotLoaded;
         }
+        loads_anew(d);
         if (!game.may_make()) return kNotLoaded;  // next step
         const uint32_t handle = game.create(model, c.transform);
         if (!handle) {
@@ -610,6 +743,7 @@ private:
 
     std::map<uint32_t, Met> entities_;
     uint64_t step_ = 0, count_ = 0;
+    uint32_t retries_ = 0;
     mutable std::mutex seen_mu_;
     std::map<uint32_t, std::vector<Seen>> seen_;
     std::map<uint32_t, uint32_t> hides_;  // seen_mu_

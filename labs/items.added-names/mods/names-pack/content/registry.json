@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "registry": {
+    "add": [
+      { "registry": "items", "entry": "add", "id": "names-pack:lamp", "like": "game:material_t1_wood_logs",
+        "name": { "en": "Pack Lamp", "de": "Packlampe" }, "description": { "en": "A lamp from a data pack.", "de": "Eine Lampe aus einem Paket." } }
+    ]
+  }
+}

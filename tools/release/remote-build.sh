@@ -25,6 +25,8 @@
 # KILN_REMOTE: hz2. KILN_REMOTE_TOOLS: the folder of tools/run. KILN_REMOTE_HOLD=FILE: a file that keeps other tools' jobs off
 # the machine while it exists; made here for the build and removed at its end (one that is there already stays).
 # KILN_REMOTE_SIGN_NEW: runtime files (their paths in the runtime zip) that the last release did not have.
+# KILN_PIPE_STAGES="checks files": 4 and most of 5 happen while the build still runs (releasing.md, "Files that come early").
+# KILN_REMOTE_GAME_KBPS (2500): how fast the files come then while a game runs. KILN_REMOTE_CHECK_CORES (4): for the checks here.
 # For a comparison build of an old release only, with keys made for the test: KILN_REMOTE_TEST=DIR (DIR/sign signs PE files,
 # DIR/updater.key), KILN_REMOTE_WORK=DIR (the --work path there), KILN_REMOTE_SITE_REV (the site's commit), KILN_RELEASE_OVERLAY
 # (release.sh: newer build scripts for that release's sources). Such a folder has a TEST-SIGNED file beside it and no closing
@@ -34,6 +36,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 lib=$here/lib
 unset KILN_SIGN_RELAY   # (the machine's side only: here authenticode.sh has the key)
+unset KILN_AUTHENTICODE_CA   # (a release is held against the root in the repository, whatever this shell has)
 die() { echo "remote-build: $*" >&2; exit 1; }
 say() { printf '\n== %s (%s)\n' "$*" "$(date '+%-I:%M:%S %p')"; }
 version="" commit="" out="" work="" notes="" resume=0 preflight=0 to_publish=0 beta="" want_channel=""
@@ -65,6 +68,14 @@ fi
 [[ -z $want_channel || $want_channel == "$channel" ]] || die "--channel $want_channel does not fit $rel (the $channel channel)"
 [[ -s $notes || ( -z $notes && $channel == beta ) ]] || die "--notes FILE is needed, and has to hold the release notes"
 for v in KILN_GLIBC_DIR KILN_API_BASELINE KILN_SITE_DIR KILN_NEXUS_ENABLED; do [[ -n ${!v:-} ]] || die "$v is not set"; done
+for w in ${KILN_PIPE_STAGES:-}; do   # (as release.sh asks there, before the machine is made ready for it)
+  [[ $w == files || (($w == checks || $w == gate) && -x $repo/tools/pipe/pipe) ]] \
+    || die "KILN_PIPE_STAGES: '$w' is not understood here (the words: files; checks and gate, when the checkout has tools/pipe)"
+done
+[[ " ${KILN_PIPE_STAGES:-} " != *" gate "* || " $KILN_PIPE_STAGES " == *" checks "* ]] || die "KILN_PIPE_STAGES: the word gate goes with checks"
+if [[ " ${KILN_PIPE_STAGES:-} " == *" gate "* ]]; then   # the gate asks this too, after a whole build
+  last_says=$(cd "$repo" && python3 -I pipeline/run/last-release.py 2>&1) || die "the release gate holds a new Kiln against the last one: $last_says"
+fi
 runner=${KILN_REMOTE:-hz2} tools=${KILN_REMOTE_TOOLS:-/mnt/Dongus/kiln-wave/tools} test=${KILN_REMOTE_TEST:-}
 [[ $runner =~ ^hz[1-5]$ && -x $tools/$runner ]] || die "no runner $runner"
 for d in "$out" "$work" "$KILN_GLIBC_DIR"; do [[ $d == /mnt/?*/?* ]] || die "$d: --out, --work and KILN_GLIBC_DIR have to be under /mnt/"; done
@@ -73,7 +84,8 @@ git -C "$repo" merge-base --is-ancestor "$full" HEAD || die "$commit is not in t
 [[ -z $(git -C "$repo" status --porcelain) ]] || die "the checkout has uncommitted or untracked files (git status): commit them first"
 ((preflight || resume)) || [[ ! -e $out || -z $(ls -A "$out") ]] || die "$out is not empty"
 if [[ -z $test ]]; then
-  other=$(git -C "$repo" diff --name-only "$full" HEAD -- . ':(exclude)tools/release' ':(exclude)docs/kiln/launcher/releasing.md')
+  other=$(git -C "$repo" diff --name-only "$full" HEAD -- . ':(exclude)labs' ':(exclude)tools/release' ':(exclude)tools/pipe' ':(exclude)pipeline' \
+    ':(exclude)tools/test-nexus-disabled.sh' ':(exclude)docs/kiln/launcher/releasing.md')
   [[ -z $other ]] || die "this checkout has more than newer release tools on top of $commit: $(head -5 <<<"$other" | tr '\n' ' ')"
 fi
 key=$HOME/.config/kiln-release/updater.key signer=("$here/authenticode.sh" sign) once=$here/authenticode.sh
@@ -109,6 +121,9 @@ baseline=$(realpath -e "$KILN_API_BASELINE")
 last=$(dirname "$(dirname "$baseline")")  # the last release's folder
 last_runtime=$(ls "$last"/runtime/kiln-runtime-*.zip) && last_setup=$(ls "$last"/windows/*-setup.exe) \
   || die "KILN_API_BASELINE is not in a release folder: that folder's runtime and setup name the files to sign"
+# the relay refuses a program that runtime does not have, in the middle of the build: said here instead (this checkout is the
+# release's; a comparison build is of an older commit, whose files it does not list)
+[[ -n $test ]] || python3 -I "$lib/sign_relay.py" new-files "$repo" "$last_runtime" ${KILN_REMOTE_SIGN_NEW:-} || die "new files in the runtime (above)"
 
 mkdir -p "$work/remote"
 source "$lib/run-locks.sh"
@@ -120,9 +135,14 @@ base=/srv/kiln-release name=$rel
 rin=$base/$name/in
 vm_work=${KILN_REMOTE_WORK:-$work}
 got=$out.unchecked
-job="" relay="" ssh=() held=""
+job="" relay="" ssh=() held="" early=0
+[[ " ${KILN_PIPE_STAGES:-} " != *" files "* ]] || ((preflight)) || early=1   # the files come while the build runs (lib/remote-early.sh)
+early_stop() { :; }
+before_check() { :; }
+low=(nice -n 19 ionice -c 3)
 cleanup() {
   local rc=$?
+  early_stop
   ((preflight)) || printf 'rc=%s %s %s %s\n' "$rc" "$rel" "$full" "$(date '+%F %T')" >"$r/result"
   [[ -z $held ]] || rm -f -- "$held"
   [[ -z $relay ]] || kill "$relay" 2>/dev/null || true
@@ -134,6 +154,7 @@ trap 'exit 130' INT TERM HUP
 if ((!preflight)); then
   rm -f -- "$r/result"
   # whose signatures the stages of an earlier run hold: known here only, the machine is not told (KILN_SIGN_RELAY_IDENTITY)
+  secret_files=("$key.password" "$key" "${KILN_AUTHENTICODE_ENV:-$HOME/.config/kiln-release/authenticode.env}" "$HOME/.config/kiln-release/nexus.env")
   secrets=("$key"); [[ -n $test ]] || secrets+=("${KILN_AUTHENTICODE_ENV:-$HOME/.config/kiln-release/authenticode.env}")
   identity=$(python3 -I "$lib/resume.py" digest "${secrets[@]}" | sha256sum | cut -d' ' -f1)
   if ((resume)) && [[ -f $r/identity && $(<"$r/identity") != "$identity" ]]; then
@@ -142,7 +163,7 @@ if ((!preflight)); then
   (umask 077; printf '%s\n' "$identity" >"$r/identity")
   # nothing old may stand at --out while this run goes on; --resume fetches on top of it
   if ((resume)) && [[ -e $out && -n $(ls -A "$out") ]]; then rm -rf -- "$got" && mv -T -- "$out" "$got"
-  elif ((!resume)); then rm -rf -- "$got"; fi
+  elif ((!resume)); then rm -rf -- "$got" "$got.arriving"; fi
   if [[ -n ${KILN_REMOTE_HOLD:-} && ! -e $KILN_REMOTE_HOLD ]]; then : >"$KILN_REMOTE_HOLD" && held=$KILN_REMOTE_HOLD; fi
 fi
 
@@ -173,7 +194,15 @@ git -C "$KILN_SITE_DIR" archive "${KILN_REMOTE_SITE_REV:-HEAD}" astro.config.mjs
 overlay=""
 if [[ -n $test && -n ${KILN_RELEASE_OVERLAY:-} ]]; then overlay=$rin/overlay; send "$KILN_RELEASE_OVERLAY/" "$host:$overlay/"; fi
 image=$("$here/linux-build/image.sh")
-for i in "$image" kiln-osslsigncode:1; do
+start_images=()   # of the checks in tools/pipe (lib/pipe-checks.sh); built here once
+if [[ " ${KILN_PIPE_STAGES:-} " == *" checks "* ]]; then
+  mapfile -t start_images < <("$here/linux-build/start-image.sh")
+  ((${#start_images[@]} == 2)) || die "no images for the start test (tools/release/linux-build/start-image.sh)"
+fi
+if [[ " ${KILN_PIPE_STAGES:-} " == *" gate "* ]]; then
+  start_images+=("$("$here/linux-build/start-image.sh" --update)") || die "no image for the self-update (tools/release/linux-build/start-image.sh --update)"
+fi
+for i in "$image" kiln-osslsigncode:1 "${start_images[@]}"; do
   if ! grep -qF "have image $i" "$r/prepare.log"; then
     docker save "$i" | zstd -q -3 -T2 | on "zstd -dc | docker load -q" >/dev/null || die "cannot send the image $i"
   fi
@@ -192,20 +221,24 @@ args=("$version" --commit "$full")
 printf '%s\n' "${args[@]}" | on "cat >'$rin/args'"
 build_dir=${CARGO_BUILD_BUILD_DIR:-$(sed -n 's/^build-dir *= *"\(.*\)"/\1/p' "${CARGO_HOME:-$HOME/.cargo}/config.toml" 2>/dev/null || true)}
 {
+  [[ -z ${KILN_PIPE_STAGES:-} ]] || echo "KILN_PIPE_STAGES=$KILN_PIPE_STAGES"
   printf '%s\n' "KILN_VM_WORK=$vm_work" "KILN_GLIBC_DIR=$KILN_GLIBC_DIR" ${build_dir:+"CARGO_BUILD_BUILD_DIR=$build_dir"} \
     "KILN_API_BASELINE=$base/$name/last/$(basename "$last")/sdk/$(basename "$baseline")" "KILN_SITE_DIR=$rin/site" "KILN_NEXUS_ENABLED=$KILN_NEXUS_ENABLED" \
     "KILN_DOCS_STRICT=1" "LANG=${LANG:-C.UTF-8}" "TZ=$(timedatectl show -p Timezone --value)" "KILN_SIGN_RELAY_AUTHENTICODE=1"
   [[ -z $overlay ]] || echo "KILN_RELEASE_OVERLAY=$overlay"
   echo "KILN_SIGN_RELAY_IDENTITY=${test:+test-}pc"   # for --resume; nothing that comes from a key or a setting goes there
-  # (the second and third line: the build's switches back to the way before, =0)
+  # (the second and third line: the build's switches back to the way before, =0; KILN_LAB_GAME: a folder with the game's server on that machine)
   for v in KILN_NEXUS_OAUTH_CLIENT_ID KILN_NEXUS_OAUTH_REDIRECT_URI KILN_FEED_URL \
       KILN_ONE_SOLUTION KILN_LAUNCHER_COMPILE_ONCE KILN_SIGN_ONCE \
-      KILN_SETUP_STORE_RUNTIME KILN_DOCS_ONCE KILN_GATES_BACKGROUND; do [[ ! -v $v ]] || printf '%s=%s\n' "$v" "${!v}"; done
+      KILN_SETUP_STORE_RUNTIME KILN_DOCS_ONCE KILN_GATES_BACKGROUND KILN_LAB_GAME; do [[ ! -v $v ]] || printf '%s=%s\n' "$v" "${!v}"; done
 } | on "cat >'$rin/env'"
 
 # ---------------------------------------------------------------- 3: the build there, the signatures here
 say "release.sh $rel on $runner (log $r/build.log)"
 mkdir -p "$r/tmp" "$r/last"
+if [[ -n $test ]]; then cp "$test/updater.key.pub" "$r/embedded.pub"
+else python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["plugins"]["updater"]["pubkey"])' "$repo/launcher/src-tauri/tauri.conf.json" >"$r/embedded.pub"; fi
+((!early)) || on "rm -rf '$vm_work/early'"   # lists of an earlier run
 ((resume)) || : >"$r/signed.jsonl"
 (cd "$r/last" && 7z x -y -bso0 -bsp0 "$last_setup" '$PLUGINSDIR/*.dll') || die "cannot read the last setup's plugins"
 export "${runner^^}_JOB_TIMEOUT=18000"
@@ -223,7 +256,7 @@ json.dump({"ssh": sys.argv[3:3 + n], "signer": sys.argv[3 + n:], "host": "$host"
   "tmp": "$r/tmp", "log": "$r/signed.jsonl", "pid": $job, "last_runtime": "$last_runtime",
   "allow_new": "${KILN_REMOTE_SIGN_NEW:-}".split(),
   "signer_once": ["$once", "sign-once"] if "$once" else None, "foreign_zips": ["$pyzip"],
-  "foreign_dirs": ["$nsis/share/nsis/Plugins/x86-unicode", "$r/last"], "key": "$key", "tauri": ["$tauri"]},
+  "foreign_dirs": ["$nsis/share/nsis/Plugins/x86-unicode", "$r/last"], "key": "$key", "tauri": ["$tauri"], "early": $early == 1},
   open(sys.argv[1], "w"), indent=1)
 PY
 if ((preflight)); then
@@ -235,12 +268,18 @@ if ((preflight)); then
 fi
 python3 -I "$lib/sign_relay.py" serve "$r/relay.json" > >(tee -a "$r/relay.log") 2>&1 &
 relay=$!
+if ((early)); then
+  # shellcheck source=lib/remote-early.sh
+  source "$lib/remote-early.sh"
+  early_begin || { echo "remote-build: the files cannot come early ($r/early): they come when the build is done"; early=0; }
+fi
 watch_build "$job" "$relay"
 job="" relay=""
 grep -E '(PASS|FAIL)  |[]] == ' "$r/build.log" | sed 's/^\[[^]]*\] //' || true
 
 # ---------------------------------------------------------------- 4: back
 say "pulling the results"
+((!early)) || early_end || { early=0; early_old_way; }
 rm -f -- "$r/release.log" "$r/sdk.log" "$r/launcher-windows.log"
 for f in release.log sdk.log launcher-windows.log; do pull "$host:$vm_work/$f" "$r/" 2>/dev/null || true; done
 [[ ! -s $r/release.log ]] || cp -p "$r/release.log" "$work/release.log"   # where a build on this PC has it
@@ -250,22 +289,22 @@ if ! fetch_folder "$base/$name/out" "$vm_work" "$full" "$got" "$r"; then
 fi
 mkdir -p "$work/symbols" "$work/api-index-xml"
 pull --delete "$host:$vm_work/symbols/" "$work/symbols/" || die "the native symbols did not come over (--resume fetches them again)"
-rm -rf -- "$work/api-index-xml" "$r/start-ubuntu22" && mkdir -p "$work/api-index-xml"
+rm -rf -- "$r/start-ubuntu22" "$r/gate"
+((early)) || { rm -rf -- "$work/api-index-xml" && mkdir -p "$work/api-index-xml"; }
 pull "$host:$vm_work/checks/start-ubuntu22" "$r/" 2>/dev/null || true
+pull "$host:$vm_work/checks/gate" "$r/" 2>/dev/null || true   # what the labs that were not green left behind
 pull --prune-empty-dirs --include='*/' --include='*.xml' --exclude='*' "$host:$vm_work/api-index/artifacts/bin/" "$work/api-index-xml/" 2>/dev/null || true
 
 # ---------------------------------------------------------------- 5: checks and closing steps here
 say "checks on this PC"
 bad=0
-check() { local t=$1; shift; if "$@" >>"$r/local-checks.log" 2>&1; then echo "PASS  $t"; else echo "FAIL  $t ($r/local-checks.log)"; bad=1; fi; }
+check() { local t=$1; shift; before_check; if "$@" >>"$r/local-checks.log" 2>&1; then echo "PASS  $t"; else echo "FAIL  $t ($r/local-checks.log)"; bad=1; fi; }
 : >"$r/local-checks.log"
 mkdir -p "$r/tmp"   # (the relay removed its own)
 [[ -z $test ]] || echo "signed with keys made for a test ($test): never publish $out" >"$out.TEST-SIGNED"
-low=(nice -n 19 ionice -c 3)
+if ((early)) && early_lines; then ! grep -q '^FAIL' "$r/early/pc-checks.results" || bad=1; else
 check "SHA256SUMS matches the folder" "${low[@]}" python3 -I "$lib/release.py" sums "$got" --check
 check "every signed file is one this run signed" "${low[@]}" python3 -I "$lib/sign_relay.py" audit "$got" "$r/signed.jsonl"
-if [[ -n $test ]]; then cp "$test/updater.key.pub" "$r/embedded.pub"
-else python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["plugins"]["updater"]["pubkey"])' "$repo/launcher/src-tauri/tauri.conf.json" >"$r/embedded.pub"; fi
 check "updater signatures verify against the launcher's key" python3 -I "$lib/release.py" verify --pubkey "$r/embedded.pub" --version "$build_id" \
   "$got/linux/kiln-launcher_${rel}_amd64.AppImage" "$got/windows/kiln-launcher_${rel}_x64-setup.exe"
 if [[ -z $test ]]; then
@@ -273,11 +312,12 @@ if [[ -z $test ]]; then
   [[ $channel == beta ]] || setups+=("$got"/nexus/windows/*-setup.exe)   # (a test build has no Nexus build)
   check "Authenticode signatures verify" "$here/authenticode.sh" verify "$got/runtime/kilnctl.exe" "$got/sdk/kiln.exe" "${setups[@]}"
 fi
-check "no secret of this PC in any file or archive" "${low[@]}" python3 -I "$lib/release.py" scan "$got" --tmp "$r/tmp" --secret-file "$key.password" --secret-file "$key" \
-  --secret-file "${KILN_AUTHENTICODE_ENV:-$HOME/.config/kiln-release/authenticode.env}" --secret-file "$HOME/.config/kiln-release/nexus.env"
+check "no secret of this PC in any file or archive" "${low[@]}" python3 -I "$lib/release.py" scan "$got" --tmp "$r/tmp" "${secret_files[@]/#/--secret-file=}"
+fi
 ((rc == 0)) || { echo "FAIL  release.sh on $runner ended with $rc (its checks above; $r/build.log)"; bad=1; }
 ((rrc == 0)) || { echo "FAIL  the signing relay ended with $rrc ($r/relay.log)"; bad=1; }
 if ((bad)); then say "FAILED: see above. The folder is $got, for looking only"; exit 1; fi
+rm -rf -- "$got.arriving"
 mv -T -- "$got" "$out"
 if [[ -z $test && $channel == beta ]]; then
   # release.sh there could not look: the private list never leaves this PC. A warning, as in a build here (publish.sh refuses)

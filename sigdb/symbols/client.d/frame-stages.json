@@ -1,0 +1,64 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "Primary frame reads. MIT, Copyright (c) 2026 GreeneyeDS (Town Portals 2.0.14) and Greeneye0 (The Worst Map Mod 1.4.7). The client's own call supplies [client + preview/client.ready] as the scene. Compare it and the live camera world at entry. Never adopt the first view by order. Two witnesses for each attachment, plus the exact four-way predicate used by the scene caller after PassRecord. No function is invoked through these patterns.",
+  "symbols": {
+    "@stages/Primary": {
+      "find": [
+        {"pattern": "48 8D 8E {stages/client.scene:d32} 66 89 85 ?? ?? 00 00 4C 8D 85 ?? ?? 00 00 48 8D 55 ?? E8 ?? ?? ?? ?? 48 8B 8E ?? ?? ?? ?? 0F B6 D8"}
+      ]
+    },
+    "@stages/ViewState": {
+      "find": [
+        {"pattern": "33 F6 48 89 31 48 8B 8B {stages/scene.view:d32} 48 89 7C 24 38"}
+      ]
+    },
+    "@stages/Glow": {
+      "find": [
+        {"pattern": "48 8B 8F {stages/view.post:d32} 48 85 C9 74 0C E8 ?? ?? ?? ?? 4C 8D AF"}
+      ]
+    },
+    "@stages/GlowInput": {
+      "find": [
+        {"pattern": "4C 8B 81 {stages/view.post:d32} 8B 90 18 01 00 00 89 95 ?? ?? 00 00 4C 89 85"}
+      ]
+    },
+    "@stages/Inputs": {
+      "find": [
+        {"pattern": "48 8D 93 {stages/view.aa:d32} 48 83 BD ?? ?? 00 00 00 4C 8D 85 ?? ?? 00 00 89 85 ?? ?? 00 00 48 8D 85 ?? ?? 00 00 F2 0F 11 85 ?? ?? 00 00 48 0F 44 C1 0F 10 83 {stages/view.colour:d32} 48 8D 8D ?? ?? 00 00 0F 11 85 ?? ?? 00 00 0F 10 00 0F 11 85 ?? ?? 00 00 0F 10 8B ?? ?? 00 00 0F 11 8D ?? ?? 00 00 0F 10 83 {stages/view.output:d32} 0F 11 85"}
+      ]
+    },
+    "@stages/Final": {
+      "find": [
+        {"pattern": "0F 10 B3 {stages/view.colour:d32} 48 8D 8B {stages/view.aa:d32} E8 {stages/UsesOutput:rel32} 84 C0 74 07 0F 10 B3 {stages/view.output:d32} 48 83 BB"}
+      ]
+    },
+    "@stages/Predicate": {
+      "find": [
+        {"scope": {"symbol": "stages/UsesOutput", "size": 63}, "pattern": "80 39 00 74 37 48 83 79 08 00 74 06 80 79 28 00 75 27 48 83 79 10 00 74 06 80 79 29 00 75 1A 48 83 79 18 00 74 06 80 79 2A 00 75 0D 48 83 79 20 00 74 09 80 79 2B 00 74 03 B0 01 C3 32 C0 C3"}
+      ]
+    }
+  },
+  "constants": {
+    "stages/client.scene": {"min_votes": 1},
+    "stages/scene.view": {"min_votes": 1},
+    "stages/view.post": {"min_votes": 2},
+    "stages/view.aa": {"min_votes": 2},
+    "stages/view.colour": {"min_votes": 2},
+    "stages/view.output": {"min_votes": 2}
+  },
+  "features": {
+    "render.frame_stages": {
+      "symbols": ["@stages/Primary", "@stages/ViewState", "@stages/Inputs"],
+      "constants": ["stages/client.scene", "stages/scene.view", "stages/view.colour"]
+    },
+    "render.frame_glow": {
+      "symbols": ["@stages/Glow", "@stages/GlowInput"],
+      "constants": ["stages/view.post"]
+    },
+    "render.frame_output": {
+      "symbols": ["@stages/Final", "stages/UsesOutput", "@stages/Predicate"],
+      "constants": ["stages/view.aa", "stages/view.output"]
+    }
+  }
+}

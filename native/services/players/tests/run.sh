@@ -58,6 +58,9 @@ sed -n -e '/^constexpr size_t kRecCopy/,/^} L;/p' -e '/^void load_layout()/,/^}/
     "$here/../players.cpp" > "$out/player_record_layout.inc"
 g++ "${flags[@]}" -Werror -I"$here/../../../core/abi" -I"$out" "$here/player_record_layout_test.cpp" -o "$out/player_record_layout_test"
 "$out/player_record_layout_test"
+# The Steam id of each player from the game log: refused connections, joins at the same moment (kiln#465).
+g++ "${flags[@]}" -Werror "$here/log_tracker_test.cpp" "$here/../log_tracker.cpp" -o "$out/log_tracker_test"
+"$out/log_tracker_test" "$here/../../../../mods/tests/players-test/fixtures"
 # The production roster diff assigns the join step used by input, holds and gear.
 sed -n -e '/^constexpr uint32_t kRing =/p' -e '/^struct SlotState {/,/^std::array<SlotState,/p' \
     -e '/^std::string_view name_of(/p' -e '/^void push_event(/,/^}/p' "$here/../players.cpp" > "$out/roster.inc"

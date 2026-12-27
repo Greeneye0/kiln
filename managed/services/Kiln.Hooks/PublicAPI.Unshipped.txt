@@ -20,6 +20,7 @@ Kiln.GameFunctionNamedCall
 Kiln.GameFunctionNamedCall.Available.get -> bool
 Kiln.GameFunctionNamedCall.CalleeId.get -> string!
 Kiln.GameFunctionNamedCall.DisplayName.get -> string!
+Kiln.GameFunctionNamedCall.Symbol.get -> string!
 Kiln.GameFunctionNamedCall.FunctionId.get -> string!
 Kiln.GameFunctionNamedCall.Name.get -> string!
 Kiln.GameFunctionNamedCall.Reason.get -> string!

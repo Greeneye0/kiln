@@ -26,7 +26,7 @@ unset DISPLAY WAYLAND_DISPLAY
 mkdir -p "$(dirname "$out")"
 export KILN_PERF_OUT=$out
 cd "$repo"
-test_args=(cargo test --release -p kiln-launcher --lib)
+test_args=(cargo test --release -p kiln-launcher-lib --lib)
 if ((gen)) || [[ ! -d $KILN_PERF_DIR/data ]]; then
   "${test_args[@]}" perf::generate -- --ignored --exact --nocapture --test-threads=1
 fi

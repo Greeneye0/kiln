@@ -40,6 +40,7 @@
 #include "game_functions/render.g.h"
 #include "render_texture_core.h"
 #include "render_texture_vk.h"
+#include "frame_stages.h"
 #include "ui.h"
 #include "vk_work_gate.h"
 
@@ -234,10 +235,18 @@ KilnResult ensure_exec();
 
 // `depth`: a batch or a scene surface wants the depth; `world`: a world capture is due.
 void tap(void* ctx, const uint8_t* state, const uint8_t* in, bool depth, bool world) {
+    auto* f = kui::stages::current;
+    const uint64_t id = f ? f->photo : 0;
+    if (world && f && f->kind == kui::stages::Kind::photo) {
+        const auto& pass = kui::stages::photo_pass;
+        world = id && pass.frame == f && pass.scope == ctx && pass.state == state && pass.input == in &&
+                kui::rtex::photo_pass(id, f->session, f->number, f->area_ready);
+        if (!world && !depth) return;
+    }
     uint8_t mode = 0;
     if (!copy_guarded(&mode, state, 1)) return stop("the upscaler state could not be read");
     if (!kfaces::upscaler_on(mode)) {
-        if (world) kui::rtex::world_no_source("the game's anti-aliasing does not upscale (no upscaler pass)");
+        if (world) kui::rtex::world_no_source("the game's anti-aliasing does not upscale (no upscaler pass)", id);
         return skip("the game's anti-aliasing does not upscale (turn on DLSS, FSR or another upscaler): no scene depth");
     }
     uint8_t inputs[kfaces::kInMax] = {};
@@ -250,8 +259,12 @@ void tap(void* ctx, const uint8_t* state, const uint8_t* in, bool depth, bool wo
         depth = false;
     }
     if (world && !read_color(inputs, color_handle, &rec.color, &why)) {
-        kui::rtex::world_no_source(why);
+        kui::rtex::world_no_source(why, id);
         world = false;
+    }
+    if (world && id) {
+        rec.color.photo = id;
+        rec.color.frame = f->number;
     }
     if (!depth && !world) return;
     // each with the kind and use the FSR 3 branch declares it with; KILN_ERR_REVOKED: kiln.ui is going (its owner

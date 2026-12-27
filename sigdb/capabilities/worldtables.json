@@ -15,8 +15,8 @@
           "kiln.assets"
         ],
         "literals": [
-          "native/services/worldtables/reflect.cpp:11 the game's reflection record format read straight from the exe: qualified name +0x20, size +0x40, field count +0x48, kind +0x4C, hash +0x50, layout hash +0x54, fields +0x58, enum values +0x60, record 0x68",
-          "native/services/worldtables/reflect.cpp:14 reflection field record 0x30 bytes (name +0, type +0x10, offset +0x18), enum value record 0x28 (value +0x10); typedef kind 0x11"
+          "native/services/worldtables/reflect.cpp the game's reflection record format read straight from the exe: qualified name +0x20, size +0x40, field count +0x48, kind +0x4C, hash +0x50, layout hash +0x54, fields +0x58, enum values +0x60, record 0x68",
+          "native/services/worldtables/reflect.cpp#kFieldStride reflection field record 0x30 bytes (name +0, type +0x10, offset +0x18), enum value record 0x28 (value +0x10); typedef kind 0x11"
         ]
       },
       "writes": [
@@ -94,11 +94,11 @@
             "keen::PropDamageSusceptibility.Metal"
           ],
           "literals": [
-            "native/services/worldtables/reflect.cpp:338 terrain table entries 4 bytes",
-            "native/services/worldtables/merge.cpp:1268 vanilla terrain material pool id 851579436",
-            "native/core/abi/services/kiln_worldtables.h:10 building material ids are cell bytes 128..255 (terrain below 128)"
+            "native/services/worldtables/reflect.cpp#read_terrain_tables terrain table entries 4 bytes",
+            "native/services/worldtables/merge.cpp#terrain_pool_items vanilla terrain material pool id 851579436",
+            "native/core/abi/services/kiln_worldtables.h building material ids are cell bytes 128..255 (terrain below 128)"
           ],
-          "at": "native/services/worldtables/worldtables.cpp:1277-1328"
+          "at": "native/services/worldtables/worldtables.cpp#merge_locked"
         }
       ],
       "api": [
@@ -108,10 +108,10 @@
         "kiln.worldtables.add_writer"
       ],
       "evidence": [
-        "native/services/worldtables/worldtables.cpp:2276-2318",
-        "native/services/worldtables/reflect.cpp:151-243",
-        "native/services/worldtables/reflect.cpp:250-339",
-        "native/services/worldtables/worldtables.cpp:1277-1328"
+        "native/services/worldtables/worldtables.cpp#kiln_plugin_main",
+        "native/services/worldtables/reflect.cpp#read_layouts",
+        "native/services/worldtables/reflect.cpp#read_item_model_refs",
+        "native/services/worldtables/worldtables.cpp#merge_locked"
       ],
       "confidence": "guess",
       "note": "Every field offset comes from the exe's own reflection, by name, through Kiln's reader of the reflection records (whose format is compiled in). Enum checks are by value name (reflect.cpp:213-223: value i must carry the expected name). Open: merge.cpp (1926 lines) was only scanned for numeric literals, not read through; a compiled-in offset there would be missed. No detours: the writes go through kiln.assets' resource overrides before the game reads the resources."
@@ -129,7 +129,7 @@
           "kiln.worldtables"
         ],
         "literals": [
-          "native/services/worldtables/reflect.cpp:11 the game's reflection record format read straight from the exe"
+          "native/services/worldtables/reflect.cpp the game's reflection record format read straight from the exe"
         ]
       },
       "api": [
@@ -137,9 +137,9 @@
         "MaterialPoolCapacity.GetPoolBudget"
       ],
       "evidence": [
-        "native/services/worldtables/worldtables.cpp:2309-2313",
-        "native/services/worldtables/worldtables.cpp:2016-2047",
-        "managed/services/Kiln.Blocks/World/MaterialPoolCapacity.cs:19-30"
+        "native/services/worldtables/worldtables.cpp#kiln_plugin_main",
+        "native/services/worldtables/worldtables.cpp#t_pool_budget",
+        "managed/services/Kiln.Blocks/World/MaterialPoolCapacity.cs#WorldTables"
       ],
       "confidence": "checked",
       "note": "On when the reflected layouts read; answers counts of used/free material ids and pool entries from the boot tables. Writes nothing."
@@ -170,11 +170,11 @@
             "keen::ItemInfo.equipment"
           ],
           "literals": [
-            "native/services/worldtables/reflect.cpp:142 pool row pinned: stride 24, poolId +4, equipmentSlot +0, materials +8, debugName +16; item's voxelBlueprintMaterialPool reference 16 bytes",
-            "native/services/worldtables/merge.cpp:1625 pool rows copied as 24 bytes",
-            "native/services/worldtables/merge.cpp:1268 vanilla terrain material pool id 851579436"
+            "native/services/worldtables/reflect.cpp#pool_fields pool row pinned: stride 24, poolId +4, equipmentSlot +0, materials +8, debugName +16; item's voxelBlueprintMaterialPool reference 16 bytes",
+            "native/services/worldtables/merge.cpp#merge_pools pool rows copied as 24 bytes",
+            "native/services/worldtables/merge.cpp#terrain_pool_items vanilla terrain material pool id 851579436"
           ],
-          "at": "native/services/worldtables/merge.cpp:1620-1642"
+          "at": "native/services/worldtables/merge.cpp#merge_pools"
         }
       ],
       "api": [
@@ -183,11 +183,11 @@
         "MaterialPoolCapacity.RemoveStoredMaterialPool"
       ],
       "evidence": [
-        "native/services/worldtables/reflect.cpp:131-149",
-        "native/services/worldtables/worldtables.cpp:2310-2314",
-        "native/services/worldtables/merge.cpp:1470-1500",
-        "native/services/worldtables/merge.cpp:1620-1642",
-        "managed/services/Kiln.Blocks/Blocks.cs:107"
+        "native/services/worldtables/reflect.cpp#pool_fields",
+        "native/services/worldtables/worldtables.cpp#kiln_plugin_main",
+        "native/services/worldtables/merge.cpp#pool_rows",
+        "native/services/worldtables/merge.cpp#merge_pools",
+        "managed/services/Kiln.Blocks/Blocks.cs#Define"
       ],
       "confidence": "checked"
     },
@@ -226,7 +226,7 @@
             "keen::VoxelModelResource.data",
             "keen::VoxelModelResource.isTerrain"
           ],
-          "at": "native/services/worldtables/merge.cpp:1953"
+          "at": "native/services/worldtables/merge.cpp#resolve_scaled"
         }
       ],
       "api": [
@@ -235,11 +235,11 @@
         "WorldTables.GameShapes"
       ],
       "evidence": [
-        "native/services/worldtables/worldtables.cpp:590-639",
-        "native/services/worldtables/worldtables.cpp:1368-1377",
-        "native/services/worldtables/merge.cpp:1850-1990",
-        "native/services/worldtables/reflect.cpp:267-292",
-        "managed/services/Kiln.Blocks/World/ScaledShapeBlocks.cs:85-121"
+        "native/services/worldtables/worldtables.cpp#read_game_shapes",
+        "native/services/worldtables/worldtables.cpp#decide_shape_rows",
+        "native/services/worldtables/merge.cpp",
+        "native/services/worldtables/reflect.cpp#read_item_model_refs",
+        "managed/services/Kiln.Blocks/World/ScaledShapeBlocks.cs#Compiler.DefineScaledShape"
       ],
       "confidence": "checked",
       "note": "The clone item's boxes, snap offsets, basement and colliders are kiln.gamedata {\"mul\": k} item rules on the game's own values (kiln.content's rows); nothing of the game's is a literal here."
@@ -266,12 +266,12 @@
         {
           "symbol": "worldtables/PreviewSizeCheck",
           "mode": "steer",
-          "at": "native/services/worldtables/preview.cpp:91"
+          "at": "native/services/worldtables/preview.cpp#on_size_check"
         },
         {
           "symbol": "worldtables/PreviewRotate",
           "mode": "steer",
-          "at": "native/services/worldtables/preview.cpp:121"
+          "at": "native/services/worldtables/preview.cpp#on_rotate"
         }
       ],
       "writes": [
@@ -301,7 +301,7 @@
             "worldtables/alloc.free",
             "worldtables/alloc.tag"
           ],
-          "at": "native/services/worldtables/preview.cpp:76"
+          "at": "native/services/worldtables/preview.cpp#guarded_give"
         }
       ],
       "api": [
@@ -309,11 +309,11 @@
         "WorldTables.ShapePreviewCapacity"
       ],
       "evidence": [
-        "native/services/worldtables/preview.cpp:91-125",
-        "native/services/worldtables/preview.cpp:140-198",
-        "native/services/worldtables/preview.h:32-57",
-        "native/services/worldtables/worldtables.cpp:1378-1395",
-        "sigdb/symbols/client.d/shape-preview.json:1-109"
+        "native/services/worldtables/preview.cpp#on_size_check",
+        "native/services/worldtables/preview.cpp#probe",
+        "native/services/worldtables/preview.h#check",
+        "native/services/worldtables/worldtables.cpp#decide_shape_rows",
+        "sigdb/symbols/client.d/shape-preview.json"
       ],
       "confidence": "checked",
       "note": "Hooks go in only at a start whose merged shapes include one of game_cells+1..4096 cells; preview::check relates every capture to the others before anything is installed."
@@ -329,8 +329,8 @@
         "WorldTables.LargeShapePreviewAvailable"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/shape-preview.json:77-109",
-        "native/services/worldtables/preview.cpp:162-172"
+        "sigdb/symbols/client.d/shape-preview.json#features",
+        "native/services/worldtables/preview.cpp#probe"
       ],
       "confidence": "checked",
       "note": "Only resolves the preview's sites, layout and allocator slots; worldtables.shape_preview_large is the row that hooks and writes."

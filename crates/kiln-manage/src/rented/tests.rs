@@ -529,7 +529,7 @@ fn a_kiln_install_on_a_host_that_refuses_one_temporary_name_puts_that_file_and_t
     let q = super::quirks::Quirks::load(&layout);
     assert!(q.direct_upload);
     assert_eq!(q.refused.as_deref(), Some(EW));
-    assert_eq!(q.learned_by.as_deref(), Some(crate::VERSION));
+    assert_eq!(q.learned_by.as_deref(), Some(crate::version()));
     let v2 = bundle_ew(&dirs, t.path(), "b");
     let p = super::kiln::plan_at(&dirs, "gp", layout.clone(), &mut session(&f), &v2, &mut NoProgress).unwrap();
     assert!(p.notes.iter().any(|n| n.contains("refuses temporary file names")), "{:?}", p.notes);
@@ -702,7 +702,7 @@ fn staged_paths_in_errors_read_as_the_game_folder_path() {
 
 fn learned_direct(layout: &Layout) {
     std::fs::create_dir_all(&layout.root).unwrap();
-    std::fs::write(layout.root.join("host.json"), serde_json::json!({ "directUpload": true, "refused": EW, "learnedBy": crate::VERSION }).to_string()).unwrap();
+    std::fs::write(layout.root.join("host.json"), serde_json::json!({ "directUpload": true, "refused": EW, "learnedBy": crate::version() }).to_string()).unwrap();
 }
 
 /// The update's (or install's) last file, the receipt, never gets through, and the host refuses every `.kiln-rm-` name

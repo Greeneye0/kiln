@@ -45,6 +45,14 @@ enum: Own, Loading, Chosen, Refused
 ## CreatureModelStates `0.2.74` — Display names of `CreatureModelState` values.
 - `static DisplayName(CreatureModelState state) -> string` — A readable name of `state`, never null or empty.
 
+## GliderWing `1.0.0` — Turn the glider's rigid wing around the hand mount for everyone watching a player.
+- `static Clear(EntityId player) -> bool` — Remove this mod's turn.
+- `static Of(EntityId player) -> Quaternion?` — The latest turn on either side, or null when no mod is turning this wing.
+- `static Set(EntityId player, Quaternion rotation) -> bool` — Apply a local turn, for example the roll of a body trick.
+
+## ItemDyeResult `1.0.0` — The result of setting an item's dye channel.
+enum: Applied, NoChannel, ModelUnavailable, ModUnloaded
+
 ## ModelColors `0.2.74` — Colour and glow of one creature's own model (`Visuals.SetModelColors`).
 - `Duration { get; init; } -> TimeSpan?` — How long they stay; null (the default) until cleared.
 - `FadeSeconds { get; init; } -> float` — Seconds each client takes from what it shows to these colours, 0 to 60.
@@ -84,6 +92,32 @@ enum: Spread, Fade
 - `Layer { get; init; } -> OverlayLayer` — The layer as it was set.
 - `Mine { get; init; } -> bool` — The mod whose code reads set it, on a joined client too: this is the layer `Visuals.OverlayOf` answers for its key.
 - `Mod { get; init; } -> string` — The id of the mod that set it.
+
+## PlayerAttachment `1.0.0` — A temporary, rigid item model on a player.
+- `PlayerAttachment(string Joint, EquipmentSlot? Slot = null, ItemId Item = default(ItemId))`
+- `HideOriginal { get; init; } -> bool` — Hide a matching dynamic model attached to the player's back while showing this copy.
+- `HideWhenDrawn { get; init; } -> bool` — Hide this copy while the player's ranged weapon is in hand.
+- `Item { get; init; } -> ItemId` — Show this item even when the player does not own it.
+- `Joint { get; init; } -> string` — One player bone, for example `j15_Chest`.
+- `Offset { get; init; } -> Vector3` — Metres along the joint's local axes.
+- `Rotation { get; init; } -> Quaternion` — Local turn after the joint's own turn.
+- `Scale { get; init; } -> float` — Uniform size of just this copy.
+- `Slot { get; init; } -> EquipmentSlot?` — Follow the item equipped here, including changes to it.
+
+## PlayerAttachments `1.0.0` — Show a copy of an item in a registered body place.
+- `static Clear(EntityId player, string place) -> bool` — Remove this mod's choice on the server, revealing what was underneath it.
+- `static EndTryOn(EntityId player, string place) -> bool` — End this mod's local preview and show the previous choice again.
+- `static Of(EntityId player, string place) -> PlayerAttachmentState?` — The server's choice in this place on either side, or null if there is none.
+- `static Set(EntityId player, string place, PlayerAttachment attachment) -> bool` — Show this mod's choice to everyone.
+- `static Shown(EntityId player, string place) -> PlayerAttachmentState?` — The local choice including previews, or null if empty, unresolved or hidden while drawn.
+- `static TryOn(EntityId player, string place, PlayerAttachment attachment) -> bool` — Show a named item or try a new fit for the server's item source here on this screen only.
+
+## PlayerAttachmentState `1.0.0` — The latest choice in a place and the item it currently follows.
+- `PlayerAttachmentState(PlayerAttachment Attachment, ItemId Item, Guid Model)`
+- `Attachment { get; init; } -> PlayerAttachment` — How the model follows the player.
+- `DisplayName { get; } -> string` — The resolved item's name for players, falling back to its number or the joint for an empty place.
+- `Item { get; init; } -> ItemId` — The resolved item, or none for an empty slot.
+- `Model { get; init; } -> Guid` — The item's render model, or empty while unavailable.
 
 ## ShownModelColors `0.2.74` — What one creature is shown with (`Visuals.ModelColorsOf`).
 - `Colors { get; init; } -> ModelColors` — The colours that show.
@@ -125,7 +159,9 @@ enum: None, ApplyWhenEmpty, ClearDye, PreserveAnimationSets
 - `static ClearAll(EntityId entity) -> void` — Clears all of the calling mod's server-authoritative visual overrides on `entity`, leaving other mods' overrides...
 - `static ClearAllLocalPreview() -> void` — Clears all of the calling mod's client-only local preview overrides on the local player.
 - `static ClearHeldGlow(EntityId entity) -> void` `0.2.65` — Clears the calling mod's server-authoritative held-weapon glow on `entity`, falling back to any lower-priority mod...
+- `static ClearInvisibleOutline(EntityId player) -> bool` `1.0.0` — Remove this mod's request for the player's own outline.
 - `static ClearItemColors(ItemInstanceRef item) -> bool` `0.2.54` — Removes the tint colours `Visuals.SetItemColors` kept on `item`; its wearer goes back to the item's dye within a...
+- `static ClearItemTint(ItemInstanceRef item) -> bool` `1.0.0` — Remove the item's whole-model multiplier, leaving dyes alone.
 - `static ClearLocalHeldGlowPreview() -> void` `0.2.65` — Clears the calling mod's client-only local held-weapon glow preview on the local player, revealing any underlying...
 - `static ClearLocalOverlayPreview(string key = "") -> void` `1.0.0` — Takes this mod's preview with `key` off the local player.
 - `static ClearLocalPreview(VisualSlot slot) -> void` — Clears the calling mod's client-only local preview override for `slot` on the local player, revealing any underlying...
@@ -143,7 +179,10 @@ enum: None, ApplyWhenEmpty, ClearDye, PreserveAnimationSets
 - `static HeldGlowAvailable { get; } -> bool` `0.2.65` — True when held-weapon mesh glows (`Visuals.HeldGlowCapability`) are available in this process.
 - `const HeldGlowCapability = "visuals.held_glow" -> string` `0.2.65` — Capability row for held-weapon mesh glows (`Visuals.SetHeldGlow`, `Visuals.SetLocalHeldGlowPreview`): active on...
 - `static HeldGlowChanged -> Action<EntityId, WeaponGlow?>?` `0.2.65` — Raised on the server tick thread when the winning server-authoritative held-weapon glow on an entity changes (from...
+- `static InvisibleOutlineOf(EntityId player) -> Color?` `1.0.0` — The effective colour requested by the server for this player, including its strength in alpha, or null for no request.
 - `static ItemColors(ItemInstanceRef item) -> VisualColors?` `0.2.54` — The tint colours kept on `item` (`Visuals.SetItemColors`), or null when it has none.
+- `static ItemDyeChannels(ItemId item) -> int?` `1.0.0` — Number of dye channels in this item's model (0 to 3), or null if the model or its material data cannot be read here...
+- `static ItemTint(ItemInstanceRef item) -> Color?` `1.0.0` — The stored whole-model colour and strength, or null.
 - `static LocalOverlayPreview(string key = "") -> OverlayLayer?` `1.0.0` — This mod's preview with `key` on the local player, or null.
 - `static ModelColorsAvailable { get; } -> bool` `0.2.74` — True when model colours (`Visuals.ModelColorsCapability`) are available in this process.
 - `const ModelColorsCapability = "visuals.model_colors" -> string` `0.2.74` — Capability row for `Visuals.SetModelColors`: on servers (dedicated ones too), which keep the colours and send them...
@@ -156,7 +195,10 @@ enum: None, ApplyWhenEmpty, ClearDye, PreserveAnimationSets
 - `static Set(EntityId entity, VisualOverride entry) -> void` — Sets or clears the calling mod's server-authoritative visual override for one slot on `entity` and syncs any change...
 - `static Set(EntityId entity, ReadOnlySpan<VisualOverride> entries) -> void` — Atomically sets or clears a batch of the calling mod's server-authoritative visual overrides on `entity` and syncs...
 - `static SetHeldGlow(EntityId entity, WeaponGlow glow) -> void` `0.2.65` — Sets or updates the calling mod's server-authoritative emissive glow on `entity`'s held weapon mesh(es) and...
-- `static SetItemColors(ItemInstanceRef item, VisualColors colors) -> void` `0.2.54` — Keeps tint colours on one item: whoever wears or holds it (in its armour, vanity, shield or hand slot) is drawn with...
+- `static SetInvisibleOutline(EntityId player, Color tint) -> void` `1.0.0` — While this player is invisible, show them the outline of their own pose.
+- `static SetItemColors(ItemInstanceRef item, VisualColors colors) -> void` `0.2.54` — Keeps the three dye colours on one item until `Visuals.ClearItemColors`.
+- `static SetItemDye(ItemInstanceRef item, int channel, Color color) -> ItemDyeResult` `1.0.0` — Give this item a dye on channel 0, 1 or 2.
+- `static SetItemTint(ItemInstanceRef item, Color tint) -> void` `1.0.0` — Multiply the colour of this held or sheathed weapon or shield on Kiln 1.0 clients.
 - `static SetLocalHeldGlowPreview(WeaponGlow glow) -> void` `0.2.65` — Sets a client-only local preview glow on the local player's held weapon.
 - `static SetLocalOverlayPreview(OverlayLayer layer) -> void` `1.0.0` — Shows a layer on the local player on this client only (a try-on): it takes the place of this mod's layer with the...
 - `static SetLocalPreview(VisualOverride entry) -> void` — Sets or clears a client-only local preview override for one slot on the local player.

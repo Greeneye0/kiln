@@ -363,7 +363,8 @@ void try_ready(uint64_t step, uint32_t kind, uintptr_t world) {
                  mbi.Type == MEM_PRIVATE ? "MEM_PRIVATE" : mbi.Type == MEM_IMAGE ? "MEM_IMAGE" : "MEM_MAPPED", mbi.BaseAddress,
                  mbi.RegionSize / 1048576.0, mbi.AllocationBase);
     }
-    registry_live_world_begin(kind);
+    g_ready_waits.store(kind == KILN_WORLD_CLIENT);  // join-steps-3336: a joined player's world, until ready_now
+    registry_live_world_begin(kind, true);  // join-steps-3336: the packs' application adopts the front-ends' definitions, once
     apply_packs(false);
     g_ready.store(true);
     set_detail("ready");
@@ -436,6 +437,7 @@ void world_reset(bool revert, const char* why) {
         w = g_world.exchange(0);
         was_ready = g_ready.exchange(false);
     }
+    if (g_ready_waits.exchange(false)) LOGI("the %s world went away before its content-ready callbacks ran", kind_name(g_kind.load()));
     nc_world_stopping(w);
     refs_reset();
     uint32_t n = 0;
@@ -541,6 +543,8 @@ bool pack_scan_changed() {
 int64_t pre_now_us() {
     return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
+// The clock of a joined world's ready step (kReadyStepUs); join_steps_test.cpp replaces it.
+[[maybe_unused]] int64_t (*g_step_now_us)() = &pre_now_us;
 // The core's kiln.internal.tickstats.host (the services' view resolves it since 0.2.0-dev.32.25), found at the first
 // slow part. The core keeps the step's slowest note, Kiln.Host's or this one.
 void pre_note(const char* name, size_t len, float ms) {
@@ -564,7 +568,22 @@ kc::pre_parts::Part g_part_world{"kiln.content: world change"}, g_part_ready{"ki
 kc::pre_parts::Part g_part_gamedata{"kiln.content: kiln.gamedata step"};
 #endif
 
+// ---- a joined world's content-ready callbacks, one step after its ready check ----
+// The server sends a joined player the world while Kiln's first step of it runs. The game reads no message in that step, and its
+// 1 MiB store of received ones fills after 1.2 to 1.6 s and drops them (report KR-ZK2Q: one step of 2,233 ms). So in a CLIENT world
+// whose ready check took this long, the callbacks (the mods' OnReady) run in the next step, all of them, in their order. They are not
+// spread further: a mod's posted work, ticks and messages would run between two mods' handlers. Until they run nobody sees the world
+// as ready: content_held() (status() and the table calls), registry_live_status() (the host's WorldLoad pass, which comes after OnReady)
+// and the packs' registry report (packs.cpp leaves it to ready_now). A SERVER world never waits: the docs promise the packs and OnReady
+// are done before the game reads the save and before anybody joins, and items hang on it.
+constexpr int64_t kReadyStepUs = 100'000;
+void ready_now() {
+    if (g_ready_waits.exchange(false)) registry_live_publish();
+    deliver_ready();
+}
+
 void pre(const KilnTickInfo* tick, uint32_t kind, uintptr_t world) {
+    const int64_t started = g_step_now_us();
 #if KC_GAMEDATA
     // Kiln's Pre of this world on its own thread: no program of it runs, so kiln.gamedata may grow its perk id map here
     // (the clones' registration, the ready callbacks' placeholders and definitions; gamedata_clones.cpp "perk room")
@@ -584,7 +603,12 @@ void pre(const KilnTickInfo* tick, uint32_t kind, uintptr_t world) {
     if (!g_ready.load()) {
         if ((tick->step & 3) == 0) try_ready(tick->step, kind, world);
         laps.lap(g_part_ready);
-        if (g_ready.load()) deliver_ready();
+        if (g_ready.load() && (!g_ready_waits.load() || g_step_now_us() - started < kReadyStepUs)) ready_now();
+        laps.lap(g_part_callbacks);
+        return;
+    }
+    if (g_ready_waits.load()) {  // the joined world's callbacks: before anything else of its step
+        ready_now();
         laps.lap(g_part_callbacks);
         return;
     }
@@ -756,10 +780,13 @@ void on_acquire_after(gf::content::defaultInventoryAcquire::AfterEvent& ev) {
 bool tick() { return g_api->on_world_thread(g_kind.load()); }
 std::string str(KilnStr s) { return s.ptr && s.len ? std::string(s.ptr, s.len) : std::string(); }
 
+// The registries for a caller: loaded, and not held back until a joined world's ready callbacks run (content.h).
+bool open() { return g_ready.load() && !content_held(); }
+
 KilnResult common(uint32_t kind) {
     if (!valid_kind(kind)) return KILN_ERR_INVALID_ARGUMENT;
     if (!tick()) return KILN_ERR_WRONG_THREAD;
-    if (!g_ready.load() || !reg(kind).available) return KILN_ERR_UNAVAILABLE;
+    if (!open() || !reg(kind).available) return KILN_ERR_UNAVAILABLE;
     return KILN_OK;
 }
 
@@ -779,7 +806,7 @@ KilnResult KILN_CALL t_status(KilnContentStatus* out) {
     if (!out || out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
     std::memset(out, 0, sizeof *out);
     out->size = sizeof *out;
-    out->ready = g_ready.load();
+    out->ready = open();
     if (out->ready) {
         std::lock_guard lock(store_mutex());
         out->registries = (reg(1).available ? KILN_CONTENT_HAS_ITEMS : 0) | (reg(2).available ? KILN_CONTENT_HAS_RECIPES : 0) |
@@ -845,7 +872,7 @@ KilnResult KILN_CALL t_find(uint32_t kind, KilnStr key, KilnContentEntry* out) {
 }
 
 uint32_t KILN_CALL t_field_count(uint32_t kind) {
-    if (!valid_kind(kind) || !g_ready.load()) return 0;
+    if (!valid_kind(kind) || !open()) return 0;
     return static_cast<uint32_t>(reg(kind).schema.fields.size());
 }
 
@@ -866,7 +893,7 @@ void fill_field(const Field& f, uint32_t index, KilnContentField* out) {
 
 KilnResult KILN_CALL t_field_at(uint32_t kind, uint32_t index, KilnContentField* out) {
     if (!out || out->size < sizeof *out || !valid_kind(kind)) return KILN_ERR_INVALID_ARGUMENT;
-    if (!g_ready.load()) return KILN_ERR_UNAVAILABLE;
+    if (!open()) return KILN_ERR_UNAVAILABLE;
     const Schema& s = reg(kind).schema;
     if (index >= s.fields.size()) return KILN_ERR_NOT_FOUND;
     fill_field(s.fields[index], index, out);
@@ -875,7 +902,7 @@ KilnResult KILN_CALL t_field_at(uint32_t kind, uint32_t index, KilnContentField*
 
 KilnResult KILN_CALL t_field_find(uint32_t kind, KilnStr path, KilnContentField* out) {
     if (!out || out->size < sizeof *out || !valid_kind(kind)) return KILN_ERR_INVALID_ARGUMENT;
-    if (!g_ready.load()) return KILN_ERR_UNAVAILABLE;
+    if (!open()) return KILN_ERR_UNAVAILABLE;
     const Schema& s = reg(kind).schema;
     const Field* f = s.find(str(path));
     if (!f) return KILN_ERR_NOT_FOUND;
@@ -884,7 +911,7 @@ KilnResult KILN_CALL t_field_find(uint32_t kind, KilnStr path, KilnContentField*
 }
 
 KilnResult KILN_CALL t_enum_name(uint32_t kind, uint32_t field, uint32_t index, KilnStr* name, int64_t* value) {
-    if (!valid_kind(kind) || !g_ready.load()) return KILN_ERR_UNAVAILABLE;
+    if (!valid_kind(kind) || !open()) return KILN_ERR_UNAVAILABLE;
     const Schema& s = reg(kind).schema;
     if (field >= s.fields.size()) return KILN_ERR_NOT_FOUND;
     const Field& f = s.fields[field];
@@ -1137,7 +1164,7 @@ KilnResult KILN_CALL t_apply_json(KilnOwner owner, KilnStr text, KilnStr source,
     PhaseTimer pt(PH_APPLY_JSON);
     if (!text.ptr) return KILN_ERR_INVALID_ARGUMENT;
     if (!tick()) return KILN_ERR_WRONG_THREAD;
-    if (!g_ready.load()) return KILN_ERR_UNAVAILABLE;
+    if (!open()) return KILN_ERR_UNAVAILABLE;
     // this application's own cost for its line (the "since boot" counters are the whole process's; EMBER #3)
     const auto t0 = std::chrono::steady_clock::now();
     const WriteStats w0 = write_stats();
@@ -1208,7 +1235,7 @@ KilnResult KILN_CALL t_txn_begin(KilnOwner owner, uint64_t* out) {
     if (!out) return KILN_ERR_INVALID_ARGUMENT;
     *out = 0;
     if (!tick()) return KILN_ERR_WRONG_THREAD;
-    if (!g_ready.load()) return KILN_ERR_UNAVAILABLE;
+    if (!open()) return KILN_ERR_UNAVAILABLE;
     std::lock_guard lock(store_mutex());
     return store_txn_begin(owner, out) ? KILN_OK : KILN_ERR_INVALID_ARGUMENT;
 }
@@ -1255,7 +1282,7 @@ KilnResult KILN_CALL t_txn_end(uint64_t txn, uint32_t rollback, char* report, si
 
 KilnResult KILN_CALL t_dump(KilnStr path, char* written, size_t cap, size_t* len) {
     if (!tick()) return KILN_ERR_WRONG_THREAD;
-    if (!g_ready.load()) return KILN_ERR_UNAVAILABLE;
+    if (!open()) return KILN_ERR_UNAVAILABLE;
     std::string p = str(path);
     if (p.empty()) p = data_dir() + "\\content\\dump.json";
     const auto t0 = std::chrono::steady_clock::now();
@@ -1272,7 +1299,7 @@ KilnResult KILN_CALL t_dump(KilnStr path, char* written, size_t cap, size_t* len
 
 KilnResult KILN_CALL t_reload_packs() {
     if (!tick()) return KILN_ERR_WRONG_THREAD;
-    if (!g_ready.load()) return KILN_ERR_UNAVAILABLE;
+    if (!open()) return KILN_ERR_UNAVAILABLE;
     apply_packs(true);
     return KILN_OK;
 }
@@ -1358,7 +1385,7 @@ KilnResult KILN_CALL t_pack_mod_reloaded(KilnStr mod, KilnStr reason) {
 KilnResult KILN_CALL t_export_changes(uint32_t kinds, char* buf, size_t cap, size_t* len) {
     if (len) *len = 0;
     if (!tick()) return KILN_ERR_WRONG_THREAD;
-    if (!g_ready.load()) return KILN_ERR_UNAVAILABLE;
+    if (!open()) return KILN_ERR_UNAVAILABLE;
     if (kinds & ~((1u << KILN_CONTENT_ITEMS) | (1u << KILN_CONTENT_RECIPES) | (1u << KILN_CONTENT_LOOT) | KILN_CONTENT_EXPORT_GAMEDATA))
         return KILN_ERR_INVALID_ARGUMENT;
     uint32_t fields = 0;
@@ -1426,7 +1453,7 @@ uint32_t KILN_CALL t_undefine_owner(KilnOwner owner) { return owner ? nc_undefin
 KilnResult KILN_CALL t_info(char* buf, size_t cap, size_t* len) {
     if (len) *len = 0;
     std::string refs = "null";
-    if (g_ready.load() && tick()) {
+    if (open() && tick()) {
         std::lock_guard lock(store_mutex());
         refs = refs_info_json(reg(KILN_CONTENT_ITEMS).schema, registry_items());
     }

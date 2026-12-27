@@ -1,0 +1,6 @@
+# Tests that measure time: the full check runs them alone, after the others (pipeline/checks/managed.toml). One a line.
+Kiln.SaveIoTests.ASlowRenameHoldsTheWorldWriteNotTheTickThreadAndTheSaveIsWrittenOnce   # two calls in under 500 ms
+# each call on the tick thread in under 200 ms, while a file operation takes 400:
+Kiln.TickDiskTests.AnAutosaveWithChangedDataTouchesNoFileOnTheTickThread
+Kiln.TickDiskTests.AnUnchangedAutosaveTouchesNoFileOnTheTickThread
+Kiln.TickDiskTests.PruningAfterAConfirmationRunsOffTheTickThread

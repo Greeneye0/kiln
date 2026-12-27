@@ -766,6 +766,7 @@ internal static partial class NpcCompiler
             Sight = ai.Sight ?? 30, Faction = ai.Faction,
             Brain = bh.Brain ?? (bh.BrainName is { } bn ? NpcRuntime.Lookup(NpcRuntime.Brains, bn) : null),
             States = stateInputs, Gaits = gaits, HitShapeGroups = hitShapeGroups,
+            PromptBody = own ? new OfferGeometry(body, graph, box) : null,
         };
 
         // the behaviour: an arsenal of its own when it adds anything; written now on the tick thread of a server world, else when one runs
@@ -1504,7 +1505,7 @@ internal static partial class NpcCompiler
         if (n.Combat is { } combat)
         {
             if (authored || !VillagerCombatBlock.SupportsTemplate(body.Block.Template))
-                throw new BlockError(ctx.Block, "combat", "a combat body needs a game villager on the player's skeleton, such as Bodies.Fisher");
+                throw new BlockError(ctx.Block, "combat", "a combat body needs a supported game villager, such as Bodies.Fisher");
             if (VillagerCombatBlock.FightProblem(combat.Brain, combat.Styles) is { } problem)
                 throw new BlockError(ctx.Block, "combat", problem);
         }
@@ -1859,7 +1860,7 @@ internal static class NpcFiles
         }
         foreach (var (mod, doc) in work)
         {
-            var file = Path.Combine(QuestsInternals.DataOwner.DataDirectory, "native", mod + ".blocks.json");
+            var file = Path.Combine(QuestsInternals.DataOwner.DataDirectoryPath, "native", mod + ".blocks.json");
             if (doc["npcs"] is JsonObject { Count: 0 })
             {
                 try { if (File.Exists(file)) File.Delete(file); }

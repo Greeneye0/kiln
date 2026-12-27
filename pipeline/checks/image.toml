@@ -1,0 +1,48 @@
+# The build image and the seal (pipeline/image/README.md). `docker` here means: Docker, and the image on this machine. A step has an empty
+# home folder, so each of these reads the whole image once (about 10 s) and does not rely on what the machine has noted about it.
+schema = 1
+
+[check.image-tests]
+discover = "pipeline/image/tests/test_*.py"
+run      = "pipeline/run/image-tests.sh {name}"
+src      = ["pipeline/image/**", "pipeline/run/third-party-compiler.py", "pipeline/run/rust-link.py", "pipeline/run/image-*.sh", "pipeline/run/bench.sh",
+             "tools/pipe/*", "tools/pipe/tests/made_up.py", "tools/pipe/tests/__main__.py",
+             "tools/release/lib/remote-vm.sh", "tools/release/linux-build/Dockerfile", "pipeline/checks/image.toml"]
+needs    = ["docker"]
+cores    = 2
+ram_gb   = 3
+tier     = "merge"
+class    = "pure"
+limit_s  = 400
+est_s    = 100
+owner    = "pipeline"
+protects = "that a step sees only what it declares, and that nothing of it stays behind; that the image is the pinned one"
+why      = "the build image and the seal: {name}"
+
+[check.image-known]
+run      = "pipeline/run/image-known.sh"
+src      = ["pipeline/image/**", "pipeline/run/rust-link.py", "tools/pipe/*"]
+needs    = ["docker"]
+cores    = 5
+ram_gb   = 3
+tier     = "nightly"
+class    = "pure"
+limit_s  = 180
+est_s    = 20
+owner    = "pipeline"
+protects = "that a stored result is what any of our machines would have made"
+why      = "five known steps give the same bytes in the build image as on every other machine"
+
+[check.bench]
+run      = "pipeline/run/image-bench.sh"
+src      = ["pipeline/run/bench.sh", "pipeline/image/**", "tools/pipe/*"]
+needs    = ["docker"]
+cores    = 64
+ram_gb   = 6
+tier     = "nightly"
+class    = "timing"
+limit_s  = 300
+est_s    = 45
+owner    = "pipeline"
+protects = "the forecasts: seconds of one machine class in seconds of another"
+why      = "how fast this machine compiles: one file alone, and with every core busy"

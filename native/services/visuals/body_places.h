@@ -17,9 +17,13 @@ void places_ready(const KilnCapsApi* caps, const KilnWorldApi* world);
 bool places_drawn();
 void places_retire(KilnOwner owner);
 void places_unload();
+KilnResult KILN_CALL wings(KilnOwner owner, const KilnVisualsWing* rows, uint32_t count);
 
 // For the equipment hook (any thread): whether some character's parts hide body parts or raise fits, and the masks of one.
+// places_caller first, with the resolve's return address: only the program Kiln draws the parts after takes their masks.
+// The inventory's doll resolves the same character and shows none of its parts, so it keeps the game's own body.
 bool places_masks_wanted();
+void places_caller(uintptr_t return_address);
 bool places_masks(uint32_t entity, uint32_t* hides, uint32_t* fits, void* unused);
 // The hook's answer: the slots only the character's parts hide in this step. The stage reads the masks without them.
 void places_added(uint32_t entity, uint32_t slots, void* unused);

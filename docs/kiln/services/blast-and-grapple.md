@@ -229,3 +229,121 @@ the rows); `managed/tests/Kiln.TestKit.Tests/GrappleHarnessTests.cs` through the
 Not observed in a live game: the prompt and the pull after `Accept` and `Reject` on a host and on a joined client (and
 whether the pull's own route checks the skill again), unchanged range, line of sight and stamina, and the prediction
 matching the authority.
+
+## Moving points
+
+Since 1.0, a server mod can give the player's own grappling hook a point to
+pull the player towards. See the [example with a flying creature](../modding/blast-and-grapple.md#pull-a-player-up-to-a-flying-creature).
+Making and changing points, and the callbacks, are on the server tick thread in a running world.
+
+- `GrappleAnchors.Add(position, changed, options)` creates a free point.
+  Its handle's `Move` returns false for an attached or ended point or another mod.
+- `GrappleAnchors.Attach(entityRef, changed, options)` follows a body. Losing the
+  body ends the point, even if a different body takes the old id.
+- `GrappleAnchors.Own()` lists your active handles. `Dispose()`, expiry, loss of the body,
+  world change or mod unload retires one. There is nothing to save.
+- `GrappleAnchors.CanUse(player)` checks support for that session. It says nothing about
+  the player's equipment or aim.
+
+### Where on the body
+
+| Option | The point goes with | When it can't be read |
+|---|---|---|
+| none | the body's root. `Offset` in metres along the body's axes | the body is gone, the point ends |
+| `From = OfferOrigin.Joint(name)` | that joint, found like a prompt's. `Offset` along the **body's** axes | a joint nothing animates on the server answers with its place on the model at rest, and `Live` is false |
+| `Slot = new RideSlot(name)` | that animated slot. `Offset` along the **joint's** axes, so it turns with the joint | never the rest pose: `Live` is false, nobody can take hold, and a pull ends after half a second. The point stays |
+
+`Slot` takes what a seat takes. For a rider's place give it the seat's own two values:
+`Slot = seat.Slot, Offset = seat.Offset.Position`. With a `RideSlot.Rest` the offset is a place on the body at rest,
+as it is for the seat. On a neck that rolls 45 degrees, an offset of one metre that turns with the body only is three
+quarters of a metre away from that saddle.
+
+An unknown joint or slot name and a body without an identity raise an argument error at the call. A slot the body has
+not placed yet does not: wait for `Live`.
+
+### Options and what you can read
+
+- `Range` (30 m) is for starting. A pull may go farther. `Lifetime` runs on the server's game clock, `TimeLeft` reads it.
+  `Players` names current sessions, so a new occupant of the same player slot gets no invitation.
+- `ArrivalDistance` (1 m) is how near the feet must come. The whole way the point goes in the step counts, so a fast body
+  needs no larger number.
+- `GameRope` (true) asks for the game's own rope, see below.
+- The handle has `Position`, `Velocity`, `Live`, `Players`, `Entity`, `TimeLeft` and all its `Options`.
+
+A range above 30 m and a speed above 24 m/s give a warning and work as asked. A long shot needs a loaded, clear path.
+
+### What the callback gets
+
+`Held` starts a pull. `Arrived` runs after the movement of the step in which the feet reach the point, and you can call
+`RideSeats.Board` there. Otherwise the end is `Died`, `Travel`, `Disconnected`, `Expired`, `Removed`, `TargetGone` or
+`Cancelled`. The game does not tell us a blocked pull from a cancel.
+
+The creature's death alone does not end a pull. While its body is there the pull should go on to it, to `Arrived`, or to
+`TargetGone` when the body goes. To let go earlier, `Dispose()` the point when the creature dies.
+
+The game pulls the player to where the point was when the step began. `AimedAt` is that place, `Target` is where the
+point is now, and `Position` has the feet, or the last known ones on a loss. A body at 24 m/s is up to 1.2 m further on
+after a step of 50 ms. No callback runs into an unloading mod. The next hook update releases a retired line through the
+game's exit state.
+
+### How fast a body can be
+
+The game winds up for 0.3 seconds, then pulls at about 30 m/s, on a curve for a while faster. It has no limit of time or
+distance. So a fast body takes a long way, by a simulation of the game's program from about 28 metres:
+
+| The body | The player arrives after | that far from where they stood |
+|---|---|---|
+| 24 m/s in a rising turn, coming, crossing or leaving | 2.5, 3.4 or 4.2 s | 45, 75 or 100 m |
+| 24 m/s straight away | 5 s | 150 m |
+| 28 m/s straight away | 8 s | 260 m |
+| 32 m/s straight away | never | |
+
+Give `Lifetime` and the creature's path room for it, or let the creature slow down while somebody is in `Players`.
+
+### Ropes
+
+The game draws a rope to an entity. Kiln has none for a point, so it depends:
+
+- **On a body** the game is asked to draw its own rope to that body, on every screen, also for players without Kiln. It ends
+  where the game aims at the body (where a lock-on would sit), not at your `Offset`.
+- **A free point** has no rope of the game's.
+- **For your own rope**, set `GameRope = false` and draw from `GrappleLines` on each screen. `GrappleLines.All` has everyone
+  on a line within 250 m: the player, the body and the point. `GrappleLines.Of(player)` has one. Any thread, in every frame.
+  On a point with a `Slot` it is where this screen draws the joint (`Drawn` is true, from the second read on). Otherwise
+  it is the server's last word carried on, which on a fast body is a few metres ahead of its picture.
+
+The small marker the game shows at a target you can hook stays where the point was when it first appeared.
+
+### Who can use it
+
+| Player | Server | |
+|---|---|---|
+| this Kiln | this Kiln | everything |
+| 33.x or older, or no Kiln | this Kiln | `CanUse` is false, no extra point is offered. They see others pulled as the server moves them, and the game's rope on a body |
+| this Kiln | 33.x or older, or no Kiln | no points, `GrappleLines` is empty, ordinary hooks as always |
+
+A hosting player needs prediction support on their own game. A joined player's game must have the optional
+`kiln:grapple-points` channel.
+
+### How it works
+
+The server picks the point closest to the direction of view within a cone (dot product above 0.9) and checks voxel sight
+from 1.5 m above the feet. Props and doors are outside that sight test. A game target wins. Kiln adds the offer and follows
+it until release, leaving the input, equipment, stamina, animation and movement to the game. A joined player's game gets the
+point, its velocity and the moment of it with each step and works out where it will be when the server gets there: a whole
+round trip ahead, half a second at most. In a rising turn at 24 m/s with 150 ms each way that guess is off by about half a metre.
+On that player's screen the point therefore runs ahead of the drawn creature, by about its speed times the round trip.
+
+There is no extra entity or collision. While nobody has a point there is no hook, read, write or message, and with the last
+point gone the program wrappers and step callbacks go too. A held line costs the players near it one small message ten times a second.
+
+The game's update needs a live id for what a hook hangs on. Kiln uses the player's existing stationary action-bar inventory
+page as that id and never writes the page. That page has no place in the world, so the game would face it nowhere and
+draw no rope to it. For the time of the pull, Kiln writes the point as the place of the player's `HookAttached` target and
+the body as its entity. The game's own program puts the page back whenever it finds it changed, so nothing outlives the line.
+
+**Still to check in game.** Nobody has seen any of this in a running game: whether prediction resolves the page, how
+the prompt and the rope look on each screen, whether the player snaps back on a turn and whether boarding succeeds in play.
+The speeds and times above come from the game's program and a simulation of it. In TestKit, `kiln.Grapple.Body`, `Hold` and
+`Pull` script body and player positions, and `GrappleLines` shows the harness's host who is on a line. They do not
+simulate the game's physics or draw a rope.

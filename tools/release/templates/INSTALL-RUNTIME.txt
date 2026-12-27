@@ -37,7 +37,8 @@ Dedicated server
   Any server folder (Linux or Windows):
     kilnctl bundle install kiln-runtime-@VERSION@.zip --dir "<server folder>"
 
-  The server parts, installed by default: core, sigdb-server, admin (Kiln.Admin, for the launcher's server pages), and
+  The server parts, installed by default: core, sigdb-server, cooktools (Python cook tools for server-side mod cooking),
+  admin (Kiln.Admin, for the launcher's server pages), and
   emf, eml, shroudforge, enshwick, sfi, greeneye (EMF, EML, ShroudForge, Enshwick and Greeneye mods). Add samples for the hello sample
   (--components with the full list). A folder inside a Steam library also needs --real.
   To keep a kilnctl server running and start it at boot: the systemd user units next to kilnctl (kiln@.service,

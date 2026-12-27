@@ -1307,6 +1307,16 @@ void layers_top_speeds(std::vector<TopSpeed>* out) {
     }
 }
 
+bool layers_own_run(KilnEntity e, float* out) {
+    EntityState* st = state_of(e, false);
+    if (!st) return false;
+    const FieldState* fs = field_of(*st, KILN_CF_SPEED);
+    if (!fs) fs = field_of(*st, KILN_CF_TOP_SPEED);  // 1.0: a top speed changes the same slots
+    if (!fs) return false;
+    *out = fs->speed_orig[4];  // Movement's run slot
+    return true;
+}
+
 void layers_stats(uint32_t* entities, uint32_t* layers, uint32_t* copies, uint32_t* pending_free) {
     uint32_t l = 0, c = 0;
     for (auto& [id, st] : g_ents) {

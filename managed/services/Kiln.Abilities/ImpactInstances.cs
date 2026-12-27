@@ -271,8 +271,8 @@ public sealed class ImpactReleasedEvent : KilnEvent
 }
 
 /// <summary>The server world's impact memory reached a mod's threshold (<see cref="Abilities.Impacts.WatchPressure"/>).
-/// Posted once per crossing, in the Pre Kiln read it (every 12 steps, about 0.5 s on a dedicated server, while a watch
-/// exists); the watch fires again after the
+/// Posted once per crossing, in the Pre Kiln read it (every 12 steps, 0.2 s with players and 0.5 s on an empty server,
+/// while a watch exists); the watch fires again after the
 /// usage fell below its re-arm level. Since 0.2.0-dev.32.37.</summary>
 public sealed class ImpactPoolPressureEvent : KilnEvent
 {
@@ -603,7 +603,7 @@ public static unsafe partial class Abilities
         /// <summary>Watches the pool's usage: <see cref="ImpactPoolPressureEvent"/> (and
         /// <see cref="ImpactPressureWatch.Crossed"/>) when it reaches <paramref name="percent"/> of the capacity, again
         /// after it fell below <paramref name="rearmBelow"/> (default: 5 points under the threshold, or half of a threshold
-        /// of 5 % or less; 0: it fires once). Read every 12 steps (about 0.5 s on a dedicated server) while a watch exists.
+        /// of 5 % or less; 0: it fires once). Read every 12 steps (0.2 s with players, 0.5 s on an empty server) while a watch exists.
         /// The watch is the calling mod's. Since 1.0, a call from a mod that has unloaded watches nothing: the watch it
         /// answers never fires.</summary>
         [ServerOnly, TickThreadOnly, RequiresCapability("impact.pool")]
@@ -657,7 +657,8 @@ internal static unsafe class ImpactTracking
     private static readonly AbilitiesNative.ImpactNoteRaw[] Buf = new AbilitiesNative.ImpactNoteRaw[64];
     private static bool _ticking;
     private static ulong _nextPressureStep;
-    internal const int PressureEverySteps = 12;  // 0.2 s at 60 steps a second, 0.5 s at an empty server's 24.5
+    // In steps, not time: how often a value the game's steps change is read. 0.2 s with players, 0.5 s on an empty server.
+    internal const int PressureEverySteps = 12;
 
     internal static int TrackerCount => Trackers.Count;
     internal static int WatchCount => Watches.Count;

@@ -74,8 +74,26 @@ if ((!gate_only)); then
   for f in "$out"/testkit-stage/Kiln.{TestKit.dll,TestKit.xml,Host.dll}; do [[ -f $f ]] && cp "$f" "$work/stage/"; done
   [[ -f $work/stage/Kiln.TestKit.dll ]] || echo "no Kiln.TestKit in $out/testkit-stage: the reference leaves it out" >&2
 fi
-sed -e "s#MDK_STAGE#$work/stage#" "$here/docfx.json" > "$work/docfx.json"
-sed -e "s#MDK_STAGE#$work/stage#" -e 's#"dest": "api"#"dest": "api-raw"#' "$here/docfx.json" > "$work/docfx-raw.json"
+# One entry for each assembly, sorted: from a pattern docfx takes them as the disk lists them, and of a type that two assemblies
+# have (Kiln.RulesStatus, Kiln.MarkerShape) and of a tuple's names it keeps the first, so two builds could say different things
+python3 -I - "$here/docfx.json" "$work" <<'PY'
+import fnmatch, json, os, sys
+source, work = sys.argv[1:]
+config = json.loads(open(source, encoding="utf-8").read().replace("MDK_STAGE", work + "/stage"))
+LAST = {"Kiln.Creatures.dll"}   # its Kiln.RulesStatus is obsolete: the page belongs to the one of Kiln.Rules
+def named(file, patterns):
+    return any(fnmatch.fnmatchcase(file, p) for p in patterns)
+for m in config["metadata"]:
+    m["src"] = [{"src": s["src"], "files": [f]} for s in m["src"] for f in sorted(os.listdir(s["src"]), key=lambda f: (f in LAST, f))
+                if named(f, s["files"]) and not named(f, s.get("exclude", []))]
+    if not m["src"]:
+        sys.exit(f"docs-site: no assembly in {work}/stage is one that docfx.json asks for")
+for name, dest in (("docfx.json", "api"), ("docfx-raw.json", "api-raw")):
+    for m in config["metadata"]:
+        m["dest"] = dest
+    with open(os.path.join(work, name), "w", encoding="utf-8") as f:
+        json.dump(config, f, indent=1)
+PY
 cd "$work"
 # A private copy of the tool: without its deps.json every dll next to it is found, and the SDK's Microsoft.Extensions.*
 # stand in for the ones ASP.NET Core would provide.

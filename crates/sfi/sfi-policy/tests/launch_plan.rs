@@ -51,6 +51,39 @@ fn valid_plan_only_grants_pending_permission_and_never_starts_runtime() {
     }
 }
 #[test]
+fn version_two_requires_distinct_package_imports_and_their_hashes() {
+    let mut v = base();
+    let mut p = package("native");
+    p["dlls"] = json!([{"path":"bin/native.dll","sha256":"e".repeat(64),"mode":"library","source":"ini",
+        "required":true,"gate":"pass","gateProof_sha256":"f".repeat(64),"bridgeAbi":0}]);
+    v["packages"] = json!([p]);
+    v["loadOrder"] = json!(["native"]);
+    assert!(read(&v).is_ok());
+    let helper = json!({"path":"bin/helper.dll","sha256":"b".repeat(64)});
+    v["packages"][0]["dlls"][0]["imports"] = json!([helper]);
+    assert!(read(&v).is_err());
+    v["format"] = json!(2);
+    v["minReader"] = json!(2);
+    assert!(read(&v).is_ok());
+    for imports in [
+        json!(null),
+        json!([{"path":"bin/helper.dll","sha256":"short"}]),
+        json!([{"path":"bin/../bad.dll","sha256":"c".repeat(64)}]),
+        json!([{"path":"elsewhere.dll","sha256":"c".repeat(64)}]),
+        json!([{"path":"BIN/NATIVE.DLL","sha256":"e".repeat(64)}]),
+        json!([helper, {"path":"BIN/Helper.dll","sha256":"b".repeat(64)}]),
+    ] {
+        v["packages"][0]["dlls"][0]["imports"] = imports;
+        assert!(read(&v).is_err());
+    }
+    v["packages"][0]["dlls"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("imports");
+    assert!(read(&v).is_err());
+}
+
+#[test]
 fn versions_uuid_exe_side_unknown_keys_and_duplicates_fail_closed() {
     for key in ["format", "minReader"] {
         let mut v = base();

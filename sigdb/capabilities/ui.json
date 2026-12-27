@@ -15,24 +15,24 @@
           "clientitems/host.client"
         ],
         "literals": [
-          "native/services/ui/activity.cpp:93 the game's text field flag is a byte, 0 or 1",
-          "native/services/ui/activity.cpp:95 the tabbed menu's tab is a byte below 16, 1 is the map",
-          "native/services/ui/activity.cpp:102 the client's area-ready mark is a byte, 0 or 1"
+          "native/services/ui/activity.cpp#on_step the game's text field flag is a byte, 0 or 1",
+          "native/services/ui/activity.cpp#on_step the tabbed menu's tab is a byte below 16, 1 is the map",
+          "native/services/ui/activity.cpp#on_step the client's area-ready mark is a byte, 0 or 1"
         ]
       },
       "hooks": [
         {
           "symbol": "clientitems/UiCommandLoop",
           "mode": "observe",
-          "at": "native/services/ui/activity.cpp:146"
+          "at": "native/services/ui/activity.cpp#arm"
         }
       ],
       "api": [
         "Client.Activity"
       ],
       "evidence": [
-        "native/services/ui/activity.cpp:146",
-        "native/services/ui/activity.cpp:102"
+        "native/services/ui/activity.cpp#arm",
+        "native/services/ui/activity.cpp#on_step"
       ],
       "confidence": "checked",
       "note": "Reads only, once a mod asks: the text field flag and menu tab of the UI root, the game client's area-ready latch. Not tried in a running game yet."
@@ -55,8 +55,8 @@
         "Client.Activity"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui_activity.h:1",
-        "native/services/ui/activity.cpp:159"
+        "native/core/abi/services/kiln_ui_activity.h",
+        "native/services/ui/activity.cpp#arm"
       ],
       "confidence": "checked",
       "note": "What the player of this client is doing, as one answer. Registered on both sides; a dedicated server's table answers unavailable."
@@ -86,14 +86,14 @@
         {
           "symbol": "chatui/LineTextReturn",
           "mode": "observe",
-          "at": "native/services/ui/chat_click.cpp:271"
+          "at": "native/services/ui/chat_click.cpp#chat_click_install"
         }
       ],
       "evidence": [
-        "native/services/ui/chat_click.cpp:271",
-        "native/services/ui/chat_click.cpp:191",
-        "native/services/ui/chat_click.cpp:74",
-        "native/services/ui/chat_click.cpp:316"
+        "native/services/ui/chat_click.cpp#chat_click_install",
+        "native/services/ui/chat_click.cpp#on_line",
+        "native/services/ui/chat_click.cpp#node_rect",
+        "native/services/ui/chat_click.cpp#chat_click_after_frame"
       ],
       "confidence": "guess",
       "note": "clickable Kiln lines in the game's chat (GitHub #44 phase 3): the mid hook records each drawn line's text node, Kiln id and chat (LineRender's return address); after the UI frame the nodes' rectangles (ui/UiNodeRect) are checked and handed to the overlay. Nothing of the game is written. Open: that the node rectangles at the end of the UI frame match the lines on screen (CLIENT-TEST)"
@@ -123,19 +123,19 @@
         {
           "symbol": "chatui/MarkupTagMiss",
           "mode": "steer",
-          "at": "native/services/ui/chat_colors.cpp:261"
+          "at": "native/services/ui/chat_colors.cpp#install_markup"
         },
         {
           "symbol": "chatui/MarkupCloseMiss",
           "mode": "steer",
-          "at": "native/services/ui/chat_colors.cpp:257"
+          "at": "native/services/ui/chat_colors.cpp#install_markup"
         }
       ],
       "evidence": [
-        "native/services/ui/chat_colors.cpp:194",
-        "native/services/ui/chat_colors.cpp:211",
-        "native/services/ui/chat_colors.cpp:352",
-        "native/services/ui/chat_rich.cpp:301"
+        "native/services/ui/chat_colors.cpp#on_open_miss",
+        "native/services/ui/chat_colors.cpp#on_close_miss",
+        "native/services/ui/chat_colors.cpp#chat_colors_extend",
+        "native/services/ui/chat_rich.cpp#read_colours"
       ],
       "confidence": "guess",
       "note": "ten more of the game's own coloured styles in Kiln's chat markup (GitHub #44 phase 5): the tag parser's alias misses answered with a registered style's identifier (registers only), after checking the bundle's registered style list"
@@ -159,12 +159,12 @@
             "chatui/EditSetText",
             "chatui/TextInputState"
           ],
-          "at": "native/services/ui/chat_input_probe.cpp:1375"
+          "at": "native/services/ui/chat_input_probe.cpp#chat_input_probe_install"
         }
       ],
       "evidence": [
-        "native/services/ui/chat_input_probe.cpp:843",
-        "native/services/ui/chat_input_probe.cpp:1375-1376"
+        "native/services/ui/chat_input_probe.cpp#read_completion_layout",
+        "native/services/ui/chat_input_probe.cpp#chat_input_probe_install"
       ],
       "confidence": "guess",
       "note": "command completion writes the chat field's text"
@@ -189,7 +189,7 @@
         ]
       },
       "evidence": [
-        "native/services/ui/chat_rich.cpp:424"
+        "native/services/ui/chat_rich.cpp#read_vocabulary"
       ],
       "confidence": "guess",
       "note": "the game's legacy image names a rich chat line may show (<img name>), read from the markup's image table"
@@ -205,7 +205,7 @@
         {
           "symbol": "chatui/TextInputProcess",
           "mode": "steer",
-          "at": "native/services/ui/chat_input_probe.cpp:1400"
+          "at": "native/services/ui/chat_input_probe.cpp#chat_input_probe_install"
         }
       ],
       "writes": [
@@ -215,13 +215,11 @@
             "chatui/TextInputProcess",
             "chatui/EditSetText"
           ],
-          "at": "native/services/ui/chat_input_probe.cpp:1375"
+          "at": "native/services/ui/chat_input_probe.cpp#chat_input_probe_install"
         }
       ],
       "evidence": [
-        "native/services/ui/chat_input_probe.cpp:1355",
-        "native/services/ui/chat_input_probe.cpp:1365-1375",
-        "native/services/ui/chat_input_probe.cpp:1400"
+        "native/services/ui/chat_input_probe.cpp#chat_input_probe_install"
       ],
       "confidence": "guess",
       "note": "the chat input's text processing hooked (commands, completion)"
@@ -249,7 +247,7 @@
         {
           "symbol": "chatui/LineTextReturn",
           "mode": "steer",
-          "at": "native/services/ui/chat_rich.cpp:497"
+          "at": "native/services/ui/chat_rich.cpp#chat_rich_install"
         }
       ],
       "writes": [
@@ -265,12 +263,12 @@
             "ui/footer.text_flags",
             "ui/footer.text_bits"
           ],
-          "at": "native/services/ui/chat_rich.cpp:389"
+          "at": "native/services/ui/chat_rich.cpp#on_text_built"
         }
       ],
       "evidence": [
-        "native/services/ui/chat_rich.cpp:497",
-        "native/services/ui/chat_rich.cpp:389"
+        "native/services/ui/chat_rich.cpp#chat_rich_install",
+        "native/services/ui/chat_rich.cpp#on_text_built"
       ],
       "confidence": "guess",
       "note": "a Kiln chat line's own colour, exact (GitHub #44 phase 2)"
@@ -291,13 +289,13 @@
         {
           "symbol": "chat/ChatLogAdd",
           "mode": "observe",
-          "at": "native/services/ui/chat_log.cpp:171"
+          "at": "native/services/ui/chat_log.cpp#chat_log_install"
         }
       ],
       "evidence": [
-        "native/services/ui/chat_log.cpp:171",
-        "native/services/ui/chat_log.cpp:129",
-        "native/services/ui/chat_log.cpp:94"
+        "native/services/ui/chat_log.cpp#chat_log_install",
+        "native/services/ui/chat_log.cpp#on_chat_log_add",
+        "native/services/ui/chat_log.cpp#add"
       ],
       "confidence": "guess",
       "note": "the chat log's store (GitHub #44 phase 4): a raw link on ChatLogAdd, after every other link, that calls the original first and keeps a copy of a line the client's server-line handler (chatui/ClientReceiveAddLine) added; memory only. Open: that hosted and offline worlds' lines come through that handler (CLIENT-TEST)"
@@ -331,12 +329,12 @@
         {
           "symbol": "chatui/LineTextReturn",
           "mode": "observe",
-          "at": "native/services/ui/chat_click.cpp:271"
+          "at": "native/services/ui/chat_click.cpp#chat_click_install"
         }
       ],
       "evidence": [
-        "native/services/ui/chat_click.cpp:161",
-        "native/services/ui/chat_click.cpp:271"
+        "native/services/ui/chat_click.cpp#capture_drawn",
+        "native/services/ui/chat_click.cpp#chat_click_install"
       ],
       "confidence": "guess",
       "note": "the chat log's speakers' names, own lines and drawn notices, read from each line the game draws while the log has lines waiting for them. Open: that the UI's line text equals ChatLogAdd's (a drawn notice is matched by it)"
@@ -365,7 +363,7 @@
         {
           "symbol": "chatui/NameStyleReturn",
           "mode": "steer",
-          "at": "native/services/ui/chat_colors.cpp:285"
+          "at": "native/services/ui/chat_colors.cpp#install_names"
         }
       ],
       "writes": [
@@ -377,13 +375,13 @@
           "constants": [
             "chatui/lr.name_style"
           ],
-          "at": "native/services/ui/chat_colors.cpp:234"
+          "at": "native/services/ui/chat_colors.cpp#on_name_style"
         }
       ],
       "evidence": [
-        "native/services/ui/chat_colors.cpp:285",
-        "native/services/ui/chat_colors.cpp:234",
-        "native/services/ui/chat_rich.cpp:607"
+        "native/services/ui/chat_colors.cpp#install_names",
+        "native/services/ui/chat_colors.cpp#on_name_style",
+        "native/services/ui/chat_rich.cpp#chat_lines_io"
       ],
       "confidence": "guess",
       "note": "players' names in the colours the server gives them (GitHub #44 phase 5): the nearest of the game's named styles"
@@ -411,7 +409,7 @@
         {
           "symbol": "chatui/LineTextEscapeReturn",
           "mode": "steer",
-          "at": "native/services/ui/chat_rich.cpp:486"
+          "at": "native/services/ui/chat_rich.cpp#chat_rich_install"
         }
       ],
       "writes": [
@@ -424,14 +422,14 @@
             "chatui/lr.text_result",
             "chatui/lr.text_result_text"
           ],
-          "at": "native/services/ui/chat_rich.cpp:372"
+          "at": "native/services/ui/chat_rich.cpp#on_text_escaped"
         }
       ],
       "evidence": [
-        "native/services/ui/chat_rich.cpp:486",
-        "native/services/ui/chat_rich.cpp:372",
-        "native/services/ui/chat_rich.cpp:419",
-        "native/services/ui/chat_rich.cpp:575"
+        "native/services/ui/chat_rich.cpp#chat_rich_install",
+        "native/services/ui/chat_rich.cpp#on_text_escaped",
+        "native/services/ui/chat_rich.cpp#read_vocabulary",
+        "native/services/ui/chat_rich.cpp#chat_lines_io"
       ],
       "confidence": "guess",
       "note": "Kiln's rich lines in the game's chat (GitHub #44 phase 2): the game's own markup tags, read from its alias table"
@@ -451,11 +449,11 @@
       "writes": [
         {
           "what": "kiln.ui's crafting-menu extension point (tabs, subcategories): content.recipe_menu's hook",
-          "at": "native/core/abi/services/kiln_ui.h:1800"
+          "at": "native/core/abi/services/kiln_ui.h#KILN_CRAFTMENU_SERVICE"
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui.h:1800"
+        "native/core/abi/services/kiln_ui.h#KILN_CRAFTMENU_SERVICE"
       ],
       "confidence": "guess",
       "note": "kiln.ui's crafting-menu extension point (tabs, subcategories): content.recipe_menu's hook"
@@ -476,12 +474,11 @@
         ]
       },
       "evidence": [
-        "native/services/ui/ui.cpp:1054",
-        "native/services/ui/ui.cpp:1172-1174",
-        "native/services/ui/owner_retire.cpp:36-41",
-        "native/services/ui/hud_panels.h:31-38",
-        "native/core/src/api.cpp:445-448",
-        "managed/services/Kiln.Ui/UiHudNativePanels.cs:74-82"
+        "native/services/ui/ui.cpp#kiln_plugin_main",
+        "native/services/ui/owner_retire.cpp#owner_retire_attach",
+        "native/services/ui/hud_panels.h#attach",
+        "native/core/src/api.cpp#kOverlayHostService",
+        "managed/services/Kiln.Ui/UiHudNativePanels.cs#UiHudNativePanels.Start"
       ],
       "confidence": "checked",
       "note": "The managed host attaches Kiln.Ui's panel registry once. The client panel bridge requires owner retirement notifications and the provider checks the core owner table. Attachment copies only Kiln callbacks."
@@ -500,9 +497,9 @@
         ]
       },
       "evidence": [
-        "native/services/ui/ui.cpp:788-795",
-        "native/services/ui/ui.cpp:1168",
-        "managed/Kiln.Host/GameplayBuildDemand.cs:63-69"
+        "native/services/ui/ui.cpp#OverlayDemandApi",
+        "native/services/ui/ui.cpp#kiln_plugin_main",
+        "managed/Kiln.Host/GameplayBuildDemand.cs#GameplayBuildDemand.DemandOverlays"
       ],
       "confidence": "checked",
       "note": "Kiln.Host tells kiln.ui before the game's entry point that an installed mod uses character overlays, so the overlay is linked into the model G-buffer shaders. It only sets a flag."
@@ -523,11 +520,11 @@
       "writes": [
         {
           "what": "Kiln's overlay and its game-UI integration (menu entries, screens, popups); highest class of the game UI it drives",
-          "at": "native/core/abi/services/kiln_ui.h:58"
+          "at": "native/core/abi/services/kiln_ui.h#KILN_UI_SERVICE"
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui.h:58"
+        "native/core/abi/services/kiln_ui.h#KILN_UI_SERVICE"
       ],
       "confidence": "guess",
       "note": "Kiln's overlay and its game-UI integration (menu entries, screens, popups); highest class of the game UI it drives. Not split from its game-UI hooks (12-01): those are rows already (ui.main_menu, ui.screens, ui.popups, ui.menu_page, ui.crafting, ...; each checks its own feature in native/services/ui/game.cpp:589-617), but the overlay left over still steers the game's input from hooks sigdb does not name (the window procedure kept from the game while Kiln captures, the SetCursorPos/ClipCursor import slots, SendInput: native/services/ui/input.cpp:5-30) beside the Vulkan present hook, so an overlay row of its own would be class 3 with site hooks, which a port never proves, and the rows reading through it would stay off"
@@ -548,13 +545,13 @@
         {
           "what": "see ui.ammo.list",
           "literals": [
-            "native/core/abi/services/kiln_ui_ammo.h:15 KUA_CAPACITY 64 (Kiln's own bound)"
+            "native/core/abi/services/kiln_ui_ammo.h#KUA_CAPACITY KUA_CAPACITY 64 (Kiln's own bound)"
           ],
-          "at": "native/core/abi/services/kiln_ui_ammo.h:13"
+          "at": "native/core/abi/services/kiln_ui_ammo.h#KILN_UI_AMMO_SERVICE"
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui_ammo.h:13"
+        "native/core/abi/services/kiln_ui_ammo.h#KILN_UI_AMMO_SERVICE"
       ],
       "confidence": "guess",
       "note": "the ammo list (ui.ammo.list / ui.ammo.pick)"
@@ -575,11 +572,11 @@
       "writes": [
         {
           "what": "Kiln.Blocks' UI blocks drawn in game windows",
-          "at": "native/core/abi/services/kiln_ui_blocks.h:40"
+          "at": "native/core/abi/services/kiln_ui_blocks.h#KILN_UI_BLOCKS_SERVICE"
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui_blocks.h:40"
+        "native/core/abi/services/kiln_ui_blocks.h#KILN_UI_BLOCKS_SERVICE"
       ],
       "confidence": "guess",
       "note": "Kiln.Blocks' UI blocks drawn in game windows"
@@ -599,11 +596,11 @@
       "writes": [
         {
           "what": "the chest window's Kiln parts",
-          "at": "native/core/abi/services/kiln_ui_chest.h:15"
+          "at": "native/core/abi/services/kiln_ui_chest.h#KILN_UI_CHEST_SERVICE"
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui_chest.h:15"
+        "native/core/abi/services/kiln_ui_chest.h#KILN_UI_CHEST_SERVICE"
       ],
       "confidence": "guess",
       "note": "the chest window's Kiln parts"
@@ -618,7 +615,7 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "native/core/abi/services/kiln_ui_chrome.h:32"
+        "native/core/abi/services/kiln_ui_chrome.h#KILN_UI_CHROME_SERVICE"
       ],
       "confidence": "guess",
       "note": "Kiln's own window chrome (its overlay)"
@@ -638,11 +635,11 @@
       "writes": [
         {
           "what": "the game's confirmation dialog for mods' questions (ui.confirm)",
-          "at": "native/core/abi/services/kiln_ui_confirm.h:32"
+          "at": "native/core/abi/services/kiln_ui_confirm.h#KILN_UI_CONFIRM_SERVICE"
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui_confirm.h:32"
+        "native/core/abi/services/kiln_ui_confirm.h#KILN_UI_CONFIRM_SERVICE"
       ],
       "confidence": "checked",
       "note": "the game's confirmation dialog for mods' questions (ui.confirm)"
@@ -662,7 +659,7 @@
       "writes": [
         {
           "what": "custom text, RGBA colour and hide overrides on the client's floating damage numbers and hit-modifier labels (ui.damage_numbers), plus per-frame live snapshots",
-          "at": "native/core/abi/services/kiln_ui_damagenumbers.h:151"
+          "at": "native/core/abi/services/kiln_ui_damagenumbers.h#KilnUiDamageNumbersApi"
         }
       ],
       "api": [
@@ -685,9 +682,9 @@
         "KilnUiDamageNumbersApi.get_labels_hidden"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui_damagenumbers.h:22",
-        "native/core/abi/services/kiln_ui_damagenumbers.h:151-177",
-        "native/core/src/services/ui_values_service.cpp:1121"
+        "native/core/abi/services/kiln_ui_damagenumbers.h#KILN_UI_DAMAGENUMBERS_SERVICE",
+        "native/core/abi/services/kiln_ui_damagenumbers.h#KilnUiDamageNumbersApi",
+        "native/core/src/services/ui_values_service.cpp#KILN_SERVICE_ON"
       ],
       "confidence": "checked",
       "note": "Kiln.Ui's Ui.DamageNumbers calls it; native plugins may call it with their own owner. Client only; hooks install lazily at prepare/set_hidden/subscribe and report ui.damage_numbers."
@@ -707,7 +704,7 @@
       "writes": [
         {
           "what": "global and per-entity hide suppression on the client's cached overhead health widgets (ui.enemy_bars), plus per-frame live screen/canvas anchor snapshots",
-          "at": "native/core/abi/services/kiln_ui_enemybars.h:74"
+          "at": "native/core/abi/services/kiln_ui_enemybars.h#KilnUiEnemyBarsApi"
         }
       ],
       "api": [
@@ -729,9 +726,9 @@
         "KilnUiEnemyBarsApi.copy_live"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui_enemybars.h:27",
-        "native/core/abi/services/kiln_ui_enemybars.h:74-85",
-        "native/core/src/services/ui_values_service.cpp:1125"
+        "native/core/abi/services/kiln_ui_enemybars.h#KILN_UI_ENEMYBARS_SERVICE",
+        "native/core/abi/services/kiln_ui_enemybars.h#KilnUiEnemyBarsApi",
+        "native/core/src/services/ui_values_service.cpp#KILN_SERVICE_ON"
       ],
       "confidence": "checked",
       "note": "Kiln.Ui's Ui.EnemyBars calls it; native plugins may call it with their own owner. Client only; hooks install lazily at prepare/set_hidden/hide_entity and report ui.enemy_bars."
@@ -751,11 +748,11 @@
       "writes": [
         {
           "what": "the server's check before an entity screen opens (ui.entity_check)",
-          "at": "native/core/abi/services/kiln_ui_entity_check.h:42"
+          "at": "native/core/abi/services/kiln_ui_entity_check.h#KILN_UI_ENTITY_CHECK_SERVICE"
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui_entity_check.h:42"
+        "native/core/abi/services/kiln_ui_entity_check.h#KILN_UI_ENTITY_CHECK_SERVICE"
       ],
       "confidence": "checked",
       "note": "the server's check before an entity screen opens (ui.entity_check)"
@@ -784,11 +781,11 @@
             "ui/entity_screens.workshop",
             "ui/entity_screens.target"
           ],
-          "at": "native/core/abi/services/kiln_ui_entity_screens.h:54"
+          "at": "native/core/abi/services/kiln_ui_entity_screens.h"
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui_entity_screens.h:54"
+        "native/core/abi/services/kiln_ui_entity_screens.h"
       ],
       "confidence": "checked",
       "note": "the client's open path of entity screens (ui.entity_screens); registered on both sides, used on a game client"
@@ -805,22 +802,27 @@
           "ui.game_hints",
           "ui.game_compass",
           "ui.game_hud_parts",
-          "ui.game_hud_scale"
+          "ui.game_hud_scale",
+          "ui.game_hud_play_hide"
         ]
       },
       "writes": [
         {
           "what": "Kiln.Ui's entries in the game's key-hint bar (ui.game_hints); the compass layout is a read (ui.game_compass)",
-          "at": "native/core/abi/services/kiln_ui_gamehud.h:48"
+          "at": "native/core/abi/services/kiln_ui_gamehud.h#KILN_UI_GAMEHUD_SERVICE"
         },
         {
           "what": "HUD parts moved, hidden and scaled (ui.game_hud_parts, ui.game_hud_scale): set_part_edits; parts is a read",
-          "at": "native/core/abi/services/kiln_ui_gamehud.h:21"
+          "at": "native/core/abi/services/kiln_ui_gamehud.h"
+        },
+        {
+          "what": "whole in-game play display hidden via PlayStateUi's outer opacity scope (ui.game_hud_play_hide): set_play_hidden; play_hidden is a read",
+          "at": "native/core/abi/services/kiln_ui_gamehud.h"
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui_gamehud.h:48",
-        "native/core/abi/services/kiln_ui_gamehud.h:21"
+        "native/core/abi/services/kiln_ui_gamehud.h#KILN_UI_GAMEHUD_SERVICE",
+        "native/core/abi/services/kiln_ui_gamehud.h"
       ],
       "confidence": "checked",
       "note": "internal to Kiln: Kiln.Ui's Ui.GameHints and Ui.GameCompass call it"
@@ -840,11 +842,11 @@
       "writes": [
         {
           "what": "a HUD line drawn in the game's HUD (notices)",
-          "at": "native/core/abi/services/kiln_ui_hudline.h:29"
+          "at": "native/core/abi/services/kiln_ui_hudline.h#KILN_UI_HUDLINE_SERVICE"
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui_hudline.h:29"
+        "native/core/abi/services/kiln_ui_hudline.h#KILN_UI_HUDLINE_SERVICE"
       ],
       "confidence": "guess",
       "note": "a HUD line drawn in the game's HUD (notices)"
@@ -863,11 +865,11 @@
         ]
       },
       "evidence": [
-        "native/core/abi/services/kiln_ui_hudpanels.h:51-65",
-        "native/services/ui/ui.cpp:1173-1175",
-        "native/services/ui/hud_panels.h:62-69",
-        "managed/services/Kiln.Ui/UiHudNativePanels.cs:176-188",
-        "native/services/ui/game.cpp:965-971"
+        "native/core/abi/services/kiln_ui_hudpanels.h#KilnUiHudPanelsApi",
+        "native/services/ui/ui.cpp#kiln_plugin_main",
+        "native/services/ui/hud_panels.h#read",
+        "managed/services/Kiln.Ui/UiHudNativePanels.cs#UiHudNativePanels.Read",
+        "native/services/ui/game.cpp#game_screen"
       ],
       "confidence": "checked",
       "note": "Native mods register their own panels and read Kiln's current frame geometry and visibility. Play-only visibility can use the cached screen snapshot when ui.screens is available. The panel service installs no game hooks and draws nothing."
@@ -888,11 +890,11 @@
       "writes": [
         {
           "what": "input captured for Kiln's UI (the game's input held while a Kiln window has focus)",
-          "at": "native/core/abi/services/kiln_ui_input.h:113"
+          "at": "native/core/abi/services/kiln_ui_input.h#KILN_UI_INPUT_SERVICE"
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui_input.h:113"
+        "native/core/abi/services/kiln_ui_input.h#KILN_UI_INPUT_SERVICE"
       ],
       "confidence": "guess",
       "note": "input captured for Kiln's UI (the game's input held while a Kiln window has focus)"
@@ -913,11 +915,11 @@
       "writes": [
         {
           "what": "inventory UI parts Kiln adds",
-          "at": "native/core/abi/services/kiln_ui_inventory.h:62"
+          "at": "native/core/abi/services/kiln_ui_inventory.h#KILN_UI_INVENTORY_SERVICE"
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui_inventory.h:62"
+        "native/core/abi/services/kiln_ui_inventory.h#KILN_UI_INVENTORY_SERVICE"
       ],
       "confidence": "guess",
       "note": "inventory UI parts Kiln adds"
@@ -937,11 +939,11 @@
       "writes": [
         {
           "what": "item detail lines added to the game's tooltip",
-          "at": "native/core/abi/services/kiln_ui_item_detail.h:17"
+          "at": "native/core/abi/services/kiln_ui_item_detail.h#KILN_UI_ITEM_DETAIL_SERVICE"
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui_item_detail.h:17"
+        "native/core/abi/services/kiln_ui_item_detail.h#KILN_UI_ITEM_DETAIL_SERVICE"
       ],
       "confidence": "guess",
       "note": "item detail lines added to the game's tooltip"
@@ -960,7 +962,7 @@
         ]
       },
       "evidence": [
-        "native/core/abi/services/kiln_native_image.h:39"
+        "native/core/abi/services/kiln_native_image.h#KILN_NATIVE_IMAGE_SERVICE"
       ],
       "confidence": "guess",
       "note": "Kiln-internal native images for kiln.map's layers (no mod API: not in the SDK's headers or the docs' API pages)"
@@ -981,7 +983,7 @@
       "writes": [
         {
           "what": "mods' rows drawn on the game's own screens (each screen's row ui.screen_rows.<screen> says where and how)",
-          "at": "native/core/abi/services/kiln_ui_screenrows.h:85"
+          "at": "native/core/abi/services/kiln_ui_screenrows.h#KilnUiScreenRowsApi"
         }
       ],
       "api": [
@@ -992,8 +994,8 @@
         "KilnUiScreenRowsApi.take_presses"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui_screenrows.h:85-105",
-        "native/core/src/services/ui_values_service.cpp:1112"
+        "native/core/abi/services/kiln_ui_screenrows.h#KilnUiScreenRowsApi",
+        "native/core/src/services/ui_values_service.cpp#KILN_SERVICE_ON"
       ],
       "confidence": "checked",
       "note": "Kiln.Ui's Ui.GameScreenRows calls it; a native plugin may call it with its own owner. The table itself only keeps rows; every screen's own row decides whether anything is drawn."
@@ -1013,11 +1015,11 @@
       "writes": [
         {
           "what": "slot overlays in the game's inventory UI",
-          "at": "native/core/abi/services/kiln_ui_slots.h:9"
+          "at": "native/core/abi/services/kiln_ui_slots.h#KILN_UI_SLOTS_SERVICE"
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui_slots.h:9"
+        "native/core/abi/services/kiln_ui_slots.h#KILN_UI_SLOTS_SERVICE"
       ],
       "confidence": "guess",
       "note": "slot overlays in the game's inventory UI"
@@ -1035,7 +1037,7 @@
         ]
       },
       "evidence": [
-        "native/core/abi/services/kiln_ui_snapshot.h:75"
+        "native/core/abi/services/kiln_ui_snapshot.h#KILN_UI_SNAPSHOT_SERVICE"
       ],
       "confidence": "guess",
       "note": "a snapshot of world facts for the UI (reads)"
@@ -1050,7 +1052,7 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "native/core/abi/services/kiln_ui_theme.h:36"
+        "native/core/abi/services/kiln_ui_theme.h#KILN_UI_THEME_SERVICE"
       ],
       "confidence": "guess",
       "note": "Kiln UI's theme (Kiln data)"
@@ -1068,7 +1070,7 @@
         ]
       },
       "evidence": [
-        "native/core/abi/services/kiln_ui.h:1753"
+        "native/core/abi/services/kiln_ui.h#KILN_UI_TICK_SERVICE"
       ],
       "confidence": "guess",
       "note": "kiln.ui's UI tick after the game's UI frame (a callback point, no game writes of its own)"
@@ -1088,11 +1090,11 @@
       "writes": [
         {
           "what": "tints of the game's UI elements",
-          "at": "native/core/abi/services/kiln_ui_tints.h:16"
+          "at": "native/core/abi/services/kiln_ui_tints.h#KILN_UI_TINTS_SERVICE"
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui_tints.h:16"
+        "native/core/abi/services/kiln_ui_tints.h#KILN_UI_TINTS_SERVICE"
       ],
       "confidence": "guess",
       "note": "tints of the game's UI elements"
@@ -1120,11 +1122,11 @@
             "ui/play.heldFuel",
             "ui/play.heldFuelMax"
           ],
-          "at": "native/core/abi/services/kiln_ui_values.h:73"
+          "at": "native/core/abi/services/kiln_ui_values.h#KILN_UI_VALUES_SERVICE"
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui_values.h:73"
+        "native/core/abi/services/kiln_ui_values.h#KILN_UI_VALUES_SERVICE"
       ],
       "confidence": "guess",
       "note": "values in the game's HUD (held fuel and others: ui.values.held)"
@@ -1143,7 +1145,7 @@
         ]
       },
       "evidence": [
-        "native/core/abi/services/kiln_ui_widgets.h:35"
+        "native/core/abi/services/kiln_ui_widgets.h#KILN_UI_WIDGETS_SERVICE"
       ],
       "confidence": "guess",
       "note": "Kiln's widgets in its own overlay"
@@ -1159,17 +1161,55 @@
         {
           "symbol": "render/client.CameraWritten",
           "mode": "observe",
-          "at": "native/services/ui/render.cpp:436"
+          "at": "native/services/ui/render.cpp#render_install"
+        },
+        {
+          "symbol": "camera/VisualFrameReady",
+          "mode": "observe",
+          "at": "native/services/ui/render.cpp#render_install"
         }
       ],
       "api": [
         "Render.WorldToScreen"
       ],
       "evidence": [
-        "native/services/ui/render.cpp:423-438"
+        "native/services/ui/render.cpp#render_install"
       ],
       "confidence": "checked",
-      "note": "the game's camera read at render/client.CameraWritten for world-space drawing; the log line says read only"
+      "note": "the game's camera for world-space drawing: rendered-frame pose and lens at camera/VisualFrameReady (stamped with vk_presents()), with render/client.CameraWritten supplying distance and fallback; both read only"
+    },
+    "render.frame_stages": {
+      "kind": "sigdb-feature",
+      "sides": ["client"],
+      "producer": "core",
+      "class": 1,
+      "inputs": {"capabilities": ["render.gpu_frames"]},
+      "api": ["kiln_render.h stages_watch", "kiln_render.h stages_read"],
+      "evidence": ["native/services/ui/frame_stages.cpp#load_layout", "native/services/ui/frame_stages.cpp#view"],
+      "confidence": "checked",
+      "note": "World scene and colour fields. The owner's supported mask also requires the named links and a live GPU frame for availability."
+    },
+    "render.frame_glow": {
+      "kind": "sigdb-feature",
+      "sides": ["client"],
+      "producer": "core",
+      "class": 1,
+      "inputs": {"capabilities": ["render.frame_stages"]},
+      "api": ["kiln_render.h stages_read"],
+      "evidence": ["native/services/ui/frame_stages.cpp#load_layout"],
+      "confidence": "checked",
+      "note": "Two independent reads of the view's glow object agree."
+    },
+    "render.frame_output": {
+      "kind": "sigdb-feature",
+      "sides": ["client"],
+      "producer": "core",
+      "class": 1,
+      "inputs": {"capabilities": ["render.frame_stages"]},
+      "api": ["kiln_render.h stages_read"],
+      "evidence": ["native/services/ui/frame_stages.cpp#record", "native/services/ui/frame_stages.cpp#witness"],
+      "confidence": "checked",
+      "note": "The scene's output selector and both colour slots match. Require a completed pass before use."
     },
     "render.gpu_frames": {
       "kind": "sigdb-feature",
@@ -1191,10 +1231,10 @@
         "kiln_render.h gpu_frames"
       ],
       "evidence": [
-        "native/services/ui/gpu_frames_core.h:122-156",
-        "native/services/ui/gpu_frames.cpp:159-176",
-        "native/services/ui/character_preview.cpp:1380-1382",
-        "managed/services/Kiln.Ui/UiCapabilities.cs:116-136"
+        "native/services/ui/gpu_frames_core.h#sample",
+        "native/services/ui/gpu_frames.cpp#query",
+        "native/services/ui/character_preview.cpp#on_record_entry",
+        "managed/services/Kiln.Ui/UiCapabilities.cs#UiCaps.Report"
       ],
       "confidence": "checked",
       "note": "the game's GPU frame clock (kiln.render v8, 0.2.0-dev.32.17): aligned reads of the graphics device's next/submitted/completed frame and frames in flight at sigdb's captured offsets, through the application the character preview's RecordFrame entry link sees (no link of its own; off without that link); never written, hooked or called. kiln-ui lowers it when the layout check, the link or a sample fails; Kiln.Ui without kiln.render v8, and reports it wrong-side in a dedicated server (no sigdb row there)"
@@ -1213,7 +1253,7 @@
         ]
       },
       "evidence": [
-        "native/services/ui/ui.cpp:256-260"
+        "native/services/ui/ui.cpp#report_drawing_off"
       ],
       "confidence": "guess",
       "note": "kiln.ui's overlay parts (windows, draw lists); reported unavailable with the policy reason in safe idle; draws in Kiln's own overlay"
@@ -1233,12 +1273,12 @@
       "writes": [
         {
           "what": "the ammo list's selection and reveal driven by Kiln",
-          "at": "native/services/tools/ammo_runtime.inl:542-552"
+          "at": "native/services/tools/ammo_runtime.inl#reveal_setup"
         }
       ],
       "evidence": [
-        "native/services/tools/ammo_runtime.inl:542-552",
-        "sigdb/symbols/client.d/tools-presentation.json:553-570"
+        "native/services/tools/ammo_runtime.inl#reveal_setup",
+        "sigdb/symbols/client.d/tools-presentation.json#features"
       ],
       "confidence": "guess",
       "note": "the ammo list's sites (kiln.ui.ammo, tools presentation); the hooks are in ammo_runtime.inl, not read one by one"
@@ -1258,12 +1298,12 @@
       "writes": [
         {
           "what": "the ammo list's selection and reveal driven by Kiln",
-          "at": "native/services/tools/ammo_runtime.inl:542-552"
+          "at": "native/services/tools/ammo_runtime.inl#reveal_setup"
         }
       ],
       "evidence": [
-        "native/services/tools/ammo_runtime.inl:542-552",
-        "sigdb/symbols/client.d/tools-presentation.json:553-570"
+        "native/services/tools/ammo_runtime.inl#reveal_setup",
+        "sigdb/symbols/client.d/tools-presentation.json#features"
       ],
       "confidence": "guess",
       "note": "the ammo list's sites (kiln.ui.ammo, tools presentation); the hooks are in ammo_runtime.inl, not read one by one"
@@ -1283,12 +1323,12 @@
       "writes": [
         {
           "what": "the ammo list's selection and reveal driven by Kiln",
-          "at": "native/services/tools/ammo_runtime.inl:542-552"
+          "at": "native/services/tools/ammo_runtime.inl#reveal_setup"
         }
       ],
       "evidence": [
-        "native/services/tools/ammo_runtime.inl:542-552",
-        "sigdb/symbols/client.d/tools-presentation.json:553-570"
+        "native/services/tools/ammo_runtime.inl#reveal_setup",
+        "sigdb/symbols/client.d/tools-presentation.json#features"
       ],
       "confidence": "guess",
       "note": "the ammo list's sites (kiln.ui.ammo, tools presentation); the hooks are in ammo_runtime.inl, not read one by one"
@@ -1318,82 +1358,82 @@
         {
           "symbol": "ui/BackpackGridAfterDraw",
           "mode": "steer",
-          "at": "native/services/ui/backpack_scroll.cpp:1159"
+          "at": "native/services/ui/backpack_scroll.cpp#backpack_scroll_install"
         },
         {
           "symbol": "ui/BackpackGridDrawCall",
           "mode": "steer",
-          "at": "native/services/ui/backpack_scroll.cpp:1164"
+          "at": "native/services/ui/backpack_scroll.cpp#backpack_scroll_install"
         },
         {
           "symbol": "ui/BackpackChestGridAfterDraw",
           "mode": "steer",
-          "at": "native/services/ui/backpack_scroll.cpp:1169"
+          "at": "native/services/ui/backpack_scroll.cpp#backpack_scroll_install"
         },
         {
           "symbol": "ui/BackpackChestGridDrawCall",
           "mode": "steer",
-          "at": "native/services/ui/backpack_scroll.cpp:1176"
+          "at": "native/services/ui/backpack_scroll.cpp#backpack_scroll_install"
         },
         {
           "symbol": "ui/BackpackChestContainerReturn",
           "mode": "steer",
-          "at": "native/services/ui/backpack_scroll.cpp:1181"
+          "at": "native/services/ui/backpack_scroll.cpp#backpack_scroll_install"
         },
         {
           "symbol": "ui/BackpackChestContainerCall",
           "mode": "steer",
-          "at": "native/services/ui/backpack_scroll.cpp:1186"
+          "at": "native/services/ui/backpack_scroll.cpp#backpack_scroll_install"
         },
         {
           "symbol": "ui/ScrollLayoutWheelTarget",
           "mode": "steer",
-          "at": "native/services/ui/backpack_scroll.cpp:1191"
+          "at": "native/services/ui/backpack_scroll.cpp#backpack_scroll_install"
         },
         {
           "symbol": "ui/ScrollLayoutInputTarget",
           "mode": "steer",
-          "at": "native/services/ui/backpack_scroll.cpp:1196"
+          "at": "native/services/ui/backpack_scroll.cpp#backpack_scroll_install"
         },
         {
           "symbol": "ui/BackpackCollectSlots",
           "mode": "steer",
-          "at": "native/services/ui/backpack_scroll.cpp:1201"
+          "at": "native/services/ui/backpack_scroll.cpp#backpack_scroll_install"
         },
         {
           "symbol": "ui/BackpackChestCollectSlots",
           "mode": "steer",
-          "at": "native/services/ui/backpack_scroll.cpp:1210"
+          "at": "native/services/ui/backpack_scroll.cpp#backpack_scroll_install"
         },
         {
           "symbol": "ui/EntityChestFactoryCollectSlots",
           "mode": "steer",
-          "at": "native/services/ui/backpack_scroll.cpp:1219"
+          "at": "native/services/ui/backpack_scroll.cpp#backpack_scroll_install"
         },
         {
           "symbol": "ui/EntityChestStorageCollectSlots",
           "mode": "steer",
-          "at": "native/services/ui/backpack_scroll.cpp:1228"
+          "at": "native/services/ui/backpack_scroll.cpp#backpack_scroll_install"
         },
         {
           "symbol": "ui/ChestStorageScrollSize",
           "mode": "steer",
-          "at": "native/services/ui/backpack_scroll.cpp:1237"
+          "at": "native/services/ui/backpack_scroll.cpp#backpack_scroll_install"
         },
         {
           "symbol": "ui/BackpackLocalModelFill",
           "mode": "steer",
-          "at": "native/services/ui/backpack_scroll.cpp:1247"
+          "at": "native/services/ui/backpack_scroll.cpp#backpack_scroll_install"
         },
         {
           "symbol": "ui/BackpackCollectSlots",
           "mode": "steer",
-          "at": "native/services/ui/backpack_scroll.cpp:1219"
+          "at": "native/services/ui/backpack_scroll.cpp#backpack_scroll_install"
         },
         {
           "symbol": "ui/ScrollInputEval",
           "mode": "steer",
-          "at": "native/services/ui/backpack_scroll.cpp:1228"
+          "at": "native/services/ui/backpack_scroll.cpp#backpack_scroll_install"
         }
       ],
       "writes": [
@@ -1406,7 +1446,7 @@
             "ui/EntityChestFactoryCollectSlots",
             "ui/EntityChestStorageCollectSlots"
           ],
-          "at": "native/services/ui/backpack_scroll.cpp:348-362"
+          "at": "native/services/ui/backpack_scroll.cpp#seh_arm_model_vectors"
         },
         {
           "what": "native scroll view wrapped around BackpackGridDraw in BackpackTab and ChestBackpackPane with fixed viewport height when the grid exceeds available space above action bars and hints, preserving ChestRightPane",
@@ -1421,7 +1461,7 @@
             "ui/ScrollLayoutBegin",
             "ui/ScrollLayoutEnd"
           ],
-          "at": "native/services/ui/backpack_scroll.cpp:679"
+          "at": "native/services/ui/backpack_scroll.cpp#wrap_grid_scroll"
         },
         {
           "what": "overflowing StorageChest right pane viewport capped to whole visible rows without altering normal <=11-row chests",
@@ -1429,7 +1469,7 @@
             "ui/ChestStorageScrollSize",
             "ui/BackpackNodeFixedHeight"
           ],
-          "at": "native/services/ui/backpack_scroll.cpp:892-913"
+          "at": "native/services/ui/backpack_scroll.cpp#on_storage_scroll_size"
         },
         {
           "what": "dual-pane mouse-wheel evaluation isolated to each pane's outer ScrollLayout node via a stack copy of ScrollParams in ScrollInputEval (and fallback wheel/Right-Stick targets in ScrollLayoutEnd), keeping gamepad, keyboard, focus-follow, and scrollbar drag intact",
@@ -1439,23 +1479,19 @@
             "ui/ScrollLayoutInputTarget",
             "ui/ScrollLayoutWheelTarget"
           ],
-          "at": "native/services/ui/backpack_scroll.cpp:825-844"
+          "at": "native/services/ui/backpack_scroll.cpp#on_scroll_wheel_target"
         }
       ],
       "evidence": [
-        "native/services/ui/backpack_scroll.cpp:249-254",
-        "native/services/ui/backpack_scroll.cpp:348-362",
-        "native/services/ui/backpack_scroll.cpp:679",
-        "native/services/ui/backpack_scroll.cpp:751-768",
-        "native/services/ui/backpack_scroll.cpp:825-844",
-        "native/services/ui/backpack_scroll.cpp:892-913",
-        "native/services/ui/backpack_scroll.cpp:1160-1244",
-        "sigdb/symbols/client.d/backpack-scroll.json:1",
-        "native/services/ui/backpack_scroll.cpp:249-254",
-        "native/services/ui/backpack_scroll.cpp:348-362",
-        "native/services/ui/backpack_scroll.cpp:751-768",
-        "native/services/ui/backpack_scroll.cpp:825-867",
-        "native/services/ui/backpack_scroll.cpp:892-915"
+        "native/services/ui/backpack_scroll.cpp#report",
+        "native/services/ui/backpack_scroll.cpp#seh_arm_model_vectors",
+        "native/services/ui/backpack_scroll.cpp#wrap_grid_scroll",
+        "native/services/ui/backpack_scroll.cpp#before_chest_container",
+        "native/services/ui/backpack_scroll.cpp#on_scroll_wheel_target",
+        "native/services/ui/backpack_scroll.cpp#on_storage_scroll_size",
+        "native/services/ui/backpack_scroll.cpp#backpack_scroll_install",
+        "sigdb/symbols/client.d/backpack-scroll.json",
+        "native/services/ui/backpack_scroll.cpp#on_scroll_input_eval"
       ],
       "confidence": "checked",
       "note": "native Backpack grid scrolling and >128 slot vector growth across BackpackTab and EntityChestWindow transfer screens (kiln#206, contributed by sdfox945): vanilla backpacks (<=128, fitting in viewport) stay inline and unwrapped; crash-guarded via kiln/state/backpack-scroll.trying/.off; off via kiln.json ui.backpackScroll=false or KILN_BACKPACK_SCROLL=0"
@@ -1479,12 +1515,12 @@
         {
           "symbol": "ui/BackpackGridItemSlotCall",
           "mode": "steer",
-          "at": "native/services/ui/backpack_scroll.cpp:966"
+          "at": "native/services/ui/backpack_scroll.cpp#install_chest_viewport"
         },
         {
           "symbol": "ui/ScrollInputEval",
           "mode": "steer",
-          "at": "native/services/ui/backpack_scroll.cpp:878"
+          "at": "native/services/ui/backpack_scroll.cpp#on_scroll_input_eval"
         }
       ],
       "writes": [
@@ -1501,7 +1537,7 @@
             "ui/bp.viewport_focus_slot",
             "ui/bp.viewport_item_slot"
           ],
-          "at": "native/services/ui/backpack_scroll.cpp:798-800"
+          "at": "native/services/ui/backpack_scroll.cpp#seh_clear_draw"
         },
         {
           "what": "kiln#258: in gamepad mode, a stack copy of ScrollInputEval's parameters without the right-stick keys for the transfer window pane without the selector",
@@ -1512,12 +1548,12 @@
             "ui/list.hot_key_mask",
             "ui/list.hot_keys"
           ],
-          "at": "native/services/ui/backpack_scroll.cpp:878"
+          "at": "native/services/ui/backpack_scroll.cpp#on_scroll_input_eval"
         }
       ],
       "evidence": [
-        "native/services/ui/backpack_scroll.cpp:953-966",
-        "native/services/ui/backpack_scroll.cpp:810"
+        "native/services/ui/backpack_scroll.cpp#install_chest_viewport",
+        "native/services/ui/backpack_scroll.cpp#on_grid_item_slot"
       ],
       "confidence": "checked"
     },
@@ -1536,12 +1572,12 @@
       "writes": [
         {
           "what": "see ui.character_preview_backend",
-          "at": "native/services/ui/character_preview.cpp:1087"
+          "at": "native/services/ui/character_preview.cpp#report_capability_now"
         }
       ],
       "evidence": [
-        "native/services/ui/character_preview.cpp:1087",
-        "managed/services/Kiln.Ui/UiCharacterPreview.cs:191"
+        "native/services/ui/character_preview.cpp#report_capability_now",
+        "managed/services/Kiln.Ui/UiCharacterPreview.cs#Ui.CharacterPreviewCapability"
       ],
       "confidence": "guess",
       "note": "the managed preview row over kiln.preview"
@@ -1557,22 +1593,22 @@
         {
           "symbol": "preview/RecordHook",
           "mode": "steer",
-          "at": "native/services/ui/character_preview.cpp:1629"
+          "at": "native/services/ui/character_preview.cpp#preview_backend_install"
         },
         {
           "symbol": "preview/TeardownHook",
           "mode": "steer",
-          "at": "native/services/ui/character_preview.cpp:1623"
+          "at": "native/services/ui/character_preview.cpp#preview_backend_install"
         },
         {
           "symbol": "preview/UiSlotHook",
           "mode": "observe",
-          "at": "native/services/ui/character_preview.cpp:1639"
+          "at": "native/services/ui/character_preview.cpp#preview_backend_install"
         },
         {
           "symbol": "preview/RendererInit",
           "mode": "steer",
-          "at": "native/services/ui/character_preview.cpp:1644"
+          "at": "native/services/ui/character_preview.cpp#preview_backend_install"
         }
       ],
       "writes": [
@@ -1581,7 +1617,7 @@
           "via": [
             "preview/RendererInit"
           ],
-          "at": "native/services/ui/character_preview.cpp:1429-1463"
+          "at": "native/services/ui/character_preview.cpp#on_renderer_init"
         },
         {
           "what": "a preview scene created, updated and rendered into Kiln's image through the game's preview functions",
@@ -1592,20 +1628,20 @@
             "preview/ImageAllocate",
             "preview/Destroy"
           ],
-          "at": "native/services/ui/character_preview.cpp:1480-1510"
+          "at": "native/services/ui/character_preview.cpp#preview_backend_resolve"
         },
         {
           "what": "sets the auto-size flag on the 3D scene of Kiln's own preview, right after the factory, so the recorder builds that scene's picture targets",
           "via": [
             "preview/Factory"
           ],
-          "at": "native/services/ui/character_preview.cpp:736-737"
+          "at": "native/services/ui/character_preview.cpp#GameEngine::create"
         }
       ],
       "evidence": [
-        "native/services/ui/character_preview.cpp:236-238",
-        "native/services/ui/character_preview.cpp:1480-1510",
-        "native/services/ui/character_preview.cpp:1622-1641"
+        "native/services/ui/character_preview.cpp#preview_inputs_install",
+        "native/services/ui/character_preview.cpp#preview_backend_resolve",
+        "native/services/ui/character_preview.cpp#preview_backend_install"
       ],
       "confidence": "guess",
       "note": "a local-character preview rendered with the game's preview factory; its record and teardown hooks steer the frame"
@@ -1621,7 +1657,7 @@
         {
           "symbol": "ui/CraftingMenu",
           "mode": "steer",
-          "at": "native/services/ui/game.cpp:890"
+          "at": "native/services/ui/game.cpp#game_install"
         }
       ],
       "writes": [
@@ -1630,12 +1666,11 @@
           "via": [
             "ui/CraftingMenu"
           ],
-          "at": "native/services/ui/game.cpp:890"
+          "at": "native/services/ui/game.cpp#game_install"
         }
       ],
       "evidence": [
-        "native/services/ui/game.cpp:852",
-        "native/services/ui/game.cpp:890"
+        "native/services/ui/game.cpp#game_install"
       ],
       "confidence": "guess",
       "note": "the crafting menu hooked (Kiln's crafting extensions); the handler was not read"
@@ -1692,70 +1727,70 @@
           "ui/sys.canvas_h"
         ],
         "literals": [
-          "native/core/src/services/ui_native_damagenumbers.cpp:363 0x400 (HitEvent size bound for queued DamagePoint entry)",
-          "native/core/src/services/ui_native_damagenumbers.cpp:473 8 (Sys10 frame header nanosecond clock offset read inside DoAllDamagePoints)"
+          "native/core/src/services/ui_native_damagenumbers.cpp#read_sigdb_and_types 0x400 (HitEvent size bound for queued DamagePoint entry)",
+          "native/core/src/services/ui_native_damagenumbers.cpp#read_frame_context 8 (Sys10 frame header nanosecond clock offset read inside DoAllDamagePoints)"
         ]
       },
       "hooks": [
         {
           "symbol": "ui/GameUiFrame",
           "mode": "observe",
-          "at": "native/core/src/services/ui_native_damagenumbers.cpp:1307"
+          "at": "native/core/src/services/ui_native_damagenumbers.cpp#ensure_prepared_locked"
         },
         {
           "symbol": "ui/DoAllDamagePoints",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_damagenumbers.cpp:1328"
+          "at": "native/core/src/services/ui_native_damagenumbers.cpp#ensure_prepared_locked"
         },
         {
           "symbol": "ui/DrawDamageNumberValue",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_damagenumbers.cpp:1346"
+          "at": "native/core/src/services/ui_native_damagenumbers.cpp#ensure_prepared_locked"
         },
         {
           "symbol": "ui/DrawDamageLabels",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_damagenumbers.cpp:1368"
+          "at": "native/core/src/services/ui_native_damagenumbers.cpp#ensure_prepared_locked"
         },
         {
           "symbol": "ui/DmgBeforeLabelStamps",
           "mode": "observe",
-          "at": "native/core/src/services/ui_native_damagenumbers.cpp:1428"
+          "at": "native/core/src/services/ui_native_damagenumbers.cpp#ensure_prepared_locked"
         },
         {
           "symbol": "ui/DmgNumberAfterAnim",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_damagenumbers.cpp:1453"
+          "at": "native/core/src/services/ui_native_damagenumbers.cpp#ensure_prepared_locked"
         },
         {
           "symbol": "ui/DmgValAfterFormat",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_damagenumbers.cpp:1384"
+          "at": "native/core/src/services/ui_native_damagenumbers.cpp#ensure_prepared_locked"
         },
         {
           "symbol": "ui/DmgValAfterTextLine",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_damagenumbers.cpp:1397"
+          "at": "native/core/src/services/ui_native_damagenumbers.cpp#ensure_prepared_locked"
         },
         {
           "symbol": "ui/DmgImmuneTextCall",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_damagenumbers.cpp:1410"
+          "at": "native/core/src/services/ui_native_damagenumbers.cpp#ensure_prepared_locked"
         },
         {
           "symbol": "ui/DmgImmuneDrawCall",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_damagenumbers.cpp:1423"
+          "at": "native/core/src/services/ui_native_damagenumbers.cpp#ensure_prepared_locked"
         },
         {
           "symbol": "ui/DmgLabelTextCall",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_damagenumbers.cpp:1466"
+          "at": "native/core/src/services/ui_native_damagenumbers.cpp#ensure_prepared_locked"
         },
         {
           "symbol": "ui/DmgLabelDrawCall",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_damagenumbers.cpp:1479"
+          "at": "native/core/src/services/ui_native_damagenumbers.cpp#ensure_prepared_locked"
         }
       ],
       "writes": [
@@ -1765,7 +1800,7 @@
             "ui/DmgNumberAfterAnim",
             "ui/DrawDamageNumberValue"
           ],
-          "at": "native/core/src/services/ui_native_damagenumbers.cpp:949"
+          "at": "native/core/src/services/ui_native_damagenumbers.cpp#handle_after_anim"
         },
         {
           "what": "writes custom GameText view (UTF-8 ptr, len, FNV) to the formatted number buffer, Immune text view, or hit-label text view, and overrides NativeTextLine colour bits, flags, ABGR fill colour, and scaled outline alpha",
@@ -1786,7 +1821,7 @@
             "ui/dmg.lbl_fnv",
             "ui/dmg.lbl_text_obj"
           ],
-          "at": "native/core/src/services/ui_native_damagenumbers.cpp:1003"
+          "at": "native/core/src/services/ui_native_damagenumbers.cpp#write_game_text_fields"
         }
       ],
       "api": [
@@ -1803,13 +1838,12 @@
         "KilnUiDamageNumbersApi"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/ui-damage-numbers.json:1",
-        "sigdb/symbols/client.d/sites-ui-core-client.json:1",
-        "native/core/src/services/ui_native_damagenumbers.cpp:274-371",
-        "native/core/src/services/ui_native_damagenumbers.cpp:466-492",
-        "native/core/src/services/ui_native_damagenumbers.cpp:968-1341",
-        "native/core/src/services/ui_native_damagenumbers.cpp:1307-1354",
-        "native/services/ui/tests/ui_damagenumbers_sigdb_test.py:1-233"
+        "sigdb/symbols/client.d/ui-damage-numbers.json",
+        "sigdb/symbols/client.d/sites-ui-core-client.json",
+        "native/core/src/services/ui_native_damagenumbers.cpp#read_sigdb_and_types",
+        "native/core/src/services/ui_native_damagenumbers.cpp#read_frame_context",
+        "native/core/src/services/ui_native_damagenumbers.cpp#ensure_prepared_locked",
+        "native/services/ui/tests/ui_damagenumbers_sigdb_test.py"
       ],
       "confidence": "guess",
       "note": "Read from clients 27054636, 27063612, 27093864, and 27234833 (static RE; all 8 mid-hook sites and raw hooks verified by ui_damagenumbers_sigdb_test.py and kiln-fptool). Not yet seen in a running game."
@@ -1855,24 +1889,24 @@
           "ui/sys.canvas_h"
         ],
         "literals": [
-          "native/core/src/services/ui_native_enemybars.cpp:237 8 (Sys10 frame header nanosecond clock offset read from GameUiFrame arg1)"
+          "native/core/src/services/ui_native_enemybars.cpp#read_frame_metrics 8 (Sys10 frame header nanosecond clock offset read from GameUiFrame arg1)"
         ]
       },
       "hooks": [
         {
           "symbol": "ui/GameUiFrame",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_enemybars.cpp:587"
+          "at": "native/core/src/services/ui_native_enemybars.cpp#ensure_ready"
         },
         {
           "symbol": "ui/DoCachedHealthWidgets",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_enemybars.cpp:615"
+          "at": "native/core/src/services/ui_native_enemybars.cpp#ensure_ready"
         },
         {
           "symbol": "ui/EnemyBarGate",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_enemybars.cpp:637"
+          "at": "native/core/src/services/ui_native_enemybars.cpp#ensure_ready"
         }
       ],
       "writes": [
@@ -1881,7 +1915,7 @@
           "via": [
             "ui/EnemyBarGate"
           ],
-          "at": "native/core/src/services/ui_native_enemybars.cpp:538"
+          "at": "native/core/src/services/ui_native_enemybars.cpp#on_enemy_bar_gate"
         }
       ],
       "api": [
@@ -1899,13 +1933,12 @@
         "KilnUiEnemyBarsApi"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/ui-enemy-bars.json:1",
-        "sigdb/symbols/client.d/sites-ui-core-client.json:187",
-        "native/core/src/services/ui_native_enemybars.cpp:159-226",
-        "native/core/src/services/ui_native_enemybars.cpp:229-256",
-        "native/core/src/services/ui_native_enemybars.cpp:533-643",
-        "native/core/src/services/ui_native_enemybars.cpp:587-648",
-        "native/services/ui/tests/ui_enemybars_sigdb_test.py:1-258"
+        "sigdb/symbols/client.d/ui-enemy-bars.json",
+        "sigdb/symbols/client.d/sites-ui-core-client.json#ui/EntityNpcGate",
+        "native/core/src/services/ui_native_enemybars.cpp#read_sigdb_and_layout",
+        "native/core/src/services/ui_native_enemybars.cpp#read_frame_metrics",
+        "native/core/src/services/ui_native_enemybars.cpp#ensure_ready",
+        "native/services/ui/tests/ui_enemybars_sigdb_test.py"
       ],
       "confidence": "guess",
       "note": "Read across all 6 pinned client builds (26404966..27234833); ui/EnemyBarGate site contract verified by ui_enemybars_sigdb_test.py and kiln-fptool across all 6 EXEs. Not yet seen in a running game."
@@ -1924,7 +1957,7 @@
         ]
       },
       "evidence": [
-        "native/services/ui/ui.cpp:256-260"
+        "native/services/ui/ui.cpp#report_drawing_off"
       ],
       "confidence": "guess",
       "note": "kiln.ui's overlay parts (windows, draw lists); reported unavailable with the policy reason in safe idle; draws in Kiln's own overlay"
@@ -1939,11 +1972,11 @@
       "writes": [
         {
           "what": "game UI built or driven by Kiln inside the UI frame",
-          "at": "native/services/ui/popups.cpp:188"
+          "at": "native/services/ui/popups.cpp#popups_install"
         }
       ],
       "evidence": [
-        "native/services/ui/popups.cpp:188"
+        "native/services/ui/popups.cpp#popups_install"
       ],
       "confidence": "guess",
       "note": "a game UI element Kiln draws or drives inside the game's UI frame (ui/GameUiFrame); the call path was not walked, class 3 by default"
@@ -1968,8 +2001,8 @@
         "Ui.GameCompass.TryPlace"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/ui-game-hud.json:1",
-        "native/core/src/services/ui_native_gamehud.cpp:198-215"
+        "sigdb/symbols/client.d/ui-game-hud.json",
+        "native/core/src/services/ui_native_gamehud.cpp#load_compass"
       ],
       "confidence": "guess",
       "note": "No hook: the game compass's layout (Find's measurement) for Kiln.Ui to draw marks over it; rules/client.HudCompass is the build's guard. Not yet seen in a running game."
@@ -1985,17 +2018,17 @@
         {
           "symbol": "ui/ActionHints",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_gamehud.cpp:489"
+          "at": "native/core/src/services/ui_native_gamehud.cpp#prepare"
         },
         {
           "symbol": "ui/ActionHint",
           "mode": "observe",
-          "at": "native/core/src/services/ui_native_gamehud.cpp:485"
+          "at": "native/core/src/services/ui_native_gamehud.cpp#prepare"
         },
         {
           "symbol": "ui/ActionHintCopied",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_gamehud.cpp:451"
+          "at": "native/core/src/services/ui_native_gamehud.cpp#prepare"
         }
       ],
       "writes": [
@@ -2011,7 +2044,7 @@
             "ui/hint.text",
             "ui/hint.text_flag"
           ],
-          "at": "native/core/src/services/ui_native_gamehud.cpp:248"
+          "at": "native/core/src/services/ui_native_gamehud.cpp#handle_bar"
         },
         {
           "what": "Kiln's binding written into ActionHint's own stack copy of the action's binding record (rbp + ui/hint.copy) for one of Kiln's entries; the game's binding table is never written",
@@ -2033,7 +2066,7 @@
             "ui/hintkey.mouse_code",
             "ui/hintkey.pad_code"
           ],
-          "at": "native/core/src/services/ui_native_gamehud.cpp:282"
+          "at": "native/core/src/services/ui_native_gamehud.cpp#handle_copied"
         }
       ],
       "api": [
@@ -2041,10 +2074,10 @@
         "Ui.GameHints.Available"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/ui-game-hud.json:1",
-        "native/core/src/services/ui_native_gamehud.cpp:152-196",
-        "native/core/src/services/ui_native_gamehud.cpp:252-304",
-        "native/core/src/services/ui_gamehud_core.h:1"
+        "sigdb/symbols/client.d/ui-game-hud.json",
+        "native/core/src/services/ui_native_gamehud.cpp#load_hints",
+        "native/core/src/services/ui_native_gamehud.cpp#handle_copied",
+        "native/core/src/services/ui_gamehud_core.h"
       ],
       "confidence": "guess",
       "note": "Read from the game's code and Greeneye's MIT mods (Quick Deposit, The Worst Map Mod); not yet seen in a running game. The record's inner layout (ui/hintkey.*, ui/hintpad.*) is fixed in sigdb, guarded against the captured record size. Off on client 26430625 (no text-flag capture)."
@@ -2060,17 +2093,17 @@
         {
           "symbol": "ui/UiScopeOpen",
           "mode": "observe",
-          "at": "native/core/src/services/ui_native_gamehud.cpp:353"
+          "at": "native/core/src/services/ui_native_gamehud.cpp#install_parts"
         },
         {
           "symbol": "ui/UiScopeClose",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_gamehud.cpp:343"
+          "at": "native/core/src/services/ui_native_gamehud.cpp#install_parts"
         },
         {
           "symbol": "ui/GameUiFrame",
           "mode": "observe",
-          "at": "native/core/src/services/ui_native_gamehud.cpp:350"
+          "at": "native/core/src/services/ui_native_gamehud.cpp#install_parts"
         }
       ],
       "writes": [
@@ -2086,7 +2119,7 @@
             "ui/node.pos",
             "ui/node.rect"
           ],
-          "at": "native/core/src/services/ui_gamehud_parts_core.h:431"
+          "at": "native/core/src/services/ui_gamehud_parts_core.h#apply_position"
         },
         {
           "what": "the game's own debug outline byte of a part's scope set at its open, when the edit asks for the outline (the game clears it at every open)",
@@ -2097,7 +2130,7 @@
             "ui/scope.node",
             "ui/scope.outline"
           ],
-          "at": "native/core/src/services/ui_gamehud_parts_core.h:567"
+          "at": "native/core/src/services/ui_gamehud_parts_core.h#Engine::after_open"
         }
       ],
       "api": [
@@ -2105,11 +2138,11 @@
         "kiln.ui.gamehud: set_part_edits"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/ui-game-hud-parts.json:1",
-        "native/core/src/services/ui_native_gamehud.cpp:294",
-        "native/core/src/services/ui_gamehud_parts_core.h:567",
-        "native/core/src/services/ui_gamehud_parts_core.h:611",
-        "native/core/tests/ui_game_hud_parts_sigdb_test.py:1"
+        "sigdb/symbols/client.d/ui-game-hud-parts.json",
+        "native/core/src/services/ui_native_gamehud.cpp#load_parts",
+        "native/core/src/services/ui_gamehud_parts_core.h#Engine::after_open",
+        "native/core/src/services/ui_gamehud_parts_core.h#Engine::before_close",
+        "native/core/tests/ui_game_hud_parts_sigdb_test.py"
       ],
       "confidence": "guess",
       "note": "After EMF's HUD editor (MIT; its offsets read again for client 27234833 and its four signatures matched there). Static analysis only, nothing run in a game: not seen in a running game. LOOT (lootLogRoot) and MULTITOOL (multiToolRoot) are not opened through UiScopeOpen with their hash on this build, so those two are never seen."
@@ -2130,12 +2163,12 @@
         {
           "symbol": "ui/UiScopeOpen",
           "mode": "observe",
-          "at": "native/core/src/services/ui_native_gamehud.cpp:353"
+          "at": "native/core/src/services/ui_native_gamehud.cpp#install_parts"
         },
         {
           "symbol": "ui/UiScopeClose",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_gamehud.cpp:343"
+          "at": "native/core/src/services/ui_native_gamehud.cpp#install_parts"
         }
       ],
       "writes": [
@@ -2161,20 +2194,63 @@
             "ui/dl.xform_index",
             "ui/dl.xform_flag"
           ],
-          "at": "native/core/src/services/ui_gamehud_parts_core.h:740"
+          "at": "native/core/src/services/ui_gamehud_parts_core.h#Engine::scale_open"
         }
       ],
       "api": [
         "kiln.ui.gamehud: set_part_edits (the edit's scale)"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/ui-game-hud-parts.json:1",
-        "native/core/src/services/ui_gamehud_parts_core.h:740",
-        "native/core/src/services/ui_gamehud_parts_core.h:763",
-        "native/core/tests/ui_game_hud_parts_sigdb_test.py:1"
+        "sigdb/symbols/client.d/ui-game-hud-parts.json",
+        "native/core/src/services/ui_gamehud_parts_core.h#Engine::scale_open",
+        "native/core/src/services/ui_gamehud_parts_core.h#Engine::scale_close",
+        "native/core/tests/ui_game_hud_parts_sigdb_test.py"
       ],
       "confidence": "guess",
       "note": "After EMF's HUD editor (live on EMF's builds 1287369 and 1317040, 4408 pushes and 4408 pops in its spike). Static analysis only for Kiln's definition on client 27234833: not seen in a running game. ui/xform.entry_size is a fixed value, checked against UiPopTransform's index arithmetic by ui_game_hud_parts_sigdb_test.py."
+    },
+    "ui.game_hud_play_hide": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui.gamehud",
+      "class": 4,
+      "hooks": [
+        {
+          "symbol": "ui/PlayStateUiOpacity",
+          "mode": "steer",
+          "at": "native/core/src/services/ui_native_gamehud.cpp#prepare_play_hide"
+        }
+      ],
+      "writes": [
+        {
+          "what": "sets PlayStateUi's outer opacity scope float (xmm0) to 0.0f while a play-display hold is active and hud_screen == InGame; menus, dialogs, pause, chat, and death screen are untouched",
+          "via": [
+            "ui/PlayStateUiOpacity",
+            "ui/UiApp"
+          ],
+          "constants": [
+            "ui/ui.data",
+            "ui/state.ui_state",
+            "ui/state.play",
+            "ui/play.hud_screen"
+          ],
+          "at": "native/core/src/services/ui_gamehud_parts_core.h#PlayHideEngine::apply"
+        }
+      ],
+      "api": [
+        "kiln.ui.gamehud: set_play_hidden",
+        "kiln.ui.gamehud: play_hidden"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/ui-game-hud-play-hide.json",
+        "native/core/src/services/ui_native_gamehud.cpp#prepare_play_hide",
+        "native/core/src/services/ui_gamehud_parts_core.h#PlayHideEngine::apply",
+        "native/core/tests/ui_game_hud_parts_sigdb_test.py"
+      ],
+      "confidence": "guess",
+      "note": "Static analysis only across client builds 26430625..27410447: PlayStateUiOpacity matches once in PlayStateUi on every build; not yet seen in a running game."
     },
     "ui.language": {
       "kind": "sigdb-feature",
@@ -2192,7 +2268,7 @@
         "Ui.Language"
       ],
       "evidence": [
-        "native/services/ui/game.cpp:792"
+        "native/services/ui/game.cpp#game_install"
       ],
       "confidence": "checked",
       "note": "the UI's current language read from the loca pool"
@@ -2208,7 +2284,7 @@
         {
           "symbol": "ui/MainMenuEntry",
           "mode": "steer",
-          "at": "native/services/ui/game.cpp:838"
+          "at": "native/services/ui/game.cpp#game_install"
         }
       ],
       "writes": [
@@ -2219,15 +2295,14 @@
             "ui/MainMenuSettingsA",
             "ui/MainMenuSettingsB"
           ],
-          "at": "native/services/ui/game.cpp:838"
+          "at": "native/services/ui/game.cpp#game_install"
         }
       ],
       "api": [
         "PageTools"
       ],
       "evidence": [
-        "native/services/ui/game.cpp:793-794",
-        "native/services/ui/game.cpp:838"
+        "native/services/ui/game.cpp#game_install"
       ],
       "confidence": "guess",
       "note": "Kiln's entry inserted into the game's main menu (the hook on MainMenuEntry steers the menu build)"
@@ -2242,11 +2317,11 @@
       "writes": [
         {
           "what": "game UI built or driven by Kiln inside the UI frame",
-          "at": "native/services/ui/menu_footer.cpp:470"
+          "at": "native/services/ui/menu_footer.cpp#footer_install"
         }
       ],
       "evidence": [
-        "native/services/ui/menu_footer.cpp:470"
+        "native/services/ui/menu_footer.cpp#footer_install"
       ],
       "confidence": "guess",
       "note": "a game UI element Kiln draws or drives inside the game's UI frame (ui/GameUiFrame); the call path was not walked, class 3 by default"
@@ -2261,11 +2336,11 @@
       "writes": [
         {
           "what": "game UI built or driven by Kiln inside the UI frame",
-          "at": "native/services/ui/menu_page.cpp:256"
+          "at": "native/services/ui/menu_page.cpp#page_install"
         }
       ],
       "evidence": [
-        "native/services/ui/menu_page.cpp:256"
+        "native/services/ui/menu_page.cpp#page_install"
       ],
       "confidence": "guess",
       "note": "a game UI element Kiln draws or drives inside the game's UI frame (ui/GameUiFrame); the call path was not walked, class 3 by default"
@@ -2280,11 +2355,11 @@
       "writes": [
         {
           "what": "game UI built or driven by Kiln inside the UI frame",
-          "at": "native/services/ui/menu_page.cpp:281"
+          "at": "native/services/ui/menu_page.cpp#page_install"
         }
       ],
       "evidence": [
-        "native/services/ui/menu_page.cpp:281"
+        "native/services/ui/menu_page.cpp#page_install"
       ],
       "confidence": "guess",
       "note": "a game UI element Kiln draws or drives inside the game's UI frame (ui/GameUiFrame); the call path was not walked, class 3 by default"
@@ -2299,11 +2374,11 @@
       "writes": [
         {
           "what": "game UI built or driven by Kiln inside the UI frame",
-          "at": "native/services/ui/menu_scroll.cpp:156"
+          "at": "native/services/ui/menu_scroll.cpp#report"
         }
       ],
       "evidence": [
-        "native/services/ui/menu_scroll.cpp:156"
+        "native/services/ui/menu_scroll.cpp#report"
       ],
       "confidence": "guess",
       "note": "a game UI element Kiln draws or drives inside the game's UI frame (ui/GameUiFrame); the call path was not walked, class 3 by default"
@@ -2326,7 +2401,7 @@
         {
           "symbol": "ui/UiRegistryDestroy",
           "mode": "observe",
-          "at": "native/services/ui/native_images.cpp:410"
+          "at": "native/services/ui/native_images.cpp#ready"
         }
       ],
       "writes": [
@@ -2337,7 +2412,7 @@
             "ui/ImageUpload",
             "preview/ImageRelease"
           ],
-          "at": "native/services/ui/native_images.cpp:145-161"
+          "at": "native/services/ui/native_images.cpp#GameEngine"
         },
         {
           "what": "entries of the game's UI image registry for those images: registered once, bound on every use, unregistered after the GPU is done (on the UI thread)",
@@ -2346,16 +2421,16 @@
             "ui/BindImage",
             "ui/UiImageUnregister"
           ],
-          "at": "native/services/ui/native_images.cpp:188-213"
+          "at": "native/services/ui/native_images.cpp#GameEngine::bind"
         }
       ],
       "api": [
         "kiln_native_image.h (Kiln-internal: kiln.map's layers)"
       ],
       "evidence": [
-        "native/services/ui/native_images.cpp:354-366",
-        "native/services/ui/character_preview.cpp:1386-1394",
-        "native/services/ui/game.cpp:818"
+        "native/services/ui/native_images.cpp#frame",
+        "native/services/ui/character_preview.cpp#on_record_hook",
+        "native/services/ui/game.cpp#game_install"
       ],
       "confidence": "guess",
       "note": "kiln.ui.native_image v1 (kiln#184, Kiln-internal): keyed RGBA8 tiles kiln.map's layers supply, uploaded into the game's own GPU images at a pace the game's upload heap takes, handed out as the game's UI image ids, recycled only once the GPU frame clock is past their last use; a fault in a game call turns it off for the session and kiln-ui lowers this row. Not run in a game yet (the lab check and bisdat's roads test cover it)"
@@ -2378,7 +2453,7 @@
         {
           "symbol": "outline/InstanceUpload",
           "mode": "steer",
-          "at": "native/services/ui/mesh_glow.cpp:598"
+          "at": "native/services/ui/mesh_glow.cpp#ensure_upload_tap"
         }
       ],
       "writes": [
@@ -2389,7 +2464,7 @@
             "ui/ImageUpload",
             "preview/ImageRelease"
           ],
-          "at": "native/services/ui/overlay_store.cpp:109-132"
+          "at": "native/services/ui/overlay_store.cpp#GameEngine::allocate"
         },
         {
           "what": "slots of the game's bindless texture table: ranges of 128 taken from the game's allocator for the device's life, and the overlay's images bound into them on the UI thread",
@@ -2397,7 +2472,7 @@
             "render/AllocateBindlessRange",
             "ui/BindImage"
           ],
-          "at": "native/services/ui/overlay_store.cpp:133-152"
+          "at": "native/services/ui/overlay_store.cpp#GameEngine::range"
         },
         {
           "what": "the unused top bytes of RenderInstanceData.albedoTintDefaultColors[0..2] (the table's bindless slot and the character's row) in the transient stack copy, right before UploadInstance, in the tap the held-weapon glow uses; instances whose reference changes are marked with outline/MarkDirty(flag 2); CPU RenderInstance is not written",
@@ -2406,16 +2481,16 @@
             "outline/MarkDirty"
           ],
           "literals": [
-            "native/services/ui/overlay_patch.h:29 albedoTintDefaultColors at +96 of the 128-byte RenderInstanceData; the overlay is linked only into a shader whose instance struct has this layout (overlay_patch.cpp)"
+            "native/services/ui/overlay_patch.h#kTintOffset albedoTintDefaultColors at +96 of the 128-byte RenderInstanceData; the overlay is linked only into a shader whose instance struct has this layout (overlay_patch.cpp)"
           ],
-          "at": "native/services/ui/mesh_glow.cpp:164"
+          "at": "native/services/ui/mesh_glow.cpp#seh_inject"
         }
       ],
       "api": [],
       "evidence": [
-        "native/services/ui/overlay_store.cpp:264-288",
-        "native/services/ui/character_preview.cpp:1387-1406",
-        "native/services/ui/game.cpp:819"
+        "native/services/ui/overlay_store.cpp#ready",
+        "native/services/ui/character_preview.cpp#on_record_hook",
+        "native/services/ui/game.cpp#game_install"
       ],
       "confidence": "checked",
       "note": "the whole-character overlay's GPU side: a fault in a game call turns it off for the session with one log line. Seen on a Windows client over players, villagers and creatures: body, armour, hair and a held weapon"
@@ -2430,11 +2505,11 @@
       "writes": [
         {
           "what": "game UI built or driven by Kiln inside the UI frame",
-          "at": "native/services/ui/popups.cpp:176"
+          "at": "native/services/ui/popups.cpp#popups_install"
         }
       ],
       "evidence": [
-        "native/services/ui/popups.cpp:176"
+        "native/services/ui/popups.cpp#popups_install"
       ],
       "confidence": "guess",
       "note": "a game UI element Kiln draws or drives inside the game's UI frame (ui/GameUiFrame); the call path was not walked, class 3 by default"
@@ -2459,13 +2534,13 @@
         {
           "symbol": "ui/ItemViewerPlace",
           "mode": "observe",
-          "at": "native/services/ui/popups.cpp:216"
+          "at": "native/services/ui/popups.cpp#popups_install"
         }
       ],
       "evidence": [
-        "native/services/ui/popups.cpp:208",
-        "native/services/ui/popups.cpp:128",
-        "native/services/ui/popups.cpp:154"
+        "native/services/ui/popups.cpp#popups_install",
+        "native/services/ui/popups.cpp#note_tooltip",
+        "native/services/ui/popups.cpp#viewer_row"
       ],
       "confidence": "checked",
       "note": "the game's floating item tooltip over the inventory (GitHub issue 360): a checked read-only tap on ItemViewerWindow's place call reads the panel's node (rcx) and position (rdx), then the node's laid-out size (node + ui/node.rect, a guarded read); kiln.ui publishes the rectangle with the popup panels and Kiln.Ui leaves out the Ui.Inventory marks under it. Nothing of the game is written, no game function is called. Read only while ui.popups is on (popups_install). Where the feature resolved but the tap is not resolved, refused at start or switched off after a fault, kiln.ui reports the row faulted (viewer_row). Not seen in a running game"
@@ -2482,24 +2557,24 @@
           "keen::HudScreenType.AltarUpgrade"
         ],
         "literals": [
-          "native/core/src/services/ui_native_screenrows.cpp:288 7 (KILN_UI_STATE_PLAY, kiln_ui.h: the game's in-game UI state; rows draw only while it holds)"
+          "native/core/src/services/ui_native_screenrows.cpp#read_hud 7 (KILN_UI_STATE_PLAY, kiln_ui.h: the game's in-game UI state; rows draw only while it holds)"
         ]
       },
       "hooks": [
         {
           "symbol": "ui/screen_rows.AltarUpgrade.values.before",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_screenrows.cpp:263"
+          "at": "native/core/src/services/ui_native_screenrows.cpp#install_screen"
         },
         {
           "symbol": "ui/screen_rows.AltarUpgrade.values.after",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_screenrows.cpp:263"
+          "at": "native/core/src/services/ui_native_screenrows.cpp#install_screen"
         },
         {
           "symbol": "ui/screen_rows.AltarUpgrade.actions.after",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_screenrows.cpp:263"
+          "at": "native/core/src/services/ui_native_screenrows.cpp#install_screen"
         }
       ],
       "writes": [
@@ -2517,7 +2592,7 @@
             "ui/screen_rows.AltarUpgrade.value_frame",
             "ui/screen_rows.AltarUpgrade.value_node"
           ],
-          "at": "native/core/src/services/ui_values_service.cpp:461"
+          "at": "native/core/src/services/ui_values_service.cpp#draw_screen_value"
         },
         {
           "what": "Kiln's action rows drawn among the screen's menu entries by the game's menu entry ui/SystemMenuEntry(label, 1, 0); its activation is queued as a press for the row's owner",
@@ -2525,7 +2600,7 @@
             "ui/SystemMenuEntry",
             "ui/screen_rows.AltarUpgrade.actions.after"
           ],
-          "at": "native/core/src/services/ui_values_service.cpp:482"
+          "at": "native/core/src/services/ui_values_service.cpp#draw_screen_action"
         }
       ],
       "api": [
@@ -2535,13 +2610,13 @@
         "KilnUiScreenRowsApi.set_rows"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/ui-screen-rows.json:1",
-        "native/core/src/services/ui_native_screenrows.cpp:215-244",
-        "native/core/src/services/ui_native_screenrows.cpp:248-263",
-        "native/core/src/services/ui_native_screenrows.cpp:282-293",
-        "native/core/src/services/ui_native_screenrows.cpp:407-494",
-        "native/core/src/services/ui_values_service.cpp:434-474",
-        "native/services/ui/tests/ui_screen_rows_sigdb_test.py:133-175"
+        "sigdb/symbols/client.d/ui-screen-rows.json",
+        "native/core/src/services/ui_native_screenrows.cpp#resolve_screen",
+        "native/core/src/services/ui_native_screenrows.cpp#install_screen",
+        "native/core/src/services/ui_native_screenrows.cpp#read_hud",
+        "native/core/src/services/ui_native_screenrows.cpp#set_rows",
+        "native/core/src/services/ui_values_service.cpp#draw_screen_value_raw",
+        "native/services/ui/tests/ui_screen_rows_sigdb_test.py#client_case"
       ],
       "confidence": "guess",
       "note": "Read from the game's code (ui/EntityAltarUi, the Flame Altar's UI) on clients 26430625, 27054636, 27063612 and 27093864; every site is a statically checked mid-hook site (ui_screen_rows_sigdb_test.py). Not yet seen in a running game. Its stat list is the same piece of code as FlameAltar's (one hook serves both, drawing the rows of the screen the game shows); its action rows go after the upgrade page's Upgrade button only (no Before site: a press in the frame a Before row goes could reach Upgrade, which spends materials)."
@@ -2558,29 +2633,29 @@
           "keen::HudScreenType.FlameAltar"
         ],
         "literals": [
-          "native/core/src/services/ui_native_screenrows.cpp:288 7 (KILN_UI_STATE_PLAY, kiln_ui.h: the game's in-game UI state; rows draw only while it holds)"
+          "native/core/src/services/ui_native_screenrows.cpp#read_hud 7 (KILN_UI_STATE_PLAY, kiln_ui.h: the game's in-game UI state; rows draw only while it holds)"
         ]
       },
       "hooks": [
         {
           "symbol": "ui/screen_rows.FlameAltar.values.before",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_screenrows.cpp:263"
+          "at": "native/core/src/services/ui_native_screenrows.cpp#install_screen"
         },
         {
           "symbol": "ui/screen_rows.FlameAltar.values.after",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_screenrows.cpp:263"
+          "at": "native/core/src/services/ui_native_screenrows.cpp#install_screen"
         },
         {
           "symbol": "ui/screen_rows.FlameAltar.actions.before",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_screenrows.cpp:263"
+          "at": "native/core/src/services/ui_native_screenrows.cpp#install_screen"
         },
         {
           "symbol": "ui/screen_rows.FlameAltar.actions.after",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_screenrows.cpp:263"
+          "at": "native/core/src/services/ui_native_screenrows.cpp#install_screen"
         }
       ],
       "writes": [
@@ -2598,7 +2673,7 @@
             "ui/screen_rows.FlameAltar.value_frame",
             "ui/screen_rows.FlameAltar.value_node"
           ],
-          "at": "native/core/src/services/ui_values_service.cpp:461"
+          "at": "native/core/src/services/ui_values_service.cpp#draw_screen_value"
         },
         {
           "what": "Kiln's action rows drawn among the screen's menu entries by the game's menu entry ui/SystemMenuEntry(label, 1, 0); its activation is queued as a press for the row's owner",
@@ -2607,7 +2682,7 @@
             "ui/screen_rows.FlameAltar.actions.before",
             "ui/screen_rows.FlameAltar.actions.after"
           ],
-          "at": "native/core/src/services/ui_values_service.cpp:482"
+          "at": "native/core/src/services/ui_values_service.cpp#draw_screen_action"
         }
       ],
       "api": [
@@ -2617,13 +2692,13 @@
         "KilnUiScreenRowsApi.set_rows"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/ui-screen-rows.json:1",
-        "native/core/src/services/ui_native_screenrows.cpp:215-244",
-        "native/core/src/services/ui_native_screenrows.cpp:248-263",
-        "native/core/src/services/ui_native_screenrows.cpp:282-293",
-        "native/core/src/services/ui_native_screenrows.cpp:407-494",
-        "native/core/src/services/ui_values_service.cpp:434-474",
-        "native/services/ui/tests/ui_screen_rows_sigdb_test.py:133-175"
+        "sigdb/symbols/client.d/ui-screen-rows.json",
+        "native/core/src/services/ui_native_screenrows.cpp#resolve_screen",
+        "native/core/src/services/ui_native_screenrows.cpp#install_screen",
+        "native/core/src/services/ui_native_screenrows.cpp#read_hud",
+        "native/core/src/services/ui_native_screenrows.cpp#set_rows",
+        "native/core/src/services/ui_values_service.cpp#draw_screen_value_raw",
+        "native/services/ui/tests/ui_screen_rows_sigdb_test.py#client_case"
       ],
       "confidence": "guess",
       "note": "Read from the game's code (ui/EntityAltarUi, the Flame Altar's UI) on clients 26430625, 27054636, 27063612 and 27093864; every site is a statically checked mid-hook site (ui_screen_rows_sigdb_test.py). Not yet seen in a running game. Its value rows sit beside the game's Flame level and Shroud time blocks; its action rows among the altar's entries."
@@ -2648,11 +2723,38 @@
         "kiln_render.h texture_create"
       ],
       "evidence": [
-        "native/services/ui/render_texture.cpp:540",
-        "managed/services/Kiln.Ui/UiCapabilities.cs:252"
+        "native/services/ui/render_texture.cpp#report_capability",
+        "managed/services/Kiln.Ui/UiCapabilities.cs#UiCaps.ReportRenderTextures"
       ],
       "confidence": "checked",
       "note": "render textures and frame capture (0.2.0-dev.32.14): a Vulkan blit of the swapchain image the game presents into a Kiln-owned image, in Kiln's own overlay command buffer from its present hook; nothing of the game's memory, functions or hooks. Unavailable on a server, with the overlay off, or when the swapchain has no TRANSFER_SRC usage or its format cannot be blitted"
+    },
+    "ui.render_texture_upload": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.ui",
+      "class": 1,
+      "game": false,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui"
+        ]
+      },
+      "api": [
+        "Render.CreateTextureFromPng",
+        "RenderTexture.SetPng",
+        "RenderTexture.SetPixels",
+        "kiln_render.h texture_set_pixels"
+      ],
+      "evidence": [
+        "native/services/ui/render_texture.cpp#report_capability",
+        "managed/services/Kiln.Ui/UiCapabilities.cs#UiCaps.ReportTextureUploads"
+      ],
+      "confidence": "checked",
+      "note": "a mod's own picture on a render texture (1.0): a copy into a Kiln-owned image in Kiln's own overlay command buffer; nothing of the game's memory, functions, hooks or picture. Unavailable on a server, with the overlay off, or with a kiln.render older than 1.0"
     },
     "ui.text_styles": {
       "kind": "managed-row",
@@ -2663,7 +2765,7 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "managed/services/Kiln.Ui/UiCapabilities.cs:138-140"
+        "managed/services/Kiln.Ui/UiCapabilities.cs#UiCaps.Report"
       ],
       "confidence": "guess",
       "note": "Kiln's text styles (Kiln data)"
@@ -2685,7 +2787,7 @@
       "writes": [
         {
           "what": "the keys, mouse buttons and wheel notches a mod's tool input session names are held from the game through kiln.ui.input (see kiln.ui.input); its Hotbar and HoldActions are client.actionbar_hold's and client.game_input's holds (see those rows)",
-          "at": "managed/services/Kiln.Ui/ToolInput.cs:307-310"
+          "at": "managed/services/Kiln.Ui/ToolInput.cs#ToolInput.Begin"
         }
       ],
       "api": [
@@ -2694,8 +2796,8 @@
         "Kiln.ToolInput.HotbarAvailable"
       ],
       "evidence": [
-        "managed/services/Kiln.Ui/ToolInput.cs:473-482",
-        "managed/services/Kiln.Ui/UiCapabilities.cs:175-179"
+        "managed/services/Kiln.Ui/ToolInput.cs#ToolInputGameHost.State",
+        "managed/services/Kiln.Ui/UiCapabilities.cs#UiCaps.ReportToolInput"
       ],
       "confidence": "checked",
       "note": "Kiln.ToolInput's sessions (since 0.2.0-dev.32.16): owning key and button listeners, a non-owning wheel listener, the game's screens to end a session; no game memory of its own"
@@ -2714,7 +2816,7 @@
         ]
       },
       "evidence": [
-        "native/services/ui/ui.cpp:256-260"
+        "native/services/ui/ui.cpp#report_drawing_off"
       ],
       "confidence": "guess",
       "note": "kiln.ui's overlay parts (windows, draw lists); reported unavailable with the policy reason in safe idle; draws in Kiln's own overlay"
@@ -2739,8 +2841,8 @@
         "kiln_render.h image_quad"
       ],
       "evidence": [
-        "managed/services/Kiln.Ui/UiCapabilities.cs:255",
-        "native/services/ui/render.cpp:372"
+        "managed/services/Kiln.Ui/UiCapabilities.cs#UiCaps.ReportRenderTextures",
+        "native/services/ui/render.cpp#t_image_quad"
       ],
       "confidence": "checked",
       "note": "images over four-cornered areas in Kiln's overlay (kiln.render v6 image_quad), WorldDraw.Image's planes in the world; the camera is render.camera's row"
@@ -2755,12 +2857,12 @@
       "writes": [
         {
           "what": "the entity's highlight state written",
-          "at": "native/services/ui/outline.cpp:740"
+          "at": "native/services/ui/outline.cpp#outline_init"
         }
       ],
       "evidence": [
-        "native/services/ui/outline.cpp:179",
-        "native/services/ui/outline.cpp:740"
+        "native/services/ui/outline.cpp#fail",
+        "native/services/ui/outline.cpp#outline_init"
       ],
       "confidence": "guess",
       "note": "an entity's model outlined with the game's highlight (kiln.render v2)"
@@ -2775,12 +2877,12 @@
       "writes": [
         {
           "what": "the client-world Hide.isHidden of every entity drawn on an invisible player (VisualEquipment linked to them, a mod's copies too): 1 while invisible, 0 again for the ones Kiln hid (the last After stage on local_visual_equipment_hide)",
-          "at": "native/services/ui/self_invisible_logic.h:222"
+          "at": "native/services/ui/self_invisible_logic.h#attach_entity"
         }
       ],
       "evidence": [
-        "native/services/ui/self_invisible.cpp:77",
-        "native/services/ui/self_invisible.cpp:364"
+        "native/services/ui/self_invisible.cpp#report",
+        "native/services/ui/self_invisible.cpp#self_invisible_init"
       ],
       "confidence": "guess",
       "note": "Kiln leaves body visibility to the game on every client. This feature hides attached items of invisible players, including a mod's copies, and restores only those items it hid."
@@ -2800,11 +2902,11 @@
       "writes": [
         {
           "what": "see ui.world_outline",
-          "at": "managed/services/Kiln.Ui/UiWorldOutline.cs:339"
+          "at": "managed/services/Kiln.Ui/UiWorldOutline.cs#Ui.World.ThroughWallsCapability"
         }
       ],
       "evidence": [
-        "managed/services/Kiln.Ui/UiWorldOutline.cs:339"
+        "managed/services/Kiln.Ui/UiWorldOutline.cs#Ui.World.ThroughWallsCapability"
       ],
       "confidence": "guess",
       "note": "outline drawn through walls (a variant of ui.world_outline)"
@@ -2822,8 +2924,8 @@
         ]
       },
       "evidence": [
-        "native/services/ui/outline.cpp:754",
-        "managed/services/Kiln.Ui/UiCapabilities.cs:195"
+        "native/services/ui/outline.cpp#outline_init",
+        "managed/services/Kiln.Ui/UiCapabilities.cs#UiCaps.MeshSilhouettesState"
       ],
       "confidence": "guess",
       "note": "a through-walls outline's silhouette in the model's shape (reads the instance's pose and model only; kiln.render v5)"
@@ -2858,7 +2960,7 @@
         {
           "symbol": "outline/InstanceUpload",
           "mode": "steer",
-          "at": "native/services/ui/mesh_glow.cpp:598"
+          "at": "native/services/ui/mesh_glow.cpp#ensure_upload_tap"
         }
       ],
       "writes": [
@@ -2872,7 +2974,7 @@
           "constants": [
             "outline/scene.renderer"
           ],
-          "at": "native/services/ui/mesh_glow.cpp:164"
+          "at": "native/services/ui/mesh_glow.cpp#seh_inject"
         }
       ],
       "api": [
@@ -2882,11 +2984,11 @@
         "KilnRenderApi.glow_status"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/outline.json:118",
-        "native/services/ui/mesh_glow.cpp:164",
-        "native/services/ui/mesh_glow.cpp:598",
-        "native/services/ui/mesh_glow_shader.cpp:1",
-        "docs/re/client-render.md:453"
+        "sigdb/symbols/client.d/outline.json#outline/InstanceUpload",
+        "native/services/ui/mesh_glow.cpp#seh_inject",
+        "native/services/ui/mesh_glow.cpp#ensure_upload_tap",
+        "native/services/ui/mesh_glow_shader.cpp",
+        "docs/re/client-render.md#held-weapon-mesh-glow-client-27410447"
       ],
       "confidence": "checked",
       "note": "held-weapon mesh glow (0.2.0-dev.33.10, kiln#325): hooks install lazily on the first glow_set call; SPIR-V patching follows fog_shader's 4-layer safety (structural matcher, driver-refusal fallback, mesh-glow-patch.trying/.off crash marker, kiln.json ui.meshGlowPatch / KILN_MESH_GLOW_PATCH=0). Verified statically on 6 archived client builds (26430625..27410447) and spirv-val across all 1,516 KFC shaders; live in-game client check still pending."
@@ -2922,7 +3024,7 @@
         {
           "symbol": "outline/InstanceUpload",
           "mode": "steer",
-          "at": "native/services/ui/mesh_glow.cpp:598"
+          "at": "native/services/ui/mesh_glow.cpp#ensure_upload_tap"
         }
       ],
       "writes": [
@@ -2939,7 +3041,7 @@
             "outline/data.tint_sp",
             "outline/data.glow_sp"
           ],
-          "at": "native/services/ui/model_colors.cpp:167"
+          "at": "native/services/ui/model_colors.cpp#seh_colour"
         }
       ],
       "api": [
@@ -2949,10 +3051,10 @@
         "KilnRenderApi.model_colors_status"
       ],
       "evidence": [
-        "native/services/ui/model_colors.cpp:167",
-        "native/services/ui/model_colors.cpp:361",
-        "native/services/ui/model_colors.cpp:498",
-        "native/services/ui/model_colors_core.h:1"
+        "native/services/ui/model_colors.cpp#seh_colour",
+        "native/services/ui/model_colors.cpp#ensure_stages",
+        "native/services/ui/model_colors.cpp#on_client_pre",
+        "native/services/ui/model_colors_core.h"
       ],
       "confidence": "checked",
       "note": "tint and glow of one entity's own model (0.2.0-dev.33.28): shares mesh_glow's one upload tap; client program wraps after dynamic_render_model and move_model and before pose_model_2 find which instance an entity draws. Verified statically on 6 archived client builds (26430625..27410447); not yet seen in the game."
@@ -2982,11 +3084,11 @@
             "upscale/client.tex.image",
             "upscale/client.tex.width"
           ],
-          "at": "native/services/ui/upscale.cpp:1115"
+          "at": "native/services/ui/upscale.cpp#upscale_start"
         }
       ],
       "evidence": [
-        "native/services/ui/upscale.cpp:1110-1120"
+        "native/services/ui/upscale.cpp#upscale_start"
       ],
       "confidence": "checked",
       "note": "Kiln's upscaler swapped into the game's FSR 3 pass (record and dispatch sites)"
@@ -3011,8 +3113,8 @@
         "kiln_render.h faces_create"
       ],
       "evidence": [
-        "native/services/ui/faces.cpp:100",
-        "managed/services/Kiln.Ui/UiCapabilities.cs:277"
+        "native/services/ui/faces.cpp#report_rows",
+        "managed/services/Kiln.Ui/UiCapabilities.cs#UiCaps.ReportWorldFaces"
       ],
       "confidence": "checked",
       "note": "world faces (0.2.0-dev.32.16): translucent faces drawn by Kiln's overlay with Vulkan in its own render pass and command buffer (present hook); nothing of the game's memory, functions or hooks. Tested against the scene depth only through ui.world_faces.depth, without which they draw untested or not at all as each batch's depth mode says. Unavailable on a server or with the overlay off"
@@ -3043,12 +3145,12 @@
         {
           "symbol": "upscale/client.PassRecord",
           "mode": "steer",
-          "at": "native/services/ui/faces_depth.cpp:455"
+          "at": "native/services/ui/faces_depth.cpp#want"
         },
         {
           "symbol": "upscale/client.CmdExecute",
           "mode": "steer",
-          "at": "native/services/ui/faces_depth.cpp:442"
+          "at": "native/services/ui/faces_depth.cpp#want"
         }
       ],
       "writes": [
@@ -3075,7 +3177,7 @@
             "upscale/client.cmd.type_at",
             "upscale/client.cmd.last"
           ],
-          "at": "native/services/ui/faces_depth.cpp:173"
+          "at": "native/services/ui/faces_depth.cpp#write_guarded"
         }
       ],
       "api": [
@@ -3084,11 +3186,11 @@
         "kiln_render.h faces_create (depth_mode)"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/world-faces.json:154",
-        "native/services/ui/faces_depth.cpp:268-282",
-        "native/services/ui/faces.cpp:103",
-        "managed/services/Kiln.Ui/UiCapabilities.cs:279",
-        "tools/sigport/tests/test_world_faces_depth.py:151-181"
+        "sigdb/symbols/client.d/world-faces.json#ui.world_faces.depth",
+        "native/services/ui/faces_depth.cpp#tap",
+        "native/services/ui/faces.cpp#report_rows",
+        "managed/services/Kiln.Ui/UiCapabilities.cs#UiCaps.ReportWorldFaces",
+        "tools/sigport/tests/test_world_faces_depth.py#WorldFacesSignatures"
       ],
       "confidence": "checked",
       "note": "the game's scene depth for world faces, read where its upscaler pass reads it (FSR 3, DLSS/DLAA or the game's third kind; no pass with anti-aliasing that does not upscale). The links go in only when a batch asks for depth; the service lowers the row when its layout check, a link or the tap fails (a fault stops the tap for the session)"
@@ -3113,11 +3215,11 @@
       "writes": [
         {
           "what": "per-bar tick spacing written into the game's bar while the game draws it (put back right after), and the HUD's focus-full event posted on request",
-          "at": "native/core/abi/services/kiln_ui_playerbars.h:186"
+          "at": "native/core/abi/services/kiln_ui_playerbars.h#KilnUiPlayerBarsApi"
         },
         {
           "what": "the bar edits' effects through set_bar_edits (see ui.player_bar_edits and ui.player_bar_panel): a translation around the player's bars' draws, a tinted panel, a moved status list",
-          "at": "native/core/abi/services/kiln_ui_playerbars.h:220"
+          "at": "native/core/abi/services/kiln_ui_playerbars.h#KilnUiPlayerBarsApi::set_bar_edits"
         }
       ],
       "api": [
@@ -3137,8 +3239,8 @@
         "KilnUiPlayerBarsApi.set_bar_edits"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui_playerbars.h:70",
-        "native/core/src/services/ui_values_service.cpp:1129"
+        "native/core/abi/services/kiln_ui_playerbars.h#KILN_UI_PLAYERBARS_SERVICE",
+        "native/core/src/services/ui_values_service.cpp#KILN_SERVICE_ON"
       ],
       "confidence": "checked",
       "note": "Kiln.Ui's Ui.PlayerBars calls it. Client only; hooks install lazily at the first prepare/set_tick_spacing/focus_full_cue and report ui.player_bars. set_bar_edits (since 0.2.0-dev.33.5; per owner, merged per field with owner 0 first) installs the scope taps at its first call that sets anything."
@@ -3168,12 +3270,12 @@
         {
           "symbol": "ui/GameUiFrame",
           "mode": "observe",
-          "at": "native/core/src/services/ui_native_playerbars.cpp:584"
+          "at": "native/core/src/services/ui_native_playerbars.cpp#ensure_ready"
         },
         {
           "symbol": "ui/ResourceBar",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_playerbars.cpp:600"
+          "at": "native/core/src/services/ui_native_playerbars.cpp#ensure_ready"
         }
       ],
       "writes": [
@@ -3182,7 +3284,7 @@
           "via": [
             "ui/ResourceBar"
           ],
-          "at": "native/core/src/services/ui_native_playerbars.cpp:403"
+          "at": "native/core/src/services/ui_native_playerbars.cpp#bar_before"
         }
       ],
       "api": [
@@ -3195,8 +3297,8 @@
         "KilnUiPlayerBarsApi"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/ui-player-bars.json:1",
-        "native/core/src/services/ui_native_playerbars.cpp:181"
+        "sigdb/symbols/client.d/ui-player-bars.json",
+        "native/core/src/services/ui_native_playerbars.cpp#read_sigdb_and_layout"
       ],
       "confidence": "checked",
       "note": "Static analysis of 5 clients (native/services/ui/tests/ui_playerbars_sigdb_test.py); not yet seen in a running game."
@@ -3224,17 +3326,17 @@
         {
           "symbol": "ui/UiScopeOpen",
           "mode": "observe",
-          "at": "native/core/src/services/ui_native_playerbars.cpp:826"
+          "at": "native/core/src/services/ui_native_playerbars.cpp#install_edits"
         },
         {
           "symbol": "ui/UiScopeClose",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_playerbars.cpp:805"
+          "at": "native/core/src/services/ui_native_playerbars.cpp#install_edits"
         },
         {
           "symbol": "ui/ResourceBar",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_playerbars.cpp:372"
+          "at": "native/core/src/services/ui_native_playerbars.cpp#edits_before"
         }
       ],
       "writes": [
@@ -3261,17 +3363,17 @@
             "ui/dl.xform_flag",
             "ui/node.rect"
           ],
-          "at": "native/core/src/services/ui_playerbar_edits_core.h:876"
+          "at": "native/core/src/services/ui_playerbar_edits_core.h#Engine::push_shift"
         }
       ],
       "api": [
         "KilnUiPlayerBarsApi.set_bar_edits"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/ui-player-bar-edits.json:1",
-        "native/core/src/services/ui_native_playerbars.cpp:372",
-        "native/core/src/services/ui_playerbar_edits_core.h:578",
-        "native/core/tests/ui_player_bar_edits_sigdb_test.py:1"
+        "sigdb/symbols/client.d/ui-player-bar-edits.json",
+        "native/core/src/services/ui_native_playerbars.cpp#edits_before",
+        "native/core/src/services/ui_playerbar_edits_core.h#Engine::bar_before",
+        "native/core/tests/ui_player_bar_edits_sigdb_test.py"
       ],
       "confidence": "guess",
       "note": "After EMF's HUD editor (MIT; its bars and status list measured on EMF's builds 1287369 and 1317040, seen in a game there). Resolved offline on all seven client builds (26404966..27410447, including Hotfix 9); move, order, hide, bar colours and two-owner merging seen in a game on 27234833; STATUS_UP, stamina inside the bar block and Hotfix 9 in-game remain unverified. The colour edits write nothing in the game (a private copy of the colour block is the style the bar widget is given)."
@@ -3298,12 +3400,12 @@
         {
           "symbol": "ui/VitalPanelCall",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_playerbars.cpp:810"
+          "at": "native/core/src/services/ui_native_playerbars.cpp#install_edits"
         },
         {
           "symbol": "ui/UiScopeClose",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_playerbars.cpp:805"
+          "at": "native/core/src/services/ui_native_playerbars.cpp#install_edits"
         }
       ],
       "writes": [
@@ -3312,15 +3414,15 @@
           "via": [
             "ui/VitalPanelCall"
           ],
-          "at": "native/core/src/services/ui_playerbar_edits_core.h:653"
+          "at": "native/core/src/services/ui_playerbar_edits_core.h#Engine::panel_tint"
         }
       ],
       "api": [
         "KilnUiPlayerBarsApi.set_bar_edits (the layout's panel colour)"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/ui-player-bar-edits.json:1",
-        "native/core/tests/ui_player_bar_edits_sigdb_test.py:1"
+        "sigdb/symbols/client.d/ui-player-bar-edits.json",
+        "native/core/tests/ui_player_bar_edits_sigdb_test.py"
       ],
       "confidence": "guess",
       "note": "After EMF's HUD editor (MIT; Sig::PanelLayerOpen, seen in a game on EMF's builds). The call site is a mid link with a site contract in ui-player-bar-edits.json, verified offline with kiln-fptool on all seven client builds (26404966..27410447, including Hotfix 9); panel tinting seen in a game on 27234833, Hotfix 9 in-game still unverified."
@@ -3336,7 +3438,7 @@
         {
           "symbol": "dinput/PadStateRead",
           "mode": "steer",
-          "at": "native/services/ui/dinput_pad.cpp:130"
+          "at": "native/services/ui/dinput_pad.cpp#install"
         }
       ],
       "writes": [
@@ -3345,13 +3447,13 @@
           "via": [
             "dinput/PadStateRead"
           ],
-          "at": "native/services/ui/dinput_pad.cpp:182"
+          "at": "native/services/ui/dinput_pad.cpp#dinput_pad_read"
         }
       ],
       "evidence": [
-        "native/services/ui/dinput_pad.cpp:104-107",
-        "native/services/ui/dinput_pad.cpp:130",
-        "native/services/ui/dinput_pad.cpp:182"
+        "native/services/ui/dinput_pad.cpp#on_read",
+        "native/services/ui/dinput_pad.cpp#install",
+        "native/services/ui/dinput_pad.cpp#dinput_pad_read"
       ],
       "confidence": "checked",
       "note": "A wired DualSense (054C:0CE6) as the game reads it through DirectInput, handed to the code behind the XInput hooks: Kiln's screens, the Keys page, Pad: bindings, KeyInput and PadInput. Host tests and tests against fake pads; seen in the game on client 27410447."
@@ -3378,19 +3480,19 @@
         "kiln.ui.input rumble_state"
       ],
       "evidence": [
-        "native/services/ui/dualsense.h:75-81",
-        "native/services/ui/dualsense.h:93-101",
-        "native/services/ui/dualsense.cpp:255-268",
-        "native/services/ui/dualsense.cpp:276-292",
-        "native/services/ui/rumble.cpp:181-183",
-        "native/services/ui/dualsense.cpp:339-372",
-        "native/services/ui/dualsense.h:600-606",
-        "native/services/ui/dualsense.h:439-447",
-        "native/services/ui/dualsense.cpp:381-385",
-        "native/services/ui/dualsense.cpp:424-427"
+        "native/services/ui/dualsense.h#classify",
+        "native/services/ui/dualsense.h#usb_output",
+        "native/services/ui/dualsense.cpp#WinTransport::enumerate",
+        "native/services/ui/dualsense.cpp#WinTransport::open",
+        "native/services/ui/rumble.cpp#pass",
+        "native/services/ui/dualsense.cpp#report_rows",
+        "native/services/ui/dualsense.h#Manager::output",
+        "native/services/ui/dualsense.h#Manager::rescan",
+        "native/services/ui/dualsense.cpp#under_wine",
+        "native/services/ui/dualsense.cpp#dualsense_start"
       ],
       "confidence": "checked",
-      "note": "Touches no game memory: Kiln opens a DualSense or DualSense Edge on USB (Sony 054C, PID 0CE6/0DF2, input 64 / output 48 bytes) without exclusivity (it stays the game's DirectInput controller) and writes only the rumble output report 0x02 (flags 0x03 and 0x04, the two motor bytes, every other byte zero) for a controller slot no XInput controller has; a DualSense over Bluetooth, another Sony controller and every other device are never opened or written (no report 0x31, no mode switch). With Steam's overlay loaded and an XInput controller connected, wired DualSense controllers are left to Steam Input (Occupied); while the overlay is loaded and a wired route is open, an XInput start for a slot no scan has placed waits for the scan that retires it (a stop is never held). XInput's capabilities are probed only while a wired DualSense is listed or open, so routing without one is the game's polls alone. Under Wine/Proton it is UNAVAILABLE (service-missing) and Kiln opens nothing. Reported by kiln.ui when the slots change: PENDING until the first rumble or touch call on a game client with its window (never a dedicated server), AVAILABLE while one is served. The report bytes follow the public DualSense layout; not yet observed on a real controller."
+      "note": "Touches no game memory: Kiln opens a DualSense or DualSense Edge on USB (Sony 054C, PID 0CE6/0DF2, input 64 / output 48 bytes) without exclusivity (it stays the game's DirectInput controller) and writes only the rumble output report 0x02 (flags 0x03 and 0x04, the two motor bytes, the trigger bytes of ui.pad_triggers.usb while Kiln has an effect or a release for them, every other byte zero; when both motors are 0, the motor flags are 0 too) for a controller slot no XInput controller has; a DualSense over Bluetooth, another Sony controller and every other device are never opened or written (no report 0x31, no mode switch). With Steam's overlay loaded and an XInput controller connected, wired DualSense controllers are left to Steam Input (Occupied); while the overlay is loaded and a wired route is open, an XInput start for a slot no scan has placed waits for the scan that retires it (a stop is never held). XInput's capabilities are probed only while a wired DualSense is listed or open, so routing without one is the game's polls alone. Under Wine/Proton it is UNAVAILABLE (service-missing) and Kiln opens nothing. Reported by kiln.ui when the slots change: PENDING until the first rumble, trigger or touch call, or until the game reads a DualSense, on a game client with its window (never a dedicated server), AVAILABLE while one is served. The report bytes follow the public DualSense layout. The stop report was measured on a DualSense (firmware 0630) with a test program. A rumble was then tried in the game with Kiln's native part on 0.2.0-dev.33.33."
     },
     "ui.pad_touch": {
       "kind": "service-row",
@@ -3412,15 +3514,70 @@
         "kiln.ui.input touch_read"
       ],
       "evidence": [
-        "native/services/ui/dualsense.h:120-134",
-        "native/services/ui/dualsense.h:256-297",
-        "native/services/ui/dualsense.h:300-333",
-        "native/services/ui/dualsense.cpp:568-583",
-        "native/services/ui/dualsense.cpp:584-622",
-        "managed/services/Kiln.Ui/PadTouch.cs:363-401"
+        "native/services/ui/dualsense.h#parse_usb",
+        "native/services/ui/dualsense.h#Feed::report",
+        "native/services/ui/dualsense.h#Feed::reset",
+        "native/services/ui/dualsense.cpp#dualsense_touch_status",
+        "native/services/ui/dualsense.cpp#dualsense_touch_read",
+        "managed/services/Kiln.Ui/PadTouch.cs#PadTouchPump.Pump"
       ],
       "confidence": "checked",
       "note": "Touches no game memory and changes nothing the game reads: the input reports Kiln already reads from a wired DualSense it serves (ui.pad_rumble.usb) give the touchpad click (byte 10 bit 1) and the first contact (byte 33: active-low flag and id; bytes 34-35: X, 0..1919). Y and a second contact are not confirmed, so samples carry no Y and one contact (never a made-up value). One sample per change; nothing while the game window is not in front; a RESET release at a focus loss, a world change (kiln.client's generation), an unplug or a failed read. Kiln.Ui reads them on the game's UI tick for PadInput.OnTouchpad. The row describes device readiness. OnTouchpad requires an accepted UI tick subscription and a successful initial history read. Still unobserved on hardware."
+    },
+    "ui.pad_triggers.game": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 2,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui.input"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "triggers/AdaptiveTriggersPicked",
+          "mode": "observe",
+          "at": "native/services/ui/game_triggers.cpp#install_tap"
+        }
+      ],
+      "api": [
+        "kiln.ui.input game_trigger_listen",
+        "kiln.ui.input game_trigger_read"
+      ],
+      "evidence": [
+        "native/services/ui/game_triggers.cpp#on_picked",
+        "native/services/ui/game_triggers.cpp#install_tap"
+      ],
+      "confidence": "checked",
+      "note": "The effect that the game requests for the controller's adaptive triggers: one of 16 effects for the local player (0 none) and the player's setting, read in each client step just before the game passes them to a function that does nothing on PC. Reads only, and only while somebody listens. Host tests and a check against client 27410447; the place and the two values were measured in the running game with a debugger, and then read with Kiln's native part on 0.2.0-dev.33.33."
+    },
+    "ui.pad_triggers.usb": {
+      "kind": "service-row",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui.input"
+        ]
+      },
+      "api": [
+        "kiln.ui.input trigger_play",
+        "kiln.ui.input trigger_get",
+        "kiln.ui.input trigger_state"
+      ],
+      "evidence": [
+        "native/services/ui/rumble.cpp#trigger_play",
+        "native/services/ui/rumble.cpp#trigger_get",
+        "native/services/ui/rumble.cpp#trigger_state"
+      ],
+      "confidence": "checked",
+      "note": "Touches no game memory: resistance, weapon and vibration effects on L2 and R2 of a wired DualSense, in the output report of ui.pad_rumble.usb and with its readiness, slots and refusals. A trigger that Kiln set is released when its effect or owner ends, at a world change, on focus loss, when the slot is left to XInput or Steam, at the exit and at a crash. The bits that make a trigger's bytes valid were measured on a DualSense (firmware 0630) with a test program. The effects were then tried in the game with Kiln's native part on 0.2.0-dev.33.33."
     },
     "ui.focus_full_cue": {
       "kind": "sigdb-feature",
@@ -3440,7 +3597,7 @@
           "via": [
             "ui/HudEventPost"
           ],
-          "at": "native/core/src/services/ui_native_playerbars.cpp:296"
+          "at": "native/core/src/services/ui_native_playerbars.cpp#post_cue"
         }
       ],
       "api": [
@@ -3448,7 +3605,7 @@
         "KilnUiPlayerBarsApi.focus_full_cue"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/ui-player-bars.json:1"
+        "sigdb/symbols/client.d/ui-player-bars.json"
       ],
       "confidence": "checked",
       "note": "Static analysis of 5 clients; the sound is not yet heard in a running game."
@@ -3476,7 +3633,7 @@
           "via": [
             "ui/ResourceBar"
           ],
-          "at": "native/core/src/services/ui_native_playerbars.cpp:345"
+          "at": "native/core/src/services/ui_native_playerbars.cpp#shield_before"
         }
       ],
       "api": [
@@ -3486,8 +3643,8 @@
         "KilnUiPlayerBarsApi.set_own_shield"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/ui-shield-bars.json:1",
-        "native/core/src/services/ui_native_playerbars.cpp:233"
+        "sigdb/symbols/client.d/ui-shield-bars.json",
+        "native/core/src/services/ui_native_playerbars.cpp#read_sigdb_and_layout"
       ],
       "confidence": "checked",
       "note": "Static analysis of 5 clients; the segment is not yet seen in a running game."
@@ -3510,12 +3667,12 @@
         {
           "symbol": "ui/DrawCachedHealthWidget",
           "mode": "observe",
-          "at": "native/core/src/services/ui_native_playerbars.cpp:537"
+          "at": "native/core/src/services/ui_native_playerbars.cpp#install_overhead"
         },
         {
           "symbol": "ui/OverheadBarFill",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_playerbars.cpp:543"
+          "at": "native/core/src/services/ui_native_playerbars.cpp#install_overhead"
         }
       ],
       "writes": [
@@ -3524,7 +3681,7 @@
           "via": [
             "ui/OverheadBarFill"
           ],
-          "at": "native/core/src/services/ui_native_playerbars.cpp:526"
+          "at": "native/core/src/services/ui_native_playerbars.cpp#hk_overhead_fill"
         }
       ],
       "api": [
@@ -3533,8 +3690,8 @@
         "KilnUiPlayerBarsApi.set_shield"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/ui-shield-bars.json:1",
-        "native/core/src/services/ui_native_playerbars.cpp:242"
+        "sigdb/symbols/client.d/ui-shield-bars.json",
+        "native/core/src/services/ui_native_playerbars.cpp#read_sigdb_and_layout"
       ],
       "confidence": "checked",
       "note": "Static analysis of 5 clients; the segment is not yet seen in a running game."
@@ -3564,12 +3721,12 @@
         {
           "symbol": "upscale/client.PassRecord",
           "mode": "steer",
-          "at": "native/services/ui/faces_depth.cpp:455"
+          "at": "native/services/ui/faces_depth.cpp#want"
         },
         {
           "symbol": "upscale/client.CmdExecute",
           "mode": "steer",
-          "at": "native/services/ui/faces_depth.cpp:442"
+          "at": "native/services/ui/faces_depth.cpp#want"
         }
       ],
       "writes": [
@@ -3596,7 +3753,7 @@
             "upscale/client.cmd.type_at",
             "upscale/client.cmd.last"
           ],
-          "at": "native/services/ui/faces_depth.cpp:236"
+          "at": "native/services/ui/faces_depth.cpp#tap"
         }
       ],
       "api": [
@@ -3605,10 +3762,10 @@
         "kiln_render.h texture_capture (KILN_RENDER_CAPTURE_WORLD)"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/scene-capture.json:32",
-        "native/services/ui/faces_depth.cpp:433",
-        "native/services/ui/render_texture.cpp:1021",
-        "native/services/ui/tests/scene_capture_sigdb_test.py:104"
+        "sigdb/symbols/client.d/scene-capture.json#render.capture_world",
+        "native/services/ui/faces_depth.cpp#start",
+        "native/services/ui/render_texture.cpp#record_world",
+        "native/services/ui/tests/scene_capture_sigdb_test.py#run"
       ],
       "confidence": "checked",
       "note": "world captures (0.2.0-dev.33.3): the picture of the world before the game draws its HUD, copied from the colour input of the game's upscaler pass (FSR 3, DLSS/DLAA or the game's third kind) by the world-faces depth tap; no pass (anti-aliasing that does not upscale), a colour format the copy does not read, or no pass for 2 seconds refuses the capture with NoWorldSource, never a fallback to the presented picture. The links go in only when a world capture or a depth batch asks; the service lowers the row when the colour's layout check, a link or the tap fails. Measured statically on 5 clients; not yet seen in a running game"
@@ -3634,8 +3791,8 @@
         "kiln_render.h surface_create"
       ],
       "evidence": [
-        "native/services/ui/scene_surface.cpp:100",
-        "native/services/ui/tests/scene_test.sh:24"
+        "native/services/ui/scene_surface.cpp#report_rows",
+        "native/services/ui/tests/scene_test.sh"
       ],
       "confidence": "checked",
       "note": "scene surfaces (0.2.0-dev.33.3): a render texture's picture on a flat four-cornered surface in the world, drawn by Kiln's overlay with Vulkan in its own render pass and command buffer (present hook), under world faces and Kiln's windows; nothing of the game's memory, functions or hooks. Tested against the scene depth only through render.surface_depth. A surface's placement and pass never change: re-register with replaces. Unavailable on a server or with the overlay off"
@@ -3660,8 +3817,8 @@
         "kiln_render.h KilnRenderSurface.depth_mode"
       ],
       "evidence": [
-        "native/services/ui/scene_surface.cpp:102",
-        "native/services/ui/faces.cpp:1000"
+        "native/services/ui/scene_surface.cpp#report_rows",
+        "native/services/ui/faces.cpp#surface_depth"
       ],
       "confidence": "checked",
       "note": "scene surfaces tested against Kiln's copy of the scene depth world faces read (ui.world_faces.depth: the upscaler pass's depth, the newest copy from the last two frames), with world faces' test (reverse Z, finite planes, bias); the sky covers nothing. TESTED surfaces are omitted with a reason in a frame without depth, TESTED_OR_PLAIN ones draw untested. Follows ui.world_faces.depth's state and the overlay's"
@@ -3688,17 +3845,17 @@
         {
           "symbol": "visuals/ResolveEquipmentVisuals",
           "mode": "observe",
-          "at": "native/services/ui/character_preview.cpp:535"
+          "at": "native/services/ui/character_preview.cpp#install"
         },
         {
           "symbol": "world/EntityRetire",
           "mode": "observe",
-          "at": "native/services/ui/character_preview.cpp:528"
+          "at": "native/services/ui/character_preview.cpp#install"
         },
         {
           "symbol": "world/EntityMapEmplace",
           "mode": "observe",
-          "at": "native/services/ui/character_preview.cpp:530"
+          "at": "native/services/ui/character_preview.cpp#install"
         }
       ],
       "writes": [
@@ -3707,15 +3864,14 @@
           "via": [
             "preview/AppearancePrefix"
           ],
-          "at": "native/services/ui/character_preview.cpp:440"
+          "at": "native/services/ui/character_preview.cpp#snapshot"
         }
       ],
       "evidence": [
-        "native/services/ui/character_preview.cpp:458",
-        "native/services/ui/character_preview.cpp:440",
-        "native/services/ui/character_preview.cpp:535",
-        "native/services/ui/character_preview.cpp:355",
-        "native/services/ui/character_preview.cpp:324"
+        "native/services/ui/character_preview.cpp#install",
+        "native/services/ui/character_preview.cpp#snapshot",
+        "native/services/ui/character_preview.cpp#check_equipped",
+        "native/services/ui/character_preview.cpp#check_models"
       ],
       "confidence": "checked",
       "note": "Only render_equipment_models_ag2 supplies the resolved equipment span. Client storage retirement or map insertion ends old bindings independently of the server ledger. The recording stage verifies visible models against the preview skeleton."
@@ -3738,17 +3894,177 @@
       "writes": [
         {
           "what": "An equipped character rendered into a Kiln preview target",
-          "at": "native/services/ui/character_preview.cpp:1084"
+          "at": "native/services/ui/character_preview.cpp#report_capability_now"
         }
       ],
       "evidence": [
-        "native/services/ui/character_preview.cpp:1084",
-        "native/services/ui/character_preview.cpp:1683",
-        "managed/services/Kiln.Ui/UiCharacterPreview.cs:203",
-        "managed/services/Kiln.Ui/UiCapabilities.cs:235"
+        "native/services/ui/character_preview.cpp#report_capability_now",
+        "native/services/ui/character_preview.cpp#create_preview",
+        "managed/services/Kiln.Ui/UiCharacterPreview.cs#Ui.CharacterPreviewEntityCapability",
+        "managed/services/Kiln.Ui/UiCapabilities.cs#UiCaps.ReportCharacterPreview"
       ],
       "confidence": "checked",
       "note": "Requires an equipped character in the client world. A server or an older table reports unavailable."
+    },
+    "kiln.internal.ui.memory": {
+      "kind": "service",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 1,
+      "game": false,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui"
+        ]
+      },
+      "evidence": [
+        "native/services/ui/ui.cpp#memory_video",
+        "native/services/ui/ui.cpp#kiln_plugin_main",
+        "native/services/ui/vk.cpp#vk_video_memory",
+        "native/core/src/api.cpp#api_service_managed_host"
+      ],
+      "confidence": "checked",
+      "note": "The card's memory this process holds and its budget (VK_EXT_memory_budget), for the managed host's memory line. A read of the physical device: no game hook, nothing drawn; unavailable until a device is made and where the driver reports no budget."
+    },
+    "kiln.ui.native": {
+      "kind": "service",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "ui.native_pass"
+        ]
+      },
+      "api": [
+        "Ui.NativePanel"
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_ui_native.h",
+        "native/services/ui/native_pass.cpp#native_pass_table"
+      ],
+      "confidence": "checked",
+      "note": "Client-only service for drawing inside the game's immediate-mode UI passes with automatic widget/layer/scroll/draw-order unwind, UI owner key-hint count restoration, text-field keyboard cleanup, and native recorded draw lists. Idle with zero hooks until a mod subscribes or sets a list. Not yet tried in a real game."
+    },
+    "ui.native_pass": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 3,
+      "inputs": {
+        "features": [
+          "ui.native_pass"
+        ],
+        "constants": [
+          "ui/hint.entry",
+          "ui/hint.list",
+          "ui/hint.count",
+          "ui/ctx.draw_key",
+          "ui/dl.draw_key",
+          "ui/dl.xform_flag"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "ui/PlayStateUi",
+          "mode": "steer",
+          "at": "native/services/ui/native_pass.cpp#t_subscribe"
+        },
+        {
+          "symbol": "ui/SpatialHud",
+          "mode": "steer",
+          "at": "native/services/ui/native_pass.cpp#t_subscribe"
+        },
+        {
+          "symbol": "ui/MapCanvasDraw",
+          "mode": "steer",
+          "at": "native/services/ui/native_pass.cpp#t_subscribe"
+        },
+        {
+          "symbol": "ui/MapFilterMenu",
+          "mode": "steer",
+          "at": "native/services/ui/native_pass.cpp#t_subscribe"
+        },
+        {
+          "symbol": "skills/TreePage",
+          "mode": "steer",
+          "at": "native/services/ui/native_pass.cpp#t_subscribe"
+        },
+        {
+          "symbol": "ui/TextInputDialog",
+          "mode": "steer",
+          "at": "native/services/ui/native_pass.cpp#t_subscribe"
+        },
+        {
+          "symbol": "ui/GameUiFrame",
+          "mode": "steer",
+          "at": "native/services/ui/native_pass.cpp#t_subscribe"
+        }
+      ],
+      "writes": [
+        {
+          "what": "UI owner settings key-hint count restored to its pre-pass value, UI context/draw-list draw sort key and batch flag temporarily overridden and restored, and text-field keyboard flags cleared on close or fault",
+          "via": [
+            "ui/UiChildFrame",
+            "ui/UiFrameEnd",
+            "ui/NativeTextLine",
+            "ui/NativeTextDraw",
+            "ui/DrawImageColour",
+            "ui/SubLayerPush",
+            "ui/SubLayerPop",
+            "ui/CloseKeyboard"
+          ],
+          "at": "native/services/ui/native_pass.cpp#t_draw_key_hint"
+        }
+      ],
+      "api": [
+        "Ui.NativePanel"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/ui-native-pass.json",
+        "native/services/ui/native_pass_core.h",
+        "native/services/ui/native_pass.cpp",
+        "managed/services/Kiln.Ui/NativePanel.cs"
+      ],
+      "confidence": "checked",
+      "note": "Lazy per-part hooks installed only while a pass or recorded list is active on that part; not yet tried in a real game."
+    },
+    "ui.native_pass.option": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 3,
+      "inputs": {
+        "features": [
+          "ui.native_pass.option"
+        ]
+      },
+      "writes": [
+        {
+          "what": "Draws a Settings-style two-choice toggle row in the game's UI frame",
+          "via": [
+            "ui/SettingOptionBool"
+          ],
+          "at": "native/services/ui/native_pass.cpp#t_draw_toggle"
+        }
+      ],
+      "api": [
+        "NativeUiDraw.Toggle"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/ui-native-pass.json",
+        "native/services/ui/native_pass.cpp#t_draw_toggle"
+      ],
+      "confidence": "checked",
+      "note": "Optional Settings-style two-choice toggle row (doSettingOptionWidget<bool>); when missing on a build, NativeUiDraw.Toggle returns false while all other native UI drawing stays available."
     }
   }
 }

@@ -18,12 +18,12 @@
       "writes": [
         {
           "what": "a screen effect over the game's picture",
-          "at": "native/core/abi/services/kiln_screen.h:23"
+          "at": "native/core/abi/services/kiln_screen.h#KILN_SCREEN_SERVICE"
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_screen.h:23",
-        "native/services/ui/ui.cpp:258"
+        "native/core/abi/services/kiln_screen.h#KILN_SCREEN_SERVICE",
+        "native/services/ui/ui.cpp#report_drawing_off"
       ],
       "confidence": "guess",
       "note": "screen effects (backdrop dim and blur, fades) drawn over the game"

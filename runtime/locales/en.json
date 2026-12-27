@@ -1,4 +1,7 @@
 {
+  "air_current": {
+    "steps": "Player {0} · Air currents differed on {1} steps."
+  },
   "equipment_manager": {
     "no_answer": "The server didn't answer. Try again.",
     "loading": "Loading your equipment…",
@@ -1302,13 +1305,9 @@
     "unbind_keyboard": "Unbind keyboard key",
     "unbind_controller": "Unbind controller button",
     "add_key": "Add a second key",
-    "add_key_short": "Add key",
     "add_button": "Add a second button",
-    "add_button_short": "Add button",
     "remove_key": "Remove this key",
-    "remove_key_short": "Remove key",
     "remove_button": "Remove this button",
-    "remove_button_short": "Remove button",
     "reset": "Reset to default",
     "reset_owner": "Reset {owner} keys",
     "reset_group_ask": "Put every key of {owner} back to its default?",
@@ -1318,7 +1317,8 @@
     "hide_raw": "Hide raw ID",
     "toast": {
       "bound": "{action}: {key}",
-      "reset": "{owner}: keys back to their defaults"
+      "reset": "{owner}: keys back to their defaults",
+      "unhidden": "{action}: turned off the search or filter that hid it"
     },
     "pad": {
       "up": "D-pad up",
@@ -1557,6 +1557,17 @@
       "keep": "Keep editing",
       "act": "Discard"
     }
+  },
+  "hudmouse": {
+    "key": "Use HUD panels",
+    "mode": "Mouse mode",
+    "hold": "Hold {key} · Mouse",
+    "press": "Press {key} · Mouse",
+    "hold_help": "Hold to click panels while walking.",
+    "toggle_help": "Press to free the mouse or give it back.",
+    "sticks": "Hold the left stick button, then press the right.",
+    "use_hold": "Switch to hold",
+    "use_toggle": "Switch to toggle"
   },
   "hudarrange": {
     "title": "Arrange the HUD",
@@ -2052,6 +2063,7 @@
       "empty_hint": "Try another word or category, or clear the search.",
       "clear": "Show all items",
       "looks_note": "Character looks are worn through the barber and the character screen. Taken here, one only sits in your backpack.",
+      "skill_point_note": "Grants unspent skill points directly (nothing goes into your backpack). Only as many as the game's skill-point rewards can still grant; a higher level brings more.",
       "pick": "Pick an item.",
       "take_replaced": "The game is paused: only your last take applies when you resume.",
       "previous": "Previous",
@@ -2577,7 +2589,10 @@
       "crosshair": "Crosshair",
       "chat": "Chat",
       "notifications": "Notifications",
-      "multitool": "Multitool"
+      "map_edge": "Map edge",
+      "shroud_message": "Shroud warning",
+      "multitool": "Multitool",
+      "stamina_ring": "Stamina ring"
     }
   },
   "map_pins": {

@@ -1,0 +1,25 @@
+# What these tests read of the repository, besides their own build folder (pipeline/checks/managed.toml).
+schema = 1
+reads = [
+    "crates/**/*.c",
+    "crates/**/*.h",
+    "crates/**/*.rs",
+    "docs/kiln/graphics.md",
+    "launcher/src/assets/mod-icons/default-*.png",
+    "launcher/src/data/*.json",
+    "managed/**/*.cs",
+    "native/**/*.c",
+    "native/**/*.cpp",
+    "native/**/*.h",
+    "native/**/*.hpp",
+    "native/**/*.inl",
+    "native/**/*.rs",
+    "native/core/tests/ui_gamehud_pivot_vectors.txt",
+    "runtime/locales/*.json",
+    "schema/examples/state-graphics.json",
+    "schema/examples/vendor-receipt.json",
+    "schema/fixtures/mod-icons/**",
+    "schema/fixtures/sfi/**",
+    "schema/fixtures/shroudforge/**",
+    "tools/ui-preview/game_glyphs.json",
+]

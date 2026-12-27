@@ -105,8 +105,8 @@ Since 0.2.0-dev.32.16, `Faction` keeps its public Kiln numbers, but reads and wr
 | `TopSpeed` (since 1.0, nullable) | the same speed slots: sprint = the top speed, no other above it, `SpeedFactor` on the result | [below](#a-creatures-top-speed-and-its-feet-since-10); null when no mod set one |
 | `DamageFactor` | `DamageMod_Multiplier`, `DamageMod` recomputed (base × multiplier + adder) | holds across `enemy_scaling` updates |
 | `Resistance[kind]` | `DamageSusceptibility` slot (19: Physical, Cut, Pierce, Blunt, …, Fire 15, Fog, Ice, Lightning) | Physical/Cut/Pierce/Blunt are clamped 0..100 by the attribute; Magical is computed from its base/multiplier/adder |
-| `Loot.Labels` / `.Slots` / `.Disabled` | `RandomLoot.defaultLabels`, `RandomLootSlotCount`, `RandomLoot.disableRandomLoot` | used when the game rolls the death loot (needs a player near: client checklist). `Disabled` is the game's own switch for the **random** part only: what the creature's own drop table gives still comes. For an empty body cancel its `EntityDropsEvent` ([combat.md](combat.md)), which removes the container with everything in it |
-| `Loot.Level` / `.Node` / `.Tier` (dev.32.37+, nullable) | not on the creature: put on each container it drops (`Level`, `SceneLootNodeId` or `RandomLootContainer.parentNodeId`; a tier picks a node) through `EntityDropsEvent`, at the latest as a player first opens it | the death container takes the creature's level and the area's tier group unless set; see combat.md "What a container fills with". Managed layers (newest mod wins; a node and a tier: the newer; `Reset` and unloading drop them); settable until the loot appears (an `EntityDeathEvent` handler too); the container must not have filled yet |
+| `c.Loot.Labels` / `.Slots` / `.Disabled` | `RandomLoot.defaultLabels`, `RandomLootSlotCount`, `RandomLoot.disableRandomLoot` | used when the game rolls the death loot (needs a player near: client checklist). `Disabled` is the game's own switch for the **random** part only: what the creature's own drop table gives still comes. For an empty body cancel its `EntityDropsEvent` ([combat.md](combat.md)), which removes the container with everything in it |
+| `c.Loot.Level` / `.Node` / `.Tier` (dev.32.37+, nullable) | not on the creature: put on each container it drops (`Level`, `SceneLootNodeId` or `RandomLootContainer.parentNodeId`; a tier picks a node) through `EntityDropsEvent`, at the latest as a player first opens it | the death container takes the creature's level and the area's tier group unless set; see combat.md "What a container fills with". Managed layers (newest mod wins; a node and a tier: the newer; `Reset` and unloading drop them); settable until the loot appears (an `EntityDeathEvent` handler too); the container must not have filled yet |
 | `Features.Enable/Disable` | `DynamicEnemy01BehaviorState.enabledFeatures` / `disabledFeatures` (EnemyFeature bits) | the template mask stays shared |
 | `Home` / `Command.MoveTo` | `DynamicEnemy01BehaviorState.homeZonePosition` | roaming and return-home use it |
 | `VisibilityRange`, `VisibilityRangeInfo` (since 1.0, read-only) | `kiln.world.relevance` (`world.relevance_range`) | effective horizontal replication range in metres (`100`, `200`, custom metres, or `+∞` for `alwaysRelevant`), plus `CreatureVisibilityRange` source and hook state; set per template via `creatures.visibilityRange` or `CreatureBlock.VisibilityRange` ([world.md](world.md#per-template-visibility-range-since-10)) |
@@ -145,7 +145,7 @@ What goes with it and what does not (read in the game's code; most of it nobody 
 | Feet and hooves on uneven ground | Yes |
 | A rider on a named point (`AttachmentTarget.Point`, `InheritScale: false`) | The point moves with the body and the rider keeps their own size. The seat offset is in metres: convert it once with `point.OffsetMetres(scale)` |
 | A rider on the root (`AttachmentTarget.Root`, `InheritScale: true`) | The rider is resized with the creature, and the offset is not: multiply it yourself |
-| Hit shapes (what a blow or an arrow meets) | **No.** The game builds them at the size the creature has at that moment and does not rebuild them when the scale of a living creature changes |
+| Hit shapes (what a blow or an arrow meets) | **No.** The game builds them at the size the creature has at that moment and does not rebuild them when the scale of a living creature changes. [Hit shapes of your own](../modding/npc-blocks.md#joint-attached-hit-shapes-since-10) (`BodyBlock.HitShapes`, since 1.0) do go with it |
 | The shape it walks and climbs steps with | No: the creature type's |
 | Name plate and health bar | No: at the usual height |
 | A rider's camera | No. While mounted, `CharacterBody.Set(rider, new BodyShape { Height = 1f, Camera = size })` moves it (experimental) |
@@ -693,6 +693,9 @@ With `PickAttack`, a creature's first selection answers "nothing available" unti
 
 **AI off.** The body, sequences and damage keep running. Decisions stop, any active path walk is cleared (`DynamicPathWalker.targetPosition` and `lookAtTarget`), and target upkeep stops: `enemy_combat_targets` checks the same switch and
 clears `SelectedTargets`, so a `Brain` needs its own perception. `NetworkEnemy.state` holds its last value for clients.
+The switch says nothing about moving and turning: the game's steering still writes the creature's movement input over yours, and
+`Actor.currentAbilityMask` keeps what the AI wrote last (switched off in the middle of a strike, the creature may not turn). To
+move or turn the body yourself, take a lease ([creature-control.md](creature-control.md)): it removes that steering and gives both back.
 
 ### What blocks build on
 
@@ -959,7 +962,7 @@ It spawns transient Vukahs 60 m from the base and destroys them; it unloads and 
 
 Without a game: `native/services/creatures/tests/run.sh` (Linux, sanitizers; `stats_values_test.cpp` is the formula
 values' reader, `anim_time_test.cpp` where in its clip a creature is; `anim_time_sigdb_test.py --exe <copy> ...` its
-signatures) and `python3 -I native/services/creatures/tests/creature_stats_sigdb_test.py --exe <copy> ...` (static
+signatures, `hit_shapes_sigdb_test.py --server <copy> --client <copy>` those of the hit shapes) and `python3 -I native/services/creatures/tests/creature_stats_sigdb_test.py --exe <copy> ...` (static
 exe copies: the probes, the values and their scope on each pinned build).
 
 `mods/tests/npc-rules-test/` and its `Companion/` build the same way (`NpcRulesTest.csproj` to `$KILN_OUT/mods/npc-rules-test`, `Companion/NpcRulesCompanion.csproj` to `$KILN_OUT/mods/npc-rules-companion`), and need the

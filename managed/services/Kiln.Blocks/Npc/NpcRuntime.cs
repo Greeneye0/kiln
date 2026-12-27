@@ -609,6 +609,7 @@ internal sealed class NpcCreature
     public Dictionary<string, uint> States = new(StringComparer.Ordinal);
     public GaitProfile? Gaits;
     public IReadOnlyList<HitShapeGroup> HitShapeGroups = [];
+    internal OfferGeometry? PromptBody;
     public Dictionary<string, Guid> AttackSequences = new(StringComparer.Ordinal);
     public Dictionary<string, (Guid Program, NpcEffectOn On)> Effects = new(StringComparer.Ordinal);
 }
@@ -855,6 +856,7 @@ internal static class NpcRuntime
     internal static void Register(NpcCreature c)
     {
         lock (Gate) ByVariant[c.Variant] = c;
+        if (c.PromptBody != null) OfferReach.Geometry = OfferGeometry.Read;
         if (c.HitShapeGroups.Count > 0 || HitShapesRuntime.TryGetProfile(c.Variant, c.TemplateGuid) != null)
             HitShapesRuntime.Register(c);
         if (c.Brain == null && c.HitShapeGroups.Count == 0) return;

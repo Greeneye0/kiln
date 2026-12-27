@@ -1,7 +1,7 @@
 ## Edit it from a data pack
 
 One entry, `game:limits`: numbers the game keeps **in its code** (not in its data) which Kiln answers through hooks of its own,
-installed only for a value that is not the game's. Both fields apply at the next start (`restart`), for the whole process.
+installed only for a value that is not the game's. These limits apply at the next start (`restart`), for the whole process.
 
 - `"field": "maxAltars", "op": 20`: the most Flame Altars at any Flame level. The game's own is 16, and its altar check answers the
   smaller of `balance.altarsPerFlameLevel` at the world's flame level and this, so raise both to allow more (`balance.altarsPerFlameLevel[n]`).
@@ -14,6 +14,10 @@ installed only for a value that is not the game's. Both fields apply at the next
   `Capabilities.Is("limits.altar_ui_guard")` for the installed guard and
   `Capabilities.Why("limits.altar_ui_guard")` for its state. A dedicated server has no base menus.
 - `"field": "giftingRange", "op": 500`: how far apart two players may be to give each other an item, in metres (the game's own is 50).
+
+- `"field": "uiTextureBytes", "op": { "min": 268435456 }` requests at least 256 MiB for the client's UI picture heap at startup.
+  The game reserves 128 MiB by default. With several minimum requests the largest wins. Only request more memory when
+  your images need it. A large allocation can fail on computers with less video memory.
 
 ## Edit it from C#
 
@@ -35,7 +39,7 @@ public sealed class MoreAltars : Mod
 }
 ```
 
-`stage.Limits` is a `LimitsEntry` (`MaxAltars`, `GiftingRange`).
+`stage.Limits` is a `LimitsEntry` (`MaxAltars`, `GiftingRange`, `UiTextureBytes`).
 
 ## Views
 
@@ -65,7 +69,9 @@ The first two are `mods/tests/registry-world-test`'s edits. A mod's own hook of 
 
 ## In multiplayer
 
-Both fields are `restart`: **every player needs the mod** (`side: both`, `clients: mod`) and the join compares the resolved boot
+`uiTextureBytes` is local to each client. It has no server value and the join ignores it.
+
+`maxAltars` and `giftingRange` are `restart`: **every player needs the mod** (`side: both`, `clients: mod`) and the join compares the resolved boot
 values. The host checks a gift; a player's game uses `giftingRange` to offer it. The hook answers on whatever thread the game
 asks.
 

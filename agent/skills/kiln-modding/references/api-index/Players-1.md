@@ -523,10 +523,10 @@ enum: Written, Unchanged, StaleSession, NoComponent, OutOfRange, Refused, Faulte
 - `Player { get; } -> Player` — The player whose action bar or held item changed.
 
 ## PlayerInputButtons `0.2.58` — Typed action bits.
-enum: None, Jump, Sprint, Sneak
+enum: None, Jump, Sprint, Sneak, SecondaryButton `1.0.0`
 
 ## PlayerInputFields `0.2.58` — Fields supported by the build or present on one server input sample.
-enum: None, Move, Look, Jump, Sprint, Sneak
+enum: None, Move, Look, Jump, Sprint, Sneak, SecondaryButton `1.0.0`
 
 ## PlayerInputSample `0.2.58` — An immutable server input snapshot.
 - `PlayerInputSample()`

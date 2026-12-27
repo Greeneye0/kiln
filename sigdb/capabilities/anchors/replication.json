@@ -1,29 +1,56 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "replication",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/replication.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/replication.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "managed/services/Kiln.Replication/Remap.cs:239-250": "/// <summary>A client",
-    "managed/services/Kiln.Replication/Remap.cs:496-541": {"text": "/// <summary>Every keen", "offset": 2},
-    "managed/services/Kiln.Replication/ReplicationCapabilities.cs:86-88": "// managed rows (no sigdb",
-    "managed/services/Kiln.Replication/ReplicationCapabilities.cs:90-92": "ServiceCaps.Report(ItemRemap",
-    "managed/services/Kiln.Replication/ReplicationCapabilities.cs:93-95": "var msgs = ReplNetNative",
-    "managed/services/Kiln.Replication/SidecarServer.cs:69": "bool Send(SidecarPeer peer, ushort message, byte[] body);",
-    "native/services/repl/layout.h:101": "inline const int64_t& kCtxStateMap",
-    "native/services/repl/layout.h:136": "// ---- the engine's",
-    "native/services/repl/layout.h:145": "uint32_t x = ((key >>",
-    "native/services/repl/layout.h:151": "constexpr size_t kStateHeader",
-    "native/services/repl/layout.h:152": "constexpr size_t kIndexBytes",
-    "native/services/repl/layout.h:153": "inline const int64_t& kIndexOffsets",
-    "native/services/repl/messages.cpp:1-17": "// SPDX-License-Identifier",
-    "native/services/repl/messages.cpp:400": "subs.commit = gf::net",
-    "native/services/repl/messages.cpp:401": "subs.alloc = subs.commit",
-    "native/services/repl/messages.cpp:439-461": "bool seh_send(uintptr_t",
-    "native/services/repl/messages.cpp:460": "r->size = length;",
-    "native/services/repl/messages.cpp:496": "g_sites[0] = msg::RxSite",
-    "native/services/repl/remap.cpp:1-14": "// SPDX-License-Identifier",
-    "native/services/repl/remap.cpp:62": "void remap_sites(const",
-    "native/services/repl/track.cpp:1-23": "// SPDX-License-Identifier",
-    "native/services/repl/track.cpp:15": "// create tick) for peer_entities"
+    "managed/services/Kiln.Replication/Remap.cs#ItemRemap.BuildSites": [
+      "/// <summary>Every keen"
+    ],
+    "managed/services/Kiln.Replication/Remap.cs#ItemRemap.Require": [
+      "/// <summary>A client"
+    ],
+    "managed/services/Kiln.Replication/ReplicationCapabilities.cs#ReplicationCaps.ReportNet": [
+      "// managed rows (no sigdb",
+      "ServiceCaps.Report(ItemRemap",
+      "var msgs = ReplNetNative"
+    ],
+    "managed/services/Kiln.Replication/SidecarServer.cs#ISidecarHost.Send": [
+      "bool Send(SidecarPeer peer, ushort message, byte[] body);"
+    ],
+    "native/services/repl/layout.h#kCtxStateMap": [
+      "inline const int64_t& kCtxStateMap"
+    ],
+    "native/services/repl/layout.h#kIndexBytes": [
+      "constexpr size_t kIndexBytes"
+    ],
+    "native/services/repl/layout.h#kIndexOffsets": [
+      "inline const int64_t& kIndexOffsets"
+    ],
+    "native/services/repl/layout.h#kMapBits": [
+      "// ---- the engine's"
+    ],
+    "native/services/repl/layout.h#kStateHeader": [
+      "constexpr size_t kStateHeader"
+    ],
+    "native/services/repl/layout.h#map_slot": [
+      "uint32_t x = ((key >>"
+    ],
+    "native/services/repl/messages.cpp#apply_hooks": [
+      "subs.commit = gf::net",
+      "subs.alloc = subs.commit"
+    ],
+    "native/services/repl/messages.cpp#messages_start": [
+      "g_sites[0] = msg::RxSite"
+    ],
+    "native/services/repl/messages.cpp#seh_send": [
+      "bool seh_send(uintptr_t",
+      "r->size = length;"
+    ],
+    "native/services/repl/remap.cpp#remap_sites": [
+      "void remap_sites(const"
+    ],
+    "native/services/repl/track.cpp": [
+      "// create tick) for peer_entities"
+    ]
   }
 }

@@ -591,6 +591,45 @@ cancel (`playerHolds/CancelAction`, `ExternalAbortAndOverride`), as the game doe
 **Not seen in the game:** the six new hooks on a running server or client, the client's prediction of the wider holds and
 of Cut, and how the trap stagger looks on a player.
 
+## Ranged weapons on a viewing client
+
+Static read for 1.0 on client 27410447. Addresses below are client RVAs. The program and type
+catalogs for that build and server 27410843 agree. See also [the scheduler's replication
+rule](network.md) and `native/services/characters/tests/ranged_sigdb_test.py`.
+
+* **Other players.** The scheduler (`rules/ComponentUsage`, 0x9faee0) marks a component for
+  replication when a server program writes it and a client program reads it. Program 200,
+  `server_player_ranged_weapon` (flags 0, 0x2eefc0), writes `NetworkRangedWeapon` and
+  `SlotSelection`. Program 589, `client_player_ranged_weapon` (flags 1, descriptor 0x1e62730),
+  reads the former for each matching entity. There is no local-player test. At 0x2b8308
+  it reads the state byte at +0, sets `ClientRangedWeapon` +1 on change at 0x2b836e and
+  copies the state to +0 at 0x2b83b4. Spell charge effects read the weapon owner's
+  component through `other_read` (0x31cda0 and 0x31d2d0). This is the ordinary client
+  channel. A viewer still needs the server to send that entity.
+* **An idle weapon in hand.** The authority and prediction build the held visual. A remote
+  viewer receives the child entity. In `equipment_visuals` (279, 0x38d070), 0x38d383 calls
+  0x388dc0. At 0x389548 the main hand takes `SlotSelection.actionItem.itemId` (+0xb0)
+  when nonzero, else the bar (0x389573, two page ids +0xa0, index +0xc0, eight stacks per
+  page). 0x389621 checks the item equipment slot for visual 23. The call at 0x38d42c
+  updates the child (0x38b710). 0x38d46a and 0x38d474 read the visual's primary set
+  (+0x168), written to `EquipmentAnimationSets` +0 at 0x38d548. Bow, Staff and Wand are
+  distinct there even at Holster. Kiln uses this set and the selected item at Holster.
+* **Quick aim.** 0x47d120 selects through 0x47b720, with the other candidate for a held
+  wand (0x47c3c0, MidRangeWeapon 4 versus RangeWeapon 5). The ranged update calls
+  selection at 0x2ef149, advances the state machine (0x47e840) at 0x2ef225, then switches
+  at 0x2ef296. Aim (0x2f0cbc) copies the trigger instance from +0x54 to `SlotSelection`
+  +0xa8 at 0x2f0ef5. The common writer at 0x2f154c puts the instance at
+  `NetworkRangedWeapon` +0x30. Its item is at +0x38 and weapon type at +8. Quick aim
+  sets the action item as part of Aim. A bar selection can have put the weapon in hand
+  earlier. The old trigger alone is unreliable at Holster.
+* **Frame order.** 0xa26e80 calls prediction (0xa080f0 at 0xa26ff8), then 0x97e250, then
+  the client SimStep (0xa334b0 at 0xa2703e). The tick flag can be false (0xa2702d).
+  Sample the local prediction once after replay, before client programs including
+  `render_equipment_models_ag2` (627). Read the client world for other players and
+  when local prediction is absent. The two copies can differ. A correction can change the
+  hand again. Whether the child and its owner's change reach another client in the same
+  frame, and when a try-on disappears on screen, still need a two-client test.
+
 ## Signatures
 `sigdb/symbols/server.d/players.json`, unique on server 26430253 and 26404334 and client 26430625:
 
@@ -604,7 +643,7 @@ of Cut, and how the trap stagger looks on a player.
 Used from other files when present: `GetComponent`, `GetEntityTransform`, `items/ItemRegistryFind`, `gamedata/GetBuffType`. Field offsets and names come from reflection at run time, so a moved field needs no signature change. A symbol that does not resolve turns that one feature off, with a line in kiln.log.
 
 ## Open questions
-- Which gate keeps item use from starting on a character with no client (`0xb1410`). A real client passes it.
+- Which gate keeps item use from starting on a character with no client (`0xb1410`). A real client passes it. For the main hand a press alone starts no blow with a weapon that has a heavy one: `docs/re/labbot.md`, "Blows and guards".
 - What a client shows when the server cancels a sequence it predicted (manual test).
 - What a client shows when the server refuses a client action: an equip (not predicted) and an inventory move (predicted). Whether holding every client action one step is noticeable (manual test).
 - Whether `Actor` and `DynamicLocomotion` in a joined client's prediction world always hold the local player, and how far they run ahead of the server (manual test).

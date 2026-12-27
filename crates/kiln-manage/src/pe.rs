@@ -594,8 +594,8 @@ fn kiln_marker(b: &[u8]) -> Option<(u32, Option<String>)> {
     Some((abi, version.filter(|v| !v.is_empty())))
 }
 
-/// (0.2.0-dev.32.37) The text kiln-core.dll carries before its version (native/core/src/common.h kCoreMarker): the
-/// launcher reads which Kiln a core is without loading it, as it does a proxy's.
+/// (0.2.0-dev.32.37) The text kiln-core.dll carries before its version (native/core/src/core_version.h kCoreMarker):
+/// the launcher reads which Kiln a core is without loading it, as it does a proxy's.
 pub const CORE_MARKER: &str = "KilnCore/1 ";
 
 /// The version after [`CORE_MARKER`] in the bytes. None for a core from before the marker.

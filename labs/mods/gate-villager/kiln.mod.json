@@ -1,0 +1,12 @@
+{
+  "id": "gate-villager",
+  "name": "gate villager (lab only)",
+  "version": "1.0.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "GateVillager.dll",
+  "side": "both",
+  "clients": "none",
+  "boot": true,
+  "license": "MIT",
+  "description": "Lab only, for the release gate. Asks villagers for an action of this mod and says how long each request waited, and on what. It judges nothing."
+}

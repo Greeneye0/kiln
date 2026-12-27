@@ -1,42 +1,94 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "worldtables",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/worldtables.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/worldtables.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "managed/services/Kiln.Blocks/Blocks.cs:107": "[TickThreadOnly,RequiresCapability",
-    "managed/services/Kiln.Blocks/World/MaterialPoolCapacity.cs:19-30": {"text": "public static CapacityQueryResult GetMaterialBudget", "offset": 1},
-    "managed/services/Kiln.Blocks/World/ScaledShapeBlocks.cs:85-121": "private static BlockHandle",
-    "native/core/abi/services/kiln_worldtables.h:10": "* Ids. A building material",
-    "native/services/worldtables/merge.cpp:1268": "if(found || rd<uint32_t",
-    "native/services/worldtables/merge.cpp:1470-1500": {"text": "struct PoolRows { ArrayView", "offset": 2},
-    "native/services/worldtables/merge.cpp:1620-1642": {"text": "const size_t at = next", "offset": 1},
-    "native/services/worldtables/merge.cpp:1625": "std::memcpy(next.data()+dst",
-    "native/services/worldtables/merge.cpp:1850-1990": "bool scale_cells(uint32_t",
-    "native/services/worldtables/merge.cpp:1953": "std::string resolve_scaled",
-    "native/services/worldtables/preview.cpp:76": "bool guarded_give(uintptr_t",
-    "native/services/worldtables/preview.cpp:91": "void on_size_check(const",
-    "native/services/worldtables/preview.cpp:91-125": "void on_size_check(const",
-    "native/services/worldtables/preview.cpp:121": "void on_rotate(const",
-    "native/services/worldtables/preview.cpp:140-198": "Probe probe(const KilnApi",
-    "native/services/worldtables/preview.cpp:162-172": "if (!api->feature(str",
-    "native/services/worldtables/preview.h:32-57": "inline std::string check",
-    "native/services/worldtables/reflect.cpp:11": "\nconstexpr size_t kRecQname = 0x20, kRecQlen = 0x28, kRecInner = 0x38, kRecSize = 0x40, kRecCount = 0x48, kRecKind = 0x4C, kRecHash = 0x50, kRecLayout = 0x54, kRecFields = 0x58,",
-    "native/services/worldtables/reflect.cpp:14": "constexpr size_t kFieldStride",
-    "native/services/worldtables/reflect.cpp:131-149": "bool pool_fields(Reader",
-    "native/services/worldtables/reflect.cpp:142": "if(r.ok && (r.size_of",
-    "native/services/worldtables/reflect.cpp:151-243": {"text": "bool read_layouts(const", "offset": 1},
-    "native/services/worldtables/reflect.cpp:250-339": {"text": "bool read_model_layout", "offset": 1},
-    "native/services/worldtables/reflect.cpp:267-292": "bool read_item_model_refs",
-    "native/services/worldtables/reflect.cpp:338": "if (r.ok && (r.size_of(be",
-    "native/services/worldtables/worldtables.cpp:590-639": "void read_game_shapes",
-    "native/services/worldtables/worldtables.cpp:1277-1328": "outputs.push_back(std::move(o",
-    "native/services/worldtables/worldtables.cpp:1368-1377": "void decide_shape_rows",
-    "native/services/worldtables/worldtables.cpp:1378-1395": "if (!g_preview_probed",
-    "native/services/worldtables/worldtables.cpp:2016-2047": "KilnResult KILN_CALL t_material_budget",
-    "native/services/worldtables/worldtables.cpp:2276-2318": {"text": "extern \"C\" KILN_EXPORT", "offset": 1},
-    "native/services/worldtables/worldtables.cpp:2309-2313": "g_layouts_ok=read_layouts",
-    "native/services/worldtables/worldtables.cpp:2310-2314": "g_pool_layout_ok=g_layouts_ok",
-    "sigdb/symbols/client.d/shape-preview.json:1-109": {"text": "\"format\": 1,", "offset": 1},
-    "sigdb/symbols/client.d/shape-preview.json:77-109": "\"features\": {"
+    "managed/services/Kiln.Blocks/Blocks.cs#Define": [
+      "[TickThreadOnly,RequiresCapability"
+    ],
+    "managed/services/Kiln.Blocks/World/MaterialPoolCapacity.cs#WorldTables": [
+      "public static CapacityQueryResult GetMaterialBudget"
+    ],
+    "managed/services/Kiln.Blocks/World/ScaledShapeBlocks.cs#Compiler.DefineScaledShape": [
+      "private static BlockHandle"
+    ],
+    "native/core/abi/services/kiln_worldtables.h": [
+      "* Ids. A building material"
+    ],
+    "native/services/worldtables/merge.cpp": [
+      "bool scale_cells(uint32_t"
+    ],
+    "native/services/worldtables/merge.cpp#merge_pools": [
+      "const size_t at = next",
+      "std::memcpy(next.data()+dst"
+    ],
+    "native/services/worldtables/merge.cpp#pool_rows": [
+      "// The writer's checks"
+    ],
+    "native/services/worldtables/merge.cpp#resolve_scaled": [
+      "std::string resolve_scaled"
+    ],
+    "native/services/worldtables/merge.cpp#terrain_pool_items": [
+      "if(found || rd<uint32_t"
+    ],
+    "native/services/worldtables/preview.cpp#guarded_give": [
+      "bool guarded_give(uintptr_t"
+    ],
+    "native/services/worldtables/preview.cpp#on_rotate": [
+      "void on_rotate(const"
+    ],
+    "native/services/worldtables/preview.cpp#on_size_check": [
+      "void on_size_check(const"
+    ],
+    "native/services/worldtables/preview.cpp#probe": [
+      "Probe probe(const KilnApi",
+      "if (!api->feature(str"
+    ],
+    "native/services/worldtables/preview.h#check": [
+      "inline std::string check"
+    ],
+    "native/services/worldtables/reflect.cpp": [
+      "\nconstexpr size_t kRecQname = 0x20, kRecQlen = 0x28, kRecInner = 0x38, kRecSize = 0x40, kRecCount = 0x48, kRecKind = 0x4C, kRecHash = 0x50, kRecLayout = 0x54, kRecFields = 0x58,"
+    ],
+    "native/services/worldtables/reflect.cpp#kFieldStride": [
+      "constexpr size_t kFieldStride"
+    ],
+    "native/services/worldtables/reflect.cpp#pool_fields": [
+      "bool pool_fields(Reader",
+      "if(r.ok && (r.size_of"
+    ],
+    "native/services/worldtables/reflect.cpp#read_item_model_refs": [
+      "bool read_item_model_refs"
+    ],
+    "native/services/worldtables/reflect.cpp#read_layouts": [
+      "bool read_layouts(const"
+    ],
+    "native/services/worldtables/reflect.cpp#read_terrain_tables": [
+      "if (r.ok && (r.size_of(be"
+    ],
+    "native/services/worldtables/worldtables.cpp#decide_shape_rows": [
+      "void decide_shape_rows",
+      "if (!g_preview_probed"
+    ],
+    "native/services/worldtables/worldtables.cpp#kiln_plugin_main": [
+      "extern \"C\" KILN_EXPORT",
+      "g_layouts_ok=read_layouts",
+      "g_pool_layout_ok=g_layouts_ok"
+    ],
+    "native/services/worldtables/worldtables.cpp#merge_locked": [
+      "outputs.push_back(std::move(o"
+    ],
+    "native/services/worldtables/worldtables.cpp#read_game_shapes": [
+      "void read_game_shapes"
+    ],
+    "native/services/worldtables/worldtables.cpp#t_pool_budget": [
+      "KilnResult KILN_CALL t_pool_budget"
+    ],
+    "sigdb/symbols/client.d/shape-preview.json": [
+      "\"format\": 1,"
+    ],
+    "sigdb/symbols/client.d/shape-preview.json#features": [
+      "\"features\": {"
+    ]
   }
 }

@@ -111,6 +111,7 @@ internal static unsafe class UiCaps
         DamageNumbersNative.ReportRows();
         EnemyBarsNative.ReportRows();
         PlayerBarsNative.ReportRows();
+        NativeUiNative.ReportRows();
         // Collected lines have one production consumer: the overlay's Item details window.
         ServiceCaps.LowerFeatures(Service, "ui.values.tooltip_lines");
         if (!RenderNative.Available)
@@ -148,6 +149,7 @@ internal static unsafe class UiCaps
         ReportMeshSilhouettes();
         ReportCharacterPreview();
         ReportRenderTextures();
+        ReportTextureUploads();
         ReportWorldFaces();
     }
 
@@ -256,6 +258,25 @@ internal static unsafe class UiCaps
         if (ok && UiNative.T->Status != null && UiNative.DrawingOffReason is { } drawingOff)
             (ok, reason, why) = (false, CapabilityReason.Faulted, drawingOff);
         Capabilities.Report(Kiln.Render.WorldImageCapability, ok ? CapabilityState.Available : CapabilityState.Unavailable, reason, why);
+    }
+
+    // ui.render_texture_upload (1.0, kiln#440): kiln.render's functions for a mod's own picture. kiln-ui reports the row
+    // too (pending until its overlay draws with Vulkan on the game's device; the game's own picture is not needed for it),
+    // and the worst report is shown. Here: the row without kiln.render, and with one older than 1.0.
+    internal static (bool Ok, CapabilityReason Reason, string Why) RenderTextureUploadsState()
+    {
+        if (!RenderNative.Available)
+            return Off(UiNative.T == null ? ServiceCaps.MissingService(Service, "kiln.ui (Kiln's overlay) is not here")
+                : ServiceCaps.MissingService(Render, "kiln.render is not here"));
+        if (!RenderNative.HasTextureUpload)
+            return (false, CapabilityReason.ServiceOlder, "kiln.render takes no pictures from mods (older than 1.0)");
+        return (true, CapabilityReason.None, "");
+    }
+
+    private static void ReportTextureUploads()
+    {
+        var (ok, reason, why) = RenderTextureUploadsState();
+        Capabilities.Report(Kiln.Render.TextureUploadCapability, ok ? CapabilityState.Available : CapabilityState.Unavailable, reason, why);
     }
 
     // ui.world_faces and ui.world_faces.depth (0.2.0-dev.32.16): kiln.render v7's tail with Kiln's overlay. kiln-ui reports

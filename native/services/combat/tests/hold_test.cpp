@@ -130,6 +130,27 @@ static void fields() {
     far_part.part = INT64_MAX;
     CHECK(!far_part.fits(0x200));
     CHECK(!kF.fits(0) && !kF.fits(-1));
+
+    // read_hit_fields: what combat.hits can't do without, and `part`, which only hit shapes need
+    const auto read = [](const char* gone, int64_t part, int64_t size, HitFields* out) {
+        return read_hit_fields(*out, size, [&](const char* name, int64_t* v) {
+            if (gone && !std::strcmp(gone, name)) return false;
+            const struct { const char* name; int64_t at; } all[] = {
+                {"combat/hit.target", kF.target}, {"combat/hit.part", part}, {"combat/hit.root_target", kF.root_target},
+                {"combat/hit.source", kF.source}, {"combat/hit.root_source", kF.root_source}, {"combat/hit.impact", kF.impact}};
+            for (const auto& f : all)
+                if (!std::strcmp(f.name, name)) return *v = f.at, true;
+            return false;
+        });
+    };
+    HitFields all, without, wild, broken;
+    CHECK(read(nullptr, kF.part, 0x150, &all) && all.part == kF.part && all.impact == kF.impact);
+    CHECK(read("combat/hit.part", kF.part, 0x150, &without) && without.part == -1);  // hits stay on
+    const Rec weak(kDoll, kDoll, kSwing, kPlayer, 0, kWeakSpot);
+    CHECK(hit_part_id(weak.b, without) == kDoll && hit_part_id(weak.b, all) == kWeakSpot);
+    CHECK(read(nullptr, 0x150, 0x150, &wild) && wild.part == -1);  // outside the record: as if it were missing
+    for (const char* need : {"combat/hit.target", "combat/hit.root_target", "combat/hit.source", "combat/hit.root_source", "combat/hit.impact"})
+        CHECK(!read(need, kF.part, 0x150, &broken));
     std::printf("fields: done\n");
 }
 

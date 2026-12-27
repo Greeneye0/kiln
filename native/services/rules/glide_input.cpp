@@ -1,18 +1,21 @@
 // SPDX-License-Identifier: MIT
-// gate: binder playerState (rules.glideSteer: the glider's turning and its dive)
+// gate: binder playerState (rules.glideTurn: the glider's turning and its dive)
 // gate: raw-function rules/GlideTurnStep and rules/GlideDiveArm are places inside two of the game's programs: two mid hooks
-// kiln.rules' GlideSteerRule.TurnFactor and .DiveOnHeldForward (features rules.glide_turn, rules.glide_dive;
+// kiln.rules' GlideTurnRule.Factor, .FactorWhileBack and .DiveOnHeldForward (features rules.glide_turn, rules.glide_dive;
 // docs/re/rules.md 7.7; docs/kiln/services/rules.md "Gliding"). Greeneye0's Air Time does both in its own way (MIT,
 // Copyright (c) 2026 Greeneye0); the places here are Kiln's.
 //
 // Turning: actor_rotation works out the glider's yaw step from the stick and the item's yawAngleSpeed and holds it to
 // that rate times dt. At rules/GlideTurnStep the held step is complete, in xmm7 (radians); for a player with the rule it
-// is multiplied. The glider item, which every player shares, is not read or written.
+// is multiplied (by FactorWhileBack while Back is held on PlayerInput's replicated movement stick in stick mode 0, else
+// by Factor). Works with or without KILN_RULES_GLIDE_STEER. The glider item, which every player shares, is not read or
+// written.
 //
 // Diving: player_control_locomotion ignores a forward stick that was held when the glider opened: until the stick has
 // been let go once (a byte of DynamicLocomotion is still 0) it caps the forward axis at 0. At rules/GlideDiveArm, right
 // after the program asks whether the actor is gliding (al), the byte is set for a player with the rule, as if the stick
-// had been let go. The program clears it again when the glide ends, as always.
+// had been let go. Works with or without KILN_RULES_GLIDE_STEER. The program clears it again when the glide ends, as
+// always.
 //
 // Both places are inside programs that call one of their functions by name there (a mod's wrap_call): the hooks stand
 // after the call, so they see what the wrappers answered, and a wrapper needs none of the caller's registers for them.
@@ -32,6 +35,7 @@
 
 #include "creative.h"
 #include "game_functions/world.g.h"
+#include "glide_steer_math.h"
 #include "kiln_hook.hpp"
 
 namespace kiln_rules_glide_input {
@@ -61,7 +65,7 @@ bool feat(const char* name) { return g_api->feature(KilnStr{name, std::strlen(na
 enum Site { kTurn, kDive, kSites };
 const char* const kSiteName[kSites] = {"rules/GlideTurnStep", "rules/GlideDiveArm"};
 const char* const kFeature[kSites] = {"rules.glide_turn", "rules.glide_dive"};
-const char* const kRuleName[kSites] = {"TurnFactor", "DiveOnHeldForward"};
+const char* const kRuleName[kSites] = {"Factor", "DiveOnHeldForward"};
 constexpr uint32_t kBit[kSites] = {KILN_RULES_HOOK2_GLIDE_TURN, KILN_RULES_HOOK2_GLIDE_DIVE};
 
 uintptr_t g_site[kSites]{};
@@ -72,6 +76,8 @@ std::atomic<bool> g_world{false};
 struct Offsets {
     int64_t ctx = 0;           // actor_rotation: rbp + this holds the ProgramContext
     int64_t player_input = 0;  // actor_rotation: rbp + (int8)this holds PlayerInput* (null: not a player)
+    int64_t stick = 0;         // PlayerInput: fromClient.movementStick (float2, x at +0, y forward at +4: W +1, S -1)
+    int64_t stick_mode = 0;    // PlayerInput: fromClient.movementStickInputMode (u8; 0 = YawSpeedPitchSpeed)
     int64_t motion = 0;        // player_control_locomotion: rbp + (int8)this holds DynamicLocomotion*
     int64_t ready = 0;         // DynamicLocomotion: 1 once forward may dive in this glide
 } O;
@@ -81,18 +87,29 @@ struct Stats {
 } S;
 std::atomic<bool> g_told[kSites]{};
 
-bool steered(void* ctx, KilnRulesPlayer* rules) {
-    return ctx && kiln_rules_bridge::program_rules(ctx, rules) && (rules->flags & KILN_RULES_GLIDE_STEER);
+bool rules_for(void* ctx, KilnRulesPlayer* rules) {
+    return ctx && kiln_rules_bridge::program_rules(ctx, rules);
 }
 
 // actor_rotation, the held yaw step in xmm7: rbp = the frame
 void turn_body(KilnRegisters& r) {
     if (!kiln_rules_bridge::any_glide_turn()) return;
-    if (!*reinterpret_cast<const uint8_t* const*>(r.rbp + static_cast<int8_t>(O.player_input))) return;  // players only
+    const auto* pi = *reinterpret_cast<const uint8_t* const*>(r.rbp + static_cast<int8_t>(O.player_input));
+    if (!pi) return;  // players only
     KilnRulesPlayer rules;
-    if (!steered(*reinterpret_cast<void* const*>(r.rbp + O.ctx), &rules)) return;
-    const float factor = rules.glide_turn;
-    if (!(rules.glide_options & KILN_RULES_GLIDE_TURN_SET) || factor == 1.0f) return;
+    if (!rules_for(*reinterpret_cast<void* const*>(r.rbp + O.ctx), &rules)) return;
+    const bool plain = (rules.glide_options & KILN_RULES_GLIDE_TURN_SET) != 0;
+    const bool back_changes_turn = (rules.glide_options & KILN_RULES_GLIDE_TURN_BACK_SET) != 0 &&
+                                   rules.glide_turn_back != (plain ? rules.glide_turn : 1.0f);
+    float stick_y = 0.0f;
+    uint8_t mode = 0;
+    if (back_changes_turn) {
+        mode = pi[O.stick_mode];
+        std::memcpy(&stick_y, pi + O.stick + sizeof(float), sizeof stick_y);
+    }
+    float factor = 1.0f;
+    if (!kiln_glide::glide_turn_factor(plain, rules.glide_turn, back_changes_turn, rules.glide_turn_back, stick_y, mode, &factor))
+        return;
     float step = 0.0f;
     std::memcpy(&step, r.xmm7.bytes, sizeof step);
     const float turned = step * factor;
@@ -107,7 +124,7 @@ void turn_body(KilnRegisters& r) {
 void dive_body(KilnRegisters& r) {
     if (!kiln_rules_bridge::any_glide_dive() || !(r.rax & 0xFF)) return;
     KilnRulesPlayer rules;
-    if (!steered(reinterpret_cast<void*>(r.r13), &rules) || !(rules.glide_options & KILN_RULES_GLIDE_DIVE_ON_HELD)) return;
+    if (!rules_for(reinterpret_cast<void*>(r.r13), &rules) || !(rules.glide_options & KILN_RULES_GLIDE_DIVE_ON_HELD)) return;
     auto* motion = *reinterpret_cast<uint8_t* const*>(r.rbp + static_cast<int8_t>(O.motion));
     if (!motion || motion[O.ready]) return;
     motion[O.ready] = 1;
@@ -158,7 +175,9 @@ uint32_t install(const KilnApi* api, KilnOwner owner, std::string& off) {
     }
     bool ok[kSites];
     ok[kTurn] = feat(kFeature[kTurn]) && sym(kSiteName[kTurn], &g_site[kTurn]) && is_context("rules/GlideSteerEntityId") &&
-                cst("rules/rot.ctx", &O.ctx) && cst("rules/rot.player_input", &O.player_input);
+                cst("rules/rot.ctx", &O.ctx) && cst("rules/rot.player_input", &O.player_input) &&
+                cst("rules/input.stick", &O.stick) && cst("rules/input.stick_mode", &O.stick_mode) &&
+                O.stick >= 0 && O.stick < 0x1000 && O.stick_mode >= 0 && O.stick_mode < 0x1000;
     ok[kDive] = feat(kFeature[kDive]) && sym(kSiteName[kDive], &g_site[kDive]) && is_context("rules/GlideDiveEntityId") &&
                 cst("rules/glide_dive.motion", &O.motion) && cst("rules/motion.glide_dive_ready", &O.ready) && O.ready >= 0 &&
                 O.ready < 0x1000;
@@ -168,7 +187,7 @@ uint32_t install(const KilnApi* api, KilnOwner owner, std::string& off) {
             g_ready[i].store(true);
             bits |= kBit[i];
         } else {
-            off += std::string(off.empty() ? "" : ", ") + "GlideSteer's " + kRuleName[i] + " (" + kFeature[i] + ")";
+            off += std::string(off.empty() ? "" : ", ") + "GlideTurn's " + kRuleName[i] + " (" + kFeature[i] + ")";
         }
     }
     if (bits)
@@ -195,20 +214,20 @@ int tick() {
         if (!want) {
             g_hook[i].revoke();
             g_placed[i].store(false);
-            logf(KILN_LOG_INFO, "GlideSteer's %s: no rule set asks for it now, its hook is out", kRuleName[i]);
+            logf(KILN_LOG_INFO, "GlideTurn's %s: no rule set asks for it now, its hook is out", kRuleName[i]);
             if (changed == 0) changed = 1;
             continue;
         }
         if (g_failed[i].load(std::memory_order_relaxed)) continue;
         if (!g_hook[i].install(g_api, g_owner, g_site[i], kBody[i], kSiteName[i])) {
-            logf(KILN_LOG_ERROR, "GlideSteer's %s: hooking %s failed (%s); it stays off", kRuleName[i], kSiteName[i],
+            logf(KILN_LOG_ERROR, "GlideTurn's %s: hooking %s failed (%s); it stays off", kRuleName[i], kSiteName[i],
                  g_hook[i].error());
             g_failed[i].store(true);
             changed = -1;
             continue;
         }
         g_placed[i].store(true);
-        logf(KILN_LOG_INFO, "GlideSteer's %s: %s hooked (a rule set asks for it)", kRuleName[i], kSiteName[i]);
+        logf(KILN_LOG_INFO, "GlideTurn's %s: %s hooked (a rule set asks for it)", kRuleName[i], kSiteName[i]);
         if (changed == 0) changed = 1;
     }
     return changed;

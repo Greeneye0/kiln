@@ -122,6 +122,32 @@ fn differs(files: &mut BootFiles, line: &Value) -> Option<String> {
     }
 }
 
+/// A record read from the files is the same bytes as the snapshot's: each number as Python's json writes it (the
+/// expected texts are `json.dumps` of the same doubles). [`differs`] parses both sides, so it cannot see this.
+#[test]
+fn a_number_is_written_as_the_snapshot_writes_it() {
+    let numbers = [
+        (1e-8, "1e-08"),
+        (f64::from(1e-8_f32), "9.99999993922529e-09"),
+        (-2.5e-7, "-2.5e-07"),
+        (1e-5, "1e-05"),
+        (f64::from(3e-5_f32), "2.9999999242136255e-05"),
+        (1e-4, "0.0001"),
+        (0.1, "0.1"),
+        (100.0, "100.0"),
+        (-0.0, "-0.0"),
+        (1e15, "1000000000000000.0"),
+        (1e16, "1e+16"),
+        (1.5e300, "1.5e+300"),
+    ];
+    for (number, text) in numbers {
+        assert_eq!(walk::json_text(&Value::from(number)).unwrap(), text);
+    }
+    // inside a record, and whole numbers and text as before
+    let record = serde_json::json!({ "a": [1e-8, 7, -3], "b": "1e-8" });
+    assert_eq!(walk::json_text(&record).unwrap(), r#"{"a":[1e-08,7,-3],"b":"1e-8"}"#);
+}
+
 #[test]
 fn the_answers_are_the_snapshot_tools() {
     let (dir, fixture) = game("answers");
@@ -133,6 +159,27 @@ fn the_answers_are_the_snapshot_tools() {
     // asked a second time, from what is held, the answers are the same
     let again: Vec<String> = lines.iter().rev().filter_map(|line| differs(&mut files, line)).collect();
     assert!(again.is_empty(), "{}", again.join("\n"));
+}
+
+/// Every value is the snapshot's, byte for byte: [`differs`] parses both sides, so a number written another way (`1e-8`
+/// for the snapshot's `1e-08`) shows only here. The fixture's lines are the tool's own text.
+#[test]
+fn the_values_are_the_snapshots_bytes() {
+    let (dir, fixture) = game("bytes");
+    let mut files = open(&dir.0, &fixture);
+    let value = |text: &str| text.split_once("\"value\":").and_then(|(_, v)| v.strip_suffix('}')).unwrap().to_string();
+    let mut numbers = false;
+    for line in FIXTURE.lines().filter(|l| l.starts_with("{\"q\":") && l.contains(",\"expect\":\"ok\",")) {
+        let line = line.strip_suffix(',').unwrap_or(line);
+        let query = serde_json::from_str::<Value>(line).unwrap()["q"].as_str().unwrap().to_string();
+        let want = value(line);
+        match files.query(&query) {
+            Answer::Ok { envelope, .. } => assert_eq!(value(&envelope), want, "{query}"),
+            other => panic!("{query}: {other:?}"),
+        }
+        numbers |= want.contains("[1e-08,1e-05,0.0001,-0.0,1000000000000000.0,1e+16,1.5e+300]");
+    }
+    assert!(numbers, "the fixture holds the numbers serde_json writes another way");
 }
 
 fn listing(dir: &Path) -> Vec<(String, u64, std::time::SystemTime)> {

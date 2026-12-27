@@ -20,7 +20,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_api.h `KilnApi.symbol` @112 — absolute address
 - kiln_api.h `KilnApi.constant` @120 — layout constant, e.g. "world.storage"
 - kiln_api.h `KilnApi.service` @128 — Returns the function table of a named service (e.g. "kiln.teleport") whose version >= min_version, or NULL...
-- kiln_api.h `KilnApi.register_service` @136 — Publishes a service table under 'name' (call from kiln_plugin_main).
+- kiln_api.h `KilnApi.register_service` @136 — Publish from kiln_plugin_main or native init.
 - kiln_api.h `KilnApi.server_world` @144 — server_world: the server world pointer, 0 before its first sim step. singleton: the object registered...
 - kiln_api.h `KilnApi.singleton` @152
 - kiln_api.h `KilnApi.side` @160 — side: KILN_SIDE_* of this process (from the exe's identity), also when hooks are off or a world tick has...
@@ -34,7 +34,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_api.h `KilnApi.engine_host` @224 `1.0.0` — engine_host (since 1.0.0): whether a native mod hosts 'engine''s mods in this start (native.json "hosts").
 
 ## services/kiln_abilities.h — service `kiln.abilities`
-### KilnAbilitiesApi — 400 bytes
+### KilnAbilitiesApi — 424 bytes
 - kiln_abilities.h `KilnAbilitiesApi.status` @8 — any thread
 - kiln_abilities.h `KilnAbilitiesApi.set_listener` @16 — NULL removes it
 - kiln_abilities.h `KilnAbilitiesApi.hold_filter` @24 — Narrows HOLD to instances of these programs (count 0 = hold every new instance while HOLD interest is set).
@@ -84,6 +84,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_abilities.h `KilnAbilitiesApi.impact_notes` @376 `0.2.56` — The notes since the last call, oldest first: at most 'cap' (each out[i].size set by the caller), *count =...
 - kiln_abilities.h `KilnAbilitiesApi.impact_self` @384 `0.2.56` — Appended since 0.2.0-dev.32.37: the entity a live impact instance runs on (its self: a swing's impact, a...
 - kiln_abilities.h `KilnAbilitiesApi.sequence_play_used` @392 `0.2.61` — Appended since 0.2.0-dev.33.3 (ask S; old tables end at 392): sequence_play with a real used item (and...
+- kiln_abilities.h `KilnAbilitiesApi.sequence_play_ex` @400 `1.0.0` — Appended since 1.0 (old tables end at 400): checked sequence play (without used item), harvest-swing state...
+- kiln_abilities.h `KilnAbilitiesApi.sequence_outcomes` @408 `1.0.0` — Drains post-step drop notifications since the last call (oldest first; ring capacity 256). pending is...
+- kiln_abilities.h `KilnAbilitiesApi.sequence_last_play` @416 `1.0.0` — Reads the latest tracked play outcome (PENDING, STARTED, or DROPPED) for 'entity' (NOT_FOUND if none).
 
 ## services/kiln_action_speed.h — service `kiln.combat.speed`
 ### KilnActionSpeedApi — 152 bytes
@@ -174,7 +177,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_attributes.h `KilnAttributesApi.read_many` @24 `0.2.56` — Several attributes of one entity in one call: out[i] for ids[i] (each out[i].size set by the caller).
 
 ## services/kiln_audio.h — service `kiln.audio`
-### KilnAudioApi — 160 bytes
+### KilnAudioApi — 232 bytes
 - kiln_audio.h `KilnAudioApi.status` @8
 - kiln_audio.h `KilnAudioApi.play` @16 — A cue in a scene: 2D (no AT/FOLLOW), at a position, or following an entity.
 - kiln_audio.h `KilnAudioApi.stop` @24 — fade_ns 0 = the game's default (immediate); typical 20..100 ms.
@@ -194,6 +197,15 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_audio.h `KilnAudioApi.pitch` @136 `0.2.74`
 - kiln_audio.h `KilnAudioApi.subscribe_game_sound` @144 `0.2.74` — since 0.2.0-dev.33.28 (appended; check header.size >= offsetof(KilnAudioApi, unsubscribe_game_sound) +...
 - kiln_audio.h `KilnAudioApi.unsubscribe_game_sound` @152 `0.2.74`
+- kiln_audio.h `KilnAudioApi.hold_music` @160 `1.0.0` — 1.0, client only.
+- kiln_audio.h `KilnAudioApi.release_music` @168 `1.0.0`
+- kiln_audio.h `KilnAudioApi.music_held` @176 `1.0.0`
+- kiln_audio.h `KilnAudioApi.music_read` @184 `1.0.0`
+- kiln_audio.h `KilnAudioApi.play_group` @192 `1.0.0` — An ordered array of plays (no music slot).
+- kiln_audio.h `KilnAudioApi.stop_group` @200 `1.0.0`
+- kiln_audio.h `KilnAudioApi.preload` @208 `1.0.0` — Keep every take of a cue resident until release or owner retirement.
+- kiln_audio.h `KilnAudioApi.release_preload` @216 `1.0.0`
+- kiln_audio.h `KilnAudioApi.load_state` @224 `1.0.0`
 
 ## services/kiln_base_count.h — service `kiln.rules.base_count`
 ### KilnBaseCountApi — 24 bytes
@@ -210,13 +222,14 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_body_physics.h `KilnBodyPhysicsApi.clear_owner` @16 `0.2.68` — Removes every row owned by 'owner' in both scopes.
 
 ## services/kiln_bone_layer.h — service `kiln.internal.bone_layer`
-### KilnBoneLayerApi — 56 bytes
+### KilnBoneLayerApi — 64 bytes
 - kiln_bone_layer.h `KilnBoneLayerApi.clips` @8 `0.2.79` — The clips of all loaded mods.
 - kiln_bone_layer.h `KilnBoneLayerApi.playing` @16 `0.2.79` — The clips one character plays.
 - kiln_bone_layer.h `KilnBoneLayerApi.turns` @24 `0.2.79` — The bones turned by code on one character.
 - kiln_bone_layer.h `KilnBoneLayerApi.drawn` @32 `0.2.79` — One bone as it was drawn last.
 - kiln_bone_layer.h `KilnBoneLayerApi.proportions` @40 `0.2.79` — Every bone of one character that isn't the game's size.
 - kiln_bone_layer.h `KilnBoneLayerApi.status` @48 `0.2.79`
+- kiln_bone_layer.h `KilnBoneLayerApi.silhouette` @56 `1.0.0` — Since 1.0.
 
 ## services/kiln_boot.h — service `kiln.boot`
 ### KilnBootApiV1 — 104 bytes

@@ -86,9 +86,11 @@ uint32_t side() { return KILN_SIDE_SERVER; }
 // serving the synthetic villager and player graphs of gen_villager_cases.py, the bundled layouts as the types.
 std::map<std::string, std::pair<uint32_t, std::string>> rows;  // reported: name -> (state, text)
 bool body_row = false;
+std::string body_names;
 KilnResult caps_find(KilnStr name, KilnCapRow* out) {
     if (std::string_view(name.ptr, name.len) != "villagers.combat.body" || !body_row) return KILN_ERR_NOT_FOUND;
     out->state = KILN_CAP_AVAILABLE;
+    out->text = {body_names.data(),body_names.size()};
     out->reason = KILN_CAP_REASON_NONE;
     return KILN_OK;
 }
@@ -119,11 +121,24 @@ std::string guid_of(const KilnAssetKey* k) {
     std::memcpy(g.b.data(), k->guid, 16);
     return g.text();
 }
+Bytes slurp(const std::string& p);
+std::string rig_dir;
+size_t dependencies = 0;
+bool fail_clip = false, skip_clip = false;
+std::string served_key;
+Bytes crafter_put, served_clip, original_crafter;
 KilnResult res_read(const KilnAssetKey* k, void* buf, size_t cap, size_t* n) {
     ++reads;
     // the villager graph as served: what a put that was taken left there, else the game's
     const Bytes* b = guid_of(k) == kVillagerGraph ? (puts && put_rc == KILN_OK && !put_bytes.empty() ? &put_bytes : &villager_bin)
                      : guid_of(k) == kPlayerGraph ? &player_bin : nullptr;
+    Bytes from_file;
+    if (!original_crafter.empty() && guid_of(k) == kc::villagercombat::Blacksmith.graph) b = &original_crafter;
+    if (!b && !rig_dir.empty()) {
+        const auto key = guid_of(k) + "-" + std::to_string(k->type);
+        from_file = key == served_key ? served_clip : slurp(rig_dir + "/" + key);
+        if (!from_file.empty()) b = &from_file;
+    }
     if (!b && clip_type && k->type == clip_type && !clip_bin.empty() && !unserved.contains(guid_of(k))) b = &clip_bin;
     if (!b) return KILN_ERR_NOT_FOUND;
     *n = b->size();
@@ -137,6 +152,20 @@ KilnResult res_put(KilnOwner, const KilnAssetKey* k, const void* data, size_t le
         if (flags != (KILN_ASSET_PUT_OVERRIDE | KILN_ASSET_PUT_PIN)) return KILN_ERR_INVALID_ARGUMENT;
         if (player_put_rc == KILN_OK) player_put.assign(static_cast<const uint8_t*>(data), static_cast<const uint8_t*>(data) + len);
         return player_put_rc;
+    }
+    if (!rig_dir.empty() && guid_of(k) != kVillagerGraph) {
+        if (flags == (KILN_ASSET_PUT_NEW | KILN_ASSET_PUT_PIN) && crafter_put.empty()) {
+            ++dependencies;
+            if (dependencies == 3 && fail_clip) return KILN_ERR_INVALID_ARGUMENT;
+            if (dependencies == 3 && skip_clip) return KILN_OK;
+            served_key = guid_of(k) + "-" + std::to_string(k->type);
+            served_clip.assign(static_cast<const uint8_t*>(data),static_cast<const uint8_t*>(data)+len);
+            return KILN_OK;
+        }
+        if (guid_of(k) != kc::villagercombat::Blacksmith.graph || flags != (KILN_ASSET_PUT_OVERRIDE | KILN_ASSET_PUT_PIN))
+            return KILN_ERR_INVALID_ARGUMENT;
+        crafter_put.assign(static_cast<const uint8_t*>(data),static_cast<const uint8_t*>(data)+len);
+        return KILN_OK;
     }
     ++puts;
     if (guid_of(k) != kVillagerGraph) return KILN_ERR_INVALID_ARGUMENT;
@@ -223,6 +252,78 @@ bool villager_tests(const std::string& cases, const std::string& types_json) {
         std::cout << (ok ? "PASS" : "FAIL") << " " << what << std::endl;
         all = all && ok;
     };
+    // Exercise publication even on a runner with no game archives. The asset
+    // service may accept NEW and silently keep a different copy of the key.
+    {
+        Guid graph;
+        Guid::parse(kc::villagercombat::Blacksmith.graph,&graph);
+        rig_dir = cases;
+        original_crafter = {1,2};
+        CrafterMerge sample;
+        sample.graph = {9,8};
+        for (uint8_t i : {1,2,3}) {
+            Guid id{};
+            id.b[0] = i;
+            sample.assets.push_back({id,fnv1a(kJointAnim),{i}});
+        }
+        auto refused = [&](const Bytes& original, const char* reason) {
+            dependencies = 0;
+            try { publish_crafter(graph,original,sample); }
+            catch (const std::runtime_error& e) {
+                return std::string_view(e.what()).find(reason) != std::string_view::npos &&
+                       dependencies == 3 && crafter_put.empty();
+            }
+            return false;
+        };
+        skip_clip = true;
+        say(refused(original_crafter,"did not serve"), "skip a private put and retain the original graph");
+        skip_clip = false;
+        say(refused({0,1},"changed during"), "retain a newer graph written during conversion");
+        dependencies = 0;
+        publish_crafter(graph,original_crafter,sample);
+        say(dependencies == 3 && crafter_put == sample.graph, "publish only after all private resources are readable");
+        original_crafter.clear();
+        served_key.clear();
+        served_clip.clear();
+        crafter_put.clear();
+        rig_dir.clear();
+        dependencies = 0;
+    }
+    if (std::ifstream(cases + "/combat")) {
+        auto game_graph = [&](const std::string& guid) { return slurp(cases + "/" + guid + "-" + std::to_string(fnv1a(kGraphType))); };
+        const auto save_v = villager_bin, save_p = player_bin;
+        rig_dir = cases;
+        villager_bin = game_graph(kVillagerGraph);
+        player_bin = game_graph(kPlayerGraph);
+        body_row = true;
+        body_names = "1 villager template(s) get a combat body: game:npc_workshop_blacksmith01";
+        fail_clip = true;
+        villager_start();
+        say(dependencies == 3 && crafter_put.empty() && put_bytes == slurp(cases + "/combat"),
+            "a refused dependency leaves the original crafter graph and other villagers intact");
+        std::string failed = g_vcrafters;
+        fail_clip = false;
+        skip_clip = true;
+        dependencies = 0;
+        villager_start();
+        say(dependencies == 3 && crafter_put.empty(), "a skipped private put cannot leave an incomplete graph");
+        skip_clip = false;
+        dependencies = 0;
+        villager_start();
+        say(dependencies > 200 && !crafter_put.empty() && crafter_put == slurp(cases + "/" + kc::villagercombat::Blacksmith.graph) &&
+            t_villager_crafter_hash().len == 16 && failed != g_vcrafters && t_villager_legacy_hash().len == 16,
+            "publish the blacksmith graph last with its own join fingerprint");
+        body_names = "1 villager template(s) get a combat body: game:base_npc";
+        dependencies = 0;
+        crafter_put.clear();
+        villager_start();
+        say(dependencies == 0 && crafter_put.empty() && t_villager_crafter_hash().len == 0,
+            "another villager does not opt in the blacksmith");
+        body_names.clear();
+        rig_dir.clear();
+        villager_bin = save_v;
+        player_bin = save_p;
+    }
     // no bodies in this start: nothing read, nothing put, untouched and available
     body_row = false;
     villager_start();
@@ -1171,6 +1272,14 @@ bool boot_state_staging_tests() {
     say(once.rc == KILN_OK && timed.rc == KILN_OK && kept && both.rc == KILN_ERR_INVALID_ARGUMENT && both.reason.find("timed") != std::string::npos &&
             staged("b", "both") == g_boot_poses.end(),
         "define_json: a pose that plays once and one on the server's clock are staged, a contradiction is refused with the reader's reason");
+    const ojson part{{"from", 1}, {"to", 2}, {"speed", .5}};
+    const auto section = pose_form("section", {{"loop", false}, {"part", part}});
+    say(define_json(section).rc == KILN_OK && define_json(section).rc == KILN_OK &&
+        define_json(pose_form("section", {{"loop", false}, {"part", {{"from", 1}, {"to", 2}, {"speed", 2}}}})).rc == KILN_ERR_INVALID_ARGUMENT &&
+        define_json(pose_form("wrong", {{"loop", false}, {"part", {{"from", 1}, {"to", 1}, {"speed", .5}}}})).rc == KILN_ERR_INVALID_ARGUMENT &&
+        define_json(pose_form("untimed", {{"part", part}})).rc == KILN_ERR_INVALID_ARGUMENT,
+        "define_json: a clip part needs a clock and two different ends, and is part of the declaration");
+    g_boot_poses.erase({"b", "section"});
     // DefineTimedSequence: a creature's sequence on the server's clock.
     const auto sequence_form = [](ojson more) {
         ojson definition = {{"mod", "b"}, {"generation", 7}, {"name", "buck"}, {"state", "55555555-5555-5555-5555-555555555555"}, {"duration", 60}};
@@ -1183,6 +1292,19 @@ bool boot_state_staging_tests() {
     say(buck.rc == KILN_OK && again.rc == KILN_OK && def != g_actor_sequences.end() && def->second.timed && plain.rc == KILN_ERR_INVALID_ARGUMENT &&
             plain.reason.find("another definition") != std::string::npos && no_bool.rc == KILN_ERR_INVALID_ARGUMENT && !g_actor_sequences.contains({"b", "other"}),
         "define_json: a sequence on the server's clock is staged, and is another definition than one without");
+    g_actor_sequences.erase({"b", "buck"});
+    auto creature_part = part;
+    creature_part["clip"] = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+    creature_part["loop"] = true;
+    say(define_json(sequence_form({{"timed", true}, {"part", creature_part}})).rc == KILN_OK &&
+        define_json(sequence_form({{"name", "other"}, {"timed", true}})).rc == KILN_ERR_INVALID_ARGUMENT,
+        "define_json: all sequences for one timed creature state agree on its part");
+    g_actor_sequences.erase({"b", "buck"});
+    creature_part.erase("to");
+    const auto open_end = define_json(sequence_form({{"timed", true}, {"part", creature_part}}));
+    const auto open_def = g_actor_sequences.find({"b", "buck"});
+    say(open_end.rc == KILN_OK && open_def != g_actor_sequences.end() && open_def->second.part.from == 1 && open_def->second.part.to < 0,
+        "define_json: a creature's clip part without a last second goes to the end of the clip");
     g_actor_sequences.erase({"b", "buck"});
     g_creature_timed = {9, 3, 9};
     use_numbers();
@@ -1428,9 +1550,9 @@ bool villager_state_tests(const std::string& cases, const std::string& types_jso
     say(kept("swing").villagers == 1 && kept("swing").villager_status == KILN_PA_LIVE && kept("run").villager_status == KILN_PA_REFUSED &&
             kept("run").villager_reason.len != 0 && kept("mine").villagers == 0 && kept("mine").villager_reason.len == 0,
         "villager states: the lookup gives each state's status in the villagers' graph");
-    // the record grew twice (112 bytes, 120 since 33.31, 144 since 33.33): a caller gets as much as it has room for, and nothing behind
-    bool sizes = sizeof(KilnPaState) == 144;
-    for (const uint32_t size : {112u, 120u, 144u, 160u}) {
+    // The record grew from 112 through 120, 144 and 160 bytes. Never write beyond a caller's size.
+    bool sizes = sizeof(KilnPaState) == 160;
+    for (const uint32_t size : {112u, 120u, 144u, 160u, 168u}) {
         alignas(8) uint8_t room[176];
         std::memset(room, 0xEE, sizeof room);
         auto* out = reinterpret_cast<KilnPaState*>(room);
@@ -1748,6 +1870,25 @@ bool boot_state_graph_tests(const std::string& cases, const std::string& types_j
     });
     const Bytes plain = merged_now();
     say(!plain.empty() && plain != pose_file && lookup("b", "walk").sync == 0, "graph fixture: without \"sync\" the same pose is another graph");
+
+    const Bytes plain_graph = player_bin;
+    player_bin = slurp(cases + "/synth4number.bin");
+    player_start([&] {
+        staged = define_text(R"({"mod":"b","generation":7,"name":"middle","pose":{"clip":"x","like":"SM_Main/Parry_FullBody","kind":"pose","loop":false,"part":{"from":1,"to":8,"speed":0.5}}})");
+        boot_committed_mods["b"] = 7;
+    });
+    const auto middle = lookup("b", "middle");
+    const auto middle_graph = merged_now();
+    say(staged.rc == KILN_OK && !middle_graph.empty() && middle.clip_from == 1 && middle.clip_to == 47.f / 30 &&
+        middle.clip_speed == .5f && middle.playback_flags == 3 && !g_mods.empty() && !g_mods.front().states.empty() &&
+        !g_mods.front().states.front().warnings.empty(),
+        "graph fixture: a part reads back its speed and the real end of the clip, and warns when To goes past it");
+    player_start([&] {
+        define_text(R"({"mod":"b","generation":7,"name":"middle","pose":{"clip":"x","like":"SM_Main/Parry_FullBody","kind":"pose","loop":false}})");
+        boot_committed_mods["b"] = 7;
+    });
+    say(!middle_graph.empty() && middle_graph == merged_now(), "graph fixture: the same timed graph and clip bytes serve a part");
+    player_bin = plain_graph;
 
     // Not committed: an author whose generation is another (stale) or absent (its OnBoot failed): nothing is merged.
     for (const int committed : {8, 0}) {

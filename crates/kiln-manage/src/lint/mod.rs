@@ -940,7 +940,7 @@ impl<'o> Linter<'o> {
         LintReport {
             format: 1,
             tool: "kiln-lint",
-            version: crate::VERSION,
+            version: crate::version(),
             ok: s.errors == 0,
             checked,
             summary: s,

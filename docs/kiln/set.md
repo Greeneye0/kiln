@@ -193,10 +193,13 @@ mods have none either ([kiln.settings](services/settings.md#no-limits-for-mods-s
   pattern resolves uniquely and the anchors match; on the first two the headless lab exercised
   field writes, blocking and the typed return/after link on the actual game function (see [Lab tests](#lab-tests)), on
   1796228137 the static check found 27054986's body and call site but for moved addresses (setxplab not rerun there).
-  `hit` also resolves uniquely on server 26430253 (RVA `0x190fb0`), but has no server damage-behavior proof, so it
-  stays **client-only** (on 27054986 and every later build its third anchor differs too: on client 27234833 and server
-  27235125 the healthChange copy it anchors, `mov [rbx+0xbc],esi` at +0x94f, is gone from the function, whose HitEvent
-  fill is a block copy now, so sigdb's `set/Hit.health_copy` resolves on no current build). On other builds the target stays off:
+  `hit` also resolves uniquely across all current client and server builds (since 0.2.0-dev.33.36: on builds 27054636+
+  and 27054986+ the 0xf8-byte `HitEvent` fill unrolled with `movups`, shifting `set/Hit.health_copy` (`mov [rbx+0xbc],esi`)
+  by `+0x30` from `+0x94f` to `+0x97f`, while the single caller `impact_hit_conclusion` still passes the pending hit in
+  its own stack frame at all three call sites and `healthChange` is still read once at `+0x3e7` before being written to
+  the target's health and copied into `HitEvent` at `+0x97f`). Kiln qualifies `set.hit` statically on client 27410447
+  and server 27410843 alongside client 26430625 (live hit-rule behavior on those newer builds has not been
+  observed in a game yet). On other builds the target stays off:
   `Hooks.rule` returns nil with a yellow line, as on SET.
   `kiln.log` has a `[set] Catalog:` line per target. Return/after rules remain enabled for `combat_xp`, including the
   upstream client builds; actual player XP awards and client-side after behavior still need a real-client observation.
@@ -247,7 +250,7 @@ record of the running exe (`sigdb/builds/<side>/<sha256>.json`, its `qualified` 
 |---|---|---|
 | `set.game_build` | `Features().game_build` compatible | client 26430625 (static: SET 0.2.0 lists its stamp), servers 26430253 and 27054986 (lab), 27094742 (static, smoke lab), 27235125 and 27410843 (static), client 27410447 (static: `combat_xp_static.py` against 26430625 and server 27410843) |
 | `set.combat_xp` | the catalog target `combat_xp` (its pattern and anchors are still checked) | the same seven |
-| `set.hit` | the catalog target `hit` | client 26430625 |
+| `set.hit` | the catalog target `hit` | client 26430625, client 27410447 (static), server 27410843 (static) |
 
 kiln-set asks the core once at start (`KilnApi.feature("qualified/set.<name>")`); a target the record does not qualify
 is off with `Untested build`, as before. `GetGameBuild()` still reports the exe's link stamp. A new build is record
@@ -263,16 +266,16 @@ carries them across game updates like Kiln's own names:
 | Entry | Function | Anchors (offset: name) |
 |---|---|---|
 | `combat_xp` | `set/CombatXp` | +0x14 `set/CombatXp.is_set`, +0x1a `set/CombatXp.level`, +0xec `set/CombatXp.ret` |
-| `hit` | `set/Hit` | +0x3e7 `set/Hit.health_read`, +0x861 `set/Hit.event_post`, +0x94f `set/Hit.health_copy` |
+| `hit` | `set/Hit` | +0x3e7 `set/Hit.health_read`, +0x861 `set/Hit.event_post`, +0x94f or +0x97f `set/Hit.health_copy` |
 
 Each anchor is scoped to its function's first bytes. kiln-set asks the core for each name (`KilnApi.symbol`): the
-function must resolve, each anchor must resolve to exactly the function + its offset, and the anchor's bytes in memory
+function must resolve, each anchor must resolve to exactly the function + its verified offset (`+0x94f` on
+26430625/26430253 or `+0x97f` on 27054636+/27054986+ for `set/Hit.health_copy`), and the anchor's bytes in memory
 must still be the file's. A name that does not resolve turns off only its entry: "Pattern: sigdb has no set/Hit on this
 game build" or "Anchor 3 differs" in `Features()` and kiln.log (before, "Pattern: pattern not found in the game's code"
 or "Pattern: pattern is ambiguous: N matches").
 No sigdb feature lists these names, so they turn nothing else off. `tests/set_catalog_sigdb_test.py --exe ...` checks
-that every build finds the same functions and anchors as the patterns compiled in until 0.2.0-dev.32.15 (on the nine
-exes Kiln has: `combat_xp` on all, `hit` on client 26430625 and server 26430253, its third anchor elsewhere) and that
+that every build finds `combat_xp` and `hit` with all three anchors (across all eleven exes Kiln has) and that
 losing any one name changes no feature.
 ## Remaining overlay differences
 The SET tools implement the 0.2 settings/change callbacks, compatibility, inspector, reporting and rule diagnostics

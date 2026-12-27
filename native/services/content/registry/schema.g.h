@@ -73,24 +73,24 @@ inline constexpr Registry kRegistries[] = {
     {12, "buffs", "1.0.0", false, true, "", false, 323, 7, 4096u, "GameStart only. A copy of a game buff's record (its program, configs and look) under the mod's id, made by kiln.gamedata's buff clones (they take a record of the process's buff room). Buff clones a mod makes through kiln.gamedata or a status block are entries of their mod too.", "Buffs are never removed: a character's save and a running effect name a buff by its id.", "name|description"},
     {13, "difficulty", "1.0.0", false, false, "", true, 330, 54, 4096u, "", ""},
     {14, "world", "1.0.0", false, false, "", true, 384, 14, 4096u, "", ""},
-    {15, "limits", "1.0.0", false, false, "", false, 398, 2, 4096u, "", ""},
-    {16, "lootRules", "1.0.0", false, false, "", true, 400, 5, 4096u, "", ""},
-    {17, "randomLoot", "1.0.0", false, false, "", true, 405, 16, 16384u, "", ""},
-    {18, "impacts", "1.0.0", false, true, "", true, 421, 5, 4096u, "GameStart only. A copy of a game impact's template under the mod's id (kiln.gamedata's template clones); the fields given are the entry's own. The impact runs its like's program: what it does stays its like's. Template clones a mod makes through kiln.gamedata or Kiln.Blocks (projectiles, areas) are entries of their mod too.", "Impacts are never removed: an ability or item that spawns one names it."},
-    {19, "storage", "1.0.0", false, false, "", false, 426, 6, 4096u, "Containers are the game's templates: a mod adds a new container as a template of its own (a kiln.gamedata template clone or a placeable block), and gives it crafting stock here by its id.", "A template is never removed: every container of it placed in a saved world needs it. Set craftingStock to false to take a container out of the base's crafting stock."},
-    {20, "materials", "1.0.0", false, false, "", false, 432, 5, 4096u, "A mod adds a building material with a buildingMaterials block (BuildingMaterialBlock): kiln.worldtables gives it one of the 49 free ids and keeps worlds' cells of it while its mod is away.", "A game material is never removed: every saved world's cells name it."},
-    {21, "terrainMaterials", "1.0.0", false, false, "", false, 437, 5, 4096u, "A mod adds a terrain material with a terrainMaterials block (TerrainMaterialBlock): kiln.worldtables gives it one of the 11 free terrain ids and keeps worlds' cells of it while its mod is away.", "A game material is never removed: every saved world's cells name it."},
-    {22, "spawns", "1.0.0", false, false, "", true, 442, 10, 4096u, "A spawner is a template placed in the world's scene: a mod adds one as a template of its own (a kiln.gamedata clone) placed by its own code.", "A spawner is never removed: the world's scene places it."},
-    {45, "movement", "1.0.0", false, false, "", true, 452, 14, 4096u, "A player template is the game's: the game makes every player's character from game:1_player, so a template a mod adds would make no character.", "A player template is never removed: every player's character is made from it."},
-    {46, "difficultyPresets", "1.0.0", false, false, "", true, 466, 39, 4096u, "Only the four named preset identities are supported by the game; Custom is a separate settings mode, not an added preset.", "The game must be able to find each named preset when a server starts or a world session is established."},
-    {47, "difficultyUi", "1.0.0", false, false, "", true, 505, 29, 4096u, "The menu's sliders are the game's: a mod changes their steps, it cannot add a slider.", "The menu reads every slider's steps: one cannot be removed, and its list keeps one step at least."},
-    {48, "fog", "1.0.0", false, false, "", true, 534, 17, 4096u, "The game has one fog setting: a mod changes its values, it cannot add another.", "The game's renderer needs its fog setting: it cannot be removed."},
-    {49, "mapZoom", "1.0.0", false, false, "", true, 551, 2, 4096u, "The map has one set of zoom levels: a mod changes their scales, it cannot add another set.", "The map needs its zoom levels: they cannot be removed."},
-    {50, "intro", "1.0.0", false, false, "", true, 553, 4, 4096u, "The game has one start-up sequence: a mod changes its timing, it cannot add another.", "The game plays its start-up sequence at every start: it cannot be removed."},
-    {51, "mapMarkerLooks", "1.0.0", false, false, "", true, 557, 1, 4096u, "The kinds of map markers are the game's: a mod changes how the map treats one, it cannot add a kind here.", "Every kind of marker stays the game's: one cannot be removed."},
-    {53, "knowledge", "1.0.0", false, false, "", false, 558, 2, 4096u, "", ""},
-    {675, "lore", "1.0.0", false, false, "", false, 560, 0, 4096u, "Lore notes are the game's own; change a note's title or text with SetTexts.", "Character saves record the pages a player has found by their ids.", "name|description"},
-    {679, "fishing", "1.0.0", false, false, "", false, 560, 27, 4096u, "The catches, spots and spawn tables are the game's own; edit them.", "The game's spots name their spawn tables, and catch items name their catch templates."},
+    {15, "limits", "1.0.0", false, false, "", false, 398, 3, 4096u, "", ""},
+    {16, "lootRules", "1.0.0", false, false, "", true, 401, 5, 4096u, "", ""},
+    {17, "randomLoot", "1.0.0", false, false, "", true, 406, 16, 16384u, "", ""},
+    {18, "impacts", "1.0.0", false, true, "", true, 422, 5, 4096u, "GameStart only. A copy of a game impact's template under the mod's id (kiln.gamedata's template clones); the fields given are the entry's own. The impact runs its like's program: what it does stays its like's. Template clones a mod makes through kiln.gamedata or Kiln.Blocks (projectiles, areas) are entries of their mod too.", "Impacts are never removed: an ability or item that spawns one names it."},
+    {19, "storage", "1.0.0", false, false, "", false, 427, 6, 4096u, "Containers are the game's templates: a mod adds a new container as a template of its own (a kiln.gamedata template clone or a placeable block), and gives it crafting stock here by its id.", "A template is never removed: every container of it placed in a saved world needs it. Set craftingStock to false to take a container out of the base's crafting stock."},
+    {20, "materials", "1.0.0", false, false, "", false, 433, 5, 4096u, "A mod adds a building material with a buildingMaterials block (BuildingMaterialBlock): kiln.worldtables gives it one of the 49 free ids and keeps worlds' cells of it while its mod is away.", "A game material is never removed: every saved world's cells name it."},
+    {21, "terrainMaterials", "1.0.0", false, false, "", false, 438, 5, 4096u, "A mod adds a terrain material with a terrainMaterials block (TerrainMaterialBlock): kiln.worldtables gives it one of the 11 free terrain ids and keeps worlds' cells of it while its mod is away.", "A game material is never removed: every saved world's cells name it."},
+    {22, "spawns", "1.0.0", false, false, "", true, 443, 10, 4096u, "A spawner is a template placed in the world's scene: a mod adds one as a template of its own (a kiln.gamedata clone) placed by its own code.", "A spawner is never removed: the world's scene places it."},
+    {45, "movement", "1.0.0", false, false, "", true, 453, 14, 4096u, "A player template is the game's: the game makes every player's character from game:1_player, so a template a mod adds would make no character.", "A player template is never removed: every player's character is made from it."},
+    {46, "difficultyPresets", "1.0.0", false, false, "", true, 467, 39, 4096u, "Only the four named preset identities are supported by the game; Custom is a separate settings mode, not an added preset.", "The game must be able to find each named preset when a server starts or a world session is established."},
+    {47, "difficultyUi", "1.0.0", false, false, "", true, 506, 29, 4096u, "The menu's sliders are the game's: a mod changes their steps, it cannot add a slider.", "The menu reads every slider's steps: one cannot be removed, and its list keeps one step at least."},
+    {48, "fog", "1.0.0", false, false, "", true, 535, 33, 4096u, "The game has one fog setting: a mod changes its values, it cannot add another.", "The game's renderer needs its fog setting: it cannot be removed."},
+    {49, "mapZoom", "1.0.0", false, false, "", true, 568, 2, 4096u, "The map has one set of zoom levels: a mod changes their scales, it cannot add another set.", "The map needs its zoom levels: they cannot be removed."},
+    {50, "intro", "1.0.0", false, false, "", true, 570, 4, 4096u, "The game has one start-up sequence: a mod changes its timing, it cannot add another.", "The game plays its start-up sequence at every start: it cannot be removed."},
+    {51, "mapMarkerLooks", "1.0.0", false, false, "", true, 574, 1, 4096u, "The kinds of map markers are the game's: a mod changes how the map treats one, it cannot add a kind here.", "Every kind of marker stays the game's: one cannot be removed."},
+    {53, "knowledge", "1.0.0", false, false, "", false, 575, 2, 4096u, "", ""},
+    {675, "lore", "1.0.0", false, false, "", false, 577, 0, 4096u, "Lore notes are the game's own; change a note's title or text with SetTexts.", "Character saves record the pages a player has found by their ids.", "name|description"},
+    {679, "fishing", "1.0.0", false, false, "", false, 577, 27, 4096u, "The catches, spots and spawn tables are the game's own; edit them.", "The game's spots name their spawn tables, and catch items name their catch templates."},
 };
 
 inline constexpr Field kFields[] = {
@@ -354,7 +354,7 @@ inline constexpr Field kFields[] = {
     {0x00080012u, "perks", "damage.shroud", Kind::Float, Kind::Float, true, true, 0.0, 10.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "now"},
     {0x00080013u, "perks", "damage.lightning", Kind::Float, Kind::Float, true, true, 0.0, 10.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "now"},
     {0x00080014u, "perks", "damage.poison", Kind::Float, Kind::Float, true, true, 0.0, 10.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "now"},
-    {0x00080015u, "perks", "damage.healing", Kind::Float, Kind::Float, true, true, 0.0, 10.0, 0u, "", "", "", false, Applies::WorldLoad, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "unknown"},
+    {0x00080015u, "perks", "damage.healing", Kind::Float, Kind::Float, true, true, 0.0, 10.0, 0u, "", "", "", false, Applies::WorldLoad, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "now"},
     {0x00080016u, "perks", "damage.wood", Kind::Int, Kind::Int, true, true, 0.0, 1000000.0, 0u, "", "", "", false, Applies::WorldLoad, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "unknown"},
     {0x00080017u, "perks", "damage.stone", Kind::Int, Kind::Int, true, true, 0.0, 1000000.0, 0u, "", "", "", false, Applies::WorldLoad, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "unknown"},
     {0x00080018u, "perks", "damage.metal", Kind::Int, Kind::Int, true, true, 0.0, 1000000.0, 0u, "", "", "", false, Applies::WorldLoad, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "unknown"},
@@ -493,6 +493,7 @@ inline constexpr Field kFields[] = {
     {0x000e000du, "world", "playableAreas[].max.y", Kind::Float, Kind::Float, true, true, -100000.0, 100000.0, 0u, "", "", "playableAreas", false, Applies::Restart, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "restart"},
     {0x000e000eu, "world", "playableAreas[].max.z", Kind::Float, Kind::Float, true, true, -100000.0, 100000.0, 0u, "", "", "playableAreas", false, Applies::Restart, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "restart"},
     {0x000f0001u, "limits", "maxAltars", Kind::Int, Kind::Int, true, true, 1.0, 255.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "restart"},
+    {0x000f03b2u, "limits", "uiTextureBytes", Kind::Int, Kind::Int, true, true, 134217728.0, 2147483647.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "bytes", "", false, 0u, "", 0, Side::Client, "localOnly"},
     {0x000f0002u, "limits", "giftingRange", Kind::Float, Kind::Float, true, true, 0.0, 1000000.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "restart"},
     {0x00100001u, "lootRules", "rarityWeights.common", Kind::Float, Kind::Float, true, true, 0.0, 1000000000000.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x00100002u, "lootRules", "rarityWeights.uncommon", Kind::Float, Kind::Float, true, true, 0.0, 1000000000000.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
@@ -551,7 +552,7 @@ inline constexpr Field kFields[] = {
     {0x002d0003u, "movement", "fallDamage.start", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Now, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "now"},
     {0x002d0004u, "movement", "fallDamage.lethal", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Now, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "now"},
     {0x002d0005u, "movement", "discoveryRange", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Now, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "now"},
-    {0x002d0006u, "movement", "slope.steepFloor", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "degrees", "", false, 0u, "", 0, Side::Both, "unknown"},
+    {0x002d0006u, "movement", "slope.steepFloor", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "degrees", "", false, 0u, "", 0, Side::Both, "restart"},
     {0x002d0007u, "movement", "slope.sliding", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "degrees", "", false, 0u, "", 0, Side::Both, "restart"},
     {0x002d0008u, "movement", "slope.fallDamage", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "degrees", "", false, 0u, "", 0, Side::Both, "restart"},
     {0x002d0009u, "movement", "slope.slidingMaterial", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "degrees", "", false, 0u, "", 0, Side::Both, "restart"},
@@ -630,14 +631,19 @@ inline constexpr Field kFields[] = {
     {0x002f001du, "difficultyUi", "flameLevelFogRemoval", Kind::List, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 32u, "", "", "", false, Applies::Restart, Ops::List, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
     {0x00300001u, "fog", "decorative.density", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
     {0x00300002u, "fog", "decorative.extinction", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00300012u, "fog", "decorative.noiseBlend", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
     {0x00300003u, "fog", "dangerous.density", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
     {0x00300004u, "fog", "dangerous.extinction", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00300013u, "fog", "dangerous.noiseBlend", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
     {0x00300005u, "fog", "deadly.density", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
     {0x00300006u, "fog", "deadly.extinction", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00300014u, "fog", "deadly.noiseBlend", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
     {0x00300007u, "fog", "cloud.density", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
     {0x00300008u, "fog", "cloud.extinction", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00300015u, "fog", "cloud.noiseBlend", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
     {0x00300009u, "fog", "trees.density", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
     {0x0030000au, "fog", "trees.extinction", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00300016u, "fog", "trees.noiseBlend", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
     {0x0030000bu, "fog", "weather.rain", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
     {0x0030000cu, "fog", "weather.snow", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
     {0x0030000du, "fog", "weather.blizzard", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
@@ -645,6 +651,17 @@ inline constexpr Field kFields[] = {
     {0x0030000fu, "fog", "barrier.deadly", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
     {0x00300010u, "fog", "height.density", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
     {0x00300011u, "fog", "height.extinction", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00300017u, "fog", "cameraFade.slope", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "fog.cameraFadeSlope", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00300018u, "fog", "cameraFade.offset", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "fog.cameraFadeOffset", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00300019u, "fog", "cameraFade.power", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x0030001au, "fog", "noise.detail.scaleX", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x0030001bu, "fog", "noise.detail.scaleY", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x0030001cu, "fog", "noise.detail.scaleZ", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x0030001du, "fog", "noise.detail.morphSpeed", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x0030001eu, "fog", "noise.cloud.tiling", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x0030001fu, "fog", "noise.cloud.windScale", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00300020u, "fog", "noise.barrier.scale", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00300021u, "fog", "noise.barrier.morphSpeed", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
     {0x00310001u, "mapZoom", "levels", Kind::List, Kind::Struct, false, false, 0.0, 0.0, 0u, "", "", "", false, Applies::Restart, Ops::List, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
     {0x00310002u, "mapZoom", "levels[].scale", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "levels", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
     {0x00320001u, "intro", "logoFade", Kind::Time, Kind::Time, true, true, -9223372036.854776, 9223372036.854776, 0u, "", "", "", false, Applies::Restart, Ops::Number, "s", "", false, 0u, "", 0, Side::Client, "localOnly"},
@@ -1157,6 +1174,7 @@ inline constexpr uint32_t world_playableAreas_max_x = 0x000e000cu;
 inline constexpr uint32_t world_playableAreas_max_y = 0x000e000du;
 inline constexpr uint32_t world_playableAreas_max_z = 0x000e000eu;
 inline constexpr uint32_t limits_maxAltars = 0x000f0001u;
+inline constexpr uint32_t limits_uiTextureBytes = 0x000f03b2u;
 inline constexpr uint32_t limits_giftingRange = 0x000f0002u;
 inline constexpr uint32_t lootRules_rarityWeights_common = 0x00100001u;
 inline constexpr uint32_t lootRules_rarityWeights_uncommon = 0x00100002u;
@@ -1294,14 +1312,19 @@ inline constexpr uint32_t difficultyUi_bodyHeat = 0x002f001cu;
 inline constexpr uint32_t difficultyUi_flameLevelFogRemoval = 0x002f001du;
 inline constexpr uint32_t fog_decorative_density = 0x00300001u;
 inline constexpr uint32_t fog_decorative_extinction = 0x00300002u;
+inline constexpr uint32_t fog_decorative_noiseBlend = 0x00300012u;
 inline constexpr uint32_t fog_dangerous_density = 0x00300003u;
 inline constexpr uint32_t fog_dangerous_extinction = 0x00300004u;
+inline constexpr uint32_t fog_dangerous_noiseBlend = 0x00300013u;
 inline constexpr uint32_t fog_deadly_density = 0x00300005u;
 inline constexpr uint32_t fog_deadly_extinction = 0x00300006u;
+inline constexpr uint32_t fog_deadly_noiseBlend = 0x00300014u;
 inline constexpr uint32_t fog_cloud_density = 0x00300007u;
 inline constexpr uint32_t fog_cloud_extinction = 0x00300008u;
+inline constexpr uint32_t fog_cloud_noiseBlend = 0x00300015u;
 inline constexpr uint32_t fog_trees_density = 0x00300009u;
 inline constexpr uint32_t fog_trees_extinction = 0x0030000au;
+inline constexpr uint32_t fog_trees_noiseBlend = 0x00300016u;
 inline constexpr uint32_t fog_weather_rain = 0x0030000bu;
 inline constexpr uint32_t fog_weather_snow = 0x0030000cu;
 inline constexpr uint32_t fog_weather_blizzard = 0x0030000du;
@@ -1309,6 +1332,17 @@ inline constexpr uint32_t fog_barrier_dangerous = 0x0030000eu;
 inline constexpr uint32_t fog_barrier_deadly = 0x0030000fu;
 inline constexpr uint32_t fog_height_density = 0x00300010u;
 inline constexpr uint32_t fog_height_extinction = 0x00300011u;
+inline constexpr uint32_t fog_cameraFade_slope = 0x00300017u;
+inline constexpr uint32_t fog_cameraFade_offset = 0x00300018u;
+inline constexpr uint32_t fog_cameraFade_power = 0x00300019u;
+inline constexpr uint32_t fog_noise_detail_scaleX = 0x0030001au;
+inline constexpr uint32_t fog_noise_detail_scaleY = 0x0030001bu;
+inline constexpr uint32_t fog_noise_detail_scaleZ = 0x0030001cu;
+inline constexpr uint32_t fog_noise_detail_morphSpeed = 0x0030001du;
+inline constexpr uint32_t fog_noise_cloud_tiling = 0x0030001eu;
+inline constexpr uint32_t fog_noise_cloud_windScale = 0x0030001fu;
+inline constexpr uint32_t fog_noise_barrier_scale = 0x00300020u;
+inline constexpr uint32_t fog_noise_barrier_morphSpeed = 0x00300021u;
 inline constexpr uint32_t mapZoom_levels = 0x00310001u;
 inline constexpr uint32_t mapZoom_levels_scale = 0x00310002u;
 inline constexpr uint32_t intro_logoFade = 0x00320001u;

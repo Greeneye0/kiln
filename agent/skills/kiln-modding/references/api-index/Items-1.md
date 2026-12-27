@@ -3,6 +3,26 @@
 ## AmmoKinds `0.2.16` — Kinds of ammunition: the game's lists of what a weapon or tool in hand uses (an arrow, a spell, bait, a building material), for `StorageFilter.Ammunition` (Arrow and...
 enum: None `0.2.71`, Arrow, Spell, FishingBait `0.2.71`, TerrainMaterial `0.2.71`, BuildingMaterial `0.2.71`, RoofMaterial `0.2.71`, OvergrowthMaterial `0.2.71`
 
+## AreaDepositedEvent `1.0.0` — One completed area deposit, after the game commits, including when nothing fit.
+- `Involves(EntityId entity) -> bool`
+- `Player { get; } -> EntityId` — The player whose bags were stacked.
+- `Result { get; } -> AreaDepositResult` — What moved and what stayed.
+- `Target { get; } -> DepositTarget` — The base the deposit went to.
+
+## AreaDepositResult `1.0.0` — The committed amounts, or an empty list for a refusal or a request that did not run.
+- `Entries { get; } -> IReadOnlyList<DepositEntry>` — What moved and what stayed.
+- `Outcome { get; } -> DepositOutcome` — Whether the deposit was made.
+
+## ChestAccessAnswer `1.0.0` — What `Items.MayAccessChest` found.
+enum: Unknown, Allowed, NotStorage, Locked, NoGroupRight
+
+## ChestAccessCheck `1.0.0` — A server tick's answer about one chest.
+- `Allowed { get; } -> bool` — True only when all requested checks passed.
+- `Answer { get; } -> ChestAccessAnswer` — The answer to test in code.
+- `Chest { get; } -> EntityRef` — On success the storage owner for `Items.MoveChestItem`, otherwise `EntityRef.None`.
+- `DisplayName { get; } -> string` — The answer in words.
+- `Reason { get; } -> string` — The reason in words.
+
 ## ClientEquip `0.2.52` — One queued client equip (`ClientItems.Equip`).
 - `Cancel() -> bool` — Cancels the equip while it is still queued.
 - `From { get; } -> SlotId` — The source slot asked to equip.
@@ -142,6 +162,28 @@ enum: None, StaleSelection, NotAStack, NotGear, WouldBreak, Broken, GameRefused,
 
 ## CostState `0.2.33` — Where a cost ended.
 enum: Refused, Committed, Uncertain
+
+## DepositEntry `1.0.0` — One item at one destination, or an amount left in the bags with its reason.
+- `Chest { get; } -> EntityId` — None means this amount stayed with the player.
+- `Count { get; } -> ulong` — How many of the item moved or stayed.
+- `DisplayName { get; } -> string` — The item's name for players.
+- `Item { get; } -> ItemId` — The item.
+- `Reason { get; } -> DepositReason` — Why this amount moved or stayed.
+
+## DepositOptions `1.0.0` — Limit a deposit to the first MaxChests eligible chests.
+- `MaxChests { get; init; } -> int` — The most chests to try.
+
+## DepositOutcome `1.0.0` — Committed (possibly zero items), rolled back, or unable to run in the player's own pass.
+enum: Done, Refused, NotRun
+
+## DepositReason `1.0.0` — Why this amount moved or stayed.
+enum: Moved, Kept, NoMatch, NoRoom, Protected
+
+## DepositTarget `1.0.0` — The base the player stands in, named by its index or by a Quick Stack Station there.
+- `BaseIndex { get; } -> int` — The base index, or -1 when the station chooses the base.
+- `static ForBase(int index) -> DepositTarget` — The base with this index, zero or higher.
+- `static ForStation(EntityId station) -> DepositTarget` — The base this Quick Stack Station stands in.
+- `Station { get; } -> EntityId` — The station, or None for a base index.
 
 ## DurabilityRule `0.2.12` — What happens to an item's durability when its rarity, enhancements or level change.
 enum: KeepRatio, Keep, Repair
@@ -487,3 +529,18 @@ enum: Code, Upgrade, Game
 - `Slots { get; init; } -> IReadOnlyList<EquipmentSlotChange>` — The equipment slots a commit changed (a copy).
 - `Status { get; init; } -> GearLayoutStatus` — The outcome.
 - `Ticket { get; init; } -> ulong` — kiln.items' ticket (0 when refused before it was queued).
+
+## GearLayoutSlot `0.2.34` — One gear slot of an `GearLayout`: what it holds now and what it holds afterwards.
+- `GearLayoutSlot(EquipmentSlot Slot, ItemInstanceRef Worn, SlotId ReturnTo, ItemInstanceRef Incoming, SlotId Source)`
+- `static Clear(EquipmentSlot slot, ItemInstanceRef worn, SlotId returnTo) -> GearLayoutSlot` — The slot holds `worn`, which goes to `returnTo`; the slot is left empty.
+- `static Empty(EquipmentSlot slot) -> GearLayoutSlot` — The slot must be empty now and stays empty (an expectation only).
+- `static Fill(EquipmentSlot slot, ItemInstanceRef incoming, SlotId source) -> GearLayoutSlot` — The slot is empty now and gets `incoming` from `source`.
+- `Incoming { get; init; } -> ItemInstanceRef` — The item the slot holds afterwards (with its kiln.items stamp), or none.
+- `static Replace(EquipmentSlot slot, ItemInstanceRef worn, SlotId returnTo, ItemInstanceRef incoming, SlotId source) -> GearLayoutSlot` — The slot holds `worn`, which goes to `returnTo`; it gets `incoming` from `source`.
+- `ReturnTo { get; init; } -> SlotId` — Where `Worn` goes: empty now, or the `Source` of an item this layout equips (its replacement's own cell, say).
+- `Slot { get; init; } -> EquipmentSlot` — A gear slot: vanity, armour, the rings, the shield, the hook or the glider (not the ranged weapon, arrow, spell and...
+- `Source { get; init; } -> SlotId` — Where `Incoming` is now.
+- `Worn { get; init; } -> ItemInstanceRef` — The item the slot holds now (with its kiln.items stamp), or none.
+
+## GearLayoutStatus `0.2.34` — How an `Items.EquipLayout` ended.
+enum: Done, NoChange, Simulated, Canceled, Stale, Refused, CommitRolledBack, Dropped, Indeterminate, Unavailable, Unsupported `0.2.35`

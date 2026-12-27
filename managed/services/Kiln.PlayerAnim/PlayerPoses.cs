@@ -30,7 +30,8 @@ public sealed record PlayerAnimPose(string Name)
     /// back after a hit shows it where it is by then, never from the start again.</summary>
     public bool Loop { get; init; } = true;
 
-    /// <summary>The server's clock says where in its clip the pose is, so every screen shows the same place. False, as
+    /// <summary>The server's clock says where in its clip the pose is, so every screen shows the same place. A part or a
+    /// pose that plays once always uses this clock. For an ordinary loop, false, as
     /// without it: each screen begins the clip when it first sees the pose, and it begins again when the pose comes back
     /// after an action of the game's. The clip's place is exact to a millisecond, however long the server has been up; a clip
     /// that repeats for more than a day and a half without a new start begins to move in steps of 8 ms. Needs capability
@@ -52,7 +53,20 @@ public sealed record PlayerAnimPose(string Name)
     /// <see cref="ActorAnimations.Play"/>. The code form of <c>"villagers": true</c>. Since 0.2.0-dev.33.33.</summary>
     public bool Villagers { get; init; }
 
-    internal bool Clocked => Timed || !Loop;
+    /// <summary>Start at this second of the original clip. The default is zero. Use a larger value than
+    /// <see cref="To"/> to run backwards. A part uses one clip and the server clock, including when it loops. Since 1.0.</summary>
+    public float From { get; init; }
+
+    /// <summary>Hold this picture or loop back to <see cref="From"/>. Null means the end of the clip. Seconds beyond
+    /// the end give a warning and use the end. A part cannot use <see cref="Sync"/> or a blend. Since 1.0.</summary>
+    public float? To { get; init; }
+
+    /// <summary>Clip seconds per second, finite and greater than zero. One uses the cooked pace. Since 1.0.</summary>
+    public float Speed { get; init; } = 1;
+
+    internal bool Section => From != 0 || To.HasValue;
+    internal bool Clocked => Timed || !Loop || Section;
+    internal bool UsesPart => Section || (Clocked && Speed != 1);
 }
 
 /// <summary>Clips mixed by an input: at each value of the input its clip, blended in between, as in a creature's graph. A
@@ -155,13 +169,15 @@ public static unsafe partial class PlayerAnimStates
     /// <param name="pose">The pose.</param>
     /// <exception cref="ArgumentNullException">An argument or one of its texts is null.</exception>
     /// <exception cref="ArgumentException">The name is empty, longer than 64 characters or has a <c>/</c>, or
-    /// <see cref="PlayerAnimPose.BlendIn"/> is negative or not finite.</exception>
+    /// <see cref="PlayerAnimPose.BlendIn"/> is negative or any time or speed is not finite.</exception>
     [BootThreadOnly]
     public static PlayerAnimDefineResult DefinePlayerPose(BootContext boot, PlayerAnimPose pose)
     {
         ArgumentNullException.ThrowIfNull(boot);
         ArgumentNullException.ThrowIfNull(pose);
         Validate(new PlayerAnimState(pose.Name, pose.Clip is null or "" ? "-" : pose.Clip, PoseLike) { BlendIn = pose.BlendIn });
+        if (!float.IsFinite(pose.From) || (pose.To is { } end && !float.IsFinite(end)) || !float.IsFinite(pose.Speed))
+            throw new ArgumentOutOfRangeException(nameof(pose), "From, To and Speed must be finite.");
         var guid = GuidOf(boot.ModId, pose.Name);
         PlayerAnimDefineResult Result(PlayerAnimStateStatus status, string reason) => new(boot.ModId, pose.Name, guid, IdOf(guid), status, reason);
         if (boot != BootFrame.Current || !boot.Open || !boot.BootOn)
@@ -169,6 +185,14 @@ public static unsafe partial class PlayerAnimStates
         var table = PlayerAnimNative.Get();
         if (!PlayerAnimNative.HasRuntime(table) || ((pose.Blend is not null || pose.Clocked) && !PlayerAnimNative.HasPoses(table)))
             return Result(PlayerAnimStateStatus.Refused, "the player animation runtime is unavailable");
+        if (pose.From < 0 || pose.To < 0 || pose.To == pose.From)
+            return Result(PlayerAnimStateStatus.Refused, "From and To must be different, nonnegative seconds in the clip");
+        if (pose.Speed <= 0)
+            return Result(PlayerAnimStateStatus.Refused, "the graph stops at zero or negative speed. Use a positive Speed and From after To to play backwards");
+        if (pose.UsesPart && pose.Sync)
+            return Result(PlayerAnimStateStatus.Refused, "a part takes its position from the server clock, so it cannot also take the previous stride with Sync");
+        if (pose.UsesPart && pose.Blend is not null)
+            return Result(PlayerAnimStateStatus.Refused, "choose a single clip for a part or a timed speed. A blend has one share for clips of different lengths");
         if (pose.Blend is not null && pose.Clip is not null) return Result(PlayerAnimStateStatus.Refused, "a pose has a clip or a blend, not both");
         if (pose.Blend is null && string.IsNullOrEmpty(pose.Clip)) return Result(PlayerAnimStateStatus.Refused, "a pose needs a clip or a blend");
         if (pose.Blend is not null && Wrong(pose.Blend, "blend", 1) is { } wrong) return Result(PlayerAnimStateStatus.Refused, wrong);
@@ -212,7 +236,16 @@ public static unsafe partial class PlayerAnimStates
             w.WriteString("kind", "pose");
             w.WriteNumber("blendIn", pose.BlendIn);
             if (!pose.Loop) w.WriteBoolean("loop", false);
-            if (pose.Timed) w.WriteBoolean("timed", true);
+            if (pose.Timed || (pose.Section && pose.Loop)) w.WriteBoolean("timed", true);
+            if (pose.UsesPart)
+            {
+                w.WriteStartObject("part");
+                w.WriteNumber("from", pose.From);
+                if (pose.To is { } end) w.WriteNumber("to", end);
+                w.WriteNumber("speed", pose.Speed);
+                w.WriteEndObject();
+            }
+            else if (pose.Speed != 1) w.WriteNumber("speed", pose.Speed);
             if (pose.Sync) w.WriteBoolean("sync", true);
             if (pose.Villagers) w.WriteBoolean("villagers", true);
             w.WriteEndObject();
@@ -250,7 +283,7 @@ public static unsafe partial class PlayerAnimStates
 
     /// <summary>Requests a pose as <see cref="RequestPose"/> does, beginning at a moment of the server's clock: some seconds
     /// in (<see cref="AnimationStart.Ago"/>), or in a moment (<see cref="AnimationStart.In"/>). Everybody sees it where it is
-    /// by then, also a player who comes near later. The pose has to be <see cref="PlayerAnimPose.Timed"/>, or play once.
+    /// by then, also a player who comes near later. The pose must use <see cref="PlayerAnimPose.Timed"/>, play once or use a part.
     /// A late call (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it) requests
     /// nothing and is refused (the mod has unloaded). Since 0.2.0-dev.33.28.</summary>
     /// <param name="player">The player.</param>
@@ -323,7 +356,7 @@ public static unsafe partial class ActorAnimations
         return Play(owner, player, PlayerAnimStates.GuidOf(owner.Info.Id, "player-pose/" + name), priority, resume: true, inputs);
     }
 
-    private const string NoStart = "the pose has no start on the server's clock: declare it with Timed, or with Loop = false";
+    private const string NoStart = "the pose has no start on the server's clock: declare it with Timed, with Loop = false or with a part of its clip";
 
     /// <summary>Moves a requested animation to another start while it plays: on, back, or once more from its first picture
     /// (<see cref="AnimationStart.Now"/>). Every screen follows with its next news from the server. A late call (code of a mod

@@ -60,7 +60,7 @@ style's reach, so a villager who keeps 10 m never starts one. `VillagerFightRang
 arsenal for a Kiln-owned copy whose moves may start in that band (`kiln:villager-moves/<style>@<from>-<to>`, at most 64
 bands in a process).
 
-## 4. The villager graph has no bow or staff states
+## 4. Before 1.0 the villager graph had no bow or staff states
 
 The playeranim villager graph merge transplants only `SM_Melee_Attack_FullBody` with idle combat, block, hit, stun and
 die (`native/services/playeranim/villager.cpp:43,54`, `tools/animcook/anicook/villagergraph.py:69,73`). A player bow or
@@ -128,3 +128,21 @@ one. `VillagerAttackChoices` turns the pick on, under the owner `kiln:villager-a
 fighting villagers use (the native table holds 32 across every mod), answers each post once, and drops its override when
 the chosen attack is over, which arms the pick for the next one. The listener runs in `ai_pre`, between steps, where
 `sequence_play` and `Abilities.Cast` may run.
+
+## 8. Targeting and poses in 1.0
+
+Server 27410843, spawn direction at RVA 0x40520, client 27410447 at 0x224970 [static].
+The bow shot, Firebolt and FireChain use mode 3, RangedCrosshairOrTowardsCombatTarget.
+With RangedWeapon (context +0xb8), shallPlayerTurnTowardsTarget (+0xc4) and a selected target
+(+0xd0), the game takes its TowardsCombatTarget branch (server 0x416d0). The combat body borrows
+the player's empty RangedWeapon and sets that flag. No spawn detour, changes to other modes, cursor,
+new save data or player controller. The item checks protecting the lookup at 0x42586 still apply.
+
+In the player graph these sequences use both full-body states and overlays. The cooker follows the
+grounded Ranged_FullBody transition and both root layer machines, sharing the mining pose cache.
+It appends the ranged state to Main so existing combat and mod state indices survive.
+On client 27410447, 0x934885 and 0x9348a4 check local then global transitions. 0x945250
+evaluates the condition (0x9197c0), returning -1 at 0x94527a for no match. 0x9348a9 then
+takes 0x934b38 and reloads the current node at [rsi+8]. The other path skips the write at
+0x93795f on a negative result. An input missing from a 33.x graph does not index a new node.
+These are file and code checks. Projectile visibility, hit, pose timing and interruption still need a client run.

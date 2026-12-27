@@ -32,3 +32,102 @@ static Kiln.BuildChangeBox.operator ==(Kiln.BuildChangeBox left, Kiln.BuildChang
 ~override Kiln.BuildChangeBox.ToString() -> string
 Kiln.BuildEvent.ChangedBox.get -> Kiln.BuildChangeBox?
 Kiln.BuildEvent.ChangedBoxReason.get -> string!
+Kiln.OfferOptions.Reach.get -> double?
+Kiln.OfferOptions.Reach.init -> void
+Kiln.OfferOptions.From.get -> Kiln.OfferOrigin
+Kiln.OfferOptions.From.init -> void
+Kiln.OfferOrigin
+Kiln.OfferOrigin.OfferOrigin() -> void
+Kiln.OfferOrigin.Equals(Kiln.OfferOrigin other) -> bool
+Kiln.OfferOrigin.JointName.get -> string?
+override Kiln.OfferOrigin.GetHashCode() -> int
+~override Kiln.OfferOrigin.Equals(object obj) -> bool
+~override Kiln.OfferOrigin.ToString() -> string
+static Kiln.OfferOrigin.Joint(string! name) -> Kiln.OfferOrigin
+static Kiln.OfferOrigin.Skin.get -> Kiln.OfferOrigin
+static Kiln.OfferOrigin.operator !=(Kiln.OfferOrigin left, Kiln.OfferOrigin right) -> bool
+static Kiln.OfferOrigin.operator ==(Kiln.OfferOrigin left, Kiln.OfferOrigin right) -> bool
+static Kiln.Offers.Get(Kiln.EntityId entity) -> Kiln.OfferOptions?
+static Kiln.Offers.PickOf(Kiln.EntityId player) -> Kiln.EntityId
+Kiln.RideSeat.EaseIn.get -> Kiln.AttachmentEase?
+Kiln.RideSeat.EaseIn.init -> void
+Kiln.RideSnapshot.EaseIn.get -> Kiln.AttachmentEase?
+Kiln.RideSnapshot.EaseIn.init -> void
+Kiln.RideSnapshot.Arrival.get -> Kiln.AttachmentArrival
+Kiln.RideSnapshot.Arrival.init -> void
+Kiln.GrappleAnchor
+Kiln.GrappleAnchor.Active.get -> bool
+Kiln.GrappleAnchor.DisplayName.get -> string!
+Kiln.GrappleAnchor.Dispose() -> void
+Kiln.GrappleAnchor.Entity.get -> Kiln.EntityRef
+Kiln.GrappleAnchor.Live.get -> bool
+Kiln.GrappleAnchor.Move(Kiln.WorldPosition position) -> bool
+Kiln.GrappleAnchor.Options.get -> Kiln.GrappleAnchorOptions!
+Kiln.GrappleAnchor.Players.get -> System.Collections.Generic.IReadOnlyList<Kiln.EntityId>!
+Kiln.GrappleAnchor.Position.get -> Kiln.WorldPosition
+Kiln.GrappleAnchor.Range.get -> double
+Kiln.GrappleAnchor.TimeLeft.get -> System.TimeSpan?
+Kiln.GrappleAnchor.Velocity.get -> System.Numerics.Vector3
+Kiln.GrappleAnchorOptions
+Kiln.GrappleAnchorOptions.ArrivalDistance.get -> double
+Kiln.GrappleAnchorOptions.ArrivalDistance.init -> void
+Kiln.GrappleAnchorOptions.From.get -> Kiln.OfferOrigin
+Kiln.GrappleAnchorOptions.From.init -> void
+Kiln.GrappleAnchorOptions.GameRope.get -> bool
+Kiln.GrappleAnchorOptions.GameRope.init -> void
+Kiln.GrappleAnchorOptions.GrappleAnchorOptions() -> void
+Kiln.GrappleAnchorOptions.Lifetime.get -> System.TimeSpan?
+Kiln.GrappleAnchorOptions.Lifetime.init -> void
+Kiln.GrappleAnchorOptions.Offset.get -> System.Numerics.Vector3
+Kiln.GrappleAnchorOptions.Offset.init -> void
+Kiln.GrappleAnchorOptions.Players.get -> System.Collections.Generic.IReadOnlyList<Kiln.EntityId>?
+Kiln.GrappleAnchorOptions.Players.init -> void
+Kiln.GrappleAnchorOptions.Range.get -> double
+Kiln.GrappleAnchorOptions.Range.init -> void
+Kiln.GrappleAnchorOptions.Slot.get -> Kiln.RideSlot?
+Kiln.GrappleAnchorOptions.Slot.init -> void
+Kiln.GrappleAnchors
+Kiln.GrappleChange
+Kiln.GrappleChange.AimedAt.get -> Kiln.WorldPosition
+Kiln.GrappleChange.Anchor.get -> Kiln.GrappleAnchor!
+Kiln.GrappleChange.DisplayName.get -> string!
+Kiln.GrappleChange.Kind.get -> Kiln.GrappleChangeKind
+Kiln.GrappleChange.Player.get -> Kiln.EntityId
+Kiln.GrappleChange.Position.get -> Kiln.WorldPosition
+Kiln.GrappleChange.Target.get -> Kiln.WorldPosition
+Kiln.GrappleChangeKind
+Kiln.GrappleChangeKind.Arrived = 1 -> Kiln.GrappleChangeKind
+Kiln.GrappleChangeKind.Cancelled = 2 -> Kiln.GrappleChangeKind
+Kiln.GrappleChangeKind.Died = 3 -> Kiln.GrappleChangeKind
+Kiln.GrappleChangeKind.Disconnected = 5 -> Kiln.GrappleChangeKind
+Kiln.GrappleChangeKind.Expired = 7 -> Kiln.GrappleChangeKind
+Kiln.GrappleChangeKind.Held = 0 -> Kiln.GrappleChangeKind
+Kiln.GrappleChangeKind.Removed = 8 -> Kiln.GrappleChangeKind
+Kiln.GrappleChangeKind.TargetGone = 6 -> Kiln.GrappleChangeKind
+Kiln.GrappleChangeKind.Travel = 4 -> Kiln.GrappleChangeKind
+Kiln.GrappleLine
+Kiln.GrappleLine.Body.get -> Kiln.EntityId
+Kiln.GrappleLine.Body.init -> void
+Kiln.GrappleLine.DisplayName.get -> string!
+Kiln.GrappleLine.Drawn.get -> bool
+Kiln.GrappleLine.Drawn.init -> void
+Kiln.GrappleLine.Equals(Kiln.GrappleLine other) -> bool
+Kiln.GrappleLine.GameRope.get -> bool
+Kiln.GrappleLine.GameRope.init -> void
+Kiln.GrappleLine.GrappleLine() -> void
+Kiln.GrappleLine.Player.get -> Kiln.EntityId
+Kiln.GrappleLine.Player.init -> void
+Kiln.GrappleLine.Point.get -> Kiln.WorldPosition
+Kiln.GrappleLine.Point.init -> void
+Kiln.GrappleLines
+override Kiln.GrappleLine.GetHashCode() -> int
+static Kiln.GrappleLine.operator !=(Kiln.GrappleLine left, Kiln.GrappleLine right) -> bool
+static Kiln.GrappleLine.operator ==(Kiln.GrappleLine left, Kiln.GrappleLine right) -> bool
+static Kiln.GrappleLines.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.GrappleLine>!
+static Kiln.GrappleLines.Of(Kiln.EntityId player) -> Kiln.GrappleLine?
+~override Kiln.GrappleLine.Equals(object obj) -> bool
+~override Kiln.GrappleLine.ToString() -> string
+static Kiln.GrappleAnchors.Add(Kiln.WorldPosition position, System.Action<Kiln.GrappleChange!>! changed, Kiln.GrappleAnchorOptions? options = null) -> Kiln.GrappleAnchor!
+static Kiln.GrappleAnchors.Attach(Kiln.EntityRef entity, System.Action<Kiln.GrappleChange!>! changed, Kiln.GrappleAnchorOptions? options = null) -> Kiln.GrappleAnchor!
+static Kiln.GrappleAnchors.CanUse(Kiln.EntityId player) -> bool
+static Kiln.GrappleAnchors.Own() -> System.Collections.Generic.IReadOnlyList<Kiln.GrappleAnchor!>!

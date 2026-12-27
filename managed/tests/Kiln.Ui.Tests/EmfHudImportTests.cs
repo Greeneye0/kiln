@@ -63,15 +63,15 @@ public sealed class ConvertTests
     }
 
     [Fact]
-    public void Each_of_the_13_scopes_is_its_game_part_and_names_are_read_in_any_case()
+    public void Each_of_the_14_scopes_is_its_game_part_and_names_are_read_in_any_case()
     {
-        var ids = Enum.GetValues<GameHudPart>().Select(GameHudPartsPlan.Name).ToArray();
-        Assert.Equal(13, EmfHudImport.PartScopes.Length);
+        var ids = Enum.GetValues<GameHudPart>().Where(GameHudPartsPlan.IsPlayPart).Select(GameHudPartsPlan.Name).ToArray();
+        Assert.Equal(14, EmfHudImport.PartScopes.Length);
         var elements = string.Join(",", EmfHudImport.PartScopes.Select((s, i) => $"\"{(i % 2 == 0 ? s.ToUpperInvariant() : s)}\":{{\"x\":{i + 1},\"y\":0}}"));
         var r = EmfHudImport.Convert("{\"format\":1,\"elements\":{" + elements + "}}", 1000);
-        Assert.Equal(13, r.Parts.Count);
-        for (var i = 0; i < 13; i++) Assert.Equal((i + 1) * 10f, r.Parts[Key(ids[i])].OffsetX);
-        Assert.Equal(["vitals", "buffs", "hotbar", "compass", "shroud", "quests", "oxygen", "loot", "boss", "crosshair", "chat", "notifications", "multitool"], ids);
+        Assert.Equal(14, r.Parts.Count);
+        for (var i = 0; i < 14; i++) Assert.Equal((i + 1) * 10f, r.Parts[Key(ids[i])].OffsetX);
+        Assert.Equal(["vitals", "buffs", "hotbar", "compass", "shroud", "quests", "oxygen", "loot", "boss", "crosshair", "chat", "notifications", "multitool", "stamina_ring"], ids);
         var bars = EmfHudImport.Convert("""{"format":1,"elements":{"Bar:Health":{"x":1},"BAR:MANA":{"hidden":true},"lines:BOTTOM_LEFT":{"hidden":true}}}""", 1000);
         Assert.Equal(10f, bars.Bars.Health.Dx);
         Assert.Equal(true, bars.Bars.Mana.Hidden);

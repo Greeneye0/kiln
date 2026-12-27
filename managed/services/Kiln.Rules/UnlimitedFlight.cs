@@ -20,6 +20,10 @@ internal static class UnlimitedFlight
             .Then(Commands.Literal("status").Executes(c => Run(c, null))), CommandPermission.Admin);
     }
 
+    // Nothing on a server where no mod uses air currents.
+    private static string AirText(EntityId player) => AirCurrents.For(player).Disagreements is var steps && (steps > 0 || AirRuntime.Running)
+        ? " " + KilnText.T("air_current.steps", player.Value, steps) : "";
+
     private static bool IsOn(EntityId player) => Sets.TryGetValue(player, out var set) && set.Active;
 
     private static void Run(CommandContext c, bool? on)
@@ -90,7 +94,7 @@ internal static class UnlimitedFlight
             : !RulesRuntime.CanPredictSteer(player) ? "S/W steering waiting for your game to confirm its steering hook (older or unsupported clients keep the game's steering)"
             : steering ? $"S/W steering on (S pitch up, W dive; up to {effective.GlideSteer!.MaxClimbAngle:0.##} degrees)"
             : "S/W steering unchanged (not requested)";
-        return (gliding, steering, $"Current combined glide: {stamina}; {steer}.");
+        return (gliding, steering, $"Current combined glide: {stamina}; {steer}." + AirText(player));
     }
 
     private static string? ClientProblem(EntityId player) => Rules.ClientOf(player) switch

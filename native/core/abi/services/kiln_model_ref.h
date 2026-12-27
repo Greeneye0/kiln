@@ -133,6 +133,11 @@ typedef struct KilnModelRefApi {
      * observed only by resolve(), and live references must always recheck their incarnation. */
     uint64_t(KILN_CALL* generation)(void);
     KilnResult(KILN_CALL* status)(KilnModelRefStatus* out);
+    /* Since 0.2.0-dev.33.35. Any thread. The facts of a cooked keen::RenderModel's own bytes, for a model the game has not
+     * loaded yet (a mod's cooked file at start): flags (HAS_MODEL, HAS_BOUNDS, HAS_GEOMETRY or EMPTY, SKINNED), box and
+     * counts, read with this build's layout as resolve reads a loaded one. No GUID and no generation (they are not in the
+     * bytes). KILN_ERR_UNAVAILABLE: kiln.types has no layout (yet); reason says which. */
+    KilnResult(KILN_CALL* describe)(const void* bytes, size_t len, KilnModelDescriptor* out);
 } KilnModelRefApi;
 
 #ifdef __cplusplus
@@ -144,11 +149,13 @@ static_assert(sizeof(KilnModelDescriptor) == 96 && offsetof(KilnModelDescriptor,
                   offsetof(KilnModelDescriptor, local_min) == 56 && offsetof(KilnModelDescriptor, item_id) == 92,
               "KilnModelDescriptor layout (x64)");
 static_assert(sizeof(KilnModelRefStatus) == 184, "KilnModelRefStatus layout (x64)");
-static_assert(offsetof(KilnModelRefApi, resolve) == 8 && sizeof(KilnModelRefApi) == 32, "KilnModelRefApi v1 (x64)");
+static_assert(offsetof(KilnModelRefApi, resolve) == 8 && offsetof(KilnModelRefApi, describe) == 32 &&
+                  sizeof(KilnModelRefApi) == 40,
+              "KilnModelRefApi v1 (x64)");
 #else
 _Static_assert(sizeof(KilnModelRef) == 184 && offsetof(KilnModelRef, key) == 56, "KilnModelRef layout (x64)");
 _Static_assert(sizeof(KilnModelDescriptor) == 96 && offsetof(KilnModelDescriptor, local_min) == 56,
                "KilnModelDescriptor layout (x64)");
-_Static_assert(sizeof(KilnModelRefApi) == 32, "KilnModelRefApi v1 (x64)");
+_Static_assert(sizeof(KilnModelRefApi) == 40, "KilnModelRefApi v1 (x64)");
 #endif
 #endif /* KILN_MODEL_REF_H */

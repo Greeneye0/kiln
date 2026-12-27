@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Checks what the launcher downloads as its Kiln runtime (docs/kiln/launcher/releasing.md), knowing nothing of the
-program that made it (crates/kiln-manage/src/runtime_pack.rs): a second reader of the same files.
+program that made it (crates/kiln-runtime-fetch/src/runtime_pack.rs): a second reader of the same files.
 
   check --pin kiln-runtime-pin.json --zip kiln-runtime-V.zip --pack kiln-runtime-V.tar.zst [--release NAME] [--version V]
 
@@ -99,6 +99,31 @@ def pack_files(path):
     return files, manifest, out.n
 
 
+def derive(zip_path, pack_path, release, version, output):
+    """Recover the exact bytes embedded in a direct program, without the build's pin or its tool.
+    The zip manifest was serialized by the same RuntimeManifest struct as about, in field order."""
+    with zipfile.ZipFile(zip_path) as z:
+        text = z.read(MANIFEST)
+        entries = z.infolist()
+    about = json.loads(text)
+    about["files"] = []
+    pin = {"format": 1, "release": release, "version": about["version"],
+           "manifest": {"size": len(text), "sha256": hashlib.sha256(text).hexdigest()}}
+    for part, ext, path in (("zip", "zip", zip_path), ("pack", "tar.zst", pack_path)):
+        name = f"kiln-runtime-{version}.{ext}"
+        size, sha = file_id(path)
+        artifact = pin[part] = {"name": name, "size": size, "sha256": sha}
+        if part == "pack":
+            # One bounded pass below reads the tar itself and verifies this size.
+            artifact["tarSize"] = 1024 + sum(512 + ((f.file_size + 511) // 512) * 512 for f in entries)
+        artifact["urls"] = urls(release, name)
+    pin["about"] = about
+    check_pin(pin, release, version)
+    with open(output, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(pin, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+
+
 def check(pin_path, zip_path, pack_path, release=None, version=None):
     with open(pin_path, encoding="utf-8") as f:
         pin = json.load(f)
@@ -129,13 +154,20 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("check")
-    for a in ("--pin", "--zip", "--pack"):
+    choice = c.add_mutually_exclusive_group(required=True)
+    choice.add_argument("--pin")
+    choice.add_argument("--derive", metavar="FILE", help="write the pin of a finished folder (needs --release and --version)")
+    for a in ("--zip", "--pack"):
         c.add_argument(a, required=True)
     c.add_argument("--release", help="the release's name (X.Y.Z-dev.N, a test build's X.Y.Z-dev.N-beta.B)")
     c.add_argument("--version", help="the Kiln version (X.Y.Z-dev.N)")
     a = p.parse_args()
     try:
-        pin, files = check(a.pin, a.zip, a.pack, a.release, a.version)
+        if a.derive:
+            if not a.release or not a.version:
+                p.error("--derive needs --release and --version")
+            derive(a.zip, a.pack, a.release, a.version, a.derive)
+        pin, files = check(a.pin or a.derive, a.zip, a.pack, a.release, a.version)
     except (Bad, KeyError, TypeError, ValueError, OSError, zipfile.BadZipFile, tarfile.TarError) as e:
         sys.exit(f"runtimepack: {e}")
     print(f"runtimepack: Kiln {pin['version']} for release {pin['release']}: {len(files)} files, the same in the zip "

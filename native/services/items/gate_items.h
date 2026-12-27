@@ -92,6 +92,7 @@ struct Backend {
     KilnResult (*rename)(void* user, const KilnItemsRenameRequest& r, DoneFn done, void* ctx) = nullptr;
     // item ids: a Kiln id ("game:material_t1_wood_logs") -> the game's item id, and back
     bool (*item_of)(void* user, std::string_view kiln_id, KilnItemId* out) = nullptr;
+    bool (*items_read)(void* user) = nullptr;  // false: no item list yet (a world's first moments), so no id resolves
     std::string (*id_of)(void* user, KilnItemId item) = nullptr;
     uint64_t (*step)(void* user) = nullptr;
 };

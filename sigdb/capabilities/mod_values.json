@@ -11,7 +11,7 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "managed/services/Kiln.ModValues/ModValuesCapabilities.cs:10"
+        "managed/services/Kiln.ModValues/ModValuesCapabilities.cs#ModValuesCaps.Definitions"
       ],
       "confidence": "guess",
       "note": "mods' per-character values (Kiln data; sync over Kiln's channel)"
@@ -25,7 +25,7 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "managed/services/Kiln.ModValues/ModValuesCapabilities.cs:12"
+        "managed/services/Kiln.ModValues/ModValuesCapabilities.cs#ModValuesCaps.Own"
       ],
       "confidence": "guess",
       "note": "mods' per-character values (Kiln data; sync over Kiln's channel)"
@@ -39,7 +39,7 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "managed/services/Kiln.ModValues/ModValuesCapabilities.cs:14"
+        "managed/services/Kiln.ModValues/ModValuesCapabilities.cs#ModValuesCaps.Sync"
       ],
       "confidence": "guess",
       "note": "mods' per-character values (Kiln data; sync over Kiln's channel)"
@@ -59,11 +59,11 @@
       "writes": [
         {
           "what": "mod values drawn in the game's UI",
-          "at": "managed/services/Kiln.ModValues/ModValuesCapabilities.cs:16"
+          "at": "managed/services/Kiln.ModValues/ModValuesCapabilities.cs#ModValuesCaps.Ui"
         }
       ],
       "evidence": [
-        "managed/services/Kiln.ModValues/ModValuesCapabilities.cs:16"
+        "managed/services/Kiln.ModValues/ModValuesCapabilities.cs#ModValuesCaps.Ui"
       ],
       "confidence": "guess",
       "note": "mod values shown in the game's UI"

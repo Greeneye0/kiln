@@ -96,7 +96,7 @@ bool constant(const KilnApi* api, const char* name, int64_t* out) {
 }  // namespace
 
 extern "C" __declspec(dllexport) int KILN_CALL kiln_native_init(const KilnNativeContext* ctx) {
-    if (ctx->size < sizeof(KilnNativeContext)) return KILN_NATIVE_INIT_UNSUPPORTED;  // an older core
+    if (!KILN_NATIVE_CONTEXT_HAS_V1(ctx)) return KILN_NATIVE_INIT_UNSUPPORTED;
     const KilnApi* api = ctx->api;
     if (!ctx->hooks_enabled || !kiln::gate::functions::bind_from(api) || !glide::is_resolved() ||
         !constant(api, "rules/glide.velocity", &g_velocity) || !constant(api, "rules/loco.player_input", &g_input) ||

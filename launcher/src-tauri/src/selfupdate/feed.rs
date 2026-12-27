@@ -70,14 +70,14 @@ impl Channel {
     }
 }
 
-/// The channel this build was made for (build.rs: `KILN_LAUNCHER_CHANNEL`), None when the version decides.
+/// The channel this build was made for (the program's build.rs: `KILN_LAUNCHER_CHANNEL`), None when the version decides.
 pub fn baked_channel() -> Option<Channel> {
-    Channel::parse(env!("KILN_LAUNCHER_BUILD_CHANNEL"))
+    Channel::parse(super::launcher().channel)
 }
 
-/// This test build's beta number (build.rs: `KILN_LAUNCHER_BETA`, set only with the beta channel), else None.
+/// This test build's beta number (the program's build.rs: `KILN_LAUNCHER_BETA`, set only with the beta channel), else None.
 pub fn baked_beta() -> Option<u32> {
-    crate::distribution::beta()
+    super::launcher().beta()
 }
 
 /// The id of the build at `version` with `beta`: `0.2.0-dev.29+beta.3` for test build 3, else the version as it is.
@@ -242,7 +242,7 @@ pub fn switch_accepts(current: &str, remote: &str, target: Channel) -> bool {
 }
 
 pub fn baked_base_release() -> Option<&'static str> {
-    let base = env!("KILN_LAUNCHER_BUILD_BASE_RELEASE");
+    let base = super::launcher().base_release;
     (!base.is_empty()).then_some(base)
 }
 
@@ -379,6 +379,20 @@ mod tests {
         }
     }
 
+    /// The game-start count and the support report name the channel without this crate (the Nexus build has none): the
+    /// library's own rule must give the same answer.
+    #[test]
+    fn the_library_names_the_same_channel() {
+        for setting in [None, Some("stable"), Some("dev"), Some("beta"), Some("x")] {
+            for baked in [None, Some(Channel::Stable), Some(Channel::Dev), Some(Channel::Beta)] {
+                for version in ["0.2.0-dev.32", "1.0.0", "0.2.0-dev"] {
+                    let want = setting.and_then(Channel::parse).unwrap_or_else(|| Channel::of_build_with(baked, version));
+                    assert_eq!(kiln_launcher_lib::game_start::channel(setting, baked.map_or("", Channel::as_str), version), want.as_str(), "{setting:?} {baked:?} {version}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn test_feeds_must_be_loopback() {
         let s = parse_test_feeds("frostdev.io=http://127.0.0.1:26721/u/{channel}/latest.json; GitHub=http://localhost:26722/{channel}.json").unwrap();
@@ -495,7 +509,7 @@ mod tests {
         assert_eq!(Channel::of_build_with(Some(Channel::Beta), "0.2.0"), Channel::Beta);
         assert_eq!(Channel::of_build_with(None, "0.2.0-dev.29"), Channel::Dev);
         assert_eq!(Channel::of_build_with(Some(Channel::Dev), "0.2.0"), Channel::Dev);
-        // this test binary was built without one (build.rs bakes an empty channel and beta number)
+        // the program these tests run as (selfupdate/mod.rs) names neither a channel nor a beta number
         assert_eq!(baked_channel(), None);
         assert_eq!(baked_beta(), None);
         assert_eq!(this_build("0.2.0-dev.29"), "0.2.0-dev.29");

@@ -16,6 +16,7 @@ namespace kitems {
 void items_log(int level, const char* fmt, ...);
 const KilnApi* items_api();
 KilnOwner items_owner();  // the owner kiln.items registered under (its hook links)
+bool xfer_slot_protected(KilnEntity source, KilnItemId item, KilnSlotId slot);
 
 // A kiln.items move (KILN_MOVE_QUICK_STACK / MOVE_ALL) is about to call the game's function on this thread: the hook
 // reports it as BY_MOD, and with `silent` neither rules nor handlers see it. A dry run still evaluates rules and
@@ -38,5 +39,6 @@ KilnResult xfer_end(uint64_t handle);
 void xfer_end_owner(KilnOwner owner);
 void xfer_deliver();                    // tick thread, Pre: queued reports to their listeners
 void xfer_status(KilnItemsStatus2* st); // fills the transfer fields
+uint32_t KILN_CALL xfer_kept_amount(KilnEntity source, KilnItemId item, uint32_t kind);
 
 }  // namespace kitems

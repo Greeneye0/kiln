@@ -2635,6 +2635,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "kiln-manage",
+ "kiln-stamp",
  "libc",
  "rmcp",
  "serde",
@@ -2648,10 +2649,30 @@ dependencies = [
 name = "kiln-launcher"
 version = "1.0.0-dev"
 dependencies = [
+ "embed-resource",
+ "kiln-launcher-lib",
+ "kiln-launcher-runtime",
+ "kiln-launcher-update",
+ "kiln-manage",
+ "kiln-stamp",
+ "semver",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-updater",
+ "zip",
+]
+
+[[package]]
+name = "kiln-launcher-lib"
+version = "1.0.0-dev"
+dependencies = [
  "arboard",
  "bytes",
  "embed-resource",
  "evdev",
+ "futures-channel",
  "gtk",
  "http-body-util",
  "hyper",
@@ -2659,18 +2680,42 @@ dependencies = [
  "kiln-manage",
  "libc",
  "rmcp",
- "semver",
+ "rustix",
  "serde",
  "serde_json",
  "sevenz-rust2",
  "tauri",
- "tauri-build",
  "tauri-plugin-dialog",
- "tauri-plugin-updater",
  "tokio",
  "tokio-util",
  "webkit2gtk",
  "zip",
+]
+
+[[package]]
+name = "kiln-launcher-runtime"
+version = "1.0.0-dev"
+dependencies = [
+ "embed-resource",
+ "kiln-launcher-lib",
+ "kiln-manage",
+ "kiln-runtime-fetch",
+ "serde_json",
+ "tauri",
+]
+
+[[package]]
+name = "kiln-launcher-update"
+version = "1.0.0-dev"
+dependencies = [
+ "embed-resource",
+ "kiln-launcher-lib",
+ "kiln-manage",
+ "kiln-mod-updates",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-plugin-updater",
 ]
 
 [[package]]
@@ -2690,6 +2735,7 @@ dependencies = [
  "hyper-util",
  "image-webp",
  "jsonc-parser",
+ "kiln-manage",
  "libc",
  "libm",
  "memchr",
@@ -2707,7 +2753,6 @@ dependencies = [
  "sha1",
  "sha2 0.11.1",
  "shlex",
- "tar",
  "tokio",
  "tokio-rustls",
  "tokio-tungstenite",
@@ -2722,6 +2767,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "kiln-mod-updates"
+version = "1.0.0-dev"
+dependencies = [
+ "kiln-manage",
+ "serde",
+ "serde_json",
+ "zip",
+]
+
+[[package]]
+name = "kiln-runtime-fetch"
+version = "1.0.0-dev"
+dependencies = [
+ "kiln-manage",
+ "kiln-stamp",
+ "serde",
+ "serde_json",
+ "tar",
+ "zip",
+ "zstd",
+]
+
+[[package]]
+name = "kiln-stamp"
+version = "1.0.0-dev"
+
+[[package]]
 name = "kilnctl"
 version = "1.0.0-dev"
 dependencies = [
@@ -2729,6 +2801,7 @@ dependencies = [
  "clap",
  "embed-resource",
  "kiln-manage",
+ "kiln-stamp",
  "libc",
  "serde",
  "serde_json",

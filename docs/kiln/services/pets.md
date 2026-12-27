@@ -846,6 +846,21 @@ petState's five actions (`PetState.Summon`, `Dismiss`, `Command`, `Revive`, `Rel
 are the same requests as `Pets.Summon` ... `Pets.Release`, asked through the Gate instead of called. All five ran on a real
 dedicated server with a bot player, also right after the player joined and after a restart.
 
+A server mod can let players summon their own pets through the [multiplayer Gate](../network.md#the-gate-in-multiplayer-kilngate-and-gaterequestevent-020-dev32).
+
+```csharp
+[Subscribe]
+private void OnRequest(GateRequestEvent e)
+{
+    if (e.Registry == "petState" && e.Kind == GateRequestKind.Action && e.Field == "summon" && e.TargetsSender)
+        e.Accept();
+}
+```
+
+Without `e.TargetsSender`, this handler also lets players summon another player's pet.
+Kiln checks an explicit `request.pet` against the key. An unknown or ambiguous key or a tame attempt gives false.
+The action runs only for the pet, owner and world the server mod answered for.
+
 - **At the turn** kiln.pets (native) checks the call and answers it PENDING: the key names one pet (the full id
   Kiln.Pets published under it; a key two ids fold to, a tame attempt's key or a key nobody published is `gate:no_key`;
   `request.pet` names the pet outright and must fold to the key), and the optional `request` object holds only

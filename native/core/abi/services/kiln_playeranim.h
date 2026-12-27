@@ -86,6 +86,9 @@ typedef struct KilnPaState {
     uint32_t villagers;       /* 1: the mod asks for this state in the villagers' graph too (its "villagers") */
     uint32_t villager_status; /* KILN_PA_LIVE ... of it in the villagers' graph; read it only when villagers is 1 */
     KilnStr villager_reason;  /* why it is not in the villagers' graph; empty when it is, or when villagers is 0 */
+    /* Since 1.0. Seconds in the served clip, clip_to -1 without a part. */
+    float clip_from, clip_to, clip_speed;
+    uint32_t playback_flags;  /* bit 0: server start, bit 1: loop given, bit 2: repeats */
 } KilnPaState;
 
 /* Whose animation graph a resource is, as this side serves it: KilnPaGraphInfo.source. */
@@ -235,6 +238,12 @@ typedef struct KilnPlayerAnimApi {
      * sequence's SetAnimationEvent names), 0 when it does not. An overlay's id is not such an id. KILN_ERR_NOT_FOUND: no
      * such graph; KILN_ERR_UNAVAILABLE: this build's graph cannot be read. */
     KilnResult(KILN_CALL* graph_enters)(const uint8_t guid[16], uint32_t state_id, uint32_t* out);
+    /* Since 1.0. Any thread. Hash of the exact 33.x merge from these inputs for the join check.
+     * Empty if there is no compatible older graph. villager_graph_hash still reports the full merge. */
+    KilnStr(KILN_CALL* villager_legacy_hash)(void);
+    /* Since 1.0. Installed crafter graphs and their retargeted assets, for the join check.
+     * Empty when no crafter on a skeleton of their own got a combat body. */
+    KilnStr(KILN_CALL* villager_crafter_hash)(void);
 } KilnPlayerAnimApi;
 
 #ifdef __cplusplus

@@ -15,6 +15,7 @@
 #include <thread>
 
 #include "config.h"
+#include "core_version.h"
 #include "image.h"
 #include "log.h"
 #include "module_place.h"

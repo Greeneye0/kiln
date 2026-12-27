@@ -2,7 +2,7 @@
 //! Pure policy for Kiln's interpreter of ShroudForge mods, shared by the kiln-sfi plugin and a
 //! host-side consumer such as kiln-manage.
 //!
-//! - [`launch_plan`]: the strict launch-plan v1 reader (duplicate keys and noncanonical
+//! - [`launch_plan`]: the strict launch-plan v1 and v2 reader (duplicate keys and noncanonical
 //!   numbers refused before serde can overwrite a restriction), and its typed view.
 //! - [`digest`]: a package folder's content digest, the `content_sha256` a plan pins (the
 //!   plan's writer and kiln-sfi compute it with this one function).

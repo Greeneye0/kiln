@@ -275,6 +275,7 @@ fn planned(game: &Path, dir: &str, file: &str, bytes: Vec<u8>) -> PlannedDll {
         status_id: format!("dll:{dir}:{file}"),
         path: file.into(),
         sha256: NativeContracts::sha256(&bytes),
+        imports: None,
         mode: Mode::Library,
         source: "ini".into(),
         bridge_abi: 0,
@@ -447,6 +448,49 @@ fn ordered_loads_capture_the_package_closure_and_a_failure_withdraws_package_and
     run.execute(&mut enforcer, &NativeContracts::shipped().unwrap());
     assert_eq!(fake.0.lock().unwrap().loads.len(), 3);
     assert_eq!(run.wait(Duration::ZERO), terminal);
+}
+
+#[test]
+fn the_plan_pins_the_whole_import_set_before_the_first_load() {
+    for case in ["same", "changed", "missing", "added", "legacy"] {
+        let game = directory();
+        let fake = Fake::default();
+        let mut entry = planned(&game.0, "a", "entry.dll", importing("Helper.DLL"));
+        let helper = planned(&game.0, "a", "helper.dll", importing("nested.dll"));
+        let nested = planned(&game.0, "a", "nested.dll", fixture());
+        entry.imports = Some([(helper.path, helper.sha256), (nested.path, nested.sha256)].into());
+        let file = game.0.join("mods/a/nested.dll");
+        match case {
+            "missing" => std::fs::remove_file(file).unwrap(),
+            "added" => {
+                entry.imports.as_mut().unwrap().remove("nested.dll");
+            }
+            "changed" | "legacy" => {
+                // Another valid DLL under the same name. Only the legacy plan snapshots it without a pin.
+                std::fs::write(file, fixture()).unwrap();
+                if case == "legacy" {
+                    entry.imports = None;
+                }
+            }
+            _ => (),
+        }
+        let plan = NativePlan {
+            plan_id: PLAN,
+            packages: vec![package(&game.0, "a", vec![entry], &[])],
+        };
+        let (terminal, _) = run(plan, &fake, witness(&Arc::new(AtomicBool::new(false))));
+        let outcome = &terminal.records[0].outcome;
+        if case == "same" || case == "legacy" {
+            assert!(outcome.admitted(), "{case}: {outcome:?}");
+            assert_eq!(fake.0.lock().unwrap().loads, ["entry.dll"]);
+        } else {
+            assert!(
+                matches!(outcome, Outcome::Refused(why) if why.contains("nested.dll") && (case != "changed" || why.contains("SHA-256"))),
+                "{case}: {outcome:?}"
+            );
+            assert!(fake.0.lock().unwrap().loads.is_empty());
+        }
+    }
 }
 
 #[test]
@@ -701,8 +745,30 @@ fn the_native_plan_follows_the_frozen_launch_plan() {
         side: "client".into(),
         upstream_180_final: false,
     };
-    let plan = LaunchPlan::parse(&serde_json::to_vec(&plan).unwrap(), &context).unwrap();
-    let native = NativePlan::from_launch_plan(&plan, Path::new("/game")).unwrap();
+    let parse = |plan: &serde_json::Value| {
+        let plan = LaunchPlan::parse(&serde_json::to_vec(plan).unwrap(), &context).unwrap();
+        NativePlan::from_launch_plan(&plan, Path::new("/game")).unwrap()
+    };
+    let native = parse(&plan);
+    assert_eq!(native.packages[1].dlls[0].imports, None);
+    let mut pinned = plan;
+    pinned["format"] = json!(2);
+    pinned["minReader"] = json!(2);
+    for package in pinned["packages"].as_array_mut().unwrap() {
+        for dll in package["dlls"].as_array_mut().unwrap() {
+            dll["imports"] = json!([]);
+        }
+    }
+    pinned["packages"][0]["dlls"][0]["imports"] = json!([{"path":"Bin/Helper.dll","sha256":h}]);
+    let current = parse(&pinned);
+    assert_eq!(
+        current.packages[1].dlls[0].imports,
+        Some([("bin/helper.dll".into(), h)].into())
+    );
+    assert_eq!(
+        current.packages[0].dlls[0].imports,
+        Some(Default::default())
+    );
     assert_eq!(native.plan_id, PLAN);
     let order: Vec<_> = native.packages.iter().map(|p| p.mod_id.as_str()).collect();
     assert_eq!(order, ["early", "late"]);

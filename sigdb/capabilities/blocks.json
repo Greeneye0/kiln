@@ -23,10 +23,10 @@
         "Affixes.Remove"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:767-777",
-        "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:812-827",
-        "managed/services/Kiln.Blocks/Affixes/Affixes.cs:57",
-        "docs/kiln/services/caps.md:267"
+        "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs#AffixRuntime.RollsNow",
+        "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs#AffixRuntime.RefreshCapabilities",
+        "managed/services/Kiln.Blocks/Affixes/Affixes.cs#Affixes.Capability",
+        "docs/kiln/services/caps.md#rows-added-in-dev27-abilities-players-blocks-saves-world-and-assets"
       ],
       "confidence": "checked",
       "note": "follows saves.instance_data: rolls are Kiln's per-item instance data (Kiln.Saves), no game write of their own; the stat changes are blocks.affixes.effects."
@@ -54,16 +54,16 @@
       "writes": [
         {
           "what": "worn and held affixes change the wearer's attributes: Kiln's four Impact programs (affix.modify.whole/share call applyAttributeValue / revertApplyAttributeValue) registered into the server world's program registry and run through kiln.abilities, on entities kiln.spawn creates and destroys",
-          "at": "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:284-307"
+          "at": "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs#AffixRuntime.ModifierProgram"
         }
       ],
       "api": [
         "Affixes.StatOf"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:779-806",
-        "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:284-322",
-        "docs/kiln/services/caps.md:268"
+        "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs#AffixRuntime.EffectsNow",
+        "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs#AffixRuntime.ModifierProgram",
+        "docs/kiln/services/caps.md#rows-added-in-dev27-abilities-players-blocks-saves-world-and-assets"
       ],
       "confidence": "checked",
       "note": "managed only: the game writes are Impact programs that kiln.abilities registers and runs (abilities.programs / abilities.natives carry the layouts); pending until the world's program registry has taken them."
@@ -85,15 +85,15 @@
       "writes": [
         {
           "what": "a look's animated held model: a template clone through kiln.gamedata, its cooked model and graph served through kiln.assets",
-          "at": "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:51-57"
+          "at": "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.FurnitureRow"
         }
       ],
       "api": [
         "VisualBlock.Animated"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:51-57",
-        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:81-82"
+        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.FurnitureRow",
+        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.Ensure"
       ],
       "confidence": "checked",
       "note": "managed only: decided from kiln.gamedata and kiln.assets being here; their own rows carry the layouts."
@@ -115,15 +115,15 @@
       "writes": [
         {
           "what": "a chest's or a door's model and animation graph: both fields of its placed template's clone in one rules entry through kiln.gamedata, once the cooked files, the template's parts and its solid leaves fit together",
-          "at": "managed/services/Kiln.Blocks/World/FurnitureMotion.cs:178-194"
+          "at": "managed/services/Kiln.Blocks/World/FurnitureMotion.cs#FurnitureMotion.Ready"
         }
       ],
       "api": [
         "VisualBlock.Animated"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:54-60",
-        "managed/services/Kiln.Blocks/World/FurnitureMotion.cs:210-241"
+        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.FurnitureRow",
+        "managed/services/Kiln.Blocks/World/FurnitureMotion.cs#FurnitureMotion.Against"
       ],
       "confidence": "checked",
       "note": "managed only: decided from kiln.gamedata and kiln.assets being here; their own rows carry the layouts. The game's own interaction decides who may open and plays it."
@@ -146,7 +146,7 @@
       "writes": [
         {
           "what": "a plan's products are lowered and their registrations committed (items, recipes, gamedata clones, assets, abilities) through kiln.content, kiln.gamedata and kiln.assets; a refused plan is revoked whole",
-          "at": "managed/services/Kiln.Blocks/Kinds/KindApply.cs:294-331"
+          "at": "managed/services/Kiln.Blocks/Kinds/KindApply.cs#KindApply.TryCommit"
         }
       ],
       "api": [
@@ -154,11 +154,11 @@
         "Blocks.Define (a block of an external kind)"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs:28-62",
-        "managed/services/Kiln.Blocks/Kinds/KindApply.cs:294-331",
-        "managed/services/Kiln.Blocks/Blocks.Kinds.cs:47",
-        "managed/services/Kiln.Blocks/ProgramBuilder.cs:121",
-        "managed/services/Kiln.Blocks/ProgramBuilder.cs:151"
+        "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs#KindCapabilities.Ensure",
+        "managed/services/Kiln.Blocks/Kinds/KindApply.cs#KindApply.TryCommit",
+        "managed/services/Kiln.Blocks/Blocks.Kinds.cs#Blocks.Apply",
+        "managed/services/Kiln.Blocks/ProgramBuilder.cs#ProgramBuilder.VSlot",
+        "managed/services/Kiln.Blocks/ProgramBuilder.cs#ProgramBuilder.Finish"
       ],
       "confidence": "checked",
       "note": "managed only; also off where this Kiln cannot revoke a plan's owner (KindApply.RevokeOwner). The game writes are the registering services'. Generated attachment-transform programs finish slot bytes through kiln.types at content readiness; an unresolved slot leaves only that program unregistered. These wrapper enum checks are per request/program, not prerequisites of this broad feature; a missing name must not hold unrelated playback, screens or block products."
@@ -180,17 +180,17 @@
       "writes": [
         {
           "what": "a plan's products are lowered and their registrations committed (items, recipes, gamedata clones, assets, abilities) through kiln.content, kiln.gamedata and kiln.assets; a refused plan is revoked whole",
-          "at": "managed/services/Kiln.Blocks/Kinds/KindApply.cs:294-331"
+          "at": "managed/services/Kiln.Blocks/Kinds/KindApply.cs#KindApply.TryCommit"
         }
       ],
       "api": [
         "Blocks.Apply"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs:14-16",
-        "managed/services/Kiln.Blocks/Kinds/BlockKinds.cs:36-48",
-        "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs:56",
-        "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs:77-81"
+        "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs#KindCapabilities",
+        "managed/services/Kiln.Blocks/Kinds/BlockKinds.cs#BuiltInBlockProductKind",
+        "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs#KindCapabilities.Ensure",
+        "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs#KindCapabilities.RequireApply"
       ],
       "confidence": "checked",
       "note": "one row per BuiltInBlockProductKind (blocks.apply.item, .weapon, .spell, .status, .effect), reported with blocks.apply's state; a native policy or fault report can hold one primary."
@@ -216,9 +216,9 @@
         "Blocks.Application"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs:12-26",
-        "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs:40-62",
-        "managed/services/Kiln.Blocks/Blocks.Kinds.cs:28"
+        "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs#KindCapabilities",
+        "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs#KindCapabilities.Ensure",
+        "managed/services/Kiln.Blocks/Blocks.Kinds.cs#Blocks.Compile"
       ],
       "confidence": "checked",
       "note": "a pure compile to a frozen plan (registers nothing); same availability as blocks.kinds."
@@ -243,10 +243,10 @@
         "Blocks.RegisterKind"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs:12-26",
-        "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs:40-62",
-        "managed/services/Kiln.Blocks/Blocks.cs:46",
-        "managed/services/Kiln.Blocks/Blocks.Kinds.cs:15"
+        "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs#KindCapabilities",
+        "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs#KindCapabilities.Ensure",
+        "managed/services/Kiln.Blocks/Blocks.cs#Blocks.Available",
+        "managed/services/Kiln.Blocks/Blocks.Kinds.cs#Blocks.RegisterKind"
       ],
       "confidence": "checked",
       "note": "registration of a block kind is managed bookkeeping; the row is off only where blocks have nothing to compile to (Blocks.Available: kiln.content's new content, kiln.gamedata, kiln.assets)."
@@ -267,7 +267,7 @@
       "writes": [
         {
           "what": "a weapon's moves with FollowUps applied as one generation: routed sequence clones and the item data switch, through kiln.gamedata",
-          "at": "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:21-26"
+          "at": "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.FollowUpsRow"
         }
       ],
       "api": [
@@ -276,9 +276,9 @@
         "WeaponMovesApplicationChangedEvent"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:21-49",
-        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:71-90",
-        "docs/kiln/services/caps.md:508"
+        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.RequireFollowUps",
+        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.Ensure",
+        "docs/kiln/services/caps.md#rows-added-in-dev28"
       ],
       "confidence": "checked",
       "note": "a move that names a player state also needs anim.player_states (caps.md:355); that is checked per move, not by this row. The client gate can hold the row (RequireFollowUps)."
@@ -300,11 +300,11 @@
       "writes": [
         {
           "what": "custom roster NPC bodies published at boot (quests.npc_body)",
-          "at": "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:92-99"
+          "at": "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.NpcBodyRow"
         }
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:92-99"
+        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.NpcBodyRow"
       ],
       "confidence": "checked"
     },
@@ -324,7 +324,7 @@
       "writes": [
         {
           "what": "a station's use runs Items.UpgradeRarity on the held item (kiln.items' write)",
-          "at": "managed/services/Kiln.Blocks/World/UpgradeStations.cs:249"
+          "at": "managed/services/Kiln.Blocks/World/UpgradeStations.cs#UpgradeStations.Run"
         }
       ],
       "api": [
@@ -334,8 +334,8 @@
         "UpgradeStation.Available"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/World/UpgradeStations.cs:168-185",
-        "managed/services/Kiln.Blocks/World/UpgradeStations.cs:249"
+        "managed/services/Kiln.Blocks/World/UpgradeStations.cs#UpgradeStations.ReportRow",
+        "managed/services/Kiln.Blocks/World/UpgradeStations.cs#UpgradeStations.Run"
       ],
       "confidence": "checked",
       "note": "follows items.gear.upgrade, which carries the write's layouts."
@@ -356,7 +356,7 @@
       "writes": [
         {
           "what": "a weapon's moves (a wand's and a staff cast's animation and hitAt) become sequence clones with rules and item data through kiln.gamedata; the game-side writes and their layouts are kiln.gamedata's",
-          "at": "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:16-19"
+          "at": "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.MovesRow"
         }
       ],
       "api": [
@@ -364,8 +364,8 @@
         "WeaponBlock.Moves"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:10-19",
-        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:71-90"
+        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities",
+        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.Ensure"
       ],
       "confidence": "checked",
       "note": "managed only: the row follows kiln.gamedata's presence; every game write goes through kiln.gamedata's table (sequence clones, item data)."
@@ -420,12 +420,12 @@
             "keen::ecs::NpcCommon@size"
           ],
           "literals": [
-            "native/services/routines/engine.h:57 keen::active_npc::State numbers Start 1 .. FinishTask 17 (compiled in; only the count 18 is checked)",
-            "native/services/routines/engine.h:59 Decision numbers WantsRoam 1, WantsSit 2, WantsInteract 3, WantsSleep 5, WantsIdle 7",
-            "native/services/routines/hooks.cpp:888 MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)",
-            "native/services/routines/routines.cpp:338 ActiveNpcState 456, DynamicActiveNpcState 136, NpcCommon 1688 bytes, NpcCommon.taskFailures 0x68e"
+            "native/services/routines/engine.h#enum keen::active_npc::State numbers Start 1 .. FinishTask 17 (compiled in; only the count 18 is checked)",
+            "native/services/routines/engine.h#enum Decision numbers WantsRoam 1, WantsSit 2, WantsInteract 3, WantsSleep 5, WantsIdle 7",
+            "native/services/routines/hooks.cpp#Engine::mark MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)",
+            "native/services/routines/routines.cpp#kActiveSize ActiveNpcState 456, DynamicActiveNpcState 136, NpcCommon 1688 bytes, NpcCommon.taskFailures 0x68e"
           ],
-          "at": "native/services/routines/hooks.cpp:568-584"
+          "at": "native/services/routines/hooks.cpp#Engine::walk"
         }
       ],
       "api": [
@@ -434,36 +434,35 @@
         "GoToTask"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:127-150",
-        "native/services/routines/routines.cpp:936-939",
-        "native/services/routines/routines.cpp:724-747",
-        "native/services/routines/routines.cpp:750-787",
-        "native/services/routines/surface.h:13-40",
-        "native/services/routines/routines.cpp:1148-1154",
-        "native/services/routines/state.cpp:55-60",
-        "native/services/routines/state.cpp:228-274",
-        "native/services/routines/state.cpp:286-393",
-        "native/services/routines/hooks.cpp:568-584",
-        "native/services/routines/hooks.cpp:797-838",
-        "native/services/routines/hooks.cpp:395-409",
-        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:293-331",
-        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:348-385",
-        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:768-801",
-        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:977-992",
-        "managed/services/Kiln.World/WorldConcurrent.cs:337-361",
-        "managed/services/Kiln.Blocks/Npc/RoutineJson.cs:109-144",
-        "native/services/routines/routines.cpp:827-866",
-        "native/services/routines/state.cpp:685-721",
-        "native/services/routines/state.cpp:895-904",
-        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:156-192",
-        "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs:72-87",
-        "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs:101-128",
-        "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs:146-169",
-        "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs:254-275",
-        "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs:347-365",
-        "managed/services/Kiln.Blocks/Npc/Routines.cs:64-93",
-        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:455-461",
-        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:519-552"
+        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities",
+        "native/services/routines/routines.cpp#travel_flags",
+        "native/services/routines/routines.cpp#decide_travel",
+        "native/services/routines/routines.cpp#locate",
+        "native/services/routines/surface.h",
+        "native/services/routines/routines.cpp#on_ready",
+        "native/services/routines/state.cpp#at_place",
+        "native/services/routines/state.cpp#Book::places_for",
+        "native/services/routines/state.cpp#Book::judge",
+        "native/services/routines/hooks.cpp#Engine::walk",
+        "native/services/routines/hooks.cpp#Engine::steer",
+        "native/services/routines/hooks.cpp#Engine::on_worker_after",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.Step",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.Reach",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.CaptureEntity",
+        "managed/services/Kiln.World/WorldConcurrent.cs#WorldConcurrent",
+        "managed/services/Kiln.Blocks/Npc/RoutineJson.cs#RoutineTaskConverter.Read",
+        "native/services/routines/routines.cpp#on_pre",
+        "native/services/routines/state.cpp#Book::commit",
+        "native/services/routines/state.cpp#Book::publish",
+        "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs#RoutineSaves.Ensure",
+        "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs#RoutineSaves.RemoveMismatch",
+        "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs#RoutineSaves.BindNpc",
+        "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs#RoutineSaves.RetryTravel",
+        "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs#RoutineSaves.Apply",
+        "managed/services/Kiln.Blocks/Npc/Routines.cs#Routines.Remove",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.SendBusy",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.RestorePlace"
       ],
       "confidence": "checked",
       "note": "Travel requires routines.decisions, home protection, the server transform, TeleportCount and voxel queries. Arrival checks support at both points and the segment above them. Prop colliders are outside the voxel query. Live proof pending in mods/tests/routines-travel-test."
@@ -520,12 +519,12 @@
             "keen::ecs::NpcCommon@size"
           ],
           "literals": [
-            "native/services/routines/engine.h:57 keen::active_npc::State numbers Start 1 .. FinishTask 17 (compiled in; only the count 18 is checked)",
-            "native/services/routines/engine.h:59 Decision numbers WantsRoam 1, WantsSit 2, WantsInteract 3, WantsSleep 5, WantsIdle 7",
-            "native/services/routines/hooks.cpp:888 MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)",
-            "native/services/routines/routines.cpp:338 ActiveNpcState 456, DynamicActiveNpcState 136, NpcCommon 1688 bytes, NpcCommon.taskFailures 0x68e"
+            "native/services/routines/engine.h#enum keen::active_npc::State numbers Start 1 .. FinishTask 17 (compiled in; only the count 18 is checked)",
+            "native/services/routines/engine.h#enum Decision numbers WantsRoam 1, WantsSit 2, WantsInteract 3, WantsSleep 5, WantsIdle 7",
+            "native/services/routines/hooks.cpp#Engine::mark MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)",
+            "native/services/routines/routines.cpp#kActiveSize ActiveNpcState 456, DynamicActiveNpcState 136, NpcCommon 1688 bytes, NpcCommon.taskFailures 0x68e"
           ],
-          "at": "native/services/routines/hooks.cpp:568-584"
+          "at": "native/services/routines/hooks.cpp#Engine::walk"
         }
       ],
       "api": [
@@ -537,49 +536,45 @@
         "RoutineJob"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:127-150",
-        "native/services/routines/routines.cpp:936-939",
-        "native/services/routines/routines.cpp:724-747",
-        "native/services/routines/routines.cpp:750-787",
-        "native/services/routines/surface.h:13-40",
-        "native/services/routines/routines.cpp:1148-1154",
-        "native/services/routines/state.cpp:55-60",
-        "native/services/routines/state.cpp:228-274",
-        "native/services/routines/state.cpp:286-393",
-        "native/services/routines/hooks.cpp:568-584",
-        "native/services/routines/hooks.cpp:797-838",
-        "native/services/routines/hooks.cpp:395-409",
-        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:293-331",
-        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:348-385",
-        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:768-801",
-        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:977-992",
-        "managed/services/Kiln.World/WorldConcurrent.cs:337-361",
-        "managed/services/Kiln.Blocks/Npc/RoutineJson.cs:109-144",
-        "native/services/routines/routines.cpp:1073-1076",
-        "native/services/routines/state.cpp:193-209",
-        "native/services/routines/state.cpp:856-887",
-        "native/services/routines/state.cpp:1018-1042",
-        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:396-452",
-        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:464-517",
-        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:558-628",
-        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:630-722",
-        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:727-762",
-        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:961-974",
-        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:994-1023",
-        "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs:447-453",
-        "managed/services/Kiln.Blocks/Npc/Routines.cs:134-166",
-        "native/services/routines/routines.cpp:827-866",
-        "native/services/routines/state.cpp:685-721",
-        "native/services/routines/state.cpp:895-904",
-        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:156-192",
-        "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs:72-87",
-        "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs:101-128",
-        "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs:146-169",
-        "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs:254-275",
-        "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs:347-365",
-        "managed/services/Kiln.Blocks/Npc/Routines.cs:64-93",
-        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:455-461",
-        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:519-552"
+        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities",
+        "native/services/routines/routines.cpp#travel_flags",
+        "native/services/routines/routines.cpp#decide_travel",
+        "native/services/routines/routines.cpp#locate",
+        "native/services/routines/surface.h",
+        "native/services/routines/routines.cpp#on_ready",
+        "native/services/routines/state.cpp#at_place",
+        "native/services/routines/state.cpp#Book::places_for",
+        "native/services/routines/state.cpp#Book::judge",
+        "native/services/routines/hooks.cpp#Engine::walk",
+        "native/services/routines/hooks.cpp#Engine::steer",
+        "native/services/routines/hooks.cpp#Engine::on_worker_after",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.Step",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.Reach",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.CaptureEntity",
+        "managed/services/Kiln.World/WorldConcurrent.cs#WorldConcurrent",
+        "managed/services/Kiln.Blocks/Npc/RoutineJson.cs#RoutineTaskConverter.Read",
+        "native/services/routines/routines.cpp#settle_job",
+        "native/services/routines/state.cpp#Book::settle_job",
+        "native/services/routines/state.cpp#Book::publish",
+        "native/services/routines/state.cpp#Book::work_current",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.Seat",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.Ready",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.Observe",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.Replay",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.GameClock",
+        "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs#RoutineSaves.Book",
+        "managed/services/Kiln.Blocks/Npc/Routines.cs#Routines.Inspect",
+        "native/services/routines/routines.cpp#on_pre",
+        "native/services/routines/state.cpp#Book::commit",
+        "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs#RoutineSaves.Ensure",
+        "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs#RoutineSaves.RemoveMismatch",
+        "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs#RoutineSaves.BindNpc",
+        "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs#RoutineSaves.RetryTravel",
+        "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs#RoutineSaves.Apply",
+        "managed/services/Kiln.Blocks/Npc/Routines.cs#Routines.Remove",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.SendBusy",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.RestorePlace"
       ],
       "confidence": "checked",
       "note": "Travel requires routines.decisions, home protection, the server transform, TeleportCount and voxel queries. Arrival checks support at both points and the segment above them. Prop colliders are outside the voxel query. Dispatch verifies the current worker and inventory. A save during Work retains the job id for replay. Durable effects require idempotence by that id. Live proof pending in mods/tests/routines-travel-test."
@@ -602,8 +597,8 @@
         "InstanceData.Use"
       ],
       "evidence": [
-        "managed/services/Kiln.Saves/InstanceCapabilities.cs:1-60",
-        "managed/services/Kiln.Saves/InstanceStore.cs:309"
+        "managed/services/Kiln.Saves/InstanceCapabilities.cs#InstanceCapabilities.Now",
+        "managed/services/Kiln.Saves/InstanceStore.cs#InstanceStore.Capability"
       ],
       "confidence": "checked",
       "note": "Kiln's per-item data in Kiln's saves; it reads the item source (items.instances, or kiln.spawn) to follow holders and writes nothing of the game. Kept in blocks.json (the skeleton's choice); producer is Kiln.Saves."
@@ -628,9 +623,9 @@
         "Affixes.SyncedItems"
       ],
       "evidence": [
-        "managed/services/Kiln.Saves/InstanceSync.cs:805-837",
-        "managed/services/Kiln.Saves/InstanceSynced.cs:143",
-        "managed/services/Kiln.Blocks/Affixes/Affixes.cs:304-313"
+        "managed/services/Kiln.Saves/InstanceSync.cs#InstanceSyncRuntime.ReportCapability",
+        "managed/services/Kiln.Saves/InstanceSynced.cs#InstanceData.SyncCapability",
+        "managed/services/Kiln.Blocks/Affixes/Affixes.cs#Affixes.SyncedItems"
       ],
       "confidence": "checked",
       "note": "the server sends items' instance data to clients on a Kiln channel; follows kiln.net only. Kept in blocks.json (the skeleton's choice); producer is Kiln.Saves."
@@ -649,8 +644,8 @@
         ]
       },
       "evidence": [
-        "managed/services/Kiln.Blocks/Ui/UiBlocksCaps.cs:11-22",
-        "managed/services/Kiln.Blocks/BlockUi.Bindings.cs:20"
+        "managed/services/Kiln.Blocks/Ui/UiBlocksCaps.cs#UiBlocksCaps",
+        "managed/services/Kiln.Blocks/BlockUi.Bindings.cs#BlockUi.Bindings.Capability"
       ],
       "confidence": "checked",
       "note": "available where a player's game has the overlay (UiRuntime.Active); drawn by Kiln's overlay (kiln.ui), not the game's UI: no game memory or hook of its own."
@@ -669,7 +664,7 @@
         ]
       },
       "evidence": [
-        "managed/services/Kiln.Blocks/Ui/UiBlocksCaps.cs:11-22"
+        "managed/services/Kiln.Blocks/Ui/UiBlocksCaps.cs#UiBlocksCaps"
       ],
       "confidence": "checked",
       "note": "available where a player's game has the overlay (UiRuntime.Active); drawn by Kiln's overlay (kiln.ui), not the game's UI: no game memory or hook of its own."
@@ -689,7 +684,7 @@
         ]
       },
       "evidence": [
-        "managed/services/Kiln.Blocks/Ui/UiBlocksCaps.cs:11-28"
+        "managed/services/Kiln.Blocks/Ui/UiBlocksCaps.cs#UiBlocksCaps"
       ],
       "confidence": "checked",
       "note": "needs the overlay and kiln.ui.blocks (service-older without it); drawn by Kiln's overlay (kiln.ui), not the game's UI: no game memory or hook of its own."
@@ -708,8 +703,8 @@
         ]
       },
       "evidence": [
-        "managed/services/Kiln.Blocks/Ui/UiBlocksCaps.cs:11-22",
-        "managed/services/Kiln.Blocks/BlockUi.State.cs:8"
+        "managed/services/Kiln.Blocks/Ui/UiBlocksCaps.cs#UiBlocksCaps",
+        "managed/services/Kiln.Blocks/BlockUi.State.cs#BlockUi.StateCapability"
       ],
       "confidence": "checked",
       "note": "available where a player's game has the overlay (UiRuntime.Active); drawn by Kiln's overlay (kiln.ui), not the game's UI: no game memory or hook of its own."
@@ -728,7 +723,7 @@
         ]
       },
       "evidence": [
-        "managed/services/Kiln.Blocks/Ui/UiBlocksCaps.cs:11-22"
+        "managed/services/Kiln.Blocks/Ui/UiBlocksCaps.cs#UiBlocksCaps"
       ],
       "confidence": "checked",
       "note": "available where a player's game has the overlay (UiRuntime.Active); drawn by Kiln's overlay (kiln.ui), not the game's UI: no game memory or hook of its own."
@@ -748,7 +743,7 @@
         ]
       },
       "evidence": [
-        "managed/services/Kiln.Blocks/Ui/UiBlocksCaps.cs:11-28"
+        "managed/services/Kiln.Blocks/Ui/UiBlocksCaps.cs#UiBlocksCaps"
       ],
       "confidence": "checked",
       "note": "needs the overlay and kiln.ui.blocks (service-older without it); drawn by Kiln's overlay (kiln.ui), not the game's UI: no game memory or hook of its own."
@@ -768,7 +763,7 @@
         ]
       },
       "evidence": [
-        "managed/services/Kiln.Blocks/Ui/UiBlocksCaps.cs:11-28"
+        "managed/services/Kiln.Blocks/Ui/UiBlocksCaps.cs#UiBlocksCaps"
       ],
       "confidence": "checked",
       "note": "needs the overlay and kiln.ui.blocks (service-older without it); drawn by Kiln's overlay (kiln.ui), not the game's UI: no game memory or hook of its own."
@@ -791,8 +786,8 @@
         "BlockUi.DemandWorld"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/Ui/UiWorldSnapshotNative.cs:333-359",
-        "managed/services/Kiln.Blocks/BlockUi.World.cs:32"
+        "managed/services/Kiln.Blocks/Ui/UiWorldSnapshotNative.cs#UiWorldCaps",
+        "managed/services/Kiln.Blocks/BlockUi.World.cs#BlockUi.ReadWorld"
       ],
       "confidence": "checked",
       "note": "the live game values are read by kiln.ui.snapshot (core); this row says its table is here (client only)."
@@ -815,8 +810,8 @@
         "BlockUi.CommandStatus"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/BlockUi.Commands.cs:12",
-        "managed/services/Kiln.Blocks/Ui/UiCommandWire.cs:218-305"
+        "managed/services/Kiln.Blocks/BlockUi.Commands.cs#BlockUi.ServerCommandCapability",
+        "managed/services/Kiln.Blocks/Ui/UiCommandWire.cs#UiCommandChannel.Start"
       ],
       "confidence": "checked",
       "note": "a client sends one command line to its server on Kiln's channel kiln:ui-command; the server runs it through Kiln's command system as that player (what the command does is the command's). The row itself writes nothing of the game; it rests on kiln.net."
@@ -837,7 +832,7 @@
       "writes": [
         {
           "what": "a notice on the host's own screen goes into the game's HUD (kiln.ui.hudline: the +XP line column or the centre banner ring, rows ui.hud.lines / ui.hud.banner) where this game can, else Kiln's toast; a player without Kiln gets it as game chat (Chat.Tell) when the call allows it",
-          "at": "managed/services/Kiln.Blocks/Notices/NoticeHud.cs:116-130"
+          "at": "managed/services/Kiln.Blocks/Notices/NoticeHud.cs#NoticeLocal.Show"
         }
       ],
       "api": [
@@ -846,10 +841,10 @@
         "Notices.CanShow"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/Notices/Notices.cs:108",
-        "managed/services/Kiln.Blocks/Notices/Notices.cs:467-491",
-        "managed/services/Kiln.Blocks/Notices/NoticeHud.cs:1-20",
-        "managed/services/Kiln.Blocks/Notices/NoticeHud.cs:98-130"
+        "managed/services/Kiln.Blocks/Notices/Notices.cs#Notices.Capability",
+        "managed/services/Kiln.Blocks/Notices/Notices.cs#ReportRow",
+        "managed/services/Kiln.Blocks/Notices/NoticeHud.cs",
+        "managed/services/Kiln.Blocks/Notices/NoticeHud.cs#NoticeLocal"
       ],
       "confidence": "checked",
       "note": "the row follows kiln.net (and a server world); the HUD line and chat are optional paths whose own rows (ui.hud.lines, ui.hud.banner, kiln.chat) decide them, so they are not inputs here."
@@ -868,8 +863,8 @@
         ]
       },
       "evidence": [
-        "managed/services/Kiln.Blocks/ServerUi/ServerUi.cs:11",
-        "managed/services/Kiln.Blocks/ServerUi/ServerUiChannel.cs:161-175"
+        "managed/services/Kiln.Blocks/ServerUi/ServerUi.cs#ServerUi.Capability",
+        "managed/services/Kiln.Blocks/ServerUi/ServerUiChannel.cs#ServerUiChannel.Start"
       ],
       "confidence": "checked",
       "note": "server windows are Kiln messages on kiln:server-ui to players with Kiln; nothing of the game is read or written by this row beyond kiln.net's transport."
@@ -889,8 +884,8 @@
         ]
       },
       "evidence": [
-        "managed/services/Kiln.Blocks/ServerUi/ServerUi.cs:11",
-        "managed/services/Kiln.Blocks/ServerUi/ServerUiChannel.cs:184-206"
+        "managed/services/Kiln.Blocks/ServerUi/ServerUi.cs#ServerUi.Capability",
+        "managed/services/Kiln.Blocks/ServerUi/ServerUiChannel.cs#ServerUiChannel.ReportClientRows"
       ],
       "confidence": "checked",
       "note": "the Kiln menu's Server section draws server windows: needs the overlay and kiln.ui.blocks' masked text fields; drawn by Kiln's overlay (kiln.ui), not the game's UI: no game memory or hook of its own."
@@ -910,7 +905,7 @@
         ]
       },
       "evidence": [
-        "managed/services/Kiln.Blocks/Ui/UiWorldSnapshotNative.cs:333-359"
+        "managed/services/Kiln.Blocks/Ui/UiWorldSnapshotNative.cs#UiWorldCaps"
       ],
       "confidence": "checked",
       "note": "the host's time of day, read through kiln.ui.snapshot; also needs kiln.time. Reported by Kiln.Blocks (UiWorldCaps)."
@@ -930,7 +925,7 @@
         ]
       },
       "evidence": [
-        "managed/services/Kiln.Blocks/Ui/UiWorldSnapshotNative.cs:333-359"
+        "managed/services/Kiln.Blocks/Ui/UiWorldSnapshotNative.cs#UiWorldCaps"
       ],
       "confidence": "checked",
       "note": "the local player's own inventory, read through kiln.ui.snapshot; also needs ui.values.hud. Reported by Kiln.Blocks (UiWorldCaps)."
@@ -954,7 +949,7 @@
       "writes": [
         {
           "what": "a loot chest's fill: each planned stack given into the chest with kiln.items (Items.Give, gear level and rarity from the policy), its committed result read with Items.TryGetResult and recorded with the chest's entity data in the same save staging",
-          "at": "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:361"
+          "at": "managed/services/Kiln.Blocks/World/LootChestRuntime.cs#LootChestRuntime.GameWorld.Give"
         }
       ],
       "api": [
@@ -968,12 +963,12 @@
         "LootChestFilledEvent"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/World/LootChests.cs:46",
-        "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:39-50",
-        "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:361",
-        "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:366",
-        "managed/services/Kiln.Blocks/World/LootChestCore.cs:595",
-        "managed/services/Kiln.Blocks/World/LootChestCore.cs:402"
+        "managed/services/Kiln.Blocks/World/LootChests.cs#LootChests.Capability",
+        "managed/services/Kiln.Blocks/World/LootChestRuntime.cs#LootChestRows.Base",
+        "managed/services/Kiln.Blocks/World/LootChestRuntime.cs#LootChestRuntime.GameWorld.Give",
+        "managed/services/Kiln.Blocks/World/LootChestRuntime.cs#LootChestRuntime.GameWorld.TryResult",
+        "managed/services/Kiln.Blocks/World/LootChestCore.cs#LootChestCore.PumpFill",
+        "managed/services/Kiln.Blocks/World/LootChestCore.cs#LootChestCore.Staging"
       ],
       "confidence": "checked",
       "note": "server side (a joined game reports wrong-side, no server world pending); the record is kiln.saves' entity data (scope kiln:lootchests, strict identity) and the chest is known by kiln.spawn's template and place. No game value of its own: every write is another service's API."
@@ -996,11 +991,11 @@
       "writes": [
         {
           "what": "a locked loot chest held shut: a kiln.gameplay object protection denying Interact, Loot and Transfer (and Break where gameplay.build_hooks is on) to every player, admins included, while the lock is shut",
-          "at": "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:385"
+          "at": "managed/services/Kiln.Blocks/World/LootChestRuntime.cs#LootChestRuntime.GameWorld.Protect"
         },
         {
           "what": "a refused press pays the lock: the player's count of the lock's item (Items.Read) chooses one all-or-nothing Items.Take of the amount, applied once when its result is committed",
-          "at": "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:354"
+          "at": "managed/services/Kiln.Blocks/World/LootChestRuntime.cs#LootChestRuntime.GameWorld.Take"
         }
       ],
       "api": [
@@ -1011,14 +1006,14 @@
         "LootChestRefusedEvent"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/World/LootChests.cs:50",
-        "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:52",
-        "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:385",
-        "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:350",
-        "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:354",
-        "managed/services/Kiln.Blocks/World/LootChestCore.cs:490",
-        "managed/services/Kiln.Blocks/World/LootChestCore.cs:445-463",
-        "managed/services/Kiln.Blocks/World/LootChestCore.cs:656"
+        "managed/services/Kiln.Blocks/World/LootChests.cs#LootChests.LocksCapability",
+        "managed/services/Kiln.Blocks/World/LootChestRuntime.cs#LootChestRows.Locks",
+        "managed/services/Kiln.Blocks/World/LootChestRuntime.cs#LootChestRuntime.GameWorld.Protect",
+        "managed/services/Kiln.Blocks/World/LootChestRuntime.cs#LootChestRuntime.GameWorld.Count",
+        "managed/services/Kiln.Blocks/World/LootChestRuntime.cs#LootChestRuntime.GameWorld.Take",
+        "managed/services/Kiln.Blocks/World/LootChestCore.cs#LootChestCore.Sync",
+        "managed/services/Kiln.Blocks/World/LootChestCore.cs#LootChestCore.Press",
+        "managed/services/Kiln.Blocks/World/LootChestCore.cs#LootChestCore.PumpDebit"
       ],
       "confidence": "checked",
       "note": "the press comes back as kiln.gameplay's InteractEvent or LootEvent, canceled with DeniedByObject naming the lock's protection (gameplay.intercept); the hint goes through Notices (ui.notices, game chat without Kiln), an optional path that is not an input."
@@ -1037,10 +1032,10 @@
           "assets.resources"
         ],
         "literals": [
-          "managed/services/Kiln.Blocks/World/Places.cs:137 509feadb-4c60-425f-9c7c-deeefd9b6920 (the world resource GUID)",
-          "managed/services/Kiln.Blocks/World/Places.cs:138 1600 (40 x 40 scene chunks, then the global one)",
-          "managed/services/Kiln.Blocks/World/Places.cs:460 EntitySize 20, TriggerSize 52, TemplateComponents 16, PlayableAreas 0x88+0x38, AreaSize 56 (scene chunk / SceneResource shapes)",
-          "managed/services/Kiln.Blocks/World/Places.cs:466 map marker hashes -> place kinds"
+          "managed/services/Kiln.Blocks/World/Places.cs#Places.GlobalChunkPart 509feadb-4c60-425f-9c7c-deeefd9b6920 (the world resource GUID)",
+          "managed/services/Kiln.Blocks/World/Places.cs#Places 1600 (40 x 40 scene chunks, then the global one)",
+          "managed/services/Kiln.Blocks/World/Places.cs#PlaceTable.EntitySize EntitySize 20, TriggerSize 52, TemplateComponents 16, PlayableAreas 0x88+0x38, AreaSize 56 (scene chunk / SceneResource shapes)",
+          "managed/services/Kiln.Blocks/World/Places.cs#PlaceTable.Types map marker hashes -> place kinds"
         ]
       },
       "api": [
@@ -1049,10 +1044,10 @@
         "Places.WhenReady"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/World/Places.cs:134-151",
-        "managed/services/Kiln.Blocks/World/Places.cs:339",
-        "managed/services/Kiln.Blocks/World/Places.cs:375-395",
-        "managed/services/Kiln.Blocks/World/Places.cs:441-482"
+        "managed/services/Kiln.Blocks/World/Places.cs#Places",
+        "managed/services/Kiln.Blocks/World/Places.cs#Places.ReadOnce",
+        "managed/services/Kiln.Blocks/World/Places.cs#Places.ReportRow",
+        "managed/services/Kiln.Blocks/World/Places.cs#PlaceTable.Types"
       ],
       "confidence": "checked",
       "note": "a read of the world's scene resources through kiln.assets (type hashes by name, Assets.TypeHash), parsed in managed code; a shape it does not know turns the row off."
@@ -1072,7 +1067,7 @@
         ]
       },
       "evidence": [
-        "managed/services/Kiln.Blocks/Ui/UiWorldSnapshotNative.cs:333-359"
+        "managed/services/Kiln.Blocks/Ui/UiWorldSnapshotNative.cs#UiWorldCaps"
       ],
       "confidence": "checked",
       "note": "the local player's vitals, read through kiln.ui.snapshot; also needs ui.values.hud. Reported by Kiln.Blocks (UiWorldCaps)."
@@ -1099,9 +1094,9 @@
         "BaseMembers.Remove"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/World/Stations/BaseMembers.cs:427-449",
-        "managed/services/Kiln.Blocks/World/Stations/BaseMembers.cs:148",
-        "managed/services/Kiln.Blocks/World/Stations/BaseMembers.cs:468"
+        "managed/services/Kiln.Blocks/World/Stations/BaseMembers.cs#BaseMembersCore.Report",
+        "managed/services/Kiln.Blocks/World/Stations/BaseMembers.cs#BaseMembers.Available",
+        "managed/services/Kiln.Blocks/World/Stations/BaseMembers.cs#BaseMembersCore.ServerWorld"
       ],
       "confidence": "checked",
       "note": "Kiln's own record of a base's owner and members (no game value; the game keeps no base owner): on where the bases are read (stations.read) and Kiln's file kiln/data/kiln-bases/members.json was read; faulted while that file cannot be read. Reads and writes also need a server world's bases here (Bases.Available; a joined client has none). Reported by Kiln.Blocks (BaseMembersCore)."
@@ -1126,9 +1121,9 @@
         "Bases.MayBuild"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/World/Stations/BaseMembers.cs:427-449",
-        "managed/services/Kiln.Blocks/World/Stations/BaseMembers.cs:298",
-        "managed/services/Kiln.Blocks/World/Stations/BaseMembers.cs:492"
+        "managed/services/Kiln.Blocks/World/Stations/BaseMembers.cs#BaseMembersCore.Report",
+        "managed/services/Kiln.Blocks/World/Stations/BaseMembers.cs#Bases.MayBuildAvailable",
+        "managed/services/Kiln.Blocks/World/Stations/BaseMembers.cs#BaseMembersCore.Check"
       ],
       "confidence": "checked",
       "note": "answers from bases.members and the player's user group rights (players.records, PlayerPermissions.EditBase); the base at a point is Bases.At (stations.read). Decides nothing in the game by itself. Reported by Kiln.Blocks (BaseMembersCore)."

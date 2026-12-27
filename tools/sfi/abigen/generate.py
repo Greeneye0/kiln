@@ -9,6 +9,8 @@ import argparse
 import ast
 import hashlib
 import json
+import multiprocessing
+import os
 from pathlib import Path
 import re
 import struct
@@ -210,7 +212,7 @@ def ir_integer(ir, name):
 
 def generate_header(root, relative, clang, tmp):
     header = root / relative
-    source = tmp / 'header.c'
+    source = tmp / (relative.stem + '.c')
     source.write_text('#include "' + relative.as_posix() + '"\n')
     tree = json.loads(run(clang, root, source, '-Xclang', '-ast-dump=json', '-fsyntax-only'))
     records, aliases, constants, helpers, opaque = [], [], [], [], []
@@ -355,6 +357,23 @@ def generate_header(root, relative, clang, tmp):
     return ''.join(text), records, layouts, {'function_macros': function_macros, 'inline_helpers': sorted(helpers)}
 
 
+def try_header(job):
+    try:
+        return generate_header(*job)
+    except GenerationError as error:
+        return error
+
+
+def generate_headers(root, headers, clang, tmp):
+    """What generate_header gives for each, or its error, in their order; several at once: a header is four runs of clang and a big JSON."""
+    jobs = [(root, relative, clang, tmp) for relative in headers]
+    cores = int(os.environ.get('PIPE_CORES') or min(8, os.cpu_count() or 1))
+    if cores < 2 or len(jobs) < 8 or 'fork' not in multiprocessing.get_all_start_methods():
+        return [try_header(job) for job in jobs]
+    with multiprocessing.get_context('fork').Pool(cores) as pool:
+        return pool.map(try_header, jobs, chunksize=1)
+
+
 def generate(root, clang):
     root = Path(root).resolve()
     abi = Path('native/core/abi')
@@ -365,12 +384,10 @@ def generate(root, clang):
     outputs, inventory, names = {}, {}, {}
     assertions = [BANNER, '#[cfg(target_pointer_width = "64")]\nconst _: () = {\n']
     with tempfile.TemporaryDirectory(prefix='kiln-abigen-') as directory:
-        tmp = Path(directory)
-        for relative in headers:
-            try:
-                text, records, layouts, ignored = generate_header(root, relative, clang, tmp)
-            except GenerationError as error:
-                raise GenerationError(relative.as_posix() + ': ' + str(error)) from error
+        for relative, one in zip(headers, generate_headers(root, headers, clang, Path(directory))):
+            if isinstance(one, GenerationError):
+                raise GenerationError(relative.as_posix() + ': ' + str(one)) from one
+            text, records, layouts, ignored = one
             core = relative.name == 'kiln_api.h'
             module = relative.stem
             outputs['src/bindings.rs' if core else 'src/services/' + module + '.rs'] = text

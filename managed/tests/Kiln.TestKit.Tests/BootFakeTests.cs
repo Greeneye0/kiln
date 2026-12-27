@@ -31,6 +31,20 @@ public sealed class BootFakeTests
     }
 
     [Fact]
+    public void Boot_stages_both_skill_pictures()
+    {
+        using var kiln = new KilnHarness();
+        kiln.BootPhase.SetRecord("item:Material_T1_Wood_Logs", """{"maxStackSize": 120}""");
+        Directory.CreateDirectory(kiln.ConfigDirectory);
+        File.WriteAllText(Path.Combine(kiln.ConfigDirectory, "tk-boot.json"), """{"unlearnedIcon":"icons/grey.png"}""");
+        var run = kiln.BootPhase.Run(Folder);
+        Assert.True(run.Ok, run.Reason);
+        var row = JsonNode.Parse(Assert.Single(run.Staged, d => d.Kind == "gameTree").Json)!["edits"]![0]!;
+        Assert.Equal("icons/learned.png", (string?)row["iconFile"]);
+        Assert.Equal("icons/grey.png", (string?)row["iconInactiveFile"]);
+    }
+
+    [Fact]
     public void AMissingRecordFailsTheRunAndTheModIsRefusedAsAtAStart()
     {
         using var kiln = new KilnHarness();

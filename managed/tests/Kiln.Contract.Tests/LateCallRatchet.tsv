@@ -32,6 +32,7 @@ Kiln.Abilities/ZoneLine.cs	1	0	0
 Kiln.Audio/AudioRelay.cs	2	0	0
 Kiln.Audio/GameSounds.cs	1	2	0
 Kiln.Audio/GamepadVibration.cs	1	2	0
+Kiln.Audio/MusicRelay.cs	0	1	0
 Kiln.Audio/Sound.cs	3	0	0
 Kiln.Audio/Voiceover.cs	1	0	0
 Kiln.Blocks/Abilities/SummonLoot.cs	1	0	0
@@ -106,6 +107,7 @@ Kiln.Chat/CommandIndexNetwork.cs	1	0	0
 Kiln.Chat/Commands.cs	1	0	0
 Kiln.Chat/ModCalls.cs	0	2	0
 Kiln.Client/BuildingInput.cs	1	0	0
+Kiln.Client/Client.Ranged.cs	0	2	0
 Kiln.Client/Client.cs	1	3	0
 Kiln.Client/GameInput.cs	1	9	0
 Kiln.Combat/ActionSpeedRelay.cs	1	0	0
@@ -169,11 +171,13 @@ Kiln.Items/GiveEquip.cs	1	0	0
 Kiln.Items/ItemCosts.cs	1	0	1
 Kiln.Items/ItemSockets.cs	0	0	1
 Kiln.Items/Items.cs	1	0	0
+Kiln.Items/Loot.cs	1	0	0
 Kiln.Items/Moves.cs	1	0	1
 Kiln.Items/PlayerStorage.cs	1	1	0
 Kiln.Items/PlayerStorageAmmo.cs	1	0	1
 Kiln.Items/PlayerStorageMirror.cs	2	1	0
 Kiln.Items/PlayerStorageRuntime.cs	2	0	2
+Kiln.Items/StationUse.cs	1	3	0
 Kiln.Items/ToolWear.cs	1	0	1
 Kiln.Items/Upgrades.cs	2	0	1
 Kiln.Map/MapGround.cs	1	0	0

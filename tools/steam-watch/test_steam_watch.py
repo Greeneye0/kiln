@@ -440,6 +440,81 @@ class TestWatch(unittest.TestCase):
         self.assertEqual(len(e.poster.sent), 2)
         self.assertEqual(len(e.fetch.calls), 1)
 
+    def new_build(self, build, program=None, unit='shift 2; exec "$@"'):
+        """One poll that finds a new server build, with this after-fetch in the state dir. unit: a shell script for systemd-run; this one is done at once."""
+        e = self.env
+        if program is not None:
+            e.cfg.after_fetch.write_text(program)
+            e.cfg.after_fetch.chmod(0o755)
+        e.cfg.after_unit = ("/bin/sh", "-c", unit, "systemd-run")
+        e.text, e.fetch.build = with_builds(HANDMADE, server=build), build
+        e.run()
+
+    def handed(self):
+        return [(r[1], r[3], r[4]) for r in self.env.inbox() if "handed" in r[1]]
+
+    def test_a_fetched_build_is_handed_on_once(self):
+        e = self.env
+        e.run()
+        self.new_build("27111111")  # no program, and none that comes later gets this one
+        seen = e.cfg.state_dir / "seen"
+        self.new_build("27222222", f"#!/bin/sh\necho \"$1 $2\" >> '{seen}'\necho one machine has it\n")
+        self.assertEqual(self.handed(), [])
+        e.run()
+        self.assertEqual([x[:2] for x in self.handed()], [("handed-on", "27222222")])
+        self.assertIn("ended with 0: one machine has it", self.handed()[0][2])
+        e.run()
+        self.assertEqual(len(self.handed()), 1)
+        self.assertEqual(seen.read_text(), f"27222222 {e.cfg.steam_dir / 'server-27222222'}\n")
+        self.assertEqual(e.state()["fetch"]["27222222"]["after"], "done")
+        self.assertEqual(len(e.poster.sent), 5)  # two new builds, two fetches, and that
+
+    def test_the_unit_of_after_fetch(self):
+        """A name for each build, an end after its time, and no wait for it here."""
+        e = self.env
+        e.run()
+        self.assertEqual(e.cfg.after_unit[:2], ("systemd-run", "--user"))
+        self.new_build("27111111", "#!/bin/sh\n", unit=f'echo "$1 $2" > "{e.cfg.state_dir}/unit"')
+        self.assertEqual((e.cfg.state_dir / "unit").read_text(), "--unit=kiln-after-fetch-27111111 --property=RuntimeMaxSec=2700\n")
+
+    def test_polls_go_on_while_a_build_is_handed_on(self):
+        """The next build is seen and told at once; it is handed on when the first one is through, or gave no answer."""
+        e = self.env
+        e.run()
+        self.new_build("27111111", "#!/bin/sh\n", unit="exit 0")  # a unit that never says anything, as after a power cut
+        self.new_build("27222222")
+        self.assertEqual([r[3] for r in e.inbox() if r[1] == "fetched"], ["27111111", "27222222"])
+        self.assertEqual((self.handed(), e.state()["fetch"]["27222222"]["after"]), ([], "due"))
+        e.clock.t += timedelta(minutes=51)
+        e.run()
+        e.run()
+        self.assertEqual([x[:2] for x in self.handed()], [("not-handed-on", "27111111"), ("handed-on", "27222222")])
+        self.assertIn("gave no answer: it was ended after 45 min, or the machine was restarted", self.handed()[0][2])
+
+    def test_a_build_that_nobody_took(self):
+        e = self.env
+        e.run()
+        for build, program, unit, how in (("27111111", "#!/bin/sh\necho no room; exit 3\n", 'shift 2; exec "$@"', "ended with 3: no room"),
+                                          ("27222222", "#!/nonexistent\n", 'shift 2; exec "$@"', "ended with 12"),   # 126 or 127, and other words: each shell its own
+                                          ("27333333", "#!/bin/sh\n", "echo no such bus >&2; exit 1", "does not start: no such bus")):
+            self.new_build(build, program, unit)
+            e.run()
+            got = self.handed()[-1]
+            self.assertEqual(got[:2], ("not-handed-on", build))
+            self.assertIn(how, got[2])
+            self.assertIn("not tried again", got[2])
+        e.run()
+        self.assertEqual(len(self.handed()), 3)
+
+    def test_a_poll_that_dies_in_it_does_not_begin_again(self):
+        e = self.env
+        e.run()
+        with patch.object(sw.subprocess, "run", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.new_build("27111111", "#!/bin/sh\n")
+        self.assertEqual(e.state()["fetch"]["27111111"]["after"], "begun")
+        e.run()
+        self.assertEqual(self.handed(), [])
+
     def test_existing_install_only_copied(self):
         e = self.env
         e.run()

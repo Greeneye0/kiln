@@ -1,0 +1,32 @@
+# The scripts of the runtime's steps (pipeline/steps.toml, [target.runtime]).
+schema = 1
+
+[check.runtime-tests]
+discover = "pipeline/run/tests/test_*.py"
+run      = "pipeline/run/runtime-tests.sh {name}"
+src      = ["pipeline/run/tests/**", "pipeline/run/fetch.py", "pipeline/run/unpack.py", "pipeline/run/stamp-dll.py", "tools/pipe/tests/__main__.py"]
+needs    = ["git"]
+cores    = 1
+ram_gb   = 1
+tier     = "merge"
+class    = "pure"
+limit_s  = 60
+est_s    = 3
+owner    = "pipeline"
+protects = "that nothing gets from the network into a build but what the lock files name"
+why      = "the runtime's step scripts: {name}"
+
+# tools/package/stage.sh asks the same, but the step that runs it (runtime-stage) sees only the files it names. This one sees them all. A step
+# has no .git, so every tree is a public cut here: on a private sfi/* branch this is red, as a release from one must be.
+[check.public-cut]
+run      = "tools/sfi/public_cut.py source ."
+src      = ["**", "!third_party/shroudforge"]
+cores    = 1
+ram_gb   = 1
+tier     = "release"
+class    = "pure"
+limit_s  = 120
+est_s    = 3
+owner    = "pipeline"
+protects = "that no file of a private build and no line marked as private gets into a release"
+why      = "no private file and no private marker in the sources of a public build"

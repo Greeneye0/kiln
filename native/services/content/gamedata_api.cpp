@@ -36,7 +36,7 @@ bool on_thread() { return g_api->on_world_thread(active_kind()); }
 KilnResult common(uint32_t section) {
     if (!valid_section(section)) return KILN_ERR_INVALID_ARGUMENT;
     if (!on_thread()) return KILN_ERR_WRONG_THREAD;
-    if (!g_ready.load() || !greg(section).available) return KILN_ERR_UNAVAILABLE;
+    if (!g_ready.load() || content_held() || !greg(section).available) return KILN_ERR_UNAVAILABLE;
     return KILN_OK;
 }
 
@@ -85,14 +85,14 @@ bool gd_ready() { return g_ready.load(); }
 
 std::string status_json() {
     gjson j;
-    j["ready"] = g_ready.load();
+    j["ready"] = g_ready.load() && !content_held();  // held: a joined world's content-ready callbacks have not run
     {
         std::lock_guard lock(g_detail_mu);
         j["detail"] = g_detail;
     }
     j["resources"] = res_via();
     gjson secs = gjson::object();
-    if (g_ready.load()) {
+    if (g_ready.load() && !content_held()) {
         std::lock_guard lock(store_mutex());
         for (uint32_t s = KILN_GD_TEMPLATES; s <= KILN_GD_BALANCE; ++s) {
             const GRegistry& r = greg(s);
@@ -492,7 +492,7 @@ KilnResult KILN_CALL t_dump(uint32_t section, KilnStr key, KilnStr path, char* w
 }
 
 KilnResult KILN_CALL t_configs(char* buf, size_t cap, size_t* len) {
-    if (!g_ready.load()) return KILN_ERR_UNAVAILABLE;
+    if (!g_ready.load() || content_held()) return KILN_ERR_UNAVAILABLE;
     return copy_res(configs_json().dump(), buf, cap, len);
 }
 

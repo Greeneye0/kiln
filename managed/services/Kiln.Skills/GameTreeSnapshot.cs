@@ -35,6 +35,12 @@ public sealed record GameTreeNodeSnapshot(
     IReadOnlyList<uint> Incoming,
     IReadOnlyList<uint> Outgoing)
 {
+    /// <summary>The base node's learned picture, or null if absent. Since 1.0.</summary>
+    public Guid? Icon { get; init; }
+
+    /// <summary>The base node's unlearned picture, or null if absent. Since 1.0.</summary>
+    public Guid? IconInactive { get; init; }
+
     /// <summary>Display name of the node; never null or empty.</summary>
     public string DisplayName => DisplayNames.SkillNode(Id).Name;
 
@@ -96,6 +102,8 @@ public sealed class GameTreeSnapshot
                 static uint[] ReadHexList(JsonObject o, string key) =>
                     o[key] is JsonArray arr ? [.. arr.Select(x => GameTree.ParseHex(x?.GetValue<string>())).Where(x => x != 0)] : [];
 
+                static Guid? Picture(JsonObject o, string key) =>
+                    Guid.TryParse(o[key]?.GetValue<string>(), out var id) && id != Guid.Empty ? id : null;
                 nodes.Add(new GameTreeNodeSnapshot(
                     Index: item["index"]?.GetValue<int>() ?? nodes.Count,
                     Id: GameTree.ParseHex(item["id"]?.GetValue<string>()),
@@ -109,7 +117,11 @@ public sealed class GameTreeSnapshot
                     DescriptionTag: GameTree.ParseHex(item["descTag"]?.GetValue<string>()),
                     IsRoot: item["isRoot"]?.GetValue<bool>() ?? false,
                     Incoming: ReadHexList(item, "in"),
-                    Outgoing: ReadHexList(item, "out")));
+                    Outgoing: ReadHexList(item, "out"))
+                {
+                    Icon = Picture(item, "icon"),
+                    IconInactive = Picture(item, "iconInactive"),
+                });
             }
         }
         var links = new List<GameTreeLinkSnapshot>();

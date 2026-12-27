@@ -1277,9 +1277,12 @@ wrap kiln.world refuses. `status` counts the scaled sequence steps, graph evalua
   above 2.0 any more.
 - While a classified action runs, the player's whole graph instance takes the rate (legs too, when moving while
   attacking). CATT confines it to graph states and overlays.
-- A guest's prediction compares the row's entity with kiln.client's local player. On a host the ids are shared. For a
-  guest this is unverified in a real game; if they differ, the guest's own swing stays at server timing.
-- Not seen in a real game yet. Host tests over fakes, static checks on both exes, and managed contract tests.
+- A guest's prediction compares the row's entity with kiln.client's local player. On a host the ids are shared. If they
+  ever differ for a guest, the guest's own swing stays at server timing.
+- **Seen in a real game** (a mod author's report, 2026-12-26: client 27410447, 0.2.0-dev.33.36, joined to a dedicated server): melee
+  rates below 2.0 set on the server play at the raised speed on the joined player's own screen, so the ids match there.
+- Not reported from a real game yet: bows, staffs and the other kinds, rates above 2.0 and the melee sampling that comes
+  with them. Those have host tests over fakes, static checks on both exes, and managed contract tests.
 
 ## Player against player
 

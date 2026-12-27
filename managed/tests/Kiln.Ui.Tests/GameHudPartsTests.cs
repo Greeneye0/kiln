@@ -99,6 +99,7 @@ public sealed unsafe class GameHudPartsTests : IDisposable
     {
         Assert.Equal(48, sizeof(GameHudNative.Part));
         Assert.Equal(24, sizeof(GameHudNative.PartEdit));
+        Assert.Equal(56, sizeof(GameHudNative.PlayHideTable));
         Assert.Equal(40, sizeof(GameHudNative.PartsTable));
         Assert.Equal(24, sizeof(GameHudNative.Table));
         for (var i = 0; i < GameHudNative.PartCount; i++) Assert.True(Enum.IsDefined((GameHudPart)i));
@@ -213,6 +214,104 @@ public sealed unsafe class GameHudPartsTests : IDisposable
         var parts = FakeGameHud.PartsCalls;
         Tick();
         Assert.Equal(parts, FakeGameHud.PartsCalls);  // not polled any more
+    }
+
+    [Fact]
+    public void Missing_map_edge_gate_does_not_block_others_or_leave_retired_edits_in_place()
+    {
+        FakeGameHud.SeeTheHud();
+        Owner("old");
+        var first = Ui.GameHud.Hide(GameHudPart.Hotbar);
+        Tick();
+        first.Dispose();
+        FakeGameHud.RefuseEdge = true;
+        Owner("second");
+        using var edge = Ui.GameHud.Hide(GameHudPart.MapEdge);
+        Tick();
+        Tick();
+        Assert.Empty(FakeGameHud.Current);
+        Assert.False(Ui.GameHud.Parts[(int)GameHudPart.MapEdge].IsHidden);
+        using var another = Ui.GameHud.Hide(GameHudPart.Hotbar);
+        Tick();
+        Assert.Equal(GameHudNative.PartHidden, Edit(GameHudPart.Hotbar).Flags);
+        Assert.Equal(1, FakeGameHud.Refused);
+    }
+
+    [Theory]
+    [InlineData(13)]
+    [InlineData(14)]
+    [InlineData(15)]
+    [InlineData(16)]
+    public void Optional_rows_never_break_edits_for_older_providers(int rows)
+    {
+        FakeGameHud.Rows = (uint)rows;
+        Owner("mod");
+        using var hotbar = Ui.GameHud.Hide(GameHudPart.Hotbar);
+        using var ring = Ui.GameHud.Hide(GameHudPart.StaminaRing);
+        using var edge = Ui.GameHud.Hide(GameHudPart.MapEdge);
+        using var message = Ui.GameHud.Hide(GameHudPart.ShroudMessage);
+        Tick();
+        Assert.True(Has(GameHudPart.Hotbar));
+        Assert.Equal(rows >= 16, Has(GameHudPart.ShroudMessage));
+        Assert.Equal(rows >= 14, Has(GameHudPart.StaminaRing));
+        Assert.Equal(rows >= 15, Has(GameHudPart.MapEdge));
+        Assert.Equal(0, FakeGameHud.Refused);
+    }
+
+    [Fact]
+    public void Arrangement_only_shows_the_play_parts_and_preserves_the_map_edge_hide()
+    {
+        Assert.Equal(14, GameHudNative.PlayPartCount);
+        Assert.Equal(16, GameHudNative.PartCount);
+        Assert.False(HudPanels.IsGameKey(Key(GameHudPart.ShroudMessage)));
+        Assert.False(HudPanels.IsGameKey(Key(GameHudPart.MapEdge)));
+        Assert.True(HudPanels.IsGameKey(Key(GameHudPart.StaminaRing)));
+        Owner("mod");
+        FakeGameHud.See(GameHudPart.StaminaRing, 900, 500, 64, 64);
+        using var ring = Ui.GameHud.Hide(GameHudPart.StaminaRing);
+        using var edge = Ui.GameHud.Hide(GameHudPart.MapEdge);
+        Tick();
+        using var lease = Begin();
+        Tick();
+        Assert.False(Has(GameHudPart.StaminaRing));
+        Assert.Equal(1f, Edit(GameHudPart.MapEdge).Scale);
+        Assert.DoesNotContain(Hud.Panels, p => p.GamePart == GameHudPart.MapEdge);
+    }
+
+    [Fact]
+    public void Shroud_message_hides_independently_of_timer_and_restores_after_the_last_owner()
+    {
+        Owner("first");
+        var first = Ui.GameHud.Hide(GameHudPart.ShroudMessage);
+        Owner("second");
+        using var second = Ui.GameHud.Hide(GameHudPart.ShroudMessage);
+        Tick();
+        first.Dispose();
+        Tick();
+        Assert.False(Has(GameHudPart.Shroud));
+        Assert.True(Ui.GameHud.TryGetPart(GameHudPart.ShroudMessage, out var row));
+        Assert.True(row.IsHidden);
+        Assert.Null(row.ScreenRect);
+        second.Dispose();
+        Tick();
+        Assert.Empty(FakeGameHud.Current);
+    }
+
+    [Fact]
+    public void Map_edge_is_hide_only_and_last_owner_restores_it()
+    {
+        Owner("first");
+        var first = Ui.GameHud.Hide(GameHudPart.MapEdge);
+        Owner("second");
+        using var second = Ui.GameHud.Hide(GameHudPart.MapEdge);
+        Tick();
+        Assert.Equal(GameHudNative.PartHidden, Edit(GameHudPart.MapEdge).Flags);
+        first.Dispose();
+        Tick();
+        Assert.True(Ui.GameHud.Parts[(int)GameHudPart.MapEdge].IsHidden);
+        second.Dispose();
+        Tick();
+        Assert.Empty(FakeGameHud.Current);
     }
 
     [Fact]

@@ -386,7 +386,9 @@ class GateGenerator(unittest.TestCase):
             held = gates / "dev28-test.json"
             held.write_text(json.dumps({"gates": [{"name": "camera.fov", "checks": ["03-c11"]}]}))
             cmake = (REPO / "native/CMakeLists.txt").read_text()
-            gate_rule = cmake[cmake.index("# The client gate's list:"):cmake.index("set(CMAKE_CXX_STANDARD")]
+            # without the rule that stands between its two halves: that one reads the whole repository
+            gate_rule = (cmake[cmake.index("# The client gate's list:"):cmake.index("# Build-time fingerprint of the registry")]
+                         + cmake[cmake.index("file(GLOB KILN_GATE_FILES"):cmake.index("set(CMAKE_CXX_STANDARD")])
             (root / "CMakeLists.txt").write_text(
                 'cmake_minimum_required(VERSION 3.20)\nproject(gate_test NONE)\n'
                 'set(KILN_GENERATED_DIR "${CMAKE_BINARY_DIR}/generated")\n' + gate_rule +
@@ -414,9 +416,6 @@ class GateGenerator(unittest.TestCase):
                     gen.load(folder)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 class VfxRestartProof(unittest.TestCase):
     def test_vfx_restart_has_separate_nonfinal_and_final_catalog_entries(self):
         pack = REPO / "mods" / "tests" / "client-pass"
@@ -426,3 +425,7 @@ class VfxRestartProof(unittest.TestCase):
             self.assertIn(cid, index)
             self.assertEqual(releases["owners"].get(cid), "17a-vfx-cap")
         self.assertNotIn("17-vfx-budget", index, "an old first-start Pass cannot settle the restart proof")
+
+
+if __name__ == "__main__":
+    unittest.main()

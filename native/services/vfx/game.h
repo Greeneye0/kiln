@@ -18,6 +18,8 @@ Game* sim_game();
 void sim_resource_table(uint64_t capacity, bool shrink_between_reads = false);
 
 void sim_update();  // one simulated FxController update
+unsigned sim_culling_reads();
+unsigned sim_culling_writes();
 uint64_t sim_params_applied();
 void sim_last_param(uint32_t* hash, uint32_t* type, float* first_float);
 uint64_t sim_preloads();
@@ -37,6 +39,7 @@ uint64_t sim_moves();
 void sim_last_move(uint32_t* instance, WorldTransform* t);
 WorldTransform sim_last_start_transform();
 void sim_set_can_move(bool on);
+void sim_set_usage_missing(bool missing);
 void sim_renew_instances();
 // Every live FX without an instance gets its first one (the FxController's retried start succeeding at last, as an attachment that
 // resolves late), from its start block. Since 1.0.

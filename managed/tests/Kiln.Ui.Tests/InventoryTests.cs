@@ -201,7 +201,7 @@ public sealed unsafe class InventoryTests : IDisposable
         FakeUiValues.SlotsMeta = new()
         {
             Size = (uint)sizeof(UiValuesNative.SlotsFrame), Ok = 1, Count = 1, Session = 1, Frame = 9,
-            CaptureMs = (ulong)Environment.TickCount64,
+            CaptureMs = (ulong)Environment.TickCount64 + 60_000,  // a frame is fresh for 250 ms; on a busy machine the worker below starts later than that
             Screen = new() { Size = (uint)sizeof(UiNative.Screen), UiState = (byte)GameUiState.Play, HudScreen = (byte)HudScreen.Backpack, Available = 1 },
         };
         var seen = new List<int>();
@@ -233,6 +233,40 @@ public sealed unsafe class InventoryTests : IDisposable
         Assert.Equal((ItemRarity.Epic, 12, new EntityId(950)), (c.Rarity!.Value, c.Level, c.Slot.ServerEntity));
         Deliver(FakeInventory.Subscribed[0].User, 1, 0, Slot(0xAA, 900));  // no ItemValues: an older core
         Assert.Equal(((ItemRarity?)null, 0), (got[1].Rarity, got[1].Level));
+    }
+
+    [Fact]
+    public void Pointed_changes_on_enter_move_item_change_and_leave_but_not_redraw()
+    {
+        var first = UiInventoryBridge.ToVisible(Slot(0xAA, 900));
+        var second = UiInventoryBridge.ToVisible(Slot(0xAA, 900, index: 3));
+        var updates = new List<VisibleSlot?>();
+        var watch = new PointedChange(updates.Add);
+        watch.Update(null);
+        watch.Update(first);
+        watch.Update(first with { Occurrence = 42, OuterUi = null });
+        watch.Update(second);
+        watch.Update(second with { Item = new ItemId(0xBB) });
+        watch.Update(null);
+        watch.Update(null);
+        Assert.Equal(4, updates.Count);
+        Assert.Equal(second, updates[1]);
+        Assert.Null(updates[^1]);
+    }
+
+    [Fact]
+    public void Sign_fits_inside_each_slot_corner()
+    {
+        var box = new UiRect(20, 40, 80, 100);
+        foreach (var corner in Enum.GetValues<SlotCorner>())
+        {
+            var r = SlotSigns.Rect(box, corner);
+            Assert.InRange(r.X, 21, 99 - r.Width);
+            Assert.InRange(r.Y, 41, 139 - r.Height);
+            Assert.Equal(r.Width, r.Height);
+            Assert.Equal(corner is SlotCorner.TopLeft or SlotCorner.BottomLeft, r.X < 60);
+            Assert.Equal(corner is SlotCorner.TopLeft or SlotCorner.TopRight, r.Y < 90);
+        }
     }
 
     [Fact]

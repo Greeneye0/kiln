@@ -3,6 +3,60 @@
 ## ActiveAltarPlacementRules `0.2.42` — Optional checks on ordinary object and hammer placements within an active Flame Altar's full bounds.
 enum: None, RequireFullCoverage, IgnoreNoBuildZones, BuildInShroud, IgnoreEnemiesNearby, IgnoreTooFarAway, IgnoreAreaOccupied, IgnoreSurfaceAngle, IgnoreTerrainMaterial, BuildInWater, IgnoreWaterSourceLimit, IgnoreTameAnimalLimit
 
+## AirColumn `1.0.0` — A vertical current in world metres.
+- `AirColumn(WorldPosition Foot, double Ceiling, double Radius, double Speed, double Duration)`
+- `Ceiling { get; init; } -> double` — Top Y in world metres, above Foot.Y.
+- `Delay { get; init; } -> double` — Seconds from the call to the start.
+- `Duration { get; init; } -> double` — Seconds from start to end, including the ramps.
+- `Foot { get; init; } -> WorldPosition` — Centre at ground level.
+- `HalfDepth { get; init; } -> double?` — Half the length along Z for a box.
+- `Radius { get; init; } -> double` — Radius in metres, or half the width along X for a box.
+- `RampIn { get; init; } -> double` — Seconds from zero to full speed.
+- `RampOut { get; init; } -> double` — Seconds from full speed to zero.
+- `SoftBottom { get; init; } -> double` — Metres above the foot over which the speed rises linearly from zero, up or down.
+- `SoftEdge { get; init; } -> double` — Metres inside the side wall over which the speed rises linearly from zero.
+- `SoftTop { get; init; } -> double` — Metres below the ceiling over which the speed falls linearly to zero, up or down.
+- `Speed { get; init; } -> double` — Metres per second of air, negative for a downdraft.
+
+## AirCurrent `1.0.0` — Control of a scheduled current.
+- `Active { get; } -> bool` — True while scheduled, including before the start.
+- `Dispose() -> void` — Withdraw the order.
+- `Info { get; } -> AirCurrentInfo` — The most recent order.
+- `Update(AirColumn column) -> bool` — Replace the column on the same connections, with a new start and duration.
+
+## AirCurrentInfo `1.0.0` — A current the server scheduled.
+- `Column { get; } -> AirColumn` — Its shape, strength and times.
+- `EndClock { get; } -> long` — The first clock it no longer blows: after its duration, or sooner when it was withdrawn or a later version takes over.
+- `Id { get; } -> ulong` — Stable through updates and unique in this process.
+- `Owner { get; } -> string` — The mod that created the current.
+- `Players { get; } -> IReadOnlyList<EntityId>?` — The original players, limited to those connections.
+- `StartClock { get; } -> long` — The first clock it blows.
+- `Withdrawn { get; } -> bool` — The current was called off, so `AirCurrentInfo.EndClock` can come before the end of its duration.
+
+## AirCurrents `1.0.0` — World currents for open gliders.
+- `static All { get; } -> IReadOnlyList<AirCurrentInfo>` — All live orders, including those announced for a future step.
+- `static AnnouncedTo(EntityId player) -> IReadOnlyList<AirCurrentInfo>` — What a player's game was told and hasn't ended yet, first start first, for drawing it where it blows.
+- `const Capability = "rules.air_currents" -> string` — Availability of the local movement stage and its clock.
+- `static Clock { get; } -> long` — The clock now, in 60ths of a second, on the scale of `AirCurrentInfo.StartClock` and `AirCurrentInfo.EndClock`.
+- `static Create(AirColumn column, IEnumerable<EntityId>? players = null) -> AirCurrent` — Schedule on the server.
+- `static For(EntityId player) -> AirReading` — Read a player's support, current and contribution.
+- `static Notice { get; } -> double` — Seconds between a call and the moment it counts, which every player's game needs to hear of it in time.
+- `static Own { get; } -> IReadOnlyList<AirCurrentInfo>` — The calling mod's live orders.
+
+## AirReading `1.0.0` — The last movement step and the checks for this connection.
+- `Clock { get; } -> long` — The step's last input clock (60 Hz).
+- `CurrentId { get; } -> ulong` — The strongest current at the step's last clock with air, or zero outside the air.
+- `Disagreements { get; } -> long` — Matching input steps with different contributions, counted once per step since joining.
+- `Lift { get; } -> double` — Signed metres added over the whole step, all `AirReading.Ticks` of it, before the game's collision check and limited...
+- `LiftRate { get; } -> double` — `AirReading.Lift` as metres per second over the step, so Lift * 60 / Ticks.
+- `PredictedLift { get; } -> double?` — The first prediction of that same step's lift in metres, when a matching report has arrived.
+- `Speed { get; } -> double` — Signed speed of that current at that one clock, in metres per second, after the edges and ramps and before the limit...
+- `Support { get; } -> AirSupport` — Whether this player's game applies currents.
+- `Ticks { get; } -> int` — How long the step was, in 60ths of a second: one to three.
+
+## AirSupport `1.0.0` — Whether a player's game can follow the server's air currents.
+enum: Pending, Unavailable, Ready
+
 ## AltarClass `0.2.44` — What a mod marks a Flame Altar with.
 - `Exempt { get; init; } -> RuleExemptions` — Who the class does not apply to (the host always).
 - `Hidden { get; init; } -> bool` — Other players' games are not sent the altar nor its child entities (its map marker comes with the altar): only the...
@@ -129,6 +183,7 @@ enum: Jump, FlightKey
 - `GlideBoost { get; init; } -> GlideBoostRule?` — The glider boost in force (`PlayerRules.GlideBoost`); null when no rule set asks for one.
 - `GlideSink { get; init; } -> double` — The multiplier on how fast the glider sinks (`PlayerRules.GlideSink`).
 - `GlideSteer { get; init; } -> GlideSteerRule?` — The glider steering in force (`PlayerRules.GlideSteer`); null when no rule set asks for it.
+- `GlideTurn { get; init; } -> GlideTurnRule?` `1.0.0` — The glider turning and held-dive rule in force (`PlayerRules.GlideTurn`); null when no rule set asks for any of its...
 - `IgnoreActiveAltarRemovalInhibitors { get; init; } -> bool` `0.2.42` — The scoped removal waiver requested through `PlayerRules.IgnoreActiveAltarRemovalInhibitors`.
 - `IgnoreAreaOccupied { get; init; } -> bool` `0.2.35` — The player may place where something already is (`PlayerRules.IgnoreAreaOccupied`).
 - `IgnoreBasePermissions { get; init; } -> bool` — The player may build in other players' bases without their permission (`PlayerRules.IgnoreBasePermissions`).
@@ -137,10 +192,12 @@ enum: Jump, FlightKey
 - `IgnoreSurfaceAngle { get; init; } -> bool` `0.2.35` — The player may place on surfaces of any angle (`PlayerRules.IgnoreSurfaceAngle`).
 - `IgnoreTerrainMaterial { get; init; } -> bool` `0.2.35` — The player may place on any terrain material (`PlayerRules.IgnoreTerrainMaterial`).
 - `IgnoreTooFarAway { get; init; } -> bool` `0.2.35` — The player may build farther away than the game's reach (`PlayerRules.IgnoreTooFarAway`).
+- `InstantPickup { get; init; } -> bool` `1.0.0` — Loose items are picked up at once (`PlayerRules.InstantPickup`).
 - `Invulnerable { get; init; } -> bool` — The player takes no damage from hits (`PlayerRules.Invulnerable`).
 - `IsDefault { get; } -> bool` — True when nothing differs from the game's own rules.
 - `KeepBuildsOutsideBases { get; init; } -> bool` — What the player builds outside bases is kept in the save (`PlayerRules.KeepBuildsOutsideBases`).
 - `KeepConsumables { get; init; } -> bool` — Used consumables are not removed (`PlayerRules.KeepConsumables`).
+- `LootReach { get; init; } -> LootReachRule?` `1.0.0` — The loot reach in force (`PlayerRules.LootReach`); null when no rule set asks for one.
 - `MineAnyMaterial { get; init; } -> bool` `0.2.44` — The player's tools break any material (`PlayerRules.MineAnyMaterial`).
 - `MinHealth { get; init; } -> double` — The fraction of maximum health the player is kept at least at, 0 to 1 (`PlayerRules.MinHealth`).
 - `MinMana { get; init; } -> double` — The fraction of maximum mana the player is kept at least at, 0 to 1 (`PlayerRules.MinMana`).
@@ -187,10 +244,20 @@ enum: Superman, Hover, None, Levitate `0.2.57`
 ## GlideSteerRule — Steering the glider's own nose (`PlayerRules.GlideSteer`): S raises it, a centred stick holds the pitch, W dives as in the game.
 - `const AngleLimit = 85 -> double` — The highest `GlideSteerRule.MaxClimbAngle`, degrees: never straight up, where the game's pitch measure folds over.
 - `static Default { get; } -> GlideSteerRule` — The default steering: every value at its default.
-- `DiveOnHeldForward { get; init; } -> bool` `1.0.0` — Whether Forward that is already held when the glider opens makes it dive.
 - `MaxClimbAngle { get; init; } -> double` — How far above level the nose may rise, degrees (0..85; default 85; 0 = up to level flight).
 - `PullUpFactor { get; init; } -> double?` `1.0.0` — x the game's pitch rate while S raises the nose (null or 1: the game's, 85 to 70 degrees a second for T1 to T4; 2...
-- `TurnFactor { get; init; } -> double?` `1.0.0` — x the game's turn rate of this player's glider (null or 1: the game's, the glider item's own; 2 turns twice as fast...
+
+## GlideTurnRule `1.0.0` — Turning the glider and diving on a held Forward (`PlayerRules.GlideTurn`), with or without `PlayerRules.GlideSteer`.
+- `DiveOnHeldForward { get; init; } -> bool` — Whether Forward that is already held when the glider opens makes it dive.
+- `Factor { get; init; } -> double?` — x the game's turn rate of this player's glider (null or 1: the game's, the glider item's own; 2 turns twice as fast...
+- `FactorWhileBack { get; init; } -> double?` — x the game's turn rate while Back (S, or back on the movement stick in normal stick mode) is held; while held it...
+
+## LootReachRule `1.0.0` — How far a player collects (`PlayerRules.LootReach`), in metres above 0; a null number is the game's.
+- `LootReachRule(double? Loose = null, double? Corpses = null, double? Chests = null, double? Plants = null)`
+- `Chests { get; init; } -> double?` — Chests with the world's loot: Kiln opens and collects them by itself within this distance.
+- `Corpses { get; init; } -> double?` — Corpses of creatures: Kiln collects them by itself within this distance.
+- `Loose { get; init; } -> double?` — Items lying loose: the pickup radius of the game's own loot pass.
+- `Plants { get; init; } -> double?` — Ripe wild plants: Kiln gathers them by itself within this distance.
 
 ## NoClip `0.2.2` — NoClip: a player's character flies through terrain, blocks and props (`PlayerRules.NoClip`).
 - `static Available { get; } -> bool` — True when this build can do it (the capability `NoClip.Capability`).
@@ -253,6 +320,7 @@ enum: RuleEnded, Death, Teleport, Left `0.2.3`
 - `GlideBoost { get; init; } -> GlideBoostRule?` — The glider flies like a plane: it climbs and dives where the player looks (climbing costs speed, diving gives it)...
 - `GlideSink { get; init; } -> double?` — x how fast the glider sinks (1 = the game's; 0 = holds its altitude).
 - `GlideSteer { get; init; } -> GlideSteerRule?` — The glider's own nose follows the movement keys: holding S raises it (up to `GlideSteerRule.MaxClimbAngle` above...
+- `GlideTurn { get; init; } -> GlideTurnRule?` `1.0.0` — How fast this player's glider turns, and whether a Forward held through take-off dives at once, with or without...
 - `IgnoreActiveAltarRemovalInhibitors { get; init; } -> bool?` `0.2.42` — Permit the game's pickup or dismantle check to ignore a build inhibitor for an ordinary target inside an active...
 - `IgnoreAreaOccupied { get; init; } -> bool?` `0.2.35` — Place where something already is: blocks and props go into terrain, other blocks and props (the cursor's "not enough...
 - `IgnoreBasePermissions { get; init; } -> bool?` — Build in other players' bases without their permission.
@@ -261,9 +329,11 @@ enum: RuleEnded, Death, Teleport, Left `0.2.3`
 - `IgnoreSurfaceAngle { get; init; } -> bool?` `0.2.35` — Place on surfaces of any angle (the cursor's "surface angle not suitable").
 - `IgnoreTerrainMaterial { get; init; } -> bool?` `0.2.35` — Place on any terrain material (the cursor's "terrain material unsuited").
 - `IgnoreTooFarAway { get; init; } -> bool?` `0.2.35` — Build farther away than the game's reach (the cursor's "too far").
+- `InstantPickup { get; init; } -> bool?` `1.0.0` — Loose items are picked up at once within the pickup distance instead of flying to the player.
 - `Invulnerable { get; init; } -> bool?` — No damage from hits (Kiln.Combat's invulnerability).
 - `KeepBuildsOutsideBases { get; init; } -> bool?` — Keep what the player builds outside bases in the save (the game saves terrain only inside bases): Kiln adds those...
 - `KeepConsumables { get; init; } -> bool?` — Used consumables are not removed: fired arrows, thrown items and staff ammunition, food, drinks, potions and...
+- `LootReach { get; init; } -> LootReachRule?` `1.0.0` — How far this player collects, in metres, with a number each for loose items, corpses, chests and plants; null...
 - `MineAnyMaterial { get; init; } -> bool?` `0.2.44` — The player's tools break any material: where the game refuses a material for its hardness (an unbreakable one, or...
 - `MinHealth { get; init; } -> double?` — Health is kept at least at this fraction of its max (1 = always full).
 - `MinMana { get; init; } -> double?` — Mana is kept at least at this fraction of its max.
@@ -464,7 +534,7 @@ enum: Unknown, Host, Kiln, KilnWithoutRules, Vanilla, Pending, Simulated
 - `CraftButtons { get; init; } -> bool` — Game client: the crafting menus' dry run through kiln.items (Craft enabled without the materials with FreeCrafting).
 - `CraftsFree { get; init; } -> ulong` — Recipe payments answered "paid" so far.
 - `CursorCleared { get; init; } -> ulong` — Cursor evaluations where a refusal flag was cleared.
-- `Detail { get; init; } -> string` — Native hook notes and the state of each player-view-distance hook.
+- `Detail { get; init; } -> string` — Native hook notes and the availability of player view distances, glider turning and held dive.
 - `DigsScaled { get; init; } -> ulong` — Damage values scaled.
 - `FallSpeed { get; init; } -> bool` `0.2.40` — The fall's gravity and top speed (`PlayerRules.FallSpeed`; gravity_apply_velocity_actor, with...
 - `Faults { get; init; } -> ulong` — Hook bodies that faulted; the game's own path ran instead.
@@ -474,10 +544,10 @@ enum: Unknown, Host, Kiln, KilnWithoutRules, Vanilla, Pending, Simulated
 - `FlyAllowed { get; init; } -> ulong` — Fly-gate decisions turned to allowed.
 - `FreeCrafting { get; init; } -> bool` — The recipe-payment hooks (FreeCrafting): crafts pay nothing inside the game's own transaction.
 - `GlideChanged { get; init; } -> ulong` — Glider steps changed (sink, stamina, boost).
-- `GlideDive { get; init; } -> bool` `1.0.0` — The hook behind a dive on a held forward (`GlideSteerRule.DiveOnHeldForward`) is available on this build.
+- `GlideDive { get; init; } -> bool` `1.0.0` — The hook behind a dive on a held forward (`GlideTurnRule.DiveOnHeldForward`) is available on this build.
 - `GlideSteer { get; init; } -> bool` — The glider's pitch step (GlideSteer; actor_rotation).
 - `GlideSteered { get; init; } -> ulong` — Glider pitch steps steered so far.
-- `GlideTurn { get; init; } -> bool` `1.0.0` — The hook behind a steered glider's turn factor (`GlideSteerRule.TurnFactor`) is available on this build.
+- `GlideTurn { get; init; } -> bool` `1.0.0` — The hook behind a glider's turn factors (`GlideTurnRule.Factor`, `GlideTurnRule.FactorWhileBack`) is available on...
 - `Gliding { get; init; } -> bool` — The glider's hooks (UnlimitedGliding, GlideSink, GlideBoost).
 - `KeptConsumables { get; init; } -> bool` — The two consume removals (KeepConsumables: fired arrows, thrown items, staff ammunition).
 - `KeptFoodAndPotions { get; init; } -> bool` — The buff item's consume removal (KeepConsumables: food, drinks, potions, bandages).

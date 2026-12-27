@@ -1,0 +1,6 @@
+# What these tests read of the repository, besides their own build folder (pipeline/checks/managed.toml).
+schema = 1
+reads = [
+    "managed/Kiln.Analyzers/src/Kiln.Analyzers/KilnApis.g.cs",
+    "native/core/abi/services/kiln_build.h",
+]

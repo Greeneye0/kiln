@@ -26,6 +26,7 @@
 #include "services/kiln_render.h"
 #include "services/kiln_types.h"
 #include "services/kiln_ui.h"
+#include "services/kiln_ui_gamehud.h"
 #include "services/kiln_ui_theme.h"
 
 namespace npcspeech {
@@ -39,6 +40,7 @@ const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
 
 const KilnUiApi* g_ui = nullptr;
+const KilnUiGameHudApi* g_gamehud = nullptr;
 const KilnRenderApi* g_render = nullptr;
 const KilnUiThemeApi* g_theme = nullptr;
 const KilnContentApi* g_content = nullptr;
@@ -494,6 +496,10 @@ void KILN_CALL on_frame(const KilnUiFrame* frame, void*) {
             if (sc.ui_state != KILN_UI_STATE_PLAY ||
                 (sc.hud_screen != KILN_UI_HUD_INGAME && sc.hud_screen != KILN_UI_HUD_TEXT_CHAT))
                 return;
+            if (sc.hud_screen == KILN_UI_HUD_INGAME && !frame->menu_open && g_gamehud) {
+                uint8_t hidden = 0;
+                if (g_gamehud->play_hidden(nullptr, &hidden) == KILN_OK && hidden) return;
+            }
         }
     }
 
@@ -614,6 +620,8 @@ void creature_bubble_ready() {
         !render->world_to_screen)
         return;
 
+    const auto* hud = static_cast<const KilnUiGameHudApi*>(g_api->service(S(KILN_UI_GAMEHUD_SERVICE), KILN_UI_GAMEHUD_VERSION));
+    g_gamehud = hud && hud->header.size >= sizeof(KilnUiGameHudApi) && hud->play_hidden ? hud : nullptr;
     g_ui = ui;
     g_render = render;
     g_theme = static_cast<const KilnUiThemeApi*>(g_api->service(S(KILN_UI_THEME_SERVICE), KILN_UI_THEME_VERSION));

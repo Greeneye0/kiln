@@ -53,7 +53,16 @@ public sealed partial class PlayerStorageStoreTests
         private readonly InstanceHarness _h = new(Id("a"));
         private readonly HostedSession _player = new();
         private readonly Dictionary<string, (string Root, uint Saves)> _worlds = [];
+        private readonly Func<NetPeer, CharUpdate, bool> _sender = CharacterSync.UpdateSender;
         private string _at = "";
+        private bool _server, _lost;
+
+        /// <summary>A server's update reaches the player's file (as <c>OnUpdate</c> writes it) unless it is lost on the way.</summary>
+        internal Traveller() => CharacterSync.UpdateSender = (_, u) =>
+        {
+            if (!_lost) CharacterSidecar.Apply(Key.Id, u.Revision, u.Changes!, null);
+            return true;
+        };
 
         internal readonly Persist Native = new() { Frozen = null, Definitions = new() { ["mod:bag"] = 64, ["mod:belt"] = 64 } };
 
@@ -75,8 +84,10 @@ public sealed partial class PlayerStorageStoreTests
         /// <summary>The world opens from its files and the character joins it with their backpack.</summary>
         /// <param name="old">Nothing in the world's records of the storage says more than an older Kiln wrote.</param>
         /// <param name="answers">The player's copy comes in time.</param>
-        internal void Enter(string world, bool old = false, bool answers = true)
+        /// <param name="server">A server the player joins, not a world they host: their file gets what reaches them.</param>
+        internal void Enter(string world, bool old = false, bool answers = true, bool server = false)
         {
+            _server = server;
             SavesRuntime.EndSession();
             if (!_worlds.TryGetValue(world, out var w)) w = (Path.Combine(_h.Root, world), 0);
             Directory.CreateDirectory(Path.Combine(w.Root, "manifests"));
@@ -93,7 +104,8 @@ public sealed partial class PlayerStorageStoreTests
             CharacterSync.Returned(Key);
             var type = _player.Session.GetType();
             var next = Activator.CreateInstance(type, Hidden, null, [Key, new EntityId(1), "hosted player"], null)!;
-            type.GetField("Local")!.SetValue(next, true);
+            type.GetField("Local")!.SetValue(next, !server);
+            if (server) type.GetField("Peer")!.SetValue(next, ReadyPeer());
             type.GetField("StorageTrusted")!.SetValue(next, Trusted);
             HostedSession.Sessions[1u] = next;
             typeof(HostedSession).GetField("Session", Hidden)!.SetValue(_player, next);
@@ -134,12 +146,40 @@ public sealed partial class PlayerStorageStoreTests
             foreach (var record in parked.SelectMany(b => b.Value!["records"]!.AsArray()).OfType<JsonObject>())
                 foreach (var name in record.Select(r => r.Key).Where(k => k is not ("s" or "b64" or "item" or "n")).ToArray()) record.Remove(name);
             Native.Frozen = new(Backpack, (JsonObject)Live.DeepClone(), parked);
+            _lost = !arrives;
+            Commit();
+            _lost = false;
+            if (!arrives && !_server) File = before;
+        }
+
+        private void Commit()
+        {
             var w = _worlds[_at];
             _worlds[_at] = w with { Saves = w.Saves + 1 };
             _h.Save(w.Saves + 1);
             CharacterSync.OnWorldSaving(SaveReason.Request);
             SaveWriter.Shared.Drain("test");
-            if (!arrives) File = before;
+        }
+
+        /// <summary>The player leaves a server, whose leave save captures the storage (<paramref name="arrives"/> false: it
+        /// never gets there). The server saves once more without them.</summary>
+        /// <param name="closed">Kiln saw them gone before that save was written: the visit closes first and the storage goes
+        /// alone. Else it is the last update of a visit that is still open.</param>
+        /// <returns>The number of the leave save.</returns>
+        internal uint LeaveServer(bool arrives = true, bool closed = true)
+        {
+            if (closed) Leave();
+            Save(arrives);
+            if (!closed)
+            {
+                _lost = !arrives;
+                Leave();
+                _lost = false;
+            }
+            var save = _worlds[_at].Saves;
+            Native.Frozen = null;
+            Commit();
+            return save;
         }
 
         internal void Leave()
@@ -177,6 +217,7 @@ public sealed partial class PlayerStorageStoreTests
 
         public void Dispose()
         {
+            CharacterSync.UpdateSender = _sender;
             ((System.Collections.IList)typeof(CharacterSync).GetField("Leaving", Hidden)!.GetValue(null)!).Clear();
             _player.Dispose();
             Store.Native = null;

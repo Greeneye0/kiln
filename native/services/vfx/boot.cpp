@@ -17,11 +17,13 @@
 #include <fstream>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <thread>
 #include <vector>
 
+#include "../assets/kiln_assets_internal.h"  // whose effect a served blob is, for the memory line
 #include "boot.h"
 #include "services/kiln_progress.h"
 #include "cook/vfxcook.h"
@@ -35,6 +37,7 @@
 #include "kiln_boot_collector.hpp"
 #include "ledger.h"
 #include "lookup.h"
+#include "model_missing.h"
 #include "model_particle.h"
 #include "resource_read.h"
 #include "surface.h"
@@ -104,6 +107,8 @@ std::set<kvb::Guid> g_game_materials;  // original KFC keys only: resource_put a
 // Every material the boot build built, by mod and block: define_json takes a block of the same definition whose files still have the same
 // bytes from here instead of decoding its textures again (kvb::MaterialRecord). Written once in on_ready, read under g_mu.
 std::map<std::pair<std::string, std::string>, kvb::MaterialRecord> g_material_records;
+// The same for the particle textures and shaders of effects (kvb::FileRecord): filled by the boot build, read by every define.
+kvb::FileRecords g_file_records;
 kvb::GameCounts g_game;
 std::string g_skip_surfaces;  // why transparent materials are off this process (the boot's surface layouts), or empty; under g_mu after boot
 std::string g_skip_decals;    // the same for ground decals (the config, the decal layouts, the decal list's bindings)
@@ -484,6 +489,49 @@ std::vector<std::string> mod_folders() {
     return out;
 }
 
+// The models the installed mods' files name (model_claims.h): content packs, blocks files, and the cooked models assets.json
+// ships. Model particles read it at the first model asked (model_particle.cpp), with read_mod's containment and limits.
+kvx::mp::Installed installed_models(const std::set<std::string>& excluded) {
+    kvx::mp::Installed out;
+    for (const std::string& dir : mod_folders()) {
+        try {
+            const fs::path d = to_path(dir);
+            std::error_code ec;
+            const fs::path manifest = d / L"kiln.mod.json";
+            const bool package = kiln::mod_files::package_content(g_api, d);
+            if (!fs::exists(manifest, ec) || (package && !kiln::mod_files::plain_package_path(d, manifest))) continue;
+            const ojson j = kvb::parse_relaxed(read_text(manifest));
+            if (!j.is_object() || !j.contains("id") || !j["id"].is_string()) continue;
+            kvb::ModInput files;
+            files.id = j["id"].get<std::string>();
+            if (excluded.count(files.id)) continue;
+            const std::optional<std::wstring> root = kvx_generated::containment_root(package, [&] {
+                OwnedHandle rh(open_for_read(d, true));
+                return rh.ok() ? final_path(rh.h) : std::wstring();
+            });
+            if (!root) continue;
+            add_limited(d, package, *root, d / L"content", "content", kvx_generated::kBlocks, &files);
+            add_limited(d, package, *root, d / L"blocks", "blocks", kvx_generated::kBlocks, &files);
+            add_limited(d, package, *root, d / L"blocks" / L"generated", "blocks/generated", kvx_generated::kGenerated, &files);
+            for (const auto& [name, text] : files.documents) {
+                const ojson doc = kvb::parse_relaxed(text);
+                if (name.rfind("content/", 0) == 0) out.pack(doc);
+                else out.blocks(files.id, doc);
+            }
+            const fs::path list = d / L"assets" / L"assets.json";
+            const auto size = fs::file_size(list, ec);
+            if (ec || size > kvx_generated::kBlocks.file_bytes || (package && !kiln::mod_files::plain_package_path(d, list))) continue;
+            const std::string text = read_text(list);
+            if (kvx_generated::depth_ok(text, kvx_generated::kBlocks.depth))
+                out.manifest(to_utf8(d / L"assets"), kvb::parse_relaxed(text),
+                             [&](const std::string& file) { return !package || kiln::mod_files::plain_package_path(d, to_path(file)); });
+        } catch (const std::exception& e) {  // one mod's files: its own models draw once a world has learned them
+            KV_W("vfx: %s: its files could not be read for its models: %s", dir.c_str(), e.what());
+        }
+    }
+    return out;
+}
+
 // "shaders": false turns every mod's own particle module off (Kiln's sprite draws those particles); "skipShaderMods" lists mods to do that for.
 // "decals": false turns ground decals off: no RenderDecal and no decal texture is served, and the rest of each effect plays.
 void shader_switches(kvb::CookOptions* opt) {
@@ -769,6 +817,9 @@ void declare_vfx_ref(KilnOwner owner, const std::string& mod, const std::string&
 // Serves the result. false: something can't be served, and then no VFX is registered, since a VFX with a missing blob is fatal.
 bool serve(const kvb::CookResult& r, const kiln::boot::Input* boot = nullptr, std::vector<BuildFailure>* failures = nullptr) {
     const KilnAssetsVfxApi* vfx = assets_for_mod();
+    const auto* account = g_api->service ? static_cast<const KilnAssetsInternalApi*>(
+        g_api->service(KilnStr{KILN_ASSETS_INTERNAL_SERVICE, sizeof(KILN_ASSETS_INTERNAL_SERVICE) - 1}, KILN_ASSETS_INTERNAL_VERSION)) : nullptr;
+    const bool by_mod = account && account->header.size >= offsetof(KilnAssetsInternalApi, blob_for) + sizeof(void*) && account->blob_for;
     for (const kvb::ServedBlob& b : r.blobs) {
         KilnContentHash h{b.hash.size, b.hash.h0, b.hash.h1, b.hash.h2};
         const KilnResult rc = g_assets->blob_override(g_self, &h, b.data.data(), b.data.size());
@@ -776,6 +827,7 @@ bool serve(const kvb::CookResult& r, const kiln::boot::Input* boot = nullptr, st
             KV_E("vfx: blob %s (%s): kiln.assets refused it (%d): no Kiln VFX this session", b.what.c_str(), kvb::content_hash_text(b.hash).c_str(), static_cast<int>(rc));
             return false;
         }
+        if (by_mod && !b.mod.empty()) account->blob_for(g_self, KilnStr{b.mod.data(), b.mod.size()}, &h);  // whose file it is, for the memory line
         // Read it back: the game reads through this same map. A shader blob it can't find or that doesn't hash right would be fatal.
         Bytes back(b.data.size());
         size_t got = 0;
@@ -830,9 +882,11 @@ bool serve(const kvb::CookResult& r, const kiln::boot::Input* boot = nullptr, st
             if (failures && !s.mod.empty())
                 failures->push_back({s.mod, "vfx", s.what, "kiln.assets refused the VFX resource " + s.what + "; see kiln.log"});
             if (boot) return false;  // ordinary on_ready keeps its per-VFX fallback
-        } else if (!s.mod.empty() && s.what.rfind(s.mod + ":", 0) == 0) {
-            declare_vfx_ref(g_self, s.mod, s.what.substr(s.mod.size() + 1), s.guid, "registered");
+            continue;
         }
+        kvx::mp::served(s.mod, s.what, s.guid, s.data);
+        if (!s.mod.empty() && s.what.rfind(s.mod + ":", 0) == 0)
+            declare_vfx_ref(g_self, s.mod, s.what.substr(s.mod.size() + 1), s.guid, "registered");
     }
     return true;
 }
@@ -1217,8 +1271,8 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
             g_skip_decals_reason = opt.skip_decals.rfind("kiln/config/vfx.json", 0) == 0 ? KILN_CAP_REASON_POLICY : KILN_CAP_REASON_FAULTED;
         }
         report_decals_row();
-        // model particles (api-appearance D): the models an earlier session learned (model_particle.cpp)
-        kvx::mp::load(api, self);
+        // model particles (api-appearance D): the models an earlier session learned, or the mods' own files name (model_particle.cpp)
+        kvx::mp::load(api, self, [excluded = boot ? boot->excluded : std::set<std::string>{}] { return installed_models(excluded); });
         if (api->side() == KILN_SIDE_CLIENT) opt.model_of = &kvx::mp::model_of;  // a dedicated server draws no model: no lookup, no warning
         const char* fingerprint = diff.empty() && material_diff.empty() ? "ok" : "changed";
         const std::string fingerprint_detail = diff.empty() ? material_diff : diff;
@@ -1247,6 +1301,7 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
         };
         std::vector<kvb::MaterialRecord> records;
         bool records_whole = true;  // a record lost (out of memory): the index is not rewritten from this start
+        opt.record_files = &g_file_records;
         opt.record_material = [&records, &records_whole](const kvb::MaterialRecord& rec) {
             try {
                 records.push_back(rec);
@@ -1407,6 +1462,11 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
         }
         if (r.blocks.empty()) return;
         kvx::mp::start(api, self);  // learns the models the served blocks named, for the next start
+        kvx::mp::check_served(api, self, [](const kvb::Guid& vfx, const Bytes& data) {  // an effect without a model nobody has
+            std::lock_guard lk(g_mu);
+            if (const auto it = g_built.find(vfx); it != g_built.end())
+                it->second.served = bytes_hash(data.data(), data.size()), it->second.served_size = static_cast<uint32_t>(data.size());
+        });
         g_late_done.store(false);
         if (r.mod_modules) KV_I("vfx: %u particle shader(s) of mods passed their checks and are served (kiln/config/vfx.json \"shaders\": false turns them off)", r.mod_modules);
         KV_I("vfx: built %u Kiln VFX in %llu ms: VFX %u game + %u external + %u cooked of %u, meshes %u+%u of %u (%s%llu of %llu bytes free), sounds %u+%u of %u, curves %u+%u of %u; fingerprint ok",
@@ -1446,6 +1506,7 @@ void build_forget() {
     g_material_records.clear();
     g_surface_tags.clear();
     g_next_surface_tag = 1;
+    g_file_records.clear();
     g_foreign.clear();
     g_own_checks.store(0);
     g_reskin_watch.store(false);
@@ -1774,6 +1835,7 @@ kvb::CookResult cook_code(kvb::ModInput m, const std::set<std::string>& named) {
         copy = it->second;
         return &copy;
     };
+    opt.known_files = &g_file_records;  // an effect's files the boot build read and that are still the same are not built again
     if (g_api && g_api->side() == KILN_SIDE_CLIENT) opt.model_of = &kvx::mp::model_of;  // model particles (api-appearance D); not on a dedicated server
     kvb::CookResult r = kvb::cook_mods({std::move(m)}, opt);
     if (g_api && g_self) kvx::mp::start(g_api, g_self);
@@ -1837,6 +1899,9 @@ KilnResult build_define_json(KilnOwner owner, KilnStr json, char* report, size_t
             m.documents.emplace_back("code", only.dump());
             const kvb::CookResult r = cook_code(m, kvx_lookup::named(only));
             if (r.materials_reused) KV_D("vfx: %s: %u material(s) as the boot build made them (same definition and files)", m.id.c_str(), r.materials_reused);
+            if (r.textures_reused || r.shaders_reused || r.textures_built || r.shaders_linked)
+                KV_D("vfx: %s: particle textures %u as the boot build made them, %u built; particle shaders %u and %u", m.id.c_str(), r.textures_reused,
+                     r.textures_built, r.shaders_reused, r.shaders_linked);
             result = kvb::report_json(r);
             if (!r.errors.empty() || !r.refused_mods.empty()) rc = KILN_ERR_INVALID_ARGUMENT;
             const fs::path pending = to_path(api_path(KILN_PATH_DATA)) / L"vfx" / L"pending" / to_path(m.id);

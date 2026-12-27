@@ -369,7 +369,8 @@ pub fn with_free_space_for_tests<R>(free: Option<u64>, f: impl FnOnce() -> R) ->
     out
 }
 
-pub(crate) fn library_space(dirs: &DataDirs) -> Option<crate::data_folder::Space> {
+#[doc(hidden)]
+pub fn library_space(dirs: &DataDirs) -> Option<crate::data_folder::Space> {
     if let Some(free) = FREE.with(|c| c.get()) {
         return free.map(|free| crate::data_folder::Space { free, unit: 4096 });
     }
@@ -700,8 +701,9 @@ pub(crate) fn forget(dirs: &DataDirs, r: &LibraryRef) {
 /// Settings > "Earlier versions to keep" changed: every mod keeps at most that many now (the newest kept); the others
 /// stay in the Library as ordinary versions (Clean up removes them), their settings copies deleted.
 pub fn apply_count(dirs: &DataDirs) -> Result<()> {
-    #[cfg(feature = "mod-updates")]
-    crate::updates::before::prune(dirs);
+    if let Some(h) = crate::updates::before_hook() {
+        h.prune(dirs);
+    }
     if nothing_kept(dirs) { return Ok(()); }
     let keep = keep_count(dirs) as usize;
     update(dirs, |st, _| for m in &mut st.mods { truncate_per_profile(&mut m.kept, keep); })?;
@@ -742,12 +744,13 @@ fn copy_dir(dirs: &DataDirs, kind: ModKind, id: &str, dir: &str) -> Result<PathB
 
 /// One of Kiln's game-folder copies (`<game>/kiln/state/library-placements.json`, written by `engine_mods::place`):
 /// where it is, which Library entry it is, and each file's sha256 as placed.
+#[doc(hidden)]
 #[derive(Debug, Clone, Deserialize)]
-pub(crate) struct PlacedCopy {
-    pub(crate) path: PathBuf,
+pub struct PlacedCopy {
+    pub path: PathBuf,
     marker: crate::engine_mods::Marker,
     #[serde(default)]
-    pub(crate) files: BTreeMap<String, String>,
+    pub files: BTreeMap<String, String>,
 }
 
 fn placed_copies(game: &Path) -> Vec<PlacedCopy> {
@@ -756,7 +759,8 @@ fn placed_copies(game: &Path) -> Vec<PlacedCopy> {
     crate::util::read_json::<Vec<PlacedCopy>>(&file).ok().flatten().unwrap_or_default()
 }
 
-pub(crate) fn copies_of(game: &Path, kind: ModKind, id: &str, version: &str, hash: &str) -> Vec<(PlacedCopy, String)> {
+#[doc(hidden)]
+pub fn copies_of(game: &Path, kind: ModKind, id: &str, version: &str, hash: &str) -> Vec<(PlacedCopy, String)> {
     placed_copies(game).into_iter()
         .filter(|c| c.marker.kind == kind && c.marker.id == id && c.marker.version == version && c.marker.hash == hash && c.path.is_dir())
         .filter_map(|c| {
@@ -778,7 +782,8 @@ fn game_rel(game: &Path, copy: &Path) -> Option<String> {
 /// `flame.json`, `pack.toml`, `init.lua`, `extended.mod.json`, `native-plugin.ini`, `shroudtopia.json`: the Library's
 /// files, which placement treats as code), Kiln's marker and temporary files. Unknown extensions (scripts, DLLs, data
 /// of unknown kind) are never restored: they stay as the newer version left them.
-pub(crate) fn not_settings(rel: &str) -> bool {
+#[doc(hidden)]
+pub fn not_settings(rel: &str) -> bool {
     let low = rel.to_ascii_lowercase();
     let top = !low.contains('/');
     low.starts_with("src/") || !(crate::settings_files::is_settings_extension(&low) || crate::settings_files::is_log(&low))
@@ -929,14 +934,13 @@ pub struct Prepared {
     /// Why the kept versions could not follow the change (its lock, the state file): an update goes on without
     /// keeping; a roll back does not go on (its version would get the newer version's settings).
     failed: Option<String>,
-    /// The settings and data of a version that comes back ([`crate::updates::before`]).
-    #[cfg(feature = "mod-updates")]
-    follow: Option<crate::updates::before::Follow>,
+    /// The settings and data of a version that comes back (`kiln_mod_updates::before`, when registered).
+    follow: Option<Box<dyn crate::updates::Follow>>,
 }
 
 impl Prepared {
     fn none(dirs: &DataDirs, notices: Vec<String>) -> Prepared {
-        Prepared { lock: None, dirs: dirs.clone(), txn: None, notices, failed: None, #[cfg(feature = "mod-updates")] follow: None }
+        Prepared { lock: None, dirs: dirs.clone(), txn: None, notices, failed: None, follow: None }
     }
 
     fn failed(dirs: &DataDirs, why: String) -> Prepared {
@@ -949,8 +953,8 @@ impl Prepared {
     }
 
     /// Why the settings of a version coming back could not follow: nothing of them changes then.
-    #[cfg(feature = "mod-updates")]
-    pub(crate) fn follow_failure(&self) -> Option<&Error> {
+    #[doc(hidden)]
+    pub fn follow_failure(&self) -> Option<&Error> {
         self.follow.as_ref().and_then(|f| f.failure())
     }
 
@@ -964,7 +968,6 @@ impl Prepared {
             self.notices.push(format!("Kiln finishes keeping the earlier versions at its next start: {}", e.message));
         }
         self.lock = None;
-        #[cfg(feature = "mod-updates")]
         if let Some(follow) = self.follow.take() {
             self.notices.extend(follow.commit());
         }
@@ -977,7 +980,6 @@ impl Prepared {
             let _ = self.finish(&id, true);
         }
         self.lock = None;
-        #[cfg(feature = "mod-updates")]
         if let Some(follow) = self.follow.take() {
             follow.abort();
         }
@@ -1009,21 +1011,14 @@ pub(crate) fn prepare(dirs: &DataDirs, profile: &Profile, game: Option<&Path>, c
     prepare_with(dirs, profile, game, changes, &[])
 }
 
-/// [`prepare`], with the mods (`<kind>/<id>`) whose data goes back with their version ([`crate::updates::before`]).
+/// [`prepare`], with the mods (`<kind>/<id>`) whose data goes back with their version (`kiln_mod_updates::before`).
 fn prepare_with(dirs: &DataDirs, profile: &Profile, game: Option<&Path>, changes: &[(ModKind, ProfileMod, ProfileMod)],
                 data_from_before: &[String]) -> Prepared {
     let changes: Vec<_> = changes.iter().filter(|(_, a, b)| a.id == b.id && (a.version != b.version || a.hash != b.hash)).cloned().collect();
     // before anything here changes: the copy of what is in use, and what comes back
-    #[cfg(feature = "mod-updates")]
-    let follow = crate::updates::before::follow(dirs, profile, &changes, data_from_before);
-    #[cfg(not(feature = "mod-updates"))]
-    let _ = data_from_before;
-    #[cfg_attr(not(feature = "mod-updates"), allow(unused_mut))]
+    let follow = crate::updates::before_hook().map(|h| h.follow(dirs, profile, &changes, data_from_before));
     let mut prepared = prepare_versions(dirs, profile, game, &changes);
-    #[cfg(feature = "mod-updates")]
-    {
-        prepared.follow = Some(follow);
-    }
+    prepared.follow = follow;
     prepared
 }
 
@@ -1086,7 +1081,7 @@ fn prepare_versions(dirs: &DataDirs, profile: &Profile, game: Option<&Path>, cha
         return Prepared::failed(dirs, e.message);
     }
     crash_point(Step::IndexWritten);
-    Prepared { lock: Some(lock), dirs: dirs.clone(), txn: Some(id), notices, failed: None, #[cfg(feature = "mod-updates")] follow: None }
+    Prepared { lock: Some(lock), dirs: dirs.clone(), txn: Some(id), notices, failed: None, follow: None }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1155,7 +1150,8 @@ pub fn prepare_saved(dirs: &DataDirs, before: &Profile, after: &Profile) -> Prep
 }
 
 /// [`prepare_saved`] for an Undo, whose `data_from_before` mods get their data back too.
-pub(crate) fn prepare_undo(dirs: &DataDirs, before: &Profile, after: &Profile, data_from_before: &[String]) -> Prepared {
+#[doc(hidden)]
+pub fn prepare_undo(dirs: &DataDirs, before: &Profile, after: &Profile, data_from_before: &[String]) -> Prepared {
     if before.id != after.id { return Prepared::none(dirs, Vec::new()); }
     let mut changes = Vec::new();
     for kind in ModKind::ALL {
@@ -1249,10 +1245,10 @@ fn same_game(r: &PendingRestore, game: &Path) -> bool {
 /// a version it no longer lists is dropped; one whose copy is not there (the mod is switched off) waits; other profiles'
 /// and other games' restores are left alone. -> one sentence per mod restored, and one per file not put back.
 pub fn restore_after_place(dirs: &DataDirs, profile: &Profile, game: &Path) -> Vec<String> {
-    #[cfg_attr(not(feature = "mod-updates"), allow(unused_mut))]
     let mut notes = restore_kept(dirs, profile, game);
-    #[cfg(feature = "mod-updates")]
-    notes.extend(crate::updates::before::after_place(dirs, profile, game));
+    if let Some(h) = crate::updates::before_hook() {
+        notes.extend(h.after_place(dirs, profile, game));
+    }
     notes
 }
 

@@ -1,31 +1,72 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "attachments",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/attachments.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/attachments.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "docs/re/mounts.md:12-45": "| Function | S / C RVA",
-    "docs/re/mounts.md:24-39": "ServerSlotAttachment 112",
-    "managed/services/Kiln.Blocks/Bodies/CreatureVisuals.cs:43-96": "private static CreatureVisualHandle",
-    "native/core/abi/services/kiln_attachments.h:1-11": "/* SPDX-License-Identifier",
-    "native/core/abi/services/kiln_attachments.h:134-138": "KilnResult(KILN_CALL* unwatch",
-    "native/core/src/api.cpp:444-451": "constexpr std::string_view kCreatureVisualsHostService",
-    "native/services/world/attachment_lab_rider.h:23-65": "inline bool lab_rider",
-    "native/services/world/attachment_rider.h:37-87": "inline bool player_rider",
-    "native/services/world/attachment_rider.h:107-135": "inline bool admitted_rider",
-    "native/services/world/attachments.cpp:143-146": "bool rider_ready(Key",
-    "native/services/world/attachments.cpp:273-301": "Identity rig(Key key, VisualRig",
-    "native/services/world/attachments.cpp:318": "const auto rc = gf::",
-    "native/services/world/attachments.cpp:369": "if (op.point) {\nconst SlotComponent data{make_point(op.after, op.after_slot), {}};",
-    "native/services/world/attachments.cpp:371": "submitted = queue_add(context, op.child.entity, hash, &data",
-    "native/services/world/attachments.cpp:437-443": "bool qualified_root_program",
-    "native/services/world/attachments.cpp:688-709": {"text": "bool point_layout(const", "offset": 2},
-    "native/services/world/attachments.cpp:720-726": "if (!lifetime_qualified ||",
-    "native/services/world/attachments.cpp:831-844": "bool visual_layout(const",
-    "native/services/world/attachments.cpp:867-872": "if (const char* reason",
-    "native/services/world/creature_visual.h:20-27": {"text": "struct VisualApi {", "offset": 1},
-    "native/services/world/rider_carry_settings.h:33-63": "inline Carry carry",
-    "native/services/world/rider_departures.cpp:46": "if (std::atomic_ref(*",
-    "native/services/world/rider_recovery.cpp:295-313": "void report_admission(const Frame",
-    "native/services/world/tests/rider_recovery_test.cpp:574-686": "static void player_service_path"
+    "docs/re/mounts.md#carry-transforms-and-scale-static-refl-lab": [
+      "| Function | S / C RVA",
+      "ServerSlotAttachment 112"
+    ],
+    "managed/services/Kiln.Blocks/Bodies/CreatureVisuals.cs#Compiler.DefineCreatureVisual": [
+      "private static CreatureVisualHandle"
+    ],
+    "native/core/abi/services/kiln_attachments.h#KilnAttachmentsApi": [
+      "KilnResult(KILN_CALL* unwatch"
+    ],
+    "native/core/src/api.cpp#kOverlayHostService": [
+      "// kiln-ui takes Kiln"
+    ],
+    "native/services/world/attachment_lab_rider.h#lab_rider": [
+      "inline bool lab_rider"
+    ],
+    "native/services/world/attachment_rider.h#admitted_rider": [
+      "inline bool admitted_rider"
+    ],
+    "native/services/world/attachment_rider.h#player_rider": [
+      "inline bool player_rider"
+    ],
+    "native/services/world/attachments.cpp#LiveGame::rider_ready": [
+      "bool rider_ready(Key"
+    ],
+    "native/services/world/attachments.cpp#VisualHost::create": [
+      "const auto rc = gf::"
+    ],
+    "native/services/world/attachments.cpp#VisualHost::rig": [
+      "Identity rig(Key key, VisualRig"
+    ],
+    "native/services/world/attachments.cpp#attachments_ready": [
+      "if (const char* reason"
+    ],
+    "native/services/world/attachments.cpp#open": [
+      "if (!lifetime_qualified ||"
+    ],
+    "native/services/world/attachments.cpp#point_layout": [
+      "bool point_layout(const"
+    ],
+    "native/services/world/attachments.cpp#qualified_root_program": [
+      "bool qualified_root_program"
+    ],
+    "native/services/world/attachments.cpp#update_program": [
+      "if (op.point) {\nconst SlotComponent data{make_point(op.after, op.after_slot), {}};",
+      "submitted = queue_add(context, op.child.entity, hash, &data"
+    ],
+    "native/services/world/attachments.cpp#visual_layout": [
+      "bool visual_layout(const"
+    ],
+    "native/services/world/creature_visual.h#VisualApi": [
+      "struct VisualApi {"
+    ],
+    "native/services/world/rider_carry_settings.h#carry": [
+      "inline Carry carry"
+    ],
+    "native/services/world/rider_departures.cpp#let_go": [
+      "if (std::atomic_ref(*"
+    ],
+    "native/services/world/rider_recovery.cpp#report_admission": [
+      "void report_admission(const Frame"
+    ],
+    "native/services/world/tests/rider_recovery_test.cpp#player_service_path": [
+      "static void player_service_path"
+    ]
   }
 }

@@ -6,12 +6,23 @@ license.workspace = true
 description = "Runs Enshrouded dedicated servers with Kiln under Wine on Linux (SteamCMD, no Steam client)"
 publish.workspace = true
 
+# src/lib.rs is the command line; src/main.rs is the program: the version it says, then the command line.
+[lib]
+name = "kilnctl_lib"
+doctest = false
+
+[[bin]]
+name = "kilnctl"
+path = "src/main.rs"
+test = false
+
 # Windows: the exe's icon resource (build.rs, tools/winres/winres.rs); the same crate tauri-build uses
 [build-dependencies]
 embed-resource = "3"
 
 [dependencies]
 kiln-manage = { path = "../../crates/kiln-manage", features = ["server", "zip"] }
+kiln-stamp = { path = "../../crates/kiln-stamp" }
 
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
@@ -29,9 +40,12 @@ default = ["crucible", "sfi"]
 # kilnctl pack publish: Pack Studio's publish to Crucible (https, the signed-index client)
 crucible = ["kiln-manage/http"]
 # Kiln mode (Kiln's interpreter for ShroudForge-format mods): kiln-manage's sfi-scan; kiln-mode activations run the archive
-# inspector installed with each game's Kiln (main.rs; kiln_manage::profile::sfi::use_installed_inspector). On by
+# inspector installed with each game's Kiln (lib.rs; kiln_manage::profile::sfi::use_installed_inspector). On by
 # default; whether a game runs it is kiln.json's choice and the core's gate list (native/core/gates/sfi.json).
 sfi = ["kiln-manage/sfi-scan"]
+
+[dev-dependencies]
+kiln-manage = { path = "../../crates/kiln-manage", features = ["test-version"] }
 
 [[test]]
 name = "sfi_start"

@@ -245,10 +245,19 @@ void copy_drawn() {
     }
 }
 
+// At client Pre this is the last picture. At #608 this is the parent the program will copy.
+bool picture(uintptr_t world, KilnEntity entity, WorldTransformData* out) {
+    Slice transform{};
+    if (!world) world = g_api->world(KILN_WORLD_CLIENT);
+    return world && call_get_component(world, g_render_tf_hash, entity, &transform) &&
+        transform.ptr && transform.size == g_layout.render_transform_size &&
+        seh_read_render_transform(static_cast<const uint8_t*>(transform.ptr), g_layout, out);
+}
+
 uint32_t KILN_CALL collect_before(uint64_t* iter, uint32_t, KilnEntity entity, void* user) {
     auto& c = *static_cast<CollectCtx*>(user);
     if (!entity) return 0;
-    if (c.riders) c.riders->before(c.slice, iter, entity, c.client_world, &place_of_slot);
+    if (c.riders) c.riders->before(c.slice, iter, entity, c.client_world, &place_of_slot, &picture);
 
     uint32_t rt_size = 0;
     uint8_t writable = 0;
@@ -425,6 +434,7 @@ bool pre(const KilnTickInfo*) {
     copy_drawn();
     if (!g_enabled || g_failed) return false;
     rider_view::tick();
+    rider_view::previous(0, &picture);
     if (g_faulted.load(std::memory_order_acquire)) {
         disable_wrap("SEH fault while reading or updating AnimationGraphSlotComponent");
         return false;

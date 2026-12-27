@@ -161,6 +161,7 @@ pub fn server_update_to(sink: &Sink, server_id: String) -> TaskId {
             return Err(Error::new(ErrorCode::Unsupported, "Steam updates this server itself."));
         }
         let _operation = kiln_manage::server::run::lock_operation(inst.local_dir()?)?;
+        kiln_manage::server::run::check_local(&inst)?;
         if !matches!(kiln_manage::server::adopt::identify(&inst), kiln_manage::server::adopt::Found::Stopped) {
             return Err(Error::new(ErrorCode::Conflict, "Stop the server before updating it."));
         }
@@ -179,7 +180,7 @@ pub async fn server_deploy(app: AppHandle, server_id: String, version: String) -
 pub fn server_deploy_to(sink: &Sink, server_id: String, version: Option<String>, title: String) -> TaskId {
     spawn_task_to(sink, "server_deploy", title, move |p| {
         let inst = instance::get(&server_id)?;
-        if kiln_manage::server::run::pid(&inst).is_some() {
+        if kiln_manage::server::run::pid_for_change(&inst)?.is_some() {
             return Err(Error::new(ErrorCode::Conflict, "Stop the server before installing Kiln."));
         }
         let d = dirs()?;
@@ -204,7 +205,7 @@ pub fn server_deploy_to(sink: &Sink, server_id: String, version: Option<String>,
         }
         // the launcher's own runtime may have to be downloaded first; the server may have been started meanwhile
         let chosen = crate::pair::ready(&d, &bundle.version, p)?;
-        if chosen.fetched && kiln_manage::server::run::pid(&inst).is_some() {
+        if chosen.fetched && kiln_manage::server::run::pid_for_change(&inst)?.is_some() {
             return Err(Error::new(ErrorCode::Conflict, "Stop the server before installing Kiln."));
         }
         let (bundle, p) = (&chosen.bundle, &mut chosen.rest(p));

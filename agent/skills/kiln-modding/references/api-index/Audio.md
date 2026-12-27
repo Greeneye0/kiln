@@ -1,10 +1,15 @@
 # Audio (Kiln.Audio)
 
 ## Audio `0.2.56` — The game's audio as events: what the game's sounds do that a mod may follow.
+- `static GameMusic { get; } -> GameMusicState` `1.0.0` — Local game music and its holders.
 - `static GamepadVibrationAvailable { get; } -> bool` — True where `Audio.OnGamepadVibration` reports: a game client whose Kiln has kiln.audio's vibration report...
 - `static GameSoundsAvailable { get; } -> bool` `0.2.74` — True where `Audio.OnGameSound` reports: a game client whose Kiln has kiln.audio's game-sound report...
+- `static HoldGameMusic(float volume = 0, TimeSpan fadeOut = default(TimeSpan), TimeSpan fadeIn = default(TimeSpan), TimeSpan? timeout = null, bool throughMenu = false, string? reason = null) -> IDisposable` `1.0.0` — Hold the local game's music at a fraction of normal until disposal, timeout, a mod fault, unload or world end.
+- `static HoldGameMusicFor(EntityId player, float volume = 0, TimeSpan fadeOut = default(TimeSpan), TimeSpan fadeIn = default(TimeSpan), TimeSpan? timeout = null, string? reason = null) -> IDisposable` `1.0.0` — On the server tick, hold one player's game music until disposal, world exit or timeout.
 - `static OnGamepadVibration(Action<GamepadVibrationEvent> handler) -> IDisposable` — Calls `handler` for every sound the game sends to a controller's vibration output (a hit, a heavy landing, a...
 - `static OnGameSound(Action<GameSoundEvent> handler) -> IDisposable` `0.2.74` — Calls `handler` for every sound the game is about to start on this client, before it starts: footsteps and hooves...
+- `static PlayGroup(IReadOnlyList<SoundLayer> layers, TimeSpan? wait = null) -> SoundGroup` `1.0.0` — Start all layers together on this client, or none.
+- `static Preload(SoundId cue) -> SoundPreload` `1.0.0` — Ask the local mixer to keep a cue's takes loaded without playing them.
 
 ## AudioStatus — kiln.audio's state (client side), from `Sound.Status`.
 - `AudioStatus(bool Available, bool SoundSystem, bool Voiceover, bool Narration, bool VoiceoverManager, bool Frames, int MainThread, uint VoiceLanguageId, string VoiceLanguage, float VoiceoverVolume, uint LoreMode, uint LoreQueued, uint Live, ulong Played, ulong Failed, ulong GameStarts, ulong GameStartsOffMainThread, uint GameThreads, IReadOnlyList<uint> Scenes)`
@@ -41,6 +46,31 @@
 - `Name { get; init; } -> string` — The cue's name in the mod's cook recipe.
 - `Override { get; init; } -> bool` — True when the cook wrote the cue as an override of an existing game cue (mode `override`) instead of a new one.
 - `Volume { get; init; } -> float` — The cue's own volume from the cook, 0..1 (1 when none is written).
+
+## GameMusicHolder `1.0.0` — A game music request.
+- `GameMusicHolder(string ModId, float Volume, string? Reason, DateTimeOffset? Until, bool ThroughMenu)`
+- `DisplayName { get; } -> string` — The name to show: the mod's id.
+- `ModId { get; init; } -> string` — The mod that asked.
+- `Reason { get; init; } -> string?` — What the mod gave as its reason, if anything.
+- `ThroughMenu { get; init; } -> bool` — Whether it stays when the player leaves the world.
+- `Until { get; init; } -> DateTimeOffset?` — When the request ends by itself.
+- `Volume { get; init; } -> float` — The multiplier it asked for, 0 to 1.
+
+## GameMusicState `1.0.0` — Local holds and the latest mixer snapshot.
+- `GameMusicState(float Volume, IReadOnlyList<GameMusicHolder> Holders, IReadOnlyList<GameMusicTrack> Tracks)`
+- `DisplayName { get; } -> string` — The name to show.
+- `Held { get; } -> bool` — Whether a mod holds the music back.
+- `Holders { get; init; } -> IReadOnlyList<GameMusicHolder>` — The requests in force on this client.
+- `Tracks { get; init; } -> IReadOnlyList<GameMusicTrack>` — What the game's own music plays, from the latest look at the mixer.
+- `Volume { get; init; } -> float` — The multiplier on the game's music right now, 0 to 1.
+
+## GameMusicTrack `1.0.0` — A resource playing on the game's music bus.
+- `GameMusicTrack(SoundId? Cue, Guid Clip, string? Name, TimeSpan Age)`
+- `Age { get; init; } -> TimeSpan` — How long the clip has been playing.
+- `Clip { get; init; } -> Guid` — The id of the clip that plays.
+- `Cue { get; init; } -> SoundId?` — The cue that chose the clip.
+- `DisplayName { get; } -> string` — The name to show: the clip's name, or its id.
+- `Name { get; init; } -> string?` — The clip's name in the game's data, if it has one.
 
 ## GamepadVibrationEvent `0.2.56` — A game sound the game would send to a controller's vibration output (`Audio.OnGamepadVibration`): on a console the controller plays it as haptics; on PC nothing does...
 - `GamepadVibrationEvent(Guid Sound, string DisplayName, float Intensity, TimeSpan Duration, bool Positional, WorldPosition Position, float MinDistance, float MaxDistance, bool ExtraRumble, int Controller, WorldPosition? Listener)`
@@ -94,6 +124,14 @@
 ## SoundEndReason — Why a sound is `SoundState.Stopped` or `SoundState.Failed`.
 enum: None, Finished, Stopped, EntityGone, StartFailed, NoSoundSystem, TimedOut, Replaced, Silent, Refused, WorldEnded, NotFound, Remote
 
+## SoundGroup `1.0.0` — Several sounds started in the same block of sound.
+- `DisplayName { get; } -> string` — The name to show.
+- `Dispose() -> void` — Stops all layers at once.
+- `Failure { get; } -> SoundInfo?` — The first layer that failed and its reason, while Kiln retains the finished handle.
+- `Layers { get; } -> IReadOnlyList<SoundHandle>` — Handles in request order, available immediately even while loading.
+- `State { get; } -> SoundState` — The group as one sound.
+- `Stop(TimeSpan fade = default(TimeSpan)) -> void` — Cancel a pending start, or stop every layer that still plays.
+
 ## SoundHandle — A playing (or finished) sound.
 - `SoundHandle()`
 - `SoundHandle(uint Value)`
@@ -128,6 +166,29 @@ enum: None, Finished, Stopped, EntityGone, StartFailed, NoSoundSystem, TimedOut,
 - `Thread { get; init; } -> int` — The id of the thread that made the game's start call (the game's main thread).
 - `Unmatched { get; init; } -> bool` — True when the sound was asked to follow an entity but plays at its given position without following: the entity was...
 - `VoiceLanguage { get; init; } -> string?` — For a voice-over line or narration: the voice language that was played (en, de, fr, es or zh).
+
+## SoundLayer `1.0.0` — One layer.
+- `SoundLayer()`
+- `SoundLayer(SoundId Cue, float Volume = 1, SoundScene? Scene = null, WorldPosition? At = null, EntityId Entity = default(EntityId))`
+- `At { get; init; } -> WorldPosition?` — Where it plays.
+- `Cue { get; init; } -> SoundId` — The sound to play.
+- `Deconstruct(out SoundId Cue, out float Volume, out SoundScene? Scene, out WorldPosition? At, out EntityId Entity) -> void`
+- `DisplayName { get; } -> string` — The name to show: the cue.
+- `Entity { get; init; } -> EntityId` — What it follows.
+- `Equals(SoundLayer other) -> bool`
+- `static operator !=(SoundLayer left, SoundLayer right) -> bool`
+- `static operator ==(SoundLayer left, SoundLayer right) -> bool`
+- `Scene { get; init; } -> SoundScene?` — The game's sound group whose slider it follows.
+- `Volume { get; init; } -> float` — Its own volume, 0 to 1.
+
+## SoundLoadState `1.0.0` — Whether the mixer holds all takes of the cue.
+enum: Missing, Loading, Loaded
+
+## SoundPreload `1.0.0` — A retained cue.
+- `Cue { get; } -> SoundId` — The cue kept loaded.
+- `DisplayName { get; } -> string` — The name to show: the cue.
+- `Dispose() -> void` — Let the samples go.
+- `State { get; } -> SoundLoadState` — Loading until the mixer holds every take.
 
 ## SoundScene — The game's sound scenes (keen::SoundSceneType).
 enum: Music, Ui, Game, Ambience, LoreVoiceover

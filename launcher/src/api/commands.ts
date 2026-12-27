@@ -1175,6 +1175,8 @@ export interface LaunchResult {
   started: string;
   /** Mode profile: the activation when the active profile had changed and was written again before the start. */
   activation?: Activation;
+  /** Warnings for the profile selected just for this start. */
+  onceWarnings?: string[];
   /** (dev.29.17) How the game was started; `uri` is empty for a direct start. */
   via?: StartMode;
 }
@@ -3115,7 +3117,7 @@ export const foundIcons = (gameId: GameId, profileId: ProfileId) => call<Record<
 export const foundScan = (gameId: GameId, profileId: ProfileId) => call<FoundReport>("found_scan", { gameId, profileId });
 
 /** (0.2.0-dev.33, kiln_manage::doctor) What a Kiln Doctor check looks at. */
-export type DoctorCheck = "game-data" | "outside-loader" | "chain-missing" | "kiln-files" | "unlisted-mods" | "kiln-update" | "steam-system32" | "incomplete-emf-mods" | "startup-loader" | "community-libraries" | "mixed-components" | "mod-cook" | "runtime-in-library" | "voxel-store" | "missing-content" | "creature-room" | "effect-textures" | "effect-data" | "compat-layers" | "embervale-toolkit" | "emf-lua-host" | "outside-mods";
+export type DoctorCheck = "game-data" | "outside-loader" | "chain-missing" | "kiln-files" | "unlisted-mods" | "kiln-update" | "steam-system32" | "incomplete-emf-mods" | "startup-loader" | "community-libraries" | "mixed-components" | "mod-cook" | "runtime-in-library" | "voxel-store" | "missing-content" | "creature-room" | "effect-textures" | "effect-data" | "model-room" | "compat-layers" | "embervale-toolkit" | "emf-lua-host" | "outside-mods";
 /** Who carries a fix out: Kiln Doctor itself (doctor_repair), the launcher's Runtime repair, "Switch from ShroudForge",
  * update, a page, or steps for the player. */
 export type DoctorFixKind = "doctor" | "runtime-repair" | "switch-from-shroudforge" | "runtime-update" | "page" | "advice";
@@ -3151,7 +3153,7 @@ export interface DoctorFix {
   blocked?: string;
 }
 export interface DoctorFinding {
-  /** game-data-not-steam, outside-loader-<engine>, chain-missing, kiln-files, unlisted-mods, kiln-update-needed, steam-prefers-system32, incomplete-emf-mods, startup-loader-ual, greeneye-support, community-libraries, mixed-components, mod-cook, runtime-in-library, voxel-store-capped, voxel-store-over-vanilla, missing-content, creature-room-low, effect-textures-full, effect-data-full, embervale-toolkit, emf-lua-host. */
+  /** game-data-not-steam, outside-loader-<engine>, chain-missing, kiln-files, unlisted-mods, kiln-update-needed, steam-prefers-system32, incomplete-emf-mods, startup-loader-ual, greeneye-support, community-libraries, mixed-components, mod-cook, runtime-in-library, voxel-store-capped, voxel-store-over-vanilla, missing-content, creature-room-low, effect-textures-full, effect-data-full, model-room-full, embervale-toolkit, emf-lua-host. */
   id: string;
   check: DoctorCheck;
   level: "problem" | "warning" | "info";
@@ -3699,7 +3701,7 @@ export const editorFileInfo = (path: string) => call<EditorFileInfo>("editor_fil
 export const editorReadFile = (path: string) => call<ArrayBuffer>("editor_read_file", { path });
 export const editorZstdDecompress = (data: Uint8Array | number[]) => call<ArrayBuffer>("editor_zstd_decompress", { data: bytes(data) });
 export const editorZstdCompress = (data: Uint8Array | number[]) => call<ArrayBuffer>("editor_zstd_compress", { data: bytes(data) });
-export const editorGameRunning = () => call<boolean>("editor_game_running");
+export const editorGameRunning = () => call<boolean | null>("editor_game_running");
 export const editorBackupFile = (path: string) => call<string>("editor_backup_file", { path });
 export const editorWriteSave = (path: string, data: Uint8Array | number[]) => call<null>("editor_write_save", { path, data: bytes(data) });
 export const editorListBackups = (target: string) => call<EditorBackup[]>("editor_list_backups", { target });

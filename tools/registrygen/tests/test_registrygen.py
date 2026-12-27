@@ -1211,8 +1211,8 @@ class Repository(unittest.TestCase):
         self.assertFalse(rows["creatures.faction"].read_only)
         self.assertEqual(rows["arsenals.attacks"].ops, "list")
         self.assertEqual(rows["arsenals.attacks[].chance"].list_path, "attacks")
-        # the perk damage bonus (round 3, G11: traced): the eight kinds a hit adds apply now; healing and the whole-number kinds,
-        # which the game never reads from a perk, keep the cautious applies of an unproven row (never now)
+        # the perk damage bonus: the eight kinds a hit adds apply now; healing (tooltip-read) and the four read-never
+        # whole-number kinds keep schema applies worldLoad (no schema version bump)
         self.assertEqual(rows["perks.damage.cut"].applies, "now")
         self.assertEqual(rows["perks.damage.enabled"].applies, "now")
         self.assertEqual({k: rows["perks.damage." + k].applies for k in ("healing", "wood", "stone", "metal", "explosion")},
@@ -1565,22 +1565,43 @@ class Repository(unittest.TestCase):
     def test_fog_registry(self):
         """48: the world's volumetric fog (rlooks sections 1 and 4): one client-only entry, five named materials (each its element of
         the game's array, never by position in Kiln's names) with density and extinction, the weather's and the barriers' extinctions;
-        the height fog's two values unproven (the game overwrites them every frame)."""
+        the height fog's two values mapped with read "never" (startup resource overwritten by weather each frame; live fog applies
+        WorldLoad/live edits). The renderer owns the five noise blends, camera fade and detail, cloud and barrier noise."""
+        materials = ("decorative", "dangerous", "deadly", "cloud", "trees")
+        live = {f"{m}.noiseBlend": [f"materials[{i}].noiseBlend"] for i, m in enumerate(materials)}
+        live.update({
+            "cameraFade.slope": ["cameraFadeOutEnd", "cameraFadeOutScale", "cameraFadeOutPower"],
+            "cameraFade.offset": ["cameraFadeOutScale"],
+            "cameraFade.power": ["cameraFadeOutPower"],
+            "noise.detail.scaleX": ["detailNoiseScale.x"],
+            "noise.detail.scaleY": ["detailNoiseScale.y"],
+            "noise.detail.scaleZ": ["detailNoiseScale.z"],
+            "noise.detail.morphSpeed": ["detailNoiseMorphSpeed"],
+            "noise.cloud.tiling": ["cloudDetailNoiseTiling"],
+            "noise.cloud.windScale": ["cloudDetailNoiseWindScale"],
+            "noise.barrier.scale": ["barrierDetailNoiseScale"],
+            "noise.barrier.morphSpeed": ["barrierDetailNoiseMorphSpeed"],
+        })
         reg, rows, mapping = self.client_look(
             "fog", "Fog", 48,
             {"kind": "single", "resourceType": "keen::VolumetricFog3Resource", "resourceGuid": "55ea8659-a6c6-400f-9734-2b392524400c",
-             "unnamed": "fog", "side": "client"}, unproven=("height.density", "height.extinction"))
-        paths = {f"{m}.{k}": [f"materials[{i}].{g}"] for i, m in enumerate(("decorative", "dangerous", "deadly", "cloud", "trees"))
+             "unnamed": "fog", "side": "client"}, never_read=("height.density", "height.extinction"), live=live)
+        self.assertIn("camera fade and noise go to the renderer when the world opens", reg.doc["doc"])
+        self.assertIn("Height fields require live fog", reg.doc["doc"])
+        paths = {f"{m}.{k}": [f"materials[{i}].{g}"] for i, m in enumerate(materials)
                  for k, g in (("density", "densityScale"), ("extinction", "extinction"))}
         paths.update({"weather.rain": ["rainExtinction"], "weather.snow": ["snowExtinction"], "weather.blizzard": ["blizzardExtinction"],
                       "barrier.dangerous": ["dangerousBarrierFogMaterial.extinction"], "barrier.deadly": ["deadlyBarrierFogMaterial.extinction"],
                       "height.density": ["heightFogMaterial.densityScale"], "height.extinction": ["heightFogMaterial.extinction"]})
-        self.assertEqual({p: mapping["rows"][p]["paths"] for p in mapping["rows"]}, paths)
+        self.assertEqual({p: rm["paths"] for p, rm in mapping["rows"].items()}, paths | live)
+        formulas = {"cameraFade.slope": "fog.cameraFadeSlope", "cameraFade.offset": "fog.cameraFadeOffset"}
         flt = 3.4028234663852886e+38
         for name, r in rows.items():
-            self.assertEqual((r.kind, r.ops, r.spec["min"], r.spec["max"], mapping["rows"][name]["conv"]), ("float", "number", -flt, flt, "float"), name)
+            rm = mapping["rows"][name]
+            self.assertEqual((r.kind, r.ops, r.spec["min"], r.spec["max"]), ("float", "number", -flt, flt), name)
+            self.assertEqual(rm["conv"], "formula" if name in formulas else "float", name)
+            self.assertEqual((r.spec.get("formula"), rm.get("formula")), (formulas.get(name), formulas.get(name)), name)
         self.assertTrue(rg.singleton(reg))
-        self.assertIn("replaces", mapping["rows"]["height.density"]["reason"])
         self.assertNotIn("height", [p.split(".")[0] for p in rows if rows[p].spec.get("readOnly")])
 
     def test_map_zoom_registry(self):
@@ -1639,8 +1660,9 @@ class Repository(unittest.TestCase):
         """0.2.0-dev.32.1 (owner 11-30 1:47 am, the first of four new registries; Jace's report, Appendix A "Player"): the player
         templates' movement values. The three templates with a player's locomotion are its entries (key templates). The step
         heights, the fall damage distances and the map discovery range are read from the template at use (live, now); the slope
-        angles are copied when a character is made (boot, restart, in the join's comparison); the steep floor angle and the slide
-        values are read by no game code (cautious, unproven). Ranges are the storage's own (a 32-bit float), no caps of Kiln's."""
+        angles (including steepFloor) are copied when a character is made (boot, restart, in the join's comparison); the slide
+        values are mapped with read "never" (no game code reads them on this build; Kiln takes edits and logs once). Ranges are
+        the storage's own (a 32-bit float), no caps of Kiln's."""
         m = rg.load(REPO)
         self.assertEqual(m.errors, [])
         mv = m.registries["movement"]
@@ -1657,33 +1679,33 @@ class Repository(unittest.TestCase):
             self.assertEqual((r.kind, r.read_only, r.spec["min"], r.spec["max"]), ("float", False, -flt, flt), f)
         for f in ("stepHeight.voxels", "stepHeight.props", "fallDamage.start", "fallDamage.lethal", "discoveryRange"):
             self.assertEqual((rows[f].applies, rows[f].spec["joinedClient"], rows[f].spec["unit"]), ("now", "now", "m"), f)
-        for f in ("slope.sliding", "slope.fallDamage", "slope.slidingMaterial"):
+        for f in ("slope.steepFloor", "slope.sliding", "slope.fallDamage", "slope.slidingMaterial"):
             self.assertEqual((rows[f].applies, rows[f].spec["joinedClient"], rows[f].spec["unit"]), ("restart", "restart", "degrees"), f)
-        self.assertEqual((rows["slope.steepFloor"].applies, rows["slope.steepFloor"].spec["joinedClient"]), ("restart", "unknown"))
         for f in ("downhillFactor", "downhillAcceleration", "lateralAcceleration", "uphillAcceleration", "maxUphillSpeed"):
             self.assertEqual((rows["slide." + f].applies, rows["slide." + f].spec["joinedClient"]), ("worldLoad", "unknown"), f)
         self.assertIn("diameter", rows["discoveryRange"].spec["doc"])
         regmap = json.loads((REPO / "regmap" / "common" / "movement.json").read_text(encoding="utf-8"))
         self.assertEqual((regmap["entries"]["key"], regmap["entries"]["withComponent"]), ("templates", ["PlayerLocomotion"]))
-        for f in ("slope.steepFloor",) + tuple("slide." + x for x in ("downhillFactor", "downhillAcceleration", "lateralAcceleration",
-                                                                        "uphillAcceleration", "maxUphillSpeed")):
-            self.assertEqual((regmap["rows"][f]["state"], regmap["rows"][f]["read"]), ("unproven", "unknown"), f)
-            self.assertIn("no game code reads", regmap["rows"][f]["reason"])
-        for f in ("slope.sliding", "slope.fallDamage", "slope.slidingMaterial"):
-            self.assertEqual((regmap["rows"][f]["backend"], regmap["rows"][f].get("clientNeeds")), ("boot", True), f)
+        for f in tuple("slide." + x for x in ("downhillFactor", "downhillAcceleration", "lateralAcceleration",
+                                              "uphillAcceleration", "maxUphillSpeed")):
+            self.assertEqual((regmap["rows"][f].get("state", "mapped"), regmap["rows"][f]["read"]), ("mapped", "never"), f)
+            self.assertNotIn("reason", regmap["rows"][f])
+        for f in ("slope.steepFloor", "slope.sliding", "slope.fallDamage", "slope.slidingMaterial"):
+            self.assertEqual((regmap["rows"][f]["backend"], regmap["rows"][f]["read"], regmap["rows"][f].get("clientNeeds")), ("boot", "restart", True), f)
         for f in ("stepHeight.voxels", "stepHeight.props", "fallDamage.start", "fallDamage.lethal", "discoveryRange"):
             self.assertEqual((regmap["rows"][f]["backend"], regmap["rows"][f]["read"], regmap["rows"][f].get("clientNeeds")), ("live", "now", True), f)
 
     # 0.2.0-dev.32.2 (client-looks): registries a player's own game owns (schema side client, every field restart + localOnly, regmap
     # rows boot + clientNeeds on a client-only source). The ids are fixed by the coordinator (46 and 52 are taken elsewhere).
-    def client_look(self, name, type_name, reg_id, entries, unproven=(), version="0.1.0"):
+    def client_look(self, name, type_name, reg_id, entries, unproven=(), never_read=(), version="0.1.0", live=()):
         m = rg.load(REPO)
         self.assertEqual(m.errors, [])
         reg = m.registries[name]
         self.assertEqual((reg.type_name, *said(reg), reg.doc.get("side")), (type_name, *pin(reg, version), "client"))
         self.assertFalse(reg.doc["entry"]["add"] or reg.doc["entry"]["remove"])
         self.assertTrue(reg.doc["entry"]["addDoc"] and reg.doc["entry"]["removeDoc"])
-        for words in ("Client-authored", "after a restart", "never sent to a server or compared when a player joins",
+        restart = "Other startup edits require a restart" if live else "after a restart"
+        for words in ("Client-authored", restart, "never sent to a server or compared when a player joins",
                       "Not checked in a real game yet", "Since 0.2.0-dev.32.2"):
             self.assertIn(words, reg.doc["doc"])
         self.assertEqual(rg.read_lock(REPO)["registries"][name]["id"], reg_id)
@@ -1694,15 +1716,18 @@ class Repository(unittest.TestCase):
         for path, r in rows.items():
             with self.subTest(field=path):
                 self.assertEqual((r.spec.get("side"), r.spec.get("joinedClient"), r.applies, r.read_only),
-                                 ("client", "localOnly", "restart", False))
+                                 ("client", "localOnly", "now" if path in live else "restart", False))
                 if "[]" not in path:
-                    self.assertIn("Since 0.2.0-dev.32.2", r.spec.get("doc", ""))
+                    self.assertIn("Since 1.0." if path in live else "Since 0.2.0-dev.32.2", r.spec.get("doc", ""))
                 rm = mapping["rows"][path]
-                self.assertEqual((rm["backend"], rm.get("clientNeeds")), ("boot", True))
+                self.assertEqual((rm["backend"], rm.get("clientNeeds")), ("live" if path in live else "boot", True))
                 self.assertTrue(rm.get("evidence"))
                 if path in unproven:
                     self.assertEqual((rm.get("state"), rm["read"]), ("unproven", "unknown"))
                     self.assertTrue(rm.get("reason"))
+                elif path in never_read:
+                    self.assertEqual((rm.get("state", "mapped"), rm["read"]), ("mapped", "never"))
+                    self.assertNotIn("reason", rm)
                 else:
                     self.assertEqual((rm.get("state", "mapped"), rm["read"]), ("mapped", "now"))
         self.assertEqual({p for p, rm in mapping["rows"].items() if rm.get("state") == "unproven"}, set(unproven))
@@ -1720,7 +1745,7 @@ class Repository(unittest.TestCase):
 
     def test_difficulty_ui_registry(self):
         """47: the world settings menu's slider steps (rwl section 2): one client-only entry over the UI bundle, 29 ordered float
-        lists of up to 32 steps (resize), the two without a located reader unproven; minutes for day, night and starving."""
+        lists of up to 32 steps (resize), the two without a located reader mapped with read "never"; minutes for day, night and starving."""
         options = ["enemyDamage", "enemyHealth", "enemyStamina", "enemyPerceptionRange", "enemyAttackFrequency", "bossHealth",
                    "bossDamage", "miningXp", "questXp", "combatXp", "playerHealth", "playerStamina", "playerMana", "playerDivingTime",
                    "shroudTime", "durability", "dayTime", "nightTime", "foodDuration", "productionTime", "plantGrowTime",
@@ -1729,7 +1754,7 @@ class Repository(unittest.TestCase):
         reg, rows, mapping = self.client_look(
             "difficultyUi", "DifficultyUi", 47,
             {"kind": "single", "resourceType": "keen::FbUiBundle", "resourceGuid": "46e14df6-fb8f-4f66-9463-e23b9e19e48e",
-             "unnamed": "difficulty_ui", "side": "client"}, unproven=("durability", "worldRefreshTime"), version="0.2.0")
+             "unnamed": "difficulty_ui", "side": "client"}, never_read=("durability", "worldRefreshTime"), version="0.2.0")
         self.assertEqual(list(rows), options)
         # 0.2.0 (0.2.0-dev.33.17): every list holds at most 32 steps, the menu's own limit (its copy cannot grow past 32 and the game
         # closes to the desktop, docs/re/world-settings.md); a narrower contract, so a breaking step, with an empty migration
@@ -2013,6 +2038,13 @@ class Aliases(unittest.TestCase):
         for name in ("fog", "mapMarkerLooks", "mapZoom", "intro", "difficultyUi", "difficultyPresets", "items"):
             doc = rg.render_doc(model, lock, model.registries[name])
             self.assertNotIn("RegistryFieldOutcome.SaveNote", doc, name)
+
+    def test_mapping_text_names_never_read_fields(self):
+        self.assertEqual(
+            rg.mapping_text({"burnTime": {"read": "never", "backend": "live"}}, "burnTime"),
+            "mapped (this game version does not read it; edits are taken and logged once)",
+        )
+        self.assertEqual(rg.mapping_text({"power": {"read": "now", "backend": "live"}}, "power"), "mapped")
 
 
 if __name__ == "__main__":

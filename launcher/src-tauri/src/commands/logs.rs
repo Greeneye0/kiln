@@ -257,10 +257,10 @@ fn silent_servers() -> Vec<kiln_manage::report::Finding> {
 
 /// The launcher's channel for the report: its build's (baked in for a test build) and the one it follows.
 fn report_channel(version: &str) -> kiln_manage::report::ReportChannel {
-    let baked = env!("KILN_LAUNCHER_BUILD_CHANNEL");
+    let baked = crate::program::get().channel;
     let build = if !baked.is_empty() { baked } else if version.contains('-') { "dev" } else { "stable" };
     // the Nexus build follows nothing (no self-update): its own channel
-    let setting = if crate::distribution::CURRENT.self_updates() { crate::state::read_settings().ok().and_then(|s| s.update_channel) } else { None };
+    let setting = if crate::distribution::current().self_updates() { crate::state::read_settings().ok().and_then(|s| s.update_channel) } else { None };
     let follows = setting.filter(|s| matches!(s.as_str(), "stable" | "dev" | "beta")).unwrap_or_else(|| build.to_string());
     kiln_manage::report::ReportChannel { build: build.into(), beta: crate::distribution::beta(), follows }
 }

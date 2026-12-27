@@ -1302,6 +1302,11 @@ void test_read_pending_active_update_end() {
     CHECK(i.size == sizeof i && i.state == KILN_CAMERA_LEASE_PENDING && i.revision == 0 && i.elapsed_ms == 0 && i.flags == 0 && i.reserved == 0);
     CHECK(i.owner == kOwnerA && i.lease == lease && i.endpoint == KILN_CAMERA_SERVER_MODE && i.player_entity == 5 && i.local_generation == 1);
     CHECK(i.request.size == sizeof(KilnCameraRequest) && i.request.parts == KILN_CAMERA_MODE && i.request.priority == 3 && i.request.camera_id == 34);
+    KilnCameraLeaseInfo old{};
+    old.size = KILN_CAMERA_LEASE_INFO_V1_BYTES;
+    old.request.near_plane = 123.f;
+    CHECK(rig.core.lease_info(lease, &old, nullptr, 0) == KILN_OK && old.request.size == 440 &&
+          old.request.camera_id == 34 && old.request.near_plane == 123.f);
     CHECK(i.request.transition_override == KILN_CAMERA_TRANSITION_BLINK && i.request.duration_ms == 120000 && i.request.key_count == 0 && !i.request.keys);
     CHECK(camera_leases(rig, KILN_CAMERA_SERVER_MODE, 5) == Ids{lease});
     // applied: the request stays with the lease (it used to go with the op); the clock runs from the commit

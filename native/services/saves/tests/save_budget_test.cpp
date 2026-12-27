@@ -21,7 +21,8 @@ static void put(std::vector<uint8_t>& d, size_t at, uint32_t v) { std::memcpy(&d
 
 struct Blob { std::string name; uint32_t bytes; };
 
-// A container as the game writes it: a 0x30-byte header, the blobs, then the directory (40 bytes, 20 a blob, names).
+// A container as the game writes it: a 0x30-byte header, the blobs, then from the next multiple of 16 the directory (20
+// bytes a blob, names). Its offset in the header counts from that field, so it is 40 less than where the entries begin.
 static std::vector<uint8_t> container(const std::vector<Blob>& blobs) {
     std::vector<uint8_t> d(0x30, 0);
     std::memcpy(d.data(), "SV2C", 4);
@@ -30,7 +31,8 @@ static std::vector<uint8_t> container(const std::vector<Blob>& blobs) {
         offsets.push_back(static_cast<uint32_t>(d.size()));
         d.resize(d.size() + b.bytes, 0x5a);
     }
-    const size_t at = d.size(), count = blobs.size();
+    d.resize((d.size() + 15) / 16 * 16, 0);
+    const size_t at = d.size() - 40, count = blobs.size();
     d.resize(at + 40 + 20 * count, 0);
     for (size_t i = 0; i < count; ++i) {
         const size_t e = at + 40 + 20 * i;
@@ -62,8 +64,21 @@ int main() {
     CHECK(w.bytes == good.size());
     CHECK(w.records == 3 && w.record_bytes == 1520);  // "basement" and "base" are not base records
     CHECK(parses(container({}), &w) && w.records == 0 && w.record_bytes == 0);
+    // the names and sizes of a real server's world (2026-12-25) give that file's length and directory offset
+    const auto real = container({{"world_metadata", 133}, {"base00", 20601}, {"entity_chunk00", 273}, {"snapping", 41},
+                                 {"miscellaneous", 51}, {"world_knowledge", 57}, {"weather", 1250}, {"logic", 34},
+                                 {"chunk_persistent_data", 40907}});
+    uint32_t real_at = 0;
+    std::memcpy(&real_at, &real[0x28], 4);
+    CHECK(real.size() == 63691 && real_at == 63368);
+    CHECK(parses(real, &w) && w.records == 1 && w.record_bytes == 20601);
 
-    const size_t at = 0x30 + 1000 + 70 + 500 + 9 + 3 + 20;
+    const size_t at = (0x30 + 1000 + 70 + 500 + 9 + 3 + 20 + 15) / 16 * 16 - 40;
+    const size_t last = 0x30 + 1000 + 70 + 500 + 9 + 3, last_bytes = at + 40 + 20 * 5 + 12;
+    CHECK(last + 20 > at);  // the last blob reaches past the header's number, as in every real file
+    auto full = good;
+    put(full, last_bytes, static_cast<uint32_t>(at + 40 - last));
+    CHECK(parses(full, &w));  // up to the first entry
     const auto refused = [&](auto change) {
         auto bad = good;
         change(bad);
@@ -80,6 +95,7 @@ int main() {
     CHECK(refused([&](auto& d) { put(d, at + 40 + 4, 0xfffffff0u); }));  // name longer than the file
     CHECK(refused([&](auto& d) { put(d, at + 40 + 8, static_cast<uint32_t>(at) + 1); }));  // blob behind the directory
     CHECK(refused([&](auto& d) { put(d, at + 40 + 12, 0xfffffff0u); }));
+    CHECK(refused([&](auto& d) { put(d, last_bytes, static_cast<uint32_t>(at + 40 - last) + 1); }));  // into the entries
     CHECK(refused([](auto& d) { d.resize(0x20); }));
     std::error_code ec;
     std::filesystem::remove(g_file, ec);

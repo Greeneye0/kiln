@@ -68,6 +68,7 @@
 #include "services/kiln_capacity_util.hpp"
 #include "services/kiln_caps.h"
 #include "services/kiln_creatures.h"
+#include "services/kiln_hit_shapes_internal.h"
 #include "services/kiln_hooks.h"
 #include "services/kiln_spawn.h"
 #include "services/kiln_world.h"
@@ -2294,6 +2295,14 @@ bool hit_shapes_ready_for_strip(std::string* why) {
             }
         } else if (server) {
             if (why) *why = "kiln.spawn service is not loaded";
+            return false;
+        }
+        // Everything is there, but the shapes only follow a body through kiln.creatures' program, which kiln.world can refuse.
+        const auto* shapes = static_cast<const KilnHitShapesInternalApi*>(
+            g_api->service(KilnStr{KILN_HIT_SHAPES_INTERNAL_SERVICE, sizeof(KILN_HIT_SHAPES_INTERNAL_SERVICE) - 1},
+                           KILN_HIT_SHAPES_INTERNAL_VERSION));
+        if (shapes ? shapes->header.size < sizeof(KilnHitShapesInternalApi) || !shapes->can_run || !shapes->can_run() : server) {
+            if (why) *why = "the program that moves hit shapes (kiln_hit_shapes) can't run, see kiln.world's lines above";
             return false;
         }
     }

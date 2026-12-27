@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 
 p=argparse.ArgumentParser(description=__doc__)
-p.add_argument('--out',required=True,type=Path)
+p.add_argument('--out',type=Path,default=os.environ.get('KILN_OUT'),required='KILN_OUT' not in os.environ)
 a=p.parse_args()
 a.out.mkdir(parents=True,exist_ok=True)
 crate=Path(__file__).resolve().parents[1]

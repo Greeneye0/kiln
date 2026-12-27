@@ -25,7 +25,7 @@ namespace kc::registry::map {
 
 using json = nlohmann::json;
 
-enum class Read : uint8_t { Now, WorldLoad, Restart, Unknown };
+enum class Read : uint8_t { Now, WorldLoad, Restart, Unknown, Never };
 // Hook: a value of a "hooks" registry (EntryKind::Hooks): Kiln's own hook of the game's code answers with it (limits.h);
 // restart fields only, like Boot.
 enum class Backend : uint8_t { Live, Boot, None, Hook };
@@ -252,6 +252,8 @@ struct RegMap {
     // authors): the record's own reason for an unproven, unmapped or changed row, else the common row's while the record has the
     // row ok. Empty for a field that applies, a row no reason is recorded for, and a build without a verified record.
     std::string row_reason(const std::string& registry, const std::string& field) const;
+    // True when the row is mapped and marked read "never": Kiln takes the edit and logs once per field in kiln.log.
+    bool field_never_read(const std::string& registry, const std::string& field) const;
 };
 
 // One regmap/common/<registry>.json. Rows that are malformed are left out and named in *errs.

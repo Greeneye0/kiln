@@ -15,13 +15,21 @@ foreach (string path in Context.Files.Enumerate("blocks"))
 `Enumerate` returns file paths relative to the mod root, recursively, sorted in ordinal order. An empty directory name
 lists the whole mod; a missing directory returns an empty list. `Exists` tests files, not directories. `Open` and
 `ReadAllBytes` throw `FileNotFoundException` for missing files or directories opened as files. Invalid paths throw
-`ArgumentException`. Dispose streams after use. Folder views do not follow filesystem links. A package view reads
-the immutable snapshot taken at load; separate calls to `Open` have independent stream positions.
+`ArgumentException`. Dispose streams after use. Folder views do not follow filesystem links. A package view shows the
+package as it was loaded until a reload; separate calls to `Open` have independent stream positions. Since
+0.2.0-dev.33.35 the files are read from the folder Kiln unpacked the package into, not from a copy in memory. One that
+was changed, removed or locked there (a DLL and a file up to 1 MiB are checked by content, a bigger one by size) is read
+from the `.kiln` itself, with a warning in `kiln.log`; when that was updated or removed too, `Open` and `ReadAllBytes`
+throw `IOException` naming the file. A restart of the game unpacks the package again. After a reload that brought another
+version, a view of the old one cannot open files any more: its folder is gone.
 
 Keep settings under `kiln/config/` through Kiln's configuration API. For writable state and your own caches, retain the
-existing `Context.DataDirectory` name: it is `kiln/data/<id>/`, not the mod's install location. Create directories before
-writing. Neither updates nor reloads delete your state. Never write into the `.kiln` file or Kiln's host-owned content
-cache. Do not use `Context.Info.Directory` or an assembly's `Location` to construct paths into a package.
+existing `Context.DataDirectory` name: it is `kiln/data/<id>/`, not the mod's install location. Since 0.2.0-dev.33.35 the
+first read of the property makes that folder (not inside [`OnBoot`](onboot.md)). To tell a first start, look for a file
+of yours: the folder is there as soon as you ask where it is. Create your own subfolders before writing to them, and the
+folder itself if your mod also runs on an older Kiln or writes from `OnBoot`. Neither updates nor reloads delete your
+state. Never write into the `.kiln` file or Kiln's host-owned content cache. Do not use `Context.Info.Directory` or an
+assembly's `Location` to construct paths into a package.
 
 A `.kiln` is a standard zip with the unchanged `kiln.mod.json` at its root. Folder installs remain supported. When a
 folder and a package declare the same id, the folder wins; the log and Mods page explain the conflict.

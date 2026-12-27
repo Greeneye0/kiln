@@ -80,9 +80,9 @@ if (Visuals.Available)
 
 ## Colours (since 0.2.0-dev.32.35)
 
-Every armour piece, shield and weapon is drawn with three tint colours, the colour combination its dye gives it. A slot
-or an item can now have its own three colours instead. `VisualColors` holds them (`Color0`, `Color1`, `Color2`, each a
-`Kiln.Color`; `VisualColors.All(color)` gives one colour to all three).
+A material can have up to three dye channels. A slot or an item can have its own three colours.
+`VisualColors` holds them (`Color0`, `Color1`, `Color2`, each a `Kiln.Color`). Use `VisualColors.All(color)`
+to give one colour to all three.
 
 ```csharp
 var teal = new VisualColors(new Color(16, 128, 144), new Color(32, 48, 64), new Color(230, 220, 200));
@@ -108,6 +108,58 @@ if (Visuals.ColorsAvailable && Capabilities.Is("saves.instance_data") && Capabil
 }
 ```
 
+### Weapons, shields and dye channels (since 1.0)
+
+`Visuals.ItemDyeChannels(itemId)` reads the item’s visual model, then its equipment entity model
+or icon model if the earlier reference is empty. It counts the distinct channels in both layers
+of all its Pbr materials. A model with no masks returns `0`. Missing model or material data
+returns `null`. Dedicated servers have no stock rendering resources.
+
+| Item | What the current game models support |
+|---|---|
+| Weapons, shields and tools | No dye channels. Use one tint over the whole model. |
+| Armour | Many pieces have three channels. Some have none. Read the count on a client or host. |
+| A mod’s own model | The masks on its material decide which of channels 0, 1 and 2 work. |
+
+On the server tick, give one stack of a weapon a copper tint. Alpha sets the strength.
+Zero leaves the original colour alone, 255 applies the full multiplier. Multiplication can
+darken or colour the original texture. It cannot brighten it.
+
+```csharp
+static void Copper(EntityId player, bool enabled)
+{
+    if (!Capabilities.Is("items.instances") || !Capabilities.Is("saves.instance_data")) return;
+    var item = Items.Held(player);
+    if (item.IsNone) return;
+    if (enabled) Visuals.SetItemTint(item, new Color(245, 135, 80, 180));
+    else Visuals.ClearItemTint(item);
+    Color? saved = Visuals.ItemTint(item);
+}
+```
+
+For a shield, take `Items.Equipped(player, EquipmentSlot.Shield)`. Use the same item reference
+to clear a tint after moving the item. The lookup returns the saved colour, including its strength.
+A new colour replaces the previous one. Clearing the multiplier leaves the dyes in place.
+
+- `Visuals.SetItemDye(item, channel, color)` changes one channel on a host. Other channels keep
+  their stored colours or start white. `ItemDyeResult.NoChannel` leaves the item alone, including
+  when a mask skips a channel. `ModelUnavailable` means Kiln could not read the model here.
+  With a known palette on a dedicated server, use `SetItemColors` to send all three.
+  Read the palette with `ItemColors` and remove it with `ClearItemColors`.
+- The new tint and single-channel calls remember the setting mod. Its colours stop drawing
+  when it unloads and return when it loads again. The existing `SetItemColors` stores a palette
+  independent of the mod. All three calls use the same per-world item data.
+- For a held or sheathed item, the server matches the stack and item type to the separate
+  model entity in the player’s equipment. Each 1.0 client applies the colours to that instance.
+  Identical swords on other players keep their own colours. A higher-priority model colour
+  overrides the item until it clears. The optional `kiln:held_tints` channel needs 1.0 on both
+  ends. A 33.x peer keeps its existing slot colours and sees no new held-item multiplier.
+- The inventory character preview uses the three dye colours on slots with a model and
+  masks. It has no whole-model multiplier for a plain weapon. The per-instance path covers
+  the model entity listed in equipment, excluding separate children of paired weapons,
+  ground pickups and inventory icons. A saved tint returns when that stack is equipped again.
+  The in-game appearance of held masks and sheathed models still needs a client check.
+
 ### Per slot and per item
 
 | | Per slot (`VisualOverride.Colors`, `VisualOverride.Recolor`) | Per item (`Visuals.SetItemColors`) |
@@ -126,7 +178,7 @@ if (Visuals.ColorsAvailable && Capabilities.Is("saves.instance_data") && Capabil
   (`visuals.colors`); without it `Set` and `SetLocalPreview` throw `KilnUnavailableException` for an entry with colours,
   and overrides without colours work as before.
 - `Visuals.Effective(entity, slot)` returns the winning override with its `Colors` (null when it has none).
-- Per-item colours are Kiln's own instance data: owner `kiln:visuals`, key `colors` (the three colours as `Color.Rgba`),
+- Per-item colours are Kiln's own instance data: owner `kiln:visuals`, key `colors` (the dye colours and optional tint as `Color.Rgba`),
   in the same bundles as every mod's item data (`instances/kiln:visuals`, `character-instances/<character>/kiln:visuals`),
   kept, matched, parked and dropped by the [instance data](saves.md) rules. InstanceData's events never name it (as
   the Gate's `kiln:gate`: a Kiln owner, not a mod's data); `/instances` lists it.
@@ -162,18 +214,16 @@ Clearing a layer shows the next. Kiln's item-colour entries use the native base 
   combination, so only the parts of its texture that take tint colours change. Gold trim or metal that the artists did
   not put in a tint channel keeps its own colour, whatever the colours are; which parts take which colour depends on the
   piece.
-- **The game's previews show the colours when `visuals.colors_preview` is on** (since the next release). The equipment
+- **The game's previews show the colours when `visuals.colors_preview` is on**. The equipment
   screen's character and `UiCharacterPreview` look the slot's dye up again by its id, so a dye copy never reaches them
   (docs/re/building.md 3.2.1); kiln.visuals puts the same colours into the preview's own appearance records instead
   (3.2.2), under the same precedence (try-on, mod override, item colours, dye). Where that capability is off (an unmeasured
   game build, the equipment hook not active) they show the dye, as before. The character in the world is coloured, try-ons
   included.
 - Gliders have no colours.
-- **The held weapon and the shield: not confirmed.** The game draws them as their own entities, spawned from the item's
-  `visualEntity`; that spawn never reads the slot's dye pointer (docs/re/building.md 3.2.1), and whether their colours
-  come from the slot's `RenderEquipment.colors` has not been seen in a game yet. Kiln takes and syncs colour entries
-  for `Shield` and `MainHand`; if they do not show, they cost nothing. Villagers' held items (spawned by
-  `kiln_visuals_entities`) are not coloured.
+- The game spawns separate weapon and shield entities without reading the slot’s dye
+  (docs/re/building.md 3.2.1). Use the per-item calls above for players. The separate
+  weapons that Kiln spawns for villagers do not take those colours.
 
 ### How it works (native)
 

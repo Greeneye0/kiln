@@ -218,21 +218,37 @@ internal static partial class Compiler
     /// <summary>The game's one-handed axe with a light: its visual template carries a model, a slot attachment in the right hand and a VFX.</summary>
     private const string HeldVfxStarter = "Visuals_Axe_02_Light";
 
-    // A VFX on what is held: a visual template of the item's own, a clone of the game's lit axe, with the item's model and this VFX. The model is the one the item
-    // shows: a model of the mod's own by GUID, else the icon model of the item it looks like (or of its starter), which is the same mesh.
-    private static void HeldVfx(Draft d, VisualBlock v, VfxRef vfx, string path)
+    // The lit axe supplies the components and the old default offset. As for a moving look, the starter supplies the hand
+    // when content is ready. A pair has one visual per hand under a single equipment entity.
+    private static void HeldVfx(Draft d, VfxRef vfx, string path)
     {
         var ctx = d.Ctx;
-        var template = $"{d.Game}.held";
-        var guid = BlockIds.Derive(ctx.Mod.Id, "template", $"{d.Key}.held");
-        var fields = VfxData.Component(ctx, VfxData.Lower(ctx, vfx, path, Slot.HandR), template);
-        if (d.Model is { } m && Guid.TryParse(m, out _)) fields["ModelResource.model"] = m;
-        d.Low.Clone("templates", guid, template, HeldVfxStarter, fields);
-        if (!(d.Model is { } m2 && Guid.TryParse(m2, out _)))
+        // A 33.x game may already have .held based on the axe. A registered clone cannot change its base.
+        var suffix = d.Held == HeldIn.BothHands ? "held.pair" : "held";
+        var template = $"{d.Game}.{suffix}";
+        Guid Id(string child = "") => BlockIds.Derive(ctx.Mod.Id, "template", $"{d.Key}.{suffix}{child}");
+        var guid = Id();
+        void CloneHand(string name, Guid id, VfxRef? effect, Slot slot)
         {
-            var from = d.Model is { } im && im.StartsWith("item:", StringComparison.Ordinal) ? im[5..] : d.Starter;
-            d.Low.TemplateRules(template, new JsonObject { ["ModelResource.model"] = $"item:{from}.iconModel" });
+            var (fields, add) = HeldEffect(ctx, effect, path, name, slot);
+            var own = Guid.TryParse(d.Model, out _);
+            if (own) fields["ModelResource.model"] = d.Model;
+            d.Low.Clone("templates", id, name, HeldVfxStarter, fields, addComponents: add);
+            if (!own)
+            {
+                var from = d.Model is { } im && im.StartsWith("item:", StringComparison.Ordinal) ? im[5..] : d.Starter;
+                d.Low.TemplateRules(name, new JsonObject { ["ModelResource.model"] = $"item:{from}.iconModel" });
+            }
         }
+        if (d.Held == HeldIn.BothHands)
+        {
+            CloneHand($"{template}.r", Id(".r"), ForDagger(vfx, left: false), Slot.Root);
+            CloneHand($"{template}.l", Id(".l"), ForDagger(vfx, left: true), Slot.Root);
+            d.Low.Clone("templates", guid, template, AnimatedPairStarter, new JsonObject());
+        }
+        else CloneHand(template, guid, vfx, Slot.HandR);
+        if (d.Held != HeldIn.None)
+            PlaceHeld(d, path, template, new RigidLook(vfx.Slot is null or VfxSlot.Weapon, d.Model == null));
         d.Refs["equipment.visualEntity"] = guid.ToString();
         d.Low.Json["held"] = new JsonObject { ["template"] = template, ["vfx"] = vfx.Name };
     }
@@ -249,9 +265,6 @@ internal static partial class Compiler
         d.Refs["equipment.visualEntity"] = guid.ToString();
         d.Low.Json["held"] = new JsonObject { ["template"] = template };
     }
-
-    private static BlockError NoLookVfx(BlockContext ctx, string path) =>
-        new(ctx.Block, path, "a look cannot carry a VFX yet: put it on what happens, an onHit or a status");
 
     private static void CheckVisual(BlockContext ctx, VisualBlock v)
     {
@@ -298,7 +311,7 @@ internal static partial class Compiler
             if (value is < 0) ctx.Tolerate($"{path}.{field}", $"{value} must be at least 0; it is used as written: armour below 0 against that kind");
     }
 
-    private static void ApplyVisual(Draft d, PartRef<VisualBlock>? part, string path)
+    private static void ApplyVisual(Draft d, PartRef<VisualBlock>? part, string path, bool armor = false)
     {
         if (part == null) return;
         var ctx = d.Ctx;
@@ -333,7 +346,11 @@ internal static partial class Compiler
         }
         if (v.Carry is { } carry) (d.Fields["equipment.primaryAnimationSet"], d.Carried) = (carry.Key, true);
         if (v.Animated is { } animated) AnimatedHeld(d, v, animated, $"{path}.animated");
-        else if (v.Vfx is { } held) HeldVfx(d, v, held, $"{path}.vfx");
+        else if (v.Vfx is { } held)
+        {
+            if (armor) ctx.Warn($"{path}.vfx", "this effect is for a held item. For worn armor, use look.vfx. The armor still loads without this effect.");
+            else HeldVfx(d, held, $"{path}.vfx");
+        }
     }
 
     private static void ApplyLoot(Draft d, LootBlock? l)
@@ -828,7 +845,8 @@ internal static partial class Compiler
         var mod = ctx.Mod.Id;
         var healPotion = kind == ItemKind.Consumable && b.Heals != null;
         var starter = kind == ItemKind.Tool ? b.Tool!.Harvests.Starter : healPotion ? "Consumable_Potion_Health_T1" : kind.Starter;
-        var d = new Draft(ctx, low, key, name, starter) { Texts = b.Texts, Held = kind == ItemKind.Tool ? HeldIn.OneHand : HeldIn.None, VanillaLook = b.VanillaLook };
+        var held = kind == ItemKind.Tool ? HeldIn.OneHand : kind == ItemKind.Ammo || kind.HoldsWater ? HeldIn.RigidOnly : HeldIn.None;
+        var d = new Draft(ctx, low, key, name, starter) { Texts = b.Texts, Held = held, VanillaLook = b.VanillaLook };
         d.Guid = LegacyIdentities.Claim(ctx, "item", b.Identity, "identity", d.Guid);
         if (b.Stack is { } stack) d.Fields["maxStackSize"] = stack;
         ApplyVisual(d, b.Visual, "visual");

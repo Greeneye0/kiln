@@ -108,11 +108,20 @@ internal sealed class PredictionWatch(PredictionHistory history)
     public const double CheckSeconds = 5;
     /// <summary>After the local player's entity appears, respawns or teleports: the game loads there.</summary>
     public const long GraceMs = 30_000;
+    /// <summary>At most one rollback-correction summary line per minute.</summary>
+    public const long CorrectionWindowMs = 60_000;
+    /// <summary>Correction distance threshold (metres) matched by native tick_corrections.h.</summary>
+    public const float CorrectionThresholdM = 0.25f;
 
     /// <summary>The core's counters since boot (steps, rollbacks, the prediction steps' time) and the longest server gap of
     /// the last minute.</summary>
     public readonly record struct Counters(ulong Server, ulong Client, ulong Prediction, ulong Rollbacks, ulong PredictionNs,
         float GapMs, float GapAgeMs);
+
+    /// <summary>Rollback corrections of the local player over <see cref="CorrectionThresholdM"/> since the last sample, with
+    /// the longest server step in the half second before the largest correction and whose handler took most of it.</summary>
+    public readonly record struct Corrections(uint Count, float MaxM, float ServerStepMs, float ServerGapMs,
+        float HandlerMs, string Handler);
 
     /// <summary>The local player: entity 0 none; <c>Dead</c> null when its health cannot be read; <c>Teleports</c> the
     /// entity's teleport counter, null when it cannot be read.</summary>
@@ -127,6 +136,12 @@ internal sealed class PredictionWatch(PredictionHistory history)
     private Counters _from;
     private bool _based, _quiet;
 
+    // One-minute rollback-correction window (at most one log line a minute).
+    private long _corrWindowStartMs, _corrLastLogMs;
+    private uint _corrCount;
+    private float _corrMaxM, _corrStepMs, _corrGapMs, _corrHandlerMs;
+    private string _corrHandler = "";
+
     /// <summary>A new world.</summary>
     public void Reset()
     {
@@ -138,11 +153,19 @@ internal sealed class PredictionWatch(PredictionHistory history)
         _teleported = null;
         _graceUntil = 0;
         _based = false;
+        _corrWindowStartMs = 0;
+        _corrLastLogMs = 0;
+        ClearCorrections();
     }
 
-    public PredictionRule.Line? Sample(long ms, DateTime now, in Counters c, in Player p)
+    public PredictionRule.Line? Sample(long ms, DateTime now, in Counters c, in Player p) =>
+        Sample(ms, now, in c, in p, default, out _);
+
+    public PredictionRule.Line? Sample(long ms, DateTime now, in Counters c, in Player p, in Corrections corrections,
+        out PredictionRule.Line? correctionLine)
     {
-        var quiet = Look(ms, now, in p);
+        var quiet = Look(ms, now, in p, out var skipCorrections);
+        correctionLine = UpdateCorrections(ms, skipCorrections, in corrections);
         _quiet |= quiet;
         if (!_based)
         {
@@ -163,18 +186,108 @@ internal sealed class PredictionWatch(PredictionHistory history)
         return _rule.Step(in check);
     }
 
-    // True while nothing can be told from the player.
-    private bool Look(long ms, DateTime now, in Player p)
+    /// <summary>When the hosted world closes: writes any pending correction summary (short sessions under a minute) while
+    /// still obeying the at-most-once-a-minute cap.</summary>
+    public PredictionRule.Line? FlushCorrections(long ms, in Corrections final = default)
     {
+        if (_entity != 0 && !_dead && final.Count > 0 && float.IsFinite(final.MaxM))
+            AccumulateCorrection(ms, in final);
+        if (_corrCount == 0) return null;
+        if (_corrLastLogMs != 0 && ms - _corrLastLogMs < CorrectionWindowMs)
+        {
+            ClearCorrections();
+            return null;
+        }
+        var seconds = _corrWindowStartMs > 0 ? Math.Max(1, (int)Math.Round((ms - _corrWindowStartMs) / 1000.0)) : 1;
+        var line = FormatCorrections(seconds);
+        _corrLastLogMs = ms;
+        _corrWindowStartMs = ms;
+        ClearCorrections();
+        return line;
+    }
+
+    private void AccumulateCorrection(long ms, in Corrections c)
+    {
+        if (_corrWindowStartMs == 0) _corrWindowStartMs = ms;
+        _corrCount += c.Count;
+        if (c.MaxM > _corrMaxM)
+        {
+            _corrMaxM = c.MaxM;
+            _corrStepMs = float.IsFinite(c.ServerStepMs) && c.ServerStepMs > 0 ? c.ServerStepMs : 0;
+            _corrGapMs = float.IsFinite(c.ServerGapMs) && c.ServerGapMs > 0 ? c.ServerGapMs : 0;
+            _corrHandlerMs = float.IsFinite(c.HandlerMs) && c.HandlerMs > 0 ? c.HandlerMs : 0;
+            _corrHandler = c.Handler ?? "";
+        }
+    }
+
+    private PredictionRule.Line? UpdateCorrections(long ms, bool skipSample, in Corrections c)
+    {
+        if (!skipSample)
+        {
+            if (_corrWindowStartMs == 0) _corrWindowStartMs = ms;
+            if (c.Count > 0 && float.IsFinite(c.MaxM)) AccumulateCorrection(ms, in c);
+        }
+        if (_corrWindowStartMs == 0 || ms - _corrWindowStartMs < CorrectionWindowMs) return null;
+        if (_corrCount == 0)
+        {
+            _corrWindowStartMs = ms;
+            return null;
+        }
+        if (_corrLastLogMs != 0 && ms - _corrLastLogMs < CorrectionWindowMs) return null;
+        var seconds = Math.Max(1, (int)Math.Round((ms - _corrWindowStartMs) / 1000.0));
+        var line = FormatCorrections(seconds);
+        _corrLastLogMs = ms;
+        _corrWindowStartMs = ms;
+        ClearCorrections();
+        return line;
+    }
+
+    private PredictionRule.Line FormatCorrections(int seconds)
+    {
+        var inv = CultureInfo.InvariantCulture;
+        var noun = _corrCount == 1 ? "correction" : "corrections";
+        var gapNote = _corrGapMs > _corrStepMs + 16f
+            ? string.Create(inv, $"; server gap {_corrGapMs:F0} ms")
+            : "";
+        string stepPart;
+        if (_corrStepMs > 0)
+        {
+            stepPart = !string.IsNullOrEmpty(_corrHandler)
+                ? string.Create(inv, $"longest server step in the 0.5 s before: {_corrStepMs:F0} ms, {_corrHandlerMs:F0} ms in {_corrHandler}{gapNote}")
+                : string.Create(inv, $"longest server step in the 0.5 s before: {_corrStepMs:F0} ms{gapNote}");
+        }
+        else
+        {
+            stepPart = "no server step ended in the 0.5 s before";
+        }
+        return new PredictionRule.Line(false, string.Create(inv,
+            $"prediction: {_corrCount} {noun} over {CorrectionThresholdM:F2} m in {seconds} s (largest {_corrMaxM:F2} m; {stepPart})"));
+    }
+
+    private void ClearCorrections()
+    {
+        _corrCount = 0;
+        _corrMaxM = _corrStepMs = _corrGapMs = _corrHandlerMs = 0;
+        _corrHandler = "";
+    }
+
+    // True while nothing can be told from the player. `skipCorrections` is true only while the player is missing/dead
+    // or on the single sample where the entity appeared, respawned, or teleported (native TeleportCount already filters
+    // exact teleport ticks).
+    private bool Look(long ms, DateTime now, in Player p, out bool skipCorrections)
+    {
+        skipCorrections = false;
         if (p.Entity == 0)
         {
             _entity = 0;
+            skipCorrections = true;
             return true;
         }
         if (p.Entity != _entity)
         {
             (_entity, _dead, _teleports, _graceUntil) = (p.Entity, p.Dead == true, p.Teleports, ms + GraceMs);
             _teleported = null;
+            skipCorrections = true;
             return true;
         }
         if (p.Dead is { } dead)
@@ -184,6 +297,7 @@ internal sealed class PredictionWatch(PredictionHistory history)
                 history.Note(HistoryKind.Respawn, null, now);
                 _graceUntil = ms + GraceMs;
                 _teleported = null;
+                skipCorrections = true;
             }
             _dead = dead;
         }
@@ -194,9 +308,11 @@ internal sealed class PredictionWatch(PredictionHistory history)
                 history.Note(HistoryKind.Teleport, null, now);
                 _graceUntil = ms + GraceMs;
                 _teleported = now;
+                skipCorrections = true;
             }
             _teleports = teleports;
         }
+        if (p.Dead != false) skipCorrections = true;
         return p.Dead != false || ms < _graceUntil;  // unknown health counts as dead: better silent than wrong
     }
 }
@@ -208,6 +324,16 @@ internal struct PredictionStateNative
     public uint Size, Reserved;
     public ulong ServerSteps, ClientSteps, PredictionSteps, Rollbacks, PredictionNs;
     public float GapMaxMs, GapAgeMs;
+}
+
+/// <summary>kiln.internal.tickstats.host v5's prediction_corrections record (native/core/src/tickstats_internal.h).</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct PredictionCorrectionsNative
+{
+    public uint Size, Count;
+    public float MaxM, ServerStepMs, ServerGapMs, HandlerMs;
+    public uint HandlerLen, Reserved;
+    public fixed byte Handler[64];
 }
 
 /// <summary>The head of kiln.combat's table and its health record (native/core/abi/services/kiln_combat.h).</summary>

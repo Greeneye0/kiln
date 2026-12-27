@@ -20,6 +20,7 @@
 #include "../../core/src/entity_stamp.h"
 #include "kiln_players_gate_internal.h"
 #include "progression.h"
+#include "player_input.h"
 #include "step_holds_game.h"
 #include "../characters/kiln_characters.h"
 #include "../quests/kiln_knowledge.h"
@@ -430,6 +431,7 @@ const KilnPlayersGateInternalApi kTable = {
     {sizeof(KilnPlayersGateInternalApi), KILN_PLAYERS_GATE_INTERNAL_VERSION},
     &t_knowledge_done,
     &t_rules_set,
+    &kiln::playerstate::input::movement_clock,
 };
 
 // a dead character's holds in the step wait until it lives again

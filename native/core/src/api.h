@@ -8,6 +8,8 @@
 namespace kiln {
 
 const KilnApi* api();
+namespace native_reload { struct ServiceReload; }
+const native_reload::ServiceReload& native_service_reload();
 void set_runtime_state(bool verified, bool hooks_enabled);
 bool hooks_enabled();
 void load_plugins();

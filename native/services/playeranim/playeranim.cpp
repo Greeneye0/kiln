@@ -41,6 +41,7 @@
 #include "../../core/src/services/client_gate.h"
 #include "../assets/kiln_assets_internal.h"
 #include "../types/scan.h"
+#include "../villager_templates.h"
 #include "kiln_api.h"
 #include "merge.h"
 #include "numbers.h"
@@ -89,15 +90,29 @@ std::vector<ModStates> g_mods;                 // the definitions read
 std::map<std::string, std::string> g_dir_of;   // mod id -> folder, for the mods with definitions
 std::vector<std::string> g_errors;             // definition files that could not be read
 bool g_started = false;
+// Only boot calls carry a part. The player-states file and the graph keep their existing timed-clip format.
+bool read_part(const ojson& part, bool loop, ClipPart* out) {
+    if (!part.is_object() || !part.contains("from") || !part.contains("speed")) return false;
+    const bool end = part.contains("to");
+    const float a = part.at("from").get<float>(), b = end ? part.at("to").get<float>() : -1, speed = part.at("speed").get<float>();
+    if (!std::isfinite(a) || a < 0 || (end && (!std::isfinite(b) || b < 0 || a == b)) ||
+        !std::isfinite(speed) || speed <= 0) return false;
+    *out = {a, b, speed, loop};
+    return true;
+}
+
 struct ActorSequenceDefinition {
     uint64_t generation;
     Guid state;
     uint32_t duration;
     bool timed;  // begins at a moment of the server's clock: the state's clip counts from the number start_id gives
+    Guid clip{};
+    ClipPart part{};
 };
 std::map<std::pair<std::string, std::string>, ActorSequenceDefinition> g_actor_sequences;
 std::map<std::pair<std::string, std::string>, std::pair<uint64_t, ojson>> g_boot_poses;
 std::vector<uint32_t> g_creature_timed;  // the states of the served ones that are timed
+std::map<uint32_t, ClipPart> g_creature_parts;
 
 // What came of it.
 ojson g_report;
@@ -122,6 +137,8 @@ uint32_t g_voff_code = KILN_CAP_REASON_FAULTED;
 ojson g_vreport;
 std::string g_vhash = kZeroHash;
 const char* g_vhash_kept = kZeroHash;
+const char* g_vlegacy = "";
+const char* g_vcrafters = "";
 std::vector<uint32_t> g_ventered;  // sorted: the merged villager graph's state-input ids (villager_enters)
 double g_vms = 0, g_vput = 0;
 std::string g_vover;    // the mod whose own copy of the villagers' graph Kiln's moves went into ("": the game's, or no mod's name)
@@ -492,6 +509,10 @@ void keep_states() {
         s.machine = keep_str(st.machine ? *st.machine : "");
         s.reason = keep_str(live || !st.reason ? std::string() : *st.reason);
         s.sync = st.sync ? 1u : 0u;
+        s.clip_from = st.part.from;
+        s.clip_to = st.part.to;
+        s.clip_speed = static_cast<float>(st.speed.value_or(st.part.speed));
+        s.playback_flags = (st.timed ? 1u : 0u) | (st.loop ? 2u : 0u) | (st.loop.value_or(false) ? 4u : 0u);
         s.villagers = st.villagers ? 1u : 0u;
         const auto there = g_vstates.find({st.mod, st.name});
         s.villager_status = !st.villagers ? 0u : there != g_vstates.end() ? there->second.first : uint32_t{KILN_PA_UNAVAILABLE};
@@ -555,17 +576,25 @@ void use_numbers() {
         const bool villagers = g_vstate.load() == KILN_PA_MERGED && there != g_vstates.end() && there->second.first == KILN_PA_LIVE;
         if (!villagers && !(players && st.status && *st.status == "live")) continue;
         for (const auto& [name, id] : st.numbers()) ids.own.push_back(id);
-        if (st.timed) ids.own.push_back(start_id(st.id)), ids.timed.push_back({start_id(st.id), progress_id(st.id)});
+        if (st.timed) ids.own.push_back(start_id(st.id)), ids.timed.push_back({start_id(st.id), progress_id(st.id), st.part});
         both = both || (villagers && (st.timed || !st.numbers().empty()));
     }
     if (both && !players) ids.spare = g_vspare;
     else if (both) std::erase_if(ids.spare, [](uint32_t id) { return std::find(g_vspare.begin(), g_vspare.end(), id) == g_vspare.end(); });
-    for (const uint32_t state : g_creature_timed) ids.creature.push_back(start_id(state)), ids.timed.push_back({start_id(state), progress_id(state)});
+    for (const uint32_t state : g_creature_timed) {
+        ids.creature.push_back(start_id(state));
+        const auto it = g_creature_parts.find(state);
+        ids.timed.push_back({start_id(state), progress_id(state), it == g_creature_parts.end() ? ClipPart{} : it->second});
+    }
     const auto sorted = [](auto& list) {
         std::sort(list.begin(), list.end());
         list.erase(std::unique(list.begin(), list.end()), list.end());
     };
-    sorted(ids.own), sorted(ids.creature), sorted(ids.timed);
+    sorted(ids.own), sorted(ids.creature);
+    // A villager can play a player's timed pose by its state id. Keep that pose's clock, once.
+    std::stable_sort(ids.timed.begin(), ids.timed.end(), [](const auto& a, const auto& b) { return a.start < b.start; });
+    const auto same_start = [](const auto& a, const auto& b) { return a.start == b.start; };
+    ids.timed.erase(std::unique(ids.timed.begin(), ids.timed.end(), same_start), ids.timed.end());
     numbers::use(std::move(ids));
 }
 
@@ -763,11 +792,67 @@ std::string other_copy(const std::string& mod) {
     return mod.empty() ? "another copy of the villagers' graph (402df515) is served" : "mod " + mod + " replaces the villagers' graph (402df515)";
 }
 
+std::array<uint8_t, 32> publish_crafter(const Guid& graph, const Bytes& original, const CrafterMerge& result) {
+    Bytes manifest;
+    auto publish = [&](const Guid& id, uint32_t type, const Bytes& bytes, uint32_t flag) {
+        const auto key = key_of(id, type);
+        const auto rc = g_assets->resource_put(g_self, &key, bytes.data(), bytes.size(), flag | KILN_ASSET_PUT_PIN);
+        if (rc != KILN_OK) throw std::runtime_error("kiln.assets refused " + id.text() + " (" + std::to_string(rc) + ")");
+        // A NEW put with a game key is accepted but skipped. Check what
+        // the game would read before publishing any incoming reference.
+        Bytes served;
+        if (flag == KILN_ASSET_PUT_NEW && (!read_resource(id, type, &served) || served != bytes))
+            throw std::runtime_error("kiln.assets did not serve the private resource " + id.text());
+        const auto digest = sha256(bytes.data(), bytes.size());
+        manifest.insert(manifest.end(), digest.begin(), digest.end());
+    };
+    // The game sees only its own graph until all its dependencies exist.
+    // On refusal the pinned private resources have no incoming references.
+    for (const auto& res : result.assets) publish(res.id, res.type, res.bytes, KILN_ASSET_PUT_NEW);
+    Bytes current;
+    if (!read_resource(graph, fnv1a(kGraphType), &current) || current != original)
+        throw std::runtime_error("the crafter graph changed during the merge");
+    publish(graph, fnv1a(kGraphType), result.graph, KILN_ASSET_PUT_OVERRIDE);
+    return sha256(manifest.data(), manifest.size());
+}
+
+// The boot outcome identifies the game templates and the base of each mod clone.
+void crafter_graphs(std::string_view bodies, const Bytes& combat) {
+    using namespace kc::villagercombat;
+    std::set<const Crafter*> done;
+    Bytes fingerprint;
+    for (const Villager& v : kVillagers) {
+        if (!v.rig || done.count(v.rig) || !requested(bodies, v)) continue;
+        done.insert(v.rig);
+        Guid graph, rig;
+        Guid::parse(v.rig->graph, &graph);
+        Guid::parse(v.rig->hierarchy, &rig);
+        auto& report = g_vreport["crafters"][v.rig->graph];
+        fingerprint.insert(fingerprint.end(), graph.b.begin(), graph.b.end());
+        try {
+            Bytes original;
+            if (!read_resource(graph, fnv1a(kGraphType), &original)) throw std::runtime_error("missing crafter graph");
+            auto result = merge_crafter(combat, original, rig, *g_db, read_resource);
+            const auto digest = publish_crafter(graph, original, result);
+            fingerprint.insert(fingerprint.end(), digest.begin(), digest.end());
+            report = {{"graphHash", graph_hash(result.graph)}, {"resources", result.assets.size()}};
+            PA_I("playeranim: %s combat graph %s, %zu resources", v.name, v.rig->graph, result.assets.size());
+        } catch (const std::exception& e) {
+            fingerprint.resize(fingerprint.size() + 32);
+            report["reason"] = e.what();
+            PA_W("playeranim: %s keeps the original graph: %s", v.name, e.what());
+        }
+    }
+    if (!fingerprint.empty()) g_vcrafters = keep(graph_hash(fingerprint));
+}
+
 // In a start with villager combat bodies (kiln.content's row villagers.combat.body, decided in the boot generation's prepare,
 // before the game's entry point) or with states of mods for the villagers: the game's own villager and player graphs, merged, the
 // mods' states added, and put once, pinned. Without either nothing is read and nothing is put. Runs before the player merge, so it
 // reads the game's own player graph, never a merged one.
 void villager_locked() {
+    g_vlegacy = "";
+    g_vcrafters = "";
     g_vother = false;
     g_vover.clear();
     if (!g_cfg.villager) return villager_off("off by kiln/config/playeranim.json (\"villager\": false)", KILN_CAP_REASON_POLICY);
@@ -775,6 +860,7 @@ void villager_locked() {
     body.size = sizeof body;
     const bool bodies = g_caps && g_caps->header.size >= offsetof(KilnCapsApi, find) + sizeof(void*) &&
                         g_caps->find && g_caps->find(KilnStr{kBodyRow, std::strlen(kBodyRow)}, &body) == KILN_OK && body.state == KILN_CAP_AVAILABLE;
+    const std::string bodies_text = bodies && body.text.ptr ? std::string(body.text.ptr, body.text.len) : std::string();
     size_t wanted = 0;
     const std::vector<ModStates> asked = villager_asked(&wanted);
     if (!bodies && !wanted) {
@@ -801,6 +887,10 @@ void villager_locked() {
         g_vover = over;
         return villager_off(g_vother ? other_copy(over) + " and Kiln's moves don't fit it: " + why : why);
     }
+    // Clip lists added by mods may target a different body or a playback clock.
+    // Only the built-in combat styles go onto the eight other skeletons.
+    Bytes base_combat;
+    if (wanted && !bodies_text.empty()) base_combat = *r.graph;
     size_t added = 0;
     if (wanted) {
         // Whatever goes wrong with the mods' states, Kiln's own moves stay: only the states are left out.
@@ -827,6 +917,31 @@ void villager_locked() {
         g_vrow_text = "no villager combat bodies in this start and none of the mods' villager states could be merged: the game's villager graph is served";
         return;
     }
+    // Use the same installed game bytes, mods and (before any clock fallback) poses.
+    // A 33.x client cannot express any state whose only neighbour is a new machine.
+    std::string legacy;
+    if (r.legacy) {
+        legacy = graph_hash(*r.legacy);
+        if (wanted) {
+            try {
+                GraphSource prior;
+                prior.bytes = &*r.legacy;
+                ServedFacts served;
+                auto old = merge(prior, *g_db, asked, [&](const std::string& id) { return served(id); }, nullptr, MergeGraph::Villagers);
+                if (old.graph) legacy = old.report.value("graphHash", std::string());
+                size_t same = 0;
+                for (const auto& st : old.states) {
+                    if (!old.graph || !st.status || *st.status != "live") continue;
+                    const auto it = g_vstates.find({st.mod, st.name});
+                    if (it == g_vstates.end() || it->second.first != KILN_PA_LIVE) legacy.clear();
+                    ++same;
+                }
+                if (same != added || old.report.value("graph", "") == "off") legacy.clear();
+            } catch (...) {
+                legacy.clear();
+            }
+        }
+    }
     g_vserved = graph_hash(*r.graph);
     g_vreport["bytes"]["after"] = r.graph->size();
     const KilnAssetKey k = key_of(villager_graph_guid(), fnv1a(kGraphType));
@@ -842,10 +957,12 @@ void villager_locked() {
     if (g_vother)
         PA_W("playeranim: villager graph: %s: Kiln's moves are %s", other_copy(over).c_str(),
              g_vreport.contains("already") ? "in that copy already" : "merged into that copy, which is served with them");
+    if (!bodies_text.empty()) crafter_graphs(bodies_text, wanted ? base_combat : *r.graph);
     g_vstate.store(KILN_PA_MERGED);
     g_vhash = g_vreport.value("graphHash", std::string(kZeroHash));
+    g_vlegacy = keep(legacy);
     g_ventered = std::move(r.entered);
-    g_vrow_text = "the player's melee, block, hit, stun and die machines and the tools' harvest swing are in the villager graph (" +
+    g_vrow_text = "the player's melee, ranged, block, hit, stun and die machines and the tools' harvest swing are in the villager graph (" +
                   std::to_string(g_vreport["styles"].size()) + " styles)" + (added ? ", with " + std::to_string(added) + " state(s) of mods" : std::string()) +
                   (g_vother ? ", in " + (over.empty() ? std::string("another copy") : "mod " + over + "'s copy") + " of it" : std::string()) + ", hash " + g_vhash;
 }
@@ -966,6 +1083,18 @@ void merge_locked() {
     g_times.total = ms_between(t0, Clock::now());
 }
 
+// Read the same JointAnimation header that supplies the graph's duration. One bad claim affects only its author.
+bool bound_part(std::optional<ServedFacts>& facts, const std::string& clip, ClipPart* part, bool* outside) {
+    try {
+        if (!g_db) return false;
+        if (!facts) facts.emplace();
+        const auto f = (*facts)(clip);
+        if (!f || !f->fps || !f->frame_count || f->root_motion) return false;
+        *outside = part->bound(static_cast<float>(double(f->frame_count) / double(f->fps)));
+        return true;
+    } catch (const std::exception&) { return false; }
+}
+
 void actor_resources() {
     std::string why;
     if (!build_types(&why)) return;
@@ -976,16 +1105,27 @@ void actor_resources() {
         PA_W("playeranim: failed to serve the animation-only stop sequence");
         return;
     }
+    std::optional<ServedFacts> facts;
     for (const auto& [key, def] : g_actor_sequences) {
         const auto& [mod, name] = key;
         if (!boot_includes(mod, def.generation)) continue;
         Guid id;
         Guid::parse(derive(mod, "state", "actor-animation/" + name), &id);
+        auto part = def.part;
+        if (!def.clip.zero()) {
+            bool outside = false;
+            if (!bound_part(facts, def.clip.text(), &part, &outside)) {
+                PA_W("playeranim: %s/%s: a part needs a served clip with a length and no root motion", mod.c_str(), name.c_str());
+                continue;
+            }
+            if (outside) PA_W("playeranim: %s/%s: a requested second is past the end of the clip, using the end", mod.c_str(), name.c_str());
+        }
         if (!playback::register_sequence(*g_db, id, def.state, def.duration, mod + "." + name))
             PA_W("playeranim: %s/%s: animation sequence could not be served", mod.c_str(), name.c_str());
         else {
             PA_I("playeranim: %s/%s: animation-only sequence %s%s", mod.c_str(), name.c_str(), id.text().c_str(), def.timed ? ", on the server's clock" : "");
             if (def.timed) g_creature_timed.push_back(fnv_guid(def.state));
+            if (!def.clip.zero()) g_creature_parts.emplace(fnv_guid(def.state), part);
         }
     }
 }
@@ -1007,6 +1147,7 @@ void merge_boot_poses() {
     std::map<std::string, size_t> file_counts;
     for (const ModStates& input : g_mods) ++file_counts[input.mod];
     std::map<std::string, size_t> boot_slots;
+    std::optional<ServedFacts> facts;
     for (const auto& [key, definition] : g_boot_poses) {
         const auto& [mod, name] = key;
         const auto manifest = manifests.find(mod);
@@ -1024,7 +1165,9 @@ void merge_boot_poses() {
             continue;
         }
         const auto& [folder, fields] = manifest->second;
-        const ojson doc = {{"format", 1}, {"states", {{name, definition.second}}}};
+        ojson file_state = definition.second;
+        if (pose) file_state.erase("part");
+        const ojson doc = {{"format", 1}, {"states", {{name, file_state}}}};
         ModStates loaded;
         try {
             loaded = load_bytes(doc.dump(), mod, fields.side, fields.clients, pose ? "OnBoot player pose" : "OnBoot player state");
@@ -1032,7 +1175,17 @@ void merge_boot_poses() {
             PA_W("playeranim: %s/%s: OnBoot %s rejected: %s", mod.c_str(), name.c_str(), what, e.what());
             continue;
         }
-        for (State& st : loaded.states) st.from_boot = true;
+        for (State& st : loaded.states) {
+            st.from_boot = true;
+            if (st.status || !pose || !definition.second.contains("part")) continue;
+            bool outside = false;
+            if (!st.clip || !read_part(definition.second.at("part"), st.loop.value_or(true), &st.part) ||
+                !bound_part(facts, *st.clip, &st.part, &outside)) {
+                st.refuse("a part needs a served clip with a length and no root motion");
+                continue;
+            }
+            if (outside) st.warn("a requested second is past the end of the clip, using the end");
+        }
         if (file_counts[mod] > 1) {
             const auto [slot, inserted] = boot_slots.emplace(mod, g_mods.size());
             if (inserted) g_mods.push_back(std::move(loaded));
@@ -1444,7 +1597,16 @@ StageAnswer decide_define(KilnStr json, std::unique_lock<std::mutex>& lock) {
         };
         // The same, for a definition as player-states.json writes it: checked now by the file's reader.
         const auto read_once = [&](const ojson& definition, const char* what) -> StageAnswer {
-            const ojson file = {{"format", kFormat}, {"states", {{name, definition}}}};
+            ojson state = definition;
+            if (state.contains("part") && doc.contains("pose")) {
+                ClipPart part;
+                if (!read_part(state.at("part"), state.value("loop", true), &part))
+                    return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "a clip part needs distinct nonnegative seconds and positive speed");
+                if (state.contains("blend") || state.contains("speed") || (part.loop && !state.value("timed", false)))
+                    return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "a clip part uses one timed clip and its own speed");
+                state.erase("part");
+            }
+            const ojson file = {{"format", kFormat}, {"states", {{name, state}}}};
             ModStates loaded;
             try {
                 loaded = load_bytes(file.dump(-1, ' ', false, ojson::error_handler_t::replace), mod, std::string("both"), std::string("mod"), what);
@@ -1467,7 +1629,7 @@ StageAnswer decide_define(KilnStr json, std::unique_lock<std::mutex>& lock) {
             if (!pose->is_object() || pose->value("kind", "") != "pose")
                 return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "\"pose\": an object with \"kind\": \"pose\"");
             const bool more = pose->contains("blend") || pose->contains("loop") || pose->contains("timed") || pose->contains("sync") ||
-                              pose->contains("villagers");  // DefinePlayerPose
+                              pose->contains("villagers") || pose->contains("part") || pose->contains("speed");  // DefinePlayerPose
             return more ? read_once(*pose, "OnBoot player pose") : staged_once(*pose);
         }
         if (!doc.contains("state") && !doc.contains("duration"))
@@ -1479,10 +1641,22 @@ StageAnswer decide_define(KilnStr json, std::unique_lock<std::mutex>& lock) {
             return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "\"state\": a GUID and \"duration\": 6 to 216000 ticks of 60 Hz");
         const auto duration = static_cast<uint32_t>(ticks.get<uint64_t>());
         const bool timed = doc.value("timed", false);  // ActorAnimations.DefineTimedSequence
+        ActorSequenceDefinition next{generation, target, duration, timed};
+        if (const auto p = doc.find("part"); p != doc.end()) {
+            if (!timed || !Guid::parse(p->at("clip").get<std::string>(), &next.clip) || next.clip.zero() ||
+                !read_part(*p, p->at("loop").get<bool>(), &next.part))
+                return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "a sequence part needs a timed state, a clip, two different seconds and positive speed");
+        }
         const auto it = g_actor_sequences.find(key);
-        if (it == g_actor_sequences.end())
-            return {KILN_OK, {}, [key, generation, target, duration, timed] { g_actor_sequences.emplace(key, ActorSequenceDefinition{generation, target, duration, timed}); }};
-        if (it->second.generation == generation && it->second.duration == duration && it->second.state == target && it->second.timed == timed) return {};
+        if (it == g_actor_sequences.end()) {
+            // The start travels by state id. Two sequences for one state cannot give that number different meanings.
+            if (timed) for (const auto& [other, def] : g_actor_sequences)
+                if (def.timed && def.state == target && (def.clip != next.clip || def.part != next.part))
+                    return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "another sequence uses this state's clock for a different part");
+            return {KILN_OK, {}, [key, next] { g_actor_sequences.emplace(key, next); }};
+        }
+        if (it->second.generation == generation && it->second.duration == duration && it->second.state == target && it->second.timed == timed &&
+            it->second.clip == next.clip && it->second.part == next.part) return {};
         return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "already declared in this start's OnBoot with another definition");
     } catch (const ojson::exception&) {
         return refuse_define(KILN_ERR_INVALID_ARGUMENT, "a definition has \"mod\", \"name\" and \"generation\", then \"playerState\", \"pose\", "
@@ -1678,6 +1852,14 @@ KilnStr KILN_CALL t_villager_hash() {
     std::lock_guard lock(g_mu);
     return KilnStr{g_vhash_kept, std::strlen(g_vhash_kept)};
 }
+KilnStr KILN_CALL t_villager_legacy_hash() {
+    std::lock_guard lock(g_mu);
+    return KilnStr{g_vlegacy, std::strlen(g_vlegacy)};
+}
+KilnStr KILN_CALL t_villager_crafter_hash() {
+    std::lock_guard lock(g_mu);
+    return KilnStr{g_vcrafters, std::strlen(g_vcrafters)};
+}
 int32_t KILN_CALL t_villager_enters(uint32_t id) {
     if (g_vstate.load() != KILN_PA_MERGED) return 0;
     std::lock_guard lock(g_mu);
@@ -1711,6 +1893,8 @@ const KilnPlayerAnimApi kTable = {
     &playback::clock_now,
     &t_graph_info,
     &t_graph_enters,
+    &t_villager_legacy_hash,
+    &t_villager_crafter_hash,
 };
 
 // kiln/config/playeranim.json. Missing or broken: the defaults.

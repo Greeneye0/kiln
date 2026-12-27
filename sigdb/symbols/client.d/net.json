@@ -224,6 +224,62 @@
           "pattern": "49 8D 46 {net/rec.name:d8} 41 B9 01 00 00 00 F2 0F 10 05 ?? ?? ?? ?? 48 8D 15 ?? ?? ?? ?? B1 03 F2 0F 11 45 ?? C7 44 24 ?? 27 00 00 00 48 89 5C 24 ?? 48 89 44 24 ?? E8 ?? ?? ?? ?? 41 8B 56 {net/rec.entity:d8} 45 33 C0"
         }
       ]
+    },
+    "net/SessionCreate": {
+      "comment": "The function that makes the game's one network session, called once by the app's creation step: rcx = result, rdx = the parent heap (Game_ClientPermanent), r8 = the session config, a local of the caller. The config holds the sizes of the three message heaps (send, receive, meta); the game reads them only inside this call (docs/re/network.md \"The store for received messages\").",
+      "find": [
+        {
+          "pattern": "40 55 56 57 41 54 41 56 48 83 EC 30 4C 8B E2 48 8B F1 49 8B CC 33 D2 49 8B E8 E8"
+        }
+      ]
+    },
+    "@net.receive_store.init": {
+      "comment": "net/SessionCreate passes the caller's config on to the session init unchanged (mov r8, rbp): the init is where the heaps are made.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "net/SessionCreate",
+            "size": 512
+          },
+          "pattern": "4C 8B C5 4C 8D 4C 24 ?? 48 89 43 18 49 8B D4 49 8D 8E ?? ?? ?? ?? E8 {net/SessionInit:rel32}"
+        }
+      ]
+    },
+    "@net.receive_store.receive": {
+      "comment": "The receive heap's size is the config field the init passes to the heap create: SessionMessageReceiveAllocator, then the meta heap's name (27 characters).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "net/SessionInit",
+            "size": 1536
+          },
+          "pattern": "48 3B C8 75 ?? 4C 8B 47 {net/session_config.receive:d8} 48 8D 45 ?? 49 8D 8E ?? ?? ?? ?? 48 89 44 24 20 49 8B D4 E8 ?? ?? ?? ?? 48 8D 05 ?? ?? ?? ?? 48 C7 45 ?? 1B 00 00 00"
+        }
+      ]
+    },
+    "@net.receive_store.send": {
+      "comment": "The send heap's size, the call before the receive heap's name (30 characters).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "net/SessionInit",
+            "size": 1536
+          },
+          "pattern": "49 8B D4 4C 8B 47 {net/session_config.send:d8} E8 ?? ?? ?? ?? 48 8D 05 ?? ?? ?? ?? 48 C7 45 ?? 1E 00 00 00"
+        }
+      ]
+    },
+    "@net.receive_store.meta": {
+      "comment": "The meta heap's size; what follows is the next heap's own setup.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "net/SessionInit",
+            "size": 1536
+          },
+          "pattern": "4C 8B 47 {net/session_config.meta:d8} 48 8D 45 ?? 49 8D 8E ?? ?? ?? ?? 48 89 44 24 20 49 8B D4 E8 ?? ?? ?? ?? 49 8D 8E ?? ?? ?? ?? 41 B9 08 00 00 00"
+        }
+      ]
     }
   },
   "constants": {
@@ -282,6 +338,15 @@
       "min_votes": 1
     },
     "net/rec.entity": {
+      "min_votes": 1
+    },
+    "net/session_config.send": {
+      "min_votes": 1
+    },
+    "net/session_config.receive": {
+      "min_votes": 1
+    },
+    "net/session_config.meta": {
       "min_votes": 1
     }
   },
@@ -360,6 +425,31 @@
       ],
       "constants": [
         "net/gs.sockets"
+      ]
+    },
+    "net.receive_store": {
+      "symbols": [
+        "net/SessionCreate",
+        "@net.receive_store.init",
+        "@net.receive_store.receive"
+      ],
+      "constants": [
+        "net/session_config.receive"
+      ]
+    },
+    "net.receive_store_room": {
+      "symbols": [
+        "@net.receive_store.send",
+        "@net.receive_store.meta"
+      ],
+      "constants": [
+        "net/session_config.send",
+        "net/session_config.meta",
+        "build/tlsf.heap",
+        "build/tlsf.stats_used",
+        "build/heap.capacity",
+        "build/heap.name_ptr",
+        "build/heap.name_len"
       ]
     }
   }

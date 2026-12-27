@@ -206,7 +206,8 @@ public static class CharacterData
         public static bool MigrateFromPlayerData(CharacterKey character, string key, params ulong[] playerIds) =>
             CharacterStore.Migrate(CarriedPrefix, character, key, playerIds, "CharacterData.Carried.MigrateFromPlayerData");
 
-        /// <summary>The revision of this character's carried data on this server (+1 each time a save finds a change).</summary>
+        /// <summary>The revision of this character's carried data on this server (+1 each time a save finds a change,
+        /// and one back when a returning player's copy does not have the last update).</summary>
         public static long Revision(CharacterKey character) => CharacterStore.RevisionOf(character);
     }
 
@@ -485,6 +486,15 @@ internal static class CharacterStore
     internal static long SentOf(CharacterKey c) => Meta(c, "sent");
 
     internal static void SetSent(CharacterKey c, long revision) => SetMeta(c, "sent", revision);
+
+    /// <summary>The revision of the last update sent to a player's game, when it carried storage (0: none, or that update did
+    /// not): the next join looks for it in their copy, and it goes on counting only if it is there.</summary>
+    internal static long LeftOf(CharacterKey c) => Meta(c, "left");
+
+    internal static void SetLeft(CharacterKey c, long revision)
+    {
+        if (LeftOf(c) != revision) SetMeta(c, "left", revision);
+    }
 
     /// <summary>The last storage pair this world sent to the character's copy (<see cref="PlayerStorageDocument.PairId(long, long, string)"/>, 0: none).</summary>
     internal static long StorageSentOf(CharacterKey c) => Meta(c, "storageSent");

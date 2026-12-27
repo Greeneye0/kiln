@@ -7,6 +7,7 @@
 // BlendSpace_1D inputs synced with Walk's, and Main/Run accepts Sprint too when absent; the graph's inputs, usedInputIds and
 // syncNodes follow; the villager's own nodes stay byte for byte except Walk's selector, Run's selector and Main.
 #include "villager.h"
+#include "crafter_clip.h"
 
 #include <algorithm>
 #include <chrono>
@@ -154,21 +155,31 @@ std::unordered_set<Id> closure(const Graph& g, const std::vector<Id>& roots) {
 
 // Rule 3: the state-input ids a condition enters on, in order.
 void entry_ids_of(const Graph& g, const Value* cond, const std::string& where, std::vector<uint64_t>* out) {
-    if (!cond) off(where + ": its entry has no condition");
-    const std::string t = py_str(cond->at("type"));
-    if (t == "IdParameterEqualsConstant" || t == "IdParameterEqualsConstantList") {
-        const uint64_t input = cond->at("parameterHash").id();
-        if (input != kStateInput) off(where + ": its entry compares input " + h(input) + ", not the state input");
-        if (t == "IdParameterEqualsConstant") out->push_back(cond->at("value").id());
-        else
-            for (const Value& x : list_of(cond->at("values")).items) out->push_back(x.id());
-        return;
+    // Condition graphs can come from another mod. Traverse each node once,
+    // children first in their authored order, without recursing on game data.
+    std::vector<const Value*> todo{cond};
+    std::unordered_set<Id> seen;
+    while (!todo.empty()) {
+        auto* current = todo.back();
+        todo.pop_back();
+        if (!current) off(where + ": its entry has no condition");
+        if (!seen.insert(id_of(*current)).second) continue;
+        const std::string t = py_str(current->at("type"));
+        if (t == "IdParameterEqualsConstant" || t == "IdParameterEqualsConstantList") {
+            const uint64_t input = current->at("parameterHash").id();
+            if (input != kStateInput) off(where + ": its entry compares input " + h(input) + ", not the state input");
+            if (t == "IdParameterEqualsConstant") out->push_back(current->at("value").id());
+            else
+                for (const Value& x : list_of(current->at("values")).items) out->push_back(x.id());
+        } else if (t == "BoolOrMultiple") {
+            const auto& entries = list_of(current->at("entries")).items;
+            for (auto it = entries.rbegin(); it != entries.rend(); ++it) {
+                const auto* child = g.node(it->id());
+                if (child && g.by_id.at(it->id()) >= g.by_id.at(id_of(*current))) off(where + ": its entry points forward");
+                todo.push_back(child);
+            }
+        } else off(where + ": its entry is a " + t + ", not a compare of the state input");
     }
-    if (t == "BoolOrMultiple") {
-        for (const Value& e : list_of(cond->at("entries")).items) entry_ids_of(g, g.node(e.id()), where, out);
-        return;
-    }
-    off(where + ": its entry is a " + t + ", not a compare of the state input");
 }
 
 template <class T>
@@ -532,9 +543,7 @@ Value make_loco_blend(const Value& proto_bs, Id nid, const Value& proto_speed, V
                     {"preventFromRest", Value::boolean(false)}});
 }
 
-void validate_villager(const TypeDb& types, const Value& pristine, const Value& player, const Value& merged, const std::unordered_set<Id>& copies,
-                       const std::unordered_set<Id>& kiln, Id main_id, const std::unordered_map<Id, std::string>& changed_parents, Id walk_sel_id,
-                       Id run_sel_id, std::optional<size_t> run_gt_idx) {
+std::vector<const Value*> validate_links(const TypeDb& types, const Value& merged) {
     const std::vector<Value>& wrapped = list_of(merged.at("nodeDefinitions")).items;
     std::vector<const Value*> nodes;
     for (const Value& w : wrapped) nodes.push_back(&wrapped_value(w));
@@ -588,6 +597,14 @@ void validate_villager(const TypeDb& types, const Value& pristine, const Value& 
         for (size_t i = lim; i < g.items.size() && !bad; ++i) bad = !equal(g.items[i], blank);
         if (bad) off("machine " + py_str(v->at("debugName")) + ": numGlobalTransitions " + std::to_string(n) + " does not match its entries");
     }
+    return nodes;
+}
+
+void validate_villager(const TypeDb& types, const Value& pristine, const Value& player, const Value& merged, const std::unordered_set<Id>& copies,
+                       const std::unordered_set<Id>& kiln, Id main_id, const std::unordered_map<Id, std::string>& changed_parents, Id walk_sel_id,
+                       Id run_sel_id, std::optional<size_t> run_gt_idx) {
+    const auto nodes = validate_links(types, merged);
+    const auto& wrapped = list_of(merged.at("nodeDefinitions")).items;
     // the villager's nodes: all there, in order, equal except Walk/Run's SelectPoseByBool (inputA/inputB) and Main (states/globalTransitions)
     const std::vector<Value>& before = list_of(pristine.at("nodeDefinitions")).items;
     std::vector<const Value*> by_pos;
@@ -694,6 +711,126 @@ void validate_villager(const TypeDb& types, const Value& pristine, const Value& 
     for (const char* f : lists) check_shape(types, types.get(KPA_NODE "ParameterList"), merged.at(f), f);
 }
 
+// Ranged attacks may use only an overlay, with Main still in Idle. Keep the villager's
+// own lean and locomotion under both layers. Accept a 33.x combat graph as input too.
+void ranged(const TypeDb& types, Value& value, Graph& gp, ojson& report) {
+    const std::string grounded = "SM_GroundedLocomotion";
+    const auto places = gp.states_named("Ranged_FullBody", &grounded);
+    std::vector<Value*> additive, override_layer;
+    for (Value* m : gp.machines) {
+        if (text_is(m->at("debugName"), "SM_Ranged_Attack_Additive")) additive.push_back(m);
+        if (text_is(m->at("debugName"), "SM_UpperBodyOverride")) override_layer.push_back(m);
+    }
+    if (places.empty() && additive.empty() && override_layer.empty()) return;
+    Graph gv(value);
+    const auto [state, parent] = one(places, "the player's grounded ranged state");
+    const Id sid = id_of(*state);
+    std::vector<const Value*> entries;
+    const auto& transitions = list_of(parent->at("globalTransitions")).items;
+    for (size_t i = 0; i < transitions.size() && int64_t(i) < sint_of(parent->at("numGlobalTransitions")); ++i)
+        if (transitions[i].at("toState").id() == sid) entries.push_back(&transitions[i]);
+    const Value& entry = *one(entries, "the player's grounded ranged transition");
+    const Id cond = entry.at("conditionNode").id();
+    std::vector<uint64_t> inputs, keys;
+    entry_ids_of(gp, gp.node(cond), "the player's grounded ranged state", &inputs);
+    for (Id id : inputs)
+        if (std::find(keys.begin(), keys.end(), id) == keys.end()) keys.push_back(id);
+    const Value* bow = one(additive, "the player's machine SM_Ranged_Attack_Additive");
+    const Value* wand = one(override_layer, "the player's machine SM_UpperBodyOverride");
+    if (bow->at("parentStateMachineStateId").id() || wand->at("parentStateMachineStateId").id())
+        off("the player's ranged layers are not root machines");
+    auto reached = closure(gp, {sid, cond, id_of(*bow), id_of(*wand)});
+    // The moving pickaxe overlay uses the full-body Mine's cache. Do not share a changed pose.
+    for (Id x : closure(gp, {id_of(*bow), id_of(*wand)})) {
+        const Value* v = gp.node(x);
+        if (!type_is(*v, "SaveCachedPose") || !text_is(v->at("debugName"), "Mining") || !gv.node(x)) continue;
+        for (Id y : closure(gp, {x})) {
+            if (!gv.node(y) || !equal(*gv.node(y), *gp.node(y))) off("the villager's mining pose differs from the player's");
+            reached.erase(y);
+        }
+    }
+    // Append to Main, so even mods adding poses inside Combat keep their 33.x indices.
+    Value* wrapper = gv.node(villager_node_id("wrapper"));
+    Value* combat = wrapper ? gv.node(wrapper->at("parentStateMachineId").id()) : nullptr;
+    Value* root = gv.node(value.at("rootNode").id());
+    if (!combat || !root || !type_is(*root, "PoseResult")) off("the villager's root is not a pose");
+    const Id a = villager_node_id("ranged"), b = villager_node_id("upper");
+    report["states"].push_back("SM_GroundedLocomotion/Ranged_FullBody");
+    report["entryIds"] = report["entryIds"].get<size_t>() + keys.size();
+    report["copies"] = report["copies"].get<size_t>() + reached.size();
+    auto& gts = list_of(combat->at("globalTransitions")).items;
+    const size_t n = static_cast<size_t>(sint_of(combat->at("numGlobalTransitions")));
+    if (gv.ids.count(a) || gv.ids.count(b)) {
+        Value *low = gv.node(a), *high = gv.node(b);
+        if (root->at("input").id() != b || !low || !high || !type_is(*low, "LayerBlend") || !type_is(*high, "LayerBlend") ||
+            high->at("base").id() != a || high->at("layer").id() != id_of(*wand) || low->at("layer").id() != id_of(*bow) ||
+            n > gts.size() || std::none_of(gts.begin(), gts.begin() + n, [&](auto& gt) { return equal(gt, entry); }) ||
+            !gv.list_ids(*combat, "states").count(sid) ||
+            std::any_of(reached.begin(), reached.end(), [&](Id x) { return !gv.node(x); }))
+            off("the villager's ranged states are incomplete");
+        validate_links(types, value);
+        return;
+    }
+    if (std::any_of(reached.begin(), reached.end(), [&](Id x) { return gv.ids.count(x) || x == a || x == b; }) ||
+        std::any_of(keys.begin(), keys.end(), [&](Id x) { return gv.compared.count(x); }))
+        off("the villager's graph already uses a ranged node or state id");
+    if (n >= kMaxGlobal || n >= gts.size()) off("the villager's Main has no room for a ranged transition");
+    list_of(combat->at("states")).items.push_back(Value::hk(sid));
+    gts[n] = entry;
+    combat->set("numGlobalTransitions", Value::integer(n + 1));
+    const Value* lean = gv.node(root->at("input").id());
+    if (!lean || !type_is(*lean, "LayerBlend") || !text_is(lean->at("blendOptions").at("blendMode"), "Additive"))
+        off("the villager's lean is not an additive layer");
+    std::vector<const Value*> upper_layers;
+    for (const Value* v : gp.nodes) {
+        if (!type_is(*v, "LayerBlend")) continue;
+        const Value* layer = gp.node(v->at("layer").id());
+        if (layer && type_is(*layer, "Container") && text_is(layer->at("debugName"), "UpperBodyOverride") &&
+            text_is(v->at("blendOptions").at("blendMode"), "Override")) upper_layers.push_back(v);
+    }
+    const Value* upper = one(upper_layers, "the player's upper-body layer");
+    const Id root_id = id_of(*root), machine_id = id_of(*combat);
+    Value low = copy_of("LayerBlend", *lean, {{"id", Value::hk(a)}, {"base", lean->at("id")}, {"layer", bow->at("id")}});
+    Value high = copy_of("LayerBlend", *upper, {{"id", Value::hk(b)}, {"base", Value::hk(a)}, {"layer", wand->at("id")}});
+    root->set("input", Value::hk(b));
+    std::vector<Value> nodes;
+    nodes.reserve(gv.wrapped->size() + reached.size() + 2);
+    for (auto& w : *gv.wrapped) {
+        const Id id = id_of(wrapped_value(w));
+        if (id == machine_id) {
+            for (const auto& source : *gp.wrapped) {
+                const Id x = id_of(wrapped_value(source));
+                if (!reached.count(x)) continue;
+                nodes.push_back(source);
+                if (x == sid) wrapped_value(nodes.back()).set("parentStateMachineId", Value::hk(machine_id));
+            }
+        }
+        if (id == root_id) {
+            nodes.push_back(std::move(low));
+            nodes.push_back(std::move(high));
+        }
+        nodes.push_back(std::move(w));
+    }
+    *gv.wrapped = std::move(nodes);
+    auto& used = list_of(value.at("usedInputIds").at("parameterIds")).items;
+    const size_t before = used.size();
+    std::vector<const Value*> now;
+    for (const auto& w : *gv.wrapped) now.push_back(&wrapped_value(w));
+    used.clear();
+    for (Id x : used_rule(now)) used.push_back(Value::hk(x));
+    report["usedInputIds"] = report["usedInputIds"].get<size_t>() + used.size() - before;
+    for (const auto& link : list_of(gp.value->at("syncNodes")).items) {
+        const bool x = reached.count(link.at("node1").id()), y = reached.count(link.at("node2").id());
+        if (!x && !y) continue;
+        if (x && y) list_of(value.at("syncNodes")).items.push_back(link);
+        auto& count = report["syncNodes"][x && y ? "added" : "dropped"];
+        count = count.get<size_t>() + 1;
+    }
+    report["nodesAdded"] = report["nodesAdded"].get<size_t>() + reached.size() + 2;
+    report.erase("already");
+    validate_links(types, value);
+}
+
 class VillagerMerger {
 public:
     VillagerMerger(const TypeDb& types, const std::string& missing_field) : types_(types), missing_(missing_field) {}
@@ -723,25 +860,27 @@ public:
             if (enc.encode(gt, player, kGraphType) != *praw) off("the player's graph does not encode back to its own bytes with this reflection");
             const Value pristine = value;  // the Python decodes the same bytes again: the same value
             Graph gv(value), gp(player);
-            if (moves_there(gv, gp, &report_)) {
-                std::set<uint32_t> ids;
-                for (uint64_t x : ids_of(value.at("usedInputIds").at("parameterIds"))) ids.insert(static_cast<uint32_t>(x));
-                r.entered.assign(ids.begin(), ids.end());
-                return done("merged", std::nullopt, vraw->size(), *vraw);
+            if (!moves_there(gv, gp, &report_)) {
+                if (ids_of(value.at("usedInputIds").at("parameterIds")) != used_rule(std::vector<const Value*>(gv.nodes.begin(), gv.nodes.end())))
+                    off("the villager's usedInputIds do not follow the game's rule (every id compare, node by node)");
+                Found f = find(gv, gp);
+                const Id main_id = id_of(*f.main);
+                const Id walk_sel_id = id_of(*f.loco.walk_sel);
+                const Id run_sel_id = id_of(*f.loco.run_sel);
+                std::unordered_set<Id> copies, kiln;
+                std::unordered_map<Id, std::string> changed;
+                std::optional<size_t> run_gt_idx;
+                build(gv, gp, f, &copies, &kiln, &changed, &run_gt_idx);
+                validate_villager(types_, pristine, player, value, copies, kiln, main_id, changed, walk_sel_id, run_sel_id, run_gt_idx);
             }
-            if (ids_of(value.at("usedInputIds").at("parameterIds")) != used_rule(std::vector<const Value*>(gv.nodes.begin(), gv.nodes.end())))
-                off("the villager's usedInputIds do not follow the game's rule (every id compare, node by node)");
-            Found f = find(gv, gp);
-            const Id main_id = id_of(*f.main);
-            const Id walk_sel_id = id_of(*f.loco.walk_sel);
-            const Id run_sel_id = id_of(*f.loco.run_sel);
-            std::unordered_set<Id> copies, kiln;
-            std::unordered_map<Id, std::string> changed;
-            std::optional<size_t> run_gt_idx;
-            build(gv, gp, f, &copies, &kiln, &changed, &run_gt_idx);
-            validate_villager(types_, pristine, player, value, copies, kiln, main_id, changed, walk_sel_id, run_sel_id, run_gt_idx);
+            // Keep the exact 33.x bytes for the old peer's comparison, before adding
+            // the new states. A graph which already has them supplies no legacy pair.
+            if (!gv.ids.count(villager_node_id("ranged")))
+                r.legacy = enc.encode(gt, value, kGraphType);
+            ranged(types_, value, gp, report_);
             Bytes merged = enc.encode(gt, value, kGraphType);
             const Value back = dec.decode(gt, merged.data(), merged.size(), 0, kGraphType);
+            if (r.legacy && *r.legacy == merged) r.legacy.reset();
             if (!equal(back, value) || enc.encode(gt, back, kGraphType) != merged) off("the merged graph does not decode to itself");
             std::set<uint32_t> entered;
             for (uint64_t x : ids_of(value.at("usedInputIds").at("parameterIds"))) entered.insert(static_cast<uint32_t>(x));
@@ -1042,6 +1181,159 @@ std::vector<uint32_t> graph_entered_ids(const Bytes& graph, const TypeDb& types)
 VillagerMergeResult merge_villager(const Bytes* villager, const Bytes* player, const TypeDb& types, const std::string& missing_field) {
     VillagerMerger m(types, missing_field);
     return m.run(villager, player);
+}
+
+// The crafters have one Main with room for three more transitions. Graft only
+// Combat, ranged and Run onto it. The authored idle, work, dialogue, walk,
+// lean, slots and hierarchy all remain the crafter's.
+CrafterMerge merge_crafter(const Bytes& combat, const Bytes& original, const Guid& hierarchy,
+                           const TypeDb& types, const ResourceReader& read) {
+    const Type* gt = types.get(kGraphType);
+    if (!gt) off("missing animation graph layout");
+    const Decoder dec(types, kMaxArray);
+    const Encoder enc(types);
+    Value source = dec.decode(gt, combat.data(), combat.size(), 0, kGraphType);
+    Value dst = dec.decode(gt, original.data(), original.size(), 0, kGraphType);
+    if (enc.encode(gt, dst, kGraphType) != original || !text_is(dst.at("hierarchy"), hierarchy.text()))
+        off("the crafter graph or its hierarchy has changed");
+    Graph src(source), g(dst);
+    const std::string main_name = kMain;
+    auto [run, donor] = one(src.states_named(kRun, &main_name), "the villagers' Run state");
+    auto [range, parent] = one(src.states_named("Ranged_FullBody", &main_name), "the villagers' ranged state");
+    auto* main = one(g.machines, "the crafter's Main machine");
+    auto* root = g.node(dst.at("rootNode").id());
+    if (parent != donor || !text_is(main->at("debugName"), kMain) || !root || !type_is(*root, "PoseResult"))
+        off("the crafter graph has a different root");
+    auto node = [&](const char* name) -> Value& {
+        Value* n = src.node(villager_node_id(name));
+        if (!n) off(std::string("the combat graph lacks ") + name);
+        return *n;
+    };
+    const Id lower = id_of(node("ranged")), upper = id_of(node("upper"));
+    const Id wrapper = id_of(node("wrapper")), run_id = id_of(*run), ranged_id = id_of(*range);
+    auto* run_pose = src.node(run->at("poseResult").id());
+    if (!run_pose || !type_is(*run_pose, "PoseResult")) off("the villagers' Run pose is missing");
+    run_pose->set("input",node("run.a").at("id"));
+    std::vector<Id> roots{node("ranged").at("layer").id(), node("upper").at("layer").id()};
+    auto& states = list_of(main->at("states")).items;
+    auto& entries = list_of(main->at("globalTransitions")).items;
+    size_t n = sint_of(main->at("numGlobalTransitions"));
+    for (Id id : {wrapper, ranged_id, run_id}) {
+        const auto& transitions = list_of(donor->at("globalTransitions")).items;
+        std::vector<const Value*> matches;
+        for (const auto& t : transitions)
+            if (t.at("toState").id() == id) matches.push_back(&t);
+        const auto& t = *one(matches,"a combat transition");
+        if (n >= entries.size() || n >= kMaxGlobal) off("the crafter has no free transition");
+        std::vector<uint64_t> inputs;
+        entry_ids_of(src, src.node(t.at("conditionNode").id()), "a combat transition", &inputs);
+        for (Id input : inputs)
+            if (g.compared.count(input)) off("the crafter already uses state " + h(input));
+        entries[n++] = t;
+        states.push_back(Value::hk(id));
+        roots.push_back(id);
+        roots.push_back(t.at("conditionNode").id());
+    }
+    main->set("numGlobalTransitions",Value::integer(n));
+    auto copied = closure(src,roots);
+    const Id main_id = id_of(*main), root_id = id_of(*root);
+    node("ranged").set("base",root->at("input"));
+    root->set("input", Value::hk(upper));
+    for (auto* v : {&node("wrapper"),range,run}) v->set("parentStateMachineId",Value::hk(main_id));
+    if (copied.count(lower) || copied.count(upper)) off("the combat states depend on the root layer");
+    copied.insert(lower);
+    copied.insert(upper);
+    for (Id id : copied)
+        if (g.ids.count(id)) off("a combat node id is used by the crafter");
+    auto& slots = list_of(dst.at("slotBoneIndexMapping")).items;
+    for (size_t s : {8u,9u})
+        if (!slots.at(s).u) slots.at(s) = slots.at(s+6);
+
+    auto load = [&](const Guid& id, const char* type) {
+        Bytes bytes;
+        if (!read(id, fnv1a(type), &bytes) || bytes.empty()) off(std::string("missing ") + type + " " + id.text());
+        return bytes;
+    };
+    constexpr const char* rig = "keen::ModelHierarchyResource";
+    const retarget::Format format(types);
+    const retarget::Rig player(format,load(source.at("hierarchy").g,rig)), dest(format,load(hierarchy,rig));
+    const retarget::Mapping map(player,dest);
+    for (size_t s : {8u,9u,14u,15u})
+        if (!slots.at(s).u || slots.at(s).u >= dest.count) off("missing weapon hand");
+    CrafterMerge result;
+    std::map<std::pair<std::array<uint8_t,16>,bool>,Guid> converted;
+    std::set<std::array<uint8_t,16>> notifications;
+    auto convert = [&](Guid old, bool mask) {
+        const auto key = std::make_pair(old.b,mask);
+        if (auto it = converted.find(key); it != converted.end()) return it->second;
+        const char* type = mask ? "keen::anim_graph::BoneMaskResource" : kJointAnim;
+        const auto name = std::string("kiln.villager.") + hierarchy.text() + "." + type + "." + old.text();
+        auto digest = sha256(name.data(), name.size());
+        Guid id;
+        std::copy_n(digest.begin(),id.b.size(),id.b.begin());
+        Bytes data = load(old,type);
+        try {
+            result.assets.push_back({id,fnv1a(type),mask ? map.mask(data) : map.clip(format,data)});
+        } catch (const std::exception& e) {
+            off(old.text() + ": " + e.what());
+        }
+        if (!mask) {
+            Bytes seq;
+            if (read(old,fnv1a(kSequences),&seq) && !seq.empty()) {
+                result.assets.push_back({id,fnv1a(kSequences),std::move(seq)});
+                notifications.insert(id.b);
+            }
+        }
+        converted.emplace(key,id);
+        return id;
+    };
+    // RootMotionAnimation is a separate, skeleton-independent resource. Its
+    // original GUID and hash stay together. Sequence containers follow the clip.
+    auto retarget_node = [&](auto&& self, Value& v) -> void {
+        for (const char* field : {"animation","animationGenderAlternative","additiveReferenceAnimation",
+                                  "additiveReferenceAnimationGenderAlternative","boneMask"}) {
+            auto* p = v.get(field);
+            if (!p || p->k != VK::Guid || p->g.zero()) continue;
+            const bool mask = std::string_view(field) == "boneMask";
+            p->g = convert(p->g,mask);
+            if (!mask) v.at(std::string(field)+"Hash") = Value::hk(fnv_guid(p->g));
+            if (std::string_view(field) == "animation" && v.get("hasSequences") && v.at("hasSequences").u &&
+                !notifications.count(p->g.b)) off("missing notification resource for a combat clip");
+        }
+        for (auto& part : v.items) self(self,part);
+    };
+    std::vector<Value> merged;
+    merged.reserve(g.wrapped->size()+copied.size());
+    for (auto& w : *g.wrapped) {
+        Id id = id_of(wrapped_value(w));
+        if (id == main_id || id == root_id) {
+            for (auto& x : *src.wrapped) {
+                auto& v = wrapped_value(x);
+                Id nid = id_of(v);
+                if (!copied.count(nid) || ((nid == lower || nid == upper) != (id == root_id))) continue;
+                retarget_node(retarget_node,v);
+                merged.push_back(x);
+            }
+        }
+        merged.push_back(std::move(w));
+    }
+    *g.wrapped = std::move(merged);
+    for (auto param : kParams) {
+        auto& ids = list_of(dst.at(param).at("parameterIds")).items;
+        auto have = ids_of(dst.at(param).at("parameterIds"));
+        for (const auto& v : list_of(source.at(param).at("parameterIds")).items)
+            if (std::find(have.begin(),have.end(),v.id()) == have.end()) ids.push_back(v);
+    }
+    for (const auto& pair : list_of(source.at("syncNodes")).items)
+        if (copied.count(pair.at("node1").id()) && copied.count(pair.at("node2").id()))
+            list_of(dst.at("syncNodes")).items.push_back(pair);
+    const auto nodes = validate_links(types,dst);
+    auto& used = list_of(dst.at("usedInputIds").at("parameterIds")).items;
+    used.clear();
+    for (Id x : used_rule(nodes)) used.push_back(Value::hk(x));
+    result.graph = enc.encode(gt,dst,kGraphType);
+    if (!equal(dst,dec.decode(gt,result.graph.data(),result.graph.size(),0,kGraphType))) off("the crafter graph does not round-trip");
+    return result;
 }
 
 }  // namespace kpa

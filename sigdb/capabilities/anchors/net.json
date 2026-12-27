@@ -1,107 +1,235 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "net",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/net.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/net.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "docs/re/network.md:123-187": "## The receive livelock",
-    "managed/services/Kiln.Network/Admission.cs:97-127": "/// <summary>Capability",
-    "managed/services/Kiln.Network/Admission.cs:231-247": "internal interface IGate",
-    "managed/services/Kiln.Network/Admission.cs:519-568": "internal static void DecideVanilla",
-    "managed/services/Kiln.Network/Admission.cs:693-701": "private static void RequireHoldAll",
-    "managed/services/Kiln.Network/Engine.cs:1268": "var rc = NetAdmission",
-    "managed/services/Kiln.Network/EntityHolds.cs:280-303": "private static void Report",
-    "managed/services/Kiln.Network/Network.cs:682": "[RequiresCapability(\"",
-    "managed/services/Kiln.Network/PlayerGate.cs:22-71": "internal static void Start",
-    "managed/services/Kiln.Players/PlayerAdmin.cs:259": "internal const string KickCapability",
-    "native/core/abi/services/kiln_net_holds.h:48-56": "typedef struct KilnNetHoldsApi",
-    "native/services/net/game.cpp:40-59": "bool read_packet_pool",
-    "native/services/net/game.cpp:60-124": {"text": "int read_machine_slots", "offset": 1},
-    "native/services/net/game.cpp:75-100": {"text": "int read_records(uintptr_t", "offset": 1},
-    "native/services/net/game.cpp:105-124": {"text": "uintptr_t server_socket", "offset": 1},
-    "native/services/net/game.cpp:115": "const uintptr_t entry",
-    "native/services/net/game.cpp:128-140": {"text": "uintptr_t client_socket", "offset": 1},
-    "native/services/net/game.cpp:130-137": "if (!valid_ptr(gc) ||",
-    "native/services/net/game.cpp:209-219": {"text": "bool login_failure(uintptr_t", "offset": 1},
-    "native/services/net/game.cpp:209-232": {"text": "bool login_failure(uintptr_t", "offset": 1},
-    "native/services/net/game.cpp:215-226": "bool session_kick(uintptr_t",
-    "native/services/net/game.cpp:223-228": "bool machine_login(uintptr_t",
-    "native/services/net/game.cpp:225": "// The game reads the",
-    "native/services/net/game.cpp:231": "// The engine's hash",
-    "native/services/net/game.cpp:231-280": "// The engine's hash",
-    "native/services/net/game.cpp:253": "if (!valid_ptr(storage",
-    "native/services/net/health.cpp:31-79": "void ReceiveBudget::close",
-    "native/services/net/health.h:55-57": "static constexpr uint32_t kMaxPackets",
-    "native/services/net/holds.h:69-112": "// Whether `entity`,",
-    "native/services/net/net.cpp:139": "constexpr uint8_t kLoginGameplayReady",
-    "native/services/net/net.cpp:282": "constexpr uint8_t kStateInHeap",
-    "native/services/net/net.cpp:356-381": "uint32_t recompute_holds_locked",
-    "native/services/net/net.cpp:370-401": "// player's slot gets",
-    "native/services/net/net.cpp:516-550": "KilnResult end_refused",
-    "native/services/net/net.cpp:553-613": "void gate_pump(uintptr_t",
-    "native/services/net/net.cpp:609-619": "void on_machine_login_before",
-    "native/services/net/net.cpp:609-768": "void on_machine_login_before",
-    "native/services/net/net.cpp:622-760": "bool entity_kiln_only",
-    "native/services/net/net.cpp:641-657": "void resend_kept_back",
-    "native/services/net/net.cpp:648": "uint8_t options[0x20",
-    "native/services/net/net.cpp:717-743": "bool keep(uintptr_t storage, uint8_t slot, uint32_t entity) {",
-    "native/services/net/net.cpp:750-769": "void on_enqueue_before",
-    "native/services/net/net.cpp:759": "const uint8_t slot =",
-    "native/services/net/net.cpp:797-810": "void sample_health(uintptr_t",
-    "native/services/net/net.cpp:812-844": "void drain_server(uintptr_t",
-    "native/services/net/net.cpp:812-850": "void drain_server(uintptr_t",
-    "native/services/net/net.cpp:860-897": "// ServerReceive's machine",
-    "native/services/net/net.cpp:864-899": "void on_server_take(",
-    "native/services/net/net.cpp:865": "if (ev.channelOffset",
-    "native/services/net/net.cpp:878-897": "// The receive budget",
-    "native/services/net/net.cpp:894-897": "void on_recv_entry(const",
-    "native/services/net/net.cpp:948-979": "KilnResult send_game",
-    "native/services/net/net.cpp:1368": "const uint32_t st = knet::send(session, socket, f",
-    "native/services/net/net.cpp:1407-1426": "void on_client_ready",
-    "native/services/net/net.cpp:1421": "client_flush(session, socket);\n} catch (...) {",
-    "native/services/net/net.cpp:1484-1497": "void on_create_template",
-    "native/services/net/net.cpp:1513-1526": "// ClientReceive's machine",
-    "native/services/net/net.cpp:1517-1528": "void on_client_take(",
-    "native/services/net/net.cpp:1518": "if (ev.channel != static_cast",
-    "native/services/net/net.cpp:1530-1558": "void on_client_receive_before",
-    "native/services/net/net.cpp:1540": "if (knet::drain(session, socket, &sink_client",
-    "native/services/net/net.cpp:1823-1857": "KilnResult KILN_CALL t_kick",
-    "native/services/net/net.cpp:1845": "const uintptr_t gs = g_gs.load();\nconst bool ok = send_login_failure(gs, peer, static_cast<uint8_t>(reason > 5 ? 5 : reason));",
-    "native/services/net/net.cpp:1870-1877": "KilnResult KILN_CALL t_gate_set",
-    "native/services/net/net.cpp:1962-2003": "KilnResult KILN_CALL t_holds_status",
-    "native/services/net/net.cpp:2141-2147": "const KilnNetApi kTable",
-    "native/services/net/net.cpp:2226-2231": "void init_health() {",
-    "native/services/net/net.cpp:2232-2261": "const char* budget =",
-    "native/services/net/net.cpp:2249": "s.recv_entry = gf::net",
-    "native/services/net/net.cpp:2251": "s.recv_next = gf::net",
-    "native/services/net/net.cpp:2277-2414": "bool resolve_session_fns",
-    "native/services/net/net.cpp:2297": "g_create_resume = call",
-    "native/services/net/net.cpp:2298": "if (miss == call || (",
-    "native/services/net/net.cpp:2299": "s.create_guard = gf::",
-    "native/services/net/net.cpp:2322-2327": "void init_vanilla_gate",
-    "native/services/net/net.cpp:2325": "s.machine_login = gf",
-    "native/services/net/net.cpp:2328-2336": "cst(\"world.storage\",",
-    "native/services/net/net.cpp:2333": "s.enqueue = gf::net::",
-    "native/services/net/net.cpp:2340-2384": "bool init_server_role",
-    "native/services/net/net.cpp:2345": "!cst(\"net/sockets.machines",
-    "native/services/net/net.cpp:2351-2356": {"text": "g_gs_register = static_cast", "offset": 1},
-    "native/services/net/net.cpp:2357": "g_can_kick = feat(\"net",
-    "native/services/net/net.cpp:2357-2360": "g_can_kick = feat(\"net",
-    "native/services/net/net.cpp:2364": "s.after_sync = gf::net",
-    "native/services/net/net.cpp:2377-2384": "// Fails soft: without it the game's loop frees a Kiln frame that came after the drain above",
-    "native/services/net/net.cpp:2379": "s.server_take = gf::",
-    "native/services/net/net.cpp:2389-2397": "bool init_client_role",
-    "native/services/net/net.cpp:2397": "s.client_recv = gf::",
-    "native/services/net/net.cpp:2402-2404": "if (feat(\"net.client_ready",
-    "native/services/net/net.cpp:2403": "s.client_ready = gf::",
-    "native/services/net/net.cpp:2407-2412": "// Fails soft: without it the game's loop frees a Kiln frame that came after the drain,",
-    "native/services/net/net.cpp:2409": "s.client_take = gf::",
-    "native/services/net/net.cpp:2522-2583": "extern \"C\" KILN_EXPORT",
-    "native/services/net/net.cpp:2544": "if (!cst(\"net/channel",
-    "native/services/net/net.cpp:2582": "if (g_server_role) api",
-    "native/services/net/session_io.cpp:7-20": "int drain_messages(const",
-    "native/services/net/session_io.cpp:41-57": "if (r.status != 0) return",
-    "native/services/net/session_io.h:30": "static_assert(sizeof(ReadRes",
-    "native/services/net/session_io.h:40": "uint32_t size;",
-    "native/services/net/session_io.h:55": "static_assert(sizeof(AllocSpec"
+    "docs/re/network.md#the-receive-livelock-server-d6037fd6--27054986-also-f0d824be-2026-12-01-static-log": [
+      "## The receive livelock"
+    ],
+    "docs/re/network.md#the-store-for-received-messages-client-26430625-to-27410447-static-log": [
+      "## The store for received"
+    ],
+    "managed/services/Kiln.Network/Admission.cs#NetAdmission": [
+      "internal interface IGate"
+    ],
+    "managed/services/Kiln.Network/Admission.cs#NetAdmission.DecideVanilla": [
+      "internal static void DecideVanilla"
+    ],
+    "managed/services/Kiln.Network/Admission.cs#NetAdmission.ReportRows": [
+      "// Composed from what"
+    ],
+    "managed/services/Kiln.Network/Admission.cs#NetAdmission.RequireHoldAll": [
+      "private static void RequireHoldAll"
+    ],
+    "managed/services/Kiln.Network/Engine.cs#NetEngine.RunKick": [
+      "var rc = NetAdmission"
+    ],
+    "managed/services/Kiln.Network/EntityHolds.cs#NetHolds.Report": [
+      "private static void Report"
+    ],
+    "managed/services/Kiln.Network/Network.cs#Network.Kick": [
+      "[RequiresCapability(\""
+    ],
+    "managed/services/Kiln.Network/PlayerGate.cs#PlayerGate": [
+      "internal static void Start"
+    ],
+    "managed/services/Kiln.Players/PlayerAdmin.cs#PlayerAdmin.KickCapability": [
+      "internal const string KickCapability"
+    ],
+    "native/core/abi/services/kiln_net_holds.h#KilnNetHoldsApi": [
+      "typedef struct KilnNetHoldsApi"
+    ],
+    "native/services/net/game.cpp#client_socket": [
+      "uintptr_t client_socket",
+      "if (!valid_ptr(gc) ||"
+    ],
+    "native/services/net/game.cpp#entity_template": [
+      "if (!valid_ptr(storage"
+    ],
+    "native/services/net/game.cpp#machine_login": [
+      "bool machine_login(uintptr_t",
+      "// The game reads the"
+    ],
+    "native/services/net/game.cpp#map_find": [
+      "// The engine's hash"
+    ],
+    "native/services/net/game.cpp#read_packet_pool": [
+      "bool read_packet_pool"
+    ],
+    "native/services/net/game.cpp#read_records": [
+      "int read_records(uintptr_t"
+    ],
+    "native/services/net/game.cpp#server_socket": [
+      "uintptr_t server_socket",
+      "const uintptr_t entry"
+    ],
+    "native/services/net/game.cpp#session_kick": [
+      "bool session_kick(uintptr_t"
+    ],
+    "native/services/net/health.cpp#ReceiveBudget::next": [
+      "bool ReceiveBudget::"
+    ],
+    "native/services/net/health.h#ReceiveBudget": [
+      "static constexpr uint32_t kMaxPackets"
+    ],
+    "native/services/net/holds.h#held": [
+      "// Whether `entity`,"
+    ],
+    "native/services/net/net.cpp": [
+      "void on_machine_login_before",
+      "bool entity_kiln_only"
+    ],
+    "native/services/net/net.cpp#client_flush": [
+      "const uint32_t st = knet::send(session, socket, f"
+    ],
+    "native/services/net/net.cpp#drain_server": [
+      "void drain_server(uintptr_t"
+    ],
+    "native/services/net/net.cpp#end_refused": [
+      "KilnResult end_refused"
+    ],
+    "native/services/net/net.cpp#gate_pump": [
+      "void gate_pump(uintptr_t"
+    ],
+    "native/services/net/net.cpp#init_client_role": [
+      "bool init_client_role",
+      "s.client_recv = gf::",
+      "if (feat(\"net.client_ready",
+      "s.client_ready = gf::",
+      "// Fails soft: without it the game's loop frees a Kiln frame that came after the drain,",
+      "s.client_take = gf::"
+    ],
+    "native/services/net/net.cpp#init_create_guard": [
+      "g_create_resume = call",
+      "if (miss == call || (",
+      "s.create_guard = gf::"
+    ],
+    "native/services/net/net.cpp#init_health": [
+      "void init_health() {",
+      "const char* budget =",
+      "s.recv_entry = gf::net",
+      "s.recv_next = gf::net"
+    ],
+    "native/services/net/net.cpp#init_server_role": [
+      "bool init_server_role",
+      "!cst(\"net/sockets.machines",
+      "g_gs_register = static_cast",
+      "g_can_kick = feat(\"net",
+      "s.after_sync = gf::net",
+      "// Fails soft: without it the game's loop frees a Kiln frame that came after the drain above",
+      "s.server_take = gf::"
+    ],
+    "native/services/net/net.cpp#init_vanilla_gate": [
+      "void init_vanilla_gate",
+      "s.machine_login = gf",
+      "cst(\"world.storage\",",
+      "s.enqueue = gf::net::"
+    ],
+    "native/services/net/net.cpp#kLoginGameplayReady": [
+      "constexpr uint8_t kLoginGameplayReady"
+    ],
+    "native/services/net/net.cpp#kStateInHeap": [
+      "constexpr uint8_t kStateInHeap"
+    ],
+    "native/services/net/net.cpp#kTable": [
+      "const KilnNetApi kTable"
+    ],
+    "native/services/net/net.cpp#keep": [
+      "bool keep(uintptr_t storage, uint8_t slot, uint32_t entity) {"
+    ],
+    "native/services/net/net.cpp#kiln_plugin_main": [
+      "extern \"C\" KILN_EXPORT",
+      "if (!cst(\"net/channel",
+      "if (g_server_role) api"
+    ],
+    "native/services/net/net.cpp#on_client_ready": [
+      "void on_client_ready",
+      "client_flush(session, socket);\n} catch (...) {"
+    ],
+    "native/services/net/net.cpp#on_client_receive_before": [
+      "void on_client_receive_before",
+      "if (knet::drain(session, socket, &sink_client"
+    ],
+    "native/services/net/net.cpp#on_client_take": [
+      "// ClientReceive's machine",
+      "void on_client_take(",
+      "if (ev.channel != static_cast"
+    ],
+    "native/services/net/net.cpp#on_create_template": [
+      "void on_create_template"
+    ],
+    "native/services/net/net.cpp#on_enqueue_before": [
+      "void on_enqueue_before",
+      "const uint8_t slot ="
+    ],
+    "native/services/net/net.cpp#on_machine_login_before": [
+      "void on_machine_login_before"
+    ],
+    "native/services/net/net.cpp#on_recv_next": [
+      "void on_recv_next(gf"
+    ],
+    "native/services/net/net.cpp#on_server_take": [
+      "// ServerReceive's machine",
+      "if (ev.channelOffset"
+    ],
+    "native/services/net/net.cpp#qpc_ms": [
+      "// The receive budget"
+    ],
+    "native/services/net/net.cpp#recompute_withheld_locked": [
+      "// Which player slots",
+      "// player's slot gets"
+    ],
+    "native/services/net/net.cpp#resend_kept_back": [
+      "void resend_kept_back",
+      "uint8_t options[0x20"
+    ],
+    "native/services/net/net.cpp#sample_health": [
+      "void sample_health(uintptr_t"
+    ],
+    "native/services/net/net.cpp#send_game": [
+      "KilnResult send_game"
+    ],
+    "native/services/net/net.cpp#t_gate_set": [
+      "KilnResult KILN_CALL t_gate_set"
+    ],
+    "native/services/net/net.cpp#t_holds_status": [
+      "KilnResult KILN_CALL t_holds_status"
+    ],
+    "native/services/net/net.cpp#t_kick": [
+      "KilnResult KILN_CALL t_kick",
+      "const uintptr_t gs = g_gs.load();\nconst bool ok = send_login_failure(gs, peer, static_cast<uint8_t>(reason > 5 ? 5 : reason));"
+    ],
+    "native/services/net/receive_store.h#kGameSize": [
+      "inline constexpr uint64_t kGameSize"
+    ],
+    "native/services/net/receive_store.h#kParentHeap": [
+      "inline constexpr char"
+    ],
+    "native/services/net/receive_store.h#plan": [
+      "inline Plan plan(const"
+    ],
+    "native/services/net/receive_store_hook.cpp#install": [
+      "if (!g_hook.install("
+    ],
+    "native/services/net/receive_store_hook.cpp#make_session": [
+      "void* make_session(void",
+      "if (grow) std::memcpy(field, &p.size"
+    ],
+    "native/services/net/receive_store_hook.cpp#read_heap": [
+      "// The parent heap's"
+    ],
+    "native/services/net/session_io.cpp#drain_messages": [
+      "int drain_messages(const"
+    ],
+    "native/services/net/session_io.cpp#send_message": [
+      "if (r.status != 0) return"
+    ],
+    "native/services/net/session_io.h#AllocRes::size": [
+      "uint32_t size;"
+    ],
+    "native/services/net/session_io.h#static_assert": [
+      "static_assert(sizeof(ReadRes",
+      "static_assert(sizeof(AllocSpec"
+    ]
   }
 }

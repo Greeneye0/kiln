@@ -107,7 +107,7 @@ pub fn findings_from(low: &Low) -> Option<DoctorFinding> {
     }
     let steps = [
         "To see what each mod uses, an admin types /kiln.templates in the chat.",
-        "If creatures from a mod are missing or do not react, turn off or remove one of the mods that use the most, then start again.",
+        "If creatures from a mod are missing or do not react, update Kiln and your mods, then start again. If it stays, send a support report from Kiln so we can see what takes the room.",
     ];
     Some(DoctorFinding {
         id: "creature-room-low".into(),
@@ -209,6 +209,12 @@ mod tests {
         assert_eq!(parse(&spoof), Low::default());
         assert!(findings_from(&parse(&spoof)).is_none());
         assert!(report_finding(&boot(&[line(1)])).unwrap().text.contains("War Horse 1,800"));
+    }
+
+    #[test]
+    fn no_step_tells_a_player_to_take_a_mod_out() {
+        let steps = findings_from(&parse(&boot(&[line(0), line(1)]))).unwrap().fix.unwrap().steps.join(" ").to_lowercase();
+        assert!(!steps.contains("remove") && !steps.contains("turn off") && !steps.contains("uninstall") && !steps.contains("disable"), "{steps}");
     }
 
     #[test]

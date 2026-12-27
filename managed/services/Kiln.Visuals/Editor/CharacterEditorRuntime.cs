@@ -313,7 +313,9 @@ internal static unsafe class CharacterEditorRuntime
             if (characterId == Guid.Empty || overlay.IsEmpty) return;
             try
             {
-                var existing = CharacterSidecar.Load(characterId);
+                // held by another program: its revision is not known, and a lower one would lose to every server's copy
+                if (CharacterSidecar.TryLoad(characterId) is not { } existing)
+                    throw new IOException("the character's file is held by another program");
                 var element = JsonSerializer.SerializeToElement(overlay, OverlayJsonOptions);
                 var changes = new Dictionary<string, Dictionary<string, JsonElement?>>(StringComparer.Ordinal)
                 {
@@ -408,8 +410,11 @@ internal static unsafe class CharacterEditorRuntime
             get
             {
                 var player = _host.LocalPlayer;
-                return new(CharacterEditorNative.ModeBarber, Guid.Empty, 0, _host.ClientWorldSession, player,
+                var now = new DraftKey(CharacterEditorNative.ModeBarber, Guid.Empty, 0, _host.ClientWorldSession, player,
                     _host.IsHosting && !player.IsNone ? _host.IdentityOf(player) : default);
+                if (!now.Occupant.Key.IsNone && now.Occupant.Visit != 0)
+                    MoveDrafts(now with { Occupant = (CharacterKey.None, now.Occupant.Visit) }, now);
+                return now;
             }
         }
 
@@ -423,6 +428,18 @@ internal static unsafe class CharacterEditorRuntime
     private static long _barberOpening;
     internal static long BarberOpening => Volatile.Read(ref _barberOpening);
     private static (DraftKey Owner, Draft Draft, long Opening)? _pendingBarberDraft;
+
+    // The player's character can become known while the barber is open (the world's saved
+    // data is read, the id comes). What was staged in this visit before that stays theirs.
+    private static void MoveDrafts(DraftKey unknown, DraftKey known)
+    {
+        lock (Gate)
+        {
+            if (Staged.Remove(unknown, out var draft)) Staged.TryAdd(known, draft);
+            if (_openedDraft == unknown) _openedDraft = known;
+            if (_pendingBarberDraft is { } finish && finish.Owner == unknown) _pendingBarberDraft = finish with { Owner = known };
+        }
+    }
 
     // Test seams (matched to VisualsRuntime).
     internal static Func<ulong>? CallerOwnerOverride;
@@ -537,12 +554,14 @@ internal static unsafe class CharacterEditorRuntime
     {
         Pump();
         (DraftKey Owner, Draft Draft, long Opening)? pending;
+        DraftKey player = default;
         lock (Gate)
         {
+            if (_pendingBarberDraft is not null && _host.IsHosting) player = DraftKey.Barber;   // before the draft is taken: it can move
             pending = _pendingBarberDraft;
             _pendingBarberDraft = null;
         }
-        if (pending is { } item && _host.IsHosting && !item.Owner.Player.IsNone && item.Owner == DraftKey.Barber)
+        if (pending is { } item && _host.IsHosting && !item.Owner.Player.IsNone && item.Owner == player)
         {
             try
             {

@@ -1,3 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- A test mod of Kiln.TestKit.Tests (see ../Directory.Build.targets). -->
+  <ItemGroup>
+    <ProjectReference Include="$(KilnManaged)services/Kiln.Client/Kiln.Client.csproj" Private="false" ExcludeAssets="runtime" />
+  </ItemGroup>
 </Project>

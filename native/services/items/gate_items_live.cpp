@@ -266,6 +266,7 @@ void ready(const KilnApi* api, KilnOwner owner, const KilnItemsApi* table) {
     b.instance = &instance, b.gear = &gear, b.scale = &scale, b.gear_write = &gear_write, b.scale_set = &scale_set, b.fuel_set = &fuel_set;
     b.slots = &slots, b.give = &give, b.take = &take, b.move = &move, b.equip = &equip, b.rename = &rename;
     b.item_of = &item_of, b.id_of = &id_of, b.step = &step;
+    b.items_read = [](void*) { return g_t->item_count() != 0; };  // as Items.All: empty until the items are read
     std::string why;
     g_started = gi::start(gate, acts, owner, b, &why);
     const std::string line = g_started ? "items: itemState and inventoryState are kinds of the Gate (gear values, scales, fuel; give, take, move, equip, rename)"

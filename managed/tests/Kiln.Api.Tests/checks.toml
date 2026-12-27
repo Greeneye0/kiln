@@ -1,0 +1,12 @@
+# What these tests read of the repository, besides their own build folder (pipeline/checks/managed.toml).
+schema = 1
+reads = [
+    "crates/sfi/sfi-core/tests/conformance/texture/*.json",
+    "schema/blob-catalog.schema.json",
+]
+deps = [
+    "managed-check:bin/ApiTest/**",
+    "managed-check:bin/ItemIdConsumer/**",
+    "managed-check:bin/ItemsTest/**",
+    "managed-check:bin/worldstatus-test/**",
+]

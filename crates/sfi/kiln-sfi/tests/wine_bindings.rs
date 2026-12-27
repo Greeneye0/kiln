@@ -880,6 +880,7 @@ fn planned(root: &Path, package: &str, file: &str) -> PlannedDll {
         status_id: format!("dll:{package}:{file}"),
         path: file.into(),
         sha256: NativeContracts::sha256(&bytes),
+        imports: None,
         mode: Mode::Library,
         source: "ini".into(),
         bridge_abi: 0,

@@ -592,7 +592,18 @@ void checkCatalog() {
     real = contracts::check(resolve, live, client, cat);
     CHECK(real[0].fn == xp && real[1].fn == hit);
     patched.clear();
-    sigdb.erase("set/Hit.health_copy");  // one anchor lost (clients 27054636+): only that entry is off
+    // Builds 27054636+ / 27054986+ unrolled the HitEvent copy with movups, shifting mov [rbx+0xbc],esi by +0x30 to +0x97F.
+    sigdb["set/Hit.health_copy"] = hit + 0x97F;
+    real = contracts::check(resolve, live, client, cat);
+    CHECK(real[0].fn == xp && real[1].fn == hit && real[1].why.empty());
+    patched = {hit + 0x97F + 5};  // last byte of the shifted anchor
+    real = contracts::check(resolve, live, client, cat);
+    CHECK(real[0].fn == xp && !real[1].fn && real[1].why == "Anchor 3 differs");
+    patched = {hit + 0x97F + 6};  // past the shifted anchor
+    real = contracts::check(resolve, live, client, cat);
+    CHECK(real[0].fn == xp && real[1].fn == hit && real[1].why.empty());
+    patched.clear();
+    sigdb.erase("set/Hit.health_copy");  // one anchor lost: only that entry is off
     real = contracts::check(resolve, live, client, cat);
     CHECK(real[0].fn && !real[1].fn && real[1].why == "Anchor 3 differs");
     sigdb["set/Hit.health_copy"] = hit + 0x950;  // found, but not where the RE put it

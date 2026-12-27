@@ -4,7 +4,8 @@
 //     velocity vectors (desiredVelocity float3 +8, velocity float3 +0x1c) zeroed, so the game never reuses a range query
 //     handle or a movement vector from before a long ride; the game makes a new query within 20 steps (riding G4);
 //   - ActorInput while a body changes hands: the movement it asks for (local and world move, speed) zeroed. The look
-//     direction stays: a zero vector is no direction.
+//     direction stays: a zero vector is no direction;
+//   - Actor.currentAbilityMask of a body whose AI went: CanMove and CanRotate back (movement_abilities).
 #pragma once
 
 #include <cstdint>
@@ -26,6 +27,23 @@ struct InputLayout {
     uint32_t world_move = 0x198;  // float3
     uint32_t speed = 0x1c4;       // LocomotionSpeedSelector, u8 (0 = Zero)
 };
+
+// keen::actor::AbilityFlag CanMove / CanRotate (bits of Actor.currentAbilityMask) and the keen::ecs::EnemyFeature bits
+// Move / Rotate. types_guard checks all four against the running build; on a mismatch nothing is written.
+// kiln-game-value: kiln.types keen::actor::AbilityFlag.CanMove and .CanRotate (types_guard, GuardUse::Abilities)
+constexpr uint32_t kCanMove = 1u << 26, kCanRotate = 1u << 27;
+// kiln-game-value: kiln.types keen::ecs::EnemyFeature.Move and .Rotate (types_guard, GuardUse::Abilities)
+constexpr uint32_t kFeatureMove = 1u << 3, kFeatureRotate = 1u << 5;
+
+// The movement abilities the game's creature AI would give a body. It starts every step from all abilities and takes
+// CanMove / CanRotate from a creature without the feature Move / Rotate (switched on for this creature wins, else
+// switched off, else its template's); a strike takes CanRotate for its steps only. Wildlife (neither enemy AI state nor
+// enemy template) has another brain, which takes CanRotate while the animal stands and never touches CanMove.
+inline uint32_t movement_abilities(bool enemy_ai, uint32_t of_template, uint32_t switched_on, uint32_t switched_off) {
+    if (!enemy_ai && !of_template) return kCanRotate;
+    const uint32_t features = switched_on | (of_template & ~switched_off);
+    return ((features & kFeatureMove) ? kCanMove : 0u) | ((features & kFeatureRotate) ? kCanRotate : 0u);
+}
 
 inline void zero_bytes(uint8_t* p, uint32_t size, uint32_t off, uint32_t n) {
     if (p && off <= size && n <= size - off) std::memset(p + off, 0, n);

@@ -1,4 +1,9 @@
 {
+  "processCheck": {
+    "storageQuestion": "Kiln can’t check which programs are running. Before you return items from storage, close Enshrouded and Steam. Are they both closed?",
+    "question": "Kiln can’t check which programs are running. To protect your files, close Enshrouded and any servers on this computer. Are they closed?",
+    "confirm": "Yes, continue"
+  },
   "companions": {
     "off": "GreenEye support is turned off in Runtime",
     "missing": "kiln-greeneye.dll is missing",
@@ -6685,6 +6690,7 @@
       "emfBackedUp": "Kiln kept a backup of EMF's loader. Your EMF mods and settings stay where they are.",
       "emfListDisabled": "Kiln turned off EMF's loader in {file} and kept its files. To restore the entry for another loader, remove the added comment at the start of the line.",
       "emfListFull": "Kiln left {file} unchanged so your other mods can still load. It skips EMF's loader when the game starts.",
+      "longModPath": "{id} may have trouble opening this long path ({units} characters). If the game crashes, try a shorter path for the Kiln data folder. {path}",
       "shroudforgeTwice": "{id} is switched on twice in this profile, as a Kiln mod and as a ShroudForge mod, so it works twice. Switch its ShroudForge entry off."
     },
     "dataFolderText": {
@@ -10744,6 +10750,13 @@
         "sequence": "Action sequences: {sequenceLeft} left of {sequenceOf}.",
         "sequenceUsers": "Most action sequences used by {sequenceUsers}."
       },
+      "model-room": {
+        "title": "Models missing: the game had no room for them",
+        "text": "The game keeps the models it has loaded, its own and the mods', in one block of graphics memory. It sets the block's size when it starts, by the graphics card's memory (400 to 600 MB). There was no room for a model, so it is missing in the game.",
+        "model": "The first one left out: {model}.",
+        "mod": "It belongs to the mod {mod}.",
+        "models": "Models without room so far: {models}."
+      },
       "effect-textures": {
         "title": "Effects turned invisible: no room for their textures",
         "text": "The game keeps the textures of all effects in one block of graphics memory, and there was no room for all of them. Some effects, the game's own or a mod's, stay invisible.",
@@ -10840,7 +10853,8 @@
         "shroudforgeOffServer": "Remove the hand-placed folder for {mods} from mods/ on the server.\nAdd the mod with Add mods so Kiln places its own copy, switched on, then restart the server."
       },
       "runtime-in-library": "If any of those runtime DLLs were added to a profile, remove them from the profile first.\nClose Enshrouded, then open Settings > Mods & profiles > Library and click Clean up to remove unused copies.",
-      "creature-room": "To see what each mod uses, an admin types /kiln.templates in the chat.\nIf creatures from a mod are missing or do not react, turn off or remove one of the mods that use the most, then start again.",
+      "creature-room": "To see what each mod uses, an admin types /kiln.templates in the chat.\nIf creatures from a mod are missing or do not react, update Kiln and your mods, then start again. If it stays, send a support report from Kiln so we can see what takes the room.",
+      "model-room": "Close the game and start it again: the block starts empty.\nIt can help to have fewer different mounts, creatures and building pieces around you at once.\nUpdate your mods: a newer version may use smaller models.\nIf models stay missing, send a support report from Kiln so we can see what takes the room.",
       "effect-textures": "Close the game and start it again. What found no room is loaded anew.\nUpdate your mods: a newer version may use smaller textures.\nIf effects stay invisible, send a support report from Kiln so we can see what takes the room.",
       "effect-data": "Close the game and start it again.\nUpdate Kiln and your mods.\nIf effects stay invisible, send a support report from Kiln so we can see what takes the room.",
       "missing-content": {
@@ -11503,6 +11517,7 @@
       "changed": "Your mods changed in the meantime.",
       "gone": "The profile or the new version is gone.",
       "disk": "Kiln couldn't write its files. Check that the disk isn't full.",
+      "space": "Kiln needs {needed} of free disk space, but only {free} is free.",
       "canceled": "You canceled it.",
       "unknown": "It didn't go in.",
       "stops": "{other} would stop working, so nothing changed."

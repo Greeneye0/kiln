@@ -1,0 +1,2 @@
+# Tests that measure time: the full check runs them alone, after the others (pipeline/checks/managed.toml). One a line.
+Kiln.Admin.Tests.BridgeTests.Poll_and_state_never_wait_for_a_slow_disk   # none of 100 calls may take 100 ms

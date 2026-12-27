@@ -79,25 +79,25 @@ public sealed class VillagerCombatTests
     {
         foreach (var start in new[] { AppContext.BaseDirectory, Path.GetDirectoryName(self) ?? "" })
             for (var d = string.IsNullOrEmpty(start) ? null : new DirectoryInfo(start); d != null; d = d.Parent)
-                if (File.Exists(Path.Combine(d.FullName, "native/services/content/villagercombat.hpp"))) return d.FullName;
-        throw new DirectoryNotFoundException("native/services/content/villagercombat.hpp not found");
+                if (File.Exists(Path.Combine(d.FullName, "native/services/villager_templates.h"))) return d.FullName;
+        throw new DirectoryNotFoundException("native/services/villager_templates.h not found");
     }
 
     [Fact]
-    public void Supported_player_skeleton_villagers_match_native_villagercombat_header()
+    public void Supported_villagers_match_native_villagercombat_header()
     {
-        var header = File.ReadAllText(Path.Combine(RepoRoot(), "native/services/content/villagercombat.hpp"));
+        var header = File.ReadAllText(Path.Combine(RepoRoot(), "native/services/villager_templates.h"));
         var block = System.Text.RegularExpressions.Regex.Match(header, @"kVillagers\[\]\s*=\s*\{(?<body>.*?)\};",
             System.Text.RegularExpressions.RegexOptions.Singleline);
         Assert.True(block.Success);
-        var entries = System.Text.RegularExpressions.Regex.Matches(block.Groups["body"].Value, @"\{""game:([^""]+)"",\s*""([0-9a-f-]+)"",\s*""([^""]+)""\}");
-        Assert.Equal(39, entries.Count);
+        var entries = System.Text.RegularExpressions.Regex.Matches(block.Groups["body"].Value, @"\{""game:([^""]+)"",\s*""([0-9a-f-]+)"",\s*""([^""]+)""(?:, &\w+)?\}");
+        Assert.Equal(58, entries.Count);
         foreach (System.Text.RegularExpressions.Match m in entries)
         {
             Assert.True(VillagerCombatBlock.SupportsTemplate(m.Groups[3].Value), m.Groups[3].Value);
             Assert.True(VillagerCombatBlock.SupportsTemplate(m.Groups[2].Value), m.Groups[2].Value);
         }
-        Assert.False(VillagerCombatBlock.SupportsTemplate("NPC_Workshop_Blacksmith01"));
+        Assert.True(VillagerCombatBlock.SupportsTemplate("NPC_Workshop_Blacksmith01"));
         Assert.False(VillagerCombatBlock.SupportsTemplate("Enemy_Vukah_Melee"));
     }
 

@@ -1,70 +1,5 @@
 # Ui (Kiln.Ui): part 2 of 6
 
-## HudArrangement `0.2.57` — One mod's exclusive layout preview.
-- `Apply() -> bool` — Commit pending changes to the active profile and end the lease.
-- `Cancel() -> bool` — Discard pending edits and end the lease.
-- `Dispose() -> void` — Cancel an unfinished lease.
-- `IsActive { get; } -> bool` — Whether the lease is still active.
-- `MoveTo(HudPanelSnapshot panel, float x, float y) -> bool` — Move the top left to display pixels, keeping the current anchor.
-- `Reset(HudPanelSnapshot panel) -> bool` — Preview the owner's defaults for one panel.
-- `ResetAll() -> bool` — Preview defaults for all currently registered panels and line boxes.
-- `Resize(HudPanelSnapshot panel, float scale) -> bool` — Set an absolute uniform multiplier.
-- `SetHidden(HudPanelSnapshot panel, bool hidden) -> bool` — Change whether this panel is hidden in ordinary play.
-- `SetLayout(HudPanelSnapshot panel, HudPanelLayout layout) -> bool` — Set the whole layout.
-
-## HudLine — A HUD line created by `Hud.Show`.
-- `Anchor { get; set; } -> HudAnchor` — Where on the screen the line sits.
-- `Color { get; set; } -> Color` — The text colour.
-- `Dispose() -> void` — Removes the line from the screen (`Hud.Remove`).
-- `Icon { get; set; } -> UiImage?` `1.0.0` — A picture before the text (`Ui.LoadImage`, `Ui.ItemImage`), drawn as it is, 23 units square, in the game's look (the...
-- `Id { get; } -> string` — The line's id, as given to `Hud.Show`.
-- `PlayHudOnly { get; set; } -> bool` `0.2.35` — Shown only on the game's play HUD: the line is left out while one of the game's menus covers the world...
-- `Provider { get; set; } -> Func<string>?` — When set, called every frame for the text instead of `HudLine.Text` (render thread).
-- `Text { get; set; } -> string` — Text shown (any thread).
-- `Value { get; set; } -> string?` `1.0.0` — A value drawn bold after the text and a dot ("Cinderwatch .
-
-## HudPanel `0.2.57` — A panel the registering mod draws itself.
-- `Available { get; } -> bool` — False for an inert, removed or retired handle.
-- `Dispose() -> void` — Unregister this handle.
-- `Id { get; } -> string` — The local registration id.
-- `IsArranging { get; } -> bool` — An editor is arranging panels.
-- `IsVisible { get; } -> bool` — Draw the ordinary panel only when true.
-- `OccupiedRect { get; set; } -> UiRect?` `1.0.0` — Optional live occupied rectangle in display pixels for a collapsible or animating panel that currently occupies a...
-- `Placement { get; } -> UiPlacement?` — Last measured placement in window units, or null before measurement or after removal.
-- `Rect { get; } -> UiRect` — The measured rectangle in display pixels, also available to a preview.
-- `Reset() -> void` — Restore this panel's defaults in the active profile and discard its pending edit.
-- `Scale { get; } -> float` — Effective display pixels per authored unit including user scaling and fitting.
-- `Visible { get; set; } -> bool` — Whether the owner has content to show.
-
-## HudPanelLayout `0.2.57` — A player's layout for one panel in the active profile, before fitting to the current display.
-- `HudPanelLayout()`
-- `HudPanelLayout(HudAnchor Anchor, float OffsetX, float OffsetY, float Scale = 1, bool Hidden = false)`
-- `Anchor { get; init; } -> HudAnchor` — Viewport anchor for this panel.
-- `Deconstruct(out HudAnchor Anchor, out float OffsetX, out float OffsetY, out float Scale, out bool Hidden) -> void`
-- `Equals(HudPanelLayout other) -> bool`
-- `Hidden { get; init; } -> bool` — Hide this panel during ordinary play.
-- `OffsetX { get; init; } -> float` — Signed horizontal offset from the anchor, in the panel's units.
-- `OffsetY { get; init; } -> float` — Signed vertical offset from the anchor, in the panel's units.
-- `static operator !=(HudPanelLayout left, HudPanelLayout right) -> bool`
-- `static operator ==(HudPanelLayout left, HudPanelLayout right) -> bool`
-- `Scale { get; init; } -> float` — Uniform multiplier on the panel dimensions.
-
-## HudPanelOptions `0.2.57` — The default placement and drawing options of a mod's own HUD panel.
-- `Anchor { get; init; } -> HudAnchor` — Where the panel's pivot sits on the viewport before adding the offsets.
-- `Height { get; init; } -> float` — Height at scale 1, in `HudPanelOptions.Units`.
-- `MaxScale { get; init; } -> float` — Largest player scale.
-- `MinScale { get; init; } -> float` — Smallest player scale.
-- `OffsetX { get; init; } -> float` — Distance right of the anchor in `HudPanelOptions.Units`.
-- `OffsetY { get; init; } -> float` — Distance below the anchor in `HudPanelOptions.Units`.
-- `PivotX { get; init; } -> float?` — Horizontal pivot on the panel, from 0 (left) to 1 (right).
-- `PivotY { get; init; } -> float?` — Vertical pivot on the panel, from 0 (top) to 1 (bottom).
-- `PlayHudOnly { get; init; } -> bool` — Hide during play when `GameScreen.CoversWorld` is true.
-- `Preview { get; init; } -> Action<UiDraw>?` — Optional sample drawn on the render thread during arrangement.
-- `Resizable { get; init; } -> bool` — Whether a player can change the uniform scale.
-- `Title { get; init; } -> string?` — Label for a layout editor.
-- `Units { get; init; } -> HudPanelUnits` — Units for both dimensions and offsets.
-- `Width { get; init; } -> float` — Width at scale 1, in `HudPanelOptions.Units`.
-
 ## HudPanelSnapshot `0.2.57` — One entry in `Hud.Panels`.
 - `Defaults { get; } -> HudPanelLayout` — The layout restored by a reset.
 - `GamePart { get; } -> GameHudPart?` `0.2.59` — The game's own HUD part this entry arranges, or null for a mod's panel and a line box.
@@ -232,6 +167,9 @@ enum: None, Focus, World, Lost
 - `TextInput { get; init; } -> bool` — A Kiln text field has the keyboard (the player is typing in Kiln's overlay).
 - `VirtualKey { get; init; } -> uint` — The Windows virtual-key code; for the mouse (`KeyListenFlags.Mouse`) 0x04 middle, 0x05 Mouse4, 0x06 Mouse5, and...
 
+## LocalSilhouetteState `1.0.0` — Progress of the local outline.
+enum: Inactive, NotInPlay, NotInvisible, PoseUnavailable, WaitingForPose, WaitingForModels, NoModels, NoCamera, OutOfView, WaitingForDraw, Drawn, RendererUnavailable
+
 ## MarkerShape — Marker shapes for `WorldDraw.Marker`.
 enum: Diamond, Circle, Square, Triangle, Cross
 
@@ -246,6 +184,39 @@ enum: Diamond, Circle, Square, Triangle, Cross
 
 ## MenuLocation — Where an entry goes.
 enum: MainMenu, PauseMenu
+
+## MeshDepth `1.0.0` — How a mesh interacts with scene depth.
+enum: Off, Test, TestAndWrite
+
+## MeshReading `1.0.0` — A snapshot of one retained model in the calling mod's scene.
+- `Depth { get; } -> MeshDepth` — Requested interaction with scene depth.
+- `Detail { get; } -> string` — Why the triangles or a contribution were skipped or the request ended.
+- `Drawn { get; } -> bool` — True after recording the triangles.
+- `Effective { get; } -> MeshStage` — The stage that received the triangles, or None.
+- `EffectiveDepth { get; } -> MeshDepth` — The depth operation that actually ran.
+- `Frame { get; } -> ulong` — The game frame in which Kiln attempted this revision, or zero before an attempt.
+- `Generation { get; } -> ulong` — The accepted model revision, starting at one.
+- `HalfDepth { get; } -> bool` — Whether the second effects pass also received opaque half-resolution depth.
+- `Motion { get; } -> bool` — Whether this frame received motion from a continuous previous pose.
+- `MotionRequested { get; } -> bool` — Whether motion was requested.
+- `Priority { get; } -> int` — Lower priorities draw first within the same stage.
+- `Requested { get; } -> MeshStage` — The requested stage.
+
+## MeshRgbOp `1.0.0` — An operation on linear picture colour times vertex tint.
+enum: Multiply, Add, Invert, Grayscale, Mix, Cycle, DepthFade, CancelExposure
+
+## MeshStage `1.0.0` — Where an owned model joins the player's frame.
+enum: None, BeforeWater, BeforeEffects, BeforeGlow, BeforeAA, AfterScene, Auto
+
+## MeshUvOp `1.0.0` — An operation on the model's UV coordinates before interpolation.
+enum: Offset, Scale, Swap, FlipU, FlipV, QuarterTurn
+
+## MeshVertex `1.0.0` — A vertex of a model placed in the player's scene.
+- `MeshVertex()` — Makes a vertex.
+- `MeshVertex(Vector3 position, Vector2 uv, Vector4 tint)` — Makes a vertex.
+- `Position { get; } -> Vector3` — Local position in metres.
+- `Tint { get; } -> Vector4` — Per-vertex linear colour and opacity.
+- `Uv { get; } -> Vector2` — Texture coordinates, clamped at the edges.
 
 ## ModIcon `1.0.0` — The picture a mod shows in Kiln's menus and the launcher: its own icon, or the default emblem of its engine (`ModIcons`).
 - `Emblem { get; } -> string` — The emblem family of the mod's engine: `kiln`, `shroudforge`, `eml`, `xhl` or `other`.
@@ -272,6 +243,173 @@ enum: MainMenu, PauseMenu
 - `ModId { get; init; } -> string` — The mod's id.
 - `Name { get; init; } -> string` — The mod's name.
 - `Version { get; init; } -> string` — The mod's version.
+
+## NativeUiDraw `1.0.0` — Live drawing context handed to a `NativePanel.AddPass` callback on the game client's main (UI) thread (`ClientMainThreadAttribute`).
+- `BeginBox(float x, float y, float width, float height, ulong key = 0) -> UiRect` — Opens a positioned child widget box and returns its laid-out rectangle in UI units.
+- `BeginLayer(string name, bool fullScreen = true, int layerOrder = 22) -> bool` — Opens a game UI layer and its named root widget.
+- `BeginScroll(ulong stateKey, float x, float y, float width, float height, float scrollSpeed, ref float offset) -> bool` — Opens a native scroll area inside the given rectangle.
+- `Button(float x, float y, float width, float height, string label, NativeUiWidgetFlags flags = NativeUiWidgetFlags.None) -> bool` — Draws the game's stone dialog button and returns true in the frame it was clicked.
+- `CanvasHeight { get; } -> float` — UI canvas height in game UI units (typically 1080).
+- `CanvasWidth { get; } -> float` — UI canvas width in game UI units (typically 1920).
+- `EndBox() -> void` — Closes the innermost box opened by `NativeUiDraw.BeginBox`.
+- `EndLayer() -> void` — Closes the innermost open layer opened by `NativeUiDraw.BeginLayer`.
+- `EndScroll() -> void` — Closes the innermost scroll area opened by `NativeUiDraw.BeginScroll`.
+- `FancyBox(float x, float y, float width, float height, int style = 8, float alpha = 1) -> void` — Draws the game's dialog frame box (`ui.fancyBox`; style 8 is the full framed box).
+- `Frame { get; } -> ulong` — The current UI frame counter.
+- `Image(float x, float y, float width, float height, NativeUiImageRef image, Color? tint = null, float brightness = 1) -> void` — Draws an existing game UI picture by its 16-byte asset reference.
+- `Image(float x, float y, float width, float height, NativeUiImageRef image, float u0, float v0, float u1, float v1, Color? tint = null, float brightness = 1) -> void` — Draws a cropped sub-UV region of an existing game UI picture.
+- `Image(float x, float y, float width, float height, NativeUiPicture image, Color? tint = null, float brightness = 1) -> void` — Draws your picture's newest fully uploaded frame.
+- `Image(float x, float y, float width, float height, uint imageId, Color? tint = null, float brightness = 1) -> void` — Draws an existing game UI picture by its resolved UI image id.
+- `IsDrawingPass { get; } -> bool` — True when the game UI context is currently in its drawing pass (as opposed to a layout/input pass).
+- `IsTextDialog { get; } -> bool` — True when executing inside the game's text input dialog.
+- `KeyHint(KeyChord key, string label, bool dividerBefore = false) -> bool` — Draws a key-hint row (and optional vertical divider) inside the pass.
+- `NineSlice(float x, float y, float width, float height, NativeUiImageRef image, float left, float top, float right, float bottom, Color color, float brightness = 1) -> void` — Draws an existing game nine-slice picture with unstretched borders (`ui.nineSlice`).
+- `Part { get; } -> NativeUiPart` — The game UI part currently running.
+- `Phase { get; } -> NativeUiPhase` — Whether this callback runs before or after the game's content in `NativeUiDraw.Part`.
+- `PixelsPerUnit { get; } -> float` — Display pixels per game UI unit this frame (0 if unknown).
+- `PopDrawOrder() -> void` — Restores the innermost draw-order override pushed by `NativeUiDraw.PushSubLayer`, `NativeUiDraw.PushDrawKey`, or...
+- `PushDrawKey(ushort drawKey) -> bool` — Pushes an explicit 16-bit UI draw sort key (`(layerOrder << 8) | subLayer`) with a fresh draw batch.
+- `PushSubLayer(byte subLayer) -> bool` — Pushes a game UI sub-layer byte for subsequent drawing calls.
+- `PushUnderLayer(string targetLayer, uint windowId = 0) -> bool` — Shifts subsequent draws just under a live named game UI layer (for example `"minimapHudLayer"`).
+- `Rect(float x, float y, float width, float height, Color color, float brightness = 1) -> void` — Draws a solid coloured rectangle in the game's UI draw list.
+- `ReleaseTextInput() -> void` — Explicitly releases the game's text-input keyboard flags and closes any open virtual keyboard.
+- `SetTextFieldValue(string text) -> bool` — Replaces the live text inside the active native text field and moves the cursor to the end (for example on Tab...
+- `Slider(float x, float y, float width, float height, string label, float min, float max, ref float value, ref int state, NativeUiWidgetFlags flags = NativeUiWidgetFlags.None) -> bool` — Draws a Settings-style slider row; returns true when `value` changed.
+- `Text(float x, float y, float width, float height, string text, NativeUiTextStyle? style = null) -> void` — Draws styled text inside the given rectangle using the game's label renderer.
+- `TextField(NativeUiTextFieldOptions options, ref string text) -> NativeUiTextEvent` — Draws a native text field with the game's keyboard and gamepad virtual-keyboard handling, updating `text` and...
+- `Toggle(float x, float y, float width, float height, string label, ref bool value, string offLabel = "Off", string onLabel = "On", NativeUiWidgetFlags flags = NativeUiWidgetFlags.None) -> bool` — Draws a Settings-style two-choice toggle row; returns true when `value` changed.
+- `TryColor(string path, out Color color) -> bool` — Reads a UI colour such as `menu.fancyBox.frameColor`.
+- `TryImage(string path, out NativeUiImageRef image) -> bool` — Copies a game image reference such as `primitives.separatorLineHorizontal.image`.
+- `TryMetric(string path, out float units) -> bool` — Reads a floating-point UI measurement such as `menu.fancyBox.frame.border.left` or `fontSizes.small`.
+- `TryResolveImage(NativeUiImageRef image, out uint imageId) -> bool` — Resolves an existing 16-byte game UI image reference to its numeric UI image id.
+- `TrySize(string path, out Vector2 size) -> bool` — Reads two dimensions in game UI units, for example `preGame.playSelectTopRowTileSize`.
+- `TryStyle(string path, out NativeUiTextStyle style) -> bool` — Reads a game text style such as `namedStyles.defaultStyleOutline` from this frame's UI bundle.
+
+## NativeUiImageRef `1.0.0` — An existing 16-byte game UI image asset reference (`UiImageReference`).
+- `NativeUiImageRef()` — Creates an image reference from 16 raw asset-id bytes.
+- `NativeUiImageRef(ReadOnlySpan<byte> bytes)` — Creates an image reference from 16 raw asset-id bytes.
+- `CopyTo(Span<byte> destination) -> void` — Copies the 16 raw bytes into `destination`.
+- `Equals(NativeUiImageRef other) -> bool`
+- `static FromGuid(Guid id) -> NativeUiImageRef` — Creates an image reference from a `Guid`'s 16 raw bytes.
+- `IsEmpty { get; } -> bool` — True when all 16 bytes are zero.
+- `static operator !=(NativeUiImageRef left, NativeUiImageRef right) -> bool` — Inequality operator.
+- `static operator ==(NativeUiImageRef left, NativeUiImageRef right) -> bool` — Equality operator.
+
+## NativeUiList `1.0.0` — A live retained native UI draw list registered by `NativePanel.AddList`.
+- `Active { get; } -> bool` — True while this recorded list has not been disposed.
+- `CommandCount { get; } -> int` — Number of recorded commands currently stored natively.
+- `Dispose() -> void` — Removes this recorded list.
+- `Handle { get; } -> ulong` — Native handle (0 if registration was refused as a late call).
+- `Order { get; } -> int` — Sort order among passes and lists in the same part and phase (lower runs first).
+- `Part { get; } -> NativeUiPart` — The UI part this recorded list replays in.
+- `Phase { get; } -> NativeUiPhase` — Before or after the game's content.
+- `Update(Action<NativeUiListBuilder> build) -> bool` — Atomically replaces the recorded commands.
+
+## NativeUiListBuilder `1.0.0` — Builds a retained native UI command list (`NativePanel.AddList` and `NativeUiList.Update`).
+- `BeginBox(float x, float y, float width, float height, ulong key = 0) -> NativeUiListBuilder` — Records opening a positioned child box.
+- `BeginLayer(string name, bool fullScreen = true, int layerOrder = 22) -> NativeUiListBuilder` — Records opening a game UI layer and named root widget.
+- `EndBox() -> NativeUiListBuilder` — Records closing the innermost box.
+- `EndLayer() -> NativeUiListBuilder` — Records closing the innermost layer.
+- `FancyBox(float x, float y, float width, float height, int style = 8, float alpha = 1) -> NativeUiListBuilder` — Records a game dialog frame box (`ui.fancyBox`).
+- `Image(float x, float y, float width, float height, NativeUiImageRef image, Color? tint = null, float brightness = 1, float u0 = 0, float v0 = 0, float u1 = 0, float v1 = 0) -> NativeUiListBuilder` — Records drawing an existing game UI image by its 16-byte reference (with optional sub-UVs).
+- `Image(float x, float y, float width, float height, NativeUiPicture image, Color? tint = null, float brightness = 1) -> NativeUiListBuilder` — Records a reference to the live picture.
+- `Image(float x, float y, float width, float height, uint imageId, Color? tint = null, float brightness = 1) -> NativeUiListBuilder` — Records drawing an existing game UI image by its numeric id.
+- `KeyHint(KeyChord key, string label, bool dividerBefore = false) -> NativeUiListBuilder` — Records a key-hint row.
+- `NineSlice(float x, float y, float width, float height, NativeUiImageRef image, float left, float top, float right, float bottom, Color color, float brightness = 1) -> NativeUiListBuilder` — Records a nine-slice game picture.
+- `PopDrawOrder() -> NativeUiListBuilder` — Records popping the innermost draw-order override.
+- `PushDrawKey(ushort drawKey) -> NativeUiListBuilder` — Records pushing an explicit 16-bit draw key.
+- `PushSubLayer(byte subLayer) -> NativeUiListBuilder` — Records pushing a sub-layer byte.
+- `PushUnderLayer(string targetLayer, uint windowId = 0) -> NativeUiListBuilder` — Records shifting draws under a live named layer.
+- `Rect(float x, float y, float width, float height, Color color, float brightness = 1) -> NativeUiListBuilder` — Records a solid coloured rectangle.
+- `Text(float x, float y, float width, float height, string text, NativeUiTextStyle? style = null) -> NativeUiListBuilder` — Records styled text.
+
+## NativeUiPart `1.0.0` — A part of the game's own UI where a `NativePanel` pass or recorded list runs.
+enum: Play, SpatialHud, Map, MapFilter, Skills, TextDialog, MainMenu, Loading, AirborneHints
+
+## NativeUiPass `1.0.0` — A live native UI pass registered by `NativePanel.AddPass`.
+- `Active { get; } -> bool` — True while this pass is registered and its owner is active.
+- `Dispose() -> void` — Unregisters this pass.
+- `Handle { get; } -> ulong` — Native handle (0 if registration was refused as a late call).
+- `Order { get; } -> int` — Sort order among passes in the same part and phase (lower runs first).
+- `Part { get; } -> NativeUiPart` — The UI part this pass runs in.
+- `Phase { get; } -> NativeUiPhase` — Before or after the game's content.
+
+## NativeUiPassInfo `1.0.0` — One registered native UI pass or recorded list returned by `NativePanel.Passes`.
+- `NativeUiPassInfo(NativeUiPart Part, NativeUiPhase Phase, int Order, ulong Handle, ulong Owner, bool IsRecordedList, int CommandCount, bool Disabled)`
+- `CommandCount { get; init; } -> int` — Commands in the recorded list, 0 for a callback.
+- `Disabled { get; init; } -> bool` — True once Kiln stopped it because its callback failed.
+- `DisplayName { get; } -> string` — Short readable description for diagnostics and tools; never null.
+- `Handle { get; init; } -> ulong` — The registration's number while the game runs.
+- `IsRecordedList { get; init; } -> bool` — True for a recorded list, false for a callback.
+- `Order { get; init; } -> int` — Its place among the passes of the same part and phase, lower first.
+- `Owner { get; init; } -> ulong` — The number of the mod that registered it.
+- `Part { get; init; } -> NativeUiPart` — The panel or screen of the game it draws in.
+- `Phase { get; init; } -> NativeUiPhase` — Before or after the game draws that part.
+
+## NativeUiPhase `1.0.0` — When a pass or recorded list runs relative to the game's own content in a `NativeUiPart`.
+enum: Before, After
+
+## NativeUiPicture `1.0.0` — An owned, updatable RGBA8 picture for the game UI and Kiln's overlay.
+- `Active { get; } -> bool` — True until disposal or owner retirement.
+- `DisplayName { get; } -> string` — Image dimensions for diagnostics.
+- `Dispose() -> void` — Forgets the pixels.
+- `Height { get; } -> int` — Height in pixels.
+- `Overlay { get; } -> UiImage?` — The current overlay image, made on first access.
+- `Update(ReadOnlySpan<byte> rgba) -> bool` — Copies the latest tightly packed RGBA8 frame.
+- `Width { get; } -> int` — Width in pixels.
+
+## NativeUiStatus `1.0.0` — Live status and timing counters for `NativePanel` (`kiln.ui.native`).
+- `NativeUiStatus()`
+- `NativeUiStatus(bool Available, bool Hooked, bool HintGuard, bool DrawOrder, bool TextField, bool ToggleOption, int ActivePasses, int ActiveLists, ulong CallbackRuns, ulong ListReplays, ulong CallbackNanoseconds, ulong ListNanoseconds, ulong Faults, ulong AutoClosed, ulong HintsRestored, string Reason)`
+- `ActiveLists { get; init; } -> int` — Recorded lists registered now, by all mods.
+- `ActivePasses { get; init; } -> int` — Callbacks registered now, by all mods.
+- `AutoClosed { get; init; } -> ulong` — Boxes, layers, scroll areas and draw orders a callback left open and Kiln closed.
+- `Available { get; init; } -> bool` — Native passes work on this game build.
+- `CallbackNanoseconds { get; init; } -> ulong` — Time spent in callbacks since the game started.
+- `CallbackRuns { get; init; } -> ulong` — How often callbacks have run since the game started.
+- `DrawOrder { get; init; } -> bool` — A pass can choose what it is drawn over or under.
+- `Faults { get; init; } -> ulong` — Callbacks that failed and were stopped.
+- `HintGuard { get; init; } -> bool` — Key hints a pass adds are taken out again after it.
+- `HintsRestored { get; init; } -> ulong` — Passes after which Kiln took added key hints out again.
+- `Hooked { get; init; } -> bool` — At least one part of the game's UI is hooked now, which happens with the first pass in it.
+- `ListNanoseconds { get; init; } -> ulong` — Time spent drawing recorded lists since the game started.
+- `ListReplays { get; init; } -> ulong` — How often recorded lists have been drawn since the game started.
+- `Reason { get; init; } -> string` — Why it is unavailable or limited, in plain words.
+- `TextField { get; init; } -> bool` — A pass can show the game's text field.
+- `ToggleOption { get; init; } -> bool` — A pass can show the game's on/off option.
+
+## NativeUiTextAlign `1.0.0` — Horizontal text alignment for `NativeUiDraw.Text` and `NativeUiListBuilder.Text`.
+enum: Left, Center, Right
+
+## NativeUiTextEvent `1.0.0` — Outcome reported by `NativeUiDraw.TextField` for the current frame.
+enum: None, Cancelled, Confirmed, Changed
+
+## NativeUiTextFieldFlags `1.0.0` — Options flags for `NativeUiDraw.TextField`.
+enum: None, Password, Inline, ReleaseFocus
+
+## NativeUiTextFieldOptions `1.0.0` — Configuration for `NativeUiDraw.TextField`.
+- `CancelLabel { get; init; } -> string?` — Optional label for the cancel button in dialog mode.
+- `ConfirmLabel { get; init; } -> string?` — Optional label for the confirm button in dialog mode.
+- `Flags { get; init; } -> NativeUiTextFieldFlags` — Text field mode and keyboard release flags.
+- `Height { get; init; } -> float` — Height in UI units (inline mode).
+- `MaxChars { get; init; } -> int` — Maximum UTF-8 byte length accepted (1..1023, default 255).
+- `Title { get; init; } -> string` — Dialog title or inline field label.
+- `Width { get; init; } -> float` — Width in UI units (dialog width when positive; box width in inline mode).
+- `X { get; init; } -> float` — X coordinate in UI units (inline mode).
+- `Y { get; init; } -> float` — Y coordinate in UI units (inline mode).
+
+## NativeUiTextStyle `1.0.0` — Styling for text drawn in the game's own UI (`NativeUiDraw.Text`).
+- `NativeUiTextStyle()` — Creates a default left-aligned white text style.
+- `Align { get; init; } -> NativeUiTextAlign` — Horizontal alignment inside the text box.
+- `Alpha { get; init; } -> float` — Opacity multiplier in 0..1 (defaults to 1).
+- `Color { get; init; } -> Color` — Text colour (defaults to opaque white).
+- `Equals(NativeUiTextStyle other) -> bool`
+- `static operator !=(NativeUiTextStyle left, NativeUiTextStyle right) -> bool`
+- `static operator ==(NativeUiTextStyle left, NativeUiTextStyle right) -> bool`
+- `Variant { get; init; } -> int` — Game label variant (0 = normal, 3 = bold value text).
+
+## NativeUiWidgetFlags `1.0.0` — State flags for native buttons, sliders and toggles.
+enum: None, Highlighted, Disabled
 
 ## OutlineOptions `0.2.13` — How `World.Outline` outlines an entity.
 - `Color { get; init; } -> Color` — The outline's colour.
@@ -360,128 +498,78 @@ enum: None, Up, Down, Left, Right, Start, Back, LeftStick, RightStick, LB, RB, A
 - `Sequence { get; init; } -> ulong` — Its place among every controller's touchpad changes: rising, never 0.
 - `TimeMs { get; init; } -> ulong` — When the controller's report was read, in milliseconds since Windows started (GetTickCount64): for how fast a finger...
 
-## PlayerAmmo `0.2.71` — The list of ammunition the game shows for the local player's item in hand, in the game's own order: the arrows for a bow, the spells for a staff or wand, the bait for...
-- `Contains(ItemId item) -> bool` — Whether the list has a row of `item`.
-- `Count { get; } -> int` — The number of rows.
-- `GetEnumerator() -> IEnumerator<AmmoEntry>`
-- `Held { get; } -> ItemId` — The item in hand the list was built for (the bow, the staff); default when the hand is empty or not known.
-- `IndexOf(ItemId item) -> int` — The place of `item`'s row, or -1 when the list does not have it.
-- `Kind { get; } -> AmmoKinds` — Which list: one of `AmmoKinds`; `AmmoKinds.None` when the item in hand takes no list (a sword, empty hands) or the...
-- `Known { get; } -> bool` — False when Kiln has no list to give: the row `ui.ammo.list` is off (a dedicated server, an unmeasured game build...
-- `Revision { get; } -> ulong` — Changes whenever any list, the item in hand or the session changes; 0 when not `PlayerAmmo.Known`.
-- `Selected { get; } -> AmmoEntry?` — The row the game marks chosen (`PlayerAmmo.SelectedIndex`); null for none.
-- `SelectedIndex { get; } -> int` — The place of the row the game marks chosen, -1 for none: the item the weapon uses (the arrow on the string, the...
-- `this[int index] { get; } -> AmmoEntry` — The row at a place: what `play.SelectAmmo(index)` picks.
-- `Truncated { get; } -> bool` — The game lists more rows than the 128 here (every place `GameInputPlayer.SelectAmmo` reaches is here).
+## PadTrigger `1.0.0` — One of a DualSense's two adaptive triggers.
+enum: L2, R2
 
-## PlayerBar `0.2.56` — One of the local player's own HUD bars.
-enum: Health, Mana, Stamina, Focus
+## PadTriggerEffect `1.0.0` — An effect for `PadTriggers.Set`.
+- `End { get; } -> int` — Last zone of a weapon effect, or 0 for the other kinds.
+- `Equals(PadTriggerEffect other) -> bool`
+- `Hz { get; } -> int` — Vibrations per second, or 0 for the other kinds.
+- `Kind { get; } -> PadTriggerEffectKind` — The effect chosen by the mod.
+- `static operator !=(PadTriggerEffect left, PadTriggerEffect right) -> bool`
+- `static operator ==(PadTriggerEffect left, PadTriggerEffect right) -> bool`
+- `static Resistance(int start, int strength) -> PadTriggerEffect` — The trigger pushes back from zone `start` on.
+- `Start { get; } -> int` — First zone of the effect, 0 to 9.
+- `Strength { get; } -> int` — The strength of the effect, 1 to 8.
+- `static Vibration(int start, int strength, int hz) -> PadTriggerEffect` — The trigger vibrates from zone `start` on.
+- `static Weapon(int start, int end, int strength) -> PadTriggerEffect` — The trigger pushes back from zone `start` to zone `end`, then gives way, like the trigger of a gun.
 
-## PlayerBarAnchor `0.2.56` — Where and how the game drew one of the player's bars in the latest UI frame.
-- `Bar { get; init; } -> PlayerBar` — Which bar.
-- `CanvasPosition { get; init; } -> Vector2` — The bar's top-left corner in the game's UI canvas units.
-- `CanvasSize { get; init; } -> Vector2` — The bar's width and height in canvas units (at the current resolution, UI scale and HUD layout).
-- `DisplayName { get; } -> string` — The bar's name for tools and logs ("Health", "Mana", "Stamina", "Focus").
-- `Frame { get; init; } -> ulong` — The UI frame the rectangle is from (0 = never drawn); compare with `PlayerBars.Frame`.
-- `GameTickSpacing { get; init; } -> float` — The game's own tick spacing for this bar in this frame, in value units (the mana bar: the selected spell's mana...
-- `HasScreenRect { get; init; } -> bool` — True when `PlayerBarAnchor.ScreenPosition` and `PlayerBarAnchor.ScreenSize` hold window pixels.
-- `IsVisible { get; init; } -> bool` — True when the game drew the bar in the latest completed UI frame.
-- `Max { get; init; } -> int` — The bar's max as the HUD drew it (the bar's full width).
-- `ScreenPosition { get; init; } -> Vector2` — The bar's top-left corner in window pixels (the frame's viewport origin + canvas x pixels per unit, as...
-- `ScreenSize { get; init; } -> Vector2` — The bar's width and height in window pixels.
-- `Shield { get; init; } -> int` — The shield (absorb) drawn on this bar in that frame, in health points; 0 for none.
-- `TickSpacing { get; init; } -> float` — The tick spacing drawn, in the bar's value units; 0 = no ticks (also when a mod's spacing was finer than max / 512).
-- `TickSpacingSet { get; init; } -> bool` — True when a mod's `PlayerBars.SetTickSpacing` drew this bar's ticks.
-- `Value { get; init; } -> int` — The bar's value as the HUD drew it.
-- `WasSeen { get; init; } -> bool` — True when the bar was drawn at least once since the client world started; the rectangle is then the last one drawn.
+## PadTriggerEffectKind `1.0.0` — The kind of effect on an adaptive trigger.
+enum: None, Resistance, Weapon, Vibration
 
-## Render — Render events, the game's camera and frame diagnostics (client).
-- `static Available { get; } -> bool` — Render events and drawing work in this process (a game client with Kiln's overlay).
-- `static Camera { get; } -> RenderCamera` — The latest camera.
-- `static CameraAvailable { get; } -> bool` — The game's camera is found on this build (world drawing works).
-- `static CreateFaces(ReadOnlySpan<WorldFace> faces, WorldFaceOptions? options = null, string? displayName = null) -> WorldFaceBatch` `0.2.44` — A batch of world faces for the calling mod (since 0.2.0-dev.32.16), drawn at every frame until it is disposed.
-- `static CreateRings(ReadOnlySpan<WorldRing> rings, WorldRingOptions? options = null, string? displayName = null) -> WorldRingBatch` `0.2.73` — A batch of rings on the scene for the calling mod (since 0.2.0-dev.33.27), drawn at every frame until it is disposed.
-- `static CreateTexture(int width, int height, string? displayName = null) -> RenderTexture` `0.2.42` — A render texture of `width` x `height` pixels (1..4096 each) for the calling mod (since 0.2.0-dev.32.14).
-- `static DrawSurface(SceneSurface surface, SurfacePass pass) -> SurfaceDraw` `0.2.61` — Draws `surface` with `pass` for the calling mod (since 0.2.0-dev.33.3), at every frame until the result is disposed.
-- `static FaceDepthAvailable { get; } -> bool` `0.2.44` — `Render.FaceDepthCapability` is available now.
-- `const FaceDepthCapability = "ui.world_faces.depth" -> string` `0.2.44` — The game's scene depth for world faces (`WorldFaceDepth.Tested`): the sigdb feature that finds the game's upscaler...
-- `static FacesAvailable { get; } -> bool` `0.2.44` — `Render.FacesCapability` is available now.
-- `const FacesCapability = "ui.world_faces" -> string` `0.2.44` — World faces (`Render.CreateFaces`): available on a game client once Kiln's overlay draws with Vulkan on the game's...
-- `static FaceStats { get; } -> WorldFaceStats?` `0.2.44` — Every mod's world faces together, the scene depth's state, and why they are off; null without kiln.render v7.
-- `static FieldOfViewIsHorizontal { get; set; } -> bool` — Calibration: read the camera's field of view as horizontal instead of vertical.
-- `static GpuFrames { get; } -> GpuFrameClock` `0.2.45` — The game's GPU frame clock now (`GpuFrameClock`): Available with the game's numbers, or not with the reason in...
-- `static GpuFramesAvailable { get; } -> bool` `0.2.45` — `Render.GpuFramesCapability` is available now.
-- `const GpuFramesCapability = "render.gpu_frames" -> string` `0.2.45` — The game's GPU frame clock (`Render.GpuFrames`): the sigdb feature that finds the game's frame counters on this...
-- `static HandlerBudgetMs { get; set; } -> double` — Milliseconds a `RenderFrameEvent` handler may take per frame (0.1 to 100, default 2).
-- `const MaxFacesPerBatch = 131072 -> int` `0.2.44` — Faces a batch holds at most (131,072).
-- `static OverrideSurface(Func<SceneSurface, SurfacePass, SurfacePass> edit) -> IDisposable` `0.2.61` — Edits the pass of every scene surface, every mod's, before Kiln hands it to the overlay (since 0.2.0-dev.33.3)...
-- `static RingsAvailable { get; } -> bool` `0.2.73` — Rings on the scene (`Render.CreateRings`) work on this client: `Render.FacesAvailable` and `Render.FaceDepthAvailable`.
-- `static Stats { get; } -> RenderStats` — Frame diagnostics.
-- `static SurfaceDepthAvailable { get; } -> bool` `0.2.61` — `Render.SurfaceDepthCapability` is available now.
-- `const SurfaceDepthCapability = "render.surface_depth" -> string` `0.2.61` — Scene surfaces tested against the game's scene depth (`WorldFaceDepth.Tested`): the depth world faces read...
-- `const SurfacePassCapability = "render.surface_pass" -> string` `0.2.61` — Scene surfaces (`Render.DrawSurface`): available on a game client once Kiln's overlay draws with Vulkan on the...
-- `static SurfacesAvailable { get; } -> bool` `0.2.61` — `Render.SurfacePassCapability` is available now.
-- `static SurfaceStats { get; } -> SceneSurfaceStats?` `0.2.61` — Every mod's scene surfaces together and why they are off; null without kiln.render's scene surfaces.
-- `const TextureCapability = "ui.render_texture" -> string` `0.2.42` — Render textures and frame capture (`Render.CreateTexture`): available on a game client once Kiln's overlay draws...
-- `static TexturesAvailable { get; } -> bool` `0.2.42` — `Render.TextureCapability` is available now.
-- `static TextureStats { get; } -> RenderTextureStats?` `0.2.42` — Every mod's render textures together, and why they are off; null without kiln.render v6.
-- `static WorldCaptureAvailable { get; } -> bool` `0.2.61` — `Render.WorldCaptureCapability` and `Render.TextureCapability` are available now (a frame without an upscaler pass...
-- `const WorldCaptureCapability = "render.capture_world" -> string` `0.2.61` — World captures (`RenderTexture.CaptureWorld`): the picture of the world before the game's HUD, read where the game's...
-- `const WorldImageCapability = "ui.world_image" -> string` `0.2.42` — Images on planes in the world (`WorldDraw.Image`) and four-cornered image draws (`RenderDraw.ImageQuad`)...
-- `static WorldImagesAvailable { get; } -> bool` `0.2.42` — `Render.WorldImageCapability` is available now.
+## PadTriggers `1.0.0` — Sets effects on the adaptive triggers of a DualSense or DualSense Edge that is connected by USB, and reports the effect that the game requests.
+- `const GameCapability = "ui.pad_triggers.game" -> string` — The capability of `PadTriggers.OnGameEffect`: available when Kiln can read the requested effect in this game build.
+- `static OnGameEffect(Action<GameTriggerChange> handler) -> IDisposable` — Calls `handler` for each change of the effect that the game requests, and of the player's setting for adaptive triggers.
+- `static Set(int controller, PadTrigger trigger, PadTriggerEffect effect, TimeSpan duration) -> TriggerHandle` — Starts an effect on a trigger.
+- `static State(int controller = 0) -> PadTriggerState` — Says whether effects reach the triggers of a controller slot, why (`PadTriggerState.Reason`), and which trigger...
+- `static Stop(TriggerHandle effect) -> bool` — Ends an effect.
+- `static StopAll() -> int` — Ends all trigger effects of the calling mod, and returns their number.
+- `static TryGet(TriggerHandle handle, out int controller, out PadTrigger trigger, out PadTriggerEffect effect, out TimeSpan duration) -> bool` — Reads back a live effect, even while another effect plays or the controller is unplugged.
+- `const UsbCapability = "ui.pad_triggers.usb" -> string` — The capability of `PadTriggers.Set`: available while a wired DualSense is connected that Kiln can use.
 
-## RenderCamera — The game's camera: where it is, where it looks, its lens.
-- `RenderCamera()` — A camera for tests and tools.
-- `RenderCamera(WorldPosition position, Quaternion rotation, float fovY, float near = 0.1, float distance = 0)` — A camera for tests and tools.
-- `AgeMs { get; } -> uint` — Milliseconds since the game last wrote the camera.
-- `Aspect { get; } -> float` — The game's own aspect value (projection uses the screen's width / height).
-- `Distance { get; } -> float` — Distance of the third-person camera from what it looks at (the character), metres.
-- `Far { get; } -> float` — The far plane's distance, in metres.
-- `Forward { get; } -> Vector3` — The view direction (unit vector, world space).
-- `FovY { get; } -> float` — Vertical field of view in radians.
-- `Frame { get; } -> ulong` — Camera writes since the game started (one per client frame).
-- `Heading { get; } -> double` — Compass heading of the view in degrees: 0 north (+z), 90 east (+x), 180 south, 270 west.
-- `Near { get; } -> float` — The near plane's distance, in metres.
-- `Pitch { get; } -> double` — Degrees above the horizon (negative: looking down).
-- `Pivot { get; } -> WorldPosition` — What the camera looks at: `RenderCamera.Position` + `RenderCamera.Forward` x `RenderCamera.Distance` (about the...
-- `Position { get; } -> WorldPosition` — Where the camera is, in world metres.
-- `Project(WorldPosition p, float width, float height, out Vector2 screen, out float depth) -> bool` — Pixels of a world point on a `width` x `height` screen.
-- `Right { get; } -> Vector3` — The camera's right direction (unit vector, world space).
-- `Rotation { get; } -> Quaternion` — Turns camera space into world space.
-- `ToCameraSpace(WorldPosition p) -> (double X, double Y, double Z)` — A world point in camera space (x right, y up, z forward; metres).
-- `Up { get; } -> Vector3` — The camera's up direction (unit vector, world space).
-- `Valid { get; } -> bool` — A camera was written in the last half second (in game).
+## PadTriggerState `1.0.0` — The state of a controller's adaptive triggers, from `PadTriggers.State`.
+- `PadTriggerState()`
+- `PadTriggerState(int Controller, bool Available, bool L2, bool R2, int Effects)`
+- `Available { get; init; } -> bool` — True: a wired DualSense is in this slot, and effects reach its triggers.
+- `Controller { get; init; } -> int` — The controller slot, 0 to 3.
+- `DisplayName { get; } -> string` — The state as text, for example "controller 0 triggers: ready".
+- `Effects { get; init; } -> int` — The number of effects of all mods on both triggers, including those that wait behind a newer one.
+- `L2 { get; init; } -> bool` — True: L2 plays an effect.
+- `R2 { get; init; } -> bool` — True: R2 plays an effect.
+- `Reason { get; init; } -> string` — Says why effects reach the triggers or not, for example because the DualSense is connected over Bluetooth or left to...
 
-## RenderCaptureArea `0.2.42` — The part of the game's presented picture a capture copies, in 0..1 of its width and height (top left is 0, 0), stretched over the whole texture.
-- `RenderCaptureArea()`
-- `RenderCaptureArea(float X0, float Y0, float X1, float Y1)`
-- `static Centered(float pictureWidth, float pictureHeight, int textureWidth, int textureHeight) -> RenderCaptureArea` — The largest part of a `pictureWidth` x `pictureHeight` picture with the texture's aspect ratio (`textureWidth` x...
-- `static Whole { get; } -> RenderCaptureArea` — The whole picture.
-- `X0 { get; init; } -> float` — Left edge, 0..1.
-- `X1 { get; init; } -> float` — Right edge, 0..1, more than `X0`.
-- `Y0 { get; init; } -> float` — Top edge, 0..1.
-- `Y1 { get; init; } -> float` — Bottom edge, 0..1, more than `Y0`.
+## PhotoReading `1.0.0` — The result of taking or checking a photo of the player's view.
+- `Body { get; } -> bool` — The last check saw the local body hide call.
+- `DisplayName { get; } -> string` — A readable name for this state, never null.
+- `ElapsedMilliseconds { get; } -> uint` — Milliseconds since the photo began, frozen when it ends.
+- `Equipment { get; } -> bool` — The last check saw the local equipment hide call.
+- `Frame { get; } -> ulong` — The primary frame copied, or zero before recording.
+- `Frames { get; } -> uint` — Consecutive ready frames.
+- `Generation { get; } -> ulong` — The accepted request number, or zero for no request.
+- `ReadyMilliseconds { get; } -> uint` — How long the view has stayed ready in milliseconds.
+- `State { get; } -> PhotoState` — The result of the request or the last progress check.
+- `Unequipped { get; } -> bool` — A client query confirmed no equipment was linked to the player.
 
-## RenderDraw — Immediate-mode drawing in pixels (origin top left, y down) for a `RenderFrameEvent` handler.
-- `Arrow(Vector2 tip, float angle, float size, Color color) -> void` — A filled arrow head at `tip` pointing along `angle` (radians, 0 = right, pi/2 = down), `size` pixels long.
-- `CharacterPreview(UiCharacterPreview preview, float x0, float y0, float x1, float y1, Color? tint = null) -> void` `0.2.35` — A character preview stretched over the rectangle through its kiln.ui image handle, or nothing before a completed...
-- `Circle(float x, float y, float radius, Color color, float thickness = 1, int segments = 0) -> void` — A circle outline; `segments` 0 = automatic.
-- `FillCircle(float x, float y, float radius, Color color, int segments = 0) -> void` — A filled circle; `segments` 0 = automatic.
-- `FillPolygon(ReadOnlySpan<Vector2> points, Color color) -> void` — A filled convex polygon (3..4096 points, clockwise on screen).
-- `FillRect(float x0, float y0, float x1, float y1, Color color, float rounding = 0) -> void` — A filled rectangle from (x0, y0) to (x1, y1).
-- `FillTriangle(Vector2 a, Vector2 b, Vector2 c, Color color) -> void` — A filled triangle through three points.
-- `GameText(float x, float y, string text, GameTextStyle style, float size = 0, TextAlign align = TextAlign.Left) -> void` `0.2.35` — Text at (x, y) in a named game style.
-- `Image(UiImage image, float x0, float y0, float x1, float y1, Color? tint = null) -> void` — An image (`Ui.LoadImage`, a PNG in your mod, or an item's icon from `Ui.ItemImage`) stretched over the rectangle.
-- `ImageCentered(UiImage image, float x, float y, float width = 0, float height = 0, Color? tint = null) -> void` — An image centred on (x, y), `width` x `height` pixels (0 = its own size).
-- `ImagePart(UiImage image, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, Color? tint = null) -> void` `0.2.8` — Part of an image over the rectangle (since 0.2.0-dev.29.16): (`u0`, `v0`) to (`u1`, `v1`) in texture coordinates...
-- `ImageQuad(UiImage image, Vector2 a, Vector2 b, Vector2 c, Vector2 d, Color? tint = null) -> void` `0.2.42` — An image over any four-cornered area (since 0.2.0-dev.32.14): its top left, top right, bottom right and bottom left...
-- `ImageQuad(UiImage image, Vector2 a, Vector2 b, Vector2 c, Vector2 d, Vector2 uvA, Vector2 uvB, Vector2 uvC, Vector2 uvD, Color? tint = null) -> void` `0.2.42` — `RenderDraw.ImageQuad` with each corner's texture coordinates (0..1 across the image): part of an image on the quad.
-- `ImageTrimmed(UiImage image, float x0, float y0, float x1, float y1, Color? tint = null) -> void` `0.2.8` — An image over the rectangle like `RenderDraw.Image`, but only its art (since 0.2.0-dev.29.16): the transparent...
-- `Line(Vector2 a, Vector2 b, Color color, float thickness = 1) -> void` — A line from `a` to `b` in pixels.
-- `Line(float x0, float y0, float x1, float y1, Color color, float thickness = 1) -> void` — A line from (x0, y0) to (x1, y1) in pixels.
-- `MeasureText(string text, float size = 0) -> (float Width, float Height)` — The size in pixels of `text` at `size` (0 = the overlay's font size); (0, 0) outside the handler.
-- `Polyline(ReadOnlySpan<Vector2> points, Color color, float thickness = 1, bool closed = false) -> void` — Connected lines through `points` (2..4096).
-- `Rect(float x0, float y0, float x1, float y1, Color color, float thickness = 1, float rounding = 0) -> void` — A rectangle outline from (x0, y0) to (x1, y1).
-- `Strikethrough() -> UiDraw.PopScope` `1.0.0` — Struck-through text until the scope ends: `using (draw.Strikethrough()) draw.Text(20, 20, "Sold out");`.
-- `Text(float x, float y, string text, Color? color = null, float size = 0, TextAlign align = TextAlign.Left, TextStyle style = TextStyle.Shadow, bool middle = false) -> void` — Text at (x, y): the top left corner, the top centre (`TextAlign.Center`) or the top right.
-- `Triangle(Vector2 a, Vector2 b, Vector2 c, Color color, float thickness = 1) -> void` — A triangle outline through three points.
+## PhotoState `1.0.0` — The progress of one local photo.
+enum: Idle, Settling, Recorded, Ready, Busy, Unavailable, TimedOut, Cancelled, NoWorldSource
+
+## PlayDisplayHolder `1.0.0` — One active hold hiding the game's play display (`GameHud.PlayDisplay`).
+- `PlayDisplayHolder(string Owner, DateTimeOffset? Until, bool HideKilnOverlay, string? Reason)`
+- `DisplayName { get; } -> string` — Short label for logs and diagnostics; never null.
+- `HideKilnOverlay { get; init; } -> bool` — Whether this hold also hides Kiln's own play-time overlays.
+- `Owner { get; init; } -> string` — Id of the mod holding it (`"kiln"` for Kiln's own holds).
+- `Reason { get; init; } -> string?` — Optional diagnostic label supplied by the holder, or null.
+- `Until { get; init; } -> DateTimeOffset?` — UTC wall time when this hold's timeout expires, or null when it has no timeout.
+
+## PlayDisplayHoldOptions `1.0.0` — Options for `GameHud.HidePlayDisplay`: a disposable hold that hides the game's whole play display (all play HUD parts including the floating stamina ring, prompts...
+- `HideKilnOverlay { get; init; } -> bool` — Also hide Kiln's own play-time overlays (mod HUD lines, `RenderFrameEvent` overlays, `Ui.Frame` callbacks...
+- `Reason { get; init; } -> string?` — Optional short diagnostic label shown in `GameHud.PlayDisplay` readback (for example, `"intro-cutscene"`).
+- `Timeout { get; init; } -> TimeSpan?` — Maximum time this hold stays active before releasing automatically.
+
+## PlayDisplayState `1.0.0` — Current state of the whole play-display hold (`GameHud.PlayDisplay`).
+- `PlayDisplayState(bool IsHidden, bool KilnOverlayHidden, DateTimeOffset? HiddenUntil, IReadOnlyList<PlayDisplayHolder> Holders)`
+- `HiddenUntil { get; init; } -> DateTimeOffset?` — UTC wall time when the last hold expires if every active hold has a timeout; null when visible or when any active...
+- `Holders { get; init; } -> IReadOnlyList<PlayDisplayHolder>` — The active holds in acquisition order.
+- `IsHidden { get; init; } -> bool` — True while at least one live hold is hiding the game's play display.
+- `KilnOverlayHidden { get; init; } -> bool` — True while at least one live hold also asked for `PlayDisplayHoldOptions.HideKilnOverlay`.
+- `static readonly Visible -> PlayDisplayState` — Empty state: nothing is hiding the play display.

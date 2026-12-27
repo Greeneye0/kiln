@@ -1,4 +1,7 @@
 {
+  "air_current": {
+    "steps": "Jugador {0} · La corriente de aire fue distinta en {1} pasos."
+  },
   "equipment_manager": {
     "right_click_to_unequip": "Haz clic derecho para quitarlo.",
     "more_slots": "Más espacios: {0}",
@@ -1135,7 +1138,8 @@
     "hide_raw": "Ocultar el ID interno",
     "toast": {
       "bound": "{action}: {key}",
-      "reset": "{owner}: teclas restablecidas"
+      "reset": "{owner}: teclas restablecidas",
+      "unhidden": "{action}: se desactivó la búsqueda o el filtro que la ocultaba"
     },
     "pad": {
       "up": "Cruceta arriba",
@@ -1148,13 +1152,9 @@
       "back": "Vista"
     },
     "add_key": "Añadir una segunda tecla",
-    "add_key_short": "Añadir tecla",
     "add_button": "Añadir un segundo botón",
-    "add_button_short": "Añadir botón",
     "remove_key": "Quitar esta tecla",
-    "remove_key_short": "Quitar tecla",
     "remove_button": "Quitar este botón",
-    "remove_button_short": "Quitar botón",
     "shared_with": "Compartida con {owner}: {action}",
     "owner_action": "{owner}: {action}",
     "action_context": "{action} ({context})",
@@ -1429,6 +1429,17 @@
       "keep": "Seguir editando",
       "act": "Descartar"
     }
+  },
+  "hudmouse": {
+    "key": "Usar paneles del HUD",
+    "mode": "Modo de ratón",
+    "hold": "Mantén {key} · Ratón",
+    "press": "Pulsa {key} · Ratón",
+    "hold_help": "Mantén pulsado para usar el ratón.",
+    "toggle_help": "Pulsa para activar o desactivar el ratón.",
+    "sticks": "Mantén pulsado el stick izquierdo y pulsa el derecho.",
+    "use_hold": "Cambiar a mantener",
+    "use_toggle": "Cambiar a alternar"
   },
   "hudarrange": {
     "title": "Organizar el HUD",
@@ -1764,6 +1775,7 @@
       "empty_hint": "Prueba otra palabra u otra categoría, o borra la búsqueda.",
       "clear": "Mostrar todos los objetos",
       "looks_note": "La apariencia del personaje se lleva desde el barbero y la pantalla del personaje. Si la tomas aquí, solo queda en tu mochila.",
+      "skill_point_note": "Otorga puntos de habilidad sin gastar directamente (nada va a tu mochila). Solo tantos como las recompensas de puntos de habilidad del juego aún puedan dar; un nivel más alto trae más.",
       "pick": "Elige un objeto.",
       "take_replaced": "El juego está en pausa: solo tu última toma se aplica al reanudar.",
       "previous": "Anterior",
@@ -2357,7 +2369,10 @@
       "crosshair": "Punto de mira",
       "chat": "Chat",
       "notifications": "Notificaciones",
-      "multitool": "Multiherramienta"
+      "map_edge": "Borde del mapa",
+      "shroud_message": "Aviso del Velo",
+      "multitool": "Multiherramienta",
+      "stamina_ring": "Anillo de vigor"
     }
   },
   "settingspage": {

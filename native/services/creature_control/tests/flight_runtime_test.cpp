@@ -34,6 +34,7 @@
 #include "services/kiln_queries.h"
 #include "services/kiln_registry_declared.h"
 #include "services/kiln_world.h"
+#include "../../creatures/kiln_creatures_internal.h"
 #include "../../world/kiln_world_airborne_internal.h"
 
 namespace kcc {
@@ -167,6 +168,7 @@ struct FakeEntity {
     float max_acceleration = 12.0f;
     float run_speed = 9.0f;
     float template_run = -1;  // the template's Movement run speed; below 0: its template has no Movement
+    float own_run_speed = 0;  // kiln.creatures holds a speed change on it: the run speed from before (0: none is held)
     uint64_t actor_flags = kReadyBit | kFlyingBit;
     bool action_active = false;
     bool touchdown_sequence = false;  // Flying.stopFlyingSequence is set
@@ -243,6 +245,7 @@ public:
     bool steering_bytes(KilnEntity e, std::vector<uint8_t>* out) override;
     KilnResult ai_layer(KilnEntity e, bool off) override;
     int ai_enabled(KilnEntity e) override;
+    uint32_t give_movement(KilnEntity) override { return 0; }
     bool destroy(KilnEntity e) override;
     bool entity_counter(uint32_t* out) override {
         *out = 10000;
@@ -474,7 +477,16 @@ struct Harness {
         return s.ptr && s.len == lit.size() && std::memcmp(s.ptr, lit.data(), lit.size()) == 0;
     }
 
+    KilnCreaturesInternalApi creatures_api{};
+    static KilnResult KILN_CALL own_run(KilnEntity e, float* out) {
+        const auto it = g_h->entities.find(e);
+        if (it == g_h->entities.end() || !(it->second.own_run_speed > 0)) return KILN_ERR_NOT_FOUND;
+        *out = it->second.own_run_speed;
+        return KILN_OK;
+    }
+
     static const void* KILN_CALL api_service(KilnStr name, uint32_t) {
+        if (is_str(name, KILN_CREATURES_INTERNAL_SERVICE)) return &g_h->creatures_api;
         if (is_str(name, KILN_QUERIES_SERVICE)) return &g_h->queries_api;
         if (is_str(name, KILN_ATTACHMENTS_SERVICE)) return &g_h->attachments_api;
         if (is_str(name, KILN_REGISTRY_DECLARED_SERVICE)) return &g_h->profiles_api;
@@ -882,6 +894,8 @@ struct Harness {
         airborne_api.header = {sizeof airborne_api, KILN_WORLD_AIRBORNE_INTERNAL_VERSION};
         airborne_api.set = &air_set;
         airborne_api.riding = &air_riding;
+        creatures_api.header = {sizeof creatures_api, KILN_CREATURES_INTERNAL_VERSION};
+        creatures_api.own_run_speed = &own_run;
         lifetime_api.header = {sizeof lifetime_api, KILN_WORLD_LIFETIME_INTERNAL_VERSION};
         lifetime_api.current = &lifetime_current;
         g_layout = Layout{};
@@ -2479,6 +2493,22 @@ void test_ground_order_stops() {
         w.h.wet_at = [](double, double y, double) { return y < 2; };  // already in it: it may walk out
         v = w.step({6, 0, 0});
         CHECK(v.x == 6 && w.state() == KILN_FLIGHT_WALK_ON_GROUND);
+    }
+    {
+        Walker w(3617);  // high over deep water: it goes on at its height, and doesn't sink to the ground below the water
+        w.body->position = {0, 12, 0};
+        w.h.wet_at = [](double, double y, double) { return y < 4; };
+        auto v = w.step({6, 0, 0});
+        CHECK(v.x == 6 && v.y == 0 && w.state() == KILN_FLIGHT_WALK_COMING_DOWN);
+        v = w.step({});
+        CHECK(v.x == 0 && v.y == 0 && w.state() == KILN_FLIGHT_WALK_COMING_DOWN);
+        w.h.wet_at = [](double, double y, double) { return y < 0.3; };  // a ford: it comes down in it
+        v = w.step({6, 0, 0});
+        CHECK(v.x == 6 && v.y < -1 && w.state() == KILN_FLIGHT_WALK_COMING_DOWN);
+        w.body->position = {0, 3, 0};  // under the water already: down to the ground, where it may walk out
+        w.h.wet_at = [](double, double y, double) { return y < 4; };
+        v = w.step({6, 0, 0});
+        CHECK(v.x == 6 && v.y < -1 && w.state() == KILN_FLIGHT_WALK_COMING_DOWN);
     }
     {
         Walker w(3615);  // nothing can be read: it stands
@@ -4096,18 +4126,19 @@ void test_attitude_levelled() {
         double heading = c.heading;
         h.turning.engine = [&](FakeEntity& e) { e.orientation = turned(heading += 2, 0, 0); };
         double nose = std::abs(c.nose), roll = std::abs(c.roll);
+        const int held = std::max<int>(1, 6 / c.clocks);  // 0.1 s, or one longer step
         int steps = 0;
-        while ((nose > 0.01 || roll > 0.01) && steps < 130) {
+        while ((nose > 0.01 || roll > 0.01) && steps < 140) {
             CHECK(h.fly(t.a, {5, 0, 0}) == KILN_FLIGHT_ACCEPTED);
             h.tick(1, c.clocks);
-            ++steps;
+            const double by = ++steps > held ? c.per_step : 0;
             const double n = std::abs(nose_of(body.orientation)), r = std::abs(roll_of(body.orientation));
-            CHECK(std::abs(nose - n - std::min(nose, c.per_step)) < 0.02);
-            CHECK(std::abs(roll - r - std::min(roll, c.per_step)) < 0.02);
+            CHECK(std::abs(nose - n - std::min(nose, by)) < 0.02);
+            CHECK(std::abs(roll - r - std::min(roll, by)) < 0.02);
             CHECK(std::abs(std::remainder(heading_of(body.orientation) - heading, 360)) < 0.02);
             nose = n, roll = r;
         }
-        CHECK(steps == c.steps);
+        CHECK(steps == held + c.steps);
         // Upright: forgotten. What tilts it now isn't Kiln's to undo.
         h.turning.engine = [](FakeEntity& e) { e.orientation = turned(0, 10, 15); };
         const auto marks = h.turning.marks;
@@ -4119,7 +4150,7 @@ void test_attitude_levelled() {
         Tilted t;
         CHECK(t.h.tilt(t.a, turned(40, nose, 0)) == KILN_FLIGHT_ACCEPTED);
         t.h.tick();
-        t.h.tick(2);
+        t.h.tick(6 + 2);
         CHECK(std::abs(std::abs(nose_of(t.body->orientation)) - 87) < 0.05);
         CHECK(std::abs(heading_of(t.body->orientation) - 40) < 0.05);
     }
@@ -4130,17 +4161,45 @@ void test_attitude_levelled() {
         CHECK(h.tilt(t.a, turned(100, -21, 12)) == KILN_FLIGHT_ACCEPTED);
         h.tick();
         h.turning.engine = [](FakeEntity& e) { e.orientation = turned(100, std::min(0.0, nose_of(e.orientation) + 6), 0); };
-        for (int i = 1; i <= 14; ++i) {
+        for (int i = 1; i <= 20; ++i) {
             h.tick();
-            CHECK(degrees_between(t.body->orientation, turned(100, -std::max(0.0, 21 - 1.5 * i), std::max(0.0, 12 - 1.5 * i))) < 0.05);
+            const double back = 1.5 * std::max(0, i - 6);
+            CHECK(degrees_between(t.body->orientation, turned(100, -std::max(0.0, 21 - back), std::max(0.0, 12 - back))) < 0.05);
         }
     }
 }
 
-// The roll left after each step goes down by 1.5 degrees, to upright, and then nothing is written.
-void check_rolls_back(Harness& h, const FakeEntity& body, double from) {
+// A body whose steering goes from one lease to another misses the orders of a step or two. It stays as it is meanwhile.
+void test_attitude_held_between_orders() {
+    const Quat lies = turned(40, 10, 10);
+    Tilted t;
+    auto& h = t.h;
+    double heading = 40;
+    h.turning.engine = [&](FakeEntity& e) { e.orientation = turned(heading, std::max(0.0, nose_of(e.orientation) - 6), 0); };
+    for (const uint32_t clocks : {1u, 2u, 7u, 60u}) {
+        CHECK(h.tilt(t.a, lies) == KILN_FLIGHT_ACCEPTED);
+        h.tick();
+        h.tick(1, clocks);  // no order: one step of any length
+        CHECK(degrees_between(t.body->orientation, lies) < 0.05);
+        CHECK(h.tilt(t.a, lies) == KILN_FLIGHT_ACCEPTED);
+        h.tick();
+        CHECK(degrees_between(t.body->orientation, lies) < 0.05);
+    }
+    // Each order starts the 0.1 s anew, and the facing is the engine's all the time.
+    h.tick(5);
+    CHECK(h.tilt(t.a, lies) == KILN_FLIGHT_ACCEPTED);
+    h.tick();
+    heading = 50;
+    h.tick(6);
+    CHECK(degrees_between(t.body->orientation, turned(50, 10, 10)) < 0.05);
+    h.tick();
+    CHECK(degrees_between(t.body->orientation, turned(50, 8.5, 8.5)) < 0.05);
+}
+
+// After `held` steps the roll left goes down by 1.5 degrees in each, to upright, and then nothing is written.
+void check_rolls_back(Harness& h, const FakeEntity& body, double from, int held = 6) {
     for (double left = from; left > 0.01;) {
-        left = std::max(0.0, left - 1.5);
+        if (held-- <= 0) left = std::max(0.0, left - 1.5);
         h.tick();
         CHECK(std::abs(std::abs(roll_of(body.orientation)) - left) < 0.02);
     }
@@ -4226,14 +4285,14 @@ void test_attitude_from_the_stop_event() {
     CHECK(h.stops() == 0);
     body.collider_ground_distance = 0.02f;
     body.action_active = true;  // the engine holds on to the flight for a while
-    step(28.5);
+    step(30);  // no order counts any more
     CHECK(h.stops() == 1);
-    step(27);
+    step(30);
     body.action_active = false;
     body.actor_flags = kReadyBit | kGroundedBit;
     h.tick();
-    CHECK(std::abs(std::abs(roll_of(body.orientation)) - 25.5) < 0.02);
-    check_rolls_back(h, body, 25.5);
+    CHECK(std::abs(std::abs(roll_of(body.orientation)) - 30) < 0.02);
+    check_rolls_back(h, body, 30, 3);
 }
 
 void test_attitude_only_in_the_air() {
@@ -4745,6 +4804,35 @@ void test_take_off_breaks_a_landing_off() {
         // In the air another mode is still refused.
         CHECK(h.take_off(a, KILN_TAKE_OFF_LIFT).result == KILN_FLIGHT_NOT_READY);
     }
+}
+
+// Without a profile the limits come from the creature's own run speed, whatever a mod's speed change makes of it then.
+void test_default_limits_are_the_creatures_own_speed() {
+    for (const float now : {0.0f, 0.3f, 27.0f}) {  // held, slowed, faster
+        Harness h;
+        CHECK(h.register_flight());
+        h.tick();
+        auto& body = h.add_entity(3400);
+        body.actor_flags = kReadyBit | kGroundedBit;
+        body.run_speed = now;
+        body.own_run_speed = 9;
+        const auto a = h.authority_of(h.grant_lease(3400));
+        CHECK(h.take_off(a, KILN_TAKE_OFF_LIFT).result == KILN_FLIGHT_ACCEPTED);
+        CHECK(h.read(a).profile.horizontal_mps == 9);
+        // The change ends while it is on its way: the flight has the limits it took.
+        body.run_speed = 9;
+        body.own_run_speed = 0;
+        h.tick();
+        CHECK(h.read(a).profile.horizontal_mps == 9);
+    }
+    // A speed nothing can tell the own one of: refused, as before.
+    Harness h;
+    CHECK(h.register_flight());
+    h.tick();
+    auto& body = h.add_entity(3401);
+    body.actor_flags = kReadyBit | kGroundedBit;
+    body.run_speed = 0;
+    CHECK(h.take_off(h.authority_of(h.grant_lease(3401)), KILN_TAKE_OFF_LIFT).result == KILN_FLIGHT_UNSUPPORTED_BODY);
 }
 
 // During a landing at a run the reading says what the orders get.
@@ -5434,6 +5522,14 @@ void test_flight_suspended_when_world_collider_not_ready() {
     const auto wr = h.read(wb);
     CHECK(wr.phase == KILN_FLIGHT_SUSPENDED && wr.result == KILN_FLIGHT_NOT_STARTED &&
           wr.velocity[0] == 0 && wr.velocity[1] == 0 && wr.velocity[2] == 0);
+
+    // With its collider off (MovementCollider.isEnabled) the game's step leaves before it looks at the flag: the body
+    // moves on, and its flight goes on.
+    body.collider_world_ready = false;
+    body.collider_enabled = false;
+    CHECK(h.fly(a, {18, 0, 0}) == KILN_FLIGHT_ACCEPTED);
+    h.tick();
+    CHECK(h.read(a).phase == KILN_FLIGHT_AIRBORNE && h.read(a).result == KILN_FLIGHT_ACCEPTED && h.read(a).velocity[0] == 18);
 }
 
 // It doesn't wait for good, and a body that lost what a flight needs, or is gone, ends it at once.
@@ -6732,6 +6828,7 @@ int main() {
     test_attitude_written_with_orders();
     test_attitude_input();
     test_attitude_levelled();
+    test_attitude_held_between_orders();
     test_attitude_levelled_after_the_end();
     test_attitude_from_the_stop_event();
     test_attitude_only_in_the_air();
@@ -6752,6 +6849,7 @@ int main() {
     test_flight_contact_missing();
     test_flight_struct_sizes();
     test_take_off_breaks_a_landing_off();
+    test_default_limits_are_the_creatures_own_speed();
     test_running_landing_reading();
     test_no_yes_behind_an_error();
     test_running_take_off_without_its_event();

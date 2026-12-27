@@ -22,6 +22,7 @@
     <DefaultItemExcludes>$(DefaultItemExcludes);packages/**;Sdk/**;native/**;bake/**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Kiln.Host/PackageSpace.cs" Link="Shared/PackageSpace.cs" />
     <Compile Include="../Kiln.Host/Manifest.cs" Link="Shared/Manifest.cs" />
     <Compile Include="../Kiln.Host/LibraryManifest.cs" Link="Shared/LibraryManifest.cs" />
     <Compile Include="../Kiln.Host/LibraryImage.cs" Link="Shared/LibraryImage.cs" />

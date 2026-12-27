@@ -1150,9 +1150,22 @@ def body_manifest(recipe_path, entries, update, selected=None, producer="modelco
         anim_current = any(e.get("producer") == "animcook" and e.get("sourceHash") == source_hash for e in wanted)
         model_current = any(e.get("producer") == "modelcook" and e.get("sourceHash") == source_hash for e in wanted)
 
+        # Every body reads the same clip index. Keep only its last parse and check the
+        # path and current text again, including after another producer replaces a file.
+        clip_text = clip_index = None
+
         def metadata(file):
+            nonlocal clip_text, clip_index
             checked = CP.cooked(recipe_path, file, "an NPC body's metadata")
-            return object_value(json.loads(checked.read_text()), checked.name) if checked.is_file() else None
+            if not checked.is_file():
+                return None
+            text = checked.read_text()
+            if file.name != "clips.json":
+                return object_value(json.loads(text), checked.name)
+            if text != clip_text:
+                clip_index = object_value(json.loads(text), checked.name)
+                clip_text = text
+            return clip_index
 
         for name, spec in specs.items():
             graph = metadata(cooked_dir / f"{spec['graphName']}.graph.json")

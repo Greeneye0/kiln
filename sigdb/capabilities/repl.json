@@ -32,10 +32,10 @@
             "repl/SendCallback"
           ],
           "literals": [
-            "native/services/repl/layout.h:103 kCtxNewList 0x8dba0",
-            "native/services/repl/layout.h:50 Batch.sent at +0x14"
+            "native/services/repl/layout.h#kCtxNewList kCtxNewList 0x8dba0",
+            "native/services/repl/layout.h#static_assert Batch.sent at +0x14"
           ],
-          "at": "native/services/repl/loopback.cpp:344-392"
+          "at": "native/services/repl/loopback.cpp#capture_batch"
         }
       ],
       "api": [
@@ -43,8 +43,8 @@
         "Replication"
       ],
       "evidence": [
-        "native/services/repl/repl.cpp:336-339",
-        "native/services/repl/repl.cpp:580-641"
+        "native/services/repl/repl.cpp#kTable",
+        "native/services/repl/repl.cpp#kiln_plugin_main"
       ],
       "confidence": "checked",
       "note": "stats, watches and capture are observe-only (repl.observe, repl.client); the table also carries the loopback lab functions (class 4)"
@@ -70,17 +70,17 @@
             "repl/SendCallback"
           ],
           "literals": [
-            "native/services/repl/layout.h:103 kCtxNewList 0x8dba0"
+            "native/services/repl/layout.h#kCtxNewList kCtxNewList 0x8dba0"
           ],
-          "at": "native/services/repl/loopback.cpp:344-392"
+          "at": "native/services/repl/loopback.cpp#capture_batch"
         }
       ],
       "api": [
         "KilnReplLabApi"
       ],
       "evidence": [
-        "native/services/repl/repl.cpp:341",
-        "native/services/repl/repl.cpp:646-648"
+        "native/services/repl/repl.cpp#kLabTable",
+        "native/services/repl/repl.cpp#kiln_plugin_main"
       ],
       "confidence": "guess",
       "note": "the table's two functions were not read line by line; class follows the harness it runs on (repl.loopback)"
@@ -122,17 +122,17 @@
         {
           "symbol": "repl/Snapshot",
           "mode": "steer",
-          "at": "native/services/repl/filter.cpp:396"
+          "at": "native/services/repl/filter.cpp#rebuild"
         },
         {
           "symbol": "net/SessionAlloc",
           "mode": "steer",
-          "at": "native/services/repl/messages.cpp:401"
+          "at": "native/services/repl/messages.cpp#apply_hooks"
         },
         {
           "symbol": "net/SessionCommit",
           "mode": "steer",
-          "at": "native/services/repl/messages.cpp:400"
+          "at": "native/services/repl/messages.cpp#apply_hooks"
         }
       ],
       "writes": [
@@ -142,10 +142,10 @@
             "repl/Snapshot"
           ],
           "literals": [
-            "native/services/repl/layout.h:152 kIndexBytes 0x7d0 (StateIndex result buffer)",
-            "native/services/repl/layout.h:151 kStateHeader 8 (component data at state + 8 + offset)"
+            "native/services/repl/layout.h#kIndexBytes kIndexBytes 0x7d0 (StateIndex result buffer)",
+            "native/services/repl/layout.h#kStateHeader kStateHeader 8 (component data at state + 8 + offset)"
           ],
-          "at": "native/services/repl/filter.cpp:255"
+          "at": "native/services/repl/filter.cpp#filter_after"
         },
         {
           "what": "message hooks: received messages dropped/rewritten (repl.messages.*); sent messages rewritten in place or dropped (SessionAbort instead of the commit)",
@@ -155,10 +155,10 @@
             "@net.abort_call"
           ],
           "literals": [
-            "native/services/repl/messages.cpp:496 dispatch read-result stack offsets -0x68/-0x60",
-            "native/services/repl/messages.cpp:508 client dispatch stack offsets -0x18/-0x10"
+            "native/services/repl/messages.cpp#messages_start dispatch read-result stack offsets -0x68/-0x60",
+            "native/services/repl/messages.cpp#messages_start client dispatch stack offsets -0x18/-0x10"
           ],
-          "at": "native/services/repl/messages.cpp:182-217"
+          "at": "native/services/repl/messages.cpp#on_commit_before"
         },
         {
           "what": "inject: a message allocated, copied and committed on a server peer's machine socket",
@@ -175,16 +175,16 @@
             "net/channel"
           ],
           "literals": [
-            "native/services/repl/messages.cpp:460 AllocRes.size written before SessionCommit (kiln.repl's own AllocRes copy)"
+            "native/services/repl/messages.cpp#seh_send AllocRes.size written before SessionCommit (kiln.repl's own AllocRes copy)"
           ],
-          "at": "native/services/repl/messages.cpp:439-461"
+          "at": "native/services/repl/messages.cpp#seh_send"
         },
         {
           "what": "touch through kiln.world's write_other (repl.touch)",
           "via": [
             "repl/MarkReplication"
           ],
-          "at": "native/services/repl/touch.cpp:48"
+          "at": "native/services/repl/touch.cpp#touch_each"
         }
       ],
       "api": [
@@ -197,9 +197,9 @@
         "Replication.Extension"
       ],
       "evidence": [
-        "native/services/repl/net.cpp:34-55",
-        "native/services/repl/messages.cpp:477-531",
-        "native/services/repl/filter.cpp:534-552"
+        "native/services/repl/net.cpp#kNetTable",
+        "native/services/repl/messages.cpp#messages_start",
+        "native/services/repl/filter.cpp#filter_start"
       ],
       "confidence": "checked",
       "note": "peer_entities (KILN_REPL_NET_CAP_TRACK) also reads the client context's state map (repl/ctx.state_map, repl/map.*, captured in items' hash-map readers): without those captures it refuses alone (KILN_ERR_UNAVAILABLE) and tracking stays on (0.2.0-dev.32.15, track.cpp)"
@@ -218,18 +218,18 @@
           "repl/state_index.whole_set"
         ],
         "literals": [
-          "native/services/repl/layout.h:122 kRegDescriptors 0x08",
-          "native/services/repl/layout.h:123 kRegCount 0x10",
-          "native/services/repl/layout.h:124 kRegSizes 0xe8",
-          "native/services/repl/layout.h:125 kRegCodecs 0x118",
-          "native/services/repl/layout.h:126 kRegReplicated 0x190 (fallback of world/registry.replicated)",
-          "native/services/repl/layout.h:127 kRegVersioned 0x1e0",
-          "native/services/repl/layout.h:128 kDescStride 0x100",
-          "native/services/repl/layout.h:131 kDescHash 0x20",
-          "native/services/repl/layout.h:132 kDescUsage 0xb0",
-          "native/services/repl/layout.h:133 kCodecStride 0x28",
-          "native/services/repl/layout.h:152 kIndexBytes 0x7d0 (StateIndex result buffer)",
-          "native/services/repl/layout.h:151 kStateHeader 8 (component data at state + 8 + offset)"
+          "native/services/repl/layout.h#kRegDescriptors kRegDescriptors 0x08",
+          "native/services/repl/layout.h#kRegCount kRegCount 0x10",
+          "native/services/repl/layout.h#kRegSizes kRegSizes 0xe8",
+          "native/services/repl/layout.h#kRegCodecs kRegCodecs 0x118",
+          "native/services/repl/layout.h#kRegReplicated kRegReplicated 0x190 (fallback of world/registry.replicated)",
+          "native/services/repl/layout.h#kRegVersioned kRegVersioned 0x1e0",
+          "native/services/repl/layout.h#kDescStride kDescStride 0x100",
+          "native/services/repl/layout.h#kDescHash kDescHash 0x20",
+          "native/services/repl/layout.h#kDescUsage kDescUsage 0xb0",
+          "native/services/repl/layout.h#kCodecStride kCodecStride 0x28",
+          "native/services/repl/layout.h#kIndexBytes kIndexBytes 0x7d0 (StateIndex result buffer)",
+          "native/services/repl/layout.h#kStateHeader kStateHeader 8 (component data at state + 8 + offset)"
         ],
         "symbols": [
           "@repl/literals.index_offsets",
@@ -240,12 +240,12 @@
         {
           "symbol": "repl/ClientStore",
           "mode": "observe",
-          "at": "native/services/repl/client.cpp:339"
+          "at": "native/services/repl/client.cpp#apply"
         },
         {
           "symbol": "repl/Decode",
           "mode": "observe",
-          "at": "native/services/repl/client.cpp:360"
+          "at": "native/services/repl/client.cpp#apply"
         }
       ],
       "api": [
@@ -253,9 +253,9 @@
         "KilnReplApi.watch"
       ],
       "evidence": [
-        "native/services/repl/client.cpp:170-231",
-        "native/services/repl/client.cpp:415-425",
-        "native/services/repl/client.cpp:333-350"
+        "native/services/repl/client.cpp#decode_after",
+        "native/services/repl/client.cpp#client_init",
+        "native/services/repl/client.cpp#apply"
       ],
       "confidence": "checked",
       "note": "ClientStore and Decode detours call the original and copy what was decoded into Kiln's ring; repl/Decode is the client's through its overlay's base (client.d/repl.json extends server.d/repl.json)"
@@ -300,7 +300,7 @@
         {
           "symbol": "repl/Snapshot",
           "mode": "steer",
-          "at": "native/services/repl/filter.cpp:396"
+          "at": "native/services/repl/filter.cpp#rebuild"
         }
       ],
       "writes": [
@@ -311,11 +311,11 @@
             "repl/StateIndex"
           ],
           "literals": [
-            "native/services/repl/layout.h:152 kIndexBytes 0x7d0 (StateIndex result buffer)",
-            "native/services/repl/layout.h:151 kStateHeader 8 (component data at state + 8 + offset)",
-            "native/services/repl/layout.h:124 kRegSizes 0xe8 (component sizes)"
+            "native/services/repl/layout.h#kIndexBytes kIndexBytes 0x7d0 (StateIndex result buffer)",
+            "native/services/repl/layout.h#kStateHeader kStateHeader 8 (component data at state + 8 + offset)",
+            "native/services/repl/layout.h#kRegSizes kRegSizes 0xe8 (component sizes)"
           ],
-          "at": "native/services/repl/filter.cpp:255"
+          "at": "native/services/repl/filter.cpp#filter_after"
         },
         {
           "what": "the item remap's stores of item ids at component sites (repl.itemremap), last step of the same hook",
@@ -324,10 +324,10 @@
             "repl/StateIndex"
           ],
           "literals": [
-            "native/services/repl/layout.h:152 kIndexBytes 0x7d0 (StateIndex result buffer)",
-            "native/services/repl/layout.h:151 kStateHeader 8 (component data at state + 8 + offset)"
+            "native/services/repl/layout.h#kIndexBytes kIndexBytes 0x7d0 (StateIndex result buffer)",
+            "native/services/repl/layout.h#kStateHeader kStateHeader 8 (component data at state + 8 + offset)"
           ],
-          "at": "native/services/repl/remap.cpp:133"
+          "at": "native/services/repl/remap.cpp#remap_component"
         }
       ],
       "api": [
@@ -336,11 +336,11 @@
         "Replication.Filter"
       ],
       "evidence": [
-        "native/services/repl/filter.cpp:1-20",
-        "native/services/repl/filter.cpp:302-307",
-        "native/services/repl/filter.cpp:232-257",
-        "native/services/repl/filter.cpp:534-552",
-        "native/services/repl/wire.h:125-150"
+        "native/services/repl/filter.cpp",
+        "native/services/repl/filter.cpp#on_snapshot_after",
+        "native/services/repl/filter.cpp#filter_after",
+        "native/services/repl/filter.cpp#filter_start",
+        "native/services/repl/wire.h#state_parts"
       ],
       "confidence": "checked"
     },
@@ -373,9 +373,9 @@
           "repl/state_index.whole_set"
         ],
         "literals": [
-          "native/services/repl/loopback.cpp:903 spawn/registry.template_map_cap/_values checked as template_map +0x10/+0x40",
-          "native/services/repl/layout.h:109 kObjActive 0x0",
-          "native/services/repl/layout.h:119 kStoragePlayersMask 0x7ddc0a"
+          "native/services/repl/loopback.cpp#lab_init spawn/registry.template_map_cap/_values checked as template_map +0x10/+0x40",
+          "native/services/repl/layout.h#kObjActive kObjActive 0x0",
+          "native/services/repl/layout.h#kStoragePlayersMask kStoragePlayersMask 0x7ddc0a"
         ],
         "symbols": [
           "@repl/literals.writer",
@@ -395,37 +395,37 @@
         {
           "symbol": "repl/Prepare",
           "mode": "steer",
-          "at": "native/services/repl/loopback.cpp:800"
+          "at": "native/services/repl/loopback.cpp#hook"
         },
         {
           "symbol": "repl/ResetMachine",
           "mode": "steer",
-          "at": "native/services/repl/loopback.cpp:804"
+          "at": "native/services/repl/loopback.cpp#hook"
         },
         {
           "symbol": "repl/RelevanceDriver",
           "mode": "steer",
-          "at": "native/services/repl/loopback.cpp:806"
+          "at": "native/services/repl/loopback.cpp#hook"
         },
         {
           "symbol": "net/RelevanceStep",
           "mode": "steer",
-          "at": "native/services/repl/loopback.cpp:808"
+          "at": "native/services/repl/loopback.cpp#hook"
         },
         {
           "symbol": "repl/SendCallback",
           "mode": "steer",
-          "at": "native/services/repl/loopback.cpp:810"
+          "at": "native/services/repl/loopback.cpp#hook"
         },
         {
           "symbol": "repl/EntityWriter",
           "mode": "observe",
-          "at": "native/services/repl/loopback.cpp:812"
+          "at": "native/services/repl/loopback.cpp#hook"
         },
         {
           "symbol": "repl/DeltaWriter",
           "mode": "observe",
-          "at": "native/services/repl/loopback.cpp:816"
+          "at": "native/services/repl/loopback.cpp#hook"
         }
       ],
       "writes": [
@@ -435,10 +435,10 @@
             "repl/Prepare"
           ],
           "literals": [
-            "native/services/repl/loopback.cpp:58 kFakeMax 0x2000 per-message maximum",
-            "native/services/repl/layout.h:16 Item12 layout (machine, slot, pad, max4, ...)"
+            "native/services/repl/loopback.cpp#kFakeMax kFakeMax 0x2000 per-message maximum",
+            "native/services/repl/layout.h Item12 layout (machine, slot, pad, max4, ...)"
           ],
-          "at": "native/services/repl/loopback.cpp:236-262"
+          "at": "native/services/repl/loopback.cpp#prepare_items"
         },
         {
           "what": "forced entities appended to a fake context's newly-relevant list",
@@ -446,12 +446,12 @@
             "net/RelevanceStep"
           ],
           "literals": [
-            "native/services/repl/layout.h:103 kCtxNewList 0x8dba0",
-            "native/services/repl/layout.h:104 kCtxNewCount 0x92ba0",
-            "native/services/repl/layout.h:105 kCtxNewEntry 0x14",
-            "native/services/repl/layout.h:106 kCtxNewMax 1000"
+            "native/services/repl/layout.h#kCtxNewList kCtxNewList 0x8dba0",
+            "native/services/repl/layout.h#kCtxNewCount kCtxNewCount 0x92ba0",
+            "native/services/repl/layout.h#kCtxNewEntry kCtxNewEntry 0x14",
+            "native/services/repl/layout.h#kCtxNewMax kCtxNewMax 1000"
           ],
-          "at": "native/services/repl/loopback.cpp:344-352"
+          "at": "native/services/repl/loopback.cpp#force_relevant"
         },
         {
           "what": "a fake batch's messages recorded as sent and batch->sent set without a socket; game AckProcess/AckReceive run for fakes",
@@ -462,16 +462,16 @@
             "repl/AckReceive"
           ],
           "literals": [
-            "native/services/repl/layout.h:50 Batch.sent at +0x14"
+            "native/services/repl/layout.h#static_assert Batch.sent at +0x14"
           ],
-          "at": "native/services/repl/loopback.cpp:383-391"
+          "at": "native/services/repl/loopback.cpp#on_callback_before"
         },
         {
           "what": "ResetMachine skipped for a fake (returns early)",
           "via": [
             "repl/ResetMachine"
           ],
-          "at": "native/services/repl/loopback.cpp:295"
+          "at": "native/services/repl/loopback.cpp#on_reset_before"
         }
       ],
       "api": [
@@ -481,9 +481,9 @@
         "ReplicationLab"
       ],
       "evidence": [
-        "native/services/repl/loopback.cpp:1-22",
-        "native/services/repl/loopback.cpp:876-926",
-        "native/services/repl/loopback.cpp:787-812"
+        "native/services/repl/loopback.cpp",
+        "native/services/repl/loopback.cpp#lab_init",
+        "native/services/repl/loopback.cpp#hook"
       ],
       "confidence": "checked",
       "note": "lab servers only (kiln.json policy any and kiln.net's lab port); repl.loopback's row is lowered to policy elsewhere"
@@ -504,7 +504,7 @@
         {
           "site": "repl.messages.client machine and player dispatch sites (mid2)",
           "mode": "steer",
-          "at": "native/services/repl/messages.cpp:372"
+          "at": "native/services/repl/messages.cpp#apply_hooks"
         }
       ],
       "writes": [
@@ -515,10 +515,10 @@
             "repl/ClientPlayerDispatch"
           ],
           "literals": [
-            "native/services/repl/messages.cpp:508 read-result stack offsets of the dispatch site (-0x18 data, -0x10 size)",
-            "native/services/repl/msgcore.h:250 kRxJumpRoom 12 (protected byte past the site)"
+            "native/services/repl/messages.cpp#messages_start read-result stack offsets of the dispatch site (-0x18 data, -0x10 size)",
+            "native/services/repl/msgcore.h#kRxJumpRoom kRxJumpRoom 12 (protected byte past the site)"
           ],
-          "at": "native/services/repl/messages.cpp:282"
+          "at": "native/services/repl/messages.cpp#rx_dispatch"
         }
       ],
       "api": [
@@ -526,10 +526,10 @@
         "Replication.OnMessage"
       ],
       "evidence": [
-        "native/services/repl/messages.cpp:1-17",
-        "native/services/repl/messages.cpp:502-512",
-        "native/services/repl/messages.cpp:271-289",
-        "native/services/repl/msgcore.h:232-237"
+        "native/services/repl/messages.cpp",
+        "native/services/repl/messages.cpp#messages_start",
+        "native/services/repl/messages.cpp#rx_dispatch",
+        "native/services/repl/msgcore.h#rx_peer_key"
       ],
       "confidence": "checked"
     },
@@ -550,7 +550,7 @@
         {
           "site": "repl.messages.server machine and player dispatch sites (mid2)",
           "mode": "steer",
-          "at": "native/services/repl/messages.cpp:372"
+          "at": "native/services/repl/messages.cpp#apply_hooks"
         }
       ],
       "writes": [
@@ -561,10 +561,10 @@
             "repl/ServerPlayerDispatch"
           ],
           "literals": [
-            "native/services/repl/messages.cpp:496 read-result stack offsets of the dispatch site (-0x68 data, -0x60 size)",
-            "native/services/repl/msgcore.h:250 kRxJumpRoom 12 (protected byte past the site)"
+            "native/services/repl/messages.cpp#messages_start read-result stack offsets of the dispatch site (-0x68 data, -0x60 size)",
+            "native/services/repl/msgcore.h#kRxJumpRoom kRxJumpRoom 12 (protected byte past the site)"
           ],
-          "at": "native/services/repl/messages.cpp:282"
+          "at": "native/services/repl/messages.cpp#rx_dispatch"
         }
       ],
       "api": [
@@ -572,10 +572,10 @@
         "Replication.OnMessage"
       ],
       "evidence": [
-        "native/services/repl/messages.cpp:1-17",
-        "native/services/repl/messages.cpp:490-500",
-        "native/services/repl/messages.cpp:271-289",
-        "native/services/repl/msgcore.h:232-237"
+        "native/services/repl/messages.cpp",
+        "native/services/repl/messages.cpp#messages_start",
+        "native/services/repl/messages.cpp#rx_dispatch",
+        "native/services/repl/msgcore.h#rx_peer_key"
       ],
       "confidence": "checked"
     },
@@ -601,20 +601,20 @@
           "repl/state_index.whole_set"
         ],
         "literals": [
-          "native/services/repl/layout.h:113 kMachineSlotStride 8",
-          "native/services/repl/layout.h:50 Batch layout (machine +0x10, sent +0x14, size 24)",
-          "native/services/repl/layout.h:122 kRegDescriptors 0x08",
-          "native/services/repl/layout.h:123 kRegCount 0x10",
-          "native/services/repl/layout.h:124 kRegSizes 0xe8",
-          "native/services/repl/layout.h:125 kRegCodecs 0x118",
-          "native/services/repl/layout.h:126 kRegReplicated 0x190 (fallback of world/registry.replicated)",
-          "native/services/repl/layout.h:127 kRegVersioned 0x1e0",
-          "native/services/repl/layout.h:128 kDescStride 0x100",
-          "native/services/repl/layout.h:131 kDescHash 0x20",
-          "native/services/repl/layout.h:132 kDescUsage 0xb0",
-          "native/services/repl/layout.h:133 kCodecStride 0x28",
-          "native/services/repl/layout.h:152 kIndexBytes 0x7d0 (StateIndex result buffer)",
-          "native/services/repl/layout.h:151 kStateHeader 8 (component data at state + 8 + offset)"
+          "native/services/repl/layout.h#kMachineSlotStride kMachineSlotStride 8",
+          "native/services/repl/layout.h#static_assert Batch layout (machine +0x10, sent +0x14, size 24)",
+          "native/services/repl/layout.h#kRegDescriptors kRegDescriptors 0x08",
+          "native/services/repl/layout.h#kRegCount kRegCount 0x10",
+          "native/services/repl/layout.h#kRegSizes kRegSizes 0xe8",
+          "native/services/repl/layout.h#kRegCodecs kRegCodecs 0x118",
+          "native/services/repl/layout.h#kRegReplicated kRegReplicated 0x190 (fallback of world/registry.replicated)",
+          "native/services/repl/layout.h#kRegVersioned kRegVersioned 0x1e0",
+          "native/services/repl/layout.h#kDescStride kDescStride 0x100",
+          "native/services/repl/layout.h#kDescHash kDescHash 0x20",
+          "native/services/repl/layout.h#kDescUsage kDescUsage 0xb0",
+          "native/services/repl/layout.h#kCodecStride kCodecStride 0x28",
+          "native/services/repl/layout.h#kIndexBytes kIndexBytes 0x7d0 (StateIndex result buffer)",
+          "native/services/repl/layout.h#kStateHeader kStateHeader 8 (component data at state + 8 + offset)"
         ],
         "symbols": [
           "@repl/literals.writer",
@@ -630,32 +630,32 @@
         {
           "symbol": "repl/SendStep",
           "mode": "observe",
-          "at": "native/services/repl/repl.cpp:601"
+          "at": "native/services/repl/repl.cpp#kiln_plugin_main"
         },
         {
           "symbol": "repl/SendCallback",
           "mode": "observe",
-          "at": "native/services/repl/stats.cpp:246-273"
+          "at": "native/services/repl/stats.cpp#stats_apply_hooks"
         },
         {
           "symbol": "repl/EntityWriter",
           "mode": "observe",
-          "at": "native/services/repl/stats.cpp:246-273"
+          "at": "native/services/repl/stats.cpp#stats_apply_hooks"
         },
         {
           "symbol": "repl/AckReceive",
           "mode": "observe",
-          "at": "native/services/repl/stats.cpp:246-273"
+          "at": "native/services/repl/stats.cpp#stats_apply_hooks"
         },
         {
           "symbol": "repl/EcsReset",
           "mode": "observe",
-          "at": "native/services/repl/stats.cpp:246-273"
+          "at": "native/services/repl/stats.cpp#stats_apply_hooks"
         },
         {
           "symbol": "repl/DeltaWriter",
           "mode": "observe",
-          "at": "native/services/repl/watch.cpp:698"
+          "at": "native/services/repl/watch.cpp#watch_apply"
         }
       ],
       "api": [
@@ -667,12 +667,12 @@
         "Replication.Watch"
       ],
       "evidence": [
-        "native/services/repl/repl.cpp:497-512",
-        "native/services/repl/repl.cpp:95-123",
-        "native/services/repl/repl.cpp:179-220",
-        "native/services/repl/stats.cpp:125-227",
-        "native/services/repl/watch.cpp:191-194",
-        "native/services/repl/layout.h:81-154"
+        "native/services/repl/repl.cpp#resolve_observe",
+        "native/services/repl/repl.cpp#on_send_step_before",
+        "native/services/repl/repl.cpp#read_registry_raw",
+        "native/services/repl/stats.cpp",
+        "native/services/repl/watch.cpp#on_delta_before",
+        "native/services/repl/layout.h"
       ],
       "confidence": "checked",
       "note": "every detour calls the original once and returns its result; the stats and watches only record (reads through the captured WriterArgs, unchanged-counter and state-index offsets, captured_layout.h, and compiled-in registry offsets: layout.h). Send watches and captures also read the entity record's template (spawn/record.template): without it they refuse alone (KILN_ERR_UNAVAILABLE) and the row stays on (0.2.0-dev.32.15)"
@@ -687,8 +687,8 @@
       "class": 1,
       "inputs": {
         "literals": [
-          "native/services/repl/schema.cpp:27 the game's BitCursor (0x30 bytes)",
-          "native/services/repl/schema.cpp:84 schema records 0x28 bytes apart in the exe's data"
+          "native/services/repl/schema.cpp#BitCursor::parent the game's BitCursor (0x30 bytes)",
+          "native/services/repl/schema.cpp#seh_scan schema records 0x28 bytes apart in the exe's data"
         ]
       },
       "api": [
@@ -699,8 +699,8 @@
         "Replication.Encode"
       ],
       "evidence": [
-        "native/services/repl/schema.cpp:1-10",
-        "native/services/repl/schema.cpp:169-173"
+        "native/services/repl/schema.cpp",
+        "native/services/repl/schema.cpp#schema_start"
       ],
       "confidence": "checked",
       "note": "calls the game's own codec over Kiln's buffers and reads schema records; what gets injected afterwards is repl.messages"
@@ -724,7 +724,7 @@
           "via": [
             "repl/MarkReplication"
           ],
-          "at": "native/services/repl/touch.cpp:48"
+          "at": "native/services/repl/touch.cpp#touch_each"
         }
       ],
       "api": [
@@ -732,9 +732,9 @@
         "Replication.Touch"
       ],
       "evidence": [
-        "native/services/repl/touch.cpp:1-12",
-        "native/services/repl/touch.cpp:64-95",
-        "native/services/repl/touch.cpp:36-50"
+        "native/services/repl/touch.cpp",
+        "native/services/repl/touch.cpp#touch_ready",
+        "native/services/repl/touch.cpp#touch_each"
       ],
       "confidence": "checked",
       "note": "repl/MarkReplication is reached through the game's WriteOther -> WriteMark inside kiln.world's program, not called by kiln.repl directly"

@@ -51,8 +51,8 @@ pub const UPLOAD_SUFFIX: &str = ".r2.cloudflarestorage.com";
 /// and its public key goes here once the owner approves it (DESIGN.md section 13.6). Until then this is empty and the
 /// launcher shows no Crucible surface ([`Endpoints::enabled`]).
 pub const KEYS: &[&str] = &["3wedy1u9hKuyGh6UcRGBe1X8YvAiPyeALoIpVaBXK/s="];
-/// The largest pack Crucible takes (2 GiB) and the largest file (512 MiB).
-pub const MAX_PACK: u64 = 2 * 1024 * 1024 * 1024;
+/// A download can hold a local pack. Uploads have their own site limit.
+pub const MAX_PACK: u64 = crate::mod_size::PACK;
 
 fn err(code: ErrorCode, msg: impl Into<String>) -> Error {
     Error::new(code, msg)
@@ -904,13 +904,13 @@ fn fetch_with(dirs: &DataDirs, c: &Crucible, version_id: &str, skip: &dyn Fn(&pa
     // saturating: sizes come from the index, and a wrapped sum would pass the limit
     let total: u64 = lacking.iter().map(|(_, f)| f.size).chain(ix.overrides.iter().map(|o| o.size.unwrap_or(0))).fold(0u64, u64::saturating_add);
     if total > MAX_PACK {
-        return Err(err(ErrorCode::Refused, "This pack is larger than Crucible allows (2 GB)."));
+        return Err(err(ErrorCode::Refused, format!("This pack is larger than {} GiB.", MAX_PACK >> 30)));
     }
     let mut got = 0u64;
     let (archives, _) = download_parts(dirs, c, &ix, &raw, &lacking, total, &mut got, progress)?;
     let blobs = override_blobs(dirs, c, &ix, &raw, &mut got)?;
     progress.report(Some(0.85), "checking the pack");
-    let done = pack::assemble_for(dirs, &ix, skip, &archives, &blobs, &out)?;
+    let done = pack::assemble_with(dirs, &ix, skip, &archives, &blobs, &out, progress)?;
     progress.report(Some(0.9), "pack checked");
     Ok((ix, done, got))
 }
@@ -965,7 +965,7 @@ pub fn fetch_update(dirs: &DataDirs, c: &Crucible, version_id: &str, mods: bool,
     let now: Vec<(String, StoredFile)> = lacking.iter().filter(|(id, _)| mods || is_layer(id)).cloned().collect();
     let total: u64 = now.iter().map(|(_, f)| f.size).chain(ix.overrides.iter().map(|o| o.size.unwrap_or(0))).fold(0u64, u64::saturating_add);
     if total > MAX_PACK {
-        return Err(err(ErrorCode::Refused, "This pack is larger than Crucible allows (2 GB)."));
+        return Err(err(ErrorCode::Refused, format!("This pack is larger than {} GiB.", MAX_PACK >> 30)));
     }
     let mut got = 0u64;
     let (archives, downloaded) = download_parts(dirs, c, &ix, &raw, &now, total, &mut got, progress)?;
@@ -975,7 +975,7 @@ pub fn fetch_update(dirs: &DataDirs, c: &Crucible, version_id: &str, mods: bool,
     // in the thin pack: the mods just downloaded (by their stored file: two kinds of mod may share an id)
     let carried = |m: &pack::PackMod| mods && m.file.as_ref().is_some_and(|f| now.iter().any(|(id, x)| id == &m.id && x.sha256 == f.sha256));
     let out = root(dirs).join("packs").join(format!("{version_id}.{}.{}", if mods { "update" } else { "plan" }, pack::EXTENSION));
-    let file = pack::assemble_for(dirs, &ix, &|m| !carried(m), &archives, &blobs, &out)?;
+    let file = pack::assemble_with(dirs, &ix, &|m| !carried(m), &archives, &blobs, &out, progress)?;
     progress.report(Some(0.9), "pack checked");
     Ok(Thin { index: ix, file, downloaded, to_download: if mods { 0 } else { to_download } })
 }
@@ -1032,6 +1032,8 @@ fn download_parts(dirs: &DataDirs, c: &Crucible, ix: &PackIndex, raw: &Value, pa
     if progress.canceled() {
         return Err(err(ErrorCode::Canceled, "canceled"));
     }
+    let needed = jobs.iter().map(|j| j.file.size).fold(0u64, u64::saturating_add);
+    crate::mod_size::room(&root(dirs).join("cache"), needed, 0, false, jobs.len() as u64)?;
     let bytes = AtomicU64::new(*got);
     let (next, finished, ended) = (AtomicUsize::new(0), AtomicUsize::new(0), AtomicUsize::new(0));
     let stop = AtomicBool::new(false);
@@ -1226,7 +1228,7 @@ pub fn repair(dirs: &DataDirs, c: &Crucible, pid: &str, progress: &mut dyn Progr
     let (archives, fetched) = download_parts(dirs, c, &ix, &raw, &lacking, total, &mut got, &mut Scaled { inner: progress, from: 0.0, to: 0.7 })?;
     progress.report(Some(0.6), "checking the files");
     let out = root(dirs).join("packs").join(format!("{vid}.repair.{}", pack::EXTENSION));
-    let done = pack::assemble_for(dirs, &ix, &parts.skip(), &archives, &parts.blobs, &out);
+    let done = pack::assemble_with(dirs, &ix, &parts.skip(), &archives, &parts.blobs, &out, progress);
     let r = done.and_then(|a| pack::repair_from(dirs, pid, &a.file, Some(&a.sha256), &mut Scaled { inner: progress, from: 0.6, to: 1.0 }));
     let _ = std::fs::remove_file(&out);
     Ok(pack::RepairResult { downloaded: fetched, ..r? })
@@ -1607,7 +1609,7 @@ pub(crate) fn archives(dirs: &DataDirs, built: &pack::BuiltPack, progress: &mut 
             progress.report(Some(0.2 + i as f32 / n as f32 * 0.1), &format!("packing {}", m.name.clone().unwrap_or_else(|| m.id.clone())));
             let tmp = cache.join("f").join(format!("new-{}-{}.zip", m.kind.as_str(), crate::hash::hex(&crate::util::random_bytes::<4>()?)));
             let lr = LibraryRef { kind: m.kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() };
-            let f = pack::mod_archive(dirs, &lr, &tmp)?;
+            let f = pack::mod_archive_with(dirs, &lr, &tmp, progress)?;
             let dest = cache.join("f").join(format!("{}.zip", f.sha256));
             crate::util::rename_replace(&tmp, &dest)?;
             total += f.size;
@@ -1643,6 +1645,9 @@ pub(crate) fn archives(dirs: &DataDirs, built: &pack::BuiltPack, progress: &mut 
             o.size = Some(bytes.len() as u64);
             total += bytes.len() as u64;
             paths.insert(format!("blob:{}", o.sha256), dest);
+        }
+        if total > crate::mod_size::SITE_UPLOAD {
+            return Err(err(ErrorCode::Refused, "The site accepts packs up to 2 GiB. Save this pack locally or share a smaller one."));
         }
         Ok(ShareFiles { index: ix, paths, total })
     })()
@@ -1823,5 +1828,9 @@ fn share_source(dirs: &DataDirs, c: &Crucible, src: &ShareSource, title: Option<
 }
 
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-version"))]
+#[cfg_attr(not(test), allow(dead_code, unused_imports))]
 mod tests;
+#[cfg(feature = "test-version")]
+#[doc(hidden)]
+pub use tests::mod_updates::with_pack_update;

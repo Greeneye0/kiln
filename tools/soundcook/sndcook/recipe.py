@@ -18,12 +18,15 @@ cooked/audio.json (the index Kiln.Audio reads) and the cook report.
 
 A step whose "tool" (or the file's default "tool") is another cooker is left to that cooker (tools/modelcook).
 """
+import collections
 import concurrent.futures
+import contextlib
 import hashlib
 import json
 import math
 import os
 import re
+import tempfile
 import uuid
 from pathlib import Path
 
@@ -410,24 +413,75 @@ def _source_opts(spec, defaults, what):
     return o
 
 
+def _hash_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def _cook_pcm(job, native, cross_check):
     o = job["opts"]
     seed = P.fnv1a64("sound:" + job["name"])
     if native is not None:
-        pcm_b, qoa, stats = native.cook(job["src"], o["channels"], o["gain"], o["normalize"], o["start"], o["end"], seed)
-        pcm = P.from_bytes(pcm_b)
+        pcm, qoa, stats = native.cook(job["src"], o["channels"], o["gain"], o["normalize"], o["start"], o["end"], seed)
         encoder = "kiln-soundcook"
     else:
         pcm, stats = P.cook(job["src"], o["channels"], o["gain"], o["normalize"], o["start"], o["end"], seed)
         qoa = S.encode_qoa(P.split(pcm, stats["channels"]))
         encoder = "tools/kfc (Python)"
+    pcm = P.samples(pcm)
     cross = None
     if cross_check and native is not None:
         cross = S.encode_qoa(P.split(pcm, stats["channels"])) == qoa
     return pcm, qoa, stats, encoder, cross
 
 
+def _cooked(jobs, native, cross_check):
+    """Yield jobs in order. Only one future per worker can hold a result ahead of the current batch."""
+    workers = max(1, min(8, os.cpu_count() or 1)) if native is not None else 1
+    todo, under_way = iter(jobs), collections.deque()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
+        try:
+            for j in jobs:
+                while len(under_way) < workers and (n := next(todo, None)) is not None:
+                    under_way.append(ex.submit(_cook_pcm, n, native, cross_check))
+                try:
+                    j["pcm"], j["qoa"], j["stats"], j["encoder"], j["cross"] = under_way.popleft().result()
+                except Exception as e:  # noqa: BLE001  (native or Python decode error: say which step)
+                    raise RecipeError(f"step {j['step']} sound {j['name']} ({j['src_rel']}): {e}")
+                yield j
+        finally:
+            for f in under_way:
+                f.cancel()
+
+
+class _Stream:
+    """Hold streamed output in one private scratch file until all output paths have passed their checks."""
+    def __init__(self, spool, data):
+        self.spool = spool
+        self.offset = spool.tell()
+        self.size = spool.write(data)
+
+    def __len__(self):
+        return self.size
+
+    def read(self):
+        self.spool.seek(self.offset)
+        data = self.spool.read(self.size)
+        if len(data) != self.size:
+            raise OSError("short read of staged audio")
+        self.digest = sha256(data)
+        return data
+
+
 def run(path, game=None, native=None, update_manifest=False, cross_check=False, log=print):
+    with contextlib.ExitStack() as stack:
+        return _run(path, game, native, update_manifest, cross_check, log, stack)
+
+
+def _run(path, game, native, update_manifest, cross_check, log, stack):
     p = Path(path).resolve()
     doc = load(p)
     out_dir(p, doc)
@@ -564,28 +618,46 @@ def run(path, game=None, native=None, update_manifest=False, cross_check=False, 
                          "lang_cues": lang_cues, "subtitles": subs, "base": base}
             rec["voiceovers"].append(name)
 
+    # A server needs the index and voice-over durations. It never plays the client waveforms.
+    server_no_native = game is not None and game.side == "server" and native is None
     # 2. decode, resample, encode every source (native helper in parallel, or the Python path)
+    # 3. make resources in order as batches become ready
     jobs = list(sounds.values())
-    workers = max(1, min(8, os.cpu_count() or 1)) if native is not None else 1
-    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
-        futs = {j["name"]: ex.submit(_cook_pcm, j, native, cross_check) for j in jobs}
+    if server_no_native:
         for j in jobs:
+            o = j["opts"]
             try:
-                j["pcm"], j["qoa"], j["stats"], j["encoder"], j["cross"] = futs[j["name"]].result()
-            except Exception as e:  # noqa: BLE001  (native or Python decode error: say which step)
-                raise RecipeError(f"step {j['step']} sound {j['name']} ({j['src_rel']}): {e}")
-
-    # 3. sound resources
+                frames_48k, ch, src_info = P.probe_duration_frames(j["src"], o["start"], o["end"])
+            except P.PcmError as e:
+                raise RecipeError(f"step {j['step']} sound {j['name']} ({j['src_rel']}): {e}") from e
+            j["skipped"] = "only a game client plays audio"
+            j["stats"] = {"frames": frames_48k, "channels": ch, "source": src_info}
     sub = c.out / SUBDIR
     files, skipped_files = {}, set()
     reports = {}
-    for j in jobs:
+    spool = None
+
+    def skip(j):
+        j["mode"] = j["mode"] or "new"
+        j["streamed"] = None
+        skipped_files.add(sub / f"{j['name']}.sound.bin")
+        skipped_files.add(sub / f"{j['name']}.qoa")
+        reports[("sound", j["name"])] = {
+            "kind": "sound", "name": j["name"], "guid": j["guid"], "mode": j["mode"], "src": j["src_rel"],
+            "source": j["stats"]["source"], "frames": j["stats"]["frames"], "channels": j["stats"]["channels"],
+            "skipped": j["skipped"], "checks": {}, "warnings": [], "ok": True}
+
+    def resource(j):
+        nonlocal spool
         frames, ch = j["stats"]["frames"], j["stats"]["channels"]
         if ch not in R.CHANNEL_CONFIG:
             raise RecipeError(f"step {j['step']} sound {j['name']}: {ch} channels (the game plays 1, 2, 4, 6, 8)")
-        desc, blob = R.sound_desc(frames, ch, j["qoa"], j["debugName"])
-        data = R.encode(t, R.SOUND, desc)
-        checks, warns, info, _ = V.sound(t, data, blob, j["pcm"], frames, ch, j["stats"], native)
+        try:
+            desc, blob = R.sound_desc(frames, ch, j["qoa"], j["debugName"])
+            data = R.encode(t, R.SOUND, desc)
+            checks, warns, info, _ = V.sound(t, data, blob, j["pcm"], frames, ch, j["stats"], native, j.get("checked"), j["qoa"])
+        except Exception as exc:
+            raise RecipeError(f"step {j['step']} sound {j['name']} ({j['src_rel']}): {exc}") from exc
         if j["opts"].get("warnings"):
             warns = list(j["opts"]["warnings"]) + warns
         if j["cross"] is not None:
@@ -603,7 +675,9 @@ def run(path, game=None, native=None, update_manifest=False, cross_check=False, 
         j["bin"] = fb
         if blob is not None:
             fq = sub / f"{j['name']}.qoa"
-            files[fq] = blob
+            if spool is None:
+                spool = stack.enter_context(tempfile.TemporaryFile())
+            files[fq] = _Stream(spool, blob)
             j["blob"] = fq
         st = j["stats"]
         reports[("sound", j["name"])] = {
@@ -615,6 +689,28 @@ def run(path, game=None, native=None, update_manifest=False, cross_check=False, 
             "blob": c.rel_recipe(j["blob"]) if blob is not None else None, "blob_size": len(blob) if blob else 0,
             "content_hash": desc["streamedData"]["hash"] if blob is not None else None,
             **info, "checks": checks, "warnings": warns, "ok": all(checks.values())}
+
+    # Historically all source errors preceded any resource error. Finish reading the source
+    # results in order even after a resource fails, without writing anything to the mod.
+    resource_error = None
+    for j in jobs:
+        if j.get("skipped"):
+            skip(j)
+    # The batch validator can suspend between yields with an open pool. Close both generators even on Ctrl-C.
+    pending = [j for j in jobs if not j.get("skipped")]
+    with (contextlib.closing(_cooked(pending, native, cross_check)) as cooked,
+          contextlib.closing(V.checked_sounds(cooked)) as checked):
+        for j in checked:
+            try:
+                if resource_error is None:
+                    resource(j)
+            except Exception as exc:
+                resource_error = exc
+            finally:
+                del j["pcm"], j["qoa"]
+                j.pop("checked", None)
+    if resource_error is not None:
+        raise resource_error
 
     # 4. cues
     by_guid = {j["guid"]: j for j in jobs}
@@ -694,18 +790,28 @@ def run(path, game=None, native=None, update_manifest=False, cross_check=False, 
         elif cu["mode"] == "override":
             warns.append("override not checked against the game (no installed client)")
         if desc["hasPosition"]:
-            stereo = [by_guid[g]["name"] for g in ks if g in by_guid and by_guid[g]["stats"]["channels"] != 1]
+            stereo = [by_guid[g]["name"] for g in ks if g in by_guid and by_guid[g]["stats"]["channels"] not in (None, 1)]
             if stereo:
                 warns.append(f"positional cue with non-mono takes ({', '.join(stereo)}): 3D sounds should be mono")
         fc = sub / f"{name}.cue.bin"
-        files[fc] = data
+        skip_cue_bin = server_no_native and any(by_guid.get(e["value"]["sound"], {}).get("skipped") for e in desc["entries"])
+        if skip_cue_bin:
+            skipped_files.add(fc)
+            cu["skipped_bin"] = True
+        else:
+            files[fc] = data
         frames = [take_frames(e["value"]["sound"]) for e in desc["entries"]]
         cu.update(desc=back, bin=fc, durationMs=(max(frames) * 1000 // R.RATE) if frames and None not in frames else None,
                   playScene=cu["fields"].get("playScene") or _default_play_scene(back["scene"]))
-        reports[("cue", name)] = {"kind": "cue", "name": name, "guid": cu["guid"], "mode": cu["mode"],
-                                  "base": c.inputs[cu["base"]]["guid"] if cu["base"] else None, "scene": back["scene"],
-                                  "takes": [e["value"]["sound"] for e in back["entries"]], "bin": c.rel_recipe(fc),
-                                  "bin_size": len(data), "checks": checks, "warnings": warns, "ok": all(checks.values())}
+        cue_rep = {"kind": "cue", "name": name, "guid": cu["guid"], "mode": cu["mode"],
+                   "base": c.inputs[cu["base"]]["guid"] if cu["base"] else None, "scene": back["scene"],
+                   "takes": [e["value"]["sound"] for e in back["entries"]], "checks": checks, "warnings": warns,
+                   "ok": all(checks.values())}
+        if skip_cue_bin:
+            cue_rep["skipped"] = "skipped on a dedicated server: only a game client plays audio"
+        else:
+            cue_rep.update(bin=c.rel_recipe(fc), bin_size=len(data))
+        reports[("cue", name)] = cue_rep
 
     # 5. voice-overs
     cue_guids = {cu["guid"] for cu in cues.values()}
@@ -727,9 +833,16 @@ def run(path, game=None, native=None, update_manifest=False, cross_check=False, 
             slots[si] = cues[cn]["guid"]
             ms = cues[cn]["durationMs"]
             lang_ms[lk] = ms
-            longest_ns = max(R.duration_ns(by_guid[g]["stats"]["frames"]) for g in
-                             (e["value"]["sound"] for e in cues[cn]["desc"]["entries"]))
-            durs[si] = longest_ns // 10_000_000 if vo["narration"] else 0
+            if vo["narration"]:
+                take_fr = [by_guid[g]["stats"]["frames"] for g in
+                           (e["value"]["sound"] for e in cues[cn]["desc"]["entries"])]
+                if any(fr is None for fr in take_fr):
+                    raise RecipeError(f"{what}: narration duration for {lk} cannot be read without kiln-soundcook "
+                                      "(use WAV, FLAC or OGG, or cook with kiln cook)")
+                longest_ns = max(R.duration_ns(fr) for fr in take_fr)
+                durs[si] = longest_ns // 10_000_000
+            else:
+                durs[si] = 0
         if vo["fallback"] is not None:
             fi = R.LANGS.index(vo["fallback"])
             if slots[fi] == R.NULL_GUID:
@@ -761,6 +874,8 @@ def run(path, game=None, native=None, update_manifest=False, cross_check=False, 
     for rec in steps:
         for sn in rec["sounds"]:
             j = sounds[sn]
+            if j.get("skipped"):
+                continue
             res_e = {"kind": "resource", "guid": j["guid"], "type": R.SOUND, "part": 0, "file": c.rel_manifest(j["bin"]),
                      "mode": j["mode"], "side": "client"}
             if j["streamed"]:
@@ -770,7 +885,7 @@ def run(path, game=None, native=None, update_manifest=False, cross_check=False, 
             entries.append(res_e)
         for cn in rec["cues"]:
             cu = cues[cn]
-            if cu.get("skipped"):
+            if cu.get("skipped") or cu.get("skipped_bin"):
                 continue
             entries.append({"kind": "resource", "guid": cu["guid"], "type": R.CUE, "part": 0,
                             "file": c.rel_manifest(cu["bin"]), "mode": cu["mode"], "side": "client"})
@@ -783,9 +898,10 @@ def run(path, game=None, native=None, update_manifest=False, cross_check=False, 
     index = {"format": 1, "tool": TOOL, "mod": mod_id, "guidNamespace": doc.get("guidNamespace"), "sounds": {},
              "cues": {}, "voiceovers": {}}
     for j in jobs:
-        index["sounds"][j["name"]] = {"guid": j["guid"], "mode": j["mode"], "frames": j["stats"]["frames"],
+        fr = j["stats"]["frames"]
+        index["sounds"][j["name"]] = {"guid": j["guid"], "mode": j["mode"], "frames": fr,
                                       "channels": j["stats"]["channels"], "streamed": j["streamed"],
-                                      "durationMs": j["stats"]["frames"] * 1000 // R.RATE}
+                                      "durationMs": (fr * 1000 // R.RATE) if fr is not None else None}
     for name, cu in cues.items():
         if cu.get("skipped"):
             continue
@@ -822,7 +938,7 @@ def run(path, game=None, native=None, update_manifest=False, cross_check=False, 
         manifest_file = CP.manifest(p, c.manifest)
         report_file = CP.cooked(p, c.out / report_name(doc), "the cook's report")
         for f, data in outputs.items():
-            CP.write(f, data)
+            CP.write(f, data.read() if isinstance(data, _Stream) else data)
     except CP.Refused as e:
         raise RecipeError(f"{p}: {e}") from e
 
@@ -850,17 +966,23 @@ def run(path, game=None, native=None, update_manifest=False, cross_check=False, 
         step_reports.append({"step": rec["step"], "op": rec["op"], "name": rec["name"], "ok": all(x["ok"] for x in parts),
                              "outputs": parts})
     ok = all(s["ok"] for s in step_reports) and not missing and not mismatched and not stale
-    srcs = []
+    srcs, seen = [], set()
     for j in jobs:
         rel = c.rel_recipe(j["src"])
-        if rel not in {s["file"] for s in srcs}:
-            srcs.append({"file": rel, "sha256": sha256(j["src"].read_bytes())})
+        if rel not in seen:
+            seen.add(rel)
+            srcs.append({"file": rel, "sha256": _hash_file(j["src"])})
+    output_hash = CP.output_hasher()
+
+    def digest(data):
+        return data.digest if isinstance(data, _Stream) else output_hash(data)
+
     report = {
         "tool": TOOL, "recipe": CP.named(p), "recipe_sha256": sha256(p.read_bytes()), "ok": ok,
         "game": game.summary() if game else None, "types": tinfo,
         "native": {"path": Path(native.path).name, "version": native.version} if native else None,
         "inputs": in_report, "sources": srcs,
-        "outputs": [{"file": c.rel_recipe(f), "size": len(d), "sha256": sha256(d)} for f, d in files.items()],
+        "outputs": [{"file": c.rel_recipe(f), "size": len(d), "sha256": digest(d)} for f, d in files.items()],
         "index": c.rel_recipe(c.out / "audio.json"),
         "manifest": {"file": c.rel_recipe(c.manifest), "missing": missing, "mismatched": mismatched, "stale": stale},
         "steps": step_reports,
@@ -874,7 +996,7 @@ def run(path, game=None, native=None, update_manifest=False, cross_check=False, 
     try:
         CP.write(report_file, report_bytes)
         # what this cook wrote into assets/cooked, recorded in the game it read: what that game's kiln.assets loads (cookpaths.receipt)
-        CP.receipt(game.dir if game else None, p, TOOL, {**outputs, report_file: report_bytes})
+        CP.receipt(game.dir if game else None, p, TOOL, {**outputs, report_file: report_bytes}, digest)
     except (CP.Refused, OSError) as e:
         raise RecipeError(f"{p}: the cook's report or receipt could not be written: {e}") from e
     report["report_file"] = str(report_file)

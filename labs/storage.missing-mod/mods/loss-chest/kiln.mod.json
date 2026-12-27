@@ -1,0 +1,11 @@
+{
+  "id": "loss-chest",
+  "name": "loss chest (lab only)",
+  "version": "1.0.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "LossChest.dll",
+  "side": "both",
+  "clients": "kiln",
+  "license": "MIT",
+  "description": "Lab only: one plain container as a data file. The trial takes this mod away for a start and gives it back."
+}

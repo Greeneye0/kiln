@@ -1,0 +1,129 @@
+# The launcher and the other TypeScript. pipeline/run/launcher.sh installs the packages of the lock file into a copy of the sources.
+schema = 1
+
+[check.launcher-unit]
+run      = "pipeline/run/launcher.sh test ./unit ./unit-tests ./scripts"
+src      = ["launcher/**", "!launcher/tests/**/*.spec.ts", "branding/logo/**", "agent/**", "crates/**", "docs/**", "managed/**", "mods/**", "native/services/**", "native/core/abi/services/**",
+            "native/plugins/shroudforge/src/plugin.cpp", "regmap/**", "schema/**", "sigdb/types/**", "sigdb/builds/**", "templates/**",
+            "tests/fixtures/**", "tools/launcher/**", "tools/release/**", "runtime/locales/**", "CREDITS.md", "VERSION"]
+covers   = ["launcher/unit/**/*.test.ts", "launcher/unit/**/*.test.tsx", "launcher/unit-tests/*.test.ts", "launcher/scripts/*.test.ts",
+            "launcher/scripts/*.test.tsx"]
+needs    = ["bun"]
+cache    = ["bun"]
+cores    = 4
+ram_gb   = 6
+limit_s  = 900
+est_s    = 60
+tier     = "full"
+class    = "pure"
+owner    = "launcher"
+protects = "the launcher's logic"
+why      = "the launcher's unit tests"
+
+[check.launcher-specs]
+# Tier nightly: 110 of the 200 files were run as checks, all green; the others not yet. Meant for "touched", once all are.
+discover = ["launcher/tests/**/*.spec.ts"]
+run      = "pipeline/run/launcher-spec.sh {path}"
+src      = ["pipeline/run/launcher.sh", "launcher/**", "!launcher/tests/**/*.spec.ts", "branding/logo/**", "schema/**",
+            "managed/services/Kiln.Visuals/Data/**", "agent/**", "templates/**", "CREDITS.md", "VERSION"]
+needs    = ["bun", "node", "browser"]
+cache    = ["bun", "playwright"]
+cores    = 2
+ram_gb   = 4
+limit_s  = 900
+est_s    = 40
+tier     = "nightly"
+class    = "pure"
+owner    = "launcher"
+protects = "what a player clicks"
+why      = "launcher pages in a browser: {name}"
+
+[check.launcher-types]
+run      = "pipeline/run/launcher.sh run typecheck"
+src      = ["launcher/**", "branding/logo/**", "schema/**", "managed/services/Kiln.Visuals/Data/**"]
+needs    = ["bun", "node"]
+cache    = ["bun"]
+ram_gb   = 6
+est_s    = 60
+tier     = "full"
+class    = "pure"
+owner    = "launcher"
+protects = "that the launcher builds"
+why      = "the launcher's types hold"
+
+[check.launcher-schemas]
+run      = "pipeline/run/launcher.sh run check:schemas"
+src      = ["launcher/**", "schema/**", "mods/**/kiln.mod.json"]
+needs    = ["bun"]
+cache    = ["bun"]
+est_s    = 20
+tier     = "full"
+class    = "pure"
+owner    = "launcher"
+protects = "that launcher and schemas mean the same files"
+why      = "the launcher's data fits the schemas"
+
+[check.launcher-languages]
+run      = "pipeline/run/launcher.sh run check:i18n"
+src      = ["launcher/**"]
+needs    = ["bun"]
+cache    = ["bun"]
+est_s    = 20
+tier     = "full"
+class    = "pure"
+owner    = "launcher"
+protects = "that every language has every text"
+why      = "no text of the launcher is missing in a language"
+
+[check.schema-tests]
+discover = ["schema/tests/*.mjs", "tools/animcook/tests/npc_motion_schema.mjs"]
+run      = "pipeline/run/launcher.sh --node {path}"
+src      = ["launcher/package.json", "launcher/bun.lock", "schema/**", "mods/**", "templates/**", "docs/**", "crates/**", "managed/**", "native/**",
+            "tools/animcook/**", "gpl/**", "tools/sfi/**"]
+needs    = ["bun", "node", "git"]
+cache    = ["bun"]
+est_s    = 15
+tier     = "full"
+class    = "pure"
+owner    = "framework"
+protects = "that a schema takes what is right and refuses what is wrong"
+why      = "schema tests: {name}"
+
+[check.palette-search]
+run      = "pipeline/run/rule.py node tools/docs-site/test_palette_search.mjs"
+src      = ["tools/docs-site/template/**", "tools/docs-site/test_palette_search.mjs"]
+needs    = ["node"]
+est_s    = 1
+tier     = "full"
+class    = "pure"
+owner    = "docs"
+protects = "the search of the API reference"
+why      = "the search palette finds what it should"
+
+[check.asset-api]
+run      = "pipeline/run/bun-tests.sh services/asset-api ./test"
+src      = ["services/asset-api/**", "licenses/Enshrouded-Interactive-Map-LICENSE.txt"]
+covers   = ["services/asset-api/test/*.test.ts"]
+needs    = ["bun"]
+cache    = ["bun"]
+est_s    = 10
+tier     = "full"
+class    = "pure"
+owner    = "site"
+protects = "item pictures and names for the site"
+why      = "the asset service's tests"
+
+[check.vscode-unit]
+run      = "pipeline/run/vscode.sh"
+src      = ["tools/vscode/**", "branding/logo/**", "crates/kiln-manage/src/catalog/testdata/**", "mods/samples/**", "managed/Kiln.Sdk/**", "native/services/vfx/*.h",
+            "native/services/vfx/cook/*.h", "tools/launcher/**", "schema/**", "agent/**", "managed/services/Kiln.Abilities/**", "tools/impact/**",
+            "tools/kfc/**", "launcher/src/admin/mock/fixtures/**"]
+covers   = ["tools/vscode/test/unit/*.test.ts"]
+needs    = ["node", "npm"]
+cache    = ["npm"]
+est_s    = 60
+tier     = "full"
+class    = "pure"
+owner    = "tools"
+protects = "the editor extension"
+why      = "the VS Code extension's unit tests"

@@ -64,11 +64,20 @@ internal sealed class ItemGives : ItemCosts.Gives.ICharacters
 
     private static string Request(string entry) => entry.Split(':')[0];
 
-    // "<request, 32 hex>:<how many>", oldest first; anything else reads as none
+    // "<request, 32 hex>:<how many>", oldest first. An entry that is not a string (damaged, or a later Kiln's) is skipped, not
+    // the list: the character's other numbers stay known, so their gives are not made twice. Text that is no list reads as none.
     private static List<string> Parse(string? json)
     {
         if (json is null) return [];
-        try { return JsonSerializer.Deserialize<List<string?>>(json)?.OfType<string>().ToList() ?? []; }
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Array) return [];
+            var numbers = new List<string>();
+            foreach (var e in doc.RootElement.EnumerateArray())
+                if (e.ValueKind == JsonValueKind.String && e.GetString() is { } entry) numbers.Add(entry);
+            return numbers;
+        }
         catch (JsonException) { return []; }
     }
 

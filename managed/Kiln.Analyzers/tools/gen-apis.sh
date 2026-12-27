@@ -3,6 +3,8 @@
 # completed-task, capability-guard and service tables) from Kiln's managed sources with tools/ApiScan (Roslyn). Run after changing Kiln.Api, Kiln.Testing
 # or a service, and commit the result:
 #   KILN_OUT=<build dir> managed/Kiln.Analyzers/tools/gen-apis.sh
+# With KILN_MANAGED_BUILD=<dir>, the output of the full check's one managed build (pipeline/run/managed-check.sh: api/ and
+# bin/ApiScan/), nothing is built here.
 # --check regenerates into a temporary file and compares it with the committed one (tools/check.sh's apis stage; 31.13
 # shipped a stale table): exit 0 current, 1 stale (the first lines of the diff and the command that regenerates it),
 # 2 the scan could not run. Nothing in the repository is written.
@@ -20,15 +22,21 @@ done
 committed=$repo/managed/Kiln.Analyzers/src/Kiln.Analyzers/KilnApis.g.cs
 target=$committed
 out=${KILN_OUT:-$repo/.out/analyzers}
-stage=$out/apiscan-stage
-rm -rf "$stage" && mkdir -p "$stage"
-build() { dotnet build "$1" -c Release -o "$stage" --artifacts-path "$out/dotnet" -v q -nologo >/dev/null; }
-for proj in "$repo/managed/Kiln.Api/Kiln.Api.csproj" "$repo/managed/Kiln.Testing/Kiln.Testing.csproj"; do
-  build "$proj" || { echo "gen-apis: $(basename "$proj" .csproj) failed to build" >&2; exit 2; }
-done
-for proj in "$repo"/managed/services/*/*.csproj; do
-  build "$proj" || echo "gen-apis: WARNING: $(basename "$proj" .csproj) failed to build; scanning it against the others" >&2
-done
+if [[ -n ${KILN_MANAGED_BUILD:-} ]]; then
+  stage=$KILN_MANAGED_BUILD/api
+  scan=(dotnet "$KILN_MANAGED_BUILD/bin/ApiScan/release/ApiScan.dll")
+else
+  stage=$out/apiscan-stage
+  scan=(dotnet run --project "$here/ApiScan/ApiScan.csproj" -c Release --artifacts-path "$out/dotnet" --)
+  rm -rf "$stage" && mkdir -p "$stage"
+  build() { dotnet build "$1" -c Release -o "$stage" --artifacts-path "$out/dotnet" -p:KilnWriteSources=true -v q -nologo >/dev/null; }
+  for proj in "$repo/managed/Kiln.Api/Kiln.Api.csproj" "$repo/managed/Kiln.Testing/Kiln.Testing.csproj"; do
+    build "$proj" || { echo "gen-apis: $(basename "$proj" .csproj) failed to build" >&2; exit 2; }
+  done
+  for proj in "$repo"/managed/services/*/*.csproj; do
+    build "$proj" || echo "gen-apis: WARNING: $(basename "$proj" .csproj) failed to build; scanning it against the others" >&2
+  done
+fi
 dotnet_root=$(dirname "$(readlink -f "$(command -v dotnet)")")
 refs=$( (ls -d "$dotnet_root"/packs/Microsoft.NETCore.App.Ref/10.*/ref/net10.0 \
               "$HOME"/.dotnet/packs/Microsoft.NETCore.App.Ref/10.*/ref/net10.0 2>/dev/null || true) | sort -V | tail -1)
@@ -38,8 +46,7 @@ if ((check)); then
   target=$(mktemp "$out/KilnApis.check.XXXXXX")
   trap 'rm -f "$target"' EXIT
 fi
-dotnet run --project "$here/ApiScan/ApiScan.csproj" -c Release --artifacts-path "$out/dotnet" -- \
-  --repo "$repo" --stage "$stage" --refs "$refs" --out "$target" || { echo "gen-apis: ApiScan failed" >&2; exit 2; }
+"${scan[@]}" --repo "$repo" --stage "$stage" --sources "$stage" --refs "$refs" --out "$target" || { echo "gen-apis: ApiScan failed" >&2; exit 2; }
 if ((check)); then
   [[ -s $target ]] || { echo "gen-apis: the scan wrote nothing" >&2; exit 2; }
   if diff -q "$committed" "$target" >/dev/null; then

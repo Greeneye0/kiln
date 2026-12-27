@@ -48,9 +48,9 @@ using PoseTap = gf::combat::graphEval::tap_poseReady;
 constexpr char kLayerRow[] = "visuals.bone_layer";
 constexpr char kSizeRow[] = "visuals.body_proportions";
 // kiln-game-value: not a game value: how long drawn() keeps a character watched (ms), how many steps a character whose rows
-// are gone waits for its stage, how often the wraps are looked at
+// are gone waits for its stage, how often the wraps are looked at, and how many client steps lengths wait before warning
 constexpr int64_t kWatchMs = 2000;
-constexpr uint32_t kReleaseSteps = 120, kCheckEvery = 30;
+constexpr uint32_t kReleaseSteps = 120, kCheckEvery = 30, kLengthsWarnSteps = 60;
 // kiln-game-value: not a game value: how long the hips take from the legs' height to a seat's and back (ms)
 constexpr float kHipsMs = 250;
 // kiln-game-value: not a game value: the largest actor component read (its size is the build's own, from kiln.types)
@@ -70,6 +70,11 @@ StoreLayout g_store_layout;
 uint32_t g_render_scene_poses = 0;  // the pose store inside a RenderScene
 std::atomic<bool> g_tap_on{false}, g_link_on{false}, g_fault{false};
 std::atomic<uint64_t> g_poses{0}, g_matrices{0};
+std::atomic<bool> g_drew_lengths{false}, g_warned_lengths{false};
+std::atomic<uint8_t> g_reject_state{0}, g_wrong_pass_state{0};  // 0 none, 1 writing, 2 ready
+std::atomic<uint64_t> g_rej_depth{0}, g_rej_stride{0}, g_rej_frame{0};
+std::atomic<uint32_t> g_rej_hjoints{0}, g_rej_flags{0};
+std::atomic<uint8_t> g_wrong_pass{0}, g_want_pass{0};
 
 using InstanceFn = uint8_t* (*)(void* system, uint32_t handle);
 InstanceFn g_instance_of = nullptr;
@@ -101,6 +106,8 @@ struct Character {
     float hips = 1;  // how far the hips follow the legs now
     int64_t hips_at = 0;  // when that was last looked at, 0: never
     int64_t watched_until = 0;
+    bool silhouette = false;
+    bool watched() const { return silhouette || watched_until != 0; }
     uint64_t version = 0;  // of its rows
     bool layered() const { return !playing.empty() || !turns.empty() || sized; }
 };
@@ -194,10 +201,37 @@ void faulted() noexcept {
 // ---- the tap and the link (game workers) ----
 void on_pose_ready(const PoseTap::Event& ev) {
     if (!g_tap_on.load(std::memory_order_acquire)) return;
+    PoseNote note;
     const Posed r = on_pose(static_cast<uint8_t*>(ev.instance), static_cast<const uint8_t*>(ev.poseStack), ev.pass, g_layers,
-                            g_layout, &run_guarded);
-    if (r == Posed::Applied) g_poses.fetch_add(1, std::memory_order_relaxed);
-    else if (r == Posed::Faulted) faulted();
+                            g_layout, &run_guarded, &note);
+    if (r == Posed::Applied) {
+        g_poses.fetch_add(1, std::memory_order_relaxed);
+        if (note.drew_lengths && !g_drew_lengths.load(std::memory_order_relaxed))
+            g_drew_lengths.store(true, std::memory_order_release);
+    } else if (r == Posed::Faulted) {
+        faulted();
+    } else if (note.has_lengths) {
+        if (r == Posed::NotThisPose && g_reject_state.load(std::memory_order_relaxed) == 0) {
+            uint8_t want = 0;
+            if (g_reject_state.compare_exchange_strong(want, 1, std::memory_order_acq_rel, std::memory_order_relaxed)) {
+                g_rej_depth.store(note.reject.depth, std::memory_order_relaxed);
+                g_rej_stride.store(note.reject.stride, std::memory_order_relaxed);
+                g_rej_frame.store(note.reject.frame, std::memory_order_relaxed);
+                g_rej_hjoints.store(note.reject.hierarchy_joints, std::memory_order_relaxed);
+                const uint32_t flags = (note.reject.has_stack ? 1u : 0u) | (note.reject.has_hierarchy ? 2u : 0u) |
+                                       (note.reject.has_buffer ? 4u : 0u) | (note.reject.has_parents ? 8u : 0u);
+                g_rej_flags.store(flags, std::memory_order_relaxed);
+                g_reject_state.store(2, std::memory_order_release);
+            }
+        } else if (r == Posed::NotThisPass && g_wrong_pass_state.load(std::memory_order_relaxed) == 0) {
+            uint8_t want = 0;
+            if (g_wrong_pass_state.compare_exchange_strong(want, 1, std::memory_order_acq_rel, std::memory_order_relaxed)) {
+                g_wrong_pass.store(ev.pass, std::memory_order_relaxed);
+                g_want_pass.store(note.two_pass ? 1u : 0u, std::memory_order_relaxed);
+                g_wrong_pass_state.store(2, std::memory_order_release);
+            }
+        }
+    }
 }
 
 void hk_pose_matrices(void* out_span, void* in_span, const void* hierarchy) {
@@ -216,7 +250,7 @@ void publish_wanted_locked() {
     static const std::shared_ptr<const char> mark = std::make_shared<const char>('x');
     std::vector<Published<char>::Row> rows;
     for (const auto& [entity, c] : g_characters)
-        if (c.layered() || c.watched_until) rows.push_back({entity, mark});
+        if (c.layered() || c.watched()) rows.push_back({entity, mark});
     for (const auto& [entity, left] : g_release) rows.push_back({entity, mark});
     g_wanted.publish(rows);
 }
@@ -255,7 +289,7 @@ void changed_locked(uint32_t entity) {
             g_release[entity] = kReleaseSteps;
             publish_layers_locked();
         }
-        if (!c.watched_until) g_characters.erase(found);
+        if (!c.watched()) g_characters.erase(found);
     }
     publish_wanted_locked();
 }
@@ -384,7 +418,7 @@ uint32_t KILN_CALL graph_one(uint64_t* iter, uint32_t, KilnEntity entity, void* 
     if (w.longest_only) w.done.push_back(entity);
     else if (std::find(w.done.begin(), w.done.end(), entity) != w.done.end()) return 0;
     Placed at;
-    const bool placed = rows.watched_until && placed_of(w, iter, &at);
+    const bool placed = rows.watched() && placed_of(w, iter, &at);
     uint8_t* instance = nullptr;
     if (rows.layered() || released) {
         if (!w.system)
@@ -454,7 +488,7 @@ uint32_t KILN_CALL pose_one(uint64_t* iter, uint32_t, KilnEntity entity, void* u
         if (c == g_characters.end()) return 0;
         thick = c->second.sized && c->second.sizes.any_thickness() && g_size_phase.load() == kOn;
         if (thick) sizes = c->second.sizes;
-        watched = c->second.watched_until != 0;
+        watched = c->second.watched();
         version = c->second.version;
         if (const auto m = g_meshes.find(entity); m != g_meshes.end()) had = m->second.poses;
     }
@@ -601,7 +635,8 @@ const KilnHooksApi* g_hooks = nullptr;
 KilnHandle g_link = 0;
 KilnHandle g_pre_sub = 0;
 uint64_t g_session = 0, g_pre = 0;
-bool g_types_tried = false, g_said_tap = false, g_said_link = false;
+uint32_t g_lengths_wait = 0;
+bool g_types_tried = false, g_said_tap = false, g_said_link = false, g_said_lengths = false;
 
 void tap_disabled(KilnHandle) {
     faulted();
@@ -781,12 +816,14 @@ void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
         g_busy.store(false, std::memory_order_release);  // off for good
         return;
     }
-    bool want_tap = false, want_link = false, watched = false, release = false;
+    bool want_tap = false, want_link = false, want_lengths = false, has_live_lengths = false, watched = false, release = false;
+    uint64_t session = 0;
     {
         std::lock_guard lock(g_mu);
-        const uint64_t session = g_world->game_world_session(KILN_WORLD_CLIENT);
+        session = g_world->game_world_session(KILN_WORLD_CLIENT);
         if (session != g_session) {  // another world: nothing made of the old one's instances and poses stays
             g_session = session;
+            g_lengths_wait = 0;
             g_live.clear(), g_meshes.clear(), g_seen.clear(), g_release.clear();
             publish_layers_locked();
             publish_meshes_locked();
@@ -796,17 +833,23 @@ void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
             Character& c = it->second;
             if (c.watched_until && now > c.watched_until) {
                 c.watched_until = 0;
-                g_seen.erase(it->first);
+                if (!c.silhouette) g_seen.erase(it->first);
             }
-            if (!c.layered() && !c.watched_until) {
+            if (!c.layered() && !c.watched()) {
                 it = g_characters.erase(it);
                 continue;
             }
             want_tap |= c.layered();
             want_link |= c.sized && c.sizes.any_thickness();
-            watched |= c.watched_until != 0;
+            want_lengths |= c.sized && c.sizes.any_length();
+            watched |= c.watched();
             ++it;
         }
+        for (const auto& [entity, live] : g_live)
+            if (live.layer && live.layer->sized && live.layer->sizes.any_length()) {
+                has_live_lengths = true;
+                break;
+            }
         std::erase_if(g_release, [](auto& kv) { return --kv.second == 0; });
         release = !g_release.empty();
         expire_locked(tick->step);
@@ -823,6 +866,37 @@ void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
     arm_stage(g_pose, want_link || watched, &stage_pose);
     arm_tap(want_tap);
     arm_link(want_link);
+    if (!g_said_lengths && g_drew_lengths.load(std::memory_order_acquire)) {
+        g_said_lengths = true;
+        logf(KILN_LOG_INFO, "visuals: body proportions draw lengths here");
+    } else if (want_lengths && layer && session && (has_live_lengths || !g_graph.handle) &&
+               !g_drew_lengths.load(std::memory_order_acquire) && !g_warned_lengths.load(std::memory_order_relaxed)) {
+        if (++g_lengths_wait >= kLengthsWarnSteps && !g_warned_lengths.exchange(true, std::memory_order_acq_rel)) {
+            if (g_reject_state.load(std::memory_order_acquire) == 2) {
+                logf(KILN_LOG_WARN,
+                     "visuals: body proportions lengths were asked for, but can't be drawn: the game's pose stack did not match "
+                     "(depth=%llu, stride=%llu, frame=%llu, hierarchy_joints=%u, flags=0x%x)",
+                     static_cast<unsigned long long>(g_rej_depth.load(std::memory_order_relaxed)),
+                     static_cast<unsigned long long>(g_rej_stride.load(std::memory_order_relaxed)),
+                     static_cast<unsigned long long>(g_rej_frame.load(std::memory_order_relaxed)),
+                     g_rej_hjoints.load(std::memory_order_relaxed), g_rej_flags.load(std::memory_order_relaxed));
+            } else if (g_wrong_pass_state.load(std::memory_order_acquire) == 2) {
+                logf(KILN_LOG_WARN,
+                     "visuals: body proportions lengths were asked for, but can't be drawn: the pose tap saw pass %u while the "
+                     "instance expected pass %u",
+                     static_cast<unsigned>(g_wrong_pass.load(std::memory_order_relaxed)),
+                     static_cast<unsigned>(g_want_pass.load(std::memory_order_relaxed)));
+            } else if (has_live_lengths) {
+                logf(KILN_LOG_WARN,
+                     "visuals: body proportions lengths were asked for, but can't be drawn: the pose tap was not reached");
+            } else {
+                logf(KILN_LOG_WARN,
+                     "visuals: body proportions lengths were asked for, but can't be drawn: the client animation graph stage was not attached");
+            }
+        }
+    } else if (!want_lengths || !session || (!has_live_lengths && g_graph.handle)) {
+        g_lengths_wait = 0;
+    }
     if (++g_pre % kCheckEvery == 0) {
         check_stage(g_graph);
         check_stage(g_pose);
@@ -913,10 +987,13 @@ KilnResult KILN_CALL api_proportions(KilnOwner owner, uint32_t entity, const Kil
     Sizes sizes;
     for (const KilnBoneSizeRow& r : in)
         if (!sizes.set(r.joint, r.length, r.thickness)) return KILN_ERR_INVALID_ARGUMENT;
-    return put_rows(owner, entity, sizes.any() ? count : 0, g_size_phase, [&](Character& c) {
+    const KilnResult rc = put_rows(owner, entity, sizes.any() ? count : 0, g_size_phase, [&](Character& c) {
         c.sized = sizes.any(), c.sizes = sizes, c.sizes_owner = owner;
         if (g_meshes.erase(entity)) publish_meshes_locked();  // the next step's stage makes them of the new sizes
     });
+    if (rc == KILN_ERR_UNAVAILABLE && sizes.any_length() && !g_warned_lengths.exchange(true, std::memory_order_acq_rel))
+        logf(KILN_LOG_WARN, "visuals: body proportions lengths were asked for, but can't be drawn here (visuals.body_proportions is off)");
+    return rc;
 }
 
 KilnResult KILN_CALL api_drawn(uint32_t entity, uint32_t joint, KilnBoneDrawn* out) {
@@ -934,6 +1011,37 @@ KilnResult KILN_CALL api_drawn(uint32_t entity, uint32_t joint, KilnBoneDrawn* o
     drawn_of(seen->second.at, seen->second.matrices.data() + size_t{joint} * kMatrixFloats,
              seen->second.locals.data() + size_t{joint} * (kLocalBytes / sizeof(float)), out);
     return KILN_OK;
+}
+
+// The render store exports the hierarchy's joint count. Only the animation stack pads it to four.
+uint32_t KILN_CALL api_silhouette(uint32_t entity, double* position, float* rotation, float* scale,
+                                 float* matrices, uint32_t capacity) {
+    if (!entity) return 0;
+    std::lock_guard lock(g_mu);
+    if (!matrices) {
+        auto found = g_characters.find(entity);
+        if (found != g_characters.end() && found->second.silhouette) {
+            found->second.silhouette = false;
+            if (!found->second.watched()) g_seen.erase(entity);
+            publish_wanted_locked();
+        }
+        return 0;
+    }
+    if (!position || !rotation || !scale || capacity < kJoints || g_layer_phase.load() != kOn) return 0;
+    auto& c = character_locked(entity);
+    if (!c.silhouette) {
+        c.silhouette = true;
+        publish_wanted_locked();
+    }
+    const auto seen = g_seen.find(entity);
+    if (seen == g_seen.end() || !seen->second.placed || seen->second.matrices.size() != kJoints * kMatrixFloats ||
+        kbr::clock_ms() - seen->second.when > kWatchMs) return 0;
+    const auto& at = seen->second.at;
+    std::copy_n(at.position, 3, position);
+    rotation[0] = at.turn.x, rotation[1] = at.turn.y, rotation[2] = at.turn.z, rotation[3] = at.turn.w;
+    scale[0] = at.scale.x, scale[1] = at.scale.y, scale[2] = at.scale.z;
+    std::copy(seen->second.matrices.begin(), seen->second.matrices.end(), matrices);
+    return kJoints;
 }
 
 KilnResult KILN_CALL api_status(KilnBoneStatus* out) {
@@ -957,7 +1065,7 @@ KilnResult KILN_CALL api_status(KilnBoneStatus* out) {
 }
 
 const KilnBoneLayerApi kTable{{sizeof(KilnBoneLayerApi), KILN_BONE_LAYER_VERSION},
-                              &api_clips, &api_playing, &api_turns, &api_drawn, &api_proportions, &api_status};
+                              &api_clips, &api_playing, &api_turns, &api_drawn, &api_proportions, &api_status, &api_silhouette};
 
 bool cst(const char* name, uint32_t* out) {
     int64_t v = -1;
@@ -1010,6 +1118,19 @@ std::string sizes_missing() {
 }  // namespace
 
 bool layer_draws_sizes() { return g_size_phase.load() == kOn; }
+
+bool joint_matrix(const void* scene, uint32_t pose, uint32_t joint, float* matrix) {
+    if (!scene || !pose || joint >= kJoints || !matrix || !layer_draws_sizes()) return false;
+    bool copied = false;
+    return guarded([&] {
+        const auto* store = read<const uint8_t*>(static_cast<const uint8_t*>(scene) + g_render_scene_poses);
+        PoseRecord record;
+        if (find_pose(store, pose, g_store_layout, &record) && record.joints == kJoints && record.matrices) {
+            std::memcpy(matrix, record.matrices + size_t{joint} * kMatrixBytes, kMatrixBytes);
+            copied = true;
+        }
+    }) && copied;
+}
 
 void layer_init(const KilnApi* api, KilnOwner owner) {
     g_api = api;
@@ -1085,6 +1206,12 @@ void layer_unload() {
         arm_stage(g_graph, false, &stage_graph);
         arm_stage(g_pose, false, &stage_pose);
     }
+    g_drew_lengths.store(false, std::memory_order_release);
+    g_warned_lengths.store(false, std::memory_order_release);
+    g_reject_state.store(0, std::memory_order_release);
+    g_wrong_pass_state.store(0, std::memory_order_release);
+    g_lengths_wait = 0;
+    g_said_lengths = false;
     std::lock_guard lock(g_mu);
     g_characters.clear(), g_live.clear(), g_meshes.clear(), g_seen.clear(), g_release.clear();
     g_clips = std::make_shared<const Clips>();

@@ -303,6 +303,24 @@ void world_cases() {
               g_world[0].src.format == VK_FORMAT_R16G16B16A16_SFLOAT,
           "world only: the colour's view, render size, size and format reach the copy");
 
+    // The primary photo tag travels through the command, never through executor TLS.
+    Chunk* picture{};
+    {
+        kui::stages::Borrow scope(kui::stages::Kind::photo);
+        scope.frame.photo = 56;
+        scope.frame.session = 19;
+        scope.frame.number = 38;
+        scope.frame.area_ready = true;
+        check(!kiln_cmds(record_frame()), "no photo without the original recorder witness");
+        kui::stages::photo_pass = {&scope.frame, g_game.ctx, g_game.state, g_game.input};
+        picture = record_frame();
+        kui::stages::photo_pass = {};
+    }
+    g_world.clear();
+    execute(picture);
+    check(g_world.size() == 1 && g_world[0].src.photo == 56 && g_world[0].src.frame == 38,
+          "photo carries generation and frame after leaving its primary view");
+
     // W2. Depth and colour in the same frame: both declared, one command, both copies.
     kui::faces_depth::wanted(true);
     g_game.declared.clear();
@@ -560,7 +578,10 @@ uint32_t record_world(VkCommandBuffer, const WorldSource& src) {
     fdt::g_world.push_back({fdt::g_game.game_ran.size(), src});
     return 1;
 }
-void world_no_source(const char* why) { fdt::g_no_source.push_back(why ? why : ""); }
+bool photo_pass(uint64_t id, uint32_t session, uint64_t frame, bool ready) {
+    return id == 56 && session == 19 && frame == 38 && ready;
+}
+void world_no_source(const char* why, uint64_t) { fdt::g_no_source.push_back(why ? why : ""); }
 void world_source(bool feature, bool ok, const char* why) {
     ++fdt::g_source.calls;
     fdt::g_source.feature = feature;
