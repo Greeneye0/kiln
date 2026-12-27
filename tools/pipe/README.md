@@ -128,7 +128,7 @@ entry of the same table and file that this one does not name itself: for a step 
 | `verify` | reads the outside world back; every `effect` has one | |
 | `cache` | names of folders that stay on this machine from run to run, writable; not in the key | `[]` |
 | `cores` | the most it can use: a hint. What is held back for it is less where its last passes used less, see "What is held back" | 1 |
-| `ram_gb` | hard limit: the step is ended when it uses more. The engine reserves that amount even after a smaller run | 2 |
+| `ram_gb` | the step ends if it uses more. See What is held back for reservations | 2 |
 | `limit_s` | hard limit. Time in which the step stood still (a frozen scope, a machine asleep) does not count | 600; build, pack, fetch 3600 |
 | `est_s` | until results are known | 10 |
 | `tier` `class` `owner` `protects` | `edit merge full touched release nightly`; `pure timing network device release`; free text. Every entry of `pipeline/checks` has all four. A `timing` step measures time: it runs with nothing beside it, here or on a helper, once nothing else can start there | |
@@ -182,8 +182,17 @@ engine or one of the step's two watcher processes lives.
 
 ### What is held back
 
-The engine and each helper reserve the full memory limit of every running step. Several compilers can reach their limits together
-between readings of free memory. After a memory failure the retry reserves its increased limit of 1.5 times the original.
+The engine and each helper reserve 1.5 times the greatest memory peak of the last five passes, at least 0.5 GB and at most
+the step's limit. Steps without history, retries, timing steps, labs and effects reserve their full limit. Keep enough extra
+room for any one step to grow to its limit. Count the greatest difference between a limit and a reservation, including the
+new step. Five 6 GB steps at 0.5 GB each need 8 GB together. The other 19 GB of a 27 GB share can go to a new job that
+reserves its full 19 GB.
+
+Before starting a step, wait while less than 10% of a cgroup limit is free, discounting reclaimable file cache.
+Without a group limit use the machine's available memory. Running steps continue. Several simultaneous spikes can still
+exhaust a share. The step gets a higher `oom_score_adj` than its watchers. When the machine or the whole job runs out of
+memory, a retry reserves the full unchanged step limit. Only a breach of the step's own limit raises it by half for one retry.
+A second breach is a failure.
 
 For cores, the engine takes the greatest `cpu_s / wall_s` of the last five passes and rounds up to the next half core, with a minimum
 of 0.5 and a maximum of `cores`. It uses results of this machine's class where available, otherwise any class, and includes the
@@ -244,7 +253,7 @@ before it ends, so every stop would be a kill. A lab is therefore never sealed.
 | `PASS` | 0 | it ran and held | |
 | `FAIL` | 1 | the thing under test is wrong: a red test, a crash, longer than `limit_s` | runs once more, alone |
 | `UNSURE` | 2 | no answer: not set up, or red and then green | a lab is played once more, beside the others; then `pipe accept` |
-| `INFRA` | 3 | machine, disk, memory limit, network | again by itself, at most twice; after a memory limit with 1.5 times the memory |
+| `INFRA` | 3 | machine, disk, memory limit, network | at most two retries. A step over its own memory limit gets one retry with 1.5 times the memory, then FAIL |
 | `BROKEN` | 4 | the step itself is wrong: bad file, unknown option, an undeclared input, an output that is not declared | no second try |
 | `STOPPED` | 5 | somebody stopped it | not a result |
 

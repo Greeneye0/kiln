@@ -114,7 +114,7 @@ def run_step(step, view, out, limits):
     below = scope_kind() == "slice"
     argv = [f"{view.src}/{step.run[0]}", *step.run[1:]]
     task = {"argv": argv, "cwd": view.src, "env": env, "log": limits.log, "limit_s": limits.limit_s, "ram_mb": ram_mb,
-            "scope": scope, "disks": [out, limits.tmp], "alive": limits.alive, "rather": slices.RATHER if below else 0}
+            "scope": scope, "disks": [out, limits.tmp], "alive": limits.alive, "rather": slices.step_score()}
     p = subprocess.Popen([*prefix, sys.executable, "-I", "-S", f"{HERE}/supervise.py"], stdin=subprocess.PIPE,
                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True, env=_scope_env())
     wrong = slices.take(p.pid, scope, most_mb, weight) if below else ""
@@ -335,6 +335,9 @@ def decide(kind, tries):
             return "again", last["view"], message
         return "end", *settle(tries, v, message)
     if v == "INFRA":
+        # A machine OOM is machinery. Only a second breach of the step's own (now increased) limit is a failure.
+        if last.get("why") == "memory" and any(t.get("why") == "memory" for t in tries[:-1]):
+            return "end", "FAIL", f"{message} after an earlier memory limit"
         if sum(t["verdict"] == "INFRA" for t in tries) < INFRA_TRIES and kind != "effect":
             return "again", last["view"], message
         return "end", *settle(tries, v, message)
@@ -1205,7 +1208,7 @@ class Engine:
     def _finish(self, t, verdict, message, tried=None):
         s = t.step
         if verdict == "FAIL" and t.tries and t.tries[-1]["verdict"] != "FAIL":  # the red try is the answer, not the one after it
-            tried = next(x for x in t.tries if x["verdict"] == "FAIL")
+            tried = next((x for x in t.tries if x["verdict"] == "FAIL"), tried)   # two own memory limits can also give FAIL
         tried = tried or self._no_try(t, "declared", s.ram_gb, message, verdict)
         report = tried["report"]
         before = self.store.result(s.name, t.key) if t.key else None

@@ -2,6 +2,7 @@
 """Hold the cores and memory steps have used, with enough room for any one of them to grow."""
 import dataclasses
 import json
+from pathlib import Path
 import unittest
 from unittest import mock
 
@@ -120,6 +121,56 @@ class Sizes(SmallBuild):
                               "run", "x", "--ram-gb", "2")
         self.assertEqual(0, r.returncode, r.stdout)
         self.assertEqual([], self.result("x")["tries"])
+
+    def test_losing_memory_to_the_machine_gets_a_full_reservation_and_a_real_answer(self):
+        # A real SIGKILL of the first try, with just the kernel's counters simulated. Never exhaust a shared machine.
+        marker = Path(self.home) / "lose"
+        self.one(f"if [ -e {marker} ]; then kill -KILL $$; fi\nsleep 0.15", "ram_gb = 1.5")
+        self.pipe("run", "x", want=0)
+        marker.touch()
+        (Path(self.home) / "supervise.py").write_text(f"""
+import sys, pathlib
+sys.path.insert(0, {execute.HERE!r})
+import supervise
+class Counters(supervise.Group):
+    def killed_for_memory(self):
+        path = pathlib.Path({str(marker)!r})
+        if not path.exists():
+            return ""
+        path.unlink()
+        self.folder = "scope"
+        self._read = lambda _: {{"oom_kill": "1", "oom": "0"}}
+        return super().killed_for_memory()
+supervise.Group = Counters
+supervise.main()
+""", encoding="utf-8")
+        r = self.changed_pipe(f"execute.HERE = {self.home!r}", "run", "x", "--ram-gb", "2", PIPE_SCOPES="none")
+        self.assertEqual(0, r.returncode, r.stdout)
+        self.assertEqual([(1.5, 0.5), (1.5, 1.5)], [(e["ram_gb"], e["held"][1]) for e in self.starts()])
+        self.assertEqual("PASS", self.result("x")["verdict"])
+        self.assertEqual(["INFRA"], [t["verdict"] for t in self.result("x")["tries"]])
+
+    def test_a_container_also_has_a_higher_oom_score(self):
+        import seal
+        import threading
+        here = self.home
+        limits = execute.Limits(cores=1, ram_gb=1, limit_s=1, env={}, caches={}, log=f"{here}/log", tmp=here, home=here,
+                                report=f"{here}/r", stop=threading.Event())
+        docker = seal.Seal.__new__(seal.Seal)
+        docker.image, docker.parent = "test", []
+        cmd = docker._command("test", STEP, execute.View(here, here, here), here, limits, here, trace=False)
+        self.assertGreater(int(cmd[cmd.index("--oom-score-adj") + 1]), int(Path("/proc/self/oom_score_adj").read_text(encoding="ascii")))
+
+    def test_only_the_step_gets_the_higher_oom_score(self):
+        self.one(f"""p=$$
+for who in step watcher keeper engine; do
+    cat /proc/$p/oom_score_adj >>{self.home}/scores
+    p=$(awk '{{print $4}}' /proc/$p/stat)
+done""")
+        self.pipe("run", "x", want=0, PIPE_SCOPES="none")
+        with open(f"{self.home}/scores", encoding="ascii") as scores:
+            step, watcher, keeper, engine = map(int, scores)
+        self.assertGreater(step, max(watcher, keeper, engine))
 
     def test_more_than_was_seen_is_no_fault_and_more_than_the_limit_is(self):
         self.two("ram_gb = 0.6\n")
