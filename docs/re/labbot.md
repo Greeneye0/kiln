@@ -345,3 +345,27 @@ kiln.labbot stays off with that reason (`labbot: off (...)`, status().why) inste
 remote client gets index 16 and, by the same code, ends the server once any chunk is stored (any base): a game bug
 [static], not reproduced (it needs 16 clients). Kiln's spawn adds nothing this array counts.
 
+## Opt-in kept-character rejoin (0.2.0-dev.33.39) **[static] [host]**
+
+By default a bot sends `new_character_upload()` (`is_new = 1`, 38-byte creator choices) on every join, so nothing from
+a character save comes back on rejoin. Labs that need a bot to leave and rejoin with its server-captured character (for
+example `labs/players.saved-clones/`) can opt in via `kiln/config/labbot.json`:
+
+```json
+{ "keepCharacters": true }
+```
+
+- **Capture.** When `keepCharacters` is enabled on a lab server whose `Save2` `Replication` anchor offsets match
+  (`handle +0x08`, `state +0x0c`, `version +0x104`, `upload +0x110`), `Bot::ack_saves` reads `R.entity` (`+0x18`),
+  `R.ids` (`+0xa0`) and `R.values` (`+0xc8`) under SEH guard while `R.state == kSaveWaitAck` (before acknowledging the
+  save, including the final logout save in `Phase::Leaving`), validates the 14-byte `S2BH` header (`entity[9] <= 1`,
+  plain or zstd — `ParseUpload` copies the entity bytes verbatim and `characters/Read` accepts both), frames the
+  uncompressed `Save2` upload (`u8 0, u8 0, u32 entityLen, entity, u32 (4 + 8*n), u32 n, ids, values`), and writes it
+  atomically to `kiln/data/labbot/characters/<character_hex>.bin`.
+- **Rejoin.** When `t_join` sees a valid `.bin` file for that bot's derived character GUID, it sets `is_new = 0` in the
+  `LoginRequest` and splits the saved upload into 1..N `Save2` chunks (`save_chunks`, up to 60,000 bytes per chunk,
+  verified against `Save2`'s `upload_capacity` before sending) for `labbot/Save2Receive`. `Reassemble` collects all
+  chunks until the FNV-1a-32 matches, sets `has_entity = 1`, and spawns the player from the captured `S2BH` entity. Works
+  across both in-session leave/rejoin (via a fresh machine index) and full server restarts (`kiln/data/` is preserved).
+  Tested in host unit tests (`native/services/labbot/tests/test-labbot-host.sh`); not yet seen on a live lab server.
+

@@ -303,6 +303,7 @@ internal static class AbilitiesStartup
         GemDamageRelay.Start();    // opt-in joined-client gem damage attribution channel (kiln:gemdmg v1)
         GemPlaceholders.Start();   // gem wave: a removed mod's trigger gems run Kiln's trigger program, not none
         Abilities.StartRejoinWatch();  // 0.2.0-dev.32.3: grants that end at the next join, noted in an earlier run
+        PlaceholderBuffCleanup.Start();  // 0.2.0-dev.33.39: clear restored missing-mod buff placeholders on join
         GemCraftingGate.Start();       // null-item: no forge action with a gem or carrier the client lacks
         HitCauseTracker.HookCombatOwnerResolver();  // wire Combat.OwnerPlayerResolver when Kiln.Combat is loaded or subscribed
         AimCache.Start();          // 0.2.0-dev.32.37 (More Spells K3): the native kiln.AimPoint, and its aim cache once asked

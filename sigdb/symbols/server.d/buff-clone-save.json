@@ -1,0 +1,54 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "Explicitly-saved buff clone capture (gamedata.buff_clone_save, 0.2.0-dev.33.39). Shared across server and client (hosted and solo worlds run the identical server-world save code). Locates the call to characters/Capture inside saves/CapturesDone right after `mov r8, r12` (18-byte non-RIP-relative clean room before `call characters/Capture`), proves the post-loop resource unlock still uses `r12` and `[rbp+res_off]` rather than `r8`, and proves `characters/Capture` spills `r8` to its home slot (`[rsp+0x18]` = `[rbp+0x90]`).",
+  "symbols": {
+    "gamedata/BuffCaptureCall": {
+      "comment": "Mid-hook site inside saves/CapturesDone right after `mov r8, r12` and 18 bytes before `call characters/Capture`. Swaps volatile R8 only when it equals the game's original BuffTypeCollectionResource pointer, leaving R12 and [rbp+res_off] untouched for the post-loop unlock.",
+      "find": [
+        {
+          "pattern": "4C 8B 65 {gamedata/buff_capture_call.res_off:d8} 48 8D 4D E7 4D 8B 4E 08 48 8D 57 07 48 89 4C 24 30 4D 8B C4 48 89 44 24 28 48 8D 4D C7 49 8D 46 54 48 89 44 24 20 E8 {gamedata/BuffCaptureFn:rel32}",
+          "offset": 24
+        }
+      ]
+    },
+    "@gamedata/BuffCaptureCall.unlock": {
+      "comment": "Verifies the post-call loop tail reloads R12 from [rbp+res_off] and the post-loop unlock tests R12 and [rbp+mgr_off] (never R8) before unlocking the original resource.",
+      "find": [
+        {
+          "scope": { "symbol": "gamedata/BuffCaptureCall", "size": 128 },
+          "pattern": "EB 0E 66 C7 47 FF 00 00 FF C3 EB 04 4C 8B 65 {gamedata/buff_capture_call.res_off:d8} 49 83 C7 08 48 81 C7 20 56 00 00 83 FB 10 0F 82 ?? ?? ?? ?? 48 8B 45 {gamedata/buff_capture_call.mgr_off:d8} 48 85 C0 74 10 4D 85 E4 74 0B 8B 55 ?? 48 8B C8 E8"
+        }
+      ]
+    },
+    "@gamedata/BuffCaptureFn.spill": {
+      "comment": "Verifies characters/Capture spills R8 to [rsp+0x18] before establishing its RBP frame ([rsp-0x40] after 7 pushes => [rbp+0x90]), where all five CaptureOne loops read the BuffTypeCollectionResource pointer.",
+      "find": [
+        {
+          "scope": { "symbol": "gamedata/BuffCaptureFn", "size": 64 },
+          "pattern": "4C 89 4C 24 20 4C 89 44 24 {gamedata/buff_capture_call.home_r8:d8} 48 89 4C 24 08 55 53 56 57 41 54 41 56 41 57 48 8D 6C 24 C0 48 81 EC 40 01 00 00"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "gamedata/buff_capture_call.res_off": { "min_votes": 2 },
+    "gamedata/buff_capture_call.mgr_off": { "min_votes": 1 },
+    "gamedata/buff_capture_call.home_r8": { "min_votes": 1 }
+  },
+  "features": {
+    "gamedata.buff_clone_save_layout": {
+      "symbols": [
+        "gamedata/BuffCaptureCall",
+        "gamedata/BuffCaptureFn",
+        "@gamedata/BuffCaptureCall.unlock",
+        "@gamedata/BuffCaptureFn.spill"
+      ],
+      "constants": [
+        "gamedata/buff_capture_call.res_off",
+        "gamedata/buff_capture_call.mgr_off",
+        "gamedata/buff_capture_call.home_r8"
+      ]
+    }
+  }
+}

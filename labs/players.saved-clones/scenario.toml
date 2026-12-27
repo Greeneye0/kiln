@@ -1,0 +1,173 @@
+# Explicitly-saved buff clones (Debuff and Buff) and stock Buffs with the bank in use across
+# save, clean logout, and kept-character rejoin (kiln/config/labbot.json keepCharacters = true).
+
+schema  = 1
+id      = "players.saved-clones"
+about   = "Explicitly-saved Debuff and Buff clones save and return across kept-character rejoin with remaining time, inherited clones stay unsaved, and stock Buffs return with IDs and remaining time while the bank is in use"
+level   = "server"
+gate    = false
+touches = [
+  "native/services/content/**",
+  "native/services/labbot/**",
+  "managed/services/Kiln.Content/**",
+  "managed/services/Kiln.Abilities/**",
+]
+limit_s = 420
+
+[server]
+new    = true
+mods   = ["lab-agent", "saved-clones-lab"]
+rows   = [
+  "kiln.labbot",
+  "labbot.join",
+  "gamedata.template_clones",
+  "gamedata.buff_clone_save",
+  "gamedata.expanded_buff_slots",
+  "abilities.buffs",
+  "abilities.buff_list",
+  "saves.request",
+]
+config = { "kiln/config/labbot.json" = { keepCharacters = true } }
+
+[[player]]
+name  = "Ada"
+kind  = "bot"
+ready = "intro_over"
+
+[[player]]
+name  = "Ben"
+kind  = "bot"
+join  = false
+ready = "intro_over"
+
+# ==============================================================================
+# Case 1 (Ada): explicit Debuff + Buff clones vs inherited / explicit-false / unsaved
+# ==============================================================================
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "scl caps"
+mod      = "saved-clones-lab"
+within_s = 15
+as       = "caps"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "scl setup-clones"
+mod      = "saved-clones-lab"
+within_s = 20
+as       = "clones_before"
+
+[[step]]
+do = "save"
+as = "save1"
+
+[[step]]
+who = "Ada"
+do  = "leave"
+
+[[step]]
+do    = "settle"
+steps = 15
+
+[[step]]
+who = "Ada"
+do  = "join"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "scl inspect-clones"
+mod      = "saved-clones-lab"
+within_s = 20
+as       = "clones_after"
+
+[[step]]
+who = "Ada"
+do  = "leave"
+
+# ==============================================================================
+# Case 2 (Ben): 6 stock saved Buffs + 20 unsaved filler Buff clones (128-slot bank in use)
+# ==============================================================================
+
+[[step]]
+who = "Ben"
+do  = "join"
+
+[[step]]
+who      = "Ben"
+do       = "command"
+line     = "scl setup-bank"
+mod      = "saved-clones-lab"
+within_s = 25
+as       = "bank_before"
+
+[[step]]
+do = "save"
+as = "save2"
+
+[[step]]
+who = "Ben"
+do  = "leave"
+
+[[step]]
+do    = "settle"
+steps = 15
+
+[[step]]
+who = "Ben"
+do  = "join"
+
+[[step]]
+who      = "Ben"
+do       = "command"
+line     = "scl inspect-bank"
+mod      = "saved-clones-lab"
+within_s = 20
+as       = "bank_after"
+
+[[step]]
+who = "Ben"
+do  = "leave"
+
+# ==============================================================================
+# Facts
+# ==============================================================================
+
+[[fact]]
+id     = "buff_clone_save and expanded_buff_slots capabilities are available and IsBuffSaved matches explicit-save rules"
+expect = 'caps.CAPS.buff_clone_save == "Available" and caps.CAPS.expanded_buff_slots == "Available" and caps.CAPS.debuff_exp_saved and caps.CAPS.buff_exp_saved and not caps.CAPS.buff_inh_saved and not caps.CAPS.buff_false_saved and not caps.CAPS.debuff_unsaved_saved and caps.CAPS.all_stock_saved'
+
+[[fact]]
+id     = "character capture includes explicit Debuff and Buff clones, skips inherited and unsaved clones, and labbot keeps Ada's character"
+expect = "captured_clones(clones_before.CLONES_BEFORE, 1)"
+
+[[fact]]
+id     = "explicit Debuff and Buff clones return on kept-character rejoin with remaining time while inherited and unsaved clones do not"
+expect = "clones_rejoined(clones_before.CLONES_BEFORE, clones_after.CLONES_AFTER)"
+
+[[fact]]
+id     = "with the bank in use six saved stock Buff effects survive leave and kept-character rejoin with matching IDs and remaining time while unsaved fillers do not"
+expect = "bank_rejoined(bank_before.BANK_BEFORE, bank_after.BANK_AFTER, 1)"
+
+[[fact]]
+id     = "no error was logged during the server run"
+expect = "len(errors()) == 0"
+
+# ==============================================================================
+# Controls
+# ==============================================================================
+
+[[control]]
+id     = "all 25 lab buff clones registered cleanly with expected IsBuffSaved values"
+expect = 'first(lines("saved-clones-lab", "DEFS", 1)).registered == 25 and first(lines("saved-clones-lab", "DEFS", 1)).saved_flag_match == 25'
+
+[[control]]
+id     = "all five Case 1 clones applied cleanly before save with > 500s remaining"
+expect = "clones_before.CLONES_BEFORE.debuff_exp_present and clones_before.CLONES_BEFORE.buff_exp_present and clones_before.CLONES_BEFORE.buff_inh_present and clones_before.CLONES_BEFORE.buff_false_present and clones_before.CLONES_BEFORE.debuff_unsaved_present and clones_before.CLONES_BEFORE.debuff_exp_rem > 500 and clones_before.CLONES_BEFORE.buff_exp_rem > 500"
+
+[[control]]
+id     = "two world saves completed during the run"
+expect = "len(saved(1)) >= 2"

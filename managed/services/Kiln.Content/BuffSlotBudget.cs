@@ -60,7 +60,8 @@ public enum BuffSlotRoomReason
 /// <param name="PendingCleanse">True while the row's pending-removal flag is set.</param>
 /// <param name="HiddenInUi"><c>BuffType.hideInUi</c> when buff definitions can be read, else null.</param>
 /// <param name="DurationHiddenInUi"><c>BuffType.hideDurationInUi</c> when buff definitions can be read, else null.</param>
-/// <param name="Saved"><c>BuffType.isSaved</c> when buff definitions can be read, else null.</param>
+/// <param name="Saved">Whether this type is eligible for capture before the group limit, or null when unknown.
+/// A game effect follows its live <c>isSaved</c> flag. A clone must be explicitly included in the capture table.</param>
 /// <param name="ClientDependent">True when an item's <c>equipment.appliedBuff</c> references this buff (must stay in the
 /// replicated window so clients can inspect it); null when unknown (native interaction-lock checks are not exposed here).</param>
 /// <param name="Remaining">Time left until expiry on the server clock, or null when permanent or unknown.</param>
@@ -148,13 +149,13 @@ public sealed record BuffSlotBudgetResult : IKilnResult
     /// <summary>Free rows in Kiln's Buff bank.</summary>
     public int BankFree => Math.Max(0, BankCapacity - BankUsed);
 
-    /// <summary>Active Buff-group effects whose <c>BuffType.isSaved</c> is true.</summary>
+    /// <summary>Active Buff-group effects eligible for capture before the character file's 16-effect limit.</summary>
     public int SavedCount { get; init; }
 
     /// <summary>Maximum Buff-group effects the character file keeps (16 when ready, 0 otherwise).</summary>
     public int SavedCapacity { get; init; }
 
-    /// <summary>Minimum flagged effects that cannot carry over. The game also skips types absent from its save table.</summary>
+    /// <summary>Active saveable Buff-group effects beyond the 16-effect character save cap that cannot carry over.</summary>
     public int SavedOver => Math.Max(0, SavedCount - SavedCapacity);
 
     /// <summary>Current Buff-group slot holders in index order (0..15 window, 16..127 bank).</summary>
@@ -359,6 +360,7 @@ internal static unsafe class BuffSlotBudgetReader
     internal static void ResetForTests()
     {
         BuffRoomNative.ResetCaches();
+        BuffSaveability.ResetForTests();
         MetaOverride = null;
         _appliedBuffGen = ulong.MaxValue;
         _appliedBuffs = null;
@@ -686,7 +688,7 @@ internal static unsafe class BuffSlotBudgetReader
                     displayName = entry.DisplayName;
                     hidden = TryReadBool(entry, "hideInUi");
                     durationHidden = TryReadBool(entry, "hideDurationInUi");
-                    saved = TryReadBool(entry, "isSaved");
+                    saved = BuffSaveability.EffectiveSaved(entry);
                 }
             }
             catch (Exception e) when (e is InvalidOperationException or ArgumentException or KeyNotFoundException

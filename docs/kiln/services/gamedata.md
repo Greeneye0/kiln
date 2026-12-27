@@ -15,7 +15,7 @@ per language). Evidence and layouts: `docs/re/gamedata.md`; research:
 | C table | `native/core/abi/services/kiln_gamedata.h` (`kiln.gamedata` v1, published by kiln-content.dll) |
 | Native | `native/services/content/gamedata*.cpp` (in `kiln/services/kiln-content.dll`, sharing kiln.content's store) |
 | Managed | `managed/services/Kiln.Content/GameData.cs` (`Content.Templates`, `Arsenals`, `Sequences`, `Buffs`, `Perks`, `Skills`, `ItemData`, `item.Config(...)`, `Content.RegisterSection`) |
-| Capabilities | `kiln.gamedata` (the table), `gamedata.template_clones`, `gamedata.buff_lookup` (sigdb); since 0.2.0-dev.29 `gamedata.buff_budget`, `gamedata.buff_registration` (with the table) and `gamedata.expanded_buff_room` (the 4,096 room is reserved; a session row); since 0.2.0-dev.33.28 `gamedata.creature_budget` (with the table); since 0.2.0-dev.33.29 `gamedata.template_room` ([Template room](#template-room)) and `gamedata.sequence_room` ([Room for creatures](#room-for-creatures)); since 0.2.0-dev.33.38 `gamedata.buff_slot_budget` and `gamedata.expanded_buff_slots` ([Player buff slots](#player-buff-slots-since-020-dev3338)); `gamedata.template_flags` (mirrors `farCulling` and `omitTransformReplication` into live `TemplateInfo`) |
+| Capabilities | `kiln.gamedata` (the table), `gamedata.template_clones`, `gamedata.buff_lookup` (sigdb); since 0.2.0-dev.29 `gamedata.buff_budget`, `gamedata.buff_registration` (with the table) and `gamedata.expanded_buff_room` (the 4,096 room is reserved; a session row); since 0.2.0-dev.33.28 `gamedata.creature_budget` (with the table); since 0.2.0-dev.33.29 `gamedata.template_room` ([Template room](#template-room)) and `gamedata.sequence_room` ([Room for creatures](#room-for-creatures)); since 0.2.0-dev.33.38 `gamedata.buff_slot_budget` and `gamedata.expanded_buff_slots` ([Player buff slots](#player-buff-slots-since-020-dev3338)); since 0.2.0-dev.33.39 `gamedata.buff_clone_save` (character capture exposes explicitly-saved buff clones); `gamedata.template_flags` (mirrors `farCulling` and `omitTransformReplication` into live `TemplateInfo`) |
 | Test | `mods/tests/gamedata-test/` (PASS / FAIL lines) + `Observer/` (logs value changes) + `Clones/` (mod `gamedata-clones`: perk and buff clones; disable it for the placeholders) + `Caps/` (mod `gamedata-caps`: 4,097 buff clones, the budget and result-bearing definitions); host: `native/services/content/tests/buffroom_test.cpp` |
 | Samples | `mods/samples/SpellTweaks/` (Fireball I and the double jump), `mods/samples/CreatureTweaks/` (every Vukah, an Elite Vukah clone), `mods/samples/NewItems/` (`content/frostbite.json`: a perk and a buff clone with texts, on Glacier) |
 
@@ -136,10 +136,15 @@ replicated window** (indices `0..15`) plus a **112-row server-side bank** (indic
   possible so a player's own game still accepts consumables. When all 16 replicated rows hold protected effects,
   `BuffSlotBudgetResult.WindowSaturated` is true and a client can refuse a consumable even while the server bank still
   has room.
-- **Saves.** At most 16 Buff effects carry over. Saving leaves active effects alone. The game looks up each type in
-  its own save table and skips unknown types, including runtime clones absent from that table even if they have
-  `isSaved` set. Gear may grant effects again. The budget's `SavedCount` counts flagged effects. `SavedOver` is the
-  minimum number of those effects that the character file cannot keep.
+- **Saves.** A character can keep up to 4 Food, 16 Buff, 16 Debuff, 1 Rested and 1 TerrainDebuff effects. Saving
+  leaves active effects alone. Since 0.2.0-dev.33.39, a clone should carry over with its remaining time when its
+  own definition or a later edit sets `isSaved` to `true`. Inheriting the flag alone leaves the clone out. This
+  requires `gamedata.buff_clone_save` and a ready capture table. Otherwise the game uses its original table.
+  Game effects follow their live `buffs.saved` flag, including edits in either direction. Gear may grant effects again.
+  The clone path has passed native tests and instruction replay. It has not yet been seen in a real game.
+  - `SavedCount` counts eligible `Buff` effects **before** the 16-effect limit. `SavedOver` counts the excess.
+    Kiln keeps eligible effects in the window first, then fills gaps in bank order. A saved clone in the window
+    can therefore take a place a banked game effect would have had in 33.38.
 - **Switch.** `kiln/config/content.json` with `{"expandedRoom": false}` keeps the game's 16 `Buff` slots (the same
   switch as template room and sequence room). On an unverified build or with the switch off, `gamedata.expanded_buff_slots`
   is off and `Content.Buffs.GetSlotBudget` still answers with authoritative stock-16 counts and the reason.
@@ -494,6 +499,9 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
   same pack may name the clone). The id is FNV-1a of the GUID, as the game pairs its own: `PerkId` (`perkIds[i]`, the
   PerkRegistry's key) and `buffTypeId` (a `BuffTypeReference`'s GUID hashes to it). A new perk whose id another perk has
   is refused and the log names both, as for sequences (since 0.2.0-dev.33.29; until then it could replace another mod's).
+- **Saving buff clones** (since 0.2.0-dev.33.39). Set `"isSaved": true` in the clone's own `fields` object or
+  code definition's `Fields`. A later `buffs.saved` edit can also opt the clone in or out. Inheriting the flag from
+  a game effect or another clone is not enough. See [player buff slots](#player-buff-slots-since-020-dev3338).
 - **Texts** (perks and buffs only): `displayName` / `description` (every language) and `texts` per language key
   (`"en"`, `"de"`, `"pt-BR"`, `"*"`; a string = the name). The clone gets new loca tags (GUIDs derived from its own);
   kiln.content's loca hooks answer them on clients, by the game's current language (fallback: the primary language,
@@ -629,8 +637,15 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
   - abilities: `Abilities.ApplyBuff(target, Content.Buffs.Get("Kiln_Sample_Frostbite")!.Guid)` (kiln.abilities' run of
     the game's applyBuff), or a `BuffType` config of `Abilities.RunImpact`.
 - **Lifecycle** as for templates: registered at world load (before the save is read), stays registered until the
-  process ends, a pack definition that goes away is `orphaned`. Saved buffs and saved items keep the ids, so they
-  resolve again after a restart.
+  process ends, a pack definition that goes away is `orphaned`. Up to 0.2.0-dev.33.38, character saves skipped buff
+  clones because capture looked IDs up in the game's original table. With 33.39 a saved effect should return in
+  its current slot group if there is room. Turning off `isSaved` affects the next save. It does not erase an
+  earlier record on load.
+  - A game without the ID should skip that record and keep reading. An older Kiln that knows the ID can restore
+    the effect, but 33.38 leaves clones out on the next save.
+  - A missing buff's placeholder keeps its ID and base icon in the registry. Kiln hides the effect and its timer,
+    clears the tag and save flags and sets it to end on death. `Kiln.Abilities` requests removal on join, even for
+    a permanent effect. This cleanup needs 33.39 and has not yet been seen in a real game.
 - **Placeholders** (like kiln.content's missing items): every perk and buff clone the server world registered is
   recorded in the world's WorldData (Kiln's bundle `kiln.gamedata`, key `missing-gamedata`, written with every world
   save). At world load (before mods' `OnReady` and the save), a recorded clone that no loaded mod defines gets a
