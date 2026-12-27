@@ -155,6 +155,11 @@ def changed(image, edits):
 
 
 class OfflineFragment(unittest.TestCase):
+    def test_open_uses_the_current_ui_app(self):
+        # The public screen snapshot comes from the end of the previous UI frame.
+        self.assertLessEqual({"ui/ui.data", "ui/state.ui_state", "ui/state.play", "ui/play.hud_screen"},
+                             set(fragment()["features"]["ui.character_editor.open"]["constants"]))
+
     def test_fragment_parses_and_qualifies(self):
         from sigdb_check import parse  # noqa: E402
         doc = fragment()
@@ -283,6 +288,13 @@ def exe_cases(build, path):
             self.assertEqual(len(hits), 1, [hex(h.start()) for h in hits])
             other, screen = (struct.unpack("<I", g)[0] for g in hits[0].groups())
             self.assertEqual((screen, other), (barber, names["NpcCrafting"]))
+            # The dialogue loads that choice into EDX and *UiApp into RCX for this very call.
+            toggle = self.symbols["ui/EntityScreenToggle"]["rva"]
+            app = self.symbols["ui/UiApp"]["rva"]
+            sites = [m.start() for m in re.finditer(rb"\x41\x0f\xb6\x95....\x48\x8b\x0d(....)\xe8(....)", img, re.S)
+                     if m.end(1) + struct.unpack("<i", m[1])[0] == app and m.end(2) + struct.unpack("<i", m[2])[0] == toggle]
+            self.assertEqual(len(sites), 1, sites)
+            self.assertIn(b"\xb0\x01\x40\x88\x77\x01\xeb\x02\x32\xc0", img[toggle:toggle + 512])  # AL only
             # The HUD menu: one call of BarberPage, reached through its screen table for that screen only
             page = self.symbols["ui/BarberPage"]["rva"]
             calls = [m.start() for m in re.finditer(rb"\xE8", img)

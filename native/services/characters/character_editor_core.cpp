@@ -604,9 +604,10 @@ void Core::push_barber_opened_locked() {
 
 // ---- Opening the barber screen ----
 
-KilnResult Core::request_open(KilnOwner owner, uint64_t* out_id) {
+KilnResult Core::request_open(KilnOwner owner, uint64_t* out_id, uint32_t session) {
     if (!owner || !out_id) return KILN_ERR_INVALID_ARGUMENT;
     std::lock_guard lk(mu_);
+    if (open_disabled_) return KILN_ERR_UNAVAILABLE;
     if (std::find(revoked_.begin(), revoked_.end(), owner) != revoked_.end()) return KILN_ERR_REVOKED;
     const uint64_t id = next_open_id_++;
     *out_id = id;
@@ -623,7 +624,9 @@ KilnResult Core::request_open(KilnOwner owner, uint64_t* out_id) {
     open_ = {};
     open_.id = id;
     open_.owner = owner;
-    open_waiting_.store(true, std::memory_order_relaxed);
+    open_.session = session;
+    if (session) open_waiting_.store(true, std::memory_order_relaxed);
+    else end_open_locked(KILN_CHAR_EDITOR_OPEN_NOT_IN_WORLD);
     return KILN_OK;
 }
 
@@ -649,43 +652,48 @@ void Core::end_open_locked(uint32_t why) {
     push_event_locked(ev);
 }
 
-void Core::fail_open(uint32_t why) {
+void Core::disable_open() {
     std::lock_guard lk(mu_);
-    end_open_locked(why);
+    open_disabled_ = true;
+    end_open_locked(KILN_CHAR_EDITOR_OPEN_UNAVAILABLE);
 }
 
-bool Core::open_step(const OpenView& v, uint64_t* out_id) {
+void Core::check_open_world(uint32_t session) {
     std::lock_guard lk(mu_);
-    if (!open_.id) return false;
-    if (!v.readable) {  // counted by on_ui_frame_tick: never an open without knowing what shows
-        open_.obstacle = KILN_CHAR_EDITOR_OPEN_UNAVAILABLE;
-        return false;
-    }
-    if (!v.in_play) {
+    if (open_.id && session != open_.session) end_open_locked(KILN_CHAR_EDITOR_OPEN_NOT_IN_WORLD);
+}
+
+void Core::open_rejected(uint64_t id) {
+    std::lock_guard lk(mu_);
+    if (open_.id == id) end_open_locked(KILN_CHAR_EDITOR_OPEN_NOT_SEEN);
+}
+
+uint64_t Core::open_step(const OpenView& v, uint32_t session) {
+    std::lock_guard lk(mu_);
+    if (!open_.id) return 0;
+    if (open_.session != session || (v.readable && !v.in_play)) {
         end_open_locked(KILN_CHAR_EDITOR_OPEN_NOT_IN_WORLD);
-        return false;
+        return 0;
     }
-    if (open_.asked) return false;
+    if (open_.asked) return 0;
+    if (!v.readable) {
+        open_.obstacle = KILN_CHAR_EDITOR_OPEN_UNAVAILABLE;
+        return 0;
+    }
     if (v.hud == 0 || v.hud == v.no_ui) {
         open_.obstacle = KILN_CHAR_EDITOR_OPEN_HUD_HIDDEN;
-        return false;
+        return 0;
     }
     // Wait a little: the chat a command was typed in closes in a frame or two, and the last barber screen's close is seen
     // some frames late (an open before that would not be told from it).
     if (v.hud != v.in_game || mode_ != KILN_CHAR_EDITOR_MODE_NONE) {
         open_.obstacle = KILN_CHAR_EDITOR_OPEN_OTHER_SCREEN;
-        return false;
+        return 0;
     }
-    *out_id = open_.id;
-    return true;
-}
-
-void Core::open_asked(uint64_t id) {
-    std::lock_guard lk(mu_);
-    if (open_.id != id) return;
     open_.asked = true;
     open_.frames = 0;
     open_.obstacle = KILN_CHAR_EDITOR_OPEN_NOT_SEEN;
+    return open_.id;
 }
 
 void Core::keep_barber_alive(uint64_t ui_frame) {

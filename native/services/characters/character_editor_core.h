@@ -210,7 +210,7 @@ std::string format_slider_value(float v, float step);
 
 // What the game shows in the running UI frame, for a waiting open() request (HudScreenType values by name; -1: not known).
 struct OpenView {
-    bool readable = false;  // kiln.ui reports the game's screens and the names are known
+    bool readable = false;  // the current UiApp's screens and the names are known
     bool in_play = false;   // a world is played
     int64_t hud = 0;        // the HUD screen shown
     int64_t in_game = -1;   // InGame: the plain HUD
@@ -248,15 +248,15 @@ public:
     void fill_state(uint32_t avail_flags, KilnCharEditorState* out);
 
     // ---- Opening the barber screen (one request at a time) ----
-    KilnResult request_open(KilnOwner owner, uint64_t* out_id);
+    KilnResult request_open(KilnOwner owner, uint64_t* out_id, uint32_t session);
     KilnResult cancel_open(KilnOwner owner, uint64_t id);
     // A request waits (one relaxed read: the only cost per frame when nobody asks).
     bool open_waiting() const noexcept { return open_waiting_.load(std::memory_order_relaxed); }
-    // UI thread, inside the frame: true when the game is to be asked now for request *out_id. Ends a request the game's
-    // state refuses for good.
-    bool open_step(const OpenView& view, uint64_t* out_id);
-    void open_asked(uint64_t id);  // the game took the call
-    void fail_open(uint32_t why);  // ends the waiting request, asked or not (a refused hook, a fault)
+    // UI thread, after reading *UiApp. A nonzero id commits exactly one call before releasing the lock.
+    uint64_t open_step(const OpenView& view, uint32_t session);
+    void check_open_world(uint32_t session);
+    void open_rejected(uint64_t id);  // the game's command list was full
+    void disable_open();  // close admission even to requests racing a hook fault or shutdown
 
     // ---- Fast-path queries (UI / render threads) ----
     bool has_tabs_for_mode(uint32_t mode);
@@ -322,6 +322,7 @@ private:
     struct OpenRequest {
         uint64_t id = 0;  // 0 = none
         KilnOwner owner = 0;
+        uint32_t session = 0;
         bool asked = false;
         uint32_t frames = 0;  // UI frames since it was made, then since the game was asked
         uint32_t obstacle = KILN_CHAR_EDITOR_OPEN_NOT_IN_WORLD;  // what it waits for: its refusal when the wait ends
@@ -361,6 +362,7 @@ private:
     bool barber_applied_ = false;
 
     OpenRequest open_{};
+    bool open_disabled_ = false;
     std::atomic<bool> open_waiting_{false};
     uint64_t next_open_id_ = 1;
     KilnOwner opener_ = 0;  // who opened the barber screen that shows (0: the game's own way)

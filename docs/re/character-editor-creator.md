@@ -238,11 +238,17 @@ preset stride, consumed offset) that turn their feature off.
 Client 27410447, read statically; the same shapes on 27054636 to 27410447. sigdb feature `ui.character_editor.open`.
 
 - The barber is HUD screen `keen::HudScreenType.CharacterCustomization` (46). The dialogue's choices (`C 0xd8ffc0`) compare the
-  talk partner's workshop id with the barber's (`0xb80ee612`, at `C 0xd90324`) and pick 46 for it, `NpcCrafting` (27) for
+  talk partner's workshop id with the barber's (`0xb80ee612`, at `C 0xd90330`) and pick 46 for it, `NpcCrafting` (27) for
   everybody else. The dialogue window (`C 0xc56ec0`) then calls `ui/EntityScreenToggle` (`C 0xd8e570`) with the UiApp and that
   byte at `C 0xc57b22`. Nothing about the villager goes with it, and nothing goes to the server. **read**
-- The toggle queues a UI command. After the frame `ui/GameCommandDispatch` turns it into an open event, `player_ui` hands it to
-  the setter `C 0x12513c0`, whose table has 46 in the class without a condition. The host entity stays 0. **read**
+- The call at `C 0xc57b31` passes the choice in DL and `*UiApp` in RCX. The toggle reads those two inputs, queues command 1
+  with the screen byte, and returns success in AL only (`C 0xd8e69b`, zero at `C 0xd8e6a3` if the command did not fit).
+  It does not draw the page or enter another UI frame. **read**
+- After the frame, `ui/GameCommandDispatch` either calls the setter directly (`C 0x863291`) or copies the current screen
+  target from play +0x2c50 into the open event (`C 0x863274`). The plain HUD clears this target at `C 0x2bdacb`.
+  `player_ui` restores the target and calls the setter at `C 0x2bb9db`. No partner is looked up for a zero target
+  (`C 0x2bdaaa`). The setter's table byte at `C 0x12514a4 + 46` is zero, taking the unconditional branch at
+  `C 0x12513f8`. There is no requirement for a villager. **read**
 - `ui/BarberPage` (`C 0xbfb830`, called from the HUD menu `C 0xbf37c0` at `C 0xbf474a`) never reads the talk partner. It shows
   the player's look in a preview render of its own, as the Character page does, with a camera from the UI bundle. **read**
 - It closes itself: Apply pushes the change and toggles to `InGame`; Back toggles to `InGame`, after the discard prompt when

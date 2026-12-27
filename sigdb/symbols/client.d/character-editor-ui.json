@@ -409,6 +409,8 @@
     },
     "ui.character_editor.open": {
       "symbols": [
+        "ui/PlayStateUi",
+        "@ui/GameUiFrame.fields",
         "ui/ConfirmFrameInsert",
         "ui/ConfirmFramePublish",
         "ui/ConfirmFrameClear",
@@ -418,7 +420,12 @@
         "ui/BarberPage",
         "@ui/BarberPage.contract"
       ],
-      "constants": [],
+      "constants": [
+        "ui/ui.data",
+        "ui/state.ui_state",
+        "ui/state.play",
+        "ui/play.hud_screen"
+      ],
       "qualification": {
         "side": "client",
         "level": "static",

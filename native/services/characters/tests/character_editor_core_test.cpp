@@ -361,11 +361,9 @@ struct FakeGame {
         ++frame_no;
         const uint8_t look[44]{1};
         if (in_play && hud == kBarber) core.on_barber_page(look, frame_no);
-        uint64_t id = 0;
-        if (core.open_waiting() && core.open_step({readable, in_play, in_play ? hud : 0, kInGame, kNoUi}, &id)) {
+        if (core.open_waiting() && core.open_step({readable, in_play, in_play ? hud : 0, kInGame, kNoUi}, 1)) {
             ++asks;
             if (obeys) asked_for = kBarber;
-            core.open_asked(id);
         }
         core.on_ui_frame_tick(frame_no);
         if (asked_for) hud = asked_for, asked_for = 0;
@@ -396,7 +394,7 @@ struct FakeGame {
 
 uint64_t ask(FakeGame& g, KilnOwner owner) {
     uint64_t id = 0;
-    assert(g.core.request_open(owner, &id) == KILN_OK && id);
+    assert(g.core.request_open(owner, &id, 1) == KILN_OK && id);
     return id;
 }
 
@@ -496,7 +494,7 @@ void test_open_cancel_unload_and_world_end() {
         g.core.mark_owner_revoked(9);
         assert(!g.core.open_waiting());
         uint64_t id = 0;
-        assert(g.core.request_open(9, &id) == KILN_ERR_REVOKED);
+        assert(g.core.request_open(9, &id, 1) == KILN_ERR_REVOKED);
         g.hud = kInGame;
         const uint64_t other = ask(g, 8);
         g.frames(3);
@@ -527,13 +525,30 @@ void test_open_cancel_unload_and_world_end() {
     {   // a fault or a refused hook ends the waiting one
         FakeGame g;
         const uint64_t id = ask(g, 9);
-        g.core.fail_open(KILN_CHAR_EDITOR_OPEN_UNAVAILABLE);
+        g.core.disable_open();
+        uint64_t later = 0;
+        assert(g.core.request_open(9, &later, 1) == KILN_ERR_UNAVAILABLE);
         g.frame();
         assert(g.result(id) == KILN_CHAR_EDITOR_OPEN_UNAVAILABLE && g.asks == 0);
     }
     uint64_t id = 0;
     Core core;
-    assert(core.request_open(0, &id) == KILN_ERR_INVALID_ARGUMENT && core.request_open(9, nullptr) == KILN_ERR_INVALID_ARGUMENT);
+    assert(core.request_open(0, &id, 1) == KILN_ERR_INVALID_ARGUMENT && core.request_open(9, nullptr, 1) == KILN_ERR_INVALID_ARGUMENT);
+}
+
+void test_open_handoff() {
+    FakeGame g;
+    const uint64_t id = ask(g, 9);
+    const OpenView view{true, true, kInGame, kInGame, kNoUi};
+    assert(g.core.open_step(view, 1) == id);
+    // Between handing the call to the UI and returning from the game, cancellation must already be too late.
+    assert(g.core.cancel_open(9, id) == KILN_ERR_NOT_FOUND);
+    g.core.mark_owner_revoked(9);
+    assert(!g.core.open_step(view, 1));  // nested tap
+    g.core.on_barber_page(nullptr, g.frame_no);  // even a synchronous page belongs to this request
+    g.frame();
+    assert(g.result(id) == KILN_CHAR_EDITOR_OPEN_SHOWN);
+    assert(g.last(KILN_CHAR_EDITOR_EV_OPENED)->owner == 9);
 }
 
 void test_concurrent_stress() {
@@ -555,7 +570,7 @@ void test_concurrent_stress() {
             core.set_preview(50, KILN_CHAR_EDITOR_PREVIEW_LAYER_EDITOR, &p);
             if (i % 10 == 0) core.remove_tab(50, 1);
             uint64_t open_id = 0;
-            core.request_open(50, &open_id);
+            core.request_open(50, &open_id, 1);
             if (i % 3 == 0) core.cancel_open(50, open_id);
         }
         stop.store(true, std::memory_order_release);
@@ -570,8 +585,7 @@ void test_concurrent_stress() {
             core.render_slot(KILN_CHAR_EDITOR_MODE_CREATOR, 10, ui);
             core.compose_preview_before(setup, out_s, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
             core.apply_preview_after(recs.data(), pl);
-            uint64_t open_id = 0;
-            if (core.open_waiting() && core.open_step({true, true, kInGame, kInGame, kNoUi}, &open_id)) core.open_asked(open_id);
+            if (core.open_waiting()) core.open_step({true, true, kInGame, kInGame, kNoUi}, 1);
             core.on_ui_frame_tick(1);
             KilnCharEditorEvent evs[8]{};
             uint32_t n = 0;
@@ -595,6 +609,7 @@ int main() {
     test_open_waits_for_the_plain_hud();
     test_open_refusals();
     test_open_cancel_unload_and_world_end();
+    test_open_handoff();
     test_concurrent_stress();
     std::printf("character_editor_core_test: ALL PASSED\n");
     return 0;
