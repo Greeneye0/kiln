@@ -38,10 +38,9 @@ internal static class PropModelSync
 
 internal static class PropModelLayers
 {
-    internal const string Scope = "kiln:visuals", Key = "prop-model";
+    internal const string Scope = ServiceEntityData.PropScope, Key = "prop-model";
     private const string UsedItem = "UsedItem";
     private const int WakeEverySteps = 25;
-    private const double SamePlace = 0.05;  // metres: a placed piece comes back exactly where it was
     // steps after the world's records were read: the pieces of the save are there within seconds
     private static readonly int[] AdoptAt = [100, 750, 3000];
 
@@ -50,7 +49,10 @@ internal static class PropModelLayers
 
     /// <summary>What is kept for one piece: the item it was placed with (0: none known), and the choices, oldest first.</summary>
     internal sealed record Saved([property: JsonPropertyName("item")] uint Item,
-        [property: JsonPropertyName("models")] IReadOnlyList<Choice> Models);
+        [property: JsonPropertyName("models")] IReadOnlyList<Choice> Models)
+    {
+        [JsonPropertyName("version")] public int Version { get; init; } = 1;
+    }
 
     private sealed class Piece
     {
@@ -205,6 +207,16 @@ internal static class PropModelLayers
                 throw new ArgumentException($"{piece} is a living thing: CreatureRef.Model chooses its model", nameof(piece));
             _ = sync.ModelOf(model);  // throws when it names nothing here
         }
+        // Register and claim before editing. The first Set can run before Saves' first handover, and
+        // registration itself can deliver choices from earlier sessions.
+        var store = Register();
+        bool first;
+        lock (Gate) first = Live(piece, now) is not { Choices.Count: > 0 };
+        if (store?.Get(piece, Scope, Key) is { } json)
+        {
+            if (Parse(json) is not { } saved) store = null;  // leave unknown formats intact
+            else if (first) Restore(piece, now, saved);
+        }
         var id = mod.Info.Id;
         lock (Gate)
         {
@@ -224,7 +236,7 @@ internal static class PropModelLayers
                 Forget(piece, p);
                 throw new InvalidOperationException($"PropModels.Set: {full}");
             }
-            Record(piece, p);
+            store?.Set(piece, Scope, Key, p.Choices.Count == 0 ? null : JsonSerializer.Serialize(new Saved(ItemOf(piece), p.Choices)));
             Forget(piece, p);
         }
     }
@@ -297,9 +309,6 @@ internal static class PropModelLayers
         if (p.Choices.Count == 0 && p.Look == Guid.Empty) Pieces.Remove(piece.Value);
     }
 
-    private static void Record(EntityId piece, Piece p) =>
-        Register()?.Set(piece, Scope, Key, p.Choices.Count == 0 ? null : JsonSerializer.Serialize(new Saved(ItemOf(piece), p.Choices)));
-
     // ---- mods that come and go ----
 
     private static void Wake(ModContext mod)
@@ -349,9 +358,14 @@ internal static class PropModelLayers
         if (!values.TryGetValue(Key, out var json) || PropModelSync.Sync.Identity(piece) is not { } now) return;
         if (Parse(json) is not { } saved)
         {
-            Log(LogLevel.Warn, $"what was kept for piece {piece} does not read ({json}); it shows its own model");
+            Log(LogLevel.Warn, $"the saved model choices for piece {piece} are unreadable or newer than this version and were left intact");
             return;
         }
+        Restore(piece, now, saved);
+    }
+
+    private static void Restore(EntityId piece, (Guid Template, ulong Serial) now, Saved saved)
+    {
         if (saved.Item != 0 && ItemOf(piece) is var item && item != 0 && item != saved.Item)
         {
             // the same template at the same place, but another piece was put there
@@ -381,8 +395,12 @@ internal static class PropModelLayers
     {
         try
         {
-            return JsonSerializer.Deserialize<Saved>(json) is { Models: { } models } s &&
-                   models.All(static c => c is { Mod.Length: > 0, Model.Length: > 0 }) ? s : null;
+            if (JsonSerializer.Deserialize<Saved>(json) is not { Version: 1, Models: { } models } saved) return null;
+            HashSet<string> mods = new(StringComparer.Ordinal);
+            foreach (var c in models)
+                if (c is not { Mod.Length: > 0 } || !mods.Add(c.Mod) || !GameModelRef.TryParse(c.Model, out var model) || model.IsNone)
+                    return null;
+            return saved;
         }
         catch (JsonException) { return null; }
     }
@@ -392,7 +410,7 @@ internal static class PropModelLayers
     internal static bool Adopt()
     {
         if (ServiceEntityData.Store is not { } store) return false;
-        var waiting = store.Replays(Scope, Key).Where(static r => r.Entity.IsNone && r.Template is not null)
+        var waiting = store.Replays(Scope, Key).Where(static r => r.Entity.IsNone && !r.Refused && r.Template is not null)
             .Select(static r => (Record: r, Saved: Parse(r.Json))).Where(static r => r.Saved is { Item: not 0 }).ToList();
         if (waiting.Count == 0) return false;
         var byCell = new Dictionary<(long, long), List<(EntityId Piece, WorldPosition Place)>>();
@@ -405,14 +423,16 @@ internal static class PropModelLayers
         {
             var (cx, cz) = Cell(record.Position);
             var found = EntityId.None;
-            var best = SamePlace;
+            var ambiguous = false;
             for (var dx = -1; dx <= 1; dx++)
                 for (var dz = -1; dz <= 1; dz++)
                     foreach (var (piece, place) in byCell.GetValueOrDefault((cx + dx, cz + dz)) ?? [])
-                        if (place.DistanceTo(record.Position) is var d && d <= best && ItemOf(piece) == saved!.Item &&
-                            store.Get(piece, Scope, Key) is null)
-                            (found, best) = (piece, d);
-            if (found.IsNone || !store.Adopt(Scope, Key, record, found)) continue;
+                        if (place.DistanceTo(record.Position) <= ServiceEntityData.PropRadius && ItemOf(piece) == saved!.Item)
+                        {
+                            if (!found.IsNone && found != piece) ambiguous = true;
+                            found = piece;
+                        }
+            if (ambiguous || found.IsNone || !store.Adopt(Scope, Key, record, found)) continue;
             OnLoaded(found, new Dictionary<string, string> { [Key] = record.Json });
         }
         return true;

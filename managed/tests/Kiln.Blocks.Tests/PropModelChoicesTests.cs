@@ -266,6 +266,7 @@ public sealed class PropModelChoicesTests : IDisposable
         Assert.Equal(GameModelRef.None, Shown(piece));
         PropModelLayers.Set(mod, piece, Dusty);
         Assert.Equal(Dusty, Shown(piece));
+        PropModelLayers.Set(mod, piece, GameModelRef.None);
         Assert.Equal(json, store.Get(piece, PropModelLayers.Scope, PropModelLayers.Key));
         Assert.Null(PropModelLayers.Parse("{\"item\":5000,\"models\":[" + choice + "," + choice + "]}"));
         Assert.Null(PropModelLayers.Parse("{\"item\":5000,\"models\":[{\"mod\":\"a\",\"model\":\"??\"}]}"));

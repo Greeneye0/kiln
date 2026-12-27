@@ -54,13 +54,17 @@ the old body goes only when the new one is there.
 
 Kiln keeps the choice beside the save, never in it. After a restart the piece is found again by its place, its template and
 the item it was placed with, and shows the model as soon as the mod that chose it is loaded.
+Kiln looks within 1 cm. Ambiguous matches wait. A box that came back under a different template needs the same
+placement item. Kiln can recognize a fresh replacement by its spawn time. If the piece was replaced while Kiln
+was absent and the save gives both pieces the same template, place and item, Kiln cannot tell them apart.
+Unreadable or newer choices stay in the file. Changes to those pieces last for the current session.
 
 | What happens | The piece | The choice |
 |---|---|---|
 | Your mod is removed or unloaded | Shows its own model at once, or the next mod's choice | Kept; it shows again when the mod is back |
 | Kiln is removed, or a player has no Kiln | Shows its own model | Stays in Kiln's file beside the save |
 | An older Kiln opens the world | Shows its own model | Kept; versions before 1.0 don't read it |
-| The piece is taken down or destroyed | | Gone with it. A new piece on the place starts with its own model |
+| Kiln sees the piece taken down or destroyed | | Gone with it. A new piece on the place starts with its own model |
 | A piece no save keeps (`SpawnFlags.Transient`) | Shows the choice | For as long as the piece exists |
 
 What the piece holds is never touched, so no item can be lost by any of this.

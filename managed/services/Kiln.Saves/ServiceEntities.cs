@@ -36,6 +36,7 @@ internal sealed class ServiceEntities(EntityTable? testTable = null) : ServiceEn
     {
         Check(scope, key);
         if (entity.IsNone || entity.IsPlayer || (testTable is null && !SavesRuntime.Ensure()) || !SpawnLink.Available) return null;
+        if (testTable is null && scope == ServiceEntityData.PropScope) SavesRuntime.Store.EnsureOpen();
         return Table(scope).FindOrMatch(entity) is { } r && r.ByMod.TryGetValue(scope, out var keys) &&
                keys.TryGetValue(key, out var s) ? s.Json : null;
     }
@@ -81,8 +82,11 @@ internal sealed class ServiceEntities(EntityTable? testTable = null) : ServiceEn
     public bool Adopt(string scope, string key, ServiceEntityData.Replay waiting, EntityId entity)
     {
         Check(scope, key);
+        if (waiting.Refused || !waiting.Entity.IsNone || SpawnLink.Inspect(entity) is not { Template: { } template } info ||
+            template == waiting.Template || !EntityTable.LoadedProp(info) ||
+            info.Position.DistanceTo(waiting.Position) > ServiceEntityData.PropRadius || Get(entity, scope, key) is not null) return false;
         var record = Table(scope).Records.FirstOrDefault(r => r.Entity == 0 && r.Placement == 0 && r.Template == waiting.Template &&
-            waiting.Position.DistanceTo(new WorldPosition(r.X, r.Y, r.Z)) < 0.01 &&
+            r.WaitingReason is null && waiting.Position == new WorldPosition(r.X, r.Y, r.Z) &&
             r.ByMod.TryGetValue(scope, out var k) && k.TryGetValue(key, out var s) && s.Json == waiting.Json);
         if (record is null || !Set(entity, scope, key, waiting.Json)) return false;
         var keys = record.ByMod[scope];

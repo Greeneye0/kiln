@@ -49,7 +49,10 @@ internal static class ServiceEntityData
     /// entity); Refused is true when the identity was refused (ambiguity), false while the entity has only not been found yet.</summary>
     internal sealed record Replay(EntityId Entity, Guid? Template, WorldPosition Position, string Json, string? Reason, bool Refused = false);
 
-    private static readonly HashSet<string> StrictScopes = new(StringComparer.Ordinal);
+    // A prop may be matched before a mod first asks for its model, even when the mod is absent.
+    internal const string PropScope = "kiln:visuals";
+    internal const double PropRadius = 0.01;  // metres, including for a piece restored as a storage box
+    private static readonly HashSet<string> StrictScopes = new(StringComparer.Ordinal) { PropScope };
     /// <summary>Opt in optional-generation equality and unique positional matching for this scope only.
     /// Missing SpawnTime is normal for loaded entities; matching remains positional identity, not proof.</summary>
     internal static void UseStrict(string scope) => StrictScopes.Add(scope);
