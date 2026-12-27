@@ -60,7 +60,10 @@ has stopped, has no frame yet or uses an unsupported view (scale, a non-unit rot
 
 `Render.Camera` uses the preceding present's view if at most 500 ms old, otherwise the input camera.
 Check `Valid`. Distance comes from input or is zero on a rendered view without fresh input. The camera and
-recorder count frames independently, so neither read identifies the view in a [photo](scene-textures-and-surfaces.md#local-photos-since-10).
+recorder count frames independently. To identify the camera of a picture, use
+[`RenderTexture.CaptureAtRevision`](scene-textures-and-surfaces.md#camera-photos-since-10)
+with your active local VisualOnly lease. Read the stamp on `ReadCameraPhoto().Picture`
+after the request reaches `Ready`.
 
 `CameraVisualSnapshot.Project(point, viewportOrigin, viewportSize)` puts a world point on that frame's screen.
 The point must be strictly beyond the near plane and at or before the far plane. Within that depth range it keeps
