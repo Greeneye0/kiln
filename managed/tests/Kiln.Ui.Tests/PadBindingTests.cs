@@ -61,6 +61,23 @@ public sealed unsafe class PadBindingTests : IDisposable
         typeof(KeyBindings).GetField("_savedPad", Static)!.SetValue(null, new Dictionary<string, string>(StringComparer.Ordinal));
     }
 
+    // keybinds.json there but unreadable at start (a hand edit's typo, or the file locked by a scan or a sync for a moment):
+    // the defaults are used, and the first change wrote the defaults and that change over the player's file, every other
+    // binding and controller button lost.
+    [Fact]
+    public void A_keybinds_file_that_could_not_be_read_is_not_written_over_by_a_change()
+    {
+        const string broken = """{"bindings":{"t.kept":"F9","t.changed":"F4" """;
+        File.WriteAllText(KeyBindings.FilePath!, broken);
+        ForgetSaved();
+        var kept = Register("t.kept", "F8");
+        var changed = Register("t.changed", "F2");
+        Assert.Equal("F8", kept.KeyboardKey.ToString());
+        Assert.True(KeyBindings.Rebind(changed.Id, "F6"));
+        KeyBindings.Save();
+        Assert.Equal(broken, File.ReadAllText(KeyBindings.FilePath!));
+    }
+
     [Fact]
     public void Editing_only_the_keyboard_does_not_clear_an_inherited_future_pad_default()
     {

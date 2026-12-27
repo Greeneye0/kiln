@@ -23,6 +23,28 @@ public sealed class OverlayMemoryCheckTests : IDisposable
         File.Delete(_path);
     }
 
+    // Each change saved the value it was made with on a worker of its own, in no order: off then on again quickly could write
+    // off last, and the toggle read that back once the writes were done (and kiln.ui started with the check off).
+    [Fact]
+    public async Task Two_quick_changes_leave_the_last_one_in_kiln_json()
+    {
+        File.WriteAllText(_path, "{}");
+        OverlayMemoryCheck.BeforeSaveForTests = on =>
+        {
+            // the first change's worker comes last: it waits until the second's is done
+            for (var i = 0; !on && Saving() > 1 && i < 1000; i++) Thread.Sleep(10);
+        };
+        OverlayMemoryCheck.Change(false);
+        OverlayMemoryCheck.Change(true);
+        for (var i = 0; i < 1000 && Saving() > 0; i++) await Task.Delay(10, TestContext.Current.CancellationToken);
+        Assert.Equal(0, Saving());
+        Assert.True(OverlayMemoryCheck.Parse(File.ReadAllText(_path)));
+        Assert.True(OverlayMemoryCheck.Current());
+    }
+
+    private static int Saving() =>
+        (int)typeof(OverlayMemoryCheck).GetField("_saving", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+
     [Theory]
     [InlineData("", true)]
     [InlineData("{}", true)]
