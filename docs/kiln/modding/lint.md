@@ -1013,7 +1013,8 @@ Error. A file the mod names is not there.
 ```text
 assets/assets.json:3:40: error KL501: icons/missing.png: no such file (/home/me/MyMod/assets/icons/missing.png)
 ```
-Fix: add the file or correct the path. Paths are relative to the folder the format says (`assets/` in `assets.json`).
+Fix: add the file or correct the path. Paths are relative to the folder the format says (`assets/` in `assets.json`, the mod's folder in
+`blocks/*.json`). For a path from the mod's folder the message names a file with nearly that path, when there is one (since 0.2.0-dev.33.40).
 
 ### KL502 cook-output-missing
 Info. A file the mod's cook recipe makes is not there yet. Normal in a source folder.

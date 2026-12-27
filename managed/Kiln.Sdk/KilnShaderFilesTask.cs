@@ -94,7 +94,7 @@ public sealed class KilnShaderFiles : Microsoft.Build.Utilities.Task
 
     // The file a relative path names under root, spelled as on disk; an exact name wins over one in another case. Listed
     // rather than asked with File.Exists, which minds the case on Linux; the game, a Windows program, does not.
-    private static string? Find(string root, string path)
+    internal static string? Find(string root, string path)
     {
         var parts = Parts(path);
         var at = Path.GetFullPath(root);

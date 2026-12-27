@@ -47,7 +47,7 @@ public sealed class BootFakeTests
     }
 
     [Theory]
-    [InlineData("icons/missing.png", "\"icons/missing.png\" is not in the mod's folder ({0}). The build copies the mod's folders (KilnModFolders); the base icon stays")]
+    [InlineData("icons/missing.png", "\"icons/missing.png\" is not in the mod's folder ({0}). The build packs the files a JSON file of the mod names, the PNGs of textures/ and the folders content, assets, skills, quests, blocks, icons, impact, audio, vfx, models and registries (KilnModFolders): put a file that only code names there, or add a None item with CopyToOutputDirectory; the base icon stays")]
     [InlineData("../outside.png", "\"../outside.png\": a file in the mod's folder, with a relative path; the base icon stays")]
     public void ABootItemsUnusableIconIsOneErrorOnceTheModLoadsAsForARunTimeDefine(string icon, string why)
     {
