@@ -1039,6 +1039,7 @@ internal static class PlaceholderBuffCleanup
     {
         if (Interlocked.Exchange(ref _started, 1) == 1) return;
         var outer = ModContext.CurrentMod;
+        using var noModFlow = ModAttribution.WithoutModFlow();
         ModContext.CurrentMod = null;
         try
         {

@@ -8,7 +8,7 @@
 # path	reads	attribution	retiring
 Kiln.Abilities/Abilities.cs	1	0	0
 Kiln.Abilities/AbilityDefs.cs	1	2	0
-Kiln.Abilities/BuffGrants.cs	2	0	0
+Kiln.Abilities/BuffGrants.cs	3	0	0
 Kiln.Abilities/BuffHitTriggers.cs	1	0	0
 Kiln.Abilities/BuffWatch.cs	3	0	0
 Kiln.Abilities/Buffs.cs	2	0	0
