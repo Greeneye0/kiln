@@ -622,6 +622,8 @@ class WeatherQueue {
 public:
     KilnResult push(const Op& op) {
         std::lock_guard lock(mu_);
+        // Either the observer still has to sweep this queue, or it marked the owner before we got here.
+        if (kiln::retire::gone(op.owner)) return KILN_ERR_REVOKED;
         if (ops_.size() >= kWeatherQueueMax) return KILN_ERR_BUFFER_TOO_SMALL;
         ops_.push_back(op);
         return KILN_OK;
@@ -1545,7 +1547,7 @@ KilnResult KILN_CALL weather_set(KilnOwner owner, const KilnTimeWeatherRequest* 
     op.at_ms = kiln::play_clock.ms();
     op.done = done;
     op.user = user;
-    if (g_wq.push(op) != KILN_OK) return KILN_ERR_BUFFER_TOO_SMALL;  // a refusal for now: nothing was queued
+    if (const KilnResult rc = g_wq.push(op); rc != KILN_OK) return rc;
     if (out_ticket) *out_ticket = op.ticket;
     return KILN_OK;
 }
@@ -2073,7 +2075,9 @@ KilnResult gate_write_layer(uint32_t layer, const KilnGateBindWrite* w, KilnGate
     op.at_ms = kiln::play_clock.ms();
     op.gate = 1;
     op.gate_ticket = w->bind == KILN_GATE_BIND_ARM ? 0 : w->ticket;
-    if (g_wq.push(op) != KILN_OK) return gate_refuse(out, "gate:queue_full: 256 weather requests are waiting"), KILN_OK;
+    const KilnResult rc = g_wq.push(op);
+    if (rc == KILN_ERR_REVOKED) return gate_refuse(out, "gate:revoked: the mod that asked was removed"), KILN_OK;
+    if (rc != KILN_OK) return gate_refuse(out, "gate:queue_full: 256 weather requests are waiting"), KILN_OK;
     if (op.gate_ticket) {
         out->outcome = KILN_GATE_PENDING;  // the start runs in the server's next weather update (after the sim step)
     } else {
