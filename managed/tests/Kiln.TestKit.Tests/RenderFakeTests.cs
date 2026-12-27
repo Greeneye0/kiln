@@ -21,7 +21,8 @@ public sealed unsafe class RenderFakeTests
         // The other appended functions remain null.
         var t = (uint*)KitBackend.Instance.Service("kiln.render", 1);  // KilnServiceHeader { size, version }
         Assert.True(t != null);
-        Assert.Equal((560u, 6u), (t[0], t[1]));
+        Assert.Equal((568u, 6u), (t[0], t[1]));
+        Assert.True(((RenderNative.TableCameraPhoto*)t)->CameraPhoto != null);
         var terrain = (RenderNative.TableTerrain*)t;
         Assert.True(terrain->TerrainWatch != null && terrain->TerrainRead != null);
     }
