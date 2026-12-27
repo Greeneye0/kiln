@@ -41,6 +41,15 @@ imports already redirected by another adapter and other input APIs fall outside 
 
 ## Install a mod
 
+**On a server (since 0.2.0-dev.33.40)** the launcher, `kilnctl` and the Docker image put EMF mods into `emf/mods` for
+you, on your own server or a rented one: a single mod, mods inside a larger download, or a modpack. Before, they were
+left out without a word. A mod whose `mod.json` starts it off is switched on, unless you already set it in
+`kiln/config/emf/<id>.ini`. EMF mods that you put there by hand stay as they are. In `mod.json`, `"side": "client"`
+keeps a mod off the server, and `"clients": "mod"` puts it on the server's list of mods for players and into packs for
+players. Not seen yet on a real server or a rented one with players joining.
+
+The steps below are for putting a mod there yourself, and for a game on your own PC.
+
 1. Install Kiln as usual. `tools/deploy-server.sh` copies `kiln-emf.dll` to `kiln/plugins/`.
 2. Put the mod where EMF would put it: a folder `<game>/emf/mods/<id>/` with its `mod.json` and DLL, or a single
    `<game>/emf/mods/<name>.dll`. For versions without the bundled host, EMF Lua mods also need the `lua` mod.

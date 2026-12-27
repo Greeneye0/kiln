@@ -296,9 +296,21 @@ virtual memory limit (`ulimit -v`, `LimitAS=`) that would not leave the game 16 
 |---|---|
 | Kiln mod | `kiln/mods/<mod>/` (the folder with its `kiln.mod.json`) |
 | Native Kiln mod | `kiln/native/<mod>/` |
+| EMF mod | `emf/mods/<mod>/` (its `mod.json` and DLL or Lua files) |
 | Other loaders' mods (EML, ShroudForge, EMF, ...) | need Kiln's part for that loader. The server pack has the server's default parts (listed in its README); for any other, install the full runtime with kilnctl (`--components`) or the launcher |
 
 Restart the server after adding or removing mods.
+
+**EMF mods (since 0.2.0-dev.33.40).** The launcher, `kilnctl` and the [Docker image](docker-server.md) put EMF mods into
+`emf/mods`, on your own server or a rented one: a single mod, mods inside a larger download, or a modpack. Before, they
+were left out without a word. The server pack already has Kiln's part that runs them.
+- A mod whose `mod.json` starts it off is switched on, unless you already set it in `kiln/config/emf/<id>.ini`.
+- EMF mods that you put there by hand stay as they are.
+- A mod whose `mod.json` says `"side": "client"` is for players only: Kiln leaves it off the server and says so.
+- With `"clients": "mod"` in `mod.json`, the server's list of mods for players names it, and packs for players carry it.
+  One that you switched off, or that could not start, is not listed.
+
+Not seen yet on a real server or a rented one with players joining. See [EMF mods](emf.md).
 
 **Riding (0.2.0-dev.33.21).** Players can use [ground seats](services/ride-seats.md) supplied by mods, and since 0.2.0-dev.33.28 they
 can [fly on a creature](services/ride-seats.md#flying-on-a-creature-since-020-dev3328). To disable player carry, add

@@ -360,8 +360,8 @@ list's right-click menu have Open folder for a server on this PC.
     any other version had Update), "On the server: <version>" alone when the server's is newer or the same version,
     can't be ordered, or is a copy put there by hand that can't be told to be this mod (its menu still has Use
     <version> and Add another version...), or "Not needed on a server" (made for the game client only, or a
-    package for Enshrouded ModLoader; these sort last and can't be dragged). Plugin DLLs, EMF and XHL mods are not
-    listed (a server folder does not take them from here). Under the search (0.2.0-dev.32.37), while its mods run in
+    package for Enshrouded ModLoader; these sort last and can't be dragged). Plugin DLLs and XHL mods are not
+    listed (a server folder does not take them from here); EMF mods are, since 0.2.0-dev.33.40. Under the search (0.2.0-dev.32.37), while its mods run in
     more than one place, the side filter of the main list ([app.md](app.md#the-list-of-every-mod-play), "Filter"), with
     one chip more: **All**, **Server + Both** (what a dedicated server loads: the mods for the server only and the ones
     for both), **Server**, **Both**, **Client** and, while one has no known side, **Unknown**, each with how many of
@@ -524,6 +524,7 @@ list's right-click menu have Open folder for a server on this PC.
     |---|---|
     | Kiln | `kiln/mods/<id>` |
     | native | `kiln/native/<id>` |
+    | EMF (since 0.2.0-dev.33.40) | `emf/mods/<id>` |
     | EML | `kiln/eml/mods/<id>` |
     | ShroudForge | ShroudForge's mods folder (`mods/<id>`, `sfi_routing`) |
     | Shrouded Engine Tweaks | `shrouded_engine_tweaks/mods/<id>` |
@@ -534,7 +535,7 @@ list's right-click menu have Open folder for a server on this PC.
     `new`, `update` (the launcher's copy of another version: "Replaces 1.1.0"; a switched-off copy stays off), `same`
     (this exact copy is there), or `refused` with the reason: made for the game client only (the manifest's side
     `client`; a DLL dropped without a native.json counts as one), a package for Enshrouded ModLoader (client only), a
-    Kiln plugin DLL or an EMF mod (not placed on servers from here), an XHL companion (a profile places those), a
+    Kiln plugin DLL (not placed on servers from here), an XHL companion (a profile places those), a
     folder put there by hand with that name, another mod's folder, or an engine folder changed on the server.
     Nothing in the server folder changes until Install.
   - While the server runs, each mod that goes in says how the server takes it (`live`): `hot`, a Kiln mod, loaded
@@ -576,7 +577,7 @@ list's right-click menu have Open folder for a server on this PC.
     `packSkipped`):
     - what stays off the server, grouped, each mod with its icon and name (the id on hover): client-side mods
       ("players install these with the pack": `env.server` unsupported), mods that can't go on a server (refused
-      by the plan: the manifest's side `client`, EMF, XHL, another tool's package; with the reason), mods not in this
+      by the plan: the manifest's side `client`, XHL, another tool's package; with the reason), mods not in this
       file, optional mods the pack has off;
     - "This pack file was made for players" when mods a server runs are missing from the file (Crucible's download
       assembles a pack for game clients and leaves out server-only mods; a format-1 modpack only ever holds what
@@ -726,14 +727,15 @@ are replaced every few months): if one is later replaced by a self-signed one, t
 not as "changed". The kept password goes only to the host, port, protocol and login it was kept for: a test of an
 edited connection asks for it again.
 
-**What the launcher writes there.** Inside `kiln/` and `mods/` only, plus the game folder's `dinput8.dll` while Kiln is
+**What the launcher writes there.** Inside `kiln/`, `mods/` and (since 0.2.0-dev.33.40) `emf/mods/` only, plus the
+game folder's `dinput8.dll` while Kiln is
 installed (`rented::transport::may_write`). It deletes only what it renamed to a `.kiln-up-`, `.kiln-old-` or `.kiln-rm-`
 name first, and a mod's `.disabled` switch (`may_delete`): nothing live is ever deleted by its own name. The one
 exception (0.2.0-dev.32.18): putting back a change on a host that refuses the `.kiln-rm-` name, what that same change
 uploaded under its own name inside `kiln/` or `mods/` (the journal's `Stored` step: nothing was there before it) is
 deleted under that name (`may_delete_stored`); never in the game folder itself. Engine mods
-whose server folder is elsewhere (EMF's `emf/mods`, Shrouded Engine Tweaks', GreenEye's, Shroudlink's, Ember's) are
-refused with the reason; place those by hand.
+whose server folder is elsewhere (Shrouded Engine Tweaks', GreenEye's, Shroudlink's, Ember's) are
+refused with the reason; place those by hand. Before 0.2.0-dev.33.40 EMF mods were left out too.
 
 **Mods that run at start** (`"boot": true`) on a rented server can read the game's data then. Nobody can run
 `kiln boot-snapshot` there, and a Kiln of 0.2.0-dev.33.34 or newer on the server needs no snapshot (it reads the game's
