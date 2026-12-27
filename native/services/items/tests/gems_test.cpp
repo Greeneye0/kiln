@@ -842,6 +842,13 @@ void sources() {
     for (uint32_t i = 0; i < kMaxSourcesPerPlayer + 1; ++i) many.push_back(src(3, 6000 + i / 8, i % 8, 2000 + i));
     check(!b.offer(7, many.data(), static_cast<uint32_t>(many.size()), 60, sess, rng, &why), "sources: more than 256 live offers to one player are refused");
     check(b.offer(7, many.data(), kMaxSourcesPerPlayer, 60, sess, rng, &why), "sources: 256 to one player are fine");
+    // more entries in one call than could ever be live: refused before the per-entry checks (quadratic in the count, under
+    // the service's lock), also when they all repeat one slot
+    std::vector<KilnGemSource> flood(kMaxSources + 1, src(4, 7000, 1, 3000));
+    SourceBook f;
+    check(!f.offer(7, flood.data(), static_cast<uint32_t>(flood.size()), 60, sess, rng, &why) && f.size() == 0 &&
+              std::strstr(why, "more than") != nullptr,
+          "sources: more than 4096 entries in one call are refused, nothing offered");
     // a broken generator (always 0 or repeating): no offer without a fresh token
     SourceBook z;
     auto zero = [] { return uint64_t{0}; };
