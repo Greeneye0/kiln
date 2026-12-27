@@ -1,0 +1,11 @@
+{
+  "id": "rigid-chest-lab",
+  "name": "rigid-chest-lab (lab only)",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "RigidChestLab.dll",
+  "side": "both",
+  "clients": "kiln",
+  "license": "MIT",
+  "description": "Lab only: defines a ContainerBlock with a rigid cabinet model and verifies animation stripping, bot open/store/take, and old-to-new save persistence."
+}
