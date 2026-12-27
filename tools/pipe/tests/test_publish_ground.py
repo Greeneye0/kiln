@@ -38,6 +38,15 @@ class Ground(Prepared):
         self.assertIn("what is live on the site moved", w.go(want=1).out)
         self.nothing_public(w)
 
+    def test_commits_of_the_site_that_nobody_pushed_are_named(self):
+        w = self.world(self.ready)
+        put(f"{w.base}/site/src/later.md", "for later\n")
+        for words in (("add", "-A"), ("commit", "-qm", "A page for later")):
+            run("git", "-C", f"{w.base}/site", *words)
+        said = w.go().out
+        self.assertRegex(said, r'publish-site-commit .*left out: what the site\'s clone has on main and origin does not: 1 commit\(s\), the newest "A page for later"')
+        self.assertNotIn("src/later.md", run("git", "-C", f"{w.base}/remote/site.git", "ls-tree", "-r", "--name-only", "main"))
+
     def test_the_nexus_page_was_edited(self):
         w = self.world(self.ready)
         w.nexus.description += "\nA line that somebody wrote by hand."
