@@ -721,7 +721,12 @@ fn sync_impl_with(dirs: &DataDirs, instance: &ServerInstance, mods: &[LibraryRef
             let files = signature.expect("engine payload checked before publication");
             let payload = crate::hash::sha256_hex(&serde_json::to_vec(&files)?);
             copies.insert(target.clone(), EngineCopy { library: r.clone(), payload, files: Some(files) });
-            if let Err(error) = save_engine_copies(&server, &copies) {
+            // A failed switch write must roll the new folder back just like a failed receipt.
+            let switch = if r.kind == ModKind::Emf && !crate::winpath::same_folder(&dst_root, &crate::engine_mods::server_disabled_root(ModKind::Emf, &server)) {
+                crate::emf_content::ensure_server_enabled(&server, &target, &r.id)
+            } else { Ok(None) };
+            if let Ok(Some(said)) = &switch { progress.report(None, said); }
+            if let Err(error) = switch.and_then(|_| save_engine_copies(&server, &copies)) {
                 if let Err(e) = std::fs::rename(&target, &tmp) {
                     return Err(crate::engine_mods::preserve_recovery(staging, crate::util::io_at(&target, "rolling back new mod")(e)));
                 }
@@ -733,12 +738,6 @@ fn sync_impl_with(dirs: &DataDirs, instance: &ServerInstance, mods: &[LibraryRef
         }
         if let (Some(c), Some(done)) = (&carry, &done)
             && let Some(said) = crate::engine_mods::carried(&server, r.kind, &r.id, c, done, &target)? {
-            progress.report(None, &said);
-        }
-        if r.kind == ModKind::Emf
-            && !crate::winpath::same_folder(&dst_root, &crate::engine_mods::server_disabled_root(ModKind::Emf, &server))
-            && let Some(said) = crate::emf_content::ensure_server_enabled(&server, &target, &r.id)?
-        {
             progress.report(None, &said);
         }
         if r.kind == ModKind::Kiln && !was_disabled {
@@ -1133,6 +1132,9 @@ fn set_engine_enabled(server: &Path, folder: &str, enabled: bool, running: bool,
     if enabled && kind == ModKind::Emf && let Some(other) = emf_collision(server, folder, &from)? {
         return Err(Error::new(ErrorCode::Conflict, format!("{folder} is already in {}", other.display())));
     }
+    if enabled && kind == ModKind::Emf {
+        let _ = crate::emf_content::ensure_server_enabled(server, &from, folder)?;
+    }
     if let Some(p) = to.parent() { std::fs::create_dir_all(p).map_err(crate::util::io_at(p, "creating"))?; }
     std::fs::rename(&from, &to).map_err(crate::util::io_at(&from, "moving"))?;
     if owned {
@@ -1158,9 +1160,6 @@ fn set_engine_enabled(server: &Path, folder: &str, enabled: bool, running: bool,
             copies.insert(from, orig);
             return Err(error);
         }
-    }
-    if enabled && kind == ModKind::Emf {
-        let _ = crate::emf_content::ensure_server_enabled(server, &to, folder)?;
     }
     // Switching on a ShroudForge mod may make ShroudForge run EML mods on this server: move launcher-owned EML copies.
     if reconcile {

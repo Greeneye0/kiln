@@ -755,6 +755,31 @@ fn duplicate_sections_follow_the_first_like_the_loader() {
     assert_eq!(ensure_server_enabled_bytes(Some(later), "first").unwrap(), b"[first]\r\nenabled=1\r\nx=y\r\n[FIRST]\r\nenabled=0");
 }
 
+#[cfg(unix)]
+#[test]
+fn review_linked_settings_do_not_publish_or_enable_a_partial_install() {
+    let t = tmp("linked-switch");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let server = t.0.join("server");
+    let inst = instance(&server);
+    let r = import_one(&dirs, &emf_lua_mod(&t.0, "one", "one", "1.0.0", r#""enabled":false"#), ModKind::Emf, "one");
+    let path = server.join("kiln/config/emf/one.ini");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    put(&t.0, "owner.ini", b"; keep");
+    std::os::unix::fs::symlink(t.0.join("owner.ini"), &path).unwrap();
+    assert!(add::add(&dirs, &inst, &[r.clone()], &mut NoProgress).is_err());
+    assert!(!server.join("emf/mods/one").exists());
+    std::fs::remove_file(&path).unwrap();
+    add::add(&dirs, &inst, &[r], &mut NoProgress).unwrap();
+    control::set_enabled(&inst, "one", false).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    std::os::unix::fs::symlink(t.0.join("owner.ini"), &path).unwrap();
+    assert!(control::set_enabled(&inst, "one", true).is_err());
+    assert!(server.join("kiln/disabled/emf/one").is_dir());
+    assert!(!server.join("emf/mods/one").exists());
+    assert_eq!(std::fs::read(t.0.join("owner.ini")).unwrap(), b"; keep");
+}
+
 #[cfg(feature = "rented")]
 #[test]
 fn review_rented_emf_switch_is_one_ini_only() {
