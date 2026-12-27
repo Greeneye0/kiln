@@ -7,6 +7,7 @@
 // With "cost" as the second argument it measures full-screen faces and rings (RINGS_GPU selects the chip).
 // Exit 0: passed; 1: failed; 77: no Vulkan device here.
 #include "../faces.h"
+#include "../scene_surface_core.h"
 
 #include <dlfcn.h>
 
@@ -20,6 +21,7 @@
 #include <cstring>
 #include <string>
 #include <type_traits>
+#include <unordered_map>
 #include <vector>
 
 #include "../shaders/faces_spv.h"
@@ -510,6 +512,10 @@ int main(int argc, char** argv) {
         if (!sg) return std::printf("rings_gpu: %s\n", why), 1;
         const VkPipeline scene_pipe = surface::pipeline_locked(sg, pass, 0, 1);
         CHECK(scene_pipe && surface::pipeline_locked(sg, pass, 1, 1) && surface::pipeline_locked(sg, pass, 2, 1));
+        // The combined depth set shares a pool with every mip sampler up to a 4096-square picture.
+        for (uint32_t levels = 2; levels <= 13; ++levels)
+            CHECK(surface::mip_sampler_set(sg, levels) != VK_NULL_HANDLE);
+        const VkDescriptorSet mip = surface::mip_sampler_set(sg, 13);
         VkDescriptorSet picture = VK_NULL_HANDLE;
         jsi.pSetLayouts = &sg->tex_dsl;
         CHECK(f.vkAllocateDescriptorSets(g.device, &jsi, &picture) == VK_SUCCESS);
@@ -553,7 +559,8 @@ int main(int argc, char** argv) {
             f.vkCmdSetScissor(cb, 0, 1, &sc);
             f.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
             if constexpr (surface_draw) {
-                const VkDescriptorSet sets[] = {(push.flags & 1u) ? jset : sg->dummy_set, picture, sg->smp_set};
+                const bool tested = (push.flags & 1u) != 0;
+                const VkDescriptorSet sets[] = {tested ? jset : sg->dummy_set, picture, tested ? mip : sg->smp_set};
                 f.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, sg->layout, 0, 3, sets, 0, nullptr);
             } else {
                 f.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g.draw_pl, 0, 1, &jset, 0, nullptr);
