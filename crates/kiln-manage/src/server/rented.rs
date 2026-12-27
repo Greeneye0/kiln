@@ -129,7 +129,23 @@ pub struct RentedSpec {
     pub panel_url: Option<String>,
 }
 
+/// A host panel link the launcher keeps and opens: an http(s) address of at most 2048 characters, no space or control.
+fn panel_ok(u: &str) -> bool {
+    (u.starts_with("https://") || u.starts_with("http://")) && u.len() <= 2048 && !u.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
 impl RentedSpec {
+    /// The saved host panel link, for "Open host panel": http or https (many LAN panels are http), checked again here
+    /// because the record is a file a player can edit.
+    pub fn panel_link(&self) -> Result<&str> {
+        let u = self.panel_url.as_deref()
+            .ok_or_else(|| Error::not_found("this server has no host panel link; add one in its connection settings"))?;
+        if !panel_ok(u) {
+            return Err(Error::invalid("the host panel link must be an http(s) address"));
+        }
+        Ok(u)
+    }
+
     pub fn validate(&self) -> Result<()> {
         let h = self.host.trim();
         if h.is_empty() || h.len() > 253 || h != self.host || h.starts_with('-')
@@ -157,7 +173,7 @@ impl RentedSpec {
         }
         check_base(&self.dir)?;
         if let Some(u) = &self.panel_url
-            && (!(u.starts_with("https://") || u.starts_with("http://")) || u.len() > 2048 || u.chars().any(|c| c.is_whitespace() || c.is_control()))
+            && !panel_ok(u)
         {
             return Err(Error::invalid("the host panel link must be an http(s) address"));
         }
@@ -361,6 +377,20 @@ mod tests {
         let pin = Pin { kind: PinKind::SshHostKey, fingerprint: "SHA256:x".into(), what: None, accepted: "now".into() };
         assert!(RentedSpec { pin: Some(pin.clone()), ..spec() }.validate().is_err());
         RentedSpec { pin: Some(pin), protocol: Protocol::Sftp, ..spec() }.validate().unwrap();
+    }
+
+    #[test]
+    fn the_saved_panel_link_opens_http_too() {
+        assert_eq!(spec().panel_link().unwrap(), "https://panel.example/");
+        // many LAN panels are http: the form takes them, and the button opens them
+        let lan = RentedSpec { panel_url: Some("http://192.168.1.20:8080/".into()), ..spec() };
+        lan.validate().unwrap();
+        assert_eq!(lan.panel_link().unwrap(), "http://192.168.1.20:8080/");
+        assert_eq!(RentedSpec { panel_url: None, ..spec() }.panel_link().unwrap_err().code, ErrorCode::NotFound);
+        // a record edited by hand: never anything but an http(s) address
+        for bad in ["javascript:alert(1)", "file:///C:/Windows/System32/calc.exe", "http://a b", "https://x\n", "HTTPS-ish://x"] {
+            assert!(RentedSpec { panel_url: Some(bad.into()), ..spec() }.panel_link().is_err(), "{bad}");
+        }
     }
 
     #[test]

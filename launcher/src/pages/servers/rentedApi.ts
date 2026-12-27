@@ -131,6 +131,8 @@ export const rentedAdd = (name: string, spec: RentedSpec, secret: string, rememb
 export const rentedUpdate = (serverId: ServerId, name: string | null, spec: RentedSpec, secret: string | null, remember: boolean) =>
   callX<{ server: ServerInstance; secret: SecretPlace }>("rented_update", { serverId, name, spec, secret, remember });
 export const rentedGet = (serverId: ServerId) => callX<RentedInfo>("rented_get", { serverId });
+/** Opens the panel link saved with the server, http or https (app_open_url opens https only). */
+export const rentedOpenPanel = (serverId: ServerId) => callX<null>("rented_open_panel", { serverId });
 export const rentedSecret = (serverId: ServerId, secret: string, remember: boolean) => callX<SecretPlace>("rented_secret", { serverId, secret, remember });
 export const rentedTrust = (serverId: ServerId, trust: TrustRequest) => callX<RentedSpec>("rented_trust", { serverId, trust });
 /** Task result: RentedStatus. */

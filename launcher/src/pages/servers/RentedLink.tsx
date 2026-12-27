@@ -172,7 +172,7 @@ export function RentedLinkDialog({ open, onClose, editing }: { open: boolean; on
           <TextInput value={f.dir} onChange={(e) => set("dir", e.target.value)} mono spellCheck={false} data-testid="rented-dir" />
         </Field>
         <Field label={t("servers.rented.link.panel")} hint={t("servers.rented.link.panelHint")} error={bad("panel") ? t("servers.rented.link.panelBad") : undefined}>
-          <TextInput value={f.panelUrl} onChange={(e) => set("panelUrl", e.target.value)} mono spellCheck={false} placeholder="https://" />
+          <TextInput value={f.panelUrl} onChange={(e) => set("panelUrl", e.target.value)} mono spellCheck={false} placeholder="https://" data-testid="rented-panel-url" />
         </Field>
         <Field label={t("servers.rented.link.limit")} hint={t("servers.rented.link.limitHint")}>
           <NumberInput value={f.limitKib} integer min={0} max={1_000_000} onCommit={(v) => set("limitKib", v)} />

@@ -204,6 +204,7 @@ pub const NAMES: &[&str] = &[
     "rented_add",
     "rented_update",
     "rented_get",
+    "rented_open_panel",
     "rented_secret",
     "rented_trust",
     "rented_status",
