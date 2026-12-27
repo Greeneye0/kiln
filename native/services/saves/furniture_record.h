@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// gate: exempt pure record logic (bytes in, bytes out; the hooks that hand it the game's records are not here)
+// gate: binder saves (the record of one piece of furniture in the world save: bytes in, bytes out; the hooks that hand it the game's records are not here)
 #pragma once
 #include <algorithm>
 #include <array>
@@ -19,13 +19,13 @@ namespace ksaves::furniture {
 
 using Guid = std::array<uint8_t, 16>;
 
-inline constexpr uint8_t kChestFamily = 3;     // keen::TemplateFamily Container
 inline constexpr uint32_t kPageSlots = 8;      // one inventory entity holds 8 stacks
 inline constexpr uint32_t kMaxPages = 16;      // InventorySetup links 16 of them
 
-// Offsets in the game's records, from the signature database. Two forms: the one it builds for a save ("w") and the one
+// Offsets in the game's records, from the signature database, and the chests' family, by its name in the game's types. Two forms: the one it builds for a save ("w") and the one
 // it reads out of a file ("r"). The item and the name are at the same place in both.
 struct Layout {
+    uint8_t chest_family = 0;    // keen::ecs::TemplateFamily, Container
     uint32_t size = 0;           // bytes of a record, the longer of the two
     uint32_t used_item = 0;      // u32 item id, u8 "there is one" at used_item_set
     uint32_t used_item_set = 0;
@@ -109,7 +109,7 @@ inline bool write_as_box(uint8_t* record, const Layout& at, std::span<const Box>
     return true;
 }
 
-// One piece's turn in a save. `game` stands for the game's functions:
+// One piece's turn in a save. `own` is its family, `chest` the chests'. `game` stands for the game's functions:
 //   std::optional<uint8_t> saved()   the family of the record it has now
 //   bool due()                       the game would write it (it has none, or it changed)
 //   void drop()                      takes that record out, whatever part it is in
@@ -120,11 +120,11 @@ inline bool write_as_box(uint8_t* record, const Layout& at, std::span<const Box>
 // writer on a cabinet's record writes past its end. So the old record always goes first, and a piece has one record or
 // none, never two.
 template <class Game>
-auto write_piece(Game& game, uint8_t own) {
+auto write_piece(Game& game, uint8_t own, uint8_t chest) {
     const auto had = game.saved();
     if (had && !game.due()) return game.write(*had);  // the game sees itself that there is nothing to do
-    if (had && *had != kChestFamily) game.drop();
-    auto r = game.write(kChestFamily);
+    if (had && *had != chest) game.drop();
+    auto r = game.write(chest);
     if (game.boxed(r)) return r;
     // It holds nothing, or the chest's writer refused it: as what it is, so that the piece itself is never missing.
     if (game.saved()) game.drop();

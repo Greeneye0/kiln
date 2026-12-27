@@ -18,7 +18,7 @@ void check(bool ok, const std::string& what) {
     if (!ok) std::fprintf(stderr, "FAIL %s\n", what.c_str());
 }
 
-constexpr Layout kAt{.size = 0x88, .used_item = 0x48, .used_item_set = 0x4c, .name_set = 0x40, .template_ref = 0x56, .w_chain = 0x58,
+constexpr Layout kAt{.chest_family = 3, .size = 0x88, .used_item = 0x48, .used_item_set = 0x4c, .name_set = 0x40, .template_ref = 0x56, .w_chain = 0x58,
                      .w_page_next = 8, .w_page_stacks = 0x1d0, .r_pages = 0x58, .stack_size = 0x38, .stack_slot = 4};
 
 Guid guid(uint8_t n) { Guid g; g.fill(n); return g; }
@@ -216,7 +216,7 @@ struct Game {
         if (record && record->family != family) { broken = true; return 1; }  // the real one writes past the record here
         if (record && !changed) return 0;
         if (!in_base) { record.reset(); return 0; }
-        if (family != kChestFamily) { record = Record{family, {}, 77}; return 0; }
+        if (family != kAt.chest_family) { record = Record{family, {}, 77}; return 0; }
         if (chest_refuses) { record.reset(); return 0x15; }
         Written w(page_count, holds, kCabinetItem);
         const auto c = contents(w.record.data(), kAt);
@@ -229,7 +229,7 @@ struct Game {
     // one save; what is in the file afterwards
     void save(uint8_t own, bool touched = true) {
         changed = touched || !record;
-        (void)write_piece(*this, own);
+        (void)write_piece(*this, own, kAt.chest_family);
         changed = false;
     }
 };
@@ -242,10 +242,10 @@ void saving() {
         check(g.record && g.record->family == own && g.record->place == 77, n + "empty: saved as what it is");
         g.holds = every_slot(48);
         g.save(own);
-        check(g.record && g.record->family == kChestFamily && g.record->stacks.size() == 48 && g.record->place == 1056, n + "filled: one box with everything");
+        check(g.record && g.record->family == kAt.chest_family && g.record->stacks.size() == 48 && g.record->place == 1056, n + "filled: one box with everything");
         const int drops = g.drops;
         g.save(own, false);
-        check(g.record && g.record->family == kChestFamily && g.drops == drops, n + "nothing changed: nothing is written again");
+        check(g.record && g.record->family == kAt.chest_family && g.drops == drops, n + "nothing changed: nothing is written again");
         g.holds.pop_back();
         g.save(own);
         check(g.record && g.record->stacks.size() == 47 && g.drops == drops, n + "one stack less: the same record written again");
@@ -256,13 +256,13 @@ void saving() {
         check(g.record && g.record->family == own, n + "and stays that");
         g.holds = every_slot(8);
         g.save(own);
-        check(g.record && g.record->family == kChestFamily && g.record->stacks.size() == 8, n + "filled again");
+        check(g.record && g.record->family == kAt.chest_family && g.record->stacks.size() == 8, n + "filled again");
         g.chest_refuses = true;
         g.save(own);
         check(g.record && g.record->family == own, n + "the chest's writer refuses: the piece itself is still saved");
         g.chest_refuses = false;
         g.save(own);
-        check(g.record && g.record->family == kChestFamily, n + "and as a box when it takes it again");
+        check(g.record && g.record->family == kAt.chest_family, n + "and as a box when it takes it again");
         g.in_base = false;
         g.save(own);
         check(!g.record, n + "outside a base the game saves nothing, as for its own chests");
