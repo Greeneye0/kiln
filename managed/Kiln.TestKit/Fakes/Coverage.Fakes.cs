@@ -91,7 +91,8 @@ public static partial class Coverage
             "(KilnHarness.Combat.Revive: a friend's revive; a heal of a downed player, as in the game: kind Heal) and " +
             "PlayerGaveUpEvent (KilnHarness.Combat.GiveUp: the respawn's teleport), Players.IsDowned on the fake's dead state; " +
             "SetHealth (0 kills without a killer), Heal up to the maximum, god mode; " +
-            "KilnHarness.Combat.Hits records each hit. Offline: attributes, the hold filter, fall damage, regeneration, attribute heals, " +
+            "KilnHarness.Combat.Hits records each hit; HitBlockedEvent and AttackParriedEvent for what the test says a guard did " +
+            "(KilnHarness.Combat.Block, Parry; the kit has no guards or stamina of its own). Offline: attributes, the hold filter, fall damage, regeneration, attribute heals, " +
             "knockback, loot drops, the game's damage formulas and kill credit",
             [CombatAbi.Service, .. CombatFake.Features, .. CombatFake.OfflineRows]);
         Row("Time", CoverageKind.RecordingFake,

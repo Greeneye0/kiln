@@ -56,3 +56,5 @@ Kiln.TestKit.HarnessVisuals.OpenWing(Kiln.EntityId player, Kiln.ItemId glider) -
 Kiln.TestKit.HarnessVisuals.SetReadable(Kiln.EntityId player, bool readable) -> void
 Kiln.TestKit.HarnessVisuals.TakeOff(Kiln.EntityId player, Kiln.VisualSlot slot) -> void
 Kiln.TestKit.HarnessVisuals.Wear(Kiln.EntityId player, Kiln.VisualSlot slot, Kiln.ItemId item) -> Kiln.EntityId
+Kiln.TestKit.HarnessCombat.Block(Kiln.EntityId blocker, Kiln.EntityId attacker = default(Kiln.EntityId), int staminaCost = 0, bool guardBroken = false, Kiln.HitMaterial? guardMaterial = null, Kiln.HitMaterial? sourceMaterial = null, Kiln.AttackCategories attacks = Kiln.AttackCategories.Melee, Kiln.EntityId source = default(Kiln.EntityId), Kiln.WorldPosition? position = null) -> void
+Kiln.TestKit.HarnessCombat.Parry(Kiln.EntityId parrier, Kiln.EntityId attacker, int staminaDrain = 0) -> void

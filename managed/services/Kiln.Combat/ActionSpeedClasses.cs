@@ -43,6 +43,15 @@ internal static unsafe class ActionSpeedClasses
         return null;
     }
 
+    /// <summary>The class of a hit's or an item's <c>keen::WeaponCategoryId</c>; null for 0 and an id no class here has.</summary>
+    public static Info? ByCategory(uint category)
+    {
+        if (category == 0) return null;
+        foreach (var c in All)
+            if (c.Category == category) return c;
+        return null;
+    }
+
     /// <summary>The class id of an item (0: none, or not known here).</summary>
     public static byte ClassOf(uint item)
     {
