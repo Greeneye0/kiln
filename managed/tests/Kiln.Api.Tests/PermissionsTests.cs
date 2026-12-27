@@ -582,6 +582,25 @@ public sealed class PermissionsTests : KilnTest
     }
 
     [Fact]
+    public void A_blocked_config_folder_does_not_reset_the_last_good_rules()
+    {
+        PermissionStore.PollerOffForTests = true;
+        Permissions.SetPlayerNode(Gus, "t.x", true);
+        var folder = KilnPaths.Config;
+        Directory.Move(folder, folder + ".old");
+        File.WriteAllText(folder, "blocked");
+        Permissions.SetPlayerNode(Gus, "t.y", true);
+        Assert.True(Backend.Logged("Could not save"));
+        Assert.True(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.x"));
+        File.Delete(folder);
+        Directory.Move(folder + ".old", folder);
+        Permissions.SetPlayerNode(Gus, "t.z", true);
+        var text = File.ReadAllText(Permissions.FilePath);
+        Assert.Contains("t.x", text);
+        Assert.Contains("t.y", text);
+    }
+
+    [Fact]
     public void A_save_after_the_last_disk_check_is_kept_in_the_recovery_copy()
     {
         PermissionStore.PollerOffForTests = true;

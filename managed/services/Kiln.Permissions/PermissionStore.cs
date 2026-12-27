@@ -127,12 +127,23 @@ internal static class PermissionStore
             _stamp = StampOf(FilePath);
             if (!File.Exists(FilePath))
             {
+                _readFailing = false;
                 if (first || _lastText is not null)
                 {
-                    model = PermissionModel.Default();
-                    model.ServerGroups = serverGroups;
-                    if (Write(model, null, null)) Backend.Current.Log(0, LogLevel.Info, $"permissions: wrote the default {FilePath}");
-                    fileChanged = !first;
+                    var defaults = PermissionModel.Default();
+                    if (Write(defaults, null, null))
+                    {
+                        Backend.Current.Log(0, LogLevel.Info, $"permissions: wrote the default {FilePath}");
+                        model = defaults;
+                        fileChanged = !first;
+                    }
+                    else
+                    {
+                        // Exists also returns false for an inaccessible folder. Keep the last good
+                        // rules and retry when the file reappears or on the next explicit edit.
+                        _readFailing = true;
+                        _stamp = (0, -1);
+                    }
                 }
             }
             else
