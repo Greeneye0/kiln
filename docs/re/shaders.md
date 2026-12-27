@@ -256,3 +256,13 @@ distance. Keeping zero gave zero difference. In 12 samples at 23 and 40 m above 
 floors, the original neighbour pointed backward and the corrected unit direction was within 3.52e-8
 of the geometric ray. These are host measurements. Driver rounding, the image under each upscaler,
 and black frames during a cut still need a live client check.
+
+**Startup work.** The offline inventory has 74 containers and 1,502 module references
+(28.8 MB), of which 1,144 are distinct. Counting every reference once, the shared fog/voxel
+prefilter traverses about 5.4 MB of headers and declaration spans. It copies and checks
+180 potential voxel modules (11.65 MB). With duplicates removed those figures are 5.0 MB
+and 164 modules (11.11 MB). These are spans and copy sizes, not a timing or a count of
+physical memory reads. Hashing and matching run on the copies. Only 18 distinct voxel
+modules fit, 1,315,296 bytes in total. Each rewritten module adds 85 words and 16 IDs.
+All 18 validate with Vulkan 1.3 scalar block layout. The game can load fewer variants
+on a given start.
