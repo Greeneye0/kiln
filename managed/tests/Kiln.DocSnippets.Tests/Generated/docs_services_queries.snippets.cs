@@ -8,7 +8,7 @@ namespace DocSnippets.docs_services_queries_3
     {
         public async Task Run()
         {
-#line 231 "docs/kiln/services/queries.md"
+#line 235 "docs/kiln/services/queries.md"
 if (Queries.RayUsage() is { Refused: > 0 } u)
     Log.Warn($"the ray budget ran out in step {u.Step}: {string.Join("; ", u.Users)}");
 #line default
@@ -32,7 +32,7 @@ namespace DocSnippets.docs_services_queries_5
     {
         public async Task Run()
         {
-#line 508 "docs/kiln/services/queries.md"
+#line 512 "docs/kiln/services/queries.md"
 // Where each hoof stands, on the player's own game.
 if (!Capabilities.Is("queries.cells")) return;
 foreach (var hoof in hooves)
@@ -62,7 +62,7 @@ namespace DocSnippets.docs_services_queries_6
     {
         public async Task Run()
         {
-#line 549 "docs/kiln/services/queries.md"
+#line 553 "docs/kiln/services/queries.md"
 // No herd in the shroud: asked when a herd's place is chosen, not every step.
 if (!Capabilities.Is("queries.shroud")) return;
 var shroud = Queries.ShroudAt(place);
@@ -85,7 +85,7 @@ namespace DocSnippets.docs_services_queries_8
     {
         public async Task Run()
         {
-#line 733 "docs/kiln/services/queries.md"
+#line 737 "docs/kiln/services/queries.md"
 if (!Capabilities.Is("queries.overlap_origins")) return;
 var near = Queries.EntitiesInSphereWith("Movement", center, radius: 30);
 if (near.Ok)
