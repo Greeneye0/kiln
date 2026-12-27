@@ -1549,6 +1549,57 @@
       "confidence": "checked",
       "note": "Two kiln.world stages (after move_model, before pose_model_2) on the client world's thread, only while the table has rows or references. A static prop with neither movement nor animation is met by neither. Without this feature a creature that is drawn once keeps its look and the log says so. Static checks on the client builds and host tests only; not seen in a real client."
     },
+    "visuals.prop_model": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.visuals",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "visuals.creature_model_static",
+          "kiln.world",
+          "systems.wraps.client"
+        ],
+        "symbols": [
+          "GetComponent"
+        ],
+        "layouts": [
+          "keen::ecs::ModelComponent.modelHandle",
+          "keen::RenderModel.hierarchy",
+          "keen::RenderModel.jointCount"
+        ]
+      },
+      "writes": [
+        {
+          "what": "The same as visuals.creature_model_static, for placed pieces the server names: a new render instance made by the game's own create, its handle in the piece's ModelComponent of the client world, and the old instance removed by the game's own remove. Draw state of the client world: never saved, sent or read by the server.",
+          "via": [
+            "visuals/CreateInstance",
+            "visuals/RemoveInstances",
+            "outline/Instance",
+            "outline/MarkDirty"
+          ],
+          "layouts": [
+            "keen::ecs::ModelComponent.modelHandle"
+          ],
+          "at": "native/services/visuals/creature_model.cpp#swap_body"
+        }
+      ],
+      "api": [
+        "KilnVisualsApi.creature_models",
+        "KilnVisualsApi.creature_model_state",
+        "PropModels.Set",
+        "PropModels.TryGet"
+      ],
+      "evidence": [
+        "native/services/visuals/creature_model.cpp#add_first_stage",
+        "native/services/visuals/creature_model.cpp#model_component"
+      ],
+      "confidence": "checked",
+      "note": "One more kiln.world stage (after static_render_model, the program that makes a new entity's body), and at most 64 listed pieces or 300 microseconds a step in the two stages of visuals.creature_model_static, only while a piece has a row or its body still has to change back. A dedicated server only keeps and sends the list. Static checks on the client builds and host tests only; not seen in a real client."
+    },
     "visuals.held_glow": {
       "kind": "managed-row",
       "sides": [

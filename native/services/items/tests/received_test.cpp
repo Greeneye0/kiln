@@ -485,9 +485,9 @@ int main() {
         check(to_v3(forged).source_origin == KILN_RECEIVED_ORIGIN_UNKNOWN && to_v3(forged).source_mod[0] == 0,
               "v3: a row that is not World never carries an origin");
         check(sizeof(KilnItemsReceivedV3) == 184 && offsetof(KilnItemsReceivedV3, source_origin) == 96 &&
-                  offsetof(KilnItemsReceivedV3, source_mod) == 120 && sizeof(KilnItemsReceivedApi) == 48 &&
-                  offsetof(KilnItemsReceivedApi, listen_v3) == 40,
-              "v3: the row is 184 bytes (origin at 96, mod at 120); the table 48 (listen_v3 at 40)");
+                  offsetof(KilnItemsReceivedV3, source_mod) == 120 && sizeof(KilnItemsReceivedApi) == 56 &&
+                  offsetof(KilnItemsReceivedApi, listen_v3) == 40 && offsetof(KilnItemsReceivedApi, listen_contents) == 48,
+              "v3: the row is 184 bytes (origin at 96, mod at 120); listen_v3 at 40, v4's listen_contents at 48, the table 56");
 
         // finish() keeps rows of different origins apart
         Row a{}, b{};

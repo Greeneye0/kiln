@@ -625,6 +625,31 @@ Until 0.2.0-dev.33.31 a change to such a creature's model did nothing.
   whose entity has no `ClientAnimationGraphInput`. Kiln copies the byte and marks the new instance for upload (flag 2).
   The group and transparency values it passes are the create's defaults. `ArachnophobiaModelToggle` is on none of the 757.
 
+### Placed pieces (1.0.0) **[dis] [data] [static]**
+
+The same swap serves placed props (`PropModels`, rows of their own). They differ from creatures in three things:
+
+- **Who meets them:** plain props (`StaticTransform`, no animation graph) are met by neither `move_model` nor
+  `pose_model_2`. A new one is met by `static_render_model`: `ModelComponent` in its WRITE list and `RenderScene` in
+  SYS_WRITE, right after its body was made, on the client world's thread. For a piece that is already there Kiln asks the
+  game's own `GetComponent` for the entity's `ModelComponent` (4 bytes, the handle) from inside the two stages above, for
+  a bounded number of listed pieces a step.
+- **What fits:** 3,965 `Prop` templates are rigid and unposed: the upload never asks for joints, so any model is drawn. A
+  posed one has `AnimationGraphComponent2`, `ItemCollectionComponent` or `DynamicItemCollectionComponent`; there the skeletons are compared
+  right before the swap, as for a creature.
+- **A highlighted piece** gets one of the five components, so `dynamic_render_model` draws it. Its own model-changed test
+  (client rva `0x30cbca`) compares two GUIDs of its own component, not the instance's model, so it leaves a body that Kiln
+  chose alone. On 27410447 the tap at `0x30cca4` runs before the program reads the handle for visibility, highlight and
+  transparency. Its model-changed branch removes the instance at `0x30cc46` and clears the handle at `0x30cc7b` before
+  trying to make a new one at `0x30cdd7`. For a prop Kiln uses the same create-first swap here as in the stages and
+  leaves the program counter alone. A creature still takes the program's own branch.
+- **Who owns the handle on 27410447.** The static program stores the create result in the component at `0x31d4ab`.
+  It reads it back for the group, transparency and unanimated setters. The component remove handler at `0x28a9b0`
+  hands its current handle to the scene's remove forwarder at `0xf7d70`. The renderer checks the generation at
+  `0xf99a0`, releases the model and advances the generation at `0x11197f`. Kiln checks the component and handle
+  again after creating a replacement. If they changed, Kiln discards the new instance. The upload at `0x1175c0`
+  reads the model from the instance. This reading does not establish how a swap looks in a fade or at a distance.
+
 #### Kiln's other stages that stood on `dynamic_render_model` (33.31) **[data] [static]**
 
 - **Model colours** (`native/services/ui/model_colors.cpp`, `g_stages`) had their only stage there, so nothing showed on

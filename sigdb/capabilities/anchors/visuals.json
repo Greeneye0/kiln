@@ -277,11 +277,17 @@
     "native/services/visuals/creature_model.cpp#Game::release": [
       "if (!gf::visuals::releaseModel"
     ],
+    "native/services/visuals/creature_model.cpp#add_first_stage": [
+      "bool add_first_stage"
+    ],
     "native/services/visuals/creature_model.cpp#add_stages": [
       "const KilnResult rc = g_world->game_program_wrap"
     ],
     "native/services/visuals/creature_model.cpp#creatures_ready": [
       "if (!g_api->feature ||"
+    ],
+    "native/services/visuals/creature_model.cpp#model_component": [
+      "void* model_component"
     ],
     "native/services/visuals/creature_model.cpp#offsets": [
       "g_can_wait = g_api->",

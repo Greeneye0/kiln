@@ -222,6 +222,13 @@ public sealed record ContainerBlock : PropBlock
     /// server: in a game without Kiln the item goes back to where it was.</para></summary>
     public ItemSelector? Accepts { get; init; }
 
+    /// <summary>What it looks like by what is in it: the first look whose conditions are met shows, to every player; when none is met, its own
+    /// (<see cref="PropBlock.Visual"/>). Only the picture changes. Null: always its own. Since 1.0.
+    /// <para>Twenty stacks moved in one go are one change: it is worked out when the contents have been still for a moment, at most once a second. A mod's own
+    /// <see cref="PropModels.Set"/> for a placed one shows instead, for as long as it is set. The container's own model and these must go together: a container
+    /// with a lid that moves takes only models with the same skeleton (<see cref="LidBlock.Moves"/>).</para></summary>
+    public IReadOnlyList<ContainerLook>? Looks { get; init; }
+
     /// <summary>Another container of a mod that players can make of this one, with the upgrade button of the game's storage window: it takes this one's place with its look and
     /// its slots, and every item stays where it was. Null: no such button.
     /// <para>A target with fewer slots is omitted with a warning. What was set on this one container (<see cref="Containers"/>) goes
@@ -237,6 +244,25 @@ public sealed record ContainerBlock : PropBlock
 
     /// <summary>How its lid moves. Null: the starter's.</summary>
     public LidBlock? Lid { get; init; }
+}
+
+/// <summary>One look of a container by its contents (<see cref="ContainerBlock.Looks"/>): a model, and when it shows. Every condition that is
+/// written must be met; one without any always is, so it goes last.</summary>
+public sealed record ContainerLook
+{
+    /// <summary>The model: a .glb or .gltf in the mod's folder (<c>kiln cook</c> finds it in blocks/*.json), <c>item:&lt;name&gt;</c> for the model of an item of the game or
+    /// of a mod, <c>prop:&lt;template name&gt;</c> for a placed piece's, or a model's GUID. A model of the mod's own needs <c>clients: mod</c>.</summary>
+    [ClientsModWhen(WornLook.OwnModel)]
+    public required string Model { get; init; }
+
+    /// <summary>At least this share of its slots holds something: 0.5 is half of them, 1 all. How many items are in a slot doesn't count. Null: any.</summary>
+    public double? FullAtLeast { get; init; }
+
+    /// <summary>At most this share of its slots holds something: 0 is an empty container. Null: any.</summary>
+    public double? FullAtMost { get; init; }
+
+    /// <summary>It holds at least one of these items (<c>"game:*_food_*"</c>, <c>ItemSelector.Where("category", "food")</c>). Null: whatever it holds.</summary>
+    public ItemSelector? Holds { get; init; }
 }
 
 /// <summary>A container's lid: the game's toggle animation, which the container's use flips. A field left out is the starter's. The lid is a client sight: the server only carries the toggle,

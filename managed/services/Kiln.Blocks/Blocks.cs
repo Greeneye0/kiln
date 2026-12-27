@@ -587,6 +587,7 @@ internal sealed class ModBlocks(string id, ulong owner)
         UiRuntime.Forget(Id);
         ContainerRuntime.Forget(Id);
         ContainerRules.Forget(Id);
+        ContainerLooks.Forget(Id);
         ContainerUpgrades.Forget(Id);
         InteractRuntime.Forget(Id);
         FurnitureMotion.Forget(Id);

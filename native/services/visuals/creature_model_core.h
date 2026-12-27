@@ -13,6 +13,11 @@
 // a reference on it, which starts the load, and gives it back when the new body holds its own). What is drawn is read from
 // the instance, not remembered.
 //
+// Placed pieces (a second Table with Options::fixed, since 1.0.0): a prop neither moves nor is posed, so after its first
+// drawing no program meets it. A stage on static_render_model meets every new one in the step it is drawn first (meet).
+// The ones already standing are looked up by their entity id, a few in each world step (begin_look, next, inspect), only
+// until they look as chosen: a row at rest costs nothing. The decisions are step's, as for creatures.
+//
 // Threads: set, retire, query and counts from tick threads; apply, visit and tend only from inside the client's render
 // programs, which run one after another on its world's thread. "The tap's own" below is the stages' too. The
 // lock is never held across a call into the game, and a model nobody changed takes none: the program keeps its own
@@ -96,12 +101,22 @@ using Counts = std::array<uint32_t, kCounts>;
 
 // Both in the program's own time (what it ran for), so a hitch or a loading screen counts for nothing.
 constexpr auto kLoadLimit = std::chrono::seconds(10);
-constexpr auto kUnseen = std::chrono::seconds(1);  // a creature the program left alone for this long holds no reference
+constexpr auto kSweepEvery = std::chrono::seconds(1);
 constexpr auto kStepAtMost = std::chrono::milliseconds(100);
 // A stage's own waiting, in world steps in a row: it leaves a creature alone that only waits for its model, and longer
 // one whose swap failed (no free place for a body in that step, say), which it tries this often before the row is refused.
 constexpr uint32_t kWaitSteps = 3, kRetrySteps = 60, kSwapTries = 5;
-constexpr size_t kMaxCreatures = 4096;
+constexpr size_t kMaxCreatures = 4096, kMaxPieces = 8192;
+constexpr uint32_t kLookAtMost = 64;  // placed pieces looked up in one world step
+
+struct Options {
+    size_t most = kMaxCreatures;
+    // a creature the program left alone for this long holds no reference
+    Clock::duration unseen = std::chrono::seconds(1);
+    bool fixed = false;  // placed pieces
+};
+// All open pieces are looked at once in 128 steps at most, so a slow game still comes round before a reference goes.
+constexpr Options kPieces{kMaxPieces, std::chrono::seconds(30), true};
 
 struct Row {
     uint32_t entity;
@@ -134,6 +149,7 @@ class Table {
         uint32_t refusal = 0;
         void* held = nullptr;
         void* held_models = nullptr;
+        size_t holder = 0;  // in holders_ while held
         Guid held_model;
         Clock::duration waiting{}, last{};  // program time; waiting zero: not waiting
         bool jumped = false;
@@ -144,6 +160,8 @@ class Table {
         uint32_t settled = 0;     // the body a stage found as it should be: it isn't looked at again while it stays
         uint32_t skip = 0;        // steps in which a stage leaves it alone
         uint32_t tries = 0;       // swaps that failed on the body it wears
+        uint64_t rest = 0;        // a placed piece: the row's generation that needs no look any more
+        bool listed = false;      // in open_
         std::array<std::atomic<uint32_t>, kCounts> counts{};
     };
     struct Entry {
@@ -158,6 +176,7 @@ class Table {
         std::vector<std::pair<uint32_t, uint32_t>> entities;  // (entity, place in list), by entity
     };
 
+    const Options options_;
     std::mutex mu_;
     std::map<uint32_t, std::map<KilnOwner, Choice>> choices_;
     std::map<uint32_t, Entry> entries_;  // one per entity: the newest choice, or a revert on its way
@@ -171,9 +190,17 @@ class Table {
     uint64_t mine_version_ = 0;
     std::set<Guid> put_;  // every model Kiln has put on a body in this process
     std::vector<std::shared_ptr<Track>> holders_;
+    size_t holder_at_ = 0, revert_at_ = 0;
+    Clock::time_point next_tend_{};
     std::atomic<uint32_t> held_{0};
     Clock::time_point stepped_{};
     Clock::duration clock_{1}, swept_{};  // the program's own time
+    std::vector<uint32_t> open_;  // placed pieces still to be looked at, by entity
+    uint64_t open_version_ = 0;   // the plan open_ was made from
+    uint64_t looked_ = ~uint64_t{0};
+    size_t open_at_ = 0;
+    uint32_t looks_left_ = 0;
+    bool replan_ = false;  // rows went, and the plan without them isn't out yet (flush)
 
     static bool before(const Entry& a, const Entry& b) {
         return a.own == b.own ? a.entity < b.entity : a.own < b.own;
@@ -281,6 +308,13 @@ class Table {
         if (models == t.held_models) game.release(models, t.held);
         t.held = nullptr;
         held_.fetch_sub(1, std::memory_order_acq_rel);
+        // Remove immediately, even when this was the last reference and there's no later sweep.
+        const size_t slot = t.holder;
+        if (slot != holders_.size() - 1) {
+            holders_[slot] = std::move(holders_.back());
+            holders_[slot]->holder = slot;
+        }
+        holders_.pop_back();  // the sweep may have held the last reference to t
     }
 
     // False: the row changed meanwhile, and nothing may be done for the old one.
@@ -305,7 +339,10 @@ class Table {
         const auto it = entries_.find(e.entity);
         if (it == entries_.end() || it->second.generation != e.generation) return;
         erase_locked(it);
-        publish_plan_locked();
+        e.track->rest = e.generation;
+        // a base that goes back in one step: one new plan, not one for each piece
+        if (options_.fixed) replan_ = true;
+        else publish_plan_locked();
     }
 
     // Before the program's own creature: references whose row or creature is gone, and reverts whose creature is gone.
@@ -313,20 +350,31 @@ class Table {
     void sweep(Event& event, Game& game) {
         if (held_.load(std::memory_order_acquire)) {
             void* models = game.models(event.frameBase);
-            for (size_t i = 0; models && i < holders_.size();) {
-                Track& t = *holders_[i];
-                if (t.held && (t.dropped.load(std::memory_order_acquire) || clock_ - t.last > kUnseen)) {
-                    release(t, game, models);
+            size_t left = options_.fixed ? std::min<size_t>(kLookAtMost, holders_.size()) : holders_.size();
+            while (models && left-- && !holders_.empty()) {
+                if (holder_at_ >= holders_.size()) holder_at_ = 0;
+                Track& t = *holders_[holder_at_];
+                if (t.held_models != models || t.dropped.load(std::memory_order_acquire) || clock_ - t.last > options_.unseen) {
                     t.waiting = {};
-                }
-                if (!t.held) holders_.erase(holders_.begin() + static_cast<ptrdiff_t>(i));
-                else ++i;
+                    release(t, game, models);
+                } else ++holder_at_;
             }
         }
-        if (!reverting_.load(std::memory_order_acquire) || clock_ - swept_ < kUnseen) return;
+        if (!reverting_.load(std::memory_order_acquire) || clock_ - swept_ < kSweepEvery) return;
         swept_ = clock_;
         const Plan* plan = current_plan();
         if (!plan) return;
+        if (options_.fixed) {
+            // inspect() checks active reverts. A refused one (e.g. the game chose its own stand-in)
+            // can be at rest for good, so still retire it when the piece leaves.
+            const auto n = std::min<size_t>(kLookAtMost, plan->list.size());
+            for (size_t i = 0; i < n; ++i) {
+                if (revert_at_ >= plan->list.size()) revert_at_ = 0;
+                const Entry& e = plan->list[revert_at_++];
+                if (e.model.zero() && e.track->rest == e.generation && game.gone(e.entity, e.templ)) finish(e);
+            }
+            return;
+        }
         for (const Entry& e : plan->list)
             if (e.model.zero() && game.gone(e.entity, e.templ)) finish(e);
     }
@@ -351,15 +399,20 @@ class Table {
         if (!game.handle(event.stackPtr, &handle)) return count(t, kNoBody);
         void* models = game.models(event.frameBase);
         if (!models) return count(t, kNoRenderer);
+        if (t.held && t.held_models != models) {
+            release(t, game, models);
+            t.waiting = {};
+        }
 
         if (!handle) {  // the game makes the body now, with what the two registers hold
             count(t, kNoBody);
-            if (!t.jumped) release(t, game, models);  // hidden, or removed by the game: nothing to wait for
+            if (!t.jumped || options_.fixed) release(t, game, models);  // hidden, or removed by the game
             t.jumped = false;
             t.waiting = {};
             const bool other = !(target == e.own);
             if (e.model.zero() && !other) return finish(e);
             const bool steer = other && !once;
+            if (once && options_.fixed) t.skip = kWaitSteps;
             if (!publish(e, t.refusal ? kRefused : other ? kLoading : kOwn, t.refusal, steer)) return;
             if (steer) {
                 put_.insert(target);
@@ -380,7 +433,10 @@ class Table {
                 observe(t, drawn);
                 t.waiting = {};
                 if (e.model.zero() && !t.refusal) return finish(e);
-                if (publish(e, settled(), t.refusal, !(target == e.own))) t.settled = handle;
+                if (publish(e, settled(), t.refusal, !(target == e.own))) {
+                    t.settled = handle;
+                    t.rest = e.generation;
+                }
                 return;
             }
             if (t.waiting == Clock::duration{}) t.waiting = clock_;
@@ -396,7 +452,13 @@ class Table {
         // for a creature it redraws (arachnophobia's stand-in) would be put back at once.
         if (once && !(drawn == e.own) && !put_.count(drawn)) {
             t.skip = kWaitSteps;
-            return count(t, kForeign);
+            count(t, kForeign);
+            if (!options_.fixed || ++t.tries < kSwapTries) return;
+            t.refusal = kNotSwapped;  // a piece nothing else will draw again: say so, and leave it
+            t.rest = e.generation;
+            release(t, game, models);
+            publish(e, kRefused, t.refusal, true);
+            return;
         }
         if (game.ready(models, model, &failed)) observe(t, drawn);
         const bool dirty = !(drawn == e.own);
@@ -435,8 +497,8 @@ class Table {
                 t.held_model = target;
                 t.waiting = clock_;
                 held_.fetch_add(1, std::memory_order_acq_rel);
-                const auto same = [&](const std::shared_ptr<Track>& h) { return h.get() == &t; };
-                if (std::none_of(holders_.begin(), holders_.end(), same)) holders_.push_back(e.track);
+                t.holder = holders_.size();
+                holders_.push_back(e.track);
             }
             failed = false;
             if (!game.ready(models, t.held, &failed)) {
@@ -453,8 +515,9 @@ class Table {
         }
         // Asked again here, where both models are loaded: when the row was set one may not have been readable, and a body
         // that doesn't fit would take the creature out of sight without a word.
-        if (once && !(target == e.own)) {
-            if (const Fit fit = game.fits(e.own, target); fit != kFits) {
+        if ((once || options_.fixed) && !(target == e.own)) {
+            const Fit fit = options_.fixed ? game.fits_piece(e.entity, e.own, target) : game.fits(e.own, target);
+            if (fit != kFits) {
                 count(t, fit == kOtherSkeleton ? kBones : kBonesUnread);
                 t.refusal = kSkeleton;
                 release(t, game, models);
@@ -469,7 +532,12 @@ class Table {
         t.jumped_from = handle;
     }
 
+    // A piece with nothing to do until its row changes or the game draws it anew.
+    static void rest(Track& t, const Entry& e) { t.rest = e.generation; }
+
 public:
+    explicit Table(const Options& options = {}) : options_(options) {}
+
     // The rows of one owner (tick thread). A zero model takes that entity's row away; kReplace makes the owner's rows
     // exactly these; kDrop: the bodies are gone (a world change), so nothing has to be taken off them. All or nothing.
     KilnResult set(KilnOwner owner, const Row* rows, uint32_t count, uint32_t flags) {
@@ -489,7 +557,7 @@ public:
         size_t after = 0;  // changed creatures once this is applied
         for (const auto& [entity, choice] : choices_) after += choice.size() > 1 || !dropped(entity, choice);
         for (uint32_t i = 0; i < count; ++i) after += !rows[i].model.zero() && !choices_.count(rows[i].entity);
-        if (after > kMaxCreatures) return KILN_ERR_BUFFER_TOO_SMALL;
+        if (after > options_.most) return KILN_ERR_BUFFER_TOO_SMALL;
         if (flags & kReplace) {
             for (auto& [entity, choice] : choices_)
                 if (dropped(entity, choice)) {
@@ -581,7 +649,12 @@ public:
     void apply(Event& event, Game& game, Clock::time_point now = {}) {
         if (tending()) {
             if (now == Clock::time_point{}) now = Clock::now();
-            tend(event, game, now);
+            // The stages tend pieces once a step. Keep a fallback for scenes with only the dynamic
+            // program, without walking pending references again for every entity in that program.
+            if (!options_.fixed || now >= next_tend_) {
+                if (options_.fixed) next_tend_ = now + std::chrono::milliseconds(16);
+                tend(event, game, now);
+            }
         }
         const Plan* plan = current_plan();
         if (!plan) return;
@@ -601,7 +674,20 @@ public:
         if (const Match m = game.match(entity, i->templ); m != kMatches)
             return count(t, m == kAbsent ? kNotHere : kTemplate);
         advance(now);
-        step(event, game, *i, false);
+        // Placed pieces always swap create-first, including when highlighted. If the drawing program stops
+        // meeting this one while it waits, leave it on the stage's list.
+        if (options_.fixed) {
+            if (t.generation == i->generation && t.skip) {
+                --t.skip;
+                t.last = clock_;
+                return;
+            }
+            t.skip = 0;
+            t.rest = 0;
+            if (!std::exchange(t.listed, true)) open_.push_back(entity);
+        }
+        step(event, game, *i, options_.fixed);
+        flush();
     }
 
     // One creature of a stage's slice, for the creatures drawn once, which the tap never meets. `step_no` is the world's
@@ -635,5 +721,103 @@ public:
         advance(now);
         step(event, game, *e, true);
     }
+
+    // ---- placed pieces (Options::fixed), from the client world's thread as visit is ----
+
+    // The plan without the rows that are done. After the last piece of a call.
+    void flush() {
+        if (!std::exchange(replan_, false)) return;
+        std::lock_guard lock(mu_);
+        publish_plan_locked();
+    }
+
+    // From the stage on static_render_model: the game has just drawn this new entity for the first time. `later`: there is
+    // no time left for it in this step.
+    template <class Event, class Game>
+    void meet(Event& event, Game& game, uint32_t entity, bool later, Clock::time_point now = {}) {
+        const Plan* plan = current_plan();
+        const Entry* e = plan ? find(*plan, entity) : nullptr;
+        if (!e || e->own.zero()) return;
+        Track& t = *e->track;
+        t.rest = 0;
+        t.settled = t.skip = t.tries = 0;
+        t.tapped = t.jumped = false;
+        if (!std::exchange(t.listed, true)) open_.push_back(entity);  // until it was seen to look as chosen
+        count(t, kStageVisit);
+        if (later || game.match(entity, e->templ) != kMatches) return;  // the look has it, and says why
+        advance(now);
+        step(event, game, *e, true);
+    }
+
+    // True once for every world step.
+    bool new_step(uint64_t step_no) { return std::exchange(looked_, step_no) != step_no; }
+    // Is there a piece to look at. Then next() until it says no, inspect() for each, and flush().
+    bool begin_look() {
+        const Plan* plan = current_plan();
+        if (open_version_ != mine_version_) {
+            open_version_ = mine_version_;
+            for (const uint32_t entity : open_)
+                if (const Entry* e = plan ? find(*plan, entity) : nullptr) e->track->listed = false;
+            open_.clear();
+            if (plan)
+                for (const Entry& e : plan->list)
+                    if ((e.track->listed = e.track->rest != e.generation)) open_.push_back(e.entity);
+        }
+        looks_left_ = static_cast<uint32_t>(std::min<size_t>(kLookAtMost, open_.size()));
+        return looks_left_ != 0;
+    }
+    bool next(uint32_t* entity) {
+        while (looks_left_ && !open_.empty()) {
+            --looks_left_;
+            if (open_at_ >= open_.size()) open_at_ = 0;
+            const Entry* e = mine_ ? find(*mine_, open_[open_at_]) : nullptr;
+            if (e && e->track->rest != e->generation) {
+                *entity = open_[open_at_++];
+                return true;
+            }
+            if (e) e->track->listed = false;
+            open_[open_at_] = open_.back();
+            open_.pop_back();
+        }
+        return false;
+    }
+    // `component` gives the entity's ModelComponent, or null. An entity that isn't in the client world needs no look:
+    // when it comes, the game draws it and meet has it.
+    template <class Event, class Game, class Component>
+    void inspect(Event& event, Game& game, uint32_t entity, Component&& component, Clock::time_point now = {}) {
+        const Entry* e = mine_ ? find(*mine_, entity) : nullptr;
+        if (!e) return;
+        Track& t = *e->track;
+        if (e->own.zero()) return rest(t, *e);  // refused when it was set
+        if (std::exchange(t.tapped, false)) return;  // the drawing program draws it at the moment
+        if (t.generation != e->generation) t.skip = 0;
+        advance(now);
+        if (t.skip) {
+            --t.skip;
+            t.last = clock_;
+            return;
+        }
+        count(t, kStageVisit);
+        if (const Match m = game.match(entity, e->templ); m != kMatches) {
+            count(t, m == kAbsent ? kNotHere : kTemplate);
+            if (!game.gone(entity, e->templ)) {  // the world can't say now
+                t.skip = kWaitSteps;
+                return;
+            }
+            if (t.held) release(t, game, game.models(event.frameBase));
+            t.waiting = {};
+            if (e->model.zero()) return finish(*e);
+            const uint32_t refusal = t.generation == e->generation ? t.refusal : e->refusal;
+            publish(*e, refusal ? kRefused : kLoading, refusal, false);
+            return rest(t, *e);
+        }
+        event.stackPtr = component(entity);
+        if (!event.stackPtr) {
+            t.skip = kRetrySteps;
+            return count(t, kNoBody);
+        }
+        step(event, game, *e, true);
+    }
+    size_t open() const { return open_.size(); }  // tests
 };
 }  // namespace kcm

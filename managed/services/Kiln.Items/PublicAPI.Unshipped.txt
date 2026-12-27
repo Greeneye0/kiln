@@ -336,6 +336,36 @@ static Kiln.SalvageResult.operator !=(Kiln.SalvageResult? left, Kiln.SalvageResu
 static Kiln.SalvageResult.operator ==(Kiln.SalvageResult? left, Kiln.SalvageResult? right) -> bool
 static Kiln.Items.Transfers.KeepAmount(Kiln.ItemId item, int amount, Kiln.EntityId owner = default(Kiln.EntityId), Kiln.TransferKinds kinds = Kiln.TransferKinds.Any) -> Kiln.TransferRule!
 static Kiln.Items.Transfers.KeptAmount(Kiln.ItemId item, Kiln.EntityId owner = default(Kiln.EntityId), Kiln.TransferKinds kinds = Kiln.TransferKinds.Any) -> uint
+Kiln.ContainerContentsEvent
+Kiln.ContainerContentsEvent.Came.get -> System.Collections.Generic.IReadOnlyList<Kiln.ItemCount>!
+Kiln.ContainerContentsEvent.Container.get -> Kiln.EntityId
+Kiln.ContainerContentsEvent.Incomplete.get -> bool
+Kiln.ContainerContentsEvent.Involves(Kiln.EntityId entity) -> bool
+Kiln.ContainerContentsEvent.Mod.get -> string?
+Kiln.ContainerContentsEvent.NetOf(Kiln.ItemId item) -> int
+Kiln.ContainerContentsEvent.Player.get -> Kiln.EntityId
+Kiln.ContainerContentsEvent.SeveralPlayers.get -> bool
+Kiln.ContainerContentsEvent.Step.get -> ulong
+Kiln.ContainerContentsEvent.Template.get -> System.Guid?
+Kiln.ContainerContentsEvent.Went.get -> System.Collections.Generic.IReadOnlyList<Kiln.ItemCount>!
+Kiln.ItemCount
+Kiln.ItemCount.Count.get -> int
+Kiln.ItemCount.Count.init -> void
+Kiln.ItemCount.Deconstruct(out Kiln.ItemId Item, out int Count) -> void
+Kiln.ItemCount.DisplayName.get -> string!
+Kiln.ItemCount.Equals(Kiln.ItemCount other) -> bool
+Kiln.ItemCount.Item.get -> Kiln.ItemId
+Kiln.ItemCount.Item.init -> void
+Kiln.ItemCount.ItemCount() -> void
+Kiln.ItemCount.ItemCount(Kiln.ItemId Item, int Count) -> void
+override Kiln.ContainerContentsEvent.ToString() -> string!
+override Kiln.ItemCount.GetHashCode() -> int
+override Kiln.ItemCount.ToString() -> string!
+static Kiln.ItemCount.operator !=(Kiln.ItemCount left, Kiln.ItemCount right) -> bool
+static Kiln.ItemCount.operator ==(Kiln.ItemCount left, Kiln.ItemCount right) -> bool
+static Kiln.Items.ContentsEventsAvailable.get -> bool
+static Kiln.Items.OnContentsChanged(System.Guid template, System.Action<Kiln.ContainerContentsEvent!>! handler) -> System.IDisposable!
+~override Kiln.ItemCount.Equals(object obj) -> bool
 Kiln.ItemSelector
 Kiln.ItemSelector.Equals(Kiln.ItemSelector? other) -> bool
 Kiln.ItemSelector.Or(Kiln.ItemSelector! other) -> Kiln.ItemSelector!

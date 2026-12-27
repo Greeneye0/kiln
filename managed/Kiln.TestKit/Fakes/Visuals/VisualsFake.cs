@@ -51,7 +51,7 @@ internal sealed unsafe class VisualsFake : IKitFake
         KitBackend.Instance.RegisterTable(Service, (nint)_table);
         FakeTables.Features([Visuals.EquipmentCapability, Visuals.GliderCapability, Visuals.ColorsCapability, Visuals.HeldGlowCapability,
             Visuals.BodyCapability, Visuals.BodyPartsCapability, Visuals.BodyColorsCapability, Visuals.HairColorsCapability,
-            global::Kiln.CreatureModels.Capability]);
+            global::Kiln.CreatureModels.Capability, PropModels.Capability]);
     }
 
     public void Start(KilnHarness harness)
@@ -59,7 +59,8 @@ internal sealed unsafe class VisualsFake : IKitFake
         VisualsRuntime.Reset();
         VisualsRuntime.ResetGlows();
         VisualsNative.Reset();
-        CreatureModelSync.Reset(new KitCreatureModelHost(harness));
+        CreatureModelSync.Reset(new KitCreatureModelHost(harness, CreatureModelSync.Live));
+        PropModelSync.Sync.Reset(new KitCreatureModelHost(harness, PropModelSync.Sync.Live));
         _ = KitFakes.State<VisualsFakeState>(harness);
     }
 
@@ -67,10 +68,15 @@ internal sealed unsafe class VisualsFake : IKitFake
     {
         var state = KitFakes.State<VisualsFakeState>(harness);
         lock (state.Gate) PruneRevokedLocked(harness, state);
-        if (!CreatureModelSync.Available) return;
+        PropModelLayers.Tick();
+        if (!CreatureModelSync.Available && !PropModelSync.Sync.Available) return;
         CreatureModelsFake.Draw(harness, KitFakes.State<CreatureModelsFakeState>(harness));
-        CreatureModelSync.ClientTick();
-        CreatureModelSync.ServerTick();
+        foreach (var sync in (ReadOnlySpan<ModelSync>)[CreatureModelSync.Sync, PropModelSync.Sync])
+        {
+            if (!sync.Available) continue;
+            sync.ClientTick();
+            sync.ServerTick();
+        }
     }
 
     public void End(KilnHarness harness)
@@ -83,6 +89,9 @@ internal sealed unsafe class VisualsFake : IKitFake
         }
         CreatureModelSync.ClearAll();  // Kiln.Creatures drops its layers with the world
         CreatureModelSync.Reset();
+        PropModelSync.Sync.ClearAll();
+        PropModelSync.Sync.Reset();
+        PropModelLayers.Reset();
         VisualsRuntime.Reset();
         VisualsRuntime.ResetGlows();
         VisualsNative.Reset();
@@ -93,7 +102,7 @@ internal sealed unsafe class VisualsFake : IKitFake
         CoverageKind.RecordingFake,
         [VisualsNative.Service, Visuals.EquipmentCapability, Visuals.GliderCapability, Visuals.SyncCapability, Visuals.ColorsCapability,
             Visuals.HeldGlowCapability, Visuals.BodyCapability, Visuals.BodyPartsCapability, Visuals.BodyColorsCapability, Visuals.HairColorsCapability,
-            global::Kiln.CreatureModels.Capability],
+            global::Kiln.CreatureModels.Capability, PropModels.Capability],
         "Kiln.Visuals' own code on the kit's kiln.visuals v2 table. Models per-owner priority layering, deterministic " +
         "owner tie-breaking, client local preview precedence over normal overrides, the base layer under every other " +
         "entry, Show/Hide/Recolor/Clear/ClearAll, dye, colour and behaviour flags, Effective queries, EffectiveChanged " +
@@ -103,7 +112,8 @@ internal sealed unsafe class VisualsFake : IKitFake
         "be toggled off per test. Not modelled: game binary hooks (ResolveEquipmentVisuals, ResolveSpawnEntityRequest, the " +
         "character render worker's colour and gradient taps), the ItemInfo colour copies, rendered 3D meshes, hide/blend masks, per-item colours (they need kiln.saves' instance " +
         "data and kiln.items' worn items), or remote client transport frames. Creature models (KilnHarness.CreatureModels): " +
-        "Kiln.Visuals' rows, states, refusals and CreatureModelChangedEvent on a fake game that draws a new model at the next step."));
+        "Kiln.Visuals' rows, states, refusals and CreatureModelChangedEvent on a fake game that draws a new model at the next step. " +
+        "Placed pieces' models (PropModels) run on the same fake, with PropModelChangedEvent; Hold, Draw, Refuse and Drawn take a piece too."));
 
     internal static void PruneRevokedLocked(KilnHarness harness, VisualsFakeState state)
     {

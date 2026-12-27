@@ -220,6 +220,7 @@ typedef struct KilnVisualsBodyShape {
 /* ---- creature models (0.2.0-dev.33.28): the model a living creature is drawn with ---- */
 #define KILN_VISUALS_CREATURE_MODELS_REPLACE 0x1u /* the owner's rows become exactly these */
 #define KILN_VISUALS_CREATURE_MODELS_DROP 0x2u    /* the bodies are gone (a world change): nothing to take off them */
+#define KILN_VISUALS_CREATURE_MODELS_FIXED 0x4u   /* since 1.0.0: the rows are placed props, a table of their own (8192) */
 
 /* creature_models: one creature of one owner. model_guid all zero takes the owner's row away. The row counts only while
  * the entity has template_guid. GUIDs are in the game's byte order. */
@@ -390,8 +391,12 @@ typedef struct KilnVisualsApi {
      * change is made inside the game's own drawing program, once the model is loaded. Tick thread (server or client).
      * A model this game doesn't have, or one with another skeleton, is kept as a REFUSED row: the call still succeeds.
      * KILN_ERR_INVALID_ARGUMENT: rows NULL with count > 0, row_size smaller than a row, entity 0, a zero template with a
-     * model, unknown flags. KILN_ERR_BUFFER_TOO_SMALL: more than 4096 changed creatures. KILN_ERR_UNAVAILABLE: the
-     * feature is off here (row visuals.creature_model). KILN_ERR_WRONG_THREAD. All or nothing. */
+     * model, unknown flags. KILN_ERR_BUFFER_TOO_SMALL: more than 4096 changed creatures
+     * (FIXED: 8192 placed props). KILN_ERR_UNAVAILABLE: the
+     * feature is off here (row visuals.creature_model). KILN_ERR_WRONG_THREAD. All or nothing.
+     * FIXED (1.0.0, row visuals.prop_model; older versions answer KILN_ERR_INVALID_ARGUMENT): the rows are placed props.
+     * REPLACE and DROP then touch those rows only. Any model fits a prop the game doesn't pose; the skeleton is checked
+     * at the change, so a posed prop can go from LOADING to REFUSED. */
     KilnResult (KILN_CALL* creature_models)(KilnOwner owner, const KilnVisualsCreatureModel* rows, uint32_t count,
                                             uint32_t row_size, uint32_t flags);
     /* Appended at 144. What one creature is drawn with, also one nobody changed (then OWN and its template's model).

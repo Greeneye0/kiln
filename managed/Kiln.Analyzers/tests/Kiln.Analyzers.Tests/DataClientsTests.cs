@@ -144,6 +144,8 @@ public sealed class DataClientsTests
         { "processing", """{ "seconds": 10, "running": { "sound": "hum" } }""", "mod" },
         { "menus", """{ "title": "Kiln" }""", "kiln" },
         { "containers", """{ "name": "Crate", "slots": 8 }""", "kiln" },
+        { "containers", """{ "name": "Shelf", "looks": [{ "model": "item:Prop_Decoration_T5_Shelf", "fullAtLeast": 0.5 }] }""", "kiln" },
+        { "containers", """{ "name": "Shelf", "looks": [{ "model": "models/full.glb", "fullAtLeast": 0.5 }] }""", "mod" },
         { "doors", """{ "name": "Door" }""", "kiln" },
         { "beds", """{ "name": "Bed" }""", "kiln" },
         { "seats", """{ "name": "Stool" }""", "kiln" },

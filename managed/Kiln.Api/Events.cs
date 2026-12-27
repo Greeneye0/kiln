@@ -302,6 +302,17 @@ public static class Events
         return Add(OnApi, mod, typeof(T), handler, priority, receiveCanceled, e => handler((T)e), null, filter);
     }
 
+    /// <summary>A service forwards a mod's filtered subscription. Keep the assembly of the code calling the service
+    /// for ownership on workers. A new API may stop before even validating the filter when the mod has gone.</summary>
+    internal static EventSubscription On<T>(string api, Assembly calling, Action<T> handler, Func<EventFilter> filter)
+        where T : KilnEvent
+    {
+        if (!ModContext.TryCaller(api, calling, out var mod, handler))
+            return Inert(mod, typeof(T), handler ?? (_ => { }), EventPriority.Normal, false);
+        ArgumentNullException.ThrowIfNull(handler);
+        return Add(api, mod, typeof(T), handler, EventPriority.Normal, false, e => handler((T)e), null, filter());
+    }
+
     /// <summary>Kiln's own handler of <typeparamref name="T"/> that runs before every mod's handler, also their
     /// <see cref="EventPriority.Highest"/> ones, whenever either subscribed: for a service that changes an event for everyone
     /// (kiln.combat's healing received scales a heal before any mod sees it), so the order never depends on who subscribed
