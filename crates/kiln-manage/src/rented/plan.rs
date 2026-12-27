@@ -29,6 +29,9 @@ const LOCAL_ONLY: [&str; 1] = ["kiln/state/server-library.lock"];
 
 /// The unit a path of the mirror belongs to; None outside the tracked places.
 pub fn unit_of(rel: &str) -> Option<String> {
+    if let Some(name) = rel.strip_prefix("kiln/config/emf/") && !name.is_empty() && !super::transport::emf_ini(name) {
+        return None;
+    }
     let rel = rel.trim_end_matches('/');
     if FILE_UNITS.contains(&rel) {
         return Some(rel.to_string());
@@ -130,6 +133,18 @@ impl Plan {
             v.extend(c.places());
         }
         v.into_iter().filter_map(|p| RPath::new(p).ok()).collect()
+    }
+
+    /// A new folder under another name may carry the same EMF id. Recheck the two listings
+    /// before uploading without treating the parent folders as units to replace or back up.
+    pub(super) fn watched(&self) -> Vec<RPath> {
+        let mut places = self.places();
+        if places.iter().any(|p| mirror::is_emf_unit(p.as_str())) {
+            places.retain(|p| !mirror::is_emf_unit(p.as_str()));
+            places.push(RPath::new("emf/mods").unwrap());
+            places.push(RPath::new("kiln/disabled/emf").unwrap());
+        }
+        places
     }
 }
 

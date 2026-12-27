@@ -269,7 +269,7 @@ fn emf_works_on_rented_servers_including_switch_on_ini_and_hand_placed_guard() {
     use kiln_manage::rented::{Auth, Protocol, RentedSpec};
 
     // Transport guard: emf/mods/... allowed, emf/emf_core.ini and bare emf/ refused
-    assert!(transport::may_write(&RPath::new("emf/mods").unwrap(), false));
+    assert!(!transport::may_write(&RPath::new("emf/mods").unwrap(), false));
     assert!(transport::may_write(&RPath::new("emf/mods/tamer/main.lua").unwrap(), false));
     assert!(!transport::may_write(&RPath::new("emf").unwrap(), false));
     assert!(!transport::may_write(&RPath::new("emf/emf_core.ini").unwrap(), false));
@@ -740,4 +740,39 @@ fn duplicate_sections_follow_the_first_like_the_loader() {
     assert_eq!(ensure_server_enabled_bytes(Some(first), "first"), None);
     let later = b"[first]\r\nx=y\r\n[FIRST]\r\nenabled=0";
     assert_eq!(ensure_server_enabled_bytes(Some(later), "first").unwrap(), b"[first]\r\nenabled=1\r\nx=y\r\n[FIRST]\r\nenabled=0");
+}
+
+#[cfg(feature = "rented")]
+#[test]
+fn review_rented_emf_switch_is_one_ini_only() {
+    use kiln_manage::rented::{path::RPath, plan, transport};
+    for invalid in ["emf/mods/..", "emf/mods/.", "emf/mods//x", "emf/mods/x.", "emf/mods/x ", "emf/mods/a\\b"] {
+        assert!(RPath::new(invalid).is_err());
+    }
+    for invalid in ["kiln/config/emf/world_settings/x.ini", "kiln/config/emf/emf_core.ini", "kiln/config/emf/test.json",
+                    "kiln/config/emf/.ini", "kiln/config/emf/bad..ini", "KILN/config/EMF/X.ini/more"] {
+        let p = RPath::new(invalid).unwrap();
+        assert!(!transport::may_write(&p, false) && !transport::may_delete_stored(&p), "{p}");
+        assert!(plan::unit_of(invalid).is_none(), "{p}");
+    }
+}
+
+#[cfg(all(unix, feature = "rented"))]
+#[test]
+fn review_rented_skips_no_links_in_a_folder_it_replaces() {
+    use kiln_manage::rented::{localfs::LocalFs, mirror::Layout, ops::{self, Request}, transport::Session, Auth, Protocol, RentedSpec};
+    let t = tmp("linked-file");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let host = t.0.join("host");
+    put(&host, "enshrouded_server.json", b"{}");
+    let spec = RentedSpec { host: "203.0.113.9".into(), port: 21, protocol: Protocol::FtpsExplicit, user: "u".into(),
+        auth: Auth::Password, dir: "/".into(), pin: None, plain_ok: false, limit_kib: 0, panel_url: None };
+    let layout = Layout::new(t.0.join("mirror"));
+    let mut s = Session::new(Box::new(LocalFs::new(host.clone())), 0);
+    let r = import_one(&dirs, &emf_lua_mod(&t.0, "one", "one", "1.0.0", ""), ModKind::Emf, "one");
+    let plan = ops::plan_at(&dirs, "r", layout.clone(), &mut s, &Request::Add { entries: vec![r] }, &mut NoProgress).unwrap();
+    ops::apply_at(&dirs, "r", &spec, layout.clone(), &mut s, &plan.id, &mut NoProgress).unwrap();
+    std::os::unix::fs::symlink(&dirs.root, host.join("emf/mods/one/extra")).unwrap();
+    let remove = Request::Remove { folder: "one".into() };
+    assert!(ops::plan_at(&dirs, "r", layout, &mut s, &remove, &mut NoProgress).is_err());
 }

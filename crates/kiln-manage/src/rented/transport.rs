@@ -1,6 +1,6 @@
 //! The file access a rented server gives: one trait for SFTP, FTP/FTPS and a folder on this PC, and the [`Session`]
 //! every caller goes through. The session is where the rules are kept, whatever the protocol:
-//! - **Where it writes** ([`may_write`]): only inside `kiln/` and `mods/` of the game folder, plus the game folder's own
+//! - **Where it writes** ([`may_write`]): inside `kiln/`, `mods/` and `emf/mods/<id>/`, plus the game folder's own
 //!   `dinput8.dll` while the Kiln install runs ([`Session::allow_proxy`]).
 //! - **What it deletes** ([`may_delete`]): only what the launcher first renamed to (or created under) a `.kiln-` name
 //!   in those folders, and a mod's `.disabled` switch. A live file or folder is never deleted by its own name, with one
@@ -137,10 +137,34 @@ fn top_is_ours(p: &RPath) -> bool {
     p.segments().next().is_some_and(|s| s.eq_ignore_ascii_case("kiln") || s.eq_ignore_ascii_case("mods")) || under_emf_mods(p)
 }
 
-/// May the launcher create, replace or rename something at `p`? Only inside `kiln/`, `mods/` and `emf/mods/` (the
-/// folders themselves too; never bare `emf/` or other files under `emf/`), and the game folder's `dinput8.dll` while
+fn emf_config(p: &RPath) -> bool {
+    let mut parts = p.segments();
+    ["kiln", "config", "emf"].iter().all(|s| parts.next().is_some_and(|n| n.eq_ignore_ascii_case(s)))
+}
+
+pub(super) fn emf_ini(name: &str) -> bool {
+    name.to_ascii_lowercase().strip_suffix(".ini").is_some_and(crate::emf_content::server_id)
+}
+
+fn emf_temp_ini(name: &str) -> bool {
+    TEMP_PREFIXES.iter().any(|prefix| name.strip_prefix(prefix).and_then(|s| s.split_once('-'))
+        .is_some_and(|(token, file)| token.len() == 8 && token.bytes().all(|b| b.is_ascii_hexdigit()) && emf_ini(file)))
+}
+
+fn emf_container(p: &RPath) -> bool {
+    p.as_str().eq_ignore_ascii_case("emf/mods") || p.as_str().eq_ignore_ascii_case("kiln/config/emf")
+}
+
+/// May the launcher create, replace or rename something at `p`? Only inside `kiln/`, `mods/` and `emf/mods/<id>/`
+/// (EMF containers themselves can only be created by mkdir_all), and the game folder's `dinput8.dll` while
 /// `proxy` (the Kiln install).
 pub fn may_write(p: &RPath, proxy: bool) -> bool {
+    if under_emf_mods(p) {
+        return p.segments().nth(2).is_some_and(|s| is_temp_name(s) || crate::emf_content::server_id(&s.to_ascii_lowercase()));
+    }
+    if emf_config(p) {
+        return p.depth() == 4 && (emf_ini(p.name()) || emf_temp_ini(p.name()));
+    }
     match p.depth() {
         0 => false,
         1 => top_is_ours(p) || (proxy && p.name().eq_ignore_ascii_case(PROXY)),
@@ -152,7 +176,10 @@ pub fn may_write(p: &RPath, proxy: bool) -> bool {
 /// launcher parked or staged), inside `kiln/`, `mods/` and `emf/mods/` below those folders.
 pub fn may_delete(p: &RPath) -> bool {
     if under_emf_mods(p) {
-        return p.depth() >= 3 && (p.name() == ".disabled" || p.segments().skip(2).any(is_temp_name));
+        return p.segments().nth(2).is_some_and(is_temp_name);
+    }
+    if emf_config(p) {
+        return p.depth() == 4 && emf_temp_ini(p.name());
     }
     p.depth() >= 2 && top_is_ours(p) && (p.name() == ".disabled" || p.segments().skip(1).any(is_temp_name))
 }
@@ -161,8 +188,8 @@ pub fn may_delete(p: &RPath) -> bool {
 /// Only inside `kiln/`, `mods/` and `emf/mods/` below those folders (where [`may_delete`] applies): never the game
 /// folder's own files, never those folders themselves.
 pub fn may_delete_stored(p: &RPath) -> bool {
-    if under_emf_mods(p) {
-        return p.depth() >= 3;
+    if under_emf_mods(p) || emf_config(p) {
+        return may_write(p, false);
     }
     p.depth() >= 2 && top_is_ours(p)
 }
@@ -329,6 +356,10 @@ impl Session {
         self.retry(|t, _| t.stat(p))
     }
 
+    pub(super) fn plain_stat(&mut self, p: &RPath) -> Result<Option<Entry>> {
+        self.retry(|t, _| t.stat_no_follow(p))
+    }
+
     pub(super) fn head(&mut self, p: &RPath, n: usize) -> Result<Option<Vec<u8>>> {
         self.retry_data(|t, _| t.head(p, n))
     }
@@ -456,7 +487,7 @@ impl Session {
         if p.is_root() || self.made.contains(p.as_str()) {
             return Ok(());
         }
-        if !may_write(p, false) {
+        if !may_write(p, false) && !emf_container(p) {
             return Err(refused("creating the folder", p));
         }
         let mut cur = RPath::root();
@@ -465,7 +496,8 @@ impl Session {
             if self.made.contains(cur.as_str()) {
                 continue;
             }
-            match self.stat(&cur)? {
+            let emf = under_emf_mods(p) || emf_config(p);
+            match if emf { self.plain_stat(&cur)? } else { self.stat(&cur)? } {
                 Some(e) if e.kind == Kind::Dir => {}
                 Some(e) if e.kind == Kind::Link => {
                     return Err(Error::new(ErrorCode::Refused, format!("{cur} on the server is a link: the launcher does not write through links")));
@@ -474,13 +506,13 @@ impl Session {
                 None => {
                     // `p` already passed `may_write(p, false)` above; when `p` is under `emf/mods`, its parent `emf`
                     // directory may be created as an ancestor even though bare `emf` is not directly writable.
-                    if !may_write(&cur, false) && !(under_emf_mods(p) && cur.as_str().eq_ignore_ascii_case("emf")) {
+                    if !may_write(&cur, false) && !emf_container(&cur) && !(under_emf_mods(p) && cur.as_str().eq_ignore_ascii_case("emf")) {
                         return Err(refused("creating the folder", &cur));
                     }
                     let c = cur.clone();
                     match self.retry(|t, _| t.mkdir(&c)) {
                         Ok(()) => {}
-                        Err(e) if e.code == ErrorCode::AlreadyExists => {}
+                        Err(e) if e.code == ErrorCode::AlreadyExists && (!emf || self.plain_stat(&cur)?.is_some_and(|e| e.kind == Kind::Dir)) => {}
                         Err(e) => return Err(e),
                     }
                 }
@@ -662,7 +694,7 @@ mod tests {
     #[test]
     fn writes_stay_inside_kiln_and_mods_and_the_loader_only_while_installing_kiln() {
         for ok in ["kiln", "mods", "kiln/mods/x", "KILN/Mods/x/a.dll", "mods/Hoarders Helper/mod.json", "kiln/.kiln-up-1/dinput8.dll",
-                   "emf/mods", "emf/mods/x", "EMF/Mods/x/main.lua"] {
+                   "emf/mods/x", "EMF/Mods/x/main.lua", "kiln/config/emf/x.ini"] {
             assert!(may_write(&p(ok), false), "{ok}");
         }
         for no in ["", "enshrouded_server.json", "savegame/x", "dinput8.dll", "emf", "emf/emf_core.ini", "emf/config/x.ini", "logs/a", "kilnx/a", "Mods.bak/x"] {

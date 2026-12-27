@@ -10,7 +10,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-/// Folders pulled whole: Kiln's mods and native mods, EML's, the switched-off engine mods, the kept player files of
+/// Tracked folders. Only the requested EMF switches are read (ops::emf_switches). Other trees are pulled whole:
+/// Kiln's mods and native mods, EML's, the switched-off engine mods, the kept player files of
 /// removed engine mods, EMF's mods and server ini switches, and the game folder's `mods` (ShroudForge, Enshwick, Flame,
 /// Shroudtopia).
 pub const TREES: [&str; 8] = ["kiln/mods", "kiln/native", "kiln/eml/mods", "kiln/disabled", "kiln/kept-mod-files", "kiln/config/emf", "emf/mods", "mods"];
@@ -143,11 +144,17 @@ pub struct Listing {
 }
 
 fn walk(s: &mut Session, dir: &RPath, depth: usize, out: &mut Listing) -> Result<()> {
-    let Some(entries) = s.list(dir)? else { return Ok(()) };
+    let Some(entries) = s.list(dir)? else {
+        out.skipped.push(format!("{dir}: listed folder could not be read"));
+        return Ok(());
+    };
     out.dirs.insert(dir.as_str().to_string());
     let mut names: BTreeSet<String> = BTreeSet::new();
     for e in entries {
         if super::transport::is_temp_name(&e.name) || e.name == "." || e.name == ".." {
+            if super::transport::is_temp_name(&e.name) && is_emf_unit(dir.as_str()) {
+                out.skipped.push(format!("{dir}/{}: staged file inside a mod", e.name));
+            }
             continue; // the launcher's own staged or parked trees
         }
         let p = match dir.child(&e.name) {
@@ -178,6 +185,18 @@ fn walk(s: &mut Session, dir: &RPath, depth: usize, out: &mut Listing) -> Result
                 out.files.insert(p.as_str().to_string(), Entry { name: n.to_string(), mtime: None, ..e });
             }
         }
+    }
+    Ok(())
+}
+
+pub(super) fn is_emf_unit(rel: &str) -> bool {
+    rel.starts_with("emf/mods/") || rel.starts_with("kiln/disabled/emf/")
+}
+
+/// A partial view cannot authorize replacing a whole mod, even with a matching receipt.
+pub(super) fn check_emf_listing(listing: &Listing) -> Result<()> {
+    if let Some(why) = listing.skipped.iter().find(|s| s.starts_with("emf/") || s.starts_with("kiln/disabled/emf")) {
+        return Err(Error::new(ErrorCode::Conflict, format!("Incomplete EMF listing: {why}")));
     }
     Ok(())
 }
@@ -221,6 +240,14 @@ pub fn list_remote(s: &mut Session) -> Result<Listing> {
     let mut out = Listing::default();
     let mut cache = BTreeMap::new();
     for t in TREES.iter().chain(FILES.iter()) {
+        if *t == "kiln/config/emf" { continue; }
+        if *t == "emf/mods" {
+            match s.plain_stat(&RPath::new("emf")?)? {
+                Some(e) if e.kind == Kind::Dir => {}
+                None => continue,
+                _ => return Err(Error::new(ErrorCode::Refused, "emf is not a plain server folder")),
+            }
+        }
         let l = list_path_cached(s, &RPath::new(t)?, &mut cache)?;
         // a single file only as a file (FILES): a folder at such a name is not followed
         if FILES.contains(t) && !l.dirs.is_empty() {
@@ -382,7 +409,19 @@ pub fn fingerprint_of(listing: &Listing, places: &[RPath]) -> BTreeMap<String, (
 pub fn fingerprint(s: &mut Session, places: &[RPath]) -> Result<BTreeMap<String, (u64, Option<i64>)>> {
     let mut out = BTreeMap::new();
     for p in places {
+        if matches!(p.as_str(), "emf/mods" | "kiln/disabled/emf") {
+            let mut dir = RPath::root();
+            for name in p.segments() {
+                dir = dir.child(name)?;
+                match s.plain_stat(&dir)? {
+                    None => break,
+                    Some(e) if e.kind == Kind::Dir => {}
+                    _ => return Err(Error::new(ErrorCode::Conflict, format!("{dir} is not a plain folder"))),
+                }
+            }
+        }
         let l = list_path(s, p)?;
+        check_emf_listing(&l)?;
         for (k, e) in l.files {
             out.insert(k, (e.size, e.mtime));
         }
