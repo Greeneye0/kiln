@@ -428,7 +428,7 @@ struct OwnerSlot {
     bool window_saturated = false;
     bool saved_over_reported = false;
     bool client_keys_over16_warned = false;
-    uint64_t last_full_sig = 0;
+    uint64_t last_full_sig = 0, last_full_step = 0;
 
     alignas(16) std::array<BuffRow, kBank> bank{};              // 1,344 bytes, stable address
     alignas(16) std::array<BuffRow, kWindow> capture_scratch{}; // 192 bytes, stable address
@@ -814,7 +814,7 @@ class Manager {
                 }
                 if (!matched && !has_free) {
                     out.refused_full = true;
-                    record_full_refusal_locked(*owner, phys, item_id, type_id);
+                    record_full_refusal_locked(*owner, item_id, type_id);
                 }
             }
             return out;  // Fallthrough: stock FindSlot runs unchanged
@@ -892,7 +892,7 @@ class Manager {
             out.action = LookupAction::Handled;
             out.result = {kFindSlotMiss, {}, 0u, nullptr};
             out.refused_full = true;
-            if (log_refusal) record_full_refusal_locked(*owner, phys, item_id, type_id);
+            if (log_refusal) record_full_refusal_locked(*owner, item_id, type_id);
             return out;
         }
 
@@ -1269,29 +1269,15 @@ class Manager {
         return nullptr;
     }
 
-    // Rate-limit hash of (item, type, current holder types) so repeated ticks/retries don't spam the 64-entry ring.
-    uint64_t refusal_sig_locked(const OwnerSlot& owner, const std::array<BuffRow, kWindow>& phys, uint32_t item,
-                                uint32_t type) const noexcept {
-        uint64_t h = 14695981039346656037ull;
-        auto mix = [&](uint32_t v) {
-            h ^= v;
-            h *= 1099511628211ull;
-        };
-        mix(item);
-        mix(type);
-        for (const BuffRow& r : phys) mix(r.occupied() ? r.type : 0u);
-        if (owner.bank_active) {
-            for (uint32_t j = 0; j < owner.hwm; ++j) mix(owner.bank[j].occupied() ? owner.bank[j].type : 0u);
-        }
-        return h ? h : 1ull;
-    }
-
-    void record_full_refusal_locked(OwnerSlot& owner, const std::array<BuffRow, kWindow>& phys, uint32_t item,
-                                    uint32_t type) {
-        const uint64_t sig = refusal_sig_locked(owner, phys, item, type);
-        if (owner.last_full_sig == sig) return;
+    // Coalesce preflight and apply on the same step. The consumer enforces the
+    // minute limit using a monotonic clock, independent of the simulation rate.
+    void record_full_refusal_locked(OwnerSlot& owner, uint32_t item, uint32_t type) {
+        const uint64_t sig = item ? uint64_t{item} << 32 : type;
+        const auto now = step();
+        if (owner.last_full_sig == sig && owner.last_full_step == now) return;
         owner.last_full_sig = sig;
-        refusals_.push({step(), owner.entity, item, type, KILN_BUFF_ROOM_REFUSED_FULL});
+        owner.last_full_step = now;
+        refusals_.push({now, owner.entity, item, type, KILN_BUFF_ROOM_REFUSED_FULL});
     }
 
     // Window placement ("Select, do not physically sort"):

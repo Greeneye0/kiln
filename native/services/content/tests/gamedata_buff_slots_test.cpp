@@ -898,6 +898,11 @@ void test_capacity_128_refusal_and_lifecycle() {
               refs[0].type == ids[128] && refs[0].step == 100,
           "REFUSED_FULL carries player, item, type and step");
 
+    h.mgr.set_step(4100);
+    check(!h.can_use(gc, ids[128], 0x5C8011u) &&
+              h.mgr.service_take_refusals(refs, 8, &rcnt) == KILN_OK && rcnt == 1,
+          "an identical refusal can reach the minute limiter again after the original step");
+
     // Check service_rows count-only & short-buffer contracts!
     uint32_t total_rows = 0;
     check(h.mgr.service_rows(3, true, nullptr, 0, &total_rows) == KILN_OK && total_rows == 112,
