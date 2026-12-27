@@ -4710,6 +4710,12 @@ fn optiscaler_dbghelp_wine_and_vk_insert_conflict_emit_findings() {
     assert_eq!(dbg.level, Level::Problem);
     assert!(dbg.text.contains("dbghelp.dll") && dbg.text.contains("dxgi.dll"), "{}", dbg.text);
 
+    // once a start shows .NET up beside it (Kiln repairs that now), it is no problem any more
+    let log = std::fs::read_to_string(f.game.join("kiln/logs/kiln.log")).unwrap();
+    f.w("kiln/logs/kiln.log", format!("{log}[I 11:00:00.200] [kiln] clr: .NET up in 42 ms, Kiln.Host initialised in 15 ms\n"));
+    assert!(!build(&input).findings.iter().any(|x| x.id == "optiscaler-dbghelp-wine" || x.id == "foreign-dbghelp"));
+    f.w("kiln/logs/kiln.log", log);
+
     let key = finding(&r, "optiscaler-menu-key");
     assert_eq!(key.level, Level::Warning);
     assert!(key.text.contains("Insert"), "{}", key.text);
@@ -4759,6 +4765,49 @@ fn optiscaler_dbghelp_wine_and_vk_insert_conflict_emit_findings() {
     f.w("kiln/config/keybinds.json", br#"{"bindings":{"kiln.menu":"F8"}}"#);
     std::fs::write(kb_dir.join("keybinds.json"), "{bad json").unwrap();
     assert_eq!(finding(&build(&input), "optiscaler-menu-key").level, Level::Warning);
+}
+
+/// A server tool's own dbghelp.dll beside the game under Wine: .NET did not start (0x8007013d) and no C# mod ran.
+#[test]
+fn a_tools_dbghelp_is_named_and_is_the_likely_reason_when_net_did_not_start() {
+    let f = Fx::healthy("foreign-dbghelp");
+    let wide = |s: &str| -> Vec<u8> { s.encode_utf16().flat_map(|u| u.to_le_bytes()).collect() };
+    let mut version = vec![0u8; 6];
+    for (key, value) in [("VS_VERSION_INFO", ""), ("CompanyName", "Some\nCompany"), ("FileDescription", "Some Tool")] {
+        version.extend(wide(&format!("{key}\0")));
+        version.resize(version.len().next_multiple_of(4), 0);
+        version.extend(wide(&format!("{value}\0")));
+        version.resize(version.len().next_multiple_of(4) + 6, 0);
+    }
+    f.w("dbghelp.dll", crate::pe::build_test_dll(&["MiniDumpWriteDump"], &version));
+    let mut input = f.input();
+    input.install.as_mut().unwrap().platform = Platform::Wine;
+    let r = build(&input);
+    let note = finding(&r, "foreign-dbghelp");
+    assert_eq!(note.level, Level::Info);
+    assert!(note.text.contains("dbghelp.dll") && note.text.contains("(Some Tool, Some?Company)"), "{}", note.text);
+
+    let failed = "[I 11:00:00.000] [kiln] Kiln 0.2.0-dev.22 starting (pid 412)\n\
+        [W 11:00:00.050] [kiln] clr: load_assembly(Kiln.Api.dll) failed (0x8007013d); trying the isolated loader\n\
+        [E 11:00:00.060] [kiln] clr: loading Kiln.Host.Entry.Init failed (0x8007013d)\n\
+        [I 11:00:00.100] [kiln] boot complete; handing control to the game\n";
+    f.w("kiln/logs/kiln.log", failed);
+    let r = build(&input);
+    let why = finding(&r, "foreign-dbghelp");
+    assert_eq!(why.level, Level::Problem);
+    assert!(why.text.contains("likely reason") && why.text.contains("Move it out of the game folder") && why.text.contains("update Kiln"), "{}", why.text);
+    assert_eq!(finding(&r, "clr-failed").level, Level::Problem);
+    // EML's own loader has only that one function too
+    f.w("dbghelp.dll", crate::pe::build_test_dll(&["MiniDumpWriteDump"], b"EML_LOG_FILE_PATH"));
+    assert!(finding(&build(&input), "foreign-dbghelp").text.contains("(EML"));
+
+    // on Windows .NET asks dbghelp.dll for nothing: not the reason there
+    input.install.as_mut().unwrap().platform = Platform::Windows;
+    assert!(!build(&input).findings.iter().any(|x| x.id == "foreign-dbghelp"));
+    f.w("dbghelp.dll", crate::pe::build_test_dll(&["MiniDumpWriteDump"], b"a tool"));
+    let r = build(&input);
+    assert_eq!(finding(&r, "foreign-dbghelp").level, Level::Info);
+    assert!(finding(&r, "foreign-dbghelp").text.contains("no name or version in it"));
 }
 
 #[test]

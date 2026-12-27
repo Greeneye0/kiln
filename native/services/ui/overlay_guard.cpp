@@ -480,9 +480,11 @@ bool overlay_guard_start() noexcept {
             logf(KILN_LOG_INFO, "ui: OptiScaler.ini is in the game folder, but no OptiScaler DLL next to it; Kiln's overlay is not changed by it");
         }
         if (under_wine() && dbghelp_is_optiscaler(optiscaler)) {
-            logf(KILN_LOG_WARN,
-                 "ui: OptiScaler is installed as dbghelp.dll under Wine/Proton, which breaks .NET host startup (error 0x8007013d); "
-                 "rename dbghelp.dll to dxgi.dll and change WINEDLLOVERRIDES from dbghelp=n,b to dxgi=n,b");
+            // the core repairs what kept .NET from starting beside it (core/src/clr_imports.h) and says so when it could not
+            logf(KILN_LOG_INFO,
+                 "ui: OptiScaler is installed as dbghelp.dll under Wine/Proton; Kiln gives .NET the system's own functions beside it. "
+                 "If C# mods do not load all the same (error 0x8007013d), rename dbghelp.dll to dxgi.dll and change WINEDLLOVERRIDES from "
+                 "dbghelp=n,b to dxgi=n,b");
         }
         // Drawing off by the player's switch, or stepping aside for another layer on the game's presents: one line that
         // names it and says what the Mods entry does then (the game's own Mods rows, never a menu Kiln cannot draw). A

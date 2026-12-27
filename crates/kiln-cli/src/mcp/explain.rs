@@ -165,7 +165,7 @@ pub fn explain(text: &str) -> Explained {
     if !st.clr_started && !st.clr_errors.is_empty() {
         add(&mut f, "clr-failed", "problem",
             format!("Kiln's .NET host failed to start ({}); C# mods did not load and any kiln/state/mods.json from an earlier run is stale", quote(&st.clr_errors[0], &r)),
-            Some("if running OptiScaler as dbghelp.dll under Wine/Proton (0x8007013d), rename dbghelp.dll to dxgi.dll; otherwise repair the Kiln runtime and inspect [kiln] clr: / [hostfxr] lines before boot complete"));
+            Some("if running OptiScaler as dbghelp.dll under Wine/Proton (0x8007013d), rename dbghelp.dll to dxgi.dll; another tool's dbghelp.dll in the game folder does the same under Wine: move it out or update Kiln; otherwise repair the Kiln runtime and inspect [kiln] clr: / [hostfxr] lines before boot complete"));
     }
     if let Some(words) = &st.world_writes_off {
         add(&mut f, "world-writes-off", "problem",
@@ -207,7 +207,8 @@ pub fn explain(text: &str) -> Explained {
             continue;
         };
         let m = p.message.as_str();
-        if m.contains("OptiScaler is loaded as dbghelp.dll") || m.contains("OptiScaler is installed as dbghelp.dll") {
+        // the core's word, when .NET did not start; kiln.ui's "is installed as" alone is no fault since Kiln repairs it
+        if m.contains("OptiScaler is loaded as dbghelp.dll") || (m.contains("OptiScaler is installed as dbghelp.dll") && !st.clr_started) {
             if !f.iter().any(|x| x.id == "optiscaler-dbghelp-wine") {
                 add(&mut f, "optiscaler-dbghelp-wine", "problem",
                     "OptiScaler is loaded as dbghelp.dll under Wine/Proton, which breaks Kiln's .NET host startup (error 0x8007013d) so C# mods do not load".into(),
