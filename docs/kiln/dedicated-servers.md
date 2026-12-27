@@ -462,6 +462,11 @@ the default applies. (On a player's own game the folder is often another one: [f
 | `characters.json` | `importProgress`, `storage`: whether the server takes the progress and storage a character brings | [services/character-data.md](services/character-data.md) |
 | `combat.json` | `meleeSampling: false` turns melee hit sampling off (read at start) | [services/combat.md](services/combat.md) |
 | `build.json` | `fixBaseWaterSave` (default `true`): with Kiln's save regions on (`build.persist`), base water saved from then on comes back where it was after a restart (water a base edge cuts in half may still be lost); `false` leaves the game's own save, which moves it half a metre at each restart (read at start, since 0.2.0-dev.32.17) | [services/build.md](services/build.md#water-since-020-dev3217) |
+| `build.json` (also) | room for large worlds: `voxelStoreDynamic`, `fogStoreDynamic`, `waterStoreDynamic`, `fogJobOverflow` (all default `true`), `waterStoreMaxMiB` (default `0`, no cap), `waterStoreCapForVanilla` (default `false`) | [services/build.md](services/build.md) |
+| `rules.json` | the server's rules, such as `allowCharacterFlight` (default `true` since 0.2.0-dev.33.27) and `allowNoClip` (default `false`) | [services/rules.md](services/rules.md) |
+| `content.json` | `expandedRoom` (default `true`): Kiln's longer lists for effects and creature templates | [services/gamedata.md](services/gamedata.md) |
+| `vfx.json` | `expandedRoom` (default `true`): room for more particle effects | [services/vfx.md](services/vfx.md) |
+| `skills.json` | `purchaseBurstFix` (default `true`) | [services/skills.md](services/skills.md) |
 
 ```json
 { "fixBaseWaterSave": false }
