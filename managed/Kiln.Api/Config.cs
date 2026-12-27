@@ -217,6 +217,8 @@ public abstract partial class ConfigFile
             if (n.IsSection) Collect(n.Children, [.. chain, n]);
             else
             {
+                if (n.Condition is not null || Array.Exists(chain, s => s.Condition is not null))
+                    n.Conditions = Array.AsReadOnly(Conditions(n, chain).ToArray());
                 _values.Add((n, chain));
                 _byPath[n.Path] = (n, chain);
             }
@@ -316,28 +318,33 @@ public abstract partial class ConfigFile
     /// <exception cref="KeyNotFoundException">unknown path</exception>
     public bool IsUsed(string path, Func<string, object?>? valueOf = null)
     {
-        var (node, chain) = Find(path);
-        return Unmet(node, chain, valueOf ?? Get) is null;
+        return Unmet(Find(path).Node, valueOf ?? Get) is null;
     }
 
     /// <summary>The first condition that does not hold for the entry (its own and its sections', then those of the settings they
     /// name), and whether the entry is left out rather than greyed out for it; null: it is used. (Kiln.Ui)</summary>
     internal (ConfigCondition Needs, bool Hide)? UnmetCondition(string path, Func<string, object?> valueOf) =>
-        _byPath.TryGetValue(path, out var e) ? Unmet(e.Node, e.Chain, valueOf) : null;
+        _byPath.TryGetValue(path, out var e) ? Unmet(e.Node, valueOf) : null;
 
-    // Conditions have no circles (ConfigSchema.ResolveConditions): one names an entry of its own class, whose sections are the
-    // ones around the condition's owner, so this ends. One that hides wins over one that only greys out.
-    private (ConfigCondition Needs, bool Hide)? Unmet(ConfigNode node, ConfigNode[] chain, Func<string, object?> valueOf)
+    // A condition names a sibling. Its enclosing sections have already been checked, so follow only the sibling's
+    // own condition. Recursing into each sibling's sections would multiply the work with every level of nesting.
+    private (ConfigCondition Needs, bool Hide)? Unmet(ConfigNode node, Func<string, object?> valueOf)
     {
-        (ConfigCondition Needs, bool Hide)? first = null;
-        foreach (var c in Conditions(node, chain))
+        ConfigCondition? first = null;
+        for (var i = 0; i < node.Conditions.Count; i++)
         {
-            var unmet = !c.Holds(valueOf(c.Path)) ? c : _byPath.TryGetValue(c.Path, out var other) ? Unmet(other.Node, other.Chain, valueOf)?.Needs : null;
-            if (unmet is null) continue;
-            if (c.Hide) return (unmet, true);
-            first ??= (unmet, false);
+            var condition = node.Conditions[i];
+            var next = condition;
+            // ResolveConditions removes cycles. Bound the walk also for ambiguous dotted [ConfigKey] paths.
+            for (var left = _values.Count; first is null && left > 0; left--)
+            {
+                if (!next.Holds(valueOf(next.Path))) first = next;
+                else if (_byPath.TryGetValue(next.Path, out var other) && other.Node.Condition is { } sibling) next = sibling;
+                else break;
+            }
+            if (first is not null && condition.Hide) return (first, true);
         }
-        return first;
+        return first is null ? null : (first, false);
     }
 
     private static IEnumerable<ConfigCondition> Conditions(ConfigNode node, ConfigNode[] chain)
@@ -684,7 +691,7 @@ public abstract partial class ConfigFile
         return new ConfigEntry(node.Path, node.TypeName, node.Comment, node.Default, running, file, node.Min, node.Max,
             node.Options, node.RequiresRestart, node.Synced)
         {
-            ShowWhen = [.. Conditions(node, chain)],
+            ShowWhen = node.Conditions,
             FromServer = IsFromServer(node.Path), Personal = node.Personal, ServerReads = node.ServerReads, Step = node.Step, SoftMin = node.SoftMin, SoftMax = node.SoftMax,
 #pragma warning disable KILNX033 // the display tags of mod API 0.2.35 and setting previews
             Unit = node.Unit, Preview = node.Preview, OptionPreviews = node.OptionPreviews,

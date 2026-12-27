@@ -175,6 +175,9 @@ public sealed class ItemPickerAttribute(params string[] categories) : Attribute
 [AttributeUsage(AttributeTargets.Property | AttributeTargets.Field)]
 public sealed class ShowWhenAttribute(string setting, params object[] values) : Attribute
 {
+    // An explicit null as the last argument can bind to the whole params array. It is not an omitted value.
+    internal bool MissingValues { get; } = values is null;
+
     /// <summary>The other setting's C# name, as given.</summary>
     public string Setting { get; } = setting;
 
@@ -204,7 +207,12 @@ public sealed record ConfigCondition(string Path, IReadOnlyList<object> Values, 
 {
     /// <summary>Whether <paramref name="value"/> is one of <see cref="Values"/>. It may be of the entry's own type or as a form
     /// holds it: an enum's option by name (any case), a number of another type or as text, a duration as text.</summary>
-    public bool Holds(object? value) => Values.Any(v => ConfigSchema.SameValue(v, value));
+    public bool Holds(object? value)
+    {
+        for (var i = 0; i < Values.Count; i++)
+            if (ConfigSchema.SameValue(Values[i], value)) return true;
+        return false;
+    }
 }
 
 /// <summary>Kiln's Settings inspector shows a local PNG image (or an animated frame from a PNG sprite sheet) under this

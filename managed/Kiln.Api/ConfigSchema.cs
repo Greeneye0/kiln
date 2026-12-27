@@ -80,6 +80,8 @@ internal sealed class ConfigNode
     public string Member { get; init; } = "";
     /// <summary>[ShowWhen] on this entry or section, when valid (<see cref="ConfigSchema.ResolveConditions"/>); else null.</summary>
     public ConfigCondition? Condition { get; set; }
+    /// <summary>The entry's conditions including its sections, in display order. Shared by successive reads.</summary>
+    public IReadOnlyList<ConfigCondition> Conditions { get; set; } = [];
     /// <summary>A section that starts closed: [Collapsed] on it, its class or a section around it.</summary>
     public bool Collapsed { get; init; }
     public List<ConfigNode> Children { get; } = new();
@@ -189,6 +191,8 @@ internal static class ConfigSchema
                 nodes.Add(node);
                 continue;
             }
+            if (m.IsDefined(typeof(CollapsedAttribute)))
+                tagWarnings?.Add($"entry '{path}': [Collapsed] only applies to a section; it is ignored");
             var (min, max) = RangeOf(m.GetCustomAttributes());
             if ((min is not null || max is not null) && kind is not (ConfigValueKind.Int or ConfigValueKind.Float or ConfigValueKind.Duration) &&
                 !(kind == ConfigValueKind.List && elementKind is ConfigValueKind.Int or ConfigValueKind.Float))
@@ -263,20 +267,25 @@ internal static class ConfigSchema
                 Wrong($"names a {KindName(other.Kind)}, and it needs a bool, an enum, a number or a text");
                 continue;
             }
-            object?[] given = tag.Values.Count > 0 ? [.. tag.Values] : [true];
-            var values = new object[given.Length];
-            var bad = Array.FindIndex(given, v => !ConditionValue(other, v, out _));
-            if (bad >= 0)
+            if (tag.MissingValues)
             {
-                Wrong($"needs the value {Short(Convert.ToString(given[bad], CultureInfo.InvariantCulture) ?? "null")}, which '{other.Path}' ({KindName(other.Kind)}) cannot have");
+                Wrong("has a null value");
                 continue;
             }
-            for (var i = 0; i < given.Length; i++)
+            IReadOnlyList<object> given = tag.Values.Count > 0 ? tag.Values : [true];
+            var values = new List<object>(given.Count);
+            foreach (var input in given)
             {
-                ConditionValue(other, given[i], out var v);
-                values[i] = v!;
+                if (ConditionValue(other, input, out var v))
+                {
+                    values.Add(v!);
+                    continue;
+                }
+                var text = input is null ? "null" : Short(Convert.ToString(input, CultureInfo.InvariantCulture) ?? "");
+                Wrong($"needs the value {text}, which '{other.Path}' ({KindName(other.Kind)}) cannot have");
+                break;
             }
-            node.Condition = new ConfigCondition(other.Path, values, tag.Hide);
+            if (values.Count == given.Count) node.Condition = new ConfigCondition(other.Path, values.AsReadOnly(), tag.Hide);
         }
         // a circle: every condition in it goes. An entry has one condition and it names an entry of the same class, so walking on
         // from an entry either ends or comes back to one already seen.
@@ -303,12 +312,21 @@ internal static class ConfigSchema
         var fits = other.Kind switch
         {
             ConfigValueKind.Bool => given is bool,
-            ConfigValueKind.Enum => given is string || given?.GetType() == other.ClrType,
+            // Only named choices can make a round trip through the file, including for [Flags].
+            ConfigValueKind.Enum => given is string || given?.GetType() == other.ClrType && Enum.IsDefined(other.ClrType, given),
             ConfigValueKind.Int => given is sbyte or byte or short or ushort or int or uint or long or ulong,
             ConfigValueKind.Float => given is sbyte or byte or short or ushort or int or uint or long or ulong or float or double,
             _ => given is string,  // a text, a duration
         };
-        return fits && FromObject(other, given, out value, out _) && value is not null;
+        if (!fits) return false;
+        try
+        {
+            return FromObject(other, given, out value, out _) && value is not null;
+        }
+        catch (Exception e) when (e is ArgumentException or OverflowException or FormatException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Whether a condition's value <paramref name="need"/> (of its entry's type) is <paramref name="value"/>, which is
@@ -324,18 +342,24 @@ internal static class ConfigSchema
             case Enum e:
                 return value is string name && Enum.TryParse(e.GetType(), name, ignoreCase: true, out var option) && Equals(option, need);
             case TimeSpan t:
-                return value is string text && Durations.TryParse(text, out var d) && d == t;
+                return value is string text && Durations.TryParse(text, out var duration) && duration == t;
         }
-        if (value is bool or Enum or not IConvertible) return false;
+        if (value is not (sbyte or byte or short or ushort or int or uint or long or ulong or float or double or decimal or string)) return false;
+        // Compare at the precision of the declared type. A relative tolerance can make adjacent integers equal.
+        if (need is float f)
+            return value is string fs ? float.TryParse(fs, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) && parsed == f
+                : Convert.ToSingle(value, CultureInfo.InvariantCulture) == f;
+        if (need is double d)
+            return value is string ds ? double.TryParse(ds, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && number == d
+                : Convert.ToDouble(value, CultureInfo.InvariantCulture) == d;
         try
         {
-            var v = Convert.ToDecimal(value is string s ? decimal.Parse(s, NumberStyles.Float, CultureInfo.InvariantCulture) : value, CultureInfo.InvariantCulture);
-            // a float is compared as one: 0.1f is 0.10000000149 as a double, and a form's slider says 0.1
-            return need is float f ? (float)v == f : need is double n ? Math.Abs((double)v - n) <= 1e-9 * Math.Max(1, Math.Abs(n)) : v == Convert.ToDecimal(need, CultureInfo.InvariantCulture);
+            var v = value is string s ? decimal.Parse(s, NumberStyles.Float, CultureInfo.InvariantCulture) : Convert.ToDecimal(value, CultureInfo.InvariantCulture);
+            return v == Convert.ToDecimal(need, CultureInfo.InvariantCulture);
         }
         catch (Exception x) when (x is FormatException or OverflowException or InvalidCastException)
         {
-            return need is float or double && value is not string && Convert.ToDouble(value, CultureInfo.InvariantCulture).Equals(Convert.ToDouble(need, CultureInfo.InvariantCulture));
+            return false;
         }
     }
 
