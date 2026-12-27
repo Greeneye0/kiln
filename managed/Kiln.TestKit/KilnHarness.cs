@@ -504,6 +504,9 @@ public sealed partial class KilnHarness : IDisposable
         }
     }
 
+    /// <summary>A service of Kiln's ends an owner of its own (<see cref="IKilnBackend.OwnerRevoke"/>), as the loader ends a mod's.</summary>
+    internal void RevokeOwner(ulong owner) => _host.OwnerRevoke(owner);
+
     /// <summary>The <see cref="IHostServices"/> the loader runs on: owners from the kit's backend, lines as "host".</summary>
     private sealed class HarnessHost(KilnHarness harness) : IHostServices
     {
@@ -517,6 +520,7 @@ public sealed partial class KilnHarness : IDisposable
             if (harness.EntitiesFake is { } world) EcsWritesLogic.Retire(world.Reads, owner);  // kiln.world's owner-retiring observer
             harness.TimeFake?.Revoke(owner);   // kiln.time's: the owner's speed hold goes
             harness.GateIfUsed?.Revoke(owner);  // kiln.gate's: its holds go, the fields get back the values beneath
+            KitFakes.State<ItemsStorageKitState>(harness).Fake?.Revoke(owner);  // kiln.items.storage's: its registrations end, their records park
         }
 
         public void Log(LogLevel level, string text)

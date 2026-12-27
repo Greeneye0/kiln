@@ -173,6 +173,8 @@ internal sealed class KitBackend : IKilnBackend, ICapabilityOverrides
         return owner;
     }
 
+    public void OwnerRevoke(ulong owner) => _harness?.RevokeOwner(owner);
+
     /// <summary>What a native owner id stands for: <c>mod:&lt;id&gt;</c>, <c>host</c>, or <c>kiln</c> for 0.</summary>
     public string OwnerName(ulong owner)
     {

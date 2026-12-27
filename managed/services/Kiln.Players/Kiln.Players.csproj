@@ -32,6 +32,7 @@
     <InternalsVisibleTo Include="Kiln.Blocks" />
     <!-- the glider a player is seen with (PlayerGlideEvent.ShownGlider, 1.0) -->
     <InternalsVisibleTo Include="Kiln.Visuals" />
+    <InternalsVisibleTo Include="Kiln.Visuals.Tests" />
   </ItemGroup>
   <ItemGroup>
     <!-- RespawnKind by the game's PlayerSpawnType names (0.2.0-dev.32.37) -->

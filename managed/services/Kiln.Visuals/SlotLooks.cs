@@ -244,7 +244,7 @@ internal static class SlotLooksRuntime
         }
         if (glider && !GliderSlots.IsGlider(cell.Item))
         {
-            Tell($"glider:{look.Slot.FullId}:{cell.Item.Value}", $"{cell.DisplayName} in {look.Slot.FullId} is no glider, so it is not shown as one.");
+            Tell($"glider:{look.Slot.FullId}:{cell.Item.Value}", $"{cell.DisplayName} in {look.Slot.FullId} is no glider, or its mod is gone: it is not shown.");
             return;
         }
         var flags = look.Flags & ~VisualOverrideFlags.ClearDye;
