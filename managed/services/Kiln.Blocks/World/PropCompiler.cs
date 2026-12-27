@@ -202,13 +202,31 @@ internal static partial class Compiler
         var stripModelAnimation = station;
         if (v.Model is { } model)
         {
+            var gltf = IsGltf(model);
+            var byItem = !gltf && model.StartsWith("item:", StringComparison.Ordinal);
+            var byGuid = !gltf && !byItem && Guid.TryParse(model, out _);
+            var itemFrom = byItem ? model[5..].Trim() : null;
+            if (byItem && itemFrom!.Length == 0)
+                throw new BlockError(ctx.Block, "visual.model", "\"item:\" needs an item's name");
+            if (!gltf && !byItem && !byGuid)
+                throw new BlockError(ctx.Block, "visual.model", $"\"{model}\" is neither \"item:<name>\" nor the GUID of a model your assets/assets.json serves");
+
             if (b is DoorBlock)
-                ctx.Warn("visual.model", "a door's opening, moving collision panel and path blocking run through its starter's animation graph, so Kiln keeps that graph; a rigid model on a door will not draw in a player's game (use visual.like to name a game door instead)");
+                ctx.Warn("visual.model", "a door's opening, moving collision panel and path blocking run through its starter's animation graph, so Kiln keeps that graph; a rigid model on a door most likely won't draw in a player's game (use visual.like to name a game door instead)");
             else if (b is ContainerBlock { Lid: { Moves: true } lid } && (lid.Graph != null || lid.OpenState != null || lid.ShutState != null))
-                ctx.Warn(lid.Graph != null ? "lid.graph" : "lid", "a lid animation graph and a rigid visual.model contradict each other; Kiln leaves the animation graph in place, so a rigid model will not draw in a player's game (drop lid.graph or set lid.moves = false for a rigid model)");
-            else
+            {
+                if (byItem && FurnitureRigs.MatchesGraph(d.Starter, lid.Graph, itemFrom!))
+                {
+                    // Exact rig match with the chosen lid graph: keep the animation graph without warning.
+                }
+                else if (gltf || (byItem && FurnitureRigs.IsKnownRigid(itemFrom!)))
+                    ctx.Warn(lid.Graph != null ? "lid.graph" : "lid", "a lid animation graph and a rigid visual.model contradict each other; Kiln leaves the animation graph in place, so a rigid model most likely won't draw in a player's game (drop lid.graph or set lid.moves = false for a rigid model)");
+                else
+                    ctx.Warn(lid.Graph != null ? "lid.graph" : "lid", "keeps the animation graph; a model that isn't skinned for it most likely won't draw");
+            }
+            else if (station || !byItem || !FurnitureRigs.MatchesStarter(d.Starter, itemFrom!))
                 stripModelAnimation = true;
-            if (IsGltf(model))
+            if (gltf)
             {
                 // a model of the mod's own: kiln cook makes it from the file (tools/modelcook finds it in blocks/*.json), under the GUID that follows from its path
                 var full = BlockFiles.InMod(ctx, model, "visual.model");
@@ -228,13 +246,11 @@ internal static partial class Compiler
                 if (stripModelAnimation) d.Refs["equipment.cursorSkinnedModel"] = "none";
                 d.Low.Json["model"] = new JsonObject { ["file"] = model, ["guid"] = guid };
             }
-            else if (model.StartsWith("item:", StringComparison.Ordinal))
+            else if (byItem)
             {
-                from = model[5..].Trim();
-                if (from.Length == 0)
-                    throw new BlockError(ctx.Block, "visual.model", "\"item:\" needs an item's name");
+                from = itemFrom;
             }
-            else if (Guid.TryParse(model, out _))
+            else
             {
                 ctx.Need(ClientsLevel.Mod, "visual.model", "a model of the mod's own has to be on every player's game: nothing can send it (an item's look, \"item:<name>\", asks no more than kiln)");
                 p.Fields["ModelResource.model"] = model;
@@ -243,7 +259,6 @@ internal static partial class Compiler
                 d.Refs["equipment.cursorModel"] = model;
                 if (stripModelAnimation) d.Refs["equipment.cursorSkinnedModel"] = "none";
             }
-            else throw new BlockError(ctx.Block, "visual.model", $"\"{model}\" is neither \"item:<name>\" nor the GUID of a model your assets/assets.json serves");
         }
         if (from != null)
         {

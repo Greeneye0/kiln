@@ -275,8 +275,11 @@ public sealed class FurnitureVisualTests
         Assert.Contains("ToggleAnimation", withGraph.Json["templates"]![0]!["addComponents"]!.AsArray().Select(n => n!.GetValue<string>()));
         Assert.Single(mod.Warnings);
         Assert.Contains("lid.graph", mod.Warnings[0], StringComparison.Ordinal);
+        Assert.Contains("contradict", mod.Warnings[0], StringComparison.Ordinal);
+        Assert.Contains("most likely won't draw", mod.Warnings[0], StringComparison.Ordinal);
+        Assert.DoesNotContain("will not draw", mod.Warnings[0], StringComparison.Ordinal);
 
-        // Lid with only OpenState/ShutState + rigid model also warns and leaves animation alone (never puts ToggleAnimation in both add and remove).
+        // Lid with only OpenState/ShutState + rigid item also warns with contradiction wording and leaves animation alone.
         var (_, withState) = Lower(mod, "contradict-state", new ContainerBlock
         {
             Name = "State Cabinet",
@@ -287,6 +290,25 @@ public sealed class FurnitureVisualTests
         Assert.Null(CursorSkinned(withState.Json));
         Assert.Equal(2, mod.Warnings.Count);
         Assert.Contains("lid", mod.Warnings[1], StringComparison.Ordinal);
+        Assert.Contains("contradict", mod.Warnings[1], StringComparison.Ordinal);
+        Assert.Contains("most likely won't draw", mod.Warnings[1], StringComparison.Ordinal);
+        Assert.DoesNotContain("will not draw", mod.Warnings[1], StringComparison.Ordinal);
+
+        // A raw model GUID may be skinned for the chest; explicit Lid keeps the graph with a conditional warning.
+        var modelGuid = Guid.NewGuid().ToString();
+        var (_, guidWithLid) = Lower(mod, "skinned-guid-lid", new ContainerBlock
+        {
+            Name = "Skinned Custom Chest",
+            Visual = new VisualBlock { Model = modelGuid },
+            Lid = new LidBlock { OpenState = LidBlock.Open },
+        });
+        Assert.Empty(Removed(guidWithLid.Json));
+        Assert.Null(CursorSkinned(guidWithLid.Json));
+        Assert.Equal(modelGuid, guidWithLid.Json["templates"]![0]!["fields"]!["ModelResource.model"]!.GetValue<string>());
+        Assert.Equal(3, mod.Warnings.Count);
+        Assert.Contains("keeps the animation graph; a model that isn't skinned for it most likely won't draw", mod.Warnings[2], StringComparison.Ordinal);
+        Assert.DoesNotContain("contradict", mod.Warnings[2], StringComparison.Ordinal);
+        Assert.DoesNotContain("will not draw", mod.Warnings[2], StringComparison.Ordinal);
 
         // Refused block leaves no warning behind.
         var before = mod.Warnings.Count;
@@ -315,6 +337,8 @@ public sealed class FurnitureVisualTests
         Assert.Null(CursorSkinned(doorItem.Json));
         Assert.Single(mod.Warnings);
         Assert.Contains("visual.model", mod.Warnings[0], StringComparison.Ordinal);
+        Assert.Contains("most likely won't draw", mod.Warnings[0], StringComparison.Ordinal);
+        Assert.DoesNotContain("will not draw", mod.Warnings[0], StringComparison.Ordinal);
 
         var (_, doorGuid) = Lower(mod, "rigid-door-guid", new DoorBlock
         {
@@ -325,6 +349,8 @@ public sealed class FurnitureVisualTests
         Assert.Null(CursorSkinned(doorGuid.Json));
         Assert.Equal(2, mod.Warnings.Count);
         Assert.Contains("visual.model", mod.Warnings[1], StringComparison.Ordinal);
+        Assert.Contains("most likely won't draw", mod.Warnings[1], StringComparison.Ordinal);
+        Assert.DoesNotContain("will not draw", mod.Warnings[1], StringComparison.Ordinal);
 
         // Refused door leaves no warning behind.
         var before = mod.Warnings.Count;
@@ -398,10 +424,153 @@ public sealed class FurnitureVisualTests
             Assert.Null(CursorSkinned(door.Json));
             Assert.Single(mod.Warnings);
             Assert.Contains("visual.model", mod.Warnings[0], StringComparison.Ordinal);
+            Assert.Contains("most likely won't draw", mod.Warnings[0], StringComparison.Ordinal);
+            Assert.DoesNotContain("will not draw", mod.Warnings[0], StringComparison.Ordinal);
+
+            var (_, gltfLid) = Lower(mod, "gltf-lid-chest", new ContainerBlock
+            {
+                Name = "GLTF Lid Chest",
+                Visual = new VisualBlock { Model = "models/cabinet.glb" },
+                Lid = new LidBlock { OpenState = LidBlock.Open },
+            });
+            Assert.Empty(Removed(gltfLid.Json));
+            Assert.Null(CursorSkinned(gltfLid.Json));
+            Assert.Equal(2, mod.Warnings.Count);
+            Assert.Contains("contradict", mod.Warnings[1], StringComparison.Ordinal);
+            Assert.Contains("most likely won't draw", mod.Warnings[1], StringComparison.Ordinal);
+            Assert.DoesNotContain("will not draw", mod.Warnings[1], StringComparison.Ordinal);
         }
         finally
         {
             Directory.Delete(root, true);
         }
+    }
+
+    [Fact]
+    public void Container_with_matching_rig_item_model_keeps_template_and_cursor_byte_for_byte()
+    {
+        var mod = Ledger("same-rig");
+
+        // All Box/Magic storage chests share hierarchy 195f47d4 with the default Prop_Storage_24_T1_Box starter.
+        foreach (var matching in new[]
+        {
+            "Prop_Storage_24_T1_Box_Magic",
+            "Prop_Storage_32_T2_Box",
+            "Prop_Storage_40_T3_Magic",
+            "Prop_Storage_56_T4_Box",
+            "Prop_Storage_72_T6_Magic",
+            "prop_storage_24_t1_box_magic",
+        })
+        {
+            var (_, low) = Lower(mod, "c-" + matching.ToLowerInvariant() + "-" + Guid.NewGuid().ToString("N")[..6], new ContainerBlock
+            {
+                Name = "Matching Chest",
+                Visual = new VisualBlock { Model = "item:" + matching },
+            });
+            Assert.Null(low.Json["templates"]![0]!["removeComponents"]);
+            Assert.Null(CursorSkinned(low.Json));
+            Assert.Equal($"item:{matching}.iconModel", CursorModel(low.Json));
+            Assert.Equal($"item:{matching}.iconModel", low.Json["templateRules"]!["ModelResource.model"]!.GetValue<string>());
+        }
+
+        // Visual.Like changing the starter still checks against the actual starter's rig.
+        var (_, boxLikeAndModel) = Lower(mod, "magic-box-pair", new ContainerBlock
+        {
+            Name = "Magic Box Pair",
+            Visual = new VisualBlock { Like = MagicChest, Model = "item:Prop_Storage_56_T4_Box" },
+        });
+        Assert.Null(boxLikeAndModel.Json["templates"]![0]!["removeComponents"]);
+        Assert.Null(CursorSkinned(boxLikeAndModel.Json));
+
+        var (_, woodChestPair) = Lower(mod, "wood-chest-pair", new ContainerBlock
+        {
+            Name = "Wood Chest Pair",
+            Visual = new VisualBlock { Like = "Prop_Storage_32_T2_Chest_Wood", Model = "item:Prop_DLCDelivery_EAReward_Container" },
+        });
+        Assert.Null(woodChestPair.Json["templates"]![0]!["removeComponents"]);
+        Assert.Null(CursorSkinned(woodChestPair.Json));
+
+        var (_, silverChestPair) = Lower(mod, "silver-chest-pair", new ContainerBlock
+        {
+            Name = "Silver Chest Pair",
+            Visual = new VisualBlock { Like = "Prop_Storage_40_T5_Chest_Silver", Model = "item:quest_reward_icon_chest_gold" },
+        });
+        Assert.Null(silverChestPair.Json["templates"]![0]!["removeComponents"]);
+        Assert.Null(CursorSkinned(silverChestPair.Json));
+
+        // Matching chest with Lid.Moves = false removes ONLY ToggleAnimation (byte-for-byte as before).
+        var (_, matchingStaticLid) = Lower(mod, "matching-static-lid", new ContainerBlock
+        {
+            Name = "Matching Static Lid",
+            Visual = new VisualBlock { Model = "item:" + MagicChest },
+            Lid = new LidBlock { Moves = false },
+        });
+        Assert.Equal(["ToggleAnimation"], Removed(matchingStaticLid.Json));
+        Assert.Null(CursorSkinned(matchingStaticLid.Json));
+
+        // Matching chest with explicit Lid.OpenState or matching Lid.Graph keeps animation with zero warnings.
+        var (_, matchingExplicitLid) = Lower(mod, "matching-explicit-lid", new ContainerBlock
+        {
+            Name = "Matching Explicit Lid",
+            Visual = new VisualBlock { Model = "item:" + MagicChest },
+            Lid = new LidBlock { OpenState = LidBlock.Open },
+        });
+        Assert.Empty(Removed(matchingExplicitLid.Json));
+        Assert.Null(CursorSkinned(matchingExplicitLid.Json));
+
+        var woodGraph = Guid.Parse("d7664e2d-aa7a-415d-ab89-5488e1f446b0");
+        var (_, woodSwappedGraph) = Lower(mod, "wood-swapped-graph", new ContainerBlock
+        {
+            Name = "Wood Chest With Graph",
+            Visual = new VisualBlock { Model = "item:Prop_Storage_32_T2_Chest_Wood" },
+            Lid = new LidBlock { Graph = woodGraph },
+        });
+        Assert.Empty(Removed(woodSwappedGraph.Json));
+        Assert.Null(CursorSkinned(woodSwappedGraph.Json));
+
+        Assert.Empty(mod.Warnings);
+    }
+
+    [Fact]
+    public void Container_with_different_rig_or_rigid_storage_item_still_strips_animation()
+    {
+        var mod = Ledger("diff-rig");
+
+        // Wood Chest (1d66db15), Silver Chest (8511faeb), and rigid Loot Drop Stations do NOT share default starter's rig (195f47d4).
+        foreach (var mismatch in new[]
+        {
+            "Prop_Storage_32_T2_Chest_Wood",
+            "Prop_Storage_40_T5_Chest_Silver",
+            "Prop_Storage_Loot_Drop_Station_16x16",
+            "Prop_Storage_Loot_Drop_Station_24x24",
+        })
+        {
+            var (_, low) = Lower(mod, "m-" + mismatch.ToLowerInvariant(), new ContainerBlock
+            {
+                Name = "Mismatched Storage",
+                Visual = new VisualBlock { Model = "item:" + mismatch },
+            });
+            Assert.Equal(ExpectedRemovedAnimation, Removed(low.Json));
+            Assert.Equal("none", CursorSkinned(low.Json));
+        }
+
+        // Starter changed by Visual.Like to Wood Chest (1d66db15) mismatches Box Magic (195f47d4) and Silver Chest (8511faeb).
+        var (_, woodToBox) = Lower(mod, "wood-to-box", new ContainerBlock
+        {
+            Name = "Wood To Box",
+            Visual = new VisualBlock { Like = "Prop_Storage_32_T2_Chest_Wood", Model = "item:" + MagicChest },
+        });
+        Assert.Equal(ExpectedRemovedAnimation, Removed(woodToBox.Json));
+        Assert.Equal("none", CursorSkinned(woodToBox.Json));
+
+        var (_, silverToWood) = Lower(mod, "silver-to-wood", new ContainerBlock
+        {
+            Name = "Silver To Wood",
+            Visual = new VisualBlock { Like = "Prop_Storage_40_T5_Chest_Silver", Model = "item:Prop_Storage_32_T2_Chest_Wood" },
+        });
+        Assert.Equal(ExpectedRemovedAnimation, Removed(silverToWood.Json));
+        Assert.Equal("none", CursorSkinned(silverToWood.Json));
+
+        Assert.Empty(mod.Warnings);
     }
 }
