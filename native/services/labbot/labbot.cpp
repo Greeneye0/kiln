@@ -818,7 +818,8 @@ void captured_buffs(gf::characters::capture::AfterEvent& ev) {
         if (!read_mem(slice.data + i * 0x78, &type, sizeof type)) return;  // kiln-game-value: sigdb gamedata/BuffCaptureOne, stride at 730354
         used += static_cast<size_t>(std::snprintf(ids + used, sizeof(ids) - used, "%s%08x", i ? "," : "", type));
     }
-    logf(KILN_LOG_INFO, "labbot: captured player=%u records=%u ids=%s", player, static_cast<unsigned>(slice.count), ids);
+    const auto defs = rd<uint32_t>(reinterpret_cast<uintptr_t>(ev.opaque3) + 0x1c);  // kiln-game-value: sigdb gamedata/BuffCaptureOne, definition count at 7302da
+    logf(KILN_LOG_INFO, "labbot: captured definitions=%u player=%u records=%u ids=%s", defs, player, static_cast<unsigned>(slice.count), ids);
 }
 
 void KILN_CALL on_ready(void*) {

@@ -545,6 +545,11 @@ public sealed class BuffRoomLabMod : Mod
     private void DoSnapshot(EntityId player, string tag)
     {
         var snap = BuildSnapshot(player, tag);
+        if (tag == "after_save40")
+        {
+            snap["live_ids"] = string.Join(",", Abilities.BuffsOf(player).Where(b => b.IsIn(BuffSlots.Buff)).Select(b => b.Id.ToString("x8")));
+            snap["window_ids"] = string.Join(",", ReadPhysicalWindow(player).OrderedIds.Select(id => id.ToString("x8")));
+        }
         Log.Info($"buff-room-lab: SNAP {snap.ToJsonString()}");
     }
 
@@ -1068,15 +1073,24 @@ public sealed class BuffRoomLabMod : Mod
         var xpRes = await Progression.AddExperience(player, 25);
         var prog = Progression.Get(player);
 
-        var savSlice = PoolSlice("sav", 0, SavCount); // 40 distinct saved clones
+        // CaptureOne looks IDs up in the original collection. Mix in all 16 long-lived,
+        // directly applicable saved Buff kinds from this profile. Apply them last to
+        // exercise the bank when the physical window is already full of saved clones.
+        uint[] stock = [
+            0xde2de3b3, 0xfa042af9, 0x3cac43b2, 0xff24634f, 0xf7393647, 0xc26f2842, 0x0b51e53b, 0x0c3b5440,
+            0x1b940242, 0x5aace7e1, 0x0dd40c8d, 0x0463854b, 0xd43acc37, 0xd33eb1c0, 0xa716ed11, 0x6e96c17b
+        ];
+        var savSlice = PoolSlice("sav", 0, SavCount - stock.Length);
         for (int i = 0; i < savSlice.Count; i++)
         {
             await Abilities.ApplyBuff(player, savSlice[i].Guid);
             if ((i + 1) % 8 == 0) await Context.Scheduler.NextTick();
         }
+        foreach (var id in stock) await Abilities.ApplyBuffById(player, id);
         await Steps(15);
 
         var snap = BuildSnapshot(player, tag);
+        snap["stock_ids"] = string.Join(",", stock.Select(id => id.ToString("x8")));
         var generic = Abilities.BuffsOf(player).Where(b => b.IsIn(BuffSlots.Buff)).ToArray();
         snap["saved_active"] = generic.Count(b => Abilities.IsBuffSaved(b.Id));
         snap["window_ids"] = string.Join(",", ReadPhysicalWindow(player).OrderedIds.Select(id => id.ToString("x8")));
