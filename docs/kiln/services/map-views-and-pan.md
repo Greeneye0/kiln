@@ -1,7 +1,7 @@
 # kiln.map v5 / Kiln.Map: map canvases and pan limits
 
-Since 0.2.0-dev.33.3 ([#142](https://github.com/frostdev-ops/kiln/issues/142),
-[#215](https://github.com/frostdev-ops/kiln/issues/215)). Two building blocks on the game's world map, on a game client
+Since 0.2.0-dev.33.3 ([#142](https://github.com/Kiln-Team/kiln/issues/142),
+[#215](https://github.com/Kiln-Team/kiln/issues/215)). Two building blocks on the game's world map, on a game client
 (hosted or joined world alike):
 
 - **Map canvases**: the game's own map, drawn by the game's own map renderer into a rectangle of the in-game HUD a mod
@@ -142,7 +142,7 @@ The cost: the scissor cuts each draw's pixels to its piece, so the pixels drawn 
 the rectangle's; the rest is paid per piece, the game's map draw setup and its draw calls, up to 25 times a frame instead
 of once. A small canvas takes fewer pieces (5 for one up to about 27 units across, 13 for 60 units).
 
-Measured by Maskinen on one machine ([kiln#387](https://github.com/frostdev-ops/kiln/pull/387#issuecomment-7940853178):
+Measured by Maskinen on one machine ([kiln#387](https://github.com/Kiln-Team/kiln/pull/387#issuecomment-7940853178):
 3840x2160, the GPU the limit at about 88 fps, a world hosted by the client, 12 to 15 s a row; the build still drew past
 the limit below in part). Client ticks stayed at 60 a second.
 

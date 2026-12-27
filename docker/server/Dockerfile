@@ -18,7 +18,7 @@ ARG KILN_DOWNLOADS_BASE=https://frostdev.io/kiln/downloads
 LABEL org.opencontainers.image.title="Kiln Enshrouded Dedicated Server" \
       org.opencontainers.image.description="Kiln-ready Enshrouded dedicated server with coordinated SteamCMD/Kiln updates, mod sync, backups, and opt-in Kilnwarden" \
       org.opencontainers.image.url="https://frostdev.io/kiln" \
-      org.opencontainers.image.source="https://github.com/frostdev-ops/kiln" \
+      org.opencontainers.image.source="https://github.com/Kiln-Team/kiln" \
       org.opencontainers.image.licenses="MIT"
 
 ENV DEBIAN_FRONTEND=noninteractive \

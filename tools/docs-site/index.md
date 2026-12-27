@@ -19,7 +19,7 @@ Press <kbd>/</kbd> to search every type, member and guide page.
 
 By task: keep creatures that follow a player ([pets guide](modding/pets.md), [`Kiln.Pets`](api/services/Kiln.Pets.md)); let a
 player tame a creature ([taming guide](modding/taming.md), [`Kiln.Taming`](api/services/Kiln.Taming.md)); change the game's data
-by stable names ([registries](https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/README.md),
+by stable names ([registries](https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/registries/README.md),
 [`Kiln.Registry`](api/services/Kiln.Registry.md)); put lines and topics on an NPC's dialogue (`Npcs` in
 [`Kiln.Blocks`](api/services/Kiln.Blocks.md)); take an exact cost from a chosen slot with a receipt (`ItemCosts` in
 [`Kiln.Items`](api/services/Kiln.Items.md)).

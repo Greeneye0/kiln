@@ -200,6 +200,6 @@ Common mistakes: [references/pitfalls.md](references/pitfalls.md). Limits and wh
 Don't guess at game internals and don't patch around a missing API with reflection, memory writes or heuristics. Read the
 wiki (https://frostdev.io/kiln/wiki) and the XML docs that ship with Kiln.Api. If Kiln has no event, field, service or
 block for what the mod needs, stop, tell the user what is missing, and strongly suggest asking the Kiln team: a feature
-request at https://github.com/frostdev-ops/kiln/issues or `#mod-dev` in the Kiln Discord
+request at https://github.com/Kiln-Team/kiln/issues or `#mod-dev` in the Kiln Discord
 (https://frostdev.io/kiln/discord, invite https://discord.gg/7pjr8SMTfU), with the goal, the API you looked for, a short C#
 sketch of the call wanted and the Kiln version. Offer to draft it with `kiln_request_api` when connected.

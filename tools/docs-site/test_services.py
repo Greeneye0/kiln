@@ -116,11 +116,11 @@ class Pages(unittest.TestCase):
         self.assertIn("# Kiln.Build\n\nVoxels and props.", page)
         self.assertIn("- **Assembly:** `Kiln.Build.dll`", page)
         self.assertIn("- **KilnServices name:** `Build`", page)
-        self.assertIn("[build.md](https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/services/build.md)", page)
+        self.assertIn("[build.md](https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/services/build.md)", page)
         self.assertIn("[blocks.md](../../modding/blocks.md)", page)               # a modding guide is on the site itself
         self.assertIn("`<KilnServices>Build</KilnServices>`", page)
         self.assertIn("| `kiln.build` | 40 |", page)
-        self.assertIn("- [OreVein](https://github.com/frostdev-ops/kiln/tree/main/mods/samples/OreVein)", page)
+        self.assertIn("- [OreVein](https://github.com/Kiln-Team/kiln/tree/main/mods/samples/OreVein)", page)
         self.assertIn("- [Build](../Kiln.Build.yml) (class): Builds Foo cells | fast.", page)
         self.assertIn("- [Apple&lt;T&gt;](../Kiln.Apple-1.yml) (struct)", (self.api / "services/Kiln.Api.md").read_text())
 
