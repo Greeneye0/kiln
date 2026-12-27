@@ -104,13 +104,16 @@ public static unsafe class ClientPlaces
         return true;
     }
 
-    private static NativeUiPass? _rename;
+    // The active UI pass owns Draw, which keeps its handle alive. Once the owner unloads,
+    // this lookup must not keep the callback or its mod alive until the next rename.
+    private static WeakReference<NativeUiPass>? _rename;
+    private static NativeUiPass? Rename => _rename != null && _rename.TryGetTarget(out var pass) ? pass : null;
     private static EntityId _altar;
     private static uint _session;
 
     /// <summary>The altar whose rename window this service has requested or is showing, or None. Client main thread.</summary>
     [ClientMainThread, ClientOnly]
-    public static EntityId RenamingAltar => _rename is { Active: true } && _session == Client.ClientWorldSession
+    public static EntityId RenamingAltar => Rename is { Active: true } && _session == Client.ClientWorldSession
         ? _altar : EntityId.None;
 
     /// <summary>Ask the game to open its own rename window for this Flame Altar. The player edits and confirms
@@ -139,11 +142,12 @@ public static unsafe class ClientPlaces
         }
         try
         {
-            _rename?.Dispose();
+            Rename?.Dispose();
             _session = session;
             _altar = altar;
-            _rename = request = Ui.NativePanel.AddPass(NativeUiPart.Play, Draw);
-            return _rename.Active;
+            request = Ui.NativePanel.AddPass(NativeUiPart.Play, Draw);
+            _rename = new(request);
+            return request.Active;
         }
         catch (Exception ex) when (ex is KilnUnavailableException or InvalidOperationException) { return false; }
     }
