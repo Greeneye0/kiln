@@ -1,6 +1,62 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.33.40",
+      "date": "2026-12-27",
+      "title": "EMF mods on servers",
+      "summary": "A bug-fix patch: EMF mods can go onto a server from the launcher, key hints from mods should show the right key, and loot and pickup mods should cost a server less.",
+      "patch": true,
+      "features": [
+        {
+          "title": "EMF mods on servers",
+          "text": "The launcher, kilnctl and the Docker image put EMF mods onto your own server or a rented one, and name every part of a download that was left out.",
+          "area": "servers",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Less work for the server",
+          "text": "A creature's death, pickups and spells aimed at the ground should cost a server with such mods less.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Key hints show the right key",
+          "text": "A hint from a mod shows the key or controller button the mod really uses, also after you change it.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "All pictures of a portrait pack",
+          "text": "EMF packs with more than 32 portraits are drawn completely in one start.",
+          "area": "compat",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Chests with the model of a plain item",
+          "text": "Containers, beds, seats and props from mods that use a model without joints should show in the world and under the cursor.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Installing can't lock you out",
+          "text": "The lock of an installation that was cut off goes away with it, and a second launcher says that another is at work.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "Repairs from reading the code",
+          "text": "Modpacks, download links, profiles, 7z files and the pages of a remote server: more than 40 faults found and repaired by matenm.",
+          "area": "launcher",
+          "kind": "fix"
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.33.39",
       "date": "2026-12-27",
       "title": "Sooner in worlds with modded items",
@@ -10131,64 +10187,7 @@
       ]
     }
   ],
-  "upcoming": [
-    {
-      "version": "0.2.0-dev.33.40",
-      "status": "next",
-      "title": "EMF mods on servers",
-      "summary": "A bug-fix patch: EMF mods can go onto a server from the launcher, key hints from mods should show the right key, and loot and pickup mods should cost a server less.",
-      "patch": true,
-      "features": [
-        {
-          "title": "EMF mods on servers",
-          "text": "The launcher, kilnctl and the Docker image put EMF mods onto your own server or a rented one, and name every part of a download that was left out.",
-          "area": "servers",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Less work for the server",
-          "text": "A creature's death, pickups and spells aimed at the ground should cost a server with such mods less.",
-          "area": "core",
-          "kind": "improved",
-          "gamePending": true
-        },
-        {
-          "title": "Key hints show the right key",
-          "text": "A hint from a mod shows the key or controller button the mod really uses, also after you change it.",
-          "area": "content",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "All pictures of a portrait pack",
-          "text": "EMF packs with more than 32 portraits are drawn completely in one start.",
-          "area": "compat",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Chests with the model of a plain item",
-          "text": "Containers, beds, seats and props from mods that use a model without joints should show in the world and under the cursor.",
-          "area": "content",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Installing can't lock you out",
-          "text": "The lock of an installation that was cut off goes away with it, and a second launcher says that another is at work.",
-          "area": "launcher",
-          "kind": "fix"
-        },
-        {
-          "title": "Repairs from reading the code",
-          "text": "Modpacks, download links, profiles, 7z files and the pages of a remote server: more than 40 faults found and repaired by matenm.",
-          "area": "launcher",
-          "kind": "fix"
-        }
-      ]
-    }
-  ],
+  "upcoming": [],
   "later": [
     {
       "title": "World light",
