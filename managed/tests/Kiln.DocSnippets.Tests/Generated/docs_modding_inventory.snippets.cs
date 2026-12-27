@@ -164,3 +164,35 @@ void PutBack(ItemInstanceRef item, ItemUid uid)                  // on the serve
 #line default
     }
 }
+
+namespace DocSnippets.docs_modding_inventory_16
+{
+    using static DocSnippets.docs_modding_inventory_16.Stubs;
+    internal static class Stubs
+    {
+        public static ItemId hatItem => default!;
+    }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 799 "docs/kiln/modding/inventory.md"
+var hat = Items.RegisterEquipmentSlot("hat", "Hat", hatItem, StorageFilter.Items(hatItem), group: "Appearance");
+Visuals.SetSlotLook(hat, VisualSlot.Head);
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_modding_inventory_17
+{
+    public sealed partial class Snippet : Mod
+    {
+        public override void OnLoad()
+        {
+#line 807 "docs/kiln/modding/inventory.md"
+Visuals.AddGliderSlot();
+#line default
+        }
+    }
+}
