@@ -253,7 +253,7 @@ public sealed record BedBlock : PropBlock
 {
     /// <summary>Where the player lies. Null: the starter's spot, which fits its model.</summary>
     public SpotBlock? Lies { get; init; }
-    /// <summary>A player who dies comes back at the last of these beds they slept in, instead of at the flame altar.</summary>
+    /// <summary>A player who dies comes back at the last of these beds they used in this world, if it still stands.</summary>
     public bool SpawnPoint { get; init; }
     /// <summary>When every player in the world sleeps at night, in beds that say this, the morning comes.</summary>
     public bool SkipsNight { get; init; }
