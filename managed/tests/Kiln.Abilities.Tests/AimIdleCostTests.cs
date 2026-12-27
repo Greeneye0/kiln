@@ -238,4 +238,52 @@ public sealed class AimIdleCostTests : IDisposable
         Assert.True(rays > 0);
         Assert.NotNull(AimCache.EntryOf(1));
     }
+
+    private static AimReads WithSpell(uint equipped, uint inHand) => AimStepWorld.Reads with
+    {
+        Players = static () => ThreePlayers,
+        Queries = new AimQueries(static (_, _) => Miss,
+            static origin => new(true, null, new VoxelRayHit(origin with { Y = 0 }, origin.Y, 0, 0)),
+            static (_, _, _, _) => null),
+        SpellEquipment = (EntityId who, out uint spell, out uint ranged, out uint held, out bool unavailable) =>
+        {
+            spell = who.Value == 1 ? equipped : 0;
+            ranged = 44;
+            held = who.Value == 1 ? inHand : 0;
+            unavailable = false;
+            return true;
+        },
+    };
+
+    [Fact]
+    public void A_new_session_never_inherits_an_aim_when_the_slot_is_reused()
+    {
+        AimCache.WantForSpells([77], [(20f, true)]);
+        AimCache.Refresh(1, true, WithSpell(77, 44) with { Session = static () => 1 });
+        var old = AimCache.EntryOf(1);
+        Assert.NotNull(old);
+        AimCache.Refresh(2, true, WithSpell(0, 0) with { Session = static () => 2 });
+        Assert.Null(AimCache.EntryOf(1));
+        Assert.Null(AimCache.ZoneOf(new EntityId(1)));
+        Assert.NotNull(old.Zone);
+    }
+
+    [Fact]
+    public void A_replacement_in_the_same_world_or_an_empty_roster_ends_both_answers()
+    {
+        AimCache.WantForSpells([77], [(20f, true)]);
+        var reads = WithSpell(77, 44);
+        AimCache.Refresh(1, true, reads);
+        var old = AimCache.EntryOf(1);
+        Assert.NotNull(old);
+        AimCache.Refresh(2, true, WithSpell(0, 0) with { Players = static () => [ThreePlayers[0] with { JoinedStep = 2 }] });
+        Assert.Null(AimCache.EntryOf(1));
+        Assert.Null(AimCache.ZoneOf(new EntityId(1)));
+        Assert.NotNull(old.Zone);
+        AimCache.Refresh(3, true, reads);
+        Assert.NotNull(AimCache.ZoneOf(new EntityId(1)));
+        AimCache.Refresh(4, true, reads with { Players = static () => [] });
+        Assert.Null(AimCache.EntryOf(1));
+        Assert.Null(AimCache.ZoneOf(new EntityId(1)));
+    }
 }

@@ -35,6 +35,7 @@ namespace Kiln;
 internal sealed record AimEntry(long Ticks, ulong Step, WorldPosition Chest, float CameraYaw, double MaxRange,
     WorldPosition? Surface, double SurfaceDistance, IReadOnlyDictionary<float, WorldPosition?> GroundAt, WorldPosition? Ring = null)
 {
+    internal Player? Owner { get; init; }
     /// <summary>Where the view ray starts (where it passes the chest), when the cache cast it.</summary>
     public WorldPosition? RayStart { get; init; }
     /// <summary>The view ray's direction (unit).</summary>
@@ -500,25 +501,33 @@ internal static class AimCache
     internal static void Refresh(ulong step, bool previousPreComplete, AimReads reads)
     {
         if (!reads.Available()) return;
+        var session = reads.Session();
         var players = reads.Players();
-        var current = _entries;
-        if (players.Count == 0)
+        if (session != _session || players.Count == 0)
         {
-            if (current.Count > 0) _entries = EmptyEntries;
-            return;
+            if (_session != -1 || players.Count == 0)
+            {
+                _entries = EmptyEntries;
+                _zoneEntries = null;
+                if (!Hot.IsEmpty) Hot.Clear();
+                if (!PlayerRanges.IsEmpty) PlayerRanges.Clear();
+                PrevLive.Clear();
+                _hot = _cold = 0;
+            }
+            if (session != _session)
+            {
+                _session = session;
+                AimScan.Cache.Forget();
+                Cost.Start();
+            }
+            if (players.Count == 0) return;
         }
+        var current = _entries;
         var now = Now;
         var hasGlobal = _globalDemand;
         var hasSpells = !SpellDemands.IsEmpty;
         var hasHot = !Hot.IsEmpty;
         if (!hasGlobal && !hasSpells && !hasHot && Ranges.IsEmpty && PlayerRanges.IsEmpty) return;
-        var session = reads.Session();
-        if (session != _session)
-        {
-            _session = session;
-            AimScan.Cache.Forget();
-            Cost.Start();
-        }
         var began = Cost.Told ? 0 : Stopwatch.GetTimestamp();
         Dictionary<uint, AimEntry>? next = null;
         var rays = 0;
@@ -535,9 +544,19 @@ internal static class AimCache
             var p = players[i];
             if (p.Entity.IsNone) continue;
             Live.Add(p.Entity.Value);
-            if (current.Count > 0 && current.TryGetValue(p.Entity.Value, out var entry) &&
-                entry.Zone is { } zone && !zone.Current(p, Lifecycle.ServerSession))
-                Writable(ref next, current)[p.Entity.Value] = entry with { Zone = null };
+            if (current.TryGetValue(p.Entity.Value, out var entry))
+            {
+                // A new occupant of the same entity id must not inherit even a still-fresh combat answer.
+                if (entry.Owner is { } owner && (owner.Handle != p.Handle || owner.JoinedStep != p.JoinedStep ||
+                    owner.AccountId != p.AccountId || owner.SteamId != p.SteamId))
+                {
+                    Writable(ref next, current).Remove(p.Entity.Value);
+                    Hot.TryRemove(p.Entity.Value, out _);
+                    PlayerRanges.TryRemove(p.Entity.Value, out _);
+                }
+                else if (entry.Zone is { } zone && !zone.Current(p, Lifecycle.ServerSession))
+                    Writable(ref next, current)[p.Entity.Value] = entry with { Zone = null };
+            }
             var isHot = false;
             if (hasHot && Hot.TryGetValue(p.Entity.Value, out var touched))
             {
@@ -652,7 +671,7 @@ internal static class AimCache
         if (!Hot.IsEmpty && (rosterChanged || Hot.Count > Live.Count))
         {
             foreach (var kv in Hot)
-                if (now - kv.Value > 10 * HotMs) Hot.TryRemove(kv.Key, out _);
+                if (!Live.Contains(kv.Key) || now - kv.Value > 10 * HotMs) Hot.TryRemove(kv.Key, out _);
         }
         if (next is not null)
         {
@@ -733,7 +752,7 @@ internal static class AimCache
                 var length = Math.Min(max, AimEntities.Projection(start, aim.Direction, r0) + AimEntities.RingSlack);
                 Writable(ref into, current)[who.Value] = new AimEntry(now, step, chest, aim.YawDegrees, max, null, double.PositiveInfinity, new Dictionary<float, WorldPosition?>(), ring)
                 {
-                    RayStart = start, Direction = aim.Direction, GroundSpell = true, Zone = Floors(ranges),
+                    Owner = player, RayStart = start, Direction = aim.Direction, GroundSpell = true, Zone = Floors(ranges),
                     Body = queries.FirstBody(who, start, aim.Direction, length),
                 };
             }
@@ -753,7 +772,7 @@ internal static class AimCache
         }
         Writable(ref into, current)[who.Value] = new AimEntry(now, step, chest, aim.YawDegrees, max, view.Hit?.Position, view.Hit?.Distance ?? double.PositiveInfinity, ground, ring)
         {
-            RayStart = start, Direction = aim.Direction, Body = body, GroundSpell = groundSpell, Zone = Floors(ranges),
+            Owner = player, RayStart = start, Direction = aim.Direction, Body = body, GroundSpell = groundSpell, Zone = Floors(ranges),
         };
         return rays;
     }
