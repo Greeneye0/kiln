@@ -348,7 +348,7 @@ internal sealed class FitVariantsConverter : JsonConverter<IDictionary<Fit, stri
 // A set's slot: a name, or an object that is a worn look when it says what only a worn look says, or names a glTF; otherwise a look.
 internal sealed class ArmorLookConverter : JsonConverter<ArmorLook>
 {
-    private static readonly string[] WornOnly = ["female", "variants", "fits", "hides", "hidesRegions", "attach", "bones", "lods", "pixelSizes", "materials", "vfx"];
+    private static readonly string[] WornOnly = ["female", "variants", "fits", "hides", "hidesRegions", "attach", "bones", "lods", "pixelSizes", "materials"];
 
     public override ArmorLook? Read(ref Utf8JsonReader r, Type t, JsonSerializerOptions o)
     {
@@ -357,6 +357,7 @@ internal sealed class ArmorLookConverter : JsonConverter<ArmorLook>
         var e = doc.RootElement;
         if (e.ValueKind != JsonValueKind.Object) throw new JsonException("a look is a name or an object");
         var worn = e.EnumerateObject().Any(p => WornOnly.Contains(p.Name))
+                   || (e.TryGetProperty("vfx", out _) && !e.EnumerateObject().Any(p => p.Name is "carry" or "dropped" or "tint" or "animated"))
                    || (e.TryGetProperty("model", out var m) && m.GetString() is { } f && (f.EndsWith(".glb", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".gltf", StringComparison.OrdinalIgnoreCase)));
         return worn ? e.Deserialize<WornLook>(o)! : e.Deserialize<VisualBlock>(o)!;
     }

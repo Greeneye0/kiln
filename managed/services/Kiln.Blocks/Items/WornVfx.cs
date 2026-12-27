@@ -60,9 +60,27 @@ internal interface IWornViewer
 
 internal static class WornVfx
 {
-    private sealed record Piece(ModBlocks Mod, WornEffect Effect, Guid Id, VfxParams? Parameters);
+    private sealed record Piece(ModBlocks Mod, WornEffect Effect, Guid Id, VfxParams? Parameters)
+    {
+        // The wearer may come from a different mod than its glow. A reload of the latter
+        // stops the old handle, but the piece remains defined and can use the glow again.
+        internal ModBlocks? WaitingFor;
+
+        internal bool Ready()
+        {
+            if (Mod.Revoked || Mod.StagesFor != null && !Mod.Promoted) return false;
+            if (WaitingFor is not { } provider) return true;
+            var name = Effect.Target.Text[(provider.Id.Length + 1)..];
+            if (Effect.Target.Block != null
+                ? !provider.Handles.TryGetValue(name, out var h) || h is not BlockHandle<VfxBlock> || h.Guid != Id
+                : !provider.ResourceCopies.TryGetValue(name, out var copy) || copy.Guid != Id) return false;
+            WaitingFor = null;
+            return true;
+        }
+    }
     private readonly record struct Key(EntityId Wearer, CosmeticSlot Place, Slot Bone);
-    private static readonly object Gate = new();
+    // Also serializes the viewer's event callbacks with the last subscription being disposed.
+    internal static readonly object Gate = new();
     private static readonly Dictionary<(uint Item, CosmeticSlot Place), Piece> Pieces = [];
     private static readonly Dictionary<(EntityId Wearer, CosmeticSlot Place), uint> Visible = [];
     private static readonly Dictionary<Key, (Piece Piece, VfxHandle Handle)> Playing = [];
@@ -73,6 +91,7 @@ internal static class WornVfx
 
     internal static void Register(ModBlocks mod, uint item, CosmeticSlot place, WornEffect effect)
     {
+        var generation = mod.Authored.WornGeneration;
         if (effect.Target.Known is { } guid) Install(guid, null);
         else BlockRuntime.AddVfxLate(mod, new VfxLate(effect.Target, r => Install(r.Vfx, r.Parameters)));
 
@@ -82,7 +101,7 @@ internal static class WornVfx
             if (!Viewer.IsClient) return;
             lock (Gate)
             {
-                if (mod.Revoked) return;
+                if (mod.Revoked || generation != mod.Authored.WornGeneration) return;
                 Pieces[(item, place)] = new(mod, effect, id, parameters);
                 _watch ??= Viewer.Watch(Tick, Clear);
             }
@@ -93,10 +112,13 @@ internal static class WornVfx
     {
         lock (Gate)
         {
+            mod.WornGeneration++;
             if (Pieces.Count == 0) return;
             foreach (var (key, piece) in Pieces.ToArray())
-                if (piece.Mod.Authored == mod || piece.Mod == mod || piece.Effect.Target.Text.StartsWith(mod.Id + ":", StringComparison.Ordinal))
+                if (piece.Mod.Authored == mod || piece.Mod == mod)
                     Pieces.Remove(key);
+                else if (piece.Effect.Target.Text.StartsWith(mod.Id + ":", StringComparison.Ordinal))
+                    piece.WaitingFor = mod;
             Prune();
             UnwatchIfEmpty();
         }
@@ -122,7 +144,8 @@ internal static class WornVfx
     }
 
     private static Piece? Look(EntityId wearer, CosmeticSlot place) =>
-        Visible.TryGetValue((wearer, place), out var item) ? Pieces.GetValueOrDefault((item, place)) : null;
+        Visible.TryGetValue((wearer, place), out var item) && Pieces.TryGetValue((item, place), out var piece) &&
+            piece.WaitingFor == null && piece.Ready() ? piece : null;
 
     // Stop the old piece first, including a replacement on the same bone and a vanity piece with no VFX.
     private static void Prune()
@@ -142,10 +165,6 @@ internal static class WornVfx
         lock (Gate)
         {
             if (Pieces.Count == 0) return;
-            var session = Viewer.Session;
-            if (_session != session) Clear();
-            _session = session;
-            if (session == 0) return;
             if (Pieces.Values.Any(p => p.Mod.Revoked))
             {
                 foreach (var (key, p) in Pieces.ToArray())
@@ -154,12 +173,16 @@ internal static class WornVfx
                 UnwatchIfEmpty();
                 if (_watch == null) return;
             }
+            var session = Viewer.Session;
+            if (_session != session) Clear();
+            _session = session;
+            if (session == 0) return;
             Visible.Clear();
             Viewer.Read(Pieces.Values.First().Mod.Owner, step, Visible);
             Prune();
             foreach (var ((wearer, place), item) in Visible)
             {
-                if (!Pieces.TryGetValue((item, place), out var piece) || piece.Mod.StagesFor != null && !piece.Mod.Promoted) continue;
+                if (!Pieces.TryGetValue((item, place), out var piece) || !piece.Ready()) continue;
                 foreach (var slot in piece.Effect.Slots)
                 {
                     var key = new Key(wearer, place, slot);

@@ -139,7 +139,8 @@ public sealed record VfxRef
 
     /// <summary>The block's name, <c>"mod:name"</c>, or <c>"game:name"</c>.</summary>
     public string Name { get; init; }
-    /// <summary>Where on the body it shows, where there is a body. Null: the field's own place, a cast's hand and otherwise the root.</summary>
+    /// <summary>Where on the body it shows. Leave it out for a cast's hand, a worn piece's own place
+    /// (<see cref="WornLook.Vfx"/>, since 1.0), or the root elsewhere.</summary>
     public VfxSlot? Slot { get; init; }
     /// <summary>Metres from the slot, in the slot's own axes.</summary>
     public Vector3 Offset { get; init; }
