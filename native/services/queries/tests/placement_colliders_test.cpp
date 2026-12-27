@@ -111,14 +111,17 @@ int main() {
     kq::g_world = &world;
     kq::resolve_collider_volume();
 
-    // A flying creature 2030 with a chest, a wing with a feather, a rider 16 with a lamp. A wolf 40 with its own chest.
-    under = {{2030, 0}, {2031, 2030}, {2032, 2030}, {2033, 2032}, {16, 0}, {17, 16}, {40, 0}, {41, 40}, {50, 2030}, {60, 61}, {61, 60}};
+    // A flying creature 2030 with a chest, a wing with a feather and a hit shape 2034 a mod gave it, a rider 16 with a lamp.
+    // A wolf 40 with its own chest. A part 70 whose creature 71 is gone. A row 81..85 where each is under the one before, 81 under 2030.
+    under = {{2030, 0}, {2031, 2030}, {2032, 2030}, {2033, 2032}, {2034, 2030}, {16, 0}, {17, 16}, {40, 0}, {41, 40}, {50, 2030},
+             {60, 61}, {61, 60}, {70, 71}, {81, 2030}, {82, 81}, {83, 82}, {84, 83}, {85, 84}};
     moving = {2030, 16, 40, 50};
     CHECK(free_for({}, {2030, 16}));
     CHECK(free_for({2030, 16}, {2030, 16}));
     // Its own hit shapes and what its rider holds come along with it.
     CHECK(free_for({2031, 2032, 2030, 2033, 16, 17}, {2030, 16}));
     CHECK(free_for({17}, {16}));
+    CHECK(free_for({2034, 2031}, {2030, 16}));  // a mod's own hit shape is a part like the game's
     // The world itself, a stranger and a stranger's hit shapes stand in the way, also behind the body's own.
     CHECK(!free_for({0}, {2030, 16}));
     CHECK(!free_for({40}, {2030, 16}) && !free_for({41}, {2030, 16}));
@@ -127,8 +130,10 @@ int main() {
     // What walks by itself counts, though the game has it under the body; and so does one nobody knows.
     CHECK(!free_for({50}, {2030, 16}));
     CHECK(!free_for({99}, {2030, 16}));
-    // Two that are under each other end the search.
+    // Two that are under each other end the search, and so do a part whose creature is gone and a row that is too long.
     CHECK(!free_for({60}, {2030, 16}));
+    CHECK(!free_for({70}, {2030, 16}));
+    CHECK(free_for({84}, {2030, 16}) && !free_for({85}, {2030, 16}));
     // Without anything left out, a body's shapes count.
     CHECK(!free_for({2031}, {}));
     // No kiln.spawn, no kiln.world: only the bodies themselves are left out.
