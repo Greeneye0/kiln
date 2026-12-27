@@ -55,7 +55,7 @@
     "render.primary_frame": {
       "level": "static",
       "date": "2026-12-27",
-      "evidence": "PrimaryFrame 0x867e50 by entry and FrameReady caller. Stack target and result loads at 0x868267 identify its call to InnerRender 0xf7df0. R9+56 camera copy matches the scene projection input. Perspective descriptor offsets 0/4/8/12/16, rotation at 68 and reversed depth at 72. No client run."
+      "evidence": "PrimaryFrame 0x867e50 by entry and FrameReady caller. Stack target and result loads at 0x868267 identify its call to InnerRender 0xf7df0. R9+56 camera copy matches the scene projection input. Perspective descriptor offsets 0/4/8/12/16, rotation at 68 and reversed depth at 72. SceneRender calls ProjectionMatrix at 0x12ed10. Kind 4 reads a matrix at +4 before screen turn and depth reversal. Input +112 and +116 feed the pass parameters at 0x130c79 and 0x130d5c. SceneMesher at 0x12e252 copies a 40-byte argument with three leading radii (32, 128, 256) and a separate 32.32 focus. BrickFocus at 0x130036 takes the same focus at the start of a 96-byte caller record (last pointer at +88). No client run."
     },
     "set.combat_xp": {
       "level": "static",

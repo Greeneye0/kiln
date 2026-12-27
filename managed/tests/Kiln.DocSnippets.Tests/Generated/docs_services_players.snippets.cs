@@ -53,7 +53,7 @@ namespace DocSnippets.docs_services_players_11
     {
         public async Task Run()
         {
-#line 514 "docs/kiln/services/players.md"
+#line 520 "docs/kiln/services/players.md"
 if (Client.TryGetCharacter(out var me))
     _file = $"progress-{me.Id:N}.json";   // one file per character, whatever server it plays on
 #line default
@@ -67,7 +67,7 @@ namespace DocSnippets.docs_services_players_12
     {
         public async Task Run()
         {
-#line 525 "docs/kiln/services/players.md"
+#line 531 "docs/kiln/services/players.md"
 if (Client.TryGetOtherPlayers(out var others))
     foreach (var friend in others)
         Log.Info(friend.Position is { } at ? $"{friend.DisplayName} at {at.X:0}, {at.Z:0}" : $"{friend.DisplayName} is far away");

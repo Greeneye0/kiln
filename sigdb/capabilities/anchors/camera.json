@@ -32,12 +32,27 @@
       "if (!(remote & KILN_CAMERA_CAP_REMOTE",
       "row(\"camera.resource_profile"
     ],
+    "native/services/camera/level_view.h#project": [
+      "inline bool project("
+    ],
+    "native/services/camera/local.cpp#bricks": [
+      "void* bricks(void* object"
+    ],
     "native/services/camera/local.cpp#local_start": [
       "const bool snapshot_row",
       "// camera.local_aim:",
       "selection = install_select",
       "captured = install_capture",
       "if (pose_row && aim_ready"
+    ],
+    "native/services/camera/local.cpp#mesh": [
+      "void* mesh(void* object"
+    ],
+    "native/services/camera/local.cpp#primary_view": [
+      "void* primary_view(void"
+    ],
+    "native/services/camera/local.cpp#project": [
+      "void project(void* output"
     ],
     "native/services/camera/render_tx.cpp#LocalBackend::aim_publish": [
       "bool LocalBackend::aim_publish"

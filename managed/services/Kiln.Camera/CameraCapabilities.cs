@@ -17,6 +17,8 @@ internal static unsafe class CameraCaps
     public const string LocalPose = "camera.local_pose";
     public const string LocalFov = "camera.local_fov";
     public const string LocalProfile = "camera.local_profile";
+    public const string LocalCut = "camera.local_cut";
+    public const string LocalDetail = "camera.local_detail";
     public const string LocalShake = "camera.local_shake";
     /// <summary>A follow profile that stays out of terrain and buildings; without it the profile works as before.</summary>
     public const string LocalCloser = "camera.local_closer";
@@ -33,8 +35,8 @@ internal static unsafe class CameraCaps
     public const string LocalAim = "camera.local_aim";
 
     private const string Table = CameraNative.Service;
-    private static readonly string[] LocalParts = [LocalPose, LocalFov, LocalProfile, LocalShake];
-    private static readonly string[] NativeRows = [Service, ServerMode, LocalPose, LocalFov, LocalProfile, LocalShake, LocalCloser, LocalMotion, LocalTilt, LocalKick, RenderedSnapshot, Remote, ResourceProfile, LocalAim];
+    private static readonly string[] LocalParts = [LocalPose, LocalFov, LocalProfile, LocalShake, LocalCut, LocalDetail];
+    private static readonly string[] NativeRows = [Service, ServerMode, LocalPose, LocalFov, LocalProfile, LocalShake, LocalCut, LocalDetail, LocalCloser, LocalMotion, LocalTilt, LocalKick, RenderedSnapshot, Remote, ResourceProfile, LocalAim];
 
     internal static readonly ServiceCapRows Rows = new(Table, Report, everySteps: 25, refreshOnlyWithService: true);
 
@@ -109,6 +111,8 @@ internal static unsafe class CameraCaps
         if ((parts & CameraNative.PartPath) != 0) rows.Add(LocalPose);
         if ((parts & CameraNative.PartProfile) != 0) rows.Add(LocalProfile);
         if ((parts & (CameraNative.PartLens | CameraNative.PartClip)) != 0) rows.Add(LocalFov);
+        if ((parts & CameraNative.PartCut) != 0) rows.Add(LocalCut);
+        if ((parts & CameraNative.PartDetail) != 0) rows.Add(LocalDetail);
         if ((parts & CameraNative.PartShake) != 0) rows.Add(LocalShake);
         if (inputPolicy == (uint)CameraInputPolicy.AimToo && (parts & CameraNative.PartMode) == 0) rows.Add(LocalAim);
         return rows;

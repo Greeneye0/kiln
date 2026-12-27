@@ -13,7 +13,8 @@ namespace kcam {
 
 namespace {
 
-constexpr uint32_t kKnownParts = KILN_CAMERA_MODE | KILN_CAMERA_PATH | KILN_CAMERA_PROFILE | KILN_CAMERA_SHAKE | KILN_CAMERA_LENS | KILN_CAMERA_CLIP;
+constexpr uint32_t kLevelParts = KILN_CAMERA_CUT_ABOVE | KILN_CAMERA_DETAIL_CENTRE | KILN_CAMERA_DETAIL_RADIUS;
+constexpr uint32_t kKnownParts = KILN_CAMERA_MODE | KILN_CAMERA_PATH | KILN_CAMERA_PROFILE | KILN_CAMERA_SHAKE | KILN_CAMERA_LENS | KILN_CAMERA_CLIP | kLevelParts;
 // The authored numbers keep only the guards that protect the game (owner, 0.2.0-dev.31.25: no arbitrary limits): finite
 // values, the world bound on positions, unit rotations, a lens the projection can take. No distance from the player, no
 // cap on a profile's distance or offsets, a shake's strength or speed: the render path checks every camera that comes
@@ -77,10 +78,18 @@ bool validate(const KilnCameraRequest* r, Stored* out) {
     std::memcpy(&q, r, size < sizeof q ? size : sizeof q);  // read once: the caller's memory may change under us
     if (!q.parts || (q.parts & ~kKnownParts)) return false;
     if (q.parts & KILN_CAMERA_CLIP) {
-        if (size < sizeof q || q.endpoint != KILN_CAMERA_LOCAL_VISUAL ||
+        if (size < offsetof(KilnCameraRequest, cut_above) || q.endpoint != KILN_CAMERA_LOCAL_VISUAL ||
             !std::isfinite(q.near_plane) || !std::isfinite(q.far_plane) ||
             q.near_plane <= 0 || q.near_plane >= q.far_plane) return false;
     } else q.near_plane = q.far_plane = 0;
+    if ((q.parts & kLevelParts) && (size < sizeof q || q.endpoint != KILN_CAMERA_LOCAL_VISUAL)) return false;
+    if (!(q.parts & KILN_CAMERA_CUT_ABOVE)) q.cut_above = 0;
+    if (!std::isfinite(q.cut_above)) return false;
+    if (!(q.parts & KILN_CAMERA_DETAIL_CENTRE)) std::memset(q.detail_centre, 0, sizeof q.detail_centre);
+    if (!finite_position(q.detail_centre)) return false;
+    if (q.parts & KILN_CAMERA_DETAIL_RADIUS) {
+        if (!(q.parts & KILN_CAMERA_DETAIL_CENTRE) || !std::isfinite(q.detail_radius) || q.detail_radius <= 0) return false;
+    } else q.detail_radius = 0;
     if (q.endpoint < KILN_CAMERA_SERVER_MODE || q.endpoint > KILN_CAMERA_REMOTE_VISUAL) return false;
     if (q.endpoint != KILN_CAMERA_LOCAL_VISUAL && q.player_entity == 0) return false;
     if (q.input_policy > KILN_CAMERA_AIM_TOO) return false;
@@ -193,6 +202,8 @@ uint64_t required_caps(const KilnCameraRequest& r) {
     if (r.parts & KILN_CAMERA_PATH) need |= KILN_CAMERA_CAP_LOCAL_POSE;
     if (r.parts & KILN_CAMERA_PROFILE) need |= KILN_CAMERA_CAP_LOCAL_PROFILE;
     if (r.parts & (KILN_CAMERA_LENS | KILN_CAMERA_CLIP)) need |= KILN_CAMERA_CAP_LOCAL_FOV;
+    if (r.parts & KILN_CAMERA_CUT_ABOVE) need |= KILN_CAMERA_CAP_LOCAL_CUT;
+    if (r.parts & KILN_CAMERA_DETAIL_CENTRE) need |= KILN_CAMERA_CAP_LOCAL_DETAIL;
     if (r.parts & KILN_CAMERA_SHAKE) need |= KILN_CAMERA_CAP_LOCAL_SHAKE;
     if (r.input_policy == KILN_CAMERA_AIM_TOO) need |= KILN_CAMERA_CAP_LOCAL_AIM;  // the shown pose goes on to the input
     return need;
@@ -317,9 +328,10 @@ KilnResult Core::info_of(const Lease& lease, KilnCameraLeaseInfo* out, KilnCamer
     out->elapsed_ms = ms > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(ms);
     out->reserved = 0;
     // The request ends the record. Preserve the released prefix for callers with a shorter buffer.
-    if (out->size == KILN_CAMERA_LEASE_INFO_V1_BYTES) {
-        std::memcpy(&out->request, &req->req, offsetof(KilnCameraRequest, near_plane));
-        out->request.size = offsetof(KilnCameraRequest, near_plane);
+    if (out->size < sizeof *out) {
+        const auto bytes = out->size - offsetof(KilnCameraLeaseInfo, request);
+        std::memcpy(&out->request, &req->req, bytes);
+        out->request.size = static_cast<uint32_t>(bytes);
     } else out->request = req->req;
     out->request.key_count = static_cast<uint32_t>(req->keys.size());
     out->request.keys = nullptr;
@@ -331,7 +343,7 @@ KilnResult Core::info_of(const Lease& lease, KilnCameraLeaseInfo* out, KilnCamer
 }
 
 KilnResult Core::lease_info(KilnCameraLease id, KilnCameraLeaseInfo* out, KilnCameraKey* keys, uint32_t key_capacity) const {
-    if (!out || (out->size != KILN_CAMERA_LEASE_INFO_V1_BYTES && out->size < sizeof(KilnCameraLeaseInfo)) || (!keys && key_capacity)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!out || (out->size != KILN_CAMERA_LEASE_INFO_V1_BYTES && out->size != KILN_CAMERA_LEASE_INFO_CLIP_BYTES && out->size < sizeof(KilnCameraLeaseInfo)) || (!keys && key_capacity)) return KILN_ERR_INVALID_ARGUMENT;
     std::lock_guard<std::mutex> lock(m_);
     const auto it = leases_.find(id);
     // a retiring owner's lease is gone for the read at once, though its world's next Pre ends it

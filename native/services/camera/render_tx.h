@@ -197,6 +197,9 @@ public:
 
     // camera/RenderFovSelected, after Frames::select() gave `selection`. fov: xmm6's low float.
     void on_select(const Renderer& r, uint64_t selection, float* fov);
+    // Attach the requested draw links once, on the admitting client thread.
+    using BindLevel = bool (*)(uint32_t);
+    void set_level_binder(BindLevel bind) { bind_level_ = bind; }
     bool pin_photo(kphoto::Pin& pin, kphoto::Withdraw wake);
     kphoto::Hold valid_photo(const kphoto::Pin& pin, bool publish);
     void release_photo(uint64_t id) { photo_.compare_exchange_strong(id, 0); }
@@ -308,6 +311,7 @@ private:
 
     // client side
     mutable std::mutex m_;
+    BindLevel bind_level_{};
     std::atomic<uint64_t> photo_{};
     std::atomic<kphoto::Withdraw> wake_photo_{};
     void withdraw_photo();

@@ -3,7 +3,7 @@
 // Only the values in Draw and recording identities may survive that invocation.
 #pragma once
 #include "frame_stages.h"
-#include "../camera/photo_link.h"
+#include "../camera/level_view.h"
 #include <cmath>
 
 namespace kui::photo {
@@ -29,20 +29,20 @@ struct Hooks {
 bool connect_camera(const Hooks&, bool hide);
 
 // kiln-game-value: sigdb qualified/render.primary_frame measures the scene projection descriptor and view copy.
-struct Perspective {
-    uint32_t kind;
-    float aspect, near_plane, far_plane, fov;
-    uint8_t other[48];
-    uint32_t rotation;
-    uint8_t reverse;
-};
+using Perspective = kcam::level::Perspective;
 // The colour belongs to this projection when it has its shape. Under upscaling the render size is rounded to whole pixels
 // (1707 x 960 for 16:9), so a pixel either way is the same shape.
 inline bool same_shape(float aspect, uint32_t w, uint32_t h) {
     return w && h && std::fabs(aspect * float(h) - float(w)) <= 1.f + aspect;
 }
-inline bool perspective(const Perspective& p, const kphoto::View& v, const float (&m)[16]) {
-    if (p.kind || p.rotation || p.reverse != 1 || !(p.aspect > 0) || !std::isfinite(p.aspect) ||
+inline bool perspective(const Perspective& p, const kphoto::Draw& draw, const float (&m)[16], float& pass_near) {
+    const auto& v = draw.view;
+    kcam::level::Projection cut{};
+    if (kcam::level::project(p, v, draw.cut, cut)) {
+        pass_near = cut.near_value;
+        return kcam::level::matches(cut, m);
+    }
+    if (p.kind || p.turn || p.reverse != 1 || !(p.aspect > 0) || !std::isfinite(p.aspect) ||
         p.near_plane != v.near_plane || p.far_plane != v.far_plane || p.fov != v.fov ||
         !(v.near_plane > 0 && v.near_plane < v.far_plane && v.fov > 0 && v.fov < 3.141593f)) return false;
     const float y = 1.f / std::tan(v.fov / 2);

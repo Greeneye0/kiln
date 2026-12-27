@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Greeneye0 (The Worst Map Mod 1.5.0, terrain focus and level projection)
 // gate: binder localCamera (the game client's camera as it was drawn and kiln.camera's local render transaction: the
 // client-owned kind localCamera's views and its LOCAL_VISUAL leases, schema/registry/localCamera.json; DESIGN 8.1 G15)
 // kiln.camera on a game client: local.h says what it is. This file is the glue to the game (sigdb, kiln.hooks, kiln.client,
@@ -22,6 +23,8 @@
 
 #include "../../core/src/client_aim_internal.h"
 #include "game_functions/camera.g.h"
+#include "game_functions/render.g.h"
+#include "level_view.h"
 #include "game_functions/world.g.h"
 #include "render_tx.h"
 #include "sampler.h"
@@ -166,12 +169,12 @@ std::atomic<uint64_t> g_last_step{0};
 bool g_sampling = false;    // GetComponent, kiln.client and RenderTransform's layout are there (a follow profile's target)
 uint64_t g_serving = 0;     // the local bits the hooks and the sampler allow in a healthy world
 
-// Why each client bit is off from the start (index: the bit's position, 1..5 and 8..12), for its row.
+// Why each client bit is off from the start (index: the bit's position, 1..5 and 8..14), for its row.
 struct Why {
     uint32_t reason = 0;
     std::string text;
 };
-constexpr int kWhys = 13;
+constexpr int kWhys = 15;
 Why g_why[kWhys];
 int bit_index(uint64_t bit) {
     for (int i = 1; i < kWhys; ++i)
@@ -187,9 +190,8 @@ void why_off(uint64_t bits, uint32_t reason, const std::string& text) {
 // kiln.client's input observation (kiln.internal.client.aim).
 constexpr uint64_t kWriteBits = KILN_CAMERA_CAP_LOCAL_POSE | KILN_CAMERA_CAP_LOCAL_FOV | KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_SHAKE |
                                 KILN_CAMERA_CAP_LOCAL_AIM | KILN_CAMERA_CAP_LOCAL_CLOSER | KILN_CAMERA_CAP_LOCAL_MOTION | KILN_CAMERA_CAP_LOCAL_KICK |
-                                KILN_CAMERA_CAP_LOCAL_TILT;
-// The rows that read a sampled position: only the follow profile (its target), and staying clear of rock with it. A path and a shake read none since the
-// distance bound from the player went (0.2.0-dev.31.25).
+                                KILN_CAMERA_CAP_LOCAL_TILT | KILN_CAMERA_CAP_LOCAL_CUT | KILN_CAMERA_CAP_LOCAL_DETAIL;
+// Only follow profiles need a sample. Terrain detail can use the game's focus when none is available.
 constexpr uint64_t kSampledBits = KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_CLOSER | KILN_CAMERA_CAP_LOCAL_MOTION | KILN_CAMERA_CAP_LOCAL_TILT;
 constexpr uint64_t kClientBits = kWriteBits | KILN_CAMERA_CAP_RENDERED_SNAPSHOT;
 
@@ -241,6 +243,221 @@ bool render_transform_layout(std::string* why) {
         return *why = "WorldTransform's position, orientation and scale moved", false;
     return true;
 }
+
+// ---- the local level view ------------------------------------------------------------------------------------------------
+// The sole named primary caller owns the input. An inner render.view link
+// suspends the borrow around every nested view, even of the very same scene.
+namespace levels {
+namespace render = gf::render;
+using Primary = render::primaryFrame::call_primaryView;
+using ProjectionCall = render::sceneDraw::call_sceneProjection;
+using ViewFn = void* (*)(void*, void*, void*, void*, void*);
+using ProjectFn = void (*)(void*, const void*);
+using MeshFn = void* (*)(void*, const void*, void*, uint64_t);
+using BrickFn = void* (*)(void*, void*, void*);
+struct Link {
+    KilnHandle handle{};
+    void* next{};
+    template<class T> T original() const { return reinterpret_cast<T>(next); }
+};
+Link primary, view, projection, mesher, brick;
+int64_t scene_offset{};
+// kiln-game-value: sigdb qualified/render.primary_frame checks the primary input at +56.
+constexpr size_t view_offset = 56, view_bytes = offsetof(kphoto::View, kind) + 1;
+
+struct Visit {
+    void *result{}, *scene{}, *context{}, *input{}, *target{};
+    Frames::Level settings{};
+    kphoto::Pin pin{};
+    kphoto::Draw draw{};
+    bool entered{}, projected{}, mesh_seen{}, brick_seen{};
+    float pass_near{};
+
+    bool live() const {
+        return pin.plan == g_frames.level_gen() && pin.session == g_frames.epoch() &&
+               draw.selection == g_frames.latest_selection();
+    }
+    uint8_t* eye() const { return static_cast<uint8_t*>(input) + view_offset; }
+    bool unchanged() const {
+        kphoto::View now{}, expected = draw.view;
+        if (pass_near) expected.near_plane = pass_near;
+        return guarded_copy(&now, eye(), view_bytes) && !std::memcmp(&now, &expected, view_bytes);
+    }
+};
+thread_local Visit *named{}, *inside{};
+
+void* primary_view(void* result, void* scene, void* context, void* input, void* target) {
+    const auto next = primary.original<ViewFn>();
+    const auto gen = g_frames.level_gen();
+    if (!gen || named || !input || !scene || !context || !target || !result) return next(result, scene, context, input, target);
+    Visit v{result, scene, context, input, target};
+    uintptr_t renderer{};
+    void* own_scene{};
+    if (!g_frames.level_for_draw(gen, renderer, v.pin, v.settings) ||
+        !g_mem.copy_in(renderer + scene_offset, &own_scene, sizeof own_scene) || scene != own_scene ||
+        !guarded_copy(&v.draw.view, v.eye(), view_bytes) ||
+        !g_frames.selected_photo(Renderer(g_mem, g_frames.layout(), renderer), v.pin, v.draw))
+        return next(result, scene, context, input, target);
+    named = &v;
+    auto* answer = next(result, scene, context, input, target);
+    named = nullptr;
+    if (answer == result && v.entered && (!v.draw.cut.enabled || v.projected) && v.live() && v.unchanged())
+        g_frames.level_drawn(v.draw.selection);
+    return answer;
+}
+
+void* inner(void* result, void* scene, void* context, void* input, void* target) {
+    const auto next = view.original<ViewFn>();
+    auto* v = named;
+    if (!v) return next(result, scene, context, input, target);
+    auto* parent = inside;
+    const bool ours = !v->entered && result == v->result && scene == v->scene && context == v->context &&
+                      input == v->input && target == v->target && v->live() && v->unchanged();
+    inside = ours ? v : nullptr;
+    if (ours) v->entered = true;
+    auto* answer = next(result, scene, context, input, target);
+    inside = parent;
+    if (ours && v->pass_near) {
+        float now{};
+        auto* number = v->eye() + offsetof(kphoto::View, near_plane);
+        if (guarded_copy(&now, number, sizeof now) && now == v->pass_near)
+            guarded_copy(number, &v->draw.view.near_plane, sizeof now);
+        v->pass_near = 0;
+    }
+    return answer;
+}
+
+// Only the primary scene's own perspective call. Other projections (including
+// shadows) keep their descriptions. Pass the untouched argument straight on.
+void project(void* output, const void* description) {
+    const auto next = projection.original<ProjectFn>();
+    auto* v = inside;
+    level::Perspective p;
+    if (!v || !v->draw.cut.enabled || v->projected || !output || !description || !v->live() ||
+        !guarded_copy(&p, description, offsetof(level::Perspective, reverse) + 1) ||
+        !level::same_lens(p, v->draw.view) || !v->unchanged()) {
+#if defined(__clang__)
+        [[clang::musttail]]
+#endif
+        return next(output, description);
+    }
+    level::Projection built{};
+    if (!level::project(p, v->draw.view, v->draw.cut, built)) {
+        v->projected = fixed_to_metres(v->draw.view.position[1]) - v->draw.cut.height <= 1;
+        return next(output, description);
+    }
+    v->projected = true;
+    next(output, &built.description);
+    float matrix[16];
+    // The scene builds the pass constants from its stack input AFTER this
+    // call. Keep the selected lens, the descriptor and FrameReady untouched.
+    if (!guarded_copy(matrix, output, sizeof matrix) || !level::matches(built, matrix) ||
+        !v->unchanged() || !v->live() ||
+        !guarded_copy(v->eye() + offsetof(kphoto::View, near_plane), &built.near_value, sizeof(float))) {
+        v->projected = false;
+        return;
+    }
+    v->pass_near = built.near_value;
+}
+
+std::atomic<uint64_t> distant_warning{}, radius_warning{};
+void* mesh(void* object, const void* focus, void* parameters, uint64_t last) {
+    const auto next = mesher.original<MeshFn>();
+    auto* v = inside;
+    if (!v || !v->settings.detail || v->mesh_seen || !focus || !parameters || !v->live() || !v->unchanged())
+        return next(object, focus, parameters, last);
+    alignas(16) int64_t from[3];
+    alignas(16) level::Parameters copy;
+    if (!guarded_copy(from, focus, sizeof from) || !guarded_copy(&copy, parameters, sizeof copy))
+        return next(object, focus, parameters, last);
+    v->mesh_seen = true;
+    const auto& setting = v->settings;
+    double distance2 = setting.player_distance2;
+    if (distance2 < 0) {
+        distance2 = 0;
+        for (int i = 0; i < 3; ++i) {
+            const double delta = fixed_to_metres(from[i]) - fixed_to_metres(setting.centre[i]);
+            distance2 += delta * delta;
+        }
+    }
+    // One fixed outer envelope when away, with a dead band at the edge
+    // so that small pans cannot repeatedly invalidate the perimeter.
+    static thread_local uint64_t remote_lease{};
+    const bool remote = distance2 > (remote_lease == setting.lease ? 64*64 : 80*80);
+    remote_lease = remote ? setting.lease : 0;
+    if (distance2 > 400*400) distant_warning.store(setting.lease);
+    if (setting.radius > 120) radius_warning.store(setting.lease);
+    if (level::raise_radii(copy, setting.radius, remote)) parameters = &copy;
+    alignas(16) int64_t centre[3];
+    std::memcpy(centre, setting.centre, sizeof centre);
+    return next(object, centre, parameters, last);
+}
+
+void* bricks(void* object, void* tree, void* focus) {
+    const auto next = brick.original<BrickFn>();
+    auto* v = inside;
+    if (!v || !v->settings.detail || v->brick_seen || !focus || !v->live() || !v->unchanged()) return next(object, tree, focus);
+    // kiln-game-value: record render.primary_frame (27410447). render.brickFocus takes a 96-byte stack record, with
+    // a fixed position first and the caller's last pointer at byte 88.
+    alignas(16) uint8_t copy[96];
+    if (!guarded_copy(copy, focus, sizeof copy)) return next(object, tree, focus);
+    v->brick_seen = true;
+    std::memcpy(copy, v->settings.centre, sizeof v->settings.centre);
+    return next(object, tree, copy);
+}
+
+void warnings() {
+    static uint64_t far_lease{}, large_lease{};
+    if (const auto id = distant_warning.load(); id && id != far_lease) {
+        far_lease = id;
+        logf(KILN_LOG_WARN, "camera: the terrain detail centre is over 400 m from the player or terrain focus. The room may be outside loaded terrain.");
+    }
+    if (const auto id = radius_warning.load(); id && id != large_lease) {
+        large_lease = id;
+        logf(KILN_LOG_WARN, "camera: a terrain detail radius over 120 m can slow the game.");
+    }
+}
+
+uint64_t available() {
+    const auto* api = gf::bound();
+    if (!api || api->header.size < offsetof(KilnGateFunctionsApi, find_call) + sizeof api->find_call ||
+        !api->find_call || !api->wrap_call || !api->wrap || !api->unsubscribe || !g_api->feature ||
+        !g_api->feature(str("qualified/render.primary_frame")) || !render::view::is_resolved() ||
+        g_api->constant(str("stages/client.scene"), &scene_offset) != KILN_OK || scene_offset <= 0 ||
+        scene_offset >= (1 << 24) || scene_offset % 8) return 0;
+    const auto found = [&](const char* name) {
+        KilnGameCallPointInfo info{};
+        info.size = sizeof info;
+        return api->find_call(str(name), &info) == KILN_OK && info.available;
+    };
+    if (!found(Primary::kName)) return 0;
+    uint64_t bits{};
+    if (found(ProjectionCall::kName)) bits |= KILN_CAMERA_CAP_LOCAL_CUT;
+    if (render::brickFocus::is_resolved() && render::sceneMesher::is_resolved()) bits |= KILN_CAMERA_CAP_LOCAL_DETAIL;
+    return bits;
+}
+
+// Admission is serialized by the lease model. Existing hooks on the same
+// calls remain in the chain. A partial installation cannot admit a lease.
+bool bind(uint32_t parts) {
+    const auto* api = gf::bound();
+    KilnHookOrder order{};
+    order.size = sizeof order;
+    order.priority = INT32_MIN;
+    const auto add = [&](Link& l, uint32_t id, auto fn) {
+        return l.handle || api->wrap(g_owner, id, &order, reinterpret_cast<void*>(fn), &l.next, &l.handle) == KILN_OK;
+    };
+    if (!primary.handle && Primary::wrap(g_owner, &order, reinterpret_cast<void*>(&primary_view), &primary.next, &primary.handle) != KILN_OK)
+        return false;
+    if (!add(view, render::view::kStableId, &inner)) return false;
+    if ((parts & KILN_CAMERA_CUT_ABOVE) && !projection.handle &&
+        ProjectionCall::wrap(g_owner, &order, reinterpret_cast<void*>(&project), &projection.next, &projection.handle) != KILN_OK)
+        return false;
+    if ((parts & KILN_CAMERA_DETAIL_CENTRE) &&
+        (!add(mesher, render::sceneMesher::kStableId, &mesh) || !add(brick, render::brickFocus::kStableId, &bricks))) return false;
+    return true;
+}
+} // namespace levels
 
 // ---- the hooks (main-thread render selection: no author code, no waiting) -------------------------------------------------
 
@@ -472,6 +689,13 @@ void local_start(const KilnApi* api, KilnOwner owner, Core* core, bool client_si
     if (g_snapshot) core->set_local_read_caps(KILN_CAMERA_CAP_RENDERED_SNAPSHOT);
     // a write needs both hooks (Applied only after the capture saw it); a follow profile also the sampler (its target)
     if (selection && captured && g_client) {
+        const uint64_t levels_available = levels::available();
+        g_serving |= levels_available;
+        g_backend->set_level_binder(&levels::bind);
+        if (!(levels_available & KILN_CAMERA_CAP_LOCAL_CUT))
+            why_off(KILN_CAMERA_CAP_LOCAL_CUT, KILN_CAP_REASON_SYMBOL_MISSING, "the primary view or its scene projection is unavailable");
+        if (!(levels_available & KILN_CAMERA_CAP_LOCAL_DETAIL))
+            why_off(KILN_CAMERA_CAP_LOCAL_DETAIL, KILN_CAP_REASON_SYMBOL_MISSING, "terrain detail needs the primary view, render.brickFocus and render.sceneMesher");
         if (fov_row) g_serving |= KILN_CAMERA_CAP_LOCAL_FOV;
         if (pose_row) g_serving |= KILN_CAMERA_CAP_LOCAL_POSE | KILN_CAMERA_CAP_LOCAL_KICK;
         if (profile_row && g_sampling) g_serving |= KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_MOTION | KILN_CAMERA_CAP_LOCAL_TILT | (voxels ? KILN_CAMERA_CAP_LOCAL_CLOSER : 0);
@@ -502,6 +726,7 @@ void local_start(const KilnApi* api, KilnOwner owner, Core* core, bool client_si
 bool local_pre(const KilnTickInfo* tick) {
     if (!g_backend) return false;
     if (g_serving & KILN_CAMERA_CAP_LOCAL_AIM) g_aim.refresh();
+    if (g_frames.level_gen()) levels::warnings();
     const uint64_t step = tick ? tick->step : 0;
     g_last_step.store(step, std::memory_order_release);
     if (g_sampling) {

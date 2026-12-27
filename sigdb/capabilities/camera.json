@@ -84,6 +84,48 @@
       "confidence": "checked",
       "note": "COLLISION_CLOSER: the client world's voxels read in the render selection; a request without it works as COLLISION_NONE"
     },
+    "camera.local_cut": {
+      "kind": "service-row",
+      "sides": ["client"],
+      "producer": "kiln.camera",
+      "class": 3,
+      "inputs": {
+        "capabilities": ["kiln.client"],
+        "symbols": ["camera/RenderFovSelected", "camera/VisualFrameReady", "render/PrimaryFrame", "preview/InnerRender", "preview/SceneRender", "render/ProjectionMatrix"],
+        "constants": ["stages/client.scene"]
+      },
+      "writes": [
+        {
+          "what": "the primary scene's projection copy and its temporary lighting distance",
+          "at": "native/services/camera/local.cpp#project"
+        }
+      ],
+      "api": ["Camera.SetLocal", "LocalCamera.Level"],
+      "evidence": ["native/services/camera/camera.cpp#report_rows", "native/services/camera/local.cpp#primary_view", "native/services/camera/level_view.h#project"],
+      "confidence": "guess",
+      "note": "Requires the qualified primary frame and both named calls. Client lighting and the clipped photo still need a game run."
+    },
+    "camera.local_detail": {
+      "kind": "service-row",
+      "sides": ["client"],
+      "producer": "kiln.camera",
+      "class": 3,
+      "inputs": {
+        "capabilities": ["kiln.client"],
+        "symbols": ["camera/RenderFovSelected", "camera/VisualFrameReady", "render/PrimaryFrame", "preview/InnerRender", "render/BrickFocus", "render/SceneMesher"],
+        "constants": ["stages/client.scene"]
+      },
+      "writes": [
+        {
+          "what": "terrain focus and radii in copies of the primary draw's arguments",
+          "at": "native/services/camera/local.cpp#mesh"
+        }
+      ],
+      "api": ["Camera.SetLocal", "LocalCamera.Level"],
+      "evidence": ["native/services/camera/camera.cpp#report_rows", "native/services/camera/local.cpp#bricks", "native/services/camera/local.cpp#primary_view"],
+      "confidence": "guess",
+      "note": "Requires the qualified primary frame and both terrain calls. Distant rooms still need a game run."
+    },
     "camera.local_fov": {
       "kind": "sigdb-feature",
       "sides": [

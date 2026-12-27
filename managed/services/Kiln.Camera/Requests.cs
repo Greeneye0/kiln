@@ -46,7 +46,30 @@ internal static class CameraRequests
             r.NearPlane = near;
             r.FarPlane = far;
         }
-        if (r.Parts == 0) throw Bad("the request has no part (Mode, Path, Profile, Lens, clip planes or Shake)");
+        if (request.CutAbove.HasValue || request.DetailCentre.HasValue || request.DetailRadius.HasValue)
+        {
+            if (endpoint != CameraEndpoint.Local) throw Bad("CutAbove, DetailCentre and DetailRadius belong to the local camera only");
+            if (request.CutAbove is { } cut)
+            {
+                if (!float.IsFinite(cut)) throw Bad("CutAbove needs a finite world height");
+                r.Parts |= CameraNative.PartCut;
+                r.CutAbove = cut;
+            }
+            if (request.DetailCentre is { } centre)
+            {
+                CheckPosition(centre, "DetailCentre", api);
+                r.Parts |= CameraNative.PartDetail;
+                (r.DetailX, r.DetailY, r.DetailZ) = (centre.X, centre.Y, centre.Z);
+            }
+            if (request.DetailRadius is { } radius)
+            {
+                if (!request.DetailCentre.HasValue || !float.IsFinite(radius) || radius <= 0)
+                    throw Bad("DetailRadius needs a DetailCentre and a positive finite distance");
+                r.Parts |= CameraNative.PartRadius;
+                r.DetailRadius = radius;
+            }
+        }
+        if (r.Parts == 0) throw Bad("the request has no camera settings");
         if (!Enum.IsDefined(request.InputPolicy)) throw Bad($"InputPolicy {request.InputPolicy} is not a policy");
         r.InputPolicy = (uint)request.InputPolicy;
         if (request.Priority is < -1000 or > 1000) throw Bad($"Priority {request.Priority} is not -1000 to 1000");
@@ -190,6 +213,9 @@ internal static class CameraRequests
         return new CameraOverride(Profile: profile, Path: path, Lens: lens && !keyedLens ? new CameraLens(r.FovDegrees) : null, Shake: shake,
             Duration: duration, Priority: r.Priority, Blend: blend, InputPolicy: policy)
         {
+            CutAbove = (r.Parts & CameraNative.PartCut) != 0 ? r.CutAbove : null,
+            DetailCentre = (r.Parts & CameraNative.PartDetail) != 0 ? new WorldPosition(r.DetailX, r.DetailY, r.DetailZ) : null,
+            DetailRadius = (r.Parts & CameraNative.PartRadius) != 0 ? r.DetailRadius : null,
             NearPlane = (r.Parts & CameraNative.PartClip) != 0 ? r.NearPlane : null,
             FarPlane = (r.Parts & CameraNative.PartClip) != 0 ? r.FarPlane : null,
         };
@@ -316,11 +342,16 @@ internal static class CameraRequests
         return new Quaternion((float)(q.X / n), (float)(q.Y / n), (float)(q.Z / n), (float)(q.W / n));
     }
 
+    private static void CheckPosition(WorldPosition p, string what, string api)
+    {
+        if (!double.IsFinite(p.X) || !double.IsFinite(p.Y) || !double.IsFinite(p.Z) || Math.Abs(p.X) > MaxMetres || Math.Abs(p.Y) > MaxMetres || Math.Abs(p.Z) > MaxMetres)
+            throw new ArgumentException($"{api}: {what}'s position {p} is not a finite point within 1,000,000 metres", "request");
+    }
+
     private static CameraNative.Pose Pose(CameraPose pose, string what, string api)
     {
         var p = pose.Position;
-        if (!double.IsFinite(p.X) || !double.IsFinite(p.Y) || !double.IsFinite(p.Z) || Math.Abs(p.X) > MaxMetres || Math.Abs(p.Y) > MaxMetres || Math.Abs(p.Z) > MaxMetres)
-            throw new ArgumentException($"{api}: {what}'s position {p} is not a finite point within 1,000,000 metres", "request");
+        CheckPosition(p, what, api);
         var q = Unit(pose.Rotation, $"{what}'s rotation", api);
         return new CameraNative.Pose { X = p.X, Y = p.Y, Z = p.Z, Qx = q.X, Qy = q.Y, Qz = q.Z, Qw = q.W };
     }

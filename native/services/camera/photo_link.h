@@ -19,10 +19,15 @@ struct View {
     float near_plane{}, far_plane{}, fov{};
     uint8_t kind{};
 };
+struct Cut {
+    bool enabled{};
+    float height{}, floor{};
+};
 struct Draw {
     View view{};
     float aspect{};
     uint64_t selection{}, frame{};
+    Cut cut{};
 };
 // busy: the camera's lock was taken at this moment and nothing has withdrawn the photo. Ask again, it is no refusal.
 enum class Hold : uint32_t { gone, held, busy };

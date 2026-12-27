@@ -1165,6 +1165,9 @@ inline constexpr KilnGateFieldDesc kLocalCameraFields[] = {
     {{"clip", 4}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
      1.0, 0.0, {"", 0}, {"", 0}},
+    {{"level", 5}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
+     1.0, 0.0, {"", 0}, {"", 0}},
 };
 inline constexpr uint32_t kLocalCameraFieldCount = sizeof(kLocalCameraFields) / sizeof(kLocalCameraFields[0]);
 // localCamera's actions (kiln::gate::actions::Table; field kLocalCameraField<Name>, table index kLocalCameraAct<Name>)
@@ -1194,12 +1197,28 @@ inline constexpr KilnGateActionArg kLocalCameraClipArgs[] = {
     {{"fov", 3}, KILN_GATE_ARG_NUMBER, 0u, 1.0, 179.0, {nullptr, 0}, {"Optional vertical field of view in degrees.", 43}},
     {{"priority", 8}, KILN_GATE_ARG_INT, 0u, -1000.0, 1000.0, {nullptr, 0}, {"A competing lease must have a higher priority to take over.", 59}},
 };
+inline constexpr uint32_t kLocalCameraFieldLevel = 10;
+inline constexpr uint32_t kLocalCameraActLevel = 3;
+inline constexpr KilnGateActionArg kLocalCameraLevelArgs[] = {
+    {{"durationMs", 10}, KILN_GATE_ARG_INT, KILN_GATE_ARG_REQUIRED, 1.0, 120000.0, {nullptr, 0}, {"Length of the local lease in milliseconds.", 42}},
+    {{"cutAbove", 8}, KILN_GATE_ARG_NUMBER, 0u, -3.4028234663852886e+38, 3.4028234663852886e+38, {nullptr, 0}, {"Hide the scene above this world height in metres.", 49}},
+    {{"detailX", 7}, KILN_GATE_ARG_NUMBER, 0u, -1000000.0, 1000000.0, {nullptr, 0}, {"World X of the terrain detail centre in metres. Set all three coordinates together.", 83}},
+    {{"detailY", 7}, KILN_GATE_ARG_NUMBER, 0u, -1000000.0, 1000000.0, {nullptr, 0}, {"World Y of the terrain detail centre in metres. Set all three coordinates together.", 83}},
+    {{"detailZ", 7}, KILN_GATE_ARG_NUMBER, 0u, -1000000.0, 1000000.0, {nullptr, 0}, {"World Z of the terrain detail centre in metres. Set all three coordinates together.", 83}},
+    {{"detailRadius", 12}, KILN_GATE_ARG_NUMBER, 0u, 0.0, 3.4028234663852886e+38, {nullptr, 0}, {"Minimum full-detail radius in metres. Requires a centre and a positive distance.", 80}},
+    {{"near", 4}, KILN_GATE_ARG_NUMBER, 0u, 0.0, 3.4028234663852886e+38, {nullptr, 0}, {"Positive near distance for frames without a cut. Set both clip distances together.", 82}},
+    {{"far", 3}, KILN_GATE_ARG_NUMBER, 0u, 0.0, 3.4028234663852886e+38, {nullptr, 0}, {"Far distance in metres. Must exceed the near distance.", 54}},
+    {{"fov", 3}, KILN_GATE_ARG_NUMBER, 0u, 1.0, 179.0, {nullptr, 0}, {"Vertical field of view in degrees.", 34}},
+    {{"priority", 8}, KILN_GATE_ARG_INT, 0u, -1000.0, 1000.0, {nullptr, 0}, {"A competing lease needs a higher priority.", 42}},
+};
 inline constexpr KilnGateActionDesc kLocalCameraActions[] = {
     {sizeof(KilnGateActionDesc), 7, {"apply", 5}, {"A render-only camera lease of the calling mod for the local player (a lens, a shake or both), as Kiln.Camera's SetLocal: accepted now, decided at the client's next Pre (Kiln.Camera's events say APPLIED or why not).", 214}, {"{\"lease\":\"int\"}", 15}, kLocalCameraApplyArgs, 8u,
      KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
     {sizeof(KilnGateActionDesc), 8, {"end", 3}, {"Ends a camera lease of the calling mod.", 39}, {"{\"ended\":\"bool\"}", 16}, kLocalCameraEndArgs, 1u,
      KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
     {sizeof(KilnGateActionDesc), 9, {"clip", 4}, {"Sets both clip planes on the local camera for one lease. The local camera's usual priority and end rules apply. The server and the input camera stay unchanged.", 159}, {"{\"lease\":\"int\"}", 15}, kLocalCameraClipArgs, 5u,
+     KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
+    {sizeof(KilnGateActionDesc), 10, {"level", 5}, {"Hide the scene above a height or move terrain detail for the local view. Accepts both settings together with optional clip planes.", 130}, {"{\"lease\":\"int\"}", 15}, kLocalCameraLevelArgs, 10u,
      KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
 };
 inline constexpr uint32_t kLocalCameraActionCount = sizeof(kLocalCameraActions) / sizeof(kLocalCameraActions[0]);

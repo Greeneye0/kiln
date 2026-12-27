@@ -46,10 +46,10 @@ public sealed unsafe class CameraFakeTests
     [Fact]
     public void TheTableIsTheHeadersV1()
     {
-        Assert.Equal(448, sizeof(CameraAbi.Request));
+        Assert.Equal(480, sizeof(CameraAbi.Request));
         Assert.Equal(72, sizeof(CameraAbi.Result));
         Assert.Equal(72, sizeof(CameraAbi.Change));
-        Assert.Equal(504, sizeof(CameraAbi.LeaseInfo));
+        Assert.Equal(536, sizeof(CameraAbi.LeaseInfo));
         Assert.Equal((112, 24), (sizeof(CameraAbi.Table), sizeof(CameraAbi.Push)));
         Assert.True(T != null);
         Assert.Equal((uint)sizeof(CameraAbi.Table), ((uint*)T)[0]);  // header: size, version
@@ -78,13 +78,20 @@ public sealed unsafe class CameraFakeTests
             req->Endpoint = CameraAbi.Local;
             req->Size = 440;
             Assert.Equal(FakeTables.InvalidArgument, kiln.Run(() => T->Apply(3, req, lease, null, null)));
-            req->Size = (uint)sizeof(CameraAbi.Request);
+            req->Size = 448;
+            req->Parts |= CameraAbi.PartCut;
+            Assert.Equal(FakeTables.InvalidArgument, kiln.Run(() => T->Apply(3, req, lease, null, null)));
+            req->Parts = CameraAbi.PartClip;
             Assert.Equal(FakeTables.Ok, kiln.Run(() => T->Apply(3, req, lease, null, null)));
             kiln.Step();
             info->Size = 496;
             info->Request.NearPlane = -1;
             Assert.Equal(FakeTables.Ok, T->LeaseInfo(*lease, info, null, 0));
             Assert.Equal((440u, -1f), (info->Request.Size, info->Request.NearPlane));
+            info->Size = 504;
+            info->Request.CutAbove = -42;
+            Assert.Equal(FakeTables.Ok, T->LeaseInfo(*lease, info, null, 0));
+            Assert.Equal((448u, 500f, -42f), (info->Request.Size, info->Request.FarPlane, info->Request.CutAbove));
             info->Size = (uint)sizeof(CameraAbi.LeaseInfo);
             Assert.Equal(FakeTables.Ok, T->LeaseInfo(*lease, info, null, 0));
             Assert.Equal((0.02f, 500f), (info->Request.NearPlane, info->Request.FarPlane));
@@ -346,7 +353,7 @@ public sealed unsafe class CameraFakeTests
             Assert.Equal(FakeTables.Ok, T->Capabilities(CameraAbi.ServerMode, 7, mask));
             Assert.Equal(1ul, *mask);
             Assert.Equal(FakeTables.Ok, T->Capabilities(CameraAbi.Local, 0, mask));
-            Assert.Equal(2ul | 4 | 8 | 16 | CameraAbi.CapLocalAim | CameraAbi.LocalCloser | CameraAbi.LocalMotion | CameraAbi.LocalKick | CameraAbi.LocalTilt, *mask);
+            Assert.Equal(2ul | 4 | 8 | 16 | CameraAbi.CapLocalAim | CameraAbi.LocalCloser | CameraAbi.LocalMotion | CameraAbi.LocalKick | CameraAbi.LocalTilt | CameraAbi.LocalCut | CameraAbi.LocalDetail, *mask);
             kiln.Capabilities.Override(CameraFake.ModeRow, false, "switched off by the test");
             Assert.Equal(FakeTables.Ok, T->Capabilities(CameraAbi.ServerMode, 7, mask));
             Assert.Equal(0ul, *mask);
