@@ -103,7 +103,12 @@ internal sealed class CreativeChoices(Func<string> path, Action<string, string, 
             // the file is the owner's to edit: "players": null is no players (a throw here left every later choice failing)
             _book.Players = new Dictionary<string, CreativeChoice>((_book.Players ?? []).Where(kv => kv.Value is not null), StringComparer.Ordinal);
             foreach (var c in _book.Players.Values)
-                c.Effects = new Dictionary<string, bool>(c.Effects ?? new(), StringComparer.OrdinalIgnoreCase);
+            {
+                // As with a repeated JSON key, the last setting wins, including a change of letter case.
+                var effects = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+                foreach (var (effect, on) in c.Effects ?? []) effects[effect] = on;
+                c.Effects = effects;
+            }
             Problem = null;
             _readFailed = false;
         }
