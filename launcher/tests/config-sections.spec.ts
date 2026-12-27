@@ -15,6 +15,8 @@ const schema = {
     { path: `${n}.motion`, type: "enum", comment: "How the water moves", default: "Still", requiresRestart: false, synced: false, options: ["Still", "Fountain", "Cascade"] },
     { path: `${n}.height`, type: "int", comment: "How high the water rises", default: 4, requiresRestart: false, synced: false, min: 1, max: 20, showWhen: { ...only, path: `${n}.motion` } },
     { path: `${n}.spread`, type: "int", comment: "How far it falls from the middle", default: 2, requiresRestart: false, synced: false, min: 0, max: 10, showWhen: { ...only, path: `${n}.motion`, hide: true } },
+    { path: `${n}.count`, type: "int", default: 1, min: 1, max: 5 },
+    { path: `${n}.double`, type: "bool", default: false, showWhen: { path: `${n}.count`, values: [2] } },
   ]),
 };
 
@@ -50,4 +52,23 @@ test("greyed out settings say what they need, sections open and close", async ({
   // Reset works on a greyed out setting, too
   await height.getByRole("button", { name: /^Reset/ }).click();
   await expect(height.getByRole("button", { name: /^Reset/ })).toHaveCount(0);
+});
+
+test("a dependency follows a slider before release and an uncommitted number before Escape", async ({ page }) => {
+  await open(page);
+  const slider = page.getByRole("slider", { name: "fountain.count" });
+  const child = page.locator(".k-sform-row", { hasText: "fountain.double" });
+  await expect(child).toHaveClass(/unused/);
+  await slider.focus();
+  await page.keyboard.down("ArrowRight");
+  await expect(slider).toHaveValue("2");
+  await expect(child).not.toHaveClass(/unused/);
+  await page.keyboard.up("ArrowRight");
+  const box = page.getByRole("textbox", { name: "fountain.count" });
+  await expect(box).toHaveValue("2");
+  await box.fill("3");
+  await expect(child).toHaveClass(/unused/);
+  await box.press("Escape");
+  await expect(box).toHaveValue("2");
+  await expect(child).not.toHaveClass(/unused/);
 });

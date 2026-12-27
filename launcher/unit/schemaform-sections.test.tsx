@@ -203,3 +203,44 @@ test("a section's condition counts for everything in it, and values are compared
   expect(unusedFor(s, {}, "a.z")).toBeNull();
   expect(unusedFor(s, { on: false }, "a.y")).toEqual({ needs: { path: "on", values: [true] }, hide: false });
 });
+
+test("unknown or incomplete display hints leave controls usable", () => {
+  for (const hint of [{ values: [1] }, { path: "a", values: [] }, { path: "a", values: [null] },
+    { path: "a", values: [{}] }, { path: "a", values: [true] }, { path: "b", values: [2] }]) {
+    const s = snapshot([], [entry("a"), entry("b", { showWhen: hint as SnapshotEntry["showWhen"] })]);
+    expect(unusedFor(s, {}, "b")).toBeNull();
+  }
+  const future = snapshot([section("a"), { ...section("b"), collapsed: "sometimes" as unknown as boolean }], [entry("a.x"), entry("b.x")]);
+  expect(row(render(future), "b.x")).toBeDefined();
+});
+
+test("a valid long chain reaches the first condition, a cycle does not disable the form", () => {
+  const chain = snapshot([], Array.from({ length: 24 }, (_, i) => entry("k" + i, {
+    showWhen: i ? { path: "k" + (i - 1), values: [1] } : undefined,
+  })));
+  expect(unusedFor(chain, { k0: 2 }, "k23")?.needs.path).toBe("k0");
+  chain.entries[0].showWhen = { path: "k23", values: [1] };
+  expect(unusedFor(chain, { k0: 2 }, "k1")).toBeNull();
+});
+
+test("a controller's missing value uses its default, nearby numbers do not match", () => {
+  for (const [type, value, near] of [["int", 1000000, 1000001], ["float", 0, 1e-8]] as const) {
+    const s = snapshot([], [entry("a", { type, default: value }), entry("b", { showWhen: { path: "a", values: [value] } })]);
+    expect(unusedFor(s, {}, "b")).toBeNull();
+    expect(unusedFor(s, { a: near }, "b")?.needs.path).toBe("a");
+  }
+});
+
+test("uncaptioned rows do not turn a single section into a folding one", () => {
+  const one = snapshot([{ ...section("only"), collapsed: true }], [entry("root"), entry("only.size")]);
+  expect(render(one)).not.toContain("aria-expanded");
+  expect(row(render(one), "only.size")).toBeDefined();
+});
+
+test("a hidden entry only counts towards its closed section when a warning needs showing", () => {
+  const head = (props: Partial<SchemaFormProps>) => form(props).split('class="k-sform-section"')[2];
+  expect(head({ values: { second: { look: "custom" } } })).not.toContain(">Changed<");
+  const both = head({ errors: [{ path: "second.look", message: "no" }], pending: ["second.look"] });
+  expect(both).toContain(">Invalid value<");
+  expect(both).toContain(">Pending<");
+});
