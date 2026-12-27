@@ -150,8 +150,8 @@ internal static class JournalStates
     // (the journal's world gate first: what a world change clears is cleared before anything of the new world is added)
     private static List<WeakReference<BuildTransaction>> Open { get { Journal.SameWorld(); return _open; } }
     // Old id -> the identity undo/redo put that prop back as, flattened (every key points at the newest identity).
-    private static readonly Dictionary<EntityId, EntityId> _aliases = new();
-    private static Dictionary<EntityId, EntityId> Aliases { get { Journal.SameWorld(); return _aliases; } }
+    private static readonly Dictionary<EntityId, EntityRef> _aliases = new();
+    private static Dictionary<EntityId, EntityRef> Aliases { get { Journal.SameWorld(); return _aliases; } }
 
     internal static void Opened(BuildTransaction transaction)
     {
@@ -182,14 +182,26 @@ internal static class JournalStates
     internal static void Alias(EntityId was, EntityId now)
     {
         if (was == now) return;
-        foreach (var k in Aliases.Where(a => a.Value == was).Select(a => a.Key).ToList()) Aliases[k] = now;
-        Aliases[was] = now;
+        var target = new EntityRef(now, 0);
+        foreach (var k in Aliases.Where(a => a.Value.Id == was).Select(a => a.Key).ToList()) Aliases[k] = target;
+        Aliases[was] = target;
         Aliases.Remove(now);  // no loop back (an identity the game hands out again)
+    }
+
+    // The inventory restore can learn the stamp several ticks after placement. Update every older
+    // reference to the new chest together, once per reversal, including those of other owners.
+    internal static void StampAliases(JournalEntry inverse)
+    {
+        if (inverse.PlacedItems.Count == 0 || inverse.Session != Lifecycle.ServerSession) return;
+        var aliases = Aliases;
+        foreach (var (was, now) in aliases)
+            if (!now.HasSerial && inverse.PlacedItems.TryGetValue(now.Id, out var items) && items.Serial != 0)
+                aliases[was] = new EntityRef(now.Id, items.Serial);
     }
 
     /// <summary>The identity undo/redo last put the prop <paramref name="id"/> back as; null when it never did (or no entry
     /// names <paramref name="id"/> any more).</summary>
-    internal static EntityId? AliasOf(EntityId id) => Aliases.TryGetValue(id, out var now) ? now : null;
+    internal static EntityId? AliasOf(EntityId id) => Aliases.TryGetValue(id, out var now) ? now.Id : null;
 
     /// <summary>The prop an entry placed as <paramref name="id"/>, as it is now: itself, else the prop undo/redo put it back
     /// as, when that one is still what was placed (<paramref name="placed"/>: same template, same place). Null when it is
@@ -199,8 +211,9 @@ internal static class JournalStates
     {
         why = null;
         if (Build.Prop(id) is { } p) return p;
-        if (AliasOf(id) is not { } now || Build.Prop(now) is not { } q) return null;
-        if (placed is null) why = "a placed prop that undo or redo put back could not be checked and was left alone";
+        if (!Aliases.TryGetValue(id, out var now) || Build.Prop(now.Id) is not { } q) return null;
+        if (JournalItems.IdentityConflict(now.Id, now.Serial) is { } conflict) why = conflict;
+        else if (placed is null) why = "a placed prop that undo or redo put back could not be checked and was left alone";
         else if (q.Template != placed.Template || Far(q.Position, placed.Position)) why = "a placed prop changed since and was left alone";
         return why is null ? q : null;
     }

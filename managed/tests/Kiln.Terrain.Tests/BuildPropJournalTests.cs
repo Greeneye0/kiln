@@ -801,6 +801,34 @@ public sealed class BuildPropJournalTests
         Assert.NotNull(kiln.Run(() => Build.Prop(back)));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Redo_checks_the_stamp_of_a_chest_a_second_undo_put_back_under_a_new_id(bool replaced)
+    {
+        using var kiln = Start();
+        uint owner = replaced ? 95067u : 95069u;
+        uint other = owner + 1;
+        var (items, template) = Containers();
+        var chest = Chest(kiln, items, template);
+        items.Put(chest, 0, Wood, 20);
+        ulong serial = 7;
+        items.SerialOf = _ => serial;
+        Assert.True(kiln.Run(() => Build.RemoveProp(chest, Options(owner))));
+        Assert.True((await kiln.Run(() => Build.Undo($"player:{owner}")))!.Complete);
+        var first = FakeBuildTable.LastPlaced;
+        Assert.True(kiln.Run(() => Build.RemoveProp(first, Options(other))));
+        serial = 8;
+        Assert.True((await kiln.Run(() => Build.Undo($"player:{other}")))!.Complete);
+        var alias = FakeBuildTable.LastPlaced;
+        Assert.NotEqual(first, alias);
+        if (replaced) serial = 9;
+        var redo = await kiln.Run(() => Build.Redo($"player:{owner}"));
+        Assert.Equal(replaced ? 0 : 1, redo!.PropsRemoved);
+        Assert.Equal(!replaced, redo.Complete);
+        Assert.Equal(replaced, kiln.Run(() => Build.Prop(alias) is not null));
+    }
+
     [Fact]
     public async Task Losing_an_empty_chest_while_waiting_for_its_inventory_is_incomplete()
     {

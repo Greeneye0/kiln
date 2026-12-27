@@ -479,6 +479,7 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
             foreach (var why in o.Why) Incomplete(why);
             if (Inverse.Placed.Contains(container)) Inverse.PlacedItems[container] = (o.After, o.Serial);
         }
+        JournalStates.StampAliases(Inverse);
         _itemsDone = true;
         return 0;
     }
