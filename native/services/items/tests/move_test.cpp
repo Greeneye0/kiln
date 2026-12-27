@@ -4603,9 +4603,11 @@ Result12* __fastcall rx_amount(Result12* out, void* tx, uint64_t dst, uint64_t s
     }
     return out;
 }
+uint32_t g_rx_remove_inventory = 0;
 __declspec(noinline) void __fastcall fake_commit_target(void* tx) {
     auto* t = static_cast<uint8_t*>(tx);
     ++g_rx_seen.calls;
+    if (g_rx_remove_inventory) g_comps.erase({T_INV, g_rx_remove_inventory});
     g_rx_seen.flags = t[0xB0];
     std::memcpy(&g_rx_seen.op, t + 0xE0, 4);
     std::memcpy(&g_rx_seen.source, t + 0xE4, 4);
@@ -5413,11 +5415,35 @@ void received_test() {
         fresh();
         rx_tx_ctor(big);
         put_inventory_empty_state(*big);
-        op_add(6, KILN_SLOT_ID(B, 6), IRON, 0, 0);
+        op_add(6, KILN_SLOT_ID(A, 2), WOOD, 0, 0);
         tx_commit();
         received_deliver();
         check(g_rx_contents.size() == 1 && rxc_at(0).went == 1 && (rxc_at(0).flags & KILN_CONTENTS_INCOMPLETE),
-              "contents: a thrown-away stack nobody counted: reported as incomplete");
+              "contents: reusing the transaction, slot and item never reuses a previous count");
+
+        fresh();
+        tx_begin();
+        put(A, 2, WOOD, 12);
+        destroy::invoke_for_test(result, big->b, KILN_SLOT_ID(A, 2));
+        op_add(0, KILN_SLOT_ID(A, 2), WOOD, 4, 0);
+        put(A, 2, WOOD, 4);
+        destroy::invoke_for_test(result, big->b, KILN_SLOT_ID(A, 2));
+        tx_commit();
+        received_deliver();
+        check(g_rx_contents.size() == 1 && rxc_at(0).went == 12 && !(rxc_at(0).flags & KILN_CONTENTS_INCOMPLETE),
+              "contents: two destroys of the same slot in one transaction keep their own counts");
+
+        fresh();
+        tx_begin();
+        op_add(0, KILN_SLOT_ID(B2, 1), SWORD, 1, 0);
+        g_rx_remove_inventory = B2;
+        const bool removed = tx_commit();
+        g_rx_remove_inventory = 0;
+        comp(T_INV, B2, 96);
+        received_deliver();
+        check(removed && g_rx_contents.size() == 1 && rxc_at(0).container == B && rxc_at(0).came == 1 &&
+                  (rxc_at(0).flags & KILN_CONTENTS_INCOMPLETE),
+              "contents: a page removed during commit leaves the counts uncertain and the holder intact");
 
         // gear the commit creates in a chest: known by its item entity, so taking it out in the same step is nothing
         fresh();

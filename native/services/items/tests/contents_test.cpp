@@ -61,6 +61,18 @@ bool is(const std::vector<KilnItemsContents>& v, size_t i, uint32_t c, uint32_t 
 int main() {
     Step s;
     {
+        add(s, {op(OpKind::PutMoved, C, WOOD, 1)}, game(7), P);
+        add(s, {op(OpKind::TakeMoved, C, WOOD, 1)}, game(8), P2);
+        const auto v = rows(s);
+        check(v.size() == 2 && v[0].step == 7 && v[0].player == P && v[1].step == 8 && v[1].player == P2,
+              "two steps queued together never cancel each other's changes or mix their players");
+        add(s, {op(OpKind::PutNew, C, WOOD, 1), op(OpKind::Destroy, C, WOOD, 0)});
+        const auto incomplete = rows(s);
+        check(incomplete.size() == 1 && (incomplete[0].flags & KILN_CONTENTS_INCOMPLETE) &&
+                  !incomplete[0].came && !incomplete[0].went,
+              "an uncertain total that nets to zero still tells the listener to read the container");
+    }
+    {
         add(s, {op(OpKind::TakeMoved, P, WOOD, 12), op(OpKind::PutMoved, C, WOOD, 12)});
         const auto v = rows(s);
         check(v.size() == 1 && is(v, 0, C, WOOD, 12, 0) && v[0].player == P && v[0].flags == 0 && v[0].step == 7,
