@@ -12,6 +12,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "game_functions/characters.g.h"
 #include "game_functions/items.g.h"
 #include "game_functions/world.g.h"
 #include "gamedata.h"
@@ -29,7 +30,7 @@ namespace gf = kiln::gate::functions;
 constexpr char kCapRow[] = "gamedata.expanded_buff_slots";
 constexpr char kFeature[] = "gamedata.buff_slots_layout";
 
-// Step 3 keeps the first 8 hooks installed asleep until Step 4 adds Capture and Step 5 switches expansion on.
+// Step 4 installs all 9 hooks (including Capture) still asleep until Step 5 switches expansion on.
 constexpr bool kEnableRoom = false;
 
 struct RuntimeState {
@@ -45,6 +46,7 @@ struct RuntimeState {
     MidAdapter* adapter = nullptr;   // lives for the process once layout verifies
 
     std::vector<KilnHandle> installed_hooks;
+    gf::Subscription capture_after_sub;
     bool armed = false;
     bool service_registered = false;
     bool warned_off = false;
@@ -188,6 +190,27 @@ void KILN_CALL hk_attempt_mid(KilnRegisters* regs, void*) {
         a->on_attempt_mid(regs);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
+}
+
+void KILN_CALL hk_capture_mid(KilnRegisters* regs, void*) {
+    MidAdapter* a = rt().adapter;
+    if (!a) return;
+    __try {
+        a->on_capture_mid(regs);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
+void on_capture_after_event(gf::characters::capture::AfterEvent& ev) {
+    RuntimeState& s = rt();
+    if (!s.manager || !ev.entityRef) return;
+    const uintptr_t ref = reinterpret_cast<uintptr_t>(ev.entityRef);
+    uint32_t entity = 0;
+    uintptr_t world = 0;
+    const auto mem = default_memory_ops();
+    // kiln-game-value: sigdb gamedata/BuffCaptureOne (EntityRef: entity id at +0, world at +8)
+    if (!mem.read(ref, &entity, sizeof entity, mem.user) || !mem.read(ref + 8u, &world, sizeof world, mem.user)) return;
+    s.manager->on_capture_after(world, entity);
 }
 
 // ---- Layout + reflection + original-code verification -------------------------------------------------------------
@@ -508,11 +531,25 @@ bool verify_original_sites(const KilnHooksApi* hooks, const Layout& l, const Hoo
         }
     }
 
+    // Hook 9: BuffCaptureMid (18B clean room: lea r12, [r13+window_bytes]; cmp r13, r12; je; mov ecx, eax; nop4)
+    {
+        uint8_t b[18]{};
+        // kiln-game-value: sigdb gamedata/BuffCaptureMid
+        if (hooks->read_original(s.capture_mid, b, sizeof b) != KILN_OK ||
+            std::memcmp(b, "\x4D\x8D\xA5", 3) != 0 || read_i32(b + 3) != l.window_bytes ||
+            std::memcmp(b + 7, "\x4D\x3B\xEC\x74\x5B\x8B\xC8\x0F\x1F\x40\x00", 11) != 0 ||
+            !code_state_is(hooks, s.capture_mid, sizeof b, KILN_CODE_ORIGINAL)) {
+            *why = "BuffCaptureMid original bytes or code_state check failed";
+            return false;
+        }
+    }
+
     return true;
 }
 
 void revoke_all_hooks() {
     RuntimeState& s = rt();
+    s.capture_after_sub.reset();
     if (s.hooks && s.hooks->revoke) {
         for (KilnHandle h : s.installed_hooks) {
             if (h) s.hooks->revoke(h);
@@ -521,7 +558,7 @@ void revoke_all_hooks() {
     s.installed_hooks.clear();
 }
 
-bool install_first_eight_hooks(const KilnHooksApi* hooks, KilnOwner owner, const HookSites& s, std::string* why) {
+bool install_all_nine_hooks(const KilnHooksApi* hooks, KilnOwner owner, const HookSites& s, std::string* why) {
     struct Entry {
         uintptr_t target;
         const char* label;
@@ -537,6 +574,7 @@ bool install_first_eight_hooks(const KilnHooksApi* hooks, KilnOwner owner, const
         {s.has_mid, "content/BuffHasMid", &hk_has_mid, false},
         {s.lock_mid, "content/BuffLockMid", &hk_lock_mid, false},
         {s.attempt_mid, "content/BuffAttemptMid", &hk_attempt_mid, false},
+        {s.capture_mid, "content/BuffCaptureMid", &hk_capture_mid, false},
     };
     RuntimeState& st = rt();
     for (const Entry& e : entries) {
@@ -560,6 +598,12 @@ bool install_first_eight_hooks(const KilnHooksApi* hooks, KilnOwner owner, const
             *why = std::string(e.label) + ": post-CALL instruction at site+5 was overwritten (no 5-byte near jump)";
             return false;
         }
+    }
+    st.capture_after_sub = gf::characters::capture::after(owner, &on_capture_after_event, 0, 0, "content/BuffCaptureAfter");
+    if (!st.capture_after_sub.ok()) {
+        revoke_all_hooks();
+        *why = "characters/Capture after subscription failed";
+        return false;
     }
     return true;
 }
@@ -893,9 +937,10 @@ void arm(const KilnApi* api, KilnOwner owner) {
         return;
     }
     if (!gf::items::jobStorage::is_resolved() || !gf::world::currentEntityId::is_resolved() ||
-        !gf::world::getComponent::is_resolved()) {
+        !gf::world::getComponent::is_resolved() || !gf::characters::capture::is_resolved()) {
         set_status(KILN_BUFF_ROOM_REASON_BUILD, KILN_CAP_REASON_SYMBOL_MISSING,
-                   "required game_functions bindings (jobStorage/currentEntityId/getComponent) are not resolved", true);
+                   "required game_functions bindings (jobStorage/currentEntityId/getComponent/characters.capture) are not resolved",
+                   true);
         return;
     }
     if (!verify_original_sites(s.hooks, s.layout, s.sites, find_slot, &why)) {
@@ -914,15 +959,15 @@ void arm(const KilnApi* api, KilnOwner owner) {
     bridge().content_changed.store(&on_content_changed_impl, std::memory_order_release);
     buff_slots_content_changed_fn().store(&on_content_changed_impl, std::memory_order_release);
 
-    if (!install_first_eight_hooks(s.hooks, owner, s.sites, &why)) {
+    if (!install_all_nine_hooks(s.hooks, owner, s.sites, &why)) {
         set_status(KILN_BUFF_ROOM_REASON_HOOK, KILN_CAP_REASON_FAULTED, why, true);
         return;
     }
 
     if (!kEnableRoom) {
-        // Asleep until Capture (Step 4) and activation (Step 5) are in place.
+        // Asleep until Step 5 switches expansion on.
         set_status(KILN_BUFF_ROOM_REASON_NOT_READY, KILN_CAP_REASON_POLICY,
-                   "first 8 Buff room hooks verified and installed asleep (awaiting capture hook)", false);
+                   "all 9 Buff room hooks verified and installed asleep (awaiting activation)", false);
         return;
     }
 

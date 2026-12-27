@@ -1519,6 +1519,310 @@ void test_mid_adapter_first_eight() {
     check(gc.invariants_ok(), "canaries intact after all 8 MidAdapter checks");
 }
 
+// ---- Test 10: Full 5-group Character Capture proof (17, 40, 128 saved; <=16 buffs & <=38 records; exact selection;
+//               byte-exact untouched live container & bank; mid-capture failure changes nothing; MidAdapter::on_capture_mid)
+void test_capture_save_proof_and_mid_adapter() {
+    // Build a full registry with 132 saved generic Buffs (10001..10132), 20 unsaved generic Buffs (20001..20020),
+    // PLUS all 22 saveable other-group records (4 Food, 16 Debuff, 1 Rested, 1 TerrainDebuff) so total possible
+    // non-generic saved records == 22 and 22 + 16 == 38 (the exact character save slice ceiling 0x26!).
+    std::vector<FakeBuffType> defs;
+    std::unordered_set<uint32_t> ik, pk;
+    auto add = [&](uint32_t id, uint8_t slot, bool saved, bool hide = false) {
+        FakeBuffType t;
+        t.set(id, slot, 3, saved, hide);
+        defs.push_back(t);
+    };
+    for (uint32_t i = 0; i < 132; ++i) add(10001 + i, 1, true, false);
+    for (uint32_t i = 0; i < 20; ++i) add(20001 + i, 1, false, true);
+    // Exact IDs matching GuardedContainer::populate_other_groups(), all marked isSaved=1!
+    add(0x89CB0B34u, 0, true);
+    add(0xF00D0001u, 0, true);
+    add(0xF00D0002u, 0, true);
+    add(0xF00D0003u, 0, true);
+    for (uint32_t i = 0; i < 16; ++i) add(0xDEB00000u + i, 2, true);
+    add(0xAE570001u, 3, true);
+    add(0x7E440001u, 4, true);
+
+    SimHarness h;
+    h.init_defs(defs, ik, pk);
+    h.mgr.set_step(500);
+
+    bs::HookSites sites{};
+    sites.apply_find_call = 0x1401611efull;
+    sites.canuse_find_call = 0x1401638e5ull;
+    sites.canuse_ret_a = 0x1400b4d1cull;
+    sites.canuse_ret_b = 0x1400b5cf1ull;
+    sites.remove_mid = 0x14005e4e0ull;
+    sites.update_exit = 0x14005f3f4ull;
+    sites.update_body = 0x14005f380ull;
+    sites.applied_event = 0x14016bc92ull;
+    sites.has_mid = 0x14018b7b0ull;
+    sites.has_hit = 0x14018b84full;
+    sites.lock_mid = 0x1400a5642ull;
+    sites.lock_hit = 0x1400a56b1ull;
+    sites.attempt_mid = 0x1400a6b1cull;
+    sites.attempt_hit = 0x1400a6d5dull;
+    sites.capture_mid = 0x14073242eull;
+    sites.apply_ctx_off = 0x40;
+    sites.canuse_ret_off = 0x58;
+    sites.canuse_ctx_off = 0x88;
+    sites.update_cont_off = 0x30;
+    sites.update_ctx_off = 0x40;
+    sites.event_count_off = 0x10;
+    sites.has_vm_ctx_off = 0x30;
+    sites.capture_cont_off = 0xa0;
+    sites.capture_status_off = 0xb0;
+    sites.capture_reg_off = 0x90;
+
+    uint32_t fake_tid = 91;
+    bs::AdapterEnv env{
+        nullptr,
+        nullptr,
+        [](void* u) -> uint32_t { return *static_cast<uint32_t*>(u); },
+        &fake_tid,
+    };
+    bs::MidAdapter adapter(h.mgr, sites, env);
+
+    struct CharacterRecord {
+        uint8_t group;
+        uint32_t entity;
+        uint32_t type;
+    };
+    struct FullCaptureResult {
+        uint8_t status = 0;  // 0 ok, 0x27 slice overflow / CaptureOne error
+        std::vector<CharacterRecord> all_records;
+        std::vector<uint32_t> generic_buff_types;
+        bool r13_redirected = false;
+        bool regs_preserved = false;
+    };
+
+    // Exact 5-group characters/Capture simulator driving MidAdapter::on_capture_mid directly over KilnRegisters!
+    auto run_full_character_capture = [&](uint32_t player, GuardedContainer& gc, uintptr_t world_override,
+                                          int fail_food_at = -1, int fail_buff_at = -1,
+                                          uintptr_t reg_override = 0, bool call_after = true) -> FullCaptureResult {
+        FullCaptureResult res{};
+        constexpr size_t kStockSliceCap = 38;  // 0x26 = 4 Food + 16 Buff + 16 Debuff + 1 Rested + 1 TerrainDebuff
+
+        // Snapshot EVERY live byte of physical BuffContainer AND every live bank row BEFORE capture!
+        FakeBuffContainer before_cont = gc.c;
+        std::vector<KilnBuffRoomRow> before_bank(112);
+        uint32_t before_bank_cnt = 0;
+        check(h.mgr.service_rows(player, true, before_bank.data(), 112, &before_bank_cnt) == KILN_OK,
+              "snapshot bank rows before capture");
+        before_bank.resize(before_bank_cnt);
+
+        const uintptr_t reg = reg_override ? reg_override : h.collection.addr();
+        auto capture_one = [&](uint8_t group, const bs::BuffRow& r, bool force_fail) -> uint8_t {
+            if (force_fail) return 0x27u;
+            if (!r.occupied() || r.cleansed()) return 0u;
+            bool err = false;
+            if (!bs::capture_type_is_saved(reg, r.type, h.layout, bs::default_memory_ops(), &err) || err) return 0u;
+            if (res.all_records.size() >= kStockSliceCap) return 0x27u;  // exact CaptureOne 0x26 overflow check!
+            res.all_records.push_back({group, r.entity, r.type});
+            if (group == 1) res.generic_buff_types.push_back(r.type);
+            return 0u;
+        };
+
+        // Group 1: Food [0..3]
+        for (int i = 0; i < 4 && res.status == 0; ++i) {
+            res.status = capture_one(0, gc.c.food[i], i == fail_food_at);
+        }
+
+        // Prepare exact stack frame & registers at BuffCaptureMid (0x73242e / 0xe38dde):
+        //   r15 = EntityRef{id, pad, world}, [rbp+0x90] = registry, [rbp+0xa0] = real container, [rbp+0xb0] = food_status
+        struct FakeEntityRef {
+            uint32_t id;
+            uint32_t pad;
+            uintptr_t world;
+        } eref{player, 0, world_override ? world_override : h.world.addr()};
+
+        alignas(16) uint8_t frame[0x100]{};
+        const uintptr_t rbp_addr = reinterpret_cast<uintptr_t>(frame);
+        const uintptr_t real_cont = gc.addr();
+        std::memcpy(frame + 0x90, &reg, sizeof reg);
+        std::memcpy(frame + 0xa0, &real_cont, sizeof real_cont);
+        frame[0xb0] = res.status;
+
+        KilnRegisters regs{};
+        for (int k = 0; k < 16; ++k) regs.xmm0.bytes[k] = static_cast<uint8_t>(0x30 + k);
+        regs.rflags = 0x202u;
+        regs.rax = res.status;
+        regs.rbx = 0xBBBBBBBBBBBBBBBBull;
+        regs.rcx = 0xCCCCCCCCCCCCCCCCull;
+        regs.rdx = 0xDDDDDDDDDDDDDDDDull;
+        regs.rsi = 0x5151515151515151ull;
+        regs.rdi = res.status;
+        regs.rbp = rbp_addr;
+        regs.rsp = rbp_addr - 0x100;
+        regs.r8 = 0x0808080808080808ull;
+        regs.r9 = 0x0909090909090909ull;
+        regs.r10 = 0x1010101010101010ull;
+        regs.r11 = 0x1111111111111111ull;
+        regs.r12 = 0x1212121212121212ull;
+        regs.r13 = reinterpret_cast<uintptr_t>(gc.c.buffs);
+        regs.r14 = 0x1414141414141414ull;
+        regs.r15 = reinterpret_cast<uintptr_t>(&eref);
+        regs.rip = sites.capture_mid;
+        const KilnRegisters regs_before = regs;
+
+        adapter.on_capture_mid(&regs);
+        res.r13_redirected = (regs.r13 != regs_before.r13);
+        KilnRegisters regs_check = regs;
+        regs_check.r13 = regs_before.r13;
+        res.regs_preserved = (std::memcmp(&regs_check, &regs_before, sizeof regs_check) == 0);
+
+        // Group 2: Buff [r13 .. r13 + 0xc0) (exact displaced lea r12, [r13+0xc0] loop!)
+        const bs::BuffRow* buff_cursor = reinterpret_cast<const bs::BuffRow*>(regs.r13);
+        for (int i = 0; i < 16 && res.status == 0; ++i) {
+            res.status = capture_one(1, buff_cursor[i], i == fail_buff_at);
+        }
+
+        // Groups 3, 4, 5 reload real container from [rbp+0xa0] (untouched by BuffCaptureMid!).
+        uintptr_t reloaded_cont = 0;
+        std::memcpy(&reloaded_cont, frame + 0xa0, sizeof reloaded_cont);
+        check(reloaded_cont == real_cont, "Capture reloads untouched real BuffContainer from [rbp+0xa0]");
+        const auto* live = reinterpret_cast<const FakeBuffContainer*>(reloaded_cont);
+        for (int i = 0; i < 16 && res.status == 0; ++i) res.status = capture_one(2, live->debuffs[i], false);
+        if (res.status == 0) res.status = capture_one(3, live->rested[0], false);
+        if (res.status == 0) res.status = capture_one(4, live->terrain[0], false);
+
+        if (call_after) h.mgr.on_capture_after(eref.world, player);
+
+        // Verify live physical BuffContainer AND every bank row are byte-for-byte untouched!
+        check(std::memcmp(&before_cont, &gc.c, sizeof before_cont) == 0,
+              "live 472-byte BuffContainer is byte-for-byte untouched after capture");
+        check(gc.invariants_ok(), "canaries and non-Buff groups untouched after capture");
+        std::vector<KilnBuffRoomRow> after_bank(112);
+        uint32_t after_bank_cnt = 0;
+        check(h.mgr.service_rows(player, true, after_bank.data(), 112, &after_bank_cnt) == KILN_OK &&
+                  after_bank_cnt == before_bank_cnt &&
+                  (after_bank_cnt == 0 ||
+                   std::memcmp(before_bank.data(), after_bank.data(), after_bank_cnt * sizeof(KilnBuffRoomRow)) == 0),
+              "all live bank rows are byte-for-byte untouched after capture");
+        return res;
+    };
+
+    // ---- Case A: 17 saved buffs (with 22 other-group saved records = 38 max total!) ----
+    {
+        GuardedContainer gc;
+        gc.populate_other_groups();
+        bs::PlayerRecord pr{10, 0x1010, 1, gc.addr()};
+        h.mgr.sync_players(h.world.addr(), &pr, 1);
+
+        // Put 10 unsaved hidden + 6 saved in window, then 11 more saved into bank BEFORE cleanup (17 saved total).
+        for (uint32_t i = 0; i < 10; ++i) check(h.apply(10, gc, 20001 + i) != 0, "10 unsaved in window");
+        for (uint32_t i = 0; i < 17; ++i) check(h.apply(10, gc, 10001 + i) != 0, "17 saved across window+bank");
+
+        const FullCaptureResult r17 = run_full_character_capture(10, gc, 0);
+        check(r17.status == 0 && r17.r13_redirected && r17.regs_preserved,
+              "17 saved capture succeeds via MidAdapter with all non-r13 registers preserved");
+        check(r17.generic_buff_types.size() == 16 && r17.all_records.size() == 38,
+              "17 saved buffs + 22 other-group saved -> exactly 16 buffs and 38 records in all");
+        // Verify exact selection rule: physical eligible saved kept in place, remaining vacancies filled by ascending bank saved!
+        // Because FindSlot picks last free physical slot descending (15..0):
+        //   20001..20010 occupy slots 15..6; 10001..10006 occupy slots 5..0; 10007..10017 occupy bank[0..10].
+        //   In scratch: slots 0..5 keep 10006..10001; slots 6..15 receive bank[0..9] = 10007..10016; 10017 is omitted!
+        std::set<uint32_t> got17(r17.generic_buff_types.begin(), r17.generic_buff_types.end());
+        check(got17.size() == 16 && !got17.count(10017u), "17 saved chose exact first 16 eligible (10001..10016), omitting 10017");
+        for (uint32_t id = 10001; id <= 10016; ++id) check(got17.count(id) == 1, "10001..10016 present in 17-saved capture");
+
+        // Drain REFUSED_SAVED and confirm it reported exact omitted 10017.
+        KilnBuffRoomRefusal refs[4]{};
+        uint32_t rcnt = 0;
+        check(h.mgr.service_take_refusals(refs, 4, &rcnt) == KILN_OK && rcnt == 1 &&
+                  refs[0].what == KILN_BUFF_ROOM_REFUSED_SAVED && refs[0].type == 10017u,
+              "17 saved emitted REFUSED_SAVED for omitted 10017");
+    }
+
+    // ---- Case B: 40 saved buffs (with cleansed + unsaved mixed in + 22 other-group saved) ----
+    {
+        GuardedContainer gc;
+        gc.populate_other_groups();
+        bs::PlayerRecord pr{11, 0x1111, 1, gc.addr()};
+        h.mgr.sync_players(h.world.addr(), &pr, 1);
+
+        // 4 unsaved + 40 saved, with physical saved 10002 marked cleansed -> 39 eligible saved!
+        for (uint32_t i = 0; i < 4; ++i) check(h.apply(11, gc, 20001 + i) != 0, "4 unsaved");
+        for (uint32_t i = 0; i < 40; ++i) check(h.apply(11, gc, 10001 + i) != 0, "40 saved");
+        check(h.remove(gc, 10002u), "mark 10002 cleansed");
+
+        const FullCaptureResult r40 = run_full_character_capture(11, gc, 0);
+        check(r40.status == 0 && r40.r13_redirected && r40.regs_preserved, "40 saved capture succeeds via MidAdapter");
+        check(r40.generic_buff_types.size() == 16 && r40.all_records.size() == 38,
+              "40 saved buffs + 22 other-group saved -> exactly 16 buffs and 38 records in all");
+        std::set<uint32_t> got40(r40.generic_buff_types.begin(), r40.generic_buff_types.end());
+        check(got40.size() == 16 && !got40.count(10002u) && got40.count(10017u) == 1 && !got40.count(10018u),
+              "40 saved skipped cleansed 10002, promoted bank 10017 to reach 16, omitted 10018+");
+    }
+
+    // ---- Case C: 128 saved buffs (full 16 window + 112 bank, plus mixed 8 unsaved + 8 saved window + 112 saved bank) ----
+    {
+        GuardedContainer gc;
+        gc.populate_other_groups();
+        bs::PlayerRecord pr{12, 0x1212, 1, gc.addr()};
+        h.mgr.sync_players(h.world.addr(), &pr, 1);
+
+        for (uint32_t i = 0; i < 128; ++i) check(h.apply(12, gc, 10001 + i) != 0, "fill all 128 slots with saved buffs");
+        KilnBuffRoomBudget b128 = make_budget();
+        check(h.mgr.service_budget(12, gc.addr(), true, true, &b128) == KILN_OK && b128.used == 128 && b128.saved == 128 &&
+                  b128.saved_over == 112,
+              "budget reports 128/128 used, 128 saved, 112 saved_over");
+
+        // All 16 physical slots already hold eligible saved buffs -> no redirect needed, exact 16 physical captured, 38 total!
+        const FullCaptureResult r128a = run_full_character_capture(12, gc, 0);
+        check(r128a.status == 0 && !r128a.r13_redirected && r128a.regs_preserved,
+              "128 all-saved with 16 physical saved keeps stock r13");
+        check(r128a.generic_buff_types.size() == 16 && r128a.all_records.size() == 38,
+              "128 saved buffs + 22 other-group saved -> at most 16 buffs and 38 records in all");
+
+        // Now make 8 physical slots unsaved (keeping 8 physical saved + 112 banked saved = 120 saved across 128 total):
+        // Capture MUST redirect, keep the 8 physical saved in place, and fill the 8 unsaved positions with bank[0..7]!
+        for (uint32_t i = 0; i < 8; ++i) gc.c.buffs[i] = {70000 + i, 20001 + i, 0};
+        const FullCaptureResult r128b = run_full_character_capture(12, gc, 0);
+        check(r128b.status == 0 && r128b.r13_redirected && r128b.regs_preserved,
+              "128 total (8 unsaved + 8 saved physical + 112 saved bank) redirects cleanly");
+        check(r128b.generic_buff_types.size() == 16 && r128b.all_records.size() == 38,
+              "128 mixed capture holds exactly 16 buffs and 38 records in all");
+        std::set<uint32_t> got128b(r128b.generic_buff_types.begin(), r128b.generic_buff_types.end());
+        check(got128b.size() == 16, "16 distinct saved buffs selected from 120 eligible");
+        for (uint32_t i = 8; i < 16; ++i)
+            check(got128b.count(gc.c.buffs[i].type) == 1, "all 8 physical saved buffs retained");
+        for (uint32_t j = 0; j < 8; ++j)
+            check(got128b.count(10017 + j) == 1, "first 8 ascending bank saved buffs selected");
+    }
+
+    // ---- Case D: Capture failing halfway through changes nothing & never wedges subsequent captures ----
+    {
+        GuardedContainer gc;
+        gc.populate_other_groups();
+        bs::PlayerRecord pr{13, 0x1313, 1, gc.addr()};
+        h.mgr.sync_players(h.world.addr(), &pr, 1);
+
+        for (uint32_t i = 0; i < 10; ++i) check(h.apply(13, gc, 20001 + i) != 0, "10 unsaved");
+        for (uint32_t i = 0; i < 20; ++i) check(h.apply(13, gc, 10001 + i) != 0, "20 saved");
+
+        // D1: Food fails at row #2 -> on_capture_mid sees food_status != 0, does not redirect, live bytes untouched.
+        const FullCaptureResult rf1 = run_full_character_capture(13, gc, 0, /*fail_food_at=*/2);
+        check(rf1.status == 0x27u && !rf1.r13_redirected && rf1.regs_preserved && rf1.generic_buff_types.empty(),
+              "mid-Food capture failure does not redirect and preserves all live rows");
+
+        // D2: Buff fails halfway through at Buff row #6 -> abort mid-loop, on_capture_after clears scratch lock,
+        // live container & bank untouched, and the VERY NEXT capture succeeds with all 16 buffs & 38 records!
+        const FullCaptureResult rf2 = run_full_character_capture(13, gc, 0, -1, /*fail_buff_at=*/6);
+        check(rf2.status == 0x27u && rf2.r13_redirected && rf2.regs_preserved && rf2.generic_buff_types.size() <= 6,
+              "mid-Buff capture failure propagates error cleanly and leaves live rows untouched");
+
+        const FullCaptureResult rok = run_full_character_capture(13, gc, 0);
+        check(rok.status == 0 && rok.r13_redirected && rok.generic_buff_types.size() == 16 &&
+                  rok.all_records.size() == 38,
+              "capture immediately after a halfway failure succeeds with exact 16 buffs and 38 records");
+
+        // D3: Wrong world (hosted client world) -> on_capture_mid does NOT redirect and touches nothing!
+        const FullCaptureResult rw = run_full_character_capture(13, gc, /*world_override=*/0x99990000ull);
+        check(!rw.r13_redirected && rw.regs_preserved, "wrong world in EntityRef leaves Capture untouched");
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -1531,6 +1835,7 @@ int main() {
     test_failed_write_rollback();
     test_concurrent_disjoint_owners();
     test_mid_adapter_first_eight();
+    test_capture_save_proof_and_mid_adapter();
     std::printf("gamedata-buff-slots-test: %d passed, %d failed\n", g_passed.load(), g_failed.load());
     return g_failed.load() ? 1 : 0;
 }
