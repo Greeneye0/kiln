@@ -57,7 +57,9 @@ var back = await Gems.ReturnSocketedGems(player);
 - `Gems.AddSocket(item)` (server, tick thread): the game cannot add a component to an existing item entity, so Kiln
   re-creates the item **in the same slot, in one inventory transaction** (the old item entity is taken and the new one
   created: both or neither). Kept: the item, its level, rarity, unlocked upgrades, durability (as a fraction of its max:
-  a broken item stays broken) and dye. Not kept: the item entity (follow `GemSocketResult.After`; nothing keyed to the
+  a broken item stays broken) and dye. Up to 0.2.0-dev.33.40 upgraded gear whose type has one level came out at that level,
+  its perks unlocked (`Incomplete`); since then it keeps its level, and gear an earlier Kiln gave with unlocked upgrades
+  gets the levels it lacked (not yet seen in a real game). Not kept: the item entity (follow `GemSocketResult.After`; nothing keyed to the
   old one moves: Kiln.Saves' instance data on it counts as destroyed, so a mod that keeps instance data on gear reads it
   before and sets it on `After`), water in a can. Weapons are always accepted; other gear needs its kind allowed.
   Refusals: `AlreadyHasSocket`, `KindNotAllowed` (with the call that allows it), `Equipped` (worn or held in the hand:

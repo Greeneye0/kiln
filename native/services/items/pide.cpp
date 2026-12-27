@@ -7,7 +7,8 @@
 // copies the list (items/PideSpawn) changes it, only while a give of this service that asked for an option commits on
 // this thread (pide_scope):
 //  - UNLOCK: PerkContainerNew {availablePerks, unlockedPerks}: unlocked = min(available, asked); the Level override's
-//    current value += the newly unlocked count (the workbench's upgrade does both, one at a time; docs/re/items.md).
+//    current value += the newly unlocked count (the workbench's upgrade does both, one at a time; docs/re/items.md), its
+//    maximum raised to that when it is lower.
 //  - GEM_SLOT: on a Weapon (ItemInfo category 2) whose list has no WeaponGemSlot (the game's roll did not give one),
 //    one entry {WeaponGemSlot, 12 zero bytes = an empty ItemStack} is appended while the list has room.
 // v7, the gem wave (feature gems.sockets: sigdb/symbols/server.d/gems-sockets.json; docs/kiln/services/gems-sockets.md).
@@ -296,7 +297,11 @@ void apply(const gf::items::createPide::tap_pideSpawn::Event& ev) {
         if (added) {
             p[1] = static_cast<uint8_t>(want);
             auto* v = reinterpret_cast<uint32_t*>(static_cast<uint8_t*>(level->data) + 8);
-            v[*g_level_index] += added;
+            const uint32_t raised = v[*g_level_index] += added;
+            // the maximum goes up with it, as the game's UnlockPerk and gear_logic.h do: Level's formula cuts the level to
+            // its maximum at every recompute, and a new item's maximum is its type's highest level
+            uint32_t& highest = v[1 - *g_level_index];
+            if (highest < raised) highest = raised;
             C.unlocked.fetch_add(added, std::memory_order_relaxed);
         }
     }

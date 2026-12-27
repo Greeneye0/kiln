@@ -125,6 +125,16 @@ public sealed class GemSocketsTests
     }
 
     [Fact]
+    public void AnItemThatGetsItsUpgradesLevelsBackLacksNothing()
+    {
+        // given with three unlocked upgrades by a Kiln before 0.2.0-dev.33.41, its type has level 11 only: the levels were missing
+        Assert.Empty(Gems.CheckRecreated(Recreated, Read(socket: false, level: 11, unlocked: 3), null, Read(level: 14, unlocked: 3), null, null).Missing);
+        // a level below the type's range that a mod had set is not what its upgrades give
+        Assert.Equal(["level 5 (it has 10)"], Gems.CheckRecreated(Recreated, Read(socket: false, level: 5, unlocked: 0), null, Read(level: 10, unlocked: 0), null, null).Missing);
+        Assert.Equal(["level 11 (it has 15)"], Gems.CheckRecreated(Recreated, Read(socket: false, level: 11, unlocked: 3), null, Read(level: 15, unlocked: 3), null, null).Missing);
+    }
+
+    [Fact]
     public void WhatCannotBeReadBackIsNotCountedAsMissing()
     {
         // no Level component, no rarity in the slot, durability unreadable on the new item (the lab's reads came back

@@ -259,7 +259,8 @@ public static partial class Gems
         else
         {
             if (!a.HasSocket) missing.Add("a socket");
-            if (before.Level > 0 && a.Level != before.Level) missing.Add($"level {before.Level} (it has {a.Level})");
+            // gear a Kiln before 0.2.0-dev.33.41 gave with unlocked upgrades lacks their levels when its type has one level: the new item has them
+            if (before.Level > 0 && (a.Level < before.Level || a.Level > before.Level + before.PerksUnlocked)) missing.Add($"level {before.Level} (it has {a.Level})");
             if (a.PerksUnlocked < before.PerksUnlocked)
                 missing.Add($"{before.PerksUnlocked} unlocked upgrade{(before.PerksUnlocked == 1 ? "" : "s")} (it has {a.PerksUnlocked})");
             if (rarityBefore is { } rb && rarityAfter is { } ra && ra != rb) missing.Add($"rarity {rb} (it has {ra})");

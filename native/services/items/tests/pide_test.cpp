@@ -103,9 +103,21 @@ int main() {
     check(!t_equipped, "GiveEquip: a fault clears the initial-equipped scope");
     Fixture gear;
     pide_commit(&gear, &spawn, KILN_ITEMS_UNLOCK | KILN_ITEMS_GEM_SLOT, 255, 7);
-    check(gear.perks[1] == 4 && gear.level[2] == 34 && gear.level[3] == 30 && gear.count() == 4 &&
+    check(gear.perks[1] == 4 && gear.level[2] == 34 && gear.count() == 4 &&
           gear.list[3].hash == kWeaponGemSlot && gear.list[3].size == 12,
           "a give unlocks only available perks, raises the current level and adds an empty weapon gem slot");
+    // the game's Level formula cuts the level to its maximum at every recompute (docs/re/progression.md)
+    check(gear.level[3] == 34, "a type with one level: the maximum goes up with the level, or the game takes the raise back");
+    Fixture ranged;
+    ranged.level[2] = 20; ranged.level[3] = 55;
+    pide_commit(&ranged, &spawn, KILN_ITEMS_UNLOCK, 2, 7);
+    check(ranged.perks[1] == 2 && ranged.level[2] == 22 && ranged.level[3] == 55, "a type with a range: a maximum the level stays under is left alone");
+    level_index = 1;
+    Fixture swapped;
+    swapped.level[2] = 11; swapped.level[3] = 11;
+    pide_commit(&swapped, &spawn, KILN_ITEMS_UNLOCK, 3, 7);
+    check(swapped.level[3] == 14 && swapped.level[2] == 14, "the maximum is the value the level index does not name");
+    level_index = 0;
     spawn(&plain);
     check(plain.perks[1] == 0 && plain.count() == 3, "successful commit clears the options before the next unrelated spawn");
     Fixture failed;
