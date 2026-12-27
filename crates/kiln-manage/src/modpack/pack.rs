@@ -3678,6 +3678,9 @@ pub struct ServerInstallPlan {
     pub plan: crate::server::manage::ExactPlan,
     /// Mods a server does not take (their kind has no server folder), by id.
     pub left_out: Vec<String>,
+    /// Pack choices never submitted to the install plan, in the drop dialog's format.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) pack_skipped: Vec<crate::server::add::PackSkipped>,
 }
 
 /// Puts the server part of a pack on a local server: its server mods (env.server not unsupported, optional ones as
@@ -3797,19 +3800,16 @@ pub(super) fn plan_new_server(m: &PackMod, root: &Path, scratch: &Path) -> Resul
 pub fn plan_server(dirs: &DataDirs, server: &crate::server::instance::ServerInstance, req: &ServerInstallRequest, progress: &mut dyn Progress)
     -> Result<ServerInstallPlan> {
     let (r, _, refs, left_out) = server_part(dirs, req, progress)?;
-    let mut plan = crate::server::manage::exact_plan(dirs, server, &refs)?;
-    // These entries never went through the Library or exact_plan. Name them in the preview
-    // with the same client/off distinction as a file dropped on the server's Mods page.
+    use crate::server::add::{PackSkip, PackSkipped};
+    let plan = crate::server::manage::exact_plan(dirs, server, &refs)?;
+    let mut pack_skipped = Vec::new();
     for m in &r.index.mods {
-        let client_only = m.env().server == Need::Unsupported;
-        if !client_only && m.on(&req.optional) { continue; }
-        plan.not_needed.push(crate::server::add::ServerAddItem {
-            entry: m.library_ref(), name: m.name.clone().unwrap_or_else(|| m.id.clone()), action: crate::server::add::AddAction::Refused,
-            to: None, replaces: None, reason: None, client_only, side: None, clients: None, stays_off: !client_only,
-            live: None, profile_entry: None, pack: Some(r.index.name.clone()), by_hand: false, also_replaces: Vec::new(), effects: Default::default(),
-        });
+        let why = if m.env().server == Need::Unsupported { PackSkip::Client }
+            else if !m.on(&req.optional) { PackSkip::Off } else { continue };
+        let name = m.name.clone().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| m.id.clone());
+        pack_skipped.push(PackSkipped { entry: m.library_ref(), name, pack: r.index.name.clone(), why, reason: None });
     }
-    Ok(ServerInstallPlan { name: r.index.name.clone(), version: r.index.version.clone(), plan, left_out })
+    Ok(ServerInstallPlan { name: r.index.name.clone(), version: r.index.version.clone(), plan, left_out, pack_skipped })
 }
 
 #[cfg(test)]

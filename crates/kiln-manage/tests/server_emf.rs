@@ -481,8 +481,12 @@ fn kilnpack_and_format1_modpack_include_emf_mods() {
     let plan = pack::plan_server(&owner, &inst, &req, &mut NoProgress).unwrap();
     assert!(plan.left_out.is_empty(), "{plan:#?}");
     assert!(plan.plan.add.iter().any(|i| i.entry.kind == ModKind::Emf && i.entry.id == "tamer"), "{plan:#?}");
-    assert!(plan.plan.not_needed.iter().any(|i| i.entry.id == "clienthud" && i.client_only), "{plan:#?}");
-    assert!(plan.plan.not_needed.iter().any(|i| i.entry.id == "optional" && i.stays_off), "{plan:#?}");
+    assert!(plan.plan.not_needed.is_empty());
+    let preview = serde_json::to_value(&plan).unwrap();
+    let skipped = preview["packSkipped"].as_array().unwrap();
+    assert_eq!(skipped.len(), 2);
+    assert!(skipped.iter().any(|i| i["entry"]["id"] == "clienthud" && i["why"] == "client"), "{preview}");
+    assert!(skipped.iter().any(|i| i["entry"]["id"] == "optional" && i["why"] == "off"), "{preview}");
 
     let done = pack::install_server(&owner, &inst, &req, &mut NoProgress).unwrap();
     assert!(done.left_out.contains(&"clienthud".to_string()) && done.left_out.contains(&"optional".to_string()));

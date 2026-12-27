@@ -9,7 +9,7 @@ import { t, useT } from "../../i18n";
 import { Banner, runTask, toast, undoAction } from "../../ui";
 import { EffectBadges, askFirst } from "./ServerModsPanes";
 import { LeftOutBanner } from "./ServerModsDrop";
-import { entryKey as addEntryKey, type LeftOutPart } from "./serverAddMods";
+import { entryKey as addEntryKey, leftOutOf, type LeftOutPart } from "./serverAddMods";
 import { askOf, joinAsk } from "./serverModsModel";
 import { undoRemoval } from "./serverModsFlows";
 import { runFlow } from "./serverActions";
@@ -22,7 +22,8 @@ export function PackPlanPreview({ plan: p, testid }: { plan: PackServerInstallPl
   const leftOut: LeftOutPart[] = [
     ...(p.refused ?? []).map((i): LeftOutPart => ({ key: addEntryKey(i.entry), name: i.name, reason: i.reason ?? null, source: "refused" })),
     ...(p.leftOut ?? []).map((id): LeftOutPart => ({ key: `kind:${id}`, name: id, reason: t("studio.serverPack.leftOutKind"), source: "refused" })),
-    ...(p.notNeeded ?? []).map((i): LeftOutPart => ({ key: `skip:${addEntryKey(i.entry)}`, name: i.name, reason: i.reason ?? t(i.staysOff ? "servers.addMods.packSkipOff" : "studio.serverPack.leftOutClient"), source: "refused" })),
+    ...(p.notNeeded ?? []).map((i): LeftOutPart => ({ key: `client:${addEntryKey(i.entry)}`, name: i.name, reason: i.reason ?? t("studio.serverPack.leftOutClient"), source: "refused" })),
+    ...leftOutOf({ items: [], skipped: [], packSkipped: p.packSkipped }),
   ];
   return (
     <div className="k-stack" style={{ gap: 8, marginTop: 8 }} data-testid={testid + "-preview"}>

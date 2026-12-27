@@ -4835,6 +4835,7 @@ export interface PackServerInstallPlan {
   /** the launcher's mods the pack leaves out: they come off into the backups (`effects.skillCosts`: warned) */
   remove: MatchRemoval[];
   notNeeded: ServerAddItem[]; refused: ServerAddItem[]; running: boolean; leftOut: string[];
+  packSkipped?: PackSkipped[];
 }
 
 export const studioList = () => call<StudioSummary[]>("studio_list");

@@ -10,6 +10,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { DroppedPack, LibraryRef, PackSkipped, ServerAddItem, ServerAddPlan } from "../src/api/commands";
 import { LeftOutBanner, PICK, PackSection, PlanRow, ServerDropVeil, useServerDrop } from "../src/pages/servers/ServerModsDrop";
+import { PackPlanPreview } from "../src/pages/servers/serverPackPut";
 import { dropInside, entryKey, installEntries, isRemote, leftOutOf, liveNeed, needStop, offerDefault, packSections, planGroups, profileOffers } from "../src/pages/servers/serverAddMods";
 
 const ref = (id: string, kind: LibraryRef["kind"] = "kiln", version = "1.0.0"): LibraryRef => ({ kind, id, version, hash: `kdh1:${id.padEnd(64, "0")}` });
@@ -160,6 +161,17 @@ test("a remote server is one with no folder here", () => {
 
 const pk = (o: Partial<DroppedPack> = {}): DroppedPack => ({ name: "Ember Isle", version: "1.2.0", file: "ember-isle-1.2.0.kilnpack", format: 2, forPlayers: false, ...o });
 const sk = (id: string, why: PackSkipped["why"], o: Partial<PackSkipped> = {}): PackSkipped => ({ entry: ref(id), name: id.replace(/-/g, " "), pack: "Ember Isle", why, ...o });
+
+test("a direct pack preview names both excluded and switched-off parts with their reasons", () => {
+  const html = renderToStaticMarkup(<PackPlanPreview testid="pack" plan={{
+    name: "Pack", version: "1.0", running: false, add: [], remove: [], refused: [], notNeeded: [], leftOut: [],
+    packSkipped: [sk("client-hud", "client"), sk("night-sky", "off")],
+  }} />);
+  expect(html).toContain("client hud");
+  expect(html).toContain("Client-side mods");
+  expect(html).toContain("night sky");
+  expect(html).toContain("Optional, off in the pack");
+});
 
 test("a dropped pack's skipped mods are grouped by why, client-side mods first, per pack", () => {
   const p: Pick<ServerAddPlan, "packs" | "packSkipped"> = {
