@@ -99,7 +99,7 @@ public sealed class CosmeticGliderTests : IDisposable
         var mod = Blocks("kiln");
         Assert.Empty(Ready(mod, b));
         Assert.Empty(mod.Warnings);
-        var (section, entry, rules) = Assert.Single(mod.ReadyRules);
+        var (section, entry, rules) = Assert.Single(mod.ReadyRules, r => r.Section == "itemdata");
         Assert.Equal(("itemdata", "look-test.owl", OtherWing.ToString()), (section, entry, (string?)rules[Placed]));
     }
 

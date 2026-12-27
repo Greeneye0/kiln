@@ -473,14 +473,21 @@ public sealed class SlotLooksTests : IDisposable
         var registration = slot.Storage;
         var changes = new List<ExtraEquipmentChangedEvent>();
         using var sub = _kit.Run(() => Events.On<ExtraEquipmentChangedEvent>(changes.Add));
-        _kit.Step();
-        changes.Clear();
         Assert.False(_kit.Run(() => slot.Accepts(later)));
+        _kit.Step();
+        // A restore following the next service tick must not park a newly defined glider as filtered.
+        Assert.True(_kit.Run(() => slot.Accepts(later)));
+        changes.Clear();
+        var joining = _kit.Players.Join("Joining", 2, position: default(WorldPosition));
+        _kit.Step(2);
+        _kit.PlayerStorage.JoinAndRestore(joining, new HarnessStorageCopy(Key, 1, [new(0, later, 1)]));
         _kit.Step(130);
         Assert.Same(slot, Visuals.GliderSlot);
         Assert.Same(registration, slot.Storage);
         Assert.Equal(holder, _kit.Run(() => slot.Storage.EntityOf(_player.Entity)));
-        Assert.Empty(changes);
+        var restored = Assert.Single(changes);
+        Assert.Equal((joining.Entity, later), (restored.Player, restored.Current!.Item));
+        Assert.Equal(later, _kit.Run(() => slot.Equipped(joining.Entity))?.Item);
         Assert.True(_kit.Run(() => slot.Accepts(later)));
         Assert.Equal(_eagle, In(slot));
         Assert.Equal(_eagle, Shown(VisualSlot.Glider));
@@ -500,13 +507,15 @@ public sealed class SlotLooksTests : IDisposable
         Sweep();
         Assert.True(_kit.Run(() => slot.Accepts(look)));
         GliderSlots.Forget(blocks);
-        _kit.Step(130);
+        _kit.Step();
         Assert.False(_kit.Run(() => slot.Accepts(look)));
+        Sweep();
         Assert.Equal(look, In(slot)); // still retrievable
         Assert.Null(Shown(VisualSlot.Glider));
         GliderSlots.AskFor(blocks, look);
-        _kit.Step(130);
+        _kit.Step();
         Assert.True(_kit.Run(() => slot.Accepts(look)));
+        Sweep();
         Assert.Equal(look, Shown(VisualSlot.Glider));
     }
 

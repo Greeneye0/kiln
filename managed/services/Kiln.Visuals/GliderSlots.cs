@@ -40,7 +40,8 @@ internal static class GliderSlots
     internal const string GameGlider = "Tool_Glider_T1";
     internal const int GraceSteps = 1800;    // a mod that reloads keeps its players' gliders where they are
     private const int RetrySteps = 30, TellAfter = 20;
-    private const int CatalogSteps = 60;
+    private const int RefreshRetrySteps = 60;
+    private static volatile byte _gliderType;
 
     private static readonly object Gate = new();
     private static readonly HashSet<object> Askers = new(ReferenceEqualityComparer.Instance);
@@ -79,6 +80,7 @@ internal static class GliderSlots
             _steps = 0;
             _refused = 0;
             _catalog = _catalogLooks = null;
+            _gliderType = 0;
         }
     }
 
@@ -126,9 +128,15 @@ internal static class GliderSlots
     internal static bool IsGlider(ItemId item) => Items.Get(item) is { } info ? IsGlider(info) : _looks.ContainsKey(item.Value);
 
     // The type by the game's own glider, never by a number: an update may renumber the types.
-    private static bool IsGlider(ItemInfo item) =>
-        _looks.ContainsKey(item.Id.Value) ||
-        (item.EquipSlot != 0 && Items.Lookup(GameGlider) is { } game && game.EquipSlot == item.EquipSlot);
+    private static bool IsGlider(ItemInfo item)
+    {
+        if (_looks.ContainsKey(item.Id.Value)) return true;
+        if (item.EquipSlot == 0) return false;
+        // The equipment type is fixed for this build. Avoid a registry lookup per equippable item
+        // while storage compiles the predicate. A missing starter is retried once the catalog loads.
+        if (_gliderType == 0 && Items.Lookup(GameGlider) is { } game) _gliderType = game.EquipSlot;
+        return item.EquipSlot == _gliderType;
+    }
 
     // ---- the slot ----
 
@@ -215,7 +223,9 @@ internal static class GliderSlots
                 _steps++;
                 if (_open)
                 {
-                    if (_steps % CatalogSteps != 0) return;
+                    // Check the catalog identity at the first tick after a change. Waiting for a periodic
+                    // sweep can send a joining player's newly defined glider back to the backpack.
+                    if (_refused != 0 && _steps % RefreshRetrySteps != 0) return;
                     refresh = _slot!.Storage;
                 }
                 else if (_refused != 0 && _steps % (ulong)(_refused < TellAfter ? RetrySteps : RetrySteps * TellAfter) != 0) return;
