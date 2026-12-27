@@ -248,7 +248,7 @@ void discover(uint64_t epoch, uint64_t step, std::vector<uint32_t>& wanted,
               std::vector<StaticHint>& static_hints, std::vector<uint32_t>& reborn_ids) {
     if (!g_arm.armed() || host::interest_state(KILN_DECISION_WALKOVER) == 0) return;
     // Drops: every entity with PickupItemZone (tracked incrementally via kiln.internal.world.changes when active, else
-    // refreshed on (entity_count, next_id) changes). Receivers: the live players; a spawned character as receiver is
+    // a full scan). Receivers: the live players; a spawned character as receiver is
     // named by the interest itself (decisions.cpp adds those ids).
     const KilnWorldApi* world = host::world();
     static std::vector<pickup::PlayerLocation> player_locs;  // world thread only
@@ -300,15 +300,6 @@ void discover(uint64_t epoch, uint64_t step, std::vector<uint32_t>& wanted,
             pos[0] = p.x;
             pos[1] = p.y;
             pos[2] = p.z;
-            return true;
-        }
-        bool world_counters(uint32_t* ec, uint32_t* nid) const {
-            if (!world || world->header.size < offsetof(KilnWorldApi, entity_count) + sizeof(void*) || !world->entity_count)
-                return false;
-            uint32_t n = 0;
-            if (!host::entity_counter(&n)) return false;
-            *ec = world->entity_count();
-            *nid = n;
             return true;
         }
         uint64_t exposure_misses() const { return g_exposures.stats.misses.load(std::memory_order_relaxed); }

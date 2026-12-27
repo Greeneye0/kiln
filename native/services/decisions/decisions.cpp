@@ -688,12 +688,6 @@ const KilnCapsApi* caps() { return g_caps; }
 Broker& broker() { return *g_broker; }
 bool in_server_world(const void* ctx) { return g_gate.owns(ctx, g_api->server_world()); }
 bool world_layout_known() { return g_gate.layout_known() && g_counter_offset >= 0; }
-bool entity_counter(uint32_t* out) {
-    if (!out) return false;
-    const uintptr_t world = g_api ? g_api->server_world() : 0;
-    if (!world || g_counter_offset < 0 || g_storage_offset < 0) return false;
-    return seh::counter(world + static_cast<uintptr_t>(g_storage_offset + g_counter_offset), out);
-}
 uint64_t epoch() { return g_epoch.load(std::memory_order_relaxed); }
 uint64_t step() { return g_step.load(std::memory_order_relaxed); }
 uint32_t world_thread() { return g_world_thread.load(std::memory_order_relaxed); }

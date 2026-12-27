@@ -4,10 +4,11 @@
 // Why: calling world->find("PickupItemZone") at 60 Hz walks every entity in the world's entity map (~22,500 entities,
 // ~1 ms/step) even when zero drops exist or nothing changed. Instead:
 //   - On qualified builds (kiln.internal.world.changes active), the entity lifetime hooks (EntityMapEmplace,
-//     EntityRetire) and kiln.world's queued component-add push feed exact per-step births, retirements and adds; only
+//     EntityRetire) and kiln.world's queued component-add push report births, retirements and some adds. Between audits only
 //     newly born/added entities are checked for PickupItemZone (O(delta) instead of O(all entities)).
-//   - On unqualified builds (feed inactive), a full find runs only when (world_epoch, entity_count, next_id) changes or
-//     a metadata miss happens.
+//   - Audit even a quiet feed: game programs can add or remove a zone on a live entity without going through
+//     kiln.world. With no observers use the original scan: an explicit id can replace another entity without
+//     changing either the entity count or next_id.
 //   - Known drops stay cached across steps. Every drop's Row remains in the published Table (so even an instant player
 //     teleport onto a far drop is held on step 0), while position checks run every step for near/recently-moved/exposed
 //     drops (and all drops when <= kAlwaysCheckMax or any player's position is unknown) and round-robin for stationary
@@ -30,6 +31,7 @@ struct PlayerLocation {
 
 class Discovery {
 public:
+    static constexpr uint64_t kAuditSteps = 60;
     static constexpr size_t kAlwaysCheckMax = 32;
     static constexpr double kNearRadius = 64.0;
     static constexpr double kNearRadiusSq = kNearRadius * kNearRadius;
@@ -38,14 +40,11 @@ public:
 
     void reset() {
         synced_ = false;
-        fallback_valid_ = false;
-        had_overflow_ = false;
+        last_full_ = 0;
         world_epoch_ = 0;
         change_epoch_ = 0;
         change_cursor_ = 0;
         last_misses_ = 0;
-        last_ec_ = 0;
-        last_nid_ = 0;
         far_cursor_ = 0;
         zones_.clear();
     }
@@ -55,7 +54,6 @@ public:
     //   KilnResult find_zones(KilnEntity* out, uint32_t cap, uint32_t* count);
     //   bool has_zone(uint32_t entity);
     //   bool position(uint32_t entity, double pos[3]);
-    //   bool world_counters(uint32_t* entity_count, uint32_t* next_id);
     //   uint64_t exposure_misses();
     //   bool has_exposure(uint32_t entity);
     template <class Ports>
@@ -64,7 +62,8 @@ public:
                 Ports& ports, std::vector<uint32_t>& wanted,
                 std::vector<StaticHint>& static_hints, std::vector<uint32_t>& reborn_ids) {
         const uint64_t misses = ports.exposure_misses();
-        bool need_full = !synced_ || world_epoch_ != epoch || had_overflow_ || misses != last_misses_;
+        bool need_full = !synced_ || world_epoch_ != epoch || misses != last_misses_ ||
+                         step < last_full_ || step - last_full_ >= kAuditSteps;
         bool using_feed = false;
 
         if (!need_full) {
@@ -80,13 +79,8 @@ public:
             if (rc == KILN_WORLD_CHANGES_OK) {
                 using_feed = true;
                 apply_events(step, ports);
-            } else if (rc == KILN_WORLD_CHANGES_RESYNC) {
-                need_full = true;
             } else {
-                // Unqualified build or suspended observer: fall back to entity_count + next_id change detection.
-                uint32_t ec = 0, nid = 0;
-                const bool ok = ports.world_counters(&ec, &nid);
-                if (!ok || !fallback_valid_ || ec != last_ec_ || nid != last_nid_) need_full = true;
+                need_full = true;
             }
         }
 
@@ -97,7 +91,6 @@ public:
             uint32_t dummy = 0;
             using_feed = ports.read_changes(&change_epoch_, &change_cursor_, nullptr, 0, &dummy) != KILN_WORLD_CHANGES_INACTIVE;
 
-            fallback_valid_ = ports.world_counters(&last_ec_, &last_nid_);
             if (found_.empty()) found_.resize(1024);
             uint32_t count = 0;
             KilnResult rc = ports.find_zones(found_.data(), static_cast<uint32_t>(found_.size()), &count);
@@ -106,17 +99,17 @@ public:
                 rc = ports.find_zones(found_.data(), static_cast<uint32_t>(found_.size()), &count);
             }
             world_epoch_ = epoch;
-            synced_ = true;
+            // A missing world during startup is not an empty world. Retry at the next drained edge.
+            synced_ = rc == KILN_OK;
+            last_full_ = step;
             last_misses_ = misses;
             if (rc == KILN_ERR_BUFFER_TOO_SMALL) {
-                had_overflow_ = true;
                 zones_.clear();
                 wanted.insert(wanted.end(), found_.begin(), found_.end());
                 for (uint32_t i = 0; wanted.size() <= KILN_DECISIONS_MAX_METADATA; ++i)
                     wanted.push_back(0x7ffffe00u + i);
                 return;
             }
-            had_overflow_ = false;
             zones_.clear();
             if (rc == KILN_OK) {
                 const size_t n = std::min<size_t>(count, found_.size());
@@ -126,7 +119,7 @@ public:
                 zones_.reserve(uniq);
                 for (size_t i = 0; i < uniq; ++i) {
                     if (found_[i] == 0) continue;
-                    zones_.push_back(Zone{found_[i], true, false, step});
+                    zones_.push_back(Zone{found_[i], true, false, 0});
                 }
             }
             far_cursor_ = 0;
@@ -278,14 +271,11 @@ private:
     }
 
     bool synced_ = false;
-    bool fallback_valid_ = false;
-    bool had_overflow_ = false;
+    uint64_t last_full_ = 0;
     uint64_t world_epoch_ = 0;
     uint64_t change_epoch_ = 0;
     uint64_t change_cursor_ = 0;
     uint64_t last_misses_ = 0;
-    uint32_t last_ec_ = 0;
-    uint32_t last_nid_ = 0;
     size_t far_cursor_ = 0;
     std::vector<Zone> zones_;
     std::vector<KilnEntity> found_;

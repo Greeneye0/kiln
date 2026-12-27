@@ -82,6 +82,7 @@ struct FakeWorld {
     FakeWorldStorage storage{};
     kw::entity_changes::Log changes;
     bool use_change_feed = false;
+    bool find_unavailable = false;
     uint64_t epoch = 1;
     uint64_t step = 1;
     uint32_t background_entities = 20000;  // entities without PickupItemZone
@@ -234,6 +235,7 @@ KilnResult KILN_CALL w_position(KilnEntity entity, KilnVec3* out) {
 
 KilnResult KILN_CALL w_find(uint32_t hash, KilnEntity* out, uint32_t capacity, uint32_t* out_count) {
     ++g_fw_ptr->find_calls;
+    if (g_fw_ptr->find_unavailable) return KILN_ERR_UNAVAILABLE;
     uint32_t n = 0;
     for (const auto& [id, ent] : g_fw_ptr->entities) {
         if (hash == kHashZone && !ent.has_zone) continue;
@@ -382,7 +384,7 @@ void test_steady_state_no_drops(bool with_feed) {
     }
     auto t = kiln::decisions::host::table();
     CHECK(t->find(1) != nullptr && t->find(2) != nullptr && t->find(3) != nullptr);
-    CHECK(fw.find_calls == 0);
+    CHECK(fw.find_calls == (with_feed ? 2u : 120u));  // audit once a second, or the full compatibility path
     CHECK(fw.exists_calls == 0);     // position() succeeds -> skips redundant exists()
     CHECK(fw.table_publishes == 0);  // no rows changed -> zero Table allocations
     std::printf("steady_no_drops(feed=%d): find=%llu exists=%llu spawn=%llu pos=%llu zone=%llu tables=%llu\n",
@@ -418,9 +420,9 @@ void test_static_drops_and_dynamic_events(bool with_feed) {
     std::printf("static_500_drops(feed=%d, 100 steps): find=%llu spawn=%llu pos=%llu tables=%llu\n",
                 with_feed ? 1 : 0, (unsigned long long)fw.find_calls, (unsigned long long)fw.spawn_reads,
                 (unsigned long long)fw.pos_reads, (unsigned long long)fw.table_publishes);
-    CHECK(fw.find_calls == 0);
-    CHECK(fw.spawn_reads <= (with_feed ? 150u : 2500u));  // feed: player only; fallback: checked drops only (base: 50,100)
-    CHECK(fw.pos_reads <= 2500);                          // near + bounded far round-robin + player (base: 50,100)
+    CHECK(fw.find_calls == (with_feed ? 1u : 100u));
+    CHECK(fw.spawn_reads == (with_feed ? 600u : 50100u));  // one audit plus the player, or full sampling
+    CHECK(fw.pos_reads <= (with_feed ? 2500u : 50100u));
     CHECK(fw.table_publishes == 0);                       // nothing changed (base: 100)
 
     // 1. Drop appears in THIS VERY STEP
@@ -501,14 +503,14 @@ void test_feed_resync_suspend_and_unsubscribe() {
     CHECK(fw.find_calls == 1);
     CHECK(kiln::decisions::host::table()->find(60000) != nullptr);
 
-    // Observer suspends mid-world -> cleanly falls back to (entity_count, next_id)
+    // Observer suspends mid-world -> the full scan resumes immediately.
     fw.reset_counts();
     fw.changes.stop();
-    run_step();  // unchanged counters -> 0 finds even after suspend
-    CHECK(fw.find_calls == 0);
-    fw.add_drop(60001, 201, 3.0, 0.0, 0.0);
-    run_step();  // counters changed -> fallback full find picks up the drop immediately
+    run_step();
     CHECK(fw.find_calls == 1);
+    fw.add_drop(60001, 201, 3.0, 0.0, 0.0);
+    run_step();
+    CHECK(fw.find_calls == 2);
     CHECK(kiln::decisions::host::table()->find(60001) != nullptr);
 
     // Unsubscribe and re-subscribe: drops added while unsubscribed are discovered on resubscribe
@@ -526,6 +528,35 @@ void test_feed_resync_suspend_and_unsubscribe() {
     CHECK(kiln::decisions::d_interest(99, &on) == KILN_OK);
     run_step();
     CHECK(kiln::decisions::host::table()->find(60002) != nullptr);
+}
+
+void test_rescan() {
+    using namespace kiln::decisions;
+    FakeWorld fw;
+    setup_service(fw, true);
+    fw.add_player(1, 10, 1, 0, 0, 0);
+    fw.add_drop(2000, 100, 0, 0, 0);
+    fw.add_non_zone(2001, 100, 0, 0, 0);
+    fw.find_unavailable = true;
+    run_step();  // the world isn't published yet
+    CHECK(!host::table()->find(2000));
+    fw.find_unavailable = false;
+    run_step();
+    CHECK(host::table()->find(2000));
+    // An engine program, not kiln.world's queue_add. No counters move.
+    fw.entities[2001].has_zone = true;
+    fw.entities[2000].has_zone = false;
+    fw.reset_counts();
+    for (int i = 0; i < 60; ++i) run_step();
+    CHECK(host::table()->find(2001) && !host::table()->find(2000));
+    CHECK(fw.find_calls == 1);
+    // With neither observer the same count/next-id pair can hide a new drop.
+    fw.changes.stop();
+    run_step();
+    fw.remove_entity(2001);
+    fw.add_drop(2002, 102, 0, 0, 0, false);
+    run_step();
+    CHECK(host::table()->find(2002) && !host::table()->find(2001));
 }
 
 void test_budget_overflow_and_recovery() {
@@ -553,6 +584,7 @@ int main() {
     test_static_drops_and_dynamic_events(false);
     test_static_drops_and_dynamic_events(true);
     test_feed_resync_suspend_and_unsubscribe();
+    test_rescan();
     test_budget_overflow_and_recovery();
     std::printf("pickup_discover_test: %d PASS, %d FAIL\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

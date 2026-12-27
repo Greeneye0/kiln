@@ -32,8 +32,6 @@ Broker& broker();
 bool in_server_world(const void* ctx);
 // Whether the world layout constants are known (else no hook can tell the server world from another).
 bool world_layout_known();
-// Reads the server world's entity allocation counter (world thread, world-safe phase). False when unavailable.
-bool entity_counter(uint32_t* out);
 
 // The window the step is in: set at window_begin (any thread may read them).
 uint64_t epoch();
