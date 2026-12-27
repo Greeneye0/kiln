@@ -80,6 +80,20 @@ void weather_tests() {
         check(old.size() == 2 && q.room() == 255, "expired requests leave the queue, the rest stay");
     }
 
+    // A removed mod: its waiting requests leave the queue unrun, so the weather does not change for a mod that is gone.
+    // Another mod's stay, in their order.
+    {
+        struct Op { KilnOwner owner; int n; };
+        constexpr KilnOwner kept = 7101, removed = 7102;
+        WeatherQueue<Op> q;
+        q.push({kept, 1}); q.push({removed, 2}); q.push({kept, 3}); q.push({removed, 4});
+        std::vector<Op> dropped;
+        weather_drop_owner(q, removed, &dropped);
+        const std::vector<Op> left = q.take();
+        check(dropped.size() == 2 && dropped[0].n == 2 && dropped[1].n == 4, "a removed mod's waiting requests leave the queue unrun");
+        check(left.size() == 2 && left[0].n == 1 && left[1].n == 3, "another mod's waiting requests stay, in their order");
+    }
+
     // What a request leaves for the layer's next change: a release with now makes the game's coming roll Kiln's; a set
     // that follows on the layer supersedes it (its own change is recorded at once; the game's next roll is the game's).
     {
