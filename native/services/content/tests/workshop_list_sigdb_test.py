@@ -4,11 +4,12 @@
 game's readers of it are the ones Kiln's appended records were written for (docs/re/content.md section 7).
 
 For each client exe at hand (the exe-cache, then the sfi binaries; a missing one is skipped unless --require-all):
-  - content/WorkshopAll is where it is expected, a function of its own, called seven times and otherwise unreferenced;
+  - the reflected record has the expected stride, alignment and fields;
+  - content/WorkshopAll is where expected, with seven direct calls and no jump or absolute pointer to it;
   - every caller passes the same registry field, or (the program unlocked_recipes_ui) its own argument;
   - four callers scan 0x38-byte records for workshopId (+0x14) and take the item (+0x1c), the first match: the recipe
     requirements among them, whose miss is the empty picture;
-  - unlocked_recipes_ui's walk leaves out a record with ignoreInJournalUi (+1) set, as Kiln's records have it.
+  - two scans test the three upgrade masks, and unlocked_recipes_ui skips records with ignoreInJournalUi set.
 """
 import os
 from pathlib import Path
@@ -19,6 +20,8 @@ import sys
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / 'tools/sigport'))
+sys.path.insert(0, str(ROOT / 'tools/kfc'))
+from kfc.refl import TypeDb  # noqa: E402
 from defs import Tree  # noqa: E402
 from peimg import Image  # noqa: E402
 from sigdb_check import Resolver  # noqa: E402
@@ -44,6 +47,17 @@ JOURNAL = re.compile(rb'\x41?\x80\x7c.\x01\x00\x75')
 
 def verify(build, path, doc):
     sha, want = CLIENTS[build]
+    db = TypeDb.from_exe(path, cache=False)
+    assert db.dump['exe_sha256'] == sha, (build, 'wrong image')
+    rec = db.get('keen::WorkshopResource')
+    assert (rec['size'], rec['align']) == (0x38, 4), (build, rec)
+    assert {f['name']: f['offset'] for f in rec['fields']} == {
+        'isNpc': 0, 'ignoreInJournalUi': 1, 'workshopGuid': 4, 'workshopId': 0x14, 'name': 0x18,
+        'item': 0x1c, 'itemRef': 0x20, 'upgradeItemCategories': 0x30, 'upgradeWeaponTypes': 0x34,
+        'upgradeItemClassAlignments': 0x36,
+    }, (build, rec)
+    assert db.get('keen::ItemReference')['size'] == 16, build
+    del db
     image = Image(path)
     syms, _, features = Resolver(image, doc).run()
     assert features[FEATURE], (build, syms.get(SYMBOL))
@@ -56,19 +70,24 @@ def verify(build, path, doc):
             if lo + m.start() + 5 + struct.unpack('<i', m.group(1))[0] == at]
     assert len(refs) == 7 and all(img[a] == 0xe8 for a in refs), (build, [hex(a) for a in refs])
     assert struct.pack('<Q', image.base + at) not in img, (build, 'a data reference')
+    walk = refs[0]  # unlocked_recipes_ui, the only caller outside the UI's code
     fields, scans = set(), []
-    for a in refs:
+    for a in refs[1:]:
         m = REGISTRY.search(img, a - 24, a + 1)
-        if m:
-            fields.add(m.group(1) or m.group(2))
+        assert m, (build, hex(a), 'no registry field')
+        fields.add(m.group(1) or m.group(2))
         if SCAN.search(img, a, a + 72) and MATCH.search(img, a, a + 72):
             assert ITEM.search(img, a, a + 260), (build, hex(a), 'no item taken')
             scans.append(a)
+        else:
+            # The two upgrade scans walk to data + count * 0x38 and take the first matching workshopId.
+            body = img[a:a + 224]
+            for op in (b'\x8b\x42\x30', b'\x0f\xb7\x42\x34', b'\x84\x42\x36', b'\x48\x83\xc2\x38', b'\x8b\x42\x14'):
+                assert op in body, (build, hex(a), 'upgrade scan', op.hex())
     assert len(fields) == 1, (build, fields)
     assert len(scans) == 4, (build, [hex(a) for a in scans])
-    walk = min(refs)  # unlocked_recipes_ui, the only caller outside the UI's code
     assert JOURNAL.search(img, walk, walk + 0x800), (build, hex(walk), 'no ignoreInJournalUi test')
-    print(f'PASS client {build}: {SYMBOL} {at:#x}, 7 callers, 4 scans for an item', flush=True)
+    print(f'PASS client {build}: {SYMBOL} {at:#x}, 56 B align 4, 4 item scans, 2 upgrade scans, journal walk', flush=True)
 
 
 def main():
