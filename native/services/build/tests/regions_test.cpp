@@ -77,6 +77,9 @@ std::string expected(const std::string& world, const std::string& chunks) {
 int main() {
     char dir[] = "/tmp/kiln-regions-XXXXXX";
     if (!mkdtemp(dir)) return 2;
+    bind("NO-DATA");
+    check(kb::g_file.empty(), "an unavailable data directory never binds a relative file");
+    bind("");
     kb::g_dir = dir;
     bind("A"); keep(0); kb::regions_flush();
     const auto before = bytes("A");
@@ -973,6 +976,11 @@ int main() {
                   "world save, ECS publish and entity callback fallbacks all get filtered Kiln boxes, native entries unchanged");
             check(kb::warnings == warnings + (ret == 0x1000 ? 1 : 0),
                   "fallback warns for a possible world save, not for known ECS publish or entity callback calls");
+            if (ret == 0x1000) {
+                FakeList again = regions_test::make_list(store);
+                kb::after_save_regions(ret, ok, &again.a, kb::CallSites{});
+                check(kb::warnings == warnings + 1, "repeated unknown callers do not flood the log with omissions");
+            }
         }
         kb::g_chunks = {{0, -135, 0}, {0, -32, 0}};
         kb::g_boxes_stale = true;
@@ -1237,8 +1245,8 @@ int main() {
             {0x4100, kb::Place::Game, "", 0},
         };
         const auto foreign = kb::save_regions_actions(kb::judge_caller(0x7000, foreign_frames, known));
-        check(foreign.reset_voxel_save && foreign.compact_transient && !foreign.begin_voxel_save && foreign.append_boxes,
-              "P1-6: foreign hook unknown caller conservatively compacts transient and resets voxel save without begin");
+        check(!foreign.reset_voxel_save && !foreign.compact_transient && !foreign.begin_voxel_save && foreign.append_boxes,
+              "P1-6: foreign hook unknown caller appends boxes without disturbing a save in progress");
         const std::vector<kb::Frame> deeper_base = {
             {0x7000, kb::Place::Other, "other.dll", 0x10},
             {0x2000, kb::Place::Game, "", 0},
@@ -1261,9 +1269,9 @@ int main() {
                   unres_bz.append_boxes,
               "P1-6: BaseZones never compacts transient even when world_save call site is unresolved");
         const auto unres_unk = kb::save_regions_actions(kb::judge_caller(0x5000, {}, unresolved));
-        check(unres_unk.reset_voxel_save && unres_unk.compact_transient && !unres_unk.begin_voxel_save &&
+        check(!unres_unk.reset_voxel_save && !unres_unk.compact_transient && !unres_unk.begin_voxel_save &&
                   unres_unk.append_boxes,
-              "P1-6: unresolved world_save unknown caller still compacts transient and appends boxes");
+              "P1-6: unresolved world_save unknown caller only appends boxes");
     }
     std::filesystem::remove_all(dir);
     std::printf("regions: %d passed, %d failed\n", passed, failed);
