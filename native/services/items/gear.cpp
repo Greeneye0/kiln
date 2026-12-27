@@ -1113,6 +1113,7 @@ KilnResult enqueue(KilnOwner owner, const KilnItemsGearRequest& request, const C
     q.at_ms = kiln::play_clock.ms();
     {
         std::lock_guard lock(g_mu);
+        if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
         if (g_pending.size() >= kMaxPending) return KILN_ERR_BUFFER_TOO_SMALL;
         g_pending.push_back(q);
         if (cb.fn) g_callbacks[q.ticket] = cb;
@@ -1725,7 +1726,7 @@ void upgrades_pre(uint64_t step) {
              r.gear.stamp, (r.flags & KILN_ITEMS_UPGRADE_WRITE) ? r.gear.flags : 0u, r.cost_count, r.status, r.gear.changed,
              r.gear.before.unlocked, r.gear.before.available, r.gear.after.unlocked, r.gear.after.available, r.gear.before.level,
              r.gear.after.level, r.paid[0], r.paid[1], r.paid[2], r.gear.message[0] ? ": " : "", r.gear.message);
-        if (cbs[i].fn && !guarded_up_done(cbs[i].fn, &r, cbs[i].user))
+        if (cbs[i].fn && callbacks::deliver(cbs[i]) && !guarded_up_done(cbs[i].fn, &r, cbs[i].user))
             LOGE("an upgrade result callback (owner %llu) faulted; ignored", static_cast<unsigned long long>(cbs[i].owner));
     }
 }
@@ -1773,7 +1774,7 @@ void results_pre(uint64_t step) {
                  r.flags, r.status, r.changed, r.before.unlocked, r.before.available, r.after.unlocked, r.after.available, r.before.level,
                  r.after.level, r.before.durability, r.before.durability_max, r.after.durability, r.after.durability_max,
                  r.message[0] ? ": " : "", r.message);
-        if (cbs[i].fn && !guarded_done(cbs[i].fn, &r, cbs[i].user))
+        if (cbs[i].fn && callbacks::deliver(cbs[i]) && !guarded_done(cbs[i].fn, &r, cbs[i].user))
             LOGE("a gear result callback (owner %llu) faulted; ignored", static_cast<unsigned long long>(cbs[i].owner));
     }
 }
@@ -1843,6 +1844,7 @@ KilnResult gear_upgrade(KilnOwner owner, const KilnItemsUpgradeRequest* request,
     q.at_ms = kiln::play_clock.ms();
     {
         std::lock_guard lock(g_mu);
+        if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
         if (g_pending.size() + g_up_pending.size() >= kMaxPending) return KILN_ERR_UNAVAILABLE;
         g_up_pending.push_back(q);
         if (done) g_up_callbacks[q.ticket] = UpCallback{done, user, owner, caller_pending};

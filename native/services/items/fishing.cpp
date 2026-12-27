@@ -311,6 +311,7 @@ KilnResult KILN_CALL api_set_registry_factor(const uint8_t template_guid[16], fl
     if (!tick_thread()) return KILN_ERR_WRONG_THREAD;
     if (factor >= 0.0f && std::fabs(factor - 1.0f) > 1e-6f && !api_available()) return KILN_ERR_UNAVAILABLE;
     bool warn_high = false;
+    if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
     if (!g_engine.set_registry_factor(template_guid, factor, owner, &warn_high)) return KILN_ERR_INVALID_ARGUMENT;
     if (warn_high) {
         items_log(KILN_LOG_WARN,

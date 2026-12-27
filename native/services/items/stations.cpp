@@ -27,6 +27,7 @@
 //    SET_TIME_LEFT (one write of recipeStart / recipePauseDuration from the program, as STOP and SELECT write) and the event
 //    KILN_STATION_EV_CYCLE_STARTED from the watch (stations_logic.h time_left_write, cycle_started; docs/re/stations.md
 //    section 17). A per-base speed is a mod's, built on these.
+#include "../owner_retire.h"
 #include "stations.h"
 #include "basestock.h"
 #include "dyes.h"
@@ -284,6 +285,7 @@ std::atomic<uint32_t> g_speed_bits{0};  // FactorySpeed's factor of the last ste
 
 // ---- requests (Req: stations_logic.h) ----
 struct Callback {
+    KilnOwner owner;
     KilnStationDoneFn fn;
     void* user;
 };
@@ -4123,7 +4125,7 @@ void deliver() {
              static_cast<unsigned long long>(r.ticket), action_name(r.action), r.station, r.recipe, r.status, r.crafts_before,
              r.crafts_after, r.crafts_added, r.game_error, r.change_count, r.message[0] ? ": " : "", r.message);
     for (auto& [r, cb] : calls)
-        if (!guarded_done(cb.fn, &r, cb.user)) LOGE("stations: a result callback faulted (ticket %llu)", static_cast<unsigned long long>(r.ticket));
+        if (!kiln::retire::gone(cb.owner) && !guarded_done(cb.fn, &r, cb.user)) LOGE("stations: a result callback faulted (ticket %llu)", static_cast<unsigned long long>(r.ticket));
 }
 
 uint32_t bases_fingerprint(const RawBases& rb) {
@@ -4779,8 +4781,9 @@ KilnResult KILN_CALL t_submit(KilnOwner owner, const KilnStationRequest* r, Kiln
     q.at_ms = kiln::play_clock.ms();
     {
         std::lock_guard lock(g_mu);
+        if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
         g_incoming.push_back(q);
-        if (done) g_callbacks.emplace(q.ticket, Callback{done, user});
+        if (done) g_callbacks.emplace(q.ticket, Callback{owner, done, user});
         g_pending_n.store(static_cast<uint32_t>(g_ready.size() + g_after.size() + g_incoming.size()), std::memory_order_release);
     }
     if (out_ticket) *out_ticket = q.ticket;
@@ -4834,8 +4837,9 @@ KilnResult KILN_CALL t_collect(KilnOwner owner, const KilnStationCollect* c, Kil
     q.at_ms = kiln::play_clock.ms();
     {
         std::lock_guard lock(g_mu);
+        if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
         g_incoming.push_back(q);
-        if (done) g_callbacks.emplace(q.ticket, Callback{done, user});
+        if (done) g_callbacks.emplace(q.ticket, Callback{owner, done, user});
         g_pending_n.store(static_cast<uint32_t>(g_ready.size() + g_after.size() + g_incoming.size()), std::memory_order_release);
     }
     if (out_ticket) *out_ticket = q.ticket;
@@ -5807,7 +5811,13 @@ KilnResult KILN_CALL t_add_source(KilnOwner owner, const KilnCraftSourceRequest*
     uint32_t session=0;
     // Registration already holds the tick-thread gate: do not depend on our first Pre having cached this world yet.
     if(!source_player(singleton("PlayerBasesSystemServer"),r->player,&session))return KILN_ERR_INVALID_ARGUMENT;
+    if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
     *out = g_registered.add(owner,r->player,r->container,r->order != 0,r->filter == 0,std::move(items),session,flags);
+    if (kiln::retire::gone(owner)) {
+        g_registered.cancel_owner(owner);
+        *out = 0;
+        return KILN_ERR_REVOKED;
+    }
     g_lock_dirty.store(true, std::memory_order_relaxed);
     g_build_dirty.store(true, std::memory_order_relaxed);
     if (*out) gate_noted(owner, "craftSource", {{"op", "add"}, {"player", r->player}, {"container", r->container}}, {{"handle", *out}}, "Stations sources");
@@ -7948,7 +7958,11 @@ std::vector<CraftSource> craft_sources_copy(uint32_t player) {
 }
 bool craft_source_access(void* bases, uint32_t player, uint32_t container) { return !storage_contains(container)&&source_access(bases,player,container); }
 bool craft_source_access(uint32_t player, uint32_t container) { return !storage_contains(container)&&source_access(g_srv_bases.load(std::memory_order_acquire),player,container); }
-void craft_sources_cancel_owner(KilnOwner owner) { g_registered.cancel_owner(owner); }
+void craft_sources_cancel_owner(KilnOwner owner) {
+    g_registered.cancel_owner(owner);
+    std::lock_guard lock(g_mu);
+    std::erase_if(g_callbacks, [owner](const auto& entry) { return entry.second.owner == owner; });
+}
 
 bool deposit_access(KilnEntity player, uint32_t session) {
     void* bases = g_srv_bases.load(std::memory_order_acquire);

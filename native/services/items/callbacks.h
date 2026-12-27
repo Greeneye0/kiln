@@ -5,11 +5,17 @@
 #include <utility>
 
 #include "kiln_api.h"
+#include "../owner_retire.h"
 
 namespace kitems::callbacks {
 
 // Plain callbacks disappear on cancellation. A Gate completion also owns the accounting for the
 // queued operation. Its flag lives with the completion until delivery and controls only the caller.
+template<class Callback>
+bool deliver(const Callback& cb) {
+    return cb.caller_pending || !kiln::retire::gone(cb.owner);
+}
+
 template<class Map>
 bool cancel(Map& callbacks, uint64_t ticket) {
     auto it = callbacks.find(ticket);

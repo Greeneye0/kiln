@@ -24,8 +24,8 @@
 #include <mutex>
 #include <unordered_set>
 
-#include "kiln_api.h"
-#include "services/kiln_hooks.h"
+#include "../core/abi/kiln_api.h"
+#include "../core/abi/services/kiln_hooks.h"
 
 namespace kiln::retire {
 

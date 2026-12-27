@@ -17,6 +17,7 @@ void gems_register(const KilnWorldApi* w);
 void gems_pre(uint64_t step);
 // The server world closed: waiting code actions end DROPPED, held players' actions are forgotten.
 void gems_world_closed();
+void gems_cancel_owner(KilnOwner owner);
 // kiln_plugin_main: publishes kiln.gemcraft (also when gems.craft is off: status says why).
 KilnResult gems_publish(const KilnApi* api, KilnOwner owner);
 // GitHub #210: true while this thread runs an explicit GemPayer route (From / BaseStorage / PlayerThenBaseStorage):

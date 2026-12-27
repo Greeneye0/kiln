@@ -15,6 +15,7 @@
 // Threads: the hook runs on whatever game thread commits (game programs on worker threads, kiln.items' own programs).
 // Inside it only reads happen, each under a structured-exception guard, into a per-thread scratch (no allocation after a
 // thread's first commit); the queue takes one short lock. Nothing is called back inside the game's transaction.
+#include "../owner_retire.h"
 #include <windows.h>
 
 #include <algorithm>
@@ -461,6 +462,7 @@ KilnResult listen_any(KilnOwner owner, KilnItemsReceivedFn fn, KilnItemsReceived
     if (g_off.load()) return KILN_ERR_UNAVAILABLE;
     spawn_lookup();  // before the first commit this listener makes the hook read (not under g_mu: the core's lookup locks)
     std::lock_guard lock(g_mu);
+    if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
     if (g_listeners.size() >= kMaxListeners) return KILN_ERR_UNAVAILABLE;
     if (!install_locked()) return KILN_ERR_UNAVAILABLE;
     auto l = std::make_shared<Listener>();
@@ -760,7 +762,7 @@ void deliver() {
     std::lock_guard calls(g_deliver_mu);
     t_delivering = true;
     for (const auto& l : ls) {
-        if (l->ended.load()) continue;
+        if (l->ended.load() || kiln::retire::gone(l->owner)) continue;
         unsigned long code = 0;
         if (!call_listener(*l, v1.data(), v2.data(), rows.data(), static_cast<uint32_t>(rows.size()), &code) &&
             !g_listener_fault_warned.exchange(true))

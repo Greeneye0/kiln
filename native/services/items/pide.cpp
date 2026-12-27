@@ -31,6 +31,7 @@
 // rarity is never rolled. Nothing is written to the game's memory: only the register.
 // Component hashes are FNV-1a-32 of the reflected type names, so they hold across builds. Faults count; the item is
 // then created as the game made it.
+#include "../owner_retire.h"
 #include <windows.h>
 
 #include <atomic>
@@ -472,6 +473,7 @@ KilnResult pide_socket_roll(KilnOwner owner, const KilnItemsSocketRoll* roll) {
             if (!(f >= 0.0f && f <= 1.0f)) return KILN_ERR_INVALID_ARGUMENT;  // NaN fails too
     }
     std::lock_guard lock(g_roll_mu);
+    if (roll && kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
     if (!roll || (roll->rings == 0 && roll->armour == 0 && roll->shields == 0 && roll->other == 0)) g_rolls.erase(owner);
     else g_rolls[owner] = *roll;
     float best[4] = {};
@@ -571,6 +573,7 @@ KilnResult pide_rarity_rolls(KilnOwner owner, const KilnItemsRarityRoll* rolls_i
         set.push_back(r);
     }
     std::lock_guard lock(g_rules_mu);
+    if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
     g_rules.set(owner, std::move(set));
     publish_rules();
     return KILN_OK;
