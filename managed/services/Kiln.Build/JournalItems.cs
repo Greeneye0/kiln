@@ -182,7 +182,8 @@ internal static class JournalItems
         {
             if (Gone())
             {
-                if (items.Stacks.Count > 0) why.Add($"{name} was gone before its inventory was set up, so its items were not put back");
+                why.Add(items.Stacks.Count == 0 ? $"{name} was gone before its inventory was set up"
+                    : $"{name} was gone before its inventory was set up, so its items were not put back");
                 return new(why, null);  // redo must never remove a replacement, even an empty one
             }
             InventoryContents? read;

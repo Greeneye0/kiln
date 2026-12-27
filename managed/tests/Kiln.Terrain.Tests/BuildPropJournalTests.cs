@@ -781,9 +781,23 @@ public sealed class BuildPropJournalTests
         Assert.Contains(items.Gives, g => g.Slot.Inventory == FakeBuildTable.LastPlaced);
     }
 
-    // Item safety: a player who takes items from the chest while the undo gives them back keeps those, and the chest holds
-    // the rest. Redo removes the chest with what it holds then (read at that removal), so a second undo does not give back
-    // what the player took.
+    [Fact]
+    public async Task Losing_an_empty_chest_while_waiting_for_its_inventory_is_incomplete()
+    {
+        using var kiln = Start();
+        var (items, template) = Containers();
+        var x = Chest(kiln, items, template);
+        Assert.True(kiln.Run(() => Build.RemoveProp(x, Options(95065))));
+        ulong serial = 7;
+        items.SerialOf = _ => serial;
+        items.AfterTick = () => serial = 8;
+        var undo = await kiln.Run(() => Build.Undo("player:95065"));
+        Assert.False(undo!.Complete);
+        Assert.Contains("gone", undo.Reason);
+        var redo = await kiln.Run(() => Build.Redo("player:95065"));
+        Assert.Equal(0, redo!.PropsRemoved);
+    }
+
     [Fact]
     public async Task A_replacement_chest_does_not_receive_the_gem_or_become_the_redo_target()
     {
@@ -807,6 +821,9 @@ public sealed class BuildPropJournalTests
         Assert.Equal(0, redo!.PropsRemoved);
     }
 
+    // Item safety: a player who takes items from the chest while the undo gives them back keeps those, and the chest holds
+    // the rest. Redo removes the chest with what it holds then (read at that removal), so a second undo does not give back
+    // what the player took.
     [Fact]
     public async Task A_player_who_takes_items_while_they_are_given_back_does_not_get_them_twice()
     {
