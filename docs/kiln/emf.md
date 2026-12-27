@@ -729,7 +729,7 @@ next world, even if you open the same slot again.
 
 ## Guided block-family check (since 0.2.0-dev.30.6)
 
-Use a disposable copied world and EMF Lua 1.40 or a small C API test mod; only the owner runs this check. Record
+Use a disposable copied world and EMF Lua 1.40 or a small C API test mod. Record
 `kiln.log`, `state/emf.json.blocks` and the `build.*` capability rows. Do not use a valued save for destructive checks.
 
 1. In a callback on the host/server world, query `block_at` on air, an unpainted player building block, a natural
