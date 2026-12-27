@@ -463,7 +463,7 @@ internal static class QuestPlaces
             // a spawn still running (Fill, Retry) hands what it spawns to this parked step or to the encounter that takes it over
             var p = new ParkedStep
             {
-                Quest = q.FullId, Step = e.Step.Id, Holder = e.Holder, Spawn = index, Site = e.Site, Alive = [.. e.Alive],
+                Quest = q.FullId, Step = e.Step.Id, Holder = e.Holder, Session = e.Session, Spawn = index, Site = e.Site, Alive = [.. e.Alive],
                 Tag = e.Tag, Template = e.Spec.Template, Attempts = e.Attempts, GaveUp = e.GaveUp, Filling = e.Busy,
             };
             e.ParkedAs = p;
@@ -493,6 +493,7 @@ internal static class QuestPlaces
         public required string Quest;    // the full id
         public required string Step;
         public required QuestHolder Holder;
+        public long Session = Lifecycle.ServerSession;
         public int Spawn = -1;           // an encounter's spawn index; -1: a waiting step, or an encounter that cannot resume
         public WorldPosition Site;
         public List<EntityRef> Alive = [];
@@ -532,6 +533,11 @@ internal static class QuestPlaces
         if (Parked.Count == 0) return;
         foreach (var p in Parked.ToArray())
         {
+            if (p.Session != Lifecycle.ServerSession)
+            {
+                Parked.Remove(p);
+                continue;
+            }
             var q = Quests.Find(p.Quest);
             if (q is null)
             {
@@ -576,8 +582,8 @@ internal static class QuestPlaces
         }
     }
 
-    /// <summary>Tests: every creature a parked step's removal asked the game to remove, when not null.</summary>
-    internal static List<EntityId>? RemovedForTests;
+    /// <summary>Tests: records confirmed removals in place of asking the game.</summary>
+    internal static Func<EntityId, bool>? RemoveForTests;
 
     private static void RemoveCreatures(ParkedStep p, string why)
     {
@@ -588,9 +594,7 @@ internal static class QuestPlaces
             var id = saved.Id;
             try
             {
-                if (QuestObjectives.Replaced(saved)) continue;
-                RemovedForTests?.Add(id);
-                if (Spawn.Exists(id) && !Died.Contains(id.Value) && Spawn.Destroy(id)) left++;
+                if (RemoveCreature(p.Session, saved)) left++;
             }
             catch (Exception x) when (x is NotSupportedException or InvalidOperationException or SpawnException)
             {
@@ -648,6 +652,7 @@ internal static class QuestPlaces
         public required QuestHolder Holder;
         public required QuestRecord Record;
         public required string Tag;
+        public readonly long Session = Lifecycle.ServerSession;
         public WorldPosition Site;
         public readonly List<EntityRef> Alive = [];
         public int Attempts;
@@ -798,12 +803,17 @@ internal static class QuestPlaces
         }
     }
 
+    // A missing stamp is inconclusive for kill credit, but never authority to destroy a body.
+    private static bool RemoveCreature(long session, EntityRef saved) =>
+        session == Lifecycle.ServerSession && saved.HasSerial && !Died.Contains(saved.Id.Value) && QuestObjectives.SerialOf(saved.Id) == saved.Serial &&
+        (RemoveForTests?.Invoke(saved.Id) ?? Spawn.Destroy(saved.Id));
+
     private static void End(Encounter e, string why)
     {
         Encounters.Remove(e);
         var left = 0;
         foreach (var saved in e.Alive)
-            if (!QuestObjectives.Replaced(saved) && Spawn.Exists(saved.Id) && !Died.Contains(saved.Id.Value) && Spawn.Destroy(saved.Id)) left++;
+            if (RemoveCreature(e.Session, saved)) left++;
         if (left > 0) QuestsInternals.Info($"{e.Holder.Key} {e.Quest.FullId} step {e.Step.Id}: {why}: {left} {e.Spec.Template} removed");
     }
 
