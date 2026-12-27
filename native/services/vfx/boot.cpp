@@ -130,7 +130,7 @@ bool read_all(const std::string& utf8, Bytes* out, std::string* why) {
     const fs::path p = to_path(utf8);
     const auto size = fs::file_size(p, ec);
     if (ec) {
-        *why = "not there";
+        *why = kvb::kNotInMod;
         return false;
     }
     std::ifstream f(p, std::ios::binary);
