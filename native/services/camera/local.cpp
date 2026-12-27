@@ -332,15 +332,15 @@ void* inner(void* result, void* scene, void* context, void* input, void* target)
 void project(void* output, const void* description) {
     const auto next = projection.original<ProjectFn>();
     auto* v = inside;
-    if (!v || !v->draw.cut.enabled || v->projected || !output || !description || !v->live()) {
+    level::Perspective p;
+    if (!v || !v->draw.cut.enabled || v->projected || !output || !description || !v->live() ||
+        !guarded_copy(&p, description, offsetof(level::Perspective, reverse) + 1) ||
+        !level::same_lens(p, v->draw.view) || !v->unchanged()) {
 #if defined(__clang__)
         [[clang::musttail]]
 #endif
         return next(output, description);
     }
-    level::Perspective p{};
-    if (!guarded_copy(&p, description, offsetof(level::Perspective, reverse) + 1) ||
-        !level::same_lens(p, v->draw.view) || !v->unchanged()) return next(output, description);
     level::Projection built{};
     if (!level::project(p, v->draw.view, v->draw.cut, built)) {
         v->projected = fixed_to_metres(v->draw.view.position[1]) - v->draw.cut.height <= 1;

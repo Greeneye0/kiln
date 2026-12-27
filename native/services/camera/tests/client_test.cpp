@@ -423,6 +423,7 @@ void (*project)(void*, const void*){};
 void* (*mesh)(void*, const void*, void*, uint64_t){};
 void* (*brick)(void*, void*, void*){};
 unsigned links{}, seen{};
+const void* portal{};
 int scene{}, target{}, context{};
 bool nested{};
 enum class Parts { both, cut, terrain };
@@ -467,6 +468,10 @@ void* bricks(void* o, void*, void* f) {
 void projection(void* output, const void* arg) {
     uint32_t kind{};
     std::memcpy(&kind, arg, 4);
+    if (portal) {
+        CHECK(arg == portal && !kind);
+        return;
+    }
     CHECK(kind == (expect_cut() ? 4u : 0u));
     if (kind) {
         auto* m = static_cast<float*>(output);
@@ -489,6 +494,15 @@ void* execute(void* r, void* s, void* c, void* input, void* t) {
     auto focus = feet;
     CHECK(mesh(t,focus.pos,&params,95) == t);
     float matrix[16]{};
+    if (expect_cut()) {
+        auto other = lens;
+        other.near_plane = 6;
+        const auto copy = other;
+        portal = &other;
+        project(matrix,portal);
+        portal = nullptr;
+        CHECK(!std::memcmp(&copy,&other,sizeof other) && v.near_plane == before.near_plane);
+    }
     project(matrix,&lens);
     CHECK(!std::memcmp(&lens,&before,sizeof lens));
     if (expect_cut()) CHECK(v.near_plane >= 30 && v.near_plane < 32);
