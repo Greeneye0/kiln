@@ -300,6 +300,7 @@ public sealed class PropModelSyncTests : IDisposable
                 for (var e = 1u; e <= n; e++) Sync.Publish(new EntityId(e), Shelf, model, null);
                 Sync.ServerTick();
                 var server = Stopwatch.GetElapsedTime(t0);
+                for (var i = 1; i < 19 && n > 300; i++) Sync.ServerTick();
                 t0 = Stopwatch.GetTimestamp();
                 Sync.ClientTick();
                 var client = Stopwatch.GetElapsedTime(t0);
@@ -307,7 +308,7 @@ public sealed class PropModelSyncTests : IDisposable
                 for (var i = 0; i < 100; i++) { Sync.ServerTick(); Sync.ClientTick(); }
                 var idle = Stopwatch.GetElapsedTime(t0) / 100;
                 if (round == 2)
-                    _out.WriteLine($"PRINT {n} pieces: all changed {server.TotalMicroseconds:F0} us on the server, " +
+                    _out.WriteLine($"PRINT {n} pieces: choices and first broadcast {server.TotalMicroseconds:F0} us on the server, " +
                                    $"{_game.Sent.Sum(s => s.Body.Length)} bytes; the game's step {client.TotalMicroseconds:F0} us; " +
                                    $"a step while they load {idle.TotalMicroseconds:F1} us");
             }

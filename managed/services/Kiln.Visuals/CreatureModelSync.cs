@@ -27,6 +27,11 @@ internal interface ICreatureModelHost
     int MaxMessageBytes { get; }
     void Broadcast(ushort message, byte[] body);
     void Send(object peer, ushort message, byte[] body);
+    bool TrySend(object peer, ushort message, byte[] body)
+    {
+        Send(peer, message, body);
+        return true;
+    }
     /// <summary>native creature_models: a KilnResult.</summary>
     int NativeModels(IReadOnlyList<CreatureModelRow> rows, uint flags);
     /// <summary>native creature_model_state: a KilnResult.</summary>
@@ -148,6 +153,9 @@ internal sealed unsafe class ModelLiveHost(ModelSync sync, ModelSyncKind kind) :
     {
         if (sync.Channel is { } ch && peer is NetPeer p) ch.SendRaw(p, message, body);
     }
+
+    public bool TrySend(object peer, ushort message, byte[] body) =>
+        sync.Channel is { } ch && peer is NetPeer p && ch.SendRaw(p, message, body);
 
     public int NativeModels(IReadOnlyList<CreatureModelRow> rows, uint flags)
     {

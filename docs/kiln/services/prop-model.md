@@ -77,7 +77,11 @@ What the piece holds is never touched, so no item can be lost by any of this.
 - A player without your mod's model sees the piece's own model; so does one with Kiln before 1.0 or without Kiln.
 - A model that hasn't loaded after 10 seconds is refused (`Reason` says so), and so is one the game makes no body for.
 - The build preview and a piece in a player's hand show the item's own model.
-- Nothing runs before the first piece is changed. After that:
+- Joining players receive up to 442 models (16 KiB) per step. Only the first message resets the list. If a shelf
+  changes while a player joins, later messages carry its current look. Changes for everyone also go in batches
+  of up to 442 per step. An 8,192-piece list takes 19 batches at the normal message limit.
+- The figures below describe a test harness with 300 changed pieces. The server time covers collecting the choices
+  and encoding them. It excludes saving, item selection and actual network delivery.
 
 | 300 changed pieces | |
 |---|---|

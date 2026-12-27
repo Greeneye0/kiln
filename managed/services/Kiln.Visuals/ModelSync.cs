@@ -42,6 +42,13 @@ internal sealed class ModelSync(ModelSyncKind kind)
     private const uint UnknownModel = 1, Skeleton = 2, NoOwnModel = 6;  // KILN_VISUALS_MODEL_REASON_*
     private const int WaitingLogMs = 5000, PruneEveryMs = 1000, TidyAfterMs = 2000;
     private const int DrawnInFull = 20;  // changed creatures whose line also says what met them: a herd needs it once
+    private const int PieceFrame = 16 * 1024;  // a whole base of 300 still fits in one step
+
+    private sealed class Joining(uint[] entities)
+    {
+        public uint[] Entities = entities;
+        public int Next, Failures;
+    }
 
     /// <summary>What a game watches for one creature it draws.</summary>
     private sealed class Watch
@@ -72,6 +79,9 @@ internal sealed class ModelSync(ModelSyncKind kind)
     // can't tell a horse from the next horse that gets the id
     private readonly Dictionary<uint, ulong> Serials = new();
     private readonly HashSet<uint> _unsent = new();  // server, batched kinds: changed since the last step
+    private readonly Queue<uint> _order = new();
+    private readonly HashSet<uint> _clears = new();
+    private readonly Dictionary<object, Joining> _joining = new();
     private int _pruneAt;  // where the next check of more than kind.PruneAtOnce rows goes on
     private bool _dirty;  // this game's native table lags its rows
     private bool _dropDue;  // native refused to forget the last world's rows: before any new row
@@ -105,6 +115,9 @@ internal sealed class ModelSync(ModelSyncKind kind)
             Misses.Clear();
             Serials.Clear();
             _unsent.Clear();
+            _order.Clear();
+            _clears.Clear();
+            _joining.Clear();
             _pruneAt = 0;
             _dirty = _dropDue = _nativeOn = false;
             _clientSession = _serverSession = 0;
@@ -176,7 +189,7 @@ internal sealed class ModelSync(ModelSyncKind kind)
     {
         if (creature.IsNone) return null;
         EnsureStarted();
-        var row = new CreatureModelRow(creature.Value, template, model, CreatureModelWire.Sendable(variant));
+        var row = new CreatureModelRow(creature.Value, template, model, kind.Batched ? null : CreatureModelWire.Sendable(variant));
         var empty = model == Guid.Empty && row.Variant is null;
         lock (Gate)
         {
@@ -219,7 +232,12 @@ internal sealed class ModelSync(ModelSyncKind kind)
             if (_host.IsClient) WatchLocked(row.Entity, template);
             if (kind.Batched)
             {
-                _unsent.Add(row.Entity);
+                if (empty) _clears.Add(row.Entity);
+                else
+                {
+                    _clears.Remove(row.Entity);
+                    if (_unsent.Add(row.Entity)) _order.Enqueue(row.Entity);
+                }
                 return null;
             }
         }
@@ -234,25 +252,34 @@ internal sealed class ModelSync(ModelSyncKind kind)
             reason is UnknownModel or Skeleton or NoOwnModel ? ReasonText(reason) : null;
     }
 
-    /// <summary>Server: what <see cref="Publish"/> collected since the last step, in as few frames as it takes.</summary>
+    private int PieceLimit => Math.Min(PieceFrame, _host.MaxMessageBytes);
+    private int PiecesPerFrame => Math.Max(1, (PieceLimit - CreatureModelWire.HeaderBytes) / CreatureModelWire.FixedRowBytes);
+
+    /// <summary>Clear first so a full client can take new rows. Send one batch of models in order
+    /// per step so a frequently changed piece can't starve the rest.</summary>
     private void SendChanged()
     {
-        List<CreatureModelRow> set = [];
-        List<uint> clear = [];
+        List<CreatureModelRow> set;
+        uint[] clear;
         lock (Gate)
         {
-            if (_unsent.Count == 0) return;
-            foreach (var e in _unsent)
+            if (_order.Count == 0 && _clears.Count == 0) return;
+            clear = [.. _clears];
+            _clears.Clear();
+            var max = PiecesPerFrame;
+            set = new(Math.Min(max, _order.Count));
+            while (set.Count < max && _order.TryDequeue(out var e))
+            {
+                _unsent.Remove(e);
                 if (Rows.TryGetValue(e, out var row)) set.Add(row);
-                else clear.Add(e);
-            _unsent.Clear();
+            }
         }
         if (!_host.IsServer) return;
-        var limit = _host.MaxMessageBytes;
-        if (clear.Count != 0)
+        var limit = PieceLimit;
+        if (clear.Length != 0)
             foreach (var f in CreatureModelWire.EncodeClear(clear, limit)) _host.Broadcast(CreatureModelWire.MsgClear, f);
         foreach (var f in CreatureModelWire.EncodeSet(set, limit)) _host.Broadcast(CreatureModelWire.MsgSet, f);
-        _host.Log(LogLevel.Debug, $"{kind.Log}: told the players about {set.Count} changed and {clear.Count} with their own again");
+        _host.Log(LogLevel.Debug, $"{kind.Log}: told the players about {set.Count} changed and {clear.Length} with their own again");
     }
 
     /// <summary>Server: a new server world (or none: hosting ended): every row goes. Clients drop theirs with their own
@@ -262,9 +289,12 @@ internal sealed class ModelSync(ModelSyncKind kind)
         uint[] drop;
         lock (Gate)
         {
-            drop = [.. Rows.Keys];
+            drop = [.. Rows.Keys, .. _clears];
             Rows.Clear();
             _unsent.Clear();
+            _order.Clear();
+            _clears.Clear();
+            _joining.Clear();
             Misses.Clear();
             Serials.Clear();
             _tidyAt = _host.NowMs + TidyAfterMs;
@@ -275,16 +305,18 @@ internal sealed class ModelSync(ModelSyncKind kind)
                     if (!Received.ContainsKey(e)) { Watches.Remove(e); Unsettled.Remove(e); }
                 _dirty = true;
             }
-            else if (drop.Length != 0 && _host.IsClient)
+            else if ((drop.Length != 0 || kind.Batched && (_dirty || Watches.Count != 0)) && _host.IsClient)
             {
                 Watches.Clear();
                 Unsettled.Clear();
+                _dirty = false;
                 DropNative();
             }
         }
         ServerReset?.Invoke();
         if (drop.Length == 0 || !_host.IsServer) return;
-        foreach (var f in CreatureModelWire.EncodeClear(drop, _host.MaxMessageBytes)) _host.Broadcast(CreatureModelWire.MsgClear, f);
+        foreach (var f in CreatureModelWire.EncodeClear(drop, kind.Batched ? PieceLimit : _host.MaxMessageBytes))
+            _host.Broadcast(CreatureModelWire.MsgClear, f);
     }
 
     /// <summary>Server: its world is ending (ServerStopping). A mod can choose models for the next one before this
@@ -317,10 +349,56 @@ internal sealed class ModelSync(ModelSyncKind kind)
     /// <summary>Server: a Kiln client's kiln:models is ready: it gets every row held.</summary>
     internal void SendSnapshot(object peer)
     {
+        if (kind.Batched)
+        {
+            lock (Gate) _joining[peer] = new Joining([.. Rows.Keys.Order()]);
+            SendPart(peer);
+            return;
+        }
         List<CreatureModelRow> rows;
         lock (Gate) rows = [.. Rows.Values.OrderBy(r => r.Entity)];
         foreach (var f in CreatureModelWire.EncodeSnapshot(rows, _host.MaxMessageBytes))
             _host.Send(peer, CreatureModelWire.MsgSnapshot, f);
+    }
+
+    // Keep only ids across steps. A change during the join is broadcast as usual, and a later part
+    // can never overwrite it with an old choice or bring a removed piece back. Only the first part resets.
+    private void SendPart(object peer)
+    {
+        Joining join;
+        List<CreatureModelRow> rows = [];
+        int next;
+        lock (Gate)
+        {
+            if (!_joining.TryGetValue(peer, out join!)) return;
+            if (peer is NetPeer { State: not NetPeerState.Ready })
+            {
+                _joining.Remove(peer);
+                return;
+            }
+            if (join.Next == 0 && join.Failures > 0) join.Entities = [.. Rows.Keys.Order()];
+            next = join.Next;
+            var max = PiecesPerFrame;
+            while (next < join.Entities.Length && rows.Count < max)
+                if (Rows.TryGetValue(join.Entities[next++], out var row)) rows.Add(row);
+        }
+        var first = join.Next == 0;
+        var frames = first ? CreatureModelWire.EncodeSnapshot(rows, PieceLimit) : CreatureModelWire.EncodeSet(rows, PieceLimit);
+        var sent = frames.Count == 0 || _host.TrySend(peer, first ? CreatureModelWire.MsgSnapshot : CreatureModelWire.MsgSet, frames[0]);
+        lock (Gate)
+        {
+            if (_joining.GetValueOrDefault(peer) != join) return;
+            if (!sent)
+            {
+                if (++join.Failures < 120) return;
+                _joining.Remove(peer);
+                _host.Log(LogLevel.Warn, $"{kind.Log}: the connection could not take the rest of the joining player's models");
+                return;
+            }
+            join.Failures = 0;
+            join.Next = next;
+            if (next == join.Entities.Length) _joining.Remove(peer);
+        }
     }
 
     /// <summary>Server tick: a new world drops everything; a row whose creature is gone goes (seen gone twice, a second
@@ -349,7 +427,14 @@ internal sealed class ModelSync(ModelSyncKind kind)
             }
         }
         if (reset) ClearAll();
-        else SendChanged();
+        else if (kind.Batched)
+        {
+            SendChanged();
+            object[]? peers;
+            lock (Gate) peers = _joining.Count > 0 ? [.. _joining.Keys] : null;
+            if (peers is not null)
+                foreach (var peer in peers) SendPart(peer);
+        }
         if (check is null) return;
         foreach (var (row, serial) in check)
         {
@@ -368,7 +453,7 @@ internal sealed class ModelSync(ModelSyncKind kind)
                 }
                 var misses = Misses.GetValueOrDefault(row.Entity) + 1;
                 Misses[row.Entity] = misses;
-                if (misses < 2) continue;
+                if (misses < 2 && !(kind.Batched && sameTemplate && now != 0 && serial != 0 && now != serial)) continue;
             }
             Publish(new EntityId(row.Entity), row.Template, Guid.Empty, null);
             Gone?.Invoke(new EntityId(row.Entity), row.Template);
@@ -405,7 +490,7 @@ internal sealed class ModelSync(ModelSyncKind kind)
                     }
                     _dirty = true;
                 }
-                ApplyNative();
+                if (!kind.Batched) ApplyNative();
                 return true;
             }
             case CreatureModelWire.MsgClear:
@@ -418,7 +503,7 @@ internal sealed class ModelSync(ModelSyncKind kind)
                         if (Received.Remove(e, out var was)) WatchLocked(e, was.Template);
                     _dirty = true;
                 }
-                ApplyNative();
+                if (!kind.Batched) ApplyNative();
                 return true;
             }
             default:
@@ -500,14 +585,16 @@ internal sealed class ModelSync(ModelSyncKind kind)
         {
             DropDueLocked();
             if (!_dirty || _dropDue) return;
-            rows = [.. _host.IsServer ? Rows.Values : Received.Values];
+            rows = [.. (_host.IsServer ? Rows.Values : Received.Values).Where(r => r.Model != Guid.Empty)];
+            _dirty = false;  // a Publish while native takes this copy dirties it again
         }
         // the whole table: what is no longer listed is taken off
-        var rc = _host.NativeModels(rows.Where(r => r.Model != Guid.Empty).ToList(), VisualsNative.CreatureModelsReplace);
+        var rc = _host.NativeModels(rows, VisualsNative.CreatureModelsReplace);
         lock (Gate)
         {
-            if (rc == Ok) _dirty = false;
-            else if (++_nativeFaults == 600)  // about ten seconds of steps: not just a world still loading
+            if (rc == Ok) return;
+            _dirty = true;
+            if (++_nativeFaults == 600)  // about ten seconds of steps: not just a world still loading
                 _host.Log(LogLevel.Warn, $"{kind.Log}: this game can't take the server's {kind.Log}s (code {rc})");
         }
     }
@@ -582,7 +669,13 @@ internal sealed class ModelSync(ModelSyncKind kind)
         if (state.State != CreatureModelState.Loading && !missing) watch.InView = null;
         else if (!watch.ToldWaiting) TellWaiting(entity, watch, missing ? "this game's table has no row for it" : null);
         // No body of this creature was drawn with a row yet. Without a row in this game, Own is read from its template.
-        if (state.Revision == 0 && (wanted is not null || state.State != CreatureModelState.Own)) return;
+        if (state.Revision == 0 && (wanted is not null || state.State != CreatureModelState.Own))
+        {
+            if (kind.Batched && state.State == CreatureModelState.Refused)
+                lock (Gate)
+                    if (RowLocked(entity) == row) Unsettled.Remove(entity);
+            return;
+        }
         if (watch.Drawn is { } last && last != state.Drawn && _host.Template(new EntityId(entity)) is { } template &&
             template != watch.Template)
         {
@@ -619,6 +712,8 @@ internal sealed class ModelSync(ModelSyncKind kind)
         }
         lock (Gate)
         {
+            // A Changed handler can already have chosen the next model.
+            if (RowLocked(entity) != row) return;
             Unsettled.Remove(entity);
             if (RowLocked(entity) is null && state.State == CreatureModelState.Own) Watches.Remove(entity);
         }
@@ -656,6 +751,8 @@ internal sealed class ModelSync(ModelSyncKind kind)
         CreatureModelRow? row;
         lock (Gate) row = RowLocked(creature.Value);
         if (row is { } stale && stale.Template != template) row = null;  // the id names another creature now
+        if (kind.Batched && row is not null && _host.IsServer && HeldSerial(creature) is var held && held != 0 &&
+            _host.Serial(creature) is var live && live != 0 && live != held) return false;
         if (_host.NativeState(creature.Value, out var native) != Ok) return false;
         var chosen = row is { } r && r.Model != Guid.Empty ? r.Model : (Guid?)null;
         var state = native.State;
@@ -694,6 +791,16 @@ internal sealed class ModelSync(ModelSyncKind kind)
 
     // ---- the live host ----
 
+    // The optional channel has to exist for the handshake, even on a game with no prop mods.
+    // Don't ask the world or the renderer anything on its behalf until something needs syncing.
+    private bool Idle()
+    {
+        if (!kind.Batched) return false;
+        lock (Gate)
+            return Rows.Count == 0 && Received.Count == 0 && _joining.Count == 0 && _order.Count == 0 &&
+                   _clears.Count == 0 && !_dirty && !_dropDue && _tidyAt is null && Unsettled.Count == 0;
+    }
+
     /// <summary>Opens kiln:models (once per service generation) and follows the ticks and the connection.</summary>
     internal void EnsureStarted()
     {
@@ -707,6 +814,7 @@ internal sealed class ModelSync(ModelSyncKind kind)
             _serverTick?.Dispose();
             _serverTick = ServiceTick.Add($"kiln {kind.Log}s", (in TickInfo _) =>
             {
+                if (Idle()) return;
                 ServerTick();  // also after hosting ended: a joined client's server session is 0, which drops the host's rows
                 if (_host.IsServer && _host.IsClient) ClientTick();
             });
@@ -731,7 +839,7 @@ internal sealed class ModelSync(ModelSyncKind kind)
                 _clientHooked = true;  // once per process (as kiln:bodies' client tick)
                 Client.Tick += (in TickInfo _) =>
                 {
-                    if (!_host.IsServer) ClientTick();  // a host's is the service tick's
+                    if (!Idle() && !_host.IsServer) ClientTick();  // a host's is the service tick's
                 };
                 if (Network.Available) Network.Disconnected += _ => Disconnected();
             }
