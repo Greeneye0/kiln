@@ -28,7 +28,7 @@ struct Hooks {
 };
 bool connect_camera(const Hooks&, bool hide);
 
-// kiln-game-value: qualified/render.primary_frame measures the scene projection descriptor and view copy.
+// kiln-game-value: sigdb qualified/render.primary_frame measures the scene projection descriptor and view copy.
 struct Perspective {
     uint32_t kind;
     float aspect, near_plane, far_plane, fov;

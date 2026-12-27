@@ -23,7 +23,11 @@ namespace gf = kiln::gate::functions;
 using Body = float (*)();
 using Equipment = uint8_t (*)(void*, uint8_t);
 using View = void* (*)(void*, void*, void*, void*, void*);
-struct Link { KilnHandle handle{}; void* next{}; };
+struct Link {
+    KilnHandle handle{};
+    void* next{};
+    template<class Fn> Fn continuation() const { return reinterpret_cast<Fn>(next); }
+};
 Link body, equipment, view;
 Link primary, project, inner_view, capture;
 std::atomic<const Hooks*> hooks{};
@@ -38,17 +42,17 @@ bool area_loaded(uintptr_t client) {
 }
 float threshold() {
     const auto id = active();
-    const auto native = reinterpret_cast<Body>(body.next)();
+    const auto native = body.continuation<Body>()();
     return workers.observe(id, false, now_ms()) ? 1e30f : native;
 }
 uint8_t hide(void* camera, uint8_t mode) {
     const auto id = active();
-    const auto native = reinterpret_cast<Equipment>(equipment.next)(camera, mode);
+    const auto native = equipment.continuation<Equipment>()(camera, mode);
     return workers.observe(id, true, now_ms()) ? 1 : native;
 }
 void* borrow(void* result, void* scene, void* context, void* input, void* target) {
     const auto id = active();
-    const auto next = reinterpret_cast<View>(view.next);
+    const auto next = view.continuation<View>();
     auto* f = stages::current;
     if (!id || !f || f->kind != stages::Kind::primary || scene != f->scene ||
         context != f->context || input != f->input || target != f->target)
@@ -66,7 +70,7 @@ bool copy_field(void* dest, const void* source, size_t size, size_t offset = 0) 
     __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 constexpr auto view_bytes = offsetof(kphoto::View, kind) + 1;
-// kiln-game-value: qualified/render.primary_frame checks both ends of the copy at input+56.
+// kiln-game-value: sigdb qualified/render.primary_frame checks both ends of the copy at input+56.
 constexpr size_t view_offset = 56;
 bool unchanged(const Visit& visit) {
     kphoto::View now{};
@@ -81,7 +85,7 @@ void projection(void* output, const void* descriptor) {
     constexpr size_t bytes = offsetof(Perspective, reverse) + 1;
     const bool valid = ours && !v->projected && !v->frame.photo_passes &&
                        copy_field(&p, descriptor, bytes) && unchanged(*v);
-    reinterpret_cast<Project>(project.next)(output, descriptor);
+    project.continuation<Project>()(output, descriptor);
     if (!ours) return;
     Perspective after{};
     float matrix[16]{};
@@ -95,7 +99,7 @@ void projection(void* output, const void* descriptor) {
 }
 void* innermost(void* r, void* s, void* c, void* i, void* t) {
     auto* v = visiting;
-    const auto next = reinterpret_cast<View>(inner_view.next);
+    const auto next = inner_view.continuation<View>();
     if (!v || stages::current != &v->frame) return next(r,s,c,i,t);
     if (v->inside || v->returned || !v->same(r,s,c,i,t) || !unchanged(*v)) {
         v->failed = true;
@@ -111,7 +115,7 @@ void* innermost(void* r, void* s, void* c, void* i, void* t) {
 void* camera_view(void* r, void* s, void* c, void* i, void* t) {
     auto* v = visiting;
     auto* f = stages::current;
-    const auto next = reinterpret_cast<View>(view.next);
+    const auto next = view.continuation<View>();
     const auto* sink = hooks.load();
     if (!v || !sink || !f || f->kind != stages::Kind::primary || !v->id || v->id != active())
         return next(r,s,c,i,t);
@@ -132,7 +136,7 @@ void* camera_view(void* r, void* s, void* c, void* i, void* t) {
     return next(r,s,c,i,t);
 }
 void* primary_view(void* r, void* s, void* c, void* i, void* t) {
-    const auto next = reinterpret_cast<View>(primary.next);
+    const auto next = primary.continuation<View>();
     const auto* sink = hooks.load();
     const auto id = active();
     if (!sink || !id || visiting || stages::current) return next(r,s,c,i,t);
