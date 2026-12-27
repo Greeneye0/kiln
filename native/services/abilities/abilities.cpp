@@ -1628,6 +1628,7 @@ struct LeftProgram {
 std::unordered_map<uint32_t, LeftProgram> g_left;
 std::vector<PendingProgram> g_left_bytes;  // those that waited (no error went to their mod): the next world or size tries them
 uintptr_t g_left_reg = 0;
+uint32_t g_left_used = 0;                  // a lower count can open space even at the same size
 uint64_t g_left_cap = 0;                   // the map's slots then (0: unreadable)
 std::atomic<uint32_t> g_left_n{0};         // g_left.size(), the cheap check of every Pre
 std::unordered_set<uint32_t> g_not_back;   // re-insertions refused in this world for another reason, said once each (g_mu)
@@ -1645,7 +1646,7 @@ bool g_room_ready = false;                 // this build's list can grow and the
 std::string g_room_off = "it does not grow here";  // why not, for the player
 std::string g_room_failed;                 // this world's list did not grow: why; not tried again in it (g_mu)
 uint64_t g_room_need = 0;                  // programs the running refresh still has to put in (tick thread)
-uint64_t g_pre_seq = 0;                    // counts on_pre (tick thread)
+uint64_t g_pre_seq = 0;                    // counts Pre calls with program work (tick thread)
 std::vector<ReplacedPrograms> g_replaced;  // tables a growth replaced, freed a step later (g_mu)
 std::atomic<uint32_t> g_replaced_n{0};
 
@@ -1720,7 +1721,8 @@ bool program_places(uintptr_t reg, uint32_t* used, uint64_t* cap) {
 }
 // Nothing is left out any more (another world, another size): what waited goes back to the queue. g_mu held.
 void left_forget() {
-    for (auto& w : g_left_bytes) queue_waiting(std::move(w));
+    if (g_waiting.empty()) g_waiting.swap(g_left_bytes);
+    else for (auto& w : g_left_bytes) queue_waiting(std::move(w));
     g_left_bytes.clear();
     g_left.clear();
     g_left_n.store(0, std::memory_order_relaxed);
@@ -1731,15 +1733,14 @@ void left_check(uintptr_t reg) {
     uint32_t used = 0;
     uint64_t cap = 0;
     const bool readable = program_places(reg, &used, &cap);
-    if (reg != g_left_reg || cap != g_left_cap || (readable && uint64_t{used} + 1 < cap)) {
+    if (reg != g_left_reg || cap != g_left_cap || (readable && used < g_left_used && uint64_t{used} + 1 < cap)) {
         if (reg != g_left_reg || cap != g_left_cap) g_room_failed.clear();
         left_forget();
         g_room_due.store(true, std::memory_order_relaxed);  // the next Pre tries them (programs_pre)
     }
 }
 void leave_out(uintptr_t reg, uint32_t id, const uint8_t* guid, KilnOwner owner, const std::string& source) {  // g_mu held
-    uint32_t used = 0;
-    if (g_left.empty()) g_left_reg = reg, program_places(reg, &used, &g_left_cap);
+    if (g_left.empty()) g_left_reg = reg, program_places(reg, &g_left_used, &g_left_cap);
     LeftProgram& l = g_left[id];
     std::memcpy(l.guid, guid, 16);
     l.owner = owner, l.source = source;
@@ -1756,6 +1757,10 @@ void programs_world_stopped() {
     g_replaced_n.store(0, std::memory_order_relaxed);
 }
 constexpr const char* kListFull = "the game's list of effect programs (the ImpactRegistry) is full";
+const char* left_reason() {  // g_mu held
+    if (!g_left_cap) return "the game's list of effect programs can't be read";
+    return uint64_t{g_left_used} + 1 < g_left_cap ? "the game's list of effect programs can't be written" : kListFull;
+}
 
 // since 0.2.0-dev.33.40: `mem` into the world's list, which grows when it has to. Tick thread, g_mu held.
 enum class Put { In, There, Later, Full };
@@ -1987,6 +1992,9 @@ KilnResult add_program(const uint8_t* blob, size_t len, KilnOwner owner, const s
         return KILN_ERR_INVALID_ARGUMENT;
     }
     if (!r.unknown_natives.empty()) {
+        // A new registration waiting for its natives supersedes any earlier bytes parked for lack of room.
+        if (g_left.count(r.id))
+            std::erase_if(g_left_bytes, [&](const PendingProgram& p) { return std::memcmp(p.bytes.data() + 4, r.guid, 16) == 0; });
         queue_waiting(PendingProgram{std::vector<uint8_t>(blob, blob + len), owner, source, r.unknown_natives});
         *waiting = true;
         return KILN_OK;
@@ -1994,7 +2002,7 @@ KilnResult add_program(const uint8_t* blob, size_t len, KilnOwner owner, const s
     if (!g_left.empty()) {
         left_check(reg);
         if (const auto it = g_left.find(r.id); it != g_left.end() && std::memcmp(it->second.guid, r.guid, 16) == 0) {
-            err = kListFull;
+            err = left_reason();
             return KILN_ERR_INTERNAL;
         }
     }
@@ -2026,7 +2034,7 @@ KilnResult add_program(const uint8_t* blob, size_t len, KilnOwner owner, const s
         }
         const bool existed = put == Put::There;
         if (!existed) leave_out(reg, r.id, r.guid, owner, source);
-        err = existed ? "the GUID is in the registry already" : kListFull;
+        err = existed ? "the GUID is in the registry already" : left_reason();
         return KILN_ERR_INTERNAL;
     }
     if (known) {  // a program of an earlier world, back in this one's registry
@@ -2202,7 +2210,7 @@ void report_left() {
         uint64_t cap = 0;
         program_places(reg, &f.used, &cap);
         f.places = cap ? cap - 1 : 0;  // one slot stays empty: lookups stop there
-        f.why = g_room_ready ? g_room_failed : g_room_off;
+        if (f.places && f.used >= f.places) f.why = g_room_ready ? g_room_failed : g_room_off;
         const uint32_t left = static_cast<uint32_t>(g_left.size());
         const uint64_t step = g_step.load();
         if (g_left_said.any && ((g_left_said.left == left && g_left_said.used == f.used && g_left_said.cap == cap) ||
@@ -2523,12 +2531,18 @@ void buff_item_caps();
 // since 0.2.0-dev.33.40: Pre's part for programs, on the server world's thread with no program of the world running: the one
 // moment its list may grow, and what waited for that goes in.
 void programs_pre() {
+    if (!g_have_programs || g_in_pre) return;
+    if (g_programs_ready.load() && !g_replaced_n.load(std::memory_order_relaxed) &&
+        !g_room_due.load(std::memory_order_relaxed) && !g_left_n.load(std::memory_order_relaxed)) return;
     ++g_pre_seq;
     free_replaced();
-    g_in_pre = true;
-    check_programs_ready();
-    if (g_room_due.exchange(false, std::memory_order_relaxed)) refresh_programs();
-    g_in_pre = false;
+    {
+        // The core catches thrown subscribers. Never leave a later registration allowed to grow outside this Pre.
+        struct LeavePre { ~LeavePre() { g_in_pre = false; g_room_need = 0; } } leave;
+        g_in_pre = true;
+        check_programs_ready();
+        if (g_room_due.exchange(false, std::memory_order_relaxed)) refresh_programs();
+    }
     report_left();
 }
 

@@ -93,6 +93,7 @@ int VirtualFree(void* p, size_t, int) {
 struct FakeReg {
     std::unordered_map<uint32_t, const void*> map;
     uint32_t count = 0;
+    bool writable = true;
     uint64_t cap = 2048;  // the game's slots; Kiln keeps one empty (since 0.2.0-dev.33.40)
     void fresh();  // what the game fills while a world loads: its own programs only
 };
@@ -131,7 +132,7 @@ bool program_map_insert(uintptr_t reg, uint32_t id, const void* program, bool* e
     auto* r = reinterpret_cast<FakeReg*>(reg);
     std::lock_guard l(g_reg_mu);
     *existed = r->map.count(id) != 0;
-    if (!*existed && r->count + 1 >= r->cap) return false;
+    if (!r->writable || (!*existed && r->count + 1 >= r->cap)) return false;
     if (!*existed) r->map[id] = program;
     r->count = static_cast<uint32_t>(r->map.size());
     return true;
@@ -320,7 +321,9 @@ KilnResult KILN_CALL fake_read(const KilnAssetKey*, void* buf, size_t cap, size_
 // kiln.assets with many programs of mods (since 0.2.0-dev.33.40, the full list), and how often their bytes are read
 std::vector<std::vector<uint8_t>> g_many;
 size_t g_many_reads = 0, g_name_asks = 0;
+bool g_list_throws = false;
 KilnResult KILN_CALL many_list(uint32_t type, KilnAssetKey* out, size_t cap, size_t* n) {
+    if (g_list_throws) throw 123;
     *n = type == kTypeImpactProgram ? g_many.size() : 0;
     for (size_t i = 0; i < *n && out && i < cap; ++i) {
         out[i] = KilnAssetKey{};
@@ -881,6 +884,58 @@ int main() {
         start_world(roomy, 0xA500);
         CHECK(!live(gone));
         CHECK(mod_register(updated, &w) == KILN_OK && !w && live(updated));
+        // A newer registration waiting for natives wins over a previous version left out for lack of room.
+        stop_world(0xA500);
+        g_programs.clear();
+        g_program_at.clear();
+        g_many.clear();
+        const auto earlier = program("queued.old");
+        auto newer = calling("queued.old");
+        const uint32_t unknown = 0x0badf00du;
+        std::memcpy(newer.data() + newer.size() - 3 * 4, &unknown, 4);
+        CHECK(mod_register(earlier, &w) == KILN_OK && w);
+        start_world(full, 0xA600);
+        CHECK(!live(earlier) && g_left_bytes.size() == 1);
+        CHECK(mod_register(newer, &w) == KILN_OK && w);
+        stop_world(0xA600);
+        CHECK(g_waiting.size() == 1 && g_waiting[0].bytes == newer);
+        start_world(roomy, 0xA700);
+        CHECK(!live(earlier) && g_waiting.size() == 1);
+        stop_world(0xA700);
+        g_waiting.clear();
+        g_programs.clear();
+        g_program_at.clear();
+
+        // A readable count does not guarantee the arrays are writable. Do not retry the entire list every step.
+        g_many = {program("unwritable")};
+        static FakeReg blocked;
+        blocked.writable = false;
+        const size_t before_reads = g_many_reads, before_warn = g_warnings.size();
+        start_world(blocked, 0xA800);
+        for (int i = 0; i < 12; ++i) programs_pre();
+        CHECK(!g_room_due.load() && g_many_reads == before_reads + 2);
+        CHECK(g_warnings.size() == before_warn + 1 && g_warnings.back().find("can't be written") != std::string::npos);
+        blocked.writable = true;
+        blocked.map.erase(kVanillaB);
+        --blocked.count;
+        programs_pre();
+        programs_pre();
+        CHECK(live(g_many.front()));
+        // No work on an ordinary step, and even an interrupted Pre must leave growth off outside Pre.
+        const uint64_t seq = g_pre_seq;
+        programs_pre();
+        CHECK(g_pre_seq == seq);
+        stop_world(0xA800);
+        g_room_ready = true;
+        start_world(full, 0xA900, false);
+        g_list_throws = true;
+        try { programs_pre(); CHECK(false); } catch (int e) { CHECK(e == 123); }
+        g_list_throws = false;
+        CHECK(!g_in_pre);
+        const int growths = g_grows;
+        CHECK(mod_register(program("deferred"), &w) == KILN_OK && w && g_grows == growths);
+        programs_pre();
+        CHECK(live(program("deferred")));
         g_assets = &assets;
         std::printf("programs_test: a full list is said once, read once and tried again in the next world\n");
     }

@@ -54,8 +54,9 @@ struct FullList {
 inline std::string full_line(const FullList& f) {
     uint32_t left = 0;
     for (const auto& [mod, n] : f.out) left += n;
-    std::string s = f.places ? "the game's list of effect programs is full: " + std::to_string(f.used) + " of " + std::to_string(f.places) + " places used"
-                             : std::string("the game's list of effect programs can't be read");
+    std::string s = !f.places ? "the game's list of effect programs can't be read"
+                  : f.used < f.places ? "the game's list of effect programs can't be written"
+                  : "the game's list of effect programs is full: " + std::to_string(f.used) + " of " + std::to_string(f.places) + " places used";
     s += ", " + std::to_string(left) + " program(s) of mods left out. Spells, buffs and other effects that need them do nothing in this world.";
     if (!f.in.empty()) s += " Most of the list is from: " + most_first(f.in) + ".";
     s += " Left out: " + most_first(f.out) + ".";
