@@ -11819,5 +11819,25 @@
       "change": "Abra a guia Avançado de novo e, em Memória virtual, selecione Alterar.",
       "automatic": "Marque “Gerenciar automaticamente o tamanho do arquivo de paginação para todas as unidades”. Selecione OK e reinicie o PC."
     }
+  },
+  "errors": {
+    "diskSpace": "Espaço livre em disco insuficiente: {needed} necessários, {free} livres. Libere espaço e tente novamente.",
+    "importLimit": {
+      "dll": "Arquivo DLL ou ASI avulso é grande demais (limite: 512 MiB).",
+      "modSize": "O mod é grande demais (limite: 64 GiB por arquivo, 128 GiB no total).",
+      "zipSize": "O zip extraído é grande demais (limite: {limit} MiB).",
+      "zipEntries": "Muitos arquivos neste zip (limite: 10.000 entradas).",
+      "memoryFile": "Este arquivo precisa caber na memória (máximo de 512 MiB).",
+      "zipPassword": "Este ZIP exige uma senha. Extraia o arquivo primeiro e depois arraste a pasta para cá.",
+      "zipPaths": "O ZIP contém um link, um arquivo especial ou um caminho com mais de 32 níveis.",
+      "rarTimeout": "A extração do arquivo RAR demorou demais.",
+      "zipMismatch": "O ZIP está danificado ou o tamanho de uma entrada é diferente do informado.",
+      "sevenzSize": "O 7z extraído é grande demais (limite: {limit} MiB).",
+      "sevenzMismatch": "O arquivo 7z está danificado ou o tamanho de uma entrada é diferente do informado.",
+      "rarSize": "O .rar extraído excede os limites de importação (10.000 entradas, {limit} MiB).",
+      "nexusDownload": "O arquivo excede o limite de download de {limit} GiB do Kiln.",
+      "nexusUnpacked": "O arquivo extraído excede o limite de {limit} MiB do Kiln.",
+      "linkSize": "O arquivo de {host} é maior que {limit} GiB, o máximo baixado por um link. Nada foi instalado."
+    }
   }
 }

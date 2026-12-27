@@ -12413,5 +12413,25 @@
       "change": "Ponownie otwórz kartę Zaawansowane. W sekcji Pamięć wirtualna wybierz Zmień.",
       "automatic": "Zaznacz „Automatycznie zarządzaj rozmiarem pliku stronicowania dla wszystkich dysków”. Wybierz OK i uruchom komputer ponownie."
     }
+  },
+  "errors": {
+    "diskSpace": "Za mało wolnego miejsca na dysku: potrzeba {needed}, wolne {free}. Zwolnij miejsce i spróbuj ponownie.",
+    "importLimit": {
+      "dll": "Pojedynczy plik DLL lub ASI jest za duży (limit: 512 MiB).",
+      "modSize": "Mod jest za duży (limit: 64 GiB na plik, 128 GiB łącznie).",
+      "zipSize": "Rozpakowane archiwum zip jest za duże (limit: {limit} MiB).",
+      "zipEntries": "Za dużo plików w tym archiwum zip (limit: 10 000 wpisów).",
+      "memoryFile": "Ten plik musi się zmieścić w pamięci (maksymalnie 512 MiB).",
+      "zipPassword": "Ten plik ZIP wymaga hasła. Najpierw go rozpakuj, a następnie przeciągnij tu folder.",
+      "zipPaths": "Plik ZIP zawiera dowiązanie, plik specjalny lub ścieżkę o głębokości ponad 32 poziomów.",
+      "rarTimeout": "Rozpakowywanie archiwum RAR trwało zbyt długo.",
+      "zipMismatch": "Plik ZIP jest uszkodzony lub rozmiar jednego z wpisów różni się od podanego.",
+      "sevenzSize": "Rozpakowane archiwum 7z jest za duże (limit: {limit} MiB).",
+      "sevenzMismatch": "Archiwum 7z jest uszkodzone lub rozmiar jednego z wpisów różni się od podanego.",
+      "rarSize": "Rozpakowane archiwum .rar przekracza limity importu (10 000 wpisów, {limit} MiB).",
+      "nexusDownload": "Plik przekracza limit pobierania Kiln wynoszący {limit} GiB.",
+      "nexusUnpacked": "Rozpakowane archiwum przekracza limit Kiln wynoszący {limit} MiB.",
+      "linkSize": "Plik z {host} jest większy niż {limit} GiB, czyli maksimum pobierane przez link. Nic nie zostało zainstalowane."
+    }
   }
 }

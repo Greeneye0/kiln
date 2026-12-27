@@ -10,6 +10,7 @@ import * as api from "../api/commands";
 import type { GameInstall, ImportReport, LibraryRef } from "../api/commands";
 import { qk, useProfiles } from "../api/hooks";
 import { Button, Field, Modal, TextInput, toast } from "../ui";
+import { importReason } from "../ui/format";
 import { formatLocale, t, useT } from "../i18n";
 import { outsideText, SHARE_AUTHOR_URL } from "./outsideMods";
 
@@ -53,7 +54,7 @@ export function summarize(r: ImportReport): ImportSummary {
   const nameOf = (x: LibraryRef) => r.names?.[`${x.kind}/${x.id}`]?.trim() || x.id;
   return {
     taken: [...r.imported, ...r.existing].map(nameOf),
-    left: r.skipped.map((s) => ({ file: baseName(s.path), why: sentence(s.reason) })),
+    left: r.skipped.map((s) => ({ file: baseName(s.path), why: sentence(importReason(s.reason)) })),
     notes: visibleNotes((r.notes ?? []).map((n) => sentence(n.text))),
     ...(r.outside?.length ? { outside: r.outside } : {}),
   };

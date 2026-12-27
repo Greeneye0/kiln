@@ -11820,5 +11820,25 @@
       "change": "Dans l’onglet Avancé, sous Mémoire virtuelle, choisissez Modifier.",
       "automatic": "Cochez « Gestion automatique du fichier d’échange pour les lecteurs ». Cliquez sur OK et redémarrez le PC."
     }
+  },
+  "errors": {
+    "diskSpace": "Espace disque insuffisant : {needed} requis, {free} disponible. Libérez de l’espace et réessayez.",
+    "importLimit": {
+      "dll": "Le fichier DLL ou ASI isolé est trop volumineux (limite : 512 MiB).",
+      "modSize": "Le mod est trop volumineux (limite : 64 GiB par fichier, 128 GiB au total).",
+      "zipSize": "L’archive zip décompressée est trop volumineuse (limite : {limit} MiB).",
+      "zipEntries": "Trop de fichiers dans cette archive zip (limite : 10 000 entrées).",
+      "memoryFile": "Ce fichier doit tenir en mémoire (512 MiB maximum).",
+      "zipPassword": "Ce fichier ZIP nécessite un mot de passe. Décompressez-le puis déposez le dossier ici.",
+      "zipPaths": "Le ZIP contient un lien, un fichier spécial ou un chemin de plus de 32 niveaux.",
+      "rarTimeout": "La décompression de l’archive RAR a pris trop de temps.",
+      "zipMismatch": "Le ZIP est endommagé ou la taille d’une entrée diffère de celle indiquée.",
+      "sevenzSize": "L’archive 7z décompressée est trop volumineuse (limite : {limit} MiB).",
+      "sevenzMismatch": "L’archive 7z est endommagée ou la taille d’une entrée diffère de celle indiquée.",
+      "rarSize": "L’archive .rar décompressée dépasse les limites d’import (10 000 entrées, {limit} MiB).",
+      "nexusDownload": "Le fichier dépasse la limite de téléchargement de {limit} GiB de Kiln.",
+      "nexusUnpacked": "L’archive décompressée dépasse la limite de {limit} MiB de Kiln.",
+      "linkSize": "Le fichier de {host} dépasse {limit} GiB, le maximum téléchargé par un lien. Rien n’a été installé."
+    }
   }
 }
