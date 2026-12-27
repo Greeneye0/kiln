@@ -1005,6 +1005,26 @@ fn data_use(cmd: &Cmd) -> lock::Use {
 /// The command line. `version`: Kiln's, `kiln_stamp::version!()` of the program (main.rs).
 pub fn main(version: &'static str) -> ExitCode {
     kiln_manage::buildinfo::set(version);
+    // `kilnctl --cook-clips|--cook-models|--cook-sounds`: the compiled workers the cook tools drive, as `kiln` and the
+    // launcher answer them. On raw OS strings (never panics on a non-UTF-8 argv[0]) and before the command line is read
+    // or the data folder is locked: a worker its own cook started must take neither, or it would wait for that cook.
+    #[cfg(feature = "cook")]
+    {
+        let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+        if kiln_manage::cookclips::is_cli_arg_os(&args) {
+            std::process::exit(kiln_manage::cookclips::run_stdio());
+        }
+        if kiln_manage::cookmodels::is_cli_arg_os(&args) {
+            std::process::exit(kiln_manage::cookmodels::run_stdio());
+        }
+        if kiln_manage::cooksounds::is_cli_arg_os(&args) {
+            std::process::exit(kiln_manage::cooksounds::run_stdio());
+        }
+        // what cooktools passes to the tools as KILN_COOK_CLIPS/_MODELS/_SOUNDS, so a cook of this profile drives this program
+        if let Ok(exe) = std::env::current_exe() {
+            kiln_manage::cookclips::set_helper(exe);
+        }
+    }
     let cli = Cli::parse();
     // (feature sfi: kiln-mode activations run the archive inspector the Kiln installed in each game
     // folder brought, its version and SHA-256 from that install: kiln_manage::sfi_inspection::Installed)
