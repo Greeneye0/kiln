@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""What is held back for a step: what its last passes took, not what it names. What it names stays its limit."""
+"""Hold the cores a step used and the memory it could use."""
 import dataclasses
 import json
 import unittest
@@ -23,11 +23,22 @@ class Share(unittest.TestCase):
         self.assertIsNone(execute.share(STEP, 6, None, 10, 4))
 
     def test_what_was_seen(self):
-        self.assertEqual((14, 2.5, 0.73), execute.share(STEP, 6, (600, 2.3), 14, 17), "up to the next half, 1.25 times the memory")
+        self.assertEqual((14, 2.5, 6), execute.share(STEP, 6, (600, 2.3), 14, 17), "up to the next half core, full memory")
         self.assertEqual((14, 2.5, 6), execute.share(STEP, 6, (6000, 2.5), 14, 17), "never more than it names")
-        self.assertEqual((14, 0.5, 0.3), execute.share(STEP, 6, (20, 0.01), 14, 0.5), "nor less than the least")
-        self.assertEqual((14, 14, 0.3), execute.share(STEP, 6, (20, 90), 14, 17))
+        self.assertEqual((14, 0.5, 6), execute.share(STEP, 6, (20, 0.01), 14, 0.5), "nor less than the least")
+        self.assertEqual((14, 14, 6), execute.share(STEP, 6, (20, 90), 14, 17))
         self.assertIsNone(execute.share(STEP, 6, (600, 2.3), 14, 2))
+
+    def test_simultaneous_growth_on_a_helper(self):
+        import far
+        import types
+        helper = far.Helper("other", dict(id="1", cores=16, ram_gb=27, offers=[], kinds=["check"]))
+        task = types.SimpleNamespace(step=STEP, next=("declared", 1.0))
+        seen = (20, 0.1)
+        for i in range(4):
+            _, held, gb = helper.room(task, seen)
+            helper.tasks[i] = task, held, gb, 0
+        self.assertIsNone(helper.room(task, seen), "five steps can all reach 6 GB in the same 27 GB share")
 
     def test_time_is_measured_alone(self):
         timing = dataclasses.replace(STEP, cls="timing")
@@ -49,21 +60,23 @@ class Sizes(SmallBuild):
     def starts(self, step=None):
         return [e for e in events(self) if e["ev"] == "start" and step in (None, e["step"])]
 
-    def test_what_was_seen_is_held_and_so_two_run_side_by_side(self):
+    def test_previous_small_steps_still_need_room_to_grow(self):
         self.two()
         self.pipe("run", "two", want=0, PIPE_RAM_GB="2")
         self.assertEqual(["start", "end", "start", "end"], self.order(), "nothing is known yet: each gets its 1.5 GB")
         self.assertEqual(1.5, self.starts()[0]["held"][1])
         self.pipe("run", "two", want=0, PIPE_RAM_GB="2")
+        self.assertEqual(["start", "end", "start", "end"], self.order())
+        self.assertEqual([1.5, 1.5], [e["held"][1] for e in self.starts()])
+        self.pipe("run", "two", "--ram-gb", "3", want=0)
         self.assertEqual(["start", "start", "end", "end"], self.order())
         self.assertEqual([1.5, 1.5], [e["ram_gb"] for e in self.starts()], "1.5 GB stays the limit")
-        self.assertEqual([0.3, 0.3], [e["held"][1] for e in self.starts()])
 
-    def test_more_than_is_held_is_no_fault_and_more_than_the_limit_is(self):
+    def test_more_than_was_seen_is_no_fault_and_more_than_the_limit_is(self):
         self.two("ram_gb = 0.6\n")
         self.pipe("run", "a", want=0)
-        self.pipe("run", "a", want=0, MB="450")   # its limit, not what is held back, is what ends it
-        self.assertEqual([0.3], [e["held"][1] for e in self.starts()])
+        self.pipe("run", "a", want=0, MB="450")   # its limit stays the same after a small run
+        self.assertEqual([0.6], [e["held"][1] for e in self.starts()])
         self.assertEqual([], self.result("a")["tries"])
         self.assertGreater(self.result("a")["peak_mb"], 400)
         self.pipe("run", "a", want=0, MB="750")   # over it: ended, and run once more with half as much again
@@ -74,7 +87,7 @@ class Sizes(SmallBuild):
         self.pipe("run", "a", want=0)
         self.pipe("run", "a", want=0, MB="470")   # over 0.4 GB, under one and a half times that
         first, second = self.starts("a")
-        self.assertEqual((0.4, 0.3), (first["ram_gb"], first["held"][1]))
+        self.assertEqual((0.4, 0.4), (first["ram_gb"], first["held"][1]))
         self.assertEqual((0.6, 0.6), (second["ram_gb"], second["held"][1]))
 
     def test_cores(self):
@@ -93,6 +106,8 @@ class Sizes(SmallBuild):
         self.pipe("run", "two", want=0, PIPE_RAM_GB="2")
         one = self.result("a")["wall_s"] + self.result("b")["wall_s"]
         said = json.loads(self.pipe("plan", "two", "--json", want=0, PIPE_RAM_GB="2").stdout)
+        self.assertAlmostEqual(said["seconds"]["1"], one, delta=0.11)
+        said = json.loads(self.pipe("plan", "two", "--json", "--ram-gb", "3", want=0).stdout)
         self.assertLess(said["seconds"]["1"], 0.75 * one, "side by side")
 
 
@@ -110,8 +125,11 @@ class FromTheDoor(SeveralMachines):
     def test_what_the_door_knows_is_held(self):
         self.two()
         self.door.ask_usage = lambda _, m: {"usage": {s: [20, 0.1] for s in m["steps"]}}
-        self.home_run("two")   # with 2 GB: two of 1.5 GB do not fit side by side
-        self.assertEqual(["start", "start", "end", "end"], self.order())
+        self.home_run("two")
+        self.assertEqual(["start", "end", "start", "end"], self.order(), "the door cannot promise more memory than this machine has")
+        self.door.cut("")
+        self.home_run("two", "--ram-gb", "3", "--cores", "1", machine="two")
+        self.assertEqual(["start", "start", "end", "end"], [e["ev"] for e in self.lines("two") if e["ev"] in ("start", "end")])
 
     def test_a_door_that_does_not_know_the_question(self):
         self.two()

@@ -35,8 +35,7 @@ from formats import PipeError, infra
 HERE = os.path.dirname(os.path.abspath(__file__))
 LAB_ENV = ("KILN_LAB_GAME",)   # where this machine has the game's server. It is in no key: a lab always runs, and its result names the game by its hash
 OVERSELL = 1.25          # so many times the cores are promised at most
-HOLD_OVER = 1.25         # so much more memory is held back for a step than its last passes took at their most (share)
-LEAST_GB, LEAST_CORES = 0.3, 0.5   # and never less than this
+LEAST_CORES = 0.5        # the smallest share of the cores that a step may hold
 AGE_S = 14 * 86400   # so long after a check was really run its green still answers for the same inputs
 SAMPLE = 3           # of a hundred green checks that could be taken, so many run all the same, picked by the run's name
 MORE_MEMORY = 1.5        # after a memory limit
@@ -386,15 +385,16 @@ def settle(tries, verdict, message):
 
 def share(step, ram_gb, seen, most, free):
     """What a step gets on a machine whose engine has `most` cores, `free` of them not yet promised: (cores it may use, cores held back for it,
-    GB held back for it), or None if too few are free. ram_gb is its limit, which stays its limit whatever is held back. seen: (peak MB, cores
-    busy) of its last passes (plan.sizes). Without it, and for a step that measures time, a lab or an effect, all that the step names is held."""
+    GB held back for it), or None if too few are free. seen gives peak MB and busy cores from plan.sizes. CPU work can queue, but
+    several compiles can grow to their limits together between two readings of free memory. Always reserve the full limit, including
+    any increase for a retry. The engine, helpers and forecast all use this rule."""
     want = min(step.cores, most)
     if seen is None or step.cls == "timing" or step.kind in ("lab", "effect"):
         cores = min(want, int(free))
         return (cores, cores, ram_gb) if cores >= (want + 1) // 2 else None
-    peak_mb, busy = seen
+    _, busy = seen
     cores = min(want, max(LEAST_CORES, math.ceil(busy * 2 - 1e-6) / 2))   # up to the next half
-    return (want, cores, min(ram_gb, max(LEAST_GB, round(HOLD_OVER * peak_mb / 1024, 2)))) if cores <= free else None
+    return (want, cores, ram_gb) if cores <= free else None
 
 
 def flaw(r):

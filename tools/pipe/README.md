@@ -128,7 +128,7 @@ entry of the same table and file that this one does not name itself: for a step 
 | `verify` | reads the outside world back; every `effect` has one | |
 | `cache` | names of folders that stay on this machine from run to run, writable; not in the key | `[]` |
 | `cores` | the most it can use: a hint. What is held back for it is less where its last passes used less, see "What is held back" | 1 |
-| `ram_gb` | hard limit: the step is ended when it uses more. It is also what is held back for a step of which nothing is known yet | 2 |
+| `ram_gb` | hard limit: the step is ended when it uses more. The engine reserves that amount even after a smaller run | 2 |
 | `limit_s` | hard limit. Time in which the step stood still (a frozen scope, a machine asleep) does not count | 600; build, pack, fetch 3600 |
 | `est_s` | until results are known | 10 |
 | `tier` `class` `owner` `protects` | `edit merge full touched release nightly`; `pure timing network device release`; free text. Every entry of `pipeline/checks` has all four. A `timing` step measures time: it runs with nothing beside it, here or on a helper, once nothing else can start there | |
@@ -182,13 +182,14 @@ engine or one of the step's two watcher processes lives.
 
 ### What is held back
 
-The engine starts a step when there is room for it. How much room it takes is learned: 1.25 times the most memory that its last five passes used
-(`peak_mb`, at least 0.3 GB, at most `ram_gb`), and the cores they kept busy (`cpu_s / wall_s`, the most of them, up to the next half, at
-least 0.5, at most `cores`). From results of this machine's class in its store, else of any, and from what the door knows (`usage`), which is
-how a machine that was rented this morning knows them. What the step may use stays what it names: `PIPE_CORES` and its memory limit
-`ram_gb`, so a step that takes more than was held back is not ended for it. A step of which nothing is known, one that runs again (after
-too much memory: with 1.5 times the limit), one of `class = "timing"`, a `lab` and an `effect` get all they name. `plan` forecasts with the
-same figures. A `start` line of the journal says both: `cores ram_gb` and `held`.
+The engine and each helper reserve the full memory limit of every running step. Several compilers can reach their limits together
+between readings of free memory. After a memory failure the retry reserves its increased limit of 1.5 times the original.
+
+For cores, the engine takes the greatest `cpu_s / wall_s` of the last five passes and rounds up to the next half core, with a minimum
+of 0.5 and a maximum of `cores`. It uses results of this machine's class where available, otherwise any class, and includes the
+door's measurements (`usage`). The step still gets the requested `PIPE_CORES` up to the machine's share. Unknown steps, retries,
+timing steps, labs and effects keep their usual core reservations. The forecast uses the same rules. The journal's `start` line
+records the limits in `cores` and `ram_gb` and the reservations in `held`.
 
 ### Shards
 
