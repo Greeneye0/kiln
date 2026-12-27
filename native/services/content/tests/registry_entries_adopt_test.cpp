@@ -907,13 +907,13 @@ void test_comparator_catches_breaks(const std::shared_ptr<const registry::Schema
     }
 }
 
-// ---- 200 seeded generated differential cases ----
+// ---- 2,000 seeded generated differential cases (from 1,501 on with "*" texts and list elements) ----
 void test_generated_cases(const std::shared_ptr<const registry::Schema>& schema) {
-    size_t inc_cnt = 0, fb_cnt = 0;
+    size_t inc_cnt = 0, fb_cnt = 0, texts_seen = 0, element_game = 0, element_adopted = 0;
     const char* fe_mods[] = {"alpha", "beta", "gamma"};
     const char* ed_mods[] = {"mod1", "mod2", "mod3", "mod4"};
 
-    for (uint32_t seed = 1; seed <= 1500; ++seed) {
+    for (uint32_t seed = 1; seed <= 2000; ++seed) {
         std::mt19937 rng(seed * 2654435761u + 17u);
         auto pick = [&](int n) -> int { return static_cast<int>(rng() % static_cast<unsigned>(n)); };
 
@@ -999,7 +999,7 @@ void test_generated_cases(const std::shared_ptr<const registry::Schema>& schema)
             const int nedits = 2 + pick(5);
             for (int ei = 0; ei < nedits; ++ei) {
                 json& dst = (pick(4) == 0) ? final_edits : alter_edits;
-                const int shape = pick(seed <= 200 ? 8 : 12);
+                const int shape = pick(seed <= 200 ? 8 : seed <= 1500 ? 12 : 15);
                 if (shape == 0 && !planned_ids.empty()) {
                     // exact-id edit targeting a planned adopted entry (sometimes valid, sometimes restart, sometimes out-of-range)
                     const auto& [reg, id] = planned_ids[static_cast<size_t>(pick(static_cast<int>(planned_ids.size())))];
@@ -1063,6 +1063,35 @@ void test_generated_cases(const std::shared_ptr<const registry::Schema>& schema)
                 } else if (shape == 11) {
                     const std::string pat = std::string(fe_mods[pick(3)]) + ":*";
                     dst.push_back({{"registry", "items"}, {"select", pat}, {"raw", {{"customFloat", {{"mul", 2.0}}}}}});
+                } else if (shape == 12) {
+                    // texts of a game entry and of an entry a mod adds itself, by language and for every language ("*"): a later "*"
+                    // takes the place of all the slot's languages
+                    static const char* const reg_of[] = {"items", "perks", "buffs", "items"};
+                    const int t = pick(4);
+                    const std::string id = t == 0 ? "game:wood" : t == 1 ? "game:perk_a" : t == 2 ? "game:chill" : std::string(ed_mods[0]) + ":own_item";
+                    json texts = json::object();
+                    if (pick(2)) texts["*"] = m.id + " all";
+                    if (pick(2)) texts["de"] = m.id + " de";
+                    if (texts.empty() || pick(2)) texts["fr"] = m.id + " fr";
+                    json edit = {{"registry", reg_of[t]}, {"select", id}, {pick(2) ? "name" : "description", texts}};
+                    if (t < 3 && pick(8)) edit["gameTexts"] = true;  // a game entry's texts ask for it; without it the edit is refused
+                    dst.push_back(edit);
+                } else if (shape == 13) {
+                    // one element of a list, on game entries and on adopted ones; a condition on one is refused
+                    const int e = pick(5);
+                    if (e < 2)
+                        dst.push_back({{"registry", "recipes"}, {"select", "game:*"}, {"field", pick(2) ? "inputs[0].count" : "inputs[*].count"},
+                                       {"op", {{"add", 1 + ei}}}});
+                    else if (e < 4)
+                        dst.push_back({{"registry", "items"}, {"select", std::string(fe_mods[pick(3)]) + ":*"}, {"field", "perks[0]"},
+                                       {"op", pick(2) ? "game:perk_a" : "game:perk_b"}});
+                    else
+                        dst.push_back({{"registry", "items"}, {"select", {{"id", "*:*"}, {"where", {{"perks[0]", "game:perk_a"}}}}},
+                                       {"field", "damage"}, {"op", {{"add", 2.0}}}});
+                } else if (shape == 14) {
+                    // the list whose element another mod changes grows first
+                    dst.push_back({{"registry", "items"}, {"select", pick(2) ? "game:wood" : "game:sword"}, {"field", "perks"},
+                                   {"list", {{"append", json::array({pick(2) ? "game:perk_a" : "game:perk_b"})}}}});
                 } else if (shape == 7) {
                     // raw map key on adopted buff or item
                     const std::string fmod = fe_mods[pick(3)];
@@ -1085,8 +1114,18 @@ void test_generated_cases(const std::shared_ptr<const registry::Schema>& schema)
         } else {
             verify_adopt("gen seed=" + std::to_string(seed), in, defs, 0, &inc_cnt, &fb_cnt);
         }
+        if (seed > 1500) {  // that the rules of these seeds did something, on game entries and on adopted ones
+            texts_seen += !in.result.game_texts.empty();
+            for (const auto& [ref, f] : in.result.fields) {
+                const bool game = ref.id.rfind("game:", 0) == 0;
+                if (ref.registry == "recipes" && ref.field == "inputs" && !f.chain.empty()) ++element_game;
+                if (ref.registry == "items" && ref.field == "perks" && !game && !f.chain.empty()) ++element_adopted;
+            }
+        }
     }
-    std::printf("generated 1500 seeds: %zu incremental, %zu fallback\n", inc_cnt, fb_cnt);
+    std::printf("from seed 1501 on: %zu seeds with game texts, list elements %zu/%zu (game/adopted)\n", texts_seen, element_game, element_adopted);
+    check(texts_seen > 50 && element_game > 20 && element_adopted > 20, "the seeds from 1501 on use texts and list elements");
+    std::printf("generated 2000 seeds: %zu incremental, %zu fallback\n", inc_cnt, fb_cnt);
     check(inc_cnt >= 1100 && inc_cnt > fb_cnt, "majority of generated cases took incremental fast path (" + std::to_string(inc_cnt) + " incremental, " + std::to_string(fb_cnt) + " fallback)");
 }
 
