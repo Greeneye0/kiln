@@ -224,6 +224,11 @@ int main(int argc, char**) {
     assert(gf::world::entityMapEmplace::invoke_for_test(map, &entry, &id).ok());
     assert(kw::lifetime_current(id, &serial) == KILN_OK);
     const auto first = serial;
+    // kiln.internal.world.changes records server-world births and retirements, and ignores client/prediction worlds.
+    uint64_t ch_epoch = 0, ch_cursor = 0;
+    KilnWorldEntityChange ch_buf[16]{};
+    uint32_t ch_n = 0;
+    assert(kw::c_read(&ch_epoch, &ch_cursor, nullptr, 0, &ch_n) == KILN_WORLD_CHANGES_RESYNC && ch_epoch != 0);
     // The client delta path can share the ID and call the same hooks, even on the same thread.
     void* predicted_map = client + 128 + 64;
     Entry predicted{&id, 1};
@@ -242,7 +247,11 @@ int main(int argc, char**) {
         assert(gf::world::entityRetire::invoke_for_test(client + 128, &id, 0).ok());
         assert(ledger.epoch() == before && kw::t_same(id, first));
     }
+    assert(kw::c_read(&ch_epoch, &ch_cursor, ch_buf, 16, &ch_n) == KILN_WORLD_CHANGES_OK && ch_n == 2 &&
+           ch_buf[0].entity == child && ch_buf[0].kind == KILN_WORLD_CHANGE_BORN &&
+           ch_buf[1].entity == child && ch_buf[1].kind == KILN_WORLD_CHANGE_BORN);
     stop(KILN_WORLD_SERVER, kw::g_world.load());
+    assert(kw::c_read(&ch_epoch, &ch_cursor, ch_buf, 16, &ch_n) == KILN_WORLD_CHANGES_RESYNC && ch_n == 0);
     ledger.inserted(storage, id, 1, true, before);  // late return from before STOPPING
     assert(kw::lifetime_current(id, &serial) == KILN_ERR_NOT_FOUND);
     // A stop before the first completed birth has no allocated table to forget.

@@ -25,10 +25,12 @@
 #include <cstring>
 #include <string>
 
+#include "../world/kiln_world_changes_internal.h"
 #include "game_functions/decisions.g.h"
 #include "game_functions/world.g.h"
 #include "host.h"
 #include "pickup_core.h"
+#include "pickup_discover.h"
 #include "producer_arm.h"
 #include "services/kiln_players.h"
 
@@ -44,8 +46,10 @@ constexpr uint32_t kRangeReceiver = 4;      // DynamicIsPlayerInRange (16 bytes)
 pickup::DropLayout g_drop;  // the helper's contract on this build (ready())
 uint32_t g_zone_hash = 0, g_range_hash = 0, g_item_hash = 0, g_tpl_hash = 0;
 const KilnPlayersApi* g_players = nullptr;
+const KilnWorldChangesInternalApi* g_changes = nullptr;
 
 pickup::Exposures g_exposures;
+pickup::Discovery g_discovery;  // world thread only
 ProducerArm g_arm;  // Ready at the start, Armed once a mod listens for a walk-over pickup
 std::atomic<uint32_t> g_logged{0};
 std::atomic<uint64_t> g_off_world{0};
@@ -182,6 +186,9 @@ void ready() {
     g_item_hash = world->component_hash(ks(g_drop.component.c_str()));
     g_tpl_hash = g_drop.template_fallback ? world->component_hash(ks(g_drop.template_component.c_str())) : 0;
     g_players = static_cast<const KilnPlayersApi*>(api->service(ks(KILN_PLAYERS_SERVICE), KILN_PLAYERS_VERSION));
+    const auto* changes = static_cast<const KilnWorldChangesInternalApi*>(
+        api->service(ks(KILN_WORLD_CHANGES_INTERNAL_SERVICE), KILN_WORLD_CHANGES_INTERNAL_VERSION));
+    g_changes = (changes && changes->header.size >= sizeof(KilnWorldChangesInternalApi) && changes->read) ? changes : nullptr;
     g_arm.ready();
     host::hook_kind(KILN_DECISION_WALKOVER);
     host::logf(KILN_LOG_INFO, "decisions: walk-over pickups can be held; the entry hook at events/PickupInRange goes in when a mod listens "
@@ -227,36 +234,89 @@ bool usable() { return g_arm.usable(); }
 std::string why_not() { return g_arm.why(); }
 uint32_t why_not_reason() { return g_arm.reason(); }
 bool busy() { return g_exposures.size() != 0; }
-bool try_clear() { return g_exposures.try_clear(); }
-void clear() { g_exposures.clear(); }
+bool try_clear() {
+    g_discovery.reset();
+    return g_exposures.try_clear();
+}
+void clear() {
+    g_discovery.reset();
+    g_exposures.clear();
+}
+void reset_discovery() { g_discovery.reset(); }
 
-void discover(std::vector<uint32_t>& wanted) {
+void discover(uint64_t epoch, uint64_t step, std::vector<uint32_t>& wanted,
+              std::vector<StaticHint>& static_hints, std::vector<uint32_t>& reborn_ids) {
     if (!g_arm.armed() || host::interest_state(KILN_DECISION_WALKOVER) == 0) return;
-    // Drops: every entity with PickupItemZone (the walk-over program's own set). Receivers: the live players; a
-    // spawned character as receiver is named by the interest itself (decisions.cpp adds those ids).
-    static std::vector<KilnEntity> found;  // world thread only
+    // Drops: every entity with PickupItemZone (tracked incrementally via kiln.internal.world.changes when active, else
+    // refreshed on (entity_count, next_id) changes). Receivers: the live players; a spawned character as receiver is
+    // named by the interest itself (decisions.cpp adds those ids).
     const KilnWorldApi* world = host::world();
-    uint32_t count = 0;
-    if (found.empty()) found.resize(1024);
-    KilnResult rc = world->find(g_zone_hash, found.data(), static_cast<uint32_t>(found.size()), &count);
-    if (rc == KILN_ERR_BUFFER_TOO_SMALL && count <= 4 * KILN_DECISIONS_MAX_METADATA) {
-        found.resize(count + 256);
-        rc = world->find(g_zone_hash, found.data(), static_cast<uint32_t>(found.size()), &count);
-    }
-    if (rc == KILN_ERR_BUFFER_TOO_SMALL) {
-        wanted.insert(wanted.end(), found.begin(), found.end());
-        for (uint32_t i = 0; wanted.size() <= KILN_DECISIONS_MAX_METADATA; ++i) wanted.push_back(0x7ffffe00u + i);  // over budget: say so
-        return;
-    }
-    if (rc == KILN_OK) wanted.insert(wanted.end(), found.begin(), found.begin() + std::min<size_t>(count, found.size()));
+    static std::vector<pickup::PlayerLocation> player_locs;  // world thread only
+    player_locs.clear();
+    bool all_players_located = (g_players && g_players->list);
     if (g_players && g_players->list) {
         KilnPlayer players[32];
         uint32_t n = 0;
         for (auto& pl : players) pl.size = sizeof pl;
-        if (g_players->list(0, players, 32, &n) == KILN_OK || n > 0)
-            for (uint32_t i = 0; i < std::min<uint32_t>(n, 32); ++i)
-                if (players[i].state == KILN_PLAYER_IN_GAME && players[i].entity) wanted.push_back(players[i].entity);
+        if (g_players->list(0, players, 32, &n) == KILN_OK || n > 0) {
+            if (n > 32) all_players_located = false;
+            for (uint32_t i = 0; i < std::min<uint32_t>(n, 32); ++i) {
+                if (players[i].state != KILN_PLAYER_IN_GAME || !players[i].entity) continue;
+                wanted.push_back(players[i].entity);
+                if (players[i].flags & KILN_PLAYER_HAS_POSITION) {
+                    player_locs.push_back({players[i].position.x, players[i].position.y, players[i].position.z});
+                } else {
+                    KilnVec3 pos{};
+                    if (world->position(players[i].entity, &pos) == KILN_OK)
+                        player_locs.push_back({pos.x, pos.y, pos.z});
+                    else
+                        all_players_located = false;
+                }
+            }
+        }
     }
+
+    const bool any_exposures = g_exposures.size() != 0;
+    struct LivePorts {
+        const KilnWorldApi* world;
+        bool any_exposures;
+        int32_t read_changes(uint64_t* ep, uint64_t* cur, KilnWorldEntityChange* out, uint32_t cap, uint32_t* n) const {
+            if (!g_changes || !g_changes->read) {
+                if (n) *n = 0;
+                return KILN_WORLD_CHANGES_INACTIVE;
+            }
+            return g_changes->read(ep, cur, out, cap, n);
+        }
+        KilnResult find_zones(KilnEntity* out, uint32_t cap, uint32_t* count) const {
+            return world->find(g_zone_hash, out, cap, count);
+        }
+        bool has_zone(uint32_t entity) const {
+            uint32_t sz = 0;
+            return world->component(entity, g_zone_hash, &sz) != nullptr;
+        }
+        bool position(uint32_t entity, double pos[3]) const {
+            KilnVec3 p{};
+            if (world->position(entity, &p) != KILN_OK) return false;
+            pos[0] = p.x;
+            pos[1] = p.y;
+            pos[2] = p.z;
+            return true;
+        }
+        bool world_counters(uint32_t* ec, uint32_t* nid) const {
+            if (!world || world->header.size < offsetof(KilnWorldApi, entity_count) + sizeof(void*) || !world->entity_count)
+                return false;
+            uint32_t n = 0;
+            if (!host::entity_counter(&n)) return false;
+            *ec = world->entity_count();
+            *nid = n;
+            return true;
+        }
+        uint64_t exposure_misses() const { return g_exposures.stats.misses.load(std::memory_order_relaxed); }
+        bool has_exposure(uint32_t entity) const { return any_exposures && g_exposures.has_exposure(entity); }
+    };
+    LivePorts ports{world, any_exposures};
+    const auto current = host::table();
+    g_discovery.update(epoch, step, *current, player_locs, all_players_located, ports, wanted, static_hints, reborn_ids);
 }
 
 void window_begin(uint64_t epoch, uint64_t step) {
@@ -272,6 +332,7 @@ void window_end(uint64_t epoch, uint64_t step) {
 }
 
 void world_stopped() {
+    g_discovery.reset();
     if (!g_exposures.try_clear()) return;  // a fault left its lock held (the service is shut down): nothing more here
     const auto& s = g_exposures.stats;
     if (g_arm.armed())

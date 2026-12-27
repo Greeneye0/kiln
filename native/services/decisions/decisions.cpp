@@ -139,19 +139,22 @@ bool broker_ok() { return g_shutdown.broker_ok(); }
 // ---- metadata sampler: the only world reads of this service ----
 bool sample(uint32_t entity, Sample* out, void*) {
     *out = Sample{};
-    if (!g_world->exists(entity)) return true;
-    out->exists = true;
-    uint32_t size = 0;
-    if (const void* p = g_world->component(entity, g_spawn_time_hash, &size); p && size >= 8) {
-        out->has_spawn_time = true;
-        std::memcpy(&out->spawn_time, p, 8);
-    }
     KilnVec3 pos{};
     if (g_world->position(entity, &pos) == KILN_OK) {
+        out->exists = true;
         out->has_position = true;
         out->position[0] = pos.x;
         out->position[1] = pos.y;
         out->position[2] = pos.z;
+    } else if (g_world->exists(entity)) {
+        out->exists = true;
+    } else {
+        return true;
+    }
+    uint32_t size = 0;
+    if (const void* p = g_world->component(entity, g_spawn_time_hash, &size); p && size >= 8) {
+        out->has_spawn_time = true;
+        std::memcpy(&out->spawn_time, p, 8);
     }
     if (is_player_id(entity) && g_players) {
         KilnPlayer pl{};
@@ -190,6 +193,7 @@ KilnResult KILN_CALL d_detach(KilnOwner dispatcher) {
         for (auto& i : g_interest) i = Interest{};
         for (auto& i : g_interest_state) i.store(0);
         g_interest_kinds.store(0);
+        pickup_producer::reset_discovery();
     }
     return rc;
 }
@@ -238,7 +242,10 @@ KilnResult KILN_CALL d_interest(KilnOwner dispatcher, const KilnDecisionInterest
     g_interest[in->kind] = std::move(next);
     g_interest_state[in->kind].store(state);
     if (state != 0) g_interest_kinds.fetch_or(1ull << in->kind);
-    else g_interest_kinds.fetch_and(~(1ull << in->kind));
+    else {
+        g_interest_kinds.fetch_and(~(1ull << in->kind));
+        if (in->kind == KILN_DECISION_WALKOVER) pickup_producer::reset_discovery();
+    }
     return KILN_OK;
 }
 
@@ -391,16 +398,20 @@ void KILN_CALL d_window_begin(uint64_t epoch, uint64_t step) {
     g_step.store(step);
     g_world_thread.store(GetCurrentThreadId());
     // The metadata of this step: every entity an interest names, and what the producers discover.
-    static std::vector<uint32_t> wanted;  // world thread only; kept to avoid an allocation per step
+    static std::vector<uint32_t> wanted;         // world thread only; kept to avoid an allocation per step
+    static std::vector<StaticHint> static_hints; // static drop rows that can reuse the published Table
+    static std::vector<uint32_t> reborn_ids;     // freshly emplaced drops whose life_serial must advance
     wanted.clear();
+    static_hints.clear();
+    reborn_ids.clear();
     {
         std::lock_guard lock(g_interest_mutex);
         for (const auto& i : g_interest) wanted.insert(wanted.end(), i.ids.begin(), i.ids.end());
     }
     death_producer::discover(wanted);
-    pickup_producer::discover(wanted);
+    pickup_producer::discover(epoch, step, wanted, static_hints, reborn_ids);
     uint32_t misses = 0;
-    const bool ok = g_metadata.rebuild(epoch, step, wanted, &misses);
+    const bool ok = g_metadata.rebuild(epoch, step, wanted, static_hints, reborn_ids, &misses);
     for (uint32_t i = 0; i < misses; ++i) g_broker->count_metadata_miss();
     if (!ok && !g_budget_exceeded) {
         logf(KILN_LOG_WARN, "decisions: more than %u entities to describe (MetadataBudgetExceeded); nothing is held until the interest shrinks",
@@ -677,6 +688,12 @@ const KilnCapsApi* caps() { return g_caps; }
 Broker& broker() { return *g_broker; }
 bool in_server_world(const void* ctx) { return g_gate.owns(ctx, g_api->server_world()); }
 bool world_layout_known() { return g_gate.layout_known() && g_counter_offset >= 0; }
+bool entity_counter(uint32_t* out) {
+    if (!out) return false;
+    const uintptr_t world = g_api ? g_api->server_world() : 0;
+    if (!world || g_counter_offset < 0 || g_storage_offset < 0) return false;
+    return seh::counter(world + static_cast<uintptr_t>(g_storage_offset + g_counter_offset), out);
+}
 uint64_t epoch() { return g_epoch.load(std::memory_order_relaxed); }
 uint64_t step() { return g_step.load(std::memory_order_relaxed); }
 uint32_t world_thread() { return g_world_thread.load(std::memory_order_relaxed); }
