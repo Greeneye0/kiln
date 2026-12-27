@@ -3150,14 +3150,17 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
                     "block \"{}\": its model shows lying on the ground only, not in the hand: {why}, or point \"tweak\": {{ \"equipment.visualEntity\": ... }} at a template of your own", b.key)));
             }
         }
-        // KL317: the game counts a chest's slots in rows of 8, 16 at most. Kiln.Blocks takes the next number that works (FurnitureCompiler.ContainerSlots) and
-        // says so in kiln.log, never refuses.
+        // KL317. Round only counts ContainerBlock.Slots can read. The schema reports decimals and overflow.
         for b in f.root.as_ref().and_then(|r| r.get("containers")).and_then(Node::as_object).into_iter().flatten() {
-            let Some((slots, asked)) = b.value.get("slots").and_then(|n| Some((n, n.as_f64().filter(|x| x.fract() == 0.0)?))) else { continue };
-            let gets = (asked.clamp(1.0, 128.0) / 8.0).ceil() * 8.0;
+            let Some(slots) = b.value.get("slots") else { continue };
+            let super::json::Value::Number(_, raw) = &slots.value else { continue };
+            let Ok(asked) = raw.parse::<i32>() else { continue };
+            let gets = (asked.clamp(1, 128) + 7) / 8 * 8;
             if gets != asked {
-                let why = if asked > 128.0 { "the game gives a chest at most 128 slots" } else { "the game counts a chest's slots in rows of 8" };
-                out.push(Diagnostic::new(&f.display, codes::CONTAINER_SLOTS, slots.span, &format!("block \"{}\": slots is {asked}, but {why}, so it gets {gets}", b.key)));
+                let unit = if asked == 1 { "slot" } else { "slots" };
+                let why = if asked > 128 { "a chest has at most 128 slots" } else { "the game uses rows of 8" };
+                out.push(Diagnostic::new(&f.display, codes::CONTAINER_SLOTS, slots.span,
+                    &format!("block \"{}\" asks for {asked} {unit} and gets {gets} because {why}", b.key)));
             }
         }
         // KL406: a rolled item's recipe tooltip shows what a craft does not make (Kiln.Blocks refuses it at load)

@@ -846,7 +846,7 @@ Something that holds items. Starts from the game's small chest; visual.like name
 | `placement` | [ref](#ref) or [placement](#placement) |  |  |
 | `provides` | boolean |  | A recipe elsewhere can ask for it nearby (needsProps). It takes one of the game's 13 free places for crafting props, in every game that has the mod; a prop of code is there from the second start. Needs "clients": "mod". |
 | `recipe` | [recipe](#recipe) |  | How the item that places it is made. |
-| `slots` | integer |  | Inventory slots: 8, 16, 24 and so on up to 128, because the game counts them in rows of 8. Another number gets the next whole row (30 gives 32), one above 128 gets 128, each with a warning. Default: the starter's. |
+| `slots` | integer |  | Inventory slots. Kiln rounds up to the next row of 8 (30 gives 32), with at least 8 and at most 128 slots. A change gives a warning. Default: the starter's. min -2147483648 max 2147483647 |
 | `tweak` | [tweak](#tweak) |  |  |
 | `tweakPlaced` | [tweak](#tweak) |  | The same, set on the template it places (templates section paths). |
 | `visual` | [visualRef](#visualref) |  | Its look: like (a game item that places something: model, collision and how it places), or model (item:<name>, or the GUID of a model your assets/assets.json serves). |

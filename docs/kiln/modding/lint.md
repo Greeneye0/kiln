@@ -645,12 +645,11 @@ blocks/looks.json:8:69: warning KL316: block "club": its model shows lying on th
 
 ### KL317 container-slots
 
-Warning. A container's `slots` is a number the game can't use. It counts a chest's slots in rows of 8 and gives a chest at most 128. Kiln
-takes the next whole row (30 gives 32), and 128 for anything above. Before, a chest with a number between two rows had no slot at all in
-the game. Write the number the message names, and the warning is gone. A block defined in code gets the same warning in `kiln.log`.
+Kiln rounds a chest's `slots` up to the next row of 8, with at least 8 and at most 128 slots. Use the suggested number to clear the warning.
+A block defined in code gets a warning in `kiln.log`. In JSON, use a whole number that fits a signed 32-bit integer. For example, write `30` instead of `30.0`.
 
 ```
-blocks/chests.json:4:43: warning KL317: block "crate": slots is 30, but the game counts a chest's slots in rows of 8, so it gets 32
+blocks/chests.json:4:43: warning KL317: block "crate" asks for 30 slots and gets 32 because the game uses rows of 8
 ```
 
 ### KL320 vfx-budget

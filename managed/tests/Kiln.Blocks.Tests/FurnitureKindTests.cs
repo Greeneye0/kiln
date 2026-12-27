@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // A container, a seat or a bed with the look of a game item that is none: it gets the parts its kind needs, the look keeps what shows it,
 // and a look that is one already comes out as it always did.
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Xunit;
 
@@ -299,6 +300,7 @@ public sealed class FurnitureKindTests : IDisposable
     [InlineData(200, 128)]
     [InlineData(0, 8)]
     [InlineData(-5, 8)]
+    [InlineData(int.MinValue, 8)]
     [InlineData(int.MaxValue, 128)]
     public void Container_slots_are_whole_rows_and_another_number_is_warned_about(int asked, int gets)
     {
@@ -315,5 +317,19 @@ public sealed class FurnitureKindTests : IDisposable
             Assert.Contains($"slots: {asked}:", w);
             Assert.EndsWith($"gets {gets}", w);
         }
+    }
+
+    [Theory]
+    [InlineData("30.0")]
+    [InlineData("2147483648")]
+    [InlineData("-2147483649")]
+    public void A_slot_value_the_reader_cannot_load_is_not_a_rounding_case(string value)
+    {
+        var json = "{\"name\":\"Box\",\"slots\":" + value + "}";
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<ContainerBlock>(json, BlockJson.SharedOptions));
+        var schema = JsonNode.Parse(File.ReadAllText(Path.Combine(BlockRangeTests.Repo(), "schema/kiln-blocks.schema.json")))!;
+        var slots = schema["$defs"]!["container"]!["properties"]!["slots"]!;
+        Assert.Equal(int.MinValue, (int?)slots["minimum"]);
+        Assert.Equal(int.MaxValue, (int?)slots["maximum"]);
     }
 }
