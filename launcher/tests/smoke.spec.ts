@@ -570,6 +570,9 @@ test("a refusal for a mod that was off after errors says to restart the game, no
   await expect(refused.getByText(`Kiln lab mylab: ${off}`)).toBeVisible();
   await expect(refused.getByText("you do not have")).toHaveCount(0);
   await expect(refused.getByRole("button", { name: "Get modpack" })).toHaveCount(0);
+  // Dismissing restart advice must not dismiss the next offer with this very same pack.
+  await refused.getByRole("button", { name: "Dismiss" }).click();
+  await expect(refused).toHaveCount(0);
   // with one that is really missing: both, and the modpack
   await answer("2026-12-27T20:50:00Z", { missing: ["quests-sample"] });
   await expect(refused.getByText(`Kiln lab mylab: missing quests-sample. ${off}`)).toBeVisible();
