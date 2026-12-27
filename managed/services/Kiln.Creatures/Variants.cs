@@ -154,9 +154,21 @@ public static class CreatureVariants
     internal static Entry? EntryOf(string id) => ById.TryGetValue(id, out var e) ? e : null;
 
     /// <summary>The variant applied to an entity in this session, or null.</summary>
-    public static CreatureVariant? Of(EntityId entity) =>
-        _session == Lifecycle.ServerSession && Applied.TryGetValue(entity, out var a) &&
-        ById.TryGetValue(a.Id, out var e) && e.Registration == a.Registration && Alive(a.Creature) ? e.Variant : null;
+    public static CreatureVariant? Of(EntityId entity)
+    {
+        if (_session != Lifecycle.ServerSession || !Applied.TryGetValue(entity, out var a) ||
+            !ById.TryGetValue(a.Id, out var e) || e.Registration != a.Registration) return null;
+        if (a.Creature.HasSerial) return Alive(a.Creature) ? e.Variant : null;
+        try
+        {
+            var current = EntityRef.Of(entity);
+            if (current.IsNone) return null;
+            // Learn a delayed stamp for variant lookup only. It cannot prove who spawned this body.
+            if (current.HasSerial) Applied[entity] = (current, a.Id, a.Registration);
+        }
+        catch (Exception ex) when (ex is KilnUnavailableException or InvalidOperationException) { }
+        return e.Variant;
+    }
 
     /// <summary>Registers a variant for the calling mod (removed when it unloads, or when the result is disposed).
     /// Tick thread or OnLoad.</summary>
