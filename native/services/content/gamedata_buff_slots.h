@@ -1542,7 +1542,8 @@ struct HookSites {
                attempt_hit && apply_ctx_off >= 0 && canuse_ret_off >= 8 && canuse_ctx_off > canuse_ret_off &&
                update_cont_off >= 0 && update_ctx_off >= 0 && event_count_off >= 0 && has_vm_ctx_off >= 0;
     }
-    bool valid_all() const noexcept {
+    bool valid_all(const KilnBuildInfo& build) const noexcept {
+        if (!build.verified || !build.hooks_enabled) return false;
         return valid_first_eight() && capture_mid && capture_cont_off >= 0 && capture_status_off >= 0 &&
                capture_reg_off >= 0;
     }

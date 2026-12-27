@@ -1331,7 +1331,13 @@ void test_mid_adapter_first_eight() {
     sites.capture_cont_off = 0xa0;
     sites.capture_status_off = 0xb0;
     sites.capture_reg_off = 0x90;
-    check(sites.valid_all(), "HookSites::valid_all holds");
+    KilnBuildInfo build{};
+    build.hooks_enabled = 1;
+    check(!sites.valid_all(build), "an unverified build with matching signatures stays at stock capacity");
+    build.verified = 1;
+    check(sites.valid_all(build), "verified profile with all nine hooks");
+    build.hooks_enabled = 0;
+    check(!sites.valid_all(build), "safe idle cannot install hooks");
 
     struct FakeEnv {
         uintptr_t storage = 0;

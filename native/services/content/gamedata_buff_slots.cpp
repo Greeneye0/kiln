@@ -414,8 +414,10 @@ bool read_layout_and_sites(const KilnApi* api, Layout* l, HookSites* s, uintptr_
     }
     s->canuse_ret_a = call_a + 5u;  // kiln-game-value: sigdb gamedata/BuffCanUseCallA (5-byte CALL)
     s->canuse_ret_b = call_b + 5u;  // kiln-game-value: sigdb gamedata/BuffCanUseCallB (5-byte CALL)
-    if (!s->valid_all()) {
-        *why = "Buff hook site addresses or frame offsets failed validation";
+    KilnBuildInfo build{};
+    build.size = sizeof build;
+    if (!api->build_info || api->build_info(&build) != KILN_OK || !s->valid_all(build)) {
+        *why = "Buff hooks need a verified build, enabled hooks and all validated sites";
         return false;
     }
 
