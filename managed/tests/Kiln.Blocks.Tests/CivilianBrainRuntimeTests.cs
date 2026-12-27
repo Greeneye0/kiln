@@ -119,6 +119,76 @@ public sealed class CivilianBrainRuntimeTests
         Assert.Equal(0, next.Stops);
     });
 
+    // An ordinary brain without a movement lease: Kiln itself switches the game's AI off for the body.
+    private static void WithoutALease(Action<KilnHarness, EntityId, List<(string Owner, bool On)>> test) => With((kiln, e) =>
+    {
+        var before = NpcInput.AiSwitch;
+        var said = new List<(string, bool)>();
+        NpcInput.AiSwitch = (body, owner, on) => { if (body == e) said.Add((owner.Name, on)); };
+        try
+        {
+            kiln.Capabilities.Override("creature_control", false, "switched off by a test");
+            kiln.Step();
+            test(kiln, e, said);
+        }
+        finally
+        {
+            kiln.Run(() => NpcRuntime.Forget("village"));
+            NpcInput.AiSwitch = before;
+        }
+    });
+
+    [Fact]
+    public void A_creature_without_a_lease_has_the_games_AI_again_once_its_mod_is_unloaded() => WithoutALease((kiln, e, said) =>
+    {
+        var mara = Mara(() => new Counts());
+        kiln.Run(() => NpcRuntime.Spawned(mara, e));
+        Assert.True(kiln.Run(() => NpcRuntime.Driving(mara, e)));
+        Assert.Equal([("blocks:village:npc:mara", false)], said);
+        kiln.Run(() => NpcRuntime.Forget("another"));
+        Assert.Single(said);
+        kiln.Run(() => NpcRuntime.Forget("village"));
+        Assert.Equal([("blocks:village:npc:mara", false), ("blocks:village:npc:mara", true)], said);
+        kiln.Run(() => NpcRuntime.Forget("village"));
+        Assert.Equal(2, said.Count);  // once
+        // its next load drives the body as before
+        kiln.Run(() => NpcRuntime.Spawned(Mara(() => new Counts()), e));
+        Assert.Equal(("blocks:village:npc:mara", false), said[^1]);
+        Assert.Equal(3, said.Count);
+    });
+
+    [Fact]
+    public void A_creature_without_a_lease_whose_brain_threw_has_the_games_AI_again() => WithoutALease((kiln, e, said) =>
+    {
+        var brain = new Throws();
+        var mara = Mara(() => brain);
+        kiln.Run(() => NpcRuntime.Spawned(mara, e));
+        for (var i = 0; i < 5; i++) kiln.Run(() => NpcRuntime.OnTick(1));
+        Assert.Equal((3, 1), (brain.Ticks, brain.Stops));
+        Assert.False(kiln.Run(() => NpcRuntime.Driving(mara, e)));
+        Assert.Equal([("blocks:village:npc:mara", false), ("blocks:village:npc:mara", true)], said);
+    });
+
+    [Fact]
+    public void A_creature_with_a_lease_gets_its_AI_from_the_broker_alone() => With((kiln, e) =>
+    {
+        var before = NpcInput.AiSwitch;
+        var said = 0;
+        NpcInput.AiSwitch = (_, _, _) => said++;
+        try
+        {
+            var mara = Mara(() => new Counts());
+            kiln.Run(() => NpcRuntime.Spawned(mara, e));
+            kiln.Step(6);
+            Assert.True(kiln.CreatureControl.IsControlled(e));
+            kiln.Run(() => NpcRuntime.Forget("village"));
+            kiln.Step(10);
+            Assert.False(kiln.CreatureControl.IsControlled(e));
+            Assert.Equal(0, said);
+        }
+        finally { NpcInput.AiSwitch = before; }
+    });
+
     [Fact]
     public void Leaving_a_hosted_world_forgets_the_movement_lease_of_an_ordinary_brain() => With((kiln, e) =>
     {
