@@ -29,6 +29,7 @@
 #include <string>
 
 #include "services/kiln_camera.h"
+#include "photo_link.h"
 
 namespace kcam {
 
@@ -178,6 +179,8 @@ public:
     // One non-consuming try before FrameReady. Returns the pending selection id
     // or zero. This identifies the plan's writes only, never a completed draw.
     uint64_t selection_for_draw(uintptr_t renderer, uint32_t epoch, uint64_t plan, uint64_t after, Expected* out = nullptr) const;
+    bool selected_photo(const Renderer&, const kphoto::Pin&, kphoto::Draw&) const;
+    bool captured_photo(const Renderer&, const kphoto::Pin&, const kphoto::Draw&) const;
     // A frame's verdict on a plan: the final camera is what was written (position exact in 32.32, rotation and field
     // of view within 1e-5), or not (something after kiln.camera changed it). A matched frame whose pose was written
     // also carries the pose it showed, as the frame holds it (without a lean, a tremble and a push: Expected.sways), and when

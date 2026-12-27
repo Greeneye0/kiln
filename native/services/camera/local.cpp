@@ -480,6 +480,21 @@ void local_start(const KilnApi* api, KilnOwner owner, Core* core, bool client_si
     }
     g_backend->set_serving(g_serving);
     core->set_backend(KILN_CAMERA_LOCAL_VISUAL, g_backend.get());
+    if (selection && captured && g_serving) {
+        static const kphoto::Api photo{
+            {sizeof(kphoto::Api), 1},
+            [](kphoto::Pin& p, kphoto::Withdraw fn) { return g_backend->pin_photo(p, fn); },
+            [](const kphoto::Pin& p, bool publish) { return g_backend->valid_photo(p, publish); },
+            [](uint64_t id) { g_backend->release_photo(id); },
+            [](const kphoto::Pin& p, uintptr_t renderer, kphoto::Draw& d) {
+                return g_frames.selected_photo(Renderer(g_mem, g_frames.layout(), renderer), p, d);
+            },
+            [](const kphoto::Pin& p, uintptr_t renderer, const kphoto::Draw& d) {
+                return g_frames.captured_photo(Renderer(g_mem, g_frames.layout(), renderer), p, d);
+            }};
+        if (api->register_service(owner, {kphoto::service, sizeof kphoto::service - 1}, &photo) != KILN_OK)
+            logf(KILN_LOG_WARN, "camera: the render service cannot check the camera of a photo");
+    }
     logf(KILN_LOG_INFO, "camera: client side %s (rendered snapshot %s, local bits 0x%llx, sampler %s)", selection && captured ? "hooked" : "not hooked",
          g_snapshot ? "on" : "off", static_cast<unsigned long long>(g_serving), g_sampling ? "on" : "off");
 }

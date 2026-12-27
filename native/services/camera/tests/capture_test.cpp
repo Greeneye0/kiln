@@ -329,6 +329,54 @@ void test_selection_for_draw() {
     std::puts("camera selection: plan, admission, renderer, epoch, consumption and foreign change passed");
 }
 
+void test_photo_draw() {
+    FakeClock clock;
+    const auto l = layout();
+    FakeRenderer mem;
+    stock(mem, l);
+    Frames f(&clock);
+    f.set_layout(l);
+    f.set_selection_hooked(true);
+    f.world_started(7, kWorld);
+    Renderer r(mem, l, mem.base());
+    kphoto::Pin pin{1, 30, 5, 2, 7, 1, 17};
+    Frames::Expected e{};
+    e.gen = pin.plan;
+    e.fov = 1.13446f;
+    e.wrote = Frames::kWroteFov;
+    const auto selection = f.select(r);
+    f.expect(selection, e);
+    kphoto::Draw draw{};
+    std::memcpy(static_cast<void*>(&draw.view), mem.bytes.data() + l.pose, 68);
+    draw.aspect = 16.f / 9.f;
+    ++draw.view.position[2];
+    CHECK(!f.selected_photo(r, pin, draw));
+    --draw.view.position[2];
+    CHECK(f.selected_photo(r, pin, draw) && draw.selection == selection);
+    CHECK(!f.captured_photo(r, pin, draw));
+    f.capture(r);
+    CHECK(f.captured_photo(r, pin, draw));
+    auto bad = draw;
+    bad.aspect = 1;
+    CHECK(!f.captured_photo(r, pin, bad));
+    bad = draw;
+    ++bad.view.position[0];
+    CHECK(!f.captured_photo(r, pin, bad));
+    bad = draw;
+    ++bad.frame;
+    CHECK(!f.captured_photo(r, pin, bad));
+    pin.after = draw.selection;
+    f.expect(f.select(r), e);
+    CHECK(!f.captured_photo(r, pin, draw));
+    CHECK(f.selected_photo(r, pin, draw));
+    mem.put<float>(l.proj_fov(), 0.8f);
+    f.capture(r);
+    CHECK(!f.captured_photo(r, pin, draw));
+    f.expect(f.select(r), e);
+    f.capture(r);
+    CHECK(!f.captured_photo(r, pin, draw));
+}
+
 void test_without_selection_hook() {
     FakeClock clock;
     const RenderLayout l = layout();
@@ -350,6 +398,7 @@ int main() {
     test_layout();
     test_store();
     test_selection_for_draw();
+    test_photo_draw();
     test_capture();
     test_without_selection_hook();
     std::printf("camera capture: PASS (%d checks)\n", checks);

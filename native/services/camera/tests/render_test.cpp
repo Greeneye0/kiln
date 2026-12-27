@@ -598,6 +598,63 @@ void test_blends_and_end() {
     CHECK(e2.seen && e2.r.ok);
 }
 
+void test_photo_pin() {
+    Rig g;
+    auto q = g.lens(54);
+    Result first, second;
+    const auto lease = g.apply(30, q, &first);
+    static uint64_t withdrawn;
+    withdrawn = 0;
+    const auto notify = +[](uint64_t id) { withdrawn = id; };
+    kphoto::Pin pin{11, 30, lease, 1, 1, 1};
+    CHECK(!g.backend.pin_photo(pin, notify));
+    g.pre();
+    g.frame();
+    g.pre();
+    auto wrong = pin;
+    ++wrong.player;
+    CHECK(!g.backend.pin_photo(wrong, notify));
+    wrong = pin;
+    ++wrong.owner;
+    CHECK(!g.backend.pin_photo(wrong, notify));
+    wrong = pin;
+    ++wrong.session;
+    CHECK(!g.backend.pin_photo(wrong, notify));
+    wrong = pin;
+    ++wrong.revision;
+    CHECK(!g.backend.pin_photo(wrong, notify));
+    CHECK(g.backend.pin_photo(pin, notify));
+    CHECK(pin.plan && pin.after == g.frames.latest_selection());
+    CHECK(!g.backend.pin_photo(pin, notify));
+    CHECK(g.backend.valid_photo(pin, false));
+    CHECK(!withdrawn);
+    // A refused shortening leaves the claim intact. A successful stage
+    // withdraws it before any subsequent frame or delivery.
+    g.clock.ms(120);
+    auto shorter = g.lens(40, 50);
+    Result refused;
+    CHECK(g.core.update(30, lease, KILN_CAMERA_PRESERVE_TIMELINE, &shorter, &on_done, &refused, kOnClient) == KILN_OK);
+    g.pre();
+    CHECK(refused.seen && !refused.r.ok && refused.r.reason_code == KILN_CAMERA_REASON_EXPIRED_UPDATE);
+    CHECK(!withdrawn && g.backend.valid_photo(pin, false));
+    CHECK(g.core.update(30, lease, KILN_CAMERA_PRESERVE_TIMELINE, &q, &on_done, &second, kOnClient) == KILN_OK);
+    CHECK(withdrawn == 11 && !g.backend.valid_photo(pin, true));
+    CHECK(!g.backend.pin_photo(pin, notify));
+    g.pre();
+    g.frame();
+    g.pre();
+    CHECK(second.r.ok);
+    pin.revision = second.r.revision;
+    pin.id = 12;
+    CHECK(g.backend.pin_photo(pin, notify));
+    g.backend.release_photo(11);
+    CHECK(g.backend.valid_photo(pin, true) && !g.backend.valid_photo(pin, true));
+    pin.id = 13;
+    CHECK(g.backend.pin_photo(pin, notify));
+    g.core.owner_retiring(30);
+    CHECK(withdrawn == 13 && !g.backend.valid_photo(pin, false) && !g.backend.pin_photo(pin, notify));
+}
+
 void test_identical_lens_revisions() {
     Rig g(KILN_CAMERA_CAP_LOCAL_FOV);
     auto q = g.lens(54);
@@ -3794,6 +3851,7 @@ int main(int argc, char** argv) {
     test_no_frame_deadline();
     test_updates_and_timeline();
     test_blends_and_end();
+    test_photo_pin();
     test_identical_lens_revisions();
     test_supersession();
     test_world_owner_and_fault();

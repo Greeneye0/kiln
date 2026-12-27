@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "services/kiln_camera.h"
+#include "../photo_link.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_client.h"
 #include "services/kiln_hooks.h"
@@ -328,6 +329,11 @@ const void* KILN_CALL service(KilnStr name, uint32_t) {
     return nullptr;  // no kiln.world, no kiln.players: no server Mode here
 }
 KilnResult KILN_CALL publish(KilnOwner, KilnStr name, const void* t) {
+    if (str(name) == kphoto::service) {
+        const auto& p = *static_cast<const kphoto::Api*>(t);
+        CHECK(p.header.size == sizeof p && p.reserve && p.valid && p.release && p.selected && p.captured);
+        return KILN_OK;
+    }
     CHECK(str(name) == "kiln.camera");
     camera = static_cast<const KilnCameraApi*>(t);
     return KILN_OK;

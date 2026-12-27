@@ -99,6 +99,43 @@ KilnResult LocalBackend::admit(Stored& request, uint32_t* reason, const char** t
     return KILN_OK;
 }
 
+bool LocalBackend::pin_photo(kphoto::Pin& pin, kphoto::Withdraw wake) {
+    return core_->reserve_photo(pin, [&] {
+        std::lock_guard lock(m_);
+        const int64_t now = clock_->now_ns();
+        if (!wake || photo_.load() || staged_ || !active_ || active_->lease != pin.lease ||
+            active_->revision != pin.revision || active_->owner != pin.owner || active_->epoch != pin.session ||
+            !active_->usable(frames_->epoch()) || active_->release_ns.load() || active_->expired(now) ||
+            !active_->first_ns.load() || faulted()) return false;
+        pin.plan = active_->gen;
+        pin.after = frames_->latest_selection();
+        pin.remaining_ms = uint64_t(active_->expires_at() - now + 999999) / 1000000;
+        wake_photo_.store(wake);
+        photo_.store(pin.id);
+        return true;
+    });
+}
+
+// The UI holds its texture lock at publication. Never wait for the model or
+// the backend from there. A stale cancellation cannot spend the next ticket.
+bool LocalBackend::valid_photo(const kphoto::Pin& pin, bool publish) {
+    std::unique_lock lock(m_, std::try_to_lock);
+    if (!lock || !pin.id || photo_.load() != pin.id || staged_ || !active_ || active_->gen != pin.plan ||
+        active_->owner != pin.owner || active_->lease != pin.lease || active_->revision != pin.revision ||
+        active_->epoch != pin.session || !active_->usable(frames_->epoch()) || active_->release_ns.load() ||
+        active_->expired(clock_->now_ns()) || faulted()) return false;
+    const auto need = required_caps(active_->request.req);
+    if ((caps() & need) != need) return false;
+    uint64_t id = pin.id;
+    return !publish || photo_.compare_exchange_strong(id, 0);
+}
+
+void LocalBackend::withdraw_photo() {
+    // The resident UI wake only closes its gate and signals its timer. No
+    // texture lock, link removal or author callback under the backend lock.
+    if (auto id = photo_.exchange(0)) wake_photo_.load()(id);
+}
+
 bool LocalBackend::stage(const Staged& st, uint32_t* reason, const char** text) {
     if (!st.request) return *reason = KILN_CAMERA_REASON_BUSY, false;
     const int64_t now = clock_->now_ns();
@@ -139,6 +176,7 @@ bool LocalBackend::stage(const Staged& st, uint32_t* reason, const char** text) 
         retire(staged_);
     }
     staged_ = std::move(p);
+    withdraw_photo();
     publish_mail();
     return true;
 }
@@ -155,6 +193,7 @@ void LocalBackend::cancel_update(KilnCameraLease lease, uint64_t revision) {
 bool LocalBackend::release(KilnCameraLease lease, uint64_t) {
     std::lock_guard<std::mutex> lock(m_);
     if (!active_ || active_->lease != lease) return true;
+    withdraw_photo();
     const uint32_t out = active_->request.req.blend_out_ms;
     // nothing to blend out: no blend, never drawn, writes off, or the render path has ended it already
     if (!out || !active_->first_ns.load(std::memory_order_acquire) || write_fault_.load(std::memory_order_acquire) || frames_->faulted() ||
@@ -185,6 +224,7 @@ void LocalBackend::drop(KilnCameraLease lease) {
 void LocalBackend::owner_gone(KilnOwner owner) {
     // Synchronize with publication. The next input precedes Pre and must not take a retired owner's pose.
     std::lock_guard<std::mutex> lock(m_);
+    if (active_ && active_->owner == owner) withdraw_photo();
     for (const auto* p : {&active_, &staged_})
         if (*p && (*p)->owner == owner && aim_gen_ == (*p)->gen) aim_clear();
 }
@@ -201,6 +241,7 @@ uint32_t LocalBackend::kick(KilnOwner, KilnCameraLease lease, const KilnCameraKi
 
 void LocalBackend::world_stopped(uint32_t epoch) {
     (void)epoch;
+    withdraw_photo();
     frames_->world_stopping();  // the render path compares a plan's epoch with this: nothing of that world is written
 }
 
@@ -208,6 +249,7 @@ void LocalBackend::world_stopped(uint32_t epoch) {
 
 void LocalBackend::retire(std::shared_ptr<Plan>& p) {
     if (!p) return;
+    if (p == active_) withdraw_photo();
     graveyard_.emplace_back(mail_count_ + 1, std::move(p));  // the render path holds it until it took a later mailbox
     p.reset();
 }

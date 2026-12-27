@@ -39,6 +39,7 @@
 #include <vector>
 
 #include "services/kiln_camera.h"
+#include "photo_link.h"
 
 namespace kcam {
 
@@ -195,6 +196,19 @@ public:
     bool lease_of(KilnOwner owner, KilnCameraLease lease, uint32_t* endpoint, uint32_t* player) const;
     // The active revision of a live lease, 0 when it has none (not applied yet, or not live).
     uint64_t active_revision(KilnCameraLease lease) const;
+    // As for stage(), the backend is entered under the model lock. Never call
+    // the UI from here. Both the model and the backend must have committed.
+    template<class Reserve> bool reserve_photo(const kphoto::Pin& pin, Reserve reserve) {
+        std::lock_guard lock(m_);
+        auto it = leases_.find(pin.lease);
+        if (!pin.id || !pin.owner || !pin.revision || !pin.session || it == leases_.end() || dead(pin.owner)) return false;
+        const auto& l = it->second;
+        const auto s = slots_.find(slot_key(KILN_CAMERA_LOCAL_VISUAL, 0));
+        return l.owner == pin.owner && l.endpoint == KILN_CAMERA_LOCAL_VISUAL && l.epoch == pin.session &&
+               l.player == pin.player && l.revision == pin.revision && l.state == Lease::Active && l.alive->load() &&
+               l.active && l.active->req.input_policy == KILN_CAMERA_VISUAL_ONLY && s != slots_.end() &&
+               s->second.holder == pin.lease && !s->second.candidate && !s->second.inflight && reserve();
+    }
     // Callbacks into `owner` that are reserved and have not returned yet.
     uint32_t calls_in(KilnOwner owner) const;
 
