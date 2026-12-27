@@ -556,6 +556,53 @@ public sealed class PermissionsTests : KilnTest
         Assert.True(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.h"));
     }
 
+    [Theory]
+    [InlineData(5)]
+    [InlineData(112)]
+    [InlineData(1175)]
+    [InlineData(1176)]
+    [InlineData(1177)]
+    public void A_failed_replace_keeps_the_owners_rules_at_the_live_path(int error)
+    {
+        PermissionStore.PollerOffForTests = true;
+        Permissions.SetPlayerNode(Gus, "t.x", true);
+        var path = Permissions.FilePath;
+        var original = File.ReadAllBytes(path);
+        PermissionStore.ReplaceFile = (_, file, copy) =>
+        {
+            if (error == 1177) File.Move(file, copy); // Windows moved the original but could not install the replacement
+            if (error == 5) throw new UnauthorizedAccessException();
+            throw new IOException("replace failed", unchecked((int)0x80070000) | error);
+        };
+        Permissions.SetPlayerNode(Gus, "t.y", true);
+        Assert.True(Backend.Logged("in memory only"));
+        Assert.True(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.y"));
+        Assert.Equal(original, File.ReadAllBytes(path));
+        Assert.Empty(Directory.GetFiles(KilnPaths.Config, "*.tmp"));
+        PermissionStore.ReplaceFile = File.Replace;
+        PermissionStore.PollStamps();
+        Permissions.SetPlayerNode(Gus, "t.z", true);
+        Assert.Contains("t.x", File.ReadAllText(path));
+        Assert.Contains("t.y", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void A_windows_reader_denying_delete_leaves_the_edit_in_memory_until_the_next_write()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        PermissionStore.PollerOffForTests = true;
+        Permissions.SetPlayerNode(Gus, "t.x", true);
+        var path = Permissions.FilePath;
+        var original = File.ReadAllBytes(path);
+        using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            Permissions.SetPlayerNode(Gus, "t.y", true);
+        Assert.True(Backend.Logged("in memory only"));
+        Assert.Equal(original, File.ReadAllBytes(path));
+        Assert.Empty(Directory.GetFiles(KilnPaths.Config, "*.tmp"));
+        Permissions.SetPlayerNode(Gus, "t.z", true);
+        Assert.Contains("t.y", File.ReadAllText(path));
+    }
+
     [Fact]
     public void A_save_after_the_last_disk_check_is_kept_in_the_recovery_copy()
     {
