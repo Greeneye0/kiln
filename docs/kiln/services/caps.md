@@ -1134,6 +1134,13 @@ release unless the row says so.
 | `tools.callbacks` | service row | kiln.tools | - | Registering a callback through `register_action` is unavailable (`reserved`). [Declarative tool actions](tool-actions.md) have their own `tools.actions` rows. |
 | `eml.archive.codec` | service row | kiln-eml | - | The [archive table](eml-archive.md) leaves `value_decode`, `value_encode` and `loaded_field` empty. This group is unavailable (`reserved`). Archive reads and attributes have separate rows. |
 
+## Rows added in 0.2.0-dev.33.40
+
+| Row | Kind | Reported by | Unconfirmed | What it says |
+|---|---|---|---|---|
+| `abilities.program_map_layout` | sigdb feature (`server.d/abilities.json`) | core on both client and server | static on all 13 recorded builds | The ImpactRegistry's program map is made and destroyed by the same code as the perk registry's, and where the registry keeps it: what Kiln needs to make a world's list of effect programs longer. |
+| `abilities.program_room` | service row, static | kiln.abilities at its start, both sides | tried on a dedicated server; not in a world a player hosts | available: the game's list of effect programs (room for about 1,475 from mods on Patch #2) grows when mods need more, at Kiln's Pre of the server world. Unavailable `policy` with `"expandedRoom": false` in `kiln/config/content.json`, `symbol-missing` where the layout above, `gamedata.perk_map_layout` or `gamedata.perk_map_free` did not verify: the game's own list stays, and `kiln.log` says which mods' programs found no place ([abilities.md](abilities.md#kiln-natives-and-new-programs)). |
+
 ## Rows added in 0.2.0-dev.33.34
 
 | Row | Kind | Reported by | Unconfirmed | What it says |

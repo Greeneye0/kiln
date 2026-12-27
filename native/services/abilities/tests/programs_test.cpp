@@ -16,6 +16,7 @@
 #include <thread>
 #include <unordered_map>
 
+#include "../program_grow.h"
 #include "../program_ref.h"
 #include "../program_room.h"
 #include <unordered_set>
@@ -132,6 +133,22 @@ bool program_map_insert(uintptr_t reg, uint32_t id, const void* program, bool* e
 }
 }  // namespace kab
 
+// since 0.2.0-dev.33.40: the game's map made longer (program_grow_test.cpp has the real one)
+int g_grows = 0, g_frees = 0;
+const char* g_grow_fails = nullptr;
+namespace kab {
+bool program_grow(uintptr_t reg, uint64_t need, ReplacedPrograms* old, ProgramGrowth* g, std::string* why) {
+    ++g_grows;
+    if (g_grow_fails) return *why = g_grow_fails, false;
+    auto* r = reinterpret_cast<FakeReg*>(reg);
+    const uint64_t from = r->cap;
+    while (r->cap / 2 < r->count + need) r->cap *= 2;
+    old->reg = reg, old->bytes = from;
+    *g = {from, r->cap, r->count};
+    return true;
+}
+bool program_free_replaced(ReplacedPrograms&, std::string*) { return ++g_frees > 0; }
+}  // namespace kab
 static std::string g_mod_of_7 = "code-mod";
 std::string owner_mod(KilnOwner owner);
 
@@ -641,6 +658,7 @@ int main() {
         {
             std::lock_guard l(g_mu);
             g_programs.clear();
+            g_program_at.clear();
             g_waiting.clear();
         }
         for (size_t i = 0; i < 80; ++i) g_many.push_back(numbered("many.", i));
@@ -728,6 +746,72 @@ int main() {
         stop_world(0x6000);
         start_world(roomy, 0x7000);
         CHECK(live(last) && refs_with(7, "registered") >= 1);
+
+        // the list can grow: in the world's own Pre it is made long enough for everything at once, and all programs are in
+        stop_world(0x7000);
+        g_room_ready = true;
+        g_grows = g_frees = 0;
+        const size_t before = g_warnings.size();
+        static FakeReg grows;
+        grows.cap = 64;
+        start_world(grows, 0x8000, false);
+        programs_pre();
+        CHECK(g_grows == 1 && g_frees == 0 && grows.cap == 256 && grows.map.size() == 2 + 80 + 2 && g_left.empty());
+        for (const auto& b : g_many) CHECK(live(b));
+        CHECK(live(last) && live(late) && g_warnings.size() == before && infos_with("grew from 64 to 256 slots") == 1);
+        programs_pre();
+        CHECK(g_frees == 1 && g_replaced.empty());  // the old table goes a step later
+        for (int i = 0; i < 20; ++i) (void)refresh_programs(), programs_pre();
+        CHECK(g_grows == 1 && g_frees == 1);
+
+        // a list that has room never grows, and a program added outside Pre goes in at once, as always
+        CHECK(mod_register(program("mod.Now"), &w) == KILN_OK && !w && g_grows == 1);
+
+        // outside Pre a full list does not change: the program waits and is in after the next Pre
+        while (grows.count + 1 < grows.cap) {
+            CHECK(mod_register(numbered("fill.", grows.count), &w) == KILN_OK);
+            CHECK(!w);
+        }
+        const auto outside = program("mod.Outside"), outside2 = program("mod.Outside2");
+        CHECK(mod_register(outside, &w) == KILN_OK && w && !live(outside) && g_grows == 1 && g_room_due.load());
+        CHECK(mod_register(outside2, &w) == KILN_OK && w);
+        g_many.push_back(numbered("many.", 80));
+        CHECK(refresh_programs() == 0 && g_grows == 1 && !live(outside));  // a mod's refresh: the same
+        programs_pre();
+        CHECK(g_grows == 2 && live(outside) && live(outside2) && live(g_many.back()) && g_left.empty() && g_warnings.size() == before);
+        CHECK(refs_with(7, "registered") >= 3 && !g_room_due.load());
+
+        // the next world gets them all with one growth of its own; a table not freed yet is forgotten with its world
+        CHECK(g_replaced.size() == 1);
+        stop_world(0x8000);
+        CHECK(g_replaced.empty());
+        static FakeReg next;
+        next.cap = 64;
+        start_world(next, 0x9000, false);
+        const int grown = g_grows;
+        programs_pre();
+        CHECK(g_grows == grown + 1 && live(outside) && live(outside2) && live(last) && next.cap == 1024 && g_left.empty());
+
+        // it can't grow (another loader's map, no memory): filled to the last place, one line that says why, one try
+        stop_world(0x9000);
+        g_grow_fails = "the game could not allocate a longer one";
+        static FakeReg stuck;
+        stuck.cap = 64;
+        start_world(stuck, 0xA100, false);
+        for (int i = 0; i < 20; ++i) programs_pre(), (void)refresh_programs(), g_step.fetch_add(20);
+        CHECK(g_grows == grown + 2 && stuck.map.size() == 63 && g_warnings.size() == before + 1);
+        CHECK(g_warnings.back().find("Kiln can't make the list longer: the game could not allocate a longer one.") != std::string::npos);
+        // switched off: the same, and nothing is tried
+        stop_world(0xA100);
+        g_room_ready = false, g_room_off = "\"expandedRoom\" is false in kiln/config/content.json";
+        start_world(stuck, 0xA200, false);
+        for (int i = 0; i < 3; ++i) programs_pre();
+        CHECK(g_grows == grown + 2 && g_warnings.size() == before + 2 && g_warnings.back().find("expandedRoom") != std::string::npos);
+        // the game itself made its list longer: what was left out goes in at the next Pre
+        stuck.cap = 2048;
+        programs_pre();
+        programs_pre();
+        CHECK(g_left.empty() && live(outside) && live(g_many.back()));
         g_assets = &assets;
         std::printf("programs_test: a full list is said once, read once and tried again in the next world\n");
     }

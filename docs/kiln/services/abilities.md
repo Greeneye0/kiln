@@ -1618,6 +1618,15 @@ content changes. Nothing per tick when nobody asks.
   `kiln.abilities selftest: 572/572 programs in the registry pass the verifier (max stack depth 25; …)` (server 27235125;
   create `kiln/data/kiln.abilities/selftest` to run it). Since 0.2.0-dev.32.37 it runs once Kiln's programs are in and
   counts Kiln's own copies among them; each program routed later is verified as it goes in (next section).
+- **Room for programs** (since 0.2.0-dev.33.40, capability `abilities.program_room`). The game's own list holds 2,047
+  programs, of which it uses 572 on Patch #2: about 1,475 for all mods together. When mods need more, Kiln makes the list
+  longer, at the start of a step of the server's world, before any program runs. A mod has nothing to do for it.
+  `Programs.Register` may answer `waiting` for one step while that happens; the program goes in with everything else that
+  waits. Tried with 16,400 programs of a mod on a dedicated server. The list stays the game's own on a game build Kiln has
+  not verified and with `"expandedRoom": false` in `kiln/config/content.json`. A program without a place is then left out
+  for that world, and the spell or buff that names it does nothing. `kiln.log` says so in one line: how many of how many
+  places are used, which mods most of them are from and whose programs are left out. It comes again only when the numbers
+  change, and the next world tries again.
 
 ### Kiln's natives and the game's native registry (since 0.2.0-dev.32.37)
 The game's native registry takes **128 keys and cannot grow**: the ImpactSystem builds its map for 128 entries with no

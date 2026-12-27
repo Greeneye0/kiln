@@ -44,6 +44,7 @@
 #include "nlohmann/json.hpp"
 #include "natives_core.h"
 #include "natives_json.h"
+#include "program_grow.h"
 #include "program_ref.h"
 #include "program_room.h"
 #include "services/kiln_abilities.h"
@@ -1608,6 +1609,7 @@ struct KProgram {
     std::vector<uint8_t> orig;  // the bytes as registered (blob is routed): "the same program again" compares these
 };
 std::vector<KProgram> g_programs;  // inserted (g_mu)
+std::unordered_map<uint32_t, size_t> g_program_at;  // id -> its place in g_programs, which only grows (g_mu)
 struct PendingProgram {
     std::vector<uint8_t> bytes;
     KilnOwner owner;
@@ -1634,6 +1636,18 @@ struct {
     uint32_t left = 0, used = 0;
     uint64_t cap = 0, step = 0;
 } g_left_said;                             // (g_mu)
+
+// since 0.2.0-dev.33.40: the list made longer (program_grow.h). It grows only in Kiln's own Pre of the server world, where no
+// program runs: a program that needs it at another moment waits for the next Pre (g_room_due).
+thread_local bool g_in_pre = false;        // this thread is in on_pre's part for programs
+std::atomic<bool> g_room_due{false};
+bool g_room_ready = false;                 // this build's list can grow and the player's switch is on (on_ready)
+std::string g_room_off = "it does not grow here";  // why not, for the player
+std::string g_room_failed;                 // this world's list did not grow: why; not tried again in it (g_mu)
+uint64_t g_room_need = 0;                  // programs the running refresh still has to put in (tick thread)
+uint64_t g_pre_seq = 0;                    // counts on_pre (tick thread)
+std::vector<ReplacedPrograms> g_replaced;  // tables a growth replaced, freed a step later (g_mu)
+std::atomic<uint32_t> g_replaced_n{0};
 
 // The game's own programs: the ImpactRegistryResource's list (c4933fae-…), by id. Kiln never inserts one of them.
 std::unordered_set<uint32_t> g_vanilla_programs;  // (g_mu)
@@ -1717,7 +1731,10 @@ void left_check(uintptr_t reg) {
     uint32_t used = 0;
     uint64_t cap = 0;
     const bool readable = program_places(reg, &used, &cap);
-    if (reg != g_left_reg || cap != g_left_cap || (readable && uint64_t{used} + 1 < cap)) left_forget();
+    if (reg != g_left_reg || cap != g_left_cap || (readable && uint64_t{used} + 1 < cap)) {
+        left_forget();
+        g_room_due.store(true, std::memory_order_relaxed);  // the next Pre tries them (programs_pre)
+    }
 }
 void leave_out(uintptr_t reg, uint32_t id, const uint8_t* guid, KilnOwner owner, const std::string& source) {  // g_mu held
     uint32_t used = 0;
@@ -1732,8 +1749,52 @@ void programs_world_stopped() {
     left_forget();
     g_not_back.clear();
     g_left_said = {};
+    g_room_failed.clear();
+    g_room_due.store(false, std::memory_order_relaxed);
+    g_replaced.clear();  // the world's allocator goes with it
+    g_replaced_n.store(0, std::memory_order_relaxed);
 }
 constexpr const char* kListFull = "the game's list of effect programs (the ImpactRegistry) is full";
+
+// since 0.2.0-dev.33.40: `mem` into the world's list, which grows when it has to. Tick thread, g_mu held.
+enum class Put { In, There, Later, Full };
+Put put_program(uintptr_t reg, uint32_t id, const void* mem) {
+    bool existed = false;
+    if (program_map_insert(reg, id, mem, &existed)) return existed ? Put::There : Put::In;
+    uint32_t used = 0;
+    uint64_t cap = 0;
+    if (!g_room_ready || !g_room_failed.empty() || !program_places(reg, &used, &cap) || uint64_t{used} + 1 < cap) return Put::Full;
+    if (!g_in_pre) {
+        g_room_due.store(true, std::memory_order_relaxed);
+        return Put::Later;
+    }
+    uint64_t need = g_room_need + 1;  // one growth for everything Kiln knows of
+    for (const auto& p : g_programs) need += get_program(reg, p.id) == nullptr;
+    ReplacedPrograms old;
+    ProgramGrowth g;
+    if (!program_grow(reg, need, &old, &g, &g_room_failed)) return Put::Full;
+    old.pre = g_pre_seq;
+    logi("kiln.abilities: the world's list of effect programs grew from %llu to %llu slots, %u programs now: made by the game's own "
+         "map function with its registry's allocator, so the game frees it with the world (the old table, %llu bytes, is freed by "
+         "the game's own destroy at the world's next step)", static_cast<unsigned long long>(g.from),
+         static_cast<unsigned long long>(g.to), g.programs, static_cast<unsigned long long>(old.bytes));
+    g_replaced.push_back(old);
+    g_replaced_n.store(static_cast<uint32_t>(g_replaced.size()), std::memory_order_relaxed);
+    return program_map_insert(reg, id, mem, &existed) ? (existed ? Put::There : Put::In) : Put::Full;
+}
+// The tables growths of an earlier Pre replaced: a whole step has run since, nothing reads them. In Pre.
+void free_replaced() {
+    if (!g_replaced_n.load(std::memory_order_relaxed)) return;
+    std::lock_guard lock(g_mu);
+    std::erase_if(g_replaced, [](ReplacedPrograms& o) {
+        if (o.pre >= g_pre_seq) return false;
+        std::string why;
+        if (program_free_replaced(o, &why)) logi("kiln.abilities: the replaced list of effect programs (%llu bytes) is freed", static_cast<unsigned long long>(o.bytes));
+        else logw("kiln.abilities: the replaced list of effect programs (%llu bytes) stays allocated: %s", static_cast<unsigned long long>(o.bytes), why.c_str());
+        return true;
+    });
+    g_replaced_n.store(static_cast<uint32_t>(g_replaced.size()), std::memory_order_relaxed);
+}
 
 // Lab self-test (kiln/data/kiln.abilities/selftest; selftest_programs sets it, since 0.2.0-dev.32.37): each program routed
 // later is checked as the world's were. Kiln's routed copy must pass the verifier with each router's argument count, at
@@ -1916,8 +1977,7 @@ KilnResult add_program(const uint8_t* blob, size_t len, KilnOwner owner, const s
         return KILN_OK;
     }
     KProgram* known = nullptr;
-    for (auto& p : g_programs)
-        if (p.id == r.id) known = &p;
+    if (const auto at = g_program_at.find(r.id); at != g_program_at.end()) known = &g_programs[at->second];
     const bool same = known && known->orig.size() == len && std::memcmp(known->orig.data(), blob, len) == 0;
     const uint8_t* live = get_program(reg, r.id);  // this world's registry, asked now (#108)
     if (known && live == known->blob) {
@@ -1956,9 +2016,15 @@ KilnResult add_program(const uint8_t* blob, size_t len, KilnOwner owner, const s
         }
         if (routed && g_selftest_on.load(std::memory_order_relaxed)) selftest_routed(mem, len, r.max_depth);
     }
-    bool existed = false;
-    if (!program_map_insert(reg, r.id, mem, &existed) || existed) {
+    const Put put = put_program(reg, r.id, mem);
+    if (put != Put::In) {
         if (!same) VirtualFree(mem, 0, MEM_RELEASE);
+        if (put == Put::Later) {  // the list grows in the world's next Pre, which takes the queue
+            queue_waiting(PendingProgram{std::vector<uint8_t>(blob, blob + len), owner, source, {}});
+            *waiting = true;
+            return KILN_OK;
+        }
+        const bool existed = put == Put::There;
         if (!existed) leave_out(reg, r.id, r.guid, owner, source);
         err = existed ? "the GUID is in the registry already" : kListFull;
         return KILN_ERR_INTERNAL;
@@ -1979,6 +2045,7 @@ KilnResult add_program(const uint8_t* blob, size_t len, KilnOwner owner, const s
     }
     KProgram p{r.id, {}, mem, len, owner, reg, source, std::vector<uint8_t>(blob, blob + len)};
     std::memcpy(p.guid, r.guid, 16);
+    g_program_at[p.id] = g_programs.size();
     g_programs.push_back(std::move(p));
     g_programs_added.store(true, std::memory_order_release);  // attachments naming it are checked in the next Pre
     logi("kiln.abilities: program %s (0x%08x) registered from %s: %u code words, max stack depth %d, %u call(s) of Kiln "
@@ -2027,6 +2094,20 @@ uint32_t refresh_programs() {  // tick thread
         std::lock_guard lock(g_mu);
         left_check(reg);
     }
+    std::vector<KilnAssetKey> keys;
+    if (g_assets && g_assets->resource_list && g_assets->resource_read) {
+        size_t count = 0, got = 0;
+        g_assets->resource_list(kTypeImpactProgram, nullptr, 0, &count);
+        keys.resize(count + 16);
+        if (g_assets->resource_list(kTypeImpactProgram, keys.data(), keys.size(), &got) != KILN_OK) got = 0;
+        keys.resize(std::min(got, keys.size()));
+        std::lock_guard lock(g_mu);
+        g_room_need = g_waiting.size();
+        for (const auto& k : keys) {
+            const uint32_t id = fnv1a(k.guid, 16);
+            g_room_need += !g_vanilla_programs.count(id) && !g_program_at.count(id) && !get_program(reg, id);
+        }
+    }
     // first what waited for this registry: a program registered again while the world loaded (maybe with new bytes)
     // goes in as it is now, before the copies below are put back
     retry_waiting();
@@ -2047,8 +2128,9 @@ uint32_t refresh_programs() {  // tick thread
                          "its GUID", p.id);
                 continue;
             }
-            bool existed = false;
-            if (program_map_insert(reg, p.id, p.blob, &existed) && !existed) {
+            const Put put = put_program(reg, p.id, p.blob);
+            if (put == Put::Later) break;  // the next Pre does it all (g_room_due)
+            if (put == Put::In) {
                 p.inserted_in = reg;
                 ++back;
             } else {
@@ -2061,40 +2143,34 @@ uint32_t refresh_programs() {  // tick thread
         }
     }
     uint32_t added = 0;
-    if (g_assets && g_assets->resource_list && g_assets->resource_read) {
-        size_t count = 0;
-        g_assets->resource_list(kTypeImpactProgram, nullptr, 0, &count);
-        std::vector<KilnAssetKey> keys(count + 16);
-        size_t got = 0;
-        if (g_assets->resource_list(kTypeImpactProgram, keys.data(), keys.size(), &got) == KILN_OK) {
-            keys.resize(std::min(got, keys.size()));
-            for (const auto& k : keys) {
-                const uint32_t id = fnv1a(k.guid, 16);
-                {
-                    std::lock_guard lock(g_mu);
-                    if (g_vanilla_programs.count(id)) continue;  // the game's own (kiln.assets lists those too)
-                    if (g_left.count(id)) continue;  // no place for it in this world (since 0.2.0-dev.33.40)
-                }
-                if (get_program(reg, id)) continue;  // already in the registry
-                size_t len = 0;
-                g_assets->resource_read(&k, nullptr, 0, &len);
-                if (len == 0 || len > (16u << 20)) continue;
-                std::vector<uint8_t> bytes(len);
-                if (g_assets->resource_read(&k, bytes.data(), bytes.size(), &len) != KILN_OK) continue;
-                std::string err;
-                bool waiting = false;
-                uint32_t pid = 0;
-                const std::string src = "kiln.assets " + guid_text(k.guid);
-                const KilnResult rc = add_program(bytes.data(), len, 0, src, &pid, err, &waiting);
-                if (rc == KILN_OK && !waiting) ++added;
-                else if (rc == KILN_OK) logi("kiln.abilities: program %s waits for natives", src.c_str());
-                else {
-                    std::lock_guard lock(g_mu);
-                    if (!g_left.count(pid)) logw("kiln.abilities: program %s refused: %s", src.c_str(), err.c_str());
-                }
-            }
+    for (const auto& k : keys) {
+        if (g_room_due.load(std::memory_order_relaxed)) break;  // the next Pre does it all
+        const uint32_t id = fnv1a(k.guid, 16);
+        {
+            std::lock_guard lock(g_mu);
+            if (g_vanilla_programs.count(id)) continue;  // the game's own (kiln.assets lists those too)
+            if (g_left.count(id)) continue;  // no place for it in this world (since 0.2.0-dev.33.40)
+        }
+        if (get_program(reg, id)) continue;  // already in the registry
+        size_t len = 0;
+        g_assets->resource_read(&k, nullptr, 0, &len);
+        if (len == 0 || len > (16u << 20)) continue;
+        std::vector<uint8_t> bytes(len);
+        if (g_assets->resource_read(&k, bytes.data(), bytes.size(), &len) != KILN_OK) continue;
+        std::string err;
+        bool waiting = false;
+        uint32_t pid = 0;
+        const std::string src = "kiln.assets " + guid_text(k.guid);
+        const KilnResult rc = add_program(bytes.data(), len, 0, src, &pid, err, &waiting);
+        if (rc == KILN_OK && !waiting) ++added;
+        else if (rc == KILN_OK) {
+            if (!g_room_due.load(std::memory_order_relaxed)) logi("kiln.abilities: program %s waits for natives", src.c_str());
+        } else {
+            std::lock_guard lock(g_mu);
+            if (!g_left.count(pid)) logw("kiln.abilities: program %s refused: %s", src.c_str(), err.c_str());
         }
     }
+    g_room_need = 0;
     return added;
 }
 
@@ -2115,6 +2191,7 @@ void report_left() {
         uint64_t cap = 0;
         program_places(reg, &f.used, &cap);
         f.places = cap ? cap - 1 : 0;  // one slot stays empty: lookups stop there
+        f.why = g_room_ready ? g_room_failed : g_room_off;
         const uint32_t left = static_cast<uint32_t>(g_left.size());
         const uint64_t step = g_step.load();
         if (g_left_said.any && ((g_left_said.left == left && g_left_said.used == f.used && g_left_said.cap == cap) ||
@@ -2240,8 +2317,11 @@ void selftest_programs(uintptr_t preg) {
     const std::u8string data(reinterpret_cast<const char8_t*>(path), n);
     if (!std::filesystem::exists(std::filesystem::path(data) / "kiln.abilities" / "selftest", ec)) return;
     g_selftest_on.store(true, std::memory_order_relaxed);  // programs routed later are checked as they go in
-    std::vector<uint32_t> ids(4096);
-    std::vector<const uint8_t*> progs(4096);
+    uint32_t used = 0;
+    uint64_t slots = 0;
+    program_places(preg, &used, &slots);  // since 0.2.0-dev.33.40: the list can be longer than the game's
+    std::vector<uint32_t> ids(std::max<uint64_t>(4096, slots));
+    std::vector<const uint8_t*> progs(ids.size());
     const size_t total = program_map_snapshot(preg, ids.data(), progs.data(), ids.size());
     if (total == SIZE_MAX) {
         logw("kiln.abilities selftest: the program map is unreadable");
@@ -2429,6 +2509,18 @@ void holds_clear();
 void tags_world_stopped();  // a used item's entity tags (below, with item_use): the caches go at the next call
 void buff_item_caps();
 
+// since 0.2.0-dev.33.40: Pre's part for programs, on the server world's thread with no program of the world running: the one
+// moment its list may grow, and what waited for that goes in.
+void programs_pre() {
+    ++g_pre_seq;
+    free_replaced();
+    g_in_pre = true;
+    check_programs_ready();
+    if (g_room_due.exchange(false, std::memory_order_relaxed)) refresh_programs();
+    g_in_pre = false;
+    report_left();
+}
+
 void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     g_step.store(tick->step);
     free_retired();
@@ -2444,8 +2536,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     if (world != g_setup_world || !g_setup_registry) world_setup(world);
     if (g_setup_world) {
         check_layout();
-        check_programs_ready();
-        report_left();
+        programs_pre();
     }
     buff_item_caps();
     holds_pre(world);
@@ -2851,8 +2942,9 @@ KilnResult KILN_CALL t_program_register(KilnOwner owner, const void* blob, size_
     std::string err;
     bool waiting = false;
     const KilnResult rc = add_program(static_cast<const uint8_t*>(blob), len, owner, kProgramRegisterSource, out_id, err, &waiting);
-    if (rc == KILN_OK && waiting) err = program_wait_reason(g_programs_ready.load());
-    if (rc == KILN_OK) declare_program_ref(owner, blob, len, program_ref_state(true, waiting, g_programs_ready.load(), err));
+    const bool room = waiting && g_room_due.load(std::memory_order_relaxed);  // since 0.2.0-dev.33.40
+    if (rc == KILN_OK && waiting) err = room ? kProgramWaitRoom : program_wait_reason(g_programs_ready.load());
+    if (rc == KILN_OK) declare_program_ref(owner, blob, len, room ? std::string("pending: ") + kProgramWaitRoom : program_ref_state(true, waiting, g_programs_ready.load(), err));
     put_error(error, error_cap, err);
     return rc;
 }
@@ -4347,6 +4439,34 @@ void load_mod_natives() {
     if (files) logi("kiln.abilities: impact/natives.json of %u mod(s): %u typed and %u argc-only declaration(s)", files, typed, plain);
 }
 
+// since 0.2.0-dev.33.40: whether the effect program list may grow: the build, the client gate and the player's switch, the one
+// for all of Kiln's longer lists ("expandedRoom" in kiln/config/content.json). The capability row says which.
+void program_room_ready() {
+    static constexpr char kRow[] = "abilities.program_room";
+    if (!g_have_programs) return;
+    std::string detail;
+    uint32_t reason = KILN_CAP_REASON_NONE;
+    const auto* caps = static_cast<const KilnCapsApi*>(g_api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, 1));
+    bool on = true;
+    char path[1024];
+    size_t n = 0;
+    if (g_api->path(KILN_PATH_CONFIG, path, sizeof path, &n) == KILN_OK && n < sizeof path) {
+        const auto file = std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(path), n)) / "content.json";
+        const auto j = nlohmann::json::parse(read_bounded(file, 1 << 20), nullptr, false, true);
+        if (j.is_object() && j.contains("expandedRoom") && j["expandedRoom"].is_boolean()) on = j["expandedRoom"].get<bool>();
+    }
+    if (!on) g_room_off = "\"expandedRoom\" is false in kiln/config/content.json", reason = KILN_CAP_REASON_POLICY;
+    else if (!program_grow_ready(g_api, &g_room_off, &detail)) reason = KILN_CAP_REASON_SYMBOL_MISSING;
+    else if (caps && kiln_caps_held(caps, KilnStr{kRow, sizeof kRow - 1}))
+        g_room_off = "it is held on this game build until it is seen working there", reason = KILN_CAP_REASON_SYMBOL_MISSING;
+    g_room_ready = reason == KILN_CAP_REASON_NONE;
+    if (!caps || caps->header.size < offsetof(KilnCapsApi, report) + sizeof(caps->report) || !caps->report) return;
+    const std::string text = g_room_ready ? "the game's list of effect programs grows when mods need more room (up to " +
+                                                std::to_string(kProgramMapMaxSlots / 2) + " programs in a world)"
+                                          : "the game's own list of effect programs stays: " + g_room_off + (detail.empty() ? "" : " [" + detail + "]");
+    caps->report(g_owner, KilnStr{kRow, sizeof kRow - 1}, g_room_ready ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE, reason, KilnStr{text.data(), text.size()});
+}
+
 void KILN_CALL on_ready(void*) {
     // TriggerSequence's "no input" is this build's PlayerInputType.Count (kiln.types loads after kiln.abilities)
     E.input_none = input_none(kiln::game_enum::types(g_api));
@@ -4367,6 +4487,7 @@ void KILN_CALL on_ready(void*) {
     g_spawn = static_cast<const KilnSpawnApi*>(g_api->service(KilnStr{KILN_SPAWN_SERVICE, sizeof KILN_SPAWN_SERVICE - 1}, 1));
     g_assets = static_cast<const KilnAssetsApi*>(g_api->service(KilnStr{KILN_ASSETS_SERVICE, sizeof KILN_ASSETS_SERVICE - 1}, 1));
     load_mod_natives();
+    program_room_ready();
     const auto* gi = static_cast<const KilnGateInternalApi*>(
         g_api->service(KilnStr{KILN_GATE_INTERNAL_SERVICE, sizeof KILN_GATE_INTERNAL_SERVICE - 1}, KILN_GATE_INTERNAL_VERSION));
     if (gi && gi->header.size >= offsetof(KilnGateInternalApi, owner_info) + sizeof(void*)) g_gate_internal = gi;

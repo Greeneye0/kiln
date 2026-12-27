@@ -359,6 +359,78 @@
       "confidence": "checked",
       "note": "GetProgram and the program map read (lookups)"
     },
+    "abilities.program_map_layout": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.abilities",
+      "class": 1,
+      "evidence": [
+        "sigdb/symbols/server.d/abilities.json#abilities.program_map_layout"
+      ],
+      "confidence": "checked",
+      "note": "the ImpactRegistry loader's call of the engine's HashMap create, and that create and its destroy being the ones Kiln calls for the perk map: what Kiln needs to grow a world's program map (abilities.program_room)"
+    },
+    "abilities.program_room": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.abilities",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "abilities.program_map_layout",
+          "gamedata.perk_map_layout",
+          "gamedata.perk_map_free"
+        ],
+        "capabilities": [
+          "abilities.programs"
+        ]
+      },
+      "writes": [
+        {
+          "what": "a world's ImpactRegistry program map replaced by a bigger one the game's own create made with the registry's allocator (every entry copied by the game's probe and checked first), only at Kiln's Pre of the server world, only when the game's own list is full and a mod's program has no place",
+          "via": [
+            "gamedata/PerkMapCreate"
+          ],
+          "constants": [
+            "abilities/progreg.map",
+            "gamedata/perkmap.bits",
+            "gamedata/perkmap.keys",
+            "gamedata/perkmap.values",
+            "gamedata/perkmap.limit"
+          ],
+          "at": "native/services/abilities/program_grow.cpp#program_grow"
+        },
+        {
+          "what": "the arrays of the program map Kiln replaced freed by the game's own map destroy, called on a copy of the old header Kiln keeps, at a later Pre of the world and never on the live map",
+          "via": [
+            "gamedata/PerkMapDestroy"
+          ],
+          "constants": [
+            "gamedata/perkmap.bits",
+            "gamedata/perkmap.keys",
+            "gamedata/perkmap.values",
+            "gamedata/perkmap.limit"
+          ],
+          "at": "native/services/abilities/program_grow.cpp#program_free_replaced"
+        }
+      ],
+      "api": [
+        "Abilities.Programs"
+      ],
+      "evidence": [
+        "native/services/abilities/program_grow.cpp#program_grow_ready",
+        "native/services/abilities/program_grow.cpp#program_grow",
+        "native/services/abilities/abilities.cpp#put_program"
+      ],
+      "confidence": "checked",
+      "note": "reported by program_room_ready at boot; off (symbol-missing) on a build whose map layout sigdb did not verify, off (policy) with the player's expandedRoom false: then a program past the game's own list is left out and kiln.log says so once in a world"
+    },
     "abilities.sequences": {
       "kind": "sigdb-feature",
       "sides": [

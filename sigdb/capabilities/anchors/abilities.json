@@ -132,6 +132,9 @@
     "native/services/abilities/abilities.cpp#parse_holds": [
       "// ActorSequenceResource"
     ],
+    "native/services/abilities/abilities.cpp#put_program": [
+      "Put put_program(uintptr_t"
+    ],
     "native/services/abilities/abilities.cpp#t_sequence_play": [
       "if ((trigger != KILN_SEQUENCE_TRIGGER_EXTERNAL",
       "if (!ai || size < static_cast"
@@ -152,6 +155,18 @@
     ],
     "native/services/abilities/impact_watch.cpp#watch_check": [
       "if (schedule_end(w.sys, r"
+    ],
+    "native/services/abilities/program_grow.cpp#program_free_replaced": [
+      "bool program_free_replaced"
+    ],
+    "native/services/abilities/program_grow.cpp#program_grow": [
+      "bool program_grow(uintptr_t"
+    ],
+    "native/services/abilities/program_grow.cpp#program_grow_ready": [
+      "bool program_grow_ready"
+    ],
+    "sigdb/symbols/server.d/abilities.json#abilities.program_map_layout": [
+      "\"abilities.program_map_layout"
     ],
     "sigdb/symbols/server.d/combat-preview.json#combat.preview_cast": [
       "\"combat.preview_cast"

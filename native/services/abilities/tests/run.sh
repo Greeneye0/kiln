@@ -175,6 +175,13 @@ PYCODE
 g++ "${flags[@]}" -I"$out" "$here/events_test.cpp" -o "$out/events_test"
 "$out/events_test"
 
+# program room (since 0.2.0-dev.33.40): the world's list made longer, on memory laid out as the game's, with engine.cpp's own
+# map code and a create, a destroy and a find that do what the game's do
+g++ "${flags[@]}" -I"$here/../../content/tests/host" -Wno-unused-parameter -Wno-unused-function -ffunction-sections -fdata-sections \
+    "$here/program_grow_test.cpp" -Wl,--gc-sections -o "$out/program_grow_test"
+"$out/program_grow_test"
+# end program room
+
 # #108: the program lifecycle across world changes (add_program, refresh_programs, check_programs_ready, on_world)
 # against a fake ImpactRegistry: the same registry address again, another one, a stop that is never seen. Twice: with
 # ASan/UBSan, and with TSan for the stop on the destroying thread against the tick thread's registrations.
@@ -185,7 +192,8 @@ s = Path(sys.argv[1]).read_text()
 programs = s[s.index("// ---- programs ----"):s.index("// ------------------------------------------------------------------------------------------- Pre")]
 ready = s[s.index("void check_programs_ready()"):s.index("\nvoid expire()")]
 stop = s[s.index("void KILN_CALL on_world("):s.index("// ------------------------------------------------------------------------------------------- table")]
-Path(sys.argv[2]).write_text(programs + "\n" + ready + "\n" + stop)
+pre = s[s.index("void programs_pre()"):s.index("\nvoid KILN_CALL on_pre(")]
+Path(sys.argv[2]).write_text(programs + "\n" + ready + "\n" + pre + "\n" + stop)
 PYCODE
 g++ "${flags[@]}" -I"$out" "$here/programs_test.cpp" "$here/../verify.cpp" -o "$out/programs_test"
 "$out/programs_test"
