@@ -50,7 +50,7 @@ function GamesGroup() {
   }, onError: (e) => toast.error(e) });
   const v = s.data;
   return (
-    <Group id="games" items={["games.list", "games.add", "defaultGame", "backUpSaves", "memoryNotice", "savesKeep", "steamcmd"]} hint={t("settings.rows.games")}
+    <Group id="games" items={["games.list", "games.add", "defaultGame", "backUpSaves", "savesKeep", "memoryNotice", "steamcmd"]} hint={t("settings.rows.games")}
       actions={<Button size="s" icon={<RefreshCw />} loading={detect.isPending} onClick={() => detect.mutate()}>{t("settings.games.detect")}</Button>}>
       {showList && (games.length === 0 ? <span className="k-hint k-st-note">{t("settings.games.none")}</span> : (
         <div className="k-list k-st-items" data-setting="games.list">
@@ -74,12 +74,12 @@ function GamesGroup() {
           control={<Toggle id="st-back-up-saves" checked={v.backUpSaves !== false} onChange={(on) => set({ backUpSaves: on })} />} />
       )}
       {v && (
-        <SettingRow id="memoryNotice" htmlFor="st-memory-notice" testId="memory-notice-row"
-          control={<Toggle id="st-memory-notice" checked={v.memoryNotice !== false} onChange={(on) => set({ memoryNotice: on })} />} />
-      )}
-      {v && (
         <SettingRow id="savesKeep" htmlFor="st-keep"
           control={<NumberInput id="st-keep" integer min={1} max={100} value={v.savesKeep} onCommit={(n) => set({ savesKeep: n })} style={{ width: 96 }} />} />
+      )}
+      {v && (
+        <SettingRow id="memoryNotice" htmlFor="st-memory-notice" testId="memory-notice-row"
+          control={<Toggle id="st-memory-notice" checked={v.memoryNotice !== false} onChange={(on) => set({ memoryNotice: on })} />} />
       )}
       {v && <SteamCmdRow path={v.steamcmdPath ?? null} />}
       {startFor && <StartModal game={startFor.game} added={startFor.added} open onClose={() => setStartFor(null)} />}
