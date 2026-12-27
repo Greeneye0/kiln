@@ -67,16 +67,17 @@ void weather_tests() {
 
     // The queue: a full one takes nothing and says so (a refusal for now, not "unavailable"); its room is exact.
     {
-        WeatherQueue<int> q;
+        struct Op { KilnOwner owner; int n; };
+        WeatherQueue<Op> q;
         check(q.room() == 256, "an empty queue has room for 256");
         int pushed = 0;
-        while (q.push(pushed) == KILN_OK) ++pushed;
+        while (q.push({0, pushed}) == KILN_OK) ++pushed;
         check(pushed == 256 && q.room() == 0, "256 requests fit");
-        check(q.push(1) == KILN_ERR_BUFFER_TOO_SMALL, "the 257th is refused as a full queue (KILN_ERR_BUFFER_TOO_SMALL)");
+        check(q.push({0, 1}) == KILN_ERR_BUFFER_TOO_SMALL, "the 257th is refused as a full queue (KILN_ERR_BUFFER_TOO_SMALL)");
         check(q.take().size() == 256 && q.room() == 256, "the weather update takes them all");
-        q.push(1); q.push(2); q.push(3);
-        std::vector<int> old;
-        q.expire([](int x) { return x != 2; }, &old);
+        q.push({0, 1}); q.push({0, 2}); q.push({0, 3});
+        std::vector<Op> old;
+        q.expire([](Op x) { return x.n != 2; }, &old);
         check(old.size() == 2 && q.room() == 255, "expired requests leave the queue, the rest stay");
     }
 
@@ -92,6 +93,14 @@ void weather_tests() {
         const std::vector<Op> left = q.take();
         check(dropped.size() == 2 && dropped[0].n == 2 && dropped[1].n == 4, "a removed mod's waiting requests leave the queue unrun");
         check(left.size() == 2 && left[0].n == 1 && left[1].n == 3, "another mod's waiting requests stay, in their order");
+        // The submitter already checked the owner, then the client thread retired it before the queue lock.
+        std::thread observer([&] {
+            kiln::retire::mark(removed);
+            weather_drop_owner(q, removed, &dropped);
+        });
+        observer.join();
+        check(q.push({removed, 5}) == KILN_ERR_REVOKED && q.room() == 256,
+              "a request cannot enter the queue after the observer swept it");
     }
 
     // What a request leaves for the layer's next change: a release with now makes the game's coming roll Kiln's; a set

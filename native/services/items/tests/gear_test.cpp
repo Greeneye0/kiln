@@ -531,19 +531,31 @@ void per_instance() {
     all = true;
     for (uint32_t e = 40000; e < 40000 + cap; ++e) all = all && t.set(e, P, 2.0f, 0.0f, e + 7);
     check(all && !t.set(39999, P, 2.0f, 0.0f, 1), "table, gone items: a full table refuses a new item");
-    uint32_t dropped = t.prune([](uint32_t e) { return e < 45000 ? 0u : e + 7; });
+    auto sweep = [&](auto peek) {
+        uint32_t total = 0, most = 0;
+        for (int i = 0; i < 128; ++i) {
+            uint32_t reads = 0;
+            total += t.prune([&](uint32_t e) { ++reads; return peek(e); });
+            if (reads > most) most = reads;
+        }
+        check(most <= 128, "scale maintenance checks at most 128 stamps per step, even at capacity");
+        return total;
+    };
+    uint32_t dropped = sweep([](uint32_t e) { return e < 45000 ? 0u : e + 7; });
     check(dropped == 5000 && t.live() == cap - 5000 && t.power(40000) == 1.0f && t.power(44999) == 1.0f && t.power(45000) == 2.0f,
           "table, gone items: the 5000 whose stamp is gone are dropped, the rest kept");
     all = true;
     for (uint32_t e = 60000; e < 65000; ++e) all = all && t.set(e, P, 0.5f, 0.0f, e);
     check(all && t.live() == cap && t.power(64999) == 0.5f && t.power(45000) == 2.0f, "table, gone items: new items take their room");
     auto peek = [](uint32_t e) { return e == 60000 ? 1u : e >= 60000 ? e : e + 7; };
-    dropped = t.prune(peek);
+    dropped = sweep(peek);
     check(dropped == 1 && t.power(60000) == 1.0f && t.power(60001) == 0.5f, "table, gone items: an item whose stamp changed is dropped too");
     t.set(60001, P | KILN_ITEMS_SCALE_ARMOR, 1.0f, 1.0f, 60001);
-    check(t.prune(peek) == 0 && t.live() == cap - 2, "table, gone items: an entry the mod removed is not counted again");
+    check(sweep(peek) == 0 && t.live() == cap - 2, "table, gone items: an entry the mod removed is not counted again");
     t.set(60002, P, 3.0f, 0.0f, 99);
-    check(t.prune(peek) == 1 && t.power(60002) == 1.0f, "table, gone items: a scale set again names the stamp it was set for");
+    check(sweep(peek) == 1 && t.power(60002) == 1.0f, "table, gone items: a scale set again names the stamp it was set for");
+    for (uint32_t e = 70000; e < 70003; ++e) t.set(e, P, 2.0f, 0.f, e);
+    check(!t.set(60002, P, 2.0f, 0.f, 99) && t.live() == cap, "a dead slot cannot raise a full table past capacity");
     t.clear();
     check(t.prune([](uint32_t) { return 0u; }) == 0 && t.live() == 0, "table, gone items: clear forgets the stamps too");
 }
