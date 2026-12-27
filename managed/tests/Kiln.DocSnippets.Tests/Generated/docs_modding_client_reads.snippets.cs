@@ -85,7 +85,7 @@ namespace DocSnippets.docs_modding_client_reads_4
         {
             EntityId chest = default;
             WorldPosition at = default;
-#line 92 "docs/kiln/modding/client-reads.md"
+#line 98 "docs/kiln/modding/client-reads.md"
 if (ClientPlaces.IsChestLooted(chest) == false)
     PointAt("Not looted yet", at);
 #line default
@@ -106,7 +106,7 @@ namespace DocSnippets.docs_modding_client_reads_5
     {
         public async Task Run()
         {
-#line 106 "docs/kiln/modding/client-reads.md"
+#line 112 "docs/kiln/modding/client-reads.md"
 if (GameUserSettings.TryGetBinding(GameAction.Interact, out var use))
     ShowHint("Open: " + use.DisplayName);
 if (GameUserSettings.TryGetVolumes(out var volume))
@@ -128,7 +128,7 @@ namespace DocSnippets.docs_modding_client_reads_6
     {
         public async Task Run()
         {
-#line 131 "docs/kiln/modding/client-reads.md"
+#line 137 "docs/kiln/modding/client-reads.md"
 if (Appearance.ClientOf(Client.LocalPlayer) is { Voice: { IsNone: false } voice })
     PickLines(voice.DisplayName);
 #line default
@@ -148,7 +148,7 @@ namespace DocSnippets.docs_modding_client_reads_7
     {
         public async Task Run()
         {
-#line 144 "docs/kiln/modding/client-reads.md"
+#line 150 "docs/kiln/modding/client-reads.md"
 var me = PlayerStates.Read(Client.LocalPlayer);
 if (me?.ShroudTimeLeft is { } left)
     ShowShroud(left, me.ShroudResistanceMax); // the full time, in seconds
@@ -167,7 +167,7 @@ namespace DocSnippets.docs_modding_client_reads_8
     {
         public async Task Run()
         {
-#line 172 "docs/kiln/modding/client-reads.md"
+#line 178 "docs/kiln/modding/client-reads.md"
 _ = Client.Sessions.Ready; // begin watching the menu and successful destinations
 void PlayAgain()
 {

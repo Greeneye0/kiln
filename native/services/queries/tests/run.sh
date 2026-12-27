@@ -19,8 +19,12 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -c \
     -o "$KILN_OUT/queries-tests/game_functions_core.o"
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
     -I"$KILN_OUT/queries-tests/stubs" -I"$here/../../../core/abi" -I"$here/../../../core/src" \
-    -I"$here/.." -I"$here/../../../third_party" "$here/queries_test.cpp" "$here/../path.cpp" "$here/../water.cpp" "$here/../ground.cpp" "$here/../doors.cpp" "$here/../placement_voxels.cpp" "$here/../cells.cpp" "$KILN_OUT/queries-tests/game_functions_core.o" -pthread -o "$KILN_OUT/queries-tests/queries-test"
+    -I"$here/.." -I"$here/../../../third_party" "$here/queries_test.cpp" "$here/../path.cpp" "$here/../water.cpp" "$here/../ground.cpp" "$here/../shroud.cpp" "$here/../doors.cpp" "$here/../placement_voxels.cpp" "$here/../cells.cpp" "$KILN_OUT/queries-tests/game_functions_core.o" -pthread -o "$KILN_OUT/queries-tests/queries-test"
 "$KILN_OUT/queries-tests/queries-test"
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/shroud_test.cpp" -o "$KILN_OUT/queries-tests/shroud-test"
+"$KILN_OUT/queries-tests/shroud-test"
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" -I"$here/../../../core/src" -I"$here/../../../third_party" "$here/shroud_service_test.cpp" -o "$KILN_OUT/queries-tests/shroud-service-test"
+"$KILN_OUT/queries-tests/shroud-service-test"
 # The playable area and the shroud (kiln#142 G2): production ground.cpp over fake hooks, kiln.types, singletons and FogSample.
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
     -I"$KILN_OUT/queries-tests/stubs" -I"$here/../../../core/abi" -I"$here/../../../core/src" \

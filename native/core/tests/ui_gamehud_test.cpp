@@ -170,6 +170,14 @@ int main() {
     gh::HudEdits grouped;
     KilnUiGameHudPartEdit edge{KILN_UI_GAMEHUD_PART_MAP_EDGE, KILN_UI_GAMEHUD_PART_HIDDEN, 0, 0, 1, 0};
     CHECK(grouped.split(nullptr, 0) && !grouped.hide_edge, "idle never requests an edge hook");
+    CHECK(!grouped.hide_message, "idle needs no Shroud message hook");
+    KilnUiGameHudPartEdit both[]{edge, edge};
+    both[1].id = KILN_UI_GAMEHUD_PART_SHROUD_MESSAGE;
+    CHECK(grouped.split(both, 2) && grouped.hide_message && grouped.hide_edge && !grouped.count, "independent warnings and edge");
+    both[0] = both[1];
+    CHECK(!grouped.split(both, 2), "reject duplicate messages");
+    both[0].scale = 2;
+    CHECK(!grouped.split(both, 1), "message is hide only");
     CHECK(grouped.split(&edge, 1) && grouped.hide_edge && grouped.count == 0, "edge has no HUD scope");
     KilnUiGameHudPartEdit all[15]{};
     for (uint32_t i = 0; i < 15; ++i) {

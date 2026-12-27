@@ -373,7 +373,9 @@ One place where a function calls another. A native mod wraps just that call by i
 
 | Named call | Display name | Goes to | Side | Thread | What it is |
 |---|---|---|---|---|---|
+| `ui.mapCanvasDraw#picture` | Map Canvas Draw: Look up a map tile | `ui.mapPicture` | client | clientMain | Look up a map tile. |
 | `ui.chestFooter#hintBar` | Chest Footer Draw: Hint Bar | `ui.actionHints` | client | clientMain | Draws the chest window's key hints. |
+| `ui.itemDetail#textColumnEnd` | Item Detail Tooltip Draw: Close the text column | `ui.frameEnd` | client | clientMain | Close the text column. |
 | `combat.graphEval#nodeEval` | Animation Graph Evaluator: Node Evaluation | `combat.graphNodeEval` | client | jobWorker | Evaluates a node of the animation graph. |
 | `ui.actionHints#hint` | Action Hints Bar: Hint | `ui.actionHint` | client | clientMain | Draws one key hint of the bar; runs once per hint. |
 | `client.inputWriter#cameraView` | Client Input Writer: Camera View | `camera.transform` | client | clientMain | Reads where the camera looks, for the input sent with this frame. |
@@ -410,6 +412,7 @@ One place where a function calls another. A native mod wraps just that call by i
 | `players.motion#nextRow` | Player Motion System: Next Row | `world.iterNext` | both | jobWorker | Asks for the next row at the end of the loop. |
 | `players.glider#firstRow` | Glider System: First Row | `world.iterNext` | both | jobWorker | Asks for the first row before the loop. |
 | `players.glider#nextRow` | Glider System: Next Row | `world.iterNext` | both | jobWorker | Asks for the next row at the end of the loop. |
+| `ui.mapInput#pinEditor` | World Map Input: Edit a custom pin name | `ui.pinEditor` | client | clientMain | Edit a custom pin name. |
 | `ui.mapMarkerMenu#travelCheck` | Map Marker Menu: Travel Check | `players.travelRefusal` | client | clientMain | Whether the marker menu's fast travel may be used now. |
 | `ui.playSelectTile#picture` | Play Tile Picture | `ui.image` | client | clientMain | Resolves the background image inside a Play tile. |
 | `players.jumpStep#jumpLearned` | Jump Step: Jump Skill Check | `skills.isUnlocked` | both | jobWorker | Whether the player has learned the skill this jump needs. |
@@ -457,6 +460,7 @@ One place where a function calls another. A native mod wraps just that call by i
 | `ui.airborneHints#cancelHint` | Airborne Action Hints: Cancel Hint | `ui.hintRow` | client | clientMain | Draws the second of the four key hints: cancel. |
 | `ui.collectionMenu#hintBar` | Collection Menu: Hint Bar | `ui.actionHints` | client | clientMain | Draws the window's key hints. |
 | `ui.survivalMeters#shroudTimer` | Survival Meters: Shroud Timer | `ui.hudShroudTimer` | client | clientMain | Draws the Shroud timer: the first of the two places. |
+| `ui.survivalMeters#shroudMessage` | Survival Meters: Draw the message below the timer | `ui.hudShroudMessage` | client | clientMain | Draw the message below the timer. |
 | `ui.itemDetailFooter#hintBar` | Item Detail Footer: Hint Bar | `ui.actionHints` | client | clientMain | Draws the window's key hints. |
 | `ui.travelPrompt#travelCheck` | Travel Prompt: Travel Check | `players.travelRefusal` | client | clientMain | Whether the player may fast travel now. |
 | `ui.loreMenu#hintBar` | Lore Menu: Hint Bar | `ui.actionHints` | client | clientMain | Draws the window's key hints. |
@@ -483,6 +487,15 @@ One place where a function calls another. A native mod wraps just that call by i
 | `items.inventorySetup#rowsBegin` | Inventory Setup System: Rows Begin | `world.iterBegin` | both | jobWorker | Starts the walk over the program's rows. |
 | `items.inventorySetupInit#rowsBegin` | Inventory Setup Init System: Rows Begin | `world.iterBegin` | both | jobWorker | Starts the walk over the program's rows. |
 | `ui.unlockedRecipes#rowsBegin` | Unlocked Recipes UI System: Rows Begin | `world.iterBegin` | client | jobWorker | Starts the walk over the program's rows. |
+| `build.tileReads#firstPoll` | Finished Tile Reads: First finished tile | `build.tilePoll` | both | any | First finished tile. |
+| `build.tileReads#nextPoll` | Finished Tile Reads: Next finished tile | `build.tilePoll` | both | any | Next finished tile. |
+| `ui.mapPictureJob#copy` | Map Picture Loading Job: Copy the loaded picture | `ui.mapPictureCopy` | client | jobWorker | Copy the loaded picture. |
+| `ui.shroudSounds#deadly` | Shroud Sounds: Enter deadly Shroud | `ui.playSound` | client | clientMain | Enter deadly Shroud. |
+| `ui.shroudSounds#enter` | Shroud Sounds: Enter normal Shroud | `ui.playSoundPaused` | client | clientMain | Enter normal Shroud. |
+| `ui.lootHud#itemView` | Loot Window: Show the selected item | `ui.itemView` | client | clientMain | Show the selected item. |
+| `world.shroudStep#update` | World Shroud Step: Apply the world mapping | `world.shroudUpdate` | both | serverTick | Apply the world mapping. |
+| `world.shroudCreate#update` | Create Shroud Mapping: First update of a new mapping | `world.shroudUpdate` | both | any | First update of a new mapping. |
+| `world.shroudClientStep#update` | Client Shroud Step: Apply the client mapping | `world.shroudUpdate` | client | clientMain | Apply the client mapping. |
 
 ## Functions in detail
 

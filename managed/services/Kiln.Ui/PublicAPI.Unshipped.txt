@@ -2301,6 +2301,7 @@ static Kiln.Ui.NativePanel.UnavailableReason.get -> string!
 Kiln.GameHint.OnItemCard.get -> bool
 Kiln.GameHint.OnItemCard.init -> void
 Kiln.GameHudPart.MapEdge = 14 -> Kiln.GameHudPart
+Kiln.GameHudPart.ShroudMessage = 15 -> Kiln.GameHudPart
 Kiln.SlotCorner
 Kiln.SlotCorner.TopLeft = 0 -> Kiln.SlotCorner
 Kiln.SlotCorner.TopRight = 1 -> Kiln.SlotCorner

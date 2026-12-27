@@ -65,6 +65,7 @@ native/services/players/player_input.cpp	raw_hook 1, symbol_lookup 1
 native/services/players/step_holds.cpp	raw_hook 2, symbol_lookup 1
 native/services/queries/cells.cpp	fn_cast 4, symbol_lookup 1
 native/services/queries/queries.cpp	symbol_lookup 1
+native/services/queries/shroud.cpp	fn_cast 1
 native/services/queries/water.cpp	symbol_lookup 1
 native/services/recipe_list.h	symbol_lookup 1
 native/services/repl/messages.cpp	symbol_lookup 5

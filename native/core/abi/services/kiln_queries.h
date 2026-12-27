@@ -452,7 +452,7 @@ typedef struct KilnQueryRayUsage { /* 64 bytes */
 } KilnQueryRayUsage;
 
 typedef struct KilnQueriesApi {
-    KilnServiceHeader header; /* { sizeof(KilnQueriesApi) = 240 (216 before 1.0, 200 before 0.2.0-dev.33.7, 192 before 0.2.0-dev.33.3, 176 before dev.33, 160 before kiln#142 G2, 104 before 0.2.47, 80 before
+    KilnServiceHeader header; /* { sizeof(KilnQueriesApi) = 248 (216 before 1.0, 200 before 0.2.0-dev.33.7, 192 before 0.2.0-dev.33.3, 176 before dev.33, 160 before kiln#142 G2, 104 before 0.2.47, 80 before
                                  0.2.0-dev.32.17, 72 before 0.2.0-dev.32.14, 56 before 0.2.0-dev.32), KILN_QUERIES_VERSION } */
     KilnResult(KILN_CALL* ray_voxels)(const KilnQueryRayRequest* request, KilnQueryRayResult* out);
     KilnResult(KILN_CALL* entities)(const KilnQueryEntityRequest* request, KilnEntity* out, uint32_t capacity,
@@ -623,6 +623,12 @@ typedef struct KilnQueriesApi {
      * KILN_ERR_INVALID_ARGUMENT: also an empty component; else as entities. */
     KilnResult(KILN_CALL* entities_with_by)(KilnOwner owner, KilnStr component, const KilnQueryEntityRequest* request,
                                             KilnEntity* out, uint32_t capacity, KilnQueryEntityResult* result);
+    /* Since 1.0, for Kiln.Quests. On the server tick thread, game != NULL reads the original
+     * removed set (one 0/1 per patch). Otherwise replace this session's complete overlay, count
+     * zero releases it. KILN_WORLD_SERVER includes the host's player, KILN_WORLD_CLIENT is for
+     * a joined game. The 256 Shroud kinds fit in a byte. Check header.size before use. */
+    KilnResult(KILN_CALL* shroud_patches)(uint32_t kind, uint32_t session, const uint32_t* patches,
+                                        const uint8_t* cleared, uint32_t count, uint8_t* game);
 } KilnQueriesApi;
 
 /* ---- the world's own cells: the ground under a point, and how far a ball or a box is free (since 0.2.0-dev.33.28) -------

@@ -2590,6 +2590,7 @@
       "chat": "Chat",
       "notifications": "Notifications",
       "map_edge": "Map edge",
+      "shroud_message": "Shroud warning",
       "multitool": "Multitool",
       "stamina_ring": "Stamina ring"
     }

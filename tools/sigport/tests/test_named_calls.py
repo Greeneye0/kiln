@@ -80,6 +80,20 @@ def rel_target(image, at):
 
 
 class Names(unittest.TestCase):
+    def test_shroud_map_and_loot_calls(self):
+        shared = {"world.shroudStep#update": "world.shroudUpdate", "world.shroudCreate#update": "world.shroudUpdate",
+                  "build.tileReads#firstPoll": "build.tilePoll", "build.tileReads#nextPoll": "build.tilePoll"}
+        client = {"world.shroudClientStep#update": "world.shroudUpdate", "ui.mapPictureJob#copy": "ui.mapPictureCopy",
+                  "ui.mapCanvasDraw#picture": "ui.mapPicture", "ui.survivalMeters#shroudMessage": "ui.hudShroudMessage",
+                  "ui.shroudSounds#deadly": "ui.playSound", "ui.shroudSounds#enter": "ui.playSoundPaused",
+                  "ui.mapInput#pinEditor": "ui.pinEditor", "ui.lootHud#itemView": "ui.itemView",
+                  "ui.itemDetail#textColumnEnd": "ui.frameEnd"}
+        for side in ("client", "server"):
+            found = {name: target["id"] for name, _, _, target in calls(side)}
+            for name, expected in (shared | client).items():
+                with self.subTest(side=side, name=name):
+                    self.assertEqual(expected if side == "client" or name in shared else None, found.get(name))
+
     def test_every_name_is_unique_and_goes_to_a_listed_function_of_its_side(self):
         for side in ("client", "server"):
             seen = set()
@@ -185,6 +199,16 @@ class Exe:
 
 class ClientCalls(Exe, unittest.TestCase):
     side = "client"
+
+    def test_map_picture_copy_has_the_three_copy_markers(self):
+        # Deshrouded 1.1.0 (MIT, Copyright (c) 2026 Greeneye0). The adjacent poll
+        # has none of these accesses. Both instructions are calls inside this job.
+        at = self.rva("ui/MapPictureJob.CopyCall")
+        target = rel_target(self.image, at)
+        self.assertEqual(self.rva("ui/MapPictureCopy"), target)
+        markers = ("80 BB 84 00 00 00 03", "49 8B 86 90 00 00 00", "8B 7B 68")
+        code = self.image.img[target:target + 0x700]
+        self.assertEqual([3, 3, 1], [code.count(bytes.fromhex(marker)) for marker in markers])
 
 
 class ServerCalls(Exe, unittest.TestCase):

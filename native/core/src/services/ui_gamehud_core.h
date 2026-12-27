@@ -27,22 +27,24 @@ inline uint32_t select_hints(bool main, const KilnUiGameHint* hints, uint32_t co
     return n;
 }
 
-// The map frame has no HUD scope or transform. Keep the original scope ids and array sizes.
+// The map edge and Shroud warning have no layout transform. Keep the original scope ids and array sizes.
 struct HudEdits {
     KilnUiGameHudPartEdit scopes[KILN_UI_GAMEHUD_PART_COUNT]{};
     uint32_t count = 0;
     bool hide_edge = false;
+    bool hide_message = false;
 
     bool split(const KilnUiGameHudPartEdit* edits, uint32_t n) {
-        if ((n && !edits) || n > KILN_UI_GAMEHUD_PART_COUNT + 1) return false;
+        if ((n && !edits) || n > KILN_UI_GAMEHUD_PART_COUNT + 2) return false;
         count = 0;
-        hide_edge = false;
+        hide_edge = hide_message = false;
         for (uint32_t i = 0; i < n; ++i) {
             const auto& e = edits[i];
-            if (e.id == KILN_UI_GAMEHUD_PART_MAP_EDGE) {
-                if (hide_edge || e.flags != KILN_UI_GAMEHUD_PART_HIDDEN || e.dx != 0 || e.dy != 0 || e.scale != 1 || e.reserved)
+            if (e.id == KILN_UI_GAMEHUD_PART_MAP_EDGE || e.id == KILN_UI_GAMEHUD_PART_SHROUD_MESSAGE) {
+                bool& hidden = e.id == KILN_UI_GAMEHUD_PART_MAP_EDGE ? hide_edge : hide_message;
+                if (hidden || e.flags != KILN_UI_GAMEHUD_PART_HIDDEN || e.dx != 0 || e.dy != 0 || e.scale != 1 || e.reserved)
                     return false;
-                hide_edge = true;
+                hidden = true;
             } else {
                 if (count == KILN_UI_GAMEHUD_PART_COUNT) return false;
                 scopes[count++] = e;

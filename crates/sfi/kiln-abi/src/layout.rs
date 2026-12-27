@@ -1896,12 +1896,13 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_client_places::KilnClientPlace, x) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_client_places::KilnClientPlace, y) == 24);
     assert!(core::mem::offset_of!(crate::services::kiln_client_places::KilnClientPlace, z) == 32);
-    assert!(core::mem::size_of::<crate::services::kiln_client_places::KilnClientPlacesApi>() == 32);
+    assert!(core::mem::size_of::<crate::services::kiln_client_places::KilnClientPlacesApi>() == 40);
     assert!(core::mem::align_of::<crate::services::kiln_client_places::KilnClientPlacesApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_client_places::KilnClientPlacesApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_client_places::KilnClientPlacesApi, graves) == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_client_places::KilnClientPlacesApi, altars) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_client_places::KilnClientPlacesApi, tracked_quest) == 24);
+    assert!(core::mem::offset_of!(crate::services::kiln_client_places::KilnClientPlacesApi, altar_rename) == 32);
     assert!(core::mem::size_of::<crate::services::kiln_client_skill_input::KilnSkillInputRequest>() == 16);
     assert!(core::mem::align_of::<crate::services::kiln_client_skill_input::KilnSkillInputRequest>() == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_client_skill_input::KilnSkillInputRequest, size) == 0);
@@ -7867,7 +7868,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_queries::KilnQueryRayUsage, max_microseconds) == 52);
     assert!(core::mem::offset_of!(crate::services::kiln_queries::KilnQueryRayUsage, owners) == 56);
     assert!(core::mem::offset_of!(crate::services::kiln_queries::KilnQueryRayUsage, written) == 60);
-    assert!(core::mem::size_of::<crate::services::kiln_queries::KilnQueriesApi>() == 240);
+    assert!(core::mem::size_of::<crate::services::kiln_queries::KilnQueriesApi>() == 248);
     assert!(core::mem::align_of::<crate::services::kiln_queries::KilnQueriesApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_queries::KilnQueriesApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_queries::KilnQueriesApi, ray_voxels) == 8);
@@ -7899,6 +7900,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_queries::KilnQueriesApi, ray_usage) == 216);
     assert!(core::mem::offset_of!(crate::services::kiln_queries::KilnQueriesApi, colliders_by) == 224);
     assert!(core::mem::offset_of!(crate::services::kiln_queries::KilnQueriesApi, entities_with_by) == 232);
+    assert!(core::mem::offset_of!(crate::services::kiln_queries::KilnQueriesApi, shroud_patches) == 240);
     assert!(core::mem::size_of::<crate::services::kiln_queries::KilnQueryGroundRequest>() == 40);
     assert!(core::mem::align_of::<crate::services::kiln_queries::KilnQueryGroundRequest>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_queries::KilnQueryGroundRequest, size) == 0);

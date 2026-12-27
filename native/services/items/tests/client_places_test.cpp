@@ -34,6 +34,7 @@ struct Constant {
     int64_t value;
 };
 constexpr Constant kConstants[] = {
+    {"places/client.altar_permissions", 0x10},
     {"places/client.graves", 0x40},       {"places/client.altars", 0x80},         {"places/client.grave_stride", 160},
     {"places/client.grave_position", 16}, {"places/client.base_stride", 3016},    {"places/client.base_altars", 40},
     {"places/client.base_altar_count", 48}, {"places/client.altar_stride", 72},   {"places/client.altar_entity", 0},
@@ -112,6 +113,14 @@ int main() {
 
     client_places::publish(&api, 7);
     CHECK(table && table->header.size == sizeof(KilnClientPlacesApi) && lookups == 0);  // nothing until a mod asks
+    uint8_t open = 1;
+    CHECK(table->altar_rename(71, nullptr, 0, &open) == KILN_ERR_NOT_FOUND && !open);
+    play[0x10] = 0x10;
+    CHECK(client_places::allowed(reinterpret_cast<uintptr_t>(play), 71));
+    CHECK(!client_places::allowed(reinterpret_cast<uintptr_t>(play), 99));
+    CHECK(table->altar_rename(71, nullptr, 0, nullptr) == KILN_ERR_UNAVAILABLE);  // no game functions
+    play[0x10] = 0;
+    lookups = 0;
 
     KilnClientPlace out[8];
     out[0].size = sizeof(KilnClientPlace);

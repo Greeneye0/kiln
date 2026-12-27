@@ -936,6 +936,30 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `ui.settingOptionBool` | Setting Option Widget (Bool) | client | clientMain | internal | call | `ui.native_pass.option` | `ui/SettingOptionBool` | - |
 | `ui.playStateUiOpacity` | Play State UI Opacity Scope | client | clientMain | internal | taps only | `ui.game_hud_play_hide` | `ui/PlayStateUiOpacity` | opacity |
 | `gameplay.offerDistance` | Interaction Offer Distance | both | jobWorker | internal | after | `gameplay.offer_reach` | `gameplay/OfferDistance` | - |
+| `world.shroudSet` | Set Shroud Patch | both | any | internal | call, observe | `-` | `world/ShroudSet` | - |
+| `world.shroudUpdate` | Update Shroud Mapping | both | any | internal | observe | `-` | `world/ShroudUpdate` | - |
+| `saves.checkHeader` | Check Save Header | both | any | internal | observe | `-` | `saves/CheckHeader` | - |
+| `saves.start` | Start Save | both | any | internal | observe | `-` | `saves/Start` | - |
+| `build.tilePoll` | Poll Tile Read | both | any | internal | observe | `-` | `build/TilePoll` | - |
+| `build.tileReads` | Finished Tile Reads | both | any | internal | taps only | `-` | `build/TileReads` | - |
+| `render.fogModelLoad` | Load Fog Model | client | render | internal | observe | `-` | `render/FogModelLoad` | - |
+| `render.fogModelUpdate` | Update Fog Models | client | render | internal | observe | `-` | `render/FogModelUpdate` | - |
+| `ui.mapPictureJob` | Map Picture Loading Job | client | jobWorker | internal | taps only | `-` | `ui/MapPictureJob` | - |
+| `ui.mapPictureCopy` | Copy Map Picture | client | jobWorker | internal | observe | `-` | `ui/MapPictureCopy` | - |
+| `ui.mapPicture` | Map Picture | client | clientMain | internal | observe | `-` | `ui/MapPicture` | - |
+| `ui.hudShroudMessage` | Shroud Message | client | clientMain | internal | observe | `-` | `ui/HudShroudMessage` | - |
+| `ui.shroudSounds` | Shroud Sounds | client | clientMain | internal | taps only | `-` | `ui/ShroudSounds` | - |
+| `ui.playSoundPaused` | Play Sound with Delay | client | clientMain | internal | observe | `-` | `ui/PlaySoundPaused` | - |
+| `quests.playerHas` | Test Player Knowledge | both | any | internal | call, observe | `-` | `quests/PlayerHas` | - |
+| `assets.resourceGet` | Hold Loaded Resource | both | any | internal | call, observe | `-` | `assets/ResourceGet` | - |
+| `assets.resourceRelease` | Release Resource | both | any | internal | call, observe | `-` | `assets/ResourceRelease` | - |
+| `ui.pinEditor` | Pin Name Editor | client | clientMain | internal | observe | `-` | `ui/PinEditor` | - |
+| `ui.altarRename` | Rename Flame Altar | client | clientMain | internal | call, observe | `-` | `ui/AltarRename` | - |
+| `ui.lootHud` | Loot Window | client | clientMain | internal | taps only | `-` | `ui/LootHud` | - |
+| `ui.itemView` | Item View | client | clientMain | internal | observe | `-` | `ui/ItemView` | - |
+| `world.shroudStep` | World Shroud Step | both | serverTick | internal | taps only | `-` | `world/ShroudStep` | - |
+| `world.shroudCreate` | Create Shroud Mapping | both | any | internal | taps only | `-` | `world/ShroudCreate` | - |
+| `world.shroudClientStep` | Client Shroud Step | client | clientMain | internal | taps only | `-` | `world/ShroudClientStep` | - |
 
 ## Signatures and taps
 
@@ -1851,6 +1875,10 @@ Draws the interactive world map canvas; Kiln captures zoom/pan/cursor view state
 - Parameters: scope: opaquePtr (rcx), view: constOpaquePtr (rdx)
 - Returns: `void`
 
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `ui.mapCanvasDraw#picture` | Map Canvas Draw: Look up a map tile | `ui.mapPicture` | client | `ui/MapCanvasDraw.PictureCall` | Look up a map tile. |
+
 ### `ui.entityScreenToggle`
 
 Toggles or opens a HUD screen (used by map control to open the map tab).
@@ -2058,6 +2086,10 @@ Draws an item tooltip/detail panel; hooked to maintain a per-thread detail stack
 | `afterStats` | `ui/DetailAfterStats` | observe | no | `-` | itemInfo:opaquePtr (r15) | - |
 | `contentEnd` | `ui/DetailContentEnd` | observe | no | `ui.tooltip.lines` | itemInfo:opaquePtr (r15), frameBase:opaquePtr (rbp) | - |
 | `linesAppend` | `ui/DetailLinesAppend` | observe | no | `-` | itemInfo:opaquePtr (r15), frameBase:opaquePtr (rbp) | - |
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `ui.itemDetail#textColumnEnd` | Item Detail Tooltip Draw: Close the text column | `ui.frameEnd` | client | `ui/ItemDetail.TextColumnEndCall` | Close the text column. |
 
 ### `ui.statValueDraw`
 
@@ -9264,6 +9296,10 @@ Handles the mouse, the keys and the controller on the open world map for one fra
 - Parameters: widget: opaquePtr (rcx), mapState: opaquePtr (rdx)
 - Returns: `void`
 
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `ui.mapInput#pinEditor` | World Map Input: Edit a custom pin name | `ui.pinEditor` | client | `ui/MapInput.PinEditorCall` | Edit a custom pin name. |
+
 ### `ui.mapFilterMenu`
 
 Draws the box with the marker filters on the world map for one frame. Watch out: a hook that skips it also takes the clicks on the filters away. Kiln's own way: MapGameMarkers.SetRules and Map.AddLayer.
@@ -10853,6 +10889,7 @@ Draws the survival meters and their warnings. Listed for the named calls inside 
 | Named call | Display name | Goes to | Side | Symbol | Notes |
 |---|---|---|---|---|---|
 | `ui.survivalMeters#shroudTimer` | Survival Meters: Shroud Timer | `ui.hudShroudTimer` | client | `ui/SurvivalMeters.ShroudTimerCall` | Draws the Shroud timer: the first of the two places. |
+| `ui.survivalMeters#shroudMessage` | Survival Meters: Draw the message below the timer | `ui.hudShroudMessage` | client | `ui/SurvivalMeters.ShroudMessageCall` | Draw the message below the timer. |
 
 ### `ui.itemDetailFooter`
 
@@ -11179,4 +11216,274 @@ Squared collider distance in the game's interaction picker. Only the call from i
 - Stability: internal; capability: `gameplay.offer_reach`
 - Parameters: query: opaquePtr (rcx), hits: opaquePtr (rdx), root: u32 (r8), feet: opaquePtr (r9)
 - Returns: `f32`
+
+### `world.shroudSet`
+
+Changes one patch in the mapping's removed set. Zero clears it. Only on the thread updating this mapping.
+
+- Stable id: `0x003604e2`
+- Symbol: `world/ShroudSet` (both, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: mapping: opaquePtr (rcx), patch: u32 (edx), shroudOn: u8 (r8b)
+- Returns: `void`
+
+### `world.shroudUpdate`
+
+Applies removed patches to the Shroud levels and cleared bits of one mapping.
+
+- Stable id: `0x003604e3`
+- Symbol: `world/ShroudUpdate` (both, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: mapping: opaquePtr (rcx)
+- Returns: `void`
+
+### `saves.checkHeader`
+
+Checks the header of a save being read. The returned header belongs to the game.
+
+- Stable id: `0x003604e4`
+- Symbol: `saves/CheckHeader` (both, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: bytes: opaquePtr (rcx)
+- Returns: `opaquePtr`
+
+### `saves.start`
+
+Starts writing a save, including its key and world or character id.
+
+- Stable id: `0x003604e5`
+- Symbol: `saves/Start` (both, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: output: opaquePtr (rcx), writer: opaquePtr (rdx), key: constOpaquePtr (r8), id: constOpaquePtr (r9), name: opaquePtr (stack0), account: u64 (stack1)
+- Returns: `opaquePtr`
+
+### `build.tilePoll`
+
+Takes one finished read from the queue. The output is valid only on success.
+
+- Stable id: `0x003604e6`
+- Symbol: `build/TilePoll` (both, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: output: opaquePtr (rcx), queue: opaquePtr (rdx)
+- Returns: `bool`
+
+### `build.tileReads`
+
+Collects finished voxel tile reads, from the first poll through the end of the queue.
+
+- Stable id: `0x003604e7`
+- Symbol: `build/TileReads` (both, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `build.tileReads#firstPoll` | Finished Tile Reads: First finished tile | `build.tilePoll` | both | `build/TileReads.FirstPollCall` | First finished tile. |
+| `build.tileReads#nextPoll` | Finished Tile Reads: Next finished tile | `build.tilePoll` | both | `build/TileReads.NextPollCall` | Next finished tile. |
+
+### `render.fogModelLoad`
+
+Loads a fog model for drawing. The handle is borrowed.
+
+- Stable id: `0x003604e8`
+- Symbol: `render/FogModelLoad` (client, render, win64)
+- Stability: internal; capability: `-`
+- Parameters: manager: opaquePtr (rcx), handle: constOpaquePtr (rdx)
+- Returns: `void`
+
+### `render.fogModelUpdate`
+
+Updates the fog models of the scene for one level.
+
+- Stable id: `0x003604e9`
+- Symbol: `render/FogModelUpdate` (client, render, win64)
+- Stability: internal; capability: `-`
+- Parameters: scene: opaquePtr (rcx), level: constOpaquePtr (rdx)
+- Returns: `void`
+
+### `ui.mapPictureJob`
+
+Loads pictures for the map. Listed for the copy inside the job.
+
+- Stable id: `0x003604ea`
+- Symbol: `ui/MapPictureJob` (client, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `ui.mapPictureJob#copy` | Map Picture Loading Job: Copy the loaded picture | `ui.mapPictureCopy` | client | `ui/MapPictureJob.CopyCall` | Copy the loaded picture. |
+
+### `ui.mapPictureCopy`
+
+Copies picture data in a loading job.
+
+- Stable id: `0x003604eb`
+- Symbol: `ui/MapPictureCopy` (client, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: job: opaquePtr (rcx)
+- Returns: `void`
+
+### `ui.mapPicture`
+
+Looks up one picture for the map canvas.
+
+- Stable id: `0x003604ec`
+- Symbol: `ui/MapPicture` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: ui: opaquePtr (rcx), image: opaquePtr (rdx), key: constOpaquePtr (r8)
+- Returns: `opaquePtr`
+
+### `ui.hudShroudMessage`
+
+Draws the message below the Shroud timer.
+
+- Stable id: `0x003604ed`
+- Symbol: `ui/HudShroudMessage` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: state: opaquePtr (rcx), animation: opaquePtr (rdx)
+- Returns: `void`
+
+### `ui.shroudSounds`
+
+Plays the sounds on entering normal or deadly Shroud.
+
+- Stable id: `0x003604ee`
+- Symbol: `ui/ShroudSounds` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `ui.shroudSounds#deadly` | Shroud Sounds: Enter deadly Shroud | `ui.playSound` | client | `ui/ShroudSounds.DeadlyCall` | Enter deadly Shroud. |
+| `ui.shroudSounds#enter` | Shroud Sounds: Enter normal Shroud | `ui.playSoundPaused` | client | `ui/ShroudSounds.EnterCall` | Enter normal Shroud. |
+
+### `ui.playSoundPaused`
+
+Plays a UI sound with a wait before it may play again.
+
+- Stable id: `0x003604ef`
+- Symbol: `ui/PlaySoundPaused` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: last: opaquePtr (rcx), sound: opaquePtr (rdx), wait: s64 (r8)
+- Returns: `u64`
+
+### `quests.playerHas`
+
+Tests one knowledge entry for a player in the current registry.
+
+- Stable id: `0x003604f0`
+- Symbol: `quests/PlayerHas` (both, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: registry: opaquePtr (rcx), knowledge: constOpaquePtr (rdx), player: s32 (r8d)
+- Returns: `bool`
+
+### `assets.resourceGet`
+
+Holds a loaded resource. Release a successful result with assets.resourceRelease on the same registry.
+
+- Stable id: `0x003604f1`
+- Symbol: `assets/ResourceGet` (both, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: output: opaquePtr (rcx), registry: opaquePtr (rdx), handle: u32 (r8d)
+- Returns: `opaquePtr`
+
+### `assets.resourceRelease`
+
+Releases one hold returned by assets.resourceGet.
+
+- Stable id: `0x003604f2`
+- Symbol: `assets/ResourceRelease` (both, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: registry: opaquePtr (rcx), handle: u32 (edx)
+- Returns: `void`
+
+### `ui.pinEditor`
+
+Draws the name editor for a custom map pin. Returns true while open.
+
+- Stable id: `0x003604f3`
+- Symbol: `ui/PinEditor` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: anchor: opaquePtr (rcx), pin: opaquePtr (rdx)
+- Returns: `bool`
+
+### `ui.altarRename`
+
+Draws the game’s rename window for one Flame Altar. Returns true while open.
+
+- Stable id: `0x003604f4`
+- Symbol: `ui/AltarRename` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: unused: opaquePtr (rcx), entity: u32 (edx), name: constOpaquePtr (r8)
+- Returns: `bool`
+
+### `ui.lootHud`
+
+Draws the loot window, including the pointed item.
+
+- Stable id: `0x003604f5`
+- Symbol: `ui/LootHud` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `ui.lootHud#itemView` | Loot Window: Show the selected item | `ui.itemView` | client | `ui/LootHud.ItemViewCall` | Show the selected item. |
+
+### `ui.itemView`
+
+Prepares and draws the details of one item.
+
+- Stable id: `0x003604f6`
+- Symbol: `ui/ItemView` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: request: opaquePtr (rcx), b: u64 (rdx), c: u64 (r8), d: u64 (r9)
+- Returns: `u64`
+
+### `world.shroudStep`
+
+Updates the server world’s Shroud mapping.
+
+- Stable id: `0x003604f7`
+- Symbol: `world/ShroudStep` (both, serverTick, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `world.shroudStep#update` | World Shroud Step: Apply the world mapping | `world.shroudUpdate` | both | `world/ShroudStep.UpdateCall` | Apply the world mapping. |
+
+### `world.shroudCreate`
+
+Creates a new Shroud mapping for a world or a player.
+
+- Stable id: `0x003604f8`
+- Symbol: `world/ShroudCreate` (both, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `world.shroudCreate#update` | Create Shroud Mapping: First update of a new mapping | `world.shroudUpdate` | both | `world/ShroudCreate.UpdateCall` | First update of a new mapping. |
+
+### `world.shroudClientStep`
+
+Updates the player’s own Shroud mapping.
+
+- Stable id: `0x003604f9`
+- Symbol: `world/ShroudClientStep` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `world.shroudClientStep#update` | Client Shroud Step: Apply the client mapping | `world.shroudUpdate` | client | `world/ShroudClientStep.UpdateCall` | Apply the client mapping. |
 

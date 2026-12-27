@@ -319,3 +319,9 @@ presets and `HidePlayDisplay` affect the play HUD and leave the map edge alone.
 It shares the edge check with turned map canvases and leaves their own rules alone.
 These changes are local, including with a 33.x server. Real-game input, alignment,
 card placement and the border still need a client check.
+
+Since 1.0, `Ui.GameHud.Hide(GameHudPart.ShroudMessage)` hides the message under the
+Shroud timer, including the deadly Shroud warning. The timer and oxygen meter keep
+drawing. Read `Seen`, `Drawn` and `IsHidden` with `Ui.GameHud.TryGetPart`. This part
+has no layout rectangle. The last handle to close brings the warning back.
+The change is local and still needs a check in a running client.

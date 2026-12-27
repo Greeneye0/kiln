@@ -115,6 +115,8 @@ public sealed unsafe class ClientPlacesContractTests : FakeTableTest
         Assert.False(altars[0].IsPreferredSpawn);
         Assert.True(altars[1].IsPreferredSpawn);
         Assert.Null(altars[1].Name);
+        Assert.False(ClientPlaces.OpenAltarRename(altars[1].Entity));  // older table
+        Assert.True(ClientPlaces.RenamingAltar.IsNone);
         Assert.Equal("Flame Altar at 100, 101", altars[1].DisplayName);
         Assert.Equal("Home", (altars[1] with { Name = "Home" }).DisplayName);
         (_graves, _altars) = (0, 0);  // known: there are none

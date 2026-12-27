@@ -1442,6 +1442,10 @@ static void part_readback_tests() {
         CHECK(rows[count].size == 0);
         if (cap >= 14) CHECK(rows[13].id == KILN_UI_GAMEHUD_PART_STAMINA_RING && rows[13].flags == 0);
         if (cap >= 15) CHECK(rows[14].id == KILN_UI_GAMEHUD_PART_MAP_EDGE && rows[14].flags == KILN_UI_GAMEHUD_PART_EDITED);
+        const uint32_t flags = KILN_UI_GAMEHUD_PART_SEEN | KILN_UI_GAMEHUD_PART_DRAWN;
+        pt::copy_rows(engine, rows, cap, &count, false, &flags);
+        CHECK(count == cap);
+        if (cap == 16) CHECK(rows[15].id == KILN_UI_GAMEHUD_PART_SHROUD_MESSAGE && rows[15].flags == flags);
     }
 }
 

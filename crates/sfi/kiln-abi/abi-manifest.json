@@ -2760,15 +2760,16 @@
         "KilnClientPlacesApi": {
           "align": 8,
           "fields": {
+            "altar_rename": 32,
             "altars": 16,
             "graves": 8,
             "header": 0,
             "tracked_quest": 24
           },
-          "size": 32
+          "size": 40
         }
       },
-      "sha256": "c805082238f024295a25a51b8f83f22c2055f000f61d9e63aedbd60a9fabb02a"
+      "sha256": "9ea27ccb4d23916cd9348ffea78dabfeb957722d6d00dc75afa67656e1eaa1bd"
     },
     "native/core/abi/services/kiln_client_skill_input.h": {
       "function_macros": [],
@@ -10894,6 +10895,7 @@
             "ray_usage": 216,
             "ray_voxels": 8,
             "ray_voxels_by": 56,
+            "shroud_patches": 240,
             "shroud_sample": 168,
             "water": 72,
             "water_add": 80,
@@ -10902,7 +10904,7 @@
             "water_lakes": 200,
             "water_remove": 88
           },
-          "size": 240
+          "size": 248
         },
         "KilnQueriesCellsApi": {
           "align": 8,
@@ -11348,7 +11350,7 @@
           "size": 80
         }
       },
-      "sha256": "6726fa45f74ac425e27eac28a82d5a8095373da79312e36028658a27e36ff8dc"
+      "sha256": "73959067eec844a3d1fa62e886f12e46f3001efb4b3811be3818c4b5761a2f29"
     },
     "native/core/abi/services/kiln_registry.h": {
       "function_macros": [],
@@ -16035,7 +16037,7 @@
           "size": 40
         }
       },
-      "sha256": "0cf5053567216093dd2a3e899893696ddb4defcf459189b2f725cc2622246ee1"
+      "sha256": "d64151170ddc41260d66f2844a79b9d87783d483ad6223971fcd291b4d0bf512"
     },
     "native/core/abi/services/kiln_ui_hudline.h": {
       "function_macros": [],
@@ -19445,7 +19447,7 @@
   },
   "outputs": {
     "src/bindings.rs": "682e38bb88a5d917262c9b618438cd7e31355ee2e06566dfb7723cc5372842c6",
-    "src/layout.rs": "01d6cca1a1b33a0978376ee26824768880d81022ab4fcdccbe02f75603727fc0",
+    "src/layout.rs": "4a84c61866ec0fc2e0e661eb5dbd524a6316f04e8daa711b413c98064568300c",
     "src/services/kiln_abilities.rs": "996c6241cc2957f69d4d1c0718c3f34a4b579088b18ed7ae39d0cae49e6c6882",
     "src/services/kiln_action_speed.rs": "2b261f2e1e6bbd8d349b0ace411311e76668a58609c7bab924c4af5db833cdaf",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -19470,7 +19472,7 @@
     "src/services/kiln_client_build_cursor.rs": "38f5415afe8e705a1984f2b3a528af6f26f53122e9ec976a0c97fc10c3621729",
     "src/services/kiln_client_crosshair.rs": "09a1563a385122b9a6c5952bc016876c03c4c72a31fe41ef76ccff8702a27dda",
     "src/services/kiln_client_game_input.rs": "db2c19d0a38baa0367f3ad9a149b131f12bb1f977296d787d1ebeed946cad5e9",
-    "src/services/kiln_client_places.rs": "08774a34c1e1cc78972a0e2af94ff6400028c1c9d626011b93a298b9b037f3e3",
+    "src/services/kiln_client_places.rs": "496a33f77f01de14648dde4ac5a2d92c394a3ed583d1b608683415c68ff7637b",
     "src/services/kiln_client_skill_input.rs": "125cc4cba2d3500ec8968e9f439eed401ebafd3f65615b89d5b2a4e95c7e96f5",
     "src/services/kiln_combat.rs": "fe68b9dafe5a709298232709e7ba1c0124122ba44c71605ae516c1f36e51d2b2",
     "src/services/kiln_combat_cast.rs": "1fcffda66893fb440ba53e05c9836e98d5647219e090beb91d3493a152ec50f9",
@@ -19541,7 +19543,7 @@
     "src/services/kiln_preview.rs": "f3129fcc31e06666a3f8e4563d3f02b8f32081fc870b42d600a00b78ae3b3f7c",
     "src/services/kiln_profile.rs": "cc064c64b92eb0ee536e4bc0dffc975af1b5dc898d738e16b8c12ae552e0be6c",
     "src/services/kiln_progress.rs": "c998158ce04361ac9ab67651855cb45c6386cfbcec6a28c57140710d14a50bc1",
-    "src/services/kiln_queries.rs": "294c4eaa1a8795bcb1f6058a050d72bdcf89e58916232565e63b7365caa5d133",
+    "src/services/kiln_queries.rs": "d88578c36047ada5e8af6c6b1c54d99c28bf5b1103acd73890a4e46aea54b3db",
     "src/services/kiln_registry.rs": "8ea85075bbc3d9a6d1ffc1386fd9d30fe30d65dba3030329a7aa42e8acb14ae6",
     "src/services/kiln_registry_declared.rs": "e043c4188ccbc558878ad6e7448f0d352a402cd99392ced9618897e5467f5d0b",
     "src/services/kiln_registry_live.rs": "da9a69836002b7be3e9ae74260cc342c848da7ff6a71b1c6ca9ef8424f079805",
@@ -19581,7 +19583,7 @@
     "src/services/kiln_ui_enemybars.rs": "f7f1281558fdf59bc4f7ee06ff43f503a2b718c1178795a97e6aed6b629a70de",
     "src/services/kiln_ui_entity_check.rs": "c7f7263a2fb8aed81644f038802f4134066ba78651f406e6b23a240c9561175a",
     "src/services/kiln_ui_entity_screens.rs": "b69e113d3b7d6de1fe9f7c3f68322fd15cb9e2e1a3d14338299706ebeadb66f3",
-    "src/services/kiln_ui_gamehud.rs": "13e0d449dcce7269e0c2d8fac8c75013ecec1b4fb412a5e6306b0adefe9d6fd8",
+    "src/services/kiln_ui_gamehud.rs": "a1afea38732368d4a7f01518a9de8ae662d633fb7929bd083fa28b9497627b98",
     "src/services/kiln_ui_hudline.rs": "82ab146a46dd38c98c390f34cb33156c8a57b03042b0b217248c24ddcab7c44a",
     "src/services/kiln_ui_hudpanels.rs": "3757d21eece36440ee2cbc653f1fca0ff349d156e340fc5ab77204eb2813b98c",
     "src/services/kiln_ui_input.rs": "f8bd849164b92f0f918b5faa7c73e38365437c1780b0b25852555d441cde53dd",
