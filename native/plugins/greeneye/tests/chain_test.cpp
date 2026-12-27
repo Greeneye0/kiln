@@ -7,7 +7,7 @@
 // What it pins (docs/kiln/engines/greeneye.md "Kiln's hook chain"): a Greeneye hook at a function's start is a raw link of
 // the mod's own owner, priority 1, newest first, so a Kiln link on the same function reads the game's call from caller();
 // the order against Kiln's links and other mods; hot reloads and declined starts; every case that keeps Greeneye's own
-// jump; redirectCall (the case it does not fix); threads calling the function while the hook is written and swapped.
+// jump; redirectCall at named and unnamed calls; threads calling the function while the hook is written and swapped.
 // The assertions do not depend on the chain existing: without KILN_GREENEYE_HAS_CHAIN (greeneye_internal.h) the same
 // scenarios run Greeneye's own jump, and the ones that pin the chain fail ("red").
 #include "../src/hot.cpp"
@@ -17,7 +17,9 @@
 
 #include "chain_host.h"
 #include "kiln_hook.hpp"
+#include "services/game_functions_core.h"
 #include "services/hooks_chain.h"
+#include "../../../services/queries/shroud_core.h"
 
 namespace chain = kiln::hooks::chain;
 
@@ -519,9 +521,9 @@ void scenario_fallbacks() {
     }
 }
 
-// 8. redirectCall: the case the chain does not fix
+// 8. redirectCall without a name
 void scenario_redirect_call() {
-    std::puts("== 8 redirectCall (unchanged)");
+    std::puts("== 8 redirectCall (unnamed)");
     P<14>::install(at(14));
     gh::g_owners["m"] = 25;
     gh::Mod mod("m");
@@ -621,6 +623,7 @@ void scenario_hook_list() {
     RemoveDirectoryW(hot::g_gameDir.c_str());
     hot::g_gameDir.clear();
 }
+#include "named_calls.h"
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -652,7 +655,8 @@ int main(int argc, char** argv) {
                      {"reload-same", scenario_reload_same_place}, {"reload-new", scenario_reload_new_place},
                      {"declined", scenario_declined_start},   {"ordering", scenario_ordering},
                      {"fallbacks", scenario_fallbacks},       {"redirect", scenario_redirect_call},
-                     {"threads", scenario_threads},           {"hook-list", scenario_hook_list}};
+                     {"threads", scenario_threads},           {"hook-list", scenario_hook_list},
+                     {"named", named::scenario}};
     for (const auto& s : scenarios)
         if (only.empty() || only == s.name) s.run();
     {

@@ -16,6 +16,7 @@ target_include_directories(greeneye-retire-test PRIVATE "${CMAKE_CURRENT_SOURCE_
 # Greeneye's hooks in kiln.hooks' chain: hot.cpp (the production hook owner) against the real registry engine under Wine, no
 # game: tests/chain.sh. Output: bin/greeneye-tests/.
 add_executable(greeneye-chain-test EXCLUDE_FROM_ALL tests/chain_test.cpp
+    ../../core/src/services/game_functions_core.cpp
     ../../core/src/services/hooks_chain.cpp
     ../../core/src/services/hooks_chain_asm.cpp
     ../../core/src/services/hooks_seh.cpp)

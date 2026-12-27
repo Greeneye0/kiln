@@ -9,6 +9,7 @@
 #include <greeneye/greeneye.h>
 
 #include "kiln_api.h"
+#include "services/kiln_gate_functions.h"
 
 // Greeneye's hooks at a function's start are links in kiln.hooks' chain (SetChain below, hot.cpp ChainHook). The host tests build
 // their chain wiring only when this is defined, so they run Greeneye's own jump on a base without it.
@@ -116,6 +117,9 @@ using RevokeLinkFn = void (*)(KilnHandle link);
 struct ChainFns {
     PlaceFn place;
     RevokeLinkFn revoke;
+    const KilnApi* api = nullptr;
+    const KilnGateFunctionsApi* functions = nullptr;
+    KilnOwner (*owner)(const std::string& mod_id) = nullptr;
 };
 void SetChain(const ChainFns* fns);
 
