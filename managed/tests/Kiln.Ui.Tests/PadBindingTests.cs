@@ -78,6 +78,18 @@ public sealed unsafe class PadBindingTests : IDisposable
         Assert.Equal(broken, File.ReadAllText(KeyBindings.FilePath!));
     }
 
+    [Fact]
+    public void A_slow_first_key_read_uses_up_the_retry_window()
+    {
+        var attempts = 0;
+        Assert.Throws<IOException>(() => KeyBindings.ReadHeld("keybinds.json", _ =>
+        {
+            if (++attempts == 1) Thread.Sleep(110);
+            throw new IOException("held");
+        }));
+        Assert.Equal(1, attempts);
+    }
+
     // held for a moment only (a virus scan, a sync): the player's keys are read all the same
     [Fact]
     public void A_keybinds_file_held_for_a_moment_is_read_after_all()
