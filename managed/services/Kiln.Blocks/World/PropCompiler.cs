@@ -61,7 +61,7 @@ internal static partial class Compiler
             throw new BlockError(p.Item.Ctx.Block, "visual.animated", $"{b.Name}: an animated model is for what is held (a weapon, a wand, a tool); a placed thing shows its model as it stands");
         if ((b.Collider != null || b.Colliders != null) && b.GetType() != typeof(PropBlock))
             throw new BlockError(p.Item.Ctx.Block, b.Collider != null ? "collider" : "colliders", "a station or a piece of furniture keeps the collision of the game's it starts from: a box of yours is for a prop with a model of yours");
-        PlacedVisual(p, b.Visual, starterIsLook, b is StationBlock);
+        PlacedVisual(p, b, starterIsLook);
         if (b.Provides) ProvideProp(p, b);
         ApplyLoot(p.Item, b.Loot);
         if (b.Placement != null) ApplyPlacement(p.Item, p.Item.Ctx.Part(b.Placement, "placement"));
@@ -138,10 +138,11 @@ internal static partial class Compiler
         if (b.Recipe != null) DefineRecipe(ctx, low, key, p.Item.Game, b.Recipe);
     }
 
-    // Animated station starters (Forge, Grinder, Tannery, TableSaw, Loom) carry an animation graph bound to their own
-    // skeleton. When a station replaces its model with a rigid or differently-rigged model, pose_model_2 still binds the
-    // instance to that pose while the pose updater skips it (hierarchy mismatch or jointCount == 0), leaving its skin
-    // matrix offset 0 so the render-scene flush skips drawing it altogether. Removing these lets the replacement render.
+    // Animated starters (Forge, Grinder, Tannery, TableSaw, Loom, storage chests, animated props) carry an animation
+    // graph bound to their own skeleton. When a block replaces its model with a rigid or differently-rigged model,
+    // pose_model_2 still binds the instance to that pose while the pose updater skips it (hierarchy mismatch or
+    // jointCount == 0), leaving its skin matrix offset 0 so the render-scene flush skips drawing it altogether.
+    // Removing these lets the replacement render.
     private static readonly string[] StationAnimationComponents =
     [
         "AnimationGraphComponent2",
@@ -163,9 +164,11 @@ internal static partial class Compiler
     }
 
     // The model of a placed thing is on three things: what stands there, the ghost under the cursor, and the picture of the item.
-    private static void PlacedVisual(Placed p, PartRef<VisualBlock>? part, bool starterIsLook, bool station)
+    private static void PlacedVisual(Placed p, PropBlock b, bool starterIsLook)
     {
+        var part = b.Visual;
         if (part == null) return;
+        var station = b is StationBlock;
         var d = p.Item;
         var ctx = d.Ctx;
         var v = ctx.Part(part, "visual");
@@ -198,9 +201,38 @@ internal static partial class Compiler
             }
             else if (!starterIsLook && !station) from = n;
         }
+        var stripModelAnimation = station;
+        var plainGhost = station;   // the ghost under the cursor is not the starter's skinned model
         if (v.Model is { } model)
         {
-            if (IsGltf(model))
+            var gltf = IsGltf(model);
+            var byItem = !gltf && model.StartsWith("item:", StringComparison.Ordinal);
+            var byGuid = !gltf && !byItem && Guid.TryParse(model, out _);
+            var itemFrom = byItem ? model[5..].Trim() : null;
+            if (byItem && itemFrom!.Length == 0)
+                throw new BlockError(ctx.Block, "visual.model", "\"item:\" needs an item's name");
+            if (!gltf && !byItem && !byGuid)
+                throw new BlockError(ctx.Block, "visual.model", $"\"{model}\" is neither \"item:<name>\" nor the GUID of a model your assets/assets.json serves");
+
+            // With a model and an animation of its own (visual.animated) this one is a picture only: what stands there keeps its animation.
+            if (p.Moves)
+                plainGhost = !byItem || !FurnitureRigs.MatchesStarter(d.Starter, itemFrom!);
+            else if (b is DoorBlock)
+                ctx.Warn("visual.model", "a door's opening, moving collision panel and path blocking run through its starter's animation graph, so Kiln keeps that graph; a rigid model on a door most likely won't draw in a player's game (use visual.like to name a game door instead, or visual.animated for a model with an animation of its own)");
+            else if (b is ContainerBlock { Lid: { Moves: true } lid } && (lid.Graph != null || lid.OpenState != null || lid.ShutState != null))
+            {
+                if (byItem && FurnitureRigs.MatchesGraph(d.Starter, lid.Graph, itemFrom!))
+                {
+                    // Exact rig match with the chosen lid graph: keep the animation graph without warning.
+                }
+                else if (gltf || (byItem && FurnitureRigs.IsKnownRigid(itemFrom!)))
+                    ctx.Warn(lid.Graph != null ? "lid.graph" : "lid", "a lid animation graph and a rigid visual.model contradict each other; Kiln leaves the animation graph in place, so a rigid model most likely won't draw in a player's game (drop lid.graph or set lid.moves = false for a rigid model)");
+                else
+                    ctx.Warn(lid.Graph != null ? "lid.graph" : "lid", "keeps the animation graph; a model that isn't skinned for it most likely won't draw");
+            }
+            else if (station || !byItem || !FurnitureRigs.MatchesStarter(d.Starter, itemFrom!))
+                stripModelAnimation = plainGhost = true;
+            if (gltf)
             {
                 // a model of the mod's own: kiln cook makes it from the file (tools/modelcook finds it in blocks/*.json), under the GUID that follows from its path
                 var full = BlockFiles.InMod(ctx, model, "visual.model");
@@ -214,28 +246,25 @@ internal static partial class Compiler
                 }
                 var guid = WornModelGuid(ctx.Mod.Id, model).ToString();
                 if (!p.Moves) p.Fields["ModelResource.model"] = guid;
-                if (station) RemoveStationAnimation(p);
+                if (stripModelAnimation) RemoveStationAnimation(p);
                 d.Refs["iconModel"] = guid;
                 d.Refs["equipment.cursorModel"] = guid;
-                if (station) d.Refs["equipment.cursorSkinnedModel"] = "none";
+                if (plainGhost) d.Refs["equipment.cursorSkinnedModel"] = "none";
                 d.Low.Json["model"] = new JsonObject { ["file"] = model, ["guid"] = guid };
             }
-            else if (model.StartsWith("item:", StringComparison.Ordinal))
+            else if (byItem)
             {
-                from = model[5..].Trim();
-                if (from.Length == 0)
-                    throw new BlockError(ctx.Block, "visual.model", "\"item:\" needs an item's name");
+                from = itemFrom;
             }
-            else if (Guid.TryParse(model, out _))
+            else
             {
                 ctx.Need(ClientsLevel.Mod, "visual.model", "a model of the mod's own has to be on every player's game: nothing can send it (an item's look, \"item:<name>\", asks no more than kiln)");
                 if (!p.Moves) p.Fields["ModelResource.model"] = model;
-                if (station) RemoveStationAnimation(p);
+                if (stripModelAnimation) RemoveStationAnimation(p);
                 d.Refs["iconModel"] = model;
                 d.Refs["equipment.cursorModel"] = model;
-                if (station) d.Refs["equipment.cursorSkinnedModel"] = "none";
+                if (plainGhost) d.Refs["equipment.cursorSkinnedModel"] = "none";
             }
-            else throw new BlockError(ctx.Block, "visual.model", $"\"{model}\" is neither \"item:<name>\" nor the GUID of a model your assets/assets.json serves");
         }
         if (from != null)
         {
@@ -243,11 +272,8 @@ internal static partial class Compiler
             var shows = $"item:{from}.iconModel";
             d.Refs["iconModel"] = shows;
             d.Refs["equipment.cursorModel"] = shows;
-            if (station)
-            {
-                RemoveStationAnimation(p);
-                d.Refs["equipment.cursorSkinnedModel"] = "none";
-            }
+            if (stripModelAnimation) RemoveStationAnimation(p);
+            if (plainGhost) d.Refs["equipment.cursorSkinnedModel"] = "none";
             if (!p.Moves) ctx.Low!.TemplateRules(p.Template, new JsonObject { ["ModelResource.model"] = shows });
         }
         if (v.Icon is { } icon) SetIcon(d, icon, "visual.icon", PartOwner(part.Name, ctx.Mod.Id));

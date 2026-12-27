@@ -1,0 +1,103 @@
+schema  = 1
+id      = "blocks.rigid-container"
+about   = "A ContainerBlock with a rigid Visual.Model strips starter animation, clears cursorSkinnedModel, opens/stores/takes with a bot, and preserves items saved under old Kiln.Blocks across restart"
+level   = "server"
+gate    = false
+touches = [
+  "managed/services/Kiln.Blocks/World/PropCompiler.cs",
+  "managed/services/Kiln.Blocks/World/FurnitureCompiler.cs",
+  "labs/blocks.rigid-container/**",
+]
+limit_s = 300
+
+[server]
+new  = true
+kiln = "last"
+mods = ["lab-agent", "rigid-chest-lab"]
+rows = [
+  "kiln.labbot",
+  "labbot.join",
+  "kiln.items",
+  "kiln.saves",
+  "items.read",
+  "items.transaction",
+  "build.write",
+  "spawn.create",
+  "saves.request",
+  "gameplay.intercept",
+  "gameplay.emit",
+]
+
+[[player]]
+name  = "Ada"
+kind  = "bot"
+group = "admin"
+ready = "intro_over"
+
+# Start 1 (OLD Kiln.Blocks): inspect, place the cabinet container inside a base, open it, store & take items, save.
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "rc inspect, place, open, store Material_T1_Wood_Logs 19, store Material_T1_Metal_Scraps 7, take Material_T1_Wood_Logs 4, look, save"
+mod      = "rigid-chest-lab"
+within_s = 90
+as       = "old_run"
+
+# Start 2 (NEW Kiln.Blocks): verify animation stripped & cursorSkinnedModel cleared, same GUIDs, old saved items present, open again, store & take, save.
+[[step]]
+do   = "restart"
+kiln = "this"
+over = true
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "rc inspect, look, open, store Material_T1_Twigs 11, take Material_T1_Metal_Scraps 2, look, save"
+mod      = "rigid-chest-lab"
+within_s = 90
+as       = "new_run"
+
+# Start 3 (NEW Kiln.Blocks): restart again and verify saved contents and opening still hold.
+[[step]]
+do  = "restart"
+end = "stop"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "rc look, open"
+mod      = "rigid-chest-lab"
+within_s = 90
+as       = "after_run"
+
+[[fact]]
+id     = "new Kiln.Blocks strips all animation components from the rigid-model container and clears cursorSkinnedModel"
+expect = 'len(new_run.INSPECT.anim_components) == 0 and new_run.INSPECT.cursor_skinned_model == "00000000-0000-0000-0000-000000000000" and new_run.INSPECT.model_matches_cabinet and new_run.INSPECT.cursor_matches_cabinet'
+
+[[fact]]
+id     = "a plain container without Visual.Model keeps its starter animation components"
+expect = "len(new_run.INSPECT.plain_anim_components) == 4"
+
+[[fact]]
+id     = "item and template GUIDs do not change between old and new Kiln.Blocks"
+expect = "new_run.INSPECT.item_guid == old_run.INSPECT.item_guid and new_run.INSPECT.template_guid == old_run.INSPECT.template_guid"
+
+[[fact]]
+id     = "the container placed under old Kiln.Blocks survives restart under new Kiln.Blocks with all stored items intact"
+expect = 'lines("rigid-chest-lab", "LOOK", 2)[0].found and lines("rigid-chest-lab", "LOOK", 2)[0].items == old_run.LOOK.items'
+
+[[fact]]
+id     = "opening, storing, and taking work on the stripped container and persist across another restart"
+expect = "new_run.OPEN.accepted and after_run.OPEN.accepted and after_run.LOOK.found and after_run.LOOK.items == new_run.LOOK.items and after_run.LOOK.items.Material_T1_Wood_Logs == 15 and after_run.LOOK.items.Material_T1_Metal_Scraps == 5 and after_run.LOOK.items.Material_T1_Twigs == 11"
+
+[[fact]]
+id     = "zero Kiln errors across all three starts and zero block warnings"
+expect = "len(errors(1)) == 0 and len(errors(2)) == 0 and len(errors(3)) == 0 and len(new_run.INSPECT.warnings) == 0"
+
+[[control]]
+id     = "Start 1 placed the chest, opened it, stored and took items, and saved cleanly"
+expect = "old_run.OPEN.accepted and old_run.LOOK.found and old_run.LOOK.items.Material_T1_Wood_Logs == 15 and old_run.LOOK.items.Material_T1_Metal_Scraps == 7 and old_run.SAVED.success"
+
+[[control]]
+id     = "Start 2 and Start 3 loaded the exact saves written by the preceding starts"
+expect = "world(2).revision == last(saved(1)) and world(3).revision == last(saved(2))"
