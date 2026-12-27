@@ -524,6 +524,8 @@ void drop_copies() {
     g_copy_live.store(0);
 }
 
+// gate: raw-function render/outlineInstance is called at its registered address: its call() belongs to the world's stage,
+// and this lookup runs inside the frame's render
 uintptr_t seh_instance(uintptr_t fn, uintptr_t renderer, uint32_t handle, bool* faulted) {
     __try {
         return reinterpret_cast<uintptr_t>(reinterpret_cast<void* (*)(void*, uint32_t, bool)>(fn)(reinterpret_cast<void*>(renderer), handle, true));

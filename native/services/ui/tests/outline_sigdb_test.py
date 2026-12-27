@@ -44,7 +44,7 @@ for name in ('outline.json', 'body-places.json', 'visual-attachments.json', 'ren
         doc[section].update(docs.get(name, {}).get(section, {}))
 
 exes = [Path(p) for p in (os.environ.get('KILN_CLIENT_EXE'), os.environ.get('KILN_CLIENT_NEW_EXE')) if p]
-exes += sorted(Path('/mnt/Dongus/kiln-wave/sfi/out/binaries').glob('client-*/enshrouded.exe'))
+exes += [p for exe in list(exes) for p in sorted(exe.parent.parent.glob('client-*/enshrouded.exe'))]  # older builds kept beside it
 exes = [p for p in dict.fromkeys(exes) if p.is_file()]
 if not exes:
     print(f'outline sigdb: {checks} passed; no client exe (set KILN_CLIENT_EXE to a static copy), resolve checks skipped')
