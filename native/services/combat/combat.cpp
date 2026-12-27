@@ -3384,20 +3384,17 @@ KilnResult t_set_invulnerable_gated(KilnOwner owner, KilnEntity e, bool on) {
 
 bool t_invulnerable(KilnEntity e) { return god_has(e); }
 
-// kiln.players (tick thread, Pre): a player who leaves, or another who joins the slot, ends the mods' god mode on that id
-// (god_table.h); as kiln.combat.hostility and .shelter end theirs
+// Keep 33.x mods' holds on the entity id. Only the player's health floor belongs to the old session.
 void KILN_CALL god_on_player(const KilnPlayerEvent* ev, void*) {
     if (!ev || (ev->kind != KILN_PLAYER_LEFT && ev->kind != KILN_PLAYER_JOINED) || !is_player_id(ev->player.entity)) return;
     const uint32_t e = ev->player.entity;
-    std::vector<KilnOwner> gone;
+    size_t prior = 0;
     {
         std::lock_guard lock(g_mu);
-        gone = god_player_gone(g_god, g_god_floor, e, kGateGodHolder, ev->seq);
-        g_god_count.store(static_cast<uint32_t>(g_god.size()));
+        prior = god_player_change(g_god, g_god_floor, e, kGateGodHolder, ev->seq);
     }
-    for (const KilnOwner o : gone) kc::gatebind::god_hold(o, e, false);  // their Gate pins, outside g_mu
-    if (!gone.empty())
-        LOGI("player %u %s: god mode held by %zu mod(s) on it ends", e, ev->kind == KILN_PLAYER_LEFT ? "left" : "joined", gone.size());
+    if (prior && ev->kind == KILN_PLAYER_JOINED)
+        LOGW("player %u joined with god mode still held by %zu mod(s). Release SetInvulnerable on Players.Left for per-session protection.", e, prior);
 }
 
 // release_owner's part after the drain (never waits): god mode, max-health raises, queued hits, the Gate's god pins
@@ -4217,7 +4214,7 @@ void KILN_CALL on_ready(void*) {
         g_after_roster = g_api->subscribe_tick(g_owner, KILN_TICK_PRE, &after_roster, nullptr, &late) == KILN_OK;
         if (!g_after_roster) LOGW("could not schedule player health restoration after the roster check");
     } else
-        LOGW("kiln.players is not here: god mode on a player id stays when the player leaves (mods end it at Players.Left)");
+        LOGW("kiln.players is unavailable. God mode cannot reset the health floor on player changes.");
     char path[1024] = {};
     size_t len = 0;
     if (g_api->path(KILN_PATH_DATA, path, sizeof path - 32, &len) == KILN_OK) {
