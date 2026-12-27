@@ -4,6 +4,7 @@
 # Tests run in a writable copy of the sources (they copy files and change the copies), with every crate of the lock file on the
 # disk (some ask cargo about them, offline).
 set -uo pipefail
+[[ -n ${KILN_CARGO_HELD:-} ]] || exec pipeline/run/cargo.sh "$0" "$@"   # one build folder for all of them
 words=()
 while [[ $1 != -- ]]; do words+=("$1"); shift; done
 shift
