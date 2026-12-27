@@ -100,3 +100,15 @@ fn update_recovery_keeps_the_update_error_first_when_start_fails() {
     let err = host.update("active", &[]);
     assert!(err.find("steamcmd did not report success").unwrap() < err.find("systemctl --user start").unwrap(), "{err}");
 }
+
+#[test]
+fn gate_never_reuses_the_instances_own_prefix() {
+    let host = Host::new("gate-prefix");
+    fs::create_dir(host.0.join("game/kiln")).unwrap();
+    fs::create_dir(host.0.join("game.gate.pfx")).unwrap();
+    fs::write(host.0.join("game.gate.pfx/keep"), "instance").unwrap();
+    fs::write(host.0.join("game/enshrouded_server.json"), "{}").unwrap();
+    fs::write(host.0.join("kiln/instances/test.toml"), "dir = \"~/game\"\nprefix = \"~/game.gate.pfx\"\n").unwrap();
+    let out = host.command().args(["gate", "test"]).output().unwrap();
+    assert!(!out.status.success() && host.0.join("game.gate.pfx/keep").exists(), "{out:?}");
+}

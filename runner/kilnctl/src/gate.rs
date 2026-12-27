@@ -389,6 +389,22 @@ pub fn prepare(inst: &Instance, o: &GateOpts) -> Result<Instance> {
     config::validate_name(&name)?;
     let gdir = util::with_suffix(&inst.dir, ".gate");
     let gpfx = util::with_suffix(&inst.dir, ".gate.pfx");
+    // A custom instance prefix can have the very name we chose for the disposable copy.
+    // Check before looking up a process to stop or removing either folder.
+    for dst in [&gdir, &gpfx] {
+        if dst.is_symlink() {
+            bail!("gate: {} is a link, not a disposable copy", dst.display());
+        }
+        if dst.try_exists()? {
+            let copy = dst.canonicalize()?;
+            for src in [&inst.dir, &inst.prefix] {
+                let live = src.canonicalize()?;
+                if live.starts_with(&copy) || copy.starts_with(&live) {
+                    bail!("gate: {} overlaps the instance's {}", dst.display(), src.display());
+                }
+            }
+        }
+    }
     let port = o.port.unwrap_or(inst.query_port.saturating_add(1));
     let file = config::instance_file(&name);
     let text = config::render(&InitSpec {
