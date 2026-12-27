@@ -558,6 +558,13 @@ void per_instance() {
     check(!t.set(60002, P, 2.0f, 0.f, 99) && t.live() == cap, "a dead slot cannot raise a full table past capacity");
     t.clear();
     check(t.prune([](uint32_t) { return 0u; }) == 0 && t.live() == 0, "table, gone items: clear forgets the stamps too");
+    // The item changed before the sweep came to it. A partial write must not carry the other item's scale forward.
+    t.set(80000, P, 2.0f, 0.f, 5);
+    t.set(80000, KILN_ITEMS_SCALE_ARMOR, 0.f, 1.5f, 6);
+    check(t.power(80000) == 1.f && t.armor(80000) == 1.5f && t.live() == 1,
+          "setting armour on a new stamp never adopts the previous item's power");
+    t.set(80000, P, 1.f, 0.f, 7);
+    check(t.armor(80000) == 1.f && t.live() == 0, "a new stamp with no scales also frees the old slot");
 }
 
 }  // namespace
