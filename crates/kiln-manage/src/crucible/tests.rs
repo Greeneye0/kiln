@@ -1430,6 +1430,15 @@ fn game_profile(g: &GameInstall) -> String {
     std::fs::read_to_string(g.path.join("kiln").join("profile.json")).unwrap()
 }
 
+fn has_thin_pack(dirs: &DataDirs, vid: &str, purpose: &str) -> bool {
+    let prefix = format!("{vid}.");
+    let suffix = format!(".{purpose}.{}", pack::EXTENSION);
+    root(dirs).join("packs").read_dir().unwrap().any(|entry| {
+        let name = entry.unwrap().file_name();
+        let name = name.to_string_lossy();
+        name.starts_with(&prefix) && name.ends_with(&suffix)
+    })
+}
 /// (owner 12-06) Update with the game closed: the screen downloads no mod, Update downloads only the new one (the
 /// others come from the Library, never copied or imported again), the profile is written into the game it is loaded
 /// on, and Play finds nothing left to do.
@@ -1445,7 +1454,7 @@ fn an_update_downloads_only_what_changed_and_leaves_play_nothing_to_do() {
     assert_eq!(mod_downloads(&fake).len(), before, "the update screen downloads no mod");
     assert_eq!(plan.plan.mods.added.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["gamma"]);
     assert!(plan.download > 0 && plan.download < 10_000, "only gamma's archive: {}", plan.download);
-    assert!(!root(&b).join("packs").join(format!("{vid}.{pid}.plan.{}", pack::EXTENSION)).exists(), "the plan's pack is not kept");
+    assert!(!has_thin_pack(&b, &vid, "plan"), "the plan's pack is not kept");
 
     let mut stages = Stages::default();
     let done = update_now(&b, &cb, &UpdateRequest { profile: pid.clone(), version_id: vid.clone(), consent: true, ..Default::default() }, &mut |_| Ok(false), &mut stages).unwrap();
@@ -1463,7 +1472,7 @@ fn an_update_downloads_only_what_changed_and_leaves_play_nothing_to_do() {
     assert!(game_profile(&g).contains("gamma"));
     assert!(crate::profile::refresh_active(&b, &g).unwrap().is_none());
     assert!(pack::queued(&b).unwrap().is_empty());
-    assert!(!root(&b).join("packs").join(format!("{vid}.{pid}.update.{}", pack::EXTENSION)).exists(), "the thin pack is not kept");
+    assert!(!has_thin_pack(&b, &vid, "update"), "the thin pack is not kept");
     assert!(updates(&b, &cb).unwrap().is_empty());
     // undo still brings version 1 back
     let back = pack::undo(&b, &pid).unwrap();
@@ -1522,7 +1531,7 @@ fn an_update_while_the_game_runs_waits_and_the_next_play_applies_it() {
     assert_eq!(applied.activated.len(), 1);
     assert!(game_profile(&g).contains("gamma"));
     assert!(pack::queued(&b).unwrap().is_empty());
-    assert!(!root(&b).join("packs").join(format!("{vid}.{pid}.update.{}", pack::EXTENSION)).exists(), "the thin pack goes once applied");
+    assert!(!has_thin_pack(&b, &vid, "update"), "the thin pack goes once applied");
 }
 
 /// A download that fails part way (one of several at once is corrupted) leaves the version the player had, loaded and
@@ -1886,6 +1895,21 @@ fn a_download_leaves_another_download_of_the_same_file_alone() {
     assert_eq!(std::fs::read(&other).ok().as_deref(), Some(&b"the other download's first half"[..]), "a failed download deleted the other's partial file");
     let left: Vec<_> = std::fs::read_dir(dest.parent().unwrap()).unwrap().map(|e| e.unwrap().file_name()).collect();
     assert_eq!(left.len(), 1, "a download left its own partial file behind: {left:?}");
+}
+
+#[test]
+fn review_failed_retry_keeps_the_same_profiles_queued_file() {
+    let t = tmp("same-queued");
+    let fake = Fake::new();
+    let ep = endpoints(&fake.signer.key);
+    let (dirs, c, pid, g, vid) = loaded_friend(&t, &fake, &ep, &[]);
+    let req = UpdateRequest { profile: pid.clone(), version_id: vid, consent: true, ..Default::default() };
+    let first = update_now(&dirs, &c, &req, &mut |x| Ok(x.id == g.id), &mut NoProgress).unwrap();
+    assert!(first.waiting.is_some());
+    let retry = update_now(&dirs, &c, &req, &mut |_| Err(Error::invalid("could not check the game")), &mut NoProgress);
+    assert!(retry.is_err());
+    let applied = pack::apply_queued(&dirs, &pid, &mut |_| Ok(false), &mut NoProgress).unwrap();
+    assert_eq!(applied.updated.unwrap().instance.version, "1.0.1");
 }
 
 /// Two profiles of one pack (a pack installed twice): an update of the second to the version the first waits for (its game

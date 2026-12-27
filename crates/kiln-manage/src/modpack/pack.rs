@@ -3146,7 +3146,7 @@ pub fn queue(dirs: &DataDirs, pid: &str, q: &Queued) -> Result<()> {
     instance(dirs, pid)?.ok_or_else(|| Error::not_found(format!("profile {pid} is not a Crucible instance")))?;
     let before = queued_of(dirs, pid);
     crate::util::write_json_atomic(&pack_dir(dirs, pid).join(QUEUED_FILE), q)?;
-    // (the same version again is put together under the same name: that file is the new one's)
+    // A caller can queue the very same source again. Keep it in that case.
     let path = |q: &Queued| match &q.source {
         ModpackSource::Path { path, .. } => Some(path.clone()),
         ModpackSource::Url { .. } => None,
