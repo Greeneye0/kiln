@@ -458,6 +458,10 @@ fn kilnpack_and_format1_modpack_include_emf_mods() {
 
     let mut p = profile::create(&dirs, "Pack", None).unwrap();
     p.mods.emf.push(ProfileMod { id: r.id.clone(), version: r.version.clone(), hash: r.hash.clone(), enabled: true });
+    for (id, extra, enabled) in [("clienthud", r#""side":"client""#, true), ("optional", "", false)] {
+        let item = import_one(&dirs, &emf_lua_mod(&t.0, id, id, "1.0.0", extra), ModKind::Emf, id);
+        p.mods.emf.push(ProfileMod { id: item.id, version: item.version, hash: item.hash, enabled });
+    }
     profile::save(&dirs, &p).unwrap();
 
     let built = pack::build(&dirs, &pack::BuildRequest { profile: p.id.clone(), version: "1.0.0".into(), ..Default::default() }, &t.0.join("out"), &mut NoProgress).unwrap();
@@ -477,8 +481,11 @@ fn kilnpack_and_format1_modpack_include_emf_mods() {
     let plan = pack::plan_server(&owner, &inst, &req, &mut NoProgress).unwrap();
     assert!(plan.left_out.is_empty(), "{plan:#?}");
     assert!(plan.plan.add.iter().any(|i| i.entry.kind == ModKind::Emf && i.entry.id == "tamer"), "{plan:#?}");
+    assert!(plan.plan.not_needed.iter().any(|i| i.entry.id == "clienthud" && i.client_only), "{plan:#?}");
+    assert!(plan.plan.not_needed.iter().any(|i| i.entry.id == "optional" && i.stays_off), "{plan:#?}");
 
-    pack::install_server(&owner, &inst, &req, &mut NoProgress).unwrap();
+    let done = pack::install_server(&owner, &inst, &req, &mut NoProgress).unwrap();
+    assert!(done.left_out.contains(&"clienthud".to_string()) && done.left_out.contains(&"optional".to_string()));
     assert!(server.join("emf/mods/tamer/main.lua").is_file());
     assert_eq!(std::fs::read_to_string(server.join("kiln/config/emf/tamer.ini")).unwrap(), "[tamer]\nenabled=1\n");
 

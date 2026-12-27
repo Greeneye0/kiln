@@ -3653,7 +3653,7 @@ pub struct ServerInstallResult {
     pub imported: Vec<LibraryRef>,
     pub overrides: Vec<String>,
     pub settings: bool,
-    /// Mods a server does not take (their kind has no server folder; 0.2.0-dev.32.25: or made for the game client only), by id.
+    /// Unsupported, client-only and switched-off mods omitted from the install, by id.
     pub left_out: Vec<String>,
     pub modpack: Option<super::BuiltModpack>,
     /// (0.2.0-dev.32.25) The launcher's mods the pack leaves out, taken off into the launcher's backups (never deleted):
@@ -3738,6 +3738,7 @@ pub fn install_server(dirs: &DataDirs, server: &crate::server::instance::ServerI
     let settings = game_settings.is_some();
     // client-only mods the pack lists for the server are not placed there (server::manage::exact): named with the others
     left_out.extend(placed.not_needed);
+    left_out.extend(r.index.mods.iter().filter(|m| m.env().server == Need::Unsupported || !m.on(&req.optional)).map(|m| m.id.clone()));
     let modpack = match &req.modpack_out {
         Some(out) => Some(super::build(&dir, out, &r.index.name, &r.index.version, &mut Scaled { inner: progress, from: 0.95, to: 1.0 })?),
         None => None,
@@ -3796,7 +3797,18 @@ pub(super) fn plan_new_server(m: &PackMod, root: &Path, scratch: &Path) -> Resul
 pub fn plan_server(dirs: &DataDirs, server: &crate::server::instance::ServerInstance, req: &ServerInstallRequest, progress: &mut dyn Progress)
     -> Result<ServerInstallPlan> {
     let (r, _, refs, left_out) = server_part(dirs, req, progress)?;
-    let plan = crate::server::manage::exact_plan(dirs, server, &refs)?;
+    let mut plan = crate::server::manage::exact_plan(dirs, server, &refs)?;
+    // These entries never went through the Library or exact_plan. Name them in the preview
+    // with the same client/off distinction as a file dropped on the server's Mods page.
+    for m in &r.index.mods {
+        let client_only = m.env().server == Need::Unsupported;
+        if !client_only && m.on(&req.optional) { continue; }
+        plan.not_needed.push(crate::server::add::ServerAddItem {
+            entry: m.library_ref(), name: m.name.clone().unwrap_or_else(|| m.id.clone()), action: crate::server::add::AddAction::Refused,
+            to: None, replaces: None, reason: None, client_only, side: None, clients: None, stays_off: !client_only,
+            live: None, profile_entry: None, pack: Some(r.index.name.clone()), by_hand: false, also_replaces: Vec::new(), effects: Default::default(),
+        });
+    }
     Ok(ServerInstallPlan { name: r.index.name.clone(), version: r.index.version.clone(), plan, left_out })
 }
 
