@@ -2661,8 +2661,21 @@ pub(crate) fn commit_folder_with(dirs: &DataDirs, prepared: &Path, rec: ImportRe
     }
     let _ = std::fs::remove_dir_all(&folder); // a half import without its record
     crate::durable::flush_contents(prepared)?;
-    crate::durable::rename_dir(prepared, &folder)?;
-    crate::durable::json(&record_path(&folder), &rec, &[folder.clone()])?;
+    let record = record_path(&folder);
+    crate::durable::rename_dir(prepared, &folder)
+        .and_then(|_| crate::durable::json(&record, &rec, std::slice::from_ref(&folder)))
+        .inspect_err(|_| {
+            // A full volume can fail the record write after the move. Return the unrecorded
+            // folder to its staging guard. A flush can also fail *after* the record appeared,
+            // in which case the entry must stay together. Never overwrite a reused staging path.
+            let unpublished = match std::fs::symlink_metadata(&record) {
+                Ok(m) => m.is_dir(),
+                Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+            };
+            if unpublished && prepared.try_exists().is_ok_and(|exists| !exists) {
+                let _ = crate::util::rename_no_replace(&folder, prepared);
+            }
+        })?;
     report.order.push(r.clone());
     report.imported.push(r);
     Ok(())
@@ -4933,6 +4946,22 @@ mod unused_checked_tests {
         ).as_bytes());
         put(&src, "M.dll", format!("dll {version}").as_bytes());
         import(dirs, std::slice::from_ref(&src), &mut crate::task::NoProgress).unwrap().imported.into_iter().next().unwrap()
+    }
+
+    #[test]
+    fn failed_import_record_leaves_no_orphan_folder() {
+        let t = tmp("record-failure");
+        let r = import_mod(&DataDirs::at(t.0.join("first")), &t.0, "1.0.0");
+        let dirs = DataDirs::at(t.0.join("second"));
+        let folder = checked_entry(&dirs, &r).unwrap();
+        // Fail just the final record publish, after all the payload bytes have been copied.
+        let occupied = record_path(&folder);
+        put(&occupied, "keep", b"untouched");
+        let report = import(&dirs, &[t.0.join("src/m-1.0.0")], &mut crate::task::NoProgress).unwrap();
+        assert!(report.imported.is_empty());
+        assert_eq!(report.skipped.len(), 1);
+        assert!(!folder.exists(), "a failed record left the mod in the Library");
+        assert_eq!(std::fs::read(occupied.join("keep")).unwrap(), b"untouched");
     }
 
     fn write_all_sidecars(dirs: &DataDirs, game_id: &str, profile_id: &str) {
