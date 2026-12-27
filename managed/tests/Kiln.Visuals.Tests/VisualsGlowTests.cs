@@ -554,6 +554,45 @@ public sealed unsafe class VisualsGlowTests : IDisposable
     }
 
     [Fact]
+    public void A_mod_retired_by_the_purge_cannot_set_a_new_glow()
+    {
+        var npc = new EntityId(20);
+        _gHost.Generations[npc.Value] = 5;
+        Visuals.SetHeldGlow(npc, WeaponGlow.Steady(PoisonGreen, clearOnUnequip: false));
+        _gHost.Generations[npc.Value]++;
+        var mod = HostAccess.CreateContext(new ModInfo("new", "new", "1.0.0", "."), 102, ".");
+        var previous = HostAccess.Current;
+        Action<EntityId, WeaponGlow?> retire = (_, _) => mod.Retire();
+        Visuals.HeldGlowChanged += retire;
+        try
+        {
+            _callerOwner = 102;
+            HostAccess.Current = mod;
+            Assert.Throws<InvalidOperationException>(() => Visuals.SetHeldGlow(npc, WeaponGlow.Steady(IceBlue, clearOnUnequip: false)));
+            Assert.False(mod.Alive);
+            Assert.Null(Visuals.EffectiveHeldGlow(npc));
+        }
+        finally
+        {
+            HostAccess.Current = previous;
+            Visuals.HeldGlowChanged -= retire;
+            mod.Retire();
+        }
+    }
+
+    [Fact]
+    public void A_glow_for_the_new_entity_before_the_poll_survives_it()
+    {
+        var npc = new EntityId(20);
+        _gHost.Generations[npc.Value] = 5;
+        Visuals.SetHeldGlow(npc, WeaponGlow.Steady(PoisonGreen, clearOnUnequip: false));
+        _gHost.Generations[npc.Value]++;
+        Visuals.SetHeldGlow(npc, WeaponGlow.Steady(PoisonGreen, clearOnUnequip: false));
+        for (var i = 0; i < 16; i++) VisualsRuntime.PumpGlows();
+        Assert.NotNull(Visuals.EffectiveHeldGlow(npc));
+    }
+
+    [Fact]
     public void An_entity_that_gets_a_despawned_ones_id_before_the_poll_has_none_of_its_glow()
     {
         var npc = new EntityId(20);

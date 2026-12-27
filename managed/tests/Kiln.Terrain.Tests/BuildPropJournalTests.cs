@@ -781,6 +781,66 @@ public sealed class BuildPropJournalTests
         Assert.Contains(items.Gives, g => g.Slot.Inventory == FakeBuildTable.LastPlaced);
     }
 
+    [Fact]
+    public async Task A_replacement_after_undo_is_left_alone_even_with_identical_items()
+    {
+        using var kiln = Start();
+        var (items, template) = Containers();
+        var x = Chest(kiln, items, template);
+        items.Put(x, 0, Wood, 20);
+        Assert.True(kiln.Run(() => Build.RemoveProp(x, Options(95064))));
+        ulong serial = 0;
+        items.SerialOf = _ => serial;
+        items.AfterTick = () => serial = 7;
+        var undo = await kiln.Run(() => Build.Undo("player:95064"));
+        Assert.True(undo!.Complete, undo.Reason);
+        var back = FakeBuildTable.LastPlaced;
+        serial = 8;
+        var redo = await kiln.Run(() => Build.Redo("player:95064"));
+        Assert.Equal(0, redo!.PropsRemoved);
+        Assert.NotNull(kiln.Run(() => Build.Prop(back)));
+    }
+
+    [Fact]
+    public async Task Losing_an_empty_chest_while_waiting_for_its_inventory_is_incomplete()
+    {
+        using var kiln = Start();
+        var (items, template) = Containers();
+        var x = Chest(kiln, items, template);
+        Assert.True(kiln.Run(() => Build.RemoveProp(x, Options(95065))));
+        ulong serial = 7;
+        items.SerialOf = _ => serial;
+        items.AfterTick = () => serial = 8;
+        var undo = await kiln.Run(() => Build.Undo("player:95065"));
+        Assert.False(undo!.Complete);
+        Assert.Contains("gone", undo.Reason);
+        var redo = await kiln.Run(() => Build.Redo("player:95065"));
+        Assert.Equal(0, redo!.PropsRemoved);
+    }
+
+    [Fact]
+    public async Task A_replacement_chest_does_not_receive_the_gem_or_become_the_redo_target()
+    {
+        using var kiln = Start();
+        var (items, template) = Containers();
+        var x = Chest(kiln, items, template);
+        items.PutGear(x, 2, Sword, 34, ItemRarity.Epic, Upgraded with { Gem = Ruby, GemLevel = 5 });
+        Assert.True(kiln.Run(() => Build.RemoveProp(x, Options(95062))));
+        ulong serial = 7;
+        items.SerialOf = _ => serial;
+        items.AfterTick = () =>
+        {
+            if (items.Gives.Count == 0 || serial != 7) return;
+            serial++;
+            items.Inventories[FakeBuildTable.LastPlaced] = new() { Ready = true };
+        };
+        var undo = await kiln.Run(() => Build.Undo("player:95062"));
+        Assert.DoesNotContain(items.Gives, g => g.Stack.Item == Ruby);
+        Assert.False(undo!.Complete);
+        var redo = await kiln.Run(() => Build.Redo("player:95062"));
+        Assert.Equal(0, redo!.PropsRemoved);
+    }
+
     // Item safety: a player who takes items from the chest while the undo gives them back keeps those, and the chest holds
     // the rest. Redo removes the chest with what it holds then (read at that removal), so a second undo does not give back
     // what the player took.

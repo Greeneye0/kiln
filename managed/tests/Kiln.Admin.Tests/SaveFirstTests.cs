@@ -18,6 +18,24 @@ public sealed class SaveFirstTests : AdminTest
     private static void Unblock(string file) => Directory.Delete(file + ".tmp");
 
     [Fact]
+    public void A_place_that_cannot_be_saved_keeps_its_name_position_and_order()
+    {
+        var places = new PlaceStore(Path.Combine(Dir, "places.json"));
+        var first = places.Set(Obj("""{"name":"Base","x":5,"y":6,"z":7}"""));
+        var second = places.Set(Obj("""{"name":"Hill","x":6,"y":6,"z":7}"""));
+        Block(places.File);
+        Assert.ThrowsAny<Exception>(() => places.Set(Obj("""{"name":"BASE","x":9,"y":6,"z":7}""")));
+        Assert.Equal([first, second], places.All);
+        Assert.ThrowsAny<Exception>(() => places.Remove("Base"));
+        Assert.Equal([first, second], places.All);
+        Unblock(places.File);
+        places.Set(Obj("""{"name":"BASE","x":9,"y":6,"z":7}"""));
+        var read = new PlaceStore(places.File);
+        read.Load(Log);
+        Assert.Equal(places.All, read.All);
+    }
+
+    [Fact]
     public void A_spawner_that_cannot_be_saved_is_not_put_and_one_that_cannot_be_removed_stays()
     {
         var engine = new SpawnerEngine(_host, _budget, _ => null, new Random(1));

@@ -83,7 +83,7 @@ internal static class JournalItems
     internal static IJournalItems IO = new GameJournalItems();
 
     /// <summary>What a restore did: the reasons it fell short, and what the container held right after (null: not known).</summary>
-    internal sealed record Outcome(IReadOnlyList<string> Why, string? After);
+    internal sealed record Outcome(IReadOnlyList<string> Why, string? After, ulong Serial = 0);
 
     /// <summary>The items <paramref name="prop"/> holds, read before it is removed; null when it has no inventory.</summary>
     internal static JournalInventory? Snapshot(PlacedProp prop)
@@ -127,8 +127,9 @@ internal static class JournalItems
 
     /// <summary>Why the container must be left alone (its items are not what <paramref name="expected"/> says any more, or
     /// cannot be checked); null when they are.</summary>
-    internal static string? Changed(EntityId container, string? expected)
+    internal static string? Changed(EntityId container, string? expected, ulong serial)
     {
+        if (serial != 0 && !IO.IsCurrent(container, serial)) return "a replacement container was left alone";
         string? now;
         try { now = Fingerprint(IO.Read(container)); }
         catch (Exception e) when (e is NotSupportedException or InvalidOperationException) { now = null; }
@@ -170,14 +171,21 @@ internal static class JournalItems
         // (an endless timeout never would, and whatever later had the id with an inventory got the stacks).
         var session = Lifecycle.ServerSession;
         var serial = io.Serial(container);
-        bool Current() => session == Lifecycle.ServerSession && Lifecycle.Phase is not (ServerPhase.Stopping or ServerPhase.Idle)
-            && io.IsCurrent(container, serial);
+        bool Gone()
+        {
+            if (session != Lifecycle.ServerSession || Lifecycle.Phase is ServerPhase.Stopping or ServerPhase.Idle) return true;
+            if (serial != 0) return !io.IsCurrent(container, serial);
+            // Its stamp can arrive after placement. Remember the first one we see.
+            serial = io.Serial(container);
+            return serial == 0 && !io.IsCurrent(container, 0);
+        }
         while (true)
         {
-            if (!Current())
+            if (Gone())
             {
-                if (items.Stacks.Count > 0) why.Add($"{name} was gone before its inventory was set up, so its items were not put back");
-                return new(why, items.Stacks.Count == 0 ? "" : null);
+                why.Add(items.Stacks.Count == 0 ? $"{name} was gone before its inventory was set up"
+                    : $"{name} was gone before its inventory was set up, so its items were not put back");
+                return new(why, null);  // redo must never remove a replacement, even an empty one
             }
             InventoryContents? read;
             try { read = io.Read(container); }
@@ -190,7 +198,7 @@ internal static class JournalItems
             if (DateTime.UtcNow >= until)
             {
                 if (items.Stacks.Count > 0) why.Add($"the inventory of {name} was not ready in time, so its items were not put back");
-                return new(why, items.Stacks.Count == 0 ? "" : null);
+                return new(why, items.Stacks.Count == 0 ? "" : null, serial);
             }
             await io.NextTick();
         }
@@ -200,7 +208,7 @@ internal static class JournalItems
         foreach (var (s, task) in gives)
         {
             var r = await Settle(io, task);
-            if (!Current())
+            if (Gone())
             {
                 why.Add($"{name} was gone while its items were being put back");
                 return new(why, null);
@@ -248,10 +256,15 @@ internal static class JournalItems
                 after.Add(Gem(io, container, new JournalStack(-1, 0, g.Gem, 1, g.GemLevel, null, true, null, null, "a gem"), s.Name, name, why));
         }
         foreach (var t in after) await t;
+        if (Gone())
+        {
+            why.Add($"{name} was gone, so its items were not put back");
+            return new(why, null);
+        }
         string? fingerprint;
         try { fingerprint = Fingerprint(io.Read(container)); }
         catch (Exception e) when (e is NotSupportedException or InvalidOperationException) { fingerprint = null; }
-        return new(why, fingerprint);
+        return new(why, fingerprint, serial);
     }
 
     // The slot the stack was in, as the container put back has it (same inventory position, same index); none when it has
@@ -367,10 +380,10 @@ internal sealed class GameJournalItems : IJournalItems
         if (!s.Entity) return Map(await Answer(AsKiln(() => Items.Give(container, s.Item, s.Count, null, options, at))), null);
         if (s.Gear is { } g && ItemSockets.HasV7)
         {
-            var state = new ItemSockets.GearState(true, true, false, s.Item, container, slot, g.Socket, ItemId.None, 0, g.Level,
-                g.HasDurability, g.Durability, g.DurabilityMax, g.Dye, 0, g.Unlocked);
             var session = Lifecycle.ServerSession;
             var serial = Serial(container);
+            var state = new ItemSockets.GearState(true, true, false, s.Item, container, slot, g.Socket, ItemId.None, 0, g.Level,
+                g.HasDurability, g.Durability, g.DurabilityMax, g.Dye, 0, g.Unlocked);
             var like = await Answer(AsKiln(() => ItemSockets.GiveLike(container, state, s.Rarity, slot)));
             if (like.Status is not (ItemsStatus.Unavailable or ItemsStatus.Invalid)) return Map(like, null);
             if (session != Lifecycle.ServerSession || Lifecycle.Phase is ServerPhase.Stopping or ServerPhase.Idle || !IsCurrent(container, serial))

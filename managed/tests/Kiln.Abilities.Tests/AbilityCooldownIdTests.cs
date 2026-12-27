@@ -28,5 +28,13 @@ public sealed class AbilityCooldownIdTests
         Assert.Equal(TimeSpan.Zero, kiln.Run(() => Abilities.CooldownLeft(ada.Entity, "cd-test:nova")));
         var again = kiln.Run(() => Abilities.Cast(ada.Entity, "cd-test:nova"));
         Assert.True(again.Ok, again.Reason);
+        kiln.Run(nova.Dispose);
+        using var reloaded = kiln.Run(() => Abilities.Register(new AbilityDefinition
+        {
+            Id = "CD-TEST:NOVA", Cooldown = TimeSpan.FromMinutes(1), OnCast = static _ => Task.CompletedTask,
+        }));
+        Assert.False(kiln.Run(() => Abilities.Cast(ada.Entity, "cd-test:nova")).Ok);
+        kiln.Run(() => Abilities.ResetCooldown(ada.Entity, "Cd-Test:Nova"));
+        Assert.Equal(TimeSpan.Zero, kiln.Run(() => Abilities.CooldownLeft(ada.Entity, "cd-test:nova")));
     }
 }

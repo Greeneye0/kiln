@@ -56,8 +56,8 @@ internal sealed class PlaceStore(string file)
     {
         var p = Parse(req);
         if (!_byName.ContainsKey(p.Name) && _byName.Count >= Max) throw new AdminError($"at most {Max} places");
+        Save(CreatureDataFile.With(All, p, null, x => x.Name, StringComparison.OrdinalIgnoreCase));
         Put(p);
-        Save();
         return p;
     }
 
@@ -65,9 +65,9 @@ internal sealed class PlaceStore(string file)
     {
         var p = Get(CreatureDataFile.Name(name)) ?? throw new AdminError($"no place named '{name}'");
         if (UsedBy(p.Name) is { } user) throw new AdminError($"place '{p.Name}' is used by {user}");
+        Save(CreatureDataFile.With(All, null, p.Name, x => x.Name, StringComparison.OrdinalIgnoreCase));
         _byName.Remove(p.Name);
         _order.RemoveAll(n => string.Equals(n, p.Name, StringComparison.OrdinalIgnoreCase));
-        Save();
         return p;
     }
 
@@ -80,7 +80,7 @@ internal sealed class PlaceStore(string file)
         _byName[p.Name] = p;
     }
 
-    private void Save() => CreatureDataFile.Write(file, "places", [.. All.Select(p => (JsonNode)new JsonObject
+    private void Save(IEnumerable<Place> places) => CreatureDataFile.Write(file, "places", [.. places.Select(p => (JsonNode)new JsonObject
     {
         ["name"] = p.Name, ["x"] = p.X, ["y"] = p.Y, ["z"] = p.Z, ["note"] = p.Note,
     })]);
@@ -111,14 +111,15 @@ internal static class CreatureDataFile
 
     /// <summary>The list as it is after putting <paramref name="put"/> (in the place of the one with its id, else at the end)
     /// or removing the one with id <paramref name="removed"/>: what to save before the change is made.</summary>
-    public static List<T> With<T>(IEnumerable<T> items, T? put, string? removed, Func<T, string> id) where T : class
+    public static List<T> With<T>(IEnumerable<T> items, T? put, string? removed, Func<T, string> id,
+        StringComparison comparison = StringComparison.Ordinal) where T : class
     {
         var list = new List<T>();
         var placed = false;
         foreach (var x in items)
         {
-            if (removed is not null && id(x) == removed) continue;
-            if (put is not null && id(x) == id(put))
+            if (removed is not null && string.Equals(id(x), removed, comparison)) continue;
+            if (put is not null && string.Equals(id(x), id(put), comparison))
             {
                 list.Add(put);
                 placed = true;

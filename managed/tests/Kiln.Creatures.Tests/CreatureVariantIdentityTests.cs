@@ -11,6 +11,58 @@ public sealed class CreatureVariantIdentityTests
 {
     private static readonly WorldPosition At = new(20, 0, 20);
 
+    private sealed class Away : IEntitySerialSource
+    {
+        public EntityId Hidden;
+        public bool TryGetSerial(EntityId entity, out ulong serial)
+        {
+            serial = entity.Value;
+            return entity != Hidden;
+        }
+    }
+
+    [Fact]
+    public void The_same_creature_can_return_after_an_area_unloads_during_a_prune()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Spawned.AddTemplate("Animal_Wolf_T1", TemplateKind.Creature, "Wolf");
+        kiln.Step(2);
+        var mod = kiln.Load<CreatureSpawnCommandTests.EmptyTestMod>(new ModManifest("variant-away"));
+        kiln.Step();
+        kiln.As(mod, () => CreatureVariants.Register(new CreatureVariant { Id = "wolf_away", Base = "Animal_Wolf_T1" }));
+        var old = IdentitySources.Entities;
+        var ids = new Away();
+        IdentitySources.Entities = ids;
+        try
+        {
+            EntityId Wolf() => kiln.As(mod, () => Creatures.Spawn("wolf_away", At)).Result;
+            var e = Wolf();
+            ids.Hidden = e;
+            Assert.Null(kiln.Run(() => CreatureVariants.Of(e)));
+            for (var i = 0; i < 140; i++) Wolf();
+            ids.Hidden = default;
+            Assert.Equal("wolf_away", kiln.Run(() => CreatureVariants.Of(e)?.Id));
+        }
+        finally { IdentitySources.Entities = old; }
+    }
+
+    [Fact]
+    public void A_replacement_registration_does_not_claim_the_old_variants_body()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Spawned.AddTemplate("Animal_Wolf_T1", TemplateKind.Creature, "Wolf");
+        kiln.Step(2);
+        var mod = kiln.Load<CreatureSpawnCommandTests.EmptyTestMod>(new ModManifest("variant-one"));
+        kiln.Step();
+        kiln.As(mod, () => CreatureVariants.Register(new CreatureVariant { Id = "wolf_alpha", Base = "Animal_Wolf_T1" }));
+        var e = kiln.As(mod, () => Creatures.Spawn("wolf_alpha", At, options: new CreatureSpawnOptions { DespawnOnUnload = false })).Result;
+        kiln.Unload(mod, checkCollected: false);
+        var other = kiln.Load<CreatureSpawnCommandTests.EmptyTestMod>(new ModManifest("variant-two"));
+        kiln.Step();
+        kiln.As(other, () => CreatureVariants.Register(new CreatureVariant { Id = "wolf_alpha", Base = "Animal_Wolf_T1" }));
+        Assert.Null(kiln.Run(() => CreatureVariants.Of(e)));
+    }
+
     [Fact]
     public void A_variant_is_no_longer_the_ids_once_its_creature_went()
     {
@@ -35,8 +87,10 @@ public sealed class CreatureVariantIdentityTests
         public bool TryGetSerial(EntityId entity, out ulong serial) { serial = Current; return true; }
     }
 
-    [Fact]
-    public void A_live_replacement_gets_neither_the_variant_nor_the_unload_of_its_predecessor()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_live_replacement_gets_neither_the_variant_nor_the_unload_of_its_predecessor(bool delayed)
     {
         using var kiln = new KilnHarness();
         kiln.Spawned.AddTemplate("Animal_Wolf_T1", TemplateKind.Creature, "Wolf");
@@ -44,7 +98,7 @@ public sealed class CreatureVariantIdentityTests
         var mod = kiln.Load<CreatureSpawnCommandTests.EmptyTestMod>(new ModManifest("variant-reuse"));
         kiln.Step();
         var previous = IdentitySources.Entities;
-        var serials = new Serials();
+        var serials = new Serials { Current = delayed ? 0UL : 1UL };
         try
         {
             IdentitySources.Entities = serials;
@@ -52,6 +106,7 @@ public sealed class CreatureVariantIdentityTests
             var spawn = kiln.As(mod, () => Creatures.Spawn("wolf_reuse", At));
             Assert.True(spawn.IsCompletedSuccessfully, spawn.Exception?.ToString());
             var id = spawn.Result;
+            serials.Current = 1;
             Assert.Equal("wolf_reuse", kiln.Run(() => CreatureVariants.Of(id)?.Id));
             serials.Current++;
             var variant = kiln.Run(() => CreatureVariants.Of(id));

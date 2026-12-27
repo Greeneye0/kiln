@@ -12,6 +12,21 @@ public sealed class OnHitSweepTests
     private static readonly (uint, uint) Held = (1, 0xabc), PutAway = (2, 0xabc), HeldGone = (3, 0xabc), PutAwayGone = (4, 0xabc);
 
     [Fact]
+    public void The_next_world_starts_without_the_last_worlds_programs()
+    {
+        var running = (Dictionary<(uint, uint), EntityRef>)typeof(BlockRuntime)
+            .GetField("Running", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.GetValue(null)!;
+        BlockRuntime.CheckProgramWorld(1);
+        try
+        {
+            running[Held] = new EntityRef(new EntityId(5001), 8);
+            BlockRuntime.CheckProgramWorld(2);
+            Assert.False(running.ContainsKey(Held));
+        }
+        finally { running.Remove(Held); }
+    }
+
+    [Fact]
     public void Only_live_programs_of_weapons_put_away_are_destroyed_and_gone_ones_are_forgotten()
     {
         var live = new EntityRef(new EntityId(5000), 7);
@@ -27,6 +42,31 @@ public sealed class OnHitSweepTests
         BlockRuntime.Sweep(running, new HashSet<(uint, uint)> { Held, HeldGone }, alive.Contains, destroyed.Add);
         Assert.Equal([live], destroyed);
         Assert.Equal([Held], running.Keys);  // the held weapon whose program went starts it again (not known any more)
+    }
+
+    [Fact]
+    public void An_unstamped_program_is_forgotten_without_destroying_whatever_has_the_id_now()
+    {
+        var running = new Dictionary<(uint, uint), EntityRef> { [PutAway] = new(new EntityId(5000), 0) };
+        var destroyed = new List<EntityRef>();
+        BlockRuntime.Sweep(running, new HashSet<(uint, uint)>(), _ => true, destroyed.Add);
+        Assert.Empty(destroyed);
+        Assert.Empty(running);
+    }
+
+    [Fact]
+    public void A_steady_sweep_does_not_allocate_a_snapshot_on_each_pass()
+    {
+        var running = new Dictionary<(uint, uint), EntityRef>();
+        for (uint i = 1; i <= 500; i++) running.Add((i, 1), new EntityRef(new EntityId(5000 + i), i));
+        var seen = running.Keys.ToHashSet();
+        void Pass() => BlockRuntime.Sweep(running, seen, static _ => true, static _ => throw new InvalidOperationException());
+        Pass();
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 20; i++) Pass();
+        var cost = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal(0, cost);
+        Assert.Equal(500, running.Count);
     }
 
     [Fact]
