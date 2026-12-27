@@ -20,7 +20,7 @@ internal static class PermissionStore
     private static readonly object Lock = new();
     private static volatile PermissionModel _model = PermissionModel.Default();
     private static (long, long) _stamp, _serverStamp;
-    private static string? _lastText, _badText;
+    private static string? _lastText, _badText, _displaced;
     private static IDisposable? _tick;
     private static OffTickPoller? _poller;
     private static bool _loaded, _readFailing, _serverReadFailing, _commentsLost;
@@ -34,6 +34,7 @@ internal static class PermissionStore
 
     /// <summary>Tests: how permissions.json is read (the real one reads the file).</summary>
     internal static Func<string, string> ReadTextOf = File.ReadAllText;
+    internal static Action<string, string, string> ReplaceFile = File.Replace;
 
     private static readonly JsonSerializerOptions Json = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
@@ -103,10 +104,11 @@ internal static class PermissionStore
             _model = PermissionModel.Default();
             _loaded = false;
             _stamp = _serverStamp = default;
-            _lastText = _badText = null;
+            _lastText = _badText = _displaced = null;
             _readFailing = _serverReadFailing = _commentsLost = false;
             StampOf = Stamp;
             ReadTextOf = File.ReadAllText;
+            ReplaceFile = File.Replace;
             PollerOffForTests = false;
         }
     }
@@ -116,6 +118,7 @@ internal static class PermissionStore
         bool changed;
         lock (Lock)
         {
+            if (_displaced is { } copy && !RestoreOriginal(copy)) return;
             var first = !_loaded;
             _loaded = true;
             var serverGroups = ReadServerGroups(out var serverChanged);
@@ -458,6 +461,27 @@ internal static class PermissionStore
         Backend.Current.Log(0, LogLevel.Warn, $"permissions: kept a separate copy of the previous file in {copy}. Check it for edits that could not be applied.");
     }
 
+    // ReplaceFile on Windows can move the original aside and then fail to install the new file.
+    // Never overwrite a later save or let a poll create default rules while the original is stranded.
+    private static bool RestoreOriginal(string copy)
+    {
+        try
+        {
+            File.Move(copy, FilePath);
+            _displaced = null;
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            if (_displaced is null)
+                Backend.Current.Log(0, LogLevel.Warn, $"permissions: could not restore {FilePath} from {copy}: {e.Message}");
+            _displaced = File.Exists(FilePath) ? null : copy;
+            _readFailing = true;
+            _stamp = default;
+            return _displaced is null;
+        }
+    }
+
     // `source`: the text the new one replaces, whose comments of an admin's stay at their keys (null: none).
     private static bool Write(PermissionModel m, string? source, string? broken)
     {
@@ -482,7 +506,12 @@ internal static class PermissionStore
                     return false;
                 }
                 var copy = FilePath + ".broken." + Guid.NewGuid().ToString("N");
-                File.Replace(tmp, FilePath, copy);
+                try { ReplaceFile(tmp, FilePath, copy); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    if (File.Exists(copy) || (e.HResult & 0xffff) == 1177) RestoreOriginal(copy);
+                    throw;
+                }
                 KeepEdit(copy, problem is null && broken is null ? source : null);
             }
             else File.Move(tmp, FilePath);
