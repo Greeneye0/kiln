@@ -78,12 +78,20 @@ pub struct Transport {
     pub io: Arc<StateHub>,
 }
 impl Transport {
-    /// Starts the request poll on the IO thread for `worker`; false when there is no IO thread.
-    pub fn start_poll(&self, worker: &Arc<WorkerShared>) -> bool {
-        self.io.add_io_job(Box::new(PollJob::new(
-            self.dir.join(REQUEST_FILE),
-            Arc::downgrade(worker),
-        )))
+    /// The request on disk now. Read before this start runs any mod code, it is one from an earlier run (nothing
+    /// removes the file); a request written later, while the mods still load, is this run's.
+    pub fn left_over(&self) -> Option<Vec<u8>> {
+        read_request(&self.dir.join(REQUEST_FILE)).map(|(bytes, _)| bytes)
+    }
+    /// Starts the request poll on the IO thread for `worker`; false when there is no IO thread. `left_over` (see
+    /// [`Transport::left_over`]) counts as handled, so an earlier run's unload or reload is not done again at every
+    /// start.
+    pub fn start_poll(&self, worker: &Arc<WorkerShared>, left_over: Option<Vec<u8>>) -> bool {
+        self.io.add_io_job(Box::new(PollJob {
+            path: self.dir.join(REQUEST_FILE),
+            worker: Arc::downgrade(worker),
+            last: left_over,
+        }))
     }
     /// Hands the result document to the IO thread (never waits for the file); false when there is no IO thread.
     pub fn publish(&self, value: &Value) -> bool {
@@ -157,16 +165,8 @@ pub fn write_result(dir: &Path, bytes: &[u8]) -> io::Result<()> {
 pub struct PollJob {
     path: PathBuf,
     worker: Weak<WorkerShared>,
-    /// The bytes of the last request handed to the worker.
+    /// The bytes of the last request handed to the worker, or of one an earlier run left on disk.
     last: Option<Vec<u8>>,
-}
-impl PollJob {
-    /// A request already on disk is from an earlier run (nothing removes the file): it counts as handled, so a leftover
-    /// unload or reload is not done again at every start. The next one a tool writes differs and is handed on.
-    pub fn new(path: PathBuf, worker: Weak<WorkerShared>) -> Self {
-        let last = read_request(&path).map(|(bytes, _)| bytes);
-        Self { path, worker, last }
-    }
 }
 impl IoJob for PollJob {
     fn run(&mut self) -> IoNext {
@@ -198,27 +198,5 @@ impl IoJob for PublishJob {
     fn run(&mut self) -> IoNext {
         let _ = write_result(&self.dir, &self.bytes);
         IoNext::Done
-    }
-}
-
-#[cfg(test)]
-mod start_tests {
-    use super::*;
-
-    /// A request left on disk by a tool in an earlier run was handed to the worker at every later start (nothing removes
-    /// the file, and the last request starts as none): a leftover "unload" turned its mod off right after it loaded. A
-    /// request already there when the poll starts is now taken as handled; the next one a tool writes is new.
-    #[test]
-    fn a_request_already_on_disk_when_the_poll_starts_is_not_handed_on() {
-        let dir = std::env::temp_dir().join(format!("kiln-sfi-reload-start-{}-{}", std::process::id(), TEMPS.fetch_add(1, Ordering::Relaxed)));
-        fs::create_dir_all(&dir).unwrap();
-        let path = dir.join(REQUEST_FILE);
-        let old = br#"{"requestId":"r1","operation":"unload","modIds":["x"]}"#;
-        fs::write(&path, old).unwrap();
-        let job = PollJob::new(path.clone(), Weak::new());
-        assert_eq!(job.last.as_deref(), Some(&old[..]));
-        let _ = fs::remove_dir_all(&dir);
-        let none = PollJob::new(dir.join("missing").join(REQUEST_FILE), Weak::new());
-        assert!(none.last.is_none());
     }
 }

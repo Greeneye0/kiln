@@ -209,6 +209,10 @@ pub fn factory<P: PlanSource>(cx: &WorkerContext<'_>) -> Result<Box<dyn WorkerRu
     let game_build = P::game_build(cx);
     let values = P::values(cx);
     let hooks = families.hooks();
+    // The live reload's files, and the request an earlier run left there: read before `create` runs any mod code,
+    // because a request written while the mods load is this run's and must be answered.
+    let transport = P::reload_transport(cx);
+    let left_over = transport.as_ref().and_then(|t| t.left_over());
     let rebuilder = Rebuilder {
         plan: P::rebuild,
         families: P::families,
@@ -228,11 +232,11 @@ pub fn factory<P: PlanSource>(cx: &WorkerContext<'_>) -> Result<Box<dyn WorkerRu
             // The UI action drain of each turn
             host.ui = P::ui_transport(cx);
             // The request poll on kiln-sfi's IO thread, once the runtime exists.
-            if let Some(transport) = P::reload_transport(cx) {
+            if let Some(transport) = transport {
                 let polling = cx
                     .shared()
                     .arc()
-                    .is_some_and(|worker| transport.start_poll(&worker));
+                    .is_some_and(|worker| transport.start_poll(&worker, left_over));
                 if polling {
                     host.reload.transport = Some(transport);
                 } else {

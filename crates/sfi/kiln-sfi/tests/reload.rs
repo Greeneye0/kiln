@@ -61,6 +61,16 @@ fn requests_during_a_long_turn_coalesce_to_the_latest() {
 }
 
 #[test]
+fn a_request_left_on_disk_by_an_earlier_run_is_not_done_again() {
+    bodies::a_request_left_on_disk_by_an_earlier_run_is_not_done_again()
+}
+
+#[test]
+fn a_request_written_while_the_mods_load_is_answered() {
+    bodies::a_request_written_while_the_mods_load_is_answered()
+}
+
+#[test]
 fn sfi_json_is_updated_after_a_reload_and_a_restore() {
     bodies::sfi_json_is_updated_after_a_reload_and_a_restore()
 }
