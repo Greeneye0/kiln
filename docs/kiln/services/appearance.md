@@ -487,8 +487,9 @@ save editor that shows a character's look puts the layer's set fields over the b
 - The game's barber and character screen lists show a mod hairstyle with its base style's preview and offer it to
   everyone: its `Preview` and `Unlock` are for Kiln's pickers, and the server puts back a refused barber pick (a refused
   one a character joins with gets its base).
-- No picker of Kiln's shows `Preview`s or asks `Unlock` yet: today only mods read them, through `CharacterCatalog` (a
-  mod's `EditorTab` can show them).
+- In the game, no picker of Kiln's shows `Preview`s or asks `Unlock` yet: there only mods read them, through
+  `CharacterCatalog` (a mod's `EditorTab` can show them). The launcher's save editor shows a mod look's `Preview` and
+  a lock that names its rule (since 0.2.0-dev.33.18); it does not run the rule.
 - A preset's `Parts` are kept, not drawn (its `Places` are).
 - Parts in mods' places and hidden regions are drawn in the world only: the equipment screen's paper doll,
   `Ui.CreateCharacterPreview`, the character creator and the barber show the character without them.

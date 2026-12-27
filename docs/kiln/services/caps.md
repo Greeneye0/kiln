@@ -455,7 +455,7 @@ The seven `ui.values.*` / `ui.slots.inspect` / `ui.gemforge.inspect` rows below 
 | `queries.voxel_ray` | sigdb | sigdb; kiln.queries lowers it (faulted) | — | The game's voxel ray: `Queries.RaycastVoxels`. Off for the process after a fault in the ray or a voxel grid that does not match the build's layout |
 | `queries.ground` | managed | Kiln.Queries; kiln.queries lowers it on ray failure | — | `Queries.GroundBelow`; needs `queries.voxel_ray` |
 | `queries.line_of_sight` | managed | Kiln.Queries; kiln.queries lowers it on ray failure | — | `Queries.VoxelLineOfSight`; needs `queries.voxel_ray`, `kiln.world` and `world.entities` |
-| `queries.path` | sigdb | sigdb; kiln.queries lowers it (faulted, program refused) | — | The game's path search: `Queries.RequestPath`, `FindPath`, `CancelPath`; upcoming native `path_submit_ex/path_poll_ex` add profiles, jumps/doors/swim and used-plan/door results under the same exact schema gate |
+| `queries.path` | sigdb | sigdb; kiln.queries lowers it (faulted, program refused) | — | The game's path search: `Queries.RequestPath`, `FindPath`, `CancelPath`; native `path_submit_ex/path_poll_ex` (since 0.2.0-dev.32.23) add profiles, jumps/doors/swim and used-plan/door results under the same exact schema gate |
 | `queries.reachability` | managed | Kiln.Queries | — | `Queries.CanReach`; needs `queries.path` |
 | `queries.overlap_origins` | managed | Kiln.Queries | — | `Queries.EntitiesInSphere`, `EntitiesInBox`: entity origins from `kiln.world`; needs `world.entities` and `world.find` |
 | `queries.doors` | managed | Kiln.Queries | — | `Doors.State` and `VoxelSightOptions.SeeDoors` (0.2.0-dev.32.12): the game's doors through `kiln.world`; needs `world.entities`, `world.find` and `ServerToggleState.state` in `kiln.types` |
@@ -992,10 +992,10 @@ per exact game build: the sigdb qualification of a feature names the builds and 
 | `build.prop_scale` | service row (server) | kiln.build, in its `on_ready` and again at each `Pre` until decided: `pending`/`session` ("waiting for the game's type table") until a world runs; Kiln.Build declares it with the service when kiln.build is missing | how a scaled prop draws and collides on a joined client; its collision after a restart | `BuildOptions.Scale` (a value; null, the template's own scale, needs no row) and `Build.PropScaleAvailable` ([build.md](build.md#prop-scale-since-020-dev3217)): kiln.build checked its view of `keen::WorldTransform` (size, position, orientation, a `keen::float3` scale) and `keen::ecs::ScaleComponent.uniformScale` (a float32 in the component) against this build's own type table (kiln.types). Unavailable `service-missing` without kiln.build's props, `symbol-missing` with the check that failed |
 
 
-Upcoming native movement reports: `creatures.npc_motion` (kiln.creatures, after typed snapshot calls; missing
+Native movement reports (since 0.2.0-dev.32.23): `creatures.npc_motion` (kiln.creatures, after typed snapshot calls; missing
 reflection fields/enums carry their reason) and `creatures.calm` (kiln.creatures readiness/calls; synchronous Gate
 and reflected target/state fields required). `npc_go_to` also needs existing `creatures.commands`; these report
-mechanisms do not bypass that sigdb/program gate. See [creatures.md](creatures.md#typed-npc-motion-and-synchronous-calm-upcoming-mod-api-0247).
+mechanisms do not bypass that sigdb/program gate. See [creatures.md](creatures.md#typed-npc-motion-and-synchronous-calm-since-020-dev3223-mod-api-0247).
 
 ## Rows added in 0.2.0-dev.32.30
 
@@ -1006,7 +1006,7 @@ mechanisms do not bypass that sigdb/program gate. See [creatures.md](creatures.m
 | `visuals.glider` | sigdb feature (`server.d/visuals.json`, shared with client) | core (sigdb); `kiln-visuals.dll` lowers on reflection/hook failure; `Kiln.Visuals` lowers when `kiln.visuals` is missing | not yet tried in a real client | `ResolveSpawnEntityRequest` glider mid-hook active (`Visuals.GliderAvailable`): substitutes override glider `equipment.placedEntity` without changing flight stats ([visuals.md](visuals.md)) |
 | `visuals.sync` | managed, static | `Kiln.Visuals` (`VisualsStartup`) | not yet tried in a real client | Internal `kiln:visuals` v1 server-to-client synchronization channel (`required: false`): available when both `kiln.visuals` and `kiln.net` are available ([visuals.md](visuals.md)) |
 | `visuals.colors` | native, at load (since 0.2.0-dev.32.35) | `kiln-visuals.dll` (available when its equipment hook is in and `ItemInfo.itemColorCombinationSetup`'s colour fields resolve in `kiln.types`); `Kiln.Visuals` lowers it when `kiln.visuals` is missing or older than v2 | not yet tried in a real client | Tint colours: `VisualOverride.Colors`, `VisualOverride.Recolor` and `Visuals.SetItemColors` (`Visuals.ColorsAvailable`), drawn through Kiln-owned dye copies on Kiln clients ([visuals.md](visuals.md#colours-since-020-dev3235)) |
-| `visuals.colors_preview` | sigdb feature (`client.d/visuals-preview-colors.json`, client only), since the next release | core (sigdb: both ends of the preview's appearance record pinned on every measured client); `kiln-visuals.dll` lowers it when the record geometry does not match the item colour layout, the `AppearancePrefix` hook cannot be installed, or the equipment hook is not active | not yet tried in a real client | A custom colour (`VisualOverride.Colors`, `Recolor`, `Visuals.SetItemColors`) shows in the equipment screen's character preview and in `UiCharacterPreview`, not only the dye; off, those previews show the slot's dye as before ([visuals.md](visuals.md#colours-since-020-dev3235)) |
+| `visuals.colors_preview` | sigdb feature (`client.d/visuals-preview-colors.json`, client only), since 0.2.0-dev.32.36 | core (sigdb: both ends of the preview's appearance record pinned on every measured client); `kiln-visuals.dll` lowers it when the record geometry does not match the item colour layout, the `AppearancePrefix` hook cannot be installed, or the equipment hook is not active | not yet tried in a real client | A custom colour (`VisualOverride.Colors`, `Recolor`, `Visuals.SetItemColors`) shows in the equipment screen's character preview and in `UiCharacterPreview`, not only the dye; off, those previews show the slot's dye as before ([visuals.md](visuals.md#colours-since-020-dev3235)) |
 
 ## Rows added in 0.2.0-dev.32.37 (tamed animals)
 
@@ -1111,6 +1111,38 @@ release unless the row says so.
 |---|---|---|---|---|
 | `client.movement_input` | sigdb feature (`client.d/client-movement.json`), client only; resolved on clients 27054636, 27063612, 27093864, 27234833 and 27410447 (not 26430625) | core (sigdb) | static analysis only | where the local input sample stores the movement stick (`ClientPlayerInputData.movementStick`), what `client.game_input_stick` builds on ([client-game-input.md](client-game-input.md#plays-since-020-dev3318)) |
 | `client.game_input_stick` | core, static (it follows kiln.client.game_input's producer) | core, from kiln.client.game_input's producer; checked again at every registry call | not yet observed in a running client | a play's direction (`KILN_GAME_STEP_STICK`, `GameInputPlayer.Press(action, direction)` and `Hold(action, direction)`; since 0.2.0-dev.33.18): the movement stick written while the step keeps its action down. Available where `client.game_input` is and `client.movement_input` resolved: "proven on this build; it is checked against the reflection at the first use", then "checked and written by plays". Unavailable: `wrong-side`, `policy` and `service-missing` as `client.game_input`; `symbol-missing` (the text names it) without `client.movement_input`, or when the field disagrees with the game's reflection at the first use (only a step with a direction is refused, `Unsupported`); `faulted` when the input sites' install failed for good |
+
+## Rows of 0.2.0-dev.33.x that mods ask about
+
+These rows came with patches of 0.2.0-dev.33 and have no section of their own above. Where the last column says "not
+seen", nobody has seen the feature work in a running game yet. `sigdb/capabilities/*.json` has every row with its
+sides and its inputs.
+
+| Row | Since | What it covers |
+|---|---|---|
+| `combat.revives`, `players.revive` | 33.23 | `PlayerDownedEvent`, `PlayerRevivedEvent`, `PlayerGaveUpEvent`, and `Players.Revive` on a server ([combat.md](combat.md)); not seen |
+| `skills.link_colors`, `skills.tooltip_values` | 33.7 | link colours and level totals in node tooltips on the SKILLS page; client |
+| `combat.shroud_restore` | 33.7 | `Attributes.RestoreShroudTime` |
+| `items.gear.configs` | 33.7 | numbers and bonuses of one item copy: `Items.SetBonus`, `SetItemConfig`, `SetBuffDuration` ([items.md](items.md)) |
+| `ui.character_preview.entity` | 33.7 | `Ui.CreateEntityPreview` |
+| `visuals.held_glow`, `ui.mesh_glow` | 33.10 | `Visuals.SetHeldGlow` on a held weapon; not seen |
+| `build.voxel_store_dynamic`, `build.fog_job_overflow` | 33.10, 33.12 | more building memory, and Shroud clearing past 16 altar areas ([build.md](build.md)) |
+| `build.water_store_dynamic`, `build.water_display_dynamic`, `build.water_wake_retry` | 33.17, 33.23 | more water memory, and water that starts flowing again ([build.md](build.md#the-water-store-world-capacity-water-since-020-dev3317)) |
+| `quests.local_journal` | 33.17 | `LocalJournal.Watch` on a joined client; not seen |
+| `visuals.body`, `visuals.body_colors`, `visuals.hair_colors` | 33.17 | hair, beard and body colours through `Visuals.Set` |
+| `visuals.body_parts`, `visuals.body_scale`, `visuals.body_step`, `visuals.body_colliders`, `visuals.body_camera`, `visuals.body_attach` | 33.18 | body parts and body shapes, with colliders, step height, camera and held items ([appearance.md](appearance.md)) |
+| `render.fog_live`, `render.fog_height` | 33.22 | fog edits while the game runs (client); not seen |
+| `visuals.model_colors`, `ui.model_colors` | 33.28 | one creature's tint and glow: `Visuals.SetModelColors`; not seen |
+| `vfx.texture_pool`, `vfx.data_store` | 33.28 | larger stores for effect pictures and effect data ([vfx.md](vfx.md)) |
+| `render.night_light`, `render.night_fog_glow`, `kiln.nightlight` | 33.34 | `NightLight` and `ClientNightLight` ([nightlight.md](nightlight.md)); not seen |
+| `visuals.body_places`, `visuals.body_regions`, `visuals.body_proportions`, `visuals.bone_layer`, `visuals.own_bones` | 33.34 | places for mod body parts, hidden pieces of the body, proportions and bones; not seen |
+| `creatures.hit_shapes`, `creatures.animation_time` | 33.37 | `CreatureHitShapes`, and `ActorAnimations.TimeOf` / `ScreenTimeOf`; not seen on a player's screen |
+| `gameplay.offer_reach` | 33.37 | `OfferOptions.Reach` and `From`; not seen |
+| `players.input.secondary_button` | 33.37 | `PlayerInputButtons.SecondaryButton`; not seen |
+| `rules.air_currents` | 33.37 | `AirCurrents.Create` ([air-currents.md](air-currents.md)); not seen |
+| `ui.game_hud_play_hide` | 33.37 | `Ui.GameHud.HidePlayDisplay` ([game-hud.md](game-hud.md)); not seen |
+| `gamedata.expanded_buff_slots` | 33.38 | room for 128 effects on a player ([gamedata.md](gamedata.md)); tried on a dedicated server |
+| `gamedata.buff_clone_save` | 33.39 | effects that a mod marks as saved stay with the character; tried on a dedicated server |
 
 ## Rows added in 0.2.0-dev.33.21
 
