@@ -119,11 +119,13 @@ def accept(pipe, a):
     if not r:
         raise PipeError(f"no run has a result of {a.step}: pipe run release:{a.release} first")
     if r["verdict"] != "FAIL":
-        raise PipeError(f"{a.step} is {r['verdict']} in run {run.name}: only a red check gets an [[accept]] line")
-    whole = run.plan()["target"] in FULL
-    first = next((said(f) for f in r["findings"]), (None, ""))
-    found = [("key", r["key"], (f"{first[0]}: " if first[0] else "") + (first[1] or f"exit {r['exit']}"))] if whole else [
-        ("file", *said(f)) for f in r["findings"] if f.get("file")]
+        raise PipeError(f"{a.step} is {r['verdict']} in run {run.name}: only a red check gets an [[accept]] line" +
+                        (f". An unsure one is accepted in its run: pipe accept {a.step} --run {run.name} --reason …" if r["verdict"] == "UNSURE" else ""))
+    if run.plan()["target"] in FULL:
+        first = min(r["findings"], key=lambda f: not f.get("file"), default={"message": f"exit {r['exit']}"})
+        found = [("key", r["key"], re.sub(r"(?<![\w./:])/(?:[^\s/:()]+/)+", "", said(first)[1]))]   # the line is public: no folder of a machine is in it
+    else:
+        found = [("file", *said(f)) for f in r["findings"] if f.get("file")]
     if not found:
         raise PipeError(f"{a.step} names no file in what it found, and an exception names one: mend what it found")
     with pipe.Loaded([]) as l:

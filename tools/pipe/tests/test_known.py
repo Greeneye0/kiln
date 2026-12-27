@@ -204,19 +204,20 @@ exit 1
                 *({"ev": "end", "step": s, "key": 64 * "a", "verdict": "FAIL" if s in steps else "PASS", "wall_s": 1, "message": ""} for s in ("fine", *steps)),
                 {"ev": "done", "verdict": "FAIL", "exit": 1, "wall_s": 1, "message": ""})))
             for s in steps:
-                put(f"{run_}/steps/{s.replace('/', '~')}/result.json", json.dumps(formats.new_result(step=s, key=64 * "a", verdict="FAIL", exit=1, findings=[{"message": "exit 1"}])))
+                put(f"{run_}/steps/{s.replace('/', '~')}/result.json", json.dumps(formats.new_result(step=s, key=64 * "a", verdict="FAIL", exit=1, findings=[
+                    {"message": "stale (/home/runner/runs/one/docs/index):"}, *([{"file": "docs/a.md", "message": "docs/a.md:3: no\n such thing"}] if s == "tests/two" else [])])))
         # one line in the data file for a red step of exactly that run, and the check is not repeated. All that is red needs its line
         red("check-full-1", "tests/one", "tests/two")
-        for step, then in (("tests/one", "check-full-1: tests/two was FAIL, and nothing says who accepted that"), ("tests/two", "")):
+        for step, words, then in (("tests/one", "stale (index):", "check-full-1: tests/two was FAIL, and nothing says who accepted that"), ("tests/two", "docs/a.md:3: no such thing", "")):
             r = self.w.pipe("accept", step, "--run", "check-full-1", "--release", V, "--reason", "a busy machine")
             self.assertEqual(0, r.code, r.out)
             self.assertIn("1 [[accept]] written", r.out)
-            self.assertIn(f'check = "{step}"\nkey = "{64 * "a"}"\nfinding = "exit 1"\nreason = "a busy machine"\n', read(f"{self.w.kiln}/{release.data_path(V)}"))
+            self.assertIn(f'check = "{step}"\nkey = "{64 * "a"}"\nfinding = "{words}"\nreason = "a busy machine"\n', read(f"{self.w.kiln}/{release.data_path(V)}"))
             self.w.commit(f"{step} is accepted")
             r = self.w.pipe("run", f"release:{V}", *self.w.inputs())
             self.assertIn(then or "not green there, and accepted: tests/two was FAIL: a busy machine", r.out)
             self.assertEqual(1 if then else 0, r.code, r.out)
-        self.assertIn("accepted  tests/one: exit 1: a busy machine", self.w.pipe("status", V).out)
+        self.assertIn("accepted  tests/one: stale (index):: a busy machine", self.w.pipe("status", V).out)
         self.assertIn("0 [[accept]] written", self.w.pipe("accept", "tests/one", "--release", V, "--reason", "again").out)
         shutil.rmtree(f"{self.w.base}/runs-of-the-door/check-full-1")
         brought("check-full-2", "check:full", 0)
