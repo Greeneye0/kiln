@@ -936,17 +936,25 @@ fn one_install_at_a_time_per_game_folder() {
     let b1 = bundle::create(&stage(&t.0, "a", false), &t.0.join("out"), &opts(1_793_793_600, "aaaaaaa")).unwrap();
     let inst = client(&game);
     let lock = game.join("kiln/.install.lock");
-    // a live process holds it (this test's own): refused, nothing installed, the lock stays theirs
-    put(&game, "kiln/.install.lock", format!("{} {}", std::process::id(), kiln_manage::util::now_unix()).as_bytes());
+    let open = || std::fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(&lock).unwrap();
+    // another one holds the OS lock on it (here this test, through its own handle): refused, nothing installed
+    std::fs::create_dir_all(game.join("kiln")).unwrap();
+    let held = open();
+    held.lock().unwrap();
     let e = install::install(&dirs, &inst, &b1, &InstallOptions::default(), &mut NoProgress).unwrap_err();
     assert_eq!(e.code, ErrorCode::Conflict, "{e:?}");
-    assert!(install::read_receipt(&game).unwrap().is_none() && lock.exists());
-    // its process is gone: the lock is stale, taken over and removed at the end
-    put(&game, "kiln/.install.lock", format!("{} {}", u32::MAX - 1, kiln_manage::util::now_unix()).as_bytes());
+    assert!(install::read_receipt(&game).unwrap().is_none());
+    drop(held);
+    // the file alone is no lock, also with a live pid in it (an older Kiln's): only the OS lock counts, and it ends with
+    // its process, so there is nothing stale to take over
+    put(&game, "kiln/.install.lock", format!("{} {}", std::process::id(), kiln_manage::util::now_unix()).as_bytes());
     install::install(&dirs, &inst, &b1, &InstallOptions::default(), &mut NoProgress).unwrap();
-    assert!(!lock.exists(), "released after the install");
+    // let go after the install: the file stays (unlinking a held lock would let two hold it) and anybody may lock it
+    let after = open();
+    assert!(after.try_lock().is_ok(), "released after the install");
+    drop(after);
     install::uninstall(&dirs, &inst, &mut NoProgress).unwrap();
-    assert!(!lock.exists(), "released after the uninstall");
+    assert!(!lock.exists(), "removed as the uninstall's last step, after letting go of it");
 }
 
 /// "Switch from ShroudForge" with EML's dbghelp.dll and Shroudtopia's winmm.dll next to it: only ShroudForge's
