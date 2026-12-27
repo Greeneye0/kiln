@@ -346,8 +346,7 @@ void sets_change_and_swing() {
     check(t.own_poses(5, &ref, 1, &n) && n == 0, "which isn't an own one");
     t.retire(1);
     kiln::retire::mark(987654);
-    t.set_sets(987654, {tail()});
-    check(t.idle(), "retired owner cannot add sets");
+    check(!t.set_sets(987654, {tail()}) && !t.counts().sets, "retired owner cannot add sets");
     step(t, s, 5, {5});
     check(t.idle() && s.releases == 0 && t.pose_for(5, 4) == 0, "a retired owner's set is gone");
 }
