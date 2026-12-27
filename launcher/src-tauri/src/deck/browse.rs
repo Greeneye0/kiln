@@ -216,10 +216,7 @@ fn detect_cached(path: &Path, meta: &std::fs::Metadata, dir: bool) -> Option<Det
         } else {
             None
         }
-    } else if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
-        || kiln_manage::mod_package::is_package(path)
-        || (meta.len() > LARGE_PREVIEW_BYTES && !is_small_non_archive(path, meta.len()))
-    {
+    } else if kiln_manage::library::is_archive(path) || kiln_manage::mod_package::is_package(path) {
         preview_large_file(path, meta.len()).filter(recognised)
     } else {
         // Detection validates the input before opening it.
@@ -233,13 +230,6 @@ fn detect_cached(path: &Path, meta: &std::fs::Metadata, dir: bool) -> Option<Det
         c.insert(key, d.clone());
     }
     d
-}
-
-fn is_small_non_archive(path: &Path, size: u64) -> bool {
-    let lower = path.to_string_lossy().to_lowercase();
-    (lower.ends_with(".dll") && size <= MAX_DLL)
-        || (size <= MAX_DLL && !kiln_manage::mod_package::is_package(path)
-            && !lower.ends_with(".zip") && !lower.ends_with(".7z") && !lower.ends_with(".rar"))
 }
 
 fn has_manifest(dir: &Path) -> bool {
@@ -329,14 +319,25 @@ fn preview_large_file(path: &Path, size: u64) -> Option<Detected> {
         return preview_large_zip(path);
     }
     if lower.ends_with(".7z") {
+        // A tiny solid archive can still fill the Deck's temporary drive. Match the
+        // Library's decoder memory limit and use the actual list before extracting.
+        let r = sevenz_rust2::ArchiveReader::new_with_memory_limit(
+            std::fs::File::open(path).ok()?, sevenz_rust2::Password::empty(), 256 * 1024,
+        ).ok()?;
+        let total = r.archive().files.iter().fold(0u64, |sum, entry| sum.saturating_add(entry.size));
+        drop(r);
+        if size <= LARGE_PREVIEW_BYTES && total <= LARGE_PREVIEW_BYTES {
+            return kiln_manage::library::detect(path).ok();
+        }
         kiln_manage::quick::validate_import_path(path).ok()?;
         return Some(preview_archive(path, DetectKind::Kiln, "a 7z mod archive"));
     }
     if lower.ends_with(".rar") {
         use std::io::Read;
-        let mut head = [0u8; 4];
+        // No expanded length is available without running an external tool. Leave that to Add.
+        let mut head = [0u8; 7];
         std::fs::File::open(path).ok()?.read_exact(&mut head).ok()?;
-        if &head != b"Rar!" {
+        if &head[..6] != b"Rar!\x1a\x07" || head[6] > 1 {
             return None;
         }
         return Some(preview_archive(path, DetectKind::Kiln, "a RAR mod archive"));
@@ -480,7 +481,7 @@ fn file_candidate(path: &Path, size: u64) -> bool {
         return size <= MAX_DLL;
     }
     if size <= MAX_DLL && kiln_manage::engines::detect_file(path).is_some() { return true; }
-    // a 7z or rar: the Library's detection opens it (a 7z in-process, a rar with a tool the PC has; none: not listed)
+    // The Deck checks archive headers before handing a small mod to the Library.
     if lower.ends_with(".7z") || lower.ends_with(".rar") {
         return size <= MAX_ZIP;
     }
@@ -689,6 +690,8 @@ mod tests {
             w.finish().unwrap();
         };
         seven(&src, &dl.join("night-sky-0.9.0.7z"));
+        let preview = preview_large_file(&dl.join("night-sky-0.9.0.7z"), LARGE_PREVIEW_BYTES + 1).unwrap();
+        assert_eq!(preview.id, None, "opening a large archive should wait for Add");
         let junk = t.0.join("src/junk");
         std::fs::create_dir_all(&junk).unwrap();
         std::fs::write(junk.join("readme.txt"), "hi").unwrap();
@@ -697,6 +700,19 @@ mod tests {
         let ids: Vec<(String, DetectKind, Option<String>)> = f.mods.iter().map(|m| (m.file.clone(), m.detected.kind, m.detected.id.clone())).collect();
         assert_eq!(ids, vec![("night-sky-0.9.0.7z".into(), DetectKind::Kiln, Some("night-sky".into()))]);
         assert_eq!(f.other, 1);
+    }
+
+    #[test]
+    fn rar_listing_leaves_the_external_extractor_to_add() {
+        let t = Tmp::new("rar-signature");
+        let e = env(&t);
+        let dl = e.home.join("Downloads");
+        std::fs::create_dir_all(&dl).unwrap();
+        std::fs::write(dl.join("candidate.rar"), b"Rar!\x1a\x07\x01\x00").unwrap();
+        std::fs::write(dl.join("notes.rar"), b"Rar! text").unwrap();
+        let f = browse(None, &e).unwrap();
+        assert_eq!((f.mods.len(), f.other), (1, 1));
+        assert_eq!(f.mods[0].file, "candidate.rar");
     }
 
     #[test]
