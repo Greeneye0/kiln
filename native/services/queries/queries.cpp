@@ -313,10 +313,9 @@ KilnResult KILN_CALL t_ray_usage(KilnQueryRayUsage* out, KilnQueryRayUse* uses, 
 uint32_t g_transform_hash = 0;
 std::vector<KilnEntity> g_ids;       // tick thread scratch
 std::vector<kq::Origin> g_origins;
-size_t g_origins_read = 0;           // entity origins read so far (tick thread): what entities_by counts for its mod
 
 // entities and entities_with_by: the entities that have the per-entity component `listed`, by their origins
-KilnResult entities_listed(uint32_t listed, const KilnQueryEntityRequest* req, KilnEntity* ids, uint32_t capacity,
+KilnResult entities_listed(KilnOwner owner, const KilnStr* component, const KilnQueryEntityRequest* req, KilnEntity* ids, uint32_t capacity,
                            KilnQueryEntityResult* out) {
     if (!req || !out || req->size < sizeof(KilnQueryEntityRequest) || out->size < sizeof(KilnQueryEntityResult) || (capacity && !ids)) return KILN_ERR_INVALID_ARGUMENT;
     const uint32_t size = out->size;
@@ -335,7 +334,12 @@ KilnResult entities_listed(uint32_t listed, const KilnQueryEntityRequest* req, K
     if (!shape.box) shape.half[0] = shape.half[1] = shape.half[2] = 0;
     if (!kq::valid_shape(shape)) return KILN_ERR_INVALID_ARGUMENT;
     if (!g_world || !g_transform_hash || !g_api->feature(KQ_STR("world.entities")) || !g_api->feature(KQ_STR("world.find"))) return KILN_ERR_UNAVAILABLE;
-    if (!listed) return KILN_ERR_INVALID_ARGUMENT;  // no component named
+    uint32_t listed = g_transform_hash;
+    if (component) {
+        if (!component->ptr || !component->len || !g_world->component_hash) return KILN_ERR_INVALID_ARGUMENT;
+        listed = g_world->component_hash(*component);
+        if (!listed) return KILN_ERR_INVALID_ARGUMENT;
+    }
     const Clock c = now();
     if (!world_ready(c)) {
         out->reason = KQ_STR("WorldNotReady");
@@ -358,7 +362,6 @@ KilnResult entities_listed(uint32_t listed, const KilnQueryEntityRequest* req, K
     g_origins.clear();
     for (uint32_t i = 0; i < count; ++i) {
         KilnVec3 p{};
-        ++g_origins_read;
         const KilnResult rc = g_world->position(g_ids[i], &p);
         if (rc == KILN_ERR_NOT_FOUND) continue;  // gone, or it never had a place
         if (rc != KILN_OK) return rc;           // unavailable is not a successful empty overlap
@@ -369,11 +372,17 @@ KilnResult entities_listed(uint32_t listed, const KilnQueryEntityRequest* req, K
     out->total = static_cast<uint32_t>(inside.size());
     out->written = out->total < capacity ? out->total : capacity;
     for (uint32_t i = 0; i < out->written; ++i) ids[i] = inside[i];
+    // Each successful query asked for exactly count positions, including the missing ones.
+    // Charge here so a wrong-thread call never even samples another call's scratch state.
+    if (!kq::frame_charge(owner, count)) {
+        out->ok = 0, out->written = 0, out->total = 0;
+        out->reason = KQ_STR("FrameBudget");
+    }
     return KILN_OK;
 }
 
 KilnResult KILN_CALL t_entities(const KilnQueryEntityRequest* req, KilnEntity* ids, uint32_t capacity, KilnQueryEntityResult* out) {
-    return entities_listed(g_transform_hash, req, ids, capacity, out);
+    return entities_listed(0, nullptr, req, ids, capacity, out);
 }
 
 // ---- the Gate (lane G10's review): a query's reads counted against the asking mod's frame-read budget ----
@@ -400,28 +409,13 @@ namespace {
 KilnResult KILN_CALL t_ray_voxels_by(KilnOwner owner, const KilnQueryRayRequest* req, KilnQueryRayResult* out) {
     return ray_voxels(owner, req, out);
 }
-// The positions one call read are charged to its mod; over a strict budget the call gives nothing.
-KilnResult charged(KilnOwner owner, size_t read_before, KilnResult rc, KilnQueryEntityResult* out) {
-    if (rc != KILN_OK || !out->ok) return rc;
-    if (!charge(owner, static_cast<uint32_t>(g_origins_read - read_before))) {
-        out->ok = 0, out->written = 0, out->total = 0;
-        out->reason = KQ_STR("FrameBudget");
-    }
-    return KILN_OK;
-}
 KilnResult KILN_CALL t_entities_by(KilnOwner owner, const KilnQueryEntityRequest* req, KilnEntity* ids, uint32_t capacity,
                                    KilnQueryEntityResult* out) {
-    const size_t read_before = g_origins_read;
-    const KilnResult rc = t_entities(req, ids, capacity, out);
-    return charged(owner, read_before, rc, out);
+    return entities_listed(owner, nullptr, req, ids, capacity, out);
 }
 KilnResult KILN_CALL t_entities_with_by(KilnOwner owner, KilnStr component, const KilnQueryEntityRequest* req, KilnEntity* ids,
                                         uint32_t capacity, KilnQueryEntityResult* out) {
-    // hash 0: no name, or no kiln.world to ask; entities_listed says which
-    const uint32_t hash = component.ptr && component.len && g_world && g_world->component_hash ? g_world->component_hash(component) : 0;
-    const size_t read_before = g_origins_read;
-    const KilnResult rc = entities_listed(hash, req, ids, capacity, out);
-    return charged(owner, read_before, rc, out);
+    return entities_listed(owner, &component, req, ids, capacity, out);
 }
 
 // 1.0's row at offset 224 (the entities whose collider overlaps a sphere or a box). This release holds its place, so that
