@@ -932,13 +932,20 @@ class Engine:
         """What starts this step: the seal, or run_step for one that is not sealed."""
         import seal as seals
         if not seals.sealed(step):
+            if "docker" in step.needs and "pipeline/image/**" in step.src:   # a check of the image itself: without it no test of it runs
+                with self.sealing:
+                    self._bring_image()
             return run_step
         with self.sealing:
             if self._seal is None:
-                if self.saved:
-                    self.saved.bring()
+                self._bring_image()
                 self._seal = seals.Seal(self.tree.files)
         return self._seal.run_step
+
+    def _bring_image(self):
+        if self.saved:
+            self.saved.bring()
+            self.saved = None   # once is enough
 
     def _cache(self, step, name):
         """The folder of an object cache. What was compiled in the image and outside it never meet, nor what two machines compiled outside it."""
