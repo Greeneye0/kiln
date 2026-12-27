@@ -582,10 +582,11 @@ struct Overlay {
     std::vector<uint32_t> seen;     // a frame's sampled pictures: their first pixel (kNothing: nothing drawn)
     std::vector<uint32_t> alpha;    // their view's alpha swizzle
 
+    uint32_t render_w = 1280, render_h = 720;  // the world's render size (rounded under upscaling)
     rt::WorldSource world_source() const {
         rt::WorldSource s;
         s.view = gpu::handle<VkImageView>(0xABC);
-        s.render_w = 1280, s.render_h = 720, s.tex_w = 1920, s.tex_h = 1080, s.format = VK_FORMAT_R16G16B16A16_SFLOAT;
+        s.render_w = render_w, s.render_h = render_h, s.tex_w = 1920, s.tex_h = 1080, s.format = VK_FORMAT_R16G16B16A16_SFLOAT;
         return s;
     }
     // One present. `draw`: the textures the frame draws. `submit`: false: the frame is given up after it was recorded.
@@ -1334,6 +1335,7 @@ static void photos() {
     CHECK(rt::camera_photo(kOther, t, &request, &short_output) == KILN_ERR_NOT_FOUND);
     const auto walked = p::walks;
     uint64_t recording = 200;
+    float aspect = 1280.f / 720;  // the camera's projection
     auto begin = [&] {
         auto now = reading(&request);
         id = now.progress.generation;
@@ -1356,7 +1358,7 @@ static void photos() {
             visit.draw.view.rotation[3] = 1;
             visit.draw.view.fov = 1; visit.draw.view.near_plane = .25f; visit.draw.view.far_plane = 100;
             CHECK(p::sink->enter(visit));
-            visit.draw.aspect = 1280.f / 720;
+            visit.draw.aspect = aspect;
             visit.frame.photo_passes = 1;
             visit.projected = visit.inside = true;
             src = o.world_source(); src.frame = recording; src.photo = id;
@@ -1427,6 +1429,15 @@ static void photos() {
     // A scaled render size is rounded to whole pixels. Another shape is another picture.
     CHECK(p::same_shape(16.f / 9, 1707, 960) && p::same_shape(16.f / 9, 1485, 835) && p::same_shape(21.5f / 9, 2293, 960));
     CHECK(!p::same_shape(16.f / 9, 1440, 1080) && !p::same_shape(16.f / 9, 1920, 1200) && !p::same_shape(16.f / 9, 1920, 0));
+    // The same through camera_source: a 16:9 camera over a world rendered at 1707 x 960 gets its picture.
+    o.render_w = 1707, o.render_h = 960;
+    aspect = 16.f / 9;
+    begin();
+    expose(true);
+    o.frames(3);
+    CHECK(reading().progress.state == KILN_PHOTO_READY && reading().picture.frame == witness::frame && pixels(kBlue));
+    o.render_w = 1280, o.render_h = 720;
+    aspect = 1280.f / 720;
     begin();
     witness::id = 0; witness::stop(id);
     CHECK(!p::active() && p::delay == 1);
