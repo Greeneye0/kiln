@@ -228,6 +228,27 @@ bool Copy(void* out, const void* p, size_t n)
     }
 }
 
+// Decode one guarded snapshot. Relative jumps count from the live address. Their pointer cell can change
+// independently of the instruction, so read it under the guard too and check it again at staging.
+void* ReadDestination(uint8_t* target, const uint8_t* saved)
+{
+    int32_t d = 0;
+    void* p = nullptr;
+    switch (jumppatch::KindOf(saved)) {
+    case jumppatch::MovRax:
+        memcpy(&p, saved + 2, 8);
+        return p;
+    case jumppatch::Rel32:
+        memcpy(&d, saved + 1, 4);
+        return target + 5 + d;
+    case jumppatch::RipIndirect:
+        memcpy(&d, saved + 2, 4);
+        return Copy(&p, target + 6 + d, sizeof(p)) ? p : nullptr;
+    default:
+        return nullptr;
+    }
+}
+
 // The live bytes at p with every Greeneye slot's patch laid back; false when they cannot be read.
 bool ReadLive(const void* p, void* out, size_t n)
 {
@@ -492,6 +513,9 @@ void* Place(std::unique_ptr<Slot> s)
     s->staged = true;
     if (s->writeLength && !Copy(s->beforeWrite, s->writeAt, s->writeLength))
         return Refuse(s.get());
+    if (s->writeLength && !s->call && jumppatch::KindOf(s->saved) == jumppatch::RipIndirect &&
+        memcmp(s->beforeWrite, &s->base, sizeof(s->base)))
+        return Refuse(s.get());  // the thunk would call a destination that the cell no longer holds
     void* base = s->base;
     AcquireSRWLockExclusive(&g_slotsLock);
     g_slots.push_back(std::move(s));
@@ -528,9 +552,9 @@ void* Hook(uint8_t* target, void* detour, size_t n, const uint8_t* code, size_t 
         if (!s->thunk)
             return Refuse(s.get());
         Retarget(*first, s->thunk);
-    } else if (jumppatch::Kind kind = jumppatch::KindOf(target); kind != jumppatch::None) {
+    } else if (jumppatch::Kind kind = jumppatch::KindOf(s->saved); kind != jumppatch::None) {
         // Another mod's (or another of our slots') jump: point it at our thunk, call on through it.
-        s->base = jumppatch::Destination(target);
+        s->base = ReadDestination(target, s->saved);
         s->thunk = s->base ? NewThunk(s->base, nullptr) : nullptr;
         if (!s->thunk)
             return Refuse(s.get());
@@ -552,7 +576,7 @@ void* Hook(uint8_t* target, void* detour, size_t n, const uint8_t* code, size_t 
             s->leadsTo = s->stub + 6;
         } else { // jmp [rip+x]: the pointer it jumps through
             int32_t d;
-            memcpy(&d, target + 2, 4);
+            memcpy(&d, s->saved + 2, 4);
             s->writeAt = target + 6 + d;
             s->writeLength = 8;
             s->leadsTo = s->write;
@@ -564,7 +588,7 @@ void* Hook(uint8_t* target, void* detour, size_t n, const uint8_t* code, size_t 
         if (!t)
             return Refuse(s.get());
         s->trampoline = t;
-        if (!Copy(t, code ? code : target, code ? codeSize : n))
+        if (!Copy(t, code ? code : s->saved, code ? codeSize : n))
             return Refuse(s.get());
         size_t len = code ? codeSize : n;
         void* back = target + n;
@@ -635,7 +659,9 @@ void* RedirectCall(uint8_t* call, void* detour)
         s->callName.empty() ? "redirectCall" : s->callName.c_str(), call, why.c_str());
     s->callName.clear();
     Slot* first = StagedAt(call, true); // this generation redirects a new call twice
-    s->base = first ? first->lead : jumppatch::CallTarget(call);
+    int32_t displacement;
+    memcpy(&displacement, s->saved + 1, 4);
+    s->base = first ? first->lead : call + 5 + displacement;
     s->thunk = NewThunk(s->base, call); // the call's rel32 must reach it
     if (!s->thunk)
         return Refuse(s.get());
@@ -1459,10 +1485,9 @@ std::string ModuleBehind(const void* p)
             !(mbi.Protect & (PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_READONLY | PAGE_READWRITE)) ||
             static_cast<const uint8_t*>(p) + 16 > static_cast<const uint8_t*>(mbi.BaseAddress) + mbi.RegionSize)
             return "";
-        auto code = static_cast<const uint8_t*>(p);
-        if (jumppatch::KindOf(code) == jumppatch::None)
-            return "";
-        p = jumppatch::Destination(code);
+        uint8_t code[12];
+        if ((mbi.Protect & PAGE_GUARD) || !Copy(code, p, sizeof code)) return "";
+        p = ReadDestination(static_cast<uint8_t*>(const_cast<void*>(p)), code);
     }
     return "";
 }
@@ -1475,21 +1500,7 @@ const void* LedTo(const Slot& s)
 {
     if (!s.chained)
         return s.base;
-    int32_t d = 0;
-    void* p = nullptr;
-    switch (jumppatch::KindOf(s.saved)) {
-    case jumppatch::MovRax:
-        memcpy(&p, s.saved + 2, 8);
-        return p;
-    case jumppatch::Rel32:
-        memcpy(&d, s.saved + 1, 4);
-        return s.target + 5 + d;
-    case jumppatch::RipIndirect:
-        memcpy(&d, s.saved + 2, 4);
-        return Copy(&p, s.target + 6 + d, sizeof(p)) ? p : nullptr;
-    default:
-        return nullptr;
-    }
+    return ReadDestination(s.target, s.saved);
 }
 
 } // namespace

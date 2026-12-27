@@ -13,3 +13,7 @@ g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -Wno-unused-parameter -Wno-unused-f
   "$here/lua_runtime_test.cpp" "$here/../src/game.cpp" "$here/../src/lua_json.cpp" "$here/../src/hooks.cpp" "$here/../src/rules.cpp" \
   "$here/../src/contracts.cpp" "$here/../src/modsettings.cpp" "$here/../src/writelog.cpp" "$here/../src/overlay.cpp" "$here/../src/inspector.cpp" "$root/services/settings/bounds.cpp" -x c++ "${lua_sources[@]}" -o "$out/lua_runtime_test"
 ASAN_OPTIONS=${ASAN_OPTIONS:-detect_leaks=0} "$out/lua_runtime_test" "$out"
+# The budget also ends a string search that backtracks for long (lstrlib.c lookhook): it runs no Lua instruction meanwhile.
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../src" -I"$root/third_party/lua" \
+  "$here/lua_budget_pattern_test.cpp" -x c++ "${lua_sources[@]}" -o "$out/lua_budget_pattern_test"
+ASAN_OPTIONS=${ASAN_OPTIONS:-detect_leaks=0} "$out/lua_budget_pattern_test"

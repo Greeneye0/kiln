@@ -195,9 +195,19 @@ pub fn parse(b: &[u8]) -> Result<PeInfo> {
             if n > 0 {
                 let names = to_bytes(u32_at(ed, 32).unwrap()).filter(|s| s.len() >= n * 4)
                     .ok_or_else(|| parse_error("bad export name table"))?;
+                let mut long_end = None;
                 for i in 0..n {
                     let rest = to_bytes(u32_at(names, i * 4).unwrap()).ok_or_else(|| parse_error("bad export name RVA"))?;
-                    let end = rest.iter().take(1024).position(|&c| c == 0).ok_or_else(|| parse_error("unterminated export name"))?;
+                    // Skip long decorated names only if they end in this section. Reuse a known terminator
+                    // when several names share a long suffix (native/proxy/dinput8.cpp does the same).
+                    let Some(end) = rest.iter().take(1024).position(|&c| c == 0) else {
+                        let range = rest.as_ptr_range();
+                        if !long_end.is_some_and(|p| range.contains(&p)) {
+                            long_end = Some(rest.iter().skip(1024).find(|&&c| c == 0)
+                                .ok_or_else(|| parse_error("unterminated export name"))? as *const u8);
+                        }
+                        continue;
+                    };
                     if end > 0 { exports.push(String::from_utf8_lossy(&rest[..end]).into_owned()); }
                 }
             }
@@ -988,6 +998,28 @@ mod tests {
         assert_eq!(parse(&d).unwrap().exports, ["DirectInput8Create", "emf_loader_identity"]);
         assert!(!is_pe64_dll(b"MZ not really"));
         assert!(!is_pe64_dll(b""));
+    }
+
+    #[test]
+    fn a_name_must_end_in_its_own_section_even_if_long() {
+        for len in [16, 1024, 1500] {
+            let name = "?".repeat(len);
+            let mut dll = build_test_dll(&[&name], &[]);
+            let start = dll.iter().position(|&b| b == b'?').unwrap();
+            dll[start + len..].fill(b'x');
+            dll.push(0); // outside .edata
+            assert!(parse(&dll).is_err(), "unterminated name of length {len}");
+        }
+    }
+
+    #[test]
+    fn a_dll_with_one_export_name_longer_than_1024_bytes_keeps_its_other_exports() {
+        // a C++ DLL's decorated names can be long; none of the names Kiln looks for is, so a long one is passed over and
+        // the DLL is still read (the dinput8 proxy's export_flags does the same)
+        let long = "?".to_string() + &"a".repeat(1500);
+        let d = build_test_dll(&[long.as_str(), "DirectInput8Create"], b"");
+        assert_eq!(parse(&d).expect("the DLL is read").exports, ["DirectInput8Create"]);
+        assert_ne!(classify_bytes(&d).kind, ProxyKind::NotDll);
     }
 
     #[test]

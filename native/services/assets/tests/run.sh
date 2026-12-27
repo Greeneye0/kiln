@@ -257,8 +257,25 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-r
   -I"$here/.." -I"$here/../../../third_party" \
   "$here/test_texture_rgba.cpp" "$out/bc7decomp.o" "$out/rgbcx.o" "$out/bc7enc.o" -o "$out/test_texture_rgba"
 "$out/test_texture_rgba"
+# A mod's PNG (image.cpp png_decode): one over 4096x4096 is refused by its header's size before it is decoded. In this job: it
+# links the decoders built above.
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+  -I"$here/platform" -I"$here/.." -I"$here/../../../core/abi" -I"$here/../../../third_party" \
+  "$here/test_png_decode.cpp" "$here/../image.cpp" "$out/bc7decomp.o" "$out/rgbcx.o" "$out/bc7enc.o" -o "$out/test_png_decode"
+"$out/test_png_decode"
 }
 par texture_rgba t_texture_rgba
+
+# A resource entry's "patch" list (assets.cpp patch_resource, cut out like dump above): any patch that cannot be made leaves the
+# resource out whole.
+sed -n '/^template <class Read, class MadeHere, class Fail, class AddBlob>/,/^}/p' "$here/../assets.cpp" > "$out/patch_resource.inc"
+[[ -s $out/patch_resource.inc ]] || { echo "patch_resource not found in assets.cpp" >&2; exit 1; }
+t_patch_resource() {
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+  -I"$out" -I"$here/../../../third_party" "$here/test_patch_resource.cpp" -o "$out/test_patch_resource"
+"$out/test_patch_resource"
+}
+par patch_resource t_patch_resource
 
 t_scan() {
 # Reading a mod's files from its own folder, the portable half (scan.cpp): the identity scan, the alias verdict, the

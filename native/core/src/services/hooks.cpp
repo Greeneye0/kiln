@@ -41,6 +41,7 @@
 #include "../module_place.h"
 #include "../registry.h"
 #include "../sigdb.h"
+#include "../state_report.h"
 #include "../tick.h"
 #include "hooks_chain.h"
 #include "hooks_code.h"
@@ -132,15 +133,39 @@ std::string place_text(uintptr_t addr) {
     return at;
 }
 
-bool poke(uintptr_t addr, const void* bytes, size_t n) {
-    if (!addr || n == 0) return false;
-    DWORD old = 0;
-    if (!VirtualProtect(reinterpret_cast<void*>(addr), n, PAGE_EXECUTE_READWRITE, &old)) return false;
-    const bool ok = seh::copy(reinterpret_cast<void*>(addr), bytes, n);
-    FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(addr), n);
-    DWORD tmp = 0;
-    VirtualProtect(reinterpret_cast<void*>(addr), n, old, &tmp);
+// All callers hold the code registry lock. Open every page before the one copy, so a failure on a later page
+// cannot leave an unrecorded half patch. On Windows x64 a patch (at most 4096 bytes) touches at most two pages.
+// The unbounded legacy write supplies its own storage for larger ranges, before any protection changes.
+bool poke(uintptr_t addr, const void* bytes, size_t n, DWORD* scratch = nullptr) {
+    if (!addr || n == 0 || n > UINTPTR_MAX - addr) return false;
+    constexpr uintptr_t page = 4096;
+    const uintptr_t first = addr & ~(page - 1);
+    const size_t count = (addr + n - 1 - first) / page + 1;
+    DWORD local[2];
+    if (!scratch && count > 2) return false;
+    DWORD* old = scratch ? scratch : local;
+    size_t open = 0;
+    while (open < count && VirtualProtect(reinterpret_cast<void*>(first + open * page), page,
+                                          PAGE_EXECUTE_READWRITE, &old[open]))
+        ++open;
+    bool ok = false;
+    if (open == count) {
+        ok = seh::copy(reinterpret_cast<void*>(addr), bytes, n);
+        FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(addr), n);
+    }
+    while (open) {
+        --open;
+        DWORD tmp = 0;
+        VirtualProtect(reinterpret_cast<void*>(first + open * page), page, old[open], &tmp);
+    }
     return ok;
+}
+
+bool poke_raw(uintptr_t addr, const void* bytes, size_t n) {
+    if (n <= 4096) return poke(addr, bytes, n);
+    if (!addr || n > UINTPTR_MAX - addr) return false;
+    std::vector<DWORD> scratch(n / 4096 + 2);
+    return poke(addr, bytes, n, scratch.data());
 }
 
 // write() has no owner: its refusals count as this requester's.
@@ -351,7 +376,7 @@ KilnResult write_bytes(uintptr_t addr, const void* src, size_t n, KilnOwner requ
         auto code_guard = code::registry().lock();
         if (protected_refusal("write", requester ? requester : kNoOwner, addr, n)) return KILN_ERR_UNAVAILABLE;
         if (before && !copy_bytes(before->data(), addr, n)) before->clear();
-        const bool ok = poke(addr, src, n);
+        const bool ok = poke_raw(addr, src, n);
         code::registry().touch_locked();  // not a patch: its bytes stay unowned (FOREIGN); a failed copy may have changed some
         return ok ? KILN_OK : KILN_ERR_NOT_FOUND;
     });
@@ -391,13 +416,13 @@ KilnResult patch_bytes(KilnOwner owner, uintptr_t addr, const void* bytes, size_
         // Everything that can fail to allocate is done before the bytes change.
         if (patches().size() == patches().capacity())
             patches().reserve(std::max<size_t>(1, patches().capacity() * 2));
+        if (original_out) *original_out = original;  // a copy: it allocates, so before the bytes change too
         const auto token = code::registry().add_locked(addr, original, installed, true);
         if (!poke(addr, installed.data(), n)) {
             code::registry().remove_locked(token);
             return KILN_ERR_INTERNAL;
         }
         const KilnHandle handle = g_next_handle.fetch_add(1);
-        if (original_out) *original_out = original;
         patches().push_back(Patch{handle, owner, addr, std::move(original), std::move(installed), token, via_gate});
         if (out) *out = handle;
         KLOG_I("hooks: patch %zu bytes at rva 0x%llx (handle %llu, owner %llu)", n,
@@ -1841,9 +1866,12 @@ void write_map(const char* phase) {
     static std::atomic<bool> once{false};
     guarded("writing state/hooks.json", once, false, [&] {
         std::lock_guard lock(g_map_mutex);
-        const std::string text = chain::map_text(foreign_symbols(), phase);
+        std::string text = chain::map_text(foreign_symbols(), phase);
         const auto file = paths().state / L"hooks.json";
-        if (!write_file_atomic(file, text)) KLOG_W("hooks: cannot write %s", u8(file).c_str());
+        // Queue timer snapshots too, so they cannot overtake a pending first-world snapshot.
+        if (std::string_view(phase) == "world" || std::string_view(phase) == "change")
+            queue_report(file, std::move(text));
+        else if (!write_file_atomic(file, text)) KLOG_W("hooks: cannot write %s", u8(file).c_str());
         return true;
     });
 }

@@ -64,7 +64,10 @@ bool write_file_atomic(const std::filesystem::path& file, std::string_view text)
     HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (h == INVALID_HANDLE_VALUE) return false;
     DWORD written = 0;
-    const BOOL ok = WriteFile(h, text.data(), static_cast<DWORD>(text.size()), &written, nullptr) && written == text.size();
+    // flushed before the rename (as staged.cpp does): MOVEFILE_WRITE_THROUGH flushes the move, not the new file's data, so
+    // a power cut after it could leave an empty file where the old one was whole
+    const BOOL ok = WriteFile(h, text.data(), static_cast<DWORD>(text.size()), &written, nullptr) && written == text.size() &&
+                    FlushFileBuffers(h);
     CloseHandle(h);
     if (!ok || !MoveFileExW(tmp.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
         DeleteFileW(tmp.c_str());

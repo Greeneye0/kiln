@@ -1836,8 +1836,9 @@ int l_emits(lua_State* L) {
     Script* s = script_of(L);
     luaL_checktype(L, 1, LUA_TTABLE);
     const uint8_t kind = kind_arg(L, 2, "server");
-    std::lock_guard<std::mutex> l(s->host->m);
-    const lua_Integer n = luaL_len(L, 1);
+    // The host's mutex is held only around its own tables, never where Lua can raise an error: an xpcall handler runs
+    // before the error unwinds, and the mod's own code there can come back to this mutex.
+    const auto n = static_cast<lua_Integer>(lua_rawlen(L, 1));  // raw: no __len metamethod decides the count
     for (lua_Integer i = 1; i <= n; ++i) {
         lua_rawgeti(L, 1, i);
         const std::string given = luaL_checkstring(L, -1);
@@ -1845,14 +1846,18 @@ int l_emits(lua_State* L) {
         const reflect::Type* t = find_type(given);
         if (!t || !(t->flags & 2)) return luaL_error(L, "%s is not an engine event", given.c_str());
         const std::string name = t->short_name;  // the core knows events by short name
-        if (s->host->load_done && !s->host->emits[kind].count(name)) {
+        bool late = false;
+        {
+            std::lock_guard<std::mutex> l(s->host->m);
+            late = s->host->load_done && !s->host->emits[kind].count(name);
+            if (!late) s->host->emits[kind].insert(name);
+        }
+        if (late) {
             s->host->api->log(s->id.c_str(), "emits(%s) is new since the game started: restart the game to send it",
                               name.c_str());
             if (s->host->api->notify)
                 s->host->api->notify("Lua mod %s: restart the game to send %s", s->id.c_str(), name.c_str());
-            continue;
         }
-        s->host->emits[kind].insert(name);
     }
     return 0;
 }
@@ -1885,18 +1890,24 @@ int l_emit(lua_State* L) {
     const char* given = luaL_checkstring(L, 2);
     const reflect::Type* t = find_type(given);
     const std::string name = t ? t->short_name : given;  // as emits stored it
+    bool declared = false;
     {
         std::lock_guard<std::mutex> l(s->host->m);
-        if (!s->host->emits[kind].count(name))
-            return luaL_error(L, "%s is not in emf.emits (call emf.emits({'%s'}) at the start of main.lua)", name.c_str(),
-                              name.c_str());
+        declared = s->host->emits[kind].count(name) != 0;
     }
+    if (!declared)  // raised without the mutex, as in l_emits
+        return luaL_error(L, "%s is not in emf.emits (call emf.emits({'%s'}) at the start of main.lua)", name.c_str(),
+                          name.c_str());
     QueuedEvent e;
     e.name = name;
     if (lua_istable(L, 3)) flatten(L, 3, "", e.values, 0);
-    std::lock_guard<std::mutex> l(s->host->m);
-    if (s->host->outbox.size() >= 256) return luaL_error(L, "too many events waiting (more than 256)");
-    s->host->outbox.emplace_back(kind, std::move(e));
+    bool full = false;
+    {
+        std::lock_guard<std::mutex> l(s->host->m);
+        full = s->host->outbox.size() >= 256;
+        if (!full) s->host->outbox.emplace_back(kind, std::move(e));
+    }
+    if (full) return luaL_error(L, "too many events waiting (more than 256)");
     return 0;
 }
 
@@ -2391,7 +2402,8 @@ void lua_window_rows(lua_State* L, LuaWindow* out, const char* what, bool allow_
         lua_getfield(L, row, "value");  // a bar's fill, 0..1
         if (!lua_isnil(L, -1)) {
             const double v = luaL_checknumber(L, -1);
-            w.value = static_cast<uint32_t>((v < 0 ? 0 : v > 1 ? 1 : v) * 1000.0 + 0.5);
+            const double fill = v >= 0 ? (v > 1 ? 1 : v) : 0;  // NaN fails both tests: an empty bar, never a cast of NaN
+            w.value = static_cast<uint32_t>(fill * 1000.0 + 0.5);
         }
         lua_pop(L, 1);
         lua_getfield(L, row, "color");
@@ -3420,11 +3432,11 @@ int l_net_channel(lua_State* L) {
     const uint32_t max = opt_uint(L, 2, "max", 0);
     const uint32_t per = opt_uint(L, 2, "per_10s", 0);
     lua_getfield(L, 2, "on_server");
+    // Keep both results on the stack. A lookup can call __index or raise an error. Do it exactly once,
+    // before changing the registered channel or releasing either of its current callbacks.
     const bool has_server = lua_isfunction(L, -1);
-    lua_pop(L, 1);
     lua_getfield(L, 2, "on_player");
     const bool has_player = lua_isfunction(L, -1);
-    lua_pop(L, 1);
     uint32_t flags = (has_server ? EMF_NET_TO_SERVER : 0u) | (has_player ? EMF_NET_TO_PLAYERS : 0u);
     lua_getfield(L, 2, "to");
     if (!lua_isnil(L, -1)) {
@@ -3472,10 +3484,13 @@ int l_net_channel(lua_State* L) {
         std::lock_guard<std::mutex> g(h.m);
         h.net_slots[full] = slot;
     }
-    lua_getfield(L, 2, "on_server");
-    slot->ref_server = lua_isfunction(L, -1) ? luaL_ref(L, LUA_REGISTRYINDEX) : (lua_pop(L, 1), LUA_NOREF);
-    lua_getfield(L, 2, "on_player");
-    slot->ref_player = lua_isfunction(L, -1) ? luaL_ref(L, LUA_REGISTRYINDEX) : (lua_pop(L, 1), LUA_NOREF);
+    if (slot->load == s->loads) {  // defined again by the same load: its earlier callbacks go (a new load's state is new)
+        luaL_unref(L, LUA_REGISTRYINDEX, slot->ref_server);
+        luaL_unref(L, LUA_REGISTRYINDEX, slot->ref_player);
+        slot->ref_server = slot->ref_player = LUA_NOREF;
+    }
+    slot->ref_player = has_player ? luaL_ref(L, LUA_REGISTRYINDEX) : (lua_pop(L, 1), LUA_NOREF);
+    slot->ref_server = has_server ? luaL_ref(L, LUA_REGISTRYINDEX) : (lua_pop(L, 1), LUA_NOREF);
     slot->load = s->loads;
     lua_pushboolean(L, true);
     return 1;
