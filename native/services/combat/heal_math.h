@@ -15,4 +15,10 @@ inline int32_t corrected_health(int32_t cur, int32_t max, int32_t want, int32_t 
     return static_cast<int32_t>(std::clamp<int64_t>(sum, cur >= 1 ? 1 : 0, std::max(max, 0)));
 }
 
+// damage(): the request's amount, negative heals (KILN_DAMAGE_KILL ignores it). The record's health change is -amount,
+// so INT32_MIN (which cannot be negated) is refused, as 0 is.
+inline bool damage_amount_ok(bool kill, int32_t amount) {
+    return kill || (amount != 0 && amount != INT32_MIN);
+}
+
 }  // namespace kc

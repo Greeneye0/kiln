@@ -22,6 +22,15 @@ int main() {
     check(corrected_health(85, 100, INT_MAX, 25) == 100, "Amount = int.MaxValue (heal to full) ends at max, not 1");
     check(corrected_health(1, 100, INT_MAX, 0) == 100, "int.MaxValue on a target at 1 health ends at max");
     check(corrected_health(INT_MAX - 5, INT_MAX, INT_MAX, 0) == INT_MAX, "near the int range: no wrap either way");
+    // damage(): the request's amount (negative heals); INT32_MIN cannot be negated, so it would stay a 2^31 damage hit
+    // marked as healing
+    using kc::damage_amount_ok;
+    check(damage_amount_ok(false, 25) && damage_amount_ok(false, -25) && damage_amount_ok(false, INT_MAX) &&
+              damage_amount_ok(false, -INT_MAX),
+          "damage(): an amount either way is taken, up to the int range");
+    check(!damage_amount_ok(false, 0), "damage(): amount 0 is refused (no kill flag)");
+    check(!damage_amount_ok(false, INT_MIN), "damage(): amount INT32_MIN is refused (its heal cannot be negated)");
+    check(damage_amount_ok(true, 0) && damage_amount_ok(true, INT_MIN), "damage(): a kill ignores the amount");
     std::printf("heal math: %d failure(s)\n", failures);
     return failures ? 1 : 0;
 }

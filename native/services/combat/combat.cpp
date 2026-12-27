@@ -3212,7 +3212,7 @@ KilnResult t_heal(KilnEntity e, int32_t amount, int32_t* healed) {
 
 KilnResult damage_impl(KilnOwner owner, const KilnDamageRequest* req, uint64_t* out_id) {
     if (!req || req->size < sizeof(KilnDamageRequest) || !req->target) return KILN_ERR_INVALID_ARGUMENT;
-    if (!(req->flags & KILN_DAMAGE_KILL) && req->amount == 0) return KILN_ERR_INVALID_ARGUMENT;
+    if (!damage_amount_ok((req->flags & KILN_DAMAGE_KILL) != 0, req->amount)) return KILN_ERR_INVALID_ARGUMENT;
     if (!g_hits_ok || !world() || !registry() || !g_system.load()) return KILN_ERR_UNAVAILABLE;
     // the record's transforms and the flag bits this request sets come from the build's reflection (on_ready): a build
     // where one is missing refuses the request (the reason is in kiln.log), never a guessed layout
