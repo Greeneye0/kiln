@@ -373,6 +373,7 @@ mod tests {
 
 #[cfg(all(test, feature = "sevenz"))]
 mod sevenz_name_tests {
+    use super::{ErrorCode, TempDir, check_sevenz_entries, unpack_sevenz};
     use sevenz_rust2::{ArchiveEntry, ArchiveWriter};
 
     fn archive(out: &std::path::Path, names: &[&str]) {
@@ -400,7 +401,6 @@ mod sevenz_name_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[cfg(feature = "sevenz")]
     #[test]
     fn sevenz_allows_large_assets_but_limits_dlls_and_checks_space() {
         let mut a = sevenz_rust2::Archive::default();
