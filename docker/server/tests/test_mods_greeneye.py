@@ -521,5 +521,68 @@ class ManagerModsSyncTests(unittest.TestCase):
             h.stop()
 
 
+class EmfServerReviewTests(unittest.TestCase):
+    @staticmethod
+    def files(mid="one", body=b"-- same", **extra):
+        return {"mod.json": json.dumps({"id": mid, "version": "1.0.0", "main": "main.lua", **extra}).encode(), "main.lua": body}
+
+    def test_hand_emf_folders_even_identical_are_never_claimed(self):
+        for folder in ("one", "Owner Copy"):
+            with self.subTest(folder=folder), tempfile.TemporaryDirectory() as td:
+                m = _Mods(Path(td))
+                owner = write_tree(m.server / "emf/mods" / folder, self.files())
+                source = write_tree(m.mods / "one", self.files())
+                self.assertFalse(m.sync()["synced"])
+                self.assertFalse(m.entries())
+                (source / "main.lua").write_bytes(b"-- next")
+                self.assertTrue(m.sync()["skipped"])
+                shutil.rmtree(source)
+                m.sync()
+                self.assertEqual((owner / "main.lua").read_bytes(), b"-- same")
+
+    def test_second_start_changes_nothing_and_changed_copy_survives_update_and_removal(self):
+        with tempfile.TemporaryDirectory() as td:
+            m = _Mods(Path(td))
+            src = write_tree(m.mods / "one", self.files(enabled=False))
+            self.assertEqual(m.sync()["synced"], ["emf/mods/one"])
+            target = m.server / "emf/mods/one/main.lua"
+            switch = m.server / "kiln/config/emf/one.ini"
+            stamps = (target.stat().st_mtime_ns, switch.stat().st_mtime_ns)
+            self.assertFalse(m.sync()["synced"])
+            self.assertEqual((target.stat().st_mtime_ns, switch.stat().st_mtime_ns), stamps)
+            (src / "main.lua").write_bytes(b"-- release 2")
+            self.assertEqual(m.sync()["synced"], ["emf/mods/one"])
+            target.write_bytes(b"-- owner")
+            (src / "main.lua").write_bytes(b"-- release 3")
+            self.assertTrue(m.sync()["skipped"])
+            shutil.rmtree(src)
+            m.sync()
+            self.assertEqual(target.read_bytes(), b"-- owner")
+
+    def test_emf_only_layout_reports_collisions_keeps_other_parts_and_skips_client(self):
+        with tempfile.TemporaryDirectory() as td:
+            m = _Mods(Path(td))
+            write_tree(m.server / "emf/mods/one", self.files(body=b"-- owner"))
+            parts = {f"emf/mods/{mid}/{f}": v for mid, side in [("one", "server"), ("two", 7), ("three", "CLIENT")]
+                     for f, v in self.files(mid, side=side).items()}
+            write_zip(m.mods / "bundle.zip", parts)
+            r = m.sync()
+            self.assertEqual(r["synced"], ["emf/mods/two"])
+            self.assertTrue(any("one" in x for x in r["leftOut"]))
+            self.assertTrue(any("three" in x for x in r["leftOut"]))
+            self.assertEqual((m.server / "emf/mods/one/main.lua").read_bytes(), b"-- owner")
+            self.assertFalse(m.sync()["synced"])
+
+    def test_linked_emf_parent_is_never_used(self):
+        with tempfile.TemporaryDirectory() as td:
+            m = _Mods(Path(td))
+            outside = Path(td) / "other"
+            outside.mkdir()
+            (m.server / "emf").symlink_to(outside, target_is_directory=True)
+            write_tree(m.mods / "one", self.files())
+            self.assertTrue(m.sync()["skipped"])
+            self.assertFalse(list(outside.iterdir()))
+
+
 if __name__ == "__main__":
     unittest.main()
