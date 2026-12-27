@@ -10057,7 +10057,45 @@
       ]
     }
   ],
-  "upcoming": [],
+  "upcoming": [
+    {
+      "version": "0.2.0-dev.33.39",
+      "status": "next",
+      "title": "Sooner in worlds with modded items",
+      "summary": "A bug-fix patch: worlds with modded items, effects or blocks should start sooner on Windows, a grappling hook reaches a creature in fast flight, and one broken EML mod no longer stops the others.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Sooner in worlds with modded items",
+          "text": "Kiln only looks at what mods added at a world's start, no longer at all of the game's data again.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Grappling hook on fast creatures",
+          "text": "The hook goes straight to a creature in fast flight and comes from above, so the game should no longer let go on the way.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "EML mods on Windows",
+          "text": "An EML mod that can't be loaded is left out alone. Until now all EML mods of that start were skipped.",
+          "area": "compat",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Smaller repairs",
+          "text": "A warning no longer fills kiln.log after a game update, impossible places for sounds and effects are refused, and a refused landing leaves the creature flying.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        }
+      ]
+    }
+  ],
   "later": [
     {
       "title": "World light",
