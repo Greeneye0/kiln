@@ -40,3 +40,10 @@ if(KILN_CONTENT_BEFORE_DIR)
     target_link_libraries(write-batch-before PRIVATE psapi)
     set_target_properties(write-batch-before PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/content-tests")
 endif()
+
+# Force protection races only in the fault test. The timed executable above uses game.cpp unmodified.
+add_executable(write-batch-fault-win EXCLUDE_FROM_ALL tests/write_batch_fault_win_test.cpp nearmem.cpp)
+target_include_directories(write-batch-fault-win PRIVATE "${CMAKE_SOURCE_DIR}/core/abi" "${CMAKE_SOURCE_DIR}/core/src"
+                                                         "${KILN_GENERATED_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(write-batch-fault-win PRIVATE psapi)
+set_target_properties(write-batch-fault-win PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/content-tests")

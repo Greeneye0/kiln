@@ -3,7 +3,7 @@
 # Real-Windows benchmark and safety test for kiln.content's write_batch (native/services/content/game.cpp):
 # started in win1's WSL, built and run with Windows' own clang-cl + Ninja (as types/bench-types-profiler-win.sh does).
 # Console programs only; no window opens.
-#   tools/run exec <worktree> --dirty --need wsl --avoid mac1 -- bash native/services/content/tests/bench-write-batch-win.sh [base|current-only]
+#   tools/run exec <worktree> --dirty --need wsl --avoid mac1 -- bash native/services/content/tests/bench-write-batch-win.sh [compare|current-only] [base]
 set -euo pipefail
 [[ $(uname -r) == *[Mm]icrosoft* ]] || { echo 'this measurement starts in win1 WSL'; exit 2; }
 repo=$(cd "$(dirname "$0")/../../../.." && pwd)
@@ -39,6 +39,7 @@ if ($mode -eq 'compare') {
     $cmakeArgs += "-DKILN_CONTENT_BEFORE_DIR=$beforeDir"
     $targets = @('write-batch-before', 'write-batch-win')
 }
+if ($mode -ne 'bench-only') { $targets += 'write-batch-fault-win' }
 cmake @cmakeArgs *> "$J\configure.log"
 if ($LASTEXITCODE -ne 0) { Get-Content "$J\configure.log" -Tail 40; exit 1 }
 cmake --build "$J\build" -j 8 --target @targets *> "$J\build.log"
@@ -62,6 +63,9 @@ if ($LASTEXITCODE -ne 0) { $failed++ }
 if ($mode -ne 'bench-only') {
     "== write-batch-win (test)"
     & $curExe.FullName test
+    if ($LASTEXITCODE -ne 0) { $failed++ }
+    $faultExe = Get-ChildItem "$J\build" -Recurse -Filter 'write-batch-fault-win.exe' | Select-Object -First 1
+    & $faultExe.FullName
     if ($LASTEXITCODE -ne 0) { $failed++ }
 }
 exit $failed

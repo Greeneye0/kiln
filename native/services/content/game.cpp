@@ -195,8 +195,46 @@ size_t write_batch(std::vector<Write>& w, uintptr_t* failed) {
         return true;
     };
 
+    // One checked, uniformly protected run per unlock. A failed VirtualProtect leaves the
+    // whole run unchanged. Don't retry individual writes from a failed cluster.
+    auto write_cluster = [&](size_t first, size_t end, uintptr_t lo, uintptr_t hi, DWORD expected) {
+        DWORD old = 0;
+        if (!VirtualProtect(reinterpret_cast<void*>(lo), hi - lo, PAGE_READWRITE, &old)) {
+            record_fail(w[first].addr);
+            return;
+        }
+        DWORD ignored = 0;
+        if (old != expected) {
+            // VirtualProtect reports only the first page. Never apply its unexpected flags to the rest.
+            record_fail(w[first].addr);
+        } else {
+            ++g_protect_calls;
+            bool fault = false;
+            for (size_t q = first; q < end; ++q) {
+                if (guarded_copy(w[q].addr, w[q].bytes, w[q].n)) ++done, ++g_unprotected;
+                else {
+                    record_fail(w[q].addr);
+                    fault = true;
+                }
+            }
+            if (!fault && VirtualProtect(reinterpret_cast<void*>(lo), hi - lo, old, &ignored)) return;
+        }
+        // A page may have disappeared mid-copy, or the fault filter may have rearmed a
+        // late guard. Restore surviving pages individually without clearing that guard.
+        for (uintptr_t at = lo; at < hi; at += kPage) {
+            auto* page = reinterpret_cast<void*>(at);
+            MEMORY_BASIC_INFORMATION now{};
+            if (!VirtualQuery(page, &now, sizeof now) || now.State != MEM_COMMIT ||
+                (now.Protect & ~PAGE_GUARD) != PAGE_READWRITE) continue;
+            if (now.Type != MEM_PRIVATE && !(at == lo && old != expected)) continue;
+            const DWORD previous = (at == lo ? old : expected) | (now.Protect & PAGE_GUARD);
+            if (!VirtualProtect(page, kPage, previous, &ignored)) record_fail(w[first].addr);
+        }
+    };
+
     // Exact per-page VirtualQuery fallback for refused, unmapped, non-private, guard, no-access, or mixed-straddling writes.
-    auto slow_write_one = [&](const Write& wr) {
+    auto slow_write_one = [&](size_t idx) {
+        const Write& wr = w[idx];
         uintptr_t lo = 0, hi = 0;
         if (!page_span(wr, &lo, &hi)) {
             record_fail(wr.addr);
@@ -232,22 +270,7 @@ size_t write_batch(std::vector<Write>& w, uintptr_t* failed) {
             }
             hi = lo + kPage;
         }
-        DWORD old = 0;
-        if (!VirtualProtect(reinterpret_cast<void*>(lo), hi - lo, PAGE_READWRITE, &old)) {
-            record_fail(wr.addr);
-            return;
-        }
-        DWORD dummy = 0;
-        if (old != mbi[0].Protect) {
-            VirtualProtect(reinterpret_cast<void*>(lo), kPage, old, &dummy);
-            if (hi - lo > kPage) VirtualProtect(reinterpret_cast<void*>(lo + kPage), kPage, mbi[1].Protect, &dummy);
-            record_fail(wr.addr);
-            return;
-        }
-        ++g_protect_calls;
-        if (guarded_copy(wr.addr, wr.bytes, wr.n)) ++done, ++g_unprotected;
-        else record_fail(wr.addr);
-        VirtualProtect(reinterpret_cast<void*>(lo), hi - lo, old, &dummy);
+        write_cluster(idx, idx + 1, lo, hi, mbi[0].Protect);
     };
 
     // Fallback clustered step using VirtualQuery when the live O(1) allocation or working-set check cannot answer
@@ -266,7 +289,7 @@ size_t write_batch(std::vector<Write>& w, uintptr_t* failed) {
         }
         const uintptr_t reg_end = reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize;
         if (hi > reg_end || (!writable(mbi.Protect) && (mbi.Type != MEM_PRIVATE || !plain_readonly(mbi.Protect)))) {
-            slow_write_one(w[idx]);
+            slow_write_one(idx);
             return idx + 1;
         }
         if (writable(mbi.Protect)) {
@@ -291,30 +314,7 @@ size_t write_batch(std::vector<Write>& w, uintptr_t* failed) {
             c_hi = next_hi;
             ++m;
         }
-        DWORD old = 0;
-        if (VirtualProtect(reinterpret_cast<void*>(c_lo), c_hi - c_lo, PAGE_READWRITE, &old)) {
-            if (old != mbi.Protect) {
-                DWORD dummy = 0;
-                VirtualProtect(reinterpret_cast<void*>(c_lo), kPage, old, &dummy);
-                if (c_hi - c_lo > kPage)
-                    VirtualProtect(reinterpret_cast<void*>(c_lo + kPage), c_hi - c_lo - kPage, mbi.Protect, &dummy);
-                slow_write_one(w[idx]);
-                return idx + 1;
-            }
-            ++g_protect_calls;
-            for (size_t q = idx; q < m; ++q) {
-                if (guarded_copy(w[q].addr, w[q].bytes, w[q].n)) ++done, ++g_unprotected;
-                else record_fail(w[q].addr);
-            }
-            DWORD dummy = 0;
-            VirtualProtect(reinterpret_cast<void*>(c_lo), c_hi - c_lo, old, &dummy);
-            return m;
-        }
-        if (m > idx + 1) {
-            slow_write_one(w[idx]);
-            return idx + 1;
-        }
-        record_fail(w[idx].addr);
+        write_cluster(idx, m, c_lo, c_hi, mbi.Protect);
         return m;
     };
 
@@ -386,40 +386,13 @@ size_t write_batch(std::vector<Write>& w, uintptr_t* failed) {
                     continue;
                 }
             }
-            DWORD old = 0;
-            if (VirtualProtect(reinterpret_cast<void*>(c_lo), c_hi - c_lo, PAGE_READWRITE, &old)) {
-                if (old != prot[0]) {
-                    // Page c_lo changed protection concurrently between QueryWorkingSetEx and VirtualProtect.
-                    DWORD dummy = 0;
-                    VirtualProtect(reinterpret_cast<void*>(c_lo), kPage, old, &dummy);
-                    if (c_hi - c_lo > kPage)
-                        VirtualProtect(reinterpret_cast<void*>(c_lo + kPage), c_hi - c_lo - kPage, prot[0], &dummy);
-                    slow_write_one(w[i]);
-                    ++i;
-                    continue;
-                }
-                ++g_protect_calls;
-                for (size_t q = i; q < m; ++q) {
-                    if (guarded_copy(w[q].addr, w[q].bytes, w[q].n)) ++done, ++g_unprotected;
-                    else record_fail(w[q].addr);
-                }
-                DWORD dummy = 0;
-                VirtualProtect(reinterpret_cast<void*>(c_lo), c_hi - c_lo, old, &dummy);
-                i = m;
-                continue;
-            }
-            if (m > i + 1) {
-                slow_write_one(w[i]);
-                ++i;
-                continue;
-            }
-            record_fail(w[i].addr);
+            write_cluster(i, m, c_lo, c_hi, prot[0]);
             i = m;
             continue;
         }
 
         // Mixed straddling write (e.g. RW + RO) or refused private protection (e.g. PAGE_EXECUTE_READ).
-        slow_write_one(w[i]);
+        slow_write_one(i);
         ++i;
     }
     return done;
