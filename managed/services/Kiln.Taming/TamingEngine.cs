@@ -224,7 +224,7 @@ internal sealed class TamingEngine
     {
         public TameAttemptId Id;
         public PlayerRef Owner;
-        public PlayerRef RefundOwner; // the server's character at begin, even for an account-only request
+        public PlayerRef ResolvedOwner; // the server's character at begin, even for an account-only request
         public EntityRef OwnerEntity;
         public ulong Session, Epoch;
         public EntityRef Target;
@@ -268,7 +268,8 @@ internal sealed class TamingEngine
         // refunds in flight at the end
         public List<(CostReceipt Paid, Task<CostReceipt> Refund)>? RefundsPending;
         public Action? AfterRefunds;
-        public TamingBindRequest Bind(Guid request) => new(Id, Owner, Target, Def, request);
+        // Requests keep the caller's reference, but payment and pet operations use the session found at Begin.
+        public TamingBindRequest Bind(Guid request) => new(Id, ResolvedOwner, Target, Def, request);
     }
 
     // ------------------------------------------------------------------------------------------- definitions ------
@@ -464,7 +465,7 @@ internal sealed class TamingEngine
         if (_attempts.Values.Count(x => !Terminal(x.State)) >= MaxActive) return Refuse(requestId, "Capacity: 512 attempts run in this world");
         var a = new Attempt
         {
-            Id = new TameAttemptId(NewId()), Owner = player, RefundOwner = owner.Player, OwnerEntity = owner.Entity, Session = owner.Session, Epoch = _world.WorldEpoch, Target = target,
+            Id = new TameAttemptId(NewId()), Owner = player, ResolvedOwner = owner.Player, OwnerEntity = owner.Entity, Session = owner.Session, Epoch = _world.WorldEpoch, Target = target,
             Def = def, State = TamingState.Active, Revision = 1, Challenge = NewId(), Started = _world.Now, LastProgress = _world.Now, NativeBaseline = Math.Max(0, t.NativeProgress),
             TargetName = DisplayNames.Clean(t.DisplayName), TargetNameSource = t.DisplayNameSource,
         };
@@ -970,7 +971,7 @@ internal sealed class TamingEngine
         var h = _held.FirstOrDefault(x => x.Attempt.Equals(a.Id));
         if (h is null)
         {
-            h = new HeldRefund { Attempt = a.Id, Owner = a.RefundOwner, Definition = a.Def.Id, Epoch = a.Epoch, Until = _world.Now + a.Def.HoldRefunds.TotalSeconds };
+            h = new HeldRefund { Attempt = a.Id, Owner = a.ResolvedOwner, Definition = a.Def.Id, Epoch = a.Epoch, Until = _world.Now + a.Def.HoldRefunds.TotalSeconds };
             _held.Add(h);
             if (!h.Owner.HasCharacter)
                 Warn($"Kiln.Taming: attempt {h.Attempt} ({h.Definition}): held refund has no paying character id (owner {h.Owner}), so it cannot be returned safely and will stay held until expiry or world end");
