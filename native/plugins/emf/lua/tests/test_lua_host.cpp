@@ -224,6 +224,36 @@ TEST_CASE("lua host: a command whose name only changes case on a reload keeps it
     CHECK(r.fake.replies.back() == "v2");
 }
 
+// An error handler runs before the error unwinds: emf.command raises its refusals after the host's lock, as emf.emits
+// does, so a handler that adds a command of its own works.
+TEST_CASE("lua host: an error handler can add a command when emf.command refuses one") {
+    Rig r(L"cmderrors");
+    r.fake.commands.push_back({"cmdx.taken", "", nullptr, nullptr});  // the console has it already, from another mod
+    const char* check = R"lua(
+        local function check(f)
+            local handled = false
+            local ok = xpcall(f, function(e)
+                emf.command('fallback', '', function() end)
+                handled = true
+                return e
+            end)
+            assert(ok or handled)
+            if not ok then emf.log('refused and handled') end
+        end
+    )lua";
+    // "cmdx.sub.x" for both: whichever loads second is refused, as the name belongs to the first
+    add_script(r.dir, "cmdx", std::string(check) + "check(function() emf.command('taken', '', function() end) end)\n"
+                                                   "check(function() emf.command('sub.x', '', function() end) end)\n");
+    add_script(r.dir, "cmdx.sub", std::string(check) + "check(function() emf.command('x', '', function() end) end)\n");
+    Host host(&r.api, r.dir);
+    host.load_all();
+    CHECK(host.status("cmdx") == "running");
+    CHECK(host.status("cmdx.sub") == "running");
+    size_t handled = 0;
+    for (const auto& line : g->log) handled += line.find("refused and handled") != std::string::npos;
+    CHECK(handled == 2);
+}
+
 TEST_CASE("lua host: a script that needs more memory than its limit is paused with a clear error; others run") {
     Rig r(L"memory");
     add_script(r.dir, "hog", "emf.log('small ok', #string.rep('x', 1000))\n"
