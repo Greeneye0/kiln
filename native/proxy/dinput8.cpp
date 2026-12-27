@@ -524,15 +524,22 @@ bool export_flags(const unsigned char* b, size_t n, unsigned* flags) {
     if (!ed->NumberOfNames) return true;
     const auto* names = pe.rva(ed->AddressOfNames, static_cast<size_t>(ed->NumberOfNames) * sizeof(DWORD));
     if (!names) return false;
+    const char* long_end = nullptr;
     for (DWORD i = 0; i < ed->NumberOfNames; ++i) {
         DWORD name_rva;
         memcpy(&name_rva, names + i * sizeof(DWORD), sizeof(DWORD));
         size_t left = 0;
         const auto* name = reinterpret_cast<const char*>(pe.rva(name_rva, 1, &left));
         if (!name) return false;
-        // a name with no end in its first 1024 bytes (a long C++ decorated name) is none of the names below: passed
-        // over, not a reason to call the file no DLL (kiln-manage pe.rs agrees)
-        if (!memchr(name, 0, left < 1024 ? left : 1024)) continue;
+        // As in kiln-manage: skip a long name only if it ends in this section. Names can share a suffix.
+        if (!memchr(name, 0, left < 1024 ? left : 1024)) {
+            if (left <= 1024) return false;
+            if (!long_end || long_end < name || long_end >= name + left) {
+                long_end = static_cast<const char*>(memchr(name + 1024, 0, left - 1024));
+                if (!long_end) return false;
+            }
+            continue;
+        }
         if (!strcmp(name, "KilnProxyInfo") || !strcmp(name, "kiln_boot")) *flags |= 1;
         if (!strcmp(name, "emf_loader_identity") || !strcmp(name, "emf_loader_play_once") || !strcmp(name, "emf_core_start")) *flags |= 2;
         // Keep every ShroudForge file out of the chain, including renamed helpers and runtimes (engines::ENGINES).
