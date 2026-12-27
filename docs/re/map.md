@@ -1286,13 +1286,16 @@ Same builds, same issue; `kiln.markers.map` v5 (`native/services/markers/marker_
   +0x130 (the personal pins registry), and `0xec6c30` loads that set with the character: **what goes in there is saved.**
 
 ### What Kiln does with it
-- A kind is a type id Kiln makes from the mod's key (FNV-1a-32, folded again when another type has it). An after hook on
+- A kind is a type id Kiln makes from the mod's key (FNV-1a-32, advancing past zero, all registry ids including types
+  without images, and previously assigned kinds). An after hook on
   `markers.typeRecord` answers for it with a copy of the base type's record that carries the kind's id, picture, size, dot,
   fog and filter fields. Records are never freed, as the map keeps pointers to them.
 - After each client step the kinds are put into the list after the last entry of their category, as long as there is room.
   A count above 40 refuses the write.
 - A click on a kind never reaches `0xed4710`: Kiln takes it and keeps the choice itself, so the character's save never holds
-  a type the game does not know. "Only this one" and "all" run as the game's, and Kiln follows them for its kinds.
+  a type the game does not know. A late solo for a removed kind stops before the game's clear. For a current row,
+  the player's explicit solo walks the game's own registry at `0xed4510` and adds only those ids. Kiln follows
+  solo and reset for the kinds that fit in the visible filter list.
 - A kind that is off is left out of the rows Kiln adds to the map.
 
 ### Not proven without a game client

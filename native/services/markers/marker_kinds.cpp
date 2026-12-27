@@ -9,6 +9,7 @@
 #include <cstring>
 
 #include "text.h"
+#include "services/kiln_map.h"
 
 #ifndef KILN_MARKERS_KINDS_PURE
 #include "game_functions/markers.g.h"
@@ -39,7 +40,7 @@ bool field(const char (&p)[N], std::string* out) {
 
 uint32_t kind_type_id(std::string_view key, const std::unordered_set<uint32_t>& taken) {
     uint32_t id = fnv(0x811c9dc5u, key);
-    while (!id || taken.count(id)) id = fnv(id ^ 0x811c9dc5u, key) + 1;
+    while (!id || taken.count(id)) ++id;
     return id;
 }
 
@@ -103,14 +104,22 @@ KilnResult Kinds::add(KilnOwner owner, const KilnMarkerKind& in, const Catalog& 
     if (const auto it = ids_.find(k.key); it != ids_.end()) {
         k.type = it->second;
     } else {
-        std::unordered_set<uint32_t> taken;
+        std::unordered_set<uint32_t> taken(catalog.registry_ids.begin(), catalog.registry_ids.end());
         for (const IconRow& r : catalog.rows) taken.insert(r.id);
         for (const auto& [key, id] : ids_) taken.insert(id);
         k.type = kind_type_id(k.key, taken);
         ids_.emplace(k.key, k.type);
     }
     k.record = &*records_.insert(kind_record(k, base->record)).first;
-    known_[k.type] = Known{k.base, k.record};
+    Known& node = known_[k.type];
+    node.base = k.base;
+    node.record.store(k.record, std::memory_order_release);
+    if (!node.type) {
+        auto& head = buckets_[k.type % buckets_.size()];
+        node.type = k.type;
+        node.next = head.load(std::memory_order_relaxed);
+        head.store(&node, std::memory_order_release);
+    }
     *type = k.type;
     if (had != kinds_.end()) {
         k.on = had->kind.on;  // the player's choice stays
@@ -180,11 +189,24 @@ KilnResult Kinds::set_on(uint32_t type, bool on, bool by_player) {
     return KILN_ERR_NOT_FOUND;
 }
 
+const TypeRecord* Kinds::lookup(uint32_t type) const {
+    const Known* p = buckets_[type % buckets_.size()].load(std::memory_order_acquire);
+    for (; p; p = p->next)
+        if (p->type == type) return p->record.load(std::memory_order_acquire);
+    return nullptr;
+}
+
+bool Kinds::can_solo(uint32_t type, bool enabled) const {
+    std::lock_guard lk(mu_);
+    if (!known_.count(type)) return true;
+    return enabled && listed_.count(type) && set_->find(type);
+}
+
 void Kinds::solo(uint32_t type) {
     std::lock_guard lk(mu_);
     bool any = false;
     for (Entry& e : kinds_)
-        if (e.kind.flags & KILN_MARKER_KIND_IN_FILTER) any |= switch_locked(e, e.kind.type == type, true);
+        if (listed_.count(e.kind.type)) any |= switch_locked(e, e.kind.type == type, true);
     if (any) publish_locked();
 }
 
@@ -192,7 +214,7 @@ void Kinds::all_on() {
     std::lock_guard lk(mu_);
     bool any = false;
     for (Entry& e : kinds_)
-        if (e.kind.flags & KILN_MARKER_KIND_IN_FILTER) any |= switch_locked(e, true, true);
+        if (listed_.count(e.kind.type)) any |= switch_locked(e, true, true);
     if (any) publish_locked();
 }
 
@@ -253,7 +275,7 @@ void Kinds::publish_locked() {
     auto s = std::make_shared<KindSet>();
     for (const Entry& e : kinds_) s->kinds.push_back(e.kind);
     std::sort(s->kinds.begin(), s->kinds.end(), [](const Kind& a, const Kind& b) { return a.type < b.type; });
-    for (const auto& [type, k] : known_) s->records.emplace_back(type, k.record);
+    for (const auto& [type, k] : known_) s->records.emplace_back(type, k.record.load());
     any_.store(!s->kinds.empty(), std::memory_order_relaxed);
     set_ = std::move(s);
     generation_.fetch_add(1, std::memory_order_release);
@@ -271,7 +293,7 @@ FilterState sync_filter(uint8_t* ui, const FilterLayout& l, const KindSet& set, 
     *left_out = 0;
     uint8_t* const list = ui + l.list;
     const uint32_t was = ui[l.count];
-    if (was > l.capacity) return FilterState::Refused;
+    if (l.capacity > KILN_MAP_FILTERS || was > l.capacity) return FilterState::Refused;
     std::vector<std::array<uint8_t, E>> rows;
     rows.reserve(l.capacity);
     for (uint32_t i = 0; i < was; ++i) {
@@ -279,7 +301,7 @@ FilterState sync_filter(uint8_t* ui, const FilterLayout& l, const KindSet& set, 
         std::memcpy(row.data(), list + size_t{i} * E, E);
         uint32_t type = 0;
         std::memcpy(&type, row.data(), 4);
-        if (std::find(put->begin(), put->end(), type) == put->end() && !set.find(type)) rows.push_back(row);
+        if (std::find(put->begin(), put->end(), type) == put->end() && !set.record(type)) rows.push_back(row);
     }
     put->clear();
     for (const Kind& k : set.kinds) {
@@ -340,7 +362,7 @@ void off(uint32_t reason, const char* why) {
 // is gone, and every kind after a fault elsewhere, still has its record: a row or a filter entry may name it for a moment.
 void on_type_record(gf::markers::typeRecord::AfterEvent& ev) {
     if (ev.result() || !ev.type || ev.unwinding()) return;
-    if (const TypeRecord* r = g_now->record(ev.type)) ev.set_result(const_cast<uint8_t*>(r->data()));
+    if (const TypeRecord* r = marker_kinds().lookup(ev.type)) ev.set_result(const_cast<uint8_t*>(r->data()));
 }
 
 // The player's click on a type in the filter. For a kind the game's own function does not run: its list of hidden types
@@ -351,8 +373,11 @@ void on_filter_set(gf::markers::typeFilterSet::OverrideEvent& ev) {
     (void)ev.call_original();
 }
 
-void on_filter_solo(gf::markers::typeFilterSolo::AfterEvent& ev) {
-    if (!ev.unwinding() && g_on.load(std::memory_order_relaxed)) marker_kinds().solo(ev.type);
+void on_filter_solo(gf::markers::typeFilterSolo::OverrideEvent& ev) {
+    // The original clears the character's choices before walking the game's own registry.
+    const bool enabled = g_on.load(std::memory_order_relaxed);
+    if (!marker_kinds().can_solo(ev.type, enabled)) return;
+    if (ev.call_original() == KILN_OK && enabled && ev.type) marker_kinds().solo(ev.type);
 }
 
 void on_filter_reset(gf::markers::typeFilterReset::AfterEvent& ev) {
@@ -368,7 +393,7 @@ void on_hook_disabled(KilnHandle) {
 bool hook_in() {
     auto set = gf::markers::typeFilterSet::override_fn(g.owner, &on_filter_set, 0, KILN_GF_SUB_NO_CALLER, "markers/TypeFilterSet",
                                                        &on_hook_disabled);
-    auto solo = gf::markers::typeFilterSolo::after(g.owner, &on_filter_solo, 0, KILN_GF_SUB_NO_CALLER, "markers/TypeFilterSolo",
+    auto solo = gf::markers::typeFilterSolo::override_fn(g.owner, &on_filter_solo, 0, KILN_GF_SUB_NO_CALLER, "markers/TypeFilterSolo",
                                                    &on_hook_disabled);
     auto reset = gf::markers::typeFilterReset::after(g.owner, &on_filter_reset, 0, KILN_GF_SUB_NO_CALLER, "markers/TypeFilterReset",
                                                      &on_hook_disabled);
@@ -414,7 +439,7 @@ void marker_kinds_setup() {
                              filterable == static_cast<int64_t>(TypeField::filterable) &&
                              custom == static_cast<int64_t>(TypeField::custom) && icon == static_cast<int64_t>(TypeField::icon) &&
                              muted == static_cast<int64_t>(TypeField::muted_icon) && dot == static_cast<int64_t>(TypeField::dot);
-    if (!record_same || list <= 0 || list > kUiOffsetMax || cap <= 0 || cap > 0xff || count != list + cap * FilterLayout::kEntry ||
+    if (!record_same || list <= 0 || list > kUiOffsetMax || cap != KILN_MAP_FILTERS || count != list + cap * FilterLayout::kEntry ||
         category < 4 || category >= FilterLayout::kEntry || on < 4 || on >= FilterLayout::kEntry || on == category)
         return off(KILN_CAP_REASON_FAULTED, "the game's marker types or the map filter's list differ from the measured ones: a "
                                             "mod's marker kinds are drawn as the game's type they are based on (markers.kinds)");

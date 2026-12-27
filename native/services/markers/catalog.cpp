@@ -42,7 +42,7 @@ bool zero16(const uint8_t* p) {
 
 // ---- parsing ------------------------------------------------------------------------------------------------------------
 
-bool parse_registry(const uint8_t* p, size_t n, std::vector<RegistryRow>* out, std::string* why) {
+bool parse_registry(const uint8_t* p, size_t n, std::vector<RegistryRow>* out, std::string* why, std::vector<uint32_t>* ids) {
     out->clear();
     if (!p || n < 24) return *why = "the marker registry is shorter than its header", false;
     size_t keys = 0, values = 0;
@@ -54,6 +54,7 @@ bool parse_registry(const uint8_t* p, size_t n, std::vector<RegistryRow>* out, s
         const uint32_t id = u32(p + keys + size_t{i} * 4);
         const uint8_t* v = p + values + size_t{i} * kTypeRecordSize;
         if (u32(v + TypeField::id) != id) return *why = "a marker type's id is not its key (the registry's layout changed)", false;
+        if (ids) ids->push_back(id);
         if (zero16(v + TypeField::icon)) continue;  // no icon image: not a catalog row
         RegistryRow r;
         r.id = id;
@@ -121,8 +122,8 @@ std::shared_ptr<const Catalog> read_catalog(ReadResource read, void* ctx, std::s
         return nullptr;
     }
     std::vector<RegistryRow> raw;
-    if (!parse_registry(bytes.data(), bytes.size(), &raw, why)) return nullptr;
     auto c = std::make_shared<Catalog>();
+    if (!parse_registry(bytes.data(), bytes.size(), &raw, why, &c->registry_ids)) return nullptr;
     c->rows.reserve(raw.size());
     for (const RegistryRow& r : raw) {
         std::vector<uint8_t> tex;

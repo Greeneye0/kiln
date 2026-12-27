@@ -51,6 +51,28 @@ static KilnMarkerKind kind(const char* key, uint32_t flags = KILN_MARKER_KIND_IN
 
 static void test_add() {
     kmk_test::begin();
+    // The game has types without pictures. A kind cannot borrow one of those ids either.
+    const uint32_t taken = kind_type_id("mod:other", {});
+    const auto read = [](const uint8_t*, uint32_t type, size_t, std::vector<uint8_t>* b, void* ctx) {
+        auto word = [&](size_t at, uint32_t value) { std::memcpy(b->data() + at, &value, 4); };
+        if (type == kRegistryType) {
+            b->assign(32 + 2 * kTypeRecordSize, 0);
+            word(8, 16); word(12, 2); word(16, 16); word(20, 2);
+            word(24, 10); word(28, *static_cast<const uint32_t*>(ctx));
+            word(32 + TypeField::id, 10); word(32 + TypeField::icon, 1);
+            word(32 + kTypeRecordSize + TypeField::id, *static_cast<const uint32_t*>(ctx));
+        } else {
+            b->assign(57, 0);
+            word(32, 24); word(36, 1);
+            b->back() = 'x';
+        }
+        return true;
+    };
+    std::string why;
+    uint32_t reserved = taken, other = 0;
+    const auto catalog = read_catalog(read, &reserved, &why);
+    Kinds collision;
+    CHECK(catalog && collision.add(1, kind("mod:other"), *catalog, &other) == KILN_OK && other && other != taken);
     Kinds kinds;
     uint32_t type = 9;
     const auto rc = [&](auto change) {
@@ -186,11 +208,18 @@ static void test_filter() {
     CHECK(put.empty());
 
     Kinds full;
-    for (int i = 0; i < 3; ++i) full.add(1, kind(("f" + std::to_string(i)).c_str()), g_catalog, &a);
+    for (int i = 0; i < 3; ++i) full.add(i + 1, kind(("f" + std::to_string(i)).c_str()), g_catalog, &a);
     Ui tight;
     for (uint32_t i = 0; i < 38; ++i) tight.add(200 + i, 1);
     CHECK(sync_filter(tight.bytes, tight.layout, *full.get(), &put, &left) == FilterState::Changed && left == 1 && tight.count() == 40);
     CHECK(tight.bytes[tight.layout.count + 1] == 0);
+    full.set_listed(put);
+    const auto before_solo = full.get();
+    full.solo(200);
+    for (const auto& k : before_solo->kinds) {
+        const bool listed = std::find(put.begin(), put.end(), k.type) != put.end();
+        CHECK(full.get()->find(k.type)->on == !listed);
+    }
     tight.bytes[tight.layout.count] = 41;
     const std::vector<uint8_t> was(std::begin(tight.bytes), std::end(tight.bytes));
     CHECK(sync_filter(tight.bytes, tight.layout, *full.get(), &put, &left) == FilterState::Refused);
@@ -250,6 +279,14 @@ static void test_glue() {
     uint32_t id = 0;
     if (const uint8_t* r = record(a)) std::memcpy(&id, r + TypeField::id, 4);
     CHECK(id == a && record(10) == g_known && !record(11) && !record(0));
+    // A draw can retain the answer while the next step replaces the kind.
+    const uint8_t* old = record(a);
+    blue.scale = 2;
+    CHECK_EQ(marker_kinds().add(5, blue, g_catalog, &a), KILN_OK);
+    CHECK(marker_kinds_step(ui.bytes) && record(a) != old);
+    float size = 0;
+    if (old) std::memcpy(&size, old + TypeField::display_size, 4);
+    CHECK(size == 32);
 
     // the player's clicks: a kind's never reaches the game's list of hidden types
     (void)gf::markers::typeFilterSet::invoke_for_test(nullptr, a, uint8_t{1});
@@ -280,6 +317,8 @@ static void test_glue() {
     CHECK(record(a) != nullptr);  // an icon the map still draws in this frame
     (void)gf::markers::typeFilterSet::invoke_for_test(nullptr, a, uint8_t{1});
     CHECK_EQ(g_game.size(), 4u);
+    (void)gf::markers::typeFilterSolo::invoke_for_test(nullptr, a);
+    CHECK_EQ(g_game.size(), 4u);  // a late solo must not hide every game type
 
     // a list that does not look as measured
     CHECK_EQ(marker_kinds().add(6, kind("glue:c"), g_catalog, &a), KILN_OK);

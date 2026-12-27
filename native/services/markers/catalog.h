@@ -67,6 +67,7 @@ struct RegistryRow {
 class Catalog {
 public:
     std::vector<IconRow> rows;          // sorted by id
+    std::vector<uint32_t> registry_ids;  // includes types with no image, also reserved by the game
     std::array<uint8_t, 32> digest{};
     uint32_t map_rows() const;
     std::string digest_hex() const;
@@ -77,7 +78,8 @@ public:
 using ReadResource = bool (*)(const uint8_t guid[16], uint32_t type, size_t limit, std::vector<uint8_t>* out, void* ctx);
 
 // The registry's image-backed rows (unsorted, in registry order). False and `why` on anything malformed.
-bool parse_registry(const uint8_t* p, size_t n, std::vector<RegistryRow>* out, std::string* why);
+bool parse_registry(const uint8_t* p, size_t n, std::vector<RegistryRow>* out, std::string* why,
+                    std::vector<uint32_t>* ids = nullptr);
 // A UiTextureResource's debug name: strict UTF-8, 1 to 128 bytes, no control characters (one trailing NUL is dropped).
 bool parse_texture_name(const uint8_t* p, size_t n, std::string* name, std::string* why);
 // "type:%08x" and the alias rule.

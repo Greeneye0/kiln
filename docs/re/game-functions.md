@@ -729,7 +729,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `ui.mapViewportUpdate` | Map Viewport Update | client | clientMain | internal | call | `-` | `ui/MapViewportUpdate` | - |
 | `ui.mapPulse` | Map Pulse | client | clientMain | internal | call | `-` | `ui/MapPulse` | - |
 | `markers.typeFilterSet` | Marker Type Filter Set | client | clientMain | internal | call, override | `-` | `markers/TypeFilterSet` | - |
-| `markers.typeFilterSolo` | Marker Type Filter Solo | client | clientMain | internal | call, after | `-` | `markers/TypeFilterSolo` | - |
+| `markers.typeFilterSolo` | Marker Type Filter Solo | client | clientMain | internal | call, after, override | `-` | `markers/TypeFilterSolo` | - |
 | `markers.typeFilterReset` | Marker Type Filter Reset | client | clientMain | internal | call, after | `-` | `markers/TypeFilterReset` | - |
 | `quests.byId` | Quest By Id | client | clientMain | internal | call | `-` | `quests/ById` | - |
 | `quests.activeForMarker` | Active Quest For Marker | client | clientMain | internal | call | `-` | `quests/ActiveForMarker` | - |

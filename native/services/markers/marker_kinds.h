@@ -49,7 +49,7 @@ struct KindSet {
     const TypeRecord* record(uint32_t type) const;  // null: never a kind
 };
 
-// The id of a kind's key: FNV-1a over its bytes, folded again while `taken` says another type has it or it is 0.
+// FNV-1a over the key's bytes, advancing past zero and occupied ids.
 uint32_t kind_type_id(std::string_view key, const std::unordered_set<uint32_t>& taken);
 // The record the game gets for a kind: the base type's with the kind's id, picture, size, dot, fog and filter fields.
 TypeRecord kind_record(const Kind& k, const TypeRecord& base);
@@ -72,6 +72,8 @@ public:
     bool has(uint32_t type) const;
     // The base type of a kind that is there or was: what its markers draw as without it. 0: never a kind.
     uint32_t base_of(uint32_t type) const;
+    const TypeRecord* lookup(uint32_t type) const;
+    bool can_solo(uint32_t type, bool enabled) const;
     void set_listed(std::vector<uint32_t> types);  // the step: which are in the filter's list now
     // Calls the owners' callbacks for the changes since the last call, on the caller's thread, without a lock.
     void deliver();
@@ -95,9 +97,12 @@ private:
     std::vector<Entry> kinds_;  // oldest first
     std::set<TypeRecord> records_;  // every record given out so far, each once
     struct Known {
-        uint32_t base;
-        const TypeRecord* record;
+        uint32_t base = 0, type = 0;
+        const Known* next = nullptr;
+        std::atomic<const TypeRecord*> record{nullptr};
     };
+    // The draw sees only these append-only chains. Map nodes and records live as long as the hook.
+    std::array<std::atomic<const Known*>, 256> buckets_{};
     std::map<uint32_t, Known> known_;  // by type, also the kinds that are gone
     std::unordered_map<std::string, uint32_t> ids_;  // key -> type, for the life of the process
     std::unordered_set<uint32_t> listed_;

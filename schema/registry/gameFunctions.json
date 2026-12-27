@@ -27506,7 +27506,8 @@
       "stability": "internal",
       "modes": [
         "call",
-        "after"
+        "after",
+        "override"
       ],
       "doc": "Leaves one marker type on in the world map's filter and hides every other type the filter lists: the right click on a type in it. markerTypes is the same object as in markers.typeFilterSet. Watch out: the hidden types are saved with the character, so a call changes what the player finds on the map next time. Kiln's own way: MapGameMarkers.SetRules for the game's markers, MapMarkerKinds for a mod's own.",
       "params": [
