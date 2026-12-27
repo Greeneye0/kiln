@@ -239,10 +239,9 @@ internal static partial class NpcSpeechEngine
             if (!anyState) return;
         }
 
-        FlushPendingClassifications();
-
         var now = Clock();
         if (hasBookEntries) SweepReusedEverySecond(now);
+        FlushPendingClassifications();
         var hasViewer = HasCreatureTalkViewer();
         HashSet<uint>? wanted = null;
         var lookAtUnknown = now >= _unknownLookAt;  // whoever isn't in the world is looked for once a second, not every tick

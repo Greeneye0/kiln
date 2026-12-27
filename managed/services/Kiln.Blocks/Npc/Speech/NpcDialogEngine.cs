@@ -720,7 +720,6 @@ internal static partial class NpcSpeechEngine
         if (topics.Select(t => t.Id).Distinct(StringComparer.Ordinal).Count() != topics.Length)
             throw new ArgumentException("two topics with one id", nameof(topics));
         Start();
-        ClassifyEntityIfOnTickThread(npc);
         Claim(npc);
         Book.SetTopics(SpeechLayer.Local, npc.Value, owner, topics.Select(t => (t, TopicId(owner, t.Id))).ToArray());
         var r = ChangedTopics(npc.Value);
