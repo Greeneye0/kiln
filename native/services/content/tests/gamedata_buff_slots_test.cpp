@@ -778,6 +778,13 @@ void test_window_policy_and_spill_at_16() {
         check(h.run_cleanup(1, gc), "spills visible unsaved 4001, protects unknown 0xDEADC0DE");
         check(gc.c.buffs[14].type == 0xDEADC0DEu, "unknown definition stays protected in window");
         check(h.mgr.service_contains(1, 4001) == 1, "4001 spilled instead of unknown definition");
+        auto edited = make_policy(defs, ik, pk);
+        auto& changed = edited->by_id[4001];
+        changed.slot = 2;  // no longer a generic Buff, still live in the previous group
+        changed.hide_in_ui = true;
+        h.mgr.set_policy(edited);
+        check(h.run_cleanup(1, gc) && gc.c.buffs[15].type == 4001,
+              "group change protects the uncertain row instead of treating it as safely hidden");
     }
 
     // Case E: Full swap with no holes + saturated protected window (P=16, U=16 -> W=16 + REFUSED_WINDOW) + >16 client keys!

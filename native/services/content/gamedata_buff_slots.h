@@ -211,7 +211,13 @@ struct PolicySnapshot {
     std::unordered_map<uint32_t, BuffMeta> by_id;
 
     BuffMeta meta_of(uint32_t type_id) const {
-        if (const auto it = by_id.find(type_id); it != by_id.end()) return it->second;
+        if (const auto it = by_id.find(type_id); it != by_id.end()) {
+            auto m = it->second;
+            // A live generic row can outlast an edit of its definition. Keep its
+            // save/interaction flags, but never assume it is safe to hide.
+            if (m.slot != group_buff) m.known = false;
+            return m;
+        }
         BuffMeta u{};
         u.type_id = type_id;
         u.known = false;
