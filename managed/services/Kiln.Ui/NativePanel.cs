@@ -5,7 +5,9 @@
 // text-field keyboard clean-up, and retained recorded draw lists that replay in native C++ with zero C# calls per
 // frame. After Greeneye's MIT mods (Copyright (c) 2026 Greeneye0: Air Time, Radiance, Deshrouded, Find, Auto Loot,
 // Worst Map). Guide: docs/kiln/services/ui-native.md.
+using System.Buffers;
 using System.Collections.Concurrent;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -300,6 +302,7 @@ public readonly record struct NativeUiStatus(
 public sealed unsafe partial class NativeUiDraw
 {
     private readonly NativeUiNative.Table* _table;
+    private readonly Func<string, float, NativeUiTextStyle, Vector2>? _estimate;
     private readonly int _threadId;
     private volatile bool _active = true;
 
@@ -318,6 +321,16 @@ public sealed unsafe partial class NativeUiDraw
     }
 
     internal void Deactivate() => _active = false;
+
+    // TestKit's text-only pass has no native provider. Keep the same thread and lifetime checks.
+    internal NativeUiDraw(Func<string, float, NativeUiTextStyle, Vector2> estimate)
+    {
+        _estimate = estimate;
+        _threadId = Environment.CurrentManagedThreadId;
+        Part = NativeUiPart.Play;
+        Phase = NativeUiPhase.After;
+        IsDrawingPass = true;
+    }
 
     /// <summary>The game UI part currently running.</summary>
     public NativeUiPart Part { get; }
@@ -343,7 +356,7 @@ public sealed unsafe partial class NativeUiDraw
     /// <summary>Display pixels per game UI unit this frame (0 if unknown).</summary>
     public float PixelsPerUnit { get; }
 
-    private void Guard()
+    private void Guard(bool textOnly = false)
     {
         if (Environment.CurrentManagedThreadId != _threadId)
             throw new InvalidOperationException(
@@ -352,6 +365,8 @@ public sealed unsafe partial class NativeUiDraw
         if (!_active)
             throw new InvalidOperationException(
                 "NativeUiDraw is only valid inside the active Ui.NativePanel draw callback; do not store and call it later.");
+        if (!textOnly && _table == null)
+            throw new InvalidOperationException("This text-only pass supports MeasureText and Text.");
     }
 
     private static void CheckNative(int rc, string op)
@@ -449,14 +464,8 @@ public sealed unsafe partial class NativeUiDraw
         if (rc != NativeUiNative.ErrUnavailable) CheckNative(rc, nameof(NineSlice));
     }
 
-    /// <summary>Draws styled text inside the given rectangle using the game's label renderer.</summary>
-    [ClientMainThread]
-    public void Text(float x, float y, float width, float height, string text, NativeUiTextStyle? style = null)
-    {
-        ArgumentNullException.ThrowIfNull(text);
-        Guard();
-        var s = style ?? new NativeUiTextStyle();
-        var ns = new NativeUiNative.TextStyle
+    private static NativeUiNative.TextStyle NativeStyle(NativeUiTextStyle s) =>
+        new()
         {
             Size = (uint)sizeof(NativeUiNative.TextStyle),
             Rgba = NativeUiNative.PackColor(s.Color),
@@ -465,6 +474,52 @@ public sealed unsafe partial class NativeUiDraw
             Variant = (uint)s.Variant,
             Flags = s.BundleStyle,
         };
+
+    /// <summary>Measures wrapped text without drawing it. X is width and Y is height in game UI units.
+    /// Use the same positive finite width and style as <see cref="Text"/>. Empty text or an unavailable
+    /// layout returns zero. Only valid during this pass. Since 1.0.</summary>
+    [ClientMainThread]
+    public Vector2 MeasureText(string text, float width, NativeUiTextStyle? style = null)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        Guard(textOnly: true);
+        if (!float.IsFinite(width) || width <= 0) throw new ArgumentOutOfRangeException(nameof(width));
+        if (text.Length == 0) return default;
+        var s = style ?? new NativeUiTextStyle();
+        if (_estimate != null) return _estimate(text, width, s);
+        if (_table->Header.Size < 304 || _table->MeasureText == null) return default;
+
+        var ns = NativeStyle(s);
+        int count = Encoding.UTF8.GetByteCount(text);
+        byte[]? rented = null;
+        Span<byte> bytes = count <= 1024 ? stackalloc byte[count] :
+            (rented = ArrayPool<byte>.Shared.Rent(count)).AsSpan(0, count);
+        try
+        {
+            Encoding.UTF8.GetBytes(text, bytes);
+            float* size = stackalloc float[2];
+            fixed (byte* p = bytes)
+            {
+                var rc = _table->MeasureText(new NativeStr { Ptr = p, Len = (nuint)count }, width, &ns, size);
+                if (rc == NativeUiNative.ErrUnavailable) return default;
+                CheckNative(rc, nameof(MeasureText));
+                return new Vector2(size[0], size[1]);
+            }
+        }
+        finally
+        {
+            if (rented != null) ArrayPool<byte>.Shared.Return(rented);
+        }
+    }
+
+    /// <summary>Draws styled text inside the given rectangle using the game's label renderer.</summary>
+    [ClientMainThread]
+    public void Text(float x, float y, float width, float height, string text, NativeUiTextStyle? style = null)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        Guard(textOnly: true);
+        if (_estimate != null) return;
+        var ns = NativeStyle(style ?? new NativeUiTextStyle());
         var bytes = Encoding.UTF8.GetBytes(text);
         fixed (byte* p = bytes)
         {
@@ -1312,6 +1367,7 @@ internal static unsafe class NativeUiNative
         public delegate* unmanaged[Cdecl]<ulong, ulong, ulong> PictureOverlay;
         public delegate* unmanaged[Cdecl]<float, float, float, float, ulong, uint, float, int> DrawPicture;
         public delegate* unmanaged[Cdecl]<uint, NativeStr, BundleValue*, int> ReadBundle;
+        public delegate* unmanaged[Cdecl]<NativeStr, float, TextStyle*, float*, int> MeasureText;
     }
 
     private static Table* _override;
@@ -1326,7 +1382,7 @@ internal static unsafe class NativeUiNative
             if (_cached == null && Interlocked.Exchange(ref _tried, 1) == 0)
             {
                 Table* t = null;
-                try { t = Services.Get<Table>(Service, 1); }
+                try { t = (Table*)Services.Get<ServiceHeader>(Service, 1); }
                 catch (Exception e) when (e is InvalidOperationException or TypeLoadException or DllNotFoundException) { }
                 if (t != null && t->Header.Size >= 248 && t->Status != null && t->Subscribe != null)
                     _cached = t;

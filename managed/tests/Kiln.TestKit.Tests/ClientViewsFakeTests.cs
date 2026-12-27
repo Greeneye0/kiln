@@ -13,6 +13,27 @@ public sealed unsafe class ClientViewsFakeTests
     private sealed class MenuMod : Mod;
 
     [Fact]
+    public void Text_pass_wraps_characters_and_expires_after_the_callback()
+    {
+        using var h = new KilnHarness();
+        NativeUiDraw? saved = null;
+        h.DrawNativeText(ui =>
+        {
+            saved = ui;
+            var shortRow = ui.MeasureText("a🌍", 20);
+            Assert.Equal(new System.Numerics.Vector2(20, 20), shortRow);
+            Assert.Equal(40, ui.MeasureText("a🌍b", 20).Y);
+            Assert.Equal(40, ui.MeasureText("a\r\nb", 50).Y);
+            Assert.Equal(40, ui.MeasureText("ab", 20, new NativeUiTextStyle { Variant = 3 }).Y);
+            Assert.Equal(default, ui.MeasureText("", 20));
+            Assert.Throws<ArgumentOutOfRangeException>(() => ui.MeasureText("abc", float.NaN));
+            ui.Text(0, 0, 20, shortRow.Y, "a🌍");
+            Assert.Throws<InvalidOperationException>(() => ui.EndBox());
+        });
+        h.Run(() => Assert.Throws<InvalidOperationException>(() => saved!.MeasureText("a", 20)));
+    }
+
+    [Fact]
     public void Hosted_starts_keep_the_players_access_or_save_the_requested_choice()
     {
         using var h = new KilnHarness();
