@@ -287,7 +287,8 @@ Client only. Each has its own capability or refusal: read it in the XML docs bef
 - World: `Render.DrawSurface(surface, pass)` (33.3+, a render texture on a rectangle in the world, hidden by walls).
 - `Ui.CreateEntityPreview(subject, width, height)` (33.7+, a creature or player drawn in your window).
 - Input: `GameInput.OnSampleWith` (33.18+, also while the game window is not in front), `PadInput.OnTouchpad` (33.3+),
-  `KeyBindings.RegisterSlots` (33.7+, several keys for one action), `Ui.Inventory.MarkOf` (33.23+).
+  `KeyBindings.RegisterSlots` (33.7+, several keys for one action), `Ui.Inventory.MarkOf` (33.23+),
+  `GameInputAmmo.AmmoOf(kind)` (33.23+, the arrows, spells or bait the player can pick for the item in hand).
 ```csharp
 var keys = KeyBindings.RegisterSlots("cast", "F", new Dictionary<string, string> { ["second"] = "G" }, () => Cast());
 ```
