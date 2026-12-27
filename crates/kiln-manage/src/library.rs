@@ -2431,39 +2431,15 @@ fn unpack_for(zip: &Path, parent: &Path, copies: u64, progress: &mut dyn Progres
 
 #[cfg(feature = "zip")]
 fn unpack(zip: &Path, dest: &Path, copies: u64, progress: &mut dyn Progress) -> Result<()> {
-    let f = std::fs::File::open(zip).map_err(io(zip, "opening"))?;
-    let mut a = zip::ZipArchive::new(f).map_err(|e| Error::new(ErrorCode::Parse, format!("{}: {e}", zip.display())))?;
-    if a.has_duplicate_names() || a.has_overlapping_entries().map_err(|e| Error::invalid(e.to_string()))? {
-        return Err(Error::invalid("duplicate or overlapping entries in release zip"));
-    }
-    let mut names = std::collections::HashSet::new();
-    if a.len() > crate::quick::MAX_IMPORT_ENTRIES {
-        return Err(Error::new(ErrorCode::Refused, "Too many files in this zip."));
-    }
-    let limit = crate::mod_size::expanded(std::fs::metadata(zip)?.len());
-    let mut total = 0u64;
-    for i in 0..a.len() {
-        let e = a.by_index_raw(i).map_err(|e| Error::invalid(e.to_string()))?;
-        crate::mod_size::file_size(e.size())?;
-        total = total.saturating_add(e.size());
-        if total > limit { return Err(crate::mod_size::too_large(limit)); }
-    }
+    let (mut a, total) = crate::quick::checked_zip(zip)?;
     crate::mod_size::room(dest, 0, copies * total, false, copies * a.len() as u64)?;
     for i in 0..a.len() {
-        let mut e = a.by_index(i).map_err(|e| Error::new(ErrorCode::Parse, format!("{}: {e}", zip.display())))?;
-        let name = e.name().map_err(|e| Error::new(ErrorCode::Parse, format!("{}: {e}", zip.display())))?.replace('\\', "/");
-        if e.is_symlink() {
-            return Err(Error::new(ErrorCode::Refused, format!("{}: symlink entry {name}", zip.display())));
-        }
-        let rel = crate::bundle::safe_rel_path(name.strip_suffix('/').unwrap_or(&name))?;
-        if !names.insert(crate::modpack::pack::fold_name(rel)) || rel.split('/').any(crate::modpack::pack::windows_device) {
-            return Err(Error::invalid(format!("duplicate or reserved zip path: {rel}")));
-        }
-        if Path::new(rel).components().count() > crate::quick::MAX_IMPORT_DEPTH {
-            return Err(Error::new(ErrorCode::Refused, "Paths in this zip are too deeply nested."));
-        }
+        let e = a.by_index(i).map_err(|e| Error::new(ErrorCode::Parse, format!("{}: {e}", zip.display())))?;
+        let name = e.name().map_err(|e| Error::new(ErrorCode::Parse, e.to_string()))?.replace('\\', "/");
+        let rel = crate::bundle::safe_rel_path(name.trim_end_matches('/'))?;
         let target = dest.join(rel);
         if e.is_dir() {
+            crate::quick::copy_zip_entry(e, std::io::sink(), 0, progress, "Unpacking")?;
             std::fs::create_dir_all(&target).map_err(io(&target, "creating"))?;
             continue;
         }
@@ -2472,7 +2448,7 @@ fn unpack(zip: &Path, dest: &Path, copies: u64, progress: &mut dyn Progress) -> 
         }
         let mut out = std::fs::File::create_new(&target).map_err(io(&target, "writing"))?;
         let declared = e.size();
-        crate::task::stream(&mut e, &mut out, declared, progress, "Unpacking")?;
+        crate::quick::copy_zip_entry(e, &mut out, declared, progress, "Unpacking")?;
     }
     Ok(())
 }
@@ -2484,8 +2460,7 @@ fn unpack(zip: &Path, _dest: &Path, _copies: u64, _progress: &mut dyn Progress) 
 
 /// Copies a mod folder without its dot entries (not part of its kdh1); symlinks are refused.
 pub(crate) fn copy_mod_tree(from: &Path, to: &Path) -> Result<u64> {
-    let (bytes, files) = crate::quick::preflight(from, None, &mut crate::task::NoProgress, true)?;
-    crate::mod_size::room(to, 0, bytes, false, files)?;
+    crate::quick::check_tree_copy(from, to, None)?;
     copy_mod_tree_inner(from, to, None, &mut false)
 }
 
@@ -2494,9 +2469,8 @@ pub(crate) fn copy_mod_tree(from: &Path, to: &Path) -> Result<u64> {
 /// folder or archive carries there never reaches the Library: cooked files are made on this PC, by a cook. -> (bytes
 /// copied, whether the source held cook outputs that were left out). A link named `assets/cooked` is refused like any.
 pub(crate) fn copy_kiln_mod_tree(from: &Path, to: &Path) -> Result<(u64, bool)> {
-    let (bytes, files) = crate::quick::preflight(from, None, &mut crate::task::NoProgress, true)?;
-    crate::mod_size::room(to, 0, bytes, false, files)?;
     let cooked = crate::hash::is_kiln_mod(from).then(|| crate::hash::COOKED.split('/').fold(from.to_path_buf(), |p, part| p.join(part)));
+    crate::quick::check_tree_copy(from, to, cooked.as_deref())?;
     let mut left_out = false;
     let size = copy_mod_tree_inner(from, to, cooked.as_deref(), &mut left_out)?;
     Ok((size, left_out))
@@ -3838,7 +3812,10 @@ fn import_inner(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress)
             // the archive's digest, taken before it is unpacked: what update checks compare a release with
             let digest = crate::hash::sha256_file_with(p, progress).ok().map(|x| x.0);
             if progress.canceled() { return Err(Error::new(ErrorCode::Canceled, "Canceled.")); }
-            let tmp = match unpack_with(p, &dirs.library(), progress) {
+            // Only selected mods need a Library copy. The staging check below accounts
+            // for the scratch space that is still in use while copying a loose folder.
+            let initial = crate::fetch::space(&dirs.library());
+            let tmp = match unpack_for(p, &dirs.library(), 1, progress) {
                 Ok(t) => t,
                 // an archive Kiln can't open (a rar without a tool, a password, a damaged file) is left out with
                 // its reason, and the other paths still go
@@ -3862,6 +3839,15 @@ fn import_inner(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress)
                 continue;
             }
             let (imported, existing) = (report.imported.len(), report.existing.len());
+            if d.kind == DetectKind::Kiln && d.items.is_empty() && initial.is_some() {
+                let (bytes, files) = crate::quick::preflight(tmp.path(), None, progress, false)?;
+                if let Err(e) = crate::mod_size::check(initial, 2 * bytes, 2 * files) {
+                    if !batch { return Err(e); }
+                    report.skipped.push(Skipped { path: d.path.clone(), reason: e.message.clone() });
+                    refusal.get_or_insert(e);
+                    continue;
+                }
+            }
             import_detected(dirs, &d, p, tmp.path(), &from, &mut report, progress, &mut refusal)?;
             // Update checks: every entry this archive gave is bound to the archive's digest (updates::receipt). A
             // modpack is not the archive a mod was released as. The import stands whether or not this can be written.
@@ -5390,5 +5376,44 @@ mod unpack_folder_name_tests {
         for name in ["kiln-unpack-0a1b2c3d4e5f", ".kiln-unpacked", ".kiln-import-0a1b2c3d4e5f", "Glow Tweaks", ""] {
             assert!(!is_unpack_folder_name(name), "{name}");
         }
+    }
+
+    #[cfg(feature = "zip")]
+    #[test]
+    fn space_check_does_not_charge_for_a_second_copy_of_skipped_files() {
+        use std::io::Write;
+        let t = TempDir::new(&std::env::temp_dir(), "km-skip-space").unwrap();
+        let path = t.path().join("files.zip");
+        let mut z = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        z.start_file("readme.txt", zip::write::SimpleFileOptions::default()).unwrap();
+        z.write_all(&[0; 65536]).unwrap();
+        drop(z.finish().unwrap());
+        let dirs = DataDirs::at(t.path().join("data"));
+        let r = crate::fetch::with_free_space_for_tests(Some(crate::data_folder::needed_bytes(65536, 1, 4096)), || {
+            import(&dirs, &[path], &mut crate::task::NoProgress)
+        }).unwrap();
+        assert_eq!(r.skipped.len(), 1);
+        assert!(std::fs::read_dir(dirs.library()).unwrap().next().is_none());
+    }
+
+    #[cfg(feature = "zip")]
+    #[test]
+    fn unpack_to_temp_refuses_low_disk_space_before_creating_files() {
+        use std::io::Write;
+        let t = TempDir::new(&std::env::temp_dir(), "km-lib-unpack-space").unwrap();
+        let zip_path = t.path().join("mod.zip");
+        {
+            let mut z = zip::ZipWriter::new(std::fs::File::create(&zip_path).unwrap());
+            z.start_file("a.bin", zip::write::SimpleFileOptions::default()).unwrap();
+            z.write_all(&[0u8; 4096]).unwrap();
+            z.finish().unwrap();
+        }
+        let parent = t.path().join("out");
+        std::fs::create_dir_all(&parent).unwrap();
+        let e = crate::fetch::with_free_space_for_tests(Some(1024), || unpack_to_temp(&zip_path, &parent))
+            .err()
+            .expect("must refuse on low disk space");
+        assert!(crate::quick::is_disk_space_error(&e), "{e:?}");
+        assert!(std::fs::read_dir(&parent).unwrap().next().is_none(), "no leftover temp dir on refusal");
     }
 }

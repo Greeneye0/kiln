@@ -128,8 +128,9 @@ pub fn download(catalog: &Catalog, url: &str, dir: &Path, fallback: &str, progre
     use sha2::Digest;
     let mut s = catalog.client().open_download(url)?;
     let space = crate::fetch::space(dir);
+    let check_size = |n| crate::mod_size::file_size(n).map_err(|_| crate::quick::download_limit(super::MAX_DOWNLOAD));
     if let Some(n) = s.length {
-        crate::mod_size::file_size(n)?;
+        check_size(n)?;
         crate::mod_size::check(space, n, 1)?;
     }
     std::fs::create_dir_all(dir).map_err(crate::util::io_at(dir, "creating"))?;
@@ -167,8 +168,8 @@ pub fn download(catalog: &Catalog, url: &str, dir: &Path, fallback: &str, progre
                 head[got as usize..got as usize + k].copy_from_slice(&buf[..k]);
             }
             got += n as u64;
-            crate::mod_size::file_size(got)?;
-            crate::mod_size::check(space, got, 1)?;
+            check_size(got)?;
+            if got > s.length.unwrap_or(0) { crate::mod_size::check(space, got, 1)?; }
             h.update(&buf[..n]);
             f.write_all(&buf[..n])?;
             if last.elapsed() > std::time::Duration::from_millis(150) {
@@ -263,7 +264,7 @@ fn check_with(path: &Path, manifest: &[ManifestEntry], max_size: u64, max_entrie
     let mut names = std::collections::HashSet::new();
     let mut total = 0u64;
     for i in 0..a.len() {
-        let mut e = a.by_index(i).map_err(|e| Error::new(ErrorCode::Parse, format!("zip: {e}")))?;
+        let e = a.by_index_data(i).map_err(|e| Error::new(ErrorCode::Parse, format!("zip: {e}")))?;
         let name = archive_path(&e.name().map_err(|e| Error::new(ErrorCode::Parse, format!("zip: {e}")))?)?;
         if e.is_symlink() || e.unix_mode().is_some_and(|m| !matches!(m & 0o170000, 0 | 0o100000 | 0o040000)) {
             return Err(Error::new(ErrorCode::Refused, "The archive contains a link or special file."));
@@ -271,13 +272,22 @@ fn check_with(path: &Path, manifest: &[ManifestEntry], max_size: u64, max_entrie
         if !names.insert(name.clone()) {
             return Err(Error::new(ErrorCode::Refused, "The archive contains duplicate paths."));
         }
+        if e.encrypted() { return Err(crate::quick::zip_password()); }
+        if e.is_dir() && e.size() != 0 { return Err(crate::quick::zip_mismatch()); }
+        crate::quick::check_memory_limit(Path::new(&name), e.size())?;
+        crate::quick::check_file_size(e.size())?;
+        if e.size() > max_size.saturating_sub(total) {
+            return Err(crate::quick::expanded_error("nexusUnpacked", max_size));
+        }
+        total += e.size();
+    }
+    for i in 0..a.len() {
+        let mut e = a.by_index(i).map_err(|e| Error::new(ErrorCode::Parse, format!("zip: {e}")))?;
         if e.is_dir() {
+            crate::quick::copy_zip_entry(e, std::io::sink(), 0, progress, "Checking download")?;
             continue;
         }
-        crate::mod_size::file_size(e.size())?;
-        if e.size() > max_size.saturating_sub(total) {
-            return Err(crate::mod_size::too_large(max_size));
-        }
+        let name = archive_path(&e.name().map_err(|e| Error::new(ErrorCode::Parse, format!("zip: {e}")))?)?;
         let mut h = sha2::Sha256::new();
         let mut size = 0u64;
         let mut buf = [0u8; 64 * 1024];
@@ -290,14 +300,13 @@ fn check_with(path: &Path, manifest: &[ManifestEntry], max_size: u64, max_entrie
             size += n as u64;
             crate::task::bytes(progress, "Checking download", size, n)?;
             if size > e.size() {
-                return Err(crate::mod_size::too_large(max_size));
+                return Err(crate::quick::zip_mismatch());
             }
             h.update(&buf[..n]);
         }
         if size != e.size() {
             return Err(Error::new(ErrorCode::Parse, "The archive entry has an incorrect expanded size."));
         }
-        total += size;
         entries.push((name, size, crate::hash::hex(h.finalize().as_slice())));
     }
     let strip = |p: &str| p.split_once('/').map(|(_, r)| r.to_string());
@@ -553,6 +562,23 @@ mod tests {
         }
     }
 
+    #[test]
+    fn space_check_does_not_guess_an_unknown_download_length() {
+        struct Chunked;
+        impl Transport for Chunked {
+            fn send(&self, _: &HttpRequest) -> Result<HttpResponse> { unreachable!() }
+            fn open(&self, _: &str, _: &[(String, String)]) -> Result<HttpStream> {
+                Ok(HttpStream { status: 200, length: None, reader: Box::new(std::io::Cursor::new(b"MZ-test-bytes")) })
+            }
+        }
+        let dir = temp();
+        let catalog = Catalog::new(dir.path().to_owned(), Client::new(Arc::new(Chunked), None, AppId::kiln_launcher("test")));
+        let file = crate::fetch::with_free_space_for_tests(Some(crate::data_folder::needed_bytes(13, 1, 4096)), || {
+            download(&catalog, "https://cdn.test/same.dll", dir.path(), "same.dll", &mut crate::task::NoProgress)
+        }).unwrap();
+        assert_eq!(std::fs::read(file.0).unwrap(), b"MZ-test-bytes");
+    }
+
     struct WrongPage;
     impl Transport for WrongPage {
         fn send(&self, req: &HttpRequest) -> Result<HttpResponse> {
@@ -611,5 +637,18 @@ mod tests {
         assert_eq!(std::fs::read(results.0.0).unwrap(), b"MZ-test-bytes");
         assert_eq!(std::fs::read(results.1.0).unwrap(), b"MZ-test-bytes");
         assert_eq!(std::fs::read(victim).unwrap(), b"keep me");
+    }
+
+    #[test]
+    fn download_refuses_low_disk_space_before_creating_attempt_dir() {
+        let dir = temp();
+        let catalog = Catalog::new(dir.path().to_owned(), Client::new(Arc::new(Downloads(b"MZ-test-bytes".to_vec())), None, AppId::kiln_launcher("test")));
+        let downloads = dir.path().join("downloads");
+        std::fs::create_dir_all(&downloads).unwrap();
+        let e = crate::fetch::with_free_space_for_tests(Some(1024), || {
+            download(&catalog, "https://cdn.test/same.dll", &downloads, "same.dll", &mut crate::task::NoProgress)
+        }).unwrap_err();
+        assert!(crate::quick::is_disk_space_error(&e), "{e:?}");
+        assert!(std::fs::read_dir(&downloads).unwrap().next().is_none(), "no attempt dir written on low space");
     }
 }

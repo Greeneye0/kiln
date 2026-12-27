@@ -116,9 +116,19 @@ pub(crate) fn check_drop_item(p: &Path, batch: bool, skipped: &mut Vec<Skipped>,
 }
 
 pub(crate) fn preflight(path: &Path, package: Option<&Path>, progress: &mut dyn Progress, check_bytes: bool) -> Result<(u64, u64)> {
-    let mut pending = vec![(path.to_path_buf(), 0)];
-    let (mut entries, mut bytes) = (0, 0u64);
-    while let Some((p, depth)) = pending.pop() {
+    scan_tree(path, package, progress, check_bytes, None)
+}
+
+/// Validate even omitted entries. Only the files that reach the destination need space.
+pub(crate) fn check_tree_copy(from: &Path, to: &Path, skip: Option<&Path>) -> Result<()> {
+    let (bytes, files) = scan_tree(from, None, &mut crate::task::NoProgress, false, skip)?;
+    crate::mod_size::room(to, 0, bytes, false, files)
+}
+
+fn scan_tree(path: &Path, package: Option<&Path>, progress: &mut dyn Progress, check_bytes: bool, skip: Option<&Path>) -> Result<(u64, u64)> {
+    let mut pending = vec![(path.to_path_buf(), 0, false)];
+    let (mut entries, mut bytes, mut copied, mut files) = (0, 0u64, 0u64, 0u64);
+    while let Some((p, depth, omitted)) = pending.pop() {
         entries += 1;
         if entries > MAX_IMPORT_ENTRIES || depth > MAX_IMPORT_DEPTH {
             return Err(Error::new(ErrorCode::Refused, "Too many files or folders in this mod (limit: 10000 entries, 32 levels)."));
@@ -133,20 +143,26 @@ pub(crate) fn preflight(path: &Path, package: Option<&Path>, progress: &mut dyn 
         if m.is_dir() {
             for e in std::fs::read_dir(&p).map_err(crate::util::io_at(&p, "reading"))? {
                 let e = e?;
-                pending.push((e.path(), depth + 1));
+                let child = e.path();
+                let omit = omitted || e.file_name().as_encoded_bytes().starts_with(b".") || (skip == Some(child.as_path()) && e.file_type()?.is_dir());
+                pending.push((child, depth + 1, omit));
                 if pending.len() + entries > MAX_IMPORT_ENTRIES {
                     return Err(Error::new(ErrorCode::Refused, "Too many files in this mod (limit: 10000 entries)."));
                 }
             }
         } else if Some(p.as_path()) == package {
-            crate::mod_size::file_size(m.len())?;
+            check_file_size(m.len())?;
             if check_bytes { crate::mod_package::validate_with(&p, progress)?; }
         } else {
             bytes = bytes.saturating_add(m.len());
-            crate::mod_size::file_size(m.len())?;
+            check_file_size(m.len())?;
             check_memory_limit(&p, m.len())?;
+            if !omitted {
+                copied += m.len();
+                files += 1;
+            }
             if bytes > MAX_IMPORT_BYTES {
-                return Err(Error::new(ErrorCode::Refused, format!("The mod is larger than {} GiB.", MAX_IMPORT_BYTES >> 30)));
+                return Err(mod_size_error());
             }
         }
     }
@@ -158,37 +174,113 @@ pub(crate) fn preflight(path: &Path, package: Option<&Path>, progress: &mut dyn 
     if path.is_file() && path.extension().is_some_and(|s| s.eq_ignore_ascii_case("7z")) {
         crate::archive::validate_sevenz(path)?;
     }
-    Ok((bytes, entries as u64))
+    Ok((copied, files))
+}
+
+pub(crate) fn mod_size_error() -> Error {
+    limit_error("modSize", format!("Mod is too large (limit: {} GiB per file, {} GiB total).", MAX_IMPORT_FILE >> 30, MAX_IMPORT_BYTES >> 30))
+}
+
+pub(crate) fn check_file_size(size: u64) -> Result<()> {
+    crate::mod_size::file_size(size).map_err(|_| mod_size_error())
+}
+
+pub(crate) fn expanded_error(kind: &str, limit: u64) -> Error {
+    crate::mod_size::too_large(limit).with_detail(serde_json::json!({ "importLimit": kind, "limitMiB": limit >> 20 }))
 }
 
 #[cfg(feature = "zip")]
-fn validate_zip(path: &Path, progress: &mut dyn Progress, check_bytes: bool) -> Result<()> {
+pub(crate) fn zip_password() -> Error {
+    limit_error("zipPassword", "This zip needs a password. Extract it first, then drop the folder.")
+}
+
+pub(crate) fn download_limit(limit: u64) -> Error {
+    Error::new(ErrorCode::Refused, format!("The file is over Kiln's {} GiB download limit.", limit >> 30))
+        .with_detail(serde_json::json!({ "importLimit": "nexusDownload", "limitGiB": limit >> 30 }))
+}
+
+#[cfg(feature = "zip")]
+pub(crate) fn zip_mismatch() -> Error {
+    limit_error("zipMismatch", "The zip is damaged or an entry does not match its declared size.")
+}
+
+#[cfg(feature = "zip")]
+pub(crate) fn copy_zip_entry(mut reader: impl std::io::Read, mut writer: impl std::io::Write, declared: u64,
+                             progress: &mut dyn Progress, action: &str) -> Result<()> {
+    use std::io::ErrorKind;
+    let mut buf = [0; 64 << 10];
+    let mut done = 0u64;
+    loop {
+        let want = (declared - done + 1).min(buf.len() as u64) as usize;
+        let n = match reader.read(&mut buf[..want]) {
+            Ok(0) if done == declared => return Ok(()),
+            Ok(n) if n == 0 || n as u64 > declared - done => return Err(zip_mismatch()),
+            Ok(n) => n,
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            Err(e) if matches!(e.kind(), ErrorKind::InvalidData | ErrorKind::UnexpectedEof) => return Err(zip_mismatch()),
+            Err(e) => return Err(e.into()),
+        };
+        done += n as u64;
+        crate::task::bytes(progress, action, done, n)?;
+        writer.write_all(&buf[..n])?;
+    }
+}
+
+/// Check the complete central directory on the same open file that will be unpacked.
+#[cfg(feature = "zip")]
+pub(crate) fn checked_zip(path: &Path) -> Result<(zip::ZipArchive<std::fs::File>, u64)> {
+    let entries = || limit_error("zipEntries", "Too many files in this zip (limit: 10,000 entries).");
     if crate::modpack::check::claimed_entries(path).is_some_and(|n| n > MAX_IMPORT_ENTRIES as u64) {
-        return Err(Error::new(ErrorCode::Refused, "Too many files in this zip (limit: 10000 entries)."));
+        return Err(entries());
     }
     let file = std::fs::File::open(path)?;
-    let limit = crate::mod_size::expanded(file.metadata()?.len());
+    let packed = file.metadata()?.len();
+    check_file_size(packed)?;
+    let limit = crate::mod_size::expanded(packed);
     let mut a = zip::ZipArchive::new(file)
         .map_err(|e| Error::new(ErrorCode::Parse, format!("{}: {e}", path.display())))?;
-    if a.len() > MAX_IMPORT_ENTRIES {
-        return Err(Error::new(ErrorCode::Refused, "Too many files in this zip (limit: 10000 entries)."));
-    }
+    if a.len() > MAX_IMPORT_ENTRIES { return Err(entries()); }
+    let mut names = std::collections::HashSet::with_capacity(a.len());
     let mut total = 0u64;
     for i in 0..a.len() {
-        let mut e = a.by_index(i).map_err(|e| Error::new(ErrorCode::Parse, e.to_string()))?;
+        let e = a.by_index_data(i).map_err(|e| Error::new(ErrorCode::Parse, e.to_string()))?;
         let name = e.name().map_err(|e| Error::new(ErrorCode::Parse, e.to_string()))?.replace('\\', "/");
-        let rel = Path::new(crate::bundle::safe_rel_path(name.trim_end_matches('/'))?);
-        if e.is_symlink() || rel.components().count() > MAX_IMPORT_DEPTH {
-            return Err(Error::new(ErrorCode::Refused, "Links or deeply nested paths in this zip are not allowed."));
+        let relative = crate::bundle::safe_rel_path(name.trim_end_matches('/'))?;
+        let rel = Path::new(relative);
+        if e.encrypted() {
+            return Err(zip_password());
+        }
+        if e.is_symlink() || e.unix_mode().is_some_and(|mode| !matches!(mode & 0o170000, 0 | 0o040000 | 0o100000))
+            || rel.components().count() > MAX_IMPORT_DEPTH {
+            return Err(limit_error("zipPaths", "The zip contains a link, special file or path deeper than 32 levels."));
         }
         if rel.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.eq_ignore_ascii_case(MODPACK_MANIFEST)) && rel.components().count() != 1 {
             return Err(Error::new(ErrorCode::ConsentRequired, "A wrapped modpack needs its own consent flow; use a zip with kiln-modpack.json at its root."));
         }
-        crate::mod_size::file_size(e.size())?;
-        if total.saturating_add(e.size()) > limit { return Err(crate::mod_size::too_large(limit)); }
-        let declared = e.size();
-        if check_bytes { crate::task::stream(&mut e, std::io::sink(), declared, progress, "Checking zip")?; }
-        total += declared;
+        if !names.insert(crate::modpack::pack::fold_name(relative)) || relative.split('/').any(crate::modpack::pack::windows_device) {
+            return Err(Error::invalid(format!("duplicate or reserved zip path: {}", rel.display())));
+        }
+        if e.is_dir() && e.size() != 0 { return Err(zip_mismatch()); }
+        check_memory_limit(rel, e.size())?;
+        check_file_size(e.size())?;
+        total = total.saturating_add(e.size());
+        if total > limit { return Err(expanded_error("zipSize", limit)); }
+    }
+    if a.has_duplicate_names() || a.has_overlapping_entries().map_err(|e| Error::invalid(e.to_string()))? {
+        return Err(Error::invalid("duplicate or overlapping entries in release zip"));
+    }
+    Ok((a, total))
+}
+
+#[cfg(feature = "zip")]
+fn validate_zip(path: &Path, progress: &mut dyn Progress, check_bytes: bool) -> Result<()> {
+    let (mut a, _) = checked_zip(path)?;
+    if check_bytes {
+        for i in 0..a.len() {
+            let e = a.by_index(i).map_err(|e| Error::new(ErrorCode::Parse, e.to_string()))?;
+            let declared = e.size();
+            copy_zip_entry(e, std::io::sink(), declared, progress, "Checking zip")?;
+        }
     }
     Ok(())
 }

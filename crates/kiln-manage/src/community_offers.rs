@@ -122,7 +122,7 @@ pub(crate) fn package_snapshot(source: &Path, dest: &Path) -> Result<(Pin, KilnM
     let input = std::fs::File::open(source)?;
     let metadata = input.metadata()?;
     if !metadata.is_file() { return Err(bad("select a regular .kiln file")); }
-    crate::mod_size::file_size(metadata.len())?;
+    crate::quick::check_file_size(metadata.len())?;
     crate::mod_size::room(dest, metadata.len(), 0, false, 1)?;
     let mut output = std::fs::File::create_new(dest)?;
     let size = std::io::copy(&mut input.take(metadata.len() + 1), &mut output)?;

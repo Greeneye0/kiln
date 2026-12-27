@@ -553,7 +553,8 @@ fn download_into(dirs: &DataDirs, dir: &Path, id: &str, link: &ModLink, sites: &
         }
         let resp = resp.map_err(|e| match e.code {
             ErrorCode::Network | ErrorCode::Timeout => Error::new(e.code, format!("Kiln could not download the mod from {}. Check your connection and try again.", url.host)),
-            _ if net::is_too_large(&e) => Error::new(ErrorCode::Refused, format!("The file from {} is larger than {} MB, the most a link downloads. Nothing was installed.", url.host, MAX_PACKAGE_BYTES >> 20)),
+            _ if net::is_too_large(&e) => Error::new(ErrorCode::Refused, format!("The file from {} is larger than {} GiB, the most a link downloads. Nothing was installed.", url.host, MAX_PACKAGE_BYTES >> 30))
+                .with_detail(serde_json::json!({ "importLimit": "linkSize", "host": url.host, "limitGiB": MAX_PACKAGE_BYTES >> 30 })),
             _ => e,
         })?;
         if resp.is_redirect() {

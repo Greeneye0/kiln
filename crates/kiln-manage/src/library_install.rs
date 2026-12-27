@@ -284,11 +284,11 @@ fn prepare(dirs: &DataDirs, id: &str, lock: &Path, labels: &[String]) -> Result<
     let (mut bytes, mut largest) = (0u64, 0u64);
     for (_, file) in &chosen {
         let size = fs::symlink_metadata(file)?.len();
-        crate::mod_size::file_size(size)?;
+        crate::quick::check_file_size(size)?;
         bytes = bytes.saturating_add(size);
         largest = largest.max(size);
     }
-    let limit = || Error::invalid(format!("The selected packages exceed {} GiB.", crate::mod_size::PACK >> 30));
+    let limit = crate::quick::mod_size_error;
     if bytes > crate::mod_size::PACK { return Err(limit()); }
     crate::mod_size::room(&dirs.root, bytes + largest, 0, false, chosen.len() as u64 + 1)?;
     let scratch = TempDir::create_new(dirs.root.join(format!(".kiln-review-{}",
