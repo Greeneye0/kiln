@@ -36,5 +36,7 @@ if [[ -z ${KILN_CARGO_HELD:-} ]]; then
   shopt -u nullglob
   export KILN_CARGO_HELD=1
 fi
+# All of it in that folder: a config.toml above the tree (a developer's own) may send the crates to another one, which nobody cleans here.
+export CARGO_BUILD_BUILD_DIR=$CARGO_TARGET_DIR
 mkdir -p "$CARGO_TARGET_DIR"
 exec "$@"
