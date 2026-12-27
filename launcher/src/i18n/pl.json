@@ -6200,7 +6200,7 @@
     "loadedStaysLoaded": "Wczytany profil pozostaje wczytany.",
     "loadIt": "Wczytaj go",
     "deleteAsk": "Usunąć {name}?",
-    "deleteMessage": "Jego konfiguracje trafią do kopii zapasowych. Mody zostają.",
+    "deleteMessage": "Jego ustawienia trafią do {folder}. Światy i postacie zostają: zapisy gry nie są ruszane, a światy, które ten profil trzymał dla siebie, też trafią do tego folderu. Mody zostają.",
     "deleted": "Usunięto profil",
     "saveAsTitle": "Skopiuj ten profil",
     "name": "Nazwa",

@@ -4779,7 +4779,7 @@
     "loadedStaysLoaded": "Das geladene Profil bleibt geladen.",
     "loadIt": "Laden",
     "deleteAsk": "{name} löschen?",
-    "deleteMessage": "Seine Konfigurationen gehen in die Sicherungen. Die Mods bleiben.",
+    "deleteMessage": "Seine Einstellungen kommen nach {folder}. Welten und Charaktere bleiben erhalten: Die Spielstände des Spiels werden nicht angefasst, und die Welten, die dieses Profil für sich hatte, kommen mit in diesen Ordner. Die Mods bleiben.",
     "deleted": "Profil gelöscht",
     "saveAsTitle": "Dieses Profil kopieren",
     "name": "Name",

@@ -5167,7 +5167,7 @@
     "loadedStaysLoaded": "继续使用当前配置方案。",
     "loadIt": "加载方案",
     "deleteAsk": "删除 {name}？",
-    "deleteMessage": "配置文件将移入备份，模组会保留。",
+    "deleteMessage": "其设置将移到 {folder}。世界与角色会保留：游戏自己的存档不会被改动，此配置方案单独保存的世界也会一起移到该文件夹。模组会保留。",
     "deleted": "已删除配置方案",
     "saveAsTitle": "复制此配置方案",
     "name": "名称",
