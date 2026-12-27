@@ -1564,15 +1564,17 @@ fails) and unsubscribes them again once the last custom range is removed. In `Ob
 (`+0x745810`, `HashMap<Guid[16], TemplateInfo*>`, distinct from `world/registry.templates` at `+0x30` which maps
 component hashes to `uint16_t` type indices), then refreshes an 8-slot lock-free `(entityId -> custom_range_m)`
 snapshot (8,192-bit atomic Bloom filter + open-addressed table, per-slot seqlock, and idle-slot table reclamation)
-from the live entity map so entity id reuse is tracked automatically. In `RelevanceScalar` / `RelevanceAvx2`, Before
-checks the zero-RMW Bloom filter once per entity and saves the pre-call `RelMasks.cur_main_inv` and matched range in a
-thread-local slot only on hits (non-custom entities return from After in one TLS check); After — only for matched
-entities with `!(track_flags & 1)` —
-recomputes `RelMasks.cur_main_inv` using `r = floor(custom_range_m * (normalRadius / 100.0))`, `enter = max(0, r - 2)`,
-`leave = r + 2`, 128-bit squared distance against both `(posX, posZ)` and `(hotX, hotZ)`, preserving the prior bit in
-the hysteresis deadband and leaving `RelMasks.pred_inv` untouched. Every pattern and offset capture is verified across
-all recorded exes by `native/services/world/tests/relevance_range_sigdb_test.py` and exercised under ASan/UBSan +
-TSan by `native/services/world/tests/relevance_range_test.sh`.
+from the live entity map (`storage_entities`, 2^20 slots on a dedicated server): each step it reads a sixteenth of the
+map's occupancy bits and records for new entities and looks the known ones up by id, template included, so a reused
+entity id is right in the same step; another range, template map, world or map array reads all of it at once. In
+`RelevanceScalar` / `RelevanceAvx2`, Before checks the zero-RMW Bloom filter once per entity and saves the pre-call
+`RelMasks.cur_main_inv` and matched range in a thread-local slot only on hits (non-custom entities return from After
+in one TLS check); After — only for matched entities with `!(track_flags & 1)` — recomputes `RelMasks.cur_main_inv`
+using `r = floor(custom_range_m * (normalRadius / 100.0))`, `enter = max(0, r - 2)`, `leave = r + 2`, 128-bit squared
+distance against both `(posX, posZ)` and `(hotX, hotZ)`, preserving the prior bit in the hysteresis deadband and
+leaving `RelMasks.pred_inv` untouched. Every pattern and offset capture is verified across all recorded exes by
+`native/services/world/tests/relevance_range_sigdb_test.py` and exercised under ASan/UBSan + TSan by
+`native/services/world/tests/relevance_range_test.sh`.
 
 ### Flight when a 256 m cell unloads (~258–620 m depending on position in the cell) [dis / source check]
 
