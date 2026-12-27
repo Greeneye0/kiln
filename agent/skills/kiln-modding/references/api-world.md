@@ -90,8 +90,8 @@ if (Players.IsDowned(player)) await Players.Revive(player, 0.5f, reviver);
 await Combat.DamageOfKind(target, 40, DamageType.Fire, attacker);
 Combat.SetMaxHealth(creature, 500);
 // What is there (33.28+): check Ok first, a refusal is a value, not an exception.
-var ground = Queries.GroundHeight(WorldKind.Game, position);
-var cast = Queries.ShapeCast(WorldKind.Game, from, to, CastShape.Ball(0.5));
+var ground = Queries.GroundHeight(WorldKind.Server, position);
+var cast = Queries.ShapeCast(WorldKind.Server, from, to, CastShape.Ball(0.5));
 var shroud = Queries.ShroudAt(position);   // InShroud, Deadly, Level
 // A sight only your mod's code creates (33.37+): a column of rising air.
 var air = AirCurrents.Create(new AirColumn(Foot: position, Ceiling: 40, Radius: 6, Speed: 8, Duration: 30));
