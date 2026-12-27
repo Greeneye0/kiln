@@ -105,7 +105,7 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner, boo
     public Dictionary<EntityId, (PropLoot Loot, uint Node)>? RemovedLoot;
     public (PropLoot Loot, uint Node) LootOfRemoved(EntityId entity) =>
         RemovedLoot is not null && RemovedLoot.TryGetValue(entity, out var loot) ? loot : (PropLoot.Template, 0u);
-    public readonly Dictionary<EntityId, string?> PlacedItems = new();
+    public readonly Dictionary<EntityId, (string? After, ulong Serial)> PlacedItems = new();
     // Since 1.0: the reversal of this entry a run has begun and history has not recorded. The next run of the entry goes on
     // with it, so nothing is written or put back twice and its inverse stays whole.
     internal JournalReversal? Reversal;
@@ -697,7 +697,7 @@ internal sealed partial class JournalReversal
                 // holds is not known until its restore ends (StepItems): until then the inverse leaves it alone.
                 if (entry.RemovedItems.TryGetValue(p.Entity, out var items))
                 {
-                    Inverse.PlacedItems[id] = null;
+                    Inverse.PlacedItems[id] = default;
                     _restores.Add((id, JournalItems.Restore(id, p.DisplayName, items, Build.Until(DateTime.UtcNow, ItemsTimeout))));
                 }
                 if (lost is not null) Incomplete($"a removed prop ({p.DisplayName}) was put back at its template's own scale: {lost}");
@@ -757,7 +757,8 @@ internal sealed partial class JournalReversal
             // no restored items: leave it alone if it now holds any (or they cannot be checked).
             if (entry.PlacedItems.TryGetValue(id, out var items))
             {
-                if (JournalItems.Changed(p.Entity, items) is { } changed) { keep?.Invoke(id, changed); continue; }
+                // An explicit journal alias is a new placement. The old stamp belongs to the original id alone.
+                if (JournalItems.Changed(p.Entity, items.After, p.Entity == id ? items.Serial : 0) is { } changed) { keep?.Invoke(id, changed); continue; }
             }
             else if (Build.KeptFilled(p) is { } filled) { keep?.Invoke(id, filled.Reason!); continue; }
             remove.Add(p);
@@ -790,7 +791,7 @@ internal sealed partial class JournalReversal
             var o = task.IsCompletedSuccessfully ? task.Result
                 : new JournalItems.Outcome([$"the items of a container put back could not all be given back ({task.Exception?.GetBaseException().Message ?? "canceled"})"], null);
             foreach (var why in o.Why) Incomplete(why);
-            if (Inverse.Placed.Contains(container)) Inverse.PlacedItems[container] = o.After;
+            if (Inverse.Placed.Contains(container)) Inverse.PlacedItems[container] = (o.After, o.Serial);
         }
         _itemsDone = true;
         return 0;
@@ -805,7 +806,7 @@ internal sealed partial class JournalReversal
         {
             if (task.IsCompleted) continue;
             Incomplete(why);
-            if (Inverse.Placed.Contains(container)) Inverse.PlacedItems[container] = null;
+            if (Inverse.Placed.Contains(container)) Inverse.PlacedItems[container] = default;
         }
         _restores.RemoveAll(r => !r.Task.IsCompleted);
         StepItems();
