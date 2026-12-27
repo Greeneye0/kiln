@@ -13,8 +13,9 @@
                                          the looks a mod's blocks/*.json name, for a mod whose assets/cook.json runs no modelcook (one that does cooks them itself);
                                          for a body or animation with files that no recipe cooks, writes assets/cook.json and cooks it
                                          (in the author's project only: an installed mod's own files stay as they are)
-    modelcook.py skeleton OUT.glb [--body male|female|none]
-                                         the player's skeleton to weight against, from your own game, with a body to model around: it stays on your machine
+    modelcook.py skeleton OUT.glb [--of player|glider] [--glider NAME] [--body male|female|none]
+                                         the player's skeleton to weight against, from your own game, with a body to model around; --of glider: the joints of
+                                         one of its gliders in flight, with the flyer and that glider's wing (cook/glider.py). It stays on your machine
 
 A mod ships its sources (glTF, PNG, JSON) and assets/cook.json (format: cook/recipe.py, docs/kiln/modding/models.md),
 never game data: the cook runs on the player's machine against the installed game (read only) and writes
@@ -307,7 +308,14 @@ def cmd_looks(a):
 
 def cmd_skeleton(a):
     k, t = _ctx(a)
-    r = steps.player_reference(k, t, Path(a.out), None if a.body == "none" else a.body)
+    body = None if a.body == "none" else a.body
+    if a.of == "glider":
+        from cook import glider
+        r = glider.reference(k, t, Path(a.out), a.glider, body)
+    elif a.glider is not None:
+        raise steps.StepError("--glider names the glider of --of glider")
+    else:
+        r = steps.player_reference(k, t, Path(a.out), body)
     print(json.dumps({"file": a.out, **r}, indent=1))
     return 0
 
@@ -363,6 +371,8 @@ def main(argv=None):
     p.add_argument("--check", action="store_true", help="only say whether a cook is needed (no game access)")
     p = sub.add_parser("skeleton")
     p.add_argument("out")
+    p.add_argument("--of", choices=("player", "glider"), default="player", help="whose skeleton (default: player)")
+    p.add_argument("--glider", help="with --of glider: the glider's name or GUID in the game (default: the one a glider block starts from)")
     p.add_argument("--body", choices=("male", "female", "none"), default="male", help="the body to model around, a mesh the cook leaves out (default: male)")
     a = ap.parse_args(argv)
     if getattr(a, "jobs", None) is not None and a.jobs < 0:

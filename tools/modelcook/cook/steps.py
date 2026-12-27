@@ -117,6 +117,30 @@ def attach_joint(k, t, target, name):
     raise StepError(f"attach: {name!r} is not a slot of skeleton {target.guid}; there are {', '.join(sorted(slots)) or 'none'}, or say j<index>")
 
 
+def body_parts(k, t, body):
+    """The meshes of the player's bare body ("male" or "female") in this game, a kfc.mesh.Tris each, in the game's space."""
+    from kfc import mesh as M
+    th = t.get("keen::ItemInfo")["hash"]
+    mh = t.get("keen::RenderModel")["hash"]
+    dec = Decoder(t)
+    female = body == "female"
+    want = re.compile(rf"^VC_Body_(Head_{'Female' if female else 'Male'}_01_.*|(?!Head)\w+_01)$")
+    out = []
+    for key in k.resources_of_type(th):
+        v = dec.decode(th, k.read(key))
+        if not want.match(v.get("debugName") or ""):
+            continue
+        eq = v["equipment"]
+        model = eq.get("visualModel")
+        if female:
+            model = next((m["model"] for m in eq.get("visualModels") or [] if "Female" in m["mask"]), model)
+        if model and k.has(ResourceKey(model, mh, 0)):
+            out.append(M.triangles(M.load_render_model(k, t, model), 0))
+    if not out:
+        raise StepError("no body parts found in this game (VC_Body_*): say --body none")
+    return out
+
+
 def player_reference(k, t, out, body="male"):
     """The player's skeleton as a glTF to weight against, from the installed game, with a body in it to model around unless body is None. Joints are named j<index>, and j<index>_<slot> where a
     slot sits. The body is a mesh node named reference_body, which a cook leaves out of a model (`kiln pack` warns of a file that still holds it). Returns what it wrote: {"joints", "named", "body_parts", "vertices"}."""
@@ -129,28 +153,11 @@ def player_reference(k, t, out, body="male"):
             named[joint] = slot
             names[joint] = f"j{joint}_{slot}"
     tri = M.Tris()
-    parts = 0
-    if body:
-        th = t.get("keen::ItemInfo")["hash"]
-        mh = t.get("keen::RenderModel")["hash"]
-        dec = Decoder(t)
-        female = body == "female"
-        want = re.compile(rf"^VC_Body_(Head_{'Female' if female else 'Male'}_01_.*|(?!Head)\w+_01)$")
-        for key in k.resources_of_type(th):
-            v = dec.decode(th, k.read(key))
-            if not want.match(v.get("debugName") or ""):
-                continue
-            eq = v["equipment"]
-            model = eq.get("visualModel")
-            if female:
-                model = next((m["model"] for m in eq.get("visualModels") or [] if "Female" in m["mask"]), model)
-            if model and k.has(ResourceKey(model, mh, 0)):
-                tri.submeshes += M.to_rh(M.triangles(M.load_render_model(k, t, model), 0)).submeshes
-                parts += 1
-        if not parts:
-            raise StepError("no body parts found in this game (VC_Body_*): say --body none")
+    parts = body_parts(k, t, body) if body else []
+    for part in parts:
+        tri.submeshes += M.to_rh(part).submeshes
     M.write_gltf(tri, out, name="reference_body", skeleton=M.skeleton_rh(h), joint_names=names)
-    return {"joints": h["jointCount"], "named": {names[j]: s for j, s in named.items()}, "body_parts": parts, "vertices": tri.vertex_count}
+    return {"joints": h["jointCount"], "named": {names[j]: s for j, s in named.items()}, "body_parts": len(parts), "vertices": tri.vertex_count}
 
 
 def global_scale_of(k, t, hierarchy):
