@@ -1086,15 +1086,14 @@ fn rand_suffix() -> Result<String> {
 /// whole staging folder, the new runtime's copy included, for good). A folder that cannot be read counts as holding one.
 fn has_previous(staging: &Path) -> bool {
     fn holds_file(dir: &Path) -> bool {
+        match dir.symlink_metadata() {
+            Ok(m) if m.is_dir() && !crate::util::is_link_path(dir, &m) => {}
+            Ok(_) => return true,
+            Err(e) => return e.kind() != std::io::ErrorKind::NotFound,
+        }
         match std::fs::read_dir(dir) {
-            Ok(entries) => entries.into_iter().any(|e| match e {
-                Ok(e) => match e.file_type() {
-                    Ok(t) if t.is_dir() => holds_file(&e.path()),
-                    _ => true,
-                },
-                Err(_) => true,
-            }),
-            Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+            Ok(mut entries) => entries.any(|e| e.map_or(true, |e| holds_file(&e.path()))),
+            Err(_) => true,
         }
     }
     holds_file(&staging.join("previous"))
@@ -2766,6 +2765,15 @@ mod changing_tests {
         });
         drop(held);
         assert!(std::fs::read(path).unwrap().is_empty());
+        std::fs::remove_dir_all(g).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn review_previous_link_counts_as_an_original() {
+        let g = game("previous-link");
+        std::os::unix::fs::symlink(g.join("kiln"), g.join("previous")).unwrap();
+        assert!(has_previous(&g));
         std::fs::remove_dir_all(g).unwrap();
     }
 
