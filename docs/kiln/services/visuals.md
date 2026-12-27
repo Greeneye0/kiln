@@ -548,8 +548,11 @@ An [extra equipment slot](../modding/inventory.md#extra-equipment-slots) of your
 item is shown, and Kiln follows the slot from then on: when a player joins, changes the item, empties the slot or leaves.
 
 ```csharp
-var circlet = Items.RegisterEquipmentSlot("circlet", "Circlet", circletItem, StorageFilter.Items(circletItem), group: "Appearance");
-Visuals.SetSlotLook(circlet, VisualSlot.Head);
+if (Capabilities.Is("items.storage"))
+{
+    var circlet = Items.RegisterEquipmentSlot("circlet", "Circlet", circletItem, StorageFilter.Items(circletItem), group: "Appearance");
+    Visuals.SetSlotLook(circlet, VisualSlot.Head);
+}
 
 // for a glider there is one slot for all mods, Kiln's own
 Visuals.AddGliderSlot();

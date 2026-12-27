@@ -796,8 +796,11 @@ private void RegisterCharm(ItemId charm)
 what they wear, which keeps its stats:
 
 ```csharp
-var hat = Items.RegisterEquipmentSlot("hat", "Hat", hatItem, StorageFilter.Items(hatItem), group: "Appearance");
-Visuals.SetSlotLook(hat, VisualSlot.Head);
+if (Capabilities.Is("items.storage"))
+{
+    var hat = Items.RegisterEquipmentSlot("hat", "Hat", hatItem, StorageFilter.Items(hatItem), group: "Appearance");
+    Visuals.SetSlotLook(hat, VisualSlot.Head);
+}
 ```
 
 **A slot for a cosmetic glider** (since 1.0, in-game check pending). The cosmetic glider brings its own wing and streaks.
