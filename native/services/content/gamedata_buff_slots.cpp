@@ -39,6 +39,7 @@ struct RuntimeState {
     Layout layout{};
     HookSites sites{};
     uint32_t buff_container_hash = 0;
+    int64_t record_stride = 0;
 
     Manager* manager = nullptr;      // lives for the process once layout verifies
     MidAdapter* adapter = nullptr;   // lives for the process once layout verifies
@@ -794,26 +795,23 @@ void sync_live_players(uintptr_t world) {
     RuntimeState& s = rt();
     if (!s.manager || !world) return;
     const KilnPlayersApi* pa = players_api();
-    if (!pa || !pa->list) return;  // never retire live banks when kiln.players is unavailable
-    if (pa->status) {
-        KilnPlayersStatus st{};
-        st.size = sizeof st;
-        if (pa->status(&st) != KILN_OK || st.source == KILN_PLAYERS_SOURCE_NONE) return;
+    KilnPlayersStatus st{};
+    st.size = sizeof st;
+    if (!pa || !pa->status || !pa->raw_slot || pa->status(&st) != KILN_OK || !st.records ||
+        st.world != world || !st.server_players || !st.slots || st.slots > KILN_PLAYERS_MAX_SLOTS) return;
+    const auto stride = static_cast<size_t>(s.record_stride);
+    s.manager->set_player_records(st.server_players, stride, st.slots);
+    std::array<PlayerRecord, KILN_PLAYERS_MAX_SLOTS> records{};
+    size_t n = 0;
+    for (uint32_t slot = 0; slot < st.slots; ++slot) {
+        KilnPlayerSlotRaw live{};
+        live.size = sizeof live;
+        if (pa->raw_slot(slot, &live) != KILN_OK) return;  // don't retire banks after a partial scan
+        if (!live.handle || (live.entity && live.entity != slot + 1)) continue;
+        if (!live.entity) live.entity = slot + 1;
+        records[n++] = {live.entity, live.handle, live.account_id, read_buff_container(world, live.entity)};
     }
-    KilnPlayer buf[KILN_PLAYERS_MAX_SLOTS]{};
-    for (auto& p : buf) p.size = sizeof p;
-    uint32_t cnt = 0;
-    const KilnResult rc = pa->list(KILN_PLAYERS_LIST_ALL, buf, KILN_PLAYERS_MAX_SLOTS, &cnt);
-    if (rc != KILN_OK && rc != KILN_ERR_BUFFER_TOO_SMALL) return;
-    const uint32_t n = cnt < KILN_PLAYERS_MAX_SLOTS ? cnt : KILN_PLAYERS_MAX_SLOTS;
-    std::vector<PlayerRecord> records;
-    records.reserve(n);
-    for (uint32_t i = 0; i < n; ++i) {
-        if (!Manager::is_player_entity(buf[i].entity)) continue;
-        records.push_back(
-            {buf[i].entity, buf[i].handle, buf[i].joined_step, read_buff_container(world, buf[i].entity)});
-    }
-    s.manager->sync_players(world, records.data(), records.size());
+    s.manager->sync_players(world, records.data(), n);
 }
 
 void refresh_policy_if_needed() {
@@ -836,6 +834,7 @@ void on_world_ready_impl(uintptr_t world, uint32_t kind) {
     if (!s.manager || kind != KILN_WORLD_SERVER || !world) return;
     const uintptr_t storage = world + static_cast<uintptr_t>(s.layout.world_storage);
     s.manager->begin_world(world, storage);
+    s.manager->set_player_records(0, static_cast<size_t>(s.record_stride), 0);
     s.policy_dirty.store(true, std::memory_order_release);
     refresh_policy_if_needed();
     sync_live_players(world);
@@ -959,6 +958,10 @@ void arm(const KilnApi* api, KilnOwner owner) {
     if (!read_layout_and_sites(api, &s.layout, &s.sites, &find_slot, &s.buff_container_hash, &missing_types_svc, &why)) {
         set_status(KILN_BUFF_ROOM_REASON_BUILD,
                    missing_types_svc ? KILN_CAP_REASON_SERVICE_MISSING : KILN_CAP_REASON_SYMBOL_MISSING, why, true);
+        return;
+    }
+    if (!resolve_const(api, "players/rec.stride", &s.record_stride) || s.record_stride < 4) {
+        set_status(KILN_BUFF_ROOM_REASON_BUILD, KILN_CAP_REASON_SYMBOL_MISSING, "missing player record stride", true);
         return;
     }
     if (!gf::items::jobStorage::is_resolved() || !gf::world::currentEntityId::is_resolved() ||

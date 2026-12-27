@@ -1034,6 +1034,14 @@ void test_capture_selection() {
     check(!bs::capture_type_is_saved(h.collection.addr(), 1001, h.layout, mem, &failed) && failed,
           "unreadable key index is a capture fault, not an unsaved type");
 
+    std::array<uint32_t, 4> handles{0, 0, 0, 0x144};
+    h.mgr.set_player_records(reinterpret_cast<uintptr_t>(handles.data()), sizeof(uint32_t), 4);
+    bs::CaptureOutcome replaced{};
+    const auto fresh = h.run_capture(4, gc, 0, &replaced);
+    check(!replaced.redirect && fresh.size() == 1 && fresh[0] == 1001,
+          "a capture before the next scan cannot import the previous connection's saved effects");
+    h.mgr.set_player_records(0, 0, 0);
+
     // Food capture failure -> must NOT redirect!
     bs::CaptureOutcome co_err{};
     const auto cap_err = h.run_capture(4, gc, 0x27, &co_err);
@@ -1112,6 +1120,18 @@ void test_lifecycle_safety_and_contracts() {
     check(h.mgr.service_contains(1, 2017) == 1, "stale binding keeps existing bank rows readable");
     // Recover via sync_players
     h.mgr.sync_players(h.world.addr(), &p1_moved, 1);
+
+    // The connection handle changes in the fixed server record before the next player scan.
+    uint32_t handle = 0x101;
+    h.mgr.set_player_records(reinterpret_cast<uintptr_t>(&handle), sizeof handle, 1);
+    check(h.mgr.service_contains(1, 2017) == 1, "same generation retains bank");
+    handle = 0x201;
+    check(!h.mgr.bank_has_type_raw(gc1_moved.addr(), 2017) && !h.mgr.service_contains(1, 2017),
+          "the new occupant cannot see the previous bank before Pre");
+    check(!h.mgr.bind_on_job(h.world.storage_addr(), 2, gc2.addr()), "no bank outside the live player directory");
+    h.mgr.bind_on_job(h.world.storage_addr(), 1, gc2.addr());
+    check(!h.mgr.service_contains(1, 2017), "same-step rebind starts empty");
+    h.mgr.set_player_records(0, 0, 0);
 
     // Player 1 disconnects and NEW player joins in the EXACT same entity slot 1 with NEW handle 0x201!
     bs::PlayerRecord p1_new{1, 0x201, 99, gc2.addr()};

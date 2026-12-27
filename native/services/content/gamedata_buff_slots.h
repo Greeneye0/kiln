@@ -303,7 +303,7 @@ struct CaptureOutcome {
 struct PlayerRecord {
     uint32_t entity = 0;
     uint32_t handle = 0;
-    uint64_t joined_step = 0;
+    uint64_t account_id = 0;
     uintptr_t container = 0;  // freshly resolved BuffContainer* for this step (0 if absent)
 };
 
@@ -403,7 +403,7 @@ struct OwnerSlot {
     uintptr_t world = 0;
     uint32_t entity = 0;
     uint32_t handle = 0;       // connection handle (incarnation)
-    uint64_t joined_step = 0;  // join step (incarnation)
+    uint64_t account_id = 0;  // join step (incarnation)
     uintptr_t container = 0;   // latest validated BuffContainer* (0 if unknown/stale)
     bool binding_stale = false;
 
@@ -476,7 +476,7 @@ struct OwnerSlot {
         world = w;
         entity = e;
         handle = h;
-        joined_step = js;
+        account_id = js;
         container = c;
         binding_stale = false;
         bank_active = false;
@@ -501,7 +501,7 @@ struct OwnerSlot {
         world = 0;
         entity = 0;
         handle = 0;
-        joined_step = 0;
+        account_id = 0;
         container = 0;
         binding_stale = false;
         bank_active = false;
@@ -569,6 +569,8 @@ class Manager {
     void begin_world(uintptr_t world, uintptr_t storage) {
         std::lock_guard dlock(dir_mu_);
         ++world_epoch_;
+        records_ = record_stride_ = record_count_ = 0;
+        refusals_.clear();
         world_ = world;
         storage_ = storage;
         step_.store(0, std::memory_order_release);
@@ -581,6 +583,8 @@ class Manager {
     void end_world() {
         std::lock_guard dlock(dir_mu_);
         ++world_epoch_;
+        records_ = record_stride_ = record_count_ = 0;
+        refusals_.clear();
         world_ = 0;
         storage_ = 0;
         step_.store(0, std::memory_order_release);
@@ -619,8 +623,15 @@ class Manager {
         return mem_.read(storage + static_cast<uintptr_t>(l_.storage_kind), &kind, 1, mem_.user) && kind == 0u;
     }
 
+    void set_player_records(uintptr_t base, size_t stride, uint32_t count) {
+        std::lock_guard lock(dir_mu_);
+        records_ = base;
+        record_stride_ = stride;
+        record_count_ = count;
+    }
+
     // Reconcile live players at quiescent Pre (no sim jobs running):
-    //  - Retires any owner who left or whose incarnation (handle, joined_step) changed (never reuses a bank by slot!).
+    //  - Retires any owner who left or whose incarnation (handle, account_id) changed (never reuses a bank by slot!).
     //  - Refreshes the reverse container map for every live player, clearing stale bindings.
     //  - Clears any leftover provisional / capture_busy flags at the safe barrier.
     void sync_players(uintptr_t world, const PlayerRecord* players, size_t count) {
@@ -644,17 +655,18 @@ class Manager {
                 s.retire();
                 continue;
             }
-            // Incarnation check: if handle was known (or now becomes known and differs) or joined_step changed,
+            // Incarnation check: if handle was known (or now becomes known and differs) or account_id changed,
             // this is a NEW player reusing the same entity ID -> retire old bank and start fresh!
-            const bool had_inc = (s.handle != 0 || s.joined_step != 0);
-            const bool new_inc = (match->handle != 0 || match->joined_step != 0);
-            if (had_inc && new_inc && (s.handle != match->handle || s.joined_step != match->joined_step)) {
-                s.reset_for_owner(world_epoch_, world_, match->entity, match->handle, match->joined_step, match->container);
+            const bool had_inc = (s.handle != 0 || s.account_id != 0);
+            const bool new_inc = (match->handle != 0 || match->account_id != 0);
+            if (had_inc && new_inc && (s.handle != match->handle ||
+                (s.account_id && match->account_id && s.account_id != match->account_id))) {
+                s.reset_for_owner(world_epoch_, world_, match->entity, match->handle, match->account_id, match->container);
                 continue;
             }
-            if (!had_inc && new_inc) {
+            if (new_inc && (!had_inc || !s.account_id)) {
                 s.handle = match->handle;
-                s.joined_step = match->joined_step;
+                s.account_id = match->account_id;
             }
             s.container = match->container;
             s.binding_stale = (match->container == 0);
@@ -674,7 +686,7 @@ class Manager {
             OwnerSlot* free_slot = alloc_slot_locked();
             if (!free_slot) break;
             std::lock_guard olock(free_slot->op_mu);
-            free_slot->reset_for_owner(world_epoch_, world_, pr.entity, pr.handle, pr.joined_step, pr.container);
+            free_slot->reset_for_owner(world_epoch_, world_, pr.entity, pr.handle, pr.account_id, pr.container);
             free_slot->binding_stale = (pr.container == 0);
         }
     }
@@ -695,6 +707,9 @@ class Manager {
         if (!is_player_entity(entity) || !container || !is_server_storage(storage)) return nullptr;
         std::lock_guard dlock(dir_mu_);
         if (!world_ || storage != storage_) return nullptr;
+        // The live connection may have changed since Pre, including reuse at the same ECS address.
+        uint32_t handle = 0;
+        if (record_stride_ && !read_handle_locked(entity, &handle)) return nullptr;
         // Clear any stale reverse entry claiming this same container address for another entity.
         for (uint32_t i = 0; i < kMaxOwners; ++i) {
             if (slots_[i].in_use && slots_[i].entity != entity && slots_[i].container == container) {
@@ -708,10 +723,12 @@ class Manager {
             s = alloc_slot_locked();
             if (!s) return nullptr;
             std::lock_guard olock(s->op_mu);
-            s->reset_for_owner(world_epoch_, world_, entity, 0, 0, container);
+            s->reset_for_owner(world_epoch_, world_, entity, handle, 0, container);
             return s;
         }
         std::lock_guard olock(s->op_mu);
+        if (record_stride_ && s->handle != handle)
+            s->reset_for_owner(world_epoch_, world_, entity, handle, 0, container);
         s->container = container;
         s->binding_stale = false;
         return s;
@@ -723,7 +740,8 @@ class Manager {
         std::lock_guard dlock(dir_mu_);
         if (!world_) return nullptr;
         for (uint32_t i = 0; i < kMaxOwners; ++i) {
-            if (slots_[i].in_use && slots_[i].container == container) return &slots_[i];
+            if (slots_[i].in_use && slots_[i].container == container)
+                return current_locked(slots_[i]) ? &slots_[i] : nullptr;
         }
         return nullptr;
     }
@@ -732,7 +750,8 @@ class Manager {
         if (!is_player_entity(entity)) return nullptr;
         std::lock_guard dlock(dir_mu_);
         if (!world_) return nullptr;
-        return find_slot_locked(entity);
+        auto* s = find_slot_locked(entity);
+        return s && current_locked(*s) ? s : nullptr;
     }
 
     static bool is_player_entity(uint32_t e) noexcept { return e >= 1u && e <= kMaxPlayerEntity; }
@@ -1216,6 +1235,18 @@ class Manager {
     const span_arena::MemoryOps& mem() const noexcept { return mem_; }
 
    private:
+    // ServerPlayers is fixed for the world. Unlike the cached player list, its handle includes
+    // the generation of the current connection even before the next Pre. Jobs only read it.
+    bool read_handle_locked(uint32_t entity, uint32_t* handle) const {
+        return records_ && entity && entity <= record_count_ &&
+               mem_.read(records_ + (entity - 1) * record_stride_, handle, sizeof *handle, mem_.user) && *handle;
+    }
+
+    bool current_locked(const OwnerSlot& s) const {
+        uint32_t handle = 0;
+        return !record_stride_ || (read_handle_locked(s.entity, &handle) && s.handle == handle);
+    }
+
     OwnerSlot* find_slot_locked(uint32_t entity) const noexcept {
         for (uint32_t i = 0; i < kMaxOwners; ++i) {
             if (slots_[i].in_use && slots_[i].entity == entity) return &slots_[i];
@@ -1499,6 +1530,9 @@ class Manager {
     uint64_t world_epoch_ = 0;
     uintptr_t world_ = 0;
     uintptr_t storage_ = 0;
+    uintptr_t records_ = 0;
+    size_t record_stride_ = 0;
+    uint32_t record_count_ = 0;
     std::atomic<uint64_t> step_{0};
     std::atomic<bool> active_{false};
     std::atomic<uint32_t> inactive_reason_{KILN_BUFF_ROOM_REASON_NOT_READY};

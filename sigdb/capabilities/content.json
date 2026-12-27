@@ -1786,6 +1786,7 @@
           "constants": [
             "world.storage",
             "storage.kind",
+            "players/rec.stride",
             "gamedata/buffs.miss",
             "gamedata/buffs.bt_slot_off",
             "gamedata/buffs.off",
