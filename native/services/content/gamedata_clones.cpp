@@ -3449,7 +3449,7 @@ bool mirror_init(std::string* err) {
 }
 
 // Kiln's copy of the game's records follows them (the layers kiln.content writes there). store_mutex held.
-void sync_game_records() {
+uint32_t sync_game_records() {  // the words that changed
     std::vector<uint8_t> rec(BM.stride);
     uint32_t words = 0;
     for (uint32_t i = 0; i < BM.n; ++i) {
@@ -3466,6 +3466,7 @@ void sync_game_records() {
     ++BM.syncs;
     BM.words += words;
     if (words) LOGD("gamedata: buff copy: %u word(s) followed the game's records", words);
+    return words;
 }
 
 // A new collection header listing n + used records, with its own map (id & (buckets - 1) -> {start, count}, keys,
@@ -4027,9 +4028,9 @@ void register_def(Def& d, uintptr_t world) {
 
 // ---- buffs: the mirror follows the game's records; buff GUIDs ----
 void buffs_sync() {
-    buff_slots_notify_content_changed();
     if (!BM.ok || !BM.header) return;  // no registry reads Kiln's copy yet: the first header syncs it (build_header)
-    sync_game_records();
+    // Every 25 steps for as long as the world runs (clones_tick): the Buff room hears of it only when a record changed.
+    if (sync_game_records()) buff_slots_notify_content_changed();
 }
 
 void buff_guid_note(const uint8_t g[16]) {

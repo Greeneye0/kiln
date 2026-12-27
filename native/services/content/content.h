@@ -557,6 +557,11 @@ uint64_t store_balance_revision();
 // over a changed value; identical values and failed writes never move it. Any thread (an atomic load). content_export_revision's
 // part for what export_changes_json reads from the store.
 uint64_t store_value_revision();
+// store_value_revision for what the player Buff room reads (gamedata_buff_slots.cpp): the buff definitions, or with `keys` the
+// templates and items that can name a buff. A batch that changes neither moves neither. Any thread (an atomic load).
+uint64_t store_buff_revision(bool keys);
+// The same for bytes no slot holds: a mod's field edit while a world runs (resource_rules.cpp).
+void store_buff_edited(bool defs, bool keys);
 // +1 per flush with a refused write, any thread. Definition field memoization must retry after a failed batch.
 uint64_t store_failed_flush_revision();
 // Puts made on this thread while one lives are leaf values (a number, a flag, an enum, a reference or id: nothing a path through

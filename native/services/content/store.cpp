@@ -35,6 +35,8 @@ std::atomic<uint64_t> g_eval_epoch{0};  // +1 under g_mu on every layer mutation
 std::atomic<uint64_t> g_balance_revision{0};
 // host10s (0.2.0-dev.32.17): +1 per batch that changed the bytes a slot holds (store_value_revision); read without the lock
 std::atomic<uint64_t> g_value_revision{0};
+// 0.2.0-dev.33.39: +1 per batch that changed a buff definition, or a template or an item (store_buff_revision)
+std::atomic<uint64_t> g_buff_defs_revision{0}, g_buff_keys_revision{0};
 std::atomic<uint64_t> g_failed_flush_revision{0};  // invalidates definition-field memoization after a write did not land
 std::atomic<bool> g_packs_stale{false};            // a data pack's value was counted on an edit that is not there any more (store_packs_stale)
 std::atomic<StoreFlushFollower> g_follower{nullptr};  // resource_rules.cpp while an edited resource follows the rules (store_follow_flushes)
@@ -42,6 +44,23 @@ std::atomic<StoreTemplateFlagHook> g_template_flag_hook{nullptr};  // template_f
 std::atomic<uint64_t> g_fold_scope_seq{0};  // monotonic StoreFoldCacheScope id so cached folds never leak across scopes
 thread_local int t_fold_cache = 0;          // StoreFoldCacheScope nesting depth
 thread_local uint64_t t_fold_scope = 0;     // active StoreFoldCacheScope id on this thread (0: none)
+
+// Which of store_buff_revision's two parts a slot of this kind belongs to; add() once per batch.
+struct BuffMoved {
+    bool defs = false, keys = false;
+    void note(uint32_t kind) {
+#if KC_GAMEDATA
+        defs = defs || kind == GD_KIND_BASE + KILN_GD_BUFFS;
+        keys = keys || kind == GD_KIND_BASE + KILN_GD_TEMPLATES || kind == GD_KIND_BASE + KILN_GD_ITEMS || kind == KILN_CONTENT_ITEMS;
+#else
+        (void)kind;
+#endif
+    }
+    void add() const {
+        if (defs) g_buff_defs_revision.fetch_add(1, std::memory_order_acq_rel);
+        if (keys) g_buff_keys_revision.fetch_add(1, std::memory_order_acq_rel);
+    }
+};
 
 void owner_slots_add(KilnOwner owner, uintptr_t addr) {
     g_owner_slots[owner].insert(addr);
@@ -1002,6 +1021,7 @@ uint32_t store_reset(bool revert, std::string* error) {
     g_skipped.clear();
     g_evals.clear();
     g_value_revision.fetch_add(1, std::memory_order_acq_rel);  // the store holds nothing now (store_value_revision)
+    BuffMoved{true, true}.add();
     return n;
 }
 
@@ -1130,6 +1150,7 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
     g_layout_pending = false;  // every dirty slot is written below (or found refused): memory holds the layers' values
     if (!dirty.empty()) ++g_flushes;
     bool values_moved = false;  // host10s: a slot's bytes changed in this batch (store_value_revision)
+    BuffMoved buff_moved;       // the same for what the player Buff room reads (store_buff_revision)
     for (auto& d : dirty) {
         const uintptr_t addr = d.it->first;
         Slot& s = d.it->second;
@@ -1145,6 +1166,7 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
                 d.cbw_read = true;
                 if (found_foreign(addr, s, d.cbw_now)) {
                     values_moved = true;  // the slot holds another writer's value now (store_value_revision)
+                    buff_moved.note(s.kind);
                     fold(s, d.want);  // the registry's layers left out: what an older path's own change in this flush writes (today's behaviour)
                 }
             }
@@ -1241,7 +1263,7 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
                 tmpl_flag_writes.push_back(StoreTemplateFlagWrite{s.id, s.field, now[0]});
             }
 #endif
-            if (std::memcmp(s.current, now, s.n) != 0) values_moved = true;
+            if (std::memcmp(s.current, now, s.n) != 0) values_moved = true, buff_moved.note(s.kind);
             set_slot_current(s, now);
         }
         s.dirty = false;
@@ -1254,6 +1276,7 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
     }
     if (!dirty.empty()) ++g_gen;
     if (values_moved) g_value_revision.fetch_add(1, std::memory_order_acq_rel);  // once per batch, after every slot landed
+    buff_moved.add();
     if (!moved.empty()) follower(moved.data(), moved.size());  // edited copies of resources take the rules' new values
 #if KC_GAMEDATA
     // All leaves have landed before consumers re-read the pair. No-op, failed and unrelated writes never notify.
@@ -1480,6 +1503,8 @@ uint64_t store_generation() {
 uint64_t store_balance_revision() { return g_balance_revision.load(std::memory_order_acquire); }
 
 uint64_t store_value_revision() { return g_value_revision.load(std::memory_order_acquire); }
+uint64_t store_buff_revision(bool keys) { return (keys ? g_buff_keys_revision : g_buff_defs_revision).load(std::memory_order_acquire); }
+void store_buff_edited(bool defs, bool keys) { BuffMoved{defs, keys}.add(); }
 uint64_t store_failed_flush_revision() { return g_failed_flush_revision.load(std::memory_order_acquire); }
 
 uint32_t store_changed() {
@@ -1597,6 +1622,8 @@ TxnOutcome store_txn_rollback(uint64_t id, const std::function<void()>& settle, 
             if (std::memcmp(s.current, s.original, ts.n) != 0) {
                 ++g_changed_count;
                 g_value_revision.fetch_add(1, std::memory_order_acq_rel);
+                BuffMoved moved;
+                moved.note(s.kind), moved.add();
             }
             slot_pins(addr, s);
             sl = g_slots.emplace(addr, std::move(s)).first;

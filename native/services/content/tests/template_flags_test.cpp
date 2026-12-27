@@ -957,9 +957,16 @@ int main() {
     // 4. Runtime gamedata edit on vanilla Enemy_Vukah_Melee (and hosted client world sync + unload revert).
     const GEntry* e_vukah = T.get(fnv1a(g_vukah.data(), 16));
     assert(server.find_info(g_vukah.data())[0xA5] == 0);
+    const uint64_t keys_before = store_buff_revision(true), defs_before = store_buff_revision(false);
     assert(apply_value(11, 200, KILN_GD_TEMPLATES, *e_vukah, "farCulling", gjson(true), "runtime", &errs) == 1);
     assert(apply_value(11, 201, KILN_GD_TEMPLATES, *e_vukah, "omitTransformReplication", gjson(true), "runtime", &errs) == 1);
     after_changes();
+    assert(store_buff_revision(true) == keys_before + 1 && "a changed template moves the player Buff room's keys, once per batch");
+    assert(store_buff_revision(false) == defs_before && "and not its buff definitions");
+    after_changes();
+    assert(apply_value(11, 202, KILN_GD_TEMPLATES, *e_vukah, "farCulling", gjson(true), "runtime", &errs) == 1);
+    after_changes();
+    assert(store_buff_revision(true) == keys_before + 1 && "a batch that changes nothing moves nothing");
     assert(server.find_info(g_vukah.data())[0xA5] == 1 && "runtime gamedata farCulling must reach server TemplateInfo+0xa5");
     assert(server.find_info(g_vukah.data())[0xA7] == 1 && "runtime gamedata omitTransformReplication must reach server TemplateInfo+0xa7");
 

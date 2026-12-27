@@ -1947,9 +1947,55 @@ void test_capture_save_proof_and_mid_adapter() {
     }
 }
 
+// ====================================================================================================================
+// 11. The keys of the templates and items, read over many steps
+// ====================================================================================================================
+void test_key_scan() {
+    std::vector<uint32_t> world(1000);
+    for (uint32_t i = 0; i < world.size(); ++i) world[i] = i + 1;
+    bs::KeyScan scan;
+    size_t visits = 0;
+    const auto step = [&](size_t budget) {
+        visits = 0;
+        return scan.step(budget, [&] { return world.size(); }, [&](size_t i, bs::PolicyKeys& k) { ++visits, k.interaction.insert(world[i]); });
+    };
+    check(scan.idle() && !step(256) && visits == 0, "nothing asked for: nothing read");
+    scan.want();
+    size_t steps = 0, most = 0, all = 0;
+    for (bool done = false; !done; ++steps) done = step(256), most = std::max(most, visits), all += visits;
+    check(steps == 4 && most == 256 && all == 1000, "a pass reads each entry once and at most its budget in a step");
+    check(scan.idle() && scan.take().interaction.size() == 1000, "and has every key at its end");
+    check(!step(256) && visits == 0, "then it rests");
+
+    // a change behind the place the pass has reached: another pass follows it
+    scan.want();
+    check(!step(256), "a pass under way");
+    world[3] = 5000;
+    scan.want();
+    size_t passes = 0;
+    bs::PolicyKeys last;
+    for (steps = 0; !scan.idle() && steps < 100; ++steps)
+        if (step(256)) ++passes, last = scan.take();
+    check(passes == 2 && last.interaction.count(5000) == 1 && last.interaction.count(4) == 0, "a change during a pass is read by the next one");
+
+    // a mod that changes something in every step cannot keep a pass from ending
+    passes = 0;
+    for (steps = 0; steps < 40; ++steps) {
+        scan.want();
+        if (step(256)) ++passes;
+        check(visits <= 256, "never more than the budget");
+    }
+    check(passes == 10, "passes end while something changes in every step");
+
+    // the world's start reads everything at once
+    scan.reset(), scan.want();
+    check(step(SIZE_MAX) && visits == 1000 && scan.idle(), "without a limit one step is the whole pass");
+}
+
 }  // namespace
 
 int main() {
+    test_key_scan();
     test_layout_and_stock_parity();
     test_window_policy_and_spill_at_16();
     test_capacity_128_refusal_and_lifecycle();

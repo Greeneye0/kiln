@@ -50,9 +50,12 @@ struct RuntimeState {
     bool service_registered = false;
     bool warned_off = false;
 
-    std::atomic<bool> policy_dirty{true};
-    uint64_t last_clone_changes = UINT64_MAX;
+    std::atomic<bool> policy_dirty{true};       // a world came or went: everything is read again at once
+    std::atomic<bool> content_changed{false};   // the game's records changed in a way the revisions below do not count
+    uint64_t clone_changes = UINT64_MAX, defs_revision = UINT64_MAX, keys_revision = UINT64_MAX;
     uint64_t policy_retry = 0;
+    KeyScan key_scan;
+    PolicyKeys keys;
 
     std::mutex status_mu;
     uint32_t reason = KILN_BUFF_ROOM_REASON_NOT_READY;
@@ -644,17 +647,18 @@ bool nonzero_guid(const uint8_t g[16]) {
     return false;
 }
 
-std::shared_ptr<PolicySnapshot> build_policy_snapshot(const Layout& l) {
-    auto snap = std::make_shared<PolicySnapshot>();
-    snap->group_buff = static_cast<uint8_t>(l.group_buff);
+// Where the templates' and items' records name a buff (store_mutex held).
+struct KeyFields {
+    uintptr_t comps = 0, lock_enabled = 0, lock_id = 0, lock_ref = 0, item_buff = 0;
+    uint32_t comp_size = 0, lock_hash = 0, lock_size = 0;
+};
 
-    std::lock_guard lock(store_mutex());
-    const GRegistry& R_buffs = greg(KILN_GD_BUFFS);
+bool resolve_key_fields(KeyFields* out, std::string* why) {
     const GRegistry& R_items = greg(KILN_GD_ITEMS);
     const GRegistry& R_tmpls = greg(KILN_GD_TEMPLATES);
-    if (!R_buffs.available || !R_items.available || !R_tmpls.available) {
-        snap->why = "gamedata buffs/items/templates registries are not ready";
-        return snap;
+    if (!greg(KILN_GD_BUFFS).available || !R_items.available || !R_tmpls.available) {
+        *why = "gamedata buffs/items/templates registries are not ready";
+        return false;
     }
 
     // 1. Resolve InteractionLock reflection fields (for enabled buff-lock keys).
@@ -668,8 +672,8 @@ std::shared_ptr<PolicySnapshot> build_policy_snapshot(const Layout& l) {
     const TField* f_bl_ref = t_bl ? t_bl->field("buff") : nullptr;
     const TField* f_bl_id = t_bl ? t_bl->field("buffId") : nullptr;
     if (!t_lock || !f_comps || !t_comp_el || !t_comp_el->size || !f_lock_en || !f_lock_bl || !f_bl_ref || !f_bl_id) {
-        snap->why = "InteractionLock reflection fields are incomplete";
-        return snap;
+        *why = "InteractionLock reflection fields are incomplete";
+        return false;
     }
 
     // 2. Resolve ItemInfo.equipment.appliedBuff reflection fields (for item preflight keys).
@@ -677,49 +681,74 @@ std::shared_ptr<PolicySnapshot> build_policy_snapshot(const Layout& l) {
     const TType* t_equip = f_equip && f_equip->type() ? f_equip->type()->resolved() : nullptr;
     const TField* f_applied_buff = t_equip ? t_equip->field("appliedBuff") : nullptr;
     if (!f_equip || !f_applied_buff) {
-        snap->why = "ItemInfo.equipment.appliedBuff reflection fields are incomplete";
-        return snap;
+        *why = "ItemInfo.equipment.appliedBuff reflection fields are incomplete";
+        return false;
     }
-    const uintptr_t item_buff_off = static_cast<uintptr_t>(f_equip->offset) + f_applied_buff->offset;
+    out->comps = f_comps->offset;
+    out->comp_size = t_comp_el->size;
+    out->lock_hash = t_lock->hash;
+    out->lock_size = t_lock->size;
+    out->lock_enabled = f_lock_en->offset;
+    out->lock_id = static_cast<uintptr_t>(f_lock_bl->offset) + f_bl_id->offset;
+    out->lock_ref = static_cast<uintptr_t>(f_lock_bl->offset) + f_bl_ref->offset;
+    out->item_buff = static_cast<uintptr_t>(f_equip->offset) + f_applied_buff->offset;
+    return true;
+}
 
-    // 3. Collect all enabled InteractionLock buff keys across every template.
-    std::unordered_set<uint32_t> interaction_keys;
-    const uintptr_t lock_en_off = f_lock_en->offset;
-    const uintptr_t lock_id_off = static_cast<uintptr_t>(f_lock_bl->offset) + f_bl_id->offset;
-    const uintptr_t lock_ref_off = static_cast<uintptr_t>(f_lock_bl->offset) + f_bl_ref->offset;
-    for (const GEntry& te : R_tmpls.entries) {
-        if (!te.addr) continue;
-        uintptr_t data = 0;
-        uint32_t n = 0;
-        if (!blob_array(te.addr + f_comps->offset, &data, &n)) continue;
-        for (uint32_t i = 0; i < n; ++i) {
-            uint32_t vhash = 0;
-            uintptr_t vdata = 0;
-            uint32_t vsize = 0;
-            if (!blob_variant(data + static_cast<uintptr_t>(i) * t_comp_el->size, &vhash, &vdata, &vsize)) continue;
-            if (vhash != t_lock->hash || !vdata || vsize < t_lock->size) continue;
-            uint8_t en = 0;
-            if (!rdv(vdata + lock_en_off, en) || !en) continue;
-            uint32_t bid = 0;
-            if (rdv(vdata + lock_id_off, bid) && bid) interaction_keys.insert(bid);
-            uint8_t guid[16]{};
-            if (rd(vdata + lock_ref_off, guid, sizeof guid) && nonzero_guid(guid)) {
-                interaction_keys.insert(fnv1a(guid, sizeof guid));
-            }
-        }
-    }
-
-    // 4. Collect all ItemInfo.equipment.appliedBuff preflight keys across every item.
-    std::unordered_set<uint32_t> preflight_keys;
-    for (const GEntry& ie : R_items.entries) {
-        if (!ie.addr) continue;
+// Every enabled InteractionLock buff key of one template.
+void template_keys(const KeyFields& f, uintptr_t addr, std::unordered_set<uint32_t>& keys) {
+    uintptr_t data = 0;
+    uint32_t n = 0;
+    if (!addr || !blob_array(addr + f.comps, &data, &n)) return;
+    for (uint32_t i = 0; i < n; ++i) {
+        uint32_t vhash = 0;
+        uintptr_t vdata = 0;
+        uint32_t vsize = 0;
+        if (!blob_variant(data + static_cast<uintptr_t>(i) * f.comp_size, &vhash, &vdata, &vsize)) continue;
+        if (vhash != f.lock_hash || !vdata || vsize < f.lock_size) continue;
+        uint8_t en = 0;
+        if (!rdv(vdata + f.lock_enabled, en) || !en) continue;
+        uint32_t bid = 0;
+        if (rdv(vdata + f.lock_id, bid) && bid) keys.insert(bid);
         uint8_t guid[16]{};
-        if (rd(ie.addr + item_buff_off, guid, sizeof guid) && nonzero_guid(guid)) {
-            preflight_keys.insert(fnv1a(guid, sizeof guid));
-        }
+        if (rd(vdata + f.lock_ref, guid, sizeof guid) && nonzero_guid(guid)) keys.insert(fnv1a(guid, sizeof guid));
     }
+}
 
-    // 5. Read effective BuffType metadata for every registered BuffType (base + clones + runtime edits).
+// The ItemInfo.equipment.appliedBuff preflight key of one item.
+void item_key(const KeyFields& f, uintptr_t addr, std::unordered_set<uint32_t>& keys) {
+    uint8_t guid[16]{};
+    if (addr && rd(addr + f.item_buff, guid, sizeof guid) && nonzero_guid(guid)) keys.insert(fnv1a(guid, sizeof guid));
+}
+
+// One part of a pass over the templates, then the items (store_mutex held). True: s.keys may have changed.
+bool scan_keys(size_t budget, std::string* why) {
+    RuntimeState& s = rt();
+    KeyFields f;
+    if (s.key_scan.idle() || !resolve_key_fields(&f, why)) return false;
+    const auto& templates = greg(KILN_GD_TEMPLATES).entries;
+    const auto& items = greg(KILN_GD_ITEMS).entries;
+    // a list that grew or shrank under a pass has another pass asked for (its change counts): here only no entry past the end
+    const bool ended = s.key_scan.step(
+        budget, [&] { return templates.size() + items.size(); },
+        [&](size_t i, PolicyKeys& keys) {
+            if (i < templates.size()) template_keys(f, templates[i].addr, keys.interaction);
+            else if (i - templates.size() < items.size()) item_key(f, items[i - templates.size()].addr, keys.preflight);
+        });
+    if (!ended) return false;
+    PolicyKeys now = s.key_scan.take();
+    if (now == s.keys) return false;
+    s.keys = std::move(now);
+    return true;
+}
+
+// The effective BuffType metadata of every registered BuffType (base + clones + runtime edits), with the keys read last
+// (store_mutex held).
+std::shared_ptr<PolicySnapshot> build_policy_snapshot(const Layout& l, const PolicyKeys& keys) {
+    auto snap = std::make_shared<PolicySnapshot>();
+    snap->group_buff = static_cast<uint8_t>(l.group_buff);
+    const GRegistry& R_buffs = greg(KILN_GD_BUFFS);
+    snap->by_id.reserve(R_buffs.entries.size());
     for (const GEntry& be : R_buffs.entries) {
         if (!be.addr) continue;
         uint32_t tid = 0;
@@ -746,8 +775,8 @@ std::shared_ptr<PolicySnapshot> build_policy_snapshot(const Layout& l) {
         m.requires_same_gem = (same_gem != 0);
         m.has_color = (color != 0);
         m.hide_duration_in_ui = (hide_dur != 0);
-        m.interaction_key = interaction_keys.count(tid) != 0;
-        m.preflight_key = preflight_keys.count(tid) != 0;
+        m.interaction_key = keys.interaction.count(tid) != 0;
+        m.preflight_key = keys.preflight.count(tid) != 0;
         snap->by_id[tid] = m;
     }
 
@@ -819,15 +848,39 @@ void sync_live_players(uintptr_t world) {
     s.manager->sync_players(world, records.data(), n);
 }
 
+// What a step of a running world looks at besides the buffs: a full pass takes 9 to 16 ms on a server, so it goes on for one
+// to two seconds instead. Until it ends the buffs keep the keys known before.
+constexpr size_t kKeysPerStep = 256;
+
 void refresh_policy_if_needed() {
     RuntimeState& s = rt();
     if (!s.manager) return;
-    const uint64_t ch = clones_export_changes();
     const auto now = s.manager->step();
-    if (!s.policy_dirty.exchange(false, std::memory_order_acq_rel) && ch == s.last_clone_changes &&
-        (!s.policy_retry || now < s.policy_retry)) return;
-    s.last_clone_changes = ch;
-    const auto snap = build_policy_snapshot(s.layout);
+    const uint64_t clones = clones_export_changes(), defs = store_buff_revision(false), keys = store_buff_revision(true);
+    const bool told = s.content_changed.exchange(false, std::memory_order_acq_rel);
+    const bool changed = told || clones != s.clone_changes || defs != s.defs_revision || keys != s.keys_revision;
+    const bool full = s.policy_dirty.exchange(false, std::memory_order_acq_rel) ||
+                      (s.policy_retry && (changed || now >= s.policy_retry));
+    if (told || clones != s.clone_changes || keys != s.keys_revision) s.key_scan.want();
+    s.clone_changes = clones, s.defs_revision = defs, s.keys_revision = keys;
+    if (!full && !changed && s.key_scan.idle()) return;
+
+    std::shared_ptr<PolicySnapshot> snap;
+    {
+        std::lock_guard lock(store_mutex());
+        std::string why;
+        if (full) s.key_scan.reset(), s.key_scan.want();
+        const bool other_keys = scan_keys(full ? SIZE_MAX : kKeysPerStep, &why);
+        if (!full && !changed && !other_keys) return;
+        if (full && !s.key_scan.idle()) {
+            snap = std::make_shared<PolicySnapshot>();
+            snap->group_buff = static_cast<uint8_t>(s.layout.group_buff);
+            snap->why = why;
+            s.key_scan.reset();  // the retry reads everything
+        } else {
+            snap = build_policy_snapshot(s.layout, s.keys);
+        }
+    }
     s.manager->set_policy(snap);
     if (!snap->valid && !s.policy_retry) {
         LOGW("gamedata: Buff room policy snapshot incomplete (%s); %s, retrying",
@@ -872,7 +925,7 @@ void on_pre_tick_impl(uint64_t step) {
     sync_live_players(world);
 }
 
-void on_content_changed_impl() { rt().policy_dirty.store(true, std::memory_order_release); }
+void on_content_changed_impl() { rt().content_changed.store(true, std::memory_order_release); }
 
 // ---- kiln.internal.buff_room v1 service ---------------------------------------------------------------------------
 int32_t KILN_CALL svc_rows(uint32_t player, KilnBuffRoomRow* out, uint32_t cap, uint32_t* count) {
