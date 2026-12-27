@@ -212,7 +212,7 @@ bool read_color(const uint8_t* inputs, uint8_t (&handle)[16], kui::rtex::WorldSo
     return true;
 }
 
-// The depth texture of this frame's inputs: its view and the frame's sizes and planes. False: skipped, `why` says so.
+// The depth texture of this frame's inputs: its view, sizes, planes and sub-pixel render jitter. False: skipped, `why` says so.
 bool read_frame(const uint8_t* inputs, uint8_t (&handle)[16], VkImageView* view, kfaces::DepthFrame* df, const char** why) {
     std::memcpy(handle, inputs + L.in_depth, sizeof handle);
     uint32_t render[2] = {};
@@ -220,11 +220,25 @@ bool read_frame(const uint8_t* inputs, uint8_t (&handle)[16], VkImageView* view,
     std::memcpy(render, inputs + L.in_render, sizeof render);
     std::memcpy(&plane_a, inputs + L.in_near, sizeof plane_a);
     std::memcpy(&plane_b, inputs + L.in_far, sizeof plane_b);
+    // The upscaler inputs begin with {float jitter_x, float jitter_y, uint8_t valid} (pinned at +0/+4 by
+    // upscale/client.DlssFlushCall; valid == 0 means the projection skipped jitter and x/y may be uninitialized).
+    struct InJitter {
+        float x, y;
+        uint8_t valid;
+    };
+    InJitter jit{};
+    const bool jit_ok = L.in_depth >= static_cast<int64_t>(kfaces::kInJitterBytes) &&
+                        L.in_render >= static_cast<int64_t>(kfaces::kInJitterBytes) &&
+                        L.in_near >= static_cast<int64_t>(kfaces::kInJitterBytes) &&
+                        L.in_far >= static_cast<int64_t>(kfaces::kInJitterBytes);
+    if (jit_ok) std::memcpy(&jit, inputs, sizeof jit);
+    const float jx = jit_ok && jit.valid ? jit.x : 0.0f;
+    const float jy = jit_ok && jit.valid ? jit.y : 0.0f;
     uint64_t v = 0;
     uint32_t w = 0, h = 0;
     uint8_t format = 0;
     if (!read_texture(handle, &v, &w, &h, &format)) return *why = "the depth texture could not be read", false;
-    if (!kfaces::depth_frame(render[0], render[1], plane_a, plane_b, w, h, format, df))
+    if (!kfaces::depth_frame(render[0], render[1], plane_a, plane_b, w, h, format, df, jx, jy))
         return *why = "this frame's depth is not one Kiln reads (its format, size or planes)", false;
     *view = reinterpret_cast<VkImageView>(v);
     return true;
