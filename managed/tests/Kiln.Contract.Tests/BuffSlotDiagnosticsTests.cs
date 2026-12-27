@@ -197,6 +197,13 @@ public sealed unsafe class BuffSlotDiagnosticsTests : FakeTableTest
         BuffSlotDiagnostics.Tick(5000);
         Assert.Equal(firstBatch, _logs.Count);
 
+        // A new connection can reuse the very same entity before the world restarts.
+        BuffSlotDiagnostics.PlayerNameOverride = _ => "Ben";
+        s_queue.Add(new BuffRoomNative.Refusal { Step = 5001, Player = 1, Type = 0x3012, What = BuffRoomNative.RefusedSaved });
+        BuffSlotDiagnostics.Tick(5001);
+        Assert.Contains(_logs.Skip(firstBatch), l => l.Text.Contains("Ben"));
+        firstBatch = _logs.Count;
+
         // New server session: warns once again.
         s_session = 2;
         s_queue.Add(new BuffRoomNative.Refusal { Step = 10, Player = 1, Item = 0, Type = 0x3010, What = BuffRoomNative.RefusedSaved });

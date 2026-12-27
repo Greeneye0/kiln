@@ -28,7 +28,7 @@ internal static unsafe class BuffSlotDiagnostics
 
     private static long _session = long.MinValue;
     private static long _seq;
-    private static readonly HashSet<uint> SavedWarned = [];
+    private static readonly HashSet<(uint Player, uint Handle, string? Fallback)> SavedWarned = [];
     private static readonly Dictionary<(uint Item, uint Type), long> FullWarnings = [];
     private static readonly Dictionary<(uint Player, uint What, uint Item, uint Type), (ulong Step, ulong Fingerprint)> RateLimits = [];
 
@@ -83,7 +83,11 @@ internal static unsafe class BuffSlotDiagnostics
             FullWarnings[key] = now;
         }
         var player = new EntityId(r.Player);
-        var playerLabel = ResolvePlayerLabel(player);
+        var playerLabel = ResolvePlayerLabel(player, out var handle);
+        // A slot is reused on disconnect. The connection handle disambiguates
+        // occupants even if both players have chosen the same name.
+        if (r.What == BuffRoomNative.RefusedSaved &&
+            !SavedWarned.Add((r.Player, handle, handle == 0 ? playerLabel : null))) return;
         var budget = TryReadBudget(player);
 
         switch (r.What)
@@ -138,8 +142,6 @@ internal static unsafe class BuffSlotDiagnostics
 
     private static void LogSaved(in BuffRoomNative.Refusal r, string playerLabel, BuffSlotBudgetResult? budget)
     {
-        // One warning per player per server session.
-        if (!SavedWarned.Add(r.Player)) return;
         var savedHolders = budget is { Holders.Count: > 0 }
             ? budget.Holders.Where(static h => h.Saved == true).ToList()
             : [];
@@ -262,16 +264,20 @@ internal static unsafe class BuffSlotDiagnostics
         }
     }
 
-    private static string ResolvePlayerLabel(EntityId player)
+    private static string ResolvePlayerLabel(EntityId player, out uint handle)
     {
+        handle = 0;
         string? name = null;
         if (PlayerNameOverride is { } ov) name = ov(player);
         else
         {
             try
             {
-                if (Players.Available && Players.Find(player) is { } p && !string.IsNullOrWhiteSpace(p.Name))
+                if (Players.Available && Players.Find(player) is { } p)
+                {
+                    handle = p.Handle;
                     name = p.Name;
+                }
             }
             catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException)
             {
