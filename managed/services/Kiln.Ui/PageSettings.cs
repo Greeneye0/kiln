@@ -1108,7 +1108,7 @@ internal sealed partial class PageSettings : IKilnPage
                     var asked = ctx.WantsFocus(group.FocusKey) || defaultFocus && firstEditable is null && firstCaption == group.FocusKey;
                     if (asked || group.FocusKey == _lastCaption || cy >= bandY0 && cy <= bandY1)
                     {
-                        if (CaptionDraw(ui, ctx, t, owner, shown, group, isOpen, x0, x1, pad, cy, asked)) captionNow = group.FocusKey;
+                        if (CaptionDraw(ui, ctx, t, owner, shown, group, isOpen, x0, x1, cy, asked)) captionNow = group.FocusKey;
                         focusRequested |= asked;
                     }
                 }
