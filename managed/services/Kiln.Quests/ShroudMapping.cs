@@ -90,7 +90,10 @@ internal static unsafe class ShroudMapping
         (0x71812F9C, 0x8BEBCD4B),
     ];
 
-    internal static int Index(ShroudRoot root) => Array.FindIndex(Roots, pair => pair.Knowledge == root.Destruction.Id);
+    private static readonly Dictionary<uint, int> ByKnowledge =
+        Roots.Select((pair, i) => (pair.Knowledge, i)).ToDictionary(pair => pair.Knowledge, pair => pair.i);
+
+    internal static int Index(ShroudRoot root) => ByKnowledge.GetValueOrDefault(root.Destruction.Id, -1);
 
     [StructLayout(LayoutKind.Explicit)]
     private struct Table
@@ -116,6 +119,7 @@ internal static unsafe class ShroudMapping
 
     internal static bool Replace(uint kind, uint session, ReadOnlySpan<byte> votes)
     {
+        if (votes.Length > Roots.Length) return false;
         uint* ids = stackalloc uint[Roots.Length];
         byte* values = stackalloc byte[Roots.Length];
         int n = 0;

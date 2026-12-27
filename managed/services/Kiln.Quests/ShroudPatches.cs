@@ -42,6 +42,7 @@ public static class ShroudPatches
     private const string Key = "kiln.shroud.patches";
     private static readonly Dictionary<ModContext, Dictionary<string, bool>> Owners = [];
     private static readonly HashSet<ModContext> Watching = [];
+    private static readonly HashSet<string> Unreadable = new(StringComparer.Ordinal);
     private static readonly object Gate = new();
     private static IDisposable? _tick;
     private static uint _session;
@@ -72,8 +73,8 @@ public static class ShroudPatches
     {
         if (!QuestsInternals.TryCaller("ShroudPatches.Set", out var mod) || mod == null) return false;
         Services.RequireTickThread("ShroudPatches.Set");
-        if (!Current() || !Saves.WorldDataReady || Root(rootId) is not { } root || ShroudMapping.Index(root) < 0 ||
-            !Watch(mod)) return false;
+        if (!Current() || !Saves.Available || !Saves.WorldDataReady || Unreadable.Contains(mod.Info.Id) ||
+            Root(rootId) is not { } root || ShroudMapping.Index(root) < 0 || !Watch(mod)) return false;
         Owners.TryGetValue(mod, out var old);
         var book = old == null ? new Dictionary<string, bool>() : new(old);
         if (cleared.HasValue) book[root.Id] = cleared.Value;
@@ -112,7 +113,13 @@ public static class ShroudPatches
         if (!QuestsInternals.OnRetiring(mod, () =>
             {
                 Watching.Remove(mod);
-                if (Owners.Remove(mod) && !Publish()) Wake();
+                if (Owners.Remove(mod) && !Publish())
+                {
+                    // Never retain the departing owner's list when a replacement was refused.
+                    ShroudMapping.Replace(0, _session, []);
+                    _effective.Clear();
+                    ShroudSync.Send(new byte[Ids.Length]);
+                }
             })) return false;
         return Watching.Add(mod);
     }
@@ -161,12 +168,13 @@ public static class ShroudPatches
         Restore();
     }
 
-    private static void Stop()
+    internal static void Stop()
     {
         if (_session != 0) ShroudMapping.Replace(0, _session, []);
         _session = 0;
         _restore = false;
         Owners.Clear();
+        Unreadable.Clear();
         _effective.Clear();
         Array.Clear(Last);
         ShroudSync.Reset();
@@ -188,12 +196,15 @@ public static class ShroudPatches
             Stop();
             _session = Client.ServerWorldSession;
         }
-        if (Saves.WorldDataReady)
+        if (Saves.Available && Saves.WorldDataReady)
         {
             Owners.Clear();
+            Unreadable.Clear();
             foreach (var entry in Mods.All)
             {
-                if (!entry.IsLoaded || entry.Info is not { } info || ModContext.FindLive(info) is not { } mod) continue;
+                // WorldData.TryGet creates a live, watched bundle. Leave unrelated mods alone.
+                if (!entry.IsLoaded || SavesRuntime.Store.FindBundle("world/" + entry.Id)?.Keys.ContainsKey(Key) != true ||
+                    entry.Info is not { } info || ModContext.FindLive(info) is not { } mod) continue;
                 try
                 {
                     QuestsInternals.RunAs(mod, () =>
@@ -202,10 +213,15 @@ public static class ShroudPatches
                             Put(mod, book);
                     });
                 }
-                catch (InvalidDataException ex) { QuestsInternals.Warn($"Shroud choices for {entry.Id} left intact: {ex.Message}"); }
+                catch (InvalidDataException ex)
+                {
+                    Unreadable.Add(entry.Id);
+                    QuestsInternals.Warn($"Shroud choices for {entry.Id} left intact: {ex.Message}");
+                }
             }
-            _restore = (Owners.Count > 0 || _effective.Count > 0) &&
-                       (WorldProgress.ShroudRoots.Count == 0 || !Publish());
+            _restore = Owners.Count > 0 && !WorldProgress.PlacesReady;
+            if (!_restore && (Owners.Count > 0 || _effective.Count > 0) && !Publish())
+                QuestsInternals.Warn("Could not restore Shroud patch choices in this world.");
         }
         if (_restore || Events.HasSubscribers<ShroudPatchChangedEvent>()) Wake();
     }
@@ -220,7 +236,12 @@ public static class ShroudPatches
 
     private static void Tick(in TickInfo _)
     {
-        if (_restore && WorldProgress.ShroudRoots.Count > 0) _restore = !Publish();
+        if (_restore && (WorldProgress.PlacesReady || WorldIndex.PlacesState == WorldIndexState.Failed))
+        {
+            _restore = false;
+            if (!WorldProgress.PlacesReady || !Publish())
+                QuestsInternals.Warn("Could not restore Shroud patch choices in this world.");
+        }
         lock (Gate)
         {
             if (!Events.HasSubscribers<ShroudPatchChangedEvent>())
@@ -230,7 +251,7 @@ public static class ShroudPatches
                 return;
             }
         }
-        if (!Current()) return;
+        if (!Current() || !WorldProgress.PlacesReady) return;
         uint session = _session;
         Span<byte> game = stackalloc byte[Ids.Length];
         if (!ShroudMapping.Read(session, Ids, game)) return;
@@ -239,6 +260,9 @@ public static class ShroudPatches
             int i = ShroudMapping.Index(root);
             if (i < 0) continue;
             var before = Last[i];
+            if (before != null && before.GameCleared == (game[i] != 0) &&
+                (_effective.TryGetValue(i, out var v) ? before.ModId == v.Mod && before.Cleared == v.Clear : before.ModId == null))
+                continue;
             var after = Snapshot(root, i, game[i] != 0, null);
             Last[i] = after;
             if (Changed(before, after)) Events.Post(new ShroudPatchChangedEvent(before!, after));
