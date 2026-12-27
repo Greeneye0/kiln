@@ -39,13 +39,13 @@ internal static partial class FurnitureRigs
 
     private static ReadOnlySpan<uint> GraphIds =>
     [
-        501735521u, 559586266u, 1179596422u, 1788837693u, 1921163508u, 2611165934u, 2646760780u, 2769736052u,
-        3445882600u, 3972595001u, 4103146024u,
+        201751014u, 680386874u, 819381413u, 894688474u, 973394905u, 1853453502u, 2217559515u, 2435229655u,
+        3204180808u, 3563922011u, 3902709063u,
     ];
 
     private static ReadOnlySpan<ushort> GraphRigIds =>
     [
-        5, 1, 9, 10, 7, 8, 4, 6, 3, 11, 2,
+        7, 1, 9, 3, 5, 8, 11, 6, 4, 10, 2,
     ];
 
     private static ReadOnlySpan<uint> SkinnedIconIds =>

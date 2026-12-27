@@ -9,6 +9,7 @@ Reads both game archives as data. The output names no model or template to insta
 import argparse
 from pathlib import Path
 import sys
+import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from kfc.archive import Kfc, ResourceKey
@@ -113,7 +114,7 @@ def extract(client_dir, client_exe, server_dir, server_exe):
         if sig not in sig_to_rig:
             sig_to_rig[sig] = 0  # assigned in sorted order below
         starter_rigs.append((iid, sig))
-        graph_rigs_map[fnv1a32(ag)] = sig
+        graph_rigs_map[fnv1a32(uuid.UUID(ag).bytes_le)] = sig
 
     for idx, sig in enumerate(sorted(sig_to_rig), start=1):
         sig_to_rig[sig] = idx
