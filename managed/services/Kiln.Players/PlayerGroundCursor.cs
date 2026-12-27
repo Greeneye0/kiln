@@ -50,9 +50,11 @@ internal static class GroundCursor
 
     /// <summary>The ring's point for <paramref name="player"/>, or null: no ground spell in hand, no cursor sent, or the
     /// server's verdict on it is not 0 (too far, a zone it may not be in...). Tick thread.</summary>
-    internal static WorldPosition? PointOf(EntityId player)
+    internal static WorldPosition? PointOf(EntityId player) => Holds(player) ? PointWhenHeld(player) : null;
+
+    // The aim cache already checked the same Pre's equipment and world before asking for the ring.
+    internal static WorldPosition? PointWhenHeld(EntityId player)
     {
-        if (!Holds(player)) return null;
         if (Layout() is not { } at) return null;
         var input = World.ReadBytes(player, "PlayerInput");
         var cursor = World.ReadBytes(player, "ServerCursor");

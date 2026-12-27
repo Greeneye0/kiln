@@ -62,7 +62,8 @@ internal sealed record AimReads(
     Func<EntityId, bool> HoldsGroundSpell,
     Func<EntityId, WorldPosition?> Ring,
     AimQueries Queries,
-    SpellEquipmentReader? SpellEquipment = null)
+    SpellEquipmentReader? SpellEquipment = null,
+    Func<uint, uint, uint, bool>? ShowsGroundSpell = null)
 {
     internal static readonly AimReads Game = new(
         static () => Kiln.Players.Available,
@@ -71,10 +72,11 @@ internal sealed record AimReads(
         static who => PlayerStates.AimOf(who),
         static who => Kiln.Players.PositionOf(who),
         static who => GroundCursor.Holds(who),
-        static who => GroundCursor.PointOf(who),
+        static who => GroundCursor.PointWhenHeld(who),
         AimQueries.World,
         static (EntityId who, out uint spell, out uint ranged, out uint held, out bool unavailable) =>
-            PlayerStates.TryGetSpellEquipment(who, out spell, out ranged, out held, out unavailable));
+            PlayerStates.TryGetSpellEquipment(who, out spell, out ranged, out held, out unavailable),
+        static (spell, ranged, held) => GroundCursor.Shows(spell, ranged, held) && World.Available);
 }
 
 internal static class AimCache
@@ -450,7 +452,7 @@ internal static class AimCache
         }
     }
 
-    private readonly record struct EligiblePlayer(Player Player, SpellAimSpec? Spell, SpellAimSpec? Held, bool EqFallback);
+    private readonly record struct EligiblePlayer(Player Player, SpellAimSpec? Spell, SpellAimSpec? Held, bool EqFallback, bool? GroundSpell);
 
     // Refresh's lists and query adapter, kept from step to step (tick thread only)
     private static readonly List<EligiblePlayer> HotPlayers = [], ColdPlayers = [];
@@ -544,26 +546,29 @@ internal static class AimCache
             }
             SpellAimSpec? selected = null, heldSpec = null;
             var eqFallback = false;
+            bool? groundSpell = null;
             if (hasSpells)
             {
                 if (eqReader is null)
                 {
                     eqFallback = true;
                 }
-                else if (eqReader(p.Entity, out var spell, out _, out var held, out _))
+                else if (eqReader(p.Entity, out var spell, out var ranged, out var held, out _))
                 {
                     // RangedCombatArm can draw the ranged weapon while a different item is in hand.
                     // Warm the selected spell now. GroundCursor.Shows still decides whether a ring is in use.
                     if (spell != 0) SpellDemands.TryGetValue(spell, out selected);
                     if (held != 0 && held != spell) SpellDemands.TryGetValue(held, out heldSpec);
+                    if (selected is not null || heldSpec is not null || isHot || hasGlobal)
+                        groundSpell = reads.ShowsGroundSpell?.Invoke(spell, ranged, held);
                 }
                 else  // a missing record during a join is not proof of an empty spell slot
                 {
                     eqFallback = true;
                 }
             }
-            if (isHot) HotPlayers.Add(new(p, selected, heldSpec, eqFallback));
-            else if (hasGlobal || selected is not null || heldSpec is not null || eqFallback) ColdPlayers.Add(new(p, selected, heldSpec, eqFallback));
+            if (isHot) HotPlayers.Add(new(p, selected, heldSpec, eqFallback, groundSpell));
+            else if (hasGlobal || selected is not null || heldSpec is not null || eqFallback) ColdPlayers.Add(new(p, selected, heldSpec, eqFallback, groundSpell));
         }
         if (HotPlayers.Count > 0 || ColdPlayers.Count > 0)
         {
@@ -684,7 +689,7 @@ internal static class AimCache
         var who = player.Entity;
         var aim = reads.Aim(who);
         var pos = aim is null ? null : reads.Position(who);
-        var groundSpell = aim is not null && pos is not null && reads.HoldsGroundSpell(who);
+        var groundSpell = aim is not null && pos is not null && (candidate.GroundSpell ?? reads.HoldsGroundSpell(who));
         return SampleCore(player, ranges, now, step, current, ref into, queries, zones, aim, pos,
             groundSpell, groundSpell ? reads.Ring(who) : null, candidate.Spell, candidate.Held);
     }

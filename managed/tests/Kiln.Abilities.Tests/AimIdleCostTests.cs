@@ -362,4 +362,28 @@ public sealed class AimIdleCostTests : IDisposable
         Assert.True(floor.ContainsKey(30.25f));
         Assert.Equal(AimCache.MaxPlayerRanges, floor.Count);
     }
+
+    [Fact]
+    public void A_cast_uses_the_same_equipment_snapshot_for_eligibility_and_the_ring()
+    {
+        AimCache.WantForSpells([77], [(25f, true)]);
+        var ring = new WorldPosition(1, 0, 15);
+        int checkedSlots = 0, rings = 0;
+        var reads = WithSpell(77, 44) with
+        {
+            ShowsGroundSpell = (spell, ranged, held) =>
+            {
+                ++checkedSlots;
+                return spell == 77 && ranged == held;
+            },
+            HoldsGroundSpell = static _ => throw new InvalidOperationException("second equipment read"),
+            Ring = _ => { ++rings; return ring; },
+        };
+        AimCache.Refresh(1, true, reads);
+        Assert.Equal((1, 1), (checkedSlots, rings));
+        Assert.Equal(ring, AimCache.EntryOf(1)!.Ring);
+        AimCache.Refresh(2, true, reads with { SpellEquipment = WithSpell(77, 12).SpellEquipment });
+        Assert.Equal((2, 1), (checkedSlots, rings));
+        Assert.Null(AimCache.EntryOf(1)!.Ring);
+    }
 }
