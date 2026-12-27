@@ -122,7 +122,7 @@ internal static unsafe partial class ItemsAbi
         public ushort MaxStack;
         public byte Category, Rarity;
         public uint ItemFlags, LevelMin, LevelMax;
-        public byte EquipSlot, Gear, R0, R1;
+        public byte EquipSlot, Gear, Class, R1;
         public NativeStr Name;
     }
 
@@ -879,6 +879,9 @@ internal sealed record FakeItem(uint Id, Guid Guid, string Name, int MaxStack, I
     /// <summary>The equipment type configured by HarnessItems.SetEquipmentSlotType; 0 means not equippable.</summary>
     public byte EquipmentSlotType { get; set; }
 
+    /// <summary>The class configured by HarnessItems.SetItemClass (ItemClass's numbers).</summary>
+    public byte Class { get; set; }
+
     /// <summary>Gear: how many of the type's five perk slots are filled (its last filled one + 1): the highest rarity + 1
     /// a gear write gives without FORCE_SLOT. Every slot unless the test says (HarnessItems.SetPerkSlots).</summary>
     public int PerkSlots { get; set; } = 5;
@@ -1087,6 +1090,7 @@ internal sealed unsafe partial class ItemsFake
         out_->LevelMax = (uint)i.LevelMax;
         out_->Gear = i.Gear ? (byte)1 : (byte)0;
         out_->EquipSlot = i.EquipmentSlotType;  // ItemInfo.EquipSlot (the game's EquipmentSlotType), as SetEquipmentSlotType set it
+        out_->Class = i.Class;
         out_->Name = new NativeStr { Ptr = (byte*)i.NameUtf8, Len = (nuint)i.NameLength };
     }
 

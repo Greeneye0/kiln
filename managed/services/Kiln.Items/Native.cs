@@ -183,7 +183,7 @@ internal static unsafe class ItemsNative
         public uint LevelMax;
         public byte EquipSlot;
         public byte Gear;
-        public byte R0, R1;
+        public byte Class, R1;  // Class: since Kiln 1.0 (0 from an older kiln-items.dll)
         public NativeStr Name;
     }
 

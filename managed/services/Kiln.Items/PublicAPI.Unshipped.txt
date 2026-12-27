@@ -336,3 +336,13 @@ static Kiln.SalvageResult.operator !=(Kiln.SalvageResult? left, Kiln.SalvageResu
 static Kiln.SalvageResult.operator ==(Kiln.SalvageResult? left, Kiln.SalvageResult? right) -> bool
 static Kiln.Items.Transfers.KeepAmount(Kiln.ItemId item, int amount, Kiln.EntityId owner = default(Kiln.EntityId), Kiln.TransferKinds kinds = Kiln.TransferKinds.Any) -> Kiln.TransferRule!
 static Kiln.Items.Transfers.KeptAmount(Kiln.ItemId item, Kiln.EntityId owner = default(Kiln.EntityId), Kiln.TransferKinds kinds = Kiln.TransferKinds.Any) -> uint
+Kiln.ItemClass
+Kiln.ItemClass.Mage = 2 -> Kiln.ItemClass
+Kiln.ItemClass.None = 0 -> Kiln.ItemClass
+Kiln.ItemClass.Ranger = 3 -> Kiln.ItemClass
+Kiln.ItemClass.Warrior = 1 -> Kiln.ItemClass
+Kiln.ItemClassNames
+Kiln.ItemInfo.Class.get -> Kiln.ItemClass
+Kiln.ItemInfo.Class.init -> void
+static Kiln.ItemClassNames.DisplayName(this Kiln.ItemClass itemClass) -> string!
+static Kiln.ItemClassNames.FromSkillNode(int classAlignment) -> Kiln.ItemClass

@@ -155,7 +155,8 @@ internal static unsafe class ItemCatalog
         return ids;
     }
 
-    /// <summary>An item with the registry's result of each field a writer changed: maxStack, rarity, levels.min, levels.max.</summary>
+    /// <summary>An item with the registry's result of each field a writer changed: maxStack, rarity, levels.min, levels.max,
+    /// itemClass.</summary>
     internal static ItemInfo WithRegistry(ItemInfo it, IReadOnlyDictionary<string, System.Text.Json.Nodes.JsonNode?> fields)
     {
         var r = it;
@@ -165,6 +166,9 @@ internal static unsafe class ItemCatalog
             r = r with { Rarity = parsed };
         if (fields.TryGetValue("levels.min", out var min) && RegistryReads.Number(min) is { } lo) r = r with { LevelMin = (int)lo };
         if (fields.TryGetValue("levels.max", out var max) && RegistryReads.Number(max) is { } hi) r = r with { LevelMax = (int)hi };
+        if (fields.TryGetValue("itemClass", out var cls) && cls is System.Text.Json.Nodes.JsonValue cv && cv.TryGetValue(out string? cn) &&
+            Enum.TryParse<ItemClass>(cn, true, out var named) && Enum.IsDefined(named))
+            r = r with { Class = named };
         return r;
     }
 
@@ -186,7 +190,7 @@ internal static unsafe class ItemCatalog
         fixed (byte* g = n.Guid) guid = new Guid(new ReadOnlySpan<byte>(g, 16));
         return new ItemInfo(new ItemId(n.Id), name, display, n.MaxStack, (ItemCategory)n.Category,
             n.Rarity <= 4 ? (ItemRarity)n.Rarity : ItemRarity.Common, n.Gear != 0, (int)n.LevelMin, (int)n.LevelMax,
-            n.EquipSlot, n.ItemFlags, guid);
+            n.EquipSlot, n.ItemFlags, guid) { Class = n.Class <= 3 ? (ItemClass)n.Class : ItemClass.None };
     }
 
     public static ItemInfo? Get(ItemsNative.Table* t, ItemId id)

@@ -258,6 +258,17 @@ public sealed class HarnessItems
         if (info.EquipmentSlotType == 0) throw new ArgumentException("not an equipment slot", nameof(slot));
     });
 
+    /// <summary>Sets the class of a fake item (<c>ItemInfo.Class</c>; None without it). Like the other values of an item, set
+    /// it before a mod first reads the item list. Since Kiln 1.0.</summary>
+    /// <param name="item">An item the test added.</param>
+    /// <param name="itemClass">The class.</param>
+    /// <exception cref="ArgumentException">The game has no such item.</exception>
+    public void SetItemClass(ItemId item, ItemClass itemClass) => _harness.Run(() =>
+    {
+        var info = Fake.Item(item.Value) ?? throw new ArgumentException("no such item", nameof(item));
+        info.Class = (byte)itemClass;
+    });
+
     /// <summary>The id of an item the test added.</summary>
     /// <exception cref="ArgumentException">The game has no item of that name.</exception>
     public ItemId IdOf(string name) =>

@@ -274,6 +274,7 @@ struct RawItem {
     uint8_t guid[16];
     uint16_t max_stack;
     uint8_t category, rarity, equip_slot, gear;
+    uint8_t item_class;  // KilnItemInfo.item_class
     uint32_t item_flags, level_min, level_max;
     uint32_t guid_id;  // GuidToItemId(guid): must equal id
     uint16_t name_len;

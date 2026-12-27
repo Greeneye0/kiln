@@ -1013,6 +1013,19 @@ int64_t level_range_at() {
     return v;
 }
 
+// ItemInfo.itemClassAlignment on this build (item_info.h, since Kiln 1.0), resolved like the level range. Read on the tick
+// thread only (copy_registry's caller).
+kitems::item_info::ClassField class_field_now() {
+    static kitems::item_info::ClassField f;
+    static bool known = false;
+    if (known) return f;
+    const auto* t = kiln::game_enum::types(items_api());
+    if (!t) return {};  // not loaded yet: asked again next time
+    f = kitems::item_info::class_field(t);
+    known = true;
+    return f;
+}
+
 void copy_impl(void* registry, RawItem* rows, uint32_t capacity, uint32_t* written) {
     const uint8_t* map;
     uint64_t cap;
@@ -1023,6 +1036,7 @@ void copy_impl(void* registry, RawItem* rows, uint32_t capacity, uint32_t* writt
     const auto* vals = rd<const uint8_t* const*>(map, E.hmap_values);
     if (!bits || !keys || !vals) return;
     const int64_t levels = level_range_at();
+    const kitems::item_info::ClassField classes = class_field_now();
     for (uint64_t k = 0; k < cap && *written < capacity; ++k) {
         if (!((bits[k >> 6] >> (k & 63)) & 1)) continue;
         const uint8_t* info = vals[k];
@@ -1036,6 +1050,7 @@ void copy_impl(void* registry, RawItem* rows, uint32_t capacity, uint32_t* writt
         r.rarity = info[0x17];
         r.category = info[0xCC];
         r.equip_slot = info[0x104];
+        if (classes.at >= 0) r.item_class = kitems::item_info::class_of(classes, info[classes.at]);
         r.item_flags = rd<uint32_t>(info, E.item_flags);
         r.gear = (r.item_flags & 2u) ? 1 : 0;
         if (levels >= 0) {
