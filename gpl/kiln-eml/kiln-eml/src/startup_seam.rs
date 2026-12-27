@@ -91,10 +91,40 @@ const _: () = assert!(std::mem::size_of::<KilnEmlStartupKeyV1>() == 56);
 const _: () = assert!(std::mem::size_of::<KilnEmlStartupWitnessV1>() == 40);
 const _: () = assert!(std::mem::size_of::<KilnEmlStartupApiV1>() == 56);
 
-/// The reason of every package of a kiln-mode start whose early phase witnessed nothing.
+/// The reason of every package of a kiln-mode start whose early phase witnessed nothing, on a game folder no earlier
+/// start published to (no vanilla backup, no ownership receipt: [`earlier_publication`]).
 pub const NO_START: &str = "kiln-eml's early phase did not witness this start's game files (it did not run, or it \
     stopped), so no startup pass ran this start: its data was not applied, so the game is as without the mod. Start the \
     game again from the Kiln launcher";
+
+/// [`NO_START`] on a game folder an earlier start published to: the game may run that start's data this time. Nothing
+/// is restored here (the game may already have the files open); the next start's pass, or `idle` once no EML mod is
+/// left, puts it right with its ownership check.
+pub const NO_START_EARLIER: &str = "kiln-eml's early phase did not witness this start's game files (it did not run, or \
+    it stopped), so no startup pass ran this start: its data was not applied, and the game data an earlier start \
+    published may still be in use this start. Start the game again from the Kiln launcher";
+
+/// How the reasons of a start that ran no startup pass end ([`NO_START`], [`NO_START_EARLIER`], a launch plan that
+/// could not be read again): `earlier` when an earlier start published game data ([`earlier_publication`]).
+pub fn not_applied(earlier: bool) -> &'static str {
+    if earlier {
+        "its data was not applied, and the game data an earlier start published may still be in use this start. Start \
+            the game again from the Kiln launcher"
+    } else {
+        "its data was not applied, so the game is as without the mod. Start the game again from the Kiln launcher"
+    }
+}
+
+/// Whether an earlier start published game data to `game`: a vanilla backup (`<file>.kfc.bak`) or an ownership receipt
+/// (`kiln/eml/ownership/<file>.json`) of `enshrouded` or `enshrouded_server` is there. A file that cannot be looked at
+/// counts as there (the cautious reason).
+pub fn earlier_publication(game: &Utf8Path) -> bool {
+    ["enshrouded", "enshrouded_server"].iter().any(|f| {
+        [game.join(format!("{f}.kfc.bak")), game.join(format!("kiln/eml/ownership/{f}.json"))]
+            .iter()
+            .any(|p| p.try_exists().unwrap_or(true))
+    })
+}
 
 // ---- the state ----
 
