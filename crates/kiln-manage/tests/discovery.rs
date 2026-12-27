@@ -409,6 +409,53 @@ fn native_dinput8_advice_uses_selected_steam_runner() {
     fs::remove_dir_all(f.home).unwrap();
 }
 
+/// NotProton (CrossOver on macOS) writes no `<compatdata>/version`: its `claim_prefix` writes `notproton-build` on
+/// every start, before it execs the game, so that time is the start's. With both files there the newer one is the start.
+#[cfg(unix)]
+#[test]
+fn a_notproton_build_file_records_the_start_like_protons_version() {
+    use game::LastStart;
+    let f = fake_steam("notproton-start");
+    let roots = [root_of(&f)];
+    let install = game::inspect_with(&f.client, &roots, &f.home.join("data")).unwrap();
+    fs::remove_file(f.root.join("config/config.vdf")).unwrap();
+    fs::remove_file(f.root.join("userdata/111/config/localconfig.vdf")).unwrap();
+    let compatdata = install.prefix.as_deref().unwrap().parent().unwrap().to_path_buf();
+    let info = || game::launch_options_info(&install, &roots).unwrap();
+    let base = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    let at = |s: u64| base + std::time::Duration::from_secs(s);
+    write(&f.client.join("dinput8.dll"), b"MZ kiln proxy");
+    set_mtime(&f.client.join("dinput8.dll"), at(100));
+
+    // a start only notproton-build records, with Kiln's log after it: it loaded, so no advice
+    write(&compatdata.join("notproton-build"), "25.0.1\n");
+    set_mtime(&compatdata.join("notproton-build"), at(200));
+    write(&f.client.join("kiln/logs/proxy.log"), "Kiln proxy\n");
+    set_mtime(&f.client.join("kiln/logs/proxy.log"), at(201));
+    let loaded = info();
+    assert_eq!(loaded.last_start, Some(LastStart::Loaded));
+    assert!(loaded.advice.is_none() && !loaded.has_dll_override, "{loaded:?}");
+
+    // a later start with nothing since, past the pending window: it did not load, the advice stays
+    set_mtime(&compatdata.join("notproton-build"), at(300));
+    let not = info();
+    assert_eq!(not.last_start, Some(LastStart::NotLoaded));
+    assert_eq!(not.advice.as_deref(), Some(game::DLL_OVERRIDE_ADVICE));
+
+    // both files (the same prefix run by both): the newer one is the start, whichever it is
+    write(&compatdata.join("version"), "11.0-100\n");
+    set_mtime(&compatdata.join("version"), at(500));
+    set_mtime(&compatdata.join("notproton-build"), at(400));
+    set_mtime(&f.client.join("kiln/logs/proxy.log"), at(450));
+    assert_eq!(info().last_start, Some(LastStart::NotLoaded), "version is newer: the log is older than that start");
+    set_mtime(&compatdata.join("notproton-build"), at(700));
+    set_mtime(&f.client.join("kiln/logs/proxy.log"), at(600));
+    assert_eq!(info().last_start, Some(LastStart::NotLoaded), "notproton-build is newer now: a log past version alone is not enough");
+    set_mtime(&f.client.join("kiln/logs/proxy.log"), at(701));
+    assert_eq!(info().last_start, Some(LastStart::Loaded));
+    fs::remove_dir_all(f.home).unwrap();
+}
+
 fn set_mtime(p: &Path, t: std::time::SystemTime) {
     fs::File::options().write(true).open(p).unwrap().set_modified(t).unwrap();
 }
