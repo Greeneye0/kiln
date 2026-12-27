@@ -450,4 +450,33 @@ public sealed class PetBlockTests : IDisposable
         }
         finally { PetsRuntime.BodyGone(body); }
     }
+
+    [Fact]
+    public void Forget_releases_the_old_brain_but_leaves_pet_shutdown_to_the_roster()
+    {
+        var old = new Mind();
+        var pet = new Mind();
+        var c = new NpcCreature { Mod = "brain", Name = "test", Variant = "brain:test", Template = "test", Owner = default, Brain = () => pet };
+        NpcRuntime.Register(c);
+        var body = new EntityId(41101);
+        var companion = new EntityId(41102);
+        var driven = (Dictionary<uint, (NpcControl, NpcBrain)>)typeof(NpcRuntime)
+            .GetField("Driven", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+        driven.Add(body.Value, (new NpcControl(body, c), old));
+        try
+        {
+            PetsRuntime.Brains!.Start(companion, c.Variant, new ControlLeaseId(78));
+            NpcRuntime.Forget(c.Mod);
+            Assert.DoesNotContain(body.Value, driven.Keys);
+            Assert.Empty(old.Calls);
+            Assert.Contains(companion.Value, driven.Keys);
+            PetsRuntime.Brains.Stop(companion);
+            Assert.Equal(["start", "stop"], pet.Calls);
+        }
+        finally
+        {
+            driven.Remove(body.Value);
+            PetsRuntime.Brains!.Stop(companion);
+        }
+    }
 }
