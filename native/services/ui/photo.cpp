@@ -73,25 +73,31 @@ bool copy_field(void* dest, const void* source, size_t size, size_t offset = 0) 
 constexpr auto view_bytes = offsetof(kphoto::View, kind) + 1;
 // kiln-game-value: sigdb qualified/render.primary_frame checks both ends of the copy at input+56.
 constexpr size_t view_offset = 56;
-bool unchanged(const Visit& visit) {
-    kphoto::View now{};
+bool unchanged(const Visit& visit, float pass_near = 0) {
+    kphoto::View now{}, expected = visit.draw.view;
+    if (pass_near) expected.near_plane = pass_near;
     return copy_field(&now, visit.frame.input, view_bytes, view_offset) &&
-           !std::memcmp(&now, &visit.draw.view, view_bytes);
+           !std::memcmp(&now, &expected, view_bytes);
 }
 void projection(void* output, const void* descriptor) {
     using Project = void (*)(void*, const void*);
     auto* v = visiting;
-    const bool ours = v && v->inside && stages::current == &v->frame;
+    const auto next = project.continuation<Project>();
+    if (!v || !v->inside || stages::current != &v->frame) {
+#if defined(__clang__)
+        [[clang::musttail]]
+#endif
+        return next(output, descriptor);
+    }
     Perspective p{};
     constexpr size_t bytes = offsetof(Perspective, reverse) + 1;
-    const bool valid = ours && !v->projected && !v->frame.photo_passes &&
+    const bool valid = !v->projected && !v->frame.photo_passes &&
                        copy_field(&p, descriptor, bytes) && unchanged(*v);
-    project.continuation<Project>()(output, descriptor);
-    if (!ours) return;
+    next(output, descriptor);
     Perspective after{};
-    float matrix[16]{};
+    float matrix[16]{}, pass_near{};
     if (!valid || v->projected || !copy_field(&after, descriptor, bytes) || std::memcmp(&p, &after, bytes) ||
-        !copy_field(matrix, output, sizeof matrix) || !perspective(p, v->draw.view, matrix) || !unchanged(*v))
+        !copy_field(matrix, output, sizeof matrix) || !perspective(p, v->draw, matrix, pass_near) || !unchanged(*v, pass_near))
         v->failed = true;
     else {
         v->projected = true;
@@ -228,7 +234,9 @@ static bool install(const Hooks* sink, bool hide_local) {
         using Primary = gf::render::primaryFrame::call_primaryView;
         using Projection = gf::render::sceneDraw::call_sceneProjection;
         using Ready = gf::camera::visualFrameReady::tap_frameReady;
-        order.priority = INT32_MIN;
+        // Inspect the source lens before the camera's innermost level link,
+        // and the returned matrix and temporary pass number after it.
+        order.priority = INT32_MIN + 1;
         auto observer = Ready::observe<&frame_ready>(g_owner, -200);
         capture.handle = observer.detach();
         if (!capture.handle || !add(inner_view, gf::render::view::kStableId, &innermost) ||

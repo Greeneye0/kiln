@@ -91,10 +91,21 @@ using Project = void (*)(void*, const void*);
 Project projection{};
 KilnGameTapFn captured{};
 int entered{}, completed{}, snapshots{}, projections{};
+bool level_cut{}, wrong_near{};
 bool spoof{}, twice{}, skip_projection{}, bad_matrix{}, tamper{};
 void matrix(void* out, const void*) {
     ++projections;
     float* m = static_cast<float*>(out);
+    if (level_cut) {
+        // A straight down view from Y=50, with the cut and reference at Y=10.
+        // W-Z from the biased plane is .5 Z + 20.
+        m[0] = m[5] = 1;
+        m[10] = bad_matrix ? .25f : .5f;
+        m[11] = 1;
+        m[14] = 20;
+        eye.put(56 + offsetof(kphoto::View, near_plane), wrong_near ? 39.f : 40.f);
+        return;
+    }
     m[0] = bad_matrix ? 2 : 1;
     m[5] = 1;
     m[10] = -0.01f;
@@ -178,6 +189,7 @@ void* scene(void* out, void* v, void* c, void* i, void* t) {
         if (twice) projection(m, &desc);
     }
     if (aa) aa(&pass, state.data + 64, &inputs);
+    if (level_cut) eye.put(56 + offsetof(kphoto::View, near_plane), 1.f);
     if (tamper) eye.data[56] ^= 1;
     return out;
 }
@@ -204,7 +216,7 @@ KilnResult entry(KilnOwner owner, uint32_t id, const KilnHookOrder* order, void*
         equipment = reinterpret_cast<decltype(equipment)>(fn); *next_fn = reinterpret_cast<void*>(&stock_hide); *h = 21;
     } else if (id == r::view::kStableId && order->priority == 50) {
         borrowed = reinterpret_cast<View>(fn); *next_fn = reinterpret_cast<void*>(&subscriber); *h = 22;
-    } else if (id == r::view::kStableId && order->priority == INT32_MIN) {
+    } else if (id == r::view::kStableId && order->priority == INT32_MIN + 1) {
         nearest = reinterpret_cast<View>(fn); *next_fn = reinterpret_cast<void*>(&scene); *h = 23;
     } else if (id == r::view::kStableId) {
         assert(order->priority == 100);
@@ -400,6 +412,7 @@ void run() {
             assert(visit.frame.client == uintptr_t(&client) && visit.frame.photo == 2);
             ++entered;
             visit.draw.selection = 62;
+            if (level_cut) visit.draw.cut = {true, 10, 10};
             return true;
         },
         [](const kui::photo::Visit& visit) {
@@ -446,13 +459,25 @@ void run() {
     regs.rsi = uintptr_t(&client);
     captured(&regs, 0, nullptr);
     assert(snapshots == 1);
+    level_cut = true;
+    v.position[1] = int64_t(50) << 32;
+    v.rotation[0] = v.rotation[3] = std::sqrt(.5f);
+    eye.put(56, v);
+    attempt();
+    assert(completed == 2);
+    bad_matrix = true; attempt(); bad_matrix = false;
+    wrong_near = true; attempt(); wrong_near = false;
+    assert(completed == 2);
+    level_cut = false;
+    eye = saved;
+    std::puts("camera photo: level cut, lighting near, foreign matrix and wrong near passed");
     for (auto* fault : {&spoof, &twice, &skip_projection, &bad_matrix, &tamper, &replace_aa, &stop}) {
         *fault = true; attempt(); *fault = false;
         eye = saved;
-        assert(completed == 1);
+        assert(completed == 2);
     }
     result = 0; attempt(); result = 1;
-    assert(completed == 1);
+    assert(completed == 2);
     kui::photo::workers.clear();
     kui::photo::disconnect();
     assert(!active && !named && !nearest && !projection && !captured);
