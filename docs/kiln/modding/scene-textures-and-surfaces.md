@@ -253,7 +253,8 @@ See the [stage interface](../services/scene-textures-and-surfaces.md#mesh-materi
 
 Ask once from a client mod. The player will see their body and carried equipment
 disappear on their own screen for up to three seconds. The camera stays where it
-is. Other players remain in the picture. The photo uses the same pre-HUD source,
+is. Other players remain in the picture. Models that mods draw with `DrawMesh`
+are not in it and disappear from the player's view meanwhile too. The photo uses the same pre-HUD source,
 rectangle and optional pixel readback as `CaptureWorld`.
 
 ```csharp

@@ -27,10 +27,11 @@
 namespace kui::photo {
 bool links{}, fail{}, absent{};
 uint64_t delay{};
+int walks{};
 bool connect() { return links = !fail; }
 void disconnect() { links = false; delay = 0; }
 void schedule(uint64_t d) { delay = d; }
-bool no_equipment(uint32_t session) { return session == 42 && absent; }
+bool no_equipment(uint32_t session) { ++walks; return session == 42 && absent; }
 }
 #include "../../../core/src/owners_internal.h"
 
@@ -1126,6 +1127,27 @@ static void photos() {
     host::ms += 500;
     CHECK(!pass(4) && !photo().frames);
     CHECK(photo(&stop).state == KILN_PHOTO_CANCELLED && !p::active() && !p::links);
+    // a player without equipment: the entities are walked ten times a second at most, not in every frame, and the
+    // photo still becomes ready; a weapon drawn between two walks counts at once
+    id = photo(&req).generation;
+    body();
+    host::ms += 500;
+    body();
+    p::absent = true;
+    p::walks = 0;
+    bool taken = false;
+    for (int n = 1; n <= 60 && !taken; ++n) {
+        host::ms += 10;
+        body();
+        taken = pass(n);
+    }
+    CHECK(taken && photo().unequipped && photo().ready_ms >= 400 && p::walks >= 4 && p::walks <= 6);
+    host::ms += 10;
+    const int walks = p::walks;
+    equipped();
+    CHECK(pass(61) && !photo().unequipped && photo().equipment && p::walks == walks);  // hidden from its first moment on
+    p::absent = false;
+    CHECK(photo(&stop).state == KILN_PHOTO_CANCELLED);
     auto old = id;
     id = photo(&req).generation;
     CHECK(id > old && !p::workers.observe(old, true, host::ms));

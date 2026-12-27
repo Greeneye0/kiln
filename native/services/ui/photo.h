@@ -9,7 +9,9 @@ namespace kui::photo {
 // The game recomputes both answers on its own workers. Never edit Hide, Invisible,
 // camera state or an equipment entity. A worker that spent the whole lease inside
 // next must still return the original answer even when a new photo has started.
-constexpr uint64_t limit = 3000, fresh = 500, settle = 400;
+// `ask`: the walk over the client's entities for a player without equipment runs at most this often, never each frame.
+// A weapon drawn between two walks is a worker's own evidence, which counts at once.
+constexpr uint64_t limit = 3000, fresh = 500, settle = 400, ask = 100;
 constexpr uint32_t frames = 24;
 inline std::atomic<uint64_t> generation{};
 inline uint64_t active() { return generation.load(std::memory_order_acquire); }
@@ -65,8 +67,9 @@ inline Workers workers;
 struct Lease {
     KilnHandle handle{};
     uint64_t id{}, start{}, since{}, last{}, breaks{}, number{};
+    uint64_t asked{}; // when no_equipment was last asked (0: never), and its answer
     uint32_t session{};
-    bool has_frame{};
+    bool has_frame{}, absent{};
     bool expired(uint64_t now) const { return now < start || now - start >= limit; }
     bool sample(KilnRenderPhoto& s, uint64_t now, uint64_t frame, Evidence e, bool absent) {
         if (has_frame && frame <= number) return false;

@@ -1653,11 +1653,24 @@ KilnResult KILN_CALL texture_photo(KilnOwner owner, KilnHandle texture, const Ki
 bool photo_pass(uint64_t id, uint32_t session, uint64_t frame, bool area_ready) {
     const auto e = photo::workers.sample();
     const auto at = now_ms();
-    const bool absent = area_ready && e.seen && !e.armed && at >= e.first && at - e.first >= photo::fresh &&
-                        photo::Evidence::recent(at, e.body) && photo::no_equipment(session);
+    bool absent = area_ready && e.seen && !e.armed && at >= e.first && at - e.first >= photo::fresh &&
+                  photo::Evidence::recent(at, e.body);
+    bool walk = absent;
+    if (absent) {
+        std::lock_guard lk(g_rt_mu);
+        if (id && g_photo.id == id && g_photo.asked && at - g_photo.asked < photo::ask) {
+            walk = false;
+            absent = g_photo.absent;
+        }
+    }
+    if (walk) absent = photo::no_equipment(session);  // no lock: it reads the client's entities
     PhotoExit exit;
     std::lock_guard lk(g_rt_mu);
     if (!id || g_photo.id != id) return false;
+    if (walk) {
+        g_photo.asked = at;
+        g_photo.absent = absent;
+    }
     auto* t = g_core.find(g_photo.handle);
     const auto now = now_ms();
     if (session != g_photo.session || !t || !t->live()) {
