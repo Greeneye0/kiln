@@ -108,6 +108,11 @@
   "language": {
     "name": "Français"
   },
+  "server_windows": {
+    "paused": "Le jeu est en pause, cette fenêtre doit donc attendre. Fermez ce menu et le menu pause, puis appuyez sur {key} pour l'ouvrir pendant que le jeu tourne.",
+    "paused_sent": "Le jeu est en pause : votre action est envoyée une seule fois quand le jeu reprend.",
+    "no_answer": "Le serveur n'a pas encore répondu. Cette fenêtre continue d'elle-même dès qu'il répond."
+  },
   "menu": {
     "title": "Gestionnaire de mods",
     "game_title": "MODS",
