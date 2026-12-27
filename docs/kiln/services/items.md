@@ -1938,7 +1938,8 @@ await Items.SetDurabilityMax(sword, null);                    // the game's own 
   game sums each worn piece's armour (its type's armour at its level plus each unlocked enhancement's) into the wearer's
   armour values; Kiln multiplies what that one piece adds. Both act on the server world only; the first scale of a kind
   installs its hooks (a server that never uses them hooks nothing). `Status` `Done`, `Stale`, `Full` (8,192 items with a
-  multiplier in this world; an item that is gone, salvaged, used up or broken, frees its place within about two seconds), `ModUnloaded` (a call of a mod that already unloaded; since 1.0).
+  multiplier in this world. Once Kiln retires an item's stamp, its place becomes available on the next pass through the
+  table, about two seconds at 60 steps per second), `ModUnloaded` (a call of a mod that already unloaded, since 1.0).
 - `SetDurabilityMax(item, max, options)` → `Task<GearResult>` (capability `items.gear.write`): the max in place, current
   at the same share (`DurabilityRule.Repair`: full). `null` hands the item back to the game's own max (computed again in its
   next step, the share kept). `Refused` while the game has not computed the item's durability yet (its first step);
