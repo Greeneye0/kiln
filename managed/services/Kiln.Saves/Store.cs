@@ -1188,6 +1188,7 @@ internal sealed unsafe partial class WorldStore
         var ms = Since(t);
         disk.CreateMs += ms;
         disk.Note("creating", path, ms);
+        var installed = false;
         try
         {
             t = DiskTime.Clock();
@@ -1203,6 +1204,7 @@ internal sealed unsafe partial class WorldStore
                 MoveThrough(tmp, path);
             else
                 File.Move(tmp, path, overwrite: true);
+            installed = true;
             ms = Since(t);
             disk.RenameMs += ms;
             disk.Note("renaming", path, ms);
@@ -1234,6 +1236,10 @@ internal sealed unsafe partial class WorldStore
             ms = Since(t);
             disk.CloseMs += ms;
             disk.Note("closing", path, ms);
+            // a write or rename that failed leaves no temporary file: nothing else deletes a .tmp-<pid>-<n>
+            if (!installed)
+                try { File.Delete(tmp); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
         disk.Files++;
         Interlocked.Increment(ref FilesWritten);

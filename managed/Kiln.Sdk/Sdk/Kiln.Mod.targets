@@ -95,10 +95,15 @@
     <_KilnShaderModules Condition="'$(KilnModFolders)' == ''">true</_KilnShaderModules>
     <KilnModFolders Condition="'$(KilnModFolders)' == ''">content;assets;skills;quests;blocks;icons;impact;audio;vfx;models;registries</KilnModFolders>
     <KilnPackExclude Condition="'$(KilnPackExclude)' == ''">assets/cooked/**</KilnPackExclude>
-    <_KilnModFolderGlobs>$([MSBuild]::Unescape($(KilnModFolders.Replace(' ', '').Replace(',', ';').Replace(';', '/**;'))))/**</_KilnModFolderGlobs>
+    <!-- spaces, line breaks, commas and empty entries (a trailing ';') name the same folders: an empty entry made the glob /**,
+         which matched every file of the project -->
+    <_KilnModFolderList>$([System.Text.RegularExpressions.Regex]::Replace($(KilnModFolders), '\s+', ''))</_KilnModFolderList>
+    <_KilnModFolderList>$([System.Text.RegularExpressions.Regex]::Replace($(_KilnModFolderList), '[;,]+', ';'))</_KilnModFolderList>
+    <_KilnModFolderList>$([System.Text.RegularExpressions.Regex]::Replace($(_KilnModFolderList), '^;|;$', ''))</_KilnModFolderList>
+    <_KilnModFolderGlobs Condition="'$(_KilnModFolderList)' != ''">$([MSBuild]::Unescape($(_KilnModFolderList.Replace(';', '/**;'))))/**</_KilnModFolderGlobs>
   </PropertyGroup>
   <ItemGroup Condition="'$(KilnIncludeModFolders)' != 'false'">
-    <None Update="$(_KilnModFolderGlobs)" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="$(_KilnModFolderGlobs)" Condition="'$(_KilnModFolderGlobs)' != ''" CopyToOutputDirectory="PreserveNewest" />
     <None Update="kiln.programs.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup Condition="'$(KilnIncludeModFolders)' != 'false' and '$(_KilnShaderModules)' == 'true'">

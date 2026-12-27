@@ -281,6 +281,32 @@ public sealed class PermissionsTests : KilnTest
         Assert.False(PermissionStore.PollStamps());
     }
 
+    /// <summary>An admin's hand edit that the poller has not read yet is not written over by the next change from the game (a
+    /// command, the API): the edit reads the file first, then changes it.</summary>
+    [Fact]
+    public void A_hand_edit_not_yet_read_survives_the_next_api_edit()
+    {
+        PermissionStore.PollerOffForTests = true;
+        Permissions.Register("t.walk", PermissionLevel.Admin);
+        Permissions.Register("t.run", PermissionLevel.Admin);
+        Permissions.Register("t.jump", PermissionLevel.Admin);
+        Rules("""{ "players": { "76561190000000012": { "name": "Gus", "groups": [], "nodes": ["t.walk"] } } }""");
+        PermissionStore.Load("file");
+        // the admin adds Steve by hand; no look at the files happens before the game's own edit
+        Rules("""
+            { "players": {
+              "76561190000000012": { "name": "Gus", "groups": [], "nodes": ["t.walk"] },
+              "76561190000000011": { "name": "Steve", "groups": [], "nodes": ["t.run"] } } }
+            """);
+        File.SetLastWriteTimeUtc(Permissions.FilePath, DateTime.UtcNow.AddSeconds(5));
+        Permissions.SetPlayerNode(Gus, "t.jump", true, "Gus");
+        Assert.True(Permissions.Has(PermissionSubject.ForSteamId(Steve), "t.run"));
+        Assert.True(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.jump"));
+        var text = File.ReadAllText(Permissions.FilePath);
+        Assert.Contains("\"t.run\"", text);
+        Assert.Contains("\"t.jump\"", text);
+    }
+
     [Fact]
     public void A_disk_that_does_not_answer_holds_only_the_poller()
     {

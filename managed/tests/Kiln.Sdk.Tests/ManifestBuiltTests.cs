@@ -95,6 +95,21 @@ public sealed class ManifestBuiltTests
         Assert.True(code == 0, output);
     }
 
+    /// <summary>Build metadata belongs to a full semantic version, dots and all (<c>1.0.0+build.5</c>): no KILN003 for it;
+    /// a short version still gets one.</summary>
+    [Fact]
+    public void Build_metadata_with_dots_is_a_full_version()
+    {
+        const string own = "{\"id\": \"altar-sigs\", \"version\": \"1.0.0+build.5\", \"apiVersion\": \"0.2\", \"entryAssembly\": \"AltarSigs.dll\"}";
+        var (code, output, _, _) = Generate(assembly: true, own: own);
+        Assert.True(code == 0, output);
+        Assert.DoesNotContain("not a full semantic version", output);
+        var (_, pre, _, _) = Generate(assembly: true, own: own.Replace("1.0.0+build.5", "1.0.0-rc.1+build.5"));
+        Assert.DoesNotContain("not a full semantic version", pre);
+        var (_, shortVersion, _, _) = Generate(assembly: true, own: own.Replace("1.0.0+build.5", "1.0+build.5"));
+        Assert.Contains("not a full semantic version", shortVersion);
+    }
+
     [Fact]
     public void A_projects_own_manifest_gets_built_unless_it_says_it()
     {

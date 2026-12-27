@@ -184,6 +184,10 @@ internal static class PermissionStore
     public static void Edit(Action<PermissionModel> edit, string what)
     {
         Game.AssertTickThread();
+        // a hand edit the poller has not read yet is read first: the edit is made to it, never written over it
+        bool unread;
+        lock (Lock) unread = _loaded && StampOf(FilePath) != _stamp;
+        if (unread) Load("file");
         lock (Lock)
         {
             var m = Model.Clone();

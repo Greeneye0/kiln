@@ -258,7 +258,8 @@ public static unsafe partial class Abilities
                 Flags = SpawnFlags.Transient | (options.Track ? SpawnFlags.None : SpawnFlags.NoTrack),
                 Components = comps.Count > 0 ? comps : null,
             }).GetAwaiter().GetResult();
-            if (options.Configs is { Count: > 0 } cfg) SetOverrides(e, ProgramOf(e), cfg, template.ToString());
+            if (options.Configs is { Count: > 0 } cfg)
+                OrRemove(e, () => SetOverrides(e, ProgramOf(e), cfg, template.ToString()));
             return Task.FromResult(e);
         }
         catch (Exception ex)
@@ -289,7 +290,7 @@ public static unsafe partial class Abilities
                 Components = comps,
             }).GetAwaiter().GetResult();
             if (options.Configs is { Count: > 0 } cfg)
-                SetOverrides(e, AbilitiesNative.Fnv(program.ToByteArray()), cfg, program.ToString());
+                OrRemove(e, () => SetOverrides(e, AbilitiesNative.Fnv(program.ToByteArray()), cfg, program.ToString()));
             return Task.FromResult(e);
         }
         catch (Exception ex)
@@ -344,6 +345,21 @@ public static unsafe partial class Abilities
         public fixed byte Program[16];
         public uint ProgramId;
         public uint ImpactId;
+    }
+
+    // the caller's values or no impact: one whose values the game refused is removed again before the call fails (it would
+    // run with the template's own values, a fireball at full damage)
+    private static void OrRemove(EntityId e, Action configure)
+    {
+        try
+        {
+            configure();
+        }
+        catch
+        {
+            try { Spawn.Destroy(e); } catch (Exception ex) when (ex is KilnUnavailableException or InvalidOperationException or SpawnException) { }
+            throw;
+        }
     }
 
     private static void SetOverrides(EntityId e, uint programId, ImpactConfigs cfg, string what)

@@ -2828,9 +2828,11 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             File.WriteAllText(file + ".tmp", $"# Kiln mods ({DateTime.Now:yyyy-MM-dd HH:mm:ss}), load order; written by Kiln.Host\n" + Describe());
             File.Move(file + ".tmp", file, overwrite: true);
         }
-        catch (IOException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            // best effort: only crash reports read it
+            // best effort: only crash reports read it (a read-only or busy mods.txt is skipped, as WriteModsJson skips its file)
+            try { File.Delete(file + ".tmp"); }
+            catch (Exception d) when (d is IOException or UnauthorizedAccessException) { }
         }
     }
 }

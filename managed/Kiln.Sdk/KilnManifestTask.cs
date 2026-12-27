@@ -164,7 +164,8 @@ public sealed class KilnManifest : Microsoft.Build.Utilities.Task
             Log.LogMessage(MessageImportance.High,
                 "kiln.mod.json: clients is \"kiln\": players can join without this mod, and then see another icon in place of its items' PNG icons. Before Kiln 1.0 such an icon made it \"mod\". " +
                 "<KilnClients>mod</KilnClients> has every player install the mod, <KilnClients>kiln</KilnClients> ends this message (docs/kiln/modding/blocks.md, \"A PNG icon of your own\")");
-        if (!SemVersion.TryParse(manifest.Version, out var v) || manifest.Version.Split('-')[0].Split('.').Length != 3)
+        // MAJOR.MINOR.PATCH before any pre-release or build metadata (both may hold dots: 1.0.0-rc.1+build.5)
+        if (!SemVersion.TryParse(manifest.Version, out var v) || manifest.Version.Split('+')[0].Split('-')[0].Split('.').Length != 3)
             Log.LogWarning(null, "KILN003", null, own ? Source : null, 0, 0, 0, 0,
                 $"version '{manifest.Version}' is not a full semantic version (MAJOR.MINOR.PATCH); Kiln reads it as {v}");
 

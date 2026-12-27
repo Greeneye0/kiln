@@ -27,7 +27,7 @@ internal sealed class PetsTamingBinder : ITamingBinder
     private static CharacterKey? DefaultCharacter(PlayerRef player)
     {
         Player? p = null;
-        try { p = !player.Entity.IsNone ? Players.Find(player.Entity.Id) : Players.FindPerson(player); }
+        try { p = GameTamingWorld.Named(player); }
         catch (NotSupportedException) { }
         if (p is null) return null;
         var key = CharacterData.KeyOf(p.Entity);

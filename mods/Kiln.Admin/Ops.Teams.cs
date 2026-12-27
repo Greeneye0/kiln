@@ -155,16 +155,14 @@ internal sealed partial class TeamStore(string file)
             case "add":
             {
                 var moved = "";
+                // refused before anything changes: leaving the old team can delete it (a player's, left empty) or hand on its lead
+                if (!t.Has(who) && t.Members.Count >= MembersMax) throw new AdminError($"team '{t.Name}' has {MembersMax} members already");
                 if (TeamOf(who) is { } other && other != t)
                 {
                     Leave(other, who);
                     moved = $" (moved out of '{other.Name}')";
                 }
-                if (!t.Has(who))
-                {
-                    if (t.Members.Count >= MembersMax) throw new AdminError($"team '{t.Name}' has {MembersMax} members already");
-                    t.Members.Add(who);
-                }
+                if (!t.Has(who)) t.Members.Add(who);
                 Commit();
                 return $"{NameOf(who)} added to team '{t.Name}'{moved}";
             }

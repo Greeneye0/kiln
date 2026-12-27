@@ -40,7 +40,9 @@ internal static class BlockRuntime
 {
     private static readonly object Gate = new();
     private static readonly Dictionary<uint, (Guid Program, string Name)> Weapons = new();
-    private static readonly Dictionary<(uint Actor, uint Item), EntityId> Running = new();
+    // the OnHit program entity of each held weapon, with its serial: the program can die first (its area, its wielder) and
+    // the game hands its id out again
+    private static readonly Dictionary<(uint Actor, uint Item), EntityRef> Running = new();
     private static readonly HashSet<(uint Actor, uint Item)> Starting = new();
     private static IDisposable? _tick;
     private static bool _checked;
@@ -539,12 +541,28 @@ internal static class BlockRuntime
                 if (!Running.ContainsKey(key) && Starting.Add(key)) _ = Start(actor, key, w.Program, w.Name);
             }
         }
-        foreach (var (key, entity) in Running.ToArray())
+        Sweep(Running, seen, Alive, e => Spawn.DestroyIfAlive(e));
+    }
+
+    /// <summary>The programs of weapons no longer held go, the live ones destroyed (never an entity that has the id now);
+    /// a program gone while its weapon is held is forgotten, so the next pass starts it again.</summary>
+    internal static void Sweep(Dictionary<(uint, uint), EntityRef> running, IReadOnlySet<(uint, uint)> seen, Func<EntityRef, bool> alive,
+        Action<EntityRef> destroy)
+    {
+        foreach (var (key, program) in running.ToArray())
         {
-            if (seen.Contains(key)) continue;
-            Running.Remove(key);
-            if (World.Exists(entity)) Spawn.Destroy(entity);
+            var held = seen.Contains(key);
+            var live = alive(program);
+            if (held && live) continue;
+            running.Remove(key);
+            if (!held && live) destroy(program);
         }
+    }
+
+    private static bool Alive(EntityRef r)
+    {
+        try { return r.IsAlive; }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { return true; }
     }
 
     private static async Task Start(EntityId actor, (uint, uint) key, Guid program, string name)
@@ -554,7 +572,7 @@ internal static class BlockRuntime
             var at = World.Position(actor);
             if (at is null) return;
             var e = await Abilities.RunProgram(program, at.Value, new ImpactOptions { Root = actor, Tag = "blocks-onhit" });
-            Running[key] = e;
+            Running[key] = RefOf(e);
         }
         catch (Exception ex)
         {
@@ -566,6 +584,12 @@ internal static class BlockRuntime
         }
     }
 
+    private static EntityRef RefOf(EntityId e)
+    {
+        try { return EntityRef.Of(e) is { IsNone: false } r ? r : new EntityRef(e, 0); }
+        catch (Exception ex) when (ex is KilnUnavailableException or InvalidOperationException) { return new EntityRef(e, 0); }
+    }
+
     /// <summary>For tests: the entity running a weapon's OnHit for an actor, or none.</summary>
-    public static EntityId OnHitEntity(EntityId actor, uint item) => Running.TryGetValue((actor.Value, item), out var e) ? e : EntityId.None;
+    public static EntityId OnHitEntity(EntityId actor, uint item) => Running.TryGetValue((actor.Value, item), out var e) ? e.Id : EntityId.None;
 }

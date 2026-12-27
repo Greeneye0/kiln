@@ -173,14 +173,19 @@ internal static partial class Ops
         {
             case JsonValue v when v.TryGetValue<string>(out var s):
                 if (s.Equals("world", StringComparison.OrdinalIgnoreCase)) return EntityId.None;
-                if (uint.TryParse(s, out var e)) return new EntityId(e);
+                if (uint.TryParse(s, out var e)) return KnowPlayerEntity(e);
                 return Players.Find(s) is { InGame: true } p ? p.Entity : throw new AdminError($"no player '{s}' in game");
-            case JsonValue v when v.TryGetValue<double>(out var d) && d >= 0 && d <= 1023 && d == Math.Floor(d):
-                return new EntityId((uint)d);
+            case JsonValue v when v.TryGetValue<double>(out var d) && d >= 0 && d <= uint.MaxValue && d == Math.Floor(d):
+                return KnowPlayerEntity((uint)d);
             default:
                 throw new AdminError("target is required: \"world\", a player entity or a player name");
         }
     }
+
+    // the world only by its name: 0 is EntityId.None (everyone), which a field never filled must not mean
+    private static EntityId KnowPlayerEntity(uint e) => e is >= 1 and <= 1023
+        ? new EntityId(e)
+        : throw new AdminError($"target {e} is no player entity (1 to 1023): name the world \"world\"");
 
     private static JsonNode KnowTargetJson(EntityId t) => t.IsNone ? "world" : (JsonNode)t.Value;
 

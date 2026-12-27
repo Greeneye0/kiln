@@ -9,8 +9,6 @@
 // plain Vukah gave 3): the EntityDropsEvent of a NoLoot summon's body is canceled, which destroys the container with its items.
 // Bodies are kept for DropsMs after the sweep finds them dead (the event comes within 30 s of a death, about 1 s after the
 // container appears, or at a player's first open), and a summon still tracked counts too (an open before that sweep).
-using System.Collections.Concurrent;
-
 namespace Kiln;
 
 internal static class SummonLoot
@@ -18,20 +16,50 @@ internal static class SummonLoot
     private static int _warned, _subscribed;
     /// <summary>Dead NoLoot summons and when the sweep found them, until their drops are reported or this long has passed.</summary>
     internal const long DropsMs = 60_000;
-    private static readonly ConcurrentDictionary<uint, long> Bodies = new();
+    // with the serial at death (0: not known): a creature that got the id since keeps its drops
+    private static readonly Dictionary<uint, (long At, ulong Serial)> Bodies = new();
 
     /// <summary>Tick thread: the table's sweep found a NoLoot summon dead.</summary>
     internal static void Died(EntityId summon)
     {
         var now = Environment.TickCount64;
-        foreach (var (id, at) in Bodies)
-            if (now - at > DropsMs) Bodies.TryRemove(id, out _);
-        Bodies[summon.Value] = now;
+        var serial = SerialOf(summon);
+        lock (Bodies)
+        {
+            foreach (var id in Bodies.Where(kv => now - kv.Value.At > DropsMs).Select(kv => kv.Key).ToList()) Bodies.Remove(id);
+            Bodies[summon.Value] = (now, serial);
+        }
     }
 
     /// <summary>Whether a container from <paramref name="victim"/>'s death is taken away: a NoLoot summon's body.</summary>
-    internal static bool Takes(EntityId victim, SummonTable table) =>
-        Bodies.TryRemove(victim.Value, out var at) ? Environment.TickCount64 - at <= DropsMs : table.IsNoLoot(victim);
+    internal static bool Takes(EntityId victim, SummonTable table)
+    {
+        var serial = SerialOf(victim);
+        var noLoot = table.IsNoLoot(victim);
+        lock (Bodies) return Takes(Bodies, victim, Environment.TickCount64, serial, noLoot);
+    }
+
+    /// <summary>A body remembered within <see cref="DropsMs"/> whose serial (when both are known) is the victim's: once. Else
+    /// whether the victim is a NoLoot summon still tracked. Pure.</summary>
+    internal static bool Takes(IDictionary<uint, (long At, ulong Serial)> bodies, EntityId victim, long now, ulong serialNow, bool noLoot)
+    {
+        if (bodies.TryGetValue(victim.Value, out var b))
+        {
+            if (now - b.At > DropsMs) bodies.Remove(victim.Value);
+            else if (b.Serial == 0 || serialNow == 0 || serialNow == b.Serial)
+            {
+                bodies.Remove(victim.Value);
+                return true;
+            }
+        }
+        return noLoot;
+    }
+
+    private static ulong SerialOf(EntityId e)
+    {
+        try { return EntityRef.Of(e).Serial; }
+        catch (Exception x) when (x is KilnUnavailableException or InvalidOperationException) { return 0; }
+    }
 
     private static void OnDrops(EntityDropsEvent e)
     {

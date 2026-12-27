@@ -768,6 +768,55 @@ public class WriterOrderTests : IDisposable
         Assert.Equal(1, Value(Store, 0));
     }
 
+    /// <summary>A backup that fails after its copy began (here the finished folder cannot take its name: a file is in
+    /// the way) leaves no scratch copy of the world behind: nothing ever deleted one, each a whole world kept for good.
+    /// The next backup still works.</summary>
+    [Fact]
+    public void A_backup_that_fails_part_way_leaves_no_scratch_copy()
+    {
+        using var native = new FakeSavesTable();
+        var (world, file) = BackupSetup();
+        FakeSavesTable.WriteWorldHeader(file, world, 1, 1001);
+        FiveBundles(17);
+        _h.Save(1);
+        var backups = FakeSavesTable.Paths[SavesNative.PathBackups];
+        Directory.CreateDirectory(backups);
+        var now = DateTimeOffset.UtcNow;
+        for (var s = -2; s <= 30; s++)
+            File.WriteAllText(Path.Combine(backups, $"{now.AddSeconds(s):yyyyMMdd-HHmmss}-blocked"), "in the way");
+        Assert.ThrowsAny<IOException>(() => SavesBackups.Create("blocked", 1, 1001, SaveReason.Backup));
+        Assert.Empty(Directory.GetDirectories(backups, "_*.partial"));
+        Assert.Equal("good", SavesBackups.Create("good", 1, 1001, SaveReason.Backup).Name);
+    }
+
+    /// <summary>A scratch copy a crash left (the process died mid-backup) goes at the next backup, once it is ten minutes
+    /// old; a younger one (another backup may still be writing it) and a folder that only looks like one stay.</summary>
+    [Fact]
+    public void The_next_backup_clears_scratch_copies_a_crash_left()
+    {
+        using var native = new FakeSavesTable();
+        var (world, file) = BackupSetup();
+        FakeSavesTable.WriteWorldHeader(file, world, 1, 1001);
+        FiveBundles(17);
+        _h.Save(1);
+        var backups = FakeSavesTable.Paths[SavesNative.PathBackups];
+        string Scratch(string folder, TimeSpan age)
+        {
+            var d = Path.Combine(backups, folder);
+            Directory.CreateDirectory(Path.Combine(d, "savegame"));
+            File.WriteAllText(Path.Combine(d, "savegame", "w"), "a world");
+            Directory.SetLastWriteTimeUtc(d, DateTime.UtcNow - age);
+            return d;
+        }
+        var old = Scratch($"_{Guid.NewGuid():N}.partial", TimeSpan.FromHours(1));
+        var young = Scratch($"_{Guid.NewGuid():N}.partial", TimeSpan.FromMinutes(1));
+        var lookalike = Scratch("_mine.partial", TimeSpan.FromHours(1));
+        SavesBackups.Create("next", 1, 1001, SaveReason.Backup);
+        Assert.False(Directory.Exists(old));
+        Assert.True(Directory.Exists(young));
+        Assert.True(Directory.Exists(lookalike));
+    }
+
     // R6 (the R3a review 2 note on Backups.cs:263; DECISIONS "Late calls R6", rule (b)): code of a mod that already unloaded
     // (its own thread, a timer, an await) and code Kiln runs for it as it unloads (the retired instance on the thread) get
     // RestoreOnNextStart's checks and their throws, as 0.2.0-dev.33.23 made them for each, then stage nothing, logged once:

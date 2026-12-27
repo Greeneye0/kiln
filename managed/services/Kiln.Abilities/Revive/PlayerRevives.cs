@@ -159,7 +159,8 @@ public static partial class Abilities
                 Tag = "players-revive",
             }).GetAwaiter().GetResult();
         }
-        catch (SpawnException x)
+        // a refused spawn, refused config values (the impact is gone again then) or a service gone: not revived, said why
+        catch (Exception x) when (x is SpawnException or InvalidOperationException or KilnUnavailableException)
         {
             return Task.FromResult(new PlayerReviveResult(player, false, $"the game refused the revive's impact: {x.Message}"));
         }

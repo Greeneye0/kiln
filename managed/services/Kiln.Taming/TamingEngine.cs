@@ -148,6 +148,8 @@ internal sealed class TamingEngine
     private readonly HashSet<TameAttemptId> _tombstones = new();
     private readonly Queue<TameAttemptId> _tombOrder = new();
     private readonly Dictionary<PlayerRef, Queue<double>> _rate = new();
+    /// <summary>The rate table is cleared of players whose last second is over when it reaches this many entries.</summary>
+    internal const int RatePruneAt = 256;
     private ulong _epoch;
 
     /// <summary>Refunds held for an owner who was not in game when the attempt ended (TamingDefinition.HoldRefunds).</summary>
@@ -404,7 +406,14 @@ internal sealed class TamingEngine
     private bool RateLimited(PlayerRef owner)
     {
         var now = _world.Now;
-        if (!_rate.TryGetValue(owner, out var q)) _rate[owner] = q = new Queue<double>();
+        if (!_rate.TryGetValue(owner, out var q))
+        {
+            // a PlayerRef is a session's: players whose last second is over go before a new one is added
+            if (_rate.Count >= RatePruneAt)
+                foreach (var gone in _rate.Where(kv => kv.Value.Count == 0 || kv.Value.Last() <= now - 1).Select(kv => kv.Key).ToList())
+                    _rate.Remove(gone);
+            _rate[owner] = q = new Queue<double>();
+        }
         while (q.Count > 0 && q.Peek() <= now - 1) q.Dequeue();
         if (q.Count >= MaxRequestsPerSecond) return true;
         q.Enqueue(now);
@@ -447,7 +456,6 @@ internal sealed class TamingEngine
         if (_claims.TryGetValue(target.Id, out var claimant) && _attempts.TryGetValue(claimant, out var other) && !Terminal(other.State))
             return Refuse(requestId, "Busy: another taming of this target runs");
         if (_attempts.Values.Count(a => !Terminal(a.State)) >= MaxActive) return Refuse(requestId, "Capacity: 512 attempts run in this world");
-        if (_tombstones.Count >= MaxTombstones) return Refuse(requestId, "Capacity: this world's closed attempts are at their limit");
         var asked = (TamingBeginningEvent)Ask(new TamingBeginningEvent(new TamingBeginContext(requestId, player, target, def.Id, def.Steps.Count)));
         if (asked.Canceled) return Refuse(requestId, Vetoed(asked, asked.Given, "refused it"));
         // a handler may have begun another attempt on this target meanwhile: one claimant per target, the first one wins
@@ -1135,6 +1143,7 @@ internal sealed class TamingEngine
                 else Expire(a, ExpiryCause(a));
             }
         }
+        // the oldest closed ids go first: a full list never refuses a new attempt (its ids are new GUIDs)
         while (_tombOrder.Count > MaxTombstones) _tombstones.Remove(_tombOrder.Dequeue());
         // a save's holds of an earlier session (the Gate's petState hands them back after the world loads): asked once a second
         if (now - _restoreChecked >= HeldCheckSeconds || now < _restoreChecked)

@@ -415,7 +415,7 @@ the game's layout"). The precedence:
 | Op | Args | Answer |
 |---|---|---|
 | `knowledge_status` | | parts, sizes, catalog counts, counters |
-| `knowledge_get` | `target` ("world", entity or name), `id`/`name` | `{state {value, set, type, present}, info, holds (requirement)}` |
+| `knowledge_get` | `target` ("world", a player entity 1 to 1023 or a name; 0 is refused, the world goes by its name), `id`/`name` | `{state {value, set, type, present}, info, holds (requirement)}` |
 | `knowledge_list` | `target` | `{count, entries [{id, value, name}]}` |
 | `knowledge_grant` / `knowledge_revoke` / `knowledge_set` | `target`, `id`/`name`, `value` / `flag` / `value` | result `{ok, status, before, after, changed, steps, reason}` |
 | `knowledge_resolve` | `name` | `{id, query, requirement, catalogName}` |
