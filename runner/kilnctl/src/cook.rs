@@ -58,7 +58,11 @@ pub fn check(dir: Option<PathBuf>) -> Result<i32> {
 /// game runs: a cook writes the files the game is using.
 pub fn run(dir: Option<PathBuf>, only: Option<String>, real: bool) -> Result<i32> {
     let dirs = data_dirs()?;
-    let g = client_at(dir.as_deref(), real)?;
+    let mut g = client_at(dir.as_deref(), real)?;
+    // Refuse before asking a background cook to stop or creating the game's lock file.
+    cook::refuse_running(kiln_manage::proc::find_game(&g).km()?.is_some()).km()?;
+    #[cfg(target_os = "macos")]
+    eprintln!("kilnctl: close the game before cooking. Kiln cannot detect a running game on macOS.");
     // Only a cook launches workers. Other commands, including server startup, need no helper lookup.
     if let Ok(exe) = std::env::current_exe() {
         kiln_manage::cookclips::set_helper(exe);
@@ -80,7 +84,13 @@ pub fn run(dir: Option<PathBuf>, only: Option<String>, real: bool) -> Result<i32
     };
     kiln_manage::cook_turn::free(&g.path, &mut waiting, &|| false).km()?;
     let r = kiln_manage::cook_turn::past_busy(
-        &mut || cook::cook_due(&dirs, &g, only.as_deref(), &locate, report, &|| false),
+        &mut || {
+            // Steam may have updated the game during a long wait.
+            if let Some(build) = kiln_manage::game::steam_build_now(&g) {
+                g.build_id = Some(build);
+            }
+            cook::cook_due(&dirs, &g, only.as_deref(), &locate, report, &|| false)
+        },
         &mut waiting, &|| false, &|| false,
     ).km()?;
     if let Some(a) = &r.activation {

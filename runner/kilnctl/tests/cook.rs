@@ -4,8 +4,8 @@
 
 use kiln_manage::{data_folder::DataLock, library::TempDir};
 use std::fs;
-use std::path::Path;
 use std::io::{BufRead, BufReader, Write};
+use std::path::Path;
 use std::process::{Command, Stdio};
 
 fn cli(root: &Path) -> Command {
@@ -88,6 +88,22 @@ fn steam_folders_need_real_only_for_writes() {
     run(root, &["cook", "--dir", dir, "--real"], 0);
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn running_client_is_refused_before_touching_the_game() {
+    use std::os::unix::process::CommandExt;
+    let tmp = TempDir::new(&std::env::temp_dir(), "ctl-running").unwrap();
+    let root = tmp.path();
+    fs::create_dir(root.join("kiln")).unwrap();
+    fs::write(root.join("enshrouded.exe"), b"MZ").unwrap();
+    // Like Wine, argv[0] names the game and cwd names the install. Closing stdin ends the stand-in.
+    let mut game = Command::new("cat").arg0("enshrouded.exe").current_dir(root).stdin(Stdio::piped()).spawn().unwrap();
+    let out = cli(root).args(["cook", "--dir", "."]).output().unwrap();
+    game.wait().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("Close the game"), "{out:?}");
+    assert!(!root.join("kiln/state").exists());
+}
 
 #[test]
 fn a_cook_waits_for_the_launcher_then_checks_for_a_recent_start() {
@@ -98,11 +114,18 @@ fn a_cook_waits_for_the_launcher_then_checks_for_a_recent_start() {
     fs::write(root.join("enshrouded.exe"), b"MZ").unwrap();
     let _shared = DataLock::shared(&root.join("data")).unwrap().unwrap();
     let held = kiln_manage::state::lock_game(root, std::time::Duration::ZERO, &|| false).unwrap().unwrap();
+    // Bound the wait even if the CLI regresses and waits silently for us to release its lock.
+    let (release, wait) = std::sync::mpsc::channel();
+    let holder = std::thread::spawn(move || {
+        let _ = wait.recv_timeout(std::time::Duration::from_secs(10));
+        drop(held);
+    });
     let mut child = cli(root).args(["cook", "--dir", "."]).stderr(Stdio::piped()).spawn().unwrap();
     let line = BufReader::new(child.stderr.as_mut().unwrap()).lines().next().unwrap().unwrap();
     let id = kiln_manage::game::inspect(root).unwrap().id;
     fs::write(root.join(format!("data/installs/{id}.launch.json")), b"{}").unwrap();
-    drop(held);
+    release.send(()).unwrap();
+    holder.join().unwrap();
     let out = child.wait_with_output().unwrap();
     assert!(line.contains("waiting"), "{line}");
     assert_eq!(out.status.code(), Some(1));
