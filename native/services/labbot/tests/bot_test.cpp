@@ -211,13 +211,25 @@ struct FakeGame : Engine {
     uint64_t upload_capacity = 0x40000;  // Save2's upload buffer (save +0x110 {data, size, capacity})
     int save_after = 0;            // frames after the login until Save2 takes the player (waits for its upload)
     struct Rec { uint32_t handle = 0, peer = 0, entity = 0; uint8_t state = 0, perms = 0x3f; int wait = 0; };
-    struct Sav { uint32_t handle = 0, version = 0; uint8_t state = 0, status = 3, has_entity = 0; bool final = false; int since = 0; };
+    struct Sav {
+        uint32_t handle = 0, version = 0;
+        uint8_t state = 0, status = 3, has_entity = 0;
+        bool final = false;
+        int since = 0;
+        uint32_t wire_hash = 0;
+        std::vector<uint8_t> wire;
+    };
     Rec rec[16];
     Sav sav[16];
     int pending_save[16] = {};
     std::vector<std::string> calls;
     std::string login_name;
     uint8_t login_char[16] = {};
+    uint8_t login_is_new = 0xff;
+    std::vector<uint8_t> received_upload;
+    std::vector<uint8_t> capture_reply;
+    int capture_calls = 0;
+    int upload_chunks = 0;
     int ready_types = 0;
     uint64_t frame_no = 0;
 
@@ -228,10 +240,11 @@ struct FakeGame : Engine {
         const uint32_t n = rd32(m + L.name_len);
         login_name.assign(reinterpret_cast<const char*>(m + L.name), n);
         std::memcpy(login_char, m + L.character, 16);
+        login_is_new = m[L.is_new];
         if (m[L.type] != 0 || !m[L.character_present] || !m[L.toggle_present]) return true;  // the game ignores it
         rec[slot] = Rec{player_handle(slot), machine, 0, uint8_t(refuse_login ? 6 : 1), 0x3f, load_frames};
         if (save_after) pending_save[slot] = save_after;
-        else sav[slot] = Sav{player_handle(slot), 0, 1, 3, 0};
+        else sav[slot] = Sav{player_handle(slot), 0, 1, 3, 0, false, 0, 0, {}};
         return true;
     }
     RecordView record(uint32_t s) override {
@@ -261,12 +274,26 @@ struct FakeGame : Engine {
         if (r.handle != player || m.empty()) return true;
         if (m[0] == 1) {
             calls.push_back("upload");
-            if (r.state != 1) return true;
-            const std::vector<uint8_t> body(m.begin() + 15, m.end());
-            if (rd32(&m[1]) != fnv1a32(body.data(), body.size())) return true;
+            ++upload_chunks;
+            if (r.state != 1 || m.size() < 15) return true;
+            const uint32_t hash = rd32(&m[1]);
+            const uint32_t total = rd32(&m[5]);
+            const uint32_t off = rd32(&m[9]);
+            const uint16_t len = rd16(&m[13]);
+            if (!hash || m.size() != size_t(15) + len) return true;
+            if (!r.wire_hash) {
+                r.wire_hash = hash;
+                r.wire.assign(total, 0);
+            } else if (r.wire_hash != hash) {
+                return true;
+            }
+            if (uint64_t(off) + len > r.wire.size()) return true;
+            std::memcpy(r.wire.data() + off, m.data() + 15, len);
+            if (fnv1a32(r.wire.data(), r.wire.size()) != hash) return true;  // wait for remaining chunks
+            received_upload = r.wire;
             r.state = 2;
             r.status = refuse_upload ? 9 : 0;
-            r.has_entity = body.size() > 1 && body[1] == 0;  // +0x14c: the section is a saved entity
+            r.has_entity = r.wire.size() > 1 && r.wire[1] == 0;  // +0x14c: the section is a saved entity
         } else if (m[0] == 0 && m.size() >= 2) {
             if (m[1] & 2) {
                 calls.push_back("final");
@@ -293,13 +320,19 @@ struct FakeGame : Engine {
         if (rec[slot].state == 3) rec[slot].state = 4;
         return true;
     }
+    bool capture_character(uint32_t, std::vector<uint8_t>& out) override {
+        ++capture_calls;
+        if (capture_reply.empty()) return false;
+        out = capture_reply;
+        return true;
+    }
     // one server frame of the game's own update (before the bot's step)
     void frame() {
         ++frame_no;
         for (uint32_t s = 0; s < 16; ++s) {
             Rec& x = rec[s];
             Sav& r = sav[s];
-            if (pending_save[s] && --pending_save[s] == 0) r = Sav{player_handle(s), 0, 1, 3, 0};
+            if (pending_save[s] && --pending_save[s] == 0) r = Sav{player_handle(s), 0, 1, 3, 0, false, 0, 0, {}};
             if (!x.handle) continue;
             if (x.state == 1 && r.state != 1 && r.handle && --x.wait <= 0) x.state = no_spawn ? 6 : 2;
             if (x.state == 3 && !x.entity && r.status == 0) x.entity = s + 1;
@@ -984,6 +1017,103 @@ void t_store_peers() {
     CHECK(pick_index(unknown, 1, free17, nullptr) == -1, "an unknown shape: the join is refused");
 }
 
+// ---- 16 ----
+// Opt-in kept character capture + multi-chunk saved-character upload (keepCharacters in kiln/config/labbot.json).
+std::vector<uint8_t> make_s2bh_entity(size_t payload_bytes, uint8_t compressed = 0, uint32_t rev = 6) {
+    std::vector<uint8_t> e(14 + payload_bytes, 0x42);
+    e[0] = 'S'; e[1] = '2'; e[2] = 'B'; e[3] = 'H';
+    const uint32_t hdr_rev = 2;
+    std::memcpy(&e[4], &hdr_rev, 4);
+    e[8] = 9;
+    e[9] = compressed;
+    std::memcpy(&e[10], &rev, 4);
+    for (size_t i = 0; i < payload_bytes; ++i) e[14 + i] = uint8_t((i * 37 + 11) & 0xff);
+    return e;
+}
+
+void t_kept_character() {
+    // Wire builders and validators (both plain entity[9]=0 and zstd entity[9]=1).
+    const auto plain = make_s2bh_entity(64, 0, 6);
+    const auto zstd = make_s2bh_entity(96, 1, 5);
+    const uint32_t ids[] = {0x11112222u, 0x33334444u};
+    const uint32_t vals[] = {1u, 7u};
+    const auto up_plain = build_saved_character_upload(plain.data(), plain.size(), ids, vals, 2);
+    const auto up_zstd = build_saved_character_upload(zstd.data(), zstd.size(), nullptr, nullptr, 0);
+    CHECK(valid_saved_character_upload(up_plain), "plain saved character upload valid (%zu B)", up_plain.size());
+    CHECK(valid_saved_character_upload(up_zstd), "zstd saved character upload valid (%zu B)", up_zstd.size());
+    CHECK(up_plain[0] == 0 && up_plain[1] == 0, "outer uncompressed, isNew=0");
+    CHECK(rd32(&up_plain[2]) == plain.size(), "entity length");
+    CHECK(rd32(&up_plain[6 + plain.size()]) == 4 + 16 && rd32(&up_plain[10 + plain.size()]) == 2, "knowledge framing");
+    CHECK(!valid_saved_character_upload(new_character_upload()), "creator upload is not a saved character");
+    auto bad = up_plain;
+    bad[6] = 'X';
+    CHECK(!valid_saved_character_upload(bad), "corrupt S2BH magic refused");
+    auto bad_comp = plain;
+    bad_comp[9] = 2;
+    CHECK(build_saved_character_upload(bad_comp.data(), bad_comp.size(), nullptr, nullptr, 0).empty(), "bad compression byte refused");
+    auto trunc = up_plain;
+    trunc.pop_back();
+    CHECK(!valid_saved_character_upload(trunc), "truncated upload refused");
+    uint8_t guid[16];
+    for (int i = 0; i < 16; ++i) guid[i] = uint8_t(i * 17);
+    CHECK(character_hex(guid) == "00112233445566778899aabbccddeeff", "character_hex=%s", character_hex(guid).c_str());
+
+    // Multi-chunk framing (> 65535 bytes).
+    const auto big_ent = make_s2bh_entity(125000, 0, 6);
+    const auto big_up = build_saved_character_upload(big_ent.data(), big_ent.size(), ids, vals, 2);
+    CHECK(valid_saved_character_upload(big_up) && big_up.size() > 125000, "big upload valid (%zu B)", big_up.size());
+    const auto chunks = save_chunks(big_up);
+    CHECK(chunks.size() == 3, "expected 3 chunks for %zu bytes, got %zu", big_up.size(), chunks.size());
+    if (chunks.size() == 3) {
+        const uint32_t want_hash = fnv1a32(big_up.data(), big_up.size());
+        CHECK(rd32(&chunks[0][1]) == want_hash && rd32(&chunks[1][1]) == want_hash && rd32(&chunks[2][1]) == want_hash, "same hash");
+        CHECK(rd32(&chunks[0][9]) == 0 && rd16(&chunks[0][13]) == kDefaultChunkBytes, "chunk 0");
+        CHECK(rd32(&chunks[1][9]) == kDefaultChunkBytes && rd16(&chunks[1][13]) == kDefaultChunkBytes, "chunk 1");
+        CHECK(rd32(&chunks[2][9]) == 2 * kDefaultChunkBytes && rd16(&chunks[2][13]) == big_up.size() - 2 * kDefaultChunkBytes, "chunk 2");
+    }
+
+    // Default keep_character=false: never calls capture_character, sends is_new=1.
+    {
+        FakeGame g;
+        g.capture_reply = up_plain;
+        Bot b = make_bot();
+        uint64_t step = 0;
+        run(g, b, 200, in_game, &step);
+        for (int i = 0; i < 100; ++i) { g.frame(); b.step(g, ++step, g.L); }
+        CHECK(g.login_is_new == 1 && g.capture_calls == 0 && b.kept_character.empty() && b.kept_version == 0,
+              "default off: is_new=%u captures=%d kept=%zu", g.login_is_new, g.capture_calls, b.kept_character.size());
+    }
+
+    // Full keep + leave + multi-chunk rejoin round trip.
+    {
+        FakeGame g;
+        g.capture_reply = big_up;
+        Bot b = make_bot();
+        b.keep_character = true;
+        uint64_t step = 0;
+        CHECK(run(g, b, 200, in_game, &step) > 0, "first join reached InGame");
+        CHECK(g.login_is_new == 1 && g.sav[15].has_entity == 0, "first join is new");
+        b.leave(false);
+        CHECK(run(g, b, 400, ended, &step) > 0 && b.phase == Phase::Left, "first leave clean");
+        CHECK(g.capture_calls >= 1 && b.kept_version >= 1 && b.kept_character == big_up,
+              "captured on leave save: calls=%d ver=%u size=%zu", g.capture_calls, b.kept_version, b.kept_character.size());
+
+        // Rejoin with the captured bytes (> 60 KB -> 3 chunks, is_new = 0, has_entity = 1).
+        FakeGame g2;
+        g2.upload_capacity = 0x40000;
+        Bot b2 = make_bot();
+        b2.keep_character = true;
+        b2.saved_upload = b.kept_character;
+        b2.new_character = false;
+        uint64_t step2 = 0;
+        CHECK(run(g2, b2, 200, in_game, &step2) > 0, "rejoin reached InGame (%s)", b2.reason.c_str());
+        CHECK(g2.login_is_new == 0, "rejoin sent is_new=0 (got %u)", g2.login_is_new);
+        CHECK(g2.upload_chunks == 3, "rejoin sent 3 chunks (got %d)", g2.upload_chunks);
+        CHECK(g2.sav[15].has_entity == 1, "Save2 recognized saved entity");
+        CHECK(g2.received_upload == big_up, "reassembled bytes match captured character verbatim");
+    }
+}
+
 int main() {
     t_wire();
     t_login();
@@ -1002,6 +1132,7 @@ int main() {
     t_input();
     t_indices();
     t_store_peers();
+    t_kept_character();
     std::printf("labbot host: %d checks, %d failed\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

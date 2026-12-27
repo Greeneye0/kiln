@@ -24,10 +24,25 @@ uint32_t fnv1a32(const uint8_t* p, size_t n);
 // no saved entity takes, which reads them from the section a saved entity fills otherwise: byte 1 = 0 makes the game
 // deserialize the section as a saved entity), so the bot needs no character file.
 constexpr size_t kCharacterBytes = 38;
+constexpr size_t kMaxCharacterEntity = 1024 * 1024;
+constexpr size_t kMaxKnowledgeEntries = 11000;
+constexpr size_t kDefaultChunkBytes = 60000;
 std::vector<uint8_t> new_character_upload();
+// Checks the 14-byte S2BH header of a captured player_character entity (plain or zstd).
+bool valid_entity_header(const uint8_t* data, size_t size);
+// Canonical Save2 upload body for a server-captured character: u8 outer compressed 0, u8 new_character 0,
+// u32 entity length, S2BH entity bytes (plain or zstd), u32 (4 + 8*n), u32 n, u32 ids[n], u32 values[n].
+std::vector<uint8_t> build_saved_character_upload(const uint8_t* entity, size_t entity_len,
+                                                  const uint32_t* ids, const uint32_t* values,
+                                                  size_t knowledge_count);
+bool valid_saved_character_upload(const std::vector<uint8_t>& body);
 // One Save2 message on the player's save channel carrying `body` whole: u8 1, u32 hash, u32 total, u32 offset 0, u16
 // length, the bytes. Empty when the body does not fit one chunk (65535 bytes).
 std::vector<uint8_t> save_chunk(const std::vector<uint8_t>& body);
+// One or more Save2 chunk messages covering `body` (each at most `max_chunk`, capped at 65535 bytes).
+std::vector<std::vector<uint8_t>> save_chunks(const std::vector<uint8_t>& body, size_t max_chunk = kDefaultChunkBytes);
+// 32 lowercase hex digits for a 16-byte character GUID.
+std::string character_hex(const uint8_t character[16]);
 // u8 0, u8 4 (ack), u32 version: the client's acknowledgement of the server's save `version`.
 std::vector<uint8_t> save_ack(uint32_t version);
 // u8 0, u8 2: the client asks for its final save (it is leaving); the server's receive then ends the record's game.
@@ -276,6 +291,8 @@ struct Engine {
     virtual bool machine_login(uint32_t machine, uint8_t type) = 0;
     // What the game's receive does after a final request of an in-game record: record state 4, and a world save.
     virtual bool end_game(uint32_t slot) = 0;
+    // Optional: capture Save2's character entity + knowledge into a re-uploadable body while state == kSaveWaitAck.
+    virtual bool capture_character(uint32_t /*slot*/, std::vector<uint8_t>& /*out*/) { return false; }
 };
 
 // Milliseconds each phase may take before the bot gives up (Bot::step's `now` is a millisecond clock: the GameServer's
@@ -294,6 +311,10 @@ struct Bot {
     uint8_t character[16] = {};
     uint64_t account = 0;
     bool new_character = true;
+    bool keep_character = false;            // opt-in (kiln/config/labbot.json): capture character bytes on save ack
+    std::vector<uint8_t> saved_upload;      // when non-empty, uploaded in place of new_character_upload()
+    std::vector<uint8_t> kept_character;    // latest valid upload captured from Save2
+    uint32_t kept_version = 0;
     SnapEntry entry;  // slot, machine, handles, group
     // progress
     Phase phase = Phase::Free;

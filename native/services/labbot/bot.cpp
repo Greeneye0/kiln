@@ -64,6 +64,49 @@ std::vector<uint8_t> new_character_upload() {
     return v;
 }
 
+bool valid_entity_header(const uint8_t* data, size_t size) {
+    if (!data || size <= 14 || size > kMaxCharacterEntity) return false;
+    if (std::memcmp(data, "S2BH", 4) != 0) return false;
+    if (get32(data + 4) != 2) return false;
+    if (data[8] != 9 || data[9] > 1) return false;
+    const uint32_t rev = get32(data + 10);
+    return rev == 5 || rev == 6;
+}
+
+std::vector<uint8_t> build_saved_character_upload(const uint8_t* entity, size_t entity_len,
+                                                  const uint32_t* ids, const uint32_t* values,
+                                                  size_t knowledge_count) {
+    if (!valid_entity_header(entity, entity_len)) return {};
+    if (knowledge_count > kMaxKnowledgeEntries) return {};
+    if (knowledge_count && (!ids || !values)) return {};
+    std::vector<uint8_t> v;
+    v.reserve(14 + entity_len + knowledge_count * 8);
+    v.push_back(0);  // outer stream not compressed
+    v.push_back(0);  // not a new character: deserialize the entity section as a saved entity
+    put32(v, static_cast<uint32_t>(entity_len));
+    v.insert(v.end(), entity, entity + entity_len);
+    put32(v, static_cast<uint32_t>(4 + knowledge_count * 8));
+    put32(v, static_cast<uint32_t>(knowledge_count));
+    for (size_t i = 0; i < knowledge_count; ++i) put32(v, ids[i]);
+    for (size_t i = 0; i < knowledge_count; ++i) put32(v, values[i]);
+    if (fnv1a32(v.data(), v.size()) == 0) return {};
+    return v;
+}
+
+bool valid_saved_character_upload(const std::vector<uint8_t>& body) {
+    if (body.size() < 14 || body[0] != 0 || body[1] != 0) return false;
+    const uint32_t entity_len = get32(body.data() + 2);
+    if (entity_len > body.size() - 14) return false;
+    if (!valid_entity_header(body.data() + 6, entity_len)) return false;
+    const size_t know_off = 6u + entity_len;
+    const uint32_t know_bytes = get32(body.data() + know_off);
+    const uint32_t count = get32(body.data() + know_off + 4);
+    if (count > kMaxKnowledgeEntries) return false;
+    if (know_bytes != 4u + count * 8u) return false;
+    if (body.size() != know_off + 8u + static_cast<size_t>(count) * 8u) return false;
+    return fnv1a32(body.data(), body.size()) != 0;
+}
+
 std::vector<uint8_t> save_chunk(const std::vector<uint8_t>& body) {
     if (body.size() > 0xffff) return {};
     std::vector<uint8_t> v;
@@ -74,6 +117,38 @@ std::vector<uint8_t> save_chunk(const std::vector<uint8_t>& body) {
     put16(v, uint16_t(body.size()));
     v.insert(v.end(), body.begin(), body.end());
     return v;
+}
+
+std::vector<std::vector<uint8_t>> save_chunks(const std::vector<uint8_t>& body, size_t max_chunk) {
+    if (body.empty() || body.size() > 0xffffffffu || max_chunk == 0) return {};
+    const uint32_t hash = fnv1a32(body.data(), body.size());
+    if (!hash) return {};
+    const size_t step = max_chunk > 0xffffu ? 0xffffu : max_chunk;
+    std::vector<std::vector<uint8_t>> chunks;
+    for (size_t off = 0; off < body.size();) {
+        const size_t len = (body.size() - off) < step ? (body.size() - off) : step;
+        std::vector<uint8_t> v;
+        v.reserve(15 + len);
+        v.push_back(1);
+        put32(v, hash);
+        put32(v, static_cast<uint32_t>(body.size()));
+        put32(v, static_cast<uint32_t>(off));
+        put16(v, static_cast<uint16_t>(len));
+        v.insert(v.end(), body.begin() + static_cast<ptrdiff_t>(off), body.begin() + static_cast<ptrdiff_t>(off + len));
+        chunks.push_back(std::move(v));
+        off += len;
+    }
+    return chunks;
+}
+
+std::string character_hex(const uint8_t character[16]) {
+    static constexpr char kHex[] = "0123456789abcdef";
+    std::string s(32, '0');
+    for (size_t i = 0; i < 16; ++i) {
+        s[i * 2] = kHex[character[i] >> 4];
+        s[i * 2 + 1] = kHex[character[i] & 0x0f];
+    }
+    return s;
 }
 
 std::vector<uint8_t> save_ack(uint32_t version) {
@@ -447,6 +522,13 @@ void Bot::leave(bool drop_now) {
 void Bot::ack_saves(Engine& g) {
     const SaveView s = g.save(entry.slot);
     if (!s.readable || s.handle != entry.player || s.state != kSaveWaitAck || s.version == acked) return;
+    if (keep_character) {
+        std::vector<uint8_t> captured;
+        if (g.capture_character(entry.slot, captured) && valid_saved_character_upload(captured)) {
+            kept_character = std::move(captured);
+            kept_version = s.version;
+        }
+    }
     bool fin = false;
     if (g.save_receive(entry.player, save_ack(s.version), &fin)) {
         acked = s.version;
@@ -484,7 +566,8 @@ void Bot::step(Engine& g, uint64_t now, const LoginLayout& L, const Limits& lim)
                 return;
             }
             std::vector<uint8_t> m(L.size);
-            if (!write_login(L, name, character, new_character, m.data(), m.size())) return fail(now, "the login message does not fit");
+            const bool is_new = new_character && saved_upload.empty();
+            if (!write_login(L, name, character, is_new, m.data(), m.size())) return fail(now, "the login message does not fit");
             if (!g.add_player(entry.machine, m.data())) return fail(now, "the game's AddPlayer faulted");
             const RecordView a = g.record(entry.slot);
             if (!a.readable || a.handle != entry.player)
@@ -501,14 +584,19 @@ void Bot::step(Engine& g, uint64_t now, const LoginLayout& L, const Limits& lim)
             const SaveView ready = g.save(entry.slot);
             const bool waits = ready.readable && ready.handle == entry.player && ready.state == kSaveWaitUpload;
             if (!upload_sent && waits) {
-                const std::vector<uint8_t> body = new_character_upload();
+                const std::vector<uint8_t> body = !saved_upload.empty() ? saved_upload : new_character_upload();
                 const SaveView& cap = ready;
                 if (cap.upload_capacity && body.size() > cap.upload_capacity)
                     return fail(now, "the character upload (" + std::to_string(body.size()) + " bytes) does not fit the server's upload buffer (" +
                                          std::to_string(cap.upload_capacity) + " bytes)");
-                bool fin = false;
-                if (!g.save_receive(entry.player, save_chunk(body), &fin))
-                    return fail(now, "the game's save receive faulted on the character upload");
+                const auto chunks = save_chunks(body);
+                if (chunks.empty())
+                    return fail(now, "the character upload (" + std::to_string(body.size()) + " bytes) could not be framed");
+                for (const auto& chunk : chunks) {
+                    bool fin = false;
+                    if (!g.save_receive(entry.player, chunk, &fin))
+                        return fail(now, "the game's save receive faulted on the character upload");
+                }
                 upload_sent = true;
             }
             const SaveView s = g.save(entry.slot);

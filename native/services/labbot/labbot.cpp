@@ -91,6 +91,8 @@ bool g_resolved = false;
 bool g_policy_any = false;
 uint32_t g_lab_port = 0;
 bool g_allowed = false;
+bool g_save_layout_ok = false;
+bool g_keep_characters = false;
 std::string g_why_off = "not started";
 
 struct LabbotSubs {
@@ -287,7 +289,98 @@ struct GameEngine final : labbot::Engine {
         if (rd<uint8_t>(st) != labbot::kRecInGame) return true;
         return write_u8(st, labbot::kRecRemovingEntity) && gf::saves::requestServerSave::call(g_owner, reinterpret_cast<void*>(gs)).ok();
     }
+    bool capture_character(uint32_t slot, std::vector<uint8_t>& out) override {
+        if (!g_keep_characters || !g_save_layout_ok) return false;
+        const uintptr_t s2 = save2();
+        if (!valid_ptr(s2)) return false;
+        const uintptr_t p = rd<uintptr_t>(s2 + static_cast<uintptr_t>(Ly.save2_slots) + static_cast<uintptr_t>(slot) * 8);
+        if (!valid_ptr(p)) return false;
+        struct Buf { uintptr_t data; uint64_t count, capacity; };
+        Buf ent{}, ids{}, vals{};
+        // kiln-game-value: sigdb characters.server, Save2 Replication.entity (+0x18), ids (+0xa0), values (+0xc8), anchored by labbot/save.upload (+0x110)
+        if (!read_mem(p + 0x18, &ent, sizeof ent) || !read_mem(p + 0xa0, &ids, sizeof ids) || !read_mem(p + 0xc8, &vals, sizeof vals))
+            return false;
+        if (ent.count <= 14 || ent.count > labbot::kMaxCharacterEntity || ent.count > ent.capacity || !valid_ptr(ent.data))
+            return false;
+        if (ids.count != vals.count || ids.count > labbot::kMaxKnowledgeEntries || ids.count > ids.capacity || vals.count > vals.capacity)
+            return false;
+        if (ids.count && (!valid_ptr(ids.data) || !valid_ptr(vals.data))) return false;
+        std::vector<uint8_t> entity(static_cast<size_t>(ent.count));
+        if (!read_mem(ent.data, entity.data(), entity.size())) return false;
+        std::vector<uint32_t> idv(static_cast<size_t>(ids.count)), valv(static_cast<size_t>(vals.count));
+        if (ids.count) {
+            const size_t bytes = idv.size() * sizeof(uint32_t);
+            if (!read_mem(ids.data, idv.data(), bytes) || !read_mem(vals.data, valv.data(), bytes)) return false;
+        }
+        out = labbot::build_saved_character_upload(entity.data(), entity.size(), idv.data(), valv.data(), idv.size());
+        return !out.empty();
+    }
 };
+
+std::filesystem::path kiln_dir_path() {
+    char b[1024];
+    size_t n = 0;
+    if (!g_api || g_api->path(KILN_PATH_KILN, b, sizeof b, &n) != KILN_OK) return {};
+    return std::filesystem::path(std::u8string(b, b + n));
+}
+
+std::filesystem::path kept_character_path(const uint8_t character[16]) {
+    const auto dir = kiln_dir_path();
+    if (dir.empty()) return {};
+    return dir / "data" / "labbot" / "characters" / (labbot::character_hex(character) + ".bin");
+}
+
+bool store_kept_character(const uint8_t character[16], const std::vector<uint8_t>& bytes) {
+    try {
+        const auto dst = kept_character_path(character);
+        if (dst.empty()) return false;
+        std::error_code ec;
+        std::filesystem::create_directories(dst.parent_path(), ec);
+        if (ec) return false;
+        auto tmp = dst;
+        tmp += ".tmp";
+        {
+            std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+            if (!f) return false;
+            f.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+            if (!f) return false;
+        }
+        if (MoveFileExW(tmp.c_str(), dst.c_str(), MOVEFILE_REPLACE_EXISTING)) return true;
+        std::filesystem::remove(tmp, ec);
+        return false;
+    } catch (...) {
+        return false;
+    }
+}
+
+bool load_kept_character(const uint8_t character[16], std::vector<uint8_t>& out) {
+    try {
+        const auto src = kept_character_path(character);
+        if (src.empty()) return false;
+        std::ifstream f(src, std::ios::binary | std::ios::ate);
+        if (!f) return false;
+        const auto sz = f.tellg();
+        if (sz <= 0 || static_cast<uint64_t>(sz) > labbot::kMaxCharacterEntity + 14 + labbot::kMaxKnowledgeEntries * 8) return false;
+        f.seekg(0);
+        out.resize(static_cast<size_t>(sz));
+        return static_cast<bool>(f.read(reinterpret_cast<char*>(out.data()), sz));
+    } catch (...) {
+        return false;
+    }
+}
+
+bool keep_characters_from_config() {
+    try {
+        const auto dir = kiln_dir_path();
+        if (dir.empty()) return false;
+        std::ifstream f(dir / "config" / "labbot.json");
+        if (!f) return false;
+        const auto j = nlohmann::json::parse(f, nullptr, false, true);
+        return j.is_object() && j.contains("keepCharacters") && j["keepCharacters"].is_boolean() && j["keepCharacters"].get<bool>();
+    } catch (...) {
+        return false;
+    }
+}
 
 // ------------------------------------------------------------------------------------------------ the bots ----------
 struct Slot {
@@ -303,6 +396,7 @@ struct Slot {
     uint32_t drive_command = 0;
     KilnLabBotDriveSample drive_sample{};
     bool input_written = false, input_failed = false;  // the first write's outcome was logged
+    uint32_t stored_version = 0;
 };
 std::recursive_mutex g_mu;  // the bots; GameServer thread steps them, any thread reads info/list
 Slot g_slots[KILN_LABBOT_MAX];
@@ -459,6 +553,16 @@ void step_bots(uintptr_t gs) {
         if (!s.used) continue;
         const Phase before = s.bot.phase;
         if (live(s)) s.bot.step(eng, ms, g_login);
+        if (s.bot.kept_version && s.bot.kept_version != s.stored_version && !s.bot.kept_character.empty()) {
+            if (store_kept_character(s.bot.character, s.bot.kept_character)) {
+                s.stored_version = s.bot.kept_version;
+                logf(KILN_LOG_INFO, "labbot: bot %u '%s': kept character v%u (%zu bytes)", s.id, s.bot.name.c_str(),
+                     s.bot.kept_version, s.bot.kept_character.size());
+            } else {
+                logf(KILN_LOG_WARN, "labbot: bot %u '%s': failed to store kept character v%u", s.id, s.bot.name.c_str(),
+                     s.bot.kept_version);
+            }
+        }
         const Phase after = s.bot.phase;
         if (!s.joined_step) s.joined_step = now;
         if (after == Phase::InGame && !s.in_game_step) s.in_game_step = now;
@@ -622,6 +726,16 @@ KilnResult KILN_CALL t_join(KilnOwner owner, const KilnLabBotJoin* rq, uint32_t*
     std::memcpy(b.character, character, 16);
     b.account = account;
     b.new_character = true;
+    b.keep_character = g_keep_characters;
+    if (g_keep_characters) {
+        std::vector<uint8_t> saved;
+        if (load_kept_character(character, saved) && labbot::valid_saved_character_upload(saved)) {
+            b.saved_upload = std::move(saved);
+            b.new_character = false;
+            logf(KILN_LOG_INFO, "labbot: bot %u '%s': joining with kept character (%zu bytes)", s.id, name.c_str(),
+                 b.saved_upload.size());
+        }
+    }
     b.entry.slot = static_cast<uint32_t>(slot);
     b.entry.machine_index = static_cast<uint32_t>(machine);
     g_visits.number(b.entry);
@@ -850,6 +964,13 @@ void KILN_CALL on_ready(void*) {
     } else {
         if (g_api->feature(kstr("gamedata.buff_slots_layout")) && gf::characters::capture::is_resolved())
             s.capture = gf::characters::capture::after(g_owner, &captured_buffs, 0, 0, "labbot/BuffCapture");
+        g_keep_characters = keep_characters_from_config();
+        if (g_keep_characters && !g_save_layout_ok) {
+            logf(KILN_LOG_WARN, "labbot: keepCharacters requested but Save2 layout anchors did not match; staying off");
+            g_keep_characters = false;
+        } else if (g_keep_characters) {
+            logf(KILN_LOG_INFO, "labbot: keepCharacters on (capturing and re-uploading bot characters under kiln/data/labbot/characters)");
+        }
         g_allowed = true;
         g_why_off.clear();
         resolve_input();
@@ -941,6 +1062,7 @@ bool resolve() {
         g_why_off = "the labbot layouts on this build are not the ones Kiln knows";
         return false;
     }
+    g_save_layout_ok = Ly.save_handle == 8 && Ly.save_state == 12 && Ly.save_version == 0x104 && Ly.save_upload == 0x110;
     return true;
 }
 
