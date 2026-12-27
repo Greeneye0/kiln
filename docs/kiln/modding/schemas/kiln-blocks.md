@@ -835,6 +835,7 @@ Something that holds items. Starts from the game's small chest; visual.like name
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
+| `accepts` | [itemSelector](#itemselector) |  | The items players may put in, by hand or with one of the game's buttons. What is inside stays and can always be taken out. Default: every item. |
 | `areaDeposit` | boolean |  | True: takes quick-stack area deposits into base storage (enables craftingStock when craftingStock is left out; refused when craftingStock is false). False: turns area deposits off while keeping crafting stock. Default: the starter's (or false when craftingStock is added to a non-Magic starter). |
 | `comfort` | [ref](#ref) or [comfort](#comfort) |  |  |
 | `craftingStock` | boolean |  | True: counts as its base's crafting stock (linked storage, as Magic chests do). False: takes crafting stock off even on a Magic chest starter. Default: the starter's. |
@@ -842,6 +843,7 @@ Something that holds items. Starts from the game's small chest; visual.like name
 | `description` | string |  |  |
 | `lid` | object |  | How its lid moves: the game's toggle animation. A client sight. A field left out is the starter's. |
 | `light` | [vfx](#vfx) |  | A VFX on it for as long as it stands: where the game's lamps have their light. |
+| `looks` | array of [containerLook](#containerlook) |  | What it looks like by what is in it, to every player: the first look whose conditions are met; when none is met, its own look. Only the picture changes. |
 | `loot` | [loot](#loot) |  |  |
 | `name` | string | yes | min length 1 |
 | `onInteract` | [interactionRef](#interactionref) |  | What happens when a player uses it. |
@@ -854,6 +856,17 @@ Something that holds items. Starts from the game's small chest; visual.like name
 | `visual` | [visualRef](#visualref) |  | Its look: like (a game item that places something: model, collision and how it places), or model (item:<name>, or the GUID of a model your assets/assets.json serves). |
 | `was` | [name](#name) |  |  |
 | `windowTitle` | string |  | Opt-in title for the chest's screen, given as the container's name in place of "Storage Chest" (at most 48 characters and 64 UTF-8 bytes, no control characters other than tab); the block's own name is fine. Omitted or empty: no title, nothing renamed. Given on the server once per placed container (template and spot, kept in the world's data) and only to one without a name: player renames, Items.SetContainerName and a cleared name are never overwritten. max length 48 |
+
+## containerLook
+
+A model, and when it shows. Every condition written must be met; a look without one always fits, so it goes last.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `fullAtLeast` | number |  | At least this share of its slots holds something: 0.5 is half of them, 1 all. min 0 max 1 |
+| `fullAtMost` | number |  | At most this share of its slots holds something: 0 is empty. min 0 max 1 |
+| `holds` | [itemSelector](#itemselector) |  | It holds at least one of these items. |
+| `model` | string | yes | A .glb or .gltf in the mod's folder, "item:<name>" for an item's model, "prop:<template name>" for a placed piece's, or a model's GUID. A model of your own needs "clients": "mod". min length 1 |
 
 ## cosmetic
 
@@ -1278,6 +1291,16 @@ Its kind follows from what you fill in: tool, ammo, feeds, heals or onUse, else 
 An item: a game item (Material_T1_Twigs), an item of this mod by its block name, or "other-mod:name". min length 1
 
 Type: string
+
+## itemSelector
+
+Which items: an id or a glob ("game:weapon_*"; a name without a mod in front is one of the game's), an object as a registry edit's select, or a list of them (any member counts).
+
+Type: [itemSelectorPart](#itemselectorpart) or array of [itemSelectorPart](#itemselectorpart)
+
+## itemSelectorPart
+
+Type: string or object
 
 ## keyBinding
 
