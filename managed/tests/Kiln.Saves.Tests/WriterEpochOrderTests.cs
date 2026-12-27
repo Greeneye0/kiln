@@ -43,4 +43,18 @@ public class WriterEpochOrderTests
         var stage = Staging(1);
         Assert.Same(stage, TakeNext(new SaveWriter(), stage, Confirmation(1)));
     }
+
+    [Fact]
+    public void A_file_written_in_between_does_not_hide_the_last_worlds_confirmation()
+    {
+        var w = new SaveWriter();
+        var file = new SaveWriter.FileJob { Epoch = 0, Root = "", WorldId = "w", What = "character sidecar", Work = () => { } };
+        ((Queue<SaveWriter.Job>)typeof(SaveWriter).GetField("_others", Hidden)!.GetValue(w)!).Enqueue(file);
+        var stage = Staging(2);
+        var commit = Confirmation(1);
+        Assert.Same(file, TakeNext(w, stage, commit));
+        var next = typeof(SaveWriter).GetMethod("TakeNext", Hidden)!;
+        Assert.Same(commit, next.Invoke(w, [false]));
+        Assert.Same(stage, next.Invoke(w, [false]));
+    }
 }
