@@ -546,12 +546,11 @@ internal static unsafe class WorldExchanges
 
     // A mod that writes: its name for the events of its writes, dropped two pumps after it unloads. A write that races
     // the unload (a task thread still writing while the mod retires) may add its name after the Retiring cleanup ran, or
-    // while it runs: Retire marks the mod dead before it runs the cleanup, so the check after the += sees one or the other.
+    // while it runs. Queue that same delayed removal if retirement already started.
     internal static void Remember(ulong owner, ModContext mod)
     {
         if (!Writers.TryAdd(owner, mod.Info.Id)) return;
-        mod.Retiring += () => Leave(owner);
-        if (!mod.Alive) Leave(owner);
+        if (!mod.TryOnRetiring(() => Leave(owner))) Leave(owner);
     }
 
     private static void Leave(ulong owner)

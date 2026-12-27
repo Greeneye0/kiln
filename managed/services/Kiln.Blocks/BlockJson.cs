@@ -593,10 +593,14 @@ internal static class BlocksStartup
         if (mod.WatchedOwner != owner)
         {
             mod.WatchedOwner = owner;
-            context.Retiring += () => Retired(mod, owner, info);
+            if (!context.TryOnRetiring(() => Retired(mod, owner, info)))
+            {
+                Retired(mod, owner, info);
+                return false;
+            }
         }
         if (context.Alive) return true;
-        Retired(mod, owner, info); // retirement may have taken the callback list before the subscription
+        Retired(mod, owner, info);
         return false;
     }
 

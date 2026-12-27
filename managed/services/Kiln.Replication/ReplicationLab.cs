@@ -63,7 +63,11 @@ public static class ReplicationLab
         if (ModContext.CurrentMod is { } mod && !ReferenceEquals(mod, _owner))
         {
             _owner = mod;
-            mod.Retiring += OwnerRetiring;
+            if (!mod.TryOnRetiring(OwnerRetiring))
+            {
+                OwnerRetiring();
+                throw new InvalidOperationException("the mod has unloaded");
+            }
         }
         return list;
     }

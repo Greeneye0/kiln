@@ -563,7 +563,7 @@ internal sealed class BuffWatchHandle : IDisposable
         _entity = entity;
         _mod = mod;
         _retire = Dispose;
-        if (mod is not null) mod.Retiring += _retire;
+        if (mod is not null && !mod.TryOnRetiring(_retire)) Dispose();
     }
 
     public void Dispose()

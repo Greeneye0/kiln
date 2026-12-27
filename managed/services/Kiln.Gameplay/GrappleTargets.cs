@@ -87,9 +87,10 @@ public static unsafe class GrappleTargets
         {
             if (mod is not null && !state.Watched)
             {
+                if (!mod.TryOnRetiring(() => Retire(mod, state)))
+                    throw new InvalidOperationException("GrappleTargets.Subscribe: the calling mod is unloading");
                 state.Watched = true;
                 mod.UnloadStarting += () => Close(state);
-                mod.Retiring += () => Retire(mod, state);
             }
             if (mod is { Alive: false } or { Unloading: true } || Volatile.Read(ref state.Closed) != 0)
                 throw new InvalidOperationException("GrappleTargets.Subscribe: the calling mod is unloading");

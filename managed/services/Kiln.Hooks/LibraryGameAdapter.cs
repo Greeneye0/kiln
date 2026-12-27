@@ -680,8 +680,7 @@ public sealed unsafe class LibraryGameAdapter<TRequest, TReply> : IDisposable, I
         }
 
         mod.UnloadStarting += adapter._onUnloadStarting;
-        mod.Retiring += adapter._onRetire;
-        if (!mod.Alive || mod.Unloading)
+        if (!mod.TryOnRetiring(adapter._onRetire) || mod.Unloading)
         {
             adapter.Close();
             throw !mod.Alive
@@ -1008,8 +1007,7 @@ public sealed class LibraryGameBridge<TRequest, TReply> : IDisposable, ILibraryG
         var bridge = new LibraryGameBridge<TRequest, TReply>(mod, ownerAssembly, contract.Id, contract.Role, directOriginal, validRequest, validReply);
         bridge._source = libraries.DefineGameAdapter(key, bridge.InvokeOriginal);
         mod.UnloadStarting += bridge._onUnloadStarting;
-        mod.Retiring += bridge._onRetire;
-        if (!mod.Alive || mod.Unloading)
+        if (!mod.TryOnRetiring(bridge._onRetire) || mod.Unloading)
         {
             bridge.Close();
             throw !mod.Alive

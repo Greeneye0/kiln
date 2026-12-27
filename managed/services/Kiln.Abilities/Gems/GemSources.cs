@@ -341,7 +341,7 @@ internal static class GemSources
         return Owners.GetValue(mod, m =>
         {
             var box = new StrongBox<ulong>((ulong)Interlocked.Increment(ref _nextOwner));
-            m.Retiring += () => Retire(box.Value);
+            if (!m.TryOnRetiring(() => Retire(box.Value))) throw new InvalidOperationException("the mod is unloading");
             return box;
         }).Value;
     }
@@ -498,6 +498,7 @@ internal static class GemSources
         Services.RequireTickThread("Gems.WithdrawChestGems");
         if (!Capabilities.Is(Gems.SourcesCapability)) throw ServiceCaps.Unavailable(Gems.SourcesCapability, "Gems.WithdrawChestGems cannot run");
         var mod = ModContext.CurrentMod;
+        if (mod is { Gone: true }) return 0;
         var rc = GemCrafting.Backend.Withdraw(OwnerOf(mod), player.Value, holder.Value, out var n);
         if (rc != GemcraftNative.Ok) return 0;
         lock (Gate)

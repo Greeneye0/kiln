@@ -205,8 +205,7 @@ internal static partial class KindApply
             if (Watched.Add(plan.Consumer.Token) && plan.Consumer.Token is ModContext mod)
             {
                 var token = plan.Consumer.Token;
-                mod.Retiring += () => RetireConsumer(token);
-                retireNow = !mod.Alive;
+                retireNow = !mod.TryOnRetiring(() => RetireConsumer(token));
             }
             try { _tick ??= BlocksBridge.AddTick("kiln blocks kinds", _ => PumpAll()); }
             catch (Exception e) when (e is InvalidOperationException or NotSupportedException) { }
