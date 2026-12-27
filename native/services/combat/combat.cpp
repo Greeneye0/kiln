@@ -325,7 +325,8 @@ std::unordered_map<uint32_t, uint64_t> g_reported;                      // DIED 
 std::unordered_map<uint32_t, uint64_t> g_watch;                         // dead players -> step they died
 using kc::drops::Corpse;  // drops_core.h
 kc::drops::Corpses g_corpses;
-std::unordered_map<uint32_t, std::unordered_set<KilnOwner>> g_god;     // invulnerable -> holders
+const KilnPlayersApi* g_god_players = nullptr;
+std::unordered_map<uint32_t, std::unordered_map<KilnOwner, GodHold>> g_god;
 std::unordered_map<uint32_t, int32_t> g_god_floor;                      // last health seen
 std::atomic<uint32_t> g_god_count{0};
 // The Gate's state of god mode (creatureState.invulnerable, gate_binder.cpp): forced on is the sentinel holder below in g_god;
@@ -3330,11 +3331,12 @@ KilnResult t_set_invulnerable(KilnOwner owner, KilnEntity e, bool on) {
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
     int32_t cur = -1, max = 0;
     if (on && !read_health(world(), registry(), e, &cur, &max)) return KILN_ERR_NOT_FOUND;
+    const uint64_t seq = on && is_player_id(e) && g_god_players ? g_god_players->last_seq() : 0;
     std::lock_guard lock(g_mu);
     if (on && kiln::retire::gone(owner)) return KILN_ERR_REVOKED;  // bugs-1206: under g_mu, as the owner's release
     if (on) {
         auto& holders = g_god[e];
-        holders.insert(owner);
+        holders[owner] = GodHold{seq, cur};
         if (!g_god_floor.count(e)) g_god_floor[e] = cur;
     } else if (auto it = g_god.find(e); it != g_god.end()) {
         it->second.erase(owner);
@@ -3362,7 +3364,7 @@ void KILN_CALL god_on_player(const KilnPlayerEvent* ev, void*) {
     std::vector<KilnOwner> gone;
     {
         std::lock_guard lock(g_mu);
-        gone = god_player_gone(g_god, g_god_floor, e, kGateGodHolder);
+        gone = god_player_gone(g_god, g_god_floor, e, kGateGodHolder, ev->seq);
         g_god_count.store(static_cast<uint32_t>(g_god.size()));
     }
     for (const KilnOwner o : gone) kc::gatebind::god_hold(o, e, false);  // their Gate pins, outside g_mu
@@ -3591,16 +3593,14 @@ kc::gatebind::CombatSide combat_side() {
         std::lock_guard lock(g_mu);
         auto it = g_god.find(e);
         if (it == g_god.end()) return false;
-        for (KilnOwner o : it->second)
-            if (o != kGateGodHolder) return true;
-        return false;
+        return it->second.size() > it->second.count(kGateGodHolder);
     };
     s.god_gate = [](uint32_t e, int state) {
         int32_t cur = -1, max = 0;
         const bool readable = state == 1 && world() && registry() && read_health(world(), registry(), e, &cur, &max);
         std::lock_guard lock(g_mu);
         if (state == 1) {
-            g_god[e].insert(kGateGodHolder);
+            g_god[e].try_emplace(kGateGodHolder, GodHold{0, cur});
             if (!g_god_floor.count(e) && readable) g_god_floor[e] = cur;
         } else if (auto it = g_god.find(e); it != g_god.end()) {
             it->second.erase(kGateGodHolder);
@@ -4182,7 +4182,10 @@ void KILN_CALL on_ready(void*) {
     kc::modattr::on_ready();
     const auto* players = static_cast<const KilnPlayersApi*>(g_api->service(KilnStr{KILN_PLAYERS_SERVICE, std::strlen(KILN_PLAYERS_SERVICE)}, 1));
     KilnHandle players_sub = 0;
-    if (!players || players->subscribe(g_owner, &god_on_player, nullptr, &players_sub) != KILN_OK)
+    if (players && players->header.size >= offsetof(KilnPlayersApi, subscribe) + sizeof(void*) && players->last_seq &&
+        players->subscribe && players->subscribe(g_owner, &god_on_player, nullptr, &players_sub) == KILN_OK)
+        g_god_players = players;
+    else
         LOGW("kiln.players is not here: god mode on a player id stays when the player leaves (mods end it at Players.Left)");
     char path[1024] = {};
     size_t len = 0;
