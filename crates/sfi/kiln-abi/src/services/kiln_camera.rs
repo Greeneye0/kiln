@@ -10,6 +10,8 @@ pub const KILN_CAMERA_ALREADY_ENDED: i32 = 2;
 pub const KILN_CAMERA_APPLIED: i32 = 1;
 pub const KILN_CAMERA_CAP_LOCAL_AIM: u64 = 256;
 pub const KILN_CAMERA_CAP_LOCAL_CLOSER: u64 = 512;
+pub const KILN_CAMERA_CAP_LOCAL_CUT: u64 = 8192;
+pub const KILN_CAMERA_CAP_LOCAL_DETAIL: u64 = 16384;
 pub const KILN_CAMERA_CAP_LOCAL_FOV: u64 = 4;
 pub const KILN_CAMERA_CAP_LOCAL_KICK: u64 = 2048;
 pub const KILN_CAMERA_CAP_LOCAL_MOTION: u64 = 1024;
@@ -31,6 +33,9 @@ pub const KILN_CAMERA_COLLISION_NONE: i32 = 0;
 pub const KILN_CAMERA_COMMIT_CLIENT_FRAME: i32 = 2;
 pub const KILN_CAMERA_COMMIT_NONE: i32 = 0;
 pub const KILN_CAMERA_COMMIT_SERVER_STATE: i32 = 1;
+pub const KILN_CAMERA_CUT_ABOVE: i32 = 64;
+pub const KILN_CAMERA_DETAIL_CENTRE: i32 = 128;
+pub const KILN_CAMERA_DETAIL_RADIUS: i32 = 256;
 pub const KILN_CAMERA_ENDED: i32 = 3;
 pub const KILN_CAMERA_END_AUTHORITY_TIMEOUT: i32 = 10;
 pub const KILN_CAMERA_END_CANCELLED_BEFORE_APPLY: i32 = 13;
@@ -51,6 +56,7 @@ pub const KILN_CAMERA_FOLLOW_HEADING: i32 = 1;
 pub const KILN_CAMERA_FREE_ORBIT: i32 = 0;
 pub const KILN_CAMERA_LEASE_ACTIVE: i32 = 2;
 pub const KILN_CAMERA_LEASE_ENDING: i32 = 3;
+pub const KILN_CAMERA_LEASE_INFO_CLIP_BYTES: u32 = 504;
 pub const KILN_CAMERA_LEASE_INFO_V1_BYTES: u32 = 496;
 pub const KILN_CAMERA_LEASE_PENDING: i32 = 1;
 pub const KILN_CAMERA_LEASE_UPDATE_PENDING: i32 = 1;
@@ -225,6 +231,9 @@ pub struct KilnCameraRequest {
     pub tilt: KilnCameraTilt,
     pub near_plane: f32,
     pub far_plane: f32,
+    pub cut_above: f32,
+    pub detail_radius: f32,
+    pub detail_centre: [f64; 3],
 }
 
 #[repr(C)]
