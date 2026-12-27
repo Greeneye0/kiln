@@ -3493,7 +3493,7 @@
         "onServer": "Sur le serveur",
         "otherVersion": "Sur le serveur : {version}",
         "notNeeded": "Inutile sur un serveur",
-        "leftOutTitle": "Ne peut pas aller sur un serveur ({count})",
+        "leftOutTitle": "Ne peuvent pas aller sur un serveur ({count})",
         "whyPlugin": "DLL de plugin Kiln : non placée sur un serveur depuis ici.",
         "whyXhl": "Compagnon XHL : demande l'activation d'un profil, pas la synchro serveur.",
         "whyOther": "Ce type de mod ne se place pas sur un serveur."

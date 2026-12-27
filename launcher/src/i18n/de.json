@@ -2975,7 +2975,7 @@
         "onServer": "Auf dem Server",
         "otherVersion": "Auf dem Server: {version}",
         "notNeeded": "Auf einem Server nicht nötig",
-        "leftOutTitle": "Kann nicht auf einen Server ({count})",
+        "leftOutTitle": "Können nicht auf einen Server ({count})",
         "whyPlugin": "Kiln-Plugin-DLL: wird von hier nicht auf Server gelegt.",
         "whyXhl": "XHL-Begleiter: braucht Profil-Aktivierung, keine Server-Synchronisierung.",
         "whyOther": "Diese Art Mod wird nicht auf Server gelegt."
