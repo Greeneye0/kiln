@@ -41,8 +41,8 @@ internal interface ILookWorld
     string? Off { get; }
     /// <summary>ContainerContentsEvent is posted here.</summary>
     bool Events { get; }
-    /// <summary>Everything with an inventory that is no player.</summary>
-    IReadOnlyList<EntityId> Containers();
+    /// <summary>Everything with an inventory that is no player. Null when the search itself failed.</summary>
+    IReadOnlyList<EntityId>? Containers();
     Guid? Template(EntityId entity);
     /// <summary>Null: gone, or it has no inventory now.</summary>
     InventoryContents? Read(EntityId entity);
@@ -69,7 +69,7 @@ internal static class ContainerLooks
     {
         public readonly Guid Template = template;
         public ulong First, Due, Last;  // the first change not looked at yet, when to look, when it was looked at last
-        public bool Looked;
+        public bool Looked, Missing;
     }
 
     private sealed class Sel
@@ -78,6 +78,7 @@ internal static class ContainerLooks
         public HashSet<uint>? Items;
         public object? List;
         public ulong RetryAt;
+        public ulong? MissingSince;
         public bool Failed, Told;
     }
 
@@ -141,20 +142,26 @@ internal static class ContainerLooks
     internal static void OnTick(ulong step)
     {
         _step = step;
-        if (!World.Running)
-        {
-            if (_running) Close();
-            _running = false;
-            return;
-        }
-        _running = true;
         if (_changed) TakeKinds();
         if (_kinds.Count == 0 && Known.Count == 0)
         {
-            if (_listening) World.Listen(false);
-            _listening = false;
+            if (_running || _listening) Close();
+            lock (Gate)
+            {
+                if (!_changed)
+                {
+                    _tick?.Dispose();
+                    _tick = null;
+                }
+            }
             return;
         }
+        if (!World.Running)
+        {
+            if (_running) Close();
+            return;
+        }
+        _running = true;
         if (step < _tryAt) return;
         if (World.Off is { } off)
         {
@@ -179,10 +186,14 @@ internal static class ContainerLooks
     // The world closed or another one runs: nothing of the old one's counts.
     internal static void Close()
     {
+        if (_listening) World.Listen(false);
+        _running = _listening = false;
         Known.Clear();
         Others.Clear();
+        Here.Clear();
         Dirty.Clear();
         New.Clear();
+        foreach (var selector in Selectors.Keys.ToArray()) Selectors[selector] = new Sel();
         _searchAt = _tryAt = 0;
         _offTries = 0;
     }
@@ -213,15 +224,25 @@ internal static class ContainerLooks
     {
         _searchAt = _step + SearchEvery;
         if (New.Count > 0) return;  // still at the last search's
+        if (World.Containers() is not { } containers) return;
         if (++_searches % SearchesToForget == 0) Others.Clear();
         Here.Clear();
-        foreach (var e in World.Containers())
+        foreach (var e in containers)
         {
             Here.Add(e.Value);
             if (!Known.ContainsKey(e.Value) && !Others.Contains(e.Value)) New.Enqueue(e);
         }
         Others.IntersectWith(Here);
-        foreach (var gone in Known.Keys.Where(e => !Here.Contains(e)).ToList()) Drop(gone);
+        // A piece can outlive the inventory a mod gave it. Clear just the contents layer,
+        // within the usual per-step budget, after checking the entity still has this template.
+        foreach (var (id, p) in Known)
+        {
+            var missing = !Here.Contains(id);
+            if (missing == p.Missing) continue;
+            p.Missing = missing;
+            p.Due = _step;
+            Dirty.Add(id);
+        }
         if (!World.Events)
         {
             foreach (var (entity, p) in Known) Mark(entity, p);
@@ -255,11 +276,16 @@ internal static class ContainerLooks
     internal static void OnContents(EntityId container)
     {
         if (!_running || Others.Contains(container.Value)) return;
-        if ((Known.GetValueOrDefault(container.Value) ?? Meet(container)) is { } p) Mark(container.Value, p);
+        if ((Known.GetValueOrDefault(container.Value) ?? Meet(container)) is { } p)
+        {
+            p.Missing = false;
+            Mark(container.Value, p);
+        }
     }
 
     private static void Mark(uint entity, Piece p)
     {
+        if (p.Missing) return;
         if (Dirty.Add(entity)) p.First = _step;
         else if (!p.Looked && p.Due <= _step) return;  // new: it is looked at in this step anyway
         p.Due = Math.Min(_step + Quiet, p.First + MaxWait);
@@ -286,10 +312,10 @@ internal static class ContainerLooks
             Drop(entity.Value);  // gone, or the id is another's now: the next search meets that one
             return;
         }
-        if (!_kinds.TryGetValue(template, out var kind))
+        if (p.Missing || !_kinds.TryGetValue(template, out var kind))
         {
-            World.Show(entity, GameModelRef.None);
-            Drop(entity.Value);
+            if (World.Show(entity, GameModelRef.None)) Drop(entity.Value);
+            else p.Due = _step + Between;
             return;
         }
         if (World.Read(entity) is not { Initialized: true } contents)
@@ -357,30 +383,58 @@ internal static class ContainerLooks
         var list = World.ItemList;
         foreach (var (selector, s) in Selectors)
         {
+            if (list is null)
+            {
+                s.MissingSince ??= _step;
+                if (_step - s.MissingSince.Value >= Again && !s.Failed)
+                {
+                    s.Items = null;
+                    s.Failed = true;
+                    s.RetryAt = 0;
+                    Changed(selector);
+                    if (!s.Told) World.Log(LogLevel.Warn, "looks by contents: the item list is unavailable. Looks that need it will resume when it returns.");
+                    s.Told = true;
+                }
+                continue;
+            }
+            s.MissingSince = null;
             if (s.Task is { IsCompleted: true } done)
             {
                 s.Task = null;
                 var got = done.IsCompletedSuccessfully ? done.Result
                     : new ItemSelectorItems([], [done.Exception?.GetBaseException().Message ?? "canceled"], false);
-                s.Failed = !got.Ready;
-                if (!got.Ready) s.RetryAt = _step + Again;
-                else if (s.Items is null || !s.Items.SetEquals(got.Items))
+                if (ReferenceEquals(s.List, list))
                 {
-                    s.Items = [.. got.Items];
-                    foreach (var (entity, p) in Known)
-                        if (_kinds.TryGetValue(p.Template, out var kind) && kind.Looks.Any(l => l.Holds == selector)) Mark(entity, p);
-                }
-                if (got.Problems.Count > 0 && !s.Told)
-                {
-                    s.Told = true;
-                    World.Log(LogLevel.Warn, $"looks by contents: the items of a look: {string.Join("; ", got.Problems)}{(got.Ready ? "" : " (that look is left out until they can be read; tried again)")}");
+                    s.Failed = !got.Ready;
+                    if (!got.Ready)
+                    {
+                        s.RetryAt = _step + Again;
+                        if (s.Items is not null) Changed(selector);
+                        s.Items = null;
+                    }
+                    else if (s.Items is null || !s.Items.SetEquals(got.Items))
+                    {
+                        s.Items = [.. got.Items];
+                        Changed(selector);
+                    }
+                    if (got.Problems.Count > 0 && !s.Told)
+                    {
+                        s.Told = true;
+                        World.Log(LogLevel.Warn, $"looks by contents: the items of a look: {string.Join("; ", got.Problems)}{(got.Ready ? "" : " (that look is left out until they can be read; tried again)")}");
+                    }
                 }
             }
-            if (s.Task is null && list is not null && _step >= s.RetryAt && (s.Items is null || !ReferenceEquals(s.List, list)))
+            if (s.Task is null && (!ReferenceEquals(s.List, list) || s.Items is null && _step >= s.RetryAt))
             {
                 s.List = list;
                 s.Task = World.Resolve(selector);
             }
+        }
+
+        static void Changed(ItemSelector selector)
+        {
+            foreach (var (entity, p) in Known)
+                if (_kinds.TryGetValue(p.Template, out var kind) && kind.Looks.Any(l => l.Holds == selector)) Mark(entity, p);
         }
     }
 
@@ -426,10 +480,10 @@ internal sealed class LookGame : ILookWorld
 
     public bool Events => Items.ContentsEventsAvailable;
 
-    public IReadOnlyList<EntityId> Containers()
+    public IReadOnlyList<EntityId>? Containers()
     {
         try { return Items.FindInventories(); }
-        catch (Exception e) when (Expected(e)) { return []; }
+        catch (Exception e) when (Expected(e)) { return null; }
     }
 
     public Guid? Template(EntityId entity)

@@ -342,7 +342,8 @@ This works as it is, with three shelves of the game. Put your own models in thei
 
 A look with two conditions needs both. One without any always fits, so it goes last. A shelf that shows bread when there is bread on it, and else how full it is: put the `holds` look first.
 
-- **Few changes.** Twenty stacks moved in one go are one change of the picture. Kiln looks when the contents have been still for a moment (0.4 s), after 2 s at the latest while somebody keeps sorting, and changes a container at most once a second.
+- **Few changes.** Twenty stacks moved in one go are one change of the picture. Kiln queues a check when the contents have been still for 0.4 s or after 2 s of continuous sorting. It checks up to 16 containers per step and changes each at most once a second.
+- **Unavailable items.** If the item list is still missing after 10 seconds or a selector fails, Kiln warns and skips that condition's look. Other looks keep working. Kiln retries the selector and checks the affected containers again when it succeeds.
 - **The models must fit the container.** A chest whose lid moves is drawn with a skeleton and takes only models with the same one (another chest of the kind). For any other model give the container a `visual.model` without a lid, as above, or `"lid": { "moves": false }`. A model that doesn't fit is refused in the player's game, and the container keeps its own look; it never disappears.
 - **Only the picture changes:** not the collision, the slots, the name or what is inside. No item is touched.
 - **Your code goes first.** A model a mod sets on one placed container ([`PropModels.Set`](../services/prop-model.md)) shows until it is taken back. `PropModels.TryGet` says what a container shows now.
