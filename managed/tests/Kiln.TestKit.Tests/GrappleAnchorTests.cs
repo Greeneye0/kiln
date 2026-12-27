@@ -88,6 +88,49 @@ public sealed class GrappleAnchorTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void ATeleportEndsAPullOnlyFromTheThrowOn()
+    {
+        GrappleFrame f = new(Host, 1, 1, 5000, 0, Point, default, 1);
+        var line = new GrappleStages.Line(f, 1) { Travel = 4 };
+        line.Follow(f, 5);  // the point was only offered
+        line.Taken = true;
+        Assert.False(line.Travelled(5));
+        line.Held = true;
+        line.Follow(f, 6);
+        Assert.True(line.Travelled(6));
+    }
+
+    [Fact]
+    public void ALossWithoutReadableFeetTellsTheLastKnownPlace()
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<TkCommandsMod>();
+        kiln.Step();
+        var events = new List<GrappleChange>();
+        var hook = kiln.As(mod, () => GrappleAnchors.Add(Point, events.Add));
+        WorldPosition feet = new(3, 4, 5);
+        Assert.True(kiln.Grapple.Hold(hook, Host, feet));
+        kiln.Step();
+        var pulls = KitFakes.State<GrappleFakeState>(kiln).Pulls;
+        var (id, shot) = pulls[Host];
+        pulls[Host] = (id, shot with { Feet = null, End = GrappleChangeKind.Travel });
+        kiln.Step(2);
+        Assert.Equal([GrappleChangeKind.Held, GrappleChangeKind.Travel], events.Select(e => e.Kind));
+        Assert.Equal(feet, events[1].Position);
+    }
+
+    [Fact]
+    public void AGuestWhoLeavesTakesNoRopeAwayAndALostServerTakesAll()
+    {
+        GrappleLines.Clear();
+        GrappleLines.Heard(new(Host, true, default, false, BodySlots.None, default, Point, default));
+        AnchorSync.Left(server: false);
+        Assert.Single(GrappleLines.All);
+        AnchorSync.Left(server: true);
+        Assert.Empty(GrappleLines.All);
+    }
+
+    [Fact]
     public void RangeAudienceOldClientReusedSlotExpiryAndUnload()
     {
         using var kiln = new KilnHarness();

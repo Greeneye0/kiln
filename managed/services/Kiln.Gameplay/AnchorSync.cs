@@ -25,12 +25,18 @@ internal static class AnchorSync
                 {
                     if (!ServerWorldLinks.Here && ctx.Sender.IsServer && ReferenceEquals(Network.Server, ctx.Sender)) GrappleLines.Heard(n);
                 }, NetDirection.ToClient);
-            Network.Disconnected += static _ => GrappleLines.Clear();
+            Network.Disconnected += static peer => Left(peer.IsServer);
         }
         catch (Exception e)
         {
             Backend.Current.Log(0, LogLevel.Warn, $"Moving grapple points unavailable for joined players. {e.Message}");
         }
+    }
+
+    // On a host every guest who leaves comes by here too.
+    internal static void Left(bool server)
+    {
+        if (server) GrappleLines.Clear();
     }
 
     internal static ulong Next() => ++_sequence;

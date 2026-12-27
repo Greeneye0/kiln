@@ -379,14 +379,14 @@ public static class GrappleAnchors
                 if (!a.Active) break;
                 var (player, session, feet, why) = observation;
                 if (session == 0 || World.Session(player) != session) continue;
-                if (why is { } end) Finish(a, player, feet, end);
-                else
+                if (why is { } end) Finish(a, player, feet ?? a.Riders.GetValueOrDefault(player).Feet, end);
+                else if (feet is { } at)
                 {
                     var first = !a.Riders.ContainsKey(player);
-                    a.Riders[player] = (session, feet);
-                    if (first) a.Tell(player, feet, GrappleChangeKind.Held);
-                    if (a.Active && a.Reached(feet))
-                        Finish(a, player, feet, GrappleChangeKind.Arrived);
+                    a.Riders[player] = (session, at);
+                    if (first) a.Tell(player, at, GrappleChangeKind.Held);
+                    if (a.Active && a.Reached(at))
+                        Finish(a, player, at, GrappleChangeKind.Arrived);
                 }
             }
         }
@@ -402,7 +402,8 @@ public static class GrappleAnchors
     }
 }
 
-internal readonly record struct AnchorObservation(EntityId Player, ulong Session, WorldPosition Feet, GrappleChangeKind? End);
+// Feet: null when they can't be read any more, which only an end has.
+internal readonly record struct AnchorObservation(EntityId Player, ulong Session, WorldPosition? Feet, GrappleChangeKind? End);
 
 /// <summary>What of a body a point is on. A slot is never answered with the rest pose.</summary>
 internal readonly record struct AnchorSpot(OfferOrigin From, RideSlot? Slot, Vector3 Offset)
