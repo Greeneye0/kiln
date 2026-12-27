@@ -15,7 +15,7 @@ internal sealed record GrappleFrame(EntityId Player, ulong Sequence, ulong Id, u
     internal const double Farthest = .5;
     // Metres a second. The game lets go of a moving anchor of its own above this, so its curve is made for less. Something that
     // stands and swings its head stays below, and keeps the curve, which goes over edges.
-    internal const float FastFrom = 8;
+    internal const float FastFrom = 8;  // kiln-game-value: not a game value: Kiln's own limit, chosen to match the game's rule named above; nothing is read or written with it
     internal bool Fast => Velocity.LengthSquared() > FastFrom * FastFrom;
     internal WorldPosition At(double seconds) => GrappleAnchors.Ahead(Point, Velocity, Math.Clamp(seconds, 0, Farthest));
 
@@ -174,7 +174,7 @@ internal sealed class GrappleStages(WorldKind world, GrappleLayout layout) : IDi
     // Straight at a point on a fast body the way comes from below or behind, and so through the body: the player hangs under it. So
     // the pull goes at a place above the point that comes down to it at the end. Only the pull: the rope, the mod's Arrived and
     // its ArrivalDistance go by the point itself.
-    private const double Rise = .6;     // metres up for each one still to go: about how steeply the game's own curve comes down
+    private const double Rise = .6;     // kiln-game-value: not a game value: Kiln's own choice. Metres up for each one still to go: about how steeply the game's own curve comes down
     private const double Highest = 4;   // metres up: more only takes longer
     private const double Level = 2;     // metres to go: from here at the point, or a small ArrivalDistance is never reached. The longest step at 24 m/s is 1.2 m.
     internal static WorldPosition Over(WorldPosition point, WorldPosition feet)
