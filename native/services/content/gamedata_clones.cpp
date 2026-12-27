@@ -2513,6 +2513,7 @@ struct BuffMirror {
     uint32_t capture_total = 0;
     uint64_t capture_header_bytes = 0;
     uint64_t capture_generation = 0;
+    size_t retired_owners = 0;
     std::vector<uint32_t> capture_slots;
     std::vector<uint8_t> capture_game_saved;
     bool capture_fail_warned = false;
@@ -2893,10 +2894,11 @@ bool build_header(std::string* err) {
     return true;
 }
 
+bool active_record(const Def& d);
+
 // Effective saveability for one buff clone definition (store_mutex and g_mu held).
 bool buff_clone_will_save_locked(const Def& d) {
-    if (d.section != KILN_GD_BUFFS || d.slot == UINT32_MAX || !d.data || d.orphan || d.placeholder || d.state == "error")
-        return false;
+    if (!active_record(d)) return false;
     const GRegistry& B = greg(KILN_GD_BUFFS);
     const TField* fs = B.type ? B.type->field("isSaved") : nullptr;
     if (!fs) return false;
@@ -3398,10 +3400,21 @@ void publish_budget() {
     KilnCapacityInfo n{};
     n.size = sizeof n;
     uint64_t kiln = 0;
+    // Definition layers belong to Kiln, so retiring a code owner need not change any store byte.
+    const bool check_retired = BM.capture_header && BM.retired_owners != g_gone.size();
+    BM.retired_owners = g_gone.size();
+    bool lost_saved_clone = false;
     std::unordered_map<std::string, const Def*> by_guid;
     for (const Def& d : g_defs) {
         kiln += active_record(d);
+        if (check_retired && d.section == KILN_GD_BUFFS && g_gone.count(d.owner) &&
+            std::binary_search(BM.capture_slots.begin(), BM.capture_slots.end(), d.slot)) lost_saved_clone = true;
         if (d.section == KILN_GD_BUFFS && !g_receipts.empty()) by_guid.emplace(std::string(reinterpret_cast<const char*>(d.guid), 16), &d);
+    }
+    if (lost_saved_clone) {
+        BM.capture_inputs = {};
+        sync_buff_capture_locked();
+        buff_slots_notify_content_changed();
     }
     if (BM.ok)
         kiln::capacity::publish(&n, BM.room, 0, kiln, BM.used >= kiln ? BM.used - kiln : UINT64_MAX, kiln::capacity::Scope::process(), 0,

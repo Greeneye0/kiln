@@ -633,6 +633,9 @@ void test_end_to_end_clones_and_store() {
     bc::hook_armed_flag().store(true);
     buffs_sync();
     check(find_listing("ExpDebuff").value("willSave", false), "definition follows restored capture");
+    clones_owner_revoked(10);
+    check(!bc::global_swap().header() && !policy_saves(id_deb), "retiring the owner removes its reserved records from saves");
+    g_gone.clear();
 }
 
 void test_sync_work() {
