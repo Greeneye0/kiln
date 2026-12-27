@@ -23,7 +23,9 @@
         "type": "object",
         "required": ["path"],
         "properties": { "path": { "type": "string" }, "comment": { "type": ["string", "null"] }, "synced": { "type": "boolean" },
-          "personal": { "type": "string", "description": "[Personal(\"why\")] on the section (mod API 0.2.56): the author's hint for a server's admin that its entries are the player's own; \"\" without a reason. Absent: none." } }
+          "personal": { "type": "string", "description": "[Personal(\"why\")] on the section (mod API 0.2.56): the author's hint for a server's admin that its entries are the player's own; \"\" without a reason. Absent: none." },
+          "collapsed": { "type": "boolean", "default": false, "description": "[Collapsed] on the section, its class or a section around it (mod API 1.0.0): a form shows only the section's caption until the player opens it. Display only. Readers that do not know it show the section open." },
+          "showWhen": { "$ref": "#/$defs/showWhen", "description": "[ShowWhen] on the section (mod API 1.0.0): it counts for every entry in it and in the sections inside it, besides their own." } }
       },
       "default": []
     },
@@ -50,8 +52,21 @@
           "softMax": { "type": "boolean", "default": false, "description": "[Range(..., SoftMax = true)] (mod API 0.2.26): max is where the slider ends, not a limit; higher values (typed, in the file) are kept. Absent or false: max is enforced. Readers that do not know it enforce max." },
           "options": { "type": "array", "items": { "type": "string" }, "description": "enum values." },
           "personal": { "type": "string", "description": "[Personal(\"why\")] on the entry, a section around it or the config class (mod API 0.2.56): the author's hint for a server's admin that the entry is the player's own choice; \"\" without a reason. Absent: none. A hint only: a server's locked settings can still send the entry (docs/kiln/server-locked-settings.md)." },
-          "serverReads": { "type": "boolean", "description": "[Personal(ServerReads = true)] (since 0.2.0-dev.33.28): a player's game sends the entry's value to the server it joins, whose mods read it (docs/kiln/config.md). Absent: false, the value stays on the player's PC." }
+          "serverReads": { "type": "boolean", "description": "[Personal(ServerReads = true)] (since 0.2.0-dev.33.28): a player's game sends the entry's value to the server it joins, whose mods read it (docs/kiln/config.md). Absent: false, the value stays on the player's PC." },
+          "showWhen": { "$ref": "#/$defs/showWhen", "description": "[ShowWhen] on the entry (mod API 1.0.0), its own only: the ones on the sections around it count too, and an entry whose showWhen names one that is itself not used is not used either." }
         }
+      }
+    }
+  },
+  "$defs": {
+    "showWhen": {
+      "type": "object",
+      "description": "The entry or section is used only while another entry has one of the values: a form greys it out otherwise, with a line that says what it needs, or leaves it out (hide). It follows the value the form shows. Display only: files, values and checks are as without it. Absent: always used. Readers that do not know it show the entry as always.",
+      "required": ["path", "values"],
+      "properties": {
+        "path": { "type": "string", "minLength": 1, "description": "The other entry's dotted path." },
+        "values": { "type": "array", "minItems": 1, "items": { "type": ["boolean", "number", "string"] }, "description": "The values it needs, any one of them, as they stand in the file." },
+        "hide": { "type": "boolean", "default": false, "description": "Leave it out while it is not used, instead of greying it out." }
       }
     }
   },
