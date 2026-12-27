@@ -23,11 +23,30 @@ async function open(page: Page, query = "", route = "/catalog") {
 
 const opened = (page: Page) => page.evaluate(() => (window as unknown as { __kilnMock: { opened: () => string[] } }).__kilnMock.opened());
 const nxm = (page: Page, url: string) => page.evaluate((u) => (window as unknown as { __kilnNexusMock: { nxm: (u: string) => boolean } }).__kilnNexusMock.nxm(u), url);
+/** Links that wait in the inbox. */
+const waiting = (page: Page) => page.evaluate(() => (window as unknown as { __kilnNexusMock: { state: () => { links: number } } }).__kilnNexusMock.state().links);
+type Hold = { __kilnMock: { holdTasks: (kind: string, hold: { gate: string }) => void; openGate: (gate: string) => void } };
+/** Every download from now on stays unfinished until `finishDownloads`. */
+const holdDownloads = (page: Page) => page.evaluate(() => (window as unknown as Hold).__kilnMock.holdTasks("nexus_install", { gate: "download" }));
+const finishDownloads = (page: Page) => page.evaluate(() => (window as unknown as Hold).__kilnMock.openGate("download"));
 const future = () => Math.floor(Date.now() / 1000) + 3600;
 const grid = (page: Page) => page.getByRole("list", { name: "Mods" });
 const card = (page: Page, name: string) => grid(page).getByRole("listitem", { name, exact: true });
 
 test.describe("desktop", () => {
+  test("a second nxm link starts while the first still downloads", async ({ page }) => {
+    await open(page);
+    await holdDownloads(page);
+    await nxm(page, `nxm://enshrouded/mods/313/files/1003?key=k&expires=${future()}`);
+    await expect.poll(() => waiting(page)).toBe(0);
+    await nxm(page, `nxm://enshrouded/mods/317/files/1017?key=k&expires=${future()}`);
+    await expect.poll(() => waiting(page)).toBe(0);
+    await finishDownloads(page);
+    await expect(page.getByText("Added Night Sky").first()).toBeVisible();
+    await expect(page.getByText("Added Cozy Camp").first()).toBeVisible();
+    await expect(page.getByText("That link is gone")).toHaveCount(0);
+  });
+
   test("Kiln mods by default; all, installed and search; an update is shown, never applied by itself", async ({ page }) => {
     await open(page);
     await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Catalog" })).toHaveClass(/active|on/);
@@ -309,10 +328,12 @@ test.describe("Deck mode", () => {
 
   test("switching UI during an nxm task preserves the added dialog", async ({ page }) => {
     await open(page, "", "/");
+    await holdDownloads(page);
     await nxm(page, `nxm://enshrouded/mods/313/files/1003?key=k&expires=${future()}`);
-    await expect.poll(() => page.evaluate(() => (window as unknown as { __kilnNexusMock: { state: () => { links: number } } }).__kilnNexusMock.state().links)).toBe(0);
+    await expect.poll(() => waiting(page)).toBe(0);
     await page.evaluate(() => { location.hash = "#/deck"; });
     await expect(page.locator(".deck")).toBeVisible();
+    await finishDownloads(page);
     await expect(page.locator('[data-deck-dialog="catalog-added"]')).toContainText("Added Night Sky");
   });
 });
