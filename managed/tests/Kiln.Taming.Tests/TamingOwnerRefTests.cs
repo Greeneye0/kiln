@@ -36,6 +36,14 @@ public sealed class TamingOwnerRefTests
     }
 
     [Fact]
+    public void Unknown_character_ids_do_not_identify_a_player_and_a_reused_stamp_cannot_override_an_account()
+    {
+        Assert.Null(Named(new PlayerRef(111, Guid.Empty, new EntityRef(Slot3, 0)), Bob with { SteamId = 0 }, null, 0));
+        Assert.Null(Named(new PlayerRef(111, Guid.Empty, new EntityRef(Slot3, 41)), Bob, null, 41));
+        Assert.Null(Named(new PlayerRef(222, Guid.Empty, new EntityRef(Slot3, 41)), Bob with { State = PlayerState.Leaving }, null, 41));
+    }
+
+    [Fact]
     public void A_ref_without_an_entity_is_looked_for_by_the_person()
     {
         Assert.Same(AliceElsewhere, Named(new PlayerRef(111, Guid.Empty, EntityRef.None), Bob, AliceElsewhere, 0));

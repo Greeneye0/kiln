@@ -71,15 +71,15 @@ internal sealed class GameTamingWorld : ITamingWorld
     internal static Player? NamedPlayer(PlayerRef player, Func<EntityId, Player?> bySlot, Func<PlayerRef, Player?> byPerson,
         Func<Player, ulong> serialOf, Func<Player, Guid> characterOf)
     {
-        if (player.Entity.IsNone) return byPerson(player);
         var knowsPerson = player.SteamId != 0 || player.HasCharacter;
-        if (bySlot(player.Entity.Id) is { } p)
+        if (!player.Entity.IsNone && bySlot(player.Entity.Id) is { InGame: true } p)
         {
-            var same = player.Entity.HasSerial ? serialOf(p) == player.Entity.Serial
-                : !knowsPerson || (player.SteamId != 0 && p.SteamId != 0 ? player.SteamId == p.SteamId : characterOf(p) == player.CharacterId);
-            if (same) return p;
+            // Entity serials belong to one world. A later world can reuse one for a different person.
+            var samePerson = !knowsPerson || (player.SteamId != 0 && p.SteamId != 0
+                ? player.SteamId == p.SteamId : player.HasCharacter && characterOf(p) == player.CharacterId);
+            if (samePerson && (!player.Entity.HasSerial || serialOf(p) == player.Entity.Serial)) return p;
         }
-        return knowsPerson ? byPerson(player with { Entity = EntityRef.None }) : null;
+        return knowsPerson && byPerson(player with { Entity = EntityRef.None }) is { InGame: true } found ? found : null;
     }
 
     public TamingOwner? Returned(PlayerRef person)
