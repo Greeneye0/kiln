@@ -21,6 +21,16 @@
         ]
       }
     },
+    "ui/ActionHintDrawCall": {
+      "reads": {
+        "rcx": [
+          "lea rcx, [rsp+0xc0]"
+        ],
+        "rdx": [
+          "lea rdx, [rsp+0x40]"
+        ]
+      }
+    },
     "ui/ActionHints": {
       "reads": {
         "rcx": [

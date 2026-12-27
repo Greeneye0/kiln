@@ -8952,7 +8952,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.55",
+      "version": "0.1.56",
       "since": "0.1.0",
       "history": [
         {
@@ -9122,6 +9122,9 @@
         },
         {
           "version": "0.1.55"
+        },
+        {
+          "version": "0.1.56"
         }
       ],
       "fields": {
@@ -27227,6 +27230,38 @@
           "returnSize": 0,
           "stackArgs": 0,
           "tapMasks": []
+        },
+        "ui.actionHintDraw": {
+          "id": 1200,
+          "since": "0.1.56",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/ActionHintDraw",
+          "modes": [],
+          "taps": [
+            "bindingDraw"
+          ],
+          "thread": "clientMain",
+          "params": [
+            "action:u8@cl",
+            "params:opaquePtr@rdx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [
+            {
+              "name": "bindingDraw",
+              "mode": "observe",
+              "checked": false,
+              "reads": [
+                "record:opaquePtr@rcx",
+                "params:opaquePtr@rdx"
+              ],
+              "writes": []
+            }
+          ]
         }
       },
       "retired": {},

@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.55",
+  "version": "0.1.56",
   "stability": "stable",
   "kind": "function",
   "doc": "Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.",
@@ -18703,6 +18703,53 @@
             }
           ],
           "notes": "At ActionHint+0x13b: overwrites the copied key-binding record in stack memory at [rbp + hint.copy] for Kiln hints (no register writes).",
+          "mutatesMemory": true
+        }
+      ]
+    },
+    {
+      "id": "ui.actionHintDraw",
+      "displayName": "Action Hint Binding Draw",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/ActionHintDraw",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "capability": "ui.game_hints",
+      "doc": "Draws one action's input hint from its action id: fills default text when unset, re-copies the binding record from the game's binding table onto its stack, and calls doActionBindingInputHint.",
+      "params": [
+        {
+          "name": "action",
+          "type": "u8",
+          "reg": "cl"
+        },
+        {
+          "name": "params",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "void",
+      "taps": [
+        {
+          "name": "bindingDraw",
+          "symbol": "ui/ActionHintDrawCall",
+          "mode": "observe",
+          "checked": false,
+          "reads": [
+            {
+              "name": "record",
+              "reg": "rcx",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "params",
+              "reg": "rdx",
+              "type": "opaquePtr"
+            }
+          ],
+          "notes": "At ActionHintDraw+0x160 (call doActionBindingInputHint): overwrites the copied binding record in stack memory at [rcx] for Kiln hints and sets the hide-glyph byte in [rdx] for keys without a cap (no register writes).",
           "mutatesMemory": true
         }
       ]

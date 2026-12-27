@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.55, stable
+- Version: 0.1.56, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -528,6 +528,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `core.gameLog` | Core: Game Log | both | any | internal | call, observe, before, after, cancel | `log.write` | `GameLog` | - |
 | `ui.actionHints` | Action Hints Bar | client | clientMain | internal | taps only | `-` | `ui/ActionHints` | entry, actionRowEnd |
 | `ui.actionHint` | Single Action Hint Draw | client | clientMain | internal | taps only | `ui.game_hints` | `ui/ActionHint` | entry, copied |
+| `ui.actionHintDraw` | Action Hint Binding Draw | client | clientMain | internal | taps only | `ui.game_hints` | `ui/ActionHintDraw` | bindingDraw |
 | `ui.registryDestroy` | UI Image Registry Destroy | client | clientMain | internal | taps only | `ui.native_images` | `ui/UiRegistryDestroy` | entry |
 | `ui.mapHoverCard` | Map Hover Card Draw | client | clientMain | internal | taps only | `map.hover` | `ui/MapHoverRead` | entry |
 | `ui.drawDamageNumber` | Draw Single Damage Number | client | clientMain | internal | taps only | `ui.damage_numbers` | `ui/DrawDamageNumber` | afterAnim, immuneTextCall, immuneDrawCall, beforeLabelStamps |
@@ -6015,6 +6016,20 @@ Draws one action hint item in the HUD hint bar (Greeneye's doActionHint).
 |---|---|---|---|---|---|---|
 | `entry` | `ui/ActionHint` | observe | no | `ui.game_hints` | entry:constOpaquePtr (rcx) | - |
 | `copied` | `ui/ActionHintCopied` | observe (mutates memory) | no | `ui.game_hints` | frameBase:opaquePtr (rbp) | - |
+
+### `ui.actionHintDraw`
+
+Draws one action's input hint from its action id: fills default text when unset, re-copies the binding record from the game's binding table onto its stack, and calls doActionBindingInputHint.
+
+- Stable id: `0x003604b0`
+- Symbol: `ui/ActionHintDraw` (client, clientMain, win64)
+- Stability: internal; capability: `ui.game_hints`
+- Parameters: action: u8 (cl), params: opaquePtr (rdx)
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `bindingDraw` | `ui/ActionHintDrawCall` | observe (mutates memory) | no | `ui.game_hints` | record:opaquePtr (rcx), params:opaquePtr (rdx) | - |
 
 ### `ui.registryDestroy`
 
