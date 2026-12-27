@@ -23,4 +23,6 @@ pathlib.Path(sys.argv[2]).write_text('\n'.join([
 PY
 g++ -std=c++20 -O1 -g -Wall -Wextra -Wno-missing-field-initializers -I"$out" -I"$here/../../../core/abi" \
     -I"$here/../../../third_party/imgui/vulkan-headers/include" "$here/rings_gpu_test.cpp" -o "$out/rings_gpu_test" -ldl
-"$out/rings_gpu_test" "${1:-}" "${2:-}"
+# The loader logs validation errors without changing the process exit code.
+"$out/rings_gpu_test" "${1:-}" "${2:-}" 2>&1 | tee "$out/rings_gpu.log"
+if grep -q 'Validation Error:' "$out/rings_gpu.log"; then exit 1; fi
