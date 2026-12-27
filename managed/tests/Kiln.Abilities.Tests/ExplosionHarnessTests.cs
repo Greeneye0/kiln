@@ -103,6 +103,32 @@ public sealed class ExplosionHarnessTests
     }
 
     [Fact]
+    public async Task AQueuedBlastWithoutIdentityDataReturnsTheGamesRefusal()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Step();
+        var spec = new ExplosionSpec { Radius = 3f, Owner = new EntityId(0x9000) };
+        for (var i = 0; i < Explosions.ExplosionsPerTick; i++) Assert.True(Explode(kiln, spec).Exploded);
+        var old = IdentitySources.Entities;
+        try
+        {
+            IdentitySources.Entities = new MissingIdentity();
+            var queued = kiln.Run(() => Explosions.Explode(At, spec));
+            kiln.Step();
+            Assert.True(queued.IsCompleted);
+            var r = await queued;
+            Assert.False(r.Exploded);
+            Assert.Contains("original owner", r.Reason);
+        }
+        finally { IdentitySources.Entities = old; }
+    }
+
+    private sealed class MissingIdentity : IEntitySerialSource
+    {
+        public bool TryGetSerial(EntityId entity, out ulong serial) => throw new NotSupportedException();
+    }
+
+    [Fact]
     public async Task AQueuedBlastOfAPlayerWhoLeftIsRefusedAsInTheGame()
     {
         // Explosions.OwnerSerial: a player's id is their slot, so a waiting blast must not go off for whoever has it next

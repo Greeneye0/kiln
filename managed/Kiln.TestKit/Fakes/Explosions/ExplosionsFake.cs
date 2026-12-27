@@ -55,13 +55,8 @@ internal sealed class ExplosionsFake : IKitFake
         public KilnHarness Harness => harness;
 
         public string? Unavailable() => null;
-        // as Explosions' own world: a player's id is their slot, which the next player in it gets, so the serial is
-        // EntityRef's (the session stamp of a player, a spawn's); 0 for an owner that is gone
-        public ulong OwnerSerial(EntityId owner)
-        {
-            var now = EntityRef.Of(owner);
-            return now.IsNone ? 0 : now.Serial != 0 ? now.Serial : ExplosionCore.Unstamped;
-        }
+        // Use the same session stamps and the same answer when the entity service is unavailable.
+        public ulong OwnerSerial(EntityId owner) => ExplosionWorld.Instance.OwnerSerial(owner);
         public ulong Step => harness.CurrentStep;
 
         public ExplosionBudget LocalBudget { get; } = new();
