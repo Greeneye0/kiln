@@ -33,7 +33,7 @@ A TARGET is a `[target.x]`, a step, or an entry with `discover` (all its steps).
 the repository, `--cores N` and `--ram-gb N` limit the engine, `--has TAG` says what this machine offers. Without them the engine takes the
 share of the job it runs in: `PIPE_CORES`, else `CMAKE_BUILD_PARALLEL_LEVEL`, and never more than its control group allows; else the whole
 machine. `--anew STEP` takes that step's result from no store. `--ahead` leaves only what is built without version, commit and date: what can be
-made before the release's commit exists. `run --cold --post DIR` is the proof from nothing, `plan --machines N --json` the forecast for 1 to N
+made before the release's commit exists. `run --cold --post DIR` is the proof from nothing (`--same-bytes`: to the last byte), `plan --machines N --json` the forecast for 1 to N
 machines. Releases have their own part below: "A release".
 
 `pipe get` brings the outputs of the steps that a target names (its checks are not run). Without `@COMMIT` it means the working tree as it is, with
@@ -420,6 +420,10 @@ carries over any connection. The connection, the door and every helper may go aw
   again, a check that passed keeps its answer. So a full check that ended `UNSURE` ends in moments after `pipe accept`: the same command goes on with it. A step that was red in an earlier run with the same inputs says so.
 - **The cold proof**: an empty store, no effects (their results are taken from the release), then every output is held against the release's:
   bytes first, then `tools/release/lib/compare_release.py`. One `different` makes the run `FAIL`.
+  With `--same-bytes` nothing less than the release's bytes is enough: `alike` and `unknown` make it `FAIL` too, and a check whose files another
+  step makes something of or delivers (the server image) is held to its files, not only to its answer. A step that takes in what changes from day to day writes
+  down what it took, as `ingredients.txt` among its outputs. This run gives it the release's list as `$PIPE_AGAIN`: it takes exactly that,
+  or says `INFRA` when it cannot be had any more, which is `unknown` here, not `different`.
 
 The post box: `out/<n>.json` to the door, kept until it says `ack`; `in/<n>.json` from it; `door` (its time: when the door was last heard;
 over 20 s ago means away; an engine waits up to 30 s for its first word), `lock`, `pipe`, `run`, `end.json`. Every message has `"schema": 1`. `pipe talk` writes and reads one JSON object a line:

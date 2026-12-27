@@ -90,6 +90,8 @@ def arguments(argv):
         if name == "run":
             c.add_argument("--cold", action="store_true", help="the proof from nothing: an empty store, no effects, then every result against the "
                                                                "release's (with --post)")
+            c.add_argument("--same-bytes", action="store_true", help="with --cold: every file must be the release's to the last byte, from the same "
+                                                                     "ingredients; alike is not enough")
             running(c)
             c.add_argument("--stages", metavar="DIR", help="a build still makes the input folders: DIR/<stage>.json lists a stage's files once they "
                                                            "are finished, and each step starts when its files are there")
@@ -173,6 +175,8 @@ def arguments(argv):
     a = p.parse_args(argv)
     if getattr(a, "cold", False) and (not a.post or a.fresh or a.ahead or a.only or a.anew):
         p.error("--cold needs --post, and none of --fresh, --ahead, --only, --anew")
+    if getattr(a, "same_bytes", False) and not a.cold:
+        p.error("--same-bytes is a word for --cold")
     if getattr(a, "stages", None) and (a.post or a.ahead) or getattr(a, "early_cores", None) is not None and (not a.stages or a.early_cores < 1):
         p.error("--stages goes with neither --post nor --ahead, and --early-cores (above 0) with --stages only")
     if a.command == "work" and set(filter(None, a.kinds.split(","))) - set(formats.KINDS):
@@ -407,7 +411,7 @@ def cmd_run(a):
         publish.by_hand(l.graph, steps)
         asks = publish.asks(sys.modules[__name__], l, a.target, steps) if l.release and not a.cold else publish.accepted(sys.modules[__name__], l, a.target)
         return start(l, machine, a.target, only=a.only, fresh=a.fresh, keep_going=a.keep_going, anew=a.anew, ahead=a.ahead, proof=a.cold, post=a.post,
-                     early_cores=a.early_cores, again_checks=a.again_checks, **asks)[0]
+                     early_cores=a.early_cores, again_checks=a.again_checks, same_bytes=a.same_bytes, **asks)[0]
 
 
 def cmd_check(a):
@@ -467,9 +471,9 @@ def cmd_fix(a):
 
 
 def start(l, machine, target, *, only=(), fresh=False, keep_going=False, anew=(), ahead=False, proof=False, post=None, early_cores=None, more=None, began=None, base=(),
-          again_checks=False, **asks):
+          again_checks=False, same_bytes=False, **asks):
     """Runs a target of a loaded repository: (exit code, Run). proof: --cold; post: the post box of the door; early_cores: with l.stages. `more` tells apart runs whose
-    files are the same; base: the commits that a check compared with; `began(engine)` is called right before the first step; `asks` are the engine's before, after and excuse."""
+    files are the same; same_bytes: with --cold; base: the commits that a check compared with; `began(engine)` is called right before the first step; `asks` are the engine's before, after and excuse."""
     where, folder = places()
     steps = pick(l, target, only, anew, ahead)
     if l.graph.unnamed and l.graph.unnamed_rule == "fail":
@@ -491,6 +495,9 @@ def start(l, machine, target, *, only=(), fresh=False, keep_going=False, anew=()
     identity += [w for w, there in (("cold", proof), ("ahead", ahead)) if there] + [f"anew {n}" for n in sorted(anew)] + ([more] if more is not None else [])
     identity += [f"trust {store.trust}"] if store.trust else []   # what a release's lane made is no answer for the other one, nor the other way round
     identity += ["again-checks"] if again_checks else []
+    if same_bytes:   # two releases of one commit can have different ingredients: never follow the other's proof
+        before = cold.made(door.line, steps)
+        identity.append(["same bytes", {n: (r["verdict"], r["digest"]) for n, r in before.items()}])
     fresh = fresh or proof
     usage = door and door.usage(steps, machine.cls)
     seen = plans.sizes(store, steps, machine.cls, usage)
@@ -513,6 +520,8 @@ def start(l, machine, target, *, only=(), fresh=False, keep_going=False, anew=()
         plan["base"] = list(base)
     if store.trust:
         plan["trust"] = store.trust
+    if same_bytes:
+        plan["same_bytes"] = True
     if l.stages:
         plan.update(stages=list(l.stages.open), forecast_s=round(plans.forecast([plans.Row(s, None, "run", "", est[s.name], False, seen.get(s.name)) for s in steps], machine)[0], 1))
 
@@ -541,12 +550,11 @@ def start(l, machine, target, *, only=(), fresh=False, keep_going=False, anew=()
     if proof:
         store = Store(f"{run.path}/store")
         door.shared.store = store
-        try:
+        if not same_bytes:
             before = cold.made(door.line, steps)
-        except posts.Away as e:
-            raise formats.infra(f"the proof needs the release's results, and the door did not give them: {e}") from None
         given = {s.name: before[s.name] for s in steps if s.kind == "effect" and s.name in before
                  and door.shared.fetch({o["sha256"]: o["size"] for o in before[s.name]["outputs"]})}
+        lists = cold.lists(steps, before, door.shared) if same_bytes else {}
     if door:
         door.post.says_run(run.path)
         for accept in door.accepts():
@@ -574,13 +582,14 @@ def start(l, machine, target, *, only=(), fresh=False, keep_going=False, anew=()
     for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(s, lambda n, _: engine.halt_now(f"it was ended here with {signal.Signals(n).name}"))
     if proof:
+        engine.lists = lists
         door.listen(engine)
     run.journal.write("begin", run=run.name, target=target, commit=l.tree.commit, tree=l.tree.tree, dirty=l.tree.dirty, machine=machine.name,
                       pid=os.getpid(), cores=machine.cores, ram_gb=machine.ram_gb, **{"class": machine.cls})
     compare = None
     if proof:
         compare = lambda: cold.compare(run, steps, before, store, door.shared, f"{l.tree.repo}/tools/release/lib/compare_release.py",  # noqa: E731
-                                       f"{run.path}/compare")
+                                       f"{run.path}/compare", cold.products(l.graph) if same_bytes else None)
     if began:
         began(engine)
     verdict = engine.go(can, compare)
