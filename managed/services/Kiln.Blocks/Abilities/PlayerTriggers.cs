@@ -16,7 +16,7 @@ internal static class PlayerTriggers
     {
         public uint Item;
         public bool Off;
-        public readonly Dictionary<uint, long> Last = new();
+        public readonly Dictionary<uint, (long At, Session Player)> Last = new();
     }
 
     private sealed record While(string Mod, PlayerStateId State, Guid Give, Guid Take);
@@ -27,7 +27,8 @@ internal static class PlayerTriggers
     private static readonly Dictionary<PlayerStateId, List<While>> Whiles = new();
     // whether a while-block's status is on, per player session (the slot entity and when that player joined): the next
     // player in a slot starts without it
-    private static readonly Dictionary<(uint Entity, Guid Give), (bool On, ulong Joined)> Held = new();
+    internal readonly record struct Session(long World, uint Handle, ulong Joined);
+    private static readonly Dictionary<(uint Entity, Guid Give), (bool On, Session Player)> Held = new();
     private static IDisposable? _states, _actions, _eating, _eaten, _reconcile;
     private static bool _warned;
 
@@ -215,12 +216,17 @@ internal static class PlayerTriggers
         low.AfterCommit(() =>
         {
             Warn();
-            lock (Gate)
-            {
-                if (!Whiles.TryGetValue(id, out var list)) Whiles[id] = list = new();
-                list.Add(new While(mod, id, give, take));
-            }
+            AddWhile(mod, id, give, take);
         });
+    }
+
+    internal static void AddWhile(string mod, PlayerStateId id, Guid give, Guid take)
+    {
+        lock (Gate)
+        {
+            if (!Whiles.TryGetValue(id, out var list)) Whiles[id] = list = new();
+            list.Add(new While(mod, id, give, take));
+        }
     }
 
     /// <summary>A mod is making its blocks again.</summary>
@@ -232,7 +238,10 @@ internal static class PlayerTriggers
                 foreach (var list in table.Values) list.RemoveAll(e => e.Mod == mod);
             Eating.RemoveAll(e => e.Mod == mod);
             Eaten.RemoveAll(e => e.Mod == mod);
+            var removed = Whiles.Values.SelectMany(list => list).Where(w => w.Mod == mod).Select(w => w.Give).ToHashSet();
             foreach (var list in Whiles.Values) list.RemoveAll(w => w.Mod == mod);
+            foreach (var state in Whiles.Where(kv => kv.Value.Count == 0).Select(kv => kv.Key).ToList()) Whiles.Remove(state);
+            foreach (var key in Held.Keys.Where(k => removed.Contains(k.Give)).ToList()) Held.Remove(key);
         }
     }
 
@@ -272,12 +281,14 @@ internal static class PlayerTriggers
         return true;
     }
 
-    private static bool Cooled(Entry e, EntityId who)
+    private static bool Cooled(Entry e, Player who) => Cooled(e.Last, e.Cooldown, who, Environment.TickCount64);
+
+    internal static bool Cooled(Dictionary<uint, (long At, Session Player)> times, TimeSpan cooldown, Player who, long now)
     {
-        if (e.Cooldown <= TimeSpan.Zero) return true;
-        var now = Environment.TickCount64;
-        if (e.Last.TryGetValue(who.Value, out var last) && now - last < e.Cooldown.TotalMilliseconds) return false;
-        e.Last[who.Value] = now;
+        if (cooldown <= TimeSpan.Zero) return true;
+        var player = new Session(Lifecycle.ServerSession, who.Handle, who.JoinedStep);
+        if (times.TryGetValue(who.Entity.Value, out var last) && last.Player == player && now - last.At < cooldown.TotalMilliseconds) return false;
+        times[who.Entity.Value] = (now, player);
         return true;
     }
 
@@ -313,7 +324,7 @@ internal static class PlayerTriggers
                 if (!Holds(t, e.Player) || !Matches(t, e.Player)) continue;
                 if (e.Entered)
                 {
-                    if (Cooled(t, e.Player.Entity)) Run(t.Do, e.Player.Entity, t.Block);
+                    if (Cooled(t, e.Player)) Run(t.Do, e.Player.Entity, t.Block);
                 }
                 else Run(t.End, e.Player.Entity, t.Block);
             }
@@ -326,22 +337,27 @@ internal static class PlayerTriggers
 
     private static void Hold(While w, Player who, bool on)
     {
-        lock (Gate)
-            if (!Changes(Held, who.Entity.Value, w.Give, who.JoinedStep, on)) return;
+        if (!Changes(who, w.Give, on)) return;
         Run(on ? w.Give : w.Take, who.Entity, w.State.ToString());
+    }
+
+    internal static bool Changes(Player who, Guid give, bool on)
+    {
+        lock (Gate) return Changes(Held, who.Entity.Value, give, who.JoinedStep, on, who.Handle);
     }
 
     /// <summary>Whether the status changes for this player session (and records it): not when the same session already has
     /// it so. Another session in the slot (a player who joined since) counts as a change.</summary>
-    internal static bool Changes(Dictionary<(uint, Guid), (bool On, ulong Joined)> held, uint entity, Guid give, ulong joined, bool on)
+    internal static bool Changes(Dictionary<(uint, Guid), (bool On, Session Player)> held, uint entity, Guid give, ulong joined, bool on, uint handle = 0)
     {
-        if (held.TryGetValue((entity, give), out var was) && was.On == on && was.Joined == joined) return false;
-        held[(entity, give)] = (on, joined);
+        var state = (on, new Session(Lifecycle.ServerSession, handle, joined));
+        if (held.TryGetValue((entity, give), out var was) && was == state) return false;
+        held[(entity, give)] = state;
         return true;
     }
 
     /// <summary>Forgets the players no longer in game.</summary>
-    internal static void Prune(Dictionary<(uint, Guid), (bool On, ulong Joined)> held, IReadOnlyCollection<uint> inGame)
+    internal static void Prune(Dictionary<(uint, Guid), (bool On, Session Player)> held, IReadOnlyCollection<uint> inGame)
     {
         foreach (var key in held.Keys.Where(k => !inGame.Contains(k.Item1)).ToList()) held.Remove(key);
     }
@@ -351,7 +367,7 @@ internal static class PlayerTriggers
         if (Copy(Actions, e.Trigger) is not { } entries) return;
         foreach (var t in entries)
         {
-            if (t.Off || (t.ItemName != null && e.Item.Id != t.Item) || !Matches(t, e.Player) || !Cooled(t, e.Player.Entity)) continue;
+            if (t.Off || (t.ItemName != null && e.Item.Id != t.Item) || !Matches(t, e.Player) || !Cooled(t, e.Player)) continue;
             if (t.Stop) Stop(e, t);
             Run(t.Do, e.Player.Entity, t.Block);
         }
@@ -372,7 +388,7 @@ internal static class PlayerTriggers
                 Run(t.Refused, e.Player.Entity, t.Block);
                 continue;
             }
-            if (!matches || !Cooled(t, e.Player.Entity)) continue;
+            if (!matches || !Cooled(t, e.Player)) continue;
             if (t.Stop) Stop(e, t);
             Run(t.Do, e.Player.Entity, t.Block);
         }
@@ -389,7 +405,7 @@ internal static class PlayerTriggers
         List<Entry> entries;
         lock (Gate) entries = Eaten.ToList();
         foreach (var t in entries)
-            if (!t.Off && (t.ItemName == null || e.Item.Id == t.Item) && Matches(t, e.Player) && Cooled(t, e.Player.Entity)) Run(t.Do, e.Player.Entity, t.Block);
+            if (!t.Off && (t.ItemName == null || e.Item.Id == t.Item) && Matches(t, e.Player) && Cooled(t, e.Player)) Run(t.Do, e.Player.Entity, t.Block);
     }
 
     // The events say what changes. A player who joins in the state, or joins with a status left in their save from a state they are no longer in, has seen no change: every 2 s the roster is compared.
