@@ -102,6 +102,7 @@ bool preview_texture(KilnHandle, uint64_t*) { return false; }
 // draws as its empty place and the table's members are stand-ins
 namespace rtex {
 KilnResult KILN_CALL texture_photo(KilnOwner, KilnHandle, const KilnRenderCapture*, KilnRenderPhoto*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL camera_photo(KilnOwner, KilnHandle, const KilnCameraPhotoRequest*, KilnCameraPhoto*) { return KILN_ERR_UNAVAILABLE; }
 bool texture_sample(KilnHandle, uint64_t*) { return false; }
 KilnResult KILN_CALL create(KilnOwner, uint32_t, uint32_t, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL capture(KilnHandle, const KilnRenderCapture*) { return KILN_ERR_NOT_FOUND; }

@@ -103,6 +103,7 @@ void after_present() {}
 }
 namespace kui::rtex {
 KilnResult KILN_CALL texture_photo(KilnOwner, KilnHandle, const KilnRenderCapture*, KilnRenderPhoto*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL camera_photo(KilnOwner, KilnHandle, const KilnCameraPhotoRequest*, KilnCameraPhoto*) { return KILN_ERR_UNAVAILABLE; }
 void frame_begin(const Frame&) {}
 bool due() { return false; }
 bool record(const Frame&) { return false; }
