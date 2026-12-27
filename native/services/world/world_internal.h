@@ -246,6 +246,7 @@ KilnResult KILN_CALL unbind_program_world(KilnHandle binding);
 // ---- writes.cpp: tracked writes (kiln.world v3) ----
 bool writes_available();
 void writes_resolve();
+void writes_owner_retire(KilnOwner owner);
 std::vector<std::string> writes_declare(const std::string& who, const std::vector<std::string>& names);  // refused names
 void writes_world_changing();               // a new server world, before g_world names it
 void writes_refuse_list(const std::string& mod, const std::string& why);  // boot: the mod's "writes" was not read

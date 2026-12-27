@@ -1103,11 +1103,11 @@ void deliver_sets(std::vector<SetFinished>& done) {
             layout_gate_notes(f, r);
             auto lr = std::make_unique<KilnLayoutResultV1>();  // 6.4 KiB: on the heap, once per layout
             fill_layout_result(f, r, lr.get());
-            if (f.req.layout_done && !guarded_layout_done(f.req.layout_done, lr.get(), f.req.user, &code))
+            if (f.req.layout_done && !kiln::retire::gone(f.req.submitter) && !guarded_layout_done(f.req.layout_done, lr.get(), f.req.user, &code))
                 LOGE("an equipment layout callback (submitter %llu) faulted (0x%08lx); ignored", static_cast<unsigned long long>(f.req.submitter), code);
             continue;
         }
-        if (f.req.done && !guarded_set_done(f.req.done, &r, f.req.user, &code))
+        if (f.req.done && !kiln::retire::gone(f.req.submitter) && !guarded_set_done(f.req.done, &r, f.req.user, &code))
             LOGE("an equipment set callback (submitter %llu) faulted (0x%08lx); ignored", static_cast<unsigned long long>(f.req.submitter), code);
     }
     done.clear();
@@ -1489,7 +1489,7 @@ void equip_pre(uintptr_t world, uint64_t step) {
                   KILN_SLOT_INVENTORY(r.to), KILN_SLOT_INDEX(r.to), r.replaced, r.steps, r.message[0] ? ": " : "",
                   r.message);
         unsigned long code = 0;
-        if (cbs[i].fn && !guarded_done(cbs[i].fn, &r, cbs[i].user, &code))
+        if (cbs[i].fn && callbacks::deliver(cbs[i]) && !guarded_done(cbs[i].fn, &r, cbs[i].user, &code))
             LOGE("an equip result callback (owner %llu) faulted (0x%08lx); ignored",
                  static_cast<unsigned long long>(cbs[i].owner), code);
     }
@@ -1543,6 +1543,7 @@ static KilnResult submit(KilnOwner owner, const KilnItemsEquipRequest* r, const 
     q.at_ms = kiln::play_clock.ms();
     {
         std::lock_guard lock(g_mu);
+        if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
         if (g_pending.size() >= kMaxPending) return KILN_ERR_BUFFER_TOO_SMALL;  // a refusal for now, not a missing capability
         g_pending.push_back(q);
         if (done) g_callbacks.emplace(q.ticket, Callback{done, user, owner, caller_pending});
@@ -1684,6 +1685,7 @@ KilnResult equip_set_submit(KilnOwner owner, const KilnSetRequestV1* r, KilnSetD
     const uint64_t ticket = q.ticket;
     {
         std::lock_guard lock(g_mu);
+        if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
         if (plan.status == sets::SetPlan::NoChange) {
             g_sets_done.push_back(ended(std::move(q), sets::SetStatus::NoChange, 0, "", current_step()));
         } else if (plan.status != sets::SetPlan::Planned) {
@@ -1811,6 +1813,7 @@ KilnResult equip_layout_submit(KilnOwner owner, const KilnLayoutRequestV1* r, Ki
     }
     {
         std::lock_guard lock(g_mu);
+        if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
         if (plan.status == sets::LayoutPlan::NoChange) {
             g_sets_done.push_back(ended(std::move(q), sets::SetStatus::NoChange, 0, "", current_step()));
         } else if (plan.status != sets::LayoutPlan::Planned) {

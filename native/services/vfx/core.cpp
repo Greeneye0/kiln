@@ -578,8 +578,6 @@ void sweep(uint64_t now) {
     }
 }
 
-bool finite3(const KilnVec3& v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
-
 // Signed 32.32 metres, not a game-world bound: llround(m * 2^32) must fit in int64_t.
 bool move_position(const KilnVec3& v) {
     constexpr double minimum = std::numeric_limits<int32_t>::min();
@@ -1078,7 +1076,7 @@ KilnVfx core_play(KilnOwner owner, const KilnVfxPlay* p) {
         return 0;
     }
     if ((p->flags & (KILN_VFX_AT | KILN_VFX_ON)) == 0 && (p->flags & KILN_VFX_TEST_CREATE) == 0) return 0;
-    if ((p->flags & (KILN_VFX_AT | KILN_VFX_VERIFY)) && !finite3(p->position)) return 0;
+    if ((p->flags & (KILN_VFX_AT | KILN_VFX_VERIFY)) && !move_position(p->position)) return 0;
     if ((p->flags & KILN_VFX_ON) && (!p->entity || p->slot >= KILN_VFX_SLOTS)) return 0;
     Entry e;
     e.owner = owner;

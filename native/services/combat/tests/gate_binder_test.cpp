@@ -82,15 +82,23 @@ KilnGateInternalApi make_internal() {
     t.note = [](KilnOwner o, uint32_t f, const KilnGateKey* k, const KilnContentValue* b, const KilnContentValue* a, uint32_t kd, KilnStr s) {
         return g_gate->note(o, f, k, b, a, kd, s);
     };
+    t.foreign = [](uint32_t field, const KilnGateKey* k, const KilnContentValue* value, KilnStr who) {
+        return g_gate->foreign(field, k, value, who);
+    };
     t.complete = [](uint64_t ticket, const KilnGateResult* r) { return g_gate->complete(ticket, r); };
     return t;
 }
 KilnGateInternalApi g_internal = make_internal();
 
 std::vector<std::string> g_log;
+KilnPlayer player{};
+KilnPlayersApi players{};
+KilnPlayerEventFn player_event = nullptr;
+int sentinel = -1;
 
 const void* KILN_CALL fake_service(KilnStr name, uint32_t) {
     const std::string n(name.ptr, name.len);
+    if (n == KILN_PLAYERS_SERVICE) return &players;
     if (n == KILN_GATE_INTERNAL_SERVICE) return &g_internal;
     if (n == KILN_GATE_ACTIONS_INTERNAL_SERVICE) return &kActions;
     if (n == KILN_WORLD_SERVICE) {
@@ -137,6 +145,9 @@ int main() {
     const KilnApi api = make_api();
     kc::gatebind::CombatSide side;
     side.health = &side_health;
+    side.god_has = [](uint32_t) { return sentinel == 1; };
+    side.god_holders = [](uint32_t) { return false; };
+    side.god_gate = [](uint32_t, int state) { sentinel = state; };
 
     // kiln.combat loads before kiln.world: the kind registers all the same
     kc::gatebind::boot(&api, svc, side);
@@ -162,6 +173,46 @@ int main() {
     const int after = g_world_asks;
     for (int i = 0; i < 10; ++i) gate.resolve(ks("creatureState[e:17].health"), &fd, &k);
     check(g_world_asks == after, "kiln.world is looked up once it is there, not per key");
+    players.header = {sizeof players, KILN_PLAYERS_VERSION};
+    players.get = [](KilnEntity e, KilnPlayer* out) -> KilnResult {
+        if (e != player.entity) return KILN_ERR_NOT_FOUND;
+        *out = player;
+        return KILN_OK;
+    };
+    players.subscribe = [](KilnOwner, KilnPlayerEventFn fn, void*, KilnHandle*) -> KilnResult {
+        player_event = fn;
+        return KILN_OK;
+    };
+    kc::gatebind::ready();
+    player.entity = 16;
+    player.state = KILN_PLAYER_IN_GAME;
+    player.joined_step = 42;
+    const auto mod = core.make("mod:pins");
+    KilnGateHold pin{};
+    pin.size = sizeof pin;
+    pin.kind = KILN_GATE_PIN;
+    pin.field = gate.field_by_name("creatureState", "invulnerable");
+    pin.key = {sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, 16, 0};
+    pin.lo = pin.hi = kc::cstate::v_bool(true);
+    pin.cadence = KILN_GATE_CADENCE_INLINE;
+    KilnHandle handle = 0;
+    uint64_t pin_ticket = 0;
+    // A direct key can be submitted before the world snapshot catches up to the players snapshot.
+    g_entities.erase(16);
+    check(gate.hold(mod, &pin, &handle, &pin_ticket) == KILN_OK && handle, "pin by field and bare player id");
+    g_entities[16] = 7;
+    gate.turn(KILN_WORLD_SERVER, 1);
+    check(sentinel == 1 && player_event, "the inline pin armed and the binder watches player leaves");
+    KilnPlayerEvent left{};
+    left.kind = KILN_PLAYER_LEFT;
+    left.player = player;
+    ++player.joined_step;
+    if (player_event) player_event(&left, nullptr);
+    check(sentinel == -1, "a new player in the same slot gets no sentinel");
+    gate.turn(KILN_WORLD_SERVER, 2);
+    check(gate.release(mod, handle, KILN_GATE_REMOVAL_REVERT) == KILN_ERR_NOT_FOUND,
+          "the player's old inline hold was dropped with the session");
+
     core.any_thread = false;
     core.side = KILN_SIDE_CLIENT;
     core.worlds[KILN_WORLD_SERVER] = false;

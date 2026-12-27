@@ -19,6 +19,7 @@
 //  - scale_camera_profile: scales the evaluated 3C camera profile's pivot world Y, local offset XYZ, and boom distance
 //    by BodyShape.Camera before state blending and camera collision.
 #pragma once
+#include "../owner_retire.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -205,6 +206,7 @@ public:
                 return KILN_ERR_INVALID_ARGUMENT;
         }
         std::lock_guard lock(mu_);
+        if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
         auto mine = owners_[owner];
         if (flags & KILN_BODY_PHYSICS_REPLACE) mine.clear();
         for (const KilnBodyPhysicsShape& r : in) {

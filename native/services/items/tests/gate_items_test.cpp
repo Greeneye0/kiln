@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "../../owner_retire.h"
 // Host test of the itemState and inventoryState binders (gate_items.cpp, lane G8) on the real Gate core and G10's action
 // store, over a fake game (the Backend): DESIGN 10.4's "binder fakes per registry" (write, read, hold, the game's change
 // journaled, release, revert, stale key), the slots view, the inventory actions with receipts and the old APIs' notes; and
@@ -940,5 +941,23 @@ int main() {
     test_saved_with_the_world();
     test_leave_and_back();
     test_item_by_record();
+    {
+        Fixture f;
+        const KilnOwner owner = f.mod("departing");
+        KilnItemsRequest give{};
+        give.size = sizeof give, give.entity = 1, give.item = 0x2222, give.count = 3;
+        uint64_t ticket = 0;
+        int calls = 0;
+        auto done = [](const KilnItemsResult*, void* user) { ++*static_cast<int*>(user); };
+        check(kiln::gate_items_front::give(false, owner, &give, done, &calls, &ticket, &kitems::submit_give) == KILN_OK,
+              "give before retirement");
+        kiln::retire::mark(owner);
+        KilnItemsResult result{};
+        result.size = sizeof result, result.ticket = ticket, result.entity = 1, result.status = KILN_ITEMS_DONE;
+        result.done = result.requested = 3;
+        kitems::deliver(kitems::give_callbacks, result);
+        check(calls == 0 && has(f.records(), "\"action\":\"inventoryState.give\""),
+              "retirement silences the caller but keeps the Gate receipt");
+    }
     return finish("gate_items_test");
 }

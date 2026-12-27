@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // gate: binder itemState inventoryState (kiln.items' old API front-ends, gate_items_front.h)
+#include "../owner_retire.h"
 #include "gate_items_front.h"
 
 #include <algorithm>
@@ -49,7 +50,7 @@ struct Shim {
 };
 template <typename Fn, typename Result>
 void finish(Shim<Fn>* s, const Result* r) {
-    const Fn done = s->caller_pending ? s->done : nullptr;
+    const Fn done = s->caller_pending && !kiln::retire::gone(s->owner) ? s->done : nullptr;
     void* user = s->user;
     delete s;
     if (done) done(r, user);

@@ -6,6 +6,7 @@
 #include "services/kiln_caps.h"
 #include "services/kiln_world.h"
 #include "../buff_item.h"
+#include "../../owner_retire.h"
 #include "../natives_core.h"
 #include "../verify.h"
 #include "../../../plugins/emf/tests/fake_game_types.h"
@@ -176,6 +177,9 @@ int main() {
     }
     check(t_buff_apply_item(22, 5, buff, 123, 0, 0, &out) == KILN_ERR_REVOKED,
           "retired owners cannot create more impacts");
+    kiln::retire::mark(24);
+    check(t_buff_apply_item(24, 5, buff, 123, 0, 0, &out) == KILN_ERR_REVOKED && !out && spawns == before,
+          "retiring before the first request cannot create an open owner gate");
     overrides_ok = false;
     check(t_buff_apply_item(33, 5, buff, 123, 0, 0, &out) == KILN_ERR_UNAVAILABLE && !out && destroys == 1,
           "override refusal destroys the unused owned impact");

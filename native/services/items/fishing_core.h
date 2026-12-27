@@ -4,6 +4,7 @@
 // Portable core of kiln.fishing without Windows/game headers (host-tested under ASan/UBSan and TSan).
 #pragma once
 
+#include "../owner_retire.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -171,6 +172,7 @@ class Engine {
             reg_factors_.erase(g);
             return true;
         }
+        if (kiln::retire::gone(owner)) return false;
         reg_factors_[g] = {factor, owner};
         if (factor > kWarnFactorThreshold && warned_owners_.insert(owner).second) {
             if (out_warn_high) *out_warn_high = true;
@@ -212,6 +214,7 @@ class Engine {
         if (out_warn_high) *out_warn_high = false;
         if (!valid_rule(rule)) return KILN_ERR_INVALID_ARGUMENT;
         std::lock_guard lk(mu_);
+        if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
         const uint64_t h = ++next_handle_;
         RuleRecord rec{};
         rec.handle = h;
@@ -263,6 +266,7 @@ class Engine {
     KilnResult subscribe_catch(KilnOwner owner, KilnFishingCatchFn fn, void* user, uint64_t* out_handle) {
         if (!fn || !out_handle) return KILN_ERR_INVALID_ARGUMENT;
         std::lock_guard lk(mu_);
+        if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
         const uint64_t h = ++next_handle_;
         subs_.push_back({h, owner, fn, user});
         *out_handle = h;
@@ -281,6 +285,7 @@ class Engine {
         std::lock_guard lk(mu_);
         rules_.erase(std::remove_if(rules_.begin(), rules_.end(), [owner](const RuleRecord& r) { return r.owner == owner; }), rules_.end());
         subs_.erase(std::remove_if(subs_.begin(), subs_.end(), [owner](const SubscriberRecord& s) { return s.owner == owner; }), subs_.end());
+        std::erase_if(reg_factors_, [owner](const auto& entry) { return entry.second.second == owner; });
         warned_owners_.erase(owner);
     }
 
@@ -423,7 +428,7 @@ class Engine {
 
             for (const SubscriberRecord& s : subs) {
                 // a handler may have taken this one away since (a mod unloading another)
-                if (s.fn && subscribed(s.handle)) s.fn(&ev, s.user);
+                if (s.fn && !kiln::retire::gone(s.owner) && subscribed(s.handle)) s.fn(&ev, s.user);
             }
 
             std::lock_guard lk(mu_);

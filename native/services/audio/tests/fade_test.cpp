@@ -493,6 +493,14 @@ void follows_an_entity_that_comes_later() {
     g_entity_there = false;
     g_moved.clear();
     const KilnSound h = on(60);
+    KilnAudioPlay edge{};
+    edge.size = sizeof edge;
+    edge.flags = KILN_AUDIO_AT;
+    edge.cue[0] = 62;
+    edge.position = {0, 0x1p31, 0};
+    check(!api_play(kMod, &edge), "play refuses a finite position outside signed 32.32");
+    edge.position = {0, 0, -0x1p31 - 1};
+    check(api_set_position(h, &edge.position) == KILN_ERR_INVALID_ARGUMENT, "an invalid move leaves follow intact");
     step(t0);
     check(api_state(h) == KILN_SOUND_PLAYING && !g_entries[h].following, "it starts at the place sent");
     g_entity_there = true;

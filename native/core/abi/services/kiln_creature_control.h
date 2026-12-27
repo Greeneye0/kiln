@@ -177,7 +177,8 @@ typedef struct KilnGroundDriveCommand {
     uint32_t jump;       /* 0 or 1: request one jump */
     uint32_t reserved;   /* 0 */
     float pivot;         /* metres ahead of the origin between its feet (the z of KilnFlightVelocity.pivot): the point
-                            this step's turn goes about; 0: the origin, as the game turns it. -16 to 16 */
+                            this step's turn goes about; 0: the origin, as the game turns it. Must be finite. Kiln warns
+                            outside the tested range of -16 to 16 metres. */
     uint32_t reserved2;  /* 0 */
 } KilnGroundDriveCommand;
 
@@ -247,8 +248,9 @@ enum { KILN_FLIGHT_FALLING = 6 };
 
 /* Only in KilnFlightReading.phase (since mod API 0.2.80): the server is not moving this body now (for example, no player is near
  * enough for its world area to be active). The flight stays in force and resumes when the server moves the body again.
- * ReadFlight reports KILN_FLIGHT_SUSPENDED with KILN_FLIGHT_NOT_READY and zero velocity/commanded velocity;
- * drive_flight_velocity keeps returning KILN_FLIGHT_ACCEPTED (storing the order for resume, compatible with
+ * ReadFlight reports KILN_FLIGHT_SUSPENDED with zero velocity and commanded velocity. Its result is
+ * KILN_FLIGHT_NOT_READY for a flight Kiln controls, KILN_FLIGHT_NOT_STARTED for one it only watches.
+ * For a flight Kiln controls, drive_flight_velocity keeps returning KILN_FLIGHT_ACCEPTED (storing the order for resume, compatible with
  * 0.2.0-dev.33.28-33.31 callers); inspect_flight keeps reporting the underlying phase. */
 enum { KILN_FLIGHT_SUSPENDED = 7 };
 
@@ -318,7 +320,8 @@ enum {
 /* What a creature collides with while it flies: one capsule, in metres from the creature's origin between its feet, in its
  * own space (+X right, +Y up, +Z forward; not scaled with the creature). from and to are the ends of its axis, so it reaches
  * `radius` beyond them. It turns with the creature, nose and roll included, about the point the body turns about: the
- * origin, or KilnFlightVelocity.pivot. Every value finite, radius 0.05 to 8, each coordinate at most 16 from 0, else KILN_ERR_INVALID_ARGUMENT.
+ * origin, or KilnFlightVelocity.pivot. Values must be finite and the radius positive.
+ * Kiln warns outside the tested range of 0.05 to 8 metres for the radius and -16 to 16 metres for each coordinate.
  * It counts from the first step in the air to the last under this flight. On the ground, and after the flight's end, the
  * creature has its usual shape again. Ground right below its feet holds a flying creature up whatever its body. */
 typedef struct KilnFlightBody {
@@ -380,8 +383,8 @@ typedef struct KilnFlightVelocity {
     float attitude[4];
     /* A size that ends here is accepted. With KILN_FLIGHT_VELOCITY_PIVOT, which needs ATTITUDE: the point of the body that
      * stays where the velocity alone would take it while the body turns to `attitude`, in metres from the origin between
-     * its feet, in the body's own space (+X right, +Y up, +Z forward; not scaled with the creature). Each coordinate finite
-     * and at most 16 from 0, else KILN_ERR_INVALID_ARGUMENT. Kiln adds the feet's way around the point to the velocity of
+     * its feet, in the body's own space (+X right, +Y up, +Z forward; not scaled with the creature). Each coordinate must be
+     * finite. Kiln warns outside the tested range of -16 to 16 metres. Kiln adds the feet's way around the point to the velocity of
      * the same step, so what the body collides with turns about it too. That part is in no velocity Kiln reads back. In a
      * step without an attitude the body levels out about its feet. */
     float pivot[3];
@@ -553,7 +556,9 @@ typedef struct KilnCreatureControlApi {
     /* Whether a landing would be accepted now: right below (landing NULL), or as the landing says. */
     KilnResult(KILN_CALL* check_landing)(KilnOwner owner, const KilnFlightAuthority*, const KilnFlightLanding*, KilnLandingCheck*);
     /* Starts a landing, or says why not. A landing at a run (KILN_LAND_RUNNING) goes on under velocity orders until the
-     * feet touch the ground, or until the body, ordered down, is held within 0.3 m of it for 10 steps. A drop
+     * feet touch the ground, or until the body, ordered down, is held within 0.3 m of it for 10 steps. With RUNNING and
+     * KILN_LAND_AT_SITE, check_landing reports on the site. land uses it only to check the distance, then checks
+     * the ground one step ahead in the direction of travel. A drop
      * (KILN_LAND_DROP) asks nothing of the ground, takes no site and also takes over a landing that runs; the body then
      * stands, slides, falls or swims by the game's own rules. */
     KilnResult(KILN_CALL* land)(KilnOwner owner, const KilnFlightAuthority*, const KilnFlightLanding*, KilnLandingCheck*);

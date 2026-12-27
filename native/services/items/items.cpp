@@ -1032,6 +1032,7 @@ bool guarded_keep_callback(KilnItemsFuelKeepFn fn, uint64_t h, const KilnItemsFu
 void deliver_refills() {
     if (!g_queue_flags.has_refill_changes()) return;
     struct Out {
+        KilnOwner owner;
         uint64_t handle;
         KilnItemsFuelKeepFn fn;
         void* user;
@@ -1042,12 +1043,13 @@ void deliver_refills() {
         std::lock_guard lock(g_mu);
         for (Keep& k : g_keeps)
             if (k.on_refill && !k.changed.empty()) {
-                outs.push_back(Out{k.handle, k.on_refill, k.user, std::move(k.changed)});
+                outs.push_back(Out{k.owner, k.handle, k.on_refill, k.user, std::move(k.changed)});
                 k.changed.clear();
             }
         sync_queue_flags_locked();
     }
     for (const Out& o : outs) {
+        if (kiln::retire::gone(o.owner)) continue;
         unsigned long code = 0;
         if (!guarded_keep_callback(o.fn, o.handle, o.changes.data(), static_cast<uint32_t>(o.changes.size()), o.user, &code))
             LOGE("a refill callback (keep %llu) faulted (0x%08lx); ignored", static_cast<unsigned long long>(o.handle), code);
@@ -1082,7 +1084,7 @@ void deliver_fuel() {
              static_cast<unsigned long long>(r.ticket), (r.flags & KILN_ITEMS_FUEL_DRY_RUN) ? " (dry run)" : "",
              r.entity, r.item, r.flags, r.status, r.matched, r.changed, r.steps, r.message[0] ? ": " : "", r.message);
         unsigned long code = 0;
-        if (cbs[i].fuel_fn && !guarded_fuel_callback(cbs[i].fuel_fn, &r, cbs[i].user, &code))
+        if (cbs[i].fuel_fn && callbacks::deliver(cbs[i]) && !guarded_fuel_callback(cbs[i].fuel_fn, &r, cbs[i].user, &code))
             LOGE("a Fuel result callback (owner %llu) faulted (0x%08lx); ignored",
                  static_cast<unsigned long long>(cbs[i].owner), code);
     }
@@ -1124,7 +1126,7 @@ void deliver_moves() {
              static_cast<unsigned long long>(r.ticket), (r.flags & KILN_ITEMS_MOVE_DRY_RUN) ? " (dry run)" : "", r.kind, r.from,
              r.to, r.status, r.done, r.requested, r.stacks, r.change_count, r.steps, r.message[0] ? ": " : "", r.message);
         unsigned long code = 0;
-        if (cbs[i].move_fn && !guarded_move_callback(cbs[i].move_fn, &r, cbs[i].user, &code))
+        if (cbs[i].move_fn && callbacks::deliver(cbs[i]) && !guarded_move_callback(cbs[i].move_fn, &r, cbs[i].user, &code))
             LOGE("a move result callback (owner %llu) faulted (0x%08lx); ignored",
                  static_cast<unsigned long long>(cbs[i].owner), code);
     }
@@ -1162,7 +1164,7 @@ void deliver() {
              static_cast<unsigned long long>(r.ticket), (r.flags & KILN_ITEMS_DRY_RUN) ? " (dry run)" : "", r.item,
              r.requested, r.entity, r.status, r.done, r.change_count, r.steps, r.message[0] ? ": " : "", r.message);
         unsigned long code = 0;
-        if (cbs[i].fn && !guarded_callback(cbs[i].fn, &r, cbs[i].user, &code))
+        if (cbs[i].fn && callbacks::deliver(cbs[i]) && !guarded_callback(cbs[i].fn, &r, cbs[i].user, &code))
             LOGE("a result callback (owner %llu) faulted (0x%08lx); ignored", static_cast<unsigned long long>(cbs[i].owner),
                  code);
     }
@@ -1491,6 +1493,7 @@ KilnResult submit(bool take, KilnOwner owner, const KilnItemsRequest* r, KilnIte
     q.at_ms = kiln::play_clock.ms();
     {
         std::lock_guard lock(g_mu);
+        if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
         if (g_pending.size() >= kMaxPending) return KILN_ERR_UNAVAILABLE;
         g_pending.push_back(q);
         if (done) g_callbacks.emplace(q.ticket, Callback{done, user, owner, caller_pending});
@@ -1539,6 +1542,7 @@ KilnResult fuel_submit(KilnOwner owner, const KilnItemsFuelRequest* r, KilnItems
     q.at_ms = kiln::play_clock.ms();
     {
         std::lock_guard lock(g_mu);
+        if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
         if (g_fuel_pending.size() >= kMaxPending) return KILN_ERR_UNAVAILABLE;
         g_fuel_pending.push_back(q);
         if (done) {
@@ -1597,6 +1601,7 @@ KilnResult KILN_CALL t_fuel_keep(KilnOwner owner, const KilnItemsFuelRequest* r,
     k.rate = (r->flags & KILN_ITEMS_FUEL_ADD) ? r->units : 0.0;
     {
         std::lock_guard lock(g_mu);
+        if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
         if (g_keeps.size() >= kMaxKeeps) return KILN_ERR_UNAVAILABLE;
         g_keeps.push_back(k);
         g_keep_count.store(static_cast<uint32_t>(g_keeps.size()));
@@ -1683,6 +1688,7 @@ KilnResult move_submit(KilnOwner owner, const KilnItemsMoveRequest* r, KilnItems
     q.at_ms = kiln::play_clock.ms();
     {
         std::lock_guard lock(g_mu);
+        if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
         if (g_move_pending.size() >= kMaxPending) return KILN_ERR_UNAVAILABLE;
         g_move_pending.push_back(q);
         if (done) {
@@ -1721,6 +1727,7 @@ KilnResult move_within_submit(KilnOwner owner, const KilnItemsMoveRequest* r, Ki
     q.at_ms = kiln::play_clock.ms();
     {
         std::lock_guard lock(g_mu);
+        if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
         if (g_move_pending.size() >= kMaxPending) return KILN_ERR_UNAVAILABLE;
         g_move_pending.push_back(q);
         if (done) {
@@ -1800,8 +1807,8 @@ KilnResult KILN_CALL t_cancel(uint64_t ticket) {
     return callbacks::cancel(g_callbacks, ticket) ? KILN_OK : KILN_ERR_NOT_FOUND;
 }
 
-void KILN_CALL t_cancel_owner(KilnOwner owner) {
-    received_cancel_owner(owner);  // 0.2.0-dev.32.11
+void cancel_owner(KilnOwner owner, bool drain) {
+    received_cancel_owner(owner, drain);
     {
         std::lock_guard lock(g_mu);
         callbacks::cancel_owner(g_callbacks, owner);
@@ -1820,13 +1827,21 @@ void KILN_CALL t_cancel_owner(KilnOwner owner) {
     rename_cancel_owner(owner);        // v9: the owner's rename callbacks
     pide_rarity_rolls(owner, nullptr, 0, 0);  // v8 (P5): the owner's rarity rolls
     // Draining a running transfer callback must not hold the request mutex: that callback may queue a request.
-    xfer_end_owner(owner);
+    xfer_end_owner(owner, drain);
     loot_game::end_owner(owner);
     deposit::end_owner(owner);
     salvage::end_owner(owner);
     craft_sources_cancel_owner(owner);
-    storage_cancel_owner(owner);
+    if (drain) storage_cancel_owner(owner);  // storage has its own observer
     fishing_cancel_owner(owner);
+    gems_cancel_owner(owner);
+}
+
+void KILN_CALL t_cancel_owner(KilnOwner owner) { cancel_owner(owner, true); }
+
+void KILN_CALL owner_retiring(KilnOwner owner, void*) {
+    kiln::retire::mark(owner);
+    cancel_owner(owner, false);  // close even without another tick, never wait for a callback
 }
 
 KilnResult KILN_CALL t_read(KilnEntity entity, KilnItemsInventory* info, KilnItemsSlot* slots, uint32_t capacity,
@@ -2843,10 +2858,12 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     if (api->abi_version != KILN_ABI_VERSION || api->size < sizeof(KilnApi)) return KILN_ERR_UNAVAILABLE;
     g_api = api;
     g_owner = owner;
+    kiln::retire::attach(api, owner, &owner_retiring);
     kiln::gate::functions::bind_from(api);
     info->id = KilnStr{kName, std::strlen(kName)};
     info->version = KilnStr{"6", 1};
     info->on_ready = &on_ready;
+    info->on_unload = [](void*) { kiln::retire::shut_down(); };
     resolve();
     sort_workspace_init();  // kiln#258: the game's sort of a backpack past 128 slots
     storage_init();

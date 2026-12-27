@@ -11,6 +11,7 @@
 // own players. A request goes in only in the piece that runs its player: another piece may be reading that player's input.
 //
 // Nothing is hooked until something is salvaged; with nothing waiting the hook costs one atomic load.
+#include "../owner_retire.h"
 #include "salvage.h"
 
 #include <windows.h>
@@ -355,6 +356,7 @@ KilnResult KILN_CALL t_salvage(KilnOwner owner, KilnEntity player, uint64_t slot
     if (!bags.theirs) return KILN_ERR_NOT_FOUND;  // another player's, or a chest's
     if (!install()) return KILN_ERR_UNAVAILABLE;
     std::lock_guard<std::mutex> lock(g_lock);
+    if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
     const ULONGLONG now = GetTickCount64();
     std::erase_if(g_requests, [now](const Request& r) { return r.state != State::Running && now - r.made > kKeepMs; });
     if (g_requests.size() >= kMaxRequests ||

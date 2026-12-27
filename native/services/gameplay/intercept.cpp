@@ -382,6 +382,8 @@ KilnResult watch(KilnEntity e, bool on) {
     return KILN_OK;
 }
 
+void teleport_world_reset() { g_watch.clear(); }
+
 void teleport_pre() {
     if (!F.components) return;
     const bool want = has_subscribers(KILN_GAMEPLAY_TELEPORT) || has_subscribers(KILN_GAMEPLAY_TELEPORTED);

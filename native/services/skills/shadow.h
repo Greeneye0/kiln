@@ -82,6 +82,7 @@ uint64_t t_cost_seq();
 KilnResult t_cost_unlock(uint32_t world, KilnEntity e, uint32_t node, void* tree, int32_t note, uint32_t* paid);
 
 // Pre-unlock guard & refusal ring (kiln#393): cancelable GameNodeUnlockingEvent and refusal reasons for players.
+void retire_guard(KilnOwner owner);
 KilnResult t_set_unlock_guard(KilnOwner owner, KilnSkillsUnlockGuardFn cb, void* user);
 KilnResult t_unlock_refusals(uint64_t after_seq, KilnSkillsUnlockRefusal* out, uint32_t cap, uint32_t* n);
 KilnResult t_last_unlock_refusal(char* buf, size_t cap, size_t* out_len);

@@ -5,6 +5,7 @@
 // read-only catalog write_info answers from. Portable, so it is host-tested without Wine (tests/writes_test.cpp).
 // writes.cpp binds it to the game (docs/re/world.md, "Tracked writes").
 #pragma once
+#include "../owner_retire.h"
 #include <algorithm>
 #include <cstdarg>
 #include <cstdint>
@@ -449,6 +450,7 @@ inline bool write_run(WriteJob& job, const WriteType* type, uint32_t state, Writ
         job.length = size;
         next.assign(now, now + size);
         bool accepted = false;
+        if (kiln::retire::gone(job.owner)) return fail(KILN_WORLD_WRITE_DROPPED, "the change callback's owner retired");
         if (!store.change(job.change, job.entity, next.data(), size, job.user, &accepted))
             return fail(KILN_WORLD_WRITE_FAULTED, "the change callback faulted; the component is as it was");
         if (!accepted) {
@@ -634,6 +636,7 @@ class WriteQueue {
     // update's share it would wait while its id could come to name another entity, so it is answered DROPPED at once.
     KilnResult submit(WriteJob&& job, uint64_t step, uint64_t* ticket) {
         std::lock_guard lock(mutex_);
+        if (kiln::retire::gone(job.owner)) return KILN_ERR_REVOKED;
         if (open_ >= kWriteMaxPending) return KILN_ERR_BUFFER_TOO_SMALL;
         job.ticket = ++last_;
         job.submitted = step;
@@ -655,6 +658,7 @@ class WriteQueue {
     // the same limit as every other request.
     KilnResult reject(WriteJob&& job, uint64_t step, uint64_t* ticket) {
         std::lock_guard lock(mutex_);
+        if (kiln::retire::gone(job.owner)) return KILN_ERR_REVOKED;
         if (open_ >= kWriteMaxPending) return KILN_ERR_BUFFER_TOO_SMALL;
         ++open_;
         job.ticket = ++last_;

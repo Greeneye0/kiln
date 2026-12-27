@@ -30,6 +30,7 @@
 #include <cstdio>
 #include <cstring>
 #include <mutex>
+#include <shared_mutex>
 #include <utility>
 #include <vector>
 
@@ -848,6 +849,8 @@ namespace gf = kiln::gate::functions;
 bool g_can_set = false, g_can_weather = false, g_can_probe = false, g_can_scale = false;
 thread_local bool t_kiln_set_tod = false;
 thread_local bool t_kiln_set_scale = false;
+// STOPPING still owns the objects. Keep them alive until the last any-thread get has copied its fields.
+std::shared_mutex g_clock_lifetime;
 std::atomic<uint8_t*> g_daytime{nullptr};
 std::atomic<uint8_t*> g_ws{nullptr};
 std::atomic<uint8_t*> g_gs{nullptr};
@@ -1517,6 +1520,7 @@ KilnResult KILN_CALL weather_set(KilnOwner owner, const KilnTimeWeatherRequest* 
         return KILN_ERR_INVALID_ARGUMENT;
     if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
     uint8_t *ws = nullptr, *res = nullptr;
+    if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
     if (!weather_ready(&ws, &res)) return KILN_ERR_UNAVAILABLE;
     KilnTimeWeatherLayer l{};
     if (r->layer >= kMaxWeatherLayers || !layer_of(res, r->layer, &l)) return KILN_ERR_INVALID_ARGUMENT;
@@ -1573,7 +1577,7 @@ void weather_pre(uint64_t step) {
     }
     for (const auto& [r, op] : done) {
         if (op.gate) gate_weather_done(op, r);
-        if (op.done && !guarded_weather_done(op.done, &r, op.user))
+        if (op.done && !kiln::retire::gone(op.owner) && !guarded_weather_done(op.done, &r, op.user))
             logf(KILN_LOG_ERROR, "time: a weather result callback (owner %llu) faulted; ignored",
                  static_cast<unsigned long long>(op.owner));
     }
@@ -1597,6 +1601,7 @@ void weather_world_closed() {
 // ---- table ----
 KilnResult KILN_CALL get(KilnTimeState* out) {
     if (!out) return KILN_ERR_INVALID_ARGUMENT;
+    std::shared_lock lifetime(g_clock_lifetime);
     uint8_t* d = g_daytime.load();
     if (!d) return KILN_ERR_UNAVAILABLE;
     KilnTimeState s{};
@@ -2195,6 +2200,12 @@ KilnResult KILN_CALL get_local(KilnTimeLocalState* out) {
     return KILN_OK;
 }
 
+void release_clock() {
+    std::unique_lock lock(g_clock_lifetime);
+    g_daytime.store(nullptr);
+    g_ws.store(nullptr);
+}
+
 void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     if (ev->kind == KILN_WORLD_CLIENT && (ev->event == KILN_WORLD_STARTED || ev->event == KILN_WORLD_STOPPING)) {
         std::lock_guard lock(g_local_transition);
@@ -2222,8 +2233,7 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
             g_synced.store(UINT32_MAX);
             g_pending_sync.store(-1);
             g_logged_state = g_logged_owner = g_ignored_logged = false;
-            g_daytime.store(nullptr);
-            g_ws.store(nullptr);
+            release_clock();
             g_gs.store(nullptr);
             g_server_daytime.store(nullptr);
             g_server_ws.store(nullptr);
@@ -2234,8 +2244,7 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     if (ev->event != KILN_WORLD_STOPPING) return;
     g_closed = true;
     weather_world_closed();
-    g_daytime.store(nullptr);
-    g_ws.store(nullptr);
+    release_clock();
     g_gs.store(nullptr);
     g_server_daytime.store(nullptr);
     g_server_ws.store(nullptr);

@@ -2,6 +2,7 @@
 // kiln.questmark v1 (kiln_questmark.h): a write program for PlayerWaypoint. Queue a position on the tick thread; the
 // program kiln_questmark writes it on the player's entity inside the step, after mark_written, so it replicates and the
 // game's own readers (player_waypoints_ui on clients) see it like a waypoint the player set.
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -12,6 +13,7 @@
 #include "kiln_api.h"
 #include "kiln_questmark.h"
 #include "services/kiln_world.h"
+#include "../../core/src/entity_stamp.h"
 
 namespace {
 
@@ -19,6 +21,7 @@ const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
 const KilnWorldApi* W = nullptr;
 KilnHandle g_prog = 0;
+kiln::entitystamp::Source g_stamps;
 int32_t s_wp = -1;
 uint32_t g_hash = 0;
 
@@ -28,6 +31,7 @@ constexpr size_t kOffPosition = 8;   // keen::WorldPosition: three int64, 32.32 
 
 struct Pending {
     KilnEntity entity;
+    uint64_t session;
     uint8_t enabled;
     int64_t x, y, z;
 };
@@ -60,6 +64,8 @@ void KILN_CALL prog_each(KilnProgramCtx* ctx, uint64_t* iter, KilnEntity entity,
         g_pending.erase(it);
         g_count.store(static_cast<uint32_t>(g_pending.size()), std::memory_order_release);
     }
+    uint64_t session = 0;
+    if (!g_stamps.now(entity, kiln::entitystamp::kPlayers, &session) || session != p.session) return;
     auto* data = reinterpret_cast<uint8_t*>(iter[s_wp]);
     if (!data) return;
     W->mark_written(ctx, &iter[s_wp]);
@@ -85,7 +91,9 @@ KilnResult KILN_CALL t_set(KilnEntity player, uint8_t enabled, double x, double 
     uint32_t size = 0;
     if (!W->component(player, g_hash, &size)) return KILN_ERR_NOT_FOUND;
     if (size != kSize) return KILN_ERR_UNAVAILABLE;
-    Pending p{player, enabled, fixed(x), fixed(y), fixed(z)};
+    uint64_t session = 0;
+    if (!g_stamps.now(player, kiln::entitystamp::kPlayers, &session)) return KILN_ERR_NOT_FOUND;
+    Pending p{player, session, enabled, fixed(x), fixed(y), fixed(z)};
     std::lock_guard lock(g_mu);
     for (auto& e : g_pending)
         if (e.entity == player) {
@@ -108,6 +116,21 @@ KilnResult KILN_CALL t_counters(uint64_t* requests, uint64_t* written) {
 
 const KilnQuestmarkApi kTable = {{sizeof(KilnQuestmarkApi), KILN_QUESTMARK_VERSION}, &t_set, &t_counters, &t_active};
 
+void KILN_CALL on_player(const KilnPlayerEvent* ev, void*) {
+    if (ev->kind != KILN_PLAYER_LEFT) return;
+    const uint64_t session = kiln::entitystamp::player(ev->player.handle, ev->player.joined_step);
+    std::lock_guard lock(g_mu);
+    std::erase_if(g_pending, [&](const Pending& p) { return p.entity == ev->player.entity && p.session == session; });
+    g_count.store(static_cast<uint32_t>(g_pending.size()), std::memory_order_release);
+}
+
+void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
+    if (ev->kind != KILN_WORLD_SERVER) return;
+    std::lock_guard lock(g_mu);
+    g_pending.clear();
+    g_count.store(0, std::memory_order_release);
+}
+
 void KILN_CALL on_ready(void*) {
     W = static_cast<const KilnWorldApi*>(g_api->service(kstr(KILN_WORLD_SERVICE), 1));
     if (!W || W->header.size < sizeof(KilnWorldApi)) {
@@ -115,6 +138,12 @@ void KILN_CALL on_ready(void*) {
         log_line(KILN_LOG_WARN, "questmark: kiln.world is unavailable: quest steps set no waypoint");
         return;
     }
+    g_stamps.init(g_api);
+    KilnHandle sub = 0;
+    g_api->subscribe_world(g_owner, &on_world, nullptr, &sub);
+    const auto* players = static_cast<const KilnPlayersApi*>(g_api->service(kstr(KILN_PLAYERS_SERVICE), KILN_PLAYERS_VERSION));
+    if (players && players->header.size >= offsetof(KilnPlayersApi, subscribe) + sizeof(players->subscribe) && players->subscribe)
+        players->subscribe(g_owner, &on_player, nullptr, &sub);
     static const KilnStr kWrite[] = {kstr("PlayerWaypoint")};
     g_hash = W->component_hash(kWrite[0]);
     KilnProgramDesc d{};

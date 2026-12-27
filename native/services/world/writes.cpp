@@ -905,6 +905,8 @@ KilnResult KILN_CALL write_declare(KilnOwner, KilnStr who, const KilnStr* names,
     return refused.empty() ? KILN_OK : KILN_ERR_INVALID_ARGUMENT;
 }
 
+void writes_owner_retire(KilnOwner owner) { g_queue.drop_owner(owner); }
+
 // Tick thread, Pre: owners that went away, requests whose program does not run, then the results.
 void writes_pre(const KilnTickInfo*) {
     static std::chrono::steady_clock::time_point next_probe{};

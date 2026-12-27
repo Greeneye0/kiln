@@ -305,7 +305,7 @@ with tempfile.TemporaryDirectory(prefix='kiln-sf-fixtures-', dir=build.parent) a
          verify=said_once("an installed ShroudForge 1.8.5 is here too; Kiln uses its bundled runtime (" + in_dbghelp + ")"))
     # no bundled runtime at all: the reason names the leftover
     case('installed-185-alone', versions=v185, bundled='missing', use_installed=False,
-         failed=in_dbghelp + " (its shroudforge-runtime.dll is left from an older ShroudForge)")
+         failed=in_dbghelp + " (its shroudforge-runtime.dll is left from an older ShroudForge)", failed_mode='not-installed')
     # 1.8.5 as it installs (no shroudforge-runtime.dll) without Kiln's bundled runtime: installed, but nothing to host,
     # and the reason says so instead of "ShroudForge not installed"
     case('installed-185-only', versions=v185, installed='missing', bundled='missing', use_installed=True,

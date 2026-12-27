@@ -24,8 +24,8 @@
 #include <mutex>
 #include <unordered_set>
 
-#include "kiln_api.h"
-#include "services/kiln_hooks.h"
+#include "../core/abi/kiln_api.h"
+#include "../core/abi/services/kiln_hooks.h"
 
 namespace kiln::retire {
 
@@ -55,6 +55,22 @@ inline bool gone(KilnOwner owner) {  // any thread; owner 0 never
 // How many owners were marked so far (any thread, one atomic load): a dispatch on its list's thread compares it with the
 // value it last swept at and, when it moved, flags the newly revoked owners' entries dead before it calls anything.
 inline uint64_t epoch() { return gone_set().epoch.load(std::memory_order_seq_cst); }
+
+// A callback binding may be read concurrently by several engine jobs. Cache only a positive answer for
+// the current epoch. Bind while the slot is closed, before publishing its new owner and callback.
+class Admission {
+    std::atomic<uint64_t> seen_{UINT64_MAX};
+public:
+    bool bind(KilnOwner owner) {
+        const auto current = epoch();
+        if (gone(owner)) return false;
+        seen_.store(current, std::memory_order_release);
+        return true;
+    }
+    bool live(KilnOwner owner) {
+        return seen_.load(std::memory_order_acquire) == epoch() || bind(owner);
+    }
+};
 
 // The service's on_unload (or close): no posted cleanup runs after this.
 inline void shut_down() { gone_set().down.store(true, std::memory_order_seq_cst); }

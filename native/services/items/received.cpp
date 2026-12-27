@@ -15,6 +15,7 @@
 // Threads: the hook runs on whatever game thread commits (game programs on worker threads, kiln.items' own programs).
 // Inside it only reads happen, each under a structured-exception guard, into a per-thread scratch (no allocation after a
 // thread's first commit); the queue takes one short lock. Nothing is called back inside the game's transaction.
+#include "../owner_retire.h"
 #include <windows.h>
 
 #include <algorithm>
@@ -97,6 +98,8 @@ thread_local KilnOwner t_owner = 0;
 thread_local uint64_t t_ticket = 0;
 thread_local uint32_t t_depth = 0;  // inside a commit this hook reads
 thread_local bool t_delivering = false;
+// An observer can remove a listener before explicit cancellation comes in to drain its current call.
+std::atomic<KilnOwner> g_calling{0};
 thread_local bool t_replaced = false;  // replaced_begin .. replaced_end: kiln.items' declared replacement for the commit
 thread_local ReplacedDecl t_replace{};
 
@@ -461,6 +464,7 @@ KilnResult listen_any(KilnOwner owner, KilnItemsReceivedFn fn, KilnItemsReceived
     if (g_off.load()) return KILN_ERR_UNAVAILABLE;
     spawn_lookup();  // before the first commit this listener makes the hook read (not under g_mu: the core's lookup locks)
     std::lock_guard lock(g_mu);
+    if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
     if (g_listeners.size() >= kMaxListeners) return KILN_ERR_UNAVAILABLE;
     if (!install_locked()) return KILN_ERR_UNAVAILABLE;
     auto l = std::make_shared<Listener>();
@@ -493,7 +497,8 @@ KilnResult KILN_CALL t_listen_v3(KilnOwner owner, uint32_t record_size, KilnItem
     return listen_any(owner, nullptr, nullptr, fn, user, out);
 }
 
-KilnResult end_where(bool (*match)(const Listener&, uint64_t), uint64_t key) {
+KilnResult end_where(bool (*match)(const Listener&, uint64_t), uint64_t key,
+                     bool drain = true, KilnOwner owner = 0) {
     bool found = false;
     {
         std::lock_guard lock(g_mu);
@@ -510,7 +515,7 @@ KilnResult end_where(bool (*match)(const Listener&, uint64_t), uint64_t key) {
         if (g_listeners.empty()) g_queue.clear();
     }
     // a call in progress on another thread finishes before end returns; from inside a listener there is nothing to wait for
-    if (found && !t_delivering) {
+    if (drain && !t_delivering && (found || (owner && g_calling.load() == owner))) {
         std::lock_guard wait(g_deliver_mu);
     }
     return found ? KILN_OK : KILN_ERR_NOT_FOUND;
@@ -760,18 +765,20 @@ void deliver() {
     std::lock_guard calls(g_deliver_mu);
     t_delivering = true;
     for (const auto& l : ls) {
-        if (l->ended.load()) continue;
+        g_calling.store(l->owner);
+        if (l->ended.load() || kiln::retire::gone(l->owner)) continue;
         unsigned long code = 0;
         if (!call_listener(*l, v1.data(), v2.data(), rows.data(), static_cast<uint32_t>(rows.size()), &code) &&
             !g_listener_fault_warned.exchange(true))
             items_log(KILN_LOG_ERROR, "items received: a listener (owner %llu) faulted (0x%08lx); it stays registered",
                       static_cast<unsigned long long>(l->owner), code);
     }
+    g_calling.store(0);
     t_delivering = false;
 }
 
-void cancel_owner(KilnOwner owner) {
-    end_where([](const Listener& l, uint64_t o) { return l.owner == o; }, owner);
+void cancel_owner(KilnOwner owner, bool drain) {
+    end_where([](const Listener& l, uint64_t o) { return l.owner == o; }, owner, drain, owner);
 }
 
 void world_closed() {
@@ -825,7 +832,7 @@ void received_on_commit(void* tx, CommitFn original) {
 }
 void received_set_step(uint64_t step) { rcv::set_step(step); }
 void received_deliver() { rcv::deliver(); }
-void received_cancel_owner(KilnOwner owner) { rcv::cancel_owner(owner); }
+void received_cancel_owner(KilnOwner owner, bool drain) { rcv::cancel_owner(owner, drain); }
 void received_world_closed() { rcv::world_closed(); }
 
 // the move history (take-unchanged, history.h)

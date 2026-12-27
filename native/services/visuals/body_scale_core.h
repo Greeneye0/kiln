@@ -11,6 +11,7 @@
 //  - Labels: one entity's UiOffsets copy scaled by the labels factor from the game's own values, remembered per entity so
 //    the game's values come back when the factor returns to 1, and taken again when the game sets the entity anew.
 #pragma once
+#include "../owner_retire.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -160,6 +161,7 @@ public:
             if (!r.entity_id || !valid(r.height) || !valid(r.width) || !valid(r.labels)) return KILN_ERR_INVALID_ARGUMENT;
         }
         std::lock_guard lock(mu_);
+        if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
         auto mine = owners_[owner];  // a copy: refused calls leave the owner as it was
         if (flags & KILN_VISUALS_BODY_REPLACE) mine.clear();
         for (const KilnVisualsBodyShape& r : in) {

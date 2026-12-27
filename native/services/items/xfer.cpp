@@ -25,6 +25,7 @@
 //
 // The sort (EMBER #1): the game's sort of an inventory (Sort Inventory) leaves the stacks of KEEP_SLOT and KEEP_ITEM
 // rules in their slots, through three mid hooks in its handler installed with the transfer hooks (sort_* below).
+#include "../owner_retire.h"
 #include <windows.h>
 
 #include <algorithm>
@@ -815,6 +816,7 @@ bool xfer_slot_protected(KilnEntity source, KilnItemId item, KilnSlotId slot) {
 KilnResult xfer_add_rule(KilnOwner owner, const KilnItemsTransferRule* rule, uint64_t* handle) {
     if (!rule_ok(rule) || !handle) return KILN_ERR_INVALID_ARGUMENT;
     std::lock_guard lock(g_mu);
+    if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
     if (!E.transfer_ok || g_broken.load()) return KILN_ERR_UNAVAILABLE;  // broken: the status names the check
     auto cur = snapshot();
     if (cur->rules.size() >= kMaxPerKind) return KILN_ERR_UNAVAILABLE;
@@ -831,6 +833,7 @@ KilnResult xfer_add_rule(KilnOwner owner, const KilnItemsTransferRule* rule, uin
 KilnResult xfer_add_handler(KilnOwner owner, KilnItemsTransferFn fn, void* user, uint64_t* handle) {
     if (!fn || !handle) return KILN_ERR_INVALID_ARGUMENT;
     std::lock_guard lock(g_mu);
+    if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
     if (!E.transfer_ok || g_broken.load()) return KILN_ERR_UNAVAILABLE;  // broken: the status names the check
     auto cur = snapshot();
     if (cur->handlers.size() >= kMaxPerKind) return KILN_ERR_UNAVAILABLE;
@@ -847,6 +850,7 @@ KilnResult xfer_add_handler(KilnOwner owner, KilnItemsTransferFn fn, void* user,
 KilnResult xfer_add_reporter(KilnOwner owner, KilnItemsTransferReportFn fn, void* user, uint64_t* handle) {
     if (!fn || !handle) return KILN_ERR_INVALID_ARGUMENT;
     std::lock_guard lock(g_mu);
+    if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
     if (!E.transfer_ok || g_broken.load()) return KILN_ERR_UNAVAILABLE;  // broken: the status names the check
     auto cur = snapshot();
     if (cur->reporters.size() >= kMaxPerKind) return KILN_ERR_UNAVAILABLE;
@@ -890,7 +894,7 @@ KilnResult xfer_end(uint64_t handle) {
     return found ? KILN_OK : KILN_ERR_NOT_FOUND;
 }
 
-void xfer_end_owner(KilnOwner owner) {
+void xfer_end_owner(KilnOwner owner, bool wait) {
     std::vector<std::shared_ptr<CallbackLife>> drain;
     {
         std::lock_guard lock(g_mu);
@@ -910,7 +914,7 @@ void xfer_end_owner(KilnOwner owner) {
         if (next->rules.size() + next->handlers.size() + next->reporters.size() != before) rebuild(std::move(next));
         for (const auto& r : g_retired) if (r.owner == owner) drain.push_back(r.life);
     }
-    finish_retirement(drain);
+    if (wait) finish_retirement(drain);
 }
 
 void xfer_deliver() {

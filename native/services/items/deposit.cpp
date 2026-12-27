@@ -5,6 +5,7 @@
 // The job copies 16 bytes of each event into areaDeposit, then
 // commits on zero error and rolls back otherwise. We append only to an empty pass owned by this login.
 // No game object is retained by the ticket. The live vector and iterator never leave the pass's thread.
+#include "../owner_retire.h"
 #include "deposit.h"
 #include <windows.h>
 #include <algorithm>
@@ -390,6 +391,7 @@ KilnResult KILN_CALL area(KilnOwner owner, uint32_t player, int32_t index, uint3
     const auto now = GetTickCount64();
     j->deadline = now + 5000;
     std::lock_guard guard(lock);
+    if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
     std::erase_if(jobs, [now](const auto& entry) {
         if (now < entry.second->deadline + 5000 || writer.load() == entry.first) return false;
         cancel(*entry.second);

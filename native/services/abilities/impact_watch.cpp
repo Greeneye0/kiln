@@ -23,6 +23,7 @@
 // allocation. Everything else runs in a
 // world's Pre on that world's thread (the server world: the tick thread; a client's own world: its main thread), when
 // none of that world's jobs run. Per-world state is touched only by its own world's thread.
+#include "../owner_retire.h"
 #include <windows.h>
 
 #include <cstdarg>
@@ -679,6 +680,7 @@ void classify_tracks(const World& w) {
 void do_asks(World& w) {
     for (uint32_t i = 0; i < g_asks.n; ++i) {
         const ReleaseAsk a = g_asks.v[i];
+        if (kiln::retire::gone(a.owner)) continue;
         uint8_t* inst = instance(w.sys, a.id);
         uint32_t entity = 0, program = 0;
         uint8_t flags = 0;
@@ -1355,6 +1357,7 @@ KilnResult KILN_CALL t_impact_get(uint32_t impact_id, KilnImpactInstance* out) {
 KilnResult KILN_CALL t_impact_release(KilnOwner owner, uint32_t impact_id, uint32_t* out_result) {
     if (!out_result || !impact_id) return KILN_ERR_INVALID_ARGUMENT;
     if (!tick_ok()) return KILN_ERR_WRONG_THREAD;
+    if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
     World* w = ready_world();
     if (!w || !g_has_schedule_end) return KILN_ERR_UNAVAILABLE;
     uint8_t* inst = instance(w->sys, impact_id);
@@ -1376,6 +1379,7 @@ KilnResult KILN_CALL t_impact_track(KilnOwner owner, const KilnImpactTrack* trac
         return KILN_ERR_INVALID_ARGUMENT;
     *out = 0;
     if (!tick_ok()) return KILN_ERR_WRONG_THREAD;
+    if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
     if (!g_usable) return KILN_ERR_UNAVAILABLE;
     if (track->release && !g_has_schedule_end) return KILN_ERR_UNAVAILABLE;
     const uint64_t h = g_tracks.add(owner, track->guid.b, track->release, track->release_after_ms);

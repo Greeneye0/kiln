@@ -3,6 +3,7 @@
 // kiln.items v6: equipment sets, the service's side (sets.h). This part: the component layouts through kiln.types, the
 // Pre reader (GetComponent), the snapshot store's lifetime and the table functions set_capture, set_release_snapshot
 // and set_status. The executor inside kiln_items_equip is setexec.cpp.
+#include "../owner_retire.h"
 #include "sets.h"
 
 #include <windows.h>
@@ -389,6 +390,7 @@ KilnResult sets_capture(KilnOwner owner, uint32_t player, KilnSetSnapshotV1* out
     SnapStore::Put put;
     {
         std::lock_guard lock(g_mu);
+        if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
         put = g_store.put(std::move(e), w.step, &token);
         if (put == SnapStore::Put::Ok) ++g_captured;
         g_live.store(static_cast<uint32_t>(g_store.size()));

@@ -30,6 +30,7 @@
 // and what passes it counts by rule 4. A lease's share and a strict admission see C as settled so far: a soft raw read
 // still in its thread's slot is not in it yet (soft refuses nothing).
 #include "gate_core.h"
+#include "../entity_stamp.h"
 #include "gate_net_service.h"
 
 #include <algorithm>
@@ -2411,6 +2412,7 @@ struct Gate::Impl {
         // checks known now
         std::string reason;
         uint32_t wk = KILN_WORLD_SERVER, space = 0;
+        Kind* player_kind = nullptr;
         Value lo{}, hi{};
         {
             std::shared_lock l(kmu);
@@ -2419,6 +2421,8 @@ struct Gate::Impl {
             field_of(field, &k, &f);
             wk = world_of(*k);
             space = k->desc.space;
+            if (h->field && key.kind == KILN_GATE_KEY_ENTITY && !key.b && key.a && key.a <= entitystamp::kMaxPlayerId &&
+                k->registry == "creatureState") player_kind = k;
             bool req = false;
             if (k->failed) reason = "gate:no_binder: the binder of " + k->registry + " faulted";
             else if ((k->desc.flags & KILN_GATE_KIND_LAYERED) || k->desc.space == KILN_GATE_SPACE_DEF)
@@ -2474,6 +2478,14 @@ struct Gate::Impl {
                            reason.rfind("gate:no_binder", 0) == 0
                        ? KILN_ERR_UNAVAILABLE
                        : KILN_ERR_INVALID_ARGUMENT;
+        }
+        // A field handle with GateKey.Of(EntityId) bypasses text resolution. Give its player hold the
+        // same login as e:<id>. The explicit .0 asks only for the session, even if the entity snapshot
+        // is not ready. Run the binder outside kmu (its fault path takes that lock).
+        if (player_kind) {
+            KilnGateKey resolved{};
+            if (key_of(*player_kind, "e:" + std::to_string(key.a) + ".0", &resolved, &why) == KILN_OK && resolved.b)
+                key = resolved;
         }
         const OwnerSnap o = snap(owner);
         const KilnHandle handle = next_handle.fetch_add(1, std::memory_order_relaxed);
@@ -3522,7 +3534,14 @@ struct Gate::Impl {
                 if (!writes.empty()) removal_changes[tsnap(W, e.owner).mod] = &e;
                 break;
             case Op::Note: note_cell(W, c, e); break;
-            case Op::Foreign: foreign_cell(W, c, e); break;
+            case Op::Foreign:
+                // Inline player holds have no periodic check. The binder reports the leave after
+                // removing its sentinel, when the old key no longer names a player.
+                if (c.inline_armed && key.kind == KILN_GATE_KEY_ENTITY && entitystamp::place_of(key.b) == entitystamp::kPlayers &&
+                    b.reg() == "creatureState" && b.nm() == "invulnerable")
+                    holds_changed = true;
+                foreign_cell(W, c, e);
+                break;
             case Op::RemoveAbsent: {
                 // Saved scalar writes arrive oldest first. Unwind adjacent absent owners newest first
                 // while each saved base leads to the preceding write. The binder still checks each value.
@@ -3573,6 +3592,11 @@ struct Gate::Impl {
                         finish(W.kind, std::exchange(h->ticket, 0), away ? KILN_GATE_PENDING : KILN_GATE_DROPPED, nullptr, nullptr,
                                away ? "gate:away: " + ref() + " is not here now; the hold applies when it is back" : why);
                 }
+            if (!away && key.kind == KILN_GATE_KEY_ENTITY && entitystamp::place_of(key.b) == entitystamp::kPlayers &&
+                b.reg() == "creatureState" && b.nm() == "invulnerable") {
+                c.inline_armed = false;
+                if (!c.holds.empty()) check_cell(W, c, b, W.step);
+            }
             if (txn_reason) *txn_reason = "gate:stale_key: " + ref() + " names nothing now";
             return writes.empty();
         }

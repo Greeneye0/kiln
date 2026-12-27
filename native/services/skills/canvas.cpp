@@ -21,6 +21,7 @@
 // (canvas_logic.h: mask, chain, entries; nothing allocated) and a walk past its bounds is a fault; a glide writes only
 // into a canvas block this frame's walk found and the store lists; a canvas block of the measured hash listed only at
 // another size than the measured one refuses the feature (review-gel-skilltree).
+#include "../owner_retire.h"
 #include "canvas.h"
 
 #include <windows.h>
@@ -391,6 +392,7 @@ KilnResult KILN_CALL t_glide(KilnOwner owner, float x, float y) {
     if (KilnResult g = gate(); g != KILN_OK) return g;
     std::lock_guard lock(g_mu);
     if (g_fault.load() || !g_on.load()) return KILN_ERR_UNAVAILABLE;
+    if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
     if (!open_now_locked()) return KILN_ERR_NOT_FOUND;
     if (g_glide.waiting) g_glides_dropped.fetch_add(1);  // replaced by the newer one
     g_glide = Glide{true, owner, x, y, now_ms()};
@@ -469,6 +471,8 @@ const char* load_layout() {
 }
 
 }  // namespace
+
+void retire(KilnOwner owner) { t_cancel(owner); }
 
 KilnResult init(const KilnApi* api, KilnOwner owner) {
     g_api = api;

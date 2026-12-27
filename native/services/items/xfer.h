@@ -36,7 +36,7 @@ KilnResult xfer_add_reporter(KilnOwner owner, KilnItemsTransferReportFn fn, void
 // Invalidates captured callbacks too; drains already-running callbacks unless called reentrantly from a transfer
 // callback (then only invalidates, to avoid deadlock). See kiln_items.h transfer_end for the userdata lifetime contract.
 KilnResult xfer_end(uint64_t handle);
-void xfer_end_owner(KilnOwner owner);
+void xfer_end_owner(KilnOwner owner, bool wait = true);
 void xfer_deliver();                    // tick thread, Pre: queued reports to their listeners
 void xfer_status(KilnItemsStatus2* st); // fills the transfer fields
 uint32_t KILN_CALL xfer_kept_amount(KilnEntity source, KilnItemId item, uint32_t kind);

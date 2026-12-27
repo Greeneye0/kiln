@@ -4,6 +4,7 @@
 #pragma once
 #include <cstdint>
 #include <mutex>
+#include "../owner_retire.h"
 #include "../../core/abi/services/kiln_types.h"
 namespace ktypes {
 struct SystemHookIdentity { KilnOwner owner; KilnHandle handle; };
@@ -15,11 +16,12 @@ class SystemHookCallbacks {
     KilnSystemHookFn before_ = nullptr, after_ = nullptr;
     void* user_ = nullptr;
     bool active_ = false;
+    kiln::retire::Admission admission_;
 public:
     SystemHookIdentity identity() const { std::lock_guard lock(mutex_); return {owner_,handle_}; }
     bool bind(KilnOwner owner, KilnHandle handle, KilnSystemHookFn before, KilnSystemHookFn after, void* user) {
         std::lock_guard lock(mutex_);
-        if (handle_) return false;
+        if ((handle_ && !kiln::retire::gone(owner_)) || !admission_.bind(owner)) return false;
         owner_=owner; handle_=handle; before_=before; after_=after; user_=user; active_=true; ++generation_;
         return true;
     }
@@ -33,12 +35,12 @@ public:
     template<class Guard> uint64_t before(void* ctx, Guard& guard) {
         std::lock_guard lock(mutex_);
         const uint64_t generation=generation_;
-        if (active_ && before_ && !guard(before_,ctx,user_,handle_)) active_=false;
+        if (active_ && before_ && admission_.live(owner_) && !guard(before_,ctx,user_,handle_)) active_=false;
         return generation;
     }
     template<class Guard> void after(void* ctx, uint64_t generation, Guard& guard) {
         std::lock_guard lock(mutex_);
-        if (generation==generation_ && active_ && after_ && !guard(after_,ctx,user_,handle_)) active_=false;
+        if (generation==generation_ && active_ && after_ && admission_.live(owner_) && !guard(after_,ctx,user_,handle_)) active_=false;
     }
 };
 // The calling thread runs a system_hook callback (the table's in_system_callback). The guard around each callback sets

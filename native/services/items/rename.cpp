@@ -205,6 +205,7 @@ KilnResult rename_submit(KilnOwner owner, const KilnItemsRenameRequest* r, KilnI
     q.at_ms = kiln::play_clock.ms();
     {
         std::lock_guard lock(g_mu);
+        if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
         if (g_pending.size() >= kMaxPending) return refuse(KILN_ERR_UNAVAILABLE, KILN_ITEMS_RENAME_UNAVAILABLE, "1024 renames are waiting");
         g_pending.push_back(q);
         g_pending_n.store(static_cast<uint32_t>(g_pending.size()));
@@ -290,7 +291,7 @@ void rename_pre(uint64_t step) {
         items_log(r.status == KILN_ITEMS_RENAME_DONE ? KILN_LOG_INFO : KILN_LOG_WARN, "rename ticket %llu (owner %llu): entity %u -> status %d%s: %s",
                   static_cast<unsigned long long>(r.ticket), static_cast<unsigned long long>(cbs[i].owner), r.entity, r.status,
                   r.changed ? " (changed)" : "", r.message);
-        if (cbs[i].fn && !guarded_done(cbs[i].fn, &r, cbs[i].user))
+        if (cbs[i].fn && callbacks::deliver(cbs[i]) && !guarded_done(cbs[i].fn, &r, cbs[i].user))
             items_log(KILN_LOG_ERROR, "a rename result callback (owner %llu) faulted; ignored", static_cast<unsigned long long>(cbs[i].owner));
     }
 }

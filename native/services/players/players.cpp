@@ -10,6 +10,7 @@
 //    (joined / left events), merged with the game-log tracker (SteamID64), positioned with GetEntityTransform and
 //    published as a snapshot that any thread can read.
 //  - Without the records (unknown build), the log tracker alone is the player list.
+#include "../owner_retire.h"
 #include <windows.h>
 
 #include <algorithm>
@@ -263,12 +264,19 @@ struct Sub {
 };
 std::mutex g_sub_mutex;
 std::vector<Sub> g_subs;
+std::vector<Sub> g_paused;
+
+void KILN_CALL owner_retiring(KilnOwner owner, void*) {
+    kiln::retire::mark(owner);
+    std::lock_guard lock(g_sub_mutex);
+    for (auto* list : {&g_subs, &g_paused})
+        std::erase_if(*list, [owner](const Sub& s) { return s.owner == owner; });
+}
 uint64_t g_next_handle = 1;
 
 void KILN_CALL on_native_reload(KilnOwner owner, uint32_t event, void*) {
-    static std::vector<Sub> paused;
     std::lock_guard lock(g_sub_mutex);
-    kiln::reload_subscriptions(g_subs, paused, owner, event);
+    kiln::reload_subscriptions(g_subs, g_paused, owner, event);
 }
 
 double to_m(int64_t v) { return static_cast<double>(v) / 4294967296.0; }
@@ -639,7 +647,7 @@ void deliver(const std::vector<KilnPlayerEvent>& fired) {
     for (const Sub& s : subs) {
         for (const KilnPlayerEvent& e : fired) {
             unsigned long code = 0;
-            if (!guarded_event(s.fn, &e, s.user, &code)) {
+            if (!kiln::retire::gone(s.owner) && !guarded_event(s.fn, &e, s.user, &code)) {
                 logf(KILN_LOG_ERROR, "players: event subscriber faulted (0x%08lx); removed", code);
                 std::lock_guard lock(g_sub_mutex);
                 std::erase_if(g_subs, [&](const Sub& x) { return x.handle == s.handle; });
@@ -835,6 +843,7 @@ uint64_t KILN_CALL t_last_seq() { return g_seq_pub.load(); }
 KilnResult KILN_CALL t_subscribe(KilnOwner owner, KilnPlayerEventFn fn, void* user, KilnHandle* out) {
     if (!fn) return KILN_ERR_INVALID_ARGUMENT;
     std::lock_guard lock(g_sub_mutex);
+    if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
     const KilnHandle h = g_next_handle++;
     g_subs.push_back({h, owner, fn, user});
     if (out) *out = h;
@@ -1075,6 +1084,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     if (api->abi_version != KILN_ABI_VERSION || api->size < sizeof(KilnApi)) return KILN_ERR_UNAVAILABLE;
     g_api = api;
     g_owner = owner;
+    kiln::retire::attach(api, owner, &owner_retiring);
     gf::bind_from(api);
     info->id = KilnStr{KILN_PLAYERS_SERVICE, sizeof(KILN_PLAYERS_SERVICE) - 1};
     info->version = KilnStr{"1", 1};

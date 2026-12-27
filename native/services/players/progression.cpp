@@ -16,6 +16,7 @@
 //    re-derived by player_skilltree (UnlockedSkillNodes.changeCount), knowledge pushed into KnowledgeTriggerQueue.
 //  - Results are completed in Pre two steps after the change (the game's player_level / player_skilltree ran by then).
 //  - Every call into the game is SEH-guarded; any fault turns that part off (logged), the server runs on.
+#include "../owner_retire.h"
 #include <windows.h>
 
 #include <algorithm>
@@ -2005,6 +2006,7 @@ KilnResult submit_impl(KilnOwner owner, const KilnProgressionRequest* rq, uint64
     const uint64_t session = session_of(rq->entity);  // before playing(): a change of character in between is refused later
     if (!playing(rq->entity)) return KILN_ERR_NOT_FOUND;
     std::lock_guard lock(g_mu);
+    if (!gate && kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
     if (g_queue.size() >= 256) return KILN_ERR_BUFFER_TOO_SMALL;
     Pending p;
     p.id = g_next_id++;
@@ -2309,7 +2311,7 @@ void finish(Pending& q) {
     // a respec answered after its character left: the Gate's lists of that character learn of it all the same
     else if (!q.gate && q.req.op == KILN_PROG_OP_RESPEC && r.status == KILN_OK)
         kiln::gate_players::respec_left(q.session, q.applied_step);
-    if (q.req.callback) q.req.callback(&r, q.req.user);
+    if (q.req.callback && (q.gate || !kiln::retire::gone(q.owner))) q.req.callback(&r, q.req.user);
 }
 
 }  // namespace

@@ -301,6 +301,13 @@ bool cue_known(const uint8_t guid[16]) {
     return catalog_has(guid) || !cue_missing(guid);
 }
 
+// Sound and voice positions use signed 32.32 metres. The largest double
+// below +2^31 still rounds inside int64_t when scaled by 2^32.
+inline bool position_fits(const KilnVec3& at) {
+    const auto fits = [](double m) { return m >= -0x1p31 && m < 0x1p31; };
+    return fits(at.x) && fits(at.y) && fits(at.z);
+}
+
 void fixed3(const KilnVec3& v, int64_t out[3]) {
     out[0] = m_to_fixed(v.x);
     out[1] = m_to_fixed(v.y);
@@ -1059,7 +1066,7 @@ KilnResult KILN_CALL api_pitch(KilnSound h, float* out) {
 }
 
 KilnResult KILN_CALL api_set_position(KilnSound h, const KilnVec3* pos) {
-    if (!pos || !std::isfinite(pos->x) || !std::isfinite(pos->y) || !std::isfinite(pos->z))
+    if (!pos || !position_fits(*pos))
         return KILN_ERR_INVALID_ARGUMENT;
     std::lock_guard lk(g_mu);
     auto it = g_entries.find(h);
@@ -1126,13 +1133,6 @@ uint32_t KILN_CALL api_stop_owner(KilnOwner owner, int64_t fade_ns) {
     return n;
 }
 
-// VoiceoverSetPosition receives signed 32.32 metres. The largest double
-// below +2^31 still rounds inside int64_t when scaled by 2^32.
-inline bool voice_position_fits(const KilnVec3& at) {
-    const auto fits = [](double m) { return m >= -0x1p31 && m < 0x1p31; };
-    return fits(at.x) && fits(at.y) && fits(at.z);
-}
-
 KilnSound KILN_CALL api_voiceover_play(KilnOwner owner, const uint8_t vo[16], KilnEntity speaker, const KilnVec3* pos) {
     const auto session = g_voice_session.load();
     if (!H.voiceover || !vo || zero16(vo)) return 0;
@@ -1143,7 +1143,7 @@ KilnSound KILN_CALL api_voiceover_play(KilnOwner owner, const uint8_t vo[16], Ki
     e.scene = KILN_AUDIO_SCENE_GAME;
     e.entity = speaker;
     if (pos && std::isfinite(pos->x) && std::isfinite(pos->y) && std::isfinite(pos->z)) {
-        if (!voice_position_fits(*pos)) return 0;
+        if (!position_fits(*pos)) return 0;
         e.position = *pos;
         e.req_flags = KILN_AUDIO_AT;
     }

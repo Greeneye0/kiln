@@ -12,6 +12,7 @@
 //
 // The backdrop (since 0.2.0-dev.32.2): Kiln.Ui asks for it while Kiln's menu or a window that takes input is open (kiln_screen.h "the
 // backdrop"); backdrop.cpp keeps who asks and the fade, chain.cpp draws it. While it is asked for or fading out it is demand like an effect.
+#include "../owner_retire.h"
 #include <windows.h>
 
 #include <algorithm>
@@ -157,6 +158,7 @@ uint32_t play_effect(KilnOwner owner, const KilnScreenEffect* effect) {
     uint32_t h;
     {
         std::lock_guard<std::mutex> lk(g_demand_mu);
+        if (kiln::retire::gone(owner)) return 0;
         h = g_mixer.play(owner, *effect);
         if (h) set_demand(1);
     }
@@ -212,6 +214,7 @@ KilnResult KILN_CALL t_backdrop(KilnOwner owner, const KilnScreenBackdrop* b) {
     if (b->size < sizeof(KilnScreenBackdrop) || (b->mode != KILN_SCREEN_BACKDROP_BLUR && b->mode != KILN_SCREEN_BACKDROP_DIM)) return KILN_ERR_INVALID_ARGUMENT;
     if (!g_enabled || !g_ui || pass().off() || pass().backdrop_off() || pass().backdrop_stepped_aside()) return KILN_ERR_UNAVAILABLE;
     std::lock_guard<std::mutex> lk(g_demand_mu);
+    if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
     if (!g_backdrop.ask(owner, *b)) return KILN_ERR_INVALID_ARGUMENT;
     set_demand(1);
     return KILN_OK;
@@ -366,6 +369,12 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     if (api->abi_version != KILN_ABI_VERSION || api->size < offsetof(KilnApi, side) + sizeof(void*)) return KILN_ERR_UNAVAILABLE;
     g_api = api;
     g_owner = owner;
+    kiln::retire::attach(api, owner, [](KilnOwner retired, void*) {
+        kiln::retire::mark(retired);
+        std::lock_guard lock(g_demand_mu);
+        g_backdrop.let_go(retired, true);
+        g_mixer.stop_owner(retired, true);
+    });
     info->id = KilnStr{KILN_SCREEN_SERVICE, sizeof(KILN_SCREEN_SERVICE) - 1};
     info->version = KilnStr{"1", 1};
     if (api->side() != KILN_SIDE_CLIENT) return KILN_ERR_UNAVAILABLE;  // no picture on a dedicated server

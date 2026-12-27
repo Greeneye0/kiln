@@ -3305,6 +3305,15 @@ int main() {
     std::puts("storage native: guard_ready_tests");
     guard_ready_tests();
     std::puts("storage native: init_caps_test");
+    HANDLE finished = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    std::thread retire;
+    {
+        std::lock_guard held(kitems::callback_mu);
+        retire = std::thread([&] { kitems::storage_owner_retiring(987654, nullptr); SetEvent(finished); });
+        CHECK(WaitForSingleObject(finished, 2000) == WAIT_OBJECT_0);
+    }
+    retire.join();
+    CloseHandle(finished);
     init_caps_test(); // last: storage_init replaces the structural gate the tests above use
     std::printf("storage native: %d checks, %d failed\n", checks, failed);
     return failed ? 1 : 0;

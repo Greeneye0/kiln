@@ -11,6 +11,7 @@
 // the pass makes (items.areaLootSystem#lootSearch) loses the drops its filters leave; a marked container's loot
 // (items.lootAction#sourceInventory) is read from a copy without the stacks its filters leave, so the game leaves them in
 // the container. Nothing of the world is written. Everything is hooked on the first request only, and stays hooked.
+#include "../owner_retire.h"
 #include "loot.h"
 
 #include <windows.h>
@@ -747,6 +748,7 @@ KilnResult KILN_CALL t_filter_add(KilnOwner owner, KilnEntity player, const Kiln
     const uint32_t bits = can() & (KILN_LOOT_CAN_FILTER_GROUND | KILN_LOOT_CAN_FILTER_CONTAINERS);
     if (!bits || !need(bits)) return KILN_ERR_UNAVAILABLE;
     std::lock_guard<std::mutex> lock(g_lock);
+    if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
     if (g_filters->all.size() >= KILN_LOOT_MAX_FILTERS) return KILN_ERR_UNAVAILABLE;
     auto next = std::make_shared<Filters>(*g_filters);
     f.handle = g_next_handle++;
@@ -783,6 +785,7 @@ KilnResult KILN_CALL t_player_set(KilnOwner owner, KilnEntity player, const Kiln
     const uint32_t bits = (s.reach[0] > 0 ? KILN_LOOT_CAN_REACH : 0u) | (s.instant ? KILN_LOOT_CAN_INSTANT : 0u);
     if (bits && ((can() & bits) != bits || !need(bits))) return KILN_ERR_UNAVAILABLE;
     std::lock_guard<std::mutex> lock(g_lock);
+    if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
     const bool empty = !s.instant && s.reach[0] == 0 && s.reach[1] == 0 && s.reach[2] == 0 && s.reach[3] == 0;
     if (empty) g_players.erase(player);
     else g_players[player] = s;
@@ -844,6 +847,7 @@ KilnResult KILN_CALL t_judge_container(KilnOwner owner, KilnEntity container, Ki
     if (*left && !(g_installed.load() & KILN_LOOT_CAN_FILTER_CONTAINERS)) *wanted = 0;  // it could only be taken whole
     if (!take || !*wanted || judge.empty()) return KILN_OK;
     std::lock_guard<std::mutex> lock(g_lock);
+    if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
     const ULONGLONG now = GetTickCount64();
     std::erase_if(g_marks, [&](const Mark& m) { return now >= m.until || m.container == container; });
     if (g_marks.size() >= kMaxMarks) g_marks.erase(g_marks.begin());
@@ -857,6 +861,7 @@ KilnResult KILN_CALL t_knowledge_ask(KilnOwner owner, KilnEntity player, KilnEnt
     *ticket = 0;
     if (!(can() & KILN_LOOT_CAN_KNOWLEDGE) || !need(KILN_LOOT_CAN_KNOWLEDGE)) return KILN_ERR_UNAVAILABLE;
     std::lock_guard<std::mutex> lock(g_lock);
+    if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
     const ULONGLONG now = GetTickCount64();
     std::erase_if(g_asks, [&](const Ask& a) { return now - a.when > kAskMs; });
     if (g_asks.size() >= kMaxAsks) return KILN_ERR_UNAVAILABLE;
