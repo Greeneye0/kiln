@@ -631,7 +631,8 @@ and its KAP/1 listener binds 127.0.0.1 only.
   `world-started`) reach every mod. kiln.log: `hosting: N of M server-side mod folder(s) loaded for the hosted world in
   X ms: ...`, `lifecycle: hosted server world started (step S); N server-side mod(s) loaded for it`.
 - Paused: the pause menu of a world hosted offline stops the server world, and with it everything Kiln runs on its tick
-  (the service tick, `Context.Tick`, the requests Kiln's menus queue for it). Since 0.2.0-dev.32.17 kiln.log says so
+  (the service tick, `Context.Tick`, the requests Kiln's menus queue for it, a mod's
+  [server windows](services/server-ui.md#while-the-game-is-paused)). Since 0.2.0-dev.32.17 kiln.log says so
   once per pause, from the game's UI frame (which still runs): `lifecycle: hosted world paused at step S (no step for N
   ms; the pause menu of a world hosted offline stops it)` when it has not stepped for a second, then `lifecycle: hosted
   world resumed at step S after N s` at its next step. This is a no-step heuristic, not the game's pause flag: a save

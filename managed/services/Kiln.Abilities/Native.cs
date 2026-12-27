@@ -8,7 +8,7 @@ internal static unsafe class AbilitiesNative
 {
     public const string Name = "kiln.abilities";
     public const uint Version = 1;
-    public const int Ok = 0, InvalidArgument = 1, NotFound = 2, Unavailable = 3, WrongThread = 4, BufferTooSmall = 5;
+    public const int Ok = 0, InvalidArgument = 1, NotFound = 2, Unavailable = 3, WrongThread = 4, BufferTooSmall = 5, Internal = 7;
 
     public const uint EvImpactStarted = 1, EvImpactEnded = 2, EvNative = 3, EvSignal = 4, EvManagedCall = 5;
     public const uint InterestHold = 1u << 31;
