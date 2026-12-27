@@ -27,6 +27,11 @@ fn declared_bytes<R: std::io::Read + std::io::Seek>(zip: &zip::ZipArchive<R>, pa
     for i in 0..zip.len() {
         if stop() { return Err(Error::new(ErrorCode::Canceled, "Canceled while checking the .kiln.")); }
         let e = zip.by_index_data(i).map_err(zip_error)?;
+        if e.encrypted() { return Err(crate::quick::zip_password()); }
+        if e.is_dir() && e.size() != 0 { return Err(Error::invalid("A .kiln directory cannot contain data.")); }
+        if e.unix_mode().is_some_and(|mode| !matches!(mode & 0o170000, 0 | 0o040000 | 0o100000)) {
+            return Err(Error::invalid("Links and special files are not allowed in a .kiln."));
+        }
         crate::mod_size::file_size(e.size())?;
         total = total.checked_add(e.size()).ok_or_else(|| Error::invalid(".kiln declared size overflow"))?;
         if total > limit { return Err(crate::mod_size::too_large(limit)); }
@@ -1303,15 +1308,26 @@ impl Content {
 /// keeps its update, profile, rollback, icon and list behavior; profile rendering points the host at the package file.
 #[cfg(feature = "zip")]
 pub fn stage(path: &Path, parent: &Path) -> Result<crate::library::TempDir> {
-    stage_with(path, parent, &mut crate::task::NoProgress)
+    stage_with(path, parent, &mut crate::task::NoProgress, None)
+}
+
+/// A batch can reserve its copies together. Only use that budget for the file size it covered.
+#[cfg(feature = "zip")]
+pub(crate) fn copy_room(dest: &Path, size: u64, reserved: Option<u64>) -> Result<()> {
+    match reserved {
+        Some(bytes) if bytes == size => Ok(()),
+        Some(_) => Err(Error::new(ErrorCode::HashMismatch, "Package size changed before copying.")),
+        None => crate::mod_size::room(dest, size, 0, false, 1),
+    }
 }
 
 #[cfg(feature = "zip")]
-pub(crate) fn stage_with(path: &Path, parent: &Path, progress: &mut dyn crate::task::Progress) -> Result<crate::library::TempDir> {
+pub(crate) fn stage_with(path: &Path, parent: &Path, progress: &mut dyn crate::task::Progress,
+                         reserved: Option<u64>) -> Result<crate::library::TempDir> {
     let input = std::fs::File::open(path)?;
     let size = input.metadata()?.len();
     crate::mod_size::file_size(size)?;
-    crate::mod_size::room(parent, size, 0, false, 1)?;
+    copy_room(parent, size, reserved)?;
     let tmp = crate::library::TempDir::new(parent, "kiln-mod-package")?;
     let snapshot = tmp.path().join(".package");
     crate::task::stream(input, std::fs::File::create_new(&snapshot)?, size, progress, "Copying mod")?;
@@ -1356,9 +1372,11 @@ pub fn stage(_: &Path, _: &Path) -> Result<crate::library::TempDir> {
 /// Import a single immutable mod package. Library updates select another package atomically through the profile;
 /// neither that selection nor replacing its game-side copy touches config/ or data/.
 pub(crate) fn import(dirs: &crate::paths::DataDirs, path: &Path, source: &crate::library::ImportSource,
-    report: &mut crate::library::ImportReport, progress: &mut dyn crate::task::Progress) -> Result<()> {
+    report: &mut crate::library::ImportReport, progress: &mut dyn crate::task::Progress, reserved: Option<u64>) -> Result<()> {
     #[cfg(feature = "zip")]
-    let tmp = stage_with(path, &dirs.library(), progress)?;
+    let tmp = stage_with(path, &dirs.library(), progress, reserved)?;
+    #[cfg(not(feature = "zip"))]
+    let _ = reserved;
     #[cfg(not(feature = "zip"))]
     let tmp = stage(path, &dirs.library())?;
     let (rec, sha256) = staged_record_with(tmp.path(), source, progress)?;
@@ -1624,6 +1642,16 @@ mod reader_tests {
             z.write_all(data).unwrap();
         }
         z.finish().unwrap();
+    }
+
+    #[test]
+    fn staging_uses_the_batch_reservation_only_for_the_original_size() {
+        let parent = Path::new(".");
+        crate::fetch::with_free_space_for_tests(Some(0), || {
+            copy_room(parent, 1000, Some(1000)).unwrap();
+            assert_eq!(copy_room(parent, 1001, Some(1000)).unwrap_err().code, ErrorCode::HashMismatch);
+            assert!(crate::quick::is_disk_space_error(&copy_room(parent, 1000, None).unwrap_err()));
+        });
     }
 
     #[test]

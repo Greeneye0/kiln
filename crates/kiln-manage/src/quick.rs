@@ -87,13 +87,13 @@ pub fn validate_import_path(path: &Path) -> Result<()> {
 
 /// Check import paths and archive limits before starting a task. The import checks the payload as it reads it.
 pub fn preflight_import_path(path: &Path) -> Result<()> {
-    preflight(path, crate::mod_package::is_package(path).then_some(path), &mut crate::task::NoProgress, false).map(|_| ())
+    preflight(path, crate::mod_package::is_package(path).then_some(path), &mut crate::task::NoProgress, false)
 }
 
 /// Only the package being installed uses archive integrity bounds. Files inside an ordinary mod folder are its
 /// opaque assets, even when they use the same extension. A prepared Library entry identifies its exact payload.
 pub(crate) fn validate_tree(path: &Path, package: Option<&Path>) -> Result<()> {
-    preflight(path, package, &mut crate::task::NoProgress, true).map(|_| ())
+    preflight(path, package, &mut crate::task::NoProgress, true)
 }
 
 pub(crate) fn is_disk_space_error(e: &Error) -> bool {
@@ -115,19 +115,33 @@ pub(crate) fn check_drop_item(p: &Path, batch: bool, skipped: &mut Vec<Skipped>,
     }
 }
 
-pub(crate) fn preflight(path: &Path, package: Option<&Path>, progress: &mut dyn Progress, check_bytes: bool) -> Result<(u64, u64)> {
-    scan_tree(path, package, progress, check_bytes, None)
+pub(crate) fn preflight(path: &Path, package: Option<&Path>, progress: &mut dyn Progress, check_bytes: bool) -> Result<()> {
+    scan_tree(path, package, progress, check_bytes, None).map(|_| ())
+}
+
+#[derive(Default)]
+struct TreeSize {
+    bytes: u64,
+    files: u64,
+    copied_bytes: u64,
+    copied_files: u64,
 }
 
 /// Validate even omitted entries. Only the files that reach the destination need space.
-pub(crate) fn check_tree_copy(from: &Path, to: &Path, skip: Option<&Path>) -> Result<()> {
-    let (bytes, files) = scan_tree(from, None, &mut crate::task::NoProgress, false, skip)?;
-    crate::mod_size::room(to, 0, bytes, false, files)
+pub(crate) fn check_tree_copy(from: &Path, to: &Path, skip: Option<&Path>, before_unpack: Option<crate::data_folder::Space>) -> Result<()> {
+    let size = scan_tree(from, None, &mut crate::task::NoProgress, false, skip)?;
+    if before_unpack.is_some() {
+        // The whole scratch tree is still present, but only the selected files are copied out of it.
+        crate::mod_size::check(before_unpack, size.bytes + size.copied_bytes, size.files + size.copied_files)
+    } else {
+        crate::mod_size::room(to, 0, size.copied_bytes, false, size.copied_files)
+    }
 }
 
-fn scan_tree(path: &Path, package: Option<&Path>, progress: &mut dyn Progress, check_bytes: bool, skip: Option<&Path>) -> Result<(u64, u64)> {
+fn scan_tree(path: &Path, package: Option<&Path>, progress: &mut dyn Progress, check_bytes: bool, skip: Option<&Path>) -> Result<TreeSize> {
     let mut pending = vec![(path.to_path_buf(), 0, false)];
-    let (mut entries, mut bytes, mut copied, mut files) = (0, 0u64, 0u64, 0u64);
+    let mut entries = 0;
+    let mut size = TreeSize::default();
     while let Some((p, depth, omitted)) = pending.pop() {
         entries += 1;
         if entries > MAX_IMPORT_ENTRIES || depth > MAX_IMPORT_DEPTH {
@@ -154,14 +168,15 @@ fn scan_tree(path: &Path, package: Option<&Path>, progress: &mut dyn Progress, c
             check_file_size(m.len())?;
             if check_bytes { crate::mod_package::validate_with(&p, progress)?; }
         } else {
-            bytes = bytes.saturating_add(m.len());
             check_file_size(m.len())?;
             check_memory_limit(&p, m.len())?;
+            size.bytes += m.len();
+            size.files += 1;
             if !omitted {
-                copied += m.len();
-                files += 1;
+                size.copied_bytes += m.len();
+                size.copied_files += 1;
             }
-            if bytes > MAX_IMPORT_BYTES {
+            if size.bytes > MAX_IMPORT_BYTES {
                 return Err(mod_size_error());
             }
         }
@@ -174,7 +189,7 @@ fn scan_tree(path: &Path, package: Option<&Path>, progress: &mut dyn Progress, c
     if path.is_file() && path.extension().is_some_and(|s| s.eq_ignore_ascii_case("7z")) {
         crate::archive::validate_sevenz(path)?;
     }
-    Ok((copied, files))
+    Ok(size)
 }
 
 pub(crate) fn mod_size_error() -> Error {
@@ -1123,8 +1138,9 @@ pub(crate) fn add_datapack(dirs: &DataDirs, install: &GameInstall, path: PathBuf
 /// package consumes no budget, so later, smaller packages still get a chance.
 #[cfg(feature = "zip")]
 fn add_space(dirs: &DataDirs, install: &GameInstall, dest: &Dest, files: &mut Vec<PathBuf>, skipped: &mut Vec<Skipped>,
-             progress: &mut dyn Progress) -> Result<()> {
-    if !files.iter().any(|p| p.is_file() && crate::mod_package::is_package(p)) { return Ok(()); }
+             progress: &mut dyn Progress) -> Result<library::PackageSizes> {
+    let mut reserved = library::PackageSizes::new();
+    if !files.iter().any(|p| p.is_file() && crate::mod_package::is_package(p)) { return Ok(reserved); }
     let library = dirs.library();
     let game = install.path.join("kiln");
     let mode = match dest {
@@ -1156,6 +1172,7 @@ fn add_space(dirs: &DataDirs, install: &GameInstall, dest: &Dest, files: &mut Ve
                 lib_files += 1;
                 game_bytes = game;
                 game_files += count;
+                reserved.insert(path.clone(), size);
                 Ok(())
             })();
             if let Err(e) = reserve {
@@ -1168,7 +1185,7 @@ fn add_space(dirs: &DataDirs, install: &GameInstall, dest: &Dest, files: &mut Ve
         files.push(path);
     }
     if files.is_empty() && let Some(e) = refusal { return Err(e); }
-    Ok(())
+    Ok(reserved)
 }
 
 fn add_impl(dirs: &DataDirs, install: &GameInstall, paths: &[PathBuf], is_running: &dyn Fn() -> Result<bool>,
@@ -1203,8 +1220,10 @@ fn add_impl(dirs: &DataDirs, install: &GameInstall, paths: &[PathBuf], is_runnin
         }
     }
     #[cfg(feature = "zip")]
-    add_space(dirs, install, &dest, &mut files, &mut skipped, progress)?;
-    report.import = if files.is_empty() { ImportReport::default() } else { library::import(dirs, &files, progress)? };
+    let reserved = add_space(dirs, install, &dest, &mut files, &mut skipped, progress)?;
+    #[cfg(not(feature = "zip"))]
+    let reserved = library::PackageSizes::new();
+    if !files.is_empty() { report.import = library::import_reserved(dirs, &files, progress, reserved)?; }
     report.import.skipped.extend(skipped);
     let current = match &dest { Dest::Active(p) | Dest::Resume(p) => Some(&p.mods), _ => None };
     let refs = pick_one_per_mod(dirs, &report.import, current);

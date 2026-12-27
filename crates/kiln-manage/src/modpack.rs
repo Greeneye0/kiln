@@ -656,7 +656,7 @@ pub(crate) fn build_archive(server_dir: &Path, out_dir: &Path, name: &str, versi
             let identity = (hash != id.advertised).then_some(id.advertised);
             (id.files, hash, identity)
         } else if m.kind == ModKind::Kiln && m.dir.is_file() && crate::mod_package::is_package(&m.dir) {
-            let wrapper = crate::mod_package::stage_with(&m.dir, out_dir, progress)?;
+            let wrapper = crate::mod_package::stage_with(&m.dir, out_dir, progress, None)?;
             let hash = crate::hash::mod_identity_records(crate::hash::records_with(wrapper.path(), true, progress)?)?;
             let identity = crate::mod_package::logical_hash_with(&wrapper.path().join(crate::mod_package::filename(&m.id)), progress)?;
             let files = mod_files(m.kind, wrapper.path())?;
@@ -1077,7 +1077,7 @@ pub(crate) fn extract_with(zip_file: &Path, manifest: &ModpackManifest, staging:
             }
             std::fs::copy(&from, &to).map_err(crate::util::io_at(&to, "copying"))?;
         } else {
-            crate::library::copy_mod_tree(&from, &to)?;
+            crate::library::copy_reserved_tree(&from, &to)?;
         }
     }
     let mut out = Vec::new();

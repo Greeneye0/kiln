@@ -2406,7 +2406,7 @@ pub(crate) fn is_unpack_folder_name(name: &str) -> bool {
 /// Unpacks a package (a zip; a 7z; a rar through a tool the PC already has: [`crate::archive`]) into a temp folder
 /// below `parent`: zip-slip guarded, links refused, the import limits kept.
 pub fn unpack_to_temp(zip: &Path, parent: &Path) -> Result<TempDir> {
-    unpack_with(zip, parent, &mut crate::task::NoProgress)
+    unpack_for(zip, parent, 1, &mut crate::task::NoProgress)
 }
 
 pub(crate) fn unpack_with(zip: &Path, parent: &Path, progress: &mut dyn Progress) -> Result<TempDir> {
@@ -2460,7 +2460,12 @@ fn unpack(zip: &Path, _dest: &Path, _copies: u64, _progress: &mut dyn Progress) 
 
 /// Copies a mod folder without its dot entries (not part of its kdh1); symlinks are refused.
 pub(crate) fn copy_mod_tree(from: &Path, to: &Path) -> Result<u64> {
-    crate::quick::check_tree_copy(from, to, None)?;
+    crate::quick::check_tree_copy(from, to, None, None)?;
+    copy_reserved_tree(from, to)
+}
+
+/// The modpack extractor reserves both trees before unpacking and validates the whole scratch tree.
+pub(crate) fn copy_reserved_tree(from: &Path, to: &Path) -> Result<u64> {
     copy_mod_tree_inner(from, to, None, &mut false)
 }
 
@@ -2469,8 +2474,12 @@ pub(crate) fn copy_mod_tree(from: &Path, to: &Path) -> Result<u64> {
 /// folder or archive carries there never reaches the Library: cooked files are made on this PC, by a cook. -> (bytes
 /// copied, whether the source held cook outputs that were left out). A link named `assets/cooked` is refused like any.
 pub(crate) fn copy_kiln_mod_tree(from: &Path, to: &Path) -> Result<(u64, bool)> {
+    copy_kiln_tree(from, to, None)
+}
+
+fn copy_kiln_tree(from: &Path, to: &Path, before_unpack: Option<crate::data_folder::Space>) -> Result<(u64, bool)> {
     let cooked = crate::hash::is_kiln_mod(from).then(|| crate::hash::COOKED.split('/').fold(from.to_path_buf(), |p, part| p.join(part)));
-    crate::quick::check_tree_copy(from, to, cooked.as_deref())?;
+    crate::quick::check_tree_copy(from, to, cooked.as_deref(), before_unpack)?;
     let mut left_out = false;
     let size = copy_mod_tree_inner(from, to, cooked.as_deref(), &mut left_out)?;
     Ok((size, left_out))
@@ -3421,12 +3430,23 @@ fn merge_emf_manifest(split: &EmfSplit, work: &Path, size: u64) -> Result<u64> {
     Ok(size + n)
 }
 
+pub(crate) type PackageSizes = std::collections::BTreeMap<PathBuf, u64>;
+
+struct ImportRoot<'a> {
+    label: &'a Path,
+    real: &'a Path,
+    package_size: Option<u64>,
+    before_unpack: Option<crate::data_folder::Space>,
+}
+
 /// Imports one detected item (folder or DLL) into the library.
-fn import_item(dirs: &DataDirs, d: &Detected, src: &Path, base_real: &Path, from: &ImportSource, report: &mut ImportReport, progress: &mut dyn Progress) -> Result<()> {
+fn import_item(dirs: &DataDirs, d: &Detected, src: &Path, root: &ImportRoot<'_>, from: &ImportSource, report: &mut ImportReport, progress: &mut dyn Progress) -> Result<()> {
+    let base_real = root.real;
     let staging_parent = dirs.library();
     std::fs::create_dir_all(&staging_parent).map_err(io(&staging_parent, "creating"))?;
     if d.kind == DetectKind::Kiln && src.is_file() && crate::mod_package::is_package(src) {
-        return crate::mod_package::import(dirs, src, from, report, progress);
+        let reserved = if src == base_real { root.package_size } else { None };
+        return crate::mod_package::import(dirs, src, from, report, progress, reserved);
     }
     let now = crate::util::now_rfc3339();
     let skip = |report: &mut ImportReport, why: String| report.skipped.push(Skipped { path: d.path.clone(), reason: why });
@@ -3450,7 +3470,11 @@ fn import_item(dirs: &DataDirs, d: &Detected, src: &Path, base_real: &Path, from
             // A Kiln mod is known by its identity, which leaves its cook outputs (assets/cooked) out. No hash covers
             // them, so they are not imported either: a file there is made on this PC by a cook, never taken from a
             // folder or an archive (a modpack that carries one is refused: modpack::verify).
-            let (mut size, cooked_left_out) = if kind == ModKind::Kiln { copy_kiln_mod_tree(src, &work)? } else { (copy_mod_tree(src, &work)?, false) };
+            let (mut size, cooked_left_out) = if kind == ModKind::Kiln {
+                copy_kiln_tree(src, &work, if src == base_real { root.before_unpack } else { None })?
+            } else {
+                (copy_mod_tree(src, &work)?, false)
+            };
             if cooked_left_out {
                 report.note(&d.path, format!("{}: its cooked files (assets/cooked) were left out. They are made on each PC from its own game, never shipped: cook the mod on this one (kiln cook).",
                     d.name.clone().or_else(|| d.id.clone()).unwrap_or_else(|| d.path.clone())));
@@ -3679,8 +3703,9 @@ fn import_item(dirs: &DataDirs, d: &Detected, src: &Path, base_real: &Path, from
     }
 }
 
-fn import_detected(dirs: &DataDirs, d: &Detected, base_label: &Path, base_real: &Path, from: &ImportSource, report: &mut ImportReport,
+fn import_detected(dirs: &DataDirs, d: &Detected, root: &ImportRoot<'_>, from: &ImportSource, report: &mut ImportReport,
                    progress: &mut dyn Progress, refusal: &mut Option<Error>) -> Result<()> {
+    let (base_label, base_real) = (root.label, root.real);
     if progress.canceled() {
         return Err(Error::new(ErrorCode::Canceled, "canceled"));
     }
@@ -3692,7 +3717,7 @@ fn import_detected(dirs: &DataDirs, d: &Detected, base_label: &Path, base_real: 
     };
     if !d.items.is_empty() {
         for i in &d.items {
-            import_detected(dirs, i, base_label, base_real, from, report, progress, refusal)?;
+            import_detected(dirs, i, root, from, report, progress, refusal)?;
         }
         return Ok(());
     }
@@ -3704,7 +3729,7 @@ fn import_detected(dirs: &DataDirs, d: &Detected, base_label: &Path, base_real: 
     if base_label == base_real && let Some(n) = base_real.file_name() { rel.push(n); }
     if let Ok(rest) = Path::new(&d.path).strip_prefix(base_label) { rel.push(rest); }
     let from = &ImportSource { packaged_for: packaged_for(&rel), ..from.clone() };
-    if let Err(e) = import_item(dirs, d, &real, base_real, from, report, progress) {
+    if let Err(e) = import_item(dirs, d, &real, root, from, report, progress) {
         if e.code == ErrorCode::Canceled { return Err(e); }
         if crate::quick::is_disk_space_error(&e) {
             if importing_exact() { return Err(e); }
@@ -3723,17 +3748,17 @@ thread_local! {
 /// came. An engine mod's logs, which a plain import leaves out (`engine_mods::import_engine_mod`), stay: a pack made from
 /// an entry that holds its log (imported by an older Kiln, or taken over) names the kdh1 that counted it.
 pub(crate) fn import_exact(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress) -> Result<ImportReport> {
-    import_scoped(dirs, paths, progress, true)
+    import_scoped(dirs, paths, progress, true, PackageSizes::new())
 }
 
 // A plain import nested in a progress callback must not inherit the caller's exact mode.
-fn import_scoped(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress, exact: bool) -> Result<ImportReport> {
+fn import_scoped(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress, exact: bool, reserved: PackageSizes) -> Result<ImportReport> {
     struct Reset(bool);
     impl Drop for Reset {
         fn drop(&mut self) { EXACT.with(|e| e.set(self.0)); }
     }
     let _reset = Reset(EXACT.with(|e| e.replace(exact)));
-    import_inner(dirs, paths, progress)
+    import_inner(dirs, paths, progress, reserved)
 }
 
 /// Inside [`import_exact`].
@@ -3776,7 +3801,11 @@ pub(crate) fn import_hints() -> ImportHints {
 }
 
 pub fn import(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress) -> Result<ImportReport> {
-    import_scoped(dirs, paths, progress, false)
+    import_reserved(dirs, paths, progress, PackageSizes::new())
+}
+
+pub(crate) fn import_reserved(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress, reserved: PackageSizes) -> Result<ImportReport> {
+    import_scoped(dirs, paths, progress, false, reserved)
 }
 
 fn note_user_data(d: &Detected, report: &mut ImportReport) {
@@ -3794,7 +3823,7 @@ fn note_user_data(d: &Detected, report: &mut ImportReport) {
     }
 }
 
-fn import_inner(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress) -> Result<ImportReport> {
+fn import_inner(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress, reserved: PackageSizes) -> Result<ImportReport> {
     let mut report = ImportReport::default();
     // A bad item must not hide completed imports or keep a smaller sibling from fitting.
     // Preserve the structured refusal when nothing went in, and keep exact installs strict.
@@ -3839,16 +3868,8 @@ fn import_inner(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress)
                 continue;
             }
             let (imported, existing) = (report.imported.len(), report.existing.len());
-            if d.kind == DetectKind::Kiln && d.items.is_empty() && initial.is_some() {
-                let (bytes, files) = crate::quick::preflight(tmp.path(), None, progress, false)?;
-                if let Err(e) = crate::mod_size::check(initial, 2 * bytes, 2 * files) {
-                    if !batch { return Err(e); }
-                    report.skipped.push(Skipped { path: d.path.clone(), reason: e.message.clone() });
-                    refusal.get_or_insert(e);
-                    continue;
-                }
-            }
-            import_detected(dirs, &d, p, tmp.path(), &from, &mut report, progress, &mut refusal)?;
+            let root = ImportRoot { label: p, real: tmp.path(), package_size: None, before_unpack: initial };
+            import_detected(dirs, &d, &root, &from, &mut report, progress, &mut refusal)?;
             // Update checks: every entry this archive gave is bound to the archive's digest (updates::receipt). A
             // modpack is not the archive a mod was released as. The import stands whether or not this can be written.
             if d.kind != DetectKind::Modpack
@@ -3875,7 +3896,8 @@ fn import_inner(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress)
                 report.skipped.push(Skipped { path: d.path.clone(), reason: d.reason.clone() });
                 continue;
             }
-            import_detected(dirs, &d, p, p, &from, &mut report, progress, &mut refusal)?;
+            let root = ImportRoot { label: p, real: p, package_size: reserved.get(p).copied(), before_unpack: None };
+            import_detected(dirs, &d, &root, &from, &mut report, progress, &mut refusal)?;
         }
     }
     if report.imported.is_empty() && report.existing.is_empty() && let Some(e) = refusal { return Err(e); }
@@ -5394,6 +5416,30 @@ mod unpack_folder_name_tests {
         }).unwrap();
         assert_eq!(r.skipped.len(), 1);
         assert!(std::fs::read_dir(dirs.library()).unwrap().next().is_none());
+    }
+
+    #[cfg(feature = "zip")]
+    #[test]
+    fn scratch_needs_cooked_assets_once_and_only_copies_the_rest() {
+        use std::io::Write;
+        let t = TempDir::new(&std::env::temp_dir(), "km-cooked-space").unwrap();
+        let path = t.path().join("mod.zip");
+        let mut z = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        let opts = zip::write::SimpleFileOptions::default();
+        z.start_file("kiln.mod.json", opts).unwrap();
+        z.write_all(br#"{"id":"space","name":"Space","version":"1.0.0","apiVersion":"0.2","entryAssembly":"M.dll"}"#).unwrap();
+        z.start_file("M.dll", opts).unwrap();
+        z.write_all(b"dll").unwrap();
+        z.start_file("assets/cooked/large.bin", opts).unwrap();
+        z.write_all(&[0; 65536]).unwrap();
+        drop(z.finish().unwrap());
+        let dirs = DataDirs::at(t.path().join("data"));
+        let free = crate::data_folder::needed_bytes(65536 + 1024, 5, 4096);
+        let r = crate::fetch::with_free_space_for_tests(Some(free), || {
+            import(&dirs, &[path], &mut crate::task::NoProgress)
+        }).unwrap();
+        assert_eq!(r.imported.len(), 1, "{:?}", r.skipped);
+        assert!(!path_of(&dirs, &r.imported[0]).unwrap().join("assets/cooked").exists());
     }
 
     #[cfg(feature = "zip")]
