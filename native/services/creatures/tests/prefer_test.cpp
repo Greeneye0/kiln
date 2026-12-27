@@ -522,6 +522,34 @@ int main() {
         check(ai_switch_api(503, 3, 0) == KILN_OK && walker_stops == std::vector<KilnEntity>({2, 2}),
               "test_ai_switch_stops_walker: already-off creature (0 -> 0) leaves walker untouched");
     }
+    {
+        // kiln: a creature a mod turned off belongs to its world. A pet held still in one save is entity 2; the player
+        // loads another save, where id 2 is some other creature: it keeps its AI (no write of the old switch, ever), and
+        // the old world's per-creature tracks go too. Also when only the world pointer changes.
+        for (const bool by_event : {true, false}) {
+            reset();
+            allow_seh_io = true;
+            g_off_enabled = 8;
+            component_bytes[8] = 1;
+            const bool off = ai_switch_api(501, 2, 0) == KILN_OK && component_bytes[8] == 0;
+            g_tracks[2];  // a condition slot / phase track of the old world's creature 2
+            if (by_event) {
+                KilnWorldEvent stopping{};
+                stopping.kind = KILN_WORLD_SERVER;
+                stopping.event = KILN_WORLD_STOPPING;
+                if (world_event) world_event(&stopping, nullptr);
+            } else {
+                the_world = 0x2000;
+            }
+            component_bytes[8] = 1;  // the next world's creature 2, AI on
+            for (uint64_t i = 0; i < 3 * kGoneCheckSteps; ++i) rules_pre_work();
+            check(off && component_bytes[8] == 1 && g_ai_off.empty() && g_tracks.empty(),
+                  by_event ? "test_ai_off_world_change: a stopped world's AI switch is never written into the next world's creature"
+                           : "test_ai_off_world_change: nor when only the world pointer changes");
+            the_world = 0x1000;
+            g_tracks.clear();
+        }
+    }
     kcr::rules_lifetime_unload(nullptr);
     kiln::gate::functions::bind(nullptr);
     g_gf.reset();

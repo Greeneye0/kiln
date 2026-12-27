@@ -1104,7 +1104,17 @@ void rules_pre_work() {
     // a new server world: the old one's preferences end with it, without a call (the binder dropped their claims)
     const uintptr_t w = world();
     const bool stopped = g_prefer_world_gone.exchange(false, std::memory_order_acq_rel);
-    if (stopped || (g_prefer_world && w != g_prefer_world)) g_prefer.clear();
+    if (stopped || (g_prefer_world && w != g_prefer_world)) {
+        g_prefer.clear();
+        // kiln: so do the AI switches and per-creature tracks: their entity ids name other creatures in the next world
+        // (saved entities come back with the storage counter), and nothing of the old world may be written into them
+        g_ai_off.clear();
+        if (!g_tracks.empty()) {
+            g_tracks.clear();
+            g_dirty = true;
+            refresh_override_flag();
+        }
+    }
     g_prefer_world = w;
     if (stopped || (g_forget_world && w != g_forget_world)) {
         g_forgets.clear();  // the binder dropped the old world's claims and never reports its forgets
