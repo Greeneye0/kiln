@@ -121,7 +121,7 @@ enum: None, NotFound, Full, NotSaved
 ## BedBlock — A bed: the game's sleep and rest (a player who sleeps in it gets the game's rested status, by the comfort around them), and comfort of the bed category.
 - `Lies { get; init; } -> SpotBlock?` — Where the player lies.
 - `SkipsNight { get; init; } -> bool` — When every player in the world sleeps at night, in beds that say this, the morning comes.
-- `SpawnPoint { get; init; } -> bool` — A player who dies comes back at the last of these beds they slept in, instead of at the flame altar.
+- `SpawnPoint { get; init; } -> bool` — A player who dies comes back at the last of these beds they used in this world, if it still stands.
 
 ## BlueprintBlock — A new shape on the game's building materials: in the build menu beside the walls and floors, and uses their materials unless MaterialPool selects an opt-in pool.
 - `Cells { get; init; } -> IReadOnlyList<IReadOnlyList<string>>` — The shape, half a metre a cell: layers from the bottom up; in a layer, rows from the back (+z) to the front; in a...
@@ -231,7 +231,7 @@ enum: Hearth, Bed, Chair, Table, Bench, Throne, Bathtub, Sink, Toilet, Shower, C
 - `CraftingStock { get; init; } -> bool?` `0.2.54` — True: the container counts as its base's crafting stock (linked storage: stations and crafting from base storage...
 - `DefaultLoot { get; init; } -> PartRef<LootTableBlock>?` — What it holds when it is placed: a `LootTableBlock` of this mod by name (`"other-mod:name"` for another's), or one...
 - `Lid { get; init; } -> LidBlock?` — How its lid moves.
-- `Slots { get; init; } -> int?` — Inventory slots, 1..120.
+- `Slots { get; init; } -> int?` — Inventory slots: 8, 16, 24 and so on up to 128, because the game counts them in rows of 8.
 - `WindowTitle { get; init; } -> string?` `0.2.54` — A title for the chest's screen (in place of the game's "Storage Chest"), given as the container's name: opt-in.
 
 ## Crafting `0.2.15` — Player crafting sources for station, NPC and inventory crafting.
