@@ -134,13 +134,23 @@ A server with many mods ran out of places for programs: 2,047 were in, and each 
 - **Who reads it** **[dis]**. getProgram (S `0x9a4ed0` / C `0x126b9a0`) gives back the stored program pointer, never a place
   in the arrays. Its 10 callers on each side lead, over 21 functions, only to update functions of ECS programs, which run
   inside a step. The map read without getProgram: only the loader was found. The search went by the registry's offsets.
-  Three more functions use the same ones on other objects: S `0x97d900` / C `0xee50b0` reads a flag at `+0x1c0` (the
-  registry has 0xf0 bytes), C `0x4b7d70` hashes its keys and takes a lock at `+8`.
-- **Who writes it** **[dis]**. The loader, which reads the header again for each insert, and Kiln.
-- **When it grows.** Only in Kiln's `Pre` of the server world, only when a program has no place, to a size at
-  which at most half the slots are used, as the game does. A program registered at another moment waits for the next `Pre`. The old arrays are freed by the
-  game's destroy at the next `Pre`, on a copy of the old header. The registry's destructor (S `0x9a1a10`) frees the grown
-  ones through the allocators in the header, which are the registry's.
+  Two other pairs use those offsets on different objects. S `0x97d900` / C `0xee50b0` reads a flag at `+0x1c0`
+  beyond the 0xf0-byte registry. S `0x2b3b0` / C `0x4b7d70` locks at `+8` and mixes keys with `0x45d9f3b`.
+  The program lookup masks the id with slots minus one and probes linearly, wrapping until a free bit or a match.
+- **Who writes it** **[dis]**. The loader reads the header again for each insert. Its caller loads the registry from
+  the server's holder at `+0x238` (S `0x23e9a1` / C `0x4a88f1`). The update calls that loader path at S `0x7c6e45` /
+  C `0xe81045`, before it calls the step wrapper at S `0x7c73d4` / C `0xe815e2` or S `0x7c7486` / C `0xe8169d`.
+- **When it grows.** Kiln's server `Pre` runs before SimStep (S `0x6cccd0` / C `0xa334b0`). The previous step's
+  parallel ECS work has joined in StepPrograms (WaitTaskGroup at S `0x64e4d6` / C `0x9b56d6`). No streaming reader
+  was found. An offset and call search cannot rule out every indirect reader. A registration needing space at
+  another time waits for `Pre`. The new table starts at most half full. Its header is written in parts, so a reader
+  spanning the swap could see a mixture. Keeping the old arrays until the next `Pre` protects a complete old snapshot
+  during that step only.
+- **Who frees it.** The game creates all three arrays with the registry allocator. Kiln calls the game's destroy on
+  the saved header at the next `Pre` of that registry. The registry destructor (S `0x9a1a10` / C `0x12684e0`) destroys the
+  current map at S `0x9a1afa` / C `0x12685ca`. Teardown calls this path at S `0x7b786e` / C `0xe7224e`, before WorldDestroy
+  at S `0x7b78d9` / C `0xe722b9`. If the world ends first, Kiln discards the saved header at STOPPING without touching
+  the dead registry. The old arrays can remain allocated until their allocator is reclaimed.
 - **Other limits by program:** none found. What runs is counted per instance (docs/re/impact.md, section 10). A client that
   joined a server runs no Impact programs, so only the server's world grows.
 - `tests/program_grow_test.cpp` (the growth on a map like the game's), `tests/programs_test.cpp` (when), lab

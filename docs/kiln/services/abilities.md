@@ -1621,12 +1621,15 @@ content changes. Nothing per tick when nobody asks.
 - **Room for programs** (since 0.2.0-dev.33.40, capability `abilities.program_room`). The game's own list holds 2,047
   programs, of which it uses 572 on Patch #2: about 1,475 for all mods together. When mods need more, Kiln makes the list
   longer, at the start of a step of the server's world, before any program runs. A mod has nothing to do for it.
-  `Programs.Register` may answer `waiting` for one step while that happens; the program goes in with everything else that
-  waits. Tried with 16,400 programs of a mod on a dedicated server. The list stays the game's own on a game build Kiln has
-  not verified and with `"expandedRoom": false` in `kiln/config/content.json`. A program without a place is then left out
-  for that world, and the spell or buff that names it does nothing. `kiln.log` says so in one line: how many of how many
-  places are used, which mods most of them are from and whose programs are left out. It comes again only when the numbers
-  change, and the next world tries again.
+  `Abilities.Programs.Register(byte[], out bool waiting)` may return `waiting = true` until the next step when the
+  list needs to grow. The overload without the flag returns the id even when the program waits. `Abilities.Programs.Refresh()`
+  counts only programs added from assets during that call. A later step can add more. Tried with 16,400 mod programs on
+  a dedicated server. Growth in a hosted client has not yet been seen in a real game. On an unverified game build or
+  with `"expandedRoom": false` in `kiln/config/content.json`, the list keeps its original size. A program without a place
+  is then left out for that world, and the spell or buff that names it does nothing. One line in `kiln.log` gives the
+  number of places used, which mods occupy most of them and whose programs were left out. Kiln repeats the line only
+  when the numbers change. It retries assets and queued programs in the next world. If registration threw an exception,
+  register again in that world.
 
 ### Kiln's natives and the game's native registry (since 0.2.0-dev.32.37)
 The game's native registry takes **128 keys and cannot grow**: the ImpactSystem builds its map for 128 entries with no
