@@ -493,3 +493,6 @@ Kiln.StatusBlock.InvisibleOutline.get -> string?
 Kiln.StatusBlock.InvisibleOutline.init -> void
 static Kiln.ClientPlaces.OpenAltarRename(Kiln.EntityId altar) -> bool
 static Kiln.ClientPlaces.RenamingAltar.get -> Kiln.EntityId
+Kiln.CosmeticSlot.Glider = 5 -> Kiln.CosmeticSlot
+Kiln.WornLook.Animated.get -> Kiln.AnimatedModel?
+Kiln.WornLook.Animated.init -> void

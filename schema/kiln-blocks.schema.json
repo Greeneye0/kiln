@@ -2038,10 +2038,11 @@
     "wornLook": {
       "type": "object",
       "description": "What something looks like on the body: a model of your own or a game item's, what it hides and how the rest of the character fits around it.",
-      "anyOf": [ { "required": ["model"] }, { "required": ["like"] } ],
+      "anyOf": [ { "required": ["model"] }, { "required": ["like"] }, { "required": ["animated"] } ],
       "properties": {
         "like": { "$ref": "#/$defs/itemRef", "description": "A game item, or an item of this mod, whose whole look this takes. What else the look says wins." },
-        "vfx": { "$ref": "#/$defs/vfx", "description": "An effect on the wearer while this armor or vanity piece is visible. By default it sits on the head, chest, both hands, both knees or both feet. Set slot for one attachment. Since 1.0." },
+        "vfx": { "$ref": "#/$defs/vfx", "description": "An effect on the wearer while this armor or vanity piece is visible. By default it sits on the head, chest, both hands, both knees or both feet. Set slot for one attachment. On a cosmetic glider it is on the wing while the player glides. Since 1.0." },
+        "animated": { "$ref": "#/$defs/animatedModel", "description": "Only for a cosmetic glider: the wing, a skinned model of the mod's own and the graph that moves it. For another glider's wing say like. Since 1.0." },
         "model": { "$ref": "#/$defs/wornModel", "description": "Skinned on the player's skeleton, or a plain mesh with attach. A morph target named Female is the shape on a female body." },
         "female": { "$ref": "#/$defs/wornModel", "description": "A second file for a female body, instead of a morph target." },
         "variants": {
@@ -2094,12 +2095,12 @@
     "cosmetic": {
       "type": "object",
       "required": ["name", "slot", "look"],
-      "description": "A piece for a vanity slot: it shows over what is worn there, with no stats of its own and none taken away.",
+      "description": "A piece for a vanity slot, or a glider that is only looked at: it shows over what is worn there, with no stats of its own and none taken away.",
       "properties": {
         "tweak": { "$ref": "#/$defs/tweak" },
         "name": { "type": "string", "minLength": 1 },
         "description": { "type": "string" },
-        "slot": { "enum": ["head", "upperBody", "arms", "lowerBody", "feet"], "description": "Which vanity slot it goes in." },
+        "slot": { "enum": ["head", "upperBody", "arms", "lowerBody", "feet", "glider"], "description": "Which vanity slot it goes in. glider (since 1.0): Kiln's own slot for a glider that is only looked at, which every player gets while a mod with one is loaded; its look says like (another glider) or animated (a wing of your own)." },
         "look": { "$ref": "#/$defs/wornLookRef" },
         "dyes": { "type": "boolean", "description": "Takes the game's dyes, where its material has a tint mask. Default false." },
         "recipe": { "$ref": "#/$defs/recipe" },

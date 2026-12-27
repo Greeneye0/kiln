@@ -43,7 +43,7 @@ internal static partial class Compiler
         WeaponClass c => Part(ctx, low, name, c, (x, b) => ClassOf(x, b, "like")),
         ArmorSlot c => Part(ctx, low, name, c, (x, b) => SlotOf(x, b, "like")),
         ArmorSet s => Part(ctx, low, name, s, null),
-        WornLook l => Part(ctx, low, name, l, CheckWorn),
+        WornLook l => Part(ctx, low, name, l, CheckWornPart),
         CosmeticBlock c => DefineCosmetic(ctx, low, name, c),
         LootTableBlock t => DefineLootTable(ctx, low, name, t),
         RecipeBlock r => DefineRecipeBlock(ctx, low, name, r),

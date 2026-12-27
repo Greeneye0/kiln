@@ -39,7 +39,7 @@ internal static class GliderSlots
     // the game's first glider: the picture of the empty slot, and what tells which equipment slot type a glider has
     internal const string GameGlider = "Tool_Glider_T1";
     internal const int GraceSteps = 1800;    // a mod that reloads keeps its players' gliders where they are
-    private const int RetrySteps = 300;
+    private const int RetrySteps = 30, TellAfter = 20;  // tries before the log names what is missing: at the start the services come up one by one
     private const int CatalogSteps = 60;
 
     private static readonly object Gate = new();
@@ -54,7 +54,7 @@ internal static class GliderSlots
     private static ModContext? _context;
     private static int _alone;                 // steps without an asker
     private static ulong _steps;
-    private static bool _told;
+    private static int _refused;
     private static object? _catalog, _catalogLooks;
 
     internal static ExtraEquipmentSlot? Slot
@@ -74,7 +74,7 @@ internal static class GliderSlots
             _context = null;
             _alone = 0;
             _steps = 0;
-            _told = false;
+            _refused = 0;
             _catalog = _catalogLooks = null;
         }
     }
@@ -86,18 +86,20 @@ internal static class GliderSlots
         VisualsRuntime.EnsureStarted();
         lock (Gate)
             if (mod.TryWatchRetirement(Watched, m => { lock (Gate) Watched.Remove(m); Forget(m); }))
-                Add(mod);
+            {
+                Askers.Add(mod);
+                if (!_open) Open();
+            }
     }
 
     /// <summary>A mod's cosmetic glider (Kiln.Blocks): the item fits the slot, and the slot is there while
     /// <paramref name="asker"/> is (until <see cref="Forget"/>).</summary>
     internal static void AskFor(object asker, ItemId look)
     {
-        VisualsRuntime.EnsureStarted();
         lock (Gate)
         {
             _looks = _looks.SetItem(look.Value, asker);
-            Add(asker);
+            Askers.Add(asker);
         }
     }
 
@@ -111,13 +113,6 @@ internal static class GliderSlots
         }
     }
 
-    private static void Add(object asker)
-    {
-        Askers.Add(asker);
-        _alone = 0;
-        if (!_open) Open(quiet: true);  // a refusal is told by the tick's next try, when the services are up
-    }
-
     // ---- what fits ----
 
     internal static bool IsGlider(ItemId item) => Items.Get(item) is { } info ? IsGlider(info) : _looks.ContainsKey(item.Value);
@@ -129,7 +124,7 @@ internal static class GliderSlots
 
     // ---- the slot ----
 
-    private static bool Open(bool quiet)
+    private static void Open()
     {
         ItemId icon = default;
         foreach (var (id, name) in ItemCatalog.ShippedDebugNames())
@@ -150,20 +145,17 @@ internal static class GliderSlots
             }
             _context = context;
             _open = true;
+            _refused = 0;
         }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException)
         {
             End(context);
-            if (!quiet && !_told)
-            {
-                _told = true;
+            if (++_refused == TellAfter)
                 Backend.Current.Log(0, LogLevel.Warn, $"visuals: the slot for a cosmetic glider can't be added now: {e.Message}");
-            }
-            return false;
+            return;
         }
         finally { outer.Restore(); }
         SlotLooksRuntime.Set(_slot, VisualSlot.Glider, VisualOverrideFlags.None, null);
-        return true;
     }
 
     private static void End(ModContext context)
@@ -194,9 +186,10 @@ internal static class GliderSlots
                 if (++_alone >= GraceSteps) Close();
                 return;
             }
+            _alone = 0;
             if (!_open)
             {
-                if (_steps % RetrySteps == 0) Open(quiet: false);
+                if (_refused == 0 || _steps % RetrySteps == 0) Open();
                 return;
             }
             if (_steps % CatalogSteps != 0) return;
@@ -213,7 +206,7 @@ internal static class GliderSlots
             var fits = storage.CompiledItems ?? [];
             if (!items.Any(i => IsGlider(i) && Array.BinarySearch(fits, i.Id.Value) < 0)) return;
             Close();
-            Open(quiet: false);
+            Open();
         }
     }
 }

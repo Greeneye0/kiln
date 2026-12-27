@@ -571,6 +571,7 @@ internal sealed class ModBlocks(string id, ulong owner)
         RowMerges.Clear();
         GearRuntime.Forget(this);
         WornVfx.Forget(this);
+        GliderSlots.Forget(this);
         PlayerTriggers.Forget(Id);
         StatusHooks.Forget(Id);
         LootRuntime.Forget(Id);
