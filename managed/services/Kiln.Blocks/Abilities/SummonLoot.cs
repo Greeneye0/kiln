@@ -21,7 +21,7 @@ internal static class SummonLoot
     /// <summary>Where no serial tells a dead summon from a creature that got its id since, a container this far (metres)
     /// from where the summon died is the other creature's. The game puts a death's container within 4 m of the body
     /// (EntityDropsEvent); twice that leaves room for a body that still moves after the sweep saw it dead.</summary>
-    internal const double PlaceM = 8;
+    internal const double PlaceM = 8;  // kiln-game-value: not a game value: how far Kiln itself looks around the place
     // with the serial at death (0: not known) and where it died (null: not read): a creature that got the id since keeps its drops
     private static readonly Dictionary<uint, (long At, ulong Serial, WorldPosition? Place)> Bodies = new();
     private static long _world;
