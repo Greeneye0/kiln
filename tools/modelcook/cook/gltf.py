@@ -9,6 +9,7 @@ skeleton. A mesh node named reference_* is left out: it is a body to model aroun
 import base64
 import json
 import math
+import os
 import struct
 from pathlib import Path
 
@@ -63,9 +64,16 @@ def external_buffers(base, name):
     """The files beside a glTF that its buffers are in, named from `base` as the glTF is (a change in one means a new cook). None for a glTF that does
     not read, and not one that is not there: a server's cook skips a model without opening its buffers."""
     try:
-        raw = (Path(base) / name).read_bytes()
-        if raw[:4] == b"glTF":
-            raw = raw[20:20 + struct.unpack_from("<I", raw, 12)[0]]
+        with open(Path(base) / name, "rb") as f:
+            head = f.read(20)
+            if head[:4] == b"glTF":
+                if len(head) < 20:
+                    return []
+                # As with slicing the original file, never allocate past EOF on a bad length.
+                length, = struct.unpack_from("<I", head, 12)
+                raw = f.read(min(length, max(0, os.fstat(f.fileno()).st_size - len(head))))
+            else:
+                raw = head + f.read()
         uris = [b.get("uri") for b in json.loads(raw).get("buffers", [])]
         beside = [(Path(name).parent / u).as_posix() for u in uris if u and not u.startswith("data:")]
         return [f for f in beside if (Path(base) / f).is_file()]
@@ -109,7 +117,20 @@ def _accessor(doc, buffers, idx):
 
 
 def _mat_mul(a, b):
-    return [[sum(a[i][k] * b[k][j] for k in range(4)) for j in range(4)] for i in range(4)]
+    b0, b1, b2, b3 = b
+    b00, b01, b02, b03 = b0
+    b10, b11, b12, b13 = b1
+    b20, b21, b22, b23 = b2
+    b30, b31, b32, b33 = b3
+    return [
+        [
+            sum((r[0] * b00, r[1] * b10, r[2] * b20, r[3] * b30)),
+            sum((r[0] * b01, r[1] * b11, r[2] * b21, r[3] * b31)),
+            sum((r[0] * b02, r[1] * b12, r[2] * b22, r[3] * b32)),
+            sum((r[0] * b03, r[1] * b13, r[2] * b23, r[3] * b33)),
+        ]
+        for r in a
+    ]
 
 
 def _node_matrix(node):
@@ -139,15 +160,22 @@ def _xf_dir(m, d):
 
 
 def _normal_matrix(m):
-    a = [[m[i][j] for j in range(3)] for i in range(3)]
-    det = (a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1]) - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0])
-           + a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]))
+    r0, r1, r2 = m[0], m[1], m[2]
+    a00, a01, a02 = r0[0], r0[1], r0[2]
+    a10, a11, a12 = r1[0], r1[1], r1[2]
+    a20, a21, a22 = r2[0], r2[1], r2[2]
+    c00 = a11 * a22 - a12 * a21
+    c02 = a10 * a21 - a11 * a20
+    det = a00 * c00 - a01 * (a10 * a22 - a12 * a20) + a02 * c02
     if abs(det) < 1e-20:
         raise GltfError("degenerate node transform")
-    inv = [[(a[(j + 1) % 3][(i + 1) % 3] * a[(j + 2) % 3][(i + 2) % 3] - a[(j + 1) % 3][(i + 2) % 3] * a[(j + 2) % 3][(i + 1) % 3]) / det
-            for j in range(3)] for i in range(3)]
     # transpose of the inverse
-    return [[inv[j][i] for j in range(3)] + [0] for i in range(3)] + [[0, 0, 0, 1]], det
+    return [
+        [c00 / det, (a12 * a20 - a10 * a22) / det, c02 / det, 0],
+        [(a21 * a02 - a22 * a01) / det, (a22 * a00 - a20 * a02) / det, (a20 * a01 - a21 * a00) / det, 0],
+        [(a01 * a12 - a02 * a11) / det, (a02 * a10 - a00 * a12) / det, (a00 * a11 - a01 * a10) / det, 0],
+        [0, 0, 0, 1],
+    ], det
 
 
 def _norm(v):

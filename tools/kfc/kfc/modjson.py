@@ -9,36 +9,32 @@ from pathlib import Path
 
 _NOT_UTF8 = re.compile("[\udc80-\udcff]")  # what surrogateescape makes of such a byte; no text of a file can hold one otherwise
 _TRAILING = re.compile(r",\s*[}\]]")
+_COMMENTS = re.compile(r'("[^"\\]*(?:\\.[^"\\]*)*")|//[^\r\n]*|/\*[\s\S]*?\*/', re.DOTALL)
+_COMMA = re.compile(r'("[^"\\]*(?:\\.[^"\\]*)*")|,(\s*[}\]])', re.DOTALL)
+
+
+def _strip_comment(match):
+    quoted = match.group(1)
+    if quoted is not None:
+        return quoted
+    return " " if match.group(0).startswith("/*") else ""
+
+
+def _strip_comma(match):
+    quoted = match.group(1)
+    return quoted if quoted is not None else " " + match.group(2)
 
 
 def _plain(text):
     """The text without its comments and trailing commas. Quoted text stays as it is."""
-    if "//" not in text and "/*" not in text and not _TRAILING.search(text):
+    has_comments = "//" in text or "/*" in text
+    if not has_comments and not _TRAILING.search(text):
         return text
-    out, i, n, comma = [], 0, len(text), None
-    while i < n:
-        c = text[i]
-        if c == '"':
-            comma = None
-            j = i + 1
-            while j < n and text[j] != '"':
-                j += 2 if text[j] == "\\" else 1
-            out.append(text[i:j + 1])
-            i = j + 1
-        elif text.startswith("//", i):
-            while i < n and text[i] not in "\r\n":
-                i += 1
-        elif text.startswith("/*", i) and (end := text.find("*/", i + 2)) >= 0:
-            out.append(" ")
-            i = end + 2
-        else:  # a comment that never ends stays, and is refused below
-            if c in "}]" and comma is not None:
-                out[comma] = " "
-            if not c.isspace():
-                comma = len(out) if c == "," else None
-            out.append(c)
-            i += 1
-    return "".join(out)
+    if has_comments:
+        text = _COMMENTS.sub(_strip_comment, text)
+    if _TRAILING.search(text):
+        text = _COMMA.sub(_strip_comma, text)
+    return text
 
 
 def _refuse(word):

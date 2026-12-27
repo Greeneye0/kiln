@@ -730,6 +730,7 @@ def _make_models(k, t, plan, jobs, say, sources=None, cache=None, exe_sha256=Non
     hits = {}
     memo = RU.Shared()
     if cache is not None and models:
+        blob_memo = {}
         for idx, (args, kwargs, _) in enumerate(models):
             try:
                 ck, ext = CA.key(k, t, *args, memo=memo, exe_sha256=exe_sha256, **kwargs)
@@ -738,9 +739,10 @@ def _make_models(k, t, plan, jobs, say, sources=None, cache=None, exe_sha256=Non
                 ck, ext = None, None
             keys.append((ck, ext))
             if ck is not None:
-                got = cache.get(ck, args[0])
+                got = cache.get(ck, args[0], blob_memo=blob_memo)
                 if got is not None:
                     hits[idx] = got
+        del blob_memo
     if cache is not None:
         cache.note_run(len(hits), len(models))
     misses = [(idx, job) for idx, job in enumerate(models) if idx not in hits]
@@ -758,6 +760,8 @@ def _make_models(k, t, plan, jobs, say, sources=None, cache=None, exe_sha256=Non
         compiled.farm = farm
     n = 0
     attempted = False
+    written_blobs = set()
+    put_digest = CP.output_hasher()
     failed = []  # models of blocks a player's cook goes on without: all that fail are found in this pass
     try:
         for step in plan:
@@ -791,7 +795,7 @@ def _make_models(k, t, plan, jobs, say, sources=None, cache=None, exe_sha256=Non
                         sources |= read
                     if made is not None and cache is not None and keys[n][0] is not None and made[2].get("ok"):
                         attempted = True
-                        cache.put(keys[n][0], made[0], made[1], made[2], keys[n][1])
+                        cache.put(keys[n][0], made[0], made[1], made[2], keys[n][1], written=written_blobs, digest=put_digest)
                 n += 1
                 if made is not None:
                     yield step, made

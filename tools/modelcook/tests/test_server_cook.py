@@ -635,6 +635,7 @@ class OutFolder(unittest.TestCase):
             with self.assertRaises(CP.Refused) as e:
                 CP.cooked(r, "Cooked/a.bin", "x")
             self.assertIn("it has to be assets/cooked, in lower case", str(e.exception))
+            (mod / "assets" / "Cooked").rmdir()  # free the name before testing links on case-insensitive drives
             # a link named assets/cooked, a link inside it, a link in place of an output: all refused, nothing is written through one
             outside = Path(d) / "outside"
             outside.mkdir()
@@ -729,6 +730,56 @@ class ServerCookCommand(unittest.TestCase):
             self.assertEqual(sorted(receipts), ["animcook", "modelcook"])
             self.assertIn("cooked/clip_idle.bin", receipts["animcook"])
             self.assertIn("cooked/v.bin", receipts["modelcook"])
+
+    def test_recipe_releases_context_before_dispatch(self):
+        import types
+        import weakref
+        from unittest import mock
+        import modelcook as MC
+        with tempfile.TemporaryDirectory() as d:
+            r = Path(d) / "mod/assets/cook.json"
+            r.parent.mkdir(parents=True)
+            r.write_text(json.dumps({
+                "format": 1, "tool": "modelcook", "out": "cooked",
+                "steps": [{"op": "model", "gltf": "a.glb", "materials": "gltf"},
+                          {"tool": "animcook", "op": "clips", "skeleton": "s", "gltf": "a.glb", "clips": {}}],
+            }))
+
+            class DummyKfc:
+                def __init__(self):
+                    self.closed = False
+
+                def close(self):
+                    self.closed = True
+
+            class DummyTypes:
+                dump = {}
+
+            k_obj, t_obj = DummyKfc(), DummyTypes()
+            k_ref, t_ref = weakref.ref(k_obj), weakref.ref(t_obj)
+            seen = {}
+
+            def fake_ctx(_a):
+                nonlocal k_obj, t_obj
+                out = (k_obj, t_obj)
+                k_obj = t_obj = None
+                return out
+
+            def fake_run(*_a, **_kw):
+                return {"ok": True, "steps": [], "outputs": [], "manifest": {"missing": [], "mismatched": []}}
+
+            def fake_dispatch(_a, _doc, _extra):
+                seen["k_alive"] = k_ref() is not None
+                seen["t_alive"] = t_ref() is not None
+                return 0
+
+            args = types.SimpleNamespace(recipe=str(r), game=d, exe=None, check=False, no_dispatch=False,
+                                         update_manifest=False, no_cache=True, jobs=1)
+            with mock.patch.object(MC, "_ctx", new=fake_ctx), \
+                 mock.patch.object(MC.recipe, "run", new=fake_run), \
+                 mock.patch.object(MC, "_dispatch", new=fake_dispatch):
+                self.assertEqual(MC.cmd_recipe(args), 0)
+            self.assertEqual(seen, {"k_alive": False, "t_alive": False})
 
 
 if __name__ == "__main__":
