@@ -285,6 +285,28 @@ public static unsafe partial class Items
         return (uint)(item.Entity.Serial & IdentitySources.MaxStampValue);
     }
 
+    /// <summary>The level range of an item's type as the game's own item registry has it now (<c>ItemInfo.itemLevelRange</c>,
+    /// what the game clamps a level into at a load), read through the item's entity: there from the first step in which the
+    /// item can be read, seconds before <see cref="All"/> has the items. Null when it cannot be read (the item is gone, no gear
+    /// reads on this game build). For Kiln's own reads during a world's start; it asks no capability row, which follows the
+    /// table only every 25 steps. Tick thread.</summary>
+    internal static (int Min, int Max)? LevelRangeNow(ItemInstanceRef item)
+    {
+        var t = V8;
+        if (t == null || item.IsNone || IdentitySources.PlaceOf(item.Entity.Serial) != EntitySourceOrder.Items) return null;
+        return LevelRangeNow(t, item);
+    }
+
+    /// <summary><see cref="LevelRangeNow(ItemInstanceRef)"/> on a given table (the unit tests bring their own).</summary>
+    internal static (int Min, int Max)? LevelRangeNow(ItemsNative.TableV8* t, ItemInstanceRef item)
+    {
+        if (t->GearRead == null) return null;
+        ItemsNative.GearState s = default;
+        return t->GearRead(item.Entity.Id.Value, StampOf(item, nameof(item)), &s) == ItemsNative.Ok && s.Item == item.Item.Value
+            ? ((int)Math.Min(s.TypeLevelMin, int.MaxValue), (int)Math.Min(s.TypeLevelMax, int.MaxValue))
+            : null;
+    }
+
     private static GearState? ReadGear(ItemsNative.TableV8* t, ItemInstanceRef item, uint stamp, string api)
     {
         ItemsNative.GearState s = default;

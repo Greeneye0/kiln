@@ -83,26 +83,40 @@ internal sealed class InstanceGame : IInstanceWorld
 
     /// <summary>Kiln.Items' item entity as the store sees it. An item in no holder's slot has no place (holder none): the
     /// store keeps its data for the session only.</summary>
-    internal static InstanceItem Map(in ItemInstanceInfo info) => new(info.Item, PlaceOf(info.Location), FieldsOf(info.Record));
+    internal static InstanceItem Map(in ItemInstanceInfo info) => new(info.Item, PlaceOf(info.Location), FieldsOf(in info, ListedLevels, Items.LevelRangeNow));
 
     /// <summary>The flat slot is kept as Kiln.Items numbers it, an opaque number unique in the holder: 0-255 are the
     /// game's own save slots (Generic links), 256 and up the other links (equipment, currency, customization, nested).</summary>
     internal static InstancePlace PlaceOf(in ItemLocation location) =>
         location.IsPlaced ? new InstancePlace(location.Holder, location.FlatSlot) : new InstancePlace(EntityId.None, -1);
 
-    internal static InstanceFields FieldsOf(in ItemRecord r) => FieldsOf(r, TypeLevels);
+    /// <summary>The fields of one item entity. Its type's level range comes from Kiln's item list, and until that is there
+    /// from the game's own registry through <paramref name="now"/>: the holders of a world that just loaded are matched about
+    /// three seconds before the list is built. "No list yet" is never "a type without a range": the record of an item whose
+    /// saved level a load changes would then not find it, although it lies in its slot (up to 0.2.0-dev.33.40).</summary>
+    /// <param name="info">The item, its place and its save record.</param>
+    /// <param name="listed">The type's range from the item list, and whether there is a list.</param>
+    /// <param name="now">The range from the game's registry; asked only without a list, and only for an item with a level.</param>
+    internal static InstanceFields FieldsOf(in ItemInstanceInfo info, Func<ItemId, (bool List, (int Min, int Max)? Range)> listed,
+        Func<ItemInstanceRef, (int Min, int Max)?> now)
+    {
+        var (list, range) = listed(info.Record.Item);
+        if (!list && info.Record.Level > 0) range = now(info.Item);
+        return FieldsOf(info.Record, range);
+    }
 
-    /// <summary>The fields as a load gives them back: the level with its base (the level without the unlocked enhancements)
-    /// clamped into the item type's level range, as the game does when it loads a world (docs/re/items.md sections 10 and
-    /// 20). A level outside the range (Items.SetLevel with AnyLevel) is then fingerprinted as the level the item has right
-    /// after the load, before Kiln writes it again, so its record still finds it. Inside the range nothing changes.</summary>
-    internal static InstanceFields FieldsOf(in ItemRecord r, Func<ItemId, (int Min, int Max)?>? levels) =>
-        new(r.Item, r.Count, LevelAsLoaded(r.Level, r.PerksUnlocked, levels?.Invoke(r.Item)), r.Durability, r.DurabilityMax, r.Fuel, r.FuelMax, r.Dye,
+    /// <summary>The fields in the form a save load does not change: the level as <see cref="LevelAsLoaded"/> has it, so that
+    /// a level the load moves (Items.SetLevel with AnyLevel, gear given with unlocked enhancements) has the same fingerprint
+    /// at the save and after the load, before Kiln writes the level again. Inside the type's range nothing changes.</summary>
+    internal static InstanceFields FieldsOf(in ItemRecord r, (int Min, int Max)? levels) =>
+        new(r.Item, r.Count, LevelAsLoaded(r.Level, r.PerksUnlocked, levels), r.Durability, r.DurabilityMax, r.Fuel, r.FuelMax, r.Dye,
             r.PerksAvailable, r.PerksUnlocked, r.Gem, r.GemLevel);
 
-    /// <summary>The level a save load gives back for <paramref name="level"/> (pure): its base clamped into
-    /// <paramref name="range"/>, the unlocked enhancements added again. Unchanged without a level, without a range, or for
-    /// a range the game does not use (min 0, max below min).</summary>
+    /// <summary>One number for a saved <paramref name="level"/> and everything a load makes of it (pure): its base (the level
+    /// without the unlocked enhancements) clamped into <paramref name="range"/>, the unlocked enhancements added again. The load
+    /// does not always get that far: a level below the range goes up by at most the enhancements still locked, so 11 with three
+    /// of three unlocked of a type with level 11 stays 11 and is 14 here (docs/re/items.md section 10). Unchanged without a
+    /// level, without a range, or for a range the game does not use (min 0, max below min).</summary>
     internal static int LevelAsLoaded(int level, int unlocked, (int Min, int Max)? range)
     {
         if (level <= 0 || range is not { } rg || rg.Min <= 0 || rg.Max < rg.Min) return level;
@@ -110,16 +124,17 @@ internal sealed class InstanceGame : IInstanceWorld
         return Math.Clamp(level - u, rg.Min, rg.Max) + u;
     }
 
-    /// <summary>The item type's level range from the server world's catalog; null when it cannot be read now.</summary>
-    internal static (int Min, int Max)? TypeLevels(ItemId id)
+    /// <summary>The item type's level range from the server world's item list, and whether that list is there: it is empty for
+    /// about three seconds after a world has loaded.</summary>
+    internal static (bool List, (int Min, int Max)? Range) ListedLevels(ItemId id)
     {
         try
         {
-            return Items.Get(id) is { } i ? (i.LevelMin, i.LevelMax) : null;
+            return Items.Get(id) is { } i ? (true, (i.LevelMin, i.LevelMax)) : (Items.All.Count > 0, null);
         }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException)
         {
-            return null;
+            return (false, null);
         }
     }
 

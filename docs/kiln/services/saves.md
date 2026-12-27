@@ -408,6 +408,18 @@ item id and the fingerprint of the save record: a stable part (item id, level, p
 and level, dye) and a volatile part (durability and fuel, compared as ratios within 0.002, because a load rebuilds them
 from ratios). After a load or a join, per holder:
 
+**The level** in the fingerprint is not always the one the item shows: a load moves a level whose base (the level without the
+unlocked perks) lies outside its type's level range. Kiln compares the unlocked perks plus the base clamped into the range,
+the same number before the save and after the load. The range comes from the item list and, while there is none yet (about
+three seconds after a world has loaded, in which its chests are matched), from the game's own registry, read through the
+item, since 0.2.0-dev.33.41. Before, "no list yet" counted as "a type without a range": gear given with unlocked perks
+(`Gear.Unlocked`) of a type with one level, and a level set below the range (`AnyLevel`), was saved under one number and
+looked for under another in every holder matched in those seconds (chests, stations, creatures, Kiln's player storages). Its
+records waited (`NoCandidate`) from every start on, a mod's values and Kiln's own (changed perks, power) alike. Records that
+wait since then take part in the next start's matching like any other: the only item of its kind in the holder gets its data
+back by rule 2; for several alike nobody followed which is which, so rule 3 sets them aside for `Claim`. The records on disk
+kept their form. Seen on a real server without a player (2026-12-27); not yet seen in a real game with players.
+
 Every record needs its **witness**, the holder's list at the save that placed it. A record without one (saved before
 any save could read its holder, for example an item a player got and left with before the next autosave) is set aside:
 without it nobody knows whether a look-alike stood beside it. A player's other states may lack a list (see "Players"

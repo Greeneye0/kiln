@@ -1863,7 +1863,8 @@ await Items.SetDurabilityMax(sword, null);                    // the game's own 
   by item data's rules ([../modding/inventory.md](../modding/inventory.md)). After a load the game sets the level back into the
   range and computes max durability again, and kiln.items' multipliers start empty; a pass of Kiln.Blocks about once a second
   writes every kept value again wherever the item differs (also after a rarity change that made the game compute max
-  durability again). Item data recognises the item by the level as a load gives it back, so the record still finds it. The
+  durability again). Item data recognises the item by a form of its level that a load does not change, so the record still
+  finds it (for a level below the range in a chest only since 0.2.0-dev.33.41: [saves.md](saves.md) "How the matching decides"). The
   pass starts only once a value was kept on this install (`<kiln>/data/kiln-gear/used`), so a server that never uses this
   does not start item data for it. `Kept` false: item data is off, and the value lasts until the server world closes.
 - **What players see.** Every value acts on the server for everyone. The game's tooltip computes damage and armour from the
