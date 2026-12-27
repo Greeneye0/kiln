@@ -81,7 +81,10 @@ void Done() { preview?.Dispose(); preview = null; }
 `DepthBias` (metres, default 0.02) and `DepthBiasPerMetre` (default 0.001: 1 mm per metre of distance) let a face lie a
 little behind the scene and still count as in front: a face on a surface (a voxel's side on the terrain) stays visible.
 `OccludedAlpha` (0..1, default 0) is the share of a face's alpha kept where the scene covers it: 0 hides it there, 0.3
-shows it faintly through walls.
+shows it faintly through walls. Each depth copy carries the frame's sub-pixel render jitter from the upscaler pass; the
+shader compensates that jitter and filters 4x4 depth texels (comparing each texel against the face's extrapolated depth
+there) so foreground silhouettes crossing a face or ring should be much steadier from frame to frame, with only a one-
+to two-render-texel transition along edges (not yet seen in a real game).
 
 The scene depth is there when:
 - the game build has the sigdb feature `ui.world_faces.depth` (all four supported client builds do) and Kiln's links on
@@ -238,7 +241,8 @@ depth mode says without depth. The capture names are checked on every supported 
 - **Hiding over game menus by itself**: the mod decides (above).
 
 ## Not yet verified
-Host tests and static reads only. No running game client has drawn a face: the overlay draw, the depth tap's links and
-command, the compute copy's barriers, whether the copy lines up with the picture (render size, jitter, a frame's lag) and
-the cost per frame are unverified until the owner plays with it. Rings were drawn on a real graphics chip over a made-up
-scene (`rings_gpu_test.sh`), not yet in the game.
+Host tests, a real-GPU headless test (`rings_gpu_test.sh`, over a made-up scene depth for both faces and rings), and
+static reads of the client binary only. No running game client has drawn a face, surface or ring with the jitter-
+compensated 4x4 edge filter: the jitter sign and y-axis direction (derived from the game's projection code and FSR's
+convention), whether foreground silhouettes are much steadier in motion under DLSS and FSR, the depth tap's links and
+barriers, a frame's lag on fast turns, and the cost per frame in a real game are not yet seen in a real game.
