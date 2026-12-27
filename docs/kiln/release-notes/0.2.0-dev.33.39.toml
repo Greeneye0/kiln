@@ -17,3 +17,9 @@ nexus = "off"
 name     = "all parts of this patch are in, reviewed, and the full check ran on this commit"
 file     = "all-in.txt"
 must_say = ["OK by", "{commit}"]
+
+[[accept]]
+check = "check-commit-words"
+file = "commit 5aa4fd5677d3 of kiln"
+finding = "line 1 matches entry 5 of words.attribution"
+reason = "the message means the behaviour of the game's creatures, which the game itself calls AI"
