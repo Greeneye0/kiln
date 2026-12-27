@@ -64,6 +64,7 @@ constexpr uint32_t kHashItem = 0x33334444u;
 constexpr uint32_t kHashSpawnTime = 0x55556666u;
 
 struct FakeEntity {
+    uint32_t incarnation = 0;
     bool has_zone = false;
     bool has_spawn = true;
     uint64_t spawn_time = 100;
@@ -84,6 +85,7 @@ struct FakeWorld {
     bool use_change_feed = false;
     bool find_unavailable = false;
     bool list_unavailable = false;
+    uint32_t serial = 0;
     uint64_t epoch = 1;
     uint64_t step = 1;
     uint32_t background_entities = 20000;  // entities without PickupItemZone
@@ -117,6 +119,7 @@ struct FakeWorld {
 
     void add_drop(uint32_t id, uint64_t spawn_time, double x, double y, double z, bool bump_next_id = true) {
         FakeEntity e;
+        e.incarnation = ++serial;
         e.has_zone = true;
         e.has_spawn = true;
         e.spawn_time = spawn_time;
@@ -342,6 +345,12 @@ void setup_service(FakeWorld& fw, bool with_change_feed) {
     pickup_producer::g_item_hash = kHashItem;
     pickup_producer::g_players = &g_test_players;
     pickup_producer::g_changes = with_change_feed ? &g_test_changes : nullptr;
+    static KilnWorldLifetimeInternalApi life{};
+    life.current = [](KilnEntity e, uint32_t* serial) -> KilnResult {
+        *serial = g_fw_ptr->entities.at(e).incarnation;
+        return *serial ? KILN_OK : KILN_ERR_NOT_FOUND;
+    };
+    pickup_producer::g_lifetime = with_change_feed ? &life : nullptr;
     pickup_producer::g_arm.ready();
     pickup_producer::g_arm.prepare(true, [](std::string&) { return true; });
     pickup_producer::clear();
@@ -580,6 +589,93 @@ void test_far_drop_moves_to_player(bool roster_fails) {
     CHECK(old->find(3000) && old->find(3000)->position[0] == 500);
 }
 
+void test_same_id_after_lost_history() {
+    using namespace kiln::decisions;
+    FakeWorld fw;
+    setup_service(fw, true);
+    fw.add_player(1, 10, 1, 0, 0, 0);
+    fw.add_drop(2000, 100, 1, 0, 0);
+    fw.add_drop(2001, 100, 1, 0, 0);
+    run_step();
+    const auto old = host::table();
+    fw.remove_entity(2000);
+    fw.add_drop(2000, 100, 1, 0, 0, false);
+    for (uint32_t i = 0; i < 8200; ++i) fw.spawn_bg();
+    run_step();
+    const auto now = host::table();
+    CHECK(now->find(2000) && now->find(2000)->key.life_serial != old->find(2000)->key.life_serial);
+    CHECK(now->find(2001) && now->find(2001)->key.life_serial == old->find(2001)->key.life_serial);
+    // The same risk on the exact step of the periodic audit.
+    for (int i = 0; i < 59; ++i) run_step();
+    fw.remove_entity(2000);
+    fw.add_drop(2000, 100, 1, 0, 0, false);
+    run_step();
+    CHECK(host::table()->find(2000)->key.life_serial != now->find(2000)->key.life_serial);
+}
+
+void test_first_visit_and_cancel() {
+    using namespace kiln::decisions;
+    namespace producer = kiln::decisions::pickup_producer;
+    FakeWorld fw;
+    setup_service(fw, true);
+    run_step();
+    fw.add_player(1, 10, fw.step, 0, 0, 0);
+    fw.add_drop(2000, 100, 1, 0, 0);
+    auto& d = fw.entities.at(2000);
+    d.range_buf[1] = 1;
+    g_gate.set_layout(8, 0);
+    producer::g_drop.amount = 6;
+    producer::g_drop.source_item = 8;
+    producer::g_drop.receiver_at = 0x40;
+    producer::g_drop.feedback_at = 0x48;
+    const auto storage = reinterpret_cast<uintptr_t>(&fw.storage) + 8;
+    auto* job = &storage;
+    uint64_t stack[10]{};
+    stack[8] = 1;
+    const uint8_t* slice[] = {nullptr, reinterpret_cast<const uint8_t*>(d.item_buf)};
+    KilnRegisters regs{};
+    regs.rdx = reinterpret_cast<uintptr_t>(&job);
+    regs.r8 = reinterpret_cast<uintptr_t>(slice);
+    regs.rsp = reinterpret_cast<uintptr_t>(stack);
+    producer::PickupEntryEv event(&regs, 0);
+    producer::HookPorts visit{event, 2000};  // CurrentEntityId already resolved
+    auto& exposures = producer::g_exposures;
+    auto& b = host::broker();
+    auto next_request = [&]() {
+        KilnDecisionRequestV1 r{};
+        uint64_t batch = 0;
+        uint32_t count = 0;
+        CHECK(b.begin_requests(&batch, &count) == KILN_OK && count == 1);
+        CHECK(b.read_requests(batch, &r, 1, sizeof r, &count) == KILN_OK);
+        CHECK(b.ack_requests(batch, fw.step) == KILN_OK);
+        return r;
+    };
+    d_window_begin(fw.epoch, fw.step);
+    CHECK(exposures.visit(visit, b) == pickup::Visit::Refuse);
+    d_window_end(fw.epoch, fw.step);
+    const auto r = next_request();
+    CHECK(r.capture_step == fw.step && r.actor.entity == 1 && r.subject.entity == 2000);
+    CHECK(r.payload.pickup.raw_count == 1 && r.payload.pickup.position[0] == 1);
+    KilnDecisionAnswerV1 a{};
+    a.size = sizeof a;
+    a.kind = r.kind;
+    a.request_id = r.request_id;
+    a.world_epoch = fw.epoch;
+    CHECK(b.answer(a, nullptr, ++fw.step) == KILN_OK);
+    d_window_begin(fw.epoch, fw.step);
+    CHECK(exposures.visit(visit, b) == pickup::Visit::Refuse && b.active_count() == 0);
+    d_window_end(fw.epoch, fw.step);
+    d.item_buf[1] = 3u << 16;
+    d.item_buf[0] = 0x4321;
+    d_window_begin(fw.epoch, ++fw.step);
+    CHECK(exposures.visit(visit, b) == pickup::Visit::Refuse);
+    const auto changed = next_request();
+    CHECK(changed.payload.pickup.raw_count == 3 && changed.payload.pickup.item_id == 0x4321);
+    CHECK(changed.exposure_epoch != r.exposure_epoch && changed.subject.life_serial == r.subject.life_serial);
+    d_window_end(fw.epoch, fw.step);
+    CHECK(d_detach(99) == KILN_OK);
+}
+
 void test_budget_overflow_and_recovery() {
     FakeWorld fw;
     setup_service(fw, /*with_change_feed=*/true);
@@ -608,6 +704,8 @@ int main() {
     test_rescan();
     test_far_drop_moves_to_player(false);
     test_far_drop_moves_to_player(true);
+    test_same_id_after_lost_history();
+    test_first_visit_and_cancel();
     test_budget_overflow_and_recovery();
     std::printf("pickup_discover_test: %d PASS, %d FAIL\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

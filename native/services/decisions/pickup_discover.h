@@ -39,6 +39,7 @@ public:
     //   int32_t read_changes(uint64_t* epoch, uint64_t* cursor, KilnWorldEntityChange* out, uint32_t cap, uint32_t* n);
     //   KilnResult find_zones(KilnEntity* out, uint32_t cap, uint32_t* count);
     //   bool has_zone(uint32_t entity);
+    //   uint32_t incarnation(uint32_t entity);
     //   bool position(uint32_t entity, double pos[3]);
     //   uint64_t exposure_misses();
     template <class Ports>
@@ -91,16 +92,27 @@ public:
                     wanted.push_back(0x7ffffe00u + i);
                 return;
             }
-            zones_.clear();
-            if (rc == KILN_OK) {
+            if (rc != KILN_OK) return;
+            {
+                // Even a planned audit skips the intervening events. Compare the ledger only at resync
+                // and on new drops: same-step reuse can have the same SpawnTime, while untouched drops
+                // must keep a cancellation. A missing ledger falls back to the ordinary metadata check.
+                previous_.swap(zones_);
+                zones_.clear();
                 const size_t n = std::min<size_t>(count, found_.size());
                 std::sort(found_.begin(), found_.begin() + static_cast<ptrdiff_t>(n));
                 const size_t uniq = static_cast<size_t>(
                     std::unique(found_.begin(), found_.begin() + static_cast<ptrdiff_t>(n)) - found_.begin());
                 zones_.reserve(uniq);
+                size_t old = 0;
                 for (size_t i = 0; i < uniq; ++i) {
-                    if (found_[i] == 0) continue;
-                    zones_.push_back(Zone{found_[i]});
+                    const uint32_t id = found_[i];
+                    if (id == 0) continue;
+                    while (old < previous_.size() && previous_[old].entity < id) ++old;
+                    Zone z{id};
+                    if (old < previous_.size() && previous_[old].entity == id)
+                        z.incarnation = previous_[old].incarnation;
+                    zones_.push_back(z);
                 }
             }
         }
@@ -110,6 +122,11 @@ public:
             StaticHint h{};
             h.entity = z.entity;
             if (z.dirty || !ports.position(z.entity, h.position)) {
+                if (z.dirty && change_epoch_) {
+                    const uint32_t serial = ports.incarnation(z.entity);
+                    if (serial && z.incarnation && serial != z.incarnation) z.reborn = true;
+                    if (serial || z.reborn) z.incarnation = serial;
+                }
                 wanted.push_back(z.entity);
                 if (z.reborn) reborn_ids.push_back(z.entity);
                 z.dirty = false;
@@ -125,6 +142,7 @@ private:
         uint32_t entity = 0;
         bool dirty = true;
         bool reborn = false;
+        uint32_t incarnation = 0;
     };
 
     void erase_zone(uint32_t entity) {
@@ -184,7 +202,7 @@ private:
     uint64_t change_epoch_ = 0;
     uint64_t change_cursor_ = 0;
     uint64_t last_misses_ = 0;
-    std::vector<Zone> zones_;
+    std::vector<Zone> zones_, previous_;
     std::vector<KilnEntity> found_;
     std::vector<KilnWorldEntityChange> events_;
     std::vector<uint32_t> born_;

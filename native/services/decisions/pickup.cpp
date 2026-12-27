@@ -26,6 +26,7 @@
 #include <string>
 
 #include "../world/kiln_world_changes_internal.h"
+#include "../world/kiln_world_lifetime_internal.h"
 #include "game_functions/decisions.g.h"
 #include "game_functions/world.g.h"
 #include "host.h"
@@ -47,6 +48,7 @@ pickup::DropLayout g_drop;  // the helper's contract on this build (ready())
 uint32_t g_zone_hash = 0, g_range_hash = 0, g_item_hash = 0, g_tpl_hash = 0;
 const KilnPlayersApi* g_players = nullptr;
 const KilnWorldChangesInternalApi* g_changes = nullptr;
+const KilnWorldLifetimeInternalApi* g_lifetime = nullptr;
 
 pickup::Exposures g_exposures;
 pickup::Discovery g_discovery;  // world thread only
@@ -189,6 +191,10 @@ void ready() {
     const auto* changes = static_cast<const KilnWorldChangesInternalApi*>(
         api->service(ks(KILN_WORLD_CHANGES_INTERNAL_SERVICE), KILN_WORLD_CHANGES_INTERNAL_VERSION));
     g_changes = (changes && changes->header.size >= sizeof(KilnWorldChangesInternalApi) && changes->read) ? changes : nullptr;
+    const auto* life = static_cast<const KilnWorldLifetimeInternalApi*>(
+        api->service(ks(KILN_WORLD_LIFETIME_INTERNAL_SERVICE), KILN_WORLD_LIFETIME_INTERNAL_VERSION));
+    g_lifetime = life && life->header.version == KILN_WORLD_LIFETIME_INTERNAL_VERSION &&
+                 life->header.size >= sizeof *life && life->current ? life : nullptr;
     g_arm.ready();
     host::hook_kind(KILN_DECISION_WALKOVER);
     host::logf(KILN_LOG_INFO, "decisions: walk-over pickups can be held; the entry hook at events/PickupInRange goes in when a mod listens "
@@ -275,6 +281,10 @@ void discover(uint64_t epoch, uint64_t step, std::vector<uint32_t>& wanted,
         bool has_zone(uint32_t entity) const {
             uint32_t sz = 0;
             return world->component(entity, g_zone_hash, &sz) != nullptr;
+        }
+        uint32_t incarnation(uint32_t entity) const {
+            uint32_t serial = 0;
+            return g_lifetime && g_lifetime->current(entity, &serial) == KILN_OK ? serial : 0;
         }
         bool position(uint32_t entity, double pos[3]) const {
             KilnVec3 p{};
