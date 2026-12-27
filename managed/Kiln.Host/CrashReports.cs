@@ -26,7 +26,7 @@ internal sealed class CrashReports(string directory, string? logFile, Func<strin
         {
             System.IO.Directory.CreateDirectory(directory);
             var now = DateTime.Now;
-            var path = Path.Combine(directory, $"crash-{now:yyyy-MM-dd_HH.mm.ss.fff}-{kind}.txt");
+            var name = Path.Combine(directory, $"crash-{now:yyyy-MM-dd_HH.mm.ss.fff}-{kind}");
             var sb = new StringBuilder();
             sb.Append("---- Kiln crash report ----\n");
             sb.Append($"Time: {now:yyyy-MM-dd HH:mm:ss.fff} local, {DateTime.UtcNow:yyyy-MM-ddTHH:mm:ss.fffZ}\n");
@@ -47,8 +47,12 @@ internal sealed class CrashReports(string directory, string? logFile, Func<strin
             }
             sb.Append("\n-- Last kiln.log lines --\n");
             foreach (var line in logFile is null ? [] : Tail(logFile, 60)) sb.Append(line).Append('\n');
-            File.WriteAllText(path + ".tmp", sb.ToString());
-            File.Move(path + ".tmp", path, overwrite: true);
+            var path = Place(sb.ToString(), name);
+            if (path is null)
+            {
+                log?.Invoke(LogLevel.Error, $"crash report ({kind}) could not be written: every name of its millisecond is taken");
+                return null;
+            }
             Prune();
             return path;
         }
@@ -105,6 +109,39 @@ internal sealed class CrashReports(string directory, string? logFile, Func<strin
         {
             return [];
         }
+    }
+
+    // File.Move(overwrite: false) alone can race on Unix. Claim each candidate with an exclusive
+    // create and keep its scratch name occupied until the complete report takes its final name.
+    internal static string? Place(string text, string name)
+    {
+        for (var i = 1; i <= MaxPerRun; i++)
+        {
+            var path = i == 1 ? name + ".txt" : $"{name}-{i}.txt";
+            if (File.Exists(path)) continue;
+            var tmp = path + ".tmp";
+            FileStream claim;
+            try { claim = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None); }
+            catch (IOException) when (File.Exists(tmp) || File.Exists(path)) { continue; }
+
+            var moved = false;
+            try
+            {
+                using (claim)
+                {
+                    // A prior writer may have moved its scratch file just before our create.
+                    if (File.Exists(path)) continue;
+                    using var writer = new StreamWriter(claim);
+                    writer.Write(text);
+                }
+                File.Move(tmp, path, overwrite: false);
+                moved = true;
+                return path;
+            }
+            catch (IOException) when (File.Exists(path)) { }
+            finally { if (!moved) File.Delete(tmp); }
+        }
+        return null;
     }
 
     private void Prune()

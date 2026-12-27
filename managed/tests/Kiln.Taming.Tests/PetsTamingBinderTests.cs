@@ -15,6 +15,7 @@ public sealed class PetsTamingBinderTests
     private readonly List<PetSnapshot> _pets = new();
     private readonly List<(string Pet, Guid Operation)> _grants = new();
     private readonly List<PetId> _summons = new();
+    private PlayerRef _summonedFor;
     private readonly List<EntityRef> _removed = new();
     private readonly List<string> _log = new();
     private PetResult? _grantAnswer;
@@ -35,6 +36,7 @@ public sealed class PetsTamingBinderTests
         },
         Summon = (who, pet, req) =>
         {
+            _summonedFor = who;
             _summons.Add(pet);
             return Task.FromResult(new PetResult(true, null, null, req.RequestId, []));
         },
@@ -146,5 +148,23 @@ public sealed class PetsTamingBinderTests
         Assert.Equal(new[] { f.Wolf }, _removed.ToArray());
         Assert.Equal(new[] { pet.Id }, _summons.ToArray());
         Assert.Equal(0, binder.Held);
+    }
+
+    [Fact]
+    public void A_returning_owner_pays_and_summons_in_their_current_slot()
+    {
+        var f = new TamingFixture();
+        f.Engine.Binder = Binder();
+        f.With(Def(new FeedStep(Bait)) with { Pet = "mod-a:pet-wolf", SummonPet = true });
+        var old = f.A with { Entity = new EntityRef(f.B.Entity.Id, 99) };
+        f.World.Owners[old] = f.World.Owners[f.A]; // the person came back in another slot
+        var begin = f.Begin(who: old);
+        Assert.True(begin.Ok, begin.Reason);
+        var result = f.Advance(begin.Progress!, f.Stack(Bait), who: old);
+        Assert.True(result.Ok, result.Reason);
+        Assert.Equal(f.A.Entity, Assert.Single(f.Costs.Calls).Selection!.InventoryOwner);
+        Assert.Single(_grants);
+        Assert.Single(_summons);
+        Assert.Equal(f.A, _summonedFor);
     }
 }

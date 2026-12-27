@@ -608,6 +608,25 @@ public sealed unsafe class SoundVolumeReadTests : ManagedReflectionTest
     }
 
     [Fact]
+    public void A_loop_on_a_creature_ends_when_another_one_gets_its_id()
+    {
+        // the creature went and another one got its id before the next look: the loop moved to that one for good
+        ClientIn(null);
+        NoAudio();
+        Herd();
+        ulong serial = 7;
+        Swap(typeof(AudioRelay), nameof(AudioRelay.SerialOverride), (Func<EntityId, ulong>)(e => e == Beast ? serial : 0));
+        Player("near", 10);
+        var h = Sound.PlayLoopOn(Cue, Beast, 0.7f, 40);
+        NextCheck();
+        Assert.Empty(_told);  // the same creature: told once
+        serial = 8;           // another creature has the id now, in the same place
+        NextCheck();
+        Assert.Equal(("near", h.Value), (_told[0].To, Assert.IsType<AudioRelay.StopMsg>(Assert.Single(_told).Message).Token));
+        Assert.Null(Sound.VolumeOf(h));
+    }
+
+    [Fact]
     public void A_loop_ends_with_stop_and_with_its_mod()
     {
         ClientIn(null);
@@ -676,6 +695,23 @@ public sealed unsafe class SoundVolumeReadTests : ManagedReflectionTest
         Assert.Equal(AudioRelay.ReceivedFor(h.Value).Value, Assert.Single(Live).Key);
         AudioRelay.Loopback(new AudioRelay.StopMsg(h.Value, 0));
         Assert.Empty(Live);
+    }
+
+    [Fact]
+    public void A_servers_music_and_interface_sounds_end_when_the_client_leaves_it()
+    {
+        // the game stops world, ambience and following sounds when a client leaves; a server's music or interface loop played
+        // on in the main menu and in the next world, and the client kept its token
+        ClientIn(ClientState.Remote);
+        Audio();
+        const uint music = AudioCore.RemoteBit | 0x2001, ui = AudioCore.RemoteBit | 0x2002;
+        AudioRelay.Loopback(new AudioRelay.PlayMsg(AudioRelay.KindMusic, (byte)SoundScene.Music, Cue.Cue, default, EntityId.None, 0.5f, 0, music));
+        AudioRelay.Loopback(new AudioRelay.PlayMsg(AudioRelay.KindAll2D, (byte)SoundScene.Ui, Cue.Cue, default, EntityId.None, 0.5f, 0, ui));
+        Assert.Equal(2, Live.Count);
+        AudioRelay.ServerLinkLost();
+        Assert.Empty(Live);
+        Assert.True(AudioRelay.ReceivedFor(music).IsNone);
+        Assert.True(AudioRelay.ReceivedFor(ui).IsNone);
     }
 
     [Fact]

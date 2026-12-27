@@ -246,6 +246,21 @@ internal sealed class SpeechBook
         }
     }
 
+    /// <summary>Drops one NPC's entries of a layer (its id is another entity's now); true when it had any.</summary>
+    public bool DropNpc(SpeechLayer layer, uint npc)
+    {
+        lock (_gate)
+        {
+            if (!_npcs.TryGetValue(npc, out var n)) return false;
+            var hit = n.Overrides[(int)layer].Count > 0 || n.Says[(int)layer] is not null || n.Topics[(int)layer].Count > 0;
+            n.Overrides[(int)layer].Clear();
+            n.Says[(int)layer] = null;
+            n.Topics[(int)layer].Clear();
+            Drop(npc, n);
+            return hit;
+        }
+    }
+
     /// <summary>Drops a layer (a world ended: Local; the server connection ended: Remote); returns the NPCs touched.</summary>
     public uint[] DropLayer(SpeechLayer layer)
     {

@@ -9,6 +9,7 @@ using Xunit;
 
 namespace Kiln.BlockTests;
 
+[Collection("upgrade stations")]
 public sealed class UpgradeStationBlockTests : IDisposable
 {
     private static ModBlocks Mod(string id) => new(id, 1) { ManifestClients = "kiln" };

@@ -426,6 +426,9 @@ internal interface IStructureWorld
     /// <summary>The running world's id (null when not known).</summary>
     string? WorldId { get; }
 
+    /// <summary>The server session (a new one each time a server world starts in this process).</summary>
+    long Session => 0;
+
     /// <summary>The mod is loaded and alive.</summary>
     bool ModLoaded(string mod);
 
@@ -450,7 +453,7 @@ internal sealed class StructureRunner(StructureBook book, IStructureWorld world)
     private readonly Dictionary<string, (StructureRule Rule, TaskCompletionSource<StructureResult> Done)> _running =
         new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _failures = new(StringComparer.OrdinalIgnoreCase);
-    private string? _world;
+    private (string World, long Session)? _world;
 
     /// <summary>The service tick's part.</summary>
     public void Tick()
@@ -461,7 +464,8 @@ internal sealed class StructureRunner(StructureBook book, IStructureWorld world)
                 Finish(id, run.Done, StructureResult.Failed(run.Rule, StructureRefusal.ModNotLoaded,
                     $"{run.Rule.Mod} was unloaded while {run.Rule.Id} was placed"), automatic: false);
         if (!world.Ready || !world.On) return;
-        var w = world.WorldId ?? "";
+        // by session too: a world loaded again in this process, and a new world with no id until its first save, start over
+        var w = (world.WorldId ?? "", world.Session);
         if (w != _world)
         {
             _world = w;

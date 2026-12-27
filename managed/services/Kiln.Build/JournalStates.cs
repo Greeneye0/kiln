@@ -146,9 +146,12 @@ internal static class JournalStates
     }
 
     // Weak: a transaction dropped without Commit/Dispose (and with no mod whose unload closes it) is not kept alive here.
-    private static readonly List<WeakReference<BuildTransaction>> Open = new();
+    private static readonly List<WeakReference<BuildTransaction>> _open = new();
+    // (the journal's world gate first: what a world change clears is cleared before anything of the new world is added)
+    private static List<WeakReference<BuildTransaction>> Open { get { Journal.SameWorld(); return _open; } }
     // Old id -> the identity undo/redo put that prop back as, flattened (every key points at the newest identity).
-    private static readonly Dictionary<EntityId, EntityId> Aliases = new();
+    private static readonly Dictionary<EntityId, EntityId> _aliases = new();
+    private static Dictionary<EntityId, EntityId> Aliases { get { Journal.SameWorld(); return _aliases; } }
 
     internal static void Opened(BuildTransaction transaction)
     {
@@ -256,7 +259,7 @@ internal static class JournalStates
     /// <summary>Forgets every open transaction and identity (the journal was cleared).</summary>
     internal static void Clear()
     {
-        Open.Clear();
-        Aliases.Clear();
+        _open.Clear();
+        _aliases.Clear();
     }
 }

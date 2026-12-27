@@ -230,6 +230,22 @@ public sealed class UpgradeStationTests : IDisposable
     }
 
     [Fact]
+    public void A_paid_upgrade_survives_a_failed_menu_refresh_and_cannot_be_paid_twice()
+    {
+        var sword = GiveSword(ItemRarity.Common);
+        GiveScraps(25);
+        var menu = OpenWindow();
+        UpgradeStations.CanChoose = _ => throw new InvalidOperationException("menu unavailable");
+        var r = Wait(() => UpgradeStations.Pick(_ada.Entity, PickOf(menu, sword)));
+        Assert.Equal(ItemRarity.Uncommon, RarityOf(sword));
+        Assert.Equal(15, Scraps);
+        Assert.Equal(UpgradeStatus.Done, r?.Status);
+        Assert.True(Assert.Single(_told).Ok);
+        Assert.Null(Wait(() => UpgradeStations.Pick(_ada.Entity, PickOf(menu, sword))));
+        Assert.Equal(15, Scraps);
+    }
+
+    [Fact]
     public void A_pick_the_window_did_not_offer_is_ignored()
     {
         var sword = GiveSword(ItemRarity.Common);

@@ -121,10 +121,33 @@ internal static class TimeEvents
             return;
         }
         if (!Time.TryGetState(out var s)) return;
-        var was = _wasDay;
-        _wasDay = s.IsDay;
-        if (was is null || was == s.IsDay) return;
-        if (s.IsDay && day) Events.Post(new DayStartedEvent(s));
-        else if (!s.IsDay && night) Events.Post(new NightStartedEvent(s));
+        var change = Next(ref _wasDay, ref _world, WorldOf(), s.IsDay);
+        if (change == Change.Day && day) Events.Post(new DayStartedEvent(s));
+        else if (change == Change.Night && night) Events.Post(new NightStartedEvent(s));
+    }
+
+    internal enum Change { None, Day, Night }
+
+    private static (ulong Server, ulong Client) _world;
+
+    private static (ulong Server, ulong Client) WorldOf()
+    {
+        var backend = TaskBackend.Current;
+        return backend is null ? default : (backend.WorldSession(WorldKind.Server, out _), backend.WorldSession(WorldKind.Client, out _));
+    }
+
+    /// <summary>The phase change since the last look, if any. The first look in another world (its server or client
+    /// session) has nothing to compare with: the last phase seen was another world's.</summary>
+    internal static Change Next(ref bool? wasDay, ref (ulong Server, ulong Client) seenWorld, (ulong Server, ulong Client) world, bool isDay)
+    {
+        if (world != seenWorld)
+        {
+            seenWorld = world;
+            wasDay = null;
+        }
+        var was = wasDay;
+        wasDay = isDay;
+        if (was is null || was == isDay) return Change.None;
+        return isDay ? Change.Day : Change.Night;
     }
 }

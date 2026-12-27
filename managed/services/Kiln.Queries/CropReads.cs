@@ -38,6 +38,9 @@ internal interface ICropWorld
     /// <summary>The entity's template has the game's Growth: it is a crop's root, not the flame altar's level model.</summary>
     bool HasGrowth(EntityId entity);
 
+    /// <summary>The entity's serial (EntityRef); 0 when it isn't there or this game can't say.</summary>
+    ulong Serial(EntityId entity) => 0;
+
     /// <summary>The entities the entity links back to as a stage (its DespawnLink and OwnerRelationship targets and its
     /// record's parent), distinct and not none.</summary>
     IReadOnlyList<EntityId> BackLinks(EntityId entity);

@@ -31,7 +31,7 @@ internal static unsafe class ScreenRelay
     private static readonly Dictionary<uint, Sent_> Tokens = new();               // server: what it started and hasn't stopped
     private static readonly Dictionary<uint, ScreenHandle> Received = new();      // client: server token -> what plays here
     private static long _sent, _received;
-    private static IDisposable? _tick;
+    private static IDisposable? _tick, _stopping;
 
     public static bool Open => _channel is not null;
     public static long Sent => Interlocked.Read(ref _sent);
@@ -55,6 +55,7 @@ internal static unsafe class ScreenRelay
                     .Register<StrengthMsg>(MsgStrength, static (m, w) => w.UInt32(m.Token).Single(m.Strength), static (ref NetReader r) => new StrengthMsg(r.UInt32(), r.Single()),
                         static (m, ctx) => { if (!FromOwnServer()) OnStrength(m, ctx); }, NetDirection.ToClient);
                 _tick ??= ServiceTick.Add("kiln screen relay", static (in TickInfo t) => Sweep(t.Step));
+                _stopping ??= Events.On<ServerStoppingEvent>(static _ => OnServerStopping(), EventPriority.Lowest);
             }
             catch (Exception e)
             {
@@ -210,6 +211,29 @@ internal static unsafe class ScreenRelay
             ScreenLog.Warn($"{mod.Info.Id} unloaded: its relayed screen effects could not be stopped here: {e.Message}");
             lock (Lock) foreach (var t in mine) Tokens.Remove(t);
         }
+    }
+
+    // A hosting client's own relayed screen effects would otherwise stay over the menu and next world.
+    internal static void OnServerStopping()
+    {
+        List<ScreenHandle> own;
+        lock (Lock)
+        {
+            own = [.. Tokens.Values.Where(s => !s.Host.IsNone && (s.Ends is not { } end || end > Now)).Select(s => s.Host)];
+            Tokens.Clear();
+        }
+        foreach (var h in own)
+        {
+            try
+            {
+                ScreenEffects.Stop(h, immediate: true);
+            }
+            catch (Exception e)
+            {
+                ScreenLog.Warn($"server stopping: the host's copy of a screen effect could not be stopped: {e.Message}");
+            }
+        }
+        if (own.Count > 0) ScreenLog.Info($"the world ended: {own.Count} screen effect(s) it started stopped on this screen");
     }
 
     private static void Sweep(ulong step)

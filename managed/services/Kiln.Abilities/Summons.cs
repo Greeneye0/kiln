@@ -343,7 +343,11 @@ internal sealed class SummonTable(ISummonWorld world)
     /// <summary>A tracked summon of a NoLoot rule, until a health check finds it dead.</summary>
     internal bool IsNoLoot(EntityId summon)
     {
-        lock (_gate) return _bySummon.TryGetValue(summon.Value, out var e) && e.NoLoot;
+        Entry? e;
+        lock (_gate)
+            if (!_bySummon.TryGetValue(summon.Value, out e) || !e.NoLoot) return false;
+        // Drops can arrive before the next sweep. Keep the old fallback if the game cannot identify the body.
+        return e.Stamp is not { } tracked || _world.Stamp(summon) is not { } now || tracked == now;
     }
 
     internal EntityId OwnerOf(EntityId summon)

@@ -261,7 +261,7 @@ public static unsafe partial class GameTree
             var text = new SkillsNative.NativeText { Ptr = p, Len = (nuint)bytes.Length };
             report = SkillsNative.Text((b, c, l) => t->Define(owner, text, (byte*)b, c, (nuint*)l), out _);
         }
-        if (mod is not null && Watched.Add(mod)) SkillsInternals.OnRetiring(mod, () => { Watched.Remove(mod); t->UndefineOwner(OwnerOf(mod)); });
+        if (mod is not null && Watch(mod)) SkillsInternals.OnRetiring(mod, () => { Unwatch(mod); t->UndefineOwner(OwnerOf(mod)); });
         var list = new List<GameNodeEditInfo>();
         if (JsonNode.Parse(report) is JsonObject r && r["edits"] is JsonArray a)
             foreach (var e in a.OfType<JsonObject>())

@@ -10,7 +10,42 @@ internal static class QuestObjectives
 {
     private static int _kinds;
     private static bool _tags, _deaths, _destroys, _crafts, _builds, _lines, _players;
-    private static readonly HashSet<uint> Counted = new();
+    // the entities whose end was counted: the serial then (0: not known) and until when a report of it is the same end
+    // (a death: until its removal or another creature's death under the id; a removal: a minute, for a late death report)
+    private static readonly Dictionary<uint, (ulong Serial, long Until)> Counted = new();
+    private const long LateDeathMs = 60_000;
+
+    /// <summary>Tests: an entity's serial.</summary>
+    internal static Func<EntityId, ulong>? SerialOverride;
+
+    /// <summary>True for the first report of an entity's end (its death, or its removal by "destroy").</summary>
+    internal static bool FirstEnd(EntityId entity, bool destroy)
+    {
+        var serial = SerialOf(entity);
+        var now = Environment.TickCount64;
+        if (Counted.TryGetValue(entity.Value, out var was) && was.Until > now &&
+            (was.Serial == 0 || serial == 0 || was.Serial == serial))
+        {
+            if (destroy && was.Until == long.MaxValue) Counted[entity.Value] = (was.Serial, now + LateDeathMs);
+            return false;
+        }
+        if (Counted.Count > 4096) Counted.Clear();
+        Counted[entity.Value] = (serial, destroy ? now + LateDeathMs : long.MaxValue);
+        return true;
+    }
+
+    private static ulong SerialOf(EntityId e)
+    {
+        if (SerialOverride is { } fake) return fake(e);
+        try
+        {
+            return EntityRef.Of(e).Serial;
+        }
+        catch (Exception x) when (x is InvalidOperationException or KilnUnavailableException)
+        {
+            return 0;
+        }
+    }
     private static readonly Dictionary<string, (WorldPosition At, long Until)> MarkerCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly List<(EntityId Entity, string Template, string? Tag, long Until)> RecentSpawns = new();
 
@@ -157,8 +192,7 @@ internal static class QuestObjectives
     private static void OnDeath(EntityDeathEvent e)
     {
         if (e.IsPlayer) return;
-        if (!Counted.Add(e.Victim.Value)) return;
-        if (Counted.Count > 4096) Counted.Clear();
+        if (!FirstEnd(e.Victim, destroy: false)) return;
         var (template, tag) = Identify(e.Victim);
         // the killer, else what dealt the blow (a thrown or fired weapon can report its owner only as the source)
         var who = e.Killer.IsPlayer ? e.Killer : e.Source.IsPlayer ? e.Source : EntityId.None;
@@ -168,8 +202,7 @@ internal static class QuestObjectives
 
     private static void OnDestroyed(EntityDestroyedEvent e)
     {
-        if (e.Reason != "destroy" || !Counted.Add(e.Entity.Value)) return;
-        if (Counted.Count > 4096) Counted.Clear();
+        if (e.Reason != "destroy" || !FirstEnd(e.Entity, destroy: true)) return;
         var known = RecentSpawns.FindLast(s => s.Entity == e.Entity);
         OnKill(null, e.TemplateName ?? (known.Template is { Length: > 0 } t ? t : null), known.Tag, e.Position, true);
     }

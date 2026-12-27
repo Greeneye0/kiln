@@ -64,6 +64,7 @@ internal static partial class AudioRelay
         public HashSet<object> Hearing { get; } = [];     // the listeners told to play it (Listener.Key)
         public long Session { get; } = Lifecycle.ServerSession;  // the server world it plays in
         public bool Fast;                                 // on a body in fast flight at the last look (FastBody; under Lock)
+        public ulong Serial;                              // the creature's when it began (EntityRef); 0: can't be told
     }
 
     /// <summary>A client a loop can be sent to, and where its player is.</summary>
@@ -80,6 +81,8 @@ internal static partial class AudioRelay
     /// of kiln.net's and kiln.world's (null: the real ones).</summary>
     internal static Func<IReadOnlyList<Listener>>? ListenersOverride;
     internal static Func<EntityId, WorldPosition?>? PlaceOverride;
+    /// <summary>Tests: an entity's serial (EntityRef); 0 when it can't be told.</summary>
+    internal static Func<EntityId, ulong>? SerialOverride;
     internal static Action<object, object>? TellOverride;
 
     /// <summary>How many relayed sounds without a known end (loops, the game's own cues) the server keeps at least, for
@@ -144,6 +147,7 @@ internal static partial class AudioRelay
                     Loops();
                 });
                 _stopping ??= WatchStop();
+                Network.Disconnected += static _ => ServerLinkLost();
             }
             catch (Exception e)
             {
@@ -412,7 +416,7 @@ internal static partial class AudioRelay
         if (owner is not null) AudioCore.Owner();  // Retire ends it
         var token = NextToken();
         var play = new PlayMsg(KindOn, (byte)SoundScene.Game, cue.Cue, at, entity, Math.Clamp(volume, 0f, 1f), 0, token);
-        Remember(token, owner, KindOn, EntityId.None, play.Volume, cue, new Loop_(play, radius));
+        Remember(token, owner, KindOn, EntityId.None, play.Volume, cue, new Loop_(play, radius) { Serial = SerialOf(entity) });
         Hear(token, Listeners());
         AudioLog.Debug($"relay loop {cue} on entity {entity} within {radius} m (token {token & ~AudioCore.RemoteBit})");
         return new SoundHandle(token);
@@ -482,7 +486,8 @@ internal static partial class AudioRelay
         }
         if (!play.Entity.IsNone)
         {
-            if (Place(play.Entity) is not { } at)  // the creature went
+            // the creature went, or another one got its id since the last look (the place alone can't tell)
+            if (Place(play.Entity) is not { } at || !SameOne(play.Entity, loop.Serial))
             {
                 var local = Forget(token);
                 if (!local.IsNone) Sound.Stop(local, TimeSpan.FromTicks(LoopGapNs / 100));
@@ -573,6 +578,22 @@ internal static partial class AudioRelay
             return HostLocal.Remove(token, out var local) ? local : SoundHandle.None;
         }
     }
+
+    private static ulong SerialOf(EntityId e)
+    {
+        if (e.IsNone) return 0;
+        if (SerialOverride is { } fake) return fake(e);
+        try
+        {
+            return Game.IsTickThread && EntityRef.Of(e) is { IsNone: false } r ? r.Serial : 0;
+        }
+        catch (Exception)
+        {
+            return 0;
+        }
+    }
+
+    private static bool SameOne(EntityId e, ulong serial) => serial == 0 || SerialOf(e) is var now && (now == 0 || now == serial);
 
     internal static WorldPosition? Place(EntityId e)
     {
@@ -850,6 +871,31 @@ internal static partial class AudioRelay
             : Voiceover.PlayLocal(line, EntityId.None, m.HasPosition ? m.At : null, null);
         lock (Lock)
             if (!h.IsNone) Received[m.Token] = h;
+    }
+
+    /// <summary>Client: the link to the server is gone. The game ends world, ambience and following sounds itself; what the
+    /// server played in another scene (its music, an interface loop, a narration) would play on in the menu and the next
+    /// world: it ends here, and its tokens are forgotten.</summary>
+    internal static void ServerLinkLost()
+    {
+        List<SoundHandle> playing;
+        lock (Lock)
+        {
+            playing = [.. Received.Values];
+            Received.Clear();
+        }
+        foreach (var h in playing)
+        {
+            try
+            {
+                Sound.Stop(h, UnloadFade);
+            }
+            catch (Exception e)
+            {
+                AudioLog.Warn($"left the server: one of its sounds could not be stopped: {e.Message}");
+            }
+        }
+        if (playing.Count > 0) AudioLog.Debug($"left the server: {playing.Count} of its sounds stopped");
     }
 
     private static void PruneReceived()

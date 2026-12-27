@@ -200,7 +200,9 @@ internal static class WorldProgressPump
     private static readonly Dictionary<string, (Boss Boss, ulong Step)> PendingRecords = new(StringComparer.Ordinal);
     private static readonly ChestWatch Chests = new();
     private static readonly HashSet<EntityId> DirtyPlayers = new();
-    private static readonly Dictionary<EntityId, (ulong Since, Dictionary<string, (QuestStatus Status, int Step)> States)> QuestCache = new();
+    // by player entity, which is a slot: the session it was taken in (the connection's handle and join step) tells the next
+    // player in the slot from the last one
+    private static readonly Dictionary<EntityId, (ulong Since, (uint Handle, ulong Joined) Session, Dictionary<string, (QuestStatus Status, int Step)> States)> QuestCache = new();
     private static ulong _nextQuestRun;
 
     public const int SampleSteps = 30, QuestSteps = 15, BaselineSteps = 600, RecordWaitSteps = 120;
@@ -363,10 +365,17 @@ internal static class WorldProgressPump
         _nextQuestRun = step + QuestSteps;
         if (!Knowledge.Available) return;
         // a character's journal loads a moment after it joins (its record is not a change): re-take the baseline then
+        var sessions = new Dictionary<EntityId, (uint, ulong)>();
         if (Players.Available)
-            foreach (var p in Players.All)
+        {
+            var all = Players.All;
+            foreach (var p in all)
+                if (p.InGame) sessions[p.Entity] = SessionOf(p);
+            foreach (var gone in StaleQuestCaches(QuestCache.Select(kv => (kv.Key, kv.Value.Session)), all)) QuestCache.Remove(gone);
+            foreach (var p in all)
                 if (p.InGame && (!QuestCache.TryGetValue(p.Entity, out var c) || (step - c.Since < BaselineSteps && step - c.Since >= BaselineSteps - QuestSteps)))
                     DirtyPlayers.Add(p.Entity);
+        }
         if (DirtyPlayers.Count == 0) return;
         foreach (var player in DirtyPlayers.ToArray())
         {
@@ -395,8 +404,20 @@ internal static class WorldProgressPump
                     Events.Post(new QuestStatusChangedEvent(player, entry, QuestStatus.Locked, -1));
                 map[entry.Id] = now;
             }
-            QuestCache[player] = (since, map);
+            QuestCache[player] = (since, sessions.GetValueOrDefault(player), map);
         }
+    }
+
+    private static (uint Handle, ulong Joined) SessionOf(Player p) => (p.Handle, p.JoinedStep);
+
+    /// <summary>The journal caches to drop: of an entity with no player in game now (gone, joining, leaving), or taken in
+    /// another session of the slot (the next player in it, or the same one back).</summary>
+    internal static List<EntityId> StaleQuestCaches(IEnumerable<(EntityId Entity, (uint Handle, ulong Joined) Session)> cached, IEnumerable<Player> players)
+    {
+        var now = new Dictionary<EntityId, (uint, ulong)>();
+        foreach (var p in players)
+            if (p.InGame) now[p.Entity] = SessionOf(p);
+        return [.. cached.Where(c => !now.TryGetValue(c.Entity, out var s) || s != c.Session).Select(c => c.Entity)];
     }
 }
 

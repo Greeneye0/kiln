@@ -109,6 +109,7 @@ internal static class CropWatch
         public EntityId Stage;
         public int Level;
         public ulong Mark;
+        public ulong Serial;  // the root's at the pass that found it (EntityRef); 0: not known
     }
 
     /// <summary>Steps between two passes over the world's entity map for new growth roots. In steps, not time: it spreads the
@@ -216,7 +217,16 @@ internal static class CropWatch
             if (!Seen.TryGetValue(root, out var state))
             {
                 if (!pass) continue;  // a root is followed from the pass that found it
-                Seen[root] = state = new State { IsCrop = world.HasGrowth(root) };
+                Seen[root] = state = new State { IsCrop = world.HasGrowth(root), Serial = world.Serial(root) };
+            }
+            else if (pass)
+            {
+                // the id was in the last pass too, but another entity may have it now (an altar went and a crop was planted
+                // between the passes): that one starts as new
+                var serial = world.Serial(root);
+                if (state.Serial != 0 && serial != 0 && serial != state.Serial)
+                    Seen[root] = state = new State { IsCrop = world.HasGrowth(root), Serial = serial };
+                else if (state.Serial == 0) state.Serial = serial;
             }
             if (pass) state.Mark = step;
             if (!state.IsCrop || world.ReadRoot(root, out _) is not { } data || data.Stage.IsNone) continue;

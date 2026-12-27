@@ -492,8 +492,9 @@ internal sealed class RaidStore(string dir, RaidEngine engine)
     public GroupSpec SetGroup(JsonObject req)
     {
         var g = GroupSpec.Parse(req);
+        var (groups, order) = (new Dictionary<string, GroupSpec>(_groups, _groups.Comparer), _groupOrder.ToList());
         PutGroup(g);
-        SaveGroups();
+        SaveGroupsOrUndo(groups, order);
         return g;
     }
 
@@ -501,10 +502,28 @@ internal sealed class RaidStore(string dir, RaidEngine engine)
     {
         var g = (name is null ? null : Group(name.Trim())) ?? throw new AdminError($"no group named '{name}'");
         if (engine.UsingGroup(g.Name) is { } user) throw new AdminError($"group '{g.Name}' is used by {user}");
+        var (groups, order) = (new Dictionary<string, GroupSpec>(_groups, _groups.Comparer), _groupOrder.ToList());
         _groups.Remove(g.Name);
         _groupOrder.RemoveAll(n => string.Equals(n, g.Name, StringComparison.OrdinalIgnoreCase));
-        SaveGroups();
+        SaveGroupsOrUndo(groups, order);
         return g;
+    }
+
+    // a group that can't be kept is not changed now either (the reply says the op failed)
+    private void SaveGroupsOrUndo(Dictionary<string, GroupSpec> groups, List<string> order)
+    {
+        try
+        {
+            SaveGroups();
+        }
+        catch
+        {
+            _groups.Clear();
+            foreach (var (k, v) in groups) _groups[k] = v;
+            _groupOrder.Clear();
+            _groupOrder.AddRange(order);
+            throw;
+        }
     }
 
     private void PutGroup(GroupSpec g)
@@ -524,16 +543,17 @@ internal sealed class RaidStore(string dir, RaidEngine engine)
         var r = RaidSpec.Parse(req);
         if (Group(r.Group) is null) throw new AdminError($"no group named '{r.Group}'");
         if (!targetExists(r.Zone, r.Place)) throw new AdminError(r.Zone is not null ? $"no zone named '{r.Zone}'" : $"no place named '{r.Place}'");
+        // saved first: a raid that can't be kept is never scheduled
+        WriteRaids(CreatureDataFile.With(engine.Specs, r, null, x => x.Id));
         engine.Put(r);
-        SaveRaids();
         return r;
     }
 
     public RaidSpec RemoveRaid(string? id)
     {
         var r = (id is null ? null : engine.Get(id)) ?? throw new AdminError($"no raid '{id}'");
+        WriteRaids(CreatureDataFile.With(engine.Specs, null, r.Id, x => x.Id));
         engine.Remove(r.Id);
-        SaveRaids();
         return r;
     }
 
@@ -544,7 +564,7 @@ internal sealed class RaidStore(string dir, RaidEngine engine)
         return (JsonNode)o;
     })]);
 
-    private void SaveRaids() => CreatureDataFile.Write(RaidsFile, "raids", [.. engine.Specs.Select(r => (JsonNode)r.ToJson())]);
+    private void WriteRaids(IEnumerable<RaidSpec> raids) => CreatureDataFile.Write(RaidsFile, "raids", [.. raids.Select(r => (JsonNode)r.ToJson())]);
 
     public JsonArray GroupsJson() => [.. Groups.Select(g => (JsonNode)g.ToJson())];
 

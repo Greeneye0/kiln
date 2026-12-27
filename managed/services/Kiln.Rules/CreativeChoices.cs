@@ -100,7 +100,8 @@ internal sealed class CreativeChoices(Func<string> path, Action<string, string, 
         try
         {
             _book = File.Exists(file) ? JsonSerializer.Deserialize<CreativeChoiceBook>(File.ReadAllText(file), Json) ?? new() : new();
-            _book.Players = new Dictionary<string, CreativeChoice>(_book.Players.Where(kv => kv.Value is not null), StringComparer.Ordinal);
+            // the file is the owner's to edit: "players": null is no players (a throw here left every later choice failing)
+            _book.Players = new Dictionary<string, CreativeChoice>((_book.Players ?? []).Where(kv => kv.Value is not null), StringComparer.Ordinal);
             foreach (var c in _book.Players.Values)
                 c.Effects = new Dictionary<string, bool>(c.Effects ?? new(), StringComparer.OrdinalIgnoreCase);
             Problem = null;

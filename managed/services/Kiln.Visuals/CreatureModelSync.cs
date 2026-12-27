@@ -34,6 +34,8 @@ internal interface ICreatureModelHost
     Guid? ModelOf(GameModelRef model);
     /// <summary>The entity's template in the server's world (server) or the client's; null when it isn't there.</summary>
     Guid? Template(EntityId entity);
+    /// <summary>Server: the entity's serial (<see cref="EntityRef.Serial"/>); 0 when it isn't there or this game can't say.</summary>
+    ulong Serial(EntityId entity) => 0;
     /// <summary>The entity is in this game's client world (streamed in).</summary>
     bool InClientWorld(EntityId entity);
     /// <summary>native kiln.internal.creature_model: what met the creature and what stopped its change, in words; null when
@@ -71,6 +73,9 @@ internal static class CreatureModelSync
     /// <summary>Watched creatures whose drawn model isn't yet what their row says.</summary>
     private static readonly HashSet<uint> Unsettled = new();
     private static readonly Dictionary<uint, int> Misses = new();
+    // server: the serial of the creature a row was set for (only those whose serial was known): the template alone
+    // can't tell a horse from the next horse that gets the id
+    private static readonly Dictionary<uint, ulong> Serials = new();
     private static bool _dirty;  // this game's native table lags its rows
     private static bool _dropDue;  // native refused to forget the last world's rows: before any new row
     private static bool _nativeOn;  // native took rows at the last step
@@ -104,6 +109,7 @@ internal static class CreatureModelSync
             Watches.Clear();
             Unsettled.Clear();
             Misses.Clear();
+            Serials.Clear();
             _dirty = _dropDue = _nativeOn = false;
             _clientSession = _serverSession = 0;
             _pollAt = 0;
@@ -155,8 +161,9 @@ internal static class CreatureModelSync
 
     /// <summary>Server (tick thread): tells every game what <paramref name="creature"/> (of <paramref name="template"/>)
     /// is drawn with: <paramref name="model"/> (<see cref="Guid.Empty"/>: its own) and its variant id (null: none).
-    /// Returns why this game can't draw the model (then nothing changed), else null.</summary>
-    internal static string? Publish(EntityId creature, Guid template, Guid model, string? variant)
+    /// Returns why this game can't draw the model (then nothing changed), else null. <paramref name="serial"/>: the
+    /// creature's (<see cref="EntityRef.Serial"/>; 0: not known), so that another creature given the id later drops the row.</summary>
+    internal static string? Publish(EntityId creature, Guid template, Guid model, string? variant, ulong serial = 0)
     {
         if (creature.IsNone) return null;
         EnsureStarted();
@@ -165,7 +172,17 @@ internal static class CreatureModelSync
         lock (Gate)
         {
             var had = Rows.TryGetValue(row.Entity, out var was);
-            if (empty ? !had : had && was == row) return null;
+            if (empty && !had) return null;
+            if (had && was == row)
+            {
+                // A new creature may have been given the very same appearance before the next poll.
+                if (serial != 0 && Serials.GetValueOrDefault(row.Entity) != serial)
+                {
+                    Serials[row.Entity] = serial;
+                    Misses.Remove(row.Entity);
+                }
+                return null;
+            }
             if (!had && Rows.Count >= CreatureModelWire.MaxRows)
                 return $"{CreatureModelWire.MaxRows} creatures already have another model or a variant";
             // The world these rows are for: one chosen after ServerStopping() (a mod's own handler) ends with it.
@@ -187,6 +204,8 @@ internal static class CreatureModelSync
             if (empty) Rows.Remove(row.Entity);
             else Rows[row.Entity] = row;
             Misses.Remove(row.Entity);
+            if (!empty && serial != 0) Serials[row.Entity] = serial;
+            else Serials.Remove(row.Entity);
             if (_host.IsClient) WatchLocked(row.Entity, template);
         }
         var limit = _host.MaxMessageBytes;
@@ -210,6 +229,7 @@ internal static class CreatureModelSync
             drop = [.. Rows.Keys];
             Rows.Clear();
             Misses.Clear();
+            Serials.Clear();
             _tidyAt = _host.NowMs + TidyAfterMs;
             if (!_host.IsServer && Received.Count != 0)
             {
@@ -272,7 +292,7 @@ internal static class CreatureModelSync
     {
         var session = _host.ServerWorldSession;
         bool reset;
-        List<CreatureModelRow>? check = null;
+        List<(CreatureModelRow Row, ulong Serial)>? check = null;
         lock (Gate)
         {
             DropDueLocked();
@@ -281,14 +301,15 @@ internal static class CreatureModelSync
             if (!reset && Rows.Count != 0 && _host.NowMs - _pruned >= PruneEveryMs)
             {
                 _pruned = _host.NowMs;
-                check = [.. Rows.Values];
+                check = [.. Rows.Values.Select(r => (r, Serials.GetValueOrDefault(r.Entity)))];
             }
         }
         if (reset) ClearAll();
         if (check is null) return;
-        foreach (var row in check)
+        foreach (var (row, serial) in check)
         {
-            var there = _host.Template(new EntityId(row.Entity)) == row.Template;
+            var there = _host.Template(new EntityId(row.Entity)) == row.Template &&
+                        (serial == 0 || _host.Serial(new EntityId(row.Entity)) is var now && (now == 0 || now == serial));
             lock (Gate)
             {
                 if (there)
@@ -759,6 +780,18 @@ internal static class CreatureModelSync
         }
 
         public Guid? Template(EntityId entity) => Template(entity, IsServer ? WorldKind.Server : WorldKind.Client);
+
+        public ulong Serial(EntityId entity)
+        {
+            try
+            {
+                return EntityRef.Of(entity) is { IsNone: false } r ? r.Serial : 0;
+            }
+            catch (Exception e) when (e is InvalidOperationException or KilnUnavailableException)
+            {
+                return 0;  // off the tick, or no entity source: the template alone counts
+            }
+        }
 
         public bool InClientWorld(EntityId entity) => Template(entity, WorldKind.Client) is not null;
 

@@ -67,6 +67,14 @@ internal interface IJournalItems
 
     /// <summary>Completes on the next tick (tick thread).</summary>
     Task NextTick();
+
+    /// <summary>The spawn serial the entity has now (<see cref="EntityRef.Serial"/>; tick thread): 0 when it is gone or has
+    /// none known.</summary>
+    ulong Serial(EntityId entity) => 0;
+
+    /// <summary>Whether the id still belongs to the spawn of <paramref name="serial"/> (<see cref="EntityRef.IsAlive"/>;
+    /// tick thread): true when that cannot be told.</summary>
+    bool IsCurrent(EntityId entity, ulong serial) => true;
 }
 
 internal static class JournalItems
@@ -158,8 +166,19 @@ internal static class JournalItems
             return new(why, null);
         }
         InventoryContents now;
+        // The put-back prop, as it is now: once it is gone or its id is another entity's, or the world ended, the wait ends
+        // (an endless timeout never would, and whatever later had the id with an inventory got the stacks).
+        var session = Lifecycle.ServerSession;
+        var serial = io.Serial(container);
+        bool Current() => session == Lifecycle.ServerSession && Lifecycle.Phase is not (ServerPhase.Stopping or ServerPhase.Idle)
+            && io.IsCurrent(container, serial);
         while (true)
         {
+            if (!Current())
+            {
+                if (items.Stacks.Count > 0) why.Add($"{name} was gone before its inventory was set up, so its items were not put back");
+                return new(why, items.Stacks.Count == 0 ? "" : null);
+            }
             InventoryContents? read;
             try { read = io.Read(container); }
             catch (Exception e) when (e is NotSupportedException or InvalidOperationException)
@@ -181,6 +200,11 @@ internal static class JournalItems
         foreach (var (s, task) in gives)
         {
             var r = await Settle(io, task);
+            if (!Current())
+            {
+                why.Add($"{name} was gone while its items were being put back");
+                return new(why, null);
+            }
             if (r.Given < s.Count) why.Add($"{s.Count - r.Given} x {s.Name} could not be put back into {name} ({r.Why ?? "no room"})");
             else if (r.Why is { } note) why.Add($"{s.Name} was put back into {name} {note}");
             if (r.Given == 0) continue;
@@ -281,6 +305,26 @@ internal sealed class GameJournalItems : IJournalItems
 {
     public InventoryContents? Read(EntityId entity) => Items.Read(entity);
 
+    public ulong Serial(EntityId entity)
+    {
+        try { return EntityRef.Of(entity).Serial; }
+        catch (Exception e) when (e is InvalidOperationException or KilnUnavailableException) { return 0; }
+    }
+
+    public bool IsCurrent(EntityId entity, ulong serial)
+    {
+        try
+        {
+            // A newly placed prop can be known to Build before its serial is available.
+            if (serial == 0) return Build.Prop(entity) is not null;
+            return new EntityRef(entity, serial).IsAlive;
+        }
+        catch (Exception e) when (e is InvalidOperationException or NotSupportedException or BuildException)
+        {
+            return serial == 0;  // no identity source on this build
+        }
+    }
+
     // The template's InventorySetup (the component the game keeps an inventory's setup in), as kiln.gamedata has it.
     public bool? HoldsItems(Guid template)
     {
@@ -325,8 +369,12 @@ internal sealed class GameJournalItems : IJournalItems
         {
             var state = new ItemSockets.GearState(true, true, false, s.Item, container, slot, g.Socket, ItemId.None, 0, g.Level,
                 g.HasDurability, g.Durability, g.DurabilityMax, g.Dye, 0, g.Unlocked);
+            var session = Lifecycle.ServerSession;
+            var serial = Serial(container);
             var like = await Answer(AsKiln(() => ItemSockets.GiveLike(container, state, s.Rarity, slot)));
             if (like.Status is not (ItemsStatus.Unavailable or ItemsStatus.Invalid)) return Map(like, null);
+            if (session != Lifecycle.ServerSession || Lifecycle.Phase is ServerPhase.Stopping or ServerPhase.Idle || !IsCurrent(container, serial))
+                return new JournalGive(0, EntityId.None, "the container was gone");
         }
         // no item entity values (unreadable) or no way to make them again here: its level and rarity
         var gear = new Gear(s.Level is >= 1 and <= 255 ? s.Level : null, s.Rarity);

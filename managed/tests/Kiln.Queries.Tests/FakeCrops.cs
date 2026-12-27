@@ -59,6 +59,9 @@ internal sealed class FakeCrops : ICropWorld
 
     public WorldPosition? Position(EntityId entity) => At.TryGetValue(entity, out var p) ? p : null;
 
+    public readonly Dictionary<EntityId, ulong> Serials = [];
+    public ulong Serial(EntityId entity) => Alive.Contains(entity) ? Serials.GetValueOrDefault(entity) : 0;
+
     // ---- the game ----
 
     /// <summary>A planted crop: a growth root naming <paramref name="stage"/> (0: none yet) of <paramref name="level"/>; the stage
