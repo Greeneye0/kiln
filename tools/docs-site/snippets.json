@@ -240,6 +240,9 @@
       "3": { "wrap": "method", "stubs": ["EntityId player"] },
       "4": { "wrap": "file" }
     } },
+    "docs/kiln/services/gamedata.md": { "cover": "listed", "fences": {
+      "1": { "wrap": "method", "stubs": ["EntityId player"] }
+    } },
     "docs/kiln/services/playeranim.md": { "cover": "listed", "fences": { "5": { "wrap": "file" }, "6": { "wrap": "file" }, "7": { "wrap": "file" }, "8": { "wrap": "file" }, "9": { "wrap": "file" }, "10": { "wrap": "file" } } },
     "docs/kiln/services/map.md": { "cover": "all", "fences": {
       "1": { "wrap": "method" },

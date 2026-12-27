@@ -747,6 +747,10 @@
           "members": 3
         },
         {
+          "name": "gamedata.buff_slot_budget",
+          "members": 1
+        },
+        {
           "name": "gamedata.creature_budget",
           "members": 1
         },

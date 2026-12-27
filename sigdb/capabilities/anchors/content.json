@@ -3,12 +3,18 @@
   "area": "content",
   "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/content.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
+    "managed/services/Kiln.Content/BuffSlotBudget.cs#BuffSlotBudgetReader.Read": [
+      "internal static BuffSlotBudgetResult"
+    ],
     "managed/services/Kiln.Content/Content.cs#Content.Ready": [
       "public static bool Ready"
     ],
     "managed/services/Kiln.Content/Content.cs#ContentEntry": [
       "/// (<c>equipment.visualEntity",
       "public IReadOnlyList<string> SetRef("
+    ],
+    "managed/services/Kiln.Content/ContentCapabilities.cs#ContentCaps.BuffSlotBudget": [
+      "public const string BuffSlotBudget"
     ],
     "managed/services/Kiln.Content/ContentCapabilities.cs#ContentCaps.Gear": [
       "/// <summary>Kiln.Content's own row: typed"
