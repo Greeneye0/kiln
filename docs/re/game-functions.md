@@ -728,7 +728,9 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `ui.menuWindow` | Context Menu Window | client | clientMain | internal | observe, before, after | `-` | `ui/MenuWindow` | - |
 | `ui.mapViewportUpdate` | Map Viewport Update | client | clientMain | internal | call | `-` | `ui/MapViewportUpdate` | - |
 | `ui.mapPulse` | Map Pulse | client | clientMain | internal | call | `-` | `ui/MapPulse` | - |
-| `markers.typeFilterSet` | Marker Type Filter Set | client | clientMain | internal | call | `-` | `markers/TypeFilterSet` | - |
+| `markers.typeFilterSet` | Marker Type Filter Set | client | clientMain | internal | call, override | `-` | `markers/TypeFilterSet` | - |
+| `markers.typeFilterSolo` | Marker Type Filter Solo | client | clientMain | internal | call, after | `-` | `markers/TypeFilterSolo` | - |
+| `markers.typeFilterReset` | Marker Type Filter Reset | client | clientMain | internal | call, after | `-` | `markers/TypeFilterReset` | - |
 | `quests.byId` | Quest By Id | client | clientMain | internal | call | `-` | `quests/ById` | - |
 | `quests.activeForMarker` | Active Quest For Marker | client | clientMain | internal | call | `-` | `quests/ActiveForMarker` | - |
 | `ui.pregameCommand` | Pregame Command | client | clientMain | internal | observe, before, after | `-` | `ui/PregameCommand` | - |
@@ -8862,6 +8864,26 @@ Sets the world map's built-in visibility filter for one marker type ID (hidden =
 - Symbol: `markers/TypeFilterSet` (client, clientMain, win64)
 - Stability: internal; capability: `-`
 - Parameters: markerTypes: opaquePtr (rcx), type: u32 (edx), hidden: u8 (r8b)
+- Returns: `void`
+
+### `markers.typeFilterSolo`
+
+Leaves one marker type on in the world map's filter and hides every other type the filter lists: the right click on a type in it. markerTypes is the same object as in markers.typeFilterSet. Watch out: the hidden types are saved with the character, so a call changes what the player finds on the map next time. Kiln's own way: MapGameMarkers.SetRules for the game's markers, MapMarkerKinds for a mod's own.
+
+- Stable id: `0x003603a2`
+- Symbol: `markers/TypeFilterSolo` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: markerTypes: opaquePtr (rcx), type: u32 (edx)
+- Returns: `void`
+
+### `markers.typeFilterReset`
+
+Shows every marker type in the world map's filter again: the right click on the only type that is on. markerTypes is the same object as in markers.typeFilterSet. Watch out: it empties the hidden types that are saved with the character. Kiln's own way: MapGameMarkers.SetRules for the game's markers, MapMarkerKinds for a mod's own.
+
+- Stable id: `0x003603a3`
+- Symbol: `markers/TypeFilterReset` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: markerTypes: opaquePtr (rcx)
 - Returns: `void`
 
 ### `quests.byId`
