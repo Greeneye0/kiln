@@ -560,6 +560,7 @@ class Engine:
         self._resume()
         while True:
             self._grown()
+            self.pressure = False
             self._start_ready()
             if not any(t.state == "running" for t in self.tasks.values()):
                 if self._grown():
@@ -825,7 +826,12 @@ class Engine:
         free = self.ram_gb - sum(x.grant[1] for x in running)
         growth = max((x.step.ram_gb * x.next[1] - x.grant[1] for x in running), default=0)
         young = sum(x.grant[1] for x in running if time.monotonic() - x.since < GROWS_S)
-        if not got or not fits(free, growth, ram, held_gb) or (running and held_gb + young > self.machine.free_gb()):
+        room = got and fits(free, growth, ram, held_gb)
+        if room:
+            available, pressed = self.machine.memory()
+            self.pressure |= pressed   # even before the first step: wait for memory instead of closing an unfinished run
+            room = not pressed and (not running or held_gb + young <= available)
+        if not room:
             if self.far and self.far.give(t):
                 return True
             t.held = t.held or time.monotonic()
@@ -867,7 +873,8 @@ class Engine:
                                held=[held[0], round(held[1], 3)])
 
     def _waits_for_others(self):
-        return not self.halt and any(t.promised or (t.looked and t.lock is None) for t in self.tasks.values() if t.state in ("waiting", "again"))
+        return not self.halt and (self.pressure or any(t.promised or (t.looked and t.lock is None)
+                                                       for t in self.tasks.values() if t.state in ("waiting", "again")))
 
     def _take(self, t):
         r = self.store.result(t.step.name, t.key)

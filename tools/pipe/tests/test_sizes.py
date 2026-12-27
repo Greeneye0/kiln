@@ -3,6 +3,7 @@
 import dataclasses
 import json
 import unittest
+from unittest import mock
 
 from tests.made_up import SmallBuild, events
 from tests.made_up_door import SeveralMachines
@@ -47,6 +48,39 @@ class Share(unittest.TestCase):
         self.assertIsNone(helper.room(big, seen), "also count the newcomer if it would grow most")
         self.assertIsNotNone(helper.room(big, seen, empty=True))
 
+    def test_pressure_on_a_helper(self):
+        import far
+        import types
+        import work
+        task = types.SimpleNamespace(step=STEP, next=("declared", 1.0))
+        helper = far.Helper("other", dict(id="1", cores=16, ram_gb=27, offers=[], kinds=["check"], pressure=True))
+        self.assertIsNone(helper.room(task, None), "do not send work during a low-memory heartbeat")
+        self.assertIsNotNone(helper.room(task, None, empty=True), "the helper can run it later")
+        e, line = mock.Mock(), mock.Mock()
+        e.machine.memory.return_value = (0.1, True)
+        e.stop.wait.return_value = True
+        e.asks.return_value = ""
+        worker = work.Worker(e, line, None, [STEP], {"check"}, say=lambda _: None)
+        with mock.patch.object(worker, "_refuse", return_value=""):
+            worker._one(dict(n=1, step=STEP.name, key="k", ram_gb=6, cores=1))
+        e.stop.wait.assert_called_once()
+        e.tried.assert_not_called()
+
+    def test_pressure_accounts_for_reclaimable_file_cache_and_ancestors(self):
+        import runs
+        groups = {"job": {"memory.max": "1000", "memory.current": "925", "memory.stat": "active_file 25\n"},
+                  "all": {"memory.max": "5000", "memory.current": "4501"}}
+        m = runs.Machine(1, 1)
+        with mock.patch.object(runs, "_groups", return_value=list(groups)), \
+             mock.patch.object(runs, "_group_text", side_effect=lambda g, n: groups[g].get(n, "")):
+            self.assertTrue(m.memory()[1], "the parent has under ten percent left")
+            groups["all"]["memory.current"] = "4500"
+            self.assertFalse(m.memory()[1], "exactly ten percent on both")
+            groups["job"]["memory.current"] = "926"
+            self.assertTrue(m.memory()[1])
+        with mock.patch.object(runs, "_groups", return_value=[]), mock.patch.object(m, "_mem", side_effect={"MemTotal": 1000, "MemAvailable": 99}.get):
+            self.assertTrue(m.memory()[1])
+
     def test_time_is_measured_alone(self):
         timing = dataclasses.replace(STEP, cls="timing")
         self.assertEqual((10, 10, 6), execute.share(timing, 6, (20, 1), 10, 12))
@@ -78,6 +112,14 @@ class Sizes(SmallBuild):
         self.pipe("run", "two", "--ram-gb", "2", want=0)
         self.assertEqual(["start", "start", "end", "end"], self.order())
         self.assertEqual([1.5, 1.5], [e["ram_gb"] for e in self.starts()], "1.5 GB stays the limit")
+
+    def test_pressure_delays_even_the_first_start(self):
+        self.one(f"test -e {self.home}/enough", "ram_gb = 1")
+        r = self.changed_pipe(f"import runs, pathlib; busy = iter([True, True]); "
+                              f"runs.Machine.memory = lambda m: (0.1, True) if next(busy, False) else (4, pathlib.Path('{self.home}/enough').touch() or False)",
+                              "run", "x", "--ram-gb", "2")
+        self.assertEqual(0, r.returncode, r.stdout)
+        self.assertEqual([], self.result("x")["tries"])
 
     def test_more_than_was_seen_is_no_fault_and_more_than_the_limit_is(self):
         self.two("ram_gb = 0.6\n")

@@ -32,6 +32,7 @@ class Helper:
         self.heard = time.monotonic()
         self.tasks = {}          # number -> (Task, cores and GB held back for it, since when)
         self.refused = 0
+        self.pressure = bool(about.get("pressure"))
 
     def free_cores(self, empty=False):
         return int(self.cores * OVERSELL) - (0 if empty else sum(x[1] for x in self.tasks.values()))
@@ -39,7 +40,7 @@ class Helper:
     def room(self, t, seen, empty=False):
         """What the step would get there, as execute.share says it, or None. empty: if nothing else ran there."""
         s = t.step
-        if s.kind not in self.kinds or not set(s.needs) <= self.offers:
+        if (self.pressure and not empty) or s.kind not in self.kinds or not set(s.needs) <= self.offers:
             return None
         used = [] if empty else list(self.tasks.values())
         if used and "timing" in (s.cls, *(x[0].step.cls for x in used)):
@@ -208,6 +209,7 @@ class Far:
                         for t in self.engine.tasks.values():
                             t.waits = None
                 h.heard = time.monotonic()
+                h.pressure = bool(about.get("pressure"))
                 for n, (t, _, _, since) in list(h.tasks.items()):   # a message may be lost with a connection, on either way
                     if n not in about["has"] and time.monotonic() - since > SILENT_S / 2:
                         del h.tasks[n]
