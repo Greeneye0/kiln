@@ -106,25 +106,19 @@ public sealed class TickEvents
 /// <summary>Lines of the game's own log.</summary>
 public sealed class GameLogEvents
 {
-    private Action<LogLevel, string>? _line;
-
     /// <summary>One game log line (without trailing newline), on the tick thread, a step or so after it was written.</summary>
-    public event Action<LogLevel, string>? Line
-    {
-        add => _line += value;
-        remove => _line -= value;
-    }
+    public event Action<LogLevel, string>? Line;
 
-    internal bool HasListeners => _line is not null;
-    internal void Raise(LogLevel level, string text) => _line?.Invoke(level, text);
+    internal bool HasListeners => Line is not null;
+    internal void Raise(LogLevel level, string text) => Line?.Invoke(level, text);
     internal void RaiseLibrary(LogLevel level, string text, ModLibraries owner)
     {
-        foreach (var handler in Delegate.EnumerateInvocationList(_line))
+        foreach (var handler in Delegate.EnumerateInvocationList(Line))
         {
             using var admission = new ModLibraries.EventAdmission(owner);
             if (admission.Refused) break;
             handler(level, text);
         }
     }
-    internal void Clear() => _line = null;
+    internal void Clear() => Line = null;
 }
