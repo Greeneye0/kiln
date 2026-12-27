@@ -47,6 +47,7 @@ public sealed partial class PlayerStorageStoreTests
             Call("OfferSidecar", s.Session);
             Assert.True(Of<bool>(s, "SidecarDue"));
             Assert.True(CharacterSync.Awaited(new EntityId(1)));  // ItemCosts.Give waits for the numbers in it
+            Assert.Equal(CharacterSync.Progress.Waiting, CharacterSync.ProgressGate(new EntityId(1), s.Character, out _));  // carried values too
             Call("OfferHeldSidecar", s.Session);
             Call("Push", s.Session, false);
             Assert.False(WindowOf(s).Decided);
@@ -55,6 +56,7 @@ public sealed partial class PlayerStorageStoreTests
         Call("OfferHeldSidecar", s.Session);
         Assert.False(Of<bool>(s, "SidecarDue"));
         Assert.False(CharacterSync.Awaited(new EntityId(1)));
+        Assert.Equal(CharacterSync.Progress.Open, CharacterSync.ProgressGate(new EntityId(1), s.Character, out _));
         Assert.Equal("12", CharacterStore.CarriedJson(s.Character, "other-mod", "level"));
         Assert.Equal(9, CharacterStore.RevisionOf(s.Character));
         SaveWorld();

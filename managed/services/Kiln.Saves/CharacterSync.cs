@@ -246,9 +246,9 @@ internal static class CharacterSync
     /// <summary>What the ordinary progress import of <paramref name="player"/>'s session as <paramref name="character"/>
     /// says for its carried values (CarriedSync, and a claim of a kept carried offer): a refusal by a mod's
     /// <see cref="CharacterImportingEvent"/> handler holds for the whole session (<paramref name="reason"/>). Open with no
-    /// such session (none of this file's), for a hosted game's own player (its sidecar is decided at the session's start),
-    /// a server-owned one, one whose imports are off here (its carried values are refused by the same setting), one
-    /// whose offer came, and a player whose game has no kiln:character. A late offer newer than this server's copy takes
+    /// such session (none of this file's), for a hosted game's own player once its sidecar was read (at the session's start, or
+    /// when the program that holds the file lets go), a server-owned one, one whose imports are off here (its carried values
+    /// are refused by the same setting), one whose offer came, and a player whose game has no kiln:character. A late offer newer than this server's copy takes
     /// nothing in (<see cref="Decide"/>), so no handler was asked: with one there, it is no answer. Tick thread.</summary>
     internal static Progress ProgressGate(EntityId player, CharacterKey character, out string reason)
     {
@@ -259,8 +259,9 @@ internal static class CharacterSync
             reason = veto;
             return Progress.Vetoed;
         }
-        if (s.Local || s.ServerOwned || !s.ProgressAllowed) return Progress.Open;
+        if (s.ServerOwned || !s.ProgressAllowed) return Progress.Open;
         if (s.KeptRevision is not null && Events.HasSubscribers<CharacterImportingEvent>()) return Progress.Waiting;
+        if (s.Local) return s.SidecarDue ? Progress.Waiting : Progress.Open;
         if (s.Offered) return Progress.Open;
         var peer = s.Peer ?? (Network.Available ? Network.PeerOf(s.Entity) : null);
         return peer is { State: NetPeerState.Ready } && !peer.HasChannel(ChannelName) ? Progress.Open : Progress.Waiting;
