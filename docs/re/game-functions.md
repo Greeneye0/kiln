@@ -533,6 +533,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `core.gameLog` | Core: Game Log | both | any | internal | call, observe, before, after, cancel | `log.write` | `GameLog` | - |
 | `ui.actionHints` | Action Hints Bar | client | clientMain | internal | before, after, override | `-` | `ui/ActionHints` | entry, actionRowEnd |
 | `ui.actionHint` | Single Action Hint Draw | client | clientMain | internal | before, after, override | `ui.game_hints` | `ui/ActionHint` | entry, copied |
+| `ui.actionHintDraw` | Action Hint Binding Draw | client | clientMain | internal | taps only | `ui.game_hints` | `ui/ActionHintDraw` | bindingDraw |
 | `ui.registryDestroy` | UI Image Registry Destroy | client | clientMain | internal | taps only | `ui.native_images` | `ui/UiRegistryDestroy` | entry |
 | `ui.mapHoverCard` | Map Hover Card Draw | client | clientMain | internal | taps only | `map.hover` | `ui/MapHoverRead` | entry |
 | `ui.drawDamageNumber` | Draw Single Damage Number | client | clientMain | internal | taps only | `ui.damage_numbers` | `ui/DrawDamageNumber` | afterAnim, immuneTextCall, immuneDrawCall, beforeLabelStamps |
