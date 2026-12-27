@@ -5,7 +5,7 @@ use mlua::{IntoLua, Table, UserData};
 use once_cell::unsync::OnceCell;
 use indexmap::IndexMap;
 
-use crate::{alias::TypeHandle, env::{util::add_function, value::type_of, AppState}, lua::{Either, FunctionArgs, LuaValue}, util::{ReadOnlyArray, ReadOnlyMap}};
+use crate::{alias::TypeHandle, env::{util::add_function, value::type_of, AppState}, lua::{Either, FunctionArgs, LuaValue}, util::{Held, ReadOnlyArray, ReadOnlyMap}};
 
 pub fn create(
     lua: &mlua::Lua
@@ -142,9 +142,9 @@ fn get_by_name(
 pub struct Type {
     handle: TypeHandle,
 
-    struct_field_cache: OnceCell<LuaValue>,
-    enum_field_cache: OnceCell<LuaValue>,
-    attribute_cache: OnceCell<LuaValue>,
+    struct_field_cache: OnceCell<Held>,
+    enum_field_cache: OnceCell<Held>,
+    attribute_cache: OnceCell<Held>,
 }
 
 impl Type {
@@ -203,19 +203,19 @@ impl UserData for Type {
 
         fields.add_field_method_get("struct_fields", |lua, this| {
             this.struct_field_cache.get_or_try_init(|| {
-                struct_fields_to_lua(lua, &lua.app_data_ref().unwrap(), this)
-            }).cloned()
+                Held::keep(lua, struct_fields_to_lua(lua, &lua.app_data_ref().unwrap(), this)?)
+            })?.get()
         });
         fields.add_field_method_get("enum_fields", |lua, this| {
             this.enum_field_cache.get_or_try_init(|| {
-                enum_fields_to_lua(lua, this)
-            }).cloned()
+                Held::keep(lua, enum_fields_to_lua(lua, this)?)
+            })?.get()
         });
         // fields.add_field_method_get("default_value", |_, this| { });
         fields.add_field_method_get("attributes", |lua, this| {
             this.attribute_cache.get_or_try_init(|| {
-                attributes_to_lua(lua, &lua.app_data_ref().unwrap(), &this.attributes)
-            }).cloned()
+                Held::keep(lua, attributes_to_lua(lua, &lua.app_data_ref().unwrap(), &this.attributes)?)
+            })?.get()
         });
     }
 
@@ -270,7 +270,7 @@ fn struct_fields_to_lua(
         map.insert(key, value);
     }
 
-    ReadOnlyMap::new(map).into_lua(lua)
+    ReadOnlyMap::new(lua, map)?.into_lua(lua)
 }
 
 fn struct_field_to_lua(
@@ -295,7 +295,7 @@ fn struct_field_to_lua(
     map.insert(data_offset_key, data_offset);
     map.insert(attributes_key, attributes);
 
-    ReadOnlyMap::new(map).into_lua(lua)
+    ReadOnlyMap::new(lua, map)?.into_lua(lua)
 }
 
 fn attributes_to_lua(
@@ -312,7 +312,7 @@ fn attributes_to_lua(
         map.insert(key, value);
     }
 
-    ReadOnlyMap::new(map).into_lua(lua)
+    ReadOnlyMap::new(lua, map)?.into_lua(lua)
 }
 
 fn attribute_to_lua(
@@ -341,7 +341,7 @@ fn attribute_to_lua(
     map.insert(type_key, r#type);
     map.insert(value_key, value);
 
-    ReadOnlyMap::new(map).into_lua(lua)
+    ReadOnlyMap::new(lua, map)?.into_lua(lua)
 }
 
 fn namespace_to_lua(
@@ -354,7 +354,7 @@ fn namespace_to_lua(
         array.push(LuaValue::String(lua.create_string(name)?));
     }
 
-    ReadOnlyArray::new(array).into_lua(lua)
+    ReadOnlyArray::new(lua, array)?.into_lua(lua)
 }
 
 fn enum_fields_to_lua(
@@ -370,7 +370,7 @@ fn enum_fields_to_lua(
         map.insert(key, value);
     }
 
-    ReadOnlyMap::new(map).into_lua(lua)
+    ReadOnlyMap::new(lua, map)?.into_lua(lua)
 }
 
 fn enum_field_to_lua(
@@ -388,5 +388,5 @@ fn enum_field_to_lua(
     map.insert(name_key, name);
     map.insert(value_key, value);
 
-    ReadOnlyMap::new(map).into_lua(lua)
+    ReadOnlyMap::new(lua, map)?.into_lua(lua)
 }

@@ -4,7 +4,7 @@ use kfc::{guid::{ContentHash, Guid}, reflection::{LookupKey, PrimitiveType}, res
 use mlua::AnyUserData;
 use thiserror::Error;
 
-use crate::{alias::TypeHandle, env::{game::{Content, Resource}, value::{mapped::{MappedArrayValue, MappedStructValue, MappedVariantValue}, name_of, simple::{ArrayValue, StructValue, VariantValue}, util::TreePath}}, lua::{CastLuaExt, LuaValue}};
+use crate::{alias::TypeHandle, env::{game::{Content, Resource}, value::{mapped::{MappedArrayValue, MappedStructValue, MappedVariantValue}, name_of, simple::{ArrayValue, StructValue, VariantValue}, util::TreePath}}, lua::{CastLuaExt, LuaValue}, util::Held};
 
 #[derive(Debug, Error)]
 #[error("at {path}: {kind}")]
@@ -327,7 +327,7 @@ impl Validator {
                 &field_type,
             )?;
 
-            fields.insert(field.name.clone(), field_value);
+            fields.insert(field.name.clone(), Held::keep(&self.lua, field_value)?);
 
             self.path.pop();
         }
@@ -428,7 +428,7 @@ impl Validator {
                 let variant_value = VariantValue::new_with_data(
                     r#type.clone(),
                     variant_type,
-                    result,
+                    Held::keep(&self.lua, result)?,
                 )?;
                 let ud = self.lua.create_userdata(variant_value)?;
 
@@ -522,7 +522,7 @@ impl Validator {
                     let value = entry?;
                     let value = self.process(&value, &inner_type)?;
 
-                    result.push(value);
+                    result.push(Held::keep(&self.lua, value)?);
 
                     self.path.pop();
                 }

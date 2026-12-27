@@ -1544,6 +1544,10 @@ mod tests {
 pub(crate) mod ownership_tests;
 
 #[cfg(test)]
+#[path = "runner_refs_tests.rs"]
+mod refs_tests;
+
+#[cfg(test)]
 mod skip_reason_tests {
     use super::skip_reason;
 
