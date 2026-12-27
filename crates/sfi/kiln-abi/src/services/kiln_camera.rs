@@ -34,6 +34,7 @@ pub const KILN_CAMERA_COMMIT_CLIENT_FRAME: i32 = 2;
 pub const KILN_CAMERA_COMMIT_NONE: i32 = 0;
 pub const KILN_CAMERA_COMMIT_SERVER_STATE: i32 = 1;
 pub const KILN_CAMERA_CUT_ABOVE: i32 = 64;
+pub const KILN_CAMERA_CUT_SLOPE: i32 = 512;
 pub const KILN_CAMERA_DETAIL_CENTRE: i32 = 128;
 pub const KILN_CAMERA_DETAIL_RADIUS: i32 = 256;
 pub const KILN_CAMERA_ENDED: i32 = 3;
@@ -234,6 +235,10 @@ pub struct KilnCameraRequest {
     pub cut_above: f32,
     pub detail_radius: f32,
     pub detail_centre: [f64; 3],
+    pub cut_point_x: f64,
+    pub cut_point_z: f64,
+    pub cut_rise_x: f32,
+    pub cut_rise_z: f32,
 }
 
 #[repr(C)]

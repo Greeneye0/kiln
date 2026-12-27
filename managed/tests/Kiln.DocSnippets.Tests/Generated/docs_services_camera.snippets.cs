@@ -36,6 +36,7 @@ var path = new CameraPath([new CameraKey(TimeSpan.Zero, pose)]);
 var request = new CameraOverride(Path: path, Lens: new CameraLens(55))
 {
     CutAbove = (float)centre.Y + 2.6f,
+    CutSlope = new CameraCutSlope(centre.X, centre.Z, .15f, 0),
     DetailCentre = centre
 };
 if (Capabilities.Is("camera.local") && Capabilities.Is("camera.local_pose") && Capabilities.Is("camera.local_fov") &&

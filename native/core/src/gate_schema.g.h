@@ -1202,6 +1202,10 @@ inline constexpr uint32_t kLocalCameraActLevel = 3;
 inline constexpr KilnGateActionArg kLocalCameraLevelArgs[] = {
     {{"durationMs", 10}, KILN_GATE_ARG_INT, KILN_GATE_ARG_REQUIRED, 1.0, 120000.0, {nullptr, 0}, {"Length of the local lease in milliseconds.", 42}},
     {{"cutAbove", 8}, KILN_GATE_ARG_NUMBER, 0u, -3.4028234663852886e+38, 3.4028234663852886e+38, {nullptr, 0}, {"Hide the scene above this world height in metres.", 49}},
+    {{"cutPointX", 9}, KILN_GATE_ARG_NUMBER, 0u, -1.7976931348623157e+308, 1.7976931348623157e+308, {nullptr, 0}, {"World X where cutAbove is given, in metres. Set both point coordinates and both rises with the height.", 102}},
+    {{"cutPointZ", 9}, KILN_GATE_ARG_NUMBER, 0u, -1.7976931348623157e+308, 1.7976931348623157e+308, {nullptr, 0}, {"World Z where cutAbove is given, in metres.", 43}},
+    {{"cutRiseX", 8}, KILN_GATE_ARG_NUMBER, 0u, -3.4028234663852886e+38, 3.4028234663852886e+38, {nullptr, 0}, {"Metres the cut rises per metre east.", 36}},
+    {{"cutRiseZ", 8}, KILN_GATE_ARG_NUMBER, 0u, -3.4028234663852886e+38, 3.4028234663852886e+38, {nullptr, 0}, {"Metres the cut rises per metre south.", 37}},
     {{"detailX", 7}, KILN_GATE_ARG_NUMBER, 0u, -1000000.0, 1000000.0, {nullptr, 0}, {"World X of the terrain detail centre in metres. Set all three coordinates together.", 83}},
     {{"detailY", 7}, KILN_GATE_ARG_NUMBER, 0u, -1000000.0, 1000000.0, {nullptr, 0}, {"World Y of the terrain detail centre in metres. Set all three coordinates together.", 83}},
     {{"detailZ", 7}, KILN_GATE_ARG_NUMBER, 0u, -1000000.0, 1000000.0, {nullptr, 0}, {"World Z of the terrain detail centre in metres. Set all three coordinates together.", 83}},
@@ -1218,7 +1222,7 @@ inline constexpr KilnGateActionDesc kLocalCameraActions[] = {
      KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
     {sizeof(KilnGateActionDesc), 9, {"clip", 4}, {"Sets both clip planes on the local camera for one lease. The local camera's usual priority and end rules apply. The server and the input camera stay unchanged.", 159}, {"{\"lease\":\"int\"}", 15}, kLocalCameraClipArgs, 5u,
      KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
-    {sizeof(KilnGateActionDesc), 10, {"level", 5}, {"Hide the scene above a height or move terrain detail for the local view. Accepts both settings together with optional clip planes.", 130}, {"{\"lease\":\"int\"}", 15}, kLocalCameraLevelArgs, 10u,
+    {sizeof(KilnGateActionDesc), 10, {"level", 5}, {"Cut the local view along a horizontal or sloping plane, move terrain detail or do both. Accepts optional clip distances.", 120}, {"{\"lease\":\"int\"}", 15}, kLocalCameraLevelArgs, 14u,
      KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
 };
 inline constexpr uint32_t kLocalCameraActionCount = sizeof(kLocalCameraActions) / sizeof(kLocalCameraActions[0]);
