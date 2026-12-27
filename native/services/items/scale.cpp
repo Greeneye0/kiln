@@ -363,7 +363,15 @@ void scale_pre() {
         g_table.clear();
         g_epoch = now;
         LOGI("per-instance scales: the item stamps were forgotten (the entity id counter went down): the scales too");
+        return;
     }
+    // kiln: the scales of items that are gone (salvaged, used up, broken) free their room, as perk slots do; without this
+    // a long world's destroyed items fill the table and every new scale is refused until the world restarts
+    static uint32_t steps = 0;
+    if (++steps < 120) return;
+    steps = 0;
+    if (const uint32_t n = g_table.prune([](uint32_t e) { return instances_peek(e); }))
+        LOGI("per-instance scales: %u of items that are gone dropped (%u kept)", n, g_table.live());
 }
 
 KilnResult scale_set(const KilnItemsGearScale* s) {
@@ -377,7 +385,7 @@ KilnResult scale_set(const KilnItemsGearScale* s) {
     // a scale other than 1 needs its hooks; setting 1 (removing) never installs anything
     if (power && s->power != 1.0f && !ensure_hooked(g_power, true)) return KILN_ERR_UNAVAILABLE;
     if (armor && s->armor != 1.0f && !ensure_hooked(g_armor, false)) return KILN_ERR_UNAVAILABLE;
-    return g_table.set(s->entity, s->flags, s->power, s->armor) ? KILN_OK : KILN_ERR_BUFFER_TOO_SMALL;
+    return g_table.set(s->entity, s->flags, s->power, s->armor, s->stamp) ? KILN_OK : KILN_ERR_BUFFER_TOO_SMALL;
 }
 
 KilnResult scale_read(KilnEntity entity, uint32_t stamp, KilnItemsGearScale* out) {

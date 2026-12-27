@@ -524,6 +524,28 @@ void per_instance() {
           "table: removing 6000 and adding 6000 more rebuilds past the dead slots; every live entry is kept");
     t.clear();
     check(t.live() == 0 && t.used() == 0 && t.power(30000) == 1.0f && t.power(16000) == 1.0f, "table: clear forgets every entry");
+
+    // kiln: items that are gone (their stamp no longer peeks: salvaged, used up, broken) free their entries, so a long
+    // world's destroyed items do not fill the table for good
+    constexpr uint32_t P = KILN_ITEMS_SCALE_POWER, cap = kitems::scale::kCapacity;
+    all = true;
+    for (uint32_t e = 40000; e < 40000 + cap; ++e) all = all && t.set(e, P, 2.0f, 0.0f, e + 7);
+    check(all && !t.set(39999, P, 2.0f, 0.0f, 1), "table, gone items: a full table refuses a new item");
+    uint32_t dropped = t.prune([](uint32_t e) { return e < 45000 ? 0u : e + 7; });
+    check(dropped == 5000 && t.live() == cap - 5000 && t.power(40000) == 1.0f && t.power(44999) == 1.0f && t.power(45000) == 2.0f,
+          "table, gone items: the 5000 whose stamp is gone are dropped, the rest kept");
+    all = true;
+    for (uint32_t e = 60000; e < 65000; ++e) all = all && t.set(e, P, 0.5f, 0.0f, e);
+    check(all && t.live() == cap && t.power(64999) == 0.5f && t.power(45000) == 2.0f, "table, gone items: new items take their room");
+    auto peek = [](uint32_t e) { return e == 60000 ? 1u : e >= 60000 ? e : e + 7; };
+    dropped = t.prune(peek);
+    check(dropped == 1 && t.power(60000) == 1.0f && t.power(60001) == 0.5f, "table, gone items: an item whose stamp changed is dropped too");
+    t.set(60001, P | KILN_ITEMS_SCALE_ARMOR, 1.0f, 1.0f, 60001);
+    check(t.prune(peek) == 0 && t.live() == cap - 2, "table, gone items: an entry the mod removed is not counted again");
+    t.set(60002, P, 3.0f, 0.0f, 99);
+    check(t.prune(peek) == 1 && t.power(60002) == 1.0f, "table, gone items: a scale set again names the stamp it was set for");
+    t.clear();
+    check(t.prune([](uint32_t) { return 0u; }) == 0 && t.live() == 0, "table, gone items: clear forgets the stamps too");
 }
 
 }  // namespace
