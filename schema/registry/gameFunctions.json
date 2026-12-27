@@ -21155,7 +21155,23 @@
           "mutatesMemory": true
         }
       ],
-      "notes": "What the two numbers after the code and the 16 bytes of payload mean isn't known. The code is 0x15 when it stops before it looks at a container."
+      "notes": "What the two numbers after the code and the 16 bytes of payload mean isn't known. The code is 0x15 when it stops before it looks at a container.",
+      "calls": [
+        {
+          "name": "kindStock",
+          "displayName": "Items: Area Deposit: Container Kind",
+          "callee": "world.recordTemplatePart",
+          "symbol": "items/AreaDeposit.KindStockCall",
+          "notes": "Reads whether containers of this kind take deposits (InventoryCraftingStock, 1 byte). The game reads the answer without a null check."
+        },
+        {
+          "name": "ownSwitch",
+          "displayName": "Items: Area Deposit: Container Switch",
+          "callee": "world.recordPart",
+          "symbol": "items/AreaDeposit.OwnSwitchCall",
+          "notes": "Reads the switch players have on the container itself (DynamicInventoryCraftingStock, 2 bytes: set, on). The game reads the answer without a null check."
+        }
+      ]
     },
     {
       "id": "stations.clientCraftingMenuOption",
@@ -34768,6 +34784,59 @@
           "notes": "Draw the player's main view into its frame target."
         }
       ]
+    },
+    {
+      "id": "world.recordTemplatePart",
+      "displayName": "Read a Record's Template Part",
+      "side": "both",
+      "thread": "any",
+      "symbol": "world/RecordTemplatePart",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Finds one part of an entity's template from the entity's storage record, through a program's accessor, and returns a pointer to it, or null when the template has no such part. Listed for the named calls to it. Kiln's own way: EcsProgramContext and Content.Templates.",
+      "params": [
+        {
+          "name": "record",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "accessor",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "world.recordPart",
+      "displayName": "Read a Record's Part",
+      "side": "both",
+      "thread": "any",
+      "symbol": "world/RecordPart",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Finds one part of an entity from the entity's storage record, through a program's accessor. It writes a pointer and a size into resultOut (both 0 when the entity has no such part) and returns resultOut. Listed for the named calls to it. Kiln's own way: World.TryRead and EcsProgramContext.TryGetOther.",
+      "params": [
+        {
+          "name": "resultOut",
+          "type": "sretPtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "record",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "accessor",
+          "type": "opaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "opaquePtr"
     }
   ]
 }

@@ -9,6 +9,9 @@
  * amount, a swap in either direction), the quick stack, the move all and the area deposit. A mod's own calls are not refused:
  * it asks accepts() first. A filter never takes anything out of a container and never keeps anything in it.
  * Nothing in the game is hooked before the first filter.
+ *
+ * The same table takes the crafting stock and the area deposit of one placed container (Containers.SetCraftingStock,
+ * Containers.SetAreaDeposit); basestock.cpp applies them.
  */
 #pragma once
 #include <cstddef>
@@ -55,6 +58,18 @@ typedef struct KilnContainersInternalApi {
     void(KILN_CALL* clear)(void);
     /* Any thread: KILN_CONTAINERS_*, and why in `why` (NUL-terminated, cut to capacity; may be NULL with capacity 0). */
     uint32_t(KILN_CALL* status)(char* why, uint32_t capacity);
+    /* Any thread: one placed container's own crafting stock and area deposit, before its template's (basestock.h):
+     * -1 as its template, 0 no, 1 yes. KILN_ERR_UNAVAILABLE: not here (stock_status says why); KILN_ERR_BUFFER_TOO_SMALL:
+     * 4096 containers have one. They go when the server's world closes. */
+    KilnResult(KILN_CALL* set_stock)(uint32_t entity, int32_t stock, int32_t deposit);
+    /* Any thread: the server's placed containers made crafting stock and taken out, as its bases count them now
+     * (KILN_ERR_BUFFER_TOO_SMALL: *add_n and *remove_n say how many). */
+    KilnResult(KILN_CALL* stock_lists)(uint32_t* add, uint32_t add_cap, uint32_t* add_n, uint32_t* remove, uint32_t remove_cap,
+                                       uint32_t* remove_n);
+    /* Any thread, a joined player's game: the server's two lists (0 and 0: none). */
+    KilnResult(KILN_CALL* set_remote_stock)(const uint32_t* add, uint32_t add_n, const uint32_t* remove, uint32_t remove_n);
+    /* Any thread: KILN_BASESTOCK_* (basestock_internal.h) and why; *deposits 1 where area deposits can be set too. */
+    uint32_t(KILN_CALL* stock_status)(char* why, uint32_t capacity, uint32_t* deposits);
 } KilnContainersInternalApi;
 
 } /* extern "C" */

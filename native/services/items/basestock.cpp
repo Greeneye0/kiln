@@ -50,6 +50,8 @@
 #include "sets.h"  // items_server_world
 #include "xfer.h"
 
+#include <iterator>
+
 namespace kitems {
 namespace {
 
@@ -74,6 +76,7 @@ const KilnHooksApi* hooks_v2_api(const KilnApi* api) {
 
 constexpr const char* kCap = "stations.stock_overlay";
 constexpr const char* kGuardCap = "stations.stock_overlay_guard";  // follow-up B: without it, removals only
+constexpr const char* kReadsCap = "items.placed_deposit";  // since 1.0: a placed container's own area deposit setting
 constexpr uint32_t kHashStock = 0xe41a0d1fu;      // keen::ecs::InventoryCraftingStock
 constexpr uint32_t kHashTransform = 0x027ac564u;  // keen::ecs::CurrentTransform
 constexpr uint64_t kTransformSize = 0x38;         // WorldTransform (docs/re/spawn.md): i64 pos[3], f32 rot[4], f32 scale[3], pad
@@ -124,6 +127,8 @@ KilnOwner g_owner = 0;
 
 std::mutex g_mu;  // the values, the worlds, the status text; never held while hooks are installed
 Values g_values;
+PlacedValues g_placed, g_remote_placed;  // one placed container's own values: this process's server world's, a joined client's
+std::atomic<bool> g_any_deposit{false};  // g_placed holds an area deposit value (the two reads and the quick deposit ask it)
 Values g_remote{2 * kMaxListGuids};  // each remote list has its own cap; keep the entire bounded message
 std::atomic<uint32_t> g_status{KILN_BASESTOCK_UNAVAILABLE};
 std::string g_why = "not resolved";  // g_mu
@@ -145,6 +150,13 @@ std::atomic<bool> g_guard_off{false};     // the guard cannot go in (or faulted)
 std::atomic<uint32_t> g_guard_gen{0};     // raised when the guard goes off: the worlds plan again without adds
 std::atomic<bool> g_guard_fault{false};   // the guard faulted: Pre says it once
 std::atomic<bool> g_guard_said{false};    // guard_off's line and capability row, once
+// Since 1.0: the area deposit's two reads of each container (what its kind says, the switch on it), answered for a placed
+// container that has a value of its own. In only when such a value first comes, and never taken out: without a value both
+// give the game's answer.
+bool g_reads_feat = false;               // items.placed_deposit resolved (resolve)
+std::atomic<bool> g_reads_on{false};
+std::atomic<bool> g_reads_failed{false};
+int64_t g_record_id = 0;                 // spawn/record.id
 
 // One world of this process: the server world [0], a client world [1].
 struct World {
@@ -357,9 +369,10 @@ struct PassJob {
     Mark marks[kMaxBases];
     uint32_t nmarks;
     Pass pass;
-    bool adds;  // the guard is in
+    bool adds;      // the guard is in
+    bool deposits;  // the area deposit's two reads are answered for placed containers
 };
-void pass_impl(PassJob* j) { j->pass = run(j->env, *j->sets, *j->cache, j->marks, &j->nmarks, j->adds); }
+void pass_impl(PassJob* j) { j->pass = run(j->env, *j->sets, *j->cache, j->marks, &j->nmarks, j->adds, j->deposits); }
 // After a fault in the pass: each list as it stands, with the game's count where the pass knew it (else 0: the area deposit
 // sees none of that base's entries in this frame).
 void fault_marks_impl(PassJob* j) {
@@ -395,6 +408,7 @@ void overlay(void* sys, void* storage) {
     j.sets = &w->sets;
     j.cache = &w->cache;
     j.adds = g_guard_on.load() && !g_guard_off.load();
+    j.deposits = g_reads_on.load();
     unsigned long code = 0;
     if (!guarded(&j, &pass_impl, &code)) {
         unsigned long code2 = 0;
@@ -418,7 +432,7 @@ void overlay(void* sys, void* storage) {
     if (!w->noted_first && (p.added || p.removed)) {
         w->noted_first = true;
         LOGI("stations: crafting stock overlay applied in the %s: %u container(s) added to the bases' crafting stock, %u taken "
-             "out (each frame after the game's rebuild; an added container takes no area deposits)",
+             "out (each frame after the game's rebuild; an added container takes no area deposits unless it was given them)",
              w->label, p.added, p.removed);
     }
     if (p.limited && !w->noted_limit) {
@@ -507,6 +521,61 @@ void on_deposit(const gf::items::areaDeposit::tap_areaDepositStockRet::Event& ev
         return;
     }
     g_cuts.fetch_add(1, std::memory_order_relaxed);
+}
+
+// ---- the area deposit's two reads of a container, for one that has its own value ----
+using KindStock = void* (*)(void*, void*);
+using OwnSwitch = void* (*)(void*, void*, void*);
+std::atomic<KindStock> g_kind_next{};
+std::atomic<OwnSwitch> g_switch_next{};
+// kiln-game-value: kept: InventoryCraftingStock {u8 takes deposits}, DynamicInventoryCraftingStock {u8 set, u8 on} (stations.md 16)
+alignas(8) uint8_t g_yes[8] = {1}, g_no[8] = {0}, g_unset[8] = {0, 0};
+
+int32_t own_deposit(const void* record) {
+    if (!record || !g_any_deposit.load(std::memory_order_acquire)) return -1;
+    const uint32_t entity = rd<uint32_t>(record, g_record_id);  // the game has just looked this record up
+    return basestock_placed_deposit(entity);
+}
+// What the container's kind says. The game reads the answer without a null check: a kind without the part says no here.
+void* kind_stock(void* record, void* accessor) {
+    void* said = g_kind_next.load()(record, accessor);
+    const int32_t own = own_deposit(record);
+    if (own >= 0) return own ? g_yes : g_no;
+    return said ? said : g_no;
+}
+// The switch players have on the container counts as it stands; a container without one has none set.
+void* own_switch(void* out, void* record, void* accessor) {
+    auto* answer = static_cast<PtrSize*>(g_switch_next.load()(out, record, accessor));
+    if (answer && !answer->ptr) *answer = {g_unset, 2};
+    return answer;
+}
+template <class Site, class Fn>
+bool wrap(const char* name, Fn fn, std::atomic<Fn>& next) {
+    KilnHookOrder order{};
+    order.size = sizeof order;
+    order.label = str(name);
+    KilnHandle handle = 0;
+    static_assert(sizeof next == sizeof(void*));
+    return Site::wrap(g_owner, &order, reinterpret_cast<void*>(fn), reinterpret_cast<void**>(&next), &handle) == KILN_OK;
+}
+// Both or neither: the switch first, so the kind's answer never lets a container without one through to the game's own read.
+bool install_reads() {
+    if (g_reads_on.load()) return true;
+    if (!g_reads_feat || g_reads_failed.load()) return false;
+    namespace area = gf::items::areaDeposit;
+    std::lock_guard il(g_install_mu);
+    if (g_reads_on.load()) return true;
+    if (g_reads_failed.load()) return false;
+    if (!wrap<area::call_ownSwitch>("stations/PlacedDepositSwitch", &own_switch, g_switch_next) ||
+        !wrap<area::call_kindStock>("stations/PlacedDepositKind", &kind_stock, g_kind_next)) {
+        g_reads_failed.store(true);
+        LOGW("stations: the area deposit's reads could not be hooked: a placed container's own area deposit setting does nothing "
+             "until a restart");
+        lower(KILN_CAP_REASON_FAULTED, "the area deposit's reads could not be hooked (see kiln.log)", kReadsCap);
+        return false;
+    }
+    g_reads_on.store(true);
+    return true;
 }
 
 // ---- the loaded image's .pdata (function_extent, range_in_function) ----
@@ -725,7 +794,8 @@ void world_pre(int kind, uintptr_t world) {
         // and a hosting player's own client world, the values of this process (in process: nothing is sent to itself)
         const bool remote = kind == 1 && !items_server_world();
         const Values& src = remote ? g_remote : g_values;
-        const uint64_t v = src.version() * 2 + (remote ? 1 : 0);
+        const PlacedValues& own = remote ? g_remote_placed : g_placed;
+        const uint64_t v = (src.version() + own.version()) * 2 + (remote ? 1 : 0);  // both only ever rise
         const uint32_t gen = g_guard_gen.load();
         if (v != w.version || gen != w.guard_gen) {
             const auto values = src.list();
@@ -746,11 +816,15 @@ void world_pre(int kind, uintptr_t world) {
             }
             const bool was = !w.sets.empty();
             w.sets = std::move(j.out);
+            plan_placed(own.all(), !g_guard_off.load(), &w.sets);
             w.version = v;
             w.guard_gen = gen;
             w.dirty = true;
             armed_changed();
-            if (!w.sets.empty() || was || w.sets.refused)
+            if (!w.sets.add_entities.empty() || !w.sets.remove_entities.empty())
+                LOGI("stations: crafting stock overlay (%s): %zu placed container(s) made crafting stock (%zu take area deposits), "
+                     "%zu taken out", w.label, w.sets.add_entities.size(), w.sets.deposit_entities.size(), w.sets.remove_entities.size());
+            if (!w.sets.add.empty() || !w.sets.remove.empty() || was || w.sets.refused)
                 LOGI("stations: crafting stock overlay (%s): %zu template(s) made crafting stock, %zu taken out (%u value(s) equal "
                      "to the world's own, %u template(s) not in this world, %u made crafting stock refused: the area deposit's "
                      "guard cannot go in)",
@@ -776,7 +850,7 @@ void world_pre(int kind, uintptr_t world) {
             recheck = true;
         }
         if (w.sets.add.empty()) {
-            w.cache.clear();
+            w.cache = w.sets.add_entities;
         } else if (cache_due(w.steps, w.cache_step, w.dirty)) {
             cache = true;
             sets.add = w.sets.add;
@@ -822,7 +896,8 @@ void world_pre(int kind, uintptr_t world) {
         LOGW("stations: crafting stock overlay (%s): more than %u placed containers of templates made crafting stock: the rest "
              "are left out", w.label, kMaxCached);
     }
-    w.cache = std::move(c.out);
+    w.cache.clear();
+    std::set_union(c.out.begin(), c.out.end(), w.sets.add_entities.begin(), w.sets.add_entities.end(), std::back_inserter(w.cache));
     w.dirty = false;
 }
 
@@ -848,6 +923,7 @@ void KILN_CALL client_world(const KilnWorldEvent* ev, void*) {
     world_closed(1);
     std::lock_guard lock(g_mu);
     g_remote.clear();  // the server's lists named that session's server
+    g_remote_placed.clear();
 }
 
 // ---- kiln.internal.basestock v1 ----
@@ -970,6 +1046,7 @@ void basestock_resolve() {
         g_guard_feat = false;
         guard_off(guard_why, KILN_CAP_REASON_SYMBOL_MISSING);
     }
+    g_reads_feat = g_api->feature(str(kReadsCap)) && cst("spawn/record.id", &g_record_id) && g_record_id > 0;
     LOGI("stations: the live crafting-stock overlay is ready (kiln.internal.basestock; hooks on demand%s)",
          g_guard_off.load() ? "; templates taken out only" : "");
 }
@@ -1023,6 +1100,61 @@ KilnResult basestock_set_remote(const uint8_t* add, uint32_t add_n, const uint8_
     return KILN_OK;
 }
 
-void basestock_server_closed() { world_closed(0); }
+void basestock_server_closed() {
+    world_closed(0);
+    std::lock_guard lock(g_mu);
+    g_placed.clear();  // entities of the world that went
+    g_any_deposit.store(false, std::memory_order_release);
+}
+
+// ---- one placed container (since 1.0; kiln.internal.containers) ----
+KilnResult basestock_set_placed(uint32_t entity, int32_t stock, int32_t deposit) {
+    const uint32_t status = g_status.load();
+    if (!set_accepts(status, stock)) return KILN_ERR_UNAVAILABLE;
+    if (stock == 1 && !adds_apply(status)) return KILN_ERR_UNAVAILABLE;
+    if (deposit >= 0 && !install_reads()) return KILN_ERR_UNAVAILABLE;
+    std::lock_guard lock(g_mu);
+    const KilnResult rc = g_placed.set(entity, stock, deposit);
+    bool any = false;
+    for (const auto& [id, v] : g_placed.all()) any = any || v.deposit >= 0;
+    g_any_deposit.store(any, std::memory_order_release);
+    return rc;
+}
+int32_t basestock_placed_deposit(uint32_t entity) {
+    if (!g_any_deposit.load(std::memory_order_acquire)) return -1;
+    std::lock_guard lock(g_mu);
+    return g_placed.deposit(entity);
+}
+KilnResult basestock_placed_lists(uint32_t* add, uint32_t add_cap, uint32_t* add_n, uint32_t* remove, uint32_t remove_cap, uint32_t* remove_n) {
+    if (!add_n || !remove_n || (add_cap && !add) || (remove_cap && !remove)) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lock(g_mu);
+    static const std::vector<uint32_t> none;
+    const std::vector<uint32_t>& a = g_off.load() ? none : g_worlds[0].sets.add_entities;
+    const std::vector<uint32_t>& r = g_off.load() ? none : g_worlds[0].sets.remove_entities;
+    *add_n = static_cast<uint32_t>(a.size());
+    *remove_n = static_cast<uint32_t>(r.size());
+    if (a.size() > add_cap || r.size() > remove_cap) return KILN_ERR_BUFFER_TOO_SMALL;
+    std::copy(a.begin(), a.end(), add);
+    std::copy(r.begin(), r.end(), remove);
+    return KILN_OK;
+}
+KilnResult basestock_set_remote_placed(const uint32_t* add, uint32_t add_n, const uint32_t* remove, uint32_t remove_n) {
+    if (add_n > kMaxPlaced || remove_n > kMaxPlaced - add_n || (add_n && !add) || (remove_n && !remove)) return KILN_ERR_INVALID_ARGUMENT;
+    std::map<uint32_t, int32_t> next;
+    for (uint32_t i = 0; i < add_n; ++i) next[add[i]] = 1;
+    for (uint32_t i = 0; i < remove_n; ++i) next[remove[i]] = 0;
+    next.erase(0);
+    std::lock_guard lock(g_mu);
+    std::vector<uint32_t> gone;
+    for (const auto& [entity, v] : g_remote_placed.all())
+        if (!next.count(entity)) gone.push_back(entity);
+    for (uint32_t entity : gone) g_remote_placed.set(entity, -1, -1);
+    for (const auto& [entity, v] : next) g_remote_placed.set(entity, v, -1);  // an unchanged one changes nothing
+    return KILN_OK;
+}
+uint32_t basestock_placed_status(char* why, uint32_t capacity, uint32_t* deposits) {
+    if (deposits) *deposits = g_reads_feat && !g_reads_failed.load() ? 1 : 0;
+    return t_status(why, capacity);
+}
 
 }  // namespace kitems

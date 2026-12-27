@@ -969,6 +969,8 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `world.shroudRootGone` | World Shroud Root Gone | both | jobWorker | internal | taps only | `-` | `world/ShroudRootGone` | - |
 | `world.shroudClientRootGone` | Client Shroud Root Gone | client | jobWorker | internal | taps only | `-` | `world/ShroudClientRootGone` | - |
 | `render.primaryFrame` | Primary Frame | client | render | internal | taps only | `-` | `render/PrimaryFrame` | - |
+| `world.recordTemplatePart` | Read a Record's Template Part | both | any | internal | taps only | `-` | `world/RecordTemplatePart` | - |
+| `world.recordPart` | Read a Record's Part | both | any | internal | taps only | `-` | `world/RecordPart` | - |
 
 ## Signatures and taps
 
@@ -6939,6 +6941,11 @@ Puts a player's items into the containers near a workbench or a container (the q
 |---|---|---|---|---|---|---|
 | `areaDepositStockRet` | `stations/AreaDepositStockRet` | observe (mutates memory) | no | `stations.stock_overlay_guard` | frameBase:opaquePtr (rbp) | - |
 
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `items.areaDeposit#kindStock` | Items: Area Deposit: Container Kind | `world.recordTemplatePart` | both | `items/AreaDeposit.KindStockCall` | Reads whether containers of this kind take deposits (InventoryCraftingStock, 1 byte). The game reads the answer without a null check. |
+| `items.areaDeposit#ownSwitch` | Items: Area Deposit: Container Switch | `world.recordPart` | both | `items/AreaDeposit.OwnSwitchCall` | Reads the switch players have on the container itself (DynamicInventoryCraftingStock, 2 bytes: set, on). The game reads the answer without a null check. |
+
 ### `stations.clientCraftingMenuOption`
 
 Scope anchor for mid-function tap(s) in stations.clientCraftingMenuOption (unnamedClientUiFunction).
@@ -11613,4 +11620,24 @@ Draws the player's own view for a frame. Listed for the named call inside it.
 | Named call | Display name | Goes to | Side | Symbol | Notes |
 |---|---|---|---|---|---|
 | `render.primaryFrame#primaryView` | Primary Frame: Primary View | `render.view` | client | `render/PrimaryFrame.PrimaryViewCall` | Draw the player's main view into its frame target. |
+
+### `world.recordTemplatePart`
+
+Finds one part of an entity's template from the entity's storage record, through a program's accessor, and returns a pointer to it, or null when the template has no such part. Listed for the named calls to it. Kiln's own way: EcsProgramContext and Content.Templates.
+
+- Stable id: `0x0036050d`
+- Symbol: `world/RecordTemplatePart` (both, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: record: opaquePtr (rcx), accessor: opaquePtr (rdx)
+- Returns: `opaquePtr`
+
+### `world.recordPart`
+
+Finds one part of an entity from the entity's storage record, through a program's accessor. It writes a pointer and a size into resultOut (both 0 when the entity has no such part) and returns resultOut. Listed for the named calls to it. Kiln's own way: World.TryRead and EcsProgramContext.TryGetOther.
+
+- Stable id: `0x0036050e`
+- Symbol: `world/RecordPart` (both, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: resultOut: sretPtr (rcx), record: opaquePtr (rdx), accessor: opaquePtr (r8)
+- Returns: `opaquePtr`
 

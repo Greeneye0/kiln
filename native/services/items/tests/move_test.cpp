@@ -56,6 +56,11 @@ void operator delete[](void* p, size_t) noexcept { ::operator delete[](p); }
 void operator delete[](void* p, const std::nothrow_t&) noexcept { ::operator delete[](p); }
 
 namespace kitems {
+// containers.cpp hands the crafting stock settings of a placed container on: basestock_runtime_test.cpp
+KilnResult basestock_set_placed(uint32_t, int32_t, int32_t) { return KILN_ERR_UNAVAILABLE; }
+KilnResult basestock_placed_lists(uint32_t*, uint32_t, uint32_t*, uint32_t*, uint32_t, uint32_t*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult basestock_set_remote_placed(const uint32_t*, uint32_t, const uint32_t*, uint32_t) { return KILN_ERR_UNAVAILABLE; }
+uint32_t basestock_placed_status(char*, uint32_t, uint32_t*) { return 0; }
 uintptr_t items_server_world() { return reinterpret_cast<uintptr_t>(g_test_storage()) - static_cast<uintptr_t>(E.world_storage); }
 void items_log(int level, const char* fmt, ...) {
     char b[512];

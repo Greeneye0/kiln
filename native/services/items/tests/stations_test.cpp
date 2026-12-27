@@ -1258,6 +1258,10 @@ int main() {
         CHECK(takes_deposits(dep));
         dep.override_on = false;
         CHECK(!takes_deposits(dep));  // switched off on this container
+        CHECK(!takes_deposits(dep, 1));  // a mod's setting of this one container (since 1.0) leaves the player's switch alone
+        dep.override_on = true;
+        CHECK(takes_deposits(dep, 1) && !takes_deposits(dep, 0));
+        CHECK(takes_deposits(DepositRead{}, 1));  // an ordinary chest: no kind that says so, no switch
         // a partial stack is preferred to an empty slot in another chest; a chest with neither is not used
         const std::vector<ChestOffer> offers = {{7, false, true}, {9, true, true}, {8, false, false}};
         const std::vector<uint32_t> ord = collect_chest_order(offers);

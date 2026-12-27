@@ -87,7 +87,8 @@ public static partial class Bases
     /// that take deposits, the containers <see cref="FindRoomFor"/> and <see cref="Stations.CollectToBase"/> use, by the
     /// game's own area deposit rule: the template's <c>InventoryCraftingStock.canReceiveAreaDeposit</c> must be true, and
     /// the entity's <c>DynamicInventoryCraftingStock</c> override, when a player set it, can only switch deposits off. A
-    /// container whose template value is false or unknown takes none, whatever its override says (since
+    /// container whose template value is false or unknown takes none, whatever its override says, unless a mod gave that one
+    /// container area deposits (<see cref="Containers.SetAreaDeposit"/>, since 1.0) (since
     /// 0.2.0-dev.32.3; until then a set override decided either way and an unknown value counted as true).</summary>
     /// <remarks>Empty when no base has this id now: the game rebuilds its bases every frame, and an altar placed or removed
     /// changes a base's id (<see cref="BasesChangedEvent"/>). Before 0.2.0-dev.29.15 that threw <see cref="KeyNotFoundException"/>.</remarks>
@@ -956,9 +957,17 @@ internal static unsafe partial class StationsCore
     {
         try
         {
-            if (Spawn.Inspect(c)?.Template is not { } t || Content.Templates.Get(t) is not { } entry) return false;
-            var v = entry.Get("InventoryCraftingStock.canReceiveAreaDeposit");
-            if (v.Type is not (ContentValueType.Bool or ContentValueType.Int) || !v.Bool) return false;
+            // a placed container's own setting goes before its template's (Containers.SetAreaDeposit, since 1.0)
+            if (ContainerRules.Deposit(c) is { } own)
+            {
+                if (!own) return false;
+            }
+            else
+            {
+                if (Spawn.Inspect(c)?.Template is not { } t || Content.Templates.Get(t) is not { } entry) return false;
+                var v = entry.Get("InventoryCraftingStock.canReceiveAreaDeposit");
+                if (v.Type is not (ContentValueType.Bool or ContentValueType.Int) || !v.Bool) return false;
+            }
             return !(World.ReadBytes(c, "DynamicInventoryCraftingStock") is { Length: >= 2 } d && d[0] != 0 && d[1] == 0);
         }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException or KeyNotFoundException

@@ -235,8 +235,14 @@
     "native/services/items/basestock.cpp#kTransformSize": [
       "constexpr uint64_t kTransformSize"
     ],
+    "native/services/items/basestock.cpp#kind_stock": [
+      "void* kind_stock(void"
+    ],
     "native/services/items/basestock.cpp#on_deposit": [
       "void on_deposit(const"
+    ],
+    "native/services/items/basestock.cpp#own_switch": [
+      "void* own_switch(void"
     ],
     "native/services/items/basestock_internal.h": [
       "* world's own component"

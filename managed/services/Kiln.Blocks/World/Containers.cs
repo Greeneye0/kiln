@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Containers as a mod sets them up, one placed container at a time (since 1.0): what a player may put in. The rules live in
+// Containers as a mod sets them up, one placed container at a time (since 1.0): what a player may put in, and whether it is its
+// base's crafting stock. The rules live in
 // ContainerRules.cs, the check itself in kiln-items (native/services/items/containers.cpp). docs/kiln/modding/inventory.md.
 namespace Kiln;
 
@@ -7,10 +8,14 @@ namespace Kiln;
 /// <param name="Container">The container.</param>
 /// <param name="Accepts">The items players may put in; null: every item.</param>
 /// <param name="OwnAccepts">True: this one container was given <paramref name="Accepts"/>. False: its block has it, or nothing has.</param>
-public sealed record ContainerSettings(EntityId Container, ItemSelector? Accepts, bool OwnAccepts)
+/// <param name="CraftingStock">This one container's own crafting stock setting; null: it is what its kind is. What its base counts now is <see cref="Bases.Storage"/>.</param>
+/// <param name="AreaDeposit">This one container's own area deposit setting; null: as its kind. Which containers of a base take deposits now is <see cref="Bases.Storage"/> with <c>deposit</c>.</param>
+public sealed record ContainerSettings(EntityId Container, ItemSelector? Accepts, bool OwnAccepts, bool? CraftingStock, bool? AreaDeposit)
 {
     /// <summary>The settings in one line, for a log.</summary>
-    public override string ToString() => $"container {Container}: takes {Accepts?.ToJson() ?? "everything"}{(OwnAccepts ? " (its own setting)" : "")}";
+    public override string ToString() =>
+        $"container {Container}: takes {Accepts?.ToJson() ?? "everything"}{(OwnAccepts ? " (its own setting)" : "")}" +
+        $"{(CraftingStock is { } s ? $", {(s ? "" : "no ")}crafting stock" : "")}{(AreaDeposit is { } d ? $", {(d ? "" : "no ")}area deposits" : "")}";
 }
 
 /// <summary>What became of a change to a placed container.</summary>
@@ -57,6 +62,8 @@ public sealed class ContainerRefusedEvent : KilnEvent, IEntityEvent
 /// <para>A filter is for what players put in, by hand or with one of the game's buttons. It never takes anything out, and what
 /// is inside can always be taken out. A mod's own calls (<c>Items.Give</c>, <c>Items.Move</c>, <c>Items.MoveAll</c>) are not
 /// refused: ask <see cref="Accepts"/> first.</para>
+/// <para>Crafting stock is what a Magic chest is: the stations of its base and crafting at them take from it. It needs a base;
+/// outside one the setting does nothing.</para>
 /// </remarks>
 /// <example><code>
 /// Containers.SetAccepts(chest, ItemSelector.Where("category", "food"));
@@ -91,6 +98,33 @@ public static class Containers
     {
         Services.RequireTickThread("Containers.Accepts");
         return ContainerRules.Accepts(container, item);
+    }
+
+    /// <summary>Makes this one container its base's crafting stock, as a Magic chest is, or takes it out; its neighbours of the
+    /// same kind stay what they are. Nothing moves: what is inside counts from the next frame on, and players of the game with
+    /// Kiln see it counted in their crafting menus.</summary>
+    /// <param name="container">The placed container.</param>
+    /// <param name="on">True or false: its own setting. Null: what its kind says again.</param>
+    /// <returns>Whether it holds and is kept. The message also says when the container stands in no base, where the setting does
+    /// nothing.</returns>
+    [TickThreadOnly]
+    public static ContainerChange SetCraftingStock(EntityId container, bool? on)
+    {
+        Services.RequireTickThread("Containers.SetCraftingStock");
+        return ContainerRules.SetStock(container, on, BlocksBridge.CallerModId ?? "", keep: true);
+    }
+
+    /// <summary>Whether a Quick Stack Station's deposit into the base puts items into this one container. It reaches crafting stock
+    /// only (<see cref="SetCraftingStock"/>). A container whose kind has the game's own switch keeps it, and a player who
+    /// switched deposits off there still gets none; an ordinary chest has no such switch.</summary>
+    /// <param name="container">The placed container.</param>
+    /// <param name="on">True or false: its own setting. Null: what its kind says again.</param>
+    /// <returns>Whether it holds and is kept, and why it does nothing now.</returns>
+    [TickThreadOnly]
+    public static ContainerChange SetAreaDeposit(EntityId container, bool? on)
+    {
+        Services.RequireTickThread("Containers.SetAreaDeposit");
+        return ContainerRules.SetDeposit(container, on, BlocksBridge.CallerModId ?? "", keep: true);
     }
 
     /// <summary>What the container is set to; null when it is no container in this world.</summary>

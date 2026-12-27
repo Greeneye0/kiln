@@ -16,9 +16,11 @@
 //    so the pass does. A list that cannot grow (0x27) ends the pass as it ends the game's rebuild. An add that leaves a list
 //    longer than kMaxList (4096, the craft adapter's limit) is taken back: the overlay never makes a list Kiln's own
 //    payment would leave to the game;
+//  - one placed container (since 1.0): a value by entity goes before its template's, both ways, in the same pass;
 //  - guard_count(): the area deposit reads every entry's InventoryCraftingStock without a null check, so its view of a list
 //    the pass added to is cut back to the game's entries (Kiln's come last). A container the overlay adds takes no area
-//    deposits.
+//    deposits, unless it is a placed one that was given them: those stand first among Kiln's entries, inside the view, and
+//    the two reads of the deposit's loop are answered for them (basestock.cpp).
 #pragma once
 #include <algorithm>
 #include <cstddef>
@@ -38,6 +40,7 @@ constexpr uint64_t kMaxList = 4096;   // stations_logic.h kMaxCraftStock: a long
 constexpr uint64_t kCacheEvery = 30;  // steps between rebuilds of the added templates' entity cache (about 0.5 s)
 constexpr uint32_t kMaxValues = 1024; // templates holding a value at once (the storage registry has some 600 entries)
 constexpr uint32_t kMaxBases = 16;    // KILN_STATIONS_MAX_BASES, the game's own limit
+constexpr uint32_t kMaxPlaced = 4096; // placed containers with a value of their own (since 1.0)
 constexpr uint32_t kMaxCached = 8192; // entities of added templates one world's cache holds
 constexpr size_t kRecordSize = 0x40;  // the collector's record AddToBaseStock reads: u32 id, pad, CurrentTransform (56 bytes)
 constexpr uint32_t kComponentBits = 640;  // the template info's component set: 0x50 bytes
@@ -93,6 +96,49 @@ private:
     uint64_t version_ = 0;
 };
 
+// ---- one placed container's own values (since 1.0), by entity: they go before its template's ----
+struct Placed {
+    int8_t stock = -1;    // crafting stock: -1 as its template, 0 no, 1 yes
+    int8_t deposit = -1;  // the area deposit: the same
+};
+class PlacedValues {
+public:
+    explicit PlacedValues(uint32_t capacity = kMaxPlaced) : capacity_(capacity) {}
+    KilnResult set(uint32_t entity, int32_t stock, int32_t deposit) {
+        if (!entity || stock < -1 || stock > 1 || deposit < -1 || deposit > 1) return KILN_ERR_INVALID_ARGUMENT;
+        const Placed now{static_cast<int8_t>(stock), static_cast<int8_t>(deposit)};
+        const auto it = m_.find(entity);
+        if (stock < 0 && deposit < 0) {
+            if (it != m_.end()) m_.erase(it), ++version_;
+            return KILN_OK;
+        }
+        if (it != m_.end()) {
+            if (it->second.stock != now.stock || it->second.deposit != now.deposit) it->second = now, ++version_;
+            return KILN_OK;
+        }
+        if (m_.size() >= capacity_) return KILN_ERR_BUFFER_TOO_SMALL;
+        m_.emplace(entity, now);
+        ++version_;
+        return KILN_OK;
+    }
+    void clear() {
+        if (m_.empty()) return;
+        m_.clear();
+        ++version_;
+    }
+    int32_t deposit(uint32_t entity) const {
+        const auto it = m_.find(entity);
+        return it == m_.end() ? -1 : it->second.deposit;
+    }
+    uint64_t version() const { return version_; }
+    const std::map<uint32_t, Placed>& all() const { return m_; }
+
+private:
+    std::map<uint32_t, Placed> m_;
+    uint32_t capacity_;
+    uint64_t version_ = 0;
+};
+
 // ---- one world's overlay entries ----
 // What a world's template says: found (the world has it), its template info, whether its component set holds
 // InventoryCraftingStock (the bit the world's entities of it are created with).
@@ -104,10 +150,18 @@ struct Facts {
 struct Sets {
     std::vector<uintptr_t> add, remove;  // template infos, sorted and unique
     std::vector<Guid> add_guids, remove_guids;  // the same templates by GUID, sorted (step 3: the server's lists for its clients)
+    std::vector<uint32_t> add_entities, remove_entities;  // placed containers with a value of their own, sorted
+    std::vector<uint32_t> deposit_entities;               // placed containers given area deposits, sorted
     uint32_t unknown = 0;                // values of templates this world does not have
     uint32_t unchanged = 0;              // values equal to the world's own component (no entry)
     uint32_t refused = 0;                // templates made crafting stock while the area deposit's guard cannot go in
-    bool empty() const { return add.empty() && remove.empty(); }
+    bool empty() const { return add.empty() && remove.empty() && add_entities.empty() && remove_entities.empty(); }
+    bool any_add() const { return !add.empty() || !add_entities.empty(); }
+    bool any_remove() const { return !remove.empty() || !remove_entities.empty(); }
+    static bool in(const std::vector<uint32_t>& v, uint32_t id) { return std::binary_search(v.begin(), v.end(), id); }
+    // what counts for one entity of this template: its own value, else its template's
+    bool takes_out(uint32_t id, uintptr_t t) const { return in(remove_entities, id) || (removes(t) && !in(add_entities, id)); }
+    bool brings_in(uint32_t id, uintptr_t t) const { return t && !in(remove_entities, id) && (in(add_entities, id) || adds(t)); }
     bool adds(uintptr_t t) const { return t && std::binary_search(add.begin(), add.end(), t); }
     bool removes(uintptr_t t) const { return t && std::binary_search(remove.begin(), remove.end(), t); }
 };
@@ -146,6 +200,23 @@ Sets plan(const std::vector<std::pair<Guid, int8_t>>& values, Resolve resolve, b
     return s;
 }
 
+// The placed containers' values into a world's sets. adds: as plan()'s.
+inline void plan_placed(const std::map<uint32_t, Placed>& placed, bool adds, Sets* s) {
+    for (const auto& [entity, v] : placed) {  // by entity: the lists come out sorted
+        if (v.stock == 0) {
+            s->remove_entities.push_back(entity);
+            continue;
+        }
+        if (adds && v.deposit == 1) s->deposit_entities.push_back(entity);  // its template may have been made crafting stock too
+        if (v.stock != 1) continue;
+        if (!adds) {
+            ++s->refused;
+            continue;
+        }
+        s->add_entities.push_back(entity);
+    }
+}
+
 // ---- step 3 (kiln:craftstock): a joined Kiln client's values from the server's lists ----
 // The server sends the templates its world's overlay adds and takes out; the client plans them against its own world's
 // templates (each world has its own template table), so a template its own start already made crafting stock makes no entry.
@@ -170,15 +241,15 @@ inline std::vector<std::pair<Guid, int8_t>> remote_values(const std::vector<Guid
 }
 
 // ---- list A ----
-// Drops, in place and in order, the ids whose template is a `remove` one; an id whose template cannot be read stays (the
+// Drops, in place and in order, the ids whose template is a `remove` one, or that are taken out themselves; an id whose template cannot be read stays (the
 // game listed it). Returns the new count.
 template <class TemplateOf>
 uint64_t compact(uint32_t* ids, uint64_t n, const Sets& s, TemplateOf template_of) {
-    if (s.remove.empty()) return n;
+    if (!s.any_remove()) return n;
     uint64_t w = 0;
     for (uint64_t r = 0; r < n; ++r) {
         const uint32_t id = ids[r];
-        if (s.removes(template_of(id))) continue;
+        if (s.takes_out(id, s.remove.empty() ? 0 : template_of(id))) continue;
         if (w != r) ids[w] = id;
         ++w;
     }
@@ -188,10 +259,11 @@ uint64_t compact(uint32_t* ids, uint64_t n, const Sets& s, TemplateOf template_o
 inline bool within_limit(uint64_t count_after) { return count_after <= kMaxList; }
 
 // ---- the area deposit's guard ----
-// One base's list A after the pass: where its ids are (the list may have grown into a new array), the game's own count and
-// the count with Kiln's entries (which come last).
+// One base's list A after the pass: where its ids are (the list may have grown into a new array), the count the area deposit
+// may see (the game's own, and Kiln's placed containers that take deposits, right after them) and the count with all of
+// Kiln's entries.
 struct Mark {
-    uint64_t list = 0, game = 0, total = 0;
+    uint64_t list = 0, game = 0, total = 0;  // game: what the area deposit may see
 };
 // The count the area deposit may see of the view {ptr, count} BaseStockForPlayer handed it: a list the pass added to is cut
 // back to the game's entries; any other view (the game's refusal, another module's list) is left as it is.
@@ -365,9 +437,11 @@ struct Pass {
 // own count once its removals are done: the caller's marks if the pass stops on a fault); uintptr_t template_of(id);
 // bool record(id, uint8_t rec[kRecordSize]); uint8_t add(const uint8_t* rec) (AddToBaseStock's error byte).
 // marks: kMaxBases entries; *nmarks: the bases read. adds: the area deposit's guard is in (false: removals only, whatever
-// the add set says: it may have been planned before the guard went off).
+// the add set says: it may have been planned before the guard went off). deposits: the area deposit's two reads are answered
+// for the placed containers that take deposits (false: none of Kiln's entries is in its view).
 template <class Env>
-Pass run(Env& env, const Sets& s, const std::vector<uint32_t>& cache, Mark* marks, uint32_t* nmarks, bool adds = true) {
+Pass run(Env& env, const Sets& s, const std::vector<uint32_t>& cache, Mark* marks, uint32_t* nmarks, bool adds = true,
+         bool deposits = false) {
     Pass p;
     *nmarks = 0;
     const uint32_t nb = std::min(env.bases(), kMaxBases);
@@ -385,20 +459,20 @@ Pass run(Env& env, const Sets& s, const std::vector<uint32_t>& cache, Mark* mark
         }
         game[i] = kept;
         env.game_count(i, kept);
-        if (adds && !s.add.empty()) listed.insert(listed.end(), ids, ids + kept);
+        if (adds && s.any_add()) listed.insert(listed.end(), ids, ids + kept);
     }
-    if (adds && !s.add.empty() && !cache.empty()) {
+    if (adds && s.any_add() && !cache.empty()) {
         std::sort(listed.begin(), listed.end());
         uint8_t rec[kRecordSize];
-        for (uint32_t id : cache) {
+        const auto bring = [&](uint32_t id) {  // false: a list is full, the pass stops
             const auto at = std::lower_bound(listed.begin(), listed.end(), id);
             if (at != listed.end() && *at == id) {
                 ++p.duplicates;
-                continue;
+                return true;
             }
-            if (!s.adds(env.template_of(id)) || !env.record(id, rec)) {
+            if (!s.brings_in(id, env.template_of(id)) || !env.record(id, rec)) {
                 ++p.stale;
-                continue;
+                return true;
             }
             uint64_t before[kMaxBases] = {};
             for (uint32_t i = 0; i < nb; ++i) {
@@ -408,11 +482,11 @@ Pass run(Env& env, const Sets& s, const std::vector<uint32_t>& cache, Mark* mark
             const uint8_t err = env.add(rec);
             if (err == kListFull) {
                 p.full = true;
-                break;
+                return false;
             }
             if (err != kAdded) {
                 ++p.outside;
-                continue;
+                return true;
             }
             bool kept = false;
             for (uint32_t i = 0; i < nb; ++i) {
@@ -428,10 +502,23 @@ Pass run(Env& env, const Sets& s, const std::vector<uint32_t>& cache, Mark* mark
                 }
                 break;
             }
-            if (!kept) continue;
+            if (!kept) return true;
             ++p.added;
             listed.insert(std::lower_bound(listed.begin(), listed.end(), id), id);
+            return true;
+        };
+        const auto takes = [&](uint32_t id) { return deposits && Sets::in(s.deposit_entities, id); };
+        bool room = true;
+        if (deposits && !s.deposit_entities.empty()) {
+            for (size_t i = 0; room && i < cache.size(); ++i)
+                if (takes(cache[i])) room = bring(cache[i]);
+            for (uint32_t i = 0; i < nb; ++i) {
+                uint32_t* ids = nullptr;
+                env.list(i, &ids, &game[i]);
+            }
         }
+        for (size_t i = 0; room && i < cache.size(); ++i)
+            if (!takes(cache[i])) room = bring(cache[i]);
     }
     for (uint32_t i = 0; i < nb; ++i) {
         uint32_t* ids = nullptr;

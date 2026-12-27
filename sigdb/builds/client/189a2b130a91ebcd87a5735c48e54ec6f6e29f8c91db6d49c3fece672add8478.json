@@ -99,9 +99,9 @@
     }
   },
   "declared": {
-    "symbols": 3371,
+    "symbols": 3376,
     "constants": 3254,
-    "features": 643
+    "features": 644
   },
   "features": {
     "abilities.attributes": true,
@@ -329,6 +329,7 @@
     "items.move.pickup": true,
     "items.names": true,
     "items.pide_options": true,
+    "items.placed_deposit": true,
     "items.program": true,
     "items.read": true,
     "items.received": true,
@@ -1307,6 +1308,8 @@
     "items/ApplyConfigsFn": "0x1265080",
     "items/ApplyItemConfigs": "0x3f602e",
     "items/AreaDeposit": "0x418310",
+    "items/AreaDeposit.KindStockCall": "0x41879f",
+    "items/AreaDeposit.OwnSwitchCall": "0x4187bb",
     "items/AreaDepositTriggerSystem": "0x279070",
     "items/AreaDepositTriggerSystem.DepositEventsCall": "0x279188",
     "items/AreaDepositTriggerSystem.StationPropCall": "0x2791f2",
@@ -2858,6 +2861,8 @@
     "world/PlayerSystem.UpdraftStartCall": "0x2e2f0f",
     "world/QueuePush": "0x964ff0",
     "world/ReadOther": "0x9b9950",
+    "world/RecordPart": "0x9c6270",
+    "world/RecordTemplatePart": "0x9c69d0",
     "world/RegisterAllPrograms": "0x4b30b0",
     "world/RegisterProgram": "0x9e9ba0",
     "world/RelevanceAvx2": "0xa2b020",
@@ -7170,6 +7175,8 @@
         "fog/client.FogUpdate.FogModelLoadCall": "static",
         "items/ActionbarSetupSystem": "static",
         "items/ActionbarSetupSystem.RowsBeginCall": "static",
+        "items/AreaDeposit.KindStockCall": "static",
+        "items/AreaDeposit.OwnSwitchCall": "static",
         "items/AreaDepositTriggerSystem": "static",
         "items/AreaDepositTriggerSystem.DepositEventsCall": "static",
         "items/AreaDepositTriggerSystem.StationPropCall": "static",
@@ -10381,15 +10388,19 @@
       "date": "2026-12-26",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
+        "@items/AreaDeposit.chest": "static",
         "items/DepositCopy": "static",
         "items/DepositIterator": "static",
         "items/DepositPassSite": "static",
         "items/DepositRecord": "static",
-        "items/StationUseSite": "static"
+        "items/StationUseSite": "static",
+        "world/RecordPart": "static",
+        "world/RecordTemplatePart": "static"
       },
       "constants": {},
       "features": {
         "items.deposit": "static",
+        "items.placed_deposit": "static",
         "items.station_use": "static"
       }
     },

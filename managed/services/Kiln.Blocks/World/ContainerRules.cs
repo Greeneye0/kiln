@@ -8,12 +8,15 @@
 //
 // Kept: kiln.saves' entity data (scope kiln:containers), as loot chests' policies: a container is known again by its template
 // and place, its record goes with it when it is picked up or destroyed, and waits while it cannot be matched. The record is JSON
-// { "<mod>": { "accepts", "seq", "item" } }; a mod's part counts while that mod is loaded. "item" is the item that placed the
+// { "<mod>": { "accepts": { "is", "seq" }, "stock": .., "deposit": .., "item" } }; a mod's part counts while that mod is loaded,
+// and of two mods' values the one with the higher seq (set later). "item" is the item that placed the
 // container (UsedItem): a piece of furniture whose storage is a box of the game's in the save can stand there under another
 // template than the one its record names, and is then found by place and item (Adopt).
 //
 // Filters: an ItemSelector is worked out off the tick thread (ItemSelectors) and handed to kiln-items as a list of items; it is
 // worked out again when the game's item list changes. Until it is there the container takes everything.
+//
+// Crafting stock and area deposits: kiln-items applies them to each base's own list (basestock.cpp), before the kind's.
 //
 // Nothing runs before the first setting: no tick, no search. Server side only.
 using System.Globalization;
@@ -32,6 +35,10 @@ internal interface IContainerWorld
     string? NoContainer(EntityId entity);
     bool Exists(EntityId entity);
     Guid? Template(EntityId entity);
+    /// <summary>It stands in a base; null: not known now.</summary>
+    bool? InBase(EntityId entity);
+    /// <summary>Its base counts it as crafting stock now.</summary>
+    bool InStock(EntityId entity);
     /// <summary>The item that placed it; 0 for none.</summary>
     uint PlacedBy(EntityId entity);
     /// <summary>The placed thing of this item at this place (1/16 m), or none.</summary>
@@ -49,10 +56,16 @@ internal static class ContainerRules
     internal const string Scope = "kiln:containers", Key = "rules";
     private const int CheckEvery = 60, AdoptLooks = 30;  // about once a second; the first half minute of a world
 
+    /// <summary>One value and when it was set.</summary>
+    internal sealed record Value<T>(T Is, long Seq);
+
     /// <summary>One owner's settings of one placed container.</summary>
-    internal sealed record Rule(string Mod, bool Keep, long Seq, ItemSelector? Accepts)
+    internal sealed record Rule(string Mod, bool Keep)
     {
-        public bool Empty => Accepts is null;
+        public Value<ItemSelector>? Accepts { get; init; }
+        public Value<bool>? Stock { get; init; }
+        public Value<bool>? Deposit { get; init; }
+        public bool Empty => Accepts is null && Stock is null && Deposit is null;
     }
 
     private sealed record Kind(string Mod, string Block, ItemSelector Accepts);
@@ -73,13 +86,15 @@ internal static class ContainerRules
     private static readonly Dictionary<ItemSelector, Sel> Selectors = [];
     private static readonly Dictionary<Guid, uint[]> KindsSet = [];
     private static readonly Dictionary<uint, uint[]> PlacedSet = [];
+    private static readonly Dictionary<uint, (bool? Stock, bool? Deposit)> StockSet = [];
     private static IDisposable? _tick;
-    private static bool _booted, _dirty, _running, _offTold;
+    private static bool _booted, _dirty, _running, _offTold, _stockTold;
     private static int _adoptLooks;
     private static long _seq;
 
     internal static IContainerWorld World = new ContainerGame();
     internal static IContainerFilters Filters = new ContainersNative();
+    internal static IContainerStock Stock = new ContainersNative();
 
     internal static bool FiltersAvailable => Filters.Off() is null;
 
@@ -138,17 +153,48 @@ internal static class ContainerRules
         if (!World.Running) return new(false, false, "no server world runs here");
         if (World.NoContainer(entity) is { } no) return new(false, false, no);
         if (accepts is not null && Filters.Off() is { } off) return new(false, false, $"containers cannot filter items here: {off}");
-        var kept = Put(entity, mod, keep, r => r with { Accepts = accepts });
-        return new(true, kept, accepts is null ? "its own filter is off" : kept || !keep ? "set" : "set until the world closes: the world keeps no data for it");
+        var kept = Put(entity, mod, keep, (r, seq) => r with { Accepts = accepts is null ? null : new(accepts, seq) });
+        return new(true, kept, accepts is null ? "its own filter is off" : Set(keep, kept));
     }
 
-    private static bool Put(EntityId entity, string mod, bool keep, Func<Rule, Rule> change)
+    private static string Set(bool keep, bool kept) => kept || !keep ? "set" : "set until the world closes: the world keeps no data for it";
+
+    /// <summary>The one way in for a placed container's crafting stock, by entity: true and false go before what its kind says;
+    /// null is its kind's again. <paramref name="keep"/> as <see cref="SetAccepts"/>'s.</summary>
+    internal static ContainerChange SetStock(EntityId entity, bool? stock, string mod, bool keep)
+    {
+        if (!World.Running) return new(false, false, "no server world runs here");
+        if (World.NoContainer(entity) is { } no) return new(false, false, no);
+        if (stock is { } adds && Stock.Off(adds) is { } off) return new(false, false, $"a container's crafting stock cannot be set here: {off}");
+        var kept = Put(entity, mod, keep, (r, seq) => r with { Stock = stock is { } v ? new(v, seq) : null });
+        return new(true, kept, stock is null ? "its kind counts again" : Set(keep, kept) + (World.InBase(entity) == false ? NoBase : ""));
+    }
+
+    private const string NoBase = "; it stands in no base, so nothing happens until a base covers it";
+
+    /// <summary>The same for the area deposit. It reaches crafting stock only.</summary>
+    internal static ContainerChange SetDeposit(EntityId entity, bool? deposit, string mod, bool keep)
+    {
+        if (!World.Running) return new(false, false, "no server world runs here");
+        if (World.NoContainer(entity) is { } no) return new(false, false, no);
+        if (deposit is not null && Stock.DepositsOff() is { } off) return new(false, false, $"a container's area deposit cannot be set here: {off}");
+        var kept = Put(entity, mod, keep, (r, seq) => r with { Deposit = deposit is { } v ? new(v, seq) : null });
+        if (deposit is null) return new(true, kept, "its kind counts again");
+        var none = deposit is not true ? "" : World.InBase(entity) == false ? NoBase
+            : (Pick(entity.Value, r => r.Stock)?.Value.Is ?? World.InStock(entity)) ? "" : "; it is no crafting stock, so the area deposit passes it by until it is";
+        return new(true, kept, Set(keep, kept) + none);
+    }
+
+    /// <summary>What the area deposit does with it by its own setting; null: as its kind.</summary>
+    internal static bool? Deposit(EntityId entity) => Placed.Count == 0 ? null : Pick(entity.Value, r => r.Deposit)?.Value.Is;
+
+    private static bool Put(EntityId entity, string mod, bool keep, Func<Rule, long, Rule> change)
     {
         Boot();
         EnsureTick();
         if (!Placed.TryGetValue(entity.Value, out var rules)) Placed[entity.Value] = rules = [];
         var at = rules.FindIndex(r => r.Mod == mod && r.Keep == keep);
-        var now = change(at >= 0 ? rules[at] : new Rule(mod, keep, 0, null)) with { Seq = ++_seq };
+        var now = change(at >= 0 ? rules[at] : new Rule(mod, keep), ++_seq);
         if (at >= 0) rules.RemoveAt(at);
         if (!now.Empty) rules.Add(now);
         if (rules.Count == 0) Placed.Remove(entity.Value);
@@ -156,17 +202,21 @@ internal static class ContainerRules
         return keep && Save(entity, rules);
     }
 
-    /// <summary>What counts for a placed container now, and whether it is its own.</summary>
+    /// <summary>Of a placed container's settings of one kind the one that counts now; null: its kind's does.</summary>
+    private static (Value<T> Value, bool Own)? Pick<T>(uint entity, Func<Rule, Value<T>?> of)
+    {
+        if (!Placed.TryGetValue(entity, out var rules)) return null;
+        (Value<T> Value, bool Own)? best = null;
+        foreach (var r in rules)
+            if (of(r) is { } v && (r.Mod.Length == 0 || World.ModLoaded(r.Mod)) &&
+                (best is not { } b || (r.Keep, v.Seq).CompareTo((b.Own, b.Value.Seq)) > 0)) best = (v, r.Keep);
+        return best;
+    }
+
+    /// <summary>The filter that counts for a placed container now, and whether it is its own.</summary>
     private static (ItemSelector? Accepts, bool Own) Now(uint entity)
     {
-        if (Placed.TryGetValue(entity, out var rules))
-        {
-            Rule? best = null;
-            foreach (var r in rules)
-                if (r.Accepts is not null && (r.Mod.Length == 0 || World.ModLoaded(r.Mod)) &&
-                    (best is null || (r.Keep, r.Seq).CompareTo((best.Keep, best.Seq)) > 0)) best = r;
-            if (best is not null) return (best.Accepts, best.Keep);
-        }
+        if (Pick(entity, r => r.Accepts) is { } best) return (best.Value.Is, best.Own);
         lock (Gate)
             if (Kinds.Count > 0 && World.Template(new EntityId(entity)) is { } t && Kinds.TryGetValue(t, out var kind)) return (kind.Accepts, false);
         return (null, false);
@@ -176,7 +226,7 @@ internal static class ContainerRules
     {
         if (!World.Running || World.NoContainer(entity) is not null) return null;
         var (accepts, own) = Now(entity.Value);
-        return new(entity, accepts, own);
+        return new(entity, accepts, own, Pick(entity.Value, r => r.Stock)?.Value.Is, Pick(entity.Value, r => r.Deposit)?.Value.Is);
     }
 
     internal static bool Accepts(EntityId entity, ItemId item)
@@ -195,8 +245,10 @@ internal static class ContainerRules
         var item = World.PlacedBy(entity);
         foreach (var r in rules.Where(r => r.Keep))
         {
-            var part = new JsonObject { ["seq"] = r.Seq };
-            if (r.Accepts is not null) part["accepts"] = JsonNode.Parse(r.Accepts.ToJson());
+            var part = new JsonObject();
+            if (r.Accepts is { } a) part["accepts"] = new JsonObject { ["is"] = JsonNode.Parse(a.Is.ToJson()), ["seq"] = a.Seq };
+            if (r.Stock is { } s) part["stock"] = new JsonObject { ["is"] = s.Is, ["seq"] = s.Seq };
+            if (r.Deposit is { } d) part["deposit"] = new JsonObject { ["is"] = d.Is, ["seq"] = d.Seq };
             if (item != 0) part["item"] = item.ToString("x8", CultureInfo.InvariantCulture);
             o[r.Mod] = part;
         }
@@ -211,8 +263,12 @@ internal static class ContainerRules
             foreach (var (mod, node) in JsonNode.Parse(json) as JsonObject ?? [])
             {
                 if (node is not JsonObject o) continue;
-                var rule = new Rule(mod, true, (long?)o["seq"] ?? 0, o["accepts"] is { } a ? ItemSelector.From(a.DeepClone()) : null);
-                _seq = Math.Max(_seq, rule.Seq);
+                var rule = new Rule(mod, true)
+                {
+                    Accepts = Read(o["accepts"], n => ItemSelector.From(n.DeepClone())),
+                    Stock = Read(o["stock"], n => (bool)n),
+                    Deposit = Read(o["deposit"], n => (bool)n),
+                };
                 if (!rule.Empty) read.Add(rule);
             }
         }
@@ -226,6 +282,14 @@ internal static class ContainerRules
         Placed[entity.Value] = read;
         _dirty = true;
         EnsureTick();
+    }
+
+    private static Value<T>? Read<T>(JsonNode? node, Func<JsonNode, T> read)
+    {
+        if (node?["is"] is not { } value) return null;
+        var seq = (long?)node["seq"] ?? 0;
+        _seq = Math.Max(_seq, seq);
+        return new(read(value), seq);
     }
 
     // Records that wait for their container: a piece that stands there under another template than it was saved with is known by
@@ -257,6 +321,7 @@ internal static class ContainerRules
     {
         Placed.Clear();
         PlacedSet.Clear();  // kiln-items drops them with the world
+        StockSet.Clear();
         _adoptLooks = 0;
         _dirty = true;
     }
@@ -324,14 +389,46 @@ internal static class ContainerRules
         return s.Items;
     }
 
-    // Brings kiln-items' filters to what counts now. A list not worked out yet leaves what was there.
+    // Brings kiln-items to what counts now.
     private static void Apply()
     {
         _dirty = false;
+        ApplyStock();
+        ApplyFilters();
+    }
+
+    private static void ApplyStock()
+    {
+        if (Placed.Count + StockSet.Count == 0) return;
+        foreach (var entity in Placed.Keys)
+        {
+            var now = (Stock: Pick(entity, r => r.Stock)?.Value.Is, Deposit: Pick(entity, r => r.Deposit)?.Value.Is);
+            if (now == StockSet.GetValueOrDefault(entity)) continue;
+            if (Stock.Set(entity, now.Stock, now.Deposit) == ContainersNative.Ok)
+            {
+                if (now == default) StockSet.Remove(entity);
+                else StockSet[entity] = now;
+            }
+            else if (!_stockTold)
+            {
+                _stockTold = true;  // said once: it is tried again every second
+                World.Log(LogLevel.Warn, $"containers: container {entity}: its own crafting stock setting does not apply ({Stock.Off(now.Stock is true) ?? Stock.DepositsOff() ?? "too many containers have one"}); it is what its kind says");
+            }
+        }
+        foreach (var gone in StockSet.Keys.Where(e => !Placed.ContainsKey(e)).ToList())
+        {
+            Stock.Set(gone, null, null);
+            StockSet.Remove(gone);
+        }
+    }
+
+    // A list not worked out yet leaves what was there.
+    private static void ApplyFilters()
+    {
         if (Filters.Off() is { } off)
         {
             bool any;
-            lock (Gate) any = Kinds.Count > 0 || Placed.Count > 0;
+            lock (Gate) any = Kinds.Count > 0 || Placed.Values.Any(rules => rules.Exists(r => r.Accepts is not null));
             if (any && !_offTold) World.Log(LogLevel.Warn, $"containers: no filter applies here, every container takes everything: {off}");
             _offTold |= any;
             return;
@@ -350,13 +447,10 @@ internal static class ContainerRules
         var placed = new HashSet<uint>();
         foreach (var entity in Placed.Keys)
         {
-            var rules = Placed[entity];
-            if (!rules.Exists(r => r.Accepts is not null)) continue;
-            var (accepts, _) = Now(entity);
             // nothing of its own counts now (its mod is not loaded): its kind's filter does, in kiln-items as here
-            if (accepts is null || !rules.Exists(r => r.Accepts == accepts && (r.Mod.Length == 0 || World.ModLoaded(r.Mod)))) continue;
+            if (Pick(entity, r => r.Accepts) is not { } own) continue;
             placed.Add(entity);
-            if (ItemsOf(accepts, used) is { } items && !(PlacedSet.TryGetValue(entity, out var had) && ReferenceEquals(had, items)))
+            if (ItemsOf(own.Value.Is, used) is { } items && !(PlacedSet.TryGetValue(entity, out var had) && ReferenceEquals(had, items)))
                 if (Done(Filters.SetPlaced(entity, items), $"container {entity}")) PlacedSet[entity] = items;
         }
         foreach (var gone in PlacedSet.Keys.Where(e => !placed.Contains(e)).ToList())
@@ -386,7 +480,7 @@ internal static class ContainerRules
     }
 
     /// <summary>Tests: everything back to the start, over a world of the test's.</summary>
-    internal static void ResetForTests(IContainerWorld? world = null, IContainerFilters? filters = null)
+    internal static void ResetForTests(IContainerWorld? world = null, IContainerFilters? filters = null, IContainerStock? stock = null)
     {
         lock (Gate)
         {
@@ -398,11 +492,13 @@ internal static class ContainerRules
         Selectors.Clear();
         KindsSet.Clear();
         PlacedSet.Clear();
-        _booted = _dirty = _running = _offTold = false;
+        StockSet.Clear();
+        _booted = _dirty = _running = _offTold = _stockTold = false;
         _adoptLooks = 0;
         _seq = 0;
         World = world ?? new ContainerGame();
         Filters = filters ?? new ContainersNative();
+        Stock = stock ?? new ContainersNative();
     }
 }
 
@@ -490,6 +586,18 @@ internal sealed class ContainerGame : IContainerWorld
     {
         try { return Spawn.Inspect(entity)?.Template; }
         catch (Exception e) when (Expected(e)) { return null; }
+    }
+
+    public bool? InBase(EntityId entity)
+    {
+        try { return Bases.Of(entity) is not null; }
+        catch (Exception e) when (Expected(e)) { return null; }
+    }
+
+    public bool InStock(EntityId entity)
+    {
+        try { return Bases.Of(entity) is { } b && Bases.Storage(b.Id).Contains(entity); }
+        catch (Exception e) when (Expected(e)) { return false; }
     }
 
     public uint PlacedBy(EntityId entity)

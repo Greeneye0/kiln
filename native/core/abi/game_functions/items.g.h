@@ -5690,6 +5690,36 @@ inline CallResult<void*> invoke_for_test(void* resultOut, void* context, uint32_
     return invoke_for_test(bound(), resultOut, context, player, station, payload, kiln_caller_);
 }
 
+// Items: Area Deposit: Container Kind: the call items.areaDeposit makes to world.recordTemplatePart at one place. A wrapper has
+// world.recordTemplatePart's signature.
+struct call_kindStock {
+    static constexpr const char* kName = "items.areaDeposit#kindStock";
+    static constexpr const char* kDisplayName = "Items: Area Deposit: Container Kind";
+    static constexpr const char* kCallee = "world.recordTemplatePart";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 27u}, order, fn, original, out);
+    }
+};
+
+// Items: Area Deposit: Container Switch: the call items.areaDeposit makes to world.recordPart at one place. A wrapper has
+// world.recordPart's signature.
+struct call_ownSwitch {
+    static constexpr const char* kName = "items.areaDeposit#ownSwitch";
+    static constexpr const char* kDisplayName = "Items: Area Deposit: Container Switch";
+    static constexpr const char* kCallee = "world.recordPart";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 27u}, order, fn, original, out);
+    }
+};
+
 struct tap_areaDepositStockRet {
     static constexpr const char* kName = "areaDepositStockRet";
     static constexpr uint32_t kTapIndex = 0u;

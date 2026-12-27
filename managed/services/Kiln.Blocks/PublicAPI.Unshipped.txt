@@ -519,8 +519,12 @@ Kiln.ContainerSettings.Accepts.init -> void
 Kiln.ContainerSettings.<Clone>$() -> Kiln.ContainerSettings!
 Kiln.ContainerSettings.Container.get -> Kiln.EntityId
 Kiln.ContainerSettings.Container.init -> void
-Kiln.ContainerSettings.ContainerSettings(Kiln.EntityId Container, Kiln.ItemSelector? Accepts, bool OwnAccepts) -> void
-Kiln.ContainerSettings.Deconstruct(out Kiln.EntityId Container, out Kiln.ItemSelector? Accepts, out bool OwnAccepts) -> void
+Kiln.ContainerSettings.AreaDeposit.get -> bool?
+Kiln.ContainerSettings.AreaDeposit.init -> void
+Kiln.ContainerSettings.ContainerSettings(Kiln.EntityId Container, Kiln.ItemSelector? Accepts, bool OwnAccepts, bool? CraftingStock, bool? AreaDeposit) -> void
+Kiln.ContainerSettings.CraftingStock.get -> bool?
+Kiln.ContainerSettings.CraftingStock.init -> void
+Kiln.ContainerSettings.Deconstruct(out Kiln.EntityId Container, out Kiln.ItemSelector? Accepts, out bool OwnAccepts, out bool? CraftingStock, out bool? AreaDeposit) -> void
 Kiln.ContainerSettings.Equals(Kiln.ContainerSettings? other) -> bool
 Kiln.ContainerSettings.OwnAccepts.get -> bool
 Kiln.ContainerSettings.OwnAccepts.init -> void
@@ -538,4 +542,6 @@ static Kiln.ContainerSettings.operator !=(Kiln.ContainerSettings? left, Kiln.Con
 static Kiln.ContainerSettings.operator ==(Kiln.ContainerSettings? left, Kiln.ContainerSettings? right) -> bool
 static Kiln.Containers.FiltersAvailable.get -> bool
 static Kiln.Containers.Of(Kiln.EntityId container) -> Kiln.ContainerSettings?
+static Kiln.Containers.SetAreaDeposit(Kiln.EntityId container, bool? on) -> Kiln.ContainerChange!
+static Kiln.Containers.SetCraftingStock(Kiln.EntityId container, bool? on) -> Kiln.ContainerChange!
 static Kiln.Containers.SetAccepts(Kiln.EntityId container, Kiln.ItemSelector? accepts) -> Kiln.ContainerChange!

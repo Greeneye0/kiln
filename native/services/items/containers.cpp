@@ -22,6 +22,7 @@
 #include <mutex>
 #include <string>
 
+#include "basestock.h"
 #include "containers_internal.h"
 #include "entity_template.h"
 #include "game_functions/items.g.h"
@@ -287,9 +288,19 @@ uint32_t KILN_CALL t_status(char* why, uint32_t cap) {
     return g_installed && g_active.load() ? KILN_CONTAINERS_ACTIVE : KILN_CONTAINERS_READY;
 }
 
+KilnResult KILN_CALL t_set_stock(uint32_t entity, int32_t stock, int32_t deposit) { return basestock_set_placed(entity, stock, deposit); }
+KilnResult KILN_CALL t_stock_lists(uint32_t* add, uint32_t add_cap, uint32_t* add_n, uint32_t* remove, uint32_t remove_cap, uint32_t* remove_n) {
+    return basestock_placed_lists(add, add_cap, add_n, remove, remove_cap, remove_n);
+}
+KilnResult KILN_CALL t_set_remote_stock(const uint32_t* add, uint32_t add_n, const uint32_t* remove, uint32_t remove_n) {
+    return basestock_set_remote_placed(add, add_n, remove, remove_n);
+}
+uint32_t KILN_CALL t_stock_status(char* why, uint32_t cap, uint32_t* deposits) { return basestock_placed_status(why, cap, deposits); }
+
 const KilnContainersInternalApi kContainersTable = {
     {sizeof(KilnContainersInternalApi), KILN_CONTAINERS_INTERNAL_VERSION},
-    &t_set_kind, &t_drop_kind, &t_set_placed, &t_drop_placed, &t_accepts, &t_take, &t_clear, &t_status};
+    &t_set_kind, &t_drop_kind, &t_set_placed, &t_drop_placed, &t_accepts, &t_take, &t_clear, &t_status,
+    &t_set_stock, &t_stock_lists, &t_set_remote_stock, &t_stock_status};
 
 }  // namespace
 

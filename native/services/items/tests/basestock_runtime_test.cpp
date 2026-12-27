@@ -37,11 +37,28 @@ const void* KILN_CALL service(KilnStr name, uint32_t) {
     if (sv == KILN_GATE_FUNCTIONS_SERVICE) return gf_test_shim::api();
     return nullptr;
 }
+std::vector<std::string> wrapped;
+int refuse_wrap = 0;  // the nth wrapped call is refused
+struct Switch { void* ptr; uint64_t size; };
+void* game_kind_says = nullptr;
+Switch game_switch{};
+void* game_kind(void*, void*) { return game_kind_says; }
+void* game_own(void* out, void*, void*) { *static_cast<Switch*>(out) = game_switch; return out; }
+KilnResult KILN_CALL wrap_call(KilnOwner, KilnStr name, const KilnHookOrder*, void*, void** original, KilnHandle* out) {
+    if (refuse_wrap && static_cast<int>(wrapped.size()) + 1 == refuse_wrap) return KILN_ERR_UNAVAILABLE;
+    wrapped.emplace_back(name.ptr, name.len);
+    *original = wrapped.back().ends_with("#kindStock") ? reinterpret_cast<void*>(&game_kind) : reinterpret_cast<void*>(&game_own);
+    *out = 77;
+    return KILN_OK;
+}
 void reset() {
     g_rebuild_sub = 0;
     g_deposit_sub = 0;
     g_rebuild_fake.reset();
     gf_test_shim::reset();
+    static KilnGateFunctionsApi functions = *gf_test_shim::api();
+    functions.wrap_call = &wrap_call;
+    kiln::gate::functions::bind(&functions);
     gf_test_shim::set_addr(gf::stations::rebuildBaseStock::kStableId, 0x1000);
     gf_test_shim::set_addr(gf::stations::addToBaseStock::kStableId, 0x2000);
     gf_test_shim::set_tap_addr(gf::items::areaDeposit::kStableId, gf::items::areaDeposit::tap_areaDepositStockRet::kTapIndex, 0x4000);
@@ -59,6 +76,15 @@ void reset() {
     g_worlds[1] = World{};
     g_values.clear();
     g_remote.clear();
+    g_placed.clear();
+    g_remote_placed.clear();
+    g_any_deposit.store(false);
+    g_reads_feat = true;
+    g_reads_on.store(false);
+    g_reads_failed.store(false);
+    g_record_id = 0x10;
+    wrapped.clear();
+    refuse_wrap = 0;
     g_feat = g_guard_feat = true;
     g_off.store(false);
     g_guard_off.store(false);
@@ -161,6 +187,72 @@ void guard_keeps_the_right_prefix() {
     CHECK(rd<uint64_t>(frame, L.view_count) == 1);
     CHECK(rd<uint64_t>(frame, L.view) == 0x6100);
 }
+// One placed container's area deposit setting (since 1.0): the two reads of the deposit's loop.
+void placed_deposits_answer_the_two_reads() {
+    reset();
+    uint8_t rec[0x20] = {}, other[0x20] = {};
+    wr<uint32_t>(rec, 0x10, 500);
+    wr<uint32_t>(other, 0x10, 501);
+    // crafting stock alone puts nothing on the deposit
+    CHECK(basestock_set_placed(500, 1, -1) == KILN_OK && wrapped.empty() && !g_reads_on.load() && basestock_placed_deposit(500) == -1);
+    CHECK(basestock_set_placed(500, 1, 1) == KILN_OK && g_reads_on.load());
+    CHECK((wrapped == std::vector<std::string>{"items.areaDeposit#ownSwitch", "items.areaDeposit#kindStock"}));
+    CHECK(basestock_placed_deposit(500) == 1 && basestock_placed_deposit(501) == -1);
+    uint8_t on[1] = {1}, off[1] = {0};
+    const auto kind = [](void* r) { return *static_cast<const uint8_t*>(kind_stock(r, nullptr)); };
+    game_kind_says = nullptr;  // an ordinary chest: the game would read through this
+    CHECK(kind(rec) == 1 && kind(other) == 0);
+    game_kind_says = off;
+    CHECK(kind(rec) == 1 && kind(other) == 0);
+    game_kind_says = on;
+    CHECK(basestock_set_placed(500, -1, 0) == KILN_OK && kind(rec) == 0 && kind(other) == 1);
+    // the switch: the container's own as it stands, none set where it has none
+    Switch out{};
+    game_switch = {};
+    CHECK(own_switch(&out, rec, nullptr) == &out && out.ptr && out.size == 2 && !static_cast<uint8_t*>(out.ptr)[0]);
+    uint8_t player[2] = {1, 0};
+    game_switch = {player, 2};
+    own_switch(&out, rec, nullptr);
+    CHECK(out.ptr == player);
+    // a second value hooks nothing again; the world's end takes the values, and the reads give the game's answer
+    CHECK(basestock_set_placed(501, 1, 1) == KILN_OK && wrapped.size() == 2);
+    basestock_server_closed();
+    CHECK(basestock_placed_deposit(501) == -1 && !g_any_deposit.load() && g_placed.all().empty() && kind(other) == 1);
+}
+void placed_deposits_without_the_reads() {
+    reset();
+    refuse_wrap = 2;
+    uint32_t deposits = 9;
+    char why[32];
+    CHECK(basestock_placed_status(why, sizeof why, &deposits) == KILN_BASESTOCK_READY && deposits == 1);
+    CHECK(basestock_set_placed(500, 1, 1) == KILN_ERR_UNAVAILABLE && !g_reads_on.load() && g_placed.all().empty());
+    basestock_placed_status(why, sizeof why, &deposits);
+    CHECK(deposits == 0 && wrapped.size() == 1);
+    CHECK(basestock_set_placed(500, 1, 0) == KILN_ERR_UNAVAILABLE && wrapped.size() == 1);  // not tried again
+    CHECK(basestock_set_placed(500, 1, -1) == KILN_OK);  // crafting stock alone still works
+    g_status.store(KILN_BASESTOCK_REMOVALS_ONLY);
+    CHECK(basestock_set_placed(501, 1, -1) == KILN_ERR_UNAVAILABLE && basestock_set_placed(501, 0, -1) == KILN_OK);
+    g_status.store(KILN_BASESTOCK_STOOD_DOWN);
+    CHECK(basestock_set_placed(501, 1, -1) == KILN_ERR_UNAVAILABLE);
+}
+void a_joined_client_takes_the_servers_placed_containers() {
+    reset();
+    const uint32_t add[] = {500, 501, 0}, remove[] = {502, 501};
+    CHECK(basestock_set_remote_placed(add, 3, remove, 2) == KILN_OK);
+    CHECK(g_remote_placed.all().size() == 3 && g_remote_placed.all().at(500).stock == 1 && g_remote_placed.all().at(501).stock == 0);
+    const uint64_t v = g_remote_placed.version();
+    CHECK(basestock_set_remote_placed(add, 3, remove, 2) == KILN_OK && g_remote_placed.version() == v);
+    CHECK(basestock_set_remote_placed(add, 1, nullptr, 0) == KILN_OK && g_remote_placed.all().size() == 1);
+    CHECK(g_placed.all().empty() && basestock_set_remote_placed(nullptr, 1, nullptr, 0) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(basestock_set_remote_placed(add, 1, add, kMaxPlaced) == KILN_ERR_INVALID_ARGUMENT);
+    // what the server's world lists, for its clients
+    g_worlds[0].sets.add_entities = {500, 501};
+    g_worlds[0].sets.remove_entities = {7};
+    uint32_t a[2] = {}, r[1] = {}, an = 0, rn = 0;
+    CHECK(basestock_placed_lists(a, 1, &an, r, 1, &rn) == KILN_ERR_BUFFER_TOO_SMALL && an == 2 && rn == 1);
+    CHECK(basestock_placed_lists(a, 2, &an, r, 1, &rn) == KILN_OK && a[1] == 501 && r[0] == 7);
+    CHECK(basestock_set_remote_placed(nullptr, 0, nullptr, 0) == KILN_OK && g_remote_placed.all().empty());
+}
 }  // namespace
 }  // namespace kitems
 int main() {
@@ -170,7 +262,11 @@ int main() {
     fake_api.size = sizeof fake_api;
     fake_api.service = &service;
     g_api = &fake_api;
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
     gf_test_shim::bind();
+    placed_deposits_answer_the_two_reads();
+    placed_deposits_without_the_reads();
+    a_joined_client_takes_the_servers_placed_containers();
     both_bounded_remote_lists_are_kept_whole();
     guard_keeps_the_right_prefix();
     stand_down_retires_after_both_rebuilds();

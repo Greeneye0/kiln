@@ -31424,6 +31424,18 @@
               "mutatesMemory": true,
               "order": null
             }
+          ],
+          "calls": [
+            {
+              "name": "kindStock",
+              "callee": "world.recordTemplatePart",
+              "symbol": "items/AreaDeposit.KindStockCall"
+            },
+            {
+              "name": "ownSwitch",
+              "callee": "world.recordPart",
+              "symbol": "items/AreaDeposit.OwnSwitchCall"
+            }
           ]
         },
         "stations.clientCraftingMenuOption": {
@@ -45782,6 +45794,53 @@
               "symbol": "render/SceneLevelUpdate.FogModelUpdateCall"
             }
           ]
+        },
+        "world.recordTemplatePart": {
+          "id": 1293,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "world/RecordTemplatePart",
+          "modes": [],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "record:opaquePtr@rcx",
+            "accessor:opaquePtr@rdx"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "world.recordPart": {
+          "id": 1294,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "world/RecordPart",
+          "modes": [],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "resultOut:sretPtr@rcx",
+            "record:opaquePtr@rdx",
+            "accessor:opaquePtr@r8"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
         }
       },
       "retired": {},

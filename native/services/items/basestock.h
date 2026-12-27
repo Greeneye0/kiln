@@ -24,4 +24,16 @@ void basestock_server_closed();
 KilnResult basestock_server_lists(uint8_t* add, uint32_t add_cap, uint32_t* add_n, uint8_t* remove, uint32_t remove_cap, uint32_t* remove_n);
 KilnResult basestock_set_remote(const uint8_t* add, uint32_t add_n, const uint8_t* remove, uint32_t remove_n);
 
+// One placed container's own values (since 1.0; kiln.internal.containers), by entity of the server's world, before its
+// template's. stock: -1 as its template, 0 not crafting stock, 1 crafting stock. deposit: -1 as its template, 0 takes no area
+// deposits, 1 takes them (a player's switch on the container still counts). KILN_ERR_UNAVAILABLE: not on this build or side;
+// KILN_ERR_BUFFER_TOO_SMALL: 4096 containers have one. They go when the server's world closes. Any thread.
+KilnResult basestock_set_placed(uint32_t entity, int32_t stock, int32_t deposit);
+int32_t basestock_placed_deposit(uint32_t entity);
+// The server's placed containers made crafting stock and taken out, for its Kiln clients, and a joined client's copy.
+KilnResult basestock_placed_lists(uint32_t* add, uint32_t add_cap, uint32_t* add_n, uint32_t* remove, uint32_t remove_cap, uint32_t* remove_n);
+KilnResult basestock_set_remote_placed(const uint32_t* add, uint32_t add_n, const uint32_t* remove, uint32_t remove_n);
+// KILN_BASESTOCK_* with its reason; *deposits: whether area deposit values can be set.
+uint32_t basestock_placed_status(char* why, uint32_t capacity, uint32_t* deposits);
+
 }  // namespace kitems

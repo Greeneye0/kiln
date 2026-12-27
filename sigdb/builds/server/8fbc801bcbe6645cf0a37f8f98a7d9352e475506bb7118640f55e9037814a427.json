@@ -49,9 +49,9 @@
     }
   },
   "declared": {
-    "symbols": 1647,
+    "symbols": 1652,
     "constants": 1651,
-    "features": 375
+    "features": 376
   },
   "features": {
     "abilities.attributes": true,
@@ -216,6 +216,7 @@
     "items.move.pickup": true,
     "items.names": true,
     "items.pide_options": true,
+    "items.placed_deposit": true,
     "items.program": true,
     "items.read": true,
     "items.received": true,
@@ -796,6 +797,8 @@
     "items/ApplyConfigsFn": "0x99e560",
     "items/ApplyItemConfigs": "0x19511e",
     "items/AreaDeposit": "0x1b5cf0",
+    "items/AreaDeposit.KindStockCall": "0x1b617f",
+    "items/AreaDeposit.OwnSwitchCall": "0x1b619b",
     "items/AreaDepositTriggerSystem": "0x89990",
     "items/AreaDepositTriggerSystem.DepositEventsCall": "0x89aa8",
     "items/AreaDepositTriggerSystem.StationPropCall": "0x89b12",
@@ -1442,6 +1445,8 @@
     "world/PlayerSystem.UpdraftStartCall": "0xcd8af",
     "world/QueuePush": "0x5fdab0",
     "world/ReadOther": "0x652750",
+    "world/RecordPart": "0x65f070",
+    "world/RecordTemplatePart": "0x65f7d0",
     "world/RegisterAllPrograms": "0x249290",
     "world/RegisterProgram": "0x682ab0",
     "world/RelevanceAvx2": "0x6c4840",
@@ -3712,6 +3717,8 @@
         "build/TileReads.NextPollCall": "static",
         "items/ActionbarSetupSystem": "static",
         "items/ActionbarSetupSystem.RowsBeginCall": "static",
+        "items/AreaDeposit.KindStockCall": "static",
+        "items/AreaDeposit.OwnSwitchCall": "static",
         "items/AreaDepositTriggerSystem": "static",
         "items/AreaDepositTriggerSystem.DepositEventsCall": "static",
         "items/AreaDepositTriggerSystem.StationPropCall": "static",
@@ -5447,14 +5454,18 @@
       "date": "2026-12-26",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
+        "@items/AreaDeposit.chest": "static",
         "items/DepositCopy": "static",
         "items/DepositIterator": "static",
         "items/DepositPassSite": "static",
-        "items/DepositRecord": "static"
+        "items/DepositRecord": "static",
+        "world/RecordPart": "static",
+        "world/RecordTemplatePart": "static"
       },
       "constants": {},
       "features": {
-        "items.deposit": "static"
+        "items.deposit": "static",
+        "items.placed_deposit": "static"
       }
     },
     "items-loot": {

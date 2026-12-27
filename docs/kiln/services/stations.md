@@ -492,6 +492,16 @@ no value applies. Where only the area deposit's guard cannot go in (Unified Twea
 another module at the deposit's call, capability `stations.stock_overlay_guard` off), templates taken out of crafting stock
 still apply and templates made crafting stock are refused per entry with that reason.
 
+**One placed container** (since 1.0; `Containers.SetCraftingStock` and `Containers.SetAreaDeposit`) has a value of its own, by
+entity, which goes before its template's in the same pass; a container of the same kind beside it stays what it is. A Kiln
+client gets them as `kiln:craftstock` message 17 (the entities added and taken out, at most 4096 together, sent only where there
+are any). An added one can take area deposits: it stands right behind the game's own entries, inside the view the deposit sees,
+and the two reads the deposit makes of each container (`items.areaDeposit#kindStock` and `#ownSwitch`) are answered for it.
+Those two are wrapped when the first such value comes (capability `items.placed_deposit`); the range check, the transfer and
+the player's message are the game's. A player's own "no deposits" switch on a container that has one still counts. The values
+go when the world closes; Kiln.Blocks keeps them with the world (kiln.saves, scope `kiln:containers`) and gives them back
+after a start. Without the mod they are not given back, and the container is what its template says.
+
 Validation so far is host/fake-world tests and static signature qualification, **not a lab or game proof**. The live storage
 lab phase, the updated `craftingStock` regproof, hosted-world behavior and a joined client's actual inventory/count visibility
 remain follow-ups; see [the 0.2.0-dev.32.3 release notes](../release-notes/0.2.0-dev.32.3.md#not-yet-seen-in-a-real-game).
