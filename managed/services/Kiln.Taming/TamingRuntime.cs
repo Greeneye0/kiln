@@ -65,19 +65,19 @@ internal sealed class GameTamingWorld : ITamingWorld
         catch (Exception e) when (e is NotSupportedException or InvalidOperationException or KilnUnavailableException) { return 0; }
     }
 
-    /// <summary>The player a ref names: the one in its session entity's slot while that is the same session (its serial)
-    /// or, for a ref without one, the same person; else the person wherever they are. Never whoever has the slot now: a
-    /// kept ref of a player who left would act for the next player in the slot (they would pay, their character get the pet).</summary>
+    /// <summary>Use the session only when its serial and any known person agree. Otherwise look up the
+    /// person independently of the old slot. A bare entity has only its slot to go by.</summary>
     internal static Player? NamedPlayer(PlayerRef player, Func<EntityId, Player?> bySlot, Func<PlayerRef, Player?> byPerson,
         Func<Player, ulong> serialOf, Func<Player, Guid> characterOf)
     {
         if (player.Entity.IsNone) return byPerson(player);
         var knowsPerson = player.SteamId != 0 || player.HasCharacter;
-        if (bySlot(player.Entity.Id) is { } p)
+        if (bySlot(player.Entity.Id) is { InGame: true } p)
         {
-            var same = player.Entity.HasSerial ? serialOf(p) == player.Entity.Serial
-                : !knowsPerson || (player.SteamId != 0 && p.SteamId != 0 ? player.SteamId == p.SteamId : characterOf(p) == player.CharacterId);
-            if (same) return p;
+            var samePerson = !knowsPerson || (player.SteamId != 0 && p.SteamId != 0
+                ? player.SteamId == p.SteamId
+                : player.HasCharacter && characterOf(p) == player.CharacterId);
+            if (samePerson && (!player.Entity.HasSerial || serialOf(p) == player.Entity.Serial)) return p;
         }
         return knowsPerson ? byPerson(player with { Entity = EntityRef.None }) : null;
     }

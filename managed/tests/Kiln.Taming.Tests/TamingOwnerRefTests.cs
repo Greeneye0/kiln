@@ -40,4 +40,17 @@ public sealed class TamingOwnerRefTests
     {
         Assert.Same(AliceElsewhere, Named(new PlayerRef(111, Guid.Empty, EntityRef.None), Bob, AliceElsewhere, 0));
     }
+
+    [Fact]
+    public void Empty_characters_do_not_prove_an_unknown_account_is_the_same_person()
+    {
+        var noAccount = Bob with { SteamId = 0 };
+        Assert.Null(Named(new PlayerRef(111, Guid.Empty, new EntityRef(Slot3, 0)), noAccount, null, 0));
+    }
+
+    [Fact]
+    public void A_matching_stamp_does_not_override_a_different_account()
+    {
+        Assert.Null(Named(new PlayerRef(111, Guid.Empty, new EntityRef(Slot3, 41)), Bob, null, 41));
+    }
 }
