@@ -573,6 +573,24 @@ class EmfServerReviewTests(unittest.TestCase):
             self.assertEqual((m.server / "emf/mods/one/main.lua").read_bytes(), b"-- owner")
             self.assertFalse(m.sync()["synced"])
 
+    def test_standalone_emf_ini_import_and_mode(self):
+        with tempfile.TemporaryDirectory() as td:
+            m = _Mods(Path(td))
+            cfg = m.server / "kiln/config/emf"
+            cfg.mkdir(parents=True)
+            ini = cfg / "two.ini"
+            ini.write_bytes(b"[two]\nkey=x")
+            ini.chmod(0o600)
+            for mid in ["one", "two", "emf_core"]:
+                write_tree(m.mods / mid, self.files(mid, enabled=False))
+            write_tree(m.server / "emf/config", {"one.ini": b"[one]\nenabled=0\nkey=keep"})
+            m.sync()
+            self.assertFalse((cfg / "one.ini").exists())
+            self.assertFalse((cfg / "emf_core.ini").exists())
+            self.assertEqual(ini.read_bytes(), b"[two]\nenabled=1\nkey=x")
+            self.assertEqual(ini.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(ini.stat().st_uid, (m.server / "emf/mods/two/main.lua").stat().st_uid)
+
     def test_linked_emf_parent_is_never_used(self):
         with tempfile.TemporaryDirectory() as td:
             m = _Mods(Path(td))

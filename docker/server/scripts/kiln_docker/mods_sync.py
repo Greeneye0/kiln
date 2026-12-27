@@ -851,33 +851,45 @@ def _ensure_emf_server_enabled(server_dir: Path, mod_dir: Path) -> None:
     manifest = mod_dir / "mod.json"
     if not manifest.is_file() or manifest.is_symlink():
         return
-    doc = _json_doc(manifest.read_bytes()[:MAX_MANIFEST_READ])
+    doc = _json_doc(_read_capped(manifest, MAX_MANIFEST_READ))
     if doc is None or doc.get("enabled") is not False:
         return
     raw_id = doc.get("id")
     if not isinstance(raw_id, str):
         return
     mod_id = raw_id.lower()
-    if not EMF_ID_RE.fullmatch(mod_id) or mod_id.endswith("."):
+    if not EMF_ID_RE.fullmatch(mod_id) or mod_id.startswith(".") or mod_id.endswith(".") or mod_id == "emf_core":
         return
+    safe_rel_path(f"{mod_id}.ini")
     cfg_dir = server_dir / "kiln" / "config" / "emf"
     ini_path = cfg_dir / f"{mod_id}.ini"
-    cur = server_dir
-    for part in ("kiln", "config", "emf", f"{mod_id}.ini"):
-        cur = cur / part
-        if cur.is_symlink():
-            log_warn(f"Refusing symlink while enabling EMF mod {mod_id}: {cur}")
+    after = None
+    mode = 0o644
+    # Leave a standalone switch for kiln-emf's one-time import. If only the old settings
+    # exist, use them as the initial contents instead of masking them with a blank file.
+    for file in (ini_path, server_dir / "emf/config" / ini_path.name):
+        cur = server_dir
+        for part in file.relative_to(server_dir).parts:
+            cur = cur / part
+            if cur.is_symlink():
+                raise ValueError(f"Refusing a link while enabling EMF mod {mod_id}: {cur}")
+        try:
+            meta = file.stat()
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISREG(meta.st_mode) or meta.st_size > MAX_EMF_INI_BYTES:
             return
-    before: bytes | None = None
-    if ini_path.exists():
-        if not ini_path.is_file() or ini_path.stat().st_size > MAX_EMF_INI_BYTES:
+        edit = _ensure_emf_server_enabled_bytes(file.read_bytes(), mod_id)
+        if edit is None:
             return
-        before = ini_path.read_bytes()
-    after = _ensure_emf_server_enabled_bytes(before, mod_id)
+        if after is None:
+            after = edit
+            mode = meta.st_mode & 0o777
     if after is None:
-        return
+        after = _ensure_emf_server_enabled_bytes(None, mod_id)
+        assert after is not None
     cfg_dir.mkdir(parents=True, exist_ok=True)
-    write_bytes_atomic(ini_path, after, mode=0o644)
+    write_bytes_atomic(ini_path, after, mode=mode)
 
 
 def _emf_digest(path: Path) -> str:
