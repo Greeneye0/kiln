@@ -390,11 +390,12 @@ internal sealed partial class VillagerHolds
         var again = _held.TryGetValue(v.Entity, out var was) && was.Session == Session() && was.Spot is { } w &&
                     w.At.DistanceTo(target) < 0.5 ? w : null;
         // a new manual command: a WalkTo (since 0.2.0-dev.33.3) and a Follow end (as GoTo ends them), an older hold's spot is replaced
+        var mod = CurrentMod();
+        if (mod != null && !mod.TryWatchRetirement(_hooked, EndHolds)) return;
         using var walk = Villagers.Walks.Manual(v.Entity, "HoldAt");
         Villagers.StopFollow(v.Entity);
         End(v.Entity);
         var now = Clock();
-        var mod = CurrentMod();
         if (hold != Timeout.InfiniteTimeSpan && hold > MaxHold)
             SoftLimits.WarnOnce("VillagerHolds.Duration",
                 () => $"Villager.HoldAt: hold duration {hold} exceeds the tested 1 day maximum; long holds stay active until released, interrupted, or the world stops",
@@ -417,7 +418,6 @@ internal sealed partial class VillagerHolds
         };
         Retain(v.Entity, v.NpcId, ForSpot, keepHome);
         _held[v.Entity].Spot = spot;
-        Hook(mod);
         Reach(spot);
         if (spot.Moving is null && !spot.ReturnDue &&
             !(spot.Landing is { } landing && at is { } current && On(current, landing)))
@@ -427,13 +427,10 @@ internal sealed partial class VillagerHolds
     }
 
     // the mod's unload ends its holds
-    private void Hook(ModContext? mod)
+    private void EndHolds(ModContext mod)
     {
-        if (mod != null && _hooked.Add(mod)) mod.Retiring += () =>
-        {
-            if (HooksWorldStop) Villagers.Walks.RetireOrder(mod, server => Retire(mod, server));
-            else Retire(mod, true);
-        };
+        if (HooksWorldStop) Villagers.Walks.RetireOrder(mod, server => Retire(mod, server));
+        else Retire(mod, true);
     }
 
     private int _stopHooked;

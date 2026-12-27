@@ -134,7 +134,7 @@ public sealed unsafe class VillagerWalkDriverTests
         var walks = new VillagerWalks
         {
             Clock = () => now, Session = () => 1, OnTickThread = () => true, ServerThread = () => true,
-            ServerLive = () => true, Can = _ => true, CurrentMod = () => mod, WhenRetired = (_, a) => retire = a,
+            ServerLive = () => true, Can = _ => true, CurrentMod = () => mod, TryWhenRetired = (_, a) => { retire = a; return true; },
             PositionOf = _ => new WorldPosition(0, 0, 0), IncarnationOf = _ => 1, NpcOf = _ => 42,
             StateOf = _ => state, TeleportsOf = _ => 0, FightOf = _ => null,
             Hold = _ => { }, Unhold = _ => { }, HeldForWalk = _ => true, CanPause = (_, _) => true,

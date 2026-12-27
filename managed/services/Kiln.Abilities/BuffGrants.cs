@@ -46,7 +46,7 @@ internal interface IBuffGrantGame
     /// <summary>The game's removeBuff (RemoveBuff).</summary>
     Task<BuffRemoveResult> Remove(EntityId target, uint buffId);
     /// <summary>Calls <paramref name="retired"/> once when <paramref name="mod"/> unloads.</summary>
-    void WhenRetired(ModContext mod, Action retired);
+    bool TryWhenRetired(ModContext mod, Action retired);
     void Warn(string text);
     /// <summary>Throws <see cref="InvalidOperationException"/> off the tick thread (Game.AssertTickThread).</summary>
     void AssertTickThread();
@@ -325,9 +325,9 @@ internal sealed class BuffGrants
         Prune(s, now);
         var game = Observe(key, s, now);
         var leftover = CapLeftover(key, s, now);
+        Watch(mod);
         var g = new BuffGrant(this, target, buffId, source, mod, now + Ms(duration), _session, character);
         s.Grants.Add(g);
-        Watch(mod);
         try
         {
             var applied = Apply(key, s, now, game, source);
@@ -498,14 +498,18 @@ internal sealed class BuffGrants
 
     private void Watch(ModContext? mod)
     {
-        if (mod != null && _hooked.Add(mod))
-            _game.WhenRetired(mod, () =>
-            {
-                _hooked.Remove(mod);
-                if (_session != _game.Session) return;
-                foreach (var g in _shares.Values.SelectMany(s => s.Grants).Where(g => ReferenceEquals(g.Mod, mod)).ToList())
-                    _ = Remove(g, BuffGrantEnd.OwnerUnloaded);
-            });
+        if (mod == null) return;
+        if (mod.Gone || !_hooked.Contains(mod) && !_game.TryWhenRetired(mod, Retire))
+            throw new InvalidOperationException("the mod has unloaded");
+        _hooked.Add(mod);
+
+        void Retire()
+        {
+            _hooked.Remove(mod);
+            if (_session != _game.Session) return;
+            foreach (var g in _shares.Values.SelectMany(s => s.Grants).Where(g => ReferenceEquals(g.Mod, mod)).ToList())
+                _ = Remove(g, BuffGrantEnd.OwnerUnloaded);
+        }
     }
 
     // ---- the world ----
@@ -842,7 +846,7 @@ internal sealed class GameBuffGrants : IBuffGrantGame
         }
     }
 
-    public void WhenRetired(ModContext mod, Action retired) => mod.Retiring += retired;
+    public bool TryWhenRetired(ModContext mod, Action retired) => mod.TryOnRetiring(retired);
 
     public void Warn(string text) => Backend.Current.Log(0, LogLevel.Warn, "Kiln.Abilities: buff grants: " + text);
 

@@ -73,7 +73,7 @@ public sealed class VillagerWalkTests
                     return (NextRequest++, PathDone.Task);
                 },
                 CancelPath = r => Cancels.Add(r),
-                WhenRetired = (_, a) => Retired.Add(a),
+                TryWhenRetired = (_, a) => { Retired.Add(a); return true; },
                 CanPause = (_, _) => true,
                 CivilianResume = _ => { },
             };

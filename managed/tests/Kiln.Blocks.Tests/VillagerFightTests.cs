@@ -163,7 +163,7 @@ public sealed partial class VillagerFightTests
             if (ForgetRefuses != null) throw ForgetRefuses;
         }
         public int Level(EntityId v) => 1;
-        public void WhenRetired(ModContext mod, Action retired) => Retired[mod] = retired;
+        public bool TryWhenRetired(ModContext mod, Action retired) { Retired[mod] = retired; return true; }
         public Action<KilnEvent>? OnPost;
         public void Post(KilnEvent e)
         {
@@ -625,7 +625,7 @@ public sealed partial class VillagerFightTests
         public void Forget(EntityId v, EntityId target) => inner.Forget(v, target);
         public bool Listening(Type eventType) => inner.Listening(eventType);
         public int Level(EntityId v) => inner.Level(v);
-        public void WhenRetired(ModContext mod, Action retired) => inner.WhenRetired(mod, retired);
+        public bool TryWhenRetired(ModContext mod, Action retired) => inner.TryWhenRetired(mod, retired);
         public void Warn(string text) => inner.Warn(text);
         public void Post(KilnEvent e)
         {

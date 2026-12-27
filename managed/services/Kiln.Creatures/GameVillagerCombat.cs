@@ -270,7 +270,7 @@ internal sealed unsafe partial class GameVillagerCombat : IVillagerCombatGame
         catch (Exception ex) when (ex is NotSupportedException or KeyNotFoundException or InvalidOperationException) { return 0; }
     }
 
-    public void WhenRetired(ModContext mod, Action retired) => mod.Retiring += retired;
+    public bool TryWhenRetired(ModContext mod, Action retired) => mod.TryOnRetiring(retired);
 
     public bool Listening(Type eventType) => Events.HasSubscribers(eventType);
 

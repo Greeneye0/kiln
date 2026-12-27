@@ -50,7 +50,7 @@ public sealed class BuffGrantTests
             var had = Ends.Remove((t, id));
             return Task.FromResult(new BuffRemoveResult(t, id, had, had ? null : Abilities.NotRemovedText));
         }
-        public void WhenRetired(ModContext mod, Action retired) => Retired[mod] = retired;
+        public bool TryWhenRetired(ModContext mod, Action retired) { Retired[mod] = retired; return true; }
         public void Warn(string text) => Calls.Add("warn " + text);
         public void AssertTickThread()
         {
