@@ -1374,7 +1374,7 @@ static Kiln.LocalRender.ClearLightReach(Kiln.GateKey key) -> Kiln.GateAction!
 static Kiln.LocalRender.SetLightReach(Kiln.GateKey key, double min, double max) -> Kiln.GateAction!
 static readonly Kiln.LocalRender.Lights.Reach.Max -> Kiln.GateField<double>!
 static readonly Kiln.LocalRender.Lights.Reach.Min -> Kiln.GateField<double>!
-static Kiln.LocalCamera.Level(Kiln.GateKey key, long durationMs, double? cutAbove = null, double? detailX = null, double? detailY = null, double? detailZ = null, double? detailRadius = null, double? near = null, double? far = null, double? fov = null, long? priority = null) -> Kiln.GateAction!
+static Kiln.LocalCamera.Level(Kiln.GateKey key, long durationMs, double? cutAbove = null, double? cutPointX = null, double? cutPointZ = null, double? cutRiseX = null, double? cutRiseZ = null, double? detailX = null, double? detailY = null, double? detailZ = null, double? detailRadius = null, double? near = null, double? far = null, double? fov = null, long? priority = null) -> Kiln.GateAction!
 static Kiln.LocalCamera.Clip(Kiln.GateKey key, double near, double far, long durationMs, double? fov = null, long? priority = null) -> Kiln.GateAction!
 static readonly Kiln.LocalCamera.Far -> Kiln.GateField<double>!
 static readonly Kiln.LocalCamera.Near -> Kiln.GateField<double>!

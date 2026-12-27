@@ -36,11 +36,21 @@ inline bool visual_from_args(const kiln::gate::actions::Args& a, uint32_t endpoi
             return *why = "gate:range: clip planes need 0 < near < far", false;
         r.parts |= KILN_CAMERA_CLIP;
     }
-    if (a.has("cutAbove") || a.has("detailX") || a.has("detailY") || a.has("detailZ") || a.has("detailRadius")) {
+    const bool slope = a.has("cutPointX") || a.has("cutPointZ") || a.has("cutRiseX") || a.has("cutRiseZ");
+    if (slope || a.has("cutAbove") || a.has("detailX") || a.has("detailY") || a.has("detailZ") || a.has("detailRadius")) {
         if (endpoint != KILN_CAMERA_LOCAL_VISUAL) return *why = "gate:range: a level view belongs to the local camera", false;
         if (a.has("cutAbove")) {
             r.cut_above = static_cast<float>(a.number("cutAbove"));
             r.parts |= KILN_CAMERA_CUT_ABOVE;
+        }
+        if (slope) {
+            if (!a.has("cutAbove") || !a.has("cutPointX") || !a.has("cutPointZ") || !a.has("cutRiseX") || !a.has("cutRiseZ"))
+                return *why = "gate:range: a slope needs cutAbove, cutPointX, cutPointZ, cutRiseX and cutRiseZ together", false;
+            r.cut_point_x = a.number("cutPointX");
+            r.cut_point_z = a.number("cutPointZ");
+            r.cut_rise_x = static_cast<float>(a.number("cutRiseX"));
+            r.cut_rise_z = static_cast<float>(a.number("cutRiseZ"));
+            r.parts |= KILN_CAMERA_CUT_SLOPE;
         }
         if (a.has("detailX") || a.has("detailY") || a.has("detailZ") || a.has("detailRadius")) {
             if (!a.has("detailX") || !a.has("detailY") || !a.has("detailZ"))
