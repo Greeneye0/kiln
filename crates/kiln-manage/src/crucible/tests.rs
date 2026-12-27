@@ -1993,6 +1993,40 @@ fn review_failed_retry_keeps_the_same_profiles_queued_file() {
     assert_eq!(applied.updated.unwrap().instance.version, "1.0.1");
 }
 
+/// A launcher that is killed leaves a partial download or a put-together update under a name nothing uses again. They go
+/// after a day; a newer one (another process may be writing it), a stored file and an update a profile waits for stay.
+#[test]
+fn leftovers_of_a_killed_run_go_after_a_day() {
+    let t = tmp("leftovers");
+    let fake = Fake::new();
+    let ep = endpoints(&fake.signer.key);
+    let (dirs, c, pid, g, vid) = loaded_friend(&t, &fake, &ep, &[]);
+    let waiting = update_now(&dirs, &c, &UpdateRequest { profile: pid.clone(), version_id: vid, consent: true, ..Default::default() },
+        &mut |x| Ok(x.id == g.id), &mut NoProgress).unwrap();
+    assert!(waiting.waiting.is_some());
+    let day = std::time::Duration::from_secs(24 * 3600 + 60);
+    let make = |rel: &str, old: bool| {
+        let p = root(&dirs).join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, b"half").unwrap();
+        if old {
+            std::fs::File::options().write(true).open(&p).unwrap().set_modified(SystemTime::now() - day).unwrap();
+        }
+        p
+    };
+    let gone = [make("cache/f/a.zip.1.part", true), make("cache/l/a.zip.2.part", true), make("cache/b/a.3.part", true),
+        make("packs/v.4.update.kilnpack", true), make("packs/v.5.plan.kilnpack", true)];
+    let stay = [make("cache/f/b.zip.6.part", false), make("cache/f/b.zip", true), make("packs/v.7.update.kilnpack", false),
+        make("packs/v.client.kilnpack", true)];
+    drop_leftovers(&dirs, SystemTime::now());
+    assert!(gone.iter().all(|p| !p.exists()), "{gone:?}");
+    assert!(stay.iter().all(|p| p.is_file()), "{stay:?}");
+    // the update that waits is days old by now, and still there for the next Play
+    drop_leftovers(&dirs, SystemTime::now() + day);
+    let applied = pack::apply_queued(&dirs, &pid, &mut |_| Ok(false), &mut NoProgress).unwrap();
+    assert_eq!(applied.updated.unwrap().instance.version, "1.0.1");
+}
+
 /// Two profiles of one pack (a pack installed twice): an update of the second to the version the first waits for (its game
 /// runs) leaves the first's waiting update alone. Both used `<version>.update.kilnpack`: the second's update wrote over the
 /// first's thin pack and deleted it when done, and the first's next Play found its update gone.
