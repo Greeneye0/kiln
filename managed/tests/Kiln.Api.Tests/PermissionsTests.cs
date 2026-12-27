@@ -381,6 +381,106 @@ public sealed class PermissionsTests : KilnTest
     }
 
     [Fact]
+    public void A_second_mistake_and_an_edit_before_the_next_poll_are_both_kept()
+    {
+        Permissions.SetPlayerNode(Gus, "t.x", true);
+        var path = PermissionStore.FilePath;
+        var first = "{ first";
+        Rules(first);
+        PermissionStore.Load("file");
+        Permissions.SetPlayerNode(Gus, "t.y", true);
+        var second = System.Text.Encoding.Unicode.GetPreamble().Concat(System.Text.Encoding.Unicode.GetBytes("{ second")).ToArray();
+        File.WriteAllBytes(path, second);
+        Permissions.SetPlayerNode(Gus, "t.z", true);
+        Assert.Equal(first, File.ReadAllText(path + ".broken"));
+        var next = Assert.Single(Directory.GetFiles(Path.GetDirectoryName(path)!, "permissions.json.broken.*"), p => p != path + ".broken");
+        Assert.Equal(second, File.ReadAllBytes(next));
+        Assert.Contains("t.z", File.ReadAllText(path));
+        PermissionStore.Load("file");
+        Assert.True(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.z"));
+    }
+
+    [Fact]
+    public void A_second_broken_save_does_not_replace_the_first_copy()
+    {
+        Permissions.SetPlayerNode(Gus, "t.x", true);
+        var path = PermissionStore.FilePath;
+        File.WriteAllText(path + ".broken", "first");
+        Rules("{ second");
+        PermissionStore.Load("file");
+        Permissions.SetPlayerNode(Gus, "t.y", true);
+        Assert.Equal("first", File.ReadAllText(path + ".broken"));
+        var copy = Assert.Single(Directory.GetFiles(Path.GetDirectoryName(path)!, "permissions.json.broken.*"), p => p != path + ".broken");
+        Assert.Equal("{ second", File.ReadAllText(copy));
+    }
+
+    [Fact]
+    public void A_blocked_backup_name_does_not_cost_the_edit()
+    {
+        Permissions.SetPlayerNode(Gus, "t.x", true);
+        var path = PermissionStore.FilePath;
+        Directory.CreateDirectory(path + ".broken");
+        Rules("{ broken");
+        PermissionStore.Load("file");
+        Permissions.SetPlayerNode(Gus, "t.y", true);
+        var copy = Assert.Single(Directory.GetFiles(Path.GetDirectoryName(path)!, "permissions.json.broken.*"));
+        Assert.Equal("{ broken", File.ReadAllText(copy));
+        Assert.True(Backend.Logged(copy));
+        Assert.Contains("t.y", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void An_editor_save_during_a_change_is_kept_and_never_silently_enabled()
+    {
+        Permissions.SetPlayerNode(Gus, "t.x", true);
+        var edit = """{ "players": { "76561190000000012": { "nodes": ["t.hand"] } } }""";
+        PermissionStore.Edit(m =>
+        {
+            Rules(edit);
+            m.PlayerOf(Gus, "Gus").SetRule("t.y", true);
+        }, "test");
+        Assert.Equal(edit, File.ReadAllText(PermissionStore.FilePath + ".broken"));
+        Assert.False(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.hand"));
+        Assert.True(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.y"));
+    }
+
+    [Fact]
+    public void An_edit_uses_the_rules_on_disk_even_before_the_next_poll()
+    {
+        Permissions.SetPlayerNode(Gus, "t.x", true);
+        Rules("""{ "players": { "76561190000000012": { "nodes": ["t.hand"] } } }""");
+        Permissions.SetPlayerNode(Gus, "t.y", true);
+        Assert.True(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.hand"));
+        Assert.False(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.x"));
+        Assert.Contains("t.hand", File.ReadAllText(PermissionStore.FilePath));
+    }
+
+    [Fact]
+    public void A_file_that_cannot_be_read_is_not_overwritten_by_an_edit()
+    {
+        Permissions.SetPlayerNode(Gus, "t.x", true);
+        Rules("{ held");
+        PermissionStore.ReadTextOf = _ => throw new IOException("held");
+        Permissions.SetPlayerNode(Gus, "t.y", true);
+        Assert.True(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.y"));
+        Assert.Equal("{ held", File.ReadAllText(PermissionStore.FilePath));
+        Assert.True(Backend.Logged("cannot write"));
+    }
+
+    [Fact]
+    public void Restoring_the_last_good_file_does_not_back_up_an_old_mistake()
+    {
+        Permissions.SetPlayerNode(Gus, "t.x", true);
+        var good = File.ReadAllText(PermissionStore.FilePath);
+        Rules("{ old");
+        PermissionStore.Load("file");
+        Rules(good);
+        PermissionStore.Load("file");
+        Permissions.SetPlayerNode(Gus, "t.y", true);
+        Assert.False(File.Exists(PermissionStore.FilePath + ".broken"));
+    }
+
+    [Fact]
     public void Nodes_belong_to_their_mod()
     {
         var mod = NewMod("owner");
