@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // god_table.h: a player who leaves (or a new player in the slot) takes no one's god mode with them or into the slot.
 #include "../god_table.h"
+#include "../heal_math.h"
+#include "../../play_clock.h"
 #include "services/kiln_players.h"
 
 #include <algorithm>
@@ -22,7 +24,9 @@ using kc::god_player_gone;
 using kc::GodHold;
 constexpr KilnOwner kGateGodHolder = ~KilnOwner{0};
 std::unordered_map<uint32_t, std::unordered_map<KilnOwner, GodHold>> g_god;
-std::unordered_map<uint32_t, int32_t> g_god_floor;
+using Floors = std::unordered_map<uint32_t, int32_t>;
+Floors g_god_floor, g_creature_floor;
+bool g_after_roster = true;
 std::atomic<uint32_t> g_god_count{0};
 std::mutex g_mu;
 bool g_health_ok = true;
@@ -31,7 +35,22 @@ bool is_player_id(uint32_t e) { return e >= 1 && e <= 1023; }
 int world() { return 1; }
 int registry() { return 1; }
 int current = 80;
-bool read_health(int, int, KilnEntity, int32_t* cur, int32_t*) { return *cur = current, true; }
+bool read_health(int, int, KilnEntity, int32_t* cur, int32_t* max) { return *cur = current, *max = INT32_MAX, true; }
+constexpr int kHealthHash = 1;
+uint8_t health{};
+uint8_t* component(int, int, KilnEntity) { return &health; }
+bool health_slots(int, uint8_t*, int32_t**, int32_t**) { return true; }
+bool add_health_noted(KilnEntity, uint8_t*, int32_t amount) {
+    current = int32_t(std::clamp<int64_t>(int64_t{current} + amount, 0, INT32_MAX));
+    return true;
+}
+std::unordered_map<KilnEntity, uint64_t> g_dying;
+std::unordered_map<KilnEntity, bool> g_god_off;
+std::atomic<bool> g_vg_armed{false};
+std::atomic<int> c_vg_floors{0}, c_god_restored{0};
+bool god_has(KilnEntity e) { return g_god.count(e); }
+bool villager_body(KilnEntity) { return false; }
+namespace vguard { int32_t set_floor(int32_t v, int32_t) { return v; } }
 uint64_t seq = 0;
 KilnPlayersApi players{};
 const KilnPlayersApi* g_god_players = &players;
@@ -77,9 +96,13 @@ int main() {
     god_on_player(&ev, nullptr);
     check(g_god.count(3) && g_god_floor[3] == 80, "a hold set in a join callback stays");
     t_set_invulnerable(7, 3, true);
+    // Combat's Pre is registered before the players' scan. It cannot restore the old player's floor yet.
+    current = 20;
+    god_floors();
+    check(current == 20, "a replacement does not receive the previous player's health before the scan");
+    current = 20;
     // One scan published LEFT and JOINED together. An earlier subscriber already protected the new player.
     seq += 2;
-    current = 20;
     t_set_invulnerable(8, 3, true);
     ev.kind = KILN_PLAYER_LEFT;
     ev.seq = seq - 1;
@@ -89,10 +112,26 @@ int main() {
     god_on_player(&ev, nullptr);
     check(g_god_count == 1 && g_god[3].count(8) && !g_god[3].count(7) && g_god_floor[3] == 20 &&
               kc::gatebind::released == std::vector<KilnOwner>{7}, "a quick replacement keeps only the new hold and floor");
+    current = 12;
+    after_roster(nullptr, nullptr);
+    check(current == 20, "the later Pre restores only the new occupant's floor");
     ev.kind = KILN_PLAYER_LEFT;
     ev.seq = ++seq;
     god_on_player(&ev, nullptr);
     check(!g_god_count && !g_god_floor.count(3), "the replacement's leave ends that hold too");
+    t_set_invulnerable(8, 2000, true);
+    current = 5;
+    god_floors();
+    check(current == 20, "creature health is still restored during combat's own Pre");
+    t_set_invulnerable(8, 2000, false);
+    check(g_creature_floor.empty(), "releasing the creature clears its own floor");
+    current = INT32_MIN;
+    int32_t applied = 0;
+    check(t_set_health(3, INT32_MAX, &applied) == KILN_OK && applied == INT32_MAX,
+          "a direct health write spans the signed range without wrapping");
+    current = INT32_MIN;
+    check(t_heal(3, 1, &applied) == KILN_OK && applied == INT32_MAX && current == 0,
+          "the direct heal reports a representable change after the game clamps health at zero");
     std::printf("god table: %d failure(s)\n", failures);
     return failures ? 1 : 0;
 }
