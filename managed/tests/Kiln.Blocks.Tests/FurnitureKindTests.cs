@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: MIT
+// A container with the look of a game item that is none: it gets the parts its kind needs, the look keeps what shows it,
+// and a look that is one already comes out as it always did.
+using System.Text.Json.Nodes;
+using Xunit;
+
+namespace Kiln.BlockTests;
+
+public sealed class FurnitureKindTests
+{
+    private const string Cabinet = "Prop_Decoration_T1_Cabinet_Carved_Wooden_Large", Vase = "Prop_Decoration_T2_Vase_Clay_01";
+    private const string Box = "item:Prop_Storage_24_T1_Box";
+    private const string Forge = "Prop_Production_T1_Forge";
+
+    private readonly ModBlocks _mod = new("kinds", 1) { ManifestClients = "mod", OwnedByMod = true };
+
+    private JsonObject Lower<T>(string name, T block) where T : class, IBlock
+    {
+        var (handle, low, _) = Compiler.Lower(_mod, name, block);
+        _mod.Handles[name] = handle;
+        low.RunAfterCommitForTests();
+        return low.Json;
+    }
+
+    private static JsonNode Template(JsonObject j) => j["templates"]![0]!;
+    private static JsonObject Fields(JsonObject j) => Template(j)["fields"]!.AsObject();
+    private static string Base(JsonObject j) => (string)Template(j)["base"]!;
+    private static string[] Names(JsonObject j, string list) => Template(j)[list]?.AsArray().Select(n => (string)n!).ToArray() ?? [];
+    private static string? Copied(JsonObject j, string component) => (string?)Template(j)["copyComponents"]?[component];
+    private static VisualBlock Like(string item) => new() { Like = item };
+
+    [Fact]
+    public void A_container_with_the_look_of_a_cabinet_is_a_chest_that_shows_the_cabinet()
+    {
+        var j = Lower("cabinet", new ContainerBlock { Name = "Cabinet", Slots = 48, Visual = Like(Cabinet) });
+        // the game writes a chest's contents into the save only when the template itself is a chest, so the chest is the base
+        Assert.Equal(Box, Base(j));
+        Assert.Equal("item:" + Cabinet, Copied(j, "ModelResource"));
+        Assert.Equal("item:" + Cabinet, Copied(j, "ColliderResourceComponent"));
+        Assert.Null(Copied(j, "InventorySetup"));
+        Assert.Null(Copied(j, "AttachToSurface"));
+        // the chest's lid moves a skeleton the cabinet hasn't
+        Assert.Contains("ToggleAnimation", Names(j, "removeComponents"));
+        Assert.Contains("AnimationGraphResourceComponent2", Names(j, "removeComponents"));
+        Assert.Equal(48, (int)Fields(j)["InventorySetup.genericSlotCount"]!);
+        // the item stays the cabinet's: its icon, its ghost, how it is put down
+        Assert.Equal(Cabinet, ((string)j["items"]![0]!["base"]!).Replace("item:", ""));
+        Assert.Empty(_mod.Warnings);
+    }
+
+    [Fact]
+    public void The_guid_of_what_stands_there_stays_so_a_placed_one_is_still_the_same()
+    {
+        var j = Lower("cabinet", new ContainerBlock { Name = "Cabinet", Visual = Like(Cabinet) });
+        Assert.Equal(BlockIds.Derive("kinds", "template", "cabinet.prop").ToString(), (string)Template(j)["guid"]!);
+        Assert.Equal("kinds.cabinet.prop", (string)Template(j)["name"]!);
+    }
+
+    [Fact]
+    public void A_container_takes_the_look_of_a_block_of_the_mod_too()
+    {
+        Lower("shelf", new PropBlock { Name = "Shelf", Visual = Like(Cabinet) });
+        var j = Lower("full-shelf", new ContainerBlock { Name = "Full Shelf", Visual = Like("shelf") });
+        Assert.Equal(Box, Base(j));
+        Assert.Equal("kinds.shelf.prop", Copied(j, "ModelResource"));
+
+        // and a container made that way is a chest to the next one
+        var again = Lower("tall-shelf", new ContainerBlock { Name = "Tall Shelf", Visual = Like("full-shelf") });
+        Assert.Equal("kinds.full-shelf.prop", Base(again));
+        Assert.Null(Copied(again, "ModelResource"));
+        Assert.Empty(_mod.Warnings);
+    }
+
+    [Fact]
+    public void An_effect_of_the_look_plays_whether_the_chest_is_open_or_shut()
+    {
+        var lamp = Lower("lamp", new PropBlock { Name = "Lamp", Visual = Like(Vase), Light = "8f3c0f0e-3f9e-4f0a-9d55-0a6a3a1f7c11" });
+        Assert.Contains("VfxComponent", Names(lamp, "addComponents"));
+        var j = Lower("lamp-chest", new ContainerBlock { Name = "Lamp Chest", Visual = Like("lamp") });
+        Assert.Equal("kinds.lamp.prop", Copied(j, "VfxComponent"));
+        Assert.Equal("[\"IgnoreToggle\"]", Fields(j)["VfxComponent.toggleModifier"]!.ToJsonString());
+
+        // a light of the block's own takes the place of the look's
+        var own = Lower("own-light", new ContainerBlock { Name = "Own Light", Visual = Like("lamp"), Light = "8f3c0f0e-3f9e-4f0a-9d55-0a6a3a1f7c12" });
+        Assert.Null(Copied(own, "VfxComponent"));
+        Assert.Equal("[\"IgnoreToggle\"]", Fields(own)["VfxComponent.toggleModifier"]!.ToJsonString());
+    }
+
+    [Fact]
+    public void A_look_with_an_inventory_that_is_no_chest_stays_and_says_so()
+    {
+        var j = Lower("forge-chest", new ContainerBlock { Name = "Forge Chest", Visual = Like(Forge) });
+        Assert.Equal("item:" + Forge, Base(j));
+        Assert.Null(Template(j)["copyComponents"]);
+        Assert.Contains("visual.like", Assert.Single(_mod.Warnings));
+    }
+
+    [Fact]
+    public void A_lid_of_the_authors_own_stays_and_warns_on_a_look_that_has_none()
+    {
+        var j = Lower("lid", new ContainerBlock { Name = "Lid", Visual = Like(Cabinet), Lid = new LidBlock { OpenState = Guid.NewGuid() } });
+        Assert.DoesNotContain("ToggleAnimation", Names(j, "removeComponents"));
+        Assert.Contains("lid", Assert.Single(_mod.Warnings));
+    }
+
+    [Theory]
+    [InlineData("Prop_Storage_24_T1_Box_Magic")]
+    [InlineData("Prop_Storage_72_T6_Magic")]
+    public void A_chest_as_the_look_of_a_container_comes_out_as_before(string chest)
+    {
+        var j = Lower("chest", new ContainerBlock { Name = "Chest", Visual = Like(chest) });
+        Assert.Equal("item:" + chest, Base(j));
+        Assert.Null(Template(j)["copyComponents"]);
+    }
+
+    [Fact]
+    public void An_item_kiln_does_not_know_keeps_the_old_way()
+    {
+        var j = Lower("other", new ContainerBlock { Name = "Other", Visual = Like("Prop_Of_A_Later_Game") });
+        Assert.Equal("item:Prop_Of_A_Later_Game", Base(j));
+        Assert.Null(Template(j)["copyComponents"]);
+    }
+}

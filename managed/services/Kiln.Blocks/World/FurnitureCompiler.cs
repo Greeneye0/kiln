@@ -46,12 +46,24 @@ internal static partial class Compiler
         var starter = look?.Like is { } like ? ctx.ItemName(like, "visual.like") : kindStarter;
         var d = new Draft(ctx, low, key, name, starter);
         var placed = look?.Like is { } self ? ctx.Find(self.Value, "visual.like") : null;
-        var p = new Placed(d, $"{mod}.{name}.prop", BlockIds.Derive(mod, "template", $"{key}.prop"), placed switch
+        var from = placed switch
         {
             StationHandle => $"{placed.Mod}.{placed.Name}.station",
             BlockHandle<PropBlock> or BlockHandle<ContainerBlock> or BlockHandle<DoorBlock> or BlockHandle<BedBlock> or BlockHandle<SeatBlock> => $"{placed.Mod}.{placed.Name}.prop",
             _ => "item:" + starter,
-        });
+        };
+        // a look that is no chest has no slots: it gets the game's
+        var has = look?.Like is { } worn ? LookParts(ctx, worn, starter) : FurnitureKinds.Of(starter);
+        var change = look?.Like is { } shown ? ChangeToKind(ctx, b, look, PlacedSource(ctx, shown, starter), starter, has) : null;
+        var p = new Placed(d, $"{mod}.{name}.prop", BlockIds.Derive(mod, "template", $"{key}.prop"), change?.Base ?? from);
+        if (change != null)
+        {
+            has = change.Is;
+            p.Remove.AddRange(change.Remove);
+            foreach (var (component, donor) in change.Copy) p.Copy[component] = donor;
+            foreach (var (field, value) in change.Fields) p.Fields[field] = value?.DeepClone();
+        }
+        else if (has == FurnitureKinds.Parts.None) CheckKind(ctx, low, b, p.Template, starter);
         var kind = new JsonObject { ["kind"] = b.GetType().Name.Replace("Block", "").ToLowerInvariant(), ["starter"] = starter };
         switch (b)
         {
@@ -105,14 +117,57 @@ internal static partial class Compiler
         low.Json["furniture"] = kind;
         PlacedParts(p, b, starterIsLook: look?.Like != null);
         CommitPlaced(ctx, low, p, b, name, key);
+        has = p.Is(has);
         return b switch
         {
-            ContainerBlock c => new BlockHandle<ContainerBlock>(mod, name, d.Guid, d.Game, c),
-            DoorBlock x => new BlockHandle<DoorBlock>(mod, name, d.Guid, d.Game, x),
-            BedBlock x => new BlockHandle<BedBlock>(mod, name, d.Guid, d.Game, x),
-            SeatBlock x => new BlockHandle<SeatBlock>(mod, name, d.Guid, d.Game, x),
-            _ => new BlockHandle<PropBlock>(mod, name, d.Guid, d.Game, b),
+            ContainerBlock c => new BlockHandle<ContainerBlock>(mod, name, d.Guid, d.Game, c) { Placed = has },
+            DoorBlock x => new BlockHandle<DoorBlock>(mod, name, d.Guid, d.Game, x) { Placed = has },
+            BedBlock x => new BlockHandle<BedBlock>(mod, name, d.Guid, d.Game, x) { Placed = has },
+            SeatBlock x => new BlockHandle<SeatBlock>(mod, name, d.Guid, d.Game, x) { Placed = has },
+            _ => new BlockHandle<PropBlock>(mod, name, d.Guid, d.Game, b) { Placed = has },
         };
+    }
+
+    // What its look needs to be a chest. Null: it is one already, or another kind of block, or a look Kiln doesn't know.
+    private static FurnitureChange? ChangeToKind(BlockContext ctx, PropBlock b, VisualBlock look, string from, string item, FurnitureKinds.Parts has)
+    {
+        switch (b)
+        {
+            case ContainerBlock c:
+                if (has.HasFlag(FurnitureKinds.Parts.Inventory) && !has.HasFlag(FurnitureKinds.Parts.Container))
+                {
+                    ctx.Warn("visual.like", $"\"{item}\" keeps things in its own way (a station, a creature), so it stays that and is no chest: take the look of a chest, or of something that holds nothing");
+                    return null;
+                }
+                var ownLight = b.Light != null || look.Vfx != null;
+                var ownLid = c.Lid is { Moves: true } lid && (lid.Graph != null || lid.OpenState != null || lid.ShutState != null);
+                var change = FurnitureParts.ChestOf(from, has, vfx: !ownLight, lid: ownLid);
+                if (change == null) return null;
+                // a chest is switched on while it is open: a light of its own burns all the time, as on any other prop
+                if (ownLight) change.Fields["VfxComponent.toggleModifier"] = new JsonArray("IgnoreToggle");
+                if (ownLid && look.Model == null && !FurnitureRigs.MatchesGraph(ContainerStarter, c.Lid!.Graph, item))
+                    ctx.Warn(c.Lid.Graph != null ? "lid.graph" : "lid", $"\"{item}\" has no lid; Kiln keeps the animation graph you name, so a look that isn't skinned for it most likely won't draw in a player's game (leave lid out for this look)");
+                return change;
+            default:
+                return null;
+        }
+    }
+
+    // A look Kiln's table doesn't have (an item of a later game, or of a mod's own data) is taken as it is, and asked once it is there.
+    private static void CheckKind(BlockContext ctx, Lowered low, PropBlock b, string template, string item)
+    {
+        var (component, what) = b switch
+        {
+            ContainerBlock => ("InventorySetup", "a chest"),
+            _ => ("", ""),
+        };
+        if (component.Length == 0) return;
+        var (block, mod) = (ctx.Block, ctx.Mod);
+        low.AfterCommit(() => BlockRuntime.AddReady(mod, problem =>
+        {
+            if (Content.Templates.Get(template) is { } t && !HasComponent(t, component))
+                problem($"block {block}, visual.like: \"{item}\" is not {what} and Kiln doesn't know it, so what stands there has no {component}: take the look of {what} of the game");
+        }));
     }
 
     // ---- a container's crafting stock, area deposit, window title, lid, a door's swing and sides ---------------------
