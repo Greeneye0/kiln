@@ -188,6 +188,9 @@ end
 -- at a GC step, a reload or the game's exit alike: the log says so, once per load. Lua marks an object for finalization
 -- only when __gc is in the metatable (read raw) at setmetatable, so that is where to look.
 local raw_setmetatable, rawget, type, told = setmetatable, rawget, type, false
+-- The host's own metatables (files here, events, world objects and their fields in bindings.cpp) are locked: a __gc put
+-- into one would finalize every object C code makes with it, without this wrapper seeing it.
+getmetatable(io.stdout).__metatable = false
 setmetatable = function(t, mt)
   if not told and type(mt) == 'table' and rawget(mt, '__gc') ~= nil then
     told = true
