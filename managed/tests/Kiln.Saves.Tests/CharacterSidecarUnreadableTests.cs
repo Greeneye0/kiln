@@ -30,4 +30,24 @@ public sealed class CharacterSidecarUnreadableTests
         Assert.Equal("12", mods["other-mod"]["level"]);
         Assert.Equal("[\"b\"]", mods["kiln-gives"]["given"]);
     }
+
+    // A scan holds a file for a moment only: the visit does not start without the character's data.
+    [Fact]
+    public void A_character_file_held_for_a_moment_is_waited_for()
+    {
+        using var h = new InstanceHarness();
+        var id = Guid.NewGuid();
+        var path = CharacterSidecar.PathOf(id);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, """{"format":1,"revision":3,"mods":{"other-mod":{"level":12}}}""");
+
+        var scan = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+        var ends = new Thread(() => { Thread.Sleep(100); scan.Dispose(); });
+        ends.Start();
+        var read = CharacterSidecar.Load(id);
+        ends.Join();
+
+        Assert.Equal(3, read.Revision);
+        Assert.Equal("12", read.Mods["other-mod"]["level"]);
+    }
 }

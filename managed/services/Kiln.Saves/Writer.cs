@@ -612,8 +612,9 @@ internal sealed unsafe class SaveWriter
         Job job;
         // an earlier world's confirmation (its world closed while the disk was slow, past the drain's wait) goes before the
         // next world's staging: SidecarFiles keeps one world session's memory, and meeting the older world after the newer
-        // one's staging would forget what it kept of the new one (a failed staging its confirmation writes late)
-        if (_stages.Count > 0 && _others.Count > 0 && _others.Peek() is CommitJob earlier && earlier.Epoch < _stages[0].Epoch)
+        // one's staging would forget what it kept of the new one (a failed staging its confirmation writes late). What was
+        // queued before that confirmation goes before it, as always
+        if (_stages.Count > 0 && ConfirmsEarlierWorld(_stages[0].Epoch))
         {
             _running = _others.Dequeue();
             return _running;
@@ -642,6 +643,15 @@ internal sealed unsafe class SaveWriter
         }
         _running = job;
         return job;
+    }
+
+    /// <summary>Under <see cref="_lock"/>: a confirmation of a world before that one is queued, wherever it stands.</summary>
+    private bool ConfirmsEarlierWorld(int epoch)
+    {
+        foreach (var j in _others)
+            if (j is CommitJob && j.Epoch < epoch)
+                return true;
+        return false;
     }
 
     /// <summary>Under <see cref="_lock"/>: a confirmation is queued (a <see cref="FileJob"/> does not count).</summary>

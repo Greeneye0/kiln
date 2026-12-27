@@ -15,6 +15,7 @@
 //   client -> server  CharAck      written
 //
 // The newest revision wins; on a tie the server's copy stays. A vanilla client never answers: its data stays on the server.
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
@@ -418,7 +419,15 @@ internal static class CharacterSync
         if (s.Local)
         {
             if (s.KeptRevision is null) CharacterStore.SetRevision(s.Key, revision);
-            CharacterSidecar.ApplyLater(s.Key.Id, revision, changes, SavesRuntime.WorldId);  // off the tick (saves-io)
+            try
+            {
+                CharacterSidecar.ApplyLater(s.Key.Id, revision, changes, SavesRuntime.WorldId);  // off the tick (saves-io)
+            }
+            catch
+            {
+                s.Sent.Remove(at);  // the file could not be read, so nothing was written: the next save tries again
+                throw;
+            }
             _sidecarWrites++;
             s.Acked[at] = storage;
             Went(s, revision, changes);
@@ -1073,6 +1082,33 @@ internal static class CharacterSidecar
         return read;
     }
 
+    private static readonly TimeSpan HeldWait = TimeSpan.FromMilliseconds(500);
+    private static readonly HashSet<string> Held = new(StringComparer.Ordinal);  // waited for in vain: not waited for again until it was read
+
+    /// <summary>The file's bytes. A program that only looks (a virus scan, a sync) holds a file for a moment, and a character
+    /// whose data can't be read starts this visit without it: so half a second is waited, once.</summary>
+    private static byte[] ReadPatiently(string path)
+    {
+        for (var since = Stopwatch.StartNew(); ; Thread.Sleep(20))
+            try
+            {
+                using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                var bytes = new byte[file.Length];
+                file.ReadExactly(bytes);
+                lock (Held) Held.Remove(path);
+                return bytes;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                lock (Held)
+                    if (Held.Contains(path) || since.Elapsed >= HeldWait || !File.Exists(path))
+                    {
+                        Held.Add(path);
+                        throw;
+                    }
+            }
+    }
+
     private static Contents Read(string path, out bool unreadable)
     {
         unreadable = false;
@@ -1082,7 +1118,7 @@ internal static class CharacterSidecar
             {
                 if (!File.Exists(p)) continue;
                 WorldStore.Io("read");
-                if (JsonNode.Parse(File.ReadAllBytes(p)) is not JsonObject doc) continue;
+                if (JsonNode.Parse(ReadPatiently(p)) is not JsonObject doc) continue;
                 var mods = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
                 if (doc["mods"] is JsonObject ms)
                     foreach (var (mod, keys) in ms)
