@@ -78,6 +78,83 @@ public sealed class QuestEndTests
         }
     }
 
+    [Theory]
+    [InlineData("reset")]
+    [InlineData("boot")]
+    [InlineData("stop")]
+    [InlineData("unload")]
+    public void An_encounter_whose_world_or_step_ended_during_ground_lookup_spawns_nothing(string end)
+    {
+        var q = new QuestDefinition { Id = "wolves", ModId = "test" };
+        var step = new QuestStep { Id = "pack", NoMarker = true, Site = new() { At = new WorldPosition(1, 2, 3), Exact = true },
+            Spawns = [new() { Template = "Wolf" }] };
+        var looked = false;
+        var spawned = 0;
+        var phase = Lifecycle.Phase;
+        try
+        {
+            QuestPlaces.GroundForTests = () =>
+            {
+                looked = true;
+                switch (end)
+                {
+                    case "reset": QuestPlaces.WorldStarted(); break;
+                    case "boot": Lifecycle.Phase = ServerPhase.Booting; break;
+                    case "stop": Lifecycle.Phase = ServerPhase.Stopping; break;
+                    case "unload":
+                        QuestPlaces.Removed(q);
+                        QuestPlaces.SweepParked();
+                        break;
+                }
+                return Task.FromResult<WorldPosition?>(null);
+            };
+            QuestPlaces.SpawnForTests = _ => { spawned++; return Task.FromResult(new EntityId(92614)); };
+            QuestPlaces.EnterStep(q, QuestHolder.World, new() { StepId = step.Id }, step);
+            Assert.True(looked);
+            Assert.Equal(0, spawned);
+        }
+        finally
+        {
+            QuestPlaces.GroundForTests = null;
+            QuestPlaces.SpawnForTests = null;
+            Lifecycle.Phase = phase;
+            QuestPlaces.WorldStarted();
+        }
+    }
+
+    [Theory]
+    [InlineData(7, 7, 1)]
+    [InlineData(7, 8, 0)]
+    [InlineData(0, 0, 0)]
+    public void A_spawn_that_ends_its_step_can_remove_only_its_confirmed_body(int landed, int now, int expected)
+    {
+        var q = new QuestDefinition { Id = "wolves", ModId = "test" };
+        var step = new QuestStep { Id = "pack", NoMarker = true, Site = new() { At = new WorldPosition(1, 2, 3), Exact = true },
+            Spawns = [new() { Template = "Wolf" }] };
+        var removed = 0;
+        var reads = 0;
+        try
+        {
+            QuestObjectives.SerialOverride = _ => (ulong)(reads++ == 0 ? landed : now);
+            QuestPlaces.SpawnForTests = _ =>
+            {
+                QuestPlaces.LeaveStep(q, QuestHolder.World, step);
+                return Task.FromResult(new EntityId(92616));
+            };
+            QuestPlaces.RemoveForTests = _ => { removed++; return true; };
+            QuestPlaces.EnterStep(q, QuestHolder.World, new() { StepId = step.Id }, step);
+            Assert.Equal(expected, removed);
+            Assert.False(QuestPlaces.Holds(q));
+        }
+        finally
+        {
+            QuestPlaces.SpawnForTests = null;
+            QuestPlaces.RemoveForTests = null;
+            QuestObjectives.SerialOverride = null;
+            QuestPlaces.WorldStarted();
+        }
+    }
+
     [Fact]
     public void Each_creature_counts_once_even_if_a_body_is_removed_before_a_late_death()
     {
