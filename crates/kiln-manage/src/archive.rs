@@ -59,7 +59,9 @@ fn check_sevenz_entries(archive: &sevenz_rust2::Archive) -> Result<u64> {
         return Err(Error::new(ErrorCode::Refused, "Too many files in this 7z (limit: 10000 entries)."));
     }
     let mut total = 0u64;
-    let mut folded = std::collections::HashSet::new();
+    let mut folded = std::collections::HashMap::new();
+    // This archive alone cannot be extracted. A batch can still install its other files.
+    let bad_name = |name: &str| limit_error("sevenzPaths", format!("{name}: a duplicate or reserved path in this 7z"));
     for e in &archive.files {
         if e.is_anti_item {
             continue;
@@ -68,8 +70,8 @@ fn check_sevenz_entries(archive: &sevenz_rust2::Archive) -> Result<u64> {
         let rel = crate::bundle::safe_rel_path(name.trim_end_matches('/'))?;
         // as a zip's (library::unpack): a name twice once case is folded would replace the first on Windows and macOS,
         // and a device name (CON, NUL, AUX...) writes to the device, leaving the file missing
-        if !folded.insert(crate::modpack::pack::fold_name(rel)) || rel.split('/').any(crate::modpack::pack::windows_device) {
-            return Err(Error::new(ErrorCode::Refused, format!("{name}: a duplicate or reserved path in this 7z")));
+        if folded.insert(crate::modpack::pack::fold_name(rel), e.is_directory).is_some() || rel.split('/').any(crate::modpack::pack::windows_device) {
+            return Err(bad_name(&name));
         }
         let rel_path = Path::new(rel);
         if rel_path.components().count() > MAX_IMPORT_DEPTH {
@@ -93,6 +95,14 @@ fn check_sevenz_entries(archive: &sevenz_rust2::Archive) -> Result<u64> {
                 return Err(limit_error("sevenzSize", "Expanded 7z is too large (limit: under 4 GiB per file, 4 GiB total)."));
             }
             total += e.size;
+        }
+    }
+    // Check implicit folders too, whichever entry came first. A file cannot contain another entry.
+    for name in folded.keys() {
+        for (i, _) in name.match_indices('/') {
+            if folded.get(&name[..i]) == Some(&false) {
+                return Err(bad_name(&name[..i]));
+            }
         }
     }
     Ok(total)
@@ -398,6 +408,21 @@ mod sevenz_name_tests {
             w.push_archive_entry(ArchiveEntry::new_file(n), Some(&b"x"[..])).unwrap();
         }
         w.finish().unwrap();
+    }
+
+    #[test]
+    fn review_move_a_7z_file_cannot_also_be_a_folder() {
+        let dir = std::env::temp_dir().join(format!("kiln-7z-tree-{}", crate::util::uuid_v4().unwrap()));
+        let dest = dir.join("dest");
+        std::fs::create_dir_all(&dest).unwrap();
+        for (case, names) in [("first", ["mods/a", "mods/a/b"]), ("last", ["mods/A/b", "mods/a"])] {
+            let p = dir.join(format!("{case}.7z"));
+            archive(&p, &names);
+            let refused = super::unpack_sevenz(&p, &dest);
+            let empty = std::fs::read_dir(&dest).unwrap().next().is_none();
+            assert!(empty && refused.is_err(), "{case}: {refused:?}, empty: {empty}");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// As a zip's names (library::unpack): one name twice once case is folded (on Windows and macOS the second would
