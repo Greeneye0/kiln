@@ -122,6 +122,8 @@ A script error or an endless loop does not crash or freeze the game. EMF runs ev
   `pcall` cannot catch that stop. Waiting is not running: when your script waits for a disk or for a slow `emf` call,
   at most about 50 ms of that wait counts. A step that took long is named in the log (`slow: ... took ... ms`) and the
   mod keeps running.
+- The one thing outside this limit is a `__gc` finalizer (a function in a metatable that Lua calls when it frees an
+  object). It works, and the log names it once, but an endless loop in one freezes the game.
 - A Lua mod may use up to 256 MB of memory. Past that the call fails with "not enough memory" and the mod is paused
   the same way.
 - `require` loads `.lua` files from the mod's own folder. Only Lua source runs: precompiled chunks are refused.
