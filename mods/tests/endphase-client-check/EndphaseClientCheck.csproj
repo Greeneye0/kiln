@@ -8,9 +8,9 @@
     <KilnModId>endphase-client-check</KilnModId>
     <KilnModName>End phase client check</KilnModName>
     <Version>0.1.0</Version>
-    <Description>Test mod: /look sets character overlays, /decal lays ground decals, Ctrl+F12 arms a hold probe on Escape.</Description>
+    <Description>Use /check next in a disposable world for the guided client checks.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <KilnServices>Visuals;Vfx;Blocks;Chat;Spawn;World;Client;Ui</KilnServices>
+    <KilnServices>Visuals;Vfx;Blocks;Chat;Spawn;World;Client;Ui;Quests;Items;Saves;Players;Gameplay;Markers;Map;Audio</KilnServices>
     <KilnSide>both</KilnSide>
     <KilnClients>mod</KilnClients>
   </PropertyGroup>
