@@ -149,7 +149,7 @@ dev.26+ (not seen by a player): a mod's own **player animation states** come fro
 (`{"format": 1, "states": {"my-slash": {"clip": "my_slash", "like": "Attack_Sword_Shield_01"}}}`), merged into the
 player's graph at boot, never hot-reloaded; the mod needs `"side": "both"`, `"clients": "mod"` and its cook on the server.
 Sequences enter them: a weapon's `Moves` or a cast's `Animation` names them ([blocks.md](blocks.md)). `Kiln.PlayerAnim`'s
-`PlayerAnimStates` (any thread) only reads: `Available`, `Graph`, `GraphHash`, `Find(mod, name)`, `FindGameStates(name)`,
+`PlayerAnimStates` (any thread) has these reads: `Available`, `Graph`, `GraphHash`, `Find(mod, name)`, `FindGameStates(name)`,
 `All`, `GuidOf(mod, name)`, `IdOf(guid)`. dev.33.22+: `PlayerAnimStates.Define` adds a state from your mod's `OnBoot`
 (`Pending` until the graph is merged, `Refused` with a reason); `DefinePose` / `DefinePlayerPose` (33.28+) with
 `RequestPose` play a full-body pose; `ActorAnimations` holds a sequence, locomotion or graph number on a creature or
@@ -158,6 +158,7 @@ villager. The player graph's key cannot be overridden (`Assets.Override`/`Regist
 ```csharp
 public override void OnBoot(BootContext boot)   // manifest: "boot": true, "side": "both", "clients": "mod"
 {
+    if (!Capabilities.Is("anim.player_states")) return;
     var lunge = PlayerAnimStates.Define(new("lunge", "lunge", "SM_Main/Parry_FullBody") { BlendIn = 0.25f });
     if (lunge.Status == PlayerAnimStateStatus.Refused) Log.Warn($"lunge: {lunge.Reason}");
 }

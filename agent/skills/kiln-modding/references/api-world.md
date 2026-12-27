@@ -85,21 +85,46 @@ caller's existing authorization. On restores the captured preset, off withdraws 
 
 ## New in dev.33
 
-One line each; the generated API reference has every member. Server unless it says otherwise. Much of this was tried only
+These are separate examples. The generated API reference has every member. Server unless it says otherwise. Much of this was tried only
 in tests and on test servers: check [versions.md](versions.md) before you promise a player how it looks.
 
 ```csharp
 // A downed player waits for a revive (dev.33.23+): PlayerDownedEvent, PlayerRevivedEvent, PlayerGaveUpEvent.
-if (Players.IsDowned(player)) await Players.Revive(player, 0.5f, reviver);
+if (Capabilities.Is("players.revive") && Players.IsDowned(player))
+{
+    var revive = await Players.Revive(player, 0.5f, reviver);
+    if (!revive.Ok) Log.Warn($"revive refused: {revive.Reason}");
+}
 // A hit of one element (33.23+). A creature's own health maximum (33.28+).
-await Combat.DamageOfKind(target, 40, DamageType.Fire, attacker);
-Combat.SetMaxHealth(creature, 500);
-// What is there (33.28+): check Ok first, a refusal is a value, not an exception.
-var ground = Queries.GroundHeight(WorldKind.Server, position);
-var cast = Queries.ShapeCast(WorldKind.Server, from, to, CastShape.Ball(0.5));
-var shroud = Queries.ShroudAt(position);   // InShroud, Deadly, Level
-// A sight only your mod's code creates (33.37+): a column of rising air.
-var air = AirCurrents.Create(new AirColumn(Foot: position, Ceiling: 40, Radius: 6, Speed: 8, Duration: 30));
+if (Combat.Available)
+{
+    var hit = await Combat.DamageOfKind(target, 40, DamageType.Fire, attacker);
+    if (!hit.Ok) Log.Warn($"hit refused: {hit.Reason}");
+}
+if (Capabilities.Is("combat.max_health"))
+{
+    var health = Combat.SetMaxHealth(creature, 500);
+    if (!health.Ok) Log.Warn($"health change refused: {health.Reason}");
+}
+// Ground, obstacles and Shroud (33.28+). Check Ok before using a reading.
+if (Capabilities.Is("queries.cells"))
+{
+    var ground = Queries.GroundHeight(WorldKind.Server, position);
+    if (!ground.Ok) Log.Warn($"ground: {ground.Reason}");
+    var cast = Queries.ShapeCast(WorldKind.Server, from, to, CastShape.Ball(0.5));
+    if (!cast.Ok) Log.Warn($"cast: {cast.Reason}");
+}
+if (Capabilities.Is("queries.shroud"))
+{
+    var shroud = Queries.ShroudAt(position);
+    if (!shroud.Ok) Log.Warn($"Shroud: {shroud.Reason}");
+}
+// A 40 metre updraft for gliders (33.37+). Ceiling is a world height.
+if (Capabilities.Is("rules.air_currents"))
+{
+    var air = AirCurrents.Create(new AirColumn(position, position.Y + 40, Radius: 6, Speed: 8, Duration: 30));
+    if (!air.Active) Log.Warn("The updraft did not start.");
+}
 ```
 
 Also new: `Offers.TryReplace` (33.31+) and `OfferOptions` `Reach` / `From`, `Offers.PickOf` (33.37+);
@@ -117,19 +142,21 @@ The seat steers the mount by the rider's own movement. Flying on it is 33.28+, e
 saddle motion and direct driving (`CreatureControl.DriveGround`) are in
 `docs/kiln/modding/controlled-creatures.md` and `docs/kiln/services/ride-seats.md`.
 ```csharp
-// Server tick thread. `creature` is a live creature of your mod; `using System.Numerics;`.
-if (!Capabilities.Is("attachments.player")) return;
-Offers.Add(creature, "Ride", OfferVerbs.Sit, accepted =>
+using System.Numerics;
+
+// Server tick thread. creature is the EntityId of a live creature of your mod.
+if (!Offers.Available || !Capabilities.Is("attachments.player")) return;
+if (!Offers.TryAdd(creature, "Ride", OfferVerbs.Sit, accepted =>
 {
     if (Attachments.Capture(EntityRef.Of(creature)) is not { } body) return;
     var saddle = new AttachmentOffset(new Vector3(0, 1.6f, 0), Quaternion.Identity);
     var ride = RideSeats.Board(new RideSeat(body, saddle, BoardingRange: 3, InheritScale: true), accepted.Player);
     if (ride.Status == RideStatus.Refused) Log.Info($"no ride: {ride.Reason}");   // a new body: try again a few steps later
-});
+}, out var reason)) Log.Warn($"ride offer refused: {reason}");
 ```
 A rider gets off with one press; `RideSeats.End(ride.Id)` ends a ride from code.
 **A tamed pet as a mount** ([api-pets.md](api-pets.md)): its body is `Pets.Get(petId)?.Body` (an `EntityRef`: capture that
-one; `Offers.Add` takes its `Id`). The ride pauses the pet's following and fighting, which start again after it; an order
+one; `Offers.TryAdd` takes its `Id`). The ride pauses the pet's following and fighting, which start again after it; an order
 given during the ride waits.
 
 ## Damage and attack speed (dev.31.30+, dev.32.9)

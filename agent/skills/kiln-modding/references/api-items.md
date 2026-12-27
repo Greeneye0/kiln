@@ -299,9 +299,17 @@ in the server mod's `OnLoad`. On the server tick, pass a backpack snapshot from 
 Use `ExtraEquipmentChangedEvent` for changes, including restores, and supply your own effects. The client
 reads `Items.LocalExtraEquipment`. See Extra equipment slots in `docs/kiln/modding/inventory.md`.
 ```csharp
-// In OnLoad. `charm` is the ItemId of your mod's own item: its icon, and the only item the slot takes.
-if (!PlayerStorage.Available) return;
-_charm = Items.RegisterEquipmentSlot("charm", "Charm", charm, StorageFilter.Items(charm), group: "Accessories");
-// Later, on the server tick thread:
-if (_charm.Equipped(player) is { } worn) Log.Info($"wearing {worn.DisplayName}");
+private ExtraEquipmentSlot? _charm;
+
+public override void OnLoad()
+{
+    // charm is the ItemId of your mod's own item, both the icon and the only item the slot takes.
+    if (!PlayerStorage.Available) return;
+    _charm = Items.RegisterEquipmentSlot("charm", "Charm", charm, StorageFilter.Items(charm), group: "Accessories");
+}
+
+private void CheckCharm(EntityId player)  // call on the server tick thread
+{
+    if (_charm?.Equipped(player) is { } worn) Log.Info($"wearing {worn.DisplayName}");
+}
 ```

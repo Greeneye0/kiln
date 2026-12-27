@@ -212,15 +212,18 @@ A panel with a list (client; `KILNX033`; the screen made and the key registered 
 private readonly UiScrollList _list = new();          // one per list, kept across frames
 private readonly List<string> _homes = new() { "Harbour", "Ridge" };
 
-var screen = Ui.Screen("Homes", ui =>
+public override void OnLoad()
 {
-    if (!_list.Begin(ui, "homes", _homes.Count, 60)) return;
-    foreach (var i in _list.Visible)                  // only the rows on screen
-        if (ui.ListRow("home" + i, new UiRowContent { Title = _homes[i] }, new() { Selected = i == _list.Selected }))
-            _list.Selected = i;
-    _list.End();
-});
-KeyBindings.Register("mymod.homes", "F8", () => screen.Toggle(), "My homes");
+    var screen = Ui.Screen("Homes", ui =>
+    {
+        if (!_list.Begin(ui, "homes", _homes.Count, 60)) return;
+        foreach (var i in _list.Visible)                  // only the rows on screen
+            if (ui.ListRow("home" + i, new UiRowContent { Title = _homes[i] }, new() { Selected = i == _list.Selected }))
+                _list.Selected = i;
+        _list.End();
+    });
+    KeyBindings.Register("mymod.homes", "F8", () => screen.Toggle(), "My homes");
+}
 ```
 
 ## The game's key-hint bar and compass (dev.32.13+)

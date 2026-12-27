@@ -37,6 +37,7 @@ dev.33+ events: `PlayerDownedEvent`, `PlayerRevivedEvent`, `PlayerGaveUpEvent` (
 `CreatureModelChangedEvent`, `PlayerSettingChangedEvent`, `GameSoundEvent` (33.28+). A hit you cancel is offered again
 in every step the swing stays on the target: since 33.31 `EntityHurtEvent.IsRepeat` marks those.
 ```csharp
+private int _hits;
 [Subscribe] private void OnDown(PlayerDownedEvent e) => Log.Info($"{e.Player} is down");
 [Subscribe] private void OnHit(EntityHurtEvent e) { if (!e.IsRepeat) _hits++; }
 ```
