@@ -168,6 +168,35 @@ public unsafe class LookTests : IDisposable
     }
 
     [Fact]
+    public void A_file_missing_during_a_retry_does_not_turn_the_stand_ins_into_saved_settings()
+    {
+        var path = PlayerLook.PathOverride = Path.Combine(_dir, "kiln.json");
+        File.WriteAllText(path, Mine);
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None)) PlayerLook.Poll();
+        PlayerLook.Change(PlayerLook.Current with { Opacity = 0.5f });
+        File.Move(path, path + ".held");
+        PlayerLook.FlushSave();
+        Assert.False(File.Exists(path));
+        File.Move(path + ".held", path);
+        PlayerLook.Poll();
+        Assert.Equal(PlayerLook.Parse(Mine) with { Opacity = 0.5f }, PlayerLook.Read(path));
+    }
+
+    [Fact]
+    public void A_failed_save_after_the_first_read_is_retried_without_losing_other_settings()
+    {
+        if (!OperatingSystem.IsWindows()) return; // deny delete sharing, allow the retrying read
+        var path = PlayerLook.PathOverride = Path.Combine(_dir, "kiln.json");
+        File.WriteAllText(path, Mine);
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None)) PlayerLook.Poll();
+        PlayerLook.Change(PlayerLook.Current with { Opacity = 0.5f });
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read)) PlayerLook.FlushSave();
+        Assert.Equal(Mine, File.ReadAllText(path));
+        PlayerLook.Poll();
+        Assert.Equal(PlayerLook.Parse(Mine) with { Opacity = 0.5f }, PlayerLook.Read(path));
+    }
+
+    [Fact]
     public void A_kiln_json_that_can_be_read_again_is_read_although_it_did_not_change()
     {
         var path = PlayerLook.PathOverride = Path.Combine(_dir, "kiln.json");
