@@ -157,6 +157,8 @@ struct Layout {
     int64_t ui_bundle = 0;       // preview/ui.bundle (0xc8)
     int64_t ui_config = 0;       // ui/ui.config
     int64_t label_style = 0;     // ui/xp.labelStyle
+    int64_t text_options{}, layout_width{}, layout_height{};
+    bool measure_ok{};
     int64_t scope_node = 0;      // ui/scope.node (0x08)
     int64_t node_pos = 0;        // ui/node.pos (0x70)
     int64_t node_rect = 0;       // ui/node.rect (0x114)
@@ -366,6 +368,13 @@ void resolve_layout_once() {
     cst("preview/ui.bundle", &L.ui_bundle);
     cst("ui/ui.config", &L.ui_config);
     cst("ui/xp.labelStyle", &L.label_style);
+    constexpr char measure[] = "ui.native_pass.measure";
+    int64_t last{};
+    L.measure_ok = g_api->feature && g_api->feature({measure, sizeof measure - 1}) &&
+        cst("ui/text.options", &L.text_options) && cst("ui/text.lastDword", &last) &&
+        cst("ui/layout.width", &L.layout_width) && cst("ui/layout.height", &L.layout_height) &&
+        L.text_options > 0 && L.text_options + 16 <= last && last <= int64_t(kLabelDescBytes) - 4 &&
+        L.layout_width > 0 && L.layout_height == L.layout_width + 4;
     cst("ui/scope.node", &L.scope_node);
     cst("ui/node.pos", &L.node_pos);
     cst("ui/node.rect", &L.node_rect);
@@ -1088,16 +1097,59 @@ public:
         return r.ok() ? KILN_OK : KILN_ERR_INTERNAL;
     }
 
+    const uint8_t* text_style(const KilnUiNativeTextStyle& style) {
+        const Layout& L = rt().L;
+        uint8_t* bundle = read_ui_bundle();
+        if (!bundle || (!style.flags && !L.label_style)) return nullptr;
+        uint32_t label_style = static_cast<uint32_t>(L.label_style);
+        if (style.flags && !bundle_fields_.style_offset(style.flags, label_style)) return nullptr;
+        return bundle + label_style;
+    }
+
+    static void apply_text_style(uint8_t* label, const KilnUiNativeTextStyle& style) {
+        // The flag also selects the player's text scale when resolving the layout.
+        label[kLabelCustomColorFlagOff] = 1;
+        std::memcpy(label + kLabelColorRgbaOff, &style.rgba, sizeof(style.rgba));
+        std::memcpy(label + kLabelColorAlphaOff, &style.alpha, sizeof(style.alpha));
+    }
+
+    KilnResult measure_text(std::string_view text, float width, const KilnUiNativeTextStyle& style,
+                            float out[2]) override {
+        const auto* api = native_pass_gf_api();
+        const Layout& L = rt().L;
+        void* app{};
+        if (!api || !L.measure_ok || !gf::ui::nativeTextLine::is_resolved(api) ||
+            !gf::ui::nativeTextLayout::is_resolved(api) || !peek(L.ui_app, app) || !app) return KILN_ERR_UNAVAILABLE;
+        const auto* font = text_style(style);
+        if (!font) return KILN_ERR_UNAVAILABLE;
+
+        // The line constructor closes its own child scope. Use its actual style and font overrides, then
+        // ask the same layout cache as NativeTextDraw, without emitting a label or retaining the text.
+        const GameText gt{text.data(), text.size(), fnv64_signed(text)};
+        alignas(16) uint8_t label[kLabelDescBytes]{};
+        if (!gf::ui::nativeTextLine::call(api, g_owner, label, &gt, font, style.variant).ok()) return KILN_ERR_INTERNAL;
+        apply_text_style(label, style);
+        auto* options = label + L.text_options;
+        const float bounds[]{width, 0.f, width, 0.f};
+        std::memcpy(options, bounds, sizeof bounds);
+        const auto result = gf::ui::nativeTextLayout::call(api, g_owner, app, &gt, options);
+        std::array<float, 2> size{};
+        if (!result.ok() || !result.value ||
+            !peek(reinterpret_cast<uintptr_t>(result.value) + L.layout_width, size) ||
+            !std::isfinite(size[0]) || !std::isfinite(size[1]) || size[0] < 0 || size[1] < 0) return KILN_ERR_UNAVAILABLE;
+        out[0] = size[0];
+        out[1] = size[1];
+        return KILN_OK;
+    }
+
     KilnResult draw_text(float x, float y, float w, float h, std::string_view text,
                          const KilnUiNativeTextStyle& style) override {
         const auto* gf_api = native_pass_gf_api();
         const Layout& L = rt().L;
         if (!gf_api || !gf::ui::nativeTextLine::is_resolved(gf_api) || !gf::ui::nativeTextDraw::is_resolved(gf_api))
             return KILN_ERR_UNAVAILABLE;
-        uint8_t* bundle = read_ui_bundle();
-        if (!bundle || (!style.flags && !L.label_style)) return KILN_ERR_UNAVAILABLE;
-        uint32_t label_style = static_cast<uint32_t>(L.label_style);
-        if (style.flags && !bundle_fields_.style_offset(style.flags, label_style)) return KILN_ERR_UNAVAILABLE;
+        const auto* font = text_style(style);
+        if (!font) return KILN_ERR_UNAVAILABLE;
 
         alignas(16) uint8_t box[kui::native_pass::kBoxSlotBytes]{};
         float rect[4]{};
@@ -1105,7 +1157,7 @@ public:
 
         const GameText gt = rt().strings.make(text);
         alignas(16) uint8_t label[kLabelDescBytes]{};
-        const auto lr = gf::ui::nativeTextLine::call(gf_api, g_owner, label, &gt, bundle + label_style,
+        const auto lr = gf::ui::nativeTextLine::call(gf_api, g_owner, label, &gt, font,
                                                      style.variant);
         if (lr.ok()) {
             const uint16_t align_word = style.align == KILN_UI_NATIVE_ALIGN_CENTER ? 0x0202u
@@ -1117,9 +1169,7 @@ public:
                 poke(handle + kNodeAlignOff, align_word);
                 poke(handle + kNodeAnchorOff, pack_f2(1.0f, 0.0f));
             }
-            label[kLabelCustomColorFlagOff] = 1;
-            std::memcpy(label + kLabelColorRgbaOff, &style.rgba, sizeof(style.rgba));
-            std::memcpy(label + kLabelColorAlphaOff, &style.alpha, sizeof(style.alpha));
+            apply_text_style(label, style);
             (void)gf::ui::nativeTextDraw::call(gf_api, g_owner, label);
         }
         end_box(box);
@@ -1670,6 +1720,11 @@ KilnResult KILN_CALL t_read_bundle(uint32_t kind, KilnStr path, KilnUiNativeBund
     catch (...) { return KILN_ERR_INTERNAL; }
 }
 
+KilnResult KILN_CALL t_measure_text(KilnStr text, float width, const KilnUiNativeTextStyle* style, float out[2]) {
+    try { return core().measure_text(text, width, style, out); }
+    catch (...) { return KILN_ERR_INTERNAL; }
+}
+
 const KilnUiNativeApi kTable = {
     {sizeof(KilnUiNativeApi), KILN_UI_NATIVE_VERSION},
     &t_status,
@@ -1708,6 +1763,7 @@ const KilnUiNativeApi kTable = {
     &native_images::picture_overlay,
     &t_draw_picture,
     &t_read_bundle,
+    &t_measure_text,
 };
 
 }  // namespace kui::native_pass_impl

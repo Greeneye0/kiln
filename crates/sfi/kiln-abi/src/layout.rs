@@ -11786,7 +11786,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_ui_native::KilnUiNativeStatus, auto_closed) == 64);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_native::KilnUiNativeStatus, hints_restored) == 72);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_native::KilnUiNativeStatus, reason) == 80);
-    assert!(core::mem::size_of::<crate::services::kiln_ui_native::KilnUiNativeApi>() == 296);
+    assert!(core::mem::size_of::<crate::services::kiln_ui_native::KilnUiNativeApi>() == 304);
     assert!(core::mem::align_of::<crate::services::kiln_ui_native::KilnUiNativeApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_native::KilnUiNativeApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_native::KilnUiNativeApi, status) == 8);
@@ -11825,6 +11825,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_ui_native::KilnUiNativeApi, picture_overlay) == 272);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_native::KilnUiNativeApi, draw_picture) == 280);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_native::KilnUiNativeApi, read_bundle) == 288);
+    assert!(core::mem::offset_of!(crate::services::kiln_ui_native::KilnUiNativeApi, measure_text) == 296);
     assert!(core::mem::size_of::<crate::services::kiln_ui_playerbars::KilnUiPlayerBarSnapshot>() == 80);
     assert!(core::mem::align_of::<crate::services::kiln_ui_playerbars::KilnUiPlayerBarSnapshot>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_playerbars::KilnUiPlayerBarSnapshot, size) == 0);

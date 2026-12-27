@@ -253,6 +253,12 @@ inline constexpr KilnSigArg kParams_Ui_NativeTextLine[] = {
     {{"mode", 4}, KILN_SIG_U32, 4u},
 };
 
+inline constexpr KilnSigArg kParams_Ui_NativeTextLayout[] = {
+    {{"uiRoot", 6}, KILN_SIG_PTR, 8u},
+    {{"text", 4}, KILN_SIG_PTR, 8u},
+    {{"options", 7}, KILN_SIG_PTR, 8u},
+};
+
 inline constexpr KilnSigArg kParams_Ui_NativeTextDraw[] = {
     {{"textObj", 7}, KILN_SIG_PTR, 8u},
 };
@@ -5709,6 +5715,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"ui.nodeFixedWidth", "UI Node Fixed Width", "ui/screen_rows.FlameAltar.ValueWidth", "ui.screen_rows.FlameAltar", 0x0036001cu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"ui.screenValueRow", "Screen Value Row Draw", "ui/screen_rows.FlameAltar.ValueRow", "ui.screen_rows.FlameAltar", 0x0036001du, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"ui.nativeTextLine", "Native Text Line Build", "ui/NativeTextLine", "", 0x0036001eu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL, 4u, 0u, KILN_SIG_PTR, 8u, false, kTaps_Ui_NativeTextLine, 1u},
+    {"ui.nativeTextLayout", "Native Text Layout", "ui/NativeTextLayout", "", 0x003604feu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"ui.nativeTextDraw", "Native Text Line Draw", "ui/NativeTextDraw", "", 0x0036001fu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"ui.mainMenuFooter", "Main Menu Footer", "ui/MainMenuFooter", "ui.menu_footer", 0x00360020u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OVERRIDE, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"ui.preGameGoTo", "PreGame Go To Page", "ui/PreGameGoTo", "", 0x00360021u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
@@ -6664,6 +6671,7 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 2u, kParams_Ui_NodeFixedWidth, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_Ui_ScreenValueRow, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 4u, kParams_Ui_NativeTextLine, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Ui_NativeTextLayout, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 1u, kParams_Ui_NativeTextDraw, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Ui_PreGameGoTo, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},

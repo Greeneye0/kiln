@@ -1177,6 +1177,37 @@
       ]
     },
     {
+      "id": "ui.nativeTextLayout",
+      "displayName": "Native Text Layout",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/NativeTextLayout",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Lays out a borrowed GameText view with the current UI font and constraints. Read the returned layout immediately on the UI thread.",
+      "params": [
+        {
+          "name": "uiRoot",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "text",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "options",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
       "id": "ui.nativeTextDraw",
       "displayName": "Native Text Line Draw",
       "side": "client",

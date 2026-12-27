@@ -3,6 +3,32 @@
   "side": "client",
   "comment": "kiln.ui.native v1 (native/services/ui/native_pass.{h,cpp}, Kiln 1.0): drawing inside the game's own UI passes with automatic widget/layer/draw-order unwind and UI owner key-hint cleanup. After Greeneye's MIT mods (Copyright (c) 2026 Greeneye0: Air Time 1.0.3, Radiance 1.3.2, Deshrouded 1.0.7, Find 1.2.27, Auto Loot 1.3.0, Worst Map 1.4.7). Settings rows add entries to the UI owner's 16-entry key-hint array (ui/hint.list, stride ui/hint.entry, count byte at ui/hint.count = ui/hint.list + 16 * ui/hint.entry); Kiln snapshots and restores that count byte around every pass so the game never asserts SmallDynamicArray overflow. Draw order writes ctx + ui/ctx.draw_key (0x6ce8), drawList + ui/dl.draw_key (0x35214) and resets drawList + ui/dl.xform_flag (0x352d2) to start a fresh batch; named-layer lookup reads the context's pass counter at ctx + ui/ctx.pass (0x6cec). ui/SettingOptionBool is doSettingOptionWidget<bool>, captured from a settings screen's call site.",
   "symbols": {
+    "@ui/TextDraw.layout": {
+      "comment": "The draw path takes the laid-out size from the first two floats it adds to the node's margins.",
+      "find": [
+        {
+          "scope": { "symbol": "ui/NativeTextDraw", "size": 96 },
+          "pattern": "48 8B F9 E8 {ui/TextPrepare:rel32} 48 8B F0 48 85 C0 0F 84"
+        },
+        {
+          "scope": { "symbol": "ui/NativeTextDraw", "size": 192 },
+          "pattern": "F3 0F 58 30 F3 44 0F 58 40 04 F3 0F 58 76 {ui/layout.width:d8} F3 44 0F 58 46 {ui/layout.height:d8}"
+        }
+      ]
+    },
+    "@ui/TextPrepare.layout": {
+      "comment": "The label holds the available size and the size constraint followed by the resolved text style. Call the layout cache without painting.",
+      "find": [
+        {
+          "scope": { "symbol": "ui/TextPrepare", "size": 176 },
+          "pattern": "80 7F 3A 00 48 8D 77 {ui/text.options:d8} F3 44 0F 10 10 F3 44 0F 10 58 04"
+        },
+        {
+          "scope": { "symbol": "ui/TextPrepare", "size": 704 },
+          "pattern": "48 8B 0D {ui/UiApp:rel32} 48 8D 54 24 40 4C 8B C6 E8 {ui/NativeTextLayout:rel32} 4C 8D 9C 24"
+        }
+      ]
+    },
     "ui/NativeScreenBegin": {
       "comment": "GameUiFrame's UiState switch, the same load as @ui/GameUiFrame.fields. Inside the live frame, before the selected screen runs.",
       "find": [
@@ -49,6 +75,9 @@
     }
   },
   "constants": {
+    "ui/text.options": { "min_votes": 1 },
+    "ui/layout.width": { "min_votes": 1 },
+    "ui/layout.height": { "min_votes": 1 },
     "ui/hint.entry": {
       "min_votes": 1
     },
@@ -80,6 +109,11 @@
     }
   },
   "features": {
+    "ui.native_pass.measure": {
+      "symbols": ["ui/NativeTextLayout", "ui/UiApp", "@ui/TextDraw.layout", "@ui/TextPrepare.layout",
+                  "@ui/NativeTextLine.extent", "@ui/NativeTextSetup.extent", "@ui/UiChildFrame.extent"],
+      "constants": ["ui/text.options", "ui/layout.width", "ui/layout.height", "ui/text.lastDword"]
+    },
     "ui.native_pass": {
       "symbols": [
         "@ui/HintList.entry",

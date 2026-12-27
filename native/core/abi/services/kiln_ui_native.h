@@ -330,6 +330,8 @@ typedef struct KilnUiNativeApi {
     KilnResult(KILN_CALL* draw_picture)(float x, float y, float w, float h, KilnHandle picture, uint32_t rgba, float brightness);
     /* Appended in 1.0. Only during a draw pass on the client main thread. Missing or wrong type returns unavailable. */
     KilnResult(KILN_CALL* read_bundle)(uint32_t kind, KilnStr path, KilnUiNativeBundleValue* out);
+    /* Same pass, width and style as draw_text. Borrows UTF-8 for this call. Returns width and height in UI units. */
+    KilnResult(KILN_CALL* measure_text)(KilnStr text, float width, const KilnUiNativeTextStyle* style, float out_size[2]);
 } KilnUiNativeApi;
 
 #ifdef __cplusplus
@@ -363,7 +365,8 @@ KILN_UN_ASSERT(sizeof(KilnUiNativeStatus) == 240 && offsetof(KilnUiNativeStatus,
                "KilnUiNativeStatus v1");
 KILN_UN_ASSERT(sizeof(KilnUiNativeBundleValue) == 32, "KilnUiNativeBundleValue v1");
 KILN_UN_ASSERT(offsetof(KilnUiNativeApi, picture_create) == 248 &&
-               offsetof(KilnUiNativeApi, read_bundle) == 288 && sizeof(KilnUiNativeApi) == 296, "KilnUiNativeApi v1");
+               offsetof(KilnUiNativeApi, read_bundle) == 288 && offsetof(KilnUiNativeApi, measure_text) == 296 &&
+               sizeof(KilnUiNativeApi) == 304, "KilnUiNativeApi v1");
 
 #undef KILN_UN_ASSERT
 #endif /* KILN_UI_NATIVE_H */

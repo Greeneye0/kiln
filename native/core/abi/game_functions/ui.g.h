@@ -2530,6 +2530,76 @@ struct tap_body {
 
 }  // namespace ui::nativeTextLine
 
+namespace ui::nativeTextLayout {
+
+inline constexpr const char* kId = "ui.nativeTextLayout";
+inline constexpr uint32_t kStableId = 0x003604feu;
+inline constexpr const char* kSymbol = "ui/NativeTextLayout";
+inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
+inline constexpr uint32_t kThread = KILN_GF_THREAD_CLIENT_MAIN;
+inline constexpr uint32_t kModes = KILN_GF_MODE_CALL;
+inline constexpr uint32_t kStability = KILN_GF_STABILITY_INTERNAL;
+
+inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::is_resolved(kStableId, api);
+}
+inline uintptr_t address(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::address_of(kStableId, api);
+}
+
+struct Event {
+    void* const uiRoot;
+    const void* const text;
+    const void* const options;
+    uintptr_t caller() const noexcept { return caller_; }
+    bool cancelled() const noexcept { return (flags_ & KILN_GF_CALL_CANCELLED) != 0; }
+    void* result() const noexcept { return result_; }
+    explicit Event(const KilnGameFuncCall* kiln_call_) noexcept
+        : uiRoot(detail::read_arg<void*, 0>(kiln_call_->frame)), text(detail::read_arg<const void*, 1>(kiln_call_->frame)), options(detail::read_arg<const void*, 2>(kiln_call_->frame)), caller_(kiln_call_->caller), flags_(kiln_call_->flags), result_(detail::read_ret<void*>(kiln_call_->frame)) {}
+
+private:
+    uintptr_t caller_;
+    uint32_t flags_;
+    void* result_;
+};
+
+inline CallResult<void*> call(const KilnGateFunctionsApi* kiln_api_, KilnOwner kiln_owner_, void* uiRoot, const void* text, const void* options) noexcept {
+    return detail::call_impl<void*, 0, true>(kiln_api_, kiln_owner_, kStableId, std::index_sequence<0, 1, 2>{}, uiRoot, text, options);
+}
+inline CallResult<void*> call(KilnOwner kiln_owner_, void* uiRoot, const void* text, const void* options) noexcept {
+    return call(bound(), kiln_owner_, uiRoot, text, options);
+}
+inline CallResult<void*> call_unhooked(const KilnGateFunctionsApi* kiln_api_, KilnOwner kiln_owner_, void* uiRoot, const void* text, const void* options) noexcept {
+    return detail::call_ex_impl<void*, 0, true>(kiln_api_, kiln_owner_, kStableId, 0, KILN_GF_CALL_EX_BYPASS_ALL, std::index_sequence<0, 1, 2>{}, uiRoot, text, options);
+}
+inline CallResult<void*> call_unhooked(KilnOwner kiln_owner_, void* uiRoot, const void* text, const void* options) noexcept {
+    return call_unhooked(bound(), kiln_owner_, uiRoot, text, options);
+}
+inline CallResult<void*> call_downstream(const KilnGateFunctionsApi* kiln_api_, KilnOwner kiln_owner_, int32_t kiln_below_priority_, void* uiRoot, const void* text, const void* options) noexcept {
+    return detail::call_ex_impl<void*, 0, true>(kiln_api_, kiln_owner_, kStableId, kiln_below_priority_, KILN_GF_CALL_EX_DOWNSTREAM, std::index_sequence<0, 1, 2>{}, uiRoot, text, options);
+}
+inline CallResult<void*> call_downstream(KilnOwner kiln_owner_, int32_t kiln_below_priority_, void* uiRoot, const void* text, const void* options) noexcept {
+    return call_downstream(bound(), kiln_owner_, kiln_below_priority_, uiRoot, text, options);
+}
+
+template <typename Fn> requires std::invocable<Fn&, void*, const void*, const void*>
+inline ScopedFake set_fake(const KilnGateFunctionsApi* api, Fn&& fn) {
+    return detail::set_fake_impl<void*>(api, kStableId, detail::TypeList<void*, const void*, const void*>{}, std::index_sequence<0, 1, 2>{}, std::forward<Fn>(fn));
+}
+template <typename Fn> requires std::invocable<Fn&, void*, const void*, const void*>
+inline ScopedFake set_fake(Fn&& fn) {
+    return set_fake(bound(), std::forward<Fn>(fn));
+}
+
+inline CallResult<void*> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, void* uiRoot, const void* text, const void* options, uintptr_t kiln_caller_ = 0) noexcept {
+    return detail::invoke_test_impl<void*, 0>(kiln_api_, kStableId, kiln_caller_, std::index_sequence<0, 1, 2>{}, uiRoot, text, options);
+}
+inline CallResult<void*> invoke_for_test(void* uiRoot, const void* text, const void* options, uintptr_t kiln_caller_ = 0) noexcept {
+    return invoke_for_test(bound(), uiRoot, text, options, kiln_caller_);
+}
+
+}  // namespace ui::nativeTextLayout
+
 namespace ui::nativeTextDraw {
 
 inline constexpr const char* kId = "ui.nativeTextDraw";

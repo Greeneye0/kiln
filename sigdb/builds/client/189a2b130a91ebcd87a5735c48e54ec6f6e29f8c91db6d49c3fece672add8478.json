@@ -94,9 +94,9 @@
     }
   },
   "declared": {
-    "symbols": 3345,
-    "constants": 3241,
-    "features": 640
+    "symbols": 3349,
+    "constants": 3244,
+    "features": 641
   },
   "features": {
     "abilities.attributes": true,
@@ -647,6 +647,7 @@
     "ui.model_overlay": true,
     "ui.native_images": true,
     "ui.native_pass": true,
+    "ui.native_pass.measure": true,
     "ui.native_pass.option": true,
     "ui.pad_input.dinput": true,
     "ui.pad_triggers.game": true,
@@ -2572,6 +2573,7 @@
     "ui/MeshSubmit": "0x11d6d60",
     "ui/NativeScreenBegin": "0xbdcbeb",
     "ui/NativeTextDraw": "0xb2bf80",
+    "ui/NativeTextLayout": "0xd80e80",
     "ui/NativeTextLine": "0xb244f0",
     "ui/NativeTextLineBody": "0xb2450c",
     "ui/NativeTextLineChildRet": "0xb24519",
@@ -2654,6 +2656,7 @@
     "ui/TextInputDialog.FourthFieldStateCall": "0xcf7dcf",
     "ui/TextInputDialog.SecondFieldStateCall": "0xcf75b0",
     "ui/TextInputDialog.ThirdFieldStateCall": "0xcf75fb",
+    "ui/TextPrepare": "0xb345a0",
     "ui/TileRowBegin": "0xa43dc0",
     "ui/TooltipColorRecipe": "0xc1d89b",
     "ui/TooltipDescRecipe": "0xc1dc57",
@@ -5711,6 +5714,8 @@
     "ui/image.usage_sampled": "0x6",
     "ui/image.usage_tile": "0x46",
     "ui/info.perkIds": "0x65c",
+    "ui/layout.height": "0x1c",
+    "ui/layout.width": "0x18",
     "ui/list.bar": "0xe0",
     "ui/list.bar_cfg_a": "0x124",
     "ui/list.bar_cfg_a_hi": "0x134",
@@ -5839,6 +5844,7 @@
     "ui/sysmenu.column": "0x40",
     "ui/sysmenu.column_node": "0x48",
     "ui/text.lastDword": "0x140",
+    "ui/text.options": "0x28",
     "ui/textline.closed": "0x16",
     "ui/tt.buffNegative": "0xdc14",
     "ui/tt.buffPositive": "0xdc04",
@@ -14722,8 +14728,12 @@
         "@ui/HintList.count": "static",
         "@ui/HintList.entry": "static",
         "@ui/SettingOptionBool.call": "static",
+        "@ui/TextDraw.layout": "static",
+        "@ui/TextPrepare.layout": "static",
         "ui/NativeScreenBegin": "static",
-        "ui/SettingOptionBool": "static"
+        "ui/NativeTextLayout": "static",
+        "ui/SettingOptionBool": "static",
+        "ui/TextPrepare": "static"
       },
       "constants": {
         "ui/ctx.draw_key": "static",
@@ -14733,10 +14743,14 @@
         "ui/hint.drop_at": "static",
         "ui/hint.entry": "static",
         "ui/hint.list": "static",
-        "ui/hint.max": "static"
+        "ui/hint.max": "static",
+        "ui/layout.height": "static",
+        "ui/layout.width": "static",
+        "ui/text.options": "static"
       },
       "features": {
         "ui.native_pass": "static",
+        "ui.native_pass.measure": "static",
         "ui.native_pass.option": "static"
       }
     },

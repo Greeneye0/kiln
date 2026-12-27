@@ -16639,6 +16639,7 @@
             "list_remove": 56,
             "list_set": 40,
             "list_update": 48,
+            "measure_text": 296,
             "picture_create": 248,
             "picture_overlay": 272,
             "picture_release": 264,
@@ -16653,7 +16654,7 @@
             "subscribe": 16,
             "unsubscribe": 24
           },
-          "size": 296
+          "size": 304
         },
         "KilnUiNativeBundleValue": {
           "align": 4,
@@ -16793,7 +16794,7 @@
           "size": 24
         }
       },
-      "sha256": "a76ff4146ff16d0fca7afd56667786eba5376453ccb76270ec53d351998726dc"
+      "sha256": "21fb0af2df23f8319deac83dbb7c9dbfb348b2b4b9ace0f23ea6cdbc4d31b667"
     },
     "native/core/abi/services/kiln_ui_playerbars.h": {
       "function_macros": [],
@@ -19542,7 +19543,7 @@
   },
   "outputs": {
     "src/bindings.rs": "682e38bb88a5d917262c9b618438cd7e31355ee2e06566dfb7723cc5372842c6",
-    "src/layout.rs": "9ccb0c34f6fc2703d6d732fe47d1c9b14020140017215eae6730688bf84e63c1",
+    "src/layout.rs": "955b8c8ab81bbb6515da6526ef82a877ab3f3f5d85644c5c29beee8ea5d44eca",
     "src/services/kiln_abilities.rs": "996c6241cc2957f69d4d1c0718c3f34a4b579088b18ed7ae39d0cae49e6c6882",
     "src/services/kiln_action_speed.rs": "2b261f2e1e6bbd8d349b0ace411311e76668a58609c7bab924c4af5db833cdaf",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -19685,7 +19686,7 @@
     "src/services/kiln_ui_input.rs": "f8bd849164b92f0f918b5faa7c73e38365437c1780b0b25852555d441cde53dd",
     "src/services/kiln_ui_inventory.rs": "0d926c07d14e7a23eb2fd6a29ee444804087d41d9290db17d3bdd4ad192e0d49",
     "src/services/kiln_ui_item_detail.rs": "196b73cac32c28c4a4971df8916aa8d81e90bfe515769965ade4cc7d18c13d18",
-    "src/services/kiln_ui_native.rs": "5795a2940f74be20183add20f7f95e4786fa8829d7a88ac93a578f58b379fe15",
+    "src/services/kiln_ui_native.rs": "3ea6674b9f1a6230f819d216d6863c3dd6bc54b16bdf2e80d21419060e11cc05",
     "src/services/kiln_ui_playerbars.rs": "871fa3b5697acdb81da7c8c1509a7e9ff31ad02843cd1bab65c451dc1bdf077c",
     "src/services/kiln_ui_screenrows.rs": "5f70b7c061715d5a7e2c0e3272e88eaee4011a2885363144baa11bd5d514e233",
     "src/services/kiln_ui_sessions.rs": "7ae0aeec907a221160c9edb00ab1f7ab11c066db94f2ea2128767eaedf1899dd",

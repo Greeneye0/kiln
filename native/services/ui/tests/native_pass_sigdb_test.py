@@ -73,7 +73,7 @@ def build_minimal_doc() -> dict:
     for name in [n for n, d in full.get("symbols", {}).items() if isinstance(d, dict) and "sig" in d and "find" not in d]:
         full.setdefault("sigs", {})[name] = full["symbols"].pop(name)["sig"]
 
-    need_feats = ("ui.native_pass", "ui.native_pass.option")
+    need_feats = ("ui.native_pass", "ui.native_pass.option", "ui.native_pass.measure")
     need_syms = set()
     need_consts = set()
     for fn in need_feats:
@@ -132,6 +132,10 @@ def run_exe(exe: str, minimal_doc: dict) -> None:
     found, consts, feats = Resolver(image, copy.deepcopy(minimal_doc)).run()
 
     ok_pass = bool(feats.get("ui.native_pass"))
+    if build in (27234833, 27410447):
+        check(feats.get("ui.native_pass.measure"), f"{label}: native text layout and label extents")
+        check([consts[k]["value"] for k in ("ui/text.options", "ui/layout.width", "ui/layout.height")] ==
+              [0x28, 0x18, 0x1c], f"{label}: options and result offsets match the draw path")
     ok_opt = bool(feats.get("ui.native_pass.option"))
     h_list = consts.get("ui/hint.list", {}).get("value")
     h_count = consts.get("ui/hint.count", {}).get("value")

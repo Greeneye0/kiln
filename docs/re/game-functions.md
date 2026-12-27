@@ -46,6 +46,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `ui.nodeFixedWidth` | UI Node Fixed Width | client | clientMain | internal | call | `ui.screen_rows.FlameAltar` | `ui/screen_rows.FlameAltar.ValueWidth` | - |
 | `ui.screenValueRow` | Screen Value Row Draw | client | clientMain | internal | call | `ui.screen_rows.FlameAltar` | `ui/screen_rows.FlameAltar.ValueRow` | - |
 | `ui.nativeTextLine` | Native Text Line Build | client | clientMain | service | call | `-` | `ui/NativeTextLine` | body |
+| `ui.nativeTextLayout` | Native Text Layout | client | clientMain | internal | call | `-` | `ui/NativeTextLayout` | - |
 | `ui.nativeTextDraw` | Native Text Line Draw | client | clientMain | service | call | `-` | `ui/NativeTextDraw` | - |
 | `ui.mainMenuFooter` | Main Menu Footer | client | clientMain | internal | override | `ui.menu_footer` | `ui/MainMenuFooter` | - |
 | `ui.preGameGoTo` | PreGame Go To Page | client | clientMain | internal | call | `-` | `ui/PreGameGoTo` | - |
@@ -1315,6 +1316,16 @@ Constructs a native UI text line object from a GameText view and style descripto
 | Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
 |---|---|---|---|---|---|---|
 | `body` | `ui/NativeTextLineBody` | observe | no | `ui.item_detail` | textView:constOpaquePtr (rbx) | - |
+
+### `ui.nativeTextLayout`
+
+Lays out a borrowed GameText view with the current UI font and constraints. Read the returned layout immediately on the UI thread.
+
+- Stable id: `0x003604fe`
+- Symbol: `ui/NativeTextLayout` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: uiRoot: opaquePtr (rcx), text: constOpaquePtr (rdx), options: constOpaquePtr (r8)
+- Returns: `opaquePtr`
 
 ### `ui.nativeTextDraw`
 

@@ -167,6 +167,13 @@ struct FakeBackend final : Backend {
         return KILN_OK;
     }
     uint32_t last_style = 0;
+    KilnResult measure_text(std::string_view text, float width, const KilnUiNativeTextStyle& style,
+                            float out[2]) override {
+        CHECK(text == "Hello" && width == 35 && style.flags == 17 && style.align == KILN_UI_NATIVE_ALIGN_CENTER);
+        out[0] = 30;
+        out[1] = 40;
+        return KILN_OK;
+    }
     KilnResult read_bundle(uint32_t kind, std::string_view path, KilnUiNativeBundleValue& out) override {
         if (kind != KILN_UI_NATIVE_STYLE || path != "namedStyles.defaultStyle") return KILN_ERR_UNAVAILABLE;
         out.style = 17;
@@ -446,6 +453,11 @@ void test_all_widgets() {
         KilnUiNativeBundleValue v{};
         CHECK(c.read_bundle(KILN_UI_NATIVE_STYLE, ks("namedStyles.defaultStyle"), &v) == KILN_OK && v.style == 17);
         ts.flags = v.style;
+        float size[2]{};
+        CHECK(c.measure_text(ks("Hello"), 35, &ts, size) == KILN_OK && size[0] == 30 && size[1] == 40);
+        CHECK(c.measure_text({}, 35, &ts, size) == KILN_OK && size[0] == 0 && size[1] == 0);
+        CHECK(c.measure_text(ks("Hello"), -1, &ts, size) == KILN_ERR_INVALID_ARGUMENT);
+        CHECK(c.measure_text(ks("Hello"), 35, &ts, nullptr) == KILN_ERR_INVALID_ARGUMENT);
         CHECK(c.draw_text(10, 10, 200, 30, ks("Hello"), &ts) == KILN_OK);
 
         uint8_t clicked = 0;
@@ -719,6 +731,8 @@ void test_thread_discipline() {
     // Outside any pass before first dispatch.
     KilnUiNativeBundleValue v{};
     CHECK(c.read_bundle(KILN_UI_NATIVE_STYLE, ks("label"), &v) == KILN_UI_NATIVE_ERR_OUTSIDE_PASS);
+    float measured[2]{};
+    CHECK(c.measure_text(ks("Hello"), 35, nullptr, measured) == KILN_UI_NATIVE_ERR_OUTSIDE_PASS);
     CHECK(c.draw_rect(0, 0, 10, 10, 0xffffffffu, 1.0f) == KILN_UI_NATIVE_ERR_OUTSIDE_PASS);
 
     std::mutex m;

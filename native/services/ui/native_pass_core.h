@@ -142,6 +142,8 @@ struct Backend {
     virtual KilnResult read_bundle(uint32_t kind, std::string_view path, KilnUiNativeBundleValue& out) = 0;
     virtual KilnResult draw_text(float x, float y, float w, float h, std::string_view text,
                                  const KilnUiNativeTextStyle& style) = 0;
+    virtual KilnResult measure_text(std::string_view text, float width, const KilnUiNativeTextStyle& style,
+                                    float out[2]) = 0;
     virtual KilnResult draw_image(float x, float y, float w, float h, uint32_t image_id, uint32_t rgba,
                                   float brightness) = 0;
     virtual KilnResult draw_image_ref(float x, float y, float w, float h, const KilnUiNativeImageRef& ref,
@@ -475,11 +477,7 @@ public:
         return backend_.read_bundle(kind, sv(path), *out);
     }
 
-    KilnResult draw_text(float x, float y, float w, float h, KilnStr text, const KilnUiNativeTextStyle* style) {
-        ActivePass* p = nullptr;
-        if (const KilnResult err = require_active_pass(p); err != KILN_OK) return err;
-        if (!finite_rect(x, y, w, h)) return KILN_ERR_INVALID_ARGUMENT;
-        KilnUiNativeTextStyle st{};
+    static KilnResult text_style(const KilnUiNativeTextStyle* style, KilnUiNativeTextStyle& st) {
         st.size = sizeof(st);
         st.rgba = 0xffffffffu;
         st.alpha = 1.0f;
@@ -494,7 +492,27 @@ public:
             if (!std::isfinite(st.alpha)) return KILN_ERR_INVALID_ARGUMENT;
             if (st.align > KILN_UI_NATIVE_ALIGN_RIGHT) return KILN_ERR_INVALID_ARGUMENT;
         }
+        return KILN_OK;
+    }
+
+    KilnResult draw_text(float x, float y, float w, float h, KilnStr text, const KilnUiNativeTextStyle* style) {
+        ActivePass* p = nullptr;
+        if (const KilnResult err = require_active_pass(p); err != KILN_OK) return err;
+        if (!finite_rect(x, y, w, h)) return KILN_ERR_INVALID_ARGUMENT;
+        KilnUiNativeTextStyle st{};
+        if (const auto err = text_style(style, st); err != KILN_OK) return err;
         return backend_.draw_text(x, y, w, h, sv(text), st);
+    }
+
+    KilnResult measure_text(KilnStr text, float width, const KilnUiNativeTextStyle* style, float out[2]) {
+        ActivePass* p = nullptr;
+        if (const KilnResult err = require_active_pass(p); err != KILN_OK) return err;
+        if (!out || (!text.ptr && text.len) || !std::isfinite(width) || width <= 0) return KILN_ERR_INVALID_ARGUMENT;
+        out[0] = out[1] = 0;
+        KilnUiNativeTextStyle st{};
+        if (const auto err = text_style(style, st); err != KILN_OK) return err;
+        if (!text.len) return KILN_OK;
+        return backend_.measure_text(sv(text), width, st, out);
     }
 
     KilnResult draw_picture(float x, float y, float w, float h, KilnHandle picture, uint32_t rgba, float brightness) {
