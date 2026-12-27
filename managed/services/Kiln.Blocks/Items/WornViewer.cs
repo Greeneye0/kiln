@@ -187,10 +187,13 @@ internal sealed class WornViewer : IWornViewer, IDisposable
             else
             {
                 _equipment.Remove(who);
-                if (PlayerStates.Read(who) is not { } state || state.Check(PlayerStateId.Dead) != false ||
-                    state.Is(PlayerStateId.Invisible) || state.Health == 0) return;
+                // A guest's game may not know another player's state. What it draws of them (the masks below) says what
+                // shows then; only their own body, and a host's roster, waits until it can be read.
+                var state = PlayerStates.Read(who);
+                if (watched ? state?.Check(PlayerStateId.Dead) != false : state?.Check(PlayerStateId.Dead) == true) return;
+                if (state != null && (state.Is(PlayerStateId.Invisible) || state.Health == 0)) return;
                 var flags = PlayerStates.GearVisibilityOf(who);
-                shown = flags?.Shown ?? PlayerGearSlots.None;
+                shown = flags?.Shown ?? (watched ? PlayerGearSlots.None : PlayerGearSlots.All);
                 slots = PlayerStates.EquipmentOf(who);
                 if (watched && slots != null && flags != null)
                     _equipment[who] = new(slots, shown, cached ? ulong.MaxValue : step + 64);
