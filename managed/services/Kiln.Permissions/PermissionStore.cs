@@ -128,7 +128,7 @@ internal static class PermissionStore
                 {
                     model = PermissionModel.Default();
                     model.ServerGroups = serverGroups;
-                    Write(model);
+                    Write(model, null, null);
                     fileChanged = !first;
                     Backend.Current.Log(0, LogLevel.Info, $"permissions: wrote the default {FilePath}");
                 }
@@ -150,7 +150,8 @@ internal static class PermissionStore
                     _stamp = default;
                     return;
                 }
-                if (text != _lastText && text != _badText)
+                if (text == _lastText) _badText = null;
+                else if (text != _badText)
                 {
                     if (Parse(text, out var parsed, out var error))
                     {
@@ -184,18 +185,25 @@ internal static class PermissionStore
     public static void Edit(Action<PermissionModel> edit, string what)
     {
         Game.AssertTickThread();
-        // a hand edit the poller has not read yet is read first: the edit is made to it, never written over it
-        bool unread;
-        lock (Lock) unread = _loaded && StampOf(FilePath) != _stamp;
-        if (unread) Load("file");
+        // Only explicit edits do the extra read. An editor can preserve both the length and the time.
+        Load("file");
+        PermissionModel before;
+        lock (Lock) before = _model;
+        var m = before.Clone();
+        edit(m); // SetGroup and MapUserGroup can enumerate a mod's own code
+        bool written;
         lock (Lock)
         {
-            var m = Model.Clone();
-            edit(m);
-            Write(m, CurrentText());
+            if (_model != before)
+            {
+                Backend.Current.Log(0, LogLevel.Warn, $"permissions: the rules changed during {what}. Please try again.");
+                return;
+            }
+            written = !_readFailing && Write(m, _lastText, _badText);
             _model = m;
         }
-        Backend.Current.Log(0, LogLevel.Info, $"permissions: {what} (written to {FilePath})");
+        if (written) Backend.Current.Log(0, LogLevel.Info, $"permissions: {what} (written to {FilePath})");
+        else Backend.Current.Log(0, LogLevel.Warn, $"permissions: {what} applies only until the rules are reloaded. Could not save {FilePath}.");
         PostChanged("api");
     }
 
@@ -429,23 +437,8 @@ internal static class PermissionStore
         return sb.ToString();
     }
 
-    // The text an edit replaces: the file as it is (an admin may have saved since the last look), else the last good one.
-    private static string? CurrentText()
-    {
-        if (_lastText is not null && _stamp == StampOf(FilePath)) return _lastText;
-        try
-        {
-            if (ReadTextOf(FilePath) is { } text && ConfigComments.Readable(text)) return text;
-        }
-        catch (Exception e) when (e is not OutOfMemoryException)
-        {
-            // gone, held by an editor or half saved
-        }
-        return _lastText;
-    }
-
     // `source`: the text the new one replaces, whose comments of an admin's stay at their keys (null: none).
-    private static void Write(PermissionModel m, string? source = null)
+    private static bool Write(PermissionModel m, string? source, string? broken)
     {
         var text = ConfigComments.Keep(Format(m), source, null, out var problem);
         if (problem is not null && !_commentsLost)
@@ -453,17 +446,39 @@ internal static class PermissionStore
             _commentsLost = true;
             Backend.Current.Log(0, LogLevel.Warn, $"permissions: comments added to {FilePath} could not be kept ({problem}); the file is written without them, its rules are not affected");
         }
+        var tmp = $"{FilePath}.{Guid.NewGuid():N}.tmp";
         try
         {
             Directory.CreateDirectory(KilnPaths.Config);
-            File.WriteAllText(FilePath + ".tmp", text, new UTF8Encoding(false));
-            File.Move(FilePath + ".tmp", FilePath, overwrite: true);
+            File.WriteAllText(tmp, text, new UTF8Encoding(false));
+            if ((broken ?? source) is { } expected && ReadTextOf(FilePath) != expected)
+            {
+                _stamp = default; // read the newer edit at the next look
+                return false;
+            }
+            if (broken != null)
+            {
+                // As before, repair a half-written file using the last good rules and comments. Keep the original too.
+                var kept = $"{FilePath}.{Guid.NewGuid():N}.bak";
+                File.Replace(tmp, FilePath, kept);
+                Backend.Current.Log(0, LogLevel.Warn, $"permissions: kept the unreadable rules at {kept}");
+            }
+            else File.Move(tmp, FilePath, overwrite: source != null);
             _lastText = text;
+            _badText = null;
             _stamp = StampOf(FilePath);
+            return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
+            _stamp = default;
             Backend.Current.Log(0, LogLevel.Error, $"permissions: cannot write {FilePath}: {e.Message}");
+            return false;
+        }
+        finally
+        {
+            try { File.Delete(tmp); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
     }
 }

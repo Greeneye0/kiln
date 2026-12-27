@@ -308,6 +308,45 @@ public sealed class PermissionsTests : KilnTest
     }
 
     [Fact]
+    public void An_edit_reads_the_rules_even_if_the_file_has_the_same_length_and_time()
+    {
+        PermissionStore.PollerOffForTests = true;
+        Rules("""{"players":{"76561190000000012":{"name":"Gus"}}}""");
+        PermissionStore.Load("file");
+        var stamp = File.GetLastWriteTimeUtc(Permissions.FilePath);
+        Rules("""{"players":{"76561190000000012":{"name":"Sam"}}}""");
+        File.SetLastWriteTimeUtc(Permissions.FilePath, stamp);
+        Permissions.SetGroup("vip", admin: true);
+        Assert.Equal("Sam", PermissionStore.Model.Players[Gus].Name);
+        Assert.Contains("Sam", File.ReadAllText(Permissions.FilePath));
+    }
+
+    [Fact]
+    public void An_edit_does_not_write_over_rules_it_cannot_read()
+    {
+        PermissionStore.PollerOffForTests = true;
+        PermissionStore.Load("file");
+        const string mine = """{"players":{"76561190000000012":{"name":"Sam"}}}""";
+        Rules(mine);
+        PermissionStore.ReadTextOf = _ => throw new IOException("editor");
+        Permissions.SetGroup("vip", admin: true);
+        Assert.Equal(mine, File.ReadAllText(Permissions.FilePath));
+        PermissionStore.ReadTextOf = File.ReadAllText;
+        Assert.True(PermissionStore.PollStamps());
+        Assert.Equal("Sam", PermissionStore.Model.Players[Gus].Name);
+    }
+
+    [Fact]
+    public void An_edit_keeps_the_file_if_an_editor_changes_it_during_the_edit()
+    {
+        PermissionStore.PollerOffForTests = true;
+        PermissionStore.Load("file");
+        const string mine = """{"players":{"76561190000000012":{"name":"Sam"}}}""";
+        PermissionStore.Edit(m => { m.GroupOf("vip").Admin = true; Rules(mine); }, "vip");
+        Assert.Equal(mine, File.ReadAllText(Permissions.FilePath));
+    }
+
+    [Fact]
     public void A_disk_that_does_not_answer_holds_only_the_poller()
     {
         OffTickPoller.InlineForTests = false;
@@ -431,8 +470,10 @@ public sealed class PermissionsTests : KilnTest
         Assert.Equal(PermissionStore.Format(PermissionStore.Model), PermissionStore.Format(read));
 
         // half a save in an editor: the comments of the last good text
-        File.WriteAllText(Permissions.FilePath, text[..^40]);
+        var interrupted = text[..^40];
+        File.WriteAllText(Permissions.FilePath, interrupted);
         PermissionStore.Edit(m => m.Players.Remove(Gus), "test");
+        Assert.Equal(interrupted, File.ReadAllText(Assert.Single(Directory.GetFiles(Path.GetDirectoryName(Permissions.FilePath)!, "permissions.json.*.bak"))));
         text = File.ReadAllText(Permissions.FilePath);
         Assert.Contains("// STEVE: until May\n", text, StringComparison.Ordinal);
         Assert.Contains("// END\n", text, StringComparison.Ordinal);
