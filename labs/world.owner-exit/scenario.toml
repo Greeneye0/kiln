@@ -33,4 +33,4 @@ expect = "late()"
 
 [[fact]]
 id = "the dedicated Steam shutdown hook was installed"
-expect = 'len(said("GameServer exports found")) > 0 and len(said("Steam shutdown watched")) > 0'
+expect = 'said("GameServer exports found") > 0 and said("Steam shutdown watched") > 0'
