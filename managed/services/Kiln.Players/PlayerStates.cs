@@ -1224,7 +1224,9 @@ public sealed partial record Player
     public bool IsInBase => Is(PlayerStateId.InBase);
     /// <summary>The player stands in the Shroud (<see cref="PlayerStateId.InShroud"/>).</summary>
     public bool IsInShroud => Is(PlayerStateId.InShroud);
-    /// <summary>The player is in combat (<see cref="PlayerStateId.InCombat"/>).</summary>
+    /// <summary>The player is in combat (<see cref="PlayerStateId.InCombat"/>): from the first attack of an enemy that is
+    /// after them until no enemy is. <see cref="PlayerStateId.HasAggro"/> is on earlier, as soon as an enemy has noticed
+    /// them.</summary>
     public bool IsInCombat => Is(PlayerStateId.InCombat);
 
     /// <summary>The player's health; null when it cannot be read (<see cref="Snapshot"/>).</summary>

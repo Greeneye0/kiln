@@ -4,7 +4,7 @@ What the game has, read from its own reflection with `tools/typegen/playerstates
 
 **Everything in the state table is exposed**: `player.Is(PlayerStateId.X)`, and `PlayerStateChangedEvent` when it changes. `PlayerStates.All` gives the same list from the running game, so it also has what a newer game adds. A value is `source << 8 | raw`.
 
-A few states never turn on for a player, because the game only uses them for creatures: `Unhappy` (wildlife), `HasAggro`, `EnemyPrepareAttack`. The `Ability` source says what the running sequence allows. `ClientUi` and `Input` come from the client, so a modified client can send anything there.
+A few states never turn on for a player, because the game only uses them for creatures: `Unhappy` (wildlife), `EnemyPrepareAttack`. The `Ability` source says what the running sequence allows. `ClientUi` and `Input` come from the client, so a modified client can send anything there.
 
 A bit is on while the state lasts. A value source has one value at a time; entering one leaves the other. Values named `Invalid` or `None` mean "no state": they raise no event of their own.
 
@@ -54,8 +54,8 @@ Generated: `python3 tools/typegen/playerstates.py --exe <enshrouded.exe> --table
 | `Freezing` | Freezing | 20 | Program environmental_hazards |
 | `InSneakMode` | InSneakMode | 21 | Crouching. actor_water_locomotion and sequences |
 | `Unhappy` | Unhappy | 22 | Wildlife only (program wildlife); never set on players |
-| `HasAggro` | HasAggro | 23 | Enemies only (post_enemy_combat_targets) |
-| `InCombat` | InCombat | 24 | Programs actor_in_combat, set_cluster_combat_state |
+| `HasAggro` | HasAggro | 23 | An enemy has noticed this player and is after them. Program post_enemy_combat_targets |
+| `InCombat` | InCombat | 24 | From the first attack of an enemy that is after the player until no enemy is. Programs actor_in_combat, set_cluster_combat_state |
 | `InRangeCombat` | InRangeCombat | 25 | Bow or staff out. Program server_player_ranged_weapon |
 | `InRangeCombatPreparing` | InRangeCombatPreparing | 26 | Program server_player_ranged_weapon |
 | `InRangeCombatShooting` | InRangeCombatShooting | 27 | Program server_player_ranged_weapon |

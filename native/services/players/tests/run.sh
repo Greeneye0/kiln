@@ -72,6 +72,8 @@ g++ "${flags[@]}" -Werror -I"$here/../../../core/abi" -I"$out" "$here/roster_tes
 sed -n -e '/^struct Worlds {/,/^struct PtrSize {/ { /^struct PtrSize {/!p; }' \
     -e '/^KilnEntity KILN_CALL t_local_player(/,/^}/p' -e '/^bool seeks_ground(/,/^}/p' \
     "$here/../playerstate.cpp" > "$out/playerstate_worlds.inc"
+sed -n -e '/^uint64_t replicated_flags(/,/^}/p' -e '/^void read_replicated(/,/^}/p' -e '/^void read_enemy_flags(/,/^}/p' \
+    -e '/^void read_on_client(/,/^}/p' "$here/../playerstate.cpp" > "$out/playerstate_client.inc"
 g++ "${flags[@]}" -Werror -I"$here/../../../core/abi" -I"$out" "$here/playerstate_worlds_test.cpp" -o "$out/playerstate_worlds_test"
 "$out/playerstate_worlds_test"
 # Merged buff reading (stock 38 + up to 112 bank rows from kiln.internal.buff_room v1 = 150 rows).

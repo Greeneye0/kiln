@@ -542,7 +542,7 @@ With no client, on spawned `1_Player` characters (`mods/tests/playerstate-test`)
 |---|---|---|---|
 | Dedicated server | server world, authoritative | all, for every player | `Players.All` |
 | Host (single player, co-op host) | server world, authoritative | all, for every player | `Players.All` |
-| Joined client | the local player from the prediction world (`Origin == ClientPrediction`); other players from the replicated `NetworkActor` (`Replicated`): actor flags and the running action only | the local player's, on the main thread; `CanCancel` false | `PlayerStates.Read(Client.LocalPlayer)`. Handlers get a `Player` with only `Entity` set |
+| Joined client | the local player from the prediction world (`Origin == ClientPrediction`), with `HasAggro` and `InCombat` from the copy the server sent (the prediction has no enemies); other players from the replicated `NetworkActor` (`Replicated`): actor flags and the running action only | the local player's, on the main thread; `CanCancel` false | `PlayerStates.Read(Client.LocalPlayer)`. Handlers get a `Player` with only `Entity` set |
 
 `PlayerStateSource.ClientUi` and `Input` come from the client's replicated input, on any side: a modified client can send anything there. Everything else on a server is the server's own simulation.
 

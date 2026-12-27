@@ -56,9 +56,9 @@ public enum PlayerStateId : ushort
     InSneakMode = 0x0115,
     /// <summary>Wildlife only (program wildlife); never set on players. keen::actor::StateFlag.Unhappy (Actor.currentState)</summary>
     Unhappy = 0x0116,
-    /// <summary>Enemies only (post_enemy_combat_targets). keen::actor::StateFlag.HasAggro (Actor.currentState)</summary>
+    /// <summary>An enemy has noticed this player and is after them. Program post_enemy_combat_targets. keen::actor::StateFlag.HasAggro (Actor.currentState)</summary>
     HasAggro = 0x0117,
-    /// <summary>Programs actor_in_combat, set_cluster_combat_state. keen::actor::StateFlag.InCombat (Actor.currentState)</summary>
+    /// <summary>From the first attack of an enemy that is after the player until no enemy is. Programs actor_in_combat, set_cluster_combat_state. keen::actor::StateFlag.InCombat (Actor.currentState)</summary>
     InCombat = 0x0118,
     /// <summary>Bow or staff out. Program server_player_ranged_weapon. keen::actor::StateFlag.InRangeCombat (Actor.currentState)</summary>
     InRangeCombat = 0x0119,
