@@ -46,6 +46,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `ui.nodeFixedWidth` | UI Node Fixed Width | client | clientMain | internal | call | `ui.screen_rows.FlameAltar` | `ui/screen_rows.FlameAltar.ValueWidth` | - |
 | `ui.screenValueRow` | Screen Value Row Draw | client | clientMain | internal | call | `ui.screen_rows.FlameAltar` | `ui/screen_rows.FlameAltar.ValueRow` | - |
 | `ui.nativeTextLine` | Native Text Line Build | client | clientMain | service | call | `-` | `ui/NativeTextLine` | body |
+| `ui.nativeTextLayout` | Native Text Layout | client | clientMain | internal | call | `-` | `ui/NativeTextLayout` | - |
 | `ui.nativeTextDraw` | Native Text Line Draw | client | clientMain | service | call | `-` | `ui/NativeTextDraw` | - |
 | `ui.mainMenuFooter` | Main Menu Footer | client | clientMain | internal | override | `ui.menu_footer` | `ui/MainMenuFooter` | - |
 | `ui.preGameGoTo` | PreGame Go To Page | client | clientMain | internal | call | `-` | `ui/PreGameGoTo` | - |
@@ -787,6 +788,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `ui.postSelectWorld` | Select World | client | clientMain | internal | call | `-` | `emf/PostSelectWorld` | - |
 | `ui.postSessionArea` | Set Session Mode | client | clientMain | internal | call | `-` | `emf/PostSessionArea` | - |
 | `ui.postStart` | Start Play | client | clientMain | internal | call | `-` | `emf/PostStart` | - |
+| `ui.postSaveSettings` | Save Menu Settings | client | clientMain | internal | call | `-` | `ui/PostSaveSettings` | - |
 | `ui.playSelectTile` | Play Screen Tile | client | clientMain | internal | call | `-` | `ui/PlaySelectTile` | - |
 | `ui.playSelectTileTexts` | Play Screen Tile Texts | client | clientMain | internal | call | `-` | `ui/PlaySelectTileTexts` | - |
 | `ui.pushTextCommand` | Push Text Command | client | clientMain | internal | call | `-` | `ui/PushTextCommand` | - |
@@ -943,6 +945,8 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `saves.start` | Start Save | both | any | internal | observe | `-` | `saves/Start` | - |
 | `build.tilePoll` | Poll Tile Read | both | any | internal | observe | `-` | `build/TilePoll` | - |
 | `build.tileReads` | Finished Tile Reads | both | any | internal | taps only | `-` | `build/TileReads` | - |
+| `render.fogUpdate` | Fog Update | client | render | internal | taps only | `-` | `fog/client.FogUpdate` | - |
+| `render.sceneLevelUpdate` | Scene Level Update | client | render | internal | taps only | `-` | `render/SceneLevelUpdate` | - |
 | `render.fogModelLoad` | Load Fog Model | client | render | internal | observe | `-` | `render/FogModelLoad` | - |
 | `render.fogModelUpdate` | Update Fog Models | client | render | internal | observe | `-` | `render/FogModelUpdate` | - |
 | `ui.mapPictureJob` | Map Picture Loading Job | client | jobWorker | internal | taps only | `-` | `ui/MapPictureJob` | - |
@@ -1315,6 +1319,16 @@ Constructs a native UI text line object from a GameText view and style descripto
 | Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
 |---|---|---|---|---|---|---|
 | `body` | `ui/NativeTextLineBody` | observe | no | `ui.item_detail` | textView:constOpaquePtr (rbx) | - |
+
+### `ui.nativeTextLayout`
+
+Lays out a borrowed GameText view with the current UI font and constraints. Read the returned layout immediately on the UI thread.
+
+- Stable id: `0x003604fe`
+- Symbol: `ui/NativeTextLayout` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: uiRoot: opaquePtr (rcx), text: constOpaquePtr (rdx), options: constOpaquePtr (r8)
+- Returns: `opaquePtr`
 
 ### `ui.nativeTextDraw`
 
@@ -9488,6 +9502,16 @@ Asks the menu to start the selected session. Use Client.Sessions for the checked
 - Parameters: uiRoot: opaquePtr (rcx)
 - Returns: `bool`
 
+### `ui.postSaveSettings`
+
+Queues the Session Mode screen's settings save on the client UI thread. Use Client.Sessions.StartWorld to set access when hosting.
+
+- Stable id: `0x003604fd`
+- Symbol: `ui/PostSaveSettings` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: uiRoot: opaquePtr (rcx)
+- Returns: `bool`
+
 ### `ui.playSelectTile`
 
 Draws a picture tile like the ones of the Play screen in the current widget and returns true in the frame it was clicked. scale is a factor (1 is the picture's own size), interactive lets the tile take the click, hint shows the key hint. Watch out: call it only while a widget of the interface is open. Kiln's own way: Ui.Window and UiDraw.
@@ -10572,6 +10596,7 @@ Draws a view's scene for a frame. Listed for the named calls inside it.
 
 | Named call | Display name | Goes to | Side | Symbol | Notes |
 |---|---|---|---|---|---|
+| `render.sceneDraw#instanceStage` | Scene Draw: Instance Stage | `render.instanceStage` | client | `preview/SceneRender.InstanceStageCall` | Prepares the scene's model instances for this view. |
 | `render.sceneDraw#sceneProjection` | Scene Draw: Scene Projection | `render.projectionMatrix` | client | `preview/SceneRender.SceneProjectionCall` | Builds a projection matrix for the frame being drawn. |
 | `render.sceneDraw#firstEffectPass` | Scene Draw: First Effect Pass | `render.vfxPass` | client | `preview/SceneRender.FirstEffectPassCall` | Records the first of the three effect passes. |
 | `render.sceneDraw#secondEffectPass` | Scene Draw: Second Effect Pass | `render.vfxPass` | client | `preview/SceneRender.SecondEffectPassCall` | Records the second of the three effect passes. |
@@ -11047,6 +11072,9 @@ Draws the dialog that asks for a text (0 open, 1 cancel, 2 confirm). Also lists 
 
 | Named call | Display name | Goes to | Side | Symbol | Notes |
 |---|---|---|---|---|---|
+| `ui.textInputDialog#titleText` | Text Input Dialog: Title | `ui.nativeTextLine` | client | `ui/TextInputDialog.TitleTextCall` | Builds the title above the input field. |
+| `ui.textInputDialog#emptyHint` | Text Input Dialog: Empty Field Hint | `ui.nativeTextLine` | client | `ui/TextInputDialog.EmptyHintCall` | Builds the hint shown when the input field is empty. |
+| `ui.textInputDialog#messageLine` | Text Input Dialog: Message Line | `ui.nativeTextLine` | client | `ui/TextInputDialog.MessageLineCall` | Builds each line of the dialog message inside the line loop. |
 | `ui.textInputDialog#firstFieldState` | Text Input Dialog: First Field State | `chat.textInputState` | client | `ui/TextInputDialog.FirstFieldStateCall` | Fetches the text field's state, the first of five places in the dialog that do. |
 | `ui.textInputDialog#secondFieldState` | Text Input Dialog: Second Field State | `chat.textInputState` | client | `ui/TextInputDialog.SecondFieldStateCall` | Fetches the text field's state, the second of five places in the dialog that do. |
 | `ui.textInputDialog#thirdFieldState` | Text Input Dialog: Third Field State | `chat.textInputState` | client | `ui/TextInputDialog.ThirdFieldStateCall` | Fetches the text field's state, the third of five places in the dialog that do. |
@@ -11295,6 +11323,34 @@ Collects finished voxel tile reads, from the first poll through the end of the q
 |---|---|---|---|---|---|
 | `build.tileReads#firstPoll` | Finished Tile Reads: First finished tile | `build.tilePoll` | both | `build/TileReads.FirstPollCall` | First finished tile. |
 | `build.tileReads#nextPoll` | Finished Tile Reads: Next finished tile | `build.tilePoll` | both | `build/TileReads.NextPollCall` | Next finished tile. |
+
+### `render.fogUpdate`
+
+Updates the renderer's fog state. Listed for the named call inside it.
+
+- Stable id: `0x003604ff`
+- Symbol: `fog/client.FogUpdate` (client, render, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `render.fogUpdate#fogModelLoad` | Fog Update: Load Fog Model | `render.fogModelLoad` | client | `fog/client.FogUpdate.FogModelLoadCall` | Loads the fog model selected by the renderer. |
+
+### `render.sceneLevelUpdate`
+
+Updates the scene for a level. Listed for the named call inside it.
+
+- Stable id: `0x00360500`
+- Symbol: `render/SceneLevelUpdate` (client, render, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `render.sceneLevelUpdate#fogModelUpdate` | Scene Level Update: Update Fog Models | `render.fogModelUpdate` | client | `render/SceneLevelUpdate.FogModelUpdateCall` | Updates the scene's fog models for this level. |
 
 ### `render.fogModelLoad`
 

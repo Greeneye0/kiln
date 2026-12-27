@@ -36,7 +36,10 @@ public sealed class NativePanelExample
 
         if (ui.BeginScroll(stateKey: 0x42, x: 48f, y: 220f, width: 864f, height: 180f, scrollSpeed: 40f, ref _scrollOffset))
         {
-            ui.Text(0f, 0f, 820f, 32f, "Scrollable item row");
+            const string row = "Scrollable item row";
+            var style = new NativeUiTextStyle { Variant = 3 };
+            var size = ui.MeasureText(row, 820f, style);
+            ui.Text(0f, 0f, 820f, size.Y > 0 ? size.Y : 32f, row, style);
             ui.EndScroll();
         }
 
@@ -57,7 +60,7 @@ public sealed class NativePanelExample
 namespace DocSnippets.docs_services_ui_native_2
 {
     using Kiln;
-#line 121 "docs/kiln/services/ui-native.md"
+#line 134 "docs/kiln/services/ui-native.md"
 
 
 public static class RecordedBadgeExample
@@ -85,7 +88,7 @@ public static class RecordedBadgeExample
 namespace DocSnippets.docs_services_ui_native_3
 {
     using Kiln;
-#line 228 "docs/kiln/services/ui-native.md"
+#line 241 "docs/kiln/services/ui-native.md"
 
 
 public static class MenuTitle

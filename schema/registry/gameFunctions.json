@@ -1177,6 +1177,37 @@
       ]
     },
     {
+      "id": "ui.nativeTextLayout",
+      "displayName": "Native Text Layout",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/NativeTextLayout",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Lays out a borrowed GameText view with the current UI font and constraints. Read the returned layout immediately on the UI thread.",
+      "params": [
+        {
+          "name": "uiRoot",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "text",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "options",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
       "id": "ui.nativeTextDraw",
       "displayName": "Native Text Line Draw",
       "side": "client",
@@ -29298,6 +29329,27 @@
       "returns": "bool"
     },
     {
+      "id": "ui.postSaveSettings",
+      "displayName": "Save Menu Settings",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/PostSaveSettings",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Queues the Session Mode screen's settings save on the client UI thread. Use Client.Sessions.StartWorld to set access when hosting.",
+      "params": [
+        {
+          "name": "uiRoot",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "bool"
+    },
+    {
       "id": "ui.playSelectTile",
       "displayName": "Play Screen Tile",
       "side": "client",
@@ -32533,6 +32585,13 @@
       "returns": "void",
       "calls": [
         {
+          "name": "instanceStage",
+          "displayName": "Scene Draw: Instance Stage",
+          "callee": "render.instanceStage",
+          "symbol": "preview/SceneRender.InstanceStageCall",
+          "notes": "Prepares the scene's model instances for this view."
+        },
+        {
           "name": "sceneProjection",
           "displayName": "Scene Draw: Scene Projection",
           "callee": "render.projectionMatrix",
@@ -33386,6 +33445,27 @@
       "returns": "s32",
       "calls": [
         {
+          "name": "titleText",
+          "displayName": "Text Input Dialog: Title",
+          "callee": "ui.nativeTextLine",
+          "symbol": "ui/TextInputDialog.TitleTextCall",
+          "notes": "Builds the title above the input field."
+        },
+        {
+          "name": "emptyHint",
+          "displayName": "Text Input Dialog: Empty Field Hint",
+          "callee": "ui.nativeTextLine",
+          "symbol": "ui/TextInputDialog.EmptyHintCall",
+          "notes": "Builds the hint shown when the input field is empty."
+        },
+        {
+          "name": "messageLine",
+          "displayName": "Text Input Dialog: Message Line",
+          "callee": "ui.nativeTextLine",
+          "symbol": "ui/TextInputDialog.MessageLineCall",
+          "notes": "Builds each line of the dialog message inside the line loop."
+        },
+        {
           "name": "firstFieldState",
           "displayName": "Text Input Dialog: First Field State",
           "callee": "chat.textInputState",
@@ -34042,6 +34122,50 @@
           "callee": "build.tilePoll",
           "symbol": "build/TileReads.NextPollCall",
           "notes": "Next finished tile."
+        }
+      ]
+    },
+    {
+      "id": "render.fogUpdate",
+      "displayName": "Fog Update",
+      "side": "client",
+      "thread": "render",
+      "symbol": "fog/client.FogUpdate",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Updates the renderer's fog state. Listed for the named call inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "fogModelLoad",
+          "displayName": "Fog Update: Load Fog Model",
+          "callee": "render.fogModelLoad",
+          "symbol": "fog/client.FogUpdate.FogModelLoadCall",
+          "notes": "Loads the fog model selected by the renderer."
+        }
+      ]
+    },
+    {
+      "id": "render.sceneLevelUpdate",
+      "displayName": "Scene Level Update",
+      "side": "client",
+      "thread": "render",
+      "symbol": "render/SceneLevelUpdate",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Updates the scene for a level. Listed for the named call inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "fogModelUpdate",
+          "displayName": "Scene Level Update: Update Fog Models",
+          "callee": "render.fogModelUpdate",
+          "symbol": "render/SceneLevelUpdate.FogModelUpdateCall",
+          "notes": "Updates the scene's fog models for this level."
         }
       ]
     },

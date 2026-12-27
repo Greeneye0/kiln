@@ -10,6 +10,63 @@ namespace Kiln.TestKit.Tests;
 
 public sealed unsafe class ClientViewsFakeTests
 {
+    private sealed class MenuMod : Mod;
+
+    [Fact]
+    public void Text_pass_wraps_characters_and_expires_after_the_callback()
+    {
+        using var h = new KilnHarness();
+        NativeUiDraw? saved = null;
+        h.DrawNativeText(ui =>
+        {
+            saved = ui;
+            var shortRow = ui.MeasureText("a🌍", 20);
+            Assert.Equal(new System.Numerics.Vector2(20, 20), shortRow);
+            Assert.Equal(40, ui.MeasureText("a🌍b", 20).Y);
+            Assert.Equal(40, ui.MeasureText("a\r\nb", 50).Y);
+            Assert.Equal(40, ui.MeasureText("ab", 20, new NativeUiTextStyle { Variant = 3 }).Y);
+            Assert.Equal(default, ui.MeasureText("", 20));
+            Assert.Throws<ArgumentOutOfRangeException>(() => ui.MeasureText("abc", float.NaN));
+            ui.Text(0, 0, 20, shortRow.Y, "a🌍");
+            Assert.Throws<InvalidOperationException>(() => ui.EndBox());
+        });
+        h.Run(() => Assert.Throws<InvalidOperationException>(() => saved!.MeasureText("a", 20)));
+    }
+
+    [Fact]
+    public void Hosted_starts_keep_the_players_access_or_save_the_requested_choice()
+    {
+        using var h = new KilnHarness();
+        var mod = h.Load<MenuMod>(new ModManifest("menu-mod"));
+        h.Step();
+        h.SetMenuAccess(WorldAccess.Offline);
+        h.As(mod, () =>
+        {
+            Assert.Equal(WorldAccess.Offline, Client.Sessions.Access);
+            Assert.Null(Client.Sessions.LastAccess);
+            Assert.Equal(MenuResult.Invalid, Client.Sessions.StartWorld(1, 1, WorldMode.Hosted, WorldAccess.Offline));
+            Assert.Equal(MenuResult.Pending, Client.Sessions.StartWorld(258, 4, WorldMode.Hosted));
+        });
+        h.Step();
+        h.As(mod, () =>
+        {
+            Assert.Equal(MenuResult.Started, Client.Sessions.Result);
+            Assert.Equal(WorldAccess.Friends, Client.Sessions.Access);
+            Assert.Equal(WorldAccess.Friends, Client.Sessions.LastAccess);
+            Assert.Equal(MenuResult.Pending, Client.Sessions.StartWorld(1, 1, WorldMode.Hosted, WorldAccess.Public));
+        });
+        h.SetMenuAccess(WorldAccess.InviteOnly);
+        h.Step();
+        h.As(mod, () =>
+        {
+            Assert.Equal(MenuResult.SelectionChanged, Client.Sessions.Result);
+            Assert.Equal(WorldAccess.InviteOnly, Client.Sessions.Access);
+            Assert.Equal(MenuResult.Pending, Client.Sessions.StartWorld(1, 1, WorldMode.Hosted, WorldAccess.Public));
+        });
+        h.Step();
+        h.As(mod, () => Assert.Equal(WorldAccess.Public, Client.Sessions.LastAccess));
+    }
+
     private const long S = 1_000_000_000L;
 
     private static int SizeOf(Type anchor, string name) =>

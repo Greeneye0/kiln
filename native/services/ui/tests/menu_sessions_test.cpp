@@ -3,6 +3,7 @@
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
+static void* GetModuleHandleW(const wchar_t*) { return nullptr; }
 #include "../sessions.cpp"
 
 namespace kui {
@@ -29,7 +30,7 @@ struct Queue {
 } queue;
 Address entries[4];
 uint8_t commands[4][1028];
-uint8_t live[]{17, 23, 43, 44};
+uint8_t live[]{17, 23, 43, 44, 30};
 uint8_t data[64], save[1600], app[32], pg[24], root[24], bundle[256];
 Address root_ptr = reinterpret_cast<Address>(root);
 uint32_t session_state{}, fail{};
@@ -106,8 +107,9 @@ KilnResult dispatch(KilnOwner owner, uint32_t id, KilnCallFrame* f) {
         break;
     case ui::postSessionArea::kStableId:
         push(layout.area);
-        commands[0][1] = read_arg<uint8_t, 1>(f);
+        commands[queue.count - 1][1] = read_arg<uint8_t, 1>(f);
         break;
+    case ui::postSaveSettings::kStableId: push(live[4]); break;
     case ui::postStart::kStableId: push(layout.play); break;
     default: assert(false);
     }
@@ -185,6 +187,12 @@ void mock() {
     layout.area = live[2];
     layout.play = live[3];
     layout.erase = 26;
+    layout.player_count = 56;
+    layout.first_player = 40;
+    layout.access_offset = 8;
+    layout.save_settings = live[4];
+    layout.save_id = reinterpret_cast<Address>(&live[4]);
+    data[layout.player_count] = 1;
     for (int i = 0; i < 4; ++i) layout.ids[i] = reinterpret_cast<Address>(live + i);
     layout.writes = layout.tiles = true;
     put(root_ptr + layout.config, bundle);
@@ -366,7 +374,10 @@ void worlds() {
     reset_queue();
     kui::clock_ms += 1000;
     tick();
-    assert(queue.count == 2 && commands[0][0] == 43 && commands[0][1] == 2 && commands[1][0] == 44);
+    // The player's setting is Offline. Host must save Friends before the area and start commands.
+    assert(data[48] == 2 && queue.count == 3);
+    assert(commands[0][0] == live[4] && inspect(1).access == KILN_ACCESS_FRIENDS);
+    assert(commands[1][0] == 43 && commands[1][1] == 2 && commands[2][0] == 44);
     assert(data[layout.starting] && table->cancel(1) == KILN_MENU_TOO_LATE);
     KilnCallFrame args{};
     KilnGameFuncCall call{};
@@ -384,11 +395,124 @@ void worlds() {
     session_state = KILN_SESSION_HOST;
     requests.frame();
     assert(inspect(1).result == KILN_MENU_STARTED && inspect(1).world == 258 && inspect(1).character == 4);
+    assert(inspect(1).last_access == KILN_ACCESS_FRIENDS);
     assert(begin() == KILN_MENU_IN_WORLD && table->join(1, {}, {}) == KILN_MENU_IN_WORLD);
     session_state = KILN_SESSION_NONE;
     reset_queue();
     tick();
     puts("menu sessions: lists, cloud and local, refusal, contention, cancellation, selection and final guard passed");
+}
+
+void hosting() {
+    uint8_t image[128]{};
+    const Address base = reinterpret_cast<Address>(image);
+    image[64] = 1;
+    put(base + 12, uint32_t{96});
+    assert(save_command(base, base + 96, 227, 4, 64, 8) == 29);
+    assert(save_command(base, base + 96, 231, 4, 64, 8) == 25);
+    image[66] = 1;
+    assert(!save_command(base, base + 96, 227, 4, 64, 8));
+
+    auto prepare = [](uint8_t current, uint8_t wish, uint8_t mode = KILN_MENU_HOSTED) {
+        session_state = KILN_SESSION_NONE;
+        requests.pregame = reinterpret_cast<Address>(pg);
+        reset_queue();
+        data[48] = current;
+        tick();
+        assert(table->start_with_access(1, 258, 4, mode, wish) == KILN_MENU_PENDING);
+        tick();
+        assert(queue.count == 2 && data[48] == current);
+        reset_queue();
+        kui::clock_ms += 1000;
+    };
+    auto entered = [] {
+        session_state = KILN_SESSION_HOST;
+        requests.frame();
+        assert(inspect(1).result == KILN_MENU_STARTED);
+    };
+    History disk;
+    disk.load();
+    assert(disk.last_access == KILN_ACCESS_FRIENDS);
+    std::ofstream(disk.file) << "258 4 2 0 0 0\n";
+    disk.load();
+    assert(disk.last_access == KILN_ACCESS_UNKNOWN && disk.last.world == 258);
+    for (uint8_t current : {0, 1, 2, 3}) {
+        for (uint8_t wish : {255, 1, 2, 3}) {
+            const auto expected = wish != 255 ? wish : current ? current : 2;
+            const unsigned n = expected != current;
+            prepare(current, wish);
+            tick();
+            assert(data[48] == expected && queue.count == 2 + n && (!n || commands[0][0] == live[4]));
+            assert(commands[n][0] == layout.area && commands[n][1] == KILN_MENU_HOSTED && commands[n + 1][0] == layout.play);
+            entered();
+            disk.load();
+            assert(inspect(1).last_access == expected && disk.last_access == expected);
+            prepare(current, wish, KILN_MENU_OFFLINE);
+            tick();
+            assert(queue.count == 2 && commands[0][0] == layout.area && !commands[0][1] && data[48] == current);
+            entered();
+            assert(inspect(1).mode == KILN_MENU_OFFLINE && inspect(1).last_access == expected);
+        }
+    }
+    prepare(0, 3);
+    data[48] = 1;
+    tick();
+    assert(inspect(1).result == KILN_MENU_CHANGED && !queue.count && data[48] == 1);
+    prepare(0, 255);
+    live[4] = layout.erase;
+    tick();
+    assert(inspect(1).result == KILN_MENU_ACCESS_UNAVAILABLE && !queue.count && !data[48]);
+    prepare(1, 255);
+    tick();
+    assert(queue.count == 2 && data[48] == 1);
+    entered();
+    live[4] = layout.save_settings;
+    layout.access_offset = 0;
+    prepare(1, 255);
+    tick();
+    assert(queue.count == 2 && data[48] == 1 && inspect(1).access == KILN_ACCESS_UNKNOWN);
+    entered();
+    assert(inspect(1).last_access == KILN_ACCESS_UNKNOWN);
+    prepare(1, 3);
+    tick();
+    assert(!queue.count && data[48] == 1 && inspect(1).result == KILN_MENU_ACCESS_UNAVAILABLE);
+    layout.access_offset = 8;
+    prepare(0, 255);
+    fail = ui::postSaveSettings::kStableId;
+    tick();
+    assert(inspect(1).result == KILN_MENU_ACCESS_UNAVAILABLE && !queue.count && !data[48]);
+    fail = 0;
+    prepare(0, 3);
+    queue.capacity = 2;
+    tick();
+    kui::clock_ms += 15001;
+    tick();
+    assert(!queue.count && !data[48] && inspect(1).result == KILN_MENU_NOT_READY);
+    queue.capacity = 4;
+    for (bool changed : {false, true}) {
+        prepare(0, 3);
+        tick();
+        assert(queue.count == 3 && data[48] == 3);
+        reset_queue();
+        KilnCallFrame args{};
+        KilnGameFuncCall call{};
+        call.frame = &args;
+        uint8_t desc[16]{};
+        desc[layout.error_visible] = 1;
+        gf::detail::write_arg<0>(&args, desc);
+        ui::errorWindow::BeforeEvent e(&call);
+        error(e);
+        if (changed) data[48] = 2;
+        ui::gameUiFrame::AfterEvent end(&call);
+        frame(end);
+        menu();
+        assert(inspect(1).result == KILN_MENU_GAME_ERROR && inspect(1).last_access == KILN_ACCESS_UNKNOWN);
+        if (changed) assert(data[48] == 2 && !queue.count);
+        else assert(!data[48] && queue.count == 1 && commands[0][0] == live[4]);
+    }
+    assert(table->start_with_access(1, 258, 4, 2, 0) == KILN_MENU_INVALID);
+    assert(table->start_with_access(1, 258, 4, 2, 4) == KILN_MENU_INVALID);
+    puts("menu sessions: 16 hosted and 16 offline pairs, save switch, failure, player edits and history passed");
 }
 
 void joins() {
@@ -454,6 +578,7 @@ int main() {
     mock();
     buttons();
     worlds();
+    hosting();
     joins();
     kui::sessions_unload();
 }

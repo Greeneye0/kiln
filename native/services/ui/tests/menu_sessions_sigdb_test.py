@@ -33,6 +33,21 @@ def verify(path):
     subset = dict(part, symbols={k: client["symbols"][k] for k in names if k in client["symbols"]})
     r = Resolver(image, subset)
     resolved, _, features = r.run()
+    assert resolved["@menu/HostAccess"]["ok"] and features["ui.menu_save_access"], (path, features)
+    settings = {k.split(".")[1]: next(iter({n for n, _ in r.const_votes[k]}))
+                for k in part["constants"] if k.startswith("menu/settings.")}
+    assert settings["first"] + settings["access"] < settings["count"]
+    assert settings["access"] == 0x301
+    commands = []
+    for index in range(settings["limit"] + 1):
+        variant = image.img[settings["indices"] + index]
+        assert variant < (settings["indices"] - settings["targets"]) // 4
+        dest, = struct.unpack_from("<I", image.img, settings["targets"] + 4 * variant)
+        if dest == resolved["menu/SaveSettings.case"]["rva"]:
+            commands.append(index + 256 - settings["bias"])
+    assert commands == [image.img[resolved["menu/PostSaveSettings.id"]["rva"]]]
+    assert commands == [0x1a if path.parent.name == "client-26430625" else 0x1e]
+    print(path.parent.name, "Session Mode save switch and poster agree:", hex(commands[0]))
     missing = [k for k in part["symbols"] if not resolved[k]["ok"]]
     if missing:
         # A changed tile layout cannot enable even if one of the two offsets still matched.

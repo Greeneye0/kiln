@@ -85,6 +85,19 @@ class Names(unittest.TestCase):
                 for name, entry, _, target in calls(side) if entry["id"] == "render.primaryFrame"]
         self.assertEqual([("client", "render.primaryFrame#primaryView", "render.view")], rows)
 
+    def test_dialog_and_scene_calls_are_client_only(self):
+        expected = {
+            "ui.textInputDialog#titleText": "ui.nativeTextLine",
+            "ui.textInputDialog#emptyHint": "ui.nativeTextLine",
+            "ui.textInputDialog#messageLine": "ui.nativeTextLine",
+            "render.sceneDraw#instanceStage": "render.instanceStage",
+            "render.fogUpdate#fogModelLoad": "render.fogModelLoad",
+            "render.sceneLevelUpdate#fogModelUpdate": "render.fogModelUpdate",
+        }
+        for side in ("client", "server"):
+            found = {name: target["id"] for name, _, _, target in calls(side) if name in expected}
+            self.assertEqual(expected if side == "client" else {}, found)
+
     def test_shroud_map_and_loot_calls(self):
         shared = {"world.shroudStep#update": "world.shroudUpdate", "world.shroudCreate#update": "world.shroudUpdate",
                   "world.shroudRootGone#clear": "world.shroudSet",
@@ -123,6 +136,9 @@ class Patterns(unittest.TestCase):
     # Calls with neighbours that go to the same function: what sets each apart (the colour slot, the button, the state,
     # the tile's name) belongs to its pattern, or a changed build could hand the name to a neighbour.
     TELLS = {
+        "ui/TextInputDialog.TitleTextCall": "66 C7 85 ?? ?? ?? ?? 02 02",
+        "ui/TextInputDialog.EmptyHintCall": "0F 29 45 80 F2 0F 11 4D 90 E8",
+        "ui/TextInputDialog.MessageLineCall": "66 48 0F 7E F2",
         "outline/Palette0.Group1.Group3ColourCall": "8B 53 60 E8",
         "outline/Palette0.Group1.Group4ColourCall": "8B 53 64 E8",
         "outline/Palette1.Group1.Group1ColourCall": "8B 53 58 E8",

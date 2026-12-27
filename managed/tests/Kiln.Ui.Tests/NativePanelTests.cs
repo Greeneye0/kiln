@@ -85,6 +85,7 @@ public sealed unsafe class NativePanelTests : IDisposable
             DrawFancyBox = &F_DrawFancyBox,
             DrawNineSlice = &F_DrawNineSlice,
             DrawText = &F_DrawText,
+            MeasureText = &F_MeasureText,
             DrawImage = &F_DrawImage,
             DrawImageRef = &F_DrawImageRef,
             ResolveImage = &F_ResolveImage,
@@ -325,6 +326,18 @@ public sealed unsafe class NativePanelTests : IDisposable
         S.DrawOps++; S.Emit("nine_slice"); return 0;
     }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int F_MeasureText(NativeStr text, float width, NativeUiNative.TextStyle* st, float* xy)
+    {
+        var g = GuardPass(); if (g != 0) return g;
+        if (st->Size != sizeof(NativeUiNative.TextStyle) || st->Flags != 17 || st->Variant != 3 ||
+            st->Alpha != 0.75f || text.Ptr[0] != 0xc3 || text.Ptr[1] != 0xa9)
+            return NativeUiNative.ErrInvalidArgument;
+        if (width == 1) return NativeUiNative.ErrUnavailable;
+        xy[0] = width;
+        xy[1] = (float)text.Len;
+        return 0;
+    }
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int F_DrawText(float x, float y, float w, float h, NativeStr text, NativeUiNative.TextStyle* st)
     {
         var g = GuardPass(); if (g != 0) return g;
@@ -512,7 +525,8 @@ public sealed unsafe class NativePanelTests : IDisposable
         Assert.Equal(112, sizeof(NativeUiNative.Cmd));
         Assert.Equal(48, sizeof(NativeUiNative.PassRecord));
         Assert.Equal(240, sizeof(NativeUiNative.StatusStruct));
-        Assert.Equal(296, sizeof(NativeUiNative.Table));
+        Assert.Equal(304, sizeof(NativeUiNative.Table));
+        Assert.Equal(296, (int)Marshal.OffsetOf<NativeUiNative.Table>(nameof(NativeUiNative.Table.MeasureText)));
         Assert.Equal(32, sizeof(NativeUiNative.BundleValue));
     }
 
@@ -787,10 +801,42 @@ public sealed unsafe class NativePanelTests : IDisposable
     }
 
     [Fact]
+    public void MeasureText_ForwardsUtf8AndStyleWithoutDrawingOrAllocatingInALoop()
+    {
+        var style = new NativeUiTextStyle { BundleStyle = 17, Variant = 3, Alpha = 0.75f };
+        var longRow = new string('é', 1500);
+        long allocated = -1;
+        System.Numerics.Vector2 size = default, longSize = default, unavailable = new(1), older = new(1);
+        using var pass = Ui.NativePanel.AddPass(NativeUiPart.Play, ui =>
+        {
+            size = ui.MeasureText("é", 97, style);
+            longSize = ui.MeasureText(longRow, 180, style);
+            unavailable = ui.MeasureText("é", 1, style);
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 200; ++i)
+            {
+                ui.MeasureText("é", 97, style);
+                ui.MeasureText(longRow, 180, style);
+            }
+            allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            _table.Header.Size = 296;
+            older = ui.MeasureText("é", 97, style);
+        });
+        Dispatch(NativeUiPart.Play, NativeUiPhase.After);
+        Assert.Equal(new System.Numerics.Vector2(97, 2), size);
+        Assert.Equal(new System.Numerics.Vector2(180, 3000), longSize);
+        Assert.Equal(default, unavailable);
+        Assert.Equal(default, older);
+        Assert.Equal(0, S.DrawOps);
+        Assert.Equal(0, allocated);
+    }
+
+    [Fact]
     public void WrongThreadAndAfterCallbackCalls_RefusedWithClearError()
     {
         NativeUiDraw? escaped = null;
         Exception? workerEx = null;
+        Exception? measureEx = null;
         using var pass = Ui.NativePanel.AddPass(NativeUiPart.Play, ui =>
         {
             escaped = ui;
@@ -798,6 +844,8 @@ public sealed unsafe class NativePanelTests : IDisposable
             {
                 try { ui.Rect(0, 0, 10, 10, Color.White); }
                 catch (Exception e) { workerEx = e; }
+                try { ui.MeasureText("row", 120); }
+                catch (Exception e) { measureEx = e; }
             });
             t.Start();
             t.Join();
@@ -806,9 +854,11 @@ public sealed unsafe class NativePanelTests : IDisposable
         Dispatch(NativeUiPart.Play, NativeUiPhase.After);
 
         Assert.IsType<InvalidOperationException>(workerEx);
+        Assert.IsType<InvalidOperationException>(measureEx);
         Assert.Contains("ClientMainThread", workerEx.Message, StringComparison.Ordinal);
 
         Assert.NotNull(escaped);
+        Assert.Throws<InvalidOperationException>(() => escaped!.MeasureText("row", 120));
         var afterEx = Assert.Throws<InvalidOperationException>(() => escaped!.Rect(0, 0, 10, 10, Color.White));
         Assert.Contains("only valid inside", afterEx.Message, StringComparison.Ordinal);
     }

@@ -180,10 +180,10 @@ void PlayAgain()
 {
     if (Client.Sessions.Ready && Client.Sessions.LastWorld is { } world
         && Client.Sessions.LastCharacter is { } character)
-        Client.Sessions.StartWorld(world, character, WorldMode.Offline);
+        Client.Sessions.StartWorld(world, character, WorldMode.Hosted, Client.Sessions.LastAccess);
 }
-Ui.Menus.AddBeforePlay("Play again", PlayAgain);
-Ui.Menus.AddPlayTile("Play again", "Open my last world offline", PlayAgain, order: 10, slide: 2);
+Ui.Menus.AddBeforePlay("Host again", PlayAgain);
+Ui.Menus.AddPlayTile("Host again", "Use my last hosting choice", PlayAgain, order: 10, slide: 2);
 ```
 
 Read `Client.Sessions.Worlds` and `Characters` to offer a choice. The first read asks the
@@ -191,12 +191,26 @@ game for its lists. Read again on a later menu frame. Pass each save's `Slot` un
 including its local or cloud location. Start an existing world in `WorldMode.Offline`
 or `WorldMode.Hosted`. A player who changes the selection can interrupt a pending start.
 
+Since 1.0, `Client.Sessions.Access` reads the player's Session Mode, including `WorldAccess.Offline`.
+Omit `access` to host with that setting, or with `WorldAccess.Friends` when Offline.
+You can also pass `WorldAccess.Public`, `WorldAccess.Friends` or `WorldAccess.InviteOnly`.
+The game still supports invitations alone even though its menu no longer shows that choice.
+Hosting saves the new choice as the Session Mode screen does. Offline play leaves it alone.
+If starting fails, Kiln restores the previous choice when the menu returns, unless the player
+has changed it. For `AccessUnavailable`, choose Friends or Public in Session Mode and try again.
+On a build where Kiln cannot read access, omitting it leaves the choice to the game.
+
+`LastAccess` is the choice used the last time hosting succeeded, even after playing offline.
+Both reads return null until known. Older history has no access value. The example can reopen
+a public world, so label that choice clearly for the player. This runs on the host's client
+and changes no network messages. Other players and dedicated servers need no update.
+
 Call `Client.Sessions.Join(address, password)` inside a button, tile or `Ui.Menus.OnPlayMenu`
 callback. Elsewhere it returns `WrongThread`. Supply an IPv4 address with port or use
 `LastServer`. Pass the password as a span and clear your own input afterwards. Kiln
 passes it directly to the game's queue. The local history in `state/menu-sessions.txt`
 contains only successful destinations observed while the service was active, including
-the server address, world and character slots and mode. Treat addresses as private.
+the server address, world and character slots, mode and last hosted access. Treat addresses as private.
 
 Both actions return `InWorld` while playing, and `Busy` if another request is underway.
 After `Pending`, poll `Client.Sessions.Result` for your own outcome. For `GameError`,

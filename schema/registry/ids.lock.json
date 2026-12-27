@@ -43238,6 +43238,11 @@
           "sret": false,
           "calls": [
             {
+              "name": "instanceStage",
+              "callee": "render.instanceStage",
+              "symbol": "preview/SceneRender.InstanceStageCall"
+            },
+            {
               "name": "sceneProjection",
               "callee": "render.projectionMatrix",
               "symbol": "preview/SceneRender.SceneProjectionCall"
@@ -44209,6 +44214,21 @@
           "callingConvention": "win64",
           "sret": false,
           "calls": [
+            {
+              "name": "titleText",
+              "callee": "ui.nativeTextLine",
+              "symbol": "ui/TextInputDialog.TitleTextCall"
+            },
+            {
+              "name": "emptyHint",
+              "callee": "ui.nativeTextLine",
+              "symbol": "ui/TextInputDialog.EmptyHintCall"
+            },
+            {
+              "name": "messageLine",
+              "callee": "ui.nativeTextLine",
+              "symbol": "ui/TextInputDialog.MessageLineCall"
+            },
             {
               "name": "firstFieldState",
               "callee": "chat.textInputState",
@@ -45514,6 +45534,110 @@
               "name": "primaryView",
               "callee": "render.view",
               "symbol": "render/PrimaryFrame.PrimaryViewCall"
+            }
+          ]
+        },
+        "ui.postSaveSettings": {
+          "id": 1277,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/PostSaveSettings",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "uiRoot:opaquePtr@rcx"
+          ],
+          "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.nativeTextLayout": {
+          "id": 1278,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/NativeTextLayout",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "uiRoot:opaquePtr@rcx",
+            "text:constOpaquePtr@rdx",
+            "options:constOpaquePtr@r8"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.fogUpdate": {
+          "id": 1279,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "fog/client.FogUpdate",
+          "modes": [],
+          "taps": [],
+          "thread": "render",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "fogModelLoad",
+              "callee": "render.fogModelLoad",
+              "symbol": "fog/client.FogUpdate.FogModelLoadCall"
+            }
+          ]
+        },
+        "render.sceneLevelUpdate": {
+          "id": 1280,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/SceneLevelUpdate",
+          "modes": [],
+          "taps": [],
+          "thread": "render",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "fogModelUpdate",
+              "callee": "render.fogModelUpdate",
+              "symbol": "render/SceneLevelUpdate.FogModelUpdateCall"
             }
           ]
         }

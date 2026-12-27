@@ -79,6 +79,8 @@ public sealed unsafe class MenuSessionsTests : FakeTableTest
         Assert.Equal((byte)57, Client.Sessions.GameError);
         Assert.Equal((ushort)258, Client.Sessions.LastWorld);
         Assert.Equal(WorldMode.Hosted, Client.Sessions.LastMode);
+        Assert.Null(Client.Sessions.Access);
+        Assert.Null(Client.Sessions.LastAccess);
         Assert.Equal((ushort)4, Client.Sessions.LastCharacter);
         var world = Assert.Single(Client.Sessions.Worlds);
         Assert.True(world.Cloud);
@@ -125,6 +127,9 @@ public sealed unsafe class MenuSessionsTests : FakeTableTest
         {
             Assert.Equal(MenuResult.ModUnloaded, Client.Sessions.Join("127.0.0.1:15637"));
             Assert.Equal(MenuResult.ModUnloaded, Client.Sessions.StartWorld(1, 1, WorldMode.Hosted));
+            Assert.Equal(MenuResult.ModUnloaded, Client.Sessions.StartWorld(1, 1, WorldMode.Hosted, WorldAccess.Public));
+            Assert.Null(Client.Sessions.Access);
+            Assert.Null(Client.Sessions.LastAccess);
             Assert.Equal(MenuResult.ModUnloaded, Client.Sessions.Cancel());
             Assert.False(Client.Sessions.Ready);
             Assert.Null(Ui.Menus.AddBeforePlay("Foo", () => { }));

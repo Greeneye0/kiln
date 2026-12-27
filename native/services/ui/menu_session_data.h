@@ -32,6 +32,23 @@ template<class T> bool put(Address a, T v) noexcept {
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 
+// Map the destination of the settings branch back to the unique byte accepted by the game's switch.
+inline uint32_t save_command(Address base, Address branch, uint32_t bias, uint32_t limit,
+                             uint32_t indices, uint32_t targets) {
+    if (!base || branch <= base || bias < 128 || bias > 255 || limit >= bias || indices <= targets) return 0;
+    uint32_t command{};
+    for (uint32_t i = 0; i <= limit; ++i) {
+        uint8_t slot{};
+        uint32_t dest{};
+        if (!get(base + indices + i, slot) || slot >= (indices - targets) / sizeof dest ||
+            !get(base + targets + slot * sizeof dest, dest)) return 0;
+        if (base + dest != branch) continue;
+        if (command) return 0;
+        command = 256 - bias + i;
+    }
+    return command;
+}
+
 struct Layout {
     Address root{}, ids[4]{};
     uint32_t data{}, queue{}, count{}, capacity{}, entries{}, used{}, starting{}, option{}, start_option{}, error_visible{};
@@ -40,6 +57,8 @@ struct Layout {
     uint32_t valid_world{}, valid_character{}, list_state{};
     struct Records { uint32_t job{}, start{}, step{}, stride{}, name{}; } worlds, characters;
     uint32_t config{}, size{}, background{}, node{};
+    uint32_t player_count{}, first_player{}, access_offset{}, save_settings{};
+    Address save_id{};
     bool writes{}, tiles{};
 
     bool resolve() {
@@ -53,6 +72,19 @@ struct Layout {
             return g_api->symbol({name, std::strlen(name)}, &value) == KILN_OK && value;
         };
         if (!anchor("ui/UiApp", root)) return false;
+        // Keep reads independent of the save command. A missing probe must not disable ordinary play.
+        if (field("menu/settings.count", player_count) && field("menu/settings.first", first_player) &&
+            field("menu/settings.access", access_offset) && uint64_t(first_player) + access_offset < player_count) {
+            Address branch{};
+            uint32_t bias{}, limit{}, indices{}, targets{};
+            constexpr char save_feature[] = "ui.menu_save_access";
+            if (g_api->feature({save_feature, sizeof save_feature - 1}) && anchor("menu/PostSaveSettings.id", save_id) &&
+                anchor("menu/SaveSettings.case", branch) && field("menu/settings.bias", bias) &&
+                field("menu/settings.limit", limit) && field("menu/settings.indices", indices) &&
+                field("menu/settings.targets", targets))
+                save_settings = save_command(reinterpret_cast<Address>(GetModuleHandleW(nullptr)), branch,
+                                             bias, limit, indices, targets);
+        } else access_offset = 0;
         constexpr char tile_layout[] = "ui.play_tiles";
         tiles = g_api->feature({tile_layout, sizeof(tile_layout) - 1}) &&
                 field("ui/ui.config", config) && field("ui/scope.node", node) && node <= 248 &&
@@ -100,6 +132,10 @@ struct Layout {
         }
         return true;
     }
+    bool can_save() const {
+        uint8_t live{};
+        return save_settings && save_settings != erase && get(save_id, live) && live == save_settings;
+    }
 };
 inline Layout layout;
 
@@ -118,6 +154,16 @@ struct Menu {
     bool count_is(uint64_t n) const {
         uint64_t count{};
         return get(queue + layout.count, count) && count == n && n <= capacity;
+    }
+    Address access_byte() const {
+        uint64_t players{};
+        if (!data || !layout.access_offset || !get(data + layout.player_count, players) || !players) return 0;
+        return data + layout.first_player + layout.access_offset;
+    }
+    uint8_t access() const {
+        uint8_t value{};
+        if (get(access_byte(), value) && value <= KILN_ACCESS_PUBLIC) return value;
+        return KILN_ACCESS_UNKNOWN;
     }
     Address command(unsigned index, uint32_t id) const {
         Address p{};
@@ -223,6 +269,7 @@ struct Endpoint {
 // Only successful destinations. No command bytes, free-form fields, player names or passwords cross this boundary.
 struct History {
     Selection last;
+    uint8_t last_access = KILN_ACCESS_UNKNOWN;
     Endpoint server;
     std::filesystem::path file;
 
@@ -233,6 +280,7 @@ struct History {
         if (g_api->path(KILN_PATH_STATE, dir, sizeof dir, &n) || !n || n >= sizeof dir) return;
         file = std::filesystem::path(std::u8string_view(reinterpret_cast<const char8_t*>(dir), n)) / "menu-sessions.txt";
         std::ifstream f(file);
+        last_access = KILN_ACCESS_UNKNOWN;
         unsigned mode{};
         Selection picked;
         Endpoint target;
@@ -240,13 +288,16 @@ struct History {
             picked.mode = static_cast<uint8_t>(mode);
             if (mode <= 2 && picked.valid()) last = picked;
             if ((target.ip && target.port) || target.steam) server = target;
+            unsigned saved{};
+            if (f >> saved && saved >= KILN_ACCESS_INVITE_ONLY && saved <= KILN_ACCESS_PUBLIC)
+                last_access = static_cast<uint8_t>(saved);
         }
     }
     void store() const {
         if (file.empty()) return;
         std::ofstream f(file);
         f << last.world << ' ' << last.character << ' ' << unsigned(last.mode) << ' ' << server.ip << ' '
-          << server.port << ' ' << server.steam << '\n';
+          << server.port << ' ' << server.steam << ' ' << unsigned(last_access) << '\n';
     }
 };
 }  // namespace kui::sessions

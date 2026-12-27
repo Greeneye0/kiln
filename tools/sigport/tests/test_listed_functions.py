@@ -67,6 +67,16 @@ TWICE = {
 }
 
 
+# Marks read out of a caller's bytes that must agree with the function an entry names, or the feature stays off
+# (native/services/ui/terrain_region.cpp compares them). They are a second look at the same function, never another name for it.
+WITNESSES = {
+    "region/AllMark": "render/TerrainMarkDirty",
+    "region/BoxMark": "render/TerrainMarkDirty",
+    "region/ChildMark": "render/TerrainMarkDirty",
+    "region/Process": "render/VeinProcess",
+}
+
+
 # Getters that take nothing: their return type is the whole signature.
 NO_PARAMS = {"render/HideThreshold"}
 
@@ -136,7 +146,7 @@ class Signatures:
     def test_no_other_symbol_names_the_same_function(self):
         at = {int(address, 16): symbol for symbol, address in LISTED[self.side].items()}
         other = {name: at[r["rva"]] for name, r in self.symbols.items()
-                 if r.get("ok") and r.get("rva") in at and name != at[r["rva"]]}
+                 if r.get("ok") and r.get("rva") in at and at[r["rva"]] not in (name, WITNESSES.get(name))}
         self.assertEqual({}, other)
 
 

@@ -145,6 +145,13 @@ leave the rest alone. The catalog names such calls: `players.gravity#terminalSpe
 makes to `players.terminalFallSpeed`. `wrap_call` puts your function on that one call. Every other call of
 `players.terminalFallSpeed` stays the game's.
 
+On the client, the text input dialog calls `ui.nativeTextLine` in three places. Use
+`ui.textInputDialog#titleText` for its title, `ui.textInputDialog#emptyHint` for an empty field,
+or `ui.textInputDialog#messageLine` for each line of the message. The renderer also names
+`render.sceneDraw#instanceStage`, `render.fogUpdate#fogModelLoad` and
+`render.sceneLevelUpdate#fogModelUpdate`. These six calls have been checked in the client
+files. In-game use is still untested.
+
 **Take the function instead whenever it has few callers, which is nearly always the better choice.** `wrap`,
 `before`, `after` and `override` keep working when a game update adds, moves or removes a call. A named call has to
 be found again in every new game build, and one that is not found is off.

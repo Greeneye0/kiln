@@ -3,6 +3,12 @@
 #![allow(non_camel_case_types, non_snake_case, non_upper_case_globals, unused_imports)]
 use crate::*;
 pub type KilnMenuAction = Option<unsafe extern "C" fn(KilnHandle)>;
+pub const KILN_ACCESS_FRIENDS: i32 = 2;
+pub const KILN_ACCESS_INVITE_ONLY: i32 = 1;
+pub const KILN_ACCESS_OFFLINE: i32 = 0;
+pub const KILN_ACCESS_PUBLIC: i32 = 3;
+pub const KILN_ACCESS_UNKNOWN: i32 = 255;
+pub const KILN_MENU_ACCESS_UNAVAILABLE: i32 = 14;
 pub const KILN_MENU_BEFORE_PLAY: i32 = 1;
 pub const KILN_MENU_BUSY: i32 = 5;
 pub const KILN_MENU_CANCELLED: i32 = 4;
@@ -49,6 +55,8 @@ pub struct KilnMenuState {
     pub reserved: u8,
     pub server: [core::ffi::c_char; 64],
     pub slots: *mut KilnMenuSlot,
+    pub access: u8,
+    pub last_access: u8,
 }
 
 #[repr(C)]
@@ -74,4 +82,5 @@ pub struct KilnUiSessionsApi {
     pub cancel: Option<unsafe extern "C" fn(KilnOwner) -> u32>,
     pub add: Option<unsafe extern "C" fn(KilnOwner, *const KilnMenuItem, *mut KilnHandle) -> KilnResult>,
     pub remove: Option<unsafe extern "C" fn(KilnOwner, KilnHandle) -> KilnResult>,
+    pub start_with_access: Option<unsafe extern "C" fn(KilnOwner, u16, u16, u8, u8) -> u32>,
 }

@@ -2313,6 +2313,7 @@ Kiln.NativeUiDraw.Image(float x, float y, float width, float height, uint imageI
 Kiln.NativeUiDraw.IsDrawingPass.get -> bool
 Kiln.NativeUiDraw.IsTextDialog.get -> bool
 Kiln.NativeUiDraw.KeyHint(Kiln.KeyChord key, string! label, bool dividerBefore = false) -> bool
+Kiln.NativeUiDraw.MeasureText(string! text, float width, Kiln.NativeUiTextStyle? style = null) -> System.Numerics.Vector2
 Kiln.NativeUiDraw.NineSlice(float x, float y, float width, float height, Kiln.NativeUiImageRef image, float left, float top, float right, float bottom, Kiln.Color color, float brightness = 1) -> void
 Kiln.NativeUiDraw.Part.get -> Kiln.NativeUiPart
 Kiln.NativeUiDraw.Phase.get -> Kiln.NativeUiPhase

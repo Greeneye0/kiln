@@ -139,6 +139,11 @@ static Kiln.RangedWeapon.operator ==(Kiln.RangedWeapon left, Kiln.RangedWeapon r
 Kiln.WorldMode
 Kiln.WorldMode.Offline = 0 -> Kiln.WorldMode
 Kiln.WorldMode.Hosted = 2 -> Kiln.WorldMode
+Kiln.WorldAccess
+Kiln.WorldAccess.Offline = 0 -> Kiln.WorldAccess
+Kiln.WorldAccess.InviteOnly = 1 -> Kiln.WorldAccess
+Kiln.WorldAccess.Friends = 2 -> Kiln.WorldAccess
+Kiln.WorldAccess.Public = 3 -> Kiln.WorldAccess
 Kiln.MenuResult
 Kiln.MenuResult.Unavailable = 0 -> Kiln.MenuResult
 Kiln.MenuResult.Idle = 1 -> Kiln.MenuResult
@@ -154,6 +159,7 @@ Kiln.MenuResult.GameError = 10 -> Kiln.MenuResult
 Kiln.MenuResult.TooLate = 11 -> Kiln.MenuResult
 Kiln.MenuResult.ModUnloaded = 12 -> Kiln.MenuResult
 Kiln.MenuResult.WrongThread = 13 -> Kiln.MenuResult
+Kiln.MenuResult.AccessUnavailable = 14 -> Kiln.MenuResult
 Kiln.MenuSave
 Kiln.MenuSave.Cloud.get -> bool
 Kiln.MenuSave.DisplayName.get -> string!
@@ -167,8 +173,10 @@ static Kiln.Client.Sessions.LastServer.get -> string?
 static Kiln.Client.Sessions.LastWorld.get -> ushort?
 static Kiln.Client.Sessions.LastCharacter.get -> ushort?
 static Kiln.Client.Sessions.LastMode.get -> Kiln.WorldMode?
+static Kiln.Client.Sessions.Access.get -> Kiln.WorldAccess?
+static Kiln.Client.Sessions.LastAccess.get -> Kiln.WorldAccess?
 static Kiln.Client.Sessions.Worlds.get -> System.Collections.Generic.IReadOnlyList<Kiln.MenuSave!>!
 static Kiln.Client.Sessions.Characters.get -> System.Collections.Generic.IReadOnlyList<Kiln.MenuSave!>!
 static Kiln.Client.Sessions.Join(string! address, System.ReadOnlySpan<char> password = default(System.ReadOnlySpan<char>)) -> Kiln.MenuResult
-static Kiln.Client.Sessions.StartWorld(ushort world, ushort character, Kiln.WorldMode mode) -> Kiln.MenuResult
+static Kiln.Client.Sessions.StartWorld(ushort world, ushort character, Kiln.WorldMode mode, Kiln.WorldAccess? access = null) -> Kiln.MenuResult
 static Kiln.Client.Sessions.Cancel() -> Kiln.MenuResult

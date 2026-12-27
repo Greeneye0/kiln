@@ -99,9 +99,9 @@
     }
   },
   "declared": {
-    "symbols": 3342,
-    "constants": 3234,
-    "features": 640
+    "symbols": 3359,
+    "constants": 3244,
+    "features": 642
   },
   "features": {
     "abilities.attributes": true,
@@ -743,7 +743,9 @@
     "world.travel_rules": true,
     "world.travel_rules.glide": true,
     "world.write": true,
-    "worldtables.preview_layout": true
+    "worldtables.preview_layout": true,
+    "ui.menu_save_access": true,
+    "ui.native_pass.measure": true
   },
   "symbols": {
     "AddLogListener": "0x88c7d0",
@@ -2881,7 +2883,20 @@
     "worldtables/PreviewAllocCall": "0x88d1a0",
     "worldtables/PreviewResize": "0x5a6d0",
     "worldtables/PreviewRotate": "0x59b85",
-    "worldtables/PreviewSizeCheck": "0x523bc"
+    "worldtables/PreviewSizeCheck": "0x523bc",
+    "fog/client.FogUpdate.FogModelLoadCall": "0x1d0e08",
+    "menu/PostSaveSettings.id": "0xd8fd34",
+    "menu/SaveSettings.case": "0x857345",
+    "menu/SettingsSwitch": "0x857310",
+    "preview/SceneRender.InstanceStageCall": "0x12e120",
+    "render/SceneLevelUpdate": "0x119820",
+    "render/SceneLevelUpdate.FogModelUpdateCall": "0x119937",
+    "ui/NativeTextLayout": "0xd80e80",
+    "ui/PostSaveSettings": "0xd8fce0",
+    "ui/TextInputDialog.EmptyHintCall": "0xcf766b",
+    "ui/TextInputDialog.MessageLineCall": "0xcf7940",
+    "ui/TextInputDialog.TitleTextCall": "0xcf6ef2",
+    "ui/TextPrepare": "0xb345a0"
   },
   "constants": {
     "abilities/actor.trigger_context": "0x8",
@@ -4172,6 +4187,13 @@
     "menu/save2.selected_character_valid": "0x70250",
     "menu/save2.selected_world": "0x7024b",
     "menu/save2.selected_world_valid": "0x7024d",
+    "menu/settings.access": "0x301",
+    "menu/settings.bias": "0xe3",
+    "menu/settings.count": "0x340e8",
+    "menu/settings.first": "0x33cf0",
+    "menu/settings.indices": "0x85763c",
+    "menu/settings.limit": "0x63",
+    "menu/settings.targets": "0x85760c",
     "menu/start.option": "0x38",
     "menu/text.length": "0x402",
     "menu/tile.background": "0xdd94",
@@ -5707,6 +5729,8 @@
     "ui/image.usage_sampled": "0x6",
     "ui/image.usage_tile": "0x46",
     "ui/info.perkIds": "0x65c",
+    "ui/layout.height": "0x1c",
+    "ui/layout.width": "0x18",
     "ui/list.bar": "0xe0",
     "ui/list.bar_cfg_a": "0x124",
     "ui/list.bar_cfg_a_hi": "0x134",
@@ -5835,6 +5859,7 @@
     "ui/sysmenu.column": "0x40",
     "ui/sysmenu.column_node": "0x48",
     "ui/text.lastDword": "0x140",
+    "ui/text.options": "0x28",
     "ui/textline.closed": "0x16",
     "ui/tt.buffNegative": "0xdc14",
     "ui/tt.buffPositive": "0xdc04",
@@ -7288,7 +7313,14 @@
         "world/ShroudSet": "static",
         "world/ShroudStep": "static",
         "world/ShroudStep.UpdateCall": "static",
-        "world/ShroudUpdate": "static"
+        "world/ShroudUpdate": "static",
+        "fog/client.FogUpdate.FogModelLoadCall": "static",
+        "preview/SceneRender.InstanceStageCall": "static",
+        "render/SceneLevelUpdate": "static",
+        "render/SceneLevelUpdate.FogModelUpdateCall": "static",
+        "ui/TextInputDialog.EmptyHintCall": "static",
+        "ui/TextInputDialog.MessageLineCall": "static",
+        "ui/TextInputDialog.TitleTextCall": "static"
       },
       "constants": {
         "world/shroud.capacity": "static",
@@ -10771,17 +10803,23 @@
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
         "@menu/BrowserQueue": "static",
+        "@menu/HostAccess": "static",
         "@menu/JoinPoster": "static",
         "@menu/ListCommand": "static",
         "@menu/PasswordText": "static",
         "@menu/ServerCommand": "static",
         "@menu/SessionError": "static",
+        "@menu/SessionModeSave": "static",
         "@menu/StartFlags": "static",
         "@menu/TileRow": "static",
         "menu/JoinPoster": "static",
+        "menu/PostSaveSettings.id": "static",
+        "menu/SaveSettings.case": "static",
+        "menu/SettingsSwitch": "static",
         "ui/PlaySelectMenu.TileRowCall": "static",
         "ui/PlaySelectTile.PictureCall": "static",
         "ui/PostListWorlds": "static",
+        "ui/PostSaveSettings": "static",
         "ui/TileRowBegin": "static"
       },
       "constants": {
@@ -10794,6 +10832,13 @@
         "menu/queue.capacity": "static",
         "menu/queue.entries": "static",
         "menu/queue.used": "static",
+        "menu/settings.access": "static",
+        "menu/settings.bias": "static",
+        "menu/settings.count": "static",
+        "menu/settings.first": "static",
+        "menu/settings.indices": "static",
+        "menu/settings.limit": "static",
+        "menu/settings.targets": "static",
         "menu/start.option": "static",
         "menu/text.length": "static",
         "menu/tile.background": "static",
@@ -10803,6 +10848,7 @@
         "menu/world.page": "static"
       },
       "features": {
+        "ui.menu_save_access": "static",
         "ui.menu_sessions": "static",
         "ui.play_tiles": "static"
       }
@@ -14709,8 +14755,12 @@
         "@ui/HintList.count": "static",
         "@ui/HintList.entry": "static",
         "@ui/SettingOptionBool.call": "static",
+        "@ui/TextDraw.layout": "static",
+        "@ui/TextPrepare.layout": "static",
         "ui/NativeScreenBegin": "static",
-        "ui/SettingOptionBool": "static"
+        "ui/NativeTextLayout": "static",
+        "ui/SettingOptionBool": "static",
+        "ui/TextPrepare": "static"
       },
       "constants": {
         "ui/ctx.draw_key": "static",
@@ -14720,10 +14770,14 @@
         "ui/hint.drop_at": "static",
         "ui/hint.entry": "static",
         "ui/hint.list": "static",
-        "ui/hint.max": "static"
+        "ui/hint.max": "static",
+        "ui/layout.height": "static",
+        "ui/layout.width": "static",
+        "ui/text.options": "static"
       },
       "features": {
         "ui.native_pass": "static",
+        "ui.native_pass.measure": "static",
         "ui.native_pass.option": "static"
       }
     },

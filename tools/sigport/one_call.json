@@ -16,7 +16,6 @@
     "render/BrickFocus": "render.brickFocus",
     "render/GlowPre": "render.glowPre",
     "render/HideThreshold": "render.hideThreshold",
-    "render/InstanceStage": "render.instanceStage",
     "render/PreWater": "render.preWater",
     "render/SceneMesher": "render.sceneMesher",
     "render/VeinProcess": "render.veinProcess",

@@ -3,6 +3,44 @@
   "side": "client",
   "comment": "The client menu on 27410447. Scope captures to the game's own command posters and Play screen. The save layout and four selection and start command ids are shared with menu-start.json.",
   "symbols": {
+    "@menu/HostAccess": {
+      "comment": "StartWorld checks that a player is present, then reads the first player's Session Mode.",
+      "find": [
+        {
+          "scope": { "symbol": "ui/StartWorld", "size": 160 },
+          "pattern": "49 8B 99 D0 00 00 00 4C 39 83 {menu/settings.count:d32} 48 8D 83 {menu/settings.first:d32} 49 0F 46 C0 48 85 C0 74 08 48 05 {menu/settings.access:d32} EB 05 B8 ?? ?? 00 00 0F B6 00 48 8B 9B ?? ?? 03 00 F6 D8"
+        }
+      ]
+    },
+    "@menu/SessionModeSave": {
+      "comment": "The selector changes the chosen byte and calls the game's settings poster.",
+      "find": [
+        { "pattern": "48 8B 0D ?? ?? ?? ?? 41 88 17 E8 {ui/PostSaveSettings:rel32} 80 7D ?? 00 75 24 48 8D 4D" }
+      ]
+    },
+    "menu/PostSaveSettings.id": {
+      "find": [
+        {
+          "scope": { "symbol": "ui/PostSaveSettings", "size": 120 },
+          "pattern": "48 8B 7B 30 8D 42 01 8B CA 48 03 F9 C6 07 ?? 89 43 40 48 8B 53 10 48 FF C2",
+          "offset": 14
+        }
+      ]
+    },
+    "menu/SettingsSwitch": {
+      "comment": "The settings consumer subtracts a build-specific bias, then indexes a byte table and a table of image-relative branch targets.",
+      "find": [
+        { "pattern": "49 8B 36 0F B6 06 83 C0 {menu/settings.bias:d8} 83 F8 {menu/settings.limit:d8} 0F 87 ?? ?? ?? ?? 48 98 0F B6 84 02 {menu/settings.indices:d32} 8B 8C 82 {menu/settings.targets:d32} 48 03 CA FF E1 48 8B CF E8" }
+      ]
+    },
+    "menu/SaveSettings.case": {
+      "find": [
+        {
+          "scope": { "symbol": "menu/SettingsSwitch", "size": 512 },
+          "pattern": "48 8B 8F ?? ?? 00 00 48 8D 97 ?? ?? 03 00 E8 ?? ?? ?? ?? 8B 97 ?? ?? 03 00 4C 8D 87 ?? ?? 03 00 48 8B 8F ?? ?? 00 00 E8 ?? ?? ?? ?? 48 8B CF E8"
+        }
+      ]
+    },
     "ui/PostListWorlds": {
       "find": [
         {
@@ -115,6 +153,13 @@
     }
   },
   "constants": {
+    "menu/settings.count": { "min_votes": 1 },
+    "menu/settings.first": { "min_votes": 1 },
+    "menu/settings.access": { "min_votes": 1 },
+    "menu/settings.bias": { "min_votes": 1 },
+    "menu/settings.limit": { "min_votes": 1 },
+    "menu/settings.indices": { "min_votes": 1 },
+    "menu/settings.targets": { "min_votes": 1 },
     "menu/ui.start_option": { "min_votes": 1 },
     "menu/ui.starting": { "min_votes": 1 },
     "menu/queue.capacity": { "min_votes": 1 },
@@ -133,6 +178,10 @@
     "menu/tile.background": { "min_votes": 1 }
   },
   "features": {
+    "ui.menu_save_access": {
+      "symbols": ["@menu/SessionModeSave", "ui/PostSaveSettings", "menu/PostSaveSettings.id", "menu/SettingsSwitch", "menu/SaveSettings.case"],
+      "constants": ["menu/settings.bias", "menu/settings.limit", "menu/settings.indices", "menu/settings.targets"]
+    },
     "ui.play_tiles": {
       "comment": "The Play screen's tile dimensions and default picture must both match the current client.",
       "symbols": ["@menu/TileRow", "ui/PlaySelectMenu.TileRowCall", "ui/TileRowBegin"],

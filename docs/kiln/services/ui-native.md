@@ -75,7 +75,10 @@ public sealed class NativePanelExample
 
         if (ui.BeginScroll(stateKey: 0x42, x: 48f, y: 220f, width: 864f, height: 180f, scrollSpeed: 40f, ref _scrollOffset))
         {
-            ui.Text(0f, 0f, 820f, 32f, "Scrollable item row");
+            const string row = "Scrollable item row";
+            var style = new NativeUiTextStyle { Variant = 3 };
+            var size = ui.MeasureText(row, 820f, style);
+            ui.Text(0f, 0f, 820f, size.Y > 0 ? size.Y : 32f, row, style);
             ui.EndScroll();
         }
 
@@ -91,6 +94,16 @@ public sealed class NativePanelExample
     public void Stop() => _pass?.Dispose();
 }
 ```
+
+### Measuring a wrapped row
+
+Inside a pass, `MeasureText` asks the game's text layout for the width (X) and height (Y) in UI units.
+Pass the same positive finite width and style to both calls. Add the height and any desired gap to the
+next row's Y position. Measuring draws nothing. An empty string or an unavailable layout returns zero,
+so keep a fallback height for older clients. In-game comparison with drawn labels is still pending.
+
+`KilnHarness.DrawNativeText` runs a text-only callback in tests. It estimates wrapping and line breaks
+with fixed character widths, accepts `Text` without drawing, and leaves other widgets unavailable.
 
 ### Text fields and keyboard clean-up
 

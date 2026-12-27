@@ -173,10 +173,10 @@ void PlayAgain()
 {
     if (Client.Sessions.Ready && Client.Sessions.LastWorld is { } world
         && Client.Sessions.LastCharacter is { } character)
-        Client.Sessions.StartWorld(world, character, WorldMode.Offline);
+        Client.Sessions.StartWorld(world, character, WorldMode.Hosted, Client.Sessions.LastAccess);
 }
-Ui.Menus.AddBeforePlay("Play again", PlayAgain);
-Ui.Menus.AddPlayTile("Play again", "Open my last world offline", PlayAgain, order: 10, slide: 2);
+Ui.Menus.AddBeforePlay("Host again", PlayAgain);
+Ui.Menus.AddPlayTile("Host again", "Use my last hosting choice", PlayAgain, order: 10, slide: 2);
 #line default
         }
     }

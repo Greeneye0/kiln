@@ -235,4 +235,5 @@ pub struct KilnUiNativeApi {
     pub picture_overlay: Option<unsafe extern "C" fn(KilnOwner, KilnHandle) -> KilnHandle>,
     pub draw_picture: Option<unsafe extern "C" fn(f32, f32, f32, f32, KilnHandle, u32, f32) -> KilnResult>,
     pub read_bundle: Option<unsafe extern "C" fn(u32, KilnStr, *mut KilnUiNativeBundleValue) -> KilnResult>,
+    pub measure_text: Option<unsafe extern "C" fn(KilnStr, f32, *const KilnUiNativeTextStyle, *mut f32) -> KilnResult>,
 }
