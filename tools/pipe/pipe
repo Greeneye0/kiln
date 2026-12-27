@@ -494,7 +494,9 @@ def start(l, machine, target, *, only=(), fresh=False, keep_going=False, anew=()
     identity += [w for w, there in (("cold", proof), ("ahead", ahead)) if there] + [f"anew {n}" for n in sorted(anew)] + ([more] if more is not None else [])
     identity += [f"trust {store.trust}"] if store.trust else []   # what a release's lane made is no answer for the other one, nor the other way round
     identity += ["again-checks"] if again_checks else []
-    identity += ["same bytes"] if same_bytes else []
+    if same_bytes:   # two releases of one commit can have different ingredients: never follow the other's proof
+        before = cold.made(door.line, steps)
+        identity.append(["same bytes", {n: (r["verdict"], r["digest"]) for n, r in before.items()}])
     fresh = fresh or proof
     usage = door and door.usage(steps, machine.cls)
     seen = plans.sizes(store, steps, machine.cls, usage)
@@ -547,10 +549,8 @@ def start(l, machine, target, *, only=(), fresh=False, keep_going=False, anew=()
     if proof:
         store = Store(f"{run.path}/store")
         door.shared.store = store
-        try:
+        if not same_bytes:
             before = cold.made(door.line, steps)
-        except posts.Away as e:
-            raise formats.infra(f"the proof needs the release's results, and the door did not give them: {e}") from None
         given = {s.name: before[s.name] for s in steps if s.kind == "effect" and s.name in before
                  and door.shared.fetch({o["sha256"]: o["size"] for o in before[s.name]["outputs"]})}
         lists = cold.lists(steps, before, door.shared) if same_bytes else {}

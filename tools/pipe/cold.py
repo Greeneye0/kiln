@@ -10,6 +10,7 @@ import subprocess
 import sys
 
 import formats
+import post
 import store as stores
 
 SAME, ALIKE, DIFFERENT, UNKNOWN = "same", "alike", "different", "unknown"
@@ -19,7 +20,10 @@ LIST = "ingredients.txt"   # an output of this name: what a step took in that is
 
 def made(line, steps):
     """{step: the result the release used}, asked from the door."""
-    answer = line.ask("made", steps=[s.name for s in steps]).get("made", {})
+    try:
+        answer = line.ask("made", steps=[s.name for s in steps]).get("made", {})
+    except post.Away as e:
+        raise formats.infra(f"the proof needs the release's results, and the door did not give them: {e}") from None
     return {k: formats.check_result(r) for k, r in answer.items() if r}
 
 

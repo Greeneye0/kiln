@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 """The proof from nothing: a released commit is built again with an empty store and held against the release."""
+import fcntl
 import json
 import unittest
 
@@ -119,10 +120,16 @@ deps = ["image"]
     def test_an_altered_archive_in_the_release_is_refused(self):
         import formats
         self.archive()
+        self.proof("--same-bytes", machine="two", want=0)
+        self.door.cut("")
         r = self.door.before["image"]
         next(o for o in r["outputs"] if o["path"] == "image.tar")["sha256"] = "0" * 64
         r["digest"] = formats.outputs_digest(r["outputs"])
-        self.assertEqual(("different", "image.tar"), self.proof("--same-bytes", machine="two", want=1)["image"])
+        # A proof against another release of this commit has answered but has not let go of its lock yet.
+        runs = f"{self.home}/two/runs"
+        with open(f"{runs}/{self.newest_run(runs)}/lock", "rb") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.assertEqual(("different", "image.tar"), self.proof("--same-bytes", machine="two", want=1)["image"])
 
     def test_without_the_releases_list_do_not_ask_for_todays_ingredients(self):
         import formats
