@@ -14,6 +14,7 @@
 
 #include "code_frontend.h"
 #include "gamedata.h"
+#include "gamedata_buff_slots.h"
 #include "gameconfig_internal.h"
 #include "services/kiln_caps.h"
 
@@ -631,6 +632,7 @@ void gd_world_ready(uintptr_t world, uint32_t kind) {
         return;
     }
     clones_world_ready(world, kind);
+    if (const auto fn = buff_slots::bridge().world_ready.load(std::memory_order_acquire)) fn(world, kind);
     boot_late_check();  // a required boot mod's clone the world refused stops the start
     configs_build();
     g_ready.store(true);
@@ -654,6 +656,7 @@ void gd_world_ready(uintptr_t world, uint32_t kind) {
 }
 
 void gd_world_reset() {
+    if (const auto fn = buff_slots::bridge().world_reset.load(std::memory_order_acquire)) fn();
     ext_world_reset();
     {
         std::lock_guard lock(store_mutex());
@@ -671,6 +674,7 @@ void gd_world_reset() {
 
 void gd_tick(uint64_t step) {
     if (!g_ready.load()) return;
+    if (const auto fn = buff_slots::bridge().pre_tick.load(std::memory_order_acquire)) fn(step);
     if (step % 25 == 7) changes_tick();
     clones_tick(step);
     creature_room_tick(step);

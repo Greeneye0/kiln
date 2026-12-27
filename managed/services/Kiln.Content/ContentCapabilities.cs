@@ -39,6 +39,11 @@ internal static unsafe class ContentCaps
     /// <summary>The 4,096-clone buff room is reserved (native session row, since 0.2.0-dev.29).</summary>
     public const string ExpandedBuffRoom = "gamedata.expanded_buff_room";
 
+    /// <summary>One entity's simultaneous Buff slot budget (<see cref="GameDataRegistry.GetSlotBudget(EntityId)"/>;
+    /// managed row, since 0.2.0-dev.33.38). Needs <c>kiln.playerstate</c> reflection only: stays available at stock 16
+    /// when expanded buff slots are off.</summary>
+    public const string BuffSlotBudget = "gamedata.buff_slot_budget";
+
     /// <summary>The room left for creatures (<see cref="GameDataRegistry.GetCreatureBudget"/>; native row, since
     /// 0.2.0-dev.33.28).</summary>
     public const string CreatureBudget = "gamedata.creature_budget";
@@ -87,6 +92,26 @@ internal static unsafe class ContentCaps
         ServiceCaps.Static(Text, t != null && ContentNative.HasText(t), CapabilityReason.ServiceOlder, TextOlder, Service);
         ServiceCaps.Static(Gear, t != null, CapabilityReason.ServiceMissing, "kiln.content is not loaded", Service);
         ServiceCaps.Session(Ready, Content.Ready, "the registries load with the world's game data; the data packs are applied after that", Service);
+        var slotBudget = DecideBuffSlotBudget(BuffRoomNative.PlayerStateReflection(),
+            KnownRow(BuffRoomNative.PlayerStateService), KnownRow("players.reflection"));
+        ServiceCaps.Report(BuffSlotBudget, slotBudget.State, slotBudget.Reason, slotBudget.Text);
+    }
+
+    private static Capability? KnownRow(string name) =>
+        Capabilities.Get(name) is { Reason: not CapabilityReason.Unknown } r ? r : null;
+
+    internal static (CapabilityState State, CapabilityReason Reason, string Text) DecideBuffSlotBudget(
+        bool? reflection, Capability? service, Capability? reflectionRow)
+    {
+        if (reflection is null)
+            return service is { State: CapabilityState.Unavailable, Reason: not CapabilityReason.Unknown } s
+                ? (CapabilityState.Unavailable, s.Reason, $"needs kiln.playerstate: {s.ReasonText}")
+                : (CapabilityState.Unavailable, CapabilityReason.ServiceMissing, "kiln.playerstate is not loaded");
+        if (reflection == false || reflectionRow is { State: CapabilityState.Unavailable, Reason: not CapabilityReason.Unknown })
+            return reflectionRow is { State: CapabilityState.Unavailable, Reason: not CapabilityReason.Unknown } r
+                ? (CapabilityState.Unavailable, r.Reason, $"needs players.reflection: {r.ReasonText}")
+                : (CapabilityState.Unavailable, CapabilityReason.Faulted, "kiln.playerstate read nothing from the game's reflection");
+        return (CapabilityState.Available, CapabilityReason.None, "");
     }
 
     public static KilnUnavailableException Off(string capability, string detail)

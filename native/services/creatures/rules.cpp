@@ -25,12 +25,14 @@
 
 #include <intrin.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <deque>
 
 #include "game_functions/creatures.g.h"
 #include "game_functions/spawn.g.h"
 #include "internal.h"
+#include "services/kiln_buff_room.h"
 #include "services/kiln_time.h"
 #include "../world/kiln_world_aitarget_internal.h"  // kiln.internal.world.aitarget: the frame ai.target binder's preferences
 #include "../owner_retire.h"
@@ -57,6 +59,7 @@ RuleSubs& subs() {
 constexpr uint32_t kSlots = 256;
 constexpr uint32_t kWords = kSlots / 64;
 constexpr uint32_t kRowBuffs = 12;
+constexpr uint32_t kMaxRowBuffs = 150;  // 4 food + 128 buffs (16 window + 112 bank) + 16 debuffs + rested + terrain
 constexpr uint32_t kHandlers = 64;
 constexpr size_t kMaxQueue = 8192;
 constexpr uint32_t kRefreshSteps = 5;  // buffs, phases and the hour are re-read this often
@@ -72,11 +75,13 @@ struct Row {
     uint8_t nbuffs = 0;
     uint32_t phase = 0, game_phase = 0;
     uint32_t buffs[kRowBuffs] = {};
+    uint32_t buff_extra_off = 0, buff_extra_len = 0;  // overflow ids past kRowBuffs in Snapshot.extra_buffs
     uint64_t known[kWords] = {}, value[kWords] = {};
 };
 
 struct Snapshot {
     std::vector<Row> rows;
+    std::vector<uint32_t> extra_buffs;
     uint32_t mask = 0, count = 0;
 };
 Snapshot g_snap[3];
@@ -238,6 +243,16 @@ constexpr uint32_t kEnemyPhasesDyn = ecs_hash("DynamicEnemyPhases"), kBuffContai
 
 const KilnTimeApi* g_time = nullptr;
 bool g_time_warned = false;
+const KilnBuffRoomV1* g_buff_room = nullptr;
+
+const KilnBuffRoomV1* buff_room() {
+    if (g_buff_room || !g_api || !g_api->service) return g_buff_room;
+    const auto* s = static_cast<const KilnBuffRoomV1*>(
+        g_api->service(kstr(KILN_BUFF_ROOM_SERVICE), KILN_BUFF_ROOM_VERSION));
+    if (s && s->version == KILN_BUFF_ROOM_VERSION && s->size >= sizeof(KilnBuffRoomV1) && s->rows)
+        g_buff_room = s;
+    return g_buff_room;
+}
 
 // ---- hooks ----
 
@@ -292,8 +307,7 @@ inline KilnEntity ctx_entity(uint8_t* ctx) {
     return e;
 }
 
-inline const Row* row_of(KilnEntity e) {
-    const Snapshot* s = g_pub.load(std::memory_order_acquire);
+inline const Row* row_in(const Snapshot* s, KilnEntity e) {
     if (!s || !s->count || !e) return nullptr;
     uint32_t i = (e * 2654435761u) & s->mask;
     for (;;) {
@@ -302,6 +316,10 @@ inline const Row* row_of(KilnEntity e) {
         if (!r.e) return nullptr;
         i = (i + 1) & s->mask;
     }
+}
+
+inline const Row* row_of(KilnEntity e) {
+    return row_in(g_pub.load(std::memory_order_acquire), e);
 }
 
 void want(uint32_t kind, KilnEntity e, uint32_t id = 0, KilnEntity target = 0) {
@@ -343,13 +361,16 @@ bool eval_kiln(uint8_t* ctx, const RuleCond* c) {
         }
         case KILN_RC_BUFF: {
             const KilnEntity e = ctx_entity(ctx);
-            const Row* r = row_of(e);
+            const Snapshot* s = g_pub.load(std::memory_order_acquire);
+            const Row* r = row_in(s, e);
             if (!r) {
                 want(W_TRACK, e);
                 return false;
             }
             for (uint32_t i = 0; i < r->nbuffs; ++i)
                 if (r->buffs[i] == c->id) return true;
+            for (uint32_t i = 0; i < r->buff_extra_len; ++i)
+                if (s->extra_buffs[r->buff_extra_off + i] == c->id) return true;
             return false;
         }
         case KILN_RC_TIME: return hour_in(g_hour.load(std::memory_order_relaxed), c->a, c->b);
@@ -668,6 +689,15 @@ uint32_t read_buffs(KilnEntity e, std::vector<uint32_t>* out) {
             if (id && !cleansed) out->push_back(id);
         }
     }
+    if (const KilnBuffRoomV1* br = buff_room()) {
+        KilnBuffRoomRow bank[KILN_BUFF_ROOM_BANK]{};
+        uint32_t bn = 0;
+        if (br->rows(e, bank, KILN_BUFF_ROOM_BANK, &bn) == KILN_OK && bn > 0) {
+            const uint32_t take = bn < KILN_BUFF_ROOM_BANK ? bn : KILN_BUFF_ROOM_BANK;
+            for (uint32_t i = 0; i < take; ++i)
+                if (bank[i].type && !(bank[i].state & 0xFFu)) out->push_back(bank[i].type);
+        }
+    }
     return static_cast<uint32_t>(out->size());
 }
 
@@ -721,6 +751,7 @@ void publish_snapshot() {
     Snapshot& s = g_snap[g_next];
     g_next = (g_next + 1) % 3;
     s.rows.assign(cap, Row{});
+    s.extra_buffs.clear();
     s.mask = cap - 1;
     s.count = static_cast<uint32_t>(g_tracks.size());
     for (const auto& [e, t] : g_tracks) {
@@ -730,8 +761,14 @@ void publish_snapshot() {
         r.e = e;
         r.phase = t.phase;
         r.game_phase = t.game_phase;
-        r.nbuffs = static_cast<uint8_t>(std::min<size_t>(t.buffs.size(), kRowBuffs));
+        const size_t total = std::min<size_t>(t.buffs.size(), kMaxRowBuffs);
+        r.nbuffs = static_cast<uint8_t>(std::min<size_t>(total, kRowBuffs));
         for (uint32_t k = 0; k < r.nbuffs; ++k) r.buffs[k] = t.buffs[k];
+        if (total > kRowBuffs) {
+            r.buff_extra_off = static_cast<uint32_t>(s.extra_buffs.size());
+            r.buff_extra_len = static_cast<uint32_t>(total - kRowBuffs);
+            s.extra_buffs.insert(s.extra_buffs.end(), t.buffs.begin() + kRowBuffs, t.buffs.begin() + total);
+        }
         std::memcpy(r.known, t.known, sizeof r.known);
         std::memcpy(r.value, t.value, sizeof r.value);
         if (!t.overrides.empty()) {

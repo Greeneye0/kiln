@@ -1,0 +1,312 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "128-row player Buff slot room (gamedata.expanded_buff_slots, 0.2.0-dev.33.38). Shared across server and client (hosted games run the identical server-world code). Captures the BuffContainer layout, BuffType fields, CaptureOne isSaved offset, and all 9 mid-hook sites plus jump/call targets.",
+  "symbols": {
+    "gamedata/BuffFindSlot": {
+      "comment": "BuffContainer FindSlot(out Result16* RCX, Container* RDX, const BuffType* R8, const OptionalOld* R9). Verifies group offsets, count 16, slot byte offset and miss status 0x1f.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 10 4C 8B DA 49 8B F1 33 D2 49 8B F8 48 8B D9 4D 85 C0 75 1D 48 89 51 08 48 8B C1 89 51 04 C6 01 {gamedata/buffs.miss:d8} 48 8B 5C 24 20 48 8B 74 24 28 48 83 C4 10 5F C3 45 0F B6 40 {gamedata/buffs.bt_slot_off:d8} 4C 8B D2 48 8B CA 45 85 C0 74 51 41 83 E8 01 74 39 41 83 E8 01 74 2A 41 83 E8 01 74 1B 41 83 F8 01 75 59 49 8D 8B {gamedata/buffs.terrain_off:d32} 41 BA 01 00 00 00 4C 8B C2 4C 8B CA EB 4F 49 8D 8B {gamedata/buffs.rested_off:d32} EB E9 49 8D 8B {gamedata/buffs.debuffs_off:d32} EB 04 49 8D 4B {gamedata/buffs.off:d8} 41 BA {gamedata/buffs.count:d32}"
+        }
+      ]
+    },
+    "@gamedata/BuffFindSlot.loop": {
+      "comment": "Verifies extendedFoodBuffSlots (+0x1d0), row type offset (+4), row stride (12), and the scan loop tail inside BuffFindSlot.",
+      "find": [
+        {
+          "scope": { "symbol": "gamedata/BuffFindSlot", "size": 320 },
+          "pattern": "49 8B CB 41 BA 04 00 00 00 41 38 93 {gamedata/buffs.extended_food_off:d32} 75 0E 41 BA 03 00 00 00 4C 8B C2 4C 8B CA EB 0B 4C 8B C2 4C 8B CA 4D 85 D2 74 3E 44 0F B6 5E 04 45 84 DB 74 19 8B 06 39 41 {gamedata/buffs.type_off:d8} 75 1F 4C 8B C1 4D 85 C0 74 25 4C 89 44 24 08 88 14 24 EB 24 8B 07 39 41 {gamedata/buffs.type_off:d8} 74 E7 39 11 4C 0F 44 C1 49 FF C1 48 83 C1 {gamedata/buffs.stride:d8} 4D 3B CA 72 C9 EB D6 48 89 54 24 08 C6 04 24 {gamedata/buffs.miss:d8}"
+        }
+      ]
+    },
+    "gamedata/BuffApplyFindCall": {
+      "comment": "Hook 1: 5-byte CALL FindSlot inside ApplyBuffCore. Runtime verifies code_state(site+5, 16) == ORIGINAL before skipping the CALL on handled lookups.",
+      "find": [
+        {
+          "pattern": "48 8D 4D 38 E8 {gamedata/BuffFindSlot:rel32} 44 38 7D 38 0F 85 ?? ?? ?? ?? 48 8B 55 40 48 85 D2 0F 84 ?? ?? ?? ?? 8B ?? 85 ?? 74 62",
+          "offset": 4
+        }
+      ]
+    },
+    "@gamedata/BuffApply.ctx": {
+      "comment": "Verifies ApplyBuffCore's ProgramContext* stack slot ([rsp+0x40]) and target entity register (r14d) immediately preceding BuffApplyFindCall.",
+      "find": [
+        {
+          "pattern": "48 8B 44 24 {gamedata/buff_apply.ctx_off:d8} 49 8B ?? 24 C0 00 00 00 48 8B 08 E8 ?? ?? ?? ?? 48 8B D0 48 8D 4D 28 45 8B CE 4C 8B ?? E8 ?? ?? ?? ?? 48 8B 95 68 05 00 00 48 8B 00 48 85 C0 74 11 0F B6 08 0F B7 42 5C 66 0F A3 C8 0F 82 ?? ?? ?? ?? 49 8B 44 24 1C 4C 8D 4C 24 50 4C 8B C2 48 89 44 24 50"
+        }
+      ]
+    },
+    "gamedata/BuffCanUse": {
+      "comment": "CanUseBuff entry: verifies frame size (sub rsp, 0x50 + push rdi => return address at [rsp+0x58]) and its CALL FindSlot.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC {gamedata/buff_canuse.frame:d8} 49 8B C0 C6 44 24 24 00 4C 8B C2 49 8B E9 48 8B F2 4C 8D 4C 24 20 48 8B F9 48 8B D0 48 8D 4C 24 28 E8 {gamedata/BuffFindSlot:rel32} 0F B6 44 24 28 84 C0 74 1D 33 DB 84 C0 74 1C 32 C0"
+        }
+      ]
+    },
+    "gamedata/BuffCanUseFindCall": {
+      "comment": "Hook 2: 5-byte CALL FindSlot inside CanUseBuff (read-only lookup + refusal caller recognition).",
+      "find": [
+        {
+          "scope": { "symbol": "gamedata/BuffCanUse", "size": 96 },
+          "pattern": "48 8B D0 48 8D 4C 24 28 E8 {gamedata/BuffFindSlot:rel32} 0F B6 44 24 28 84 C0 74 1D",
+          "offset": 8
+        }
+      ]
+    },
+    "@gamedata/BuffCanUse.ctx": {
+      "comment": "Verifies CanUseBuff's ProgramContext* stack argument ([rsp+0x88]) used to resolve the world storage.",
+      "find": [
+        {
+          "scope": { "symbol": "gamedata/BuffCanUse", "size": 256 },
+          "pattern": "48 8B BC 24 {gamedata/buff_canuse.ctx_off:d32} 8B 1B 48 8B 0F E8 ?? ?? ?? ?? 48 8B D0 48 8D 4C 24 28 44 8B CB 4C 8B C5 E8"
+        }
+      ]
+    },
+    "gamedata/BuffCanUseCallA": {
+      "comment": "Consumable use check caller A: return address is site+5; group 1 refusal ORs 0x80 into mask.",
+      "find": [
+        {
+          "pattern": "48 8D 4C 24 7C E8 {gamedata/BuffCanUse:rel32} 84 C0 75 54 0F B6 4B {gamedata/buffs.bt_slot_off:d8} 85 C9 74 3E 83 E9 01 74 2B 83 E9 01 74 0A 83 E9 01 74 13 83 F9 01 75 41 0F B7 45 88 66 0D 00 01 66 89 45 88 EB 37 0F B7 45 88 66 0D 00 02 66 89 45 88 EB 29 0F B7 45 88 66 0D 80 00",
+          "offset": 5
+        }
+      ]
+    },
+    "gamedata/BuffCanUseCallB": {
+      "comment": "Consumable use check caller B: return address is site+5; group 1 refusal ORs 0x80 into mask.",
+      "find": [
+        {
+          "pattern": "48 8D 4C 24 74 E8 {gamedata/BuffCanUse:rel32} 84 C0 75 56 41 0F B6 4C 24 {gamedata/buffs.bt_slot_off:d8} 85 C9 74 3E 83 E9 01 74 2B 83 E9 01 74 0A 83 E9 01 74 13 83 F9 01 75 38 0F B7 45 80 66 0D 00 01 66 89 45 80 EB 2E 0F B7 45 80 66 0D 00 02 66 89 45 80 EB 20 0F B7 45 80 66 0D 80 00",
+          "offset": 5
+        }
+      ]
+    },
+    "gamedata/BuffRemoveMid": {
+      "comment": "Hook 3: mid right after the physical Buff loop inside Remove (leaf function). 16B clean room before Debuff loop target; R10=container, EDX=type, R8B=hit bool, R9=0.",
+      "find": [
+        {
+          "pattern": "39 11 74 0F 48 FF C0 48 83 C1 {gamedata/buffs.stride:d8} 48 83 F8 {gamedata/buffs.count:d8} 72 EF EB 0D 48 8D 04 40 41 B0 01 41 C6 44 82 {gamedata/buffs.off_plus_cleansed:d8} 01 49 8B C1 49 8D 8A {gamedata/buffs.debuffs_type_off:d32} 66 0F 1F 44 00 00 39 11 74 0F 48 FF C0 48 83 C1 {gamedata/buffs.stride:d8} 48 83 F8 {gamedata/buffs.count:d8} 72 EF EB 10",
+          "offset": 32
+        }
+      ]
+    },
+    "@gamedata/BuffRemove.entry": {
+      "comment": "Verifies Remove entry setup (R9=0, R10=RCX container, Buff scan start +0x34).",
+      "find": [
+        {
+          "pattern": "45 33 C9 4C 8D 41 {gamedata/buffs.type_off:d8} 41 8B C1 4C 8B D1 0F 1F 00 41 39 10 74 12 48 FF C0 49 83 C0 {gamedata/buffs.stride:d8} 48 83 F8 04 72 EE 45 32 C0 EB 0C 48 8D 04 40 41 B0 01 C6 44 81 {gamedata/buffs.cleansed_off:d8} 01 49 8B C1 48 83 C1 {gamedata/buffs.off_plus_type:d8} 66 0F 1F 44 00 00 39 11"
+        }
+      ]
+    },
+    "gamedata/BuffUpdateBody": {
+      "comment": "Jump target for the bank pass in update_buffcontainer (RSI=bank ptr, R14=bank count).",
+      "find": [
+        {
+          "pattern": "48 83 C6 {gamedata/buffs.off:d8} 41 BE {gamedata/buffs.count:d32} 66 90 32 DB 38 5E {gamedata/buffs.cleansed_off:d8} 74 2B 49 8B CC E8 ?? ?? ?? ?? 8B 1E 48 8D 55 30 49 8B CC",
+          "offset": 12
+        }
+      ]
+    },
+    "gamedata/BuffUpdateExit": {
+      "comment": "Hook 4: exit of the physical Buff loop in update_buffcontainer (29B clean room before Debuff loop). Runs bank pass then window placement.",
+      "find": [
+        {
+          "scope": { "symbol": "gamedata/BuffUpdateBody", "size": 192 },
+          "pattern": "48 89 0E 88 4E {gamedata/buffs.cleansed_off:d8} 48 83 C6 {gamedata/buffs.stride:d8} 49 83 EE 01 75 8C 48 8B 74 24 {gamedata/buff_update.cont_off:d8} 45 0A FD 4C 8B 64 24 {gamedata/buff_update.ctx_off:d8} 45 32 ED 48 81 C6 {gamedata/buffs.debuffs_off:d32} 41 BE {gamedata/buffs.count:d32} 32 DB 38 5E {gamedata/buffs.cleansed_off:d8}",
+          "offset": 16
+        }
+      ]
+    },
+    "gamedata/BuffAppliedEvent": {
+      "comment": "Hook 5: AppliedBuffEvent builder right after zeroing [rax+0x10] (38B clean room before any branch target). Seeds [rax+count_off] when edx == 1.",
+      "find": [
+        {
+          "pattern": "0F B6 55 {gamedata/buffs.bt_slot_off:d8} C7 40 {gamedata/buff_event.count_off:d8} 00 00 00 00 85 D2 74 49 83 EA 01 74 39 83 EA 01 74 26 83 EA 01 74 13 83 FA 01 75 50 48 81 C6 {gamedata/buffs.terrain_off:d32} B9 01 00 00 00 EB 2C 48 81 C6 {gamedata/buffs.rested_off:d32} B9 01 00 00 00 EB 1E 48 81 C6 {gamedata/buffs.debuffs_off:d32} B9 {gamedata/buffs.count:d32} EB 10 48 83 C6 {gamedata/buffs.off:d8} B9 {gamedata/buffs.count:d32} EB 05 B9 04 00 00 00 48 8D 56 {gamedata/buffs.type_off:d8} 83 3A 00",
+          "offset": 11
+        }
+      ]
+    },
+    "gamedata/BuffHasMid": {
+      "comment": "Hook 6: hasBuff VM native right after BuffContainer lookup (17B clean room before Debuff loop). RAX=container, EBX=type, RSI=target arg*, R14=VM.",
+      "find": [
+        {
+          "pattern": "49 8B 4E {gamedata/buff_has.vm_ctx_off:d8} 48 8B 91 08 02 00 00 48 8B 09 E8 ?? ?? ?? ?? 4C 8B C0 48 85 C0 74 70 33 D2 48 8D 88 {gamedata/buffs.debuffs_type_off:d32} 39 19 0F 84 {gamedata/BuffHasHit:rel32} 48 FF C2 48 83 C1 {gamedata/buffs.stride:d8} 48 83 FA {gamedata/buffs.count:d8} 72 EB 33 C9 48 83 C0 {gamedata/buffs.off_plus_type:d8} 0F 1F 40 00 39 18",
+          "offset": 19
+        }
+      ]
+    },
+    "@gamedata/BuffHasHit.body": {
+      "comment": "Verifies BuffHasHit sets out+8 = 1 and jumps to epilogue.",
+      "find": [
+        {
+          "scope": { "symbol": "gamedata/BuffHasHit", "size": 16 },
+          "pattern": "C6 47 08 01 EB"
+        }
+      ]
+    },
+    "gamedata/BuffLockMid": {
+      "comment": "Hook 7: Lock helper Buff scan entry (19B clean room before loop target). RDX=container, R8D=type, R11=lock.",
+      "find": [
+        {
+          "pattern": "80 79 {gamedata/buff_lock.enable_off:d8} 00 4C 8B D9 74 75 44 8B 41 {gamedata/buff_lock.id_off:d8} 45 85 C0 74 6C 4C 8D 4A {gamedata/buffs.off:d8} 4D 8D 91 {gamedata/buffs.window_bytes:d32} 49 8B C1 4D 3B CA 74 0F 44 39 40 {gamedata/buffs.type_off:d8} 74 56 48 83 C0 {gamedata/buffs.stride:d8} 49 3B C2 75 F1 48 8D 82 {gamedata/buffs.debuffs_off:d32} 48 8D 88 {gamedata/buffs.window_bytes:d32}",
+          "offset": 18
+        }
+      ]
+    },
+    "gamedata/BuffLockHit": {
+      "comment": "Hit target inside Lock (mov al, 1; jmp sense check).",
+      "find": [
+        {
+          "scope": { "symbol": "gamedata/BuffLockMid", "size": 128 },
+          "pattern": "B0 01 EB EC 80 F9 01 75 F4 84 C0 75 F0 B0 01 C3"
+        }
+      ]
+    },
+    "gamedata/BuffAttemptMid": {
+      "comment": "Hook 8: interaction_attempt inline Buff scan entry (20B clean room before loop target). RAX=container, EDX=type, RSI=lock.",
+      "find": [
+        {
+          "pattern": "80 7E {gamedata/buff_lock.enable_off:d8} 00 0F 84 98 00 00 00 8B 56 {gamedata/buff_lock.id_off:d8} 85 D2 0F 84 8D 00 00 00 48 8D 48 {gamedata/buffs.off:d8} 4C 8D 81 {gamedata/buffs.window_bytes:d32} 49 3B C8 74 16 0F 1F 40 00 39 51 {gamedata/buffs.type_off:d8} 0F 84 {gamedata/BuffAttemptHit:rel32} 48 83 C1 {gamedata/buffs.stride:d8} 49 3B C8 75 EE 48 8D 88 {gamedata/buffs.debuffs_off:d32}",
+          "offset": 21
+        }
+      ]
+    },
+    "@gamedata/BuffAttemptHit.body": {
+      "comment": "Verifies BuffAttemptHit sets al = 1 and jumps to sense check.",
+      "find": [
+        {
+          "scope": { "symbol": "gamedata/BuffAttemptHit", "size": 16 },
+          "pattern": "B0 01 E9"
+        }
+      ]
+    },
+    "gamedata/BuffCaptureMid": {
+      "comment": "Hook 9: characters/Capture Buff-loop entry (18B clean room before loop target). R13=container+0x30, R15=EntityRef*, [rbp+0xa0]=container, [rbp+0x90]=registry, [rbp+0xb0]=status.",
+      "find": [
+        {
+          "pattern": "4D 8D A5 {gamedata/buffs.window_bytes:d32} 4D 3B EC 74 5B 8B C8 0F 1F 40 00 84 C9 75 38 48 8B 85 98 00 00 00 48 8D 96 70 08 00 00 4C 8B 8D {gamedata/buff_capture.reg_off:d32} 48 8D 4D 80 4C 89 7C 24 38 4D 8B C5 48 89 5C 24 30 4C 89 74 24 28 48 89 44 24 20 E8 {gamedata/BuffCaptureOne:rel32} 48 8B 38 48 89 BD {gamedata/buff_capture.status_off:d32} 8B CF 8B C7 40 84 FF 75 09 49 83 C5 {gamedata/buffs.stride:d8} 4D 3B EC 75 AB 48 8B 8D {gamedata/buff_capture.cont_off:d32} 4C 8D A9 {gamedata/buffs.debuffs_off:d32}"
+        }
+      ]
+    },
+    "@gamedata/BuffCapture.setup": {
+      "comment": "Verifies characters/Capture Food->Buff transition loads container from [rbp+0xa0], initializes status [rbp+0xb0]=0, and sets r13 = container+0x30.",
+      "find": [
+        {
+          "pattern": "4C 8B A5 {gamedata/buff_capture.cont_off:d32} 33 C0 48 8B 9D A8 00 00 00 C7 85 B4 00 00 00 00 00 00 00 C6 85 {gamedata/buff_capture.status_off:d32} 00 4D 8D 6C 24 {gamedata/buffs.off:d8} 4D 3B E5 74 71"
+        }
+      ]
+    },
+    "@gamedata/BuffCaptureOne.saved": {
+      "comment": "Verifies CaptureOne skips empty/cleansed rows and checks BuffType.isSaved (+0x4a) with BuffType stride (0xb8).",
+      "find": [
+        {
+          "scope": { "symbol": "gamedata/BuffCaptureOne", "size": 320 },
+          "pattern": "41 8B 10 4D 8B F8 4C 8B E1 85 D2 0F 84 ?? ?? ?? ?? 41 80 78 {gamedata/buffs.cleansed_off:d8} 00 0F 85 ?? ?? ?? ?? 41 8B 40 {gamedata/buffs.type_off:d8} 45 8B 41 04"
+        },
+        {
+          "scope": { "symbol": "gamedata/BuffCaptureOne", "size": 320 },
+          "pattern": "8B 01 3B 43 1C 0F 87 ?? ?? ?? ?? 48 63 4B {gamedata/buffs.coll_buffs_off:d8} 48 83 C3 {gamedata/buffs.coll_buffs_off:d8} 85 C9 75 05 45 33 C0 EB 04 4C 8D 04 0B 48 69 C8 {gamedata/buffs.bt_size:d32} 42 80 7C 01 {gamedata/buffs.bt_saved_off:d8} 00 0F 84"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "gamedata/buffs.miss": { "min_votes": 2 },
+    "gamedata/buffs.bt_slot_off": { "min_votes": 4 },
+    "gamedata/buffs.off": { "min_votes": 6 },
+    "gamedata/buffs.debuffs_off": { "min_votes": 6 },
+    "gamedata/buffs.rested_off": { "min_votes": 2 },
+    "gamedata/buffs.terrain_off": { "min_votes": 2 },
+    "gamedata/buffs.extended_food_off": { "min_votes": 1 },
+    "gamedata/buffs.count": { "min_votes": 7 },
+    "gamedata/buffs.window_bytes": { "min_votes": 4 },
+    "gamedata/buffs.stride": { "min_votes": 9 },
+    "gamedata/buffs.type_off": { "min_votes": 7 },
+    "gamedata/buffs.cleansed_off": { "min_votes": 5 },
+    "gamedata/buffs.off_plus_type": { "min_votes": 2 },
+    "gamedata/buffs.off_plus_cleansed": { "min_votes": 1 },
+    "gamedata/buffs.debuffs_type_off": { "min_votes": 2 },
+    "gamedata/buffs.coll_buffs_off": { "min_votes": 2 },
+    "gamedata/buffs.bt_size": { "min_votes": 1 },
+    "gamedata/buffs.bt_saved_off": { "min_votes": 1 },
+    "gamedata/buff_apply.ctx_off": { "min_votes": 1 },
+    "gamedata/buff_canuse.frame": { "min_votes": 1 },
+    "gamedata/buff_canuse.ctx_off": { "min_votes": 1 },
+    "gamedata/buff_update.cont_off": { "min_votes": 1 },
+    "gamedata/buff_update.ctx_off": { "min_votes": 1 },
+    "gamedata/buff_event.count_off": { "min_votes": 1 },
+    "gamedata/buff_has.vm_ctx_off": { "min_votes": 1 },
+    "gamedata/buff_lock.enable_off": { "min_votes": 2 },
+    "gamedata/buff_lock.id_off": { "min_votes": 2 },
+    "gamedata/buff_capture.cont_off": { "min_votes": 2 },
+    "gamedata/buff_capture.status_off": { "min_votes": 2 },
+    "gamedata/buff_capture.reg_off": { "min_votes": 1 }
+  },
+  "features": {
+    "gamedata.buff_slots_layout": {
+      "symbols": [
+        "gamedata/BuffFindSlot",
+        "@gamedata/BuffFindSlot.loop",
+        "gamedata/BuffApplyFindCall",
+        "@gamedata/BuffApply.ctx",
+        "gamedata/BuffCanUse",
+        "gamedata/BuffCanUseFindCall",
+        "@gamedata/BuffCanUse.ctx",
+        "gamedata/BuffCanUseCallA",
+        "gamedata/BuffCanUseCallB",
+        "gamedata/BuffRemoveMid",
+        "@gamedata/BuffRemove.entry",
+        "gamedata/BuffUpdateBody",
+        "gamedata/BuffUpdateExit",
+        "gamedata/BuffAppliedEvent",
+        "gamedata/BuffHasMid",
+        "gamedata/BuffHasHit",
+        "@gamedata/BuffHasHit.body",
+        "gamedata/BuffLockMid",
+        "gamedata/BuffLockHit",
+        "gamedata/BuffAttemptMid",
+        "gamedata/BuffAttemptHit",
+        "@gamedata/BuffAttemptHit.body",
+        "gamedata/BuffCaptureMid",
+        "gamedata/BuffCaptureOne",
+        "@gamedata/BuffCapture.setup",
+        "@gamedata/BuffCaptureOne.saved"
+      ],
+      "constants": [
+        "world.storage",
+        "storage.kind",
+        "gamedata/buffs.miss",
+        "gamedata/buffs.bt_slot_off",
+        "gamedata/buffs.off",
+        "gamedata/buffs.debuffs_off",
+        "gamedata/buffs.rested_off",
+        "gamedata/buffs.terrain_off",
+        "gamedata/buffs.extended_food_off",
+        "gamedata/buffs.count",
+        "gamedata/buffs.window_bytes",
+        "gamedata/buffs.stride",
+        "gamedata/buffs.type_off",
+        "gamedata/buffs.cleansed_off",
+        "gamedata/buffs.off_plus_type",
+        "gamedata/buffs.off_plus_cleansed",
+        "gamedata/buffs.debuffs_type_off",
+        "gamedata/buffs.coll_buffs_off",
+        "gamedata/buffs.bt_size",
+        "gamedata/buffs.bt_saved_off",
+        "gamedata/buff_apply.ctx_off",
+        "gamedata/buff_canuse.frame",
+        "gamedata/buff_canuse.ctx_off",
+        "gamedata/buff_update.cont_off",
+        "gamedata/buff_update.ctx_off",
+        "gamedata/buff_event.count_off",
+        "gamedata/buff_has.vm_ctx_off",
+        "gamedata/buff_lock.enable_off",
+        "gamedata/buff_lock.id_off",
+        "gamedata/buff_capture.cont_off",
+        "gamedata/buff_capture.status_off",
+        "gamedata/buff_capture.reg_off"
+      ]
+    }
+  }
+}
