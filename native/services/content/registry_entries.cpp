@@ -1125,7 +1125,10 @@ size_t registry_entries_adopt(RegistryLive* target, const std::vector<FrontEndEn
     std::string fallback_reason;
     bool can_incremental = true;
     bool pre_already_present = false;
-    if (!in.pre_refused.empty()) {
+    if (in.adopt_recompose) {
+        can_incremental = false;
+        fallback_reason = "stage changed by reload or world exclusions";
+    } else if (!in.pre_refused.empty()) {
         if (in.result.refused.size() >= in.pre_refused.size() &&
             std::equal(in.pre_refused.begin(), in.pre_refused.end(), in.result.refused.begin(), refusal_eq)) {
             pre_already_present = true;
@@ -1224,6 +1227,7 @@ size_t registry_entries_adopt(RegistryLive* target, const std::vector<FrontEndEn
         stats->fallback_reason = fallback_reason;
     }
     in.result = registry::compose(*in.schema, in.base, in.old, in.mods);
+    if (!in.partial_base) in.adopt_recompose = false;
     for (const auto& [ref, field] : in.boot_fields) in.result.fields[ref] = field;
     in.result.refused.insert(in.result.refused.begin(), in.pre_refused.begin(), in.pre_refused.end());
     // An adopted entry is defined after this start's restart fields were written (its front-end defines it then): an edit of one

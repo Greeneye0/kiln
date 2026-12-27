@@ -712,6 +712,27 @@ void adopt_during_live_change() {
     registry_live_world_stop();
 }
 
+// Reload strips every restart field. A subsequent adoption still owes the earlier clone's refusal.
+void adopt_after_reload() {
+    world();
+    g.in = std::make_shared<RegistryLive>(g6_live());
+    RegistryLive& in = *g.in;
+    in.mods = {g6_mod(in, "b", {
+        {{"registry", "creatures"}, {"select", "blocks:wolf"}, {"field", "size"}, {"op", 4}},
+    }, "alter")};
+    in.mods.front().batches.front().source = "code:b";
+    compose_into(in);
+    std::vector<FrontEndEntry> defs = {
+        {true, KILN_GD_TEMPLATES, fake_guid("creatures", "blocks:wolf"), "blocks.wolf", G6_WOLF, "blocks", "kiln.gamedata define"},
+    };
+    const char* why = "RestartRequired: creatures[blocks:wolf].size";
+    g6(registry_entries_adopt(&in, defs, nullptr) == 1 && refused_with(in.result, why), "first adoption refuses late restart field");
+    snapshot_stage();
+    recompose({});
+    defs.push_back({false, KILN_CONTENT_ITEMS, fake_guid("items", "x:copy"), "x.copy", G6_WOOD, "x", "NewContent.Register"});
+    g6(registry_entries_adopt(&in, defs, nullptr) == 1 && refused_with(in.result, why), "restart refusal restored after reload and another adoption");
+}
+
 // ---- the one adoption gives what the two gave ----
 // Everything of a composition a world or a client can tell apart: ids, numbers, the entries (which base, whose, from where), every
 // field's value and writers, what was refused. Not in it: the order the entries are listed in.
@@ -1354,6 +1375,7 @@ int main() {
     world_adoption();
     one_adoption();
     adopt_during_live_change();
+    adopt_after_reload();
     one_adoption_gives_what_two_gave();
     one_adoption_same_world();
     adoption_that_does_not_wait();

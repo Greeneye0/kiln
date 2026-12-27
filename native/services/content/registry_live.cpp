@@ -5322,6 +5322,7 @@ void rebuild_entry_stage() {
     discard_unwritten_fog(result);
     for (const auto& [ref, field] : g.in->boot_fields) result.fields[ref] = field;
     g.stage_result = std::make_shared<const registry::Result>(std::move(result));
+    g.in->adopt_recompose = true;
     g.prepared.reset();  // built again at its first need (prepared_base)
     ++g.epoch;
 }
@@ -6011,6 +6012,7 @@ void recompose(const std::vector<RegistrySection>& sections) {
     });
     for (const auto& [fr, fo] : g.in->boot_fields) next.fields[fr] = fo;
     g.in->mods = std::move(mods);
+    g.in->adopt_recompose = true;
     g.in->pre_refused = std::move(kept);
     ++g.epoch;
     g.stage_result = std::make_shared<const registry::Result>(next);
