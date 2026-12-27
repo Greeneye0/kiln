@@ -177,7 +177,9 @@ Combat.SetInvulnerable(player, false);
   (Kiln.Abilities, since 0.2.0-dev.32.17: [abilities.md](abilities.md) "Harvesting"). `Damage` is unchanged.
 - God mode: damage hits are dropped before they apply (no reaction either); health lost any other way (fall damage,
   drowning) is restored at the next Pre, before the game's death check; `SetHealth` cannot take a god entity below 1.
-  Healing still works. Several mods may hold it; it ends when the last one lets go or unloads.
+  Healing still works. Several mods may hold it. It ends when the last one lets go or unloads.
+  Player ids can be reused. A hold on an id survives a leave in the same world. Kiln warns at the next join
+  and starts tracking the new occupant's own health. For protection limited to one visit, release it in `Players.Left`.
 
 ### Attributes: stamina, mana, body heat, oxygen (and health)
 

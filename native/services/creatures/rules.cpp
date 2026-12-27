@@ -145,7 +145,7 @@ void on_life_destroy(const gf::spawn::destroyEntity::Event& ev) {
     g_lives.erase(ev.entity);
 }
 
-std::atomic<bool> g_prefer_world_gone{false};  // a server world stopped (its thread): the next Pre forgets the preferences
+std::atomic<bool> g_rules_world_gone{false};
 
 void clear_rule_work() {
     g_life_storage.store(0, std::memory_order_release);
@@ -158,7 +158,7 @@ void clear_rule_work() {
 void KILN_CALL on_rules_world(const KilnWorldEvent* ev, void*) {
     if (ev->kind != KILN_WORLD_SERVER || ev->event != KILN_WORLD_STOPPING) return;
     clear_rule_work();
-    g_prefer_world_gone.store(true, std::memory_order_release);
+    g_rules_world_gone.store(true, std::memory_order_release);
 }
 
 std::atomic<uint64_t> g_slot_eval[kSlots], g_slot_true[kSlots];
@@ -210,7 +210,7 @@ struct Prefer {
     uint64_t until_ms;
 };
 std::unordered_map<KilnEntity, Prefer> g_prefer;
-uintptr_t g_prefer_world = 0;  // tick: the server world the preferences were made in (g_prefer_world_gone: one stopped)
+uintptr_t g_rules_world = 0;  // tick: all rule state keyed by an entity belongs to this server world
 const KilnWorldAiTargetInternalApi* g_target_api = nullptr;
 constexpr char kPreferSource[] = "CreatureRef.PreferTarget";
 
@@ -223,7 +223,6 @@ constexpr char kPreferSource[] = "CreatureRef.PreferTarget";
 std::unordered_map<uint64_t, KilnOwner> g_forgets;  // hold -> calling owner: submitted, not yet released
 std::vector<uint64_t> g_forgets_ran;                // holds whose forget the binder reported (a Pre): released at the next
 uint64_t g_forget_seq = 0;
-uintptr_t g_forget_world = 0;  // tick: the server world the waiting forgets were made in
 constexpr char kForgetSource[] = "CreatureRef.ForgetTarget";
 
 // AI switch: creatures Kiln turned off, with the owners who want it so.
@@ -852,6 +851,28 @@ void hand_over_forgets() {
     if (const auto* t = target_api()) t->forget_release(g_owner, holds.data(), static_cast<uint32_t>(holds.size()));
 }
 
+// A mod can run before our first Pre, including on a server that reuses the old world's address.
+// Forget the previous world's orders before reading or changing any of them. The binder drops its own claims.
+void sync_rule_world() {
+    const uintptr_t w = world();
+    const bool stopped = g_rules_world_gone.load(std::memory_order_acquire);
+    if (!stopped && g_rules_world == w) return;
+    if (stopped || g_rules_world) {
+        if (stopped) g_rules_world_gone.store(false, std::memory_order_relaxed);
+        else clear_rule_work();  // the pointer changed without STOPPING
+        g_prefer.clear();
+        g_forgets.clear();
+        g_forgets_ran.clear();
+        g_ai_off.clear();
+        if (!g_tracks.empty()) {
+            g_tracks.clear();
+            g_dirty = true;
+            refresh_override_flag();
+        }
+    }
+    g_rules_world = w;
+}
+
 void ai_switch_write(KilnEntity e, bool on) {
     if (g_off_enabled < 0) return;
     uint32_t n = 0;
@@ -874,9 +895,9 @@ bool rules_ai_off(KilnEntity e) {
 void rules_lifetime_init() {
     KilnHandle h = 0;
     if (g_api->size < offsetof(KilnApi, subscribe_world) + sizeof(g_api->subscribe_world) ||
-        !g_api->feature || !g_api->feature(kstr("world.lifecycle")) || !g_api->subscribe_world || L.world_storage <= 0 ||
-        !gf::spawn::destroyEntity::is_resolved() ||
+        !g_api->feature || !g_api->feature(kstr("world.lifecycle")) || !g_api->subscribe_world ||
         g_api->subscribe_world(g_owner, &on_rules_world, nullptr, &h) != KILN_OK) return;
+    if (L.world_storage <= 0 || !gf::spawn::destroyEntity::is_resolved()) return;
     subs().life_destroy = gf::spawn::destroyEntity::observe(g_owner, &on_life_destroy, 0, 0, "spawn/DestroyEntity");
 }
 
@@ -1056,6 +1077,7 @@ void rules_unhook_if_idle() {
 }
 
 void rules_pre_work() {
+    sync_rule_world();
     LARGE_INTEGER t0{};
     QueryPerformanceCounter(&t0);
     if (subs().life_destroy) g_life_storage.store(world() + static_cast<uintptr_t>(L.world_storage), std::memory_order_release);
@@ -1101,16 +1123,6 @@ void rules_pre_work() {
             default: break;
         }
     }
-    // a new server world: the old one's preferences end with it, without a call (the binder dropped their claims)
-    const uintptr_t w = world();
-    const bool stopped = g_prefer_world_gone.exchange(false, std::memory_order_acq_rel);
-    if (stopped || (g_prefer_world && w != g_prefer_world)) g_prefer.clear();
-    g_prefer_world = w;
-    if (stopped || (g_forget_world && w != g_forget_world)) {
-        g_forgets.clear();  // the binder dropped the old world's claims and never reports its forgets
-        g_forgets_ran.clear();
-    }
-    g_forget_world = w;
     hand_over_forgets();
     if (!g_prefer.empty()) {
         const uint64_t now = GetTickCount64();
@@ -1192,6 +1204,7 @@ void rules_close_owner(KilnOwner owner) {
 }
 
 void rules_release_owner(KilnOwner owner) {
+    sync_rule_world();
     for (auto& [e, t] : g_tracks) {
         const size_t before = t.overrides.size();
         std::erase_if(t.overrides, [&](const Owned& o) { return o.owner == owner; });
@@ -1245,6 +1258,7 @@ void rules_release_owner(KilnOwner owner) {
 
 uint32_t KILN_CALL rules_drain_api(KilnRuleWork* out, uint32_t capacity) {
     if (!on_tick() || !out) return 0;
+    sync_rule_world();
     uint32_t n = 0;
     while (!g_work.empty() && n < capacity) {
         const Work w = g_work.front();
@@ -1268,6 +1282,7 @@ uint32_t KILN_CALL rules_drain_api(KilnRuleWork* out, uint32_t capacity) {
 
 KilnResult KILN_CALL rules_condition_set_api(KilnEntity e, uint32_t slot, uint32_t value) {
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
+    sync_rule_world();
     if (slot >= kSlots || !e) return KILN_ERR_INVALID_ARGUMENT;
     auto [it, fresh] = g_tracks.try_emplace(e);
     Track& t = it->second;
@@ -1284,6 +1299,7 @@ KilnResult KILN_CALL rules_condition_set_api(KilnEntity e, uint32_t slot, uint32
 
 KilnResult KILN_CALL rules_condition_clear_api(uint32_t slot) {
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
+    sync_rule_world();
     if (slot >= kSlots) return KILN_ERR_INVALID_ARGUMENT;
     const uint32_t i = slot / 64;
     const uint64_t bit = 1ull << (slot % 64);
@@ -1322,6 +1338,7 @@ void KILN_CALL rules_pump_api(uint32_t flags) {
 
 KilnResult KILN_CALL rules_phase_set_api(KilnEntity e, uint32_t phase) {
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
+    sync_rule_world();
     if (!entity_exists(e)) return KILN_ERR_NOT_FOUND;
     auto [it, fresh] = g_tracks.try_emplace(e);
     if (fresh || it->second.phase != phase) g_dirty = true;
@@ -1331,6 +1348,7 @@ KilnResult KILN_CALL rules_phase_set_api(KilnEntity e, uint32_t phase) {
 
 KilnResult KILN_CALL rules_phase_get_api(KilnEntity e, uint32_t* out) {
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
+    sync_rule_world();
     if (!out) return KILN_ERR_INVALID_ARGUMENT;
     *out = 0;
     auto it = g_tracks.find(e);
@@ -1340,6 +1358,7 @@ KilnResult KILN_CALL rules_phase_get_api(KilnEntity e, uint32_t* out) {
 
 KilnResult KILN_CALL rules_status_api(KilnRulesStatus* out) {
     if (!out || out->size < 8) return KILN_ERR_INVALID_ARGUMENT;
+    if (on_tick()) sync_rule_world();
     KilnRulesStatus s{};
     s.size = sizeof s;
     s.writer = arsenal_writer_ready();
@@ -1400,6 +1419,7 @@ KilnResult KILN_CALL rules_job_handler_api(KilnOwner owner, uint32_t id, KilnRul
 
 KilnResult KILN_CALL attack_override_api(KilnOwner owner, KilnEntity e, const KilnAttackOverride* o) {
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
+    sync_rule_world();
     if (!owner || !e) return KILN_ERR_INVALID_ARGUMENT;
     if (!o) {
         auto it = g_tracks.find(e);
@@ -1462,6 +1482,7 @@ KilnResult KILN_CALL attack_pick_arsenal_api(KilnOwner owner, const KilnGuid* ar
 
 KilnResult KILN_CALL ai_switch_api(KilnOwner owner, KilnEntity e, uint32_t enabled) {
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
+    sync_rule_world();
     if (g_off_enabled < 0) return KILN_ERR_UNAVAILABLE;
     if (!owner) return KILN_ERR_INVALID_ARGUMENT;
     if (!entity_exists(e)) return KILN_ERR_NOT_FOUND;
@@ -1499,6 +1520,7 @@ KilnResult KILN_CALL ai_switch_get_api(KilnEntity e, uint32_t* out) {
 
 KilnResult KILN_CALL target_prefer_api(KilnOwner owner, KilnEntity e, KilnEntity target, float seconds) {
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
+    sync_rule_world();
     if (!owner) return KILN_ERR_INVALID_ARGUMENT;
     if (!target) {  // a release ends the claim whether or not the binder can write now
         auto it = g_prefer.find(e);
@@ -1521,8 +1543,12 @@ KilnResult KILN_CALL target_prefer_api(KilnOwner owner, KilnEntity e, KilnEntity
         if (rc == KILN_ERR_BUFFER_TOO_SMALL) let_target_go(owner, e);
         return rc;
     }
-    g_prefer_world = world();
-    g_prefer[e] = Prefer{owner, target, GetTickCount64() + static_cast<uint64_t>(std::max(seconds, 0.f) * 1000.f)};
+    // Preserve the float rounding of ordinary durations. Beyond the float's exact millisecond range,
+    // use double and saturate only if the expiry cannot fit the clock.
+    const uint64_t now = GetTickCount64();
+    const double ms = !(seconds > 0) ? 0.0 : seconds < 0x1p14f ? seconds * 1000.f : double{seconds} * 1000.0;
+    const uint64_t duration = ms < 0x1p64 ? static_cast<uint64_t>(ms) : UINT64_MAX;
+    g_prefer[e] = Prefer{owner, target, now + std::min(duration, UINT64_MAX - now)};
     if (replaced) let_target_go(replaced, e);  // after the new claim: the timer is never let go in between
     return KILN_OK;
 }
@@ -1533,6 +1559,7 @@ KilnResult KILN_CALL target_prefer_api(KilnOwner owner, KilnEntity e, KilnEntity
 // pair is: kiln.npcai pair_set).
 KilnResult KILN_CALL target_forget_api(KilnOwner owner, KilnEntity e, KilnEntity target) {
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
+    sync_rule_world();
     if (!owner || !e || !target) return KILN_ERR_INVALID_ARGUMENT;
     if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;  // bugs-1206 (owner_retiring)
     if (!target_ready("ForgetTarget")) return KILN_ERR_UNAVAILABLE;
@@ -1550,7 +1577,6 @@ KilnResult KILN_CALL target_forget_api(KilnOwner owner, KilnEntity e, KilnEntity
         return rc;
     }
     g_forgets.emplace(hold, owner);
-    g_forget_world = world();  // the world these claims belong to (a new one drops them)
     return KILN_OK;
 }
 

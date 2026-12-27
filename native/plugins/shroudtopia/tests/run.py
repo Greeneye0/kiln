@@ -109,6 +109,7 @@ constexpr unsigned WAIT_OBJECT_0=0;
 uint64_t GetTickCount64(){return clock_ms;}
 unsigned WaitForSingleObject(void*,unsigned ms){clock_ms+=ms;return ++waits>20?WAIT_OBJECT_0:258;}
 bool observe_own_loader(){return external;}
+std::set<std::wstring> g_failed;
 void check_and_load(){++scans;}
 void write_status(){}
 struct FirstPass {
@@ -257,6 +258,10 @@ int main(int argc, char** argv) {
   g_first_pass={};clock_ms=0;waits=scans=0;external=true;
   loop();check(!g_first_pass.completed && scans==0,"external loader during delay does not claim a completed pass");
   external=false;g_first_pass={};clock_ms=0;waits=scans=0;
+  g_failed.insert(L"unchanged.dll");
+  settings["active"]=false;kcompat::write_file_atomic(file,settings.dump());
+  loop();check(g_failed.empty(),"settings reload retries a failed load, including repairs outside the mod folder");
+  g_first_pass={};clock_ms=0;waits=scans=0;
   settings["active"]=false;kcompat::write_file_atomic(file,settings.dump());config::init(file,file.parent_path()/"absent.json");
   loop();check(g_first_pass.completed && scans==0,"globally disabled host completes a no-op first pass");
  }

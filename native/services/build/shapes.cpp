@@ -32,6 +32,8 @@ bool shape_valid(const KilnBuildShape* s) {
     if ((s->op == KILN_BUILD_OP_ADD || s->op == KILN_BUILD_OP_PAINT || s->op == KILN_BUILD_OP_REPLACE) && !s->material)
         return false;
     if (s->op == KILN_BUILD_OP_REPLACE && !s->from_material) return false;
+    // std::clamp keeps a NaN: every cell's weight would read NaN and the smooth would dig out its whole box
+    if (s->op == KILN_BUILD_OP_SMOOTH && std::isnan(s->strength)) return false;
     return true;
 }
 

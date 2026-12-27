@@ -427,6 +427,32 @@ void test_not_on_this_build() {
     CHECK(!ground_pivot_ready() && h.wraps.empty());
 }
 
+// kiln: a pivot so far that one step's move can't be held by a position (finite, so taken with a warning) moves nothing:
+// the body turns about its feet, as the game turns it, and its place is never wrapped around
+void test_a_pivot_past_any_place() {
+    Harness h;
+    Body& body = h.bodies[4];
+    body.x = 10, body.z = -20, body.turn = 0.05;
+    CHECK(ground_pivot_ready());
+    ground_pivot_order(4, 1e12f);
+    h.run();
+    CHECK(body.x == 10 && body.z == -20 && h.marked.empty());
+    ground_pivot_order(4, -1e12f);
+    h.run();
+    CHECK(body.x == 10 && body.z == -20);
+    ground_pivot_order(4, -1);  // a near one still moves it
+    h.run();
+    CHECK(body.x != 10);
+    body.x = 1.5e9, body.z = 0, body.heading = 0;
+    ground_pivot_order(4, -1);
+    h.run();
+    CHECK(body.x > 1.5e9);  // still inside signed 32.32
+    body.x = 1.5e9, body.z = 0, body.heading = 0;
+    ground_pivot_order(4, 4.5e10f);  // the destination fits but the displacement does not
+    h.run();
+    CHECK(body.x == 1.5e9 && body.z == 0);
+}
+
 void test_a_body_that_cannot_be_marked() {
     Harness h;
     Body& body = h.bodies[4];
@@ -459,5 +485,6 @@ int main() {
     test_a_new_world();
     test_not_on_this_build();
     test_a_body_that_cannot_be_marked();
+    test_a_pivot_past_any_place();
     std::puts("ground pivot: a body turns about a point along itself, and only then");
 }

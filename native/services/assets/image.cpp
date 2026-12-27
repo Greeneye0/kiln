@@ -190,6 +190,12 @@ bool png_decode(const void* data, size_t len, Rgba* out, std::string* why) {
         return false;
     }
     int w = 0, h = 0, n = 0;
+    // the header's size first: a picture that claims more than 4096x4096 is refused before the decoder makes anything
+    // for it (a 1 MB one-colour PNG can claim 16384x16384, about 2 GiB decoded)
+    if (stbi_info_from_memory(static_cast<const stbi_uc*>(data), static_cast<int>(len), &w, &h, &n) && (w > 4096 || h > 4096)) {
+        *why = "PNG larger than 4096x4096";
+        return false;
+    }
     stbi_uc* px = stbi_load_from_memory(static_cast<const stbi_uc*>(data), static_cast<int>(len), &w, &h, &n, 4);
     if (!px) {
         *why = std::string("PNG decode failed: ") + (stbi_failure_reason() ? stbi_failure_reason() : "?");

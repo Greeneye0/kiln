@@ -132,6 +132,9 @@
     "native/services/queries/queries.cpp#entities_listed": [
       "if (!g_world || !g_transform_hash ||"
     ],
+    "native/services/queries/queries.cpp#exclusions_enrolled": [
+      "t->current(excluded[i], &incarnation) != KILN_OK || !incarnation"
+    ],
     "native/services/queries/queries.cpp#kiln_plugin_main": [
       "QueryPerformanceFrequency"
     ],
@@ -153,9 +156,6 @@
     ],
     "native/services/queries/queries.cpp#t_coverage": [
       "KilnResult KILN_CALL t_coverage"
-    ],
-    "native/services/queries/queries.cpp#t_entities_by": [
-      "const size_t read_before"
     ],
     "native/services/queries/queries.cpp#t_placement_origins_by": [
       "if (!req || !out || req->size < sizeof *"

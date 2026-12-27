@@ -49,6 +49,8 @@
 #include "hit_shape_damage.h"
 #include "reflected_hit.h"
 #include "inline_hit.h"
+#include "heal_math.h"
+#include "god_table.h"
 #include "fall_taps.h"
 #include "../owner_retire.h"
 #include "inline_hit_layout.h"
@@ -67,6 +69,7 @@
 #include "services/kiln_decisions.h"
 #include "services/kiln_hit_shapes_internal.h"
 #include "services/kiln_pets.h"
+#include "services/kiln_players.h"
 #include "services/kiln_spawn.h"
 #include "services/kiln_types.h"
 #include "services/kiln_villager_guard.h"
@@ -322,8 +325,11 @@ std::unordered_map<uint32_t, uint64_t> g_reported;                      // DIED 
 std::unordered_map<uint32_t, uint64_t> g_watch;                         // dead players -> step they died
 using kc::drops::Corpse;  // drops_core.h
 kc::drops::Corpses g_corpses;
-std::unordered_map<uint32_t, std::unordered_set<KilnOwner>> g_god;     // invulnerable -> holders
-std::unordered_map<uint32_t, int32_t> g_god_floor;                      // last health seen
+const KilnPlayersApi* g_god_players = nullptr;
+std::unordered_map<uint32_t, std::unordered_map<KilnOwner, GodHold>> g_god;
+using Floors = std::unordered_map<uint32_t, int32_t>;
+Floors g_god_floor, g_creature_floor;  // last health seen, restored after and before the player scan respectively
+bool g_after_roster = false;
 std::atomic<uint32_t> g_god_count{0};
 // The Gate's state of god mode (creatureState.invulnerable, gate_binder.cpp): forced on is the sentinel holder below in g_god;
 // forced off is an entry here (the old holders of Combat.SetInvulnerable are overridden while it lasts). Under g_mu.
@@ -409,6 +415,16 @@ bool add_health_noted(uint32_t entity, uint8_t* comp, int32_t delta) {
     const bool ok = add_health(registry(), comp, delta);
     if (ok) note.done();
     return ok;
+}
+// One add for ordinary health. If the two signed values span more than one delta, the game may clamp
+// the first add. As for other attributes, base the remainder on the value it actually wrote.
+bool apply_health_target(KilnEntity e, uint8_t* comp, int32_t cur, int32_t want) {
+    const int32_t change = kc::health_delta(want, cur);
+    if (!add_health_noted(e, comp, change)) return false;
+    if (int64_t{cur} + change == want) return true;
+    int32_t max = 0;
+    if (!read_health(world(), registry(), e, &cur, &max)) return false;
+    return cur == want || add_health_noted(e, comp, kc::health_delta(want, cur));
 }
 bool is_player_id(uint32_t e) { return e >= 1 && e <= 1023; }
 
@@ -1156,7 +1172,7 @@ void on_apply_hit_after(gf::combat::applyHit::AfterEvent& ev) {
         int32_t now = -1, m = 0;
         read_health(world(), registry(), frame.target, &now, &m);
         vguard::Downed d;
-        d.entity = frame.target, d.attacker = frame.vg_attacker, d.health_before = frame.vg_before, d.damage = -frame.hc,
+        d.entity = frame.target, d.attacker = frame.vg_attacker, d.health_before = frame.vg_before, d.damage = kc::health_delta(0, frame.hc),
         d.health_after = now, d.step = g_step.load();
         g_vg.downed(d);
         if (c_vg_clamped.fetch_add(1, std::memory_order_relaxed) == 0)
@@ -1198,7 +1214,7 @@ void on_apply_hit_after(gf::combat::applyHit::AfterEvent& ev) {
             kc::hitshape::attach_active(g_active_hit_shapes, hit_group(copy.b, H), dev);
         }
         kc::damaged::level_identity(dev, frame.target);  // target: the level whose health changed; part: the hit's root target
-        dev.amount = after >= 0 ? frame.before - after : -frame.hc;
+        dev.amount = after >= 0 ? frame.before - after : kc::health_delta(0, frame.hc);
         dev.health_before = frame.before;
         dev.health_after = after;
         dev.health_max = max;
@@ -1399,6 +1415,7 @@ void reset_world(const char* why) {
         g_corpses.clear();
         g_god.clear();
         g_god_floor.clear();
+        g_creature_floor.clear();
         g_god_count.store(0);
         g_god_off.clear();
         g_god_off_count.store(0);
@@ -1454,12 +1471,14 @@ void refresh_singletons(uintptr_t w) {
     }
 }
 
-void god_floors() {
+Floors& floors_for(uint32_t e) { return is_player_id(e) ? g_god_floor : g_creature_floor; }
+
+void restore_floors(Floors& floors) {
     if (g_god_count.load() == 0) return;
     std::vector<std::pair<uint32_t, int32_t>> fix;
     {
         std::lock_guard lock(g_mu);
-        for (auto& [e, floor] : g_god_floor) {
+        for (auto& [e, floor] : floors) {
             if (g_god_off.count(e)) continue;  // the Gate forced god mode off (creatureState.invulnerable)
             int32_t cur = 0, max = 0;
             if (!read_health(world(), registry(), e, &cur, &max)) continue;
@@ -1476,8 +1495,19 @@ void god_floors() {
         int32_t cur = 0, max = 0;
         read_health(world(), registry(), e, &cur, &max);
         const int32_t want = std::min(floor, max);
-        if (want > cur && add_health_noted(e, comp, want - cur)) c_god_restored.fetch_add(1);
+        if (want > cur && apply_health_target(e, comp, cur, want)) c_god_restored.fetch_add(1);
     }
+}
+
+void god_floors() {
+    restore_floors(g_creature_floor);
+    if (!g_after_roster) restore_floors(g_god_floor);
+}
+
+// Combat's Pre normally precedes kiln.players. A slot may already have a different occupant by then.
+// This second Pre subscribes at ready, after the roster scan, and visits only the players' floors.
+void KILN_CALL after_roster(const KilnTickInfo*, void*) {
+    if (world() && registry()) restore_floors(g_god_floor);
 }
 
 // ---- the villager guard in Pre (tick thread) ----
@@ -1589,7 +1619,7 @@ void villager_guard_pre() {
         auto* comp = static_cast<uint8_t*>(component(world(), kHealthHash, e));
         int32_t *pc = nullptr, *pm = nullptr;
         if (!comp || !health_slots(registry(), comp, &pc, &pm)) continue;
-        if (add_health_noted(e, comp, want - cur)) c_vg_floors.fetch_add(1, std::memory_order_relaxed);
+        if (apply_health_target(e, comp, cur, want)) c_vg_floors.fetch_add(1, std::memory_order_relaxed);
     }
 }
 
@@ -1776,7 +1806,7 @@ void on_pre_impl(const KilnTickInfo* tick) {
             ev.program_id = held[g.leader].program_id;
             if (held[g.leader].has_damage_parts) kc::damage::remember_event(ev.id, held[g.leader].damage_parts);
             ev.step = held[g.leader].step;
-            ev.amount = std::abs(hc);
+            ev.amount = kc::hit_amount(hc);
             ev.cause = KILN_HEAL_HIT;
             if (held[g.leader].request) ev.origin = KILN_ORIGIN_KILN;
             int32_t cur = 0, max = 0;
@@ -1867,7 +1897,7 @@ void on_pre_impl(const KilnTickInfo* tick) {
         ev.is_player = is_player_id(a.entity);
         ev.origin = KILN_ORIGIN_GAME;
         ev.cause = KILN_HEAL_ATTRIBUTE;
-        ev.amount = a.after - a.before;
+        ev.amount = kc::health_delta(a.after, a.before);
         ev.health_before = a.before;
         ev.health_after = a.after;
         int32_t cur = 0, max = 0;
@@ -2073,19 +2103,20 @@ void on_pre_impl(const KilnTickInfo* tick) {
         auto* comp = static_cast<uint8_t*>(component(w, kHealthHash, regen[i].entity));
         int32_t cur = 0, max = 0;
         if (!comp || !read_health(w, registry(), regen[i].entity, &cur, &max)) continue;
-        const int32_t add = std::min(amount, std::max(0, max - cur));
+        const int32_t add = std::min(amount, std::max(0, kc::health_delta(max, cur)));
         if (add > 0) add_health_noted(regen[i].entity, comp, add);
     }
     for (size_t i = 0; i < attr.size(); ++i) {
         const KilnCombatEvent& ev = events[attr_base + i];
-        const int32_t given = attr[i].after - attr[i].before;
+        const int64_t given = int64_t{attr[i].after} - attr[i].before;
         const int32_t want = ev.canceled ? 0 : std::max(0, ev.amount);
-        if (want == given) continue;
+        if (want == std::min<int64_t>(given, INT32_MAX)) continue;
         auto* comp = static_cast<uint8_t*>(component(w, kHealthHash, attr[i].entity));
         int32_t cur = 0, max = 0;
         if (!comp || !read_health(w, registry(), attr[i].entity, &cur, &max)) continue;
-        const int32_t target = std::clamp(cur + (want - given), cur >= 1 ? 1 : 0, std::max(max, 0));
-        if (target != cur && add_health_noted(attr[i].entity, comp, target - cur)) c_attr_corrected.fetch_add(1, std::memory_order_relaxed);
+        const int32_t target = corrected_health(cur, max, want, given);
+        if (target != cur && apply_health_target(attr[i].entity, comp, cur, target))
+            c_attr_corrected.fetch_add(1, std::memory_order_relaxed);
     }
 
     kc::damage::clear_events();
@@ -2111,7 +2142,7 @@ void on_pre_impl(const KilnTickInfo* tick) {
         read_materials(held[g.leader].rec.b, ML, &was_a, &was_b);
         for (size_t m : g.members) write_materials(held[m].rec.b, ML, was_a, was_b, ev.material_a, ev.material_b);
         const int32_t amount = std::max(0, ev.amount);
-        if (amount == std::abs(hc)) continue;
+        if (amount == kc::hit_amount(hc)) continue;
         // Every hit of the group gets the decided amount, so whichever one the conclusion keeps applies it.
         const bool is_hurt = hc < 0 || (hc == 0 && g.was_hurt);
         for (size_t m : g.members) at<int32_t>(held[m].rec.b, H.health_change) = is_hurt ? -amount : amount;
@@ -3185,11 +3216,12 @@ KilnResult t_set_health(KilnEntity e, int32_t value, int32_t* applied) {
         want = vguard::set_floor(want, max);
         if (want >= 1) c_vg_floors.fetch_add(1, std::memory_order_relaxed);
     }
-    if (want != cur && !add_health_noted(e, comp, want - cur)) return KILN_ERR_INTERNAL;
+    if (want != cur && !apply_health_target(e, comp, cur, want)) return KILN_ERR_INTERNAL;
     read_health(world(), registry(), e, &cur, &max);
     {
         std::lock_guard lock(g_mu);
-        if (auto f = g_god_floor.find(e); f != g_god_floor.end() && cur > f->second) f->second = cur;
+        auto& floors = floors_for(e);
+        if (auto f = floors.find(e); f != floors.end() && cur > f->second) f->second = cur;
         if (cur <= 0) g_dying[e] = kiln::play_clock.ms();
     }
     if (applied) *applied = cur;
@@ -3205,13 +3237,13 @@ KilnResult t_heal(KilnEntity e, int32_t amount, int32_t* healed) {
     const int64_t want = std::min<int64_t>(static_cast<int64_t>(cur) + amount, max);
     int32_t now = cur;
     if (KilnResult rc = t_set_health(e, static_cast<int32_t>(want), &now); rc != KILN_OK) return rc;
-    if (healed) *healed = now - cur;
+    if (healed) *healed = kc::health_delta(now, cur);
     return KILN_OK;
 }
 
 KilnResult damage_impl(KilnOwner owner, const KilnDamageRequest* req, uint64_t* out_id) {
     if (!req || req->size < sizeof(KilnDamageRequest) || !req->target) return KILN_ERR_INVALID_ARGUMENT;
-    if (!(req->flags & KILN_DAMAGE_KILL) && req->amount == 0) return KILN_ERR_INVALID_ARGUMENT;
+    if (!damage_amount_ok((req->flags & KILN_DAMAGE_KILL) != 0, req->amount)) return KILN_ERR_INVALID_ARGUMENT;
     if (!g_hits_ok || !world() || !registry() || !g_system.load()) return KILN_ERR_UNAVAILABLE;
     // the record's transforms and the flag bits this request sets come from the build's reflection (on_ready): a build
     // where one is missing refuses the request (the reason is in kiln.log), never a guessed layout
@@ -3327,17 +3359,18 @@ KilnResult t_set_invulnerable(KilnOwner owner, KilnEntity e, bool on) {
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
     int32_t cur = -1, max = 0;
     if (on && !read_health(world(), registry(), e, &cur, &max)) return KILN_ERR_NOT_FOUND;
+    const uint64_t seq = on && is_player_id(e) && g_god_players ? g_god_players->last_seq() : 0;
     std::lock_guard lock(g_mu);
     if (on && kiln::retire::gone(owner)) return KILN_ERR_REVOKED;  // bugs-1206: under g_mu, as the owner's release
     if (on) {
         auto& holders = g_god[e];
-        holders.insert(owner);
-        if (!g_god_floor.count(e)) g_god_floor[e] = cur;
+        holders[owner] = GodHold{seq, cur};
+        floors_for(e).try_emplace(e, cur);
     } else if (auto it = g_god.find(e); it != g_god.end()) {
         it->second.erase(owner);
         if (it->second.empty()) {
             g_god.erase(it);
-            g_god_floor.erase(e);
+            floors_for(e).erase(e);
         }
     }
     g_god_count.store(static_cast<uint32_t>(g_god.size()));
@@ -3350,6 +3383,19 @@ KilnResult t_set_invulnerable_gated(KilnOwner owner, KilnEntity e, bool on) {
 }
 
 bool t_invulnerable(KilnEntity e) { return god_has(e); }
+
+// Keep 33.x mods' holds on the entity id. Only the player's health floor belongs to the old session.
+void KILN_CALL god_on_player(const KilnPlayerEvent* ev, void*) {
+    if (!ev || (ev->kind != KILN_PLAYER_LEFT && ev->kind != KILN_PLAYER_JOINED) || !is_player_id(ev->player.entity)) return;
+    const uint32_t e = ev->player.entity;
+    size_t prior = 0;
+    {
+        std::lock_guard lock(g_mu);
+        prior = god_player_change(g_god, g_god_floor, e, kGateGodHolder, ev->seq);
+    }
+    if (prior && ev->kind == KILN_PLAYER_JOINED)
+        LOGW("player %u joined with god mode still held by %zu mod(s). Release SetInvulnerable on Players.Left for per-session protection.", e, prior);
+}
 
 // release_owner's part after the drain (never waits): god mode, max-health raises, queued hits, the Gate's god pins
 void release_held(KilnOwner owner);
@@ -3371,7 +3417,7 @@ void release_held(KilnOwner owner) {
     for (auto it = g_god.begin(); it != g_god.end();) {
         it->second.erase(owner);
         if (it->second.empty()) {
-            g_god_floor.erase(it->first);
+            floors_for(it->first).erase(it->first);
             it = g_god.erase(it);
         } else {
             ++it;
@@ -3572,22 +3618,20 @@ kc::gatebind::CombatSide combat_side() {
         std::lock_guard lock(g_mu);
         auto it = g_god.find(e);
         if (it == g_god.end()) return false;
-        for (KilnOwner o : it->second)
-            if (o != kGateGodHolder) return true;
-        return false;
+        return it->second.size() > it->second.count(kGateGodHolder);
     };
     s.god_gate = [](uint32_t e, int state) {
         int32_t cur = -1, max = 0;
         const bool readable = state == 1 && world() && registry() && read_health(world(), registry(), e, &cur, &max);
         std::lock_guard lock(g_mu);
         if (state == 1) {
-            g_god[e].insert(kGateGodHolder);
-            if (!g_god_floor.count(e) && readable) g_god_floor[e] = cur;
+            g_god[e].try_emplace(kGateGodHolder, GodHold{0, cur});
+            if (readable) floors_for(e).try_emplace(e, cur);
         } else if (auto it = g_god.find(e); it != g_god.end()) {
             it->second.erase(kGateGodHolder);
             if (it->second.empty()) {
                 g_god.erase(it);
-                g_god_floor.erase(e);
+                floors_for(e).erase(e);
             }
         }
         if (state == 0) g_god_off.insert(e);
@@ -4161,6 +4205,16 @@ void KILN_CALL on_ready(void*) {
     kc::hostility::on_ready();
     kc::shelter::on_ready();
     kc::modattr::on_ready();
+    const auto* players = static_cast<const KilnPlayersApi*>(g_api->service(KilnStr{KILN_PLAYERS_SERVICE, std::strlen(KILN_PLAYERS_SERVICE)}, 1));
+    KilnHandle players_sub = 0;
+    if (players && players->header.size >= offsetof(KilnPlayersApi, subscribe) + sizeof(void*) && players->last_seq &&
+        players->subscribe && players->subscribe(g_owner, &god_on_player, nullptr, &players_sub) == KILN_OK) {
+        g_god_players = players;
+        KilnHandle late = 0;
+        g_after_roster = g_api->subscribe_tick(g_owner, KILN_TICK_PRE, &after_roster, nullptr, &late) == KILN_OK;
+        if (!g_after_roster) LOGW("could not schedule player health restoration after the roster check");
+    } else
+        LOGW("kiln.players is unavailable. God mode cannot reset the health floor on player changes.");
     char path[1024] = {};
     size_t len = 0;
     if (g_api->path(KILN_PATH_DATA, path, sizeof path - 32, &len) == KILN_OK) {

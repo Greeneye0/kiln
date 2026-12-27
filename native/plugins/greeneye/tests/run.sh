@@ -5,6 +5,10 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 out=${KILN_OUT:-$here/../../../build}/greeneye-tests
 mkdir -p "$out"
+sed -n '/^void\* ReadDestination(/,/^}/p; /^void\* Place(/,/^}/p' "$here/../src/hot.cpp" > "$out/jump_snapshot.inc"
+"${CXX:-c++}" -std=c++20 -O1 -Wall -Wextra -I"$here/host" -I"$here/../include" -I"$out" \
+    "$here/jump_snapshot_test.cpp" -o "$out/jump_snapshot_test"
+"$out/jump_snapshot_test"
 "${CXX:-c++}" -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
     -I"$here/host" -I"$here/../include" "$here/find_code_test.cpp" -o "$out/find_code_test"
 # kiln_greeneye_bridge's logic (src/bridge.h, 0.2.0-dev.32.17): the token table, the answers and refusals, each generation's

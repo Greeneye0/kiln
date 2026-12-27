@@ -842,6 +842,16 @@ void sources() {
     for (uint32_t i = 0; i < kMaxSourcesPerPlayer + 1; ++i) many.push_back(src(3, 6000 + i / 8, i % 8, 2000 + i));
     check(!b.offer(7, many.data(), static_cast<uint32_t>(many.size()), 60, sess, rng, &why), "sources: more than 256 live offers to one player are refused");
     check(b.offer(7, many.data(), kMaxSourcesPerPlayer, 60, sess, rng, &why), "sources: 256 to one player are fine");
+    // Limits count live slots. Older callers may replace a slot repeatedly within one batch.
+    std::vector<KilnGemSource> flood(kMaxSources + 1, src(4, 7000, 1, 3000));
+    SourceBook f;
+    check(f.offer(7, flood.data(), static_cast<uint32_t>(flood.size()), 60, sess, rng, &why) && f.size() == 1 &&
+              flood[0].token && flood.back().token != flood[0].token && f.find(4, flood.back().slot, 61, 0x41) &&
+              f.find(4, flood.back().slot, 61, 0x41)->s.token == flood.back().token,
+          "sources: a large batch can replace one slot, the last token stays live");
+    for (uint32_t i = 0; i < flood.size(); ++i) flood[i] = src(100 + i / 256, 7000 + i / 8, i % 8, 3000);
+    check(!f.offer(7, flood.data(), static_cast<uint32_t>(flood.size()), 60, sess, rng, &why) && f.size() == 1 &&
+              std::strstr(why, "more than") != nullptr, "sources: over 4096 live slots still fails atomically");
     // a broken generator (always 0 or repeating): no offer without a fresh token
     SourceBook z;
     auto zero = [] { return uint64_t{0}; };

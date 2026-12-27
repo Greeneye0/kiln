@@ -5,7 +5,9 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
 #include <vector>
+#include "kiln_skills.h"
 #include "fake_types.h"
 #include "game_request.h"
 #include "nlohmann/json.hpp"
@@ -13,6 +15,9 @@ namespace {
 namespace request = kiln::skills::request;
 request::Unlocked g_reset_layout;
 constexpr int64_t L_unlocked = 0x80;
+std::mutex g_mu;
+uint64_t g_seq = 0;
+std::vector<KilnSkillsShadowChange> g_ring;
 #include "shadow_list_under_test.h"
 void load(const std::filesystem::path& path, fake_types::Catalog& c) {
     std::ifstream f(path);
@@ -30,6 +35,16 @@ void load(const std::filesystem::path& path, fake_types::Catalog& c) {
 }
 int main(int argc, char** argv) {
     assert(argc == 2);
+    for (uint32_t i = 1; i <= 769; ++i) {
+        record_locked(42, i, 0, 1, KILN_SKILLS_SHADOW_GAME);
+        if (i < 256) continue;
+        KilnSkillsShadowChange changes[256]{};
+        uint32_t n = 0;
+        assert(t_changes(i - 256, changes, 256, &n) == KILN_OK && n == 256);
+        for (uint32_t j = 0; j < n; ++j)
+            assert(changes[j].seq == i - 255 + j && changes[j].node == changes[j].seq);
+    }
+    std::puts("PASS shadow ring keeps the newest 256 changes in order through three wraps");
     std::vector<uint8_t> unlocked(2316), iter(0x100), snapshot(0x500, 0xcc);
     const uint32_t id = 42;
     std::memcpy(unlocked.data() + 4, &id, sizeof id); unlocked[0x804] = 0x60;

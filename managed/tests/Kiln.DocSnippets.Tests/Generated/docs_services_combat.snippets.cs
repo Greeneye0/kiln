@@ -37,7 +37,7 @@ namespace DocSnippets.docs_services_combat_10
     }
     public sealed partial class Snippet : Mod
     {
-#line 467 "docs/kiln/services/combat.md"
+#line 469 "docs/kiln/services/combat.md"
 [Subscribe]
 private void OnHurt(EntityHurtEvent e)
 {
@@ -61,7 +61,7 @@ namespace DocSnippets.docs_services_combat_12
     {
         public async Task Run()
         {
-#line 611 "docs/kiln/services/combat.md"
+#line 613 "docs/kiln/services/combat.md"
 Events.On<EntityHurtEvent>(e =>
 {
     if (e.Target != rider) return;

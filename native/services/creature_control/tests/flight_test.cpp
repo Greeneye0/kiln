@@ -86,4 +86,15 @@ int main() {
     assert(flight_phase(true, false, true, true, 0.1f) == FlightPhase::TakingOff);
     assert(flight_phase(true, false, false, true, 0.1f) == FlightPhase::Airborne);
     assert(flight_phase(false, false, false, true, 12.0f) == FlightPhase::TimedOut);
+    // kiln: a pivot past what a float velocity can hold (finite, so taken with a warning) gives no turn part, never inf
+    {
+        const float up[4] = {0, 0, 0, 1};
+        const float s = std::sin(0.05f), c = std::cos(0.05f);
+        const float turned[4] = {0, s, 0, c};  // 0.1 rad about y
+        const float near[3] = {0, 0, -0.8f}, far[3] = {0, 3e38f, 3e38f};
+        const FlightVector t = turn_velocity(up, turned, near, 1.0 / 30);
+        assert(std::isfinite(t.x) && std::abs(t.x) > 0.5f);  // a near pivot still turns
+        const FlightVector huge = turn_velocity(up, turned, far, 1.0 / 30);
+        assert(std::isfinite(huge.x) && std::isfinite(huge.y) && std::isfinite(huge.z));
+    }
 }

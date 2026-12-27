@@ -363,7 +363,9 @@ void scale_pre() {
         g_table.clear();
         g_epoch = now;
         LOGI("per-instance scales: the item stamps were forgotten (the entity id counter went down): the scales too");
+        return;
     }
+    g_table.prune([](uint32_t e) { return instances_peek(e); });
 }
 
 KilnResult scale_set(const KilnItemsGearScale* s) {
@@ -377,7 +379,7 @@ KilnResult scale_set(const KilnItemsGearScale* s) {
     // a scale other than 1 needs its hooks; setting 1 (removing) never installs anything
     if (power && s->power != 1.0f && !ensure_hooked(g_power, true)) return KILN_ERR_UNAVAILABLE;
     if (armor && s->armor != 1.0f && !ensure_hooked(g_armor, false)) return KILN_ERR_UNAVAILABLE;
-    return g_table.set(s->entity, s->flags, s->power, s->armor) ? KILN_OK : KILN_ERR_BUFFER_TOO_SMALL;
+    return g_table.set(s->entity, s->flags, s->power, s->armor, s->stamp) ? KILN_OK : KILN_ERR_BUFFER_TOO_SMALL;
 }
 
 KilnResult scale_read(KilnEntity entity, uint32_t stamp, KilnItemsGearScale* out) {
@@ -389,8 +391,8 @@ KilnResult scale_read(KilnEntity entity, uint32_t stamp, KilnItemsGearScale* out
     if (have == 0 || (stamp != 0 && have != stamp)) return KILN_ERR_NOT_FOUND;
     out->entity = entity;
     out->stamp = have;
-    out->power = g_table.power(entity);
-    out->armor = g_table.armor(entity);
+    out->power = g_table.power(entity, have);
+    out->armor = g_table.armor(entity, have);
     if (out->power != 1.0f) out->flags |= KILN_ITEMS_SCALE_POWER;
     if (out->armor != 1.0f) out->flags |= KILN_ITEMS_SCALE_ARMOR;
     return KILN_OK;
