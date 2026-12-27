@@ -198,7 +198,7 @@ public:
     // camera/RenderFovSelected, after Frames::select() gave `selection`. fov: xmm6's low float.
     void on_select(const Renderer& r, uint64_t selection, float* fov);
     bool pin_photo(kphoto::Pin& pin, kphoto::Withdraw wake);
-    bool valid_photo(const kphoto::Pin& pin, bool publish);
+    kphoto::Hold valid_photo(const kphoto::Pin& pin, bool publish);
     void release_photo(uint64_t id) { photo_.compare_exchange_strong(id, 0); }
 
     // Optional render-path sample refresh, called inside on_select() after adopting the mailbox and before evaluating

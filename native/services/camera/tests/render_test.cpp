@@ -599,6 +599,7 @@ void test_blends_and_end() {
 }
 
 void test_photo_pin() {
+    using kphoto::Hold;
     Rig g;
     auto q = g.lens(54);
     Result first, second;
@@ -626,7 +627,7 @@ void test_photo_pin() {
     CHECK(g.backend.pin_photo(pin, notify));
     CHECK(pin.plan && pin.after == g.frames.latest_selection());
     CHECK(!g.backend.pin_photo(pin, notify));
-    CHECK(g.backend.valid_photo(pin, false));
+    CHECK(g.backend.valid_photo(pin, false) == Hold::held);
     CHECK(!withdrawn);
     // A refused shortening leaves the claim intact. A successful stage
     // withdraws it before any subsequent frame or delivery.
@@ -636,9 +637,9 @@ void test_photo_pin() {
     CHECK(g.core.update(30, lease, KILN_CAMERA_PRESERVE_TIMELINE, &shorter, &on_done, &refused, kOnClient) == KILN_OK);
     g.pre();
     CHECK(refused.seen && !refused.r.ok && refused.r.reason_code == KILN_CAMERA_REASON_EXPIRED_UPDATE);
-    CHECK(!withdrawn && g.backend.valid_photo(pin, false));
+    CHECK(!withdrawn && g.backend.valid_photo(pin, false) == Hold::held);
     CHECK(g.core.update(30, lease, KILN_CAMERA_PRESERVE_TIMELINE, &q, &on_done, &second, kOnClient) == KILN_OK);
-    CHECK(withdrawn == 11 && !g.backend.valid_photo(pin, true));
+    CHECK(withdrawn == 11 && g.backend.valid_photo(pin, true) == Hold::gone);
     CHECK(!g.backend.pin_photo(pin, notify));
     g.pre();
     g.frame();
@@ -648,11 +649,11 @@ void test_photo_pin() {
     pin.id = 12;
     CHECK(g.backend.pin_photo(pin, notify));
     g.backend.release_photo(11);
-    CHECK(g.backend.valid_photo(pin, true) && !g.backend.valid_photo(pin, true));
+    CHECK(g.backend.valid_photo(pin, true) == Hold::held && g.backend.valid_photo(pin, true) == Hold::gone);
     pin.id = 13;
     CHECK(g.backend.pin_photo(pin, notify));
     g.core.owner_retiring(30);
-    CHECK(withdrawn == 13 && !g.backend.valid_photo(pin, false) && !g.backend.pin_photo(pin, notify));
+    CHECK(withdrawn == 13 && g.backend.valid_photo(pin, false) == Hold::gone && !g.backend.pin_photo(pin, notify));
 }
 
 void test_identical_lens_revisions() {

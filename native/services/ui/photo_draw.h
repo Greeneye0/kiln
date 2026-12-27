@@ -36,6 +36,11 @@ struct Perspective {
     uint32_t rotation;
     uint8_t reverse;
 };
+// The colour belongs to this projection when it has its shape. Under upscaling the render size is rounded to whole pixels
+// (1707 x 960 for 16:9), so a pixel either way is the same shape.
+inline bool same_shape(float aspect, uint32_t w, uint32_t h) {
+    return w && h && std::fabs(aspect * float(h) - float(w)) <= 1.f + aspect;
+}
 inline bool perspective(const Perspective& p, const kphoto::View& v, const float (&m)[16]) {
     if (p.kind || p.rotation || p.reverse != 1 || !(p.aspect > 0) || !std::isfinite(p.aspect) ||
         p.near_plane != v.near_plane || p.far_plane != v.far_plane || p.fov != v.fov ||

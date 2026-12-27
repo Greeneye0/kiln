@@ -62,7 +62,8 @@ struct Attempt {
         return state.generation == generation;
     }
     bool valid(uint64_t now) {
-        return now >= admission && now - admission < pin.remaining_ms && actor() && api->valid(pin, false);
+        return now >= admission && now - admission < pin.remaining_ms && actor() &&
+               api->valid(pin, false) != kphoto::Hold::gone;
     }
     bool identify(const stages::Frame& f) {
         if (!nonce) {

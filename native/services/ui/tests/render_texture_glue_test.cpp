@@ -47,7 +47,7 @@ namespace witness {
 kphoto::Withdraw stop{};
 uint64_t id{}, selection{}, frame{};
 uint32_t player = 7;
-bool verdict = true, lost{};
+bool verdict = true, lost{}, busy{};
 bool refuse_image{};
 int probes{};
 KilnClientApi client{};
@@ -60,9 +60,10 @@ const kphoto::Api api{
         return true;
     },
     [](const kphoto::Pin& p, bool publish) {
-        if (p.id != id || (publish && lost)) return false;
+        if (p.id != id || (publish && lost)) return kphoto::Hold::gone;
+        if (busy) return kphoto::Hold::busy;
         if (publish) id = 0;
-        return true;
+        return kphoto::Hold::held;
     },
     [](uint64_t i) { if (id == i) id = 0; },
     [](const kphoto::Pin& p, uintptr_t renderer, kphoto::Draw& d) {
@@ -1414,6 +1415,18 @@ static void photos() {
         CHECK(retained.reason && retained.progress.state != KILN_PHOTO_READY && !p::links && !witness::id);
         CHECK(retained.picture.frame == good.picture.frame && pixels(shown) && o.look(t) == shown);
     }
+    // The camera's lock is taken at every look, up to the publication: no refusal, the picture comes once it is free.
+    begin();
+    witness::busy = true;
+    expose(true);
+    o.frames(3);
+    CHECK(reading().progress.state == KILN_PHOTO_RECORDED && !reading().reason && pixels(shown) && witness::id == id);
+    witness::busy = false;
+    o.frames(3);
+    CHECK(reading().progress.state == KILN_PHOTO_READY && reading().picture.frame == witness::frame && pixels(kBlue));
+    // A scaled render size is rounded to whole pixels. Another shape is another picture.
+    CHECK(p::same_shape(16.f / 9, 1707, 960) && p::same_shape(16.f / 9, 1485, 835) && p::same_shape(21.5f / 9, 2293, 960));
+    CHECK(!p::same_shape(16.f / 9, 1440, 1080) && !p::same_shape(16.f / 9, 1920, 1200) && !p::same_shape(16.f / 9, 1920, 0));
     begin();
     witness::id = 0; witness::stop(id);
     CHECK(!p::active() && p::delay == 1);

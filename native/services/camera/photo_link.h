@@ -24,10 +24,12 @@ struct Draw {
     float aspect{};
     uint64_t selection{}, frame{};
 };
+// busy: the camera's lock was taken at this moment and nothing has withdrawn the photo. Ask again, it is no refusal.
+enum class Hold : uint32_t { gone, held, busy };
 struct Api {
     KilnServiceHeader header;
     bool (*reserve)(Pin&, Withdraw);
-    bool (*valid)(const Pin&, bool publish);
+    Hold (*valid)(const Pin&, bool publish);
     void (*release)(uint64_t);
     bool (*selected)(const Pin&, uintptr_t renderer, Draw&);
     bool (*captured)(const Pin&, uintptr_t renderer, const Draw&);

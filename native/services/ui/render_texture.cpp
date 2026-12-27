@@ -1235,11 +1235,10 @@ void frame_end(uint64_t serial, bool submitted) {
             return false;
         }
         if (!exit.valid(now_ms())) return false;
-        if (!g_camera.api->valid(g_camera.pin, true)) {
+        const auto hold = g_camera.api->valid(g_camera.pin, true);
+        if (hold == kphoto::Hold::gone)
             exit.end(KILN_PHOTO_CANCELLED, KILN_CAMERA_PHOTO_REVISION, "The camera was withdrawn before publication.");
-            return false;
-        }
-        return true;
+        return hold == kphoto::Hold::held;  // busy: the picture is done, the next overlay frame asks again
     };
     // world copies recorded in the game's frames before this present: published (this frame waited for that present)
     for (const krtex::Published& p : g_core.world_publish(serial, g_frame_presents, submitted, claim)) {
@@ -1866,8 +1865,8 @@ bool camera_source(photo::Visit& v, WorldSource& src) {
     const auto now = now_ms();
     if (!c.api || v.id != g_photo.id || v.nonce != e.nonce || !exit.valid(now)) return false;
     if (e.offered || !v.inside || !v.projected || v.failed || v.frame.photo_passes != 1 ||
-        src.photo != v.id || src.frame != e.number || !src.view || !src.render_h || !src.render_w ||
-        float(src.render_w) / float(src.render_h) != v.draw.aspect) {
+        src.photo != v.id || src.frame != e.number || !src.view ||
+        !photo::same_shape(v.draw.aspect, src.render_w, src.render_h)) {
         exit.conflict();
         return false;
     }

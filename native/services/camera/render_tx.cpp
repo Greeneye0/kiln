@@ -118,16 +118,21 @@ bool LocalBackend::pin_photo(kphoto::Pin& pin, kphoto::Withdraw wake) {
 
 // The UI holds its texture lock at publication. Never wait for the model or
 // the backend from there. A stale cancellation cannot spend the next ticket.
-bool LocalBackend::valid_photo(const kphoto::Pin& pin, bool publish) {
+// Whoever changes the lease clears photo_ under the lock, so a taken lock with the ticket still there is no change yet:
+// busy, and only a check with the lock can publish.
+kphoto::Hold LocalBackend::valid_photo(const kphoto::Pin& pin, bool publish) {
+    using kphoto::Hold;
+    if (!pin.id || photo_.load() != pin.id) return Hold::gone;
     std::unique_lock lock(m_, std::try_to_lock);
-    if (!lock || !pin.id || photo_.load() != pin.id || staged_ || !active_ || active_->gen != pin.plan ||
+    if (!lock) return Hold::busy;
+    if (photo_.load() != pin.id || staged_ || !active_ || active_->gen != pin.plan ||
         active_->owner != pin.owner || active_->lease != pin.lease || active_->revision != pin.revision ||
         active_->epoch != pin.session || !active_->usable(frames_->epoch()) || active_->release_ns.load() ||
-        active_->expired(clock_->now_ns()) || faulted()) return false;
+        active_->expired(clock_->now_ns()) || faulted()) return Hold::gone;
     const auto need = required_caps(active_->request.req);
-    if ((caps() & need) != need) return false;
+    if ((caps() & need) != need) return Hold::gone;
     uint64_t id = pin.id;
-    return !publish || photo_.compare_exchange_strong(id, 0);
+    return !publish || photo_.compare_exchange_strong(id, 0) ? Hold::held : Hold::gone;
 }
 
 void LocalBackend::withdraw_photo() {
