@@ -267,7 +267,7 @@ void crafting_stock() {
     CHECK(p.reached && !p.spawned && p.back && commits == 1 && stock[501] == 1);
     CHECK(!double_finish && !rollbacks && bag == 7 && chest == 3);
     auto r = rows();
-    CHECK(r.size() == 1 && r[0].what == KILN_UPGRADE_STOCK && r[0].container == 501 && r[0].target[0] == 0);
+    CHECK(r.size() == 1 && r[0].what == KILN_UPGRADE_STOCK && r[0].container == 501 && r[0].target[0] == 1);
     // pressed twice: paid once
     Press again(501, 78, 1);
     again.run();

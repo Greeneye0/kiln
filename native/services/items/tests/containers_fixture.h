@@ -264,6 +264,9 @@ void table() {
     check(c::t_set_placed(A, iron, 1) == KILN_OK && !g.drag(s(B, 0), s(A, 0)) && told_once(A, WOOD), "containers: a plain one placed, with a filter");
     check(c::t_set_placed(A, nullptr, 0) == KILN_OK && !g.drag(s(P, 1), s(A, 0)) && told_once(A, IRON), "containers: a filter of nothing takes nothing");
     check(c::t_drop_placed(A) == KILN_OK && c::t_drop_placed(A) == KILN_ERR_NOT_FOUND && g.drag(s(P, 1), s(A, 0)), "containers: cleared, it takes everything again");
+    ++kitems::chest_life;
+    check(c::t_accepts(B, WOOD, &yes) == KILN_OK && !yes && c::t_accepts(B, IRON, &yes) == KILN_OK && yes,
+          "containers: under a reused id only the kind's filter applies");
     c::world_closed();
     check(c::t_accepts(B, WOOD, &yes) == KILN_OK && !yes, "containers: with the world the placed filters go, the kinds' stay");
     check(c::t_drop_kind(chest_guid) == KILN_OK && !c::active() && c::t_status(nullptr, 0) == KILN_CONTAINERS_READY, "containers: no filter left: idle");

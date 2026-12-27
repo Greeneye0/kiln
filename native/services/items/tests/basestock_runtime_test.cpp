@@ -19,6 +19,8 @@ inline unsigned long GetExceptionCode() { return 0; }
 namespace kitems {
 void items_log(int32_t, const char*, ...) {}
 uintptr_t items_server_world() { return 0; }
+uint32_t chest_life = 1;
+uint32_t stations_incarnation(KilnEntity) { return chest_life; }
 namespace {
 int passed = 0, failed = 0, rebuilt = 0;
 #define CHECK(x) ((x) ? ++passed : (++failed, std::printf("FAIL line %d: %s\n", __LINE__, #x)))
@@ -216,6 +218,10 @@ void placed_deposits_answer_the_two_reads() {
     CHECK(out.ptr == player);
     // a second value hooks nothing again; the world's end takes the values, and the reads give the game's answer
     CHECK(basestock_set_placed(501, 1, 1) == KILN_OK && wrapped.size() == 2);
+    ++chest_life;
+    CHECK(basestock_placed_deposit(501) == -1 && kind(rec) == 1);
+    int32_t previous = 0;
+    CHECK(basestock_set_placed_stock(501, 1, &previous) == KILN_OK && previous == -1 && basestock_placed_deposit(501) == -1);
     basestock_server_closed();
     CHECK(basestock_placed_deposit(501) == -1 && !g_any_deposit.load() && g_placed.all().empty() && kind(other) == 1);
 }

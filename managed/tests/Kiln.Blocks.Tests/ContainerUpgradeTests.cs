@@ -204,6 +204,61 @@ public sealed partial class ContainerRulesTests
     }
 
     [Fact]
+    public void A_late_replacement_has_no_block_defaults_from_the_old_one_and_keeps_new_settings()
+    {
+        Offer();
+        Set(A, "a:iron");
+        ContainerRules.SetStock(A, true, "m", keep: false);
+        ContainerRules.SetDeposit(A, false, "m", keep: true);
+        Run();
+        var at = _game.Chests[A.Value].At;
+        _upgrades.Rows.Add(new(A, Player, UpgradeWhat.Bigger, UpgradeWhy.None, at, Big));
+        _game.Chests.Remove(A.Value);
+        Run(1);
+        Assert.False(_native.Placed.ContainsKey(A.Value));
+        Assert.False(_stock.Set.ContainsKey(A.Value));
+        _game.Chests[A.Value] = _game.Chests[B.Value];
+        _game.Lives[A.Value] = 2;
+        Set(A, "a:wood");
+        _game.Chests[Table.Value] = (Big, BigItem, at);
+        ContainerRules.SetDeposit(Table, true, "m", keep: true);
+        Run();
+        Assert.Equal((ItemSelector)"a:wood", ContainerRules.Of(A)!.Accepts);
+        Assert.Equal((ItemSelector)"a:iron", ContainerRules.Of(Table)!.Accepts);
+        Assert.True(ContainerRules.Of(Table)!.AreaDeposit);
+        Assert.Null(ContainerRules.Of(Table)!.CraftingStock);
+    }
+
+    [Fact]
+    public void A_paid_stock_notice_cannot_grant_stock_to_another_chest()
+    {
+        Offer();
+        _stock.Set[A.Value] = (true, null);
+        _upgrades.Rows.Add(new(A, Player, UpgradeWhat.Stock, UpgradeWhy.None, _game.Chests[A.Value].At, Box));
+        _game.Chests[A.Value] = _game.Chests[B.Value];
+        Run();
+        Assert.Empty(_game.Posted);
+        Assert.Empty(_stock.Set);
+        Assert.Empty(_store.Records);
+    }
+
+    [Fact]
+    public void An_upgrade_cancels_the_first_fill_rolled_during_the_same_tick()
+    {
+        var at = _game.Chests[A.Value].At;
+        var spot = ContainerRuntime.Spot(Big, at);
+        var book = ContainerRuntime.TestBook = new FilledContainers();
+        try
+        {
+            book.Pending[spot] = new FilledContainers.FillProgress { Stacks = [new("scraps", 2)] };
+            ContainerRuntime.MarkFilled(Big, at);
+            Assert.Empty(book.Pending);
+            Assert.True(book.Filled.ContainsKey(spot));
+        }
+        finally { ContainerRuntime.TestBook = null; }
+    }
+
+    [Fact]
     public void An_upgrade_the_game_took_back_changes_nothing()
     {
         Offer();
@@ -211,6 +266,7 @@ public sealed partial class ContainerRulesTests
         _upgrades.Rows.Add(new(A, Player, UpgradeWhat.Bigger, UpgradeWhy.None, _game.Chests[A.Value].At, Big));
         Run(700);
         Assert.Empty(_game.Posted);
+        Assert.Empty(_game.Coming);
         Assert.Equal((ItemSelector)"a:iron", ContainerRules.Of(A)!.Accepts);
         Assert.Equal([Iron], _native.Placed[A.Value]);
     }

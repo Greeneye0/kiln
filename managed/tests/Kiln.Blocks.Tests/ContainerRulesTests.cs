@@ -35,6 +35,8 @@ public sealed partial class ContainerRulesTests : IDisposable
         public bool ModLoaded(string mod) => Mods.Contains(mod);
         public string? NoContainer(EntityId entity) => Chests.ContainsKey(entity.Value) ? null : "it has no inventory";
         public bool Exists(EntityId entity) => Chests.ContainsKey(entity.Value);
+        public readonly Dictionary<uint, uint> Lives = [];
+        public uint Incarnation(EntityId entity) => Exists(entity) ? Lives.GetValueOrDefault(entity.Value, 1u) : 0;
         public Guid? Template(EntityId entity) => Chests.TryGetValue(entity.Value, out var c) ? c.Template : null;
         public bool? InBase(EntityId entity) => InBases.Contains(entity.Value);
         public bool InStock(EntityId entity) => InStocks.Contains(entity.Value);
@@ -161,6 +163,22 @@ public sealed partial class ContainerRulesTests : IDisposable
     }
 
     private static ContainerChange Set(EntityId chest, ItemSelector? accepts, string mod = "m") => ContainerRules.SetAccepts(chest, accepts, mod, keep: true);
+
+    [Fact]
+    public void Even_an_identical_container_under_a_reused_id_starts_plain()
+    {
+        Set(A, "a:iron");
+        ContainerRules.SetStock(A, true, "m", keep: true);
+        ContainerRules.SetDeposit(A, false, "m", keep: false);
+        Run();
+        _game.Lives[A.Value] = 2;
+        Assert.Null(ContainerRules.Of(A)!.Accepts);
+        ContainerRules.SetDeposit(A, true, "m", keep: true);
+        Run();
+        Assert.False(_native.Placed.ContainsKey(A.Value));
+        Assert.Equal(((bool?)null, (bool?)true), _stock.Set[A.Value]);
+        Assert.DoesNotContain("stock", _store.Records[A.Value]);
+    }
 
     // ---- the block ----
 
