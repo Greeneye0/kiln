@@ -82,7 +82,8 @@ covers   = ["launcher/src-tauri/tests/*.rs"]
 needs    = ["cargo", "pkg-config"]
 cache    = ["cargo"]
 cores    = 16
-ram_gb   = 16
+# 6.3 GB at its peak in 33.36's full check, with debug information: 16 kept it off a rented machine that others shared
+ram_gb   = 12
 limit_s  = 2700
 est_s    = 600
 tier     = "full"
