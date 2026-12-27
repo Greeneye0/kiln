@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // gate: binder worldState (the game's Shroud setter around each side's own mapping update)
+// gate: raw-function Only the world.shroudUpdate continuation returned as void* by the two named wrap_call sites.
 // The places and update order follow Deshrouded 1.1.0 (MIT, Copyright (c) 2026 Greeneye0).
 #include "internal.h"
 #include "game_functions/world.g.h"
