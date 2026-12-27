@@ -164,7 +164,7 @@ WriteStats write_stats() { return WriteStats{g_direct.load(), g_unprotected.load
 static bool writable(DWORD protect) {
     if (protect & PAGE_GUARD) return false;
     const DWORD p = protect & 0xFF;
-    return p == PAGE_READWRITE || p == PAGE_WRITECOPY;
+    return p == PAGE_READWRITE || p == PAGE_WRITECOPY || p == PAGE_EXECUTE_READWRITE || p == PAGE_EXECUTE_WRITECOPY;
 }
 
 static bool plain_readonly(DWORD protect) {
@@ -207,7 +207,7 @@ size_t write_batch(std::vector<Write>& w, uintptr_t* failed) {
                 record_fail(wr.addr);
                 return;
             }
-            if (mbi[p].Type != MEM_PRIVATE || (!writable(mbi[p].Protect) && !plain_readonly(mbi[p].Protect))) {
+            if (!writable(mbi[p].Protect) && (mbi[p].Type != MEM_PRIVATE || !plain_readonly(mbi[p].Protect))) {
                 ++g_refused;
                 record_fail(wr.addr);
                 return;
@@ -285,7 +285,7 @@ size_t write_batch(std::vector<Write>& w, uintptr_t* failed) {
             return idx + 1;
         }
         const uintptr_t reg_end = reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize;
-        if (hi > reg_end || mbi.Type != MEM_PRIVATE || (!writable(mbi.Protect) && !plain_readonly(mbi.Protect))) {
+        if (hi > reg_end || (!writable(mbi.Protect) && (mbi.Type != MEM_PRIVATE || !plain_readonly(mbi.Protect)))) {
             slow_write_one(w[idx]);
             return idx + 1;
         }

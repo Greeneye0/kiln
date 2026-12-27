@@ -77,9 +77,9 @@ struct Write {
     uint8_t n;
     uint8_t bytes[16];
 };
-// Copies every write into game memory. Read-only private pages (the game's resource memory: item, recipe and loot
-// data) are made writable for the copy and set back. Image, mapped and no-access memory is refused. Returns how many
-// writes landed; *failed (optional) = the first failure's address.
+// Already writable pages take direct writes, including writable image and mapped data. Only private read-only
+// resource pages may be unlocked for a copy and restored. Guard and no-access pages are refused.
+// Returns how many writes landed. *failed (optional) is the first failure's address.
 size_t write_batch(std::vector<Write>& writes, uintptr_t* failed);
 struct WriteStats {
     uint64_t direct = 0, unprotected = 0, protect_calls = 0, refused = 0;

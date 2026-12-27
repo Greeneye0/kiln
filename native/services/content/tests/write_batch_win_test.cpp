@@ -344,7 +344,7 @@ uint32_t read_u32(uintptr_t addr) {
     return v;
 }
 
-uint32_t g_image_rw_global = 0xCAFE1234u;
+volatile uint32_t g_image_rw_global = 0xCAFE1234u;
 
 int run_tests() {
     SYSTEM_INFO si{};
@@ -604,7 +604,7 @@ int run_tests() {
         }
     }
 
-    // 6. Image pages (.text, .rdata, and dirtied .data) and private executable pages (RWX) all refused
+    // 6. Only already writable image and executable pages can take direct writes.
     {
         static const uint32_t kConstData = 0xDEADBEEFu;
         // Dirty the image .data page so its working-set PTE is RW and unshared (copy-on-write split).
@@ -616,9 +616,10 @@ int run_tests() {
         uintptr_t f = 0;
         const size_t done = kc::write_batch(ws, &f);
         const auto s1 = kc::write_stats();
-        check(done == 0 && f != 0 && s1.refused - s0.refused == 3 &&
-                  kConstData == 0xDEADBEEFu && g_image_rw_global == 0xCAFE1234u,
-              "image: .text, .rdata, and dirtied .data all refused, refused counted");
+        check(done == 1 && f == std::min(reinterpret_cast<uintptr_t>(&run_tests), reinterpret_cast<uintptr_t>(&kConstData)) &&
+                  s1.refused - s0.refused == 2 && s1.direct - s0.direct == 1 && s1.protect_calls == s0.protect_calls &&
+                  kConstData == 0xDEADBEEFu && g_image_rw_global == 1,
+              "image: .text and .rdata refused, writable .data written directly");
 
         auto* rwx = static_cast<uint8_t*>(VirtualAlloc(nullptr, page, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE));
         if (rwx) {
@@ -629,14 +630,21 @@ int run_tests() {
             uintptr_t rf = 0;
             const size_t rdone = kc::write_batch(rws, &rf);
             const auto rs1 = kc::write_stats();
-            check(rdone == 0 && rf == reinterpret_cast<uintptr_t>(rwx + 16) && rs1.refused - rs0.refused == 1 &&
-                      read_u32(reinterpret_cast<uintptr_t>(rwx + 16)) == orig,
-                  "code: private PAGE_EXECUTE_READWRITE refused, bytes untouched");
+            check(rdone == 1 && rf == 0 && rs1.refused == rs0.refused && rs1.direct - rs0.direct == 1 &&
+                      rs1.protect_calls == rs0.protect_calls && page_protect(rwx) == PAGE_EXECUTE_READWRITE &&
+                      read_u32(reinterpret_cast<uintptr_t>(rwx + 16)) == 0x99999999u,
+                  "private RWX: written directly without reprotecting");
+            DWORD old = 0;
+            VirtualProtect(rwx, page, PAGE_EXECUTE_READ, &old);
+            rws[0] = make_u32(reinterpret_cast<uintptr_t>(rwx + 16), orig);
+            check(kc::write_batch(rws, &rf) == 0 && rf == rws[0].addr && kc::write_stats().refused - rs1.refused == 1 &&
+                      page_protect(rwx) == PAGE_EXECUTE_READ && read_u32(rws[0].addr) == 0x99999999u,
+                  "private RX: never unlocked");
             VirtualFree(rwx, 0, MEM_RELEASE);
         }
     }
 
-    // 7. Mapped file view (RO and RW) both refused
+    // 7. Mapped views keep their protections. Writable views still take direct writes.
     {
         HANDLE mapping = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, static_cast<DWORD>(page), nullptr);
         if (mapping) {
@@ -659,9 +667,9 @@ int run_tests() {
                 uintptr_t f = 0;
                 const size_t done = kc::write_batch(ws, &f);
                 const auto s1 = kc::write_stats();
-                check(done == 0 && f == reinterpret_cast<uintptr_t>(rw_view + 16) && s1.refused - s0.refused == 1 &&
-                          rw_view[16] == 0x55,
-                      "mapped: RW file view refused");
+                check(done == 1 && f == 0 && s1.refused == s0.refused && s1.direct - s0.direct == 1 &&
+                          s1.protect_calls == s0.protect_calls && read_u32(ws[0].addr) == 0x11223344u,
+                      "mapped: RW file view written directly");
                 UnmapViewOfFile(rw_view);
             }
             CloseHandle(mapping);
@@ -686,6 +694,7 @@ int run_tests() {
             check(kc::write_batch(ws, &f) == 0 && f == mid, "freed: write to middle of freed allocation refused");
             if (mapping) {
                 auto* cow = static_cast<uint8_t*>(MapViewOfFileEx(mapping, FILE_MAP_COPY, 0, 0, 16 * page, m));
+                check(cow != nullptr, "reused freed address: mapped a CoW view at the same address");
                 if (cow) {
                     // Dirty page 8 so the CoW view's working-set PTE becomes RW and unshared while the VAD is MEM_MAPPED.
                     cow[8 * page + 64] = 0x19;
@@ -693,8 +702,14 @@ int run_tests() {
                     f = 0;
                     const size_t done = kc::write_batch(ws, &f);
                     const auto s1 = kc::write_stats();
-                    check(done == 0 && f == mid && s1.refused - s0.refused == 1 && cow[8 * page + 64] == 0x19,
-                          "reused freed address: dirtied CoW mapped view refused, bytes untouched");
+                    check(done == 1 && f == 0 && s1.direct - s0.direct == 1 && s1.refused == s0.refused &&
+                              s1.protect_calls == s0.protect_calls && read_u32(mid) == 0xABCDEF01u,
+                          "reused freed address: dirtied CoW view written directly");
+                    VirtualProtect(cow, 16 * page, PAGE_READONLY, &old);
+                    ws[0] = make_u32(mid, 0x5678u);
+                    check(kc::write_batch(ws, &f) == 0 && f == mid && kc::write_stats().refused - s1.refused == 1 &&
+                              page_protect(cow + 8 * page) == PAGE_READONLY && read_u32(mid) == 0xABCDEF01u,
+                          "reused freed address: RO mapped page never unlocked as private");
                     UnmapViewOfFile(cow);
                 }
                 CloseHandle(mapping);
