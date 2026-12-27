@@ -1290,8 +1290,9 @@ public static unsafe partial class Ui
     /// <returns>Null on a dedicated server and where the overlay cannot draw (an older kiln.ui, drawing off). An unknown id
     /// still gets an image: it draws the neutral placeholder.</returns>
     /// <remarks>Any thread. The icon is loaded off the render thread the first time it is drawn: the first frames show a
-    /// placeholder of the same size. Kiln keeps at most 512 icons (24 MiB); icons not drawn for a second are dropped first
-    /// past that, and loaded again when drawn. See also <see cref="UiDraw.ItemIconTrimmed"/> (only the art).</remarks>
+    /// placeholder of the same size. By default Kiln keeps at most 512 icons and 48 MiB of them (kiln.json
+    /// <c>"ui": {"item_icons": {"max_icons": n, "max_mib": m}}</c>); icons not drawn for a second are dropped first past
+    /// that, and loaded again when drawn. See also <see cref="UiDraw.ItemIconTrimmed"/> (only the art).</remarks>
     [AnyThread]
     public static UiImage? ItemImage(ItemId item) => ItemIcons.View(item);
 
