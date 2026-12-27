@@ -95,7 +95,8 @@ public sealed partial class ContainerRulesTests : IDisposable
         }
         public string? Off(bool adds) => adds ? AddsWhy : RemovesWhy;
         public string? DepositsOff() => DepositsWhy;
-        public PlacedStockLists Lists() => PlacedStockLists.None;
+        public int ListReads;
+        public PlacedStockLists Lists() { ListReads++; return PlacedStockLists.None; }
         public int SetRemote(PlacedStockLists lists) => 0;
     }
 
@@ -164,6 +165,26 @@ public sealed partial class ContainerRulesTests : IDisposable
     }
 
     private static ContainerChange Set(EntityId chest, ItemSelector? accepts, string mod = "m") => ContainerRules.SetAccepts(chest, accepts, mod, keep: true);
+
+    [Fact]
+    public void No_native_placed_list_reads_until_stock_is_set()
+    {
+        try
+        {
+            BaseStockNet.ListsHook = () => (0, [], []);
+            BaseStockNet.PeersHook = () => [];
+            BaseStockNet.Pump(1);
+            Set(A, "a:iron");
+            Run();
+            BaseStockNet.Pump(40);
+            Assert.Equal(0, _stock.ListReads);
+            ContainerRules.SetStock(A, true, "m", keep: true);
+            Run();
+            BaseStockNet.Pump(80);
+            Assert.Equal(1, _stock.ListReads);
+        }
+        finally { BaseStockNet.ResetForTests(); }
+    }
 
     [Fact]
     public void Even_an_identical_container_under_a_reused_id_starts_plain()

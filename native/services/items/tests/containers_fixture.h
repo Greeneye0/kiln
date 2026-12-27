@@ -42,7 +42,7 @@ Result12* __fastcall slot(Result12* out, void* tx, uint64_t dst, uint64_t src, i
     uint32_t dw[3], sw[3];
     std::memcpy(dw, d, 12), std::memcpy(sw, s, 12);
     if (!sw[1]) return out;
-    if (mode == 0 && dw[1] && dw[0] != sw[0]) {
+    if (mode == 0 && dw[1] && (dw[0] != sw[0] || dw[2] != sw[2])) {
         std::memcpy(d, sw, 12), std::memcpy(s, dw, 12);
         out->value = sw[1];
         return out;
@@ -161,6 +161,9 @@ void slot_routes() {
           "containers: iron dragged out onto wood: the wood would go in, no swap");
     check(g.drag(s(B, 0), s(P, 3)) && count_at(P, 3) == 30 && told().empty(), "containers: iron out onto a free slot");
     check(count_world() == all, "containers: swaps lose nothing");
+    put(B, 3, SWORD, 1, 501), put(P, 5, SWORD, 1, 502);
+    check(!g.drag(s(B, 3), s(P, 5)) && pide_at(B, 3) == 501 && pide_at(P, 5) == 502 && told_once(B, SWORD),
+          "containers: swapping different swords of one kind also puts a sword in");
     put(B, 1, WOOD, 5), put(P, 4, IRON, 8), all = count_world();
     check(g.drag(s(B, 1), s(P, 4)) && item_at(P, 4) == WOOD && item_at(B, 1) == IRON && told().empty() && count_world() == all,
           "containers: wood that was already inside comes out against iron");

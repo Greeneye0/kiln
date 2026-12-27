@@ -26,6 +26,9 @@ def rel32(raw, at):
 
 
 def run(side, path):
+    capabilities = json.loads((REPO_SYMBOLS.parent / 'capabilities/items.json').read_text())
+    assert any(h['symbol'] == 'items/InventoryRollback' and h['mode'] == 'steer'
+               for h in capabilities['capabilities']['items.container_upgrade']['hooks'])
     image = Image(path)
     parts = {name: doc for name, doc, _ in compose(side)}
     parts[side] = json.loads((REPO_SYMBOLS / (side + '.json')).read_text())
