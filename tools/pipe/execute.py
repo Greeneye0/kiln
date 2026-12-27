@@ -426,7 +426,7 @@ class Task:
 
 class Engine:
     def __init__(self, run, tree, folders, store, machine, *, cores, ram_gb, fresh=False, anew=(), keep_going=False, say=print, estimate=None,
-                 sizes=None, far=None, given=None, grows=None, early_cores=None, before=None, after=None, excuse=None):
+                 far=None, given=None, grows=None, early_cores=None, before=None, after=None, excuse=None):
         self.run, self.tree, self.folders, self.store, self.machine = run, tree, folders, store, machine
         self.cores, self.ram_gb = cores, ram_gb
         self.fresh, self.anew, self.keep_going, self.say = fresh, set(anew), keep_going, say
@@ -439,7 +439,7 @@ class Engine:
         self.cores = early_cores or cores if grows else cores   # so many while it is at it
         self.asked = 0.0         # when it was last looked at
         self.estimate = estimate or (lambda name: None)
-        self.sizes = sizes or (lambda name: None)          # name -> (peak MB, cores busy) of its last passes (share)
+        self.sizes = lambda name: None          # name -> (peak MB, cores busy) of its last passes (share); who starts the engine sets it
         self.asks = before or (lambda step: "")            # asked right before a step starts: a text stops the run with it
         self.after = after or (lambda step, verdict: None)  # told how every step of this engine ended
         self.excuse = excuse or (lambda result, findings: None)  # FAIL or UNSURE -> {"reason", "by"} if somebody accepted it before

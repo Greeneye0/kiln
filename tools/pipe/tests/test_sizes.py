@@ -37,8 +37,8 @@ class Share(unittest.TestCase):
 
 
 class Sizes(SmallBuild):
-    def two(self, fields="ram_gb = 6\n", script=EAT):
-        """Two checks of the same kind."""
+    def two(self, fields="ram_gb = 1.5\n", script=EAT):
+        """Two checks of the same kind. As a step themselves these tests have little memory (2.5 GB), so nothing here is bigger."""
         self.write("run/eat.sh", "#!/bin/bash\n" + script)
         self.steps("".join(f'[step.{n}]\nrun = "run/eat.sh"\nwhy = "{n}"\nkind = "check"\nsrc = ["run/eat.sh"]\nenv = ["MB"]\n{fields}' for n in ("a", "b")) +
                    '[target.two]\nwhy = "two"\nsteps = ["a", "b"]\n')
@@ -51,12 +51,12 @@ class Sizes(SmallBuild):
 
     def test_what_was_seen_is_held_and_so_two_run_side_by_side(self):
         self.two()
-        self.pipe("run", "two", want=0, PIPE_RAM_GB="8")
-        self.assertEqual(["start", "end", "start", "end"], self.order(), "nothing is known yet: each gets its 6 GB")
-        self.assertEqual(6, self.starts()[0]["held"][1])
-        self.pipe("run", "two", want=0, PIPE_RAM_GB="8")
+        self.pipe("run", "two", want=0, PIPE_RAM_GB="2")
+        self.assertEqual(["start", "end", "start", "end"], self.order(), "nothing is known yet: each gets its 1.5 GB")
+        self.assertEqual(1.5, self.starts()[0]["held"][1])
+        self.pipe("run", "two", want=0, PIPE_RAM_GB="2")
         self.assertEqual(["start", "start", "end", "end"], self.order())
-        self.assertEqual([6, 6], [e["ram_gb"] for e in self.starts()], "6 GB stays the limit")
+        self.assertEqual([1.5, 1.5], [e["ram_gb"] for e in self.starts()], "1.5 GB stays the limit")
         self.assertEqual([0.3, 0.3], [e["held"][1] for e in self.starts()])
 
     def test_more_than_is_held_is_no_fault_and_more_than_the_limit_is(self):
@@ -90,9 +90,9 @@ class Sizes(SmallBuild):
 
     def test_the_forecast_knows_it_too(self):
         self.two()
-        self.pipe("run", "two", want=0, PIPE_RAM_GB="8")
+        self.pipe("run", "two", want=0, PIPE_RAM_GB="2")
         one = self.result("a")["wall_s"] + self.result("b")["wall_s"]
-        said = json.loads(self.pipe("plan", "two", "--json", want=0, PIPE_RAM_GB="8").stdout)
+        said = json.loads(self.pipe("plan", "two", "--json", want=0, PIPE_RAM_GB="2").stdout)
         self.assertLess(said["seconds"]["1"], 0.75 * one, "side by side")
 
 

@@ -321,11 +321,6 @@ class Door:
             return []
 
 
-def sizes_of(store, steps, machine, door):
-    """plans.sizes, with what the door knows of machines like this one."""
-    return plans.sizes(store, steps, machine.cls, door and door.usage(steps, machine.cls))
-
-
 def pick(l, target, only=(), anew=(), ahead=False):
     steps = plans.choose(l.graph, target, only)
     unknown = set(anew) - {s.name for s in l.graph.steps.values()}
@@ -368,6 +363,11 @@ def cmd_plan(a):
                 print("machines: " + ", ".join(f"{n}: {report.span(s)}" for n, s in seconds.items()))
         damage(store)
         return EXIT[formats.worst(v for v, code in EXIT.items() if code in {c for c, _ in p.missing})]
+
+
+def sizes_of(store, steps, machine, door):
+    """plans.sizes, with what the door knows of machines like this one."""
+    return plans.sizes(store, steps, machine.cls, door and door.usage(steps, machine.cls))
 
 
 def forecasts(p, machine, machines):
@@ -536,7 +536,7 @@ def start(l, machine, target, *, only=(), fresh=False, keep_going=False, anew=()
     say(f"run {run.name} on {machine.name}: {len(steps)} steps, about {report.span(looks.seconds)}, {machine.cores} cores, {machine.ram_gb:g} GB")
     far = far_.Far(door.line, door.shared, say) if door and not proof else None
     engine = execute.Engine(run, l.tree, l.folders, store, machine, cores=machine.cores, ram_gb=machine.ram_gb, fresh=fresh, anew=anew,
-                            keep_going=keep_going, say=say, estimate=est.get, sizes=seen.get, far=far, given=given, grows=grows, early_cores=early_cores,
+                            keep_going=keep_going, say=say, estimate=est.get, far=far, given=given, grows=grows, early_cores=early_cores,
                             **asks)
     if made:
         execute.make_away(f"{run.path}/made")
@@ -545,6 +545,7 @@ def start(l, machine, target, *, only=(), fresh=False, keep_going=False, anew=()
         engine.saved = saved.Saved(door.shared, store, say)
     if far:
         engine.packs = packs.Packs(door.shared, store, l.graph.shared_caches, say, l.graph.unsealed_caches)
+    engine.sizes = seen.get   # what its steps took before: the engine holds back that much for one (execute.share)
     for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(s, lambda n, _: engine.halt_now(f"it was ended here with {signal.Signals(n).name}"))
     if proof:
