@@ -78,11 +78,12 @@ internal static unsafe class ItemCatalog
     {
         if (t == null) return _all;
         var count = t->ItemCount();
+        if (count == 0) return _all;  // no items yet, or a joined client, which never has any: nothing to ask the registry for
         // the Gate's one reader (dev.32 G3): the items registry's result for every field a writer changed (registry edits,
         // data packs, Content code), read again at each registry generation, so a live Registry.Change shows here too
         var rows = RegistryReads.Rows;
         var revision = rows?.Revision ?? 0;
-        if (count == 0 || (count == _loadedCount && revision == _rowsRevision)) return _all;
+        if (count == _loadedCount && revision == _rowsRevision) return _all;
         lock (Gate)
         {
             if (count == _loadedCount && revision == _rowsRevision) return _all;

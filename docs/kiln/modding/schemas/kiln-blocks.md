@@ -363,6 +363,7 @@ Everything around the place gets these effects; who is in it is found when it ha
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `description` | string |  |  |
+| `itemClass` | [itemClass](#itemclass) |  |  |
 | `look` | [wornLookRef](#wornlookref) |  | What it looks like on the body: a model of the mod's own. It wins over visual for what is worn; visual still gives the dropped model and the tint. |
 | `loot` | [loot](#loot) |  |  |
 | `name` | string | yes | min length 1 |
@@ -863,6 +864,7 @@ A piece for a vanity slot: it shows over what is worn there, with no stats of it
 |---|---|---|---|
 | `description` | string |  |  |
 | `dyes` | boolean |  | Takes the game's dyes, where its material has a tint mask. Default false. |
+| `itemClass` | [itemClass](#itemclass) |  |  |
 | `look` | [wornLookRef](#wornlookref) | yes |  |
 | `loot` | [loot](#loot) |  |  |
 | `name` | string | yes | min length 1 |
@@ -1272,6 +1274,12 @@ Its kind follows from what you fill in: tool, ammo, feeds, heals or onUse, else 
 | `vanillaLook` | string |  | The game item players without this mod see in its place (a vanilla client, a Kiln client without the mod's content): a game item of the same kind, by debug name. Default: none (an empty slot). |
 | `visual` | [visualRef](#visualref) |  |  |
 | `was` | [name](#name) |  |  |
+
+## itemClass
+
+The class the item is for. It changes no number and stops nobody from using it. Not given: the class of the game item this one is made from.
+
+Type: `"none"` \| `"warrior"` \| `"mage"` \| `"ranger"`
 
 ## itemRef
 
@@ -2920,6 +2928,7 @@ Type: [ref](#ref) or [visual](#visual)
 | `class` | [weaponClassRef](#weaponclassref) |  |  |
 | `description` | string |  |  |
 | `heavy` | [wandAttack](#wandattack) |  | Default: the primary again. Its damage is exactly what it says. |
+| `itemClass` | [itemClass](#itemclass) |  |  |
 | `loot` | [loot](#loot) |  |  |
 | `name` | string | yes | min length 1 |
 | `onHit` | [hits](#hits) |  |  |
@@ -2952,6 +2961,7 @@ One of a wand's attacks: how it is cast and what it sends.
 |---|---|---|---|
 | `class` | [weaponClassRef](#weaponclassref) | yes |  |
 | `description` | string |  |  |
+| `itemClass` | [itemClass](#itemclass) |  |  |
 | `loot` | [loot](#loot) |  |  |
 | `moves` | [weaponMoves](#weaponmoves) |  |  |
 | `name` | string | yes | min length 1 |

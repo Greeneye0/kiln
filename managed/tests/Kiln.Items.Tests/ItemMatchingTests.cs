@@ -114,7 +114,16 @@ public sealed class ItemMatchingTests : IDisposable
             for (var i = 0; i < 1000; i++) _ = Logs.Is(known) | Logs.Is(unknown);
             least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);
         }
-        Assert.True(least < 1000, $"1000 asks allocate {least} bytes");
+        Assert.True(least < 1000, $"1000 asks allocate {least} bytes; one read of Items.All {Cost(static () => _ = Items.All)}, " +
+            $"of the catalog's revision {Cost(static () => _ = GameItemCatalog.Revision)}, of the new items' {Cost(static () => _ = DefinedNames.Changes())}");
+
+        static long Cost(Action read)
+        {
+            read();
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            read();
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        }
     }
 
     [Fact]
