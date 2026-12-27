@@ -50,7 +50,9 @@ are translated into the launcher's eleven built-in languages. Dedicated servers 
   unified RAM + graphics pool on Steam Deck), Windows commit limit, or free graphics memory is short by at least 1 GiB
   against the last session peak plus enabled mods. Under 1 GiB short stays quiet in the launcher (logged in `kiln.log`).
   A note stays quiet after it is shown or after a normal session with the same mods, speaking again only when the mod list
-  changes or the shortfall grows by at least 1 GiB.
+  changes or the shortfall grows by at least 1 GiB. The normal session counts only when `memory.json` is its own (its
+  `started` is not before `boot.json`'s `bootStarted`): a start that only reached the menu, or ended while its world
+  loaded, keeps the earlier record, so the note speaks once more after it.
 - **Confirm before Play**: only a short Windows commit limit asks to confirm (`Start anyway` / `Cancel`); nothing ever
   refuses a start. The page file link opens Windows 10 and 11 instructions in place. Escape or the controller's Back
   button closes the help and returns to the same text. Kiln never changes Windows settings.

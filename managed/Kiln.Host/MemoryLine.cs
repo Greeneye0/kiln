@@ -108,14 +108,20 @@ internal static class MemoryLine
 
 /// <summary>At the start, once the mods are loaded, when a world starts and once a minute, never on a game thread
 /// (Entry.cs): the memory line, once per start the line by mod, and the session's peaks in <c>kiln/state/memory.json</c>
-/// (rewritten when one grew; no mod's name): <c>{"format":1,"side":"client"|"server","started":UTC,"updated":UTC,
+/// (rewritten when one grew, an earlier start's record of this side only once this session filled a world or went higher;
+/// no mod's name): <c>{"format":1,"side":"client"|"server","started":UTC,"updated":UTC,
 /// "peaks":{"process","commit","dotnet","kiln","video","gameVideo"},"ramTotal","videoBudget"}</c>, bytes, a value that was never
 /// read left out. One call at a time.</summary>
 internal sealed class MemoryAccount(Func<MemoryReading> read, Func<IReadOnlyList<ModMemory>> byMod, Action<string> log,
-    string? stateFile, string side, Action<string, string> write)
+    string? stateFile, string side, Action<string, string> write, Func<long>? clockMs = null)
 {
     private static readonly string[] PeakNames = ["process", "commit", "dotnet", "kiln", "video", "gameVideo"];
+    private readonly Func<long> _clock = clockMs ?? (static () => Environment.TickCount64);
+    private long _worldStartMs = long.MinValue;  // when this process's first world started (_clock); MinValue: none yet
+    /// <summary>A reading this long after a world started shows a session that filled a world.</summary>
+    internal const long WorldFilledMs = 60_000;
     private readonly DateTime _started = DateTime.UtcNow;
+    private bool _mayReplace, _unsaved;
     private readonly long?[] _peaks = new long?[6];
     private readonly PreviousMemory? _previous = PreviousMemory.TryRead(stateFile);
     private MemoryReading? _startReading;
@@ -130,6 +136,9 @@ internal sealed class MemoryAccount(Func<MemoryReading> read, Func<IReadOnlyList
 
     /// <summary>First reading captured at Kiln start (before world load), for the startup memory check.</summary>
     public MemoryReading? StartReading => _startReading;
+
+    /// <summary>Any thread: a world of this process starts (MemoryHost.MemoryAtWorldStart). The first one counts.</summary>
+    public void WorldStarted() => Interlocked.CompareExchange(ref _worldStartMs, _clock(), long.MinValue);
 
     public void Minute()
     {
@@ -177,7 +186,10 @@ internal sealed class MemoryAccount(Func<MemoryReading> read, Func<IReadOnlyList
                 _peaks[i] = value;
                 grew = true;
             }
-        if (!grew || stateFile is null) return;
+        _unsaved |= grew;
+        if (!_unsaved || stateFile is null) return;
+        _mayReplace = _mayReplace || MayReplace();
+        if (!_mayReplace) return;
         var buffer = new MemoryStream();
         using (var json = new Utf8JsonWriter(buffer))
         {
@@ -195,5 +207,21 @@ internal sealed class MemoryAccount(Func<MemoryReading> read, Func<IReadOnlyList
             json.WriteEndObject();
         }
         write(stateFile, Encoding.UTF8.GetString(buffer.ToArray()));
+        _unsaved = false;
+    }
+
+    // An earlier start's record of this side is replaced only by a session that filled a world (a reading a minute after
+    // one started) or that went higher (its process or commit peak above the record's, at any time). A start that only
+    // saw the menu, or ended while its world loaded, would leave a small record, and the launcher would then miss the
+    // session its warning is for. Without such a record a small one is no worse than none: none, unreadable, the other
+    // side's, or one without a process, commit or video peak (the launcher compares none of it either).
+    private bool MayReplace()
+    {
+        if (_previous is not { } p || (p.Side is { } s && !string.Equals(s, side, StringComparison.OrdinalIgnoreCase))
+            || (p.Process is null && p.Commit is null && p.Video is null && p.GameVideo is null))
+            return true;
+        var world = Interlocked.Read(ref _worldStartMs);
+        if (world != long.MinValue && _clock() - world >= WorldFilledMs) return true;
+        return _peaks[0] > p.Process || _peaks[1] > p.Commit;
     }
 }

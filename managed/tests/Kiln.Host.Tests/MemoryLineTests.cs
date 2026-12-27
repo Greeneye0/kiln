@@ -83,8 +83,20 @@ public sealed class MemoryLineTests : IDisposable
         public MemoryReading Now;
         public IReadOnlyList<ModMemory> Mods = [];
         public readonly MemoryAccount Account;
-        public Run(string? state) => Account = new(() => Now, () => Mods, Said.Add, state, "client", Write);
+        public Run(string? state, Func<long>? clock = null) => Account = new(() => Now, () => Mods, Said.Add, state, "client", Write, clock);
     }
+
+    // An earlier start's record, of a session that filled a world: 10 GB process, 12 GB commit.
+    private string Recorded(string side = "client")
+    {
+        var text = "{\"format\":1,\"side\":\"" + side + "\",\"started\":\"2026-12-25T10:00:00.0000000Z\",\"updated\":\"2026-12-25T12:00:00.0000000Z\"," +
+                   "\"peaks\":{\"process\":" + 10 * GB + ",\"commit\":" + 12 * GB + ",\"dotnet\":" + 200 * MB + ",\"kiln\":" + GB + "}}";
+        Write(_state, text);
+        return text;
+    }
+
+    // What the main menu holds: far below the record.
+    private static MemoryReading Menu() => new() { Process = 2 * GB, ProcessPeak = 3 * GB, ProcessCommit = 3 * GB, ProcessCommitPeak = 4 * GB, Dotnet = 60 * MB };
 
     [Fact]
     public void The_minute_line_is_said_each_time_and_the_mods_once()
@@ -167,6 +179,94 @@ public sealed class MemoryLineTests : IDisposable
         using var doc = JsonDocument.Parse(File.ReadAllText(_state));
         Assert.Equal(["dotnet"], doc.RootElement.GetProperty("peaks").EnumerateObject().Select(p => p.Name));
         Assert.False(doc.RootElement.TryGetProperty("ramTotal", out _));
+    }
+
+    /// <summary>A start that never fills a world must not replace the record of one that did: that is the session the
+    /// launcher's warning is for.</summary>
+    [Fact]
+    public void A_start_that_only_sees_the_menu_keeps_the_earlier_record()
+    {
+        var before = Recorded();
+        var t = 0L;
+        var run = new Run(_state, () => t) { Now = Menu() };
+        for (; t <= 10 * 60_000; t += 60_000) run.Account.Minute();
+        Assert.Equal(before, File.ReadAllText(_state));
+        Assert.Equal(10 * GB, run.Account.Previous!.Value.Process);
+    }
+
+    /// <summary>A session that ends while its world still loads (it may have run out of memory there) keeps the record too.</summary>
+    [Fact]
+    public void A_start_that_ends_while_the_world_loads_keeps_the_earlier_record()
+    {
+        var before = Recorded();
+        var t = 1_000L;
+        var run = new Run(_state, () => t) { Now = Menu() };
+        run.Account.Minute();
+        run.Account.WorldStarted();
+        foreach (var at in new long[] { 1_000, 20_000, 40_000, 60_999 })
+        {
+            t = at;
+            run.Now = Menu() with { ProcessPeak = 3 * GB + at, ProcessCommitPeak = 4 * GB + at };  // growing, still below the record
+            run.Account.Minute();
+        }
+        Assert.Equal(before, File.ReadAllText(_state));
+    }
+
+    /// <summary>A reading a minute after a world started: this session filled a world, its peaks are the record now.</summary>
+    [Fact]
+    public void A_reading_a_minute_after_a_world_started_replaces_the_record()
+    {
+        Recorded();
+        var t = 1_000L;
+        var run = new Run(_state, () => t) { Now = Menu() };
+        run.Account.Minute();
+        run.Account.WorldStarted();
+        t = 61_000;
+        run.Now = Menu() with { ProcessPeak = 7 * GB };
+        run.Account.Minute();
+        using var doc = JsonDocument.Parse(File.ReadAllText(_state));
+        var peaks = doc.RootElement.GetProperty("peaks");
+        Assert.Equal(7 * GB, peaks.GetProperty("process").GetInt64());  // smaller than the old record, still this session's
+        Assert.Equal(4 * GB, peaks.GetProperty("commit").GetInt64());
+        Assert.NotEqual("2026-12-25T10:00:00.0000000Z", doc.RootElement.GetProperty("started").GetString());
+    }
+
+    /// <summary>A peak above the record's counts at any time, even before a world: process or commit.</summary>
+    [Fact]
+    public void A_bigger_peak_replaces_the_record_even_in_the_menu()
+    {
+        Recorded();
+        var run = new Run(_state, () => 0) { Now = Menu() };
+        run.Account.Minute();
+        run.Now = Menu() with { ProcessCommitPeak = 12 * GB + MB };
+        run.Account.Minute();
+        using var doc = JsonDocument.Parse(File.ReadAllText(_state));
+        Assert.Equal(12 * GB + MB, doc.RootElement.GetProperty("peaks").GetProperty("commit").GetInt64());
+        Assert.Equal(3 * GB, doc.RootElement.GetProperty("peaks").GetProperty("process").GetInt64());
+
+        Recorded();
+        var bigger = new Run(_state, () => 0) { Now = Menu() with { ProcessPeak = 11 * GB } };
+        bigger.Account.Minute();
+        Assert.Equal(11 * GB, JsonDocument.Parse(File.ReadAllText(_state)).RootElement.GetProperty("peaks").GetProperty("process").GetInt64());
+    }
+
+    /// <summary>Without a record of this side, a small one is no worse than none: written at once, as before.</summary>
+    [Fact]
+    public void Without_a_record_of_this_side_the_first_reading_is_written()
+    {
+        var run = new Run(_state, () => 0) { Now = Menu() };
+        run.Account.Minute();
+        Assert.Equal(3 * GB, JsonDocument.Parse(File.ReadAllText(_state)).RootElement.GetProperty("peaks").GetProperty("process").GetInt64());
+
+        Recorded("server");
+        var other = new Run(_state, () => 0) { Now = Menu() };
+        other.Account.Minute();
+        Assert.Equal("client", JsonDocument.Parse(File.ReadAllText(_state)).RootElement.GetProperty("side").GetString());
+
+        Write(_state, "{ not json");
+        var broken = new Run(_state, () => 0) { Now = Menu() };
+        broken.Account.Minute();
+        Assert.Equal(3 * GB, JsonDocument.Parse(File.ReadAllText(_state)).RootElement.GetProperty("peaks").GetProperty("process").GetInt64());
     }
 
     [Fact]

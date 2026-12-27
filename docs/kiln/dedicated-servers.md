@@ -283,7 +283,8 @@ be read is left out: under Wine there is no commit, and a dedicated server has n
 mods are loaded, `memory by mod, largest first:` names what Kiln holds for each mod. The support report shows the latest line, and holds
 the file below.
 
-`kiln/state/memory.json` keeps the peaks of the latest session that wrote it, in bytes, without a mod's name:
+`kiln/state/memory.json` keeps the peaks of the latest session that ran its world for a minute, or went higher than the
+record, in bytes, without a mod's name (a start that ends sooner leaves the earlier record):
 `{"format":1,"side":"server","started":…,"updated":…,"peaks":{"process":…,"commit":…,"dotnet":…,"kiln":…,"video":…,"gameVideo":…},"ramTotal":…,"videoBudget":…}`
 (a value never read is left out; times are UTC).
 

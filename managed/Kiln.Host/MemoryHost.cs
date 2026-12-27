@@ -39,16 +39,20 @@ internal sealed unsafe partial class HostRuntime
         _memoryLook.Soon(0);
     }
 
-    /// <summary>The mods are loaded (the thread that loaded them): a line now, with the one by mod.</summary>
+    /// <summary>The mods are loaded (the thread that loaded them): a line now, with the one by mod. Only a client hears of
+    /// world starts (it alone subscribes to world events); a dedicated server loads its mods from its world's first step, so
+    /// its world started here.</summary>
     private void MemoryWithMods()
     {
         _packageBytes = _mods.HeldPackages();
+        if (!_client) _memory.WorldStarted();
         _memoryLook?.Soon(0);
     }
 
     /// <summary>A world starts, any of a game's worlds, which start within a moment: one line before it fills.</summary>
     private void MemoryAtWorldStart()
     {
+        _memory.WorldStarted();
         var now = Environment.TickCount64;
         if (now - Interlocked.Read(ref _memoryAtWorldStart) < 5000) return;
         Interlocked.Exchange(ref _memoryAtWorldStart, now);

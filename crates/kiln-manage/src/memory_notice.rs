@@ -1256,7 +1256,7 @@ pub fn estimate_profile(
 
 // ---------------------------------------------------------------- last session normality & notice state
 
-/// What the latest boot in `kiln.log` and the crash folder say about whether the last session ended normally.
+/// What the latest boot in `kiln.log`, `boot.json` and the crash folder say about whether the last session ended normally.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LastSessionHealth {
     /// True if `kiln.log`'s latest boot had a "nearly full", OOM, or model-room warning.
@@ -1265,6 +1265,9 @@ pub struct LastSessionHealth {
     pub had_crash: bool,
     /// True if the last session's loaded mod set matches the current profile's enabled mods.
     pub same_mods: bool,
+    /// True if `memory.json`'s session started in the latest boot or later (`boot.json`'s `bootStarted`): only then are its
+    /// peaks the last start's.
+    pub latest_boot: bool,
 }
 
 /// Checks `kiln.log`'s latest boot for memory trouble lines (read-only).
@@ -1313,6 +1316,25 @@ fn last_session_same_mods(game_dir: &Path, profile: Option<&Profile>) -> bool {
     ran == want
 }
 
+/// Whether `memory.json`'s session started in the latest boot or later (`boot.json`'s `bootStarted`, to the millisecond;
+/// .NET writes `started` to the tick). A start that only saw the menu, or ended while its world loaded, keeps an earlier
+/// start's bigger record (Kiln.Host's MemoryAccount), so that record says nothing about how the latest start went.
+/// Without either time it cannot tell, and says no.
+fn last_session_in_latest_boot(game_dir: &Path, started: Option<&str>) -> bool {
+    let Some(started) = started.and_then(rfc3339_ms) else { return false };
+    let Ok(Some(boot)) = crate::state::read_boot(game_dir) else { return false };
+    boot.boot_started.as_deref().and_then(rfc3339_ms).is_some_and(|boot_started| started >= boot_started)
+}
+
+/// An RFC 3339 time in milliseconds since 1970, digits past the millisecond cut off.
+fn rfc3339_ms(text: &str) -> Option<i64> {
+    let seconds = crate::util::parse_rfc3339(text)?;
+    let fraction = text.get(19..).and_then(|t| t.strip_prefix('.')).unwrap_or("");
+    let digits: String = fraction.chars().take_while(char::is_ascii_digit).take(3).collect();
+    let ms = if digits.is_empty() { 0 } else { format!("{digits:0<3}").parse::<i64>().ok()? };
+    Some(seconds * 1000 + ms)
+}
+
 fn last_session_had_crash(game_dir: &Path, started: Option<&str>) -> bool {
     let Some(start) = started.and_then(crate::util::parse_rfc3339) else { return false };
     let crash_dir = game_dir.join("kiln").join("crash-reports");
@@ -1342,9 +1364,11 @@ pub fn read_last_session_health(
     } else {
         false
     };
-    let had_crash = last_session_had_crash(game_dir, session.and_then(|s| s.started.as_deref()));
+    let started = session.and_then(|s| s.started.as_deref());
+    let had_crash = last_session_had_crash(game_dir, started);
     let same_mods = last_session_same_mods(game_dir, profile);
-    LastSessionHealth { had_memory_trouble, had_crash, same_mods }
+    let latest_boot = last_session_in_latest_boot(game_dir, started);
+    LastSessionHealth { had_memory_trouble, had_crash, same_mods, latest_boot }
 }
 
 /// Persisted per-game acknowledgement state (`<data>/state/memory-notice.json`).
@@ -1549,11 +1573,12 @@ pub fn evaluate(
                 quiet_reason = Some("shown".into());
             }
         }
-        // If the last session with the exact same mods ended normally without memory trouble, keep quiet unless
-        // a previously acknowledged shortage grew by 1 GiB (or there is a new commit-crash danger? No: the design says
-        // "The last session with the same mods ended normally without the 'nearly full' line: quiet", except if an ack
-        // existed and the gap grew by >= 1 GB over what was shown, i.e. more other programs are now open).
-        if show_note && health.same_mods && !health.had_memory_trouble && !health.had_crash {
+        // If the last session with the exact same mods ended normally without memory trouble, and the record is that
+        // session's own (it started in the latest boot: a start that never filled a world keeps an earlier record), keep
+        // quiet unless a previously acknowledged shortage grew by 1 GiB (or there is a new commit-crash danger? No: the
+        // design says "The last session with the same mods ended normally without the 'nearly full' line: quiet", except
+        // if an ack existed and the gap grew by >= 1 GB over what was shown, i.e. more other programs are now open).
+        if show_note && health.same_mods && health.latest_boot && !health.had_memory_trouble && !health.had_crash {
             let grew_since_ack = ack.is_some_and(|a| {
                 a.mod_set_hash == profile.mod_set_hash
                     && max_short_bytes >= a.shown_gap_bytes.saturating_add(GAP_GROWTH_BYTES)
@@ -1917,7 +1942,7 @@ mod tests {
     #[test]
     fn normal_last_session_with_same_mods_stays_quiet() {
         let machine = MachineMemory { ram_free: Some(8 * GIB), ram_total: Some(16 * GIB), commit_free: Some(20 * GIB), ..Default::default() };
-        let health = LastSessionHealth { same_mods: true, had_memory_trouble: false, had_crash: false };
+        let health = LastSessionHealth { same_mods: true, had_memory_trouble: false, had_crash: false, latest_boot: true };
         let n = evaluate(GameKind::Client, sample_profile_estimate(574 * MIB), &machine, Some(&sample_session()), &health, None, true);
         assert!(!n.show_note && !n.confirm_commit);
         assert_eq!(n.quiet_reason.as_deref(), Some("last_session_ok"));
@@ -1926,6 +1951,79 @@ mod tests {
         let troubled = LastSessionHealth { had_memory_trouble: true, ..health };
         let n2 = evaluate(GameKind::Client, sample_profile_estimate(574 * MIB), &machine, Some(&sample_session()), &troubled, None, true);
         assert!(n2.show_note);
+    }
+
+    /// A start that only saw the menu, or ended while its world loaded, keeps an earlier start's bigger record (Kiln.Host's
+    /// MemoryAccount), so that record says nothing about how the latest start went: it may have run out of memory.
+    #[test]
+    fn last_session_ok_counts_only_for_a_record_of_the_latest_boot() {
+        let tmp = crate::library::TempDir::new(&std::env::temp_dir(), "mem-latest-boot").unwrap();
+        let state = tmp.path().join("kiln/state");
+        std::fs::create_dir_all(&state).unwrap();
+        let boot = |boot_started: Option<&str>| {
+            let mut json = serde_json::json!({"format": 1, "kiln": "1.0.0", "pid": 412, "written": "2026-12-27T12:00:02Z",
+                "side": "client", "hooks": true, "profile": {"mode": "active", "id": "p1"}});
+            if let Some(at) = boot_started {
+                json["bootStarted"] = at.into();
+            }
+            std::fs::write(state.join("boot.json"), json.to_string()).unwrap();
+        };
+        std::fs::write(
+            state.join("mods.json"),
+            r#"{"format":1,"pid":412,"written":"2026-12-27T12:00:02Z","generation":1,
+                "mods":[{"id":"big-mod","version":"1.0.0","state":"loaded"}]}"#,
+        )
+        .unwrap();
+        let prof = Profile {
+            format: 1,
+            id: "p1".into(),
+            name: "My mods".into(),
+            created: String::new(),
+            updated: String::new(),
+            generation: 1,
+            notes: String::new(),
+            dropins: Vec::new(),
+            dropins_engines: false,
+            data_dir: crate::profile::DataDirMode::Shared,
+            isolated_saves: false,
+            server: None,
+            late: Vec::new(),
+            mod_sets: Vec::new(),
+            companion_opt_outs: Vec::new(),
+            mods: ProfileMods {
+                kiln: vec![ProfileMod { id: "big-mod".into(), version: "1.0.0".into(), hash: String::new(), enabled: true }],
+                ..Default::default()
+            },
+        };
+        let machine =
+            MachineMemory { ram_free: Some(8 * GIB), ram_total: Some(16 * GIB), commit_free: Some(20 * GIB), ..Default::default() };
+        let notice = |started: &str| {
+            let session = SessionMemoryFile { started: Some(started.into()), ..sample_session() };
+            let health = read_last_session_health(tmp.path(), Some(&prof), Some(&session));
+            evaluate(GameKind::Client, sample_profile_estimate(574 * MIB), &machine, Some(&session), &health, None, true)
+        };
+
+        // boot.json is to the millisecond; .NET writes memory.json's start to the tick
+        boot(Some("2026-12-27T12:00:00.250Z"));
+        for before in ["2026-12-27T11:30:00.0000000Z", "2026-12-27T12:00:00.2499999Z"] {
+            let n = notice(before);
+            assert!(n.show_note, "a record from before the latest boot ({before}) is an earlier start's");
+            assert_eq!(n.quiet_reason, None);
+        }
+        for latest in ["2026-12-27T12:00:00.2500000Z", "2026-12-27T12:00:01.1234567Z"] {
+            let n = notice(latest);
+            assert!(!n.show_note, "the latest boot's own record ({latest})");
+            assert_eq!(n.quiet_reason.as_deref(), Some("last_session_ok"));
+        }
+
+        // A boot.json without its start, or a record without one, cannot show the record is the latest start's
+        boot(None);
+        assert!(notice("2026-12-27T12:00:01.1234567Z").show_note);
+        boot(Some("2026-12-27T12:00:00.250Z"));
+        let session = SessionMemoryFile { started: None, ..sample_session() };
+        let health = read_last_session_health(tmp.path(), Some(&prof), Some(&session));
+        let n = evaluate(GameKind::Client, sample_profile_estimate(574 * MIB), &machine, Some(&session), &health, None, true);
+        assert!(n.show_note);
     }
 
     #[test]
