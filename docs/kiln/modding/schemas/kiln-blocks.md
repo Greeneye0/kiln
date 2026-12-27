@@ -379,7 +379,7 @@ Everything around the place gets these effects; who is in it is found when it ha
 
 ## armorLook
 
-A set's look for a slot: a look, a worn look, or either by name.
+A set's look for a slot, inline or by name. An inline look with vfx and no visual-only fields is a worn look.
 
 Type: [ref](#ref) or [visual](#visual) or [wornLook](#wornlook)
 
@@ -3068,6 +3068,7 @@ What something looks like on the body: a model of your own or a game item's, wha
 | `model` | [wornModel](#wornmodel) |  | Skinned on the player's skeleton, or a plain mesh with attach. A morph target named Female is the shape on a female body. |
 | `pixelSizes` | array of number |  | When each level shows: one per level, 0 first, rising. |
 | `variants` | object |  | Whole models for what the character wears or is: "shield", "female+tight". The most specific that applies is drawn, and model otherwise. |
+| `vfx` | [vfx](#vfx) |  | An effect on the wearer while this armor or vanity piece is visible. By default it sits on the head, chest, both hands, both knees or both feet. Set slot for one attachment. Since 1.0. |
 
 ## wornLookRef
 

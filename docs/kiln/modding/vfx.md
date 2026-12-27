@@ -272,6 +272,8 @@ Vfx.PlayAt(pool, feet);   // on the server it reaches every Kiln client near it
 - **Turned off.** A player (including a player hosting a world, for their own screen) can put `"decals": false` in `kiln/config/vfx.json`, and Kiln turns decals off by itself on a game build that changed what they are written for; a dedicated server has no `kiln.vfx` and only relays plays to Kiln clients. The rest of each effect still plays, a block with only decals isn't built, and `vfx.decals` says why. If a game build only changed what the grass part is written for, decals built without flattening still draw (if detected only at the late check, already-built flattening effects are refused), and `vfx.decals` and the log say so.
 
 ## Attach it
+Since 1.0, put `"vfx": "frost_aura"` in the `look` of armor or a vanity piece, or in a set's worn look. Each viewer attaches it to the visible piece's wearer, including on a late join. [Worn effects](cosmetics.md#an-effect-on-the-wearer) take the same names, offsets, tint, size and parameters as other VFX. Their pictures count toward the game's shared [effect texture pool](#effect-textures).
+
 A `Vfx` field takes what `Define` returned or a block's name. [blocks.md](blocks.md#vfx) has the table of what each field becomes.
 ```jsonc
 { "format": 1,

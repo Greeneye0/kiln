@@ -169,6 +169,11 @@ public sealed record WornLook : IBlock
     /// <summary>A game item, or an item of this mod, whose whole look this takes: its models, what it hides and how it fits. Anything else you say here wins.</summary>
     public ItemRef? Like { get; init; }
 
+    /// <summary>An effect on the wearer while this armor or vanity piece is visible. By default it sits on the head, chest,
+    /// both hands, both knees or both feet. Set <see cref="VfxRef.Slot"/> to choose a single attachment. Since 1.0.</summary>
+    [ClientsModWhen(VfxRef.OwnName)]
+    public VfxRef? Vfx { get; init; }
+
     /// <summary>The model: a glTF in the mod's folder. Skinned on the player's skeleton (<c>kiln skeleton player</c> writes one to weight against), or a plain mesh with <see cref="Attach"/>. A morph target
     /// named <c>Female</c> is the shape on a female body, and so one model is both. Also <c>item:&lt;name&gt;</c>, or the GUID of a model your <c>assets/assets.json</c> serves.</summary>
     [ClientsModWhen(OwnModel)]
@@ -353,6 +358,7 @@ internal sealed class ArmorLookConverter : JsonConverter<ArmorLook>
         var e = doc.RootElement;
         if (e.ValueKind != JsonValueKind.Object) throw new JsonException("a look is a name or an object");
         var worn = e.EnumerateObject().Any(p => WornOnly.Contains(p.Name))
+                   || (e.TryGetProperty("vfx", out _) && !e.EnumerateObject().Any(p => p.Name is "carry" or "dropped" or "tint" or "animated"))
                    || (e.TryGetProperty("model", out var m) && m.GetString() is { } f && (f.EndsWith(".glb", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".gltf", StringComparison.OrdinalIgnoreCase)));
         return worn ? e.Deserialize<WornLook>(o)! : e.Deserialize<VisualBlock>(o)!;
     }

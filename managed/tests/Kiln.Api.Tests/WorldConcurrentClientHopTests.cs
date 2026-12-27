@@ -41,6 +41,24 @@ public sealed class WorldConcurrentClientHopTests : TaskTest
     private static long Counter(uint id) => BitConverter.ToInt64(FakeEcsReads.Entities[(0, id)].Components[World.ComponentHash("Counter")]);
 
     [Fact]
+    public void A_service_on_the_host_can_copy_the_viewers_equipment_under_its_owner()
+    {
+        var mod = NewMod("viewer");
+        FakeEcsReads.Add(12, WorldKind.Server, ("Equipment", Le(5)));
+        FakeEcsReads.Add(12, WorldKind.Client, ("Equipment", Le(9)));
+        var opened = WorldConcurrent.OpenForService(mod.Owner, new EntityId(12), WorldKind.Client);
+        Assert.True(opened.IsOk);
+        var bytes = new byte[8];
+        var copy = WorldConcurrent.ReadBytesForService(mod.Owner, opened.Value, "Equipment", bytes);
+        Assert.Equal(ReadStatus.Ok, copy.Status);
+        Assert.Equal(8, copy.Written);
+        Assert.Equal(Le(9), bytes);
+        Assert.All(FakeEcsReads.Owners, owner => Assert.Equal(mod.Owner, owner));
+        FakeEcsReads.UnreadableNext = 1;
+        Assert.Equal(ReadStatus.Unreadable, WorldConcurrent.ReadBytesForService(mod.Owner, opened.Value, "Equipment", bytes).Status);
+    }
+
+    [Fact]
     public void Reads_and_writes_from_a_client_hop_run_in_the_tasks_scope_and_meet_the_gate()
     {
         var mod = NewMod("alpha");
