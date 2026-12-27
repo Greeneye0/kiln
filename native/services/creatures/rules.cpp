@@ -1127,6 +1127,14 @@ void rules_pre_work() {
     const bool stopped = g_prefer_world_gone.exchange(false, std::memory_order_acq_rel);
     if (stopped || (g_prefer_world && w != g_prefer_world)) {
         g_prefer.clear();
+        // kiln: so do the AI switches and per-creature tracks: their entity ids name other creatures in the next world
+        // (saved entities come back with the storage counter), and nothing of the old world may be written into them
+        g_ai_off.clear();
+        if (!g_tracks.empty()) {
+            g_tracks.clear();
+            g_dirty = true;
+            refresh_override_flag();
+        }
         g_queue_dropped.store(0, std::memory_order_relaxed);
         g_queue_drop_warned = false;
     }
