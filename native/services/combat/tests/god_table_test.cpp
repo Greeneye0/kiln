@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// god_table.h: a player who leaves (or a new player in the slot) takes no one's god mode with them or into the slot.
+// Player ids can be reused. Keep the mod's hold, but do not give the previous player's health to the next one.
 #include "../god_table.h"
 #include "../heal_math.h"
 #include "../../play_clock.h"
@@ -61,7 +61,9 @@ std::vector<KilnOwner> released;
 void god_hold(KilnOwner o, uint32_t, bool) { released.push_back(o); }
 }
 namespace {
+unsigned warnings = 0;
 #define LOGI(...) ((void)0)
+#define LOGW(...) (++warnings)
 #include "god_under_test.h"
 }  // namespace
 
@@ -110,15 +112,28 @@ int main() {
     ev.kind = KILN_PLAYER_JOINED;
     ev.seq = seq;
     god_on_player(&ev, nullptr);
-    check(g_god_count == 1 && g_god[3].count(8) && !g_god[3].count(7) && g_god_floor[3] == 20 &&
-              kc::gatebind::released == std::vector<KilnOwner>{7}, "a quick replacement keeps only the new hold and floor");
+    check(g_god_count == 1 && g_god[3].count(8) && g_god[3].count(7) && g_god_floor[3] == 20 &&
+              kc::gatebind::released.empty() && warnings == 1, "a quick replacement keeps both mod holds and only the new floor, with a warning");
     current = 12;
     after_roster(nullptr, nullptr);
     check(current == 20, "the later Pre restores only the new occupant's floor");
     ev.kind = KILN_PLAYER_LEFT;
     ev.seq = ++seq;
     god_on_player(&ev, nullptr);
-    check(!g_god_count && !g_god_floor.count(3), "the replacement's leave ends that hold too");
+    check(g_god_count == 1 && g_god[3].size() == 2, "a leave does not release either mod's hold");
+    t_set_invulnerable(8, 3, false);
+    current = 6;
+    ev.kind = KILN_PLAYER_JOINED;
+    ev.seq = ++seq;
+    god_on_player(&ev, nullptr);
+    after_roster(nullptr, nullptr);
+    check(g_god_count == 1 && g_god[3].count(7) && current == 6 && warnings == 2, "a hold survives rejoin without healing to the previous floor");
+    current = 4;
+    after_roster(nullptr, nullptr);
+    check(current == 6, "the rejoined player's own floor is enforced");
+    t_set_invulnerable(7, 3, false);
+    check(!g_god_count && !g_god_floor.count(3), "the last mod release clears both the hold and floor");
+    current = 20;
     t_set_invulnerable(8, 2000, true);
     current = 5;
     god_floors();
