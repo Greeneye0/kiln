@@ -411,6 +411,34 @@ fn what_a_setting_needs_and_a_closed_section_round_trip_and_are_absent_when_unse
     }
 }
 
+#[test]
+fn unknown_form_hints_do_not_prevent_reading_or_editing_older_values() {
+    let t = kiln_dir("future-hints");
+    let mut schema: serde_json::Value = serde_json::from_str(&example("config-schema.json")).unwrap();
+    schema["sections"][0]["collapsed"] = json!("sometimes");
+    schema["sections"][0]["showWhen"] = json!({"oneOf": []});
+    schema["entries"][0]["step"] = json!({"small": 2});
+    schema["entries"][0]["showWhen"] = json!({"path": "limits.mode", "values": [{}]});
+    schema["entries"][1]["showWhen"] = json!({"path": "limits.multiplier", "values": []});
+    let file = t.0.join(".schema/big-stacks.json");
+    std::fs::write(&file, schema.to_string()).unwrap();
+    let read = config::read(&t.0, "big-stacks.json").unwrap();
+    assert!(read.errors.is_empty(), "{:?}", read.errors);
+    let snapshot = read.schema.unwrap();
+    assert!(!snapshot.sections[0].collapsed);
+    assert!(snapshot.sections[0].show_when.is_none());
+    assert!(snapshot.entries[0].step.is_none());
+    assert!(snapshot.entries[0].show_when.is_none());
+    assert!(snapshot.entries[1].show_when.is_none());
+    // An older launcher's off-step value is still valid and is left alone by unrelated edits.
+    schema["entries"][0]["step"] = json!(4);
+    std::fs::write(&file, schema.to_string()).unwrap();
+    let edited = config::set(&t.0, "big-stacks.json", "autosave", &json!("4m")).unwrap();
+    assert!(edited.errors.is_empty(), "{:?}", edited.errors);
+    assert_eq!(edited.text, KILN_FILE.replace("\"autosave\": \"5m\"", "\"autosave\": \"4m\""));
+    assert_eq!(std::fs::read_to_string(file).unwrap(), schema.to_string());
+}
+
 /// "Use my settings": a config's values file and its snapshot go from one config folder to another, each atomically; an
 /// existing destination values file is kept unless `overwrite`; nothing is written when the copy is refused.
 #[test]
