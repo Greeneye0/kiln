@@ -521,11 +521,12 @@ fn explain_log_knows_the_lines_of_0_2_0_dev_33() {
 [W 10:00:08.000] [host] prediction: the local player seems to be out of the game's prediction since 10:00:00 (3.0 rollbacks/s, 0.1 before; 2.00 ms a step, 1.00 before).
 [I 10:00:09.000] [host] prediction: 2 corrections over 0.25 m in 60 s (largest 1.00 m; no server step ended in the 0.5 s before)
 [W 10:00:10.000] [service:kiln-items.dll] player-storage: slot 1 is in game and its storage is not ready: no character
+[W 10:00:10.500] [kiln] clr: Wine: this Wine is too old to interrupt a computing thread for .NET; a mod's long loop without system calls stops the game at the next garbage collection (GE-Proton 11 can)
 [I 10:00:11.000] [kiln] late: loading C:\\game\\mods\\bad.dll (if the log ends here, the game ended while this DLL started)
 ";
     let e = super::explain::explain(log);
     let ids: Vec<&str> = e.findings.iter().map(|f| f.id).collect();
-    for want in ["effect-programs-full", "buff-slots-full", "save-too-big", "save-size", "mods-missing-world", "world-copy", "block-left-out", "server-stalled", "feature-off", "prediction-lost", "prediction-corrections", "storage-not-ready", "late-dll-ended-game"] {
+    for want in ["effect-programs-full", "buff-slots-full", "save-too-big", "save-size", "mods-missing-world", "world-copy", "block-left-out", "server-stalled", "feature-off", "prediction-lost", "prediction-corrections", "storage-not-ready", "wine-long-loop", "late-dll-ended-game"] {
         assert!(ids.contains(&want), "{want} in {ids:?}");
     }
     assert_eq!(ids.iter().filter(|&&i| i == "feature-off").count(), 1, "the late line is no feature switched off: {ids:?}");

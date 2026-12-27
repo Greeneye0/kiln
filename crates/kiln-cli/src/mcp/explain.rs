@@ -47,6 +47,11 @@ const LINES: &[Line] = &[
         "if the C# mods did not load, move that tool's DLL out of the game folder; report the line"),
     line(&["clr: loaded from the game folder: "], "foreign-dll", "info", "DLLs of another tool in the game folder stand in for system ones",
         "nothing to do while the C# mods load"),
+    // a mod's long loop under an old Wine (0.2.0-dev.33.27)
+    line(&["this Wine is too old to interrupt a computing thread"], "wine-long-loop", "warning", "under this Wine a mod's long calculation can freeze the game or server",
+        "run it with Wine 10 or newer (GE-Proton 11 can too); until then a mod's long loop needs a Thread.Yield() (docs: modding/tasks.md)"),
+    line(&[".NET did not start the way Kiln prepares it"], "wine-long-loop", "warning", "Kiln could not set up .NET for Wine; a mod's long calculation can freeze the game or server",
+        "report the line to the Kiln team; until then a mod's long loop needs a Thread.Yield() (docs: modding/tasks.md)"),
     // the effect program list (0.2.0-dev.33.40)
     line(&["program(s) of mods left out"], "effect-programs-full", "problem", "effects of mods are left out of this world",
         "what the mods named do with those effects does nothing in this world. The end of the line says why Kiln could not make the list longer (an unverified game build or `\"expandedRoom\": false` in kiln/config/content.json: update Kiln or remove the switch); otherwise use fewer of those mods. The next world tries again"),
