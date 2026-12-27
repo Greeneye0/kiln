@@ -325,13 +325,16 @@ public sealed class WorldOutline : IDisposable
     [AnyThread]
     public unsafe bool SetColor(Color color, bool? pulse = null)
     {
-        if (color.A == 0) throw new ArgumentException("the outline's colour has alpha 0 (it would never show)", nameof(color));
+        if (!ModContext.TryCaller("WorldOutline.SetColor", out _)) return false;
+        var t = RenderNative.Outlines;
+        if (t == null) return false;
         lock (_gate)  // two threads' changes reach kiln.render in the order Look keeps
         {
-            var t = RenderNative.Outlines;
-            if (_ended || t == null) return false;
+            if (_ended) return false;
+            if (color.A == 0) throw new ArgumentException("the outline's colour has alpha 0 (it would never show)", nameof(color));
             var look = Pack(color, pulse ?? Look.Pulse);
-            if (look == _look) return true;
+            // Expiry, world end and despawn can all happen in the renderer before the next managed read.
+            if (look == _look) return WorldOutlines.Info(_handle) is { State: not RenderNative.OutlineEnded };
             if (t->SetColor(_handle, color.Rgba, look >> 32 != 0 ? 1u : 0u) != UiValuesNative.Ok) return false;
             Volatile.Write(ref _look, look);
             return true;

@@ -72,6 +72,13 @@ public sealed unsafe partial class WorldOutlineTests
         Assert.Equal(592, (int)Marshal.OffsetOf<RenderNative.TableOutlines>(nameof(RenderNative.TableOutlines.GetCopy)));
         InstallOutlineControls();
         Assert.True(RenderNative.HasOutlineControls);
+        foreach (var size in new uint[] { 568, 576, 584, 592, 599 })
+        {
+            FakeRender.Table->Base.Header.Size = size;
+            Assert.False(RenderNative.HasOutlineControls);
+            Assert.Null(RenderNative.ReadCopy(1));
+        }
+        FakeRender.Table->Base.Header.Size = 600;
         ((RenderNative.TableOutlines*)FakeRender.Table)->GetCopy = null;
         Assert.False(RenderNative.HasOutlineControls);
     }
@@ -93,6 +100,7 @@ public sealed unsafe partial class WorldOutlineTests
         Assert.Equal(Color.Cyan, o.ShownColor);
         Assert.Throws<ArgumentException>(() => o.SetColor(Color.Red.WithAlpha(0)));
         FakeRender.Set(o.Handle, RenderNative.OutlineEnded, 17);
+        Assert.False(o.SetColor(Color.Red));                  // even if the colour is unchanged
         Assert.False(o.SetColor(Color.White));                // ended over there
         Assert.Equal(Color.Red, o.Color);
         o.Dispose();
@@ -283,13 +291,108 @@ public sealed unsafe partial class WorldOutlineTests
     });
 
     [Fact]
+    public void A_shape_cannot_be_moved_or_recoloured_after_its_world_ends_between_frames() => WithShapes(() =>
+    {
+        using var s = Ui.World.OutlineShape(GameModelRef.Model(SomeModel), default);
+        ShapeOutlines.World = () => 9;
+        Assert.False(s.MoveTo(new WorldPosition(1, 2, 3)));
+        Assert.False(s.SetColor(Color.Red));
+        Assert.False(ShapeOutlines.Drawing);
+        Assert.Equal(ShapeOutlineState.WorldEnded, s.State);
+    });
+
+    [Fact]
+    public void Fresh_template_requests_do_not_repeat_every_failed_lookup() => WithShapes(() =>
+    {
+        var calls = 0;
+        ShapeOutlines.ModelOf = _ => { calls++; return (UiValuesNative.NotFound, default); };
+        for (var i = 0; i < 10; ++i)
+        {
+            Ui.World.OutlineShape(GameModelRef.Prop("Missing_" + i), default);
+            ShapeOutlines.LookUp();
+        }
+        Assert.Equal(10, calls);
+        ShapeOutlines.World = () => 0;
+        for (var i = 0; i < 60; ++i) ShapeOutlines.LookUp();
+        Assert.Equal(10, calls);
+        Assert.False(ShapeOutlines.Drawing);
+    });
+
+    [Fact]
+    public void Oversized_model_heads_fail_before_a_blob_is_requested() => WithShapes(() =>
+    {
+        var (head, blob) = MeshSilhouetteTests.Model();
+        Array.Resize(ref head, 65537);
+        var blobs = 0;
+        MeshShapes.ReadModel = _ => head;
+        MeshShapes.ReadBlob = _ => { Interlocked.Increment(ref blobs); return blob; };
+        using var shape = Ui.World.OutlineShape(GameModelRef.Model(SomeModel), new WorldPosition(0, 0, 10));
+        Assert.True(SpinWait.SpinUntil(() => { DrawShapes(); return shape.State != ShapeOutlineState.Reading; }, 5000));
+        Assert.Equal(ShapeOutlineState.NoShape, shape.State);
+        Assert.Equal(0, Volatile.Read(ref blobs));
+    });
+
+    [Fact]
+    public void A_busy_worker_takes_eight_including_the_active_model_and_retries_the_ninth() => WithShapes(() =>
+    {
+        var ids = Enumerable.Range(0, 9).Select(_ => Guid.NewGuid()).ToArray();
+        var (head, _) = MeshSilhouetteTests.Model();
+        var reads = 0;
+        using var busy = new ManualResetEventSlim();
+        using var resume = new ManualResetEventSlim();
+        MeshShapes.ReadModel = _ =>
+        {
+            if (Interlocked.Increment(ref reads) == 1) { busy.Set(); resume.Wait(5000); }
+            return head;
+        };
+        try
+        {
+            MeshShapes.OfModel(ids[0], out _);
+            Assert.True(busy.Wait(5000));
+            foreach (var id in ids)
+            {
+                Assert.Null(MeshShapes.OfModel(id, out var why));
+                Assert.Equal(SilhouetteReason.ShapePending, why);
+            }
+        }
+        finally { resume.Set(); }
+        Assert.True(SpinWait.SpinUntil(() => MeshShapes.OfModel(ids[7], out _) != null, 5000));
+        Assert.Equal(8, Volatile.Read(ref reads));
+        Assert.True(SpinWait.SpinUntil(() => MeshShapes.OfModel(ids[8], out _) != null, 5000));
+        Assert.Equal(9, Volatile.Read(ref reads));
+    });
+
+    [Fact]
+    public void Retiring_a_model_read_does_not_start_a_blob_read_in_the_next_world() => WithShapes(() =>
+    {
+        var read = MeshShapes.ReadModel;
+        var blob = MeshShapes.ReadBlob;
+        var stale = 0;
+        MeshShapes.ReadModel = id =>
+        {
+            if (id == SomeModel) MeshShapes.Clear();
+            return read(SomeModel);
+        };
+        MeshShapes.ReadBlob = hash => { Interlocked.Increment(ref stale); return blob(hash); };
+        Assert.Null(MeshShapes.OfModel(SomeModel, out _));
+        var next = Guid.NewGuid();
+        Assert.True(SpinWait.SpinUntil(() => MeshShapes.OfModel(next, out _) != null, 5000));
+        Assert.Equal(1, Volatile.Read(ref stale));  // the next model only
+    });
+
+    [Fact]
     public void Late_calls_show_and_clear_nothing() => WithShapes(() =>
     {
         var model = GameModelRef.Model(SomeModel);
         using var kilns = Ui.World.OutlineShape(model, default);
         var mod = NewMod(96);
         ShapeOutlineState State() => kilns.State;
-        UiLateExact.KeepsItsThrow(mod, () => Ui.World.OutlineShape(model, default), State);
+        UiLateExact.ThrowsNothing(mod, () => Ui.World.OutlineShape(model, default), State);
+        UiLateExact.ThrowsNothing(mod, () => kilns.SetColor(Color.Red), () => kilns.Color);
+        UiLateExact.ThrowsNothing(mod, () => kilns.MoveTo(new WorldPosition(1, 2, 3)), () => kilns.Position);
+        using var mark = Ui.World.Outline(Chest);
+        InstallOutlineControls();
+        UiLateExact.ThrowsNothing(mod, () => mark.SetColor(Color.Red), () => mark.Color);
         UiLateExact.ThrowsNothing(mod, () => Ui.World.ClearShapeOutlines(), State);
         Assert.Equal(ShapeOutlineState.Reading, State());
     });
@@ -306,6 +409,7 @@ public sealed unsafe partial class WorldOutlineTests
             Assert.Throws<ArgumentOutOfRangeException>(() => new ShapeOutlineOptions { Scale = bad });
         Assert.Throws<ArgumentOutOfRangeException>(() => new ShapeOutlineOptions { GlowIntensity = 1.5f });
         Assert.Throws<ArgumentOutOfRangeException>(() => new ShapeOutlineOptions { Duration = TimeSpan.Zero });
+        Assert.Throws<ArgumentOutOfRangeException>(() => new ShapeOutlineOptions { Duration = TimeSpan.FromTicks(-1) });
         Assert.False(ShapeOutlines.Drawing);
     });
 }

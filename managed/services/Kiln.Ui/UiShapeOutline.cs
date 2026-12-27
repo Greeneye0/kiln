@@ -178,6 +178,7 @@ public sealed class ShapeOutline : IDisposable
     [AnyThread]
     public bool MoveTo(WorldPosition position, Quaternion? rotation = null, float? scale = null)
     {
+        if (!ModContext.TryCaller("ShapeOutline.MoveTo", out _) || !Active) return false;
         ShapeOutlines.CheckPosition(position, nameof(position));
         if (rotation is { } q) rotation = ShapeOutlines.RotationOr(q, nameof(rotation));
         if (scale is { } s) ShapeOutlines.ScaleOr(s, nameof(scale));
@@ -197,6 +198,7 @@ public sealed class ShapeOutline : IDisposable
     [AnyThread]
     public bool SetColor(Color color, bool? pulse = null)
     {
+        if (!ModContext.TryCaller("ShapeOutline.SetColor", out _) || !Active) return false;
         if (color.A == 0) throw new ArgumentException("the shape's colour has alpha 0 (it would never show)", nameof(color));
         lock (_gate)
         {
@@ -258,8 +260,9 @@ public static partial class Ui
         /// <returns>The shape's handle: move it, recolour it, read its state, dispose it.</returns>
         /// <exception cref="ArgumentException">No portable model reference, a position or rotation that isn't finite, or a
         /// colour with alpha 0.</exception>
-        /// <exception cref="KilnUnavailableException">The row <see cref="ShapeOutlineCapability"/> is off; it says why.</exception>
-        /// <exception cref="InvalidOperationException">Your mod shows 1024 shapes already, or it is unloading.</exception>
+        /// <remarks>Returns an ended shape on a dedicated server, outside a world or while the mod is unloading.</remarks>
+        /// <exception cref="KilnUnavailableException">The client row <see cref="ShapeOutlineCapability"/> is off.</exception>
+        /// <exception cref="InvalidOperationException">Your mod shows 1024 shapes already.</exception>
         [ClientOnly, AnyThread, RequiresCapability(ShapeOutlineCapability)]
         public static ShapeOutline OutlineShape(GameModelRef model, WorldPosition position, ShapeOutlineOptions? options = null) =>
             ShapeOutlines.Add(model, position, options);
@@ -317,18 +320,24 @@ internal static unsafe class ShapeOutlines
     internal static ShapeOutline Add(GameModelRef model, WorldPosition position, ShapeOutlineOptions? options)
     {
         options ??= new ShapeOutlineOptions();
+        // This is a new member. There is no earlier refusal to preserve for a retiring mod.
+        var late = !UiModCalls.TryOwner("Ui.World.OutlineShape", out var mod);
+        if (late || UiCaps.DedicatedServer)
+        {
+            var ended = new ShapeOutline(model, position, options, null, 0, Environment.TickCount64);
+            ended.Set(late ? ShapeOutlineState.ModUnloaded : ShapeOutlineState.WorldEnded);
+            return ended;
+        }
         if (!model.IsPortable) throw new ArgumentException("an item, a template or a model is needed", nameof(model));
         CheckPosition(position, nameof(position));
         if (options.Color.A == 0) throw new ArgumentException("the shape's colour has alpha 0 (it would never show)", nameof(options));
         options = options with { Rotation = RotationOr(options.Rotation, nameof(options)) };
         UiValueBridge.RequireCapability(Ui.World.ShapeOutlineCapability);
-        var late = !UiModCalls.TryCaller("Ui.World.OutlineShape", out var mod);
-        if (!late) UiModCalls.RequireAlive(mod);
         var world = World();
         var shape = new ShapeOutline(model, position, options, mod, world, Environment.TickCount64);
-        if (late || world == 0)
+        if (world == 0)
         {
-            shape.Set(late ? ShapeOutlineState.ModUnloaded : ShapeOutlineState.WorldEnded);
+            shape.Set(ShapeOutlineState.WorldEnded);
             return shape;
         }
         lock (Gate)
@@ -409,16 +418,28 @@ internal static unsafe class ShapeOutlines
     // The tick thread: the models of items and templates, at once and then once a second while the game has none.
     internal static void LookUp()
     {
-        if (_steps++ % 60 != 0 && !Array.Exists(Volatile.Read(ref _live), static o => o.ModelId == Guid.Empty && o.Fresh)) return;
+        var retry = _steps++ % 60 == 0;
+        var world = World();
+        var now = Environment.TickCount64;
+        var resolved = false;
         foreach (var o in Volatile.Read(ref _live))
         {
-            if (o.ModelId != Guid.Empty) continue;
+            if (Over(o, world, now) is { } end)
+            {
+                End(o, end);
+                continue;
+            }
+            if (o.ModelId != Guid.Empty || (!retry && !o.Fresh)) continue;
             o.Fresh = false;
             var (rc, model) = ModelOf(o.Model);
-            if (rc == UiValuesNative.Ok && model != Guid.Empty) o.ModelId = model;
+            if (rc == UiValuesNative.Ok && model != Guid.Empty)
+            {
+                o.ModelId = model;
+                resolved = true;
+            }
             else if (rc is UiValuesNative.NotFound or UiValuesNative.InvalidArgument) o.Set(ShapeOutlineState.NoModel);
         }
-        Update();
+        if (resolved) Update();
     }
 
     // kiln.visuals (native/core/abi/services/kiln_visuals.h): the table up to model_guid.

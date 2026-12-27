@@ -219,6 +219,14 @@ internal static unsafe class UiCaps
     // ui.world_outline.copies (1.0): the sigdb feature, off here when the outline through walls it belongs to is off.
     private static void ReportLiveSilhouettes()
     {
+        if (DedicatedServer)
+        {
+            // A server's sigdb has no rows for either client feature, so LowerFeatures alone cannot give the reason.
+            foreach (var name in new[] { Ui.World.OutlineColorsCapability, Ui.World.LiveSilhouetteCapability })
+                ServiceCaps.Report(name, CapabilityState.Unavailable, CapabilityReason.WrongSide,
+                    "outlines are drawn in the game client");
+            return;
+        }
         if (!Capabilities.Is(Ui.World.LiveSilhouetteCapability)) return;
         var (ok, reason, why) = ThroughWallsState();
         if (!ok) ServiceCaps.LowerOff(Ui.World.LiveSilhouetteCapability, reason, why);
@@ -229,6 +237,7 @@ internal static unsafe class UiCaps
     /// hook, so it can be on where outlines are off.</summary>
     internal static (bool Ok, CapabilityReason Reason, string Why) ShapeOutlinesState()
     {
+        if (DedicatedServer) return (false, CapabilityReason.WrongSide, "shapes are drawn in the game client");
         if (UiNative.T == null) return Off(ServiceCaps.MissingService(Service, "kiln.ui (Kiln's overlay) is not here"));
         if (UiNative.T->Status != null && UiNative.DrawingOffReason is { } drawingOff)
             return (false, CapabilityReason.Faulted, drawingOff);

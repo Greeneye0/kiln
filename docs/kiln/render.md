@@ -410,9 +410,10 @@ if (Ui.World.ShapeOutlinesAvailable)
 - `State`: `Reading` (its model is being looked up or read), `Shown`, `NotInView`, `NoModel`, `NoShape` (the model can't
   be read), `SwitchedOff` (the player's setting is `off`), `Unavailable`, and when it is over `Removed`, `WorldEnded`,
   `Expired` or `ModUnloaded`. `Active` is false from then on. `Ui.World.ClearShapeOutlines()` takes all of your mod's away.
-- A model is read once, by a worker: one at a time, at most eight wait, so many new models show one after another. Outside
-  a world a shape is over at once (`WorldEnded`).
-- Row `ui.world_outline.shape` (`Ui.World.ShapeOutlinesAvailable`); while it is off, `OutlineShape` throws
+- One worker reads models, with up to eight reads in progress or queued in total. Further models wait for a place.
+  Model heads larger than 64 KiB give `NoShape`. Outside a world or on a dedicated server a shape ends at once
+  (`WorldEnded`). Calls from a retiring mod return an ended shape (`ModUnloaded`).
+- On the client, if `ui.world_outline.shape` (`Ui.World.ShapeOutlinesAvailable`) is off, `OutlineShape` throws
   `KilnUnavailableException` with the reason. At most 1024 shapes for each mod.
 - Not yet seen in a running game.
 

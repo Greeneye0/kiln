@@ -315,8 +315,20 @@ internal static unsafe class MeshShapes
 
     /// <summary>Reads a model's own bytes by its GUID as the game would get them (the worker's thread); null: no such model.</summary>
     internal static Func<Guid, byte[]?> ReadModel = ModelBytes;
-    private static byte[]? ModelBytes(Guid model) => GameTypes.Find("keen::RenderModel") is { } type
-        ? ResourceStore.Read(new ResourceId(model, type.Hash, 0)) : null;
+    private const int MaxHeadBytes = 64 * 1024;  // same ceiling as an instance head in outline_core.h
+    private static byte[]? ModelBytes(Guid model)
+    {
+        if (GameTypes.Find("keen::RenderModel") is not { } type) return null;
+        var t = Services.Get<ResourceStore.Table>(ResourceStore.Name, 1);
+        if (t == null || t->Header.Size < sizeof(ResourceStore.Table) || t->ResourceRead == null) return null;
+        var key = ResourceStore.MakeKey(new ResourceId(model, type.Hash, 0));
+        // Never allocate a buffer sized by the resource. An oversized head is unreadable.
+        var buffer = GC.AllocateUninitializedArray<byte>(MaxHeadBytes);
+        nuint n = 0;
+        fixed (byte* p = buffer)
+            if (t->ResourceRead(&key, p, MaxHeadBytes, &n) != 0 || n > MaxHeadBytes) return null;
+        return buffer[..(int)n];
+    }
 
     /// <summary>The support points of a model that need not be drawn anywhere (1.0), or null and whether to ask again
     /// (<see cref="SilhouetteReason.ShapePending"/>) or that Kiln can't read it.</summary>
@@ -431,7 +443,8 @@ internal static unsafe class MeshShapes
                 {
                     if (Layout(out no) is { } l)
                     {
-                        if (e.ModelReader(e.Key.Model) is { } bytes) points = Decode(bytes, l, e.Reader, out no, () => !Current(e));
+                        if (e.ModelReader(e.Key.Model) is { Length: <= MaxHeadBytes } bytes && Current(e))
+                            points = Decode(bytes, l, e.Reader, out no, () => !Current(e));
                         else no = "the game has no such model";
                     }
                 }
