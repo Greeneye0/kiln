@@ -21,6 +21,7 @@ public sealed partial class KilnHarness
         var fake = CombatFake;
         global::Kiln.Players.DownedCheck = p => fake.HealthOf(p.Value)?.Dead;
         global::Kiln.Combat.RespawnRunning = static _ => false;
+        global::Kiln.Combat.BodyMaterialSource = p => fake.BodyMaterials.TryGetValue(p.Value, out var id) ? id : null;
     }
 }
 
@@ -233,6 +234,21 @@ public sealed class HarnessCombat
         if (parrier.IsNone) throw new ArgumentException("somebody has to parry", nameof(parrier));
         ArgumentOutOfRangeException.ThrowIfNegative(staminaDrain);
         _harness.Run(() => Fake.Parry(parrier.Value, attacker.Value, staminaDrain));
+    }
+
+    /// <summary>Says what a player's body is made of (<c>Combat.BodyMaterial</c>). The kit does not work it out from the armour a
+    /// fake player wears: until a test says it, it can't be read (null). Since Kiln 1.0.</summary>
+    /// <param name="player">The player's entity.</param>
+    /// <param name="material">The material; null: it can't be read.</param>
+    /// <exception cref="ArgumentException">No player.</exception>
+    public void SetBodyMaterial(EntityId player, HitMaterial? material)
+    {
+        if (player.IsNone) throw new ArgumentException("no player", nameof(player));
+        _harness.Run(() =>
+        {
+            if (material is { } m) Fake.BodyMaterials[player.Value] = m.Id;
+            else Fake.BodyMaterials.Remove(player.Value);
+        });
     }
 
     /// <summary>Every hit, mods' and the game's, in the order they were dealt.</summary>

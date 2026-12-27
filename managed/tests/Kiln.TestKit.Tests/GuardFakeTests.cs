@@ -126,4 +126,22 @@ public sealed class GuardFakeTests
         Assert.Equal(CapabilityState.Available, kiln.Run(() => Capabilities.Get("combat.blocks")).State);
         Assert.Equal(CapabilityState.Available, kiln.Run(() => Capabilities.Get("combat.parries")).State);
     }
+
+    [Fact]
+    public void A_players_body_material_is_what_the_test_says_and_null_until_then()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Boot();
+        var ada = kiln.Players.Join("Ada");
+        var bo = kiln.Players.Join("Bo");
+        kiln.Step();
+        Assert.Null(kiln.Run(() => Combat.BodyMaterial(ada.Entity)));
+        kiln.Combat.SetBodyMaterial(ada.Entity, HitMaterial.ChainMail);
+        Assert.Equal(HitMaterial.ChainMail, kiln.Run(() => Combat.BodyMaterial(ada.Entity)));
+        Assert.True(kiln.Run(() => Combat.BodyMaterial(ada.Entity))!.Value.IsArmour);
+        Assert.Null(kiln.Run(() => Combat.BodyMaterial(bo.Entity)));
+        Assert.Null(kiln.Run(() => Combat.BodyMaterial(default)));
+        kiln.Combat.SetBodyMaterial(ada.Entity, null);
+        Assert.Null(kiln.Run(() => Combat.BodyMaterial(ada.Entity)));
+    }
 }

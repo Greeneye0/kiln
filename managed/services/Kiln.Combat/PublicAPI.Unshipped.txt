@@ -92,3 +92,4 @@ Kiln.HitBlockedEvent.SourceMaterial.get -> Kiln.HitMaterial?
 Kiln.HitBlockedEvent.StaminaCost.get -> int
 Kiln.HitBlockedEvent.Step.get -> ulong
 Kiln.HitBlockedEvent.WeaponCategory.get -> Kiln.WeaponCategory?
+static Kiln.Combat.BodyMaterial(Kiln.EntityId player) -> Kiln.HitMaterial?

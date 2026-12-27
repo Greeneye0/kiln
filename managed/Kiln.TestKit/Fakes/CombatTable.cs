@@ -322,6 +322,9 @@ internal sealed unsafe class CombatFake
 
     public static readonly string[] OfflineRows = ["combat.falls", "combat.regen", "combat.attr_heals", "combat.attributes", "combat.hold_filter"];
 
+    /// <summary>What a test said a player's body is made of (HarnessCombat.SetBodyMaterial).</summary>
+    internal readonly Dictionary<uint, uint> BodyMaterials = [];
+
     internal sealed class Hp
     {
         public int Current, Max;
