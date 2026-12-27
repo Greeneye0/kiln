@@ -202,6 +202,8 @@ public sealed class ConfigShowWhenTests : KilnTest
     [InlineData("Fountain", true)]
     [InlineData("fountain", true)]
     [InlineData("Still", false)]
+    [InlineData("1", false)]
+    [InlineData("Still, Fountain", false)]
     [InlineData(1, false)]
     [InlineData(null, false)]
     public void An_enum_value_is_met_by_its_name(object? value, bool holds) =>
