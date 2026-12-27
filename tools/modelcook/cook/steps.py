@@ -27,6 +27,7 @@ class StepError(Exception):
 # The one skeleton of the player, for both bodies, and the animation graph that says which of its joints a slot is.
 PLAYER_SKELETON = "87b29df6-6518-43ef-9298-e3f85a6204b9"
 GRAPH_TYPE = "keen::anim_graph::runtime_graph::AnimationGraphResource2_0"
+SHAPED_NEEDS = '"shapedInPose" is for a model weighted to the bones of a "skeleton": name the skeleton in the step, and leave "attach" out'
 
 
 def _norm_guid(g):
@@ -185,13 +186,13 @@ def _target_id(target):
 
 
 def mesh_id(gltf_files, base=None, target=None, attach=None, pixel_sizes=None, bounds=None, global_scale=None, physics=None, features=frozenset(), mod=None,
-            animated=None):
+            animated=None, shaped_in_pose=False):
     """What the vertex and index data of a model step, and everything checked about them, follow from, apart from the step's materials and its name.
     Two steps with the same value have the same mesh. Whatever is not in here but changes what a step makes must be worked out for each step."""
     files = tuple(os.path.normcase(os.path.abspath(f)) for f in gltf_files)
     return (files, _norm_guid(base) if base else None, _target_id(target), repr(attach), json.dumps(pixel_sizes), json.dumps(bounds, sort_keys=True),
             json.dumps(global_scale), (PH.spec_hash(physics), physics.model, physics.where) if physics is not None else None, tuple(sorted(features)), mod,
-            json.dumps(animated, sort_keys=True))
+            json.dumps(animated, sort_keys=True), bool(shaped_in_pose))
 
 
 def joint_index(target, name):
@@ -221,10 +222,24 @@ def _collider_skin(target, joint, where):
     return {"jointIndices": [j, 0, 0, 0], "jointWeights": [255, 0, 0, 0]}
 
 
-def _colliders(physics, target, offset=(0.0, 0.0, 0.0)):
+def _with_its_joint(moves, target, joint, at, where, said):
+    """A collider's point (glTF space) of a model shaped in a pose, at the rest pose. moves: skin.rest_moves, or None for a model shaped at rest."""
+    if moves is None or joint is None:
+        return at
+    j = joint_index(target, joint)
+    if j is None:
+        return at  # refused by name, _collider_skin
+    if j not in moves:
+        said.append(f"{where}: joint {joint!r} is not in the model's file, so its pose there is not known: the collider is placed as if the bone were at rest. "
+                    "Keep the bone in the file")
+        return at
+    return gltf._xf_point(moves[j], at)
+
+
+def _colliders(physics, target, offset=(0.0, 0.0, 0.0), moves=None, said=None):
     """The model's keen::RenderModelClothColliderData: every cloth entry's colliders once (bind pose, the game's axes), and per cloth mesh an
     instance naming its own (as the game's models have one per cloth mesh). offset: what the model's vertices moved by (glTF space): a model
-    attached to one joint has its file's origin at the joint, and its colliders go with its vertices."""
+    attached to one joint has its file's origin at the joint, and its colliders go with its vertices. moves: as _with_its_joint, which adds to said."""
     ox, oy, oz = offset
     spheres, capsules, where = [], [], {}
     for ci, c in enumerate(physics.cloth):
@@ -232,11 +247,14 @@ def _colliders(physics, target, offset=(0.0, 0.0, 0.0)):
             where.setdefault(x, f"{c.where}.colliders[{i}]")
     for x in physics.colliders():
         w = where[x]
+
+        def at(p, joint=x.joint, w=w):
+            return FB._v3(FB.to_game(_with_its_joint(moves, target, joint, (p.x + ox, p.y + oy, p.z + oz), w, said)))
         if isinstance(x, PH.Sphere):
-            spheres.append((x, {"center": FB._v3(FB.to_game((x.x + ox, x.y + oy, x.z + oz))), "radius": x.radius, "skinningData": _collider_skin(target, x.joint, w)}))
+            spheres.append((x, {"center": at(x), "radius": x.radius, "skinningData": _collider_skin(target, x.joint, w)}))
         else:
-            capsules.append((x, {"center0": FB._v3(FB.to_game((x.a.x + ox, x.a.y + oy, x.a.z + oz))), "radius0": x.a.radius,
-                                 "center1": FB._v3(FB.to_game((x.b.x + ox, x.b.y + oy, x.b.z + oz))), "radius1": x.b.radius,
+            capsules.append((x, {"center0": at(x.a), "radius0": x.a.radius,
+                                 "center1": at(x.b), "radius1": x.b.radius,
                                  "skinningData": _collider_skin(target, x.joint, w + ".a")}))
     if not spheres and not capsules:
         return dict(RM.NO_COLLIDER)
@@ -247,9 +265,9 @@ def _colliders(physics, target, offset=(0.0, 0.0, 0.0)):
             "instances": instances}
 
 
-def _chain_collider(chain, target, swinging):
+def _chain_collider(chain, target, swinging, moves=None):
     """One chain's keen::RenderModelColliderData: its spheres in the bind pose, written as a cloth's. -> (collider, warnings).
-    swinging: {skeleton joint: the chain that swings it} of the model: the game moves a sphere with its joint's animated pose, so one on a swinging joint warns."""
+    swinging: {skeleton joint: the chain that swings it} of the model: the game moves a sphere with its joint's animated pose, so one on a swinging joint warns. moves: as _with_its_joint."""
     if not chain.colliders:
         return dict(CH.EMPTY_COLLIDER), []
     warns = []
@@ -258,15 +276,15 @@ def _chain_collider(chain, target, swinging):
         if j in swinging:
             warns.append(f"{chain.where}.colliders[{i}].joint: joint {x.joint!r} swings in {swinging[j]}: cooked as asked, but a sphere follows "
                          "its joint's animated pose, not the swing")
-    spheres = [{"center": FB._v3(FB.to_game((x.x, x.y, x.z))), "radius": x.radius,
+    spheres = [{"center": FB._v3(FB.to_game(_with_its_joint(moves, target, x.joint, (x.x, x.y, x.z), f"{chain.where}.colliders[{i}]", warns))), "radius": x.radius,
                 "skinningData": _collider_skin(target, x.joint, f"{chain.where}.colliders[{i}]")} for i, x in enumerate(chain.colliders)]
     return {"hasSkinning": True, "spheres": spheres, "capsules": []}, warns
 
 
-def _cloth(t, doc, lod0, physics, target, features, global_scale, swinging=None, offset=(0.0, 0.0, 0.0)):
+def _cloth(t, doc, lod0, physics, target, features, global_scale, swinging=None, offset=(0.0, 0.0, 0.0), moves=None):
     """The cloth of a model step: (rendermodel.cloth_block, warnings). doc: LOD 0's glTF, bound; lod0: its prepared primitives (game space).
     swinging: {skeleton joint: the chain that swings it} of the same model: a cloth vertex weighted to one warns (the cloth's simulation skin
-    follows the joint's animated pose, not the swing)."""
+    follows the joint's animated pose, not the swing). moves: as _with_its_joint."""
     where = physics.where
     try:
         FT.require(PH.CLOTH, features, f"{where}.cloth")
@@ -315,10 +333,14 @@ def _cloth(t, doc, lod0, physics, target, features, global_scale, swinging=None,
             raise StepError(f"{c.where}: {e}") from e
         meshes.append(FB.cloth_mesh(c, res))
         primitives[pi] = ci + 1
-    return RM.cloth_block(meshes, primitives, _colliders(physics, target, offset), target is not None), warns
+    if moves is not None:
+        warns.append(f"{where}.cloth: the model was shaped in a pose (\"shapedInPose\"), and the cloth's lengths are measured on it in the skeleton's rest pose: "
+                     "where the cloth hangs between several bones it can be longer or shorter than you modeled it")
+    colliders = _colliders(physics, target, offset, moves, warns)
+    return RM.cloth_block(meshes, primitives, colliders, target is not None), warns
 
 
-def _chains(t, physics, target, attach, lods, features, global_scale, mod, animated):
+def _chains(t, physics, target, attach, lods, features, global_scale, mod, animated, moves=None):
     """The bone chains of a model step (cook/chains.py): its palette, ChainData and warnings, for rendermodel.build."""
     where = physics.where
     try:
@@ -357,7 +379,7 @@ def _chains(t, physics, target, attach, lods, features, global_scale, mod, anima
         swinging = {j: c.where for c, path, _ in plan.chains for j in path}
         cols = []
         for c, _, _ in plan.chains:
-            col, cw = _chain_collider(c, target, swinging)
+            col, cw = _chain_collider(c, target, swinging, moves)
             cols.append(col)
             warns.extend(cw)
         data["chainColliders"] = cols
@@ -367,20 +389,22 @@ def _chains(t, physics, target, attach, lods, features, global_scale, mod, anima
     return {"data": data, "smap": smap, "model_index": index, "report": report, "palette": ordinary + plan.simulated, "swinging": swinging, "warnings": warns}
 
 
-def _bound(k, t, gltf_files, target, attach, shared, sources=None):
-    """A model step's glTF files, bound to its skeleton. sources: a set that takes the files beside them that were read. -> (docs, the joint
-    "attach" names, warnings)"""
+def _bound(k, t, gltf_files, target, attach, shared, sources=None, shaped_in_pose=False):
+    """A model step's glTF files, bound to its skeleton. sources: a set that takes the files beside them that were read. shaped_in_pose: as model's.
+    -> (docs, the joint "attach" names, warnings)"""
     docs = [gltf.read(f, sources=sources) for f in gltf_files]
     warnings = []
     if attach is not None and target is None:
         raise StepError(f"attach: {attach!r} is a joint of a skeleton: name it with \"skeleton\" in the step")
+    if shaped_in_pose and (target is None or attach is not None):
+        raise StepError(SHAPED_NEEDS)
     joint = shared.once(("joint", target.guid, attach), lambda: attach_joint(k, t, target, attach)) if attach is not None else None
     for doc in docs:
         skinned = any("skin" in p for p in doc["primitives"])
         if joint is not None:
             warnings += SK.attach(doc, target, joint)
         elif target is not None:
-            warnings += SK.bind(doc, target)
+            warnings += SK.bind(doc, target, shaped_in_pose)
         elif skinned:
             raise StepError(f"{doc['file']} has a skinned mesh: name its skeleton with \"skeleton\" in the step")
     return docs, joint, warnings
@@ -407,23 +431,23 @@ def _asked(side, attach, physics):
     return json.dumps(side, indent=1).encode() + b"\n"
 
 
-def server_side(k, t, gltf_files, guid, name, target, attach=None, physics=None, shared=None, sources=None):
+def server_side(k, t, gltf_files, guid, name, target, attach=None, physics=None, shared=None, sources=None, shaped_in_pose=False):
     """<stem>.model.json as a dedicated server writes it, which makes no model: what Kiln.Blocks reads of it to define a body (its id, skeleton,
     exact box, and the cloth and chains it was asked for), worked out from the same files in the same way as a client's cook does (model). The
     creature's template carries the box, so without it the server could not define a creature its players have. sources: as model's."""
     shared = shared or Shared()
 
     def box():
-        docs, _, _ = _bound(k, t, gltf_files, target, attach, shared, sources=sources)
+        docs, _, _ = _bound(k, t, gltf_files, target, attach, shared, sources=sources, shaped_in_pose=shaped_in_pose)
         return _exact_box([[RM.prepare(p) for p in doc["primitives"]] for doc in docs])
-    exact_box = shared.once(("box", tuple(gltf_files), _target_id(target), repr(attach)), box)
+    exact_box = shared.once(("box", tuple(gltf_files), _target_id(target), repr(attach), bool(shaped_in_pose)), box)
     return _asked({"format": 1, "tool": "modelcook", "guid": guid, "name": name, "skeleton": target.guid, "boundingBox": exact_box, "skipped": "server"},
                   attach, physics)
 
 
 def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None, material_map=None,
           pixel_sizes=None, stem=None, subdir="cooked", target=None, global_scale=None, own_materials=None, attach=None,
-          physics=None, features=frozenset(), mod=None, animated=None, sources=None, bounds=None, shared=None, mesh=None):
+          physics=None, features=frozenset(), mod=None, animated=None, sources=None, bounds=None, shared=None, mesh=None, shaped_in_pose=False):
     """glTF (one file per LOD, LOD 0 first) -> RenderModel .bin + renderData .blob. `base` is a game model whose materials are the defaults, or None. With `target`
     (a skin.Target) the model is skinned on that skeleton, and with `attach` too (a slot's name or j<index>) rigid on one of its joints. Morph targets named as keen::BlendShapeFlags
     become blend shapes. own_materials {"blocks", "mod"}: the mod's MaterialBlocks, which material and material_map may name.
@@ -433,7 +457,8 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
     joint in one is warned about. bounds: {"min", "max"} in the file's axes that the model's stored box, spheres and radius are widened to (rendermodel.build);
     the side file keeps the exact box, which creature blocks size and aim by. shared: the cook's reuse.Shared; mesh: this step's mesh_id(), so the
     looks of one mesh read, bind, build and check it once. Without them every call starts from the files. sources: a set that takes the files beside the
-    glTF its numbers were read from (a .bin), also those of a mesh an earlier look read.
+    glTF its numbers were read from (a .bin), also those of a mesh an earlier look read. shaped_in_pose: the model was shaped in the pose its file is
+    bound in, not the skeleton's rest pose, and is stored in the rest pose (skin._to_rest); its boxes are the stored model's.
     Returns (files {relative name: bytes}, entries, report)."""
     shared = shared or Shared()
     if physics is not None and physics.cloth and len(gltf_files) > 1:
@@ -489,7 +514,7 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
             materials.clear()
     if made is None and packed is None:
         read = set()
-        docs, joint, warnings = _bound(k, t, gltf_files, target, attach, shared, sources=read)
+        docs, joint, warnings = _bound(k, t, gltf_files, target, attach, shared, sources=read, shaped_in_pose=shaped_in_pose)
         lods = []
         for doc in docs:
             lod = []
@@ -530,11 +555,12 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
                 global_scale = base_desc["globalScale"] if base_desc.get("hierarchy") == target.guid else \
                     shared.once(("scale", of), lambda: global_scale_of(k, t, of)) if k.by_guid(of) else 1.0
             skin = {"hierarchy": target.guid, "hierarchyJointCount": target.joint_count, "globalScale": global_scale}
-        chains = _chains(t, physics, target, attach, lods, features, global_scale, mod, animated) if physics is not None and physics.chains else None
+        moves = SK.rest_moves(docs[0], target) if shaped_in_pose and physics is not None else None
+        chains = _chains(t, physics, target, attach, lods, features, global_scale, mod, animated, moves) if physics is not None and physics.chains else None
         if chains:
             warnings += [w for w in chains["warnings"] if w not in warnings]
         attach_offset = (-target.bind[joint][0][3], target.bind[joint][1][3], target.bind[joint][2][3]) if joint is not None else (0.0, 0.0, 0.0)  # as skin.attach
-        cloth, cloth_warnings = _cloth(t, docs[0], lods[0], physics, target, features, global_scale, chains["swinging"] if chains else None, attach_offset) \
+        cloth, cloth_warnings = _cloth(t, docs[0], lods[0], physics, target, features, global_scale, chains["swinging"] if chains else None, attach_offset, moves) \
             if physics is not None and physics.cloth else (None, [])
         warnings += [w for w in cloth_warnings if w not in warnings]
         exact_box = {"min": RM._vec(packed.lo), "max": RM._vec(packed.hi)} if packed else _exact_box(lods)

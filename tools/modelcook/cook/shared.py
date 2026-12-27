@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""One copy of equal render data (recipe.py). Model steps with the same glTF files, skeleton and "attach" make the same vertex and index
+"""One copy of equal render data (recipe.py). Model steps with the same glTF files, skeleton, "attach" and "shapedInPose" make the same vertex and index
 data byte for byte, whatever materials they draw it with (but for which of them are transparent, mesh_key), so their entries in assets.json
 name one .blob file. kiln.assets reads a resource's blob by the file its entry names and serves it by its content
 (native/services/assets/assets.cpp), so every release loads a manifest that does this.
@@ -25,7 +25,7 @@ def mesh_key(base_dir, st, transparent=()):
     """What a model step's render data follows from, as a server knows it too (it makes none). transparent: which of its materials are the mod's
     transparent blocks (recipe._transparent): their surfaces have vertex data of another format."""
     files = tuple(os.path.normcase(os.path.abspath(base_dir / f)) for f in [st["gltf"], *st.get("lods", [])])
-    return files, st.get("skeleton"), str(st.get("attach")), st.get("bones"), transparent
+    return files, st.get("skeleton"), str(st.get("attach")), st.get("bones"), transparent, bool(st.get("shapedInPose"))
 
 
 def _named(have, want):
