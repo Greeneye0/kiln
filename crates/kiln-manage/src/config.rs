@@ -113,6 +113,18 @@ pub enum ValueFormat {
     Ini,
 }
 
+/// `[ShowWhen]` (mod API 1.0.0): the entry or section is used only while the entry at `path` has one of `values`; a form
+/// greys it out otherwise, or leaves it out (`hide`). Display only: it is no rule for what a value may be.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SnapshotCondition {
+    pub path: String,
+    #[serde(default)]
+    pub values: Vec<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hide: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SnapshotSection {
@@ -125,6 +137,12 @@ pub struct SnapshotSection {
     /// choice; "" = marked without a reason, None = no hint. A hint only: it never stops a server lock.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub personal: Option<String>,
+    /// `[Collapsed]` (mod API 1.0.0): the section starts closed in a form.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub collapsed: bool,
+    /// `[ShowWhen]` on the section: it counts for every entry in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_when: Option<SnapshotCondition>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -146,6 +164,9 @@ pub struct SnapshotEntry {
     pub min: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max: Option<f64>,
+    /// `[Range(min, max, step)]`: a slider's step (editor metadata only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<f64>,
     /// `[Range(..., SoftMin = true)]` (mod API 0.2.26): `min` is where a slider starts, not a limit.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub soft_min: bool,
@@ -161,6 +182,9 @@ pub struct SnapshotEntry {
     /// server it joins, whose mods read it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub server_reads: bool,
+    /// `[ShowWhen]` on the entry itself; the ones on the sections around it count too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_when: Option<SnapshotCondition>,
 }
 
 impl SnapshotEntry {
