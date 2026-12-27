@@ -90,10 +90,9 @@ public static class BuildCommands
     /// <summary>Tests: a player's serial.</summary>
     internal static Func<EntityId, ulong>? SerialOverride;
 
-    // a player's selection is theirs, not their entity id's: the next login under the id (or the next world's player) has
-    // another serial; 0 (not known) keys by the id as before
+    // Login handles and join steps can repeat when a host opens another world.
     internal static string SelectionKey(bool isPlayer, EntityId player, string name) =>
-        isPlayer ? $"p{player.Value}:{SerialOf(player)}" : name;
+        isPlayer ? $"p{player.Value}:{Lifecycle.ServerSession}:{SerialOf(player)}" : name;
 
     private static ulong SerialOf(EntityId player)
     {
