@@ -117,7 +117,7 @@ kiln mcp --http 127.0.0.1:8777 --data kiln-mcp-data-0.2.0-dev.33.40.zip    # htt
 Only the knowledge tools are there: an HTTP server never lists or runs a project tool. Options: `--path` (default
 `/mcp`; frostdev.io uses `/kiln/mcp`), `--allowed-host` (repeatable; default the loopback names), `--trust-proxy`
 (count rate limits per `X-Real-IP`, for a server behind nginx), `--rate <per minute>` (default 120 per address),
-`--max-body <bytes>` (default 512 KiB). `GET <path>/health` answers `{"ok": true, "bundle": ..., "modApi": ...}`; the
+`--max-body <bytes>` (default 512 KiB), `--concurrent <n>` (requests at once, default 32). `GET <path>/health` answers `{"ok": true, "bundle": ..., "modApi": ...}`; the
 bundle version is also in `serverInfo`. The server logs counts and errors once a minute, never a request's content
 (https://frostdev.io/kiln/privacy). A changed `--data` file is picked up within a minute.
 
