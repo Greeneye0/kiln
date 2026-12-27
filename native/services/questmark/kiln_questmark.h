@@ -19,7 +19,7 @@ extern "C" {
 typedef struct KilnQuestmarkApi {
     KilnServiceHeader header; /* { sizeof(KilnQuestmarkApi), KILN_QUESTMARK_VERSION } */
     /* Queues a write for the next step. Tick thread (it checks the component). KILN_ERR_NOT_FOUND: the entity has no
-     * PlayerWaypoint. KILN_ERR_UNAVAILABLE: the program is not running, or the component's size is not 32 B on this
+     * PlayerWaypoint or no active player session. KILN_ERR_UNAVAILABLE: the program is not running, or the component's size is not 32 B on this
      * build. */
     KilnResult(KILN_CALL* set)(KilnEntity player, uint8_t enabled, double x, double y, double z);
     /* Requests queued so far; writes done so far. */
