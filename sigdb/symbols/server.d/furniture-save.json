@@ -176,14 +176,14 @@
       ]
     },
     "@saves/ChestReader.name": {
-      "comment": "Whether the record has a player's name.",
+      "comment": "Whether the record has a name, and the name: the hash of its text.",
       "find": [
         {
           "scope": {
             "symbol": "saves/ChestReader",
             "size": 448
           },
-          "pattern": "40 38 73 {saves/chest.named:d8} 74 6B 48 8B 43 38 48 89 44 24 50"
+          "pattern": "40 38 73 {saves/chest.named:d8} 74 6B 48 8B 43 {saves/chest.name:d8} 48 89 44 24 50"
         }
       ]
     },
@@ -301,6 +301,9 @@
     "saves/chest.named": {
       "min_votes": 1
     },
+    "saves/chest.name": {
+      "min_votes": 1
+    },
     "saves/load.stacks": {
       "min_votes": 1
     },
@@ -370,6 +373,7 @@
         "saves/load.templates",
         "saves/chest_read.template",
         "saves/chest.named",
+        "saves/chest.name",
         "saves/load.stacks",
         "saves/stack.size",
         "saves/stack.slot"

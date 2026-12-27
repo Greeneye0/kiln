@@ -64,6 +64,7 @@ struct Entity {  // the piece as the game has it: its template, and what it hold
     uint32_t id, item;
     std::vector<uint8_t> stacks;  // the slots with something in them
     uint32_t pages = 0;
+    uint64_t name = 0;
     bool room = true;
     Entity(const World& w, const Guid& g, uint32_t id_, uint32_t item_) : id(id_), item(item_) { store<const uint8_t*>(head.data(), 0x28, w.info(g)); }
 };
@@ -114,7 +115,7 @@ void* part_of(void* out, const void* entity, uint16_t place) {
 }
 
 void set_up(Furniture& f) {
-    f.record = {.chest_family = kChest, .size = kRecordSize, .used_item = 0x48, .used_item_set = 0x4c, .name_set = 0x40, .template_ref = 0x56, .w_chain = 0x58,
+    f.record = {.chest_family = kChest, .size = kRecordSize, .used_item = 0x48, .used_item_set = 0x4c, .name = 0x38, .name_set = 0x40, .template_ref = 0x56, .w_chain = 0x58,
                 .w_page_next = 8, .w_page_stacks = 0x1d0, .r_pages = 0x58, .stack_size = kStackSize, .stack_slot = 4};
     f.at = {.piece_world = 8, .piece_parts = 0x28, .piece_id = 0x30, .piece_turn = 0x34, .piece_changed = 0x38, .pieces = 0x178, .pieces_room = 0x10, .pieces_records = 0x40,
             .record_place = 2, .record_turn = 4, .record_block = 8, .block_first = 0x30, .entity_template = 0x28, .template_place = 0x98, .parts_inventory = 0x2e,
@@ -166,7 +167,8 @@ struct Turn {
         auto* r = save.record(e.id);
         const auto place = static_cast<uint16_t>(load<uint16_t>(load<const uint8_t*>(e.head.data(), 0x28), 0x98) + 1);
         if (family != kChest) return store<uint16_t>(r, 0x20, place), 0;
-        store<uint8_t>(r, 0x40, 0);
+        store<uint8_t>(r, 0x40, e.name != 0);
+        store<uint64_t>(r, 0x38, e.name ? e.name : 0xEEEEEEEEu);
         store<uint32_t>(r, 0x48, e.item);
         store<uint8_t>(r, 0x4c, e.item != 0);
         store<uint16_t>(r, 0x56, place);
@@ -219,6 +221,22 @@ void saving() {
     cabinet.stacks = {};
     t.run(cabinet, kProp);
     check(load<uint8_t>(save.handle(11), 0) == kProp && save.where.size() == 1, "emptied: with its own kind again, and nowhere else");
+
+    // names: the one its mod gives it, and a player's
+    auto titled = rule(kCabinet, kCabinetItem, 48);
+    titled.piece.title = 0x7A9;
+    check(f.set({titled, rule(kShelf, 0x5E1F, 8)}, kBoxes), "a title is another rule");
+    cabinet.name = 0x7A9;
+    t.run(cabinet, kProp);
+    check(load<uint8_t>(save.handle(11), 0) == kProp, "empty with its mod's title: with its own kind");
+    cabinet.name = 0xBEC;
+    t.run(cabinet, kProp);
+    check(load<uint8_t>(save.handle(11), 0) == kChest, "empty with a player's name: a box, or the name were gone");
+    check(f.set({rule(kCabinet, kCabinetItem, 48), rule(kShelf, 0x5E1F, 8)}, kBoxes), "a mod without titles now");
+    cabinet.name = 0x7A9;
+    t.run(cabinet, kProp);
+    check(load<uint8_t>(save.handle(11), 0) == kProp, "a title it had before is still its mod's");
+    cabinet.name = 0;
 
     t.run(lamp, kProp);
     t.run(chest, kChest);

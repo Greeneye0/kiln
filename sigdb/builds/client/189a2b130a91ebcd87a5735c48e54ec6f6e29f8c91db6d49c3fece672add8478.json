@@ -100,7 +100,7 @@
   },
   "declared": {
     "symbols": 3417,
-    "constants": 3289,
+    "constants": 3290,
     "features": 649
   },
   "features": {
@@ -5012,6 +5012,7 @@
     "saves/build.pieces": "0x178",
     "saves/chest.item": "0x48",
     "saves/chest.item_set": "0x4c",
+    "saves/chest.name": "0x38",
     "saves/chest.named": "0x40",
     "saves/chest.pages": "0x58",
     "saves/chest.size": "0x88",
@@ -9661,6 +9662,7 @@
         "saves/build.pieces": "static",
         "saves/chest.item": "static",
         "saves/chest.item_set": "static",
+        "saves/chest.name": "static",
         "saves/chest.named": "static",
         "saves/chest.pages": "static",
         "saves/chest.size": "static",

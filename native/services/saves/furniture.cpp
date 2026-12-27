@@ -95,7 +95,7 @@ std::string layout() {
     auto& r = g_f.record;
     auto& p = g_f.at;
     bool ok = number("saves/chest.size", &r.size) && number("saves/chest.item", &r.used_item) && number("saves/chest.item_set", &r.used_item_set) &&
-              number("saves/chest.named", &r.name_set) && number("saves/chest.template", &r.template_ref) && number("saves/chest.pages", &r.w_chain) &&
+              number("saves/chest.named", &r.name_set) && number("saves/chest.name", &r.name) && number("saves/chest.template", &r.template_ref) && number("saves/chest.pages", &r.w_chain) &&
               number("saves/page.next", &r.w_page_next) && number("saves/page.stacks", &r.w_page_stacks) && number("saves/stack.size", &r.stack_size) &&
               number("saves/stack.slot", &r.stack_slot);
     r.r_pages = r.w_chain;
@@ -161,7 +161,8 @@ std::string window(const KilnHooksApi* h) {
 // ---- the hooks ----
 
 void on_write(gf::saves::writePiece::OverrideEvent& ev) {
-    if (!ev.piece || !g_f.ours(ev.record)) {
+    // a template of the chests' own family is a chest already: the game keeps what it holds
+    if (!ev.piece || ev.family == g_f.record.chest_family || !g_f.ours(ev.record)) {
         (void)ev.call_original();
         return;
     }
@@ -258,6 +259,7 @@ KilnResult KILN_CALL t_set(const KilnSavesFurniturePiece* pieces, uint32_t piece
             r.piece.item = p.item;
             std::memcpy(r.piece.guid.data(), p.template_guid, sizeof p.template_guid);
             r.piece.slots = static_cast<uint8_t>(p.slots);
+            r.piece.title = p.title;
             r.setup = p.setup;
             r.slots_at = p.slots_at;
             r.state = p.state;

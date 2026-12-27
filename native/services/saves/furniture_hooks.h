@@ -60,6 +60,7 @@ struct Rules {
     std::vector<Piece> pieces;     // what comes back as itself now
     std::vector<Rule> rules;       // the same, by the same index
     std::vector<Guid> kept;        // every template that had storage since the start: a mod that goes while the game runs loses nobody's items
+    std::vector<uint64_t> titles;  // every name a mod gave its pieces since the start
     std::vector<Box> boxes;        // the game's storage boxes; places are looked up per world
 };
 
@@ -93,12 +94,14 @@ public:
         std::lock_guard lk(mu_);
         auto next = std::make_unique<Rules>();
         const Rules* now = all_.empty() ? nullptr : all_.back().get();
-        if (now) next->kept = now->kept;
+        if (now) next->kept = now->kept, next->titles = now->titles;
         for (const auto& r : rules) {
             next->pieces.push_back(r.piece);
             if (std::find(next->kept.begin(), next->kept.end(), r.piece.guid) == next->kept.end()) next->kept.push_back(r.piece.guid);
+            if (r.piece.title && std::find(next->titles.begin(), next->titles.end(), r.piece.title) == next->titles.end()) next->titles.push_back(r.piece.title);
         }
         std::sort(next->kept.begin(), next->kept.end());
+        std::sort(next->titles.begin(), next->titles.end());
         next->rules = std::move(rules);
         next->boxes = boxes.empty() && now ? now->boxes : std::move(boxes);
         if (now && same(*now, *next)) return false;
@@ -247,8 +250,8 @@ private:
             if (!h || load<uint8_t>(h, 0) != f.record.chest_family) return;  // it is outside a base, or was refused
             auto* rec = load<uint8_t*>(h, f.at.record_block) + f.at.block_first + load<uint16_t>(h, f.at.record_place) * f.record.size;
             const auto c = contents(rec, f.record);
-            if (!c || !c->needs_box()) return;
             const Rules* r = f.rules();
+            if (!c || !c->needs_box(r->titles)) return;
             std::vector<Box> boxes = r->boxes;
             const auto* world = load<const uint8_t*>(piece, f.at.piece_world);
             for (auto& b : boxes) b.place = f.place_of(world, b.guid);
@@ -258,8 +261,8 @@ private:
     };
 
     static bool same(const Rules& a, const Rules& b) {
-        const auto piece = [](const Piece& x, const Piece& y) { return x.item == y.item && x.guid == y.guid && x.slots == y.slots; };
-        return a.kept == b.kept &&
+        const auto piece = [](const Piece& x, const Piece& y) { return x.item == y.item && x.guid == y.guid && x.slots == y.slots && x.title == y.title; };
+        return a.kept == b.kept && a.titles == b.titles &&
                std::equal(a.rules.begin(), a.rules.end(), b.rules.begin(), b.rules.end(),
                           [&](const Rule& x, const Rule& y) { return piece(x.piece, y.piece) && x.parts == y.parts && x.setup == y.setup && x.slots_at == y.slots_at && x.state == y.state && x.empty_at == y.empty_at; }) &&
                std::equal(a.boxes.begin(), a.boxes.end(), b.boxes.begin(), b.boxes.end(),

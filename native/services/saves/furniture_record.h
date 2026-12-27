@@ -29,7 +29,8 @@ struct Layout {
     uint32_t size = 0;           // bytes of a record, the longer of the two
     uint32_t used_item = 0;      // u32 item id, u8 "there is one" at used_item_set
     uint32_t used_item_set = 0;
-    uint32_t name_set = 0;       // u8: a player gave it a name
+    uint32_t name = 0;           // u64: its name, as the hash of the text (FNV-1a), and u8 "there is one" at name_set
+    uint32_t name_set = 0;
     uint32_t template_ref = 0;   // u16. w: the template's place in the running world + 1. r: its line in the file's table
     uint32_t w_chain = 0;        // w: {first page*, last page*, u64 count}
     uint32_t w_page_next = 0;    // in a page of the chain: the next page*. The last one's isn't read
@@ -77,9 +78,10 @@ inline const Box* box_for(std::span<const Box> boxes, uint32_t slots) {
 
 struct Contents {
     uint32_t pages = 0, stacks = 0;
-    bool named = false;
-    // What a piece's own writer would drop: the items, and the name a player gave it.
-    bool needs_box() const { return stacks != 0 || named; }
+    uint64_t name = 0;  // 0: none
+    // What a piece's own writer would drop: the items, and the name a player gave it. `titles`, sorted: the names mods give their pieces by themselves. An
+    // empty piece with one of those gets it again at the next load, and is written as what it is.
+    bool needs_box(std::span<const uint64_t> titles) const { return stacks != 0 || (name && !std::binary_search(titles.begin(), titles.end(), name)); }
 };
 
 // What the chest's writer put into a record it built; nothing when the chain isn't one the game makes.
@@ -96,7 +98,7 @@ inline std::optional<Contents> contents(const uint8_t* record, const Layout& at)
         c.stacks += stacks;
     }
     if (page != load<const uint8_t*>(record, at.w_chain + 8)) return std::nullopt;
-    c.named = load<uint8_t>(record, at.name_set) != 0;
+    c.name = load<uint8_t>(record, at.name_set) ? load<uint64_t>(record, at.name) : 0;
     return c;
 }
 
@@ -141,6 +143,7 @@ struct Piece {
     uint32_t item = 0;  // the item that places it
     Guid guid{};        // its template
     uint8_t slots = 0;  // what the mod says it holds
+    uint64_t title = 0; // the name the mod gives it until a player does, as a record has it; 0: none
 };
 
 struct Back {

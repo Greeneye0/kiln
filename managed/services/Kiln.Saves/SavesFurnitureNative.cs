@@ -10,7 +10,10 @@ namespace Kiln;
 /// <summary>A piece that holds items from now on: its template, the item that places it, and the parts it gets when it comes out of a save filled.</summary>
 /// <param name="Setup">Which of <paramref name="Parts"/> is the inventory's, and <paramref name="SlotsAt"/> the byte of it that says how many slots.</param>
 /// <param name="State">Which of them says whether it is empty, and <paramref name="EmptyAt"/> the byte of it that does.</param>
-internal sealed record SavedFurniture(Guid Template, uint Item, int Slots, IReadOnlyList<(uint Kind, byte[] Bytes)> Parts, int Setup, int SlotsAt, int State, int EmptyAt);
+/// <param name="Title">The name the mod gives such a piece until a player does; null: none. A piece that holds nothing and has only this name is saved as the
+/// game always saved it.</param>
+internal sealed record SavedFurniture(Guid Template, uint Item, int Slots, IReadOnlyList<(uint Kind, byte[] Bytes)> Parts, int Setup, int SlotsAt, int State, int EmptyAt,
+    string? Title = null);
 
 /// <summary>How the saving of filled furniture stands: 0 nothing asked for yet, 1 on, 2 off.</summary>
 internal readonly record struct SavedFurnitureStatus(uint State, ulong Boxed, ulong Returned, ulong Stayed, ulong Refused, ulong Kept);
@@ -35,6 +38,7 @@ internal static unsafe class SavesFurnitureNative
         public uint Item, Slots, Setup, SlotsAt;
         public Part* Parts;
         public uint PartCount, State, EmptyAt, Reserved;
+        public ulong Title;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -95,7 +99,7 @@ internal static unsafe class SavesFurnitureNative
                 {
                     Template = p.Template, Item = p.Item, Slots = (uint)p.Slots, Setup = (uint)p.Setup, SlotsAt = (uint)p.SlotsAt,
                     Parts = parts.Length > 0 ? (Part*)Marshal.UnsafeAddrOfPinnedArrayElement(parts, 0) : null, PartCount = (uint)parts.Length,
-                    State = (uint)p.State, EmptyAt = (uint)p.EmptyAt,
+                    State = (uint)p.State, EmptyAt = (uint)p.EmptyAt, Title = NameId(p.Title),
                 };
             }
             var with = boxes.Select(b => new Box { Template = b.Template, Slots = (uint)b.Slots }).ToArray();
@@ -132,6 +136,15 @@ internal static unsafe class SavesFurnitureNative
         var api = Table();
         if (api == null) return TooOld;
         return Read() is { State: 2 } ? ReadWhy(api) is { Length: > 0 } why ? why : "kiln.saves can't keep what furniture holds here" : null;
+    }
+
+    /// <summary>A name as the game keeps it: the FNV-1a 64 of its UTF-8 text. 0: none.</summary>
+    internal static ulong NameId(string? name)
+    {
+        if (string.IsNullOrEmpty(name)) return 0;
+        var id = 0xcbf29ce484222325ul;
+        foreach (var b in System.Text.Encoding.UTF8.GetBytes(name)) id = (id ^ b) * 0x100000001b3ul;
+        return id;
     }
 
     private static string ReadWhy(Api* api)

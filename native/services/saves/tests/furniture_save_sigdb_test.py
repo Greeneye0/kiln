@@ -24,7 +24,7 @@ EXPECTED = {
     "build.pieces": 0x178, "pieces.room": 0x10, "pieces.records": 0x40,
     "record.place": 0x2, "record.turn": 0x4, "record.block": 0x8, "block.first": 0x30,
     "entity.template": 0x28, "template.place": 0x98, "parts.inventory_setup": 0x2E,
-    "chest.size": 0x88, "chest.named": 0x40, "chest.item": 0x48, "chest.item_set": 0x4C, "chest.template": 0x56, "chest.pages": 0x58,
+    "chest.size": 0x88, "chest.named": 0x40, "chest.name": 0x38, "chest.item": 0x48, "chest.item_set": 0x4C, "chest.template": 0x56, "chest.pages": 0x58,
     "page.next": 0x8, "page.stacks": 0x1D0, "load.templates": 0x50, "load.stacks": 0x60, "chest_read.template": 0x60,
     "stack.size": 0x38, "stack.slot": 0x4,
 }

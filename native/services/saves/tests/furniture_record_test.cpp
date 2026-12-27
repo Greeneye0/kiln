@@ -18,7 +18,7 @@ void check(bool ok, const std::string& what) {
     if (!ok) std::fprintf(stderr, "FAIL %s\n", what.c_str());
 }
 
-constexpr Layout kAt{.chest_family = 3, .size = 0x88, .used_item = 0x48, .used_item_set = 0x4c, .name_set = 0x40, .template_ref = 0x56, .w_chain = 0x58,
+constexpr Layout kAt{.chest_family = 3, .size = 0x88, .used_item = 0x48, .used_item_set = 0x4c, .name = 0x38, .name_set = 0x40, .template_ref = 0x56, .w_chain = 0x58,
                      .w_page_next = 8, .w_page_stacks = 0x1d0, .r_pages = 0x58, .stack_size = 0x38, .stack_slot = 4};
 
 Guid guid(uint8_t n) { Guid g; g.fill(n); return g; }
@@ -34,11 +34,12 @@ struct Stack { uint8_t slot; uint32_t item; uint16_t count; };
 struct Written {
     std::vector<uint8_t> record = std::vector<uint8_t>(0x88, 0xEE);
     std::deque<std::vector<uint8_t>> pages;
-    Written(uint32_t page_count, const std::vector<Stack>& stacks, uint32_t used_item, bool named = false) {
+    Written(uint32_t page_count, const std::vector<Stack>& stacks, uint32_t used_item, uint64_t name = 0) {
         auto* r = record.data();
         store<uint8_t>(r, kAt.used_item_set, used_item != 0);
         if (used_item) store<uint32_t>(r, kAt.used_item, used_item);
-        store<uint8_t>(r, kAt.name_set, named);
+        store<uint8_t>(r, kAt.name_set, name != 0);
+        if (name) store<uint64_t>(r, kAt.name, name);
         store<uint16_t>(r, kAt.template_ref, 77);  // the cabinet's own place
         for (uint32_t p = 0; p < page_count; ++p) {
             pages.emplace_back(0x1d8, uint8_t{0xEE});  // nothing cleared that the game doesn't clear: the last page's "next" is rubbish
@@ -94,7 +95,7 @@ void writing() {
         const auto n = std::to_string(slots) + " slots: ";
         Written w(slots / 8, every_slot(slots), kCabinetItem);
         const auto c = contents(w.record.data(), kAt);
-        check(c && c->pages == slots / 8 && c->stacks == slots && c->needs_box(), n + "every page and stack is counted");
+        check(c && c->pages == slots / 8 && c->stacks == slots && c->needs_box({}), n + "every page and stack is counted");
         auto before = w.record;
         check(write_as_box(w.record.data(), kAt, kBoxes, c ? c->pages : 0), n + "there is a box");
         check(load<uint16_t>(w.record.data(), kAt.template_ref) == place, n + "the smallest box with room, or the largest");
@@ -104,13 +105,17 @@ void writing() {
     {
         Written w(3, {}, kCabinetItem);
         const auto c = contents(w.record.data(), kAt);
-        check(c && c->pages == 3 && !c->needs_box(), "an empty piece needs no box");
-        Written named(3, {}, kCabinetItem, true);
-        check(contents(named.record.data(), kAt)->needs_box(), "an empty piece a player gave a name does: its own writer keeps no name");
+        check(c && c->pages == 3 && !c->needs_box({}), "an empty piece needs no box");
+        Written named(3, {}, kCabinetItem, 0x7A9);
+        check(contents(named.record.data(), kAt)->needs_box({}), "an empty piece a player gave a name does: its own writer keeps no name");
+        const std::vector<uint64_t> titles{5, 0x7A9, 0x7AA};
+        check(!contents(named.record.data(), kAt)->needs_box(titles), "a name its mod gave it does not: it gets it again");
+        Written filled(3, {{0, 1, 1}}, kCabinetItem, 0x7A9);
+        check(contents(filled.record.data(), kAt)->needs_box(titles), "with something in it, whatever its name");
         Written none(0, {}, kCabinetItem);
         check(contents(none.record.data(), kAt)->pages == 0, "a piece whose pages aren't made yet");
         Written one(1, {{7, 5, 1}}, 0);
-        check(contents(one.record.data(), kAt)->needs_box() && write_as_box(one.record.data(), kAt, kBoxes, 1),
+        check(contents(one.record.data(), kAt)->needs_box({}) && write_as_box(one.record.data(), kAt, kBoxes, 1),
               "without a UsedItem the items still go into a box: it stays a chest then");
     }
     {
@@ -223,7 +228,7 @@ struct Game {
         if (chest_refuses) { record.reset(); return 0x15; }
         Written w(page_count, holds, kCabinetItem);
         const auto c = contents(w.record.data(), kAt);
-        box_done = c && c->needs_box() && write_as_box(w.record.data(), kAt, kBoxes, c->pages);
+        box_done = c && c->needs_box({}) && write_as_box(w.record.data(), kAt, kBoxes, c->pages);
         record = Record{family, holds, load<uint16_t>(w.record.data(), kAt.template_ref)};
         return 0;
     }
