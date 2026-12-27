@@ -325,6 +325,7 @@ typedef struct KilnHooksApi {
     /* Overwrites n bytes at addr, remembering the originals; restored on unpatch, revoke or revoke_owner. Recorded as the
      * owner's raw entry (a patch) since 0.2.0-dev.32. */
     KilnResult(KILN_CALL* patch)(KilnOwner owner, uintptr_t addr, const void* bytes, size_t n, KilnHandle* out);
+    /* KILN_ERR_INTERNAL: the bytes could not go back (the memory is gone or guarded). The patch stays yours: try again. */
     KilnResult(KILN_CALL* unpatch)(KilnHandle h);
 
     /* ---- hooks ----

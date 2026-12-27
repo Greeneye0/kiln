@@ -102,8 +102,8 @@ private:
     std::vector<Replacement> replacements_;
     uint64_t next_token_ = 1;
     std::atomic<uint64_t> generation_{1};
-    // Moves only when a record is added or removed (add_locked, remove_locked), before the writer changes the bytes:
-    // code_changes() below. generation_ also moves for observations, which a hosted runtime must not refetch for.
+    // Moves only when a record is added or removed (add_locked, remove_locked) or a patch's bytes go back, before the
+    // writer changes the bytes: code_changes() below. generation_ also moves for observations, which a hosted runtime must not refetch for.
     std::atomic<uint64_t> changes_{1};
     // Only the last range asked about is kept, so a query for another range moves the generation (kiln_hooks.h says
     // so). A map of every range callers ever asked about would grow for the life of the process.
