@@ -489,4 +489,46 @@ public sealed class PermissionsTests : KilnTest
         Assert.Contains("// END\n", text, StringComparison.Ordinal);
         Assert.False(Backend.Logged("could not be kept"));
     }
+
+    [Fact]
+    public void A_blocked_backup_keeps_the_hand_edit_and_warns_about_the_live_change()
+    {
+        Permissions.SetPlayerNode(Gus, "t.x", true);
+        Rules("{ unfinished");
+        var path = PermissionStore.FilePath;
+        Directory.CreateDirectory(path + ".broken");
+        Permissions.SetPlayerNode(Gus, "t.y", true);
+        Assert.Equal("{ unfinished", File.ReadAllText(path));
+        Assert.True(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.y"));
+        Assert.True(Backend.Logged("in memory only"));
+        Directory.Delete(path + ".broken");
+        Permissions.SetPlayerNode(Gus, "t.z", true);
+        Assert.Equal("{ unfinished", File.ReadAllText(path + ".broken"));
+        Assert.Contains("t.y", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void A_second_broken_edit_cannot_overwrite_an_earlier_recovery_copy()
+    {
+        Permissions.SetPlayerNode(Gus, "t.x", true);
+        var path = PermissionStore.FilePath;
+        File.WriteAllText(path + ".broken", "earlier");
+        var bytes = new byte[] { 0xef, 0xbb, 0xbf, 0x7b, 0xff };
+        File.WriteAllBytes(path, bytes);
+        Permissions.SetPlayerNode(Gus, "t.y", true);
+        Assert.Equal("earlier", File.ReadAllText(path + ".broken"));
+        Assert.Equal(bytes, File.ReadAllBytes(path + ".broken.2"));
+    }
+
+    [Fact]
+    public void An_edit_reverted_by_hand_does_not_leave_a_stale_recovery_copy()
+    {
+        Permissions.SetPlayerNode(Gus, "t.x", true);
+        var good = File.ReadAllText(PermissionStore.FilePath);
+        Rules("{ unfinished");
+        PermissionStore.Load("file");
+        Rules(good);
+        Permissions.SetPlayerNode(Gus, "t.y", true);
+        Assert.False(File.Exists(PermissionStore.FilePath + ".broken"));
+    }
 }

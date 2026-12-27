@@ -150,7 +150,8 @@ internal static class PermissionStore
                     _stamp = default;
                     return;
                 }
-                if (text != _lastText && text != _badText)
+                if (text == _lastText) _badText = null;  // the editor put the last good file back
+                else if (text != _badText)
                 {
                     if (Parse(text, out var parsed, out var error))
                     {
@@ -191,9 +192,9 @@ internal static class PermissionStore
         {
             var m = Model.Clone();
             edit(m);
-            KeepBroken();
-            // A failed read leaves the last good rules live. Never overwrite a file we could not read.
-            written = !_readFailing && _stamp == StampOf(FilePath) && Write(m, _lastText);
+            // Leave an unreadable or unprotected hand edit intact. The change still applies in memory.
+            written = !_readFailing && _stamp == StampOf(FilePath) && (_badText is null || KeepBroken() && _stamp == StampOf(FilePath))
+                && Write(m, _lastText);
             _model = m;
         }
         if (written) Backend.Current.Log(0, LogLevel.Info, $"permissions: {what} (written to {FilePath})");
@@ -431,20 +432,22 @@ internal static class PermissionStore
         return sb.ToString();
     }
 
-    // Lock held. The file has a hand edit with a mistake in it (the rules from before it are in use): a change made now writes
-    // the file anew, so what the admin typed is kept next to it first.
-    private static void KeepBroken()
+    // Lock held. Copy the original bytes, including any damaged encoding. Never replace an earlier recovery copy.
+    private static bool KeepBroken()
     {
-        if (_badText is null || _stamp != StampOf(FilePath)) return;
-        var copy = FilePath + ".broken";
+        var name = FilePath + ".broken";
+        var copy = name;
         try
         {
-            File.WriteAllText(copy, _badText, new UTF8Encoding(false));
-            Backend.Current.Log(0, LogLevel.Warn, $"permissions: {FilePath} has a mistake and is written anew with this change; what it had is kept in {copy}");
+            for (var n = 2; File.Exists(copy); n++) copy = $"{name}.{n}";
+            File.Copy(FilePath, copy, overwrite: false);
+            Backend.Current.Log(0, LogLevel.Warn, $"permissions: kept the invalid hand edit of {FilePath} in {copy}");
+            return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            Backend.Current.Log(0, LogLevel.Warn, $"permissions: {FilePath} has a mistake and is written anew with this change; what it had could not be kept in {copy}: {e.Message}");
+            Backend.Current.Log(0, LogLevel.Warn, $"permissions: cannot keep the invalid hand edit in {copy}. Leaving {FilePath} alone: {e.Message}");
+            return false;
         }
     }
 
