@@ -203,12 +203,12 @@ internal static class VfxData
         return false;
     }
 
-    // keen::ecs::Offset, all zero with an identity rotation in the game's data: only what the block says is written.
-    private static void Offset(JsonObject into, string path, Vector3 v)
+    // Fresh offsets start at zero. Replacing a clone's existing offset must also clear inherited coordinates.
+    private static void Offset(JsonObject into, string path, Vector3 v, bool replace = false)
     {
-        if (v.X != 0) into[$"{path}.x"] = v.X;
-        if (v.Y != 0) into[$"{path}.y"] = v.Y;
-        if (v.Z != 0) into[$"{path}.z"] = v.Z;
+        if (replace || v.X != 0) into[$"{path}.x"] = v.X;
+        if (replace || v.Y != 0) into[$"{path}.y"] = v.Y;
+        if (replace || v.Z != 0) into[$"{path}.z"] = v.Z;
     }
 
     // Both the start block in game data and PlayOn use the same named values, including the shorthand overrides.
@@ -335,13 +335,13 @@ internal static class VfxData
     /// <summary>The fields of a generated template that make its VFX component play this one, while the entity lives. With a block (since 0.2.0-dev.32.37)
     /// the template gets the game's two parameter components, which <paramref name="add"/> collects for the clone's <c>addComponents</c>: the template's block
     /// (what every client starts the VFX with) and the entity's own (<c>Vfx.SetParameters(EntityId, ...)</c> changes one entity's), both the same block.</summary>
-    public static JsonObject Component(BlockContext ctx, VfxTarget v, string template, ICollection<string>? add = null)
+    public static JsonObject Component(BlockContext ctx, VfxTarget v, string template, ICollection<string>? add = null, bool replaceOffset = false)
     {
         var withBlock = v.HasBlock;
         if (withBlock && add == null)
             throw new BlockError(ctx.Block, $"{v.Path}.parameters", "a VFX that this entity carries can't take parameters (its template takes no parameter component here): leave them out, or put the VFX on an effect, a cast, a status, a projectile or a prop");
         var fields = new JsonObject { ["VfxComponent.slot"] = v.Slot.ToString() };
-        Offset(fields, "VfxComponent.attachmentOffset.localOffset", v.Offset);
+        Offset(fields, "VfxComponent.attachmentOffset.localOffset", v.Offset, replaceOffset);
         if (withBlock) BlockComponents(fields, add!);
         if (BlockNow(ctx, v) is { } play) Words(fields, play);
         if (v.Known is { } g) fields["VfxComponentResource.vfx"] = g.ToString();
