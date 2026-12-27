@@ -1919,6 +1919,23 @@ fn walk_size(p: &Path) -> u64 {
     }).sum()
 }
 
+#[test]
+fn review_refused_download_rename_cleans_its_partial() {
+    let t = tmp("download-existing-folder");
+    let fake = Fake::new();
+    let ep = endpoints(&fake.signer.key);
+    let bytes = b"file".to_vec();
+    let sha = crate::hash::sha256_hex(&bytes);
+    fake.s.lock().unwrap().files.insert(format!("blob:{sha}"), bytes.clone());
+    let c = Crucible::new(&ep, &fake, "0");
+    let dest = t.0.join("cache").join(&sha);
+    std::fs::create_dir_all(&dest).unwrap();
+    let f = StoredFile { sha256: sha, size: bytes.len() as u64, url: None };
+    assert!(c.download(None, "blob", &f, &dest, &mut |_| {}).is_err());
+    assert_eq!(std::fs::read_dir(dest.parent().unwrap()).unwrap().count(), 1);
+    assert!(dest.is_dir());
+}
+
 /// Two downloads of one file into the content-addressed cache (two launcher processes, or the launcher and kilnctl, share
 /// the data folder): neither truncates, takes or deletes the other's partial file. One fixed `<file>.part` let the second
 /// download truncate the first one's bytes, rename them away when it finished, or delete them when it failed.

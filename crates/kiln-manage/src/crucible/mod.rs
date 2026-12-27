@@ -494,9 +494,7 @@ impl<'a> Crucible<'a> {
         // a partial file of this download's own: the cache is shared by every launcher process and kilnctl (the data
         // folder's lock is shared), and one fixed name let a second download of the same file truncate, take or delete
         // the first one's bytes
-        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let part = crate::util::with_suffix(dest, &format!(".{}-{n}.part", std::process::id()));
+        let part = crate::util::with_suffix(dest, &format!(".{}.part", crate::util::uuid_v4()?));
         struct Sink<'p> {
             file: std::fs::File,
             h: sha2::Sha256,
@@ -515,7 +513,7 @@ impl<'a> Crucible<'a> {
                 self.file.flush()
             }
         }
-        let file = std::fs::File::create(&part).map_err(crate::util::io_at(&part, "writing"))?;
+        let file = std::fs::File::create_new(&part).map_err(crate::util::io_at(&part, "writing"))?;
         let mut sink = Sink { file, h: sha2::Sha256::new(), n: 0, progress };
         let result = (|| -> Result<()> {
             let resp = self.cdn_client()?.download(Request::get(url).max_response(f.size), &mut sink).map_err(|e| if e.code == ErrorCode::Network { offline() } else { e })?;
@@ -530,13 +528,9 @@ impl<'a> Crucible<'a> {
             Ok(())
         })();
         drop(sink);
-        match result {
-            Ok(()) => crate::util::rename_replace(&part, dest),
-            Err(e) => {
-                let _ = std::fs::remove_file(&part);
-                Err(e)
-            }
-        }
+        result.and_then(|_| crate::util::rename_replace(&part, dest)).inspect_err(|_| {
+            let _ = std::fs::remove_file(&part);
+        })
     }
 
     /// Puts one file where Crucible's upload URL says, then tells Crucible it is done.
