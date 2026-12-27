@@ -196,8 +196,8 @@ resumes. Check the server log before retrying. With `--json`, check each line's 
 ## Kiln's own commands
 These come with Kiln, without any mod of your own. Type them in the chat, or use the
 [console folder or `kilnctl cmd`](#console-folder-and-kilnctl-cmd) without the `/`. `/help` lists the ones you may
-run, and `/help <name>` explains one and shows its permission node. A command whose part of Kiln is not running is
-not listed. "Admin" means Kiln's admin check ([Permissions](#permissions)).
+run, and `/help <name>` explains one. Admins and the console also see its permission node. Only commands from
+active services appear. The tables give the default permissions. "Admin" means Kiln's admin check ([Permissions](#permissions)).
 
 ### For everyone
 | Command | What it does |
@@ -217,9 +217,9 @@ not listed. "Admin" means Kiln's admin check ([Permissions](#permissions)).
 | `/creative ...` | creative mode for one player ([below](#creative-onoff-player-creative-status-kilnrules)) |
 | `/unlimitedflight on\|off\|status` | unlimited gliding for yourself ([below](#unlimitedflight-onoffstatus-kilnrules)) |
 | `/noclip [on\|off [player]]`, `/noclip status` | flying through terrain and walls. Only where the server's `rules.json` sets `allowNoClip` ([Rules](services/rules.md)) |
-| `/rides list`, `/rides end <id>` | lists or ends riding sessions |
+| `/rides list`, `/rides end <id>` | lists or ends riding sessions. Copy the full `world/body/generation/sequence` from the list |
 | `/instances [player\|entity]`, `/instances claim\|discard ...`, `/instances entities [mod] [page]` | the data mods keep on single items and creatures: show it, hand a record to a holder, throw it away ([Saves](services/saves.md)) |
-| `/playerstorage list <player>`, `/playerstorage release <player> <key>` | what this server keeps in a character's extra storage; `release` puts a held item back into the backpack |
+| `/playerstorage list <player>`, `/playerstorage release <player> <key>` | what this server keeps in a character's extra storage; `release` tries to return a held or parked item to the backpack |
 | `/kiln.buffs [player\|entityId]` | the room for effects (buffs) on a character and who holds it |
 | `/kiln.templates` | the room left for creature templates and action sequences, and what each mod uses ([Room for creatures](services/gamedata.md#room-for-creatures)) |
 | `/questadmin list\|status\|reload\|state\|start\|complete\|fail\|reset\|step\|advance\|signal ...` | the mod quests of the world or of a player ([Quests](services/quests.md)) |
@@ -232,7 +232,7 @@ not listed. "Admin" means Kiln's admin check ([Permissions](#permissions)).
 ### Developer tools
 | Command | What it does | Who |
 |---|---|---|
-| `/devtools bindings\|hooks`, `/devtools status\|log\|resources`, `/devtools open <window>` | the developer windows and their text forms | everyone; `status`, `log` and `resources` admin |
+| `/devtools bindings\|hooks`, `/devtools status\|log\|resources`, `/devtools systems\|types`, `/devtools open <window>` | the last two forms toggle client windows. The others print text | everyone; `status`, `log` and `resources` admin |
 | `/types <words>`, `/type <name>` | the game's types and their fields | everyone |
 | `/systems [find <words>\|off\|top [count]]`, `/systems profile on\|off`, `/systems allon` | the game's systems and how long each takes | everyone; `profile` and `allon` admin |
 | `/system <name> on\|off` | switches one of the game's systems off or on until switched back or a restart | admin |

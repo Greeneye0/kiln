@@ -365,12 +365,12 @@ A `"server"` or `"client"` section overrides top-level keys on that side, for th
 
 | Key | Default | Values and what it does |
 |---|---|---|
-| `policy` (sides) | `"ask"` | `ask`, `verified-only`, `any`: what Kiln does on a game version it has not verified |
+| `policy` (sides) | `"ask"` | On an unverified game version, `ask` prompts the player or warns and continues on a dedicated server. `any` continues. To keep Kiln idle, set `verified-only` inside `client` or `server`. At the top level Kiln treats it as `ask`. |
 | `clr` (sides) | `true` | `false`: no .NET, so no C# mods or Kiln services |
 | `plugins` (sides) | `true` | `false`: no native plugins |
-| `log_level` (sides) | `"info"` | `error`, `warn`, `info`, `debug`, `trace` |
+| `log_level` (sides) | `"info"` | `error`, `warn` (or `warning`), `info`, `debug`, `trace` |
 | `native.policy` (sides) | `"always"` | `always`, `verified-only`, `never`: whether native mods load ([Native mods](native-mods.md)) |
-| `preview` (sides) | off | `true` or a list of capability names: lifts the client gate for what waits for a game test ([Capabilities](services/caps.md)) |
+| `preview` (sides) | `false` | `true`, `"all"` or a list of capability names lifts the client gate for what waits for a game test ([Capabilities](services/caps.md)) |
 | `developer_debugging` (sides) | `false` | the debug file and pipe for `kiln debug` ([Debugging](modding/debugging.md)) |
 | `mapLayersTrace` (sides) | `false` | extra map drawing lines in `kiln.log` |
 | `tasks.workers` (sides) | a quarter of the processor cores, 1 to 4 | 1 to 8 ([Tasks](services/tasks.md)) |
@@ -408,7 +408,7 @@ Settings > Kiln or in the launcher's Settings.
 | `ui.language` | `"auto"` | the game's language, or a tag such as `de-de` |
 | `ui.sounds`, `ui.reduced_motion` | `true`, `false` | |
 | `ui.glyphs` | `"auto"` | `auto`, `xbox`, `playstation`, `switch` |
-| `ui.rumble`, `ui.rumble_strength`, `ui.rumble_quiet_ms` | `false`, `1`, `300` | strength 0 to 2 |
+| `ui.rumble`, `ui.rumble_strength`, `ui.rumble_quiet_ms` | `false`, `1`, `300` | strength 0 to 2, quiet time at least 50 ms |
 | `ui.kilnMenusAndNotices` | `true` | `false` keeps Kiln out of the game's menus |
 | `ui.item_icons.max_icons`, `ui.item_icons.max_mib` | `512`, `48` | 64 to 512 icons, 8 to 128 MiB |
 | `ui.overlay` | `"auto"` | `auto`, `on`, `off` |
