@@ -3188,6 +3188,10 @@ pub(crate) fn update_with(dirs: &DataDirs, req: &UpdateRequest, may_lack: &dyn F
             optional.insert(m.id.clone(), on);
         }
         optional.retain(|id, _| r.index.mods.iter().any(|m| &m.id == id && m.dep == Dep::Optional));
+        // "Manage it myself" as it is now: a choice made while this update downloaded and checked the pack stays
+        // (set_managed writes the instance under the same lock)
+        let _held = crate::quick::hold(dirs)?;
+        let managed = instance(dirs, &profile.id)?.map_or_else(|| inst.managed.clone(), |now| now.managed);
         let new_inst = Instance {
             version: r.index.version.clone(),
             name: r.index.name.clone(),
@@ -3197,6 +3201,7 @@ pub(crate) fn update_with(dirs: &DataDirs, req: &UpdateRequest, may_lack: &dyn F
             optional,
             updated: Some(crate::util::now_rfc3339()),
             previous: Some(inst.version.clone()),
+            managed,
             ..inst.clone()
         };
         crate::util::write_json_atomic(&pd.join(INSTANCE_FILE), &new_inst)?;
@@ -3290,7 +3295,9 @@ fn restore_from(dirs: &DataDirs, pid: &str, snap: &Path, mods: bool, config: boo
     crate::util::copy_tree(&snap.join("base"), &tmp)?;
     swap_in(&tmp, &pd.join("base"))?;
     let record = pd.join(INSTANCE_FILE);
-    // which mods the player manages is their choice of now, not of the version they go back to
+    // which mods the player manages is their choice of now, not of the version they go back to: read and written back
+    // under the lock set_managed takes, so a choice made meanwhile is not lost
+    let _held = crate::quick::hold(dirs)?;
     let managed = crate::util::read_json::<Instance>(&record).ok().flatten().map(|i| i.managed);
     crate::util::write_atomic(&record, &std::fs::read(snap.join(INSTANCE_FILE)).map_err(crate::util::io_at(snap, "reading"))?)?;
     if let Some(managed) = managed
