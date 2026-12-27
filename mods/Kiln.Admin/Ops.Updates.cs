@@ -78,7 +78,7 @@ internal static partial class Ops
             var by = By(req);
             var kiln = KilnFolder;
             var token = UpdatesCancel.Token;
-            var result = await Task.Run(() => Guard(() => Staging.StageRemove(kiln, folder, id, label, by)), token);
+            var result = await Task.Run(() => Guard(() => Staging.StageRemove(kiln, folder, id, label, by, token)), token);
             log.Info($"removal staged for the next start: {result["unit"]} {result["staged"]?["from"]} ({by}{(label is null ? "" : ", " + label)})");
             return result;
         });
@@ -89,7 +89,7 @@ internal static partial class Ops
             var by = By(req);
             var kiln = KilnFolder;
             var token = UpdatesCancel.Token;
-            var r = await Task.Run(() => Guard(() => Staging.Cancel(kiln, unit)), token);
+            var r = await Task.Run(() => Guard(() => Staging.Cancel(kiln, unit, token)), token);
             log.Info($"staged change canceled: {r["unit"]} ({string.Join(", ", (r["canceled"] as JsonArray ?? []).Select(x => x?.ToString()))}; {by})");
             return r;
         });
@@ -105,7 +105,7 @@ internal static partial class Ops
             var by = By(req);
             var kiln = KilnFolder;
             var token = UpdatesCancel.Token;
-            var r = await Task.Run(() => Guard(() => Staging.Rollback(kiln, unit, by)), token);
+            var r = await Task.Run(() => Guard(() => Staging.Rollback(kiln, unit, by, token)), token);
             log.Info($"rollback requested for the next start: {r["unit"]} to {r["to"]} ({by})");
             return r;
         });

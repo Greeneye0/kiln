@@ -151,8 +151,7 @@ internal static class Staging
         }
     }
 
-    /// <summary>The gate for an op on the tick thread (cancel, rollback): taken at once or refused, never waited for, so
-    /// a staging copy in progress on a pool thread can't stall the server's step.</summary>
+    /// <summary>A cancel or rollback never queues behind a copy or an earlier click.</summary>
     private readonly struct Turn : IDisposable
     {
         private Turn(bool taken) => Taken = taken;
@@ -384,13 +383,21 @@ internal static class Staging
         s.Flush(flushToDisk: true);
     }
 
-    private static void WriteAtomic(string file, string text)
+    private static void WriteAtomic(string file, string text, CancellationToken ct)
     {
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(file)!);
-        var tmp = file + ".tmp";
-        File.Delete(tmp);
-        WriteFlushed(tmp, text);
-        File.Move(tmp, file, overwrite: true);
+        var tmp = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            WriteFlushed(tmp, text);
+            ct.ThrowIfCancellationRequested();
+            File.Move(tmp, file);
+        }
+        finally
+        {
+            try { File.Delete(tmp); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
     }
 
     private static void TryDeleteTree(string dir)
@@ -541,11 +548,14 @@ internal static class Staging
     }
 
     // Puts a built .stage-* folder in place (one rename) and clears the attempts of an earlier staged change.
-    private static void Commit(Layout p, string unit, string stage)
+    private static void Commit(Layout p, string unit, string stage, CancellationToken ct)
     {
+        TestStep?.Invoke("commit");
+        ct.ThrowIfCancellationRequested();
         var target = p.StagedDir(unit);
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         if (Directory.Exists(target)) Directory.Delete(target, recursive: true);  // a leftover without staged.json (RefuseBusy saw none)
+        ct.ThrowIfCancellationRequested();
         Directory.Move(stage, target);
         if (File.Exists(p.AttemptsFile(unit))) File.Delete(p.AttemptsFile(unit));
     }
@@ -603,7 +613,7 @@ internal static class Staging
                 };
                 if (replaced.Count > 0) doc["replaces"] = ReplacesJson(replaced, mid);
                 WriteFlushed(Path.Combine(stage, "staged.json"), doc.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-                Commit(p, unit, stage);
+                Commit(p, unit, stage, ct);
                 return new JsonObject { ["unit"] = unit, ["staged"] = StagedSummary(doc), ["note"] = "applied at the next start of the server" };
             }
             catch
@@ -796,7 +806,7 @@ internal static class Staging
                     ["replaces"] = ReplacesJson(copies.Where(c => c.Path != "kiln/mods/" + name && c.Path != "kiln/disabled/kiln/" + name).ToList(), mid),
                 };
                 WriteFlushed(Path.Combine(stage, "staged.json"), doc.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-                Commit(p, unit, stage);
+                Commit(p, unit, stage, ct);
                 return new JsonObject
                 {
                     ["unit"] = unit, ["staged"] = StagedSummary(doc),
@@ -829,7 +839,7 @@ internal static class Staging
     /// change); its <c>from</c> is the version removed. Refused: a folder that is not there, a link, a folder another one's
     /// Windows short name reaches, a folder Kiln's receipt lists, a change of that folder waiting or open, an id that is not
     /// its kiln.mod.json's, a file path the kept copy would make too long for Windows.</summary>
-    public static JsonObject StageRemove(string kiln, string? folder, string? id, string? label, string by)
+    public static JsonObject StageRemove(string kiln, string? folder, string? id, string? label, string by, CancellationToken ct = default)
     {
         lock (Gate)
         {
@@ -839,7 +849,7 @@ internal static class Staging
             PlainStaged(p);
             var doc = IsPackageName(folder) ? PackageRemoval(p, unit, folder, id, by, label) : null;
             if (doc is not null) RefuseLibraryUpdate(p, Text(doc, "id"));
-            if (doc is not null) return CommitRemoval(p, unit, doc);
+            if (doc is not null) return CommitRemoval(p, unit, doc, ct);
             var dir = new DirectoryInfo(Path.Combine(p.Mods, folder));
             if (File.Exists(dir.FullName)) throw new StagingError($"kiln/mods/{folder} is a file, not a mod folder");
             if (!dir.Exists) throw new StagingError($"kiln/mods/{folder} is not there (nothing to remove)");
@@ -862,7 +872,7 @@ internal static class Staging
             {
                 ["format"] = Format, ["kind"] = "mod", ["folder"] = folder, ["id"] = string.IsNullOrEmpty(mid) ? folder : mid, ["version"] = "",
                 ["from"] = Text(manifest, "version"), ["remove"] = true, ["staged"] = Now(), ["by"] = by, ["label"] = label, ["files"] = new JsonArray(),
-            });
+            }, ct);
         }
     }
 
@@ -891,14 +901,14 @@ internal static class Staging
         };
     }
 
-    private static JsonObject CommitRemoval(Layout p, string unit, JsonObject doc)
+    private static JsonObject CommitRemoval(Layout p, string unit, JsonObject doc, CancellationToken ct)
     {
         var stage = NewStageDir(p);
         try
         {
             Directory.CreateDirectory(stage);
             WriteFlushed(Path.Combine(stage, "staged.json"), doc.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-            Commit(p, unit, stage);
+            Commit(p, unit, stage, ct);
         }
         catch
         {
@@ -1102,7 +1112,7 @@ internal static class Staging
                 };
                 WriteFlushed(Path.Combine(stage, "staged.json"), doc.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
                 RefuseLibraryUpdate(p, null, Path.Combine(stage, "files"), runtime: true);
-                Commit(p, "kiln", stage);
+                Commit(p, "kiln", stage, ct);
                 return new JsonObject
                 {
                     ["unit"] = "kiln", ["staged"] = StagedSummary(doc),
@@ -1165,7 +1175,7 @@ internal static class Staging
     }
 
     // ---- cancel, rollback, list ----
-    public static JsonObject Cancel(string kiln, string? unitArg)
+    public static JsonObject Cancel(string kiln, string? unitArg, CancellationToken ct = default)
     {
         using (Turn.Now())
         {
@@ -1173,15 +1183,18 @@ internal static class Staging
             var unit = Unit(unitArg);
             var canceled = new JsonArray();
             var staged = p.StagedDir(unit);
+            TestStep?.Invoke("cancel");
             if (Directory.Exists(staged))
             {
                 var gone = NewStageDir(p);  // one rename takes it out of the next start's sight; the rest is tidying up
+                ct.ThrowIfCancellationRequested();
                 Directory.Move(staged, gone);
                 TryDeleteTree(gone);
                 canceled.Add("update");
             }
             if (File.Exists(p.RollbackFile(unit)))
             {
+                if (canceled.Count == 0) ct.ThrowIfCancellationRequested();
                 File.Delete(p.RollbackFile(unit));
                 canceled.Add("rollback");
             }
@@ -1190,7 +1203,7 @@ internal static class Staging
         }
     }
 
-    public static JsonObject Rollback(string kiln, string? unitArg, string by)
+    public static JsonObject Rollback(string kiln, string? unitArg, string by, CancellationToken ct = default)
     {
         using (Turn.Now())
         {
@@ -1208,7 +1221,8 @@ internal static class Staging
                 !string.Equals(File.Exists(p.Receipt) ? Sha256Of(p.Receipt) ?? "" : "", keptReceipt, StringComparison.OrdinalIgnoreCase))
                 throw new StagingError($"Kiln changed since this version was kept (kiln/.install.json is not the one the change to {Text(kept, "replacedBy")} " +
                                        "left; kilnctl or the launcher installed Kiln since): a rollback would mix two versions");
-            WriteAtomic(p.RollbackFile(unit), new JsonObject { ["format"] = Format, ["unit"] = unit, ["requested"] = Now(), ["by"] = by }.ToJsonString());
+            TestStep?.Invoke("rollback");
+            WriteAtomic(p.RollbackFile(unit), new JsonObject { ["format"] = Format, ["unit"] = unit, ["requested"] = Now(), ["by"] = by }.ToJsonString(), ct);
             return new JsonObject
             {
                 ["unit"] = unit, ["requested"] = true, ["to"] = Text(kept, "version") ?? "", ["from"] = Text(kept, "replacedBy") ?? "",
