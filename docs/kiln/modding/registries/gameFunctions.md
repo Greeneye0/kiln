@@ -428,6 +428,7 @@ One place where a function calls another. A native mod wraps just that call by i
 | `world.locomotionImpulse#nextRow` | Locomotion Impulse: Next Row | `world.iterNext` | both | jobWorker | Asks for the next row at the end of the loop. |
 | `render.viewCulling#cameraPixelScale` | View Culling Setup: Camera Pixel Scale | `render.cullPixelScale` | client | render | Works out the culling scale for the camera view. |
 | `render.viewCulling#subViewCopy` | View Culling Setup: Sub View Copy | `render.cullViewCopy` | client | render | Copies a culling sub view's camera into the list of views. |
+| `render.sceneDraw#instanceStage` | Scene Draw: Instance Stage | `render.instanceStage` | client | render | Prepares the scene's model instances for this view. |
 | `render.sceneDraw#sceneProjection` | Scene Draw: Scene Projection | `render.projectionMatrix` | client | render | Builds a projection matrix for the frame being drawn. |
 | `render.sceneDraw#firstEffectPass` | Scene Draw: First Effect Pass | `render.vfxPass` | client | render | Records the first of the three effect passes. |
 | `render.sceneDraw#secondEffectPass` | Scene Draw: Second Effect Pass | `render.vfxPass` | client | render | Records the second of the three effect passes. |
@@ -474,6 +475,9 @@ One place where a function calls another. A native mod wraps just that call by i
 | `ui.playSelectMenu#joinTileSize` | Play Menu: Join Tile Size | `ui.frameSetSize` | client | clientMain | Sets the size of the Join tile. |
 | `ui.playSelectMenu#sessionStarterTile` | Play Menu: Session Starter Tile | `ui.uiScopeOpen` | client | clientMain | Opens the box of the tile the game calls sessionStarterTile. |
 | `ui.savedWorldInspector#hintBar` | Saved World Inspector: Hint Bar | `ui.actionHints` | client | clientMain | Draws the window's key hints. |
+| `ui.textInputDialog#titleText` | Text Input Dialog: Title | `ui.nativeTextLine` | client | clientMain | Builds the title above the input field. |
+| `ui.textInputDialog#emptyHint` | Text Input Dialog: Empty Field Hint | `ui.nativeTextLine` | client | clientMain | Builds the hint shown when the input field is empty. |
+| `ui.textInputDialog#messageLine` | Text Input Dialog: Message Line | `ui.nativeTextLine` | client | clientMain | Builds each line of the dialog message inside the line loop. |
 | `ui.textInputDialog#firstFieldState` | Text Input Dialog: First Field State | `chat.textInputState` | client | clientMain | Fetches the text field's state, the first of five places in the dialog that do. |
 | `ui.textInputDialog#secondFieldState` | Text Input Dialog: Second Field State | `chat.textInputState` | client | clientMain | Fetches the text field's state, the second of five places in the dialog that do. |
 | `ui.textInputDialog#thirdFieldState` | Text Input Dialog: Third Field State | `chat.textInputState` | client | clientMain | Fetches the text field's state, the third of five places in the dialog that do. |
@@ -489,6 +493,8 @@ One place where a function calls another. A native mod wraps just that call by i
 | `ui.unlockedRecipes#rowsBegin` | Unlocked Recipes UI System: Rows Begin | `world.iterBegin` | client | jobWorker | Starts the walk over the program's rows. |
 | `build.tileReads#firstPoll` | Finished Tile Reads: First finished tile | `build.tilePoll` | both | any | First finished tile. |
 | `build.tileReads#nextPoll` | Finished Tile Reads: Next finished tile | `build.tilePoll` | both | any | Next finished tile. |
+| `render.fogUpdate#fogModelLoad` | Fog Update: Load Fog Model | `render.fogModelLoad` | client | render | Loads the fog model selected by the renderer. |
+| `render.sceneLevelUpdate#fogModelUpdate` | Scene Level Update: Update Fog Models | `render.fogModelUpdate` | client | render | Updates the scene's fog models for this level. |
 | `ui.mapPictureJob#copy` | Map Picture Loading Job: Copy the loaded picture | `ui.mapPictureCopy` | client | jobWorker | Copy the loaded picture. |
 | `ui.shroudSounds#deadly` | Shroud Sounds: Enter deadly Shroud | `ui.playSound` | client | clientMain | Enter deadly Shroud. |
 | `ui.shroudSounds#enter` | Shroud Sounds: Enter normal Shroud | `ui.playSoundPaused` | client | clientMain | Enter normal Shroud. |
