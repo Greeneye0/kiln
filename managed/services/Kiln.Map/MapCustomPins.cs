@@ -352,6 +352,9 @@ internal static class MapCustomPinStore
             throw new ArgumentException("DisplayName must not be null or blank", nameof(spec));
         if (spec.FallbackIcon.Id == 0)
             throw new ArgumentException("FallbackIcon must be a non-zero MarkerIcon from Markers.Icons so pins survive mod removal", nameof(spec));
+        // a kind's type is unknown once its mod is gone, and the pin would keep it
+        if (MapMarkerKindStore.IsKind(spec.FallbackIcon))
+            throw new ArgumentException("FallbackIcon must be one of the game's icons, not a mod's marker kind (MapMarkerKinds), so pins survive mod removal", nameof(spec));
         if (spec.IconPng is { Length: 0 })
             throw new ArgumentException("IconPng must not be empty (pass null for none)", nameof(spec));
     }

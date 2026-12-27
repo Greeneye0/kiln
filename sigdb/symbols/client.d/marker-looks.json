@@ -51,11 +51,11 @@
         }
       ]
     },
-    "markers/TypeFilterBuild": {
-      "comment": "fills the map filter's list from the marker registry (26430625 0xe96240, 27410447 0xeb71a0): a type with its filterable byte set, its category and whether it is on; it stops the game when the list is full",
+    "@markers/TypeFilterBuild.call": {
+      "comment": "the call that fills the map filter's list from the marker registry (26430625 0xe96240, 27410447 0xeb71a0): a type with its filterable byte set, its category and whether it is on; it stops the game when the list is full",
       "find": [
         {
-          "pattern": "48 8D 9F {markers/filter.list:d32} 89 87 ?? ?? ?? ?? 48 8B D3 48 8B CD E8 {markers/TypeFilterBuild:rel32} 0F B6 83 {markers/filter.count_from_list:d32}"
+          "pattern": "48 8D 9F {markers/filter.list:d32} 89 87 ?? ?? ?? ?? 48 8B D3 48 8B CD E8 ?? ?? ?? ?? 0F B6 83 {markers/filter.count_from_list:d32}"
         }
       ]
     },
@@ -308,7 +308,7 @@
         "markers/TypeFilterSet",
         "markers/TypeFilterSolo",
         "markers/TypeFilterReset",
-        "markers/TypeFilterBuild",
+        "@markers/TypeFilterBuild.call",
         "@markers/TypeFilterBuild.capacity",
         "@markers/TypeFilterBuild.type",
         "@markers/TypeFilterCheck",

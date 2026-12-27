@@ -77,8 +77,11 @@ static void test_checks() {
     add([](auto& r) { r.match = KILN_MARKER_MATCH_VISIBILITY; });
     add([](auto& r) { r.match = KILN_MARKER_MATCH_TYPE; });
     add([](auto& r) { r.match = KILN_MARKER_MATCH_LOCA; });
-    for (size_t i = 0; i < bad.size(); ++i)
-        if (rc(bad[i]) != KILN_ERR_INVALID_ARGUMENT) std::printf("  bad rule %zu\n", i), CHECK(false);
+    for (size_t i = 0; i < bad.size(); ++i) {
+        const bool refused = rc(bad[i]) == KILN_ERR_INVALID_ARGUMENT;
+        if (!refused) std::printf("  bad rule %zu\n", i);
+        CHECK(refused);
+    }
     KilnMarkerRule icon = on_entity(7, KILN_MARKER_LOOK_ICON);
     icon.icon = 100;
     CHECK_EQ(rc(icon), KILN_OK);
@@ -196,7 +199,7 @@ static void test_order() {
     icon.icon = 100;
     w.set(4, {icon});
     w.set(5, {keep});
-    l = w.look(facts(8, 9));
+    l = w.look(facts(8, 10));  // not the type the rule above is for
     CHECK_EQ(l.look, KILN_MARKER_LOOK_KEEP_ICON);
     CHECK_EQ(l.hit_count, 1u);
     kmk_test::end("priority, then the newest set, then the later rule");

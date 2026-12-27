@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: exempt kiln record (kiln.markers.map's rules, copied from and to the caller's own structs; no game memory)
 // kiln.markers.map v5: rules for single markers (marker_rules.h). Pure.
 #include "marker_rules.h"
 

@@ -298,7 +298,7 @@ static void test_builds() {
         marker_kinds_setup();
         CHECK(!marker_kinds_on() && g_reports["markers.kinds"].reason == KILN_CAP_REASON_SYMBOL_MISSING);
     }
-    for (const char* other : {"markers/filter.count", "markers/type.icon", "markers/filter.on"}) {
+    for (const char* other : {"markers/filter.count", "markers/type.icon", "markers/filter.category"}) {
         a_build();
         G.constants[other] += 1;
         marker_kinds_setup();
