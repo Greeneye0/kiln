@@ -40,6 +40,9 @@ wine reg add 'HKCU\Software\Wine\Drivers' /v Graphics /d null /f   # headless: n
 - Kiln starts .NET without AVX-512 under Wine (since 0.2.0-dev.33.27, whatever `DOTNET_EnableAVX512` says). Wine does not
   carry those registers when a garbage collection stops a thread, and calculations then went on with wrong values. The
   game's own code is not affected.
+- Another tool's `dbghelp.dll` in the server folder: since 0.2.0-dev.33.40 Kiln's C# mods should start with it there.
+  Before, .NET stopped with `0x8007013d`, because that file lacks functions that Wine takes from it. `kiln.log` and the
+  support report name such a file. Not tried with a real tool's file yet.
 - **Fast sync, ntsync or fsync.** With players online the game's threads wake each other thousands of times a second. Wine
   hands that to the kernel in one of two ways. Without either the server is slow: 10 to 30 steps a second with one player
   in our tests, instead of up to 60.

@@ -1,8 +1,9 @@
 # The Kiln control port
 
-Status: **design** for 0.2.0-dev.33.2 (branch `dev33/control-port`). The lanes are in
-`/mnt/Dongus/kiln-wave/dev33/out/control-port/PLAN.md`. Built so far: lane A (`dev33/cp-core`): login, TLS, sessions,
-roles, limits, audit, file areas, the WebSocket's opening, in `crates/kiln-manage/src/control/` (section 15).
+Status: **released** in 0.2.0-dev.33.3. Switch it on with `KILN_CONTROL=on` in the Docker image's `.env`, or
+`kilnctl control enable <name>` for a kilnctl server. This page is the design it was built from, so parts of it speak of
+work that was still ahead then. The launcher's side is in
+[servers.md](servers.md#remote-kiln-servers-control-port), the code in `crates/kiln-manage/src/control/` (section 15).
 
 A server host asked for this (Nexus, Kiln 301). They run several Enshrouded servers for other people on Kiln's Docker
 image, and they would not give anyone SSH plus Docker access to manage them. That access is close to root on a shared
