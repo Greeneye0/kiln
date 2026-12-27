@@ -400,7 +400,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_hooks.h `KilnHooksApi.read` @72 — memory (SEH-guarded; through kiln.gate's raw tier since 0.2.0-dev.32, see the top of this file) ---- read...
 - kiln_hooks.h `KilnHooksApi.write` @80
 - kiln_hooks.h `KilnHooksApi.patch` @88 — Overwrites n bytes at addr, remembering the originals; restored on unpatch, revoke or revoke_owner.
-- kiln_hooks.h `KilnHooksApi.unpatch` @96
+- kiln_hooks.h `KilnHooksApi.unpatch` @96 — KILN_ERR_INTERNAL: the bytes could not go back (the memory is gone or guarded).
 - kiln_hooks.h `KilnHooksApi.detour` @104 — detour: install (or join) an inline detour on 'target'; higher priority runs first. mid: a mid-function...
 - kiln_hooks.h `KilnHooksApi.mid` @112
 - kiln_hooks.h `KilnHooksApi.call_original` @120
