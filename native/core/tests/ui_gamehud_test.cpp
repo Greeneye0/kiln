@@ -48,6 +48,11 @@ bool valid_utf8(std::string_view s) {
     return true;
 }
 }  // namespace text
+
+// the map's edge markers (ui_map_canvas.cpp) are no part of this test
+KilnResult map_edge_prepare() { return KILN_OK; }
+void map_edge_hide(bool) {}
+bool map_edge_hidden() { return false; }
 }  // namespace kiln::uivalues
 
 namespace gh = kiln::uivalues::gamehud;

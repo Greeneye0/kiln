@@ -442,6 +442,7 @@
   "saves.title": ["pt-BR"],
   "servers.activity.srDone": ["de", "es", "it", "ko", "pl", "pt-BR", "ru"],
   "servers.activity.srRunning": ["de", "es", "it", "ko", "pl", "pt-BR", "ru"],
+  "servers.addMods.notesFold": ["fr"],
   "servers.addMods.packTitle": ["de", "es", "it", "pl", "pt-BR"],
   "servers.addMods.update": ["de"],
   "servers.backups.backup": ["it", "pt-BR"],
