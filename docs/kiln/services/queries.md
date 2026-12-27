@@ -49,6 +49,10 @@ result in (a field the program reads, or `Scheduler.Post` from the program). Nat
 answer `KILN_ERR_WRONG_THREAD` with the reason `InsideProgram`; kiln.world's `in_program()` (0.2.0-dev.28) tells
 kiln.queries where it is, and with an older kiln.world the members behave as before.
 
+`EntitiesInSphere`, `EntitiesInBox` and `EntitiesInSphereWith` still answer inside a world program. Since 0.2.0-dev.33.39
+`kiln.log` says once (`queries: entity positions may change during a world program. Query between world steps when
+possible.`): other programs can move things while you read.
+
 ## Three answers, never two
 
 A ray result (`VoxelRayResult`) is one of:
@@ -804,7 +808,7 @@ written by the service, `rays`, `refused`, `owner`, `nanoseconds`; owner 0 is a 
 `refused` is `BudgetExceeded` only). Tick thread; `ok = 0` with `WorldNotReady` before the
 world's first step. `owners` is the count, `written` what fit in `capacity` (0 asks the count, with `uses` NULL)
 ([Who used it](#who-used-it-since-mod-api-0280)).
-`colliders_by` at offset 224 is 1.0's: here it holds the place and answers `KILN_ERR_UNAVAILABLE`.
+`colliders_by` at offset 224 only holds its place: it answers `KILN_ERR_UNAVAILABLE` with `ok = 0`.
 Since mod API 0.2.80 also `entities_with_by(owner, component, &request, out, capacity, &result)` at offset 232 (table size 240):
 `entities_by` over the entities that have the per-entity component `component`
 ([Entities with a component](#entities-with-a-component-since-mod-api-0280)).
