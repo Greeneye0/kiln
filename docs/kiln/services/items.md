@@ -312,8 +312,8 @@ if (r.Dropped > 0) Log.Info($"{r.Dropped} fell at {player}'s feet");
 `ItemInfo.Class` is the class the game names for an item: `ItemClass.Warrior`, `Mage`, `Ranger`, or `None` when it names none.
 From an equipment event it is one line: `Items.Get(new ItemId(e.Now.Id))?.Class`. `DisplayName()` gives the word to show.
 
-- **`None` is not "for everybody".** The game names no class for its vanity pieces and gliders, for most weapons and for some
-  armour sets. A mod that wants those too keeps a list of items, by id.
+- **`None` is not "for everybody".** The game names no class for its vanity pieces, gliders and weapons, for some shields and
+  for some armour sets. A mod that wants those too keeps a list of items, by id.
 - **It gives nobody anything.** The game uses it for item lists and for what the screen shows. We found nothing on the server that
   reads it.
 - A value the game adds later reads as `None`, as it does on a version of the game where Kiln doesn't find the field.

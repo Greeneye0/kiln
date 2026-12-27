@@ -130,7 +130,8 @@ puts it on the arm that holds a shield.
 ## Whose armour it is
 
 `Items.Get(new ItemId(e.Now.Id))?.Class` is `Warrior`, `Mage`, `Ranger` or `None`. `None` means **the game names no class**, not
-"for everybody": it is so for all vanity pieces and gliders, for most weapons and for some armour sets. A mod that wants those
+"for everybody": it is so for all vanity
+pieces, gliders and weapons, for some shields and for some armour sets. A mod that wants those
 too keeps a list of items, by id.
 
 - A mod's own items state theirs with [`ItemClass`](item-blocks.md#the-class-of-an-item-since-kiln-10) in the block.

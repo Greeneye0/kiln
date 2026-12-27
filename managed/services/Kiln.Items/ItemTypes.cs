@@ -46,8 +46,8 @@ public enum ItemRarity : byte
 /// <see cref="ItemClassNames.FromSkillNode"/> does it right.</remarks>
 public enum ItemClass : byte
 {
-    /// <summary>The game names no class for the item. That is true for every vanity piece and glider, for most weapons and for
-    /// some armour sets, so it does not mean "for everybody". A mod that wants those too keeps a list of items.</summary>
+    /// <summary>The game names no class for the item. That is so for every vanity piece, glider and weapon, for some shields and
+    /// for some armour sets, so it does not mean "for everybody". A mod that wants those too keeps a list of items.</summary>
     None = 0,
     /// <summary>The warrior.</summary>
     Warrior = 1,

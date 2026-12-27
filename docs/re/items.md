@@ -1717,3 +1717,19 @@ So a stack that stays in the host's own `Inventory`, whatever a loot action was 
 
 **Trash** (`inventory_actions` `0x1a8db0`, item action type 2, call at `0x1a95e3` to `0x1a47d0`): one transaction takes the
 piece out, adds what comes out and commits, or rolls back; all before `inventory_actions` returns.
+
+## 33. An item's class (client 27410447, server 27410843 `8fbc801b…`) **[data] [dis]**
+
+`keen::ItemInfo.itemClassAlignment` (`keen::ItemClassAlignmentType`, one byte): None 0, Warrior 1, Mage 2, Ranger 3. Kiln finds the
+field and the words through the game's reflection. A skill node's `keen::ClassType` is another type with other numbers: Warrior 0,
+Mage 1, Ranger 2, Neutral 3.
+
+- **In the data:** set on most armour sets and rings, on most shields, on arrows (Ranger) and on most spells (Mage). None on every
+  vanity piece, glider and weapon, on some shields and on some armour sets.
+- **Readers, client:** three functions, each through a pointer to the ItemInfo at every use; no copy at load was seen. One is the
+  filter of item lists (a class mask; an item with None always passes). Two pick an entry for the screen by category and class;
+  whether that is an icon, a label or a colour was not read. All three look at the class of equipment and ammunition only.
+- **Readers, server:** none found. That is a search for one-byte reads beside other ItemInfo fields, not a proof.
+  `keen::LootModifierClassAlignment` is another type.
+- **The registry** writes `items.itemClass` into the loaded ItemInfo, as it does `items.rarity`. Not seen in a game: that a list on
+  the screen shows a changed class at once.

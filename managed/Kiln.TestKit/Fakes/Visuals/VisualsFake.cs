@@ -104,7 +104,8 @@ internal sealed unsafe class VisualsFake : IKitFake
         "owner tie-breaking, client local preview precedence over normal overrides, the base layer under every other " +
         "entry, Show/Hide/Recolor/Clear/ClearAll, dye, colour and behaviour flags, Effective queries, EffectiveChanged " +
         "events, and automatic mod-unload cleanup, and the body slots' rules (skin, eyebrow and eye colours; hair and beard " +
-        "items, hiding and colours; and the 13 humanoid body-part slots' items and hiding). Capabilities visuals.equipment, " +
+        "items, hiding and colours; and the 13 humanoid body-part slots' items and hiding). Visuals.Seen and SeenGearChangedEvent on what the test puts on (KilnHarness.Visuals.Wear, TakeOff, OpenWing, CloseWing, SetReadable). " +
+        "Capabilities visuals.equipment, " +
         "visuals.glider, visuals.colors, visuals.body and visuals.body_parts can " +
         "be toggled off per test. Not modelled: game binary hooks (ResolveEquipmentVisuals, ResolveSpawnEntityRequest, the " +
         "character render worker's colour and gradient taps), the ItemInfo colour copies, rendered 3D meshes, hide/blend masks, per-item colours (they need kiln.saves' instance " +
