@@ -370,6 +370,9 @@ pub(crate) fn test_junction(link: &Path, target: &Path) {
 }
 
 /// Replaces `path` atomically (contracts.md 1): `<name>.tmp` in the same folder, flushed, renamed over the target.
+/// Writers of one file in this process take turns ([`same_file_turn`]): the temporary file has one name, and a second
+/// writer's `File::create` truncated the first's while it wrote, so half a file could be renamed into place and the
+/// first's rename then failed.
 pub fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
     use std::io::Write;
     let dir = path.parent().ok_or_else(|| Error::invalid(format!("{}: no parent folder", path.display())))?;
@@ -378,6 +381,7 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
     let mut tmp_name = name.to_os_string();
     tmp_name.push(".tmp");
     let tmp = dir.join(tmp_name);
+    let _turn = same_file_turn(path);
     {
         let mut f = std::fs::File::create(&tmp).map_err(io_at(&tmp, "writing"))?;
         f.write_all(data).map_err(io_at(&tmp, "writing"))?;
@@ -386,6 +390,17 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
     rename_replace(&tmp, path).inspect_err(|_| {
         let _ = std::fs::remove_file(&tmp);
     })
+}
+
+/// A turn for writing `path` through its one temporary name, held until dropped: one of 64 locks, picked by the path
+/// with its letter case folded (one file under two spellings on Windows takes the same lock; two files that share a
+/// lock only wait for each other). Held only around one write, which takes no other turn, so it cannot deadlock.
+fn same_file_turn(path: &Path) -> std::sync::MutexGuard<'static, ()> {
+    use std::hash::{Hash, Hasher};
+    static TURNS: [std::sync::Mutex<()>; 64] = [const { std::sync::Mutex::new(()) }; 64];
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    path.as_os_str().to_string_lossy().to_lowercase().hash(&mut h);
+    TURNS[(h.finish() % 64) as usize].lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// [`write_atomic`] into a folder that is not Kiln's alone: a mod folder in the game (the player's own, or Kiln's copy
@@ -1027,6 +1042,31 @@ mod tests {
         assert_eq!(v["x"], 2);
         assert!(!d.join("a/b.json.tmp").exists());
         assert!(read_json::<serde_json::Value>(&d.join("none.json")).unwrap().is_none());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Two writers of one file at once in one process (two threads): they take turns, so neither truncates the other's
+    /// temporary file, nothing half-written is renamed into place, and no write fails.
+    #[test]
+    fn writers_of_one_file_at_once_never_mix_or_fail() {
+        let d = std::env::temp_dir().join(format!("km-util-race-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let f = d.join("kiln-pack.json");
+        let payload = |w: u8| vec![b'a' + w; 256 * 1024];
+        std::thread::scope(|s| {
+            for w in 0..4u8 {
+                let (f, data) = (&f, payload(w));
+                s.spawn(move || {
+                    for _ in 0..50 {
+                        write_atomic(f, &data).unwrap();
+                    }
+                });
+            }
+        });
+        let end = std::fs::read(&f).unwrap();
+        assert!((0..4).any(|w| end == payload(w)), "a whole write of one writer");
+        let left: Vec<_> = std::fs::read_dir(&d).unwrap().flatten().map(|e| e.file_name()).filter(|n| n != "kiln-pack.json").collect();
+        assert!(left.is_empty(), "no temporary file left: {left:?}");
         let _ = std::fs::remove_dir_all(&d);
     }
 
