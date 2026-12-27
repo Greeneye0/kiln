@@ -113,8 +113,8 @@ fn embedded_rules() -> CompatibilityRules {
 // known by identity: a path refused when it, or a folder on its way, is a folder of the game
 // root that is ShroudForge's by name (links followed); under Wine also when Wine's own Unix name
 // of the path lies in such a folder (a Unix link to a folder or file inside it). Names fold as
-// NTFS and Wine fold them (`same_folder::name_key`, never only ASCII). Any error but a missing
-// entry refuses.
+// NTFS and Wine fold them (`same_folder::name_key`, never only ASCII). Missing entries and
+// verified plain parents above the game on Windows are handled separately below.
 fn forbidden(path: &Path, game_root: &Path) -> Option<&'static str> {
     const FOLDER: &str = "Kiln mode never reads files in the game's shroudforge folder";
     if path
@@ -151,13 +151,16 @@ fn forbidden(path: &Path, game_root: &Path) -> Option<&'static str> {
         match identity(ancestor) {
             Ok(Some(id)) if protected.iter().any(|(_, p)| *p == id) => return Some(FOLDER),
             Ok(_) => {}
-            // Every protected folder already opened with FILE_READ_ATTRIBUTES in shroudforge_folders,
-            // so a strict ancestor whose attributes are denied (Windows error 5) cannot be one.
+            // Error 5 alone says nothing about identity. Allow only a plain parent of
+            // the game, with both the rules and all protected targets resolved inside
+            // the game. Keep walking in both spellings and refuse any ambiguity.
             #[cfg(windows)]
             Err(e)
-                if ancestor != absolute.as_path()
-                    && ancestor != real.as_path()
-                    && e.raw_os_error() == Some(5) => {}
+                if e.raw_os_error() == Some(5)
+                    && inside_root
+                    && ancestor != absolute && ancestor != real
+                    && !same_folder::under_wine()
+                    && plain_game_parent(ancestor, game_root, &root, &protected) => {}
             Err(_) => return Some("its location could not be resolved"),
         }
     }
@@ -188,6 +191,17 @@ fn forbidden(path: &Path, game_root: &Path) -> Option<&'static str> {
         }
     }
     None
+}
+
+#[cfg(windows)]
+fn plain_game_parent(ancestor: &Path, game: &Path, resolved_game: &Path, protected: &[(PathBuf, Identity)]) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    let above = |path: &Path| path != ancestor && path.starts_with(ancestor);
+    (above(resolved_game) || std::path::absolute(game).is_ok_and(|p| above(&p)))
+        && std::fs::symlink_metadata(ancestor).is_ok_and(|m| m.is_dir() && m.file_attributes() & 0x400 == 0)
+        && protected.iter().all(|(p, _)| {
+            p.canonicalize().is_ok_and(|target| target != resolved_game && target.starts_with(resolved_game))
+        })
 }
 
 // The identities of the game root's folders that are ShroudForge's by name (any case the game,
@@ -255,70 +269,18 @@ fn resolved(path: &Path) -> Option<std::path::PathBuf> {
 #[cfg(all(test, windows))]
 mod ancestor_acl_tests {
     use super::*;
-    use std::ffi::c_void;
-    use std::process::Command;
-
-    #[repr(C)]
-    struct Luid { low: u32, high: i32 }
-    #[repr(C)]
-    struct LuidAndAttributes { luid: Luid, attributes: u32 }
-    #[repr(C)]
-    struct TokenPrivileges { count: u32, privs: [LuidAndAttributes; 1] }
-
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn GetCurrentThread() -> *mut c_void;
-        fn CloseHandle(h: *mut c_void) -> i32;
-    }
-    #[link(name = "advapi32")]
-    unsafe extern "system" {
-        fn ImpersonateSelf(level: i32) -> i32;
-        fn RevertToSelf() -> i32;
-        fn OpenThreadToken(thread: *mut c_void, access: u32, open_as_self: i32, token: *mut *mut c_void) -> i32;
-        fn LookupPrivilegeValueW(sys: *const u16, name: *const u16, luid: *mut Luid) -> i32;
-        fn AdjustTokenPrivileges(token: *mut c_void, disable_all: i32, new_state: *const TokenPrivileges, len: u32, prev: *mut c_void, ret_len: *mut u32) -> i32;
-    }
-
-    struct ThreadGuard;
-    impl Drop for ThreadGuard {
-        fn drop(&mut self) { unsafe { RevertToSelf(); } }
+    mod acl {
+        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/ancestor_acl.rs"));
     }
 
     #[test]
     fn read_rules_tolerates_inaccessible_ancestor_above_game() {
-        let _priv_guard = unsafe {
-            if ImpersonateSelf(2) == 0 { return; }
-            let g = ThreadGuard;
-            let mut tok = std::ptr::null_mut();
-            if OpenThreadToken(GetCurrentThread(), 0x20 | 0x8, 1, &mut tok) != 0 {
-                for name in ["SeBackupPrivilege\0", "SeRestorePrivilege\0"] {
-                    let w: Vec<u16> = name.encode_utf16().collect();
-                    let mut luid = Luid { low: 0, high: 0 };
-                    if LookupPrivilegeValueW(std::ptr::null(), w.as_ptr(), &mut luid) != 0 {
-                        let tp = TokenPrivileges { count: 1, privs: [LuidAndAttributes { luid, attributes: 0 }] };
-                        AdjustTokenPrivileges(tok, 0, &tp, size_of::<TokenPrivileges>() as u32, std::ptr::null_mut(), std::ptr::null_mut());
-                    }
-                }
-                CloseHandle(tok);
-            }
-            g
-        };
-        let Ok(out) = Command::new("whoami").output() else { return };
-        let account = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        if account.is_empty() { return; }
-        struct Cleanup(PathBuf, String);
-        impl Drop for Cleanup {
-            fn drop(&mut self) {
-                let _ = Command::new("icacls").arg(&self.0).args(["/grant", &format!("{}:(OI)(CI)F", self.1), "/T", "/C", "/Q"]).output();
-                let _ = Command::new("icacls").arg(&self.0).args(["/reset", "/T", "/C", "/Q"]).output();
-                let _ = std::fs::remove_dir_all(&self.0);
-            }
+        if same_folder::under_wine() {
+            eprintln!("skipped: Wine does not enforce NTFS ACLs");
+            return;
         }
-        let temp_root = if Path::new("C:\\kiln-runner\\jobs").is_dir() { PathBuf::from("C:\\kiln-runner\\jobs") } else { std::env::temp_dir() };
-        let base = temp_root.join(format!("sfi-rules-anc-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
-        let _clean = Cleanup(base.clone(), account.clone());
-        let user = base.join("user");
+        let mut fixture = acl::Fixture::new("rules");
+        let user = fixture.base.join("user");
         let steam = user.join("steam");
         let game = steam.join("game");
         let sf = game.join("shroudforge");
@@ -327,13 +289,23 @@ mod ancestor_acl_tests {
         std::fs::create_dir_all(&kiln).unwrap();
         let rules = kiln.join("rules.json");
         std::fs::write(&rules, EMBEDDED_RULES).unwrap();
-        let _ = Command::new("icacls").arg(&steam).args(["/inheritance:d", "/Q"]).output();
-        let _ = Command::new("icacls").arg(&user).args(["/inheritance:r", "/grant:r", &format!("{account}:(WDAC)"), "/Q"]).output();
-        if identity(&user).is_ok() {
-            eprintln!("skipped: OS did not enforce no-RA ACL (Wine)");
-            return;
-        }
+        fixture.acl(&steam, &["/inheritance:d"]);
+        fixture.deny_attributes(&user);
+        assert_eq!(identity(&user).unwrap_err().raw_os_error(), Some(5));
         assert!(matches!(read_rules(&rules, &game), RulesRead::File { .. }), "no-RA ancestor above game must not refuse valid rules");
         assert!(matches!(read_rules(&sf.join("rules.json"), &game), RulesRead::Error(_)), "shroudforge folder must still be refused");
+
+        let alias = game.join("alias");
+        fixture.junction(&alias, &sf);
+        assert!(matches!(read_rules(&alias.join("rules.json"), &game), RulesRead::Error(_)));
+        fixture.acl(&rules, &["/inheritance:d"]);
+        fixture.deny_attributes(&kiln);
+        assert_eq!(identity(&kiln).unwrap_err().raw_os_error(), Some(5));
+        assert!(std::fs::read(&rules).is_ok());
+        assert!(matches!(read_rules(&rules, &game), RulesRead::Error(_)), "unresolved folder inside game");
+        fixture.acl(&kiln, &["/reset"]);
+        fixture.deny_attributes(&sf);
+        assert_eq!(identity(&sf).unwrap_err().raw_os_error(), Some(5));
+        assert!(matches!(read_rules(&rules, &game), RulesRead::Error(_)), "denied protected folder");
     }
 }

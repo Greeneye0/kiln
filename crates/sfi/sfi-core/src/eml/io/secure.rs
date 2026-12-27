@@ -664,7 +664,8 @@ mod platform {
         let volume = PathBuf::from(OsString::from_wide(&volume[..end]));
         Ok(fs::canonicalize(path)? == fs::canonicalize(volume)?)
     }
-    // Denying FILE_SHARE_DELETE pins every ancestor against rename/reparse replacement.
+    // Keep directory handles for the operation. Attribute access alone does not
+    // prevent a junction from being renamed, so never skip reparse verification.
     pub struct Directory {
         path: PathBuf,
         _guards: Vec<File>,
@@ -673,8 +674,7 @@ mod platform {
         let meta = f.metadata()?;
         if meta.file_attributes() & REPARSE_POINT != 0 {
             // Wine represents drive roots and Unix mount points as reparses.
-            // A volume boundary is not a redirector. Its no-follow handle
-            // denies write/delete, pinning the reparse itself during target use.
+            // Only a volume boundary may remain in the selected path.
             let boundary = if wine().is_some() {
                 wine_volume_boundary(&f, path)?
             } else {
@@ -769,10 +769,13 @@ mod platform {
             Err(e) => Err(e),
         }
     }
-    /// Pin an ancestor above the export root. Under Windows bypass traverse, an ancestor may deny
-    /// even FILE_READ_ATTRIBUTES (error 5): skip pinning that component rather than failing or
-    /// calling create_dir on it; on NTFS the root's own open handle holds real ancestors in place.
+    /// On NTFS an open descendant holds a plain ancestor in place. If an ancestor
+    /// denies even FILE_READ_ATTRIBUTES, require its by-name attributes to confirm
+    /// it is still a plain folder before proceeding to the next component.
     fn open_ancestor(path: &Path, create: bool) -> io::Result<Option<File>> {
+        if wine().is_some() {
+            return open_directory(path, create, false).map(Some);
+        }
         match OpenOptions::new()
             .access_mode(0x80)
             .share_mode(1)
@@ -780,7 +783,13 @@ mod platform {
             .open(path)
         {
             Ok(file) => verify_directory(file, path, false).map(Some),
-            Err(e) if e.raw_os_error() == Some(5) => Ok(None),
+            Err(e) if e.raw_os_error() == Some(5) => {
+                const DIRECTORY: u32 = 0x10;
+                match attributes(path)? {
+                    Some(a) if a & (DIRECTORY | REPARSE_POINT) == DIRECTORY => Ok(None),
+                    _ => Err(e),
+                }
+            }
             Err(_) if create => open_directory(path, true, false).map(Some),
             Err(e) => Err(e),
         }
@@ -892,74 +901,25 @@ mod platform {
             assert_eq!(error.kind(), io::ErrorKind::PermissionDenied, "{error}");
         }
 
+        mod acl {
+            include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/ancestor_acl.rs"));
+        }
+
         #[test]
         fn export_root_tolerates_inaccessible_ancestor_above_root() {
-            use std::process::Command;
-            #[repr(C)]
-            struct Luid { low: u32, high: i32 }
-            #[repr(C)]
-            struct LuidAndAttributes { luid: Luid, attributes: u32 }
-            #[repr(C)]
-            struct TokenPrivileges { count: u32, privs: [LuidAndAttributes; 1] }
-            #[link(name = "kernel32")]
-            unsafe extern "system" {
-                fn GetCurrentThread() -> *mut c_void;
-                fn CloseHandle(h: *mut c_void) -> i32;
+            if wine().is_some() {
+                eprintln!("skipped: Wine does not enforce NTFS ACLs");
+                return;
             }
-            #[link(name = "advapi32")]
-            unsafe extern "system" {
-                fn ImpersonateSelf(level: i32) -> i32;
-                fn RevertToSelf() -> i32;
-                fn OpenThreadToken(thread: *mut c_void, access: u32, open_as_self: i32, token: *mut *mut c_void) -> i32;
-                fn LookupPrivilegeValueW(sys: *const u16, name: *const u16, luid: *mut Luid) -> i32;
-                fn AdjustTokenPrivileges(token: *mut c_void, disable_all: i32, new_state: *const TokenPrivileges, len: u32, prev: *mut c_void, ret_len: *mut u32) -> i32;
-            }
-            struct ThreadGuard;
-            impl Drop for ThreadGuard {
-                fn drop(&mut self) { unsafe { RevertToSelf(); } }
-            }
-            let _priv_guard = unsafe {
-                if ImpersonateSelf(2) == 0 { return; }
-                let g = ThreadGuard;
-                let mut tok = std::ptr::null_mut();
-                if OpenThreadToken(GetCurrentThread(), 0x20 | 0x8, 1, &mut tok) != 0 {
-                    for name in ["SeBackupPrivilege\0", "SeRestorePrivilege\0"] {
-                        let w: Vec<u16> = name.encode_utf16().collect();
-                        let mut luid = Luid { low: 0, high: 0 };
-                        if LookupPrivilegeValueW(std::ptr::null(), w.as_ptr(), &mut luid) != 0 {
-                            let tp = TokenPrivileges { count: 1, privs: [LuidAndAttributes { luid, attributes: 0 }] };
-                            AdjustTokenPrivileges(tok, 0, &tp, size_of::<TokenPrivileges>() as u32, std::ptr::null_mut(), std::ptr::null_mut());
-                        }
-                    }
-                    CloseHandle(tok);
-                }
-                g
-            };
-            let Ok(out) = Command::new("whoami").output() else { return };
-            let account = String::from_utf8_lossy(&out.stdout).trim().to_string();
-            if account.is_empty() { return; }
-            struct Cleanup(PathBuf, String);
-            impl Drop for Cleanup {
-                fn drop(&mut self) {
-                    let _ = Command::new("icacls").arg(&self.0).args(["/grant", &format!("{}:(OI)(CI)F", self.1), "/T", "/C", "/Q"]).output();
-                    let _ = Command::new("icacls").arg(&self.0).args(["/reset", "/T", "/C", "/Q"]).output();
-                    let _ = fs::remove_dir_all(&self.0);
-                }
-            }
-            let temp_root = if Path::new("C:\\kiln-runner\\jobs").is_dir() { PathBuf::from("C:\\kiln-runner\\jobs") } else { std::env::temp_dir() };
-            let base = temp_root.join(format!("sfi-secure-anc-{}", std::process::id()));
-            let _ = fs::remove_dir_all(&base);
-            let _clean = Cleanup(base.clone(), account.clone());
-            let user = base.join("user");
+            let mut fixture = acl::Fixture::new("secure");
+            let user = fixture.base.join("user");
             let steam = user.join("steam");
             let export = steam.join("game").join("exports");
             fs::create_dir_all(&export).unwrap();
-            let _ = Command::new("icacls").arg(&steam).args(["/inheritance:d", "/Q"]).output();
-            let _ = Command::new("icacls").arg(&user).args(["/inheritance:r", "/grant:r", &format!("{account}:(WDAC)"), "/Q"]).output();
-            if OpenOptions::new().access_mode(0x80).share_mode(1).custom_flags(REPARSE | BACKUP).open(&user).is_ok() {
-                eprintln!("skipped: OS did not enforce no-RA ACL (Wine)");
-                return;
-            }
+            fixture.acl(&steam, &["/inheritance:d"]);
+            fixture.deny_attributes(&user);
+            let probe = |p: &Path| OpenOptions::new().access_mode(0x80).share_mode(1).custom_flags(REPARSE | BACKUP).open(p);
+            assert_eq!(probe(&user).unwrap_err().raw_os_error(), Some(5));
             let selected = select_root(&export).unwrap();
             let opened = Root::open(&selected, true);
             assert!(opened.is_ok(), "no-RA ancestor above export root must not fail Root::open: {:?}", opened.err());
@@ -970,8 +930,19 @@ mod platform {
             // Denied export root itself must still be refused
             let denied = steam.join("game").join("denied_exports");
             fs::create_dir_all(&denied).unwrap();
-            let _ = Command::new("icacls").arg(&denied).args(["/inheritance:r", "/grant:r", &format!("{account}:(WDAC)"), "/Q"]).output();
+            fixture.deny_attributes(&denied);
+            assert_eq!(probe(&denied).unwrap_err().raw_os_error(), Some(5));
             assert!(Root::open(&denied, false).is_err(), "denied export root itself must still fail");
+
+            // An export root chosen before a junction appeared must still reject it.
+            let link = fixture.base.join("linked");
+            let selected = select_root(&link.join("game/exports")).unwrap();
+            fixture.junction(&link, &steam);
+            assert!(Root::open(&selected, false).is_err());
+            fixture.deny_attributes(&link);
+            assert_eq!(probe(&link).unwrap_err().raw_os_error(), Some(5));
+            assert!(Root::open(&selected, false).is_err(), "denied junction must still fail");
+            assert!(Root::open(&selected, true).is_err(), "creation must still reject denied junction");
         }
     }
 }
