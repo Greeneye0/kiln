@@ -427,6 +427,27 @@ fn damaged_directory_in_a_zip_is_refused_before_publishing_its_mod() {
 
 #[cfg(feature = "zip")]
 #[test]
+fn password_protected_zip_is_refused_before_any_mod_is_published() {
+    let t = tmp("password");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let source = t.0.join("plain.kiln");
+    write_small_kiln(&source, "plain", "1.0.0");
+    let bad = t.0.join("password.zip");
+    write_outer_zip(&source, "plain.kiln", &bad);
+    let mut bytes = std::fs::read(&bad).unwrap();
+    let cd = bytes.windows(4).rposition(|w| w == b"PK\x01\x02").unwrap();
+    bytes[6] |= 1;
+    bytes[cd + 8] |= 1;
+    std::fs::write(&bad, bytes).unwrap();
+    let e = quick::add_with(&dirs, &game(&t.0), &[bad], false, &mut NoProgress).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Refused);
+    assert_eq!(e.detail.unwrap()["importLimit"], "zipPassword");
+    assert!(library::list(&dirs, None).unwrap().is_empty());
+    assert!(profile::list(&dirs).unwrap().is_empty());
+}
+
+#[cfg(feature = "zip")]
+#[test]
 fn damaged_zip_in_a_batch_does_not_hide_successful_mods() {
     let t = tmp("batch");
     let dirs = DataDirs::at(t.0.join("data"));
