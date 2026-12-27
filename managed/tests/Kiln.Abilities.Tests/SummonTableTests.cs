@@ -439,6 +439,17 @@ public sealed class SummonTableTests
     }
 
     [Fact]
+    public void A_reused_id_keeps_its_drops_even_before_the_next_sweep()
+    {
+        var rule = _t.AddRule(new SummonRule("mod:allies", 1, null, SummonOverflow.ReplaceOldest, SummonDespawn.Caster, null, "mod", NoLoot: true));
+        Cast(rule, 7, 5000);
+        _t.Tick();
+        Assert.True(_t.IsNoLoot(new EntityId(5000)));
+        var different = _w.Add(5000, dead: true);
+        Assert.False(_t.IsNoLoot(different));
+    }
+
+    [Fact]
     public void A_NoLoot_summon_found_dead_goes_to_the_drops_hook_once()
     {
         var died = new List<EntityId>();
