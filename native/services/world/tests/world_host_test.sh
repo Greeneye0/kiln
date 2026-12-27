@@ -35,6 +35,8 @@ origin_pp=(g++ -std=c++20 -E -D_WIN32 -I"$out/origin-stubs" -I"$here/../../../co
 "${origin_pp[@]}" -o "$out/origin-win.ii"
 grep -qF 'constexpr auto kOriginBudget = std::chrono::milliseconds(3);' "$out/origin-win.ii" ||
     { echo "placement_origins.cpp: a Windows build's origin scan deadline is not 3 ms" >&2; exit 1; }
+grep -qF 'constexpr auto kPositionBudget = std::chrono::milliseconds(8);' "$out/origin-win.ii" ||
+    { echo "placement_origins.cpp: a Windows build's combat batch deadline is not 8 ms" >&2; exit 1; }
 if "${origin_pp[@]}" -DKILN_WORLD_ORIGIN_BUDGET_MS=250 -o /dev/null 2>"$out/origin-win-budget.log" ||
     ! grep -qF 'KILN_WORLD_ORIGIN_BUDGET_MS is for host tests only' "$out/origin-win-budget.log"; then
     echo "placement_origins.cpp: a Windows build accepted the host tests' origin scan deadline" >&2; exit 1

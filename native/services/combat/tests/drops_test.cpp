@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <map>
+#include <string_view>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -205,7 +206,7 @@ struct SimWorld {
         return {fixed(p.x), fixed(p.y), fixed(p.z)};
     }
     // Drive the production column walker with a real bitmap, records, component bits and transform rows.
-    bool positions(KilnWorldOriginRow* rows, uint32_t capacity, uint32_t* count) {
+    KilnResult positions(KilnWorldOriginRow* rows, uint32_t capacity, uint32_t* count) {
         ++batches;
         using namespace origin_fixture;
         BigWorld map(static_cast<uint32_t>(ents.size()));
@@ -230,7 +231,8 @@ struct SimWorld {
         batch_rows += a.rows;
         *count = a.rows;
         if (mismatch && a.rows) rows[0].entity = 42;
-        return !fail_batch && a.status == KILN_WORLD_ORIGIN_CLEAR;
+        if (fail_batch) return kWorldRowsDeadline;
+        return a.status == KILN_WORLD_ORIGIN_CLEAR ? KILN_OK : KILN_ERR_UNAVAILABLE;
     }
     bool has_destroy_on_loot(uint32_t id) {
         ++comp_calls;
@@ -598,18 +600,118 @@ static void silent_add_and_late_movement() {
     scan_now();
     CHECK(w.find_calls == 1 && w.batches == 1 && !t.is_synced());
     w.fail_batch = false;
+    w.reset_counters();
+    scan_now();  // one full-only scan before another comparison
+    CHECK(!t.is_synced() && w.batches == 0);
     w.mismatch = true;
     scan_now();
-    CHECK(!t.is_synced()); // the full scan won, no unverified row can be used next time
+    CHECK(w.batches == 1 && !t.is_synced()); // the full scan won, no unverified row can be used next time
     w.mismatch = false;
     scan_now();
-    CHECK(t.is_synced());
+    scan_now();
+    CHECK(w.batches == 1 && !t.is_synced());
+    scan_now();
+    CHECK(w.batches == 2 && t.is_synced());
     w.mismatch = true;
     scan_now();
     CHECK(!t.is_synced()); // malformed near row, including after a successful initial check
 }
 
+// Match the full scan across a long run of refusals and both transitions. Even an unusable
+// reader can return a complete-looking prefix. Never spend a second traversal on every scan.
+static void rejected_batches_back_off(bool disagree, bool steady) {
+    SimWorld w;
+    w.start_feed();
+    w.reverse_map = true;
+    LootTracker t;
+    const LootTracker::Locations watched{{kCorpse, {0, 0, 0}}, {kOther, {2, 0, 0}}};
+    const std::vector<uint32_t> order{kCorpse, kOther};
+    Corpses actual, expected;
+    for (const auto& [id, at] : watched) {
+        actual[id].at = at;
+        actual[id].at_ms = id == kOther ? 2 : 1;
+    }
+    expected = actual;
+    LootTracker::Locations got, want;
+    auto check = [&] {
+        w.reset_counters();
+        CHECK(t.collect_nearby(watched, w, got));
+        w.oracle_nearby(watched, want);
+        CHECK(same_near(got, want));
+        const auto events = run_corpse_scan(w, actual, order, got);
+        CHECK(events == run_corpse_scan(w, expected, order, want));
+        return events;
+    };
+    w.spawn(6000, {1, 0, 0}, true, true);
+    if (steady) {
+        check();
+        CHECK(t.is_synced());
+    }
+    w.fail_batch = !disagree;
+    w.mismatch = disagree;
+    unsigned attempts = 0;
+    for (uint32_t i = 0; i < 108; ++i) {
+        if (i == 1) w.spawn(6001, {1, 0, 0}, true, true);
+        if (i == 2) w.spawn(6002, {-1, 0, 0}, true, true);
+        if (i == 4) w.spawn(6003, {100, 0, 0}, true, true);
+        if (i == 5) w.ents[6003].pos.x = -4;
+        auto events = check();
+        CHECK(!t.is_synced() && w.find_calls == 1);
+        if (!disagree) CHECK(t.reason() && std::string_view(t.reason()).find("deadline") != std::string_view::npos);
+        else CHECK(t.reason() && std::string_view(t.reason()).find("disagree") != std::string_view::npos);
+        attempts += w.batches;
+        if (i == 2) {
+            CHECK(events == std::vector<DropEvent>({{kOther, 6001}}));
+            for (Corpses* c : {&actual, &expected})
+                CHECK(claim(*c, 6002, nullptr, [](uint32_t) { return true; }, [](uint32_t) { return false; }) == kCorpse);
+        } else if (i == 6) {
+            CHECK(events == std::vector<DropEvent>({{kCorpse, 6003}}));
+        } else CHECK(events.empty());
+    }
+    std::printf("rejected batches: mismatch=%d steady=%d attempts=%u/108\n", disagree, steady, attempts);
+    CHECK(attempts >= 2 && attempts <= 10);
+    w.fail_batch = w.mismatch = false;
+    for (int i = 0; i < 33 && !t.is_synced(); ++i) check();
+    CHECK(t.is_synced() && w.find_calls == 1 && w.batches == 1);
+    w.spawn(6004, {1, 0, 0}, true, true);
+    CHECK(check().empty() && w.find_calls == 0 && w.batches == 1);
+    w.fail_batch = true;
+    CHECK(check() == std::vector<DropEvent>({{kOther, 6004}}));
+    w.fail_batch = false;
+    t.clear();  // a different world must not inherit a delay
+    CHECK(check().empty() && t.is_synced() && w.batches == 1);
+}
+
+// A busy server may lose the feed every time, or only be fast enough after find warmed
+// the map. Neither case may alternate verification and fallback indefinitely.
+static void no_fast_pass_between_comparisons(bool lose_feed) {
+    SimWorld w;
+    w.start_feed();
+    w.spawn(6100, {1, 0, 0}, true, true);
+    LootTracker t;
+    const LootTracker::Locations watched{{kCorpse, {0, 0, 0}}};
+    LootTracker::Locations got, want;
+    for (int i = 0; i < 108; ++i) {
+        if (lose_feed) w.invalidate_feed();
+        else w.fail_batch = t.is_synced();
+        w.ents[6100].pos.x = i % 2 ? 0 : 100;
+        CHECK(t.collect_nearby(watched, w, got));
+        w.oracle_nearby(watched, want);
+        CHECK(same_near(got, want));
+    }
+    std::printf("no fast pass: feed loss=%d attempts=%u/108\n", lose_feed, w.batches);
+    CHECK(w.find_calls == 108 && w.batches <= 18);
+    w.fail_batch = false;
+    w.reset_counters();
+    for (int i = 0; i < 34; ++i) CHECK(t.collect_nearby(watched, w, got));
+    CHECK(t.is_synced() && w.find_calls < 34);
+}
+
 int main() {
+    no_fast_pass_between_comparisons(false);
+    no_fast_pass_between_comparisons(true);
+    for (bool disagree : {false, true})
+        for (bool steady : {false, true}) rejected_batches_back_off(disagree, steady);
     silent_add_and_late_movement();
     baseline_and_second_sighting();
     corpse_with_an_inventory_at_death_still_counts();

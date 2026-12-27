@@ -8,6 +8,7 @@
 #include "services/kiln_world.h"
 #include <cstdio>
 #include <mutex>
+#include <string>
 
 namespace {
 using kc::drops::Corpse;
@@ -43,7 +44,13 @@ KilnCombatEvent blank(uint32_t kind) {
     e.kind = kind;
     return e;
 }
-#define LOGI(...) ((void)0)
+std::vector<std::string> messages;
+void LOGI(const char* message) { messages.emplace_back(message); }
+void LOGI(const char* format, const char* reason) {
+    char text[256];
+    std::snprintf(text, sizeof text, format, reason);
+    messages.emplace_back(text);
+}
 #include "drop_watch_under_test.h"
 
 std::vector<KilnCombatEvent> pre(uint64_t step, uint32_t interest) {
@@ -165,6 +172,10 @@ int main() {
     const int final_batches = batches;
     pre(156, drops);
     check(g_corpses.empty() && batches == final_batches, "the next scan expires the watch and idle Pre reads no rows");
+    check(messages == std::vector<std::string>{
+              "corpse drops: using the full scan (position service unavailable)",
+              "corpse drops: live position batch agrees with the full scan"},
+          "each path is logged once and the first refusal names the cause");
     std::printf("drop_watch_test: %d failure(s)\n", failures);
     return failures != 0;
 }

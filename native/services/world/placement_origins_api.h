@@ -37,6 +37,14 @@ struct KilnWorldOriginRow {
     KilnEntity entity;
     KilnVec3 position;
 };
+// Private failure codes for positions only. Like every other failure they leave count zero.
+enum : KilnResult {
+    kWorldRowsDeadline = -1,
+    kWorldRowsLimit = -2,
+    kWorldRowsClock = -3,
+    kWorldRowsLayout = -4,
+    kWorldRowsUnreadable = -5,
+};
 struct KilnWorldOriginRowsApi {
     KilnWorldPlacementOriginApi base;
     KilnResult(KILN_CALL* positions)(uint32_t component, KilnWorldOriginRow* rows, uint32_t capacity, uint32_t* count);
