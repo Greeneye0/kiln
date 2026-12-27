@@ -446,6 +446,7 @@ internal static class QuestPlaces
         public required QuestHolder Holder;
         public required QuestRecord Record;
         public required string Tag;
+        public readonly long Session = Lifecycle.ServerSession;
         public WorldPosition Site;
         public readonly List<EntityRef> Alive = [];
         public int Attempts;
@@ -454,6 +455,8 @@ internal static class QuestPlaces
     }
 
     private static readonly List<Encounter> Encounters = [];
+    internal static Func<string, Task<EntityId>>? SpawnForTests;
+    internal static Func<EntityId, bool>? RemoveForTests;
     private static readonly HashSet<uint> Died = [];
     private static bool _deathsHooked;
 
@@ -530,10 +533,12 @@ internal static class QuestPlaces
                 }
                 var at = ground ?? e.Site;
                 var session = Lifecycle.ServerSession;
-                var id = await Spawn.Entity(e.Spec.Template, new WorldPosition(at.X, at.Y + 0.2, at.Z), (float)(a * 57.3 % 360), new SpawnOptions
+                var spawning = SpawnForTests is { } spawn ? spawn(e.Spec.Template) : Spawn.Entity(e.Spec.Template,
+                    new WorldPosition(at.X, at.Y + 0.2, at.Z), (float)(a * 57.3 % 360), new SpawnOptions
                 {
                     Tag = e.Tag, Flags = SpawnFlags.Transient, Level = e.Spec.Level,
-                }).OnTick();
+                });
+                var id = await spawning.OnTick();
                 if (session != Lifecycle.ServerSession) break;  // another world runs now: it gets none of the last one's
                 e.Alive.Add(QuestObjectives.Capture(id));
                 Died.Remove(id.Value);  // a death noted under this id was another creature's: this one is new
@@ -554,12 +559,17 @@ internal static class QuestPlaces
         }
     }
 
+    // A missing stamp is inconclusive for kill credit, but never authority to destroy a body.
+    private static bool RemoveCreature(EntityRef saved) =>
+        saved.HasSerial && !Died.Contains(saved.Id.Value) && QuestObjectives.SerialOf(saved.Id) == saved.Serial &&
+        (RemoveForTests?.Invoke(saved.Id) ?? Spawn.Destroy(saved.Id));
+
     private static void End(Encounter e, string why)
     {
         Encounters.Remove(e);
         var left = 0;
         foreach (var saved in e.Alive)
-            if (!QuestObjectives.Replaced(saved) && Spawn.Exists(saved.Id) && !Died.Contains(saved.Id.Value) && Spawn.Destroy(saved.Id)) left++;
+            if (e.Session == Lifecycle.ServerSession && RemoveCreature(saved)) left++;
         if (left > 0) QuestsInternals.Info($"{e.Holder.Key} {e.Quest.FullId} step {e.Step.Id}: {why}: {left} {e.Spec.Template} removed");
     }
 
