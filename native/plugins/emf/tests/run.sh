@@ -7,7 +7,6 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 : "${KILN_OUT:=$here/../../../build}"
 export KILN_OUT
-export PIPE_CORES=${PIPE_CORES:-$(nproc)}
 for part in diff_attr_test program_component_test mod_switch_settings_test settings_schema_test \
     host_model_test host_services_test conformance_test conformance_more_test timing_test; do
     bash "$here/$part.sh"
