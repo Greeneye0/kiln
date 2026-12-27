@@ -566,9 +566,13 @@ void test_concurrent_swap_tsan() {
     swap.publish(m.orig_coll, h1);
 
     std::atomic<bool> stop{false};
+    std::atomic<int> started{0};
     std::atomic<uint64_t> bad{0};
     auto reader = [&] {
-        while (!stop.load(std::memory_order_relaxed)) {
+        started.fetch_add(1, std::memory_order_release);
+        uint64_t iters = 0;
+        while (!stop.load(std::memory_order_acquire) || iters < 500) {
+            ++iters;
             KilnRegisters regs{};
             regs.r8 = m.orig_coll;
             regs.r12 = m.orig_coll;
@@ -584,12 +588,14 @@ void test_concurrent_swap_tsan() {
     };
 
     std::thread t1(reader), t2(reader);
-    for (int i = 0; i < 2000; ++i) {
+    while (started.load(std::memory_order_acquire) < 2) std::this_thread::yield();
+    for (int i = 0; i < 10000; ++i) {
         if (i % 3 == 0) swap.publish(m.orig_coll, h1);
         else if (i % 3 == 1) swap.publish(m.orig_coll, h2);
         else swap.publish(m.orig_coll, 0);
     }
-    stop.store(true, std::memory_order_relaxed);
+    swap.publish(m.orig_coll, h2);
+    stop.store(true, std::memory_order_release);
     t1.join();
     t2.join();
     check(bad.load() == 0 && swap.swaps() > 0, "concurrent CaptureSwapState publish + read is race-free");
