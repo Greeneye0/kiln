@@ -82,8 +82,8 @@ struct Row {
     What what = What::Refused;
     Refuse why = Refuse::No;
     double at[3] = {};  // where the container stands
-    Guid16 target;      // What::Bigger: the template that takes its place
-    uint64_t step = 0;
+    Guid16 target;      // resulting template, unchanged for stock
+    uint32_t step = 0, incarnation = 0;
 };
 static_assert(sizeof(Row) == 64);  // kiln-game-value: not a game value: Kiln's own row (KilnContainerUpgrade)
 

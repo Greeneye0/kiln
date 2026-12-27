@@ -32,14 +32,16 @@ constexpr uint32_t kMaxFilters = 65536;   // filters of either kind
 constexpr size_t kMaxRefusals = 256;      // rows waiting for the tick thread
 
 struct Filter {
+    uint32_t incarnation = 0;  // placed filters only
     std::vector<uint32_t> items;  // sorted, no duplicates, no 0
     bool takes(uint32_t item) const { return std::binary_search(items.begin(), items.end(), item); }
 };
 using FilterRef = std::shared_ptr<const Filter>;
 
-inline FilterRef make_filter(const uint32_t* items, uint32_t n) {
+inline FilterRef make_filter(const uint32_t* items, uint32_t n, uint32_t incarnation = 0) {
     auto f = std::make_shared<Filter>();
-    f->items.assign(items, items + n);
+    f->incarnation = incarnation;
+    if (n) f->items.assign(items, items + n);
     std::sort(f->items.begin(), f->items.end());
     f->items.erase(std::unique(f->items.begin(), f->items.end()), f->items.end());
     f->items.erase(std::remove(f->items.begin(), f->items.end(), 0u), f->items.end());

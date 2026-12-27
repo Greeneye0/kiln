@@ -162,7 +162,13 @@ internal static class ContainerRuntime
     /// <summary>A container of this template that comes to stand here brings its items with it (an upgrade): it gets no first fill.</summary>
     internal static void MarkFilled(Guid template, WorldPosition at)
     {
-        if (Book(out var book)) book.Filled.TryAdd(Spot(template, at), 0);
+        if (!Book(out var book)) return;
+        var spot = Spot(template, at);
+        book.Filled.TryAdd(spot, 0);
+        // The first-fill search can run earlier in this tick. Retract its roll before Pump submits a give.
+        if (Active.TryGetValue(spot, out var work) && work.Transaction != null) return;
+        Active.Remove(spot);
+        book.Pending.Remove(spot);
     }
 
     private static void OnTick(ulong step)

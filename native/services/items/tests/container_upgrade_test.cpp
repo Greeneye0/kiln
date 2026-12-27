@@ -267,7 +267,7 @@ void crafting_stock() {
     CHECK(p.reached && !p.spawned && p.back && commits == 1 && stock[501] == 1);
     CHECK(!double_finish && !rollbacks && bag == 7 && chest == 3);
     auto r = rows();
-    CHECK(r.size() == 1 && r[0].what == KILN_UPGRADE_STOCK && r[0].container == 501 && r[0].target[0] == 1);
+    CHECK(r.size() == 1 && r[0].what == KILN_UPGRADE_STOCK && r[0].container == 501 && r[0].target[0] == 1 && r[0].incarnation == 42);
     // pressed twice: paid once
     Press again(501, 78, 1);
     again.run();
@@ -440,6 +440,7 @@ void items_log(int, const char*, ...) {}
 const KilnApi* items_api() { return &fake_api; }
 KilnOwner items_owner() { return 1; }
 uintptr_t items_server_world() { return hosting ? reinterpret_cast<uintptr_t>(world_mem) : 0; }
+uint32_t stations_incarnation(KilnEntity) { return 42; }
 bool commit_rolls_back(const uint8_t*) { return rolls; }
 bool stations_place(KilnEntity, KilnVec3* at, int32_t* base) {
     *at = {1, 2, 3};

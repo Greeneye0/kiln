@@ -37,6 +37,7 @@ public sealed partial class ContainerRulesTests : IDisposable
         public bool Exists(EntityId entity) => Chests.ContainsKey(entity.Value);
         public readonly Dictionary<uint, uint> Lives = [];
         public uint Incarnation(EntityId entity) => Exists(entity) ? Lives.GetValueOrDefault(entity.Value, 1u) : 0;
+        public WorldPosition? Position(EntityId entity) => Chests.TryGetValue(entity.Value, out var c) ? c.At : null;
         public Guid? Template(EntityId entity) => Chests.TryGetValue(entity.Value, out var c) ? c.Template : null;
         public bool? InBase(EntityId entity) => InBases.Contains(entity.Value);
         public bool InStock(EntityId entity) => InStocks.Contains(entity.Value);

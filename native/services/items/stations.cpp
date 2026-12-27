@@ -7996,6 +7996,11 @@ bool deposit_accepts(KilnEntity player, KilnEntity chest) {
     return takes_deposits(d, own);
 }
 
+uint32_t stations_incarnation(KilnEntity entity) {
+    uint32_t stamp = 0;
+    return g_chest_lifetime && g_chest_lifetime->current(entity, &stamp) == KILN_OK ? stamp : 0;
+}
+
 bool stations_place(KilnEntity e, KilnVec3* at, int32_t* base) {
     *base = -1;
     uint8_t tr[kw::kTransformMinSize];

@@ -34,6 +34,8 @@ internal interface IContainerWorld
     /// <summary>Null: a container; else why it is none.</summary>
     string? NoContainer(EntityId entity);
     bool Exists(EntityId entity);
+    uint Incarnation(EntityId entity);
+    WorldPosition? Position(EntityId entity);
     Guid? Template(EntityId entity);
     /// <summary>It stands in a base; null: not known now.</summary>
     bool? InBase(EntityId entity);
@@ -84,7 +86,9 @@ internal static class ContainerRules
 
     private static readonly object Gate = new();  // Kinds: a mod's blocks compile off the tick thread
     private static readonly Dictionary<Guid, Kind> Kinds = [];
+    private static readonly HashSet<string> Unloaded = [];
     private static readonly Dictionary<uint, List<Rule>> Placed = [];
+    private static readonly Dictionary<uint, uint> Lives = [];
     private static readonly Dictionary<ItemSelector, Sel> Selectors = [];
     private static readonly Dictionary<Guid, uint[]> KindsSet = [];
     private static readonly Dictionary<uint, uint[]> PlacedSet = [];
@@ -151,14 +155,27 @@ internal static class ContainerRules
         lock (Gate)
         {
             foreach (var t in Kinds.Where(x => x.Value.Mod == mod).Select(x => x.Key).ToList()) Kinds.Remove(t);
+            if (_tick is not null) Unloaded.Add(mod);
             _dirty = true;
+        }
+    }
+
+    private static void ForgetSessions()
+    {
+        string[] gone;
+        lock (Gate)
+        {
+            if (Unloaded.Count == 0) return;
+            gone = [.. Unloaded];
+            Unloaded.Clear();
         }
         // A block must supply its session settings again on reload. Only explicit, saved overrides can come back.
         foreach (var (id, rules) in Placed.ToList())
         {
-            rules.RemoveAll(r => r.Mod == mod && !r.Keep);
-            if (rules.Count == 0) Placed.Remove(id);
+            rules.RemoveAll(r => !r.Keep && gone.Contains(r.Mod));
+            if (rules.Count == 0) Remove(id);
         }
+        _dirty = true;
     }
 
     /// <summary>The one way in for a placed container's filter, by entity. <paramref name="keep"/>: with the world (a mod's call);
@@ -207,29 +224,57 @@ internal static class ContainerRules
     {
         Boot();
         EnsureTick();
+        ForgetSessions();
+        CheckLife(entity);
         if (!Placed.TryGetValue(entity.Value, out var rules)) Placed[entity.Value] = rules = [];
         var at = rules.FindIndex(r => r.Mod == mod && r.Keep == keep);
         var now = change(at >= 0 ? rules[at] : new Rule(mod, keep), ++_seq);
         if (at >= 0) rules.RemoveAt(at);
         if (!now.Empty) rules.Add(now);
-        if (rules.Count == 0) Placed.Remove(entity.Value);
+        if (rules.Count == 0) Remove(entity.Value);
         _dirty = true;
         return keep && Save(entity, rules);
     }
 
-    /// <summary>What is set on this one container, for the container that takes its place.</summary>
-    internal static List<Rule> RulesOf(EntityId entity) => Placed.TryGetValue(entity.Value, out var rules) ? [.. rules] : [];
-
-    /// <summary>The container that took <paramref name="old"/>'s place gets what was set on it. False: some of it is not kept with the world.</summary>
-    internal static bool TakeOver(EntityId old, EntityId now, List<Rule> rules)
+    private static void Remove(uint id)
     {
-        Placed.Remove(old.Value);
-        // what the new one was given in the moment since it stands counts before the old one's
-        var have = RulesOf(now);
-        have.AddRange(rules.Where(r => !have.Exists(h => h.Mod == r.Mod && h.Keep == r.Keep)));
-        Placed[now.Value] = have;
+        Lives.Remove(id);
+        if (!Placed.Remove(id)) return;
+        if (PlacedSet.Remove(id)) Filters.DropPlaced(id);
+        if (StockSet.Remove(id)) Stock.Set(id, null, null);
         _dirty = true;
-        return !have.Exists(r => r.Keep) || Save(now, have);
+    }
+
+    private static void CheckLife(EntityId entity, bool writing = true)
+    {
+        var life = World.Incarnation(entity);
+        if (life == 0) return;
+        if (Lives.TryGetValue(entity.Value, out var was) && was != life) Remove(entity.Value);
+        if (writing || Placed.ContainsKey(entity.Value)) Lives[entity.Value] = life;
+    }
+
+    /// <summary>Detach once, when the old container goes. Defaults belong to the old block.</summary>
+    internal static List<Rule> Detach(EntityId old, uint life)
+    {
+        if (!Placed.TryGetValue(old.Value, out var rules) ||
+            (life != 0 && Lives.TryGetValue(old.Value, out var was) && was != life)) return [];
+        Remove(old.Value);
+        return rules.FindAll(r => r.Keep);
+    }
+
+    /// <summary>Merge by field. The new container may have been given a value before we found it.</summary>
+    internal static bool TakeOver(EntityId now, List<Rule> rules)
+    {
+        CheckLife(now);
+        if (!Placed.TryGetValue(now.Value, out var have)) Placed[now.Value] = have = [];
+        foreach (var old in rules)
+        {
+            var i = have.FindIndex(r => r.Keep && r.Mod == old.Mod);
+            if (i < 0) have.Add(old);
+            else have[i] = old with { Accepts = have[i].Accepts ?? old.Accepts, Stock = have[i].Stock ?? old.Stock, Deposit = have[i].Deposit ?? old.Deposit };
+        }
+        _dirty = true;
+        return Save(now, have);
     }
 
     /// <summary>Its own crafting stock setting; null: as its kind.</summary>
@@ -239,6 +284,8 @@ internal static class ContainerRules
     private static (Value<T> Value, bool Own)? Pick<T>(uint entity, Func<Rule, Value<T>?> of)
     {
         if (!Placed.TryGetValue(entity, out var rules)) return null;
+        CheckLife(new EntityId(entity), writing: false);
+        if (!Placed.ContainsKey(entity)) return null;
         (Value<T> Value, bool Own)? best = null;
         foreach (var r in rules)
             if (of(r) is { } v && (r.Mod.Length == 0 || World.ModLoaded(r.Mod)) &&
@@ -258,6 +305,7 @@ internal static class ContainerRules
     internal static ContainerSettings? Of(EntityId entity)
     {
         if (!World.Running || World.NoContainer(entity) is not null) return null;
+        ForgetSessions();
         var (accepts, own) = Now(entity.Value);
         var (bigger, stock) = ContainerUpgrades.Offers(entity);
         return new(entity, accepts, own, OwnStock(entity), Pick(entity.Value, r => r.Deposit)?.Value.Is, bigger, stock);
@@ -314,6 +362,7 @@ internal static class ContainerRules
             return;
         }
         if (read.Count == 0) return;
+        CheckLife(entity);
         if (Placed.TryGetValue(entity.Value, out var have)) read.AddRange(have.Where(h => !h.Keep || read.All(r => r.Mod != h.Mod)));
         Placed[entity.Value] = read;
         _dirty = true;
@@ -355,6 +404,7 @@ internal static class ContainerRules
     private static void Close()
     {
         Placed.Clear();
+        Lives.Clear();
         PlacedSet.Clear();  // kiln-items drops them with the world
         StockSet.Clear();
         ContainerUpgrades.Close();
@@ -379,7 +429,7 @@ internal static class ContainerRules
                 _adoptLooks++;
                 Adopt();
             }
-            foreach (var gone in Placed.Keys.Where(e => !World.Exists(new EntityId(e))).ToList()) Placed.Remove(gone);
+            foreach (var gone in Placed.Keys.Where(e => !World.Exists(new EntityId(e))).ToList()) Remove(gone);
             _dirty = true;  // a mod came or went
         }
         Resolve(step);
@@ -429,6 +479,7 @@ internal static class ContainerRules
     // Brings kiln-items to what counts now.
     private static void Apply()
     {
+        ForgetSessions();
         _dirty = false;
         ApplyStock();
         ApplyFilters();
@@ -523,10 +574,12 @@ internal static class ContainerRules
         lock (Gate)
         {
             Kinds.Clear();
+            Unloaded.Clear();
             _tick?.Dispose();
             _tick = null;
         }
         Placed.Clear();
+        Lives.Clear();
         Selectors.Clear();
         KindsSet.Clear();
         PlacedSet.Clear();
@@ -618,6 +671,14 @@ internal sealed class ContainerGame : IContainerWorld
     {
         try { return Spawn.Exists(entity); }
         catch (Exception e) when (Expected(e)) { return true; }  // not known now: nothing is let go
+    }
+
+    public uint Incarnation(EntityId entity) => unchecked((uint)(IdentitySources.Incarnations?.StampOf(entity) ?? 0));
+
+    public WorldPosition? Position(EntityId entity)
+    {
+        try { return Kiln.World.Position(entity); }
+        catch (Exception e) when (Expected(e)) { return null; }
     }
 
     public Guid? Template(EntityId entity)

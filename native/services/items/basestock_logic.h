@@ -104,20 +104,22 @@ private:
 struct Placed {
     int8_t stock = -1;    // crafting stock: -1 as its template, 0 no, 1 yes
     int8_t deposit = -1;  // the area deposit: the same
+    uint32_t incarnation = 0;
 };
 class PlacedValues {
 public:
     explicit PlacedValues(uint32_t capacity = kMaxPlaced) : capacity_(capacity) {}
-    KilnResult set(uint32_t entity, int32_t stock, int32_t deposit) {
+    KilnResult set(uint32_t entity, int32_t stock, int32_t deposit, uint32_t incarnation = 0) {
         if (!entity || stock < -1 || stock > 1 || deposit < -1 || deposit > 1) return KILN_ERR_INVALID_ARGUMENT;
-        const Placed now{static_cast<int8_t>(stock), static_cast<int8_t>(deposit)};
+        const Placed now{static_cast<int8_t>(stock), static_cast<int8_t>(deposit), incarnation};
         const auto it = m_.find(entity);
         if (stock < 0 && deposit < 0) {
             if (it != m_.end()) m_.erase(it), ++version_;
             return KILN_OK;
         }
         if (it != m_.end()) {
-            if (it->second.stock != now.stock || it->second.deposit != now.deposit) it->second = now, ++version_;
+            if (it->second.stock != now.stock || it->second.deposit != now.deposit || it->second.incarnation != incarnation)
+                it->second = now, ++version_;
             return KILN_OK;
         }
         if (m_.size() >= capacity_) return KILN_ERR_BUFFER_TOO_SMALL;
@@ -130,13 +132,22 @@ public:
         m_.clear();
         ++version_;
     }
-    int32_t stock(uint32_t entity) const {
-        const auto it = m_.find(entity);
-        return it == m_.end() ? -1 : it->second.stock;
+    template<class Current>
+    void prune(Current current) {
+        for (auto it = m_.begin(); it != m_.end();) {
+            const uint32_t stamp = it->second.incarnation;
+            const uint32_t now = stamp ? current(it->first) : 0;
+            if (now && now != stamp) it = m_.erase(it), ++version_;
+            else ++it;
+        }
     }
-    int32_t deposit(uint32_t entity) const {
+    int32_t stock(uint32_t entity, uint32_t stamp = 0) const {
         const auto it = m_.find(entity);
-        return it == m_.end() ? -1 : it->second.deposit;
+        return it == m_.end() || (it->second.incarnation && it->second.incarnation != stamp) ? -1 : it->second.stock;
+    }
+    int32_t deposit(uint32_t entity, uint32_t stamp = 0) const {
+        const auto it = m_.find(entity);
+        return it == m_.end() || (it->second.incarnation && it->second.incarnation != stamp) ? -1 : it->second.deposit;
     }
     uint64_t version() const { return version_; }
     const std::map<uint32_t, Placed>& all() const { return m_; }

@@ -172,7 +172,9 @@ void on_request(Actions::ModifyEvent& ev) {
     Row row;
     row.container = r.container;
     row.player = r.player;
-    row.step = g_step.load(std::memory_order_relaxed);
+    row.step = static_cast<uint32_t>(g_step.load(std::memory_order_relaxed));
+    row.incarnation = stations_incarnation(r.container);
+    row.target = r.target;
     if (!stations_place(r.container, &at, &facts.base)) {
         ev.mayEdit = 0;  // no safe way to identify its replacement
         row.why = Refuse::StockOff;
@@ -182,7 +184,6 @@ void on_request(Actions::ModifyEvent& ev) {
     if (ask == Ask::Bigger) {
         uint32_t links[kLinks];
         facts.own_page = !read_links(world, r.container, &links) || own_page(links, r.container);
-        row.target = r.target;
     } else {
         facts.stock_ok = basestock_can_add();
         facts.stock_now = basestock_is_stock(r.container, guid.b);

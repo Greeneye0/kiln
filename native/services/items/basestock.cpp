@@ -39,6 +39,7 @@
 
 #include "basestock_internal.h"
 #include "basestock_logic.h"
+#include "stations.h"
 #include "entity_template.h"
 #include "game_functions/items.g.h"
 #include "game_functions/stations.g.h"
@@ -794,6 +795,7 @@ void world_pre(int kind, uintptr_t world) {
         // and a hosting player's own client world, the values of this process (in process: nothing is sent to itself)
         const bool remote = kind == 1 && !items_server_world();
         const Values& src = remote ? g_remote : g_values;
+        if (kind == 0) g_placed.prune(stations_incarnation);
         const PlacedValues& own = remote ? g_remote_placed : g_placed;
         const uint64_t v = (src.version() + own.version()) * 2 + (remote ? 1 : 0);  // both only ever rise
         const uint32_t gen = g_guard_gen.load();
@@ -1110,11 +1112,11 @@ void basestock_server_closed() {
 // ---- one placed container (since 1.0; kiln.internal.containers) ----
 KilnResult basestock_set_placed(uint32_t entity, int32_t stock, int32_t deposit) {
     const uint32_t status = g_status.load();
-    if (!set_accepts(status, stock)) return KILN_ERR_UNAVAILABLE;
+    if ((stock >= 0 || deposit >= 0) && !set_accepts(status, stock)) return KILN_ERR_UNAVAILABLE;
     if (stock == 1 && !adds_apply(status)) return KILN_ERR_UNAVAILABLE;
     if (deposit >= 0 && !install_reads()) return KILN_ERR_UNAVAILABLE;
     std::lock_guard lock(g_mu);
-    const KilnResult rc = g_placed.set(entity, stock, deposit);
+    const KilnResult rc = g_placed.set(entity, stock, deposit, stations_incarnation(entity));
     bool any = false;
     for (const auto& [id, v] : g_placed.all()) any = any || v.deposit >= 0;
     g_any_deposit.store(any, std::memory_order_release);
@@ -1123,21 +1125,22 @@ KilnResult basestock_set_placed(uint32_t entity, int32_t stock, int32_t deposit)
 int32_t basestock_placed_deposit(uint32_t entity) {
     if (!g_any_deposit.load(std::memory_order_acquire)) return -1;
     std::lock_guard lock(g_mu);
-    return g_placed.deposit(entity);
+    return g_placed.deposit(entity, stations_incarnation(entity));
 }
 KilnResult basestock_set_placed_stock(uint32_t entity, int32_t stock, int32_t* before) {
     const uint32_t status = g_status.load();
     if (!set_accepts(status, stock) || (stock == 1 && !adds_apply(status))) return KILN_ERR_UNAVAILABLE;
     std::lock_guard lock(g_mu);
-    if (before) *before = g_placed.stock(entity);
-    return g_placed.set(entity, stock, g_placed.deposit(entity));
+    const uint32_t stamp = stations_incarnation(entity);
+    if (before) *before = g_placed.stock(entity, stamp);
+    return g_placed.set(entity, stock, g_placed.deposit(entity, stamp), stamp);
 }
 bool basestock_is_stock(uint32_t entity, const uint8_t* guid) {
     Guid g;
     std::memcpy(g.b, guid, 16);
     const bool remote = !items_server_world();
     std::lock_guard lock(g_mu);
-    const int32_t own = (remote ? g_remote_placed : g_placed).stock(entity);
+    const int32_t own = remote ? g_remote_placed.stock(entity) : g_placed.stock(entity, stations_incarnation(entity));
     return (own >= 0 ? own : (remote ? g_remote : g_values).value(g)) == 1;
 }
 bool basestock_can_add() { return adds_apply(g_status.load()); }

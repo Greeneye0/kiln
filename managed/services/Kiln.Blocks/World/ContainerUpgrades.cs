@@ -25,7 +25,7 @@ internal enum UpgradeWhat : uint { Bigger, Stock, Refused }
 internal enum UpgradeWhy : uint { None, NotOffered, NoBase, AlreadyStock, StockOff, OwnPage }
 
 /// <summary>What became of one press of an upgrade button.</summary>
-internal readonly record struct UpgradeRow(EntityId Container, EntityId Player, UpgradeWhat What, UpgradeWhy Why, WorldPosition At, Guid Target);
+internal readonly record struct UpgradeRow(EntityId Container, EntityId Player, UpgradeWhat What, UpgradeWhy Why, WorldPosition At, Guid Target, uint Incarnation = 0);
 
 /// <summary>The storage upgrade in kiln-items.</summary>
 internal interface IContainerUpgrades
@@ -41,9 +41,10 @@ internal static class ContainerUpgrades
 {
     private sealed record Kind(string Mod, string Block, UpgradeOffer? Bigger, UpgradeOffer? Stock);
 
-    private sealed record Moving(EntityId Old, EntityId Player, uint Item, Guid Template, WorldPosition At, List<ContainerRules.Rule> Rules)
+    private sealed record Moving(EntityId Old, EntityId Player, uint Item, Guid Template, WorldPosition At, uint Incarnation)
     {
         public int Age;
+        public List<ContainerRules.Rule>? Rules;
     }
 
     private const int GiveUp = 300;  // ticks: the game puts the new container there within a step or two
@@ -154,9 +155,7 @@ internal static class ContainerUpgrades
                     Stocked(row);
                     break;
                 case UpgradeWhat.Bigger:
-                    var kind = Of(ContainerRules.World.Template(row.Container));
-                    ContainerRules.World.WillStand(row.Target, row.At);
-                    Waiting.Add(new(row.Container, row.Player, kind?.Bigger?.Item ?? ItemFor(row.Target), row.Target, row.At, ContainerRules.RulesOf(row.Container)));
+                    Waiting.Add(new(row.Container, row.Player, ItemFor(row.Target), row.Target, row.At, row.Incarnation));
                     break;
                 default:
                     if (!row.Player.IsNone) ContainerRules.World.Tell(row.Player, language => UpgradeTexts.Of(row.Why).For(language is { Length: > 0 } ? language : "en"));
@@ -172,8 +171,16 @@ internal static class ContainerUpgrades
 
     private static void Stocked(UpgradeRow row)
     {
-        // its template is there as long as it stands; without it the setting is Kiln's own, which counts with any mod
-        var mod = Of(ContainerRules.World.Template(row.Container))?.Mod ?? "";
+        var world = ContainerRules.World;
+        var life = world.Incarnation(row.Container);
+        if ((row.Incarnation != 0 && life != 0 && row.Incarnation != life) || world.Template(row.Container) != row.Target ||
+            world.Position(row.Container) is not { } at || at.DistanceTo(row.At) > 0.01)
+        {
+            ContainerRules.Stock.Set(row.Container.Value, null, null);
+            world.Log(LogLevel.Warn, $"containers: paid upgrade for {row.Container} could no longer be matched to that container");
+            return;
+        }
+        var mod = Of(row.Target)?.Mod ?? "";
         var set = ContainerRules.SetStock(row.Container, true, mod, keep: true);
         if (!set.Kept)
             ContainerRules.World.Log(LogLevel.Error, $"containers: container {row.Container} was upgraded to crafting stock and paid for, and it is not kept: {set.Message}");
@@ -184,19 +191,31 @@ internal static class ContainerUpgrades
     {
         var world = ContainerRules.World;
         m.Age++;
+        if (m.Rules is null)
+        {
+            // The game can still take back the payment after the paid hook. Until the old one actually goes, leave
+            // its settings and the replacement's first fill alone.
+            var life = world.Incarnation(m.Old);
+            if (world.Exists(m.Old) && (m.Incarnation == 0 || life == 0 || m.Incarnation == life))
+            {
+                if (m.Age >= 5) Waiting.Remove(m);
+                return;
+            }
+            m.Rules = ContainerRules.Detach(m.Old, m.Incarnation);
+            world.WillStand(m.Template, m.At);
+        }
         if (m.Age > 5 && m.Age % 10 != 0) return;
         var now = world.At(m.Item, m.At);
-        if (!now.IsNone && now != m.Old && world.Template(now) == m.Template)
+        if (!now.IsNone && world.Template(now) == m.Template)
         {
             Waiting.Remove(m);
-            if (m.Rules.Count > 0 && !ContainerRules.TakeOver(m.Old, now, m.Rules))
+            if (m.Rules.Count > 0 && !ContainerRules.TakeOver(now, m.Rules))
                 world.Log(LogLevel.Warn, $"containers: container {now} took the place of {m.Old}; its settings count until the world closes: the world keeps no data for it");
             world.Post(new ContainerUpgradedEvent(now, m.Old, m.Player, false));
         }
         else if (m.Age >= GiveUp)
         {
             Waiting.Remove(m);
-            if (world.Exists(m.Old)) return;  // the game took the payment back
             world.Log(LogLevel.Warn, $"containers: container {m.Old} was upgraded, and what took its place was not found: what was set on it alone is gone, its items are not touched");
         }
     }

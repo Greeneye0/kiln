@@ -30,6 +30,7 @@
 #include "game_functions/world.g.h"
 #include "received.h"
 #include "sets.h"  // items_server_world
+#include "stations.h"
 #include "xfer.h"
 #include "xfer_logic.h"
 
@@ -67,7 +68,7 @@ uintptr_t template_guarded(uintptr_t storage, uint32_t entity, Guid16* out) {
 }
 
 const Filter* find(const Table& t, uintptr_t storage, uint32_t entity) {
-    if (const Filter* own = t.placed(entity)) return own;
+    if (const Filter* own = t.placed(entity); own && (!own->incarnation || own->incarnation == stations_incarnation(entity))) return own;
     if (t.templates.empty()) return nullptr;
     Guid16 guid;
     return template_guarded(storage, entity, &guid) ? t.kind(guid) : nullptr;
@@ -224,7 +225,7 @@ KilnResult KILN_CALL t_set_placed(uint32_t entity, const uint32_t* items, uint32
     if (!entity || !list_ok(items, n)) return KILN_ERR_INVALID_ARGUMENT;
     return change([&](Table& t) {
         if (t.entities.size() >= kMaxFilters && !t.placed(entity)) return KILN_ERR_BUFFER_TOO_SMALL;
-        t.entities[entity] = make_filter(items, n);
+        t.entities[entity] = make_filter(items, n, stations_incarnation(entity));
         return KILN_OK;
     });
 }
@@ -255,8 +256,7 @@ KilnResult KILN_CALL t_accepts(uint32_t entity, uint32_t item, uint32_t* yes) {
     Guid16 guid;
     if (!template_guarded(storage, entity, &guid)) return KILN_ERR_NOT_FOUND;
     const TableRef table = snapshot();
-    const Filter* f = table->placed(entity);
-    if (!f) f = table->kind(guid);
+    const Filter* f = find(*table, storage, entity);
     *yes = !f || f->takes(item) ? 1 : 0;
     return KILN_OK;
 }

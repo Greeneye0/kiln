@@ -61,7 +61,7 @@ internal sealed unsafe class ContainersNative : IContainerFilters, IContainerSto
         public uint Container, Player, What, Why;
         public double X, Y, Z;
         public Guid Target;
-        public ulong Step;
+        public uint Step, Incarnation;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -207,13 +207,19 @@ internal sealed unsafe class ContainersNative : IContainerFilters, IContainerSto
         var t = T;
         if (t == null) return [];
         var rows = stackalloc Upgraded[16];
-        var made = new UpgradeRow[(int)Math.Min(t->TakeUpgrades(rows, 16), 16)];
-        for (var i = 0; i < made.Length; i++)
+        var count = Math.Min(t->TakeUpgrades(rows, 16), 16);
+        if (count == 0) return [];
+        List<UpgradeRow> made = new((int)count);
+        while (true)
         {
-            ref var r = ref rows[i];
-            made[i] = new(new EntityId(r.Container), new EntityId(r.Player), (UpgradeWhat)r.What, (UpgradeWhy)r.Why, new WorldPosition(r.X, r.Y, r.Z), r.Target);
+            for (var i = 0; i < count; i++)
+            {
+                ref var r = ref rows[i];
+                made.Add(new(new EntityId(r.Container), new EntityId(r.Player), (UpgradeWhat)r.What, (UpgradeWhy)r.Why, new WorldPosition(r.X, r.Y, r.Z), r.Target, r.Incarnation));
+            }
+            if (count < 16) return [.. made];
+            count = Math.Min(t->TakeUpgrades(rows, 16), 16);
         }
-        return made;
     }
 
     public string? UpgradesOff()

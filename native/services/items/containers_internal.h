@@ -63,8 +63,9 @@ typedef struct KilnContainerUpgrade {
     uint32_t what;      /* KILN_UPGRADE_* */
     uint32_t why;       /* KILN_UPGRADE_*, 0 unless refused */
     double at[3];       /* where it stands */
-    uint8_t target[16]; /* KILN_UPGRADE_BIGGER: the template that takes its place */
-    uint64_t step;      /* the server step */
+    uint8_t target[16]; /* resulting template, unchanged for stock */
+    uint32_t step;      /* low word of the server step */
+    uint32_t incarnation; /* the original id at the time of the payment, 0 if unavailable */
 } KilnContainerUpgrade;
 
 typedef struct KilnContainersInternalApi {
