@@ -23,6 +23,7 @@ public sealed class LastServerMissingTests : IDisposable
         ModsBackend.Current = null;
         NetEngine.TestServerRole = null;
         KilnPaths.Root = null!;
+        KilnPaths.Config = null!;
         NetAdvertise.Reset();
         Settle();
         try { Directory.Delete(_tmp, true); }
@@ -189,6 +190,38 @@ public sealed class LastServerMissingTests : IDisposable
             profileOff = new[] { new { path = Path.Combine(player, "mods", "combat_tweaks"), skipped = true } },
         }));
         Assert.Equal(thisProcess ? ["combat_tweaks"] : Array.Empty<string>(), LastServer.Lacking(required, [], player));
+    }
+
+    [Fact]
+    public void An_emf_mod_switched_off_in_the_players_profile_config_is_missing()
+    {
+        var required = Advertised(Game("server"));
+        var player = Game("player");
+        var profileConfig = Path.Combine(_tmp, "profile-config");
+        Write(Path.Combine(player, "kiln", "config", "emf", "beastmaster.ini"), "[beastmaster]\nenabled=1\n");
+        Write(Path.Combine(profileConfig, "emf", "beastmaster.ini"), "[beastmaster]\nenabled=0\n");
+        KilnPaths.Root = Path.Combine(player, "kiln");
+        KilnPaths.Config = profileConfig;
+        Assert.Equal(["beastmaster"], LastServer.Lacking(required, [], player));
+    }
+
+    [Theory]
+    [InlineData("disabled", true, true)]
+    [InlineData("rejected", true, true)]
+    [InlineData("failed", true, true)]
+    [InlineData("disabled", false, false)]
+    public void An_emf_mod_not_running_in_this_clients_state_is_missing(string status, bool thisProcess, bool missing)
+    {
+        var required = Advertised(Game("server"));
+        var player = Game("player");
+        Write(Path.Combine(player, "kiln", "state", "emf.json"), JsonSerializer.Serialize(new
+        {
+            format = 1,
+            pid = Environment.ProcessId + (thisProcess ? 0 : 1),
+            steppedAside = false,
+            mods = new[] { new { id = "beastmaster", status, origin = "legacy", folder = Path.Combine(player, "emf", "mods", "beastmaster") } },
+        }));
+        Assert.Equal(missing ? ["beastmaster"] : Array.Empty<string>(), LastServer.Lacking(required, [], player));
     }
 
     [Fact]
