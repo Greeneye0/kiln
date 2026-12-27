@@ -265,7 +265,7 @@ inline float face_alpha_cov(float alpha, float cov, float occluded_alpha) {
 //  - Compensate the game's projection jitter (+2*jx/W, -2*jy/H -> +jx, +jy in top-down render texels): v = u + J.
 //  - Gather the 4x4 render texels {bx-1..bx+2} x {by-1..by+2} around b = floor(v - 0.5), clamped to the depth bounds.
 //  - Extrapolate the surface's own inverse depth 1/z linearly to each texel's unjittered coordinate (clamped to
-//    [0.5, 2.0] * inv_z so extreme/degenerate gradients stay bounded) and test each texel individually against scene depth.
+//    the scene planes or the centre depth when outside them) and test each texel individually against scene depth.
 //  - Weigh the 16 binary results with the separable 4x4 soft-end box (Box(3)*Box(1): weights [(1-f)/3, 1/3, 1/3, f/3]).
 inline float depth_coverage(const float* depth, uint32_t rw, uint32_t rh, float px, float py, uint32_t sw, uint32_t sh,
                             float jx, float jy, float inv_z, float d_inv_z_dx, float d_inv_z_dy,
@@ -283,7 +283,7 @@ inline float depth_coverage(const float* depth, uint32_t rw, uint32_t rh, float 
     const float gx = std::isfinite(d_inv_z_dx) ? d_inv_z_dx / sx : 0.0f;
     const float gy = std::isfinite(d_inv_z_dy) ? d_inv_z_dy / sy : 0.0f;
     const float n = std::min(plane_a, plane_b), f = std::max(plane_a, plane_b);
-    const float inv_lo = inv_z * 0.5f, inv_hi = inv_z * 2.0f;
+    const float inv_lo = std::min(inv_z, 1.0f / f), inv_hi = std::max(inv_z, 1.0f / n);
     const int max_x = static_cast<int>(rw) - 1, max_y = static_cast<int>(rh) - 1;
 
     float rows[4] = {};
