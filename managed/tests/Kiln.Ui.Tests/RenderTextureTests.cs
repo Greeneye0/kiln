@@ -37,7 +37,7 @@ public sealed unsafe class RenderTextureTests : IDisposable
         FakeUi.FakeUiTable.Install();
         Backend.Current = new FakeUi.FakeUiTable.Backend();
         // the table carries the 1.0 upload tail (480 bytes): the upload tests below and the degrade-without-it test
-        _table = (RenderNative.TableV6*)NativeMemory.AllocZeroed((nuint)sizeof(RenderNative.TablePhotos));
+        _table = (RenderNative.TableV6*)NativeMemory.AllocZeroed((nuint)sizeof(RenderNative.TableTerrain));
         var t = &_table->Base.Base.Base.Base;
         t->Header = new() { Size = (uint)sizeof(RenderNative.TableUploads), Version = 6 };
         t->GetStatus = &Status;
@@ -352,6 +352,100 @@ public sealed unsafe class RenderTextureTests : IDisposable
             Assert.Equal(PhotoState.Unavailable, t.CancelPhoto().State);
         }
         finally { HostAccess.Current = old; mod.Retire(); other.Retire(); }
+    }
+
+    private static int _terrainCalls;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Watch(ulong owner, ulong handle, RenderNative.TerrainRequest* request, ulong* result)
+    {
+        ++_terrainCalls;
+        if (owner != 322 || handle != 0 || request->Size != 40 || request->Capacity != 48) return 1;
+        *result = 72;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int TerrainRead(ulong owner, ulong handle, RenderNative.TerrainResult* state, byte* data, nuint capacity)
+    {
+        ++_terrainCalls;
+        if (owner != 322 || handle != 72 || state == null || state->Size != 336) return 1;
+        state->Bytes = data == null ? 40ul : 48ul;
+        state->Chunks = 1;
+        state->Revision = data == null ? 12ul : 13ul;
+        if (data == null) return 0;
+        if (capacity < state->Bytes) return 5;
+        *(RenderNative.TerrainHeader*)data = new() { X = -3, SizeX = 2, SizeY = 2, SizeZ = 2, AgeMs = 33 };
+        new Span<ushort>(data + 32, 8).Fill(0x8077);
+        return 0;
+    }
+
+    [Fact]
+    public void TerrainChecksItsOwnerSideAndTailAndRetriesAGrowingGrid()
+    {
+        Assert.Equal(560, sizeof(RenderNative.TableTerrain));
+        Assert.Equal(544, Marshal.OffsetOf<RenderNative.TableTerrain>(nameof(RenderNative.TableTerrain.TerrainWatch)).ToInt32());
+        Assert.Equal(552, Marshal.OffsetOf<RenderNative.TableTerrain>(nameof(RenderNative.TableTerrain.TerrainRead)).ToInt32());
+        Assert.Equal(40, sizeof(RenderNative.TerrainRequest));
+        Assert.Equal(32, sizeof(RenderNative.TerrainHeader));
+        Assert.Equal(336, sizeof(RenderNative.TerrainResult));
+        var mod = HostAccess.CreateContext(new ModInfo("terrain", "Terrain", "1.0.0", Path.GetTempPath()), 322, Path.GetTempPath());
+        var other = HostAccess.CreateContext(new ModInfo("other", "Other", "1.0.0", Path.GetTempPath()), 323, Path.GetTempPath());
+        var old = HostAccess.Current;
+        var server = UiCaps.ServerForTests;
+        HostAccess.Current = mod;
+        _terrainCalls = 0;
+        TerrainRegion Start() => Render.WatchTerrain(-Vector3.One, Vector3.One, capacityBytes: 48);
+        try
+        {
+            var tail = (RenderNative.TableTerrain*)_table;
+            tail->TerrainWatch = &Watch;
+            ((RenderNative.Table*)tail)->Header.Size = 560;
+            Assert.Contains("no terrain observer", Start().Read().Detail);
+            tail->TerrainRead = &TerrainRead;
+            ((RenderNative.Table*)tail)->Header.Size = 544;
+            Assert.Contains("no terrain observer", Start().Read().Detail);
+            ((RenderNative.Table*)tail)->Header.Size = 560;
+            UiCaps.ServerForTests = true;
+            Assert.Contains("dedicated server", Start().Read().Detail);
+            UiCaps.ServerForTests = false;
+            Assert.Contains("finite", Render.WatchTerrain(new(float.NaN), Vector3.One).Read().Detail);
+            Assert.Equal(0, _terrainCalls);
+            using var region = Start();
+            var snapshot = region.Read();
+            Assert.Equal(13ul, snapshot.Revision);
+            var chunk = Assert.Single(snapshot.Chunks);
+            Assert.Equal((-1.5f, 33ul, 8, (ushort)0x8077), (chunk.Origin.X, chunk.AgeMilliseconds, chunk.Samples.Length, chunk.Samples.Span[7]));
+            Assert.False(region.Update(Vector3.One, Vector3.Zero));
+            HostAccess.Current = other;
+            region.Dispose();
+            Assert.False(region.Update(Vector3.Zero, Vector3.One));
+            Assert.Equal(0ul, region.Read().Revision);
+            HostAccess.Current = mod;
+            mod.Retire();
+            region.Dispose();
+            Assert.False(region.Update(Vector3.Zero, Vector3.One));
+            Assert.Equal(0ul, region.Read().Revision);
+            Assert.Equal(0ul, Start().Read().Revision);
+            Assert.Equal(4, _terrainCalls);
+        }
+        finally { UiCaps.ServerForTests = server; HostAccess.Current = old; mod.Retire(); other.Retire(); }
+    }
+
+    [Fact]
+    public void TerrainRejectsIncompleteAndOverflowingGrids()
+    {
+        RenderNative.TerrainResult state = new() { Revision = 1, Bytes = 40, Chunks = 1 };
+        byte[] data = new byte[40];
+        RenderNative.TerrainHeader header = new() { SizeX = int.MaxValue, SizeY = int.MaxValue, SizeZ = 4 };
+        MemoryMarshal.Write(data, in header);
+        Assert.Contains("incomplete", TerrainRegion.Decode(state, data).Detail);
+        header.SizeX = header.SizeY = header.SizeZ = 1;
+        MemoryMarshal.Write(data, in header);
+        state.Bytes = 34;
+        Assert.Contains("incomplete", TerrainRegion.Decode(state, data).Detail);
+        state.Chunks = ulong.MaxValue;
+        Assert.Contains("incomplete", TerrainRegion.Decode(state, data).Detail);
     }
 
     [Fact]
