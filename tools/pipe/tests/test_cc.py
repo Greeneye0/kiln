@@ -455,6 +455,47 @@ exec {shutil.which("g++")} "$@"
         self.call("g++", "-O1", f'-DWHERE="{self.home}/five/data"', "-c", "a.cpp", "-o", f"{self.home}/out/a.o", CC_CACHE=f"{self.home}/cache2")
         self.assertEqual([("compiled", "a.cpp")], self.rows(), "without CC_LOOSE every option counts")
 
+    def test_the_preprocessor_can_use_a_path_without_spelling_its_name(self):
+        for name, source, args in (
+            ("paste", "#define JOIN(a,b) a##b\nconst char *f() { return JOIN(WHE,RE); }\n", []),
+            ("alias", "const char *f() { return PLACE; }\n", ["-DPLACE=WHERE"]),
+            ("debug", "int f() { return 1; }\n", ["-g3"]),
+        ):
+            with self.subTest(name):
+                self.write("b.cpp", source)
+                for folder in ("one", "two"):
+                    path = f"{self.home}/{folder}"
+                    self.expect("compiled", "g++", *args, f'-DWHERE="{path}/data"', "-c", "b.cpp", "-o", "../out/b.o", CC_LOOSE=path)
+                    with open("../out/b.o", "rb") as f:
+                        self.assertIn(f"{path}/data".encode(), f.read())
+
+    def test_a_generated_header_found_through_an_indirect_query(self):
+        self.write("b.cpp", '#define JOIN(a,b) a##b\n#if JOIN(__has_,include)("made.h")\n#error stale\n#endif\nint f() { return 1; }\n')
+        args = ("g++", "-c", "b.cpp", "-o", "../out/b.o")
+        env = {"CC_LOOSE": f"{self.home}/out"}
+        self.expect("compiled", *args, **env)
+        self.write("made.h", "")
+        result = self.call(*args, **env)
+        self.assertNotEqual(0, result.returncode, self.did())
+        self.assertIn("stale", result.stderr)
+
+    def test_the_compilers_search_path_can_change_between_suites(self):
+        first = f"{self.home}/one"
+        second = f"{self.home}/two"
+        self.write(f"{first}/a.h", "#define A 1\n")
+        self.write(f"{second}/a.h", "#error new search path\n")
+        self.write("b.cpp", "#include <a.h>\nint f() { return A; }\n")
+        self.program("driver", f'#!/bin/sh\nexec g++ -isystem "$(cat {self.home}/search)" -isystem "{first}" "$@"\n')
+        args = ("driver", "-c", "b.cpp", "-o", "../out/b.o")
+        env = {"CC_MEMO": f"{self.home}/memo"}
+        self.write(f"{self.home}/search", first)
+        self.expect("compiled", *args, **env)
+        self.write(f"{self.home}/search", second)
+        os.mkdir(f"{self.home}/other")
+        result = self.call(*args, **env, TMPDIR=f"{self.home}/other")
+        self.assertNotEqual(0, result.returncode, self.did())
+        self.assertIn("new search path", result.stderr)
+
     def test_never_more_compilers_than_the_share(self):
         self.program("g++", f'''#!/bin/sh
 echo + >> {self.home}/count; sleep 0.05; echo - >> {self.home}/count
