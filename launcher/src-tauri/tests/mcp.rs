@@ -1079,10 +1079,13 @@ fn questions_are_few_at_once_and_go_with_their_call() {
     let host = Arc::new(TestHost::default());
     let port = mcp::start_with(host.clone(), &f.data, vec![waiting_tool()]).unwrap();
     let token = mcp::endpoint::read(&mcp::endpoint::path(&f.data)).unwrap().token;
-    let wait_open = |n: usize| {
+    // A question is on the open list before the page is told of it, leaves the list before the page hears it is gone, and
+    // gets its log line last (an answer always finds its question, and none lands on one that was taken back): wait for
+    // the thing that is read next, never for the list alone, or a busy machine reads it too early.
+    let wait_until = |what: &str, done: &dyn Fn() -> bool| {
         let until = Instant::now() + Duration::from_secs(20);
-        while mcp::confirm::pending().len() != n {
-            assert!(Instant::now() < until, "{} questions open, not {n}", mcp::confirm::pending().len());
+        while !done() {
+            assert!(Instant::now() < until, "{what}: {} open, {} asked", mcp::confirm::pending().len(), asks(&host));
             std::thread::sleep(Duration::from_millis(20));
         }
     };
@@ -1090,11 +1093,12 @@ fn questions_are_few_at_once_and_go_with_their_call() {
         let token = token.clone();
         std::thread::spawn(move || call(port, &token, "test_wait", json!({"what": format!("q{i}"), "confirm": true})))
     }).collect();
-    wait_open(mcp::confirm::MAX_OPEN);
-    let shown = asks(&host);
+    wait_until("not every question is open and shown", &|| {
+        mcp::confirm::pending().len() == mcp::confirm::MAX_OPEN && asks(&host) == mcp::confirm::MAX_OPEN
+    });
     let (t, err) = call(port, &token, "test_wait", json!({"what": "one more", "confirm": true}));
     assert!(err && t.contains("[busy]"), "{t}");
-    assert_eq!((asks(&host), mcp::confirm::pending().len()), (shown, mcp::confirm::MAX_OPEN), "one more question was shown");
+    assert_eq!((asks(&host), mcp::confirm::pending().len()), (mcp::confirm::MAX_OPEN, mcp::confirm::MAX_OPEN), "one more question was shown");
     for p in mcp::confirm::pending() {
         mcp::confirm::answer(&p.id, false).unwrap();
     }
@@ -1106,14 +1110,14 @@ fn questions_are_few_at_once_and_go_with_their_call() {
     let caller = { let token = token.clone(); std::thread::spawn(move || {
         let _ = std::panic::catch_unwind(|| call(port, &token, "test_wait", json!({"what": "left", "confirm": true})));
     }) };
-    wait_open(1);
+    wait_until("the question of the call that ends is not open", &|| mcp::confirm::pending().len() == 1);
     let id = mcp::confirm::pending()[0].id.clone();
     mcp::stop(None, false);
-    wait_open(0);
-    assert!(host.seen(mcp::confirm::EVENT).iter().any(|e| e["state"] == "gone" && e["id"] == id.as_str()), "the page was not told");
+    wait_until("the question did not leave the open list", &|| mcp::confirm::pending().is_empty());
+    wait_until("the page was not told", &|| host.seen(mcp::confirm::EVENT).iter().any(|e| e["state"] == "gone" && e["id"] == id.as_str()));
     let _ = caller.join();
-    assert!(launcher_log(f).contains("test_wait: the player was asked \"Remove the server left from the launcher?\": the call ended before the player answered (refused)"),
-        "{}", launcher_log(f));
+    let line = "test_wait: the player was asked \"Remove the server left from the launcher?\": the call ended before the player answered (refused)";
+    wait_until("the log does not say how the call ended", &|| launcher_log(f).contains(line));
 }
 
 /// The launcher binary `--mcp` runs as: on Windows a copy whose PE header says GUI subsystem (2), as the release build's

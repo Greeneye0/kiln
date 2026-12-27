@@ -391,6 +391,7 @@ struct Loop {
     bool latched = false;                        // the last answer was busy: no try before a step past busy_step
     bool aligned = false;                        // the next try comes right at post_delay after a Post edge
     uint64_t post_delay = 0;                     // how long after a Post edge the gate has been free (learned)
+    uint64_t post_delay_max = 0;                 // the largest it was: post_delay shrinks again with every success
     uint64_t edge_waits = 0, edge_timeouts = 0;  // waits for a Post edge, and those that saw none for 250 ms
     std::vector<uint64_t> holds;          // hold_ns of every successful exchange (the summary's percentiles)
     std::vector<uint64_t> restores;       // restore_ns of the same, when this Kiln measures it
@@ -480,6 +481,7 @@ struct Loop {
         if (aligned && post_step && engine_busy) {
             if (between) post_delay = std::min<uint64_t>(kMaxPostDelayNs, std::max(post_delay, since) + 1'000'000);
             else post_delay /= 2;
+            post_delay_max = std::max(post_delay_max, post_delay);
         }
         if (aligned && between && r.status == KILN_ECS_OK) post_delay -= post_delay / 32;
         aligned = false;
@@ -950,7 +952,8 @@ void Loop::write_run_json(bool final) {
         j << ",\n  \"restored\": " << (restored ? "true" : "false") << ",\n  \"verified\": " << (verified ? "true" : "false")
           << ",\n  \"verify_ok\": " << verify_ok << ",\n  \"verify_mismatches\": " << verify_bad << ",\n  \"reopened\": " << reopened
           << ",\n  \"steps_dropped\": " << g->steps.dropped() << ",\n  \"post_edge_waits\": " << edge_waits
-          << ",\n  \"post_edge_timeouts\": " << edge_timeouts << ",\n  \"post_delay_ns\": " << post_delay;
+          << ",\n  \"post_edge_timeouts\": " << edge_timeouts << ",\n  \"post_delay_ns\": " << post_delay
+          << ",\n  \"post_delay_max_ns\": " << post_delay_max;
     }
     j << "\n}\n";
 }
