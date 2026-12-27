@@ -19,6 +19,9 @@
     "pick": { "name": "Pick", "tool": { "harvests": "stone" }, "visual": { "model": "item:Tool_T1_Pickaxe_Scrap_Grassland" } },
     "flask": { "name": "Flask", "heals": 5, "visual": "bare" },
     "glow-flask": { "name": "Glow Flask", "onUse": [ { "heal": 1 } ], "visual": "lit" },
+    "wing": { "name": "Wing", "tool": { "harvests": "glider" }, "visual": { "model": "11111111-2222-3333-4444-555555555555" } },
+    "own-wing": { "name": "Own Wing", "tool": { "harvests": "glider" }, "visual": { "model": "11111111-2222-3333-4444-555555555555", "animated": { "model": "wing" } } },
+    "hand-wing": { "name": "Hand Wing", "tool": { "harvests": "glider" }, "visual": "bare", "tweak": { "equipment.placedEntity": "22222222-3333-4444-5555-666666666666" } },
     "honey": { "name": "Honey", "kind": "food", "visual": { "model": "11111111-2222-3333-4444-555555555555" } }
   },
   "abilities": {

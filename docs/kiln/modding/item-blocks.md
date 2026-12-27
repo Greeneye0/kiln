@@ -29,7 +29,7 @@ A part is a block of its own. Write it inline, define it once and share the hand
 
 | Part | Fields | Premades |
 |---|---|---|
-| `VisualBlock` | `Like` (an item's whole look), `Model`, `Icon`, `Dropped` (the model it lies on the ground as; unset: a `Model` of your own lies there as itself, since dev.27, and an `item:` model or `Like` as that item does), `Tint`, `Vfx`, `Animated` (a held model with moving parts; on a container or a door, its [lid or swing](world-blocks.md#a-lid-and-a-door-of-your-own)), `Carry` (how it is carried, since 0.2.0-dev.33.28) | |
+| `VisualBlock` | `Like` (an item's whole look), `Model`, `Icon`, `Dropped` (the model it lies on the ground as; unset: a `Model` of your own lies there as itself, since dev.27, and an `item:` model or `Like` as that item does), `Tint`, `Vfx`, `Animated` (a held model with moving parts; on a glider, [its wing](#a-gliders-wing); on a container or a door, its [lid or swing](world-blocks.md#a-lid-and-a-door-of-your-own)), `Carry` (how it is carried, since 0.2.0-dev.33.28) | |
 | `WeaponStats` | `Level`, `Power`, `Rarity`, `Damage`, `Block`, `StaminaCost`; since 0.2.0-dev.32.37 `Bonus`, `Overcharge`, `DrawTime`, `ChargeTime`, `FireTime`, `ArrowSpeed`, `ParryPower`, `AttackSpeed`, `ExtraArrows` ([Weapon numbers](#weapon-numbers)) | |
 | `ArmorStats` | `Level`, `Rarity`, `Physical`, `Magical`, `Resist`, `Bonus` | |
 | `WeaponClass` | `Visual`, `Stats`, `Perks`; in JSON `like` | `Sword`, `Axe`, `Mace`, `Greatsword`, `Greataxe`, `Hammer`, `Daggers`, `Bow`, `Staff`, `Shield`, `Wand` |
@@ -97,9 +97,47 @@ Visual = new VisualBlock { Model = emberModel, Animated = new AnimatedModel { Mo
 - Kiln makes a template of the item's own, `<mod>.<item>.moving`, from one of the game's staffs (a skinned model with a graph already), with the model, the graph and the look's `Vfx` on the model's root at its `Offset` (no `Vfx`: none, not the staff's), and the item holds it. The look's rigid `Model` is set on the item as for any look (a weapon's `equipment.equipmentEntityModelSetup.model`) and is the stand-in below; the icon and the model lying on the ground are the look's `Icon` and `Dropped` as for any look; without `Dropped`, a rigid `Model` of the mod's own lies on the ground as itself (dev.27), and with neither, the class's own (read back in the lab before dev.27: `iconModel` stays the starter's). The rigid `.held` template above is not made.
 - The hand is the class's own: when content is ready Kiln reads the slot of the visual template of the item's starter (a sword's right hand, a hammer's or a bow's left, a shield's arm) and puts the template there. A starter held in no hand is reported by block, and the model then stays in the staff's right hand.
 - **Daggers** have a parent copied from the game's dual daggers and a moving child in each hand, `<mod>.<item>.moving.r` and `.moving.l`. `LeftModel` and `LeftGraph` are the left one's. If omitted, the left hand uses `Model` and `Graph` too. Both children take the look's `Vfx` unless its slot selects one hand. Kiln reads which child goes in which hand from the starter's pair when content is ready. `LeftModel` on any other class is refused.
-- This is what it does for what a player holds (a weapon, a wand, a tool), and it asks `clients: mod`. On a container or a door it is the lid that opens or the door that swings: [world-blocks.md](world-blocks.md#a-lid-and-a-door-of-your-own). A prop, a station, a bed or a seat refuses it (`visual.animated`). Refused by field: a model without a graph or a graph without a model, a name that is no GUID and no cook step's name, a left half without the other part, an animated look on something not held.
+- This is what it does for what a player holds (a weapon, a wand, a tool), and it asks `clients: mod`. On a container or a door it is the lid that opens or the door that swings: [world-blocks.md](world-blocks.md#a-lid-and-a-door-of-your-own). On a glider it is [the wing](#a-gliders-wing), which needs no graph. A prop, a station, a bed or a seat refuses it (`visual.animated`). Refused by field: a model without a graph or a graph without a model, a name that is no GUID and no cook step's name, a left half without the other part, an animated look on something not held.
 - Every machine has the template under the same GUID, cooked or not, and the item always holds it: a server spawns the held entity from it. Where the moving model or its graph is not served on that machine (not cooked there), the template stands in with the look's rigid model (with none, the `Like` item's or the class's own) and no graph of its own, so that player sees the rigid weapon in the same hand with the same VFX: see [models.md](models.md), "On a dedicated server". Each machine keeps its own model and graph for this template, the content sync leaving those two fields out; the rest of it (the hand, the VFX) syncs as any clone's.
 - Not seen in a game yet: that the template moves in the hand, in the class's hand, with its VFX where the offset says, and for daggers one in each hand.
+
+### A glider's wing
+
+Since 1.0. A glider is never held: while a player glides, the game spawns the wing the item names, a skinned model with the animation graph that poses it. `VisualBlock.Animated` gives a glider block a wing model of your own:
+
+```csharp
+Blocks.Define("drake-glider", new ItemBlock
+{
+    Name = "Drake Glider",
+    Tool = new ToolBlock { Harvests = ToolClass.Glider },
+    // "drake_wing": the model step of assets/cook.json; "item:" shows the game's own glider on the ground
+    Visual = new VisualBlock { Model = "item:Tool_Glider_T3", Animated = new AnimatedModel { Model = "drake_wing" } },
+});
+```
+```jsonc
+"items": { "drake-glider": { "name": "Drake Glider", "tool": { "harvests": "glider" }, "visual": { "animated": { "model": "drake_wing" } } } }
+```
+
+What each part of the look does on a glider:
+
+| Field | On a glider |
+|---|---|
+| `Animated.Model` | The wing, in flight. Kiln copies the starter's wing (`Tool_Glider_T1`'s) as `<mod>.<item>.wing`, puts your model on it and points the item's `equipment.placedEntity` at the copy. Flight, trail and sounds stay the starter's |
+| `Animated.Graph` | May be left out: the starter's graph poses your model. Give one only with a skeleton of your own ([animations.md](animations.md)) |
+| `Like` | Another glider, of the game or a block of yours: its icon, its model on the ground and its wing. Something that is no glider gives the first two, and a warning says that the wing stays the starter's. Beside `Animated`, `Like` gives the icon and the model on the ground only |
+| `Model`, `Dropped`, `Icon` | As on any item: what lies on the ground, and the icon. `Model` never changes the wing; without `Animated` a warning says so ([KL316](lint.md#kl316-look-ground-only) says it before you start the game) |
+| `Vfx` | An effect at the wing's root, with its `Offset`. It gets a copy of the wing too, so it works with and without `Animated` |
+
+**Cook the wing on the glider's own skeleton.** The game poses a model only if its skeleton is the one the graph moves. [models.md](models.md#a-gliders-wing) has the skeletons and the step. When content is ready on a player's game, Kiln compares the two and warns with the skeleton to use. It never refuses the block.
+
+- `Animated` asks for `clients: mod`, as every model of your own does: a player without the mod is refused at join. `Like` and `Vfx` ask no more than the item itself.
+- A dedicated server has no models and needs none. Its copy keeps the starter's wing, and it says nothing about it. A player's game on which the model isn't cooked shows the starter's wing. The content sync leaves each machine its own model and graph.
+- `tweak` wins, as everywhere: a block that sets `equipment.placedEntity` itself keeps that wing.
+- `GliderWing.Set` ([a player's body](player-body.md#turn-a-glider)) and `VisualOverride.Show(VisualSlot.Glider, item)` use the wing the item names, so they work with yours.
+- If the mod is removed, the item becomes a stand-in like any other item of a mod. The wing exists only in flight, so nothing of it is in the save.
+- To read it back: `Content.ItemData.Get("<mod>.<item>")` has `equipment.placedEntity`, and `Content.Templates.Get("<mod>.<item>.wing")` has `ModelResource.model`. The `wing` entry in the block report says what was made.
+- Not possible yet: another trail, or none. The trail comes from a program on the wing's template, and the look has no field for it.
+- Not seen in a game yet: a mod's wing in flight.
 
 ## Blocks
 | Block | Fields |
@@ -124,7 +162,7 @@ An item's kind follows from what you fill in: `Tool` makes a tool, `Ammo` an arr
 | `Axe` (`wood`), `Pickaxe` (`stone`) | The game's axe and pickaxe | `Power` (wood, stone damage; the rest scales along), `StaminaCost`, `BreaksInto` |
 | `Rake` (`rake`) | Flattens the ground where it aims, in a base | `Power` (flattening strength: the game's rakes 500, 1000), `Range` (metres, the box the cursor shows too; 3), `StaminaCost`, `BreaksInto` |
 | `Sieve` (`sieve`) | The game's mining sieve | `Power` (stone damage), `StaminaCost`, `BreaksInto` |
-| `Glider` (`glider`), `GrapplingHook` (`grappling-hook`) | In their own slots | `StaminaCost`; a hook's `Range` (13.5) |
+| `Glider` (`glider`), `GrapplingHook` (`grappling-hook`) | In their own slots; a glider can have [a wing of your own](#a-gliders-wing) | `StaminaCost`; a hook's `Range` (13.5) |
 | `FishingRod` (`fishing-rod`) | The game's simple rod | `Fishing` (`Strength` 1, `Endurance` 30, the tooltip's numbers) |
 | `Torch` (`torch`) | Held, it lights and burns down | `Durability` (seconds it burns while held, the tooltip's Duration: 600), `BreaksInto` |
 

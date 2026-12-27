@@ -33,6 +33,8 @@ public abstract class BlockHandle
     public string? LeftOut { get; internal init; }
     /// <summary>The debug name it has in the game: what <c>Content.Items.Get</c>, <c>Items.Give</c> and data packs take.</summary>
     public string GameName { get; }
+    /// <summary>A glider: the wing a block that looks like it shows. Null: no glider.</summary>
+    internal WingOf? Wing { get; init; }
     /// <summary>The block's type, for what names a block of the wrong kind.</summary>
     internal abstract Type BlockType { get; }
 
