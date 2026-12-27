@@ -419,6 +419,31 @@ pub(crate) fn server_id(id: &str) -> bool {
         && !crate::winpath::dos_device_name(id) && id != "emf_core"
 }
 
+/// Wine can open an existing name with different casing even when the launcher's
+/// filesystem would create a second directory or settings file beside it.
+pub(crate) fn server_path(server: &std::path::Path, path: &std::path::Path) -> crate::Result<()> {
+    crate::engine_mods::refuse_symlink_path(server, path)?;
+    #[cfg(unix)]
+    if !path.try_exists()? {
+        let mut missing = path;
+        while let Some(parent) = missing.parent() {
+            if missing == server { break; }
+            if parent.try_exists()? {
+                let name = missing.file_name().unwrap_or_default().to_string_lossy();
+                for e in std::fs::read_dir(parent)? {
+                    let e = e?;
+                    if e.file_name().to_string_lossy().trim_end_matches(['.', ' ']).eq_ignore_ascii_case(&name) {
+                        return Err(crate::Error::new(crate::ErrorCode::Conflict, format!("{} is already present as {}", path.display(), e.path().display())));
+                    }
+                }
+                break;
+            }
+            missing = parent;
+        }
+    }
+    Ok(())
+}
+
 /// Server-side counterpart of [`switched_on`]: when an EMF mod placed enabled on `server` declares `"enabled": false`
 /// in its `mod.json`, ensures `enabled=1` in `<server>/kiln/config/emf/<id>.ini` without overwriting an owner-written
 /// `enabled` value or touching any other byte. Refuses symlinks along the path.
@@ -437,7 +462,7 @@ pub(crate) fn ensure_server_enabled(server: &std::path::Path, mod_dir: &std::pat
     let legacy = server.join("emf/config").join(format!("{}.ini", emf.id));
     let mut edit = None;
     for file in [&path, &legacy] {
-        crate::engine_mods::refuse_symlink_path(server, file)?;
+        server_path(server, file)?;
         match std::fs::symlink_metadata(file) {
             Ok(meta) => {
                 if crate::quick::import_is_link(&meta) || !meta.is_file() || meta.len() > MAX_BYTES {

@@ -269,7 +269,7 @@ pub(super) fn folder_ok(f: &str) -> bool {
 /// Include disabled copies so a later switch or undo cannot introduce a duplicate.
 pub(crate) fn emf_collision(server: &Path, id: &str, except: &Path) -> Result<Option<PathBuf>> {
     for root in [server.join("emf/mods"), server.join("kiln/disabled/emf")] {
-        crate::engine_mods::refuse_symlink_path(server, &root)?;
+        crate::emf_content::server_path(server, &root)?;
         let entries = match std::fs::read_dir(&root) {
             Ok(entries) => entries,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
@@ -278,12 +278,13 @@ pub(crate) fn emf_collision(server: &Path, id: &str, except: &Path) -> Result<Op
         for entry in entries {
             let entry = entry?;
             let dir = entry.path();
+            crate::engine_mods::refuse_symlink_path(server, &dir)?;
             if dir == except { continue; }
             let name = entry.file_name();
             let name = name.to_string_lossy();
-            if name.eq_ignore_ascii_case(id) { return Ok(Some(dir)); }
+            if name.trim_end_matches(['.', ' ']).eq_ignore_ascii_case(id) { return Ok(Some(dir)); }
             if entry.file_type()?.is_dir() {
-                crate::engine_mods::refuse_symlink_path(server, &dir.join("mod.json"))?;
+                crate::emf_content::server_path(server, &dir.join("mod.json"))?;
                 if crate::engine_mods::manifest_id_raw(&dir).is_some_and(|s| s.eq_ignore_ascii_case(id)) {
                     return Ok(Some(dir));
                 }

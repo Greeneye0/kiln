@@ -780,6 +780,24 @@ fn review_linked_settings_do_not_publish_or_enable_a_partial_install() {
     assert_eq!(std::fs::read(t.0.join("owner.ini")).unwrap(), b"; keep");
 }
 
+#[cfg(unix)]
+#[test]
+fn review_wine_aliases_do_not_create_a_second_mod_or_settings_file() {
+    let t = tmp("wine-alias");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let server = t.0.join("server");
+    let inst = instance(&server);
+    let src = emf_lua_mod(&t.0, "one", "one", "1.0.0", r#""enabled":false"#);
+    let r = import_one(&dirs, &src, ModKind::Emf, "one");
+    put(&server, "EMF/Mods/Owner/mod.json", br#"{"id":"one","version":"1","main":"main.lua"}"#);
+    assert!(add::add(&dirs, &inst, &[r.clone()], &mut NoProgress).is_err());
+    std::fs::rename(server.join("EMF"), t.0.join("owner")).unwrap();
+    put(&server, "kiln/config/emf/ONE.ini", b"[one]\nenabled=0");
+    let _ = add::add(&dirs, &inst, &[r], &mut NoProgress);
+    assert!(!server.join("kiln/config/emf/one.ini").exists());
+    assert_eq!(std::fs::read(server.join("kiln/config/emf/ONE.ini")).unwrap(), b"[one]\nenabled=0");
+}
+
 #[cfg(feature = "rented")]
 #[test]
 fn review_rented_emf_switch_is_one_ini_only() {
