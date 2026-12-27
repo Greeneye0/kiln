@@ -225,10 +225,33 @@ internal static class ModValuesClient
         _server = server;
         _local = server is null;
         Stream.OnHello(h);
+        _held = null;
         if (h.Status != ModValuesWire.Ready || h.ImportMods is { Length: 0 } ||
             !CharacterKey.TryParse(h.Character, out var c) || c.Id == Guid.Empty) return;
+        Offer(h, c.Id);
+    }
+
+    // The hello whose offer waits: another program holds the character's file. One offer goes out for each stream, so an empty
+    // one would leave the values it carries out of this visit.
+    private static (ModValuesWire.Hello Hello, Guid Character, long Next)? _held;
+
+    /// <summary>Every service step: the offer that waits for its file, tried again once a second.</summary>
+    internal static void OfferHeld()
+    {
+        if (_held is not { } w) return;
+        if (Stream.State.Nonce != w.Hello.Nonce) _held = null;  // that server's stream is over
+        else if (Environment.TickCount64 >= w.Next) Offer(w.Hello, w.Character);
+    }
+
+    private static void Offer(ModValuesWire.Hello h, Guid character)
+    {
+        if (CharacterSidecar.TryLoad(character) is not { } sidecar)
+        {
+            _held = (h, character, Environment.TickCount64 + 1000);
+            return;
+        }
+        _held = null;
         var allowed = h.ImportMods?.ToHashSet(StringComparer.Ordinal);
-        var sidecar = CharacterSidecar.Load(c.Id);
         var projections = sidecar.Mods.Where(kv => (allowed == null || allowed.Contains(kv.Key)) && kv.Value.ContainsKey(SavesValueStore.ProjectionKey))
             .ToDictionary(kv => kv.Key, kv => kv.Value[SavesValueStore.ProjectionKey], StringComparer.Ordinal);
         foreach (var part in Stream.Offer(sidecar.Revision, projections)) Reply(part);
@@ -249,7 +272,11 @@ internal static class ModValuesClient
         }
     }
 
-    internal static void Clear() => Stream.Clear();
+    internal static void Clear()
+    {
+        _held = null;
+        Stream.Clear();
+    }
 
     /// <summary>The client's step: leaving the server's world clears the copy before anything can show it again.</summary>
     internal static void ClientTick()
