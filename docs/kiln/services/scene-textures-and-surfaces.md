@@ -86,8 +86,10 @@ answers and uses the game's local player filter. It never changes gameplay
 Invisible, inventory, the camera or replication. Normal answers resume on
 release. The game applies those answers on its next visibility update.
 The primary view wrapper excludes regular mesh draws. Its matched upscaler
-pass carries a generation through the command executor to an independent
-candidate image. An abandoned copy cannot replace the previous image or
+pass carries the photo generation and recording frame through the command executor.
+A delayed command can copy only while its original run of ready frames continues.
+If the area or hide evidence lapses, the next run needs its own command.
+An abandoned copy cannot replace the previous image or
 its readback. Publication needs a submitted overlay frame.
 
 The [mod example](../modding/scene-textures-and-surfaces.md#take-a-photo-without-your-character-since-10)

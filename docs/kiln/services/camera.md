@@ -59,7 +59,13 @@ never waits: `Ok == false` with `SnapshotBusy` (a frame is being written that in
 250 ms: the game is paused or not drawing) or `NoCameraFrame` (no frame of the live client world yet, the world
 stopped, or the game's view is one v1 does not describe: a scaled camera, a lens outside 0.01 rad to pi - 0.01 rad, a
 rotation that is not a unit quaternion). `TargetSampleStep` names the client step whose positions the frame's camera
-was built from. `Render.Camera` stays what it was: the player's input camera, which is not the same thing.
+was built from.
+
+`Render.Camera` prefers the rendered camera from the immediately preceding present if it is at most
+500 ms old. It falls back to the player's input camera. Distance comes from the input camera, or is
+zero when the rendered view has no fresh input sample. Check `Valid` before using the result.
+Neither camera read identifies the view in a [photo](scene-textures-and-surfaces.md#local-photos-since-10).
+The camera and the graphics recorder count frames independently.
 
 `CameraVisualSnapshot.Project(point, viewportOrigin, viewportSize)` puts a world point on that frame's screen.
 The point must be strictly beyond the near plane and at or before the far plane. Within that depth range it keeps
@@ -417,9 +423,9 @@ With `VisualOnly`, a far camera shows the world as the game has it around the pl
   position, or the game's own free camera or build-mode spark while one is used. `VisualOnly` leaves the reported input
   camera alone. Creatures, other players, dropped items and other entities can be missing far from the character
   if the server only sends them to nearby players.
-- **What the client draws.** Culling and level of detail follow the drawn camera: things far from it are drawn coarser,
-  and detail the game loads as the view moves can come in late. Kiln never changes the near and far planes, so nothing
-  past the game's own far plane is drawn, and the Shroud's fog, sound and the HUD stay the player's.
+- **What the client draws.** Distant objects can appear coarser, and detail the game loads as the view moves
+  can come in late. A local lease can set [clip planes](#clip-planes-on-this-client-since-10).
+  Moving the far plane out does not load missing detail. The Shroud's fog, sound and the HUD stay the player's.
 - **What that means for a mod.** A view over the player's own surroundings works: a top-down view of the whole base
   from 300 m up, a cutscene that sweeps around the camp, a mount framed from far behind. For a place kilometres away, move
   the player there first (a teleport) if the view must show its creatures and props.

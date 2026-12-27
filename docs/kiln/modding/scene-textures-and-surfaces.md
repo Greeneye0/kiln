@@ -252,8 +252,8 @@ See the [stage interface](../services/scene-textures-and-surfaces.md#mesh-materi
 ## Take a photo without your character (since 1.0)
 
 Ask once from a client mod. The player will see their body and carried equipment
-disappear on their own screen for up to three seconds. The camera stays where it
-is. Other players remain in the picture. Models that mods draw with `DrawMesh`
+disappear on their own screen for up to three seconds. The camera can still move
+while the picture settles. Other players remain in the picture. Models that mods draw with `DrawMesh`
 are not in it and disappear from the player's view meanwhile too. The photo uses the same pre-HUD source,
 rectangle and optional pixel readback as `CaptureWorld`.
 
@@ -280,7 +280,10 @@ texture return `PhotoBusy`. Use `CancelPhoto` to stop the photo.
 and equipment observations. Kiln waits for 24 ready frames and 400 ms with
 the area loaded. Observations older than 500 ms break the run. Without the
 equipment call, Kiln needs half a second and confirmation that no equipment
-is linked. A timeout, cancellation or missing source keeps the last picture.
+is linked. If readiness lapses, Kiln waits for a new run and discards queued
+copies from the earlier run. `PhotoReading.Frame` identifies the graphics recording.
+A matching frame number from `Camera.GetVisual()` cannot tell you which camera
+made the picture. A timeout, cancellation or missing source keeps the last picture.
 The view never falls back to a HUD screenshot. The server and other clients,
 including older versions, receive nothing. Visibility in a live game still
 needs checking.
