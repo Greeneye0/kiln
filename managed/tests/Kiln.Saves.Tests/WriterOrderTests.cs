@@ -800,21 +800,38 @@ public class WriterOrderTests : IDisposable
         FiveBundles(17);
         _h.Save(1);
         var backups = FakeSavesTable.Paths[SavesNative.PathBackups];
-        string Scratch(string folder, TimeSpan age)
+        string Scratch(string folder, TimeSpan age, bool marked = true)
         {
             var d = Path.Combine(backups, folder);
             Directory.CreateDirectory(Path.Combine(d, "savegame"));
             File.WriteAllText(Path.Combine(d, "savegame", "w"), "a world");
+            if (marked)
+            {
+                var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData("a world"u8));
+                File.WriteAllText(Path.Combine(d, ".kiln-copy"), $"{folder}\n{hash} savegame/w\n");
+            }
             Directory.SetLastWriteTimeUtc(d, DateTime.UtcNow - age);
             return d;
         }
         var old = Scratch($"_{Guid.NewGuid():N}.partial", TimeSpan.FromHours(1));
         var young = Scratch($"_{Guid.NewGuid():N}.partial", TimeSpan.FromMinutes(1));
         var lookalike = Scratch("_mine.partial", TimeSpan.FromHours(1));
+        var mine = Scratch($"_{Guid.NewGuid():N}.partial", TimeSpan.FromHours(1), marked: false);
+        var edited = Scratch($"_{Guid.NewGuid():N}.partial", TimeSpan.FromHours(1));
+        File.WriteAllText(Path.Combine(edited, "savegame", "w"), "my own world");
+        var finished = Scratch($"_{Guid.NewGuid():N}.partial", TimeSpan.FromHours(1));
+        File.WriteAllText(Path.Combine(finished, "backup.json"), "{}");
+        Directory.SetLastWriteTimeUtc(finished, DateTime.UtcNow.AddHours(-1));
+        var writing = Scratch($"_{Guid.NewGuid():N}.partial", TimeSpan.FromHours(1));
+        using var writer = File.Open(Path.Combine(writing, ".kiln-copy"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
         SavesBackups.Create("next", 1, 1001, SaveReason.Backup);
         Assert.False(Directory.Exists(old));
         Assert.True(Directory.Exists(young));
         Assert.True(Directory.Exists(lookalike));
+        Assert.True(File.Exists(Path.Combine(mine, "savegame", "w")));
+        Assert.True(File.Exists(Path.Combine(finished, "savegame", "w")));
+        Assert.True(File.Exists(Path.Combine(writing, "savegame", "w")));
+        Assert.Equal("my own world", File.ReadAllText(Path.Combine(edited, "savegame", "w")));
     }
 
     // R6 (the R3a review 2 note on Backups.cs:263; DECISIONS "Late calls R6", rule (b)): code of a mod that already unloaded
