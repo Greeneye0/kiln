@@ -255,6 +255,62 @@ public sealed unsafe class HarvestNativeTests : IDisposable
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int OverridesFn(uint entity, nint values, uint count, uint lifetime);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int SpawnFn(nint request, nint entity);
 
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int StatusFn(nint status);
+
+    [Theory]
+    [InlineData("harvest")]
+    [InlineData("revive")]
+    [InlineData("hit")]
+    public void A_full_world_does_not_disable_a_shipped_program_in_the_next_world(string program)
+    {
+        var flags = BindingFlags.Static | BindingFlags.NonPublic;
+        var table = typeof(AbilitiesNative).GetField("_t", flags)!;
+        var refusal = program switch
+        {
+            "harvest" => typeof(HarvestCaps).GetField("_refused", flags)!,
+            "revive" => typeof(Abilities).GetField("_reviveRefused", flags)!,
+            _ => typeof(TypedHits).GetField("_refused", flags)!,
+        };
+        Func<string?> ensure = program switch
+        {
+            "harvest" => HarvestCaps.EnsureProgram,
+            "revive" => Abilities.EnsureReviveProgram,
+            _ => TypedHits.EnsureProgram,
+        };
+        var oldTable = table.GetValue(null);
+        var oldRefusal = refusal.GetValue(null);
+        try
+        {
+            table.SetValue(null, null);
+            refusal.SetValue(null, null);
+            var abilities = Alloc(sizeof(AbilitiesNative.Table));
+            var calls = 0;
+            Bind<AbilitiesNative.Table>(abilities, "GetStatus", new StatusFn(_ => 3));
+            Bind<AbilitiesNative.Table>(abilities, "ProgramInfoFn", new ProgramInfoFn((_, _) => 2));
+            Bind<AbilitiesNative.Table>(abilities, "ProgramRegister", new RegisterFn((_, _, _, id, error, size) =>
+            {
+                *(uint*)id = 1;
+                var full = ++calls == 1;
+                var text = full ? "the game's list of effect programs (the ImpactRegistry) is full" : "waiting for the next world";
+                Encoding.UTF8.GetBytes(text).CopyTo(new Span<byte>((void*)error, (int)size));
+                return full ? 7 : 0;  // KILN_ERR_INTERNAL, then a new world's registry is loading
+            }));
+            _backend.Tables["kiln.abilities"] = abilities;
+            Assert.Contains("is full", ensure());
+            var next = ensure();
+            Assert.Equal(2, calls);
+            Assert.Null(refusal.GetValue(null));
+            Assert.Contains("not loaded yet", next);
+            calls = 0;
+            Assert.Throws<ArgumentException>(() => Abilities.Programs.RegisterCore([1], out _));  // public callers keep their error
+        }
+        finally
+        {
+            table.SetValue(null, oldTable);
+            refusal.SetValue(null, oldRefusal);
+        }
+    }
+
     [Fact]
     public void The_real_adapter_registers_and_runs_the_shipped_program_with_player_credit_and_exact_target()
     {

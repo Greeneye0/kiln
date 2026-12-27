@@ -49,15 +49,16 @@
     }
   },
   "declared": {
-    "symbols": 1655,
-    "constants": 1656,
-    "features": 377
+    "symbols": 1653,
+    "constants": 1652,
+    "features": 376
   },
   "features": {
     "abilities.attributes": true,
     "abilities.ecs_pin": true,
     "abilities.instances": true,
     "abilities.natives": true,
+    "abilities.program_map_layout": true,
     "abilities.programs": true,
     "abilities.sequences": true,
     "abilities.special_full": true,
@@ -193,7 +194,6 @@
     "impact.end": true,
     "impact.pool": true,
     "items.catalog": true,
-    "items.container_upgrade": true,
     "items.deposit": true,
     "items.equip": true,
     "items.equip_sets": true,
@@ -217,7 +217,6 @@
     "items.move.pickup": true,
     "items.names": true,
     "items.pide_options": true,
-    "items.placed_deposit": true,
     "items.program": true,
     "items.read": true,
     "items.received": true,
@@ -449,6 +448,8 @@
     "abilities/GetProgram": "0x9a4ed0",
     "abilities/InstanceLookup": "0x9a5240",
     "abilities/ParallelAffinity": "0x64e2aa",
+    "abilities/ProgramMapCreate": "0x9aba60",
+    "abilities/ProgramMapDestroy": "0x9a12f0",
     "abilities/RegisterNative": "0x9a8ad0",
     "abilities/RunImpact": "0x9ae160",
     "abilities/SpawnFromImpact": "0x18fae0",
@@ -798,8 +799,6 @@
     "items/ApplyConfigsFn": "0x99e560",
     "items/ApplyItemConfigs": "0x19511e",
     "items/AreaDeposit": "0x1b5cf0",
-    "items/AreaDeposit.KindStockCall": "0x1b617f",
-    "items/AreaDeposit.OwnSwitchCall": "0x1b619b",
     "items/AreaDepositTriggerSystem": "0x89990",
     "items/AreaDepositTriggerSystem.DepositEventsCall": "0x89aa8",
     "items/AreaDepositTriggerSystem.StationPropCall": "0x89b12",
@@ -904,8 +903,6 @@
     "items/TombstoneCheck": "0x958be0",
     "items/ToolWearUpdate": "0x57470",
     "items/UnequipItem": "0x1bcdf0",
-    "items/UpgradePaid": "0x1aa86c",
-    "items/UpgradeStorage": "0x1aa56e",
     "items/WeaponWearReturn": "0x576b4",
     "items/WearDelta": "0x163b10",
     "items/WearItem": "0x163a40",
@@ -1448,8 +1445,6 @@
     "world/PlayerSystem.UpdraftStartCall": "0xcd8af",
     "world/QueuePush": "0x5fdab0",
     "world/ReadOther": "0x652750",
-    "world/RecordPart": "0x65f070",
-    "world/RecordTemplatePart": "0x65f7d0",
     "world/RegisterAllPrograms": "0x249290",
     "world/RegisterProgram": "0x682ab0",
     "world/RelevanceAvx2": "0x6c4840",
@@ -1509,6 +1504,7 @@
     "abilities/programs.count": "0xbc",
     "abilities/programs.keys": "0x90",
     "abilities/programs.values": "0xa8",
+    "abilities/progreg.map": "0x68",
     "abilities/sa.max_slot": "0x34",
     "abilities/sa.old_slot": "0x38",
     "abilities/system.registry": "0x8",
@@ -2278,11 +2274,6 @@
     "items/tx.touched_capacity": "0x10",
     "items/tx.touched_count": "0x7148",
     "items/tx.touched_inline": "0x7168",
-    "items/upgrade.entity": "0x10c",
-    "items/upgrade.player": "0x1dc",
-    "items/upgrade.recipe": "0x120",
-    "items/upgrade.target": "0x110",
-    "items/upgrade.tx": "0xe790",
     "items/world.program_count": "0xe18b50",
     "items/world.program_stride": "0x1f30",
     "labbot/group.stride": "0x8",
@@ -3198,11 +3189,17 @@
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
         "@abilities/CreateInstance.fields": "static",
+        "@abilities/ProgramMapCreate.arrays": "static",
+        "@abilities/ProgramMapCreate.entry": "static",
+        "@abilities/ProgramMapDestroy.body": "static",
+        "@abilities/ProgramRegistryLoad.create": "static",
         "@abilities/RunImpact.fields": "static",
         "abilities/CreateInstance": "static",
         "abilities/GetProgram": "static",
         "abilities/InstanceLookup": "static",
         "abilities/ParallelAffinity": "static",
+        "abilities/ProgramMapCreate": "static",
+        "abilities/ProgramMapDestroy": "static",
         "abilities/RegisterNative": "static",
         "abilities/RunImpact": "static",
         "abilities/TriggerSequence": "static"
@@ -3224,6 +3221,7 @@
         "abilities/programs.count": "static",
         "abilities/programs.keys": "static",
         "abilities/programs.values": "static",
+        "abilities/progreg.map": "static",
         "abilities/system.registry": "static"
       },
       "features": {
@@ -3231,6 +3229,7 @@
         "abilities.ecs_pin": "static",
         "abilities.instances": "static",
         "abilities.natives": "static",
+        "abilities.program_map_layout": "static",
         "abilities.programs": "static",
         "abilities.sequences": "static"
       }
@@ -3725,8 +3724,6 @@
         "build/TileReads.NextPollCall": "static",
         "items/ActionbarSetupSystem": "static",
         "items/ActionbarSetupSystem.RowsBeginCall": "static",
-        "items/AreaDeposit.KindStockCall": "static",
-        "items/AreaDeposit.OwnSwitchCall": "static",
         "items/AreaDepositTriggerSystem": "static",
         "items/AreaDepositTriggerSystem.DepositEventsCall": "static",
         "items/AreaDepositTriggerSystem.StationPropCall": "static",
@@ -5462,18 +5459,14 @@
       "date": "2026-12-26",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
-        "@items/AreaDeposit.chest": "static",
         "items/DepositCopy": "static",
         "items/DepositIterator": "static",
         "items/DepositPassSite": "static",
-        "items/DepositRecord": "static",
-        "world/RecordPart": "static",
-        "world/RecordTemplatePart": "static"
+        "items/DepositRecord": "static"
       },
       "constants": {},
       "features": {
-        "items.deposit": "static",
-        "items.placed_deposit": "static"
+        "items.deposit": "static"
       }
     },
     "items-loot": {
@@ -5527,26 +5520,6 @@
       },
       "features": {
         "items.tool_wear_debit": "static"
-      }
-    },
-    "items-upgrade": {
-      "level": "static",
-      "date": "2026-12-27",
-      "evidence": "resolved offline (tools/sigport/build_record.py)",
-      "symbols": {
-        "@items/UpgradeStorage.fields": "static",
-        "items/UpgradePaid": "static",
-        "items/UpgradeStorage": "static"
-      },
-      "constants": {
-        "items/upgrade.entity": "static",
-        "items/upgrade.player": "static",
-        "items/upgrade.recipe": "static",
-        "items/upgrade.target": "static",
-        "items/upgrade.tx": "static"
-      },
-      "features": {
-        "items.container_upgrade": "static"
       }
     },
     "labbot": {

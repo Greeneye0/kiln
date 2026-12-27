@@ -7,7 +7,7 @@
       "col": 51,
       "file": "blocks/icons.json",
       "line": 5,
-      "message": "icons/missing.png: no such file (<case>/icons/missing.png)",
+      "message": "icons/missing.png: no such file (<case>/icons/missing.png): paths start at the mod's folder; put the file there or correct the name",
       "severity": "error"
     },
     {
@@ -47,7 +47,7 @@
       "col": 62,
       "file": "blocks/icons.json",
       "line": 12,
-      "message": "icons/missing.png: no such file (<case>/icons/missing.png)",
+      "message": "icons/missing.png: no such file (<case>/icons/missing.png): paths start at the mod's folder; put the file there or correct the name",
       "severity": "error"
     },
     {

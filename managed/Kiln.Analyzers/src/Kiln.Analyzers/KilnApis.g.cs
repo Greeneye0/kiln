@@ -327,6 +327,8 @@ internal static partial class KilnApis
         "M:Kiln.CharacterData.Set``1(Kiln.CharacterKey,System.String,``0)", // CharacterData.Set<T>(CharacterKey, string, T): via CharacterStore.Set<T>(string, CharacterKey, string, T, string)
         "M:Kiln.CharacterData.TryGet``1(Kiln.CharacterKey,System.String,``0@)", // CharacterData.TryGet<T>(CharacterKey, string, out T?): via CharacterStore.TryGet<T>(string, CharacterKey, string, string, out T?)
         "M:Kiln.CharacterData.get_Characters", // CharacterData.Characters.get: via CharacterStore.Characters(string, string)
+        "M:Kiln.CharacterEditor.CanOpenFor(Kiln.EntityId)", // CharacterEditor.CanOpenFor(EntityId): via CharacterEditorOpenNet.CanOpenFor(EntityId)
+        "M:Kiln.CharacterEditor.Open(Kiln.EntityId,System.Threading.CancellationToken)", // CharacterEditor.Open(EntityId, CancellationToken): via CharacterEditorOpenNet.Open(EntityId, Assembly, CancellationToken)
         "M:Kiln.CharacterProfiles.Capture(Kiln.Player,System.String)", // CharacterProfiles.Capture(Player, string): via CharacterProfiles.Capture(CharacterKey, string)
         "M:Kiln.CharacterProgress.get_Quests", // CharacterProgress.Quests.get: via Quests.Of(EntityId)
         "M:Kiln.Chat.Broadcast(System.String)", // Chat.Broadcast(string): Services.RequireTickThread

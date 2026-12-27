@@ -3,21 +3,23 @@
 Since 0.2.0-dev.33.18, `Kiln.Visuals` (`<KilnServices>Visuals</KilnServices>`) lets client mods hook into the game's
 main-menu character creator and in-game barber: watch when they open and finish, preview looks or body-slot overrides on
 the 3D model before committing, update the live draft, and add native tabs and controls inside the game's own
-customization screen. The API is experimental (`KILNX037`): opt in with `<NoWarn>$(NoWarn);KILNX037</NoWarn>`
+customization screen. Since 1.0 a mod can also [open the barber screen](#opening-the-barber-screen) for a player, with no
+barber near. The API is experimental (`KILNX037`): opt in with `<NoWarn>$(NoWarn);KILNX037</NoWarn>`
 ([analyzers.md](../modding/analyzers.md#kilnx037)).
 
 | Part | Where | What |
 |---|---|---|
-| `CharacterEditor` | `managed/services/Kiln.Visuals/Editor/CharacterEditor.cs` | Capabilities (`Available`, `NativeTabsAvailable`, `PreviewAvailable`), live state (`IsOpen`, `CurrentMode`, `CurrentCharacter`, `CurrentName`, `CurrentLook`), `SetTab` / `RemoveTab` / `ClearTabs`, `SetPreview` / `ClearPreview`, `SetDraft` |
+| `CharacterEditor` | `managed/services/Kiln.Visuals/Editor/CharacterEditor.cs` | Capabilities (`Available`, `NativeTabsAvailable`, `PreviewAvailable`), live state (`IsOpen`, `CurrentMode`, `CurrentCharacter`, `CurrentName`, `CurrentLook`), `SetTab` / `RemoveTab` / `ClearTabs`, `SetPreview` / `ClearPreview`, `SetDraft`; since 1.0 `Open`, `CanOpen`, `OpenUnavailableReason`, `CanOpenFor`, `CurrentOpener` |
+| Opening the barber screen | `Editor/CharacterEditorOpen.cs`, `CharacterEditorOpenNet.cs` | `CharacterEditorOpenResult`, `CharacterEditorOpenRefusal`; the optional channel `kiln:character_editor` v1 |
 | Tabs & controls | `Editor/CharacterEditorTypes.cs` | `EditorTab`, `EditorImage`, `EditorLabelRow`, `EditorSwatchesRow`, `EditorTilesRow`, `EditorSliderRow`, `EditorToggleRow`, `EditorButtonRow`, `EditorSwatch`, `EditorTile`, `CharacterEditorShow`, `CharacterEditorCamera`, `CharacterEditorTabIcon` |
 | Events | same file | `CharacterEditorOpenedEvent`, `CharacterEditorFinishedEvent`, `CharacterEditorTabChangedEvent`, `CharacterEditorMode` |
-| Native service | `native/core/abi/services/kiln_character_editor.h` | `kiln.character_editor` v1 (hosted in `kiln-characters.dll`, client only) |
+| Native service | `native/core/abi/services/kiln_character_editor.h` | `kiln.character_editor` v2 (hosted in `kiln-characters.dll`, client only); v2 (1.0) adds `open` and `cancel_open` |
 | Server looks | [appearance.md](appearance.md) | `Appearance`, `CharacterLook`, `CharacterCatalog`, `CharacterLookChangingEvent` / `CharacterLookChangedEvent` |
 | Sample | [mods/samples/CharacterLooks](../../../mods/samples/CharacterLooks/) | Adds a native "Looks" tab with colour swatches, preset tiles, tint strength slider, proportions toggle and preview reset |
 
 ## Capabilities and side
 
-`CharacterEditor` is **client-only**. On a dedicated server, `Available`, `NativeTabsAvailable`, `PreviewAvailable` and
+`CharacterEditor` is **client-only**, except `Open(player)` and `CanOpenFor(player)`, which belong to the server. On a dedicated server, `Available`, `NativeTabsAvailable`, `PreviewAvailable` and
 `IsOpen` return `false`, and mutating calls throw `InvalidOperationException`.
 
 | Capability | Property | What it gates |
@@ -25,6 +27,7 @@ customization screen. The API is experimental (`KILNX037`): opt in with `<NoWarn
 | `ui.character_editor` | `CharacterEditor.Available` | Creator/barber open, finish and cancel lifecycle events and `SetDraft` |
 | `ui.character_editor.native` | `CharacterEditor.NativeTabsAvailable` | Native custom tabs and control rows inside the creator and barber |
 | `ui.character_editor.preview` | `CharacterEditor.PreviewAvailable` | 3D draft preview overrides on the creator and barber model |
+| `ui.character_editor.open` (1.0) | `CharacterEditor.CanOpen` | Opening the barber screen from a mod |
 
 ## Lifecycle events
 
@@ -51,6 +54,80 @@ void OnEditorFinished(CharacterEditorFinishedEvent e)
 - **Barber**: `Opened` fires when the in-game barber page opens. `Finished` fires with `Applied == true` when the
   player applies changes, or `Applied == false` when they cancel or close the menu. These client UI lifecycle events
   never duplicate the server-side `CharacterLookChangingEvent` / `CharacterLookChangedEvent` ([appearance.md](appearance.md#events)).
+
+- **Who opened it** (1.0) — `OpenedBy` on `Opened`, `TabChanged` and `Finished` names the mod that opened the barber screen, even when
+  that mod runs on the server. It is null when the player went to the barber. `CharacterEditor.CurrentOpener` says the same
+  while the screen is open.
+
+## Opening the barber screen
+
+Since 1.0. A server's mod opens the game's barber screen on a player's game with `CharacterEditor.Open(player)`. This example
+gives nearby castle mirrors a prompt that does it (`<KilnServices>Visuals;Gameplay;Spawn;Chat</KilnServices>`):
+
+```csharp
+[Command("mirrors", Description = "makes the mirrors around you work as a barber")]
+void Mirrors(CommandContext c)
+{
+    if (!Capabilities.Is("spawn.entities") || !World.TryGetPosition(c.Source.Player, out var here)) return;
+    foreach (var mirror in Spawn.FindByName("Furniture_Castle_Mirror", here, radius: 30))
+        Offers.TryAdd(mirror, "Change your looks", 0, a => _ = OpenFor(a.Player), out _);
+}
+
+async Task OpenFor(EntityId player)
+{
+    var result = await CharacterEditor.Open(player);
+    if (!result.Opened) Log.Info($"{player}: {result.Reason}");
+}
+```
+
+`Spawn.Templates` lists the names. This matches large, small and broken castle mirrors. Add [offers](../modding/offers.md) again in each world.
+
+A client's mod opens it for the player at that game, for example from a key or a button of its own:
+
+```csharp
+var mine = await CharacterEditor.Open();
+if (!mine.Opened) Log.Info(mine.Reason ?? "");
+```
+
+**It is the game's own screen.** Kiln makes the call the barber's dialogue makes. Styles, unlocks, mod hairstyles with
+`Unlock`, controller buttons and every way out are those at the barber. Back leads to the game. Closing without Apply sends
+no change. The screen draws the character in its own preview. Its lighting in a dark cellar still needs a live check.
+The server checks a choice as it always does, without requiring a barber nearby.
+
+**The answer** is a `CharacterEditorOpenResult`. Check `Opened` or read the `Refusal` and its `Reason`. A remote client reports
+its own result. It can misreport success or give a false reason. Never use that reply to authorize a reward or a change.
+
+| `Refusal` | When |
+|---|---|
+| `NotInWorld` | the main menu, loading, or the world ended meanwhile |
+| `HudHidden` | the player has hidden the HUD |
+| `AnotherScreen` | another screen stayed open (inventory, map, dialogue, chat, the barber screen itself) |
+| `NotSeen` | the game could not queue the command or did not draw the screen in time |
+| `Busy` | another request is waiting or the game's event queue has no room for another answer |
+| `Unavailable` | a game build Kiln hasn't checked, or its hook was refused or failed |
+| `Dead` | Kiln saw that the player was dead when it checked the request |
+| `NoKiln` | that player's game has no Kiln, one older than 1.0, or is still joining; nothing is sent to it |
+| `NoAnswer` | the player left, the server is stopping, or ten seconds went by without an answer |
+| `ModUnloaded` | the mod that asked has unloaded |
+
+Things to know:
+
+- Kiln never closes a screen the player has open. Kiln waits for the plain HUD, then for the barber page.
+  Each wait times out only after at least 30 UI frames and one second.
+- Kiln allows requests in combat, on a mount and in the air. Check `player.IsInCombat` first to restrict combat use.
+  The screen still needs a live check in all three situations.
+- Call `CanOpenFor(player)` and `Open(player)` on the server tick thread. A hosting player's own game is asked in process.
+  On the client, `CanOpen`, `OpenUnavailableReason` and `Open()` work on any thread.
+- A 1.0 server sends nothing to a 33.x client and gets `NoKiln`. On a 33.x server a 1.0 client can still call `Open()`
+  locally. The server checks any applied choice as at the barber.
+- A local cancellation takes back a pending request. Once the game has been asked, the task still gets its answer.
+  Unloading the mod cancels its pending task and withdraws any request the local game has yet to receive.
+- Once the server sends a remote request, cancellation or unloading ends only the wait. The screen can still open, even
+  after `NoAnswer`. An open screen stays the player's to close and keeps its `OpenedBy` name. Kiln holds no camera or lock.
+- **The full creator** (name, saving a new character) can't be opened in a world. The game runs it only from the main menu, and
+  its end writes a new character into a save slot. The barber screen has the same tabs for body, skin, hair, beard, eyes, brows
+  and voice.
+- The extra hook is installed on demand. Before then the editor's frame callback only checks for a waiting request.
 
 ## Adding native tabs and controls
 
@@ -161,5 +238,7 @@ tests; it has not yet run in a live client. Until it has:
   3D preview overrides are unverified on screen.
 - The close detection is a heuristic: the barber counts as closed after 3 UI frames without its page and the creator
   after 60 frames without its page (when the game's finish or cancel was not seen).
+- `Open`: that the screen comes up without the barber, its light in a dark place, its buttons on a controller, and how it looks
+  over a fight, a mount and a fall. The call, its place in the frame and the way out were read from the game's code.
 - It is qualified on client builds 27054636 to 27410447; on 26430625 and any unmeasured build the service is off
-  (`Available`, `NativeTabsAvailable` and `PreviewAvailable` stay `false`).
+  (`Available`, `NativeTabsAvailable`, `PreviewAvailable` and `CanOpen` stay `false`).

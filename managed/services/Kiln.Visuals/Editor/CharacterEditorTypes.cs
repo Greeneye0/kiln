@@ -323,12 +323,14 @@ public sealed record EditorTab(
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed class CharacterEditorOpenedEvent : KilnEvent
 {
-    internal CharacterEditorOpenedEvent(CharacterEditorMode mode, CharacterKey character, string name, CharacterLook look)
+    internal CharacterEditorOpenedEvent(CharacterEditorMode mode, CharacterKey character, string name, CharacterLook look,
+        string? openedBy = null)
     {
         Mode = mode;
         Character = character;
         Name = name;
         Look = look;
+        OpenedBy = openedBy;
     }
 
     /// <summary>Which customization screen opened (<see cref="CharacterEditorMode.Creation"/> or
@@ -345,6 +347,11 @@ public sealed class CharacterEditorOpenedEvent : KilnEvent
     /// <summary>The initial character look when the editor opened.</summary>
     public CharacterLook Look { get; }
 
+    /// <summary>The id of the mod that opened the barber screen with <see cref="CharacterEditor.Open(CancellationToken)"/>, or
+    /// on the server with <see cref="CharacterEditor.Open(EntityId, CancellationToken)"/>; null when the player opened it
+    /// at the barber, and in <see cref="CharacterEditorMode.Creation"/>. Since 1.0.</summary>
+    public string? OpenedBy { get; }
+
     /// <summary>Short description, never empty.</summary>
     public string DisplayName => $"{Mode} opened: {Look.DisplayName}";
 }
@@ -356,13 +363,15 @@ public sealed class CharacterEditorOpenedEvent : KilnEvent
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed class CharacterEditorFinishedEvent : KilnEvent
 {
-    internal CharacterEditorFinishedEvent(CharacterEditorMode mode, bool applied, CharacterKey character, string name, CharacterLook look)
+    internal CharacterEditorFinishedEvent(CharacterEditorMode mode, bool applied, CharacterKey character, string name, CharacterLook look,
+        string? openedBy = null)
     {
         Mode = mode;
         Applied = applied;
         Character = character;
         Name = name;
         Look = look;
+        OpenedBy = openedBy;
     }
 
     /// <summary>Which customization screen closed.</summary>
@@ -382,6 +391,11 @@ public sealed class CharacterEditorFinishedEvent : KilnEvent
     /// <summary>The character's look at the moment the screen closed (including any staged mod look overlay).</summary>
     public CharacterLook Look { get; }
 
+    /// <summary>The id of the mod that opened the barber screen with <see cref="CharacterEditor.Open(CancellationToken)"/>, or
+    /// on the server with <see cref="CharacterEditor.Open(EntityId, CancellationToken)"/>; null when the player opened it
+    /// at the barber, and in <see cref="CharacterEditorMode.Creation"/>. Since 1.0.</summary>
+    public string? OpenedBy { get; }
+
     /// <summary>Short description, never empty.</summary>
     public string DisplayName => $"{Mode} {(Applied ? "finished" : "cancelled")}: {Look.DisplayName}";
 }
@@ -391,11 +405,12 @@ public sealed class CharacterEditorFinishedEvent : KilnEvent
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed class CharacterEditorTabChangedEvent : KilnEvent
 {
-    internal CharacterEditorTabChangedEvent(CharacterEditorMode mode, int tabIndex, string? tabId)
+    internal CharacterEditorTabChangedEvent(CharacterEditorMode mode, int tabIndex, string? tabId, string? openedBy = null)
     {
         Mode = mode;
         TabIndex = tabIndex;
         TabId = tabId;
+        OpenedBy = openedBy;
     }
 
     /// <summary>Which customization screen is open.</summary>
@@ -406,6 +421,10 @@ public sealed class CharacterEditorTabChangedEvent : KilnEvent
 
     /// <summary>The mod's <see cref="EditorTab.Id"/> when a custom tab is active; null for vanilla tabs.</summary>
     public string? TabId { get; }
+
+    /// <summary>The id of the mod that opened the barber screen. Null in the creator or when the player visited
+    /// the barber. Since 1.0.</summary>
+    public string? OpenedBy { get; }
 
     /// <summary>Short description, never empty.</summary>
     public string DisplayName => TabId is not null ? $"{Mode} tab '{TabId}'" : $"{Mode} tab #{TabIndex}";

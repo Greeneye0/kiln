@@ -113,8 +113,8 @@ fn embedded_rules() -> CompatibilityRules {
 // known by identity: a path refused when it, or a folder on its way, is a folder of the game
 // root that is ShroudForge's by name (links followed); under Wine also when Wine's own Unix name
 // of the path lies in such a folder (a Unix link to a folder or file inside it). Names fold as
-// NTFS and Wine fold them (`same_folder::name_key`, never only ASCII). Any error but a missing
-// entry refuses.
+// NTFS and Wine fold them (`same_folder::name_key`, never only ASCII). Missing entries and
+// verified plain parents above the game on Windows are handled separately below.
 fn forbidden(path: &Path, game_root: &Path) -> Option<&'static str> {
     const FOLDER: &str = "Kiln mode never reads files in the game's shroudforge folder";
     if path
@@ -151,6 +151,16 @@ fn forbidden(path: &Path, game_root: &Path) -> Option<&'static str> {
         match identity(ancestor) {
             Ok(Some(id)) if protected.iter().any(|(_, p)| *p == id) => return Some(FOLDER),
             Ok(_) => {}
+            // Error 5 alone says nothing about identity. Allow only a plain parent of
+            // the game, with both the rules and all protected targets resolved inside
+            // the game. Keep walking in both spellings and refuse any ambiguity.
+            #[cfg(windows)]
+            Err(e)
+                if e.raw_os_error() == Some(5)
+                    && inside_root
+                    && ancestor != absolute && ancestor != real
+                    && !same_folder::under_wine()
+                    && plain_game_parent(ancestor, game_root, &root, &protected) => {}
             Err(_) => return Some("its location could not be resolved"),
         }
     }
@@ -181,6 +191,17 @@ fn forbidden(path: &Path, game_root: &Path) -> Option<&'static str> {
         }
     }
     None
+}
+
+#[cfg(windows)]
+fn plain_game_parent(ancestor: &Path, game: &Path, resolved_game: &Path, protected: &[(PathBuf, Identity)]) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    let above = |path: &Path| path != ancestor && path.starts_with(ancestor);
+    (above(resolved_game) || std::path::absolute(game).is_ok_and(|p| above(&p)))
+        && std::fs::symlink_metadata(ancestor).is_ok_and(|m| m.is_dir() && m.file_attributes() & 0x400 == 0)
+        && protected.iter().all(|(p, _)| {
+            p.canonicalize().is_ok_and(|target| target != resolved_game && target.starts_with(resolved_game))
+        })
 }
 
 // The identities of the game root's folders that are ShroudForge's by name (any case the game,
@@ -242,5 +263,49 @@ fn resolved(path: &Path) -> Option<std::path::PathBuf> {
         }
         rest.push(existing.components().next_back()?);
         existing = existing.parent()?;
+    }
+}
+
+#[cfg(all(test, windows))]
+mod ancestor_acl_tests {
+    use super::*;
+    mod acl {
+        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/ancestor_acl.rs"));
+    }
+
+    #[test]
+    fn read_rules_tolerates_inaccessible_ancestor_above_game() {
+        if same_folder::under_wine() {
+            eprintln!("skipped: Wine does not enforce NTFS ACLs");
+            return;
+        }
+        let mut fixture = acl::Fixture::new("rules");
+        let user = fixture.base.join("user");
+        let steam = user.join("steam");
+        let game = steam.join("game");
+        let sf = game.join("shroudforge");
+        let kiln = game.join("kiln");
+        std::fs::create_dir_all(&sf).unwrap();
+        std::fs::create_dir_all(&kiln).unwrap();
+        let rules = kiln.join("rules.json");
+        std::fs::write(&rules, EMBEDDED_RULES).unwrap();
+        fixture.acl(&steam, &["/inheritance:d"]);
+        fixture.deny_attributes(&user);
+        assert_eq!(identity(&user).unwrap_err().raw_os_error(), Some(5));
+        assert!(matches!(read_rules(&rules, &game), RulesRead::File { .. }), "no-RA ancestor above game must not refuse valid rules");
+        assert!(matches!(read_rules(&sf.join("rules.json"), &game), RulesRead::Error(_)), "shroudforge folder must still be refused");
+
+        let alias = game.join("alias");
+        fixture.junction(&alias, &sf);
+        assert!(matches!(read_rules(&alias.join("rules.json"), &game), RulesRead::Error(_)));
+        fixture.acl(&rules, &["/inheritance:d"]);
+        fixture.deny_attributes(&kiln);
+        assert_eq!(identity(&kiln).unwrap_err().raw_os_error(), Some(5));
+        assert!(std::fs::read(&rules).is_ok());
+        assert!(matches!(read_rules(&rules, &game), RulesRead::Error(_)), "unresolved folder inside game");
+        fixture.acl(&kiln, &["/reset"]);
+        fixture.deny_attributes(&sf);
+        assert_eq!(identity(&sf).unwrap_err().raw_os_error(), Some(5));
+        assert!(matches!(read_rules(&rules, &game), RulesRead::Error(_)), "denied protected folder");
     }
 }
