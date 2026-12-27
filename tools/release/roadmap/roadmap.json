@@ -10062,9 +10062,15 @@
       "version": "0.2.0-dev.33.39",
       "status": "next",
       "title": "Sooner in worlds with modded items",
-      "summary": "A bug-fix patch: worlds with modded items, effects or blocks should start sooner on Windows, a grappling hook reaches a creature in fast flight, and one broken EML mod no longer stops the others.",
+      "summary": "A bug-fix patch: no more hitch in worlds with effects from mods, worlds with modded items, effects or blocks should start sooner on Windows, a grappling hook reaches a creature in fast flight, and one broken EML mod no longer stops the others.",
       "patch": true,
       "features": [
+        {
+          "title": "No more hitch with effects from mods",
+          "text": "Since 33.38 Kiln read its table of effects about twice a second in worlds where a mod adds effects. Now only when something changed.",
+          "area": "core",
+          "kind": "fix"
+        },
         {
           "title": "Sooner in worlds with modded items",
           "text": "Kiln only looks at what mods added at a world's start, no longer at all of the game's data again.",
