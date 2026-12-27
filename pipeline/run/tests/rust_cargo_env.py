@@ -57,6 +57,9 @@ class CargoEnv(unittest.TestCase):
                  "two/Cargo.toml": '[package]\nname = "two"\nversion = "0.1.0"\nedition = "2021"\n[dependencies]\none-lib = { path = "../one" }\n',
                  "two/src/lib.rs": '#[test] fn t() { println!("SAID test=TREE {}", one_lib::said()); }\n'}
         with tempfile.TemporaryDirectory() as d:
+            os.mkdir(f"{d}/.cargo")    # as on a PC whose owner keeps the crates on another drive
+            with open(f"{d}/.cargo/config.toml", "w", encoding="utf-8") as f:
+                f.write(f'[build]\nbuild-dir = "{d}/elsewhere/{{workspace-path-hash}}"\n')
             then = time.time() - 60
             for tree in "AB":
                 for name, text in files.items():
