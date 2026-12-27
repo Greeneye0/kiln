@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // The files a mod's JSON names are in the mod folder and in the .kiln, whatever folder of the project they lie in (before
-// 0.2.0-dev.33.41 only what lay in a folder of KilnModFolders was, and the build said nothing). A real Microsoft.NET.Sdk
+// 0.2.0-dev.33.40 only what lay in a folder of KilnModFolders was, and the build said nothing). A real Microsoft.NET.Sdk
 // project imports Kiln.Mod.targets; the manifest is stood in for, and with it the bake (a file in blocks/generated).
 using System.IO.Compression;
 using System.Text;
@@ -108,27 +108,51 @@ public sealed class NamedFilesPackingTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void A_name_with_no_file_fails_the_build_and_says_what_to_do(bool fromCode)
+    public void A_name_with_no_file_warns_says_what_to_do_and_the_rest_is_packed(bool fromCode)
     {
         var block = Material("\"normal\": { \"map\": \"textures/stele_n.png\" }");
         if (!fromCode) Write("blocks/m.json", block);
         Write("textures/steel_n.png", "png");
         var (code, files, output) = Pack(baked: fromCode ? block : null);
-        Assert.NotEqual(0, code);
-        Assert.Empty(files);
-        Assert.Contains("error KILN049: ", output);
+        Assert.True(code == 0, output);
+        Assert.Equal([fromCode ? "blocks/generated/pack-stub.json" : "blocks/m.json", "textures/steel_n.png"], files);
+        Assert.Contains("warning KILN049: ", output);
+        Assert.Contains("The game will refuse this one material", output);
         Assert.Contains("material \"frost_steel\", normal.map: \"textures/stele_n.png\"", output);
         Assert.Contains("Did you mean \"textures/steel_n.png\"?", output);
     }
 
     [Fact]
-    public void A_path_out_of_the_mod_fails_the_build()
+    public void A_path_out_of_the_mod_warns_and_is_not_packed()
     {
         Write("blocks/m.json", Material("\"albedo\": \"../outside.png\""));
         File.WriteAllText(Path.Combine(_root, "outside.png"), "png");
-        var (code, _, output) = Pack();
+        var (code, files, output) = Pack();
+        Assert.True(code == 0, output);
+        Assert.Equal(["blocks/m.json"], files);
+        Assert.Contains("warning KILN049: ", output);
+    }
+
+    [Theory]
+    [InlineData("<MSBuildTreatWarningsAsErrors>true</MSBuildTreatWarningsAsErrors>")]
+    [InlineData("<WarningsAsErrors>KILN049</WarningsAsErrors>")]
+    public void An_author_who_wants_it_strict_gets_an_error(string property)
+    {
+        Write("blocks/m.json", Material("\"albedo\": \"textures/gone.png\""));
+        var (code, files, output) = Pack($"<PropertyGroup>{property}</PropertyGroup>");
         Assert.NotEqual(0, code);
+        Assert.Empty(files);
         Assert.Contains("error KILN049: ", output);
+    }
+
+    [Fact]
+    public void A_mod_whose_compiler_warnings_are_errors_still_builds()
+    {
+        Write("blocks/m.json", Material("\"albedo\": \"textures/gone.png\""));
+        var (code, files, output) = Pack("<PropertyGroup><TreatWarningsAsErrors>true</TreatWarningsAsErrors></PropertyGroup>");
+        Assert.True(code == 0, output);
+        Assert.Equal(["blocks/m.json"], files);
+        Assert.Contains("warning KILN049: ", output);
     }
 
     [Fact]

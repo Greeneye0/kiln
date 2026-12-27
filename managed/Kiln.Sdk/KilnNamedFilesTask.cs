@@ -8,7 +8,7 @@ namespace Kiln.Sdk;
 /// <summary>
 /// Copies into the built mod folder the pictures, models and sounds its JSON files name, whatever folder of the project they
 /// lie in (the build copies only the folders of KilnModFolders by itself). Reads the mod folder's files, so also what the bake
-/// wrote of C# definitions (blocks/generated). A material's picture that is nowhere is error KILN049 (the game refuses the
+/// wrote of C# definitions (blocks/generated). A material's picture that is nowhere is warning KILN049 (the game refuses the
 /// material), an effect's is warning KILN050; the other fields' are the linter's (KL501). One line names the project's folders
 /// with such files that nothing refers to and that do not ship.
 /// </summary>
@@ -144,7 +144,7 @@ public sealed class KilnNamedFiles : Microsoft.Build.Utilities.Task
                         var source = Path.Combine(_project, file);
                         if (!File.Exists(source)) source = Path.Combine(_out, file);  // the bake's: made of the mod's code
                         var text = $"{what} \"{block.Name}\", {field}: \"{path}\" {why}";
-                        if (section == "materials") Log.LogError(null, "KILN049", null, source, 0, 0, 0, 0, text);
+                        if (section == "materials") Log.LogWarning(null, "KILN049", null, source, 0, 0, 0, 0, text + " The game will refuse this one material; the rest of the mod works.");
                         else Log.LogWarning(null, "KILN050", null, source, 0, 0, 0, 0, text);
                     });
     }

@@ -255,7 +255,8 @@
   </Target>
 
   <!-- The pictures, models and sounds the mod's JSON names (also the bake's, made of C# definitions) are copied from whatever
-       folder of the project they lie in. Error KILN049: a material's picture is nowhere (the game refuses the material);
+       folder of the project they lie in. Warning KILN049: a material's picture is nowhere (the game refuses that material; an error where
+       the project makes warnings errors);
        warning KILN050: an effect's. Depends on KilnManifest, so it runs after that target and all that hangs on it (the bake),
        and before the clean-up that removes from the output what an earlier build copied and this one does not (FileWrites). -->
   <PropertyGroup>

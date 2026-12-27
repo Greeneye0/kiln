@@ -117,7 +117,7 @@ Each refusal is a line in kiln.log (`vfx: <id>: blocks/<file>: not read: ...`), 
   generated Impact program. The build says `not baked: the mod does not load without the game` and bakes nothing for that mod; set `KilnBake=false`
   to skip the try.
 - **Blocks in `blocks/*.json` that need the running game** (items, props, statuses, spells, containers and more, which ask
-  for kiln.content, kiln.gamedata or kiln.assets). Kiln makes them when the game starts. Since 0.2.0-dev.33.41 the build says so in
+  for kiln.content, kiln.gamedata or kiln.assets). Kiln makes them when the game starts. Since 0.2.0-dev.33.40 the build says so in
   one plain line for all of them (`some of the mod's blocks are made when the game starts ...: nothing to repair`); before, each
   was a warning `KILN030` with "(no Kiln core in this process)", which was no fault of the mod's either. The build checks
   such a block only up to the point where it asks for the game: `kiln lint` checks the rest of what can be checked.

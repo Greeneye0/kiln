@@ -82,8 +82,8 @@ The package is the build's output folder. Kiln.Sdk copies into it:
 |---|---|
 | the folders `content`, `assets`, `skills`, `quests`, `blocks`, `icons`, `impact`, `audio`, `vfx`, `models`, `registries`, whole (the default of `KilnModFolders`) | |
 | `shaders/**/*.spv`, without `*.linked.spv` | 0.2.0-dev.33.27 |
-| `textures/**/*.png`: the pictures, not their sources (`.psd`, `.kra`, `.blend`) | 0.2.0-dev.33.41 |
-| every picture (`.png`), model (`.glb`, `.gltf`, with the files it names) and sound (`.wav`, `.flac`, `.ogg`, `.mp3`) that a JSON file of the mod names, from any folder of the project; also what the [bake](baked.md) writes of C# effects and materials | 0.2.0-dev.33.41 |
+| `textures/**/*.png`: the pictures, not their sources (`.psd`, `.kra`, `.blend`) | 0.2.0-dev.33.40 |
+| every picture (`.png`), model (`.glb`, `.gltf`, with the files it names) and sound (`.wav`, `.flac`, `.ogg`, `.mp3`) that a JSON file of the mod names, from any folder of the project; also what the [bake](baked.md) writes of C# effects and materials | 0.2.0-dev.33.40 |
 | `kiln.programs.json`, `mod-icon.png`, and what the project copies itself (`CopyToOutputDirectory`) | |
 
 - A `KilnModFolders` of your own replaces the first three rows. The fourth stays.
@@ -91,7 +91,8 @@ The package is the build's output folder. Kiln.Sdk copies into it:
   or add `<None Update="art/**" CopyToOutputDirectory="PreserveNewest" />`.
 - A top-level folder with pictures, models or sounds that does not ship is named in one line of the build: `MyMod: not packed: art/ (12 files): ...`.
   Nothing is wrong when they are your sources.
-- A material's PNG that is nowhere is error `KILN049`, an effect's is warning `KILN050`. Files under `assets/cooked/` are not looked for: each player's
+- A material's PNG that is nowhere is warning `KILN049` (the game refuses that one material), or an error with `WarningsAsErrors=KILN049` or
+  `MSBuildTreatWarningsAsErrors=true` in the project (`TreatWarningsAsErrors` alone is only the C# compiler's); an effect's is warning `KILN050`. Files under `assets/cooked/` are not looked for: each player's
   cook makes them.
 
 ## Develop and deploy
