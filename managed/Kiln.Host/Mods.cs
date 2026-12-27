@@ -2785,8 +2785,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             };
             if (!string.IsNullOrEmpty(_options.BootId)) doc["bootId"] = _options.BootId;
             System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(file)!);
-            File.WriteAllText(file + ".tmp", doc.ToJsonString(IndentedJson) + "\n");
-            File.Move(file + ".tmp", file, overwrite: true);
+            WriteReport(file, doc.ToJsonString(IndentedJson) + "\n");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -2818,6 +2817,27 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         return sb.Length == 0 ? "   (none)\n" : sb.ToString();
     }
 
+    private static void WriteReport(string file, string text)
+    {
+        // On Unix a rename may replace a read-only file. Respect the owner's choice on every platform.
+        if (File.Exists(file) && File.GetAttributes(file).HasFlag(FileAttributes.ReadOnly))
+            throw new UnauthorizedAccessException($"{file} is read-only");
+        var tmp = $"{file}.{Guid.NewGuid():N}.tmp";
+        var stream = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write);
+        try
+        {
+            using (stream)
+            using (var writer = new StreamWriter(stream)) writer.Write(text);
+            File.Move(tmp, file, overwrite: true);
+        }
+        catch
+        {
+            try { File.Delete(tmp); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            throw;
+        }
+    }
+
     private void WriteStateFile()
     {
         RefreshLibraryReports();
@@ -2825,14 +2845,11 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         if (_options.StateFile is not { } file) return;
         try
         {
-            File.WriteAllText(file + ".tmp", $"# Kiln mods ({DateTime.Now:yyyy-MM-dd HH:mm:ss}), load order; written by Kiln.Host\n" + Describe());
-            File.Move(file + ".tmp", file, overwrite: true);
+            WriteReport(file, $"# Kiln mods ({DateTime.Now:yyyy-MM-dd HH:mm:ss}), load order; written by Kiln.Host\n" + Describe());
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             // best effort: only crash reports read it (a read-only or busy mods.txt is skipped, as WriteModsJson skips its file)
-            try { File.Delete(file + ".tmp"); }
-            catch (Exception d) when (d is IOException or UnauthorizedAccessException) { }
         }
     }
 }
