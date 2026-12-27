@@ -37,7 +37,12 @@ check('r.marker = f.serial' in body, 'surface_depth leaves retired depth images 
 cov_fn = lambda s: s[s.index('vec4 cov4('):s.index('\nvoid main()')]
 check(cov_fn(frag) == cov_fn(faces_frag), 'the surfaces depth test differs from world faces')
 check('(n * fa) / (n + max(d, vec4(0.0)) * (fa - n))' in frag and 'greaterThan(d, vec4(0.0))' in frag, 'reverse-Z decode differs')
+check('greaterThan(zt, zs + p.depth.z + p.depth.w * zt)' in frag, 'absolute or per-metre depth bias differs')
+check('gl_FragCoord.xy * p.scale + jit' in frag and 'grad_inv_z / p.scale' in frag, 'jitter and gradient must use render texels')
+check('fd.push.depth[2] = d.bias, fd.push.depth[3] = d.bias_rel' in glue and
+      'kfaces::pack_jitter(sd.jitter_x, sd.jitter_y)' in glue, 'the picture must use its bias and the jitter of the depth copy')
 main_body = frag[frag.index('void main()'):]
+check('c.a *= 1.0 - scene_coverage(inv_z, grad_inv_z)' in main_body, 'scene coverage must attenuate alpha')
 check(main_body.index('texture(sampler2D(tex, smp), v_uv)') < main_body.index('scene_coverage('), 'texture sampled after depth test')
 block = lambda s: re.sub(r'//[^\n]*', '', s[s.index('uniform P {'):s.index('} p;')]).split()
 check(block(frag) == block(vert), 'vertex and fragment push blocks differ')
