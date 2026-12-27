@@ -640,6 +640,30 @@ public sealed unsafe class GameDataRegistry : IReadOnlyList<GameDataEntry>
     }
 
     /// <summary>
+    /// <see cref="Content.Buffs"/> only: one entity's simultaneous Buff-group slot budget and current holders (since
+    /// 0.2.0-dev.33.38, mod API 0.2.81). On a server or hosting game, players have 128 Buff slots when
+    /// <c>gamedata.expanded_buff_slots</c> is active (16 in the game's replicated window, 112 in Kiln's bank) and 16
+    /// otherwise (the game's own window); creatures and NPCs always have 16. <see cref="BuffSlotBudgetResult.Holders"/>
+    /// lists every Buff-group occupant in index order with its flags and remaining time; <see cref="BuffSlotBudgetResult.SavedCount"/>
+    /// and <see cref="BuffSlotBudgetResult.SavedOver"/> count saved effects against the character file's 16-effect save limit.
+    /// Works at stock 16 even when expanded buff slots are off (<c>gamedata.buff_slot_budget</c> depends only on
+    /// <c>kiln.playerstate</c>). Answers <see cref="BuffSlotBudgetStatus.RemoteIncomplete"/> on a joined client and
+    /// <see cref="BuffSlotBudgetStatus.NotReady"/> before a server world runs. Tick thread.
+    /// </summary>
+    /// <exception cref="ArgumentException">Called on another registry than <see cref="Content.Buffs"/>.</exception>
+    /// <exception cref="InvalidOperationException">Called off the tick thread.</exception>
+    /// <exception cref="KilnUnavailableException"><c>gamedata.buff_slot_budget</c>: <c>kiln.playerstate</c> is missing
+    /// or its reflection did not resolve.</exception>
+    [TickThreadOnly]
+    [RequiresCapability("gamedata.buff_slot_budget")]
+    public BuffSlotBudgetResult GetSlotBudget(EntityId target)
+    {
+        RequireBuffs(nameof(GetSlotBudget));
+        Services.RequireTickThread("GameDataRegistry.GetSlotBudget");
+        return BuffSlotBudgetReader.Read(target);
+    }
+
+    /// <summary>
     /// <see cref="Content.Templates"/> and <see cref="Content.Sequences"/> only: the room left for creatures in the running
     /// world. A creature definition takes one place in the world's template table, and each action sequence a mod adds
     /// (a creature with a body of its own has several) one id in the world's action sequence map. The game's own fill most
