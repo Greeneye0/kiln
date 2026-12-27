@@ -104,45 +104,48 @@ R guarded(const char* what, std::atomic<bool>& once, R fallback, F&& f) noexcept
     } while (0)
 
 // ---- memory ----
-bool poke(uintptr_t addr, const void* bytes, size_t n) {
-    if (!addr || n == 0 || n > UINTPTR_MAX - addr) return false;
-    // Raise every region's protection before writing any byte, without heap allocation (restore_patch_locked must not
-    // fail for want of memory). If a later region cannot be made writable (for example a read-only file mapping),
-    // every earlier region gets its own protection back and nothing is written.
-    struct Region {
-        uintptr_t base;
-        size_t size;
-        DWORD old;
-    };
-    const uintptr_t end = addr + n;
-    Region regs[64];
-    size_t count = 0;
-    for (uintptr_t at = addr; at < end;) {
+// A guarded page may be another thread's stack boundary. Even reading the patch's original would disarm it.
+bool writable_range(uintptr_t addr, size_t n) {
+    if (!addr || !n || n > UINTPTR_MAX - addr) return false;
+    for (uintptr_t at = addr; at < addr + n;) {
         MEMORY_BASIC_INFORMATION mbi{};
-        if (!VirtualQuery(reinterpret_cast<void*>(at), &mbi, sizeof mbi) || mbi.State != MEM_COMMIT || mbi.RegionSize == 0)
-            return false;
-        const uintptr_t base = reinterpret_cast<uintptr_t>(mbi.BaseAddress);
-        const uintptr_t limit = mbi.RegionSize > UINTPTR_MAX - base ? UINTPTR_MAX : base + mbi.RegionSize;
-        if (limit <= at) return false;
-        const uintptr_t stop = std::min(limit, end);
-        if (count == std::size(regs)) return false;
-        regs[count++] = {at, static_cast<size_t>(stop - at), 0};
-        at = stop;
+        if (!VirtualQuery(reinterpret_cast<void*>(at), &mbi, sizeof mbi) || mbi.State != MEM_COMMIT ||
+            (mbi.Protect & PAGE_GUARD)) return false;
+        const auto base = reinterpret_cast<uintptr_t>(mbi.BaseAddress);
+        if (base > at || mbi.RegionSize <= at - base) return false;
+        if (mbi.RegionSize > UINTPTR_MAX - base) break;
+        at = base + mbi.RegionSize;
     }
-    size_t raised = 0;
-    for (; raised < count; ++raised) {
-        if (!VirtualProtect(reinterpret_cast<void*>(regs[raised].base), regs[raised].size, PAGE_EXECUTE_READWRITE,
-                            &regs[raised].old))
-            break;
-    }
+    return true;
+}
+
+// The code lock serializes Kiln writers. Take the actual protection of each page when it is opened, even if
+// the boundaries returned by VirtualQuery changed. Leave code executable. A raw write is not an atomic detour.
+bool poke(uintptr_t addr, const void* bytes, size_t n, std::string* before = nullptr) {
+    if (!writable_range(addr, n)) return false;
+    constexpr uintptr_t page = 4096;  // Windows x64
+    const uintptr_t first = addr & ~(page - 1);
+    const size_t count = (addr + n - 1 - first) / page + 1;
+    DWORD local[2];  // every patch and restore fits, even unaligned; only a larger legacy write allocates
+    std::vector<DWORD> scratch;
+    if (count > std::size(local)) scratch.resize(count);
+    DWORD* old = scratch.empty() ? local : scratch.data();
+    if (before && !copy_bytes(before->data(), addr, n)) before->clear();
+    size_t opened = 0;
     bool ok = false;
-    if (raised == count) {
+    while (opened < count) {
+        if (!VirtualProtect(reinterpret_cast<void*>(first + opened * page), page, PAGE_EXECUTE_READWRITE, &old[opened]))
+            break;
+        if (old[opened++] & PAGE_GUARD) break;  // armed after our query: put it back too
+    }
+    if (opened == count && !(old[count - 1] & PAGE_GUARD)) {
         ok = seh::copy(reinterpret_cast<void*>(addr), bytes, n);
         FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(addr), n);
     }
-    for (size_t i = raised; i-- > 0;) {
+    while (opened) {
+        --opened;
         DWORD tmp = 0;
-        VirtualProtect(reinterpret_cast<void*>(regs[i].base), regs[i].size, regs[i].old, &tmp);
+        VirtualProtect(reinterpret_cast<void*>(first + opened * page), page, old[opened], &tmp);
     }
     return ok;
 }
@@ -312,12 +315,17 @@ KilnResult KILN_CALL h_code_state(uintptr_t address, size_t size, uint32_t* stat
                return code::registry().code_state(code_image(), address, size, state, generation););
 }
 
-// restore + drop a patch; g_mutex held
-void restore_patch_locked(std::vector<Patch>::iterator it) {
+// Keep a failed explicit unpatch retryable. At retirement discard the address even on failure: it may be
+// unmapped and reused by the time another owner loads. Report the failure after releasing the locks.
+bool restore_patch_locked(std::vector<Patch>::iterator it, bool retiring) {
     auto code_guard = code::registry().lock();
-    code::registry().remove_locked(it->code_token);  // before the bytes go back (hooks_code.h add_locked)
-    poke(it->addr, it->original.data(), it->original.size());
-    patches().erase(it);
+    code::registry().changes_moved_locked();  // invalidate hosted readers before touching any bytes
+    const bool ok = poke(it->addr, it->original.data(), it->original.size());
+    if (ok || retiring) {
+        code::registry().remove_locked(it->code_token);
+        patches().erase(it);
+    }
+    return ok;
 }
 
 KilnResult KILN_CALL h_patch(KilnOwner owner, uintptr_t addr, const void* bytes, size_t n, KilnHandle* out) {
@@ -354,8 +362,7 @@ KilnResult write_bytes(uintptr_t addr, const void* src, size_t n, KilnOwner requ
         if (before) before->resize(n);
         auto code_guard = code::registry().lock();
         if (protected_refusal("write", requester ? requester : kNoOwner, addr, n)) return KILN_ERR_UNAVAILABLE;
-        if (before && !copy_bytes(before->data(), addr, n)) before->clear();
-        const bool ok = poke(addr, src, n);
+        const bool ok = poke(addr, src, n, before);
         code::registry().touch_locked();  // not a patch: its bytes stay unowned (FOREIGN); a failed copy may have changed some
         return ok ? KILN_OK : KILN_ERR_NOT_FOUND;
     });
@@ -373,6 +380,7 @@ KilnResult patch_bytes(KilnOwner owner, uintptr_t addr, const void* bytes, size_
         if (!reg::owner_alive(owner)) return KILN_ERR_REVOKED;
         auto code_guard = code::registry().lock();
         if (protected_refusal("patch", owner, addr, n)) return KILN_ERR_UNAVAILABLE;
+        if (!writable_range(addr, n)) return KILN_ERR_NOT_FOUND;
         if (!seh::copy(original.data(), reinterpret_cast<const void*>(addr), n)) return KILN_ERR_NOT_FOUND;
         if (!seh::copy(installed.data(), bytes, n)) return KILN_ERR_INTERNAL;
         // Everything that can fail to allocate is done before the bytes change.
@@ -399,7 +407,7 @@ KilnResult unpatch_bytes(KilnHandle h, const char* outcome) {
         std::lock_guard lock(g_mutex);
         auto it = std::find_if(patches().begin(), patches().end(), [&](const Patch& p) { return p.handle == h; });
         if (it == patches().end()) return KILN_ERR_NOT_FOUND;
-        restore_patch_locked(it);
+        if (!restore_patch_locked(it, false)) return KILN_ERR_INTERNAL;
     }
     if (const NativeTier* t = tier(); t && outcome) t->restored(h, outcome);
     return KILN_OK;
@@ -412,19 +420,23 @@ size_t code_changes(uint8_t* out, size_t capacity, uint64_t* generation) {
 }
 
 size_t restore_gate_patches(KilnOwner owner) {
-    std::vector<KilnHandle> gone;
+    std::vector<std::pair<KilnHandle, bool>> gone;
     {
         std::lock_guard lock(g_mutex);
         for (size_t i = patches().size(); i-- > 0;) {  // newest first, as h_revoke_owner
             const Patch& p = patches()[i];
             if (p.owner != owner || !p.via_gate) continue;
-            gone.push_back(p.handle);
-            restore_patch_locked(patches().begin() + static_cast<std::ptrdiff_t>(i));
+            gone.emplace_back(p.handle, false);
+            gone.back().second = restore_patch_locked(patches().begin() + static_cast<std::ptrdiff_t>(i), true);
         }
     }
-    if (const NativeTier* t = tier())
-        for (KilnHandle h : gone) t->restored(h, "restored");
-    return gone.size();
+    size_t count = 0;
+    for (const auto& [h, ok] : gone) {
+        if (ok) ++count;
+        else KLOG_E("hooks: could not restore Gate patch %llu on owner retirement", static_cast<unsigned long long>(h));
+        if (const NativeTier* t = tier()) t->restored(h, ok ? "restored" : "restore failed");
+    }
+    return count;
 }
 namespace {
 
@@ -832,7 +844,7 @@ KilnResult KILN_CALL h_revoke(KilnHandle handle) {
 KilnResult KILN_CALL h_revoke_owner(KilnOwner owner) {
     static std::atomic<bool> once{false};
     size_t removed = guarded("revoke_owner", once, size_t{0}, [&] { return chain::revoke_owner(owner); });
-    std::vector<KilnHandle> restored;
+    std::vector<std::pair<KilnHandle, bool>> restored;
     {
         std::lock_guard lock(g_mutex);
         // Newest first: an owner's patch over another of its own holds that one's bytes as its original, and an owner whose
@@ -840,16 +852,22 @@ KilnResult KILN_CALL h_revoke_owner(KilnOwner owner) {
         for (size_t i = patches().size(); i-- > 0;) {
             const Patch& p = patches()[i];
             if (p.owner != owner) continue;
-            restored.push_back(p.handle);
-            restore_patch_locked(patches().begin() + static_cast<std::ptrdiff_t>(i));
+            restored.emplace_back(p.handle, false);
+            restored.back().second = restore_patch_locked(patches().begin() + static_cast<std::ptrdiff_t>(i), true);
             ++removed;
         }
     }
-    if (const NativeTier* t = tier())  // their raw entries close (the Gate's report: restored)
-        for (KilnHandle h : restored) t->restored(h, "restored");
+    bool failed = false;
+    for (const auto& [h, ok] : restored) {
+        if (!ok) {
+            failed = true;
+            KLOG_E("hooks: could not restore patch %llu on owner retirement", static_cast<unsigned long long>(h));
+        }
+        if (const NativeTier* t = tier()) t->restored(h, ok ? "restored" : "restore failed");
+    }
     if (removed) KLOG_I("hooks: revoked %zu hook(s)/patch(es) of owner %llu", removed,
                         static_cast<unsigned long long>(owner));
-    return KILN_OK;
+    return failed ? KILN_ERR_INTERNAL : KILN_OK;
 }
 
 KilnResult KILN_CALL h_stats(KilnHooksStats* out) {
