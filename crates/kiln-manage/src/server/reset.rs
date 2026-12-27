@@ -165,15 +165,26 @@ fn running(instance: &ServerInstance) -> Result<()> {
     }
 }
 
-/// Unlike a status read, a reset (and a restore, backup.rs) must never guess a save folder when an existing config
-/// cannot be read.
+/// Unlike a status read, a reset must never guess a save folder when an existing config cannot be read. It reads the
+/// whole file: a config being written or with a bad port stops it.
 pub(super) fn save_dir(instance: &ServerInstance) -> Result<PathBuf> {
+    config_save_folder(instance, |text| super::game::parse_config(text).map(|c| c.save_dir))
+}
+
+/// The save folder of a restore (backup.rs): saveDirectory alone, as the game finds its world, and never a guess when an
+/// existing config cannot be read.
+pub(super) fn world_save_dir(instance: &ServerInstance) -> Result<PathBuf> {
+    config_save_folder(instance, super::game::config_save_dir)
+}
+
+fn config_save_folder(instance: &ServerInstance, rel_of: impl Fn(&str) -> Result<String>) -> Result<PathBuf> {
     let server = instance.local_dir()?;
     let config = server.join(super::game::CONFIG);
     match std::fs::symlink_metadata(&config) {
         Ok(_) => {
-            let cfg = super::game::read_config(&config)?;
-            Ok(super::game::host_path(server, instance.prefix.as_deref().unwrap_or(Path::new("")), &cfg.save_dir))
+            let text = std::fs::read_to_string(&config).map_err(crate::util::io_at(&config, "reading"))?;
+            let rel = rel_of(&text).map_err(|e| Error::new(e.code, format!("{}: {}", config.display(), e.message)))?;
+            Ok(super::game::host_path(server, instance.prefix.as_deref().unwrap_or(Path::new("")), &rel))
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(server.join("savegame")),
         Err(e) => Err(crate::util::io_at(&config, "reading")(e)),
