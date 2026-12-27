@@ -109,8 +109,23 @@
       "2": { "wrap": "file", "types": ["public sealed class Settings { public int Level { get; set; } = 1; }"] },
       "3": { "wrap": "method" }
     } },
+    "agent/skills/kiln-modding/references/api-content.md": { "cover": "listed", "fences": {
+      "2": { "wrap": "members" }
+    } },
+    "agent/skills/kiln-modding/references/api-events.md": { "cover": "listed", "fences": {
+      "2": { "wrap": "members" }
+    } },
     "agent/skills/kiln-modding/references/api-items.md": { "cover": "listed", "fences": {
-      "5": { "wrap": "method", "stubs": ["EntityId player"] }
+      "5": { "wrap": "method", "stubs": ["EntityId player"] },
+      "6": { "wrap": "members", "stubs": ["ItemId charm"] }
+    } },
+    "agent/skills/kiln-modding/references/api-ui.md": { "cover": "listed", "fences": {
+      "1": { "wrap": "members" },
+      "2": { "wrap": "method", "stubs": ["void Cast() { }"] }
+    } },
+    "agent/skills/kiln-modding/references/api-world.md": { "cover": "listed", "fences": {
+      "1": { "wrap": "method", "stubs": ["EntityId player", "EntityId reviver", "EntityId target", "EntityId attacker", "EntityId creature", "WorldPosition position", "WorldPosition from", "WorldPosition to"] },
+      "2": { "wrap": "method", "stubs": ["EntityId creature"] }
     } },
     "docs/kiln/config.md": { "cover": "listed", "fences": {
       "2": { "wrap": "file", "nowarn": ["KILNX033: the display tags are the in-game UI rebuild's experimental surface, as the page says"] },

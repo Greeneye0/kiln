@@ -27,3 +27,30 @@ CostReceipt back = await ItemCosts.Refund(r, Guid.NewGuid());                   
         }
     }
 }
+
+namespace DocSnippets.skill_api_items_6
+{
+    using static DocSnippets.skill_api_items_6.Stubs;
+    internal static class Stubs
+    {
+        public static ItemId charm => default!;
+    }
+    public sealed partial class Snippet : Mod
+    {
+#line 302 "agent/skills/kiln-modding/references/api-items.md"
+private ExtraEquipmentSlot? _charm;
+
+public override void OnLoad()
+{
+    // charm is the ItemId of your mod's own item, both the icon and the only item the slot takes.
+    if (!PlayerStorage.Available) return;
+    _charm = Items.RegisterEquipmentSlot("charm", "Charm", charm, StorageFilter.Items(charm), group: "Accessories");
+}
+
+private void CheckCharm(EntityId player)  // call on the server tick thread
+{
+    if (_charm?.Equipped(player) is { } worn) Log.Info($"wearing {worn.DisplayName}");
+}
+#line default
+    }
+}
