@@ -342,7 +342,7 @@ internal static partial class Compiler
             if (fromSet.Worn is { Name: null } && a.Set?.Name is { } set && set.IndexOf(':') is > 0 and var colon)
                 owner = set[..colon];
         }
-        ApplyVisual(d, visual, a.Visual != null ? "visual" : path == "look" ? "slot.visual" : path);
+        ApplyVisual(d, visual, a.Visual != null ? "visual" : path == "look" ? "slot.visual" : path, armor: true);
         if (worn != null) ApplyWorn(d, worn, owner, WornSlotOf(ctx, slot, path), path);
     }
 

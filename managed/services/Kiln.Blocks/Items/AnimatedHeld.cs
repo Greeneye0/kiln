@@ -7,11 +7,14 @@ using System.Text.Json.Nodes;
 
 namespace Kiln;
 
-/// <summary>What an item is held in.</summary>
-internal enum HeldIn { None, OneHand, BothHands }
+/// <summary>What an item is held in. Arrows and water containers have their own visuals but do not take animated models.</summary>
+internal enum HeldIn { None, OneHand, BothHands, RigidOnly }
 
 /// <summary>A visual template as content ready reads it: the slot it is attached to, and its children's (a parent of two daggers has two).</summary>
-internal sealed record HeldRow(string? Slot, IReadOnlyList<string?> Children);
+internal sealed record HeldRow(string? Slot, IReadOnlyList<string?> Children,
+    IReadOnlyDictionary<string, (JsonObject? Offset, Guid Model)>? Parts = null);
+
+internal sealed record RigidLook(bool DefaultSlot, bool StarterModel);
 
 /// <summary>Which hand, from rows read when content is ready: pure.</summary>
 internal static class HeldHands
@@ -110,6 +113,20 @@ internal static partial class Compiler
         return (model, graph, lm, lg);
     }
 
+    // A hand in a pair selects a child. The effect on that child is local to its own model.
+    private static VfxRef? ForDagger(VfxRef? vfx, bool left) => vfx?.Slot switch
+    {
+        VfxSlot.LeftHand when !left => null,
+        VfxSlot.RightHand when left => null,
+        VfxSlot.LeftHand or VfxSlot.RightHand or VfxSlot.Weapon => vfx with { Slot = VfxSlot.Root },
+        _ => vfx,
+    };
+
+    // One effect per template, so that a game name resolves on each lit child and a dark one loses the base's effect.
+    private static JsonObject HeldEffect(BlockContext ctx, VfxRef? vfx, string path, string template, Slot defaultSlot) =>
+        vfx == null ? new JsonObject { ["VfxComponentResource.vfx"] = "none" }
+                    : VfxData.Component(ctx, VfxData.Lower(ctx, vfx, path, defaultSlot), template, replaceOffset: vfx.WrittenOffset.HasValue);
+
     // The fields of one hand's template: the model, the graph, and the look's VFX on the model's own root (or none: the staff's own would show otherwise).
     // Where this machine has not cooked the moving model or its graph, the same template stands in with the rigid model and no graph of ours: a server spawns
     // the held entity from this template whether or not it cooked (it never runs a held model's graph), and every machine must have it under the same GUID.
@@ -131,8 +148,7 @@ internal static partial class Compiler
             }
         }
         json["cooked"] = cooked;
-        if (vfx != null) Merge(fields, VfxData.Component(ctx, VfxData.Lower(ctx, vfx, vfxPath, Slot.Root), template, replaceOffset: vfx.WrittenOffset.HasValue));
-        else fields["VfxComponentResource.vfx"] = "none";
+        Merge(fields, HeldEffect(ctx, vfx, vfxPath, template, Slot.Root));
         return fields;
     }
 
@@ -140,7 +156,7 @@ internal static partial class Compiler
     {
         var ctx = d.Ctx;
         var low = d.Low;
-        if (d.Held == HeldIn.None) throw new BlockError(ctx.Block, path, "this is not held in a hand: an animated model is for what a player holds (a weapon, a wand, a tool)");
+        if (d.Held is HeldIn.None or HeldIn.RigidOnly) throw new BlockError(ctx.Block, path, "this is not held in a hand: an animated model is for what a player holds (a weapon, a wand, a tool)");
         var pair = d.Held == HeldIn.BothHands;
         var (model, graph, lm, lg) = AnimatedParts(ctx, a, path, pair);
         ctx.Need(ClientsLevel.Mod, path, "a model of the mod's own has to be on every player's game: nothing can send it");
@@ -162,8 +178,8 @@ internal static partial class Compiler
             var vfxPath = path.Replace(".animated", ".vfx");
             var rj = new JsonObject { ["template"] = right.Name, ["guid"] = right.Guid.ToString(), ["base"] = AnimatedStarter };
             var lj = new JsonObject { ["template"] = left.Name, ["guid"] = left.Guid.ToString(), ["base"] = AnimatedStarter, ["model"] = lm.ToString(), ["graph"] = lg.ToString() };
-            low.Clone("templates", right.Guid, right.Name, AnimatedStarter, AnimatedFields(d, model, graph, v.Vfx, vfxPath, right.Name, rj), removeComponents: AnimatedRemove);
-            low.Clone("templates", left.Guid, left.Name, AnimatedStarter, AnimatedFields(d, lm, lg, v.Vfx, vfxPath, left.Name, lj), removeComponents: AnimatedRemove);
+            low.Clone("templates", right.Guid, right.Name, AnimatedStarter, AnimatedFields(d, model, graph, ForDagger(v.Vfx, left: false), vfxPath, right.Name, rj), removeComponents: AnimatedRemove);
+            low.Clone("templates", left.Guid, left.Name, AnimatedStarter, AnimatedFields(d, lm, lg, ForDagger(v.Vfx, left: true), vfxPath, left.Name, lj), removeComponents: AnimatedRemove);
             // the parent names its children by a rule once all three are registered
             low.Clone("templates", guid, name, AnimatedPairStarter, new JsonObject());
             json["base"] = AnimatedPairStarter;
@@ -184,20 +200,55 @@ internal static partial class Compiler
         {
             foreach (var (template, field) in marks) ContentSync.MarkMachineLocal("templates", template, field);
         });
+        PlaceHeld(d, path, name);
+    }
+
+    private static void PlaceHeld(Draft d, string path, string name, RigidLook? rigid = null)
+    {
         var starter = d.Starter;
-        var block = ctx.Block;
-        var owner = ctx.Mod;
-        low.AfterCommit(() => BlockRuntime.AddReady(owner, problem => AnimatedReady(owner, block, path, starter, name, pair, problem)));
+        var block = d.Ctx.Block;
+        var owner = d.Ctx.Mod;
+        var pair = d.Held == HeldIn.BothHands;
+        d.Low.AfterCommit(() => BlockRuntime.AddReady(owner, problem => HeldReady(owner, block, path, starter, name, pair, rigid, problem)));
     }
 
     /// <summary>What content ready makes of the rows: the rules that put each template in its hand. Pure.</summary>
-    internal static List<(string Template, JsonObject Rules)> AnimatedRules(string block, string path, string template, bool pair, HeldRow? starter, HeldRow? parent, List<string> problems)
+    internal static List<(string Template, JsonObject Rules)> HeldRules(string block, string path, string template, bool pair, HeldRow? starter, HeldRow? parent, List<string> problems, RigidLook? rigid = null)
     {
         var rules = new List<(string, JsonObject)>();
+        JsonObject Hand(string slot)
+        {
+            var fields = new JsonObject { ["SlotAttachment.attachmentSlot"] = slot };
+            if (rigid == null) return fields;
+            if (!pair && rigid.DefaultSlot) fields["VfxComponent.slot"] = "Root";
+            if (starter?.Parts == null || !starter.Parts.TryGetValue(slot, out var part)) return fields;
+            if (pair && rigid.StarterModel && part.Model != Guid.Empty) fields["ModelResource.model"] = part.Model.ToString();
+            if (part.Offset != null)
+            {
+                foreach (var vector in new[] { "localOffset", "worldOffset", "orientationOffset" })
+                    if (part.Offset[vector] is JsonObject v)
+                        foreach (var axis in vector == "orientationOffset" ? "xyzw" : "xyz")
+                            if (v[axis.ToString()] is JsonValue n) fields[$"SlotAttachment.offset.{vector}.{axis}"] = n.DeepClone();
+            }
+            return fields;
+        }
         if (!pair)
         {
-            if (HeldHands.One(starter, out var why) is { } slot) rules.Add((template, new JsonObject { ["SlotAttachment.attachmentSlot"] = slot }));
-            else problems.Add($"block {block}, {path}: {why}; the moving model stays in the staff's hand (HandR)");
+            if (HeldHands.One(starter, out var why) is { } slot)
+            {
+                // The lit axe already has the right hand and the released effect slot. Leave those templates untouched.
+                if (rigid == null || slot != "HandR") rules.Add((template, Hand(slot)));
+            }
+            else
+            {
+                var fallback = rigid == null ? "the moving model stays in the staff's hand (HandR)" : "the model stays in the right hand (HandR)";
+                problems.Add($"block {block}, {path}: {why}; {fallback}");
+            }
+            return rules;
+        }
+        if (rigid != null && parent == null)
+        {
+            problems.Add($"block {block}, {path}: the daggers' parent template is missing");
             return rules;
         }
         if (HeldHands.Two(starter, parent, out var problem) is not { } h)
@@ -205,19 +256,19 @@ internal static partial class Compiler
             problems.Add($"block {block}, {path}: {problem}; the item keeps its pair of the game's daggers");
             return rules;
         }
-        rules.Add(($"{template}.l", new JsonObject { ["SlotAttachment.attachmentSlot"] = h.LeftSlot }));
-        rules.Add(($"{template}.r", new JsonObject { ["SlotAttachment.attachmentSlot"] = h.RightSlot }));
+        rules.Add(($"{template}.l", Hand(h.LeftSlot)));
+        rules.Add(($"{template}.r", Hand(h.RightSlot)));
         rules.Add((template, new JsonObject { [$"SubEntities.subEntities[{h.Left}].templateRef"] = $"{template}.l", [$"SubEntities.subEntities[{h.Right}].templateRef"] = $"{template}.r" }));
         return rules;
     }
 
-    private static void AnimatedReady(ModBlocks mod, string block, string path, string starter, string template, bool pair, Action<string> problem)
+    private static void HeldReady(ModBlocks mod, string block, string path, string starter, string template, bool pair, RigidLook? rigid, Action<string> problem)
     {
         var problems = new List<string>();
         try
         {
-            var visual = Content.ItemData.Get(starter) is { } item ? item.Get("equipment.visualEntity").Guid : Guid.Empty;
-            var rules = AnimatedRules(block, path, template, pair, visual == Guid.Empty ? null : ReadHeld(visual.ToString()), pair ? ReadHeld(AnimatedPairStarter) : null, problems);
+            var (row, parent) = HeldVisuals(starter, pair, rigid);
+            var rules = HeldRules(block, path, template, pair, row, parent, problems, rigid);
             foreach (var (entry, r) in rules) BlockRuntime.AddRules(mod, "templates", entry, r);
         }
         catch (Exception e) when (e is KeyNotFoundException or ArgumentException or InvalidOperationException or NotSupportedException)
@@ -227,16 +278,37 @@ internal static partial class Compiler
         foreach (var p in problems) problem(p);
     }
 
+    // The game's rows at content ready. Tests supply the rows in the absence of a game.
+    internal static Func<string, bool, RigidLook?, (HeldRow? Starter, HeldRow? Parent)> HeldVisuals = (starter, pair, rigid) =>
+    {
+        var visual = Content.ItemData.Get(starter) is { } item ? item.Get("equipment.visualEntity").Guid : Guid.Empty;
+        return (visual == Guid.Empty ? null : ReadHeld(visual.ToString(), rigid, pair), pair ? ReadHeld(AnimatedPairStarter) : null);
+    };
+
     /// <summary>A template's slot and its children's, from the game's data. Null: no such template.</summary>
-    private static HeldRow? ReadHeld(string template)
+    private static HeldRow? ReadHeld(string template, RigidLook? rigid = null, bool pair = false)
     {
         if (Content.Templates.Get(template) is not { } t) return null;
+        var children = new List<string?>();
+        Dictionary<string, (JsonObject? Offset, Guid Model)>? parts = null;
         string? SlotOf(GameDataEntry e)
         {
-            try { return e.GetJson("SlotAttachment.attachmentSlot")?["value"]?.ToString(); }
+            string? slot;
+            try { slot = e.GetJson("SlotAttachment.attachmentSlot")?["value"]?.ToString(); }
             catch (KeyNotFoundException) { return null; }
+            if (rigid == null || slot is null or "" or "None" || (!pair && slot == "HandR")) return slot;
+            JsonObject? offset = null;
+            try { offset = e.GetJson("SlotAttachment.offset")?["value"] as JsonObject; }
+            catch (KeyNotFoundException) { }
+            Guid model = Guid.Empty;
+            if (pair && rigid.StarterModel)
+            {
+                try { model = e.Get("ModelResource.model").Guid; }
+                catch (KeyNotFoundException) { }
+            }
+            (parts ??= new())[slot] = (offset, model);
+            return slot;
         }
-        var children = new List<string?>();
         for (var i = 0; i < 16; i++)
         {
             Guid child;
@@ -244,6 +316,6 @@ internal static partial class Compiler
             catch (Exception e) when (e is KeyNotFoundException or ArgumentException) { break; }
             children.Add(child != Guid.Empty && Content.Templates.Get(child.ToString()) is { } c ? SlotOf(c) : null);
         }
-        return new HeldRow(SlotOf(t), children);
+        return new HeldRow(SlotOf(t), children, parts);
     }
 }
