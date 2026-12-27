@@ -776,3 +776,26 @@ fn review_rented_skips_no_links_in_a_folder_it_replaces() {
     let remove = Request::Remove { folder: "one".into() };
     assert!(ops::plan_at(&dirs, "r", layout, &mut s, &remove, &mut NoProgress).is_err());
 }
+
+#[cfg(feature = "rented")]
+#[test]
+fn review_rented_restore_leaves_later_hand_copy_and_changed_ini_alone() {
+    use kiln_manage::rented::{localfs::LocalFs, mirror::Layout, ops::{self, Request}, transport::Session, Auth, Protocol, RentedSpec};
+    let t = tmp("undo-remote");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let host = t.0.join("host");
+    put(&host, "enshrouded_server.json", b"{}");
+    let spec = RentedSpec { host: "203.0.113.9".into(), port: 21, protocol: Protocol::FtpsExplicit, user: "u".into(),
+        auth: Auth::Password, dir: "/".into(), pin: None, plain_ok: false, limit_kib: 0, panel_url: None };
+    let layout = Layout::new(t.0.join("mirror"));
+    let mut s = Session::new(Box::new(LocalFs::new(host.clone())), 0);
+    let r = import_one(&dirs, &emf_lua_mod(&t.0, "one", "one", "1.0.0", r#""enabled":false"#), ModKind::Emf, "one");
+    let plan = ops::plan_at(&dirs, "r", layout.clone(), &mut s, &Request::Add { entries: vec![r] }, &mut NoProgress).unwrap();
+    let applied = ops::apply_at(&dirs, "r", &spec, layout.clone(), &mut s, &plan.id, &mut NoProgress).unwrap();
+    put(&host, "kiln/config/emf/one.ini", b"[one]\nenabled=0\n");
+    let undo = Request::Restore { backup: applied.backup.unwrap() };
+    let plan = ops::plan_at(&dirs, "r", layout.clone(), &mut s, &undo, &mut NoProgress).unwrap();
+    assert!(!plan.changes.iter().any(|c| c.places().contains(&"kiln/config/emf/one.ini")));
+    put(&host, "emf/mods/one/main.lua", b"-- changed");
+    assert!(ops::plan_at(&dirs, "r", layout.clone(), &mut s, &undo, &mut NoProgress).is_err());
+}

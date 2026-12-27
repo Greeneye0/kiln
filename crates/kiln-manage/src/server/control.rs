@@ -302,6 +302,18 @@ pub(super) fn guard_emf(kind: ModKind, owned: bool, folder: &str) -> Result<()> 
     Ok(())
 }
 
+/// A rented undo replaces entire units. A copy changed since the backup, including new
+/// player files, must not be discarded when putting the old folder back.
+#[cfg(feature = "rented")]
+pub(crate) fn check_emf_restore(server: &Path, path: &Path) -> Result<()> {
+    if path.try_exists()? && !engine_player_files(server, path, ModKind::Emf, &engine_copies(server)?, None)?
+        .is_some_and(|files| files.is_empty())
+    {
+        return Err(Error::new(ErrorCode::Conflict, format!("{} has files placed or changed on the server.", path.display())));
+    }
+    Ok(())
+}
+
 /// A folder a player placed by hand in an engine's folder may have any plain Windows name (EML's `Hoarders Helper`,
 /// `antisocialian's tweaks`): one path component, no hidden, reserved or trailing-dot names.
 pub(super) fn hand_placed_ok(f: &str) -> bool {

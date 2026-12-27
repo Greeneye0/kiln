@@ -577,6 +577,8 @@ fn back_up(dirs: &DataDirs, id: &str, plan: &Plan, base: &Path) -> Result<Option
     let dir = backup_root(dirs, id)?.join(&name);
     let mut kept = Vec::new();
     for u in units {
+        // An EMF ini belongs to the owner for subsequent installs, even after undoing the first add.
+        if u.starts_with("kiln/config/emf/") { continue; }
         let p = RPath::new(&u)?;
         let src = p.on(base);
         let present = src.exists();
@@ -614,7 +616,13 @@ fn restore_into(dirs: &DataDirs, id: &str, backup: &str, mirror: &Path) -> Resul
     }
     let dir = backup_root(dirs, id)?.join(backup);
     let b: RentedBackup = crate::util::read_json(&dir.join("backup.json"))?.ok_or_else(|| Error::not_found(format!("no backup {backup}")))?;
+    // Check against the current receipt, before any part of the backup replaces it.
+    for u in b.units.iter().filter(|u| mirror::is_emf_unit(&u.path)) {
+        let p = RPath::new(&u.path)?;
+        crate::server::control::check_emf_restore(mirror, &p.on(mirror))?;
+    }
     for u in &b.units {
+        if u.path.starts_with("kiln/config/emf/") { continue; }
         let p = RPath::new(&u.path)?;
         if plan::unit_of(p.as_str()).as_deref() != Some(p.as_str()) {
             return Err(Error::new(ErrorCode::Refused, format!("{p} in the backup is not a mod folder")));
@@ -633,6 +641,12 @@ fn restore_into(dirs: &DataDirs, id: &str, backup: &str, mirror: &Path) -> Resul
                 std::fs::create_dir_all(here.parent().expect("parent")).map_err(crate::util::io_at(&here, "creating"))?;
                 std::fs::copy(&src, &here).map_err(crate::util::io_at(&here, "copying to"))?;
             }
+        }
+    }
+    for u in b.units.iter().filter(|u| u.present && mirror::is_emf_unit(&u.path)) {
+        let p = RPath::new(&u.path)?;
+        if let Some(other) = crate::server::control::emf_collision(mirror, p.name(), &p.on(mirror))? {
+            return Err(Error::new(ErrorCode::Conflict, format!("{} already exists in {}", p.name(), other.display())));
         }
     }
     Ok(())
