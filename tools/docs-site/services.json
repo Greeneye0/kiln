@@ -2395,6 +2395,10 @@
         {
           "name": "visuals.overlay",
           "members": 2
+        },
+        {
+          "name": "visuals.prop_model",
+          "members": 2
         }
       ],
       "samples": [

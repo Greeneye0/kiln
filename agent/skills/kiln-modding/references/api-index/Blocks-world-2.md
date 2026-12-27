@@ -1,5 +1,11 @@
 # Blocks (Kiln.Blocks): world, part 2 of 2
 
+## LootChestResult `0.2.44` — The answer of a `LootChests` call.
+- `Chest { get; } -> EntityId` — The chest.
+- `Ok { get; } -> bool` — True when it happened.
+- `Reason { get; } -> string?` — Why not, in plain words; null when `LootChestResult.Ok`.
+- `Status { get; } -> LootChestStatus` — How it went.
+
 ## LootChests `0.2.44` — Loot chests: one chest instance filled by Kiln from a policy of its own, refilled on a timer, and optionally locked behind an item the server takes from the player...
 - `static All { get; } -> IReadOnlyList<LootChestInfo>` — Every loot chest of the world that is loaded now, whichever mod set it.
 - `static Available { get; } -> bool` — True when loot chests work here (`LootChests.Capability`).
