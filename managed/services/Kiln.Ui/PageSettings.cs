@@ -378,6 +378,7 @@ internal sealed partial class PageSettings : IKilnPage
             }
             ForgetTerm();
             ForgetItems();
+            ReleaseSectionFields();
             _owners = null;
             _form = null;
             _route = ctx.Route;
@@ -434,6 +435,8 @@ internal sealed partial class PageSettings : IKilnPage
             if (OwnerOf(ctx.Route) is { } gone)
             {
                 ForgetOwner(gone);
+                ReleaseSectionFields();
+                _form = null;
                 _pendingScroll = null;
                 _inspected = null;
                 _inspectedExplicit = false;
@@ -458,6 +461,7 @@ internal sealed partial class PageSettings : IKilnPage
     {
         if (OwnerOf(_route) is { } id) SaveInspected(id, _inspected);
         _wasHidden = true;
+        ReleaseSectionFields();
         _pendingScroll = null;
         _enteringForm = false;
         _confirmReset = null;
@@ -1068,9 +1072,10 @@ internal sealed partial class PageSettings : IKilnPage
         }
         if (!searching)
         {
-            if (wanted is not null && wanted.StartsWith("field:", StringComparison.Ordinal)) OpenSectionOf(owner.Id, groups, shown, wanted[6..]);
+            if (wanted is not null && wanted.StartsWith("field:", StringComparison.Ordinal) && OpenSectionOf(owner.Id, groups, shown, wanted[6..]))
+                _inspected = _reveal = wanted[6..];
             OpenSectionOf(owner.Id, groups, shown, _reveal);
-            OpenSectionOf(owner.Id, groups, shown, _openFor);
+            if (OpenSectionOf(owner.Id, groups, shown, _openFor)) _reveal = _openFor;
         }
         _openFor = null;
         // the first control: the first setting to change in a section that is open, else the first caption
@@ -1096,6 +1101,8 @@ internal sealed partial class PageSettings : IKilnPage
         var focusRequested = false;
         (float Top, float Height)? revealed = null;
         var y = b.ScreenY;
+        var focusCaption = _focusCaption;
+        _focusCaption = null;
         foreach (var group in groups)
         {
             var isOpen = IsOpen(owner.Id, group, searching);
@@ -1105,10 +1112,12 @@ internal sealed partial class PageSettings : IKilnPage
                 var cy = y + (first ? 14 : 25) * s * g;
                 if (group.Closes && !searching)
                 {
-                    var asked = ctx.WantsFocus(group.FocusKey) || defaultFocus && firstEditable is null && firstCaption == group.FocusKey;
+                    var asked = ctx.WantsFocus(group.FocusKey) || group.FocusKey == focusCaption ||
+                        defaultFocus && firstEditable is null && firstCaption == group.FocusKey;
                     if (asked || group.FocusKey == _lastCaption || cy >= bandY0 && cy <= bandY1)
                     {
                         if (CaptionDraw(ui, ctx, t, owner, shown, group, isOpen, x0, x1, cy, asked)) captionNow = group.FocusKey;
+                        if (isOpen) isOpen = IsOpen(owner.Id, group, searching);
                         focusRequested |= asked;
                     }
                 }
