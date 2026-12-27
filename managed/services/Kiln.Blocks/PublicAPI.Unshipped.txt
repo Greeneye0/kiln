@@ -493,3 +493,88 @@ Kiln.StatusBlock.InvisibleOutline.get -> string?
 Kiln.StatusBlock.InvisibleOutline.init -> void
 static Kiln.ClientPlaces.OpenAltarRename(Kiln.EntityId altar) -> bool
 static Kiln.ClientPlaces.RenamingAltar.get -> Kiln.EntityId
+[KILNX002]Kiln.FurnitureStorage
+[KILNX002]Kiln.FurnitureStorage.<Clone>$() -> Kiln.FurnitureStorage!
+[KILNX002]Kiln.FurnitureStorage.CraftingStock.get -> bool
+[KILNX002]Kiln.FurnitureStorage.CraftingStock.init -> void
+[KILNX002]Kiln.FurnitureStorage.Equals(Kiln.FurnitureStorage? other) -> bool
+[KILNX002]Kiln.FurnitureStorage.FurnitureStorage() -> void
+[KILNX002]Kiln.FurnitureStorage.Slots.get -> int
+[KILNX002]Kiln.FurnitureStorage.Slots.init -> void
+[KILNX002]Kiln.FurnitureStorage.WindowTitle.get -> string?
+[KILNX002]Kiln.FurnitureStorage.WindowTitle.init -> void
+[KILNX002]Kiln.GameFurniture
+[KILNX002]Kiln.GameFurnitureBlock
+[KILNX002]Kiln.GameFurnitureBlock.<Clone>$() -> Kiln.GameFurnitureBlock!
+[KILNX002]Kiln.GameFurnitureBlock.Equals(Kiln.GameFurnitureBlock? other) -> bool
+[KILNX002]Kiln.GameFurnitureBlock.GameFurnitureBlock() -> void
+[KILNX002]Kiln.GameFurnitureBlock.Holds.get -> Kiln.FurnitureStorage?
+[KILNX002]Kiln.GameFurnitureBlock.Holds.init -> void
+[KILNX002]Kiln.GameFurnitureBlock.OnInteract.get -> Kiln.PartRef<Kiln.InteractBlock!>?
+[KILNX002]Kiln.GameFurnitureBlock.OnInteract.init -> void
+[KILNX002]Kiln.GameFurnitureBlock.Pieces.get -> System.Collections.Generic.IReadOnlyList<Kiln.ItemRef>!
+[KILNX002]Kiln.GameFurnitureBlock.Pieces.init -> void
+[KILNX002]Kiln.GameFurnitureBlock.Sits.get -> Kiln.SpotBlock?
+[KILNX002]Kiln.GameFurnitureBlock.Sits.init -> void
+[KILNX002]Kiln.GameFurnitureInfo
+[KILNX002]Kiln.GameFurnitureInfo.<Clone>$() -> Kiln.GameFurnitureInfo!
+[KILNX002]Kiln.GameFurnitureInfo.Block.get -> string!
+[KILNX002]Kiln.GameFurnitureInfo.Block.init -> void
+[KILNX002]Kiln.GameFurnitureInfo.Deconstruct(out Kiln.EntityId Entity, out string! Block, out Kiln.ItemId Item, out Kiln.GameFurnitureBlock! Settings, out Kiln.InteractBlock? Interaction, out Kiln.GameFurnitureStatus Status, out string? Why) -> void
+[KILNX002]Kiln.GameFurnitureInfo.DisplayName.get -> string!
+[KILNX002]Kiln.GameFurnitureInfo.Entity.get -> Kiln.EntityId
+[KILNX002]Kiln.GameFurnitureInfo.Entity.init -> void
+[KILNX002]Kiln.GameFurnitureInfo.Equals(Kiln.GameFurnitureInfo? other) -> bool
+[KILNX002]Kiln.GameFurnitureInfo.GameFurnitureInfo(Kiln.EntityId Entity, string! Block, Kiln.ItemId Item, Kiln.GameFurnitureBlock! Settings, Kiln.InteractBlock? Interaction, Kiln.GameFurnitureStatus Status, string? Why) -> void
+[KILNX002]Kiln.GameFurnitureInfo.Interaction.get -> Kiln.InteractBlock?
+[KILNX002]Kiln.GameFurnitureInfo.Interaction.init -> void
+[KILNX002]Kiln.GameFurnitureInfo.Item.get -> Kiln.ItemId
+[KILNX002]Kiln.GameFurnitureInfo.Item.init -> void
+[KILNX002]Kiln.GameFurnitureInfo.Settings.get -> Kiln.GameFurnitureBlock!
+[KILNX002]Kiln.GameFurnitureInfo.Settings.init -> void
+[KILNX002]Kiln.GameFurnitureInfo.Status.get -> Kiln.GameFurnitureStatus
+[KILNX002]Kiln.GameFurnitureInfo.Status.init -> void
+[KILNX002]Kiln.GameFurnitureInfo.Why.get -> string?
+[KILNX002]Kiln.GameFurnitureInfo.Why.init -> void
+[KILNX002]Kiln.GameFurnitureStatus
+[KILNX002]Kiln.GameFurnitureStatus.Ready = 1 -> Kiln.GameFurnitureStatus
+[KILNX002]Kiln.GameFurnitureStatus.Refused = 2 -> Kiln.GameFurnitureStatus
+[KILNX002]Kiln.GameFurnitureStatus.Waiting = 0 -> Kiln.GameFurnitureStatus
+[KILNX002]Kiln.GameFurnitureUse
+[KILNX002]Kiln.GameFurnitureUse.Block.get -> string!
+[KILNX002]Kiln.GameFurnitureUse.Block.init -> void
+[KILNX002]Kiln.GameFurnitureUse.Deconstruct(out Kiln.EntityId Player, out Kiln.EntityId Entity, out string! Block, out Kiln.ItemId Item) -> void
+[KILNX002]Kiln.GameFurnitureUse.Entity.get -> Kiln.EntityId
+[KILNX002]Kiln.GameFurnitureUse.Entity.init -> void
+[KILNX002]Kiln.GameFurnitureUse.Equals(Kiln.GameFurnitureUse other) -> bool
+[KILNX002]Kiln.GameFurnitureUse.GameFurnitureUse() -> void
+[KILNX002]Kiln.GameFurnitureUse.GameFurnitureUse(Kiln.EntityId Player, Kiln.EntityId Entity, string! Block, Kiln.ItemId Item) -> void
+[KILNX002]Kiln.GameFurnitureUse.Item.get -> Kiln.ItemId
+[KILNX002]Kiln.GameFurnitureUse.Item.init -> void
+[KILNX002]Kiln.GameFurnitureUse.Player.get -> Kiln.EntityId
+[KILNX002]Kiln.GameFurnitureUse.Player.init -> void
+[KILNX002]const Kiln.GameFurniture.Capability = "blocks.game_furniture" -> string!
+[KILNX002]override Kiln.FurnitureStorage.Equals(object? obj) -> bool
+[KILNX002]override Kiln.FurnitureStorage.GetHashCode() -> int
+[KILNX002]override Kiln.FurnitureStorage.ToString() -> string!
+[KILNX002]override Kiln.GameFurnitureBlock.Equals(object? obj) -> bool
+[KILNX002]override Kiln.GameFurnitureBlock.GetHashCode() -> int
+[KILNX002]override Kiln.GameFurnitureBlock.ToString() -> string!
+[KILNX002]override Kiln.GameFurnitureInfo.Equals(object? obj) -> bool
+[KILNX002]override Kiln.GameFurnitureInfo.GetHashCode() -> int
+[KILNX002]override Kiln.GameFurnitureInfo.ToString() -> string!
+[KILNX002]override Kiln.GameFurnitureUse.GetHashCode() -> int
+[KILNX002]static Kiln.FurnitureStorage.operator !=(Kiln.FurnitureStorage? left, Kiln.FurnitureStorage? right) -> bool
+[KILNX002]static Kiln.FurnitureStorage.operator ==(Kiln.FurnitureStorage? left, Kiln.FurnitureStorage? right) -> bool
+[KILNX002]static Kiln.GameFurniture.Available.get -> bool
+[KILNX002]static Kiln.GameFurniture.Of(Kiln.EntityId entity) -> Kiln.GameFurnitureInfo?
+[KILNX002]static Kiln.GameFurniture.OnUse(Kiln.BlockHandle<Kiln.GameFurnitureBlock!>! block, System.Action<Kiln.GameFurnitureUse>! handler) -> System.IDisposable!
+[KILNX002]static Kiln.GameFurniture.Placed(Kiln.BlockHandle<Kiln.GameFurnitureBlock!>! block) -> System.Collections.Generic.IReadOnlyList<Kiln.GameFurnitureInfo!>!
+[KILNX002]static Kiln.GameFurnitureBlock.operator !=(Kiln.GameFurnitureBlock? left, Kiln.GameFurnitureBlock? right) -> bool
+[KILNX002]static Kiln.GameFurnitureBlock.operator ==(Kiln.GameFurnitureBlock? left, Kiln.GameFurnitureBlock? right) -> bool
+[KILNX002]static Kiln.GameFurnitureInfo.operator !=(Kiln.GameFurnitureInfo? left, Kiln.GameFurnitureInfo? right) -> bool
+[KILNX002]static Kiln.GameFurnitureInfo.operator ==(Kiln.GameFurnitureInfo? left, Kiln.GameFurnitureInfo? right) -> bool
+[KILNX002]static Kiln.GameFurnitureUse.operator !=(Kiln.GameFurnitureUse left, Kiln.GameFurnitureUse right) -> bool
+[KILNX002]static Kiln.GameFurnitureUse.operator ==(Kiln.GameFurnitureUse left, Kiln.GameFurnitureUse right) -> bool
+~[KILNX002]override Kiln.GameFurnitureUse.Equals(object obj) -> bool
+~[KILNX002]override Kiln.GameFurnitureUse.ToString() -> string

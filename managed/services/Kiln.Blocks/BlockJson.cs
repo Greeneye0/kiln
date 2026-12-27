@@ -50,6 +50,7 @@ internal static class BlockJson
         .. RoutineJson.Kinds, .. PetJson.Kinds, .. TamingBlockJson.Kinds,
         ("buildingTools", Make<BuildingToolBlock>), ("terrainBrushes", Make<TerrainBrushBlock>), ("toolMaterialPools", Make<ToolMaterialPoolBlock>),
         ("affixes", Make<AffixBlock>), ("affixPools", Make<AffixPoolBlock>), ("rarityRolls", Make<RarityRollBlock>), ("rarityUpgrades", Make<RarityUpgradeBlock>),
+        ("gameFurniture", Make<GameFurnitureBlock>),
         ("characterColors", Make<CharacterColorBlock>), ("characterPresets", Make<CharacterPresetBlock>),
     ];
 

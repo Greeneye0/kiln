@@ -257,6 +257,7 @@
     "tamings": { "type": "object", "description": "Tamings (Kiln.Taming, docs/kiln/modding/taming.md): which creatures, the steps in order (feed, weaken, use a tool, the game's own step), timeouts, the refund policy and the pet a tame makes. Items, creatures and pets are named as every block names them (a game item, an item block of this mod or another). Its id is <mod id>:<name>; Taming.Begin takes it. Server; asks nothing of players' games.", "propertyNames": { "$ref": "#/$defs/name" }, "additionalProperties": { "$ref": "#/$defs/taming" } },
     "rarityUpgrades": {"type": "object", "description": "Rarity upgrades: which items an upgrade takes, up to which rarity, and what each step costs (items, a chance, what a failed roll costs). Items.UpgradeRarity(player, item, \"name\") runs one; an upgraded item gets its next enhancement slot in place, which the player unlocks at the workbench as usual. Server; asks nothing of players' games.", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/rarityUpgrade"}},
     "rarityRolls": {"type": "object", "description": "Rarity at creation: which item types roll which rarity (Common to Legendary, by weight) when the game crafts them, loot makes them or a Kiln give asks for none. The game then makes the item at that rarity. Server; asks nothing of players' games. A later definition wins an item type an earlier one also names.", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/rarityRoll"}},
+    "gameFurniture": {"type": "object", "description": "Furniture the game already has, made useful (GameFurnitureBlock, experimental KILNX002): pieces by the item that places them, and that they can be sat on, show a prompt or hold items. It counts for every such piece a player placed, the ones in old worlds too; nothing is converted or moved. Server; asks nothing of players' games.", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/gameFurniture"}},
     "characterColors": {"type": "object", "description": "Named character colours of the mod (CharacterColorBlock, experimental KILNX037): skin, hair, beard, eye and eyebrow colours pickers offer after the game's, and looks, presets and server character profiles name. Kiln clients draw them exactly (a hair colour from root to tips); the game's bytes keep each one's base, the game's colour closest to it unless it names one. Server; asks nothing of players' games.", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/characterColor"}},
     "characterPresets": {"type": "object", "description": "Character presets of the mod (CharacterPresetBlock, experimental KILNX037): a look (body type, voice, hairstyle, beard, five colours, body part items) over one of the game's presets (base), grouped by the mod's own group (\"Race\" is the mod's word), with a picture and the mod's own data. Pickers list them after the game's; the game's bytes keep the base. Server; asks nothing of players' games beyond the looks it names.", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/characterPreset"}},
     "resourcePatches": {
@@ -6312,6 +6313,29 @@
         }
       },
       "additionalProperties": false
+    },
+    "gameFurniture": {
+      "type": "object",
+      "required": ["pieces"],
+      "anyOf": [{"required": ["holds"]}, {"required": ["sits"]}, {"required": ["onInteract"]}],
+      "description": "Pieces of furniture the game already has, and what they can do (GameFurnitureBlock). A piece has one prompt, so holds goes with neither sits nor onInteract. A piece with a prompt of the game's own (a chair, a bed, a workbench, a chest) keeps it and is left as it is. Of two blocks that name the same piece, the later one counts.",
+      "properties": {
+        "pieces": { "type": "array", "minItems": 1, "maxItems": 1024, "items": { "type": "string", "minLength": 1, "pattern": "\\S" }, "description": "The pieces, by the item that places them: game items, \"other-mod:name\", or a pattern with * over the game's item names (\"Prop_Decoration_T1_Cabinet_*\")." },
+        "holds": {
+          "type": "object",
+          "description": "The pieces hold items, as a chest does.",
+          "properties": {
+            "slots": { "type": "integer", "minimum": 1, "maximum": 120, "description": "Inventory slots (default 24). The game's largest box has 72." },
+            "windowTitle": { "type": "string", "maxLength": 48, "description": "The window's title until a player renames the piece. Left out: the game's word for a chest." },
+            "craftingStock": { "type": "boolean", "description": "What is in it counts as its base's crafting stock, as with a Magic chest (default false)." }
+          },
+          "additionalProperties": false
+        },
+        "sits": { "$ref": "#/$defs/spot", "description": "The pieces can be sat on: where the player sits, in the piece's own axes, and which way they face. One player at a time." },
+        "onInteract": { "$ref": "#/$defs/interactionRef", "description": "The pieces' prompt and what a use does. Not here: toggle, and requires' uses, which the game reads from a piece's template only." }
+      },
+      "additionalProperties": false,
+      "allOf": [{"if": {"required": ["holds"]}, "then": {"not": {"anyOf": [{"required": ["sits"]}, {"required": ["onInteract"]}]}}}]
     },
     "affixEntry": {
       "type": "object",
