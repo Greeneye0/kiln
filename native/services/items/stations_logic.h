@@ -375,8 +375,9 @@ struct DepositRead {
     bool template_known = false;
     bool template_on = false;
 };
-inline bool takes_deposits(const DepositRead& d) {
-    if (!d.template_known || !d.template_on) return false;
+// own: a placed container's own setting (basestock_placed_deposit, since 1.0), in place of its template's: -1 none.
+inline bool takes_deposits(const DepositRead& d, int32_t own = -1) {
+    if (own == 0 || (own < 0 && (!d.template_known || !d.template_on))) return false;
     return !(d.component && d.override_set && !d.override_on);
 }
 

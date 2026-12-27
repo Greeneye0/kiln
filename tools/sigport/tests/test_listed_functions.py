@@ -29,6 +29,8 @@ SHA = {"client": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add84
 
 # Leaf functions without a stack frame have no row in the exe's function table; the byte before them is padding or a return.
 LEAVES = {
+    "world/RecordPart",
+    "world/RecordTemplatePart",
     "assets/ResourceRelease",
     "build/TilePoll",
     "IsLocalPlayer",
@@ -67,13 +69,15 @@ TWICE = {
 }
 
 
-# Marks read out of a caller's bytes that must agree with the function an entry names, or the feature stays off
-# (native/services/ui/terrain_region.cpp compares them). They are a second look at the same function, never another name for it.
+# The client captures these call targets from terrain, station and input hint code. Each is an independent
+# check of the address of a listed function. Only that function has a registry entry.
 WITNESSES = {
     "region/AllMark": "render/TerrainMarkDirty",
     "region/BoxMark": "render/TerrainMarkDirty",
     "region/ChildMark": "render/TerrainMarkDirty",
     "region/Process": "render/VeinProcess",
+    "ui/ActionHintBindingDraw": "ui/BindingRow",  # E8 target at ui/ActionHintDrawCall
+    "ui/EntityScreenComponent": "world/RecordPart",  # read out of the station screens' bytes
 }
 
 
@@ -152,6 +156,13 @@ class Signatures:
 
 class ClientSignatures(Signatures, unittest.TestCase):
     side = "client"
+
+    def test_captured_targets_match_listed_functions(self):
+        for witness, symbol in WITNESSES.items():
+            with self.subTest(witness=witness, symbol=symbol):
+                found = self.symbols[witness]
+                self.assertTrue(found.get("ok"), found)
+                self.assertEqual(int(LISTED[self.side][symbol], 16), found["rva"])
 
 
 class ServerSignatures(Signatures, unittest.TestCase):

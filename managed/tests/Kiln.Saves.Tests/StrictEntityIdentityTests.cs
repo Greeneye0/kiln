@@ -21,6 +21,56 @@ public sealed class StrictEntityIdentityTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void Placed_containers_match_only_their_own_spot_even_with_a_neighbour_one_block_away(bool periodic)
+    {
+        const string scope = "kiln:exact-chests";
+        ServiceEntityData.UseStrict(scope);
+        ServiceEntityData.Register(scope, new() { ExactPosition = true });
+        var parent = new EntityTable();
+        var store = new ServiceEntities(parent);
+        parent.Absorb(scope, JsonNode.Parse("""
+            {"entities":[{"template":"CHEST","pos":[42,0,0],"keys":{"rules":1}},
+                         {"template":"CHEST","pos":[42.25,0,0],"keys":{"rules":2}},
+                         {"template":"CHEST","pos":[50,0,0],"keys":{"rules":3}}]}
+            """.Replace("CHEST", Chest.ToString()))!.AsObject());
+        var b = Place(2002, 42.25);
+        var a = Place(2001, 42);
+        var moved = Place(2003, 50.25);
+        parent.StartMatching();
+        if (periodic) parent.Tick();
+        Assert.Equal("2", store.Get(b, scope, "rules"));
+        Assert.Equal("1", store.Get(a, scope, "rules"));
+        Assert.True(store.Holds(a, scope, "rules") && store.Holds(b, scope, "rules"));
+        Assert.Null(store.Get(moved, scope, "rules"));
+        Assert.Equal(1, parent.UnresolvedCount);
+    }
+
+    [Fact]
+    public void A_saved_container_under_another_template_can_be_adopted_only_once()
+    {
+        const string scope = "kiln:adopt-chests";
+        var waiting = false;
+        ServiceEntityData.UseStrict(scope);
+        ServiceEntityData.Register(scope, new() { ExactPosition = true, Waiting = () => waiting = true });
+        var parent = new EntityTable();
+        ServiceEntityData.IStore store = new ServiceEntities(parent);
+        parent.Absorb(scope, JsonNode.Parse("""
+            {"entities":[{"template":"00000003-0000-0000-0000-000000000003","pos":[42,0,0],"keys":{"rules":1}}]}
+            """)!.AsObject());
+        parent.StartMatching();
+        Assert.True(waiting);
+        var record = Assert.Single(store.Replays(scope, "rules"));
+        Assert.False(store.Adopt(Place(2002, 42.25), scope, "rules", record));
+        var a = Place(2001);
+        Assert.True(store.Adopt(a, scope, "rules", record));
+        Assert.Equal(a, Assert.Single(store.Replays(scope, "rules")).Entity);
+        Assert.True(store.Set(a, scope, "rules", null));
+        Assert.Empty(store.Replays(scope, "rules"));
+        Assert.False(store.Adopt(a, scope, "rules", record));
+    }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void Ambiguity_is_sticky_across_removal_and_save(bool periodic) {
         var a=Place(1); Place(2,42.2); var t=Load(); if (periodic) t.Tick();
         Assert.Null(t.FindOrMatch(a)); Assert.Equal(1,t.UnresolvedCount);

@@ -13,6 +13,12 @@ namespace kitems {
 // The table items.cpp registers.
 extern const KilnItemsReceivedApi kReceivedTable;
 
+struct Access;
+// Whose inventory page this is, read through a game transaction's own accessors: the first entity up its OwnerRelationship
+// with an InventorySetup that is no item entity (a chest, a station, a player), as every received row names its holder.
+// False when none is found. Reads game memory: the caller has the guard (containers.cpp).
+bool inventory_holder(const Access& a, uint32_t inventory, uint32_t* holder, bool* player);
+
 // Tick thread, Pre: the step this sim step's commits belong to, then the rows queued in the last one to the listeners.
 // After the results of kiln.items' own requests (deliver()), so a mod sees its Move's result before the rows it made.
 void received_set_step(uint64_t step);

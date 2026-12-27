@@ -1717,3 +1717,52 @@ So a stack that stays in the host's own `Inventory`, whatever a loot action was 
 
 **Trash** (`inventory_actions` `0x1a8db0`, item action type 2, call at `0x1a95e3` to `0x1a47d0`): one transaction takes the
 piece out, adds what comes out and commits, or rolls back; all before `inventory_actions` returns.
+
+## 33. What a refused slot transfer does, and the game's storage upgrade (client 27410447, server 27410843 `8fbc801b…`) **[dis] [fixture]**
+
+Addresses are the server's unless they say client.
+
+**The slot transfer** (`0x1b77d0`) and its amount form (`0x1b7bd0`) answer 12 bytes: an error byte and how many moved.
+- Mode 0 (whole) onto **another** item changes the two stacks over: the destination's stack lands in the source slot. So a swap puts
+  an item into each of the two inventories, and both have to be asked. The stack key compares both the item id and its
+  item entity (`0x1b78aa` and `0x1b78b7`), so two swords of the same kind can swap. Mode 1 (half) and 2 (one) onto another item are an error.
+- Its amount form has three calls, at `0x147db6`, `0x14aba1` and `0x1a2328`. A nonzero error sends them to rollback at
+  `0x147dfc`, `0x14abb9` and `0x1a2352`. The first skips its follow-up event too.
+- The other form's callers: the transfer request's handler (`0x1a1ac0`), equip (`0x1b80f0`), unequip (`0x1bcdf0`), to the action bar or backpack
+  (`0x1b6670`), a program not identified (`0x7cce0`), quick stack (`0x1b6ab0`) and move all (`0x1b7230`). The first five look at the
+  error byte and take the **whole transaction** back on any error; equip and unequip answer `0x11` themselves. So a refusal there has to
+  be an error. "No error, nothing moved" would let equip point its slot at an item that never left the chest.
+- Kiln hides refused stacks before quick stack and move all. If a refusal still reaches the transfer, **quick stack must
+  see an error**. On success it looks for another matching stack and a slot with room and can choose the unchanged pair
+  again (`0x1b6e32`, back edges `0x1b6ef2`, `0x1b6fd0`, `0x1b704e`). An error exits at `0x1b71b8`. The direct request
+  rolls back at `0x1a2597` and area deposit propagates the error at `0x1b6335` to rollback at `0x89dfa`. Only move all gets "nothing moved".
+  It advances the slot and page at `0x1b7557` and `0x1b7571` regardless of the count.
+- `InventoryAddItems` (`0x1b51e0`) has 23 callers; not all were followed. A cancelled recipe's refund goes into the station's own
+  inventory. No player's request was found that adds into a plain container that way.
+
+**The area deposit** (`0x1b5cf0`, client `0x418310`) reads two things of each listed container: its kind's `InventoryCraftingStock`
+byte (call `0x1b617f`, client `0x41879f`) and the entity's `DynamicInventoryCraftingStock` (call `0x1b619b`, client `0x4187bb`).
+Neither is checked for null. Kiln answers both for a placed container with a setting of its own, or neither.
+
+**The storage upgrade** is part of `inventory_actions` (`0x1a8db0`, client `0x409c70`). Its places:
+- **The request** names the container (`PlayerInput+0x10c`), the target template (+4 from there) and the recipe (+0x14). The server
+  compares neither with the container's template. The check for the edit right, `test bl,bl` at `0x1aa56e` (client `0x40b42e`), is before the
+  recipe is looked up; its way out (`0x1ab2ee`) marks the request as done, and nothing is paid. Kiln's check sets `bl` to 0 there.
+  The two buttons share a reservation by container on the server. It starts here, before the price is taken, and expires
+  on a failed payment or the next step. Otherwise a replacement could take away the entity whose stock setting was just paid for.
+- **The payment** goes into the transaction in the frame (`+0xe790`); `test dil,dil` at `0x1aa86c` (client `0x40b72c`) asks whether it did,
+  and its way out (`0x1aad4a`) rolls the transaction back. For crafting stock Kiln takes that path and substitutes a commit for
+  that rollback only. Both exits share the array cleanup at `0x1aad56` and acknowledge the input version at `0x1ab37e`.
+- **Never roll back a committed transaction.** Commit clears the context at `0x1b3bd8` and the operation count at `0x1b3bf8`.
+  Even with zero operations rollback calls CommitEvents at `0x1bb98b`. It reads the context at `0x1bbc26` and dereferences it
+  at `0x1bbc3b`. The commit returns void. Its two rollback guards are at `0x1b2af4` and `0x1b2b00` (section 3).
+- **The price** uses payment mode 2 (`0x1aa72a`). For each ingredient it takes from the bag at `0x19d1c3`, then from each
+  base inventory as needed at `0x19d21c`, in the same transaction. The removal records touched inventories (`0x1b9e33`).
+  Commit walks the whole touched list at `0x1b2ead` and calls CommitEvents at `0x1b3bca`. The player's window still needs a client check.
+- **Whose items move**. The new container gets the old one's page links. When page zero is the container itself,
+  `0x1aa9e8` through `0x1aaac4` clears that link and copies all 96 bytes of Inventory to the replacement.
+  A separate server lab on 27410843 saw both end stacks of an eight-slot chest survive the game's upgrade and a restart.
+  No later page gets a copy, so a self-link there still rules an upgrade out.
+- **The window** (client, `ui/PlayerUiUpdate` `0x2bb410`, call `0x2bdc1f`) reads `UpgradeStorage` of the opened container's template: two
+  offers of 32 bytes, a recipe GUID and a target template GUID each; a zero GUID is no offer, and no part is no button. It shows an offer when the
+  player may edit the base and knows the recipe (one of its ingredients). Kiln answers this read for the containers it has offers for.

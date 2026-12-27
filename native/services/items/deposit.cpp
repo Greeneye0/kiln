@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "containers.h"
 #include "engine.h"
 #include "game_functions/items.g.h"
 #include "game_functions/players.g.h"
@@ -190,7 +191,7 @@ bool read(const Access& a, uint32_t entity, Counts& counts, Counts* bags = nullp
 
 bool transfer(void* tx, KilnEntity chest, KilnEntity player, bool& canceled) {
     Result12 result[3]{};
-    xfer_mod_begin(false, false);
+    xfer_mod_begin(false, false, true);  // the player's own deposit: containers' item filters count
     const auto r = gf::items::quickStack::call(items_owner(), result, tx, chest, player, nullptr);
     canceled = xfer_mod_end();
     return r.ok() && r.value == result && !result->error;
@@ -218,7 +219,8 @@ bool run(Request& j, void* tx, std::vector<KilnDepositRow>& rows) {
         if (!transfer(tx, chest, j.player, canceled)) return false;
         Counts after, left, remaining;
         if (!read(a, j.player, left, &remaining) || !read(a, chest, after) || !deposit_accepts(j.player, chest)) return false;
-        if (canceled) for (const auto& [key, count] : before) denied.insert(key.first);
+        for (const auto& [key, count] : before)  // a rule kept them, or the container does not take them (containers.cpp)
+            if (canceled || containers::refuses(a, chest, key.first)) denied.insert(key.first);
         std::map<uint32_t, uint64_t> moved;
         for (const auto& [key, n] : source) {
             const uint64_t amount = n - left[key];

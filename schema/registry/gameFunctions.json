@@ -4080,7 +4080,16 @@
           "notes": "Overwrites xmm0.f32[0] with local viewer's player_near_distance squared (additional rows) without reading prior xmm0 value."
         }
       ],
-      "notes": "ui/EntityScreenUpdate resolves to the exact same RVA (0x2bb410 on client 27093864) as ui/PlayerUiUpdate."
+      "notes": "ui/EntityScreenUpdate resolves to the exact same RVA (0x2bb410 on client 27093864) as ui/PlayerUiUpdate.",
+      "calls": [
+        {
+          "name": "storageUpgrade",
+          "displayName": "UI: Player: Storage Upgrade Read",
+          "callee": "world.recordTemplatePart",
+          "symbol": "ui/PlayerUiUpdate.StorageUpgradeCall",
+          "notes": "Reads what the opened container can become (UpgradeStorage, 0x40 bytes: two offers of a recipe and a target template). Null: the window shows no upgrade button."
+        }
+      ]
     },
     {
       "id": "ui.gemForgeGrid",
@@ -4881,10 +4890,11 @@
       "callingConvention": "win64",
       "stability": "service",
       "modes": [
-        "call"
+        "call",
+        "override"
       ],
       "capability": "items.move",
-      "doc": "Moves a stack (mode 0 all, 1 half, 2 one) from src slot to dst slot inside a transaction.",
+      "doc": "Moves a stack (mode 0 all, 1 half, 2 one) from src slot to dst slot inside a transaction. Mode 0 onto another item swaps the two. An override that refuses writes a nonzero error byte into resultOut: every caller then rolls its transaction back.",
       "stackArgs": 1,
       "params": [
         {
@@ -4924,7 +4934,8 @@
       "callingConvention": "win64",
       "stability": "service",
       "modes": [
-        "call"
+        "call",
+        "override"
       ],
       "capability": "items.move",
       "doc": "Moves a chosen number of items (1 to 65535) from src slot to dst slot inside a transaction: what fits of it, with result value 0 (count the slot to see what moved). Never pass 0.",
@@ -21153,7 +21164,23 @@
           "mutatesMemory": true
         }
       ],
-      "notes": "What the two numbers after the code and the 16 bytes of payload mean isn't known. The code is 0x15 when it stops before it looks at a container."
+      "notes": "What the two numbers after the code and the 16 bytes of payload mean isn't known. The code is 0x15 when it stops before it looks at a container.",
+      "calls": [
+        {
+          "name": "kindStock",
+          "displayName": "Items: Area Deposit: Container Kind",
+          "callee": "world.recordTemplatePart",
+          "symbol": "items/AreaDeposit.KindStockCall",
+          "notes": "Reads whether containers of this kind take deposits (InventoryCraftingStock, 1 byte). The game reads the answer without a null check."
+        },
+        {
+          "name": "ownSwitch",
+          "displayName": "Items: Area Deposit: Container Switch",
+          "callee": "world.recordPart",
+          "symbol": "items/AreaDeposit.OwnSwitchCall",
+          "notes": "Reads the switch players have on the container itself (DynamicInventoryCraftingStock, 2 bytes: set, on). The game reads the answer without a null check."
+        }
+      ]
     },
     {
       "id": "stations.clientCraftingMenuOption",
@@ -34764,6 +34791,139 @@
           "callee": "render.view",
           "symbol": "render/PrimaryFrame.PrimaryViewCall",
           "notes": "Draw the player's main view into its frame target."
+        }
+      ]
+    },
+    {
+      "id": "world.recordTemplatePart",
+      "displayName": "Read a Record's Template Part",
+      "side": "both",
+      "thread": "any",
+      "symbol": "world/RecordTemplatePart",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Finds one part of an entity's template from the entity's storage record, through a program's accessor, and returns a pointer to it, or null when the template has no such part. Listed for the named calls to it. Kiln's own way: EcsProgramContext and Content.Templates.",
+      "params": [
+        {
+          "name": "record",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "accessor",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "world.recordPart",
+      "displayName": "Read a Record's Part",
+      "side": "both",
+      "thread": "any",
+      "symbol": "world/RecordPart",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Finds one part of an entity from the entity's storage record, through a program's accessor. It writes a pointer and a size into resultOut (both 0 when the entity has no such part) and returns resultOut. Listed for the named calls to it. Kiln's own way: World.TryRead and EcsProgramContext.TryGetOther.",
+      "params": [
+        {
+          "name": "resultOut",
+          "type": "sretPtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "record",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "accessor",
+          "type": "opaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "gameplay.inventoryActions",
+      "displayName": "Gameplay: Inventory Actions",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "gameplay/InventoryActions",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Scope anchor for the mid-function taps in gameplay/InventoryActions, the game's handling of the players' inventory requests (sigdbScopeOnly).",
+      "params": [],
+      "returns": "void",
+      "taps": [
+        {
+          "name": "upgradeStorage",
+          "symbol": "items/UpgradeStorage",
+          "mode": "modify",
+          "checked": true,
+          "capability": "items.container_upgrade",
+          "reads": [
+            {
+              "name": "frameBase",
+              "reg": "rbp",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "action",
+              "reg": "rdi",
+              "type": "constOpaquePtr"
+            },
+            {
+              "name": "programCtx",
+              "reg": "r13",
+              "type": "constOpaquePtr"
+            },
+            {
+              "name": "mayEdit",
+              "reg": "bl",
+              "type": "u8"
+            }
+          ],
+          "writes": [
+            {
+              "name": "mayEdit",
+              "reg": "bl",
+              "type": "u8"
+            }
+          ],
+          "notes": "The storage upgrade before anything is paid: action = UpgradeStorageAction in PlayerInput (the container's entity, the template it becomes, the recipe). mayEdit 0 takes the game's own refusal: the request is used up, nothing is paid."
+        },
+        {
+          "name": "upgradePaid",
+          "symbol": "items/UpgradePaid",
+          "mode": "modify",
+          "checked": true,
+          "capability": "items.container_upgrade",
+          "reads": [
+            {
+              "name": "frameBase",
+              "reg": "rbp",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "paid",
+              "reg": "dil",
+              "type": "u8"
+            }
+          ],
+          "writes": [
+            {
+              "name": "paid",
+              "reg": "dil",
+              "type": "u8"
+            }
+          ],
+          "mutatesMemory": true,
+          "notes": "The recipe's items are in the transaction (paid 1) and nothing is committed yet. Setting paid to 0 leaves the container in place and calls InventoryRollback. Never commit here. Even an empty rollback needs the program context that commit clears."
         }
       ]
     }

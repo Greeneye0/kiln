@@ -235,8 +235,14 @@
     "native/services/items/basestock.cpp#kTransformSize": [
       "constexpr uint64_t kTransformSize"
     ],
+    "native/services/items/basestock.cpp#kind_stock": [
+      "void* kind_stock(void"
+    ],
     "native/services/items/basestock.cpp#on_deposit": [
       "void on_deposit(const"
+    ],
+    "native/services/items/basestock.cpp#own_switch": [
+      "void* own_switch(void"
     ],
     "native/services/items/basestock_internal.h": [
       "* world's own component"
@@ -329,6 +335,18 @@
     ],
     "native/services/items/client_stations_logic.h#layout_ok": [
       "return l.size >= 0x40"
+    ],
+    "native/services/items/container_upgrade.cpp#offered": [
+      "void* offered(void* record"
+    ],
+    "native/services/items/container_upgrade.cpp#on_paid": [
+      "void on_paid(Paid::ModifyEvent"
+    ],
+    "native/services/items/container_upgrade.cpp#on_request": [
+      "void on_request(Actions"
+    ],
+    "native/services/items/container_upgrade.cpp#on_rollback": [
+      "void on_rollback(gf::items::inventoryRollback::BeforeEvent"
     ],
     "native/services/items/costs.cpp#publish": [
       "void publish(const KilnApi"

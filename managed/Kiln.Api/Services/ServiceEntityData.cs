@@ -35,6 +35,10 @@ internal static class ServiceEntityData
         /// <summary>Strict replay records, including retained waiting values and their reason. Empty for stores without strict identity support.</summary>
         IReadOnlyList<Replay> Replays(string scope, string key) => [];
 
+        /// <summary>Move a single waiting record to the same piece saved under a different template.
+        /// The caller checked the placing item. The store rechecks the position and both records.</summary>
+        bool Adopt(EntityId entity, string scope, string key, Replay waiting) => false;
+
         /// <summary>Scopes a synchronous tick-thread pass (staging, replay, periodic check) so strict positional
         /// uniqueness checks reuse a template's live entity positions within that pass instead of rescanning the
         /// world per entity. Never spans mutations that add, move, or destroy entities.</summary>
@@ -56,6 +60,12 @@ internal static class ServiceEntityData
     /// <summary>What a service is told for its scope.</summary>
     internal sealed class Consumer
     {
+        /// <summary>A static piece returns to its saved place. Other pieces even a block away are unrelated.</summary>
+        public bool ExactPosition { get; init; }
+
+        /// <summary>Start looking for a changed template even when no record matched directly.</summary>
+        public Action? Waiting { get; init; }
+
         /// <summary>A loaded entity got the values saved for it (after a restart, once kiln.saves matched it).</summary>
         public Action<EntityId, IReadOnlyDictionary<string, string>>? Loaded;
 
@@ -108,6 +118,14 @@ internal static class ServiceEntityData
     }
 
     // ---- Kiln.Saves calls these (tick thread, service context) ----
+
+    internal static bool ExactPosition(string? scope) =>
+        scope is not null && Consumers.TryGetValue(scope, out var c) && c.ExactPosition;
+
+    internal static void RaiseWaiting(string scope)
+    {
+        if (Consumers.TryGetValue(scope, out var c) && c.Waiting is { } waiting) Run(scope, "waiting", waiting);
+    }
 
     internal static void RaiseLoaded(string scope, EntityId entity, IReadOnlyDictionary<string, string> values)
     {

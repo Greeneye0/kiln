@@ -4,6 +4,7 @@
 // its body in __try. Layouts: docs/re/items.md (svn 1285601, cross-checked against EMF 0.3.3's notes for 1269579 /
 // 1273043, MIT).
 #include "engine.h"
+#include "containers.h"
 #include "game_functions/content.g.h"
 #include "game_functions/items.g.h"
 #include "game_functions/world.g.h"
@@ -1443,9 +1444,10 @@ uint32_t move_stack_impl(const Access& a, void* tx, KilnEntity from, uint64_t sl
             amount = std::min(want - moved, max_stack - held);
         }
         alignas(8) Result12 r[3] = {};
-        const auto tr = by_amount ? gf::items::slotTransferAmount::call(items_owner(), &r[0], tx, dst, slot,
-                                                                        static_cast<uint16_t>(amount))
-                                  : gf::items::slotTransfer::call(items_owner(), &r[0], tx, dst, slot, whole ? 0 : 2);
+        const auto tr = containers::own_transfer([&] {
+            return by_amount ? gf::items::slotTransferAmount::call(items_owner(), &r[0], tx, dst, slot, static_cast<uint16_t>(amount))
+                             : gf::items::slotTransfer::call(items_owner(), &r[0], tx, dst, slot, whole ? 0 : 2);
+        });
         if (!gf_ok(tr)) {
             if (t_gf_faulted) return 0;
             return move_why(mo, KILN_ITEMS_UNAVAILABLE, "the game's slot transfer is not available"), 0;
@@ -2426,9 +2428,10 @@ void run_move_within_impl(const Access& a, const MoveJob& job, uint8_t* tx, Kiln
     uint32_t error = 0, taken = 0;  // taken: the calls before the one that failed
     for (uint32_t i = 0; i < calls; ++i) {
         alignas(8) Result12 out[3] = {};
-        const auto tr = amount ? gf::items::slotTransferAmount::call(items_owner(), &out[0], tx, r.to_slot, r.slot,
-                                                                     static_cast<uint16_t>(amount))
-                               : gf::items::slotTransfer::call(items_owner(), &out[0], tx, r.to_slot, r.slot, p.mode);
+        const auto tr = containers::own_transfer([&] {
+            return amount ? gf::items::slotTransferAmount::call(items_owner(), &out[0], tx, r.to_slot, r.slot, static_cast<uint16_t>(amount))
+                          : gf::items::slotTransfer::call(items_owner(), &out[0], tx, r.to_slot, r.slot, p.mode);
+        });
         if (!gf_ok(tr)) {
             if (t_gf_faulted) return;
             gf_tx_rollback(tx);
@@ -2862,7 +2865,7 @@ static void give_equip_run(const Access& a, const KilnItemsGiveEquipRequest& r, 
             if (rr.status == KILN_GF_ERR_FAULTED) { state->faulted = true; return; }
             ok = rr.ok() && out.error == 0 && out.value == 0;
         } else {
-            const auto tr = gf::items::slotTransfer::call(items_owner(), &out, tx, backpack, target, 0);
+            const auto tr = containers::own_transfer([&] { return gf::items::slotTransfer::call(items_owner(), &out, tx, backpack, target, 0); });
             if (tr.status == KILN_GF_ERR_FAULTED) { state->faulted = true; return; }
             ok = tr.ok() && out.error == 0 && out.value == old.count;
         }

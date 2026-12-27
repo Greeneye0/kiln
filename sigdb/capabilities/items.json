@@ -3561,6 +3561,56 @@
       "evidence": ["native/services/items/tests/deposit_sigdb_test.py", "native/services/items/tests/move_test.cpp"],
       "confidence": "checked"
     },
+    "items.placed_deposit": {
+      "kind": "sigdb-feature",
+      "sides": ["client", "server"],
+      "producer": "kiln.items",
+      "class": 3,
+      "inputs": {
+        "features": ["stations.stock_overlay_guard"],
+        "symbols": [
+          "items/AreaDeposit", "items/AreaDeposit.KindStockCall", "items/AreaDeposit.OwnSwitchCall",
+          "world/RecordTemplatePart", "world/RecordPart"
+        ],
+        "constants": ["spawn/record.id"]
+      },
+      "hooks": [
+        {"symbol": "items/AreaDeposit.KindStockCall", "mode": "steer", "at": "native/services/items/basestock.cpp#kind_stock"},
+        {"symbol": "items/AreaDeposit.OwnSwitchCall", "mode": "steer", "at": "native/services/items/basestock.cpp#own_switch"}
+      ],
+      "writes": [],
+      "api": ["Kiln.Containers.SetAreaDeposit"],
+      "evidence": ["native/services/items/tests/deposit_sigdb_test.py", "native/services/items/tests/basestock_runtime_test.cpp"],
+      "confidence": "checked"
+    },
+    "items.container_upgrade": {
+      "kind": "sigdb-feature",
+      "sides": ["client", "server"],
+      "producer": "kiln.items",
+      "class": 3,
+      "inputs": {
+        "features": ["stations.stock_overlay_guard"],
+        "symbols": [
+          "gameplay/InventoryActions", "@items/UpgradeStorage.fields", "items/UpgradeStorage", "items/UpgradePaid",
+          "items/InventoryCommit", "items/InventoryRollback", "items/JobStorage", "ui/PlayerUiUpdate",
+          "ui/PlayerUiUpdate.StorageUpgradeCall", "world/RecordTemplatePart"
+        ],
+        "constants": [
+          "items/upgrade.entity", "items/upgrade.player", "items/upgrade.recipe", "items/upgrade.target", "items/upgrade.tx",
+          "spawn/record.id"
+        ]
+      },
+      "hooks": [
+        {"symbol": "items/UpgradeStorage", "mode": "steer", "at": "native/services/items/container_upgrade.cpp#on_request"},
+        {"symbol": "items/UpgradePaid", "mode": "steer", "at": "native/services/items/container_upgrade.cpp#on_paid"},
+        {"symbol": "items/InventoryRollback", "mode": "steer", "at": "native/services/items/container_upgrade.cpp#on_rollback"},
+        {"symbol": "ui/PlayerUiUpdate.StorageUpgradeCall", "mode": "steer", "at": "native/services/items/container_upgrade.cpp#offered"}
+      ],
+      "writes": [],
+      "api": ["Kiln.Blocks.ContainerBlock.Upgrade", "Kiln.Blocks.ContainerBlock.StockUpgrade"],
+      "evidence": ["native/services/items/tests/container_upgrade_sigdb_test.py", "native/services/items/tests/container_upgrade_test.cpp"],
+      "confidence": "checked"
+    },
     "items.transfer": {
       "kind": "sigdb-feature",
       "sides": [

@@ -1,16 +1,5 @@
 # Items (Kiln.Items): part 3 of 3
 
-## Items.Transfers — Rules and events for the game's quick stack and move all: what a player does with the R key or a Quick Stack Station, what `Items.QuickStack` and `Items.MoveAll` do...
-- `static Available { get; } -> bool` — True when the rules work here: the hooks can be installed on this game build (capability `items.transfer`) and...
-- `static Deny(EntityId container, TransferKinds kinds = TransferKinds.Any) -> TransferRule` — A transfer into or out of `container` does not run (the caller is told it moved nothing).
-- `static Keep(SlotId slot, TransferKinds kinds = TransferKinds.Any) -> TransferRule` — The stack in `slot` stays where it is while it lies in the source inventory of a transfer (a locked slot), and in...
-- `static KeepAmount(ItemId item, int amount, EntityId owner = default(EntityId), TransferKinds kinds = TransferKinds.Any) -> TransferRule` `1.0.0` — Since 1.0.0.
-- `static KeepItem(ItemId item, EntityId owner = default(EntityId), TransferKinds kinds = TransferKinds.Any) -> TransferRule` — Stacks of `item` stay in the source inventory of a transfer, and in their slots when the game sorts that inventory...
-- `static KeptAmount(ItemId item, EntityId owner = default(EntityId), TransferKinds kinds = TransferKinds.Any) -> uint` `1.0.0` — Since 1.0.0.
-- `static ParseAction(ReadOnlySpan<byte> payload) -> ClientTransfer?` — Reads the payload of a client's `inventoryTransferAction` (32 bytes: the 4-byte version, source and target entity...
-- `static SortKeepsAvailable { get; } -> bool` `0.2.34` — True when the game's sort (Sort Inventory) leaves the stacks of `Transfers.Keep` and `Transfers.KeepItem` rules in...
-- `static Status() -> ItemsV3Status?` — The hooks' and rules' state, counters included.
-
 ## ItemSelection `0.2.33` — One slot of one inventory owner, as it was read, chosen to pay a cost: the slot must still hold exactly this when the cost runs (the same item, the same count, and...
 - `ItemSelection(EntityRef InventoryOwner, SlotId Slot, ItemId ExpectedItem, int ExpectedCount, ItemInstanceRef Instance)`
 - `ExpectedCount { get; init; } -> int` — How many it holds (1 for gear).
@@ -20,6 +9,22 @@
 - `IsStack { get; } -> bool` — True for a plain stack (no item entity): what `ItemCosts.Take` pays from.
 - `static Of(EntityRef owner, InventorySlot slot) -> ItemSelection` — The selection of `slot` as it was read from `owner`'s inventory (`Items.Read`).
 - `Slot { get; init; } -> SlotId` — The slot.
+
+## ItemSelector `1.0.0` — Which items a setting is about, named as a data pack names them: an id (`"game:material_t1_wood_logs"`), a glob (`"game:weapon_*"`), or...
+- `static readonly All -> ItemSelector` — Every item.
+- `Equals(ItemSelector? other) -> bool` — True when the other names the same items in the same way.
+- `static implicit operator ItemSelector(ItemId item) -> ItemSelector` — One item.
+- `static implicit operator ItemSelector(string id) -> ItemSelector` — An id or a glob.
+- `static implicit operator ItemSelector(string[] ids) -> ItemSelector` — Several ids or globs.
+- `static Of(params string[] ids) -> ItemSelector` — The items with these ids, or that these globs name (`*` any run of characters, `?` one).
+- `static OfItems(params IEnumerable<ItemId> items) -> ItemSelector` — Exactly these items: for a list worked out in code, such as one from `Items.All`.
+- `static operator !=(ItemSelector? a, ItemSelector? b) -> bool` — True when they differ.
+- `static operator ==(ItemSelector? a, ItemSelector? b) -> bool` — True when both name the same items in the same way.
+- `Or(ItemSelector other) -> ItemSelector` — What this one or the other takes.
+- `static Parse(string json) -> ItemSelector` — Reads the JSON a mod's file writes: a text, an object or a list of them.
+- `ToJson() -> string` — The JSON `ItemSelector.Parse` reads back.
+- `static Where(IReadOnlyDictionary<string, object>? where, string id = "*", IEnumerable<string>? has = null, IEnumerable<string>? hasNot = null) -> ItemSelector` — The items that meet every condition.
+- `static Where(string field, object value, string id = "*") -> ItemSelector` — The items whose field has a value: `Where("category", "food")`, `Where("maxStack", ">=100")`.
 
 ## ItemsGivenEvent — Kiln.Items gave items (see `ItemsTransactionEvent`).
 

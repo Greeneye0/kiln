@@ -492,6 +492,23 @@ no value applies. Where only the area deposit's guard cannot go in (Unified Twea
 another module at the deposit's call, capability `stations.stock_overlay_guard` off), templates taken out of crafting stock
 still apply and templates made crafting stock are refused per entry with that reason.
 
+**One placed container** (since 1.0; `Containers.SetCraftingStock` and `Containers.SetAreaDeposit`) has a value of its own, by
+entity, which goes before its template's in the same pass; a container of the same kind beside it stays what it is. A Kiln
+client gets them as `kiln:craftstock` message 17 (the entities added and taken out, at most 4096 together, sent only where there
+are any). An added one can take area deposits: it stands right behind the game's own entries, inside the view the deposit sees,
+and the two reads the deposit makes of each container (`items.areaDeposit#kindStock` and `#ownSwitch`) are answered for it.
+Those two are wrapped when the first such value comes (capability `items.placed_deposit`); the range check, the transfer and
+the player's message are the game's. A player's own "no deposits" switch on a container that has one still counts. The values
+go when the world closes; Kiln.Blocks keeps them with the world (kiln.saves, scope `kiln:containers`) and gives them back
+after a start. Without the mod they are not given back, and the container is what its template says.
+
+**Upgrades of a mod's containers** (since 1.0; `ContainerBlock.Upgrade` and `StockUpgrade`, capability `items.container_upgrade`)
+are the game's own storage upgrade with the offers of the block. kiln-items gives the storage window the offers of the opened
+container's template, checks on the server that a request is one of them before anything is paid, and carries out the crafting
+stock one itself after the payment ([docs/re/items.md](../../re/items.md) section 33). The hooks go in with the first offer. A
+Kiln client gets the offers as `kiln:craftstock` message 18 (per template the two recipes and the target, at most 512, sent only
+where there are any), so a player needs Kiln and not the mod. A client older than 1.0 drops the message and shows no button.
+
 Validation so far is host/fake-world tests and static signature qualification, **not a lab or game proof**. The live storage
 lab phase, the updated `craftingStock` regproof, hosted-world behavior and a joined client's actual inventory/count visibility
 remain follow-ups; see [the 0.2.0-dev.32.3 release notes](../release-notes/0.2.0-dev.32.3.md#not-yet-seen-in-a-real-game).

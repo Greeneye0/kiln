@@ -33,6 +33,7 @@ KilnResult basestock_server_lists(uint8_t*, uint32_t, uint32_t* a, uint8_t*, uin
     if (a) *a = 0; if (r) *r = 0; return KILN_ERR_UNAVAILABLE;
 }
 KilnResult basestock_set_remote(const uint8_t*, uint32_t, const uint8_t*, uint32_t) { return KILN_ERR_UNAVAILABLE; }
+int32_t basestock_placed_deposit(uint32_t) { return -1; }
 KilnResult KILN_CALL dyes_set_stock(KilnEntity, const KilnStationStack*, uint32_t) { return KILN_ERR_UNAVAILABLE; }
 const char* const kAccNames[A_COUNT] = {};
 const uint32_t kAccHashes[A_COUNT] = {};
