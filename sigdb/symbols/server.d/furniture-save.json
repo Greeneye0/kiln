@@ -1,0 +1,379 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "Furniture the game already has that holds items, in the world save (saves.furniture; docs/re/saves.md). Shared by the server and the client: a hosted world runs the same code, byte for byte but for the addresses. A filled cabinet is sent to the chests' writer and named as one of the game's own storage boxes; the chests' reader makes the cabinet again.",
+  "symbols": {
+    "saves/WritePiece": {
+      "comment": "Writes one placed thing into the save being built: rcx result {status u8, u32 +4}, rdx the piece's arguments, r8 its entity record, r9b its template's family, which picks one of the 14 writers. The third is the chests' (keen::ecs::TemplateFamily Container).",
+      "find": [
+        {
+          "pattern": "40 53 48 83 EC 20 48 8B D9 41 80 F9 0E 0F 87 05 01 00 00 48 8D 0D ?? ?? ?? ?? 41 0F B6 C1 8B 84 81 ?? ?? ?? ?? 48 03 C1 FF E0 48 8B CB E8 ?? ?? ?? ?? 48 8B C3 48 83 C4 20 5B C3 48 8B CB E8 ?? ?? ?? ?? 48 8B C3 48 83 C4 20 5B C3 48 8B CB E8 {saves/ChestWriter:rel32} 48 8B C3 48 83 C4 20 5B C3"
+        }
+      ]
+    },
+    "@saves/ChestWriter.args": {
+      "comment": "The chests' writer: the save in the arguments' first word, the piece's id, and the one map from a piece to its record (all 14 writers share it).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "saves/ChestWriter",
+            "size": 96
+          },
+          "pattern": "48 8B 2A 4C 8D 6A {saves/piece.id:d8} 4C 8B FA 48 8B F9 49 8B D5 4D 8B E0 48 8D B5 {saves/build.pieces:d32} 48 8B CE E8 {saves/FindPieceRecord:rel32} 48 8B C8 48 3B 46 {saves/pieces.room:d8} 0F 82"
+        }
+      ]
+    },
+    "@saves/ChestWriter.record": {
+      "comment": "Where a piece's record is, by its handle {family u8, place u16, turn u32, block*}, 16 bytes each in the map; the handle's turn is the piece's last written change.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "saves/ChestWriter",
+            "size": 512
+          },
+          "pattern": "4D 85 F6 74 58 41 0F B7 46 {saves/record.place:d8} 49 8B 76 {saves/record.block:d8} 48 69 C8 {saves/chest.size:d32} 48 83 C6 {saves/block.first:d8} 45 89 66 {saves/record.turn:d8} 48 03 F1 45 33 E4 E9 ?? ?? ?? ?? 4C 8B 76 {saves/pieces.records:d8} 48 C1 E1 04 4C 03 F1 0F 84 ?? ?? ?? ?? 41 83 7F {saves/piece.changed:d8} 00 74 0E 41 8B 47 {saves/piece.turn:d8} 41 39 46 {saves/record.turn:d8} 0F 85"
+        }
+      ]
+    },
+    "@saves/ChestWriter.fill": {
+      "comment": "The writer hands the piece's arguments on to the fill, and takes the record out again when the fill failed.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "saves/ChestWriter",
+            "size": 1024
+          },
+          "pattern": "48 8D 54 24 30 48 89 74 24 70 48 8D 4C 24 20 E8 {saves/ChestFill:rel32} 0F B6 5C 24 20 84 DB 75 0D 80 7C 24 28 01 74 06 44 89 67 04 EB 65 45 8B 45 00 49 8B D6 48 8B CD E8 {saves/TakeOutRecord:rel32} 84 DB 74 1F"
+        }
+      ]
+    },
+    "@saves/ChestWriter.parts": {
+      "comment": "The writer reads the piece's world, its template, and the list of where each kind of part is. The 3 is the chests' family.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "saves/ChestWriter",
+            "size": 256
+          },
+          "pattern": "49 8B 5F {saves/piece.world:d8} 0F 29 44 24 30 89 44 24 50 48 89 6C 24 48 C6 44 24 54 03 E8 {saves/TemplatePlaceOf:rel32} 49 83 7F 18 00 66 89 44 24 56 49 8B 47 {saves/piece.parts:d8} 48 89 84 24 ?? ?? ?? ?? 48 89 44 24 68"
+        }
+      ]
+    },
+    "@saves/TemplatePlaceOf.info": {
+      "comment": "An entity record's TemplateInfo* (its GUID is at +0) and the template's place in the world's list; a record names it as place + 1.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "saves/TemplatePlaceOf",
+            "size": 32
+          },
+          "pattern": "48 85 C9 74 14 48 8B 41 {saves/entity.template:d8} 48 85 C0 74 0B 0F B7 80 {saves/template.place:d32} 66 FF C0 C3"
+        }
+      ]
+    },
+    "@saves/ChestFill.inventory": {
+      "comment": "The fill asks for the piece's InventorySetup first: PartOf(out {bytes*, size}, entity record, place of the kind). Without one it writes an error to the game's log, so Kiln asks before it sends a piece here.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "saves/ChestFill",
+            "size": 96
+          },
+          "pattern": "4C 8B 42 38 4C 8D 62 20 48 8B FA 48 8B F1 48 8B 52 30 48 8D 4C 24 30 45 0F B7 40 {saves/parts.inventory_setup:d8} E8 {saves/PartOf:rel32} 4C 8B 47 38"
+        }
+      ]
+    },
+    "@saves/ChestFill.record": {
+      "comment": "The item that placed the piece, the player's name for it, and the template's place, in a chest's record.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "saves/ChestFill",
+            "size": 256
+          },
+          "pattern": "0F B7 47 26 66 89 43 {saves/chest.template:d8}"
+        }
+      ]
+    },
+    "@saves/ChestFill.item": {
+      "comment": "As above: the item and whether there is one.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "saves/ChestFill",
+            "size": 320
+          },
+          "pattern": "89 4B {saves/chest.item:d8} 80 7B {saves/chest.item_set:d8} 00 75 04 C6 43 {saves/chest.item_set:d8} 01"
+        }
+      ]
+    },
+    "@saves/ChestFill.pages": {
+      "comment": "As above: whether a player named it, and the chain of pages of stacks.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "saves/ChestFill",
+            "size": 512
+          },
+          "pattern": "48 8B 47 10 48 8D 53 {saves/chest.pages:d8} 4C 8B 4F 38 48 8D 4D 6F 4C 8B 47 18 4C 89 64 24 28 48 89 44 24 20 E8 {saves/WritePages:rel32}"
+        }
+      ]
+    },
+    "@saves/WritePages.chain": {
+      "comment": "WritePages checks InventorySetup again and builds the chain.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "saves/WritePages",
+            "size": 384
+          },
+          "pattern": "49 8B D7 48 89 5C 24 28 48 8B CF 48 89 44 24 20 E8 {saves/WritePageChain:rel32}"
+        }
+      ]
+    },
+    "@saves/WritePageChain.next": {
+      "comment": "The chain {first*, last*, u64 count}: a page's pointer to the next one.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "saves/WritePageChain",
+            "size": 256
+          },
+          "pattern": "49 8B 46 08 48 85 C0 75 05 49 89 3E EB 0B 48 89 78 {saves/page.next:d8} 49 8B 46 08 48 89 07 49 89 7E 08 49 FF 46 10"
+        }
+      ]
+    },
+    "@saves/WritePageChain.stacks": {
+      "comment": "How many stacks a page holds; 8 at most.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "saves/WritePageChain",
+            "size": 320
+          },
+          "pattern": "0F B6 87 {saves/page.stacks:d32} 3C 08 0F 84"
+        }
+      ]
+    },
+    "saves/ChestReader": {
+      "comment": "Makes a chest of the save again: rcx result, rdx the record of the file, r8 the load. The template is the line of the file's GUID table the record names.",
+      "find": [
+        {
+          "pattern": "40 55 53 56 57 41 56 48 8D AC 24 F0 FE FF FF 48 81 EC 10 02 00 00 48 8B F9 4D 8B F0 49 8B 88 80 00 00 00 48 8B DA E8 ?? ?? ?? ?? 84 C0 0F 85 ?? ?? ?? ?? 0F B7 43 {saves/chest.template:d8} 48 8D 0C 80 49 8B 46 {saves/load.templates:d8} 4C 8B 04 88 4C 89 44 24 {saves/chest_read.template:d8}"
+        }
+      ]
+    },
+    "@saves/ChestReader.item": {
+      "comment": "The record's item, and whether there is one.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "saves/ChestReader",
+            "size": 320
+          },
+          "pattern": "40 38 73 {saves/chest.item_set:d8} 74 2C 8B 43 {saves/chest.item:d8} BA 02 00 00 00"
+        }
+      ]
+    },
+    "@saves/ChestReader.name": {
+      "comment": "Whether the record has a player's name.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "saves/ChestReader",
+            "size": 448
+          },
+          "pattern": "40 38 73 {saves/chest.named:d8} 74 6B 48 8B 43 38 48 89 44 24 50"
+        }
+      ]
+    },
+    "saves/ChestReaderCreate": {
+      "comment": "Mid-hook: the 18 bytes before the reader makes the entity. rax and rdx are its list of parts {kind u32, bytes*, size u64}, the template's GUID is on the stack, rbx the record, r14 the load. Nothing in them depends on where they are, and nothing jumps in.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "saves/ChestReader",
+            "size": 640
+          },
+          "pattern": "48 8B 45 D0 4C 8D 44 24 40 49 8B 0E 48 89 54 24 48 48 8D 54 24 {saves/chest_read.template:d8} 48 89 44 24 40 E8 {saves/CreatePlaced:rel32} 89 85 50 01 00 00 85 C0 75 08 C6 07 15",
+          "offset": 9
+        }
+      ]
+    },
+    "@saves/ChestReader.stacks": {
+      "comment": "After it: the file's list of stacks {first*, count} and the record's pages go to the items' loader.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "saves/ChestReader",
+            "size": 768
+          },
+          "pattern": "41 0F 10 46 {saves/load.stacks:d8} 44 8B 85 50 01 00 00 48 8D 4C 24 40 4C 89 74 24 30 48 8D 43 {saves/chest.pages:d8} 48 89 4C 24 28 41 B1 04 48 8D 4C 24 58 66 0F 7F 44 24 40 33 D2 48 89 44 24 20 E8 {saves/LoadStacks:rel32}"
+        }
+      ]
+    },
+    "@saves/LoadStacks.stack": {
+      "comment": "One stack of the file: its size, and its place in the inventory. The record's pages are {pages u8, first stack u32 +4, stacks u32 +8}.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "saves/LoadStacks",
+            "size": 512
+          },
+          "pattern": "8B 40 04 03 C3 48 6B F8 {saves/stack.size:d8} 49 03 FD 0F B6 4F {saves/stack.slot:d8} 41 03 CE"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "saves/piece.id": {
+      "min_votes": 1
+    },
+    "saves/build.pieces": {
+      "min_votes": 1
+    },
+    "saves/pieces.room": {
+      "min_votes": 1
+    },
+    "saves/record.place": {
+      "min_votes": 1
+    },
+    "saves/record.block": {
+      "min_votes": 1
+    },
+    "saves/chest.size": {
+      "min_votes": 1
+    },
+    "saves/block.first": {
+      "min_votes": 1
+    },
+    "saves/record.turn": {
+      "min_votes": 2
+    },
+    "saves/pieces.records": {
+      "min_votes": 1
+    },
+    "saves/piece.changed": {
+      "min_votes": 1
+    },
+    "saves/piece.turn": {
+      "min_votes": 1
+    },
+    "saves/piece.world": {
+      "min_votes": 1
+    },
+    "saves/piece.parts": {
+      "min_votes": 1
+    },
+    "saves/entity.template": {
+      "min_votes": 1
+    },
+    "saves/template.place": {
+      "min_votes": 1
+    },
+    "saves/parts.inventory_setup": {
+      "min_votes": 1
+    },
+    "saves/chest.template": {
+      "min_votes": 2
+    },
+    "saves/chest.item": {
+      "min_votes": 2
+    },
+    "saves/chest.item_set": {
+      "min_votes": 3
+    },
+    "saves/chest.pages": {
+      "min_votes": 2
+    },
+    "saves/page.next": {
+      "min_votes": 1
+    },
+    "saves/page.stacks": {
+      "min_votes": 1
+    },
+    "saves/load.templates": {
+      "min_votes": 1
+    },
+    "saves/chest_read.template": {
+      "min_votes": 2
+    },
+    "saves/chest.named": {
+      "min_votes": 1
+    },
+    "saves/load.stacks": {
+      "min_votes": 1
+    },
+    "saves/stack.size": {
+      "min_votes": 1
+    },
+    "saves/stack.slot": {
+      "min_votes": 1
+    }
+  },
+  "features": {
+    "saves.furniture_layout": {
+      "symbols": [
+        "saves/WritePiece",
+        "@saves/ChestWriter.args",
+        "@saves/ChestWriter.record",
+        "@saves/ChestWriter.fill",
+        "@saves/ChestWriter.parts",
+        "@saves/TemplatePlaceOf.info",
+        "@saves/ChestFill.inventory",
+        "@saves/ChestFill.record",
+        "@saves/ChestFill.item",
+        "@saves/ChestFill.pages",
+        "@saves/WritePages.chain",
+        "@saves/WritePageChain.next",
+        "@saves/WritePageChain.stacks",
+        "saves/ChestReader",
+        "@saves/ChestReader.item",
+        "@saves/ChestReader.name",
+        "saves/ChestReaderCreate",
+        "@saves/ChestReader.stacks",
+        "@saves/LoadStacks.stack",
+        "saves/ChestWriter",
+        "saves/FindPieceRecord",
+        "saves/ChestFill",
+        "saves/TakeOutRecord",
+        "saves/TemplatePlaceOf",
+        "saves/PartOf",
+        "saves/WritePages",
+        "saves/WritePageChain",
+        "saves/CreatePlaced",
+        "saves/LoadStacks"
+      ],
+      "constants": [
+        "saves/piece.id",
+        "saves/build.pieces",
+        "saves/pieces.room",
+        "saves/record.place",
+        "saves/record.block",
+        "saves/chest.size",
+        "saves/block.first",
+        "saves/record.turn",
+        "saves/pieces.records",
+        "saves/piece.changed",
+        "saves/piece.turn",
+        "saves/piece.world",
+        "saves/piece.parts",
+        "saves/entity.template",
+        "saves/template.place",
+        "saves/parts.inventory_setup",
+        "saves/chest.template",
+        "saves/chest.item",
+        "saves/chest.item_set",
+        "saves/chest.pages",
+        "saves/page.next",
+        "saves/page.stacks",
+        "saves/load.templates",
+        "saves/chest_read.template",
+        "saves/chest.named",
+        "saves/load.stacks",
+        "saves/stack.size",
+        "saves/stack.slot"
+      ]
+    }
+  }
+}

@@ -45780,6 +45780,34 @@
               "symbol": "render/SceneLevelUpdate.FogModelUpdateCall"
             }
           ]
+        },
+        "saves.writePiece": {
+          "id": 1283,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "saves/WritePiece",
+          "modes": [
+            "call",
+            "override"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "out:sretPtr@rcx",
+            "piece:opaquePtr@rdx",
+            "record:opaquePtr@r8",
+            "family:u8@r9"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "saves.furniture_layout",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
         }
       },
       "retired": {},
