@@ -328,6 +328,8 @@ KilnResult entities_listed(uint32_t listed, const KilnQueryEntityRequest* req, K
     out->size = size;
     out->reason = KilnStr{"", 0};
     if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
+    // a program slice may run on the tick thread: other programs write the positions read below
+    if (kq::in_program()) return out->reason = KQ_STR(kq::kInsideProgram), KILN_ERR_WRONG_THREAD;
     if (req->shape != KILN_QUERY_SHAPE_SPHERE && req->shape != KILN_QUERY_SHAPE_BOX) return KILN_ERR_INVALID_ARGUMENT;
     kq::Shape shape;
     shape.box = req->shape == KILN_QUERY_SHAPE_BOX;

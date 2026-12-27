@@ -906,6 +906,15 @@ static void test_entity_dependencies() {
     CHECK(t_entities(&r, &id, 1, &out) == KILN_OK && out.ok && out.total == 0);
     position_result = KILN_OK;
     CHECK(t_entities(&r, &id, 1, &out) == KILN_OK && out.ok && out.total == 1 && id == 1);
+    // from inside a program's update (a slice may run on the tick thread) refused like every other query, before kiln.world
+    // is asked or the mod charged: other programs write the positions it would read
+    service_world.in_program = [] { return world_in_program; };
+    world_in_program = 1;
+    const size_t read = g_origins_read;
+    CHECK(t_entities(&r, &id, 1, &out) == KILN_ERR_WRONG_THREAD && !out.ok && std::string(out.reason.ptr, out.reason.len) == "InsideProgram");
+    CHECK(t_entities_by(7, &r, &id, 1, &out) == KILN_ERR_WRONG_THREAD && !out.ok && g_origins_read == read);
+    world_in_program = 0;
+    CHECK(t_entities(&r, &id, 1, &out) == KILN_OK && out.ok && out.total == 1);
 }
 
 static void test_placement_origins() {
