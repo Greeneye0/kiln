@@ -335,9 +335,13 @@ static void test_move(const uint8_t known[16]) {
     check(core_move(a, nullptr, nullptr) == KILN_ERR_INVALID_ARGUMENT && core_move(a, &nan, nullptr) == KILN_ERR_INVALID_ARGUMENT,
           "move: no position, or not finite: refused");
     for (double coordinate : {2147483648.0, -2147483649.0, 1e300}) {
-        for (const KilnVec3 invalid : {KilnVec3{coordinate, 0, 0}, KilnVec3{0, coordinate, 0}, KilnVec3{0, 0, coordinate}})
+        for (const KilnVec3 invalid : {KilnVec3{coordinate, 0, 0}, KilnVec3{0, coordinate, 0}, KilnVec3{0, 0, coordinate}}) {
             check(core_move(a, &invalid, nullptr) == KILN_ERR_INVALID_ARGUMENT,
                   "move: a finite position outside signed 32.32 is refused before conversion");
+            auto bad = q;
+            bad.position = invalid;
+            check(!core_play(1, &bad), "play: the same out-of-range position is refused");
+        }
     }
     check(info(a).position.x == to3.x && info(a).position.y == to3.y && info(a).position.z == to3.z,
           "move: a refused position leaves the live effect unchanged");
