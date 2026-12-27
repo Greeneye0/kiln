@@ -29,10 +29,10 @@ public sealed class AirCurrentsLabMod : Mod
     private void Tell(string kind, JsonObject payload) =>
         Log.Info($"air-currents-lab: {kind} {payload.ToJsonString(new JsonSerializerOptions { WriteIndented = false })}");
 
-    private static EntityId ByName(string name)
+    private static EntityId ResolveOther(EntityId caller)
     {
         foreach (var p in Players.All)
-            if (p.InGame && string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase))
+            if (p.InGame && !p.Entity.IsNone && p.Entity != caller)
                 return p.Entity;
         return EntityId.None;
     }
@@ -83,8 +83,8 @@ public sealed class AirCurrentsLabMod : Mod
 
     private void HandleBaseline(CommandContext ctx)
     {
-        var ada = ctx.Args.Count > 1 ? ByName(ctx.Args[1]) : ResolveCaller(ctx);
-        var bea = ctx.Args.Count > 2 ? ByName(ctx.Args[2]) : EntityId.None;
+        var ada = ResolveCaller(ctx);
+        var bea = ResolveOther(ada);
         _foot = World.Position(ada) ?? new WorldPosition(100, 100, 100);
 
         bool badCeiling = false;
@@ -103,6 +103,8 @@ public sealed class AirCurrentsLabMod : Mod
         {
             ["clock"] = AirCurrents.Clock,
             ["notice"] = Math.Round(AirCurrents.Notice, 3),
+            ["ada_entity"] = ada.Value,
+            ["bea_entity"] = bea.Value,
             ["ada_support"] = AirCurrents.For(ada).Support.ToString(),
             ["bea_support"] = AirCurrents.For(bea).Support.ToString(),
             ["all_count"] = AirCurrents.All.Count,
@@ -142,8 +144,8 @@ public sealed class AirCurrentsLabMod : Mod
 
     private void HandleBeforeConfirm(CommandContext ctx)
     {
-        var ada = ctx.Args.Count > 1 ? ByName(ctx.Args[1]) : ResolveCaller(ctx);
-        var bea = ctx.Args.Count > 2 ? ByName(ctx.Args[2]) : EntityId.None;
+        var ada = ResolveCaller(ctx);
+        var bea = ResolveOther(ada);
 
         Tell("BEFORE_CONFIRM", new JsonObject
         {
@@ -157,7 +159,7 @@ public sealed class AirCurrentsLabMod : Mod
 
     private void HandleAfterConfirm(CommandContext ctx)
     {
-        var ada = ctx.Args.Count > 1 ? ByName(ctx.Args[1]) : ResolveCaller(ctx);
+        var ada = ResolveCaller(ctx);
         var r = AirCurrents.For(ada);
         Tell("AFTER_CONFIRM", new JsonObject
         {
@@ -191,7 +193,7 @@ public sealed class AirCurrentsLabMod : Mod
         _current = null;
 
         // Targeted control: a current meant only for 33.36 Bea must not send to Ada or Bea.
-        var bea = ctx.Args.Count > 1 ? ByName(ctx.Args[1]) : EntityId.None;
+        var bea = ResolveOther(ResolveCaller(ctx));
         if (!bea.IsNone)
         {
             using var beaOnly = AirCurrents.Create(new AirColumn(_foot, _foot.Y + 25.0, 6.0, 12.0, 10.0), [bea]);

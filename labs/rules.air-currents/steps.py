@@ -96,19 +96,19 @@ def air_and_check(lab, ada, bea):
     bea_game.send(CHANNEL, MSG_CLIENT_HOOKS, struct.pack("<II", 0, 0))
     lab.settle(6)
 
-    lab.command(ada_p, f"airprobe baseline {ada_p.name} {bea_p.name}", "air-currents-lab", 20)
+    lab.command(ada_p, "airprobe baseline", "air-currents-lab", 20)
     lab.command(ada_p, "airprobe create", "air-currents-lab", 20)
     lab.until("initial AirMessage for Ada", lambda: len(ada_msgs) >= 1, 15)
     lab.settle(4)
 
-    lab.command(ada_p, f"airprobe before-confirm {ada_p.name} {bea_p.name}", "air-currents-lab", 20)
+    lab.command(ada_p, "airprobe before-confirm", "air-currents-lab", 20)
 
     # Ada confirms active prediction stage for this session.
     session = ada_msgs[0]["session"]
     ada_game.send(CHANNEL, MSG_AIR_REPORT, struct.pack("<QBB", session, 1, 0))
     lab.settle(6)
 
-    lab.command(ada_p, f"airprobe after-confirm {ada_p.name}", "air-currents-lab", 20)
+    lab.command(ada_p, "airprobe after-confirm", "air-currents-lab", 20)
 
     # Update column -> second AirMessage with same id.
     lab.command(ada_p, "airprobe update", "air-currents-lab", 20)
@@ -116,7 +116,7 @@ def air_and_check(lab, ada, bea):
     lab.settle(4)
 
     # Dispose column + create/dispose a Bea-only column (must not reach Ada or 33.36 Bea).
-    lab.command(ada_p, f"airprobe dispose {bea_p.name}", "air-currents-lab", 20)
+    lab.command(ada_p, "airprobe dispose", "air-currents-lab", 20)
     lab.until("withdrawal AirMessage for Ada", lambda: len(ada_msgs) >= 3, 15)
     lab.settle(8)
 
