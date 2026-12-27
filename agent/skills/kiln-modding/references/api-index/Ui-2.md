@@ -1,21 +1,5 @@
 # Ui (Kiln.Ui): part 2 of 6
 
-## HudPanelOptions `0.2.57` — The default placement and drawing options of a mod's own HUD panel.
-- `Anchor { get; init; } -> HudAnchor` — Where the panel's pivot sits on the viewport before adding the offsets.
-- `Height { get; init; } -> float` — Height at scale 1, in `HudPanelOptions.Units`.
-- `MaxScale { get; init; } -> float` — Largest player scale.
-- `MinScale { get; init; } -> float` — Smallest player scale.
-- `OffsetX { get; init; } -> float` — Distance right of the anchor in `HudPanelOptions.Units`.
-- `OffsetY { get; init; } -> float` — Distance below the anchor in `HudPanelOptions.Units`.
-- `PivotX { get; init; } -> float?` — Horizontal pivot on the panel, from 0 (left) to 1 (right).
-- `PivotY { get; init; } -> float?` — Vertical pivot on the panel, from 0 (top) to 1 (bottom).
-- `PlayHudOnly { get; init; } -> bool` — Hide during play when `GameScreen.CoversWorld` is true.
-- `Preview { get; init; } -> Action<UiDraw>?` — Optional sample drawn on the render thread during arrangement.
-- `Resizable { get; init; } -> bool` — Whether a player can change the uniform scale.
-- `Title { get; init; } -> string?` — Label for a layout editor.
-- `Units { get; init; } -> HudPanelUnits` — Units for both dimensions and offsets.
-- `Width { get; init; } -> float` — Width at scale 1, in `HudPanelOptions.Units`.
-
 ## HudPanelSnapshot `0.2.57` — One entry in `Hud.Panels`.
 - `Defaults { get; } -> HudPanelLayout` — The layout restored by a reset.
 - `GamePart { get; } -> GameHudPart?` `0.2.59` — The game's own HUD part this entry arranges, or null for a mod's panel and a line box.
@@ -553,6 +537,21 @@ enum: None, Resistance, Weapon, Vibration
 - `L2 { get; init; } -> bool` — True: L2 plays an effect.
 - `R2 { get; init; } -> bool` — True: R2 plays an effect.
 - `Reason { get; init; } -> string` — Says why effects reach the triggers or not, for example because the DualSense is connected over Bluetooth or left to...
+
+## PhotoReading `1.0.0` — The result of taking or checking a photo of the player's view.
+- `Body { get; } -> bool` — The last check saw the local body hide call.
+- `DisplayName { get; } -> string` — A readable name for this state, never null.
+- `ElapsedMilliseconds { get; } -> uint` — Milliseconds since the photo began, frozen when it ends.
+- `Equipment { get; } -> bool` — The last check saw the local equipment hide call.
+- `Frame { get; } -> ulong` — The primary frame copied, or zero before recording.
+- `Frames { get; } -> uint` — Consecutive ready frames.
+- `Generation { get; } -> ulong` — The accepted request number, or zero for no request.
+- `ReadyMilliseconds { get; } -> uint` — How long the view has stayed ready in milliseconds.
+- `State { get; } -> PhotoState` — The result of the request or the last progress check.
+- `Unequipped { get; } -> bool` — A client query confirmed no equipment was linked to the player.
+
+## PhotoState `1.0.0` — The progress of one local photo.
+enum: Idle, Settling, Recorded, Ready, Busy, Unavailable, TimedOut, Cancelled, NoWorldSource
 
 ## PlayDisplayHolder `1.0.0` — One active hold hiding the game's play display (`GameHud.PlayDisplay`).
 - `PlayDisplayHolder(string Owner, DateTimeOffset? Until, bool HideKilnOverlay, string? Reason)`

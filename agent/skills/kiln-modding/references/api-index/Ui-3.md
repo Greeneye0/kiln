@@ -170,8 +170,10 @@ enum: Health, Mana, Stamina, Focus
 - `MaxFrameMs { get; init; } -> double` — The longest time all handlers took in one frame, in milliseconds.
 
 ## RenderTexture `0.2.42` — A picture Kiln keeps on the GPU for a mod (since 0.2.0-dev.32.14), filled by captures of the game's presented frame: the 3D view with the game's HUD and menus, and...
+- `CancelPhoto() -> PhotoReading` `1.0.0` — Stop this texture's photo immediately and keep the previous picture.
 - `Capture(RenderCaptureArea? area = null, bool readBack = false) -> RenderTextureReason` — Asks for one capture of `area` (default: the whole picture) at Kiln's next overlay frame (a frame the budget has...
 - `CaptureEvery(TimeSpan interval, RenderCaptureArea? area = null, bool readBack = false) -> RenderTextureReason` — Like `RenderTexture.Capture`, again every `interval` (16 ms to one hour) until `RenderTexture.StopCapturing`...
+- `CapturePhoto(RenderCaptureArea? area = null, bool readBack = false) -> PhotoReading` `1.0.0` — Take one pre-HUD picture while hiding this player's body and equipment on their own screen for up to three seconds.
 - `Captures { get; } -> long` — Captures completed into it.
 - `CaptureWorld(RenderCaptureArea? area = null, bool readBack = false) -> RenderTextureReason` `0.2.61` — Asks for one capture of the world before the game draws its HUD (and before Kiln's overlay, mods' UI included)...
 - `CaptureWorldEvery(TimeSpan interval, RenderCaptureArea? area = null, bool readBack = false) -> RenderTextureReason` `0.2.61` — Like `RenderTexture.CaptureWorld`, again every `interval` (16 ms to one hour) until `RenderTexture.StopCapturing`...
@@ -188,6 +190,7 @@ enum: Health, Mana, Stamina, Focus
 - `MipLevels { get; } -> int` `1.0.0` — The picture's mip levels: 0 while it holds nothing, 1 without mipmaps (a capture's picture has none), the chain's...
 - `Pending { get; } -> bool` — A capture, or a picture the mod set, waits for one of Kiln's overlay frames.
 - `PixelsReady { get; } -> bool` — The pixels of the picture it shows can be read (`RenderTexture.ReadPixels`; asked with readBack).
+- `ReadPhoto() -> PhotoReading` `1.0.0` — Read the last photo's result without starting a capture or hiding anything.
 - `ReadPixels() -> byte[]?` — The pixels of the picture it shows (asked with readBack): `RenderTexture.Width` x `RenderTexture.Height` x 4 bytes...
 - `Reason { get; } -> RenderTextureReason` — Why the texture is in its state (None when Ready or freshly Waiting).
 - `Repeating { get; } -> bool` — A repeating capture is on (`RenderTexture.CaptureEvery`).
@@ -203,7 +206,7 @@ enum: Health, Mana, Stamina, Focus
 enum: Empty, Picture, World, Pixels
 
 ## RenderTextureReason `0.2.42` — Why a `RenderTexture` is in its state, or why a capture (`RenderTexture.Capture`) or a picture (`RenderTexture.SetPixels`, `RenderTexture.SetPng`) was refused.
-enum: None, NoBackend, OverlayOff, Unreadable, Format, Released, OwnerUnloaded, WorldChanged, DeviceChanged, GpuMemory, OwnerLimit, TotalLimit, MemoryLimit, PictureChanged, ImageLimit, NoWorldSource `0.2.61`
+enum: None, NoBackend, OverlayOff, Unreadable, Format, Released, OwnerUnloaded, WorldChanged, DeviceChanged, GpuMemory, OwnerLimit, TotalLimit, MemoryLimit, PictureChanged, ImageLimit, NoWorldSource `0.2.61`, PhotoBusy `1.0.0`
 
 ## RenderTextureReasons `0.2.61` — Readable names of `RenderTextureReason` values.
 - `static DisplayName(this RenderTextureReason reason) -> string` — A short readable name of `reason` for logs and UIs; never null or empty (a value this Kiln does not know reads...

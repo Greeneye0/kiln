@@ -584,3 +584,19 @@ enum: TopLeft, TopCenter, TopRight, MiddleLeft, Center, MiddleRight, BottomLeft,
 - `static operator !=(HudPanelLayout left, HudPanelLayout right) -> bool`
 - `static operator ==(HudPanelLayout left, HudPanelLayout right) -> bool`
 - `Scale { get; init; } -> float` — Uniform multiplier on the panel dimensions.
+
+## HudPanelOptions `0.2.57` — The default placement and drawing options of a mod's own HUD panel.
+- `Anchor { get; init; } -> HudAnchor` — Where the panel's pivot sits on the viewport before adding the offsets.
+- `Height { get; init; } -> float` — Height at scale 1, in `HudPanelOptions.Units`.
+- `MaxScale { get; init; } -> float` — Largest player scale.
+- `MinScale { get; init; } -> float` — Smallest player scale.
+- `OffsetX { get; init; } -> float` — Distance right of the anchor in `HudPanelOptions.Units`.
+- `OffsetY { get; init; } -> float` — Distance below the anchor in `HudPanelOptions.Units`.
+- `PivotX { get; init; } -> float?` — Horizontal pivot on the panel, from 0 (left) to 1 (right).
+- `PivotY { get; init; } -> float?` — Vertical pivot on the panel, from 0 (top) to 1 (bottom).
+- `PlayHudOnly { get; init; } -> bool` — Hide during play when `GameScreen.CoversWorld` is true.
+- `Preview { get; init; } -> Action<UiDraw>?` — Optional sample drawn on the render thread during arrangement.
+- `Resizable { get; init; } -> bool` — Whether a player can change the uniform scale.
+- `Title { get; init; } -> string?` — Label for a layout editor.
+- `Units { get; init; } -> HudPanelUnits` — Units for both dimensions and offsets.
+- `Width { get; init; } -> float` — Width at scale 1, in `HudPanelOptions.Units`.
