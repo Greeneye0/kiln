@@ -1161,7 +1161,7 @@ public static partial class Build
                 var since = Build.Elapsed;
                 while (!IsLoaded(c.Box))
                 {
-                    if (Build.Elapsed - since > limit)
+                    if (Build.Elapsed - since >= limit)
                         throw new BuildException($"history: the voxel tiles under {c.Box} did not load", BuildNative.Unavailable);
                     await new HistoryWait(run);
                     if (run.Dropped) return null;
@@ -1257,7 +1257,7 @@ public static partial class Build
                     {
                         // A voxel tile streamed out between steps: wait for it, as for the first load.
                         tilesSince ??= Build.Elapsed;
-                        if (Build.Elapsed - tilesSince.Value > limit)
+                        if (Build.Elapsed - tilesSince.Value >= limit)
                             throw new BuildException("history: a voxel tile unloaded during reversal", BuildNative.Unavailable);
                     }
                     await new HistoryWait(run);

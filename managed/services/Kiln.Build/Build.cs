@@ -235,7 +235,7 @@ public static partial class Build
         while (true)
         {
             if (IsLoaded(box)) return true;
-            if (Build.Elapsed > until) return false;
+            if (Build.Elapsed >= until) return false;
             if (mod is not null) await mod.Scheduler.NextTick();
             else await NextServiceTick();
         }
