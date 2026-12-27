@@ -306,6 +306,7 @@ fn read_machine_linux(_proton_or_wine: bool) -> MachineMemory {
 }
 
 /// Parses `MemAvailable`, `MemTotal`, and `SwapFree` from `/proc/meminfo` (bytes).
+#[cfg(any(target_os = "linux", test))]
 pub(crate) fn parse_proc_meminfo(text: &str) -> (Option<u64>, Option<u64>, Option<u64>) {
     let (mut avail, mut total, mut swap_free) = (None, None, None);
     for line in text.lines() {
@@ -412,6 +413,7 @@ fn read_nvidia_vram() -> Option<(u64, u64)> {
 
 /// Parses `nvidia-smi --query-gpu=memory.total,memory.used --format=csv,noheader,nounits` (MiB -> bytes),
 /// picking the GPU with the largest total VRAM.
+#[cfg(any(target_os = "linux", test))]
 pub(crate) fn parse_nvidia_smi_vram(text: &str) -> Option<(u64, u64)> {
     let mut best: Option<(u64, u64)> = None;
     for line in text.lines() {
