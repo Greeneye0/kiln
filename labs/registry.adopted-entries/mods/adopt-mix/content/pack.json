@@ -95,7 +95,7 @@
       {
         "guid": "a1003339-0007-4000-8000-000000000002",
         "name": "adopt-mix.pack_creature_02",
-        "base": "Animal_Turtle"
+        "base": "Animal_Baby_T1_Goat"
       },
       {
         "guid": "a1003339-0007-4000-8000-000000000003",

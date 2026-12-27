@@ -146,28 +146,36 @@ public sealed class AdoptProbeMod : Mod
     {
         var path = RegistryJsonPath();
         JsonObject? latest = null;
-        for (int i = 0; i < 600; i++)
+        DateTime lastWrite = DateTime.MinValue;
+        long lastLen = -1;
+        for (int i = 0; i < 90; i++)
         {
             if (File.Exists(path))
             {
                 try
                 {
-                    var text = File.ReadAllText(path);
-                    if (JsonNode.Parse(text) is JsonObject doc && (string?)doc["phase"] == "worldLoad")
+                    var fi = new FileInfo(path);
+                    if (fi.LastWriteTimeUtc != lastWrite || fi.Length != lastLen)
                     {
-                        latest = doc;
-                        var gen = (ulong?)doc["generation"] ?? 0;
-                        var added = doc["added"] as JsonArray;
-                        var frontEndCount = added?.OfType<JsonObject>()
-                            .Count(r => ((string?)r["source"] ?? "").StartsWith("front-end:", StringComparison.Ordinal)) ?? 0;
-                        if (gen >= _worldLoadGen && frontEndCount >= ExpectedAdoptedTotal)
-                            return doc;
+                        lastWrite = fi.LastWriteTimeUtc;
+                        lastLen = fi.Length;
+                        var text = File.ReadAllText(path);
+                        if (JsonNode.Parse(text) is JsonObject doc && (string?)doc["phase"] == "worldLoad")
+                        {
+                            latest = doc;
+                            var gen = (ulong?)doc["generation"] ?? 0;
+                            var added = doc["added"] as JsonArray;
+                            var frontEndCount = added?.OfType<JsonObject>()
+                                .Count(r => ((string?)r["source"] ?? "").StartsWith("front-end:", StringComparison.Ordinal)) ?? 0;
+                            if (gen >= _worldLoadGen && frontEndCount >= ExpectedAdoptedTotal)
+                                return doc;
+                        }
                     }
                 }
                 catch (IOException) { }
                 catch (JsonException) { }
             }
-            await Steps(5);
+            await Steps(10);
         }
         return latest ?? throw new InvalidOperationException($"state/registry.json never reached worldLoad at {path}");
     }
