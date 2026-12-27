@@ -11,8 +11,7 @@ public sealed unsafe class FakeAudio : IDisposable
 {
     private static FakeAudio? _live;
     private static readonly N.Table* Table = MakeTable();
-    // Far above the handles a test writes by hand: Kiln remembers an ended handle's number for the whole process.
-    private static ulong _next = 1u << 24;
+    private static ulong _next;
     private readonly Dictionary<ulong, (float Volume, bool Menu)> _holds = [];
     private readonly Dictionary<uint, (uint Group, uint Scene, float Volume, SoundEndReason Reason)> _voices = [];
     private readonly Dictionary<ulong, SoundLoadState> _loads = [];
