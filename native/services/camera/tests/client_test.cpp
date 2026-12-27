@@ -351,12 +351,13 @@ bool KILN_CALL feature(KilnStr name) {
     const std::string n = str(name);
     return !(scenario == "pose-row-off" && n == "camera.local_pose") && !(scenario == "no-cells" && n == "build.read");
 }
-unsigned distance_warnings{}, radius_warnings{}, slope_warnings{};
+unsigned distance_warnings{}, radius_warnings{}, slope_warnings{}, shading_warnings{};
 void KILN_CALL log(KilnOwner, int32_t type, KilnStr message) {
     if (type != KILN_LOG_WARN) return;
     if (str(message).find("over 400 m") != std::string::npos) ++distance_warnings;
     if (str(message).find("over 120 m") != std::string::npos) ++radius_warnings;
     if (str(message).find("cut slope") != std::string::npos) ++slope_warnings;
+    if (str(message).find("Voxel shading") != std::string::npos) ++shading_warnings;
 }
 uint32_t KILN_CALL side() { return KILN_SIDE_CLIENT; }
 bool KILN_CALL on_thread(uint32_t kind) { return kind == KILN_WORLD_CLIENT || kind == KILN_WORLD_SERVER; }
@@ -818,7 +819,16 @@ int main(int argc, char** argv) {
                 pre(); frame(); pre();
                 CHECK(d.seen && d.r.ok);
             };
+            available("camera.local_cut");
+            CHECK(!shading_warnings && rows["camera.local_cut"].text.find("Voxel shading") != std::string::npos);
             start();
+            CHECK(shading_warnings == 1 && photos && photos->brick_status);
+            photos->brick_status(true);
+            available("camera.local_cut");
+            CHECK(rows["camera.local_cut"].text.empty());
+            photos->brick_status(false);
+            available("camera.local_cut");
+            CHECK(rows["camera.local_cut"].text.find("Voxel shading") != std::string::npos);
             v.size = sizeof v;
             CHECK(camera->get_visual(&v,&why) == KILN_OK && v.valid && v.near_plane == 2 && v.far_plane == 500);
             KilnCameraLeaseInfo info{};
@@ -885,7 +895,7 @@ int main(int argc, char** argv) {
             update(ramp);
             ramp.cut_above = 50; // under the ramp
             update(ramp);
-            CHECK(slope_warnings == 1);
+            CHECK(slope_warnings == 1 && shading_warnings == 1);
             draw::near_plane = draw::leaning = false;
             auto only = q;
             only.parts &= ~(KILN_CAMERA_CLIP | KILN_CAMERA_LENS);

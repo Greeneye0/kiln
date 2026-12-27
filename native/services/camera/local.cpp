@@ -324,6 +324,7 @@ struct Visit {
 };
 thread_local Visit *named{}, *inside{};
 std::atomic<uint64_t> slope_warning{};
+std::atomic<bool> cut_used{};
 
 void* primary_view(void* result, void* scene, void* context, void* input, void* target) {
     const auto next = primary.original<ViewFn>();
@@ -434,6 +435,7 @@ void project(void* output, const void* description) {
     // The bit-zero test follows projection. No change for a failed
     // projection, a foreign lens, or an eye on or under the threshold.
     v->visibility.take();
+    cut_used.store(true, std::memory_order_relaxed);
 }
 
 std::atomic<uint64_t> distant_warning{}, radius_warning{};
@@ -483,6 +485,11 @@ void* bricks(void* object, void* tree, void* focus) {
 }
 
 void warnings() {
+    static bool told{};
+    if (!told && cut_used.load(std::memory_order_relaxed)) {
+        if (const char* note = local_cut_note(); *note) logf(KILN_LOG_WARN, "camera: %s", note);
+        told = true;
+    }
     static uint64_t far_lease{}, large_lease{}, steep_lease{};
     if (const auto id = slope_warning.load(std::memory_order_relaxed); id && id != steep_lease) {
         steep_lease = id;
@@ -802,7 +809,8 @@ void local_start(const KilnApi* api, KilnOwner owner, Core* core, bool client_si
             },
             [](const kphoto::Pin& p, uintptr_t renderer, const kphoto::Draw& d) {
                 return g_frames.captured_photo(Renderer(g_mem, g_frames.layout(), renderer), p, d);
-            }};
+            },
+            &local_brick_status};
         if (api->register_service(owner, {kphoto::service, sizeof kphoto::service - 1}, &photo) != KILN_OK)
             logf(KILN_LOG_WARN, "camera: the render service cannot check the camera of a photo");
     }

@@ -43,5 +43,8 @@ struct Api {
     void (*release)(uint64_t);
     bool (*selected)(const Pin&, uintptr_t renderer, Draw&);
     bool (*captured)(const Pin&, uintptr_t renderer, const Draw&);
+    // The compute pipeline became usable, or the driver declined a variant.
+    // This is advisory and never a condition for a cut or photo.
+    void (*brick_status)(bool ready){};
 };
 } // namespace kphoto
