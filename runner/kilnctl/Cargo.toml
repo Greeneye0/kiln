@@ -37,8 +37,9 @@ kiln-manage = { path = "../../crates/kiln-manage", features = ["control-server"]
 
 [features]
 default = ["cook", "crucible", "sfi"]
-# kilnctl cook: the cook of a profile's mods (kiln_manage::cook). Carries the Python cook tools (~6 MiB), unpacked
-# under the data folder on first use: a build without this feature has no `cook` command.
+# kilnctl cook: the cook of a profile's mods (kiln_manage::cook). Carries the Python cook tools (2.3 MiB) and, where the
+# build was given one (KILN_COOK_HELPERS), soundcook's native helper (0.3 MiB); they unpack under the data folder on
+# first use, where the tools' own caches grow the copy to about 10 MB. A build without this feature has no `cook` command.
 cook = ["kiln-manage/cooktools"]
 # kilnctl pack publish: Pack Studio's publish to Crucible (https, the signed-index client)
 crucible = ["kiln-manage/http"]
