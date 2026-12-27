@@ -361,7 +361,16 @@ internal static class VisualsOverlayRuntime
     private static void SetLocked(EntityId entity, ModContext mod, OverlayLayer layer, in OverlayStyle style, Changes changes)
     {
         var now = _host.Now;
-        if (!Server.TryGetValue(entity.Value, out var state))
+        if (Server.TryGetValue(entity.Value, out var state) && state.Generation != 0 && _host.WorldAvailable)
+        {
+            var current = _host.Generation(entity);
+            if (current != 0 && current != state.Generation)
+            {
+                PurgeLocked(entity.Value, changes);
+                state = null;
+            }
+        }
+        if (state is null)
         {
             var alive = _host.WorldAvailable && _host.WorldExists(entity);
             Server[entity.Value] = state = new ServerEntity

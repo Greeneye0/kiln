@@ -539,6 +539,19 @@ public sealed unsafe class VisualsOverlayTests : IDisposable
     }
 
     [Fact]
+    public void An_overlay_for_the_new_entity_before_the_poll_survives_it()
+    {
+        As(Mod("blood", 50));
+        var npc = new EntityId(30);
+        _host.Generations[npc.Value] = 5;
+        Set(npc, Blood);
+        _host.Generations[npc.Value]++;
+        Set(npc, Blood);
+        for (var i = 0; i < 30; i++) VisualsOverlayRuntime.ServerPump();
+        Assert.Single(Visuals.OverlaysOf(npc));
+    }
+
+    [Fact]
     public void An_entity_that_gets_a_gone_ones_id_before_the_poll_has_none_of_its_layers()
     {
         As(Mod("blood", 50));
