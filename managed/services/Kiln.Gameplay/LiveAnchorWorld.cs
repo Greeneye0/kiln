@@ -254,8 +254,8 @@ internal sealed class LiveAnchorWorld : IAnchorWorld
     }
 }
 
-/// <summary>Which point a player gets: the best aimed one with a free line to it. Looking along the line is most of what a
-/// point costs in a step, so an answer holds for an eighth of a second, for this player and this point.</summary>
+/// <summary>Which point a player gets: the best aimed one with a free line to it. Looking along the line is the dearest thing done
+/// here for a point on offer, so an answer holds for an eighth of a second, for this player and this point.</summary>
 internal sealed class AnchorSight(Func<WorldPosition, WorldPosition, bool> clear)
 {
     internal const int Holds = 125;
