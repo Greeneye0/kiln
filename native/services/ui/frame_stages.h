@@ -32,7 +32,7 @@ struct Frame {
     void *scene{}, *context{}, *input{}, *target{};
     uintptr_t state{}, graph{}, device{}, client{};
     uint64_t epoch{}, number{}, completed{}, through{}, photo{};
-    uint32_t session{}, wanted{}, seen{}, failed{}, reason{};
+    uint32_t session{}, wanted{}, seen{}, failed{}, reason{}, photo_passes{};
     bool visiting{}, water_returned{}, area_ready{};
 };
 struct Stage {
@@ -46,7 +46,9 @@ inline thread_local Frame* current{};
 struct PhotoPass {
     Frame* frame{};
     void *scope{}, *state{}, *input{};
+    Image colour{};
 };
+bool photo_complete(Frame&, void* result);
 inline thread_local PhotoPass photo_pass{};
 struct Scope {
     Frame* saved = current;

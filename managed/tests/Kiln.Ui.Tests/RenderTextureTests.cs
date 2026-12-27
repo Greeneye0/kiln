@@ -37,7 +37,7 @@ public sealed unsafe class RenderTextureTests : IDisposable
         FakeUi.FakeUiTable.Install();
         Backend.Current = new FakeUi.FakeUiTable.Backend();
         // the table carries the 1.0 upload tail (480 bytes): the upload tests below and the degrade-without-it test
-        _table = (RenderNative.TableV6*)NativeMemory.AllocZeroed((nuint)sizeof(RenderNative.TableTerrain));
+        _table = (RenderNative.TableV6*)NativeMemory.AllocZeroed((nuint)sizeof(RenderNative.TableCameraPhoto));
         var t = &_table->Base.Base.Base.Base;
         t->Header = new() { Size = (uint)sizeof(RenderNative.TableUploads), Version = 6 };
         t->GetStatus = &Status;
@@ -313,6 +313,71 @@ public sealed unsafe class RenderTextureTests : IDisposable
         result->Body = result->Equipment = 1;
         result->Frames = 24;
         result->ReadyMs = 400;
+        return 0;
+    }
+
+    [Fact]
+    public void CameraPhotoRequiresOwnerAndTailAndCarriesThePreviousPicture()
+    {
+        Assert.Equal(568, sizeof(RenderNative.TableCameraPhoto));
+        Assert.Equal(560, Marshal.OffsetOf<RenderNative.TableCameraPhoto>(nameof(RenderNative.TableCameraPhoto.CameraPhoto)).ToInt32());
+        Assert.Equal(72, sizeof(RenderNative.CameraPhotoRequest));
+        Assert.Equal(112, sizeof(RenderNative.CameraPhotoStamp));
+        Assert.Equal(352, sizeof(RenderNative.CameraPhoto));
+        var mod = HostAccess.CreateContext(new ModInfo("photo", "Photo", "1.0.0", Path.GetTempPath()), 322, Path.GetTempPath());
+        var other = HostAccess.CreateContext(mod.Info, 323, Path.GetTempPath());
+        var old = HostAccess.Current;
+        HostAccess.Current = mod;
+        var lease = new CameraLease(11, CameraEndpoint.Local, new(19), 21);
+        try
+        {
+            using var t = Render.CreateTexture(8, 8);
+            var tail = (RenderNative.TableCameraPhoto*)_table;
+            var header = (RenderNative.Table*)tail;
+            header->Header.Size = 568;
+            Assert.Equal(PhotoState.Unavailable, t.ReadCameraPhoto().State);
+            tail->CameraPhoto = &CameraPhoto;
+            header->Header.Size = 560;
+            Assert.Equal(PhotoState.Unavailable, t.CaptureAtRevision(lease, 8).State);
+            header->Header.Size = 568;
+            Assert.Throws<ArgumentOutOfRangeException>(() => t.CaptureAtRevision(lease, 8, area: default(RenderCaptureArea)));
+            Assert.Equal(CameraPhotoReason.RevisionChanged, t.CaptureAtRevision(lease with { Endpoint = CameraEndpoint.Remote }, 8).Reason);
+            var request = t.CaptureAtRevision(lease, 8, hideLocal: false, readBack: true);
+            Assert.Equal((lease, 8ul, 71ul, PhotoState.Settling), (request.Lease, request.Revision, request.Generation, request.State));
+            Assert.Equal(RenderNative.CaptureReadBack, _captureFlags);
+            var result = t.ReadCameraPhoto();
+            Assert.Equal(PhotoState.Ready, result.State);
+            Assert.NotEmpty(result.DisplayName);
+            var stamp = Assert.IsType<CameraPhotoStamp>(result.Picture);
+            Assert.Equal((lease, 7ul, 62ul), (stamp.Lease, stamp.Revision, stamp.Frame));
+            Assert.Equal((3d, Quaternion.Identity, 90f), (stamp.Pose.Position.X, stamp.Pose.Rotation, stamp.FieldOfViewDegrees));
+            Assert.Equal((2f, .1f, 100f, RenderCaptureArea.Whole, false),
+                (stamp.AspectRatio, stamp.NearPlane, stamp.FarPlane, stamp.Area, stamp.HideLocal));
+            Assert.Equal(PhotoState.Cancelled, t.CancelCameraPhoto(71).State);
+            HostAccess.Current = other;
+            Assert.Equal(PhotoState.Unavailable, t.ReadCameraPhoto().State);
+            Assert.Equal(PhotoState.Unavailable, t.CancelCameraPhoto(71).State);
+            Assert.Equal(PhotoState.Unavailable, t.CaptureAtRevision(lease, 8).State);
+            HostAccess.Current = mod;
+            mod.Retire();
+            Assert.Equal(PhotoState.Unavailable, t.ReadCameraPhoto().State);
+            Assert.Equal(PhotoState.Unavailable, t.CancelCameraPhoto(71).State);
+            Assert.Equal(PhotoState.Unavailable, t.CaptureAtRevision(lease, 8).State);
+        }
+        finally { HostAccess.Current = old; mod.Retire(); other.Retire(); }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int CameraPhoto(ulong owner, ulong handle, RenderNative.CameraPhotoRequest* r, RenderNative.CameraPhoto* result)
+    {
+        if (owner != 322 || result->Size != 352) return -1;
+        _captureFlags = r == null ? 0 : r->Capture.Flags;
+        if (r != null && (r->Size != 72 || r->Capture.Size != 32 || (_captureFlags == RenderNative.CaptureStop
+            ? r->Generation != 71 : r->Lease != 11 || r->Revision != 8 || r->Player != 19 || r->Session != 21 || r->HideLocal != 0))) return -1;
+        result->Progress = new() { Size = 48, Generation = 71, State = r == null ? 3u : _captureFlags == RenderNative.CaptureStop ? 7u : 1u };
+        result->Lease = 11; result->Revision = 8; result->Player = 19; result->Session = 21;
+        result->Picture = new() { Size = 112, Lease = 11, Revision = 7, Player = 19, Session = 21, Frame = 62,
+            X = 3, Qw = 1, Fov = MathF.PI / 2, Aspect = 2, Near = .1f, Far = 100, X1 = 1, Y1 = 1 };
         return 0;
     }
 

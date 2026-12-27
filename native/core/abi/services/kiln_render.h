@@ -887,6 +887,42 @@ typedef struct KilnRenderPhoto {
     uint32_t body, equipment, unequipped; /* fresh observations at the last check */
 } KilnRenderPhoto;
 
+/* A local VisualOnly camera photo, since 1.0. The lease and revision must
+ * already be applied. STOP requires the generation returned at admission. */
+typedef struct KilnCameraPhotoRequest {
+    uint32_t size, hide_local;
+    uint64_t lease, revision, generation;
+    uint32_t player, session;
+    KilnRenderCapture capture;
+} KilnCameraPhotoRequest;
+
+typedef struct KilnCameraPhotoStamp {
+    uint32_t size, hide_local;
+    uint64_t lease, revision, frame; /* camera frame, independent of the recording number */
+    uint32_t player, session;
+    double position[3];             /* world metres */
+    float rotation[4];              /* x, y, z, w */
+    float fov, aspect, near_plane, far_plane; /* vertical radians and clip distances in metres */
+    float x0, y0, x1, y1;
+} KilnCameraPhotoStamp;
+
+#define KILN_CAMERA_PHOTO_OK          0u
+#define KILN_CAMERA_PHOTO_UNAVAILABLE 1u
+#define KILN_CAMERA_PHOTO_BUSY        2u
+#define KILN_CAMERA_PHOTO_REVISION    3u
+#define KILN_CAMERA_PHOTO_DRAW        4u
+#define KILN_CAMERA_PHOTO_SOURCE      5u
+#define KILN_CAMERA_PHOTO_TIMEOUT     6u
+#define KILN_CAMERA_PHOTO_CANCELLED   7u
+typedef struct KilnCameraPhoto {
+    uint32_t size, reason;
+    uint64_t lease, revision;
+    uint32_t player, session;
+    KilnRenderPhoto progress;       /* latest admitted attempt */
+    KilnCameraPhotoStamp picture;   /* currently displayed picture, frame 0 when unstamped */
+    char detail[160];
+} KilnCameraPhoto;
+
 /* Client terrain mesher, since 1.0. Finite, ordered world bounds in metres.
  * capacity includes the chunk headers and padding. refresh requests one rebuild. */
 typedef struct KilnTerrainRequest {
@@ -1140,6 +1176,9 @@ typedef struct KilnRenderApi {
      * returns KILN_ERR_BUFFER_TOO_SMALL with updated counters and no partial records. */
     KilnResult(KILN_CALL* terrain_watch)(KilnOwner owner, KilnHandle handle, const KilnTerrainRequest* request, KilnHandle* out);
     KilnResult(KILN_CALL* terrain_read)(KilnOwner owner, KilnHandle handle, KilnTerrainSnapshot* out, uint8_t* data, size_t capacity);
+    /* Since 1.0. Null request reads. A refusal or cancellation keeps the previous picture and stamp together.
+     * hide_local=0 leaves visibility to the game. A successful request starts a three second deadline. */
+    KilnResult(KILN_CALL* camera_photo)(KilnOwner owner, KilnHandle texture, const KilnCameraPhotoRequest* request, KilnCameraPhoto* out);
 } KilnRenderApi;
 
 #ifdef __cplusplus
@@ -1184,7 +1223,8 @@ static_assert(sizeof(KilnRenderMesh) == 144 && sizeof(KilnRenderMeshState) == 18
 static_assert(sizeof(KilnRenderMaterial) == 184 && offsetof(KilnRenderApi, mesh_material) == 528 && offsetof(KilnRenderApi, texture_photo) == 536);
 static_assert(sizeof(KilnRenderPhoto) == 48 && offsetof(KilnRenderApi, terrain_watch) == 544);
 static_assert(sizeof(KilnTerrainRequest) == 40 && sizeof(KilnTerrainChunk) == 32 && sizeof(KilnTerrainSnapshot) == 336);
-static_assert(offsetof(KilnRenderApi, terrain_read) == 552 && sizeof(KilnRenderApi) == 560);
+static_assert(offsetof(KilnRenderApi, terrain_read) == 552 && offsetof(KilnRenderApi, camera_photo) == 560 && sizeof(KilnRenderApi) == 568);
+static_assert(sizeof(KilnCameraPhotoRequest) == 72 && sizeof(KilnCameraPhotoStamp) == 112 && sizeof(KilnCameraPhoto) == 352);
 static_assert(sizeof(KilnRenderStages) == 160 && offsetof(KilnRenderApi, stages_read) == 504,
               "world frame watches follow the surface probes");
 static_assert(sizeof(KilnRenderTextureReads) == 24 && offsetof(KilnRenderTextureReads, memory_bytes) == 16,

@@ -163,6 +163,17 @@ bool recording(uintptr_t& app, uintptr_t& graph, uintptr_t& graphics, KilnRender
            counters.next > counters.submitted;
 }
 
+bool photo_clock(uintptr_t graph, uintptr_t graphics, uint64_t& submitted) {
+    const auto* now = g_pub.load(std::memory_order_acquire);
+    uintptr_t g{}, d{};
+    KilnRenderGpuFrames clock{};
+    if (!now->on || kgpuframes::sample(now->layout, g_app.load(std::memory_order_acquire), seh_read,
+                                      &clock, &g, &d) != kgpuframes::Got::ok || graph != g || graphics != d)
+        return false;
+    submitted = clock.submitted;
+    return true;
+}
+
 KilnResult KILN_CALL query(KilnRenderGpuFrames* out) {
     if (!out || out->size < sizeof(KilnRenderGpuFrames)) return KILN_ERR_INVALID_ARGUMENT;
     const Published* now = g_pub.load(std::memory_order_acquire);  // no lock: a snapshot nobody changes

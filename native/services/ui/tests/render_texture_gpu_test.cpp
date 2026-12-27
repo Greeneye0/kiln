@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include "../render_texture.cpp"
 namespace kui::photo { void disconnect() {} }
+namespace kui::gpu_frames { bool photo_clock(uintptr_t, uintptr_t, uint64_t&) { return false; } }
 #include "../scene_surface.h"
 
 #define REQUIRE(x) do { if (!(x)) { std::fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #x); std::exit(1); } } while (0)

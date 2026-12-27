@@ -22,6 +22,7 @@ internal sealed class RenderTextureFakeState
     {
         public ulong Handle, Owner, Frame;
         public uint Width, Height, State, Reason, Refusal, Photo;
+        public RenderNative.CameraPhoto? CameraPhoto;
         public string Detail = "";
         public Picture? Waiting, Shown;
         public bool Replaced, Forgotten;
@@ -59,13 +60,15 @@ internal static unsafe class RenderTextureFake
         t->TextureSetPng = &SetPng;
         t->TextureReadsOf = &Reads;
         ((RenderNative.TablePhotos*)t)->TexturePhoto = &Photo;
+        ((RenderNative.TableCameraPhoto*)t)->CameraPhoto = &CameraPhoto;
     }
 
     public static CoverageRow Coverage => new("Render textures", CoverageKind.RecordingFake, [RenderFake.Service, Row],
         "Kiln.Ui's own RenderTexture on the kit's kiln.render: a picture a mod sets (SetPixels, SetPng, CreateTextureFromPng) " +
         "waits until the next step and is then what the texture shows; ReadPixels gives it back when it was set with readBack, " +
         "KilnHarness.RenderTextures.Pixels always. RefuseNext refuses the next picture (GpuMemory, MemoryLimit), EndWorld and " +
-        "EndDevice end the textures. Offline: captures (there is no picture of the game: Unreadable, NoWorldSource; " +
+        "EndDevice end the textures. CaptureAtRevision records the lease and revision and answers NoWorldSource. " +
+        "Offline: captures (there is no picture of the game: Unreadable, NoWorldSource; " +
         "ui.render_texture is off), drawing, scene surfaces.");
 
     /// <summary>The overlay's next frame: the pictures that wait are shown.</summary>
@@ -160,6 +163,27 @@ internal static unsafe class RenderTextureFake
             if (Find(st, handle) is not { } t || t.Owner != owner || !t.Live) return FakeTables.NotFound;
             if (request != null && request->Flags != RenderNative.CaptureStop) t.Photo = (uint)PhotoState.NoWorldSource;
             *result = new() { Size = (uint)sizeof(RenderNative.Photo), State = t.Photo };
+            return FakeTables.Ok;
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int CameraPhoto(ulong owner, ulong handle, RenderNative.CameraPhotoRequest* request, RenderNative.CameraPhoto* result)
+    {
+        if (result == null || result->Size < sizeof(RenderNative.CameraPhoto) ||
+            (request != null && request->Size < sizeof(RenderNative.CameraPhotoRequest))) return FakeTables.InvalidArgument;
+        if (State is not { } st) return FakeTables.NotFound;
+        lock (st.Lock)
+        {
+            if (Find(st, handle) is not { } t || t.Owner != owner || !t.Live) return FakeTables.NotFound;
+            if (request != null && request->Capture.Flags != RenderNative.CaptureStop)
+                t.CameraPhoto = new RenderNative.CameraPhoto {
+                    Size = (uint)sizeof(RenderNative.CameraPhoto), Reason = (uint)CameraPhotoReason.NoWorldSource,
+                    Player = request->Player, Session = request->Session, Lease = request->Lease, Revision = request->Revision,
+                    Progress = new() { Size = (uint)sizeof(RenderNative.Photo), State = (uint)PhotoState.NoWorldSource }
+                };
+            *result = t.CameraPhoto ?? new RenderNative.CameraPhoto { Size = (uint)sizeof(RenderNative.CameraPhoto),
+                Progress = new() { Size = (uint)sizeof(RenderNative.Photo) } };
             return FakeTables.Ok;
         }
     }

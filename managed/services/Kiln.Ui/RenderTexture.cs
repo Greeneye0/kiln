@@ -230,7 +230,7 @@ public readonly record struct RenderTextureStats(bool Available, int Live, int P
 /// another starts. Where there are no render textures it is Unavailable, and with every overlay image of Kiln in use it is
 /// Failed; <see cref="Detail"/> says why. Every member works on any thread.</summary>
 [ClientOnly]
-public sealed unsafe class RenderTexture : IDisposable
+public sealed unsafe partial class RenderTexture : IDisposable
 {
     private readonly object _lock = new();
     private readonly RenderNative.TableV6* _table;

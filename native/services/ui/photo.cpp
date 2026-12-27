@@ -4,10 +4,12 @@
 // gate: raw-function continuations published by kiln.gate.functions only.
 #include <windows.h>
 #include "photo.h"
+#include "photo_draw.h"
 #include "render_texture.h"
 #include "frame_stages.h"
 #include "ui.h"
 #include "game_functions/players.g.h"
+#include "game_functions/camera.g.h"
 #include "game_functions/render.g.h"
 #include "services/kiln_client.h"
 #include "services/kiln_world.h"
@@ -21,8 +23,15 @@ namespace gf = kiln::gate::functions;
 using Body = float (*)();
 using Equipment = uint8_t (*)(void*, uint8_t);
 using View = void* (*)(void*, void*, void*, void*, void*);
-struct Link { KilnHandle handle{}; void* next{}; };
+struct Link {
+    KilnHandle handle{};
+    void* next{};
+    template<class Fn> Fn continuation() const { return reinterpret_cast<Fn>(next); }
+};
 Link body, equipment, view;
+Link primary, project, inner_view, capture;
+std::atomic<const Hooks*> hooks{};
+std::atomic<bool> hide_requested{};
 KilnHandle watch{};
 std::atomic<bool> installed{};
 std::atomic<int64_t> area_offset{};
@@ -34,17 +43,17 @@ bool area_loaded(uintptr_t client) {
 }
 float threshold() {
     const auto id = active();
-    const auto native = reinterpret_cast<Body>(body.next)();
-    return workers.observe(id, false, now_ms()) ? 1e30f : native;
+    const auto native = body.continuation<Body>()();
+    return hide_requested.load() && workers.observe(id, false, now_ms()) ? 1e30f : native;
 }
 uint8_t hide(void* camera, uint8_t mode) {
     const auto id = active();
-    const auto native = reinterpret_cast<Equipment>(equipment.next)(camera, mode);
-    return workers.observe(id, true, now_ms()) ? 1 : native;
+    const auto native = equipment.continuation<Equipment>()(camera, mode);
+    return hide_requested.load() && workers.observe(id, true, now_ms()) ? 1 : native;
 }
 void* borrow(void* result, void* scene, void* context, void* input, void* target) {
     const auto id = active();
-    const auto next = reinterpret_cast<View>(view.next);
+    const auto next = view.continuation<View>();
     auto* f = stages::current;
     if (!id || !f || f->kind != stages::Kind::primary || scene != f->scene ||
         context != f->context || input != f->input || target != f->target)
@@ -56,12 +65,107 @@ void* borrow(void* result, void* scene, void* context, void* input, void* target
     scope.frame.area_ready = area_loaded(f->client);
     return next(result, scene, context, input, target);
 }
+bool copy_field(void* dest, const void* source, size_t size, size_t offset = 0) {
+    if (!source || uintptr_t(source) > UINTPTR_MAX - size - offset) return false;
+    __try { std::memcpy(dest, static_cast<const uint8_t*>(source) + offset, size); return true; }
+    __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+constexpr auto view_bytes = offsetof(kphoto::View, kind) + 1;
+// kiln-game-value: sigdb qualified/render.primary_frame checks both ends of the copy at input+56.
+constexpr size_t view_offset = 56;
+bool unchanged(const Visit& visit) {
+    kphoto::View now{};
+    return copy_field(&now, visit.frame.input, view_bytes, view_offset) &&
+           !std::memcmp(&now, &visit.draw.view, view_bytes);
+}
+void projection(void* output, const void* descriptor) {
+    using Project = void (*)(void*, const void*);
+    auto* v = visiting;
+    const bool ours = v && v->inside && stages::current == &v->frame;
+    Perspective p{};
+    constexpr size_t bytes = offsetof(Perspective, reverse) + 1;
+    const bool valid = ours && !v->projected && !v->frame.photo_passes &&
+                       copy_field(&p, descriptor, bytes) && unchanged(*v);
+    project.continuation<Project>()(output, descriptor);
+    if (!ours) return;
+    Perspective after{};
+    float matrix[16]{};
+    if (!valid || v->projected || !copy_field(&after, descriptor, bytes) || std::memcmp(&p, &after, bytes) ||
+        !copy_field(matrix, output, sizeof matrix) || !perspective(p, v->draw.view, matrix) || !unchanged(*v))
+        v->failed = true;
+    else {
+        v->projected = true;
+        v->draw.aspect = p.aspect;
+    }
+}
+void* innermost(void* r, void* s, void* c, void* i, void* t) {
+    auto* v = visiting;
+    const auto next = inner_view.continuation<View>();
+    if (!v || stages::current != &v->frame) return next(r,s,c,i,t);
+    if (v->inside || v->returned || !v->same(r,s,c,i,t) || !unchanged(*v)) {
+        v->failed = true;
+        return next(r,s,c,i,t);
+    }
+    v->inside = true;
+    void* answer = next(r,s,c,i,t);
+    v->inside = false;
+    v->returned = answer == r && unchanged(*v) && stages::photo_complete(v->frame, r);
+    if (!v->returned) v->failed = true;
+    return answer;
+}
+void* camera_view(void* r, void* s, void* c, void* i, void* t) {
+    auto* v = visiting;
+    auto* f = stages::current;
+    const auto next = view.continuation<View>();
+    const auto* sink = hooks.load();
+    if (!v || !sink || !f || f->kind != stages::Kind::primary || !v->id || v->id != active())
+        return next(r,s,c,i,t);
+    if (v->frame.photo || !v->same(r,s,c,i,t) || f->scene != s || f->context != c || f->input != i ||
+        f->target != t || !unchanged(*v)) {
+        v->failed = true;
+        return next(r,s,c,i,t);
+    }
+    v->frame = *f;
+    v->frame.kind = stages::Kind::photo;
+    v->frame.photo = v->id;
+    v->frame.area_ready = area_loaded(f->client);
+    if (!sink->enter(*v)) {
+        v->failed = true;
+        return next(r,s,c,i,t);
+    }
+    stages::Scope scope(&v->frame);
+    return next(r,s,c,i,t);
+}
+void* primary_view(void* r, void* s, void* c, void* i, void* t) {
+    const auto next = primary.continuation<View>();
+    const auto* sink = hooks.load();
+    const auto id = active();
+    if (!sink || !id || visiting || stages::current) return next(r,s,c,i,t);
+    Visit visit{};
+    visit.id = id;
+    visit.result = r;
+    visit.frame.scene = s;
+    visit.frame.context = c;
+    visit.frame.input = i;
+    visit.frame.target = t;
+    if (!copy_field(&visit.draw.view, i, view_bytes, view_offset)) return next(r,s,c,i,t);
+    struct Scope { ~Scope() { visiting = nullptr; } } scope;
+    visiting = &visit;
+    void* answer = next(r,s,c,i,t);
+    if (answer != r || !unchanged(visit) || !stages::photo_complete(visit.frame, r)) visit.failed = true;
+    sink->returned(visit);
+    return answer;
+}
+void frame_ready(const gf::camera::visualFrameReady::tap_frameReady::Event& ev) {
+    if (const auto* sink = hooks.load())
+        if (auto id = active()) sink->ready(id, uintptr_t(ev.renderer));
+}
 #ifdef _WIN32
 PTP_TIMER timer{};
 void CALLBACK timeout(PTP_CALLBACK_INSTANCE, void*, PTP_TIMER) {
     // The callback may already be queued at cancellation. Recheck the current
     // generation and deadline under the texture lock before doing anything.
-    if (const auto id = active()) rtex::expire_photo(id);
+    if (const auto id = deadline_id.load()) rtex::expire_photo(id);
 }
 #endif
 } // namespace
@@ -80,7 +184,9 @@ void schedule(uint64_t delay) {
 bool linked() { return installed.load(); }
 void disconnect() {
     schedule(0);
-    for (Link* l : {&view, &equipment, &body}) {
+    hide_requested.store(false);
+    hooks.store(nullptr);
+    for (Link* l : {&primary, &capture, &project, &inner_view, &view, &equipment, &body}) {
         if (l->handle) gf::bound()->unsubscribe(l->handle);
         l->handle = 0;
     }
@@ -88,8 +194,10 @@ void disconnect() {
     watch = 0;
     installed.store(false);
 }
-bool connect() {
+static bool install(const Hooks* sink, bool hide_local) {
     auto* api = gf::bound();
+    constexpr char qualified[] = "qualified/render.primary_frame";
+    if (sink && (!g_api->feature || !g_api->feature({qualified, sizeof qualified - 1}))) return false;
     if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap) + sizeof api->wrap ||
         !api->wrap || !api->unsubscribe) return false;
 #ifdef _WIN32
@@ -110,15 +218,35 @@ bool connect() {
     };
     if (stages::watch(g_owner, KILN_RENDER_AFTER_SCENE, &watch) != KILN_OK ||
         stages::read(g_owner, watch, &status) != KILN_OK || !status.supported ||
-        !add(body, gf::render::hideThreshold::kStableId, &threshold) ||
-        !add(equipment, gf::players::equipmentVisibility::kStableId, &hide) ||
-        !add(view, gf::render::view::kStableId, &borrow)) {
+        (hide_local && (!add(body, gf::render::hideThreshold::kStableId, &threshold) ||
+                        !add(equipment, gf::players::equipmentVisibility::kStableId, &hide))) ||
+        !add(view, gf::render::view::kStableId, sink ? &camera_view : &borrow)) {
         disconnect();
         return false;
     }
+    if (sink) {
+        using Primary = gf::render::primaryFrame::call_primaryView;
+        using Projection = gf::render::sceneDraw::call_sceneProjection;
+        using Ready = gf::camera::visualFrameReady::tap_frameReady;
+        order.priority = INT32_MIN;
+        auto observer = Ready::observe<&frame_ready>(g_owner, -200);
+        capture.handle = observer.detach();
+        if (!capture.handle || !add(inner_view, gf::render::view::kStableId, &innermost) ||
+            Projection::wrap(g_owner, &order, reinterpret_cast<void*>(&projection), &project.next, &project.handle) != KILN_OK ||
+            Primary::wrap(g_owner, &order, reinterpret_cast<void*>(&primary_view), &primary.next, &primary.handle) != KILN_OK) {
+            disconnect();
+            return false;
+        }
+        hooks.store(sink);
+    }
+    // An earlier hide link may still be entering after unsubscribe. The new
+    // request's generation alone cannot authorize it during a portrait.
+    hide_requested.store(hide_local);
     installed.store(true);
     return true;
 }
+bool connect() { return install(nullptr, true); }
+bool connect_camera(const Hooks& sink, bool hide_local) { return install(&sink, hide_local); }
 
 // Silence is ambiguous. Ask the client ECS about the same linked visual entities
 // the equipment system processes. Missing layout, partial query or a changed

@@ -128,7 +128,7 @@ struct Game final : Backend {
         now.input = f.input;
         now.target = f.target;
         return identify(now) && now.number == f.number && now.session == f.session &&
-               now.state == f.state && now.device == f.device && now.graph == f.graph;
+               now.state == f.state && now.device == f.device && now.graph == f.graph && now.client == f.client;
     }
     bool complete(Frame& f, void* result) override {
         uint32_t flags{};
@@ -208,7 +208,10 @@ void witness(void* scope, void* state, void* input) {
         r->complete = true;
         if (!r->parent && current && current->photo && router.live(*current)) {
             Stage s{KILN_RENDER_BEFORE_AA, Place::record, scope, state, input};
-            if (game.image(*current, s)) photo_pass = {current, scope, state, input};
+            if (game.image(*current, s)) {
+                ++current->photo_passes;
+                photo_pass = {current, scope, state, input, s.colour};
+            }
         }
     }
 }
@@ -248,6 +251,10 @@ bool Game::attach(Place p) {
     }
 }
 } // namespace
+
+bool photo_complete(Frame& f, void* result) {
+    return result && router.live(f, KILN_RENDER_AFTER_SCENE) && game.complete(f, result);
+}
 
 void ready(bool cleanup) { accepting.store(cleanup, std::memory_order_release); }
 KilnResult KILN_CALL watch(KilnOwner owner, uint32_t mask, KilnHandle* out) {

@@ -1,4 +1,75 @@
 #nullable enable
+Kiln.CameraPhotoReading
+Kiln.CameraPhotoReading.<Clone>$() -> Kiln.CameraPhotoReading!
+Kiln.CameraPhotoReading.CameraPhotoReading() -> void
+Kiln.CameraPhotoReading.Detail.get -> string!
+Kiln.CameraPhotoReading.Detail.init -> void
+Kiln.CameraPhotoReading.DisplayName.get -> string!
+Kiln.CameraPhotoReading.ElapsedMilliseconds.get -> uint
+Kiln.CameraPhotoReading.ElapsedMilliseconds.init -> void
+Kiln.CameraPhotoReading.Equals(Kiln.CameraPhotoReading? other) -> bool
+Kiln.CameraPhotoReading.Frames.get -> uint
+Kiln.CameraPhotoReading.Frames.init -> void
+Kiln.CameraPhotoReading.Generation.get -> ulong
+Kiln.CameraPhotoReading.Generation.init -> void
+Kiln.CameraPhotoReading.Lease.get -> Kiln.CameraLease
+Kiln.CameraPhotoReading.Lease.init -> void
+Kiln.CameraPhotoReading.Picture.get -> Kiln.CameraPhotoStamp?
+Kiln.CameraPhotoReading.Picture.init -> void
+Kiln.CameraPhotoReading.ReadyMilliseconds.get -> uint
+Kiln.CameraPhotoReading.ReadyMilliseconds.init -> void
+Kiln.CameraPhotoReading.Reason.get -> Kiln.CameraPhotoReason
+Kiln.CameraPhotoReading.Reason.init -> void
+Kiln.CameraPhotoReading.Revision.get -> ulong
+Kiln.CameraPhotoReading.Revision.init -> void
+Kiln.CameraPhotoReading.State.get -> Kiln.PhotoState
+Kiln.CameraPhotoReading.State.init -> void
+Kiln.CameraPhotoReason
+Kiln.CameraPhotoReason.Busy = 2 -> Kiln.CameraPhotoReason
+Kiln.CameraPhotoReason.Cancelled = 7 -> Kiln.CameraPhotoReason
+Kiln.CameraPhotoReason.DrawMismatch = 4 -> Kiln.CameraPhotoReason
+Kiln.CameraPhotoReason.NoWorldSource = 5 -> Kiln.CameraPhotoReason
+Kiln.CameraPhotoReason.None = 0 -> Kiln.CameraPhotoReason
+Kiln.CameraPhotoReason.RevisionChanged = 3 -> Kiln.CameraPhotoReason
+Kiln.CameraPhotoReason.Timeout = 6 -> Kiln.CameraPhotoReason
+Kiln.CameraPhotoReason.Unavailable = 1 -> Kiln.CameraPhotoReason
+Kiln.CameraPhotoStamp
+Kiln.CameraPhotoStamp.<Clone>$() -> Kiln.CameraPhotoStamp!
+Kiln.CameraPhotoStamp.Area.get -> Kiln.RenderCaptureArea
+Kiln.CameraPhotoStamp.Area.init -> void
+Kiln.CameraPhotoStamp.AspectRatio.get -> float
+Kiln.CameraPhotoStamp.AspectRatio.init -> void
+Kiln.CameraPhotoStamp.CameraPhotoStamp() -> void
+Kiln.CameraPhotoStamp.Equals(Kiln.CameraPhotoStamp? other) -> bool
+Kiln.CameraPhotoStamp.FarPlane.get -> float
+Kiln.CameraPhotoStamp.FarPlane.init -> void
+Kiln.CameraPhotoStamp.FieldOfViewDegrees.get -> float
+Kiln.CameraPhotoStamp.FieldOfViewDegrees.init -> void
+Kiln.CameraPhotoStamp.Frame.get -> ulong
+Kiln.CameraPhotoStamp.Frame.init -> void
+Kiln.CameraPhotoStamp.HideLocal.get -> bool
+Kiln.CameraPhotoStamp.HideLocal.init -> void
+Kiln.CameraPhotoStamp.Lease.get -> Kiln.CameraLease
+Kiln.CameraPhotoStamp.Lease.init -> void
+Kiln.CameraPhotoStamp.NearPlane.get -> float
+Kiln.CameraPhotoStamp.NearPlane.init -> void
+Kiln.CameraPhotoStamp.Pose.get -> Kiln.CameraPose!
+Kiln.CameraPhotoStamp.Pose.init -> void
+Kiln.CameraPhotoStamp.Revision.get -> ulong
+Kiln.CameraPhotoStamp.Revision.init -> void
+Kiln.RenderTexture.CancelCameraPhoto(ulong generation) -> Kiln.CameraPhotoReading!
+Kiln.RenderTexture.CaptureAtRevision(Kiln.CameraLease lease, ulong revision, bool hideLocal = true, Kiln.RenderCaptureArea? area = null, bool readBack = false) -> Kiln.CameraPhotoReading!
+Kiln.RenderTexture.ReadCameraPhoto() -> Kiln.CameraPhotoReading!
+override Kiln.CameraPhotoReading.Equals(object? obj) -> bool
+override Kiln.CameraPhotoReading.GetHashCode() -> int
+override Kiln.CameraPhotoReading.ToString() -> string!
+override Kiln.CameraPhotoStamp.Equals(object? obj) -> bool
+override Kiln.CameraPhotoStamp.GetHashCode() -> int
+override Kiln.CameraPhotoStamp.ToString() -> string!
+static Kiln.CameraPhotoReading.operator !=(Kiln.CameraPhotoReading? left, Kiln.CameraPhotoReading? right) -> bool
+static Kiln.CameraPhotoReading.operator ==(Kiln.CameraPhotoReading? left, Kiln.CameraPhotoReading? right) -> bool
+static Kiln.CameraPhotoStamp.operator !=(Kiln.CameraPhotoStamp? left, Kiln.CameraPhotoStamp? right) -> bool
+static Kiln.CameraPhotoStamp.operator ==(Kiln.CameraPhotoStamp? left, Kiln.CameraPhotoStamp? right) -> bool
 Kiln.EntityScreenRefusal.ModUnloaded = 64 -> Kiln.EntityScreenRefusal
 Kiln.HudPanel.OccupiedRect.get -> Kiln.UiRect?
 Kiln.HudPanel.OccupiedRect.set -> void

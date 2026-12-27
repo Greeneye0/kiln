@@ -611,7 +611,9 @@ public void FilledChestsPulseGreen()
   `GpuMemory` refuses the next picture, `EndWorld()` and `EndDevice()` end the textures, and
   `kiln.Capabilities.Override(Render.TextureUploadCapability, false)` switches it all off. There is no picture of the game
   to capture: `Capture` answers `Unreadable`, `CaptureWorld` answers `NoWorldSource`, and `Render.TexturesAvailable` is
-  false. Drawing and scene surfaces are not modelled.
+  false. Since 1.0, `CaptureAtRevision` records the requested lease and revision
+  and returns `NoWorldSource`. `ReadCameraPhoto` and `CancelCameraPhoto` return
+  that reading with no picture. The kit simulates neither drawing nor visibility.
 
 ```csharp
 [Fact]

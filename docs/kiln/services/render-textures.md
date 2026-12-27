@@ -15,6 +15,14 @@ seconds. Since 1.0 also for picture frames, posters, signs and slideshows.
 World captures (the world's picture before the HUD) and surfaces in the world that terrain and characters can cover are in
 [scene-textures-and-surfaces.md](scene-textures-and-surfaces.md) (since 0.2.0-dev.33.3).
 
+Since 1.0, [a camera photo](../modding/scene-textures-and-surfaces.md#take-a-photo-with-your-camera-settings-since-10)
+can also record which local lease, revision and rendered camera drew the image.
+For native callers, check that the v9 table includes `camera_photo` and that
+the pointer is present. Set the sizes of the request, its `capture` and the
+result. A null request reads. To cancel, set `KILN_RENDER_CAPTURE_STOP` in
+`capture.flags` and give the request generation. A zero picture frame means
+the texture has no camera stamp.
+
 Built after GreeneyeDS' [Town Portals](https://github.com/Greeneye0/town-portals-enshrouded) 2.0.4 (MIT, repository
 `town-portals-enshrouded`): its snapshot of a portal's far side (taken on the GPU, kept as a picture, drawn in the
 portal's shape over the world) is the use this API serves. Kiln's code is its own: no game memory, hook or function is

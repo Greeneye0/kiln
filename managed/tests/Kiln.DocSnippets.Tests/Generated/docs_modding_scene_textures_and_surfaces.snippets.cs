@@ -213,7 +213,7 @@ namespace DocSnippets.docs_modding_scene_textures_and_surfaces_8
     using System.Numerics;
     public sealed partial class Snippet : Mod
     {
-#line 296 "docs/kiln/modding/scene-textures-and-surfaces.md"
+#line 299 "docs/kiln/modding/scene-textures-and-surfaces.md"
 
 public TerrainRegion Watch(Vector3 at) => Render.WatchTerrain(at - new Vector3(12), at + new Vector3(12));
 public SceneMesh? DrawCorner(TerrainRegion watch)
@@ -230,6 +230,39 @@ public SceneMesh? DrawCorner(TerrainRegion watch)
     }
     return null;
 }
+#line default
+    }
+}
+
+namespace DocSnippets.docs_modding_scene_textures_and_surfaces_9
+{
+    public sealed partial class Snippet : Mod
+    {
+#line 355 "docs/kiln/modding/scene-textures-and-surfaces.md"
+private RenderTexture? _portrait;
+private ulong _taking;
+
+public CameraPhotoReading? StartPortrait(CameraResult applied)
+{
+    if (!applied.Ok || applied.CommitScope != CameraCommitScope.ClientFrame ||
+        applied.Lease.Endpoint != CameraEndpoint.Local) return null;
+    _portrait ??= Render.CreateTexture(1280, 720);
+    var request = _portrait.CaptureAtRevision(applied.Lease, applied.Revision,
+        hideLocal: false, readBack: true);
+    if (request.State == PhotoState.Settling) _taking = request.Generation;
+    return request;
+}
+
+public CameraPhotoStamp? CheckPortrait()
+{
+    var shot = _portrait?.ReadCameraPhoto();
+    if (shot is not { State: PhotoState.Ready, Picture: { } picture } ||
+        shot.Generation != _taking || picture.Lease != shot.Lease ||
+        picture.Revision != shot.Revision) return null;
+    return picture;
+}
+
+public void CancelPortrait() => _portrait?.CancelCameraPhoto(_taking);
 #line default
     }
 }

@@ -16,6 +16,7 @@ void ready(const KilnApi* api, KilnOwner owner);
 void note_application(uintptr_t app);
 // Only inside a synchronous render link. None of these addresses may outlive that call.
 bool recording(uintptr_t& app, uintptr_t& graph, uintptr_t& graphics, KilnRenderGpuFrames& counters);
+bool photo_clock(uintptr_t graph, uintptr_t graphics, uint64_t& submitted);
 }  // namespace kui::gpu_frames
 
 namespace kui {

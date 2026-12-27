@@ -20,12 +20,17 @@
       "with": [
         "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c/a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9"
       ]
+    },
+    "render.primary_frame": {
+      "level": "static",
+      "date": "2026-12-27",
+      "evidence": "PrimaryFrame 0x867910 by entry and FrameReady caller. Stack target and result loads at 0x867d27 identify its call to InnerRender 0xf7eb0. R9+56 camera copy matches the scene projection input. Perspective descriptor offsets 0/4/8/12/16, rotation at 68 and reversed depth at 72. No client run."
     }
   },
   "declared": {
-    "symbols": 2094,
+    "symbols": 2097,
     "constants": 2204,
-    "features": 455
+    "features": 456
   },
   "features": {
     "abilities.attributes": true,
@@ -292,6 +297,7 @@
     "quests.quest_rewards": true,
     "render.camera": true,
     "render.gpu_frames": true,
+    "render.primary_frame": true,
     "repl.client": true,
     "repl.filter": true,
     "repl.messages.client": true,
@@ -1152,6 +1158,8 @@
     "quests/QuestRewardPaid": "0x420a45",
     "quests/StaticPlayerFind": "0x1249670",
     "quests/StaticWorldFind": "0x12497a0",
+    "render/PrimaryFrame": "0x867910",
+    "render/PrimaryFrame.PrimaryViewCall": "0x867d27",
     "render/UploadHeapAlloc": "0xfe9610",
     "render/client.CameraWritten": "0x3b3e78",
     "repl/AckReceive": "0x9cc890",
@@ -4475,6 +4483,20 @@
       },
       "features": {
         "crafting.build_ui": "static"
+      }
+    },
+    "calls": {
+      "level": "static",
+      "date": "2026-12-27",
+      "evidence": "PrimaryFrame caller and player view call resolved offline.",
+      "symbols": {
+        "@render/PrimaryFrameCaller": "static",
+        "render/PrimaryFrame": "static",
+        "render/PrimaryFrame.PrimaryViewCall": "static"
+      },
+      "constants": {},
+      "features": {
+        "render.primary_frame": "static"
       }
     },
     "character-preview": {

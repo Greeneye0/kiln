@@ -10,7 +10,7 @@ namespace DocSnippets.docs_services_render_textures_2
     using Kiln;
     public sealed partial class Snippet : Mod
     {
-#line 94 "docs/kiln/services/render-textures.md"
+#line 102 "docs/kiln/services/render-textures.md"
 
 
 
@@ -36,7 +36,7 @@ namespace DocSnippets.docs_services_render_textures_3
 {
     public sealed partial class Snippet : Mod
     {
-#line 119 "docs/kiln/services/render-textures.md"
+#line 127 "docs/kiln/services/render-textures.md"
 void Next(RenderTexture slides, byte[] nextPng)
 {
     var refused = slides.SetPng(nextPng);                 // on a worker for big pictures

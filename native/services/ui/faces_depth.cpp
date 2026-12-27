@@ -41,6 +41,7 @@
 #include "render_texture_core.h"
 #include "render_texture_vk.h"
 #include "frame_stages.h"
+#include "photo_draw.h"
 #include "ui.h"
 #include "vk_work_gate.h"
 
@@ -246,10 +247,12 @@ KilnResult ensure_exec();
 void tap(void* ctx, const uint8_t* state, const uint8_t* in, bool depth, bool world) {
     auto* f = kui::stages::current;
     const uint64_t id = f ? f->photo : 0;
+    auto* visit = id ? kui::photo::visiting : nullptr;
     if (world && f && f->kind == kui::stages::Kind::photo) {
         const auto& pass = kui::stages::photo_pass;
         world = id && pass.frame == f && pass.scope == ctx && pass.state == state && pass.input == in &&
-                kui::rtex::photo_pass(id, f->session, f->number, f->area_ready);
+                (visit ? &visit->frame == f && visit->inside && visit->projected && !visit->failed :
+                         kui::rtex::photo_pass(id, f->session, f->number, f->area_ready));
         if (!world && !depth) return;
     }
     uint8_t mode = 0;
@@ -274,6 +277,15 @@ void tap(void* ctx, const uint8_t* state, const uint8_t* in, bool depth, bool wo
     if (world && id) {
         rec.color.photo = id;
         rec.color.frame = f->number;
+        if (visit) {
+            const auto& colour = kui::stages::photo_pass.colour;
+            static_assert(sizeof colour == sizeof color_handle);
+            if (std::memcmp(&colour, color_handle, sizeof colour) != 0) visit->failed = true;
+            if (visit->failed || !kui::rtex::camera_source(*visit, rec.color)) {
+                world = false;
+                rec.color = {};
+            }
+        }
     }
     if (!depth && !world) return;
     // each with the kind and use the FSR 3 branch declares it with; KILN_ERR_REVOKED: kiln.ui is going (its owner

@@ -33,6 +33,8 @@
 // follows GreeneyeDS' Town Portals (MIT, town-portals-enshrouded); see docs/kiln/services/render-textures.md.
 #include "render_texture_vk.h"
 #include "photo.h"
+#include "camera_photo.h"
+#include "gpu_frames.h"
 #include "frame_stages.h"
 
 #include <atomic>
@@ -148,6 +150,8 @@ struct Gpu {
     int writing = -1;          // the slot a copy recorded in the game's frame went into, not published yet
     uint64_t copy_presents = 0;   // kiln.ui's present count when that copy was recorded
     uint64_t copy_guard = 0;      // retired with a copy in flight: the overlay frame after it (done: the copy is too)
+    uintptr_t copy_graph{}, copy_graphics{};
+    uint64_t copy_frame{};        // camera candidate, including after cancellation
     VkDescriptorPool pool = VK_NULL_HANDLE;  // the device's world pool the slots' sets came from
     // the record this one replaced: its picture shows (and reads back) until this one has a picture of its own, and it
     // is the texture's record again when that never comes (a world capture refused or stopped before its first copy, a
@@ -230,6 +234,7 @@ bool g_world_cross_logged = false;
 bool g_world_row_off = false;             // the service turned render.capture_world off (reported once)
 
 kui::photo::Lease g_photo;
+kui::photo::Attempt g_camera;
 bool g_changing{}, g_cleanup{};
 uint64_t g_request{}, g_epoch{};
 
@@ -808,13 +813,20 @@ struct PhotoExit {
         std::lock_guard lock(g_rt_mu);
         g_changing = false;
     }
-    void end(uint32_t state) {
+    void end(uint32_t state, uint32_t reason = 0, const char* detail = "") {
         if (!g_photo.handle) return;
         kui::photo::workers.clear();
+        kui::photo::deadline_id.store(0);
+        if (g_camera.api) g_camera.api->release(g_photo.id);
         const auto now = now_ms();
         if (auto* t = g_core.find(g_photo.handle)) {
             t->photo.elapsed_ms = uint32_t(now - g_photo.start);
             t->photo.state = state;
+            if (g_camera.api && t->camera) {
+                if (state == KILN_PHOTO_READY) t->camera->picture = g_camera.stamp(*t);
+                kui::photo::progress(*t->camera, t->photo, g_camera.waiting);
+                if (reason) kui::photo::explain(*t->camera, reason, detail);
+            }
             if (state != KILN_PHOTO_READY) {
                 t->pending = t->world_pending = false;
                 // Discard only this request's candidate. Even a readback in flight
@@ -830,8 +842,19 @@ struct PhotoExit {
             if (t.pending && t.world && t.due_ms < now) t.due_ms = now;
         });
         g_photo = {};
+        g_camera = {};
         detach = g_changing = true;
         sync_demand_locked();
+    }
+    bool valid(uint64_t now) {
+        if (g_photo.expired(now)) end(KILN_PHOTO_TIMEOUT);
+        else if (g_camera.api && (!g_camera.valid(now) || kui::owner_gone(g_camera.pin.owner)))
+            end(KILN_PHOTO_CANCELLED, KILN_CAMERA_PHOTO_REVISION, "The camera, revision or local player changed or expired.");
+        else return true;
+        return false;
+    }
+    void conflict() {
+        end(KILN_PHOTO_CANCELLED, KILN_CAMERA_PHOTO_DRAW, "The selected camera, primary view and completed frame did not agree.");
     }
 };
 
@@ -909,7 +932,7 @@ void frame_begin(const Frame& f) {
     if (g_photo.handle) {
         auto* t = g_core.find(g_photo.handle);
         if (!t || !t->live() || !fn) exit.end(KILN_PHOTO_UNAVAILABLE);
-        else if (g_photo.expired(now_ms())) exit.end(KILN_PHOTO_TIMEOUT);
+        else exit.valid(now_ms());
     }
     std::vector<KilnHandle> world_failed;
     g_core.each_live([&](krtex::Texture& t) {
@@ -1185,9 +1208,40 @@ bool record(const Frame& f) {
 void frame_end(uint64_t serial, bool submitted) {
     PhotoExit exit;
     std::lock_guard lk(g_rt_mu);
-    if (g_photo.handle && g_photo.expired(now_ms())) exit.end(KILN_PHOTO_TIMEOUT);
+    if (g_photo.handle) exit.valid(now_ms());
+    auto claim = [&](krtex::Texture& t) {
+        if (!g_camera.api || t.handle != g_photo.handle) return true;
+        auto& e = g_camera.exposure;
+        if (!e.joined()) return false;
+        auto* g = static_cast<Gpu*>(t.gpu);
+        uint64_t through{};
+        if (!serial || !g || !g->world || g->writing < 0 || g->photo != g_photo.id ||
+            g->copy_presents != t.world_presents || t.owner != g_camera.pin.owner || t.session != g_camera.pin.session ||
+            !gpu_frames::photo_clock(g_camera.graph, g_camera.device, through)) {
+            exit.conflict();
+            return false;
+        }
+        if (through < e.number) return false;
+        // Register the private slot and reserve room to retire the old
+        // picture before handing over the irreversible publication claim.
+        auto& slot = g->slots[g->writing];
+        size_t held = 1;
+        for (auto* old = g->held; old; old = old->held) ++held;
+        try { g_retired.reserve(g_retired.size() + held); }
+        catch (...) { return false; }
+        if (!slot.ext) slot.ext = register_image_locked(g, slot.image);
+        if (!slot.ext) {
+            exit.end(KILN_PHOTO_UNAVAILABLE, KILN_CAMERA_PHOTO_UNAVAILABLE, "The overlay could not register the new picture.");
+            return false;
+        }
+        if (!exit.valid(now_ms())) return false;
+        const auto hold = g_camera.api->valid(g_camera.pin, true);
+        if (hold == kphoto::Hold::gone)
+            exit.end(KILN_PHOTO_CANCELLED, KILN_CAMERA_PHOTO_REVISION, "The camera was withdrawn before publication.");
+        return hold == kphoto::Hold::held;  // busy: the picture is done, the next overlay frame asks again
+    };
     // world copies recorded in the game's frames before this present: published (this frame waited for that present)
-    for (const krtex::Published& p : g_core.world_publish(serial, g_frame_presents, submitted)) {
+    for (const krtex::Published& p : g_core.world_publish(serial, g_frame_presents, submitted, claim)) {
         auto* g = static_cast<Gpu*>(p.gpu);
         if (!g || !g->world || g->writing < 0) continue;
         auto& sl = g->slots[g->writing];
@@ -1195,6 +1249,7 @@ void frame_end(uint64_t serial, bool submitted) {
         sl.written = true;
         g->shown = g->writing;
         g->writing = -1;
+        g->copy_graph = 0;
         g->last = serial;
         if (g->held) retire_locked(std::exchange(g->held, nullptr));  // the presented picture it showed until now
         if (!sl.ext) sl.ext = register_image_locked(g, sl.image);
@@ -1204,8 +1259,15 @@ void frame_end(uint64_t serial, bool submitted) {
     }
     // retired world records whose copy was in flight: this submitted frame came after it (done: the copy is too)
     if (submitted)
-        for (Gpu* g : g_retired)
-            if (g->world && g->writing >= 0 && !g->copy_guard && g->copy_presents < g_frame_presents) g->copy_guard = serial;
+        for (Gpu* g : g_retired) {
+            if (!g->world || g->writing < 0 || g->copy_guard || g->copy_presents >= g_frame_presents) continue;
+            // A cancelled camera copy has the same submit dependency as a
+            // displayed one. Device teardown drains an abandoned graph.
+            uint64_t through{};
+            if (g->copy_graph && (!gpu_frames::photo_clock(g->copy_graph, g->copy_graphics, through) ||
+                                  through < g->copy_frame)) continue;
+            g->copy_guard = serial;
+        }
     // a copy whose capture stopped before it was published: never shown; its image is free once this frame is done
     if (submitted)
         g_core.each_live([&](krtex::Texture& t) {
@@ -1576,11 +1638,24 @@ void expire_photo(uint64_t id) {
     std::lock_guard lk(g_rt_mu);
     if (!id || g_photo.id != id) return;
     const auto now = now_ms();
-    if (g_photo.expired(now)) exit.end(KILN_PHOTO_TIMEOUT);
-    else photo::schedule(photo::limit - (now - g_photo.start));
+    if (!exit.valid(now)) return;
+    auto remaining = photo::limit - (now - g_photo.start);
+    if (g_camera.api) remaining = std::min(remaining, g_camera.pin.remaining_ms - (now - g_camera.admission));
+    photo::schedule(remaining);
 }
 
-KilnResult KILN_CALL texture_photo(KilnOwner owner, KilnHandle texture, const KilnRenderCapture* request, KilnRenderPhoto* out) {
+static void withdrawn(uint64_t id) {
+    if (photo::deadline_id.load() != id) return;
+    photo::generation.compare_exchange_strong(id, 0);
+    photo::schedule(1);
+}
+static bool enter_camera(photo::Visit&);
+static void returned_camera(const photo::Visit&);
+static void ready_camera(uint64_t, uintptr_t);
+static const photo::Hooks camera_hooks{&enter_camera, &returned_camera, &ready_camera};
+
+static KilnResult start_photo(KilnOwner owner, KilnHandle texture, const KilnRenderCapture* request,
+                              KilnRenderPhoto* out, const KilnCameraPhotoRequest* pin, KilnCameraPhoto* info) {
     if (!out || out->size < sizeof *out || !owner || (request &&
             (request->size < sizeof *request || request->reserved ||
              (request->flags & ~(KILN_RENDER_CAPTURE_READBACK | KILN_RENDER_CAPTURE_STOP))))) return KILN_ERR_INVALID_ARGUMENT;
@@ -1588,13 +1663,32 @@ KilnResult KILN_CALL texture_photo(KilnOwner owner, KilnHandle texture, const Ki
     out->size = sizeof *out;
     out->state = KILN_PHOTO_UNAVAILABLE;
     PhotoExit exit;
+    photo::Attempt attempt{};
+    std::shared_ptr<KilnCameraPhoto> saved;
+    struct Reservation {
+        photo::Attempt& attempt;
+        ~Reservation() { if (attempt.api) attempt.api->release(attempt.pin.id); }
+    } reservation{attempt};
     uint64_t epoch{};
     uint32_t session{};
     {
         std::lock_guard lk(g_rt_mu);
         auto* t = g_core.find(texture);
         if (!t || t->owner != owner) return KILN_ERR_NOT_FOUND;
+        if (info && t->camera) info->picture = t->camera->picture;
         if (!request || (request->flags & KILN_RENDER_CAPTURE_STOP)) {
+            if (info) {
+                if (texture == g_photo.handle && g_camera.api) {
+                    if (pin && pin->generation == g_photo.id) exit.end(KILN_PHOTO_CANCELLED);
+                    else if (exit.valid(now_ms())) {
+                        t->photo.elapsed_ms = uint32_t(now_ms() - g_photo.start);
+                        photo::progress(*t->camera, t->photo, g_camera.waiting);
+                    }
+                }
+                if (t->camera) *info = *t->camera;
+                else out->state = KILN_PHOTO_IDLE;
+                return KILN_OK;
+            }
             if (texture == g_photo.handle) {
                 if (request) exit.end(KILN_PHOTO_CANCELLED);
                 else if (g_photo.expired(now_ms())) exit.end(KILN_PHOTO_TIMEOUT);
@@ -1612,10 +1706,31 @@ KilnResult KILN_CALL texture_photo(KilnOwner owner, KilnHandle texture, const Ki
         }
         session = t->session;
         epoch = g_epoch;
+        if (pin) {
+            attempt.admission = now_ms();
+            attempt.hide = pin->hide_local != 0;
+            attempt.pin = {++g_request, owner, pin->lease, pin->revision, pin->session, pin->player};
+        }
         g_changing = true;
     }
     exit.detach = true;
-    if (session != client_session() || !photo::connect()) return KILN_OK;
+    if (session != client_session()) return KILN_OK;
+    if (pin) {
+        if (!g_api->service || owner_gone(owner)) return KILN_OK;
+        auto* link = static_cast<const kphoto::Api*>(g_api->service({kphoto::service, sizeof kphoto::service - 1}, 1));
+        attempt.client = static_cast<const KilnClientApi*>(g_api->service({KILN_CLIENT_SERVICE, sizeof KILN_CLIENT_SERVICE - 1}, KILN_CLIENT_VERSION));
+        if (!link || link->header.size < sizeof *link || !link->reserve || !link->valid || !link->release ||
+            !link->selected || !link->captured || !attempt.client ||
+            attempt.client->header.size < offsetof(KilnClientApi, state) + sizeof(void*) || !attempt.client->state) return KILN_OK;
+        if (session != pin->session || !attempt.actor(true) || !link->reserve(attempt.pin, &withdrawn)) {
+            photo::explain(*info, KILN_CAMERA_PHOTO_REVISION, "Use your applied local VisualOnly camera lease and its current revision.");
+            return KILN_OK;
+        }
+        attempt.api = link;
+        try { saved = std::make_shared<KilnCameraPhoto>(); }
+        catch (...) { return KILN_ERR_INTERNAL; }
+        if (!photo::connect_camera(camera_hooks, attempt.hide)) return KILN_OK;
+    } else if (!photo::connect()) return KILN_OK;
     faces_depth::want();
     const bool same = session == client_session();
     uint32_t over{};
@@ -1632,20 +1747,193 @@ KilnResult KILN_CALL texture_photo(KilnOwner owner, KilnHandle texture, const Ki
         KilnRenderCapture r = *request;
         r.flags |= KILN_RENDER_CAPTURE_WORLD;
         const uint64_t now = now_ms();
+        if (pin && (!attempt.valid(now) || now - attempt.admission >= photo::limit || owner_gone(owner))) {
+            photo::explain(*info, KILN_CAMERA_PHOTO_REVISION, "The camera changed during setup.");
+            return KILN_OK;
+        }
         const auto rc = g_core.capture(texture, &r, now, g_backend, &over);
         if (rc != KILN_OK) return rc;
-        g_photo = {texture, ++g_request, now};
+        g_photo = {texture, pin ? attempt.pin.id : ++g_request, pin ? attempt.admission : now};
         g_photo.session = session;
         out->state = KILN_PHOTO_SETTLING;
         out->generation = g_photo.id;
         t->photo = *out;
         g_changing = exit.detach = false;
-        photo::workers.publish(g_photo.id, now);
-        photo::schedule(photo::limit);
+        if (pin) {
+            g_camera = attempt;
+            attempt.api = nullptr;
+            photo::progress(*info, *out, g_camera.waiting);
+            *saved = *info;
+            t->camera = std::move(saved);
+        }
+        photo::deadline_id.store(g_photo.id);
+        photo::workers.publish(g_photo.id, g_photo.start);
+        photo::schedule((pin ? std::min(photo::limit, g_camera.pin.remaining_ms) : photo::limit) - (now - g_photo.start));
+        if (pin && !exit.valid(now_ms())) {
+            *info = *t->camera;
+            return KILN_OK;
+        }
         sync_demand_locked();
     }
     warn_budget(owner, over);
     return KILN_OK;
+}
+
+KilnResult KILN_CALL texture_photo(KilnOwner owner, KilnHandle texture, const KilnRenderCapture* request, KilnRenderPhoto* out) {
+    return start_photo(owner, texture, request, out, nullptr, nullptr);
+}
+
+KilnResult KILN_CALL camera_photo(KilnOwner owner, KilnHandle texture, const KilnCameraPhotoRequest* request, KilnCameraPhoto* out) {
+    if (!out || out->size < sizeof *out || (request && (request->size < sizeof *request || request->hide_local > 1 ||
+        ((request->capture.flags & KILN_RENDER_CAPTURE_STOP) ? !request->generation : request->generation != 0))))
+        return KILN_ERR_INVALID_ARGUMENT;
+    *out = {};
+    out->size = sizeof *out;
+    out->progress.size = sizeof out->progress;
+    if (request) {
+        out->lease = request->lease;
+        out->revision = request->revision;
+        out->player = request->player;
+        out->session = request->session;
+    }
+    const auto rc = start_photo(owner, texture, request ? &request->capture : nullptr, &out->progress, request, out);
+    if (!out->reason && (out->progress.state == KILN_PHOTO_BUSY || out->progress.state == KILN_PHOTO_UNAVAILABLE))
+        photo::progress(*out, out->progress, "");
+    out->picture.size = sizeof out->picture;
+    return rc;
+}
+
+// A signal from the camera can withdraw the request while the game is inside
+// any of these callbacks. Each step checks the same request and draw nonce.
+static bool enter_camera(photo::Visit& v) {
+    PhotoExit exit;
+    std::lock_guard lock(g_rt_mu);
+    auto& c = g_camera;
+    if (!c.api || v.id != g_photo.id || c.exposure.copied || !exit.valid(now_ms())) return false;
+    auto& e = c.exposure;
+    if (!c.identify(v.frame) || c.nonce == UINT64_MAX || (e.nonce && v.frame.number <= e.number)) {
+        exit.conflict();
+        return false;
+    }
+    if (!c.api->selected(c.pin, v.frame.client, v.draw)) {
+        // Admission may have happened between selection and the named call.
+        if (e.nonce || v.draw.selection) exit.conflict();
+        return false;
+    }
+    if (e.nonce && (e.draw.selection >= v.draw.selection || e.draw.frame >= v.draw.frame)) {
+        exit.conflict();
+        return false;
+    }
+    if (!e.captured || e.number + 1 != v.frame.number || e.draw.selection + 1 != v.draw.selection ||
+        e.draw.frame + 1 != v.draw.frame || e.draw.view.near_plane != v.draw.view.near_plane ||
+        e.draw.view.far_plane != v.draw.view.far_plane) {
+        auto* t = g_core.find(g_photo.handle);
+        t->photo.frames = t->photo.ready_ms = 0;
+    }
+    const auto last = e.source;
+    e = {};
+    e.source = last; // dimensions for continuity only, ineligible until offered
+    e.draw = v.draw;
+    e.number = v.frame.number;
+    v.nonce = e.nonce = ++c.nonce;
+    c.waiting = "Waiting for the scene projection and pre-HUD colour.";
+    return true;
+}
+
+bool camera_source(photo::Visit& v, WorldSource& src) {
+    const auto at = now_ms();
+    bool hide{}, walk{}, absent{};
+    photo::Evidence before{};
+    {
+        std::lock_guard lock(g_rt_mu);
+        if (!g_camera.api || v.id != g_photo.id || !v.nonce || v.nonce != g_camera.nonce) return false;
+        hide = g_camera.hide;
+        if (hide) {
+            before = photo::workers.sample();
+            if (v.frame.area_ready && before.seen && !before.armed && at >= before.first &&
+                at - before.first >= photo::fresh && photo::Evidence::recent(at, before.body)) {
+                walk = !g_photo.asked || at - g_photo.asked >= photo::ask;
+                absent = g_photo.absent;
+            }
+        }
+    }
+    if (walk) absent = photo::no_equipment(v.frame.session);
+    PhotoExit exit;
+    std::lock_guard lock(g_rt_mu);
+    auto& c = g_camera;
+    auto& e = c.exposure;
+    const auto now = now_ms();
+    if (!c.api || v.id != g_photo.id || v.nonce != e.nonce || !exit.valid(now)) return false;
+    if (e.offered || !v.inside || !v.projected || v.failed || v.frame.photo_passes != 1 ||
+        src.photo != v.id || src.frame != e.number || !src.view ||
+        !photo::same_shape(v.draw.aspect, src.render_w, src.render_h)) {
+        exit.conflict();
+        return false;
+    }
+    if (walk) {
+        g_photo.asked = at;
+        g_photo.absent = absent;
+    }
+    auto* t = g_core.find(g_photo.handle);
+    e.progress = t->photo;
+    e.tentative = g_photo;
+    if (!v.frame.area_ready || src.render_w != e.source.render_w || src.render_h != e.source.render_h ||
+        src.tex_w != e.source.tex_w || src.tex_h != e.source.tex_h || src.format != e.source.format)
+        e.progress.frames = e.progress.ready_ms = 0;
+    e.draw.aspect = v.draw.aspect;
+    e.offered = true;
+    src.nonce = e.nonce;
+    e.source = src;
+    const auto evidence = hide ? photo::workers.sample() : photo::Evidence{};
+    e.eligible = v.frame.area_ready && e.tentative.sample(e.progress, now, src.frame, evidence,
+        absent && !evidence.armed && evidence.breaks == before.breaks && photo::Evidence::recent(now, at), hide);
+    c.waiting = "Waiting for the primary view to finish.";
+    return e.eligible;
+}
+
+static void returned_camera(const photo::Visit& v) {
+    PhotoExit exit;
+    std::lock_guard lock(g_rt_mu);
+    auto& c = g_camera;
+    auto& e = c.exposure;
+    if (!c.api || v.id != g_photo.id || !v.nonce || e.nonce != v.nonce || !exit.valid(now_ms())) return;
+    if (!v.complete() || !e.offered || e.returned || !c.identify(v.frame)) {
+        if (!v.frame.photo_passes || !e.offered) exit.end(KILN_PHOTO_NO_SOURCE);
+        else exit.conflict();
+        return;
+    }
+    e.returned = true;
+    c.waiting = "Waiting for the camera snapshot of the completed view.";
+}
+
+static void join_camera() {
+    if (g_camera.exposure.joined()) {
+        photo::workers.clear();
+        g_camera.waiting = "Waiting for the captured frame and overlay submission.";
+    }
+}
+
+static void ready_camera(uint64_t id, uintptr_t renderer) {
+    PhotoExit exit;
+    std::lock_guard lock(g_rt_mu);
+    auto& c = g_camera;
+    auto& e = c.exposure;
+    if (!c.api || id != g_photo.id || !e.nonce || e.captured || !exit.valid(now_ms())) return;
+    if (!e.returned || c.renderer != renderer || !c.api->captured(c.pin, renderer, e.draw)) {
+        exit.conflict();
+        return;
+    }
+    e.captured = true;
+    g_photo = e.tentative;
+    auto* t = g_core.find(g_photo.handle);
+    t->photo = e.progress;
+    if (e.copied) {
+        t->photo.state = KILN_PHOTO_RECORDED;
+        t->photo.frame = e.number;
+    }
+    c.waiting = e.eligible ? "Waiting for the colour copy to execute." :
+        (e.progress.frames ? "Waiting for 24 complete frames and 400 ms." : "Waiting for the area and requested visibility.");
+    join_camera();
 }
 
 // The stage wrapper and inner witness matched this exact primary and AA input.
@@ -1666,7 +1954,7 @@ bool photo_pass(uint64_t id, uint32_t session, uint64_t frame, bool area_ready) 
     if (walk) absent = photo::no_equipment(session);  // no lock: it reads the client's entities
     PhotoExit exit;
     std::lock_guard lk(g_rt_mu);
-    if (!id || g_photo.id != id) return false;
+    if (!id || g_photo.id != id || g_camera.api) return false;
     if (walk) {
         g_photo.asked = at;
         g_photo.absent = absent;
@@ -1737,9 +2025,12 @@ uint32_t record_world(VkCommandBuffer cb, const WorldSource& src) {
     if (src.photo != g_photo.id) return 0; // a delayed ordinary or cancelled photo command
     if (src.photo) {
         auto* t = g_core.find(g_photo.handle);
-        if (g_photo.expired(now)) { exit.end(KILN_PHOTO_TIMEOUT); return 0; }
-        if (!t || !t->pending || !t->gpu || static_cast<Gpu*>(t->gpu)->photo != src.photo ||
-            !g_photo.valid(t->photo, now, photo::workers.sample())) return 0;
+        if (!exit.valid(now)) return 0;
+        if (!t || !t->pending || !t->gpu || static_cast<Gpu*>(t->gpu)->photo != src.photo) return 0;
+        if (g_camera.api) {
+            const auto& e = g_camera.exposure;
+            if (!src.nonce || e.copied || src != e.source || !e.evidence(g_camera.hide, now)) return 0;
+        } else if (!g_photo.valid(t->photo, now, photo::workers.sample(), src.frame)) return 0;
     }
     // The copy is published at the overlay frame of the present after it: the game records, submits and presents a
     // frame on one thread (dev.33 frame evidence), so that present's semaphores follow this command buffer's submit.
@@ -1823,6 +2114,13 @@ uint32_t record_world(VkCommandBuffer cb, const WorldSource& src) {
         if (src.photo) {
             t->photo.state = KILN_PHOTO_RECORDED;
             t->photo.frame = src.frame;
+            if (g_camera.api) {
+                g->copy_graph = g_camera.graph;
+                g->copy_graphics = g_camera.device;
+                g->copy_frame = src.frame;
+                g_camera.exposure.copied = true;
+                join_camera();
+            }
         }
         g_core.world_recorded(job.handle, presents, now, job.pixels);
         ++n;

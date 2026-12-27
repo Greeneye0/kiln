@@ -223,6 +223,14 @@ public sealed class RenderTextureFakeTests
         Assert.Equal(PhotoState.Idle, kiln.As(mod, () => world.ReadPhoto().State));
         Assert.Equal(PhotoState.NoWorldSource, kiln.As(mod, () => world.CapturePhoto().State));
         Assert.Equal(PhotoState.NoWorldSource, kiln.As(mod, () => world.CancelPhoto().State));
+        var lease = new CameraLease(101, CameraEndpoint.Local, new(35), 1);
+        Assert.Equal(PhotoState.Idle, kiln.As(mod, () => world.ReadCameraPhoto().State));
+        var unavailable = kiln.As(mod, () => world.CaptureAtRevision(lease, 9, hideLocal: false));
+        Assert.Equal((lease, 9ul, PhotoState.NoWorldSource, CameraPhotoReason.NoWorldSource),
+            (unavailable.Lease, unavailable.Revision, unavailable.State, unavailable.Reason));
+        Assert.Null(unavailable.Picture);
+        Assert.Equal(unavailable, kiln.As(mod, world.ReadCameraPhoto));
+        Assert.Equal(unavailable, kiln.As(mod, () => world.CancelCameraPhoto(123)));
         kiln.Step();
         kiln.RenderTextures.EndWorld();
         Assert.Equal((RenderTextureState.Ended, RenderTextureReason.WorldChanged, RenderTextureContent.Empty), (world.State, world.Reason, world.Content));

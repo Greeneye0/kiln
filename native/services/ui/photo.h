@@ -14,6 +14,7 @@ namespace kui::photo {
 constexpr uint64_t limit = 3000, fresh = 500, settle = 400, ask = 100;
 constexpr uint32_t frames = 24;
 inline std::atomic<uint64_t> generation{};
+inline std::atomic<uint64_t> deadline_id{};
 inline uint64_t active() { return generation.load(std::memory_order_acquire); }
 
 struct Evidence {
@@ -67,11 +68,12 @@ inline Workers workers;
 struct Lease {
     KilnHandle handle{};
     uint64_t id{}, start{}, since{}, last{}, breaks{}, number{};
+    uint64_t first_ready{}; // first recording whose command can use the current run
     uint64_t asked{}; // when no_equipment was last asked (0: never), and its answer
     uint32_t session{};
     bool has_frame{}, absent{};
     bool expired(uint64_t now) const { return now < start || now - start >= limit; }
-    bool sample(KilnRenderPhoto& s, uint64_t now, uint64_t frame, Evidence e, bool absent) {
+    bool sample(KilnRenderPhoto& s, uint64_t now, uint64_t frame, Evidence e, bool absent, bool hide = true) {
         if (has_frame && frame <= number) return false;
         number = frame;
         has_frame = true;
@@ -79,17 +81,25 @@ struct Lease {
         s.body = e.seen && Evidence::recent(now, e.body);
         s.equipment = e.armed && Evidence::recent(now, e.equipment);
         s.unequipped = absent && s.body && !s.equipment && now - e.first >= fresh;
-        const bool ready = s.body && (s.equipment || s.unequipped) && !expired(now);
+        const bool ready = (!hide || (s.body && (s.equipment || s.unequipped))) && !expired(now);
         if (!ready || breaks != e.breaks || !Evidence::recent(now, last)) s.frames = s.ready_ms = 0;
         last = now;
         breaks = e.breaks;
         if (!ready) return false;
-        if (!s.frames++) since = now;
+        if (!s.frames++) {
+            since = now;
+            first_ready = UINT64_MAX;
+        }
         s.ready_ms = uint32_t(now - since);
-        return s.frames >= frames && s.ready_ms >= settle;
+        if (s.frames < frames || s.ready_ms < settle) return false;
+        if (first_ready == UINT64_MAX) first_ready = frame;
+        return true;
     }
-    bool valid(const KilnRenderPhoto& s, uint64_t now, Evidence e) const {
-        return !expired(now) && s.frames >= frames && s.ready_ms >= settle && e.breaks == breaks &&
+    bool valid(const KilnRenderPhoto& s, uint64_t now, Evidence e, uint64_t frame) const {
+        // The executor may lag several passes. A later run in this same request
+        // must never qualify a command queued before the gap.
+        return frame >= first_ready && frame <= number && !expired(now) &&
+               s.frames >= frames && s.ready_ms >= settle && e.breaks == breaks &&
                Evidence::recent(now, last) && Evidence::recent(now, e.body) &&
                (s.unequipped || (s.equipment && Evidence::recent(now, e.equipment)));
     }

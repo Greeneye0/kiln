@@ -8,7 +8,7 @@ namespace DocSnippets.docs_services_camera_6
     {
         public async Task Run()
         {
-#line 639 "docs/kiln/services/camera.md"
+#line 642 "docs/kiln/services/camera.md"
 var key = GateKey.World;
 var near = Gate.Read(LocalCamera.Near, key);
 var far = Gate.Read(LocalCamera.Far, key);

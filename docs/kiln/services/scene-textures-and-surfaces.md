@@ -46,7 +46,7 @@ runs on a server, touches the server world, replicates, or changes what the serv
 ## Terrain regions (since 1.0)
 
 [Render.WatchTerrain](../modding/scene-textures-and-surfaces.md#read-a-patch-of-terrain-since-10)
-uses the last two entries of `kiln.render` v9. Check for 560 bytes and both
+uses the entries at bytes 544 and 552 of `kiln.render` v9. Check for at least 560 bytes and both
 function pointers. On an older host the managed watch explains the missing
 observer. Dedicated servers have no terrain renderer.
 
@@ -124,8 +124,10 @@ answers and uses the game's local player filter. It never changes gameplay
 Invisible, inventory, the camera or replication. Normal answers resume on
 release. The game applies those answers on its next visibility update.
 The primary view wrapper excludes regular mesh draws. Its matched upscaler
-pass carries a generation through the command executor to an independent
-candidate image. An abandoned copy cannot replace the previous image or
+pass carries the photo generation and recording frame through the command executor.
+A delayed command can copy only while its original run of ready frames continues.
+If the area or hide evidence lapses, the next run needs its own command.
+An abandoned copy cannot replace the previous image or
 its readback. Publication needs a submitted overlay frame.
 
 The [mod example](../modding/scene-textures-and-surfaces.md#take-a-photo-without-your-character-since-10)
@@ -134,6 +136,25 @@ request even without another frame. A world change, unload or device loss
 also ends the request and the usual texture lifetime rules still apply.
 These controls are local to the client, including a host. No protocol or
 save data changes. In-game visibility and ordering still need verification.
+
+### Camera photos (since 1.0)
+
+For [a photo at an applied camera revision](../modding/scene-textures-and-surfaces.md#take-a-photo-with-your-camera-settings-since-10),
+check for at least 568 bytes and a non-null `camera_photo` at byte 560.
+Pass the texture owner, handle, a sized `KilnCameraPhotoRequest` and a
+sized `KilnCameraPhoto`. Set the lease, player, session and revision from
+the successful local camera result. Size the nested capture and set
+`hide_local` to 1 for the visibility checks above, or 0 to skip both hide
+links and all equipment queries. Read with a null request. To cancel, set
+STOP in the nested capture and pass the admitted generation.
+
+The photo follows the player's primary view. It reads the selected camera
+and checks the perspective, the matching pre-HUD colour and the completed
+camera frame. A command can copy only its own draw. Publication waits for
+both the completed draw and the copy, the game's graphics submission and a
+later submitted overlay frame. A changed revision stops the request. The
+previous image and its stamp remain available until a successful replacement
+or the texture ends. A missing camera link leaves ordinary photos available.
 
 ## World capture
 

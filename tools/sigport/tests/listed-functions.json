@@ -94,6 +94,7 @@
   "render/PerspectiveProjection": "0xf8e3d0",
   "render/PipelineShaderCreate": "0xff7e40",
   "render/PreWater": "0x74ef0",
+  "render/PrimaryFrame": "0x867e50",
   "render/ProjectionDescription": "0x11bbb0",
   "render/ProjectionMatrix": "0xf8de60",
   "render/RenderScale": "0x117e00",

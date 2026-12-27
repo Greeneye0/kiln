@@ -174,6 +174,68 @@ void Frames::expect(uint64_t selection, const Expected& e) {
     put_pending(sel_pending_);
 }
 
+bool Frames::uncaptured(uintptr_t renderer, uint32_t epoch, Pending* p) const {
+    return get_pending(p) && p->selection > captured_selection_.load(std::memory_order_acquire) &&
+           p->renderer == renderer && p->epoch == epoch;
+}
+
+uint64_t Frames::selection_for_draw(uintptr_t renderer, uint32_t epoch, uint64_t plan, uint64_t after, Expected* out) const {
+    Pending p;
+    if (!selection_hooked_ || !renderer || !epoch || !plan || !uncaptured(renderer, epoch, &p) ||
+        p.selection <= after || p.expected.gen != plan || !p.expected.wrote || p.selection != latest_selection() ||
+        faulted() || epoch != this->epoch()) return 0;
+    if (out) *out = p.expected;
+    return p.selection;
+}
+
+bool Frames::selected_photo(const Renderer& r, const kphoto::Pin& pin, kphoto::Draw& d) const {
+    Expected e{};
+    d.selection = selection_for_draw(r.base(), pin.session, pin.plan, pin.after, &e);
+    if (!d.selection) return false;
+    d.frame = published() + 1;
+    const auto& v = d.view;
+    EnginePose pose{};
+    float lens[3]{};
+    bool fault{};
+    if (v.kind || !lens_ok(v.fov, 1, v.near_plane, v.far_plane) || !scale_ok(v.scale) ||
+        !r.read(layout_.pose, &pose, kPoseValueBytes, &fault) ||
+        !r.read(layout_.sel_near, lens, sizeof lens, &fault) ||
+        std::memcmp(&pose, &v, kPoseValueBytes) || lens[0] != v.near_plane || lens[1] != v.far_plane || lens[2] != v.fov)
+        return false;
+    if (e.wrote & kWrotePose) {
+        if (std::memcmp(e.position, v.position, sizeof e.position)) return false;
+        for (int i = 0; i < 4; ++i)
+            if (!(std::fabs(v.rotation[i] - e.rotation[i]) <= 1e-5f)) return false;
+    }
+    if ((e.wrote & kWroteFov) && !(std::fabs(v.fov - e.fov) <= 1e-5f)) return false;
+    if ((e.wrote & kWroteClip) && (v.near_plane != e.clip[0] || v.far_plane != e.clip[1])) return false;
+    return selection_for_draw(r.base(), pin.session, pin.plan, pin.after) == d.selection;
+}
+
+// Called only by a photo's FrameReady observer, after the regular capture.
+// The verdict can match a lens-only plan even if the full camera is invalid.
+bool Frames::captured_photo(const Renderer& r, const kphoto::Pin& pin, const kphoto::Draw& d) const {
+    Pending p;
+    Snapshot s{};
+    Outcome o{};
+    uint64_t cursor = outcome_count_.load(std::memory_order_acquire);
+    if (!cursor || !d.selection || d.selection <= pin.after || !get_pending(&p) || p.renderer != r.base() ||
+        p.selection != d.selection || p.epoch != pin.session || p.expected.gen != pin.plan ||
+        captured_selection_.load(std::memory_order_acquire) != d.selection || !store_.try_read(&s) ||
+        s.reason || s.epoch != pin.session || s.frame != d.frame) return false;
+    --cursor;
+    if (!next_outcome(&cursor, &o) || !o.matched || o.gen != pin.plan || o.frame != d.frame) return false;
+    const auto& v = d.view;
+    EnginePose pose{};
+    bool fault{};
+    if (!r.read(layout_.pose, &pose, kPoseValueBytes, &fault) || std::memcmp(&pose, &v, kPoseValueBytes) ||
+        s.aspect != d.aspect || s.near_plane != v.near_plane || s.far_plane != v.far_plane ||
+        !(std::fabs(s.fov - v.fov) <= 1e-5f)) return false;
+    for (int i = 0; i < 3; ++i) if (s.position[i] != fixed_to_metres(v.position[i])) return false;
+    for (int i = 0; i < 4; ++i) if (!(std::fabs(s.rotation[i] - v.rotation[i]) <= 1e-5f)) return false;
+    return latest_selection() == d.selection && published() == d.frame && epoch() == pin.session && !faulted();
+}
+
 void Frames::push_outcome(const Outcome& o) {
     const uint64_t n = outcome_count_.load(std::memory_order_relaxed);
     OutcomeSlot& s = outcomes_[n % kOutcomes];
@@ -238,8 +300,8 @@ void Frames::capture(const Renderer& r) {
     Pending p;
     if (selection_hooked_) {
         // the selection of this frame, of this renderer, of this world, not taken yet; otherwise this is not a new frame
-        if (!get_pending(&p) || !p.selection || p.selection == captured_selection_ || p.renderer != r.base() || p.epoch != epoch) return;
-        captured_selection_ = p.selection;
+        if (!uncaptured(r.base(), epoch, &p)) return;
+        captured_selection_.store(p.selection, std::memory_order_release);
         step = p.sample_step;
     }
     const RenderLayout& l = layout_;

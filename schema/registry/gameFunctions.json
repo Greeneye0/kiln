@@ -34573,6 +34573,28 @@
           "notes": "Clear the root's patch in the player's own world."
         }
       ]
+    },
+    {
+      "id": "render.primaryFrame",
+      "displayName": "Primary Frame",
+      "side": "client",
+      "thread": "render",
+      "symbol": "render/PrimaryFrame",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Draws the player's own view for a frame. Listed for the named call inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "primaryView",
+          "displayName": "Primary Frame: Primary View",
+          "callee": "render.view",
+          "symbol": "render/PrimaryFrame.PrimaryViewCall",
+          "notes": "Draw the player's main view into its frame target."
+        }
+      ]
     }
   ]
 }

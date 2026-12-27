@@ -335,6 +335,7 @@ inline CapRow upload_capability_row(const Backend& b) {
 
 struct Texture {
     KilnRenderPhoto photo{};
+    std::shared_ptr<KilnCameraPhoto> camera;
     bool borrowed() const { return photo.state == KILN_PHOTO_SETTLING || photo.state == KILN_PHOTO_RECORDED; }
     KilnHandle handle = 0, image = 0;  // image: its kiln.ui image record (the draws' handle)
     KilnOwner owner = 0;
@@ -495,6 +496,7 @@ class Core {
         t.world_pending = false;
         drop_taken(t);
         t.queued = t.shown = {};
+        if (t.camera) t.camera->picture = {};
         t.ended = ++ended_seq_;
         if (t.gpu || t.image) out.push_back({t.gpu, t.image});
         if (t.image) by_image_.erase(t.image);
@@ -741,6 +743,7 @@ public:
             t.second_image = t.shown.levels == t.taken.levels;
             t.capture_buffer = false;
             t.shown = std::exchange(t.taken, {});
+            if (t.camera) t.camera->picture = {};
             t.staged = false;
             t.state = KILN_RENDER_TEXTURE_READY;
             t.reason = KILN_RENDER_TEXTURE_OK;
@@ -829,11 +832,19 @@ public:
     // before that present is published (that frame waited for the game's present, so the copy ran before it on the GPU,
     // and frames after it sample the new picture; read-back pixels count once `serial` completed). Not submitted: they
     // wait for the next frame.
-    std::vector<Published> world_publish(uint64_t serial, uint64_t presents, bool submitted) {
+    template<class Claim>
+    std::vector<Published> world_publish(uint64_t serial, uint64_t presents, bool submitted, Claim claim) {
         std::vector<Published> out;
         if (!submitted) return out;
         for (auto& [h, t] : t_) {
             if (!t.world_pending || !t.live() || t.world_presents >= presents) continue;
+            if (t.camera) {
+                // Allocate before claiming. Everything after a winning claim is
+                // committed under the same texture lock, without a retry.
+                if (t.borrowed()) out.reserve(t_.size());
+                if (!claim(t)) continue;
+                t.camera->picture = {};
+            }
             t.world_pending = false;
             ++t.captures;
             t.frame = presents;
@@ -850,6 +861,9 @@ public:
             out.push_back({h, t.gpu});
         }
         return out;
+    }
+    std::vector<Published> world_publish(uint64_t serial, uint64_t presents, bool submitted) {
+        return world_publish(serial, presents, submitted, [](Texture&) { return true; });
     }
     // World copies recorded but not published (an overlay frame must be drawn to publish them).
     bool world_unpublished() const {
@@ -946,6 +960,7 @@ public:
                 continue;
             }
             ++t.captures;
+            if (t.camera) t.camera->picture = {};
             t.capture_buffer = t.recorded_pixels || (!t.last_world && t.recorded_format == t.format &&
                                t.recorded_colorspace == t.colorspace && t.capture_buffer);
             t.last_world = false;

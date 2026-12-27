@@ -88,7 +88,7 @@ void abi() {
     // 0.2.0-dev.33.28 model colours (424..456); 1.0 the pixel upload (456..480, #440)
     CHECK(offsetof(KilnRenderApi, surface_create) == 312 && offsetof(KilnRenderApi, glow_set) == 352 &&
           offsetof(KilnRenderApi, overlay_image_create) == 384 && offsetof(KilnRenderApi, model_colors_set) == 424 &&
-          offsetof(KilnRenderApi, texture_set_pixels) == 456 && offsetof(KilnRenderApi, surface_probe) == 480 && offsetof(KilnRenderApi, stages_watch) == 496 && offsetof(KilnRenderApi, mesh_draw) == 512 && offsetof(KilnRenderApi, mesh_material) == 528 && offsetof(KilnRenderApi, texture_photo) == 536 && offsetof(KilnRenderApi, terrain_watch) == 544 && offsetof(KilnRenderApi, terrain_read) == 552 && sizeof(KilnRenderApi) == 560);
+          offsetof(KilnRenderApi, texture_set_pixels) == 456 && offsetof(KilnRenderApi, surface_probe) == 480 && offsetof(KilnRenderApi, stages_watch) == 496 && offsetof(KilnRenderApi, mesh_draw) == 512 && offsetof(KilnRenderApi, mesh_material) == 528 && offsetof(KilnRenderApi, texture_photo) == 536 && offsetof(KilnRenderApi, terrain_watch) == 544 && offsetof(KilnRenderApi, terrain_read) == 552 && offsetof(KilnRenderApi, camera_photo) == 560 && sizeof(KilnRenderApi) == 568);
     CHECK(sizeof(KilnRenderGpuFrames) == 168 && offsetof(KilnRenderGpuFrames, completed) == 24 &&
           offsetof(KilnRenderGpuFrames, frames_in_flight) == 32 && offsetof(KilnRenderGpuFrames, detail) == 40);
 }
@@ -408,6 +408,10 @@ void service() {
           graph == uintptr_t(f.owner) && graphics == uintptr_t(f.device));
     f.counters(41, 42, 42);
     CHECK(!kui::gpu_frames::recording(app, graph, graphics, r));
+    uint64_t through{};
+    CHECK(kui::gpu_frames::photo_clock(graph, graphics, through) && through == 42);
+    CHECK(!kui::gpu_frames::photo_clock(graph + 8, graphics, through));
+    CHECK(!kui::gpu_frames::photo_clock(graph, graphics + 8, through));
     f.counters(42, 43, 44);
     r = query_now();
     CHECK(r.available == 1 && r.next == 44 && r.completed == 42);
