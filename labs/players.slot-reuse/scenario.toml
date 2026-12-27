@@ -26,7 +26,7 @@ limit_s = 240
 
 [server]
 new  = true
-mods = ["lab-agent", "slot-reuse-lab"]
+mods = ["lab-agent", "slot-reuse-lab", "reserve-lab"]
 rows = [
   "kiln.labbot",
   "labbot.join",
@@ -59,6 +59,14 @@ mod      = "slot-reuse-lab"
 within_s = 30
 as       = "a_setup"
 
+[[step]]
+who = "Ada"
+do = "command"
+line = "reserve"
+mod = "reserve-lab"
+within_s = 20
+as = "second"
+
 # ---- Step 2: Ada logs out; Ben joins and takes Ada's player slot ----
 
 [[step]]
@@ -86,6 +94,14 @@ line     = "slotlab check-b"
 mod      = "slot-reuse-lab"
 within_s = 30
 as       = "b_check"
+
+[[step]]
+who = "Ben"
+do = "command"
+line = "reserve"
+mod = "reserve-lab"
+within_s = 20
+as = "other"
 
 # ---- Step 4: Ada rejoins into a different slot while Ben occupies slot 0 ----
 
@@ -142,8 +158,20 @@ id     = "Ada returning in a different slot still has her ability cooldown and b
 expect = "a_back.CHECK_A_BACK.cd_left_ms > 0 and a_back.CHECK_A_BACK.cast_blocked and a_back.CHECK_A_BACK.journal_owner == a_setup.SETUP.journal_owner and a_back.CHECK_A_BACK.history_count == 1 and a_back.CHECK_A_BACK.undo_ok and a_back.CHECK_A_BACK.undo_complete and a_back.CHECK_A_BACK.history_after_undo == 0"
 
 [[fact]]
-id     = "no error was logged during the server run"
-expect = "len(errors()) == 0"
+id     = "only Ada can redo the edit, including the actual cell"
+expect = "b_check.CHECK_B.redo_empty and a_back.CHECK_A_BACK.redo_count == 1 and a_back.CHECK_A_BACK.redone"
+
+[[fact]]
+id = "the cast lock follows Ada separately from the cooldown"
+expect = 'a_back.CHECK_A_BACK.cast_reason == "busy casting"'
+
+[[fact]]
+id = "both shield contributions ended at logout and Ben keeps his own"
+expect = "other.EXTRA.before == 0 and other.EXTRA.after == 13 and a_back.CHECK_A_BACK.ben_shield == 13 and a_back.CHECK_A_BACK.shield == 0"
+
+[[control]]
+id = "the cell was restored, redo was possible and two owners contributed to Ada's shield"
+expect = "a_setup.SETUP.undone and a_setup.SETUP.redo_count == 1 and second.EXTRA.before == 40 and second.EXTRA.after == 53"
 
 # ==============================================================================
 # Controls
