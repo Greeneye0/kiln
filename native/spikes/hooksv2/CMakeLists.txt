@@ -90,3 +90,22 @@ add_executable(outline_read_bench EXCLUDE_FROM_ALL
 target_include_directories(outline_read_bench PRIVATE ../../core/abi ../../core/src ../../third_party "${KILN_GENERATED_DIR}")
 target_link_libraries(outline_read_bench PRIVATE kiln-safetyhook)
 set_target_properties(outline_read_bench PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/hooksv2")
+# relevance_link_test.exe: kiln.world.relevance's links on the game's two distance tests (services/world/relevance_range.cpp,
+# included by the test) with the real kiln.hooks and kiln.gate.functions: native/services/world/tests/
+# test-relevance-link-wine.sh. It includes hooks_gate_test.cpp's harness, so it takes that test's sources and no DLL.
+add_executable(relevance_link_test EXCLUDE_FROM_ALL
+    ../../services/world/tests/relevance_link_test.cpp
+    ../../services/world/seh.cpp
+    ../../core/src/services/hooks.cpp
+    ../../core/src/services/hooks_gate.cpp
+    ../../core/src/services/hooks_protect.cpp
+    ../../core/src/services/hooks_chain.cpp
+    ../../core/src/services/hooks_chain_asm.cpp
+    ../../core/src/services/hooks_fingerprint.cpp
+    ../../core/src/services/hooks_seh.cpp
+    ../../core/src/services/gate_core.cpp
+    ../../core/src/services/gate_service.cpp
+    ../../core/src/services/game_functions_core.cpp)
+target_include_directories(relevance_link_test PRIVATE ../../core/abi ../../core/src ../../third_party "${KILN_GENERATED_DIR}")
+target_link_libraries(relevance_link_test PRIVATE kiln-safetyhook)
+set_target_properties(relevance_link_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/hooksv2")

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // gate: binder worldState (kiln.world.relevance: server-only per-template horizontal visibility range in metres; lazy hooks on ObserverList, RelevanceScalar and RelevanceAvx2 adjust only RelMasks.cur_main_inv)
+// gate: raw-function links on RelevanceScalar and RelevanceAvx2, which the game's workers call for every entity on every step: a gameFunctions listener there costs many times the look for a range; they call only the hooked function's own continuation
 // kiln.world.relevance (native/core/abi/services/kiln_world_relevance.h, since 0.2.0-dev.33.37): per-template replication distance
 // for creatures (creatures.visibilityRange and CreatureBlock.VisibilityRange). Portable core: relevance_range_core.h
 // (host-tested under ASan/UBSan and TSan). Sigdb: sigdb/symbols/server.d/world-relevance.json; docs/re/world.md.
@@ -17,6 +18,7 @@
 #include <cstring>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "game_functions/world.g.h"
@@ -50,10 +52,18 @@ std::atomic<bool> g_unhook_due{false};
 std::atomic<bool> g_warned_many_creatures{false};
 std::mutex g_hook_mu;
 gf::Subscription g_sub_obs;
-gf::Subscription g_sub_sc_b;
-gf::Subscription g_sub_sc_a;
-gf::Subscription g_sub_av_b;
-gf::Subscription g_sub_av_a;
+
+// The game's distance test: the same for RelevanceScalar and RelevanceAvx2, in the server and in a client that hosts. Four
+// pointers in registers, the fifth on the stack, nothing returned.
+using DistanceTest = void (*)(const void* track, void* masks, const void* position, const void* thresholds,
+                              const void* observers);
+enum : uint32_t { kScalar = 0, kAvx2 = 1 };
+// Kiln's links on the two (link_in, link_out) and what runs behind each: other links, then the game's function. kiln.hooks
+// writes g_behind before the link can be reached and never frees what it points to, so a worker that is still inside a
+// link that was taken out goes on safely; a link that comes back gets the same value.
+void* g_behind[2]{};
+KilnHandle g_links[2]{};  // g_hook_mu
+const KilnHooksApi* g_hooks_api = nullptr;
 KilnHandle g_retire_handle = 0;
 
 // Per-world cached template resolutions (serialized by g_cache_mu across ObserverList After and world stop).
@@ -109,16 +119,6 @@ const char* access_kind_name(uint32_t kind) noexcept {
         default: return "access";
     }
 }
-
-// Thread-local match state captured in Before and consumed in After on the same worker thread.
-// Non-custom entities miss on the lock-free Bloom filter in Before and leave valid = false, so After exits in one TLS check.
-struct PendingRel {
-    const void* masks = nullptr;
-    uint16_t prev_cur = 0xffffu;
-    float range_meters = 0.0f;
-    bool valid = false;
-};
-thread_local PendingRel t_pending;
 
 bool feature(const char* n) { return g_api->feature(KilnStr{n, std::strlen(n)}); }
 int64_t cst(const char* n) {
@@ -208,33 +208,35 @@ void reset_cache_and_shrink() {
     std::vector<kw_rel::ActiveRule>().swap(g_scratch_rules);
 }
 
-// Unsubscribes all 5 game_functions callbacks when no custom rules remain (or after a fault), so
-// game_functions_core bypasses subscriber dispatch in one relaxed load. Physical detours stay installed and
-// re-subscribing later reuses them without suspending threads or taking new link slots.
+// Takes Kiln's links off the two distance tests. The game's functions keep the jump to kiln.hooks' stub, which then goes
+// straight on to the original (or to other links). Coming back revives the same links: no thread stops, no new link slot.
+void link_out(KilnHandle (&links)[2]) {
+    for (KilnHandle& h : links) {
+        if (h && g_hooks_api) g_hooks_api->revoke(h);
+        h = 0;
+    }
+}
+
+// Takes the listener and both links out when no custom rules remain (or after a fault).
 void unhook_if_quiet(bool force = false) {
     if (!g_hooked.load(std::memory_order_acquire)) return;
     if (!force && g_rules.active_count() > 0 && !g_faulted.load(std::memory_order_acquire)) return;
-    gf::Subscription s_obs, s_sc_b, s_sc_a, s_av_b, s_av_a;
+    gf::Subscription s_obs;
+    KilnHandle links[2]{};
     bool did_unhook = false;
     {
         std::lock_guard lock(g_hook_mu);
         if (!force && g_rules.active_count() > 0 && !g_faulted.load(std::memory_order_acquire)) return;
         if (g_hooked.load(std::memory_order_relaxed)) {
             s_obs = std::move(g_sub_obs);
-            s_sc_b = std::move(g_sub_sc_b);
-            s_sc_a = std::move(g_sub_sc_a);
-            s_av_b = std::move(g_sub_av_b);
-            s_av_a = std::move(g_sub_av_a);
+            std::swap(links, g_links);
             g_hooked.store(false, std::memory_order_release);
             did_unhook = true;
         }
     }
-    // Destroy moved subscriptions outside g_hook_mu, then report capability row outside any lock.
+    // Outside g_hook_mu, then report capability row outside any lock.
     s_obs = {};
-    s_sc_b = {};
-    s_sc_a = {};
-    s_av_b = {};
-    s_av_a = {};
+    link_out(links);
     if (did_unhook && !force) report_row();
 }
 
@@ -302,23 +304,14 @@ void refresh_body(void* arg) {
 }
 
 struct BeforeReadCtx {
-    const void* track;
     const void* masks;
-    const void* observers;
     uint16_t prev_cur;
-    float range_meters;
-    bool matched;
     kw_rel::StepTrace trace;
 };
 void before_read_body(void* arg) {
     auto& x = *static_cast<BeforeReadCtx*>(arg);
-    kw_rel::trace_step(&x.trace, "track.eid", reinterpret_cast<uintptr_t>(x.track));
-    uint32_t eid = 0;
-    std::memcpy(&eid, x.track, sizeof eid);
-    if (!g_snap.lookup(reinterpret_cast<uintptr_t>(x.observers), eid, &x.range_meters)) return;
     kw_rel::trace_step(&x.trace, "masks.prev_cur", reinterpret_cast<uintptr_t>(x.masks));
     std::memcpy(&x.prev_cur, x.masks, sizeof x.prev_cur);
-    x.matched = true;
 }
 
 struct ApplyRelCtx {
@@ -472,62 +465,73 @@ void on_observers_after(gf::world::observerList::AfterEvent& ev) {
     }
 }
 
-void relevance_before_common(const void* track, const void* masks, const void* observers) {
-    t_pending.valid = false;
-    if (!track || !masks || !observers || g_faulted.load(std::memory_order_relaxed) || g_snap.empty()) return;
-    BeforeReadCtx ctx{track, masks, observers, 0xffffu, 0.0f, false, {"init", 0}};
-    SehFault fault{};
-    if (!seh_call_detail(&before_read_body, &ctx, &fault)) {
-        trip_fault_detail("relevance before-hook faulted reading EntityTrack or RelMasks", &ctx.trace, &fault);
-        return;
-    }
-    if (!ctx.matched) return;
-    t_pending.masks = masks;
-    t_pending.prev_cur = ctx.prev_cur;
-    t_pending.range_meters = ctx.range_meters;
-    t_pending.valid = true;
+inline uint32_t id_of(const void* track) noexcept {
+    uint32_t id = 0;
+    if (track) std::memcpy(&id, track, sizeof id);
+    return id;
 }
 
-void relevance_after_common(bool avx2, bool unwinding, bool cancelled, const void* track, void* masks, const void* pos,
-                            const void* observers) {
-    const PendingRel saved = t_pending;
-    t_pending.valid = false;
-    if (unwinding || cancelled || !saved.valid || saved.masks != masks) return;
-    if (g_faulted.load(std::memory_order_relaxed)) return;
-    if (!track || !masks || !pos || !observers) return;
+// The rare way: an entity with a range of its own. Remembers the mask before the game's test, runs the test, then puts
+// Kiln's answer for this range in its place. A fault in Kiln's part turns the feature off, and what the game's test wrote
+// stands. An exception out of the game's test passes through: then nothing is changed.
+template <uint32_t Which>
+__declspec(noinline) void with_own_range(const void* track, void* masks, const void* position, const void* thresholds,
+                                         const void* observers) {
+    float range_meters = 0.0f;  // asked again: the snapshot may have changed since distance_link looked
+    bool ours = masks && position && !g_faulted.load(std::memory_order_relaxed) &&
+                g_snap.lookup(reinterpret_cast<uintptr_t>(observers), id_of(track), &range_meters);
+    BeforeReadCtx before{masks, 0xffffu, {"init", 0}};
+    SehFault fault{};
+    if (ours && !seh_call_detail(&before_read_body, &before, &fault)) {
+        trip_fault_detail("Kiln's part before the distance test faulted reading RelMasks", &before.trace, &fault);
+        ours = false;
+    }
+    reinterpret_cast<DistanceTest>(g_behind[Which])(track, masks, position, thresholds, observers);
+    if (!ours || g_faulted.load(std::memory_order_relaxed)) return;
 
     const uint64_t t0 = qpc_now();
-    ApplyRelCtx ctx{track, masks, pos, observers, saved.prev_cur, saved.range_meters, false, {"init", 0}};
-    SehFault fault{};
+    ApplyRelCtx ctx{track, masks, position, observers, before.prev_cur, range_meters, false, {"init", 0}};
     if (!seh_call_detail(&apply_rel_body, &ctx, &fault)) {
-        trip_fault_detail(avx2 ? "RelevanceAvx2 after-hook faulted" : "RelevanceScalar after-hook faulted", &ctx.trace,
-                          &fault);
+        trip_fault_detail(Which == kAvx2 ? "Kiln's part after RelevanceAvx2 faulted" : "Kiln's part after RelevanceScalar faulted",
+                          &ctx.trace, &fault);
         return;
     }
     if (ctx.applied) {
         c_apply_ns_sum.fetch_add(qpc_delta_ns(t0, qpc_now()), std::memory_order_relaxed);
-        if (avx2)
-            c_avx2_hits.fetch_add(1, std::memory_order_relaxed);
-        else
-            c_scalar_hits.fetch_add(1, std::memory_order_relaxed);
+        (Which == kAvx2 ? c_avx2_hits : c_scalar_hits).fetch_add(1, std::memory_order_relaxed);
     }
 }
 
-void on_scalar_before(gf::world::relevanceScalar::BeforeEvent& ev) {
-    relevance_before_common(ev.track, ev.masks, ev.observers);
-}
-void on_scalar_after(gf::world::relevanceScalar::AfterEvent& ev) {
-    relevance_after_common(false, ev.unwinding(), ev.cancelled(), ev.track, ev.masks, ev.position, ev.observers);
-}
-void on_avx2_before(gf::world::relevanceAvx2::BeforeEvent& ev) {
-    relevance_before_common(ev.track, ev.masks, ev.observers);
-}
-void on_avx2_after(gf::world::relevanceAvx2::AfterEvent& ev) {
-    relevance_after_common(true, ev.unwinding(), ev.cancelled(), ev.track, ev.masks, ev.position, ev.observers);
+// Kiln's link on a distance test. The game's workers come through here once per step for every replicated entity, nearly
+// all of them without a range: those cost the entity's id, one look into the snapshot's filter and a jump to what is
+// behind the link (musttail: this function is gone from the stack when the game's test runs, and all five arguments are
+// where the game's caller put them). No lock, no allocation, no clock, no call. The id is read without a guard: the
+// game's test reads the same record as its first act. The snapshot may change or empty meanwhile; EntitySnapshot::lookup
+// says why that is safe.
+template <uint32_t Which>
+void distance_link(const void* track, void* masks, const void* position, const void* thresholds, const void* observers) {
+    bool own = false;
+    [[clang::always_inline]] own = g_snap.lookup(reinterpret_cast<uintptr_t>(observers), id_of(track), nullptr);
+    if (own) [[unlikely]] {
+        [[clang::musttail]] return with_own_range<Which>(track, masks, position, thresholds, observers);
+    }
+    [[clang::musttail]] return reinterpret_cast<DistanceTest>(g_behind[Which])(track, masks, position, thresholds, observers);
 }
 
-// Installs all 3 game-function hooks atomically on first non-zero visibilityRange.
-// If any subscribe fails, RAII Subscription destructors roll back partial hooks and world.relevance_range turns off.
+// Puts Kiln's link on one of the two tests, behind every other link there (the lowest priority): whoever else listens on
+// the function sees the finished answer, whichever of the two came first.
+bool link_in(uint32_t which, uintptr_t target, DistanceTest fn, const char* label) {
+    if (!g_hooks_api || !target) return false;
+    KilnHookOrder order{};
+    order.size = sizeof order;
+    order.priority = -1'000'000;
+    order.label = KilnStr{label, std::strlen(label)};
+    return g_hooks_api->raw_detour(g_owner, target, &order, reinterpret_cast<void*>(fn), &g_behind[which],
+                                   &g_links[which]) == KILN_OK;
+}
+
+// Puts in the listener on ObserverList and both links on first non-zero visibilityRange. If one of them does not go in,
+// the others come out again and world.relevance_range turns off.
 bool ensure_hooked() {
     if (g_hooked.load(std::memory_order_acquire)) return !g_faulted.load(std::memory_order_acquire);
     bool need_report = false;
@@ -538,24 +542,19 @@ bool ensure_hooked() {
         if (!g_have || g_faulted.load(std::memory_order_acquire)) return false;
 
         auto s_obs = gf::world::observerList::after(g_owner, &on_observers_after, 0, 0, "world/ObserverList.relevance_range");
-        auto s_sc_b = gf::world::relevanceScalar::before(g_owner, &on_scalar_before, 0, 0, "world/RelevanceScalar.before");
-        auto s_sc_a = gf::world::relevanceScalar::after(g_owner, &on_scalar_after, 0, 0, "world/RelevanceScalar.after");
-        auto s_av_b = gf::world::relevanceAvx2::before(g_owner, &on_avx2_before, 0, 0, "world/RelevanceAvx2.before");
-        auto s_av_a = gf::world::relevanceAvx2::after(g_owner, &on_avx2_after, 0, 0, "world/RelevanceAvx2.after");
-
-        if (!s_obs || !s_sc_b || !s_sc_a || !s_av_b || !s_av_a) {
-            KW_E("world.relevance_range: hook subscribe failed (obs=%d sc_b=%d sc_a=%d av_b=%d av_a=%d)",
-                 static_cast<int>(s_obs.status()), static_cast<int>(s_sc_b.status()), static_cast<int>(s_sc_a.status()),
-                 static_cast<int>(s_av_b.status()), static_cast<int>(s_av_a.status()));
+        const bool scalar = s_obs && link_in(kScalar, gf::world::relevanceScalar::address(), &distance_link<kScalar>,
+                                             "world/RelevanceScalar.relevance_range");
+        const bool avx2 = scalar && link_in(kAvx2, gf::world::relevanceAvx2::address(), &distance_link<kAvx2>,
+                                            "world/RelevanceAvx2.relevance_range");
+        if (!avx2) {
+            link_out(g_links);
+            KW_E("world.relevance_range: a hook did not go in (ObserverList %d, RelevanceScalar %s, RelevanceAvx2 %s)",
+                 static_cast<int>(s_obs.status()), scalar ? "in" : "not in", scalar ? "not in" : "not tried");
             trip_fault_detail("one of the relevance hooks did not go in (see kiln.log)", nullptr, nullptr);
             need_report = true;
             ok = false;
         } else {
             g_sub_obs = std::move(s_obs);
-            g_sub_sc_b = std::move(s_sc_b);
-            g_sub_sc_a = std::move(s_sc_a);
-            g_sub_av_b = std::move(s_av_b);
-            g_sub_av_a = std::move(s_av_a);
             g_hooked.store(true, std::memory_order_release);
             KW_I("world.relevance_range: hooked ObserverList, RelevanceScalar and RelevanceAvx2 (custom visibilityRange active)");
             need_report = true;
@@ -766,6 +765,7 @@ void relevance_range_resolve() {
     if (g_api && g_api->service) {
         const auto* hooks = static_cast<const KilnHooksApi*>(
             g_api->service(KilnStr{KILN_HOOKS_SERVICE, sizeof(KILN_HOOKS_SERVICE) - 1}, KILN_HOOKS_VERSION));
+        if (hooks && hooks->header.size >= offsetof(KilnHooksApi, raw_detour) + sizeof(void*)) g_hooks_api = hooks;
         if (!hooks || hooks->header.size < offsetof(KilnHooksApi, unsubscribe_owner_retiring) + sizeof(void*) ||
             !hooks->subscribe_owner_retiring ||
             hooks->subscribe_owner_retiring(g_owner, &on_owner_retiring, nullptr, &g_retire_handle) != KILN_OK)
