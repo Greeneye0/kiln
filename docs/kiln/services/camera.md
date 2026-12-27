@@ -50,22 +50,17 @@ server's visual (`Camera.Set`) at once.
 
 ## The rendered camera: GetVisual, Project, LookAt
 
-On a game client, `Camera.GetVisual()` (`camera.rendered_snapshot`, any thread) returns the camera the newest frame was
-really drawn with: after the game's own shake and extra rotation and after any kiln.camera override, with the
-frame's field of view, aspect ratio and near/far planes. It is the logical, unjittered main view (no anti-aliasing
-jitter, lens distortion or motion blur). Kiln reads it in the renderer's frame preparation, once per camera selection
-and only for the live client world's renderer (other views and previews are skipped), and keeps values only. It
-never waits: `Ok == false` with `SnapshotBusy` (a frame is being written that instant), `SnapshotStale` (older than
-250 ms: the game is paused or not drawing) or `NoCameraFrame` (no frame of the live client world yet, the world
-stopped, or the game's view is one v1 does not describe: a scaled camera, a lens outside 0.01 rad to pi - 0.01 rad, a
-rotation that is not a unit quaternion). `TargetSampleStep` names the client step whose positions the frame's camera
-was built from.
+On a client, `Camera.GetVisual()` (`camera.rendered_snapshot`, any thread) reads the latest main view after shake,
+extra rotation and overrides. It includes field of view, aspect and clip planes, without anti-aliasing jitter,
+lens distortion or motion blur. Kiln copies values once per selection as the live world's renderer prepares the frame.
+`TargetSampleStep` identifies the client step that supplied the positions. The read never waits. It returns
+`Ok == false` with `SnapshotBusy` during a write, `SnapshotStale` after 250 ms, or `NoCameraFrame` if the world
+has stopped, has no frame yet or uses an unsupported view (scale, a non-unit rotation or a field of view outside
+0.01 to π − 0.01 radians).
 
-`Render.Camera` prefers the rendered camera from the immediately preceding present if it is at most
-500 ms old. It falls back to the player's input camera. Distance comes from the input camera, or is
-zero when the rendered view has no fresh input sample. Check `Valid` before using the result.
-Neither camera read identifies the view in a [photo](scene-textures-and-surfaces.md#local-photos-since-10).
-The camera and the graphics recorder count frames independently.
+`Render.Camera` uses the preceding present's view if at most 500 ms old, otherwise the input camera.
+Check `Valid`. Distance comes from input or is zero on a rendered view without fresh input. The camera and
+recorder count frames independently, so neither read identifies the view in a [photo](scene-textures-and-surfaces.md#local-photos-since-10).
 
 `CameraVisualSnapshot.Project(point, viewportOrigin, viewportSize)` puts a world point on that frame's screen.
 The point must be strictly beyond the near plane and at or before the far plane. Within that depth range it keeps
@@ -636,10 +631,9 @@ What a mod sets here, it can read back by the same key (API contract, section 5;
 
 ## Clip planes on this client (since 1.0)
 
-Set both distances in metres, with a positive near distance and a larger far
-distance. The local camera lease can change just the planes or include a field
-of view. The usual lease priority, duration and owner cleanup apply. The game
-keeps its own planes outside the frame, and other players keep their own views.
+Set both distances in metres, with a positive near distance and a larger far distance. A local lease can
+also set the field of view. The usual priority, duration and owner cleanup apply. The game keeps its own
+planes outside the frame, and other players keep their own views.
 
 ```csharp
 var key = GateKey.World;
