@@ -58,7 +58,7 @@ internal static partial class StationModels
         return ShippedId(item) is { } id ? WithModel.BinarySearch(id) >= 0 : null;
     }
 
-    private static uint? ShippedId(string item)
+    internal static uint? ShippedId(string item)
     {
         // Match native Registry::lookup: debug name (case-insensitive), 36-char GUID, 0x hex id, or decimal id.
         if (ShippedByName().TryGetValue(item, out var byName)) return byName;
