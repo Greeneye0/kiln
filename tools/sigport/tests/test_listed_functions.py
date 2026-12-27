@@ -29,6 +29,8 @@ SHA = {"client": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add84
 
 # Leaf functions without a stack frame have no row in the exe's function table; the byte before them is padding or a return.
 LEAVES = {
+    "assets/ResourceRelease",
+    "build/TilePoll",
     "IsLocalPlayer",
     "abilities/AbilityTest",
     "body/InstanceSetTransformsThunk",

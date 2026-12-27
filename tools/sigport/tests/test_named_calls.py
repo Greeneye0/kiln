@@ -80,6 +80,20 @@ def rel_target(image, at):
 
 
 class Names(unittest.TestCase):
+    def test_shroud_map_and_loot_calls(self):
+        shared = {"world.shroudStep#update": "world.shroudUpdate", "world.shroudCreate#update": "world.shroudUpdate",
+                  "build.tileReads#firstPoll": "build.tilePoll", "build.tileReads#nextPoll": "build.tilePoll"}
+        client = {"world.shroudClientStep#update": "world.shroudUpdate", "ui.mapPictureJob#copy": "ui.mapPictureCopy",
+                  "ui.mapCanvasDraw#picture": "ui.mapPicture", "ui.survivalMeters#shroudMessage": "ui.hudShroudMessage",
+                  "ui.shroudSounds#deadly": "ui.playSound", "ui.shroudSounds#enter": "ui.playSoundPaused",
+                  "ui.mapInput#pinEditor": "ui.pinEditor", "ui.lootHud#itemView": "ui.itemView",
+                  "ui.itemDetail#textColumnEnd": "ui.frameEnd"}
+        for side in ("client", "server"):
+            found = {name: target["id"] for name, _, _, target in calls(side)}
+            for name, expected in (shared | client).items():
+                with self.subTest(side=side, name=name):
+                    self.assertEqual(expected if side == "client" or name in shared else None, found.get(name))
+
     def test_every_name_is_unique_and_goes_to_a_listed_function_of_its_side(self):
         for side in ("client", "server"):
             seen = set()

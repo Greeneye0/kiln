@@ -207,7 +207,7 @@ What a wrapper on a call cannot do:
 [Kiln's repository](https://github.com/frostdev-ops/kiln/issues): the function it is in, the function it calls, and what
 your mod does with it. A function with only one caller needs no name: wrap the function.
 
-Named calls have not run in the real game yet. Before this service existed, a server lab redirected 32 of these calls.
+The catalog has 123 named calls on the client and 39 on the server. The new calls still need a real game check. Before this service existed, a server lab redirected 32 of these calls.
 The places of the calls in the client were worked out from its exe and have never been compared with a running client.
 
 ## Hook ownership
