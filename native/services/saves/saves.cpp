@@ -24,6 +24,7 @@
 #include "world_save_identity.h"
 #include "loading_window.h"
 #include "saves_loading_internal.h"
+#include "furniture.h"
 #include "../world/kiln_world_lifetime_internal.h"
 #include <intrin.h>
 #include <shlobj.h>
@@ -1277,9 +1278,12 @@ void KILN_CALL t_loading_done(uint64_t seq) { g_loading.done(seq); }
 const KilnSavesLoadingInternalApi kLoadingTable = {{sizeof(KilnSavesLoadingInternalApi), KILN_SAVES_LOADING_INTERNAL_VERSION},
                                                    sizeof(KilnSavesLoadingInternalApi), 0, &t_loading_begin, &t_loading_done};
 
+// kiln.internal.saves.furniture (saves_furniture_internal.h): furniture the game has that holds items; null until the start has looked at the build.
+const KilnSavesFurnitureInternalApi* g_furniture = nullptr;
+
 // Kiln-internal tables for Kiln's managed services, handed over by name (Kiln's own services may resolve kiln.internal.*
 // names; the managed host may not): the Gate's two (0.2.0-dev.32), resolved through this service's KilnApi; this
-// service's own kiln.internal.saves.io (saves-io) and .loading, for Kiln.Saves; and kiln.world's
+// service's own kiln.internal.saves.io (saves-io), .loading and .furniture, for Kiln.Saves; and kiln.world's
 // kiln.internal.world.lifetime, whose retired() tells Kiln.Saves why a world object left. No other name.
 const void* KILN_CALL t_gate_table(KilnStr name, uint32_t min_version) {
     static std::atomic<const void*> records{nullptr}, net{nullptr};
@@ -1287,6 +1291,8 @@ const void* KILN_CALL t_gate_table(KilnStr name, uint32_t min_version) {
     if (n == KILN_SAVES_IO_INTERNAL_SERVICE) return min_version <= KILN_SAVES_IO_INTERNAL_VERSION ? &kIoTable : nullptr;
     if (n == KILN_SAVES_LOADING_INTERNAL_SERVICE)
         return min_version <= KILN_SAVES_LOADING_INTERNAL_VERSION ? &kLoadingTable : nullptr;
+    if (n == KILN_SAVES_FURNITURE_INTERNAL_SERVICE)
+        return min_version <= KILN_SAVES_FURNITURE_INTERNAL_VERSION ? g_furniture : nullptr;
     if (n == KILN_WORLD_LIFETIME_INTERNAL_SERVICE) {  // asked for each time: kiln.world publishes it, when it runs
         const void* t = g_api ? g_api->service(KilnStr{n.data(), n.size()}, KILN_WORLD_LIFETIME_INTERNAL_VERSION) : nullptr;
         return t && static_cast<const KilnServiceHeader*>(t)->version >= min_version ? t : nullptr;
@@ -1424,6 +1430,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         api->register_service(owner, KilnStr{KILN_SAVES_TERRAIN_SERVICE, sizeof(KILN_SAVES_TERRAIN_SERVICE) - 1},
                               &kTerrainTable) != KILN_OK)
         logf(KILN_LOG_WARN, "saves: kiln.build can't report its terrain pass; the save-size line comes without it");
+    g_furniture = ksaves::furniture::start(api, owner);
     KilnHandle h = 0;
     api->subscribe_world(owner, &on_world, nullptr, &h);
     g_log_time = static_cast<const KilnLogApi*>(api->service(KilnStr{KILN_LOG_SERVICE, sizeof(KILN_LOG_SERVICE) - 1}, 1));

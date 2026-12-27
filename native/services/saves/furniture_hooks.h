@@ -1,0 +1,269 @@
+// SPDX-License-Identifier: MIT
+// gate: binder saves (which placed pieces hold items, and what the game's chest writer and chest reader are handed for them; furniture.cpp installs it)
+#pragma once
+#include <algorithm>
+#include <atomic>
+#include <cstdint>
+#include <cstring>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <span>
+#include <vector>
+
+#include "furniture_record.h"
+
+// What the two places in the game's save code do for furniture that holds items (saves.furniture). Memory and function pointers in,
+// no Kiln API: tests/furniture_hooks_test.cpp runs it against a small game.
+namespace ksaves::furniture {
+
+// Where things are in what the game hands over (sigdb/symbols/server.d/furniture-save.json, gamedata.json). The save is the first word of a piece's
+// arguments, the world the first word of a load, a template's GUID the start of its row: the code read there has no offset.
+struct Places {
+    uint32_t piece_world = 0, piece_parts = 0, piece_id = 0, piece_turn = 0, piece_changed = 0;
+    uint32_t pieces = 0, pieces_room = 0, pieces_records = 0;        // the save's map from a piece's id to its record
+    uint32_t record_place = 0, record_turn = 0, record_block = 0;    // one handle of it: {family u8, place u16, turn u32, block*}
+    uint32_t block_first = 0;
+    uint32_t entity_template = 0, template_place = 0;
+    uint32_t parts_inventory = 0;                                    // which part is InventorySetup, u16, in the list of kinds
+    uint32_t load_stacks = 0;                                        // {first*, u64 count}
+    uint32_t world_templates = 0, templates_count = 0, template_size = 0;
+};
+inline constexpr uint32_t kHandleSize = 16;  // the game shifts by 4: part of the pattern
+
+// One part of a new entity, as the game's own list has it.
+struct Part {
+    uint32_t kind = 0, unused = 0;
+    const void* bytes = nullptr;
+    uint64_t size = 0;
+};
+static_assert(sizeof(Part) == 0x18);
+
+struct StoredPart {
+    uint32_t kind = 0;
+    std::vector<uint8_t> bytes;
+    bool operator==(const StoredPart&) const = default;
+};
+
+// A piece a mod gives storage: what it gets when it comes out of a save filled. The slots go into parts[setup] at slots_at.
+struct Rule {
+    Piece piece;
+    std::vector<StoredPart> parts;
+    uint32_t setup = 0, slots_at = 0;
+};
+
+// One state of the rules; never changed once it is in use.
+struct Rules {
+    std::vector<Piece> pieces;     // what comes back as itself now
+    std::vector<Rule> rules;       // the same, by the same index
+    std::vector<Guid> kept;        // every template that had storage since the start: a mod that goes while the game runs loses nobody's items
+    std::vector<Box> boxes;        // the game's storage boxes; places are looked up per world
+};
+
+struct Counts {
+    std::atomic<uint64_t> boxed{0}, returned{0}, stayed{0}, refused{0};
+};
+
+// The parts of the entity the reader is about to make. One a thread; the game copies them inside its call.
+struct NewParts {
+    static constexpr uint32_t kRoom = 32;
+    Part list[kRoom];
+    std::vector<uint8_t> setup;
+};
+
+class Furniture {
+public:
+    using FindRecord = uint64_t (*)(const void* map, const uint32_t* id);      // its place in the map; not below the room: none
+    using TakeOut = void (*)(void* save, void* handle, uint32_t id);
+    using PartOf = void* (*)(void* out16, const void* entity, uint16_t place);
+
+    Layout record;
+    Places at;
+    FindRecord find_record = nullptr;
+    TakeOut take_out = nullptr;
+    PartOf part_of = nullptr;
+    Counts counts;
+
+    // The rules from now on. Called rarely (a mod's blocks were read or went); the older ones stay in memory, since a save or a load on another
+    // thread may be reading them. False: nothing changed.
+    bool set(std::vector<Rule> rules, std::vector<Box> boxes) {
+        std::lock_guard lk(mu_);
+        auto next = std::make_unique<Rules>();
+        const Rules* now = all_.empty() ? nullptr : all_.back().get();
+        if (now) next->kept = now->kept;
+        for (const auto& r : rules) {
+            next->pieces.push_back(r.piece);
+            if (std::find(next->kept.begin(), next->kept.end(), r.piece.guid) == next->kept.end()) next->kept.push_back(r.piece.guid);
+        }
+        std::sort(next->kept.begin(), next->kept.end());
+        next->rules = std::move(rules);
+        next->boxes = boxes.empty() && now ? now->boxes : std::move(boxes);
+        if (now && same(*now, *next)) return false;
+        all_.push_back(std::move(next));
+        rules_.store(all_.back().get(), std::memory_order_release);
+        return true;
+    }
+
+    const Rules* rules() const { return rules_.load(std::memory_order_acquire); }
+
+    // ---- a save ----
+
+    // Whether this entity is a piece that may hold items. Asked for everything a save writes.
+    bool ours(const void* entity) const {
+        const Rules* r = rules();
+        if (!r || r->kept.empty() || !entity) return false;
+        const auto* info = load<const uint8_t*>(static_cast<const uint8_t*>(entity), at.entity_template);
+        return info && std::binary_search(r->kept.begin(), r->kept.end(), load<Guid>(info, 0));
+    }
+
+    // One piece's turn: write(family) runs the game's writer of that family. Returns what the last one returned.
+    template <class Write>
+    auto write(void* piece, const void* entity, uint8_t own, Write&& write_family) {
+        Turn<Write> turn{*this, static_cast<uint8_t*>(piece), entity, write_family};
+        return write_piece(turn, own, record.chest_family);
+    }
+
+    // ---- a load ----
+
+    // Before the chest reader makes its entity: a box that was a piece of furniture gets that piece's template and the parts a chest has beyond it.
+    // False: nothing changed, it is the box the file says.
+    bool bring_back(uint8_t* rec, const uint8_t* load_state, uint8_t* guid, const Part*& list, uint64_t& count, NewParts& room) {
+        const Rules* r = rules();
+        if (!r || r->pieces.empty() || !rec || !load_state || !guid || !list || !count) return false;
+        const auto* stacks = load<const uint8_t*>(load_state, at.load_stacks);
+        const auto stack_count = load<uint64_t>(load_state, at.load_stacks + 8);
+        if (!stacks && stack_count) return false;
+        if (!record.stack_size || stack_count > UINT32_MAX) return false;
+        const auto back = comes_back(rec, record, load<Guid>(guid, 0), r->boxes, r->pieces, {stacks, static_cast<size_t>(stack_count * record.stack_size)});
+        if (!back) return false;
+        const Rule& rule = r->rules[static_cast<size_t>(back->piece - r->pieces.data())];
+        // The template has to be in this world, or the game would make nothing at all; and all its parts have to fit.
+        if (!place_of(load<const uint8_t*>(load_state, 0), back->piece->guid) || count + rule.parts.size() > NewParts::kRoom || rule.setup >= rule.parts.size() ||
+            rule.slots_at >= rule.parts[rule.setup].bytes.size()) {
+            counts.stayed.fetch_add(1, std::memory_order_relaxed);
+            return false;
+        }
+        std::memcpy(room.list, list, static_cast<size_t>(count) * sizeof(Part));
+        uint64_t n = count;
+        for (size_t i = 0; i < rule.parts.size(); ++i) {
+            const auto& p = rule.parts[i];
+            if (std::any_of(list, list + count, [&](const Part& has) { return has.kind == p.kind; })) continue;
+            const void* bytes = p.bytes.data();
+            if (i == rule.setup) {
+                room.setup = p.bytes;
+                room.setup[rule.slots_at] = back->slots;
+                bytes = room.setup.data();
+            }
+            room.list[n++] = {p.kind, 0, bytes, p.bytes.size()};
+        }
+        set_pages(rec, record, back->pages);
+        std::memcpy(guid, back->piece->guid.data(), sizeof(Guid));
+        list = room.list;
+        count = n;
+        counts.returned.fetch_add(1, std::memory_order_relaxed);
+        return true;
+    }
+
+    // A template's place in a world + 1, as a record names it; 0: not in it.
+    uint16_t place_of(const uint8_t* world, const Guid& guid) {
+        if (!world) return 0;
+        const auto* rows = load<const uint8_t*>(world, at.world_templates);
+        const auto count = load<uint64_t>(world, at.world_templates + at.templates_count);
+        if (!rows || !count || count >= UINT16_MAX) return 0;
+        std::lock_guard lk(places_mu_);
+        const auto row = [&](uint64_t i) { return rows + i * at.template_size; };
+        const auto it = std::find_if(places_.begin(), places_.end(), [&](const Known& k) { return k.guid == guid; });
+        // a world's list only grows, but another world has another one: what is remembered is looked at before it is used
+        if (it != places_.end() && it->place <= count && load<Guid>(row(it->place - 1), 0) == guid) return it->place;
+        for (uint64_t i = 0; i < count; ++i) {
+            if (load<Guid>(row(i), 0) != guid || load<uint16_t>(row(i), at.template_place) != i) continue;
+            const auto place = static_cast<uint16_t>(i + 1);
+            if (it != places_.end()) it->place = place;
+            else places_.push_back({guid, place});
+            return place;
+        }
+        return 0;
+    }
+
+private:
+    struct Known {
+        Guid guid;
+        uint16_t place;
+    };
+
+    // The game's functions as write_piece wants them.
+    template <class Write>
+    struct Turn {
+        Furniture& f;
+        uint8_t* piece;
+        const void* entity;
+        Write& write_family;
+        bool boxed_now = false;
+
+        uint8_t* save() const { return load<uint8_t*>(piece, 0); }
+        uint32_t id() const { return load<uint32_t>(piece, f.at.piece_id); }
+        uint8_t* handle() const {
+            const auto* map = save() + f.at.pieces;
+            const uint32_t who = id();
+            const auto i = f.find_record(map, &who);
+            return i < load<uint64_t>(map, f.at.pieces_room) ? load<uint8_t*>(map, f.at.pieces_records) + i * kHandleSize : nullptr;
+        }
+        std::optional<uint8_t> saved() const {
+            const auto* h = handle();
+            return h ? std::optional(load<uint8_t>(h, 0)) : std::nullopt;
+        }
+        bool due() const {
+            const auto* h = handle();
+            return !h || (load<uint32_t>(piece, f.at.piece_changed) && load<uint32_t>(h, f.at.record_turn) != load<uint32_t>(piece, f.at.piece_turn));
+        }
+        bool has_room() const {
+            const void* found[2] = {};
+            const auto* kinds = load<const uint8_t*>(piece, f.at.piece_parts);
+            if (!kinds) return false;
+            f.part_of(found, entity, load<uint16_t>(kinds, f.at.parts_inventory));
+            return found[0] != nullptr;
+        }
+        void drop() {
+            if (auto* h = handle()) f.take_out(save(), h, id());
+        }
+        auto write(uint8_t family) {
+            const bool written = due();
+            boxed_now = false;
+            auto r = write_family(family);
+            if (written && family == f.record.chest_family) name_box();
+            return r;
+        }
+        template <class R>
+        bool boxed(const R&) const { return boxed_now; }
+
+        void name_box() {
+            const auto* h = handle();
+            if (!h || load<uint8_t>(h, 0) != f.record.chest_family) return;  // it is outside a base, or was refused
+            auto* rec = load<uint8_t*>(h, f.at.record_block) + f.at.block_first + load<uint16_t>(h, f.at.record_place) * f.record.size;
+            const auto c = contents(rec, f.record);
+            if (!c || !c->needs_box()) return;
+            const Rules* r = f.rules();
+            std::vector<Box> boxes = r->boxes;
+            const auto* world = load<const uint8_t*>(piece, f.at.piece_world);
+            for (auto& b : boxes) b.place = f.place_of(world, b.guid);
+            boxed_now = write_as_box(rec, f.record, boxes, c->pages);
+            (boxed_now ? f.counts.boxed : f.counts.refused).fetch_add(1, std::memory_order_relaxed);
+        }
+    };
+
+    static bool same(const Rules& a, const Rules& b) {
+        const auto piece = [](const Piece& x, const Piece& y) { return x.item == y.item && x.guid == y.guid && x.slots == y.slots; };
+        return a.kept == b.kept &&
+               std::equal(a.rules.begin(), a.rules.end(), b.rules.begin(), b.rules.end(),
+                          [&](const Rule& x, const Rule& y) { return piece(x.piece, y.piece) && x.parts == y.parts && x.setup == y.setup && x.slots_at == y.slots_at; }) &&
+               std::equal(a.boxes.begin(), a.boxes.end(), b.boxes.begin(), b.boxes.end(),
+                          [](const Box& x, const Box& y) { return x.guid == y.guid && x.slots == y.slots; });
+    }
+
+    std::mutex mu_, places_mu_;
+    std::vector<std::unique_ptr<const Rules>> all_;
+    std::atomic<const Rules*> rules_{nullptr};
+    std::vector<Known> places_;
+};
+
+}  // namespace ksaves::furniture

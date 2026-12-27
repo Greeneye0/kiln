@@ -203,18 +203,21 @@ void reading() {
 struct Game {
     std::vector<Stack> holds;
     uint32_t page_count = 6;
-    bool chest_refuses = false, in_base = true, changed = true, box_done = false, broken = false;
+    bool room = true;  // it has an inventory at all
+    bool chest_refuses = false, in_base = true, changed = true, box_done = false, broken = false, logged = false;
     struct Record { uint8_t family; std::vector<Stack> stacks; uint16_t place; };
     std::optional<Record> record;
     int drops = 0;
 
     std::optional<uint8_t> saved() const { return record ? std::optional(record->family) : std::nullopt; }
     bool due() const { return changed; }
+    bool has_room() const { return room; }
     void drop() { record.reset(); ++drops; }
     int write(uint8_t family) {
         box_done = false;
         if (record && record->family != family) { broken = true; return 1; }  // the real one writes past the record here
         if (record && !changed) return 0;
+        logged |= family == kAt.chest_family && !room;  // "a container without an inventory" in the game's log
         if (!in_base) { record.reset(); return 0; }
         if (family != kAt.chest_family) { record = Record{family, {}, 77}; return 0; }
         if (chest_refuses) { record.reset(); return 0x15; }
@@ -266,6 +269,15 @@ void saving() {
         g.in_base = false;
         g.save(own);
         check(!g.record, n + "outside a base the game saves nothing, as for its own chests");
+        g.in_base = true;
+        g.save(own);
+        g.room = false;
+        g.holds.clear();
+        g.save(own);
+        check(g.record && g.record->family == own, n + "its inventory is taken off again: saved as what it is, the box is gone");
+        g.save(own);
+        check(g.record && g.record->family == own, n + "one that never got an inventory: the game's own writer alone");
+        check(!g.logged, n + "the chest's writer never sees a piece without an inventory");
         check(!g.broken, n + "no writer ever met another part's record");
     }
 }
