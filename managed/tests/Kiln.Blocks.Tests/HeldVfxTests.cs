@@ -253,6 +253,108 @@ public sealed class HeldVfxTests
         }
     }
 
+    // Base_Orb in the game's catalog has radius, lifetime, scaleMultiplier and color at words 0 through 3.
+    private const string Orb = "081baeeb-9e25-4eda-82a9-57307bfda3dd";
+
+    private static void CheckValues(JsonNode template, JsonNode values, int color, int size, int number)
+    {
+        Assert.Equal([Vfx.TemplateParametersComponent, Vfx.EntityParametersComponent],
+            template["addComponents"]!.AsArray().Select(x => (string)x!));
+        Assert.False((bool)template["fields"]!["VfxParametersOverwriteComponent.useVfxDefaultParameters"]!);
+        foreach (var component in new[] { Vfx.TemplateParametersComponent, Vfx.EntityParametersComponent })
+        {
+            Assert.Equal(0xff302010u, (uint)values[$"{component}.parameters.data[{color}]"]!);
+            Assert.Equal(BitConverter.SingleToUInt32Bits(2f), (uint)values[$"{component}.parameters.data[{size}]"]!);
+            Assert.Equal(BitConverter.SingleToUInt32Bits(3f), (uint)values[$"{component}.parameters.data[{number}]"]!);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Each_lit_hand_gets_the_game_or_mod_effects_own_play_values(bool pair, bool moving)
+    {
+        var mod = Mod();
+        mod.Handles["burst"] = Compiler.Lower(mod, "burst", new VfxBlock { Particles = [new ParticleBlock { Burst = 8, Lifetime = 0.5f }] }).Handle;
+        foreach (var source in new[] { "burst", Orb, "game:Base_Orb" })
+        {
+            var own = source == "burst";
+            var vfx = new VfxRef(source) { Tint = "#102030", Size = 2, Parameters = new() { [own ? "speed" : "radius"] = 3f } };
+            var visual = new VisualBlock { Vfx = vfx, Animated = moving ? new AnimatedModel { Model = "blade", Graph = "turn" } : null };
+            var low = Compiler.Lower(mod, "light", new WeaponBlock { Name = "Light", Class = pair ? WeaponClass.Daggers : WeaponClass.Sword, Visual = visual }).Low;
+            var root = moving ? "held-test.light.moving" : pair ? Pair : Name;
+            if (pair) Assert.Null(Template(low, root)["addComponents"]);
+            var hands = pair ? new[] { root + ".r", root + ".l" } : [root];
+            Assert.Equal(source == "game:Base_Orb" ? hands.Length : 0, low.VfxLates.Count);
+            for (var i = 0; i < hands.Length; i++)
+            {
+                var t = Template(low, hands[i]);
+                if (moving) Assert.Equal(Vfx.TemplateParametersComponent, (string?)Assert.Single(t["removeComponents"]!.AsArray()));
+                var values = t["fields"]!;
+                if (source == "game:Base_Orb")
+                {
+                    Assert.Equal("none", (string?)values[Effect]);
+                    var (late, rules) = low.VfxLates[i];
+                    var start = new uint[16];
+                    start[1] = BitConverter.SingleToUInt32Bits(7f + i);
+                    late.Fill(new VfxResolved(Guid.Parse(Orb), start, null));
+                    Assert.Equal(start[1], (uint)rules["VfxParametersTemplateComponent.parameters.data[1]"]!);
+                    values = rules;
+                }
+                if (own) CheckValues(t, values, 0, 1, 2);
+                else
+                {
+                    Assert.Equal(Orb, (string?)values[Effect]);
+                    CheckValues(t, values, 3, 2, 0);
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void Two_items_sharing_a_game_effect_keep_their_own_values_and_a_dark_hand_gets_none()
+    {
+        var mod = Mod();
+        Lowered PairWith(string key, string tint) => Compiler.Lower(mod, key, new WeaponBlock
+        {
+            Name = key, Class = WeaponClass.Daggers,
+            Visual = new VisualBlock { Vfx = VfxRef.Game("Base_Orb") with { Slot = VfxSlot.LeftHand, Tint = tint } }
+        }).Low;
+        var red = PairWith("red", "#ff0000");
+        var blue = PairWith("blue", "#0000ff");
+        var start = new uint[16];
+        var orb = new VfxResolved(Guid.Parse(Orb), start, null);
+        var (redLate, redRules) = Assert.Single(red.VfxLates);
+        var (blueLate, blueRules) = Assert.Single(blue.VfxLates);
+        redLate.Fill(orb);
+        blueLate.Fill(orb);
+        Assert.Equal(0u, start[3]);
+        Assert.Equal(0xff0000ffu, (uint)redRules["VfxParametersOverwriteComponent.parameters.data[3]"]!);
+        Assert.Equal(0xffff0000u, (uint)blueRules["VfxParametersOverwriteComponent.parameters.data[3]"]!);
+        Assert.Null(Template(red, "held-test.red.held.pair.r")["addComponents"]);
+        Assert.NotNull(Template(red, "held-test.red.held.pair.l")["addComponents"]);
+    }
+
+    [Fact]
+    public void Seconds_fills_a_game_duration_and_zone_only_loops_and_bad_parameters_still_fail()
+    {
+        var timed = new VfxRef("0d098459-fe55-4e87-aba2-811afb941a8a") { Seconds = 4 };
+        var fields = Template(Weapon(Mod(), WeaponClass.Sword, timed))["fields"]!;
+        Assert.Equal(BitConverter.SingleToUInt32Bits(4), (uint)fields["VfxParametersTemplateComponent.parameters.data[1]"]!);
+        var loop = Assert.Throws<BlockError>(() => Weapon(Mod(), WeaponClass.Sword, timed with { Loop = true }));
+        Assert.Contains("visual.vfx.loop", loop.Message);
+        Assert.Contains("only a zone's VFX loops", loop.Message);
+        var bad = new VfxRef(Orb) { Parameters = new() { ["unknown"] = 3f } };
+        var error = Assert.Throws<BlockError>(() => Weapon(Mod(), WeaponClass.Sword, bad));
+        Assert.Contains("visual.vfx.parameters", error.Message);
+        Assert.Contains("radius", error.Message);
+        var late = Assert.Single(Weapon(Mod(), WeaponClass.Sword, bad with { Name = "game:Base_Orb" }).VfxLates);
+        Assert.Throws<ArgumentException>(() => late.Late.Fill(new VfxResolved(Guid.Parse(Orb), null, null)));
+        Assert.Null(late.Rules[Effect]);
+    }
+
     [Theory]
     [InlineData("visual.vfx")]
     [InlineData("slot.visual.vfx")]
@@ -272,6 +374,6 @@ public sealed class HeldVfxTests
         low.RunAfterCommitForTests();
         var warning = Assert.Single(mod.Warnings);
         Assert.Contains($"armor hat, {field}", warning);
-        Assert.Contains("can't sit on armor yet", warning);
+        Assert.Contains("use look.vfx", warning);
     }
 }

@@ -51,7 +51,8 @@ public sealed record VisualBlock : IBlock
     /// <summary>A VFX on the held model or a placed prop or station. Since 1.0 the model follows its starter's hand or arm.
     /// Both daggers carry the effect unless <see cref="VfxRef.Slot"/> selects the left or right hand. Set <see cref="VfxRef.Offset"/>
     /// to zero for the origin, or omit it to keep the template's offset (0.8 m along local Y on a rigid item).
-    /// Armor loads without the effect and warns once. On timed stations this ignores
+    /// Since 1.0 each lit model takes the effect's tint, size and named parameters. For worn armor use <c>look.vfx</c>.
+    /// Armor loads without this held effect and warns once. On timed stations this ignores
     /// the crafting toggle. Choose one of this effect, <see cref="PropBlock.Light"/> or <see cref="RunningBlock.Vfx"/>. A VFX of what happens goes on that: an on-hit, a status, an effect.</summary>
     [ClientsModWhen(VfxRef.OwnName)]
     public VfxRef? Vfx { get; init; }
