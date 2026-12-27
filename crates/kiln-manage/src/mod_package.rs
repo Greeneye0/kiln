@@ -603,29 +603,26 @@ pub(crate) fn registry_input(_: &Path, _: &str, _: bool) -> Result<Option<serde_
     Err(Error::new(ErrorCode::Unsupported, ".kiln needs zip support"))
 }
 
-/// (0.2.0-dev.32.25) The files of a package whose names `want` takes, read without extracting anything (what a mod
-/// does to characters, server::effects).
+/// Visit selected entries one at a time. Never retain a package's combined DLL and JSON bytes.
 #[cfg(feature = "zip")]
-pub(crate) fn read_files(path: &Path, want: &dyn Fn(&str) -> bool) -> Result<Vec<(String, Vec<u8>)>> {
+pub(crate) fn visit_files(path: &Path, want: &dyn Fn(&str) -> bool,
+    mut visit: impl FnMut(String, &mut dyn std::io::Read) -> Result<()>) -> Result<()> {
     use std::io::Read;
     let mut zip = archive(path)?;
-    let mut out = Vec::new();
-    let mut budget = crate::mod_size::INSPECT;
     for i in 0..zip.len() {
         let entry = zip.by_index(i).map_err(zip_error)?;
         let name = entry.name().map_err(zip_error)?.into_owned();
         if entry.is_dir() || !want(&name) { continue; }
         let size = entry.size();
-        budget = budget.checked_sub(size).ok_or_else(|| Error::invalid("The files selected for inspection exceed 512 MiB."))?;
-        let mut bytes = Vec::new();
-        entry.take(size.saturating_add(1)).read_to_end(&mut bytes)?;
-        if bytes.len() as u64 != size { return Err(Error::invalid(format!(".kiln entry size mismatch: {name}"))); }
-        out.push((name, bytes));
+        let mut reader = entry.take(size.saturating_add(1));
+        visit(name, &mut reader)?;
+        if reader.limit() != 1 { return Err(Error::invalid(".kiln entry size mismatch")); }
     }
-    Ok(out)
+    Ok(())
 }
 #[cfg(not(feature = "zip"))]
-pub(crate) fn read_files(_: &Path, _: &dyn Fn(&str) -> bool) -> Result<Vec<(String, Vec<u8>)>> {
+pub(crate) fn visit_files(_: &Path, _: &dyn Fn(&str) -> bool,
+    _: impl FnMut(String, &mut dyn std::io::Read) -> Result<()>) -> Result<()> {
     Err(Error::new(ErrorCode::Unsupported, ".kiln needs zip support"))
 }
 
@@ -815,7 +812,7 @@ pub fn content_files(_: &Path, _: &[&str], _: usize, _: u64) -> Result<Vec<(Stri
 
 /// The mod id the kiln.mod.json of a mod (its folder, or its package, unchecked: [`peek`]) says.
 pub fn id_of(path: &Path) -> Option<String> {
-    let manifest = if path.is_dir() { std::fs::read(path.join(crate::manifest::KILN_MANIFEST)).ok()? } else { peek(path, 4 << 20)?.1? };
+    let manifest = if path.is_dir() { crate::quick::read_in_memory(&path.join(crate::manifest::KILN_MANIFEST)).ok()? } else { peek(path, 4 << 20)?.1? };
     crate::manifest::parse_kiln(&crate::manifest::decode_text(&manifest)).ok().map(|m| m.id)
 }
 

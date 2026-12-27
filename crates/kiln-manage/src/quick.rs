@@ -25,6 +25,50 @@ pub const MAX_IMPORT_FILE: u64 = crate::mod_size::FILE;
 pub const MAX_IMPORT_ENTRIES: usize = 10_000;
 pub const MAX_IMPORT_DEPTH: usize = 32;
 
+fn is_loose_dll(path: &Path) -> bool {
+    // Detection also treats a file named exactly ".dll" as a DLL.
+    path.file_name().and_then(|n| n.to_str()).and_then(|n| n.rsplit_once('.'))
+        .is_some_and(|(_, e)| e.eq_ignore_ascii_case("dll") || e.eq_ignore_ascii_case("asi"))
+}
+
+fn needs_memory(path: &Path) -> bool {
+    let metadata = path.file_name().and_then(|n| n.to_str()).is_some_and(|n| [
+        "kiln.mod.json", "native.json", "mod.json", "extended.mod.json", "kiln-modpack.json",
+        "dinput8-chain.ini", "Native-Plugin.ini", "cook.json", "flame.json", "shroudtopia.json",
+    ].iter().any(|s| n.eq_ignore_ascii_case(s)));
+    is_loose_dll(path) || metadata
+}
+
+fn memory_limit_error(path: &Path) -> Error {
+    if is_loose_dll(path) {
+        limit_error("dll", "Loose DLL or ASI file is too large (limit: 512 MiB).")
+    } else {
+        limit_error("memoryFile", "This file must fit in memory (limit: 512 MiB).")
+    }
+}
+
+pub(crate) fn check_memory_limit(path: &Path, len: u64) -> Result<()> {
+    if len > crate::mod_size::INSPECT && needs_memory(path) { return Err(memory_limit_error(path)); }
+    Ok(())
+}
+
+/// Some engine companions are identified only when a mod is placed. Bound those reads too.
+pub(crate) fn read_in_memory(path: &Path) -> Result<Vec<u8>> {
+    use std::io::Read;
+    let io = |e| crate::util::io_at(path, "reading")(e);
+    let file = std::fs::File::open(path).map_err(io)?;
+    let size = file.metadata().map_err(io)?.len();
+    if size > crate::mod_size::INSPECT { return Err(memory_limit_error(path)); }
+    let mut bytes = Vec::with_capacity(size as usize);
+    file.take(crate::mod_size::INSPECT + 1).read_to_end(&mut bytes).map_err(io)?;
+    if bytes.len() as u64 > crate::mod_size::INSPECT { return Err(memory_limit_error(path)); }
+    Ok(bytes)
+}
+
+pub(crate) fn limit_error(kind: &'static str, msg: impl Into<String>) -> Error {
+    Error::new(ErrorCode::Refused, msg).with_detail(serde_json::json!({ "importLimit": kind }))
+}
+
 #[doc(hidden)]
 pub fn import_is_link(meta: &std::fs::Metadata) -> bool {
     #[cfg(windows)] {
@@ -81,10 +125,7 @@ pub(crate) fn preflight(path: &Path, package: Option<&Path>, progress: &mut dyn 
         } else {
             bytes = bytes.saturating_add(m.len());
             crate::mod_size::file_size(m.len())?;
-            // Loose DLLs are parsed in memory during detection. A package's assets stay inside the zip.
-            if m.len() > crate::mod_size::INSPECT && p.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("dll") || ext.eq_ignore_ascii_case("asi")) {
-                return Err(Error::new(ErrorCode::Refused, "Kiln can inspect DLLs up to 512 MiB."));
-            }
+            check_memory_limit(&p, m.len())?;
             if bytes > MAX_IMPORT_BYTES {
                 return Err(Error::new(ErrorCode::Refused, format!("The mod is larger than {} GiB.", MAX_IMPORT_BYTES >> 30)));
             }

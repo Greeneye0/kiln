@@ -308,7 +308,7 @@ fn detect_dll_with_game(
 ) -> Detected {
     let p = path.display().to_string();
     let stem_id = id_from_name(path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default().as_str());
-    let bytes = match std::fs::read(path) {
+    let bytes = match crate::quick::read_in_memory(path) {
         Ok(b) => b,
         Err(e) => return Detected { kind: DetectKind::Unknown, path: p, id: None, version: None, name: None, reason: e.to_string(), items: vec![], asi_omit: vec![], engine: None, inventory: None },
     };
@@ -593,7 +593,7 @@ fn is_kiln_builtin_plugin_file(path: &Path) -> bool {
     if !low.ends_with(".dll") {
         return false;
     }
-    let Ok(bytes) = std::fs::read(path) else {
+    let Ok(bytes) = crate::quick::read_in_memory(path) else {
         return false;
     };
     let Ok(info) = crate::pe::parse(&bytes) else {
@@ -892,7 +892,7 @@ fn detect_kiln_runtime_folder(dir: &Path) -> Option<String> {
                 return true;
             }
             name.eq_ignore_ascii_case("dinput8.dll")
-                && std::fs::read(&p).ok().is_some_and(|b| crate::pe::classify_bytes(&b).kind == crate::pe::ProxyKind::Kiln)
+                && crate::quick::read_in_memory(&p).ok().is_some_and(|b| crate::pe::classify_bytes(&b).kind == crate::pe::ProxyKind::Kiln)
         });
         if only_runtime_siblings {
             return Some(if has_file_ignoring_case(dir, "KILN-SERVER-README.txt") {
@@ -968,7 +968,7 @@ pub fn runtime_dll_entries(dirs: &DataDirs) -> Vec<(LibraryRef, String)> {
             || is_bundled_engine_runtime_dll_name(&low)
             || (is_managed_runtime_dll_name(&low)
                 && !dll_path.is_symlink()
-                && std::fs::read(&dll_path)
+                && crate::quick::read_in_memory(&dll_path)
                     .ok()
                     .is_some_and(|b| crate::pe::code_facts(&b).is_ok_and(|f| f.managed)));
         if matched {
@@ -1107,7 +1107,7 @@ pub(crate) const XHL_CORE_ID: &str = "xhl-core";
 /// name the DLL itself names) takes that folder's name; any other the package's name without its version.
 /// `package`: the folder holding the DLL; `package_name`: what the package is called (an archive's file name).
 fn package_dll_identity(dll: &Path, package: &Path, package_name: &str) -> (String, String) {
-    if std::fs::read(dll).is_ok_and(|b| is_xhl_core(&b)) {
+    if crate::quick::read_in_memory(dll).is_ok_and(|b| is_xhl_core(&b)) {
         return (XHL_CORE_ID.into(), "XHL-Core".into());
     }
     let mut folders: Vec<PathBuf> = std::fs::read_dir(package).into_iter().flatten().flatten().map(|e| e.path())
@@ -1550,7 +1550,7 @@ pub(crate) fn native_bundle_proxy(dir: &Path) -> Option<PathBuf> {
     }
     let mut proxies = crate::engines::dlls_in(dir).into_iter().filter(|p| {
         crate::engines::is_proxy_name(&file_name(p)) && detect_dll(p).kind == DetectKind::BareDll
-            && std::fs::read(p).ok().and_then(|b| crate::pe::parse(&b).ok())
+            && crate::quick::read_in_memory(p).ok().and_then(|b| crate::pe::parse(&b).ok())
                 .is_some_and(|info| info.exports.iter().any(|e| e == crate::pe::DINPUT8_EXPORT))
     });
     let p = proxies.next()?;
@@ -1658,7 +1658,7 @@ fn native_companion(path: &Path, proxy: &Path) -> bool {
 fn package_chain(dir: &Path, primary: &str, report: &mut ImportReport, label: &str) -> Vec<String> {
     let mut dlls = vec![primary.to_string()];
     let Some(ini) = crate::mixed_inventory::file_ignoring_case(dir, crate::paths::game::EMF_CHAIN) else { return dlls };
-    let Ok(bytes) = std::fs::read(&ini) else { return dlls };
+    let Ok(bytes) = crate::quick::read_in_memory(&ini) else { return dlls };
     if bytes.len() > crate::chain::MAX_BYTES {
         report.skipped.push(Skipped { path: label.into(), reason: "dinput8-chain.ini exceeds the chain size limit".into() });
         return dlls;
@@ -3518,7 +3518,7 @@ fn import_item(dirs: &DataDirs, d: &Detected, src: &Path, base_real: &Path, from
                 return Ok(());
             };
             let file = file_name(&dll);
-            let proxy = std::fs::read(&dll).ok().and_then(|b| crate::pe::parse(&b).ok()).is_some_and(|i| i.exports.iter().any(|x| x == crate::pe::DINPUT8_EXPORT));
+            let proxy = crate::quick::read_in_memory(&dll).ok().and_then(|b| crate::pe::parse(&b).ok()).is_some_and(|i| i.exports.iter().any(|x| x == crate::pe::DINPUT8_EXPORT));
             let tmp = TempDir::new(&staging_parent, "import")?;
             let work = tmp.path().join("m");
             let mut size = copy_mod_tree(src, &work)?;
@@ -3534,7 +3534,7 @@ fn import_item(dirs: &DataDirs, d: &Detected, src: &Path, base_real: &Path, from
             }
             let dlls = package_chain(&work, &file, report, &d.path);
             // the DLL's own file version when it carries one, so the Library and quick::merge can tell builds apart
-            let version = std::fs::read(work.join(&file)).ok().and_then(|b| dll_file_version(&b)).unwrap_or_else(|| "0.0.0".into());
+            let version = crate::quick::read_in_memory(&work.join(&file)).ok().and_then(|b| dll_file_version(&b)).unwrap_or_else(|| "0.0.0".into());
             let manifest = serde_json::json!({
                 "format": 1, "id": id, "name": name, "version": version,
                 "description": format!("Generated by Kiln from {file} and the files next to it{}", if proxy { " (a dinput8 proxy, chain-loaded in DllMain)" } else { "" }),
@@ -3628,7 +3628,7 @@ fn import_item(dirs: &DataDirs, d: &Detected, src: &Path, base_real: &Path, from
             let shown = d.name.clone().unwrap_or_else(|| file.clone());
             let primary_in_work = work.join(primary_rel.replace('/', std::path::MAIN_SEPARATOR_STR));
             let version = if d.kind == DetectKind::Emf { "0.0.0".to_string() } else {
-                std::fs::read(&primary_in_work).ok().and_then(|b| dll_file_version(&b)).unwrap_or_else(|| "0.0.0".into())
+                crate::quick::read_in_memory(&primary_in_work).ok().and_then(|b| dll_file_version(&b)).unwrap_or_else(|| "0.0.0".into())
             };
             let (kind, manifest_name, text) = if d.kind == DetectKind::Emf {
                 (ModKind::Emf, EMF_MANIFEST, serde_json::json!({
@@ -3636,7 +3636,7 @@ fn import_item(dirs: &DataDirs, d: &Detected, src: &Path, base_real: &Path, from
                     "description": format!("Generated by Kiln from {file}"),
                 }))
             } else {
-                let proxy = std::fs::read(src).ok().and_then(|b| crate::pe::parse(&b).ok()).is_some_and(|i| i.exports.iter().any(|x| x == crate::pe::DINPUT8_EXPORT));
+                let proxy = crate::quick::read_in_memory(src).ok().and_then(|b| crate::pe::parse(&b).ok()).is_some_and(|i| i.exports.iter().any(|x| x == crate::pe::DINPUT8_EXPORT));
                 let dlls = package_chain(&work, &primary_rel, report, &d.path);
                 if bundled && has_package_data(&work, &primary_in_work) {
                     report.note(&d.path, format!("{shown}: native companion files stay beside {file}; DLLs from the package's dinput8-chain.ini are loaded by Kiln, without changing the game's chain file"));
@@ -4102,10 +4102,7 @@ pub fn replace_dll(dirs: &DataDirs, profile_id: &str, from: &LibraryRef, file: &
     if !file.is_file() || !file.extension().is_some_and(|x| x.eq_ignore_ascii_case("dll")) {
         return Err(Error::invalid("Choose one .dll file."));
     }
-    use std::io::Read;
-    let mut bytes = Vec::new();
-    std::fs::File::open(file)?.take(crate::mod_size::INSPECT + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > crate::mod_size::INSPECT { return Err(Error::invalid("DLL is too large (limit: 512 MiB).")); }
+    let bytes = crate::quick::read_in_memory(file)?;
     if !crate::pe::is_pe64_dll(&bytes) { return Err(Error::invalid("Choose a 64-bit Windows DLL.")); }
     let folder = path_of(dirs, from)?;
     crate::quick::validate_import_path(&folder)?;

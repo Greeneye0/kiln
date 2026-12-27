@@ -670,7 +670,7 @@ pub fn is_xhl_plugin(dir: &Path) -> bool {
     if dll.contains('/') { return false; }
     let Some(path) = file_ignoring_case(dir, &dll) else { return true };
     let exports = std::fs::metadata(&path).ok().filter(|m| m.len() <= 512 << 20)
-        .and_then(|_| std::fs::read(&path).ok()).and_then(|b| crate::pe::parse(&b).ok()).map(|pe| pe.exports);
+        .and_then(|_| crate::quick::read_in_memory(&path).ok()).and_then(|b| crate::pe::parse(&b).ok()).map(|pe| pe.exports);
     exports.is_none_or(|e| e.iter().any(|x| x.len() >= 3 && x[..3].eq_ignore_ascii_case("xhl")))
 }
 
@@ -2307,7 +2307,7 @@ fn put_back(dirs: &DataDirs, game: &Path, r: &Placement, rel: &str) -> Result<()
     for source in placed_sources(dirs, r) {
         let from = source.join(rel);
         if refuse_symlink_path(&dirs.root, &from).is_err() || !std::fs::symlink_metadata(&from).is_ok_and(|m| m.is_file()) { continue; }
-        let bytes = std::fs::read(&from).map_err(io_at(&from, "reading"))?;
+        let bytes = crate::quick::read_in_memory(&from)?;
         if crate::hash::sha256_hex(&bytes) != *want { continue; }
         return crate::util::write_atomic_exclusive(&to, &bytes);
     }
@@ -2469,7 +2469,7 @@ pub(crate) fn carry_in(game: &Path, kind: ModKind, id: &str, c: &Carry, staged: 
         let to = staged.join(rel);
         // the library's own file, or a library file where a folder of the path would be, keeps that path
         let blocked = rel.match_indices('/').any(|(i, _)| staged.join(&rel[..i]).is_file());
-        let dangling = rel.eq_ignore_ascii_case(XHL_PLUGIN_INI) && std::fs::read(c.from.join(rel)).ok().and_then(|b| xhl_ini_dll(&b))
+        let dangling = rel.eq_ignore_ascii_case(XHL_PLUGIN_INI) && crate::quick::read_in_memory(&c.from.join(rel)).ok().and_then(|b| xhl_ini_dll(&b))
             .is_some_and(|dll| !has_file_any_case(staged, &dll));
         // a ShroudForge copy's XHL-Core ini is among the player's files only as its plugin's settings ([`player_entries`]):
         // the new version gets it, as a game-folder copy does, unless that version ships its ini under another spelling.
@@ -6075,7 +6075,7 @@ pub fn xhl_core_chain_dlls(folder: &Path) -> Option<Vec<(String, String)>> {
         let path = folder.join(d);
         let xhl = file.eq_ignore_ascii_case("dinput8.dll")
             && std::fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() <= 128 * 1024 * 1024)
-            && std::fs::read(&path).is_ok_and(|b| crate::library::is_xhl_core(&b));
+            && crate::quick::read_in_memory(&path).is_ok_and(|b| crate::library::is_xhl_core(&b));
         if !xhl {
             dlls.push((d.clone(), d.clone()));
             continue;
@@ -6123,7 +6123,7 @@ fn xhl_core_copy_files(folder: &Path, hash: &str, dlls: &[(String, String)]) -> 
     let mut out = Vec::new();
     for r in records.iter().filter(|r| !is_log(&r.path) && !in_mods(&r.path) && r.path != crate::manifest::NATIVE_MANIFEST) {
         let from = folder.join(&r.path);
-        let bytes = std::fs::read(&from).map_err(io_at(&from, "reading"))?;
+        let bytes = crate::quick::read_in_memory(&from)?;
         if crate::hash::sha256_hex(&bytes) != r.sha256 {
             return Err(Error::new(ErrorCode::HashMismatch, format!("{}: changed while copying", from.display())));
         }
