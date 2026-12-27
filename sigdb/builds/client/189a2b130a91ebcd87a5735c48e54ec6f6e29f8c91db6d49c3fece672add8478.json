@@ -99,9 +99,9 @@
     }
   },
   "declared": {
-    "symbols": 3359,
-    "constants": 3244,
-    "features": 642
+    "symbols": 3363,
+    "constants": 3247,
+    "features": 643
   },
   "features": {
     "abilities.attributes": true,
@@ -264,6 +264,7 @@
     "events.thread_report": true,
     "fishing.catch_count": true,
     "gamedata.balance_resident": true,
+    "gamedata.buff_clone_save_layout": true,
     "gamedata.buff_lookup": true,
     "gamedata.buff_slots_layout": true,
     "gamedata.perk_map_free": true,
@@ -1209,6 +1210,8 @@
     "gamedata/BuffCanUseCallA": "0x2cadc7",
     "gamedata/BuffCanUseCallB": "0x2cbd9c",
     "gamedata/BuffCanUseFindCall": "0x3bad95",
+    "gamedata/BuffCaptureCall": "0xe24797",
+    "gamedata/BuffCaptureFn": "0xe38680",
     "gamedata/BuffCaptureMid": "0xe38dde",
     "gamedata/BuffCaptureOne": "0xe35fb0",
     "gamedata/BuffFindSlot": "0x3bbab0",
@@ -3715,6 +3718,9 @@
     "gamedata/buff_capture.cont_off": "0xa0",
     "gamedata/buff_capture.reg_off": "0x90",
     "gamedata/buff_capture.status_off": "0xb0",
+    "gamedata/buff_capture_call.home_r8": "0x18",
+    "gamedata/buff_capture_call.mgr_off": "0x6f",
+    "gamedata/buff_capture_call.res_off": "0x67",
     "gamedata/buff_event.count_off": "0x10",
     "gamedata/buff_has.vm_ctx_off": "0x30",
     "gamedata/buff_lock.enable_off": "0x64",
@@ -6771,6 +6777,25 @@
       "features": {
         "visuals.body_proportions": "static",
         "visuals.bone_layer": "static"
+      }
+    },
+    "buff-clone-save": {
+      "level": "static",
+      "date": "2026-12-27",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@gamedata/BuffCaptureCall.unlock": "static",
+        "@gamedata/BuffCaptureFn.spill": "static",
+        "gamedata/BuffCaptureCall": "static",
+        "gamedata/BuffCaptureFn": "static"
+      },
+      "constants": {
+        "gamedata/buff_capture_call.home_r8": "static",
+        "gamedata/buff_capture_call.mgr_off": "static",
+        "gamedata/buff_capture_call.res_off": "static"
+      },
+      "features": {
+        "gamedata.buff_clone_save_layout": "static"
       }
     },
     "buff-slots": {

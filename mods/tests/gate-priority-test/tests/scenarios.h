@@ -3,7 +3,18 @@
 #pragma once
 #include "harness.h"
 
+#include <cstdlib>
+
 namespace harness {
+
+// GATE_PRIORITY_SLOW=N (1..10) runs steps-60hz N times slower: the same ~240 steps and ~165 pairs with N times the
+// time between updates, keeping the pair beat strictly inside (0.40..0.62) * update_us so a mod that ignores in_update
+// cannot leapfrog the update window at any N.
+inline int slower() {
+    const char* v = std::getenv("GATE_PRIORITY_SLOW");
+    const int n = v ? std::atoi(v) : 1;
+    return n < 1 ? 1 : n > 10 ? 10 : n;
+}
 
 // The player's components: real ones from sigdb's reflection of the dedicated server, and synthetic ones whose names
 // sort first, so a broken rule would pick them.
@@ -35,10 +46,18 @@ inline Scenario scenario(const std::string& name) {
     } else if (name == "steps-60hz") {
         // GitHub #58's server: 60 steps a second, each update (Pre to Post) 3 ms, longer than kit 1's 1 ms retry sleep.
         // Kit 1 locked onto the start of every update there (busy, latched to the next Pre, busy again) and stopped.
-        s.run_file = world + "seconds=3\nwarmup=1\nrate=50\nlabel=steps-60hz\n";
-        s.period_us = 16667;
-        s.update_us = 3000;
-        s.seconds = 5.5;
+        const int n = slower();
+        s.period_us = 16667 * n;
+        s.update_us = 3000 * n;
+        s.tail_us = 300 * n;
+        // At n == 1 keep the stock 60 Hz / 50 pairs-per-second run unchanged. At n > 1 choose a pair spacing near
+        // period_us + 0.75 * update_us so the phase beat stays strictly below update_us (a broken mod cannot leapfrog
+        // updates) while warmup = n keeps ~240 server steps.
+        const int target_us = s.period_us + (s.update_us * 3) / 4;
+        const int rate = n == 1 ? 50 : std::max(1, (1'000'000 + target_us / 2) / target_us);
+        s.run_file = world + "seconds=" + std::to_string(3 * n) + "\nwarmup=" + std::to_string(n) +
+                     "\nrate=" + std::to_string(rate) + "\nlabel=steps-60hz\n";
+        s.seconds = 1.5 + 4.0 * n;
     } else if (name == "tail-3ms") {
         // the same server, the engine keeping the Scene word 3 ms past Kiln's Post: a try right after the Post edge
         // is busy, so the kit must learn to wait longer after it
@@ -281,7 +300,7 @@ inline int run_scenario(const std::string& name, const std::string& sigdb, KilnN
     } else if (name == "steps-60hz") {
         common_run_checks(r, sc, o, "keen::ecs::ClientFishing", 2, "write");
         const size_t changes = rows_where(o, [](const auto& w) { return w[1] == "change" && written(w); });
-        check(changes >= 90, k + "at least 90 of the 150 pairs due changed the byte (" + std::to_string(changes) + ")");
+        check(changes >= 90, k + "at least 90 pairs changed the byte (" + std::to_string(changes) + ")");
         // a pair's first try comes between two updates: in the step of the last Post edge (no Pre since)
         const size_t firsts = rows_where(o, [](const auto& w) { return w[1] == "change" && w[2] == "0"; });
         const size_t between = rows_where(o, [](const auto& w) {
@@ -293,7 +312,7 @@ inline int run_scenario(const std::string& name, const std::string& sigdb, KilnN
     } else if (name == "tail-3ms") {
         common_run_checks(r, sc, o, "keen::ecs::ClientFishing", 2, "write");
         const size_t changes = rows_where(o, [](const auto& w) { return w[1] == "change" && written(w); });
-        check(changes >= 90, k + "at least 90 of the 150 pairs due changed the byte (" + std::to_string(changes) + ")");
+        check(changes >= 90, k + "at least 90 pairs changed the byte (" + std::to_string(changes) + ")");
         // the largest learned wait it used: the current wait shrinks by 1/32 with every success and halves
         // when an update answers a try, so what it is at the run's end depends on the machine's load
         check(o.run.value("post_delay_max_ns", 0ull) >= 2'000'000ull,

@@ -303,6 +303,7 @@ struct Slot {
     bool foreign = false;   // another writer wrote it after Kiln's registry layer: registry layers left out for this world
     uint8_t foreign_was[kSlotBytes] = {};  // foreign: what Kiln last wrote there before the other writer (current: its bytes)
     bool old_changed = false;  // a layer of an older path (not the registry) was put or dropped since the last flush
+    bool layers_changed = false;  // membership changed since the last flush, even if the resulting bytes did not
     bool gate = false;      // store_set_gate: written after a flush's other writes when it opens, before them when it closes
     uint64_t fold_scope = 0;  // StoreFoldCacheScope instance when `folded` was computed (0: invalid)
     uint64_t fold_epoch = 0;  // store_eval_epoch when `folded` was computed inside StoreFoldCacheScope (0: invalid)
@@ -558,7 +559,8 @@ uint64_t store_balance_revision();
 // part for what export_changes_json reads from the store.
 uint64_t store_value_revision();
 // store_value_revision for what the player Buff room reads (gamedata_buff_slots.cpp): the buff definitions, or with `keys` the
-// templates and items that can name a buff. A batch that changes neither moves neither. Any thread (an atomic load).
+// templates and items that can name a buff. A batch that changes neither moves neither. A buff layer added or dropped also
+// counts (an explicit isSaved can equal the inherited byte). Any thread (an atomic load).
 uint64_t store_buff_revision(bool keys);
 // The same for bytes no slot holds: a mod's field edit while a world runs (resource_rules.cpp).
 void store_buff_edited(bool defs, bool keys);

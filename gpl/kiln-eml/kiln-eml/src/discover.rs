@@ -553,8 +553,19 @@ pub fn shroudforge_runs_log(runs: &[String], total: usize, root: &Utf8Path, skip
 
 /// Is `dir` the loader's folder `root`, as the game's process names folders? On Windows (the game, also under Wine)
 /// by Windows' rules ([`windows_same_folder`]), elsewhere (kiln-eml-run on Linux) part by part.
-fn is_root(dir: &Utf8Path, root: &Utf8Path) -> bool {
+pub(crate) fn is_root(dir: &Utf8Path, root: &Utf8Path) -> bool {
     if cfg!(windows) { windows_same_folder(dir.as_str(), root.as_str()) } else { relative_under(dir, root).is_some_and(|rest| rest.as_str().is_empty()) }
+}
+
+/// Is `dir` the folder `root`, by its name ([`is_root`]) or as the same folder on the disk: the game folder reached
+/// through a link or by its short name has another spelling than the canonical one. The disk is asked only when the
+/// last names agree, so looking a folder up among a start's packages opens no other folder.
+pub(crate) fn same_folder(dir: &Utf8Path, root: &Utf8Path) -> bool {
+    if is_root(dir, root) { return true; }
+    let named = |p: &Utf8Path| p.file_name().map(|n| n.chars().map(crate::same_path::fold).collect::<String>());
+    if named(dir).is_none() || named(dir) != named(root) { return false; }
+    let id = |p: &Utf8Path| crate::same_path::identity(p.as_std_path()).ok().flatten();
+    crate::same_path::same(dir.as_std_path(), id(dir), root.as_std_path(), id(root))
 }
 
 /// Two spellings of one folder, told apart as Windows tells them: not by the verbatim prefix, the separator, an empty

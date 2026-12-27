@@ -1079,6 +1079,11 @@ impl<'g> Ctx<'_, 'g> {
     fn stem(&self) -> &str {
         self.w.stem()
     }
+    /// Whether `path` is the package folder `root` of the plan. The game folder is a canonical path here (`\\?\C:\…` on
+    /// Windows, and past any link) while the seam names a mod's folder as the game was started.
+    fn at_root(&self, root: &str, path: &Utf8Path) -> bool {
+        Utf8Path::from_path(self.game()).is_some_and(|game| crate::discover::same_folder(path, &game.join(root)))
+    }
 
     /// Every row excluded with `code`, no grant, the reason as a warning too (a dialect without rows keeps it there).
     fn fail(&self, out: &mut StartupOutcome, code: &str, text: &str) {
@@ -1654,7 +1659,7 @@ impl<'g> Ctx<'_, 'g> {
                         let text = bad.error.to_string();
                         if listed {
                             if let Some(id) = admitted.order.iter().find(|id| self.plan.package(id)
-                                .is_some_and(|p| self.game().join(&p.root) == bad.path.as_std_path())).cloned()
+                                .is_some_and(|p| self.at_root(&p.root, &bad.path))).cloned()
                             {
                                 (self.log)(&format!("EML mod {id} could not load: {text}"));
                                 admitted = admitted.without_eml(self.plan, &id, &text);

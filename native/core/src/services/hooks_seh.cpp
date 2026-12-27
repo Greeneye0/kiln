@@ -8,6 +8,7 @@
 #include <windows.h>
 
 #include <intrin.h>
+#include <malloc.h>  // _resetstkoflw
 
 #include "services/kiln_gate_functions.h"
 #include "services/kiln_hooks.h"
@@ -26,12 +27,17 @@ static int filter(unsigned long code, volatile const bool* in_original, unsigned
     return EXCEPTION_EXECUTE_HANDLER;
 }
 
+static void reset_stack(unsigned long code) {
+    if (code == EXCEPTION_STACK_OVERFLOW) _resetstkoflw();
+}
+
 bool call_detour(KilnDetourFn fn, KilnHookCall* call, void* user, uintptr_t* out, unsigned long* code,
                  volatile const bool* in_original) {
     __try {
         *out = fn(call, user);
         return true;
     } __except (filter(GetExceptionCode(), in_original, code)) {
+        reset_stack(*code);
         return false;
     }
 }
@@ -42,6 +48,7 @@ bool call_detour2(KilnDetourFn2 fn, KilnHookCall2* call, void* user, uintptr_t* 
         *out = fn(call, user);
         return true;
     } __except (filter(GetExceptionCode(), in_original, code)) {
+        reset_stack(*code);
         return false;
     }
 }
@@ -52,6 +59,7 @@ bool call_typed(KilnTypedFn fn, KilnCallFrame* frame, void* user, uintptr_t* out
         *out = fn(frame, user);
         return true;
     } __except (filter(GetExceptionCode(), in_original, code)) {
+        reset_stack(*code);
         return false;
     }
 }
@@ -61,6 +69,7 @@ bool call_owner_retiring(KilnOwnerRetiringFn fn, KilnOwner retiring, void* user,
         fn(retiring, user);
         return true;
     } __except (*code = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
+        reset_stack(*code);
         return false;
     }
 }
@@ -70,6 +79,7 @@ bool call_mid(KilnMidFn fn, KilnRegisters* regs, void* user, unsigned long* code
         fn(regs, user);
         return true;
     } __except (*code = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
+        reset_stack(*code);
         return false;
     }
 }
@@ -92,6 +102,7 @@ bool call_gf_sub(KilnGameFuncFn fn, KilnGameFuncCall* call, void* user, volatile
         fn(call, user);
         return true;
     } __except (filter(GetExceptionCode(), in_original, &t_gf_fault_code)) {
+        reset_stack(t_gf_fault_code);
         return false;
     }
 }
@@ -101,6 +112,7 @@ bool call_gf_tap(KilnGameTapFn fn, KilnRegisters* regs, uintptr_t caller, void* 
         fn(regs, caller, user);
         return true;
     } __except (t_gf_fault_code = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
+        reset_stack(t_gf_fault_code);
         return false;
     }
 }
@@ -111,6 +123,7 @@ bool call_gf_frame(void* fn, KilnCallFrame* frame, uint64_t nstack) {
         else kiln_hk_call_frame(fn, frame, nstack);
         return true;
     } __except (t_gf_fault_code = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
+        reset_stack(t_gf_fault_code);
         return false;
     }
 }

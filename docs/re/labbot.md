@@ -388,7 +388,11 @@ each with the whole body's hash and total and its own offset), and a new charact
 5. Only the bot's own identity: the one its name derives (a keeping or saved join with a `character_id` or `account` override is
    refused), and only what this server process's game sent that bot. Nothing is written to disk; when the world stops
    everything kept is discarded (`labbot: the world ended: N kept character(s) discarded`).
-6. Every kiln.labbot before 1.0.0 refuses both flags (`KILN_ERR_INVALID_ARGUMENT`, as every unknown flag since its first
+6. A whole lab without a line of code: `kiln/config/labbot.json` with `{"keepCharacters": true}`. Every join of a derived
+   identity is then a keeping join, and a saved join as soon as the last one left a confirmed final save; otherwise it is a
+   new character, never a refusal (0.2.0-dev.33.39 has only this switch, and writes the characters to disk).
+   `labs/players.saved-clones/` uses it.
+7. Every kiln.labbot before 1.0.0 refuses both flags (`KILN_ERR_INVALID_ARGUMENT`, as every unknown flag since its first
    version); `JoinKeepingSaves` then throws `InvalidOperationException` ("older than 1.0.0"), never a new character.
 
 Tests: `native/services/labbot/tests/bot_test.cpp` (16 chunks, 17 kept saves: a new character copies nothing; kept,

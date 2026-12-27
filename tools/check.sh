@@ -360,7 +360,7 @@ if ((built)); then
     runs=$((runs + 1))
     t_n=$(sed -nE 's/.*Total: ([0-9]+).*/\1/p' <<<"$sum")
     total=$((total + ${t_n:-0}))
-    if ((rc != 0)) || [[ -z $sum ]]; then
+    if ((rc != 0)) || [[ -z $sum ]] || ((t_n == 0)); then   # a project without a test is red too
       bad=$((bad + 1))
       echo "check: tests: $n FAILED (exit $rc): ${sum:-no summary}"
       grep -E -A6 '\[FAIL\]' "$log" | head -40

@@ -52,6 +52,7 @@
 #include "../../core/src/services/animation_sequences.h"
 #include "game_build.h"
 #include "gamedata.h"
+#include "gamedata_buff_capture.h"
 #include "gamedata_copier.h"
 #include "gamedata_span_arena.h"
 #include "gamedata_template_room.h"
@@ -374,6 +375,19 @@ void dress(const Def& d, const TType* t, uint8_t* rec, size_t n) {
         }
     };
     inert(t, 0, 0);
+    // A missing mod's buff placeholder must never re-save or appear as a visible / death-surviving junk effect.
+    if (d.section == KILN_GD_BUFFS) {
+        auto set_u8 = [&](const char* field_name, uint8_t val) {
+            if (const TField* f = t->field(field_name); f && f->offset + 1 <= n) rec[f->offset] = val;
+        };
+        set_u8("isSaved", 0);
+        set_u8("hideInUi", 1);
+        set_u8("showAsTag", 0);
+        set_u8("requiresSameGemForDisplay", 0);
+        set_u8("hideDurationInUi", 1);
+        set_u8("despawnOnDeath", 1);
+        if (const TField* f = t->field("color"); f && f->offset + 4 <= n) std::memset(rec + f->offset, 0, 4);
+    }
 }
 
 // Spare room at the end of a clone's resource, for the lists its rules add: inside its own block they are always in reach, wherever kiln.assets put it.
@@ -652,8 +666,10 @@ void apply_fields(Def& d, const GEntry& e) {
     PhaseTimer pt(PH_GD_FIELDS);
     // Compare the effective fields, including ancestors, before removing any layer. Identical live redefinitions otherwise
     // restore the base in one flush and apply the same values in another: that dirties the export every time despite no change.
-    std::vector<const Def*> chain{&d};
-    while (chain.size() < 16)
+    // dress() has already disarmed a missing buff. Neither its base's layers nor its own may reactivate it.
+    std::vector<const Def*> chain;
+    if (d.section != KILN_GD_BUFFS || !d.placeholder) chain.push_back(&d);
+    while (!chain.empty() && chain.size() < 16)
         if (const Def* b = clone_base(*chain.back())) chain.push_back(b);
         else break;
     gjson inputs = gjson::array();
@@ -3164,6 +3180,23 @@ struct BuffMirror {
     uint64_t header_bytes = 0;       // every header built, together (none is freed: a reader may still hold one)
     uint64_t attaches = 0;           // registry pointers swapped to a new header
     bool reach_warned = false;
+    // Filtered capture table for saves/CapturesDone -> characters/Capture (gamedata_buff_capture.{h,cpp}).
+    struct CaptureInputs {
+        uint64_t clones = 0, definitions = 0;
+        uintptr_t collection = 0, records = 0;
+        uint32_t count = 0;
+        bool operator==(const CaptureInputs&) const = default;
+    } capture_inputs;
+    uintptr_t capture_header = 0;
+    uint32_t capture_clones = 0;
+    uint32_t capture_total = 0;
+    uint64_t capture_header_bytes = 0;
+    uint64_t capture_generation = 0;
+    size_t retired_owners = 0;
+    uint32_t placeholders = 0;
+    std::vector<uint32_t> capture_slots;
+    std::vector<uint8_t> capture_game_saved;
+    bool capture_fail_warned = false;
 } BM;
 
 // The records of Kiln's copy: n game records, then `room` clones, `stride` bytes each. False (and why) when the count
@@ -3541,6 +3574,113 @@ bool build_header(std::string* err) {
     return true;
 }
 
+bool active_record(const Def& d);
+
+// Effective saveability for one buff clone definition (store_mutex and g_mu held).
+bool buff_clone_will_save_locked(const Def& d) {
+    if (!active_record(d)) return false;
+    const GRegistry& B = greg(KILN_GD_BUFFS);
+    const TField* fs = B.type ? B.type->field("isSaved") : nullptr;
+    if (!fs) return false;
+    const uintptr_t saved_addr = d.data + fs->offset;
+    uint8_t cur = 0;
+    if (!rdv(saved_addr, cur)) return false;
+    const bool own_fields = buff_capture::def_fields_sets_is_saved_true(d.fields);
+    bool has_layer = false;
+    if (const auto copy_fn = buff_capture::slot_copy_fn().load(std::memory_order_acquire)) {
+        Slot slot;
+        if (copy_fn(saved_addr, &slot)) has_layer = buff_capture::slot_has_explicit_saved_layer(slot, g_defs_owner);
+    }
+    return buff_capture::clone_will_save(d.placeholder, d.orphan, own_fields, has_layer, cur != 0);
+}
+
+void clear_buff_capture() {
+    buff_capture::global_swap().clear();
+    BM.capture_header = 0;
+    BM.capture_header_bytes = 0;
+    BM.capture_clones = 0;
+    BM.capture_total = 0;
+    BM.capture_slots.clear();
+    BM.capture_game_saved.clear();
+}
+
+// Store mutex and g_mu held. Only publish once registration has attached a collection in this world.
+void sync_buff_capture_locked() {
+    if (!BM.ok || !BM.coll || !BM.array || !BM.header || BM.worlds.empty() ||
+        !buff_capture::hook_armed_flag().load(std::memory_order_acquire)) {
+        BM.capture_inputs = {};
+        if (BM.capture_header) {
+            clear_buff_capture();
+            ++BM.capture_generation;
+        }
+        return;
+    }
+    // Also remember an empty result. Most worlds with clones have no explicit isSaved at all.
+    const auto revision = buff_capture::buff_revision_fn().load(std::memory_order_acquire);
+    const BuffMirror::CaptureInputs inputs{g_export_changes.load(std::memory_order_relaxed), revision ? revision(false) : 0,
+                                           BM.coll, BM.array, BM.n + BM.used};
+    if (revision && BM.capture_inputs == inputs) return;
+    BM.capture_inputs = inputs;
+    ++BM.capture_generation;  // also invalidates managed metadata on a placeholder takeover or a failed build
+    std::vector<uint32_t> saveable;
+    for (const Def& d : g_defs) {
+        if (!d.worlds.empty() && buff_clone_will_save_locked(d)) saveable.push_back(d.slot);
+    }
+    if (saveable.empty()) {
+        if (BM.capture_header) clear_buff_capture();
+        return;
+    }
+    std::sort(saveable.begin(), saveable.end());
+    auto fail = [](const std::string& err) {
+        clear_buff_capture();
+        if (!BM.capture_fail_warned) {
+            BM.capture_fail_warned = true;
+            LOGW("gamedata: buff clone save table could not be built (%s); keeping the game's original table for saves",
+                 err.c_str());
+        }
+    };
+
+    // CaptureOne consults the original resource for stock IDs. Read those flags there, even if the registry
+    // mirror could not follow a changed list, and never publish a partial snapshot.
+    const TType* type = greg(KILN_GD_BUFFS).type;
+    const TField* fid = type ? type->field("buffTypeId") : nullptr;
+    const TField* fs = type ? type->field("isSaved") : nullptr;
+    if (!fid || !fs || fid->offset + 4ull > BM.stride || fs->offset >= BM.stride || BM.ids.size() != inputs.count)
+        return fail("buff layout unavailable");
+    std::vector<uint8_t> game_saved(BM.n);
+    for (uint32_t i = 0; i < BM.n; ++i) {
+        const uintptr_t rec = BM.orig + uintptr_t{i} * BM.stride;
+        uint32_t id = 0;
+        if (!rdv(rec + fid->offset, id) || id != BM.ids[i] || !rdv(rec + fs->offset, game_saved[i]))
+            return fail("game buff changed identity or is unreadable");
+    }
+    if (BM.capture_header && buff_capture::global_swap().orig() == BM.coll &&
+        BM.capture_total == inputs.count && BM.capture_slots == saveable &&
+        BM.capture_game_saved == game_saved) return;
+
+    const buff_capture::CaptureHeaderLayout lay{BM.ct ? BM.ct->size : 0u, BM.f_entries, BM.f_keys, BM.f_values, BM.f_buffs,
+                                                BM.buckets0, BM.stride, fid->offset, fs->offset};
+    uintptr_t hdr = 0;
+    uint64_t bytes = 0;
+    std::string err;
+    std::unique_ptr<uint8_t[]> block;
+    if (!buff_capture::build_filtered_header(
+            lay, game_saved, inputs.count, BM.ids, saveable, [&](size_t n) {
+                block.reset(new (std::nothrow) uint8_t[n]);
+                return block.get();
+            }, &hdr, &bytes, &err)) return fail(err);
+    buff_capture::global_swap().publish(BM.coll, hdr, std::move(block));
+    BM.capture_fail_warned = false;
+    BM.capture_header_bytes = bytes;
+    BM.capture_header = hdr;
+    BM.capture_clones = static_cast<uint32_t>(saveable.size());
+    BM.capture_total = inputs.count;
+    BM.capture_slots = std::move(saveable);
+    BM.capture_game_saved = std::move(game_saved);
+    LOGD("gamedata: buff capture table ready (%u game buffs, %u explicitly-saved clone(s), %llu bytes)",
+         BM.n, BM.capture_clones, static_cast<unsigned long long>(BM.capture_header_bytes));
+}
+
 KC_NOINLINE bool swap_buff_collection(uintptr_t slot, uintptr_t header) {
     __try {
         _InterlockedExchange64(reinterpret_cast<volatile long long*>(slot), static_cast<long long>(header));
@@ -3830,6 +3970,7 @@ void batch_finish_turn(uintptr_t world, bool buffs) {
             buff_registered(d, world, &d == last);  // the last one's line and self-check are written
         }
     }
+    sync_buff_capture_locked();
     if (built && !attached)
         LOGD("gamedata: buff batch: %u clone(s) wait for the %s world's BuffRegistry: %s", waiting, wname(world), err.c_str());
     else if (built)
@@ -3939,10 +4080,23 @@ void publish_budget() {
     KilnCapacityInfo n{};
     n.size = sizeof n;
     uint64_t kiln = 0;
+    // Definition layers belong to Kiln, so retiring a code owner need not change any store byte.
+    const bool check_retired = BM.capture_header && BM.retired_owners != g_gone.size();
+    BM.retired_owners = g_gone.size();
+    bool lost_saved_clone = false;
+    BM.placeholders = 0;
     std::unordered_map<std::string, const Def*> by_guid;
     for (const Def& d : g_defs) {
         kiln += active_record(d);
+        if (d.section == KILN_GD_BUFFS && d.placeholder && d.state == "registered") ++BM.placeholders;
+        if (check_retired && d.section == KILN_GD_BUFFS && g_gone.count(d.owner) &&
+            std::binary_search(BM.capture_slots.begin(), BM.capture_slots.end(), d.slot)) lost_saved_clone = true;
         if (d.section == KILN_GD_BUFFS && !g_receipts.empty()) by_guid.emplace(std::string(reinterpret_cast<const char*>(d.guid), 16), &d);
+    }
+    if (lost_saved_clone) {
+        BM.capture_inputs = {};
+        sync_buff_capture_locked();
+        buff_slots_notify_content_changed();
     }
     if (BM.ok)
         kiln::capacity::publish(&n, BM.room, 0, kiln, BM.used >= kiln ? BM.used - kiln : UINT64_MAX, kiln::capacity::Scope::process(), 0,
@@ -3981,6 +4135,11 @@ gjson sequence_registrations(const Def& d) {
     return worlds;
 }
 
+// Report only the published selection. A held hook, failed table or unattached world saves no clones.
+bool in_buff_capture(const Def& d) {
+    return BM.capture_header && std::binary_search(BM.capture_slots.begin(), BM.capture_slots.end(), d.slot);
+}
+
 // One definition as definitions() lists it (store_mutex and g_mu held).
 gjson listing(const Def& d) {
     char id[16];
@@ -4000,6 +4159,7 @@ gjson listing(const Def& d) {
             if (failed) { x["state"] = "error"; x["error"] = why; }
         }
     }
+    if (d.section == KILN_GD_BUFFS) x["willSave"] = in_buff_capture(d);
     if (d.data) x["address"] = d.data;
     if (!d.texts.empty()) x["texts"] = d.texts;
     if (!d.problem.empty() && !x.contains("error")) x["error"] = d.problem;
@@ -4028,9 +4188,24 @@ void register_def(Def& d, uintptr_t world) {
 
 // ---- buffs: the mirror follows the game's records; buff GUIDs ----
 void buffs_sync() {
-    if (!BM.ok || !BM.header) return;  // no registry reads Kiln's copy yet: the first header syncs it (build_header)
-    // Every 25 steps for as long as the world runs (clones_tick): the Buff room hears of it only when a record changed.
-    if (sync_game_records()) buff_slots_notify_content_changed();
+    std::lock_guard lock(g_mu);
+    // No registry reads Kiln's copy yet: the first header syncs it (build_header). Every 25 steps for as long as the world runs
+    // (clones_tick): the Buff room hears of it only when a record changed.
+    if (BM.ok && BM.header && sync_game_records()) {
+        BM.capture_inputs = {};  // also follow game changes outside the store
+        buff_slots_notify_content_changed();
+    }
+    if (!g_batch) sync_buff_capture_locked();
+}
+
+std::unordered_set<uint32_t> saved_buff_clones_locked() {
+    std::lock_guard lock(g_mu);
+    // The slot policy can hear of a store flush before the next periodic sync. Share capture's one pass.
+    sync_buff_capture_locked();
+    std::unordered_set<uint32_t> ids;
+    ids.reserve(BM.capture_slots.size());
+    for (uint32_t slot : BM.capture_slots) ids.insert(BM.ids[slot]);
+    return ids;
 }
 
 void buff_guid_note(const uint8_t g[16]) {
@@ -4735,6 +4910,9 @@ void clones_world_reset() {
     g_seq_old_n.store(0, std::memory_order_relaxed);
     g_seq_wait.store(0, std::memory_order_relaxed);
     BM.worlds.clear();
+    BM.capture_inputs = {};
+    clear_buff_capture();
+    ++BM.capture_generation;
     template_flags::reset_worlds();
     publish_budget();  // the records stay (the next world reads them): the budget changes only where a state did
 }
@@ -5600,6 +5778,10 @@ std::string clones_json() {
         const size_t worlds = d.worlds.size(), nw = d.warnings.size();
         add(&d.version, sizeof d.version), add(&d.orphan, 1), add(&d.placeholder, 1), add(&worlds, sizeof worlds), add(&d.data, sizeof d.data);
         if (d.section == KILN_GD_SEQUENCES) add_s(sequence_registrations(d).dump());
+        if (d.section == KILN_GD_BUFFS) {
+            const uint8_t ws = in_buff_capture(d) ? 1 : 0;
+            add(&ws, 1);
+        }
         add_s(d.state), add_s(d.problem), add_s(owner_label(d.owner)), add_s(d.mod), add_s(d.source);
         add(&nw, sizeof nw);
         for (const std::string& w : d.warnings) add_s(w);
@@ -5619,6 +5801,7 @@ gjson clones_status() {
     gjson b = {{"active", BM.ok && BM.header != 0}, {"gameBuffs", BM.n}, {"clones", BM.used}, {"room", BM.room}, {"expanded", BM.expanded},
                {"headers", BM.headers.size()}, {"headerBytes", BM.header_bytes}, {"recordBytes", BM.array_bytes}, {"attaches", BM.attaches},
                {"worlds", BM.worlds.size()}, {"syncs", BM.syncs}, {"wordsFollowed", BM.words}};
+    b["placeholders"] = BM.placeholders;
     gjson lookups = gjson::object();
     for (const auto& d : g_defs) if (d.section == KILN_GD_BUFFS && !d.lookup_found.empty()) {
         auto& entry = lookups[guid_text(d.guid)];
@@ -5650,7 +5833,19 @@ gjson clones_status() {
         return room;
     };
     const gjson perk_room = room_status(perk_kind(), g_perk_maps);
-    return gjson{{"buffCopy", b}, {"buffLookups", lookups}, {"perkMaps", g_perk_maps.size()}, {"perkRoom", perk_room},
+    const auto& sw = buff_capture::global_swap();
+    const gjson capture_st = {
+        {"armed", buff_capture::hook_armed_flag().load(std::memory_order_acquire)},
+        {"active", BM.ok && BM.capture_header != 0},
+        {"saveableClones", BM.capture_clones},
+        {"headers", BM.capture_header ? 1u : 0u},
+        {"headerBytes", BM.capture_header_bytes},
+        {"generation", BM.capture_generation},
+        {"swaps", sw.swaps()},
+        {"passthrough", sw.passthrough()},
+        {"unexpectedR8", sw.unexpected_r8()},
+    };
+    return gjson{{"buffCopy", b}, {"buffCapture", capture_st}, {"buffLookups", lookups}, {"perkMaps", g_perk_maps.size()}, {"perkRoom", perk_room},
                  {"sequenceRoom", room_status(seq_kind(), g_seq_maps, g_seq_room_on.load(std::memory_order_relaxed))}, {"texts", !g_texts_absent.load()},
                  {"gameBuffLookup", g_can_get_buff}};
 }
@@ -5781,6 +5976,8 @@ void clones_packs_end() {
             d.orphan = orphan;
         }
     publish_budget();  // an orphan's record is reserved, not in use
+    sync_buff_capture_locked();
+    buff_slots_notify_content_changed();
 }
 
 void gd_pack_add(KilnOwner owner, uint32_t section, const gjson& list, const std::string& source, ApplyResult* out) {

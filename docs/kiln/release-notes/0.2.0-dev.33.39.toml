@@ -1,0 +1,25 @@
+schema   = 1
+version  = "0.2.0-dev.33.39"
+api      = "0.2.81"
+channels = ["dev", "beta"]
+headline = "No more hitch in worlds with effects from mods, effects a mod saves should stay with your character, and safer server backups."
+summary  = "Kiln, the framework for Enshrouded mods: no more hitch in worlds with effects from mods, effects a mod saves should stay with your character, safer server backups, and bug fixes."
+hold     = ""
+
+[nexus]
+banner = "Kiln 0.2.0-dev.33.39 takes away a hitch of 33.38, keeps effects that mods save, and makes server backups safer."
+files  = ["launcher-windows", "launcher-linux", "launcher-deb", "runtime", "server", "sdk"]
+
+[build]
+nexus = "off"
+
+[[sign_off]]
+name     = "all parts of this patch are in, reviewed, and the full check ran on this commit"
+file     = "all-in.txt"
+must_say = ["OK by", "{commit}"]
+
+[[accept]]
+check = "check-commit-words"
+file = "commit 5aa4fd5677d3 of kiln"
+finding = "line 1 matches entry 5 of words.attribution"
+reason = "the message means the behaviour of the game's creatures, which the game itself calls AI"

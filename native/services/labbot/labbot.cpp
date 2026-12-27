@@ -95,6 +95,7 @@ uint32_t g_store_slots = 0;
 bool g_saves_ok = false;
 std::string g_saves_why = "not resolved";
 labbot::KeptSaves g_kept;  // under g_mu
+bool g_keep_characters = false;  // kiln/config/labbot.json keepCharacters: a lab's ordinary joins keep their saves too
 
 bool g_resolved = false;
 bool g_policy_any = false;
@@ -671,7 +672,8 @@ KilnResult KILN_CALL t_join(KilnOwner owner, const KilnLabBotJoin* rq, uint32_t*
     constexpr uint32_t kKnownFlags = KILN_LABBOT_JOIN_KILN_CLIENT | KILN_LABBOT_JOIN_KEEP_SAVES | KILN_LABBOT_JOIN_SAVED_CHARACTER;
     if (rq->flags & ~kKnownFlags) return KILN_ERR_INVALID_ARGUMENT;
     if (rq->group > KILN_LABBOT_GROUP_INDEX) return KILN_ERR_INVALID_ARGUMENT;
-    const bool keep = (rq->flags & KILN_LABBOT_JOIN_KEEP_SAVES) != 0, saved = (rq->flags & KILN_LABBOT_JOIN_SAVED_CHARACTER) != 0;
+    uint32_t flags = rq->flags;
+    bool keep = (flags & KILN_LABBOT_JOIN_KEEP_SAVES) != 0, saved = (flags & KILN_LABBOT_JOIN_SAVED_CHARACTER) != 0;
     const std::string name(rq->name.ptr ? rq->name.ptr : "", rq->name.ptr ? rq->name.len : 0);
     std::string why;
     if (!labbot::valid_name(name, &why)) {
@@ -703,6 +705,12 @@ KilnResult KILN_CALL t_join(KilnOwner owner, const KilnLabBotJoin* rq, uint32_t*
     if (zero) labbot::derive_character(name, character);
     else std::memcpy(character, rq->character_id, 16);
     const uint64_t account = rq->account ? rq->account : labbot::derive_account(name);
+    if (g_keep_characters && !keep && owner && zero && !rq->account) {
+        // the lab asked for it in labbot.json: this join keeps its saves, and comes back with what the last one kept
+        keep = true;
+        saved = g_kept.find(owner, character, account, nullptr, nullptr, nullptr) == labbot::Kept::Ok;
+        flags |= KILN_LABBOT_JOIN_KEEP_SAVES | (saved ? KILN_LABBOT_JOIN_SAVED_CHARACTER : 0u);
+    }
     int free_slot = -1;
     for (uint32_t i = 0; i < KILN_LABBOT_MAX && free_slot < 0; ++i)
         if (!live(g_slots[i])) free_slot = static_cast<int>(i);
@@ -721,7 +729,7 @@ KilnResult KILN_CALL t_join(KilnOwner owner, const KilnLabBotJoin* rq, uint32_t*
             f.id = g_next_id++;
             if (!g_next_id) g_next_id = 1;
             f.owner = owner;
-            f.flags = rq->flags;
+            f.flags = flags;
             f.bot.name = name;
             std::memcpy(f.bot.character, character, 16);
             f.bot.account = account;
@@ -772,7 +780,7 @@ KilnResult KILN_CALL t_join(KilnOwner owner, const KilnLabBotJoin* rq, uint32_t*
     s.id = g_next_id++;
     if (!g_next_id) g_next_id = 1;
     s.owner = owner;
-    s.flags = rq->flags;
+    s.flags = flags;
     Bot& b = s.bot;
     b.name = name;
     std::memcpy(b.character, character, 16);
@@ -973,6 +981,20 @@ bool policy_any_from_config() {
     }
 }
 
+bool keep_characters_from_config() {
+    try {
+        char b[1024];
+        size_t n = 0;
+        if (g_api->path(KILN_PATH_KILN, b, sizeof b, &n) != KILN_OK) return false;
+        std::ifstream f(std::filesystem::path(std::u8string(b, b + n)) / "config" / "labbot.json");
+        if (!f) return false;
+        const auto j = nlohmann::json::parse(f, nullptr, false, true);
+        return j.is_object() && j.contains("keepCharacters") && j["keepCharacters"].is_boolean() && j["keepCharacters"].get<bool>();
+    } catch (...) {
+        return false;
+    }
+}
+
 void report(uint32_t state, uint32_t reason, const std::string& text) {
     if (g_caps && g_caps->header.size >= offsetof(KilnCapsApi, report) + sizeof(g_caps->report) && g_caps->report)
         g_caps->report(g_owner, kstr("labbot.join"), state, reason, KilnStr{text.data(), text.size()});
@@ -1027,6 +1049,14 @@ void KILN_CALL on_ready(void*) {
     } else {
         if (g_api->feature(kstr("gamedata.buff_slots_layout")) && gf::characters::capture::is_resolved())
             s.capture = gf::characters::capture::after(g_owner, &captured_buffs, 0, 0, "labbot/BuffCapture");
+        if (keep_characters_from_config()) {
+            g_keep_characters = g_saves_ok && traveller_service();
+            if (g_keep_characters)
+                logf(KILN_LOG_INFO, "labbot: keepCharacters on: every bot keeps its character and comes back with it (memory only)");
+            else
+                logf(KILN_LOG_WARN, "labbot: keepCharacters asked for, but it stays off: %s",
+                     g_saves_ok ? "it needs qualified character identity and server-held characters off" : g_saves_why.c_str());
+        }
         g_allowed = true;
         g_why_off.clear();
         resolve_input();

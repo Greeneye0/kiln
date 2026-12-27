@@ -349,7 +349,7 @@ KilnResult entities_listed(KilnOwner owner, const KilnStr* component, const Kiln
         out->reason = KQ_STR("WorldNotReady");
         return KILN_OK;
     }
-    // every entity with that component, then each one's position in the same callback: nothing moves in between
+    // Every entity with that component, then each one's position in the same callback.
     uint32_t count = 0;
     if (g_ids.size() < 4096) g_ids.resize(4096);
     for (int attempt = 0; attempt < 4; ++attempt) {

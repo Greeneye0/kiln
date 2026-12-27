@@ -516,6 +516,7 @@ bool put_layer(KilnOwner owner, uint64_t seq, uint32_t kind, uint32_t id, int32_
     auto l = std::find_if(s.layers.begin(), s.layers.end(), [&](const Layer& x) { return same_layer(x, owner, seq); });
     if (l == s.layers.end()) {
         s.layers.push_back(Layer{owner, seq, {}, source, {}, nullptr});
+        s.layers_changed = true;
         l = s.layers.end() - 1;
     }
     const bool is_eval = static_cast<bool>(eval);
@@ -689,6 +690,7 @@ size_t store_put_prepared_many(KilnOwner owner, std::vector<PreparedLayer>& laye
         auto l = std::find_if(s.layers.begin(), s.layers.end(), [&](const Layer& x) { return same_layer(x, owner, p.seq); });
         if (l == s.layers.end()) {
             s.layers.push_back(Layer{owner, p.seq, {}, {}, {}, nullptr});
+            s.layers_changed = true;
             l = s.layers.end() - 1;
         }
         l->seq = p.seq;
@@ -872,6 +874,7 @@ bool store_drop(KilnOwner owner, uintptr_t addr) {
         if (x.owner == owner && !is_registry_layer_seq(x.seq)) it->second.old_changed = true, ++g_below_gen;
     std::erase_if(ls, [&](const Layer& x) { return x.owner == owner; });
     if (ls.size() == before) return false;
+    it->second.layers_changed = true;
     owner_slots_remove(owner, addr);
     sync_eval_slot(addr, it->second);
     g_eval_epoch.fetch_add(1, std::memory_order_release);
@@ -901,6 +904,7 @@ uint32_t store_drop_many(KilnOwner owner, const std::vector<uintptr_t>& addrs, s
         }
         std::erase_if(s.layers, [&](const Layer& x) { return x.owner == owner; });
         if (s.layers.size() == before) continue;
+        s.layers_changed = true;
         if (oit != g_owner_slots.end()) oit->second.erase(addr);
         sync_eval_slot(addr, s);
         mark(addr, s);
@@ -938,6 +942,7 @@ uint32_t store_drop_band_many(KilnOwner owner, const std::vector<uintptr_t>& add
         }
         std::erase_if(s.layers, [&](const Layer& x) { return x.owner == owner && is_stack_seq(x.seq) == stack; });
         if (s.layers.size() == before) continue;
+        s.layers_changed = true;
         if (oit != g_owner_slots.end() && !slot_has_owner(s, owner)) oit->second.erase(addr);
         sync_eval_slot(addr, s);
         mark(addr, s);
@@ -969,6 +974,7 @@ uint32_t store_drop_owner(KilnOwner owner) {
             if (x.owner == owner && !is_registry_layer_seq(x.seq)) s.old_changed = true, ++g_below_gen;
         std::erase_if(s.layers, [&](const Layer& x) { return x.owner == owner; });
         if (s.layers.size() != before) {
+            s.layers_changed = true;
             sync_eval_slot(addr, s);
             mark(addr, s);
             mark_entry_evals(s.kind, s.id, addr);
@@ -1266,6 +1272,10 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
             if (std::memcmp(s.current, now, s.n) != 0) values_moved = true, buff_moved.note(s.kind);
             set_slot_current(s, now);
         }
+#if KC_GAMEDATA
+        if (s.layers_changed && s.kind == GD_KIND_BASE + KILN_GD_BUFFS) buff_moved.defs = true;
+#endif
+        s.layers_changed = false;
         s.dirty = false;
         if (max_stack && s.kind == KILN_CONTENT_ITEMS && s.field >= 0 && &items.schema.fields[static_cast<size_t>(s.field)] == max_stack)
             guard_maybe(*max_stack, s.kind, s.original, s.current);
@@ -1602,7 +1612,7 @@ TxnOutcome store_txn_rollback(uint64_t id, const std::function<void()>& settle, 
         auto sl = g_slots.find(addr);
         if (st == t.slots.end()) {
             if (sl == g_slots.end()) continue;
-            std::erase_if(sl->second.layers, [&](const Layer& l) { return l.owner == owner; });
+            if (std::erase_if(sl->second.layers, [&](const Layer& l) { return l.owner == owner; })) sl->second.layers_changed = true;
             owner_slots_remove(owner, addr);
             sync_eval_slot(addr, sl->second);
             g_eval_epoch.fetch_add(1, std::memory_order_release);
@@ -1635,6 +1645,7 @@ TxnOutcome store_txn_rollback(uint64_t id, const std::function<void()>& settle, 
         Slot& s = sl->second;
         std::erase_if(s.layers, [&](const Layer& l) { return l.owner == owner; });
         s.layers.push_back(ts.layer);
+        s.layers_changed = true;
         owner_slots_add(owner, addr);
         sync_eval_slot(addr, s);
         if (!is_registry_layer_seq(ts.layer.seq)) ++g_below_gen;

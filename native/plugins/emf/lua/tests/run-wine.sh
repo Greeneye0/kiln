@@ -9,3 +9,6 @@ work=$(mktemp -d "$KILN_OUT/emf-lua-host-test.XXXXXX")
 export WINEPREFIX=$work/wine WINEDEBUG=-all LANG=C.UTF-8 LC_ALL=C.UTF-8
 cd "$work"
 timeout 600s wine "$exe" "$@"
+# a green run leaves nothing: its Wine folder has about 380 MB, and every run makes its own
+timeout 60s wineserver -k || true
+rm -rf "$work"
