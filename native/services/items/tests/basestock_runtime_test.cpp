@@ -216,6 +216,19 @@ void placed_deposits_answer_the_two_reads() {
     game_switch = {player, 2};
     own_switch(&out, rec, nullptr);
     CHECK(out.ptr == player);
+    game_switch = {player, 1};
+    auto* safe = static_cast<PtrSize*>(own_switch(&out, rec, nullptr));
+    CHECK(safe && safe->size >= 2 && safe->ptr && static_cast<uint8_t*>(safe->ptr)[0] && !static_cast<uint8_t*>(safe->ptr)[1]);
+    g_switch_next.store(+[](void*, void*, void*) -> void* { return nullptr; });
+    safe = static_cast<PtrSize*>(own_switch(&out, rec, nullptr));
+    CHECK(safe && safe->ptr && safe->size >= 2 && static_cast<uint8_t*>(safe->ptr)[0] && !static_cast<uint8_t*>(safe->ptr)[1]);
+    g_switch_next.store(+[](void*, void*, void*) -> void* { throw 1; });
+    safe = static_cast<PtrSize*>(own_switch(&out, rec, nullptr));
+    CHECK(safe && safe->ptr && safe->size >= 2 && static_cast<uint8_t*>(safe->ptr)[0] && !static_cast<uint8_t*>(safe->ptr)[1]);
+    g_kind_next.store(+[](void*, void*) -> void* { throw 1; });
+    CHECK(kind(other) == 0);
+    g_kind_next.store(&game_kind);
+    g_switch_next.store(&game_own);
     // a second value hooks nothing again; the world's end takes the values, and the reads give the game's answer
     CHECK(basestock_set_placed(501, 1, 1) == KILN_OK && wrapped.size() == 2);
     ++chest_life;
@@ -234,6 +247,7 @@ void placed_deposits_without_the_reads() {
     CHECK(basestock_set_placed(500, 1, 1) == KILN_ERR_UNAVAILABLE && !g_reads_on.load() && g_placed.all().empty());
     basestock_placed_status(why, sizeof why, &deposits);
     CHECK(deposits == 0 && wrapped.size() == 1);
+    CHECK(!g_any_deposit.load() && basestock_placed_deposit(500) == -1);
     CHECK(basestock_set_placed(500, 1, 0) == KILN_ERR_UNAVAILABLE && wrapped.size() == 1);  // not tried again
     CHECK(basestock_set_placed(500, 1, -1) == KILN_OK);  // crafting stock alone still works
     g_status.store(KILN_BASESTOCK_REMOVALS_ONLY);

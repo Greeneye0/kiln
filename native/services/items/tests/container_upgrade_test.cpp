@@ -171,7 +171,7 @@ void what_is_refused() {
     CHECK(refuse(Ask::Bigger, {.base = 0, .stock_now = true, .stock_ok = false}) == Refuse::No);  // a bigger one needs none of it
     CHECK(refuse(Ask::Bigger, {.own_page = true}) == Refuse::OwnPage);
     CHECK(refuse(Ask::Stock, {.base = 1, .own_page = true}) == Refuse::No);  // it stays: its own page stays with it
-    CHECK(refuse(Ask::Stock, {.base = -1}) == Refuse::No && refuse(Ask::Stock, {.base = 0}) == Refuse::NoBase);
+    CHECK(refuse(Ask::Stock, {.base = -1}) == Refuse::StockOff && refuse(Ask::Stock, {.base = 0}) == Refuse::NoBase);
     CHECK(refuse(Ask::Stock, {.base = 1, .stock_now = true}) == Refuse::AlreadyStock);
     CHECK(refuse(Ask::Stock, {.base = 1, .stock_ok = false}) == Refuse::StockOff);
     uint32_t links[kLinks] = {70, 71};
@@ -284,6 +284,11 @@ void crafting_stock() {
     outside.run();
     r = rows();
     CHECK(!outside.reached && commits == 1 && r.size() == 1 && r[0].why == KILN_UPGRADE_NO_BASE);
+    base_here = -1;
+    Press lost_base(500, 78, 1);
+    lost_base.run();
+    r = rows();
+    CHECK(!lost_base.reached && commits == 1 && r.size() == 1 && r[0].why == KILN_UPGRADE_STOCK_OFF);
     base_here = 1;
     // crafting stock is off here
     can_add = false;
@@ -423,6 +428,10 @@ void the_window() {
     CHECK(read(503, three)[0] == 0 && read(600, six) == games && offered(nullptr, nullptr) == games);
     drop(guid(1).b);
     CHECK(read(500, one) == games);
+    g_next.store(+[](void*, void*) -> void* { throw 1; });
+    CHECK(read(600, six) == nullptr);
+    g_next.store(nullptr);
+    CHECK(read(600, six) == nullptr);
 }
 void the_world_closes() {
     reset();

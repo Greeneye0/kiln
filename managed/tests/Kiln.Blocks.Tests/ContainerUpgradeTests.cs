@@ -272,6 +272,20 @@ public sealed partial class ContainerRulesTests
     }
 
     [Fact]
+    public void A_save_before_the_next_tick_keeps_a_paid_upgrade_and_defers_the_event()
+    {
+        ContainerRules.Boot();
+        Offer();
+        _upgrades.Rows.Add(new(A, Player, UpgradeWhat.Stock, UpgradeWhy.None, _game.Chests[A.Value].At, Box));
+        ServiceEntityData.RaiseStaging();
+        ServiceEntityData.RaiseStaging();
+        Assert.Contains("stock", _store.Records[A.Value]);
+        Assert.Empty(_game.Posted);
+        Run(2);
+        Assert.Single(_game.Posted);
+    }
+
+    [Fact]
     public void Paid_crafting_stock_is_one_container_s_and_there_after_a_restart()
     {
         Offer();

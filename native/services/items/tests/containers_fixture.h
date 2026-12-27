@@ -270,6 +270,10 @@ void table() {
     c::world_closed();
     check(c::t_accepts(B, WOOD, &yes) == KILN_OK && !yes, "containers: with the world the placed filters go, the kinds' stay");
     check(c::t_drop_kind(chest_guid) == KILN_OK && !c::active() && c::t_status(nullptr, 0) == KILN_CONTAINERS_READY, "containers: no filter left: idle");
+    c::t_area = true;  // a missed after callback must not silence the next step's drag
+    c::set_step(8123);
+    c::note(B, P, WOOD, 1);
+    check(told_once(B, WOOD), "containers: an unwound deposit cannot suppress later refusal notices");
     fresh();
     put(P, 0, WOOD, 20);
     const int calls = g_slot_calls;
