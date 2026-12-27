@@ -996,7 +996,7 @@ internal static partial class Compiler
             onHitTargets: onHit.Targets, onKillTargets: onKill.Targets, onHitTakenTargets: onHitTaken.Targets);
         low.Program(program, $"{key}.onhit", blob, listing);
         low.Json["onHitProgram"] = program.ToString();
-        low.AfterCommit(() => BlockRuntime.AddWeapon(BlockIds.Fnv(item), program, game));
+        low.AfterCommit(() => BlockRuntime.AddWeapon(ctx.Mod, BlockIds.Fnv(item), program, game));
     }
 }
 

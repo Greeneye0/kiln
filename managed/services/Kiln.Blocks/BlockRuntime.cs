@@ -40,6 +40,7 @@ internal static class BlockRuntime
 {
     private static readonly object Gate = new();
     private static readonly Dictionary<uint, (Guid Program, string Name)> Weapons = new();
+    private static readonly Dictionary<uint, ModBlocks> WeaponOwners = new();
     // the OnHit program entity of each held weapon, with its serial: the program can die first (its area, its wielder) and
     // the game hands its id out again
     private static readonly Dictionary<(uint Actor, uint Item), EntityRef> Running = new();
@@ -76,13 +77,26 @@ internal static class BlockRuntime
 
     private const int EquipmentSlots = 11, SlotStride = 0x48;
 
-    public static void AddWeapon(uint itemId, Guid program, string name)
+    public static void AddWeapon(ModBlocks mod, uint itemId, Guid program, string name)
     {
         lock (Gate)
         {
+            WeaponOwners[itemId] = mod.Authored;
             Weapons[itemId] = (program, name);
             _tick ??= BlocksBridge.AddTick("kiln blocks", OnTick);
         }
+    }
+
+    // The next equipment pass ends programs already running, just as when the wielder puts the weapon away.
+    public static void ForgetWeapons(ModBlocks mod)
+    {
+        lock (Gate)
+            foreach (var (item, owner) in WeaponOwners.ToArray())
+                if (ReferenceEquals(owner, mod))
+                {
+                    WeaponOwners.Remove(item);
+                    Weapons.Remove(item);
+                }
     }
 
     public static void AddRules(ModBlocks mod, string section, string entry, JsonObject rules)
