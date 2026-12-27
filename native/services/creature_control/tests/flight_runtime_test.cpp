@@ -4001,6 +4001,16 @@ void test_running_landing() {
     CHECK(h.land(c, KILN_LAND_RUNNING).refusal == KILN_LANDING_WATER);
     h.water_wet = false;
 
+    // A bad surface one step ahead must leave an engine-flown body under engine control.
+    auto& wild = h.add_entity(3149);
+    wild.position = {0, 2, 0};
+    const auto watch = h.authority_of(h.grant_lease(3149));
+    CHECK(h.read(watch).result == KILN_FLIGHT_NOT_STARTED);
+    h.water_wet = true;
+    CHECK(h.land(watch, KILN_LAND_RUNNING).refusal == KILN_LANDING_WATER);
+    CHECK(h.read(watch).result == KILN_FLIGHT_NOT_STARTED);
+    h.water_wet = false;
+
     // A body with a touchdown sequence stands still while it plays: no landing at a run for it.
     auto& slow = h.add_entity(3143);
     slow.position = {0, 2, 0};

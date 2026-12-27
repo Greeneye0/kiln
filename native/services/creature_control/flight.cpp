@@ -2626,6 +2626,8 @@ KilnResult landing_call(KilnOwner owner, const KilnFlightAuthority* a, const Kil
     const KilnEntity entity = a->body.entity;
     uint64_t flags = 0;
     const bool flying = actor_flags(entity, &flags) && (flags & kFlying);
+    const bool run = style == KILN_LAND_RUNNING;
+    KilnVec3 run_site{};
     bool passive = false;
     {
         std::lock_guard lock(flights_mu);
@@ -2646,14 +2648,27 @@ KilnResult landing_call(KilnOwner owner, const KilnFlightAuthority* a, const Kil
             }
             f->asked = step;
         }
-        if (drop) drop_answer(*f, flying, out);
+        if (start && run) {
+            // Look in the direction of travel before acquiring the flight. A refusal leaves a watch passive.
+            *out = KilnLandingCheck{sizeof *out, quick_refusal(*f, flying, style, site), 0, 0, {}, step};
+            if (out->refusal != KILN_LANDING_OK) return KILN_OK;
+            LandingEnvelope shape{};
+            KilnVec3 p{};
+            FlightVector actual{};
+            out->refusal = KILN_LANDING_UNAVAILABLE;
+            if (!landing_envelope(entity, &shape) || !position_of(entity, p) || !flown_velocity(*f, actual)) return KILN_OK;
+            Look ahead{};
+            ahead.ground = check_ahead(owner, p, actual, 1.0f / 60, kReachDown + 0.5, &ahead);
+            ahead.step = step;
+            write_look(ahead, style, out);
+            if (out->refusal != KILN_LANDING_OK) return KILN_OK;
+            run_site = ahead.surface;
+        } else if (drop) drop_answer(*f, flying, out);
         else landing_answer(*f, flying, style, site, out);
         passive = f->passive || over(*f) || (drop && f->phase == FlightPhase::LostAuthority);
     }
     if (!start) return KILN_OK;
-    // A landing at a run doesn't wait for a look: the ground one step ahead is what counts, seen now.
-    const bool run = style == KILN_LAND_RUNNING;
-    if (!run && out->refusal != KILN_LANDING_OK) return KILN_OK;
+    if (out->refusal != KILN_LANDING_OK) return KILN_OK;
     if (passive) {
         // Kiln takes a body the engine flies over, hovering, before it can set it down.
         KilnFlightState state{};
@@ -2679,25 +2694,11 @@ KilnResult landing_call(KilnOwner owner, const KilnFlightAuthority* a, const Kil
         out->refusal = KILN_LANDING_NOT_FLYING;
         return KILN_OK;
     }
-    KilnVec3 at = out->site;
-    if (run) {
-        *out = KilnLandingCheck{sizeof *out, quick_refusal(*f, flying, style, site), 0, 0, {}, step};
-        if (out->refusal != KILN_LANDING_OK) return KILN_OK;
-        LandingEnvelope shape{};
-        KilnVec3 p{};
-        FlightVector actual{};
-        out->refusal = KILN_LANDING_UNAVAILABLE;
-        if (!landing_envelope(entity, &shape) || !position_of(entity, p) || !flown_velocity(*f, actual)) return KILN_OK;
-        Look ahead{};
-        ahead.ground = check_ahead(owner, p, actual, 1.0f / 60, kReachDown + 0.5, &ahead);
-        ahead.step = step;
-        write_look(ahead, style, out);
-        if (out->refusal != KILN_LANDING_OK) return KILN_OK;
-        at = ahead.surface;
-    } else if (drop) {
+    const KilnVec3 at = run ? run_site : out->site;
+    if (drop) {
         drop_answer(*f, flying, out);
         if (out->refusal != KILN_LANDING_OK) return KILN_OK;
-    } else if (!f->stores.ready(step)) {
+    } else if (!run && !f->stores.ready(step)) {
         out->refusal = KILN_LANDING_PENDING;  // just taken over: Kiln doesn't steer it yet
         return KILN_OK;
     }
