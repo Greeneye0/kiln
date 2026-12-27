@@ -1734,9 +1734,6 @@ int strict_index(lua_State* L) {
 void set_struct_meta(lua_State* L, const reflect::Type& t) {
     const std::string key = std::string("emf.struct.") + t.name;
     if (luaL_newmetatable(L, key.c_str())) {
-        // The host reuses this table for later events. A script must not add a finalizer to it.
-        lua_pushboolean(L, 0);
-        lua_setfield(L, -2, "__metatable");
         lua_pushstring(L, t.short_name);
         lua_setfield(L, -2, "__name");  // tostring(e): "EntityDiedEvent: 0x..."
         lua_pushlightuserdata(L, const_cast<reflect::Type*>(&t));
@@ -3589,8 +3586,6 @@ void open_bindings(lua_State* L, Script&) {
     luaL_newlib(L, net_fns);  // emf.net (lua 1.19)
     lua_setfield(L, -2, "net");
     if (luaL_newmetatable(L, kWorldMeta)) {
-        lua_pushboolean(L, 0);
-        lua_setfield(L, -2, "__metatable");
         static const luaL_Reg methods[] = {{"is_server", w_is_server}, {"is_client", w_is_client}, {"tick", w_tick},
                                            {"get", w_get},             {"entities", w_entities},   {"position", w_position},
                                            {"account", w_account},     {"name", w_name}, {"character_name", w_character_name},
@@ -3601,8 +3596,6 @@ void open_bindings(lua_State* L, Script&) {
     }
     lua_pop(L, 1);
     if (luaL_newmetatable(L, kProxyMeta)) {
-        lua_pushboolean(L, 0);
-        lua_setfield(L, -2, "__metatable");
         lua_pushcfunction(L, proxy_index);
         lua_setfield(L, -2, "__index");
         lua_pushcfunction(L, proxy_newindex);
@@ -3612,8 +3605,6 @@ void open_bindings(lua_State* L, Script&) {
     }
     lua_pop(L, 1);
     if (luaL_newmetatable(L, kArrayMeta)) {
-        lua_pushboolean(L, 0);
-        lua_setfield(L, -2, "__metatable");
         lua_pushcfunction(L, array_index);
         lua_setfield(L, -2, "__index");
         lua_pushcfunction(L, array_newindex);

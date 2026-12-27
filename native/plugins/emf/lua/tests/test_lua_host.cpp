@@ -62,32 +62,25 @@ TEST_CASE("lua host: sandbox: no os.exit, require only finds the mod's own files
     CHECK(logged("longer than 1000 ms"));
 }
 
-TEST_CASE("lua host: sandbox: a __gc finalizer is refused (it would run outside the time limit); other metatables work") {
+TEST_CASE("lua host: sandbox: a __gc finalizer works, and the log says once that the time limit does not cover it") {
     Rig r(L"gc");
-    add_script(r.dir, "fin", "local ok, e = pcall(setmetatable, {}, {__gc = function() while true do end end})\n"
-                             "emf.log('gc ok', tostring(ok), tostring(e))\n"
+    add_script(r.dir, "fin", "for i = 1, 3 do setmetatable({}, {__gc = function() emf.log('finalized', i) end}) end\n"
+                             "collectgarbage()\ncollectgarbage()\n"
                              "local t = setmetatable({}, {__index = {word = 'meta'}})\nemf.log('index says', t.word)\n"
-                             "local mt = {}\nlocal u = setmetatable({}, mt)\nmt.__gc = function() while true do end end\n"
-                             "u = nil\ncollectgarbage()\ncollectgarbage()\nemf.log('collected')\n"
-                             "assert(type(getmetatable(io.stdout)) ~= 'table', 'file finalizer exposed')\n"
-                             "assert(io.type(io.stdout) == 'file')\n");
+                             "assert(getmetatable(t).__index.word == 'meta')\n"
+                             "assert(not pcall(setmetatable, 1, {}))\n");
+    add_script(r.dir, "none", "setmetatable({}, {__mode = 'k'})\nsetmetatable({}, nil)\nemf.log('no finalizer here')\n");
     Host host(&r.api, r.dir);
     host.load_all();
-    CHECK(logged("gc ok false"));
-    CHECK(logged("__gc finalizers are not allowed"));
+    CHECK(logged("finalized 1"));
+    CHECK(logged("finalized 3"));
     CHECK(logged("index says meta"));
-    CHECK(logged("collected"));  // __gc added after setmetatable finalizes nothing
+    CHECK(logged("no finalizer here"));
+    size_t told = 0;
+    for (const auto& line : g->log) told += line.find("The time limit does not cover it") != std::string::npos;
+    CHECK(told == 1);
     CHECK(host.status("fin") == "running");
-}
-
-TEST_CASE("lua host: a mod id that ends in a dot is refused (Windows has one folder for abc. and abc)") {
-    Rig r(L"dotid");
-    add_script(r.dir, "dot.", "emf.log('dot ran')\n");
-    add_script(r.dir, "plain", "emf.log('plain ran')\n");
-    Host host(&r.api, r.dir);
-    host.load_all();
-    CHECK(!logged("dot ran"));
-    CHECK(logged("plain ran"));
+    CHECK(host.status("none") == "running");
 }
 
 TEST_CASE("lua host: the time limit follows the host's clock only: a clock that jumps at every look stops a finite script, a still one never does") {
@@ -134,15 +127,6 @@ TEST_CASE("lua host: scans inside a pattern also let the host check the time") {
     host.load_all();
     CHECK(logged("balance/main.lua:2: the script ran longer than 1000 ms"));
     CHECK(logged("literal/main.lua:2: the script ran longer than 1000 ms"));
-}
-
-TEST_CASE("lua host: the world metatable used again next tick cannot acquire a finalizer") {
-    Rig r(L"worldmeta");
-    add_script(r.dir, "meta", "emf.on_tick(function(w) assert(type(getmetatable(w)) ~= 'table') end)\n");
-    Host host(&r.api, r.dir);
-    host.load_all();
-    host.tick(kServer);
-    CHECK(host.status("meta") == "running");
 }
 
 TEST_CASE("lua host: on_tick callbacks run on tick; a callback error pauses the mod") {

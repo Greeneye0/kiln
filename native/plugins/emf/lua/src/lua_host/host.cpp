@@ -161,10 +161,10 @@ int l_deadline(lua_State* L) {
     return lua_error(L);
 }
 
-// Run once in each new state (with l_deadline as its argument). It removes what can end the game, launch programs,
+// Run once in each new state (with l_deadline and l_log as its arguments). It removes what can end the game, launch programs,
 // load bytecode or lift the time limit; file access stays (mods keep their data in files).
 constexpr const char* kSandbox = R"lua(
-local deadline = ...
+local deadline, log = ...
 os.exit = nil
 os.execute = nil
 io.popen = nil
@@ -185,15 +185,14 @@ dofile = function(file)
   local f = assert(raw_loadfile(file, 't'))
   return f()
 end
--- A __gc finalizer runs with debug hooks off (lgc.c GCTM), so the time limit never stops one, at a GC step, a reload
--- or the game's exit alike: a metatable with one is refused. Lua marks an object for finalization only when __gc is in
--- the metatable (read raw) at setmetatable, so adding it to the table later finalizes nothing.
-local raw_setmetatable, rawget, type, error = setmetatable, rawget, type, error
--- File handles already have a native finalizer. Keep it intact when scripts inspect a handle.
-getmetatable(io.stdout).__metatable = false
+-- A __gc finalizer works as in plain Lua. It runs with debug hooks off (lgc.c GCTM), so the time limit never stops one,
+-- at a GC step, a reload or the game's exit alike: the log says so, once per load. Lua marks an object for finalization
+-- only when __gc is in the metatable (read raw) at setmetatable, so that is where to look.
+local raw_setmetatable, rawget, type, told = setmetatable, rawget, type, false
 setmetatable = function(t, mt)
-  if type(mt) == 'table' and rawget(mt, '__gc') ~= nil then
-    error('setmetatable: __gc finalizers are not allowed (they would run outside the time limit)', 2)
+  if not told and type(mt) == 'table' and rawget(mt, '__gc') ~= nil then
+    told = true
+    log('this mod uses a __gc finalizer. The time limit does not cover it: an endless loop in one freezes the game')
   end
   return raw_setmetatable(t, mt)
 end
@@ -960,7 +959,7 @@ bool Host::Impl::load(Script& s) {
     lua_setfield(L, LUA_REGISTRYINDEX, kScriptKey);
     lua_sethook(L, count_hook, LUA_MASKCOUNT, kHookEvery);
     if (luaL_loadbufferx(L, kSandbox, std::strlen(kSandbox), "=sandbox", "t") != LUA_OK ||
-        (lua_pushcfunction(L, l_deadline), lua_pcall(L, 1, 0, 0)) != LUA_OK) {
+        (lua_pushcfunction(L, l_deadline), lua_pushcfunction(L, l_log), lua_pcall(L, 2, 0, 0)) != LUA_OK) {
         pause(s, std::string("the Lua sandbox could not be set up: ") + (lua_isstring(L, -1) ? lua_tostring(L, -1) : "?"));
         lua_pop(L, 1);
         return false;
