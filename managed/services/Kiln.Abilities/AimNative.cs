@@ -97,7 +97,7 @@ internal static class AimCache
     /// respawn): its point was found from another place. A sprint covers about 6 m in the entry's second.</summary>
     internal const double MaxDriftMetres = 8;
 
-    internal sealed record SpellAimSpec(float[] Ranges, bool HasGround);
+    internal sealed record SpellAimSpec(float[] Ranges, float[] Ground);
 
     private sealed class PlayerRangeSet
     {
@@ -172,32 +172,22 @@ internal static class AimCache
     internal static void WantForSpells(ReadOnlySpan<uint> items, ReadOnlySpan<(float Range, bool Ground)> demands)
     {
         if (items.Length == 0 || demands.Length == 0) return;
-        var hasGround = false;
-        var keys = new List<float>(demands.Length);
+        float[] keys = [], floors = [];
         foreach (var (range, ground) in demands)
         {
             var key = ground ? ZoneKey(range) : Key(range);
-            if (ground) hasGround = true;
-            if (!keys.Contains(key)) keys.Add(key);
+            Remember(ref keys, key);
+            if (ground) Remember(ref floors, key);
             Remember(ref _spellAllRangesLatest, key);
         }
-        keys.Sort();
-        var sorted = keys.ToArray();
-        var spec = new SpellAimSpec(sorted, hasGround);
+        var spec = new SpellAimSpec(keys, floors);
         var added = false;
         foreach (var item in items)
         {
             if (item == 0) continue;
+            // The commit contains this item's whole delivery. A new load replaces its old ranges.
+            SpellDemands[item] = spec;
             added = true;
-            SpellDemands.AddOrUpdate(item, spec, (_, existing) =>
-            {
-                var merged = new List<float>(existing.Ranges.Length + sorted.Length);
-                merged.AddRange(existing.Ranges);
-                foreach (var k in sorted)
-                    if (!merged.Contains(k)) merged.Add(k);
-                merged.Sort();
-                return new SpellAimSpec(merged.ToArray(), existing.HasGround || hasGround);
-            });
         }
         if (!added) return;
         _demand = true;
@@ -241,12 +231,16 @@ internal static class AimCache
         return picked[..n].ToArray();
     }
 
-    private static int FillRangesFor(uint player, SpellAimSpec? spell, bool eqFallback, Span<float> picked)
+    private static int FillRangesFor(uint player, SpellAimSpec? spell, bool eqFallback, Span<float> picked, SpellAimSpec? held = null)
     {
         var n = 0;
+        // The first cast after a swap needs its exact floor even after six different recent casts.
+        if (spell is not null) Latest(spell.Ground, picked, ref n);
+        if (held is not null) Latest(held.Ground, picked, ref n);
         PlayerRangeSet? mine = null;
         if (PlayerRanges.TryGetValue(player, out mine)) Latest(Volatile.Read(ref mine.Latest), picked, ref n);
         if (spell is not null) Latest(spell.Ranges, picked, ref n);
+        if (held is not null) Latest(held.Ranges, picked, ref n);
         Latest(Volatile.Read(ref _blockRangesLatest), picked, ref n);
         if (eqFallback) Latest(Volatile.Read(ref _spellAllRangesLatest), picked, ref n);
         if (_globalDemand || mine is not null) Latest(Volatile.Read(ref _rangesLatest), picked, ref n);
@@ -456,7 +450,7 @@ internal static class AimCache
         }
     }
 
-    private readonly record struct EligiblePlayer(Player Player, SpellAimSpec? Spell, bool EqFallback);
+    private readonly record struct EligiblePlayer(Player Player, SpellAimSpec? Spell, SpellAimSpec? Held, bool EqFallback);
 
     // Refresh's lists and query adapter, kept from step to step (tick thread only)
     private static readonly List<EligiblePlayer> HotPlayers = [], ColdPlayers = [];
@@ -548,7 +542,7 @@ internal static class AimCache
                 if (now - touched <= HotMs) isHot = true;
                 else if (now - touched > 10 * HotMs) Hot.TryRemove(p.Entity.Value, out _);
             }
-            SpellAimSpec? heldSpec = null;
+            SpellAimSpec? selected = null, heldSpec = null;
             var eqFallback = false;
             if (hasSpells)
             {
@@ -560,18 +554,16 @@ internal static class AimCache
                 {
                     // RangedCombatArm can draw the ranged weapon while a different item is in hand.
                     // Warm the selected spell now. GroundCursor.Shows still decides whether a ring is in use.
-                    if (spell != 0 && SpellDemands.TryGetValue(spell, out var sp))
-                        heldSpec = sp;
-                    else if (held != 0 && SpellDemands.TryGetValue(held, out var hp))
-                        heldSpec = hp;
+                    if (spell != 0) SpellDemands.TryGetValue(spell, out selected);
+                    if (held != 0 && held != spell) SpellDemands.TryGetValue(held, out heldSpec);
                 }
                 else  // a missing record during a join is not proof of an empty spell slot
                 {
                     eqFallback = true;
                 }
             }
-            if (isHot) HotPlayers.Add(new(p, heldSpec, eqFallback));
-            else if (hasGlobal || heldSpec is not null || eqFallback) ColdPlayers.Add(new(p, heldSpec, eqFallback));
+            if (isHot) HotPlayers.Add(new(p, selected, heldSpec, eqFallback));
+            else if (hasGlobal || selected is not null || heldSpec is not null || eqFallback) ColdPlayers.Add(new(p, selected, heldSpec, eqFallback));
         }
         if (HotPlayers.Count > 0 || ColdPlayers.Count > 0)
         {
@@ -586,16 +578,16 @@ internal static class AimCache
             for (var i = 0; i < turn; i++)
             {
                 var who = HotPlayers[(first + i) % HotPlayers.Count];
-                var nRanges = FillRangesFor(who.Player.Entity.Value, who.Spell, who.EqFallback, rangeBuf);
-                rays += Cast(who.Player, rangeBuf[..nRanges], now, step, current, ref next, queries, zones, reads);
+                var nRanges = FillRangesFor(who.Player.Entity.Value, who.Spell, who.EqFallback, rangeBuf, who.Held);
+                rays += Cast(who, rangeBuf[..nRanges], now, step, current, ref next, queries, zones, reads);
                 CastNow.Add(who.Player.Entity.Value);
             }
             _hot = after;
             for (var i = 0; i < ColdPerStep && ColdPlayers.Count > 0 && rays + 1 + MaxPlayerRanges + (zones ? 1 : 0) <= RaysPerStep; i++)
             {
                 var who = ColdPlayers[(int)((uint)_cold++ % (uint)ColdPlayers.Count)];
-                var nRanges = FillRangesFor(who.Player.Entity.Value, who.Spell, who.EqFallback, rangeBuf);
-                rays += Cast(who.Player, rangeBuf[..nRanges], now, step, current, ref next, queries, zones, reads);
+                var nRanges = FillRangesFor(who.Player.Entity.Value, who.Spell, who.EqFallback, rangeBuf, who.Held);
+                rays += Cast(who, rangeBuf[..nRanges], now, step, current, ref next, queries, zones, reads);
                 CastNow.Add(who.Player.Entity.Value);
                 if (ColdPlayers.Count == 1) break;
             }
@@ -685,15 +677,16 @@ internal static class AimCache
 
     // One player's entry: the view ray at the longest range, the first creature before its surface, then the ground below the
     // ends the ray passes short of both. Rays cast (the creatures cost none).
-    private static int Cast(Player player, ReadOnlySpan<float> ranges, long now, ulong step, Dictionary<uint, AimEntry> current,
+    private static int Cast(EligiblePlayer candidate, ReadOnlySpan<float> ranges, long now, ulong step, Dictionary<uint, AimEntry> current,
         ref Dictionary<uint, AimEntry>? into, AimQueries queries, bool zones, AimReads reads)
     {
+        var player = candidate.Player;
         var who = player.Entity;
         var aim = reads.Aim(who);
         var pos = aim is null ? null : reads.Position(who);
         var groundSpell = aim is not null && pos is not null && reads.HoldsGroundSpell(who);
         return SampleCore(player, ranges, now, step, current, ref into, queries, zones, aim, pos,
-            groundSpell, groundSpell ? reads.Ring(who) : null);
+            groundSpell, groundSpell ? reads.Ring(who) : null, candidate.Spell, candidate.Held);
     }
 
     internal static int Sample(Player player, float[] ranges, long now, ulong step, Dictionary<uint, AimEntry> into,
@@ -705,7 +698,8 @@ internal static class AimCache
 
     private static int SampleCore(Player player, ReadOnlySpan<float> ranges, long now, ulong step,
         Dictionary<uint, AimEntry> current, ref Dictionary<uint, AimEntry>? into,
-        AimQueries queries, bool zones, PlayerAim? aim, WorldPosition? position, bool groundSpell, WorldPosition? ring)
+        AimQueries queries, bool zones, PlayerAim? aim, WorldPosition? position, bool groundSpell, WorldPosition? ring,
+        SpellAimSpec? selected = null, SpellAimSpec? held = null)
     {
         var who = player.Entity;
         // A refused or missing new sample cannot leave the previous floor usable.
@@ -720,13 +714,24 @@ internal static class AimCache
         try { view = queries.Raycast(start, AimMath.Along(start, aim.Direction, max)); }
         catch (ArgumentException) when (zones) { view = new VoxelRayResult(false, null, null); }
         var rays = 1;
+        // A spell can outlive the shared list of the last twelve range requests.
+        var shared = Volatile.Read(ref _zoneRangesLatest);
+        bool IsZone(float range) => shared.AsSpan().Contains(range) ||
+            (selected is not null && selected.Ground.AsSpan().Contains(range)) ||
+            (held is not null && held.Ground.AsSpan().Contains(range));
+        bool AnyZone(ReadOnlySpan<float> rs)
+        {
+            foreach (var range in rs)
+                if (IsZone(range)) return true;
+            return false;
+        }
         var probe = zones && AnyZone(ranges) ? new ZoneGround.Probe(view, queries.Below) : null;
         ZoneGround? Floors(ReadOnlySpan<float> rs)
         {
             if (probe is null) return null;
             var floors = new Dictionary<float, ZoneGround.Anchor>();
             foreach (var range in rs)
-                if (Volatile.Read(ref _zoneRangesLatest).AsSpan().Contains(range) && probe.Floor(who, aim, chest, groundSpell, ring, range) is { } point)
+                if (IsZone(range) && probe.Floor(who, aim, chest, groundSpell, ring, range) is { } point)
                     floors[range] = point;
             rays += probe.Rays;
             return new ZoneGround(Lifecycle.ServerSession, player, floors);
@@ -762,13 +767,6 @@ internal static class AimCache
             Owner = player, RayStart = start, Direction = aim.Direction, Body = body, GroundSpell = groundSpell, Zone = Floors(ranges),
         };
         return rays;
-    }
-
-    private static bool AnyZone(ReadOnlySpan<float> ranges)
-    {
-        foreach (var range in ranges)
-            if (Volatile.Read(ref _zoneRangesLatest).AsSpan().Contains(range)) return true;
-        return false;
     }
 
     /// <summary>Tests: forget everything.</summary>

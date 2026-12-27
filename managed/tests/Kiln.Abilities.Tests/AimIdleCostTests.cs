@@ -332,4 +332,34 @@ public sealed class AimIdleCostTests : IDisposable
         Assert.Equal(1, ZoneGround.Fill(drawn, new EntityId(1), drawn!.Zone!.Session, 20.125f, _now,
             new byte[56], new byte[12]));
     }
+
+    [Fact]
+    public void Other_spells_cannot_evict_the_equipped_spells_exact_floor()
+    {
+        AimCache.WantForSpells([77], [(20.125f, true)]);
+        for (uint i = 1; i <= AimCache.MaxRanges; i++)
+        {
+            ++_now;
+            AimCache.WantForSpells([100 + i], [(40f + i, true)]);
+        }
+        AimCache.Refresh(1, true, WithSpell(77, 44));
+        Assert.True(AimCache.ZoneOf(new EntityId(1))?.Zone?.Floors.ContainsKey(20.125f));
+    }
+
+    [Fact]
+    public void A_reloaded_spell_and_a_second_item_in_hand_get_first_cast_floors_after_six_other_calls()
+    {
+        for (var i = 1; i <= 7; ++i)
+        {
+            AimCache.Touch(1, i, ground: true);
+            AimCache.WantForSpells([77], [(i, true)]);
+        }
+        AimCache.WantForSpells([77], [(20.125f, true)]);
+        AimCache.WantForSpells([88], [(30.25f, true)]);
+        AimCache.Refresh(1, true, WithSpell(77, 88));
+        var floor = AimCache.ZoneOf(new EntityId(1))!.Zone!.Floors;
+        Assert.True(floor.ContainsKey(20.125f));
+        Assert.True(floor.ContainsKey(30.25f));
+        Assert.Equal(AimCache.MaxPlayerRanges, floor.Count);
+    }
 }
