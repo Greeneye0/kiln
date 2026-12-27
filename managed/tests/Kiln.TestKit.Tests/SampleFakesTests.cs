@@ -65,6 +65,23 @@ public sealed class SampleFakesTests
     }
 
     [Fact]
+    public void CreatureTweaksForgetsSpawnsBetweenHostedWorldsEvenWhenSpawnTimeRepeats()
+    {
+        using var kiln = new KilnHarness(new KilnHarnessOptions { Side = HarnessSide.HostingClient });
+        kiln.LoadFolder(TestMods.Folder("CreatureTweaks"));
+        kiln.Spawned.AddTemplate("Kiln_Elite_Vukah", TemplateKind.Creature, "Elite Vukah");
+        var admin = kiln.Players.Join("Ada", AdaSteam, PlayerPermissions.KickBan, position: new WorldPosition(100, 5, 50));
+        kiln.Step(2);
+        Said(kiln.RunCommand(admin, "elitevukah"));
+        Assert.Single(kiln.Spawned.All);
+        // The same id and SpawnTime in a different world. LeaveWorld models tasks only, so post the host event too.
+        kiln.Run(() => Events.Post((ServerStoppingEvent)Activator.CreateInstance(typeof(ServerStoppingEvent),
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic, null, new object[] { 2UL, "world-stopping" }, null)!));
+        Assert.Equal("0 Elite Vukah(s) removed.", Said(kiln.RunCommand(admin, "elitevukah clear")));
+        Assert.Single(kiln.Spawned.All);
+    }
+
+    [Fact]
     public void AdminToolsWarnsAPlayerInChatAtTheFirstStrike()
     {
         using var kiln = new KilnHarness();

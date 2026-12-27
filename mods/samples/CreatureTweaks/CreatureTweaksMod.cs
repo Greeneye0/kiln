@@ -17,6 +17,8 @@ public sealed class CreatureTweaksMod : Mod
 
     public override void OnLoad()
     {
+        // A hosted game can keep this mod loaded across worlds. Even the spawn time can repeat.
+        Events.On<ServerStoppingEvent>(_ => _spawned.Clear());
         _command = Commands.Register("elitevukah", SpawnElite, CommandPermission.Admin, usage: "[ally|clear] [dx dz]",
             description: "spawn one Elite Vukah 8 m away (ally: on your side; clear: remove them)");
         // Content.OnReady needs kiln.content, the pack's data kiln.gamedata: two services, so two questions.
@@ -39,8 +41,7 @@ public sealed class CreatureTweaksMod : Mod
 
     public override void OnUnload() => _command?.Dispose();
 
-    // refs, not ids: ids are handed out again when a world is set up, so an id kept across a world change (or past an area
-    // that loads back) can name another entity by then; DestroyIfAlive leaves that one alone
+    // Within a world the same id can name a different creature after an area loads again.
     private readonly List<EntityRef> _spawned = [];
 
     // /elitevukah [ally|clear]: one Elite Vukah 8 m away (ally: faction PlayerAlly, it fights for you); clear: removes
