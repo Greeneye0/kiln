@@ -189,6 +189,70 @@ public sealed class PetsGateRequestTests : IDisposable
     private PetRoster.Op? Retained(Guid requestId) => Ops().FirstOrDefault(o => o.OperationId == requestId);
 
     [Fact]
+    public void The_network_asks_for_the_pet_the_action_names()
+    {
+        var pet = Granted(Join(_a));
+        var key = $"pet:{PetsGate.Fold(pet.Value)}";
+        static string Args(Guid g) => JsonSerializer.Serialize(new { request = new { pet = g } });
+        var target = new GatePetTarget(pet.Value, _a.Text, _world.WorldEpoch, true);
+        Assert.Equal(target, GateNet.PetOf!(key, null));
+        Assert.Equal(target, GateNet.PetOf!($"pet:{pet.Value:D}", Args(pet.Value)));
+        Assert.Equal(target, GateNet.PetOf!(key, Args(pet.Value)));
+        Assert.Null(GateNet.PetOf!(key, Args(Guid.NewGuid())));
+        Assert.Null(GateNet.PetOf!(key, """{"request":{"pet":5}}"""));
+        Assert.Null(GateNet.PetOf!(key, """{"request":{"requestId":"\ud800"}}"""));
+        Assert.Null(GateNet.PetOf!(key, "{"));
+        Assert.Null(GateNet.PetOf!("pet:0", null));
+        Assert.Null(GateNet.PetOf!("pet:unknown", null));
+        _backend.Tick = false;
+        Assert.Null(GateNet.PetOf!(key, null));
+        _backend.Tick = true;
+
+        var other = Granted(Join(new CharacterKey(_a.Account, Guid.NewGuid())));
+        var record = _roster.State(other)!;
+        record.Owner = CharacterKey.None;
+        Assert.Null(GateNet.PetOf!($"pet:{other.Value:D}", null));
+        // A second id with the same folded key. Only an explicit id selects a pet, and the key stays ambiguous.
+        var bytes = pet.Value.ToByteArray();
+        var hi = BitConverter.ToUInt64(bytes, 8) ^ 1;
+        BitConverter.TryWriteBytes(bytes.AsSpan(8), hi);
+        BitConverter.TryWriteBytes(bytes.AsSpan(), PetsGate.Fold(pet.Value) ^ unchecked(hi * 0x9E3779B97F4A7C15UL));
+        var clash = new Guid(bytes);
+        record.Id = new PetId(clash);
+        Assert.Null(GateNet.PetOf!(key, null));
+        Assert.Null(GateNet.PetOf!(key, Args(clash)));
+        Assert.Equal(target with { Unique = false }, GateNet.PetOf!(key, Args(pet.Value)));
+        record.Id = other;
+        PetsGate.Attempt(clash, 0, 1, false);
+        Assert.Null(GateNet.PetOf!(key, null));
+        Assert.Equal(target with { Unique = false }, GateNet.PetOf!(key, Args(pet.Value)));
+        PetsGate.Attempt(clash, 1, 1, true);
+        Assert.Equal(target, GateNet.PetOf!(key, null));
+    }
+
+    [Fact]
+    public void A_client_action_runs_only_for_the_accepted_pet_owner_and_world()
+    {
+        var pet = Granted(Join(_a));
+        var other = new CharacterKey(_a.Account, Guid.NewGuid());
+        Join(other);
+        var target = PetsGate.Target($"pet:{pet.Value:D}", "{}")!;
+        var taken = JsonSerializer.SerializeToElement(new { ticket = "11", action = "summon", pet = pet.Value, client = true });
+        PetsGate.GateAnswer Run(GatePetTarget? accepted) => Settle(PetsGate.Run(_roster, taken, ticket => ticket == 11 ? accepted : null));
+        Assert.StartsWith("gate:stale_key", Run(null).Reason);
+        Assert.StartsWith("gate:stale_key", Run(target with { Pet = Guid.NewGuid() }).Reason);
+        Assert.StartsWith("gate:stale_key", Run(target with { World = target.World + 1 }).Reason);
+        _roster.State(pet)!.Owner = other;
+        Assert.StartsWith("gate:stale_key", Run(target).Reason);
+        Assert.Empty(_world.Bodies);
+        _roster.State(pet)!.Owner = _a;
+        Assert.Equal(PetsNative.GateApplied, Run(target).Outcome);
+        _world.WorldEpoch++;
+        Assert.Null(PetsGate.Target($"pet:{pet.Value:D}", null));
+        Assert.StartsWith("gate:stale_key", Run(target).Reason);
+    }
+
+    [Fact]
     public void A_gate_summon_runs_as_the_owners_summon_and_is_the_gates_record_not_a_noted_one()
     {
         var owner = Join(_a);

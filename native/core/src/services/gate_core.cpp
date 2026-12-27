@@ -4635,6 +4635,7 @@ struct Gate::Impl {
         bw.ticket = e.ticket;
         bw.step = W.step;
         bw.flags = e.flags;
+        if (e.accepted) bw.flags |= KILN_GATE_BIND_F_ACCEPTED;
         bw.json = KilnStr{e.json.data(), e.json.size()};
         bw.source = KilnStr{e.source.data(), e.source.size()};
         bw.value = e.value;

@@ -43,7 +43,7 @@
 - `Registry { get; } -> string` — The instance registry of `GateRequestEvent.Ref` (`creatureState`); "" when the ref has no brackets.
 - `Sender { get; } -> NetPeer` — The client that asked.
 - `Source { get; } -> string` — The client mod's own label for the write ("stamina potion").
-- `TargetsSender { get; } -> bool` — The key is the sender's own player entity, or its character.
+- `TargetsSender { get; } -> bool` — The key names the sender's player entity, character or a pet of that character.
 - `Value { get; } -> object?` — The value: a `Boolean`, a `Int64`, a `Double` (time values: seconds), or null (an action, or a list op in...
 
 ## GateRequestKind `0.2.33` — What a client asked for.

@@ -95,3 +95,18 @@ Events.On<PetOrderStateChangedEvent>(e =>
         }
     }
 }
+
+namespace DocSnippets.docs_services_pets_8
+{
+    public sealed partial class Snippet : Mod
+    {
+#line 852 "docs/kiln/services/pets.md"
+[Subscribe]
+private void OnRequest(GateRequestEvent e)
+{
+    if (e.Registry == "petState" && e.Kind == GateRequestKind.Action && e.Field == "summon" && e.TargetsSender)
+        e.Accept();
+}
+#line default
+    }
+}

@@ -754,6 +754,9 @@ private void OnRequest(GateRequestEvent e)          // server
 {
     // players may set their own stamina through my-mod's client side, nobody else's
     if (e.Mod == "my-mod" && e.TargetsSender && e.Field == "attributes.stamina") e.Accept();
+    // Players may summon their own pets.
+    if (e.Registry == "petState" && e.Kind == GateRequestKind.Action && e.Field == "summon" && e.TargetsSender)
+        e.Accept();
 }
 ```
 
@@ -763,8 +766,10 @@ private void OnRequest(GateRequestEvent e)          // server
 | `Mod`, `Source` | the client mod that asked and its label, as the client sent them (another machine: may lie) |
 | `Ref`, `Registry`, `Key`, `Field` | `creatureState[e:4711.3].attributes.stamina`, split |
 | `Kind`, `Op`, `Value`, `Arguments` | `Once` or `Action`; `Set`/`Add`/`Mul`; a `bool`, `long` or `double`; an action's JSON |
-| `TargetsSender` | the key is the sender's own player entity or its character |
+| `TargetsSender` | the key names the sender's player entity, character or a pet of that character. An explicit `request.pet` must match. Unknown or ambiguous pet keys and tame attempts give false |
 | `Accept()`, `Refuse(reason)`, `AcceptedBy`, `Refusal` | the decision (the first accept names the owner; a refusal always wins) |
+
+Without the `TargetsSender` check, the handler can accept actions on another player's pet.
 
 A client never gets more than it may: raw writes, writes applied at once and GUID values are refused before the event,
 and so is a request for a client-owned field (camera, UI: each client's own Gate), `gate:client_owned`;

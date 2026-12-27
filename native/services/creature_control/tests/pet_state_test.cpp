@@ -867,6 +867,7 @@ void test_gate_request_applied() {
     if (j.is_array() && j.size() == 1) {
         const nlohmann::json& e = j[0];
         check(e["ticket"] == std::to_string(t) && e["action"] == "summon" && e["owner"] == std::to_string(m), "its ticket, action and asking mod");
+        check(!e.contains("client"), "a direct Gate call runs without a client ticket");
         check(e["pet"] == kPet, "the pet's full id (the key named it alone)");
         check(e["request"]["requestId"] == kReq && e["request"]["expectedStateRevision"] == "3", "the checked request: " + e["request"].dump());
     }
@@ -878,6 +879,16 @@ void test_gate_request_applied() {
     const std::string rec = f.records();
     check(has(rec, R"("action":"petState.summon","who":"kennel","calls":1,"noted":0,"refused":0,"pending":0)"), "one Gate call, settled, never noted: " + rec);
     check(has(rec, R"("outcome":"applied")") && has(rec, R"("stateRevision":4)"), "its completion record carries the receipt");
+
+    KilnGateWrite w = wr(f.field("summon"), Fixture::key(kPet), KilnContentValue{}, KILN_GATE_OP_SET, KILN_GATE_ACTION);
+    w.json = ks("{}");
+    uint64_t client = 0;
+    check(f.g->apply_request(m, w, "client:7 via kennel", &client) == KILN_OK && client, "accepted client action");
+    f.turn();
+    const auto batch = nlohmann::json::parse(f.take(), nullptr, false);
+    check(batch.is_array() && batch.size() == 1 && batch[0].value("client", false) && batch[0]["ticket"] == std::to_string(client),
+          "the take identifies an accepted client action by the server ticket");
+    check(f.b.answer(client, KILN_GATE_APPLIED, "{}", "") == KILN_OK, "client action settles");
 }
 
 // Kiln.Pets refuses (its request's own reason) or drops (the world ended under it): the Gate's result says so

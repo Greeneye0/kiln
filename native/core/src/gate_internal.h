@@ -81,6 +81,7 @@ enum {
 
 /* KilnGateBindWrite.flags: KilnGateWrite.flags as the write asked, and the Gate's own bits */
 enum {
+    KILN_GATE_BIND_F_ACCEPTED = 1u << 19, /* an action from a client, accepted by a server mod */
     KILN_GATE_BIND_F_CLEAR_LAYER = 1u << 18, /* BIND_REVERT on a KILN_GATE_FIELD_LIVE_REVERT field when no open Gate
                                                 ONCE row remains: clear the binder's Gate override layer and return the
                                                 live value beneath it in out->after */
