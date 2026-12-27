@@ -199,9 +199,9 @@ fn folder_costs(dir: &Path) -> Vec<String> {
             let rel = p.strip_prefix(dir).unwrap_or(&p).components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
             // what the file says, kept per file: "" for a JSON file that changes costs, the way for a DLL
             let found = if is_json(&name) {
-                cached(&p, || std::fs::read(&p).is_ok_and(|b| json_changes_costs(&crate::manifest::decode_text(&b))).then(String::new).into_iter().collect())
+                cached(&p, || read_bounded(&p, 64 << 20).is_some_and(|b| json_changes_costs(&crate::manifest::decode_text(&b))).then(String::new).into_iter().collect())
             } else if is_mod_dll(&name) {
-                cached(&p, || std::fs::read(&p).ok().and_then(|b| dll_changes_costs(&b)).map(String::from).into_iter().collect())
+                cached(&p, || read_bounded(&p, crate::quick::MAX_IMPORT_DLL).and_then(|b| dll_changes_costs(&b)).map(String::from).into_iter().collect())
             } else {
                 continue;
             };
@@ -212,6 +212,18 @@ fn folder_costs(dir: &Path) -> Vec<String> {
     }
     out.sort();
     out
+}
+
+fn read_bounded(path: &Path, max: u64) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let f = std::fs::File::open(path).ok()?;
+    let len = f.metadata().ok()?.len();
+    if len > max {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(len.min(64 * 1024) as usize);
+    f.take(max + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() as u64 <= max).then_some(bytes)
 }
 
 type Key = (PathBuf, u64, Option<std::time::SystemTime>);

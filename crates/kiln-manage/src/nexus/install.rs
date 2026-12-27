@@ -1,5 +1,5 @@
 //! Getting a mod file from Nexus Mods into the game: download links (premium: by the API alone; free: with the key and
-//! expiry of a Mod Manager Download link), the download (https, at most 2 GB, into `<data>/nexus/downloads/`), the
+//! expiry of a Mod Manager Download link), the download (https, at most 4 GiB, into `<data>/nexus/downloads/`), the
 //! check (a zip or a DLL; every file whose path and size Nexus's archive manifest lists must match, and its sha256 when
 //! the manifest has one; something Kiln can load must be inside), then the simple flow (`quick::add`: import, add to
 //! the active profile, write profile.json; Undo is `quick::revert`) and the install record. The file's requirements on
@@ -115,14 +115,18 @@ fn sniff(head: &[u8]) -> Format {
     }
 }
 
-/// Downloads `url` into `dir` (https only; at most 2 GB), naming it from the URL (else `fallback`) with the right
+/// Downloads `url` into `dir` (https only; at most 4 GiB), naming it from the URL (else `fallback`) with the right
 /// extension. Returns the path, its sha256 and size.
 pub fn download(catalog: &Catalog, url: &str, dir: &Path, fallback: &str, progress: &mut dyn Progress) -> Result<(PathBuf, String, u64)> {
         super::require_enabled()?;
     use sha2::Digest;
     let mut s = catalog.client().open_download(url)?;
     if s.length.is_some_and(|n| n > super::MAX_DOWNLOAD) {
-        return Err(Error::new(ErrorCode::Refused, "The file is over Kiln's 2 GB limit."));
+        return Err(crate::quick::limit_error("nexusDownload", "The file is over Kiln's 4 GiB download limit."));
+    }
+    let space = crate::quick::space_for(dir);
+    if let Some(len) = s.length {
+        crate::quick::check_space(space, len, 1)?;
     }
     std::fs::create_dir_all(dir).map_err(crate::util::io_at(dir, "creating"))?;
     // A separate directory per attempt keeps simultaneous installs from truncating or replacing each other's files.
@@ -144,6 +148,7 @@ pub fn download(catalog: &Catalog, url: &str, dir: &Path, fallback: &str, progre
         let mut h = sha2::Sha256::new();
         let mut buf = vec![0u8; 256 * 1024];
         let mut got = 0u64;
+        let mut checked = 0u64;
         let mut head = [0u8; 8];
         let mut last = std::time::Instant::now();
         loop {
@@ -160,7 +165,11 @@ pub fn download(catalog: &Catalog, url: &str, dir: &Path, fallback: &str, progre
             }
             got += n as u64;
             if got > super::MAX_DOWNLOAD {
-                return Err(Error::new(ErrorCode::Refused, "The file is over Kiln's 2 GB limit."));
+                return Err(crate::quick::limit_error("nexusDownload", "The file is over Kiln's 4 GiB download limit."));
+            }
+            if s.length.is_none() && (checked == 0 || got.saturating_sub(checked) >= 16 << 20) {
+                crate::quick::check_space(space, got, 1)?;
+                checked = got;
             }
             h.update(&buf[..n]);
             f.write_all(&buf[..n])?;
@@ -207,7 +216,7 @@ fn norm(p: &str) -> String {
 }
 
 /// Maximum aggregate expanded size, and maximum number of entries, before an archive may reach the importer.
-pub const MAX_UNPACKED: u64 = 2 * 1024 * 1024 * 1024;
+pub const MAX_UNPACKED: u64 = crate::quick::MAX_IMPORT_BYTES;
 pub const MAX_ARCHIVE_ENTRIES: usize = 100_000;
 
 /// Reject dangerous paths consistently on Unix and Windows before hashing or extraction.
@@ -259,7 +268,7 @@ fn check_zip_bounded(path: &Path, manifest: &[ManifestEntry], max_size: u64, max
             continue;
         }
         if e.size() > max_size.saturating_sub(total) {
-            return Err(Error::new(ErrorCode::Refused, "The expanded archive exceeds Kiln's 2 GB limit."));
+            return Err(crate::quick::limit_error("nexusUnpacked", "The expanded archive exceeds Kiln's 4 GiB limit."));
         }
         let mut h = sha2::Sha256::new();
         let mut size = 0u64;
@@ -272,7 +281,7 @@ fn check_zip_bounded(path: &Path, manifest: &[ManifestEntry], max_size: u64, max
             if n == 0 { break; }
             size += n as u64;
             if size > max_size.saturating_sub(total) {
-                return Err(Error::new(ErrorCode::Refused, "The expanded archive exceeds Kiln's 2 GB limit."));
+                return Err(crate::quick::limit_error("nexusUnpacked", "The expanded archive exceeds Kiln's 4 GiB limit."));
             }
             h.update(&buf[..n]);
         }
@@ -355,7 +364,7 @@ pub fn install(catalog: &Catalog, dirs: &DataDirs, game: &GameInstall, req: &Ins
     };
     check.sha256 = sha;
     check.size = size;
-    let detected = crate::library::detect(&path)?;
+    let detected = crate::library::detect_in(&path, &dir)?;
     let loadable = |d: &crate::library::Detected| d.kind.importable();
     if !loadable(&detected) && !detected.items.iter().any(loadable) {
         return Err(Error::new(ErrorCode::Unsupported, format!("{name}: {}. Kiln can't load it.", detected.reason)));
@@ -534,5 +543,18 @@ mod tests {
         assert_eq!(std::fs::read(results.0.0).unwrap(), b"MZ-test-bytes");
         assert_eq!(std::fs::read(results.1.0).unwrap(), b"MZ-test-bytes");
         assert_eq!(std::fs::read(victim).unwrap(), b"keep me");
+    }
+
+    #[test]
+    fn download_refuses_low_disk_space_before_creating_attempt_dir() {
+        let dir = temp();
+        let catalog = Catalog::new(dir.path().to_owned(), Client::new(Arc::new(Downloads(b"MZ-test-bytes".to_vec())), None, AppId::kiln_launcher("test")));
+        let downloads = dir.path().join("downloads");
+        std::fs::create_dir_all(&downloads).unwrap();
+        let e = crate::quick::with_free_space_for_tests(Some(1024), || {
+            download(&catalog, "https://cdn.test/same.dll", &downloads, "same.dll", &mut crate::task::NoProgress)
+        }).unwrap_err();
+        assert!(crate::quick::is_disk_space_error(&e), "{e:?}");
+        assert!(std::fs::read_dir(&downloads).unwrap().next().is_none(), "no attempt dir written on low space");
     }
 }

@@ -2286,40 +2286,54 @@ fn archive_name(path: &Path) -> Option<String> {
 }
 
 pub fn detect(path: &Path) -> Result<Detected> {
-    detect_with_game(path, None)
+    detect_with_game(path, None, &std::env::temp_dir())
 }
 
 /// Preview detection enriched with installed-owner context from `game_dir` and its Kiln install receipt.
 /// Never writes to `game_dir`.
 pub fn detect_for_game(path: &Path, game_dir: &Path) -> Result<Detected> {
     let receipt = crate::install::read_receipt(game_dir).ok().flatten();
-    detect_with_game(path, Some((game_dir, receipt.as_ref())))
+    detect_with_game(path, Some((game_dir, receipt.as_ref())), &std::env::temp_dir())
 }
 
-fn detect_with_game(path: &Path, game: Option<(&Path, Option<&crate::install::InstallReceipt>)>) -> Result<Detected> {
+/// Like [`detect`], unpacking archives below `scratch` instead of the OS temp dir (so large downloads stay on the
+/// Library's volume rather than a small `/tmp` tmpfs).
+pub(crate) fn detect_in(path: &Path, scratch: &Path) -> Result<Detected> {
+    detect_with_game(path, None, scratch)
+}
+
+fn detect_with_game(path: &Path, game: Option<(&Path, Option<&crate::install::InstallReceipt>)>, scratch: &Path) -> Result<Detected> {
     let meta = std::fs::symlink_metadata(path).map_err(io(path, "reading"))?;
     if crate::quick::import_is_link(&meta) {
         return Ok(Detected { kind: DetectKind::Unknown, path: path.display().to_string(), id: None, version: None, name: None,
             reason: "links are not mod imports".into(), items: vec![], asi_omit: vec![], engine: None, inventory: None });
     }
-    crate::quick::validate_import_path(path)?;
     if meta.is_dir() {
+        crate::quick::validate_import_path(path)?;
         return Ok(detect_folder_at(path, 0, path.file_name().map(|n| n.to_string_lossy().into_owned()).as_deref(), game));
     }
-    let lower = path.to_string_lossy().to_lowercase();
-    if lower.ends_with(".dll") {
-        return Ok(detect_dll_with_game(path, game, true));
+    if path.to_str().is_none() {
+        return Err(Error::invalid("Mod paths must be valid UTF-8; rename this file or folder first."));
+    }
+    if !meta.is_file() {
+        return Err(Error::new(ErrorCode::Refused, format!("{}: links and special files are not allowed in a mod", path.display())));
     }
     if crate::mod_package::is_package(path) {
+        // mod_package::manifest runs full package integrity checks; avoid validating the archive twice.
         let m = crate::mod_package::manifest(path)?;
         return Ok(Detected { kind: DetectKind::Kiln, path: path.display().to_string(), id: Some(m.id), version: Some(m.version),
             name: Some(m.name), reason: "a packaged Kiln mod".into(), items: vec![], asi_omit: vec![], engine: None, inventory: None });
     }
     if is_archive(path) {
-        let tmp = unpack_to_temp(path, &std::env::temp_dir())?;
+        let tmp = unpack_for(path, scratch, 1)?;
         let mut d = detect_folder_at(tmp.path(), 0, archive_name(path).as_deref(), game);
         relabel(&mut d, tmp.path(), path);
         return Ok(d);
+    }
+    crate::quick::validate_import_path(path)?;
+    let lower = path.to_string_lossy().to_lowercase();
+    if lower.ends_with(".dll") {
+        return Ok(detect_dll_with_game(path, game, true));
     }
     if let Some(d) = crate::engines::detect_file(path) {
         return Ok(d);
@@ -2395,35 +2409,39 @@ pub(crate) fn is_unpack_folder_name(name: &str) -> bool {
 }
 
 /// Unpacks a package (a zip; a 7z; a rar through a tool the PC already has: [`crate::archive`]) into a temp folder
-/// below `parent`: zip-slip guarded, links refused, the import limits kept.
+/// below `parent`: zip-slip guarded, links refused, the import limits kept, free disk space checked before writing.
 pub fn unpack_to_temp(zip: &Path, parent: &Path) -> Result<TempDir> {
-    // This is shared by direct Library callers and modpack installation, which do not necessarily go
-    // through quick::add. Bound the central directory and expanded bytes before creating any output.
-    crate::quick::validate_import_path(zip)?;
+    unpack_for(zip, parent, 1)
+}
+
+fn unpack_for(zip: &Path, parent: &Path, copies: u64) -> Result<TempDir> {
+    // Shared by direct Library callers, detection and modpack installation, which do not necessarily go through
+    // quick::add. Check headers and links before creating output; each unpacker enforces actual bytes and free space.
+    crate::quick::validate_tree_headers(zip, None)?;
     let tmp = TempDir::new(parent, UNPACK_TAG)?;
     match archive_kind(zip) {
-        Some(ArchiveKind::SevenZ) => crate::archive::unpack_sevenz(zip, tmp.path())?,
-        Some(ArchiveKind::Rar) => crate::archive::unpack_rar(zip, tmp.path(), parent)?,
-        _ => unpack(zip, tmp.path())?,
+        Some(ArchiveKind::SevenZ) => crate::archive::unpack_sevenz(zip, tmp.path(), copies)?,
+        Some(ArchiveKind::Rar) => crate::archive::unpack_rar(zip, tmp.path(), parent, copies)?,
+        _ => unpack(zip, tmp.path(), copies)?,
     }
     Ok(tmp)
 }
 
 #[cfg(feature = "zip")]
-fn unpack(zip: &Path, dest: &Path) -> Result<()> {
-    use std::io::Read;
+fn unpack(zip: &Path, dest: &Path, copies: u64) -> Result<()> {
     let f = std::fs::File::open(zip).map_err(io(zip, "opening"))?;
     let mut a = zip::ZipArchive::new(f).map_err(|e| Error::new(ErrorCode::Parse, format!("{}: {e}", zip.display())))?;
     if a.has_duplicate_names() || a.has_overlapping_entries().map_err(|e| Error::invalid(e.to_string()))? {
         return Err(Error::invalid("duplicate or overlapping entries in release zip"));
     }
-    let mut names = std::collections::HashSet::new();
     if a.len() > crate::quick::MAX_IMPORT_ENTRIES {
-        return Err(Error::new(ErrorCode::Refused, "Too many files in this zip."));
+        return Err(crate::quick::limit_error("zipEntries", "Too many files in this zip (limit: 10,000 entries)."));
     }
-    let mut total = 0u64;
+    // Pre-pass over the central directory to check limits and free disk space before creating any file on disk.
+    let mut names = std::collections::HashSet::with_capacity(a.len());
+    let (mut declared_bytes, mut files) = (0u64, 0u64);
     for i in 0..a.len() {
-        let mut e = a.by_index(i).map_err(|e| Error::new(ErrorCode::Parse, format!("{}: {e}", zip.display())))?;
+        let e = a.by_index_data(i).map_err(|e| Error::new(ErrorCode::Parse, format!("{}: {e}", zip.display())))?;
         let name = e.name().map_err(|e| Error::new(ErrorCode::Parse, format!("{}: {e}", zip.display())))?.replace('\\', "/");
         if e.is_symlink() {
             return Err(Error::new(ErrorCode::Refused, format!("{}: symlink entry {name}", zip.display())));
@@ -2432,12 +2450,27 @@ fn unpack(zip: &Path, dest: &Path) -> Result<()> {
         if !names.insert(crate::modpack::pack::fold_name(rel)) || rel.split('/').any(crate::modpack::pack::windows_device) {
             return Err(Error::invalid(format!("duplicate or reserved zip path: {rel}")));
         }
-        if Path::new(rel).components().count() > crate::quick::MAX_IMPORT_DEPTH {
+        let rel_path = Path::new(rel);
+        if rel_path.components().count() > crate::quick::MAX_IMPORT_DEPTH {
             return Err(Error::new(ErrorCode::Refused, "Paths in this zip are too deeply nested."));
         }
-        if e.size() > crate::quick::MAX_IMPORT_FILE || total.saturating_add(e.size()) > crate::quick::MAX_IMPORT_BYTES {
-            return Err(Error::new(ErrorCode::Refused, "Expanded zip exceeds the import limits."));
+        if !e.is_dir() {
+            if crate::quick::is_loose_dll(rel_path) && e.size() > crate::quick::MAX_IMPORT_DLL {
+                return Err(crate::quick::limit_error("dll", "Loose DLL or ASI file is too large (limit: 512 MiB)."));
+            }
+            if e.size() > crate::quick::MAX_IMPORT_FILE || declared_bytes.saturating_add(e.size()) > crate::quick::MAX_IMPORT_BYTES {
+                return Err(crate::quick::limit_error("zipSize", "Expanded zip is too large (limit: under 4 GiB per file, 4 GiB total)."));
+            }
+            declared_bytes += e.size();
+            files += 1;
         }
+    }
+    crate::quick::check_free_space(dest, declared_bytes.saturating_mul(copies), files.saturating_mul(copies))?;
+    let mut total = 0u64;
+    for i in 0..a.len() {
+        let mut e = a.by_index(i).map_err(|e| Error::new(ErrorCode::Parse, format!("{}: {e}", zip.display())))?;
+        let name = e.name().map_err(|e| Error::new(ErrorCode::Parse, format!("{}: {e}", zip.display())))?.replace('\\', "/");
+        let rel = crate::bundle::safe_rel_path(name.strip_suffix('/').unwrap_or(&name))?;
         let target = dest.join(rel);
         if e.is_dir() {
             std::fs::create_dir_all(&target).map_err(io(&target, "creating"))?;
@@ -2447,24 +2480,23 @@ fn unpack(zip: &Path, dest: &Path) -> Result<()> {
             std::fs::create_dir_all(p).map_err(io(p, "creating"))?;
         }
         let mut out = std::fs::File::create_new(&target).map_err(io(&target, "writing"))?;
-        let allowance = crate::quick::MAX_IMPORT_FILE.min(crate::quick::MAX_IMPORT_BYTES - total);
-        let n = std::io::copy(&mut (&mut e).take(allowance + 1), &mut out).map_err(io(&target, "writing"))?;
-        if n > allowance || n != e.size() {
-            return Err(Error::new(ErrorCode::Refused, "Expanded zip exceeds its declared size or the import limits."));
-        }
+        let allowance = crate::quick::file_limit(Path::new(rel)).min(crate::quick::MAX_IMPORT_BYTES - total);
+        let declared = e.size();
+        let n = crate::quick::copy_zip_entry(&mut e, &mut out, Some(&target), declared, allowance)?;
         total += n;
     }
     Ok(())
 }
 
 #[cfg(not(feature = "zip"))]
-fn unpack(zip: &Path, _dest: &Path) -> Result<()> {
+fn unpack(zip: &Path, _dest: &Path, _copies: u64) -> Result<()> {
     Err(Error::new(ErrorCode::Unsupported, format!("{}: kiln-manage was built without the zip feature", zip.display())))
 }
 
 /// Copies a mod folder without its dot entries (not part of its kdh1); symlinks are refused.
 pub(crate) fn copy_mod_tree(from: &Path, to: &Path) -> Result<u64> {
-    crate::quick::validate_import_path(from)?;
+    let (bytes, files) = crate::quick::validate_tree_headers(from, None)?;
+    crate::quick::check_free_space(to, bytes, files)?;
     copy_mod_tree_inner(from, to, None, &mut false)
 }
 
@@ -2473,7 +2505,8 @@ pub(crate) fn copy_mod_tree(from: &Path, to: &Path) -> Result<u64> {
 /// folder or archive carries there never reaches the Library: cooked files are made on this PC, by a cook. -> (bytes
 /// copied, whether the source held cook outputs that were left out). A link named `assets/cooked` is refused like any.
 pub(crate) fn copy_kiln_mod_tree(from: &Path, to: &Path) -> Result<(u64, bool)> {
-    crate::quick::validate_import_path(from)?;
+    let (bytes, files) = crate::quick::validate_tree_headers(from, None)?;
+    crate::quick::check_free_space(to, bytes, files)?;
     let cooked = crate::hash::is_kiln_mod(from).then(|| crate::hash::COOKED.split('/').fold(from.to_path_buf(), |p, part| p.join(part)));
     let mut left_out = false;
     let size = copy_mod_tree_inner(from, to, cooked.as_deref(), &mut left_out)?;
@@ -3685,6 +3718,9 @@ fn import_detected(dirs: &DataDirs, d: &Detected, base_label: &Path, base_real: 
     if let Ok(rest) = Path::new(&d.path).strip_prefix(base_label) { rel.push(rest); }
     let from = &ImportSource { packaged_for: packaged_for(&rel), ..from.clone() };
     if let Err(e) = import_item(dirs, d, &real, base_real, from, report) {
+        if e.code == ErrorCode::Canceled || crate::quick::is_disk_space_error(&e) {
+            return Err(e);
+        }
         report.skipped.push(Skipped { path: d.path.clone(), reason: e.message });
     }
     Ok(())
@@ -3775,7 +3811,8 @@ fn import_inner(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress)
             progress.report(None, &format!("unpacking {}", file_name(p)));
             // the archive's digest, taken before it is unpacked: what update checks compare a release with
             let digest = crate::hash::sha256_file(p).ok().map(|x| x.0);
-            let tmp = match unpack_to_temp(p, &dirs.library()) {
+            // Room for both the temporary unpack and the Library copy staged from it on the same volume.
+            let tmp = match unpack_for(p, &dirs.library(), 2) {
                 Ok(t) => t,
                 // an archive Kiln can't open (a rar without a tool, a password, a damaged file) is left out with
                 // its reason, and the other paths still go
@@ -4069,8 +4106,8 @@ pub fn replace_dll(dirs: &DataDirs, profile_id: &str, from: &LibraryRef, file: &
     }
     use std::io::Read;
     let mut bytes = Vec::new();
-    std::fs::File::open(file)?.take(crate::quick::MAX_IMPORT_FILE + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > crate::quick::MAX_IMPORT_FILE { return Err(Error::invalid("DLL is too large (limit: 512 MiB).")); }
+    std::fs::File::open(file)?.take(crate::quick::MAX_IMPORT_DLL + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > crate::quick::MAX_IMPORT_DLL { return Err(Error::invalid("DLL is too large (limit: 512 MiB).")); }
     if !crate::pe::is_pe64_dll(&bytes) { return Err(Error::invalid("Choose a 64-bit Windows DLL.")); }
     let folder = path_of(dirs, from)?;
     crate::quick::validate_import_path(&folder)?;
@@ -4479,8 +4516,18 @@ pub(crate) fn remove_unused_of(
             .and_then(|()| Guard::folder(dirs, r))
             .and_then(|folder| {
                 // Clean up is explicit; an automatic update must not discard edits/settings made in the Library.
-                crate::quick::validate_import_path(&folder)?;
+                let folder_meta = std::fs::symlink_metadata(&folder).map_err(io(&folder, "reading"))?;
+                if crate::quick::import_is_link(&folder_meta) || !folder_meta.is_dir() {
+                    return Err(Error::new(ErrorCode::Refused, format!("{}: links and special files are not allowed in a mod", folder.display())));
+                }
+                let rp = record_path(&folder);
+                let rec_meta = std::fs::symlink_metadata(&rp).map_err(io(&rp, "reading"))?;
+                if crate::quick::import_is_link(&rec_meta) || !rec_meta.is_file() {
+                    return Err(Error::new(ErrorCode::Refused, format!("{}: links and special files are not allowed in a mod", rp.display())));
+                }
                 let rec = record(dirs, r)?;
+                let package = crate::mod_package::payload(&rec).map(|name| folder.join(name));
+                crate::quick::validate_tree(&folder, package.as_deref())?;
                 // kdh1 ignores dot entries; a plugin's SHA covers only its DLL. Neither proves that
                 // newly written settings/data beside the code are disposable. Imports copy no dot entries
                 // and a plugin import copies only that DLL, so preserve any such additions automatically.
@@ -5277,5 +5324,26 @@ mod unpack_folder_name_tests {
         for name in ["kiln-unpack-0a1b2c3d4e5f", ".kiln-unpacked", ".kiln-import-0a1b2c3d4e5f", "Glow Tweaks", ""] {
             assert!(!is_unpack_folder_name(name), "{name}");
         }
+    }
+
+    #[cfg(feature = "zip")]
+    #[test]
+    fn unpack_to_temp_refuses_low_disk_space_before_creating_files() {
+        use std::io::Write;
+        let t = TempDir::new(&std::env::temp_dir(), "km-lib-unpack-space").unwrap();
+        let zip_path = t.path().join("mod.zip");
+        {
+            let mut z = zip::ZipWriter::new(std::fs::File::create(&zip_path).unwrap());
+            z.start_file("a.bin", zip::write::SimpleFileOptions::default()).unwrap();
+            z.write_all(&[0u8; 4096]).unwrap();
+            z.finish().unwrap();
+        }
+        let parent = t.path().join("out");
+        std::fs::create_dir_all(&parent).unwrap();
+        let e = crate::quick::with_free_space_for_tests(Some(1024), || unpack_to_temp(&zip_path, &parent))
+            .err()
+            .expect("must refuse on low disk space");
+        assert!(crate::quick::is_disk_space_error(&e), "{e:?}");
+        assert!(std::fs::read_dir(&parent).unwrap().next().is_none(), "no leftover temp dir on refusal");
     }
 }

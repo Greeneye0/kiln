@@ -51,23 +51,23 @@ fn open_sevenz(path: &Path) -> Result<sevenz_rust2::ArchiveReader<std::fs::File>
     sevenz_rust2::ArchiveReader::new_with_memory_limit(f, sevenz_rust2::Password::empty(), SEVENZ_MEMORY_KB).map_err(|e| sevenz_error(path, e))
 }
 
-/// The entry rules of a 7z, from its header alone: count, names, links, declared sizes. Returns each file's
-/// archive-relative path.
+/// The entry rules of a 7z, from its header alone: count, names, links, declared sizes. Returns `(total_bytes, files)`.
 #[cfg(feature = "sevenz")]
-fn check_sevenz_entries(archive: &sevenz_rust2::Archive) -> Result<Vec<String>> {
-    use crate::quick::{MAX_IMPORT_BYTES, MAX_IMPORT_DEPTH, MAX_IMPORT_ENTRIES, MAX_IMPORT_FILE};
+fn check_sevenz_entries(archive: &sevenz_rust2::Archive) -> Result<(u64, u64)> {
+    use crate::quick::{MAX_IMPORT_BYTES, MAX_IMPORT_DEPTH, MAX_IMPORT_DLL, MAX_IMPORT_ENTRIES, MAX_IMPORT_FILE, is_loose_dll, limit_error};
     if archive.files.len() > MAX_IMPORT_ENTRIES {
         return Err(Error::new(ErrorCode::Refused, "Too many files in this 7z (limit: 10000 entries)."));
     }
     let mut total = 0u64;
-    let mut names = Vec::with_capacity(archive.files.len());
+    let mut files = 0u64;
     for e in &archive.files {
         if e.is_anti_item {
             continue;
         }
         let name = e.name.replace('\\', "/");
         let rel = crate::bundle::safe_rel_path(name.trim_end_matches('/'))?;
-        if Path::new(rel).components().count() > MAX_IMPORT_DEPTH {
+        let rel_path = Path::new(rel);
+        if rel_path.components().count() > MAX_IMPORT_DEPTH {
             return Err(Error::new(ErrorCode::Refused, "Paths in this 7z are too deeply nested."));
         }
         if is_modpack_manifest(rel) {
@@ -83,14 +83,17 @@ fn check_sevenz_entries(archive: &sevenz_rust2::Archive) -> Result<Vec<String>> 
             }
         }
         if !e.is_directory {
+            if is_loose_dll(rel_path) && e.size > MAX_IMPORT_DLL {
+                return Err(limit_error("dll", "Loose DLL or ASI file is too large (limit: 512 MiB)."));
+            }
             if e.size > MAX_IMPORT_FILE || total.saturating_add(e.size) > MAX_IMPORT_BYTES {
-                return Err(Error::new(ErrorCode::Refused, "Expanded 7z is too large (limit: 512 MiB per file, 1 GiB total)."));
+                return Err(limit_error("sevenzSize", "Expanded 7z is too large (limit: under 4 GiB per file, 4 GiB total)."));
             }
             total += e.size;
+            files += 1;
         }
-        names.push(rel.to_string());
     }
-    Ok(names)
+    Ok((total, files))
 }
 
 /// What `quick::validate_import_path` checks of a 7z before anything is unpacked.
@@ -101,11 +104,12 @@ pub(crate) fn validate_sevenz(path: &Path) -> Result<()> {
 }
 
 #[cfg(feature = "sevenz")]
-pub(crate) fn unpack_sevenz(path: &Path, dest: &Path) -> Result<()> {
-    use crate::quick::{MAX_IMPORT_BYTES, MAX_IMPORT_FILE};
+pub(crate) fn unpack_sevenz(path: &Path, dest: &Path, copies: u64) -> Result<()> {
+    use crate::quick::{MAX_IMPORT_BYTES, file_limit, limit_error};
     use std::io::Read;
     let mut r = open_sevenz(path)?;
-    check_sevenz_entries(r.archive())?;
+    let (declared_bytes, files) = check_sevenz_entries(r.archive())?;
+    crate::quick::check_free_space(dest, declared_bytes.saturating_mul(copies), files.saturating_mul(copies))?;
     let mut total = 0u64;
     let mut failure: Option<Error> = None;
     let outcome = r.for_each_entries(|entry, reader| {
@@ -123,10 +127,11 @@ pub(crate) fn unpack_sevenz(path: &Path, dest: &Path) -> Result<()> {
                 std::fs::create_dir_all(p).map_err(crate::util::io_at(p, "creating"))?;
             }
             let mut out = std::fs::File::create(&target).map_err(crate::util::io_at(&target, "writing"))?;
-            let allowance = MAX_IMPORT_FILE.min(MAX_IMPORT_BYTES - total);
-            let n = std::io::copy(&mut reader.take(allowance + 1), &mut out).map_err(crate::util::io_at(&target, "writing"))?;
+            let allowance = file_limit(Path::new(rel)).min(MAX_IMPORT_BYTES - total);
+            let cap = entry.size.min(allowance);
+            let n = std::io::copy(&mut reader.take(cap + 1), &mut out).map_err(crate::util::io_at(&target, "writing"))?;
             if n > allowance || n != entry.size {
-                return Err(Error::new(ErrorCode::Refused, "Expanded 7z exceeds its declared size or the import limits."));
+                return Err(limit_error("sevenzMismatch", "Expanded 7z exceeds its declared size or the 4 GiB import limit."));
             }
             total += n;
             Ok(())
@@ -151,7 +156,7 @@ pub(crate) fn validate_sevenz(_path: &Path) -> Result<()> {
 }
 
 #[cfg(not(feature = "sevenz"))]
-pub(crate) fn unpack_sevenz(_path: &Path, _dest: &Path) -> Result<()> {
+pub(crate) fn unpack_sevenz(_path: &Path, _dest: &Path, _copies: u64) -> Result<()> {
     Err(Error::new(ErrorCode::Unsupported, "This build of Kiln can't open .7z files. Extract this .7z first, then drop the folder."))
 }
 
@@ -271,8 +276,11 @@ fn usage(dir: &Path) -> (usize, u64) {
 const RAR_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10 * 60);
 
 /// Unpacks a rar into `dest` (an empty private folder) with `tool`; `scratch` is where its empty working folder goes.
-pub(crate) fn unpack_rar_with(tool: Option<Tool>, archive: &Path, dest: &Path, scratch: &Path) -> Result<()> {
+pub(crate) fn unpack_rar_with(tool: Option<Tool>, archive: &Path, dest: &Path, scratch: &Path, copies: u64) -> Result<()> {
     let tool = tool.ok_or_else(|| Error::new(ErrorCode::Unsupported, NO_RAR_TOOL))?;
+    let initial_space = crate::quick::space_for(dest);
+    let archive_bytes = std::fs::metadata(archive).ok().map(|m| m.len()).unwrap_or(0);
+    crate::quick::check_space(initial_space, archive_bytes.saturating_mul(copies), copies)?;
     let cwd = TempDir::new(scratch, "kiln-rar-cwd")?;
     let mut child = tool_command(&tool, archive, dest, cwd.path())
         .spawn()
@@ -288,14 +296,19 @@ pub(crate) fn unpack_rar_with(tool: Option<Tool>, archive: &Path, dest: &Path, s
             }
         }
         let (entries, bytes) = usage(dest);
+        if let Err(e) = crate::quick::check_space(initial_space, bytes.saturating_mul(copies), (entries as u64).saturating_mul(copies)) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(e);
+        }
         if entries > crate::quick::MAX_IMPORT_ENTRIES || bytes > crate::quick::MAX_IMPORT_BYTES || started.elapsed() > RAR_TIMEOUT {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(Error::new(ErrorCode::Refused, if started.elapsed() > RAR_TIMEOUT {
-                "This .rar took too long to unpack."
+            return Err(if started.elapsed() > RAR_TIMEOUT {
+                Error::new(ErrorCode::Refused, "This .rar took too long to unpack.")
             } else {
-                "Expanded .rar exceeds the import limits (10000 entries, 1 GiB)."
-            }));
+                crate::quick::limit_error("rarSize", "Expanded .rar exceeds the import limits (10,000 entries, 4 GiB).")
+            });
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     };
@@ -306,6 +319,8 @@ pub(crate) fn unpack_rar_with(tool: Option<Tool>, archive: &Path, dest: &Path, s
     if std::fs::read_dir(cwd.path()).map_err(crate::util::io_at(cwd.path(), "reading"))?.next().is_some() {
         return Err(Error::new(ErrorCode::Refused, "This .rar wrote outside its folder."));
     }
+    let (entries, bytes) = usage(dest);
+    crate::quick::check_space(initial_space, bytes.saturating_mul(copies), (entries as u64).saturating_mul(copies))?;
     crate::quick::validate_import_path(dest)?;
     let mut pending = vec![dest.to_path_buf()];
     while let Some(d) = pending.pop() {
@@ -322,8 +337,8 @@ pub(crate) fn unpack_rar_with(tool: Option<Tool>, archive: &Path, dest: &Path, s
     Ok(())
 }
 
-pub(crate) fn unpack_rar(archive: &Path, dest: &Path, scratch: &Path) -> Result<()> {
-    unpack_rar_with(find_rar_tool(), archive, dest, scratch)
+pub(crate) fn unpack_rar(archive: &Path, dest: &Path, scratch: &Path, copies: u64) -> Result<()> {
+    unpack_rar_with(find_rar_tool(), archive, dest, scratch, copies)
 }
 
 #[cfg(test)]
@@ -333,7 +348,7 @@ mod tests {
     #[test]
     fn without_a_tool_the_message_says_what_to_do() {
         let t = TempDir::new(&std::env::temp_dir(), "rar-none").unwrap();
-        let e = unpack_rar_with(None, Path::new("x.rar"), t.path(), t.path()).unwrap_err();
+        let e = unpack_rar_with(None, Path::new("x.rar"), t.path(), t.path(), 1).unwrap_err();
         assert_eq!(e.code, ErrorCode::Unsupported);
         assert_eq!(e.message, "Kiln can't open .rar files on this PC. Extract this .rar first, then drop the folder.");
     }
@@ -345,5 +360,36 @@ mod tests {
         if let Some(t) = found {
             assert!(t.path.is_absolute(), "{}", t.path.display());
         }
+    }
+
+    #[cfg(feature = "sevenz")]
+    #[test]
+    fn sevenz_refuses_over_4gib_over_512mib_dll_and_low_disk_space() {
+        let mut a = sevenz_rust2::Archive::default();
+        let mut big = sevenz_rust2::ArchiveEntry::new_file("huge.kiln");
+        big.size = u64::from(u32::MAX) + 1;
+        a.files.push(big);
+        let e = check_sevenz_entries(&a).unwrap_err();
+        assert_eq!(e.code, ErrorCode::Refused);
+        assert!(e.message.contains("4 GiB"), "{}", e.message);
+
+        let mut dll_arch = sevenz_rust2::Archive::default();
+        let mut dll = sevenz_rust2::ArchiveEntry::new_file("mod.dll");
+        dll.size = crate::quick::MAX_IMPORT_DLL + 1;
+        dll_arch.files.push(dll);
+        let e = check_sevenz_entries(&dll_arch).unwrap_err();
+        assert_eq!(e.code, ErrorCode::Refused);
+        assert!(e.message.contains("512 MiB"), "{}", e.message);
+
+        let t = TempDir::new(&std::env::temp_dir(), "sevenz-space").unwrap();
+        let sz = t.path().join("ok.7z");
+        let mut w = sevenz_rust2::ArchiveWriter::create(&sz).unwrap();
+        w.push_archive_entry(sevenz_rust2::ArchiveEntry::new_file("a.txt"), Some(&b"hello"[..])).unwrap();
+        w.finish().unwrap();
+        let dest = t.path().join("out");
+        std::fs::create_dir_all(&dest).unwrap();
+        let e = crate::quick::with_free_space_for_tests(Some(1024), || unpack_sevenz(&sz, &dest, 1)).unwrap_err();
+        assert!(crate::quick::is_disk_space_error(&e), "{e:?}");
+        assert!(std::fs::read_dir(&dest).unwrap().next().is_none(), "nothing written on low disk space");
     }
 }

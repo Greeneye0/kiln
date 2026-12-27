@@ -23,9 +23,12 @@ pub(crate) fn place(src: &Path, rec: &crate::library::ImportRecord, dst: &Path) 
     let hash = hash.filter(|_| crate::hash::mod_identity_records(records).is_ok_and(|h| h == rec.hash))
         .ok_or_else(|| Error::new(ErrorCode::HashMismatch, format!("{}: package changed in the Library", rec.id)))?;
     if dst.is_file() && crate::hash::sha256_file(dst)?.0 == hash { return Ok((hash, false)); }
+    let src_pkg = src.join(name);
+    let size = std::fs::metadata(&src_pkg)?.len();
+    crate::quick::check_free_space(dst.parent().unwrap(), size, 1)?;
     let tmp = crate::library::TempDir::new(dst.parent().unwrap(), "kiln-place")?;
     let staged = tmp.path().join("payload");
-    std::io::copy(&mut std::fs::File::open(src.join(name))?, &mut std::fs::File::create_new(&staged)?)?;
+    std::io::copy(&mut std::fs::File::open(&src_pkg)?, &mut std::fs::File::create_new(&staged)?)?;
     if crate::hash::sha256_file(&staged)?.0 != hash { return Err(Error::new(ErrorCode::HashMismatch, "package changed while copying")); }
     crate::util::rename_replace(&staged, dst)?;
     Ok((hash, true))
@@ -154,6 +157,9 @@ fn check_one_entry(
         #[cfg(test)]
         if !meta.is_dir { fast_read::counters::inc_zip_entry_inflated(); }
         let want_manifest = capture_manifest && !meta.is_dir && meta.name == crate::manifest::KILN_MANIFEST;
+        if want_manifest && meta.declared > 4 * 1024 * 1024 {
+            return Err(Error::invalid(".kiln kiln.mod.json is larger than 4 MiB"));
+        }
         let mut cap = want_manifest.then(|| Vec::with_capacity(meta.declared.min(64 * 1024) as usize));
         let mut output = None;
         if let Some(root) = stage {
@@ -520,6 +526,9 @@ pub(crate) fn read_files(path: &Path, want: &dyn Fn(&str) -> bool) -> Result<Vec
         let name = entry.name().map_err(zip_error)?.into_owned();
         if entry.is_dir() || !want(&name) { continue; }
         let size = entry.size();
+        if size > crate::quick::MAX_IMPORT_DLL {
+            return Err(Error::new(ErrorCode::Refused, format!(".kiln entry {name} is larger than 512 MiB")));
+        }
         let mut bytes = Vec::new();
         entry.take(size.saturating_add(1)).read_to_end(&mut bytes)?;
         if bytes.len() as u64 != size { return Err(Error::invalid(format!(".kiln entry size mismatch: {name}"))); }
@@ -1144,6 +1153,7 @@ impl Content {
             total_bytes = total_bytes.saturating_add(declared);
             file_jobs.push((i, name, path, declared, sha.as_str(), *expected_size));
         }
+        crate::quick::check_free_space(parent, total_bytes, file_jobs.len() as u64)?;
         fast_read::run_indexed_with(
             file_jobs.len(),
             total_bytes,
@@ -1197,6 +1207,8 @@ impl Content {
 /// keeps its update, profile, rollback, icon and list behavior; profile rendering points the host at the package file.
 #[cfg(feature = "zip")]
 pub fn stage(path: &Path, parent: &Path) -> Result<crate::library::TempDir> {
+    let size = std::fs::metadata(path)?.len();
+    crate::quick::check_free_space(parent, size, 4)?;
     let tmp = crate::library::TempDir::new(parent, "kiln-mod-package")?;
     let snapshot = tmp.path().join(".package");
     std::io::copy(&mut std::fs::File::open(path)?, &mut std::fs::File::create_new(&snapshot)?)?;

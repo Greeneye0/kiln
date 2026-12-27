@@ -144,7 +144,7 @@ fn modpack_limits_and_mod_versions_are_checked_before_install() {
     let t=tmp("pack-limits"); let zip=t.0.join("pack.zip"); let mut m=pack(&zip,"set/m/init.lua");
     let mut bytes=std::fs::read(&zip).unwrap();
     let entries:Vec<usize>=bytes.windows(4).enumerate().filter(|(_,x)|*x==b"PK\x01\x02").map(|(i,_)|i).collect();
-    let off=entries[1]+24; bytes[off..off+4].copy_from_slice(&((kiln_manage::quick::MAX_IMPORT_FILE+1)as u32).to_le_bytes());
+    for &cd in &entries[..2] { bytes[cd+24..cd+28].copy_from_slice(&(3u32<<30).to_le_bytes()); }
     std::fs::write(&zip,bytes).unwrap();
     assert_eq!(modpack::verify(&zip,None).unwrap_err().code,ErrorCode::Refused);
     m.mods[0].version="../../escape".into();

@@ -148,8 +148,8 @@ pub struct ModpackPublishState {
     pub required: Vec<RequiredMod>,
 }
 
-/// Largest modpack the launcher downloads.
-pub const MAX_DOWNLOAD: u64 = 2 * 1024 * 1024 * 1024;
+/// Largest modpack the launcher downloads (matches the 4 GiB import ceiling).
+pub const MAX_DOWNLOAD: u64 = crate::quick::MAX_IMPORT_BYTES;
 /// The launcher's record of the last build, inside the server folder (Kiln.Network ignores it).
 pub const BUILD_RECORD: &str = "kiln/data/kiln-network/modpack-build.json";
 /// The server id file Kiln.Network generates (and this module, when the server never ran).
@@ -700,10 +700,11 @@ pub(crate) fn build_archive(server_dir: &Path, out_dir: &Path, name: &str, versi
                 let _ = std::fs::remove_file(&tmp);
                 return Err(err(ErrorCode::Canceled, "canceled"));
             }
-            let data = std::fs::read(path).map_err(crate::util::io_at(path, "reading"))?;
-            let o = if data.len() as u64 >= 0xFFFF_0000 { opts.large_file(true) } else { opts };
+            let mut src = std::fs::File::open(path).map_err(crate::util::io_at(path, "reading"))?;
+            let len = src.metadata().map_err(crate::util::io_at(path, "reading"))?.len();
+            let o = if len >= 0xFFFF_0000 { opts.large_file(true) } else { opts };
             w.start_file(name.as_str(), o).map_err(zerr)?;
-            w.write_all(&data)?;
+            std::io::copy(&mut src, &mut w).map_err(crate::util::io_at(path, "reading"))?;
             if i % 16 == 0 {
                 progress.report(Some(0.5 + i as f32 / total as f32 * 0.5), &format!("packing {name}"));
             }
@@ -806,7 +807,7 @@ pub fn inspect(dirs: &DataDirs, source: &ModpackSource, last: Option<&crate::sta
     Ok(ModpackPreview { manifest, server, https: url.as_deref().is_some_and(|u| u.to_ascii_lowercase().starts_with("https://")), url, size, missing, present, native_code })
 }
 
-/// Downloads `url` into `dest` (https only unless `allow_http`; at most 2 GB), checking the sha256 as it streams.
+/// Downloads `url` into `dest` (https only unless `allow_http`; at most 4 GiB), checking the sha256 as it streams.
 /// Progress through `progress`; canceled downloads leave nothing behind.
 #[cfg(feature = "http")]
 pub fn download(url: &str, sha256: &str, dest: &Path, allow_http: bool, progress: &mut dyn Progress) -> Result<PathBuf> {
@@ -829,7 +830,11 @@ pub fn download(url: &str, sha256: &str, dest: &Path, allow_http: bool, progress
     let mut resp = agent.get(url).call().map_err(|e| err(ErrorCode::Network, format!("downloading {url}: {e}")))?;
     let total = resp.body().content_length();
     if total.is_some_and(|n| n > MAX_DOWNLOAD) {
-        return Err(err(ErrorCode::Refused, format!("the modpack is {} bytes, over the 2 GB limit", total.unwrap_or(0))));
+        return Err(err(ErrorCode::Refused, format!("the modpack is {} bytes, over the 4 GiB limit", total.unwrap_or(0))));
+    }
+    let space = dest.parent().and_then(crate::quick::space_for);
+    if let Some(len) = total {
+        crate::quick::check_space(space, len, 1)?;
     }
     let part = crate::util::with_suffix(dest, ".part");
     if let Some(d) = dest.parent() {
@@ -841,6 +846,7 @@ pub fn download(url: &str, sha256: &str, dest: &Path, allow_http: bool, progress
         let mut h = sha2::Sha256::new();
         let mut buf = vec![0u8; 256 * 1024];
         let mut got = 0u64;
+        let mut checked = 0u64;
         let mut last = std::time::Instant::now();
         loop {
             if progress.canceled() {
@@ -852,7 +858,11 @@ pub fn download(url: &str, sha256: &str, dest: &Path, allow_http: bool, progress
             }
             got += n as u64;
             if got > MAX_DOWNLOAD {
-                return Err(err(ErrorCode::Refused, "the modpack is over the 2 GB limit"));
+                return Err(err(ErrorCode::Refused, "the modpack is over the 4 GiB limit"));
+            }
+            if total.is_none() && (checked == 0 || got.saturating_sub(checked) >= 16 << 20) {
+                crate::quick::check_space(space, got, 1)?;
+                checked = got;
             }
             h.update(&buf[..n]);
             f.write_all(&buf[..n])?;

@@ -280,7 +280,8 @@ fn resolve(dirs: &DataDirs, profile: &Profile, mode: Mode,
 fn prepare(dirs: &DataDirs, id: &str, lock: &Path, labels: &[String]) -> Result<Prepared> {
     let (before, metadata) = base(dirs, id)?;
     let (mode, chosen) = locked(lock, labels)?;
-    let scratch = TempDir::create_new(std::env::temp_dir().join(format!("kiln-review-{}",
+    std::fs::create_dir_all(&dirs.root).map_err(crate::util::io_at(&dirs.root, "creating"))?;
+    let scratch = TempDir::create_new(dirs.root.join(format!(".kiln-review-{}",
         hash::hex(&crate::util::random_bytes::<16>()?))))?;
     let mut after = before.clone();
     let mut selection = Vec::new();
@@ -294,7 +295,7 @@ fn prepare(dirs: &DataDirs, id: &str, lock: &Path, labels: &[String]) -> Result<
             crate::community_offers::snapshot(&file, &copy)?
         };
         total += pin.size;
-        if total > 256 * 1024 * 1024 { return Err(Error::invalid("The selected packages exceed 256 MiB.")); }
+        if total > crate::quick::MAX_IMPORT_BYTES { return Err(Error::invalid("The selected packages exceed 4 GiB.")); }
         if pin.sha256 != source.sha256 || pin.version != source.version || m.id != source.id {
             return Err(Error::new(ErrorCode::HashMismatch, format!(
                 "Locked file {} no longer matches the expected ID, version or SHA-256. Review the new selection.", source.label)));

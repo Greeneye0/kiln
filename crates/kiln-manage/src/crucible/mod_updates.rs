@@ -656,7 +656,9 @@ fn archive_authors(dirs: &DataDirs, path: &Path, kind: ModKind, id: &str, cap: u
     if e.is_dir() || size > cap {
         return None;
     }
-    let tmp = crate::library::TempDir::new(&root(dirs), "mod-update-package").ok()?;
+    let dir = root(dirs);
+    crate::quick::check_free_space(&dir, size, 1).ok()?;
+    let tmp = crate::library::TempDir::new(&dir, "mod-update-package").ok()?;
     let package = tmp.path().join(&name);
     let mut out = std::fs::File::create_new(&package).ok()?;
     // one byte past the declared size: a dishonest size is caught without reading on
@@ -708,7 +710,7 @@ pub fn install(dirs: &DataDirs, c: &Crucible, req: &InstallRequest, progress: &m
     let installed = crate::library::list(dirs, Some(req.kind))?.into_iter().find(|e| e.id == req.id)
         .and_then(|e| e.versions.into_iter().find(|v| v.version == target.library_ref.version && v.hash == target.library_ref.hash))
         .and_then(|v| v.manifest).as_ref().and_then(authors_of);
-    let candidate = archive_authors(dirs, &archive, req.kind, &req.id, crate::publish::policy::MAX_ZIP_BYTES);
+    let candidate = archive_authors(dirs, &archive, req.kind, &req.id, crate::quick::MAX_IMPORT_FILE);
     // (0.2.0-dev.32.37) whether the player installed this pack: from their instances and the pack the signed index
     // names, never from the request (or the notice)
     let pack_id = ix.crucible.as_ref().and_then(|c| c.pack.clone());
