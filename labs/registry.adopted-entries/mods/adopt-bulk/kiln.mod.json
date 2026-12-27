@@ -4,8 +4,8 @@
   "version": "1.0.0",
   "apiVersion": "0.2",
   "entryAssembly": "AdoptBulk.dll",
-  "side": "server",
-  "clients": "none",
+  "side": "both",
+  "clients": "kiln",
   "license": "MIT",
   "description": "Lab only: defines 1,000 gamedata clones (buffs, perks, creatures, status block) for incremental adoption timing and parity tests."
 }
