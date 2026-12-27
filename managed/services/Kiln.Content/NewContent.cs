@@ -357,14 +357,37 @@ public static unsafe class NewContent
         // the look is the defined item's: a register the game refuses (another mod's GUID, a bad field) throws first and
         // leaves the look that item has
         var defined = Define(ContentKind.Items, ToJson(def), owner);
-        if (def.VanillaLook is { } look && !string.IsNullOrWhiteSpace(look)) VanillaLooks[def.Guid] = look.Trim();
-        else VanillaLooks.TryRemove(def.Guid, out _);
+        lock (LookOwners)
+        {
+            if (def.VanillaLook is { } look && !string.IsNullOrWhiteSpace(look))
+            {
+                LookOwners[def.Guid] = owner;
+                VanillaLooks[def.Guid] = look.Trim();
+            }
+            else
+            {
+                LookOwners.Remove(def.Guid);
+                VanillaLooks.TryRemove(def.Guid, out _);
+            }
+        }
         return defined;
     }
 
     /// <summary>The declared look-alikes of new items (ItemDefinition.VanillaLook), by GUID: what Kiln.Replication's item
     /// remap shows players who lack the item.</summary>
     internal static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, string> VanillaLooks = new();
+    private static readonly Dictionary<Guid, ulong> LookOwners = new();
+
+    internal static void ForgetLooks(ulong owner)
+    {
+        lock (LookOwners)
+            foreach (var (guid, current) in LookOwners.ToArray())
+                if (current == owner)
+                {
+                    LookOwners.Remove(guid);
+                    VanillaLooks.TryRemove(guid, out _);
+                }
+    }
 
     /// <summary>The JSON kiln.content's define() takes for a new item (also what a boot generation's IR carries, chapter 08).</summary>
     internal static JsonObject ToJson(ItemDefinition def)
