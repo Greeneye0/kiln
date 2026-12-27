@@ -641,6 +641,7 @@ pub(super) struct Store<'a> {
     omit_world_files: bool,
     /// The pinned recovery copy is the oldest pre-mods-off backup made at or after this time (RFC 3339); None: the oldest
     /// of all (a client). See [`prune_in`].
+    /// Only used for legacy sets. Once a recovery id is recorded, the clock no longer decides which copy stays.
     pin_since: Option<String>,
 }
 
@@ -751,8 +752,7 @@ fn prune(dirs: &DataDirs, install: &GameInstall, protect: Option<&str>) -> Resul
     prune_in(&client_store(dirs, install, None), protect)
 }
 
-/// [`prune`] for a set. With `pin_since` (a dedicated server, 0.2.0-dev.32.9) the pinned copy is the oldest pre-mods-off
-/// backup made since the server last started with Kiln's mods: the first of this run of starts without them, the one
+/// [`prune`] for a set. Keep the first backup of this run of starts without mods by id. It is the one
 /// made before the game saved the damage. An earlier run's first copy ages out like any other then, so a server that
 /// went without mods again after a game update keeps the copy from before that update's damage.
 pub(super) fn prune_in(store: &Store<'_>, protect: Option<&str>) -> Result<()> {
@@ -766,9 +766,32 @@ fn prune_in_protect(store: &Store<'_>, protect: &[&str]) -> Result<()> {
     let auto: Vec<(PathBuf, BackupManifest)> = backups_in(store).into_iter()
         .filter(|(dir, m)| m.backup.reason != BackupReason::Manual && !store.game_roots.iter().any(|r| dir.parent() == Some(r.as_path())))
         .collect();
-    let since = store.pin_since.as_deref().unwrap_or("");
-    let recovery = auto.iter().rev().find(|(_, m)| m.backup.without_mods.is_some() && m.backup.created.as_str() >= since)
-        .map(|(_, m)| m.backup.id.clone());
+    let mut recovery = None;
+    if let Some(root) = store.roots.first() && auto.iter().any(|(_, m)| m.backup.without_mods.is_some()) {
+        // The client has one recovery copy across all profiles. A server
+        // starts a fresh run after it loads with mods. A timestamp alone
+        // cannot order either set across a change of clock.
+        let path = root.join(SERVER_STARTS);
+        let mut starts = crate::util::read_json::<ServerStarts>(&path)?.unwrap_or_default();
+        let present = |id: &str| auto.iter().any(|(_, m)| m.backup.id == id && m.backup.without_mods.is_some());
+        let current = protect.first().copied().filter(|id| present(id));
+        let since = store.pin_since.as_deref().unwrap_or("");
+        recovery = match starts.first_without_mods.as_deref() {
+            _ if starts.awaiting_first => current.map(String::from),
+            Some(id) if present(id) => Some(id.to_owned()),
+            // Upgrade an old set with the original rule. Prefer a copy
+            // already there over one just made under a reset clock.
+            _ => auto.iter().rev().find(|(_, m)| m.backup.without_mods.is_some()
+                    && m.backup.created.as_str() >= since && Some(m.backup.id.as_str()) != current)
+                .map(|(_, m)| m.backup.id.clone()).or_else(|| current.map(String::from)),
+        };
+        if recovery.is_some() && recovery != starts.first_without_mods {
+            starts.first_without_mods = recovery.clone();
+            starts.awaiting_first = false;
+            crate::durable::ensure_dir(root)?;
+            write_json(&path, &starts)?;
+        }
+    }
     let protected = |m: &BackupManifest| protect.contains(&m.backup.id.as_str()) || recovery.as_deref() == Some(m.backup.id.as_str());
     let mut kept = auto.iter().filter(|(_, m)| protected(m)).count();
     for (dir, m) in auto {
@@ -1956,7 +1979,7 @@ pub fn delete(dirs: &DataDirs, install: &GameInstall, backup_id: &str) -> Result
 // run`, `kilnctl supervise`) backs the world up first, with the client's code: the same manifest, the same KEEP and the
 // same restore, kept in a set of its own beside the server's other backups.
 
-/// `starts.json` in a server's set: when the server last started with Kiln's mods (the pin's start, [`prune_in`]).
+/// `starts.json` in a backup set. Old sets have only the last server start with mods.
 const SERVER_STARTS: &str = "starts.json";
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -1964,6 +1987,10 @@ const SERVER_STARTS: &str = "starts.json";
 struct ServerStarts {
     #[serde(default)]
     last_with_mods: Option<String>,
+    #[serde(default)]
+    first_without_mods: Option<String>,
+    #[serde(default)]
+    awaiting_first: bool,
 }
 
 /// The folder of a dedicated server's backups before a start without Kiln's mods: `<backup dir>/<server id>-before-mods-off/`,
@@ -2057,12 +2084,13 @@ pub struct ServerStartBackup {
 }
 
 /// The newest start backup of a set when `saves` hold exactly its files now: the same folders, paths, sizes and sha256
-/// (sizes first, then every file read once). None when anything differs or cannot be read, and when that backup is from
+/// (sizes first, then each live and archived file read once). None when anything differs or cannot be read, and when that backup is from
 /// before the server last started with Kiln's mods: this run of starts without them makes its own first copy, the one
 /// [`prune_in`] pins.
 fn unchanged_since_last(store: &Store<'_>, saves: &[SaveDir]) -> Option<(PathBuf, BackupManifest)> {
     let (dir, m) = backups_in(store).into_iter().find(|(_, m)| m.backup.reason == BackupReason::Launch)?;
-    if m.backup.created.as_str() < store.pin_since.as_deref().unwrap_or("") {
+    let starts = crate::util::read_json::<ServerStarts>(&store.write.join(SERVER_STARTS)).ok()?.unwrap_or_default();
+    if starts.awaiting_first || (starts.first_without_mods.is_none() && m.backup.created.as_str() < store.pin_since.as_deref().unwrap_or("")) {
         return None;
     }
     let wf_was = m.world_files.as_ref()?;
@@ -2086,8 +2114,12 @@ fn unchanged_since_last(store: &Store<'_>, saves: &[SaveDir]) -> Option<(PathBuf
             return None;
         }
     }
-    for ((_, _, src), e) in now.iter().zip(&was) {
-        if !hash::sha256_file(src).ok()?.0.eq_ignore_ascii_case(&e.sha256) {
+    for ((label, rel, src), e) in now.iter().zip(&was) {
+        // A manifest cannot replace a missing or damaged copy. Check both
+        // sides against it before telling a server it can reuse that copy.
+        let archived = dir.join(label).join(rel);
+        if !hash::sha256_file(src).ok()?.0.eq_ignore_ascii_case(&e.sha256)
+            || !hash::sha256_file(&archived).ok()?.0.eq_ignore_ascii_case(&e.sha256) {
             return None;
         }
     }
@@ -2127,7 +2159,11 @@ pub fn note_server_start_with_mods(backup_dir: &Path, server_id: &str) -> Result
         return Ok(());
     }
     let _lock = server_lock_within(backup_dir, server_id, START_WAIT)?;
-    write_json(&dir.join(SERVER_STARTS), &ServerStarts { last_with_mods: Some(rfc3339(SystemTime::now())) })
+    write_json(&dir.join(SERVER_STARTS), &ServerStarts {
+        last_with_mods: Some(rfc3339(SystemTime::now())),
+        first_without_mods: None,
+        awaiting_first: true,
+    })
 }
 
 /// The server's backups before starts without Kiln's mods (and before restores of them), newest first, with their folders.
@@ -3410,6 +3446,34 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    #[test]
+    fn review_first_recovery_survives_later_starts_after_a_clock_jump() {
+        let (root, server, backups, saves) = server_fixture("clock-pin");
+        let start = |i| {
+            std::fs::write(server.join("savegame/3ad85aea"), format!("world {i}")).unwrap();
+            backup_server_before_start(&backups, "lab", &saves, WithoutMods::Unverified).unwrap().unwrap()
+        };
+        start(0);
+        note_server_start_with_mods(&backups, "lab").unwrap();
+        let first = start(1);
+        set_created(&backups, &first.backup.id, "1999-01-01T00:00:00Z");
+        for i in 2..KEEP + 4 {
+            start(i);
+        }
+        assert!(first.folder.is_dir());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn review_corrupt_backup_cannot_replace_an_unchanged_world() {
+        let (root, _, backups, saves) = server_fixture("broken-reuse");
+        let start = || backup_server_before_start(&backups, "lab", &saves, WithoutMods::Unverified).unwrap().unwrap();
+        let first = start();
+        std::fs::remove_file(first.folder.join("savegame/3ad85aea")).unwrap();
+        assert!(start().made);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     /// KEEP automatic backups per server, and the first backup of a run of starts without mods is never pruned; after a
     /// start with mods the next run's first one is pinned instead, and the earlier run's ages out.
     #[test]
@@ -3747,6 +3811,34 @@ mod tests {
             assert!(backup_relative(bad).is_err(), "accepted {bad:?}");
         }
         assert!(backup_relative("worlds/id/blob.json").is_ok());
+    }
+
+    #[test]
+    fn review_client_keeps_the_first_recovery_when_a_later_copy_looks_older() {
+        let root = std::env::temp_dir().join(format!("kiln-recovery-{}", crate::util::uuid_v4().unwrap()));
+        let dirs = DataDirs::at(&root);
+        let install = GameInstall {
+            id: "clock".into(), kind: GameKind::Client, path: root.join("game"), exe: "enshrouded.exe".into(),
+            app_id: crate::CLIENT_APP_ID, library: None, platform: crate::game::Platform::Proton, prefix: None,
+            build_id: None, exe_sha256: None, steam_flavor: None, path_mode: crate::game::PathMode::Copy, source: "manual".into(),
+        };
+        let remote = root.join("remote");
+        std::fs::create_dir_all(&remote).unwrap();
+        let saves = [SaveDir { label: "steam-1".into(), path: remote.clone(), steam_id: Some("1".into()), recursive: false }];
+        let start = || backup_before_start(&dirs, &install, &saves, None, Some(WithoutMods::Vanilla)).unwrap();
+        std::fs::write(remote.join("world0.ksd"), b"original").unwrap();
+        let first = start();
+        let (dir, mut m) = find_backup(&dirs, &install, &first.id).unwrap();
+        m.backup.created = "2000-01-01T00:00:00Z".into();
+        write_json(&dir.join(BACKUP_JSON), &m).unwrap();
+        std::fs::write(remote.join("world0.ksd"), b"saved again").unwrap();
+        let later = start();
+        let (dir, mut m) = find_backup(&dirs, &install, &later.id).unwrap();
+        m.backup.created = "1999-01-01T00:00:00Z".into();
+        write_json(&dir.join(BACKUP_JSON), &m).unwrap();
+        for _ in 0..KEEP { start(); }
+        assert!(find_backup(&dirs, &install, &first.id).is_ok());
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     /// A clock set back (a CMOS battery, a time zone fixed by hand, a Proton prefix's clock): the backup just made before a
