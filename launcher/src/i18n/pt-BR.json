@@ -6352,7 +6352,7 @@
     "loadedStaysLoaded": "O perfil carregado continua carregado.",
     "loadIt": "Carregar",
     "deleteAsk": "Excluir {name}?",
-    "deleteMessage": "As configurações dele vão para os backups. Os mods ficam.",
+    "deleteMessage": "As configurações dele vão para {folder}. Mundos e personagens são mantidos: os saves do jogo não são tocados, e os mundos que este perfil guardava só para si também vão para essa pasta. Os mods ficam.",
     "deleted": "Perfil excluído",
     "saveAsTitle": "Copiar este perfil",
     "name": "Nome",

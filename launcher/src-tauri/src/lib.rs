@@ -305,6 +305,7 @@ pub fn run(program: &'static program::Program) {
             commands::rented::rented_add,
             commands::rented::rented_update,
             commands::rented::rented_get,
+            commands::rented::rented_open_panel,
             commands::rented::rented_secret,
             commands::rented::rented_trust,
             commands::rented::rented_status,

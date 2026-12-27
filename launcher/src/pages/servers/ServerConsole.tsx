@@ -12,6 +12,7 @@ import { MoreHorizontal } from "lucide-react";
 import { Button, EmptyState, Menu, Modal, Segmented, WellInput, toast } from "../../ui";
 import { onServerConsole, serverConsoleClose, serverConsoleOpen, useServerStatus, type ConsoleLevel, type ConsoleSource } from "./serverApi";
 import { rich, useT } from "../../i18n";
+import { latest } from "../../ui/latest";
 
 /** A console row: the server's line, or a command typed here and its answer. */
 interface Row {
@@ -240,18 +241,23 @@ function LiveCommandLine({ serverId, onRows }: { serverId: string; onRows: (r: R
     ? can ? t("servers.console.hint") : t("servers.console.noRunOp")
     : admin.connecting ? t("servers.console.connecting") : admin.error ? t("servers.console.notAnswering", { error: admin.error.message }) : t("servers.console.notConnected");
 
+  // a completion is for the text as it was asked: any change to the text since (typed, picked, sent) drops its answer
+  const asked = useRef(latest()).current;
+  const edit = (v: string) => { asked.drop(); setText(v); };
   const complete = async () => {
     if (!admin.ops.has("command_complete") || !text.trim()) return;
     const full = text.startsWith("/") ? text : "/" + text;
+    const mine = asked.take();
     try {
       const r = await callAdmin<CompleteResult>(serverId, "command_complete", { text: full, ...(as ? { steamId: as } : {}) });
+      if (!asked.is(mine)) return;
       const off = text.startsWith("/") ? 0 : 1;
       const start = Math.max(0, r.start - off);
       const pick = (s: string) => text.slice(0, start) + s + (/^<.*>$/.test(s) ? "" : " ");
       const list = (r.suggestions ?? []).filter((s) => s !== text.slice(start)).map(pick);
       if (list.length === 1) { setText(list[0]); setSugg([]); }
       else { setSugg(list.slice(0, 12)); setSel(0); }
-    } catch { setSugg([]); }
+    } catch { if (asked.is(mine)) setSugg([]); }
   };
   const run = async (e: FormEvent) => {
     e.preventDefault();
@@ -260,7 +266,7 @@ function LiveCommandLine({ serverId, onRows }: { serverId: string; onRows: (r: R
     const line = raw.startsWith("/") ? raw : "/" + raw;
     history.current = [...history.current.filter((h) => h !== raw), raw].slice(-100);
     at.current = -1;
-    setText("");
+    edit("");
     setSugg([]);
     const who = as ? players.find((p) => p.steamId === as)?.name ?? as : "";
     onRows([{ text: who ? t("servers.console.echoAs", { who, line }) : `> ${line}`, level: "in" }]);
@@ -277,23 +283,23 @@ function LiveCommandLine({ serverId, onRows }: { serverId: string; onRows: (r: R
     }
   };
   const key = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Tab") { e.preventDefault(); if (sugg.length) { setText(sugg[sel]); setSugg([]); } else complete(); return; }
+    if (e.key === "Tab") { e.preventDefault(); if (sugg.length) { edit(sugg[sel]); setSugg([]); } else complete(); return; }
     if (e.key === "Escape" && sugg.length) { e.preventDefault(); setSugg([]); return; }
     if (sugg.length && (e.key === "ArrowUp" || e.key === "ArrowDown")) { e.preventDefault(); setSel((s) => (s + (e.key === "ArrowDown" ? 1 : -1) + sugg.length) % sugg.length); return; }
-    if (sugg.length && e.key === "Enter") { e.preventDefault(); setText(sugg[sel]); setSugg([]); return; }
+    if (sugg.length && e.key === "Enter") { e.preventDefault(); edit(sugg[sel]); setSugg([]); return; }
     const h = history.current;
     if ((e.key !== "ArrowUp" && e.key !== "ArrowDown") || !h.length) return;
     e.preventDefault();
     const cur = at.current < 0 ? h.length : at.current;
     const next = Math.max(0, Math.min(h.length, cur + (e.key === "ArrowUp" ? -1 : 1)));
     at.current = next;
-    setText(h[next] ?? "");
+    edit(h[next] ?? "");
   };
   return (
     <form className="k-cmd" onSubmit={run}>
       <label className="k-cmd-prompt" htmlFor="k-cmd">kiln&gt;</label>
       <input id="k-cmd" placeholder={hint} title={hint} value={text} disabled={!can} autoComplete="off" spellCheck={false} maxLength={1000}
-        onChange={(e) => { setText(e.target.value); setSugg([]); }} onKeyDown={key} aria-autocomplete="list" aria-expanded={sugg.length > 0} />
+        onChange={(e) => { edit(e.target.value); setSugg([]); }} onKeyDown={key} aria-autocomplete="list" aria-expanded={sugg.length > 0} />
       {players.length > 0 && (
         <select className="k-cmd-as" aria-label={t("servers.console.runAs")} value={as} onChange={(e) => setAs(e.target.value)}>
           <option value="">{t("servers.console.asAdmin")}</option>
@@ -304,7 +310,7 @@ function LiveCommandLine({ serverId, onRows }: { serverId: string; onRows: (r: R
       {sugg.length > 0 && (
         <div className="k-popover k-cmd-sugg" role="listbox" aria-label={t("servers.console.completions")}>
           {sugg.map((s, i) => (
-            <button key={s} type="button" role="option" aria-selected={i === sel} className="k-menu-item" onMouseDown={(e) => { e.preventDefault(); if (e.button === 0) { setText(s); setSugg([]); } }}>
+            <button key={s} type="button" role="option" aria-selected={i === sel} className="k-menu-item" onMouseDown={(e) => { e.preventDefault(); if (e.button === 0) { edit(s); setSugg([]); } }}>
               <span className="k-mono" style={{ color: "var(--k-text-0)", marginLeft: 0 }}>{s}</span>
             </button>
           ))}

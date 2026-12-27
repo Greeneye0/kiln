@@ -1625,8 +1625,7 @@ fn extract_map_task(app: &AppHandle, game: kiln_manage::game::GameInstall, extra
                 let tmp = to.with_extension("tmp-import");
                 let _ = std::fs::remove_dir_all(&tmp);
                 kiln_manage::util::copy_tree(&map.join("data"), &tmp)?;
-                let _ = std::fs::remove_dir_all(&to);
-                std::fs::rename(&tmp, &to)?;
+                swap_in_dir(&tmp, &to)?;
             }
             // item-named marker icons (i-*, j-*, p-*); the game's g-* icons come from the extraction
             if let Ok(rd) = std::fs::read_dir(map.join("i")) {
@@ -1653,6 +1652,27 @@ fn extract_map_task(app: &AppHandle, game: kiln_manage::game::GameInstall, extra
         }
         to_value(assets_status()?)
     }))
+}
+
+/// Puts the folder `tmp` (a new copy beside it) in the place of the folder `to`. The old folder is moved aside first and
+/// removed once the new one is in place: one that cannot be moved (a file of it in use) stays whole and the import fails,
+/// where removing it first lost the files the removal reached before it stopped, and the rename then failed too.
+fn swap_in_dir(tmp: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    let old = to.with_extension("tmp-old");
+    let _ = std::fs::remove_dir_all(&old);
+    let had = match std::fs::rename(to, &old) {
+        Ok(()) => true,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        Err(e) => return Err(e),
+    };
+    if let Err(e) = std::fs::rename(tmp, to) {
+        if had {
+            let _ = std::fs::rename(&old, to);
+        }
+        return Err(e);
+    }
+    let _ = std::fs::remove_dir_all(&old);
+    Ok(())
 }
 
 fn copy_assets_task(app: &AppHandle, kind: &str, from: std::path::PathBuf) -> Result<super::TaskId, Error> {
@@ -1689,8 +1709,7 @@ fn copy_assets_task(app: &AppHandle, kind: &str, from: std::path::PathBuf) -> Re
                 let tmp = to.with_extension("tmp-import");
                 let _ = std::fs::remove_dir_all(&tmp);
                 kiln_manage::util::copy_tree(src, &tmp)?;
-                let _ = std::fs::remove_dir_all(to);
-                std::fs::rename(&tmp, to)?;
+                swap_in_dir(&tmp, to)?;
             } else if src.is_file() {
                 std::fs::create_dir_all(to.parent().unwrap())?;
                 std::fs::copy(src, to)?;
@@ -1738,6 +1757,37 @@ pub fn restart_env() -> tauri::Env {
     let mut env = tauri::Env::default();
     env.args_os = restart_args(std::mem::take(&mut env.args_os));
     env
+}
+
+#[cfg(all(test, windows))]
+mod swap_tests {
+    /// An import over a folder that cannot be moved (here a file of it is open without delete sharing, as a reader may
+    /// hold a map tile) fails and leaves the folder whole: it lost the files a removal reached before it stopped.
+    #[test]
+    fn an_import_over_a_folder_in_use_leaves_it_whole() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = std::env::temp_dir().join(format!("kiln-launcher-swap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let (to, tmp) = (d.join("data"), d.join("data.tmp-import"));
+        std::fs::create_dir_all(&to).unwrap();
+        std::fs::create_dir_all(&tmp).unwrap();
+        let names: Vec<String> = (0..20).map(|i| format!("tile-{i:02}.json")).collect();
+        for n in &names {
+            std::fs::write(to.join(n), b"old").unwrap();
+            std::fs::write(tmp.join(n), b"new").unwrap();
+        }
+        let held = std::fs::OpenOptions::new().read(true).share_mode(1).open(to.join("tile-10.json")).unwrap(); // FILE_SHARE_READ
+        assert!(super::swap_in_dir(&tmp, &to).is_err());
+        drop(held);
+        let left: Vec<&String> = names.iter().filter(|n| std::fs::read(to.join(n)).ok().as_deref() != Some(b"old".as_slice())).collect();
+        assert!(left.is_empty(), "files of the old folder lost or changed: {left:?}");
+        // and once nothing holds it, the new copy goes in and nothing of the old one stays beside it
+        assert!(super::swap_in_dir(&tmp, &to).is_ok());
+        assert_eq!(std::fs::read(to.join("tile-10.json")).unwrap(), b"new");
+        let beside: Vec<_> = std::fs::read_dir(&d).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert_eq!(beside, [std::ffi::OsString::from("data")]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }
 
 #[cfg(test)]

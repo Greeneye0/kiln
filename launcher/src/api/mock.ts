@@ -4054,6 +4054,12 @@ const handlers: Record<string, Handler> = {
     return { server: rec.inst, secret: a.remember ? "keyring" : "memory" };
   },
   rented_get: (a) => { const r = rentedOf(a); return { spec: r.spec, hasSecret: !!r.secret, keyring: true, pending: r.pending }; },
+  rented_open_panel: (a) => {
+    const url = rentedOf(a).spec.panelUrl;
+    if (typeof url !== "string" || !/^https?:\/\/\S+$/.test(url)) reject("not_found", "This server has no host panel link.");
+    openedUrls.push(url as string);
+    return null;
+  },
   rented_secret: (a) => { rentedOf(a).secret = S(a.secret); return a.remember ? "keyring" : "memory"; },
   rented_trust: (a) => {
     const r = rentedOf(a);
