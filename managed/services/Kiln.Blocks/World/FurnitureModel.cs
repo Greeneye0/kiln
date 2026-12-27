@@ -165,7 +165,8 @@ public sealed record SpotBlock
     public double Facing { get; init; }
 }
 
-/// <summary>Something that holds items, as the game's chests do. It starts from the game's small chest: its lid, its sounds, its upgrades.</summary>
+/// <summary>Something that holds items, as the game's chests do. It starts from the game's small chest: its lid, its sounds. The game's storage
+/// upgrade is not offered on it, because that puts a chest of the game's in its place.</summary>
 public sealed record ContainerBlock : PropBlock
 {
     /// <summary>Inventory slots, 1..120. Null: the starter's.</summary>

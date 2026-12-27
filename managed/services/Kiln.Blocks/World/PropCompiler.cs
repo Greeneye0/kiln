@@ -518,8 +518,10 @@ internal static partial class Compiler
         if (look.Like != null && (b.Collider != null || b.Colliders != null))
             throw new BlockError(ctx.Block, b.Collider != null ? "collider" : "colliders", "a game item's look brings its own collision: a box of yours goes with a model of yours (visual.model)");
         if (look.Like == null) ApplyColliders(p, b, placement, key);
+        var has = look.Like is { } l ? LookParts(ctx, l, starter) : FurnitureKinds.Of(starter);
+        KeepsItsKind(p, b, has);
         CommitPlaced(ctx, low, p, b, name, key);
-        return new BlockHandle<PropBlock>(mod, name, d.Guid, d.Game, b) { Placed = p.Is(look.Like is { } l ? LookParts(ctx, l, starter) : FurnitureKinds.Of(starter)) };
+        return new BlockHandle<PropBlock>(mod, name, d.Guid, d.Game, b) { Placed = p.Is(has) };
     }
 
     // ---- stations -----------------------------------------------------------------------------------------------

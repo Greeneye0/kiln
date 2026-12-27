@@ -116,6 +116,7 @@ internal static partial class Compiler
         }
         low.Json["furniture"] = kind;
         PlacedParts(p, b, starterIsLook: look?.Like != null);
+        KeepsItsKind(p, b, has);
         CommitPlaced(ctx, low, p, b, name, key);
         has = p.Is(has);
         return b switch
@@ -156,6 +157,15 @@ internal static partial class Compiler
             default:
                 return null;
         }
+    }
+
+    // The game's storage upgrade takes a chest away and puts the one its template names in its place, a chest of the game's: the mod's would be gone, and
+    // with it what doesn't fit (docs/re/rules.md 3.1). So a mod's chest has none, unless its author says which.
+    private static void KeepsItsKind(Placed p, PropBlock b, FurnitureKinds.Parts has)
+    {
+        const string Upgrade = "UpgradeStorage";
+        if (!has.HasFlag(FurnitureKinds.Parts.UpgradeStorage) && !(b is ContainerBlock && has == FurnitureKinds.Parts.None)) return;
+        if (!b.TweakPlaced.Keys.Any(k => k.StartsWith(Upgrade, StringComparison.Ordinal))) p.Remove.Add(Upgrade);
     }
 
     // A look Kiln's table doesn't have (an item of a later game, or of a mod's own data) is taken as it is, and asked once it is there.

@@ -268,6 +268,16 @@ the payment owner; `items/tx.operator` is an independent storage-feature depende
 resolved return address follows a direct call to the resolved payment. Missing or ambiguous signatures disable only
 `rules.storage`. Not run in a lab (an upgrade needs a player at a chest).
 
+**What it does to the chest** (server build 27410843, `inventory_actions` `0x1a8db0`, this part `0x1aa4da` to `0x1ab345`)
+**[dis]**. The action in `PlayerInput`: storage entity `+0x10c`, target template GUID `+0x110`, recipe id `+0x120`, ingredients
+`+0x124`, version `+0x144`. After the payment it copies the old chest's `InventorySetup` with `isInitialized` 0, spawns the
+template the action names (`0x1aad2d`; the server compares it with nothing), makes the new entity the owner of the pages and destroys
+the old one. `UsedItem` is what the recipe makes. `inventory_setup` (`0x1ab4b0`) then takes `genericSlotCount` from the new template's
+`InventorySetupOverwrite`; `availableSlotCount` stays the old chest's. Its page maker (`0x1a0e10`) counts down by 8 for each page
+of the chest without stopping at 0: with more pages than the new count it fills all 16 links. A chest of exactly 8 slots is its own
+page (`0x1a0e96`): its link is cleared for the new entity (`0x1aaa01`), so no link names its items any more. The game has no such chest
+with an upgrade. The offer comes from the template's `UpgradeStorage`; Kiln.Blocks takes it off a mod's chest.
+
 ## 4. Mining damage **[dis] [dec]**
 `rules/TerrainDamage` (`0x22c970`, client `0x495410`) `{u8 error; u32; float damage}* (out, settings, setup, u8
 hardness, u8 class)`: `setup[hardness]` (5 categories), times `miningDamageFactor` (`0x93df20`: the server settings'

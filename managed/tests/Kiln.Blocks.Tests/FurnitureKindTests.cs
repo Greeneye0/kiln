@@ -180,6 +180,34 @@ public sealed class FurnitureKindTests
     }
 
     [Fact]
+    public void The_games_upgrade_is_not_offered_on_a_mods_chest()
+    {
+        // it would put the game's own next chest in its place
+        const string Upgrade = "UpgradeStorage";
+        Assert.Equal([Upgrade], Names(Lower("plain", new ContainerBlock { Name = "Plain" }), "removeComponents"));
+        Assert.Contains(Upgrade, Names(Lower("cabinet", new ContainerBlock { Name = "Cabinet", Visual = Like(Cabinet) }), "removeComponents"));
+        Assert.Equal([Upgrade], Names(Lower("prop", new PropBlock { Name = "Prop", Visual = Like("Prop_Storage_24_T1_Box_Magic") }), "removeComponents"));
+        // the game's chests that have none, a chest made from one of the mod's, and what is no chest: nothing to take away
+        Assert.Empty(Names(Lower("top", new ContainerBlock { Name = "Top", Visual = Like("Prop_Storage_72_T6_Magic") }), "removeComponents"));
+        Assert.Empty(Names(Lower("again", new ContainerBlock { Name = "Again", Visual = Like("plain") }), "removeComponents"));
+        Assert.Empty(Names(Lower("vase", new PropBlock { Name = "Vase", Visual = Like(Vase) }), "removeComponents"));
+        // a look Kiln doesn't know may have one
+        Assert.Equal([Upgrade], Names(Lower("later", new ContainerBlock { Name = "Later", Visual = Like("Prop_Of_A_Later_Game") }), "removeComponents"));
+        Assert.Empty(_mod.Warnings);
+    }
+
+    [Fact]
+    public void An_author_who_sets_the_upgrade_keeps_it()
+    {
+        var j = Lower("own", new ContainerBlock
+        {
+            Name = "Own",
+            TweakPlaced = new FieldValues { { new Field<string>("templates", "UpgradeStorage.increaseSizeConfig.upgradedEntityTemplate"), Guid.NewGuid().ToString() } },
+        });
+        Assert.Empty(Names(j, "removeComponents"));
+    }
+
+    [Fact]
     public void An_item_kiln_does_not_know_keeps_the_old_way()
     {
         var j = Lower("other", new ContainerBlock { Name = "Other", Visual = Like("Prop_Of_A_Later_Game") });

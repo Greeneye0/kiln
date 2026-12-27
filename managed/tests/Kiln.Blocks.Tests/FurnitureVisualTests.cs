@@ -36,8 +36,9 @@ public sealed class FurnitureVisualTests
         return (handle, low);
     }
 
+    // What a block's model or lid takes off. The game's upgrade goes from every chest with one, whatever it looks like (FurnitureKindTests).
     private static string[] Removed(JsonObject lowered) =>
-        lowered["templates"]![0]!["removeComponents"]?.AsArray().Select(n => n!.GetValue<string>()).ToArray() ?? [];
+        lowered["templates"]![0]!["removeComponents"]?.AsArray().Select(n => n!.GetValue<string>()).Where(n => n != "UpgradeStorage").ToArray() ?? [];
 
     private static string? CursorSkinned(JsonObject lowered) =>
         lowered["items"]![0]!["refs"]?["equipment.cursorSkinnedModel"]?.GetValue<string>();
@@ -245,7 +246,7 @@ public sealed class FurnitureVisualTests
 
         foreach (var low in new[] { plainChest, likeChest, tintedChest, iconChest, plainBed, likeBed, plainSeat, likeSeat, plainDoor, likeDoor, likeProp })
         {
-            Assert.Null(low.Json["templates"]![0]!["removeComponents"]);
+            Assert.Empty(Removed(low.Json));
             Assert.Null(CursorSkinned(low.Json));
         }
 
@@ -467,7 +468,7 @@ public sealed class FurnitureVisualTests
                 Name = "Matching Chest",
                 Visual = new VisualBlock { Model = "item:" + matching },
             });
-            Assert.Null(low.Json["templates"]![0]!["removeComponents"]);
+            Assert.Empty(Removed(low.Json));
             Assert.Null(CursorSkinned(low.Json));
             Assert.Equal($"item:{matching}.iconModel", CursorModel(low.Json));
             Assert.Equal($"item:{matching}.iconModel", low.Json["templateRules"]!["ModelResource.model"]!.GetValue<string>());
@@ -479,7 +480,7 @@ public sealed class FurnitureVisualTests
             Name = "Magic Box Pair",
             Visual = new VisualBlock { Like = MagicChest, Model = "item:Prop_Storage_56_T4_Box" },
         });
-        Assert.Null(boxLikeAndModel.Json["templates"]![0]!["removeComponents"]);
+        Assert.Empty(Removed(boxLikeAndModel.Json));
         Assert.Null(CursorSkinned(boxLikeAndModel.Json));
 
         var (_, woodChestPair) = Lower(mod, "wood-chest-pair", new ContainerBlock
@@ -487,7 +488,7 @@ public sealed class FurnitureVisualTests
             Name = "Wood Chest Pair",
             Visual = new VisualBlock { Like = "Prop_Storage_32_T2_Chest_Wood", Model = "item:Prop_DLCDelivery_EAReward_Container" },
         });
-        Assert.Null(woodChestPair.Json["templates"]![0]!["removeComponents"]);
+        Assert.Empty(Removed(woodChestPair.Json));
         Assert.Null(CursorSkinned(woodChestPair.Json));
 
         var (_, silverChestPair) = Lower(mod, "silver-chest-pair", new ContainerBlock
@@ -495,7 +496,7 @@ public sealed class FurnitureVisualTests
             Name = "Silver Chest Pair",
             Visual = new VisualBlock { Like = "Prop_Storage_40_T5_Chest_Silver", Model = "item:quest_reward_icon_chest_gold" },
         });
-        Assert.Null(silverChestPair.Json["templates"]![0]!["removeComponents"]);
+        Assert.Empty(Removed(silverChestPair.Json));
         Assert.Null(CursorSkinned(silverChestPair.Json));
 
         // Matching chest with Lid.Moves = false removes ONLY ToggleAnimation (byte-for-byte as before).

@@ -26,7 +26,7 @@ COMPONENTS = [
     "VfxComponent", "VfxComponentResource", "VfxParametersTemplateComponent", "AudioComponent", "AudioResourceComponent",
     "SubEntities", "ComfortProvider", "Comfort", "ScaleComponent", "AmbientHelper", "RequiredCraftingProp", "UiOffsets",
     "ClientInteractionOffer", "CheckPlayerInRange", "InteractionToggle", "DirectionalInteraction", "InteractionAttachment",
-    "NpcBed", "ClientNpcBed",
+    "NpcBed", "ClientNpcBed", "UpgradeStorage",
 ]
 BITS = {name: 1 << i for i, name in enumerate(KINDS + COMPONENTS)}
 
