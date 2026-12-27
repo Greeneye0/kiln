@@ -1,0 +1,11 @@
+{
+  "id": "weak-spot",
+  "name": "weak-spot (lab only)",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "WeakSpot.dll",
+  "side": "server",
+  "clients": "none",
+  "license": "MIT",
+  "description": "Lab only: puts one of the game's own creatures before a bot and writes down which part of it a blow hits and how hard."
+}
