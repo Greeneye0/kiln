@@ -582,23 +582,31 @@ int l_command(lua_State* L) {
         return 1;
     }
     const std::string key = lower(name);  // the console ignores case: "Greet" after a reload is still "greet"
+    // Decided under the host's mutex, raised after it, as in l_emits: an xpcall handler runs before the error unwinds,
+    // and the mod's own code there can come back to this mutex. register_with_core stays inside: it is the core's C
+    // function, which raises no Lua error, and it keeps a name's owner and its registration together.
+    std::string refused;
     {
         std::lock_guard<std::mutex> l(h->m);
         auto it = h->command_owner.find(key);
-        if (it != h->command_owner.end() && it->second != s->id)
-            return luaL_error(L, "the command %s belongs to the mod %s", name.c_str(), it->second.c_str());
-        if (it == h->command_owner.end()) {
+        if (it != h->command_owner.end() && it->second != s->id) {
+            refused = "the command " + name + " belongs to the mod " + it->second;
+        } else if (it == h->command_owner.end()) {
             auto* slot = new CommandSlot{h, key};  // lives for the whole process (commands are never removed)
-            if (!register_with_core(h, name, help, slot, players)) {
+            if (register_with_core(h, name, help, slot, players)) {
+                h->command_slots[key] = slot;
+                h->command_owner[key] = s->id;
+            } else {
                 delete slot;
-                return luaL_error(L, "the command %s could not be added (taken by another mod)", name.c_str());
+                refused = "the command " + name + " could not be added (taken by another mod)";
             }
-            h->command_slots[key] = slot;
-        } else if (auto slot = h->command_slots.find(key); slot != h->command_slots.end()) {
-            register_with_core(h, name, help, slot->second, players);  // again after a reload: help and flags
+        } else {
+            if (auto slot = h->command_slots.find(key); slot != h->command_slots.end())
+                register_with_core(h, name, help, slot->second, players);  // again after a reload: help and flags
+            h->command_owner[key] = s->id;
         }
-        h->command_owner[key] = s->id;
     }
+    if (!refused.empty()) return luaL_error(L, "%s", refused.c_str());
     lua_pushvalue(L, 3);
     auto old = s->commands.find(key);
     if (old != s->commands.end()) luaL_unref(L, LUA_REGISTRYINDEX, old->second);
