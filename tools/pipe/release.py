@@ -154,10 +154,12 @@ def parse_data(text, version):
         else:
             bad += [f"nexus.files names {x!r}; known: {', '.join(NEXUS_FILES)}" for x in n["files"] if x not in NEXUS_FILES]
     for a in d.get("accept", []) if isinstance(d.get("accept"), list) else []:
-        if not isinstance(a, dict) or set(a) != {"check", "file", "finding", "reason"} or not all(LINE[0](x) for x in a.values()):
-            bad.append(f"an [[accept]] needs exactly check, file, finding and reason, each one line of text: {a!r}")
-        elif re.search(r"[*?\[\]]", a["check"] + a["file"]):
-            bad.append(f"an [[accept]] names one check and one file, never a pattern: {a['check']!r}, {a['file']!r}")
+        if not isinstance(a, dict) or set(a) not in ({"check", "file", "finding", "reason"}, {"check", "key", "finding", "reason"}) or not all(LINE[0](x) for x in a.values()):
+            bad.append(f"an [[accept]] needs exactly check, file, finding and reason (or key in place of file), each one line of text: {a!r}")
+        elif re.search(r"[*?\[\]]", a["check"] + a.get("file", "")):
+            bad.append(f"an [[accept]] names one check and one file, never a pattern: {a['check']!r}, {a.get('file', '')!r}")
+        elif "key" in a and not formats.SHA256.fullmatch(a["key"]):
+            bad.append(f"the key of an [[accept]] is the step's, 64 digits: {a['key']!r}")
     signs = d["sign_off"] if isinstance(d.get("sign_off"), list) else []
     for s in signs:
         if not isinstance(s, dict) or set(s) != {"name", "file", "must_say"} or not LINE[0](s["name"]) or not TEXTS[0](s["must_say"]) or not s["must_say"]:

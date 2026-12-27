@@ -86,26 +86,36 @@ test("every change is a plan first: add a drop, switch off, remove and put back,
   await d.getByTestId("rented-link").click();
   await expect(page.getByTestId("rented-server")).toBeVisible();
 
-  // a drop: where each goes, a refused kind with the reason, then the plan, then the write
+  // a drop: where each goes (including EMF in emf/mods/), a refused kind with the reason, then the plan, then the write
   await expect(page.locator("li[data-folder=by-hand]")).toBeVisible();
-  const dt = await page.evaluateHandle((names) => { const x = new DataTransfer(); for (const n of names) x.items.add(new File(["x"], n)); return x; }, ["night-owl.zip", "emf-thing.zip"]);
+  const dt = await page.evaluateHandle((names) => { const x = new DataTransfer(); for (const n of names) x.items.add(new File(["x"], n)); return x; }, ["night-owl.zip", "emf-thing.zip", "set-thing.zip"]);
   await page.getByTestId("rented-dropzone").dispatchEvent("dragover", { dataTransfer: dt });
   await page.getByTestId("rented-dropzone").dispatchEvent("drop", { dataTransfer: dt });
   const drop = page.getByTestId("rented-drop");
   await expect(drop.locator("li").filter({ hasText: "night-owl" })).toContainText("kiln/mods/night-owl");
-  await expect(drop.locator("li").filter({ hasText: "emf-thing" })).toContainText("outside kiln/ and mods/");
+  await expect(drop.locator("li").filter({ hasText: "emf-thing" })).toContainText("emf/mods/emf-thing");
+  await expect(drop.locator("li").filter({ hasText: "set-thing" })).toHaveCount(0);
+  await expect(page.getByTestId("rented-drop-left-out")).toContainText("set-thing");
+  await expect(page.getByTestId("rented-drop-left-out")).toContainText("outside kiln/, mods/ and emf/mods/");
   // the plan warns when a mod runs at start and the server's Kiln is too old to give it game data then
   await mock(page, "bootOld", { mods: ["Night Owl"], kiln: "0.2.0-dev.33.33", needs: "0.2.0-dev.33.34" });
   await page.getByTestId("rented-drop-next").click();
+  // the server page keeps what was left out visible
+  await expect(page.getByTestId("rented-left-out")).toContainText("set-thing");
   const plan = page.getByTestId("rented-plan");
   await expect(plan.getByRole("status")).toContainText("start together with the server: Night Owl. If they read the game's data then, this server's Kiln (0.2.0-dev.33.33)");
   await expect(plan.getByRole("status")).toContainText("0.2.0-dev.33.34");
   await mock(page, "bootOld", null);
-  await expect(plan.locator("li[data-op=add]")).toContainText("kiln/mods/night-owl");
+  await expect(plan.locator("li[data-op=add]").filter({ hasText: "night-owl" })).toContainText("kiln/mods/night-owl");
+  await expect(plan.locator("li[data-op=add]").filter({ hasText: "emf-thing" })).toContainText("emf/mods/emf-thing");
   await expect(plan.getByText("A backup of everything this replaces or removes", { exact: false })).toBeVisible();
   expect(await mock<unknown[]>(page, "written")).toHaveLength(0);
+  // emf/mods/ requires confirming the server is stopped in the host's panel
+  await expect(page.getByTestId("rented-write")).toBeDisabled();
+  await plan.getByText("The server is stopped in my host's panel", { exact: true }).click();
   await page.getByTestId("rented-write").click();
   await expect(page.locator("li[data-folder=night-owl]")).toContainText("from the launcher");
+  await expect(page.locator("li[data-folder=emf-thing]")).toContainText("from the launcher");
   expect(await mock<unknown[]>(page, "written")).toHaveLength(1);
 
   // switch off: one file
@@ -147,13 +157,16 @@ test("a Kiln modpack dropped on a rented server shows its server mods and lists 
   await page.getByTestId("rented-dropzone").dispatchEvent("drop", { dataTransfer: dt });
   const drop = page.getByTestId("rented-drop");
   await expect(drop.locator("li").filter({ hasText: "Ember Keeper" })).toContainText("kiln/mods/ember-keeper");
+  await expect(drop.locator("li").filter({ hasText: "Tamer" })).toContainText("emf/mods/tamer");
   // the pack's section (0.2.0-dev.32.3): names, never ids (the id on hover), with the reason a mod can't go there
   const pack = page.getByRole("region", { name: "Modpack Ember Isle 1.2.0" });
   await expect(pack).toContainText("Skipped from Ember Isle (2)");
   const client = pack.getByRole("list", { name: "Client-side mods: players install these with the pack" });
   await expect(client.locator("li")).toHaveText(["Isle HUD"]);
   await expect(client.locator("li").first()).toHaveAttribute("title", "isle-hud");
-  await expect(pack.getByRole("list", { name: "Can't go on a server" })).toContainText("outside kiln/ and mods/");
+  await expect(pack.getByRole("list", { name: "Can't go on a server" })).toContainText("outside kiln/, mods/ and emf/mods/");
+  await expect(page.getByTestId("rented-drop-left-out")).toContainText("Tweaks");
+  await expect(page.getByRole("dialog").getByText("Tweaks", { exact: true })).toHaveCount(1);
   await expect(page.getByTestId("rented-drop-next")).toBeEnabled();
   await page.getByRole("button", { name: "Cancel" }).click();
   await expect(drop).toBeHidden();

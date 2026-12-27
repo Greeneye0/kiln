@@ -39,6 +39,7 @@
 #include "services/kiln_caps.h"
 #include "services/kiln_hooks.h"
 #include "wraps.h"
+#include "kiln_world_wrap_revision_internal.h"
 
 namespace kw {
 namespace {
@@ -50,6 +51,12 @@ constexpr size_t kFinishedKept = 1024;   // removed and refused wraps kept for g
 constexpr uint32_t kCoolingPres = 2;     // Pres with nothing in flight before a restored slot is used again
 std::atomic<uint32_t> g_stop_wait_ms{2000};
 std::atomic<uint64_t> g_budget_ns{1000000};  // 1 ms per stage per slice
+
+// A worker can disable one stage without a systems.wraps row change. Never call a subscriber from a slice.
+std::atomic<uint64_t> g_wrap_revision{1};
+void wrap_changed() { g_wrap_revision.fetch_add(1, std::memory_order_release); }
+uint64_t KILN_CALL wrap_revision() { return g_wrap_revision.load(std::memory_order_acquire); }
+const KilnWorldWrapRevisionApi kRevision{{sizeof(KilnWorldWrapRevisionApi), 1}, &wrap_revision};
 
 thread_local bool t_in_slice = false;
 
@@ -342,12 +349,15 @@ CallResult call(Slot& s, Stage& st, KilnGameSlice& slice, Frame& f, int32_t stag
         s.faults.fetch_add(1, std::memory_order_relaxed);
         st.fault_code.store(static_cast<uint32_t>(code), std::memory_order_relaxed);
         st.disabled.store(KILN_WRAP_FAULT, std::memory_order_release);
+        wrap_changed();
         return CALL_FAULTED;
     }
     if (dt > g_budget_ns.load(std::memory_order_relaxed)) {
         st.overruns.fetch_add(1, std::memory_order_relaxed);
-        if (st.consecutive.fetch_add(1, std::memory_order_relaxed) + 1 >= kOverrunsToDisable)
+        if (st.consecutive.fetch_add(1, std::memory_order_relaxed) + 1 >= kOverrunsToDisable) {
             st.disabled.store(KILN_WRAP_BUDGET, std::memory_order_release);
+            wrap_changed();
+        }
     } else {
         st.consecutive.store(0, std::memory_order_relaxed);
     }
@@ -559,6 +569,7 @@ void finish(Stage& st, uint32_t state, uint32_t reason) {
     st.reason.store(reason);
     st.index.store(-1);
     g_finished.push_back(st.handle);
+    wrap_changed();
 }
 
 // Frees finished stages no chain holds once more than kFinishedKept are kept.
@@ -811,6 +822,7 @@ bool owner_revoked(KilnOwner owner) { return g_api->post(owner, [](void*) {}, nu
 void retire_stage(Stage& st, uint32_t reason) {
     if (!st.remove) st.remove = true, st.remove_reason = reason;
     st.gone.store(true, std::memory_order_seq_cst);
+    wrap_changed();
 }
 
 // kiln.hooks' owner cleanup: on the thread that revoked the owner, no core lock held. Nothing here waits for a stage
@@ -845,7 +857,11 @@ void drop_pool(int pool, bool touch_entries) {
     for (auto& [h, st] : g_stages) {
         if (st->pool != pool || st->state.load() != KILN_WRAP_ACTIVE) continue;
         if (st->remove) finish(*st, KILN_WRAP_REMOVED, st->remove_reason);
-        else st->state.store(KILN_WRAP_PENDING), st->index.store(-1);
+        else {
+            st->state.store(KILN_WRAP_PENDING);
+            st->index.store(-1);
+            wrap_changed();
+        }
     }
     for (auto it = g_progs.begin(); it != g_progs.end();)
         it = it->first.first == pool ? g_progs.erase(it) : std::next(it);
@@ -878,6 +894,8 @@ void drop_record_want() {
         g_record_wanted.store(false, std::memory_order_release);
 }
 void wraps_init() {
+    if (g_api->register_service)
+        g_api->register_service(g_owner, kstr(kWorldWrapRevision), &kRevision);  // optional, otherwise consumers poll
     g_client_ready = false;
     g_by_address.clear();
     for (int p = 0; p < kWrapPools; ++p)
@@ -1157,6 +1175,7 @@ void wraps_pre(uint32_t kind, uintptr_t) {
             }
             st->state.store(KILN_WRAP_ACTIVE);
             st->index.store(ref.index);
+            wrap_changed();
             st->stop[0] = 0;
             touch(st->program);
         } else if (st->remove) {

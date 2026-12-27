@@ -15123,6 +15123,9 @@
           "version": "0.1.55"
         },
         {
+          "version": "0.1.56"
+        },
+        {
           "version": "1.0.0",
           "freeze": true
         }
@@ -37168,6 +37171,51 @@
           "callingConvention": "win64",
           "sret": false
         },
+        "ui.actionHintDraw": {
+          "id": 1200,
+          "since": "0.1.56",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/ActionHintDraw",
+          "modes": [],
+          "taps": [
+            "bindingDraw"
+          ],
+          "thread": "clientMain",
+          "params": [
+            "action:u8@cl",
+            "params:opaquePtr@rdx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [
+            {
+              "name": "bindingDraw",
+              "mode": "observe",
+              "checked": false,
+              "reads": [
+                "record:opaquePtr@rcx",
+                "params:opaquePtr@rdx"
+              ],
+              "writes": []
+            }
+          ],
+          "capability": "ui.game_hints",
+          "tapCapabilities": [
+            "ui.game_hints"
+          ],
+          "callingConvention": "win64",
+          "sret": false,
+          "tapOptions": [
+            {
+              "symbol": "ui/ActionHintDrawCall",
+              "mutatesMemory": true,
+              "order": null
+            }
+          ]
+        },
         "characters.decodeEntity": {
           "id": 652,
           "since": "1.0.0",
@@ -45737,7 +45785,7 @@
       "retired": {},
       "kind": "function",
       "stability": "stable",
-      "frozen": "0.1.55",
+      "frozen": "0.1.56",
       "contract": {
         "kind": "function",
         "typeName": "GameFunctions",

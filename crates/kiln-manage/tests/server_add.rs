@@ -323,21 +323,23 @@ mod packs {
         assert!(plan.skipped.is_empty(), "{:#?}", plan.skipped);
         // what goes in: the mods servers run, from the pack, each where its loader reads it
         let ids: Vec<&str> = plan.items.iter().map(|i| i.entry.id.as_str()).collect();
-        assert_eq!(ids, ["keeper", "warden"], "{plan:#?}");
+        assert_eq!(ids, ["keeper", "warden", "beastmaster"], "{plan:#?}");
         for i in &plan.items {
-            assert_eq!((i.action, i.pack.as_deref(), i.to.clone()), (AddAction::New, Some("Ember Isle"), Some(format!("kiln/mods/{}", i.entry.id))), "{i:#?}");
+            let want_to = if i.entry.kind == ModKind::Emf {
+                format!("emf/mods/{}", i.entry.id)
+            } else {
+                format!("kiln/mods/{}", i.entry.id)
+            };
+            assert_eq!((i.action, i.pack.as_deref(), i.to.clone()), (AddAction::New, Some("Ember Isle"), Some(want_to)), "{i:#?}");
             assert_eq!(i.profile_entry, None, "players get the pack's mods with the pack, not one by one");
         }
         // what stays off the server, and why
         assert_eq!(skipped(&plan, "hud").why, PackSkip::Client);
         assert_eq!(skipped(&plan, "extra").why, PackSkip::Off);
-        let emf = skipped(&plan, "beastmaster");
-        assert_eq!((emf.why, emf.name.as_str()), (PackSkip::Refused, "Beastmaster"));
-        assert!(emf.reason.as_deref().unwrap().contains("EMF"), "{emf:#?}");
         let xhl = skipped(&plan, "xhl-vein-mining");
         assert_eq!(xhl.why, PackSkip::Refused);
         assert!(xhl.reason.as_deref().is_some_and(|r| !r.is_empty()), "{xhl:#?}");
-        assert_eq!(plan.pack_skipped.len(), 4, "{:#?}", plan.pack_skipped);
+        assert_eq!(plan.pack_skipped.len(), 3, "{:#?}", plan.pack_skipped);
         assert!(plan.pack_skipped.iter().all(|s| s.pack == "Ember Isle"));
         // the pack as a whole: complete for servers; its settings, config files and layer are not applied
         assert_eq!(plan.packs.len(), 1);
@@ -352,10 +354,11 @@ mod packs {
 
         // installing is an addition: the server's own mod stays, nothing of the pack's layer, overrides or settings
         let r = add::add(&dirs, &inst, &entries(&plan), &mut NoProgress).unwrap();
-        assert_eq!(r.items.len(), 2);
+        assert_eq!(r.items.len(), 3);
         for to in ["kiln/mods/keeper", "kiln/mods/warden", "kiln/mods/night-owl"] {
             assert!(server.join(to).join("kiln.mod.json").is_file(), "{to}");
         }
+        assert!(server.join("emf/mods/beastmaster/mod.json").is_file());
         assert!(!server.join("kiln/mods/pack.ember-isle").exists());
         assert!(!server.join("kiln/config/keeper.json").exists());
         assert!(!server.join("enshrouded_server.json").exists());
@@ -383,7 +386,7 @@ mod packs {
         assert!(plan.packs[0].for_players, "{:#?}", plan.packs);
         assert_eq!(skipped(&plan, "warden").why, PackSkip::Absent);
         let ids: Vec<&str> = plan.items.iter().map(|i| i.entry.id.as_str()).collect();
-        assert_eq!(ids, ["keeper"], "what the file has still goes in");
+        assert_eq!(ids, ["keeper", "beastmaster"], "what the file has still goes in");
     }
 
     #[test]

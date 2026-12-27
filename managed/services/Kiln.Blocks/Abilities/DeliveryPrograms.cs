@@ -360,7 +360,7 @@ internal sealed partial class EffectEmitter
         var place = _b.V("zonePlace", ImpactType.Transform);
         var at = _b.V("zoneAt", ImpactType.Float3);
         var ready = _b.NewLabel();
-        AimCache.Want(z.AimRange, ground: true);
+        _ctx.WantAim(z.AimRange, ground: true);
         _b.CallNative(ZoneGround.NativeName, RunNatives.Fnv(ZoneGround.NativeName), "zoneGround",
             [Caster, _b.VFloat("aimRange", z.AimRange), place, at]);
         _b.IfTrue(ready);
@@ -1039,7 +1039,7 @@ internal sealed partial class EffectEmitter
     {
         if (!(range > 0 && range <= Players.MaxAimRange))
             throw new BlockError(_ctx.Block, path, $"{range} must be more than 0 and at most {Players.MaxAimRange}");
-        AimCache.Want(range);
+        _ctx.WantAim(range);
         AimCall(_b, Caster, _b.VFloat(site == "aimPlace" ? "aimRange" : $"aimRange{site}", range), place, position, site);
         if (onFail is null)
         {

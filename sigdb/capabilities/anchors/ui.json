@@ -229,8 +229,10 @@
       "span_ptr = reinterpret_cast<uintptr_t>(&"
     ],
     "native/core/src/services/ui_native_gamehud.cpp#handle_copied": [
-      "void handle_copied(uintptr_t",
-      "if (env().write) env"
+      "void handle_copied(uintptr_t"
+    ],
+    "native/core/src/services/ui_native_gamehud.cpp#handle_draw_call": [
+      "void handle_draw_call"
     ],
     "native/core/src/services/ui_native_gamehud.cpp#install_parts": [
       "g_parts_subs->close_before =",

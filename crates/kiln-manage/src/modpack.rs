@@ -270,7 +270,7 @@ pub(crate) fn collect_client_mods(server_dir: &Path) -> Result<Vec<ClientMod>> {
         }
     }
     let sf_eml = crate::engine_mods::server_sf_eml_folder(server_dir);
-    for kind in ModKind::ALL.into_iter().filter(|k| k.is_engine()) {
+    for kind in ModKind::ALL.into_iter().filter(|k| k.is_engine() || *k == ModKind::Emf) {
         // When ShroudForge runs EML on this server, it reads only its own mods folder (kiln/eml/mods does not load).
         let active_roots = if kind == ModKind::Eml && let Some(sf) = &sf_eml {
             vec![sf.clone()]

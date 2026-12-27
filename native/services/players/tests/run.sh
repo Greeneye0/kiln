@@ -61,6 +61,7 @@ g++ "${flags[@]}" -Werror -I"$here/../../../core/abi" -I"$out" "$here/player_rec
 # The Steam id of each player from the game log: refused connections, joins at the same moment (kiln#465).
 g++ "${flags[@]}" -Werror "$here/log_tracker_test.cpp" "$here/../log_tracker.cpp" -o "$out/log_tracker_test"
 "$out/log_tracker_test" "$here/../../../../mods/tests/players-test/fixtures"
+bash "$here/spell_equipment_test.sh"
 # The production roster diff assigns the join step used by input, holds and gear.
 sed -n -e '/^constexpr uint32_t kRing =/p' -e '/^struct SlotState {/,/^std::array<SlotState,/p' \
     -e '/^std::string_view name_of(/p' -e '/^void push_event(/,/^}/p' "$here/../players.cpp" > "$out/roster.inc"
@@ -71,6 +72,8 @@ g++ "${flags[@]}" -Werror -I"$here/../../../core/abi" -I"$out" "$here/roster_tes
 sed -n -e '/^struct Worlds {/,/^struct PtrSize {/ { /^struct PtrSize {/!p; }' \
     -e '/^KilnEntity KILN_CALL t_local_player(/,/^}/p' -e '/^bool seeks_ground(/,/^}/p' \
     "$here/../playerstate.cpp" > "$out/playerstate_worlds.inc"
+sed -n -e '/^uint64_t replicated_flags(/,/^}/p' -e '/^void read_replicated(/,/^}/p' -e '/^void read_enemy_flags(/,/^}/p' \
+    -e '/^void read_on_client(/,/^}/p' "$here/../playerstate.cpp" > "$out/playerstate_client.inc"
 g++ "${flags[@]}" -Werror -I"$here/../../../core/abi" -I"$out" "$here/playerstate_worlds_test.cpp" -o "$out/playerstate_worlds_test"
 "$out/playerstate_worlds_test"
 # Merged buff reading (stock 38 + up to 112 bank rows from kiln.internal.buff_room v1 = 150 rows).

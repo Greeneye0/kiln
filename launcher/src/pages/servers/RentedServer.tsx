@@ -18,13 +18,12 @@ import * as api from "../../api/commands";
 import type { LibraryVersion, ServerAddItem, ServerAddPlan, ServerMod, TaskId } from "../../api/commands";
 import { qk, useLibrary } from "../../api/hooks";
 import { Badge, Banner, Button, Card, ConfirmDanger, EmptyState, Field, IconButton, Menu, Modal, Skeleton, TextInput, Toggle, displayTaskTitle, fmtBytes, pickPaths, runTask, toast, undoAction, type MenuItem } from "../../ui";
-import { importReason } from "../../ui/format";
 import {
   AskHost, CheckUpdatesButton, DragChip, EffectBadges, LibraryPane, MatchDialog, PaneDrop, ServerUpdateMark, VersionDialog, askFirst, useModDrag, useServerUpdates,
   type DragLoad, type PaneName,
 } from "./ServerModsPanes";
 import {
-  addAsk, askEmpty, askOf, entryKey, entryOf, isAdmin, joinAsk, libraryRows, modKey, modName, modPath, refOf, removalAsk, targetOf, updateChoices, useModsActing, withReplaced,
+  addAsk, askEmpty, askOf, entryKey, entryOf, isAdmin, joinAsk, libraryRefused, libraryRows, modKey, modName, modPath, refOf, removalAsk, targetOf, updateChoices, useModsActing, withReplaced,
   type LibraryRow,
 } from "./serverModsModel";
 import { actOn } from "./serverModsFlows";
@@ -32,8 +31,8 @@ import { checkTargets, serverModUpdate } from "./serverModUpdates";
 import { copyText } from "./ServerFolder";
 import { useT } from "../../i18n";
 import { rentedTaken, rentedWrote, ServerRowUpdate, ServerUpdates, useRentedHandOver, useServerModInstall, type RowMod } from "../../modInstall";
-import { PICK, PackSection, useServerDrop } from "./ServerModsDrop";
-import { packSections } from "./serverAddMods";
+import { DropLeftOut, LeftOutBanner, PICK, useServerDrop } from "./ServerModsDrop";
+import { leftOutOf, type LeftOutPart } from "./serverAddMods";
 import { sk, useServer } from "./serverApi";
 import { RentedLinkDialog, TrustCard } from "./RentedLink";
 import { WorldResetCardView } from "../../admin/pages/WorldResetCard";
@@ -95,25 +94,26 @@ function PlanReview({ plan, onWrite, onCancel, busy }: { plan: RentedPlan; onWri
 function DropReview({ plan, onNext, onCancel }: { plan: ServerAddPlan; onNext: () => void; onCancel: () => void }) {
   const t = useT();
   const go = plan.items.filter((i) => i.action === "new" || i.action === "update");
-  const packs = packSections(plan);
+  const leftOut = leftOutOf(plan);
   return (
     <Modal open onClose={onCancel} width={600} title={t("servers.rented.drop.title")}
       footer={<><Button variant="ghost" onClick={onCancel}>{t("common.cancel")}</Button>
         <Button variant="primary" onClick={onNext} disabled={!go.length} data-testid="rented-drop-next">{t("servers.rented.drop.next", { count: go.length })}</Button></>}>
-      <ul className="k-rented-changes" data-testid="rented-drop">
-        {plan.items.map((i) => (
-          <li key={`${i.entry.kind}/${i.entry.id}`}>
-            <Badge tone={i.action === "refused" ? "err" : i.action === "same" ? "idle" : "ok"}>{t(`servers.rented.drop.${i.action}`)}</Badge>{" "}
-            <strong>{i.name}</strong> {i.entry.version}
-            {i.to && i.action !== "refused" && <> <code className="k-mono">{i.to}</code></>}
-            {i.reason && <div className="k-hint">{i.reason}</div>}
-          </li>
-        ))}
-        {plan.skipped.map((s) => <li key={s.path} className="k-hint">{s.path}: {importReason(s.reason)}</li>)}
-      </ul>
-      {/* (0.2.0-dev.32.3) a dropped modpack: what stays off the server and why, as on a server on this PC */}
-      {packs.length > 0 && <div className="k-stack" style={{ gap: 12, marginTop: 12 }}>{packs.map((p) => <PackSection key={p.pack.file + p.pack.name} section={p} />)}</div>}
-      {plan.notes.map((x, i) => <p key={i} className="k-hint">{x}</p>)}
+      <div className="k-stack" style={{ gap: 12 }}>
+        <ul className="k-rented-changes" data-testid="rented-drop">
+          {plan.items.filter((i) => i.action !== "refused").map((i) => (
+            <li key={`${i.entry.kind}/${i.entry.id}`}>
+              <Badge tone={i.action === "same" ? "idle" : "ok"}>{t(`servers.rented.drop.${i.action}`)}</Badge>{" "}
+              <strong>{i.name}</strong> {i.entry.version}
+              {i.to && <> <code className="k-mono">{i.to}</code></>}
+              {i.reason && <div className="k-hint">{i.reason}</div>}
+            </li>
+          ))}
+        </ul>
+        {/* (0.2.0-dev.32.3) a dropped modpack: what stays off the server and why, as on a server on this PC */}
+        <DropLeftOut plan={plan} parts={leftOut} testid="rented-drop-left-out" />
+        {plan.notes.map((x, i) => <p key={i} className="k-hint">{x}</p>)}
+      </div>
     </Modal>
   );
 }
@@ -161,6 +161,8 @@ function RentedServerPage({ id }: { id: string }) {
   const [trust, setTrust] = useState<TrustRequest | null>(null);
   const [plan, setPlan] = useState<RentedPlan | null>(null);
   const [drop, setDrop] = useState<ServerAddPlan | null>(null);
+  const [leftOut, setLeftOut] = useState<LeftOutPart[]>([]);
+  useEffect(() => { setLeftOut([]); }, [id]);
   const [writing, setWriting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -278,6 +280,7 @@ function RentedServerPage({ id }: { id: string }) {
   const library = lib.data ?? [];
   const libAll = useMemo(() => libraryRows(library, mods), [library, mods]);
   const libShown = useMemo(() => (lq ? libraryRows(library, mods, lq) : libAll), [library, mods, lq, libAll]);
+  const libRefused = useMemo(() => libraryRefused(library, lq), [library, lq]);
   // (0.2.0-dev.33.2) an Update or Add under way on this server (its check, its asks, its plan), from this page or one
   // built before it: one at a time per server (serverModsModel.ts useModsActing)
   const acting = useModsActing((s) => !!s.ids[id]);
@@ -350,7 +353,7 @@ function RentedServerPage({ id }: { id: string }) {
     try { items = withReplaced(await api.serverModsCheck(id, refs), mods); } catch (e) { toast.error(e, t("servers.rented.planFailed")); return; } finally { setBusy(false); }
     const refused = items.filter((i) => i.action === "refused");
     let go = items.filter((i) => i.action === "new" || i.action === "update");
-    if (refused.length) toast.info(t("servers.mods.cantGo", { server: name }), refused.map((i) => `${i.name}: ${i.reason ?? ""}`).join(" "));
+    setLeftOut(leftOutOf({ items, skipped: [] }));
     if (!go.length) { if (!refused.length) toast.info(t("servers.mods.alreadyThere", { server: name }), items.map((i) => i.name).join(", ")); return; }
     const asks = addAsk(go);
     if (!askEmpty(asks)) {
@@ -481,6 +484,7 @@ function RentedServerPage({ id }: { id: string }) {
                 <Button onClick={async () => { const p = await pickPaths(PICK); if (p?.length) void onPaths(p); }} disabled={busy} data-testid="rented-add">{t("servers.rented.mods.add")}</Button>
               </div>}>
               <ServerUpdates mi={mi} />
+              <LeftOutBanner title={t("servers.mods.leftOutTitle", { server: name, count: leftOut.length })} parts={leftOut} testid="rented-left-out" onDismiss={() => setLeftOut([])} />
               <div className="k-srv-panes k-rented-panes">
                 <div ref={drag.zone("server")} className="k-srv-pane k-srv-own" data-testid="server-pane">
                   <div ref={dz.ref} {...dz.props} className={"k-rented-drop" + (dz.over ? " over" : "")} data-drop="rented" data-testid="rented-dropzone">
@@ -532,7 +536,7 @@ function RentedServerPage({ id }: { id: string }) {
                   <PaneDrop at={drag.at} pane="server" text={t("servers.mods.dropAdd", { server: name })} />
                 </div>
                 <LibraryPane server={name} rows={libShown} all={libAll} total={libAll.length} loading={lib.isLoading} q={lq} onQ={setLq} picked={libPicked} onPicked={setLibPicked}
-                  onAdd={(list) => void addRows(list)} onVersions={otherVersion} onShow={(l) => nav(`/?filter=${encodeURIComponent(l.entry.name)}`)} remote drag={drag} disabled={!canWrite} />
+                  onAdd={(list) => void addRows(list)} onVersions={otherVersion} onShow={(l) => nav(`/?filter=${encodeURIComponent(l.entry.name)}`)} remote refused={libRefused} drag={drag} disabled={!canWrite} />
               </div>
               {status.leftovers.length > 0 && <p className="k-hint">{t("servers.rented.mods.leftovers", { count: status.leftovers.length })}</p>}
             </Card>
@@ -561,6 +565,7 @@ function RentedServerPage({ id }: { id: string }) {
       {plan && <PlanReview plan={plan} busy={writing} onWrite={() => void write()} onCancel={() => void cancel()} />}
       {drop && <DropReview plan={drop} onCancel={() => setDrop(null)} onNext={() => {
         const items = drop.items;
+        setLeftOut(leftOutOf(drop));
         setDrop(null);
         void actOn(id, () => dropOn(items));
       }} />}

@@ -3858,6 +3858,7 @@
       },
       "clientOnly": "Só cliente",
       "cantGo": "Não pode ir para {server}",
+      "leftOutTitle": "Deixados de fora de {server} ({count})",
       "alreadyThere": "Já está em {server}",
       "adminStays": "O Kiln.Admin fica",
       "adminWhy": "O Kiln.Admin faz parte do Kiln: ele roda as páginas ao vivo do launcher (jogadores, console, configurações) e as atualizações do Kiln neste servidor, e vem e vai com o Kiln.",
@@ -3896,7 +3897,11 @@
         "addNamed": "Adicionar {name} a {server}",
         "onServer": "No servidor",
         "otherVersion": "No servidor: {version}",
-        "notNeeded": "Não é necessário em um servidor"
+        "notNeeded": "Não é necessário em um servidor",
+        "leftOutTitle": "Não pode ir para um servidor ({count})",
+        "whyPlugin": "DLL de plugin do Kiln: não é colocada em servidores por aqui.",
+        "whyXhl": "Complemento XHL: precisa de ativação de perfil, não de sincronização do servidor.",
+        "whyOther": "Esse tipo de mod não é colocado em servidores."
       },
       "menu": {
         "on": "Ativar",
@@ -4150,6 +4155,8 @@
       "installCount": "Instalar ({count})",
       "stopInstall": "Parar, instalar, iniciar de novo",
       "leftOut": "Deixados de fora e notas ({count})",
+      "leftOutTitle": "Deixados de fora ({count})",
+      "notesFold": "Notas ({count})",
       "added": "Adicionados a {name}: {mods}",
       "addedHot": "Carregados no servidor em execução.",
       "addedRestart": "Eles carregam no próximo início: reinicie o servidor para carregá-los agora.",
@@ -4670,7 +4677,8 @@
         "replaces": "Substitui o que está no servidor",
         "kind": "Mod {kind}",
         "dockerNote": "A imagem copia a pasta de mods para o servidor a cada início. O launcher muda essa pasta, então uma mudança fica.",
-        "kilnctlNote": "As mudanças vão para a pasta do servidor no host dele."
+        "kilnctlNote": "As mudanças vão para a pasta do servidor no host dele.",
+        "leftOutTitle": "Deixados de fora ({count})"
       },
       "backups": {
         "title": "Backups",
@@ -9470,6 +9478,9 @@
       "stepPack": "Instalando o pacote no servidor",
       "runningTitle": "O servidor está rodando",
       "running": "Ele para para a instalação e inicia de novo depois (você é perguntado antes).",
+      "leftOutTitle": "Deixados de fora do servidor ({count})",
+      "leftOutKind": "Esse tipo de mod não vai para um servidor.",
+      "leftOutClient": "Feito só para o cliente do jogo.",
       "kilnHas": "Este servidor tem o Kiln {version}.",
       "kilnNone": "Este servidor ainda não tem o Kiln.",
       "kilnUnknown": "Não se sabe qual versão do Kiln este servidor tem."

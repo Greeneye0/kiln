@@ -34,3 +34,5 @@ g++ "${flags[@]}" "$here/watch_test.cpp" -o "$out/watch_test"
 # bugs-1206 (review-owner-retire-p2): the owner-retiring observer on the real decisions.cpp and death.cpp
 g++ "${flags[@]}" -I"$here/stubs" -I"$here/../../../third_party" "$here/retire_test.cpp" -o "$out/retire_test"
 "$out/retire_test"
+g++ "${flags[@]}" -I"$here/stubs" -I"$here/../../../third_party" "$here/pickup_discover_test.cpp" -o "$out/pickup_discover_test"
+"$out/pickup_discover_test"

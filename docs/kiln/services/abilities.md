@@ -1731,21 +1731,20 @@ inside a world program). It is Kiln's own synchronous native, registered by the 
   placement on failure, use [ground placement for zones](../modding/blocks.md#ground-placement-for-zones).
   This option leaves `kiln.AimPoint` and its combat targeting unchanged.
 - **The cache.** The rays are cast in Pre, on the tick thread, and kept per player. The native reads that answer
-  inside the call (job thread, no ray). Nothing is cast until a block that places at the aim is compiled or a program
-  first calls the native. After that:
-  - a player whose aim a program asked for in the last 2 s is refreshed every step; when the budget below does not
-    reach them all, they take turns from where the last step stopped: two such players a step, one while other
-    players wait their turn (so with five casting, each answer is up to five steps old);
-  - every other player in game is refreshed in turn, two a step, and one a step even while casting players fill the
-    budget (since the teleport-blink review of 0.2.0-dev.32.37; before, two casting players left the others none, and
-    their first cast found no aim);
-  - an answer is never older than 1 s;
-  - an answer of a player who now stands more than 8 m from where it was cast (a teleport, a respawn) is dropped;
-  - each player is cast at up to six ranges of its own (since the teleport-blink lane of 0.2.0-dev.32.37; before, four
-    ranges for all mods together): the ranges its own calls asked for last, then the ranges compiled blocks place at
-    (most recent first, the last twelve kept), so a player's first cast of another spell finds its range cast; one view
-    ray covers the longest, plus a ground ray for each shorter range the view passes;
-  - the cache casts at most 16 rays a step, out of the step's shared 64; the creatures that stop a view cost no ray
+  inside the call (job thread, no ray). A compiled spell requests aims for players who have that spell selected
+  or in hand. A selected spell can therefore have an aim before the player draws the staff. Only a spell in use
+  supplies its ground ring. When equipment cannot be read, Kiln considers all players for those spell ranges.
+  A non-spell block that places at the aim or a call to `kiln.AimPoint` also requests aims for all players.
+  A stationary zone using `kiln.ZoneGround` alone keeps the spell restriction.
+  - Players whose aim a program requested in the last 2 s take turns first. Up to two of them get a turn each step,
+    or one when other eligible players are waiting.
+  - Other eligible players get up to two turns per step in total. One turn advances the rotation. A second turn can
+    prepare a newly selected or drawn spell. Simultaneous changes can still take several steps to reach everyone.
+  - An answer expires after 1 s. A move of more than 8 m, a change of player or a new world invalidates the old aim.
+  - Each player gets up to six ranges. Exact floors for selected and held spells come first, followed by the
+    player's recent requests, other ranges of those spells and the shared requests. Kiln keeps the last twelve
+    shared ranges. One view ray covers the longest range, with a ground ray below each endpoint the view passes.
+  - The cache casts at most 16 rays per step out of the shared 64. Creatures that stop a view cost no ray
     ([Players.AimPoint](player-state.md#aim-point-since-020-dev3237)). The cache asks the world which creatures there are
     five times a second and reads where those near a view stand in every step it casts, so a creature that just
     appeared can take up to 0.2 s to stop a view; one that moved is met where it stands.

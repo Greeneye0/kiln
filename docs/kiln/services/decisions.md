@@ -99,6 +99,12 @@ and `AppliedHealth`.
 
 ## Walk-over pickup
 
+- While a mod listens, Kiln checks for drops when the world starts or the listener first takes effect. On builds
+  with entity lifetime tracking, Kiln checks reported births and queued additions at the next step and scans
+  again at least every 60 steps. Lost changes or a missing identity at the pickup hook trigger a new scan at the
+  next step. Without tracking, Kiln scans every step. If the game adds `PickupItemZone` to an existing entity
+  without reporting a change, the first attempt before a scan can go through without an event. This case has
+  not yet been seen in a real game.
 - The exposure is **sampled**: before and after each step's simulation kiln.decisions reads who the drop's receiver is
   and what it holds. A canceled exposure stays refused (without asking again) until the receiver leaves the range and
   comes back, the item or its amount changes, the drop is another life, or a mod calls

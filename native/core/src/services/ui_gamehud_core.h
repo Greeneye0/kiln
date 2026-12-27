@@ -61,6 +61,9 @@ inline constexpr uint32_t kKeyMods = kCtrl | kShift | kAlt, kPadMods = kPadLB | 
 // kiln-game-value: not a game value: Kiln's pad key codes (kiln_ui.h KILN_UI_VK_PAD_*)
 inline constexpr uint32_t kPadFirst = 0x200, kPadLast = 0x211;
 inline constexpr uint64_t kStaleMs = 250;  // a bar not drawn for this long is not on screen any more
+// kiln-game-value: not a game value: Kiln's non-zero placeholder operation kind written only on stack copies for a key
+// or button without a cap so ActionHint and doActionBindingInputHint keep the entry; hide_glyph skips drawing the cap.
+inline constexpr uint8_t kNoCapKind = 0xFE;
 
 // The game's binding record, every number from sigdb.
 struct RecordLayout {
@@ -84,7 +87,7 @@ inline bool fits(const RecordLayout& l) {
         l.pad_code + 1 > l.op)
         return false;
     for (int64_t k : {l.kind_key, l.kind_mouse, l.kind_pad})
-        if (k <= 0 || k > 0xFF) return false;
+        if (k <= 0 || k > 0xFF || k == kNoCapKind) return false;
     for (int64_t b : {l.mouse_middle, l.mouse_x1, l.mouse_x2})
         if (b <= 0) return false;
     for (size_t i = 0; i < l.pad.size(); ++i)
@@ -169,10 +172,12 @@ inline void put_pad(uint8_t* op, const RecordLayout& l, int64_t button) {
 
 // Writes h's binding into the record (l.size bytes): both halves cleared (primary and secondary), then the keyboard's
 // primary combination (the key, its modifiers after it) and the gamepad's (the main button, the held buttons after it,
-// triggers first, as Greeneye writes them), each where the game can draw it (key_ok, pad_ok; else that half stays
-// empty: the entry shows without a glyph on that device). The action's own fields (between and after the halves) are
-// left as they are. False (nothing written) when the layout does not fit.
-inline bool write_record(uint8_t* rec, const RecordLayout& l, const KilnUiGameHint& h) {
+// triggers first, as Greeneye writes them), each where the game can draw it (key_ok, pad_ok). When allow_nocap is true
+// and a half has a key or button set that the game has no cap for (h.key != 0 with !key_ok, or h.pad != 0 with
+// !pad_ok), that half's primary operation kind is set to kNoCapKind so ActionHint does not skip the entry and
+// ActionHintDrawCall can hide the cap and draw the label alone; otherwise an un-drawable half stays empty. The action's
+// own fields (between and after the halves) are left as they are. False (nothing written) when the layout does not fit.
+inline bool write_record(uint8_t* rec, const RecordLayout& l, const KilnUiGameHint& h, bool allow_nocap = false) {
     if (!rec || !fits(l)) return false;
     std::memset(rec + l.keys, 0, static_cast<size_t>(2 * l.combo));
     std::memset(rec + l.pads, 0, static_cast<size_t>(2 * l.combo));
@@ -191,6 +196,8 @@ inline bool write_record(uint8_t* rec, const RecordLayout& l, const KilnUiGameHi
                 detail::put_key(mod, l, hid);
                 mod += l.op;
             }
+    } else if (allow_nocap && h.key) {
+        detail::put_u8(rec + l.keys, kNoCapKind);
     }
     if (pad_ok(h, l)) {
         uint8_t* combo = rec + l.pads;
@@ -204,6 +211,8 @@ inline bool write_record(uint8_t* rec, const RecordLayout& l, const KilnUiGameHi
                 detail::put_pad(mod, l, pad_button(vk, l));
                 mod += l.op;
             }
+    } else if (allow_nocap && h.pad) {
+        detail::put_u8(rec + l.pads, kNoCapKind);
     }
     return true;
 }

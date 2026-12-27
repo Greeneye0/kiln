@@ -10,13 +10,16 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-/// Folders whose entries are units, with how deep their units sit: `kiln/mods/<x>`, `kiln/disabled/<kind>/<x>`.
-pub const CONTAINERS: [(&str, usize); 6] = [
+/// Folders whose entries are units, with how deep their units sit: `kiln/mods/<x>`, `kiln/disabled/<kind>/<x>`,
+/// `kiln/config/emf/<id>.ini`, `emf/mods/<x>`.
+pub const CONTAINERS: [(&str, usize); 8] = [
     ("kiln/mods", 3),
     ("kiln/native", 3),
     ("kiln/eml/mods", 4),
     ("kiln/disabled", 4),
     ("kiln/kept-mod-files", 4),
+    ("kiln/config/emf", 4),
+    ("emf/mods", 3),
     ("mods", 2),
 ];
 /// Single files the mod logic writes: the launcher's receipt of synced engine mods.
@@ -26,6 +29,9 @@ const LOCAL_ONLY: [&str; 1] = ["kiln/state/server-library.lock"];
 
 /// The unit a path of the mirror belongs to; None outside the tracked places.
 pub fn unit_of(rel: &str) -> Option<String> {
+    if let Some(name) = rel.strip_prefix("kiln/config/emf/") && !name.is_empty() && !super::transport::emf_ini(name) {
+        return None;
+    }
     let rel = rel.trim_end_matches('/');
     if FILE_UNITS.contains(&rel) {
         return Some(rel.to_string());
@@ -128,6 +134,18 @@ impl Plan {
         }
         v.into_iter().filter_map(|p| RPath::new(p).ok()).collect()
     }
+
+    /// A new folder under another name may carry the same EMF id. Recheck the two listings
+    /// before uploading without treating the parent folders as units to replace or back up.
+    pub(super) fn watched(&self) -> Vec<RPath> {
+        let mut places = self.places();
+        if places.iter().any(|p| mirror::is_emf_unit(p.as_str())) {
+            places.retain(|p| !mirror::is_emf_unit(p.as_str()));
+            places.push(RPath::new("emf/mods").unwrap());
+            places.push(RPath::new("kiln/disabled/emf").unwrap());
+        }
+        places
+    }
 }
 
 type Files = BTreeMap<String, (u64, Option<std::time::SystemTime>)>;
@@ -209,7 +227,7 @@ pub fn diff(base: &Path, work: &Path) -> Result<Vec<Change>> {
     for u in &units {
         let p = RPath::new(u)?;
         if !may_write(&p, false) || u.split('/').any(super::transport::is_temp_name) {
-            return Err(Error::new(ErrorCode::Refused, format!("{u}: a rented server takes changes inside kiln/ and mods/ only")));
+            return Err(Error::new(ErrorCode::Refused, format!("{u}: a rented server takes changes inside kiln/, mods/ and emf/mods/ only")));
         }
         if u.eq_ignore_ascii_case(&format!("mods/{}", crate::engine_mods::ENSHWICK_LOADER_FOLDER)) {
             return Err(Error::new(ErrorCode::Refused, "mods/enshwick is the Enshwick loader's own folder"));

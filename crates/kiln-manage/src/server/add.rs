@@ -479,12 +479,20 @@ pub(super) fn plan_one(dirs: &DataDirs, server: &Path, copies: &control::EngineC
             }
             ModKind::Xhl => control::root(server, r.kind).err().map(|e| e.message).unwrap_or_default(),
             ModKind::Plugin => "Kiln plugin DLLs are not placed on servers from here.".to_string(),
-            ModKind::Emf => "EMF mods are not placed on servers from here.".to_string(),
             k => format!("{} mods are not placed on servers.", k.as_str()),
         };
         return refuse(item, why);
     }
-    if rec.side == Some(Side::Client) {
+    let side = rec.side.or_else(|| {
+        (r.kind == ModKind::Emf)
+            .then(|| crate::library::path_of(dirs, r).ok())
+            .flatten()
+            .and_then(|dir| crate::engine_mods::manifest_side(&dir).0)
+    });
+    if item.side.is_none() {
+        item.side = side;
+    }
+    if side == Some(Side::Client) {
         item.client_only = true;
         let why = if r.kind == ModKind::Native {
             "Made for the game client only (its native.json says side \"client\"; a DLL dropped without a native.json counts as one): a dedicated server does not run it."
@@ -492,6 +500,9 @@ pub(super) fn plan_one(dirs: &DataDirs, server: &Path, copies: &control::EngineC
             "Made for the game client only: a dedicated server does not run it."
         };
         return refuse(item, why.into());
+    }
+    if r.kind == ModKind::Emf && !crate::emf_content::server_id(&r.id) {
+        return refuse(item, format!("Its id {:?} is not a safe EMF server folder and settings name.", r.id));
     }
     if !control::folder_ok(&r.id) {
         return refuse(item, format!("Its id {:?} cannot be a folder name.", r.id));
@@ -507,7 +518,7 @@ pub(super) fn plan_one(dirs: &DataDirs, server: &Path, copies: &control::EngineC
         target = dst;
         item.stays_off = !enabled;
     }
-    let engine = r.kind.is_engine();
+    let engine = control::is_server_engine(r.kind);
     let mut eml_relocate_from: Option<PathBuf> = None;
     if engine {
         // a switched-off engine mod stays off: its new version goes where the off copy is
@@ -545,6 +556,13 @@ pub(super) fn plan_one(dirs: &DataDirs, server: &Path, copies: &control::EngineC
         }
     }
     item.to = Some(rel(server, &target));
+    if r.kind == ModKind::Emf {
+        match control::emf_collision(server, &r.id, &target) {
+            Ok(Some(other)) => return refuse(item, format!("This EMF mod is already in {}. That copy stays in place.", rel(server, &other))),
+            Err(e) => return refuse(item, e.message),
+            Ok(None) => {}
+        }
+    }
     // (0.2.0-dev.32.25 review) Kiln.Admin and the places Kiln's receipt lists are never replaced from the Library (a copy
     // of one imported there): their copy put there "by hand" is Kiln's own
     if let Some(why) = super::manage::kiln_owned(server, r.kind, &r.id, &target)? {

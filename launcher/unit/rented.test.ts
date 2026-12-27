@@ -71,6 +71,7 @@ test("a plan's rows, counts, and when it needs the stopped yes", () => {
   expect(needsStopped(plan({ changes }))).toBe(true);
   expect(needsStopped(plan({ what: "kiln" }))).toBe(true);
   expect(needsStopped(plan({ changes: [{ op: "replace", path: "kiln/native/fps", files: 1, bytes: 1 }] }))).toBe(true);
+  expect(needsStopped(plan({ changes: [{ op: "add", path: "emf/mods/tamer", files: 2, bytes: 10 }] }))).toBe(true);
 });
 
 test("the Kiln offer: the newest server bundle, an update when the server has another", () => {

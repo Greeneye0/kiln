@@ -10,6 +10,8 @@ import { kilnOld, kilnOldIn } from "../../crucible/KilnOld";
 import { t, useT } from "../../i18n";
 import { Banner, Button, runTask, toast, undoAction } from "../../ui";
 import { EffectBadges, askFirst } from "./ServerModsPanes";
+import { LeftOutBanner } from "./ServerModsDrop";
+import { entryKey as addEntryKey, leftOutOf, type LeftOutPart } from "./serverAddMods";
 import { askOf, joinAsk } from "./serverModsModel";
 import { undoRemoval } from "./serverModsFlows";
 import { runFlow } from "./serverActions";
@@ -41,6 +43,12 @@ function ServerKilnNote({ kiln, blocked, server, onLeave, testid }: { kiln: Pack
 export function PackPlanPreview({ plan: p, kilnBlocked, server, onLeave, testid }: { plan: PackServerInstallPlan; kilnBlocked?: boolean; server: string; onLeave: () => void; testid: string }) {
   const t = useT();
   const warned = p.remove.filter((m) => m.effects?.skillCosts?.length);
+  const leftOut: LeftOutPart[] = [
+    ...(p.refused ?? []).map((i): LeftOutPart => ({ key: addEntryKey(i.entry), name: i.name, reason: i.reason ?? null, source: "refused" })),
+    ...(p.leftOut ?? []).map((id): LeftOutPart => ({ key: `kind:${id}`, name: id, reason: t("studio.serverPack.leftOutKind"), source: "refused" })),
+    ...(p.notNeeded ?? []).map((i): LeftOutPart => ({ key: `client:${addEntryKey(i.entry)}`, name: i.name, reason: i.reason ?? t("studio.serverPack.leftOutClient"), source: "refused" })),
+    ...leftOutOf({ items: [], skipped: [], packSkipped: p.packSkipped }),
+  ];
   return (
     <div className="k-stack" style={{ gap: 8, marginTop: 8 }} data-testid={testid + "-preview"}>
       <ServerKilnNote kiln={p.kiln} blocked={kilnBlocked} server={server} onLeave={onLeave} testid={testid} />
@@ -61,6 +69,7 @@ export function PackPlanPreview({ plan: p, kilnBlocked, server, onLeave, testid 
           <p className="kst-p kst-dim">{t("studio.serverPack.offNote")}</p>
         </div>
       )}
+      <LeftOutBanner title={t("studio.serverPack.leftOutTitle", { count: leftOut.length })} parts={leftOut} testid={testid + "-left-out"} />
       {warned.length > 0 && <Banner tone="warn" title={t("servers.mods.ask.costsTitle", { name: warned.map((m) => m.name || m.id).join(", ") })}>{t("servers.mods.ask.costsText")}</Banner>}
       {p.running && <Banner tone="info" title={t("studio.serverPack.runningTitle")}>{t("studio.serverPack.running")}</Banner>}
     </div>

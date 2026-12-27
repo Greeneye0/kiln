@@ -18973,6 +18973,53 @@
       "notes": "It returns a byte, 0 or 1. A mod's hook runs before Kiln's own entry tap on the same address (order.priority 1)."
     },
     {
+      "id": "ui.actionHintDraw",
+      "displayName": "Action Hint Binding Draw",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/ActionHintDraw",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "capability": "ui.game_hints",
+      "doc": "Draws one action's input hint from its action id: fills default text when unset, re-copies the binding record from the game's binding table onto its stack, and calls doActionBindingInputHint.",
+      "params": [
+        {
+          "name": "action",
+          "type": "u8",
+          "reg": "cl"
+        },
+        {
+          "name": "params",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "void",
+      "taps": [
+        {
+          "name": "bindingDraw",
+          "symbol": "ui/ActionHintDrawCall",
+          "mode": "observe",
+          "checked": false,
+          "reads": [
+            {
+              "name": "record",
+              "reg": "rcx",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "params",
+              "reg": "rdx",
+              "type": "opaquePtr"
+            }
+          ],
+          "notes": "At ActionHintDraw+0x160 (call doActionBindingInputHint): overwrites the copied binding record in stack memory at [rcx] for Kiln hints and sets the hide-glyph byte in [rdx] for keys without a cap (no register writes).",
+          "mutatesMemory": true
+        }
+      ]
+    },
+    {
       "id": "ui.registryDestroy",
       "displayName": "UI Image Registry Destroy",
       "side": "client",

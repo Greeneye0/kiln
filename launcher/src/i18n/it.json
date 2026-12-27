@@ -3858,6 +3858,7 @@
       },
       "clientOnly": "Solo client",
       "cantGo": "Non può andare su {server}",
+      "leftOutTitle": "Esclusi da {server} ({count})",
       "alreadyThere": "Già su {server}",
       "adminStays": "Kiln.Admin resta",
       "adminWhy": "Kiln.Admin fa parte di Kiln: fa funzionare le pagine dal vivo del launcher (giocatori, console, impostazioni) e gli aggiornamenti di Kiln su questo server, e arriva e se ne va con Kiln.",
@@ -3896,7 +3897,11 @@
         "addNamed": "Aggiungi {name} a {server}",
         "onServer": "Sul server",
         "otherVersion": "Sul server: {version}",
-        "notNeeded": "Non serve su un server"
+        "notNeeded": "Non serve su un server",
+        "leftOutTitle": "Non possono andare su un server ({count})",
+        "whyPlugin": "DLL di plugin Kiln: non viene messa sui server da qui.",
+        "whyXhl": "Compagno XHL: richiede l'attivazione del profilo, non la sincronizzazione server.",
+        "whyOther": "Questo tipo di mod non va sui server."
       },
       "menu": {
         "on": "Attiva",
@@ -4252,6 +4257,8 @@
       "installCount": "Installa ({count})",
       "stopInstall": "Ferma, installa, riavvia",
       "leftOut": "Esclusi e note ({count})",
+      "leftOutTitle": "Esclusi ({count})",
+      "notesFold": "Note ({count})",
       "added": "Aggiunte a {name}: {mods}",
       "addedHot": "Caricate nel server in esecuzione.",
       "addedRestart": "Si caricano al prossimo avvio: riavvia il server per caricarle ora.",
@@ -4670,7 +4677,8 @@
         "replaces": "Sostituisce quella sul server",
         "kind": "Mod {kind}",
         "dockerNote": "L'immagine copia la sua cartella mod nel server a ogni avvio. Il launcher cambia quella cartella, quindi una modifica resta.",
-        "kilnctlNote": "Le modifiche vanno nella cartella del server sul suo host."
+        "kilnctlNote": "Le modifiche vanno nella cartella del server sul suo host.",
+        "leftOutTitle": "Esclusi ({count})"
       },
       "backups": {
         "title": "Backup",
@@ -9468,6 +9476,9 @@
       "stepPack": "Installazione del pacchetto sul server",
       "runningTitle": "Il server è in esecuzione",
       "running": "Si ferma per l'installazione e riparte dopo (ti viene chiesto prima).",
+      "leftOutTitle": "Esclusi dal server ({count})",
+      "leftOutKind": "Questo tipo di mod non va su un server.",
+      "leftOutClient": "Fatto solo per il client di gioco.",
       "kilnHas": "Questo server ha Kiln {version}.",
       "kilnNone": "Questo server non ha ancora Kiln.",
       "kilnUnknown": "Non si sa quale versione di Kiln abbia questo server."

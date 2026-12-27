@@ -82,6 +82,8 @@ class DataFile(unittest.TestCase):
     def test_a_good_one(self):
         d = release.parse_data(GOOD, V)
         self.assertEqual(("", [], []), (d["summary"], d["must_say"], d["accept"]))
+        by_key = {"check": "a/b", "key": 64 * "a", "finding": "exit 1", "reason": "b"}
+        self.assertEqual([by_key], release.parse_data(GOOD + "[[accept]]\n" + "".join(f'{k} = "{v}"\n' for k, v in by_key.items()), V)["accept"])
 
     def test_the_example(self):
         with open(f"{KILN}/tools/release/release.example.toml", encoding="utf-8") as f:
@@ -96,6 +98,8 @@ class DataFile(unittest.TestCase):
                              (GOOD.replace('files = ["runtime"]', 'files = ["runtimes"]'), "nexus.files names 'runtimes'"), (GOOD.replace(f'"{API}"', '"79"'), "a version like"),
                              (GOOD + '[[accept]]\ncheck = "check-*"\nfile = "a"\nfinding = "c"\nreason = "b"\n', "never a pattern"),
                              (GOOD + '[[accept]]\ncheck = "a"\nfile = "a"\nreason = "b"\n', "exactly check, file, finding and reason"),
+                             (GOOD + '[[accept]]\ncheck = "a"\nfile = "a"\nkey = "' + 64 * "0" + '"\nfinding = "c"\nreason = "b"\n', "or key in place of file"),
+                             (GOOD + '[[accept]]\ncheck = "a"\nkey = "0123456789ab"\nfinding = "c"\nreason = "b"\n', "is the step's, 64 digits"),
                              (GOOD.replace("sign_off = []\n", ""), "sign_off is missing: it must be [[sign_off]] tables, or []"), (GOOD.replace("sign_off = []\n", "") + SIGN.replace("must_say", "says"), "needs exactly name"),
                              (GOOD.replace("sign_off = []\n", "") + SIGN.replace("ok.txt", "/etc/ok.txt"), "is a plain name"), (GOOD.replace("sign_off = []\n", "") + 2 * SIGN, "name the same file"),
                              (GOOD.replace("sign_off = []\n", "") + SIGN.replace('["OK"]', "[]"), "needs exactly name"), ("schema = ", "not valid TOML")):

@@ -4024,6 +4024,7 @@
       },
       "clientOnly": "Tylko klient",
       "cantGo": "Nie może trafić na {server}",
+      "leftOutTitle": "Pominięte na {server} ({count})",
       "alreadyThere": "Już jest na {server}",
       "adminStays": "Kiln.Admin zostaje",
       "adminWhy": "Kiln.Admin jest częścią Kiln: obsługuje strony na żywo launchera (gracze, konsola, ustawienia) i aktualizacje Kiln na tym serwerze, i przychodzi i odchodzi razem z Kiln.",
@@ -4064,7 +4065,11 @@
         "addNamed": "Dodaj {name} do {server}",
         "onServer": "Na serwerze",
         "otherVersion": "Na serwerze: {version}",
-        "notNeeded": "Niepotrzebny na serwerze"
+        "notNeeded": "Niepotrzebny na serwerze",
+        "leftOutTitle": "Nie może trafić na serwer ({count})",
+        "whyPlugin": "DLL wtyczki Kiln: nie trafia stąd na serwer.",
+        "whyXhl": "Dodatek XHL: wymaga aktywacji profilu, nie synchronizacji serwera.",
+        "whyOther": "Ten rodzaj moda nie trafia na serwery."
       },
       "menu": {
         "on": "Włącz",
@@ -4328,6 +4333,8 @@
       "installCount": "Zainstaluj ({count})",
       "stopInstall": "Zatrzymaj, zainstaluj, uruchom ponownie",
       "leftOut": "Pominięte i uwagi ({count})",
+      "leftOutTitle": "Pominięte ({count})",
+      "notesFold": "Uwagi ({count})",
       "added": "Dodano do {name}: {mods}",
       "addedHot": "Załadowano do działającego serwera.",
       "addedRestart": "Załadują się przy następnym starcie: uruchom serwer ponownie, aby załadować je teraz.",
@@ -4767,7 +4774,8 @@
         "replaces": "Zastępuje ten na serwerze",
         "kind": "Mod {kind}",
         "dockerNote": "Obraz kopiuje swój folder modów do serwera przy każdym uruchomieniu. Launcher zmienia ten folder, więc zmiana zostaje.",
-        "kilnctlNote": "Zmiany trafiają do folderu serwera na jego hoście."
+        "kilnctlNote": "Zmiany trafiają do folderu serwera na jego hoście.",
+        "leftOutTitle": "Pominięte ({count})"
       },
       "backups": {
         "title": "Kopie zapasowe",
@@ -9952,6 +9960,9 @@
       "stepPack": "Instalowanie paczki na serwerze",
       "runningTitle": "Serwer działa",
       "running": "Zatrzyma się na czas instalacji i potem uruchomi ponownie (najpierw zapytamy).",
+      "leftOutTitle": "Pominięte na serwerze ({count})",
+      "leftOutKind": "Ten rodzaj moda nie trafia na serwer.",
+      "leftOutClient": "Przeznaczony tylko dla klienta gry.",
       "kilnHas": "Ten serwer ma Kiln {version}.",
       "kilnNone": "Ten serwer nie ma jeszcze Kiln.",
       "kilnUnknown": "Nie wiadomo, jaką wersję Kiln ma ten serwer."

@@ -146,7 +146,7 @@ enum: Server, Prediction
 - `IsGrappling { get; } -> bool` — The player hangs from a grappling hook (`PlayerStateId.Grappling`).
 - `IsGrounded { get; } -> bool` — The player is on the ground (`PlayerStateId.Grounded`).
 - `IsInBase { get; } -> bool` — The player is inside a flame altar's build zone (`PlayerStateId.InBase`).
-- `IsInCombat { get; } -> bool` — The player is in combat (`PlayerStateId.InCombat`).
+- `IsInCombat { get; } -> bool` — The player is in combat (`PlayerStateId.InCombat`): from the first attack of an enemy that is after them until no...
 - `IsInGameplay { get; init; } -> bool` `0.2.45` — The player's game finished loading and plays (the game's own ready flag, read at the last server-world step).
 - `IsInGameplayKnown { get; init; } -> bool` `0.2.45` — True when `Player.IsInGameplay` was read for this player at the last scan: an in-game player of the game's records...
 - `IsInShroud { get; } -> bool` — The player stands in the Shroud (`PlayerStateId.InShroud`).

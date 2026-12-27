@@ -1000,8 +1000,9 @@ async fn an_own_login_does_not_reset_the_wait_for_another() {
 /// stays. A JSON body that does not arrive in time is cut off.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn unsigned_connections_and_slow_bodies_end() {
+    const LIFETIME: Duration = Duration::from_secs(3); // the sign-in below must fit into it on a busy machine too
     let f = fixture_with("lifetime", None, |c| {
-        c.limits.unauthed_lifetime = Duration::from_secs(2); // (a login in a debug build on a busy machine has to fit in)
+        c.limits.unauthed_lifetime = LIFETIME;
         c.limits.body_read = Duration::from_millis(300);
     })
     .await;
@@ -1010,7 +1011,7 @@ async fn unsigned_connections_and_slow_bodies_end() {
     let t0 = std::time::Instant::now();
     let mut probe = connect(f.srv.addr).await.unwrap();
     let mut closed = false;
-    while t0.elapsed() < Duration::from_secs(6) {
+    while t0.elapsed() < LIFETIME * 4 {
         // health every 100 ms: fine for a while, then the server closes the connection
         let req = b"GET /v1/health HTTP/1.1\r\nHost: localhost\r\n\r\n";
         if probe.tls.write_all(req).await.is_err() {
@@ -1028,7 +1029,7 @@ async fn unsigned_connections_and_slow_bodies_end() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     assert!(closed, "an unsigned connection does not live past its lifetime");
-    assert!(t0.elapsed() >= Duration::from_millis(1800), "not before it: {:?}", t0.elapsed());
+    assert!(t0.elapsed() >= LIFETIME, "not before it: {:?}", t0.elapsed());
     assert_eq!(signed.op(&ok.session, "host.status", json!({})).await.status, 200, "a signed-in connection stays");
     // a body sent too slowly: 400 and the connection closes
     let mut c = connect(f.srv.addr).await.unwrap();
@@ -1571,26 +1572,27 @@ async fn other_sites_cannot_spend_the_owners_starts() {
 /// A connection signed in by a token kept its place after the token was removed, for as long as requests (failing
 /// ones too) came within 10 s, so removed tokens could hold the places of the logins that are not owners. Now it
 /// counts as not signed in again at its next request, and closes when it has not signed in anew within the minute
-/// (here 2 s), whatever it sends.
+/// (here 3 s: the sign-ins of this test must fit into it on a busy machine too), whatever it sends.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_removed_tokens_connections_lose_their_places() {
-    let f = fixture_with("signedout", None, |c| c.limits.unauthed_lifetime = Duration::from_secs(2)).await;
+    const LIFETIME: Duration = Duration::from_secs(3);
+    let f = fixture_with("signedout", None, |c| c.limits.unauthed_lifetime = LIFETIME).await;
     let mut a = connect(f.srv.addr).await.unwrap();
     let owner = login_on(&mut a, "owner", &f.owner_pw).await.unwrap().session;
     let r = a.op(&owner, "host.token_add", json!({"name": "panel", "role": "viewer"})).await.json();
     let (tok, id) = (r["data"]["token"].as_str().unwrap().to_string(), r["data"]["id"].as_str().unwrap().to_string());
     let mut v = connect(f.srv.addr).await.unwrap();
     assert_eq!(v.op(&tok, "host.status", json!({})).await.status, 200);
-    tokio::time::sleep(Duration::from_millis(2300)).await;
+    tokio::time::sleep(LIFETIME + Duration::from_millis(300)).await;
     assert_eq!(v.op(&tok, "host.status", json!({})).await.status, 200, "signed in, it outlives the unsigned minute");
     assert_eq!(a.op(&owner, "host.token_remove", json!({"id": id})).await.status, 200);
     let before = f.srv.core.conns.unsigned();
+    let t0 = std::time::Instant::now(); // before the request that ends its sign-in, so its minute starts later than this
     let r = v.op(&tok, "host.status", json!({})).await;
     assert_eq!((r.status, r.json()["code"].clone()), (401, json!("auth_required")));
     assert_eq!(f.srv.core.conns.unsigned(), before + 1, "it counts as not signed in again");
-    let t0 = std::time::Instant::now();
     let mut closed = false;
-    while t0.elapsed() < Duration::from_secs(6) {
+    while t0.elapsed() < LIFETIME * 4 {
         let req = b"GET /v1/health HTTP/1.1\r\nHost: localhost\r\n\r\n";
         if v.tls.write_all(req).await.is_err() {
             closed = true;
@@ -1607,7 +1609,7 @@ async fn a_removed_tokens_connections_lose_their_places() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     assert!(closed, "health requests do not keep a signed-out connection");
-    assert!(t0.elapsed() >= Duration::from_millis(1800), "not before its minute: {:?}", t0.elapsed());
+    assert!(t0.elapsed() >= LIFETIME, "not before its minute: {:?}", t0.elapsed());
     assert_eq!(a.op(&owner, "host.status", json!({})).await.status, 200, "the owner's connection stays");
 }
 

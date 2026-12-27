@@ -148,5 +148,17 @@ int main() {
     registry.components.capacity = 64;
     check(kw::find(2, out, 2, &count, 64) == KILN_ERR_NOT_FOUND && count == 0,
           "unknown component membership cannot prove an empty scan");
+    const auto live = kw::g_world.load();
+    check(kw::find_layout_matches(live, 1, 0) && !kw::find_layout_matches(live, 1, 1),
+          "combat may use only the verified bitset column");
+    kw::blocked_address = &component_types[1];
+    check(!kw::find_layout_matches(live, 1, 0), "an unreadable registry must fall back");
+    kw::blocked_address = nullptr;
+    kw::g_find_mode.store(0);
+    records[1] = &first;  // entity 2 appears to have the component by layout, but not by GetComponent
+    check(!kw::find_layout_matches(live, 1, 0) &&
+              kw::find(1, out, 2, &count) == KILN_OK && count == 1 && kw::g_find_mode.load() == 2 &&
+              !kw::find_layout_matches(live, 1, 0),
+          "unchecked and rejected bitsets must not be used for combat");
     std::puts("bounded placement find: passed");
 }

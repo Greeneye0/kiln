@@ -18,12 +18,18 @@ internal static class GroundCursor
     internal const double RangeSlack = 2;
 
     // the items whose ring Kiln's aim follows (Kiln.Blocks: a spell with cast.aim ground, and its eternal twin)
-    private static readonly ConcurrentDictionary<uint, byte> Items = new();
+    private static readonly ConcurrentDictionary<uint, object?> Items = new();
 
     /// <summary>A spell item whose ring the aim follows from now on (Kiln.Blocks, when a ground-aimed spell commits). Any thread.</summary>
-    internal static void Add(uint item)
+    internal static void Add(uint item, object? owner = null)
     {
-        if (item != 0) Items[item] = 0;
+        if (item != 0) Items[item] = owner;
+    }
+
+    internal static void Forget(object owner)
+    {
+        foreach (var pair in Items)
+            if (ReferenceEquals(pair.Value, owner)) Items.TryRemove(pair);
     }
 
     /// <summary>Whether <paramref name="item"/> is one (tests and the spell's own checks).</summary>
@@ -44,15 +50,17 @@ internal static class GroundCursor
     internal static bool Holds(EntityId player)
     {
         if (player.IsNone || !Any || !World.Available) return false;
-        if (PlayerStates.EquipmentOf(player) is not { } eq) return false;
-        return Shows(eq[PlayerEquipSlot.Spell].Id, eq[PlayerEquipSlot.RangedWeapon].Id, eq.Held.Id);
+        return PlayerStates.TryGetSpellEquipment(player, out var spell, out var ranged, out var held, out _) &&
+            Shows(spell, ranged, held);
     }
 
     /// <summary>The ring's point for <paramref name="player"/>, or null: no ground spell in hand, no cursor sent, or the
     /// server's verdict on it is not 0 (too far, a zone it may not be in...). Tick thread.</summary>
-    internal static WorldPosition? PointOf(EntityId player)
+    internal static WorldPosition? PointOf(EntityId player) => Holds(player) ? PointWhenHeld(player) : null;
+
+    // The aim cache already checked the same Pre's equipment and world before asking for the ring.
+    internal static WorldPosition? PointWhenHeld(EntityId player)
     {
-        if (!Holds(player)) return null;
         if (Layout() is not { } at) return null;
         var input = World.ReadBytes(player, "PlayerInput");
         var cursor = World.ReadBytes(player, "ServerCursor");

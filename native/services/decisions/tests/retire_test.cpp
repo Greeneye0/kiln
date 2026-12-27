@@ -21,7 +21,8 @@ namespace kiln::decisions::pickup_producer {
 bool arm() { return false; }
 bool busy() { return false; }
 void clear() {}
-void discover(std::vector<uint32_t>&) {}
+void discover(uint64_t, uint64_t, std::vector<uint32_t>&, std::vector<StaticHint>&, std::vector<uint32_t>&) {}
+void reset_discovery() {}
 bool pending() { return false; }
 void ready() {}
 KilnResult reevaluate(uint32_t, uint32_t, uint32_t*) { return KILN_ERR_UNAVAILABLE; }

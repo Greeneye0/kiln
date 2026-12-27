@@ -324,6 +324,7 @@ bool g_reflection = false, g_cancel = false, g_names = false, g_items = false, g
 // The glider's updraft (1.0, updraft()): where the pushes waiting on a character are, and the state bit that keeps them
 kiln_updraft::Lifts g_lifts;
 uint64_t g_hanging = 0;
+uint64_t g_enemy_flags = 0;  // HasAggro and InCombat: read_enemy_flags
 bool g_hold_ok = false;  // the hold point is hooked: client actions can be held and canceled
 uint32_t g_resolved = 0;
 std::string g_detail;
@@ -560,6 +561,9 @@ void resolve_all() {
             g_lifts = {static_cast<uint32_t>(waiting.off), one.size, static_cast<uint32_t>(push.off), static_cast<uint32_t>(alive.off)};
         for (const Source::Entry& state : g_sources[0].entries)  // keen::actor::StateFlag: bit numbers
             if (state.name == "HangGliding" && state.value < 64) g_hanging = 1ull << state.value;
+        g_enemy_flags = 0;
+        for (const Source::Entry& state : g_sources[0].entries)
+            if ((state.name == "HasAggro" || state.name == "InCombat") && state.value < 64) g_enemy_flags |= 1ull << state.value;
     }
     g_names = F.sub_sequence && L.sub_name;
     g_items = F.item_find && L.item_name && L.item_category;
@@ -720,12 +724,15 @@ void read_authoritative(uintptr_t world, KilnEntity e, uint32_t want, KilnPlayer
 
 // What a joined client has for a player it does not predict: the replicated actor. The actor flags and the running
 // action are there; the locomotion state is derived the way the game derives it from those flags (0x1c5180).
+uint64_t replicated_flags(const uint8_t* n) {
+    return (rd_field<uint64_t>(n, L.na_state) | rd_field<uint64_t>(n, L.na_set)) & ~rd_field<uint64_t>(n, L.na_unset);
+}
+
 void read_replicated(uintptr_t world, KilnEntity e, KilnPlayerSnapshot* s) {
     const uint8_t* n = comp_of(world, C_NETACTOR, e);
     if (!n) return;
     __try {
-        const uint64_t v = (rd_field<uint64_t>(n, L.na_state) | rd_field<uint64_t>(n, L.na_set)) & ~rd_field<uint64_t>(n, L.na_unset);
-        s->values[1] = v;
+        s->values[1] = replicated_flags(n);
         s->known |= 1u << 1;
         s->values[8] = rd_field<uint16_t>(n, L.na_trigger);
         s->known |= 1u << 8;
@@ -739,6 +746,33 @@ void read_replicated(uintptr_t world, KilnEntity e, KilnPlayerSnapshot* s) {
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         s->known = 0;
         s->has_action = 0;
+    }
+}
+
+// Whether an enemy is after the player (HasAggro), and the fight that comes of it (InCombat). Only the server's enemies
+// set them. The prediction takes both off its own player at every step (actor_hasaggro_reset, actor_in_combat) and has no
+// enemy to put them back, so there they are off in the middle of a fight; the copy the server sends of every player has
+// them (docs/re/player-state.md "Who writes the actor flags").
+void read_enemy_flags(uintptr_t client, KilnEntity e, KilnPlayerSnapshot* s) {
+    if (!g_enemy_flags || !L.na_state || !(s->known & (1u << 1))) return;
+    const uint8_t* n = comp_of(client, C_NETACTOR, e);
+    if (!n) return;
+    __try {
+        s->values[1] = (s->values[1] & ~g_enemy_flags) | (replicated_flags(n) & g_enemy_flags);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
+// One player as this game's own client has it: its own player predicted, the others as the server sent them.
+void read_on_client(const Worlds& w, KilnEntity e, uint32_t want, KilnPlayerSnapshot* s) {
+    if (w.prediction && e == w.local) {
+        s->world = KILN_PLAYERSTATE_PREDICTION;
+        read_authoritative(w.prediction, e, want, s);
+        read_enemy_flags(w.client, e, s);
+    }
+    if (!(s->known & (1u << 1))) {
+        s->world = KILN_PLAYERSTATE_REPLICATED;
+        read_replicated(w.client, e, s);
     }
 }
 
@@ -929,14 +963,7 @@ KilnResult KILN_CALL t_scan(const KilnEntity* entities, uint32_t count, uint32_t
             if (want & KILN_PLAYERSTATE_WANT_BASE_ZONE) read_base_zone(w.server, e, s);
         } else {
             s->server_time = now;
-            if (w.prediction && e == w.local) {
-                s->world = KILN_PLAYERSTATE_PREDICTION;
-                read_authoritative(w.prediction, e, want, s);
-            }
-            if (!(s->known & (1u << 1))) {
-                s->world = KILN_PLAYERSTATE_REPLICATED;
-                read_replicated(w.client, e, s);
-            }
+            read_on_client(w, e, want, s);
             if (want & KILN_PLAYERSTATE_WANT_VITALS) read_vitals(w.client, e, s);
         }
         if ((want & KILN_PLAYERSTATE_WANT_GROUND) && (s->known & (1u << 1)) && seeks_ground(w, e))
@@ -970,7 +997,7 @@ KilnResult slot_item_in(uintptr_t world, uint64_t slot, uint32_t* item, uint32_t
     return KILN_OK;
 }
 
-KilnResult KILN_CALL t_equipment(KilnEntity e, KilnPlayerEquipment* out) {
+KilnResult KILN_CALL t_selected_equipment(KilnEntity e, uint32_t mask, KilnPlayerEquipment* out) {
     if (!out || out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
     ensure();
     const uintptr_t world = read_world_here();
@@ -999,9 +1026,22 @@ KilnResult KILN_CALL t_equipment(KilnEntity e, KilnPlayerEquipment* out) {
         out->held_slot = inv ? inv | (static_cast<uint64_t>(index) << 32) : 0;
         slot_item_in(world, out->held_slot, &out->held_item, nullptr, nullptr);
     }
-    for (uint32_t i = 0; i < out->count; ++i) slot_item_in(world, out->slots[i], &out->items[i], &out->stack[i], nullptr);
+    static_assert(KILN_PLAYERSTATE_SLOTS <= 32);
+    for (uint32_t i = 0; i < out->count; ++i)
+        if (mask & (1u << i)) slot_item_in(world, out->slots[i], &out->items[i], &out->stack[i], nullptr);
     return KILN_OK;
 }
+
+KilnResult KILN_CALL t_equipment(KilnEntity e, KilnPlayerEquipment* out) {
+    return t_selected_equipment(e, UINT32_MAX, out);
+}
+
+// Kiln.Players can ask for only the slots it needs in Pre. The public v1 table still reads every slot.
+struct SpellEquipmentApi {
+    KilnServiceHeader header;
+    decltype(&t_selected_equipment) read;
+};
+const SpellEquipmentApi kSpellEquipment = {{sizeof(SpellEquipmentApi), 1}, &t_selected_equipment};
 
 KilnResult KILN_CALL t_equipment_slot_name(uint32_t index, char* name, uint32_t capacity, uint32_t* name_len) {
     ensure();
@@ -1593,6 +1633,7 @@ void main(const KilnApi* api, KilnOwner owner) {
     g_lab = GetEnvironmentVariableA("KILN_PLAYERSTATE_LAB", lab, sizeof lab) > 0 && lab[0] == '1';
     if (g_lab) PSW("KILN_PLAYERSTATE_LAB is set: lab_use_item is on. Never set this on a real server");
     api->register_service(owner, kstr(KILN_PLAYERSTATE_SERVICE), &kTable);
+    api->register_service(owner, kstr("kiln.internal.spell_equipment"), &kSpellEquipment);
 }
 
 void ready() {

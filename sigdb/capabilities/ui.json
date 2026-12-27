@@ -2051,6 +2051,11 @@
           "symbol": "ui/ActionHintCopied",
           "mode": "steer",
           "at": "native/core/src/services/ui_native_gamehud.cpp#prepare"
+        },
+        {
+          "symbol": "ui/ActionHintDrawCall",
+          "mode": "steer",
+          "at": "native/core/src/services/ui_native_gamehud.cpp#prepare"
         }
       ],
       "writes": [
@@ -2063,6 +2068,7 @@
             "ui/hint.size",
             "ui/hint.flags",
             "ui/hint.template_bits",
+            "ui/hint.secondary",
             "ui/hint.text",
             "ui/hint.text_flag"
           ],
@@ -2089,6 +2095,32 @@
             "ui/hintkey.pad_code"
           ],
           "at": "native/core/src/services/ui_native_gamehud.cpp#handle_copied"
+        },
+        {
+          "what": "Kiln's binding written into ActionHintDraw's stack copy ([rcx]) only after both stack slots and the copied label identify Kiln's entry. Set params[ui/hint.hide_glyph] when the chosen combo in the matching ActionHint frame has no cap. The game's binding table is never written",
+          "via": [
+            "ui/ActionHintDrawCall"
+          ],
+          "constants": [
+            "ui/hint.chosen",
+            "ui/hint.draw_text",
+            "ui/hint.draw_params_below",
+            "ui/hint.draw_record_below",
+            "ui/hint.hide_glyph",
+            "ui/hint.binding_size",
+            "ui/hint.record_last",
+            "ui/hintkey.combo",
+            "ui/hintkey.op",
+            "ui/hintkey.keys",
+            "ui/hintkey.pads",
+            "ui/hintkey.kind_key",
+            "ui/hintkey.kind_mouse",
+            "ui/hintkey.kind_pad",
+            "ui/hintkey.key_code",
+            "ui/hintkey.mouse_code",
+            "ui/hintkey.pad_code"
+          ],
+          "at": "native/core/src/services/ui_native_gamehud.cpp#handle_draw_call"
         }
       ],
       "api": [
@@ -2099,6 +2131,7 @@
         "sigdb/symbols/client.d/ui-game-hud.json",
         "native/core/src/services/ui_native_gamehud.cpp#load_hints",
         "native/core/src/services/ui_native_gamehud.cpp#handle_copied",
+        "native/core/src/services/ui_native_gamehud.cpp#handle_draw_call",
         "native/core/src/services/ui_gamehud_core.h"
       ],
       "confidence": "guess",

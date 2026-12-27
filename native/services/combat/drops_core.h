@@ -4,11 +4,17 @@
 // watched (scan below) and, since 0.2.0-dev.32.37 (kiln#244), answers claim() when a player is about to open a container
 // it has not reported yet: most enemy containers fill on that first open, so EntityDropsEvent has to come before it.
 #pragma once
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <iterator>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
+#include "../world/kiln_world_changes_internal.h"
+#include "../world/placement_origins_api.h"
 #include "kiln_api.h"
 
 namespace kc::drops {
@@ -105,5 +111,104 @@ uint32_t claim(Corpses& corpses, uint32_t container, const KilnVec3* at, IsLoot&
     corpses[id].reported.insert(container);
     return id;
 }
+
+// The feed has no movement events, and a vanilla component add can be silent. A previous position (even
+// one unchanged for many steps) can never exclude a container. Use the feed to delimit a verified snapshot:
+// compare the bounded column reader with find + GetEntityTransform at first use and on each resync. Between
+// those checks the reader audits live membership and positions together, in find order, with one service call.
+// No engine pointer, map slot, or decision about a container survives a scan. Server Pre only.
+class LootTracker {
+public:
+    void clear() {
+        epoch_ = cursor_ = 0;
+        verified_ = false;
+    }
+
+    bool is_synced() const { return verified_; }
+
+    static bool same_pos(const KilnVec3& a, const KilnVec3& b) {
+        return a.x == b.x && a.y == b.y && a.z == b.z;
+    }
+
+    using Locations = std::vector<std::pair<uint32_t, KilnVec3>>;
+
+    static bool near_any(const KilnVec3& p, const Locations& watched) {
+        for (const auto& w : watched)
+            if (within_4m(p, w.second)) return true;
+        return false;
+    }
+
+    template <class Ports>
+    void drain_idle(Ports& ports) {
+        if (verified_ && !advance(ports)) clear();
+    }
+
+    template <class Ports>
+    bool collect_nearby(const Locations& watched, Ports& ports, Locations& out) {
+        out.clear();
+        if (watched.empty()) return true;
+        if (verified_ && advance(ports)) {
+            uint32_t n = 0;
+            if (ports.positions(rows_.data(), static_cast<uint32_t>(rows_.size()), &n) && n <= rows_.size()) {
+                bool valid = true;
+                for (uint32_t i = 0; i < n; ++i) {
+                    const auto& row = rows_[i];
+                    if (!near_any(row.position, watched)) continue;
+                    KilnVec3 pos{};
+                    if (!ports.has_destroy_on_loot(row.entity) || !ports.position_of(row.entity, &pos) ||
+                        !same_pos(pos, row.position)) {
+                        valid = false;
+                        break;
+                    }
+                    out.emplace_back(row.entity, pos);
+                }
+                if (valid) return true;
+                out.clear();
+            }
+            // A partial, late or inconsistent batch is never a baseline or a sighting.
+            clear();
+            return full(watched, ports, out, false);
+        }
+        clear();
+        uint32_t ignored = 0;
+        const bool active = ports.read_changes(&epoch_, &cursor_, nullptr, 0, &ignored) == KILN_WORLD_CHANGES_RESYNC;
+        return full(watched, ports, out, active);
+    }
+
+private:
+    // A zero-capacity read still checks our own cursor for overflow. The next snapshot consumes the
+    // whole interval: its contents (including queued-but-not-yet-applied adds) cannot replace the live pass.
+    template <class Ports>
+    bool advance(Ports& ports) {
+        uint32_t ignored = 0;
+        if (ports.read_changes(&epoch_, &cursor_, nullptr, 0, &ignored) != KILN_WORLD_CHANGES_OK) return false;
+        uint64_t epoch = 0;
+        return ports.read_changes(&epoch, &cursor_, nullptr, 0, &ignored) == KILN_WORLD_CHANGES_RESYNC && epoch == epoch_;
+    }
+
+    template <class Ports>
+    bool full(const Locations& watched, Ports& ports, Locations& out, bool verify) {
+        if (!ports.find_all(found_)) return false;
+        uint32_t n = 0, i = 0;
+        if (verify) {
+            if (rows_.size() < found_.size() + 256) rows_.resize(found_.size() + 256);
+            verify = ports.positions(rows_.data(), static_cast<uint32_t>(rows_.size()), &n) && n <= rows_.size();
+        }
+        for (uint32_t e : found_) {
+            KilnVec3 p{};
+            if (!ports.position_of(e, &p)) continue;
+            if (verify && (i >= n || rows_[i].entity != e || !same_pos(rows_[i].position, p))) verify = false;
+            ++i;
+            if (near_any(p, watched)) out.emplace_back(e, p);
+        }
+        verified_ = verify && i == n;
+        return true;
+    }
+
+    uint64_t epoch_ = 0, cursor_ = 0;
+    bool verified_ = false;
+    std::vector<uint32_t> found_;
+    std::vector<KilnWorldOriginRow> rows_;
+};
 
 }  // namespace kc::drops

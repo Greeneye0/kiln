@@ -14,6 +14,7 @@ internal sealed class AimCost
 
     private int _steps = Steps, _rays, _looks, _seen;
     private long _all, _ray, _look, _near;
+    private AimQueries? _timedSource, _timedWrapped;
 
     /// <summary>The world's line is written (or no world was started): nothing to time.</summary>
     internal bool Told => _steps >= Steps;
@@ -25,36 +26,45 @@ internal sealed class AimCost
         _all = _ray = _look = _near = 0;
     }
 
-    /// <summary><paramref name="queries"/>, each call timed.</summary>
-    internal AimQueries Timed(AimQueries queries) => new(
-        (start, end) =>
-        {
-            var t = Stopwatch.GetTimestamp();
-            try { return queries.Raycast(start, end); }
-            finally { Ray(t); }
-        },
-        from =>
-        {
-            var t = Stopwatch.GetTimestamp();
-            try { return queries.Below(from); }
-            finally { Ray(t); }
-        },
-        (who, start, direction, length) =>
-        {
-            var looks = AimScan.Cache.Looks;
-            var t = Stopwatch.GetTimestamp();
-            var met = queries.FirstBody(who, start, direction, length);
-            t = Stopwatch.GetTimestamp() - t;
-            if (AimScan.Cache.Looks == looks)
+    /// <summary><paramref name="queries"/>, each call timed. Cached per source instance; kept lambda-free on the fast path
+    /// so Roslyn does not hoist a closure display class into every step.</summary>
+    internal AimQueries Timed(AimQueries queries) =>
+        ReferenceEquals(_timedSource, queries) && _timedWrapped is not null ? _timedWrapped : WrapTimed(queries);
+
+    private AimQueries WrapTimed(AimQueries queries)
+    {
+        _timedSource = queries;
+        _timedWrapped = new AimQueries(
+            (start, end) =>
             {
-                _near += t;
+                var t = Stopwatch.GetTimestamp();
+                try { return queries.Raycast(start, end); }
+                finally { Ray(t); }
+            },
+            from =>
+            {
+                var t = Stopwatch.GetTimestamp();
+                try { return queries.Below(from); }
+                finally { Ray(t); }
+            },
+            (who, start, direction, length) =>
+            {
+                var looks = AimScan.Cache.Looks;
+                var t = Stopwatch.GetTimestamp();
+                var met = queries.FirstBody(who, start, direction, length);
+                t = Stopwatch.GetTimestamp() - t;
+                if (AimScan.Cache.Looks == looks)
+                {
+                    _near += t;
+                    return met;
+                }
+                _look += t;
+                _looks++;
+                _seen = AimScan.Cache.Seen;
                 return met;
-            }
-            _look += t;
-            _looks++;
-            _seen = AimScan.Cache.Seen;
-            return met;
-        });
+            });
+        return _timedWrapped;
+    }
 
     private void Ray(long began)
     {

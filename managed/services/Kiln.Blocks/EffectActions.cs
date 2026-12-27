@@ -828,7 +828,7 @@ internal sealed partial class EffectEmitter
     {
         if (!(e.AimReach > 0 && e.AimReach <= Players.MaxAimRange))
             throw new BlockError(_ctx.Block, $"{path}.aimRange", $"{e.AimReach} must be more than 0 and at most {Players.MaxAimRange}");
-        AimCache.Want(e.AimReach);
+        _ctx.WantAim(e.AimReach);
         var t = _b.V($"aimAt{id}", ImpactType.Transform);
         var p = _b.V($"aimPos{id}", ImpactType.Float3);
         // what is here: the target, else the program's own entity (a place program's origin is where it stands)
@@ -899,7 +899,7 @@ internal sealed partial class EffectEmitter
             if (!(e.AimReach > 0 && e.AimReach <= Players.MaxAimRange))
                 throw new BlockError(_ctx.Block, $"{path}.aimRange", $"{e.AimReach} must be more than 0 and at most {Players.MaxAimRange}");
             // the caster's aim, in the program (kiln.AimPoint): no aim on the ground, no move
-            AimCache.Want(e.AimReach);
+            _ctx.WantAim(e.AimReach);
             var aimed = _b.V($"teleportAim{id}", ImpactType.Transform);
             var none = _b.NewLabel();
             var done = _b.NewLabel();

@@ -5,7 +5,7 @@
 
 #include "services/kiln_world.h"
 
-// Private same-build transport from kiln.world to kiln.queries. The public
+// Private same-build transport from kiln.world to kiln.queries and kiln.combat. The public
 // kiln.world table keeps its existing prefixes.
 inline constexpr char kWorldOriginScan[] = "kiln.internal.world_origin_scan";
 inline constexpr uint32_t kWorldOriginScanVersion = 1;
@@ -29,6 +29,17 @@ struct KilnWorldPlacementOriginResult {
 struct KilnWorldPlacementOriginApi {
     KilnServiceHeader header;
     KilnResult(KILN_CALL* origin_overlap)(const KilnWorldPlacementOriginRequest*, KilnWorldPlacementOriginResult*);
+};
+
+// Same-build extension for combat. A complete live pass, in world.find slot order, with no placement
+// quota consumed. A failed pass has no usable prefix. No engine pointers cross the service boundary.
+struct KilnWorldOriginRow {
+    KilnEntity entity;
+    KilnVec3 position;
+};
+struct KilnWorldOriginRowsApi {
+    KilnWorldPlacementOriginApi base;
+    KilnResult(KILN_CALL* positions)(uint32_t component, KilnWorldOriginRow* rows, uint32_t capacity, uint32_t* count);
 };
 
 namespace kw {

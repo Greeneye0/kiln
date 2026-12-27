@@ -232,10 +232,16 @@ int main() {
         api.service=nullptr;
     }
     {
+        auto& feed = entity_changes::log();
+        feed.start();
+        uint64_t epoch = 0, cursor = 0;
+        uint32_t n = 0;
+        KilnWorldEntityChange changes[4]{};
         KilnResult qp_rc=KILN_ERR_UNAVAILABLE;
+        bool full = false;
         auto f_qp=gf::world::queuePush::set_fake(
             [&](void*,void*,uint8_t,uint32_t,uint32_t) -> gf::CallResult<void*> {
-                return {qp_rc, qp_rc==KILN_OK ? buffer : nullptr};
+                return {qp_rc, qp_rc==KILN_OK && !full ? buffer : nullptr};
             });
         L.cmdbuf_queue=0;
         g_queue_broken.store(false);
@@ -244,6 +250,21 @@ int main() {
         qp_rc=KILN_OK;
         check(queue_push(good,3,16,1)==buffer && !g_queue_broken.load(),
               "queue_push still succeeds after a non-fault unavailable error");
+        check(feed.read(&epoch, &cursor, nullptr, 0, &n) == KILN_WORLD_CHANGES_RESYNC && cursor == 0,
+              "nothing recorded while no service reads the feed");
+        full = true;
+        check(!queue_push(good,3,16,2), "full command queue refuses a component add");
+        full = false;
+        check(queue_push(good,3,16,3)==buffer, "one successful component add");
+        check(feed.read(&epoch, &cursor, changes, 4, &n) == KILN_WORLD_CHANGES_OK && n == 1 &&
+              changes[0].entity == 3 && changes[0].kind == KILN_WORLD_CHANGE_COMPONENT_ADDED,
+              "only successful command pushes reach the feed");
+        feed.invalidate();
+        const auto old_cursor = cursor;
+        queue_push(good,3,16,4);
+        check(feed.read(&epoch, &cursor, changes, 4, &n) == KILN_WORLD_CHANGES_RESYNC && cursor == old_cursor,
+              "world reset pauses writes until a reader takes a new snapshot");
+        feed.stop();
         qp_rc=KILN_GF_ERR_FAULTED;
         check(queue_push(good,3,16,1)==nullptr && g_queue_broken.load(),
               "queue_push latches g_queue_broken on KILN_GF_ERR_FAULTED");

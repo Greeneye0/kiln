@@ -6369,6 +6369,20 @@ Draws one key hint, in the bar and in the game's windows, and returns true when 
 | `entry` | `ui/ActionHint` | observe | no | `ui.game_hints` | entry:constOpaquePtr (rcx) | - |
 | `copied` | `ui/ActionHintCopied` | observe (mutates memory) | no | `ui.game_hints` | frameBase:opaquePtr (rbp) | - |
 
+### `ui.actionHintDraw`
+
+Draws one action's input hint from its action id: fills default text when unset, re-copies the binding record from the game's binding table onto its stack, and calls doActionBindingInputHint.
+
+- Stable id: `0x003604b0`
+- Symbol: `ui/ActionHintDraw` (client, clientMain, win64)
+- Stability: internal; capability: `ui.game_hints`
+- Parameters: action: u8 (cl), params: opaquePtr (rdx)
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `bindingDraw` | `ui/ActionHintDrawCall` | observe (mutates memory) | no | `ui.game_hints` | record:opaquePtr (rcx), params:opaquePtr (rdx) | - |
+
 ### `ui.registryDestroy`
 
 Teardown of the native UI image registry; observed at entry via MidHook2 so native_images drops dangling texture ids.

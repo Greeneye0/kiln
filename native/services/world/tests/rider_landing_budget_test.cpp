@@ -563,6 +563,7 @@ std::atomic<uintptr_t> g_world{0};
 
 void logf(int, const char*, ...) {}
 bool ecs_prod_available() { return true; }
+bool find_layout_matches(uintptr_t, uint32_t, uint32_t) { return false; }  // the batch of transforms is not used here
 uint32_t KILN_CALL in_program() { return g_in_program ? 1u : 0u; }
 uint64_t KILN_CALL game_world_session(uint32_t) { return kWorldSession; }
 int64_t m_to_fixed(double m) { return static_cast<int64_t>(std::llround(m * 4294967296.0)); }

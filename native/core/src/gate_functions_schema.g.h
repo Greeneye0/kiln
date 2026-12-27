@@ -3292,6 +3292,15 @@ inline constexpr KilnSigArg kParams_Ui_ActionHint[] = {
     {{"params", 6}, KILN_SIG_PTR, 8u},
 };
 
+inline constexpr TapDesc kTaps_Ui_ActionHintDraw[] = {
+    {"bindingDraw", "ui/ActionHintDrawCall", "ui.game_hints", KILN_GF_TAP_OBSERVE, false, KILN_GF_REG_RCX | KILN_GF_REG_RDX, 0ull},
+};
+
+inline constexpr KilnSigArg kParams_Ui_ActionHintDraw[] = {
+    {{"action", 6}, KILN_SIG_U8, 1u},
+    {{"params", 6}, KILN_SIG_PTR, 8u},
+};
+
 inline constexpr TapDesc kTaps_Ui_RegistryDestroy[] = {
     {"entry", "ui/UiRegistryDestroy", "ui.native_images", KILN_GF_TAP_OBSERVE, false, KILN_GF_REG_RCX, 0ull},
 };

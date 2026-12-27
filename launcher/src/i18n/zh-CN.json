@@ -3750,6 +3750,7 @@
       },
       "clientOnly": "仅客户端",
       "cantGo": "无法放到 {server} 上",
+      "leftOutTitle": "未装入 {server}（{count}）",
       "alreadyThere": "已在 {server} 上",
       "adminStays": "Kiln.Admin 保留",
       "adminWhy": "Kiln.Admin 是 Kiln 的一部分：它在此服务器上运行启动器的实时页面（玩家、控制台、配置）和 Kiln 的更新，并随 Kiln 一起安装和移除。",
@@ -3788,7 +3789,11 @@
         "addNamed": "将 {name} 添加到 {server}",
         "onServer": "已在服务器上",
         "otherVersion": "服务器上：{version}",
-        "notNeeded": "服务器不需要"
+        "notNeeded": "服务器不需要",
+        "leftOutTitle": "无法放到服务器上（{count}）",
+        "whyPlugin": "Kiln 插件 DLL：不会从这里放到服务器上。",
+        "whyXhl": "XHL 配套模组：需要启用配置方案，而非服务器同步。",
+        "whyOther": "这类模组不会放到服务器上。"
       },
       "menu": {
         "on": "开启",
@@ -4141,6 +4146,8 @@
       "installCount": "安装（{count}）",
       "stopInstall": "停止、安装并重新启动",
       "leftOut": "已略过和说明（{count}）",
+      "leftOutTitle": "已略过（{count}）",
+      "notesFold": "说明（{count}）",
       "added": "已添加到 {name}：{mods}",
       "addedHot": "已加载到运行中的服务器。",
       "addedRestart": "它们会在下次启动时加载：重启服务器即可立即加载。",
@@ -4559,7 +4566,8 @@
         "replaces": "替换服务器上的那个",
         "kind": "{kind} 模组",
         "dockerNote": "镜像每次启动时都会把它的模组文件夹复制到服务器。启动器修改的是那个文件夹，所以更改会保留。",
-        "kilnctlNote": "更改会写入其主机上的服务器文件夹。"
+        "kilnctlNote": "更改会写入其主机上的服务器文件夹。",
+        "leftOutTitle": "已略过（{count}）"
       },
       "backups": {
         "title": "备份",
@@ -9216,6 +9224,9 @@
       "stepPack": "把整合包装到服务器",
       "runningTitle": "服务器正在运行",
       "running": "安装时会先停止，之后重新启动（会先询问你）。",
+      "leftOutTitle": "未装入服务器（{count}）",
+      "leftOutKind": "这类模组不能放到服务器上。",
+      "leftOutClient": "仅用于游戏客户端。",
       "kilnHas": "此服务器的 Kiln 版本是 {version}。",
       "kilnNone": "此服务器还没有 Kiln。",
       "kilnUnknown": "无法得知此服务器的 Kiln 版本。"

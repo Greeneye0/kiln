@@ -65,7 +65,7 @@ Survey of every program that writes `Actor` (decompiles), and of `SetStateEvent`
 | Cold, Freezing | `environmental_hazards` | |
 | InSneakMode | `actor_water_locomotion`, `actor_handle_sequence_playback_end`, cleared by `actor_simulation_end` | 11 |
 | Unhappy | `wildlife` (not players) | |
-| HasAggro | `post_enemy_combat_targets` (enemies) | |
+| HasAggro | `post_enemy_combat_targets`, on every target an enemy has noticed; cleared each step by `actor_hasaggro_reset` | |
 | InCombat | `actor_in_combat`, `set_cluster_combat_state` | |
 | InRangeCombat, ...Preparing, ...Shooting | `server_player_ranged_weapon` | 27 |
 | HeavyAttack | | 6 |
@@ -81,6 +81,15 @@ Survey of every program that writes `Actor` (decompiles), and of `SetStateEvent`
 | IsSequenceTriggerInputActive | `base_player_action` | |
 | IsChargingFishingRod, IsFishing, IsHoldingFish | `server_player_fishing` | |
 | Others | not traced | |
+
+**HasAggro and InCombat of a player** (server 27410843 / client 27410447, same code in both) **[dis]**. In this order in a step:
+1. `actor_hasaggro_reset` (server `0x7c230`, client `0x26afe0`) takes HasAggro off every actor.
+2. `post_enemy_combat_targets` (`0x141480`): for each enemy, HasAggro on the actor of every one of its 6 aggro slots that is Noticed or Alarmed. So it is on for a player while an enemy is after them, in view or not.
+3. `actor_to_network` (`0x88200`) sends `Actor.currentState` whole, with InCombat as the step before left it.
+4. `actor_in_combat` (`0x7c380`, client `0x26b130`): an actor with `PlayerState` gets InCombat with an `EnemyAttackStartedEvent` aimed at them while HasAggro is on, and loses it when HasAggro is off or they are dead. Any other actor has it while it has a selected target.
+5. `set_cluster_combat_state` (`0x10c8e0`) gives InCombat to the other players of the cluster of one who has it.
+
+The client's prediction runs 1 and 4 on its own player and has no enemies for 2, so both bits are off there whatever the server says. `NetworkActor.currentState` in the client world has them, also for the own player; `kiln.playerstate` takes the two from there. Not seen in a running game yet.
 
 ## How an action starts and ends **[dis]**
 Program order inside a step, from `RegisterAllPrograms` `0x245960`. Before any of them SimStep copies the clients' input into `PlayerInput` (`InputApply`, below) and delivers last step's events (`DeliverEvents`):

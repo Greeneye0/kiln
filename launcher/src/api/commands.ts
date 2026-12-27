@@ -4965,6 +4965,7 @@ export interface PackServerInstallPlan {
   /** The pack's Kiln range against the server's own Kiln (pack::ServerKilnFit). `has` null: no Kiln there; "unknown": its
    *  version cannot be told. `ok` null: not known, the pack may go on; false: refused until the server's Kiln is updated. */
   kiln: { needs: string | null; has: string | null; ok: boolean | null };
+  packSkipped?: PackSkipped[];
 }
 
 export const studioList = () => call<StudioSummary[]>("studio_list");

@@ -121,7 +121,10 @@ void clear();      // a rollback (reset_watch.h): forgets every exposure, its su
 std::string why_not();
 uint32_t why_not_reason();
 // window_begin, before the metadata is rebuilt: drops (PickupItemZone) and live players while anyone listens.
-void discover(std::vector<uint32_t>& wanted);
+void discover(uint64_t epoch, uint64_t step, std::vector<uint32_t>& wanted,
+              std::vector<StaticHint>& static_hints, std::vector<uint32_t>& reborn_ids);
+// Forgets cached drop discovery (interest cleared or consumer detached).
+void reset_discovery();
 // Both window calls: the exposure samples (window_begin also checks the keyed lives).
 void window_begin(uint64_t epoch, uint64_t step);
 void window_end(uint64_t epoch, uint64_t step);

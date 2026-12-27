@@ -9,7 +9,7 @@ src      = ["pipeline/run/tests/rust_*.py", "pipeline/run/*.sh", "pipeline/run/r
             "pipeline/run/unpack.py", "pipeline/steps.toml", "crates/kiln-manage/build.rs", "launcher/src-tauri/tauri.conf.json",
             "launcher/src-tauri/**/Cargo.toml", "crates/**/Cargo.toml", "gpl/**/Cargo.toml", "runner/**/Cargo.toml", "pipeline/checks/rust.toml",
             "tools/launcher/shipped-runtime.sh", "tools/pipe/**"]
-needs    = ["git"]
+needs    = ["git", "cargo"]
 cores    = 1
 ram_gb   = 1
 tier     = "merge"

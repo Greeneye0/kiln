@@ -16,7 +16,7 @@ and their [MIT licence](../../../licenses/GreeneyeGameHud-LICENSE.txt), included
 | Managed | `managed/services/Kiln.Ui/GameHud.cs`, `GameHudParts.cs`, `GameHudPlayHide.cs` (`Ui.GameHints`, `Ui.GameCompass`, `Ui.GameHud`, `GameHudPart`, `PlayDisplayHoldOptions`, `PlayDisplayHolder`, `PlayDisplayState`) |
 | Native | kiln-core's `kiln.ui.gamehud` v1 (`native/core/abi/services/kiln_ui_gamehud.h`, `native/core/src/services/ui_native_gamehud.cpp`, rules in `ui_gamehud_core.h`, `ui_gamehud_parts_core.h`). Internal: mods use Kiln.Ui |
 | sigdb | `sigdb/symbols/client.d/ui-game-hud.json` (`ui.game_hints`, `ui.game_compass`); `ui-game-hud-parts.json` (`ui.game_hud_parts`, `ui.game_hud_scale`); `ui-game-hud-play-hide.json` (`ui.game_hud_play_hide`) |
-| Tests | `native/core/tests/test-ui-gamehud.sh` (`ui_gamehud_test.cpp`, `ui_gamehud_parts_test.cpp`, `ui_game_hud_parts_sigdb_test.py`); `managed/tests/Kiln.Ui.Tests/GameHudTests.cs`, `GameHudPartsTests.cs`, `GameHudPlayDisplayTests.cs` |
+| Tests | `native/core/tests/test-ui-gamehud.sh` (`ui_gamehud_test.cpp`, `ui_gamehud_parts_test.cpp`, `ui_game_hud_parts_sigdb_test.py`, `ui_game_hints_sigdb_test.py`); `managed/tests/Kiln.Ui.Tests/GameHudTests.cs`, `GameHudPartsTests.cs`, `GameHudPlayDisplayTests.cs` |
 | Capability | `ui.game_hints`, `ui.game_compass`, `ui.game_hud_parts`, `ui.game_hud_scale`, `ui.game_hud_play_hide` |
 
 ```csharp
@@ -45,9 +45,9 @@ if (Ui.GameCompass.Available)
 - An entry is a label (literal text, or one per game language with `UiText.Of`; 1..128 UTF-8 bytes) and a glyph: `Key` for the
   keyboard and mouse (a key with Ctrl, Shift or Alt, or the middle or a side mouse button), `Pad` for a controller ("Pad:A",
   "Pad:LB+X", at most three held buttons), or `Binding`, a `KeyBinding` whose key the entry follows as the player rebinds it.
-- The game draws the entry like its own: the key cap or the controller glyph from a binding record, the half for the device the
-  game is using. Kiln shows an entry only when it has a glyph for the device the player used last (`UiWidgets.Input.Device`):
-  a `Key`-only entry is left out while a controller is in use, a `Pad`-only one while the keyboard is.
+- Kiln uses the binding for the device the player used last (`UiWidgets.Input.Device`). A `Key`-only entry is left out
+  on a controller and a `Pad`-only entry is left out on the keyboard. A key without a drawable cap should still show its
+  label. The mouse wheel is always left out.
 - Context: `Screens` (the game's `HudScreen`s; none: every screen with a bar) and `When`, a condition run as your mod on the
   game's UI thread once a UI frame while the screen matches. A `When` that throws takes the entry off (kiln.log says why).
 - Each UI frame Kiln picks the entries that match, ordered by `Order` and then the order they were set, at most
@@ -59,16 +59,21 @@ if (Ui.GameCompass.Available)
   an entry with the mouse is not wired to anything Kiln knows of (below).
 - Refusals: `Set` answers `GameHudResult` (`Ok`, `Reason`). Not kept: entries cannot show here (`Ui.GameHints.UnavailableReason`),
   a label that is empty, over 128 bytes or holds a NUL in a language, no key, no button and no binding, a controller chord as
-  `Key` or a key as `Pad`. A key the game has no key cap for shows without one; the wheel never shows.
+  `Key` or a key as `Pad`.
 
-How kiln-core does it (`ui_native_gamehud.cpp`): three mid-function links in the game's hint drawing. At the bar's draw
-(`ui/ActionHints`) it points the call at a copy of the bar with Kiln's entries first, each a copy of a shown game entry with
-Kiln's label (the text view and its flag, `ui/hint.text`, `ui/hint.text_flag`). At one entry's draw (`ui/ActionHint`) it notes
-the entry. After that draw has copied the action's binding record onto its stack (`ui/ActionHintCopied`, `rbp + ui/hint.copy`),
-it writes Kiln's binding into that copy for one of Kiln's entries. The game's bar, its entries and its binding table are read and
-never written (Greeneye's mods swap the global record for the draw; Kiln writes only the draw's own copy). The record's inner
-layout (`ui/hintkey.*`, `ui/hintmouse.*`, `ui/hintpad.*`) is Greeneye's reading, kept in sigdb as fixed values that the link's
-guards check against the record's captured size.
+At `ui/ActionHints`, kiln-core gives the game a copy of the bar. Each mod entry starts as a copy of a shown game entry
+with the mod's label (`ui/hint.text`, `ui/hint.text_flag`). Kiln clears the secondary-only selector (`ui/hint.secondary`)
+on its own entries so the game looks for the mod's primary binding. The original bar and binding table stay untouched.
+
+`ui/ActionHint` checks whether the active device has a binding. Kiln fills its stack copy at `ui/ActionHintCopied`.
+`ui/ActionHintDraw` copies the record again for the actual glyph. At `ui/ActionHintDrawCall`, Kiln checks both stack
+addresses and the label view against the pending entry on this thread before filling the second copy. If the selected
+combination (`ui/hint.chosen`) carries the no-cap marker, Kiln sets `ui/hint.hide_glyph` to draw the label alone.
+The second draw hook has not yet been seen in a real game.
+
+If the optional draw call is missing, redirected or refused, `ui.game_hints` logs one warning and keeps the old behavior.
+Entries can show the copied game key and keys without a cap are omitted. If only the no-cap offsets are unavailable,
+ordinary caps still use the mod's binding. `Ui.GameHints.Available` reports whether the bar is available in either case.
 
 ## Marks on the game's compass (`ui.game_compass`)
 
@@ -212,8 +217,8 @@ Not verified (kiln-core's half; the managed half is in [ui.md](../ui.md#the-game
 
 | Client | `ui.game_hints` | `ui.game_compass` |
 |---|---|---|
-| 26430625 | off: the entry's text flag is tested in a vector shift there, so `@ui/ActionHint.text` has no capture | on |
-| 27054636, 27063612 | on | on |
+| 26404966, 26430625 | off because the vector shift leaves `@ui/ActionHint.text` without a text flag capture | on |
+| 27054636, 27063612, 27093864, 27234833, 27410447 | on (`ui/ActionHintDrawCall` also resolves on all seven client builds) | on |
 
 | Client | `ui.game_hud_parts` | `ui.game_hud_scale` | `ui/UiScopeClose` | `ui/UiPushTransform` | `ui/UiPopTransform` |
 |---|---|---|---|---|---|

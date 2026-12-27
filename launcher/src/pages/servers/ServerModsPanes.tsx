@@ -244,12 +244,14 @@ export interface LibraryPaneProps {
   dir?: string | null;
   /** The server's files are on another machine (a rented server): Open folder opens the Library copy, and says why. */
   remote?: boolean;
+  /** Library entries whose kind no server takes from here (plugin DLLs, XHL companions): named with why. */
+  refused?: LibraryEntry[];
   drag: ReturnType<typeof useModDrag>;
   disabled?: boolean;
 }
 
 /** The Library's mods beside the server's: a drag from here, Add, or a right click puts one on the server. */
-export function LibraryPane({ server, rows: found, all, total, loading, q, onQ, picked, onPicked, onAdd, onVersions, onShow, dir, remote, drag, disabled }: LibraryPaneProps) {
+export function LibraryPane({ server, rows: found, all, total, loading, q, onQ, picked, onPicked, onAdd, onVersions, onShow, dir, remote, refused, drag, disabled }: LibraryPaneProps) {
   const t = useT();
   // where they run: "Server + Both" keeps what a dedicated server loads; a choice no row has any more is every side
   const [side, setSide] = useState<SideChoice | "">("");
@@ -344,6 +346,18 @@ export function LibraryPane({ server, rows: found, all, total, loading, q, onQ, 
         )}
         <PaneDrop at={drag.at} pane="library" text={t("servers.mods.dropRemove", { server })} />
       </div>
+      {!!refused?.length && (
+        <details className="k-srv-add-fold" style={{ marginBottom: 8, flexShrink: 0 }} data-testid="library-left-out">
+          <summary className="k-label">{t("servers.mods.lib.leftOutTitle", { count: refused.length })}</summary>
+          <ul className="k-stack" style={{ gap: 2, margin: 0, paddingTop: 6, paddingLeft: 18 }}>
+            {refused.map((e) => (
+              <li key={entryKey(e)} className="k-hint">
+                <b>{e.name}</b>: {e.kind === "plugin" ? t("servers.mods.lib.whyPlugin") : e.kind === "xhl" ? t("servers.mods.lib.whyXhl") : t("servers.mods.lib.whyOther")}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
     </section>
   );
 }

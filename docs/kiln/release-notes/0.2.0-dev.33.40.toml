@@ -1,0 +1,73 @@
+schema   = 1
+version  = "0.2.0-dev.33.40"
+api      = "0.2.81"
+channels = ["dev", "beta"]
+headline = "EMF mods can go onto a server, key hints from mods should show the right key, and loot and pickup mods should cost a server less."
+summary  = "Kiln, the framework for Enshrouded mods: EMF mods can go onto a server, all pictures of a portrait pack should be drawn, key hints from mods should show the right key, less work for servers, and bug fixes."
+hold     = ""
+
+[nexus]
+banner = "Kiln 0.2.0-dev.33.40 puts EMF mods onto servers, shows the right key in hints from mods, and makes loot and pickup mods cheaper for a server."
+files  = ["launcher-windows", "launcher-linux", "launcher-deb", "runtime", "server", "sdk"]
+
+[build]
+nexus = "off"
+
+[[sign_off]]
+name     = "all parts of this patch are in, reviewed, and the full check ran on this commit"
+file     = "all-in.txt"
+must_say = ["OK by", "{commit}"]
+
+[[accept]]
+check = "check-commit-words"
+file = "commit e83fda5e0a84 of kiln"
+finding = "line 1 matches entry 1 of words.banned"
+reason = "the message names the folder of the launcher's pack sharing code, which is in the public source already"
+
+[[accept]]
+check = "check-commit-words"
+file = "commit 64859fc12f11 of kiln"
+finding = "line 1 matches entry 1 of words.banned"
+reason = "the message names the folder of the launcher's pack sharing code, which is in the public source already"
+
+[[accept]]
+check = "check-commit-words"
+file = "commit 65c41d1d70b1 of kiln"
+finding = "line 1 matches entry 1 of words.banned"
+reason = "the message names the folder of the launcher's pack sharing code, which is in the public source already"
+
+[[accept]]
+check = "check-commit-words"
+file = "commit 6bb486347874 of kiln"
+finding = "line 1 matches entry 1 of words.banned"
+reason = "the message names the folder of the launcher's pack sharing code, which is in the public source already"
+
+[[accept]]
+check = "check-commit-words"
+file = "commit 3a7ddd59af38 of kiln"
+finding = "line 1 matches entry 1 of words.banned"
+reason = "the message names the folder of the launcher's pack sharing code, which is in the public source already"
+
+[[accept]]
+check = "check-commit-words"
+file = "commit 3a7ddd59af38 of kiln"
+finding = "line 3 matches entry 1 of words.banned"
+reason = "the message names the folder of the launcher's pack sharing code, which is in the public source already"
+
+[[accept]]
+check = "check-commit-words"
+file = "commit 104e55354331 of kiln"
+finding = "line 5 matches entry 1 of words.banned"
+reason = "the message names the folder of the launcher's pack sharing code, which is in the public source already"
+
+[[accept]]
+check = "check-commit-words"
+file = "commit 45d8ee4c7ab9 of kiln"
+finding = "line 1 matches entry 1 of words.banned"
+reason = "the message names the folder of the launcher's pack sharing code, which is in the public source already"
+
+[[accept]]
+check = "check-commit-words"
+file = "commit 3205df540f80 of kiln"
+finding = "line 1 matches entry 1 of words.banned"
+reason = "the message names the folder of the launcher's pack sharing code, which is in the public source already"

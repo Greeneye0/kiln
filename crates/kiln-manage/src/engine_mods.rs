@@ -255,6 +255,32 @@ pub fn manifest_json(folder: &Path) -> Option<serde_json::Value> {
     ["mod.json", "flame.json", "shroudtopia.json"].iter().find_map(|f| read_json(&folder.join(f)))
 }
 
+/// EMF accepts client-only declarations regardless of case. The network advertiser uses exact
+/// strings for server-only mods and player requirements (AdvertiseEngines.EngineKindOf).
+pub(crate) fn manifest_side(folder: &Path) -> (Option<Side>, Option<Clients>) {
+    declared_side(folder, true)
+}
+
+fn declared_side(folder: &Path, emf: bool) -> (Option<Side>, Option<Clients>) {
+    let Some(v) = read_json(&folder.join("mod.json")) else {
+        return (None, None);
+    };
+    let side = v.get("side").and_then(|s| s.as_str()).and_then(|s| match s {
+        s if emf && s.trim().eq_ignore_ascii_case("client") => Some(Side::Client),
+        "client" => Some(Side::Client),
+        "server" => Some(Side::Server),
+        "both" => Some(Side::Both),
+        _ => None,
+    });
+    let clients = v.get("clients").and_then(|s| s.as_str()).and_then(|s| match s {
+        "none" => Some(Clients::None),
+        "kiln" => Some(Clients::Kiln),
+        "mod" => Some(Clients::Mod),
+        _ => None,
+    });
+    (side, clients)
+}
+
 fn side_of(kind: ModKind, folder: &Path) -> (Side, Clients) {
     let (mut side, mut clients) = default_side(kind);
     if matches!(kind, ModKind::Shroudlink | ModKind::Ember | ModKind::Dllmod) {
@@ -280,19 +306,12 @@ fn side_of(kind: ModKind, folder: &Path) -> (Side, Clients) {
             clients = Clients::None;
         }
     }
-    if let Some(v) = read_json(&folder.join("mod.json")) {
-        match v.get("side").and_then(|s| s.as_str()) {
-            Some("client") => side = Side::Client,
-            Some("server") => side = Side::Server,
-            Some("both") => side = Side::Both,
-            _ => {}
-        }
-        match v.get("clients").and_then(|s| s.as_str()) {
-            Some("none") => clients = Clients::None,
-            Some("kiln") => clients = Clients::Kiln,
-            Some("mod") => clients = Clients::Mod,
-            _ => {}
-        }
+    let (m_side, m_clients) = declared_side(folder, kind == ModKind::Emf);
+    if let Some(s) = m_side {
+        side = s;
+    }
+    if let Some(c) = m_clients {
+        clients = c;
     }
     (side, clients)
 }
