@@ -151,6 +151,7 @@ internal static partial class NpcSpeechEngine
     private static ulong ReadSerial(EntityId e)
     {
         if (SerialOf is { } f) return f(e);
+        if (!Game.IsTickThread) return 0;
         try { return EntityRef.Of(e).Serial; }
         catch (Exception x) when (x is KilnUnavailableException or InvalidOperationException or NotSupportedException) { return 0; }
     }
@@ -158,7 +159,13 @@ internal static partial class NpcSpeechEngine
     /// <summary>Records the serial; true when the id had another known serial (another entity has it now).</summary>
     internal static bool Reused(Dictionary<uint, ulong> serials, uint npc, ulong now)
     {
-        if (now == 0) return false;
+        if (now == 0)
+        {
+            // A mod can set the lines before the NPC loads. Follow the id until a stamp arrives,
+            // retaining an earlier stamp while the area is out of sight.
+            serials.TryAdd(npc, 0);
+            return false;
+        }
         var reused = serials.TryGetValue(npc, out var was) && was != 0 && was != now;
         serials[npc] = now;
         return reused;
