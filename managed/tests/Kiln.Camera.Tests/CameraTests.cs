@@ -40,6 +40,7 @@ public sealed class CameraTests
         {
             CutAbove = 12.6f, CutSlope = new(123456.789, -2, .25f, -.125f), DetailCentre = new(-1.25, 10, 170), DetailRadius = 120
         };
+        Assert.NotEmpty(default(CameraCutSlope).DisplayName);
         foreach (var invalid in new[] { q with { CutAbove = null }, q with { CutSlope = new(double.NaN, 0, 0, 0) },
                      q with { CutSlope = new(0, 0, 0, float.PositiveInfinity) } })
             Assert.Throws<ArgumentException>(() => CameraRequests.Build(invalid, CameraEndpoint.Local, default, "test"));

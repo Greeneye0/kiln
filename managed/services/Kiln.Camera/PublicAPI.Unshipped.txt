@@ -9,6 +9,7 @@ Kiln.CameraCutSlope
 Kiln.CameraCutSlope.CameraCutSlope() -> void
 Kiln.CameraCutSlope.CameraCutSlope(double PointX, double PointZ, float RiseX, float RiseZ) -> void
 Kiln.CameraCutSlope.Deconstruct(out double PointX, out double PointZ, out float RiseX, out float RiseZ) -> void
+Kiln.CameraCutSlope.DisplayName.get -> string!
 Kiln.CameraCutSlope.Equals(Kiln.CameraCutSlope other) -> bool
 Kiln.CameraCutSlope.PointX.get -> double
 Kiln.CameraCutSlope.PointX.init -> void

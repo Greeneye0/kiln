@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Greeneye0 and GreeneyeDS (The Worst Map Mod 1.5.0
-// and Town Portals 2.0.14, finding the two voxel neighbour rays).
+// Copyright (c) 2026 Greeneye0 (The Worst Map Mod 1.5.0)
+// Copyright (c) 2026 GreeneyeDS (Town Portals 2.0.14)
+// Finding the two voxel neighbour rays.
 // Plain values only. See docs/re/shaders.md for the unprojection and the
 // reason for checking depth zero before substituting a fetched depth.
 #pragma once

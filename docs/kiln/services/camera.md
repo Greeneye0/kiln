@@ -657,8 +657,8 @@ cannot change another player's clip planes.
 ## Look into a dungeon (since 1.0)
 
 Use the player's own camera for a floor plan. On the client world's thread, put the eye above
-the room, aim down and cut the roof away 2.6 metres above the floor. Here the centre is a point
-on that floor. Replace the sample coordinates with the middle of your room.
+the room, aim down and cut the roof away 2.6 metres above the floor. Here the centre lies on
+a ramp that rises 15 cm per metre east. Omit `CutSlope` for a level floor.
 
 ```csharp
 var centre = new WorldPosition(100, 10, 170);
@@ -668,6 +668,7 @@ var path = new CameraPath([new CameraKey(TimeSpan.Zero, pose)]);
 var request = new CameraOverride(Path: path, Lens: new CameraLens(55))
 {
     CutAbove = (float)centre.Y + 2.6f,
+    CutSlope = new CameraCutSlope(centre.X, centre.Z, .15f, 0),
     DetailCentre = centre
 };
 if (Capabilities.Is("camera.local") && Capabilities.Is("camera.local_pose") && Capabilities.Is("camera.local_fov") &&
@@ -678,12 +679,18 @@ if (Capabilities.Is("camera.local") && Capabilities.Is("camera.local_pose") && C
 }
 ```
 
-- **CutAbove** is a world Y in metres. The cut stays horizontal even if you tilt the camera.
-  When the eye is more than 1 m above it, the cut replaces the ordinary near plane for this draw.
+- **CutAbove** is a world Y in metres. The cut is horizontal by default, even if you tilt the camera.
+  When the eye is more than 1 m above the plane, measured perpendicular to it, the cut replaces the ordinary near plane for this draw.
   Closer, at the cut or below it, you get the usual view. You can still set `NearPlane` and `FarPlane`
   together. The pair supplies the ordinary lens and the far distance used to build the cut.
   `Camera.GetVisual` and `Project` keep that lens and the same screen coordinates. A point above
-  the cut can still project on screen. Compare its Y with `CutAbove` to decide whether to label it.
+  the cut can still project on screen.
+- **CutSlope** requires `CutAbove`. Choose a point on the floor and supply its X and Z in metres.
+  Give the height of the cut there and how many metres it rises per metre east and south.
+  Negative values descend in that direction. For a label at `(x, y, z)`, hide it while the cut applies if
+  `y > CutAbove + RiseX * (x - PointX) + RiseZ * (z - PointZ)`. The mod fits the slope to the floor.
+  All values must be finite. Above a combined rise of 0.5 m per metre
+  (`sqrt(RiseX² + RiseZ²)`) Kiln warns once per lease and still accepts the request.
 - **DetailCentre** moves both terrain detail calls to one point. The ground around the character
   may get coarser. The game still decides what is loaded and may need several frames to fill a room.
   Kiln warns once per lease beyond 400 m because the room may be outside loaded terrain.
@@ -701,9 +708,17 @@ view to a higher priority, unload the mod or leave the world. Read the active va
 both terrain calls. A 33.x client lacks the new fields. A 1.0 client can use them even with a 33.x
 server. Like clip distances they are local only and cannot be sent to another player.
 
-For JSON use `cutAbove`, `detailCentre` (an array of X, Y, Z) and `detailRadius`. Gate and EMF use
+The main view temporarily skips a visibility test that can leave stripes on stairs under a cut.
+Kiln also [adjusts voxel shading](../render.md#voxel-shading-under-a-camera-cut-since-10) at startup.
+If that adjustment is missing, the cut still works. The available `camera.local_cut` row carries a note
+and the first cut logs a warning. Walls, floors and lava may have flat colours. The result in a live
+client, including upscalers and photos of a sloping room, still needs checking.
+
+For JSON use `cutAbove`, an optional `"cutSlope": {"pointX":100,"pointZ":170,"riseX":0.15,"riseZ":0}`,
+`detailCentre` (an array of X, Y, Z) and `detailRadius`. Gate and EMF use
 `localCamera.level` (`LocalCamera.Level`) with `cutAbove`, `detailX`, `detailY`, `detailZ` and
-`detailRadius`. It can include `near`, `far` and `fov` in the same request.
+`detailRadius`. To lean the plane supply `cutPointX`, `cutPointZ`, `cutRiseX` and `cutRiseZ` together with
+`cutAbove`. The same request can include `near`, `far` and `fov`.
 
 ### Can I take a photo with the World Map open?
 

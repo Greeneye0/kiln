@@ -423,7 +423,11 @@ public sealed record CameraModeRequest(CameraMode Mode, CameraTransitionOverride
 /// <param name="PointZ">World Z in metres where the cut height is given.</param>
 /// <param name="RiseX">Metres the cut rises for each metre east. Negative slopes descend east.</param>
 /// <param name="RiseZ">Metres the cut rises for each metre south. Negative slopes descend south.</param>
-public readonly record struct CameraCutSlope(double PointX, double PointZ, float RiseX, float RiseZ);
+public readonly record struct CameraCutSlope(double PointX, double PointZ, float RiseX, float RiseZ)
+{
+    /// <summary>Both rises in metres per metre, for a camera settings panel. Never empty.</summary>
+    public string DisplayName => $"East {RiseX:G4}, south {RiseZ:G4} m/m";
+}
 
 /// <summary>
 /// One camera request. Either a <see cref="Mode"/> lock alone (with <see cref="CameraInputPolicy.StockMode"/> and no

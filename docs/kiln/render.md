@@ -530,6 +530,24 @@ capability row:
   `native_images_map_test.cpp` (kiln.map's layers over these real images: a layer's tiles, ready or pending),
   `native_images_sigdb_test.py`. Not yet tried in a real game.
 
+## Voxel shading under a camera cut (since 1.0)
+
+When the [local camera cuts a roof away](services/camera.md#look-into-a-dungeon-since-10),
+the game's voxel shaders can pick the coarsest texture for a wall, floor or lava surface.
+Kiln recognises the two neighbouring rays used to choose texture detail and corrects them
+when depth zero points behind the camera. The ordinary view keeps the game's depth zero.
+
+The game compiles these shaders at startup, before a mod can ask for a cut. This runs whenever
+the overlay's Vulkan hooks are on, including with `ui.fogPatch` off. Kiln checks the module
+at the driver call. A pair already corrected by another loader passes through unchanged.
+Kiln leaves a partial pair or an unfamiliar shader alone. It never edits the game's files.
+
+The compute patches share the driver fallback and the files below. The crash marker lists each
+module currently compiling, including simultaneous variants. If the driver refuses Kiln's copy,
+Kiln retries with the input module. Without the hooks or a recognised, working pair, `camera.local_cut`
+still works and its note explains the possible loss of texture detail. Check the picture on a real
+client before relying on it for a map.
+
 ## The fog shader patch (kiln#203)
 A cooked light (`kiln_light`, a `light` in a VFX block) can say how much of the game's volumetric fog it lights: `fog` from 0 to
 1 ([modding/vfx.md](modding/vfx.md#lights-and-fog)). The game has no such switch: its fog pass adds every visible point light's
@@ -605,10 +623,10 @@ Every line starts `ui: fog patch: `.
 - `a fog-volume shader (N B) was left as the game made it: <why>`, and the same with `it is on kiln/state/fog-patch.off (delete the file
   to try again)`.
 - `the driver refused the patched fog shader (<VkResult>): the game's own is used, and stays so for this shader`
-- `the game ended while its patched fog shader was being compiled last time: that shader stays as the game made it (delete
+- `the game ended while its patched fog shader was being compiled last time: the active shaders stay as the game made them (delete
   kiln/state/fog-patch.off to try again)`
-- `kiln/state/fog-patch.trying cannot be written: the game's own fog shader is used for this start`
-- `more than 16 fog-volume shaders: the others stay as the game made them`
+- `kiln/state/fog-patch.trying cannot be written or a parallel compile failed: using the original shader`
+- `more than 48 compute patch candidates: the others stay as the game made them`
 - `the fog shader's light loop was not found on this game build: mod lights' "fog" has no effect (vanilla fog)`
 
 ### Tests
