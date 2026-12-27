@@ -574,11 +574,10 @@ inline bool root_walk_inline(Mem& m, uintptr_t state, uintptr_t entry, uint32_t 
     return m.wr(at(state, L.visited_count), vc);
 }
 
-// Whether the block lists a node that is not the tree's own: another DLL put its tree into the page. The tree's own are
-// the records map's values (where the game's Init points an entry) and, for a served block, the sidecar's records (a map
-// the game has rebuilt since). False: a read failed.
-inline bool holds_foreign_tree(Mem& m, uintptr_t state, uintptr_t ui_records, const PageLayout& L, const Sidecar* sc,
-                               bool* foreign) {
+// The game can move its records while a page is open (TreeUi inserts through the map's grow path). A pointer
+// into the previous list still belongs to this page. Compare addresses only, never read the old allocation.
+inline bool holds_foreign_tree(Mem& m, uintptr_t state, uintptr_t ui_records, const PageLayout& L,
+                               const RecordsSig* previous, bool* foreign, bool* missing = nullptr) {
     *foreign = false;
     uint16_t count = 0;
     uintptr_t values = 0;
@@ -590,8 +589,17 @@ inline bool holds_foreign_tree(Mem& m, uintptr_t state, uintptr_t ui_records, co
     for (int64_t i = 0; i < std::min<int64_t>(count, L.node_cap); ++i) {
         uintptr_t rec = 0;
         if (!m.rd(at(state, L.entries + i * L.entry_size + L.entry_record), &rec)) return false;
+        if (!rec) {
+            if (missing) *missing = true;
+            continue;
+        }
         if (rec >= values && rec < end) continue;
-        if (sc && std::binary_search(sc->node_recs.begin(), sc->node_recs.end(), rec)) continue;
+        if (previous) {
+            const auto& nodes = previous->nodes;
+            const auto it = std::lower_bound(nodes.begin(), nodes.end(), rec,
+                                             [](const auto& slot, uintptr_t addr) { return slot.rec < addr; });
+            if (it != nodes.end() && it->rec == rec) continue;
+        }
         *foreign = true;
         break;
     }
@@ -605,9 +613,7 @@ inline bool list_skills_first(Mem& m, uintptr_t state, const Sidecar& sc, const 
     int64_t n = 0;
     for (const bool skills : {true, false}) {
         for (uint32_t i = 0; i < sc.node_count() && n < L.node_cap; ++i) {
-            uint8_t type = 0;
-            if (!m.rd(at(sc.node_recs[i], L.rec_type), &type)) return false;
-            if ((type == kSkillWithIcon) != skills) continue;
+            if ((sc.sig.nodes[i].type == kSkillWithIcon) != skills) continue;
             if (!m.write(at(state, L.entries + n * L.entry_size), sc.entry_ptr(i), static_cast<size_t>(L.entry_size)))
                 return false;
             ++n;
@@ -1033,7 +1039,9 @@ public:
             return fail("reading the skill tree's records");
         }
         drop_idle(state);
-        if (scratch_ == last_fit_) return drop(state);
+        auto& page = inline_[state];
+        page.last_update = tick_;
+        if (scratch_ == page.fit) return drop(state);
         // The HUD does Init, Update, BestNode every time it checks the badge. Keep the unchanged graph
         // and its buffers, but reset all per-page state just as a new Init would.
         if (auto cached = find(state); cached && cached->sig == scratch_) {
@@ -1050,7 +1058,7 @@ public:
         }
         auto sc = std::make_shared<Sidecar>();
         if (!inspect_and_build(scratch_, L_, nullptr, sc.get())) {
-            last_fit_ = scratch_;
+            page.fit = scratch_;
             return drop(state);
         }
         sc->last_update = tick_;
@@ -1071,45 +1079,39 @@ public:
             if (!sc) return ops_.update(state);
             return defer_page(state);
         }
-        bool foreign = false;
-        if (!call_under(state, records, sc.get(), generation, &foreign)) return;
-        if (foreign) return drop(state);  // another DLL's tree: the game's own functions draw it
-        sc = find(state);                 // an Init from under the hook replaces it
+        auto& page = inline_[state];
+        page.last_update = tick_;
+        bool foreign = false, missing = false;
+        const auto& previous = sc ? sc->sig : page.fit;
+        const bool listed = holds_foreign_tree(m_, state, records, L_, &previous, &foreign, &missing);
+        if (interrupted(state, generation)) return;
+        if (!listed) return fail_update(state, "reading the page's nodes");
+        if (foreign) return finish_update(state, nullptr, generation);  // a hook above us already installed its tree
         auto& sig = scratch_;
         const bool read = read_records_sig(m_, records, L_, sig);
         if (interrupted(state, generation)) return;
         if (!read) return fail_update(state, "reading the skill tree's records");
-        if (sc && sc->sig != sig) {
-            // the records changed under an open page: rebuild, keeping what the page points at by node
+        if (!sc && !missing && sig == page.fit) return finish_update(state, nullptr, generation);
+        if (!sc || sc->sig != sig) {
+            // Rebuild before calling down. Neither the game nor another hook may follow last frame's records.
             Picks picks{};
-            if (!current_picks(m_, state, L_, *sc, &picks)) return fail_update(state, "reading the page's picks");
+            const bool picked = sc ? current_picks(m_, state, L_, *sc, &picks)
+                                   : read_picks(m_, state, L_, [&](uint64_t i) { return inline_id(m_, state, L_, i); }, &picks);
+            if (interrupted(state, generation)) return;
+            if (!picked) return fail_update(state, "reading the page's picks");
             auto rebuilt = std::make_shared<Sidecar>();
-            if (!inspect_and_build(sig, L_, sc.get(), rebuilt.get())) {  // it fits now: the game's own page again
-                last_fit_ = sig;
+            if (!inspect_and_build(sig, L_, sc.get(), rebuilt.get())) {  // the game can serve it
+                page.fit = sig;
                 if (interrupted(state, generation)) return;
                 drop(state);
                 ops_.init(state, records);
                 if (!project_inline(m_, state, L_)) return fail_update(state, "projecting the page's nodes");
                 if (!adopt_picks_inline(m_, state, L_, picks)) return fail_update(state, "restoring the page's picks");
-                return run_inline_update(state, generation);
+                return finish_update(state, nullptr, generation);
             }
             adopt_picks(*rebuilt, picks);
-            rebuilt->slot0_id = sc->slot0_id;
+            if (sc) rebuilt->slot0_id = sc->slot0_id;
             sc = std::move(rebuilt);
-            if (!store(state, sc, generation)) return empty_page(state);
-        } else if (!sc) {
-            // the game's Init saw a tree that fit; one that grew past the page's caps since gets a sidecar now
-            if (sig == last_fit_) return filter_inline(state, generation);
-            auto built = std::make_shared<Sidecar>();
-            if (!inspect_and_build(sig, L_, nullptr, built.get())) {
-                last_fit_ = sig;
-                return filter_inline(state, generation);
-            }
-            Picks picks{};
-            if (!read_picks(m_, state, L_, [&](uint64_t i) { return inline_id(m_, state, L_, i); }, &picks))
-                return fail_update(state, "reading the page's picks");
-            adopt_picks(*built, picks);
-            sc = std::move(built);
             if (!store(state, sc, generation)) return empty_page(state);
         } else if (sc->space != Sidecar::Space::Frame) {
             // between frames the block holds the page's picks (DrawNodes, the tooltip and the focus code write them)
@@ -1117,10 +1119,8 @@ public:
             if (!current_picks(m_, state, L_, *sc, &picks)) return fail_update(state, "reading the page's picks");
             adopt_picks(*sc, picks);
         }
-        sc->last_update = tick_;
-        const bool updated = sync_slot0(m_, state, *sc, L_) && update_sidecar(m_, state, *sc, L_, policy_);
-        if (interrupted(state, generation)) return;
-        if (!updated) return fail_update(state, "updating the page's nodes");
+        if (!sync_slot0(m_, state, *sc, L_)) return fail_update(state, "reading the page's unlock time");
+        finish_update(state, sc.get(), generation);
     }
 
     void on_root_walk(uintptr_t state, uintptr_t entry, uint32_t skip_id, uint16_t depth) {
@@ -1281,6 +1281,7 @@ private:
     // A new block: the sidecars of blocks no update has reached for a while belong to pages the game has closed (one
     // that comes back gets the game's Init first).
     void drop_idle(uintptr_t keep) {
+        std::erase_if(inline_, [&](const auto& kv) { return kv.first != keep && tick_ - kv.second.last_update > kIdleUpdates; });
         std::lock_guard lock(mu_);
         for (auto it = map_.begin(); it != map_.end();) {
             if (it->first != keep && tick_ - it->second->last_update > kIdleUpdates) {
@@ -1350,33 +1351,33 @@ private:
         return true;
     }
 
-    // What is under Kiln's Update hook, for this frame: a DLL that hooked the function before Kiln does its own per-frame
-    // work there, and has the game's Init put the game's lists back when it is done with the page. A block Kiln serves
-    // gets no links for the call, so the game's Update does nothing to it. False: the frame is over (a fault, or the
-    // world ended under the call). *foreign: the block holds another DLL's tree (put there under this call, or by a hook
-    // over Kiln's before it).
-    bool call_under(uintptr_t state, uintptr_t records, const Sidecar* sc, uint64_t generation, bool* foreign) {
-        const auto failed = [&](const char* what) {
-            if (!interrupted(state, generation)) fail_update(state, what);
-            return false;
-        };
-        if (!holds_foreign_tree(m_, state, records, L_, sc, foreign)) return failed("reading the page's nodes");
-        if (sc && !*foreign) {
-            if (sc->space == Sidecar::Space::Inline && !list_skills_first(m_, state, *sc, L_))
-                return failed("listing the skills for the page's update");
-            if (!m_.wr(at(state, L_.link_count), uint16_t{0})) return failed("setting the page's links aside");
+    // Call the chain once with current entries. A served page has no links during the call, so the game's
+    // Update returns immediately. Another DLL may replace the lists or call Init under us, changing the sidecar.
+    void finish_update(uintptr_t state, const Sidecar* sc, uint64_t generation) {
+        if (interrupted(state, generation)) return;
+        if (sc) {
+            if (sc->space == Sidecar::Space::Inline && !list_skills_first(m_, state, *sc, L_)) {
+                if (!interrupted(state, generation)) fail_update(state, "listing the skills for the page's update");
+                return;
+            }
+            if (!m_.wr(at(state, L_.link_count), uint16_t{0})) return fail_update(state, "setting the page's links aside");
         }
-        if (interrupted(state, generation)) return false;
+        if (interrupted(state, generation)) return;
         ops_.update(state);
-        if (interrupted(state, generation)) return false;
+        if (interrupted(state, generation)) return;
+        uintptr_t records = 0;
+        bool foreign = false;
+        const bool listed = m_.rd(at(state, L_.ui_records), &records) && records &&
+                            holds_foreign_tree(m_, state, records, L_, nullptr, &foreign);
+        if (interrupted(state, generation)) return;
+        if (!listed) return fail_update(state, "reading the page's nodes");
+        if (foreign) return drop(state);
         const auto after = find(state);
-        if (!holds_foreign_tree(m_, state, records, L_, after.get(), foreign)) return failed("reading the page's nodes");
-        return true;
-    }
-
-    void run_inline_update(uintptr_t state, uint64_t generation) {
-        ops_.update(state);
-        filter_inline(state, generation);
+        if (!after) return filter_inline(state, generation);
+        after->last_update = tick_;
+        const bool updated = update_sidecar(m_, state, *after, L_, policy_);
+        if (interrupted(state, generation)) return;
+        if (!updated) fail_update(state, "updating the page's nodes");
     }
 
     // After the game's Update on a block its own page serves.
@@ -1399,7 +1400,13 @@ private:
     std::unordered_map<uintptr_t, std::shared_ptr<Sidecar>> map_;
     std::unordered_set<uintptr_t> reinit_;
     // UI thread only
-    RecordsSig scratch_, last_fit_;  // last_fit_ is compared only, never dereferenced
+    // Init on the HUD block must not replace the open page's record history.
+    struct InlinePage {
+        RecordsSig fit;
+        uint64_t last_update = 0;
+    };
+    std::unordered_map<uintptr_t, InlinePage> inline_;
+    RecordsSig scratch_;
     uint64_t tick_ = 0;
     Draw draw_;
 };

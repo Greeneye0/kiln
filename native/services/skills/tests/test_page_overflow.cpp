@@ -1375,6 +1375,63 @@ void test_changes() {
         const Frame g1 = k.frame();
         CHECK(g1.nodes.size() == 264 && g1.active == x && k.pager->served() == 1);
     }
+    // The map can grow into another allocation between Init and Update. Keep the old storage readable
+    // for the game's earlier projection, but never show it to the Update chain or use it as a foreign tree.
+    for (size_t n : {220u, 264u}) {
+        const Tree t = tree_264();
+        World k(t, &l);
+        k.in.view_half = 1e9f;
+        for (size_t i = 200; i < t.nodes.size(); ++i) k.remove_node(t.nodes[i].id);
+        k.in.mouse = t.nodes[150].id;
+        k.frame();
+        CHECK(k.frame().active == k.in.mouse);
+        k.values = k.arena.alloc(G::R_SIZE * t.map_cap);
+        put<uintptr_t>(k.records + G::M_VALS, k.values);
+        for (size_t i = 0; i < n; ++i) k.write_node(t.nodes[i]);
+        k.hud_badge();  // the HUD sees the new map before the open page
+        bool stale = false;
+        k.hook_under = [&](uintptr_t s) {
+            for (uint16_t i = 0; i < get<uint16_t>(s + G::NCOUNT); ++i)
+                stale |= World::rec(World::entry(s, i)) < k.values;
+        };
+        const Frame f = k.frame();
+        CHECK(!stale && f.nodes.size() == n && f.r13 == k.in.mouse && drawn_where_projected(k, f));
+        CHECK(k.frame().nodes.size() == n && !k.pager->faulted());
+    }
+    {  // Even on the first update, the icon list must come from the current allocation.
+        World k(tree_264(), &l);
+        k.d_init(k.page, k.records);
+        k.mem.bad_read = k.values + k.tree.nodes.front().slot * G::R_SIZE + G::R_TYPE;
+        k.values = k.arena.alloc(G::R_SIZE * k.tree.map_cap);
+        put<uintptr_t>(k.records + G::M_VALS, k.values);
+        for (const auto& nd : k.tree.nodes) k.write_node(nd);
+        k.hook_under = [&](uintptr_t s) {
+            CHECK(World::rec(World::entry(s, 0)) >= k.values && !get<uint16_t>(s + G::LCOUNT));
+        };
+        k.d_update(k.page);
+        CHECK(k.pager->served() == 1 && !k.pager->faulted());
+    }
+    {  // An empty slot is never evidence that a DLL owns the tree.
+        World k(tree_264(), &l);
+        k.d_init(k.page, k.records);
+        put<uintptr_t>(World::entry(k.page, 255) + G::E_REC, 0);
+        k.hook_under = [&](uintptr_t s) {
+            CHECK(!get<uint16_t>(s + G::LCOUNT));
+            put<uint16_t>(s + G::LCOUNT, 0);  // keep the emulated game from dereferencing null on failure
+        };
+        k.d_update(k.page);
+        CHECK(k.pager->served() == 1 && !k.pager->faulted());
+    }
+    {  // A shrink returns the page to the game. The chain sees the rebuilt block once, with its links.
+        World k(tree_264(), &l);
+        k.frame();
+        for (size_t i = 256; i < k.tree.nodes.size(); ++i) k.remove_node(k.tree.nodes[i].id);
+        std::vector<uint16_t> seen;
+        k.hook_under = [&](uintptr_t s) { seen.push_back(get<uint16_t>(s + G::LCOUNT)); };
+        k.in.respec = true;
+        const Frame f = k.frame();
+        CHECK(f.nodes.size() == 256 && !f.int3 && seen.size() == 1 && seen.front() == get<uint16_t>(k.page + G::LCOUNT));
+    }
     for (uint32_t n : {4096u, 4097u}) {
         Tree t = make_tree(n, 3, 0, 274);
         World k(t, &l);
@@ -1871,6 +1928,22 @@ void test_foreign_tree() {
                 ak.tab = av.tab = true;
             }
         }
+    }
+    {  // A world ends during the ownership check after the other hook filled the block.
+        World k(t, &l);
+        Addon a(k);
+        k.d_init(k.page, k.records);
+        k.hook_under = [&](uintptr_t s) {
+            a.put_lists(s);
+            k.mem.clear_at = s + G::ENT + G::E_REC;
+            k.mem.clear_on_read = k.pager.get();
+        };
+        k.d_update(k.page);
+        CHECK(!get<uint16_t>(k.page + G::NCOUNT) && !get<uint16_t>(k.page + G::LCOUNT));
+        k.hook_under = {};
+        k.page_new = false;
+        put<uintptr_t>(k.page + G::CANVAS, k.canvas);
+        CHECK(k.frame().nodes.size() == 264 && !k.pager->faulted());
     }
     {  // The HUD's badge check (Init, Update, BestNode on its own block) reaches it too: the addon's first look
         World k(t, &l);
