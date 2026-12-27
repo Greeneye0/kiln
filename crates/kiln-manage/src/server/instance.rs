@@ -171,8 +171,7 @@ fn policy_of(dir: &Path) -> Policy {
         .unwrap_or_default()
 }
 
-#[cfg(feature = "server")]
-/// The launcher's view of a kilnctl instance (the control port's kilnctl host uses it too).
+/// The launcher's view of a kilnctl instance (the control port's kilnctl host uses it too, and every start of one).
 pub fn from_kilnctl(i: &Instance) -> ServerInstance {
     ServerInstance {
         id: i.name.clone(),
