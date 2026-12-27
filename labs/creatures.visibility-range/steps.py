@@ -234,7 +234,7 @@ def costs_little(record):
         return j
     entities = max(r["range"]["entities"] for r in rounds)
     for key, what in (("list", "the pass over the players, where Kiln goes through the entities"), ("step", "the whole step")):
-        far, ranged, near = ([r[case][key] for r in rounds] for case in CASES)
+        far, ranged, near = ([r[case][key] for r in rounds] for case in ("far", "range", "near"))
         ours, all_of_it = [b - c for b, c in zip(ranged, near)], [b - a for b, a in zip(ranged, far)]
         j.fact(f"{entities} entities: {what} takes {_between(far)} with ten far creatures nobody gets, {_between(ranged)} with a range and {_between(near)} "
                f"with ten near ones; more in a round than near ones: {_between(ours)}; than far ones: {_between(all_of_it)}", statistics.median(ours) < MOST_MS)
