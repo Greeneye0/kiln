@@ -3,10 +3,11 @@
 #![allow(non_camel_case_types, non_snake_case, non_upper_case_globals, unused_imports)]
 use crate::*;
 pub const KILN_CHARACTER_EDITOR_SERVICE: &[u8] = b"kiln.character_editor\0";
-pub const KILN_CHARACTER_EDITOR_VERSION: u32 = 1;
+pub const KILN_CHARACTER_EDITOR_VERSION: u32 = 2;
 pub const KILN_CHAR_EDITOR_AVAIL_HOOKS: i32 = 1;
 pub const KILN_CHAR_EDITOR_AVAIL_IMAGES: i32 = 8;
 pub const KILN_CHAR_EDITOR_AVAIL_NATIVE_TABS: i32 = 2;
+pub const KILN_CHAR_EDITOR_AVAIL_OPEN: i32 = 16;
 pub const KILN_CHAR_EDITOR_AVAIL_PREVIEW: i32 = 4;
 pub const KILN_CHAR_EDITOR_CAM_DEFAULT: i32 = 0;
 pub const KILN_CHAR_EDITOR_CAM_EYES: i32 = 3;
@@ -16,6 +17,7 @@ pub const KILN_CHAR_EDITOR_EV_CANCELLED: i32 = 3;
 pub const KILN_CHAR_EDITOR_EV_FINISHED: i32 = 2;
 pub const KILN_CHAR_EDITOR_EV_NONE: i32 = 0;
 pub const KILN_CHAR_EDITOR_EV_OPENED: i32 = 1;
+pub const KILN_CHAR_EDITOR_EV_OPEN_RESULT: i32 = 6;
 pub const KILN_CHAR_EDITOR_EV_ROW_ACTION: i32 = 4;
 pub const KILN_CHAR_EDITOR_EV_TAB_CHANGED: i32 = 5;
 pub const KILN_CHAR_EDITOR_ICON_BEARD: i32 = 4;
@@ -33,6 +35,14 @@ pub const KILN_CHAR_EDITOR_MODE_BARBER: i32 = 1;
 pub const KILN_CHAR_EDITOR_MODE_CREATOR: i32 = 2;
 pub const KILN_CHAR_EDITOR_MODE_NONE: i32 = 0;
 pub const KILN_CHAR_EDITOR_NAME_CAP: u32 = 128;
+pub const KILN_CHAR_EDITOR_OPEN_BUSY: i32 = 5;
+pub const KILN_CHAR_EDITOR_OPEN_FRAMES: u32 = 30;
+pub const KILN_CHAR_EDITOR_OPEN_HUD_HIDDEN: i32 = 2;
+pub const KILN_CHAR_EDITOR_OPEN_NOT_IN_WORLD: i32 = 1;
+pub const KILN_CHAR_EDITOR_OPEN_NOT_SEEN: i32 = 4;
+pub const KILN_CHAR_EDITOR_OPEN_OTHER_SCREEN: i32 = 3;
+pub const KILN_CHAR_EDITOR_OPEN_SHOWN: i32 = 0;
+pub const KILN_CHAR_EDITOR_OPEN_UNAVAILABLE: i32 = 6;
 pub const KILN_CHAR_EDITOR_PREVIEW_BEARD_COLOR_ID: i32 = 512;
 pub const KILN_CHAR_EDITOR_PREVIEW_BEARD_HIDE: i32 = 256;
 pub const KILN_CHAR_EDITOR_PREVIEW_BEARD_ITEM: i32 = 128;
@@ -185,4 +195,6 @@ pub struct KilnCharacterEditorApi {
     pub supply_image: Option<unsafe extern "C" fn(KilnOwner, u64, u32, u32, *const u8, u32) -> KilnResult>,
     pub release_image: Option<unsafe extern "C" fn(KilnOwner, u64) -> KilnResult>,
     pub poll_events: Option<unsafe extern "C" fn(*mut KilnCharEditorEvent, u32, *mut u32) -> KilnResult>,
+    pub open: Option<unsafe extern "C" fn(KilnOwner, *mut u64) -> KilnResult>,
+    pub cancel_open: Option<unsafe extern "C" fn(KilnOwner, u64) -> KilnResult>,
 }

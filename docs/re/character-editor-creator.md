@@ -233,7 +233,29 @@ preset stride, consumed offset) that turn their feature off.
   GUID at record +0x130 from the moment command 0x0f is consumed. Barber: the change arrives at the server as the action;
   the hook point is `characters/ChangeCustomizationApply` (both sides).
 
-## 11. Open questions
+## 11. Opening and closing the barber screen
+
+Client 27410447, read statically; the same shapes on 27054636 to 27410447. sigdb feature `ui.character_editor.open`.
+
+- The barber is HUD screen `keen::HudScreenType.CharacterCustomization` (46). The dialogue's choices (`C 0xd8ffc0`) compare the
+  talk partner's workshop id with the barber's (`0xb80ee612`, at `C 0xd90324`) and pick 46 for it, `NpcCrafting` (27) for
+  everybody else. The dialogue window (`C 0xc56ec0`) then calls `ui/EntityScreenToggle` (`C 0xd8e570`) with the UiApp and that
+  byte at `C 0xc57b22`. Nothing about the villager goes with it, and nothing goes to the server. **read**
+- The toggle queues a UI command. After the frame `ui/GameCommandDispatch` turns it into an open event, `player_ui` hands it to
+  the setter `C 0x12513c0`, whose table has 46 in the class without a condition. The host entity stays 0. **read**
+- `ui/BarberPage` (`C 0xbfb830`, called from the HUD menu `C 0xbf37c0` at `C 0xbf474a`) never reads the talk partner. It shows
+  the player's look in a preview render of its own, as the Character page does, with a camera from the UI bundle. **read**
+- It closes itself: Apply pushes the change and toggles to `InGame`; Back toggles to `InGame`, after the discard prompt when
+  something changed. A world's end resets the screen byte with the play data. **read**
+- The server's check of the change (section 6) has no distance, barber, base or price in it. **read**
+- `HudScreenType` 46 counts as a full menu like the inventory (`C 0x12510b0`); no condition for combat, a mount or the air was
+  found on this way. **read**
+- `ui/UiApp` is set only inside GameUiFrame: written at `C 0xbdc8a6`, zero again from `C 0xbdcdc9`. A call from outside the frame
+  has no app; `ui/ConfirmFrameInsert` (`C 0xbdcdbb`) lies inside. **read**
+- `ui/CustomizationPage` in creation mode has one caller, the main menu's creation page, and its end begins a new character in
+  a save slot. It is no HUD screen: a world cannot open it this way. **read**
+
+## 12. Open questions
 
 1. Does a 0x43 pushed in game reach both dispatchers (save write and event), or only the session's? (`C 0x879450`,
    `C 0x879fd0` → `C 0x87a0b0`; `C 0x8572c0` → `C 0x8651e0` → `C 0x863180`.)
