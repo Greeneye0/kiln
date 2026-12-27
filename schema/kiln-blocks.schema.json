@@ -3326,9 +3326,9 @@
         },
         "slots": {
           "type": "integer",
-          "minimum": 1,
-          "maximum": 120,
-          "description": "Inventory slots. Default: the starter's."
+          "minimum": -2147483648,
+          "maximum": 2147483647,
+          "description": "Inventory slots. Kiln rounds up to the next row of 8 (30 gives 32), with at least 8 and at most 128 slots. A change gives a warning. Default: the starter's."
         },
         "craftingStock": {
           "type": "boolean",

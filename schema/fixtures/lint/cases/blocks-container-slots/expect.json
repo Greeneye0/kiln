@@ -1,0 +1,62 @@
+{
+  "catalog": false,
+  "description": "KL317 warns once when Kiln can round a container's slot count. A number the reader cannot load gets only its format error.",
+  "diagnostics": [
+    {
+      "code": "KL317",
+      "col": 42,
+      "file": "blocks/chests.json",
+      "line": 4,
+      "message": "block \"crate\" asks for 30 slots and gets 32 because the game uses rows of 8",
+      "severity": "warning"
+    },
+    {
+      "code": "KL317",
+      "col": 38,
+      "file": "blocks/chests.json",
+      "line": 5,
+      "message": "block \"one\" asks for 1 slot and gets 8 because the game uses rows of 8",
+      "severity": "warning"
+    },
+    {
+      "code": "KL317",
+      "col": 40,
+      "file": "blocks/chests.json",
+      "line": 6,
+      "message": "block \"none\" asks for 0 slots and gets 8 because the game uses rows of 8",
+      "severity": "warning"
+    },
+    {
+      "code": "KL317",
+      "col": 42,
+      "file": "blocks/chests.json",
+      "line": 7,
+      "message": "block \"vault\" asks for 200 slots and gets 128 because a chest has at most 128 slots",
+      "severity": "warning"
+    },
+    {
+      "code": "KL101",
+      "col": 46,
+      "file": "blocks/chests.json",
+      "line": 11,
+      "message": "expected an integer, found 30.0 (write it without a fraction)",
+      "severity": "error"
+    },
+    {
+      "code": "KL107",
+      "col": 40,
+      "file": "blocks/chests.json",
+      "line": 12,
+      "message": "2147483648 is above the maximum 2147483647",
+      "severity": "error"
+    },
+    {
+      "code": "KL107",
+      "col": 42,
+      "file": "blocks/chests.json",
+      "line": 13,
+      "message": "-2147483649 is below the minimum -2147483648",
+      "severity": "error"
+    }
+  ]
+}

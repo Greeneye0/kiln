@@ -106,6 +106,46 @@ internal static class ContainerRuntime
     internal static Func<EntityId, string, Task<bool>>? TestSetTitle;
     internal static Func<EntityId, WorldPosition?>? TestTitlePosition;
 
+    // Older clients can still send an upgrade without the server template offering one. The game would charge the
+    // player and replace the chest with the client's target. Stop just these upgrades before inventory_actions.
+    private static readonly Dictionary<Guid, string> KeptChests = new();
+    private static IDisposable? _upgradeTick, _upgrades;
+
+    internal static void KeepChest(string mod, Guid template)
+    {
+        lock (Gate)
+        {
+            KeptChests[template] = mod;
+            if (_upgrades == null) _upgradeTick ??= BlocksBridge.AddTick("kiln blocks storage upgrades", WatchUpgrades);
+        }
+    }
+
+    // Subscribe from the service's own tick, including when a game client starts hosting later.
+    private static void WatchUpgrades(ulong step)
+    {
+        if (!ServerSide || Capabilities.Get(Gameplay.Caps.ContainerOps).State == CapabilityState.Pending) return;
+        lock (Gate)
+        {
+            if (_upgradeTick == null) return;
+            _upgradeTick.Dispose();
+            _upgradeTick = null;
+            try { _upgrades = Events.On<ContainerActionEvent>(static e => CheckUpgrade(e, static entity => Spawn.Inspect(entity)?.Template)); }
+            catch (KilnUnavailableException x)
+            {
+                BlocksBridge.Log(LogLevel.Warn, $"blocks: a player with an older Kiln may still replace a mod's chest with a game chest. Kiln cannot stop the upgrade here. {x.Message}");
+            }
+        }
+    }
+
+    internal static void CheckUpgrade(ContainerActionEvent e, Func<EntityId, Guid?> templateOf)
+    {
+        if (e.Canceled || e.Action != ContainerActionKind.Upgrade || templateOf(e.Container) is not { } template) return;
+        // Its own upgrades pass here: kiln-items lets only the block's offers through (container_upgrade.cpp), before anything is paid.
+        if (ContainerUpgrades.HasOffers(template)) return;
+        lock (Gate)
+            if (KeptChests.ContainsKey(template)) e.Cancel();
+    }
+
     private static bool ServerSide => Client.IsDedicatedServer || Client.IsHosting;
 
     /// <summary>A container block with a default loot: containers of this template are filled once. A mod that makes its blocks again replaces it.</summary>
@@ -135,6 +175,13 @@ internal static class ContainerRuntime
     {
         lock (Gate)
         {
+            foreach (var t in KeptChests.Where(x => x.Value == mod).Select(x => x.Key).ToList()) KeptChests.Remove(t);
+            if (KeptChests.Count == 0)
+            {
+                _upgradeTick?.Dispose();
+                _upgrades?.Dispose();
+                _upgradeTick = _upgrades = null;
+            }
             _legacyAliases = null;
             _aliasVersion++;
             foreach (var t in Plans.Where(x => x.Value.Mod == mod).Select(x => x.Key).ToList())

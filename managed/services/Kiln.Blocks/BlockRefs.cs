@@ -33,6 +33,10 @@ public abstract class BlockHandle
     public string? LeftOut { get; internal init; }
     /// <summary>The debug name it has in the game: what <c>Content.Items.Get</c>, <c>Items.Give</c> and data packs take.</summary>
     public string GameName { get; }
+    /// <summary>What the thing it places is and which parts its look has, for a block that takes this one's look.</summary>
+    internal FurnitureKinds.Parts Placed { get; init; }
+    /// <summary>The original donor of an upgrade removed from this template, for a derived block that sets its own target.</summary>
+    internal string? UpgradeSource { get; init; }
     /// <summary>The block's type, for what names a block of the wrong kind.</summary>
     internal abstract Type BlockType { get; }
 

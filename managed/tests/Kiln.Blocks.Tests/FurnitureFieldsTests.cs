@@ -611,7 +611,7 @@ public sealed class FurnitureFieldsTests : IDisposable
     public void A_lid_that_does_not_move_takes_the_toggle_animation_off()
     {
         var j = Lower(new ContainerBlock { Name = "Barrel", Lid = new LidBlock { Moves = false } });
-        Assert.Collection(Names(Template(j)["removeComponents"]), n => Assert.Equal("ToggleAnimation", n));
+        Assert.Equal(["ToggleAnimation", "UpgradeStorage"], Names(Template(j)["removeComponents"]));
         Assert.False((bool)j["furniture"]!["lid"]!["moves"]!);
     }
 
@@ -633,7 +633,7 @@ public sealed class FurnitureFieldsTests : IDisposable
     {
         var j = Lower(new ContainerBlock { Name = "Chest", Lid = new LidBlock() });
         Assert.DoesNotContain("ToggleAnimation.animationStateOn", Fields(j).Select(x => x.Key));
-        Assert.Null(Template(j)["removeComponents"]);
+        Assert.DoesNotContain("ToggleAnimation", Names(Template(j)["removeComponents"]));
     }
 
     [Fact]
@@ -939,7 +939,7 @@ public sealed class FurnitureFieldsTests : IDisposable
 
         var areaFalseOnly = Lower(new ContainerBlock { Name = "Keep Starter", AreaDeposit = false }, "area-false");
         Assert.DoesNotContain("InventoryCraftingStock", Names(Template(areaFalseOnly)["addComponents"]));
-        Assert.Null(Template(areaFalseOnly)["removeComponents"]);
+        Assert.DoesNotContain("InventoryCraftingStock", Names(Template(areaFalseOnly)["removeComponents"]));
         Assert.False((bool)areaFalseOnly["furniture"]!["areaDeposit"]!);
 
         var stripStock = Lower(new ContainerBlock { Name = "Non Magic", CraftingStock = false }, "strip-stock");

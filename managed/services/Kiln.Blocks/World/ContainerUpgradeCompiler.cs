@@ -43,7 +43,7 @@ internal static partial class Compiler
         }
         // the author's own UpgradeStorage on the template stands, unless the block has upgrades of its own
         if (bigger is null && stock is null && c.TweakPlaced.Keys.Any(k => k.StartsWith("UpgradeStorage", StringComparison.Ordinal))) return;
-        var (mod, block, slots, later) = (ctx.Mod, ctx.Block, c.Slots, becomes?.Slots);
+        var (mod, block, slots, later) = (ctx.Mod, ctx.Block, WholeRows(c.Slots), WholeRows(becomes?.Slots));
         low.AfterCommit(() => BlockRuntime.AddReady(mod, _ =>
         {
             void Say(string text)
