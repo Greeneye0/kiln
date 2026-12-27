@@ -1062,6 +1062,7 @@ def sync_mods_directory(
     mods_dir: Path,
     state_dir: Path,
     protected_dests: set[str] | None = None,
+    running: bool = False,
 ) -> dict[str, Any]:
     """Sync /data/mods/ entries safely into /data/server/, tracking removals via manifest.
 
@@ -1099,24 +1100,24 @@ def sync_mods_directory(
         log_info(f"Removed {rel_dst} ({why})")
         return True
 
-    if not mods_dir.exists():
-        removed: list[str] = []
-        for entry in prev_entries.values():
-            for rel_dst in _entry_dests(entry):
-                if rel_dst not in protected and remove_unit(rel_dst, f"{mods_dir} is gone"):
-                    removed.append(rel_dst)
-        write_json_atomic(manifest_path, {"format": 1, "entries": {}, "sourcesSig": sources_sig})
-        return {"synced": [], "removed": removed, "skipped": [], "leftOut": []}
-
-    refuse_symlinks_tree(mods_dir)
+    if mods_dir.exists():
+        refuse_symlinks_tree(mods_dir)
 
     new_entries: dict[str, dict[str, Any]] = {}
     synced: list[str] = []
     skipped: list[str] = []
     left_out_all: list[str] = []
     keep_emf: set[str] = set()
+    deferred: set[str] = set()
 
-    for rel_src, src_path, explicit_root in mod_sources(mods_dir):
+    def defer(src: str) -> None:
+        if src in prev_entries:
+            new_entries[src] = prev_entries[src]
+        if src not in deferred:
+            deferred.add(src)
+            skipped.append(f"{src}: EMF changes wait for the server to stop")
+
+    for rel_src, src_path, explicit_root in (mod_sources(mods_dir) if mods_dir.exists() else []):
         try:
             plan = _source_plan(src_path, explicit_root)
             kind, what = plan
@@ -1127,6 +1128,14 @@ def sync_mods_directory(
                 continue
             fp = _folder_fingerprint(src_path) if src_path.is_dir() else sha256_file(src_path)
             prev = prev_entries.get(rel_src)
+            if running and any(u.startswith("emf/mods/") for u in _plan_units(plan) + _entry_dests(prev)):
+                # Keep the whole source together, including the old receipt for a later update/removal.
+                if (isinstance(prev, dict) and prev.get("fingerprint") == fp and _plan_units(plan) == _entry_dests(prev)
+                        and all((server_dir / u).exists() for u in _entry_dests(prev))):
+                    new_entries[rel_src] = prev
+                else:
+                    defer(rel_src)
+                continue
             if kind == "layout":
                 units, left_out = what
                 dests = [(u, how == "tree") for u, _p, how in units]
@@ -1190,6 +1199,10 @@ def sync_mods_directory(
             log_warn(f"Skipping mod {rel_src!r}: {exc}")
             skipped.append(f"{rel_src}: {exc}")
 
+    if running:
+        for src, old in prev_entries.items():
+            if src not in new_entries and any(u.startswith("emf/mods/") for u in _entry_dests(old)):
+                defer(src)
     active_dests = {d for v in new_entries.values() for d in _entry_dests(v)}
     removed = []
     for old_entry in prev_entries.values():
@@ -1199,7 +1212,7 @@ def sync_mods_directory(
             if remove_unit(old_dst, f"no longer from {mods_dir}"):
                 removed.append(old_dst)
 
-    write_json_atomic(manifest_path, {"format": 1, "entries": new_entries, "sourcesSig": sources_sig})
+    write_json_atomic(manifest_path, {"format": 1, "entries": new_entries, "sourcesSig": sources_sig, "pendingEmf": bool(deferred)})
     return {"synced": synced, "removed": removed, "skipped": skipped, "leftOut": left_out_all}
 
 
@@ -1208,6 +1221,7 @@ def mods_in_sync(
     mods_dir: Path,
     state_dir: Path,
     protected_dests: set[str] | None = None,
+    running: bool = False,
 ) -> bool:
     """Whether the last mods sync is still current, cheaply: /data/mods unchanged since (`mods_signature`, as the
     manifest keeps it) and every unit the manifest lists still in the server. Nothing is read but names and sizes."""
@@ -1217,6 +1231,7 @@ def mods_in_sync(
     return (
         isinstance(doc, dict)
         and isinstance(entries, dict)
+        and (running or not doc.get("pendingEmf"))
         and doc.get("sourcesSig") == mods_signature(mods_dir, protected)
         and all(
             (server_dir / d).exists()

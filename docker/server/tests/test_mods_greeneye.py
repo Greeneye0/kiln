@@ -522,6 +522,29 @@ class ManagerModsSyncTests(unittest.TestCase):
 
 
 class EmfServerReviewTests(unittest.TestCase):
+    def test_live_list_defers_emf_placement_and_removal_until_stopped(self):
+        with tempfile.TemporaryDirectory() as td, quiet():
+            root = Path(td)
+            h = _Harness(root)
+            h.start()
+            src = write_tree(root / "mods/one", self.files(enabled=False))
+            target = root / "server/emf/mods/one"
+            r = h.send({"cmd": "mods_sync"})
+            self.assertTrue(r["skipped"], r)
+            self.assertFalse(target.exists())
+            self.assertFalse((root / "server/kiln/config/emf/one.ini").exists())
+            h.stop()
+            mods_sync.sync_mods_directory(root / "server", root / "mods", root / "state")
+            self.assertTrue(target.is_dir())
+            h = _Harness(root)
+            h.start()
+            shutil.rmtree(src)
+            self.assertTrue(h.send({"cmd": "mods_sync"})["skipped"])
+            self.assertTrue(target.is_dir())
+            h.stop()
+            mods_sync.sync_mods_directory(root / "server", root / "mods", root / "state")
+            self.assertFalse(target.exists())
+
     @staticmethod
     def files(mid="one", body=b"-- same", **extra):
         return {"mod.json": json.dumps({"id": mid, "version": "1.0.0", "main": "main.lua", **extra}).encode(), "main.lua": body}
