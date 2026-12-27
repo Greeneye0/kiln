@@ -247,7 +247,8 @@ fn every_example_deserializes_into_its_type() {
     assert_eq!((plain.phase, plain.side, plain.enabled), (manifest::NativePhase::Dllmain, manifest::Side::Client, true));
     let _: config::NativeUserState = example("native-state.json");
     let s: config::SchemaSnapshot = example("config-schema.json");
-    assert_eq!(s.entries.len(), 4);
+    assert_eq!(s.entries.len(), 5);
+    assert!(s.sections[1].collapsed);
     let _: config::SchemaSnapshot = example("config-schema-emf.json");
     let r: bundle::RuntimeManifest = example("kiln-runtime.json");
     assert!(r.files.iter().any(|f| f.config));

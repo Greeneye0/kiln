@@ -329,7 +329,7 @@ fn a_snapshot_only_file_reads_as_its_defaults() {
     assert_eq!(d.text, "");
     assert_eq!(d.values, json!({}));
     assert!(d.errors.is_empty());
-    assert_eq!(d.schema.unwrap().entries.len(), 4);
+    assert_eq!(d.schema.unwrap().entries.len(), 5);
     assert_eq!(config::read(&t.0, "missing.json").unwrap_err().code, ErrorCode::NotFound);
     // an edit then makes the file, as for any other config
     let d = config::set(&t.0, "big-stacks.json", "limits.multiplier", &json!(3)).unwrap();
@@ -383,6 +383,31 @@ fn the_server_reads_flag_round_trips_and_is_absent_when_false() {
     assert_eq!(back["entries"][0]["serverReads"], json!(true));
     assert!(back["entries"][1].get("serverReads").is_none());
     assert!(back["entries"][2].get("serverReads").is_none());
+}
+
+/// `[ShowWhen]`, `[Collapsed]` and a slider's step: what a form needs stays in a snapshot the launcher reads, and is written
+/// back only where it is set.
+#[test]
+fn what_a_setting_needs_and_a_closed_section_round_trip_and_are_absent_when_unset() {
+    let s: SchemaSnapshot = serde_json::from_value(json!({
+        "format": 1, "source": "kiln", "file": "x-client.json", "id": "x-client", "mod": "x", "kind": "client",
+        "sections": [{"path": "look", "collapsed": true, "showWhen": {"path": "on", "values": [true]}}, {"path": "other"}],
+        "entries": [
+            {"path": "on", "type": "bool", "default": true},
+            {"path": "look.motion", "type": "enum", "default": "Still", "options": ["Still", "Fountain", "Cascade"]},
+            {"path": "look.height", "type": "float", "default": 3, "min": 1, "max": 9, "step": 0.5,
+             "showWhen": {"path": "look.motion", "values": ["Fountain", "Cascade"], "hide": true}}
+        ]
+    }))
+    .unwrap();
+    let back = serde_json::to_value(&s).unwrap();
+    assert_eq!(back["entries"][2]["showWhen"], json!({"path": "look.motion", "values": ["Fountain", "Cascade"], "hide": true}));
+    assert_eq!(back["entries"][2]["step"], json!(0.5));
+    assert_eq!(back["sections"][0]["showWhen"], json!({"path": "on", "values": [true]}));
+    assert_eq!(back["sections"][0]["collapsed"], json!(true));
+    for (part, i, key) in [("entries", 0, "showWhen"), ("entries", 0, "step"), ("sections", 1, "showWhen"), ("sections", 1, "collapsed")] {
+        assert!(back[part][i].get(key).is_none(), "{part} {i} {key}");
+    }
 }
 
 /// "Use my settings": a config's values file and its snapshot go from one config folder to another, each atomically; an
