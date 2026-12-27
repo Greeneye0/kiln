@@ -12,6 +12,7 @@
 //    cell cache and may only run on the tick thread.
 // A fault in the ray, a grid whose numbers cannot be right, or other bytes at the game's minimum-length constant turn
 // queries.voxel_ray off for the process; the entity question does not depend on any of it.
+#include "../owner_retire.h"
 #include <windows.h>
 
 #include <atomic>
@@ -802,6 +803,10 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     if (api->abi_version != KILN_ABI_VERSION || api->size < sizeof(KilnApi)) return KILN_ERR_UNAVAILABLE;
     g_api = api;
     g_owner = owner;
+    kiln::retire::attach(api, owner, [](KilnOwner retired, void*) {
+        kq::t_path_retire(retired);
+        kq::t_door_release_owner(retired);
+    });
     gf::bind_from(api);
     info->id = KQ_STR(KILN_QUERIES_SERVICE);
     info->version = KilnStr{"1", 1};

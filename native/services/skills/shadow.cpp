@@ -15,6 +15,7 @@
 // writers take a mutex. Unknown addresses (scratch copies) see no shadow levels and cannot change them, unless the
 // calling thread named their player with shadow_scope (kiln.progression's sums work on scratch copies).
 // Inside the game's join check PointsSpent counts native nodes only: a shadow cost must never reset a native tree.
+#include "../owner_retire.h"
 #include <atomic>
 #include <cstdint>
 
@@ -157,10 +158,11 @@ Pub<LevelsSnap> g_levels;
 std::atomic<bool> g_any{false};          // the tree has shadow nodes
 std::atomic<bool> g_guard_on{false};     // kiln#393: pre-unlock guard callback registered
 struct GuardSnap {
+    KilnOwner owner = 0;
     KilnSkillsUnlockGuardFn cb = nullptr;
     void* user = nullptr;
 };
-Pub<GuardSnap> g_guard;
+std::atomic<std::shared_ptr<const GuardSnap>> g_guard;
 std::mutex g_refusal_mu;
 std::vector<KilnSkillsUnlockRefusal> g_refusals;  // ring of 64
 uint64_t g_refusal_seq = 0;
@@ -201,8 +203,8 @@ bool check_unlock_guard(uint64_t key, uint32_t node, uint8_t cur_level, uint8_t 
                         bool is_shadow, std::string* out_reason) {
     if (!g_guard_on.load(std::memory_order_acquire) || t_force_unlock > 0 || !key || (key >> 32) != KILN_WORLD_SERVER)
         return true;
-    const GuardSnap* gs = g_guard.get();
-    if (!gs || !gs->cb) return true;
+    const auto gs = g_guard.load();
+    if (!gs || !gs->cb || kiln::retire::gone(gs->owner)) return true;
     char reason_buf[192] = {};
     bool faulted = false;
     const int32_t allow = call_guard_seh(gs->cb, static_cast<uint32_t>(key >> 32), static_cast<KilnEntity>(key & 0xffffffffu),
@@ -1617,7 +1619,7 @@ bool init(const KilnApi* api, KilnOwner owner) {
     {
         std::lock_guard lock(g_mu);
         g_guard_on.store(false, std::memory_order_release);
-        g_guard.publish(std::make_unique<GuardSnap>());
+        g_guard.store(nullptr);
         g_pool_any.store(false, std::memory_order_release);
         g_client_pool_any.store(false, std::memory_order_release);
         g_pool_wait.store(false, std::memory_order_release);
@@ -2425,7 +2427,22 @@ KilnResult t_is_unlocked(KilnEntity e, uint32_t node, int32_t* unlocked, int32_t
     return KILN_OK;
 }
 
-KilnResult t_set_unlock_guard(KilnOwner, KilnSkillsUnlockGuardFn cb, void* user) {
+void finish_guard_retirement(KilnOwner) { sync_shadow_hooks(); }
+
+void retire_guard(KilnOwner owner) {
+    {
+        std::lock_guard lock(g_mu);
+        const auto guard = g_guard.load();
+        if (!guard || guard->owner != owner) return;
+        g_guard_on.store(false, std::memory_order_release);
+        g_guard.store(nullptr);
+        sync_shadow_active_locked();
+    }
+    // Unsubscribing from the game hooks can drain a running guard. Never do that in the observer.
+    kiln::retire::defer<&finish_guard_retirement>(g_api, g_owner, owner);
+}
+
+KilnResult t_set_unlock_guard(KilnOwner owner, KilnSkillsUnlockGuardFn cb, void* user) {
     if (cb && !g_level.load(std::memory_order_acquire)) return KILN_ERR_UNAVAILABLE;
     bool was_server = false;
     bool was_client = false;
@@ -2433,10 +2450,12 @@ KilnResult t_set_unlock_guard(KilnOwner, KilnSkillsUnlockGuardFn cb, void* user)
         std::lock_guard lock(g_mu);
         was_server = g_shadow_active.server();
         was_client = g_shadow_active.client();
-        auto snap = std::make_unique<GuardSnap>();
+        if (cb && kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
+        auto snap = std::make_shared<GuardSnap>();
+        snap->owner = owner;
         snap->cb = cb;
         snap->user = user;
-        g_guard.publish(std::move(snap));
+        g_guard.store(std::move(snap));
         g_guard_on.store(cb != nullptr, std::memory_order_release);
         sync_shadow_active_locked();
     }

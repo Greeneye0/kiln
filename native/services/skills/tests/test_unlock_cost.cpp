@@ -2048,6 +2048,14 @@ void kiln393_pre_unlock_guard_allows_cancels_and_respects_force() {
     CHECK(hk_set(S, p.list, false, TREE));
     CHECK(gs.calls == 5 && level_of(key_of(KILN_WORLD_SERVER, kPlayer), S) == 0);
 
+    // Revocation may land between hook entry and the guard. No further callback or late registration.
+    CHECK(t_set_unlock_guard(987654, cb, &gs) == KILN_OK);
+    kiln::retire::mark(987654);
+    std::string reason;
+    CHECK(check_unlock_guard(key_of(KILN_WORLD_SERVER, kPlayer), S, 0, 1, 1, true, &reason) && gs.calls == 5);
+    retire_guard(987654);
+    CHECK(!g_guard_on.load() && t_set_unlock_guard(987654, cb, &gs) == KILN_ERR_REVOKED);
+
     // clearing shadow tree and guard disarms hooks cleanly
     set_tree({}, {});
     CHECK(t_set_unlock_guard(1, nullptr, nullptr) == KILN_OK);

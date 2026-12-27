@@ -13,5 +13,6 @@ KilnResult init(const KilnApi* api, KilnOwner owner);
 void warn_if_overfull(uint32_t nodes, uint32_t roots);
 // on_ready: the world events that end a copy and a waiting glide.
 void ready();
+void retire(KilnOwner owner);
 
 }  // namespace kiln::skills::canvas

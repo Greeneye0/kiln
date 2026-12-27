@@ -18,6 +18,7 @@
 //    guard then repairs the joining character's list by the game's own join-check rules (save_repair.h) instead of letting the
 //    game reset the whole tree.
 //  - Every game call and memory read is SEH-guarded; a fault turns that part off (logged).
+#include "../owner_retire.h"
 #include "kiln_mod_files.hpp"
 #include <windows.h>
 
@@ -950,6 +951,8 @@ void report_late() {
 }
 
 std::mutex g_prepare_mu;
+std::recursive_mutex g_prepare_call;  // explicit replacement drains the previous call, retirement never does
+KilnOwner g_prepare_owner = 0;
 void(KILN_CALL* g_prepare_cb)(void*) = nullptr;
 void* g_prepare_user = nullptr;
 std::atomic<bool> g_prepared{false};
@@ -958,12 +961,21 @@ std::atomic<bool> g_prepared{false};
 // base_tree, define/edit, and set labels safely). Idempotent across before_load and t_resource(0/3).
 void run_prepare_once() {
     if (g_prepared.load(std::memory_order_acquire)) return;
-    std::lock_guard lock(g_prepare_mu);
-    if (g_prepared.load(std::memory_order_relaxed)) return;
-    auto cb = g_prepare_cb;
-    void* user = g_prepare_user;
-    if (!cb) return;
-    g_prepared.store(true, std::memory_order_release);
+    std::lock_guard call(g_prepare_call);
+    decltype(g_prepare_cb) cb;
+    void* user;
+    KilnOwner owner;
+    {
+        std::lock_guard lock(g_prepare_mu);
+        if (g_prepared.load(std::memory_order_relaxed) || !g_prepare_cb) return;
+        owner = g_prepare_owner;
+        cb = g_prepare_cb;
+        user = g_prepare_user;
+        g_prepare_cb = nullptr;
+        g_prepare_user = nullptr;
+        g_prepared.store(true, std::memory_order_release);
+    }
+    if (kiln::retire::gone(owner)) return;
     try {
         cb(user);
     } catch (...) {
@@ -2453,8 +2465,24 @@ KilnResult KILN_CALL t_base_tree(char* buf, size_t cap, size_t* out_len) {
     return fill_r(buf, cap, out_len, snap.dump());
 }
 
-KilnResult KILN_CALL t_set_prepare_callback(KilnOwner, void(KILN_CALL* cb)(void*), void* user) {
+void KILN_CALL owner_retiring(KilnOwner owner, void*) {
+    kiln::retire::mark(owner);
+    {
+        std::lock_guard lock(g_prepare_mu);
+        if (g_prepare_owner == owner) {
+            g_prepare_cb = nullptr;
+            g_prepare_user = nullptr;
+        }
+    }
+    shadow::retire_guard(owner);
+    canvas::retire(owner);
+}
+
+KilnResult KILN_CALL t_set_prepare_callback(KilnOwner owner, void(KILN_CALL* cb)(void*), void* user) {
+    std::lock_guard call(g_prepare_call);
     std::lock_guard lock(g_prepare_mu);
+    if (cb && kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
+    g_prepare_owner = owner;
     g_prepare_cb = cb;
     g_prepare_user = user;
     return KILN_OK;
@@ -2725,11 +2753,13 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     if (api->abi_version != KILN_ABI_VERSION || api->size < sizeof(KilnApi)) return KILN_ERR_UNAVAILABLE;
     g_api = api;
     g_owner = owner;
+    kiln::retire::attach(api, owner, &owner_retiring);
     gf::bind_from(api);
     info->id = kstr(KILN_SKILLS_SERVICE);
     info->version = KilnStr{"1", 1};
     info->on_ready = &on_ready;
     info->on_unload = [](void*) {
+        kiln::retire::shut_down();
         look::shutdown_labels();
         purchase_burst::shutdown();  // KR-G3ZC: Kiln's two bytes back while they still read what Kiln wrote
     };
