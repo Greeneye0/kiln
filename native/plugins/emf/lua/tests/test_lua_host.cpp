@@ -68,7 +68,9 @@ TEST_CASE("lua host: sandbox: a __gc finalizer works, and the log says once that
                              "collectgarbage()\ncollectgarbage()\n"
                              "local t = setmetatable({}, {__index = {word = 'meta'}})\nemf.log('index says', t.word)\n"
                              "assert(getmetatable(t).__index.word == 'meta')\n"
-                             "assert(not pcall(setmetatable, 1, {}))\n");
+                             "assert(not pcall(setmetatable, 1, {}))\n"
+                             "assert(type(getmetatable(io.stdout)) ~= 'table', 'file finalizer exposed')\n"
+                             "assert(io.type(io.stdout) == 'file')\n");
     add_script(r.dir, "none", "setmetatable({}, {__mode = 'k'})\nsetmetatable({}, nil)\nemf.log('no finalizer here')\n");
     Host host(&r.api, r.dir);
     host.load_all();
@@ -81,6 +83,15 @@ TEST_CASE("lua host: sandbox: a __gc finalizer works, and the log says once that
     CHECK(told == 1);
     CHECK(host.status("fin") == "running");
     CHECK(host.status("none") == "running");
+}
+
+TEST_CASE("lua host: the world metatable used again next tick cannot acquire a finalizer") {
+    Rig r(L"worldmeta");
+    add_script(r.dir, "meta", "emf.on_tick(function(w) assert(type(getmetatable(w)) ~= 'table') end)\n");
+    Host host(&r.api, r.dir);
+    host.load_all();
+    host.tick(kServer);
+    CHECK(host.status("meta") == "running");
 }
 
 TEST_CASE("lua host: a mod id that ends in a dot is refused (Windows has one folder for abc. and abc)") {
