@@ -82,8 +82,10 @@ def rel_target(image, at):
 class Names(unittest.TestCase):
     def test_shroud_map_and_loot_calls(self):
         shared = {"world.shroudStep#update": "world.shroudUpdate", "world.shroudCreate#update": "world.shroudUpdate",
+                  "world.shroudRootGone#clear": "world.shroudSet",
                   "build.tileReads#firstPoll": "build.tilePoll", "build.tileReads#nextPoll": "build.tilePoll"}
         client = {"world.shroudClientStep#update": "world.shroudUpdate", "ui.mapPictureJob#copy": "ui.mapPictureCopy",
+                  "world.shroudClientRootGone#clear": "world.shroudSet",
                   "ui.mapCanvasDraw#picture": "ui.mapPicture", "ui.survivalMeters#shroudMessage": "ui.hudShroudMessage",
                   "ui.shroudSounds#deadly": "ui.playSound", "ui.shroudSounds#enter": "ui.playSoundPaused",
                   "ui.mapInput#pinEditor": "ui.pinEditor", "ui.lootHud#itemView": "ui.itemView",
@@ -122,6 +124,8 @@ class Patterns(unittest.TestCase):
         "outline/Palette1.Group1.Group4ColourCall": "8B 53 64 E8",
         "world/PlayerSystem.UpdraftCheckCall": "B2 09 E8",
         "world/PlayerSystem.NextRowCall": "84 C0 0F 85",
+        "world/ShroudRootGone.ClearCall": "45 33 C0 48 8B 4C 24 30 8B 12 E8",
+        "world/ShroudClientRootGone.ClearCall": "45 33 C0 48 8B 4C 24 30 8B 12 E8",
         "players/ControlLocomotionSystem.GlidingCheckCall": "B2 25 E8",
         "ui/AirborneHints.CancelHintCall": "B1 17",
         "ui/PlaySelectMenu.SessionStarterTileCall": "48 B8 8A 7D 5C 07 CA D9 BD 37",
@@ -189,6 +193,23 @@ class Exe:
                     self.assertIsNone(body)  # the server's table names it and runs nothing: no name there
                 else:
                     self.assertEqual(self.rva(symbols[function]), body)
+
+    def test_only_the_remove_fog_programs_clear_the_patch_on_initialization(self):
+        # Deshrouded 1.1.0 (MIT, Copyright (c) 2026 Greeneye0). Only these callers
+        # read the id from the entity and clear r8d before calling the setter.
+        expected = {"world/ShroudRootGone": ("server_remove_fog_init", 0x34D9DF if self.side == "client" else 0x10AFCF)}
+        if self.side == "client":
+            expected["world/ShroudClientRootGone"] = ("client_remove_fog_init", 0x30976F)
+        setter = self.rva("world/ShroudSet")
+        prefix = bytes.fromhex("48 8B 54 24 28 45 33 C0 48 8B 4C 24 30 8B 12 E8")
+        lo, size = self.image.sections[".text"]
+        sites = {m.end() - 1 for m in re.compile(re.escape(prefix)).finditer(self.image.img, lo, lo + size)
+                 if rel_target(self.image, m.end() - 1) == setter}
+        self.assertEqual({at for _, at in expected.values()}, sites)
+        for symbol, (program, at) in expected.items():
+            with self.subTest(program):
+                self.assertEqual(program_body(self.image, program), self.rva(symbol))
+                self.assertEqual(at, self.rva(symbol + ".ClearCall"))
 
     def test_no_two_names_share_a_call(self):
         at = {}
