@@ -225,6 +225,41 @@ struct PolicySnapshot {
     }
 };
 
+// The buffs an enabled InteractionLock or an equipped item asks for: read from every template and item.
+struct PolicyKeys {
+    std::unordered_set<uint32_t> interaction, preflight;
+    bool operator==(const PolicyKeys&) const = default;
+};
+
+// Reading them takes 9 to 16 ms on a server, so while a world runs it is spread over its steps: step() visits at most `budget`
+// entries. want() asks for a pass; asked again during one, another follows it, so a change is never missed and a mod that
+// changes a template in every step cannot keep a pass from ending. Pre only.
+class KeyScan {
+   public:
+    void want() { wanted_ = true; }
+    bool idle() const { return !wanted_ && !running_; }
+    void reset() { wanted_ = running_ = false, at_ = 0, next_ = {}; }
+    // begin() -> size_t: the entries of a new pass; visit(size_t entry, PolicyKeys&). True when a pass ended: take() has it.
+    template <class Begin, class Visit>
+    bool step(size_t budget, Begin&& begin, Visit&& visit) {
+        if (!running_) {
+            if (!wanted_) return false;
+            wanted_ = false, running_ = true, at_ = 0, next_ = {};
+            total_ = begin();
+        }
+        for (; budget && at_ < total_; --budget) visit(at_++, next_);
+        if (at_ < total_) return false;
+        running_ = false;
+        return true;
+    }
+    PolicyKeys take() { return std::exchange(next_, {}); }
+
+   private:
+    bool wanted_ = false, running_ = false;
+    size_t at_ = 0, total_ = 0;
+    PolicyKeys next_;
+};
+
 // Bounded 64-entry refusal ring (kiln_buff_room.h: newest 64 kept, oldest overwritten). Thread-safe on any thread.
 class RefusalRing {
    public:
