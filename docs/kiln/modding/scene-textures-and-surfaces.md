@@ -288,6 +288,61 @@ The view never falls back to a HUD screenshot. The server and other clients,
 including older versions, receive nothing. Visibility in a live game still
 needs checking.
 
+## Read a patch of terrain (since 1.0)
+
+In a loaded world, keep a watch on a box in world metres. Read it later, as the
+client builds terrain. This example draws one triangle where the first solid
+corner meets three empty neighbours. It uses the finished scene colour, before
+the HUD. Choose your own density threshold, materials and surface algorithm.
+
+```csharp
+using System.Numerics;
+public TerrainRegion Watch(Vector3 at) => Render.WatchTerrain(at - new Vector3(12), at + new Vector3(12));
+public SceneMesh? DrawCorner(TerrainRegion watch)
+{
+    foreach (var c in watch.Read().Chunks)
+    {
+        if (c.SizeX < 2 || c.SizeY < 2 || c.SizeZ < 2) continue;
+        int y = c.SizeX, z = y * c.SizeY;
+        float D(int i) => c.Samples.Span[i] >> 8;
+        if (D(0) < 128 || D(1) >= 128 || D(y) >= 128 || D(z) >= 128) continue;
+        MeshVertex Edge(int i, Vector3 v) => new(c.Origin + v * (.5f * (D(0) - 128) / (D(0) - D(i))), Vector2.Zero, Vector4.One);
+        return Render.DrawMesh([Edge(1, Vector3.UnitX), Edge(y, Vector3.UnitY), Edge(z, Vector3.UnitZ)],
+            [0, 1, 2], Matrix4x4.Identity, stage: MeshStage.AfterScene);
+    }
+    return null;
+}
+```
+
+Keep the returned mesh and dispose it before drawing a replacement. Dispose the
+watch when finished. Both end on unload or world exit. Open a new watch on rejoin.
+
+- Each chunk is a **whole grid** touching your box. Its first sample is at
+  `Origin`. Add half a metre per step on each axis. At index
+  `x + SizeX * (y + SizeY * z)`, the low byte is the material and the high
+  byte is density. `AgeMilliseconds` is its age when you called `Read`.
+  You can keep a snapshot across later updates.
+- A watch requests one local rebuild per revision. `Refreshed` means the request
+  went through. Workers can still be busy or the client may have no terrain
+  loaded there. Use `refresh: false` to collect only ordinary reads. `Detail`
+  explains a wait or why only passive reads are possible. A zero `Revision`
+  means the watch has ended or could not start.
+- `Update(minimum, maximum)` starts over, even for the same box. A change of
+  terrain source also invalidates the old grids. A failed update leaves the
+  previous box in place. Read occasionally, since each read copies the data.
+  Don't call `Update` every frame: each revision with a refresh has the client
+  build that patch of ground again.
+- The fixture uses a 24 metre box. Larger boxes work with a warning and can
+  cost more frame time. Each watch reserves `capacityBytes` (8 MiB by default).
+  Budget 32 bytes per chunk plus two per sample, rounded up to eight bytes.
+  Check `Omitted` and `LastOmission` for failed reads or missed grids. If the
+  buffer fills, open a new watch with more space or try a smaller box.
+
+This sees the local client's terrain. A dedicated server has no renderer.
+There is no network traffic, so a 1.0 client can use it with a 33.x server
+and a 33.x client stays unchanged on a 1.0 server. Live terrain and refresh
+cost have yet to be checked in the game.
+
 ## Watch for a drawing stage (native, since 1.0)
 
 For a native mod with the client's `KilnRenderApi`, keep a watch across frames.

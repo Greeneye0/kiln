@@ -11,6 +11,58 @@ namespace Kiln.TestKit.Tests;
 public sealed class RenderTextureFakeTests
 {
     [Fact]
+    public void TerrainCopiesGridsAndDrawsACornerInCompletedColour()
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<TkFakesMod>();
+        kiln.Step();
+        var watch = kiln.As(mod, () => Render.WatchTerrain(new(-12), new(12), capacityBytes: 48, displayName: "Hill"));
+        var passive = kiln.As(mod, () => Render.WatchTerrain(Vector3.Zero, Vector3.One, refresh: false));
+        Assert.Equal("Hill", watch.DisplayName);
+        Assert.False(kiln.As(mod, passive.Read).Refreshed);
+        ushort[] samples = [0xff17, 0, 0, 0, 0, 0, 0, 0];
+        kiln.SupplyTerrainChunk(-4, 0, 1, 2, 2, 2, samples);
+        samples[0] = 0;
+        kiln.SupplyTerrainChunk(0, 0, 0, 2, 2, 2, samples);
+        kiln.Step();
+        var snapshot = kiln.As(mod, watch.Read);
+        Assert.True(snapshot.RefreshRequested && snapshot.Refreshed);
+        Assert.Equal((1ul, 48, new Vector3(-12), new Vector3(12)),
+            (snapshot.Omitted, snapshot.CapacityBytes, snapshot.Minimum, snapshot.Maximum));
+        Assert.Contains("full", snapshot.LastOmission);
+        Assert.Equal(Vector3.Zero, Assert.Single(kiln.As(mod, passive.Read).Chunks).Origin);
+        var grid = Assert.Single(snapshot.Chunks);
+        Assert.True(grid.AgeMilliseconds > 0);
+        Assert.Equal(new Vector3(-2, 0, .5f), grid.Origin);
+        Assert.Equal((ushort)0xff17, grid.Samples.Span[0]);
+        MeshVertex Edge(int i, Vector3 axis)
+        {
+            float a = grid.Samples.Span[0] >> 8, b = grid.Samples.Span[i] >> 8;
+            return new(grid.Origin + axis * (.5f * (a - 128) / (a - b)), Vector2.Zero, Vector4.One);
+        }
+        var mesh = kiln.As(mod, () => Render.DrawMesh([Edge(1, Vector3.UnitX), Edge(grid.SizeX, Vector3.UnitY),
+            Edge(grid.SizeX * grid.SizeY, Vector3.UnitZ)], [0, 1, 2], Matrix4x4.Identity, stage: MeshStage.AfterScene));
+        kiln.Step();
+        var draw = kiln.As(mod, mesh.Read);
+        Assert.True(draw.Drawn);
+        Assert.Equal(MeshStage.AfterScene, draw.Effective);
+        kiln.SupplyTerrainChunk(-4, 0, 1, 2, 2, 2, samples);
+        Assert.Equal((ushort)0, Assert.Single(kiln.As(mod, watch.Read).Chunks).Samples.Span[0]);
+        Assert.Equal((ushort)0xff17, grid.Samples.Span[0]);
+        Assert.False(kiln.As(mod, () => watch.Update(Vector3.Zero, Vector3.Zero)));
+        Assert.Equal(snapshot.Revision, kiln.As(mod, watch.Read).Revision);
+        Assert.True(kiln.As(mod, () => watch.Update(-Vector3.One, Vector3.One, false)));
+        var updated = kiln.As(mod, watch.Read);
+        Assert.Empty(updated.Chunks);
+        Assert.Equal((snapshot.Revision + 1, 0ul, false), (updated.Revision, updated.Omitted, updated.RefreshRequested));
+        kiln.As(mod, watch.Dispose);
+        kiln.As(mod, watch.Dispose);
+        Assert.Equal(0ul, kiln.As(mod, watch.Read).Revision);
+        kiln.As(mod, passive.Dispose);
+        kiln.As(mod, mesh.Dispose);
+    }
+
+    [Fact]
     public void SceneMeshReplacementIsIndependentAndOwned()
     {
         using var kiln = new KilnHarness();

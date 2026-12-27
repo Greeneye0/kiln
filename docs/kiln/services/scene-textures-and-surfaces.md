@@ -43,6 +43,44 @@ cooked stages through the render table. Its status is local to the model.
 Hosted worlds work like any client: a host's game client draws its own surfaces and captures its own frame. Nothing here
 runs on a server, touches the server world, replicates, or changes what the server streams or makes relevant.
 
+## Terrain regions (since 1.0)
+
+[Render.WatchTerrain](../modding/scene-textures-and-surfaces.md#read-a-patch-of-terrain-since-10)
+uses the last two entries of `kiln.render` v9. Check for 560 bytes and both
+function pointers. On an older host the managed watch explains the missing
+observer. Dedicated servers have no terrain renderer.
+
+1. Set `KilnTerrainRequest.size`, two finite increasing corners in metres,
+   a positive byte capacity and `refresh` (0 or 1). Call `terrain_watch`
+   with handle zero to create a watch or its current handle to replace the
+   request. Each successful call starts a fresh revision. Large boxes warn
+   above the 24 metre fixture size. A refused update preserves the old watch.
+2. Set `KilnTerrainSnapshot.size`. Call `terrain_read` with no data buffer
+   for status and length. Supply a buffer to get a consistent copy. Retry
+   `KILN_ERR_BUFFER_TOO_SMALL` with the watch's capacity if more grids arrived.
+   Walk `chunks` records within `bytes`. Each starts with `KilnTerrainChunk`,
+   then the product of the three extents in 16-bit samples, then padding to
+   eight bytes. The first coordinates are in half-metre cells, including
+   negative coordinates. X varies fastest. Ages are milliseconds at copy time.
+3. Pass a null snapshot to release the watch. World exit and owner retirement
+   also release it. The last release stops observation and drops both links.
+
+`render.terrain_region` observes the named worker read and the mesher's process
+call. Only a successful level-six read from the identified primary source can
+publish a grid. A replacement at the same origin supersedes stale data, even
+when the new grid no longer fits. Malformed data, failed reads and full buffers
+are counted per revision. Coarser levels, other sources and distant grids are
+ignored. The worker copies into reserved storage and calls no managed code.
+
+`render.terrain_refresh` additionally checks the process target, the boxed,
+unbounded and recursive mark calls, the root array and its stride. After the
+original process call, under the game's mesher lock, the renderer asks the game
+to revisit intersecting nodes once per revision. Missing layout evidence leaves
+the watch passive. The work grows with the roots and intersecting subtrees.
+There are no terrain edits, save changes or additional drawing hooks. Geometry
+uses the same scene mesh path as any other model. The synthetic tests exercise
+both known strides. Live frame cost and resulting pixels are unverified.
+
 ## Primary frame stages (native, since 1.0)
 
 On a client, `stages_watch` requests a mask of places in the player's own world view.

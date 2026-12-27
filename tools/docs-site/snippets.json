@@ -568,7 +568,8 @@
       "4": { "wrap": "members" },
       "5": { "wrap": "members" },
       "6": { "wrap": "members" },
-      "7": { "wrap": "members" }
+      "7": { "wrap": "members" },
+      "8": { "wrap": "members" }
     } },
     "docs/kiln/services/render-textures.md": { "cover": "listed", "fences": {
       "2": { "wrap": "members" },

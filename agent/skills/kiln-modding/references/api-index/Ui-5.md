@@ -517,9 +517,3 @@ enum: Hover, Focus, Click, Confirm, Back, Cancel, Error, Open, Close, Tab, Pane,
 - `Swapchain { get; init; } -> bool` — A swapchain of the game window exists.
 - `Width { get; init; } -> uint` — The swapchain's width in pixels.
 - `Window { get; init; } -> bool` — The game window's message handling is hooked.
-
-## UiStepper `1.0.0` — The stepper's arithmetic (`UiKit.Stepper`), for a mod that steps an amount its own way (a key of its own, a pad shortcut): the next value, whether a way is open, the...
-- `static CanStep(long value, bool up, long min, long max) -> bool` — A step that way changes `value`: false at that end of `min`..`max` (the stepper dims that button).
-- `static Next(long value, bool up, long min, long max, long step = 0, UiStepSize size = UiStepSize.Normal) -> long` — The value one press makes from `value`, kept in `min`..`max`.
-- `static RoundStep(long value) -> long` — The round step at `value` (its size): 1 below 10, 5 below 100, 50 below 1,000, 500 below 10,000, then 5,000...
-- `static SizeOf(KeyMods mods, float leftTrigger, float rightTrigger) -> UiStepSize` — The step size the keys and triggers held now ask for: Ctrl or both triggers (pulled past half) a hundred, Shift or...

@@ -887,6 +887,31 @@ typedef struct KilnRenderPhoto {
     uint32_t body, equipment, unequipped; /* fresh observations at the last check */
 } KilnRenderPhoto;
 
+/* Client terrain mesher, since 1.0. Finite, ordered world bounds in metres.
+ * capacity includes the chunk headers and padding. refresh requests one rebuild. */
+typedef struct KilnTerrainRequest {
+    uint32_t size, refresh;
+    float minimum[3], maximum[3];
+    uint64_t capacity;
+} KilnTerrainRequest;
+
+/* Each header is followed by nx*ny*nz uint16_t samples, x fastest (material in
+ * the low byte, density in the high byte), padded to an 8-byte boundary.
+ * Level 6 cells are half a metre. first is in cells relative to world zero. */
+typedef struct KilnTerrainChunk {
+    int32_t first[3];
+    uint32_t extent[3];
+    uint64_t age_ms;
+} KilnTerrainChunk;
+
+typedef struct KilnTerrainSnapshot {
+    uint32_t size, refreshed;
+    KilnTerrainRequest request;
+    uint64_t revision, bytes, chunks, omitted;
+    char detail[128];         /* source or refresh status, empty when ready */
+    char omission[128];       /* last skipped read or chunk in this revision */
+} KilnTerrainSnapshot;
+
 typedef struct KilnRenderApi {
     KilnServiceHeader header; /* { sizeof(KilnRenderApi), KILN_RENDER_VERSION } */
     KilnResult(KILN_CALL* status)(KilnRenderStatus* out);
@@ -1110,6 +1135,11 @@ typedef struct KilnRenderApi {
      * READBACK and the rectangle apply. Check out->state even on KILN_OK (busy, missing links).
      * A previous complete image stays visible until publication. Owner required on every call. */
     KilnResult(KILN_CALL* texture_photo)(KilnOwner owner, KilnHandle texture, const KilnRenderCapture* request, KilnRenderPhoto* out);
+    /* 1.0, any thread. Zero handle creates, nonzero replaces the owner's box with a fresh revision.
+     * NULL out ends the watch. NULL data reads counters and required bytes. A short buffer
+     * returns KILN_ERR_BUFFER_TOO_SMALL with updated counters and no partial records. */
+    KilnResult(KILN_CALL* terrain_watch)(KilnOwner owner, KilnHandle handle, const KilnTerrainRequest* request, KilnHandle* out);
+    KilnResult(KILN_CALL* terrain_read)(KilnOwner owner, KilnHandle handle, KilnTerrainSnapshot* out, uint8_t* data, size_t capacity);
 } KilnRenderApi;
 
 #ifdef __cplusplus
@@ -1152,7 +1182,9 @@ static_assert(sizeof(KilnRenderProbe) == 168 && offsetof(KilnRenderApi, surface_
 static_assert(sizeof(KilnRenderMesh) == 144 && sizeof(KilnRenderMeshState) == 184 && sizeof(KilnRenderMeshVertex) == 36 &&
               offsetof(KilnRenderApi, mesh_draw) == 512 && offsetof(KilnRenderApi, mesh_read) == 520);
 static_assert(sizeof(KilnRenderMaterial) == 184 && offsetof(KilnRenderApi, mesh_material) == 528 && offsetof(KilnRenderApi, texture_photo) == 536);
-static_assert(sizeof(KilnRenderPhoto) == 48 && sizeof(KilnRenderApi) == 544);
+static_assert(sizeof(KilnRenderPhoto) == 48 && offsetof(KilnRenderApi, terrain_watch) == 544);
+static_assert(sizeof(KilnTerrainRequest) == 40 && sizeof(KilnTerrainChunk) == 32 && sizeof(KilnTerrainSnapshot) == 336);
+static_assert(offsetof(KilnRenderApi, terrain_read) == 552 && sizeof(KilnRenderApi) == 560);
 static_assert(sizeof(KilnRenderStages) == 160 && offsetof(KilnRenderApi, stages_read) == 504,
               "world frame watches follow the surface probes");
 static_assert(sizeof(KilnRenderTextureReads) == 24 && offsetof(KilnRenderTextureReads, memory_bytes) == 16,

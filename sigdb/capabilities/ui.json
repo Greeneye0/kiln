@@ -1211,6 +1211,28 @@
       "confidence": "checked",
       "note": "The scene's output selector and both colour slots match. Require a completed pass before use."
     },
+    "render.terrain_region": {
+      "kind": "sigdb-feature",
+      "sides": ["client"],
+      "producer": "core",
+      "class": 1,
+      "inputs": {"capabilities": ["kiln.render"]},
+      "api": ["Render.WatchTerrain", "TerrainRegion.Read", "kiln_render.h terrain_watch", "kiln_render.h terrain_read"],
+      "evidence": ["native/services/ui/terrain_region.cpp#resolve", "native/services/ui/terrain_region.cpp#worker"],
+      "confidence": "checked",
+      "note": "The mesher's source and region spans. Copy level six on the worker only for a live request."
+    },
+    "render.terrain_refresh": {
+      "kind": "sigdb-feature",
+      "sides": ["client"],
+      "producer": "core",
+      "class": 1,
+      "inputs": {"capabilities": ["render.terrain_region"]},
+      "api": ["TerrainRegion.Update", "kiln_render.h terrain_watch"],
+      "evidence": ["native/services/ui/terrain_region.cpp#resolve", "native/services/ui/terrain_region.cpp#refresh_one"],
+      "confidence": "checked",
+      "note": "The render thread can ask for another read once per revision. The three node strides and mark targets must agree."
+    },
     "render.gpu_frames": {
       "kind": "sigdb-feature",
       "sides": [

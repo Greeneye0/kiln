@@ -99,9 +99,9 @@
     }
   },
   "declared": {
-    "symbols": 3324,
-    "constants": 3227,
-    "features": 637
+    "symbols": 3339,
+    "constants": 3234,
+    "features": 639
   },
   "features": {
     "abilities.attributes": true,
@@ -473,6 +473,8 @@
     "render.mesh_space": true,
     "render.night_fog_glow": true,
     "render.night_light": true,
+    "render.terrain_refresh": true,
+    "render.terrain_region": true,
     "repl.client": true,
     "repl.filter": true,
     "repl.messages.client": true,
@@ -1781,6 +1783,10 @@
     "quests/QuestRewardPaid": "0x420cd5",
     "quests/StaticPlayerFind": "0x1249e50",
     "quests/StaticWorldFind": "0x1249f80",
+    "region/AllMark": "0x1e48b0",
+    "region/BoxMark": "0x1e48b0",
+    "region/ChildMark": "0x1e48b0",
+    "region/Process": "0x1e2cd0",
     "render/AllocateBindlessRange": "0xfea160",
     "render/BindingLayoutCreate": "0xff97b0",
     "render/BindingLayoutRelease": "0x100f330",
@@ -4742,6 +4748,13 @@
     "quests/xp.list": "0x8",
     "quests/xplist.capacity": "0x10",
     "quests/xplist.count": "0x8",
+    "region/count": "0x398",
+    "region/nodes": "0x390",
+    "region/origin": "0x30",
+    "region/other": "0x3d0",
+    "region/pool": "0x378",
+    "region/source": "0x3c8",
+    "region/stride": "0x78",
     "render/client.cam.obj": "0x5c8",
     "render/client.cpi.aspect": "0x50",
     "render/client.cpi.camera": "0x20",
@@ -13722,6 +13735,41 @@
       "features": {
         "taming.native": "static",
         "taming.native_flow": "static"
+      }
+    },
+    "terrain-region": {
+      "level": "static",
+      "date": "2026-12-27",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@region/All": "static",
+        "@region/Box": "static",
+        "@region/Children": "static",
+        "@region/Locked": "static",
+        "@region/Origin": "static",
+        "@region/Pool": "static",
+        "@region/Ready": "static",
+        "@region/Release": "static",
+        "@region/Sources": "static",
+        "@region/Span": "static",
+        "@region/Worker": "static",
+        "region/AllMark": "static",
+        "region/BoxMark": "static",
+        "region/ChildMark": "static",
+        "region/Process": "static"
+      },
+      "constants": {
+        "region/count": "static",
+        "region/nodes": "static",
+        "region/origin": "static",
+        "region/other": "static",
+        "region/pool": "static",
+        "region/source": "static",
+        "region/stride": "static"
+      },
+      "features": {
+        "render.terrain_refresh": "static",
+        "render.terrain_region": "static"
       }
     },
     "time": {
