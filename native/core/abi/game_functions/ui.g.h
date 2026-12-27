@@ -20550,6 +20550,51 @@ inline CallResult<int32_t> invoke_for_test(void* desc, uintptr_t kiln_caller_ = 
     return invoke_for_test(bound(), desc, kiln_caller_);
 }
 
+// Text Input Dialog: Title: the call ui.textInputDialog makes to ui.nativeTextLine at one place. A wrapper has
+// ui.nativeTextLine's signature.
+struct call_titleText {
+    static constexpr const char* kName = "ui.textInputDialog#titleText";
+    static constexpr const char* kDisplayName = "Text Input Dialog: Title";
+    static constexpr const char* kCallee = "ui.nativeTextLine";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 28u}, order, fn, original, out);
+    }
+};
+
+// Text Input Dialog: Empty Field Hint: the call ui.textInputDialog makes to ui.nativeTextLine at one place. A wrapper has
+// ui.nativeTextLine's signature.
+struct call_emptyHint {
+    static constexpr const char* kName = "ui.textInputDialog#emptyHint";
+    static constexpr const char* kDisplayName = "Text Input Dialog: Empty Field Hint";
+    static constexpr const char* kCallee = "ui.nativeTextLine";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 28u}, order, fn, original, out);
+    }
+};
+
+// Text Input Dialog: Message Line: the call ui.textInputDialog makes to ui.nativeTextLine at one place. A wrapper has
+// ui.nativeTextLine's signature.
+struct call_messageLine {
+    static constexpr const char* kName = "ui.textInputDialog#messageLine";
+    static constexpr const char* kDisplayName = "Text Input Dialog: Message Line";
+    static constexpr const char* kCallee = "ui.nativeTextLine";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 30u}, order, fn, original, out);
+    }
+};
+
 // Text Input Dialog: First Field State: the call ui.textInputDialog makes to chat.textInputState at one place. A wrapper has
 // chat.textInputState's signature.
 struct call_firstFieldState {
