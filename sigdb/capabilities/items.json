@@ -3603,11 +3603,12 @@
       "hooks": [
         {"symbol": "items/UpgradeStorage", "mode": "steer", "at": "native/services/items/container_upgrade.cpp#on_request"},
         {"symbol": "items/UpgradePaid", "mode": "steer", "at": "native/services/items/container_upgrade.cpp#on_paid"},
+        {"symbol": "items/InventoryRollback", "mode": "steer", "at": "native/services/items/container_upgrade.cpp#on_rollback"},
         {"symbol": "ui/PlayerUiUpdate.StorageUpgradeCall", "mode": "steer", "at": "native/services/items/container_upgrade.cpp#offered"}
       ],
       "writes": [],
       "api": ["Kiln.Blocks.ContainerBlock.Upgrade", "Kiln.Blocks.ContainerBlock.StockUpgrade"],
-      "evidence": ["native/services/items/tests/deposit_sigdb_test.py", "native/services/items/tests/container_upgrade_test.cpp"],
+      "evidence": ["native/services/items/tests/container_upgrade_sigdb_test.py", "native/services/items/tests/container_upgrade_test.cpp"],
       "confidence": "checked"
     },
     "items.transfer": {

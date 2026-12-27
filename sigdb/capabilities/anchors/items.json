@@ -345,6 +345,9 @@
     "native/services/items/container_upgrade.cpp#on_request": [
       "void on_request(Actions"
     ],
+    "native/services/items/container_upgrade.cpp#on_rollback": [
+      "void on_rollback(gf::items::inventoryRollback::BeforeEvent"
+    ],
     "native/services/items/costs.cpp#publish": [
       "void publish(const KilnApi"
     ],

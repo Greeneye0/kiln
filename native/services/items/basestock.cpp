@@ -1132,7 +1132,7 @@ void basestock_server_closed() {
 // ---- one placed container (since 1.0; kiln.internal.containers) ----
 KilnResult basestock_set_placed(uint32_t entity, int32_t stock, int32_t deposit) {
     const uint32_t status = g_status.load();
-    if ((stock >= 0 || deposit >= 0) && !set_accepts(status, stock)) return KILN_ERR_UNAVAILABLE;
+    if (!set_accepts(status, stock)) return KILN_ERR_UNAVAILABLE;
     if (stock == 1 && !adds_apply(status)) return KILN_ERR_UNAVAILABLE;
     if (deposit >= 0 && !install_reads()) return KILN_ERR_UNAVAILABLE;
     std::lock_guard lock(g_mu);

@@ -1724,7 +1724,8 @@ Addresses are the server's unless they say client.
 
 **The slot transfer** (`0x1b77d0`) and its amount form (`0x1b7bd0`) answer 12 bytes: an error byte and how many moved.
 - Mode 0 (whole) onto **another** item changes the two stacks over: the destination's stack lands in the source slot. So a swap puts
-  an item into each of the two inventories, and both have to be asked. Mode 1 (half) and 2 (one) onto another item are an error.
+  an item into each of the two inventories, and both have to be asked. The stack key compares both the item id and its
+  item entity (`0x1b78aa` and `0x1b78b7`), so two swords of the same kind can swap. Mode 1 (half) and 2 (one) onto another item are an error.
 - Its amount form has three calls, at `0x147db6`, `0x14aba1` and `0x1a2328`. A nonzero error sends them to rollback at
   `0x147dfc`, `0x14abb9` and `0x1a2352`. The first skips its follow-up event too.
 - The other form's callers: the transfer request's handler (`0x1a1ac0`), equip (`0x1b80f0`), unequip (`0x1bcdf0`), to the action bar or backpack
@@ -1734,7 +1735,7 @@ Addresses are the server's unless they say client.
 - Kiln hides refused stacks before quick stack and move all. If a refusal still reaches the transfer, **quick stack must
   see an error**. On success it looks for another matching stack and a slot with room and can choose the unchanged pair
   again (`0x1b6e32`, back edges `0x1b6ef2`, `0x1b6fd0`, `0x1b704e`). An error exits at `0x1b71b8`. The direct request
-  rolls back at `0x1a2597` and area deposit propagates the error at `0x1b6335`. Only move all gets "nothing moved".
+  rolls back at `0x1a2597` and area deposit propagates the error at `0x1b6335` to rollback at `0x89dfa`. Only move all gets "nothing moved".
   It advances the slot and page at `0x1b7557` and `0x1b7571` regardless of the count.
 - `InventoryAddItems` (`0x1b51e0`) has 23 callers; not all were followed. A cancelled recipe's refund goes into the station's own
   inventory. No player's request was found that adds into a plain container that way.

@@ -72,7 +72,8 @@ inline uint32_t refused_item(const Stack& src, const Stack& dst, bool swap, cons
     *into_from = false;
     if (same_owner || is_empty(src)) return 0;
     if (to && !to->takes(src.item)) return src.item;
-    if (swap && from && !is_empty(dst) && dst.item != src.item && !from->takes(dst.item)) {
+    // The game's stack key includes the item entity (server 0x1b78aa). Equal kinds of equipment can still swap.
+    if (swap && from && !is_empty(dst) && (dst.item != src.item || dst.pide != src.pide) && !from->takes(dst.item)) {
         *into_from = true;
         return dst.item;
     }

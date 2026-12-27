@@ -333,12 +333,12 @@ private void MakeFoodChest(EntityId chest)
 - **Kept with the world**, for the mod that set it: back after a restart, resting while the mod isn't loaded, gone when the
   container is picked up or destroyed. `ContainerChange.Kept` says whether the world keeps it. Two mods that set the same thing on one
   container: the newer one counts, and the other when that mod leaves.
-- **The filter holds players back, not mods.** Every way a player has to put something in is checked on the server; `Items.Give` and
-  `Items.Move` are not. `Containers.Accepts(chest, item)` answers beforehand. `ContainerRefusedEvent` says who was refused what.
+- **The server checks player transfers.** A mod's own `Items.Give`, `Items.Move`, `Items.MoveAll` and the block's `DefaultLoot`
+  bypass the filter. Call `Containers.Accepts(chest, item)` first to respect it. `ContainerRefusedEvent` says who was refused what.
 - **What is inside stays inside.** A filter never moves or removes anything, and everything can be taken out.
 - **Crafting stock and area deposits need a base** around the container; the answer's message says so when there is none.
-- **Without your mod, without Kiln or with an older Kiln** the container is an ordinary one again, with all its items: the
-  settings are Kiln's data beside the save, and nothing in the save changes.
+- **Without the mod** its settings stop applying. With an older Kiln or without Kiln, the game's own chests still hold their
+  items. The game can omit a mod's custom container and its contents when its template is missing. Keep a backup before switching.
 
 A price for it, paid in the storage window: [`StockUpgrade`](world-blocks.md#a-container-that-takes-only-some-items-and-one-that-can-be-upgraded).
 

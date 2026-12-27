@@ -298,7 +298,7 @@ internal static class BaseStockNet
             {
                 var (rc, add, remove) = ListsHook?.Invoke() ?? Read();
                 now = rc == StationsNative.Ok ? new BaseStockLists(add.Take(MaxGuids).ToArray(), remove.Take(MaxGuids).ToArray()) : None;
-                if ((PlacedHook?.Invoke() ?? ContainerRules.Stock.Lists()) is { Empty: false } placed) now = now with { Placed = placed };
+                if ((PlacedHook?.Invoke() ?? ContainerRules.Lists()) is { Empty: false } placed) now = now with { Placed = placed };
                 if ((UpgradesHook?.Invoke() ?? ContainerUpgrades.Offered()) is { Empty: false } upgrades) now = now with { Upgrades = upgrades };
             }
             catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException)

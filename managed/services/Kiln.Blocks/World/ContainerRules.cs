@@ -43,7 +43,7 @@ internal interface IContainerWorld
     bool InStock(EntityId entity);
     /// <summary>The item that placed it; 0 for none.</summary>
     uint PlacedBy(EntityId entity);
-    /// <summary>The placed thing of this item at this place (1/16 m), or none.</summary>
+    /// <summary>The unique container placed by this item within one centimetre, or none.</summary>
     EntityId At(uint item, WorldPosition place);
     /// <summary>Changes when the game's item list does.</summary>
     object? ItemList { get; }
@@ -104,6 +104,8 @@ internal static class ContainerRules
     internal static IContainerStock Stock = new ContainersNative();
 
     internal static bool FiltersAvailable => Filters.Off() is null;
+
+    internal static PlacedStockLists Lists() => StockSet.Count == 0 ? PlacedStockLists.None : Stock.Lists();
 
     // ---- start ----
 
