@@ -42,6 +42,7 @@ struct Game {
     std::deque<Guid> pool;               // acquired models, stable addresses
     int held = 0, acquired = 0, released = 0, lookups = 0;
     int manager = 0;
+    int* active = &manager;
     bool waits = true, destroys = true, hidden = false;
     uint32_t next_handle = 1;
     std::function<void()> meanwhile;  // runs once in the middle of a step: another thread's set
@@ -65,7 +66,7 @@ struct Game {
     void* models(void* frame) {
         assert(frame == &bodies);
         if (auto now = std::exchange(meanwhile, nullptr)) now();
-        return &manager;
+        return active;
     }
     bool drawn(void* frame, uint32_t h, void** model, Guid* guid) {
         assert(frame == &bodies && h == bodies[drawing].handle);
@@ -84,20 +85,20 @@ struct Game {
     }
     kcm::Fit fit = kcm::kFits;
     bool ready(void* m, void* model, bool* failed) {
-        assert(m == &manager);
+        assert(m == active);
         const Guid g = *static_cast<Guid*>(model);
         *failed = broken.count(g.lo) != 0;
         return !waits || (!loading.count(g.lo) && !*failed);
     }
     void* acquire(void* m, const Guid& g) {
-        assert(m == &manager);
+        assert(m == active);
         ++acquired;
         ++held;
         pool.push_back(g);
         return &pool.back();
     }
     void release(void* m, void* model) {
-        assert(m == &manager && model);
+        assert(m == active && model);
         ++released;
         --held;
         assert(held >= 0);
@@ -884,6 +885,34 @@ void a_highlighted_piece_stays_as_chosen() {
     assert(w.game.bodies[100].model == kBlack && w.swaps == 3);
 }
 
+void a_loading_piece_never_reuses_the_last_renderers_reference() {
+    Base w(1);
+    w.game.loading.insert(kArmour.lo);
+    assert(w.choose(1, 1, kArmour) == KILN_OK);
+    w.steps(1);
+    assert(w.game.held == 1);
+    int next_manager = 0;
+    w.game.active = &next_manager;
+    w.game.held = 0;  // the old renderer is gone
+    w.game.loading.clear();
+    w.steps(12);
+    assert(w.game.acquired == 2 && w.game.released == 1 && !w.game.held);
+    assert(w.all(1, kArmour));
+}
+
+void a_world_of_loading_pieces_releases_in_bounded_passes() {
+    Base w(300);
+    w.game.loading.insert(kArmour.lo);
+    assert(w.choose(1, 300, kArmour) == KILN_OK);
+    w.steps(8);
+    assert(w.game.held == 300);
+    w.pieces.clear();
+    w.steps(1);
+    assert(w.game.released > 0 && w.game.released <= static_cast<int>(kcm::kLookAtMost));
+    w.steps(8);
+    assert(!w.game.held && w.game.released == 300 && !w.pieces.wanted());
+}
+
 // 8192 pieces, and the creatures' table keeps its own bound.
 void the_table_of_pieces_is_bounded() {
     Base w(0);
@@ -901,6 +930,8 @@ int main() {
     a_piece_that_comes_is_changed_at_once();
     a_piece_that_cannot_change_keeps_its_look();
     a_highlighted_piece_stays_as_chosen();
+    a_loading_piece_never_reuses_the_last_renderers_reference();
+    a_world_of_loading_pieces_releases_in_bounded_passes();
     the_table_of_pieces_is_bounded();
     nothing_chosen_touches_nothing();
     a_new_body_is_made_with_the_chosen_model();

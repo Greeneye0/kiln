@@ -219,6 +219,7 @@ std::string& g_wrap_detail = *new std::string;
 constexpr const char* kPrograms[] = {"dynamic_render_model", "move_model", "pose_model_2", "static_render_model"};
 constexpr int32_t kMove = 1, kPose = 2, kStatic = 3;
 KilnResult g_static_wrap = KILN_OK;  // what a stage on static_render_model gets
+KilnResult g_move_wrap = KILN_OK;
 struct Wrap {
     KilnHandle handle;
     int32_t program, stage;
@@ -260,6 +261,7 @@ void fake_wraps() {
                                    KilnWrapStageFn fn, void* user, KilnHandle* out) -> KilnResult {
         assert(owner == kVisuals && kind == KILN_WORLD_CLIENT && (program == kMove || program == kPose || program == kStatic) && fn);
         if (program == kStatic && g_static_wrap != KILN_OK) return g_static_wrap;
+        if (program == kMove && g_move_wrap != KILN_OK) return g_move_wrap;
         g_wraps.push_back({g_next_wrap, program, stage, fn, user});
         *out = g_next_wrap++;
         return KILN_OK;
@@ -1500,6 +1502,15 @@ void piece_off() {
     assert(w.game.wears(kOwnModel) && !w.game.made && ask() == KILN_OK);
     stop();
 }
+void piece_no_move() {
+    Piece w;
+    g_move_wrap = KILN_ERR_UNAVAILABLE;
+    assert(Piece::ask() == KILN_ERR_UNAVAILABLE);
+    assert(is(kPieceRow, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED) && on(kRow));
+    assert(g_wraps.empty() && !model_tap());
+    assert(ask() == KILN_OK && model_tap());  // a dynamic creature still works
+    stop();
+}
 void piece_blind() {
     g_model_calls = g_once_calls = true;
     g_on = On::Elsewhere;
@@ -1972,7 +1983,7 @@ int main(int argc, char** argv) {
                                                          {"piece_before", &piece_before}, {"piece_unposed", &piece_unposed},
                                                          {"piece_posed", &piece_posed}, {"piece_off", &piece_off},
                                                          {"piece_blind", &piece_blind}, {"piece_dynamic", &piece_dynamic},
-                                                         {"piece_removed", &piece_removed}};
+                                                         {"piece_removed", &piece_removed}, {"piece_no_move", &piece_no_move}};
     assert(argc == 2 && scenarios.count(argv[1]));
     scenarios.at(argv[1])();
     std::printf("visuals-ready %s: PASS\n", argv[1]);
