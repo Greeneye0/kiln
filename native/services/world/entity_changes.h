@@ -20,14 +20,14 @@ public:
         active_ = true;
         if (++epoch_ == 0) ++epoch_;
         base_seq_ = seq_;
-        active_fast_.store(true, std::memory_order_release);
+        recording_.store(0, std::memory_order_release);
         unlock();
     }
 
     void stop() noexcept {
         lock();
         active_ = false;
-        active_fast_.store(false, std::memory_order_release);
+        recording_.store(0, std::memory_order_release);
         if (++epoch_ == 0) ++epoch_;
         base_seq_ = seq_;
         unlock();
@@ -36,6 +36,7 @@ public:
     void invalidate() noexcept {
         lock();
         if (active_) {
+            recording_.store(0, std::memory_order_release);
             if (++epoch_ == 0) ++epoch_;
             base_seq_ = seq_;
         }
@@ -43,9 +44,13 @@ public:
     }
 
     void record(uint32_t entity, uint32_t kind) noexcept {
-        if (!entity || !active_fast_.load(std::memory_order_acquire)) return;
+        // Every reader starts with a full snapshot. Until the first one in this world, even
+        // a busy load needs neither a writer lock nor a ring entry. A writer waiting across
+        // an invalidation cannot append an old event to the new epoch.
+        const auto epoch = recording_.load(std::memory_order_acquire);
+        if (!entity || !epoch) return;
         lock();
-        if (active_) {
+        if (active_ && epoch == epoch_) {
             ring_[seq_ & (kCap - 1)] = {entity, kind};
             ++seq_;
         }
@@ -56,11 +61,6 @@ public:
                  uint32_t* out_count) const noexcept {
         if (!epoch || !cursor || !out_count || (capacity && !out)) return KILN_WORLD_CHANGES_INACTIVE;
         *out_count = 0;
-        if (!active_fast_.load(std::memory_order_acquire)) {
-            *epoch = 0;
-            *cursor = 0;
-            return KILN_WORLD_CHANGES_INACTIVE;
-        }
         lock();
         if (!active_) {
             *epoch = 0;
@@ -68,6 +68,8 @@ public:
             unlock();
             return KILN_WORLD_CHANGES_INACTIVE;
         }
+        if (recording_.load(std::memory_order_relaxed) == 0)
+            recording_.store(epoch_, std::memory_order_release);
         if (*epoch != epoch_ || *cursor < base_seq_ || *cursor > seq_ || (seq_ - *cursor) > kCap) {
             *epoch = epoch_;
             *cursor = seq_;
@@ -91,7 +93,7 @@ private:
     void unlock() const noexcept { lock_.clear(std::memory_order_release); }
 
     mutable std::atomic_flag lock_ = ATOMIC_FLAG_INIT;
-    std::atomic<bool> active_fast_{false};
+    mutable std::atomic<uint64_t> recording_{0};
     bool active_ = false;
     uint64_t epoch_ = 0;
     uint64_t seq_ = 0;
@@ -100,8 +102,8 @@ private:
 };
 
 inline Log& log() {
-    static auto* g = new Log();  // process-wide, never destroyed (no exit-order hazard)
-    return *g;
+    static constinit Log g;  // no allocation or dynamic initializer on a program worker
+    return g;
 }
 
 }  // namespace kw::entity_changes

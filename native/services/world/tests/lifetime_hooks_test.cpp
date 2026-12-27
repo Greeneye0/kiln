@@ -270,7 +270,13 @@ int main(int argc, char**) {
     entry.fresh = 0;
     assert(gf::world::entityMapEmplace::invoke_for_test(map, &entry, &id).ok());
     assert(kw::lifetime_current(id, &serial) == KILN_OK && rehosted != serial);
+    assert(kw::c_read(&ch_epoch, &ch_cursor, ch_buf, 16, &ch_n) == KILN_WORLD_CHANGES_RESYNC);
+    uint64_t second_epoch = ch_epoch, second_cursor = ch_cursor;
     auto result = gf::world::entityRetire::invoke_for_test(reinterpret_cast<void*>(storage), &id, 0);
+    assert(kw::c_read(&ch_epoch, &ch_cursor, ch_buf, 16, &ch_n) == KILN_WORLD_CHANGES_OK &&
+           ch_n == 1 && ch_buf[0].entity == id && ch_buf[0].kind == KILN_WORLD_CHANGE_RETIRED);
+    assert(kw::c_read(&second_epoch, &second_cursor, ch_buf, 16, &ch_n) == KILN_WORLD_CHANGES_OK &&
+           ch_n == 1 && ch_buf[0].entity == id && ch_buf[0].kind == KILN_WORLD_CHANGE_RETIRED);
     assert(result.ok() && result.value == 47);
     assert(kw::lifetime_current(id, &serial) == KILN_ERR_NOT_FOUND);
 
@@ -363,6 +369,8 @@ int main(int argc, char**) {
     assert(kw::lifetime_refusal());
     assert(kw::lifetime_current(id, &serial) == KILN_ERR_UNAVAILABLE);
     assert(kw::lifetime_suspended() && withdrawn.empty());
+    assert(kw::c_read(&ch_epoch, &ch_cursor, ch_buf, 16, &ch_n) == KILN_WORLD_CHANGES_INACTIVE &&
+           !ch_epoch && !ch_cursor && !ch_n);
     if (process_side == KILN_SIDE_CLIENT) stop(KILN_WORLD_SERVER, kw::g_world.load());
     else kw::lifetime_pre();
     assert(lifetime_state == KILN_CAP_UNAVAILABLE && lifetime_reports == 2);

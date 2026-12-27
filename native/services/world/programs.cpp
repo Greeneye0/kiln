@@ -1497,7 +1497,7 @@ void* queue_push(KilnProgramCtx* c, uint8_t kind, uint32_t size, KilnEntity enti
                  kind, size, entity, static_cast<int>(res.status));
         return nullptr;
     }
-    if (kind == 3 && entity != 0 && t_side_kind == 0)
+    if (res.value && kind == 3 && entity != 0 && t_side_kind == 0)
         entity_changes::log().record(entity, KILN_WORLD_CHANGE_COMPONENT_ADDED);
     return res.value;
 }
