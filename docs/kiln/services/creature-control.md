@@ -700,7 +700,7 @@ steps later. For a flight started with `StartFlight` the first answer is always 
 | `NotLoaded` | the place isn't loaded, or what stands there isn't known |
 | `TooFar` | the site is more than 3 m aside or 32 m down |
 | `Uneven` | the creature couldn't stand there: steeper than 45 degrees (less for one that slides earlier), or an edge or a step higher than it climbs under its feet. `Settle` only |
-| `Blocked` | a wall, a tree, a rock, a creature or a player is in the space the body needs. The flyer, its rider and what is attached to it don't count. `Settle` only |
+| `Blocked` | a wall, a tree, a rock, a creature or a player is in the space the body needs. The flyer, its rider and what is attached to it don't count, and neither do the hit shapes and other parts the game keeps as entities under them (since 0.2.0-dev.33.37; before, the chest and wings of a vulture blocked its own landing about 1.3 m above the ground). `Settle` only |
 | `Water` | water. Where the server can't read water this check is skipped and `WaterChecked` is false |
 | `Unavailable` | landing is off here, or this creature can't land this way |
 | `NoAuthority` | no such lease, or not yours |
