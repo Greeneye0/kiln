@@ -762,6 +762,24 @@ int main(int argc, char** argv) {
         CHECK(std::all_of(px, px + size_t(W) * H * 4, [](uint8_t b) { return b == 0; }));
         surface::destroy_gpu(sg);
 
+        // A 9 m object in front of a 10 m wall. Neither surface crosses a 9.5 m sphere near
+        // screen centre. Interpolating across the step would paint a line in empty space.
+        const auto between = ring(0, 0, 0, 9.5f);
+        std::memcpy(vertex_map, &between, sizeof between);
+        dr.opt.flags = KILN_RENDER_FACES_RINGS;
+        pk.jitter_x = 0.25f, pk.jitter_y = -0.25f;
+        for (bool horizontal : {true, false}) {
+            for (uint32_t y = 0; y < jdh; ++y)
+                for (uint32_t x = 0; x < jdw; ++x)
+                    dm[y * jdw + x] = (horizontal ? y < jdh/2 : x < jdw/2) ? raw(1.0f / 9) : d_wall;
+            draw_and_read(ring_pipe, push_of(cam0, fr, dr, pk));
+            int phantom = 0;
+            for (int y = H/2 - 20; y < int(H/2) + 20; ++y)
+                for (int x = W/2 - 20; x < int(W/2) + 20; ++x) phantom += alpha(x, y) != 0;
+            std::printf("rings_gpu: line between two walls (%s): %d stray pixels\n", horizontal ? "horizontal" : "vertical", phantom);
+            CHECK(phantom == 0);
+        }
+
         // G3. Jittered foreground box in front of a filled ring on the wall (rings.frag discontinuity filter).
         const KilnRenderRing r0 = ring(0, 0, 10, 4.0f, 3.0f, 1.0f);
         std::memcpy(vertex_map, &r0, sizeof r0);

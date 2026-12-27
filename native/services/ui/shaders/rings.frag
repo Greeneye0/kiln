@@ -83,7 +83,14 @@ void main() {
     float reach = 0.5 * width + 1.0 + 1.5 / min(p.scale.x, p.scale.y);
 
     // Smooth surface across the 4x4: bilinear raw depth at v = u + J reconstructs the exact unjittered plane at u.
-    if (d_min > 0.0 && d_max <= 1.15 * d_min) {
+    // Even a small jump between two surfaces can put the interpolated point on a nonexistent ring.
+    // On a plane, raw depth changes at a constant rate along each row and column. Check the four
+    // middle texels against their neighbours, allowing small curvature and rounding.
+    vec4 mid = vec4(d00.y, d10.x, d01.z, d11.w);
+    vec4 sides = vec4(d00.x, d10.y, d01.w, d11.z);
+    vec4 ends = vec4(d00.z, d10.w, d01.y, d11.x);
+    vec4 bend = max(abs(sides + mid.yxwz - 2.0 * mid), abs(ends + mid.zwxy - 2.0 * mid));
+    if (d_min > 0.0 && d_max <= 1.15 * d_min && all(lessThanEqual(bend, vec4(0.001 * d_max)))) {
         float d_u = mix(mix(d00.y, d10.x, f.x), mix(d01.z, d11.w, f.x), f.y);
         vec3 at = place(u, d_u);
         float here = distance(at, v_center);
