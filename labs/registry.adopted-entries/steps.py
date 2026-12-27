@@ -141,7 +141,9 @@ def live_edit_ok(record):
     if e is None:
         return j
     j.same("change_ok", e.get("change_ok", seen.MISSING), True)
+    j.same("change_outcome", e.get("change_outcome", seen.MISSING), "Applied")
     j.same("revert_ok", e.get("revert_ok", seen.MISSING), True)
+    j.same("revert_outcome", e.get("revert_outcome", seen.MISSING), "Reverted")
     j.same("reg_before_dur", e.get("reg_before_dur", seen.MISSING), 180.0)
     j.same("reg_after_dur", e.get("reg_after_dur", seen.MISSING), 321.0)
     j.same("reg_reverted_dur", e.get("reg_reverted_dur", seen.MISSING), 180.0)

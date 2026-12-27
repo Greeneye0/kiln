@@ -432,6 +432,7 @@ public sealed class AdoptProbeMod : Mod
             s.Buffs[buffId].Duration = TimeSpan.FromSeconds(321);
             s.Items[itemId].Rarity = RegistryRarity.Epic;
         });
+        var changeRes = change.Result;
         await Steps(5);
 
         Registries.Read(s =>
@@ -453,9 +454,9 @@ public sealed class AdoptProbeMod : Mod
 
         Say("LIVE_EDIT", new JsonObject
         {
-            ["change_ok"] = change.Result.Ok,
-            ["change_outcome"] = change.Result.Outcome.ToString(),
-            ["change_reason"] = change.Result.Reason,
+            ["change_ok"] = changeRes.Ok,
+            ["change_outcome"] = changeRes.Outcome.ToString(),
+            ["change_reason"] = changeRes.Reason,
             ["revert_ok"] = revert.Ok,
             ["revert_outcome"] = revert.Outcome.ToString(),
             ["revert_reason"] = revert.Reason,
