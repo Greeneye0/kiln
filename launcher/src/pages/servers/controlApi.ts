@@ -191,6 +191,7 @@ export interface HostTask {
   progress?: number | null;
   message?: string | null;
   result?: unknown;
+  error?: { code?: string; detail?: unknown } | null;
   by?: string | null;
   started?: string | null;
   ended?: string | null;

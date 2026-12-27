@@ -51,11 +51,14 @@ function Loading({ q, lines = 3 }: { q: { isFetching: boolean; failureReason: un
 }
 
 /** runTask with the failure said in plain words (controlFailure). */
-export async function controlRunTask<R>(start: () => Promise<string>, opts: { done?: string; failed: string }): Promise<R> {
+export async function controlRunTask<R>(start: () => Promise<string>, opts: { done?: string; failed: string; onRefused?: (task: HostTask) => void }): Promise<R> {
   try {
     return await runTask<R>(start, { done: opts.done, quiet: true });
   } catch (e) {
-    if (toKilnError(e).code !== "canceled") toast.error(controlFailure(e), opts.failed);
+    const error = toKilnError(e);
+    const task = (error.detail as { task?: HostTask } | null)?.task;
+    if (opts.onRefused && task?.state === "failed" && controlTaskLeftOut([task]).length) opts.onRefused(task);
+    else if (error.code !== "canceled") toast.error(controlFailure(e), opts.failed);
     throw e;
   }
 }
@@ -83,16 +86,18 @@ function serverRef(e: LibraryEntry): LibraryRef | null {
 }
 
 /** Extracts any parts left out by a control-port `host.mods_add` task result (refused items or Docker leftOut lines). */
-function controlTaskLeftOut(tasks: (HostTask | null | undefined)[]): LeftOutPart[] {
+export function controlTaskLeftOut(tasks: (HostTask | null | undefined)[]): LeftOutPart[] {
   const out: LeftOutPart[] = [];
   for (const task of tasks) {
-    const res = task?.result as { refused?: { name?: string; why?: string | null }[]; leftOut?: string[] } | undefined;
+    const res = (task?.state === "failed" ? task.error?.detail : task?.result) as { refused?: { name?: string; why?: string | null }[]; leftOut?: string[] } | undefined;
     if (!res || typeof res !== "object") continue;
-    for (const r of res.refused ?? []) {
+    for (const r of Array.isArray(res.refused) ? res.refused : []) {
+      if (!r || typeof r.name !== "string" || (r.why != null && typeof r.why !== "string")) continue;
       const name = r.name || "mod";
       out.push({ key: `ref:${name}:${out.length}`, name, reason: r.why ?? null, source: "refused" });
     }
-    for (const line of res.leftOut ?? []) {
+    for (const line of Array.isArray(res.leftOut) ? res.leftOut : []) {
+      if (typeof line !== "string") continue;
       const sep = line.indexOf(": ");
       const name = sep > 0 ? line.slice(0, sep) : line;
       const reason = sep > 0 ? line.slice(sep + 2) : null;
@@ -160,7 +165,8 @@ export function ModsCard({ id, name, status, onRestart }: { id: string; name: st
     const paths = await pickPaths({ multiple: true, kind: "addMods", title: t("servers.control.mods.addFile"), filters: [{ name: "Mods", extensions: ["kiln", "zip", "dll"] }] });
     const completed: HostTask[] = [];
     for (const p of paths ?? []) {
-      const r = await controlRunTask<HostTask>(() => controlUploadOp(id, p, "host.mods_add", {}, t("servers.control.mods.sending", { file: p.split(/[\\/]/).pop() ?? p })), { failed: t("servers.control.mods.failed") }).catch(() => null);
+      const r = await controlRunTask<HostTask>(() => controlUploadOp(id, p, "host.mods_add", {}, t("servers.control.mods.sending", { file: p.split(/[\\/]/).pop() ?? p })),
+        { failed: t("servers.control.mods.failed"), onRefused: (task) => completed.push(task) }).catch(() => null);
       if (r) {
         completed.push(r);
         changed(t("servers.control.mods.added", { name: p.split(/[\\/]/).pop() ?? p }));
@@ -170,7 +176,8 @@ export function ModsCard({ id, name, status, onRestart }: { id: string; name: st
   };
   const addLibrary = async (refs: LibraryRef[]) => {
     setLibrary(false);
-    const r = await controlRunTask<HostTask[]>(() => controlModsAddLibrary(id, refs), { failed: t("servers.control.mods.failed") }).catch(() => null);
+    const r = await controlRunTask<HostTask[]>(() => controlModsAddLibrary(id, refs),
+      { failed: t("servers.control.mods.failed"), onRefused: (task) => setLeftOut(controlTaskLeftOut([task])) }).catch(() => null);
     if (r) {
       setLeftOut(controlTaskLeftOut(r));
       changed(t("servers.control.mods.addedMany", { count: refs.length }));
