@@ -19,8 +19,8 @@
       "properties": {
         "pointX": { "type": "number" },
         "pointZ": { "type": "number" },
-        "riseX": { "type": "number", "minimum": -3.4028234663852886e+38, "maximum": 3.4028234663852886e+38 },
-        "riseZ": { "type": "number", "minimum": -3.4028234663852886e+38, "maximum": 3.4028234663852886e+38 }
+        "riseX": { "type": "number", "description": "A finite single-precision rise in metres per metre." },
+        "riseZ": { "type": "number", "description": "A finite single-precision rise in metres per metre." }
       }
     },
     "detailCentre": { "$ref": "#/$defs/position" },
