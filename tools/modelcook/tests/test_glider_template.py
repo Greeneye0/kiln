@@ -115,7 +115,7 @@ class Template(unittest.TestCase):
         cls.rest = anim.parse_default_pose(raw)
         k.put(T.SKELETON, "keen::ModelHierarchyResource", raw)
         # a wing at rest on the skeleton, as a modder's is stored
-        verts, idx = P.tubes(P.rest(), P.blended)
+        verts, idx = P.tubes(P.rest(), lambda j, height, rnd: P.one_bone(j, height, rnd) if j == COUNT - 1 else P.blended(j, height, rnd))
         src = P.write(cls.dir / "wing.glb", P.rest(), verts, idx)
         _, desc, data, cls.blob, _, _ = T.cook([src], target=S.Target.from_game(cls.h, T.SKELETON))
         cls.model = Decoder(T.TYPES).decode("keen::RenderModel", data)
@@ -200,8 +200,11 @@ class Template(unittest.TestCase):
                 there = D._gltf_world(doc, over)
                 for j, w in zip(doc.doc["skins"][0]["joints"], want):
                     self.assertLess(D.max_distance([S._mirror(there[j])[:3]], [w[:3]]), 1e-4, (name, f, j))
-                # the wing in the file is bound in the middle of the loop, so a vertex between two bones goes a hair another way than the game's, which is bound at rest
-                self.assertLess(D.max_distance([D.gltf_posed(path, name, f / FPS)[0]], self.drawn(want)), 3e-3, (name, f))
+                # a vertex of one bone goes where the game has it. One between bones goes nearly there: the file is bound in the middle of the loop and the game at rest, and a blend of
+                # turns depends on the bind. The tube of the last joint is the one of one bone
+                shown, game = D.gltf_posed(path, name, f / FPS)[0], self.drawn(want)[0]
+                self.assertLess(D.max_distance([shown[-24:]], [game[-24:]]), 1e-4, (name, f))
+                self.assertLess(D.max_distance([shown], [game]), 0.03, (name, f))
 
     def test_a_wing_shaped_on_it_comes_back(self):
         """From the command to the finished model: the file's own wing under another name, cooked with the setting and posed as the game poses it."""

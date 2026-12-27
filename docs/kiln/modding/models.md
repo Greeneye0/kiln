@@ -298,7 +298,7 @@ A wing model for `Visual.Animated` on a glider block ([item-blocks.md](item-bloc
    - Give every stiff part (a feather, a plate) one set of weights for all its points: the middle bone `j2`, going over to the hand bone (`j6_HandL` or `j9_HandR`) the closer the part is to that hand.
    - What the hands hold is weighted to the hand bone alone.
    - A long bar is one smooth tube with weights that change along it, not a row of pieces.
-4. Look at it in motion. Set the armature to **Pose Position** and play `reference_fly`, then `reference_dive`, `reference_lean_left` and `reference_lean_right`. The dive and the leans move the hand bones a lot.
+4. Look at it in motion. Set the armature to **Pose Position** and play `reference_fly`, then `reference_dive`, `reference_lean_left` and `reference_lean_right`. The dive and the leans move the hand bones a lot. Points shared by several bones can end up a centimetre or two elsewhere in the game than in this preview; in the flying pose itself they are exact.
 5. Set the armature back to Rest Position. Delete everything named `reference_*`, the actions too: it is the game's, and `kiln pack` warns when a file still has it. Export the armature with your wing as glTF.
 6. Cook it with `"shapedInPose": true`, as in the step above. In flight the game bends the wing back to the shape you made.
 
