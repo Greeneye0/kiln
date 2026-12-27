@@ -45913,6 +45913,33 @@
               "order": null
             }
           ]
+        },
+        "items.inventoryDestroyStack": {
+          "id": 1303,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "items/InventoryDestroyStack",
+          "modes": [
+            "observe",
+            "before"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "resultOut:sretPtr@rcx",
+            "tx:opaquePtr@rdx",
+            "slot:slotId@r8"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "items.contents",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
         }
       },
       "retired": {},

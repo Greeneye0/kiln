@@ -643,6 +643,65 @@ Events.On<ItemsReceivedEvent>(e =>
   `native/plugins/emf/tests/spawn_test.cpp` (EMF's `give_item`), `managed/tests/Kiln.Items.Tests/ReceivedTests.cs`. Not
   yet seen in a lab or a game.
 
+## A container's contents changed (since 1.0)
+`ContainerContentsEvent` says that what is in a container changed, whatever changed it: a player's drag, quick stack, move
+all, the deposit of a base, crafting that takes from chests, a villager, the loot a block rolls into itself, any mod's
+`Items.Give`, `Take` or `Move`. One event per container and step, after the change, with what came and what went.
+Subscribe on any thread. Handlers run on the server tick thread. After your mod unloads, a late call to
+`Items.OnContentsChanged` returns an inactive subscription.
+
+```csharp
+// a shelf of my mod tells its players what they put in and took out
+var shelf = Blocks.Define("bookshelf", new ContainerBlock { Name = "Bookshelf", Slots = 16 });
+Items.OnContentsChanged(shelf.PlacedTemplate, e =>
+{
+    Log.Info($"{e.Container}: {string.Join(", ", e.Came)} in, {string.Join(", ", e.Went)} out");
+    if (!e.Player.IsNone) Log.Info($"by {e.Player}");
+    if (Capabilities.Is("kiln.items") && Items.Read(e.Container) is { } now) Log.Info($"{now.UsedSlots} of {now.AvailableSlots} slots are in use");
+});
+```
+
+**Which event for what**
+
+| You want to know | Use |
+|---|---|
+| what a container holds changed, whoever did it | `ContainerContentsEvent` (this one) |
+| the same for one kind of container only | `Items.OnContentsChanged(template, handler)`: the template is a block's `PlacedTemplate` (its `Guid` is the item) or one of the game's pieces |
+| the same for one container only | `Events.On<ContainerContentsEvent>(handler, EventFilter.ForEntity(chest))` |
+| that something is about to be moved, to stop it | `ContainerTransferEvent` (Kiln.Gameplay): before, cancelable, a player's moves |
+| what one quick stack or move all did, with both sides | `InventoryTransferEvent` |
+| that a player got something, and from where | `ItemsReceivedEvent` ([above](#items-received-since-020-dev3211)) |
+
+- **A container** is everything with an inventory that is no player: a chest, a station, a villager, a corpse, a tamed
+  animal, the holder of a player storage, and a piece a mod gave an inventory while the world runs. `Container` is the thing
+  itself, never one of its inventory pages. `Template` is its kind.
+- **The counts are the net of the step.** `Came` and `Went` have one entry per item. A sort, a split, a merge and something put
+  in and taken out again within the step are no change and no event. Gear is followed piece by piece: another sword in the
+  place of the old one is one in both lists. `NetOf(item)` is the difference.
+- **Who:** `Player` is the player whose inventory the items came from or went to, or who crafted or ordered the move, where
+  the game says so; none for a villager, the game itself and a mod's own call. More than one player in the same step:
+  `SeveralPlayers`, and `Player` is none. `Mod` is the mod whose Kiln calls alone made the change (`"kiln"`: Kiln's own work),
+  null when the game had a part in it.
+- **No change:** loading the world, an area that streams in or out, and a container that is dismantled or destroyed. What a
+  container held before somebody listened is not told either: read it with `Items.Read`.
+- **`Incomplete`** means a transaction or a container's changes exceeded 512 entries, a discarded stack could not be
+  counted or an inventory page could no longer be read after the commit. Both lists can be empty in this case. Read
+  the container again when the exact number matters.
+- **When:** on the tick thread, in the Pre after the step the change was committed in. A handler that moves items causes the
+  next event one step later, never one inside this one; a handler that always answers with a move runs in a circle.
+- **Where:** the server world: a dedicated server, or the game of the player who hosts.
+- **Cost** starts with the first listener. When the last leaves, the hooks stay installed and stop reading changes for
+  this event. With a listener, every commit of the game's inventories
+  costs one pass over its entries and a few reads per inventory it touches; the changes wait in memory for the next Pre (at
+  most 4096 containers a step). `OnContentsChanged` reads the kind of each changed container once.
+- `Items.ContentsEventsAvailable`, capability `items.contents`; `Capabilities.Why("items.contents")` says why it is off.
+- C: `kiln.items.received` v4 (`kiln_items_received.h`, check `header.size`): `listen_contents(owner,
+  sizeof(KilnItemsContents), fn, user, &handle)`, 48-byte rows, one per container and item; status `reserved2` bit
+  `KILN_RECEIVED_HAS_CONTENTS`. Evidence: `docs/re/items.md` section 25. Tests:
+  `native/services/items/tests/contents_test.cpp` (the rule), `move_test.cpp` mode `received` (the hooks against the fake
+  inventory world), `received_sigdb_test.py`, `managed/tests/Kiln.Items.Tests/ContentsTests.cs`. In a unit test:
+  `FakeInventory.MoveTo` is a player's drag ([modding/unit-tests.md](../modding/unit-tests.md)). Not seen in a running game yet.
+
 ## Replacing an item (since 0.2.0-dev.32.11)
 `Items.Replace(owner, old, item, count, gear, options)` gives an item **in place of one particular item**, in one
 transaction: `old` (an `ItemInstanceRef`: an event's `Ref`, a slot's `Ref`, a give result's `ItemChange.Ref`, `Items.Held`)

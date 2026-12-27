@@ -289,7 +289,7 @@ JSON sections: `containers`, `doors`, `beds`, `seats`, and `interactions` for pa
 
 | Block | Starts from | Fields of its own |
 |---|---|---|
-| `ContainerBlock` | the game's small chest: its lid and sounds | `Slots` (1..120), `Accepts`, `CraftingStock`, `AreaDeposit`, `Upgrade`, `StockUpgrade`, `WindowTitle`, `DefaultLoot`, `Lid` (`LidBlock`: `Moves`, `Graph`, `OpenState`, `ShutState`) |
+| `ContainerBlock` | the game's small chest: its lid and sounds | `Slots` (1..120), `Accepts`, `CraftingStock`, `AreaDeposit`, `Upgrade`, `StockUpgrade`, `WindowTitle`, `DefaultLoot`, `Looks` ([looks by contents](#looks-by-contents)), `Lid` (`LidBlock`: `Moves`, `Graph`, `OpenState`, `ShutState`) |
 | `DoorBlock` | the game's wooden door: opens both ways, paths and water follow it | `Opens`, `Sides` (`DoorSide.Both`, `Front`, `Back`) |
 | `BedBlock` | the game's wooden bed: its sleep, comfort of the bed category | `Lies`, `SpawnPoint`, `SkipsNight` |
 | `SeatBlock` | the game's wooden chair: its sitting, comfort of the chair category | `Sits` |
@@ -309,6 +309,48 @@ All four take a prop's fields (`Visual`, `Placement`, `Comfort`, `Light`, `Recip
 - **What a container holds when it is placed.** `DefaultLoot` is a loot table (a `lootTables` block by name, or one written in the block: [item-blocks.md](item-blocks.md)). Kiln rolls it on the server and gives the stacks into the container, once for each container: it looks through the world every second for containers of the block, and records each it fills, by template and spot (to 1/16 m), in the world's data (`WorldData`, a bundle of Kiln.Blocks'; it reaches the disk with the world save that holds the container). A restart, a mod reload, or taking the container away and placing it again on the same spot fills nothing again, and what a player took out stays out. A new spot is a new fill, so for a container players can make, each placement is a fill: give a loot container no `Recipe`, or place it from code (`Build.PlaceProp`). The game's own `DefaultInventory` isn't used: it puts its stacks in twice at placement and sets the inventory back to them at every load. What does not fit is lost; the world's Loot Amount setting does not scale the table. The log says `blocks: <mod>: container <block> ... default loot scrap x3, twigs x2`.
 - **Its lid.** The game's lid is a toggle animation (`ToggleAnimation`: two states of the container's animation graph) that using the container flips. `Lid = new LidBlock { Moves = false }` takes it off: the container still opens its screen and nothing moves. With a rigid or differently-rigged `Visual.Model` (and no explicit `Graph` or states), Kiln removes the starter's animation graph whether or not `Lid.Moves = false` is set, so the model should draw without a lid animation (not yet seen in a real game; the starter's collision stays); an `"item:<name>"` whose model shares the starter's skeleton keeps the lid as-is. `Graph`, `OpenState` and `ShutState` (GUIDs: `kiln catalog graphs` lists the game's graphs with their states) name another graph and its two states; a state left out is the game's (every game lid and door uses the same two). The graph has to be one the container's model is skinned for, which is what a game graph of another container is for: a cooked glTF model of your own is rigid, so combining it (or a known rigid item) with `Lid.Graph` or explicit states contradicts itself and Kiln warns and leaves the animation graph in place (a rigid model most likely won't draw). If you supply a skinned model of your own by GUID and want to keep the starter's lid, say so explicitly with `Lid` (`Graph`, `OpenState`, or `ShutState`, e.g. `Lid = new LidBlock { OpenState = LidBlock.Open }`): Kiln keeps the animation graph and warns that a model not skinned for it most likely won't draw. For a model with a lid of its own, see [A lid and a door of your own](#a-lid-and-a-door-of-your-own). The lid is a client sight.
 - **A door's swing and sides.** The game's door has a front way and a back way to swing (`DirectionalInteraction`: the state it plays when used from the front, and from the back). `Opens = DoorSide.Front` makes both ways the front swing, as the game's doors that swing one way only have it; `Back` the back swing; `Both` (the wooden door's) swings away from whoever uses it. The angle is in the animation: the game's data has no angle to set (an [animation of your own](#a-lid-and-a-door-of-your-own) opens as far as you make it). Because a game door's directional interaction, moving collision panels and path blocking all depend on its starter's animation graph, Kiln keeps that graph and warns when a `DoorBlock` sets `Visual.Model`; a rigid model on a door most likely won't draw (use `Visual.Like` to name a game door, or give the door [a model and an animation of its own](#a-lid-and-a-door-of-your-own)). `Sides` is Kiln's: `Front` or `Back` declines a player on the other side of the door, the way Kiln's other checks decline (`OnRefused` runs), so a door that is a wall from one side. The front is the door's own +z side, turned with it (a door placed at yaw 0 has its front towards +z). The swing is a client sight.
+
+### Looks by contents
+Since 1.0.0. A container can look like what is in it: an empty shelf, one with a few things on it, a full one. `Looks` is a list, the first look whose conditions are met shows, to every player, and with none met the container shows its own. No code runs in your mod.
+
+```jsonc
+{ "format": 1, "containers": { "bookshelf": {
+    "name": "Bookshelf", "slots": 16,
+    "visual": { "model": "item:Prop_Decoration_T1_Shelf_Carved_Wooden" },
+    "looks": [
+      { "model": "item:Prop_Decoration_T0_Shelf_Roughwood", "fullAtMost": 0 },
+      { "model": "item:Prop_Decoration_T5_Shelf", "fullAtLeast": 0.75 }
+    ] } } }
+```
+```csharp
+Blocks.Define("bookshelf", new ContainerBlock
+{
+    Name = "Bookshelf", Slots = 16, Visual = new VisualBlock { Model = "item:Prop_Decoration_T1_Shelf_Carved_Wooden" },
+    Looks =
+    [
+        new ContainerLook { Model = "item:Prop_Decoration_T0_Shelf_Roughwood", FullAtMost = 0 },    // empty
+        new ContainerLook { Model = "item:Prop_Decoration_T5_Shelf", FullAtLeast = 0.75 },          // 12 of its 16 slots and more
+    ],
+});
+```
+This works as it is, with three shelves of the game. Put your own models in their place: `"model": "models/bookshelf-full.glb"`, a file in your mod's folder that `kiln cook` finds by itself in `blocks/*.json`.
+
+| Field | Meaning |
+|---|---|
+| `model` | a `.glb` or `.gltf` of your mod, `item:<name>` (an item's model), `prop:<template name>` (a placed piece's) or a model's GUID |
+| `fullAtLeast`, `fullAtMost` | the share of its **slots** that hold something, 0 to 1. `fullAtMost: 0` is empty, `fullAtLeast: 1` full. How many items are in a slot doesn't count |
+| `holds` | it holds at least one of these items, named as everywhere in Kiln: `"game:*_food_*"`, `{ "where": { "category": "food" } }`, or a list of them |
+
+A look with two conditions needs both. One without any always fits, so it goes last. A shelf that shows bread when there is bread on it, and else how full it is: put the `holds` look first.
+
+- **Few changes.** Twenty stacks moved in one go are one change of the picture. Kiln queues a check when the contents have been still for 0.4 s or after 2 s of continuous sorting. It checks up to 16 containers per step and changes each at most once a second.
+- **Unavailable items.** If the item list is still missing after 10 seconds or a selector fails, Kiln warns and skips that condition's look. Other looks keep working. Kiln retries the selector and checks the affected containers again when it succeeds.
+- **The models must fit the container.** A chest whose lid moves is drawn with a skeleton and takes only models with the same one (another chest of the kind). For any other model give the container a `visual.model` without a lid, as above, or `"lid": { "moves": false }`. A model that doesn't fit is refused in the player's game, and the container keeps its own look; it never disappears.
+- **Only the picture changes:** not the collision, the slots, the name or what is inside. No item is touched.
+- **Your code goes first.** A model a mod sets on one placed container ([`PropModels.Set`](../services/prop-model.md)) shows until it is taken back. `PropModels.TryGet` says what a container shows now.
+- **Nothing is saved.** After a restart Kiln looks at the contents again. Without the mod or without Kiln, and in the game of a player without Kiln, the container shows its own look.
+- **What it costs.** Nothing without looks. With them the server lists the world's containers once a second in one pass, however many kinds have looks, and reads at most 16 containers a step. A change is 41 bytes to each player.
+- **What players need.** `clients: kiln` with models of the game, `clients: mod` with a model of your own.
 
 ### A container that takes only some items, and one that can be upgraded
 Since 1.0.

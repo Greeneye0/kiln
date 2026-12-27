@@ -5659,6 +5659,17 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_items_received::KilnItemsReceivedV3, source_owner) == 104);
     assert!(core::mem::offset_of!(crate::services::kiln_items_received::KilnItemsReceivedV3, source_stamp) == 112);
     assert!(core::mem::offset_of!(crate::services::kiln_items_received::KilnItemsReceivedV3, source_mod) == 120);
+    assert!(core::mem::size_of::<crate::services::kiln_items_received::KilnItemsContents>() == 48);
+    assert!(core::mem::align_of::<crate::services::kiln_items_received::KilnItemsContents>() == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_items_received::KilnItemsContents, container) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_items_received::KilnItemsContents, item) == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_items_received::KilnItemsContents, came) == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_items_received::KilnItemsContents, went) == 12);
+    assert!(core::mem::offset_of!(crate::services::kiln_items_received::KilnItemsContents, player) == 16);
+    assert!(core::mem::offset_of!(crate::services::kiln_items_received::KilnItemsContents, flags) == 20);
+    assert!(core::mem::offset_of!(crate::services::kiln_items_received::KilnItemsContents, owner) == 24);
+    assert!(core::mem::offset_of!(crate::services::kiln_items_received::KilnItemsContents, step) == 32);
+    assert!(core::mem::offset_of!(crate::services::kiln_items_received::KilnItemsContents, reserved) == 40);
     assert!(core::mem::size_of::<crate::services::kiln_items_received::KilnItemsReceivedStatus>() == 216);
     assert!(core::mem::align_of::<crate::services::kiln_items_received::KilnItemsReceivedStatus>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_items_received::KilnItemsReceivedStatus, size) == 0);
@@ -5673,7 +5684,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_items_received::KilnItemsReceivedStatus, truncated) == 40);
     assert!(core::mem::offset_of!(crate::services::kiln_items_received::KilnItemsReceivedStatus, faults) == 48);
     assert!(core::mem::offset_of!(crate::services::kiln_items_received::KilnItemsReceivedStatus, detail) == 56);
-    assert!(core::mem::size_of::<crate::services::kiln_items_received::KilnItemsReceivedApi>() == 48);
+    assert!(core::mem::size_of::<crate::services::kiln_items_received::KilnItemsReceivedApi>() == 56);
     assert!(core::mem::align_of::<crate::services::kiln_items_received::KilnItemsReceivedApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_items_received::KilnItemsReceivedApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_items_received::KilnItemsReceivedApi, listen) == 8);
@@ -5681,6 +5692,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_items_received::KilnItemsReceivedApi, status) == 24);
     assert!(core::mem::offset_of!(crate::services::kiln_items_received::KilnItemsReceivedApi, listen_v2) == 32);
     assert!(core::mem::offset_of!(crate::services::kiln_items_received::KilnItemsReceivedApi, listen_v3) == 40);
+    assert!(core::mem::offset_of!(crate::services::kiln_items_received::KilnItemsReceivedApi, listen_contents) == 48);
     assert!(core::mem::size_of::<crate::services::kiln_items_storage::KilnStorageFilter>() == 24);
     assert!(core::mem::align_of::<crate::services::kiln_items_storage::KilnStorageFilter>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_items_storage::KilnStorageFilter, size) == 0);

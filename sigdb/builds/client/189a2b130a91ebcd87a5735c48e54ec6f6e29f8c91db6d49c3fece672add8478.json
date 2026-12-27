@@ -99,9 +99,9 @@
     }
   },
   "declared": {
-    "symbols": 3386,
-    "constants": 3260,
-    "features": 647
+    "symbols": 3388,
+    "constants": 3261,
+    "features": 648
   },
   "features": {
     "abilities.attributes": true,
@@ -308,6 +308,7 @@
     "items.client_equip": true,
     "items.client_moves": true,
     "items.container_upgrade": true,
+    "items.contents": true,
     "items.deposit": true,
     "items.equip": true,
     "items.equip_sets": true,
@@ -1356,6 +1357,7 @@
     "items/ImpactInstanceLookup": "0x126bd10",
     "items/InventoryAddItems": "0x4178a0",
     "items/InventoryCommit": "0x415270",
+    "items/InventoryDestroyStack": "0x418040",
     "items/InventoryFreeArrays": "0x224130",
     "items/InventoryPageFetch": "0x41b840",
     "items/InventoryRemoveItems": "0x4167a0",
@@ -3959,6 +3961,7 @@
     "items/loot.ctx_input": "0x2f8",
     "items/loot.ctx_knowledge": "0x4b0",
     "items/op.amount": "0x24",
+    "items/op.destroy": "0x6",
     "items/op.emptied": "0x30",
     "items/op.item": "0x8",
     "items/op.pide": "0x20",
@@ -10185,6 +10188,7 @@
         "@items/GetComponent.fields": "static",
         "@items/InventoryAddItems.fields": "static",
         "@items/InventoryCommit.events": "static",
+        "@items/InventoryDestroyStack.op": "static",
         "@items/InventoryRemoveItems.emptied": "static",
         "@items/InventoryRemoveItems.fields": "static",
         "@items/InventoryRemoveItems.take": "static",
@@ -10232,6 +10236,7 @@
         "items/HashMapFindEntity": "static",
         "items/InventoryAddItems": "static",
         "items/InventoryCommit": "static",
+        "items/InventoryDestroyStack": "static",
         "items/InventoryFreeArrays": "static",
         "items/InventoryRemoveItems": "static",
         "items/InventoryRollback": "static",
@@ -10293,6 +10298,7 @@
         "items/item.max_stack": "static",
         "items/item.pid_entity": "static",
         "items/op.amount": "static",
+        "items/op.destroy": "static",
         "items/op.emptied": "static",
         "items/op.item": "static",
         "items/op.pide": "static",
@@ -10380,6 +10386,7 @@
       },
       "features": {
         "items.catalog": "static",
+        "items.contents": "static",
         "items.equip": "static",
         "items.equip_sets": "static",
         "items.fuel": "static",

@@ -115,6 +115,7 @@
     } },
     "docs/kiln/modding/creature-attack-speed.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/services/creature-model.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
+    "docs/kiln/services/prop-model.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/modding/animations.md": { "cover": "all", "fences": { "1": { "wrap": "members" }, "2": { "wrap": "file" }, "3": { "wrap": "file" }, "4": { "wrap": "file" }, "5": { "wrap": "file" }, "6": { "wrap": "file" }, "7": { "wrap": "members" }, "8": { "wrap": "file" } } },
     "docs/kiln/modding/client-reads.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["void ShowMyHud() { }", "void HideMyHud() { }"] },
@@ -249,9 +250,10 @@
       "50": { "wrap": "members" }
     } },
     "docs/kiln/services/items.md": { "cover": "listed", "fences": {
-      "23": { "wrap": "method", "stubs": ["EntityId player", "EntityId chest", "ItemId wood"] },
-      "24": { "wrap": "method", "stubs": ["EntityId player", "EntityId station", "ItemId wood"] },
-      "25": { "wrap": "method", "stubs": ["EntityId station"] }
+      "8": { "wrap": "method", "method": "public override void OnLoad()" },
+      "24": { "wrap": "method", "stubs": ["EntityId player", "EntityId chest", "ItemId wood"] },
+      "25": { "wrap": "method", "stubs": ["EntityId player", "EntityId station", "ItemId wood"] },
+      "26": { "wrap": "method", "stubs": ["EntityId station"] }
     } },
     "docs/kiln/modding/inventory.md": { "cover": "listed", "fences": {
       "2": { "wrap": "method", "method": "public override void OnLoad()" },
@@ -263,7 +265,8 @@
       "14": { "wrap": "members" }
     } },
     "docs/kiln/modding/world-blocks.md": { "cover": "listed", "fences": {
-      "8": { "wrap": "method", "method": "public override void OnLoad()" }
+      "8": { "wrap": "method", "method": "public override void OnLoad()" },
+      "9": { "wrap": "method", "method": "public override void OnLoad()" }
     } },
     "docs/kiln/services/damage-numbers.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "method": "public override void OnLoad()" },

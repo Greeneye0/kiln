@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-// The kit's side of creature models (since 0.2.0-dev.33.28): the three kiln.visuals entries (mirroring what
+// The kit's side of creature models (since 0.2.0-dev.33.28) and of placed pieces' models (PropModels, since 1.0.0; the same
+// entries with the FIXED flag, their rows apart): the three kiln.visuals entries (mirroring what
 // native/services/visuals/creature_model.cpp answers), a game that "draws" one step after a row arrives, and the host
 // Kiln.Visuals' own CreatureModelSync runs on, so states, refusals and CreatureModelChangedEvent are the real code's.
 using System.Runtime.CompilerServices;
@@ -17,6 +18,9 @@ internal sealed class CreatureModelsFakeState
     public readonly object Gate = new();
     /// <summary>The native rows: creature to the model it should have.</summary>
     public readonly Dictionary<uint, Guid> Rows = new();
+    /// <summary>The same for placed pieces.</summary>
+    public readonly Dictionary<uint, Guid> Fixed = new();
+    public Guid? Wanted(uint entity) => Rows.TryGetValue(entity, out var m) || Fixed.TryGetValue(entity, out m) ? m : null;
     public readonly Dictionary<uint, Body> Bodies = new();
     /// <summary>Creatures whose next model isn't loaded yet (<see cref="HarnessCreatureModels.Hold"/>).</summary>
     public readonly HashSet<uint> Held = new();
@@ -35,9 +39,11 @@ internal static unsafe class CreatureModelsFake
     public static Guid GuidOf(GameModelRef model) =>
         model.Kind == GameModelRefKind.Model ? model.ModelId : Named(model.Key);
 
-    private static bool TryState(out KilnHarness harness, out CreatureModelsFakeState state)
+    private static bool TryState(out KilnHarness harness, out CreatureModelsFakeState state, string? capability = null)
     {
-        if (FakeTables.Active(VisualsNative.Service) is { } h && !FakeTables.Off(global::Kiln.CreatureModels.Capability))
+        if (FakeTables.Active(VisualsNative.Service) is { } h && (capability is not null
+                ? !FakeTables.Off(capability)
+                : !FakeTables.Off(global::Kiln.CreatureModels.Capability) || !FakeTables.Off(PropModels.Capability)))
         {
             harness = h;
             state = KitFakes.State<CreatureModelsFakeState>(h);
@@ -59,22 +65,30 @@ internal static unsafe class CreatureModelsFake
     {
         try
         {
-            if (!TryState(out _, out var state)) return VisualsNative.ErrUnavailable;
+            var pieces = (flags & VisualsNative.CreatureModelsFixed) != 0;
+            if (!TryState(out _, out var state, pieces ? PropModels.Capability : global::Kiln.CreatureModels.Capability))
+                return VisualsNative.ErrUnavailable;
             if (owner == 0 || (count != 0 && (rows == null || rowSize < (uint)sizeof(VisualsNative.CreatureModelRowData))))
                 return VisualsNative.ErrInvalidArgument;
             lock (state.Gate)
             {
-                if ((flags & VisualsNative.CreatureModelsReplace) != 0) state.Rows.Clear();
+                var table = pieces ? state.Fixed : state.Rows;
+                var gone = table.Keys.ToList();
+                if ((flags & VisualsNative.CreatureModelsReplace) != 0) table.Clear();
                 for (var i = 0; i < count; i++)
                 {
                     var row = (VisualsNative.CreatureModelRowData*)((byte*)rows + i * rowSize);
                     var model = row->Model.ToGuid();
-                    if (model == Guid.Empty) state.Rows.Remove(row->Entity);
-                    else state.Rows[row->Entity] = model;
+                    if (model == Guid.Empty) table.Remove(row->Entity);
+                    else table[row->Entity] = model;
                 }
                 if ((flags & VisualsNative.CreatureModelsDrop) != 0 && (flags & VisualsNative.CreatureModelsReplace) != 0 &&
                     count == 0)
-                    state.Bodies.Clear();  // the bodies went with the world
+                {
+                    // the bodies went with the world
+                    if (pieces) foreach (var e in gone) state.Bodies.Remove(e);
+                    else state.Bodies.Clear();
+                }
             }
             return VisualsNative.Ok;
         }
@@ -92,7 +106,7 @@ internal static unsafe class CreatureModelsFake
             var template = TemplateOf(entity);
             lock (state.Gate)
             {
-                var row = state.Rows.TryGetValue(entity, out var model) ? model : (Guid?)null;
+                var row = state.Wanted(entity);
                 if (template is null && row is null) return VisualsNative.ErrNotFound;
                 var own = template is { } t ? OwnOf(t) : Guid.Empty;
                 state.Bodies.TryGetValue(entity, out var body);
@@ -104,6 +118,7 @@ internal static unsafe class CreatureModelsFake
                     if (state.Refused.TryGetValue(want, out var why)) (kind, reason) = (CreatureModelState.Refused, (uint)why);
                     else if (want != own) kind = drawn == want ? CreatureModelState.Chosen : CreatureModelState.Loading;
                 }
+                else if (drawn != own) kind = CreatureModelState.Loading;  // on its way back, as native says it
                 data->State = (uint)kind;
                 data->Reason = reason;
                 data->Revision = body.Revision;
@@ -147,7 +162,7 @@ internal static unsafe class CreatureModelsFake
             foreach (var (entity, template) in alive)
             {
                 var own = OwnOf(template);
-                var target = state.Rows.TryGetValue(entity, out var model) && !state.Refused.ContainsKey(model) ? model : own;
+                var target = state.Wanted(entity) is { } model && !state.Refused.ContainsKey(model) ? model : own;
                 var has = state.Bodies.TryGetValue(entity, out var body);
                 if (target != own && state.Held.Contains(entity)) continue;
                 if (!has) state.Bodies[entity] = new CreatureModelsFakeState.Body(1, target);
@@ -157,11 +172,11 @@ internal static unsafe class CreatureModelsFake
     }
 }
 
-/// <summary>The game <see cref="CreatureModelSync"/> runs on in a harness: a host that draws through the kit's table.
+/// <summary>The game <see cref="ModelSync"/> runs on in a harness: a host that draws through the kit's table.
 /// </summary>
-internal sealed class KitCreatureModelHost(KilnHarness harness) : ICreatureModelHost
+internal sealed class KitCreatureModelHost(KilnHarness harness, ModelLiveHost live) : ICreatureModelHost
 {
-    private static CreatureModelSync.LiveHost Live => CreatureModelSync.LiveHost.Instance;
+    private ModelLiveHost Live => live;
 
     public bool Available => Live.Available;
     public bool IsServer => true;

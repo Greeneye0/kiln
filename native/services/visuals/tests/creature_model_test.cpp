@@ -42,6 +42,7 @@ struct Game {
     std::deque<Guid> pool;               // acquired models, stable addresses
     int held = 0, acquired = 0, released = 0, lookups = 0;
     int manager = 0;
+    int* active = &manager;
     bool waits = true, destroys = true, hidden = false;
     uint32_t next_handle = 1;
     std::function<void()> meanwhile;  // runs once in the middle of a step: another thread's set
@@ -65,7 +66,7 @@ struct Game {
     void* models(void* frame) {
         assert(frame == &bodies);
         if (auto now = std::exchange(meanwhile, nullptr)) now();
-        return &manager;
+        return active;
     }
     bool drawn(void* frame, uint32_t h, void** model, Guid* guid) {
         assert(frame == &bodies && h == bodies[drawing].handle);
@@ -78,22 +79,26 @@ struct Game {
         assert(own == kHorse && !(model == own));
         return fit;
     }
+    kcm::Fit fits_piece(uint32_t entity, const Guid& own, const Guid& model) {
+        assert(entity == drawing && own == kHorse && !(model == own));
+        return fit;
+    }
     kcm::Fit fit = kcm::kFits;
     bool ready(void* m, void* model, bool* failed) {
-        assert(m == &manager);
+        assert(m == active);
         const Guid g = *static_cast<Guid*>(model);
         *failed = broken.count(g.lo) != 0;
         return !waits || (!loading.count(g.lo) && !*failed);
     }
     void* acquire(void* m, const Guid& g) {
-        assert(m == &manager);
+        assert(m == active);
         ++acquired;
         ++held;
         pool.push_back(g);
         return &pool.back();
     }
     void release(void* m, void* model) {
-        assert(m == &manager && model);
+        assert(m == active && model);
         ++released;
         --held;
         assert(held >= 0);
@@ -654,9 +659,295 @@ void every_exit_is_counted() {
     for (const uint32_t n : w.counts(8000)) assert(!n);
 }
 
+// Placed pieces: bodies the game draws once and never again, a table of their own.
+struct Base : World {
+    kcm::Table pieces{kcm::kPieces};
+    uint64_t step = 0;
+    int looked = 0;
+    struct Event {
+        void* context;
+        void* stackPtr;
+        void* frameBase;
+        void* nextIp;
+        uint64_t modelLo, modelHi;
+    };
+
+    explicit Base(uint32_t count) {
+        for (uint32_t i = 0; i < count; ++i) {
+            game.templates[100 + i] = kHorseTemplate;
+            game.bodies[100 + i] = Body{game.next_handle++, kHorse};
+        }
+    }
+    KilnResult choose(KilnOwner owner, uint32_t count, Guid model, uint32_t flags = 0) {
+        std::vector<kcm::Row> rows;
+        for (uint32_t i = 0; i < count; ++i) rows.push_back({100 + i, kHorseTemplate, model, kHorse, 0});
+        return pieces.set(owner, rows.data(), count, flags);
+    }
+    void swap(Event& event, uint32_t entity) {
+        if (!event.nextIp) return;
+        if (full) {
+            ++refused;
+            return;
+        }
+        ++swaps;
+        game.bodies[entity] = Body{game.next_handle++, game.target};
+    }
+    // The static stage: the game made the entity and drew it this moment.
+    void enter(uint32_t entity, bool late = false) {
+        game.templates[entity] = kHorseTemplate;
+        game.bodies[entity] = Body{game.next_handle++, kHorse};
+        game.drawing = entity;
+        Event event{&game, &game.templates, &game.bodies, nullptr, 0, 0};
+        pieces.meet(event, game, entity, late, now);
+        swap(event, entity);
+        pieces.flush();
+    }
+    void leave(uint32_t entity) {
+        game.templates.erase(entity);
+        game.bodies.erase(entity);
+    }
+    void steps(int n) {
+        for (int i = 0; i < n; ++i, now += 16ms) {
+            ++step;
+            assert(pieces.new_step(step) && !pieces.new_step(step));
+            Event before{&game, nullptr, &game.bodies, nullptr, 0, 0};
+            pieces.tend(before, game, now);
+            uint32_t entity = 0;
+            for (bool more = pieces.begin_look(); more && pieces.next(&entity);) {
+                ++looked;
+                Event event{&game, nullptr, &game.bodies, nullptr, 0, 0};
+                pieces.inspect(event, game, entity, [&](uint32_t id) -> void* {
+                    game.drawing = id;
+                    return &game.templates;
+                }, now);
+                swap(event, entity);
+            }
+            pieces.flush();
+        }
+    }
+    bool all(uint32_t count, const Guid& model) {
+        for (uint32_t i = 0; i < count; ++i)
+            if (!(game.bodies[100 + i].model == model)) return false;
+        return true;
+    }
+    kcm::Seen piece(uint32_t entity) {
+        kcm::Seen s{};
+        assert(pieces.query(entity, &s));
+        return s;
+    }
+};
+
+// A base with 300 shelves: a few looks in each step until all look as chosen, then none, and the same on the way back.
+void a_base_changes_and_then_costs_nothing() {
+    Base w(300);
+    assert(w.choose(1, 300, kArmour) == KILN_OK);
+    w.steps(1);
+    assert(w.looked == int(kcm::kLookAtMost));
+    w.steps(11);
+    assert(w.swaps == 300 && w.all(300, kArmour) && !w.game.held && w.game.acquired == 300);
+    for (uint32_t i = 0; i < 300; ++i) assert(w.piece(100 + i).state == kcm::kChosen);
+    w.steps(6);  // the finished ones leave the list as it comes round
+    assert(!w.pieces.open());
+    w.looked = 0;
+    w.steps(100);
+    assert(!w.looked && w.swaps == 300);
+
+    assert(w.choose(1, 1, kBlack) == KILN_OK);  // one shelf of the 300
+    w.steps(4);
+    assert(w.swaps == 301 && w.looked <= 3 && w.game.bodies[100].model == kBlack && w.game.bodies[101].model == kArmour);
+
+    assert(w.pieces.set(1, nullptr, 0, kcm::kReplace) == KILN_OK);
+    w.steps(20);
+    assert(w.swaps == 601 && w.all(300, kHorse) && !w.pieces.wanted() && !w.game.held && !w.pieces.open());
+}
+
+// A piece that comes into the client world has the chosen model in the step the game draws it; one that has to wait for
+// the model, or for its turn, keeps its own look until then.
+void a_piece_that_comes_is_changed_at_once() {
+    Base w(0);
+    assert(w.choose(1, 3, kArmour) == KILN_OK);
+    w.steps(3);
+    assert(!w.pieces.open() && !w.game.acquired);  // none of them is here: no look
+    w.enter(100);
+    assert(w.swaps == 1 && w.game.bodies[100].model == kArmour);
+    w.steps(3);
+    assert(w.piece(100).state == kcm::kChosen && !w.pieces.open());
+    w.enter(101, true);
+    assert(w.swaps == 1 && w.game.bodies[101].model == kHorse);
+    w.steps(2);
+    assert(w.swaps == 2 && w.game.bodies[101].model == kArmour);
+    w.game.loading.insert(kArmour.lo);
+    w.enter(102);
+    w.steps(5);
+    assert(w.swaps == 2 && w.game.bodies[102].model == kHorse && w.piece(102).state == kcm::kLoading && w.game.held == 1);
+    w.leave(102);  // gone while it waited: the reference goes back
+    w.steps(10);
+    assert(!w.game.held);
+    w.game.loading.clear();
+    w.enter(102);
+    w.leave(100);
+    w.enter(100);
+    w.steps(3);
+    assert(w.swaps == 4 && w.all(3, kArmour) && !w.game.held);
+    w.leave(101);  // a row that goes while its piece is away
+    assert(w.pieces.set(1, nullptr, 0, kcm::kReplace) == KILN_OK);
+    w.steps(5);
+    assert(w.swaps == 6 && w.game.bodies[100].model == kHorse && !w.pieces.wanted());
+    w.enter(101);
+    assert(w.swaps == 6);
+}
+
+// Never out of sight: a model that doesn't load, doesn't fit a posed piece or isn't taken leaves the piece as it is, and
+// the state says why. Nothing looks at it after that.
+void a_piece_that_cannot_change_keeps_its_look() {
+    const auto refused = [](Base& w, uint32_t reason) {
+        w.steps(1500);
+        assert(!w.swaps && w.all(1, kHorse) && !w.game.held && !w.pieces.open());
+        assert(w.piece(100).state == kcm::kRefused && w.piece(100).reason == reason);
+        const int before = w.looked;
+        w.steps(50);
+        assert(w.looked == before);
+    };
+    {
+        Base w(1);
+        w.game.broken.insert(kArmour.lo);
+        assert(w.choose(1, 1, kArmour) == KILN_OK);
+        refused(w, kcm::kLoadFailed);
+    }
+    {
+        Base w(1);
+        w.game.loading.insert(kArmour.lo);
+        assert(w.choose(1, 1, kArmour) == KILN_OK);
+        refused(w, kcm::kNotLoaded);
+    }
+    for (const kcm::Fit fit : {kcm::kOtherSkeleton, kcm::kUnreadable}) {
+        Base w(1);
+        w.game.fit = fit;
+        assert(w.choose(1, 1, kArmour) == KILN_OK);
+        refused(w, kcm::kSkeleton);
+        w.game.fit = kcm::kFits;  // another choice is a new try
+        assert(w.choose(1, 1, kBlack) == KILN_OK);
+        w.steps(5);
+        assert(w.swaps == 1 && w.piece(100).state == kcm::kChosen);
+    }
+    {
+        Base w(1);
+        w.full = true;
+        assert(w.choose(1, 1, kArmour) == KILN_OK);
+        refused(w, kcm::kNotSwapped);
+    }
+    {
+        Base w(1);  // the game drew another model than the template's own
+        w.game.bodies[100].model = kSpiderStandIn;
+        assert(w.choose(1, 1, kArmour) == KILN_OK);
+        w.steps(100);
+        assert(!w.swaps && w.piece(100).reason == kcm::kNotSwapped && !w.pieces.open());
+    }
+    {
+        Base w(1);  // refused when it was set
+        const kcm::Row row{100, kHorseTemplate, kArmour, {}, kcm::kNoOwnModel};
+        assert(w.pieces.set(1, &row, 1, 0) == KILN_OK);
+        w.steps(5);
+        assert(w.piece(100).state == kcm::kRefused && !w.pieces.open() && !w.game.acquired);
+    }
+}
+
+// Highlighted, a piece is the drawing program's for a while: its chosen body stays, and a change made meanwhile is the
+// tap's. Hidden and shown again it gets its own body first, never one whose model may still be loading.
+void a_highlighted_piece_stays_as_chosen() {
+    Base w(1);
+    assert(w.choose(1, 1, kArmour) == KILN_OK);
+    w.steps(4);
+    assert(w.swaps == 1 && !w.pieces.open());
+    const auto draw = [&](bool hidden) {
+        const int before = w.swaps;
+        w.game.drawing = 100;
+        Base::Event event{&w.game, &w.game.templates, &w.game.bodies, nullptr, kHorse.lo, kHorse.hi};
+        w.pieces.apply(event, w.game, w.now);
+        w.swap(event, 100);
+        if (hidden) w.game.bodies[100] = Body{};
+        else if (!w.game.bodies[100].handle) w.game.bodies[100] = Body{w.game.next_handle++, {event.modelLo, event.modelHi}};
+        w.steps(1);
+        return w.swaps - before;
+    };
+    const uint32_t body = w.game.bodies[100].handle;
+    for (int i = 0; i < 5; ++i) assert(!draw(false) && w.game.bodies[100].handle == body);
+    assert(w.choose(1, 1, kBlack) == KILN_OK);
+    assert(draw(false) == 1 && w.game.bodies[100].model == kBlack && w.swaps == 2);
+    draw(false);
+    assert(w.piece(100).state == kcm::kChosen);
+    draw(true);
+    draw(true);
+    assert(!w.game.bodies[100].handle);
+    draw(false);
+    assert(w.game.bodies[100].model == kHorse);
+    for (int n = 0; n < 5; ++n) draw(false);
+    assert(w.game.bodies[100].model == kBlack && w.swaps == 3);
+}
+
+void a_loading_piece_never_reuses_the_last_renderers_reference() {
+    Base w(1);
+    w.game.loading.insert(kArmour.lo);
+    assert(w.choose(1, 1, kArmour) == KILN_OK);
+    w.steps(1);
+    assert(w.game.held == 1);
+    int next_manager = 0;
+    w.game.active = &next_manager;
+    w.game.held = 0;  // the old renderer is gone
+    w.game.loading.clear();
+    w.steps(12);
+    assert(w.game.acquired == 2 && w.game.released == 1 && !w.game.held);
+    assert(w.all(1, kArmour));
+}
+
+void a_world_of_loading_pieces_releases_in_bounded_passes() {
+    Base w(300);
+    w.game.loading.insert(kArmour.lo);
+    assert(w.choose(1, 300, kArmour) == KILN_OK);
+    w.steps(8);
+    assert(w.game.held == 300);
+    w.pieces.clear();
+    w.steps(1);
+    assert(w.game.released > 0 && w.game.released <= static_cast<int>(kcm::kLookAtMost));
+    w.steps(8);
+    assert(!w.game.held && w.game.released == 300 && !w.pieces.wanted());
+}
+
+void a_revert_that_met_a_foreign_model_ends_when_the_piece_leaves() {
+    Base w(1);
+    assert(w.choose(1, 1, kArmour) == KILN_OK);
+    w.steps(5);
+    assert(w.all(1, kArmour));
+    w.game.bodies[100].model = kSpiderStandIn;
+    assert(w.pieces.set(1, nullptr, 0, kcm::kReplace) == KILN_OK);
+    w.steps(100);
+    assert(w.pieces.wanted() && !w.pieces.open() && w.all(1, kSpiderStandIn));
+    w.leave(100);
+    w.steps(100);
+    assert(!w.pieces.wanted());
+}
+
+// 8192 pieces, and the creatures' table keeps its own bound.
+void the_table_of_pieces_is_bounded() {
+    Base w(0);
+    assert(w.choose(1, kcm::kMaxPieces, kArmour) == KILN_OK);
+    assert(w.choose(2, kcm::kMaxPieces, kBlack) == KILN_OK);  // the same pieces
+    const kcm::Row more{99, kHorseTemplate, kArmour, kHorse, 0};
+    assert(w.pieces.set(1, &more, 1, 0) == KILN_ERR_BUFFER_TOO_SMALL);
+    assert(!w.table.wanted());
+}
+
 }  // namespace
 
 int main() {
+    a_base_changes_and_then_costs_nothing();
+    a_piece_that_comes_is_changed_at_once();
+    a_piece_that_cannot_change_keeps_its_look();
+    a_highlighted_piece_stays_as_chosen();
+    a_loading_piece_never_reuses_the_last_renderers_reference();
+    a_world_of_loading_pieces_releases_in_bounded_passes();
+    a_revert_that_met_a_foreign_model_ends_when_the_piece_leaves();
+    the_table_of_pieces_is_bounded();
     nothing_chosen_touches_nothing();
     a_new_body_is_made_with_the_chosen_model();
     a_live_body_changes_only_once_the_new_model_is_loaded();

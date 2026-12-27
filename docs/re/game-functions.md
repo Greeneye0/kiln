@@ -153,6 +153,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `items.recipeApply` | Recipe Apply | both | any | service | call, observe, before, after | `-` | `items/RecipeApply` | - |
 | `items.slotTransfer` | Inventory Slot Transfer | both | jobWorker | service | call, override | `items.move` | `items/SlotTransfer` | - |
 | `items.slotTransferAmount` | Inventory Slot Transfer Amount | both | jobWorker | service | call, override | `items.move` | `items/SlotTransferAmount` | - |
+| `items.inventoryDestroyStack` | Inventory Destroy Stack | both | jobWorker | internal | observe, before | `items.contents` | `items/InventoryDestroyStack` | - |
 | `items.quickStack` | Inventory Quick Stack | both | jobWorker | service | call, before, after, cancel, override | `-` | `items/QuickStack` | - |
 | `items.moveAll` | Inventory Move All | both | jobWorker | service | call, before, after, cancel, override | `-` | `items/MoveAll` | - |
 | `items.unequipItem` | Unequip Item | both | jobWorker | service | call | `-` | `items/UnequipItem` | - |
@@ -2457,6 +2458,16 @@ Moves a chosen number of items (1 to 65535) from src slot to dst slot inside a t
 - Symbol: `items/SlotTransferAmount` (both, jobWorker, win64)
 - Stability: service; capability: `items.move`
 - Parameters: resultOut: sretPtr (rcx), tx: opaquePtr (rdx), dstSlot: slotId (r8), srcSlot: slotId (r9), amount: u16 (stack0)
+- Returns: `opaquePtr`
+
+### `items.inventoryDestroyStack`
+
+Throws a whole stack away inside an inventory transaction: the cell's count and item entity become 0 at once.
+
+- Stable id: `0x00360517`
+- Symbol: `items/InventoryDestroyStack` (both, jobWorker, win64)
+- Stability: internal; capability: `items.contents`
+- Parameters: resultOut: sretPtr (rcx), tx: opaquePtr (rdx), slot: slotId (r8)
 - Returns: `opaquePtr`
 
 ### `items.quickStack`

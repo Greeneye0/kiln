@@ -5,11 +5,16 @@ use crate::*;
 pub type KilnItemsReceivedFn = Option<unsafe extern "C" fn(*const KilnItemsReceived, u32, *mut core::ffi::c_void)>;
 pub type KilnItemsReceivedV2Fn = Option<unsafe extern "C" fn(*const KilnItemsReceivedV2, u32, *mut core::ffi::c_void)>;
 pub type KilnItemsReceivedV3Fn = Option<unsafe extern "C" fn(*const KilnItemsReceivedV3, u32, *mut core::ffi::c_void)>;
+pub type KilnItemsContentsFn = Option<unsafe extern "C" fn(*const KilnItemsContents, u32, *mut core::ffi::c_void)>;
+pub const KILN_CONTENTS_BY_KILN: i32 = 1;
+pub const KILN_CONTENTS_INCOMPLETE: i32 = 4;
+pub const KILN_CONTENTS_MANY_PLAYERS: i32 = 2;
 pub const KILN_ITEMS_RECEIVED_SERVICE: &[u8] = b"kiln.items.received\0";
-pub const KILN_ITEMS_RECEIVED_VERSION: u32 = 3;
+pub const KILN_ITEMS_RECEIVED_VERSION: u32 = 4;
 pub const KILN_RECEIVED_BY_KILN: i32 = 2;
 pub const KILN_RECEIVED_CREATED: i32 = 3;
 pub const KILN_RECEIVED_GEAR: i32 = 4;
+pub const KILN_RECEIVED_HAS_CONTENTS: i32 = 2;
 pub const KILN_RECEIVED_HAS_SOURCE_ORIGIN: i32 = 1;
 pub const KILN_RECEIVED_INVENTORY: i32 = 1;
 pub const KILN_RECEIVED_LEVEL: i32 = 8;
@@ -66,6 +71,20 @@ pub struct KilnItemsReceivedV3 {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnItemsContents {
+    pub container: KilnEntity,
+    pub item: u32,
+    pub came: u32,
+    pub went: u32,
+    pub player: KilnEntity,
+    pub flags: u32,
+    pub owner: KilnOwner,
+    pub step: u64,
+    pub reserved: u64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnItemsReceivedStatus {
     pub size: u32,
     pub available: u8,
@@ -90,4 +109,5 @@ pub struct KilnItemsReceivedApi {
     pub status: Option<unsafe extern "C" fn(*mut KilnItemsReceivedStatus) -> KilnResult>,
     pub listen_v2: Option<unsafe extern "C" fn(KilnOwner, u32, KilnItemsReceivedV2Fn, *mut core::ffi::c_void, *mut u64) -> KilnResult>,
     pub listen_v3: Option<unsafe extern "C" fn(KilnOwner, u32, KilnItemsReceivedV3Fn, *mut core::ffi::c_void, *mut u64) -> KilnResult>,
+    pub listen_contents: Option<unsafe extern "C" fn(KilnOwner, u32, KilnItemsContentsFn, *mut core::ffi::c_void, *mut u64) -> KilnResult>,
 }

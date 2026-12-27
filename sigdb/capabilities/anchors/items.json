@@ -815,6 +815,9 @@
     "native/services/items/qualified_code.h#qualified_code": [
       "// Resolved symbols are"
     ],
+    "native/services/items/received.cpp#install_destroy_locked": [
+      "bool install_destroy_locked"
+    ],
     "native/services/items/received.cpp#install_locked": [
       "auto sub_after = gf::"
     ],

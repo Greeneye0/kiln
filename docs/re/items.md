@@ -1297,6 +1297,15 @@ gives, 34 PASS: an armed move's commit sent "ItemPickupEvent receiver 16 source 
 plain one none. **Not shown:** the client side of the popup (a joined player's game shows "+N" for a PickupEvent its server
 sent, as for any pickup: not seen without a client); a walk-over pickup by a bot (it does not move).
 
+**A stack thrown away (1.0.0, op kind 6) [dis].** `destroyItemStack(Result* out, tx, slot)` (server 27410843 `0x1b5a20`, client
+27410447 `0x418040`; server 26430253 `0x1b27a0`) empties the cell at once (count and item entity 0) and queues op kind 6 with
+**amount 0**. Its callers: a player's transfer with the Destroy amount, the gem forge's recycling, a few item uses, and the
+migration of old water pouches. Every other op carries its amount, so the commit alone tells what came and went, except here:
+who wants the count reads the cell before this call. Kiln's `items.contents` hooks it (before, observe only) at the first
+listener and matches the count by transaction, op number, slot and item. The append at client `0x418120` / server
+`0x1b5b00` writes kind 6 into the next op before clearing the slot. The other kinds: 0 put new, 1 take, 2 and 3 water, 4 take for a
+move, 5 put moved, 7 select equipment. Captures: `items/InventoryDestroyStack` and the kind it queues (feature `items.contents`).
+
 ## 26. The slot transfer between two slots of one owner: move, merge, swap (dev.32 lane items-slot-move; server 26430253 `f0d824be…`) **[dis]**
 
 Static reading with capstone of read-only copies of the exes (no game, server or save was run); what `Items.MoveWithin` /

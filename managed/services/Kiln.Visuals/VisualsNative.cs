@@ -353,6 +353,8 @@ internal static unsafe class VisualsNative
     }
 
     public const uint CreatureModelsReplace = 1, CreatureModelsDrop = 2;
+    /// <summary>KILN_VISUALS_CREATURE_MODELS_FIXED (since 1.0.0): the rows are placed pieces, a table of their own.</summary>
+    public const uint CreatureModelsFixed = 4;
 
     /// <summary>The table with creature models (appended at 136 in 0.2.0-dev.33.28; the version stays 2).</summary>
     [StructLayout(LayoutKind.Sequential)]

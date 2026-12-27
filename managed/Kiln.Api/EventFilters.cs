@@ -30,6 +30,10 @@ public sealed record EventFilter
         init => _entities = value?.ToFrozenSet();
     }
 
+    /// <summary>A service's own condition, so that it can hand a mod's handler to the bus as it is (the subscription is then the
+    /// mod's) instead of wrapping it in a lambda of its own. Runs with no mod, on the tick thread, and must not throw.</summary>
+    internal Func<KilnEvent, bool>? Where { get; init; }
+
     /// <summary>Events about <paramref name="entity"/> only: every event that names it (<see cref="IEntityEvent.Involves"/>).
     /// For a hit that is the hits it takes and the hits it deals: a creature's own attack on a player comes with the
     /// player as <c>Target</c> and the creature as <c>Attacker</c>. A handler that wants only the hits the entity takes
@@ -55,6 +59,7 @@ public sealed record EventFilter
     internal bool Passes(KilnEvent ev, EventSubscription? subscription)
     {
         ArgumentNullException.ThrowIfNull(ev);
+        if (Where is { } where && !where(ev)) return false;
         if (Entities is not { } set) return true;
         if (ev is not IEntityEvent e) return false;
         foreach (var id in set)
