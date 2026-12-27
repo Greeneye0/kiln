@@ -199,6 +199,79 @@ public sealed class PropModelChoicesTests : IDisposable
     }
 
     [Fact]
+    public void A_missing_piece_does_not_dress_its_neighbour_or_a_fresh_replacement()
+    {
+        var mod = Mod("a");
+        PropModelLayers.Set(mod, Place(3100), Full);
+        PropModelLayers.Set(mod, Place(3101, x: 20), Dusty);
+        var saved = Saved();
+        TestWorld.World.Clear();
+        Start(saved);
+        PropModelLayers.Set(mod, Place(3900, x: 500), Full);
+        var neighbour = Place(3200, x: 10.3);
+        var fresh = Place(3201, x: 20);
+        TestWorld.World[fresh.Value] = TestWorld.World[fresh.Value] with { Generation = 42 };
+        Loaded();
+        PropModelLayers.Adopt();
+        Assert.Equal(GameModelRef.None, Shown(neighbour));
+        Assert.Equal(GameModelRef.None, Shown(fresh));
+    }
+
+    [Fact]
+    public void Two_identical_boxes_and_a_new_box_cannot_take_a_waiting_choice()
+    {
+        var mod = Mod("a");
+        PropModelLayers.Set(mod, Place(3100), Full);
+        PropModelLayers.Set(mod, Place(3101, x: 20), Dusty);
+        var saved = Saved();
+        TestWorld.World.Clear();
+        Start(saved);
+        PropModelLayers.Set(mod, Place(3900, x: 500), Full);
+        var one = Place(3200, template: Box);
+        var two = Place(3201, template: Box);
+        var fresh = Place(3202, x: 20, template: Box);
+        TestWorld.World[fresh.Value] = TestWorld.World[fresh.Value] with { Generation = 42 };
+        Loaded();
+        PropModelLayers.Adopt();
+        Assert.Equal(GameModelRef.None, Shown(one));
+        Assert.Equal(GameModelRef.None, Shown(two));
+        Assert.Equal(GameModelRef.None, Shown(fresh));
+    }
+
+    [Fact]
+    public void A_choice_before_the_first_match_keeps_the_older_mods_choice_under_it()
+    {
+        PropModelLayers.Set(Mod("a"), Place(3100), Full);
+        var saved = Saved();
+        TestWorld.World.Clear();
+        Start(saved);
+        var piece = Place(3200);
+        var mod = Mod("b");
+        PropModelLayers.Set(mod, piece, Dusty);
+        Loaded();
+        PropModelLayers.Set(mod, piece, GameModelRef.None);
+        Assert.Equal(Full, Shown(piece));
+    }
+
+    [Fact]
+    public void Unreadable_or_newer_choices_are_left_intact_even_when_a_mod_sets_a_model()
+    {
+        var mod = Mod("a");
+        var store = ServiceEntityData.Store!;
+        var choice = JsonSerializer.Serialize(new PropModelLayers.Choice("a", Full.Key));
+        var json = "{\"version\":2,\"item\":5000,\"models\":[" + choice + "]}";
+        var piece = Place(3100);
+        Assert.True(store.Set(piece, PropModelLayers.Scope, PropModelLayers.Key, json));
+        PropModelLayers.Set(mod, Place(3101, x: 50), Full);
+        Assert.Equal(GameModelRef.None, Shown(piece));
+        PropModelLayers.Set(mod, piece, Dusty);
+        Assert.Equal(Dusty, Shown(piece));
+        Assert.Equal(json, store.Get(piece, PropModelLayers.Scope, PropModelLayers.Key));
+        Assert.Null(PropModelLayers.Parse("{\"item\":5000,\"models\":[" + choice + "," + choice + "]}"));
+        Assert.Null(PropModelLayers.Parse("{\"item\":5000,\"models\":[{\"mod\":\"a\",\"model\":\"??\"}]}"));
+    }
+
+    [Fact]
     public void Another_piece_on_the_place_doesn_t_take_the_look()
     {
         PropModelLayers.Set(Mod("a"), Place(3100, item: 5000), Full);
