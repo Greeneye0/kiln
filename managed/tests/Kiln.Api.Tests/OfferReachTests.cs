@@ -46,6 +46,34 @@ public sealed class OfferReachTests : KilnTest
         Assert.Equal(EntityId.None, OfferReach.Pick(selected, 0, 2176, 136, 137, 4, 2));
     }
 
+    // The game's creatures have no AI state of their own: their box is in the template (seen on a server on the bandit and
+    // the sabertooth, where no skin was ever found).
+    [Fact]
+    public void A_stock_creatures_box_is_its_templates_and_one_of_its_own_comes_first()
+    {
+        Vector3 low = new(-.7f, 0, -.2f), high = new(.7f, 1.9f, 1.2f);
+        var all = new byte[64];
+        System.Runtime.InteropServices.MemoryMarshal.Write(all.AsSpan(20), low);
+        System.Runtime.InteropServices.MemoryMarshal.Write(all.AsSpan(40), high);
+        (Vector3, Vector3)? known = null;
+        var reads = 0;
+        byte[]? Template() { ++reads; return all; }
+        OfferReach.ReadOwn none = (_, _) => false;
+        Assert.Equal((low, high), OfferReach.Bounds(20, 40, none, Template, ref known));
+        Assert.Equal((low, high), OfferReach.Bounds(20, 40, none, Template, ref known));
+        Assert.Equal(1, reads);
+        OfferReach.ReadOwn own = (at, into) =>
+        {
+            System.Runtime.InteropServices.MemoryMarshal.Write(into, at == 20 ? -Vector3.One : Vector3.One);
+            return true;
+        };
+        Assert.Equal((-Vector3.One, Vector3.One), OfferReach.Bounds(20, 40, own, Template, ref known));
+        known = null;
+        Assert.Null(OfferReach.Bounds(20, 40, none, () => null, ref known));
+        Assert.Null(OfferReach.Bounds(20, 53, none, Template, ref known));  // past the template's bytes
+        Assert.Null(known);
+    }
+
     [Fact]
     public void Skin_and_joint_follow_rotation_scale_and_lying_down()
     {

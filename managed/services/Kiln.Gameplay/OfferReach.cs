@@ -90,7 +90,7 @@ internal static class OfferReach
         try
         {
             var body = Geometry?.Invoke(new(e.Entity), e.Spec.From);
-            return body ?? (e.Spec.Reach.HasValue ? GameBody(new(e.Entity), e.Spec.From) : null);
+            return body ?? (e.Spec.Reach.HasValue ? GameBody(e, e.Spec.From) : null);
         }
         catch (Exception ex) when (ex is KilnUnavailableException or InvalidOperationException or NotSupportedException)
         {
@@ -104,10 +104,11 @@ internal static class OfferReach
             Warning(e.Spec, body.Extent, body.Post) is { } message) Warn(e, "post", message);
     }
 
-    // Stock creatures expose their targeting bounds through the per-entity AI state.
-    // They also have named animation slots, even without a mod's skeleton sidecar.
-    private static Body? GameBody(EntityId entity, OfferOrigin origin)
+    // Stock creatures have targeting bounds in their AI state, and named animation slots, even without a mod's skeleton
+    // sidecar.
+    private static Body? GameBody(Offers.Entry e, OfferOrigin origin)
     {
+        var entity = new EntityId(e.Entity);
         if (!GameTypes.Available || !World.Available || World.Transform(entity) is not { } frame) return null;
         if (origin.JointName is { } name)
         {
@@ -120,16 +121,27 @@ internal static class OfferReach
         if (GameTypes.Find("keen::ecs::" + component) is not { } state ||
             state.Field("defaultLocalBoundingBoxMin") is not { Type.Size: 12 } lower ||
             state.Field("defaultLocalBoundingBoxMax") is not { Type.Size: 12 } upper) return null;
-        Span<byte> bytes = stackalloc byte[12];
-        if (!World.TryReadAt(entity, component, lower.Offset, bytes)) return null;
-        var min = MemoryMarshal.Read<Vector3>(bytes);
-        if (!World.TryReadAt(entity, component, upper.Offset, bytes)) return null;
-        var max = MemoryMarshal.Read<Vector3>(bytes);
+        if (Bounds((int)lower.Offset, (int)upper.Offset, (at, into) => World.TryReadAt(entity, component, at, into),
+                () => World.ReadTemplateBytes(entity, component), ref e.TemplateBounds) is not (var min, var max)) return null;
         if (min == max || !(max.X >= min.X && max.Y >= min.Y && max.Z >= min.Z) ||
             !float.IsFinite(min.LengthSquared() + max.LengthSquared())) return null;
         var pose = Box(frame, min, max);
         var far = Vector3.Max(Vector3.Abs(min), Vector3.Abs(max)) * frame.Scale;
         return new(pose, Math.Max(Math.Abs(far.X), Math.Abs(far.Z)), 0);
+    }
+
+    internal delegate bool ReadOwn(int offset, Span<byte> into);
+
+    // A creature has an AI state of its own only when a mod gave it one; the game's have it in their template, which is
+    // read once for an offer.
+    internal static (Vector3 Min, Vector3 Max)? Bounds(int lower, int upper, ReadOwn own, Func<byte[]?> template,
+                                                       ref (Vector3 Min, Vector3 Max)? known)
+    {
+        Span<byte> low = stackalloc byte[12], high = stackalloc byte[12];
+        if (own(lower, low) && own(upper, high)) return (MemoryMarshal.Read<Vector3>(low), MemoryMarshal.Read<Vector3>(high));
+        if (known is null && template() is { } all && Math.Min(lower, upper) >= 0 && all.Length >= Math.Max(lower, upper) + 12)
+            known = (MemoryMarshal.Read<Vector3>(all.AsSpan(lower)), MemoryMarshal.Read<Vector3>(all.AsSpan(upper)));
+        return known;
     }
 
     internal static void Step(Dictionary<uint, Offers.Entry> entries)
