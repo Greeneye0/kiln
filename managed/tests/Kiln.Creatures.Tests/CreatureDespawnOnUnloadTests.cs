@@ -31,10 +31,10 @@ public sealed class CreatureDespawnOnUnloadTests
 
     private sealed class Serials : IEntitySerialSource
     {
-        public EntityId Hidden, Reused;
+        public EntityId Hidden, Reused, Unstamped;
         public bool TryGetSerial(EntityId entity, out ulong serial)
         {
-            serial = entity.Value + (entity == Reused ? 1UL : 0UL);
+            serial = entity == Unstamped ? 0UL : entity.Value + (entity == Reused ? 1UL : 0UL);
             return entity != Hidden;
         }
     }
@@ -60,6 +60,26 @@ public sealed class CreatureDespawnOnUnloadTests
             kiln.Step();
             Assert.Equal(1, Destroys(kiln, returns));
             Assert.Equal(0, Destroys(kiln, ids.Reused));
+        }
+        finally { IdentitySources.Entities = old; }
+    }
+
+    [Fact]
+    public void An_id_alone_does_not_authorize_destroying_a_stamped_replacement()
+    {
+        using var kiln = Start();
+        var mod = kiln.Load<CreatureSpawnCommandTests.EmptyTestMod>(new ModManifest("despawn-unknown"));
+        kiln.Step();
+        var id = Spawned(kiln.As(mod, () => Creatures.Spawn("Animal_Wolf_T1", At)));
+        var old = IdentitySources.Entities;
+        var ids = new Serials { Unstamped = id };
+        IdentitySources.Entities = ids;
+        try
+        {
+            kiln.Run(() => CreatureVariants.TrackDespawn(mod.Context, id));
+            ids.Unstamped = default;
+            kiln.Unload(mod, checkCollected: false);
+            Assert.Equal(0, Destroys(kiln, id));
         }
         finally { IdentitySources.Entities = old; }
     }

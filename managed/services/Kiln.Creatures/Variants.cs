@@ -132,7 +132,8 @@ public static class CreatureVariants
     private static readonly Dictionary<EntityId, (EntityRef Creature, string Id, object Registration)> Applied = [];
     // the DespawnOnUnload creatures of each mod, with their serials, and whose each id is: the unload destroys only those
     // still alive. One that isn't there now stays on the list: its area may only be unloaded
-    private static readonly Dictionary<ModContext, Dictionary<EntityId, EntityRef>> Despawn = [];
+    private readonly record struct DespawnTarget(EntityId Id, ulong Serial, long? SpawnTime = null);
+    private static readonly Dictionary<ModContext, Dictionary<EntityId, DespawnTarget>> Despawn = [];
     private static readonly Dictionary<EntityId, ModContext> SpawnedBy = [];
     private static long _session;
     private static EventSubscription? _destroyed;
@@ -349,12 +350,22 @@ public static class CreatureVariants
             }
     }
 
-    private static void DestroyOwn(EntityRef body)
+    private static DespawnTarget DespawnOf(EntityId id)
+    {
+        try { return new(id, EntityRef.Of(id).Serial); }
+        catch (KilnUnavailableException)
+        {
+            // The identity service can be off even though kiln.spawn wrote its own marker.
+            try { return new(id, 0, Spawn.Inspect(id)?.SpawnTime); }
+            catch (Exception e) when (e is NotSupportedException or InvalidOperationException or SpawnException) { return default; }
+        }
+    }
+
+    private static void DestroyOwn(DespawnTarget body)
     {
         try
         {
-            if (!body.HasSerial) Spawn.Destroy(body.Id);          // without identity keep the original DespawnOnUnload behavior
-            else if (EntityRef.Of(body.Id) == body) Spawn.Destroy(body.Id);
+            if ((body.Serial != 0 || body.SpawnTime is > 0) && DespawnOf(body.Id) == body) Spawn.Destroy(body.Id);
         }
         catch (Exception e)
         {
@@ -395,15 +406,16 @@ public static class CreatureVariants
     internal static bool TrackDespawn(ModContext mod, EntityId e)
     {
         TrackWorld();
+        var body = DespawnOf(e);
         if (!mod.Alive)
         {
-            try { Spawn.Destroy(e); } catch { /* already gone */ }
+            DestroyOwn(body);
             return false;
         }
         Creatures.Watch(mod);
         ForgetDespawn(e);
         if (!Despawn.TryGetValue(mod, out var l)) Despawn[mod] = l = [];
-        l[e] = RefOf(e);
+        l[e] = body;
         SpawnedBy[e] = mod;
         return true;
     }
