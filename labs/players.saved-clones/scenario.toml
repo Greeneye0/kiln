@@ -1,9 +1,9 @@
-# Explicitly-saved buff clones (Debuff and Buff) and banked game saved Buffs across
+# Explicitly-saved buff clones (Debuff and Buff) and stock Buffs with the bank in use across
 # save, clean logout, and kept-character rejoin (kiln/config/labbot.json keepCharacters = true).
 
 schema  = 1
 id      = "players.saved-clones"
-about   = "Explicitly-saved Debuff and Buff clones save and return across kept-character rejoin with remaining time, inherited clones stay unsaved, and banked game saved Buffs return with IDs and remaining time"
+about   = "Explicitly-saved Debuff and Buff clones save and return across kept-character rejoin with remaining time, inherited clones stay unsaved, and stock Buffs return with IDs and remaining time while the bank is in use"
 level   = "server"
 gate    = false
 touches = [
@@ -149,7 +149,7 @@ id     = "explicit Debuff and Buff clones return on kept-character rejoin with r
 expect = "clones_rejoined(clones_before.CLONES_BEFORE, clones_after.CLONES_AFTER)"
 
 [[fact]]
-id     = "six banked stock saved Buff effects survive leave and kept-character rejoin with matching IDs and remaining time while unsaved fillers do not"
+id     = "with the bank in use six saved stock Buff effects survive leave and kept-character rejoin with matching IDs and remaining time while unsaved fillers do not"
 expect = "bank_rejoined(bank_before.BANK_BEFORE, bank_after.BANK_AFTER, 1)"
 
 [[fact]]
