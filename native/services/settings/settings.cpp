@@ -50,6 +50,7 @@
 #include "game_functions/settings.g.h"
 #include "kiln_api.h"
 #include "../../core/src/owners_internal.h"  // kiln.internal.owners (Kiln-internal): a caller's mod id
+#include "../../core/src/state_writer.h"
 #include "services/kiln_registry.h"
 #include "services/kiln_settings.h"
 #include "world_save.h"
@@ -127,7 +128,6 @@ std::set<std::string> g_said_outside;  // settings kiln.log already named a mod'
 
 // kiln/state/settings-bounds.json (bounds.h Store): the bounds Kiln widens per mod for the values it set outside the game's range
 std::wstring g_store_wpath;
-bool g_store_read = false;
 Store g_store;
 
 thread_local std::string t_error;
@@ -499,8 +499,6 @@ std::string mod_of(KilnOwner owner) {
 }
 
 void load_store() {
-    if (g_store_read) return;
-    g_store_read = true;
     if (g_store_wpath.empty()) return;
     FILE* f = _wfopen(g_store_wpath.c_str(), L"rb");
     if (!f) return;
@@ -523,10 +521,8 @@ void load_store() {
     if (!kept) g_store_wpath.clear();  // never write over a file that may still be a person's
 }
 
-bool save_store() {
-    if (g_store_wpath.empty()) return false;
-    const std::wstring tmp = g_store_wpath + L".tmp";
-    const std::string text = store_json(g_store);
+bool write_store(const std::filesystem::path& file, const std::string& text) {
+    const std::wstring tmp = file.wstring() + L".tmp";
     // the bytes reach the disk before the rename (as config.cpp's write_file): after a power loss the store is the old
     // one or the new one, never a new name over zeros that the next start moves aside as unreadable
     const HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -535,10 +531,26 @@ bool save_store() {
     const bool ok = WriteFile(h, text.data(), static_cast<DWORD>(text.size()), &put, nullptr) && put == text.size() &&
                     FlushFileBuffers(h);
     CloseHandle(h);
-    if (ok && MoveFileExW(tmp.c_str(), g_store_wpath.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return true;
+    if (ok && MoveFileExW(tmp.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return true;
     DeleteFileW(tmp.c_str());
     return false;
 }
+
+// Process-owned even if an exit times out. No worker until a bound actually changes. Only the tick reads
+// the live store, and only the worker touches the temporary file.
+kiln::StateWriter& bounds_writer() {
+    static auto* writer = new kiln::StateWriter([](const std::filesystem::path& file, const std::string& text) {
+        if (!write_store(file, text))
+            logf(KILN_LOG_WARN, "settings: could not save settings-bounds.json. The previous bounds stay in place.");
+    });
+    return *writer;
+}
+
+bool save_store() {
+    return !g_store_wpath.empty() && bounds_writer().submit(g_store_wpath, store_json(g_store));
+}
+
+void KILN_CALL on_unload(void*) { bounds_writer().stop(); }
 
 // After a mod's value v of s was written: its widening of s follows it (bounds.h note): outside the game's own range the bound is
 // widened to keep it, inside it the widening goes. kiln.log names a value outside the range once per setting. After a Reset (v the
@@ -562,7 +574,6 @@ void follow(KilnOwner owner, const Setting& s, const KilnSettingValue& v, bool r
         // back to the world's own value: a widening the mod has follows it; a mod with none gets none (the world's value can be outside
         // the range only through another mod's widening, and removing that mod must still take it away; review of OWNER-CALLS)
         if (mod.empty()) return;
-        load_store();
         if (note_reset(g_store, mod, s.name, w) && !save_store())
             logf(KILN_LOG_WARN, "settings: kiln/state/settings-bounds.json could not be written: %s's widened bound of %s is not kept", mod.c_str(),
                  s.name.c_str());
@@ -582,7 +593,6 @@ void follow(KilnOwner owner, const Setting& s, const KilnSettingValue& v, bool r
              capped.c_str());
     }
     if (mod.empty()) return;
-    load_store();
     if (!note(g_store, mod, s.name, w)) return;
     if (!save_store()) logf(KILN_LOG_WARN, "settings: kiln/state/settings-bounds.json could not be written: %s's widened bound of %s is not kept",
                             mod.c_str(), s.name.c_str());
@@ -591,7 +601,6 @@ void follow(KilnOwner owner, const Setting& s, const KilnSettingValue& v, bool r
 // A mod's value of s was removed by the Gate (gate_mod: its Gate mod id): its widening of s goes (bounds.h note_removed).
 void drop_removed(const std::string& gate_mod, const Setting& s) {
     if (!(s.flags & KILN_SETTING_F_RANGE)) return;
-    load_store();
     if (!note_removed(g_store, gate_mod, s.name)) return;
     if (!save_store())
         logf(KILN_LOG_WARN, "settings: kiln/state/settings-bounds.json could not be written: %s's widened bound of %s stays", gate_mod.c_str(),
@@ -1423,6 +1432,8 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     }
     g_client = api->side() == KILN_SIDE_CLIENT;
     init_paths();
+    load_store();  // before the game starts, never in set, reset or a Gate turn
+    if (info->size >= offsetof(KilnPluginInfo, on_unload) + sizeof(info->on_unload)) info->on_unload = &on_unload;
     load_world_layout();
     // Subscribe after before before so an in-flight call can never push an unmatched resend frame.
     auto sub_after = gf::settings::sendServerInfo::after(owner, &on_send_server_info_after, 0, 0, "settings.sendServerInfo");
