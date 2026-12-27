@@ -12,7 +12,7 @@ public sealed partial class EndphaseClientCheckMod : Mod
     private const string Tag = "endphase-client-check";
     private const double Near = 12;
 
-    private readonly List<EntityId> _spawned = [];
+    private readonly List<EntityRef> _spawned = [];
     private readonly List<VfxHandle> _decals = [];
     private readonly Dictionary<EntityId, VfxHandle> _rings = [];
     private KeyBinding? _hold, _other;
@@ -76,7 +76,7 @@ public sealed partial class EndphaseClientCheckMod : Mod
             }
             case "sweep":
             {
-                var gone = _spawned.Count(Spawn.Destroy);
+                var gone = _spawned.Count(e => e.IsAlive && Spawn.Destroy(e.Id));
                 _spawned.Clear();
                 Say(c, $"removed {gone} spawned");
                 break;
@@ -235,7 +235,7 @@ public sealed partial class EndphaseClientCheckMod : Mod
             {
                 var spot = new WorldPosition(at.X + (i % 8 - 3.5 * Math.Min(1, n - 1)) * 1.2, at.Y + 0.1, at.Z + (i / 8) * 1.5);
                 var e = await Spawn.Entity(template, spot, 0, new SpawnOptions { Tag = Tag, Flags = SpawnFlags.Transient });
-                _spawned.Add(e);
+                _spawned.Add(EntityRef.Of(e));
                 made++;
                 then(e);
             }

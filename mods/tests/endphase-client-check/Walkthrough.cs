@@ -65,7 +65,7 @@ public sealed partial class EndphaseClientCheckMod
         if (n >= 0) word = Walk[n].Word;
         Log.Info($"endcheck: world={Saves.WorldId} player={me} step={word} overlays={Visuals.OverlaysOf(me).Count} " +
             $"decals={_decals.Count} playing={_decals.Count(Vfx.IsPlaying)} rings={_rings.Count} " +
-            $"spawned={_spawned.Count(World.Exists)}");
+            $"spawned={_spawned.Count(e => e.IsAlive)}");
         switch (word)
         {
             case "allow": case "deny":
@@ -100,7 +100,8 @@ public sealed partial class EndphaseClientCheckMod
                 StopListening();
                 _scale?.Dispose();
                 _scale = null;
-                if (Client.Available && Client.IsClient) Markers.Remove(MapId);
+                if (Client.Available && Client.IsClient && Markers.Get(MapId) is not null)
+                    Log.Info($"endcheck: removed reference={Markers.Remove(MapId).Ok}");
                 if (_hold is not null) _hold.Enabled = false;
                 foreach (var sound in _sounds) Sound.Stop(sound);
                 _sounds.Clear();
@@ -168,8 +169,10 @@ public sealed partial class EndphaseClientCheckMod
             var placed = Markers.Set(new MarkerSpec(MapId, at with { X = at.X + 40 }, "Check", icon.Icon, MarkerSurface.Map));
             if (!placed.Ok) throw new CommandException(placed.Reason ?? "Marker unavailable.");
         }
+#pragma warning disable KILNX002 // Exercise the experimental personal pin size explicitly.
         if (word == "half") _scale = MapPinSize.SetScale(0.5);
         Log.Info($"endcheck: own pin scale={MapPinSize.Scale} reference present={Markers.Get(MapId) is not null}");
+#pragma warning restore KILNX002
     }
 
     private void Travel(CommandContext c, EntityId me, bool write)
