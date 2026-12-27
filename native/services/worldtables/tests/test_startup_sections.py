@@ -26,6 +26,10 @@ for sections in re.findall(r'kSections\[\]\s*=\s*\{([^}]+)\}', merge):
 
 
 class StartupSections(unittest.TestCase):
+    def test_define_checks_the_input_before_copying(self):
+        define = startup.split("KILN_CALL t_define(", 1)[1].split("std::string(json.ptr, json.len)", 1)[0]
+        self.assertRegex(define, r"if \(!json\.ptr\s*&&\s*json\.len\) return KILN_ERR_INVALID_ARGUMENT;")
+
     def test_reader_sections_found(self):
         self.assertTrue({"toolBrushShapes", "toolMaterialPools", "blueprints", "craftingProps"} <= handled, handled)
 
