@@ -14,6 +14,7 @@ import { invalidateGame, qk, useGame, useGameStatus, useNexusEnabled } from "../
 import * as nx from "../api/nexus";
 import type { CatalogFile, InstallReport, NexusAccount } from "../api/nexus";
 import { runTask, toast, undoAction } from "../ui";
+import { oneAtATime } from "../ui/latest";
 import { offerAdded } from "./greeneye";
 import { notifyAdd } from "./notices";
 import { outsideText } from "./outsideMods";
@@ -152,7 +153,9 @@ export function useNxmLinks(onReport: (r: InstallReport) => void) {
   useEffect(() => {
     if (!nexusEnabled) return;
     let live = true;
-    const take = async () => {
+    // one pass at a time: a second one that read the inbox before the first took a link would try it again ("That link is
+    // gone"); an event during a pass reads the inbox once more after it
+    const take = oneAtATime(async () => {
       let links: nx.PendingLink[] = [];
       try { links = await nx.nexusLinks(); } catch { return; }
       for (const l of links) {
@@ -165,8 +168,11 @@ export function useNxmLinks(onReport: (r: InstallReport) => void) {
         const r = await installLink(l.id);
         installingLinks.delete(l.id);
         if (r) reportLink(r);
+        // refused, and an expired link stays in the inbox: said once, then dismissed (it was tried and said again with
+        // every link that came after it)
+        else if (l.expired) await nx.nexusLinkDismiss(l.id).catch(() => {});
       }
-    };
+    });
     let off: (() => void) | undefined;
     // Subscribe before reading the inbox so a link arriving between the read and registration is not missed.
     api.onKilnEvent("kiln://nxm", () => void take()).then((f) => {
