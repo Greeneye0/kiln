@@ -692,12 +692,12 @@ void test_window_policy_and_spill_at_16() {
               "incomplete registry refresh cannot orphan a live bank");
         // Stock cleanup clears the first qword and one byte. Padding is not part of occupancy.
         for (unsigned tick = 0; tick < 120; ++tick) {
-            auto& vacancy = gc.c.buffs[order == 0 ? 15 : 0];
+            auto& vacancy = gc.c.buffs[order == 0 ? 0 : 15];  // game fills from the last vacancy
             vacancy.state = 0xAABBCC00u;
             check(!h.run_cleanup(1, gc) && h.all_occupied(1, gc) == before,
                   "steady gear and padded empty rows never cause churn");
         }
-        gc.c.buffs[order == 0 ? 0 : 1] = {0, 0, 0xAABBCC00u};
+        gc.c.buffs[1] = {0, 0, 0xAABBCC00u};
         check(h.run_cleanup(1, gc) && !h.mgr.service_contains(1, 2001),
               "a padded vacancy promotes the banked row");
         check(gc.invariants_ok(), "canaries intact");
