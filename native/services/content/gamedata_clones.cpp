@@ -2514,6 +2514,7 @@ struct BuffMirror {
     uint64_t capture_header_bytes = 0;
     uint64_t capture_generation = 0;
     size_t retired_owners = 0;
+    uint32_t placeholders = 0;
     std::vector<uint32_t> capture_slots;
     std::vector<uint8_t> capture_game_saved;
     bool capture_fail_warned = false;
@@ -3404,9 +3405,11 @@ void publish_budget() {
     const bool check_retired = BM.capture_header && BM.retired_owners != g_gone.size();
     BM.retired_owners = g_gone.size();
     bool lost_saved_clone = false;
+    BM.placeholders = 0;
     std::unordered_map<std::string, const Def*> by_guid;
     for (const Def& d : g_defs) {
         kiln += active_record(d);
+        if (d.section == KILN_GD_BUFFS && d.placeholder && d.state == "registered") ++BM.placeholders;
         if (check_retired && d.section == KILN_GD_BUFFS && g_gone.count(d.owner) &&
             std::binary_search(BM.capture_slots.begin(), BM.capture_slots.end(), d.slot)) lost_saved_clone = true;
         if (d.section == KILN_GD_BUFFS && !g_receipts.empty()) by_guid.emplace(std::string(reinterpret_cast<const char*>(d.guid), 16), &d);
@@ -5085,6 +5088,7 @@ gjson clones_status() {
     gjson b = {{"active", BM.ok && BM.header != 0}, {"gameBuffs", BM.n}, {"clones", BM.used}, {"room", BM.room}, {"expanded", BM.expanded},
                {"headers", BM.headers.size()}, {"headerBytes", BM.header_bytes}, {"recordBytes", BM.array_bytes}, {"attaches", BM.attaches},
                {"worlds", BM.worlds.size()}, {"syncs", BM.syncs}, {"wordsFollowed", BM.words}};
+    b["placeholders"] = BM.placeholders;
     gjson lookups = gjson::object();
     for (const auto& d : g_defs) if (d.section == KILN_GD_BUFFS && !d.lookup_found.empty()) {
         auto& entry = lookups[guid_text(d.guid)];

@@ -805,7 +805,7 @@ public sealed class BuffGrantTests
     }
 
     [Fact]
-    public void PlaceholderBuffCleanupRemovesOnlyPlaceholderBuffsIncludingPermanentOnes()
+    public async Task PlaceholderBuffCleanupRemovesOnlyPlaceholderBuffsIncludingPermanentOnes()
     {
         const uint GameBuff = 0x11000001u;
         const uint ActiveClone = 0xcafe0010u;
@@ -818,14 +818,15 @@ public sealed class BuffGrantTests
             new(ActiveClone, "Debuff", S(600)),
             new(PermPlaceholder, "Debuff", null),        // permanent saved buff from removed mod
             new(TimedPlaceholder, "Buff", S(1200)),
+            new(TimedPlaceholder, "Buff", S(300)),  // only request one removal per ID
         ];
         var removed = new List<uint>();
-        var count = PlaceholderBuffCleanup.Clean(Player, placeholders, _ => live, (t, id) =>
+        var results = await PlaceholderBuffCleanup.Clean(Player, placeholders, _ => live, (t, id) =>
         {
             removed.Add(id);
-            return Task.FromResult(new BuffRemoveResult(t, id, true, null));
+            return Task.FromResult(new BuffRemoveResult(t, id, id == PermPlaceholder, "target left"));
         });
-        Assert.Equal(2, count);
+        Assert.Equal([true, false], results.Select(r => r.Ok).ToArray());
         Assert.Equal([PermPlaceholder, TimedPlaceholder], removed);
     }
 

@@ -388,6 +388,7 @@ public sealed unsafe class BuffSlotBudgetTests : FakeTableTest
         e->Section = section;
         e->Id = id;
         e->Flags = info.IsClone ? GameDataNative.Clone : 0u;
+        if (info.IsClone) new Guid($"bbbbbbbb-0000-4000-8000-{id:x12}").TryWriteBytes(new Span<byte>(e->Guid, 16));
         return ContentNative.Ok;
     }
 
@@ -498,5 +499,21 @@ public sealed unsafe class BuffSlotBudgetTests : FakeTableTest
         var r3 = Content.Buffs.GetSlotBudget(new EntityId(1));
         Assert.Equal(2, r3.SavedCount);
         Assert.Equal(false, r3.Holders[3].Saved);
+
+        // The mod takes its GUID back without changing the count or the set of saveable clones.
+        s_gdDefsJson = "[" + BuffDef(0x2005u, "Back", willSave: false) + "]";
+        Assert.Empty(BuffSaveability.PlaceholderBuffIds());
+
+        // A refused definition can still be listed with an ID belonging to a game buff or another clone.
+        s_gdCaptureGen++;
+        s_gdDefsJson = "[" + string.Join(",",
+            BuffDef(0x2003u, "ExplicitClone", true),
+            BuffDef(0x2001u, "StockCollision", false, true),
+            BuffDef(0x2003u, "OtherGuid", false, true).Replace("bbbbbbbb-", "aaaaaaaa-"),
+            BuffDef(0x2004u, "Refused", false, true).Replace("registered", "error")) + "]";
+        Assert.Empty(BuffSaveability.PlaceholderBuffIds());
+        Assert.True(BuffSaveability.EffectiveSaved(0x2003u));
+        Assert.False(BuffSaveability.EffectiveSaved(0x2004u));
+        Assert.False(BuffSaveability.EffectiveSaved(0x2005u));  // unlisted clone with a raw inherited true byte
     }
 }

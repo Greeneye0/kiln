@@ -1024,7 +1024,7 @@ public static partial class Abilities
 
 /// <summary>Removes restored placeholder buffs on player join so a previously saved buff clone from a removed mod
 /// cannot linger as an endless or slot-occupying junk effect on worlds where <c>GameDataMissing</c> registered a
-/// placeholder. Zero work when no buff placeholders exist.</summary>
+/// placeholder. Runs only at join, and reads the player's effects only when a placeholder exists.</summary>
 internal static class PlaceholderBuffCleanup
 {
     private static int _started;
@@ -1040,19 +1040,7 @@ internal static class PlaceholderBuffCleanup
             {
                 if (Lifecycle.Phase is not (ServerPhase.Starting or ServerPhase.Running)) return;
                 if (e.Player.Entity.IsNone) return;
-                var placeholders = BuffSaveability.PlaceholderBuffIds();
-                if (placeholders.Count == 0) return;
-                try
-                {
-                    var removed = Clean(e.Player.Entity, placeholders, Abilities.BuffsOf, Abilities.RemoveBuff);
-                    if (removed > 0)
-                        Backend.Current.Log(0, LogLevel.Info,
-                            $"Kiln.Abilities: removed {removed} restored placeholder buff(s) from player {e.Player.Entity}");
-                }
-                catch (Exception ex) when (ex is KilnUnavailableException or InvalidOperationException or NotSupportedException or ArgumentException)
-                {
-                    Backend.Current.Log(0, LogLevel.Warn, $"Kiln.Abilities: placeholder buff cleanup skipped: {ex.Message}");
-                }
+                _ = OnJoin(e.Player.Entity);
             });
         }
         finally
@@ -1061,17 +1049,31 @@ internal static class PlaceholderBuffCleanup
         }
     }
 
-    internal static int Clean(EntityId player, IReadOnlySet<uint> placeholders,
+    private static async Task OnJoin(EntityId player)
+    {
+        try
+        {
+            var placeholders = BuffSaveability.PlaceholderBuffIds();
+            if (placeholders.Count == 0) return;
+            var results = await Clean(player, placeholders, Abilities.BuffsOf, Abilities.RemoveBuff);
+            var removed = 0;
+            foreach (var result in results)
+                if (result.Ok) removed++;
+                else Backend.Current.Log(0, LogLevel.Warn, $"Kiln.Abilities: placeholder buff cleanup failed: {result}");
+            if (removed > 0)
+                Backend.Current.Log(0, LogLevel.Info,
+                    $"Kiln.Abilities: removed {removed} restored placeholder buff(s) from player {player}");
+        }
+        catch (Exception ex)
+        {
+            Backend.Current.Log(0, LogLevel.Warn, $"Kiln.Abilities: placeholder buff cleanup skipped: {ex.Message}");
+        }
+    }
+
+    internal static Task<IReadOnlyList<BuffRemoveResult>> Clean(EntityId player, IReadOnlySet<uint> placeholders,
         Func<EntityId, IReadOnlyList<EntityBuff>> buffsOf, Func<EntityId, uint, Task<BuffRemoveResult>> remove)
     {
-        if (player.IsNone || placeholders.Count == 0) return 0;
-        var removed = 0;
-        foreach (var b in buffsOf(player))
-        {
-            if (!placeholders.Contains(b.Id)) continue;
-            _ = remove(player, b.Id);
-            removed++;
-        }
-        return removed;
+        if (player.IsNone || placeholders.Count == 0) return Task.FromResult<IReadOnlyList<BuffRemoveResult>>([]);
+        return Abilities.RemoveAll(player, buffsOf(player), BuffSlots.All, remove, b => placeholders.Contains(b.Id));
     }
 }

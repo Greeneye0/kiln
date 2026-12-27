@@ -1324,8 +1324,7 @@ internal static unsafe class BuffSaveability
     private static ulong _cacheContentGen = ulong.MaxValue;
     private static int _cacheBuffCount = -1;
     private static ulong _cacheCaptureGen = ulong.MaxValue;
-    private static Dictionary<uint, (bool? WillSave, bool Placeholder, bool Orphaned)>? _clones;
-    private static HashSet<uint> _placeholders = EmptySet;
+    private static Dictionary<(uint Id, Guid Guid), bool>? _clones;
 
     internal static Func<uint, bool?>? EffectiveSavedOverride;
 
@@ -1336,7 +1335,6 @@ internal static unsafe class BuffSaveability
         _cacheBuffCount = -1;
         _cacheCaptureGen = ulong.MaxValue;
         _clones = null;
-        _placeholders = EmptySet;
     }
 
     internal static bool? EffectiveSaved(uint buffId)
@@ -1370,12 +1368,8 @@ internal static unsafe class BuffSaveability
         if (!entry.IsClone) return rawSaved;
         if (!rawSaved) return false;
         var map = CloneMap();
-        if (map is not null && map.TryGetValue(entry.Id, out var info))
-        {
-            if (info.Placeholder || info.Orphaned) return false;
-            if (info.WillSave is bool ws) return ws;
-        }
-        return rawSaved;  // fallback when talking to an older native table without "willSave"
+        // Older native services never saved clones. A raw inherited flag alone is not evidence of capture.
+        return map is null ? null : map.GetValueOrDefault((entry.Id, entry.Guid));
     }
 
     internal static IReadOnlySet<uint> PlaceholderBuffIds()
@@ -1384,17 +1378,28 @@ internal static unsafe class BuffSaveability
         try
         {
             if (Content.Buffs.Count == 0) return EmptySet;
-            if (TryReadStatus(out _, out var cloneCount) && cloneCount == 0) return EmptySet;
-            _ = CloneMap();
-            return _placeholders;
+            if (TryReadStatus(out _, out var mayHavePlaceholders) && !mayHavePlaceholders) return EmptySet;
+            // A mod can reclaim its placeholder without changing the count or the set of saved types.
+            // Never remove from a cached listing or from the hashed ID of a refused definition.
+            if (!Content.TryGameDataDefinitions(out var defs)) return EmptySet;
+            HashSet<uint>? ids = null;
+            foreach (var d in defs)
+            {
+                if (d.Section != GameDataSection.Buffs || !d.IsPlaceholder || d.Id == 0 || d.Guid == Guid.Empty ||
+                    d.State != "registered" || d.Error is not null) continue;
+                if (Content.Buffs.Get(d.Id) is { IsClone: true } live && live.Guid == d.Guid)
+                    (ids ??= []).Add(d.Id);
+            }
+            return ids ?? EmptySet;
         }
-        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException)
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException
+                                      or KeyNotFoundException or ArgumentException or JsonException)
         {
             return EmptySet;
         }
     }
 
-    private static Dictionary<uint, (bool? WillSave, bool Placeholder, bool Orphaned)>? CloneMap()
+    private static Dictionary<(uint Id, Guid Guid), bool>? CloneMap()
     {
         var contentGen = Content.Status()?.Generation ?? 0;
         var buffCount = Content.Buffs.Count;
@@ -1403,19 +1408,14 @@ internal static unsafe class BuffSaveability
             _cacheCaptureGen == capGen)
             return _clones;
 
-        if (!Content.TryGameDataDefinitions(out var defs)) return _clones;
+        if (!Content.TryGameDataDefinitions(out var defs)) return null;
 
-        var map = new Dictionary<uint, (bool? WillSave, bool Placeholder, bool Orphaned)>();
-        HashSet<uint>? ph = null;
-        for (var i = 0; i < defs.Count; i++)
+        var map = new Dictionary<(uint, Guid), bool>();
+        foreach (var d in defs)
         {
-            var d = defs[i];
-            if (d.Section != GameDataSection.Buffs || d.Id == 0) continue;
-            var orphaned = string.Equals(d.State, "orphaned", StringComparison.Ordinal);
-            map[d.Id] = (d.WillSave, d.IsPlaceholder, orphaned);
-            if (d.IsPlaceholder) (ph ??= []).Add(d.Id);
+            if (d.Section != GameDataSection.Buffs || d.Id == 0 || d.Guid == Guid.Empty) continue;
+            map[(d.Id, d.Guid)] = d.State == "registered" && !d.IsPlaceholder && d.WillSave == true;
         }
-        _placeholders = ph ?? EmptySet;
         if (hasCapGen)
         {
             _clones = map;
@@ -1430,10 +1430,10 @@ internal static unsafe class BuffSaveability
         return map;
     }
 
-    private static bool TryReadStatus(out ulong captureGen, out int cloneCount)
+    private static bool TryReadStatus(out ulong captureGen, out bool mayHavePlaceholders)
     {
         captureGen = 0;
-        cloneCount = -1;
+        mayHavePlaceholders = true;
         var gd = Content.GD;
         if (gd == null || gd->Status == null) return false;
         var (rc, text) = GameDataNative.Json((b, c, l) => gd->Status((byte*)b, c, (nuint*)l), 4096);
@@ -1441,7 +1441,9 @@ internal static unsafe class BuffSaveability
         try
         {
             var clones = JsonNode.Parse(text)?["clones"];
-            if (clones?["buffCopy"]?["clones"] is JsonValue cc && cc.TryGetValue<int>(out var n)) cloneCount = n;
+            var copy = clones?["buffCopy"];
+            if ((copy?["placeholders"] ?? copy?["clones"]) is JsonValue count && count.TryGetValue<int>(out var n))
+                mayHavePlaceholders = n != 0;
             if (clones?["buffCapture"]?["generation"] is JsonValue gv && gv.TryGetValue<ulong>(out var g))
             {
                 captureGen = g;

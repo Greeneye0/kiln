@@ -593,6 +593,8 @@ void test_end_to_end_clones_and_store() {
     check(child_ph && rdv(child_ph->addr + fake::kSavedOff, ph_saved) && ph_saved == 0,
           "an ancestor cannot reapply its definition over the inert placeholder");
 
+    check(clones_status()["buffCopy"]["placeholders"] == 2, "join can cheaply skip worlds with no placeholders");
+
     // 7. Orphaned pack clone (clones_packs_end) drops out of capture table.
     clones_packs_begin();
     clones_packs_end();  // none of owner 10 ("pack mod_a") were seen -> ExpDebuff/ExpBuff/ChildExp become orphaned
@@ -611,6 +613,7 @@ void test_end_to_end_clones_and_store() {
     check(bc::global_swap().header() == 0 && bc::global_swap().orig() == 0, "clones_world_reset clears global_swap");
     buffs_sync();
     check(!bc::global_swap().header(), "the old table stays unpublished until registration");
+    check(clones_status()["buffCopy"]["placeholders"] == 0, "no active placeholders before registration");
     for (Def& d : g_defs)
         if (d.name == "ExpDebuff") register_def(d, fake::kWorld);
     check(bc::global_swap().header() && bc::global_swap().header() != in_flight.r8 &&
