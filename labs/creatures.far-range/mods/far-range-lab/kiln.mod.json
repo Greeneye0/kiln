@@ -1,0 +1,11 @@
+{
+  "id": "far-range-lab",
+  "name": "far-range-lab (lab only)",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "FarRangeLab.dll",
+  "side": "server",
+  "clients": "none",
+  "license": "MIT",
+  "description": "Lab only: toggles farCulling on one creature template, watches Channel 4 sends to a bot at 60/150/195/205 m, then reverts and re-checks."
+}

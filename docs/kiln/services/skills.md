@@ -888,6 +888,12 @@ hooks eight of the page's functions (`skills/TreePageInit`, `Update`, `RootWalk`
 `DrawNode`, `DrawLink`, `BestNode` in `sigdb/symbols/client.d/skills-page.json`) and keeps the game's state block the same size.
 
 - **Within the caps** every hook passes straight to the game: the page is the game's own.
+- **Another DLL's tree on the page** should appear even when the game tree exceeds a cap (not yet seen in a real
+  game). Kiln calls the next `skills/TreePageUpdate` hook each frame. While Kiln serves the game tree it passes zero
+  links so the game's update skips its link loop. A DLL can replace the lists with its own nodes and links. The
+  game draws that tree within its usual limits of 256 nodes, 512 links, 32 roots and 8 neighbours per node.
+  When the DLL calls `skills/TreePageInit` to restore the game tree, Kiln clears the old selection and should
+  show the full game tree that frame.
 - **Past any cap** the game's `Init` still runs, then Kiln keeps the whole tree in its own copy: every node's entry,
   the roots, the links and each node's neighbours (up to 4096 nodes and 16384 links). Each frame it projects every node as the game
   does, then runs the game's own per-node code for each of them through a few entries of the block: the hover test and

@@ -21,17 +21,10 @@ def _gltf(f):
     return isinstance(f, str) and f.lower().endswith((".glb", ".gltf"))
 
 
-def files_from_blocks(mod_dir):
+def files_from_blocks(mod_dir, *, blocks=None):
     """The glTF files placed things of a mod's blocks/*.json show, each once, in file and name order. Files that aren't in the mod's folder are left out."""
     out, seen = [], set()
-    docs = []
-    for f in J.files(Path(mod_dir) / "blocks"):
-        try:
-            doc = J.read(f)
-            if isinstance(doc, dict):
-                docs.append(doc)
-        except ValueError:
-            continue  # the block loader and kiln lint say what is wrong with it
+    docs = [doc for _, doc in (J.block_documents(mod_dir) if blocks is None else blocks)]
     looks = {}
     for doc in docs:
         if isinstance(doc.get("looks"), dict):
@@ -51,7 +44,7 @@ def files_from_blocks(mod_dir):
     return out
 
 
-def steps_from_blocks(mod_dir, base_dir):
+def steps_from_blocks(mod_dir, base_dir, *, blocks=None):
     """The model steps of those files, with paths relative to the recipe's folder."""
     return [{"tool": "modelcook", "op": "model", "gltf": os.path.relpath(Path(mod_dir) / f, base_dir), "lods": [], "mode": "new", "materials": "gltf",
-             "name": W.name_of(f), "stem": W.stem_of(f), "fromBlocks": True, "placed": f} for f in files_from_blocks(mod_dir)]
+             "name": W.name_of(f), "stem": W.stem_of(f), "fromBlocks": True, "placed": f} for f in files_from_blocks(mod_dir, blocks=blocks)]

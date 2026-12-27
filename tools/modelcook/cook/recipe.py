@@ -84,6 +84,7 @@ import os
 from dataclasses import replace
 from pathlib import Path
 
+from kfc import modjson as J
 from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
 from kfc.archive import ResourceKey
 
@@ -219,23 +220,37 @@ def load(path, given=None):
     # what the mod's blocks ask for; a step of the recipe that names the same file says more, and wins
     own_worn = [st for st in doc.get("steps", []) if st.get("op") == "worn"]
     named = {st.get("model") for st in own_worn}
+    from . import placed as PL
+    mod_dir = _mod_dir(p)
+    blocks = []
+
+    def read_blocks():
+        # Let the first reader see each file before opening the next, so the same error wins.
+        # Keep only the sections the other model steps read, and only for this load.
+        sections = ("boneSets", "boneClips", RG.SECTION, "looks", *PL.SECTIONS)
+        for f, block in J.block_documents(mod_dir):
+            yield f, block
+            rest = {k: block[k] for k in sections if k in block}
+            if rest:
+                blocks.append((f, rest))
+
     try:
-        looks = W.steps_from_blocks(_mod_dir(p), own_worn)
+        looks = W.steps_from_blocks(mod_dir, own_worn, blocks=read_blocks())
     except W.WornError as e:
         raise RecipeError(str(e)) from e
     sets = {st.get("name") for st in doc.get("steps", []) if st.get("op") == "boneSet" and tool_of(doc, st) == TOOL}
     clips = {st.get("name") for st in doc.get("steps", []) if st.get("op") == "boneClip" and tool_of(doc, st) == TOOL}
     # (modelcook's whatever the file's own tool is: without the name a recipe of animcook's or soundcook's would give them to that tool, which has no such step)
     doc["steps"] = doc.get("steps", []) + [dict(st, tool=TOOL) for st in looks if st["model"] not in named] \
-        + [dict(st, tool=TOOL) for st in BS.steps_from_blocks(_mod_dir(p)) if st["name"] not in sets] \
-        + [dict(st, tool=TOOL) for st in BC.steps_from_blocks(_mod_dir(p)) if st["name"] not in clips]
+        + [dict(st, tool=TOOL) for st in BS.steps_from_blocks(mod_dir, blocks=blocks) if st["name"] not in sets] \
+        + [dict(st, tool=TOOL) for st in BC.steps_from_blocks(mod_dir, blocks=blocks) if st["name"] not in clips]
     # the models of placed things the blocks show; a model step of the recipe for the same file says more, and wins
-    from . import placed as PL
     gltfs = {(p.parent / st["gltf"]).resolve() for st in doc["steps"] if st.get("op") == "model" and "gltf" in st}
-    doc["steps"] += [st for st in PL.steps_from_blocks(_mod_dir(p), p.parent) if (p.parent / st["gltf"]).resolve() not in gltfs]
+    doc["steps"] += [st for st in PL.steps_from_blocks(mod_dir, p.parent, blocks=blocks) if (p.parent / st["gltf"]).resolve() not in gltfs]
     # the regions of the body the blocks hide (cook/region.py); a region step of the recipe of the same name says more, and wins
     regions = {st.get("name") for st in doc["steps"] if st.get("op") == "region"}
-    doc["steps"] += [st for st in RG.steps_from_blocks(_mod_dir(p), _left_out()) if st["name"] not in regions]
+    doc["steps"] += [st for st in RG.steps_from_blocks(mod_dir, _left_out(), blocks=blocks) if st["name"] not in regions]
+    blocks.clear()
     return _creature_blocks(doc, p)
 
 

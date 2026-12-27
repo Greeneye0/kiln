@@ -1,0 +1,10 @@
+{
+  "id": "bodies-lab",
+  "name": "Bodies Lab",
+  "version": "0.1.0",
+  "apiVersion": "0.2.80",
+  "entryAssembly": "BodiesLab.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "Lab-only probe for creatures.bodies: EntitiesInSphereWith, RayUsage, FootingOf, TopSpeed, StayOnGround, FlightPhase.Suspended."
+}

@@ -325,17 +325,13 @@ def read(path, player, mod, name, swing=(), was=None, where=""):
     return out
 
 
-def steps_from_blocks(mod_dir):
+def steps_from_blocks(mod_dir, *, blocks=None):
     """The steps the "boneSets" of a mod's blocks/*.json ask for, each name once: a later definition of a name replaces an earlier one, as the block
     loader does (kiln lint says so). A file the block names that isn't there is the block loader's to say: the cook leaves the set out."""
     out = {}
     root = Path(mod_dir).resolve()
-    for f in J.files(Path(mod_dir) / "blocks"):
-        try:
-            doc = J.read(f)
-        except ValueError:
-            continue
-        sets = doc.get("boneSets") if isinstance(doc, dict) else None
+    for f, doc in J.block_documents(mod_dir) if blocks is None else blocks:
+        sets = doc.get("boneSets")
         for name, b in (sets or {}).items() if isinstance(sets, dict) else ():
             model = b.get("model") if isinstance(b, dict) else None
             out.pop(name, None)

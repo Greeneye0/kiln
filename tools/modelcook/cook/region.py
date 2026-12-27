@@ -159,27 +159,23 @@ def parse(spec, mod_dir, where=None):
     return Region(spec.get("name"), slot, volumes, path, data, mesh, bone)
 
 
-def files_from_blocks(mod_dir):
+def files_from_blocks(mod_dir, *, blocks=None):
     """{name: block} of the "bodyRegions" of a mod's blocks/*.json, in file and name order; a later definition of a name replaces an earlier one, as the
     block loader does (kiln lint says so)."""
     from kfc import modjson as J
     out = {}
-    for f in J.files(Path(mod_dir) / "blocks"):
-        try:
-            doc = J.read(f)
-        except ValueError:
-            continue  # the block loader and kiln lint say what is wrong with it
-        section = doc.get(SECTION) if isinstance(doc, dict) else None
+    for _, doc in J.block_documents(mod_dir) if blocks is None else blocks:
+        section = doc.get(SECTION)
         for name, block in (section if isinstance(section, dict) else {}).items():
             if isinstance(block, dict):
                 out[name] = block
     return out
 
 
-def steps_from_blocks(mod_dir, left_out=()):
+def steps_from_blocks(mod_dir, left_out=(), *, blocks=None):
     """The region steps of a mod's blocks, without the ones in left_out ({(kind, name)}: what a player's cook goes on without)."""
     return [{"tool": "modelcook", "op": "region", "name": name, "of": b.get("of"), **{k: b[k] for k in ("volumes", "model", "bone") if k in b},
-             "fromBlocks": True} for name, b in files_from_blocks(mod_dir).items() if (SECTION, name) not in left_out]
+             "fromBlocks": True} for name, b in files_from_blocks(mod_dir, blocks=blocks).items() if (SECTION, name) not in left_out]
 
 
 # ---- what a closed mesh of the author's holds ----

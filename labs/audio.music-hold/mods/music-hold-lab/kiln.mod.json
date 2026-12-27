@@ -1,0 +1,10 @@
+{
+  "id": "music-hold-lab",
+  "name": "Music Hold Lab",
+  "version": "0.1.0",
+  "apiVersion": "0.2.80",
+  "entryAssembly": "MusicHoldLab.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "Lab-only probe for audio.music-hold: Audio.HoldGameMusicFor wire relay, validation, client-only guards, and leave cleanup."
+}

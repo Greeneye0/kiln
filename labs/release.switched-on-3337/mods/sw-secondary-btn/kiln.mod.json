@@ -1,0 +1,10 @@
+{
+  "id": "sw-secondary-btn",
+  "name": "Switched-On Secondary Button",
+  "version": "0.1.0",
+  "apiVersion": "0.2.80",
+  "entryAssembly": "SwSecondaryBtn.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "Switch-on mod for PlayerInputButtons.SecondaryButton in release.switched-on-3337."
+}

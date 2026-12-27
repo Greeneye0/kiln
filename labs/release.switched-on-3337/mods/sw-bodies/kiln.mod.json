@@ -1,0 +1,10 @@
+{
+  "id": "sw-bodies",
+  "name": "Switched-On Bodies",
+  "version": "0.1.0",
+  "apiVersion": "0.2.80",
+  "entryAssembly": "SwBodies.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "Switch-on mod for EntitiesInSphereWith, RayUsage, FootingOf, and TopSpeed in release.switched-on-3337."
+}

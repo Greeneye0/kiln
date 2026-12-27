@@ -303,17 +303,13 @@ def _file(tracks, kept, frames, seconds, loop, s):
     return bytes(out)
 
 
-def steps_from_blocks(mod_dir):
+def steps_from_blocks(mod_dir, *, blocks=None):
     """The steps the "boneClips" of a mod's blocks/*.json ask for, each name once, a later definition instead of an earlier one as in the block
     loader. A file the block names that isn't there is the loader's to say: the cook leaves the clip out."""
     out = {}
     root = Path(mod_dir).resolve()
-    for f in J.files(Path(mod_dir) / "blocks"):
-        try:
-            doc = J.read(f)
-        except ValueError:
-            continue
-        clips = doc.get("boneClips") if isinstance(doc, dict) else None
+    for f, doc in J.block_documents(mod_dir) if blocks is None else blocks:
+        clips = doc.get("boneClips")
         for name, b in (clips or {}).items() if isinstance(clips, dict) else ():
             gltf = b.get("gltf") if isinstance(b, dict) else None
             out.pop(name, None)

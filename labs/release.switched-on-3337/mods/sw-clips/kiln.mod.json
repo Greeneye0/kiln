@@ -1,0 +1,11 @@
+{
+  "id": "sw-clips",
+  "name": "Switched-On Clips and Effect Copies",
+  "version": "0.1.0",
+  "apiVersion": "0.2.80",
+  "entryAssembly": "SwClips.dll",
+  "side": "both",
+  "clients": "mod",
+  "boot": true,
+  "description": "Switch-on mod for clip parts, ActorAnimations.TimeOf, and ResourceCopyBlock effect copies in release.switched-on-3337."
+}

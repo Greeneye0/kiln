@@ -323,7 +323,9 @@ nothing, leaves the game's own rule: 100 m, 200 m with `farCulling`, everywhere 
 Read it back with `World.GetTemplateVisibilityRange` for a template, or with `CreatureRef.VisibilityRange` and
 `CreatureRef.VisibilityRangeInfo` for a living creature.
 
-The range is the creature's own. A player who rides it is still drawn from 100 m at most.
+On a body of your own, only your creature gets the range. On a game body your creature is made from the game's own
+template, so every creature of that template on the server gets it, wild ones too, and two blocks on that body share one
+range. A player who rides a creature with a range is still drawn from 100 m at most.
 
 Kiln has no upper limit. It warns once per mod above 400 m, and once per world when there are many such creatures. The
 range keeps no creature alive: past about 258 m from every player the game may unload the area it stands in, and then its

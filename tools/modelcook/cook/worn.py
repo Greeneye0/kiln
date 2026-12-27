@@ -68,18 +68,12 @@ def _said(bones):
     return f"the bone set {bones!r}" if bones else "no \"bones\""
 
 
-def steps_from_blocks(mod_dir, said=()):
+def steps_from_blocks(mod_dir, said=(), *, blocks=None):
     """The worn steps of every look in a mod's blocks/*.json, each file once, in file and name order. Files that aren't in the mod's folder are left out.
     said: the recipe's own worn steps, which a block's look of the same file has to agree with about "bones": a file is cooked on one skeleton."""
     out, seen = [], set()
     on = {st.get("model"): (_set_name(st.get("bones")), "assets/cook.json") for st in said}
-    for f in J.files(Path(mod_dir) / "blocks"):
-        try:
-            doc = J.read(f)
-        except ValueError:
-            continue  # the block loader and kiln lint say what is wrong with it
-        if not isinstance(doc, dict):
-            continue
+    for f, doc in J.block_documents(mod_dir) if blocks is None else blocks:
         looks = list((doc.get("wornLooks") or {}).values())
         for section in ("cosmetics", "armor", "hair", "beards", "bodyParts"):
             looks += [c["look"] for c in (doc.get(section) or {}).values() if isinstance(c, dict) and isinstance(c.get("look"), dict)]

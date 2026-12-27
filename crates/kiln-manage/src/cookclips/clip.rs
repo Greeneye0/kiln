@@ -6,6 +6,7 @@
 //! reports the exact Python result or error.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::LazyLock;
 
 use super::glb::{Glb, Track};
 use super::num::{
@@ -115,16 +116,6 @@ const FAR: f64 = 1e100;
 /// Two cosines further apart than this never give the smaller angle to the smaller cosine: `acos` falls at
 /// least as fast as its argument grows, and what [`super::num::acos`] gives is off by less than 3e-16.
 const COS_STEP: f64 = 4e-15;
-const COUNT: [f64; SEG_FRAMES + 1] = {
-    let mut x = [0.0; SEG_FRAMES + 1];
-    let mut i = 0;
-    while i <= SEG_FRAMES {
-        x[i] = i as f64;
-        i += 1;
-    }
-    x
-};
-
 #[inline(always)]
 fn at(b: &Block, i: usize) -> Trs {
     ([b[0][i], b[1][i], b[2][i]], [b[3][i], b[4][i], b[5][i], b[6][i]], [b[7][i], b[8][i], b[9][i]])
@@ -361,81 +352,70 @@ fn sample_rotation(values: &[f64], g: &Grid, s: usize, out: &mut [Row]) {
     out.copy_from_slice(&r);
 }
 
-/// A joint's rotation, position or scale over the whole clip.
-struct Column {
-    /// The value of every frame, if it never changes.
-    still: Option<Quat>,
-    /// Else a row of all frames per number.
-    v: Vec<f64>,
+/// A joint's rotation, position or scale over the whole clip. The fourth number of a position or scale is 0.
+enum Column {
+    /// The same in every frame.
+    Still(Quat),
+    Moving(Vec<Quat>),
 }
 
 impl Column {
-    fn still(q: Quat) -> Column {
-        Column { still: Some(q), v: Vec::new() }
-    }
-
-    fn moving(comps: usize, frames: usize) -> Column {
-        Column { still: None, v: vec![0.0; comps * frames] }
-    }
-
-    fn at(&self, f: usize, frames: usize) -> Quat {
-        self.still.unwrap_or_else(|| std::array::from_fn(|c| self.v.get(c * frames + f).copied().unwrap_or(0.0)))
-    }
-
-    #[inline(always)]
-    fn rows(&self, frames: usize) -> [&[f64]; 4] {
-        let mut rows = self.v.chunks_exact(frames);
-        std::array::from_fn(|_| rows.next().unwrap_or(&[]))
-    }
-
-    #[inline(always)]
-    fn put(&mut self, frames: usize, s: usize, rows: &[Row]) {
-        let count = LANES.min(frames - s);
-        for (own, new) in self.v.chunks_exact_mut(frames).zip(rows) {
-            own[s..s + count].copy_from_slice(&new[..count]);
+    fn at(&self, f: usize) -> Quat {
+        match self {
+            Column::Still(q) => *q,
+            Column::Moving(v) => v[f],
         }
     }
 
-    /// Turn each rotation into the half of its two signs that the frame before it has.
-    #[inline(always)]
-    fn keep_sign(&mut self, frames: usize) {
-        let [x, y, z, w] = self.rows(frames);
-        let m = frames - 1;
-        let mut dots = vec![0.0; m];
-        let (x0, y0, z0, w0) = (&x[..m], &y[..m], &z[..m], &w[..m]);
-        let (x1, y1, z1, w1) = (&x[1..][..m], &y[1..][..m], &z[1..][..m], &w[1..][..m]);
-        for i in 0..m {
-            dots[i] = dot4(&[x0[i], y0[i], z0[i], w0[i]], &[x1[i], y1[i], z1[i], w1[i]]);
-        }
-        if !dots.iter().fold(false, |any, d| any | (*d < 0.0)) {
-            return;
-        }
-        // Changing the sign of a rotation changes the sign of its product with the next one and nothing else.
-        let mut turned = false;
-        for (i, d) in dots.into_iter().enumerate() {
-            turned = if turned { d > 0.0 } else { d < 0.0 };
-            if turned {
-                for c in 0..4 {
-                    let v = &mut self.v[c * frames + i + 1];
-                    *v = -*v;
-                }
-            }
+    /// The frames of a range that differ from each other: one, if it never moves.
+    fn frames(&self, range: std::ops::Range<usize>) -> &[Quat] {
+        match self {
+            Column::Still(q) => std::slice::from_ref(q),
+            Column::Moving(v) => &v[range],
         }
     }
 }
 
-/// The biggest `f` of the numbers of two rows of the same length, or `least`.
+/// Turn each rotation into the half of its two signs that the frame before it has.
 #[inline(always)]
-fn biggest(a: &[f64], b: &[f64], least: f64, f: impl Fn(f64, f64) -> f64) -> f64 {
-    let ((a, a_rest), (b, b_rest)) = (a.as_chunks::<4>(), b.as_chunks::<4>());
-    let mut m = [least; 4];
-    for (a, b) in a.iter().zip(b) {
-        for k in 0..4 {
-            let x = f(a[k], b[k]);
-            m[k] = if x > m[k] { x } else { m[k] };
+fn keep_sign(v: &mut [Quat]) {
+    let dots: Vec<f64> = v.iter().zip(&v[1..]).map(|(a, b)| dot4(a, b)).collect();
+    if !dots.iter().fold(false, |any, d| any | (*d < 0.0)) {
+        return;
+    }
+    // Changing the sign of a rotation changes the sign of its product with the next one and nothing else.
+    let mut turned = false;
+    for (q, d) in v[1..].iter_mut().zip(dots) {
+        turned = if turned { d > 0.0 } else { d < 0.0 };
+        if turned {
+            *q = q.map(|x| -x);
         }
     }
-    a_rest.iter().zip(b_rest).map(|(a, b)| f(*a, *b)).chain(m).fold(least, |a, x| if x > a { x } else { a })
+}
+
+/// How the clip changes per frame at `i`: over both neighbours, or over the one an end of the clip has.
+#[inline(always)]
+fn slope(v: &[Quat], i: usize) -> Quat {
+    let (l, h) = (i.saturating_sub(1), (i + 1).min(v.len() - 1));
+    let d = if h - l == 2 { 2.0 } else { 1.0 };
+    std::array::from_fn(|k| (v[h][k] - v[l][k]) / d)
+}
+
+/// The biggest number, without its sign, of `least` and all of `f`.
+#[inline(always)]
+fn biggest(least: f64, f: impl Iterator<Item = Quat>) -> f64 {
+    let m = f.fold([least; 4], |m, q| std::array::from_fn(|k| larger(q[k].abs(), m[k])));
+    larger(larger(m[0], m[1]), larger(m[2], m[3]))
+}
+
+#[inline(always)]
+fn larger(a: f64, b: f64) -> f64 {
+    if a > b { a } else { b }
+}
+
+#[inline(always)]
+fn apart(a: &Quat, b: &Quat) -> Quat {
+    std::array::from_fn(|k| a[k] - b[k])
 }
 
 enum Kind {
@@ -453,158 +433,121 @@ struct Seg {
     ch: [Chan; 3],
 }
 
-/// Values and tangents of one joint in the frames of a segment, a row per number.
-type SegRow = [f64; SEG_FRAMES + 1];
+/// The frames of a segment, its two end points included.
+type SegFrames = [Quat; SEG_FRAMES + 1];
+
+/// `hermite_basis` for each frame of a span, by the span's length.
+static BASIS: LazyLock<Vec<SegFrames>> = LazyLock::new(|| {
+    (0..=SEG_FRAMES).map(|len| std::array::from_fn(|i| hermite_basis(i as f64 / len.max(1) as f64))).collect()
+});
+
+/// The curve from a value and tangent (times the span's length) to the next, with the weights of one moment.
+#[inline(always)]
+fn curve(k: &[Quat; 4], h: &Quat) -> Quat {
+    std::array::from_fn(|c| k[0][c] * h[0] + k[1][c] * h[1] + k[2][c] * h[2] + k[3][c] * h[3])
+}
 
 /// Split a span at its worst frame (first of equals) until each span fits. A split only
 /// changes its own two children, so the order of visiting other spans cannot change the
 /// keys. A segment covers at most 64 frames including its two endpoints.
 #[inline(always)]
-fn key_mask(v: &[&[f64]; 4], t: &[SegRow; 4], end: usize, comps: usize, tol: f64) -> u64 {
+fn key_mask(v: &[Quat], t: &SegFrames, tol: f64, basis: &[SegFrames]) -> u64 {
+    let end = v.len() - 1;
     let mut mask = 1 | (1u64 << end);
-    let mut spans = [(0usize, end); SEG_FRAMES + 1];
+    let mut spans = [(0, end); SEG_FRAMES + 1];
     let mut open = 1;
     while open > 0 {
         open -= 1;
         let (a, b) = spans[open];
-        let (dt, w) = ((b - a) as f64, (b - a - 1).min(SEG_FRAMES));
-        let mut error: SegRow = [0.0; SEG_FRAMES + 1];
-        let mut basis = [[0.0; SEG_FRAMES + 1]; 4];
-        for i in 0..w {
-            let h = hermite_basis(COUNT[i + 1] / dt);
-            for k in 0..4 {
-                basis[k][i] = h[k];
-            }
-        }
-        for c in 0..comps {
-            let (v0, t0, v1, t1) = (v[c][a], t[c][a] * dt, v[c][b], t[c][b] * dt);
-            let x = &v[c][a + 1..][..w];
-            for i in 0..w {
-                let fitted = v0 * basis[0][i] + t0 * basis[1][i] + v1 * basis[2][i] + t1 * basis[3][i];
-                let e = (fitted - x[i]).abs();
-                error[i] = if e > error[i] { e } else { error[i] };
-            }
-        }
-        let mut worst = tol;
-        let mut split = None;
-        for (i, &e) in error[..w].iter().enumerate() {
+        let (dt, basis) = ((b - a) as f64, &basis[b - a]);
+        let k = [v[a], t[a].map(|x| x * dt), v[b], t[b].map(|x| x * dt)];
+        let (mut worst, mut split) = (tol, 0);
+        for (i, (x, h)) in v[a..b].iter().zip(basis).enumerate().skip(1) {
+            let e = apart(&curve(&k, h), x).map(f64::abs);
+            let e = larger(larger(e[0], e[1]), larger(e[2], e[3]));
             if e > worst {
                 worst = e;
-                split = Some(a + 1 + i);
+                split = a + i;
             }
         }
-        if let Some(f) = split {
-            mask |= 1 << f;
-            spans[open] = (a, f);
-            spans[open + 1] = (f, b);
-            open += 2;
+        if split > 0 {
+            mask |= 1 << split;
+            for span in [(a, split), (split, b)] {
+                if span.1 - span.0 > 1 {
+                    spans[open] = span;
+                    open += 1;
+                }
+            }
         }
     }
     mask
 }
 
-/// How a row of the clip changes per frame, over both neighbours of a frame or the one an end of the clip has.
-#[inline(always)]
-fn tangents(row: &[f64], start: usize, out: &mut [f64]) {
-    let last = row.len() - 1;
-    let end = start + out.len() - 1;
-    let (a, b) = (start.max(1), end.min(last - 1));
-    if a <= b {
-        for ((t, l), h) in out[a - start..].iter_mut().zip(&row[a - 1..b]).zip(&row[a + 1..b + 2]) {
-            *t = (h - l) / 2.0;
-        }
-    }
-    if start == 0 {
-        out[0] = row[1] - row[0];
-    }
-    if end == last {
-        out[last - start] = row[last] - row[last - 1];
-    }
-}
-
 struct Fit {
-    comps: usize,
+    rotation: bool,
     tol: f64,
     value_scale: f64,
     tangent_scale: f64,
 }
 
 #[inline(always)]
-fn fit_channel(cols: &[Column], dflt: &[Quat], fit: &Fit, start: usize, end: usize, frames: usize) -> Option<Chan> {
-    let n = fit.comps;
-    let near = |row: &[f64], x: f64| row.chunks(LANES).all(|c| c.iter().fold(true, |ok, v| ok & ((v - x).abs() <= fit.tol)));
+fn quantize(q: &Quat, scale: f64) -> Option<[i16; 4]> {
+    Some([clamp16(q[0] / scale)?, clamp16(q[1] / scale)?, clamp16(q[2] / scale)?, clamp16(q[3] / scale)?])
+}
+
+/// The keys of one channel (`dflt`: each joint's rest value) from frame `start` to `end`.
+#[inline(always)]
+fn fit_channel(cols: &[Column], dflt: &[Quat], fit: &Fit, start: usize, end: usize, basis: &[SegFrames]) -> Option<Chan> {
+    let near = |v: &[Quat], x: &Quat| v.chunks(LANES).all(|v| biggest(0.0, v.iter().map(|v| apart(v, x))) <= fit.tol);
+    let mut slopes = [[0.0; 4]; SEG_FRAMES + 1];
     let mut kinds = Vec::with_capacity(cols.len());
-    for (col, dv) in cols.iter().zip(dflt) {
-        let first = col.at(start, frames);
-        let sign = if n == 4 && dot4(&first, dv) < 0.0 { -1.0 } else { 1.0 };
-        let all = col.rows(frames);
-        let one: [[f64; 1]; 4] = first.map(|x| [x]);
-        let rows: [&[f64]; 4] = std::array::from_fn(|c| match col.still {
-            Some(_) => &one[c][..],
-            None => all[c].get(start..=end).unwrap_or(&[]),
-        });
-        if (0..n).all(|c| near(rows[c], sign * dv[c])) {
+    for (col, rest) in cols.iter().zip(dflt) {
+        let v = col.frames(start..end + 1);
+        let rest = if fit.rotation && dot4(&v[0], rest) < 0.0 { rest.map(|x| -x) } else { *rest };
+        if near(v, &rest) {
             kinds.push(Kind::Default);
             continue;
         }
-        if (0..n).all(|c| near(rows[c], first[c])) {
-            let mut v = [0i16; 4];
-            for c in 0..n {
-                v[c] = clamp16(first[c] / fit.value_scale)?;
-            }
-            kinds.push(Kind::Constant(v));
+        if near(v, &v[0]) {
+            kinds.push(Kind::Constant(quantize(&v[0], fit.value_scale)?));
             continue;
         }
+        let Column::Moving(all) = col else { return None };
         // Include the adjacent frames across segment boundaries, as the Python fitter does.
-        let mut slopes = [[0.0; SEG_FRAMES + 1]; 4];
-        for c in 0..n {
-            tangents(all[c], start, &mut slopes[c][..=end - start]);
+        for (i, slope_of) in slopes[..v.len()].iter_mut().enumerate() {
+            *slope_of = slope(all, start + i);
         }
-        let mask = key_mask(&rows, &slopes, end - start, n, fit.tol);
+        let mask = key_mask(v, &slopes, fit.tol, basis);
         let mut keys = Vec::with_capacity(mask.count_ones() as usize);
         let mut remaining = mask;
         while remaining != 0 {
             let f = remaining.trailing_zeros() as usize;
             remaining &= remaining - 1;
-            let mut kv = [0i16; 4];
-            let mut kt = [0i16; 4];
-            for c in 0..n {
-                kv[c] = clamp16(rows[c][f] / fit.value_scale)?;
-                kt[c] = clamp16(slopes[c][f] / fit.tangent_scale)?;
-            }
-            keys.push((kv, kt));
+            keys.push((quantize(&v[f], fit.value_scale)?, quantize(&slopes[f], fit.tangent_scale)?));
         }
         kinds.push(Kind::Animated(mask, keys));
     }
     Some(Chan { kinds })
 }
 
-/// Samples a written channel as the game does in `count` frames from `start` on: the clip's frames, and
-/// `last` in place of the one after them when the clip ends there.
+/// Samples a written channel as the game does, from its first key on. The clip's last frame (`last`, counted
+/// from there) is read a little before its end.
 #[inline(always)]
-fn play(mask: u64, keys: &[([i16; 4], [i16; 4])], fit: &Fit, start: usize, count: usize, last: Option<f64>, out: &mut [SegRow; 4]) {
+fn play(mask: u64, keys: &[([i16; 4], [i16; 4])], fit: &Fit, basis: &[SegFrames], last: Option<(usize, f64)>, out: &mut SegFrames) {
     let mut ends = mask & (mask - 1);
     let mut a = 0;
     for pair in keys.windows(2) {
         let b = ends.trailing_zeros() as usize;
         ends &= ends - 1;
-        let dt = b as f64 - a as f64;
-        let k: [[f64; 4]; 4] = std::array::from_fn(|c| {
-            let v = |x: i16| x as f64 * fit.value_scale;
-            let t = |x: i16| x as f64 * fit.tangent_scale * dt;
-            [v(pair[0].0[c]), t(pair[0].1[c]), v(pair[1].0[c]), t(pair[1].1[c])]
-        });
-        // The last frame of the clip lies just before its last key.
-        let stop = if last.is_some() && b + 1 == count { count } else { b }.min(SEG_FRAMES + 1);
-        for i in a..stop {
-            let t = match last {
-                Some(t) if i == b => t - (start + a) as f64,
-                _ => COUNT[i - a],
-            };
-            let h = hermite_basis(t / dt);
-            for c in 0..4 {
-                out[c][i] = k[c][0] * h[0] + k[c][1] * h[1] + k[c][2] * h[2] + k[c][3] * h[3];
-            }
+        let dt = (b - a) as f64;
+        let v = |x: &[i16; 4]| x.map(|x| x as f64 * fit.value_scale);
+        let t = |x: &[i16; 4]| x.map(|x| x as f64 * fit.tangent_scale * dt);
+        let k = [v(&pair[0].0), t(&pair[0].1), v(&pair[1].0), t(&pair[1].1)];
+        for (out, h) in out[a..b].iter_mut().zip(&basis[b - a]) {
+            *out = curve(&k, h);
+        }
+        if let Some((_, tf)) = last.filter(|l| l.0 == b) {
+            out[b] = curve(&k, &hermite_basis((tf - a as f64) / dt));
         }
         a = b;
     }
@@ -756,7 +699,7 @@ fn cook(ctx: &StepContext, job: &ClipJob) -> Option<ClipOut> {
             None => (game(j, &poses[j]), moves[j].map(|t| t.is_some())),
         };
         for (part, still) in [q4(&rest.0), rest.1, q4(&rest.2)].into_iter().enumerate() {
-            cols[part].push(if hold && !moving[part] { Column::still(still) } else { Column::moving(PARTS[part].len(), frames) });
+            cols[part].push(if hold && !moving[part] { Column::Still(still) } else { Column::Moving(Vec::with_capacity(frames)) });
         }
     }
     let plan = match &ctx.retarget {
@@ -804,10 +747,15 @@ fn cook(ctx: &StepContext, job: &ClipJob) -> Option<ClipOut> {
             }
             None => &local,
         };
+        let count = LANES.min(frames - s);
         for (part, cols) in cols.iter_mut().enumerate() {
             for (col, b) in cols.iter_mut().zip(done) {
-                if col.still.is_none() {
-                    col.put(frames, s, &b[PARTS[part].clone()]);
+                if let Column::Moving(v) = col {
+                    let q: [Quat; LANES] = std::array::from_fn(|i| {
+                        let (t, q, s) = at(b, i);
+                        [q4(&t), q, q4(&s)][part]
+                    });
+                    v.extend_from_slice(&q[..count]);
                 }
             }
         }
@@ -815,15 +763,19 @@ fn cook(ctx: &StepContext, job: &ClipJob) -> Option<ClipOut> {
     drop((grids, local, model, glob, fitted)); // big in a skeleton with thousands of joints, and the columns have it all
     let [poss, mut rots, scls] = cols;
     // qcos uses the absolute dot product, so the sign also preserves the source rotations for seam and error checks.
-    rots.iter_mut().filter(|c| c.still.is_none()).for_each(|c| c.keep_sign(frames));
+    for col in &mut rots {
+        if let Column::Moving(v) = col {
+            keep_sign(v);
+        }
+    }
 
     let mut warnings = Vec::new();
     if job.is_loop {
         let mut w = 0.0f64;
         let mut wp = 0.0f64;
         for j in 0..joints {
-            w = w.max(qdeg(&rots[j].at(0, frames), &rots[j].at(n, frames)));
-            let (a, b) = (poss[j].at(0, frames), poss[j].at(n, frames));
+            w = w.max(qdeg(&rots[j].at(0), &rots[j].at(n)));
+            let (a, b) = (poss[j].at(0), poss[j].at(n));
             for k in 0..3 {
                 wp = wp.max((a[k] - b[k]).abs());
             }
@@ -836,37 +788,27 @@ fn cook(ctx: &StepContext, job: &ClipJob) -> Option<ClipOut> {
     }
 
     // The position tangent scale uses every sample, even those that fit a constant.
-    let (mut far, mut fast, mut large) = (0.0f64, 0.0f64, 0.0f64);
-    for (cols, most) in [(&poss, &mut far), (&scls, &mut large)] {
-        for col in cols {
-            if let Some(v) = col.still {
-                *most = v[..3].iter().fold(*most, |m, x| m.max(x.abs()));
-            } else {
-                *most = biggest(&col.v, &col.v, *most, |x, _| x.abs());
-            }
-        }
-    }
-    let mut slopes = vec![0.0; frames];
-    for row in poss.iter().flat_map(|c| c.v.chunks_exact(frames)) {
-        tangents(row, 0, &mut slopes);
-        fast = biggest(&slopes, &slopes, fast, |x, _| x.abs());
-    }
-    let (pf, ptf, sf) = (or1(far) / 32767.0, or1(fast) / 32767.0, or1(large) / 32767.0);
+    let most = |cols: &[Column]| cols.iter().fold(0.0, |m, c| biggest(m, c.frames(0..frames).iter().copied()));
+    let fast = poss.iter().fold(0.0, |m, c| match c {
+        Column::Still(_) => m,
+        Column::Moving(v) => biggest(m, (0..frames).map(|i| slope(v, i))),
+    });
+    let (pf, ptf, sf) = (or1(most(&poss)) / 32767.0, or1(fast) / 32767.0, or1(most(&scls)) / 32767.0);
     let dflt: [Vec<Quat>; 3] =
         [sk.rest.iter().map(|r| r.1).collect(), sk.rest.iter().map(|r| q4(&r.0)).collect(), sk.rest.iter().map(|r| q4(&r.2)).collect()];
     let cols = [&rots, &poss, &scls];
-    let fit = |comps, tol, value_scale, tangent_scale| Fit { comps, tol, value_scale, tangent_scale };
     let fits = [
-        fit(4, job.rot_tol, ORIENT_VALUE_SCALE, ORIENT_TANGENT_SCALE),
-        fit(3, job.pos_tol, pf, ptf),
-        fit(3, job.scale_tol, sf, ORIENT_TANGENT_SCALE),
+        Fit { rotation: true, tol: job.rot_tol, value_scale: ORIENT_VALUE_SCALE, tangent_scale: ORIENT_TANGENT_SCALE },
+        Fit { rotation: false, tol: job.pos_tol, value_scale: pf, tangent_scale: ptf },
+        Fit { rotation: false, tol: job.scale_tol, value_scale: sf, tangent_scale: ORIENT_TANGENT_SCALE },
     ];
+    let basis = &BASIS[..];
 
     let mut segs = Vec::new();
     let mut start = 0usize;
     while start < n || segs.is_empty() {
         let end = (start + SEG_FRAMES).min(n);
-        let ch = |i: usize| fit_channel(cols[i], &dflt[i], &fits[i], start, end, frames);
+        let ch = |i: usize| fit_channel(cols[i], &dflt[i], &fits[i], start, end, basis);
         segs.push(Seg { start, ch: [ch(0)?, ch(1)?, ch(2)?] });
         start += SEG_FRAMES;
     }
@@ -920,47 +862,38 @@ fn cook(ctx: &StepContext, job: &ClipJob) -> Option<ClipOut> {
     // check_clip: sample the quantized clip at every frame with the game's arithmetic against the source frames.
     // Only the biggest angle counts, so the angle is worked out for the smallest cosine and those next to it.
     let (mut ed, mut low, mut most, mut keys) = (0.0f64, 1.0f64, [0.0f64; 3], 0usize);
-    let read = [&fits[0], &fit(3, 0.0, pf32 as f64, pt32 as f64), &fit(3, 0.0, sf32 as f64, ORIENT_TANGENT_SCALE)];
+    let [turn, mut place, mut size] = fits;
+    (place.value_scale, place.tangent_scale, size.value_scale) = (pf32 as f64, pt32 as f64, sf32 as f64);
+    let fits = [turn, place, size]; // as the clip's header has them
+    let mut played = [[0.0; 4]; SEG_FRAMES + 1];
     for s in &segs {
         let end = (s.start + SEG_FRAMES).min(n);
-        // The clip's last frame is read a little before its end.
-        let last = (end == n).then_some(n as f64 - 1.0 + 0.999);
-        let count = (end - s.start + usize::from(last.is_some())).min(SEG_FRAMES + 1);
+        let last = (end == n).then_some((n - s.start, n as f64 - 1.0 + 0.999 - s.start as f64));
         for (ci, ch) in s.ch.iter().enumerate() {
-            let fit = read[ci];
             for (j, kind) in ch.kinds.iter().enumerate() {
-                let mut got = [[0.0; SEG_FRAMES + 1]; 4];
-                match kind {
-                    Kind::Default => got = dflt[ci][j].map(|x| [x; SEG_FRAMES + 1]),
-                    Kind::Constant(v) => got = v.map(|x| [x as f64 * fit.value_scale; SEG_FRAMES + 1]),
+                let want = cols[ci][j].frames(s.start..end + usize::from(last.is_some()));
+                let still = match kind {
+                    Kind::Default => dflt[ci][j],
+                    Kind::Constant(v) => v.map(|x| x as f64 * fits[ci].value_scale),
                     Kind::Animated(mask, kvs) => {
                         keys += kvs.len();
-                        play(*mask, kvs, fit, s.start, count, last, &mut got);
+                        play(*mask, kvs, &fits[ci], basis, last, &mut played);
+                        [0.0; 4]
                     }
-                }
-                let col = &cols[ci][j];
-                let one = col.at(s.start, frames).map(|x| [x]);
-                let all = col.rows(frames);
-                let count = if col.still.is_some() { 1 } else { count };
-                let want: [&[f64]; 4] = std::array::from_fn(|c| match col.still {
-                    Some(_) => &one[c][..],
-                    None => all[c].get(s.start..s.start + count).unwrap_or(&[]),
-                });
+                };
+                let animated = matches!(kind, Kind::Animated(..));
+                let got = played[..want.len()].iter().map(|q| if animated { *q } else { still });
                 if ci != 0 {
-                    for c in 0..3 {
-                        most[ci] = biggest(&got[c][..count], want[c], most[ci], |got, want| (got - want).abs());
-                    }
+                    most[ci] = biggest(most[ci], got.zip(want).map(|(got, want)| apart(&got, want)));
                     continue;
                 }
-                let (animated, mut cos) = (matches!(kind, Kind::Animated(..)), [1.0; SEG_FRAMES + 1]);
-                let [x, y, z, w] = want.map(|row| &row[..count]);
-                for i in 0..count {
-                    let q = [got[0][i], got[1][i], got[2][i], got[3][i]];
+                let mut cos = [1.0; SEG_FRAMES + 1];
+                for ((cos, q), want) in cos.iter_mut().zip(got).zip(want) {
                     let r = if animated { or1(dot4(&q, &q).sqrt()) } else { 1.0 };
-                    cos[i] = qcos(&q.map(|x| x / r), &[x[i], y[i], z[i], w[i]]);
+                    *cos = qcos(&q.map(|x| x / r), want);
                 }
                 if cos.iter().fold(false, |any, c| any | (*c <= low + COS_STEP)) {
-                    for &c in &cos[..count] {
+                    for &c in &cos[..want.len()] {
                         if c <= low + COS_STEP {
                             low = low.min(c);
                             ed = ed.max(cos_deg(c));
