@@ -255,18 +255,24 @@ pub fn manifest_json(folder: &Path) -> Option<serde_json::Value> {
     ["mod.json", "flame.json", "shroudtopia.json"].iter().find_map(|f| read_json(&folder.join(f)))
 }
 
-/// The explicit `side` and `clients` fields from a mod folder's `mod.json`, ASCII case-insensitive.
+/// EMF accepts client-only declarations regardless of case. The network advertiser uses exact
+/// strings for server-only mods and player requirements (AdvertiseEngines.EngineKindOf).
 pub(crate) fn manifest_side(folder: &Path) -> (Option<Side>, Option<Clients>) {
+    declared_side(folder, true)
+}
+
+fn declared_side(folder: &Path, emf: bool) -> (Option<Side>, Option<Clients>) {
     let Some(v) = read_json(&folder.join("mod.json")) else {
         return (None, None);
     };
-    let side = v.get("side").and_then(|s| s.as_str()).and_then(|s| match s.trim().to_ascii_lowercase().as_str() {
+    let side = v.get("side").and_then(|s| s.as_str()).and_then(|s| match s {
+        s if emf && s.trim().eq_ignore_ascii_case("client") => Some(Side::Client),
         "client" => Some(Side::Client),
         "server" => Some(Side::Server),
         "both" => Some(Side::Both),
         _ => None,
     });
-    let clients = v.get("clients").and_then(|s| s.as_str()).and_then(|s| match s.trim().to_ascii_lowercase().as_str() {
+    let clients = v.get("clients").and_then(|s| s.as_str()).and_then(|s| match s {
         "none" => Some(Clients::None),
         "kiln" => Some(Clients::Kiln),
         "mod" => Some(Clients::Mod),
@@ -300,7 +306,7 @@ fn side_of(kind: ModKind, folder: &Path) -> (Side, Clients) {
             clients = Clients::None;
         }
     }
-    let (m_side, m_clients) = manifest_side(folder);
+    let (m_side, m_clients) = declared_side(folder, kind == ModKind::Emf);
     if let Some(s) = m_side {
         side = s;
     }

@@ -312,7 +312,11 @@ pub(crate) fn assemble(dirs: &DataDirs, instance: &ServerInstance, settings: &Pa
         let client_only = m.side == Some(crate::manifest::Side::Client);
         // players need it unless the mod says they don't: clients none (a server-only mod such as Kilnwarden) or kiln (players
         // need Kiln, not the mod)
-        let players = client_only || !matches!(m.clients, Some(Clients::None | Clients::Kiln));
+        let players = if kind == ModKind::Emf {
+            m.side != Some(crate::manifest::Side::Server) && m.clients == Some(Clients::Mod)
+        } else {
+            client_only || !matches!(m.clients, Some(Clients::None | Clients::Kiln))
+        };
         if client_only {
             env.insert(r.id.clone(), Env { client: Need::Required, server: Need::Unsupported });
         } else if !players {

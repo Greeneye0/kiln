@@ -692,3 +692,27 @@ fn review_direct_sync_rechecks_side_before_removals_and_tolerates_unknown_side()
     assert!(!server.join("emf/mods/hud").exists());
     for r in refs { assert!(server.join("emf/mods").join(r.id).is_dir()); }
 }
+
+#[cfg(feature = "zip")]
+#[test]
+fn review_player_pack_matches_advertise_engines_exact_policy() {
+    use kiln_manage::modpack;
+    let t = tmp("pack-policy");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let server = t.0.join("server");
+    let inst = instance(&server);
+    for (id, extra) in [("needed", r#""clients":"mod""#), ("optional", ""), ("wrong", r#""clients":"MOD""#),
+                        ("only", r#""side":"server","clients":"mod""#), ("gate", r#""clients":"kiln""#)] {
+        let r = import_one(&dirs, &emf_lua_mod(&t.0, id, id, "1.0.0", extra), ModKind::Emf, id);
+        add::add(&dirs, &inst, &[r], &mut NoProgress).unwrap();
+    }
+    let required = modpack::required(&server).unwrap();
+    assert_eq!(required.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["needed"]);
+    let pack = modpack::build(&server, &t.0.join("out"), "Pack", "1.0.0", &mut NoProgress).unwrap();
+    let manifest = modpack::verify(&pack.file, Some(&pack.sha256)).unwrap();
+    modpack::check_against(&manifest, &required).unwrap();
+    assert_eq!(manifest.mods.len(), 1);
+    assert_eq!(manifest.mods[0].id, "needed");
+    let source = kiln_manage::server::players_pack::source(&dirs, &inst).unwrap();
+    assert_eq!(source.plan.mods.iter().filter(|m| m.needs == "both").map(|m| m.id.as_str()).collect::<Vec<_>>(), ["needed"]);
+}
