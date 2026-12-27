@@ -807,9 +807,6 @@ void test_code_inspection() {
     check(polls > 0 && bad == 0, "a poller sees only ORIGINAL or MANAGED while patches and links come and go 1000 times");
 }
 
-// The range limit on the real members: exactly KILN_HOOKS_CODE_RANGE_MAX (64 KiB) is accepted; one byte more is refused
-// with nothing written, and the generation and the remembered range are left alone. game_code_filler makes the
-// test's code section longer than that.
 // write() across two pages of different protections gives each page its own back: VirtualProtect answers the first
 // page's alone, and that set back over the whole range turned a data page after code read-only and executable.
 void test_write_across_pages() {
@@ -868,6 +865,50 @@ void test_write_across_pages() {
     if (mapping) CloseHandle(mapping);
 }
 
+void test_write_limits_and_guards() {
+    constexpr size_t page = 4096, size = 65 * page;
+    auto* mem = static_cast<uint8_t*>(VirtualAlloc(nullptr, size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    check(mem != nullptr, "pages for a large legacy write");
+    if (!mem) return;
+    const auto at = reinterpret_cast<uintptr_t>(mem);
+    DWORD old = 0;
+    MEMORY_BASIC_INFORMATION info{};
+    for (size_t i = 0; i < size; i += 2 * page) VirtualProtect(mem + i, page, PAGE_READONLY, &old);
+    std::vector<uint8_t> bytes(size, 0x55);
+    check(A->write(at, bytes.data(), bytes.size()) == KILN_OK && !std::memcmp(mem, bytes.data(), size),
+          "legacy write spans more than 64 regions");
+    bool restored = true;
+    for (size_t i = 0; i < size; i += page) {
+        VirtualQuery(mem + i, &info, sizeof info);
+        restored &= info.Protect == (i / page % 2 ? PAGE_READWRITE : PAGE_READONLY);
+    }
+    check(restored, "every region of a large legacy write gets its own protection back");
+    const uint8_t patch[] = {0x44, 0x44};
+    KilnHandle handle = 0;
+    const auto guard = [&] { VirtualProtect(mem + page, page, PAGE_READWRITE | PAGE_GUARD, &old); };
+    const auto guarded = [&] {
+        VirtualQuery(mem + page, &info, sizeof info);
+        return (info.Protect & PAGE_GUARD) != 0;
+    };
+    guard();
+    check(A->write(at + page - 1, patch, 2) != KILN_OK && guarded() && mem[page - 1] != patch[0],
+          "a raw write cannot bypass a guard on its second page");
+    guard();
+    check(A->patch(6, at + page - 1, patch, 2, &handle) != KILN_OK && guarded(),
+          "even the patch's original read leaves a guard armed");
+    VirtualProtect(mem + page, page, PAGE_READWRITE, &old);
+    const uint8_t original = mem[page];
+    check(A->patch(6, at + page, patch, 2, &handle) == KILN_OK, "patch for restore retry");
+    guard();
+    check(A->unpatch(handle) != KILN_OK && guarded(), "a blocked restore reports failure and preserves the guard");
+    VirtualProtect(mem + page, page, PAGE_READWRITE, &old);
+    check(A->unpatch(handle) == KILN_OK && mem[page] == original, "a blocked restore retains the original and handle for retry");
+    VirtualFree(mem, 0, MEM_RELEASE);
+}
+
+// The range limit on the real members: exactly KILN_HOOKS_CODE_RANGE_MAX (64 KiB) is accepted; one byte more is refused
+// with nothing written, and the generation and the remembered range are left alone. game_code_filler makes the
+// test's code section longer than that.
 void test_code_range_limit() {
     std::puts("-- original code: a range of exactly 64 KiB is accepted, one byte more is refused");
     constexpr size_t cap = KILN_HOOKS_CODE_RANGE_MAX;
@@ -3919,6 +3960,7 @@ int main(int argc, char** argv) {
 
     test_code_inspection();
     test_write_across_pages();
+    test_write_limits_and_guards();
     test_code_range_limit();
     test_code_lock_order();
     test_code_wait_during_stop();

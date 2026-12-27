@@ -954,6 +954,18 @@ mod tests {
     }
 
     #[test]
+    fn a_name_must_end_in_its_own_section_even_if_long() {
+        for len in [16, 1024, 1500] {
+            let name = "?".repeat(len);
+            let mut dll = build_test_dll(&[&name], &[]);
+            let start = dll.iter().position(|&b| b == b'?').unwrap();
+            dll[start + len..].fill(b'x');
+            dll.push(0); // outside .edata
+            assert!(parse(&dll).is_err(), "unterminated name of length {len}");
+        }
+    }
+
+    #[test]
     fn a_dll_with_one_export_name_longer_than_1024_bytes_keeps_its_other_exports() {
         // a C++ DLL's decorated names can be long; none of the names Kiln looks for is, so a long one is passed over and
         // the DLL is still read (the dinput8 proxy's export_flags does the same)

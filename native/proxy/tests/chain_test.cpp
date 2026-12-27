@@ -28,7 +28,7 @@ int main(int argc, char** argv) {
     // helper or runtime is renamed in a chain file, and leave a DLL mod that merely mentions ShroudForge alone.
     {
         const auto file = root / L"sf-marker.dll";
-        auto fixture = [&](std::initializer_list<const char*> exports, const std::string& text = {}) {
+        auto fixture = [&](std::initializer_list<const char*> exports, const std::string& text = {}, bool terminated = true) {
             size_t names = 0x260;
             for (const char* name : exports) names += strlen(name) + 1;
             std::vector<unsigned char> bytes(names > 0x400 ? names : 0x400, 0);
@@ -54,6 +54,7 @@ int main(int argc, char** argv) {
                 memcpy(bytes.data() + at, name, len);
                 at += static_cast<DWORD>(len);
             }
+            if (!terminated) memset(bytes.data() + at - 1, 'x', bytes.size() - at + 1);
             bytes.insert(bytes.end(), text.begin(), text.end());
             std::ofstream out(file, std::ios::binary);
             out.write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
@@ -93,6 +94,10 @@ int main(int argc, char** argv) {
         CHECK(classify(file.c_str()) == kAccept);
         fixture({long_name.c_str(), "ShroudforgeStop"});
         CHECK(classify(file.c_str()) == kShroudForge);
+        for (const char* name : {"DirectInput8Create", long_name.c_str()}) {
+            fixture({name}, std::string(1, '\0'), false);  // only terminator outside the mapped headers
+            CHECK(classify(file.c_str()) == kNotDll);
+        }
     }
     // Identity is by exports, not file name or chain slot. Cover every chain source and the second install slot.
     for (uint32_t source : {KILN_CHAIN_SOURCE_CHAIN, KILN_CHAIN_SOURCE_PROFILE, KILN_CHAIN_SOURCE_EMF}) {
