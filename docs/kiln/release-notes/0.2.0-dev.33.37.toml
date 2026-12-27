@@ -5,7 +5,7 @@ channels = ["dev", "beta"]
 headline = "Preparing large mods takes far less memory and time, and creature mods can do more."
 summary  = "Kiln, the framework for Enshrouded mods: large mods are prepared with far less memory, creature mods can do more, and many bug fixes."
 hold     = ""
-unchecked = "The full check ran on the commit that was built. The second one, of what changed since 0.2.0-dev.33.36, was not run: it holds the same steps."
+unchecked = "The full check ran on commit 65258075c6, and all 918 steps passed, two of them on their second try. The commit that was built differs from it in one build script, which packs the Rust sources. The second check, of what changed since 0.2.0-dev.33.36, was not run: it holds the same steps."
 
 [nexus]
 banner = "Kiln 0.2.0-dev.33.37 prepares large mods with far less memory and lets creature mods do more."
