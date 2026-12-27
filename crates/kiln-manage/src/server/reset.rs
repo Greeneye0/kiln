@@ -179,14 +179,14 @@ pub(super) fn world_save_dir(instance: &ServerInstance) -> Result<PathBuf> {
 
 fn config_save_folder(instance: &ServerInstance, rel_of: impl Fn(&str) -> Result<String>) -> Result<PathBuf> {
     let server = instance.local_dir()?;
-    let config = server.join(super::game::CONFIG);
+    let config = super::game::child(server, super::game::CONFIG)?;
     match std::fs::symlink_metadata(&config) {
         Ok(_) => {
             let text = std::fs::read_to_string(&config).map_err(crate::util::io_at(&config, "reading"))?;
             let rel = rel_of(&text).map_err(|e| Error::new(e.code, format!("{}: {}", config.display(), e.message)))?;
-            Ok(super::game::host_path(server, instance.prefix.as_deref().unwrap_or(Path::new("")), &rel))
+            super::game::save_path(server, instance.prefix.as_deref(), &rel)
         }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(server.join("savegame")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => super::game::child(server, "savegame"),
         Err(e) => Err(crate::util::io_at(&config, "reading")(e)),
     }
 }
@@ -200,7 +200,7 @@ fn real(p: &Path) -> PathBuf {
 pub(crate) fn check_save_dir(server: &Path, save: &Path, backups: &Path) -> Result<()> {
     let (srv, sv, bk) = (real(server), real(save), real(backups));
     let refuse = |why: &str| Err(Error::invalid(format!(
-        "the savegame folder {} {why}, so the world is not reset there (never a server folder): set saveDirectory in \
+        "the savegame folder {} {why} (never a server folder): set saveDirectory in \
          enshrouded_server.json to a folder of its own", save.display())));
     if srv == sv {
         return refuse("is the server folder");

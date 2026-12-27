@@ -647,10 +647,17 @@ fn a_start_without_kilns_mods_backs_up_the_world_first_and_says_where() {
     assert!(names.iter().any(|n| n.starts_with("before-restore-")) && names.contains(&listed[0].name), "{names:?}");
     // a start with mods (policy ask): no backup, the set remembers it for the pin
     fake_kiln(&dir, false, "ask");
+    let starts = || crate::util::read_json::<serde_json::Value>(&set.join("starts.json")).unwrap().unwrap();
+    let recovery = starts();
+    assert_eq!(recovery["firstWithoutMods"].as_str(), listed[0].name.strip_prefix("before-mods-off-"));
+    assert_eq!(recovery["awaitingFirst"], false);
     let before = std::fs::read_dir(&set).unwrap().count();
     let _ = run::start_via(None, &instance, &mut Lines::default(), &mut |_, _, _, _| Err(crate::Error::invalid("fake runner")));
-    assert_eq!(std::fs::read_dir(&set).unwrap().count(), before + 1, "starts.json only");
-    assert!(set.join("starts.json").is_file());
+    assert_eq!(std::fs::read_dir(&set).unwrap().count(), before, "only starts.json changed");
+    let modded = starts();
+    assert!(modded["lastWithMods"].is_string());
+    assert!(modded["firstWithoutMods"].is_null());
+    assert_eq!(modded["awaitingFirst"], true);
     std::fs::remove_dir_all(root).unwrap();
 }
 

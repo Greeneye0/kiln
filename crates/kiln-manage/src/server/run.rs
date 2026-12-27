@@ -39,11 +39,14 @@ pub fn log_path(instance: &ServerInstance) -> Result<PathBuf> {
 
 /// The savegame folder of a local server (enshrouded_server.json saveDirectory).
 pub fn save_dir(instance: &ServerInstance) -> Result<PathBuf> {
-    let dir = instance.local_dir()?;
-    let cfg = super::game::read_config(&dir.join(super::game::CONFIG)).ok();
-    let rel = cfg.map(|c| c.save_dir).unwrap_or_else(|| "./savegame".into());
-    let pfx = instance.prefix.clone().unwrap_or_default();
-    Ok(super::game::host_path(dir, &pfx, &rel))
+    let save = super::reset::world_save_dir(instance)?;
+    let backups = instance.backups().ok_or_else(|| Error::new(ErrorCode::Unsupported, "this server has no backup folder"))?;
+    super::reset::check_save_dir(instance.local_dir()?, &save, &backups)?;
+    match save.symlink_metadata() {
+        Ok(_) if !save.is_dir() => Err(Error::invalid(format!("{} is not a readable save folder", save.display()))),
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(crate::util::io_at(&save, "checking")(e)),
+        _ => Ok(save),
+    }
 }
 
 /// The server's process on this machine, if it runs: its recorded run, else what the scan finds (adopt.rs).
@@ -1494,8 +1497,7 @@ mod unix_runner {
         }
         // (0.2.0-dev.32.9) a world loaded without Kiln's mods loses their blocks and items at its next save: backed up
         // first (an error ends this run before Wine starts; kilnctl exits 1, which the unit does not restart)
-        let save_rel = super::super::game::read_config(&inst.server_json()).map(|c| c.save_dir).unwrap_or_else(|_| "./savegame".into());
-        let save = super::super::game::host_path(&inst.dir, &inst.prefix, &save_rel);
+        let save = super::save_dir(&super::super::instance::from_kilnctl(inst))?;
         if let Some(line) = super::super::backup::before_start(&inst.dir, &save, &inst.backup_dir, &inst.name)? {
             log(line);
         }

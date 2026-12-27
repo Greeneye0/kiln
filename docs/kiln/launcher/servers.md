@@ -116,9 +116,9 @@ btrfs/XFS; config, saves, logs, Kiln and dinput8.dll are not copied), runs `stea
 `Graphics=null`). Kiln goes in afterwards with `server_deploy` (a runtime bundle through `kiln_manage::install`).
 **Import** (`server_import`): a Steam library folder becomes a steam record; any other folder a kilnctl instance.
 **Remove** forgets the server; `deleteFiles` also deletes its folder and its own prefix and backups (never a Steam install,
-never while it runs). In a backup folder that several servers use only this server's backups go; a prefix the settings name,
-or that another server uses too, stays. If another server keeps files in this server's folder, nothing is deleted and the
-error names that server.
+never while it runs). Only backups with this server's complete name go, even in its default backup folder.
+A custom prefix or one shared with another server stays. If another server keeps its world or other files in this
+server's folder, nothing is deleted and the error names that server.
 
 ## Supervision: restarts, crash restarts, the update before a restart (0.2.0-dev.31.31)
 
