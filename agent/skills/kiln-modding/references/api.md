@@ -45,7 +45,7 @@ game-look UI / UiKit, read their guides instead. Talents, quests, NPCs and sound
 | **Added in dev.33:** downed players and `Players.Revive`, damage of one element, shape casts and ground height, air currents, grapple anchors, night light and weather at a place | [api-world.md](api-world.md#new-in-dev33) |
 | Rides, attachments, creature control and flight (dev.33+; flight `KILNX038`) | [gameplay.md](gameplay.md#creature-control-kilncreaturecontrol-dev28); `docs/kiln/services/ride-seats.md`, `attachments.md` |
 | Extra slots on the Character tab (`Items.RegisterEquipmentSlot`, dev.33+), player storage | [api-items.md](api-items.md#extra-equipment-slots); `docs/kiln/services/player-storage.md` |
-| Character looks, body, hairstyles and the character editor (dev.33.17+, `KILNX037`) | `docs/kiln/modding/player-body.md`, `cosmetics.md` |
+| Character looks (33.17+), body and the character editor (33.18+, `KILNX037`) | `docs/kiln/modding/player-body.md`, `cosmetics.md` |
 | A mod that shares game functions with other mods (community libraries, `GameFunctions`; dev.33.7+, experimental) | `docs/kiln/modding/community-libraries.md` |
 | Player and creature animations (`PlayerAnimStates`, `ActorAnimations`), a harvest swing, saved buffs | [api-content.md](api-content.md#abilities) |
 | Hooks (Native tier), another mod's DLL, native plugin rows, typed hooks, EML, EMF, other engines' mods | [api-hooks.md](api-hooks.md) |

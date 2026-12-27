@@ -14,8 +14,8 @@ real game client (one mod author's report on 33.36); typed client hooks have not
 `ClientHookSample`: `docs/kiln/modding/client-hooks.md`.
 
 ## Hooks (Native tier only) and other DLL mods
-dev.33.7+: to share a function or an API between C# mods, look at community libraries first (experimental `KILNX036`),
-and `GameFunctions.Observe` / `Override` / `Before` (33.8+, `KILNX035`) for a game function somebody already named. A
+For a shared C# API use community libraries (33.7+). For a named game function see `GameFunctions.Observe`,
+`Override` and `Before` (32.36+). Since 33.8 neither needs an experimental opt-in. A
 provider publishes `mymod:api.harvest`; others import it without its DLL. `docs/kiln/modding/community-libraries.md`.
 Use these Native APIs when no service covers the job. A call requires a current mod context. Register from
 `OnLoad` or another Kiln callback. For `NativeCall.Bytes`, Kiln uses the mod that registered the handler.
