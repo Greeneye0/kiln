@@ -623,6 +623,12 @@ typedef struct KilnQueriesApi {
      * KILN_ERR_INVALID_ARGUMENT: also an empty component; else as entities. */
     KilnResult(KILN_CALL* entities_with_by)(KilnOwner owner, KilnStr component, const KilnQueryEntityRequest* request,
                                             KilnEntity* out, uint32_t capacity, KilnQueryEntityResult* result);
+    /* Since 1.0, for Kiln.Quests. On the server tick thread, game != NULL reads the original
+     * removed set (one 0/1 per patch). Otherwise replace this session's complete overlay, count
+     * zero releases it. KILN_WORLD_SERVER includes the host's player, KILN_WORLD_CLIENT is for
+     * a joined game. The 256 Shroud kinds fit in a byte. Check header.size before use. */
+    KilnResult(KILN_CALL* shroud_patches)(uint32_t kind, uint32_t session, const uint32_t* patches,
+                                        const uint8_t* cleared, uint32_t count, uint8_t* game);
 } KilnQueriesApi;
 
 /* ---- the world's own cells: the ground under a point, and how far a ball or a box is free (since 0.2.0-dev.33.28) -------

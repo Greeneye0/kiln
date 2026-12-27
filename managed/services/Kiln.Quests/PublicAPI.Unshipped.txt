@@ -509,3 +509,15 @@ static Kiln.NativeIds.Guide(string! mod, string! id) -> uint
 static Kiln.NativeIds.GuideCategory(string! mod, string! id) -> uint
 static Kiln.NativeIds.GuidePage(string! mod, string! guide, string! page) -> uint
 static Kiln.NativeQuests.Guide(string! fullId) -> Kiln.NativeGuideInfo?
+Kiln.ShroudPatch
+Kiln.ShroudPatch.Cleared.get -> bool
+Kiln.ShroudPatch.GameCleared.get -> bool
+Kiln.ShroudPatch.ModId.get -> string?
+Kiln.ShroudPatch.MyChoice.get -> bool?
+Kiln.ShroudPatch.Root.get -> Kiln.ShroudRoot!
+Kiln.ShroudPatchChangedEvent
+Kiln.ShroudPatchChangedEvent.After.get -> Kiln.ShroudPatch!
+Kiln.ShroudPatchChangedEvent.Before.get -> Kiln.ShroudPatch!
+Kiln.ShroudPatches
+static Kiln.ShroudPatches.Read(string! rootId) -> Kiln.ShroudPatch?
+static Kiln.ShroudPatches.Set(string! rootId, bool? cleared) -> bool
