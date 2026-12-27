@@ -1,6 +1,80 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.33.39",
+      "date": "2026-12-27",
+      "title": "Sooner in worlds with modded items",
+      "summary": "A bug-fix patch: no more hitch in worlds with effects from mods, worlds with modded items, effects or blocks should start sooner on Windows, a grappling hook reaches a creature in fast flight, and one broken EML mod no longer stops the others.",
+      "patch": true,
+      "features": [
+        {
+          "title": "No more hitch with effects from mods",
+          "text": "Since 33.38 Kiln read its table of effects about twice a second in worlds where a mod adds effects. Now only when something changed.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "Effects from mods stay with your character",
+          "text": "Effects and cooldowns that a mod marks as saved should be there again, with their remaining time, when you come back to a world.",
+          "area": "core",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Server backups can't get lost",
+          "text": "Removing a server keeps the backups of other servers in the same folder, and a backup or restore no longer guesses the save folder.",
+          "area": "servers",
+          "kind": "fix"
+        },
+        {
+          "title": "Large mods from a zip",
+          "text": "A downloaded zip or an unpacked folder with a mod of up to 4 GB inside can be added as it is.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "Settings stay whole",
+          "text": "Keys, look and launcher settings are no longer replaced by the defaults when their file can't be read for a moment.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "Safer server updates",
+          "text": "kilnctl update says what failed, and starts the server again when nothing of the game was changed.",
+          "area": "servers",
+          "kind": "fix"
+        },
+        {
+          "title": "Sooner in worlds with modded items",
+          "text": "Kiln only looks at what mods added at a world's start, no longer at all of the game's data again.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Grappling hook on fast creatures",
+          "text": "The hook goes straight to a creature in fast flight and comes from above, so the game should no longer let go on the way.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "EML mods on Windows",
+          "text": "An EML mod that can't be loaded is left out alone. Until now all EML mods of that start were skipped.",
+          "area": "compat",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Smaller repairs",
+          "text": "About fifty faults that matenm found by reading Kiln's code, most of them repaired by matenm: what a mod left behind in one world no longer reaches the next, and many rare crashes are gone.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.33.38",
       "date": "2026-12-27",
       "title": "Room for 128 effects on a player",
@@ -10057,82 +10131,7 @@
       ]
     }
   ],
-  "upcoming": [
-    {
-      "version": "0.2.0-dev.33.39",
-      "status": "next",
-      "title": "Sooner in worlds with modded items",
-      "summary": "A bug-fix patch: no more hitch in worlds with effects from mods, worlds with modded items, effects or blocks should start sooner on Windows, a grappling hook reaches a creature in fast flight, and one broken EML mod no longer stops the others.",
-      "patch": true,
-      "features": [
-        {
-          "title": "No more hitch with effects from mods",
-          "text": "Since 33.38 Kiln read its table of effects about twice a second in worlds where a mod adds effects. Now only when something changed.",
-          "area": "core",
-          "kind": "fix"
-        },
-        {
-          "title": "Effects from mods stay with your character",
-          "text": "Effects and cooldowns that a mod marks as saved should be there again, with their remaining time, when you come back to a world.",
-          "area": "core",
-          "kind": "new",
-          "gamePending": true
-        },
-        {
-          "title": "Server backups can't get lost",
-          "text": "Removing a server keeps the backups of other servers in the same folder, and a backup or restore no longer guesses the save folder.",
-          "area": "servers",
-          "kind": "fix"
-        },
-        {
-          "title": "Large mods from a zip",
-          "text": "A downloaded zip or an unpacked folder with a mod of up to 4 GB inside can be added as it is.",
-          "area": "launcher",
-          "kind": "fix"
-        },
-        {
-          "title": "Settings stay whole",
-          "text": "Keys, look and launcher settings are no longer replaced by the defaults when their file can't be read for a moment.",
-          "area": "core",
-          "kind": "fix"
-        },
-        {
-          "title": "Safer server updates",
-          "text": "kilnctl update says what failed, and starts the server again when nothing of the game was changed.",
-          "area": "servers",
-          "kind": "fix"
-        },
-        {
-          "title": "Sooner in worlds with modded items",
-          "text": "Kiln only looks at what mods added at a world's start, no longer at all of the game's data again.",
-          "area": "core",
-          "kind": "improved",
-          "gamePending": true
-        },
-        {
-          "title": "Grappling hook on fast creatures",
-          "text": "The hook goes straight to a creature in fast flight and comes from above, so the game should no longer let go on the way.",
-          "area": "content",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "EML mods on Windows",
-          "text": "An EML mod that can't be loaded is left out alone. Until now all EML mods of that start were skipped.",
-          "area": "compat",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Smaller repairs",
-          "text": "About fifty faults that matenm found by reading Kiln's code, most of them repaired by matenm: what a mod left behind in one world no longer reaches the next, and many rare crashes are gone.",
-          "area": "core",
-          "kind": "fix",
-          "gamePending": true
-        }
-      ]
-    }
-  ],
+  "upcoming": [],
   "later": [
     {
       "title": "World light",
