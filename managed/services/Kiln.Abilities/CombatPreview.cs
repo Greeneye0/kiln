@@ -29,7 +29,7 @@ public enum SpellPreviewStatus
     /// <summary>The caster is not a player character Kiln can read.</summary>
     NotAPlayer = 6,
     /// <summary>The spell ref passed to <see cref="CombatPreview.PreviewSpellInstance"/> names no item now, or another item
-    /// (a stale stamp). Since 0.2.0-dev.32.26.</summary>
+    /// (a stale stamp). Since 0.2.0-dev.32.30.</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX034", UrlFormat = CombatPreview.Kilnx034Url)]
     StaleSpell = 7,
 }
@@ -59,17 +59,17 @@ public readonly record struct PreviewValue(double? Value, string Unit, PreviewGa
 
     /// <summary>Exact proven lower bound when <see cref="Value"/> is a gap (for example, at least 1 hit in a bounded zone or
     /// at least <c>ChargeTime + FireTime</c> for a non-channelled cast interval); null when no lower bound is proven.
-    /// Since 0.2.0-dev.32.26.</summary>
+    /// Since 0.2.0-dev.32.30.</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX034", UrlFormat = CombatPreview.Kilnx034Url)]
     public double? Min { get; init; }
 
     /// <summary>Exact proven upper bound when <see cref="Value"/> is a gap (for example, at most <c>floor(lifetime / timer) + 1</c>
     /// hits in a zone, at most <c>ExpectedMax / CastInterval.Min</c> damage per second); null when no upper bound is proven.
-    /// Since 0.2.0-dev.32.26.</summary>
+    /// Since 0.2.0-dev.32.30.</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX034", UrlFormat = CombatPreview.Kilnx034Url)]
     public double? Max { get; init; }
 
-    /// <summary>True when <see cref="Min"/> or <see cref="Max"/> carries a proven bound. Since 0.2.0-dev.32.26.</summary>
+    /// <summary>True when <see cref="Min"/> or <see cref="Max"/> carries a proven bound. Since 0.2.0-dev.32.30.</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX034", UrlFormat = CombatPreview.Kilnx034Url)]
     public bool HasBounds => Min.HasValue || Max.HasValue;
 
@@ -418,7 +418,7 @@ public static class CombatPreview
     /// <summary>
     /// What a cast of the owned <paramref name="spell"/> instance with the owned <paramref name="staff"/> would deal,
     /// using the spell instance's exact level and unlocked perks (whether equipped, in the caster's backpack, or in a mod
-    /// player storage registered with <see cref="Items.RegisterPlayerStorage"/>). Read-only. Since 0.2.0-dev.32.26.
+    /// player storage registered with <see cref="Items.RegisterPlayerStorage"/>). Read-only. Since 0.2.0-dev.32.30.
     /// </summary>
     /// <param name="actor">The caster (a player character).</param>
     /// <param name="staff">An owned staff (in the caster's backpack, worn or held, or in one of the caster's storages), with its kiln.items stamp.</param>

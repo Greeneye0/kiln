@@ -91,7 +91,7 @@ public sealed record TeleportBlock
 
     /// <summary>What counts as in the way from the target's chest to the destination (<c>Queries.LineOfSightBetween</c>):
     /// <see cref="LineOfSight.Voxels"/> (the default; JSON <c>"voxels"</c> or <c>true</c>), walls, floors and the ground;
-    /// <see cref="LineOfSight.Doors"/> (JSON <c>"doors"</c>, since the teleport-blink lane of 0.2.0-dev.32.37), closed doors,
+    /// <see cref="LineOfSight.Doors"/> (JSON <c>"doors"</c>, since 0.2.0-dev.32.37), closed doors,
     /// gates and hatches too, and nothing else (props, furniture, chests and creatures never stop it: Kiln has no ray against
     /// them); null (JSON <c>"off"</c> or <c>false</c>), no check: straight there, through what is between. A way that
     /// cannot be read now (not loaded, the step's ray budget spent) is refused, never taken unchecked.</summary>
@@ -265,7 +265,7 @@ public sealed record DigBlock
     /// at most <see cref="Radius"/> metres apart down to <see cref="Depth"/> metres past the place, at most
     /// <see cref="MaxBlasts"/> of them (a mod starts 8 blasts a server step, more wait their turn), so a bore of a small radius
     /// ends short of a deep <see cref="Depth"/> (7 radii past the place). False (the default): one blast at
-    /// the place. Since the teleport-blink lane of 0.2.0-dev.32.37 it digs from where a projectile stopped on into what it hit;
+    /// the place. Since 0.2.0-dev.32.37 it digs from where a projectile stopped on into what it hit;
     /// before, it dug the flown path from the caster, which is air.</summary>
     public bool Along { get; init; }
     /// <summary>With <see cref="Along"/>: how far past the place the bore reaches, in metres (0 to 32, default 4; at most 7

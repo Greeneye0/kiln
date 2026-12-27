@@ -170,6 +170,10 @@ public static class Offers
     /// refused (no such entity, a player, the game's own offer, another mod's offer); use <see cref="TryAdd"/> to get
     /// the reason without an exception.
     /// </summary>
+    /// <example><code>
+    /// // The game's "Talk" prompt on an entity. The handler runs on the server's tick each time a player accepts it.
+    /// Offers.Add(npc, null, OfferVerbs.Talk, accepted =&gt; Chat.Tell(accepted.Player, "Good day!"));
+    /// </code></example>
     public static void Add(EntityId entity, string? text, uint verb, Action<OfferAccepted> handler, OfferOptions? options = null)
     {
         if (!TryAdd(entity, text, verb, handler, out var why, options))
@@ -258,7 +262,8 @@ public static class Offers
         return e.Pending.Count > 0 ? OfferStatus.Pending : OfferStatus.Active;
     }
 
-    /// <summary>Effective options of the caller's active or pending offer, including one <see cref="Replace"/> left to follow. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
+    /// <summary>Effective options of the caller's active or pending offer, including one <see cref="Replace"/> left to follow.
+    /// Null when you have no such offer on the entity. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     public static OfferOptions? Get(EntityId entity)
     {
         if (Status(entity) is not (OfferStatus.Active or OfferStatus.Pending)) return null;

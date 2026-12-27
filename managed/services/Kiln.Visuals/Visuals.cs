@@ -186,6 +186,12 @@ public static partial class Visuals
     /// <exception cref="KilnUnavailableException"><see cref="EquipmentCapability"/> (for armour, shield, or main-hand
     /// slots), <see cref="GliderCapability"/> (for <see cref="VisualSlot.Glider"/>), or <see cref="ColorsCapability"/>
     /// (for an entry with <see cref="VisualOverride.Colors"/>) is unavailable.</exception>
+    /// <example><code>
+    /// // Server or client: hide the helmet this entity wears. It keeps the item and its stats.
+    /// Visuals.Set(player.Entity, VisualOverride.Hide(VisualSlot.Head));
+    /// // later
+    /// Visuals.Set(player.Entity, VisualOverride.Clear(VisualSlot.Head));
+    /// </code></example>
     [ServerOnly, TickThreadOnly, RequiresCapability(EquipmentCapability)]
     public static void Set(EntityId entity, VisualOverride entry) =>
         VisualsRuntime.Set(entity, entry);

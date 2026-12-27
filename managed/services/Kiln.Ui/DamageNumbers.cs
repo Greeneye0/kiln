@@ -33,7 +33,7 @@ public enum DamageLabel
 /// <summary>One floating damage number (or health resource-change number) about to be laid out and drawn on this
 /// client (<see cref="Ui.DamageNumbers.Subscribe"/>). Edit <see cref="Text"/>, <see cref="Color"/>, <see cref="Hide"/>,
 /// <see cref="HideLabels"/>, or individual labels via <see cref="HideLabel"/>, <see cref="SetLabelText"/> and
-/// <see cref="SetLabelColor"/> inside the handler before it returns. Since 0.2.0-dev.32.29.</summary>
+/// <see cref="SetLabelColor"/> inside the handler before it returns. Since 0.2.0-dev.32.30.</summary>
 public sealed class DamageNumberEvent
 {
     private string _text;
@@ -350,7 +350,7 @@ public sealed class DamageNumberEvent
 }
 
 /// <summary>One live floating damage number from the last completed UI frame (<see cref="Ui.DamageNumbers.Live"/>).
-/// Since 0.2.0-dev.32.29.</summary>
+/// Since 0.2.0-dev.32.30.</summary>
 public sealed class DamageNumberSnapshot
 {
     internal DamageNumberSnapshot(
@@ -497,7 +497,7 @@ public sealed class DamageNumberSnapshot
 public static partial class Ui
 {
     /// <summary>Intercept, recolour, reword or hide the game client's floating damage numbers, or read live floating
-    /// numbers each frame (screen position, age, metadata). Client only. Since 0.2.0-dev.32.29.</summary>
+    /// numbers each frame (screen position, age, metadata). Client only. Since 0.2.0-dev.32.30.</summary>
     [ClientOnly]
     public static class DamageNumbers
     {

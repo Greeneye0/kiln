@@ -360,7 +360,7 @@ public sealed class EntityHealEvent : PendingHitEvent
 
     /// <summary>Projected health after the heal applies, capped at <see cref="PendingHitEvent.HealthMax"/> when positive
     /// (and never below <see cref="PendingHitEvent.HealthBefore"/> if already above max); returns
-    /// <see cref="PendingHitEvent.HealthBefore"/> when <see cref="KilnEvent.Canceled"/>, or -1 when health is unknown.
+    /// <see cref="PendingHitEvent.HealthBefore"/> when <see cref="CancelableEvent.Canceled"/>, or -1 when health is unknown.
     /// Recomputed dynamically as handlers change <see cref="PendingHitEvent.Amount"/> or cancel.</summary>
     public int HealthAfter
     {
@@ -374,13 +374,13 @@ public sealed class EntityHealEvent : PendingHitEvent
         }
     }
 
-    /// <summary>Actual health points gained after the maximum-health cap (0 when <see cref="KilnEvent.Canceled"/>; equals
+    /// <summary>Actual health points gained after the maximum-health cap (0 when <see cref="CancelableEvent.Canceled"/>; equals
     /// <see cref="PendingHitEvent.Amount"/> when health is unknown). Recomputed dynamically.</summary>
     public int EffectiveAmount => HealthBefore >= 0 && HealthAfter >= 0
         ? Math.Max(0, HealthAfter - HealthBefore)
         : (Canceled ? 0 : Math.Max(0, Amount));
 
-    /// <summary>Healing points lost above <see cref="PendingHitEvent.HealthMax"/> (0 when <see cref="KilnEvent.Canceled"/>).
+    /// <summary>Healing points lost above <see cref="PendingHitEvent.HealthMax"/> (0 when <see cref="CancelableEvent.Canceled"/>).
     /// Note that for <see cref="HealCause.Attribute"/> the engine clamps before Kiln reads the delta, so
     /// <see cref="Overheal"/> starts at 0 unless a handler increases <see cref="PendingHitEvent.Amount"/>. Recomputed
     /// dynamically.</summary>

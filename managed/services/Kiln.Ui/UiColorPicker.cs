@@ -185,7 +185,7 @@ public sealed partial class UiDraw
     /// and returns false. Dragging needs the pointer (<see cref="Pointer"/>); the swatches work without it.</remarks>
     /// <example><code>
     /// var tint = Color.White;
-    /// UiDraw.Window("Tint", ui =&gt;
+    /// Ui.Window("Tint", ui =&gt;
     /// {
     ///     ui.Text("Cloak");
     ///     if (ui.ColorPicker("cloak", ref tint, [new Color(176, 32, 32), new Color(32, 96, 176)])) Apply(tint);

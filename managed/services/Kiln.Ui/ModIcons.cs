@@ -281,7 +281,7 @@ public static class ModIcons
     /// server, drawing off). Since 0.2.0-dev.32.9.
     /// </summary>
     /// <example><code>
-    /// _icon ??= ModIcons.Of(Context.Id);  // once
+    /// _icon ??= ModIcons.Of(Context.Info.Id);  // once
     /// var row = new UiRowContent { Title = "Flamebound Ledger", Icon = ModIcons.Image(_icon) };  // each frame
     /// </code></example>
     [RenderThread]

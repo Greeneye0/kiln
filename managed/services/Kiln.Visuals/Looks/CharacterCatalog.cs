@@ -15,7 +15,7 @@ using System.Text.Json;
 
 namespace Kiln;
 
-/// <summary>Which of the creator's colour lists a <see cref="CharacterColorInfo"/> is in. Since 0.2.0-dev.33.</summary>
+/// <summary>Which of the creator's colour lists a <see cref="CharacterColorInfo"/> is in. Since 0.2.0-dev.33.17.</summary>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public enum CharacterColorKind
 {
@@ -39,7 +39,7 @@ public enum CharacterColorKind
     Beard = 5,
 }
 
-/// <summary>Whether a <see cref="LookItemInfo"/> is a hairstyle or a beard. Since 0.2.0-dev.33.</summary>
+/// <summary>Whether a <see cref="LookItemInfo"/> is a hairstyle or a beard. Since 0.2.0-dev.33.17.</summary>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public enum LookItemKind
 {
@@ -51,7 +51,7 @@ public enum LookItemKind
 }
 
 /// <summary>One of the game's character presets: the body parts it draws and the voice, styles and colours the creator
-/// gives a character made from it. Since 0.2.0-dev.33.</summary>
+/// gives a character made from it. Since 0.2.0-dev.33.17.</summary>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed class CharacterPresetInfo
 {
@@ -146,7 +146,7 @@ public sealed class CharacterPresetInfo
     public override string ToString() => $"{DisplayName} ({Body})";
 }
 
-/// <summary>One of the game's character colour presets. Since 0.2.0-dev.33.</summary>
+/// <summary>One of the game's character colour presets. Since 0.2.0-dev.33.17.</summary>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed class CharacterColorInfo
 {
@@ -218,7 +218,7 @@ public sealed class CharacterColorInfo
     public override string ToString() => DisplayName;
 }
 
-/// <summary>One of the game's voice packs. Since 0.2.0-dev.33.</summary>
+/// <summary>One of the game's voice packs. Since 0.2.0-dev.33.17.</summary>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed class VoicePackInfo
 {
@@ -246,7 +246,7 @@ public sealed class VoicePackInfo
     public override string ToString() => DisplayName;
 }
 
-/// <summary>One of the hairstyles or beards the creator and the barber offer. Since 0.2.0-dev.33.</summary>
+/// <summary>One of the hairstyles or beards the creator and the barber offer. Since 0.2.0-dev.33.17.</summary>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed class LookItemInfo
 {
@@ -356,7 +356,7 @@ public sealed class BodyPartInfo
 /// beards, with their names; after the game's entries, the mods' (<c>CharacterPresetBlock</c>, <c>CharacterColorBlock</c>,
 /// <c>HairBlock</c>, <c>BeardBlock</c>: <see cref="CharacterPresetInfo.IsMod"/>), in mod load order. The game's are read from
 /// the running game when Kiln can read its data (all of it on a game client; on a dedicated server, which has no creator data,
-/// Kiln's shipped table of the lists completes the game's presets and colours). Any thread. Since 0.2.0-dev.33.
+/// Kiln's shipped table of the lists completes the game's presets and colours). Any thread. Since 0.2.0-dev.33.17.
 /// </summary>
 /// <example><code>
 /// var preset = CharacterCatalog.FindPreset("Preset 07")!;           // or "7", its id "0x8dda1c5c", a mod's "my-mod:tiefling"

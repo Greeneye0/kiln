@@ -27,7 +27,8 @@ public sealed class GrappleAnchorOptions
     /// <see cref="RideSlot.Rest"/> it is a place on the body at rest, from its root, and the slot's movement comes on top.</summary>
     public Vector3 Offset { get; init; }
     /// <summary>How close the player's feet must come, in metres. The point counts all the way it goes during the step, so a
-    /// fast body needs no larger number. The default is 1.</summary>
+    /// fast body needs no larger number. A point above a creature's back can't be reached from below, because the body is
+    /// in the way: put it where the way is free, or choose a distance that reaches through the body. The default is 1.</summary>
     public double ArrivalDistance { get; init; } = 1;
     /// <summary>On an entity, whether the game draws its own rope to that body, on every screen and also for players without
     /// Kiln. It ends where the game aims at the body, not at <see cref="Offset"/>. False draws none, for a rope of your own from

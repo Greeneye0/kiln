@@ -100,7 +100,8 @@ public static class Dialogues
         }
     }
 
-    /// <summary>A dialogue by full id, or by its own id when only one mod has it.</summary>
+    /// <summary>A dialogue by full id, or by its own id when only one mod has it. Null when there is none, or when a bare id
+    /// is in more than one mod.</summary>
     public static DialogueDefinition? Find(string id) => FindDefinition(id, null);
 
     internal static DialogueDefinition? FindDefinition(string id, string? modId)

@@ -1341,6 +1341,18 @@ public static partial class Config
     /// </remarks>
     /// <param name="kind">Common, Server or Client: picks the file name.</param>
     /// <param name="name">For a second config of the same kind: becomes part of the file name.</param>
+    /// <example><code>
+    /// public sealed class Settings { public int Bonus { get; set; } = 2; }
+    ///
+    /// public sealed class BonusMod : Mod
+    /// {
+    ///     public override void OnLoad()
+    ///     {
+    ///         var config = Config.Register&lt;Settings&gt;(ConfigKind.Server);
+    ///         Log.Info($"bonus: {config.Value.Bonus}");
+    ///     }
+    /// }
+    /// </code></example>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // GetCallingAssembly: the code that registers
     public static ModConfig<T> Register<T>(ConfigKind kind = ConfigKind.Common, string? name = null) where T : class, new()
     {

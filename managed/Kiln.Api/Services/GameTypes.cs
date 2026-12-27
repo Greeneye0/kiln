@@ -235,7 +235,8 @@ public static unsafe class GameTypes
     }
 
     /// <summary>By name: "keen::ecs::Health" exactly, or a short name ("Health", "ItemInfo") that is unique. A name
-    /// found once is remembered for the process (a dictionary lookup afterwards); an unknown name asks kiln.types again.</summary>
+    /// found once is remembered for the process (a dictionary lookup afterwards); an unknown name asks kiln.types again.
+    /// Null when no type has the name, when more than one has the short name, or when kiln.types is not running.</summary>
     public static GameType? Find(string name)
     {
         var t = Table;

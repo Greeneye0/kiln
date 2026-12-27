@@ -547,7 +547,8 @@ public static unsafe partial class Items
                 (flags & 0x02) != 0, (flags & 0x04) != 0, (flags & 0x01) != 0);
         }
 
-        /// <summary>The hooks' and rules' state, counters included.</summary>
+        /// <summary>The hooks' and rules' state, counters included. Null when this kiln.items has no transfer hooks or cannot
+        /// say.</summary>
         public static ItemsV3Status? Status() => Status3();
 
         private static TransferRule Add(ItemsNative.TransferRule r, string what)
