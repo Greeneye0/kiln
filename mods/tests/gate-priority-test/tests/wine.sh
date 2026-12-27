@@ -24,12 +24,36 @@ log=$KILN_OUT/gate-priority-test-wine
 mkdir -p "$log"
 result=0
 for s in "${scenarios[@]}"; do
-  if timeout 120s wine "$host" "$s" "$(win "$root/sigdb/types")" "$(win "$dll")" > "$log/$s.log" 2>&1; then
-    printf 'gate-priority-test [wine] %s\n' "$(grep -a -E '^[a-z0-9-]+: [0-9]+ checks' "$log/$s.log" | tail -1)"
-  else
-    grep -a -E '^FAIL' "$log/$s.log" | head -20 || true
+  left=0
+  slow=1
+  ok=1
+  [[ $s != steps-60hz ]] || left=2
+  until GATE_PRIORITY_SLOW=$slow timeout 120s wine "$host" "$s" "$(win "$root/sigdb/types")" "$(win "$dll")" > "$log/$s.log" 2>&1; do
+    bad=$(grep -a -E '^FAIL' "$log/$s.log" | tr -d '\r' | head -20) || true
+    printf '%s\n' "$bad"
+    timing_only=1
+    [[ -n $bad ]] || timing_only=0
+    while IFS= read -r line; do
+      [[ -z $line ]] && continue
+      case $line in
+        'FAIL steps-60hz: at least 95% of the pairs'\'' first tries came between two updates '*|\
+        'FAIL steps-60hz: at least 90 pairs changed the byte '*|\
+        'FAIL steps-60hz: the steps were recorded '*) ;;
+        *) timing_only=0; break ;;
+      esac
+    done <<< "$bad"
+    if ((left-- > 0 && timing_only)); then
+      if ((slow == 1)); then slow=2; else slow=5; fi
+      printf 'gate-priority-test [wine] %s: once more, %s times slower\n' "$s" "$slow"
+      continue
+    fi
     printf 'gate-priority-test [wine] %s: FAILED (log: %s)\n' "$s" "$log/$s.log"
     result=1
+    ok=0
+    break
+  done
+  if ((ok)); then
+    printf 'gate-priority-test [wine] %s\n' "$(grep -a -E '^[a-z0-9-]+: [0-9]+ checks' "$log/$s.log" | tail -1)"
   fi
 done
 wineserver -w

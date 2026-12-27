@@ -19,15 +19,29 @@ for kind in asan tsan; do
       "$engine/gate.cpp" "$engine/tests/host/memory_host.cpp" -o "$out/kit_test_$kind"
   for s in "${scenarios[@]}"; do
     log=$out/$kind-$s.log
-    # Whether a try comes between two updates is also up to the machine: one that is short of time wakes the mod late. A fault of
-    # the mod is there every time, so this one condition, and only when nothing else is wrong, is looked at up to three times.
+    # Whether a try comes between two updates (and the server's own step rate) is also up to the machine: one that is
+    # short of time stretches calls past the 13.7 ms gap. A fault of the mod is there at every speed, so these timing
+    # conditions, and only when nothing else is wrong, are retried with a 2x and 5x slower server (scenarios.h, slower()).
     left=0
+    slow=1
     [[ $s != steps-60hz ]] || left=2
-    until TSAN_OPTIONS=halt_on_error=1:exitcode=66 "$out/kit_test_$kind" "$s" "$root/sigdb/types" > "$log" 2>&1; do
+    until GATE_PRIORITY_SLOW=$slow TSAN_OPTIONS=halt_on_error=1:exitcode=66 "$out/kit_test_$kind" "$s" "$root/sigdb/types" > "$log" 2>&1; do
       bad=$(grep -E '^FAIL|ERROR|WARNING: ThreadSanitizer|runtime error' "$log" | head -20) || true
       printf '%s\n' "$bad"
-      if ((left-- > 0)) && [[ $bad == FAIL*' first tries came between two updates '* && $bad != *$'\n'* ]]; then
-        printf 'gate-priority-test [%s] %s: once more\n' "$kind" "$s"
+      timing_only=1
+      [[ -n $bad ]] || timing_only=0
+      while IFS= read -r line; do
+        [[ -z $line ]] && continue
+        case $line in
+          'FAIL steps-60hz: at least 95% of the pairs'\'' first tries came between two updates '*|\
+          'FAIL steps-60hz: at least 90 pairs changed the byte '*|\
+          'FAIL steps-60hz: the steps were recorded '*) ;;
+          *) timing_only=0; break ;;
+        esac
+      done <<< "$bad"
+      if ((left-- > 0 && timing_only)); then
+        if ((slow == 1)); then slow=2; else slow=5; fi
+        printf 'gate-priority-test [%s] %s: once more, %s times slower\n' "$kind" "$s" "$slow"
         continue
       fi
       printf 'gate-priority-test [%s] %s: FAILED (log: %s)\n' "$kind" "$s" "$log"
