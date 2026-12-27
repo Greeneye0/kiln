@@ -81,6 +81,12 @@ null when nobody named it, and also while the altar is not loaded on this client
 show. Who placed an altar is not known on a joined client. The game's other map markers (points of interest, quests,
 players' pins) are `MapGameMarkers` of `Kiln.Map`.
 
+Since 1.0, call `ClientPlaces.OpenAltarRename(altar.Entity)` on the client main thread, from the map or elsewhere.
+True requests the game's rename window. The player edits the name and the game handles confirmation, the usual
+length limit and saving. The player needs permission to rename the altar. Only one window can be requested at
+a time. `ClientPlaces.RenamingAltar` gives its entity or `EntityId.None` and `TryGetAltars` reads the name back.
+An unavailable name opens as an empty field. The window still needs a check in a running game.
+
 `ClientPlaces.TryGetTrackedQuest` answers the quest the player has set as tracked in the journal, the one the game's map
 follows, as the number the game keeps for it (0: none is tracked). `Journal.Find` of `Kiln.Quests` names it when the
 number is a journal quest's entry id; that has not been seen in a running game yet. What the player has found and which
