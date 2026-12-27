@@ -193,6 +193,8 @@ internal static class CharacterEditorOpening
             }
         }
         if (rc == ErrRevoked) request.End(CharacterEditorOpenRefusal.ModUnloaded, "the mod that asked has unloaded");
+        else if (rc == VisualsNative.ErrBufferTooSmall)
+            request.End(CharacterEditorOpenRefusal.Busy, Words(CharacterEditorOpenRefusal.Busy));
         else if (rc != Ok)
             request.End(CharacterEditorOpenRefusal.Unavailable, CanOpen(out why) ? $"kiln.character_editor refused the request ({rc})" : why);
     }
@@ -241,8 +243,7 @@ internal static class CharacterEditorOpening
         {
             var name = NameLocked(id);
             _openedBy = null;
-            if (id != 0)
-                foreach (var old in Openers.Keys.Where(k => k <= id && !Requests.ContainsKey(k)).ToArray()) Openers.Remove(old);
+            Openers.Remove(id);
             return name;
         }
     }
@@ -258,7 +259,8 @@ internal static class CharacterEditorOpening
             if (result != CharacterEditorNative.OpenShown) Openers.Remove(id);
         }
         // A number a newer core added is a refusal this Kiln has no name for.
-        var why = result <= CharacterEditorNative.OpenUnavailable ? (CharacterEditorOpenRefusal)result : CharacterEditorOpenRefusal.NotSeen;
+        var why = result is <= CharacterEditorNative.OpenUnavailable or (uint)CharacterEditorOpenRefusal.ModUnloaded
+            ? (CharacterEditorOpenRefusal)result : CharacterEditorOpenRefusal.NotSeen;
         request?.End(why, why == CharacterEditorOpenRefusal.Unavailable && !CanOpen(out var text) ? text : Words(why));
     }
 
@@ -273,6 +275,7 @@ internal static class CharacterEditorOpening
         CharacterEditorOpenRefusal.Dead => "the player is dead",
         CharacterEditorOpenRefusal.NoKiln => "the player's game has no Kiln 1.0, or is still joining",
         CharacterEditorOpenRefusal.NoAnswer => "the player's game did not answer",
+        CharacterEditorOpenRefusal.ModUnloaded => "the mod that asked has unloaded",
         _ => "the barber screen cannot be opened on the player's game",
     };
 

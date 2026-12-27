@@ -106,11 +106,8 @@ void Core::erase_owner_locked(KilnOwner owner, std::vector<uint64_t>* released_p
     }
     images_.erase(std::remove_if(images_.begin(), images_.end(), [owner](const ImageAsset& a) { return a.owner == owner; }),
                   images_.end());
-    // A request the game was not asked yet goes with its owner. A screen that shows (or is coming) stays the game's.
-    if (open_.id && open_.owner == owner && !open_.asked) {
-        open_ = {};
-        open_waiting_.store(false, std::memory_order_relaxed);
-    }
+    // Retirement can beat the managed cancel. Its NOT_FOUND then promises a result, even for an unasked request.
+    if (open_.id && open_.owner == owner && !open_.asked) end_open_locked(KILN_CHAR_EDITOR_OPEN_MOD_UNLOADED);
 }
 
 void Core::mark_owner_revoked(KilnOwner owner, std::vector<uint64_t>* released_pool_keys) {
@@ -336,7 +333,20 @@ void Core::note_image_epoch_moved(uint32_t new_epoch) {
 }
 
 void Core::push_event_locked(const KilnCharEditorEvent& ev) {
-    if (events_.size() >= kMaxEvents) events_.pop_front();
+    if (events_.size() >= kMaxEvents) {
+        // Never strand an accepted request or lose the owner of its screen. Prefer to drop a widget event.
+        auto victim = std::find_if(events_.begin(), events_.end(), [](const auto& e) {
+            return e.kind == KILN_CHAR_EDITOR_EV_ROW_ACTION || e.kind == KILN_CHAR_EDITOR_EV_TAB_CHANGED;
+        });
+        if (victim == events_.end()) {
+            if (ev.kind == KILN_CHAR_EDITOR_EV_ROW_ACTION || ev.kind == KILN_CHAR_EDITOR_EV_TAB_CHANGED) return;
+            victim = std::find_if(events_.begin(), events_.end(), [](const auto& e) {
+                return e.kind != KILN_CHAR_EDITOR_EV_OPEN_RESULT && !e.tab_id;
+            });
+        }
+        if (victim == events_.end()) return;
+        events_.erase(victim);
+    }
     events_.push_back(ev);
 }
 
@@ -609,6 +619,9 @@ KilnResult Core::request_open(KilnOwner owner, uint64_t* out_id, uint32_t sessio
     std::lock_guard lk(mu_);
     if (open_disabled_) return KILN_ERR_UNAVAILABLE;
     if (std::find(revoked_.begin(), revoked_.end(), owner) != revoked_.end()) return KILN_ERR_REVOKED;
+    // At most one old close and one request's opened/result/close can still arrive. Keep space even when a
+    // whole burst of Busy results arrives between polls. Unrelated UI events in these slots are evictable.
+    if (events_.size() >= kMaxEvents - 4) return KILN_ERR_BUFFER_TOO_SMALL;
     const uint64_t id = next_open_id_++;
     *out_id = id;
     if (open_.id) {  // answered like every other refusal: by its result event

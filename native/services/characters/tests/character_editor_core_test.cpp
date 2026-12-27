@@ -551,6 +551,38 @@ void test_open_handoff() {
     assert(g.last(KILN_CHAR_EDITOR_EV_OPENED)->owner == 9);
 }
 
+void test_open_owner_retired_before_cancel() {
+    FakeGame g;
+    const auto id = ask(g, 9);
+    g.core.mark_owner_revoked(9);
+    assert(g.core.cancel_open(9, id) == KILN_ERR_NOT_FOUND);  // managed unload came second
+    g.frame();
+    assert(g.asks == 0 && g.result(id) == KILN_CHAR_EDITOR_OPEN_MOD_UNLOADED);
+}
+
+void test_open_event_pressure() {
+    FakeGame g;
+    const uint64_t id = ask(g, 9);
+    std::vector<uint64_t> busy;
+    for (size_t i = 0; i < kMaxEvents + 32; ++i) {
+        uint64_t extra = 0;
+        const auto rc = g.core.request_open(8, &extra, 1);
+        if (rc == KILN_OK) busy.push_back(extra);
+        else assert(rc == KILN_ERR_BUFFER_TOO_SMALL);
+    }
+    g.frame();
+    for (auto extra : busy) assert(g.result(extra) == KILN_CHAR_EDITOR_OPEN_BUSY);
+    g.core.on_barber_page(nullptr, g.frame_no);
+    g.core.on_ui_frame_tick(g.frame_no + 5);
+    // Right through the next visit, ordinary tab traffic must not displace the first result or its lifecycle.
+    for (size_t i = 0; i < kMaxEvents + 32; ++i)
+        g.core.on_customization_page(KILN_CHAR_EDITOR_MODE_BARBER, nullptr, "", 1 + i % 2, g.frame_no + 6);
+    g.frame();
+    assert(g.result(id) == KILN_CHAR_EDITOR_OPEN_SHOWN);
+    assert(g.last(KILN_CHAR_EDITOR_EV_CANCELLED) && g.last(KILN_CHAR_EDITOR_EV_CANCELLED)->tab_id == id);
+    assert(g.last(KILN_CHAR_EDITOR_EV_OPENED)->tab_id == 0);
+}
+
 void test_concurrent_stress() {
     Core core;
     std::atomic<bool> stop{false};
@@ -610,6 +642,8 @@ int main() {
     test_open_refusals();
     test_open_cancel_unload_and_world_end();
     test_open_handoff();
+    test_open_owner_retired_before_cancel();
+    test_open_event_pressure();
     test_concurrent_stress();
     std::printf("character_editor_core_test: ALL PASSED\n");
     return 0;

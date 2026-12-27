@@ -129,6 +129,7 @@ enum {
     KILN_CHAR_EDITOR_OPEN_NOT_SEEN = 4u,       /* the game was asked and did not draw the screen in time */
     KILN_CHAR_EDITOR_OPEN_BUSY = 5u,           /* another request is waiting */
     KILN_CHAR_EDITOR_OPEN_UNAVAILABLE = 6u,    /* this build or a refused or faulted hook: off for the session */
+    KILN_CHAR_EDITOR_OPEN_MOD_UNLOADED = 64u, /* owner cleared or retired before the game was asked */
 };
 
 typedef struct KilnCharEditorStatus {
@@ -248,8 +249,10 @@ typedef struct KilnCharacterEditorApi {
      * barber's dialogue makes, in the next UI frame that shows the plain HUD (KILN_CHAR_EDITOR_OPEN_FRAMES at most). KILN_OK:
      * *out_id is the request; its one OPEN_RESULT event says how it ended, after the OPENED event when it opened.
      * KILN_ERR_UNAVAILABLE: AVAIL_OPEN is off. KILN_ERR_REVOKED: the owner is unloading.
+     * KILN_ERR_BUFFER_TOO_SMALL: the event queue cannot hold another result. No request was accepted.
      * cancel_open: takes back a request the game was not asked yet: no result event comes. KILN_ERR_NOT_FOUND: too late,
-     * its result comes or came. The owner's retirement does the same; a screen that shows stays the game's. */
+     * its result comes or came. If clear_owner or retirement took it back first, the result is OPEN_MOD_UNLOADED.
+     * A screen that shows stays the game's. */
     KilnResult(KILN_CALL* open)(KilnOwner owner, uint64_t* out_id);
     KilnResult(KILN_CALL* cancel_open)(KilnOwner owner, uint64_t id);
 } KilnCharacterEditorApi; /* 104 bytes (v1: 88) */
