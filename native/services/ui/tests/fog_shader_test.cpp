@@ -159,6 +159,55 @@ size_t patched_size() {
 }
 void start() { fog_shader_start(); }
 
+int reports{};
+bool ready{};
+const void* KILN_CALL service(KilnStr name, uint32_t version) {
+    static const auto photo = [] {
+        kphoto::Api api{};
+        api.header = {sizeof(api), 1};
+        api.brick_status = [](bool value) { ++reports; ready = value; };
+        return api;
+    }();
+    EXPECT(std::string(name.ptr, name.len) == kphoto::service && version == 1);
+    return &photo;
+}
+
+void case_shape() {
+    std::vector<uint32_t> out{123};
+    auto check = [&](const fixture::Brick& b, brick::Verdict want = brick::Verdict::unrelated) {
+        EXPECT(brick::patch(b.code.data(), b.code.size(), out) == want);
+        EXPECT(out.size() == 1 && out[0] == 123);
+    };
+    check(fixture::Brick(1));
+    check(fixture::Brick(3));
+    check(fixture::Brick(2, true)); // the fetch belongs to another function
+    fixture::Brick b;
+    const auto original = b;
+    auto put = [&](size_t at, uint32_t word) {
+        b.code[at] = word;
+        check(b);
+        b = original;
+    };
+    put(b.operands[1]-7, 24); // Y belongs to the other vec2
+    put(b.operands[1]-6, 0);  // X twice
+    put(b.operands[1]-4, 7);  // not a float3
+    put(b.operands[1], 16);   // one, not zero
+    put(b.operands[1], 96);   // out-of-bound id
+    put(3, UINT32_MAX);
+    put(0, 0);
+    put(b.code.size()-1, (7u << 16) | 56);
+    b.code.pop_back(); // two places but no function end
+    check(b);
+    b = original;
+    b.code[b.operands[0]] = 20;
+    check(b, brick::Verdict::partial);
+    b.code[b.operands[1]] = 20;
+    check(b, brick::Verdict::already);
+    brick::Pair pair;
+    EXPECT(brick::find(original.code.data(), original.code.size(), pair));
+    EXPECT(pair.depth == 20 && pair.operand[0] == original.operands[0] && pair.operand[1] == original.operands[1]);
+}
+
 void case_brick() {
     setenv("KILN_FOG_PATCH", "0", 1); // independent of fog
     start();
@@ -167,6 +216,80 @@ void case_brick() {
     EXPECT(D.modules.size() == 1 && D.modules[0].code != b.code);
     EXPECT(D.pipelines.size() == 1 && D.pipelines[0].marker != "(none)");
     EXPECT(!fs::exists(g_state / "fog-patch.trying"));
+    EXPECT(compute_patches_on() && !reports);
+    fog_shader_after_present();
+    EXPECT(ready && reports == 1 && !g_fog_watch.load());
+    EXPECT(game_makes(b.code) == VK_SUCCESS && D.modules.back().code == D.modules.front().code);
+    fog_shader_after_present();
+    EXPECT(reports == 1);
+    std::ofstream out(g_state / "patched.spv", std::ios::binary);
+    const auto& code = D.modules.front().code;
+    out.write(reinterpret_cast<const char*>(code.data()), code.size()*4);
+    EXPECT(out.good());
+}
+
+void case_brick_existing() {
+    start();
+    fixture::Brick b;
+    for (auto i : b.operands) b.code[i] = 20;
+    EXPECT(game_makes(b.code) == VK_SUCCESS);
+    EXPECT(D.modules.size() == 1 && D.modules[0].code == b.code && D.pipelines[0].marker == "(none)");
+    fog_shader_after_present();
+    EXPECT(ready && reports == 1 && !fs::exists(g_state / "fog-patch.off"));
+    b.code[b.operands[0]] = 15; // mixed pair must not be claimed as fixed
+    EXPECT(game_makes(b.code) == VK_SUCCESS && D.modules.back().code == b.code);
+    EXPECT(D.pipelines.back().marker == "(none)");
+    fog_shader_after_present();
+    EXPECT(!ready && reports == 2);
+    b.code[b.operands[0]] = 20;
+    EXPECT(game_makes(b.code) == VK_SUCCESS);
+    fog_shader_after_present();
+    EXPECT(!ready && reports == 2); // a later good variant cannot hide the failure
+}
+
+void case_brick_module_refused() {
+    start();
+    fixture::Brick b;
+    D.module_result = [&](const auto& code) {
+        EXPECT(fs::exists(g_state / "fog-patch.trying") == (code != b.code));
+        return code == b.code ? VK_SUCCESS : VK_ERROR_INITIALIZATION_FAILED;
+    };
+    EXPECT(game_makes(b.code) == VK_SUCCESS);
+    EXPECT(D.modules.size() == 2 && D.modules.back().code == b.code);
+    EXPECT(fs::exists(g_state / "fog-patch.off") && !fs::exists(g_state / "fog-patch.trying"));
+    EXPECT(game_makes(b.code) == VK_SUCCESS && D.modules.size() == 3);
+    fog_shader_after_present();
+    EXPECT(!ready);
+}
+
+void case_brick_crash() {
+    start();
+    fixture::Brick b;
+    auto a = info_of(b.code);
+    auto fog = fog_module();
+    auto f = info_of(fog);
+    auto* voxel = entry_for(&a);
+    auto* volume = entry_for(&f);
+    EXPECT(voxel && volume);
+    if (!voxel || !volume) return;
+    EXPECT(marker_begin(*voxel) && marker_begin(*volume) && marker_begin(*voxel));
+    const auto path = g_state / "fog-patch.trying";
+    const auto pair = record_of(voxel->key) + "\n" + record_of(volume->key) + "\n";
+    EXPECT(text_of(path) == pair);
+    marker_end(*voxel);
+    EXPECT(text_of(path) == pair);
+    marker_end(*volume);
+    EXPECT(text_of(path) == record_of(voxel->key) + "\n");
+    marker_end(*voxel);
+    EXPECT(!fs::exists(path));
+    // Simulate a restart with both active and with no cache.
+    g_cache.clear();
+    std::ofstream(path) << pair;
+    start();
+    EXPECT(text_of(g_state / "fog-patch.off") == pair);
+    EXPECT(game_makes(b.code) == VK_SUCCESS && D.modules.back().code == b.code);
+    EXPECT(game_makes(fog) == VK_SUCCESS && D.modules.back().code == fog);
+    EXPECT(!fs::exists(path) && !ready);
 }
 
 void case_brick_refused() {
@@ -201,6 +324,8 @@ void case_switches() {
     g_overlay_reason = "the overlay's drawing is off: KILN_UI_OVERLAY=0";
     start();  // the overlay's hooks are off: so is this
     EXPECT(!fog_shader_on() && logged("Kiln's overlay hooks are off: the overlay's drawing is off: KILN_UI_OVERLAY=0") == 1);
+    fixture::Brick b;
+    EXPECT(!compute_patches_on() && game_makes(b.code) == VK_SUCCESS && D.modules.back().code == b.code);
 }
 
 void case_patched() {
@@ -393,6 +518,7 @@ bool run_case(const Case& c, const fs::path& work) {
         fs::create_directories(g_state);
         static KilnApi api{};
         api.path = &fake_path;
+        api.service = &service;
         g_api = &api;
         unsetenv("KILN_FOG_PATCH");
         c.run();
@@ -422,6 +548,8 @@ int main(int argc, char** argv) {
                           {"off_list", case_off_list}, {"old_version_ignored", case_old_version_ignored}, {"crash_marker", case_crash_marker},
                           {"marker_not_writable", case_marker_not_writable}, {"patched_input_not_repatched", case_patched_input_not_repatched},
                           {"other_thread", case_other_thread}, {"brick", case_brick}, {"brick_refused", case_brick_refused},
+                          {"shape", case_shape}, {"existing", case_brick_existing},
+                          {"brick_crash", case_brick_crash}, {"brick_module_refused", case_brick_module_refused},
                           {"not_found_at_600", case_not_found_at_600}, {"off_costs_nothing", case_off_costs_nothing}};
     unsigned bad = 0;
     for (const Case& c : cases) bad += !run_case(c, work);

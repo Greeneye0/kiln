@@ -334,7 +334,8 @@ const char* verdict_name(Verdict v) {
     return "?";
 }
 
-bool candidate(const uint32_t* w, size_t n) {
+bool candidate(const uint32_t* w, size_t n, bool* compute) {
+    if (compute) *compute = false;
     if (!header_ok(w, n)) return false;
     uint32_t entries = 0, ints[4], int_count = 0;
     bool compute_main = false, image = false, c52 = false, c44 = false;
@@ -359,6 +360,7 @@ bool candidate(const uint32_t* w, size_t n) {
         }
         i += wc;
     }
+    if (compute) *compute = entries == 1 && compute_main;
     return entries == 1 && compute_main && image && c52 && c44;
 }
 

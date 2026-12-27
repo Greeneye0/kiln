@@ -667,7 +667,8 @@ KilnResult graphics_status(KilnUiGraphicsStatus* out);     // any thread
 
 // ---- fog_shader.cpp (kiln#203: the fog shader patch; its Vulkan hooks are declared in fog_shader.h, which needs the Vulkan headers) ----
 void fog_shader_start();  // plugin main, right after overlay_guard_start: kiln.json ui.fogPatch, KILN_FOG_PATCH, the state files
-bool fog_shader_on();     // the patch is on: vk.cpp hands the game its two hooks (never while Kiln's overlay hooks are off)
+bool fog_shader_on();     // ui.fogPatch and the overlay's hooks are on
+bool compute_patches_on(); // voxel shading needs these two hooks independently of ui.fogPatch
 
 // ---- mesh_glow_shader.cpp (kiln#325: held-weapon G-buffer shader patch; Vulkan hooks in mesh_glow_shader.h) ----
 void mesh_glow_shader_start();

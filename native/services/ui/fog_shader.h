@@ -30,7 +30,7 @@ VkResult fog_create_compute_pipelines(const FogReal& real, VkDevice device, VkPi
                                       VkPipeline* pipelines);
 
 // vk.cpp's present hook, after the game's present: one relaxed load once the patch has said all it has to say.
-extern std::atomic<bool> g_fog_watch;
+extern std::atomic<uint32_t> g_fog_watch;
 void fog_shader_present();
 inline void fog_shader_after_present() {
     if (g_fog_watch.load(std::memory_order_relaxed)) fog_shader_present();
