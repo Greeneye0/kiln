@@ -11234,5 +11234,26 @@
     "sponsored": {
       "label": "Sponsored"
     }
+  },
+  "errors": {
+    "diskSpace": "Not enough free disk space: {needed} needed, {free} free. Free some space and try again.",
+    "importLimit": {
+      "dll": "Loose DLL or ASI file is too large (limit: 512 MiB).",
+      "modSize": "Mod is too large (limit: under 4 GiB per file, 4 GiB total).",
+      "zipSize": "Expanded zip is too large (limit: under 4 GiB per file, 4 GiB total).",
+      "zip64": "ZIP64 archives are not supported (limit: under 4 GiB per file, 4 GiB total, 10,000 entries).",
+      "zipEntries": "Too many files in this zip (limit: 10,000 entries).",
+      "memoryFile": "This file must fit in memory (limit: 512 MiB).",
+      "zipPassword": "This zip needs a password. Extract it first, then drop the folder.",
+      "zipPaths": "The zip contains a link, special file or path deeper than 32 levels.",
+      "rarTimeout": "This .rar took too long to unpack.",
+      "zipMismatch": "The zip is damaged or an entry does not match its declared size.",
+      "sevenzSize": "Expanded 7z is too large (limit: under 4 GiB per file, 4 GiB total).",
+      "sevenzMismatch": "The 7z archive is damaged or an entry does not match its declared size.",
+      "rarSize": "Expanded .rar exceeds the import limits (10,000 entries, 4 GiB).",
+      "nexusDownload": "The file is over Kiln's 4 GiB download limit.",
+      "nexusUnpacked": "The expanded archive exceeds Kiln's 4 GiB limit.",
+      "linkSize": "The file from {host} is larger than 4 GiB, the most a link downloads. Nothing was installed."
+    }
   }
 }

@@ -134,26 +134,50 @@ pub fn of_entry(dirs: &crate::paths::DataDirs, r: &crate::library::LibraryRef) -
     }
 }
 
-/// A JSON file's text that changes skill costs: a `skills` section with `costs`, or a `skills` registry edit of `cost`.
-fn json_changes_costs(text: &str) -> bool {
-    let t: String = text.chars().filter(|c| !c.is_whitespace()).collect();
-    (t.contains("\"skills\":{") && t.contains("\"costs\":"))
-        || (t.contains("\"registry\":\"skills\"") && t.contains("\"field\":\"cost\""))
-}
-
-/// A DLL that changes skill costs: `PlayerRules.SkillCost` (its metadata names `set_SkillCost`), a `skills` registry
-/// edit of `Cost` from C# (`stage.Skills[...].Cost = 0`: a `SkillNodeEntry` and its `set_Cost`), or the skills' `costs`
-/// through `Content.Skills` (`get_Skills` with the string "costs").
-fn dll_changes_costs(bytes: &[u8]) -> Option<&'static str> {
-    let has = |needle: &[u8]| bytes.windows(needle.len()).any(|w| w == needle);
-    if has(b"set_SkillCost") {
-        return Some("PlayerRules.SkillCost");
+/// The two markers for a change may be far apart, and either may cross a read boundary.
+/// Keep only their presence and a suffix longer than the longest marker, per file.
+fn scan_costs(reader: &mut dyn std::io::Read, json: bool) -> std::io::Result<Option<&'static str>> {
+    use std::io::Read;
+    let markers: &[&[u8]] = if json {
+        &[br#""skills":{"#, br#""costs":"#, br#""registry":"skills""#, br#""field":"cost""#]
+    } else {
+        &[b"set_SkillCost", b"SkillNodeEntry", b"set_Cost", b"get_Skills", b"c\0o\0s\0t\0s\0"]
+    };
+    let mut seen = [false; 5];
+    let mut window = Vec::new();
+    let mut block = Vec::new();
+    let mut bom = Vec::new();
+    loop {
+        block.clear();
+        block.extend_from_slice(&bom);
+        if reader.take(64 << 10).read_to_end(&mut block)? == 0 { break; }
+        if json {
+            // A whole number of UTF-16 and UTF-32 units per block. Keep the file's encoding.
+            if bom.is_empty() {
+                for prefix in [b"\xff\xfe\0\0".as_slice(), b"\xff\xfe", b"\xfe\xff"] {
+                    if block.starts_with(prefix) { bom.extend_from_slice(prefix); break; }
+                }
+            }
+            let mut text = crate::manifest::decode_text(&block);
+            text.retain(|c| !c.is_whitespace());
+            window.extend_from_slice(text.as_bytes());
+        } else {
+            window.extend_from_slice(&block);
+        }
+        for (found, marker) in seen.iter_mut().zip(markers) {
+            *found = *found || memchr::memmem::find(&window, marker).is_some();
+        }
+        window.drain(..window.len().saturating_sub(24));
     }
-    if has(b"SkillNodeEntry") && has(b"set_Cost") {
-        return Some("skills registry Cost");
-    }
-    let costs: Vec<u8> = "costs".encode_utf16().flat_map(u16::to_le_bytes).collect();
-    (has(b"get_Skills") && has(&costs)).then_some("Content.Skills costs")
+    Ok(if json {
+        ((seen[0] && seen[1]) || (seen[2] && seen[3])).then_some("")
+    } else if seen[0] {
+        Some("PlayerRules.SkillCost")
+    } else if seen[1] && seen[2] {
+        Some("skills registry Cost")
+    } else {
+        (seen[3] && seen[4]).then_some("Content.Skills costs")
+    })
 }
 
 fn is_json(name: &str) -> bool {
@@ -168,15 +192,14 @@ fn is_mod_dll(name: &str) -> bool {
 }
 
 fn package_costs(path: &Path) -> Vec<String> {
-    let Ok(files) = crate::mod_package::read_files(path, &|n| is_json(n) || is_mod_dll(n)) else { return Vec::new() };
     let mut out = Vec::new();
-    for (name, bytes) in files {
-        if is_json(&name) {
-            if json_changes_costs(&crate::manifest::decode_text(&bytes)) { out.push(name); }
-        } else if let Some(what) = dll_changes_costs(&bytes) {
-            out.push(format!("{name} ({what})"));
+    let result = crate::mod_package::visit_files(path, &|n| is_json(n) || is_mod_dll(n), |name, reader| {
+        if let Some(what) = scan_costs(reader, is_json(&name))? {
+            out.push(if what.is_empty() { name } else { format!("{name} ({what})") });
         }
-    }
+        Ok(())
+    });
+    if result.is_err() { return Vec::new(); }
     out.sort();
     out
 }
@@ -198,13 +221,10 @@ fn folder_costs(dir: &Path) -> Vec<String> {
             }
             let rel = p.strip_prefix(dir).unwrap_or(&p).components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
             // what the file says, kept per file: "" for a JSON file that changes costs, the way for a DLL
-            let found = if is_json(&name) {
-                cached(&p, || std::fs::read(&p).is_ok_and(|b| json_changes_costs(&crate::manifest::decode_text(&b))).then(String::new).into_iter().collect())
-            } else if is_mod_dll(&name) {
-                cached(&p, || std::fs::read(&p).ok().and_then(|b| dll_changes_costs(&b)).map(String::from).into_iter().collect())
-            } else {
-                continue;
-            };
+            let json = is_json(&name);
+            if !meta.is_file() || !(json || is_mod_dll(&name)) { continue; }
+            let found = cached(&p, || std::fs::File::open(&p).and_then(|mut file| scan_costs(&mut file, json))
+                .ok().flatten().map(String::from).into_iter().collect());
             if let Some(what) = found.first() {
                 out.push(if what.is_empty() { rel } else { format!("{rel} ({what})") });
             }
@@ -245,6 +265,8 @@ mod tests {
 
     #[test]
     fn skill_cost_changes_are_found_in_data_packs_registry_edits_and_code() {
+        let json_changes_costs = |text: &str| scan_costs(&mut text.as_bytes(), true).unwrap().is_some();
+        let dll_changes_costs = |mut bytes: &[u8]| scan_costs(&mut bytes, false).unwrap();
         assert!(json_changes_costs(r#"{ "format": 1, "skills": { "0x4475e8dd": { "costs": 0 } } }"#));
         assert!(json_changes_costs("{\n // free\n \"registry\": { \"alter\": [ { \"registry\": \"skills\", \"select\": {}, \"field\": \"cost\", \"op\": 0 } ] } }"));
         assert!(!json_changes_costs(r#"{ "registry": { "alter": [ { "registry": "skills", "field": "amount", "op": { "mul": 2 } } ] } }"#));
@@ -283,6 +305,30 @@ mod tests {
         d
     }
     const BOTH: &str = r#", "joinEffects": { "changes": ["characters", "world"], "description": { "en": "Sings to everyone.", "de": "Singt allen vor.", "pt-BR": "Canta para todos." } }"#;
+
+    #[test]
+    fn skill_cost_changes_across_blocks_still_warn() {
+        let mut dll = vec![0; 65532];
+        dll.extend(b"SkillNodeEntry");
+        dll.resize(131070, 0);
+        dll.extend(b"set_Cost");
+        assert_eq!(scan_costs(&mut dll.as_slice(), false).unwrap(), Some("skills registry Cost"));
+        let text = format!(r#"{}"skills":{{{}"costs":0}}"#, " ".repeat(32764), " ".repeat(70000));
+        let utf16: Vec<_> = [0xfeff].into_iter().chain(text.encode_utf16()).flat_map(u16::to_le_bytes).collect();
+        assert_eq!(scan_costs(&mut utf16.as_slice(), true).unwrap(), Some(""));
+    }
+
+    #[test]
+    fn skill_cost_changes_after_64_mib_still_warn() {
+        use std::io::Write;
+        let t = tmp("costs-large");
+        let path = t.0.join("costs.json");
+        let mut f = std::fs::File::create(&path).unwrap();
+        for _ in 0..1024 { f.write_all(&[b' '; 65536]).unwrap(); }
+        f.write_all(br#"{"skills":{"one":{"costs":0}}}"#).unwrap();
+        drop(f);
+        assert_eq!(folder_costs(&t.0), ["costs.json"]);
+    }
 
     #[test]
     fn a_mods_own_join_effects_come_before_the_known_list_and_the_known_list_stays_for_older_mods() {

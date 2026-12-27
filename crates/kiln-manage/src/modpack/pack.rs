@@ -1369,7 +1369,8 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
     let mut index_bytes = serde_json::to_vec_pretty(&index)?;
     index_bytes.push(b'\n');
     let file = out_dir.join(format!("{}-{}.{EXTENSION}", index.id, index.version));
-    let tmp = crate::util::with_suffix(&file, ".tmp");
+    let scratch = crate::library::TempDir::new(out_dir, "kiln-pack")?;
+    let tmp = scratch.path().join(file.file_name().unwrap());
     let time = {
         let (y, mo, d, h, mi, s) = crate::util::utc_secs(newest);
         zip::DateTime::from_date_and_time(y.min(2107) as u16, mo as u8, d as u8, h as u8, mi as u8, s as u8).unwrap_or_else(|_| zip::DateTime::default_for_write())
@@ -1395,13 +1396,19 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
                 let _ = std::fs::remove_file(&tmp);
                 return Err(err(ErrorCode::Canceled, "canceled"));
             }
-            let data = match src {
-                Src::Disk(p) => std::fs::read(p).map_err(crate::util::io_at(p, "reading"))?,
-                Src::Mem(b) => b.clone(),
-            };
-            let o = if data.len() as u64 >= 0xFFFF_0000 { opts.large_file(true) } else { opts };
-            w.start_file(name.as_str(), o).map_err(zerr)?;
-            w.write_all(&data)?;
+            w.start_file(name.as_str(), opts).map_err(zerr)?;
+            match src {
+                Src::Disk(p) => {
+                    let mut input = std::fs::File::open(p).map_err(crate::util::io_at(p, "reading"))?;
+                    // The format-2 reader has a separate 512 MiB entry limit. Never replace a
+                    // working pack with one the reader will immediately refuse.
+                    if input.metadata()?.len() > MAX_FILE {
+                        return Err(err(ErrorCode::Refused, format!("{}: entry {name} is larger than 512 MiB", file.display())));
+                    }
+                    std::io::copy(&mut input, &mut w)?;
+                }
+                Src::Mem(b) => w.write_all(b)?,
+            }
             if i % 16 == 0 {
                 progress.report(Some(0.5 + i as f32 / n as f32 * 0.45), &format!("packing {name}"));
             }
@@ -1412,9 +1419,9 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
     }
     drop(asked);
     drop(stage);
-    crate::util::rename_replace(&tmp, &file)?;
     progress.report(Some(0.96), "checking the pack");
-    let checked = read(&file, None, None)?;
+    let checked = read(&tmp, None, None)?;
+    crate::util::rename_replace(&tmp, &file)?;
     progress.report(Some(1.0), &format!("built {} ({} mods, {} bytes)", file.display(), checked.index.mods.len(), checked.size));
     Ok(BuiltPack { file, sha256: checked.sha256, size: checked.size, index: checked.index, notes })
 }
@@ -1508,21 +1515,20 @@ fn archive_files(files: &[(String, PathBuf)], what: &str, out: &Path) -> Result<
         let mut w = zip::ZipWriter::new(std::io::BufWriter::new(f));
         let zerr = |e: zip::result::ZipError| err(ErrorCode::Io, format!("writing {}: {e}", tmp.display()));
         for (rel, p) in files {
-            let data = std::fs::read(p).map_err(crate::util::io_at(p, "reading"))?;
-            let o = if data.len() as u64 >= 0xFFFF_0000 { opts.large_file(true) } else { opts };
+            let mut input = std::fs::File::open(p).map_err(crate::util::io_at(p, "reading"))?;
+            let o = if input.metadata()?.len() >= 0xFFFF_0000 { opts.large_file(true) } else { opts };
             w.start_file(rel.as_str(), o).map_err(zerr)?;
-            w.write_all(&data)?;
+            std::io::copy(&mut input, &mut w)?;
         }
         let mut inner = w.finish().map_err(zerr)?;
         inner.flush()?;
         inner.into_inner().map_err(|e| Error::from(e.into_error()))?.sync_all()?;
         Ok(())
     })();
-    if let Err(e) = written {
+    if let Err(e) = written.and_then(|_| crate::util::rename_replace(&tmp, out)) {
         let _ = std::fs::remove_file(&tmp);
         return Err(e);
     }
-    crate::util::rename_replace(&tmp, out)?;
     let (sha256, size) = crate::hash::sha256_file(out)?;
     Ok(StoredFile { sha256, size, url: None })
 }
@@ -1727,11 +1733,10 @@ pub fn assemble_for(dirs: &DataDirs, ix: &PackIndex, skip: &dyn Fn(&PackMod) -> 
         inner.into_inner().map_err(|e| Error::from(e.into_error()))?.sync_all()?;
         Ok(())
     })();
-    if let Err(e) = written {
+    if let Err(e) = written.and_then(|_| crate::util::rename_replace(&tmp, out)) {
         let _ = std::fs::remove_file(&tmp);
         return Err(e);
     }
-    crate::util::rename_replace(&tmp, out)?;
     let checked = match read_partial(out, None, None, skip) {
         Ok(r) => r,
         Err(e) => {

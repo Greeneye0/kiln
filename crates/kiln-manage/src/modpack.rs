@@ -148,8 +148,8 @@ pub struct ModpackPublishState {
     pub required: Vec<RequiredMod>,
 }
 
-/// Largest modpack the launcher downloads.
-pub const MAX_DOWNLOAD: u64 = 2 * 1024 * 1024 * 1024;
+/// Largest modpack the launcher downloads (matches the 4 GiB import ceiling).
+pub const MAX_DOWNLOAD: u64 = crate::quick::MAX_IMPORT_BYTES;
 /// The launcher's record of the last build, inside the server folder (Kiln.Network ignores it).
 pub const BUILD_RECORD: &str = "kiln/data/kiln-network/modpack-build.json";
 /// The server id file Kiln.Network generates (and this module, when the server never ran).
@@ -673,7 +673,8 @@ pub(crate) fn build_archive(server_dir: &Path, out_dir: &Path, name: &str, versi
         .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '.' || c == '_' { c.to_ascii_lowercase() } else { '-' })
         .collect();
     let file = out_dir.join(format!("{stem}.zip"));
-    let tmp = crate::util::with_suffix(&file, ".tmp");
+    let scratch = crate::library::TempDir::new(out_dir, "kiln-pack")?;
+    let tmp = scratch.path().join(file.file_name().unwrap());
     let time = {
         let (y, mo, d, h, mi, s) = crate::util::utc_secs(newest.max(315_532_800));
         zip::DateTime::from_date_and_time(y.min(2107) as u16, mo as u8, d as u8, h as u8, mi as u8, s as u8).unwrap_or_else(|_| zip::DateTime::default_for_write())
@@ -700,10 +701,11 @@ pub(crate) fn build_archive(server_dir: &Path, out_dir: &Path, name: &str, versi
                 let _ = std::fs::remove_file(&tmp);
                 return Err(err(ErrorCode::Canceled, "canceled"));
             }
-            let data = std::fs::read(path).map_err(crate::util::io_at(path, "reading"))?;
-            let o = if data.len() as u64 >= 0xFFFF_0000 { opts.large_file(true) } else { opts };
+            let mut src = std::fs::File::open(path).map_err(crate::util::io_at(path, "reading"))?;
+            let len = src.metadata().map_err(crate::util::io_at(path, "reading"))?.len();
+            let o = if len >= 0xFFFF_0000 { opts.large_file(true) } else { opts };
             w.start_file(name.as_str(), o).map_err(zerr)?;
-            w.write_all(&data)?;
+            std::io::copy(&mut src, &mut w).map_err(crate::util::io_at(path, "reading"))?;
             if i % 16 == 0 {
                 progress.report(Some(0.5 + i as f32 / total as f32 * 0.5), &format!("packing {name}"));
             }
@@ -806,7 +808,7 @@ pub fn inspect(dirs: &DataDirs, source: &ModpackSource, last: Option<&crate::sta
     Ok(ModpackPreview { manifest, server, https: url.as_deref().is_some_and(|u| u.to_ascii_lowercase().starts_with("https://")), url, size, missing, present, native_code })
 }
 
-/// Downloads `url` into `dest` (https only unless `allow_http`; at most 2 GB), checking the sha256 as it streams.
+/// Downloads `url` into `dest` (https only unless `allow_http`; at most 4 GiB), checking the sha256 as it streams.
 /// Progress through `progress`; canceled downloads leave nothing behind.
 #[cfg(feature = "http")]
 pub fn download(url: &str, sha256: &str, dest: &Path, allow_http: bool, progress: &mut dyn Progress) -> Result<PathBuf> {
@@ -829,7 +831,10 @@ pub fn download(url: &str, sha256: &str, dest: &Path, allow_http: bool, progress
     let mut resp = agent.get(url).call().map_err(|e| err(ErrorCode::Network, format!("downloading {url}: {e}")))?;
     let total = resp.body().content_length();
     if total.is_some_and(|n| n > MAX_DOWNLOAD) {
-        return Err(err(ErrorCode::Refused, format!("the modpack is {} bytes, over the 2 GB limit", total.unwrap_or(0))));
+        return Err(crate::quick::limit_error("nexusDownload", "The file is over Kiln's 4 GiB download limit."));
+    }
+    if let (Some(dir), Some(len)) = (dest.parent(), total) {
+        crate::quick::check_free_space(dir, len)?;
     }
     let part = crate::util::with_suffix(dest, ".part");
     if let Some(d) = dest.parent() {
@@ -852,7 +857,7 @@ pub fn download(url: &str, sha256: &str, dest: &Path, allow_http: bool, progress
             }
             got += n as u64;
             if got > MAX_DOWNLOAD {
-                return Err(err(ErrorCode::Refused, "the modpack is over the 2 GB limit"));
+                return Err(crate::quick::limit_error("nexusDownload", "The file is over Kiln's 4 GiB download limit."));
             }
             h.update(&buf[..n]);
             f.write_all(&buf[..n])?;
@@ -868,11 +873,10 @@ pub fn download(url: &str, sha256: &str, dest: &Path, allow_http: bool, progress
         }
         Ok(())
     })();
-    if let Err(e) = result {
+    if let Err(e) = result.and_then(|_| crate::util::rename_replace(&part, dest)) {
         let _ = std::fs::remove_file(&part);
         return Err(e);
     }
-    crate::util::rename_replace(&part, dest)?;
     progress.report(Some(1.0), "downloaded");
     Ok(dest.to_path_buf())
 }
@@ -1528,6 +1532,10 @@ mod tests {
         let bad = d.join("bad.zip");
         assert_eq!(download(&url, &"0".repeat(64), &bad, true, &mut crate::task::NoProgress).unwrap_err().code, ErrorCode::HashMismatch);
         assert!(!bad.exists() && !crate::util::with_suffix(&bad, ".part").exists(), "nothing left behind");
+        std::fs::create_dir(&bad).unwrap();
+        assert!(download(&url, &sha, &bad, true, &mut crate::task::NoProgress).is_err());
+        assert!(bad.is_dir());
+        assert!(!crate::util::with_suffix(&bad, ".part").exists());
         let _ = std::fs::remove_dir_all(d);
     }
 

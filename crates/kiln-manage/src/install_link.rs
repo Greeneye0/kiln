@@ -31,8 +31,8 @@ use std::path::{Path, PathBuf};
 pub const PREFIX: &str = "kiln://mod?";
 /// The longest mod link accepted (bytes).
 pub const MAX_LINK_BYTES: usize = 2048;
-/// The largest file a link downloads (Crucible's largest file): a bound for the disk, not a rule of the format.
-pub const MAX_PACKAGE_BYTES: u64 = 512 * 1024 * 1024;
+/// The largest file a link downloads: a bound for the disk, matching the 4 GiB import limit.
+pub const MAX_PACKAGE_BYTES: u64 = crate::quick::MAX_IMPORT_BYTES;
 /// Redirects followed for one link (GitHub's `releases/latest/download/<file>` takes two).
 pub const MAX_REDIRECTS: usize = 3;
 /// The bridge page: the https address any page, README or chat can carry. With the slash: the site answers
@@ -545,7 +545,8 @@ fn download_into(dirs: &DataDirs, dir: &Path, id: &str, link: &ModLink, sites: &
         }
         let resp = resp.map_err(|e| match e.code {
             ErrorCode::Network | ErrorCode::Timeout => Error::new(e.code, format!("Kiln could not download the mod from {}. Check your connection and try again.", url.host)),
-            _ if net::is_too_large(&e) => Error::new(ErrorCode::Refused, format!("The file from {} is larger than {} MB, the most a link downloads. Nothing was installed.", url.host, MAX_PACKAGE_BYTES >> 20)),
+            _ if net::is_too_large(&e) => Error::new(ErrorCode::Refused, format!("The file from {} is larger than {} GiB, the most a link downloads. Nothing was installed.", url.host, MAX_PACKAGE_BYTES >> 30))
+                .with_detail(serde_json::json!({ "importLimit": "linkSize", "host": url.host })),
             _ => e,
         })?;
         if resp.is_redirect() {

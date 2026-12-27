@@ -8,6 +8,7 @@ import { create } from "zustand";
 import { onKilnEvent, taskCancel, taskList, type CookRun, type KilnError, type Task, type TaskId } from "../api/commands";
 import { t, useT } from "../i18n";
 import { IconButton } from "./Button";
+import { errorText } from "./format";
 import { useExitGhost } from "./motion";
 import { displayTaskMessage, displayTaskTitle } from "./taskTitle";
 import { toast } from "./Toast";
@@ -205,7 +206,7 @@ export function TaskProgress({ task, taskId, cancel = true }: { task?: Task; tas
   const failed = Array.isArray(mods) ? mods.filter((m) => !m.ok) : [];
   const failure = failed.length === 1 ? t("shell.cook.oneNotCooked", { name: failed[0].name })
     : failed.length ? [t("shell.cook.manyNotCooked", { count: failed.length }), failed.map((m) => m.name).join(", ")].join(" · ") : null;
-  const message = tk.error?.message ?? failure ?? (tk.message ? displayTaskMessage(tk.message, t) : null);
+  const message = (tk.error ? errorText(tk.error) : null) ?? failure ?? (tk.message ? displayTaskMessage(tk.message, t) : null);
   const word = failure ? t("doctor.level.warning") : tk.state === "done" ? t("ui.taskProgress.done") : tk.state === "failed" ? t("ui.taskProgress.failed") : tk.state === "canceled" ? t("ui.taskProgress.canceled") : null;
   const title = displayTaskTitle(tk.title, t);
   return (

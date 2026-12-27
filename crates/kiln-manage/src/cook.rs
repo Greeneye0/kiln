@@ -151,7 +151,11 @@ pub fn has_recipe(dir: &Path) -> bool {
 }
 
 fn read_jsonc(p: &Path) -> Option<serde_json::Value> {
-    crate::jsonc::parse(std::fs::read_to_string(p).ok()?.trim_start_matches('\u{feff}')).ok()
+    parse_jsonc(&crate::quick::read_in_memory(p).ok()?)
+}
+
+fn parse_jsonc(bytes: &[u8]) -> Option<serde_json::Value> {
+    crate::jsonc::parse(std::str::from_utf8(bytes).ok()?.trim_start_matches('\u{feff}')).ok()
 }
 
 // ------------------------------------------------------------------------------------------ running a tool ----
@@ -995,9 +999,9 @@ fn recipe_reports_verified(
     workers: usize,
     stop: &dyn Fn() -> bool,
 ) -> ActiveReports {
-    let Ok(recipe_bytes) = std::fs::read(recipe) else { return ActiveReports::Doubt };
+    let Ok(recipe_bytes) = crate::quick::read_in_memory(recipe) else { return ActiveReports::Doubt };
     let recipe_sha = crate::hash::sha256_hex(&recipe_bytes);
-    let doc = read_jsonc(recipe);
+    let doc = parse_jsonc(&recipe_bytes);
     let out_str = doc.as_ref().and_then(|d| d["out"].as_str()).unwrap_or("cooked");
     let base_dir = recipe.parent().unwrap_or(mod_dir);
     let Some(out_dir) = resolve_in_mod(mod_dir, base_dir, out_str) else { return ActiveReports::Doubt };
@@ -1019,7 +1023,7 @@ fn recipe_reports_verified(
             return ActiveReports::Doubt;
         }
         let key = crate::filecache::FileKey::of(&report_path);
-        let Ok(bytes) = std::fs::read(&report_path) else { return ActiveReports::Doubt };
+        let Ok(bytes) = crate::quick::read_in_memory(&report_path) else { return ActiveReports::Doubt };
         let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes) else { return ActiveReports::Doubt };
         let Some(rec_sha) = v["recipe_sha256"].as_str() else { return ActiveReports::Doubt };
         if !rec_sha.eq_ignore_ascii_case(&recipe_sha) {
@@ -1052,7 +1056,7 @@ fn recipe_reports_verified(
 fn looks_report_meta(mod_dir: &Path) -> Option<(Option<String>, Option<String>)> {
     let report_path = mod_dir.join("assets/cooked/cook-report.looks.json");
     crate::engine_mods::refuse_symlink_path(mod_dir, &report_path).ok()?;
-    let bytes = std::fs::read(&report_path).ok()?;
+    let bytes = crate::quick::read_in_memory(&report_path).ok()?;
     let v: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
     (v["ok"].as_bool() == Some(true)).then(|| (v["kiln"].as_str().map(str::to_owned), v["tool_id"].as_str().map(str::to_owned)))
 }
@@ -1410,10 +1414,10 @@ fn own_files(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
 /// What is in `f` now. "Not there" is None: what the system says is not there, or what is there and is no file (a folder
 /// of that name, a link: a putting back leaves both alone). A question that fails is no answer, and an error.
 fn read_own(f: &Path) -> Result<Option<Vec<u8>>> {
-    match std::fs::read(f) {
-        Ok(b) => Ok(Some(b)),
+    match std::fs::symlink_metadata(f) {
+        Ok(m) if m.is_file() => crate::quick::read_in_memory(f).map(Some),
+        Ok(_) => Ok(None),
         Err(e) if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) => Ok(None),
-        Err(_) if std::fs::symlink_metadata(f).is_ok_and(|m| !m.is_file()) => Ok(None),
         Err(e) => Err(crate::util::io_at(f, "reading")(e)),
     }
 }
@@ -1645,7 +1649,7 @@ impl SetAside {
         let Some(game) = game else { return };
         for (file, _) in receipts_of(game, dir) {
             let at = std::fs::symlink_metadata(&file).and_then(|m| m.modified()).ok();
-            if self.receipts.iter().any(|(f, b, t)| *f == file && t.is_some() && *t == at && std::fs::read(&file).ok().as_deref() == Some(b.as_slice())) {
+            if self.receipts.iter().any(|(f, b, t)| *f == file && t.is_some() && *t == at && crate::quick::read_in_memory(&file).ok().as_deref() == Some(b.as_slice())) {
                 let _ = std::fs::remove_file(&file);
             }
         }
@@ -1659,7 +1663,7 @@ impl SetAside {
     /// The content of that SHA-256 as the tools kept it.
     fn kept(&self, sha: &str) -> Result<Vec<u8>> {
         let copy = self.replaced.join(sha);
-        let bytes = std::fs::read(&copy).map_err(crate::util::io_at(&copy, "reading"))?;
+        let bytes = crate::quick::read_in_memory(&copy)?;
         if content_note(Some(&bytes)) != sha {
             return Err(Error::new(ErrorCode::Io, format!("{}: damaged", copy.display())));
         }
@@ -1725,7 +1729,7 @@ impl SetAside {
         let patience = Patience::new(HELD_WAIT);
         if let Some(game) = game {
             // one that is as it was is not touched: no moment without it (a launcher killed here), no space needed
-            let (same, others): (Vec<_>, Vec<_>) = self.receipts.iter().partition(|(f, b, _)| std::fs::read(f).is_ok_and(|now| now == *b));
+            let (same, others): (Vec<_>, Vec<_>) = self.receipts.iter().partition(|(f, b, _)| crate::quick::read_in_memory(f).is_ok_and(|now| now == *b));
             for (file, _) in receipts_of(game, dir).into_iter().filter(|(f, _)| !same.iter().any(|(s, ..)| s == f)) {
                 let _ = patience.with(|| std::fs::remove_file(&file));
             }
@@ -2812,6 +2816,18 @@ mod tests {
     /// [`needs_cook`] of a mod whose manifest asks for no Kiln.
     fn needs(last: Option<&CookedMod>, identity: &str, build: &str, files_intact: bool) -> Option<CookReason> {
         needs_cook(last, identity, build, None, files_intact)
+    }
+
+    #[test]
+    fn clean_cook_bounds_metadata_before_moving_cooked_files() {
+        let t = crate::library::TempDir::new(&std::env::temp_dir(), "cook-large").unwrap();
+        let assets = t.path().join("assets");
+        std::fs::create_dir_all(assets.join("cooked")).unwrap();
+        std::fs::write(assets.join("cooked/old.bin"), b"keep").unwrap();
+        std::fs::File::create(assets.join("assets.json")).unwrap().set_len((512 << 20) + 1).unwrap();
+        let Err(e) = set_aside(t.path(), None) else { panic!("read a manifest over 512 MiB into memory") };
+        assert_eq!(e.code, crate::ErrorCode::Refused);
+        assert_eq!(std::fs::read(assets.join("cooked/old.bin")).unwrap(), b"keep");
     }
 
     #[test]

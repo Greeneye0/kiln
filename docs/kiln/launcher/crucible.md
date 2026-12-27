@@ -597,7 +597,7 @@ named by its signed index, so a pack that carries a newer version of such a mod 
   the first that applies of `authors` (both name authors, not the same), `unknown` (either names nobody or cannot be
   read) and `not-installed` (a pack found by the public search); the dialog says which and asks again ("Install anyway"
   sends `acceptAuthors`). A Kiln mod packaged as `.kiln` whose archive has `<id>.kiln` at its root and no
-  kiln.mod.json: that one package (nothing else, at most 512 MiB) is copied into a temporary folder under
+  kiln.mod.json: that one package (nothing else, under 4 GiB, after checking free disk space) is copied into a temporary folder under
   `<data>/crucible/` and its manifest read as the host reads it (the whole zip checked first); a package that names
   another mod counts as nobody. The mod then goes into the
   Library as a pack's mods do (a pack of this one mod, every kdh1 checked) with an archive receipt that names no source.

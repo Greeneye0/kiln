@@ -25,6 +25,7 @@ import { isValidElement, useEffect, useLayoutEffect, useRef, useState, type Focu
 import { create } from "zustand";
 import { toKilnError, type PlacementCleanup } from "../api/shared";
 import { t, useT } from "../i18n";
+import { errorText } from "./format";
 import { prefersReducedMotion } from "./motion";
 
 export type ToastKind = "ok" | "err" | "info";
@@ -310,7 +311,8 @@ export const toast = {
   info: (title: ReactNode, detail?: ReactNode, o: ToastOptions = {}) => useToasts.getState().push({ kind: "info", title, detail, actions: o.actions, onClosed: o.onClosed, lines: o.lines, shared: o.shared }, o.ms),
   error: (e: unknown, title?: ReactNode) => {
     const k = toKilnError(e);
-    return useToasts.getState().push({ kind: "err", title: title ?? k.message, detail: title ? k.message : k.code !== "internal" ? k.code : undefined });
+    const text = errorText(k);
+    return useToasts.getState().push({ kind: "err", title: title ?? text, detail: title ? text : k.code !== "internal" ? k.code : undefined });
   },
   dismiss: (id: number) => useToasts.getState().dismiss(id),
 };

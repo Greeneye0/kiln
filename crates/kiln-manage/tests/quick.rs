@@ -638,7 +638,12 @@ fn wrapped_modpack_folder_never_bypasses_consent() {
     let wrapper = t.0.join("wrapper");
     put(&wrapper, "pack/kiln-modpack.json", b"{}");
     kiln_mod(&wrapper.join("pack"), "consent", "1.0.0", "");
-    assert_eq!(quick::add_with(&dirs, &g, &[wrapper], false, &mut NoProgress).unwrap_err().code, ErrorCode::ConsentRequired);
+    let paths = [wrapper];
+    assert_eq!(quick::add_with(&dirs, &g, &paths, false, &mut NoProgress).unwrap_err().code, ErrorCode::ConsentRequired);
+    let server = t.0.join("server");
+    std::fs::create_dir_all(server.join("kiln/mods")).unwrap();
+    let result = kiln_manage::server::add::plan_paths_with(&dirs, &server, &paths, false, &mut NoProgress);
+    assert_eq!(result.unwrap_err().code, ErrorCode::ConsentRequired);
     assert!(library::list(&dirs, None).unwrap().is_empty());
 }
 

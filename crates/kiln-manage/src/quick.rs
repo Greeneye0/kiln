@@ -20,10 +20,108 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 /// Bounds shared by dropped files and the Deck browser, before the library's recursive detection/extraction.
-pub const MAX_IMPORT_BYTES: u64 = 1024 * 1024 * 1024;
-pub const MAX_IMPORT_FILE: u64 = 512 * 1024 * 1024;
+/// Matches the ZIP32 single-entry ceiling (`u32::MAX`) and a 4 GiB total archive/folder cap; ZIP64 stays refused.
+pub const MAX_IMPORT_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+pub const MAX_IMPORT_FILE: u64 = u32::MAX as u64;
+/// Loose `.dll` and `.asi` files are parsed in memory during detection and DLL replacement; keep them capped at 512 MiB.
+pub(crate) const MAX_IMPORT_DLL: u64 = 512 * 1024 * 1024;
 pub const MAX_IMPORT_ENTRIES: usize = 10_000;
 pub const MAX_IMPORT_DEPTH: usize = 32;
+
+fn is_loose_dll(path: &Path) -> bool {
+    // Detection also treats a file named exactly ".dll" as a DLL.
+    path.file_name().and_then(|n| n.to_str()).and_then(|n| n.rsplit_once('.'))
+        .is_some_and(|(_, e)| e.eq_ignore_ascii_case("dll") || e.eq_ignore_ascii_case("asi"))
+}
+
+pub(crate) fn file_limit(path: &Path) -> u64 {
+    let metadata = path.file_name().and_then(|n| n.to_str()).is_some_and(|n| [
+        "kiln.mod.json", "native.json", "mod.json", "extended.mod.json", "kiln-modpack.json",
+        "dinput8-chain.ini", "Native-Plugin.ini", "cook.json", "flame.json", "shroudtopia.json",
+    ].iter().any(|s| n.eq_ignore_ascii_case(s)));
+    if is_loose_dll(path) || metadata { MAX_IMPORT_DLL } else { MAX_IMPORT_FILE }
+}
+
+fn memory_limit_error(path: &Path) -> Error {
+    if is_loose_dll(path) {
+        limit_error("dll", "Loose DLL or ASI file is too large (limit: 512 MiB).")
+    } else {
+        limit_error("memoryFile", "This file must fit in memory (limit: 512 MiB).")
+    }
+}
+
+pub(crate) fn check_memory_limit(path: &Path, len: u64) -> Result<()> {
+    if len > MAX_IMPORT_DLL && file_limit(path) == MAX_IMPORT_DLL { return Err(memory_limit_error(path)); }
+    Ok(())
+}
+
+/// Some engine companions are identified only when a mod is placed. Bound those reads too.
+pub(crate) fn read_in_memory(path: &Path) -> Result<Vec<u8>> {
+    use std::io::Read;
+    let io = |e| crate::util::io_at(path, "reading")(e);
+    let file = std::fs::File::open(path).map_err(io)?;
+    let size = file.metadata().map_err(io)?.len();
+    if size > MAX_IMPORT_DLL { return Err(memory_limit_error(path)); }
+    let mut bytes = Vec::with_capacity(size as usize);
+    file.take(MAX_IMPORT_DLL + 1).read_to_end(&mut bytes).map_err(io)?;
+    if bytes.len() as u64 > MAX_IMPORT_DLL { return Err(memory_limit_error(path)); }
+    Ok(bytes)
+}
+
+pub(crate) fn limit_error(kind: &'static str, msg: impl Into<String>) -> Error {
+    Error::new(ErrorCode::Refused, msg).with_detail(serde_json::json!({ "importLimit": kind }))
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_FREE_SPACE: std::cell::Cell<Option<Option<u64>>> = const { std::cell::Cell::new(None) };
+}
+
+/// Runs `f` with import free-space checks seeing `free` bytes available (`None`: unknown), for tests.
+#[cfg(test)]
+pub(crate) fn with_free_space_for_tests<R>(free: Option<u64>, f: impl FnOnce() -> R) -> R {
+    struct Reset(Option<Option<u64>>);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            TEST_FREE_SPACE.with(|c| c.set(self.0));
+        }
+    }
+    let _reset = Reset(TEST_FREE_SPACE.with(|c| c.replace(Some(free))));
+    f()
+}
+
+fn space_for(dest: &Path) -> Option<crate::data_folder::Space> {
+    if !dest.is_dir() { return None; }
+    #[cfg(test)]
+    if let Some(free) = TEST_FREE_SPACE.with(|c| c.get()) {
+        return free.map(|free| crate::data_folder::Space { free, unit: 4096 });
+    }
+    crate::data_folder::space_at(dest)
+}
+
+/// Charge only for this write, rounded to an allocation unit. A missing directory, unknown size or
+/// unreadable volume is no basis for a refusal. A rename or hard link needs no check.
+pub(crate) fn check_free_space(dest: &Path, bytes: u64) -> Result<()> {
+    if bytes == 0 { return Ok(()); }
+    let Some(s) = space_for(dest) else { return Ok(()) };
+    let unit = s.unit.max(1);
+    let need = bytes.div_ceil(unit).saturating_mul(unit);
+    if s.free < need {
+        return Err(Error::new(
+            ErrorCode::Refused,
+            format!(
+                "Not enough free disk space: {} needed, {} free. Free some space and try again.",
+                crate::util::human_size(need),
+                crate::util::human_size(s.free),
+            ),
+        ).with_detail(serde_json::json!({ "neededBytes": need, "freeBytes": s.free })));
+    }
+    Ok(())
+}
+
+pub(crate) fn is_disk_space_error(e: &Error) -> bool {
+    e.code == ErrorCode::Refused && e.detail.as_ref().is_some_and(|d| d.get("neededBytes").is_some())
+}
 
 pub(crate) fn import_is_link(meta: &std::fs::Metadata) -> bool {
     #[cfg(windows)] {
@@ -43,9 +141,40 @@ pub fn validate_import_path(path: &Path) -> Result<()> {
 /// Only the package being installed uses archive integrity bounds. Files inside an ordinary mod folder are its
 /// opaque assets, even when they use the same extension. A prepared Library entry identifies its exact payload.
 pub(crate) fn validate_tree(path: &Path, package: Option<&Path>) -> Result<()> {
-    let mut pending = vec![(path.to_path_buf(), 0)];
-    let (mut entries, mut bytes) = (0, 0u64);
-    while let Some((p, depth)) = pending.pop() {
+    validate_tree_inner(path, package, true, None)
+}
+
+/// Validates links, depth, entry counts, UTF-8 paths and declared archive headers without inflating zip entries to a
+/// sink or re-validating a bare `.kiln` payload. Used before paths that immediately unpack or validate the payload
+/// themselves.
+pub(crate) fn validate_tree_headers(path: &Path, package: Option<&Path>) -> Result<()> {
+    validate_tree_inner(path, package, false, None)
+}
+
+/// Only independent file refusals can be skipped. A consent or filesystem check still stops the drop.
+pub(crate) fn check_drop_item(p: &Path, batch: bool, skipped: &mut Vec<Skipped>) -> Result<bool> {
+    match validate_tree_headers(p, crate::mod_package::is_package(p).then_some(p)) {
+        Ok(()) if p.is_dir() && !is_modpack(p) && contains_modpack(p)? => {
+            Err(Error::new(ErrorCode::ConsentRequired, "This folder contains a modpack; install its zip through the consent flow."))
+        }
+        Ok(()) => Ok(true),
+        Err(e) if batch && p.is_file() && (e.code == ErrorCode::Parse || e.detail.as_ref().is_some_and(|d| d.get("importLimit").is_some())) => {
+            skipped.push(Skipped { path: p.display().to_string(), reason: e.message });
+            Ok(false)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// Validate all entries, but charge only for files the copy includes.
+pub(crate) fn check_tree_copy(from: &Path, to: &Path, skip: Option<&Path>) -> Result<()> {
+    validate_tree_inner(from, None, false, Some((to, skip)))
+}
+
+fn validate_tree_inner(path: &Path, package: Option<&Path>, verify_payload: bool, copy: Option<(&Path, Option<&Path>)>) -> Result<()> {
+    let mut pending = vec![(path.to_path_buf(), 0, false)];
+    let (mut entries, mut bytes, mut copied) = (0, 0u64, 0u64);
+    while let Some((p, depth, omitted)) = pending.pop() {
         entries += 1;
         if entries > MAX_IMPORT_ENTRIES || depth > MAX_IMPORT_DEPTH {
             return Err(Error::new(ErrorCode::Refused, "Too many files or folders in this mod (limit: 10000 entries, 32 levels)."));
@@ -60,39 +189,92 @@ pub(crate) fn validate_tree(path: &Path, package: Option<&Path>) -> Result<()> {
         if m.is_dir() {
             for e in std::fs::read_dir(&p).map_err(crate::util::io_at(&p, "reading"))? {
                 let e = e?;
-                pending.push((e.path(), depth + 1));
+                let child = e.path();
+                let omit = omitted || copy.is_some_and(|(_, skip)| skip == Some(child.as_path()) || e.file_name().to_string_lossy().starts_with('.'));
+                pending.push((child, depth + 1, omit));
                 if pending.len() + entries > MAX_IMPORT_ENTRIES {
                     return Err(Error::new(ErrorCode::Refused, "Too many files in this mod (limit: 10000 entries)."));
                 }
             }
         } else if Some(p.as_path()) == package {
-            crate::mod_package::validate(&p)?;
+            if verify_payload {
+                crate::mod_package::validate(&p)?;
+            }
         } else {
+            check_memory_limit(&p, m.len())?;
             bytes = bytes.saturating_add(m.len());
+            if !omitted { copied = copied.saturating_add(m.len()); }
             if m.len() > MAX_IMPORT_FILE || bytes > MAX_IMPORT_BYTES {
-                return Err(Error::new(ErrorCode::Refused, "Mod is too large (limit: 512 MiB per file, 1 GiB total)."));
+                return Err(limit_error("modSize", "Mod is too large (limit: under 4 GiB per file, 4 GiB total)."));
             }
         }
     }
     #[cfg(feature = "zip")]
     if path.is_file() && path.extension().is_some_and(|s| s.eq_ignore_ascii_case("zip")) {
-        validate_zip(path)?;
+        validate_zip(path, verify_payload)?;
     }
     // a 7z: its header (entry count, names, links, declared sizes); a rar is checked after a tool unpacked it
     if path.is_file() && path.extension().is_some_and(|s| s.eq_ignore_ascii_case("7z")) {
         crate::archive::validate_sevenz(path)?;
     }
+    if let Some((to, _)) = copy { check_free_space(to, copied)?; }
     Ok(())
 }
 
 #[cfg(feature = "zip")]
-fn validate_zip(path: &Path) -> Result<()> {
+pub(crate) fn zip_mismatch() -> Error {
+    limit_error("zipMismatch", "The zip is damaged or an entry does not match its declared size.")
+}
+
+#[cfg(feature = "zip")]
+pub(crate) fn copy_zip_entry<R: std::io::Read, W: std::io::Write>(
+    reader: &mut R,
+    writer: &mut W,
+    target: Option<&Path>,
+    declared: u64,
+    allowance: u64,
+) -> Result<u64> {
+    let cap = declared.min(allowance);
+    let mut buf = [0u8; 64 * 1024];
+    let mut written = 0u64;
+    loop {
+        let n = match reader.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::InvalidData | std::io::ErrorKind::UnexpectedEof) => {
+                return Err(zip_mismatch());
+            }
+            Err(e) => return Err(Error::from(e)),
+        };
+        written = written.saturating_add(n as u64);
+        if written > cap {
+            return Err(zip_mismatch());
+        }
+        match writer.write_all(&buf[..n]) {
+            Ok(()) => {}
+            Err(e) => {
+                return Err(match target {
+                    Some(p) => crate::util::io_at(p, "writing")(e),
+                    None => Error::from(e),
+                });
+            }
+        }
+    }
+    if written != declared || written > allowance {
+        return Err(zip_mismatch());
+    }
+    Ok(written)
+}
+
+#[cfg(feature = "zip")]
+fn validate_zip(path: &Path, verify_payload: bool) -> Result<()> {
     use std::io::{Read, Seek, SeekFrom};
     let mut file = std::fs::File::open(path)?;
     // Bound the central directory before ZipArchive allocates one entry per member. These import limits never
     // need ZIP64 (under 4 GiB and 65535 entries); reject it rather than trusting an overriding ZIP64 record.
     let len = file.metadata()?.len();
-    let tail_len = len.min(65557) as usize;
+    let tail_len = len.min(65557 + 20) as usize; // include the ZIP64 locator even with a full comment
     file.seek(SeekFrom::End(-(tail_len as i64)))?;
     let mut tail = vec![0; tail_len];
     file.read_exact(&mut tail)?;
@@ -101,34 +283,56 @@ fn validate_zip(path: &Path) -> Result<()> {
     }).ok_or_else(|| Error::new(ErrorCode::Parse, "Missing zip directory footer."))?;
     let count = u16::from_le_bytes([tail[footer + 10], tail[footer + 11]]) as usize;
     let zip64 = footer >= 20 && tail[footer - 20..].starts_with(b"PK\x06\x07");
-    if zip64 || count > MAX_IMPORT_ENTRIES {
-        return Err(Error::new(ErrorCode::Refused, "ZIP64 or too many files in this zip (limit: 10000 entries)."));
+    if zip64 {
+        return Err(limit_error("zip64", "ZIP64 archives are not supported (limit: under 4 GiB per file, 4 GiB total, 10,000 entries)."));
+    }
+    if count > MAX_IMPORT_ENTRIES {
+        return Err(limit_error("zipEntries", "Too many files in this zip (limit: 10,000 entries)."));
     }
     file.rewind()?;
     let mut a = zip::ZipArchive::new(file)
         .map_err(|e| Error::new(ErrorCode::Parse, format!("{}: {e}", path.display())))?;
     if a.len() > MAX_IMPORT_ENTRIES {
-        return Err(Error::new(ErrorCode::Refused, "Too many files in this zip (limit: 10000 entries)."));
+        return Err(limit_error("zipEntries", "Too many files in this zip (limit: 10,000 entries)."));
     }
-    let mut total = 0u64;
+    // Check every entry's header and declared size across the whole central directory before inflating anything.
+    let mut declared_total = 0u64;
+    let mut file_limits = Vec::with_capacity(a.len());
     for i in 0..a.len() {
-        let mut e = a.by_index(i).map_err(|e| Error::new(ErrorCode::Parse, e.to_string()))?;
+        let e = a.by_index_data(i).map_err(|e| Error::new(ErrorCode::Parse, e.to_string()))?;
         let name = e.name().map_err(|e| Error::new(ErrorCode::Parse, e.to_string()))?.replace('\\', "/");
         let rel = Path::new(crate::bundle::safe_rel_path(name.trim_end_matches('/'))?);
-        if e.is_symlink() || rel.components().count() > MAX_IMPORT_DEPTH {
-            return Err(Error::new(ErrorCode::Refused, "Links or deeply nested paths in this zip are not allowed."));
+        if e.encrypted() {
+            return Err(limit_error("zipPassword", "This zip needs a password. Extract it first, then drop the folder."));
+        }
+        if e.is_symlink() || e.unix_mode().is_some_and(|mode| !matches!(mode & 0o170000, 0 | 0o040000 | 0o100000))
+            || rel.components().count() > MAX_IMPORT_DEPTH {
+            return Err(limit_error("zipPaths", "The zip contains a link, special file or path deeper than 32 levels."));
         }
         if rel.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.eq_ignore_ascii_case(MODPACK_MANIFEST)) && rel.components().count() != 1 {
             return Err(Error::new(ErrorCode::ConsentRequired, "A wrapped modpack needs its own consent flow; use a zip with kiln-modpack.json at its root."));
         }
-        if e.size() > MAX_IMPORT_FILE || total.saturating_add(e.size()) > MAX_IMPORT_BYTES {
-            return Err(Error::new(ErrorCode::Refused, "Expanded zip is too large (limit: 512 MiB per file, 1 GiB total)."));
+        let max_file = file_limit(rel);
+        if e.is_dir() {
+            if e.size() != 0 { return Err(zip_mismatch()); }
+        } else {
+            check_memory_limit(rel, e.size())?;
+            if e.size() > max_file || declared_total.saturating_add(e.size()) > MAX_IMPORT_BYTES {
+                return Err(limit_error("zipSize", "Expanded zip is too large (limit: under 4 GiB per file, 4 GiB total)."));
+            }
+            declared_total += e.size();
         }
+        file_limits.push((max_file, e.size()));
+    }
+    if !verify_payload {
+        return Ok(());
+    }
+    let mut total = 0u64;
+    for (i, (max_file, declared)) in file_limits.into_iter().enumerate() {
+        let mut e = a.by_index(i).map_err(|e| Error::new(ErrorCode::Parse, e.to_string()))?;
         // Check actual decompressed bytes as well as the untrusted sizes, without allocating the entry.
-        let n = std::io::copy(&mut (&mut e).take(MAX_IMPORT_FILE.min(MAX_IMPORT_BYTES - total) + 1), &mut std::io::sink())?;
-        if n != e.size() || n > MAX_IMPORT_FILE || total.saturating_add(n) > MAX_IMPORT_BYTES {
-            return Err(Error::new(ErrorCode::Refused, "Expanded zip exceeds its declared size or the import limits."));
-        }
+        let allowance = max_file.min(MAX_IMPORT_BYTES - total);
+        let n = copy_zip_entry(&mut e, &mut std::io::sink(), None, declared, allowance)?;
         total += n;
     }
     Ok(())
@@ -220,7 +424,10 @@ enum Ready {
 }
 
 fn ready_now(p: &Path, last: &mut Option<(u64, Option<std::time::SystemTime>)>) -> Ready {
-    let m = match std::fs::metadata(p) {
+    let m = match std::fs::symlink_metadata(p) {
+        Ok(m) if import_is_link(&m) || (!m.is_file() && !m.is_dir()) => {
+            return Ready::Fail(Error::new(ErrorCode::Refused, format!("{}: links and special files are not allowed in a mod", p.display())));
+        }
         Ok(m) => m,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ready::No("not there yet"),
         Err(e) if e.raw_os_error() == Some(32) && cfg!(windows) => return Ready::No("another program holds it"),
@@ -741,12 +948,11 @@ pub fn is_modpack(path: &Path) -> bool {
 fn contains_modpack(path: &Path) -> Result<bool> {
     let mut pending = vec![path.to_path_buf()];
     while let Some(dir) = pending.pop() {
-        if dir.join(MODPACK_MANIFEST).is_file() {
-            return Ok(true);
-        }
         for e in std::fs::read_dir(&dir)? {
             let e = e?;
-            if e.file_type()?.is_dir() { pending.push(e.path()); }
+            let ty = e.file_type()?;
+            if ty.is_file() && e.file_name().eq_ignore_ascii_case(MODPACK_MANIFEST) { return Ok(true); }
+            if ty.is_dir() { pending.push(e.path()); }
         }
     }
     Ok(false)
@@ -986,15 +1192,13 @@ fn add_impl(dirs: &DataDirs, install: &GameInstall, paths: &[PathBuf], is_runnin
     let mut files = Vec::new();
     let mut skipped = Vec::new();
     for p in paths {
-        validate_import_path(p)?;
-        if p.is_dir() && !is_modpack(p) && contains_modpack(p)? {
-            return Err(Error::new(ErrorCode::ConsentRequired, "This folder contains a modpack; install its zip through the consent flow."));
-        }
+        if !check_drop_item(p, paths.len() > 1, &mut skipped)? { continue; }
         if !is_modpack(p) {
             files.push(p.clone());
         } else if p.is_dir() {
             skipped.push(Skipped { path: p.display().to_string(), reason: "a modpack folder: drop its zip to install it".into() });
         } else {
+            validate_import_path(p)?;
             report.modpacks.push(p.display().to_string());
         }
     }
@@ -1447,6 +1651,32 @@ mod refresh_retry_tests {
         assert!(try_hold(&dirs).unwrap().is_none(), "held by another holder in this process");
         drop(held);
         assert!(try_hold(&dirs).unwrap().is_some());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn space_check_requires_an_existing_destination_and_a_known_size() {
+        let t = library::TempDir::new(&std::env::temp_dir(), "km-space").unwrap();
+        with_free_space_for_tests(Some(0), || {
+            check_free_space(&t.path().join("absent"), 512 << 20).unwrap();
+            check_free_space(t.path(), 0).unwrap();
+        });
+        with_free_space_for_tests(Some(1 << 20), || check_free_space(t.path(), 4096)).unwrap();
+    }
+
+    #[test]
+    fn check_free_space_refuses_with_plain_words_and_structured_bytes() {
+        let (root, _dirs, _g) = setup("space");
+        let e = with_free_space_for_tests(Some(100 * 1024 * 1024), || {
+            check_free_space(&root, 500 * 1024 * 1024)
+        }).unwrap_err();
+        assert_eq!(e.code, ErrorCode::Refused);
+        assert!(is_disk_space_error(&e));
+        assert!(e.message.contains("Not enough free disk space"), "{}", e.message);
+        let d = e.detail.as_ref().unwrap();
+        assert_eq!(d["neededBytes"].as_u64().unwrap(), 500 * 1024 * 1024);
+        assert_eq!(d["freeBytes"].as_u64().unwrap(), 100 * 1024 * 1024);
+        with_free_space_for_tests(None, || check_free_space(&root, 500 * 1024 * 1024)).unwrap();
         let _ = std::fs::remove_dir_all(&root);
     }
 }

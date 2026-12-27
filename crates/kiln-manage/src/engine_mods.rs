@@ -2307,7 +2307,7 @@ fn put_back(dirs: &DataDirs, game: &Path, r: &Placement, rel: &str) -> Result<()
     for source in placed_sources(dirs, r) {
         let from = source.join(rel);
         if refuse_symlink_path(&dirs.root, &from).is_err() || !std::fs::symlink_metadata(&from).is_ok_and(|m| m.is_file()) { continue; }
-        let bytes = std::fs::read(&from).map_err(io_at(&from, "reading"))?;
+        let bytes = crate::quick::read_in_memory(&from)?;
         if crate::hash::sha256_hex(&bytes) != *want { continue; }
         return crate::util::write_atomic_exclusive(&to, &bytes);
     }
@@ -6113,7 +6113,7 @@ fn xhl_core_copy_files(folder: &Path, hash: &str, dlls: &[(String, String)]) -> 
     let mut out = Vec::new();
     for r in records.iter().filter(|r| !is_log(&r.path) && !in_mods(&r.path) && r.path != crate::manifest::NATIVE_MANIFEST) {
         let from = folder.join(&r.path);
-        let bytes = std::fs::read(&from).map_err(io_at(&from, "reading"))?;
+        let bytes = crate::quick::read_in_memory(&from)?;
         if crate::hash::sha256_hex(&bytes) != r.sha256 {
             return Err(Error::new(ErrorCode::HashMismatch, format!("{}: changed while copying", from.display())));
         }

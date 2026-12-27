@@ -58,7 +58,7 @@ launcher downloads, checks and installs it into a profile. Formats: [contracts.m
 3. **Install** (`modpack_install(gameId, {source: {url, sha256}, consent: true, allowHttp?, activate?})`, a task):
    - `consent` must be true (else `consent_required`; the Tauri command checks it again, and `allowHttp` needs the
      setting);
-   - download with ureq (rustls) into `<data>/modpacks/downloads/<sha256>.zip`: https only unless allowed, at most 2 GB,
+   - download with ureq (rustls) into `<data>/modpacks/downloads/<sha256>.zip`: https only unless allowed, at most 4 GiB (checking free space when the download size and destination volume are known),
      the sha256 computed while streaming (mismatch: `hash_mismatch`, nothing kept), cancelable, progress in
      `kiln://task`; a cached download with the right sha256 is reused;
    - `verify`: the zip's sha256, `kiln-modpack.json` (format 1, ids, paths `<kind>/<id>` or `plugin/<file>.dll`, no
