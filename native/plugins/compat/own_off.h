@@ -41,8 +41,6 @@ inline std::string utf8(const fs::path& p) {
     const auto u = p.u8string();
     return std::string(u.begin(), u.end());
 }
-inline fs::path u8path(std::string_view s) { return fs::path(std::u8string(s.begin(), s.end())); }
-
 // `s` with every byte that is not part of valid UTF-8, and every control character, as '?': a reason holds
 // values from the player's files (Greeneye's lenient reader takes any bytes), and the state files' JSON writer
 // (nlohmann dump) throws on invalid UTF-8.
@@ -71,6 +69,13 @@ inline std::string clean(std::string_view s) {
         i += n;
     }
     return o;
+}
+// A path from UTF-8 text out of the player's files, cleaned first: on Windows a path from invalid UTF-8 (a mod.json
+// saved in an ANSI code page, which Greeneye's lenient reader takes) throws, and on_ready has no try. A '?' names no
+// file, so such an entry answers "missing" instead.
+inline fs::path u8path(std::string_view s) {
+    const std::string c = clean(s);
+    return fs::path(std::u8string(c.begin(), c.end()));
 }
 
 inline bool read_text(const fs::path& file, std::string* out, size_t cap = 1024 * 1024) {
