@@ -32,6 +32,7 @@
 #include "../../core/src/player_input_bits.h"
 #include "bot.h"
 #include "input_services.h"
+#include "game_functions/characters.g.h"
 #include "game_functions/labbot.g.h"
 #include "game_functions/net.g.h"
 #include "game_functions/saves.g.h"
@@ -95,6 +96,7 @@ std::string g_why_off = "not started";
 struct LabbotSubs {
     gf::Subscription publish;
     gf::Subscription receive;
+    gf::Subscription capture;
 };
 LabbotSubs& subs() {
     static auto* s = new LabbotSubs;
@@ -799,6 +801,26 @@ void report(uint32_t state, uint32_t reason, const std::string& text) {
         g_caps->report(g_owner, kstr("labbot.join"), state, reason, KilnStr{text.data(), text.size()});
 }
 
+// Lab-only witness of the actual output, before Save2 serializes it. No pointers survive this callback.
+void captured_buffs(gf::characters::capture::AfterEvent& ev) {
+    if (ev.cancelled() || ev.unwinding() || rd<uint8_t>(reinterpret_cast<uintptr_t>(ev.resultOut), 1)) return;
+    const auto player = rd<uint32_t>(reinterpret_cast<uintptr_t>(ev.entityRef));
+    if (!player || player > 16) return;
+    // kiln-game-value: sigdb characters/Capture and characters/Write, server 27410843. Character+870 is
+    // the 38-entry slice, records have type at +0 and a 0x78 stride (73244b, 730354, 74ace7, 74ad32).
+    struct Slice { uintptr_t data; uint64_t count, capacity; } slice{};
+    if (!read_mem(reinterpret_cast<uintptr_t>(ev.character) + 0x870, &slice, sizeof slice) ||
+        slice.capacity != 38 || slice.count > slice.capacity) return;
+    char ids[38 * 9 + 1]{};
+    size_t used = 0;
+    for (uint64_t i = 0; i < slice.count; ++i) {
+        uint32_t type = 0;
+        if (!read_mem(slice.data + i * 0x78, &type, sizeof type)) return;
+        used += static_cast<size_t>(std::snprintf(ids + used, sizeof(ids) - used, "%s%08x", i ? "," : "", type));
+    }
+    logf(KILN_LOG_INFO, "labbot: captured player=%u records=%u ids=%s", player, static_cast<unsigned>(slice.count), ids);
+}
+
 void KILN_CALL on_ready(void*) {
     if (!gf::bound()) gf::bind_from(g_api);
     if (!g_resolved) return;
@@ -825,6 +847,8 @@ void KILN_CALL on_ready(void*) {
         s.publish.reset();
         g_why_off = "the GameServer's receive could not be hooked: status " + std::to_string(s.receive.status());
     } else {
+        if (g_api->feature(kstr("gamedata.buff_slots_layout")) && gf::characters::capture::is_resolved())
+            s.capture = gf::characters::capture::after(g_owner, &captured_buffs, 0, 0, "labbot/BuffCapture");
         g_allowed = true;
         g_why_off.clear();
         resolve_input();

@@ -1079,6 +1079,8 @@ public sealed class BuffRoomLabMod : Mod
         var snap = BuildSnapshot(player, tag);
         var generic = Abilities.BuffsOf(player).Where(b => b.IsIn(BuffSlots.Buff)).ToArray();
         snap["saved_active"] = generic.Count(b => Abilities.IsBuffSaved(b.Id));
+        snap["window_ids"] = string.Join(",", ReadPhysicalWindow(player).OrderedIds.Select(id => id.ToString("x8")));
+        snap["live_ids"] = string.Join(",", generic.Select(b => b.Id.ToString("x8")));
         snap["ring_equipped"] = ringEquipped;
         snap["xp_ok"] = xpRes.Ok;
         snap["xp_now"] = prog?.Experience ?? 0;

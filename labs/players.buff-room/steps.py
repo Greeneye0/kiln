@@ -34,3 +34,17 @@ def saved_overflow_logged(record, start=1):
     j = seen.Facts()
     j.fact(f"start {start}: {len(hits)} saved-overflow warning line(s)", len(hits) >= 1)
     return j
+
+
+def captured_buffs(record, prep, start=1):
+    """Compare successful game captures during this save with the exact 40 live and 16 resident IDs."""
+    log = record.log(start).partition("buff-room-lab: PREP_SAVE ")[2].partition("buff-room-lab: SNAP ")[0]
+    live = set(prep["live_ids"].split(","))
+    expected = prep["window_ids"].split(",")
+    found = re.findall(r"labbot: captured player=(\d+) records=(\d+) ids=([0-9a-f,]*)", log)
+    rows = [(int(n), ids.split(",") if ids else []) for entity, n, ids in found if int(entity) == prep["entity"]]
+    j = seen.Facts()
+    j.fact(f"start {start}: native captures {len(rows)}, record counts {[n for n, _ in rows]}",
+           len(live) == 40 and len(set(expected)) == len(expected) == 16 and bool(rows) and
+           all(len(ids) == n <= 38 and [i for i in ids if i in live] == expected for n, ids in rows))
+    return j

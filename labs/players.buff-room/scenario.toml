@@ -499,6 +499,10 @@ id     = "[needs A+B] 40 saved kinds stay active through save and kiln.log warns
 expect = "prep40.PREP_SAVE.buff_count == 40 and prep40.PREP_SAVE.saved_active == 40 and after_save40.SNAP.buff_count == 40 and saved_overflow_logged(1)"
 
 [[fact]]
+id     = "[needs A+B] native Character contains the 16 selected Buff IDs out of 40, at most 38 records in all"
+expect = "captured_buffs(prep40.PREP_SAVE, 1)"
+
+[[fact]]
 id     = "[needs A+B] step pace stays steady with 40 and 128 buffs active"
 expect = "pace40.PACE.buff_count == 40 and pace40.PACE.mean_ms < 25.0 and pace40.PACE.steps_per_s >= 45.0 and pace128.PACE.buff_count == 128 and pace128.PACE.mean_ms < 25.0 and pace128.PACE.steps_per_s >= 45.0"
 
