@@ -62,8 +62,8 @@ struct CodeLock {
 namespace code { CodeLock& registry() { static CodeLock lock; return lock; } }
 constexpr KilnOwner kNoOwner = ~KilnOwner{0};
 bool protected_refusal(const char*, KilnOwner, uintptr_t, size_t) { return false; }
-bool poke(uintptr_t addr, const void* src, size_t n, std::string* before) {
-    if (before && !copy_bytes(before->data(), addr, n)) before->clear();
+bool writable_range(uintptr_t, size_t) { return true; }
+bool poke_raw(uintptr_t addr, const void* src, size_t n) {
     std::lock_guard lock(memory);
     std::memcpy(reinterpret_cast<void*>(addr), src, n);
     return true;
