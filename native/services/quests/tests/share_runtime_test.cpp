@@ -1673,6 +1673,9 @@ int main() {
     owner_cleanup();
     guard_get_reads_the_guard();
     single_block_record();
+    g_lab_blocks = UINT64_MAX;
+    world_reset();
+    CHECK(g_lab_blocks == 0);  // no new world's player block belongs to the previous lab
     left_before_first_shadow();
     admission_world_lifetime();
     submit_world_lifetime();

@@ -1759,7 +1759,10 @@ void setup_world() {
     if (!g_w.npcreg) KW("singleton NpcRegistry not found: no NPC roster");
 }
 
+uint64_t g_lab_blocks = 0;  // only blocks activated by t_lab_record in this world
+
 void world_reset() {
+    g_lab_blocks = 0;
     g_world_ok = false;
     g_applying = false;
     g_reg_any = 0;
@@ -2707,7 +2710,6 @@ KilnResult KILN_CALL t_native_manifest(char* buffer, size_t capacity, size_t* ou
 }
 
 // Lab only: a character's record arriving on a free block (kiln_knowledge.h). Offsets: 0x99f3d0 (activate), 0x9a1110 (load).
-uint64_t g_lab_blocks = 0;  // blocks this function activated: it touches no other
 KilnResult KILN_CALL t_lab_record(KilnEntity target, uint32_t phase, const uint32_t* ids, const uint32_t* values, uint32_t count) {
     if (!tick_thread()) return KILN_ERR_WRONG_THREAD;
     if (!g_changes_ok || L.block_dirty != L.block_valid + 2) return KILN_ERR_UNAVAILABLE;
