@@ -115,6 +115,28 @@ public sealed class ClipsLabMod : Mod
         throw new InvalidOperationException($"no place beside the player holds a townsfolk: {string.Join(", ", gone)}");
     }
 
+    // A townsfolk may begin an action of its own that loops, and a mod's animation waits for as long as that goes on (Play says so). What
+    // these probes ask needs one that does nothing, so a busy one makes room for another.
+    private int _taken;
+    private async Task<EntityId> FreeVillager(EntityId now, WorldPosition home)
+    {
+        for (var turn = 0; turn < 6; turn++)
+        {
+            for (int step = 0, still = 0; step < 240 && still < 20; step++)
+            {
+                await Steps(1);
+                still = OwnAction(now).Length > 0 ? 0 : still + 1;
+                if (still == 20) return now;
+            }
+            Log.Info($"BUSY villager {now.Value}: {OwnAction(now)}");
+            Spawn.Destroy(now);
+            _taken++;
+            await Steps(10);
+            now = await StandVillager(home);
+        }
+        return now;
+    }
+
     private async Task WaitFree(EntityId e, int maxSteps = 600)
     {
         for (var i = 0; i < maxSteps && OwnAction(e).Length > 0; i++) await Steps(1);
@@ -162,12 +184,25 @@ public sealed class ClipsLabMod : Mod
             await ProbeClipTime(villager);
 
             // ---- 1b. Creature timed sequence part playback ----
-            await WaitFree(villager);
-            await ProbeCreaturePart(villager, PlayerAnimStates.IdOf(PlayerAnimStates.GuidOf(id, "v-part-state")), "v-part-seq", "CREATURE_PART");
+            for (var turn = 1; ; turn++)
+            {
+                villager = await FreeVillager(villager, botPos);
+                if (await ProbeCreaturePart(villager, PlayerAnimStates.IdOf(PlayerAnimStates.GuidOf(id, "v-part-state")), "v-part-seq", "CREATURE_PART", turn == 4)) break;
+                if (turn == 4) break;
+                Spawn.Destroy(villager);
+                await Steps(10);
+                villager = await StandVillager(botPos);
+            }
 
             // ---- 3. Forestalled animation waits then plays ----
-            await WaitFree(villager);
-            await ProbeForestalled(villager, id);
+            for (var turn = 1; ; turn++)
+            {
+                villager = await FreeVillager(villager, botPos);
+                if (await ProbeForestalled(villager, id, turn == 4) || turn == 4) break;
+                Spawn.Destroy(villager);
+                await Steps(10);
+                villager = await StandVillager(botPos);
+            }
 
             // ---- 4. Effect copy readback and Vfx.PlayAt ----
             await ProbeEffectCopy(botPos, id);
@@ -295,7 +330,7 @@ public sealed class ClipsLabMod : Mod
         });
     }
 
-    private async Task ProbeCreaturePart(EntityId villager, uint stateId, string sequenceName, string kind)
+    private async Task<bool> ProbeCreaturePart(EntityId villager, uint stateId, string sequenceName, string kind, bool last)
     {
         var req = ActorAnimations.Play(villager, sequenceName);
         bool reachedPlaying = false;
@@ -303,6 +338,7 @@ public sealed class ClipsLabMod : Mod
         double minSec = double.MaxValue, maxSec = -1;
         float? clipLen = null;
         string finalStatus = "None";
+        string? why = null;
 
         if (req.Lease is { } lease)
         {
@@ -325,14 +361,22 @@ public sealed class ClipsLabMod : Mod
                 }
             }
             finalStatus = lease.Status.ToString();
+            why = lease.Reason;
             ActorAnimations.Release(lease);
             await Steps(20);
         }
 
+        if (!reachedPlaying && !last && finalStatus == nameof(AnimationPlaybackStatus.Waiting))
+        {
+            Log.Info($"BUSY villager {villager.Value} for {sequenceName}: {OwnAction(villager)}, {why}");
+            return false;
+        }
         Say(kind, new JsonObject
         {
             ["ok"] = req.Ok,
             ["reason"] = req.Reason,
+            ["wait_reason"] = why,
+            ["villagers_passed_over"] = _taken,
             ["reached_playing"] = reachedPlaying,
             ["final_status"] = finalStatus,
             ["asked_steps"] = asked,
@@ -341,9 +385,10 @@ public sealed class ClipsLabMod : Mod
             ["min_seconds"] = minSec < double.MaxValue ? Math.Round(minSec, 3) : null,
             ["max_seconds"] = maxSec >= 0 ? Math.Round(maxSec, 3) : null,
         });
+        return true;
     }
 
-    private async Task ProbeForestalled(EntityId villager, string modId)
+    private async Task<bool> ProbeForestalled(EntityId villager, string modId, bool last)
     {
         var busyGuid = PlayerAnimStates.GuidOf(modId, "actor-animation/cl-busy");
         // Queue our mod animation, then in the same tick start a game-side sequence directly via Abilities.TryPlaySequence
@@ -379,6 +424,11 @@ public sealed class ClipsLabMod : Mod
             await Steps(15);
         }
 
+        if (sawWaiting && !sawPlaying && !last)
+        {
+            Log.Info($"BUSY villager {villager.Value} after cl-busy: {OwnAction(villager)}, first {busyAction}");
+            return false;
+        }
         Say("FORESTALLED", new JsonObject
         {
             ["villager_stood"] = true,
@@ -392,6 +442,7 @@ public sealed class ClipsLabMod : Mod
             ["played_ticks"] = playedTicks,
             ["final_status"] = finalStatus,
         });
+        return true;
     }
 
     private async Task ProbeEffectCopy(WorldPosition at, string modId)

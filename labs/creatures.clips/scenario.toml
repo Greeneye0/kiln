@@ -13,7 +13,7 @@ touches = [
   "managed/services/Kiln.Vfx/**",
   "labs/creatures.clips/**",
 ]
-limit_s = 200
+limit_s = 340
 
 [server]
 new  = true
@@ -61,7 +61,7 @@ who      = "Ona"
 do       = "command"
 line     = "cl run"
 mod      = "clips-lab"
-within_s = 120
+within_s = 200
 as       = "run"
 
 [[step]]
