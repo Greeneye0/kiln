@@ -148,6 +148,7 @@ public static partial class Build
         var done = new TaskCompletionSource<PlaceOnceResult>();
         var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var session = Lifecycle.ServerSession;
+        var fromMenu = Lifecycle.Phase == ServerPhase.Idle;
         var mod = ModContext.CurrentMod;
         EventSubscription? stop = null;
         var slot = (mod!, session, key);
@@ -181,15 +182,23 @@ public static partial class Build
                 stop = Events.On<ServerStoppingEvent>(_ => End(), EventPriority.Lowest);
                 if (released.Task.IsCompleted) return;
                 var until = DateTime.UtcNow + TimeSpan.FromMinutes(5);
-                while (!(Spawn.Available ? Spawn.WorldRunning : Grid is not null))
+                while (Lifecycle.Phase == ServerPhase.Idle || !(Spawn.Available ? Spawn.WorldRunning : Grid is not null))
                 {
                     if (done.Task.IsCompleted) return;
+                    if (Lifecycle.Phase == ServerPhase.Stopping) { End(); return; }
                     if (DateTime.UtcNow > until)
                     {
                         done.TrySetResult(new(false, false, null, null, "the world did not start running"));
                         return;
                     }
                     await mod.Scheduler.NextTick();
+                }
+                // A client mod can ask from the menu before its first hosted session exists.
+                // Bind the key once, before acquiring it. A call already in a world never switches.
+                if (fromMenu)
+                {
+                    session = Lifecycle.ServerSession;
+                    lock (Placing) slot = (mod, session, key);
                 }
                 var waitingSince = Environment.TickCount64;
                 while (true)

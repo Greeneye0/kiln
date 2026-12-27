@@ -11,6 +11,25 @@ namespace TerrainTests;
 public sealed class BuildPlaceOnceTwiceTests
 {
     [Fact]
+    public void A_call_waiting_in_the_menu_can_place_when_the_first_world_starts()
+    {
+        FakeBuildTable.Use();
+        using var kit = new KilnHarness(new KilnHarnessOptions { WaitForWorldRunning = true });
+        kit.Step(2);
+        FakeBuildTable.Reset();
+        var mod = kit.Load<TerrainFixture>(new ModManifest("placeonce-start"));
+        kit.Step(2);
+        Lifecycle.Phase = ServerPhase.Idle;
+        var request = kit.As(mod, () => Build.PlaceOnce("camp", () => Task.FromResult(true)));
+        Assert.False(request.IsCompleted);
+        Lifecycle.Phase = ServerPhase.Booting;
+        kit.ReportWorldRunning();
+        kit.Step(3);
+        Assert.True(request.IsCompleted);
+        Assert.True(request.Result.Placed, request.Result.Error);
+    }
+
+    [Fact]
     public void An_edit_cannot_wait_for_its_own_placement_through_another_key()
     {
         FakeBuildTable.Use();
@@ -36,8 +55,10 @@ public sealed class BuildPlaceOnceTwiceTests
         Assert.NotEmpty(nested.Reason!);
     }
 
-    [Fact]
-    public void An_unload_finishes_both_calls_even_when_the_edit_never_answers()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_unload_or_stop_finishes_both_calls_even_when_the_edit_never_answers(bool stop)
     {
         FakeBuildTable.Use();
         using var kit = new KilnHarness();
@@ -48,7 +69,8 @@ public sealed class BuildPlaceOnceTwiceTests
         var slow = new TaskCompletionSource<bool>();
         var first = kit.As(mod, () => Build.PlaceOnce("camp", () => slow.Task));
         var second = kit.As(mod, () => Build.PlaceOnce("camp", () => Task.FromResult(true)));
-        kit.Unload(mod, checkCollected: false);
+        if (stop) kit.Stop();
+        else kit.Unload(mod, checkCollected: false);
         Assert.True(first.IsCompleted && second.IsCompleted);
         Assert.False(first.Result.Ok);
         Assert.False(second.Result.Ok);
