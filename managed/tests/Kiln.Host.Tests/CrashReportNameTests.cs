@@ -54,15 +54,12 @@ public sealed class CrashReportNameTests
         try
         {
             var name = Path.Combine(dir.FullName, "crash-same-time");
-            var place = typeof(CrashReports).GetMethod("Place", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
-            for (var i = 0; i < CrashReports.MaxPerRun; i++)
-            {
-                var tmp = name + ".tmp";
-                File.WriteAllText(tmp, $"report {i}");
-                var path = Assert.IsType<string>(place.Invoke(null, [tmp, name]));
-                Assert.Equal($"report {i}", File.ReadAllText(path));
-            }
+            var paths = new string?[CrashReports.MaxPerRun];
+            Parallel.For(0, paths.Length, i => paths[i] = CrashReports.Place($"report {i}", name));
+            for (var i = 0; i < paths.Length; i++)
+                Assert.Equal($"report {i}", File.ReadAllText(Assert.IsType<string>(paths[i])));
             Assert.Equal(CrashReports.MaxPerRun, dir.GetFiles("*.txt").Length);
+            Assert.Null(CrashReports.Place("extra", name));
             Assert.Empty(dir.GetFiles("*.tmp"));
         }
         finally { dir.Delete(true); }
