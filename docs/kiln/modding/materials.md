@@ -38,6 +38,11 @@ var steel = Blocks.Define("frost_steel", new MaterialBlock
 
 A mod with a material needs `"clients": "mod"`: every player has to have the textures. `kiln lint` says so (KL211).
 
+**Which PNGs the build packs.** Every PNG a material names, in `blocks/*.json` or in C# that the build bakes, whatever folder of the mod it lies in
+(since 0.2.0-dev.33.41), and all PNGs under `textures/`. Before, only the folders of `KilnModFolders` were packed, and `textures/` is not one of
+them: with an older SDK add `<None Update="textures/**" CopyToOutputDirectory="PreserveNewest" />` to the project. A name with no file behind it
+stops the build (`KILN049`), and `kiln lint` says it too (`KL501`). The whole list: [packages.md](packages.md#which-files-are-packed).
+
 ## Kinds
 A kind says what the surface is, and where the other fields start from. A field you write always wins.
 

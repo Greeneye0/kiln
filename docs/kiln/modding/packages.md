@@ -65,8 +65,7 @@ current directory. `kiln pack --json` returns `package` for the `.kiln` and keep
 Native projects still produce their existing folder-layout ZIP, not a `.kiln`.
 
 KilnPack includes the output of the build-time bake, such as `blocks/generated/<id>.json`, after the build finishes.
-Keep your source data folders included as usual (`KilnModFolders` / `CopyToOutputDirectory`). `KilnPackExclude` still
-applies; its default leaves out `assets/cooked/**`. Those are game-derived outputs made on each player's machine, not
+`KilnPackExclude` applies to all of it; its default leaves out `assets/cooked/**`. Those are game-derived outputs made on each player's machine, not
 the SDK's portable definition bake. The launcher's cook (and `kiln cook <server>/kiln/mods/<id>.kiln --game <server>` on
 a dedicated server) makes them for a package exactly as for a folder mod, never inside the `.kiln`: in the folder Kiln
 unpacks the package into for the game's readers, `kiln/data/<id>/.kiln-content/<sha256>/assets/cooked` (the profile's
@@ -74,6 +73,26 @@ data folder when it has its own). Ship `assets/assets.json`, `assets/cook.json` 
 own cook writes them: a package's cook cannot change its files, and one that would fails with a notice that says so. Do
 not ship the player's config, state or caches inside your package.
 `kiln publish --project` uses the release ZIP and audits the mod inside it as well.
+
+### Which files are packed
+
+The package is the build's output folder. Kiln.Sdk copies into it:
+
+| What | Since |
+|---|---|
+| the folders `content`, `assets`, `skills`, `quests`, `blocks`, `icons`, `impact`, `audio`, `vfx`, `models`, `registries`, whole (the default of `KilnModFolders`) | |
+| `shaders/**/*.spv`, without `*.linked.spv` | 0.2.0-dev.33.27 |
+| `textures/**/*.png`: the pictures, not their sources (`.psd`, `.kra`, `.blend`) | 0.2.0-dev.33.41 |
+| every picture (`.png`), model (`.glb`, `.gltf`, with the files it names) and sound (`.wav`, `.flac`, `.ogg`, `.mp3`) that a JSON file of the mod names, from any folder of the project; also what the [bake](baked.md) writes of C# effects and materials | 0.2.0-dev.33.41 |
+| `kiln.programs.json`, `mod-icon.png`, and what the project copies itself (`CopyToOutputDirectory`) | |
+
+- A `KilnModFolders` of your own replaces the first three rows. The fourth stays.
+- **A path that only C# code has** (an icon, a sound, a surface, a file you open) is not seen by the build. Put the file in one of these folders,
+  or add `<None Update="art/**" CopyToOutputDirectory="PreserveNewest" />`.
+- A top-level folder with pictures, models or sounds that does not ship is named in one line of the build: `MyMod: not packed: art/ (12 files): ...`.
+  Nothing is wrong when they are your sources.
+- A material's PNG that is nowhere is error `KILN049`, an effect's is warning `KILN050`. Files under `assets/cooked/` are not looked for: each player's
+  cook makes them.
 
 ## Develop and deploy
 
