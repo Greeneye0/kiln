@@ -126,6 +126,7 @@ The download itself, for every site:
   is checked by the same rules. GitHub's `releases/latest/download/` link takes two.
 - At most 64 GiB. A file that is empty, larger, not a Kiln mod package, or without the pinned hash is refused. A
   server that sends the file compressed anyway is decoded, and the bound holds for the decoded bytes.
+  Kiln checks free space as the download arrives and before copying the package into the Library.
 
 ## Making a link (for authors)
 

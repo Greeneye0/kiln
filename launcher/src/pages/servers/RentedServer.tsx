@@ -18,6 +18,7 @@ import * as api from "../../api/commands";
 import type { LibraryVersion, ServerAddItem, ServerAddPlan, ServerMod, TaskId } from "../../api/commands";
 import { qk, useLibrary } from "../../api/hooks";
 import { Badge, Banner, Button, Card, ConfirmDanger, EmptyState, Field, IconButton, Menu, Modal, Skeleton, TextInput, Toggle, displayTaskTitle, fmtBytes, pickPaths, runTask, toast, undoAction, type MenuItem } from "../../ui";
+import { importReason } from "../../ui/format";
 import {
   AskHost, CheckUpdatesButton, DragChip, EffectBadges, LibraryPane, MatchDialog, PaneDrop, ServerUpdateMark, VersionDialog, askFirst, useModDrag, useServerUpdates,
   type DragLoad, type PaneName,
@@ -108,7 +109,7 @@ function DropReview({ plan, onNext, onCancel }: { plan: ServerAddPlan; onNext: (
             {i.reason && <div className="k-hint">{i.reason}</div>}
           </li>
         ))}
-        {plan.skipped.map((s) => <li key={s.path} className="k-hint">{s.path}: {s.reason}</li>)}
+        {plan.skipped.map((s) => <li key={s.path} className="k-hint">{s.path}: {importReason(s.reason)}</li>)}
       </ul>
       {/* (0.2.0-dev.32.3) a dropped modpack: what stays off the server and why, as on a server on this PC */}
       {packs.length > 0 && <div className="k-stack" style={{ gap: 12, marginTop: 12 }}>{packs.map((p) => <PackSection key={p.pack.file + p.pack.name} section={p} />)}</div>}

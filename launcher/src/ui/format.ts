@@ -1,6 +1,7 @@
 // Small formatters.
 import { toKilnError, type KilnError } from "../api/shared";
 import { formatLocale, t } from "../i18n";
+import en from "../i18n/en.json" with { type: "json" };
 
 export function fmtBytes(n: number | null | undefined): string {
   if (n === null || n === undefined) return "-";
@@ -81,10 +82,60 @@ function runtimeFileText(detail: unknown): string | null {
   }
 }
 
+// A mixed drop keeps only each skipped item's reason. Translate the same Kiln messages as
+// structured refusals, leaving arbitrary diagnostics and filenames untouched.
+export function importReason(message: string): string {
+  const disk = /^Kiln needs ([\d.]+ [KMGT]?B) of free disk space, but only ([\d.]+ [KMGT]?B) is free\.$/.exec(message);
+  if (disk) return t("errors.diskSpace", { needed: disk[1], free: disk[2] });
+  const expanded = /^This archive would unpack to more than (\d+) MiB, the limit for a download of this size\.$/.exec(message);
+  if (expanded) return t("errors.importLimit.nexusUnpacked", { limit: expanded[1] });
+  for (const [key, text] of Object.entries(en.errors.importLimit)) {
+    if (!text.includes("{") && text === message) return t(`errors.importLimit.${key}`);
+  }
+  return message;
+}
+
+function importText(k: KilnError): string {
+  if (k.detail && typeof k.detail === "object") {
+    const d = k.detail as Record<string, unknown>;
+    if (typeof d.neededBytes === "number" && typeof d.freeBytes === "number") {
+      return t("errors.diskSpace", { needed: fmtBytes(d.neededBytes), free: fmtBytes(d.freeBytes) });
+    }
+    if (typeof d.importLimit === "string") {
+      switch (d.importLimit) {
+        case "dll": return t("errors.importLimit.dll");
+        case "modSize": return t("errors.importLimit.modSize");
+        case "zipEntries": return t("errors.importLimit.zipEntries");
+        case "memoryFile": return t("errors.importLimit.memoryFile");
+        case "zipPassword": return t("errors.importLimit.zipPassword");
+        case "zipPaths": return t("errors.importLimit.zipPaths");
+        case "rarTimeout": return t("errors.importLimit.rarTimeout");
+        case "zipMismatch": return t("errors.importLimit.zipMismatch");
+        case "sevenzMismatch": return t("errors.importLimit.sevenzMismatch");
+        case "zipSize":
+        case "sevenzSize":
+        case "rarSize":
+        case "nexusUnpacked":
+          if (typeof d.limitMiB === "number") return t(`errors.importLimit.${d.importLimit}`, { limit: d.limitMiB });
+          break;
+        case "nexusDownload":
+          if (typeof d.limitGiB === "number") return t("errors.importLimit.nexusDownload", { limit: d.limitGiB });
+          break;
+        case "linkSize":
+          if (typeof d.host === "string" && typeof d.limitGiB === "number") {
+            return t("errors.importLimit.linkSize", { host: d.host, limit: d.limitGiB });
+          }
+          break;
+      }
+    }
+  }
+  return importReason(k.message);
+}
+
 /** `e` as the player reads it: its message, or the same in their language where the backend says what it is. */
 export function inWords(e: KilnError): KilnError {
-  const message = runtimeFileText(e.detail);
-  return message === null ? e : { ...e, message };
+  const message = runtimeFileText(e.detail) ?? importText(e);
+  return message === e.message ? e : { ...e, message };
 }
 
 export function errorText(e: unknown): string {

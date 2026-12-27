@@ -228,7 +228,7 @@ pub fn plan_paths_with(dirs: &DataDirs, server: &Path, paths: &[PathBuf], runnin
     let mut packs = Vec::new();
     for p in paths {
         // Ordinary files are checked during import. Both pack formats verify the selected content in plan_pack.
-        crate::quick::preflight_import_path(p)?;
+        if !crate::quick::check_drop_item(p, paths.len() > 1, &mut skipped, progress)? { continue; }
         if p.is_dir() && crate::quick::is_modpack(p) {
             skipped.push(Skipped { path: p.display().to_string(), reason: "An unpacked modpack folder: drop the modpack's file itself (.kilnpack or \
                 .zip) to put its server-side mods on this server, or add its mods one by one.".into() });

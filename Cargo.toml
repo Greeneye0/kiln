@@ -37,3 +37,8 @@ opt-level = 3
 # Kiln Doctor searches loader DLLs of 20 MB for their markers
 [profile.dev.package.memchr]
 opt-level = 3
+# Large .kiln imports and tests hash >1 GiB archives; unoptimized SHA-256 and CRC-32 take minutes in debug tests
+[profile.dev.package."sha2@0.11"]
+opt-level = 3
+[profile.dev.package.crc32fast]
+opt-level = 3

@@ -155,7 +155,8 @@ may ship while approval is pending. Mock-provider tests demonstrate local flow b
    - From an nxm link: the file the link names.
 2. **The download:** download links (4 hours), then the first link that works (https, at most 64 GiB) into
    an exclusive random folder under `<data>/nexus/downloads/<mod>-<file>/`. The returned file must belong to the
-   requested mod page; IDs are validated before constructing local paths.
+   requested mod page. Kiln validates IDs before constructing local paths. It checks the download drive for
+   space before writing a known length. If the server omits the length, Kiln checks the running byte count.
 3. **The check:**
    - The file must be a zip or a DLL. A 7z or RAR is refused: "download it by hand and unpack it".
    - Every file that Nexus's manifest lists with a size must have that size in the zip, and its sha256 must match when
@@ -163,7 +164,7 @@ may ship while approval is pending. Mock-provider tests demonstrate local flow b
      manifest URL can still be installed with `noManifest: true`. Paths are matched as they are, then without a top folder.
    - Before import, every ZIP entry is streamed and checked for CRC, unsafe paths, symlinks/special files and
      duplicates. Kiln checks both declared and actual sizes. The allowance is 128 times the download size,
-     with a minimum of 4 GiB and a maximum of 128 GiB. The download check allows 100,000 entries.
+     with a minimum of 4,096 MiB and a maximum of 128 GiB. The download check allows 100,000 entries.
    - Kiln looks for a loadable mod using scratch space beside the download. The usual Library import limits
      apply, including 10,000 entries and 512 MiB for a loose DLL.
 4. **Adding it:** `quick::add` imports it into the library and adds it to the active profile ("My mods" for a

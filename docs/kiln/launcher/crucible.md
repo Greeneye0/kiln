@@ -60,7 +60,7 @@ No kiln.json in packs and no client world settings (decided).
   skips them, so no hash would cover one; the build never packs them), no Windows device names (`aux`, `nul.json`,
   `COM1`); at most 50 000 entries (counted from the zip's end records before its table is built, as the pack check
   does, so a file that claims millions is refused without reading them; 33.19), 64 GiB a file and 128 GiB for a local pack.
-  The unpacked limit is 128 times the packed size, with a minimum allowance of 4 GiB and a maximum of 128 GiB.
+  The unpacked limit is 128 times the packed size, with a minimum allowance of 4,096 MiB and a maximum of 128 GiB.
   ZIP64 is supported. Overrides may use 64 KiB each and 1 MiB together. Site uploads remain limited to 2 GiB.
 - each mod's and the layer's kdh1 recomputed from the entries; each override's sha256 (and size when given); a Kiln mod carrying cook
   outputs (`assets/cooked/`) is refused (they are made on each machine);
@@ -611,7 +611,7 @@ named by its signed index, so a pack that carries a newer version of such a mod 
   the first that applies of `authors` (both name authors, not the same), `unknown` (either names nobody or cannot be
   read) and `not-installed` (a pack found by the public search); the dialog says which and asks again ("Install anyway"
   sends `acceptAuthors`). A Kiln mod packaged as `.kiln` whose archive has `<id>.kiln` at its root and no
-  kiln.mod.json: that one package (nothing else, at most 64 GiB) is copied into a temporary folder under
+  kiln.mod.json: after a free space check, that one package (nothing else, at most 64 GiB) is copied into a temporary folder under
   `<data>/crucible/` and its manifest read as the host reads it (the whole zip checked first); a package that names
   another mod counts as nobody. The mod then goes into the
   Library as a pack's mods do (a pack of this one mod, every kdh1 checked) with an archive receipt that names no source.

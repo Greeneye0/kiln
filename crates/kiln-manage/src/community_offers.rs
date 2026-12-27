@@ -107,14 +107,12 @@ impl Offer {
 // Read metadata and hash the *same* private copy. No extraction or discovery-time import. A source
 // writer cannot swap a different .kiln between reading the manifest and hashing its bytes.
 pub(crate) fn snapshot(source: &Path, dest: &Path) -> Result<(Pin, KilnManifest)> {
-    let selected = package_snapshot(source, dest)?;
-    if selected.1.libraries.is_none() { return Err(bad("select verified binding 1 packages")); }
-    Ok(selected)
+    package_snapshot(source, dest, true, None)
 }
 
 /// A local registry input can be a separate non-library package. Its role and
 /// owning provider are checked by the installer. Peer selections stay library-only.
-pub(crate) fn package_snapshot(source: &Path, dest: &Path) -> Result<(Pin, KilnManifest)> {
+pub(crate) fn package_snapshot(source: &Path, dest: &Path, library_only: bool, reserved: Option<u64>) -> Result<(Pin, KilnManifest)> {
     use std::io::Read;
     if !crate::mod_package::is_package(source) || !source.symlink_metadata()?.is_file() {
         return Err(bad("select a regular .kiln file"));
@@ -122,13 +120,14 @@ pub(crate) fn package_snapshot(source: &Path, dest: &Path) -> Result<(Pin, KilnM
     let input = std::fs::File::open(source)?;
     let metadata = input.metadata()?;
     if !metadata.is_file() { return Err(bad("select a regular .kiln file")); }
-    crate::mod_size::file_size(metadata.len())?;
-    crate::mod_size::room(dest, metadata.len(), 0, false, 1)?;
+    crate::quick::check_file_size(metadata.len())?;
+    crate::mod_package::copy_room(dest, metadata.len(), reserved)?;
     let mut output = std::fs::File::create_new(dest)?;
     let size = std::io::copy(&mut input.take(metadata.len() + 1), &mut output)?;
     if size != metadata.len() { return Err(bad("package changed while reading")); }
     drop(output);
     let m = crate::mod_package::manifest(dest)?;
+    if library_only && m.libraries.is_none() { return Err(bad("select verified binding 1 packages")); }
     let (sha256, size) = crate::hash::sha256_file(dest)?;
     Ok((Pin { version: m.version.clone(), sha256, size }, m))
 }

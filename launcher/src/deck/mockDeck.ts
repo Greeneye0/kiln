@@ -79,8 +79,8 @@ export function deckMockHandlers(handlers: Record<string, Handler>): Record<stri
       let other = 0;
       for (const f of [...node!.files].sort((x, y) => x.ago - y.ago)) {
         const path = `${dir}/${f.name}`;
-        const big = (f.size ?? 0) > 512 * 1024 * 1024;
-        const d = /\.(zip|dll)$/i.test(f.name) && !/photos|wallpaper/i.test(f.name) && !big ? detect(path) : null;
+        const big = (f.size ?? 0) > (/\.dll$/i.test(f.name) ? 512 * 1024 ** 2 : 64 * 1024 ** 3);
+        const d = /\.(zip|7z|rar|kiln|dll)$/i.test(f.name) && !/photos|wallpaper/i.test(f.name) && !big ? detect(path) : null;
         if (d && recognised(d)) mods.push({ path, file: f.name, folder: false, size: f.size ?? 0, modified: new Date(now - f.ago * 60_000).toISOString(), detected: d });
         else other++;
       }
@@ -88,7 +88,7 @@ export function deckMockHandlers(handlers: Record<string, Handler>): Record<stri
       for (const name of node!.dirs) {
         const path = `${dir}/${name}`;
         const sub = FS[path];
-        if (sub?.files.some((f) => f.name === "kiln.mod.json")) {
+        if (sub?.files.some((f) => f.name === "kiln.mod.json" || /\.kiln$/i.test(f.name))) {
           mods.push({ path, file: name, folder: true, size: 0, modified: new Date(now - 400 * 60_000).toISOString(), detected: detect(path) });
         } else folders.push({ name, path });
       }
