@@ -142,6 +142,8 @@ public static class Offers
         public long Accepts;
         /// <summary>The offer id the components were put on with, and the highest one seen on them since.</summary>
         public uint FirstId, LastId;
+        /// <summary>The body's box from its template, for <see cref="OfferOptions.Reach"/>; null until it was read.</summary>
+        public (System.Numerics.Vector3 Min, System.Numerics.Vector3 Max)? TemplateBounds;
         /// <summary>The offer is off, and only the full change queue keeps <see cref="Replacement"/> waiting.</summary>
         public bool Off => RemovesSent && Pending.Count == 0;
     }

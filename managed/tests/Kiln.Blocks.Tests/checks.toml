@@ -6,6 +6,7 @@ reads = [
     "managed/tests/Kiln.Blocks.Tests/Goldens/**",
     "mods/samples/*/blocks/*.json",
     "mods/samples/UiBlocks/assets/ui/campfire.png",
+    "native/core/src/services/boot_service.cpp",
     "native/services/content/villagercombat.hpp",
     "native/services/villager_templates.h",
     "schema/fixtures/block-*.json",

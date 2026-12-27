@@ -72,6 +72,7 @@ constexpr const char* kKinds[] = {"statuses",     "effects",          "items",  
                                   "vfx",          "materials",        "quests",           "dialogues",  "bodies",
                                   "animations",   "ais",              "behaviours",       "perks",      "abilities",
                                   "looks",        "strengths",        "surfaces",         "resourcePatches",
+                                  "resourceCopies",  // since mod API 0.2.80: changed copies of game resources, kiln.content's patches collector
                                   "baseRules",   // baseRules (since 0.2.0-dev.31): Kiln's base rules, kiln.content's patches collector
                                   "villagerCombat",  // since 0.2.0-dev.31.33: villager combat bodies, kiln.content's patches collector
                                   "gameTree"};       // since 1.0 (kiln#389): game-tree nodes/edits/labels, kiln.skills collector
