@@ -252,10 +252,29 @@ fn download() -> Result<PathBuf> {
     download_into(&dir, &kiln_manage::net::UreqTransport::new(), &urls)
 }
 
+/// An interrupted download can leave its own partial zip or the older, shared one.
+fn clear_old_downloads(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for e in entries.flatten() {
+        let name = e.file_name();
+        let Some(name) = name.to_str() else { continue };
+        let pid = name.strip_prefix(".download-").and_then(|s| s.strip_suffix(".part"));
+        if name != ".download.part" && !pid.is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())) {
+            continue;
+        }
+        if let Ok(m) = e.metadata() && m.is_file() && let Ok(t) = m.modified()
+            && t.elapsed().is_ok_and(|age| age.as_secs() > 24 * 60 * 60)
+        {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
 /// The first of `urls` that gives a bundle, into `dir` as `kiln-mcp-data-<its Kiln>.zip`.
 fn download_into(dir: &Path, t: &dyn kiln_manage::net::Transport, urls: &[String]) -> Result<PathBuf> {
     use kiln_manage::net::{Client, Policy, Request};
     std::fs::create_dir_all(dir)?;
+    clear_old_downloads(dir);
     let client = Client::new(Policy::new("frostdev.io").plain_host("frostdev.io"), t, &format!("kiln-mcp/{}", kiln_manage::version()));
     let mut last = String::new();
     for url in urls {
