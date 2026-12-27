@@ -1576,6 +1576,21 @@ fn block_shapes_and_relational_bounds_match_compiler_contract() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// The balls a line of bones or a cloth stays out of have no height: a big one is fine. A body's capsule keeps its rule.
+#[test]
+fn big_balls_for_bone_lines_and_cloth_need_no_height() {
+    let ball = serde_json::json!({"type": "sphere", "x": 0, "y": 1, "z": 0, "radius": 4, "joint": "j1_Pelvis"});
+    let line = serde_json::json!({"rootJoint": "skirt_1", "tipJoint": "skirt_4", "colliders": [ball]});
+    let path = tmp("big-balls").join("blocks/shape.json");
+    let errors = |doc: Value| refuses(&lint::lint_text(&path, &doc.to_string(), &opts()), &[]);
+    let set = errors(serde_json::json!({"format": 1, "boneSets": {"skirt": {"model": "models/skirt.glb", "swing": [line]}}}));
+    assert!(set.is_empty(), "{set:?}");
+    let body = |collider: Value| errors(serde_json::json!({"format": 1, "bodies": {"troll": {"model": "troll.glb", "colliders": [collider]}}}));
+    assert!(!body(serde_json::json!({"radius": 4})).is_empty());
+    assert!(!body(serde_json::json!({"shape": "capsule", "radius": 4, "height": 2})).is_empty());
+    assert!(body(serde_json::json!({"shape": "sphere", "radius": 4})).is_empty());
+}
+
 /// Texts per language (0.2.0-dev.33.23): a language's description needs the block's English one (KL109, as Kiln.Blocks' BlockTexts.Check),
 /// on an inline status as on a section's; a status with its English description, and a name alone in a language, pass.
 #[test]
