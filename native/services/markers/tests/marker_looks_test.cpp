@@ -8,6 +8,7 @@
 #include <cstring>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "check.h"
@@ -167,6 +168,11 @@ static void test_draw() {
     s = drawn(g_list + 2 * kEntry, item);
     CHECK(s.icon == 0x22 && s.custom == 1 && s.dot == 0xff302010u && s.size == 20 && back());
     CHECK(item.record[0x19] == 0 && item.record[0x48] == 1);  // the game's record is untouched
+    std::thread other([&] {
+        Item unrelated;
+        CHECK(drawn(g_list, unrelated).icon == 0xaa);  // no other thread may consult the step's mutable slots
+    });
+    other.join();
     s = drawn(g_list + 3 * kEntry, item);
     CHECK(s.icon == 0x33 && back());
 

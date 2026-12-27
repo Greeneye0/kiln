@@ -57,9 +57,11 @@ void DrawLooks::publish(const uint8_t* data, uint32_t entry_size, const std::vec
     bytes_ = static_cast<uintptr_t>(slots_.size()) * entry_size;
 }
 
+// The client step publishes to its own draw thread. Another caller cannot read a vector being rebuilt.
+static thread_local DrawLooks* t_looks = nullptr;
 DrawLooks& draw_looks() {
-    static DrawLooks* t = new DrawLooks;  // never destroyed: the hook may run while the process ends
-    return *t;
+    if (!t_looks) t_looks = new DrawLooks;
+    return *t_looks;
 }
 
 // ---- one draw ---------------------------------------------------------------------------------------------------------------
@@ -157,7 +159,7 @@ void fade(const DrawLook& look, const uint8_t* item, DrawLookFrame* f) {
 
 void on_draw_before(gf::markers::mapIconDraw::BeforeEvent& ev) {
     Draws& t = t_draws;
-    const DrawLook* look = g_on.load(std::memory_order_relaxed) ? draw_looks().find(ev.entry) : nullptr;
+    const DrawLook* look = g_on.load(std::memory_order_relaxed) && t_looks ? t_looks->find(ev.entry) : nullptr;
     if (!look && t.depth == 0 && t.over == 0) return;  // nothing to put back later either
     if (t.depth >= kMaxDepth) {
         ++t.over;
@@ -168,9 +170,10 @@ void on_draw_before(gf::markers::mapIconDraw::BeforeEvent& ev) {
     f.faded = nullptr;
     if (!look) return;
     auto* item = static_cast<uint8_t*>(ev.item);
-    if (item && (look->what & DrawLook::Fade)) fade(*look, item, &f);
+    const DrawLook current = *look;  // a nested game call can publish another table
+    if (item && (current.what & DrawLook::Fade)) fade(current, item, &f);
     void* const faded = f.faded;
-    (void)draw_look_begin(g_layout, *look, item, &f);
+    (void)draw_look_begin(g_layout, current, item, &f);
     f.faded = faded;
 }
 
