@@ -30,14 +30,14 @@ public sealed class GuardFakeTests
     private static (KilnHarness Kiln, GuardFakeMod Mod, FakePlayer Ada, EntityId Wolf) Start()
     {
         var kiln = new KilnHarness();
-        var mod = (GuardFakeMod)kiln.Load<GuardFakeMod>(new ModManifest("guard-fake")).Instance!;
+        var mod = kiln.Load<GuardFakeMod>(new ModManifest("guard-fake"));
         kiln.Boot();
         var ada = kiln.Players.Join("Ada", position: new WorldPosition(1, 2, 3));
         var wolf = kiln.Entities.Create(new WorldPosition(4, 0, 0));
         kiln.Combat.SetHealth(ada.Entity, 150, 150);
         kiln.Combat.SetHealth(wolf, 100, 100);
         kiln.Step(2);
-        return (kiln, mod, ada, wolf);
+        return (kiln, (GuardFakeMod)mod.Instance, ada, wolf);
     }
 
     [Fact]
@@ -112,7 +112,7 @@ public sealed class GuardFakeTests
     public void Nothing_that_was_there_starts_to_fire_for_a_block()
     {
         using var kiln = new KilnHarness();
-        var mod = (GuardBystanderMod)kiln.Load<GuardBystanderMod>(new ModManifest("guard-bystander")).Instance!;
+        var bystander = kiln.Load<GuardBystanderMod>(new ModManifest("guard-bystander"));
         kiln.Boot();
         var ada = kiln.Players.Join("Ada");
         var wolf = kiln.Entities.Create(default);
@@ -121,7 +121,7 @@ public sealed class GuardFakeTests
         kiln.Combat.Block(ada.Entity, wolf, 25, guardBroken: true);
         kiln.Combat.Parry(ada.Entity, wolf);
         kiln.Step(3);
-        Assert.Empty(mod.Hits);
+        Assert.Empty(((GuardBystanderMod)bystander.Instance).Hits);
         Assert.True(kiln.Run(() => Combat.Status) is { Blocks: true, Parries: true });
         Assert.Equal(CapabilityState.Available, kiln.Run(() => Capabilities.Get("combat.blocks")).State);
         Assert.Equal(CapabilityState.Available, kiln.Run(() => Capabilities.Get("combat.parries")).State);

@@ -107,9 +107,14 @@ public sealed class ItemMatchingTests : IDisposable
         GameItemCatalog.TextsInOverride = () => true;  // as in a running game
         Assert.True(Logs.Is(known));
         Assert.False(Logs.Is(unknown));
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var i = 0; i < 1000; i++) _ = Logs.Is(known) | Logs.Is(unknown);
-        Assert.True(GC.GetAllocatedBytesForCurrentThread() - before < 1000, "an ask allocates");
+        var least = long.MaxValue;  // of a few rounds: another test's change of the catalog may fall into one, and a name is looked up anew then
+        for (var round = 0; round < 20 && least >= 1000; round++)
+        {
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            for (var i = 0; i < 1000; i++) _ = Logs.Is(known) | Logs.Is(unknown);
+            least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+        Assert.True(least < 1000, $"1000 asks allocate {least} bytes");
     }
 
     [Fact]
