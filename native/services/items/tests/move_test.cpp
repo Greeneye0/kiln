@@ -1775,6 +1775,12 @@ void replace_test() {
     r = run(SWORD, KILN_SLOT_ID(A, 4), 55, KILN_ITEMS_DRY_RUN);
     check(r.status == KILN_ITEMS_DONE && item_at(A, 4) == SWORD && pide_at(A, 4) == 55,
           "replace: a dry run in a full inventory says it would work (the freed slot) and changes nothing");
+    const auto next = g_next_pide;
+    g_next_pide = UINT32_MAX;  // committed cell with the game's no-entity value
+    r = run(SWORD, KILN_SLOT_ID(A, 4), 55, 0);
+    check(r.status == KILN_ITEMS_DONE && r.change_count == 1 && !r.changes[0].pide && !r.changes[0].reserved,
+          "give: a committed slot with no entity reports neither an item entity nor a stamp");
+    g_next_pide = next;
 
     // Review (gem wave G4): a re-creation destroys the old item entity, so it never touches gear that is worn or held
     // (the player may have equipped or picked it up after Gems.AddSocket read it) nor gear with a gem slot (a gem in it
