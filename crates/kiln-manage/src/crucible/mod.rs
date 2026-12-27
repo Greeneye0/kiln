@@ -40,6 +40,7 @@ use serde_json::Value;
 use sign::PublicKey;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 /// Crucible's API.
 pub const API: &str = "https://frostdev.io/kiln/crucible/api/v1";
@@ -612,6 +613,31 @@ fn root(dirs: &DataDirs) -> PathBuf {
     dirs.root.join("crucible")
 }
 
+/// Deletes what a run that was killed left behind: partial downloads (`cache/{f,l,b}/*.part`) and put-together updates
+/// (`packs/*.update.kilnpack`, `.plan.kilnpack`) that no profile waits for. Every attempt has a name of its own, so no
+/// later one writes over them. Only files nobody wrote to for a day: another process may be at work on a newer one.
+fn drop_leftovers(dirs: &DataDirs, now: SystemTime) {
+    let old = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file()
+        && m.modified().is_ok_and(|t| now.duration_since(t).is_ok_and(|d| d.as_secs() > 24 * 3600)));
+    let files = |dir: PathBuf| std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path());
+    let cache = root(dirs).join("cache");
+    for p in ["f", "l", "b"].into_iter().flat_map(|d| files(cache.join(d))) {
+        if p.extension().is_some_and(|e| e == "part") && old(&p) {
+            let _ = std::fs::remove_file(&p);
+        }
+    }
+    let Ok(queued) = pack::queued(dirs) else { return };
+    let waits = |p: &Path| queued.iter().any(|(_, q)| matches!(&q.source,
+        ModpackSource::Path { path, .. } if path.file_name() == p.file_name()));
+    for p in files(root(dirs).join("packs")) {
+        let thin = p.file_name().and_then(|n| n.to_str()).is_some_and(|n| ["update", "plan"].iter()
+            .any(|k| n.ends_with(&format!(".{k}.{}", pack::EXTENSION))));
+        if thin && old(&p) && !waits(&p) {
+            let _ = std::fs::remove_file(&p);
+        }
+    }
+}
+
 /// What a profile was shared as (`<data>/crucible/shared.json`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1014,6 +1040,7 @@ const PARALLEL_DOWNLOADS: usize = 4;
 fn download_parts(dirs: &DataDirs, c: &Crucible, ix: &PackIndex, raw: &Value, parts: &[(String, StoredFile)], total: u64, got: &mut u64, progress: &mut dyn Progress)
     -> Result<(BTreeMap<String, PathBuf>, u64)> {
     use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+    drop_leftovers(dirs, SystemTime::now());
     let mut archives = BTreeMap::new();
     // the part with this id AND this stored file: two kinds of mod may share an id (each has its own file)
     let urls = |id: &str, sha: &str| -> Option<String> {

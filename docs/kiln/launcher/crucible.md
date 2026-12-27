@@ -223,7 +223,8 @@ swapped for another version, and a server-only mod do not. The preview reads it 
 Crucible or the pack file again.
 - `crucible::repair(dirs, c, pid, progress)`: nothing missing, nothing is asked of Crucible. Otherwise the installed
   version's signed index (it must name the same archives as `pack/base/`), only the lacking archives downloaded (the
-  install's `download_parts`: each checked against its sha256 and size; a cached archive is reused), put together with
+  install's `download_parts`: each checked against its sha256 and size; a cached archive is reused; what a killed
+  download left behind goes after a day), put together with
   the layer and the installed overrides (from `pack/base/`, never downloaded) as a partial pack (`pack::assemble_for`:
   every kdh1 checked), imported into the Library (`pack::repair_from`).
 - `pack::repair(dirs, RepairRequest {profile, source?}, progress)`: a pack installed from a file, from the pack file of
