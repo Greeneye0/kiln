@@ -2,8 +2,10 @@
 // Portable bounds/policy helpers shared by the service and hostile-memory regression tests.
 #pragma once
 #include "scan.h"
+#include <array>
 #include <atomic>
 #include <cmath>
+#include <mutex>
 #include <set>
 #include <map>
 #include <thread>
@@ -105,6 +107,108 @@ struct ProfileWriterGate {
             }
         }
     }
+};
+
+// The profiler's own cost, timed on the job threads and judged on the worlds' threads. Each thread times its first
+// runner call and then one in kSampleEvery; a sample stands for the calls since that thread's last one. A window of at
+// least kWindowSeconds is judged per world kind: the samples' mean cost without the dearest tenth (one preempted sample
+// would stand for hundreds of calls), times that world's calls, over that world's steps.
+class ProfileCostGuard {
+public:
+    static constexpr uint32_t kSampleEvery = 256;
+    static constexpr uint32_t kKinds = 3;       // KILN_WORLD_KINDS: server, prediction, client
+    static constexpr size_t kRing = 1024;       // the newest samples of a window
+    static constexpr size_t kMinSamples = 8;    // fewer say nothing: the window goes on
+    static constexpr double kLimitMs = 3.0;     // a step
+    static constexpr double kWindowSeconds = 3.0;
+
+    // Job threads: true when this call is timed; `calls` is then how many it stands for.
+    static bool due(uint32_t& calls) noexcept {
+        thread_local uint32_t since = 0, next = 1;
+        if (++since < next) return false;
+        calls = since;
+        since = 0;
+        next = kSampleEvery;
+        return true;
+    }
+
+    // Job threads: a timed call spent `ticks` in the profiler itself and stands for `calls` calls of a world of `kind`.
+    void sample(uint32_t kind, int64_t ticks, uint32_t calls) noexcept {
+        if (!calls) return;
+        if (kind >= kKinds) kind = 0;
+        const uint64_t t = uint64_t(std::max<int64_t>(0, ticks));
+        const uint64_t c = std::min<uint32_t>(calls, 0xffff);
+        const uint64_t word = std::min<uint64_t>(t, kTickMask) | c << kCallShift;
+        ring_[next_.fetch_add(1, std::memory_order_relaxed) % kRing].store(word, std::memory_order_relaxed);
+        calls_[kind].fetch_add(c, std::memory_order_relaxed);
+    }
+
+    // Under the caller's lock, with no sampling thread of an older session able to matter.
+    void reset(int64_t now) noexcept {
+        std::lock_guard lock(mu_);
+        clear(now);
+    }
+
+    // A world's thread at the start of one of its steps. True when the window that ends here is over the limit;
+    // `ms` is then the cost per step of the dearest world and `seconds` the window's length.
+    bool step(uint32_t kind, int64_t now, int64_t frequency, double& ms, double& seconds) noexcept {
+        if (kind >= kKinds || frequency <= 0) return false;
+        steps_[kind].fetch_add(1, std::memory_order_relaxed);
+        if (double(now - start_.load(std::memory_order_relaxed)) < kWindowSeconds * double(frequency)) return false;
+        std::unique_lock lock(mu_, std::try_to_lock);
+        if (!lock) return false;  // another world's thread is judging
+        const double length = double(now - start_.load(std::memory_order_relaxed)) / double(frequency);
+        if (length < kWindowSeconds) return false;
+        const size_t n = size_t(std::min<uint64_t>(next_.load(std::memory_order_relaxed), kRing));
+        size_t used = 0;
+        for (size_t i = 0; i < n; ++i)
+            if (const uint64_t w = ring_[i].load(std::memory_order_relaxed)) sorted_[used++] = w;
+        if (used < kMinSamples) {
+            if (length > 20 * kWindowSeconds) clear(now);  // next to nothing runs: nothing to guard
+            return false;
+        }
+        std::sort(sorted_.begin(), sorted_.begin() + used,
+                  [](uint64_t a, uint64_t b) { return (a & kTickMask) < (b & kTickMask); });
+        const size_t kept = used - std::max<size_t>(1, used / 10);
+        double ticks = 0, weight = 0;
+        for (size_t i = 0; i < kept; ++i) {
+            const double c = double(sorted_[i] >> kCallShift);
+            ticks += double(sorted_[i] & kTickMask) * c;
+            weight += c;
+        }
+        double worst = 0;
+        bool counted = false;
+        for (uint32_t k = 0; k < kKinds; ++k) {
+            const uint64_t calls = calls_[k].load(std::memory_order_relaxed);
+            const uint64_t steps = steps_[k].load(std::memory_order_relaxed);
+            if (!calls || !steps) continue;
+            counted = true;
+            worst = std::max(worst, ticks / weight * double(calls) / double(steps) * 1000.0 / double(frequency));
+        }
+        if (!counted) return false;  // no step of a world that ran programs yet
+        clear(now);
+        if (worst <= kLimitMs) return false;
+        ms = worst;
+        seconds = length;
+        return true;
+    }
+
+private:
+    static constexpr unsigned kCallShift = 48;  // a sample: calls above, ticks below
+    static constexpr uint64_t kTickMask = (uint64_t(1) << kCallShift) - 1;
+    void clear(int64_t now) noexcept {
+        next_.store(0, std::memory_order_relaxed);
+        for (auto& w : ring_) w.store(0, std::memory_order_relaxed);
+        for (auto& c : calls_) c.store(0, std::memory_order_relaxed);
+        for (auto& s : steps_) s.store(0, std::memory_order_relaxed);
+        start_.store(now, std::memory_order_relaxed);
+    }
+    std::array<std::atomic<uint64_t>, kRing> ring_{};
+    std::array<std::atomic<uint64_t>, kKinds> calls_{}, steps_{};
+    std::atomic<uint64_t> next_{0};
+    std::atomic<int64_t> start_{0};
+    std::array<uint64_t, kRing> sorted_{};  // under mu_
+    std::mutex mu_;
 };
 
 struct SystemOwners {

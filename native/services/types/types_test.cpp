@@ -497,9 +497,88 @@ static void impact_names() {
     CHECK(!r.ok && r.why.find("differs") != std::string::npos, "a field that only copies short names is off (%s)", r.why.c_str());
 }
 
+// The profiler's guard on its own cost (runtime.h), with a counter of 10 MHz as Windows' one.
+static void cost_guard() {
+    constexpr int64_t kHz = 10'000'000, kCheap = 2 /* 200 ns */, kDear = kHz / 30 /* 33 ms */;
+    constexpr uint32_t kEvery = ProfileCostGuard::kSampleEvery;
+    static ProfileCostGuard g;
+    double ms = 0, seconds = 0;
+    const auto samples = [](int n, int64_t ticks, uint32_t kind) {
+        for (int i = 0; i < n; ++i) g.sample(kind, ticks, kEvery);
+    };
+
+    std::thread([] {  // a thread of its own: due() counts per thread
+        uint32_t calls = 0, timed = 0, stood_for = 0;
+        for (uint32_t i = 0; i < 1 + 3 * kEvery; ++i)
+            if (ProfileCostGuard::due(calls)) ++timed, stood_for += calls;
+        CHECK(timed == 4 && stood_for == 1 + 3 * kEvery, "%u calls timed, standing for %u", timed, stood_for);
+    }).join();
+
+    g.reset(0);
+    samples(100, kCheap, 0);
+    for (int i = 0; i < 90; ++i) CHECK(!g.step(0, i, kHz, ms, seconds), "no verdict inside the window");
+    CHECK(!g.step(0, 31 * kHz / 10, kHz, ms, seconds), "cheap calls stay");
+
+    g.reset(0);
+    samples(64, kDear, 0);
+    for (int i = 0; i < 4; ++i) CHECK(!g.step(0, i, kHz, ms, seconds), "no verdict inside the window");
+    CHECK(g.step(0, 31 * kHz / 10, kHz, ms, seconds) && ms > ProfileCostGuard::kLimitMs && seconds > 3.0 && seconds < 3.2,
+          "dear calls: %.1f ms a step over %.1f s", ms, seconds);
+    CHECK(!g.step(0, 70 * kHz / 10, kHz, ms, seconds), "the window after a verdict starts empty");
+
+    g.reset(0);  // a few timed calls during which the thread was not running
+    samples(100, kCheap, 0);
+    samples(5, kHz / 20, 0);
+    for (int i = 0; i < 90; ++i) g.step(0, i, kHz, ms, seconds);
+    CHECK(!g.step(0, 31 * kHz / 10, kHz, ms, seconds), "outliers alone switch nothing off: %.1f ms", ms);
+
+    g.reset(0);  // too few samples say nothing yet
+    samples(int(ProfileCostGuard::kMinSamples) - 1, kDear, 0);
+    CHECK(!g.step(0, 35 * kHz / 10, kHz, ms, seconds), "too few samples");
+    samples(1, kDear, 0);
+    CHECK(g.step(0, 36 * kHz / 10, kHz, ms, seconds), "the window went on until there were enough");
+
+    g.reset(0);  // the server world ran programs, only another world stepped
+    samples(64, kDear, 0);
+    CHECK(!g.step(1, 31 * kHz / 10, kHz, ms, seconds), "no step of a world that ran programs");
+    CHECK(g.step(0, 32 * kHz / 10, kHz, ms, seconds), "its own step judges it");
+
+    g.reset(0);  // a client's two worlds: the dearest one counts
+    samples(64, kDear, 2);
+    CHECK(g.step(2, 31 * kHz / 10, kHz, ms, seconds), "the client world is judged too");
+    CHECK(!g.step(3, 90 * kHz / 10, kHz, ms, seconds) && !g.step(0, 90 * kHz / 10, 0, ms, seconds), "wrong arguments");
+
+    g.reset(0);
+    samples(64, kDear, 0);
+    g.reset(kHz);
+    CHECK(!g.step(0, 5 * kHz, kHz, ms, seconds), "a new start forgets the old samples");
+
+    // 16 job threads sample while a world's thread judges
+    g.reset(0);
+    std::atomic<bool> stop{false};
+    std::atomic<int> started{0};
+    std::vector<std::thread> pool;
+    for (int t = 0; t < 16; ++t)
+        pool.emplace_back([&] {
+            g.sample(0, kDear, kEvery);
+            ++started;
+            while (!stop.load()) g.sample(0, kDear, kEvery);
+        });
+    while (started.load() < 16) std::this_thread::yield();
+    int verdicts = 0;
+    for (int64_t now = 0; now < 20'000'000 * kHz && verdicts < 50; now += kHz) {
+        verdicts += g.step(0, now, kHz, ms, seconds);
+        std::this_thread::yield();
+    }
+    stop = true;
+    for (auto& th : pool) th.join();
+    CHECK(verdicts > 0 && ms > ProfileCostGuard::kLimitMs, "%d verdicts under load", verdicts);
+}
+
 int main(int argc, char** argv) {
     regressions();
     impact_names();
+    cost_guard();
     CHECK(fnv1a("keen::ecs::Health") == 0xdc101091u, "known FNV-1a hash");
     CHECK(system_name("fall_damage_infliction") && !system_name("Fall") && !system_name("a-b"), "system names");
     for (int a = 1; a < argc; ++a) {

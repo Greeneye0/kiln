@@ -109,8 +109,15 @@ GameSystems.TurnAllOn();                                   // release this calle
 - `GameSystems.Hook` hooks the update function's code, so it runs for every world of the process that runs the
   program (on a host: the server world and the client world), and it runs inside any wrap of that program.
 - The profiler measures CPU time summed over every thread (not frame time). `ms / ProfileSeconds` is ms per second.
-- Idle runner cost: two atomic checks per program slice, with no clock reads or metadata lookup. Profiling adds
-  clock reads, guarded job reads and synchronization per timed slice; its measurements include that instrumentation.
+- What it costs. With nothing switched off and the profiler off, no clock is read and no game memory. While a system
+  is switched off, each program slice reads which program it runs (two guarded reads, no system call). While the
+  profiler runs, each slice also takes two clock reads and a few atomic writes; its numbers include that. Through
+  0.2.0-dev.33.37 each of those reads first asked Windows how large the memory region around it was, which in a game
+  with several GB of memory takes milliseconds: `/systems profile on` could stand the game nearly still. The reads are
+  direct now (not yet seen in a real game).
+- The profiler watches its own cost: it times one call in 256 of its own two callbacks, and when that passes 3 ms a
+  step over 3 seconds it switches itself off. It says so once in kiln.log, in `status()`'s detail (which `/systems top`
+  shows) and, when a chat command started it, in a reply to that command (not yet seen in a real game).
 
 ## Events
 ```csharp
@@ -143,7 +150,7 @@ call `Each` only every few steps.
 | `/type <name>` | everyone | fields with offsets, base class, enum values |
 | `/systems`, `/systems find <words>`, `/systems off` | everyone | list systems; `x` marks off ones |
 | `/systems top [n]` | everyone | the profiler's costliest systems |
-| `/systems profile on\|off`, `/systems allon` | admin | start/stop the profiler; release developer tools' disable requests |
+| `/systems profile on\|off`, `/systems allon` | admin | start/stop the profiler (what it costs, and when it switches itself off: [Systems](#systems)); release developer tools' disable requests |
 | `/system <name> on\|off` | admin | request/release disabling an allowed system |
 | `/component <entity> <Component> [path]` | everyone | read a component (all scalar fields, or one) |
 | `/component <entity> <Component> <path> <value>` | admin | checked write |
@@ -202,8 +209,10 @@ refuses a ray or a path request from such a callback (`InsideProgram`).
 Credit: Shrouded Engine Tweaks (MIT) documented these structures; Kiln's implementation is its own.
 
 ## Tests
-- Host: `native/services/types/test-types.sh <server exe> <client exe>` (scanner over both exes);
-  `test-system-hooks.sh` (hook lifetime, a wrapped program's identity, the external runner's answer).
+- Host: `native/services/types/test-types.sh <server exe> <client exe>` (scanner over both exes, the profiler's cost
+  guard); `test-system-hooks.sh` (hook lifetime, a wrapped program's identity, the external runner's answer);
+  `test-types-win.sh` (the runner callbacks and the profiler in a Windows process under Wine);
+  `bench-types-profiler.sh` measures their cost.
 - Unit: `managed/tests/Kiln.Api.Tests/GameValueCodecTests.cs` (checked writes, fail soft).
 - Host: `native/services/types/test-types.sh <server exe> <client exe>` (scanner over both exes).
 - Unit: `managed/tests/Kiln.Api.Tests/GameValueCodecTests.cs` (checked writes, fail soft),
