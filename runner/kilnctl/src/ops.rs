@@ -711,6 +711,15 @@ pub fn update(inst: &Instance, a: UpdateArgs) -> Result<()> {
         println!("== stop");
         stop(inst, None)?;
     }
+    // a step that fails from here on starts the server it stopped again, on the build it still has, and says so
+    let failed = |what: &str, e: anyhow::Error| -> anyhow::Error {
+        if (was_running || via_systemd) && !a.no_start {
+            println!("== start again: {what} failed");
+            after_failure(what, e, || start(inst, via_systemd, a.timeout))
+        } else {
+            e
+        }
+    };
     println!("== backup");
     // A restore cut short right after moving savegame aside leaves save_dir missing: settle it first so the update
     // backs up the real world rather than skipping the backup.
@@ -724,13 +733,20 @@ pub fn update(inst: &Instance, a: UpdateArgs) -> Result<()> {
         Ok(())
     };
     if stopped().is_ok() {
-        let _held = crate::lock::hold()?;
-        if let Some(line) = kiln_manage::server::backup::settle_restore_checked(&inst.dir, &inst.backup_dir, &inst.name, &stopped)? {
+        let _held = crate::lock::hold().map_err(|e| failed("the backup", e))?;
+        if let Some(line) = kiln_manage::server::backup::settle_restore_checked(&inst.dir, &inst.backup_dir, &inst.name, &stopped)
+            .map_err(|e| failed("the backup", e.into()))?
+        {
             println!("note: {line}");
         }
     }
     // the one step of an update that may use the launcher's data root (a backup_dir inside it): the lock for that step
-    let backup = if save_dir(inst).is_dir() { Some({ let _held = crate::lock::hold()?; backup(inst)? }) } else {
+    let backup = if save_dir(inst).is_dir() {
+        Some({
+            let _held = crate::lock::hold().map_err(|e| failed("the backup", e))?;
+            backup(inst).map_err(|e| failed("the backup", e))?
+        })
+    } else {
         println!("no savegame yet; nothing to back up");
         None
     };
@@ -742,9 +758,9 @@ pub fn update(inst: &Instance, a: UpdateArgs) -> Result<()> {
         println!("exe cache {}", p.display());
     }
     println!("== steamcmd");
-    steam::app_update(&inst.dir)?;
+    steam::app_update(&inst.dir).map_err(|e| failed("steamcmd's update", e))?;
     let new_build = steam::buildid(&inst.dir);
-    let new_sha = util::sha256(&inst.exe())?;
+    let new_sha = util::sha256(&inst.exe()).map_err(|e| failed("reading the updated server exe", e))?;
     println!("== Kiln on the new build");
     let report = kiln::sigdb_check(inst, &inst.exe());
     let mut verified = kiln::verified(inst, &new_sha);
@@ -784,6 +800,15 @@ pub fn update(inst: &Instance, a: UpdateArgs) -> Result<()> {
         start(inst, via_systemd, a.timeout)?;
     }
     Ok(())
+}
+
+/// A step of `update` failed after it stopped a running server: `restart` starts it again on the build it still has. The
+/// error says what failed and whether the server runs again (the old build) or stays stopped.
+fn after_failure(what: &str, err: anyhow::Error, restart: impl FnOnce() -> Result<()>) -> anyhow::Error {
+    match restart() {
+        Ok(()) => err.context(format!("{what} failed; the server was started again and runs the build it had before")),
+        Err(e) => err.context(format!("{what} failed, and starting the server again failed too ({e:#}): the server is stopped")),
+    }
 }
 
 fn print_sigdb(report: &Result<kiln::SigdbReport>) {
@@ -1167,5 +1192,25 @@ mod tests {
         assert!(restore.join("savegame/world0.ksd").exists());
         assert!(restore.join("kiln/data/worlds/11111111-2222-4333-8444-555555555555/blobs/ab/ab12.json").exists());
         let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+// The update's failure path runs anywhere: what it says, with a start that works and one that fails.
+#[cfg(test)]
+mod update_failure_tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_step_says_whether_the_server_runs_again() {
+        let mut started = 0;
+        let e = after_failure("steamcmd's update", anyhow::anyhow!("steamcmd exited 8"), || { started += 1; Ok(()) });
+        let said = format!("{e:#}");
+        assert_eq!(started, 1);
+        assert!(said.starts_with("steamcmd's update failed; the server was started again and runs the build it had before"), "{said}");
+        assert!(said.contains("steamcmd exited 8"), "{said}");
+        let e = after_failure("the backup", anyhow::anyhow!("disk full"), || bail!("the port is taken"));
+        let said = format!("{e:#}");
+        assert!(said.contains("the backup failed, and starting the server again failed too (the port is taken): the server is stopped"), "{said}");
+        assert!(said.contains("disk full"), "{said}");
     }
 }
