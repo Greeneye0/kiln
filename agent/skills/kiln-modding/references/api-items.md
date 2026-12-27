@@ -301,3 +301,8 @@ in the server mod's `OnLoad`. On the server tick, pass a backpack snapshot from 
 `await slot.Equip(player, from)` or use `await slot.Unequip(player)`. Check the returned `MoveResult`.
 Use `ExtraEquipmentChangedEvent` for changes, including restores, and supply your own effects. The client
 reads `Items.LocalExtraEquipment`. See Extra equipment slots in `docs/kiln/modding/inventory.md`.
+Cosmetic slots (1.0+, `Kiln.Visuals`): `Visuals.SetSlotLook(slot, VisualSlot.Head)` shows the slot's item in place of the worn one,
+with stats unchanged. Read the link with `Visuals.SlotLookOf(slot)`. Any `Visuals.Set` wins over it.
+`Visuals.AddGliderSlot()` in a server mod's `OnLoad` gives players the slot all mods share (`Visuals.GliderSlot`).
+A `CosmeticBlock` with `CosmeticSlot.Glider` requests it automatically. On a joined client these calls have no effect.
+Worn changes: `PlayerEquipmentChangedEvent`; cosmetic changes: `ExtraEquipmentChangedEvent`.

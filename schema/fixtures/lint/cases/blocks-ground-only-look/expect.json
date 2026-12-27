@@ -68,9 +68,17 @@
     },
     {
       "code": "KL316",
+      "col": 86,
+      "file": "blocks/looks.json",
+      "line": 26,
+      "message": "block \"glow\": its model shows lying on the ground only, not as the wing: a wing is a skinned model. Name one in \"animated\": { \"model\": ... }",
+      "severity": "warning"
+    },
+    {
+      "code": "KL316",
       "col": 101,
       "file": "blocks/looks.json",
-      "line": 28,
+      "line": 29,
       "message": "block \"call\": its model shows lying on the ground only, not in the hand: the game holds a potion in no hand. Give the look a \"carry\" (Kiln then makes a held template with your model; \"None\" holds it plainly), or point \"tweak\": { \"equipment.visualEntity\": ... } at a template of your own",
       "severity": "warning"
     },

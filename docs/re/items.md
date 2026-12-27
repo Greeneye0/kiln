@@ -709,6 +709,22 @@ chained pieces, so a linear `.pdata` dump stops early):
 Callers of equip: `0x144aea` (the handler above), `0x41338`, `0x427fb`, `0xaeb4d`, `0xb6885`, `0xbedeb`, `0x1482bd`
 (`swap_equipment_set_actions`); of unequip: `0x144ac9`, `0xb68a5`. Not traced.
 
+**Cosmetic gliders, server 27410843 and host client 27410447 [dis].** The new item's
+`equipment.slot` is `EquipmentSlotType.Invalid` (0). Its `equipment.placedEntity` is still a wing.
+The server reads the source cell and requested slot from the player's equipment action and calls
+`EquipItem` at `0x147418` in `0x147280`. A client without Kiln goes through the same check.
+The item type comes from the server's item row at +0x104. Explicit slot 22 requires type 35 at
+`0x1b821c` (host `0x41a83c`). Quick equip and automatic equip use slot 24 or higher to ask the game
+to choose. They first call `0x949210` (host `0xeb1720`) and then run the same comparison.
+Even if both sides resolve to 0, `EquipLocationKind` at `0x1b99e0` (host `0x41bff0`) gives type 0
+no location. The check at `0x1b8247` (host `0x41a867`) refuses it with 0x11 before any move or selection.
+
+The server's automatic calls at `0xb0548` and `0xc07cb` pass 24. Calls at `0x421b0`, `0x43673`,
+`0xb826e` and `0x14ac9d` also enter `EquipItem` (`0x1b80f0`, host `0x41a710`). All direct calls
+to `SelectEquipment` (`0x1b5b70`) are inside that function or unequip (`0x1bcdf0`). Thus picking
+up the item gives no separate route to select it as a glider. This is a code reading. A live pickup,
+quick equip and a joined player's request are still to be checked.
+
 **What Kiln does (kiln.items v5, `native/services/items/equip.cpp`).** Because equip and unequip read the player from the
 running program's current entity, they cannot run inside the system program `kiln_items` (no current entity there).
 kiln.items registers a second program through kiln.world, `kiln_items_equip`: an entity program (read `PlayerInput`,

@@ -58,6 +58,7 @@ public sealed unsafe class GliderWingFollowsItemTests : FakeTableTest
     [Theory]
     [InlineData("Tool_Glider_T1", false)]
     [InlineData("Tool_Glider_T4_REWARD", false)]
+    [InlineData("Tool_Glider_Hangar", true)]
     [InlineData("Base_Item", true)]
     public void A_gliders_wing_is_not_a_placed_thing_that_gets_lost(string starter, bool placed)
     {

@@ -310,10 +310,13 @@ test("what a setting controls is drawn under it in the class's order, two indent
   expect(rows(form({ schema: water, filter: "s" }))).toEqual(["spray", "-drops", "last"]);
 });
 
-test("a turned arrow shows the rows greyed or puts them away, until its setting has another value", () => {
-  const peek = form({ schema: water, folds: kept("motion", true, false) });
-  expect(rows(peek)).toEqual(["vmotion", "-early", "->spray", "between", "last"]);
-  expect(row(peek, "early")).toContain("Only with Motion: On");
+test("an arrow whose rows are not used is a hint, a turned one puts them away until its setting has another value", () => {
+  const button = '<button type="button" class="k-sform-arrow"';
+  expect(form({ schema: water })).not.toContain(button);
+  const used = form({ schema: water, values: { motion: true } });
+  expect(row(used, "motion")).toContain(button);
+  expect(row(used, "spray")).not.toContain(button);
+  expect(row(form({ schema: water, values: { motion: true }, folds: kept("motion", false, true) }), "motion")).toContain(button);
   expect(rows(form({ schema: water, values: { motion: true, spray: true }, folds: kept("motion", false, true) }))).toEqual([">motion", "between", "last"]);
   const folds = kept("motion", false, true);
   expect(rows(form({ schema: water, folds }))).toEqual([">motion", "between", "last"]);

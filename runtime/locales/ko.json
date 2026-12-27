@@ -3,6 +3,8 @@
     "steps": "플레이어 {0} · 기류가 달랐던 단계 수는 {1}입니다."
   },
   "equipment_manager": {
+    "cosmetic_glider": "외형용 글라이더",
+    "appearance": "외형",
     "right_click_to_unequip": "우클릭하면 해제됩니다.",
     "more_slots": "추가 칸: {0}",
     "reach_slots": "오른쪽 스틱을 누르면 이 칸을 선택할 수 있습니다."

@@ -47,6 +47,7 @@ parking, travel and trust limits.
 For a visible slot on the Character tab, use [`Items.RegisterEquipmentSlot`](../modding/inventory.md#extra-equipment-slots).
 The server moves one item at a time and raises `ExtraEquipmentChangedEvent`. A game client reads its own
 copy with `Items.LocalExtraEquipment`. Extra slots share the storage budget and grant no automatic effects.
+Since 1.0 [`Visuals.SetSlotLook`](visuals.md#show-an-extra-slots-item-since-10) shows a slot's item on the player.
 
 ## Give straight into equipment (since 0.2.0-dev.30.6)
 

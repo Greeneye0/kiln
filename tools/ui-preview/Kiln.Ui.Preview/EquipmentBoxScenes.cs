@@ -10,7 +10,11 @@ internal static unsafe class EquipmentBoxScenes
     /// <summary><paramref name="slots"/> sample slots (up to 32) on the Character page. <paramref name="focus"/>: the boxes
     /// have the controller; <paramref name="hover"/>: the pointer rests on the box at this place; <paramref name="german"/>:
     /// Kiln's texts in German; <paramref name="gameUi"/>: the size of the game's own UI (1.25: a quarter larger).</summary>
-    public static void Page(PlateRun r, int slots, bool focus = false, int? hover = null, bool german = false, float gameUi = 1)
+    public static void Page(PlateRun r, int slots, bool focus = false, int? hover = null, bool german = false, float gameUi = 1) =>
+        Page(r, EquipmentScenes.Sample(slots, fits: true), focus, hover, german, gameUi);
+
+    /// <summary>The same with a sheet of its own.</summary>
+    public static void Page(PlateRun r, EquipmentSheet sheet, bool focus = false, int? hover = null, bool german = false, float gameUi = 1)
     {
         var (tab, current, texts, look) = (EquipmentPanel.CharacterTab, EquipmentPanel.CurrentScreen, KilnText.Directory, PlayerLook.Current);
         var screen = new GameScreen(GameUiState.Play, HudScreen.Character, ScreenKind.Character, 0, null, 0, 1);
@@ -44,7 +48,7 @@ internal static unsafe class EquipmentBoxScenes
             return s with { PixelsPerUnit = s.PixelsPerUnit * gameUi, CanvasWidth = w / gameUi, CanvasHeight = h / gameUi, FromGame = true };
         };
         EquipmentOverlayHost.Install(static () => default);  // the player's Equipment Manager is on
-        PlayerStorageMirror.ReceiveSheet(EquipmentScenes.Sample(slots, fits: true));
+        PlayerStorageMirror.ReceiveSheet(sheet);
         EquipmentBoxes.Tick(screen, true);
         if (focus) EquipmentBoxes.Current?.Focus(true);
         Plates.Mouse(-1000, -1000, 0);
@@ -52,7 +56,7 @@ internal static unsafe class EquipmentBoxScenes
         if (EquipmentBoxes.Drawn == null) r.Notes.Add("no boxes drawn");
         else if (hover is { } at)
         {
-            var box = EquipmentBoxes.Place(r.W, r.H, EquipmentBoxes.GameScale(), slots)[at].Box;
+            var box = EquipmentBoxes.Place(r.W, r.H, EquipmentBoxes.GameScale(), sheet.Slots.Length)[at].Box;
             Plates.Mouse(box.X + box.W / 2, box.Y + box.H / 2, 0);
             r.Settle(2);
         }

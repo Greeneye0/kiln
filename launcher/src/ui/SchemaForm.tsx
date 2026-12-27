@@ -7,7 +7,8 @@
 // A setting that is not used now ([ShowWhen], `showWhen`) is hidden, or kept greyed out with a short hint
 // (`greyed`); it follows the values in the form. A section's head opens and closes it ([Collapsed]: it starts closed) where the
 // form has more than one group. What a setting controls is drawn right under it, indented, and the setting has an arrow before
-// its name that says whether something shows there; it follows the values and can be turned. None of it changes a value; a filter shows every match, open and never left out.
+// its name that says whether something shows there; it follows the values, and a click puts away what the values use, or gets it back.
+// None of it changes a value; a filter shows every match, open and never left out.
 // The form never writes: it calls onChange(path, value) / onReset(path) and the page saves (config_set).
 import { ChevronDown, ChevronRight, Plus, X } from "lucide-react";
 import { Component, createRef, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
@@ -189,7 +190,7 @@ interface Row {
   needs: ShowWhen | null;
   /** How many settings it is under (at most 2: further ones are not further in). */
   depth: number;
-  /** Others are drawn under it: whether one shows now, and what a click on the arrow makes of it (null: they always show). */
+  /** Others are drawn under it: whether one shows now, and what a click on the arrow makes of it (null: they always show, or the values use none). */
   arrow?: { shows: boolean; turn: boolean | null; applies: boolean };
 }
 
@@ -351,7 +352,7 @@ export function SchemaForm({ schema, conditionEntries, values, onChange, onReset
         states.set(e.path, s);
       }
       if (!f) for (const s of states.values())
-        if (s.parent) s.parent.row.arrow ??= { shows: s.parent.shows, turn: s.parent.closable ? false : s.parent.openable ? true : null, applies: s.parent.applies };
+        if (s.parent) s.parent.row.arrow ??= { shows: s.parent.shows, turn: s.parent.closable ? false : s.parent.openable && s.parent.applies ? true : null, applies: s.parent.applies };
       return { section, rows: [...states.values()].filter((s) => s.drawn).map((s) => s.row) };
     });
     return { groups: groups.filter((g) => g.rows.length), away };
@@ -369,8 +370,8 @@ export function SchemaForm({ schema, conditionEntries, values, onChange, onReset
     return typeof kept === "boolean" ? kept : section?.collapsed !== true;
   };
   const turn = (e: SnapshotEntry, { turn: to, applies }: NonNullable<Row["arrow"]>) => {
-    if (to === applies) open.delete(arrowKey(schema, e.path));  // as it is by itself
-    else open.set(arrowKey(schema, e.path), { open: !!to, at: JSON.stringify(shownValue(e, values, draft)) });
+    if (to === false && applies) open.set(arrowKey(schema, e.path), { open: false, at: JSON.stringify(shownValue(e, values, draft)) });
+    else open.delete(arrowKey(schema, e.path));  // as it is by itself
     redraw((n) => n + 1);
   };
   const reveal = (path: string) => {

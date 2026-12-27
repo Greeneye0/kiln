@@ -201,6 +201,20 @@ real input InputEvade: actions [Ability_Movement_Dodge ActionEvade item (none)],
 ```
 The glider comes from the equipment slot, as the code says (`0x1444a0` with `EquipmentSlot.Glider`). Item use from the main action and quick use keys did not start on this character: a gate in `0xb1410` stays closed, and which one was not traced. Consumption after the trigger was run instead by writing the used item into the trigger context as the game does: 5 mushrooms to 4 through `actor_apply_buff`, the buff in the food slot.
 
+### The wing and its streaks (client 27410447, game data)
+
+The player flies using the worn glider's `gliderConfig`. The server spawns the wing named by
+`equipment.placedEntity` at the start of the glide. A cosmetic swap changes that wing and its sound.
+The wing's program `3b2abe6c-be46-4fb9-a8fa-926f960363bd` runs while the player is in `HangGliding`.
+It keeps renewing one hidden, unsaved 50 ms buff on the player, using one of the 16 general buff places.
+The wing's `GliderTier` (setting `85556d01`, config `0xde60ff50`) selects tiers 0 through 3.
+Meteoric Descent selects a fifth buff. An unmatched tier or the end of the glide removes the wing.
+
+All five buffs have no program and no stat values. Their only effect is `whileApplied` on both hands and
+both feet, using `cb7d5c91-cf74-482a-a5df-6e9488f12876` with different colours and strengths. None of
+the other 571 programs references these buffs. The wing program changes no flight, stamina or damage
+values. This check covers the programs and buff data. Native references to the buff ids were not surveyed.
+
 ## Ready for gameplay and the client's area latch (0.2.0-dev.32.12) **[dis] [refl]**
 Asked for Greeneye's Hollow Halls (its loading screen during a journey waits for the client's "ready for gameplay" byte):
 is `PlayerStateId.IsReadyForGameplay` that byte? **No: it is the server's verdict built from it**, later on the way up

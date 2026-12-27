@@ -21,17 +21,19 @@ internal static partial class Compiler
                                    "(docs/kiln/modding/item-blocks.md, \"A glider's wing\")";
 
     /// <summary>The wing of a glider block's look. Returns what a block that looks like this one shows.</summary>
-    private static WingOf ApplyWing(Draft d, ItemBlock b)
+    private static WingOf ApplyWing(Draft d, ItemBlock b) =>
+        ApplyWing(d, b.Visual is { } part ? d.Ctx.Part(part, "visual") : null, PartOwner(b.Visual?.Name, d.Ctx.Mod.Id), b.Tweak, "visual");
+
+    /// <summary>The same for any block whose item opens a wing: <paramref name="look"/> is its look (null: the starter's), read from
+    /// <paramref name="path"/>, and <paramref name="owner"/> the mod that wrote it.</summary>
+    private static WingOf ApplyWing(Draft d, VisualBlock? look, string owner, FieldValues tweak, string path)
     {
         var ctx = d.Ctx;
         var starter = new WingOf(Guid.Empty, d.Starter);
         // the block's own tweak goes over its look, as everywhere
-        var tweaked = b.Tweak.Json.FirstOrDefault(x => x.Key == WingField).Value;
+        var tweaked = tweak.Json.FirstOrDefault(x => x.Key == WingField).Value;
         var after = tweaked is JsonValue tv && tv.TryGetValue<string>(out var text) && Guid.TryParse(text, out var own) ? new WingOf(own, null) : null;
-        if (b.Visual is not { } part) return after ?? starter;
-        const string path = "visual";
-        var v = ctx.Part(part, path);
-        var owner = PartOwner(part.Name, ctx.Mod.Id);
+        if (look is not { } v) return after ?? starter;
         if (v.Animated == null && v.Model != null && tweaked == null)
             ctx.Warn($"{path}.model", (Guid.TryParse(v.Model, out _) ? "this model does not become the wing: it shows where the item lies on the ground. " : "this does not change the wing: for another glider's wing say like. ") + OwnWing);
         var like = v.Like is { } l && v.Animated == null ? LikedWing(ctx, l, $"{path}.like") : null;
@@ -39,7 +41,7 @@ internal static partial class Compiler
         {
             if (like == null || like.GameItem == d.Starter) return after ?? starter;
             if (like.GameItem == null) d.Refs[WingField] = like.Template.ToString();
-            else GameWing(d, like.GameItem, template: null, tweaked != null);
+            else GameWing(d, like.GameItem, template: null, tweaked != null, path);
             return after ?? like;
         }
 
@@ -48,6 +50,14 @@ internal static partial class Compiler
         var guid = BlockIds.Derive(mod.Id, "template", $"{d.Key}.wing");
         // "item:": the template that item places
         var from = like is { GameItem: null } ? like.Template.ToString() : "item:" + d.Starter;
+        if (like?.GameItem is { } source && GameGliders.Known(source))
+        {
+            // A model and graph alone would leave the starter's GliderTier (streaks) and sound.
+            // Only clone known wings here. Other items still need GameWing's live equipment check.
+            from = "item:" + source;
+            d.Low.Json["wingLike"] = source;
+            like = null;  // no late patch on top of this copy
+        }
         var fields = new JsonObject();
         var add = new List<string>();
         var json = new JsonObject { ["template"] = name, ["guid"] = guid.ToString(), ["base"] = from };
@@ -72,7 +82,7 @@ internal static partial class Compiler
             d.Low.AfterCommit(() =>
             {
                 foreach (var field in MachineLocalPaths) ContentSync.MarkMachineLocal("templates", guid, field);
-                if (cooked) BlockRuntime.AddReady(mod, _ => CheckWingSkeleton(mod, block, name, model, a.Model!, graph));
+                if (cooked) BlockRuntime.AddReady(mod, _ => CheckWingSkeleton(mod, $"{block}, {path}", name, model, a.Model!, graph));
             });
         }
         if (v.Vfx is { } vfx)
@@ -87,7 +97,7 @@ internal static partial class Compiler
         d.Low.Clone("templates", guid, name, from, fields, addComponents: add.Count == 0 ? null : add);
         d.Refs[WingField] = guid.ToString();
         d.Low.Json["wing"] = json;
-        if (like?.GameItem is { } game && game != d.Starter) GameWing(d, game, name, tweaked != null);
+        if (like?.GameItem is { } game && game != d.Starter) GameWing(d, game, name, tweaked != null, path);
         return after ?? new WingOf(guid, null);
     }
 
@@ -103,7 +113,7 @@ internal static partial class Compiler
     private static string NoGlider(string name) => $"\"{name}\" is no glider: the item takes its look on the ground and its icon, and the wing stays the starter's";
 
     // A look like a game glider, once the game's items are there: the item points at that glider's wing, or its own copy (template) takes that wing's model and graph.
-    private static void GameWing(Draft d, string item, string? template, bool tweaked)
+    private static void GameWing(Draft d, string item, string? template, bool tweaked, string path)
     {
         var (mod, block, game) = (d.Ctx.Mod, d.Ctx.Block, d.Game);
         d.Low.Json["wingLike"] = item;
@@ -113,11 +123,11 @@ internal static partial class Compiler
             try { row = ReadWing(item); }
             catch (Exception e) when (e is KeyNotFoundException or ArgumentException or InvalidOperationException or NotSupportedException)
             {
-                problem($"block {block}, visual.like: the game's data could not be read: {e.Message}");
+                problem($"block {block}, {path}.like: the game's data could not be read: {e.Message}");
                 return;
             }
-            if (row == null) problem($"block {block}, visual.like: {RunningGame.NoNamed("item", item)}");
-            else if (!row.Glider || row.Template == Guid.Empty) WarnWing(mod, $"{block}, visual.like: {NoGlider(item)}");
+            if (row == null) problem($"block {block}, {path}.like: {RunningGame.NoNamed("item", item)}");
+            else if (!row.Glider || row.Template == Guid.Empty) WarnWing(mod, $"{block}, {path}.like: {NoGlider(item)}");
             else if (template != null)
             {
                 if (row.Model != Guid.Empty && row.Graph != Guid.Empty)
@@ -128,21 +138,21 @@ internal static partial class Compiler
     }
 
     // The game poses a model only when its skeleton is the graph's (docs/kiln/modding/models.md): on another one the wing would stand still or not show.
-    private static void CheckWingSkeleton(ModBlocks mod, string block, string template, Guid model, string written, Guid graph)
+    private static void CheckWingSkeleton(ModBlocks mod, string look, string template, Guid model, string written, Guid graph)
     {
         if (!FurnitureMotion.Draws()) return;   // a dedicated server draws no wing
         try
         {
             if (graph == Guid.Empty) graph = WingGraphOf(template);
             if (graph == Guid.Empty || WingSkeleton(graph, GraphType) is not { } wants || WingSkeleton(model, ModelType) is not { } has || wants == has) return;
-            WarnWing(mod, $"{block}, visual.animated.model: \"{written}\" " + (has == Guid.Empty ? "has no skeleton" : $"is made on the skeleton {has}") +
+            WarnWing(mod, $"{look}.animated.model: \"{written}\" " + (has == Guid.Empty ? "has no skeleton" : $"is made on the skeleton {has}") +
                           $", and the wing's animation graph moves the skeleton {wants}: the game would not pose it. Give its model step in assets/cook.json " +
                           $"\"skeleton\": \"@wing\", with the input \"wing\": {{ \"type\": \"keen::ModelHierarchyResource\", \"guid\": \"{wants}\" }}, or give animated a graph made for the model's own skeleton");
         }
         catch (Exception e) when (e is KeyNotFoundException or ArgumentException or InvalidOperationException or NotSupportedException or InvalidDataException or InvalidCastException)
         {
             // only a check: what can't be read here is not wrong
-            BlocksBridge.Log(LogLevel.Info, $"blocks: {mod.Id}: {block}: the skeleton of its wing could not be compared ({e.Message})");
+            BlocksBridge.Log(LogLevel.Info, $"blocks: {mod.Id}: {look}: the skeleton of its wing could not be compared ({e.Message})");
         }
     }
 

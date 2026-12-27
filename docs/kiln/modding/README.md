@@ -188,7 +188,7 @@ first). `mods/samples/build.sh` builds the loader samples (`SampleLib`, `SampleC
 | `MaterialTweaks` | how hard the game's building materials are to dig, changed on the server only (`clients: none`) |
 | `SurfaceSample` | building materials that look like their own (Moss Brick, Rune Stone, snowy logs), textures made by a script |
 | `TerrainSample` | terrain of a mod's own (glacier ore veins, packed snow), dug with the game's tools |
-| `CosmeticSample` | a hood and a cape for the vanity slots on models made by a script: a rigid model on a joint, a `Female` morph target, a game item's look |
+| `CosmeticSample` | a hood and a cape for the vanity slots on models made by a script: a rigid model on a joint, a `Female` morph target, a game item's look, a cosmetic glider |
 | `UiBlocks` | UI blocks: a settings window (F8 and the pause menu) on the mod's own config, a HUD line, buttons that cast an ability and apply an effect |
 | `ScreenEffects` | screen-effect blocks: a cold tint while frozen, a white flash, a red pulse on each Bleeding tick |
 | `VfxSample` | VFX blocks: an original particle effect, a light and a game VFX by name, each on a key, and a spell that uses them |

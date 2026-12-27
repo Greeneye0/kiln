@@ -44,6 +44,8 @@ public sealed unsafe partial class SettingsRestoreAndHistoryTests
         page.Rows.Where(r => r.Key.StartsWith(LampMod + "/" + section, StringComparison.Ordinal))
             .Select(r => new string('-', r.Depth) + (r.Arrow is { } down ? down ? "v" : ">" : "") + r.Key[(LampMod.Length + 1 + section.Length)..]).ToArray();
 
+    private static bool Turns(PageSettings page, string path) => page.Rows.Single(r => r.Key == LampMod + "/" + path).Turns;
+
     // a click on that row's arrow, and the frame after it
     private void Turn(PageSettings page, ShellPageContext ctx, string path)
     {
@@ -86,28 +88,27 @@ public sealed unsafe partial class SettingsRestoreAndHistoryTests
     }
 
     [Fact]
-    public void The_arrow_puts_rows_away_and_shows_them_greyed_until_its_setting_changes()
+    public void The_arrow_puts_away_what_the_values_use_and_gets_it_back_until_its_setting_changes()
     {
         var (page, ctx, config, _, mod) = OpenLamps<TreeSection>();
         try
         {
             LampFrame(page, ctx);
             var before = File.ReadAllText(config.FilePath);
+            Assert.Equal(["enabled", ">motion", "between", "last"], Drawn(page));
+            Assert.False(Turns(page, "motion"));  // the picked option uses nothing under it: a hint, no way to open it
+
+            config.Set("motion", true);
+            LampFrame(page, ctx);
+            Assert.Equal(["enabled", "vmotion", "-early", "->spray", "between", "last"], Drawn(page));
+            Assert.True(Turns(page, "motion"));
+            Assert.False(Turns(page, "spray"));
+            Turn(page, ctx, "motion");
+            Assert.Equal(["enabled", ">motion", "between", "last"], Drawn(page));
             Turn(page, ctx, "motion");
             Assert.Equal(["enabled", "vmotion", "-early", "->spray", "between", "last"], Drawn(page));
-            Assert.True(Greyed("early") && Greyed("spray"));
-            Assert.False(Changeable("early") || Changeable("spray"));
-            Turn(page, ctx, "spray");  // one level further, greyed too
-            Assert.Equal(["enabled", "vmotion", "-early", "-vspray", "-->drops", "between", "last"], Drawn(page));
-            Turn(page, ctx, "motion");
-            Assert.Equal(["enabled", ">motion", "between", "last"], Drawn(page));
-
-            config.Set("motion", true);  // by itself again, and the rows can be changed
-            LampFrame(page, ctx);
-            Assert.Contains("vmotion", Drawn(page));
             Assert.True(Changeable("early"));
             Turn(page, ctx, "motion");
-            Assert.Equal(["enabled", ">motion", "between", "last"], Drawn(page));
             config.Set("early", true);  // another setting's value does not open it
             LampFrame(page, ctx);
             Assert.Contains(">motion", Drawn(page));
@@ -165,16 +166,20 @@ public sealed unsafe partial class SettingsRestoreAndHistoryTests
         }
         finally { CloseLamps(mod); }
 
-        var (grey, greyCtx, _, _, greyMod) = OpenLamps<GreyTreeConfig>();
+        var (grey, greyCtx, greyConfig, _, greyMod) = OpenLamps<GreyTreeConfig>();
         try
         {
             LampFrame(grey, greyCtx);
             Assert.Equal(["vglow", "-seed", "vmist", "-fog"], Drawn(grey));
-            Assert.False(grey.Rows[0].Turns);  // nothing it could put away
-            Turn(grey, greyCtx, "mist");
+            Assert.False(Turns(grey, "glow"));  // nothing it could put away
+            Assert.False(Turns(grey, "mist"));  // haze is not used
+            greyConfig.Set("mist", true);
+            LampFrame(grey, greyCtx);
             Assert.Equal(["vglow", "-seed", "vmist", "-fog", "-haze"], Drawn(grey));
             Turn(grey, greyCtx, "mist");
             Assert.Equal(["vglow", "-seed", "vmist", "-fog"], Drawn(grey));
+            Turn(grey, greyCtx, "mist");
+            Assert.Equal(["vglow", "-seed", "vmist", "-fog", "-haze"], Drawn(grey));
         }
         finally { CloseLamps(greyMod); }
     }
