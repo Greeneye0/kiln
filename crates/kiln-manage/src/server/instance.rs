@@ -552,32 +552,54 @@ pub(crate) fn delete_own_files(s: &ServerInstance, dir: &Path, others: &[ServerI
         // A world may live outside its server folder, including in another
         // server's prefix. Resolve it before removing anything, while links work.
         let save = super::reset::world_save_dir(o)?;
-        for path in [o.dir.clone(), o.prefix.clone(), o.backups(), Some(save)].into_iter().flatten() {
-            protected.push((o, path));
+        for path in [o.dir.clone(), o.prefix.clone(), o.backups()].into_iter().flatten() {
+            protected.push((o, path, false));
         }
+        // A world owns its contents too, even when only a subfolder would go.
+        protected.push((o, save, true));
     }
-    let user_of = |p: &Path| protected.iter().find(|(_, q)| within(q, p)).map(|(o, _)| *o);
+    let user_of = |p: &Path| protected.iter()
+        .find(|(_, q, world)| within(q, p) || (*world && within(p, q)))
+        .map(|(o, _, _)| *o);
     if let Some(o) = user_of(dir) {
-        return Err(Error::new(ErrorCode::Refused, format!("{} keeps files in this server's folder ({}); nothing was deleted", o.name, dir.display())));
+        return Err(Error::new(ErrorCode::Refused, format!("Removing {} would delete files of {}. Nothing was deleted.", dir.display(), o.name)));
     }
     let remove = |p: &Path| std::fs::remove_dir_all(p).map_err(crate::util::io_at(p, "deleting"));
     let prefix = s.prefix.as_deref().filter(|p| *p == crate::util::with_suffix(dir, ".pfx")
         && p.is_dir() && user_of(p).is_none() && !in_steam_library(p));
+    // A recursive removal must not bypass the checks for what stays.
+    let keep = |p: &Path| Error::new(ErrorCode::Refused, format!(
+        "Removing this server would also delete {}. Move it out of the folder first. Nothing was deleted.", p.display()));
+    if prefix.is_none() && let Some(p) = s.prefix.as_deref() && p.is_dir() && within(p, dir) {
+        return Err(keep(p));
+    }
     let mut owned = Vec::new();
-    let backups = s.backups().filter(|b| b.is_dir() && !in_steam_library(b));
+    let backups = s.backups().filter(|b| b.is_dir());
+    let nested = backups.as_ref().is_some_and(|b| within(b, dir) || prefix.is_some_and(|p| within(b, p)));
+    let backups = match backups {
+        Some(b) if in_steam_library(&b) => {
+            if nested { return Err(keep(&b)); }
+            None
+        }
+        other => other,
+    };
     if let Some(b) = &backups {
         // Even a default folder may still hold another server's copies after
         // its record was removed. Never infer ownership from the folder alone.
         for e in std::fs::read_dir(b).map_err(crate::util::io_at(b, "reading"))? {
             let e = e.map_err(crate::util::io_at(b, "reading"))?;
-            let name = e.file_name();
-            let Some(name) = name.to_str().filter(|n| own_backup(&s.id, n)) else { continue };
             let p = e.path();
-            let meta = p.symlink_metadata().map_err(crate::util::io_at(&p, "reading"))?;
-            if !crate::util::is_link_path(&p, &meta) && user_of(&p).is_none()
-                && (if name.ends_with(".tar.gz") { meta.is_file() } else { meta.is_dir() })
-            {
-                owned.push((p, meta.is_dir()));
+            if let Some(name) = e.file_name().to_str().filter(|n| own_backup(&s.id, n)) {
+                let meta = p.symlink_metadata().map_err(crate::util::io_at(&p, "reading"))?;
+                if !crate::util::is_link_path(&p, &meta) && user_of(&p).is_none()
+                    && (if name.ends_with(".tar.gz") { meta.is_file() } else { meta.is_dir() })
+                {
+                    owned.push((p, meta.is_dir()));
+                    continue;
+                }
+            }
+            if nested {
+                return Err(keep(&p));
             }
         }
     }
@@ -1173,6 +1195,58 @@ mod delete_tests {
             serde_json::json!({"saveDirectory": world}).to_string()).unwrap();
         assert!(delete_own_files(&a, a.local_dir().unwrap(), &[b]).is_err());
         assert!(world.join("world").is_file());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn review_nested_backups_survive_recursive_removal() {
+        for below_prefix in [false, true] {
+            let root = scratch("nested-backups");
+            let mut s = fake_instance(&root, ServerRunner::Kilnctl);
+            let dir = s.local_dir().unwrap().to_owned();
+            let prefix = crate::util::with_suffix(&dir, ".pfx");
+            let backups = if below_prefix { &prefix } else { &dir }.join("backups");
+            s.prefix = Some(prefix.clone());
+            s.backup_dir = Some(backups.clone());
+            std::fs::create_dir_all(&backups).unwrap();
+            let own = backups.join("local-savegame-20261226-010000Z.tar.gz");
+            let other = backups.join("forgotten-savegame-20261226-010000Z.tar.gz");
+            std::fs::write(&own, b"own").unwrap();
+            std::fs::write(&other, b"other").unwrap();
+            let result = delete_own_files(&s, &dir, &[]);
+            assert!(dir.is_dir() && own.is_file() && other.is_file(), "nested backups removed in {}", backups.display());
+            assert_eq!(result.unwrap_err().code, ErrorCode::Refused);
+            std::fs::remove_file(other).unwrap();
+            delete_own_files(&s, &dir, &[]).unwrap();
+            assert!(!dir.exists() && !prefix.exists());
+            std::fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    #[test]
+    fn review_nested_custom_prefix_stays() {
+        let root = scratch("nested-prefix");
+        let mut s = fake_instance(&root, ServerRunner::Kilnctl);
+        let prefix = s.local_dir().unwrap().join("custom");
+        std::fs::create_dir_all(&prefix).unwrap();
+        s.prefix = Some(prefix.clone());
+        let result = delete_own_files(&s, s.local_dir().unwrap(), &[]);
+        assert!(prefix.is_dir());
+        assert_eq!(result.unwrap_err().code, ErrorCode::Refused);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn review_removal_keeps_subfolders_of_another_world() {
+        let root = scratch("inside-world");
+        let a = fake_instance(&root.join("world"), ServerRunner::Kilnctl);
+        let mut b = fake_instance(&root.join("two"), ServerRunner::Kilnctl);
+        b.id = "b".into();
+        std::fs::write(b.local_dir().unwrap().join(super::super::game::CONFIG),
+            serde_json::json!({"saveDirectory": root.join("world")}).to_string()).unwrap();
+        let result = delete_own_files(&a, a.local_dir().unwrap(), &[b]);
+        assert!(a.local_dir().unwrap().is_dir());
+        assert_eq!(result.unwrap_err().code, ErrorCode::Refused);
         std::fs::remove_dir_all(root).unwrap();
     }
 
