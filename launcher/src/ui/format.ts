@@ -116,7 +116,7 @@ function importText(k: KilnError): string {
         case "sevenzSize":
         case "rarSize":
         case "nexusUnpacked":
-          if (typeof d.limitMiB === "number") return t("errors.importLimit." + d.importLimit, { limit: d.limitMiB });
+          if (typeof d.limitMiB === "number") return t(`errors.importLimit.${d.importLimit}`, { limit: d.limitMiB });
           break;
         case "nexusDownload":
           if (typeof d.limitGiB === "number") return t("errors.importLimit.nexusDownload", { limit: d.limitGiB });

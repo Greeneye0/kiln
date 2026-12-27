@@ -83,6 +83,11 @@ test("errorText translates structured disk space and import limit refusals in th
   expect(errorText({ code: "io", message: "Kiln needs 5.0 GB of free disk space, but only 0 B is free." }))
     .toContain("Nicht genug freier Speicherplatz");
 
+  expect(errorText({ code: "refused", message: "This archive would unpack to more than 8192 MiB, the limit for a download of this size." }))
+    .toBe(loadLocale("de")["errors.importLimit.nexusUnpacked"].replace("{limit}", "8192"));
+  expect(errorText({ code: "refused", message: "raw", detail: { importLimit: "nexusDownload", limitGiB: 128 } }))
+    .toContain("128 GiB");
+
   // Unknown detail falls back cleanly to backend message.
   expect(errorText({ code: "refused", message: "Something else", detail: { importLimit: "unknownKind" } }))
     .toBe("Something else");
