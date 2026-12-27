@@ -583,6 +583,7 @@ void test_far_drop_moves_to_player(bool roster_fails) {
         if (e.has_zone) e.pos.x = 1;
     run_step();
     const auto table = host::table();
+    CHECK(table->rows.size() == 101 && table->find(1) && table->find(3000));
     CHECK(std::all_of(table->rows.begin(), table->rows.end(), [](const Row& row) {
         return row.key.entity == 1 || row.position[0] == 1;
     }));
@@ -613,13 +614,14 @@ void test_same_id_after_lost_history() {
     CHECK(host::table()->find(2000)->key.life_serial != now->find(2000)->key.life_serial);
 }
 
-void test_first_visit_and_cancel() {
+void test_first_visit_and_cancel(bool roster_fails) {
     using namespace kiln::decisions;
     namespace producer = kiln::decisions::pickup_producer;
     FakeWorld fw;
     setup_service(fw, true);
     run_step();
     fw.add_player(1, 10, fw.step, 0, 0, 0);
+    fw.list_unavailable = roster_fails;
     fw.add_drop(2000, 100, 1, 0, 0);
     auto& d = fw.entities.at(2000);
     d.range_buf[1] = 1;
@@ -651,6 +653,7 @@ void test_first_visit_and_cancel() {
         return r;
     };
     d_window_begin(fw.epoch, fw.step);
+    CHECK(host::table()->find(1) && host::table()->find(1)->key.player_handle == 10);
     CHECK(exposures.visit(visit, b) == pickup::Visit::Refuse);
     d_window_end(fw.epoch, fw.step);
     const auto r = next_request();
@@ -705,7 +708,8 @@ int main() {
     test_far_drop_moves_to_player(false);
     test_far_drop_moves_to_player(true);
     test_same_id_after_lost_history();
-    test_first_visit_and_cancel();
+    test_first_visit_and_cancel(false);
+    test_first_visit_and_cancel(true);
     test_budget_overflow_and_recovery();
     std::printf("pickup_discover_test: %d PASS, %d FAIL\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

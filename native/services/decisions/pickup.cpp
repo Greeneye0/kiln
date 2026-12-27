@@ -261,9 +261,20 @@ void discover(uint64_t epoch, uint64_t step, std::vector<uint32_t>& wanted,
         KilnPlayer players[32]{};
         uint32_t n = 0;
         for (auto& pl : players) pl.size = sizeof pl;
-        g_players->list(0, players, 32, &n);  // even a partial list can name receivers
+        const auto status = g_players->list(0, players, 32, &n);  // even a partial list can name receivers
         for (uint32_t i = 0; i < std::min<uint32_t>(n, 32); ++i)
             if (players[i].state == KILN_PLAYER_IN_GAME && players[i].entity) wanted.push_back(players[i].entity);
+        // A failed/truncated list must not hide a receiver still readable by id. The standard player
+        // entity is slot + 1 (six slot bits). Metadata still requires the live record and its session.
+        if (status != KILN_OK && g_players->get) {
+            for (uint32_t id = 1; id <= 64; ++id) {
+                KilnPlayer player{};
+                player.size = sizeof player;
+                const auto rc = g_players->get(id, &player);
+                if (rc == KILN_ERR_UNAVAILABLE) break;
+                if (rc == KILN_OK && player.state == KILN_PLAYER_IN_GAME && player.entity == id) wanted.push_back(id);
+            }
+        }
     }
 
     struct LivePorts {
