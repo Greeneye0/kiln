@@ -13,6 +13,17 @@ owner    = "pipeline"
 protects = "that a new test runs somewhere"
 why      = "no file that looks like a test, and no tool with --check, is without an entry"
 
+# A release check that lacks a file its crate embeds is BROKEN on the day of the release (33.40: two of them). This finds it with every edit.
+[check.embeds]
+run      = "pipeline/run/rule.py --find ': ' tools/pipe/embeds.py ."
+src      = ["**/*", "!native/third_party/**", "!third_party/shroudforge"]
+tier     = "edit"
+class    = "pure"
+est_s    = 3
+owner    = "pipeline"
+protects = "that a check has the files its code reads"
+why      = "an entry with cargo names every file that include_str! and include_bytes! take, a .NET test's entry the paths that its code names"
+
 # A rule that looks for files by a pattern, or skips what it cannot find, is green about files that its entry forgot. This runs each
 # with the whole repository and compares what it opens.
 [check.rule-views]
