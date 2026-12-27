@@ -1,19 +1,5 @@
 # Ui (Kiln.Ui): part 3 of 6
 
-## PlayerAmmo `0.2.71` — The list of ammunition the game shows for the local player's item in hand, in the game's own order: the arrows for a bow, the spells for a staff or wand, the bait for...
-- `Contains(ItemId item) -> bool` — Whether the list has a row of `item`.
-- `Count { get; } -> int` — The number of rows.
-- `GetEnumerator() -> IEnumerator<AmmoEntry>`
-- `Held { get; } -> ItemId` — The item in hand the list was built for (the bow, the staff); default when the hand is empty or not known.
-- `IndexOf(ItemId item) -> int` — The place of `item`'s row, or -1 when the list does not have it.
-- `Kind { get; } -> AmmoKinds` — Which list: one of `AmmoKinds`; `AmmoKinds.None` when the item in hand takes no list (a sword, empty hands) or the...
-- `Known { get; } -> bool` — False when Kiln has no list to give: the row `ui.ammo.list` is off (a dedicated server, an unmeasured game build...
-- `Revision { get; } -> ulong` — Changes whenever any list, the item in hand or the session changes; 0 when not `PlayerAmmo.Known`.
-- `Selected { get; } -> AmmoEntry?` — The row the game marks chosen (`PlayerAmmo.SelectedIndex`); null for none.
-- `SelectedIndex { get; } -> int` — The place of the row the game marks chosen, -1 for none: the item the weapon uses (the arrow on the string, the...
-- `this[int index] { get; } -> AmmoEntry` — The row at a place: what `play.SelectAmmo(index)` picks.
-- `Truncated { get; } -> bool` — The game lists more rows than the 128 here (every place `GameInputPlayer.SelectAmmo` reaches is here).
-
 ## PlayerBar `0.2.56` — One of the local player's own HUD bars.
 enum: Health, Mana, Stamina, Focus
 
@@ -79,6 +65,7 @@ enum: Health, Mana, Stamina, Focus
 - `static TextureStats { get; } -> RenderTextureStats?` `0.2.42` — Every mod's render textures together, and why they are off; null without kiln.render v6.
 - `static TexturesUploadAvailable { get; } -> bool` `1.0.0` — `Render.TextureUploadCapability` is available now.
 - `const TextureUploadCapability = "ui.render_texture_upload" -> string` `1.0.0` — A mod's own pictures on render textures (`RenderTexture.SetPixels`, `RenderTexture.SetPng`...
+- `static WatchTerrain(Vector3 minimum, Vector3 maximum, bool refresh = true, int capacityBytes = 8388608, string? displayName = null) -> TerrainRegion` `1.0.0` — Watches half-metre terrain samples as the client meshes a box.
 - `static WorldCaptureAvailable { get; } -> bool` `0.2.61` — `Render.WorldCaptureCapability` and `Render.TextureCapability` are available now (a frame without an upscaler pass...
 - `const WorldCaptureCapability = "render.capture_world" -> string` `0.2.61` — World captures (`RenderTexture.CaptureWorld`): the picture of the world before the game's HUD, read where the game's...
 - `const WorldImageCapability = "ui.world_image" -> string` `0.2.42` — Images on planes in the world (`WorldDraw.Image`) and four-cornered image draws (`RenderDraw.ImageQuad`)...
@@ -417,6 +404,32 @@ enum: Pending, Hit, Miss, Unknown
 - `Position { get; } -> WorldPosition` — Point on the fitted plane along the ray through the picture's centre, in world metres.
 - `Protrusion { get; } -> float` — Metres the highest sample stands out along Normal above the fitted plane.
 - `State { get; } -> SurfaceProbeState` — Whether the probe is waiting, hit, missed or could not tell.
+
+## TerrainChunk `1.0.0` — A complete grid used by the client's terrain mesher.
+- `AgeMilliseconds { get; } -> ulong` — Elapsed milliseconds from the worker copy to this snapshot.
+- `Origin { get; } -> Vector3` — World position in metres of the first sample.
+- `Samples { get; } -> ReadOnlyMemory<ushort>` — Material in the low byte and density in the high byte.
+- `SizeX { get; } -> int` — Number of samples along X.
+- `SizeY { get; } -> int` — Number of samples along Y.
+- `SizeZ { get; } -> int` — Number of samples along Z.
+
+## TerrainRegion `1.0.0` — A client-local watch on the terrain mesher.
+- `DisplayName { get; } -> string` — The mod's name for this region.
+- `Dispose() -> void` — Stops watching and releases this mod's storage.
+- `Read() -> TerrainSnapshot` — Copies the current revision without asking the game for more terrain.
+- `Update(Vector3 minimum, Vector3 maximum, bool refresh = true) -> bool` — Starts a fresh revision, including when the bounds are unchanged.
+
+## TerrainSnapshot `1.0.0` — One private copy of a terrain watch, including any skipped reads.
+- `CapacityBytes { get; } -> int` — Storage reserved for this watch, including chunk headers and padding.
+- `Chunks { get; } -> IReadOnlyList<TerrainChunk>` — Latest whole grids touching the box.
+- `Detail { get; } -> string` — Why the watch ended, is waiting or can only observe passively.
+- `LastOmission { get; } -> string` — Most recent reason for skipping data, empty when nothing has been skipped.
+- `Maximum { get; } -> Vector3` — Requested upper corner in world metres.
+- `Minimum { get; } -> Vector3` — Requested lower corner in world metres.
+- `Omitted { get; } -> ulong` — Failed reads, malformed grids and chunks that did not fit in this revision.
+- `Refreshed { get; } -> bool` — The renderer accepted the refresh for this revision.
+- `RefreshRequested { get; } -> bool` — Whether the mod asked the client to remesh this box.
+- `Revision { get; } -> ulong` — Changes with the requested box or terrain source.
 
 ## TextAlign — Text alignment for `RenderDraw.Text` and its game-style overload.
 enum: Left, Center, Right
