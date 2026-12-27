@@ -200,6 +200,16 @@ class Exe:
 class ClientCalls(Exe, unittest.TestCase):
     side = "client"
 
+    def test_map_picture_copy_has_the_three_copy_markers(self):
+        # Deshrouded 1.1.0 (MIT, Copyright (c) 2026 Greeneye0). The adjacent poll
+        # has none of these accesses. Both instructions are calls inside this job.
+        at = self.rva("ui/MapPictureJob.CopyCall")
+        target = rel_target(self.image, at)
+        self.assertEqual(self.rva("ui/MapPictureCopy"), target)
+        markers = ("80 BB 84 00 00 00 03", "49 8B 86 90 00 00 00", "8B 7B 68")
+        code = self.image.img[target:target + 0x700]
+        self.assertEqual([3, 3, 1], [code.count(bytes.fromhex(marker)) for marker in markers])
+
 
 class ServerCalls(Exe, unittest.TestCase):
     side = "server"
