@@ -741,6 +741,15 @@
     "native/services/ui/self_invisible_logic.h#attach_entity": [
       "*hide = 1;"
     ],
+    "native/services/ui/terrain_region.cpp#refresh_one": [
+      "bool refresh_one(Mark"
+    ],
+    "native/services/ui/terrain_region.cpp#resolve": [
+      "bool resolve(Layout&"
+    ],
+    "native/services/ui/terrain_region.cpp#worker": [
+      "uint8_t worker(Batch"
+    ],
     "native/services/ui/tests/scene_capture_sigdb_test.py#run": [
       "def run(exe, client)"
     ],

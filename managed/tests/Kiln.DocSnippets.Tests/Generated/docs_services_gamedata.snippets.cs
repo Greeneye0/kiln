@@ -4,12 +4,33 @@
 
 namespace DocSnippets.docs_services_gamedata_1
 {
+    using static DocSnippets.docs_services_gamedata_1.Stubs;
+    internal static class Stubs
+    {
+        public static EntityId player => default!;
+    }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 150 "docs/kiln/services/gamedata.md"
+if (!Capabilities.Is("gamedata.buff_slot_budget")) return;
+var budget = Content.Buffs.GetSlotBudget(player);
+if (budget.Ok)
+    Log.Info($"buffs {budget.Used}/{budget.Capacity} (window {budget.WindowUsed}/{budget.WindowCapacity}, bank {budget.BankUsed}/{budget.BankCapacity}, saved {budget.SavedCount}/{budget.SavedCapacity})");
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_services_gamedata_2
+{
     using Kiln;
     public sealed partial class Snippet : Mod
     {
         public async Task Run()
         {
-#line 521 "docs/kiln/services/gamedata.md"
+#line 566 "docs/kiln/services/gamedata.md"
 
 
 if (Capabilities.Is("kiln.content")) Content.OnReady(_ =>

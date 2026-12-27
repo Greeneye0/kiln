@@ -60,7 +60,7 @@ void view_client_step(EmfWorld* client);  // api_view.cpp: the local player's co
 
 namespace {
 
-constexpr uint32_t kMaxRows = 40;  // BuffContainer has 38 slots (food 4, buffs 16, debuffs 16, rested, terrain)
+constexpr uint32_t kMaxRows = 150;  // BuffContainer + buff room: food 4, buffs 128 (16 window + 112 bank), debuffs 16, rested, terrain
 
 std::string hex(uint32_t v) {
     char b[16];

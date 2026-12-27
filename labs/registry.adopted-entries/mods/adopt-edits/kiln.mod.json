@@ -1,0 +1,11 @@
+{
+  "id": "adopt-edits",
+  "name": "adopt edits (lab only)",
+  "version": "1.0.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "AdoptEdits.dll",
+  "side": "server",
+  "clients": "none",
+  "license": "MIT",
+  "description": "Lab only: registry edits targeting entries adopted from adopt-mix and adopt-bulk (exact ids, namespaced globs, list edits, and refused edits)."
+}

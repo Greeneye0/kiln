@@ -1,0 +1,106 @@
+schema  = 1
+id      = "registry.adopted-entries"
+about   = "Front-end entries from mixed and 1,000-clone mods are adopted incrementally with exact parity across edits, late bot join, live edit/revert, mod unload/load, and restart"
+level   = "server"
+gate    = false
+touches = ["native/services/content/registry/**", "native/services/content/registry_entries*", "native/services/content/registry_live*", "labs/registry.adopted-entries/**"]
+limit_s = 420
+
+[server]
+new  = true
+mods = ["lab-agent", "adopt-mix", "adopt-bulk", "adopt-edits", "adopt-probe"]
+rows = ["kiln.labbot", "labbot.join", "kiln.content", "content.items", "kiln.items", "items.read", "items.transaction", "abilities.buffs"]
+
+[[player]]
+name  = "Ada"
+kind  = "bot"
+group = "admin"
+join  = false
+ready = "spawned"
+
+# 1. Start 1: wait for world + registry + complete dump before any player joins
+[[step]]
+do       = "probe"
+mod      = "adopt-probe"
+within_s = 90
+
+# 2. Bot joins late, receives adopted items and buffs
+[[step]]
+who = "Ada"
+do  = "join"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "adoptlab bot-check"
+mod      = "adopt-probe"
+within_s = 60
+as       = "bot_check"
+
+[[step]]
+who = "Ada"
+do  = "inventory"
+as  = "ada_bag"
+
+# 3. Live edit and revert on adopted entries
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "adoptlab live-edit"
+mod      = "adopt-probe"
+within_s = 60
+as       = "live_edit"
+
+# 4. Unload adopt-mix and load it again while adopt-bulk stays untouched
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "adoptlab unload-reload"
+mod      = "adopt-probe"
+within_s = 90
+as       = "unload_reload"
+
+# 5. Second world start in the same server: same ids, fields, and refusals
+[[step]]
+do = "restart"
+
+[[step]]
+do       = "probe"
+mod      = "adopt-probe"
+within_s = 90
+
+[[fact]]
+id     = "first world start adopts incrementally with zero fallbacks"
+expect = "adopt_incremental(1)"
+
+[[fact]]
+id     = "first world start adoption finishes within 100 ms"
+expect = "adopt_ms(1) < 100"
+
+[[fact]]
+id     = "all adopted entries and edits are present and untruncated"
+expect = "summary_ok(1)"
+
+[[fact]]
+id     = "late-joining bot receives adopted items and buffs"
+expect = "bot_items_and_buffs(ada_bag)"
+
+[[fact]]
+id     = "live edit and revert apply and restore on adopted entries"
+expect = "live_edit_ok()"
+
+[[fact]]
+id     = "unloading and reloading adopt-mix removes and restores its entries while adopt-bulk stays"
+expect = "unload_reload_ok()"
+
+[[fact]]
+id     = "second world start gives identical adopted ids, edited fields, and refusals"
+expect = "same_across_restart()"
+
+[[control]]
+id     = "both starts ran and wrote complete dumps"
+expect = "dumps_present()"
+
+[[control]]
+id     = "the bot joined late and all lab commands finished"
+expect = 'count("bot.spawned") >= 1 and bot_check.BOT_CHECK.give_code_ok and live_edit.LIVE_EDIT.change_ok and unload_reload.UNLOAD_RELOAD.unload_ok and unload_reload.UNLOAD_RELOAD.load_ok'

@@ -1,0 +1,10 @@
+{
+  "id": "buff-room-lab",
+  "name": "Buff Room Lab",
+  "version": "0.1.0",
+  "apiVersion": "0.2.80",
+  "entryAssembly": "BuffRoomLab.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "Lab-only probe for players.buff-room: exercises 15..128+ buffs, window vacancy, effects, hasBuff, expiry, removal, death, multi-player isolation, saves, and step pace."
+}

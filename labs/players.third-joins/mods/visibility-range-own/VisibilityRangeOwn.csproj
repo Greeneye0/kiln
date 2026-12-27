@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- a lab mod: tools/pipe/lab builds it, no release has it -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <GenerateRuntimeConfigurationFiles>false</GenerateRuntimeConfigurationFiles>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <AssemblyName>VisibilityRangeOwn</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../../managed/Kiln.Api/Kiln.Api.csproj" Private="false" ExcludeAssets="runtime" />
+    <None Remove="blocks/**;cook.py" />
+    <None Include="kiln.mod.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- what cook.py runs; named here so that a change in it builds this mod anew -->
+    <CookedWith Include="cook.py;blocks/creatures.json;kiln.mod.json" />
+    <CookedWith Include="../../../../tools/animcook/**/*.py;../../../../tools/animcook/types/**" />
+    <CookedWith Include="../../../../tools/modelcook/**/*.py" />
+    <CookedWith Include="../../../../tools/kfc/**/*.py" />
+  </ItemGroup>
+  <!-- into the build's own folder: nothing is written beside the sources -->
+  <Target Name="CookVisibilityRangeOwn" BeforeTargets="AssignTargetPaths">
+    <PropertyGroup>
+      <CookedTo>$([System.IO.Path]::GetFullPath('$(IntermediateOutputPath)cooked'))</CookedTo>
+    </PropertyGroup>
+    <Exec Command="python3 -B cook.py &quot;$(CookedTo)&quot;" WorkingDirectory="$(MSBuildProjectDirectory)" />
+    <ItemGroup>
+      <CookedFile Include="$(CookedTo)/**/*" Exclude="$(CookedTo)/kiln.mod.json" />
+      <None Include="@(CookedFile)" Link="%(CookedFile.RecursiveDir)%(CookedFile.Filename)%(CookedFile.Extension)" CopyToOutputDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+</Project>

@@ -10,6 +10,22 @@ threads=$(cd "$(dirname "$0")" && pwd)/rustc-threads.sh
 [[ ! -x $threads ]] || export RUSTC_WORKSPACE_WRAPPER=$threads KILN_RUSTC_STABLE=1
 home=$(getent passwd "$(id -u)" | cut -d: -f6)  # the step's own HOME is empty
 export RUSTUP_HOME=${RUSTUP_HOME:-$home/.rustup}
-export CARGO_HOME=$PIPE_CACHE/cargo/home CARGO_TARGET_DIR=$PIPE_CACHE/cargo/target CARGO_TERM_COLOR=never
-mkdir -p "$CARGO_HOME" "$CARGO_TARGET_DIR"
+export CARGO_HOME=$PIPE_CACHE/cargo/home CARGO_TERM_COLOR=never
+# A build folder belongs to one step while it runs. Cargo's own lock ends with the compiling, and the names in there say neither which
+# tree a program is from nor with which settings: a second step, or the same one of another run, puts its programs and libraries in the
+# place of those that the first is testing. So each takes the first folder that nobody has: the usual one is warm, the next only when
+# two run at once. A workspace of its own has folders of its own, since each would compile the other's crates again.
+if [[ -z ${KILN_CARGO_HELD:-} ]]; then
+  of=
+  [[ "$*" =~ --manifest-path[\ =]([^\ ]+)/Cargo\.toml ]] && of=-${BASH_REMATCH[1]//\//-}
+  mkdir -p "$CARGO_HOME"
+  for n in "" -2 -3 -4 -5 -6 -7 -8; do
+    export CARGO_TARGET_DIR=$PIPE_CACHE/cargo/target$of$n
+    exec {held}>"$CARGO_TARGET_DIR.held"   # stays open in the command and all that it starts: it is free when the last of them ends
+    if [[ $n == -8 ]]; then flock "$held"; else flock -n "$held" || { exec {held}>&-; continue; }; fi
+    break
+  done
+  export KILN_CARGO_HELD=1
+fi
+mkdir -p "$CARGO_TARGET_DIR"
 exec "$@"

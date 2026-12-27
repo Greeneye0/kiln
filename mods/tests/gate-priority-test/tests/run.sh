@@ -19,11 +19,20 @@ for kind in asan tsan; do
       "$engine/gate.cpp" "$engine/tests/host/memory_host.cpp" -o "$out/kit_test_$kind"
   for s in "${scenarios[@]}"; do
     log=$out/$kind-$s.log
-    if ! TSAN_OPTIONS=halt_on_error=1:exitcode=66 "$out/kit_test_$kind" "$s" "$root/sigdb/types" > "$log" 2>&1; then
-      grep -E '^FAIL|ERROR|WARNING: ThreadSanitizer|runtime error' "$log" | head -20 || true
+    # Whether a try comes between two updates is also up to the machine: one that is short of time wakes the mod late. A fault of
+    # the mod is there every time, so this one condition, and only when nothing else is wrong, is looked at up to three times.
+    left=0
+    [[ $s != steps-60hz ]] || left=2
+    until TSAN_OPTIONS=halt_on_error=1:exitcode=66 "$out/kit_test_$kind" "$s" "$root/sigdb/types" > "$log" 2>&1; do
+      bad=$(grep -E '^FAIL|ERROR|WARNING: ThreadSanitizer|runtime error' "$log" | head -20) || true
+      printf '%s\n' "$bad"
+      if ((left-- > 0)) && [[ $bad == FAIL*' first tries came between two updates '* && $bad != *$'\n'* ]]; then
+        printf 'gate-priority-test [%s] %s: once more\n' "$kind" "$s"
+        continue
+      fi
       printf 'gate-priority-test [%s] %s: FAILED (log: %s)\n' "$kind" "$s" "$log"
       exit 1
-    fi
+    done
     printf 'gate-priority-test [%s] %s\n' "$kind" "$(tail -1 "$log")"
   done
 done

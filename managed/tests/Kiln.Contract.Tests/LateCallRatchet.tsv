@@ -122,6 +122,7 @@ Kiln.Combat/ModAttributes.cs	0	2	0
 Kiln.Combat/ReleaseNative.cs	0	2	0
 Kiln.Combat/TypedHits.cs	1	0	0
 Kiln.Content/BlocksBridge.cs	3	2	0
+Kiln.Content/BuffSlotCommand.cs	1	0	0
 Kiln.Content/Content.cs	1	5	0
 Kiln.Content/ContentSync.cs	1	0	0
 Kiln.Content/GameData.cs	0	1	0

@@ -119,8 +119,9 @@ typedef struct KilnPlayerBuff {
     uint32_t cleansed;
     int64_t life_ns, end_ns; /* BuffNetworkData of the buff entity; end 0 = unknown */
     uint32_t level;
-    uint32_t index;     /* since 0.2.0-dev.31.13: its place in its slot group (BuffContainer's array index: food 0..3,
-                           buff and debuff 0..15, rested and terrain 0); an older kiln-players.dll leaves it 0 */
+    uint32_t index;     /* since 0.2.0-dev.31.13: its place in its slot group (food 0..3, buff 0..15 in the game's
+                           window and 16..127 in Kiln's bank since 0.2.0-dev.33.38, debuff 0..15, rested and terrain 0);
+                           current location only, not identity across steps; an older kiln-players.dll leaves it 0 */
 } KilnPlayerBuff;
 
 /* Where a player's camera is and where it looks (aim, since 0.2.0-dev.27): PlayerInput.fromClient.camera, the camera

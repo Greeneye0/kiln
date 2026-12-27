@@ -9,7 +9,7 @@ look() {
   git -C "$P_site_repo" cat-file -e "$(rel get "$PIPE_OUT/site.json" private)^{commit}" || not_yet "the commit is not in the clone"
 }
 act() {
-  local s=$TMPDIR/site command bad tree new patterns name mail
+  local s=$TMPDIR/site command bad tree new patterns name mail own
   if [[ -n $BETA ]]; then
     printf '{"private": "%s", "public": "%s"}' "$SITE0" "$PUB0" >"$PIPE_OUT/site.json"
     return
@@ -39,5 +39,8 @@ act() {
     git -C "$P_site_repo" fetch -q "$s" "+$new:refs/pipe/release/$V"
   fi
   python3 -I tools/release/lib/publish_git.py public "$P_site_repo" "$new" "$P_public_repo" "$PUB0" "$V" "$MADE" "$P_author" "$PIPE_OUT/site.json" "${P_public_files[@]}"
+  # the release goes on top of what the remote has; whoever has more in this clone should not learn from the live site that it is missing
+  own=$(git -C "$P_site_repo" log --format=%s "$SITE0..refs/heads/$P_site_main" 2>/dev/null) || own=
+  [[ -z $own ]] || rel report PASS "left out: what the site's clone has on $P_site_main and $P_site_remote does not: $(wc -l <<<"$own") commit(s), the newest \"$(head -1 <<<"$own")\""
 }
 effect "$@"

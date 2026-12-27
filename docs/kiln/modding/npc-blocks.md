@@ -259,7 +259,7 @@ re-enabled) so those creatures remain hittable; reloading the mod replaces them 
 **What they cost.** Shapes with the same joint, kind, `name`, `damageFactor` and `enabled` are one part, and each part is an
 entity of its own. The server moves it with its joint and doesn't send its place to the players, as with the game's own weak spots
 (`omitTransformReplication`): a part is told to a player once, not in every step. A walking creature with 30 parts sends each player
-near it 7.0 kB/s, the same as one without parts (measured with test players; before 1.0 it was 62 kB/s). In time parts are cheap: on a rented server 30 that are on cost about 0.07 ms a step, 300 cost 0.6 to 0.7 ms.
+near it 7.0 kB/s, the same as one without parts (measured with test players; before 0.2.0-dev.33.38 it was 62 kB/s). In time parts are cheap: on a rented server 30 that are on cost about 0.07 ms a step, 300 cost 0.6 to 0.7 ms.
 Let shapes of one joint share a name where you don't tell them apart. Above 32 parts Kiln warns once and builds them all the same ([limits](limits.md#known-to-work-and-above-it)).
 
 **When they are there.** A creature spawned through its `CreatureHandle` has them from its first step. One that comes in

@@ -20991,6 +20991,99 @@ managed	Kiln.Combat	~override Kiln.ModAttributeValues.ToString() -> string	0.2.0
 managed	Kiln.Combat	~override Kiln.ShroudTimeGain.Equals(object obj) -> bool	0.2.0-dev.33.7	0.2.63
 managed	Kiln.Combat	~override Kiln.ShroudTimeGain.ToString() -> string	0.2.0-dev.33.7	0.2.63
 managed	Kiln.Combat	~override Kiln.WeaponCategory.Equals(object obj) -> bool	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.<Clone>$() -> Kiln.BuffSlotBudgetResult!	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.Authoritative.get -> bool	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.Authoritative.init -> void	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.BankCapacity.get -> int	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.BankCapacity.init -> void	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.BankFree.get -> int	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.BankUsed.get -> int	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.BankUsed.init -> void	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.BuffSlotBudgetResult() -> void	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.Capacity.get -> int	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.Capacity.init -> void	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.Complete.get -> bool	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.Complete.init -> void	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.Equals(Kiln.BuffSlotBudgetResult? other) -> bool	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.Expanded.get -> bool	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.Expanded.init -> void	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.ExpansionDetail.get -> string?	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.ExpansionDetail.init -> void	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.ExpansionReason.get -> Kiln.BuffSlotRoomReason	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.ExpansionReason.init -> void	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.Free.get -> int	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.Holders.get -> System.Collections.Generic.IReadOnlyList<Kiln.BuffSlotHolder!>!	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.Holders.init -> void	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.Ok.get -> bool	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.Ok.init -> void	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.Reason.get -> string?	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.Reason.init -> void	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.SavedCapacity.get -> int	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.SavedCapacity.init -> void	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.SavedCount.get -> int	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.SavedCount.init -> void	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.SavedOver.get -> int	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.Status.get -> Kiln.BuffSlotBudgetStatus	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.Status.init -> void	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.Target.get -> Kiln.EntityId	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.Target.init -> void	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.Used.get -> int	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.Used.init -> void	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.WindowCapacity.get -> int	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.WindowCapacity.init -> void	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.WindowFree.get -> int	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.WindowSaturated.get -> bool	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.WindowUsed.get -> int	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetResult.WindowUsed.init -> void	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetStatus	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetStatus.NotReady = 1 -> Kiln.BuffSlotBudgetStatus	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetStatus.Ready = 0 -> Kiln.BuffSlotBudgetStatus	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetStatus.RemoteIncomplete = 3 -> Kiln.BuffSlotBudgetStatus	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetStatus.TargetNotFound = 2 -> Kiln.BuffSlotBudgetStatus	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotBudgetStatus.Unavailable = 4 -> Kiln.BuffSlotBudgetStatus	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotHolder	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotHolder.<Clone>$() -> Kiln.BuffSlotHolder!	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotHolder.Buff.get -> Kiln.BuffId	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotHolder.Buff.init -> void	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotHolder.BuffEntity.get -> Kiln.EntityId	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotHolder.BuffEntity.init -> void	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotHolder.BuffSlotHolder(int Index, Kiln.BuffId Buff, string! Key, string! DisplayName, Kiln.EntityId BuffEntity, bool PendingCleanse, bool? HiddenInUi, bool? DurationHiddenInUi, bool? Saved, bool? ClientDependent, System.TimeSpan? Remaining, int Level) -> void	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotHolder.ClientDependent.get -> bool?	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotHolder.ClientDependent.init -> void	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotHolder.Deconstruct(out int Index, out Kiln.BuffId Buff, out string! Key, out string! DisplayName, out Kiln.EntityId BuffEntity, out bool PendingCleanse, out bool? HiddenInUi, out bool? DurationHiddenInUi, out bool? Saved, out bool? ClientDependent, out System.TimeSpan? Remaining, out int Level) -> void	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotHolder.DisplayName.get -> string!	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotHolder.DisplayName.init -> void	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotHolder.DurationHiddenInUi.get -> bool?	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotHolder.DurationHiddenInUi.init -> void	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotHolder.Equals(Kiln.BuffSlotHolder? other) -> bool	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotHolder.HiddenInUi.get -> bool?	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotHolder.HiddenInUi.init -> void	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotHolder.InBank.get -> bool	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotHolder.Index.get -> int	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotHolder.Index.init -> void	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotHolder.Key.get -> string!	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotHolder.Key.init -> void	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotHolder.Level.get -> int	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotHolder.Level.init -> void	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotHolder.PartialRow.get -> bool	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotHolder.PendingCleanse.get -> bool	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotHolder.PendingCleanse.init -> void	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotHolder.Remaining.get -> System.TimeSpan?	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotHolder.Remaining.init -> void	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotHolder.Saved.get -> bool?	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotHolder.Saved.init -> void	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotRoomReason	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotRoomReason.DefinitionsUnavailable = 5 -> Kiln.BuffSlotRoomReason	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotRoomReason.DisabledByConfig = 1 -> Kiln.BuffSlotRoomReason	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotRoomReason.HookUnavailable = 3 -> Kiln.BuffSlotRoomReason	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotRoomReason.MemoryUnavailable = 6 -> Kiln.BuffSlotRoomReason	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotRoomReason.None = 0 -> Kiln.BuffSlotRoomReason	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotRoomReason.NotPlayer = 9 -> Kiln.BuffSlotRoomReason	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotRoomReason.NotReady = 7 -> Kiln.BuffSlotRoomReason	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotRoomReason.RemoteWorld = 4 -> Kiln.BuffSlotRoomReason	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotRoomReason.ServiceMissing = 8 -> Kiln.BuffSlotRoomReason	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	Kiln.BuffSlotRoomReason.UnsupportedBuild = 2 -> Kiln.BuffSlotRoomReason	0.2.0-dev.33.38	0.2.81
 managed	Kiln.Content	Kiln.Content	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Content	Kiln.ContentChange	0.2.0-dev.27	0.2.2
 managed	Kiln.Content	Kiln.ContentChange.Applied = 3 -> Kiln.ContentChange	0.2.0-dev.27	0.2.2
@@ -21528,6 +21621,7 @@ managed	Kiln.Content	Kiln.GameDataRegistry.GetBudget() -> Kiln.CapacityQueryResu
 managed	Kiln.Content	Kiln.GameDataRegistry.GetCreatureBudget() -> Kiln.CapacityQueryResult!	0.2.0-dev.33.28	0.2.74
 managed	Kiln.Content	Kiln.GameDataRegistry.GetEnumerator() -> System.Collections.Generic.IEnumerator<Kiln.GameDataEntry!>!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Content	Kiln.GameDataRegistry.GetRegistration(System.Guid registrationId) -> Kiln.DefinitionRegistrationResult!	0.2.0-dev.29	0.2.4
+managed	Kiln.Content	Kiln.GameDataRegistry.GetSlotBudget(Kiln.EntityId target) -> Kiln.BuffSlotBudgetResult!	0.2.0-dev.33.38	0.2.81
 managed	Kiln.Content	Kiln.GameDataRegistry.IsClone(System.Guid guid) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Content	Kiln.GameDataRegistry.Section.get -> Kiln.GameDataSection	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Content	Kiln.GameDataRegistry.this[int index].get -> Kiln.GameDataEntry!	<=0.2.0-dev.26	<=0.2.1
@@ -22087,6 +22181,12 @@ managed	Kiln.Content	const Kiln.CraftingGroups.Workbench.OtherFurniture = "0x4da
 managed	Kiln.Content	const Kiln.CraftingGroups.Workbench.RoadBlocks = "0x4da88f73/fa99ee99-ad44-4ebd-83ef-316ea970f273" -> string!	0.2.0-dev.30.5	0.2.14
 managed	Kiln.Content	const Kiln.CraftingGroups.Workbench.RoofBlocks = "0x4da88f73/61c837d4-b10e-4361-9c66-156e1fae187d" -> string!	0.2.0-dev.30.5	0.2.14
 managed	Kiln.Content	const Kiln.CraftingGroups.Workbench.TerrainMaterial = "0x4da88f73/6c66ad67-1cc5-45f2-badc-f94971b1f120" -> string!	0.2.0-dev.30.5	0.2.14
+managed	Kiln.Content	override Kiln.BuffSlotBudgetResult.Equals(object? obj) -> bool	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	override Kiln.BuffSlotBudgetResult.GetHashCode() -> int	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	override Kiln.BuffSlotBudgetResult.ToString() -> string!	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	override Kiln.BuffSlotHolder.Equals(object? obj) -> bool	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	override Kiln.BuffSlotHolder.GetHashCode() -> int	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	override Kiln.BuffSlotHolder.ToString() -> string!	0.2.0-dev.33.38	0.2.81
 managed	Kiln.Content	override Kiln.ContentChangedEvent.ToString() -> string!	0.2.0-dev.27	0.2.2
 managed	Kiln.Content	override Kiln.ContentConflict.Equals(object? obj) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Content	override Kiln.ContentConflict.GetHashCode() -> int	<=0.2.0-dev.26	<=0.2.1
@@ -22173,6 +22273,10 @@ managed	Kiln.Content	override Kiln.VoxelMaterial.Equals(object? obj) -> bool	0.2
 managed	Kiln.Content	override Kiln.VoxelMaterial.GetHashCode() -> int	0.2.0-dev.31.13	0.2.22
 managed	Kiln.Content	override Kiln.VoxelMaterial.ToString() -> string!	0.2.0-dev.31.13	0.2.22
 managed	Kiln.Content	override Kiln.VoxelMaterialCatalog.ToString() -> string!	0.2.0-dev.31.13	0.2.22
+managed	Kiln.Content	static Kiln.BuffSlotBudgetResult.operator !=(Kiln.BuffSlotBudgetResult? left, Kiln.BuffSlotBudgetResult? right) -> bool	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	static Kiln.BuffSlotBudgetResult.operator ==(Kiln.BuffSlotBudgetResult? left, Kiln.BuffSlotBudgetResult? right) -> bool	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	static Kiln.BuffSlotHolder.operator !=(Kiln.BuffSlotHolder? left, Kiln.BuffSlotHolder? right) -> bool	0.2.0-dev.33.38	0.2.81
+managed	Kiln.Content	static Kiln.BuffSlotHolder.operator ==(Kiln.BuffSlotHolder? left, Kiln.BuffSlotHolder? right) -> bool	0.2.0-dev.33.38	0.2.81
 managed	Kiln.Content	static Kiln.Content.Apply(string! json, string? source = null) -> Kiln.ContentReport!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Content	static Kiln.Content.ApplyFile(string! path) -> Kiln.ContentReport!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Content	static Kiln.Content.Arsenals.get -> Kiln.GameDataRegistry!	<=0.2.0-dev.26	<=0.2.1
