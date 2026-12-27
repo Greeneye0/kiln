@@ -32,8 +32,9 @@ PACKAGES = "package zlib1g:amd64 1:1.3\npackage dpkg:amd64 1.22.6ubuntu6.5\npack
 DOCKER = """#!/bin/bash
 printf '%s\\n' "$*" >>"$T/asked"
 case "$*" in
-  "run -d "*) for x in "$@"; do [[ $x != *:/src:ro ]] || cp -a "${x%:/src:ro}" "$T/src"; done ;;
-  *"buildctl build"*) cat "$T/build.log" >&2; [[ ! -e $T/unavailable ]] || exit 1; cat "$T/made.tar" ;;
+  *"moby/buildkit@"*)
+    for x in "$@"; do [[ $x != *:/src:ro ]] || cp -a "${x%:/src:ro}" "$T/src"; done
+    cat "$T/build.log" >&2; [[ ! -e $T/unavailable ]] || exit 1; cat "$T/made.tar" ;;
   load) cat >"$T/loaded.tar"; echo "Loaded image ID: sha256:abc" ;;
   *dpkg-query*) cat "$T/packages" ;;
   *"/bin/bash"*) echo "it was started" ;;
@@ -74,8 +75,8 @@ class ServerImage(unittest.TestCase):
 
     def test_the_builder_and_the_time_are_the_commits(self):
         self.image()
-        self.assertRegex(self.asked("run -d "), r" moby/buildkit@sha256:[0-9a-f]{64} ")
-        build = self.asked("buildctl build")
+        self.assertRegex(self.asked("moby/buildkit@"), r" moby/buildkit@sha256:[0-9a-f]{64} ")
+        build = self.asked("--frontend dockerfile.v0")
         for x in (f"build-arg:SOURCE_DATE_EPOCH={WHEN}", f"build-arg:KILN_VERSION={V}", "build-arg:KILN_CHANNEL=dev", "rewrite-timestamp=true"):
             self.assertIn(x, build)
         self.assertNotIn("context:ubuntu", build, "a release takes the Ubuntu of the day")
@@ -88,6 +89,14 @@ class ServerImage(unittest.TestCase):
         self.assertEqual(0o444, stat.S_IMODE((self.t / f"src/.artifacts/kiln-runtime-{V}.zip").stat().st_mode))
         for name in ("entrypoint.sh", "kilnctl", "kiln-healthcheck"):
             self.assertEqual(0o755, stat.S_IMODE((self.t / "src/scripts" / name).stat().st_mode))
+
+    def test_the_builder_ends_with_the_build_even_without_the_exit_trap(self):
+        self.image(PIPE_MARK="this-run-1234")
+        builder = self.asked("moby/buildkit@")
+        self.assertNotIn(" -d ", builder)
+        self.assertIn("--rm", builder)
+        self.assertIn("--label kiln.run=this-run ", builder)
+        self.assertIn("buildctl-daemonless.sh", (self.t / "asked").read_text())
 
     def test_the_archive_itself_is_started(self):
         self.image()
@@ -103,13 +112,13 @@ class ServerImage(unittest.TestCase):
         self.image()
         text = (self.out / "ingredients.txt").read_text()
         builder, rest = text.split("\n", 1)
-        self.assertIn(builder.removeprefix("builder "), self.asked("run -d "))
+        self.assertIn(builder.removeprefix("builder "), self.asked("moby/buildkit@"))
         self.assertEqual(f"base {BASE}\nsteamcmd {'5c' * 32}\nge-proton {'6e' * 32}\n" + "".join(sorted(PACKAGES.splitlines(True))), rest)
 
         self.put("list", text)
         (self.t / "asked").unlink()
         self.image(PIPE_AGAIN=f"{self.t}/list")
-        self.assertIn(f"context:ubuntu:24.04=docker-image://{BASE}", self.asked("buildctl build"))
+        self.assertIn(f"context:ubuntu:24.04=docker-image://{BASE}", self.asked("--frontend dockerfile.v0"))
 
         self.put("packages", PACKAGES.replace("ubuntu8.9", "ubuntu8.10"))
         said = self.image(1, PIPE_AGAIN=f"{self.t}/list")

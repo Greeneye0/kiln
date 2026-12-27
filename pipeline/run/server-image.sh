@@ -47,19 +47,18 @@ install -m 0444 "$PIPE_IN/release/runtime/kiln-runtime-$version.zip" "$art/"
 (cd "$art" && sha256sum kilnctl "kiln-runtime-$version.zip" | tee SHA256SUMS >"$PIPE_OUT/inputs.sha256")
 # BuildKit turns times back to SOURCE_DATE_EPOCH, but none forward
 find docker/server -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
-b=kiln-image-$$ tag=kiln-image-check:$$
+b=kiln-image-$$ tag=kiln-image-check:$$ mark=${PIPE_MARK:-}
 trap 'docker rm -fv "$b" >/dev/null 2>&1 || true; docker image rm "$tag" >/dev/null 2>&1 || true' EXIT
-# started here: a builder that buildx starts lies outside the job's slice (tools/pipe/shims/docker). The snapshotter is named because it falls back to
-# another one without a word, and how the files of a layer are found out hangs on it
-docker run -d --rm --privileged --name "$b" -v "$PWD/docker/server:/src:ro" "$builder" --oci-worker-snapshotter=overlayfs >/dev/null
-for ((i = 0; ; i++)); do   # until it answers
-  ! docker exec "$b" buildctl debug workers >/dev/null 2>&1 || break
-  ((i < 120)) || { docker logs "$b"; echo "server-image: the builder does not answer"; exit 1; }
-  sleep 0.5
-done
-docker exec "$b" buildctl build --progress plain --frontend dockerfile.v0 --local context=/src --local dockerfile=/src "${opts[@]}" \
+# One build in the job's slice (tools/pipe/shims/docker). If the step's scope is killed, its EXIT trap never runs:
+# execute.py removes the work folder, and the builder sees its Dockerfile go. Keep the binary archive out of Docker's logs.
+docker run --rm --privileged --name "$b" --label "kiln.run=${mark%-*}" --log-driver none -v "$PWD/docker/server:/src:ro" \
+  -e BUILDKITD_FLAGS=--oci-worker-snapshotter=overlayfs --entrypoint sh "$builder" -c '
+    buildctl-daemonless.sh "$@" &
+    pid=$!
+    (while [ -f /src/Dockerfile ]; do sleep 1; done; kill -KILL "$pid") &
+    wait "$pid"
+  ' sh build --progress plain --frontend dockerfile.v0 --local context=/src --local dockerfile=/src "${opts[@]}" \
   --output type=oci,compression=gzip,rewrite-timestamp=true 2>&1 >"$PIPE_OUT/image.tar" | tee "$TMPDIR/build.log" || unavailable
-docker rm -fv "$b" >/dev/null
 # This very archive is started. A Docker that keeps its images the old way needs a manifest.json in front of it.
 image=$(python3 -I - "$PIPE_OUT/image.tar" <<'P' | docker load | sed -nE 's/^Loaded image( ID)?: //p'
 import json, shutil, sys, tarfile
