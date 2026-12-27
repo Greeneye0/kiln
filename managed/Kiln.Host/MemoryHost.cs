@@ -31,6 +31,7 @@ internal sealed unsafe partial class HostRuntime
     private const int MemoryEveryMs = 60_000;
     private long _memoryAtWorldStart = long.MinValue / 2;
     private volatile List<(string Id, long Bytes)>? _packageBytes;  // by mod, as the first mod load left them; null before it
+    private int _memoryCheckSaid;
 
     private void StartMemoryLook()
     {
@@ -38,16 +39,20 @@ internal sealed unsafe partial class HostRuntime
         _memoryLook.Soon(0);
     }
 
-    /// <summary>The mods are loaded (the thread that loaded them): a line now, with the one by mod.</summary>
+    /// <summary>The mods are loaded (the thread that loaded them): a line now, with the one by mod. Only a client hears of
+    /// world starts (it alone subscribes to world events); a dedicated server loads its mods from its world's first step, so
+    /// its world started here.</summary>
     private void MemoryWithMods()
     {
         _packageBytes = _mods.HeldPackages();
+        if (!_client) _memory.WorldStarted();
         _memoryLook?.Soon(0);
     }
 
     /// <summary>A world starts, any of a game's worlds, which start within a moment: one line before it fills.</summary>
     private void MemoryAtWorldStart()
     {
+        _memory.WorldStarted();
         var now = Environment.TickCount64;
         if (now - Interlocked.Read(ref _memoryAtWorldStart) < 5000) return;
         Interlocked.Exchange(ref _memoryAtWorldStart, now);
@@ -57,7 +62,26 @@ internal sealed unsafe partial class HostRuntime
     private void LookAtMemory()
     {
         try { _gameMemory.Drain(); }
-        finally { _memory.Minute(); }
+        finally
+        {
+            _memory.Minute();
+            LogStartupMemoryCheck();
+        }
+    }
+
+    private void LogStartupMemoryCheck()
+    {
+        if (_packageBytes is null || Interlocked.CompareExchange(ref _memoryCheckSaid, 1, 0) != 0) return;
+        try
+        {
+            var now = ReadMemory();
+            var start = _memory.StartReading ?? now;
+            var wine = _wine.Length > 0;
+            var deck = wine && string.Equals(Environment.GetEnvironmentVariable("SteamDeck"), "1", StringComparison.Ordinal);
+            var verdict = MemoryNotice.Evaluate(CurrentSide().ToString().ToLowerInvariant(), wine, deck, _memory.Previous, start, now);
+            if (verdict is { } v) Log(v.Warn ? LogLevel.Warn : LogLevel.Info, v.Line);
+        }
+        catch { /* startup memory check never blocks or fails a start */ }
     }
 
     private AssetsMemoryApi* AssetsMemory()

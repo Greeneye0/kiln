@@ -40,6 +40,28 @@ stable IDs (the file has no display-name field); IDs and runtime reason text are
 are translated into the launcher's eleven built-in languages. Dedicated servers use the same panel on their
 [overview](servers.md#build--features-since-020-dev3215).
 
+## Memory notice (since 1.0)
+
+- **Profiles page (`/profiles` and Settings > Mods & profiles)**: always shows the **Memory use** summary
+  (`components/MemoryNotice.tsx`, `memory_notice_get`) for Kiln and the active profile's enabled mods on top of the game,
+  with an expandable **What uses it** list per mod. Until the PC has its first recorded session peak in
+  `<game>/kiln/state/memory.json`, only the mods' breakdown is shown, with no comparison and no guess.
+- **Play page and Steam Deck Home**: shows a passive inline note beside Play when free RAM (RAM + swap on Linux/Proton,
+  unified RAM + graphics pool on Steam Deck), Windows commit limit, or free graphics memory is short by at least 1 GiB
+  against the last session peak plus enabled mods. Under 1 GiB short stays quiet in the launcher (logged in `kiln.log`).
+  A note stays quiet after it is shown or after a normal session with the same mods, speaking again only when the mod list
+  changes or the shortfall grows by at least 1 GiB. The normal session counts only when `memory.json` is its own (its
+  `started` is not before `boot.json`'s `bootStarted`): a start that only reached the menu, or ended while its world
+  loaded, keeps the earlier record, so the note speaks once more after it.
+- **Confirm before Play**: only a short Windows commit limit asks to confirm (`Start anyway` / `Cancel`); nothing ever
+  refuses a start. The page file link opens Windows 10 and 11 instructions in place. Escape or the controller's Back
+  button closes the help and returns to the same text. Kiln never changes Windows settings.
+- Missing readings skip the affected comparison. A Windows graphics estimate uses the budget available to the
+  launcher. This cannot identify how much memory other programs hold.
+- **Setting**: Settings > Game & Kiln > Games ("Warn before Play when memory is short", `memoryNotice`, default on)
+  controls the pre-Play note and Windows commit confirm, and can also be turned off via "Don't show again" on the note;
+  the profile breakdown stays visible either way.
+
 ## Layout
 | Path | What |
 |---|---|

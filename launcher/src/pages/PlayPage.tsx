@@ -52,6 +52,7 @@ import { useUpdate } from "../api/update";
 import { rich, t, useT } from "../i18n";
 import { ArchText, Banner, Button, Field, KeyValue, KilnArch, Menu, Modal, PathPicker, PlayGlyph, StepTrack, TaskProgress, errorText, toast, type MenuItem } from "../ui";
 import { BuildPackNote, StartModal, UnknownBuild, useStartSetup, useStartWord } from "../components/GameStart";
+import { PlayMemoryNote, PlayMemoryStat } from "../components/MemoryNotice";
 import { PreferSystem32Notice, clearPreferSystem32Dismissed } from "../components/PreferSystem32Banner";
 import { NewLookWelcome } from "../components/NewLookWelcome";
 import { WithoutModsNote, withoutModsLines } from "../components/WithoutModsNote";
@@ -474,6 +475,10 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
                 </div>
               </div>
 
+              {rt?.installed && !ctl.running && !starting && (
+                <PlayMemoryNote gameId={game.id} profileId={mods.profileId ?? null} />
+              )}
+
               {s?.otherFolderProfile ? (
                 <Link className="k-d6-profiles-warn" to="/settings#profiles" title={otherFolderTitle(s.otherFolderProfile)}>
                   {otherFolderProfile()}
@@ -555,6 +560,8 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
                     <span className="k-d6-stat-val k-d6-stat-gold">{t("common.open")} <ArrowRight size={14} aria-hidden /></span>
                   </button>
                 )}
+
+                {rt?.installed && <PlayMemoryStat gameId={game.id} profileId={mods.profileId ?? null} variant="d6" />}
               </div>}
             </section>
 
@@ -663,6 +670,11 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
           </div>
         )}
         {buildView && <BuildFeatures key={game.id} view={buildView} />}
+        {rt?.installed && !ctl.running && !starting && (
+          <div style={{ width: "100%", maxWidth: 680 }}>
+            <PlayMemoryNote gameId={game.id} profileId={mods.profileId ?? null} />
+          </div>
+        )}
         {showList && !ctl.timeline && <MainList game={game} mods={mods} running={ctl.running} />}
         <dl className="k-hero-facts">
           <div>
@@ -676,6 +688,7 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
             <button type="button" className="k-link" style={{ color: "var(--k-err)" }} title={problems.detail} aria-label={t("play.lastBootOpen", { text: lastBoot })} onClick={() => nav("/logs?show=health")}>{lastBoot}</button>
           ) : <span title={lastBoot}>{lastBoot}</span>}</dd></div>
         </dl>
+        {rt?.installed && <PlayMemoryStat gameId={game.id} profileId={mods.profileId ?? null} variant="classic" />}
       </section>
       {crucible && <ShareDock game={game} profileId={rt?.installed ? mods.profileId : null} profileName={cur?.name ?? mods.profileId ?? ""} />}
 

@@ -34,6 +34,7 @@ import { installMockHandlers } from "../modInstall/mock";
 import { MOCK_PREVIEW, vendorMockHandlers } from "./mockVendor";
 import { trayMockHandlers, trayMockHooks } from "./mockTray";
 import { mcpMockHandlers } from "./mockMcp";
+import { memoryMockHandlers } from "./mockMemory";
 import { statusFeedMockHandlers, statusFeedMockHooks } from "./mockStatusFeed";
 import { chainMockHandlers } from "./mockChain";
 import { crucibleMockHandlers } from "./mockCrucible";
@@ -1931,7 +1932,7 @@ const TABS_Q = typeof location !== "undefined" ? new URLSearchParams(location.se
 // read as Animated hearth on, as commands/app.rs migrate_look does).
 const LOOK_Q = typeof location !== "undefined" ? new URLSearchParams(location.search) : null;
 const LOOK_CHOICE: boolean | undefined = LOOK_Q?.get("lookChoice") === "none" ? undefined : LOOK_Q?.get("lookChoice") === "new" ? true : false;
-let settings: LauncherSettings = { steamRoots: [], defaultGameId: FRESH ? null : "client-steam", allowHttpModpacks: false, savesKeep: 10, backUpSaves: true, updateCheck: true, animatedFire: true,
+let settings: LauncherSettings = { steamRoots: [], defaultGameId: FRESH ? null : "client-steam", allowHttpModpacks: false, savesKeep: 10, backUpSaves: true, memoryNotice: true, updateCheck: true, animatedFire: true,
   ...(LOOK_CHOICE === undefined ? {} : { newLook: LOOK_CHOICE }),
   ...(LOOK_Q?.get("hearth") === "still" ? { hearthMotion: false } : LOOK_Q?.get("legacyWebgl") === "1" ? { hearthMotion: true } : {}),
   addToActiveProfile: true, modFolderNotes: true, keepVersions: 1, removeReplacedVersions: false, trayOnClose: false, desktopNotifications: true,
@@ -4573,6 +4574,10 @@ Object.assign(handlers, vendorMockHandlers(startTask, (id) => gameOf(id).kind));
 Object.assign(handlers, trayMockHandlers(() => settings));
 // AI assistants: the launcher's MCP server (./mockMcp.ts)
 Object.assign(handlers, mcpMockHandlers(() => settings, reject));
+Object.assign(handlers, memoryMockHandlers(() => settings, (gameId, profileId) => {
+  const pid = profileId ?? (gameId ? activations[gameId]?.profileId ?? null : null);
+  return pid ? profiles.get(pid) ?? null : null;
+}));
 Object.assign(handlers, statusFeedMockHandlers(mockEmit, () => settings, MOCK_DISTRIBUTION, "0.2.0-dev"));
 Object.assign(handlers, chainMockHandlers({ profiles, library, reject }));
 Object.assign(handlers, dataFolderMockHandlers(startTask, (id) => tasks.get(id)));

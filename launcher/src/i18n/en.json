@@ -5419,6 +5419,7 @@
     "sub": "Profiles, the library, the launcher, the games it knows, and Kiln's own settings for this game.",
     "launcher": {
       "backUpSaves": "Back up saves before Play when mods change",
+      "memoryNotice": "Warn before Play when memory is short",
       "title": "Launcher",
       "unavailable": "Settings unavailable",
       "defaultGame": "Default game",
@@ -5863,6 +5864,8 @@
     "rows": {
       "backUpSaves": "Off: Play makes no copy of your saves.",
       "backUpSavesMore": "Kiln copies your saves at Play when the mods changed, or when the game starts without its mods. With this off, keep a backup of your own. Backups you make on the Saves page, and restoring them, work as before. A world saved without its mods can lose what they added.",
+      "memoryNotice": "Shows a note beside Play when your PC has less free memory than Enshrouded and your mods may need.",
+      "memoryNoticeMore": "Kiln compares what your PC has free with your last session's peak plus what your enabled mods hold. Only a low Windows memory limit asks you to confirm before starting; nothing ever refuses a start. The profile page always shows what your mods use.",
       "tabs": "Pick which pages have a tab. A hidden page still opens from its links.",
       "tabsMore": "Profiles, Catalog, Runtime, Conflicts and Community start hidden. A hidden page's tab shows while that page is open, and Community's comes back while Kiln support has a new reply for you. Launcher updates keep the tabs you chose.",
       "removeReplaced": "After an update, remove unused versions from the Library except those kept for Roll back.",
@@ -11681,5 +11684,53 @@
       "other": "{count} mods stop the game at their start, but a world needs them"
     },
     "kept": "Without it, a world could lose things: {world}. Update the mod or switch it off; Kiln then copies the world first."
+  },
+  "memoryNotice": {
+    "statLabel": "Memory",
+    "statValue": "about {amount}",
+    "whatUsesIt": "What uses it",
+    "hideDetails": "Hide details",
+    "dismiss": "Got it",
+    "dontShowAgain": "Don't show again",
+    "noRecordYet": "Enshrouded's own memory use is recorded after your first session on this PC.",
+    "profile": {
+      "title": "Memory use",
+      "headline": "Kiln and your mods use about {amount} of memory on top of the game.",
+      "headlineNoMods": "Kiln uses about {amount} of memory on top of the game.",
+      "effectsAdded": "Visual effects use about {amount} more graphics memory."
+    },
+    "breakdown": {
+      "aria": "Memory use by mod",
+      "kilnBase": "Kiln itself",
+      "beforeCook": "before first use",
+      "videoTag": "{amount} graphics",
+      "diskContainerNote": "On Windows 11, Kiln can read large files from your drive as needed."
+    },
+    "note": {
+      "aria": "Memory notice before Play",
+      "title": "Free memory is low",
+      "commitTitle": "Windows memory limit is low",
+      "ram": "Your PC has {free} of memory free. Enshrouded with your mods can use about {need}, so it may stutter. Closing other programs helps.",
+      "proton": "Your PC has {free} of memory and swap free. Enshrouded with your mods can use about {need}, so it may stutter. Closing other programs helps.",
+      "deck": "Your Steam Deck has {free} of shared memory free. Enshrouded with your mods can use about {need}, so it may stutter. Closing other programs helps.",
+      "commit": "Windows has {free} more memory available. Closing other programs or letting Windows manage the {pageFile} can help.",
+      "videoFree": "About {free} of graphics memory is available. Enshrouded with your mods may need {need}. Closing other programs can help."
+    },
+    "dialog": {
+      "commitTitle": "Windows memory limit is low",
+      "commitBody": "Windows has {free} more memory available. Enshrouded with your mods may need about {need}. Closing other programs or letting Windows manage the {pageFile} can help.",
+      "startAnyway": "Start anyway"
+    },
+    "expand": "Expand",
+    "pageFile": {
+      "link": "page file",
+      "title": "What is a page file?",
+      "explain": "When RAM fills up, Windows uses space on your drive as extra memory. If the page file is too small or missing, games can crash even when some RAM looks free.",
+      "windows": "Windows 10 and 11",
+      "open": "Press Windows + R, type {command} and press Enter.",
+      "performance": "On the Advanced tab, under Performance, choose Settings.",
+      "change": "Open Advanced again. Under Virtual memory, choose Change.",
+      "automatic": "Check “Automatically manage paging file size for all drives”. Choose OK and restart your PC."
+    }
   }
 }

@@ -79,6 +79,11 @@ pub struct LauncherSettings {
     /// stay as they are.
     #[serde(default = "yes")]
     pub back_up_saves: bool,
+    /// (1.0) "Warn before Play when memory is short" (Settings > Game & Kiln > Games): shows a note beside Play when
+    /// free RAM, Windows commit limit, or free graphics memory is at least 1 GB short of the last session's peak plus
+    /// the profile's mods. Off: stays quiet ("Don't show again"); the profile breakdown still shows.
+    #[serde(default = "yes")]
+    pub memory_notice: bool,
     /// Check for launcher updates at the start and every 6 hours (Settings, Updates). Replaces the unused
     /// `checkUpdates`, which old files may still carry (ignored).
     #[serde(default = "yes")]
@@ -205,6 +210,7 @@ impl Default for LauncherSettings {
             allow_http_modpacks: false,
             saves_keep: 10,
             back_up_saves: true,
+            memory_notice: true,
             update_check: true,
             update_channel: None,
             release_channel_moved: false,

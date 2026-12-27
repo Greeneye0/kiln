@@ -193,6 +193,8 @@ export interface LauncherSettings {
    *  from an older backend: on). Off: every start of this launcher (launchWithPreflight) passes `skipBackup`, so Play
    *  copies no saves. Manual backups, restores and a modpack's own copy are not affected. */
   backUpSaves?: boolean;
+  /** (1.0) "Warn before Play when memory is short" (Settings > Game & Kiln > Games). On by default; off: "Don't show again". */
+  memoryNotice?: boolean;
   /** Check for launcher updates at the start and every 6 hours (default on). */
   updateCheck: boolean;
   /** Absent or null: the channel of the running build (a dev build follows dev, a test build beta). */
@@ -4101,6 +4103,8 @@ export const COMMANDS = [
   "status_feed_get", "status_feed_refresh", "status_feed_wake",
   // AI assistants (the launcher's MCP server)
   "mcp_status", "mcp_rotate", "mcp_confirm_answer",
+  // pre-Play memory notice and per-mod breakdown
+  "memory_notice_get", "memory_notice_ack",
 ] as const;
 export type CommandName = (typeof COMMANDS)[number];
 
@@ -5018,3 +5022,56 @@ export const studioServerPack = (packId: string, version: string, serverId: Serv
   call<TaskId>("studio_server_pack", { packId, version, serverId, answers: answers ?? null });
 /** What studioServerPack would change on the server (a task; result PackServerInstallPlan). */
 export const studioServerPackPlan = (packId: string, version: string, serverId: ServerId) => call<TaskId>("studio_server_pack_plan", { packId, version, serverId });
+
+// ---------------------------------------------------------------- memory notice (1.0)
+
+export interface ModMemoryEntry {
+  id: string;
+  name: string;
+  kind: string;
+  ramBytes: number;
+  videoBytes: number;
+  uncookedEstimate?: boolean;
+}
+
+export interface ProfileMemoryEstimate {
+  profileId: string | null;
+  profileName: string | null;
+  totalRamBytes: number;
+  kilnBaseBytes: number;
+  effectVideoAddedBytes: number;
+  effectTextureBytes: number;
+  effectTextureCount: number;
+  mods: ModMemoryEntry[];
+  modSetHash: string;
+  diskContainer: boolean;
+}
+
+export interface PoolCheck {
+  freeBytes: number;
+  needBytes: number;
+  shortBytes: number;
+  isShort: boolean;
+  heldByOthersBytes?: number | null;
+}
+
+export interface MemoryNotice {
+  profile: ProfileMemoryEstimate;
+  hasRecord: boolean;
+  ram?: PoolCheck | null;
+  ramIncludesSwap: boolean;
+  unifiedPool: boolean;
+  commit?: PoolCheck | null;
+  video?: PoolCheck | null;
+  maxShortBytes: number;
+  showNote: boolean;
+  confirmCommit: boolean;
+  quietReason?: string | null;
+}
+
+/** Profile memory breakdown and, when a previous session peak exists, pre-Play RAM/commit/VRAM comparison. */
+export const memoryNoticeGet = (gameId?: GameId | null, profileId?: ProfileId | null) =>
+  call<MemoryNotice>("memory_notice_get", { gameId: gameId ?? null, profileId: profileId ?? null });
+/** Marks the pre-Play memory notice seen for this mod list and shortage gap (quiet until mod list changes or gap grows by 1 GB). */
+export const memoryNoticeAck = (gameId: GameId, modSetHash: string, maxShortBytes: number) =>
+  call<null>("memory_notice_ack", { gameId, modSetHash, maxShortBytes });

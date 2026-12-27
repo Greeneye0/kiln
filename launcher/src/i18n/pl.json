@@ -5675,6 +5675,7 @@
     "sub": "Profile, biblioteka, launcher, znane mu gry i własne ustawienia Kiln dla tej gry.",
     "launcher": {
       "backUpSaves": "Kopia zapisów przed grą, gdy zmieniły się mody",
+      "memoryNotice": "Ostrzegaj przed Grą, gdy brakuje pamięci",
       "title": "Launcher",
       "unavailable": "Ustawienia niedostępne",
       "defaultGame": "Domyślna gra",
@@ -6101,6 +6102,8 @@
     "rows": {
       "backUpSaves": "Wyłączone: Graj nie kopiuje twoich zapisów.",
       "backUpSavesMore": "Kiln kopiuje twoje zapisy przy graniu, gdy mody się zmieniły albo gra startuje bez swoich modów. Gdy to wyłączysz, rób własną kopię zapasową. Kopie, które robisz na stronie Zapisy, i ich przywracanie działają jak dotąd. Świat zapisany bez modów może stracić to, co dodały.",
+      "memoryNotice": "Pokazuje komunikat obok przycisku Graj, gdy komputer ma mniej wolnej pamięci, niż mogą potrzebować Enshrouded i twoje mody.",
+      "memoryNoticeMore": "Kiln porównuje wolną pamięć komputera ze szczytowym zużyciem z ostatniej sesji oraz pamięcią zajmowaną przez włączone mody. Tylko niski limit pamięci systemu Windows prosi o potwierdzenie przed startem; nic nigdy nie blokuje uruchomienia. Strona profili zawsze pokazuje zużycie pamięci przez mody.",
       "removeReplaced": "Po aktualizacji usuń z Biblioteki nieużywane wersje z wyjątkiem tych zachowanych na wypadek wycofania aktualizacji.",
       "removeReplacedMore": "Tylko gdy żaden profil nie używa tej wersji i nie jest ona zachowana do przywrócenia. Ta aktualizacja usuwa też starsze kopie, które wypchnie poza wybraną liczbę. Wyłączone: stare wersje zostają do użycia Wyczyść.",
       "languageLauncher": "Własne teksty launchera. Działa od razu.",
@@ -12362,5 +12365,53 @@
       "other": "{count} moda przerywa start gry, ale świat ich potrzebuje"
     },
     "kept": "Bez niego świat mógłby stracić rzeczy: {world}. Zaktualizuj mod albo go wyłącz; Kiln najpierw skopiuje świat."
+  },
+  "memoryNotice": {
+    "statLabel": "Pamięć",
+    "statValue": "ok. {amount}",
+    "whatUsesIt": "Co jej używa",
+    "hideDetails": "Ukryj szczegóły",
+    "dismiss": "Rozumiem",
+    "dontShowAgain": "Nie pokazuj ponownie",
+    "noRecordYet": "Własne zużycie pamięci przez Enshrouded zostanie zapisane po pierwszej sesji na tym komputerze.",
+    "profile": {
+      "title": "Zużycie pamięci",
+      "headline": "Kiln i twoje mody zajmują dodatkowo ok. {amount} pamięci ponad samą grę.",
+      "headlineNoMods": "Kiln zajmuje dodatkowo ok. {amount} pamięci ponad samą grę.",
+      "effectsAdded": "Efekty graficzne zajmują dodatkowo ok. {amount} pamięci graficznej."
+    },
+    "breakdown": {
+      "aria": "Zużycie pamięci przez mody",
+      "kilnBase": "Sam Kiln",
+      "beforeCook": "przed pierwszym użyciem",
+      "videoTag": "{amount} grafiki",
+      "diskContainerNote": "W systemie Windows 11 Kiln może w razie potrzeby czytać duże pliki z dysku."
+    },
+    "note": {
+      "aria": "Komunikat o pamięci przed Grą",
+      "title": "Mało wolnej pamięci",
+      "commitTitle": "Niski limit pamięci systemu Windows",
+      "ram": "Komputer ma {free} wolnej pamięci. Enshrouded z twoimi modami może zająć ok. {need}, więc gra może się przycinać. Zamknięcie innych programów pomaga.",
+      "proton": "Komputer ma {free} wolnej pamięci i przestrzeni wymiany. Enshrouded z twoimi modami może zająć ok. {need}, więc gra może się przycinać. Zamknięcie innych programów pomaga.",
+      "deck": "Steam Deck ma {free} wolnej pamięci współdzielonej. Enshrouded z twoimi modami może zająć ok. {need}, więc gra może się przycinać. Zamknięcie innych programów pomaga.",
+      "commit": "Windows ma jeszcze {free} pamięci. Może pomóc zamknięcie innych programów lub powierzenie systemowi Windows zarządzania rozmiarem {pageFile}.",
+      "videoFree": "Dostępne jest ok. {free} pamięci graficznej. Enshrouded z twoimi modami może potrzebować {need}. Zamknięcie innych programów może pomóc."
+    },
+    "dialog": {
+      "commitTitle": "Niski limit pamięci systemu Windows",
+      "commitBody": "Windows ma jeszcze {free} pamięci. Enshrouded z twoimi modami może potrzebować ok. {need}. Może pomóc zamknięcie innych programów lub powierzenie systemowi Windows zarządzania rozmiarem {pageFile}.",
+      "startAnyway": "Uruchom mimo to"
+    },
+    "expand": "Rozwiń",
+    "pageFile": {
+      "link": "pliku stronicowania",
+      "title": "Czym jest plik stronicowania?",
+      "explain": "Gdy pamięć RAM się zapełni, Windows używa miejsca na dysku jako dodatkowej pamięci. Jeśli plik jest za mały lub go brakuje, gry mogą się nagle zamykać, nawet gdy widać jeszcze wolną pamięć RAM.",
+      "windows": "Windows 10 i 11",
+      "open": "Naciśnij Windows + R, wpisz {command} i naciśnij Enter.",
+      "performance": "Na karcie Zaawansowane w sekcji Wydajność wybierz Ustawienia.",
+      "change": "Ponownie otwórz kartę Zaawansowane. W sekcji Pamięć wirtualna wybierz Zmień.",
+      "automatic": "Zaznacz „Automatycznie zarządzaj rozmiarem pliku stronicowania dla wszystkich dysków”. Wybierz OK i uruchom komputer ponownie."
+    }
   }
 }

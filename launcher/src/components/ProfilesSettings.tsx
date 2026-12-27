@@ -24,6 +24,7 @@ import { notifyActivation } from "../shell/notices";
 import { rich, useT } from "../i18n";
 import { PackLine, UninstallPackModal, packMenu, usePackLacking } from "../crucible/Profiles";
 import { useCrucibleOn, useInstances, useUpdates } from "../crucible/state";
+import { ProfileMemoryCard } from "./MemoryNotice";
 import type { PackInstance } from "../api/commands";
 import { Banner, Button, Card, ConfirmDanger, EmptyState, Field, Menu, Modal, PageHeader, Skeleton, TextInput, Toggle, errorText, fmtAgo, notifyPlacementCleanup, toast } from "../ui";
 
@@ -304,6 +305,7 @@ export function ProfilesCard({ standalone = false }: { standalone?: boolean } = 
     return (
       <>
         <PageHeader title={t("profilesSettings.title")} sub={sub} actions={actions} />
+        {installed && <ProfileMemoryCard profileId={loaded} standalone />}
         <Card id="profiles" aria-label={t("profilesSettings.saved")} title={t("profilesSettings.saved")}>
           {body}
         </Card>
@@ -314,6 +316,7 @@ export function ProfilesCard({ standalone = false }: { standalone?: boolean } = 
   return (
     <Card id="profiles" aria-label={t("profilesSettings.title")} title={t("profilesSettings.title")} sub={sub} actions={actions}>
       {body}
+      {installed && <ProfileMemoryCard profileId={loaded} />}
     </Card>
   );
 }

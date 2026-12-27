@@ -48,6 +48,7 @@ import type { Heat } from "../../shell/Stage";
 import type { DeckAction } from "../layers";
 import { useT } from "../../i18n";
 import { DeckSendToSupport } from "../../community/parts";
+import { DeckMemoryNote } from "../../components/MemoryNotice";
 import { crashLine, useCrashNotice } from "../../community/crash";
 import { DeckCodeDialog, DeckShareDialog } from "../../crucible/DeckCrucible";
 import { DeckExportDialog } from "../../crucible/DeckExport";
@@ -358,6 +359,10 @@ export default function Home() {
               </span>
               {sub && <span className="deck-d6-play-sub">{sub}</span>}
             </button>
+
+            {game && rt?.installed && !ctl.running && !ctl.starting && (
+              <DeckMemoryNote gameId={game.id} profileId={mods.profileId ?? null} />
+            )}
 
             {game && rt?.installed && visibleProfiles.length > 0 && (
               <div className="deck-d6-profiles" role="group" aria-label={t("profilesSettings.title")} data-testid="deck-profile">
