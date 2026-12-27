@@ -385,8 +385,8 @@ KilnResult vox_write(const KilnBuildWrite* w, KilnBuildResult* result, uint32_t 
                     KB_E("voxel write faulted at block %d,%d,%d after %u block(s); voxel writes are off", borg[0],
                          borg[1], borg[2], blocks);
                     r.blocks_written = blocks;
-                    if (!transient) {
-                        // the blocks not committed still hold their transient cells: their records come back
+                    {
+                        // Restore the pre-write journal for uncommitted blocks, including earlier transient values.
                         std::vector<std::array<int32_t, 3>> rest;
                         size_t seen = 0;
                         for (uint32_t z2 = 0; z2 < bz; ++z2)

@@ -7,9 +7,9 @@
 //
 // Rules (docs/kiln/services/gate.md "Binders"):
 //  - writes and authoritative reads run on the server world's thread. Replica reads run on a joined client's world thread;
-//    resolve_key / format_key parse and print only (format_key may run inside report_json under the turn lock);
+//    resolve_key may consult the world and player snapshots. format_key only prints (also under the turn lock);
 //  - one KilnGateKey per entity: KILN_GATE_KEY_ENTITY, a = entity id, b = 0 ("the entity with this id now", what
-//    Kiln.Gate's GateKey.Of(EntityId) sends and what the old APIs' notes use, so both land on one journal cell), b = its
+//    Kiln.Gate's GateKey.Of(EntityId) sends; a live player resolves to the session stamp below), b = its
 //    kiln.world generation (e:<id>.<generation>: gate:stale_key once the id names another entity), or b = a Kiln identity
 //    stamp (what Kiln.Gate's GateKey.Of(EntityRef) sends: the ref's serial, e:<id>.<serial>; ../../core/src/entity_stamp.h):
 //    the entity's only while it carries that stamp now (a player: the session in its slot; another entity: kiln.spawn's
@@ -283,11 +283,11 @@ public:
         static const FieldMap none;
         return i < maps_.size() ? maps_[i] : none;
     }
-    // the entity's key now, without a generation (false: no such entity)
+    // A player slot may be reused without an entity generation change. Resolve it to the current login.
     bool key_of(uint32_t e, KilnGateKey* out) const {
         uint32_t gen = 0;
         if (!e || !ops_.generation(ops_.user, e, &gen)) return false;
-        *out = KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, e, 0};
+        *out = KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, e, session_of(e)};
         return true;
     }
     // reads a field as the Gate sees it (also for front-ends' notes: before and after)
@@ -330,6 +330,12 @@ public:
 
 private:
     static Binder* self(void* u) { return static_cast<Binder*>(u); }
+    uint64_t session_of(uint32_t e) const {
+        uint64_t session = 0;
+        if (e <= kiln::entitystamp::kMaxPlayerId && ops_.stamp &&
+            ops_.stamp(ops_.user, e, kiln::entitystamp::kPlayers, &session)) return session;
+        return 0;
+    }
 
     // "e:4711.3" (the entity and its generation), "e:4711.<serial>" (the entity while it carries that Kiln identity stamp:
     // GateKey.Of(EntityRef)'s text) or "e:4711" (the entity with this id now)
@@ -358,6 +364,7 @@ private:
         if (!dec(s.substr(0, dot), &id) || !id || id > UINT32_MAX) return KILN_ERR_NOT_FOUND;
         if (dot != std::string_view::npos) {
             if (!dec(s.substr(dot + 1), &b) || !key_b(b)) return KILN_ERR_NOT_FOUND;
+            if (!b) b = self(u)->session_of(static_cast<uint32_t>(id));
             *out = KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, id, b};
             return KILN_OK;
         }

@@ -4156,6 +4156,7 @@ void KILN_CALL on_ready(void*) {
         LOGW("villager guard: off (%s): kiln.content makes no villager combat body", g_vg_off.c_str());
         report_vg_row();
     }
+    kc::gatebind::ready();
     kc::speed::on_ready();
     kc::hostility::on_ready();
     kc::shelter::on_ready();
