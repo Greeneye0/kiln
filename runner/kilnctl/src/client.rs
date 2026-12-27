@@ -135,7 +135,22 @@ pub fn activate(profile: Option<String>, deactivate: bool, dir: Option<PathBuf>,
     print_retained(&a.retained);
     // what the check before Play would show for this profile
     print_start_warnings(&dirs, &g, &kiln_manage::launch::LaunchRequest { mode: kiln_manage::launch::LaunchMode::Profile, profile_id: None, skip_backup: true, unverified_build: None });
+    #[cfg(feature = "cook")]
+    print_cook_due(&g);
     Ok(0)
+}
+
+/// The profile's mods whose cook is due ([`kiln_manage::cook::plan`]): activating writes no cooked assets, and the game
+/// logs "no cooked" for each file a mod is then missing. Advisory, so a plan that cannot be read says nothing.
+#[cfg(feature = "cook")]
+fn print_cook_due(g: &GameInstall) {
+    let Ok(jobs) = kiln_manage::cook::plan(g) else { return };
+    let due: Vec<&str> = jobs.iter().filter(|j| j.reason.is_some()).map(|j| j.name.as_str()).collect();
+    if due.is_empty() {
+        return;
+    }
+    println!("  note: {} of {} mod(s) with a recipe need a cook: {}", due.len(), jobs.len(), due.join(", "));
+    println!("  run `kilnctl cook` with the game closed; until then they load without their cooked assets");
 }
 
 /// The warnings the check before Play would show for a start of `request` (kiln_manage::sfi_launch): printed, never

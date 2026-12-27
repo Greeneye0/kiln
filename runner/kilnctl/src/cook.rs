@@ -23,6 +23,25 @@ fn client_read(dir: Option<&Path>) -> Result<GameInstall> {
     })
 }
 
+/// The Kiln repository: `$KILN_REPO`, else the checkout this kilnctl was built from, as `kiln`'s `tools::repo`. A
+/// build carrying the tools needs none; one without them cooks only with a checkout, and a checkout also brings
+/// soundcook's native helper (`.out/soundcook`), which a `cargo build` does not embed.
+fn repo() -> Option<PathBuf> {
+    if let Some(r) = std::env::var_os("KILN_REPO").filter(|v| !v.is_empty()) {
+        return Some(kiln_manage::winpath::plain(PathBuf::from(r)));
+    }
+    const TREE: &str = match option_env!("KILN_RELEASE_BUILD") {
+        Some(_) => "",
+        None => env!("CARGO_MANIFEST_DIR"),
+    };
+    if TREE.is_empty() {
+        return None;
+    }
+    let built = Path::new(TREE).join("../..");
+    built.join("managed/Kiln.Sdk/Sdk/Sdk.props").is_file()
+        .then(|| kiln_manage::winpath::plain(built.canonicalize().unwrap_or(built)))
+}
+
 /// What a cook would do and why each mod is due ([`cook::plan`]): no tool is started and nothing is written. Exit 1
 /// when any mod needs a cook, so a script can ask before it starts the game.
 pub fn check(dir: Option<PathBuf>) -> Result<i32> {
@@ -55,7 +74,7 @@ pub fn run(dir: Option<PathBuf>, only: Option<String>, real: bool) -> Result<i32
     let g = client_at(dir.as_deref(), real)?;
     cook::refuse_running(kiln_manage::game::status(&dirs, &g).km()?.running).km()?;
     // the tools: the copy this build carries, unpacked once under the data folder; this machine's Python runs them
-    let locate = Locate::from_process(None, Some(dirs.root.join("cooktools")), None);
+    let locate = Locate::from_process(repo(), Some(dirs.root.join("cooktools")), None);
     let report = &mut |i: usize, n: usize, job: &cook::CookJob, line: Option<&str>| match line {
         None => println!("cooking   {} of {n}: {} ({})", i + 1, job.name, job.reason.map_or("you asked", |r| r.text())),
         Some(l) => println!("  {l}"),
