@@ -9,11 +9,6 @@
   "verified": true,
   "note": "Signed Steam client 27410447, game build 1326332. Offline port from 27234833 for dev.33.5, with 11 additional confirmation and entity-screen strategies. No client lab. KR-CZUT records startup with the original signed image. The pre-existing SET Hit entry remains off.",
   "qualified": {
-    "render.primary_frame": {
-      "level": "static",
-      "date": "2026-12-27",
-      "evidence": "PrimaryFrame 0x867e50 by entry and FrameReady caller. Stack target and result loads at 0x868267 identify its call to InnerRender 0xf7df0. R9+56 camera copy matches the scene projection input. Perspective descriptor offsets 0/4/8/12/16, rotation at 68 and reversed depth at 72. No client run."
-    },
     "build.filtered_terrain": {
       "level": "static",
       "date": "2026-12-15",
@@ -57,6 +52,11 @@
       "date": "2026-12-15",
       "evidence": "27410447 hosted world vs 27234833 and dedicated 27410843. ColliderVolume, Jolt and fallback paths and box constructor match apart from relocations. Physics +416, stride 104, skin cap 0.02 m. No clearance guarantee or live test."
     },
+    "render.primary_frame": {
+      "level": "static",
+      "date": "2026-12-27",
+      "evidence": "PrimaryFrame 0x867e50 by entry and FrameReady caller. Stack target and result loads at 0x868267 identify its call to InnerRender 0xf7df0. R9+56 camera copy matches the scene projection input. Perspective descriptor offsets 0/4/8/12/16, rotation at 68 and reversed depth at 72. No client run."
+    },
     "set.combat_xp": {
       "level": "static",
       "date": "2026-12-19",
@@ -99,9 +99,9 @@
     }
   },
   "declared": {
-    "symbols": 3339,
+    "symbols": 3342,
     "constants": 3234,
-    "features": 639
+    "features": 640
   },
   "features": {
     "abilities.attributes": true,
@@ -473,6 +473,7 @@
     "render.mesh_space": true,
     "render.night_fog_glow": true,
     "render.night_light": true,
+    "render.primary_frame": true,
     "render.terrain_refresh": true,
     "render.terrain_region": true,
     "repl.client": true,
@@ -1683,8 +1684,6 @@
     "preview/ImageRelease": "0x1056af0",
     "preview/ImageSize": "0x1058a20",
     "preview/InnerRender": "0xf7df0",
-    "render/PrimaryFrame": "0x867e50",
-    "render/PrimaryFrame.PrimaryViewCall": "0x868267",
     "preview/ItemTime": "0x47bb4b",
     "preview/LocalProducer": "0x38d8d0",
     "preview/LocalProducer.RowsBeginCall": "0x38d8f0",
@@ -1832,6 +1831,8 @@
     "render/PerspectiveProjection": "0xf8e3d0",
     "render/PipelineShaderCreate": "0xff7e40",
     "render/PreWater": "0x74ef0",
+    "render/PrimaryFrame": "0x867e50",
+    "render/PrimaryFrame.PrimaryViewCall": "0x868267",
     "render/ProjectionDescription": "0x11bbb0",
     "render/ProjectionMatrix": "0xf8de60",
     "render/RenderScale": "0x117e00",
@@ -7076,6 +7077,7 @@
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
         "@items/LootSourceInventory.caller": "static",
+        "@render/PrimaryFrameCaller": "static",
         "@world/ShroudSet.Keys": "static",
         "assets/ResourceGet": "static",
         "assets/ResourceRelease": "static",
@@ -7165,6 +7167,8 @@
         "render/MatrixClear": "static",
         "render/PerspectiveProjection": "static",
         "render/PreWater": "static",
+        "render/PrimaryFrame": "static",
+        "render/PrimaryFrame.PrimaryViewCall": "static",
         "render/SceneMesher": "static",
         "render/VeinProcess": "static",
         "render/VfxPass": "static",
@@ -7292,7 +7296,9 @@
         "world/shroud.keys": "static",
         "world/shroud.occupied": "static"
       },
-      "features": {}
+      "features": {
+        "render.primary_frame": "static"
+      }
     },
     "camera": {
       "level": "static",
@@ -7638,8 +7644,6 @@
         "preview/ImageRelease": "static",
         "preview/ImageSize": "static",
         "preview/InnerRender": "static",
-        "render/PrimaryFrame": "static",
-        "render/PrimaryFrame.PrimaryViewCall": "static",
         "preview/LocalProducer": "static",
         "preview/PredicateResult": "static",
         "preview/RecordFrame": "static",

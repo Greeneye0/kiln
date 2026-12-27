@@ -2055,5 +2055,10 @@
         }
       ]
     }
+  },
+  "features": {
+    "render.primary_frame": {
+      "symbols": ["@render/PrimaryFrameCaller", "render/PrimaryFrame", "render/PrimaryFrame.PrimaryViewCall"]
+    }
   }
 }

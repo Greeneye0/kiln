@@ -9,11 +9,6 @@
   "verified": true,
   "note": "0.2.0-dev.32.30: static port from client 27093864 (ui/Confirm* and ui/EntityScreen* use new find[4] strategies with the same holes and rip/branch/call displacements only; set/Hit.health_copy shared from server.d/); no client lab",
   "qualified": {
-    "render.primary_frame": {
-      "level": "static",
-      "date": "2026-12-27",
-      "evidence": "PrimaryFrame 0x867dc0 by entry and FrameReady caller. Stack target and result loads at 0x8681d7 identify its call to InnerRender 0xf7df0. R9+56 camera copy matches the scene projection input. Perspective descriptor offsets 0/4/8/12/16, rotation at 68 and reversed depth at 72. No client run."
-    },
     "items.gear.perks": {
       "level": "static",
       "date": "2026-12-13",
@@ -37,6 +32,11 @@
       "date": "2026-12-13",
       "evidence": "27234833 hosted server world, static vs 27235125. ColliderVolume signature and physics capture +416 match. Same box, contact buffer and skin bounds. No clearance guarantee. Live behavior pending."
     },
+    "render.primary_frame": {
+      "level": "static",
+      "date": "2026-12-27",
+      "evidence": "PrimaryFrame 0x867dc0 by entry and FrameReady caller. Stack target and result loads at 0x8681d7 identify its call to InnerRender 0xf7df0. R9+56 camera copy matches the scene projection input. Perspective descriptor offsets 0/4/8/12/16, rotation at 68 and reversed depth at 72. No client run."
+    },
     "world.entity_incarnation": {
       "level": "static",
       "date": "2026-12-13",
@@ -59,9 +59,9 @@
     }
   },
   "declared": {
-    "symbols": 2335,
+    "symbols": 2338,
     "constants": 2517,
-    "features": 507
+    "features": 508
   },
   "features": {
     "abilities.attributes": true,
@@ -358,6 +358,7 @@
     "render.camera": true,
     "render.capture_world": true,
     "render.gpu_frames": true,
+    "render.primary_frame": true,
     "repl.client": true,
     "repl.filter": true,
     "repl.messages.client": true,
@@ -1242,8 +1243,6 @@
     "preview/ImageRelease": "0x1056a20",
     "preview/ImageSize": "0x1058950",
     "preview/InnerRender": "0xf7df0",
-    "render/PrimaryFrame": "0x867dc0",
-    "render/PrimaryFrame.PrimaryViewCall": "0x8681d7",
     "preview/ItemTime": "0x47bb4b",
     "preview/LocalProducer": "0x38d8d0",
     "preview/MagicHelper": "0x3e3b00",
@@ -1313,6 +1312,8 @@
     "quests/QuestRewardPaid": "0x420cd5",
     "quests/StaticPlayerFind": "0x1249c00",
     "quests/StaticWorldFind": "0x1249d30",
+    "render/PrimaryFrame": "0x867dc0",
+    "render/PrimaryFrame.PrimaryViewCall": "0x8681d7",
     "render/UploadHeapAlloc": "0xfeacb0",
     "render/client.CameraWritten": "0x3b4108",
     "repl/AckReceive": "0x9ccdb0",
@@ -5049,6 +5050,20 @@
         "crafting.build_ui": "static"
       }
     },
+    "calls": {
+      "level": "static",
+      "date": "2026-12-27",
+      "evidence": "PrimaryFrame caller and player view call resolved offline.",
+      "symbols": {
+        "@render/PrimaryFrameCaller": "static",
+        "render/PrimaryFrame": "static",
+        "render/PrimaryFrame.PrimaryViewCall": "static"
+      },
+      "constants": {},
+      "features": {
+        "render.primary_frame": "static"
+      }
+    },
     "camera": {
       "level": "static",
       "date": "2026-12-09",
@@ -5172,8 +5187,6 @@
         "preview/ImageRelease": "static",
         "preview/ImageSize": "static",
         "preview/InnerRender": "static",
-        "render/PrimaryFrame": "static",
-        "render/PrimaryFrame.PrimaryViewCall": "static",
         "preview/LocalProducer": "static",
         "preview/PredicateResult": "static",
         "preview/RecordFrame": "static",
