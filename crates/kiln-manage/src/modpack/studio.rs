@@ -252,12 +252,13 @@ pub fn write_source(dir: &Path, s: &PackSource) -> Result<()> {
     crate::util::write_json_atomic(&dir.join(SOURCE_FILE), s)
 }
 
+static SOURCE_CHANGE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// kiln-pack.json changed in place: read, changed by `change` and written again, one change at a time in this process.
 /// Several commands of one launcher change it at once (the creator's save, a publish recording where it stands, the test
 /// instance): each keeps what the others wrote, and none fails on the temporary file of another's write.
-pub fn update_source(dir: &Path, change: impl FnOnce(&mut PackSource) -> Result<()>) -> Result<PackSource> {
-    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+pub(crate) fn update_source(dir: &Path, change: impl FnOnce(&mut PackSource) -> Result<()>) -> Result<PackSource> {
+    let _one = SOURCE_CHANGE.lock().unwrap_or_else(|e| e.into_inner());
     let mut s = read_source(dir)?;
     change(&mut s)?;
     write_source(dir, &s)?;
@@ -329,7 +330,7 @@ pub struct NewPack {
 
 /// A new pack source in folder dir (which must not hold one), from a profile or with a new empty one.
 pub fn init(dirs: &DataDirs, dir: &Path, req: &NewPack) -> Result<Studio> {
-    if dir.join(SOURCE_FILE).exists() {
+    if dir.join(SOURCE_FILE).symlink_metadata().is_ok() {
         return Err(err(ErrorCode::Conflict, format!("{} holds a pack already", dir.display())));
     }
     let name = req.name.trim().to_string();
@@ -351,13 +352,8 @@ pub fn init(dirs: &DataDirs, dir: &Path, req: &NewPack) -> Result<Studio> {
         None => (crate::profile::create(dirs, &name, None)?, true),
     };
     let r = init_with(dirs, dir, id, name, &profile);
-    if r.is_err() {
-        // the kiln-pack.json this call wrote (there was none, above): a source left would name a profile deleted below, or
-        // a pack that never finished starting, and keep the folder from holding a pack again
-        let _ = std::fs::remove_file(dir.join(SOURCE_FILE));
-        if made {
-            let _ = crate::profile::delete(dirs, &profile.id);
-        }
+    if r.is_err() && made {
+        let _ = crate::profile::delete(dirs, &profile.id);
     }
     r
 }
@@ -388,9 +384,17 @@ fn init_with(dirs: &DataDirs, dir: &Path, id: String, name: String, profile: &cr
         updated: now,
     };
     check_source(&s)?;
-    write_source(dir, &s)?;
-    write_layer_manifest(dir, &s)?;
-    open(dirs, dir)
+    let path = dir.join(SOURCE_FILE);
+    let temp = dir.join(format!(".{SOURCE_FILE}.{}", crate::util::uuid_v4()?));
+    let _one = SOURCE_CHANGE.lock().unwrap_or_else(|e| e.into_inner());
+    crate::util::write_json_atomic(&temp, &s)?;
+    crate::util::rename_no_replace_new(&temp, &path).inspect_err(|_| { let _ = std::fs::remove_file(&temp); })?;
+    // Only this call's source may go if the rest of the setup fails.
+    write_layer_manifest(dir, &s).and_then(|_| open(dirs, dir)).inspect_err(|_| {
+        if read_source(dir).is_ok_and(|live| live == s) {
+            let _ = std::fs::remove_file(&path);
+        }
+    })
 }
 
 /// A new pack in the launcher's studio folder (<data>/studio/<id>, the id made unique).
