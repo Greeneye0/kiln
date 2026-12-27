@@ -18,6 +18,7 @@
 #include <set>
 #include <vector>
 
+#include "ecs_lookup.h"
 #include "services/kiln_world_relevance.h"
 
 namespace kw_rel {
@@ -725,62 +726,176 @@ inline bool resolve_templates_in_registry(uintptr_t registry, const Layout& l, c
     return true;
 }
 
-// Walks `storage + L.storage_entities` occupancy bitset and collects every live entity whose
-// `EntityRecord + L.record_template` equals one of `targets`.
-// Because this runs once per server step right before RelevanceBatchWorker, destroyed entities are immediately purged
-// and reused entity IDs immediately inherit their new template's range (or none).
-inline bool collect_entities_for_templates(uintptr_t storage, const Layout& l, const ResolvedTemplate* targets,
-                                           size_t target_count, std::vector<EntityRange>& out,
-                                           uint64_t* out_map_cap = nullptr, uint32_t* out_map_count = nullptr,
-                                           StepTrace* trace = nullptr) noexcept {
-    out.clear();
-    if (out_map_cap) *out_map_cap = 0;
-    if (out_map_count) *out_map_count = 0;
-    if (!storage || !target_count) return true;
-    const uintptr_t map_addr = storage + static_cast<uintptr_t>(l.storage_entities);
-    trace_step(trace, "emap.header", map_addr);
-    const auto* map = reinterpret_cast<const uint8_t*>(map_addr);
-    const uint64_t cap = read_raw<uint64_t>(map, l.map_cap);
-    const uint32_t cnt = read_raw<uint32_t>(map, l.map_count);
-    if (out_map_cap) *out_map_cap = cap;
-    if (out_map_count) *out_map_count = cnt;
-    if (cnt == 0) return true;
-    if (cap == 0 || (cap & (cap - 1)) != 0 || cap > kMaxEntityMapCap) return false;
-    const auto* bits = reinterpret_cast<const uint64_t*>(read_raw<uintptr_t>(map, l.map_bits));
-    const auto* keys = reinterpret_cast<const uint32_t*>(read_raw<uintptr_t>(map, l.map_keys));
-    const auto* vals = reinterpret_cast<const uintptr_t*>(read_raw<uintptr_t>(map, l.map_values));
-    if (!bits || !keys || !vals) return false;
+// The entity map's arrays as they lie now. The game replaces them when the map grows.
+struct EntityMapView {
+    uintptr_t storage = 0;
+    const uint64_t* bits = nullptr;
+    const uint32_t* keys = nullptr;
+    const uintptr_t* vals = nullptr;
+    uint64_t cap = 0;
 
-    const uint64_t words = (cap + 63ull) / 64ull;
-    for (uint64_t w = 0; w < words; ++w) {
-        trace_step(trace, "emap.bits", reinterpret_cast<uintptr_t>(bits + w));
-        uint64_t word = bits[w];
-        while (word) {
-            const uint64_t slot = (w << 6) + static_cast<uint64_t>(std::countr_zero(word));
-            word &= word - 1;
-            if (slot >= cap) break;
-            trace_step(trace, "emap.val", reinterpret_cast<uintptr_t>(vals + slot));
-            const uintptr_t rec = vals[slot];
-            if (!rec) continue;
-            trace_step(trace, "emap.rec_template", rec + static_cast<uintptr_t>(l.record_template));
-            const uintptr_t ti = read_raw<uintptr_t>(reinterpret_cast<const uint8_t*>(rec), l.record_template);
-            if (!ti) continue;
-            for (size_t t = 0; t < target_count; ++t) {
-                if (ti == targets[t].template_info) {
-                    trace_step(trace, "emap.key", reinterpret_cast<uintptr_t>(keys + slot));
-                    const uint32_t eid = keys[slot];
-                    trace_step(trace, "emap.rec_id", rec + static_cast<uintptr_t>(l.entity_id));
-                    const uint32_t rec_id = read_raw<uint32_t>(reinterpret_cast<const uint8_t*>(rec), l.entity_id);
-                    if (eid != 0 && rec_id == eid) {
-                        out.push_back(EntityRange{eid, targets[t].range_meters});
-                    }
-                    break;
-                }
+    bool operator==(const EntityMapView&) const = default;
+    bool has(uint64_t slot) const noexcept { return ((bits[slot >> 6] >> (slot & 63u)) & 1u) != 0; }
+};
+
+// What one step read (host tests and benchmarks count with it).
+struct WalkCost {
+    uint64_t words = 0;    // words of the map's occupancy bits, 64 slots each
+    uint64_t records = 0;  // entity records
+    bool whole_map = false;
+};
+
+// The living entities of the templates with a range, kept from step to step. A dedicated server's entity map has 2^20
+// slots, and reading all of it with every record each step took up to a millisecond in a world of 100,000 entities. So a
+// step reads one part of the map for entities that are new, and looks the others up by their id. All of the map is read
+// at once at the first step, when the caller says so (another range, another template, another world) and when the map's
+// arrays are not the ones of the step before.
+//
+// An entity that is gone leaves the list in the same step. An id that the game gave to another entity follows that one's
+// template in the same step: the template is read again every step, and only the template decides the range.
+class EntityWalk {
+public:
+    static constexpr uint64_t kParts = 16;  // a new entity is found within this many steps
+
+    // Runs once per server step, right before the game's relevance jobs. Returns false if the map is not what the layout
+    // says it is; `out` is then not to be used.
+    bool step(uintptr_t storage, const Layout& l, const ResolvedTemplate* targets, size_t target_count, bool whole_map,
+              std::vector<EntityRange>& out, uint64_t* out_map_cap = nullptr, uint32_t* out_map_count = nullptr,
+              StepTrace* trace = nullptr, WalkCost* cost = nullptr) noexcept {
+        out.clear();
+        if (out_map_cap) *out_map_cap = 0;
+        if (out_map_count) *out_map_count = 0;
+        if (!storage || !target_count) {
+            forget();
+            return true;
+        }
+        const uintptr_t map_addr = storage + static_cast<uintptr_t>(l.storage_entities);
+        trace_step(trace, "emap.header", map_addr);
+        const auto* map = reinterpret_cast<const uint8_t*>(map_addr);
+        const uint32_t count = read_raw<uint32_t>(map, l.map_count);
+        const EntityMapView now{storage, reinterpret_cast<const uint64_t*>(read_raw<uintptr_t>(map, l.map_bits)),
+                                reinterpret_cast<const uint32_t*>(read_raw<uintptr_t>(map, l.map_keys)),
+                                reinterpret_cast<const uintptr_t*>(read_raw<uintptr_t>(map, l.map_values)),
+                                read_raw<uint64_t>(map, l.map_cap)};
+        if (out_map_cap) *out_map_cap = now.cap;
+        if (out_map_count) *out_map_count = count;
+        if (count == 0) {
+            forget();
+            return true;
+        }
+        if (now.cap == 0 || (now.cap & (now.cap - 1)) != 0 || now.cap > kMaxEntityMapCap) return false;
+        if (!now.bits || !now.keys || !now.vals) return false;
+
+        const uint64_t words = (now.cap + 63ull) / 64ull;
+        const uint64_t part = (words + kParts - 1ull) / kParts;
+        Reader r{now, l, targets, target_count, trace, cost};
+        if (whole_map || !(now == map_) || part + 1ull >= words) {
+            known_.clear();
+            next_ = 0;
+            map_ = now;
+            if (cost) cost->whole_map = true;
+            read_words(r, 0, words);
+        } else {
+            // The word before the part too: when an entity goes, the game moves the ones behind it back, and one of them
+            // may have moved out of this part since the last step. Before the first part that is the map's last word.
+            const uint64_t first = next_, last = std::min(first + part, words);
+            const uint64_t before = first ? first - 1ull : words - 1ull;
+            next_ = last == words ? 0 : last;
+
+            size_t kept = 0;
+            for (const Known& k : known_) {
+                uint64_t slot = k.slot;
+                if (!find(r, k.entity_id, &slot)) continue;
+                const uint64_t word = slot >> 6;
+                if ((word >= first && word < last) || word == before) continue;  // read_words finds it below
+                float range = 0.0f;
+                if (range_of(r, slot, &range)) known_[kept++] = Known{slot, k.entity_id, range};
+            }
+            known_.resize(kept);
+            read_words(r, before, before + 1ull);
+            read_words(r, first, last);
+        }
+        for (const Known& k : known_) out.push_back(EntityRange{k.entity_id, k.range_meters});
+        return true;
+    }
+
+    void forget() noexcept {
+        std::vector<Known>().swap(known_);
+        map_ = EntityMapView{};
+        next_ = 0;
+    }
+
+private:
+    struct Known {
+        uint64_t slot = 0;
+        uint32_t entity_id = 0;
+        float range_meters = 0.0f;
+    };
+    struct Reader {
+        const EntityMapView& map;
+        const Layout& l;
+        const ResolvedTemplate* targets;
+        size_t target_count;
+        StepTrace* trace;
+        WalkCost* cost;
+    };
+
+    // Where the map holds `id` now: where it was, or else from its hash on, as the game looks it up.
+    static bool find(const Reader& r, uint32_t id, uint64_t* slot) noexcept {
+        const EntityMapView& m = r.map;
+        trace_step(r.trace, "emap.known", reinterpret_cast<uintptr_t>(m.keys + *slot));
+        if (m.has(*slot) && m.keys[*slot] == id) return true;
+        uint64_t s = kw::ecs::engine::id_hash(id) & (m.cap - 1ull);
+        const uint64_t probes = std::min<uint64_t>(m.cap, kw::ecs::engine::kMaxProbe);
+        for (uint64_t n = 0; n < probes && m.has(s); ++n, s = (s + 1ull) & (m.cap - 1ull)) {
+            trace_step(r.trace, "emap.probe", reinterpret_cast<uintptr_t>(m.keys + s));
+            if (m.keys[s] == id) {
+                *slot = s;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Whether the entity in this occupied slot is of a template with a range.
+    static bool range_of(const Reader& r, uint64_t slot, float* range) noexcept {
+        trace_step(r.trace, "emap.val", reinterpret_cast<uintptr_t>(r.map.vals + slot));
+        const uintptr_t rec = r.map.vals[slot];
+        if (!rec) return false;
+        if (r.cost) ++r.cost->records;
+        trace_step(r.trace, "emap.rec_template", rec + static_cast<uintptr_t>(r.l.record_template));
+        const uintptr_t ti = read_raw<uintptr_t>(reinterpret_cast<const uint8_t*>(rec), r.l.record_template);
+        if (!ti) return false;
+        for (size_t t = 0; t < r.target_count; ++t) {
+            if (ti != r.targets[t].template_info) continue;
+            trace_step(r.trace, "emap.key", reinterpret_cast<uintptr_t>(r.map.keys + slot));
+            const uint32_t id = r.map.keys[slot];
+            trace_step(r.trace, "emap.rec_id", rec + static_cast<uintptr_t>(r.l.entity_id));
+            *range = r.targets[t].range_meters;
+            return id != 0 && read_raw<uint32_t>(reinterpret_cast<const uint8_t*>(rec), r.l.entity_id) == id;
+        }
+        return false;
+    }
+
+    void read_words(const Reader& r, uint64_t first, uint64_t last) noexcept {
+        if (r.cost) r.cost->words += last - first;
+        for (uint64_t w = first; w < last; ++w) {
+            trace_step(r.trace, "emap.bits", reinterpret_cast<uintptr_t>(r.map.bits + w));
+            uint64_t word = r.map.bits[w];
+            while (word) {
+                const uint64_t slot = (w << 6) + static_cast<uint64_t>(std::countr_zero(word));
+                word &= word - 1;
+                if (slot >= r.map.cap) break;
+                float range = 0.0f;
+                if (range_of(r, slot, &range)) known_.push_back(Known{slot, r.map.keys[slot], range});
             }
         }
     }
-    return true;
-}
+
+    EntityMapView map_{};
+    std::vector<Known> known_;
+    uint64_t next_ = 0;  // the first word of the next part
+};
 
 // Looks up a single live entity's TemplateInfo* in `storage + L.storage_entities`.
 // Returns false if the map header is invalid; sets *out_found = false if entity is absent.
