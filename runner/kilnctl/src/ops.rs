@@ -603,6 +603,11 @@ fn checked_save_dir(inst: &Instance) -> Result<PathBuf> {
 /// generations, so the sidecars read after the world file always contain the generation of the world file in the
 /// archive. Restore with the server stopped: `tar -xzf <backup> -C <dir>`.
 pub fn backup(inst: &Instance) -> Result<PathBuf> {
+    backup_with(inst, true)
+}
+
+/// `needs_save` false: the backup before an update. A server whose save folder holds no save yet is updated too.
+fn backup_with(inst: &Instance, needs_save: bool) -> Result<PathBuf> {
     // one with another prefix too (a host's panel started it): a restore is never taken back under a running server
     let stopped = || {
         if let Some(p) = procs::find_server(&inst.prefix).or_else(|| procs::servers_in_dir(&inst.dir).into_iter().next()) {
@@ -655,7 +660,7 @@ pub fn backup(inst: &Instance) -> Result<PathBuf> {
                     }
                     println!("note: {}", kiln_manage::saves::TRANSIENT_KEPT_CHANGING);
                 }
-                kiln_manage::server::backup::check_tarball(&kiln_manage::server::instance::from_kilnctl(inst), &save, &file)
+                kiln_manage::server::backup::check_tarball(&kiln_manage::server::instance::from_kilnctl(inst), &save, &file, needs_save)
                     .inspect_err(|_| { let _ = std::fs::remove_file(&file); })?;
                 kiln_manage::saves::flush_backup(&file)?;
                 let len = file.metadata().map(|m| m.len()).unwrap_or(0);
@@ -791,7 +796,7 @@ pub fn update(inst: &Instance, a: UpdateArgs) -> Result<()> {
     let backup = if checked_save_dir(inst).map_err(|e| failed("the backup", e))?.is_dir() {
         Some({
             let _held = crate::lock::hold().map_err(|e| failed("the backup", e))?;
-            backup(inst).map_err(|e| failed("the backup", e))?
+            backup_with(inst, false).map_err(|e| failed("the backup", e))?
         })
     } else {
         println!("no savegame yet; nothing to back up");

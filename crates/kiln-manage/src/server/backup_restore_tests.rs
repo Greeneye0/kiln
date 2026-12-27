@@ -642,6 +642,10 @@ fn review_empty_world_is_no_backup() {
     s.put("other/empty/progress.tmp-1", b"writing");
     assert!(create(&s.instance, &mut crate::task::NoProgress).is_err());
     assert!(list(&s.instance).unwrap().is_empty());
+    // but it never stops the backup before a restore: with the world gone, that restore is what brings it back
+    s.put("kiln/data/worlds/3ad85aea/state.json", b"{}");
+    let safety = create_safety(&s.instance, &mut crate::task::NoProgress).unwrap();
+    assert_eq!(list(&s.instance).unwrap()[0].name, safety.name);
 }
 
 /// A backup took the old default ./savegame for the save folder when the config could not be read, or lacked a queryPort:

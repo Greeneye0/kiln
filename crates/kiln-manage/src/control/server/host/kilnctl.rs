@@ -312,7 +312,7 @@ impl Backend for Kilnctl {
                     // the safety backup of what the restore replaces comes first: without it nothing is replaced (a server
                     // with no save yet has nothing to keep)
                     let has_save = crate::server::run::save_dir(&me.si).is_ok_and(|p| p.is_dir());
-                    let safety = has_save.then(|| crate::server::backup::create(&me.si, &mut NoProgress)).transpose().map_err(|e| {
+                    let safety = has_save.then(|| crate::server::backup::create_safety(&me.si, &mut NoProgress)).transpose().map_err(|e| {
                         let mut oe = OpError::from(e);
                         oe.message = format!("the safety backup failed, so nothing was restored: {}", oe.message);
                         oe
