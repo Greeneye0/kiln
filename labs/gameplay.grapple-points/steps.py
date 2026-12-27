@@ -44,6 +44,21 @@ def case(lab, who, line, within_s=170):
     return dict({k: v for k, v in got.items() if k.isupper()}, wire=_heard(wire[before:]))
 
 
+def moved(lab, who):
+    """The player is teleported while a point is offered, and throws after that. `offered`: how often their game had heard of the point before."""
+    wire = lab.kept["wire"][who.name]
+    before = len(wire)
+    lab.command(who, "gl moved")
+    try:
+        lab.wait(line="grapple-lab: LOOKS", within_s=60)
+        offered = wire[before:].count("point")
+        lab.probe(MOD, 120)
+    except NotDone as exc:
+        return dict(failed=str(exc))
+    lab.settle(20)
+    return dict(offered=offered)
+
+
 def cut_off(lab, who):
     """The player's connection is lost in the middle of a pull."""
     lab.command(who, "gl drop")
@@ -211,6 +226,16 @@ def flew(record, label, speed):
         j.fact(f"{label}: the point went at {p['speed']} m/s", True if abs(p["speed"] - speed) <= speed / 5 else None)
         j.fact(f"{label}: thrown from {p['thrown_from']} m", True if 20 <= p["thrown_from"] <= 30 or label == "circle" else None)
         j.fact(f"{label}: the way was {'free' if p['clear'] else 'not free of ground'}", True if p["clear"] else None)
+    return j
+
+
+def was_offered(record, got):
+    """Whether the player's game had heard of the point before the teleport, and the teleport took the player somewhere."""
+    j = seen.Facts()
+    offered = got.get("offered") if isinstance(got, dict) else None
+    j.fact(f"the point was offered {offered} times before the teleport", True if offered else None)
+    if p := _pull(j, record, "moved"):
+        j.fact(f"the teleport took the player {p['taken']} m aside", True if p["taken"] and p["taken"] > 1 else None)
     return j
 
 
