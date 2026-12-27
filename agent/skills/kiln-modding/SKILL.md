@@ -102,7 +102,8 @@ The tools and their arguments: [references/mcp.md](references/mcp.md).
 
 `--json` on any `kiln` command gives one JSON document; exit 0 ok, 1 failure, 2 usage.
 
-Never deploy to a server players are using. Use a separate local test server.
+Never deploy to a server players are using. Use a separate local test server; putting the finished mod on a real server is
+its owner's step (`docs/kiln/dedicated-servers.md`).
 
 ## Rules that matter
 
