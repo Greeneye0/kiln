@@ -58,6 +58,11 @@ public sealed class WrongShowWhenConfig
     [ShowWhen(nameof(RoundB))] public bool OutsideTheRound { get; set; }
 }
 
+public sealed class GreyedSectionConfig
+{
+    public bool Fountains { get; set; }
+    [ShowWhen(nameof(Fountains), Greyed = true)] public FountainSettings Garden { get; set; } = new();
+}
 
 public sealed class TaggedPlainConfig
 {
@@ -196,6 +201,24 @@ public sealed class ConfigShowWhenTests : KilnTest
         Assert.True(cfg.UnmetCondition("first.look", cfg.Get)!.Value.Hidden);
         Assert.Equal("fountains", cfg.UnmetCondition("first.height", cfg.Get)!.Value.Needs.Path);
         Assert.Null(cfg.UnmetCondition("closed.on", cfg.Get));
+    }
+
+    [Fact]
+    public void A_greyed_section_does_not_hide_a_row_whose_own_condition_holds()
+    {
+        var cfg = Register<GreyedSectionConfig>("greyedshow");
+        // the section is greyed out; drops hides by itself, and only while the height is not used
+        cfg.Set("garden.motion", "Fountain");
+        Assert.Equal(("fountains", false), Unmet("garden.motion"));
+        Assert.Equal(("fountains", false), Unmet("garden.drops"));
+        cfg.Set("garden.height", 4);
+        Assert.Equal(("fountains", true), Unmet("garden.drops"));
+
+        (string, bool) Unmet(string path)
+        {
+            var u = cfg.UnmetCondition(path, cfg.Get)!.Value;
+            return (u.Needs.Path, u.Hidden);
+        }
     }
 
     [Theory]
