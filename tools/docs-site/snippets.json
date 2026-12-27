@@ -318,7 +318,6 @@
       "6": { "wrap": "method", "stubs": ["WorldPosition goal", "void Mark(WorldPosition at) { }"] },
       "7": { "wrap": "method", "stubs": ["WorldPosition place", "void SpawnHerd(WorldPosition at) { }"] }
     } },
-    "docs/kiln/services/gamedata.md": {"cover": "listed", "fences": {"1": {"wrap": "method"}}},
     "docs/kiln/services/camera.md": { "cover": "listed", "fences": { "6": { "wrap": "method" } } },
     "docs/kiln/services/gate.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["EntityId wolf"] },
@@ -352,6 +351,10 @@
       "3": { "wrap": "method", "stubs": ["EntityId player"] },
       "4": { "wrap": "file" },
       "6": { "wrap": "method", "stubs": ["Player player"] }
+    } },
+    "docs/kiln/services/gamedata.md": { "cover": "listed", "fences": {
+      "1": { "wrap": "method", "stubs": ["EntityId player"] },
+      "2": { "wrap": "method" }
     } },
     "docs/kiln/services/playeranim.md": { "cover": "listed", "fences": { "5": { "wrap": "file" }, "6": { "wrap": "file" }, "7": { "wrap": "file" }, "8": { "wrap": "file" }, "9": { "wrap": "file" }, "10": { "wrap": "file" } } },
     "docs/kiln/services/map.md": { "cover": "all", "fences": {

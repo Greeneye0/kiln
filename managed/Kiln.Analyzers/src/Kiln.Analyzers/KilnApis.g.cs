@@ -648,6 +648,7 @@ internal static partial class KilnApis
         "M:Kiln.GameDataRegistry.Get(System.String)", // GameDataRegistry.Get(string): via Content.RequireGD(string)
         "M:Kiln.GameDataRegistry.Get(System.UInt32)", // GameDataRegistry.Get(uint): via GameDataRegistry.Get(string)
         "M:Kiln.GameDataRegistry.GetEnumerator", // GameDataRegistry.GetEnumerator(): via GameDataRegistry.Count.get
+        "M:Kiln.GameDataRegistry.GetSlotBudget(Kiln.EntityId)", // GameDataRegistry.GetSlotBudget(EntityId): Services.RequireTickThread
         "M:Kiln.GameDataRegistry.IsClone(System.Guid)", // GameDataRegistry.IsClone(Guid): via GameDataRegistry.Get(Guid)
         "M:Kiln.GameDataRegistry.get_Count", // GameDataRegistry.Count.get: via Content.RequireGD(string)
         "M:Kiln.GameDataRegistry.get_Item(System.Int32)", // GameDataRegistry.this[int].get: via Content.RequireGD(string)

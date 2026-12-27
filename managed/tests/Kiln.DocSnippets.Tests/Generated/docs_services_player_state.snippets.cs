@@ -13,7 +13,7 @@ namespace DocSnippets.docs_services_player_state_3
     {
         public async Task Run()
         {
-#line 87 "docs/kiln/services/player-state.md"
+#line 93 "docs/kiln/services/player-state.md"
 if (Capabilities.Is("players.aim") && Capabilities.Is("players.positions")
     && Capabilities.Is("queries.voxel_ray") && Capabilities.Is("queries.ground")
     && Players.AimPoint(player, 30) is { OnGround: true } aim)
@@ -25,7 +25,7 @@ if (Capabilities.Is("players.aim") && Capabilities.Is("players.positions")
 
 namespace DocSnippets.docs_services_player_state_4
 {
-#line 173 "docs/kiln/services/player-state.md"
+#line 179 "docs/kiln/services/player-state.md"
 public sealed class SteepGroundJump : Mod
 {
     private IDisposable? _jump;
@@ -56,7 +56,7 @@ namespace DocSnippets.docs_services_player_state_6
     {
         public async Task Run()
         {
-#line 296 "docs/kiln/services/player-state.md"
+#line 302 "docs/kiln/services/player-state.md"
 using var stun = player.HoldActionsWith(
     PlayerActions.All,
     new PlayerActionHoldOptions { InProgress = PlayerActionHoldInProgress.Cut });

@@ -1,0 +1,527 @@
+# Player Buff-slot expansion (128 Buff slots per player: 16-slot physical window + 112-slot bank).
+# One scenario file for both 33.37 (16 slots) and 33.38 (128 slots, lanes A + B):
+#   - [server] rows lists only capabilities present in 33.37; expanded_buff_slots and
+#     buff_slot_budget are read by buff-room-lab at runtime (GetSlotBudget via reflection).
+#   - Every step completes with DONE on both builds; facts prefixed "[needs A+B]" stay red
+#     on 33.37 and turn green once lanes A and B land.
+#   - Character-save reload (16 saved buffs returning on rejoin with gear and skills intact)
+#     cannot be driven by kiln-labbot because bots always send a creator-only character upload
+#     and ServerCharacters refuses creator-only uploads; that check is in REPORT.md for a client.
+
+schema  = 1
+id      = "players.buff-room"
+about   = "128 Buff slots per player: 15/16/17/40/127/128/129 refusal, saved scroll over 16, live stats, hasBuff, expiry, removal, death, clear-all, two players and slot reuse, 40-saved save and opt-out restart, and step pace"
+level   = "server"
+gate    = false
+touches = [
+  "native/services/content/**",
+  "native/services/players/**",
+  "managed/services/Kiln.Content/**",
+  "managed/services/Kiln.Players/**",
+  "managed/services/Kiln.Abilities/**",
+]
+limit_s = 720
+
+[server]
+new  = true
+mods = ["lab-agent", "buff-room-lab"]
+rows = [
+  "kiln.labbot",
+  "labbot.join",
+  "gamedata.template_clones",
+  "abilities.buffs",
+  "abilities.buff_list",
+  "combat.health",
+  "combat.attributes",
+  "items.transaction",
+  "items.read",
+  "items.equip",
+  "saves.request",
+]
+
+[[player]]
+name  = "Ada"
+kind  = "bot"
+ready = "intro_over"
+
+[[player]]
+name  = "Ben"
+kind  = "bot"
+join  = false
+ready = "spawned"
+
+[[player]]
+name  = "Cara"
+kind  = "bot"
+join  = false
+ready = "spawned"
+
+# ==============================================================================
+# Start 1: default config (expandedRoom on in 33.38; stock 16 in 33.37)
+# ==============================================================================
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "bufflab caps"
+mod      = "buff-room-lab"
+within_s = 15
+as       = "s1_caps"
+
+# ---- 15 buffs + baseline expiry control (16th slot, works on both 33.37 and 33.38) ----
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "bufflab apply hid 0 15 at15"
+mod      = "buff-room-lab"
+within_s = 20
+as       = "at15"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "bufflab test-expiry base_expiry"
+mod      = "buff-room-lab"
+within_s = 20
+as       = "base_expiry"
+
+# ---- 16 buffs (window soft-vacancy test: 15 physical on 33.38, 16 physical on 33.37) ----
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "bufflab apply hid 15 1 at16"
+mod      = "buff-room-lab"
+within_s = 15
+as       = "at16"
+
+# ---- ordinary saved effect while 16 others are on (the refused potion/scroll) ----
+
+[[step]]
+who   = "Ada"
+do    = "give"
+item  = "Consumable_Scroll_Prayer_Of_The_Flame_Buff"
+count = 2
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "bufflab use-item Consumable_Scroll_Prayer_Of_The_Flame_Buff 0xfa042af9 scroll16"
+mod      = "buff-room-lab"
+within_s = 25
+as       = "scroll16"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "bufflab apply-stock 0xde2de3b3 saved16"
+mod      = "buff-room-lab"
+within_s = 15
+as       = "saved16"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "bufflab remove-stock 0xfa042af9,0xde2de3b3 rem_stock16"
+mod      = "buff-room-lab"
+within_s = 15
+as       = "rem_stock16"
+
+# ---- 17 buffs, then 40 buffs + step pace at 40 ----
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "bufflab apply hid 16 1 at17"
+mod      = "buff-room-lab"
+within_s = 15
+as       = "at17"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "bufflab apply hid 17 23 at40"
+mod      = "buff-room-lab"
+within_s = 25
+as       = "at40"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "bufflab pace at40"
+mod      = "buff-room-lab"
+within_s = 20
+as       = "pace40"
+
+# ---- hasBuff VM (physical + banked), expiry past 16, manual remove (banked + physical), death, clear-all ----
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "bufflab hasbuff at40"
+mod      = "buff-room-lab"
+within_s = 15
+as       = "hasbuff40"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "bufflab test-expiry bank_expiry"
+mod      = "buff-room-lab"
+within_s = 20
+as       = "bank_expiry"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "bufflab remove-one banked rem_bank"
+mod      = "buff-room-lab"
+within_s = 15
+as       = "rem_bank"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "bufflab remove-one physical rem_phys"
+mod      = "buff-room-lab"
+within_s = 15
+as       = "rem_phys"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "bufflab test-death death40"
+mod      = "buff-room-lab"
+within_s = 25
+as       = "death40"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "bufflab clear-all after_death"
+mod      = "buff-room-lab"
+within_s = 15
+as       = "clear_death"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "bufflab apply hid 0 25 pre_clear"
+mod      = "buff-room-lab"
+within_s = 20
+as       = "pre_clear"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "bufflab clear-all clear25"
+mod      = "buff-room-lab"
+within_s = 20
+as       = "clear25"
+
+# ---- 127, 128, step pace at 128, and 129th refused with names in kiln.log ----
+# mix128 = 64 hidden unsaved + 54 visible unsaved + 10 visible saved (P = 10 <= 15).
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "bufflab apply mix128 0 127 at127"
+mod      = "buff-room-lab"
+within_s = 30
+as       = "at127"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "bufflab apply mix128 127 1 at128"
+mod      = "buff-room-lab"
+within_s = 15
+as       = "at128"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "bufflab pace at128"
+mod      = "buff-room-lab"
+within_s = 20
+as       = "pace128"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "bufflab apply sav 10 1 at129"
+mod      = "buff-room-lab"
+within_s = 15
+as       = "at129"
+
+[[step]]
+who   = "Ada"
+do    = "give"
+item  = "Consumable_Potion_Flask_Fog_Elixir"
+count = 1
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "bufflab use-item Consumable_Potion_Flask_Fog_Elixir 0xff24634f potion129"
+mod      = "buff-room-lab"
+within_s = 25
+as       = "potion129"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "bufflab clear-all after129"
+mod      = "buff-room-lab"
+within_s = 25
+as       = "clear129"
+
+# ---- Two players at once, leaving and joining into the same slot ----
+
+[[step]]
+who = "Ben"
+do  = "join"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "bufflab apply hid 0 25 two_ada"
+mod      = "buff-room-lab"
+within_s = 20
+as       = "two_ada"
+
+[[step]]
+who      = "Ben"
+do       = "command"
+line     = "bufflab apply vis 0 20 two_ben"
+mod      = "buff-room-lab"
+within_s = 20
+as       = "two_ben"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "bufflab snapshot two_ada_iso"
+mod      = "buff-room-lab"
+within_s = 15
+as       = "two_ada_iso"
+
+[[step]]
+who = "Ben"
+do  = "leave"
+
+[[step]]
+do    = "settle"
+steps = 15
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "bufflab snapshot ada_after_ben"
+mod      = "buff-room-lab"
+within_s = 15
+as       = "ada_after_ben"
+
+[[step]]
+who = "Cara"
+do  = "join"
+
+[[step]]
+who      = "Cara"
+do       = "command"
+line     = "bufflab snapshot cara_fresh"
+mod      = "buff-room-lab"
+within_s = 15
+as       = "cara_fresh"
+
+[[step]]
+who      = "Cara"
+do       = "command"
+line     = "bufflab apply sav 0 20 cara_20"
+mod      = "buff-room-lab"
+within_s = 20
+as       = "cara_20"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "bufflab snapshot ada_after_cara"
+mod      = "buff-room-lab"
+within_s = 15
+as       = "ada_after_cara"
+
+[[step]]
+who = "Cara"
+do  = "leave"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "bufflab clear-all pre_save40"
+mod      = "buff-room-lab"
+within_s = 20
+as       = "clear_pre_save"
+
+# ---- Save with 40 saved kinds + restart on the saved world with expandedRoom = false ----
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "bufflab prep-save save40"
+mod      = "buff-room-lab"
+within_s = 25
+as       = "prep40"
+
+[[step]]
+do = "save"
+as = "world_save1"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "bufflab snapshot after_save40"
+mod      = "buff-room-lab"
+within_s = 15
+as       = "after_save40"
+
+# ==============================================================================
+# Start 2: same saved world with expandedRoom switched off (must stay at 16)
+# ==============================================================================
+
+[[step]]
+do     = "restart"
+end    = "stop"
+config = { "kiln/config/content.json" = { expandedRoom = false } }
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "bufflab caps"
+mod      = "buff-room-lab"
+within_s = 15
+as       = "s2_caps"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "bufflab apply hid 0 17 s2_at17"
+mod      = "buff-room-lab"
+within_s = 20
+as       = "s2_at17"
+
+# ==============================================================================
+# Baseline facts (hold on BOTH 33.37 and 33.38)
+# ==============================================================================
+
+[[fact]]
+id     = "15 buffs apply cleanly into the Buff group with exact MaxHealth effect and zero Debuff spill"
+expect = "at15.APPLY.buff_count == 15 and at15.APPLY.phys_occupied == 15 and at15.APPLY.debuff_occupied == 0 and at15.APPLY.stats_match"
+
+[[fact]]
+id     = "baseline short buff in the 16th slot expires naturally and reverts its MaxHealth bonus"
+expect = "base_expiry.EXPIRY.applied_present and base_expiry.EXPIRY.expired and base_expiry.EXPIRY.health_delta_apply == 25 and base_expiry.EXPIRY.health_delta_expire == -25 and base_expiry.EXPIRY.watch_expired_delta >= 1"
+
+[[fact]]
+id     = "16th buff applies and carries its full MaxHealth bonus"
+expect = "at16.APPLY.buff_count == 16 and at16.APPLY.stats_match and at16.APPLY.debuff_occupied == 0"
+
+[[fact]]
+id     = "hasBuff VM sees active physical buff and rejects an absent buff"
+expect = "hasbuff40.HASBUFF.phys_vm_done and hasbuff40.HASBUFF.phys_vm_has and hasbuff40.HASBUFF.absent_vm_done and not hasbuff40.HASBUFF.absent_vm_has"
+
+[[fact]]
+id     = "manual removal clears a physical buff and reverts its stat bonus"
+expect = "rem_phys.REMOVE_ONE.remove_ok and rem_phys.REMOVE_ONE.gone_from_buffs_of and rem_phys.REMOVE_ONE.gone_from_phys and rem_phys.REMOVE_ONE.health_delta == rem_phys.REMOVE_ONE.expected_health_delta"
+
+[[fact]]
+id     = "death clears despawnOnDeath buffs, keeps despawnOnDeath=false buff, and leaves the bot revivable"
+expect = "death40.DEATH.died and death40.DEATH.despawnable_before >= 10 and death40.DEATH.despawnable_remaining == 0 and death40.DEATH.keep_survived and death40.DEATH.revived"
+
+[[fact]]
+id     = "clear-all removes every generic Buff row and restores baseline MaxHealth"
+expect = "clear25.CLEAR_ALL.before_count >= 16 and clear25.CLEAR_ALL.buff_count == 0 and clear25.CLEAR_ALL.phys_occupied == 0 and clear25.CLEAR_ALL.health_delta == 0"
+
+[[fact]]
+id     = "two players stay isolated and a new player reusing the freed slot starts with zero buffs"
+expect = "two_ada_iso.SNAP.pool_vis == 0 and two_ben.APPLY.pool_hid == 0 and ada_after_ben.SNAP.buff_count == two_ada.APPLY.buff_count and cara_fresh.SNAP.entity == two_ben.APPLY.entity and cara_fresh.SNAP.buff_count == 0 and cara_fresh.SNAP.phys_occupied == 0 and ada_after_cara.SNAP.pool_sav == 0 and ada_after_cara.SNAP.buff_count == two_ada.APPLY.buff_count"
+
+[[fact]]
+id     = "saving with saved buffs active succeeds and does not remove live buffs"
+expect = "len(saved(1)) >= 1 and after_save40.SNAP.buff_count == prep40.PREP_SAVE.buff_count and prep40.PREP_SAVE.buff_count >= 16"
+
+[[fact]]
+id     = "restarting on the saved world with expandedRoom false keeps capacity at 16"
+expect = "s2_at17.APPLY.buff_count == 16 and s2_at17.APPLY.phys_occupied == 16 and not s2_at17.APPLY.last_applied_present"
+
+[[fact]]
+id     = "no error was logged in either server start"
+expect = "len(errors()) == 0"
+
+# ==============================================================================
+# New-room facts (RED on 33.37; GREEN once lanes A and B land in 33.38)
+# ==============================================================================
+
+[[fact]]
+id     = "[needs A+B] expanded_buff_slots and buff_slot_budget capabilities are available on start 1 and GetSlotBudget reports 128 capacity"
+expect = 's1_caps.CAPS.expanded_buff_slots == "Available" and s1_caps.CAPS.buff_slot_budget == "Available" and s1_caps.CAPS.slot_budget.present and at40.APPLY.slot_budget.capacity == 128 and at40.APPLY.slot_budget.used == 40'
+
+[[fact]]
+id     = "[needs A+B] at 16 buffs the physical window keeps one soft vacancy (15 physical, 1 banked)"
+expect = "at16.APPLY.buff_count == 16 and at16.APPLY.phys_occupied == 15 and at16.APPLY.bank_est == 1"
+
+[[fact]]
+id     = "[needs A+B] ordinary saved scroll and saved buff succeed while 16 others are on"
+expect = 'scroll16.USE_ITEM.use_result == "Started" and scroll16.USE_ITEM.item_consumed == 1 and scroll16.USE_ITEM.buff_present and scroll16.USE_ITEM.buff_count == 17 and saved16.STOCK_APPLY.buff_present and saved16.STOCK_APPLY.buff_count == 18'
+
+[[fact]]
+id     = "[needs A+B] 17, 40, 127 and 128 distinct buffs apply, keep window policy, and match live stat bonuses"
+expect = "at17.APPLY.buff_count == 17 and at17.APPLY.last_applied_present and at17.APPLY.stats_match and at40.APPLY.buff_count == 40 and at40.APPLY.phys_occupied == 15 and at40.APPLY.stats_match and at127.APPLY.buff_count == 127 and at127.APPLY.phys_occupied == 15 and at127.APPLY.stats_match and at128.APPLY.buff_count == 128 and at128.APPLY.phys_occupied == 16 and at128.APPLY.last_applied_present and at128.APPLY.stats_match"
+
+[[fact]]
+id     = "[needs A+B] 129th buff is refused at 128/128 and kiln.log names holders"
+expect = "at129.APPLY.buff_count == 128 and not at129.APPLY.last_applied_present and not potion129.USE_ITEM.buff_present and potion129.USE_ITEM.item_consumed == 0 and refusal_logged(1)"
+
+[[fact]]
+id     = "[needs A+B] banked buffs past 16 answer hasBuff VM, expire naturally, and are removed by hand"
+expect = "hasbuff40.HASBUFF.banked_found and hasbuff40.HASBUFF.banked_vm_done and hasbuff40.HASBUFF.banked_vm_has and bank_expiry.EXPIRY.applied_present and bank_expiry.EXPIRY.expired and bank_expiry.EXPIRY.health_delta_apply == 25 and bank_expiry.EXPIRY.health_delta_expire == -25 and rem_bank.REMOVE_ONE.was_banked and rem_bank.REMOVE_ONE.remove_ok and rem_bank.REMOVE_ONE.gone_from_buffs_of and rem_bank.REMOVE_ONE.health_delta == -25"
+
+[[fact]]
+id     = "[needs A+B] death and clear-all remove banked buffs past 16 while keeping despawnOnDeath=false"
+expect = "death40.DEATH.despawnable_before == 38 and death40.DEATH.despawnable_remaining == 0 and death40.DEATH.keep_survived and clear25.CLEAR_ALL.before_count == 25 and clear25.CLEAR_ALL.buff_count == 0"
+
+[[fact]]
+id     = "[needs A+B] two simultaneous players hold over 16 buffs each and slot reuse holds 20 cleanly"
+expect = "two_ada.APPLY.buff_count == 25 and two_ben.APPLY.buff_count == 20 and cara_20.APPLY.buff_count == 20 and ada_after_cara.SNAP.buff_count == 25"
+
+[[fact]]
+id     = "[needs A+B] 40 saved kinds stay active through save and kiln.log warns once each for Cara and Ada"
+expect = "prep40.PREP_SAVE.buff_count == 40 and prep40.PREP_SAVE.saved_active == 40 and after_save40.SNAP.buff_count == 40 and saved_overflow_logged(1)"
+
+[[fact]]
+id     = "[needs A+B] native Character contains all 16 stock Buff IDs out of 40 including banked rows, at most 38 records in all"
+expect = "captured_buffs(prep40.PREP_SAVE, 1) and after_save40.SNAP.live_ids == prep40.PREP_SAVE.live_ids and after_save40.SNAP.window_ids == prep40.PREP_SAVE.window_ids"
+
+[[fact]]
+id     = "[needs A+B] step pace stays steady with 40 and 128 buffs active"
+expect = "pace40.PACE.buff_count == 40 and pace40.PACE.mean_ms < 25.0 and pace40.PACE.steps_per_s >= 45.0 and pace128.PACE.buff_count == 128 and pace128.PACE.mean_ms < 25.0 and pace128.PACE.steps_per_s >= 45.0"
+
+[[fact]]
+id     = "[needs A+B] expandedRoom false turns expanded_buff_slots off on start 2"
+expect = 's1_caps.CAPS.expanded_buff_slots == "Available" and s2_caps.CAPS.expanded_buff_slots == "Unavailable"'
+
+# ==============================================================================
+# Controls
+# ==============================================================================
+
+[[control]]
+id     = "all 163 buff clones registered cleanly with expected isSaved flags"
+expect = 'first(lines("buff-room-lab", "DEFS", 1)).registered == 163 and first(lines("buff-room-lab", "DEFS", 1)).saved_flag_match == 163'
+
+[[control]]
+id     = "raw BuffContainer component was readable on both server starts"
+expect = "at15.APPLY.phys_readable and s2_at17.APPLY.phys_readable"
+
+[[control]]
+id     = "start 2 loaded the saved world from start 1"
+expect = "world(2).id == world(1).id and world(2).revision == last(saved(1))"

@@ -42,6 +42,12 @@ foreach (var p in Players.All)
 
 **Threads.** Live on the world's own thread: the tick thread on a server or host, the main thread on a joined client. That is where `OnTick` and event handlers run. From any other thread, `Read`, `Is` and `Check` give the copy from the last tick, and null the first time: an off-thread read starts the scan for a minute. `Equipment`, `Buffs` and item names are for the world's thread.
 
+**Expanded buff slots (since 0.2.0-dev.33.38).** On a server or hosting game, `PlayerStates.BuffsOf` and `player.Buffs`
+return both the game's physical `BuffContainer` rows (indices `0..15` for `Buff`) and Kiln's expanded bank rows
+(indices `16..127`), up to 150 rows across all five slot groups, and `KilnPlayerSnapshot.buffs` counts both. When
+expanded buff slots are off or the bank is empty, the list is unchanged. Use `Content.Buffs.GetSlotBudget` for window,
+bank and saved counts ([gamedata.md](gamedata.md#player-buff-slots-since-020-dev3338)).
+
 **Unknown is never a guess.** If a field or enum did not resolve on a build, `Check` is null and `Is` is false. kiln.log says what is missing: `playerstate: source 2: keen::ecs::DynamicLocomotion.state is not in the game's reflection on this build: its states read unknown`.
 
 ## Aim (dev.27)

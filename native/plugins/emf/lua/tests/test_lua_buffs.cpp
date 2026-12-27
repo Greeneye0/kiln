@@ -222,3 +222,30 @@ TEST_CASE("lua 1.24: a removed event says replaced when a new buff of the type t
     fire_buff(kServer, e);
     CHECK(logged("rp removed replaced true"));
 }
+
+TEST_CASE("lua 1.24: emf.buffs returns all 150 rows when expanded buff room is active") {
+    Rig r(L"buffs_150");
+    types(r);
+    std::vector<EmfBuff> many;
+    many.reserve(150);
+    for (uint32_t i = 0; i < 150; ++i) {
+        EmfBuff b{};
+        b.size = sizeof b;
+        b.type = 0x2000u + i;
+        b.entity = 5000u + i;
+        b.slot = i < 4 ? EMF_BUFF_FOOD : i < 132 ? EMF_BUFF_BUFF : i < 148 ? EMF_BUFF_DEBUFF : i == 148 ? EMF_BUFF_RESTED : EMF_BUFF_TERRAIN;
+        b.index = static_cast<uint8_t>(i < 4 ? i : i < 132 ? i - 4 : i < 148 ? i - 132 : 0);
+        b.total_ns = b.remaining_ns = -1;
+        many.push_back(b);
+    }
+    r.fake.buffs[1] = many;
+    add_script(r.dir, "b150",
+               "emf.command('b150', '', function(w)\n"
+               "  local l = emf.buffs(w, 1)\n"
+               "  emf.log('cnt ' .. #l .. ' first ' .. l[1].entity .. ' mid ' .. l[60].entity .. ' last ' .. l[150].entity .. ' slot ' .. l[150].slot)\n"
+               "end)\n");
+    Host host(&r.api, r.dir);
+    host.load_all();
+    r.run_command("b150");
+    CHECK(logged("cnt 150 first 5000 mid 5059 last 5149 slot terrain"));
+}
