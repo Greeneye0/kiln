@@ -53,7 +53,8 @@ public sealed class HarnessTaming
 
     /// <summary>The player is in game at <paramref name="at"/> (a character joined to <see cref="HarnessPets"/> too is the same
     /// player there). Returns the player its requests name: the same whichever fake joined the character first, and the same
-    /// again after a <see cref="Leave"/>.</summary>
+    /// again after a <see cref="Leave"/>. While a <see cref="FakePlayer"/> of the character's account is in game, the player's
+    /// entity is that FakePlayer's (slot + 1), as in the game.</summary>
     public PlayerRef Join(CharacterKey character, WorldPosition at = default) => _world.Join(_kiln.KitPlayer(character), at);
 
     /// <summary>The player left: their attempts fail OwnerLeft at the next step.</summary>
