@@ -115,6 +115,8 @@ public sealed partial class ContainerRulesTests : IDisposable
         public IReadOnlyDictionary<string, string> Values(EntityId entity, string scope) => new Dictionary<string, string> { [ContainerRules.Key] = Records[entity.Value] };
         public bool Holds(EntityId entity, string scope, string key) => Records.ContainsKey(entity.Value);
         public IReadOnlyList<ServiceEntityData.Replay> Replays(string scope, string key) => Wait;
+        public bool Adopt(EntityId entity, string scope, string key, ServiceEntityData.Replay waiting) =>
+            Wait.Contains(waiting) && Set(entity, scope, key, waiting.Json) && Wait.Remove(waiting);
     }
 
     private readonly Game _game = new();
@@ -388,6 +390,22 @@ public sealed partial class ContainerRulesTests : IDisposable
         Run();
         Assert.Equal([Iron], _native.Placed[Table.Value]);
         Assert.Equal([Table.Value], _store.Records.Keys);
+        Assert.Equal(2, _store.Wait.Count);
+        Set(Table, null);
+        Run();
+        Assert.Empty(_store.Records);
+        Assert.Empty(_native.Placed);
+    }
+
+    [Fact]
+    public void The_same_template_at_the_same_place_but_another_placing_item_does_not_inherit_the_rules()
+    {
+        Set(A, "a:iron");
+        _game.Chests[A.Value] = (Box, 88, new(1, 2, 3));
+        Restart();
+        Run();
+        Assert.Empty(_native.Placed);
+        Assert.Null(ContainerRules.Of(A)!.Accepts);
     }
 
     [Fact]
