@@ -579,6 +579,25 @@ void scenario_threads() {
           std::to_string(D<20>::calls.load()) + " + " + std::to_string(D<21>::calls.load()));
 }
 
+std::string hook_list() {
+    wchar_t temp[MAX_PATH];
+    GetTempPathW(MAX_PATH, temp);
+    hot::g_gameDir = temp + (L"kiln-hook-list-" + std::to_wstring(GetCurrentProcessId())) + L"\\";
+    CreateDirectoryW(hot::g_gameDir.c_str(), nullptr);
+    hot::WriteHookList();
+    std::string list;
+    if (FILE* f = _wfopen((hot::g_gameDir + L"greeneye\\hooks.txt").c_str(), L"r")) {
+        char buf[4096];
+        for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) != 0;) list.append(buf, n);
+        std::fclose(f);
+    }
+    DeleteFileW((hot::g_gameDir + L"greeneye\\hooks.txt").c_str());
+    RemoveDirectoryW((hot::g_gameDir + L"greeneye").c_str());
+    RemoveDirectoryW(hot::g_gameDir.c_str());
+    hot::g_gameDir.clear();
+    return list;
+}
+
 // 10. greeneye\hooks.txt says which module had a place first
 void scenario_hook_list() {
     std::puts("== 10 hook-list");
@@ -598,17 +617,7 @@ void scenario_hook_list() {
     g_pad_targets = 0;
     check(order_labels(16).empty(), "it is Greeneye's own jump", order_labels(16));
 
-    wchar_t temp[MAX_PATH];
-    GetTempPathW(MAX_PATH, temp);
-    hot::g_gameDir = temp + (L"kiln-hook-list-" + std::to_wstring(GetCurrentProcessId())) + L"\\";
-    CreateDirectoryW(hot::g_gameDir.c_str(), nullptr);
-    hot::WriteHookList();
-    std::string list;
-    if (FILE* f = _wfopen((hot::g_gameDir + L"greeneye\\hooks.txt").c_str(), L"r")) {
-        char buf[4096];
-        for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) != 0;) list.append(buf, n);
-        std::fclose(f);
-    }
+    const auto list = hook_list();
     const auto line = [&](int k) {
         char at_text[32];
         std::snprintf(at_text, sizeof at_text, "exe+0x%06llx  ", static_cast<unsigned long long>(at(k) - g_image_lo));
@@ -618,11 +627,8 @@ void scenario_hook_list() {
     check(line(16).ends_with("hook 12 bytes  o  << patched before us (goes into " + there + ")"),
           "the line names the module that was there first, not the mod's own", line(16));
     check(line(17).ends_with("hook 12 bytes  o"), "a place that was the game's own has no note", line(17));
-    DeleteFileW((hot::g_gameDir + L"greeneye\\hooks.txt").c_str());
-    RemoveDirectoryW((hot::g_gameDir + L"greeneye").c_str());
-    RemoveDirectoryW(hot::g_gameDir.c_str());
-    hot::g_gameDir.clear();
 }
+
 #include "named_calls.h"
 }  // namespace
 

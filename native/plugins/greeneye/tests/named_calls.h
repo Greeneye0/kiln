@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Included by chain_test.cpp. Kiln's real registry, wrap_call and hook engine, with three calls to
-// the same update in place of the game's. Only the symbol answers and the mods are stand-ins.
+// Included by chain_test.cpp. Kiln's real registry, wrap_call and hook engine, with stand-ins for
+// the game, sigdb, the mods and the service's update callback.
 namespace named {
 using Update = void (*)(void*);
 struct Mapping {
@@ -18,6 +18,7 @@ __declspec(noinline) void update(void* p) {
 __declspec(noinline) void world(void* p) { update(p); static_cast<Mapping*>(p)->site = 1; }
 __declspec(noinline) void client(void* p) { update(p); static_cast<Mapping*>(p)->site = 2; }
 __declspec(noinline) void create(void* p) { update(p); static_cast<Mapping*>(p)->site = 3; }
+__declspec(noinline) void unnamed(void* p) { update(p); static_cast<Mapping*>(p)->site = 4; }
 
 uint8_t* call_of(Update site) {
     auto* code = reinterpret_cast<uint8_t*>(site);
@@ -165,6 +166,22 @@ void reloads(const KilnGateFunctionsApi* gf, gh::Mod& mod) {
 }
 
 __declspec(noinline) void other(void* p) { static_cast<Mapping*>(p)->trace += 'O'; }
+void tapped_call(const KilnGateFunctionsApi* gf) {
+    static int taps = 0;
+    KilnHandle tap = 0;
+    const auto site = reinterpret_cast<uintptr_t>(c);
+    check(chain::install_mid(1, site, {}, [](KilnRegisters*, void*) { ++taps; }, nullptr, &tap) == KILN_OK &&
+              c[0] != 0xE8, "a Kiln tap has moved the call");
+    gh::Mod mod("tapped");
+    check(mod.start([](const GreeneyeHost* h) { return Redirect<'t'>::install(h, c); }) &&
+              trace(create) == "tG" && taps == 1 && link(gf, kCreate, 0).handle && !writes,
+          "a named redirect runs behind the tap without touching its bytes");
+    check(mod.reload([](const GreeneyeHost*) { return true; }) && trace(create) == "G" &&
+              taps == 2 && !link(gf, kCreate, 0).handle, "the tap survives removal of the redirect");
+    chain::revoke(tap);
+    chain::take_off_idle(site, 5);
+}
+
 void fallbacks(const KilnApi& api, const KilnGateFunctionsApi* gf) {
     gh::g_owners["revoked"] = kDeadOwner;
     gh::Mod dead("revoked");
@@ -176,6 +193,7 @@ void fallbacks(const KilnApi& api, const KilnGateFunctionsApi* gf) {
               return false;
           }) && !link(gf, kCreate, 0).handle && original(c) && trace(Redirect<'e'>::next) == "G",
           "a declined first start also leaves no link or patch");
+    tapped_call(gf);
 
     const auto delta = static_cast<int32_t>(reinterpret_cast<uintptr_t>(&other) - reinterpret_cast<uintptr_t>(a + 5));
     gh::Mod changed("changed");
@@ -193,13 +211,17 @@ void fallbacks(const KilnApi& api, const KilnGateFunctionsApi* gf) {
               !link(gf, kClient, 0).handle && trace(client) == "rqpG" && kgreeneye::logged("wrap_call refused"),
           "a late refusal, a second staged redirect and another mod keep newest-first jumps");
 
-    gh::Mod unnamed("unnamed");
-    check(unnamed.start([](const GreeneyeHost* h) {
+    gh::Mod missing("missing");
+    check(missing.start([](const GreeneyeHost* h) {
               D<23>::token = h->token;
               D<23>::orig = reinterpret_cast<Fn>(h->redirectCall(site_call(18), reinterpret_cast<void*>(&D<23>::fn)));
               return D<23>::orig != nullptr;
-          }) && site18(2, 3) == want(18, 2, 3) + 1001 && kgreeneye::logged("no named call"),
-          "an unlisted call still redirects only that call");
+          }) && site18(2, 3) == want(18, 2, 3) + 1001 && kgreeneye::logged("was not found in this build"),
+          "a call whose enclosing function is missing on this build still works");
+    gh::Mod whole("whole");
+    check(whole.start([](const GreeneyeHost* h) { return Redirect<'u'>::install(h, call_of(unnamed)); }) &&
+              trace(unnamed) == "uG" && trace(create) == "G" && kgreeneye::logged("no named call"),
+          "only the callee is listed: redirect just the requested call");
     KilnGateFunctionsApi old = *gf;
     old.header.size = offsetof(KilnGateFunctionsApi, wrap_call);
     gh::wire(&g_hooks_table, &api, &old);
@@ -223,7 +245,8 @@ void scenario() {
                {"world/ShroudCreate", reinterpret_cast<uintptr_t>(&create)},
                {"world/ShroudStep.UpdateCall", reinterpret_cast<uintptr_t>(a)},
                {"world/ShroudClientStep.UpdateCall", reinterpret_cast<uintptr_t>(b)},
-               {"world/ShroudCreate.UpdateCall", reinterpret_cast<uintptr_t>(c)}};
+               {"world/ShroudCreate.UpdateCall", reinterpret_cast<uintptr_t>(c)},
+               {"world/ShroudRootGone.ClearCall", reinterpret_cast<uintptr_t>(site_call(18))}};
     kiln::gate::GameFunctionsCore core(environment());
     const auto* gf = core.table();
     KilnApi api{};
@@ -244,6 +267,13 @@ void scenario() {
           }), "a mod redirects both calls");
     check(Service<1>::install(gf, kWorld), "Kiln can wrap the world call after the mod");
     check(!writes && !std::memcmp(kiln_bytes, b, 5), "Greeneye wrote neither call, including the one Kiln wrapped first");
+    const auto list = hook_list();
+    check(list.find("named  (Kiln: world.shroudStep#update)") != std::string::npos &&
+              list.find("named  (Kiln: world.shroudClientStep#update)") != std::string::npos,
+          "hooks.txt names both shared calls");
+    const auto mods = hot::Describe();
+    check(mods.back().id == "named" && mods.back().chained == 2 && mods.back().hooks == 2 &&
+              kgreeneye::logged("named: 2 hook(s) in Kiln's hook chain"), "status counts both as chained");
     for (const auto name : {kWorld, kClient}) {
         const auto outer = link(gf, name, 0);
         check(std::string(outer.owner) == "greeneye:named" && outer.priority == 1 && outer.newest_first &&

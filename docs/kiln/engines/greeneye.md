@@ -254,7 +254,7 @@ function's start joins Kiln's own detour chain as a link ([below](#kilns-hook-ch
 | `find(pattern, module)` | unique match in the exe file's relocated `.text`, checked against the loaded image's headers and code section, with other live code changes kept; when the plugin cannot read the exe itself, Kiln's verified view of the same file (kiln.hooks `read_original`, the code sigdb scans; since 0.2.0-dev.31.26); if neither is available, the previous live snapshot and lookup behind hook jumps; `module` may be null or the main executable handle | **new** `OriginalCode.FindUnique` / `TryFindUnique` (reads the exe file: before every hook) | full; Linux host `native/plugins/greeneye/tests/run.sh` (short and interior patches, ambiguity, fallback); Windows host `find`, `find_wildcard`, `find_ambiguous`, `find_other_module_null`, `find_after_hook`; lab: found the game's chat-log function behind Kiln's own detour |
 | `read(p, out, n)` | the code `find` matches (since 0.2.0-dev.31.26, kiln#157): live bytes with every Greeneye slot's saved bytes laid back and, while `find`'s code is the exe file's, the file's bytes under every other recognised hook (a jump to outside the image with the nops behind it, or a call sent outside the image: Kiln's own detours, hosted ShroudForge's, other loaders'), also one written after the first `find`; a byte another mod changed in place stays the live one, as in `find` | **new** `OriginalCode.Read` (the file: before every hook) | full; Linux host `read-*` scenarios (a redirected call, a jump with nops, a later hook, an in-place patch beside a hook, a dense place); Windows host `read_before_hooks`, `read_original`; lab `lab_read` |
 | `hook(target, detour, len, prologue, n)` | ported: 12..32 bytes. At a function's start (the exe's exception table says so) it is a **link in Kiln's hook chain** ([below](#kilns-hook-chain)): the mod's original is the rest of the chain, then the game's function. Anywhere else, or when the chain cannot take it, Greeneye's own `mov rax; jmp rax` to a thunk, a trampoline that runs the original or the given prologue, chained onto an existing `mov rax`, `jmp rel32` or `jmp [rip]` | `Hooks.Detour` (Kiln's detour chain) | full; host `hook` (+1000), `short_hook_refused` declines the start; `greeneye-chain-test`, compat `greeneye_*` |
-| `redirectCall(call, detour)` | ported: points one `call rel32` at a thunk near it | `Hooks.Mid` at the call site | full; host `redirect_call` (+100) |
+| `redirectCall(call, detour)` | Kiln's [named call](#kilns-hook-chain) or Greeneye's own jump | `GameFunctions.NamedCallWrappers(name)` lists the wrappers | full, host `redirect_call` (+100) and `greeneye-chain-test` |
 | `poll()` | ported safe point | - | full; host `poll_returns` |
 | `keep(key, size)` | ported: zeroed block per key for the process life (shared across mods, as upstream) | **new** `Keep.Block` / `Keep.Span<T>` | full; host `keep_same_block` (zeroed, then the same block after a reload) |
 | `GreeneyeModStart(host)` export | called once per generation under a fault guard | `Mod.OnLoad` | full; host, lab |
@@ -291,22 +291,24 @@ line from Kiln.Chat. The same holds for every other Kiln site that tells calls o
   mod links: a mod's detour runs before Kiln's own links (priority 0) and a newer mod's before an older one's, across
   engines. A mod that hooks one function twice runs its second hook first. Its owner is the mod's Gate sub-owner
   `greeneye:<id>` (label `greeneye:<id>`; the loader's own safe point is `greeneye:loader`), so `state/hooks.json` lists it there, `code_state` answers `MANAGED`, and Kiln logs no "hooked over" line for it.
+- **Redirected calls.** When Kiln knows a call by name, `redirectCall` joins Kiln's chain for that call so Greeneye and
+  Kiln mods can both use it. If the call has no name or Kiln cannot wrap it, Greeneye keeps its own jump and logs why.
 - **Order with Kiln.** A mod that hooks first and a Kiln service that hooks later (and the other way round) give the same
   chain: the mod's link, then Kiln's (a Kiln link that asks to run first, at a priority above 1, still does). Before,
   Kiln chained over the mod's jump and ran first.
 - **What stays Greeneye's own jump** (the mod works as before; the per-mod line in `kiln.log` says how many and why,
   `N hook(s) in Kiln's hook chain, M with Greeneye's own jump (why)`): a `hook()` at an address inside a function; a
   `prologue` that is not the game's bytes (a deliberate rewrite that Kiln's relocation would drop; kiln.log names the mod
-  and the place once); `redirectCall`; a function `kiln.hooks` does not take (the code is protected, the registry has no
+  and the place once); a function `kiln.hooks` does not take (the code is protected, the registry has no
   free target slot, or only the last 128 are left: those are kept for Kiln's own hooks, and a function that has a Kiln
   detour already still takes a link). Where such a jump goes over a Kiln detour that was there first, Kiln's links on the
   function still see the mod's address as `caller()`; the stack walk (`kiln::game_caller`, `kiln_call_site.hpp`) is what
   the Kiln sites that use it fall back to. A Kiln hook placed after the jump chains over it and runs first, as before.
   A mod whose Kiln owner was revoked is refused the hook (its start is declined).
-- **Reloads** are unchanged. The link's entry is the slot's thunk, and a swap only stores the thunk's destination. A place a
+- **Reloads.** The link's entry is the slot's thunk, and a swap only stores the thunk's destination. A place a
   new generation hooks for the first time is a link from the start, passing straight through until the swap makes it call
-  the new detour; a generation that does not start has its new links revoked. Links are never removed otherwise: Greeneye
-  has no unhook, and a generation's trampoline stays valid for as long as a thread may hold it.
+  the new detour. A generation that does not start has its new links revoked. A named call dropped on reload passes
+  through and leaves the chain. A generation's trampoline stays valid for as long as a thread may hold it.
 - **What a mod may assume about its trampoline.** It can be called from the moment `hook()` returns, on any thread, for the
   life of the process, and runs the rest of the chain and then the game's function, once per call. It is a jump stub, not a
   copy of the function's first bytes: do not read, copy or patch its bytes. `len` and `prologue` are not used when the hook
