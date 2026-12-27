@@ -46,9 +46,11 @@ Blocks.Define("ember-edge", new WeaponBlock { Name = "Ember Edge", Class = blade
 
 - `Offset` is in metres along the local axes. Give all three coordinates. Since 1.0, `"offset": [0, 0, 0]` (`Offset = Vector3.Zero`) puts the effect at the origin, usually the grip. `[0.2, 0, -0.1]` leaves it level with the grip. Omit `offset` to keep the template's position. On a rigid item that is 0.8 m along local Y, inherited from the game's lit axe.
 - Daggers keep one model in each hand. Both carry the effect by default, including with `"slot": "weapon"`. To light just one, use `"slot": "leftHand"` or `"slot": "rightHand"` (`VfxSlot.LeftHand` or `VfxSlot.RightHand`). Kiln measures the offset from each lit blade's own origin. This also works with moving models.
-- Armor loads without this effect. Kiln warns once for the block because the effect cannot yet follow worn armor.
+- Since 1.0, set `Tint`, `Size` and `Parameters` on the effect itself. Both lit blades get the same values. Two items can use the same effect with different values. Pick names the effect takes, as listed by `Vfx.Layout`. A game effect named by template starts with that template's values.
+- The model carries the effect while held. `Seconds` can set a game effect's `duration` parameter when its parameter block is written. With a template name, set a tint, size or named value too. A one-shot can finish while the item is still held. `Loop` is only for zones.
+- For worn armor use `look.vfx`. With `visual.vfx` the armor loads without that effect and Kiln warns once for the block.
 
-This pair lights just the left dagger at the grip.
+This pair lights just the left dagger at the grip. The orange tint and radius belong to that light.
 
 ```csharp
 Blocks.Define("glow-daggers", new WeaponBlock
@@ -56,12 +58,16 @@ Blocks.Define("glow-daggers", new WeaponBlock
     Name = "Glow Daggers", Class = WeaponClass.Daggers,
     Visual = new VisualBlock
     {
-        Vfx = VfxRef.Game("Visuals_Axe_02_Light") with { Slot = VfxSlot.LeftHand, Offset = System.Numerics.Vector3.Zero }
+        Vfx = VfxRef.Game("Prop_Castle_Chandelier_01_On") with
+        {
+            Slot = VfxSlot.LeftHand, Offset = System.Numerics.Vector3.Zero,
+            Tint = "#ff8833", Size = 0.5f, Parameters = new() { ["light_radius"] = 2f }
+        }
     }
 });
 ```
 
-A 1.0 server sends the corrected templates and attachment rules through [content sync](../services/gamedata.md). The rigid pair uses `<mod>.<item>.held.pair` with `.l` and `.r` children so it can coexist with a 33.x client's single `.held` template. A 33.x server still builds one right-hand template for a rigid look and skips zero coordinates, even for 1.0 clients. Each client needs the mod for custom models or effects. Mixed versions and the final positions on screen still need an in-game check.
+A 1.0 server sends the corrected templates and attachment rules through [content sync](../services/gamedata.md). The rigid pair uses `<mod>.<item>.held.pair` with `.l` and `.r` children so it can coexist with a 33.x client's single `.held` template. A 33.x server still builds one right-hand template for a rigid look and skips zero coordinates, even for 1.0 clients. Each client needs the mod for custom models or effects. Use 1.0 on both sides for mods that set held effect values. Older versions can refuse those blocks. Mixed versions and the final positions on screen still need an in-game check.
 
 On a placed prop, `VisualBlock.Vfx` belongs to the prop. Use `OnHitBlock.Vfx` for an effect where a hit lands or `CastBlock.Vfx` for a wand's cast.
 

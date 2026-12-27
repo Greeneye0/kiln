@@ -81,7 +81,7 @@ internal static partial class Compiler
     /// <summary>The fields of a held template that each machine keeps its own of (the content sync's machine-local fields).</summary>
     internal static readonly string[] MachineLocalPaths = ["ModelResource.model", "AnimationGraphResourceComponent2.animationGraph"];
 
-    /// <summary>The staff's component of parameters for its own VFX: left out, as a VFX of ours has none.</summary>
+    /// <summary>Remove the staff's own VFX parameters before adding any for this look.</summary>
     private static readonly string[] AnimatedRemove = ["VfxParametersTemplateComponent"];
 
     private static bool CookName(string s) => s.Length is > 0 and <= 128 && s.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.');
@@ -124,14 +124,19 @@ internal static partial class Compiler
     };
 
     // One effect per template, so that a game name resolves on each lit child and a dark one loses the base's effect.
-    private static JsonObject HeldEffect(BlockContext ctx, VfxRef? vfx, string path, string template, Slot defaultSlot) =>
-        vfx == null ? new JsonObject { ["VfxComponentResource.vfx"] = "none" }
-                    : VfxData.Component(ctx, VfxData.Lower(ctx, vfx, path, defaultSlot), template, replaceOffset: vfx.WrittenOffset.HasValue);
+    private static (JsonObject Fields, List<string>? Add) HeldEffect(BlockContext ctx, VfxRef? vfx, string path, string template, Slot defaultSlot)
+    {
+        if (vfx == null) return (new JsonObject { ["VfxComponentResource.vfx"] = "none" }, null);
+        var target = VfxData.Lower(ctx, vfx, path, defaultSlot);
+        var add = new List<string>();
+        var fields = VfxData.Component(ctx, target, template, add, replaceOffset: vfx.WrittenOffset.HasValue);
+        return (fields, add.Count == 0 ? null : add);
+    }
 
     // The fields of one hand's template: the model, the graph, and the look's VFX on the model's own root (or none: the staff's own would show otherwise).
     // Where this machine has not cooked the moving model or its graph, the same template stands in with the rigid model and no graph of ours: a server spawns
     // the held entity from this template whether or not it cooked (it never runs a held model's graph), and every machine must have it under the same GUID.
-    private static JsonObject AnimatedFields(Draft d, Guid model, Guid graph, VfxRef? vfx, string vfxPath, string template, JsonObject json)
+    private static void CloneAnimatedHand(Draft d, Guid model, Guid graph, VfxRef? vfx, string vfxPath, string template, Guid guid, JsonObject json)
     {
         var ctx = d.Ctx;
         var cooked = Served(model, ModelType) && Served(graph, GraphType);
@@ -149,8 +154,9 @@ internal static partial class Compiler
             }
         }
         json["cooked"] = cooked;
-        Merge(fields, HeldEffect(ctx, vfx, vfxPath, template, Slot.Root));
-        return fields;
+        var (effect, add) = HeldEffect(ctx, vfx, vfxPath, template, Slot.Root);
+        Merge(fields, effect);
+        d.Low.Clone("templates", guid, template, AnimatedStarter, fields, addComponents: add, removeComponents: AnimatedRemove);
     }
 
     private static void AnimatedHeld(Draft d, VisualBlock v, AnimatedModel a, string path)
@@ -168,7 +174,7 @@ internal static partial class Compiler
         if (v.Vfx != null) json["vfx"] = v.Vfx.Name;
         if (!pair)
         {
-            low.Clone("templates", guid, name, AnimatedStarter, AnimatedFields(d, model, graph, v.Vfx, path.Replace(".animated", ".vfx"), name, json), removeComponents: AnimatedRemove);
+            CloneAnimatedHand(d, model, graph, v.Vfx, path.Replace(".animated", ".vfx"), name, guid, json);
             json["base"] = AnimatedStarter;
             json["hand"] = $"the slot of {d.Starter}'s visual template, when content is ready";
         }
@@ -179,8 +185,8 @@ internal static partial class Compiler
             var vfxPath = path.Replace(".animated", ".vfx");
             var rj = new JsonObject { ["template"] = right.Name, ["guid"] = right.Guid.ToString(), ["base"] = AnimatedStarter };
             var lj = new JsonObject { ["template"] = left.Name, ["guid"] = left.Guid.ToString(), ["base"] = AnimatedStarter, ["model"] = lm.ToString(), ["graph"] = lg.ToString() };
-            low.Clone("templates", right.Guid, right.Name, AnimatedStarter, AnimatedFields(d, model, graph, ForDagger(v.Vfx, left: false), vfxPath, right.Name, rj), removeComponents: AnimatedRemove);
-            low.Clone("templates", left.Guid, left.Name, AnimatedStarter, AnimatedFields(d, lm, lg, ForDagger(v.Vfx, left: true), vfxPath, left.Name, lj), removeComponents: AnimatedRemove);
+            CloneAnimatedHand(d, model, graph, ForDagger(v.Vfx, left: false), vfxPath, right.Name, right.Guid, rj);
+            CloneAnimatedHand(d, lm, lg, ForDagger(v.Vfx, left: true), vfxPath, left.Name, left.Guid, lj);
             // the parent names its children by a rule once all three are registered
             low.Clone("templates", guid, name, AnimatedPairStarter, new JsonObject());
             json["base"] = AnimatedPairStarter;

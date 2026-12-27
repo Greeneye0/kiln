@@ -230,10 +230,10 @@ internal static partial class Compiler
         var guid = Id();
         void CloneHand(string name, Guid id, VfxRef? effect, Slot slot)
         {
-            var fields = HeldEffect(ctx, effect, path, name, slot);
+            var (fields, add) = HeldEffect(ctx, effect, path, name, slot);
             var own = Guid.TryParse(d.Model, out _);
             if (own) fields["ModelResource.model"] = d.Model;
-            d.Low.Clone("templates", id, name, HeldVfxStarter, fields);
+            d.Low.Clone("templates", id, name, HeldVfxStarter, fields, addComponents: add);
             if (!own)
             {
                 var from = d.Model is { } im && im.StartsWith("item:", StringComparison.Ordinal) ? im[5..] : d.Starter;
@@ -348,7 +348,7 @@ internal static partial class Compiler
         if (v.Animated is { } animated) AnimatedHeld(d, v, animated, $"{path}.animated");
         else if (v.Vfx is { } held)
         {
-            if (armor) ctx.Warn($"{path}.vfx", "an effect can't sit on armor yet. The armor still loads without the effect.");
+            if (armor) ctx.Warn($"{path}.vfx", "this effect is for a held item. For worn armor, use look.vfx. The armor still loads without this effect.");
             else HeldVfx(d, held, $"{path}.vfx");
         }
     }
