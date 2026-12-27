@@ -63,62 +63,28 @@ std::filesystem::path find_hostfxr(const std::filesystem::path& root) {
     return best;
 }
 
-void log_optiscaler_dbghelp_hint(int32_t rc) {
-    const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
-    const bool under_wine = ntdll && GetProcAddress(ntdll, "wine_get_version") != nullptr;
-    if (!under_wine) return;
-    bool dbghelp_is_opti = false;
-    bool checked_loaded = false;
-    if (const HMODULE mod = GetModuleHandleW(L"dbghelp.dll")) {
-        std::wstring path(32768, L'\0');
-        const DWORD len = GetModuleFileNameW(mod, path.data(), static_cast<DWORD>(path.size()));
-        if (len > 0 && len < path.size()) {
-            path.resize(len);
-            checked_loaded = true;
-            const std::filesystem::path p(path);
-            if (is_dbghelp_dll_name(to_utf8(p.filename().wstring())) && is_optiscaler_pe_file(p))
-                dbghelp_is_opti = true;
-        }
-    }
-    if (!dbghelp_is_opti && !checked_loaded) {
-        const auto p = paths().game / L"dbghelp.dll";
-        if (is_optiscaler_pe_file(p)) dbghelp_is_opti = true;
-    }
-    const std::string msg = clr_optiscaler_dbghelp_warning(true, dbghelp_is_opti, static_cast<uint32_t>(rc));
-    if (!msg.empty()) KLOG_E("%s", msg.c_str());
-}
-
-std::string g_foreign_dbghelp;  // clr_diag.h's words for another tool's dbghelp.dll beside the game
-
 // Another tool's DLLs beside the game that took a system DLL's name: named, and under Wine the imports .NET needs repaired.
-void look_at_foreign_dlls(bool wine) noexcept try {
-    g_foreign_dbghelp.clear();
+std::string look_at_foreign_dlls(bool wine) noexcept try {
     const auto foreign = foreign_system_dlls(paths().game.native());
-    if (foreign.empty()) return;
-    std::string names;
+    if (foreign.empty()) return {};
+    std::string names, dbghelp;
     for (const ForeignDll& f : foreign) {
         const std::string described = describe_dll(to_utf8(f.name), version_resource(f.module.get()));
         names += (names.empty() ? "" : ", ") + described;
-        if (is_dbghelp_dll_name(to_utf8(f.name))) g_foreign_dbghelp = described;
+        if (is_dbghelp_dll_name(to_utf8(f.name))) dbghelp = described;
     }
     KLOG_I("clr: loaded from the game folder: %s", names.c_str());
-    if (!wine) return;
+    if (!wine) return {};
     for (const RepairedImport& r : repair_system_imports(foreign, paths().kiln.native())) {
         const std::string user = to_utf8(r.user), name = to_utf8(r.name);
         if (r.done) KLOG_I("clr: Wine: %s gets the missing %s from the system (%s)", user.c_str(), r.function.c_str(), name.c_str());
         else KLOG_W("clr: Wine: could not supply %s to %s (%s)", r.function.c_str(), user.c_str(), name.c_str());
         if (!r.restored) KLOG_W("clr: Wine: could not restore page permissions for %s in %s", r.function.c_str(), user.c_str());
     }
+    return dbghelp;
 } catch (...) {
-    KLOG_W("clr: could not check the DLLs in the game folder. Continuing .NET startup");
-}
-
-// Why .NET did not start, when a DLL beside the game is the likely reason.
-void log_likely_dll(int32_t rc) {
-    log_optiscaler_dbghelp_hint(rc);
-    const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
-    if (g_foreign_dbghelp.empty() || !ntdll || !GetProcAddress(ntdll, "wine_get_version")) return;
-    KLOG_E("%s", clr_foreign_dbghelp_error(g_foreign_dbghelp, static_cast<uint32_t>(rc)).c_str());
+    // This optional check must not prevent the host from loading, even if memory for diagnostics is scarce.
+    return {};
 }
 
 }  // namespace
@@ -164,7 +130,6 @@ static bool load_host() {
     int rc = init(runtime_config.c_str(), &params, &ctx);
     if (rc < 0 || !ctx) {  // 1 and 2 are success codes (already initialised / different properties)
         KLOG_E("clr: hostfxr_initialize_for_runtime_config failed (0x%08x)", rc);
-        log_likely_dll(rc);
         return false;
     }
     // Preferred: Kiln.Api + Kiln.Host in the default load context. Fallback (seen under Wine: load_assembly returns
@@ -191,7 +156,8 @@ static bool load_host() {
     get_delegate(ctx, kHdtGetFunctionPointer, reinterpret_cast<void**>(&get_fn));
     get_delegate(ctx, kHdtLoadAssemblyAndGetFunctionPointer, reinterpret_cast<void**>(&load_isolated));
     close(ctx);
-    if ((load && get_fn) || load_isolated) look_at_foreign_dlls(wine);  // before the first assembly
+    // Keep the diagnostic with this attempt. A failed file preflight can be followed by a second start.
+    const auto dbghelp = ((load && get_fn) || load_isolated) ? look_at_foreign_dlls(wine) : std::string();
     auto& host_init = g_host_init;
     const char* mode = "default context";
     if (load && get_fn) {
@@ -221,7 +187,7 @@ static bool load_host() {
     }
     if (!host_init) {
         KLOG_E("clr: loading Kiln.Host.Entry.Init failed (0x%08x)", rc);
-        log_likely_dll(rc);
+        if (const auto hint = clr_foreign_dbghelp_error(dbghelp, static_cast<uint32_t>(rc)); !hint.empty()) KLOG_E("%s", hint.c_str());
         return false;
     }
     KLOG_I("clr: Kiln.Host loaded (%s)", mode);
@@ -255,7 +221,6 @@ bool boot(const KilnApi* api) {
     const int rc = g_host_init(api == kiln::api() ? api_for_managed_host() : api);
     if (rc != 0) {
         KLOG_E("clr: Kiln.Host.Init returned %d", rc);
-        log_optiscaler_dbghelp_hint(rc);
         return false;
     }
     g_running = true;
