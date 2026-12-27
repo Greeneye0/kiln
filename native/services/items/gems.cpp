@@ -2056,6 +2056,10 @@ KilnResult KILN_CALL t_extras(uint32_t* out_flags, char* why, uint32_t why_cap) 
 KilnResult KILN_CALL t_offer(KilnOwner owner, KilnGemSource* sources, uint32_t count) {
     if (count && !sources) return KILN_ERR_INVALID_ARGUMENT;
     if (sources_off()) return KILN_ERR_UNAVAILABLE;
+    if (count > gems::kMaxSources) {  // before the per-player session reads below, which are quadratic in the count too
+        LOGW("gems: an offer of %u gem(s) was refused: more than 4096 gems in one offer", count);
+        return KILN_ERR_BUFFER_TOO_SMALL;
+    }
     for (uint32_t i = 0; i < count; ++i)
         if (sources[i].pay_from != KILN_GEM_PAY_PLAYER && (!G.payers || g_route_hooks.load() == 2)) return KILN_ERR_UNAVAILABLE;
     if (!count) return KILN_OK;
