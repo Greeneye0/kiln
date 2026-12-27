@@ -8,6 +8,7 @@
 #include "lua_budget.h"
 
 #include <windows.h>
+#include "../../../core/src/page_access.h"
 #ifdef _WIN32
 #include "../../../core/src/page_fault.h"
 #endif
@@ -632,12 +633,13 @@ bool res::write(void* dst, const void* src, size_t n, uint32_t& prot) {
         return ok;
     };
     struct RestoreOnExit { decltype(restore)& fn; ~RestoreOnExit() { fn(); } } cleanup{restore};
-    // Page by page, the old protection from VirtualProtect itself: no VirtualQuery, which walks every page of the region
-    // around the address (milliseconds in the game's large heap) at every write a mod makes. It fails on a page that is
-    // not committed; a guard or no-access page is given back its protection and refused.
+    // Inspect first. Temporarily unlocking a guard to discover its old protection
+    // could lose a stack-growth fault on another thread. Still check the old
+    // protection returned by VirtualProtect in case it changed in the meantime.
     while (at < end) {
-        constexpr uintptr_t kPage = 0x1000;  // kiln-game-value: not a game value: the OS page size
-        const size_t take = std::min<size_t>(end - at, kPage - (at & (kPage - 1)));
+        DWORD protection = 0;
+        const size_t take = std::min<size_t>(end - at, kiln::pages::protection_at(at, protection));
+        if (!take || (protection & (PAGE_GUARD | PAGE_NOACCESS))) return false;
         changed.push_back({reinterpret_cast<void*>(at), take, 0});
         if (!VirtualProtect(reinterpret_cast<void*>(at), take, PAGE_READWRITE, &changed.back().old)) { changed.pop_back(); restore(); return false; }
         if (changed.back().old & (PAGE_GUARD | PAGE_NOACCESS)) { restore(); return false; }
