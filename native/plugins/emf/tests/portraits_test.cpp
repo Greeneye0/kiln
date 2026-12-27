@@ -7,12 +7,24 @@
 #include <cstdio>
 #include <atomic>
 #include <chrono>
+#include <cstdarg>
+#include <mutex>
 #include <thread>
+static std::mutex log_mu;
+static std::vector<std::string> log_lines; // what kiln-emf logged (the worker thread logs too)
 namespace kemf {
 uint32_t g_side = KILN_SIDE_CLIENT;
 Paths P;
 std::vector<std::unique_ptr<Mod>> g_mods;
-void logf(int, const char *, ...) {}
+void logf(int, const char *fmt, ...) {
+    char line[1024];
+    va_list ap;
+    va_start(ap, fmt);
+    std::vsnprintf(line, sizeof line, fmt, ap);
+    va_end(ap);
+    std::lock_guard lock(log_mu);
+    log_lines.emplace_back(line);
+}
 uint64_t now_ms() { return 1000; }
 std::wstring to_wide(std::string_view s) { return {s.begin(), s.end()}; }
 std::string path_utf8(const std::filesystem::path &p) { return p.string(); }
@@ -34,6 +46,7 @@ static std::atomic<int> checks{0}, failures{0}, calls{0}; // the fake renderer r
 static bool fail = false;
 static int forced_code = 0;
 static std::string forced_message = "fake";
+static int refuse_call = 0, refuse_code = 0; // the renderer call (calls' count) that answers refuse_code instead
 #define CHECK(x)                                                                                                       \
     do {                                                                                                               \
         ++checks;                                                                                                      \
@@ -54,7 +67,8 @@ static int32_t draw(const uint8_t *in, size_t n, char *out, size_t cap, size_t *
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     request = json::parse(std::string_view(reinterpret_cast<const char *>(in), n));
     json items = json::array();
-    const bool whole = forced_code == 2 || forced_code == 5 || forced_code == 6 || forced_code == 7; // request-level: no items
+    const int code = refuse_call && calls == refuse_call ? refuse_code : forced_code;
+    const bool whole = code == 2 || code == 5 || code == 6 || code == 7; // request-level: no items
     for (const auto &e : request["items"]) {
         if (whole)
             break;
@@ -70,7 +84,7 @@ static int32_t draw(const uint8_t *in, size_t n, char *out, size_t cap, size_t *
             }
         }
     }
-    const auto text = json({{"code", forced_code ? forced_code : (fail ? 4 : 0)}, {"message", forced_message}, {"items", items}}).dump();
+    const auto text = json({{"code", code ? code : (fail ? 4 : 0)}, {"message", forced_message}, {"items", items}}).dump();
     CHECK(cap > text.size());
     std::memcpy(out, text.c_str(), text.size() + 1);
     *written = text.size() + 1;
@@ -81,12 +95,21 @@ static int32_t draw(const uint8_t *in, size_t n, char *out, size_t cap, size_t *
 // of the image handles (portraits_when_drawn), so that the loader finds its pictures drawn. For this test a job is over
 // only when its loader has run too: otherwise a job's loader could still be on its way while the next job starts, and
 // be counted for it. The renderer is called once per job (calls), so every job is over when the two counts agree.
-static std::atomic<int> loaded{0};
+// With a list longer than one request the loader runs after each request, and once more at the end for the pictures
+// of requests a refusal left unsent (unsent_loads counts those ends).
+static std::atomic<int> loaded{0}, unsent_loads{0};
 static void loaders_done() {
     const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(30);
-    while (loaded < calls && std::chrono::steady_clock::now() < until)
+    while (loaded < calls + unsent_loads && std::chrono::steady_clock::now() < until)
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
-    CHECK(loaded == calls); // the loader ran once for every job, never twice
+    CHECK(loaded == calls + unsent_loads); // the loader ran once for every request, never twice
+}
+static bool logged(const std::string &part) {
+    std::lock_guard lock(log_mu);
+    for (const auto &line : log_lines)
+        if (line.find(part) != std::string::npos)
+            return true;
+    return false;
 }
 static void ready() {
     portraits_on_ready();
@@ -340,6 +363,90 @@ int main(int argc, char **argv) {
     CHECK(portraits_wait("beastmaster.wolf"));
     loaders_done();
     CHECK(loaded == 24);
+
+    // A list longer than one request (32 pictures, 32 million pixels) is drawn in several requests in the same start, the
+    // pictures already there are not asked for again, and what a limit still leaves out is said in the log.
+    portraits_test_wait_ms(120000);
+    auto many = [](int n, int frames = 1, int size = 8, int from = 0) {
+        json list = json::array();
+        for (int i = from; i < from + n; ++i)
+            list.push_back({{"key", "many.c" + std::to_string(i)},
+                            {"model", "91e2d4cc-01c9-4203-a92e-b08769364522"},
+                            {"frames", frames},
+                            {"size", size}});
+        return json{{"id", "selected"}, {"portraits", list}};
+    };
+    auto drawn = [&](int from, int to) {
+        for (int i = from; i < to; ++i)
+            if (!std::filesystem::is_regular_file(cache / ("many.c" + std::to_string(i)) / "00.png"))
+                return false;
+        return true;
+    };
+    auto fresh = [&] {
+        std::filesystem::remove_all(cache);
+        std::filesystem::create_directory(cache);
+        std::lock_guard lock(log_mu);
+        log_lines.clear();
+    };
+    fresh();
+    write(file, many(59).dump()); // Beastmaster's 59 creatures
+    int base = calls;
+    ready();
+    CHECK(calls == base + 2 && request["items"].size() == 27); // 32, then 27, in the same start
+    CHECK(drawn(0, 59));
+    CHECK(logged("59 drawn"));
+    ready();
+    CHECK(calls == base + 2); // all current: no request
+    std::filesystem::remove(cache / "many.c40/00.png");
+    ready();
+    CHECK(calls == base + 3 && request["items"].size() == 1 && request["items"][0]["key"] == "many.c40"); // only that one
+    // the pixel limit splits too: two pictures of 64 frames at 512 x 512 fill one request
+    write(file, many(3, 64, 512, 100).dump());
+    base = calls;
+    ready();
+    CHECK(calls == base + 2 && request["items"].size() == 1);
+
+    // A request refused for a moment (the cache busy) ends this start; the next start draws only what is still missing.
+    fresh();
+    write(file, many(59).dump());
+    base = calls;
+    refuse_call = base + 2, refuse_code = 5;
+    ready();
+    CHECK(calls == base + 2 && drawn(0, 32) && !drawn(32, 59));
+    refuse_call = 0;
+    ready();
+    CHECK(calls == base + 3 && request["items"].size() == 27 && request["items"][0]["key"] == "many.c32");
+    CHECK(drawn(0, 59));
+
+    // A lasting refusal (the cache full) in the second of three requests: the third is not sent, what was drawn is kept,
+    // the log says how many pictures this start leaves out, and the refusal is remembered while the cache is unchanged.
+    fresh();
+    write(file, many(70).dump());
+    base = calls;
+    refuse_call = base + 2, refuse_code = 6;
+    ++unsent_loads;
+    ready();
+    CHECK(calls == base + 2 && drawn(0, 32));
+    CHECK(logged("38 picture(s) not drawn this start"));
+    {
+        const auto m = json::parse(read(memory));
+        CHECK(m.contains("blocked") && m["current"].size() == 32);
+    }
+    refuse_call = 0;
+    ready();
+    CHECK(calls == base + 2);
+    std::filesystem::create_directory(cache / "unused.folder"); // the user cleaned up: asked again, only for the rest
+    ready();
+    CHECK(calls == base + 4 && request["items"].size() == 6 && drawn(0, 70));
+    std::filesystem::remove(cache / "unused.folder");
+
+    // More pictures than the cache holds (128 folders): the first 128 are drawn, the rest is said in the log.
+    fresh();
+    write(file, many(130).dump());
+    base = calls;
+    ready();
+    CHECK(calls == base + 4 && drawn(0, 128) && !drawn(128, 130));
+    CHECK(logged("2 entries left out"));
     portraits_when_drawn(nullptr);
     std::filesystem::remove_all(root);
     std::printf("EMF portrait planner: %d checks, %d failures\n", checks.load(), failures.load());
