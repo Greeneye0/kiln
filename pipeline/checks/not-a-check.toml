@@ -30,6 +30,7 @@ schema = 1
 "tools/animcook/samples/clip_override.py" = "its --check names a joint to change, and it reads the game's archive"
 "tools/impact/impact/cli.py" = "its --check compares with the game's executable"
 "tools/kfc/creature_points.py" = "its --check compares with the game's archive"
+"tools/kfc/furniture_rigs.py" = "its --check compares with the game's archive"
 "tools/kfc/station_models.py" = "its --check compares with the game's archive"
 "tools/kfc/tests/test_skilltree_edits.py" = "reads the game's archive, given in KILN_GAME"
 "tools/kfc/tests/test_skilltree_slots.py" = "reads the game's archive, given in KILN_GAME"
