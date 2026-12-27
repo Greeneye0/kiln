@@ -216,13 +216,14 @@ fn detect_cached(path: &Path, meta: &std::fs::Metadata, dir: bool) -> Option<Det
         } else {
             None
         }
-    } else if meta.len() > LARGE_PREVIEW_BYTES && !is_small_non_archive(path, meta.len()) {
+    } else if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
+        || kiln_manage::mod_package::is_package(path)
+        || (meta.len() > LARGE_PREVIEW_BYTES && !is_small_non_archive(path, meta.len()))
+    {
         preview_large_file(path, meta.len()).filter(recognised)
     } else {
-        // Validate before even opening the central directory or unpacking a small archive.
-        let safe = kiln_manage::quick::validate_import_path(path).is_ok();
-        let found = safe && file_candidate(path, meta.len());
-        found.then(|| kiln_manage::library::detect(path).ok()).flatten().filter(recognised)
+        // Detection validates the input before opening it.
+        file_candidate(path, meta.len()).then(|| kiln_manage::library::detect(path).ok()).flatten().filter(recognised)
     };
     if !dir {
         let mut c = CACHE.lock().unwrap();
@@ -288,9 +289,6 @@ fn preview_large_folder(dir: &Path) -> Option<Detected> {
         return None;
     }
     let items: Vec<Detected> = pkgs.iter().filter_map(|p| preview_kiln_package(p)).collect();
-    if items.is_empty() {
-        return None;
-    }
     Some(Detected {
         kind: DetectKind::Unknown,
         path: dir.display().to_string(),
@@ -375,13 +373,12 @@ fn preview_kiln_package(path: &Path) -> Option<Detected> {
     if raw.len() as u64 != size {
         return None;
     }
-    let v: serde_json::Value = serde_json::from_slice(raw.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&raw)).ok()?;
-    let id = v.get("id")?.as_str()?.trim().to_string();
-    let version = v.get("version").and_then(|x| x.as_str()).map(|s| s.trim().to_string());
-    let name = v.get("name").and_then(|x| x.as_str()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-    if id.is_empty() {
-        return None;
-    }
+    // Match Add's JSONC rules. The Library also knows how to decode UTF-16 and UTF-32 BOMs.
+    let text = String::from_utf8_lossy(raw.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&raw));
+    let (id, version, name) = match kiln_manage::manifest::parse_kiln(&text) {
+        Ok(m) => (m.id, Some(m.version), Some(m.name)),
+        Err(_) => (kiln_manage::mod_package::id_of(path)?, None, None),
+    };
     Some(Detected {
         kind: DetectKind::Kiln,
         path: path.display().to_string(),
@@ -400,7 +397,8 @@ fn preview_large_zip(path: &Path) -> Option<Detected> {
     use std::io::{Read, Seek, SeekFrom};
     let mut file = std::fs::File::open(path).ok()?;
     let len = file.metadata().ok()?.len();
-    let tail_len = len.min(65557) as usize;
+    if len > MAX_ZIP { return None; }
+    let tail_len = len.min(65557 + 20) as usize;
     file.seek(SeekFrom::End(-(tail_len as i64))).ok()?;
     let mut tail = vec![0u8; tail_len];
     file.read_exact(&mut tail).ok()?;
@@ -423,16 +421,14 @@ fn preview_large_zip(path: &Path) -> Option<Detected> {
     for i in 0..a.len() {
         let e = a.by_index_data(i).ok()?;
         let name = e.name().ok()?.replace('\\', "/");
-        let trimmed = name.trim_end_matches('/');
-        if e.is_symlink() || trimmed.is_empty() || trimmed.starts_with('/') || trimmed.contains('\0') {
+        let trimmed = kiln_manage::bundle::safe_rel_path(name.strip_suffix('/').unwrap_or(&name)).ok()?;
+        if e.encrypted() || e.is_symlink() || (e.is_dir() && e.size() != 0)
+            || e.unix_mode().is_some_and(|mode| !matches!(mode & 0o170000, 0 | 0o040000 | 0o100000)) {
             return None;
         }
         let parts: Vec<&str> = trimmed.split('/').collect();
-        if parts.len() > kiln_manage::quick::MAX_IMPORT_DEPTH
-            || parts.iter().any(|c| *c == ".." || *c == "." || c.is_empty() || c.contains(':'))
-        {
-            return None;
-        }
+        if parts.len() > kiln_manage::quick::MAX_IMPORT_DEPTH { return None; }
+        if e.is_dir() { continue; }
         let base = parts.last().copied().unwrap_or("").to_ascii_lowercase();
         if base == "kiln-modpack.json" {
             if parts.len() != 1 {
@@ -467,6 +463,11 @@ fn preview_large_zip(path: &Path) -> Option<Detected> {
             }
         }
     }
+    // A small download may still expand to gigabytes. Only unpack a small mod for exact details.
+    if len <= LARGE_PREVIEW_BYTES && total <= LARGE_PREVIEW_BYTES && (kind.is_some() || modpack_root) {
+        drop(a);
+        return kiln_manage::library::detect(path).ok();
+    }
     if modpack_root {
         return Some(preview_archive(path, DetectKind::Modpack, "a Kiln modpack"));
     }
@@ -474,7 +475,6 @@ fn preview_large_zip(path: &Path) -> Option<Detected> {
 }
 
 fn file_candidate(path: &Path, size: u64) -> bool {
-    if kiln_manage::mod_package::is_package(path) { return true; }
     let lower = path.to_string_lossy().to_lowercase();
     if lower.ends_with(".dll") {
         return size <= MAX_DLL;
@@ -484,21 +484,7 @@ fn file_candidate(path: &Path, size: u64) -> bool {
     if lower.ends_with(".7z") || lower.ends_with(".rar") {
         return size <= MAX_ZIP;
     }
-    if !lower.ends_with(".zip") || size > MAX_ZIP {
-        return false;
-    }
-    zip_lists_a_mod(path)
-}
-
-/// The zip's file list names a manifest or a DLL (reading only its central directory).
-fn zip_lists_a_mod(path: &Path) -> bool {
-    let Ok(f) = std::fs::File::open(path) else { return false };
-    let Ok(a) = zip::ZipArchive::new(f) else { return false };
-    a.file_names().filter_map(|n| n.ok()).any(|n| {
-        let base = n.rsplit(['/', '\\']).next().unwrap_or(&n).to_lowercase();
-        MANIFESTS.contains(&base.as_str()) || base.ends_with(".dll") || kiln_manage::mod_package::is_package(Path::new(&base))
-            || kiln_manage::engines::detect_file(Path::new(&base)).is_some()
-    })
+    false
 }
 
 /// Kinds the Deck adds: everything the library imports, modpacks (their own consent flow) and a zip or folder holding
@@ -811,6 +797,66 @@ mod tests {
         if std::env::var_os("XDG_CONFIG_HOME").is_none() {
             assert_eq!(xdg_download_dir(&home), Some(home.join("Telechargements")));
         }
+    }
+
+    #[test]
+    fn package_preview_accepts_the_same_commented_manifest_as_add() {
+        let t = Tmp::new("commented");
+        let src = t.0.join("src");
+        kiln_mod(&src, "commented", "1.0.0");
+        let m = src.join("kiln.mod.json");
+        let text = std::fs::read_to_string(&m).unwrap();
+        std::fs::write(m, format!("// release\n{text}")).unwrap();
+        let pkg = t.0.join("commented.kiln");
+        zip_dir(&src, &pkg);
+        let exact = kiln_manage::library::detect(&pkg).unwrap();
+        let preview = preview_large_file(&pkg, LARGE_PREVIEW_BYTES + 1).expect("valid large package");
+        assert_eq!((preview.id, preview.version, preview.name), (exact.id, exact.version, exact.name));
+    }
+
+    #[test]
+    fn browsing_two_hundred_archives_finds_mods_and_reuses_the_listing() {
+        let t = Tmp::new("many-archives");
+        let e = env(&t);
+        let dl = e.home.join("Downloads");
+        std::fs::create_dir_all(&dl).unwrap();
+        let src = t.0.join("src");
+        kiln_mod(&src, "sample", "1.0.0");
+        let docs = t.0.join("docs");
+        std::fs::create_dir_all(&docs).unwrap();
+        std::fs::write(docs.join("notes.txt"), [b'x'; 65536]).unwrap();
+        for i in 0..200 {
+            zip_dir(if i % 2 == 0 { &src } else { &docs }, &dl.join(format!("{i}.zip")));
+        }
+        for pass in 1..=2 {
+            let start = std::time::Instant::now();
+            let f = browse(None, &e).unwrap();
+            eprintln!("200 archives, pass {pass} took {:?}", start.elapsed());
+            assert_eq!((f.mods.len(), f.other), (100, 100));
+            assert!(f.mods.iter().all(|m| m.detected.id.as_deref() == Some("sample")));
+        }
+    }
+
+    #[test]
+    fn compressed_large_archives_are_browsed_from_the_directory_too() {
+        let t = Tmp::new("packed");
+        let e = env(&t);
+        let dl = e.home.join("Downloads");
+        std::fs::create_dir_all(&dl).unwrap();
+        let pkg = dl.join("packed.zip");
+        let mut z = zip::ZipWriter::new(std::fs::File::create(&pkg).unwrap());
+        let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        z.start_file("kiln.mod.json", opts).unwrap();
+        z.write_all(br#"{"id":"packed","version":"1.0.0","apiVersion":"0.2","entryAssembly":"Mod.dll"}"#).unwrap();
+        z.start_file("Mod.dll", opts).unwrap();
+        z.write_all(b"MZ").unwrap();
+        z.start_file("data.bin", opts).unwrap();
+        std::io::copy(&mut std::io::Read::take(std::io::repeat(0), LARGE_PREVIEW_BYTES + 1), &mut z).unwrap();
+        drop(z.finish().unwrap());
+        assert!(std::fs::metadata(&pkg).unwrap().len() < LARGE_PREVIEW_BYTES);
+        let f = browse(None, &e).unwrap();
+        assert_eq!(f.mods.len(), 1);
+        assert_eq!(f.mods[0].detected.id, None, "no manifest read or full unpack just to list a large mod");
     }
 
     #[test]
