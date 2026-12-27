@@ -342,8 +342,7 @@
         "combat/HitConclusion",
         "combat/AllocPendingHit",
         "combat/PendingPush",
-        "@combat/HitConclusion.entities",
-        "@combat/ApplyDamage.part"
+        "@combat/HitConclusion.entities"
       ],
       "constants": [
         "combat/hits.pool",
@@ -353,7 +352,6 @@
         "combat/hit.flags",
         "combat/hit.health_change",
         "combat/hit.target",
-        "combat/hit.part",
         "combat/hit.root_target",
         "combat/hit.source",
         "combat/hit.root_source",

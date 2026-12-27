@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder creatureState (kiln.combat's hit records: where the entity ids of a hit lie, read from the build for combat.cpp)
 // kiln.combat's entity pre-test of held hits (since 0.2.0-dev.27, kiln_combat.h hold_filter): the listener's handlers
 // watch some entities (managed event filters), so only a hit that names one of them waits a step for them. Header-only,
 // so the host test (tests/hold_test.cpp) checks the same code.
@@ -13,10 +14,10 @@ namespace kc {
 
 // The entity fields of a HitCandidate: each a u32 entity or impact id. Since 0.2.0-dev.32.16 they come from the build,
 // captured by sigdb from the conclusion's own repeat test and merge key (@combat/HitConclusion.entities:
-// combat/hit.target, .root_target, .source, .root_source, .impact) plus @combat/ApplyDamage.part (combat/hit.part:
-// original struck child entity saved when applyDamage overwrites target with ImpactHierarchy.parentImpactId; inputs of
-// combat.hits), with no compiled fallback: -1 until combat.cpp's resolve() reads them, and nothing here runs before it
-// did (combat.hits stays off without them).
+// combat/hit.target, .root_target, .source, .root_source, .impact; inputs of combat.hits), with no compiled fallback: -1
+// until combat.cpp's resolve() reads them, and nothing here runs before it did (combat.hits stays off without them).
+// part (since mod API 0.2.80, @combat/ApplyDamage.part: the struck child, saved when applyDamage overwrites target with
+// ImpactHierarchy.parentImpactId) is an input of creatures.hit_shapes only: without it a hit names its target, as before.
 struct HitFields {
     int64_t target = -1, part = -1, root_target = -1, source = -1, root_source = -1, impact = -1;
     // every required id inside a record of `size` bytes, and `part` too when set (subtraction, not offset + width)
@@ -27,6 +28,16 @@ struct HitFields {
         return true;
     }
 };
+
+// Reads them from the build (`cst`: a constant's value by name, false when it didn't resolve). False: one that hits can't do
+// without is missing or outside the record. `part` is never such a one.
+template <class Constant>
+bool read_hit_fields(HitFields& f, int64_t size, Constant&& cst) {
+    if (!cst("combat/hit.part", &f.part) || f.part < 0 || size < 4 || f.part > size - 4) f.part = -1;
+    return cst("combat/hit.target", &f.target) && cst("combat/hit.root_target", &f.root_target) &&
+           cst("combat/hit.source", &f.source) && cst("combat/hit.root_source", &f.root_source) &&
+           cst("combat/hit.impact", &f.impact) && f.fits(size);
+}
 
 // The entity a hit physically landed on: when applyDamage propagated a hit from a child collider (handleHits == 0,
 // propagateHits == 1 with ImpactHierarchy), it overwrote `target` with the parent and saved the struck child at `part`

@@ -3819,20 +3819,18 @@ void resolve() {
         E.attr_min = (std::max)({int64_t{sizeof(uint32_t)}, storage + int64_t{sizeof(uint16_t)}, aflags + 1, count + 1});
     }
     int64_t size = 0, kind = 0, flags = 0, hc = 0;
-    HitFields ent;  // the entity ids (captured: @combat/HitConclusion.entities + @combat/ApplyDamage.part, inputs of combat.hits)
+    HitFields ent;  // the entity ids (captured: @combat/HitConclusion.entities, inputs of combat.hits; the struck child is an extra)
     g_hits_ok = g_health_ok && feat("combat.hits") && gf::combat::allocPendingHit::is_resolved() &&
                 gf::combat::applyHit::is_resolved() && gf::combat::hitConclusion::is_resolved() &&
                 gf::world::getEntityTransform::is_resolved() &&
                 cst("combat/hits.pool", &E.hits_pool) && cst("combat/hits.count", &E.hits_count) &&
                 cst("combat/hit.size", &size) && cst("combat/hit.kind", &kind) && cst("combat/hit.flags", &flags) &&
-                cst("combat/hit.health_change", &hc) && cst("combat/hit.target", &ent.target) &&
-                cst("combat/hit.part", &ent.part) && ent.part >= 0 &&
-                cst("combat/hit.root_target", &ent.root_target) && cst("combat/hit.source", &ent.source) &&
-                cst("combat/hit.root_source", &ent.root_source) && cst("combat/hit.impact", &ent.impact) &&
-                E.hits_count == E.hits_pool + 8 &&
+                cst("combat/hit.health_change", &hc) && E.hits_count == E.hits_pool + 8 &&
                 // the fixed (uncaptured) fields sit between these; a different record means a different layout
-                size == 0x150 && kind == 0x144 && flags == 0x98 && hc == 0xBC && ent.fits(size);
+                size == 0x150 && kind == 0x144 && flags == 0x98 && hc == 0xBC &&
+                read_hit_fields(ent, size, [](const char* name, int64_t* v) { return cst(name, v); });
     if (g_hits_ok) H.size = size, H.kind = kind, H.flags = flags, H.health_change = hc, static_cast<HitFields&>(H) = ent;
+    if (g_hits_ok && ent.part < 0) LOGW("the struck part of a hit is not found on this build: hits name their target instead, and hit shapes are off");
     g_deaths_ok = feat("combat.deaths") && cst("combat/evq.first", &E.evq_first) &&
                   cst("combat/evq.blocks", &E.evq_blocks) && cst("combat/evq.count", &E.evq_count) &&
                   cst("combat/evq.next", &E.evq_next) && cst("combat/evq.block_shift", &E.evq_shift) &&

@@ -19,12 +19,19 @@
 
 #include "services/kiln_creatures.h"
 #include "services/kiln_hit_shapes_internal.h"
+#include "services/kiln_world.h"
 
 namespace kcr::hit_shapes {
 
 constexpr double kFixedScale = 4294967296.0;  // 2^32 (32.32 fixed-point world metres)
 constexpr uint32_t kMaxSkeletonJoints = 65535;  // kiln-game-value: not a game value: uint16_t joint index format bound
 constexpr double kTeleportSnapMetresSq = 64.0;  // kiln-game-value: not a game value: Kiln teleport snap threshold (> 8 m in one step)
+
+// Whether the program that moves the shapes can run: kiln.world took it (`accepted`), and by what program_info answered it
+// waits for a world or runs in one. Refused by the world, faulted or skipped by the game: no shape follows a body.
+inline bool program_can_run(bool accepted, KilnResult rc, uint32_t state) {
+    return accepted && rc == KILN_OK && (state == KILN_PROGRAM_PENDING || state == KILN_PROGRAM_ACTIVE);
+}
 
 struct WorldTransformRaw {
     int64_t pos[3]{0, 0, 0};
