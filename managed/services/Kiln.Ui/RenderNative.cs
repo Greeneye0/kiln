@@ -620,6 +620,43 @@ internal static unsafe class RenderNative
         public delegate* unmanaged[Cdecl]<ulong, ulong, TerrainResult*, byte*, nuint, int> TerrainRead;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct CameraPhotoRequest
+    {
+        public uint Size, HideLocal;
+        public ulong Lease, Revision, Generation;
+        public uint Player, Session;
+        public Capture Capture;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct CameraPhotoStamp
+    {
+        public uint Size, HideLocal;
+        public ulong Lease, Revision, Frame;
+        public uint Player, Session;
+        public double X, Y, Z;
+        public float Qx, Qy, Qz, Qw, Fov, Aspect, Near, Far, X0, Y0, X1, Y1;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct CameraPhoto
+    {
+        public uint Size, Reason;
+        public ulong Lease, Revision;
+        public uint Player, Session;
+        public Photo Progress;
+        public CameraPhotoStamp Picture;
+        public fixed byte Detail[160];
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableCameraPhoto
+    {
+        public TableTerrain Base;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, CameraPhotoRequest*, CameraPhoto*, int> CameraPhoto;
+    }
+
     public static TableTerrain* Terrain
     {
         get
