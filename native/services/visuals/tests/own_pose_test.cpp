@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "../../owner_retire.h"
 // Host unit tests for own_pose_core.h: the .kbones reader, the pose a set gets and the life of its game handle, against a
 // fake scene. Built under ASan and UBSan, and once under TSan with the service's calls racing the stage's.
 #include <atomic>
@@ -344,6 +345,9 @@ void sets_change_and_swing() {
     uint32_t n = 9;
     check(t.own_poses(5, &ref, 1, &n) && n == 0, "which isn't an own one");
     t.retire(1);
+    kiln::retire::mark(987654);
+    t.set_sets(987654, {tail()});
+    check(t.idle(), "retired owner cannot add sets");
     step(t, s, 5, {5});
     check(t.idle() && s.releases == 0 && t.pose_for(5, 4) == 0, "a retired owner's set is gone");
 }

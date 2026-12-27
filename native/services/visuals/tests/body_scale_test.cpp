@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "../../owner_retire.h"
 // Host tests for kiln.visuals body shapes (body_scale_core.h): the published table, owner rows and refusals, the drawn
 // scale, label copies and passes, and lock-free reads against a writer (run under ASan/UBSan and TSan).
 #include <algorithm>
@@ -102,6 +103,8 @@ void owners_rules() {
     KilnVisualsBodyShape mine = row(5, 0.7f);
     check(o.apply(b, &mine, 1, sizeof mine, 0) == KILN_OK && has(t, 5, 0.7f, 1.f, 1.f), "the newer owner's row wins");
     o.clear_owner(b);
+    kiln::retire::mark(987654);
+    check(o.apply(987654, &mine, 1, sizeof mine, 0) == KILN_ERR_REVOKED, "retired owner cannot reapply");
     check(has(t, 5, 1.2f, 1.f, 1.f) && !has(t, 30, 2.f, 1.f, 1.f), "clear_owner shows the older owner's row again");
     KilnVisualsBodyShape again = row(5, 1.4f);
     check(o.apply(a, &again, 1, sizeof again, 0) == KILN_OK && has(t, 5, 1.4f, 1.f, 1.f), "an owner replaces its own row");

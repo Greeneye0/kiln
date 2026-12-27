@@ -392,8 +392,7 @@ KilnResult KILN_CALL set_sets(KilnOwner owner, const KilnOwnBonesFile* files, ui
         logf(KILN_LOG_WARN, "own bones: the bone set %.200s is refused: %s", name_of(f).c_str(), why);
         return KILN_ERR_INVALID_ARGUMENT;
     }
-    g_table.set_sets(owner, std::move(sets));
-    return KILN_OK;
+    return g_table.set_sets(owner, std::move(sets)) ? KILN_OK : KILN_ERR_REVOKED;
 }
 
 KilnResult KILN_CALL set_clips(KilnOwner owner, const KilnOwnBonesFile* files, uint32_t count, uint32_t row_size) {
@@ -410,8 +409,7 @@ KilnResult KILN_CALL set_clips(KilnOwner owner, const KilnOwnBonesFile* files, u
         }
         clips[f.number] = std::move(clip);
     }
-    g_table.set_clips(owner, std::move(clips));
-    return KILN_OK;
+    return g_table.set_clips(owner, std::move(clips)) ? KILN_OK : KILN_ERR_REVOKED;
 }
 
 KilnResult KILN_CALL set_player_skeleton(KilnOwner, const uint16_t* parents, uint32_t count) {
@@ -428,8 +426,7 @@ KilnResult KILN_CALL set_playing(KilnOwner owner, KilnEntity entity, const KilnO
         list.push_back(row_of<ClipRow>(rows, i, row_size));
         if (!valid(list.back())) return KILN_ERR_INVALID_ARGUMENT;
     }
-    g_table.playing(owner, entity, std::move(list));
-    return KILN_OK;
+    return g_table.playing(owner, entity, std::move(list)) ? KILN_OK : KILN_ERR_REVOKED;
 }
 
 KilnResult KILN_CALL set_turns(KilnOwner owner, KilnEntity entity, const KilnOwnBonesTurn* rows, uint32_t count,
@@ -441,8 +438,7 @@ KilnResult KILN_CALL set_turns(KilnOwner owner, KilnEntity entity, const KilnOwn
         list.push_back(row_of<TurnRow>(rows, i, row_size));
         if (!valid(list.back())) return KILN_ERR_INVALID_ARGUMENT;
     }
-    g_table.turns(owner, entity, std::move(list));
-    return KILN_OK;
+    return g_table.turns(owner, entity, std::move(list)) ? KILN_OK : KILN_ERR_REVOKED;
 }
 
 // g_mu held: kiln.types' layout of the transform a character is drawn at.

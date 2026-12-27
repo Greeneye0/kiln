@@ -14,6 +14,7 @@
 //           u32 name_offset }                                                                                     48 bytes
 //   the names (native code reads none: mods' names are the managed side's)
 #pragma once
+#include "../owner_retire.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -203,15 +204,19 @@ class Table {
 public:
     // ---- the service (managed): whole lists, per owner ----
 
-    void set_sets(uint64_t owner, std::vector<std::shared_ptr<const Set>> sets) {
+    bool set_sets(uint64_t owner, std::vector<std::shared_ptr<const Set>> sets) {
         std::lock_guard lock(mu_);
+        if (kiln::retire::gone(owner)) return false;
         owners_[owner].sets.clear();
         for (auto& s : sets) owners_[owner].sets[s->number] = std::move(s);
+        return true;
     }
-    void set_clips(uint64_t owner, Clips clips) {
+    bool set_clips(uint64_t owner, Clips clips) {
         std::lock_guard lock(mu_);
+        if (kiln::retire::gone(owner)) return false;
         owners_[owner].clips = std::move(clips);
         merge_clips();
+        return true;
     }
     // The player skeleton's joint parents (0xffff: none), for where a bone is in the character's space.
     bool set_player_parents(const uint16_t* parents, uint32_t count) {
@@ -222,19 +227,23 @@ public:
         player_.assign(parents, parents + count);
         return true;
     }
-    void playing(uint64_t owner, uint32_t entity, std::vector<ClipRow> rows) {
+    bool playing(uint64_t owner, uint32_t entity, std::vector<ClipRow> rows) {
         std::lock_guard lock(mu_);
+        if (kiln::retire::gone(owner)) return false;
         if (rows.empty())
             owners_[owner].playing.erase(entity);
         else
             owners_[owner].playing[entity] = std::move(rows);
+        return true;
     }
-    void turns(uint64_t owner, uint32_t entity, std::vector<TurnRow> rows) {
+    bool turns(uint64_t owner, uint32_t entity, std::vector<TurnRow> rows) {
         std::lock_guard lock(mu_);
+        if (kiln::retire::gone(owner)) return false;
         if (rows.empty())
             owners_[owner].turns.erase(entity);
         else
             owners_[owner].turns[entity] = std::move(rows);
+        return true;
     }
     void retire(uint64_t owner) {
         std::lock_guard lock(mu_);

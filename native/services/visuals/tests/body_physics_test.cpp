@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "../../owner_retire.h"
 // Host unit tests for kiln.internal.body_physics' pure core (body_physics_core.h):
 // lock-free RCU table, multi-owner composition, server collider reset-pending tracking, collider pose/rebuild logic,
 // MovementColliderConfig copy/scale math, EvaluatedCameraProfile scaling, and proven-interleaving concurrency under TSan.
@@ -94,6 +95,8 @@ void owners_rules() {
     kbody_phys::Factors f;
     check(t.find(5, &f) && f.colliders == 2.f && f.step == 2.f && f.camera == 2.f, "newest owner wins");
     o.clear_owner(2);
+    kiln::retire::mark(987654);
+    check(o.apply(987654, &ok2, 1, sizeof ok2, 0) == KILN_ERR_REVOKED, "retired owner cannot reapply");
     check(t.find(5, &f) && f.colliders == 1.5f && f.step == 1.2f && f.camera == 1.3f, "older owner returns");
 
     // Unit row removes entity; REPLACE drops owner's previous rows
