@@ -671,6 +671,18 @@ void report_aside() {
             if (m->origin == "profile") registered.insert(kcompat::lower(m->id));
         if (!g_aside.empty()) return;
     }
+    kcompat::own_off::FolderScan scan;
+    std::map<fs::path, std::vector<std::string>> profiles;
+    std::set<std::string> sizes;
+    for (const auto& r : g_plan.listed) {
+        if (r.enabled || registered.count(kcompat::lower(r.id))) continue;
+        auto [entry, added] = profiles.try_emplace(r.path);
+        if (!added) continue;
+        entry->second = kcompat::own_off::dll_keys(r.path);
+        for (const auto& key : entry->second)
+            if (key.rfind("bytes:", 0) == 0) sizes.insert(key.substr(0, key.rfind(':')));
+    }
+    const auto loader = kcompat::own_off::shroudtopia(g_game, &scan, &sizes);
     std::vector<AsideLine> lines;
     for (const auto& r : g_plan.listed) {
         if (registered.count(kcompat::lower(r.id))) continue;  // started by Kiln before the loader arrived
@@ -678,7 +690,7 @@ void report_aside() {
         // copy left there) while its settings have "active" on (0.2.0-dev.31.12, compat/own_off.h).
         const auto rep = r.enabled
                              ? kcompat::aside_report(r.id, r.path, true, "shroudtopia", g_game / L"mods", "Shroudtopia", "mods")
-                             : kcompat::aside_off(kcompat::own_off::shroudtopia(g_game), r.id, kcompat::own_off::dll_keys(r.path));
+                             : kcompat::aside_off(loader, r.id, profiles.at(r.path));
         lines.push_back({r.id.empty() ? to_utf8(r.path.filename().wstring()) : r.id,
                          rep.state == kcompat::Aside::Off ? "skipped" : kcompat::aside_word(rep.state), rep.reason,
                          rep.copy.empty() ? r.path : rep.copy});

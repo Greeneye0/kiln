@@ -34,6 +34,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -386,6 +387,7 @@ bool g_lifecycle_ok = false;
 std::filesystem::path g_dir;                 // kiln/data/kiln.build/regions
 bool g_boxes_stale = true;                   // g_chunks changed since the last plan
 std::filesystem::path g_file;
+std::chrono::steady_clock::time_point g_next_unknown_warning{};
 #ifndef KILN_REGIONS_HOST_TEST
 const KilnSavesApi* g_saves = nullptr;
 #endif
@@ -498,6 +500,7 @@ void close_locked() {
     g_chunks.clear();
     g_world.clear();
     g_file.clear();
+    g_next_unknown_warning = {};
     g_dirty = false;
     g_boxes_stale = true;
     g_last_log = {};
@@ -530,7 +533,8 @@ void load_locked() {
     else save_locked();
     g_chunks.clear();
     g_world = w;
-    g_file = g_dir / (w + ".json");
+    g_next_unknown_warning = {};
+    g_file = g_dir.empty() ? std::filesystem::path{} : g_dir / (w + ".json");
     read_file_locked();
     const size_t loaded = g_chunks.size();
     for (const auto& c : pending) g_chunks.insert(c);
@@ -937,10 +941,6 @@ SaveRegionsActions save_regions_actions(const CallerVerdict& who) {
         a.compact_transient = true;
         a.begin_voxel_save = true;
         a.append_boxes = who.boxes;
-    } else if (who.kind == Caller::Unknown && who.boxes) {
-        a.reset_voxel_save = true;
-        a.compact_transient = true;
-        a.append_boxes = true;
     } else {
         a.append_boxes = who.boxes;
     }
@@ -1008,9 +1008,15 @@ void after_save_regions(uintptr_t ret, const uint8_t* r, GameArray* list, const 
     }
     g_boxes_added.fetch_add(c.added, std::memory_order_relaxed);
     now.added = c.added;
-    // Not deduplicated with the plan: each affected save (including a call we cannot distinguish from a save)
-    // gets one omission warning. Known ECS calls can use the same fallback plan but are not saves.
-    if ((now.omitted.total() || c.added < boxes.size()) && who.kind != Caller::BaseZones && who.kind != Caller::BaseQuery) {
+    // Known saves always warn. With missing anchors the hot ECS calls can also look like saves.
+    bool warn = now.omitted.total() || c.added < boxes.size();
+    if (warn && who.kind == Caller::Unknown) {
+        std::lock_guard lock(g_mu);
+        const auto time = std::chrono::steady_clock::now();
+        warn = time >= g_next_unknown_warning;
+        if (warn) g_next_unknown_warning = time + std::chrono::seconds(30);
+    }
+    if (warn && (who.kind == Caller::WorldSave || who.kind == Caller::Unknown)) {
         std::string why;
         if (now.omitted.outside)
             why = std::to_string(now.omitted.outside) + " outside the area the game can load (too low, too high or past the map edge)";
@@ -1068,9 +1074,8 @@ void on_save_regions_after(kiln::gate::functions::build::saveRegions::AfterEvent
                             : nullptr;
         auto* list = static_cast<GameArray*>(ev.list);
         // A qualified world save resets only its per-pass plan so the session-scoped compaction cache
-        // survives across 30s autosaves. Unknown/unqualified callers clear both plan and cache.
-        if (act.reset_voxel_save && !act.begin_voxel_save) voxel_save_reset();
-        else if (act.reset_voxel_save) voxel_save_reset_plan();  // a failed save can leave an unconsumed list, even on this same step
+        // survives across 30s autosaves. Unidentified callers only get the fallback boxes.
+        if (act.reset_voxel_save) voxel_save_reset_plan();  // a failed save can leave an unconsumed list, even on this same step
         if (act.compact_transient) {
             try {
                 transient_before_save();
@@ -1138,8 +1143,11 @@ bool regions_install() {
     }
     char buf[1024];
     size_t len = 0;
-    if (g_api->path(KILN_PATH_DATA, buf, sizeof buf, &len) == KILN_OK)
+    g_dir.clear();
+    if (g_api->path && g_api->path(KILN_PATH_DATA, buf, sizeof buf, &len) == KILN_OK && len && len < sizeof buf)
         g_dir = std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(buf), len)) / "kiln.build" / "regions";  // UTF-8
+    if (g_dir.empty())
+        KB_W("save regions: Kiln's data folder is unavailable. The list of kept chunks will only last for this session.");
     namespace gf = kiln::gate::functions;
     if (!gf::build::saveRegions::is_resolved()) {
         KB_W("save regions: sigdb name build/SaveRegions not resolved on this game build: Kiln's edits outside bases are "

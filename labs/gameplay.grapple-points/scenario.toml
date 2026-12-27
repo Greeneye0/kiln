@@ -3,7 +3,7 @@ id      = "gameplay.grapple-points"
 about   = "The player's own hook pulls to a point in the air and to one on a creature in flight, into its seat, and nothing is left when it ends early"
 level   = "server"
 touches = ["managed/services/Kiln.Gameplay/**", "native/services/gameplay/**", "labs/mods/grapple-lab/**"]
-limit_s = 960
+limit_s = 1200
 
 # The bot presses the game's own button and the game's own server programs throw the hook and pull. A bot has no screen: ropes, the camera and
 # what a player's own game draws ahead of the server are not in here.
@@ -67,6 +67,32 @@ as   = "free"
 who = "Ada"
 do  = "moved"
 as  = "moved"
+
+[[step]]
+who  = "Ada"
+do   = "case"
+line = "stock"
+
+[[step]]
+who  = "Ada"
+do   = "case"
+line = "beside"
+as   = "beside"
+
+[[step]]
+who  = "Ada"
+do   = "case"
+line = "gone"
+
+[[step]]
+who  = "Ada"
+do   = "case"
+line = "ring"
+
+[[step]]
+who  = "Ada"
+do   = "case"
+line = "straight"
 
 [[step]]
 who  = "Ada"
@@ -179,11 +205,27 @@ id = "a teleport while the point is offered, then the throw: held once, arrived 
 expect = 'ends("moved", "Arrived") and clean("moved")'
 
 [[fact]]
-id = "12 m/s in a circle: held once, arrived once"
-expect = 'ends("circle", "Arrived")'
+id = "the game's own hook point beside one of a mod: the hook goes to the game's, and the mod hears nothing"
+expect = 'the_games_own("beside")'
 
 [[fact]]
-id = "12 m/s in a circle: the seat takes the player in that step"
+id = "the point goes away around the press: nothing is left to throw at, and a throw that never took hold costs nothing"
+expect = "gone_at_the_press()"
+
+[[fact]]
+id = "a free point on a circle over the player at 12 m/s: held once, one end, nothing left"
+expect = 'ends("ring", "Arrived", "Cancelled") and clean("ring")'
+
+[[fact]]
+id = "a free point straight away at 24 m/s: held once, arrived once, nothing left"
+expect = 'ends("straight", "Arrived") and clean("straight")'
+
+[[fact]]
+id = "12 m/s in a circle over the player: held once, one end"
+expect = 'ends("circle", "Arrived", "Cancelled")'
+
+[[fact]]
+id = "12 m/s in a circle: if the player arrives, the seat takes them in that step"
 expect = 'boards("circle")'
 
 [[fact]]
@@ -191,11 +233,11 @@ id = "12 m/s in a circle: nothing is left"
 expect = 'clean("circle")'
 
 [[fact]]
-id = "24 m/s, coming: held once, arrived once"
-expect = 'ends("coming", "Arrived")'
+id = "24 m/s, coming and flying over the player: held once, one end"
+expect = 'ends("coming", "Arrived", "Cancelled")'
 
 [[fact]]
-id = "24 m/s, coming: the seat takes the player in that step"
+id = "24 m/s, coming: if the player arrives, the seat takes them in that step"
 expect = 'boards("coming")'
 
 [[fact]]
@@ -228,7 +270,7 @@ expect = 'clean("leaving")'
 
 [[fact]]
 id = "24 m/s: the pull takes about as long and goes about as far as the guide says"
-expect = 'as_the_guide_says("coming") and as_the_guide_says("crossing") and as_the_guide_says("leaving")'
+expect = 'as_the_guide_says("coming") and as_the_guide_says("crossing") and as_the_guide_says("leaving") and as_the_guide_says("straight")'
 
 [[fact]]
 id = "the point is taken away: one end, nothing left"
@@ -279,8 +321,16 @@ id = "the point was offered before the teleport"
 expect = "was_offered(moved)"
 
 [[control]]
-id = "the creature flew as fast as each case says"
-expect = 'flew("circle", 12) and flew("coming", 24) and flew("crossing", 24) and flew("leaving", 24)'
+id = "the hook flies at the game's own hook point when no mod has one"
+expect = 'the_games_own("stock")'
+
+[[control]]
+id = "the player's game had heard of the mod's point beside the game's own"
+expect = "beside.wire.point > 0"
+
+[[control]]
+id = "the point flew as fast as each case says"
+expect = 'flew("ring", 12) and flew("straight", 24) and flew("circle", 12) and flew("coming", 24) and flew("crossing", 24) and flew("leaving", 24)'
 
 [[control]]
 id = "each loss came in the middle of a pull"

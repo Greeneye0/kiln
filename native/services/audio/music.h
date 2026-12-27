@@ -76,8 +76,7 @@ size_t KILN_CALL music_read(float* gain, KilnAudioTrack* out, size_t cap) {
 bool zero16(const uint8_t*);
 bool parse_play(const KilnAudioPlay& r, KilnOwner owner, Entry& e) {
     if (r.size < sizeof r || r.scene >= KILN_AUDIO_SCENES || zero16(r.cue) || !std::isfinite(r.volume) ||
-        ((r.flags & KILN_AUDIO_FOLLOW) && !r.entity) || ((r.flags & KILN_AUDIO_AT) &&
-        !(std::isfinite(r.position.x) && std::isfinite(r.position.y) && std::isfinite(r.position.z)))) return false;
+        ((r.flags & KILN_AUDIO_FOLLOW) && !r.entity) || ((r.flags & KILN_AUDIO_AT) && !position_fits(r.position))) return false;
     e.owner = owner;
     e.req_flags = r.flags;
     std::memcpy(e.guid, r.cue, 16);

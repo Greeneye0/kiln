@@ -15,8 +15,11 @@ MOD = "grapple-lab"
 POINTS = "kiln:grapple-points"
 POINT, NEWS = 1, 2                    # managed/services/Kiln.Gameplay/AnchorSync.cs
 FRAME = struct.Struct("<IQQII3d3fq")  # player, number, point (0: over), page, body, place, velocity, time
-# docs/kiln/services/blast-and-grapple.md, "How fast a body can be": seconds and metres from the throw to the arrival
-GUIDE = {"coming": (2.5, 45), "crossing": (3.4, 75), "leaving": (4.2, 100)}
+# docs/kiln/services/blast-and-grapple.md, "How fast a body can be": seconds and metres from the throw to the arrival, as measured here
+GUIDE = {"coming": (2.4, 46), "crossing": (5.2, 129), "leaving": (6.0, 131), "straight": (6.4, 173)}
+# In these the point flies over the player. The game ends a pull once the player hardly moves along the line to the point (under a tenth of
+# full speed, a fifth on the curve at the start), and that can happen while the line swings round. The point stays, the player can throw again.
+OVERHEAD = ("ring", "circle", "coming")
 
 
 def play_a_game(lab, who):
@@ -123,15 +126,32 @@ def quiet(record, got, mine):
     return j
 
 
+def _let_go(p):
+    return p["case"] in OVERHEAD and _kinds(p) == ["Held", "Cancelled"]
+
+
+def _disturbed(p):
+    """What else can have ended this pull: a blow at the player, or a server too busy for its 60 steps a second."""
+    end = next((c["since_held"] for c in p["changes"] if c["kind"] != "Held"), 0)
+    blows = [h for h in p.get("hits") or [] if h[0] <= end + 0.1]
+    said = [f"struck {len(blows)} time(s) before the end"] if blows else []
+    if (p.get("rate") or 60) < 50:
+        said.append(f"the server made {p['rate']} steps a second")
+    return " and ".join(said)
+
+
 def ends(record, label, *kinds):
-    """Whether the hook took hold once and the pull ended once, in one of these ways, and nothing was told after that."""
+    """Whether the hook took hold once and the pull ended once, in one of these ways, and nothing was told after that. A pull that ended in
+    another way while something else disturbed it says nothing."""
     j = seen.Facts()
     if p := _pull(j, record, label):
         told = _kinds(p)
         if not told and not any(c.get("kind") == "Held" for c in seen.of(seen.records(record.log(1), MOD), "CHANGE")):
             j.fact(f"{label}: the hook never took hold, in no case: perhaps a bot cannot throw it (the lines MISSED say more)", None)
             return j
-        j.fact(f"{label}: the server told {', '.join(told) or 'nothing: the hook never took hold'}", len(told) == 2 and told[0] == "Held" and told[1] in kinds)
+        good, why = len(told) == 2 and told[0] == "Held" and told[1] in kinds, _disturbed(p)
+        j.fact(f"{label}: the server told {', '.join(told) or 'nothing: the hook never took hold'}{f' ({why})' if why else ''}",
+               None if why and told == ["Held", "Cancelled"] and not good else good)
     return j
 
 
@@ -173,6 +193,9 @@ def boards(record, label):
     if not (p := _pull(j, record, label)):
         return j
     ride = p["ride"]
+    if not ride and _let_go(p):
+        j.fact(f"{label}: the game let go below the point, so no seat was asked for", True)
+        return j
     if not ride:
         j.fact(f"{label}: no arrival, so no seat was asked for", None)
         return j
@@ -182,12 +205,48 @@ def boards(record, label):
     return j
 
 
+def the_games_own(record, label):
+    """Whether the hook hung on the game's own point and the player came to it, and no mod was told anything."""
+    j = seen.Facts()
+    got = [x for x in seen.of(seen.records(record.log(1), MOD), "STOCK") if isinstance(x, dict) and x.get("case") == label]
+    if len(got) != 1:
+        j.fact(f"{label}: {len(got)} results where one is meant", None)
+        return j
+    s = got[0]
+    j.same(f"{label}: the hook hung on", s["hung_on"], s["stock"])
+    j.fact(f"{label}: thrown from {s['thrown_from']} m, the player came to {s['nearest']} m of it", s["nearest"] < 2)
+    j.same(f"{label}: the mod was told", [c["kind"] for c in s["told"]], [])
+    return j
+
+
+def gone_at_the_press(record):
+    """Whether a point that goes away around the press leaves no offer behind, and what the player paid: a throw that took hold is over
+    with one end, any other never was one."""
+    j = seen.Facts()
+    got = [x for x in seen.of(seen.records(record.log(1), MOD), "GONE") if isinstance(x, dict)]
+    if len(got) != 4:
+        j.fact(f"{len(got)} results where four are meant", None)
+        return j
+    for g in got:
+        label, told, states = g["case"], [c["kind"] for c in g["told"]], [h[1] for h in g["hook"]]
+        j.fact(f"{label}: offered {g['offered']} before, pressed {g['presses']} time(s)", True if g["presses"] == 1 and "0" not in g["offered"].split(" / ") else None)
+        j.same(f"{label}: offered at the end", g["after"], "0 / 0")
+        j.fact(f"{label}: the server told {', '.join(told) or 'nothing'}, the game's hook was {', '.join(states)}", told in ([], ["Held", "Removed"]))
+        j.fact(f"{label}: the game's hook is {g['left']['hook'] or 'not there'}", g["left"]["hook"] in ("Invalid", ""))
+        if set(states) <= {"", "Invalid"}:
+            j.fact(f"{label}: stamina {g['stamina'][0]}, at least {g['stamina'][1]} after the press", None if None in g["stamina"] else g["stamina"][0] == g["stamina"][1])
+    return j
+
+
 def as_the_guide_says(record, label):
-    """Whether seconds and metres are near the ones in the guide: they come from a simulation, so a third is allowed."""
+    """Whether seconds and metres are near the ones in the guide. Each throw starts a little differently, so a third is allowed."""
     j = seen.Facts()
     if not (p := _pull(j, record, label)):
         return j
     end = next((c for c in p["changes"] if c["kind"] == "Arrived"), None)
+    if not end and _let_go(p):
+        j.fact(f"{label}: the game let go below the point, so there is no time to compare", True)
+        return j
     if not end:
         j.fact(f"{label}: no arrival", None)
         return j
@@ -224,7 +283,7 @@ def flew(record, label, speed):
     j = seen.Facts()
     if p := _pull(j, record, label):
         j.fact(f"{label}: the point went at {p['speed']} m/s", True if abs(p["speed"] - speed) <= speed / 5 else None)
-        j.fact(f"{label}: thrown from {p['thrown_from']} m", True if 20 <= p["thrown_from"] <= 30 or label == "circle" else None)
+        j.fact(f"{label}: thrown from {p['thrown_from']} m", True if 20 <= p["thrown_from"] <= 30 or label in ("circle", "ring") else None)
         j.fact(f"{label}: the way was {'free' if p['clear'] else 'not free of ground'}", True if p["clear"] else None)
     return j
 

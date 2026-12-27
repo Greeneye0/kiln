@@ -1676,6 +1676,7 @@ PoolAdmission pool_admission(const PoolDefinition& definition) {
 }
 
 KilnResult KILN_CALL t_define(KilnStr json, char* report, size_t cap, size_t* out_len) {
+    if (!json.ptr && json.len) return KILN_ERR_INVALID_ARGUMENT;
     KilnResult rc = KILN_OK;
     ojson result = ojson::object();
     ojson errors = ojson::array();
