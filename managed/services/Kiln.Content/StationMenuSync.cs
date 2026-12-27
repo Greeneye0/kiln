@@ -444,10 +444,12 @@ internal static class StationMenuSync
 
     // ------------------------------------------------------------------------------------------------ client ---
 
-    private sealed record Ready(string StateId, string Session, ulong Generation, uint ContentStateId, string Container, int Menus, DateTime Since);
+    private sealed record Ready(string StateId, string Session, ulong Generation, uint ContentStateId, string Container, int Menus, TimeSpan Since);
 
     private static readonly TimeSpan FirstPartDeadline = TimeSpan.FromSeconds(120);
     internal static TimeProvider ClientClock = TimeProvider.System;  // tests control elapsed time
+    private static TimeSpan Elapsed => ReferenceEquals(ClientClock, TimeProvider.System)
+        ? TimeSpan.FromMilliseconds(Environment.TickCount64) : ClientClock.GetElapsedTime(0);
     private static readonly object Lock = new();
     private static long? _waitingForFirstPartSince;
     private static StagingState? _staging;
@@ -500,7 +502,7 @@ internal static class StationMenuSync
         {
             ExpireFirstPartWait();
             _waitingForFirstPartSince = null;
-            (done, refuse, _staging) = Accept(_staging, m, DateTime.UtcNow);
+            (done, refuse, _staging) = Accept(_staging, m, Elapsed);
         }
         if (refuse is not null)
         {
@@ -523,7 +525,7 @@ internal static class StationMenuSync
             SendAck(m.StateId, m.Session, m.Generation, StageApplied, "");  // the same snapshot again: nothing to do
             return;
         }
-        lock (Lock) _ready = new Ready(m.StateId, m.Session, m.Generation, parsed.ContentStateId, parsed.Container!, parsed.Menus, DateTime.UtcNow);
+        lock (Lock) _ready = new Ready(m.StateId, m.Session, m.Generation, parsed.ContentStateId, parsed.Container!, parsed.Menus, Elapsed);
         _contentRefused = false;
         SendAck(m.StateId, m.Session, m.Generation, StageStored, "");
         Log(LogLevel.Info, $"snapshot {Short(m.StateId)}: {parsed.Menus} menu(s), generation {m.Generation}, waits for content state {parsed.ContentStateId:x8}");
@@ -538,7 +540,7 @@ internal static class StationMenuSync
         lock (Lock)
         {
             ExpireFirstPartWait();
-            if (_staging is { } s && DateTime.UtcNow - s.Started > ReceiptDeadline)
+            if (_staging is { } s && Elapsed - s.Started > ReceiptDeadline)
             {
                 Log(LogLevel.Warn, $"snapshot {Short(s.StateId)}: {s.Have}/{s.Parts.Length} part(s) in {ReceiptDeadline.TotalSeconds:0} s; dropped");
                 SendAck(s.StateId, s.Session, s.Generation, StageRefused, $"PartsTimedOut: {s.Have}/{s.Parts.Length} part(s) in {ReceiptDeadline.TotalSeconds:0} s");
@@ -551,7 +553,7 @@ internal static class StationMenuSync
         if (r is null) return;
         if (!ContentReadyFor(r.ContentStateId))
         {
-            if (!_contentRefused && DateTime.UtcNow - r.Since > ContentDeadline)
+            if (!_contentRefused && Elapsed - r.Since > ContentDeadline)
             {
                 _contentRefused = true;  // kept: applied if the matching content state still arrives
                 SendAck(r.StateId, r.Session, r.Generation, StageRefused, $"ContentNotReady: the server's content state did not arrive in {ContentDeadline.TotalSeconds:0} s");
@@ -660,7 +662,7 @@ internal static class StationMenuSync
 
     /// <summary>One received part (pure: tests). Returns the whole snapshot when it is complete and its hash checks, a
     /// refusal reason, or neither (more parts to come); and the staging to keep.</summary>
-    internal static (Staged? Done, string? Refuse, StagingState? Next) Accept(StagingState? staging, MenuPartMsg m, DateTime now)
+    internal static (Staged? Done, string? Refuse, StagingState? Next) Accept(StagingState? staging, MenuPartMsg m, TimeSpan now)
     {
         if (m.Format != Format) return (null, $"unknown snapshot format {m.Format}", staging);
         if (m.Codec != CodecDeflate) return (null, $"unknown codec {m.Codec}", staging);
@@ -702,13 +704,13 @@ internal static class StationMenuSync
         return (new Staged(raw), null, null);
     }
 
-    internal sealed class StagingState(string stateId, string session, ulong generation, uint rawLength, ushort parts, DateTime started)
+    internal sealed class StagingState(string stateId, string session, ulong generation, uint rawLength, ushort parts, TimeSpan started)
     {
         public readonly string StateId = stateId, Session = session;
         public readonly ulong Generation = generation;
         public readonly uint RawLength = rawLength;
         public readonly byte[]?[] Parts = new byte[]?[parts];
-        public readonly DateTime Started = started;
+        public readonly TimeSpan Started = started;
         public int Have;
         public long Bytes;
     }

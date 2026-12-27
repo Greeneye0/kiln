@@ -140,7 +140,7 @@ internal static class JournalItems
     /// <paramref name="name"/>), once the game has set up its inventory; waits for that until <paramref name="until"/>.
     /// Tick thread. Runs with no synchronization context, so its awaits come back on the ticks of kiln.build itself, not on
     /// the calling mod's scheduler (which drops them when that mod unloads).</summary>
-    internal static Task<Outcome> Restore(EntityId container, string name, JournalInventory items, DateTime until)
+    internal static Task<Outcome> Restore(EntityId container, string name, JournalInventory items, TimeSpan until)
     {
         var sync = SynchronizationContext.Current;
         SynchronizationContext.SetSynchronizationContext(null);
@@ -156,7 +156,7 @@ internal static class JournalItems
         return await task;  // completed: goes on here, on the tick thread
     }
 
-    private static async Task<Outcome> RestoreCore(EntityId container, string name, JournalInventory items, DateTime until)
+    private static async Task<Outcome> RestoreCore(EntityId container, string name, JournalInventory items, TimeSpan until)
     {
         var io = IO;
         var why = new List<string>();
@@ -204,7 +204,7 @@ internal static class JournalItems
                 return new(why, null);
             }
             if (read is { Initialized: true }) { now = read; break; }
-            if (DateTime.UtcNow >= until)
+            if (Build.Elapsed >= until)
             {
                 if (items.Stacks.Count > 0) why.Add($"the inventory of {name} was not ready in time, so its items were not put back");
                 return new(why, items.Stacks.Count == 0 ? "" : null);

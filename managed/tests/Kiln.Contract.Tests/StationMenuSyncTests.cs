@@ -90,7 +90,7 @@ public sealed class StationMenuCodecTests
         StationMenuSync.Staged? done = null;
         foreach (var p in parts.Reverse())
         {
-            var (d, refuse, next) = StationMenuSync.Accept(s, p, DateTime.UtcNow);
+            var (d, refuse, next) = StationMenuSync.Accept(s, p, TimeSpan.Zero);
             Assert.Null(refuse);
             s = next;
             done = d ?? done;
@@ -112,7 +112,7 @@ public sealed class StationMenuCodecTests
         StationMenuSync.Staged? done = null;
         foreach (var p in parts.Take(1).Concat(parts))
         {
-            var r = StationMenuSync.Accept(s, p, DateTime.UtcNow);
+            var r = StationMenuSync.Accept(s, p, TimeSpan.Zero);
             s = r.Next;
             done = r.Done ?? done;
         }
@@ -128,7 +128,7 @@ public sealed class StationMenuCodecTests
         string? refused = null;
         foreach (var p in wrong)
         {
-            var r = StationMenuSync.Accept(s, p, DateTime.UtcNow);
+            var r = StationMenuSync.Accept(s, p, TimeSpan.Zero);
             s = r.Next;
             refused ??= r.Refuse;
         }
@@ -140,15 +140,15 @@ public sealed class StationMenuCodecTests
     {
         var (_, parts) = Snapshot("[]");
         var p = parts[0];
-        Assert.Contains("format", StationMenuSync.Accept(null, p with { Format = 2 }, DateTime.UtcNow).Refuse);
-        Assert.Contains("codec", StationMenuSync.Accept(null, p with { Codec = 0 }, DateTime.UtcNow).Refuse);
-        Assert.Contains("state id", StationMenuSync.Accept(null, p with { StateId = "ABC" }, DateTime.UtcNow).Refuse);
-        Assert.Contains("session", StationMenuSync.Accept(null, p with { Session = "nope" }, DateTime.UtcNow).Refuse);
-        Assert.Contains("part", StationMenuSync.Accept(null, p with { Parts = 0 }, DateTime.UtcNow).Refuse);
-        Assert.Contains("part", StationMenuSync.Accept(null, p with { Part = p.Parts }, DateTime.UtcNow).Refuse);
-        Assert.Contains("part", StationMenuSync.Accept(null, p with { Parts = 4097 }, DateTime.UtcNow).Refuse);
-        Assert.Contains("64 MiB", StationMenuSync.Accept(null, p with { RawLength = (64u << 20) + 1 }, DateTime.UtcNow).Refuse);
-        Assert.Contains("96 KiB", StationMenuSync.Accept(null, p with { Data = new byte[96 * 1024 + 1] }, DateTime.UtcNow).Refuse);
+        Assert.Contains("format", StationMenuSync.Accept(null, p with { Format = 2 }, TimeSpan.Zero).Refuse);
+        Assert.Contains("codec", StationMenuSync.Accept(null, p with { Codec = 0 }, TimeSpan.Zero).Refuse);
+        Assert.Contains("state id", StationMenuSync.Accept(null, p with { StateId = "ABC" }, TimeSpan.Zero).Refuse);
+        Assert.Contains("session", StationMenuSync.Accept(null, p with { Session = "nope" }, TimeSpan.Zero).Refuse);
+        Assert.Contains("part", StationMenuSync.Accept(null, p with { Parts = 0 }, TimeSpan.Zero).Refuse);
+        Assert.Contains("part", StationMenuSync.Accept(null, p with { Part = p.Parts }, TimeSpan.Zero).Refuse);
+        Assert.Contains("part", StationMenuSync.Accept(null, p with { Parts = 4097 }, TimeSpan.Zero).Refuse);
+        Assert.Contains("64 MiB", StationMenuSync.Accept(null, p with { RawLength = (64u << 20) + 1 }, TimeSpan.Zero).Refuse);
+        Assert.Contains("96 KiB", StationMenuSync.Accept(null, p with { Data = new byte[96 * 1024 + 1] }, TimeSpan.Zero).Refuse);
     }
 
     [Fact]
@@ -157,13 +157,13 @@ public sealed class StationMenuCodecTests
         var (_, a) = Snapshot("[]", partBytes: 8, generation: 3);
         var (rawB, b) = Snapshot("[]", partBytes: 8, generation: 4);
         Assert.True(a.Length > 1);
-        var r = StationMenuSync.Accept(null, a[0], DateTime.UtcNow);
+        var r = StationMenuSync.Accept(null, a[0], TimeSpan.Zero);
         Assert.Null(r.Done);
         StationMenuSync.StagingState? s = r.Next;
         StationMenuSync.Staged? done = null;
         foreach (var p in b.Skip(1).Concat(b.Take(1)))
         {
-            var x = StationMenuSync.Accept(s, p, DateTime.UtcNow);
+            var x = StationMenuSync.Accept(s, p, TimeSpan.Zero);
             Assert.Null(x.Refuse);
             s = x.Next;
             done = x.Done ?? done;
@@ -175,7 +175,7 @@ public sealed class StationMenuCodecTests
     public void Staging_older_than_the_receipt_deadline_starts_over()
     {
         var (_, parts) = Snapshot("[]", partBytes: 8);
-        var t0 = DateTime.UtcNow;
+        var t0 = TimeSpan.Zero;
         var r = StationMenuSync.Accept(null, parts[0], t0);
         var later = StationMenuSync.Accept(r.Next, parts[1], t0 + TimeSpan.FromSeconds(31));
         Assert.Equal(1, later.Next!.Have);

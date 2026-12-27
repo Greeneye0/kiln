@@ -97,7 +97,7 @@ public sealed partial class BuildJob
     private long _offset, _changed;
     private bool _cancel, _rollbackRequested;
     private string _reason = "";
-    private DateTime? _loadingSince;
+    private TimeSpan? _loadingSince;
     private readonly string _notUndoable;
     // The job's own pace (BuildOptions.CellsPerTick / MillisecondsPerTick, since 0.2.0-dev.32.18); null: it shares the
     // server's budget.
@@ -339,7 +339,7 @@ public sealed partial class BuildJob
         // Timeout.InfiniteTimeSpan is no deadline, as for Build.Load and the edits that wait through it (since
         // 0.2.0-dev.32.18; before, StartJob refused it as a negative timeout)
         if (_transaction.Options.LoadTimeout == Timeout.InfiniteTimeSpan) return false;
-        var now = DateTime.UtcNow;
+        var now = Build.Elapsed;
         _loadingSince ??= now;
         return now - _loadingSince.Value >= _transaction.Options.LoadTimeout;
     }

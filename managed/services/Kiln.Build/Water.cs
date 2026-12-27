@@ -261,13 +261,13 @@ public static partial class Water
         // edit stops, and why says so.
         async TickTask<bool> Settle(CellBox reach)
         {
-            var start = DateTime.UtcNow;
+            var start = Build.Elapsed;
             while (Young(reach, out var ready))
             {
                 // the ticks to let pass; a newer cut made among them is waited out in its turn
                 for (var ticks = ready - ServiceTick.Step; ticks > 0 && ServiceTick.Step < ready; ticks--)
                 {
-                    if (DateTime.UtcNow - start >= o.LoadTimeout) { why = StillCut; return false; }
+                    if (Build.Elapsed - start >= o.LoadTimeout) { why = StillCut; return false; }
                     await NextTick();
                     if (SessionEnded(generation, mod)) { why = StopReason(mod); return false; }
                     o.Transaction?.Validate(o.BuildOptions);
@@ -290,10 +290,10 @@ public static partial class Water
             why = World.Check(point ? box : column, o);
             if (why.Length > 0) return null;
             if (mode == Mode.Fill && (why = World.Check(HistoryPart.Footprint(column), o)).Length > 0) return null;
-            var start = DateTime.UtcNow;
+            var start = Build.Elapsed;
             while (mode != Mode.Clear && !World.IsLoaded(column))
             {
-                if (DateTime.UtcNow - start >= o.LoadTimeout) { why = "the water area's voxel tiles aren't loaded yet (timed out)"; break; }
+                if (Build.Elapsed - start >= o.LoadTimeout) { why = "the water area's voxel tiles aren't loaded yet (timed out)"; break; }
                 await NextTick();
                 if (SessionEnded(generation, mod)) { why = StopReason(mod); break; }
             }
@@ -380,7 +380,7 @@ public static partial class Water
                 }
             else
             {
-                DateTime? asking = null;
+                TimeSpan? asking = null;
                 var asks = 0;
                 var reread = false;
                 var kept = false;
@@ -413,8 +413,8 @@ public static partial class Water
                             o, box, generation, mod, NextTick);
                         if (mode == Mode.Pour && result is (WaterStatus.Ok, 0, _, _) && PourRoom(snapshots, at, radius, result.Waited))
                         {
-                            asking ??= DateTime.UtcNow;
-                            if (asks++ < JournalReversal.AsksPerCell && DateTime.UtcNow - asking < o.LoadTimeout)
+                            asking ??= Build.Elapsed;
+                            if (asks++ < JournalReversal.AsksPerCell && Build.Elapsed - asking < o.LoadTimeout)
                             {
                                 await NextTick();
                                 slice = 0;
@@ -565,13 +565,13 @@ public static partial class Water
     private static async TickTask<(ushort[]? Units, string Reason)> Sample(CellBox box, TimeSpan timeout, long generation,
         ModContext? mod, Func<TickTask> nextTick)
     {
-        var start = DateTime.UtcNow;
+        var start = Build.Elapsed;
         while (true)
         {
             if (SessionEnded(generation, mod)) return (null, StopReason(mod));
             var r = World.Sample(box);
             if (r.Units is not null || !Retry(r.Reason)) return r;
-            if (DateTime.UtcNow - start >= timeout) return (null, "that water isn't loaded or its read budget is spent (timed out)");
+            if (Build.Elapsed - start >= timeout) return (null, "that water isn't loaded or its read budget is spent (timed out)");
             await nextTick();
         }
     }
@@ -586,7 +586,7 @@ public static partial class Water
         WaterOptions options, CellBox box, long generation, ModContext? mod,
         Func<TickTask> nextTick, Func<bool>? again = null)
     {
-        var start = DateTime.UtcNow;
+        var start = Build.Elapsed;
         var waited = false;
         while (true)
         {
@@ -597,7 +597,7 @@ public static partial class Water
             var r = write();
             var retry = r.Units == 0 && (r.Status is WaterStatus.ChunkNotLoaded or WaterStatus.NotReady or WaterStatus.Budget
                 || r.Status == WaterStatus.Ok && again?.Invoke() == true);
-            if (!retry || DateTime.UtcNow - start >= options.LoadTimeout) return (r.Status, r.Units, "", waited);
+            if (!retry || Build.Elapsed - start >= options.LoadTimeout) return (r.Status, r.Units, "", waited);
             waited = true;
             await nextTick();
         }
