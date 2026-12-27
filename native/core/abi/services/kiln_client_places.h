@@ -2,7 +2,7 @@
  * kiln.places.client v1 (native/services/items, client only; since 1.0, mod API 1.0.0): the player's graves and the flame
  * altars, from the lists the game's own map reads on this client (read only). Guide: docs/kiln/modding/client-reads.md.
  *
- * Nothing is hooked or kept: every call reads the game's memory at once, on the client world's thread (the game's main
+ * Every call reads the game's memory at once, on the client world's thread (the game's main
  * thread). A client without a world, or a layout that no longer holds, answers "unknown" (KILN_ERR_NOT_FOUND), never
  * "none". */
 #ifndef KILN_CLIENT_PLACES_H
@@ -35,6 +35,9 @@ typedef struct KilnClientPlacesApi {
      * measured on this game build (sigdb places.client.quest, on its own: graves and altars work without it).
      * KILN_ERR_WRONG_THREAD: not the client world's thread. */
     KilnResult(KILN_CALL* tracked_quest)(uint32_t* quest);
+    /* Since 1.0 (check header.size). The game's rename window, once per play UI pass until *open is zero.
+     * With open NULL, only check the altar, permission and availability, on the client thread. */
+    KilnResult(KILN_CALL* altar_rename)(KilnEntity altar, const char* name, uint32_t length, uint8_t* open);
 } KilnClientPlacesApi;
 
 #endif

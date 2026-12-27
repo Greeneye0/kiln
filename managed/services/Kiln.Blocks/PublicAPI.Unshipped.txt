@@ -651,3 +651,5 @@ static Kiln.ResourceCopyInfo.operator !=(Kiln.ResourceCopyInfo? left, Kiln.Resou
 static Kiln.ResourceCopyInfo.operator ==(Kiln.ResourceCopyInfo? left, Kiln.ResourceCopyInfo? right) -> bool
 Kiln.StatusBlock.InvisibleOutline.get -> string?
 Kiln.StatusBlock.InvisibleOutline.init -> void
+static Kiln.ClientPlaces.OpenAltarRename(Kiln.EntityId altar) -> bool
+static Kiln.ClientPlaces.RenamingAltar.get -> Kiln.EntityId

@@ -22,8 +22,8 @@ public sealed record ClientAltar(EntityId Entity, WorldPosition Position, bool I
 }
 
 /// <summary>Places a game client knows: the player's graves, the flame altars and whether a chest has been looted, hosting or
-/// joined, without Kiln or the mod on the server. The game's other map markers are <c>Kiln.MapGameMarkers</c>. Nothing is
-/// hooked or kept: every call reads what the game has now. Since 1.0.</summary>
+/// joined, without Kiln or the mod on the server. The game's other map markers are <c>Kiln.MapGameMarkers</c>.
+/// Only an open rename window needs a drawing pass. Since 1.0.</summary>
 public static unsafe class ClientPlaces
 {
     /// <summary>The capability row: a game client's graves and altars can be read on this game build. Since 1.0.</summary>
@@ -47,6 +47,7 @@ public static unsafe class ClientPlaces
         public delegate* unmanaged[Cdecl]<NativePlace*, uint, uint*, int> Graves;
         public delegate* unmanaged[Cdecl]<NativePlace*, uint, uint*, int> Altars;
         public delegate* unmanaged[Cdecl]<uint*, int> TrackedQuest;
+        public delegate* unmanaged[Cdecl]<uint, byte*, uint, byte*, int> AltarRename;
     }
 
     private const int Ok = 0, WrongThread = 4, BufferTooSmall = 5;
@@ -95,6 +96,49 @@ public static unsafe class ClientPlaces
         }
         altars = list;
         return true;
+    }
+
+    private static NativeUiPass? _rename;
+    private static EntityId _altar;
+    private static uint _session;
+
+    /// <summary>The altar whose rename window this service has requested or is showing, or None. Client main thread.</summary>
+    [ClientMainThread, ClientOnly]
+    public static EntityId RenamingAltar => _rename is { Active: true } && _session == Client.ClientWorldSession
+        ? _altar : EntityId.None;
+
+    /// <summary>Ask the game to open its own rename window for this Flame Altar. The player edits and confirms
+    /// the name. Read it back with <see cref="TryGetAltars"/>. False for a missing altar, no permission,
+    /// an unavailable window or another rename already in progress. Client main thread, since 1.0.</summary>
+    [ClientMainThread, ClientOnly]
+    public static bool OpenAltarRename(EntityId altar)
+    {
+        if (!ModContext.TryCaller("ClientPlaces.OpenAltarRename", out _) || altar.IsNone || !RenamingAltar.IsNone) return false;
+        var t = Places;
+        if (t == null || t->Header.Size < sizeof(Table) || t->AltarRename == null || Client.LocalPlayer.IsNone ||
+            t->AltarRename(altar.Value, null, 0, null) != Ok) return false;
+        uint session = Client.ClientWorldSession;
+        if (session == 0) return false;
+        byte[] name = System.Text.Encoding.UTF8.GetBytes((NameOf(altar) ?? "") + "\0");
+        void Draw(NativeUiDraw _)
+        {
+            byte open = 0;
+            if (session == Client.ClientWorldSession && !Client.LocalPlayer.IsNone)
+            {
+                fixed (byte* text = name)
+                    if (Places->AltarRename(altar.Value, text, (uint)name.Length - 1, &open) != Ok) open = 0;
+            }
+            if (open == 0) _rename?.Dispose();
+        }
+        try
+        {
+            _rename?.Dispose();
+            _session = session;
+            _altar = altar;
+            _rename = Ui.NativePanel.AddPass(NativeUiPart.Play, Draw);
+            return _rename.Active;
+        }
+        catch (Exception ex) when (ex is KilnUnavailableException or InvalidOperationException) { return false; }
     }
 
     /// <summary>The quest the player has set as tracked in the journal (the one the game's map follows), as the game
