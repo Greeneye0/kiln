@@ -2571,25 +2571,12 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         FlushDeferred();
     }
 
-    // Check the name and where it leads. The configured mods folder itself can be a link to another drive.
+    // By name only: a link in the mods folder was put there by whoever runs the game, and the start follows it too.
     private bool InsideMods(string dir)
     {
-        static bool Below(string root, string path)
-        {
-            var prefix = Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar;
-            return path.Length > prefix.Length && path.StartsWith(prefix,
-                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
-        }
-        var root = Path.GetFullPath(_modsDirectory);
-        if (!Below(root, dir)) return false;
-        try
-        {
-            return Below(BootFingerprint.Resolved(root, required: true), BootFingerprint.Resolved(dir, required: true));
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-        {
-            return false;
-        }
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(_modsDirectory)) + Path.DirectorySeparatorChar;
+        return dir.Length > root.Length && dir.StartsWith(root,
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
     }
 
     public ModOperationResult Execute(ModOperation op, string arg)

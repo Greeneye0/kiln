@@ -240,27 +240,22 @@ internal static class BootFingerprint
         return new[] { NormalizeRoot(full), NormalizeRoot(Resolved(full)) }.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
-    // The fingerprint can fall back to the path as written. A load needs an answer for every link.
-    internal static string Resolved(string path, bool required = false, int links = 64)
+    // Every link on the way followed, as BlockFiles.Resolve does; the path as it is when that fails.
+    private static string Resolved(string path, int links = 64)
     {
         try
         {
-            if (links == 0 && required) throw new IOException("too many links in the mod path");
             if (links == 0) return path;
             var current = Path.GetPathRoot(path)!;
             foreach (var part in path[current.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
             {
                 current = Path.Combine(current, part);
                 FileSystemInfo info = Directory.Exists(current) ? new DirectoryInfo(current) : new FileInfo(current);
-                if (info.LinkTarget != null)
-                {
-                    var target = info.ResolveLinkTarget(true) ?? throw new IOException("cannot resolve a mod path link");
-                    current = Resolved(target.FullName, required, links - 1);
-                }
+                if (info.LinkTarget != null) current = Resolved(info.ResolveLinkTarget(true)!.FullName, links - 1);
             }
             return current;
         }
-        catch (Exception e) when (!required && e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
             return path;
         }

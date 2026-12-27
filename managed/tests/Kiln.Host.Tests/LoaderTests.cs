@@ -183,7 +183,7 @@ public sealed class LoaderTests : ModsFixture
     }
 
     [Fact]
-    public void Load_checks_the_target_of_links_below_the_mods_folder()
+    public void Load_follows_a_link_in_the_mods_folder_as_the_start_does()
     {
         using var mods = NewManager(new FakeHost());
         mods.LoadAll();
@@ -192,9 +192,8 @@ public sealed class LoaderTests : ModsFixture
         TestLinks.Directory(link, old);
         Directory.Move(InstallHello(), Path.Combine(old, "hello"));
         var r = mods.Execute(ModOperation.Load, Path.Combine("link", "hello"));
-        Assert.False(r.Ok, r.Message);
-        Assert.Equal("load takes a folder name inside kiln/mods", r.Message);
-        Assert.Null(mods.Find("hello"));
+        Assert.True(r.Ok, r.Message);
+        Assert.NotNull(mods.Find("hello"));
     }
 
     [Fact]
