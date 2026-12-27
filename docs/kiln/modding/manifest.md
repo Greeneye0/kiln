@@ -497,11 +497,11 @@ major" (the mod API stays additive within a major, 0.x included), so `"0.1"` mod
 Kiln's API: `Kiln.Mods.RuntimeApiVersion` (0.2.81 in 0.2.0-dev.33.40). The const `Kiln.Mods.ApiVersion` is obsolete: it is copied into a
 mod when the mod is built, so it says the API the mod was built against. A release refuses to ship when a public
 member of the previous release was removed (`tools/release/api-gate.sh`, and `pack.sh` compares against
-`KILN_API_BASELINE`). A release also builds its SDK packages as a NuGet feed (`sdk/feed/`); its URL is given here once
-it is published.
+`KILN_API_BASELINE`). A release also builds its SDK packages as a NuGet feed (`sdk/feed/`).
 
-The current SDK (0.2.0-dev.33.40) writes `"apiVersion": "0.2.81"` by default. A Kiln with an older mod API refuses such a
-mod and says why. If your mod uses nothing newer, you can set a lower version with `KilnApiVersion`.
+When it generates a manifest, the SDK (0.2.0-dev.33.40) writes `"apiVersion": "0.2.81"` by default. A Kiln with an older
+mod API refuses that mod and says why. If your mod uses nothing newer, set a lower version with `KilnApiVersion`.
+If you supply your own `kiln.mod.json`, set `apiVersion` in that file.
 
 **Mod API 0.2.37** (Kiln 0.2.0-dev.32.9). The 0.2.0-dev.32.9 SDK writes `"apiVersion": "0.2.37"` by default. A mod that
 uses `UiKit`, `UiDraw.MeasureHintBar`, `Combat.OnDamageCalculated`, `ActionSpeed.SetCategory` and the other category

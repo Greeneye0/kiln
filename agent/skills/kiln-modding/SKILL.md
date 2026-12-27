@@ -87,7 +87,7 @@ The tools and their arguments: [references/mcp.md](references/mcp.md).
 1. **Scaffold**: `kiln new <template> <Name> --server <server>` (`kiln new --list`; or `dotnet new kiln-mod`). Never by
    hand. [references/setup.md](references/setup.md).
 2. **Write**: data before code, and building blocks first (`kiln new spell`, `Blocks.Define`, `blocks/*.json`): no GUIDs,
-   no base items. `kiln blocks show <name>` says what a block became.
+   no base items. After the mod runs, `kiln blocks show <name>` reads what the server made from a block.
 3. **Check each API**: `grep -rn "BlockAt" references/api-index/`, then open that assembly's file
    ([INDEX](references/api-index/INDEX.md)). The file name is the `KilnServices` entry (`Items.md` needs `Items`); a split
    file (`Blocks.md`) is a map of its parts. Each line has the signature, the mod API that added it and a summary.
@@ -186,7 +186,8 @@ Common mistakes: [references/pitfalls.md](references/pitfalls.md). Limits and wh
 
 - `kiln build` passes with no `KILN0xx` errors and no `KILN1xx` warnings you didn't mean.
 - `kiln lint` is clean (with a catalog: `kiln catalog build`), and reports no KL506 (the mod icon).
-- Read the info hints too. KILN124 and KILN125 name a registry field that covers an old data path or a hook.
+- Read the info hints too. KILN124 names a registry field for an old data path. KILN125 flags a hook or a write
+  by address and names a registry field when one covers the hook.
   KILN140 flags memory access outside the Gate. KILN141 flags a change to the base of a relative edit.
 - The log shows the mod loaded, no `[E] [mod:<id>]` lines and no data-pack problems.
 - `kiln test` passes, also after a hot reload.
@@ -200,5 +201,5 @@ Don't guess at game internals and don't patch around a missing API with reflecti
 wiki (https://frostdev.io/kiln/wiki) and the XML docs that ship with Kiln.Api. If Kiln has no event, field, service or
 block for what the mod needs, stop, tell the user what is missing, and strongly suggest asking the Kiln team: a feature
 request at https://github.com/frostdev-ops/kiln/issues or `#mod-dev` in the Kiln Discord
-(https://frostdev.io/kiln/discord, invite https://discord.gg/7pjr8SMTfU), with what the mod is trying to do and a short C#
+(https://frostdev.io/kiln/discord, invite https://discord.gg/7pjr8SMTfU), with the goal, the API you looked for, a short C#
 sketch of the call wanted and the Kiln version. Offer to draft it with `kiln_request_api` when connected.
