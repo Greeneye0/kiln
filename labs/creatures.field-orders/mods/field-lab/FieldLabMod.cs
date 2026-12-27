@@ -71,7 +71,7 @@ public sealed class FieldLabMod : Mod
         var first = await Build.WriteAsync(a, [Voxel.Of(2)], group.Options);
         var second = await Build.WriteAsync(b, [Voxel.Of(3)], group.Options);
         await Wait(1);
-        var separate = opts with { Journal = false };
+        var separate = new BuildOptions { Journal = false, Actor = player, Flags = BuildFlags.InBases };
         if (conflict) await Build.WriteAsync(b, [Voxel.Of(4)], separate);
         await Wait(1);
         var undone = await group.Rollback();
