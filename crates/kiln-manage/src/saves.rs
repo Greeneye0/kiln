@@ -702,7 +702,8 @@ fn prune_in_protect(store: &Store<'_>, protect: &[&str]) -> Result<()> {
         // starts a fresh run after it loads with mods. A timestamp alone
         // cannot order either set across a change of clock.
         let path = root.join(SERVER_STARTS);
-        let mut starts = crate::util::read_json::<ServerStarts>(&path)?.unwrap_or_default();
+        // A damaged record starts over like an old set. It must never stop the start whose backup was just made.
+        let mut starts = crate::util::read_json::<ServerStarts>(&path).ok().flatten().unwrap_or_default();
         let present = |id: &str| auto.iter().any(|(_, m)| m.backup.id == id && m.backup.without_mods.is_some());
         let current = protect.first().copied().filter(|id| present(id));
         let since = store.pin_since.as_deref().unwrap_or("");
@@ -2993,6 +2994,34 @@ mod tests {
         write_json(&dir.join(BACKUP_JSON), &m).unwrap();
         for _ in 0..KEEP { start(); }
         assert!(find_backup(&dirs, &install, &first.id).is_ok());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// `starts.json` cut short by a power loss: the start goes on, the first copy stays, and the record is written again.
+    #[test]
+    fn a_damaged_record_of_the_first_copy_never_stops_a_start() {
+        let root = std::env::temp_dir().join(format!("kiln-broken-starts-{}", crate::util::uuid_v4().unwrap()));
+        let dirs = DataDirs::at(&root);
+        let install = GameInstall {
+            id: "broken".into(), kind: GameKind::Client, path: root.join("game"), exe: "enshrouded.exe".into(),
+            app_id: crate::CLIENT_APP_ID, library: None, platform: crate::game::Platform::Proton, prefix: None,
+            build_id: None, exe_sha256: None, steam_flavor: None, path_mode: crate::game::PathMode::Copy, source: "manual".into(),
+        };
+        let remote = root.join("remote");
+        std::fs::create_dir_all(&remote).unwrap();
+        let saves = [SaveDir { label: "steam-1".into(), path: remote.clone(), steam_id: Some("1".into()), recursive: false }];
+        let start = || backup_before_start(&dirs, &install, &saves, None, Some(WithoutMods::Vanilla));
+        std::fs::write(remote.join("world0.ksd"), b"original").unwrap();
+        let first = start().unwrap();
+        let record = find_backup(&dirs, &install, &first.id).unwrap().0.parent().unwrap().join(SERVER_STARTS);
+        assert!(record.is_file());
+        std::fs::write(&record, b"").unwrap();
+        for i in 0..KEEP + 2 {
+            std::fs::write(remote.join("world0.ksd"), format!("later {i}")).unwrap();
+            start().unwrap();
+        }
+        assert!(find_backup(&dirs, &install, &first.id).is_ok());
+        assert_eq!(crate::util::read_json::<ServerStarts>(&record).unwrap().unwrap().first_without_mods, Some(first.id));
         std::fs::remove_dir_all(root).unwrap();
     }
 
