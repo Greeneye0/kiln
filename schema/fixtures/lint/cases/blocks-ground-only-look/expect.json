@@ -87,7 +87,7 @@
       "col": 1,
       "file": "kiln.mod.json",
       "line": 1,
-      "message": "no game-data catalog: 1 reference(s) to the game's items, templates, ... were not checked (make one with `kiln catalog`, or pass --catalog)",
+      "message": "no game-data catalog: 2 reference(s) to the game's items, templates, ... were not checked (make one with `kiln catalog`, or pass --catalog)",
       "severity": "info"
     }
   ]

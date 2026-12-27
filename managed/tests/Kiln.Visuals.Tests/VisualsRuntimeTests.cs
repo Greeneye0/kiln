@@ -7,7 +7,16 @@ using Xunit;
 namespace VisualsTests;
 
 [CollectionDefinition("VisualsRuntime", DisableParallelization = true)]
-public sealed class VisualsRuntimeCollection;
+public sealed class VisualsRuntimeCollection : ICollectionFixture<PlainBackend>;
+
+/// <summary>The backend these tests run on, taken before the first test. The test kit puts its own in as soon as the runtime
+/// prepares code that names a harness, so a test class with a harness cannot read it itself; it gives this one back.</summary>
+public sealed class PlainBackend
+{
+    private readonly IKilnBackend _backend = Backend.Current;
+
+    internal void Restore() => Backend.Current = _backend;
+}
 
 [Collection("VisualsRuntime")]
 public sealed class VisualsRuntimeTests : IDisposable

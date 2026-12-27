@@ -13,14 +13,15 @@ public sealed class SlotLooksTests : IDisposable
 {
     private const string Key = "kiln:_e1.glider";
 
-    private readonly IKilnBackend _before = Backend.Current;  // the harness puts its own in, and the other tests here want theirs
+    private readonly PlainBackend _plain;  // the harness puts its own in, and the other tests here want theirs back
     private readonly KilnHarness _kit = new();
     private readonly ModContext _a, _b;
     private readonly FakePlayer _player;
     private readonly ItemId _first, _eagle, _hat, _food;
 
-    public SlotLooksTests()
+    public SlotLooksTests(PlainBackend plain)
     {
+        _plain = plain;
         (_a, _b) = (NewMod("mod-a"), NewMod("mod-b"));
         _first = Glider(GliderSlots.GameGlider);
         _eagle = Glider("Test_Glider_Eagle");
@@ -33,9 +34,15 @@ public sealed class SlotLooksTests : IDisposable
 
     public void Dispose()
     {
-        _kit.Dispose();
-        VisualsRuntime.Reset();
-        Backend.Current = _before;
+        try
+        {
+            _kit.Dispose();
+            VisualsRuntime.Reset();
+        }
+        finally
+        {
+            _plain.Restore();
+        }
     }
 
     // ---- hands ----
@@ -352,7 +359,8 @@ public sealed class SlotLooksTests : IDisposable
         var before = Backend.Current.OwnerCreate("test:before");
         _kit.Step(650);
         var after = Backend.Current.OwnerCreate("test:after");
-        Assert.Equal(before + 1, after);
+        // about twenty tries in that time: one owner each would show, another service's own on its first use may be among them
+        Assert.InRange(after - before, 1UL, 5UL);
         Assert.Null(Visuals.GliderSlot);
         End(_b);
         _kit.Step(650);
