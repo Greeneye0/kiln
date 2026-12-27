@@ -3,7 +3,7 @@ id      = "gameplay.grapple-points"
 about   = "The player's own hook pulls to a point in the air and to one on a creature in flight, into its seat, and nothing is left when it ends early"
 level   = "server"
 touches = ["managed/services/Kiln.Gameplay/**", "native/services/gameplay/**", "labs/mods/grapple-lab/**"]
-limit_s = 900
+limit_s = 960
 
 # The bot presses the game's own button and the game's own server programs throw the hook and pull. A bot has no screen: ropes, the camera and
 # what a player's own game draws ahead of the server are not in here.
@@ -62,6 +62,11 @@ who  = "Ada"
 do   = "case"
 line = "free"
 as   = "free"
+
+[[step]]
+who = "Ada"
+do  = "moved"
+as  = "moved"
 
 [[step]]
 who  = "Ada"
@@ -170,6 +175,10 @@ id = "a free point: the player's game hears of it and of its end"
 expect = "told_the_game(free)"
 
 [[fact]]
+id = "a teleport while the point is offered, then the throw: held once, arrived once, nothing left"
+expect = 'ends("moved", "Arrived") and clean("moved")'
+
+[[fact]]
 id = "12 m/s in a circle: held once, arrived once"
 expect = 'ends("circle", "Arrived")'
 
@@ -264,6 +273,10 @@ expect = "len(bag) > 0 and bag == bag_after"
 [[control]]
 id = "a bot may use points"
 expect = "ground.READY.can_use"
+
+[[control]]
+id = "the point was offered before the teleport"
+expect = "was_offered(moved)"
 
 [[control]]
 id = "the creature flew as fast as each case says"
