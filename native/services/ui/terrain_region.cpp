@@ -35,6 +35,7 @@ using Worker = uint8_t (*)(Batch*, void*);
 struct Layout {
     Word source{}, other{}, origin{}, pool{}, nodes{}, count{}, stride{};
     Mark mark{};
+    const char* passive{};
 };
 
 bool resolve(Layout& l) {
@@ -58,13 +59,19 @@ bool resolve(Layout& l) {
     // Observe-only to mods. The service alone can use the game's exact boxed operation,
     // under its own mesher lock, after the one process call. No public GF mode change.
     const auto mark = gf::render::terrainMarkDirty::address();
-    if (g_api->feature({"render.terrain_refresh", 22}) &&
-        same("region/Process", gf::render::veinProcess::address()) && same("region/BoxMark", mark) &&
-        same("region/AllMark", mark) && same("region/ChildMark", mark) &&
-        field("region/nodes", l.nodes) && field("region/count", l.count) && l.count == l.nodes + sizeof(Word) &&
-        field("region/pool", l.pool) && field("region/stride", l.stride) &&
-        // kiln-game-value: sigdb two root loops and the child imul, pinned independently in terrain-region.json.
-        (l.stride == 0x68 || l.stride == 0x78)) l.mark = reinterpret_cast<Mark>(mark);
+    if (!g_api->feature({"render.terrain_refresh", 22}))
+        l.passive = "This build lacks render.terrain_refresh. Reading passively.";
+    else if (!same("region/Process", gf::render::veinProcess::address()))
+        l.passive = "The locked process call does not match. Reading passively.";
+    else if (!same("region/BoxMark", mark) || !same("region/AllMark", mark) || !same("region/ChildMark", mark))
+        l.passive = "The terrain mark calls disagree. Reading passively.";
+    else if (!field("region/nodes", l.nodes) || !field("region/count", l.count) || l.count != l.nodes + sizeof(Word) ||
+             !field("region/pool", l.pool))
+        l.passive = "The mesh pool or root layout could not be verified. Reading passively.";
+    // kiln-game-value: sigdb two root loops and the child imul, pinned independently in terrain-region.json.
+    else if (!field("region/stride", l.stride) || (l.stride != 0x68 && l.stride != 0x78))
+        l.passive = "The terrain node stride is unknown. Reading passively.";
+    else l.mark = reinterpret_cast<Mark>(mark);
     return true;
 }
 
@@ -184,14 +191,16 @@ struct Watch {
         for (size_t i = 0; i < batch.count && live; ++i) capture(regions[i]);
     }
     KilnResult snapshot(KilnTerrainSnapshot* out, uint8_t* data, size_t capacity) {
-        std::lock_guard lock(mu);
-        if (!live) return KILN_ERR_NOT_FOUND;
-        *out = state;
-        if (!data) return KILN_OK;
-        if (capacity < state.bytes) return KILN_ERR_BUFFER_TOO_SMALL;
+        {
+            std::lock_guard lock(mu);
+            if (!live) return KILN_ERR_NOT_FOUND;
+            *out = state;
+            if (!data) return KILN_OK;
+            if (capacity < state.bytes) return KILN_ERR_BUFFER_TOO_SMALL;
+            std::memcpy(data, store.get(), state.bytes);
+        }
         const auto now = now_ms();
-        std::memcpy(data, store.get(), state.bytes);
-        for (size_t at = 0; at < state.bytes;) {
+        for (size_t at = 0; at < out->bytes;) {
             KilnTerrainChunk chunk;
             std::memcpy(&chunk, data + at, sizeof chunk);
             chunk.age_ms = now >= chunk.age_ms ? now - chunk.age_ms : 0;
@@ -238,7 +247,7 @@ void Watch::process(uint64_t ticket, void* mesher) {
         if (!state.request.refresh) return reason(state.detail, "");
         if (claimed) return;
         if (faulted) return reason(state.detail, "A terrain refresh failed. Only passive reads are available until restart.");
-        if (!l.mark) return reason(state.detail, "The mesher's refresh call or node layout could not be verified. Reading passively.");
+        if (!l.mark) return reason(state.detail, l.passive);
         if (!get(base, l.count, count) || !count || !get(base, l.nodes, nodes) || !nodes ||
             nodes % alignof(Word) || count > (UINTPTR_MAX - nodes) / l.stride ||
             !get(base, l.pool, pool) || !pool)
@@ -274,7 +283,8 @@ std::mutex catalog;
 std::map<KilnHandle, std::shared_ptr<Watch>> watches;
 bool accepting{}, changing{};
 std::atomic<uint64_t> demand{};
-uint32_t session_id{};
+uint32_t session_id{}, stopped_session{};
+bool session_alive();
 struct Link { KilnHandle handle{}; void* next{}; };
 Link worker_link, process_link;
 KilnHandle lifecycle{};
@@ -301,6 +311,7 @@ uint8_t worker(Batch* regions, void* source) {
 void process(void* mesher) {
     const uint64_t ticket = demand.load() ? sequence.load() : 0;
     reinterpret_cast<Process>(process_link.next)(mesher);
+    if (!ticket || !session_alive()) return;
     each(ticket, [&](Watch& w) { w.process(ticket, mesher); });
 }
 
@@ -316,14 +327,16 @@ void disconnect() {
 }
 KilnResult remove(KilnOwner owner, KilnHandle id, uint32_t session = 0) {
     bool detach = false;
+    decltype(watches) retired;
     {
         std::lock_guard lock(catalog);
         if (session && session != session_id) return KILN_ERR_NOT_FOUND;
+        if (session) stopped_session = session;
         bool found = false;
         for (auto it = watches.begin(); it != watches.end();) {
             if ((!id || it->first == id) && (!owner || it->second->owner == owner)) {
                 it->second->live = false;
-                it = watches.erase(it);
+                retired.insert(watches.extract(it++));
                 found = true;
             } else ++it;
         }
@@ -338,15 +351,29 @@ KilnResult remove(KilnOwner owner, KilnHandle id, uint32_t session = 0) {
     return KILN_OK;
 }
 void KILN_CALL world(const KilnWorldEvent* event, void*) {
-    if (event && event->kind == KILN_WORLD_CLIENT && event->event == KILN_WORLD_STOPPING)
-        remove(0, 0, event->session);
+    if (!event || event->kind != KILN_WORLD_CLIENT) return;
+    if (event->event == KILN_WORLD_STOPPING) remove(0, 0, event->session);
+    if (event->event == KILN_WORLD_STARTED) session_alive();
 }
 uint32_t current_session() {
     KilnSessionInfo info{};
     info.size = sizeof info;
     if (!g_api || !g_api->session || g_api->session(&info) != KILN_OK || info.side != KILN_SIDE_CLIENT ||
-        !info.worlds[KILN_WORLD_CLIENT]) return 0;
+        !info.lifecycle || !info.worlds[KILN_WORLD_CLIENT]) return 0;
     return info.sessions[KILN_WORLD_CLIENT];
+}
+// session() still publishes the world during STOPPING. An initial registration
+// inside another stop callback can miss that dispatch. Never reuse it after exit.
+bool session_alive() {
+    uint32_t expected;
+    {
+        std::lock_guard lock(catalog);
+        expected = session_id;
+    }
+    if (!expected) return false;
+    if (current_session() == expected) return true;
+    remove(0, 0, expected);
+    return false;
 }
 bool connect() {
     auto* api = gf::bound();
@@ -383,20 +410,26 @@ KilnResult KILN_CALL request(KilnOwner owner, KilnHandle id, const KilnTerrainRe
     reason(watch->state.detail, "Waiting for the terrain mesher.");
     watch->store.reset(new uint8_t[r->capacity]);
     bool first{};
+    decltype(watches) pending;
+    if (!id) pending.emplace(0, watch); // allocate the map node outside the catalog lock
+    std::shared_ptr<Watch> previous;
     {
         std::lock_guard lock(catalog);
         if (!accepting || owner_gone(owner)) return KILN_ERR_REVOKED;
-        if (changing || (session_id && session_id != session)) return KILN_ERR_UNAVAILABLE;
+        if (changing || session == stopped_session || (session_id && session_id != session)) return KILN_ERR_UNAVAILABLE;
         watch->born = watch->state.revision = ++sequence;
         if (id) {
             const auto it = watches.find(id);
             if (it == watches.end() || it->second->owner != owner) return KILN_ERR_NOT_FOUND;
             it->second->live = false;
+            previous = std::move(it->second);
             it->second = watch;
         } else {
             id = watch->born;
             first = watches.empty();
-            watches.emplace(id, watch);
+            auto entry = pending.extract(pending.begin());
+            entry.key() = id;
+            watches.insert(std::move(entry));
             session_id = session;
             if (first) changing = true;
         }
@@ -430,6 +463,6 @@ KilnResult KILN_CALL read(KilnOwner owner, KilnHandle id, KilnTerrainSnapshot* o
         if (it == watches.end() || it->second->owner != owner) return KILN_ERR_NOT_FOUND;
         watch = it->second;
     }
-    return watch->snapshot(out, data, capacity);
+    return session_alive() ? watch->snapshot(out, data, capacity) : KILN_ERR_NOT_FOUND;
 }
 } // namespace kui::region

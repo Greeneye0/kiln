@@ -283,6 +283,11 @@ void run() {
         assert(request(11, 0, &box, &a) == KILN_OK);
         invoke(&mesher);
         assert(!poll(11, a).state.refreshed && *poll(11, a).state.detail && marks == prior);
+        assert(std::strstr(poll(11, a).state.detail, mode == 0 ? "stride" : mode == 1 ? "disagree" : "render.terrain_refresh"));
+        uint16_t cell = 0xff12;
+        Region one{&cell, 1, {1,1,1}, 6, {0,0,0}, 0};
+        Batch passive{&one, 1};
+        assert(sample(&passive, &source) == 17 && poll(11, a).value() == cell);
         retire(11);
     }
     refresh = true;
@@ -303,6 +308,13 @@ void run() {
     assert(request(11, 0, &box, &b) == KILN_OK && b != a);
     stopping(&event, nullptr);
     assert(links && !poll(11, b).state.chunks);
+    // Even a first watch registered too late for the stop dispatch cannot cross worlds.
+    ++session;
+    KilnTerrainSnapshot expired{};
+    expired.size = sizeof expired;
+    assert(read(11, b, &expired, nullptr, 0) == KILN_ERR_NOT_FOUND && !links);
+    assert(request(11, 0, &box, &b) == KILN_OK && links == 3);
+    assert(processes == 23 && reads == 435 && marks == 29);
     shutdown();
     assert(!links && request(11, 0, &box, &tmp) == KILN_ERR_REVOKED);
     gf::bind(nullptr);
