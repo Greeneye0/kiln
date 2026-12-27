@@ -87,3 +87,32 @@ export function packSections(plan: Pick<ServerAddPlan, "packs" | "packSkipped"> 
 
 /** `kdh1:…` key of an entry, for the dialog's choices. */
 export const entryKey = (r: LibraryRef) => `${r.kind}:${r.id}:${r.hash}`;
+
+/** One part of a drop, pack or add that was left out of the server, with the reason. */
+export interface LeftOutPart {
+  key: string;
+  name: string;
+  reason: string | null;
+  source: "refused" | "skipped" | "pack";
+  pack?: string;
+  packWhy?: PackSkip;
+}
+
+/** Every part of a drop plan that will not go on the server: refused items, skipped files and skipped pack parts. */
+export function leftOutOf(plan: Pick<ServerAddPlan, "items" | "skipped" | "packSkipped"> | undefined): LeftOutPart[] {
+  if (!plan) return [];
+  const out: LeftOutPart[] = [];
+  for (const i of plan.items ?? []) {
+    if (i.action === "refused") {
+      out.push({ key: entryKey(i.entry), name: i.name, reason: i.reason ?? null, source: "refused" });
+    }
+  }
+  for (const s of plan.skipped ?? []) {
+    const name = s.path.split(/[\\/]/).pop() || s.path;
+    out.push({ key: `skip:${s.path}`, name, reason: s.reason || null, source: "skipped" });
+  }
+  for (const s of plan.packSkipped ?? []) {
+    out.push({ key: `pack:${s.pack}:${entryKey(s.entry)}`, name: s.name, reason: s.reason ?? null, source: "pack", pack: s.pack, packWhy: s.why });
+  }
+  return out;
+}

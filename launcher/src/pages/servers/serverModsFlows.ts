@@ -18,6 +18,7 @@ import { flowRunning, runFlow, type FlowSpec, type StepSpec } from "./serverActi
 import { restartFlow, stepStart, stepStop } from "./serverFlows";
 import { sk } from "./serverApi";
 import { askFirst, type MatchApply } from "./ServerModsPanes";
+import { entryKey as addEntryKey, type LeftOutPart } from "./serverAddMods";
 import { addAsk, askEmpty, askOf, isAdmin, joinAsk, modName, oneAtATime, removalAsk, targetOf, withReplaced, type ModsAsk } from "./serverModsModel";
 
 /** The server the actions are for. */
@@ -62,7 +63,7 @@ async function asked(s: ModsServer, what: "add" | "remove", ask: ModsAsk, others
  *  as they are now, not as the page last listed them (it may not have yet: an Update of a row the running Kiln reports
  *  before the folder's list is read); `onServer`, the page's list, only when that read fails. With neither, the add
  *  fails as a failed check does: an update is never put on without knowing what the copy it replaces does. */
-export async function addToServer(s: ModsServer, refs: LibraryRef[], onServer?: ServerMod[] | null): Promise<boolean> {
+export async function addToServer(s: ModsServer, refs: LibraryRef[], onServer?: ServerMod[] | null, onLeftOut?: (parts: LeftOutPart[]) => void): Promise<boolean> {
   if (!refs.length) return false;
   let items: ServerAddItem[];
   try {
@@ -74,7 +75,12 @@ export async function addToServer(s: ModsServer, refs: LibraryRef[], onServer?: 
   } catch (e) { toast.error(e, t("servers.addMods.failed")); return false; }
   const refused = items.filter((i) => i.action === "refused");
   let go = items.filter((i) => i.action === "new" || i.action === "update");
-  if (refused.length) toast.info(t("servers.mods.cantGo", { server: s.name }), refused.map((i) => `${i.name}: ${i.reason ?? ""}`).join(" "));
+  if (refused.length) {
+    onLeftOut?.(refused.map((i) => ({ key: addEntryKey(i.entry), name: i.name, reason: i.reason ?? null, source: "refused" })));
+    toast.info(t("servers.mods.cantGo", { server: s.name }), refused.map((i) => `${i.name}: ${i.reason ?? ""}`).join(" "));
+  } else if (go.length) {
+    onLeftOut?.([]);
+  }
   if (!go.length) {
     if (!refused.length) toast.info(t("servers.mods.alreadyThere", { server: s.name }), items.map((i) => i.name).join(", "));
     return false;

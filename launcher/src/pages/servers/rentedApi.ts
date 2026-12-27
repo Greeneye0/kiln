@@ -258,7 +258,7 @@ export function changeCounts(cs: Change[]): Record<"add" | "replace" | "remove" 
 /** The plan needs the "stopped in the host's panel" yes before it is written (Kiln, native and engine mods). */
 export function needsStopped(p: RentedPlan): boolean {
   if (p.what === "kiln") return true;
-  return p.changes.some((c) => [changePath(c)].some((x) => x.startsWith("kiln/native/") || x.startsWith("mods/") || x.includes("kiln/disabled/")));
+  return p.changes.some((c) => [changePath(c)].some((x) => x.startsWith("kiln/native/") || x.startsWith("mods/") || x.startsWith("emf/mods/") || x.includes("kiln/disabled/")));
 }
 
 /** The newest runtime bundle for servers, and whether it differs from what the server has. */

@@ -22,7 +22,7 @@ import { t as tr, useT } from "../../i18n";
 import { flowRunning, runFlow, type FlowSpec } from "./serverActions";
 import { restartFlow, stepStart, stepStop } from "./serverFlows";
 import { sk } from "./serverApi";
-import { entryKey, installEntries, liveNeed, needStop, offerDefault, packSections, planGroups, profileOffers, type ProfileOffer } from "./serverAddMods";
+import { entryKey, installEntries, leftOutOf, liveNeed, needStop, offerDefault, packSections, planGroups, profileOffers, type LeftOutPart, type ProfileOffer } from "./serverAddMods";
 import { SERVER_MOD_FILE_FILTERS } from "../../shell/modFiles";
 import { ModIcon } from "../../shell/modIcons";
 import { addAsk, askEmpty, joinHint, joinText, joinTitle, oneAtATime, withReplaced } from "./serverModsModel";
@@ -222,8 +222,40 @@ export function PackSection({ section }: { section: ReturnType<typeof packSectio
   );
 }
 
+function leftOutReason(part: LeftOutPart, t: ReturnType<typeof useT>): string | null {
+  if (part.source === "skipped") return part.reason ? importReason(part.reason) : null;
+  if (part.source === "pack") {
+    const base = part.packWhy ? t(SKIP_TITLE[part.packWhy]) : null;
+    return part.reason && base ? `${base}: ${part.reason}` : part.reason ?? base;
+  }
+  return part.reason;
+}
+
+/** Visible warning banner naming every part of a download, pack or add left out of the server, and why. */
+export function LeftOutBanner({ title, parts, testid, onDismiss }: { title: string; parts: LeftOutPart[]; testid: string; onDismiss?: () => void }) {
+  const t = useT();
+  if (!parts.length) return null;
+  return (
+    <div data-testid={testid}>
+      <Banner tone="warn" title={title} actions={onDismiss ? <Button size="s" variant="ghost" onClick={onDismiss}>{t("common.dismiss")}</Button> : undefined}>
+        <ul className="k-stack" style={{ gap: 4, margin: 0, paddingLeft: 18 }}>
+          {parts.map((p) => {
+            const why = leftOutReason(p, t);
+            return (
+              <li key={p.key}>
+                <b>{p.name}</b>{p.pack ? <span className="k-muted"> ({p.pack})</span> : null}
+                {why ? <>: <span>{why}</span></> : null}
+              </li>
+            );
+          })}
+        </ul>
+      </Banner>
+    </div>
+  );
+}
+
 /** The Add mods dialog for `paths` (a drop or the file dialog): the plan, then the install. */
-export function ServerAddDialog({ id, name, paths, onClose }: { id: string; name: string; paths: string[]; onClose: () => void }) {
+export function ServerAddDialog({ id, name, paths, onClose, onLeftOut }: { id: string; name: string; paths: string[]; onClose: () => void; onLeftOut?: (parts: LeftOutPart[]) => void }) {
   const t = useT();
   const qc = useQueryClient();
   const { game } = useGame();
@@ -257,6 +289,7 @@ export function ServerAddDialog({ id, name, paths, onClose }: { id: string; name
   const stopFor = needStop(plan ?? undefined);
   const entries = installEntries(plan ?? undefined);
   const packs = packSections(plan ?? undefined);
+  const leftOut = leftOutOf(plan ?? undefined);
   const picks = offers.filter((o) => chosen.has(entryKey(o.entry)) && !!profileId && !!game);
   // (dev.32.25) the plan's rows say what replaces a copy put there by hand and which mod changes characters when
   // players join: Install is the player's yes to both
@@ -281,11 +314,12 @@ export function ServerAddDialog({ id, name, paths, onClose }: { id: string; name
   const installNow = async () => {
     if (!plan) return;
     const list = picks;
-    if (!entries.length) { onClose(); await toProfile(list); return; }
+    if (!entries.length) { onLeftOut?.(leftOut); onClose(); await toProfile(list); return; }
     if (need === "stop") {
       // a stop, the install and a start, as one flow the server's head and activity show (while another flow of the
       // server runs, runFlow would refuse without a word: the player is told to wait, and the dialog stays)
       if (flowRunning(id)) { toast.info(tr("admin.world.reset.busy")); return; }
+      onLeftOut?.(leftOut);
       onClose();
       const ok = await runFlow(qc, id, modsFlow(id, name, entries, options));
       refresh();
@@ -300,6 +334,7 @@ export function ServerAddDialog({ id, name, paths, onClose }: { id: string; name
       toast.ok(t("servers.addMods.added", { name, mods }),
         need === "hot" && r.live ? t("servers.addMods.addedHot") : restart ? t("servers.addMods.addedRestart") : t("servers.addMods.addedNext"),
         restart ? { actions: [{ label: t("servers.addMods.restart"), onClick: () => void runFlow(qc, id, restartFlow(id, name)) }] } : {});
+      onLeftOut?.(leftOut);
       onClose();
       await toProfile(list);
     } catch { /* toasted */ } finally { setBusy(false); refresh(); }
@@ -348,9 +383,9 @@ export function ServerAddDialog({ id, name, paths, onClose }: { id: string; name
                 ))}
               </div>
             )}
-            {(plan.skipped.length > 0 || plan.notes.length > 0) && (
-              <Fold title={t("servers.addMods.leftOut", { count: plan.skipped.length + plan.notes.length })}>
-                {plan.skipped.map((s) => <span key={s.path} className="k-hint"><span className="k-mono">{s.path.split(/[\\/]/).pop()}</span>: {importReason(s.reason)}</span>)}
+            {leftOut.length > 0 && <LeftOutBanner title={t("servers.addMods.leftOutTitle", { count: leftOut.length })} parts={leftOut} testid="add-left-out" />}
+            {plan.notes.length > 0 && (
+              <Fold title={t("servers.addMods.notesFold", { count: plan.notes.length })}>
                 {plan.notes.map((n) => <span key={n} className="k-hint">{n}</span>)}
               </Fold>
             )}

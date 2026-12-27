@@ -2935,6 +2935,7 @@
       },
       "clientOnly": "Nur Client",
       "cantGo": "Kann nicht auf {server}",
+      "leftOutTitle": "Nicht auf {server} übernommen ({count})",
       "alreadyThere": "Schon auf {server}",
       "adminStays": "Kiln.Admin bleibt",
       "adminWhy": "Kiln.Admin gehört zu Kiln: Es betreibt die Live-Seiten des Launchers (Spieler, Konsole, Einstellungen) und Kilns Updates auf diesem Server und kommt und geht mit Kiln.",
@@ -2973,7 +2974,11 @@
         "addNamed": "{name} zu {server} hinzufügen",
         "onServer": "Auf dem Server",
         "otherVersion": "Auf dem Server: {version}",
-        "notNeeded": "Auf einem Server nicht nötig"
+        "notNeeded": "Auf einem Server nicht nötig",
+        "leftOutTitle": "Kann nicht auf einen Server ({count})",
+        "whyPlugin": "Kiln-Plugin-DLL: wird von hier nicht auf Server gelegt.",
+        "whyXhl": "XHL-Begleiter: braucht Profil-Aktivierung, keine Server-Synchronisierung.",
+        "whyOther": "Diese Art Mod wird nicht auf Server gelegt."
       },
       "menu": {
         "on": "Einschalten",
@@ -3165,6 +3170,8 @@
       "installCount": "Installieren ({count})",
       "stopInstall": "Stoppen, installieren, wieder starten",
       "leftOut": "Ausgelassen und Hinweise ({count})",
+      "leftOutTitle": "Ausgelassen ({count})",
+      "notesFold": "Hinweise ({count})",
       "added": "Zu {name} hinzugefügt: {mods}",
       "addedHot": "In den laufenden Server geladen.",
       "addedRestart": "Sie laden beim nächsten Start: Starte den Server neu, um sie jetzt zu laden.",
@@ -3581,7 +3588,8 @@
         "replaces": "Ersetzt die auf dem Server",
         "kind": "{kind}-Mod",
         "dockerNote": "Das Image kopiert seinen Mod-Ordner bei jedem Start in den Server. Der Launcher ändert diesen Ordner, also bleibt eine Änderung erhalten.",
-        "kilnctlNote": "Änderungen landen im Ordner des Servers auf seinem Host."
+        "kilnctlNote": "Änderungen landen im Ordner des Servers auf seinem Host.",
+        "leftOutTitle": "Ausgelassen ({count})"
       },
       "backups": {
         "title": "Backups",
@@ -7691,7 +7699,10 @@
       "flowTitle": "Paket kommt auf {server}",
       "stepPack": "Paket auf den Server spielen",
       "runningTitle": "Der Server läuft",
-      "running": "Er stoppt für die Installation und startet danach neu (du wirst vorher gefragt)."
+      "running": "Er stoppt für die Installation und startet danach neu (du wirst vorher gefragt).",
+      "leftOutTitle": "Nicht auf den Server übernommen ({count})",
+      "leftOutKind": "Diese Art Mod gehört nicht auf einen Server.",
+      "leftOutClient": "Nur für den Spiel-Client gedacht."
     }
   },
   "editor": {

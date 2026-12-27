@@ -34,7 +34,9 @@ test("each Library entry says what it is to the server: to add, there, there at 
     entry("hotbars", "Hotbars", [ver("1.0.0", "client")]),
     entry("lamp", "Lamp", [ver("1.0.0")], "native"),
     entry("plug", "Plug", [ver("1.0.0")], "plugin"),
+    entry("xhlmod", "XHL Comp", [ver("1.0.0")], "xhl"),
     entry("emfmod", "EMF mod", [ver("1.0.0")], "emf"),
+    entry("emfhud", "EMF HUD", [ver("1.0.0", "client")], "emf"),
     entry("ml", "Loader pkg", [ver("1.0.0")], "dllmod"),
   ];
   const server = [mod("weather"), mod("stacks"), mod("lamp", { kind: "native", source: null, version: "0.9.0" }),
@@ -43,12 +45,18 @@ test("each Library entry says what it is to the server: to add, there, there at 
   const state = Object.fromEntries(rows.map((r) => [r.entry.id, r.state]));
   // Weather 1.0.0 is there, the Library's newest is 2.0.0: newer, Update; Big Stacks is there; the native Lamp 0.9.0 is
   // behind the Library's 1.0.0 (0.2.0-dev.33.2: a real newer-than, not "different"). Old Sail 1.5.0 on the server is
-  // ahead of the Library's 1.0.0 and Rune 1.0.0 ahead of its pre-release: another version, no Update
-  expect(state).toEqual({ weather: "newer", stacks: "same", lamp: "newer", sail: "other", rune: "other", hotbars: "notNeeded", ml: "notNeeded" });
-  // a plugin and an EMF mod are no server's (the backend says why when one is dropped): not in the pane
+  // ahead of the Library's 1.0.0 and Rune 1.0.0 ahead of its pre-release: another version, no Update. EMF goes on
+  // servers (client-only EMF stays notNeeded); plugin and XHL stay in libraryRefused with their reasons.
+  expect(state).toEqual({
+    weather: "newer", stacks: "same", lamp: "newer", emfmod: "add", sail: "other", rune: "other",
+    emfhud: "notNeeded", hotbars: "notNeeded", ml: "notNeeded",
+  });
   expect(rows.map((r) => r.entry.id)).not.toContain("plug");
+  expect(rows.map((r) => r.entry.id)).not.toContain("xhlmod");
+  expect(P.libraryRefused(lib).map((e) => [e.id, e.kind])).toEqual([["plug", "plugin"], ["xhlmod", "xhl"]]);
+  expect(P.libraryRefused(lib, "xhl").map((e) => e.id)).toEqual(["xhlmod"]);
   // the ones a server never needs go last
-  expect(rows.slice(-2).map((r) => r.state)).toEqual(["notNeeded", "notNeeded"]);
+  expect(rows.slice(-3).map((r) => r.state)).toEqual(["notNeeded", "notNeeded", "notNeeded"]);
   // the search matches the name or the id
   expect(P.libraryRows(lib, server, "big").map((r) => r.entry.id)).toEqual(["stacks"]);
   expect(P.libraryRows(lib, server, "LAMP").map((r) => r.entry.id)).toEqual(["lamp"]);

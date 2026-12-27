@@ -9,8 +9,8 @@ import { afterEach, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { DroppedPack, LibraryRef, PackSkipped, ServerAddItem, ServerAddPlan } from "../src/api/commands";
-import { PICK, PackSection, PlanRow, ServerDropVeil, useServerDrop } from "../src/pages/servers/ServerModsDrop";
-import { dropInside, entryKey, installEntries, isRemote, liveNeed, needStop, offerDefault, packSections, planGroups, profileOffers } from "../src/pages/servers/serverAddMods";
+import { LeftOutBanner, PICK, PackSection, PlanRow, ServerDropVeil, useServerDrop } from "../src/pages/servers/ServerModsDrop";
+import { dropInside, entryKey, installEntries, isRemote, leftOutOf, liveNeed, needStop, offerDefault, packSections, planGroups, profileOffers } from "../src/pages/servers/serverAddMods";
 
 const ref = (id: string, kind: LibraryRef["kind"] = "kiln", version = "1.0.0"): LibraryRef => ({ kind, id, version, hash: `kdh1:${id.padEnd(64, "0")}` });
 const item = (id: string, o: Partial<ServerAddItem> = {}): ServerAddItem => ({
@@ -164,12 +164,12 @@ const sk = (id: string, why: PackSkipped["why"], o: Partial<PackSkipped> = {}): 
 test("a dropped pack's skipped mods are grouped by why, client-side mods first, per pack", () => {
   const p: Pick<ServerAddPlan, "packs" | "packSkipped"> = {
     packs: [pk(), pk({ name: "Frost Run", file: "frost.kilnpack" })],
-    packSkipped: [sk("night-sky", "off"), sk("beastmaster", "refused", { reason: "EMF mods are not placed on servers from here." }), sk("isle-hud", "client"),
+    packSkipped: [sk("night-sky", "off"), sk("xhl-lantern", "refused", { reason: "XHL companions require original-folder receipt placement." }), sk("isle-hud", "client"),
       sk("frost-hud", "client", { pack: "Frost Run" }), sk("warden", "absent")],
   };
   const s = packSections(p);
   expect(s.map((x) => [x.pack.name, x.count])).toEqual([["Ember Isle", 4], ["Frost Run", 1]]);
-  expect(s[0].groups.map((g) => [g.why, g.mods.map((m) => m.entry.id)])).toEqual([["client", ["isle-hud"]], ["refused", ["beastmaster"]], ["absent", ["warden"]], ["off", ["night-sky"]]]);
+  expect(s[0].groups.map((g) => [g.why, g.mods.map((m) => m.entry.id)])).toEqual([["client", ["isle-hud"]], ["refused", ["xhl-lantern"]], ["absent", ["warden"]], ["off", ["night-sky"]]]);
   // an older backend sends neither field
   expect(packSections({})).toEqual([]);
   expect(packSections(undefined)).toEqual([]);
@@ -180,7 +180,7 @@ test("a pack's section names the mods (ids on hover only), the reasons, a pack m
   const render = (pack: DroppedPack, skipped: PackSkipped[]) =>
     renderToStaticMarkup(<QueryClientProvider client={qc}><PackSection section={packSections({ packs: [pack], packSkipped: skipped })[0]} /></QueryClientProvider>);
   const html = render(pk({ notApplied: ["settings", "layer"] }), [
-    sk("isle-hud", "client", { name: "Isle HUD" }), sk("beastmaster", "refused", { name: "Beastmaster", reason: "EMF mods are not placed on servers from here." }),
+    sk("isle-hud", "client", { name: "Isle HUD" }), sk("xhl-lantern", "refused", { name: "XHL Lantern", reason: "XHL companions require original-folder receipt placement." }),
   ]);
   expect(html).toContain("Modpack Ember Isle 1.2.0");
   expect(html).toContain("Skipped from Ember Isle (2)");
@@ -189,7 +189,7 @@ test("a pack's section names the mods (ids on hover only), the reasons, a pack m
   expect(html).toContain('title="isle-hud"');
   expect(html).not.toContain(">isle-hud<");
   expect(html).toContain("Can&#x27;t go on a server");
-  expect(html).toContain("EMF mods are not placed on servers from here.");
+  expect(html).toContain("XHL companions require original-folder receipt placement.");
   expect(html).toContain("Not applied: its game settings, its own data changes (pack layer).");
   expect(html).not.toContain("made for players");
   // a pack file put together for players' launchers (Crucible's download), and a server's modpack for players
@@ -204,4 +204,39 @@ test("the server picker offers both single mods and modpacks", () => {
   const takes = (ext: string) => PICK.filters[0].extensions.some(pattern => new RegExp(`^${pattern}$`, "i").test(ext));
   expect(takes("kiln")).toBe(true);
   expect(takes("kilnpack")).toBe(true);
+});
+
+test("leftOutOf collects refused kinds, skipped files and skipped pack parts, and LeftOutBanner renders them visibly with reasons", () => {
+  const p: ServerAddPlan = {
+    items: [
+      item("tamer", { entry: ref("tamer", "emf"), to: "emf/mods/tamer" }),
+      item("my-plugin", { entry: ref("my-plugin", "plugin"), name: "My Plugin", action: "refused", to: null, reason: "Kiln plugin DLLs are not placed on servers from here." }),
+      item("xhl-comp", { entry: ref("xhl-comp", "xhl"), name: "XHL Comp", action: "refused", to: null, reason: "XHL companions require profile activation." }),
+      item("hud-emf", { entry: ref("hud-emf", "emf"), name: "HUD EMF", action: "refused", to: null, clientOnly: true, reason: "Made for the game client only: a dedicated server does not run it." }),
+    ],
+    skipped: [{ path: "/tmp/bundle.kiln/extra.txt", reason: "No mod manifest found" }],
+    notes: [],
+    running: false,
+    packs: [pk()],
+    packSkipped: [sk("xhl-pack", "refused", { entry: ref("xhl-pack", "xhl"), name: "XHL Pack", reason: "XHL companions require profile activation." })],
+  };
+  const left = leftOutOf(p);
+  expect(left.map((x) => [x.name, x.source])).toEqual([
+    ["My Plugin", "refused"],
+    ["XHL Comp", "refused"],
+    ["HUD EMF", "refused"],
+    ["extra.txt", "skipped"],
+    ["XHL Pack", "pack"],
+  ]);
+  const html = renderToStaticMarkup(<LeftOutBanner title="Left out (5)" parts={left} testid="add-left-out" />);
+  expect(html).toContain('data-testid="add-left-out"');
+  expect(html).toContain("Left out (5)");
+  expect(html).toContain("My Plugin");
+  expect(html).toContain("Kiln plugin DLLs are not placed on servers from here.");
+  expect(html).toContain("XHL Comp");
+  expect(html).toContain("HUD EMF");
+  expect(html).toContain("extra.txt");
+  expect(html).toContain("No mod manifest found");
+  expect(html).toContain("XHL Pack");
+  expect(html).not.toContain("<details");
 });

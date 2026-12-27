@@ -63,9 +63,13 @@ test("mods dropped on a server's Mods page go into that server after a plan of w
   // the player's profile: the mods players need start ticked, the client-only one waits for a yes
   await expect(dialog.getByRole("switch", { name: /Also add Isle Icons to Ember run/ })).toBeChecked();
   await expect(dialog.getByRole("switch", { name: /Add More Hotbars to Ember run instead/ })).not.toBeChecked();
-  // an unpacked modpack folder is left out, with what to drop instead
-  await dialog.getByText(/Left out and notes \(1\)/).click();
-  await expect(dialog.getByText("An unpacked modpack folder: drop the modpack's file itself", { exact: false })).toBeVisible();
+  // left-out parts (client-only mod + unpacked modpack folder) are shown directly in the dialog with reasons
+  const leftOut = dialog.getByTestId("add-left-out");
+  await expect(leftOut).toBeVisible();
+  await expect(leftOut).toContainText("More Hotbars");
+  await expect(leftOut).toContainText("Made for the game client only");
+  await expect(leftOut).toContainText("server-modpack");
+  await expect(leftOut).toContainText("An unpacked modpack folder: drop the modpack's file itself");
 
   const shot = info.outputPath("server-dragdrop.png");
   await dialog.screenshot({ path: shot });
@@ -78,9 +82,23 @@ test("mods dropped on a server's Mods page go into that server after a plan of w
   await expect(added.getByRole("button", { name: "Restart" })).toBeVisible();
   await expect(toastWith(page, "Added to Ember run:")).toContainText("Isle Icons");
   await expect(dialog).toBeHidden();
+  // the server page also keeps the left-out list visible until dismissed
+  const pageLeftOut = page.getByTestId("server-left-out");
+  await expect(pageLeftOut).toBeVisible();
+  await expect(pageLeftOut).toContainText("More Hotbars");
+  await expect(pageLeftOut).toContainText("server-modpack");
+  await pageLeftOut.getByRole("button", { name: "Dismiss" }).click();
+  await expect(pageLeftOut).toBeHidden();
   const table = page.getByRole("table", { name: "Server mods" });
   await expect(table.getByText("big-stacks", { exact: true }).first()).toBeVisible();
   await expect(table.getByText("native-lamp", { exact: true }).first()).toBeVisible();
+
+  // dropping an EMF mod targets emf/mods/<id> and asks to stop the running server
+  await drop(page, ["tamer-emf-1.0.0.zip"]);
+  await expect(dialog.getByRole("list", { name: "What goes where" }).locator("li").filter({ hasText: "tamer-emf" })).toContainText("→ emf/mods/tamer-emf", { timeout: 8000 });
+  await expect(dialog.getByRole("list", { name: "What goes where" }).locator("li").filter({ hasText: "tamer-emf" })).toContainText("Needs the server stopped.");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
 
   // the same drop again: every mod is there already
   await drop(page, ["big-stacks-0.3.1.zip"]);
@@ -106,9 +124,12 @@ test("a Kiln modpack dropped on a server puts its server-side mods there and lis
   await expect(client.locator("li")).toHaveText(["Isle HUD"]);
   await expect(client.locator("li").first()).toHaveAttribute("title", "isle-hud");
   await expect(client.locator("img.k-mod-icon")).toHaveCount(1);
-  await expect(pack.getByRole("list", { name: "Can't go on a server" })).toContainText("EMF mods are not placed on servers from here.");
+  await expect(pack.getByRole("list", { name: "Can't go on a server" })).toContainText("XHL companions require original-folder receipt placement.");
   await expect(pack.getByRole("list", { name: "Optional, off in the pack" })).toContainText("Night Sky");
   await expect(pack).not.toContainText("made for players");
+  // the dialog's left-out banner names every part that stays off the server, and why
+  await expect(dialog.getByTestId("add-left-out")).toContainText("XHL Lantern");
+  await expect(dialog.getByTestId("add-left-out")).toContainText("XHL companions require original-folder receipt placement.");
   // players get the pack's mods with the pack: no offer for the player's own profile
   await expect(dialog.getByRole("switch")).toHaveCount(0);
   if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await dialog.screenshot({ path: `${SHOTS}/server-pack-drop.png` }); }
@@ -117,6 +138,9 @@ test("a Kiln modpack dropped on a server puts its server-side mods there and lis
   await dialog.getByRole("button", { name: "Install (2)" }).click();
   await expect(toastWith(page, "Added to Lab server: Ember Keeper, Ember Warden")).toBeVisible({ timeout: 8000 });
   await expect(dialog).toBeHidden();
+  // after install, the server page still shows what of the modpack was left out
+  await expect(page.getByTestId("server-left-out")).toContainText("XHL Lantern");
+  await expect(page.getByTestId("server-left-out")).toContainText("Isle HUD");
 
   // the pack file a player downloaded from Crucible: made for players, the server-only mod is not in it
   await drop(page, ["ember-isle-1.2.0.client.kilnpack"]);

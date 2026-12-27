@@ -2935,6 +2935,7 @@
       },
       "clientOnly": "Solo cliente",
       "cantGo": "No puede ir en {server}",
+      "leftOutTitle": "Omitidos en {server} ({count})",
       "alreadyThere": "Ya está en {server}",
       "adminStays": "Kiln.Admin se queda",
       "adminWhy": "Kiln.Admin es parte de Kiln: hace funcionar las páginas en vivo del launcher (jugadores, consola, ajustes) y las actualizaciones de Kiln en este servidor, y se instala y se va con Kiln.",
@@ -2973,7 +2974,11 @@
         "addNamed": "Añadir {name} a {server}",
         "onServer": "En el servidor",
         "otherVersion": "En el servidor: {version}",
-        "notNeeded": "No hace falta en un servidor"
+        "notNeeded": "No hace falta en un servidor",
+        "leftOutTitle": "No puede ir en un servidor ({count})",
+        "whyPlugin": "DLL de plugin de Kiln: no se coloca en servidores desde aquí.",
+        "whyXhl": "Complemento XHL: requiere activar un perfil, no sincronización de servidor.",
+        "whyOther": "Este tipo de mod no se coloca en servidores."
       },
       "menu": {
         "on": "Activar",
@@ -3165,6 +3170,8 @@
       "installCount": "Instalar ({count})",
       "stopInstall": "Detener, instalar, volver a iniciar",
       "leftOut": "Omitidos y notas ({count})",
+      "leftOutTitle": "Omitidos ({count})",
+      "notesFold": "Notas ({count})",
       "added": "Añadidos a {name}: {mods}",
       "addedHot": "Cargados en el servidor en marcha.",
       "addedRestart": "Se cargan en el próximo inicio: reinicia el servidor para cargarlos ya.",
@@ -3581,7 +3588,8 @@
         "replaces": "Reemplaza el del servidor",
         "kind": "Mod {kind}",
         "dockerNote": "La imagen copia su carpeta de mods al servidor en cada inicio. El launcher cambia esa carpeta, así que un cambio se mantiene.",
-        "kilnctlNote": "Los cambios van a la carpeta del servidor en su host."
+        "kilnctlNote": "Los cambios van a la carpeta del servidor en su host.",
+        "leftOutTitle": "Omitidos ({count})"
       },
       "backups": {
         "title": "Copias de seguridad",
@@ -7691,7 +7699,10 @@
       "flowTitle": "Instalando el paquete en {server}",
       "stepPack": "Instalando el paquete en el servidor",
       "runningTitle": "El servidor está en marcha",
-      "running": "Se detiene para la instalación y arranca de nuevo después (se te pregunta antes)."
+      "running": "Se detiene para la instalación y arranca de nuevo después (se te pregunta antes).",
+      "leftOutTitle": "Omitidos del servidor ({count})",
+      "leftOutKind": "Este tipo de mod no va en un servidor.",
+      "leftOutClient": "Hecho solo para el cliente del juego."
     }
   },
   "editor": {

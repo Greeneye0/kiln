@@ -14,6 +14,9 @@ import { saveDialog } from "../../ui/dialogFolder";
 import { t as tr, useT } from "../../i18n";
 import { toKilnError } from "../../api/commands";
 import { copyText } from "./ServerFolder";
+import { LeftOutBanner } from "./ServerModsDrop";
+import type { LeftOutPart } from "./serverAddMods";
+import { SERVER_KINDS } from "./serverModsModel";
 import {
   MIN_PASSWORD, PRESETS, ROLES, auditArgsText, auditNewestFirst, can, ck, controlCall, controlProblem, controlDownload, controlModsAddLibrary, controlSetPassword, controlTask, controlUploadOp, controlUserAdd,
   fullRetrying, generatePassword, hostBackups, hostList, hostMods, hostRemoved, isFull, isLocked, modOrder, removedAt, removedLabel, settingsChanges, taskSaid, tokenNameOk, userNameOk, whenFull, whyKey,
@@ -72,10 +75,31 @@ export async function hostTask(id: string, op: string, args: Record<string, unkn
 
 const ORIGIN_TONE: Record<HostMod["origin"], "ok" | "info" | "idle" | "warn"> = { folder: "ok", server: "info", modpack: "idle", kilnwarden: "idle", kiln: "idle" };
 
-/** The newest copy of a Library entry a server can take (not a client-only one), as a ref. */
+/** The newest copy of a Library entry a server can take (a server kind, not client-only), as a ref. */
 function serverRef(e: LibraryEntry): LibraryRef | null {
+  if (!SERVER_KINDS.includes(e.kind)) return null;
   const v = [...e.versions].filter((x) => x.side !== "client").sort((a, b) => (a.imported < b.imported ? 1 : -1))[0];
   return v ? { kind: e.kind, id: e.id, version: v.version, hash: v.hash } : null;
+}
+
+/** Extracts any parts left out by a control-port `host.mods_add` task result (refused items or Docker leftOut lines). */
+function controlTaskLeftOut(tasks: (HostTask | null | undefined)[]): LeftOutPart[] {
+  const out: LeftOutPart[] = [];
+  for (const task of tasks) {
+    const res = task?.result as { refused?: { name?: string; why?: string | null }[]; leftOut?: string[] } | undefined;
+    if (!res || typeof res !== "object") continue;
+    for (const r of res.refused ?? []) {
+      const name = r.name || "mod";
+      out.push({ key: `ref:${name}:${out.length}`, name, reason: r.why ?? null, source: "refused" });
+    }
+    for (const line of res.leftOut ?? []) {
+      const sep = line.indexOf(": ");
+      const name = sep > 0 ? line.slice(0, sep) : line;
+      const reason = sep > 0 ? line.slice(sep + 2) : null;
+      out.push({ key: `lo:${line}:${out.length}`, name, reason, source: "refused" });
+    }
+  }
+  return out;
 }
 
 /** "Add from the Library": the Library's server-side mods as cards to pick (several at once). */
@@ -120,6 +144,7 @@ export function ModsCard({ id, name, status, onRestart }: { id: string; name: st
   const [removing, setRemoving] = useState<HostMod | null>(null);
   const [library, setLibrary] = useState(false);
   const [putBack, setPutBack] = useState(false);
+  const [leftOut, setLeftOut] = useState<LeftOutPart[]>([]);
   const changed = (title: string) => {
     qc.invalidateQueries({ queryKey: ck.mods(id) });
     qc.invalidateQueries({ queryKey: ck.removed(id) });
@@ -132,15 +157,23 @@ export function ModsCard({ id, name, status, onRestart }: { id: string; name: st
   };
   const addFile = async () => {
     const paths = await pickPaths({ multiple: true, kind: "addMods", title: t("servers.control.mods.addFile"), filters: [{ name: "Mods", extensions: ["kiln", "zip", "dll"] }] });
+    const left: LeftOutPart[] = [];
     for (const p of paths ?? []) {
       const r = await controlRunTask<HostTask>(() => controlUploadOp(id, p, "host.mods_add", {}, t("servers.control.mods.sending", { file: p.split(/[\\/]/).pop() ?? p })), { failed: t("servers.control.mods.failed") }).catch(() => null);
-      if (r) changed(t("servers.control.mods.added", { name: p.split(/[\\/]/).pop() ?? p }));
+      if (r) {
+        left.push(...controlTaskLeftOut([r]));
+        changed(t("servers.control.mods.added", { name: p.split(/[\\/]/).pop() ?? p }));
+      }
     }
+    if (paths?.length) setLeftOut(left);
   };
   const addLibrary = async (refs: LibraryRef[]) => {
     setLibrary(false);
     const r = await controlRunTask<HostTask[]>(() => controlModsAddLibrary(id, refs), { failed: t("servers.control.mods.failed") }).catch(() => null);
-    if (r) changed(t("servers.control.mods.addedMany", { count: refs.length }));
+    if (r) {
+      setLeftOut(controlTaskLeftOut(r));
+      changed(t("servers.control.mods.addedMany", { count: refs.length }));
+    }
   };
   const list = modOrder(mods.data ?? []);
   const have = new Set(list.map((m) => m.id));
@@ -155,6 +188,7 @@ export function ModsCard({ id, name, status, onRestart }: { id: string; name: st
           {!!removed.data?.length && <Button variant="ghost" onClick={() => setPutBack(true)} data-testid="control-mods-putback">{t("servers.control.mods.putBack", { count: removed.data.length })}</Button>}
         </>}
       </div>}>
+      <LeftOutBanner title={t("servers.control.mods.leftOutTitle", { count: leftOut.length })} parts={leftOut} testid="control-left-out" onDismiss={() => setLeftOut([])} />
       {mods.isLoading ? <Loading q={mods} /> : mods.error ? <Banner tone="err" title={t("servers.control.mods.readFailed")}>{(mods.error as { message?: string }).message}</Banner> : !list.length ? (
         <EmptyState title={t("servers.control.mods.none")} />
       ) : (
