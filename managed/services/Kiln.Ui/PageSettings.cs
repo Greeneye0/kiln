@@ -910,9 +910,10 @@ internal sealed partial class PageSettings : IKilnPage
             inSearch = search.Focused;
         }
         if (SettingsDirectory.Term(_formTerm) is var term && term != _shownTerm) TermChanged(owner.Id, term);
-        // the settings the term leaves; the inspected one stays one of them (the first shown when the filter hides it)
-        var shown = Visible(owner, Shown(owner.Fields, term), term);
-        if (_inspected is null || shown.All(f => f.Key != _inspected)) _inspected = shown.Count > 0 ? shown[0].Key : null;
+        // the settings the term leaves; the inspected one stays one of them (else the one it is under, or the first shown)
+        var shown = Visible(owner, Shown(owner.Fields, term), term, ctx);
+        if (_inspected is null || shown.All(f => f.Key != _inspected))
+            _inspected = (term.Length == 0 ? VisibleController(_inspected) : null) ?? (shown.Count > 0 ? shown[0].Key : null);
         // the box is remembered as the setting explained beside it (as the Mods page's search is as its list): the menu opened
         // again on the box itself would start typing
         if (inSearch) ctx.Focused(_inspected is { } at ? FocusKeyOf(owner, shown, at, term.Length > 0) : "back");
@@ -1118,6 +1119,8 @@ internal sealed partial class PageSettings : IKilnPage
         var y = b.ScreenY;
         var focusCaption = _focusCaption;
         _focusCaption = null;
+        var arrowTurned = _arrowTurned;
+        _arrowTurned = false;
         foreach (var group in groups)
         {
             var isOpen = IsOpen(owner.Id, group, searching);
@@ -1144,8 +1147,11 @@ internal sealed partial class PageSettings : IKilnPage
             for (var index = group.Start; index < group.End; index++)
             {
                 var f = shown[index];
-                var tiles = SettingTiles.Of(f, tileRow);
-                var second = RowNote(f, _editor.Shown(owner.Id, f), tiles) is not null || RestartBadge(ui, f, tiles, x0, x1, s) is { Beside: false };
+                var place = index < _places.Count ? _places[index] : default;
+                var inset = _tree.Any ? ArrowColumn + place.Depth * TreeIndent : 0;
+                var nameX = x0 + inset * s;
+                var tiles = SettingTiles.Of(f, tileRow - inset);
+                var second = RowNote(f, _editor.Shown(owner.Id, f), tiles) is not null || RestartBadge(ui, f, tiles, nameX, x1, s) is { Beside: false };
                 var contentH = FieldRowUnits(second, false, tiles?.Height ?? 0, g) * s;
                 var rowH = contentH + (f.Error is not null ? ErrorLine * s * g : 0);
                 if (f.Key == _reveal) revealed = (y - b.ScreenY, rowH);
@@ -1164,7 +1170,7 @@ internal sealed partial class PageSettings : IKilnPage
                     ui.DrawRect(UiLayer.Window, x0 - pad, y, x0 - pad + 2 * s, y + rowH, t[UiToken.SelectedBar]);
                 }
                 ui.DrawRect(UiLayer.Window, x0, y + rowH - 1, x1, y + rowH, t[UiToken.Rule].WithAlpha(136));
-                var (focused, hovered, rowFocusReq) = FieldRowDraw(ui, ctx, t, owner, f, tiles, x0, y, x1, contentH,
+                var (focused, hovered, rowFocusReq) = FieldRowDraw(ui, ctx, t, owner, f, tiles, place, nameX, y, x1, contentH,
                     defaultFocus && f.Key == firstEditable || f.Key == redirect);
                 focusRequested |= rowFocusReq;
                 if (rowFocusReq) _askedFocus = f.Key;
@@ -1174,7 +1180,7 @@ internal sealed partial class PageSettings : IKilnPage
                     focusedTop = y - b.ScreenY;
                     // Inserting rows before a focused controller moves its content coordinates. Offset just that
                     // movement, leaving manual scrolling and search/restore requests in control.
-                    if (!searching && _fieldMap.ByPath is not null && _lastFocus == f.Key && _focusedTop is { } previous)
+                    if (!searching && !arrowTurned && _fieldMap.ByPath is not null && _lastFocus == f.Key && _focusedTop is { } previous)
                         anchorShift = focusedTop.Value - previous;
                 }
                 if (hovered || pointerIn && pointer is { } q && q.Y >= y && q.Y < y + rowH) hoveredNow = f.Key;
@@ -1384,9 +1390,10 @@ internal sealed partial class PageSettings : IKilnPage
     // One field's row, `h` pixels tall over its error's line: its name (with its Needs restart badge beside it, and under it in
     // smaller type its note: why it is locked, when a change applies, the chosen tile's name; the badge first on that line when
     // the row is too narrow for it beside the name), its picker on the right (its tiles as Body laid them out, null for
-    // another picker), a refusal under the row. Answers whether its picker has the focus and whether the pointer is on it.
+    // another picker), a refusal under the row. x0: where its name begins; its arrow is before that (ArrowDraw). Answers whether
+    // its picker has the focus and whether the pointer is on it.
     private (bool Focused, bool Hovered, bool FocusRequested) FieldRowDraw(UiDraw ui, ShellPageContext ctx, UiTokens t, SettingsOwner owner, SettingField f,
-        SettingTileLayout? tiles, float x0, float y, float x1, float h, bool defaultFocus)
+        SettingTileLayout? tiles, RowPlace place, float x0, float y, float x1, float h, bool defaultFocus)
     {
         var s = ctx.Scale;
         var shown = _editor.Shown(owner.Id, f);
@@ -1406,6 +1413,7 @@ internal sealed partial class PageSettings : IKilnPage
         var room = x1 - x0 - cw - 24 * s;
         var label = SettingsDraw.Fit(ui, f.Label, GameTextStyle.UiBody, badge is { Beside: true } b ? room - b.Width - 12 * s : room);
         SettingsDraw.Text(ui, t, x0, ly, label, GameTextStyle.UiBody, f.Unused ? UiToken.Muted : null);
+        ArrowDraw(ui, ctx, t, owner, f, place, x0, ly + labelH / 2, y, h);
         var noteX = x0;
         if (badge is { } badgeAt)
         {

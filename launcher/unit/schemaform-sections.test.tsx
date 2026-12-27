@@ -288,3 +288,54 @@ test("conditions hide rows and whole sections by default, keeping errors and mat
   expect(bad).toContain("disabled");
   expect(row(form({ schema, values: { enabled: true } }), "other.height")).toBeDefined();
 });
+
+const rows = (html: string) => html.split('<div class="k-sform-row').slice(1).map((r) => {
+  const depth = Number(/^[^>]*--k-depth:(\d)/.exec(r)?.[1] ?? 0), arrow = /<(button|span)[^>]*class="k-sform-arrow"([^>]*)>/.exec(r);
+  const down = arrow && r.includes("lucide-chevron-down");
+  return "-".repeat(depth) + (arrow ? down ? "v" : ">" : "") + /k-sform-key">([^<]*)</.exec(r)![1];
+});
+const on = (path: string, extra = {}) => ({ type: "bool" as const, default: false, showWhen: { path, values: [true], ...extra } });
+const water = snapshot([], [
+  entry("early", on("motion")), entry("motion", { type: "bool", default: false }), entry("between"), entry("spray", on("motion")),
+  entry("drops", on("spray")), entry("tiny", on("drops")), entry("tinier", on("tiny")), entry("last"),
+]);
+const kept = (path: string, open: boolean, value: unknown) => new Map([[`shaper//${path}`, { open, at: JSON.stringify(value) }]]);
+
+test("what a setting controls is drawn under it in the class's order, two indents at most", () => {
+  expect(rows(form({ schema: water }))).toEqual([">motion", "between", "last"]);
+  expect(rows(form({ schema: water, values: { motion: true } }))).toEqual(["vmotion", "-early", "->spray", "between", "last"]);
+  expect(rows(form({ schema: water, values: { motion: true, spray: true, drops: true, tiny: true } })))
+    .toEqual(["vmotion", "-early", "-vspray", "--vdrops", "--vtiny", "--tinier", "between", "last"]);
+  expect(rows(form({ schema: water, filter: "drops" }))).toEqual(["drops"]);
+  expect(rows(form({ schema: water, filter: "s" }))).toEqual(["spray", "-drops", "last"]);
+});
+
+test("a turned arrow shows the rows greyed or puts them away, until its setting has another value", () => {
+  const peek = form({ schema: water, folds: kept("motion", true, false) });
+  expect(rows(peek)).toEqual(["vmotion", "-early", "->spray", "between", "last"]);
+  expect(row(peek, "early")).toContain("Only with Motion: On");
+  expect(rows(form({ schema: water, values: { motion: true, spray: true }, folds: kept("motion", false, true) }))).toEqual([">motion", "between", "last"]);
+  const folds = kept("motion", false, true);
+  expect(rows(form({ schema: water, folds }))).toEqual([">motion", "between", "last"]);
+  expect(folds.size).toBe(0);  // Motion changed: forgotten
+  // an error, a pending restart and a value that is no longer valid show all the same, and the arrow says so
+  const closed = { schema: water, values: { motion: true }, folds: kept("motion", false, true) };
+  expect(rows(form({ ...closed, errors: [{ path: "early", message: "no" }] }))).toEqual(["vmotion", "-early", "between", "last"]);
+  expect(rows(form({ ...closed, pending: ["spray"] }))).toEqual(["vmotion", "->spray", "between", "last"]);
+  expect(rows(form({ ...closed, values: { motion: true, early: 3 } }))).toEqual(["vmotion", "-early", "between", "last"]);
+});
+
+test("greyed rows stay under a downward arrow, a section and a controller elsewhere move nothing", () => {
+  const grey = snapshot([], [entry("seed", on("glow", { greyed: true })), entry("glow", { type: "bool", default: false })]);
+  const html = form({ schema: grey });
+  expect(rows(html)).toEqual(["vglow", "-seed"]);
+  expect(row(html, "glow")).not.toContain("aria-expanded");  // nothing it could put away
+  const gated = snapshot([{ ...section("a"), showWhen: { path: "on", values: [true] } }, section("b")], [
+    entry("on", { type: "bool", default: true }), entry("a.y", on("a.x")), entry("a.x", { type: "bool", default: true }), entry("b.z", on("on")), entry("b.w"),
+  ]);
+  expect(rows(form({ schema: gated }))).toEqual(["on", "va.x", "-a.y", "b.z", "b.w"]);
+  expect(form({ schema: gated })).toContain('class="k-sform tree"');
+  expect(form({ schema: snapshot([], [entry("a"), entry("b")]) })).toContain('class="k-sform"');
+  const circle = snapshot([], [entry("a", on("b")), entry("b", on("a")), entry("c")]);
+  expect(rows(form({ schema: circle })).map((r) => r.replace(/[->v]/g, "")).sort()).toEqual(["a", "b", "c"]);
+});

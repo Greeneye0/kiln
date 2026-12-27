@@ -350,6 +350,9 @@ public abstract partial class ConfigFile
         return first is null ? null : (first, false);
     }
 
+    /// <summary>The entry's own [ShowWhen], without those of the sections around it; null: none. (Kiln.Ui)</summary>
+    internal ConfigCondition? OwnCondition(string path) => _byPath.TryGetValue(path, out var e) ? e.Node.Condition : null;
+
     private static IEnumerable<ConfigCondition> Conditions(ConfigNode node, ConfigNode[] chain)
     {
         foreach (var s in chain)

@@ -6,10 +6,11 @@
 // words ("chatHistory": "Chat History") unless the card gives its own (`labels`).
 // A setting that is not used now ([ShowWhen], `showWhen`) is hidden, or kept greyed out with a short hint
 // (`greyed`); it follows the values in the form. A section's head opens and closes it ([Collapsed]: it starts closed) where the
-// form has more than one group. Neither changes a value; a filter shows every match, open and never left out.
+// form has more than one group. What a setting controls is drawn right under it, indented, and the setting has an arrow before
+// its name that says whether something shows there; it follows the values and can be turned. None of it changes a value; a filter shows every match, open and never left out.
 // The form never writes: it calls onChange(path, value) / onReset(path) and the page saves (config_set).
 import { ChevronDown, ChevronRight, Plus, X } from "lucide-react";
-import { Component, createRef, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Component, createRef, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { Json, SchemaSnapshot, ShowWhen, SnapshotEntry, ValidationError } from "../api/shared";
 import { rich, t as tr, useT } from "../i18n";
 import { IconButton } from "./Button";
@@ -41,8 +42,9 @@ export interface SchemaFormProps {
   folds?: SectionFolds;
 }
 
-/** Which sections are open, by "<schema id>/<section path>"; one that is not in it is as the mod wants it. */
-export type SectionFolds = Map<string, boolean>;
+/** Which sections are open, by "<schema id>/<section path>"; one that is not in it is as the mod wants it. And the arrows of
+ *  settings that were turned, by "<schema id>//<path>", with the setting's value then: with another one the arrow is by itself again. */
+export type SectionFolds = Map<string, boolean | { open: boolean; at: string }>;
 
 const DURATION = /^(\d+(\.\d+)?(ms|s|m|h|d))+$/;
 const UNITS: Record<string, number> = { ms: 0.001, s: 1, m: 60, h: 3600, d: 86400 };
@@ -121,6 +123,16 @@ function meets(e: SnapshotEntry | undefined, need: Json, v: Json): boolean {
 type Unused = { needs: ShowWhen; hidden: boolean };
 type Draft = { path: string; value: Json };
 
+/** The entry a condition names, when this form understands the condition; else null (it is ignored). */
+function controller(c: ShowWhen | undefined, entries: Map<string, SnapshotEntry>): SnapshotEntry | null {
+  if (!c || typeof c.path !== "string" || !c.path || !Array.isArray(c.values) || !c.values.length ||
+      (c.greyed !== undefined && typeof c.greyed !== "boolean")) return null;
+  const other = entries.get(c.path);
+  const type = !other ? null : other.type === "bool" ? "boolean" : ["int", "float"].includes(other.type) ? "number"
+    : ["string", "enum", "duration"].includes(other.type) ? "string" : null;
+  return other && type && c.values.every((v) => typeof v === type) ? other : null;
+}
+
 /** One lookup per form render. Unknown hints and dependency cycles leave the row usable. A dependency may have
  * its own condition, even at the end of a long chain. Resolve each path once, including its enclosing sections. */
 function conditions(schema: SchemaSnapshot, values: Json, draft?: Draft, controllers = schema.entries) {
@@ -136,13 +148,8 @@ function conditions(schema: SchemaSnapshot, values: Json, draft?: Draft, control
     rules.push(entries.get(path)?.showWhen);
     let first: Unused | null = null;
     for (const c of rules) {
-      if (!c || typeof c.path !== "string" || !c.path || !Array.isArray(c.values) || !c.values.length ||
-          (c.greyed !== undefined && typeof c.greyed !== "boolean")) continue;
-      const other = entries.get(c.path);
-      if (!other) continue;
-      const type = other.type === "bool" ? "boolean" : ["int", "float"].includes(other.type) ? "number"
-        : ["string", "enum", "duration"].includes(other.type) ? "string" : null;
-      if (!type || c.values.some((v) => typeof v !== type)) continue;
+      const other = controller(c, entries);
+      if (!c || !other) continue;
       const parent = lookup(c.path);
       if (parent === undefined) {
         visiting.delete(path);
@@ -162,6 +169,9 @@ function conditions(schema: SchemaSnapshot, values: Json, draft?: Draft, control
   return (path: string) => lookup(path) ?? null;
 }
 
+/** The value an entry shows: the one being typed or dragged, the form's, or the default. */
+const shownValue = (e: SnapshotEntry, values: Json, draft?: Draft): Json => draft?.path === e.path ? draft.value : getPath(values, e.path) ?? e.default;
+
 export function unusedFor(schema: SchemaSnapshot, values: Json, path: string): Unused | null {
   return conditions(schema, values)(path);
 }
@@ -173,7 +183,40 @@ const label = (path: string) => {
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
-interface Row { entry: SnapshotEntry; needs: ShowWhen | null }
+interface Row {
+  entry: SnapshotEntry;
+  needs: ShowWhen | null;
+  /** How many settings it is under (at most 2: further ones are not further in). */
+  depth: number;
+  /** Others are drawn under it: whether one shows now, and what a click on the arrow makes of it (null: they always show). */
+  arrow?: { shows: boolean; turn: boolean | null; applies: boolean };
+}
+
+/** A section's entries in the order the form draws them: each right after the one its own condition names (a section's
+ *  condition moves nothing), with that one's path. One whose controller is not in the section stays where it is. */
+function tree(entries: SnapshotEntry[]): { entry: SnapshotEntry; parent: string | null }[] {
+  const byPath = new Map(entries.map((e) => [e.path, e]));
+  const parents = new Map<string, string>();
+  for (const e of entries) {
+    const over = controller(e.showWhen, byPath)?.path;
+    let p = over;
+    while (p !== undefined && p !== e.path) p = parents.get(p);
+    if (over && p === undefined) parents.set(e.path, over);  // (never the last link of a circle)
+  }
+  if (!parents.size) return entries.map((entry) => ({ entry, parent: null }));
+  const under = new Map<string | null, SnapshotEntry[]>();
+  for (const e of entries) {
+    const p = parents.get(e.path) ?? null;
+    if (!under.has(p)) under.set(p, []);
+    under.get(p)!.push(e);
+  }
+  const out: { entry: SnapshotEntry; parent: string | null }[] = [];
+  const add = (p: string | null) => { for (const entry of under.get(p) ?? []) { out.push({ entry, parent: p }); add(entry.path); } };
+  add(null);
+  return out;
+}
+
+const arrowKey = (schema: SchemaSnapshot, path: string) => `${schema.id}//${path}`;
 
 type Anchor = { element: HTMLElement; path: string; top: number };
 
@@ -184,6 +227,9 @@ class FormRows extends Component<{
   unused: ReturnType<typeof conditions> | null;
   disabled?: boolean;
   reveal: (path: string) => boolean;
+  /** The rows an arrow put away, with the setting each is under. */
+  away: Map<string, string>;
+  tree: boolean;
 }> {
   private root = createRef<HTMLDivElement>();
   private waiting?: Anchor;
@@ -207,9 +253,9 @@ class FormRows extends Component<{
       const seen = new Set<string>();
       while (!seen.has(target)) {
         seen.add(target);
-        const needs = this.props.unused?.(target);
-        if (!needs) break;
-        target = needs.needs.path;
+        const over = this.props.unused?.(target)?.needs.path ?? this.props.away.get(target);
+        if (!over) break;
+        target = over;
       }
       if (target !== path && this.props.reveal(target)) { this.waiting = anchor; return; }
       this.root.current.querySelector<HTMLElement>(`[data-setting="${CSS.escape(target)}"] .k-sform-control :is(input,select,button):enabled`)?.focus();
@@ -226,14 +272,14 @@ class FormRows extends Component<{
     }
   }
 
-  render() { return <div ref={this.root} className="k-sform">{this.props.children}</div>; }
+  render() { return <div ref={this.root} className={"k-sform" + (this.props.tree ? " tree" : "")}>{this.props.children}</div>; }
 }
 
 export function SchemaForm({ schema, conditionEntries, values, onChange, onReset, errors = [], pending = [], disabled, filter, labels, optionLabels, clamp, folds }: SchemaFormProps) {
   const t = useT();
   const own = useRef<SectionFolds>(new Map());
   const open = folds ?? own.current;
-  const [, redraw] = useState(0);
+  const [turned, redraw] = useState(0);
   const [draft, setDraft] = useState<Draft>();
   const searching = !!filter?.trim();
   /** Each entry's section: the longest one it is in ("": none). */
@@ -245,23 +291,71 @@ export function SchemaForm({ schema, conditionEntries, values, onChange, onReset
   const conditional = useMemo(() => schema.entries.some((e) => e.showWhen) || (schema.sections ?? []).some((s) => s.showWhen), [schema]);
   const unusedForPath = useMemo(() => conditional ? conditions(schema, values, draft, conditionEntries) : null,
     [conditional, schema, values, draft, conditionEntries]);
-  const groups = useMemo(() => {
-    const f = filter?.trim().toLowerCase();
-    const map = new Map<string, Row[]>();
+  const sections = useMemo(() => {
+    const map = new Map<string, SnapshotEntry[]>();
     for (const e of schema.entries) {
-      if (f && !e.path.toLowerCase().includes(f) && !(e.comment ?? "").toLowerCase().includes(f)) continue;
-      const unused = unusedForPath?.(e.path);
-      if (unused?.hidden && !f && !pending.includes(e.path) && !errors.some((x) => x.path === e.path)) {
-        const v = getPath(values, e.path);
-        if (v === undefined || same(v, e.default) || !checkValue(e, v)) continue;
-      }
       const sec = sectionOf.get(e.path) ?? "";
       if (!map.has(sec)) map.set(sec, []);
-      map.get(sec)!.push({ entry: e, needs: unused?.needs ?? null });
+      map.get(sec)!.push(e);
     }
     const order = ["", ...(schema.sections ?? []).map((s) => s.path)];
-    return order.filter((s, i) => map.has(s) && order.indexOf(s) === i).map((s) => ({ section: (schema.sections ?? []).find((x) => x.path === s) ?? null, rows: map.get(s)! }));
-  }, [schema, filter, values, sectionOf, unusedForPath, pending, errors]);
+    return order.filter((s, i) => map.has(s) && order.indexOf(s) === i)
+      .map((s) => ({ section: (schema.sections ?? []).find((x) => x.path === s) ?? null, entries: tree(map.get(s)!) }));
+  }, [schema, sectionOf]);
+  const hasTree = useMemo(() => sections.some((s) => s.entries.some((e) => e.parent !== null)), [sections]);
+  const { groups, away } = useMemo(() => {
+    const f = filter?.trim().toLowerCase();
+    const away = new Map<string, string>();
+    /** The player's choice for a setting's arrow, dropped once the setting has another value. */
+    const choice = (e: SnapshotEntry) => {
+      const key = arrowKey(schema, e.path), kept = open.get(key);
+      if (typeof kept !== "object") return null;
+      if (kept.at === JSON.stringify(shownValue(e, values, draft))) return kept.open;
+      open.delete(key);
+      return null;
+    };
+    const groups = sections.map(({ section, entries }) => {
+      type State = { row: Row; drawn: boolean; open: boolean | null; away: boolean; parent?: State; shows: boolean; closable: boolean; openable: boolean; applies: boolean };
+      const states = new Map<string, State>();
+      for (const { entry: e, parent: over } of entries) {
+        const parent = over === null ? undefined : states.get(over);
+        const unused = unusedForPath?.(e.path);
+        let warns = pending.includes(e.path) || errors.some((x) => x.path === e.path);
+        if (unused?.hidden || parent) {
+          const v = getPath(values, e.path);
+          warns ||= v !== undefined && !same(v, e.default) && !!checkValue(e, v);
+        }
+        const hidden = !!unused?.hidden && !warns;
+        const row: Row = { entry: e, needs: unused?.needs ?? null, depth: 0 };
+        const s: State = { row, drawn: false, open: f ? null : choice(e), away: false, parent, shows: false, closable: false, openable: false, applies: false };
+        const always = warns || !!e.showWhen?.greyed && !hidden;
+        if (f) s.drawn = e.path.toLowerCase().includes(f) || (e.comment ?? "").toLowerCase().includes(f);
+        else if (!parent) s.drawn = !hidden;
+        else {
+          s.drawn = always || parent.drawn && (parent.open ?? (!hidden && !parent.away));
+          if (!hidden && !always && !parent.parent?.away) parent.applies = true;
+          if (s.drawn) { if (!always) parent.closable = true; }
+          else {
+            parent.openable = true;
+            if (!hidden) away.set(e.path, parent.row.entry.path);
+          }
+        }
+        s.away = s.open === null ? !!parent?.away : !s.open;
+        if (s.drawn) {
+          let p = parent;
+          while (p && !p.drawn) p = p.parent;
+          if (p) row.depth = Math.min(2, p.row.depth + 1);
+          for (p = parent; p; p = p.parent) p.shows = true;
+        }
+        states.set(e.path, s);
+      }
+      if (!f) for (const s of states.values())
+        if (s.parent) s.parent.row.arrow ??= { shows: s.parent.shows, turn: s.parent.closable ? false : s.parent.openable ? true : null, applies: s.parent.applies };
+      return { section, rows: [...states.values()].filter((s) => s.drawn).map((s) => s.row) };
+    });
+    return { groups: groups.filter((g) => g.rows.length), away };
+    // `turned`: the arrows are kept in `open`, which stays the same object
+  }, [schema, filter, values, draft, sections, unusedForPath, pending, errors, open, turned]);
 
   if (groups.length === 0) return <div className="k-empty-title">{filter ? t("ui.schemaForm.noMatch") : t("ui.schemaForm.noSettings")}</div>;
   const nameOf = (path: string) => labels?.[path] ?? label(path);
@@ -269,21 +363,30 @@ export function SchemaForm({ schema, conditionEntries, values, onChange, onReset
     const words = c.values.map((v) => typeof v === "boolean" ? t(v ? "ui.schemaForm.on" : "ui.schemaForm.off") : optionLabels?.[c.path]?.[String(v)] ?? (v === "" ? '""' : String(v)));
     return t("ui.schemaForm.needs", { setting: nameOf(c.path), value: [...new Set(words)].join(" / ") });
   };
+  const isOpen = (key: string, section?: SchemaSnapshot["sections"][number] | null) => {
+    const kept = open.get(key);
+    return typeof kept === "boolean" ? kept : section?.collapsed !== true;
+  };
+  const turn = (e: SnapshotEntry, { turn: to, applies }: NonNullable<Row["arrow"]>) => {
+    if (to === applies) open.delete(arrowKey(schema, e.path));  // as it is by itself
+    else open.set(arrowKey(schema, e.path), { open: !!to, at: JSON.stringify(shownValue(e, values, draft)) });
+    redraw((n) => n + 1);
+  };
   const reveal = (path: string) => {
     const section = sectionOf.get(path);
     if (!section || !folding || searching) return false;
     const key = `${schema.id}/${section}`;
-    if (open.get(key) ?? schema.sections.find((s) => s.path === section)?.collapsed !== true) return false;
+    if (isOpen(key, schema.sections.find((s) => s.path === section))) return false;
     open.set(key, true);
     redraw((n) => n + 1);
     return true;
   };
   return (
-    <FormRows key={schema.id} unused={unusedForPath} disabled={disabled} reveal={reveal}>
+    <FormRows key={schema.id} unused={unusedForPath} disabled={disabled} reveal={reveal} away={away} tree={hasTree}>
       {groups.map((g) => {
         const key = `${schema.id}/${g.section?.path ?? ""}`;
         const folds = !!g.section && folding && !searching;
-        const shown = !folds || (open.get(key) ?? g.section?.collapsed !== true);
+        const shown = !folds || isOpen(key, g.section);
         const title = g.section && <span className="k-sform-section-title">{g.section.path.split(".").map(label).join(" · ")}</span>;
         return (
           <div key={key} className="k-sform-section">
@@ -299,8 +402,9 @@ export function SchemaForm({ schema, conditionEntries, values, onChange, onReset
                 {!shown && <ClosedMarks rows={g.rows} values={values} errors={errors} pending={pending} />}
               </div>
             )}
-            {shown && g.rows.map(({ entry: e, needs }) => (
+            {shown && g.rows.map(({ entry: e, needs, depth, arrow }) => (
               <EntryRow key={e.path} entry={e} value={getPath(values, e.path)} onChange={onChange} onReset={onReset} disabled={disabled} needs={needs ? needsLine(needs) : undefined}
+                depth={depth} arrow={arrow} onTurn={arrow && arrow.turn !== null ? () => turn(e, arrow) : undefined}
                 preview={conditional ? setDraft : undefined}
                 error={errors.find((x) => x.path === e.path)?.message} pending={pending.includes(e.path)} name={labels?.[e.path]} optionLabels={optionLabels?.[e.path]} clamp={clamp} />
             ))}
@@ -345,9 +449,13 @@ interface RowProps {
   /** Why the setting is not used now (its line; the control is off, Reset still works); undefined: it is used. */
   needs?: string;
   preview?: (draft?: Draft) => void;
+  depth?: number;
+  arrow?: Row["arrow"];
+  /** Turns the arrow; without it the arrow only says that something shows. */
+  onTurn?: () => void;
 }
 
-function EntryRow({ entry: e, value, onChange, onReset, error, pending, disabled: off, name: given, optionLabels, clamp, needs, preview }: RowProps) {
+function EntryRow({ entry: e, value, onChange, onReset, error, pending, disabled: off, name: given, optionLabels, clamp, needs, preview, depth = 0, arrow, onTurn }: RowProps) {
   const t = useT();
   const name = given ?? label(e.path);
   const disabled = off || !!needs;
@@ -368,11 +476,18 @@ function EntryRow({ entry: e, value, onChange, onReset, error, pending, disabled
     else if (el.getAttribute("aria-describedby")?.split(/\s+/).every((x) => x.endsWith("-help") || x.endsWith("-reads") || x.endsWith("-needs")))
       el.removeAttribute("aria-describedby");
   });
+  const icon = arrow && (arrow.shows ? <ChevronDown size={16} aria-hidden /> : <ChevronRight size={16} aria-hidden />);
   return (
-    <div className={"k-sform-row" + (changed ? " changed" : "") + (shownError ? " invalid" : "") + (needs ? " unused" : "")} ref={row} data-setting={e.path}>
+    <div className={"k-sform-row" + (changed ? " changed" : "") + (shownError ? " invalid" : "") + (needs ? " unused" : "")} ref={row} data-setting={e.path}
+      style={depth ? { "--k-depth": depth } as CSSProperties : undefined}>
       <div className="k-sform-meta">
         <div className="k-sform-label">
-          <label htmlFor={id}>{name}</label>
+          {/* the click takes the focus itself (WebKit gives a clicked button none), so a row that goes never has it */}
+          {onTurn ? (
+            <button type="button" className="k-sform-arrow" aria-expanded={arrow!.shows} aria-labelledby={`${id}-name`}
+              onClick={(event) => { event.currentTarget.focus(); onTurn(); }}>{icon}</button>
+          ) : icon && <span className="k-sform-arrow">{icon}</span>}
+          <label id={`${id}-name`} htmlFor={id}>{name}</label>
           {e.requiresRestart && <span className="k-word-sm k-tone-warn" title={t("ui.schemaForm.restartTitle")}>{t("ui.schemaForm.restart")}</span>}
           {e.synced && <span className="k-word-sm k-tone-info" title={t("ui.schemaForm.syncedTitle")}>{t("ui.schemaForm.synced")}</span>}
           {pending && <span className="k-word-sm k-tone-ember" title={t("ui.schemaForm.pendingTitle")}>{t("ui.schemaForm.pending")}</span>}
