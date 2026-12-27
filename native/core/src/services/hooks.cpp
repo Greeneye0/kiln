@@ -132,32 +132,39 @@ std::string place_text(uintptr_t addr) {
     return at;
 }
 
-bool poke(uintptr_t addr, const void* bytes, size_t n) {
+// All callers hold the code registry lock. Open every page before the one copy, so a failure on a later page
+// cannot leave an unrecorded half patch. On Windows x64 a patch (at most 4096 bytes) touches at most two pages.
+// The unbounded legacy write supplies its own storage for larger ranges, before any protection changes.
+bool poke(uintptr_t addr, const void* bytes, size_t n, DWORD* scratch = nullptr) {
     if (!addr || n == 0 || n > UINTPTR_MAX - addr) return false;
-    // Region by region, each with its own protection back: VirtualProtect answers the first page's alone, and setting that
-    // back over the whole range gave every later page the first one's (a data page after code turned read-only and
-    // executable). Nothing allocates: a patch's restore (restore_patch_locked) must not fail for want of memory.
-    const uintptr_t end = addr + n;
-    for (uintptr_t at = addr; at < end;) {  // all of it committed before a byte changes, as one VirtualProtect required
-        MEMORY_BASIC_INFORMATION mbi{};
-        if (!VirtualQuery(reinterpret_cast<void*>(at), &mbi, sizeof mbi) || mbi.State != MEM_COMMIT) return false;
-        at = reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize;
+    constexpr uintptr_t page = 4096;
+    const uintptr_t first = addr & ~(page - 1);
+    const size_t count = (addr + n - 1 - first) / page + 1;
+    DWORD local[2];
+    if (!scratch && count > 2) return false;
+    DWORD* old = scratch ? scratch : local;
+    size_t open = 0;
+    while (open < count && VirtualProtect(reinterpret_cast<void*>(first + open * page), page,
+                                          PAGE_EXECUTE_READWRITE, &old[open]))
+        ++open;
+    bool ok = false;
+    if (open == count) {
+        ok = seh::copy(reinterpret_cast<void*>(addr), bytes, n);
+        FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(addr), n);
     }
-    for (uintptr_t at = addr; at < end;) {
-        MEMORY_BASIC_INFORMATION mbi{};
-        if (!VirtualQuery(reinterpret_cast<void*>(at), &mbi, sizeof mbi)) return false;
-        const uintptr_t stop = std::min(reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize, end);
-        const size_t part = static_cast<size_t>(stop - at);
-        DWORD old = 0;
-        if (!VirtualProtect(reinterpret_cast<void*>(at), part, PAGE_EXECUTE_READWRITE, &old)) return false;
-        const bool ok = seh::copy(reinterpret_cast<void*>(at), static_cast<const uint8_t*>(bytes) + (at - addr), part);
-        FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(at), part);
+    while (open) {
+        --open;
         DWORD tmp = 0;
-        VirtualProtect(reinterpret_cast<void*>(at), part, old, &tmp);
-        if (!ok) return false;
-        at = stop;
+        VirtualProtect(reinterpret_cast<void*>(first + open * page), page, old[open], &tmp);
     }
-    return true;
+    return ok;
+}
+
+bool poke_raw(uintptr_t addr, const void* bytes, size_t n) {
+    if (n <= 4096) return poke(addr, bytes, n);
+    if (!addr || n > UINTPTR_MAX - addr) return false;
+    std::vector<DWORD> scratch(n / 4096 + 2);
+    return poke(addr, bytes, n, scratch.data());
 }
 
 // write() has no owner: its refusals count as this requester's.
@@ -368,7 +375,7 @@ KilnResult write_bytes(uintptr_t addr, const void* src, size_t n, KilnOwner requ
         auto code_guard = code::registry().lock();
         if (protected_refusal("write", requester ? requester : kNoOwner, addr, n)) return KILN_ERR_UNAVAILABLE;
         if (before && !copy_bytes(before->data(), addr, n)) before->clear();
-        const bool ok = poke(addr, src, n);
+        const bool ok = poke_raw(addr, src, n);
         code::registry().touch_locked();  // not a patch: its bytes stay unowned (FOREIGN); a failed copy may have changed some
         return ok ? KILN_OK : KILN_ERR_NOT_FOUND;
     });

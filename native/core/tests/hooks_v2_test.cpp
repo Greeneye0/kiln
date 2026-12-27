@@ -860,9 +860,6 @@ void test_code_inspection() {
     check(polls > 0 && bad == 0, "a poller sees only ORIGINAL or MANAGED while patches and links come and go 1000 times");
 }
 
-// The range limit on the real members: exactly KILN_HOOKS_CODE_RANGE_MAX (64 KiB) is accepted; one byte more is refused
-// with nothing written, and the generation and the remembered range are left alone. game_code_filler makes the
-// test's code section longer than that.
 // write() across two pages of different protections gives each page its own back: VirtualProtect answers the first
 // page's alone, and that set back over the whole range turned a data page after code read-only and executable.
 void test_write_across_pages() {
@@ -884,6 +881,9 @@ void test_write_across_pages() {
     VirtualFree(mem, 0, MEM_RELEASE);
 }
 
+// The range limit on the real members: exactly KILN_HOOKS_CODE_RANGE_MAX (64 KiB) is accepted; one byte more is refused
+// with nothing written, and the generation and the remembered range are left alone. game_code_filler makes the
+// test's code section longer than that.
 void test_code_range_limit() {
     std::puts("-- original code: a range of exactly 64 KiB is accepted, one byte more is refused");
     constexpr size_t cap = KILN_HOOKS_CODE_RANGE_MAX;
