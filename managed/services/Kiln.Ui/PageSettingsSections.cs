@@ -31,16 +31,27 @@ internal sealed partial class PageSettings
     private readonly List<SettingField> _drawn = [];
     private IReadOnlyList<SettingField> _visible = [];
     private string? _openFor;  // a setting the form is opened on: its section opens
+    private string? _focusCaption;
     private (string Owner, string File) _valuesOf;
     private Func<string, object?>? _valueOf;
 
     private void ForgetSections()
     {
         _sections.Clear();
+        ReleaseSectionFields();
+    }
+
+    // The last set of fields can refer to a mod's config class. Keep only the player's choices across visits.
+    private void ReleaseSectionFields()
+    {
         _groups = (null, []);
         _fieldMap = default;
         _unused.Clear();
+        _drawn.Clear();
         _visible = [];
+        _shown = (null, "", [], null);
+        _formPlan = [];
+        _lastCaption = _focusCaption = null;
         _openFor = null;
     }
 
@@ -59,9 +70,9 @@ internal sealed partial class PageSettings
         var captions = 0;
         string? last = null;
         foreach (var f in owner.Fields)
-            if (f.Section is { } sec && sec != last)
+            if (f.Section is not null && (f.SectionId ?? f.Section) != last)
             {
-                last = sec;
+                last = f.SectionId ?? f.Section;
                 captions++;
             }
         _fieldMap = (owner.Fields, byPath, captions);
@@ -78,7 +89,7 @@ internal sealed partial class PageSettings
         MapFields(owner);
         _valuesOf = (owner.Id, needs.File.Id);
         if (needs.File.UnmetCondition(needs.Path, _valueOf ??= ShownValue) is not { } unmet) return f;
-        hide = unmet.Hide;
+        hide = unmet.Hide && f.Error is null && !f.RestartPending;
         if (f.Locked is not null) return f;
         var by = _fieldMap.ByPath!.GetValueOrDefault((needs.File.Id, unmet.Needs.Path));
         if (_unused.TryGetValue(f.Key, out var had) && ReferenceEquals(had.Of, f) && ReferenceEquals(had.By, by) && ReferenceEquals(had.Needs, unmet.Needs))
@@ -121,7 +132,8 @@ internal sealed partial class PageSettings
         {
             var first = shown[start];
             var end = start + 1;
-            while (end < shown.Count && (shown[end].Section is null || shown[end].Section == first.Section)) end++;
+            while (end < shown.Count && (shown[end].Section is null ||
+                   (shown[end].SectionId ?? shown[end].Section) == (first.SectionId ?? first.Section))) end++;
             var id = first.SectionId ?? first.Section ?? "";
             for (var n = 2; !ids.Add(id); n++) id = (first.SectionId ?? first.Section ?? "") + "#" + n.ToString(CultureInfo.InvariantCulture);
             var closes = first.Section is not null && _fieldMap.Captions > 1 && (EverySectionCloses || first.SectionStartsClosed);
@@ -144,9 +156,11 @@ internal sealed partial class PageSettings
     }
 
     // a jump to a setting (a focus target, the match the player went to, the setting a form is opened on) opens its section
-    private void OpenSectionOf(string ownerId, FieldGroup[] groups, IReadOnlyList<SettingField> shown, string? key)
+    private bool OpenSectionOf(string ownerId, FieldGroup[] groups, IReadOnlyList<SettingField> shown, string? key)
     {
-        if (key is not null && GroupOf(groups, shown, key) is { } g && !IsOpen(ownerId, g, false)) _sections[(ownerId, g.Id)] = true;
+        if (key is null || GroupOf(groups, shown, key) is not { } g || IsOpen(ownerId, g, false)) return false;
+        _sections[(ownerId, g.Id)] = true;
+        return true;
     }
 
     // what the menu remembers as focused for the setting explained: its row, or its section's caption while that is closed
@@ -197,6 +211,7 @@ internal sealed partial class PageSettings
         if (!pressed) return it.Focused;
         _editor.Flush(_target, ctx.NowMs);  // a value being typed in it applies, as when its box loses the focus
         _sections[(owner.Id, g.Id)] = !open;
+        if (open && !it.Focused) _focusCaption = g.FocusKey;
         ctx.Focused(g.FocusKey);
         UiGameLook.PlaySound(open ? UiSound.Close : UiSound.Open);
         return true;

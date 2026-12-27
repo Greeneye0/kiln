@@ -30,8 +30,22 @@ public sealed class OneLampConfig
     [Collapsed] public LampSection Only { get; set; } = new();
 }
 
+public sealed class DraftConfig
+{
+    public string Mode { get; set; } = "plain";
+    [ShowWhen(nameof(Mode), "custom")] public bool Custom { get; set; }
+}
+
 public sealed unsafe partial class SettingsRestoreAndHistoryTests
 {
+    private static readonly List<string> Marks = [];
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static void LampDivider(NativeStr label, NativeStr mark)
+    {
+        if (_inBodyChild) Marks.Add(mark.ToString().Trim());
+    }
+
     private const string LampMod = "lamp-mod";
     private readonly List<string> _selectables = [];
     private string? _press;
@@ -69,6 +83,8 @@ public sealed unsafe partial class SettingsRestoreAndHistoryTests
 
     private void LampFrame(PageSettings page, ShellPageContext ctx)
     {
+        Marks.Clear();
+        _table->Divider = &LampDivider;
         _selectables.Clear();
         DrawFrame(page, ctx, ctx.NowMs + 300);
         Assert.Null(page.Failed);
@@ -84,6 +100,118 @@ public sealed unsafe partial class SettingsRestoreAndHistoryTests
     private static string Head(string section) => "##section:" + LampMod + "/" + section;
     private bool Greyed(string path) => _selectables.Contains(Row(path));
     private static bool Changeable(string path) => DrawnFieldIds.Contains(Row(path));
+
+    [Fact]
+    public void Two_configs_with_the_same_caption_fold_independently()
+    {
+        var (page, ctx, config, _, mod) = OpenLamps<OneLampConfig>();
+        try
+        {
+            var before = HostAccess.Current;
+            HostAccess.Current = mod;
+            ConfigFile other;
+            try { other = Config.Register<OneLampConfig>(ConfigKind.Client); }
+            finally { HostAccess.Current = before; }
+            var source = new FakeOwnerSource(LampMod, "Lamps", () => ConfigFields.Of([config, other]));
+            page.SourceOf = _ => source;
+            LampFrame(page, ctx);
+            Assert.Contains(Head("only"), _selectables);
+            var second = "##section:" + other.Id + "/only";
+            Assert.Contains(second, _selectables);
+            _press = second;
+            LampFrame(page, ctx);
+            LampFrame(page, ctx);
+            Assert.False(Changeable("only.ownLook"));
+            Assert.Contains("##" + other.Id + "/only.ownLook", DrawnFieldIds);
+        }
+        finally { CloseLamps(mod); }
+    }
+
+    [Fact]
+    public void A_closed_section_marks_errors_and_restarts_even_when_the_setting_would_be_hidden()
+    {
+        var (page, ctx, config, _, mod) = OpenLamps<LampConfig>();
+        try
+        {
+            config.Set("second.glow", true);
+            LampFrame(page, ctx);
+            Assert.DoesNotContain("Modified", Marks);
+            var source = new FakeOwnerSource(LampMod, "Lamps", () => ConfigFields.Of([config])
+                .Select(f => f.Key == LampMod + "/second.glow" ? f with { Error = "no", RequiresRestart = true, Active = false } : f).ToArray());
+            page.SourceOf = _ => source;
+            LampFrame(page, ctx);
+            Assert.Contains("Invalid value · Needs restart", Marks);
+            _press = Head("second");
+            LampFrame(page, ctx);
+            LampFrame(page, ctx);
+            Assert.True(Greyed("second.glow")); // the warning stays readable after opening it
+            Assert.False(Changeable("second.glow"));
+        }
+        finally { CloseLamps(mod); }
+    }
+
+    [Fact]
+    public void Closing_over_the_focused_control_hands_keyboard_focus_to_its_caption()
+    {
+        var (page, ctx, _, _, mod) = OpenLamps<LampConfig>();
+        try
+        {
+            _focusFieldId = Row("first.ownLook");
+            LampFrame(page, ctx);
+            _lastFocusedWidgetId = null;
+            _press = Head("first");
+            LampFrame(page, ctx);
+            _focusFieldId = null;
+            LampFrame(page, ctx);
+            Assert.Equal("section:" + LampMod + "/first", ctx.Nav.Remembered(ShellSection.Settings, "owner:" + LampMod));
+            Assert.Equal(Head("first"), _lastFocusedWidgetId);
+        }
+        finally { CloseLamps(mod); }
+    }
+
+    [Fact]
+    public void Jumping_into_a_closed_section_reveals_the_target_even_with_saved_scroll()
+    {
+        var (page, ctx, _, _, mod) = OpenLamps<LampConfig>();
+        try
+        {
+            _bodyWindowH = 100;
+            LampFrame(page, ctx);
+            ctx.Nav.Focused("field:" + LampMod + "/second.ownLook");
+            ctx.Nav.Close();
+            LampFrame(page, ctx);
+            page.Hidden();
+            ctx.Nav.Open(ShellSection.Settings);
+            Frames(page, ctx, 7);
+            Assert.True(_bodyScrollY > 100, $"scroll stayed at {_bodyScrollY}");
+            Assert.Equal(LampMod + "/second.ownLook", page.Inspected);
+        }
+        finally { CloseLamps(mod); }
+    }
+
+    [Fact]
+    public void A_server_lock_temporarily_overrides_a_draft_for_display_without_changing_the_file()
+    {
+        var (page, ctx, config, source, mod) = OpenLamps<DraftConfig>();
+        try
+        {
+            var before = File.ReadAllText(config.FilePath);
+            var mode = source.Owner().Fields[0];
+            LampFrame(page, ctx); // enter the form before starting a gesture in it
+            page.Editor.Change(page.Target, LampMod, mode, "custom", true, ctx.NowMs);
+            using var state = System.Text.Json.JsonDocument.Parse("""{"mode":"plain"}""");
+            config.ApplyServerValues(state.RootElement, all: true);
+            Assert.Equal("plain", page.Editor.Shown(LampMod, source.Owner().Fields[0]));
+            LampFrame(page, ctx);
+            Assert.True(Greyed("custom"));
+            Assert.Equal("plain", page.Editor.Shown(LampMod, source.Owner().Fields[0]));
+            config.ClearServerValues();
+            Assert.Equal("custom", page.Editor.Shown(LampMod, source.Owner().Fields[0]));
+            page.Editor.Cancel(page.Target, LampMod, mode.Key);
+            Assert.Equal(before, File.ReadAllText(config.FilePath));
+        }
+        finally { CloseLamps(mod); }
+    }
 
     [Fact]
     public void A_setting_that_is_not_used_is_greyed_out_with_its_line_and_follows_the_value_shown()

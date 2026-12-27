@@ -473,7 +473,7 @@ internal sealed class SettingsEditor
 
     /// <summary>The value to show for a field: the held one while its gesture runs.</summary>
     public object? Shown(string owner, SettingField f) =>
-        _held is { } h && h.Owner == owner && h.Key == f.Key ? h.Value : f.Value;
+        _held is { } h && h.Owner == owner && h.Key == f.Key && (f.Editable || f.Unused) ? h.Value : f.Value;
 
     /// <summary>A gesture of this field is held.</summary>
     public bool Holding(string owner, string key) => _held is { } h && h.Owner == owner && h.Key == key;
