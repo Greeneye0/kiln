@@ -312,7 +312,9 @@ internal static unsafe class CharacterEditorRuntime
             if (characterId == Guid.Empty || overlay.IsEmpty) return;
             try
             {
-                var existing = CharacterSidecar.Load(characterId);
+                // held by another program: its revision is not known, and a lower one would lose to every server's copy
+                if (CharacterSidecar.TryLoad(characterId) is not { } existing)
+                    throw new IOException("the character's file is held by another program");
                 var element = JsonSerializer.SerializeToElement(overlay, OverlayJsonOptions);
                 var changes = new Dictionary<string, Dictionary<string, JsonElement?>>(StringComparer.Ordinal)
                 {

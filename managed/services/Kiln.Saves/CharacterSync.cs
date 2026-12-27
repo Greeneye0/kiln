@@ -126,6 +126,9 @@ internal static class CharacterSync
         public readonly string Name = name;
         public NetPeer? Peer;
         public bool Local, HelloTried, HelloSent, Speaks, Offered;
+        /// <summary>This machine's player: their file is held by another program and could not be read yet. Until it could be,
+        /// the visit knows nothing of it and writes nothing to it.</summary>
+        public bool SidecarDue;
         public uint Handle;
         public bool ServerOwned, ValuesOffered;
         public PartRule? ImportRule;
@@ -222,7 +225,8 @@ internal static class CharacterSync
     {
         if (!_started || ServerCharacters.Status is { Requested: true, Enabled: false }) return false;
         if (!Sessions.TryGetValue(player.Value, out var s)) return true;  // not looked at yet: within a second of joining
-        if (s.ServerOwned || s.Local || s.Offered || _channel is null || !(s.ProgressAllowed || s.StorageTrusted)) return false;
+        if (s.Local) return s.SidecarDue && !s.StorageWindow.Missed;
+        if (s.ServerOwned || s.Offered || _channel is null || !(s.ProgressAllowed || s.StorageTrusted)) return false;
         return !s.StorageWindow.Missed && !(Network.PeerOf(s.Entity) is { State: NetPeerState.Ready } peer && !peer.HasChannel(ChannelName));
     }
 
@@ -287,6 +291,7 @@ internal static class CharacterSync
                 if (s.ServerOwned) s.HelloWindow.Poll(Clock(), false);  // only its time counts: no hello goes to a vanilla peer
                 if (_channel is not null && peer is { State: NetPeerState.Ready } && !vanilla) Greet(s, peer);
             }
+            else if (s.SidecarDue) OfferHeldSidecar(s);
             RestoreStorage(s);
         }
     }
@@ -309,9 +314,28 @@ internal static class CharacterSync
     /// <summary>A hosted game: this machine's player. Client and server are one process, so the sidecar is read directly.</summary>
     private static void OfferSidecar(Session s)
     {
-        var file = CharacterSidecar.Load(s.Key.Id);
+        if (CharacterSidecar.TryLoad(s.Key.Id) is not { } file)
+        {
+            // Not an empty offer: this world would take the character for one that has nothing (or only its older copy here),
+            // and its next save would put that over the file.
+            if (!s.SidecarDue)
+                SavesRuntime.Log(LogLevel.Warn, $"characters: {s}: another program holds its sidecar; it is read as soon as it can be, and nothing is written to it before");
+            s.SidecarDue = true;
+            return;
+        }
+        s.SidecarDue = false;
         var r = Decide(s, file.Revision, file.Mods);
         SavesRuntime.Log(LogLevel.Info, $"characters: {s}: its sidecar (revision {file.Revision}): {r.Reason}");
+    }
+
+    /// <summary>The file could not be read when the visit began: tried again at every check. As for a joined player whose offer
+    /// does not come, the extra storage waits fifteen seconds for it; after that the world's own copy is used, and what is read
+    /// later counts as a late offer (<see cref="Decide"/>).</summary>
+    private static void OfferHeldSidecar(Session s)
+    {
+        OfferSidecar(s);
+        if (s.SidecarDue && s.StorageWindow.Poll(Clock(), false))
+            SavesRuntime.Log(LogLevel.Warn, $"player-storage: {s}: its sidecar could not be read for 15 seconds; using this world's copy, one read later is not loaded this session");
     }
 
     /// <summary>Says hello to a ready Kiln peer: without it the client offers nothing. While the offer window is open (a
@@ -931,7 +955,19 @@ internal static class CharacterSync
             SavesRuntime.Log(LogLevel.Info, $"characters: this server keeps its own copy of character {m.Character}'s progress; your sidecar stays as it is");
             return;
         }
-        var file = CharacterSidecar.Load(m.Character);
+        if (OfferOf(m) is { } offer) ctx.Reply(offer);
+    }
+
+    /// <summary>What this machine keeps of the character, for the server that asked. Null: no answer.</summary>
+    internal static CharOffer? OfferOf(CharHello m)
+    {
+        if (CharacterSidecar.TryLoad(m.Character) is not { } file)
+        {
+            // Not an empty offer: the server would take the character for one that has nothing, and its updates would put that
+            // over the file. Without an answer it asks again (Greet), and sends no updates before.
+            SavesRuntime.Log(LogLevel.Warn, $"characters: character {m.Character}: another program holds its sidecar, so nothing is offered yet; it stays as it is");
+            return null;
+        }
         var mods = new Dictionary<string, Dictionary<string, JsonElement>>(StringComparer.Ordinal);
         var allowed = m.ImportMods?.ToHashSet(StringComparer.Ordinal);
         long size = 0;
@@ -945,10 +981,10 @@ internal static class CharacterSync
         {
             // No answer: the server treats this client like a vanilla one and leaves the sidecar alone.
             SavesRuntime.Log(LogLevel.Warn, $"characters: character {m.Character}: the sidecar has {size} bytes, this server takes {m.MaxBytes}: not offered");
-            return;
+            return null;
         }
         SavesRuntime.Log(LogLevel.Info, $"characters: joined as character {m.Character}: offering revision {file.Revision}, {mods.Count} mod(s) (the server has revision {m.Revision})");
-        ctx.Reply(new CharOffer(m.Character, file.Revision, mods));
+        return new CharOffer(m.Character, file.Revision, mods);
     }
 
     private static void OnResult(CharResult m, NetContext ctx)
@@ -1065,6 +1101,14 @@ internal static class CharacterSidecar
     /// its <c>.prev</c>.</summary>
     public static Contents Load(Guid id) => Load(id, out _);
 
+    /// <summary>As <see cref="Load"/>, but null while the file is there and can't be read (another program holds it). Who offers
+    /// it to a world, or writes back what it read, must not take such a file for an empty one.</summary>
+    internal static Contents? TryLoad(Guid id)
+    {
+        var read = Load(id, out var unreadable);
+        return unreadable ? null : read;
+    }
+
     /// <param name="unreadable">The file is there but could not be read (another program holds it): the contents are empty,
     /// not what it holds, and are not kept as such (read again next time).</param>
     private static Contents Load(Guid id, out bool unreadable)
@@ -1084,6 +1128,7 @@ internal static class CharacterSidecar
 
     private static readonly TimeSpan HeldWait = TimeSpan.FromMilliseconds(500);
     private static readonly HashSet<string> Held = new(StringComparer.Ordinal);  // waited for in vain: not waited for again until it was read
+    private static readonly HashSet<string> Said = new(StringComparer.Ordinal);  // under Held: the log has a line about it since it was last read
 
     /// <summary>The file's bytes. A program that only looks (a virus scan, a sync) holds a file for a moment, and a character
     /// whose data can't be read starts this visit without it: so half a second is waited, once.</summary>
@@ -1095,7 +1140,11 @@ internal static class CharacterSidecar
                 using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                 var bytes = new byte[file.Length];
                 file.ReadExactly(bytes);
-                lock (Held) Held.Remove(path);
+                lock (Held)
+                {
+                    Held.Remove(path);
+                    Said.Remove(path);
+                }
                 return bytes;
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -1130,15 +1179,18 @@ internal static class CharacterSidecar
                     }
                 return new Contents(doc["revision"]?.GetValue<long>() ?? 0, mods);
             }
-            catch (Exception e) when (p == path && e is IOException or UnauthorizedAccessException)
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
                 // held by another program for a moment (a virus scan, a sync): not empty, and not its older .prev either,
-                // which lacks the newest changes; a merge onto either would be written over the file
-                SavesRuntime.Log(LogLevel.Warn, $"characters: {Path.GetFileName(p)} could not be read: {e.Message}");
+                // which lacks the newest changes; a merge onto either would be written over the file. The same for a held
+                // .prev of a file that is gone or damaged: it is all that is left of the character's data
+                bool first;
+                lock (Held) first = Said.Add(p);
+                SavesRuntime.Log(first ? LogLevel.Warn : LogLevel.Debug, $"characters: {Path.GetFileName(p)} could not be read: {e.Message}");
                 unreadable = true;
                 break;
             }
-            catch (Exception e) when (e is IOException or JsonException or InvalidOperationException or FormatException or UnauthorizedAccessException)
+            catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException)
             {
                 SavesRuntime.Log(LogLevel.Warn, $"characters: {Path.GetFileName(p)} is unusable: {e.Message}");
             }

@@ -137,6 +137,7 @@ internal static class ModValuesService
         _ticks++;
         Safe("the server role", ServerRoleStep);
         if (_ticks % 25 == 0) Safe("reading mod-values/*.json", ModValuesAuthoring.Poll);
+        Safe("offering the carried values", ModValuesClient.OfferHeld);
         if (!ModValuesCaps.ServerRole)
         {
             ModValuesClient.ClientTick();
