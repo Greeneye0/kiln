@@ -1,4 +1,5 @@
 #nullable enable
+Kiln.TestKit.KilnHarness.SetMenuAccess(Kiln.WorldAccess access) -> void
 Kiln.TestKit.FakeRenderTexture
 Kiln.TestKit.FakeRenderTexture.<Clone>$() -> Kiln.TestKit.FakeRenderTexture!
 Kiln.TestKit.FakeRenderTexture.Content.get -> Kiln.RenderTextureContent

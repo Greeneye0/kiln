@@ -14,6 +14,19 @@ public enum WorldMode
     Hosted = 2,
 }
 
+/// <summary>Who can join a world, as set on the player's Session Mode screen. Since 1.0.</summary>
+public enum WorldAccess
+{
+    /// <summary>No one can join. To play alone use <see cref="WorldMode.Offline"/>.</summary>
+    Offline = 0,
+    /// <summary>Only invited players. The game still supports this choice but its menu no longer shows it.</summary>
+    InviteOnly = 1,
+    /// <summary>The player's friends can join.</summary>
+    Friends = 2,
+    /// <summary>Anyone can join, subject to the world's own rules.</summary>
+    Public = 3,
+}
+
 /// <summary>A menu request's immediate answer, or its latest outcome in <see cref="Client.Sessions.Result"/>.</summary>
 public enum MenuResult
 {
@@ -45,6 +58,8 @@ public enum MenuResult
     ModUnloaded,
     /// <summary>Join must run inside a menu callback.</summary>
     WrongThread,
+    /// <summary>The game could not save the requested access. If Offline, choose Friends or Public in Session Mode first.</summary>
+    AccessUnavailable,
 }
 
 /// <summary>A world or character in the game's save list. Since 1.0.</summary>
@@ -74,14 +89,14 @@ public static unsafe partial class Client
         }
 
         [StructLayout(LayoutKind.Sequential)]
-        private struct Slot
+        internal struct Slot
         {
             internal ushort Id, Length;
             internal fixed byte Name[256];
         }
 
         [StructLayout(LayoutKind.Sequential)]
-        private struct State
+        internal struct State
         {
             internal uint Size;
             internal byte Ready, Busy, Result, Error;
@@ -89,6 +104,7 @@ public static unsafe partial class Client
             internal byte Mode, Worlds, Characters, Reserved;
             internal fixed byte Server[64];
             internal Slot* Slots;
+            internal byte Access, LastAccess;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -101,6 +117,7 @@ public static unsafe partial class Client
             internal delegate* unmanaged[Cdecl]<ulong, uint> Cancel;
             internal delegate* unmanaged[Cdecl]<ulong, void*, ulong*, int> Add;
             internal delegate* unmanaged[Cdecl]<ulong, ulong, int> Remove;
+            internal delegate* unmanaged[Cdecl]<ulong, ushort, ushort, byte, byte, uint> StartWithAccess;
         }
 
         private static Table* _api;
@@ -108,8 +125,9 @@ public static unsafe partial class Client
         {
             get
             {
-                var t = _api != null ? _api : (_api = Services.Get<Table>("kiln.ui.sessions", 1));
-                return t != null && t->Header.Size >= sizeof(Table) ? t : null;
+                // The original v1 table ends at Remove. Check the appended action separately.
+                var t = _api != null ? _api : (_api = (Table*)Services.Get<ServiceHeader>("kiln.ui.sessions", 1));
+                return t != null && t->Header.Size >= sizeof(Table) - sizeof(nint) ? t : null;
             }
         }
 
@@ -119,6 +137,7 @@ public static unsafe partial class Client
                 return new State { Result = (byte)MenuResult.ModUnloaded };
             var t = Api;
             var s = new State { Size = (uint)sizeof(State), Slots = slots };
+            if (t != null && t->Header.Size < sizeof(Table)) s.Size = (uint)sizeof(State) - sizeof(ulong);
             if (t == null || t->Read == null || t->Read(owner.Owner, &s) != 0) return default;
             s.Slots = null;
             return s;
@@ -163,6 +182,24 @@ public static unsafe partial class Client
                 return s.World == 0 ? null : (WorldMode)s.Mode;
             }
         }
+        /// <summary>The player's Session Mode at the last menu read, including Offline. Null until known.</summary>
+        [AnyThread] public static WorldAccess? Access
+        {
+            get
+            {
+                var s = Read();
+                return s.Size >= sizeof(State) && s.Access <= (byte)WorldAccess.Public ? (WorldAccess)s.Access : null;
+            }
+        }
+        /// <summary>Access used for the last successful hosted start. Null for older history or if unknown.</summary>
+        [AnyThread] public static WorldAccess? LastAccess
+        {
+            get
+            {
+                var s = Read();
+                return s.Size >= sizeof(State) && s.LastAccess is >= 1 and <= 3 ? (WorldAccess)s.LastAccess : null;
+            }
+        }
         /// <summary>Existing local and cloud worlds. Empty while the menu loads them.</summary>
         [AnyThread] public static IReadOnlyList<MenuSave> Worlds => List(false);
         /// <summary>Existing local and cloud characters. Empty while the menu loads them.</summary>
@@ -205,14 +242,21 @@ public static unsafe partial class Client
         }
 
         /// <summary>Start an existing world with a character from the lists. Pending means selection has started.
-        /// Never leaves a running game. The game handles loading and errors.</summary>
+        /// Hosted play saves the requested access, defaulting to the player's choice or Friends when Offline.
+        /// Offline play leaves that choice alone. Never leaves a running game.</summary>
         [AnyThread]
-        public static MenuResult StartWorld(ushort world, ushort character, WorldMode mode)
+        public static MenuResult StartWorld(ushort world, ushort character, WorldMode mode, WorldAccess? access = null)
         {
             if (!ModContext.TryCaller("Client.Sessions.StartWorld", null, out var owner) || owner == null) return MenuResult.ModUnloaded;
             var t = Api;
-            if (t == null || t->Start == null) return MenuResult.Unavailable;
-            if (mode is not (WorldMode.Offline or WorldMode.Hosted)) return MenuResult.Invalid;
+            if (t == null) return MenuResult.Unavailable;
+            if (mode is not (WorldMode.Offline or WorldMode.Hosted) ||
+                access is not (null or WorldAccess.Friends or WorldAccess.Public or WorldAccess.InviteOnly)) return MenuResult.Invalid;
+            if (t->Header.Size >= sizeof(Table) && t->StartWithAccess != null)
+                return (MenuResult)t->StartWithAccess(owner.Owner, world, character, (byte)mode,
+                    access is { } choice ? (byte)choice : byte.MaxValue);
+            if (t->Start == null) return MenuResult.Unavailable;
+            if (mode == WorldMode.Hosted && access != null) return MenuResult.AccessUnavailable;
             return (MenuResult)t->Start(owner.Owner, world, character, (byte)mode);
         }
 

@@ -10,6 +10,42 @@ namespace Kiln.TestKit.Tests;
 
 public sealed unsafe class ClientViewsFakeTests
 {
+    private sealed class MenuMod : Mod;
+
+    [Fact]
+    public void Hosted_starts_keep_the_players_access_or_save_the_requested_choice()
+    {
+        using var h = new KilnHarness();
+        var mod = h.Load<MenuMod>(new ModManifest("menu-mod"));
+        h.Step();
+        h.SetMenuAccess(WorldAccess.Offline);
+        h.As(mod, () =>
+        {
+            Assert.Equal(WorldAccess.Offline, Client.Sessions.Access);
+            Assert.Null(Client.Sessions.LastAccess);
+            Assert.Equal(MenuResult.Invalid, Client.Sessions.StartWorld(1, 1, WorldMode.Hosted, WorldAccess.Offline));
+            Assert.Equal(MenuResult.Pending, Client.Sessions.StartWorld(258, 4, WorldMode.Hosted));
+        });
+        h.Step();
+        h.As(mod, () =>
+        {
+            Assert.Equal(MenuResult.Started, Client.Sessions.Result);
+            Assert.Equal(WorldAccess.Friends, Client.Sessions.Access);
+            Assert.Equal(WorldAccess.Friends, Client.Sessions.LastAccess);
+            Assert.Equal(MenuResult.Pending, Client.Sessions.StartWorld(1, 1, WorldMode.Hosted, WorldAccess.Public));
+        });
+        h.SetMenuAccess(WorldAccess.InviteOnly);
+        h.Step();
+        h.As(mod, () =>
+        {
+            Assert.Equal(MenuResult.SelectionChanged, Client.Sessions.Result);
+            Assert.Equal(WorldAccess.InviteOnly, Client.Sessions.Access);
+            Assert.Equal(MenuResult.Pending, Client.Sessions.StartWorld(1, 1, WorldMode.Hosted, WorldAccess.Public));
+        });
+        h.Step();
+        h.As(mod, () => Assert.Equal(WorldAccess.Public, Client.Sessions.LastAccess));
+    }
+
     private const long S = 1_000_000_000L;
 
     private static int SizeOf(Type anchor, string name) =>
