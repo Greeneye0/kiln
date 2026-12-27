@@ -178,3 +178,203 @@ Kiln.MapCanvasStatus.RotationUnavailable = 11 -> Kiln.MapCanvasStatus
 Kiln.MapCanvasView.Rotation.get -> double
 Kiln.MapCanvasView.Rotation.init -> void
 static Kiln.Map.CanvasRotationAvailable.get -> bool
+const Kiln.MapMarkerPick.MaxRadius = 1000 -> double
+Kiln.MapArrowTint
+Kiln.MapArrowTint.<Clone>$() -> Kiln.MapArrowTint!
+Kiln.MapArrowTint.Deconstruct(out Kiln.Color? Own, out Kiln.Color? Others) -> void
+Kiln.MapArrowTint.Equals(Kiln.MapArrowTint? other) -> bool
+Kiln.MapArrowTint.MapArrowTint(Kiln.Color? Own = null, Kiln.Color? Others = null) -> void
+Kiln.MapArrowTint.Others.get -> Kiln.Color?
+Kiln.MapArrowTint.Others.init -> void
+Kiln.MapArrowTint.Own.get -> Kiln.Color?
+Kiln.MapArrowTint.Own.init -> void
+Kiln.MapCard
+Kiln.MapCard.<Clone>$() -> Kiln.MapCard!
+Kiln.MapCard.Deconstruct(out Kiln.MapMarkerEntry! Marker, out string! Title, out string! Text) -> void
+Kiln.MapCard.Equals(Kiln.MapCard? other) -> bool
+Kiln.MapCard.MapCard(Kiln.MapMarkerEntry! Marker, string! Title, string! Text) -> void
+Kiln.MapCard.Marker.get -> Kiln.MapMarkerEntry!
+Kiln.MapCard.Marker.init -> void
+Kiln.MapCard.Text.get -> string!
+Kiln.MapCard.Text.init -> void
+Kiln.MapCard.Title.get -> string!
+Kiln.MapCard.Title.init -> void
+Kiln.MapFilterState
+Kiln.MapFilterState.Category.get -> int
+Kiln.MapFilterState.Category.init -> void
+Kiln.MapFilterState.<Clone>$() -> Kiln.MapFilterState!
+Kiln.MapFilterState.Deconstruct(out Kiln.MarkerIcon Icon, out string! DisplayName, out int Category, out bool Shown) -> void
+Kiln.MapFilterState.DisplayName.get -> string!
+Kiln.MapFilterState.DisplayName.init -> void
+Kiln.MapFilterState.Equals(Kiln.MapFilterState? other) -> bool
+Kiln.MapFilterState.Icon.get -> Kiln.MarkerIcon
+Kiln.MapFilterState.Icon.init -> void
+Kiln.MapFilterState.MapFilterState(Kiln.MarkerIcon Icon, string! DisplayName, int Category, bool Shown) -> void
+Kiln.MapFilterState.Shown.get -> bool
+Kiln.MapFilterState.Shown.init -> void
+Kiln.MapFogLook
+Kiln.MapFogLook.<Clone>$() -> Kiln.MapFogLook!
+Kiln.MapFogLook.Color.get -> Kiln.Color?
+Kiln.MapFogLook.Color.init -> void
+Kiln.MapFogLook.Deconstruct(out Kiln.Color? Color, out float? Opacity) -> void
+Kiln.MapFogLook.Equals(Kiln.MapFogLook? other) -> bool
+Kiln.MapFogLook.MapFogLook(Kiln.Color? Color = null, float? Opacity = null) -> void
+Kiln.MapFogLook.Opacity.get -> float?
+Kiln.MapFogLook.Opacity.init -> void
+Kiln.MapHold
+Kiln.MapHold.Dispose() -> void
+Kiln.MapHold.IsAlive.get -> bool
+Kiln.MapHold.Marker.get -> Kiln.MapMarkerPick?
+Kiln.MapHold.Reason.get -> string!
+Kiln.MapHoldState
+Kiln.MapHoldState.Active = 2 -> Kiln.MapHoldState
+Kiln.MapHoldState.Ended = 0 -> Kiln.MapHoldState
+Kiln.MapHold.State.get -> Kiln.MapHoldState
+Kiln.MapHoldState.Waiting = 1 -> Kiln.MapHoldState
+Kiln.MapLayer.HidesTerrain.get -> bool
+Kiln.MapLayer.HidesTerrain.set -> void
+Kiln.MapLayerOptions.HidesTerrain.get -> bool
+Kiln.MapLayerOptions.HidesTerrain.init -> void
+Kiln.MapMarkerEntry
+Kiln.MapMarkerEntry.<Clone>$() -> Kiln.MapMarkerEntry!
+Kiln.MapMarkerEntry.DisplayName.get -> string!
+Kiln.MapMarkerEntry.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.MapMarkerEntry.Equals(Kiln.MapMarkerEntry? other) -> bool
+Kiln.MapMarkerEntry.Icon.get -> Kiln.MarkerIcon
+Kiln.MapMarkerEntry.IsPlace.get -> bool
+Kiln.MapMarkerEntry.MarkerId.get -> uint
+Kiln.MapMarkerEntry.NameTag.get -> uint
+Kiln.MapMarkerEntry.Position.get -> Kiln.WorldPosition
+Kiln.MapMarkerPick
+Kiln.MapMarkerPick.<Clone>$() -> Kiln.MapMarkerPick!
+Kiln.MapMarkerPick.Deconstruct(out Kiln.WorldPosition Position) -> void
+Kiln.MapMarkerPick.Equals(Kiln.MapMarkerPick? other) -> bool
+Kiln.MapMarkerPick.Icon.get -> Kiln.MarkerIcon?
+Kiln.MapMarkerPick.Icon.init -> void
+Kiln.MapMarkerPick.MapMarkerPick(Kiln.WorldPosition Position) -> void
+Kiln.MapMarkerPick.MarkerId.get -> uint
+Kiln.MapMarkerPick.MarkerId.init -> void
+Kiln.MapMarkerPick.Position.get -> Kiln.WorldPosition
+Kiln.MapMarkerPick.Position.init -> void
+Kiln.MapMarkerPick.Radius.get -> double
+Kiln.MapMarkerPick.Radius.init -> void
+Kiln.MapPlayerArrow
+Kiln.MapPlayerArrow.AtMarker.get -> bool
+Kiln.MapPlayerArrow.AtMarker.init -> void
+Kiln.MapPlayerArrow.<Clone>$() -> Kiln.MapPlayerArrow!
+Kiln.MapPlayerArrow.Deconstruct(out Kiln.WorldPosition Position, out bool IsOwn, out bool AtMarker, out System.Numerics.Vector2 MarkerOffset) -> void
+Kiln.MapPlayerArrow.Equals(Kiln.MapPlayerArrow? other) -> bool
+Kiln.MapPlayerArrow.IsOwn.get -> bool
+Kiln.MapPlayerArrow.IsOwn.init -> void
+Kiln.MapPlayerArrow.MapPlayerArrow(Kiln.WorldPosition Position, bool IsOwn, bool AtMarker, System.Numerics.Vector2 MarkerOffset) -> void
+Kiln.MapPlayerArrow.MarkerOffset.get -> System.Numerics.Vector2
+Kiln.MapPlayerArrow.MarkerOffset.init -> void
+Kiln.MapPlayerArrow.Position.get -> Kiln.WorldPosition
+Kiln.MapPlayerArrow.Position.init -> void
+Kiln.MapScreenMenu
+Kiln.MapScreenMenu.Filters = 2 -> Kiln.MapScreenMenu
+Kiln.MapScreenMenu.Marker = 3 -> Kiln.MapScreenMenu
+Kiln.MapScreenMenu.MarkerList = 1 -> Kiln.MapScreenMenu
+Kiln.MapScreenMenu.None = 0 -> Kiln.MapScreenMenu
+Kiln.MapScreenMenu.Other = 255 -> Kiln.MapScreenMenu
+Kiln.MapScreenMenu.PinEditor = 4 -> Kiln.MapScreenMenu
+Kiln.MapSelection
+Kiln.MapSelection.<Clone>$() -> Kiln.MapSelection!
+Kiln.MapSelection.Deconstruct(out Kiln.MapMarkerEntry? Marker, out Kiln.MapScreenMenu Menu) -> void
+Kiln.MapSelection.Equals(Kiln.MapSelection? other) -> bool
+Kiln.MapSelection.MapSelection(Kiln.MapMarkerEntry? Marker, Kiln.MapScreenMenu Menu) -> void
+Kiln.MapSelection.Marker.get -> Kiln.MapMarkerEntry?
+Kiln.MapSelection.Marker.init -> void
+Kiln.MapSelection.Menu.get -> Kiln.MapScreenMenu
+Kiln.MapSelection.Menu.init -> void
+Kiln.MapSelectRefusal
+Kiln.MapSelectRefusal.Busy = 4 -> Kiln.MapSelectRefusal
+Kiln.MapSelectRefusal.None = 0 -> Kiln.MapSelectRefusal
+Kiln.MapSelectRefusal.NoSuchMarker = 3 -> Kiln.MapSelectRefusal
+Kiln.MapSelectRefusal.NotOpen = 2 -> Kiln.MapSelectRefusal
+Kiln.MapSelectRefusal.Unavailable = 1 -> Kiln.MapSelectRefusal
+Kiln.MapSelectRefusal.Unloaded = 6 -> Kiln.MapSelectRefusal
+Kiln.MapSelectRefusal.WrongThread = 5 -> Kiln.MapSelectRefusal
+Kiln.MapSelectResult
+Kiln.MapSelectResult.<Clone>$() -> Kiln.MapSelectResult!
+Kiln.MapSelectResult.Deconstruct(out Kiln.MapSelectRefusal Refusal, out string! Message) -> void
+Kiln.MapSelectResult.Equals(Kiln.MapSelectResult? other) -> bool
+Kiln.MapSelectResult.MapSelectResult(Kiln.MapSelectRefusal Refusal, string! Message) -> void
+Kiln.MapSelectResult.Message.get -> string!
+Kiln.MapSelectResult.Message.init -> void
+Kiln.MapSelectResult.Ok.get -> bool
+Kiln.MapSelectResult.Refusal.get -> Kiln.MapSelectRefusal
+Kiln.MapSelectResult.Refusal.init -> void
+override Kiln.MapArrowTint.Equals(object? obj) -> bool
+override Kiln.MapArrowTint.GetHashCode() -> int
+override Kiln.MapArrowTint.ToString() -> string!
+override Kiln.MapCard.Equals(object? obj) -> bool
+override Kiln.MapCard.GetHashCode() -> int
+override Kiln.MapCard.ToString() -> string!
+override Kiln.MapFilterState.Equals(object? obj) -> bool
+override Kiln.MapFilterState.GetHashCode() -> int
+override Kiln.MapFilterState.ToString() -> string!
+override Kiln.MapFogLook.Equals(object? obj) -> bool
+override Kiln.MapFogLook.GetHashCode() -> int
+override Kiln.MapFogLook.ToString() -> string!
+override Kiln.MapHold.ToString() -> string!
+override Kiln.MapMarkerEntry.Equals(object? obj) -> bool
+override Kiln.MapMarkerEntry.GetHashCode() -> int
+override Kiln.MapMarkerEntry.ToString() -> string!
+override Kiln.MapMarkerPick.Equals(object? obj) -> bool
+override Kiln.MapMarkerPick.GetHashCode() -> int
+override Kiln.MapMarkerPick.ToString() -> string!
+override Kiln.MapPlayerArrow.Equals(object? obj) -> bool
+override Kiln.MapPlayerArrow.GetHashCode() -> int
+override Kiln.MapPlayerArrow.ToString() -> string!
+override Kiln.MapSelection.Equals(object? obj) -> bool
+override Kiln.MapSelection.GetHashCode() -> int
+override Kiln.MapSelection.ToString() -> string!
+override Kiln.MapSelectResult.Equals(object? obj) -> bool
+override Kiln.MapSelectResult.GetHashCode() -> int
+override Kiln.MapSelectResult.ToString() -> string!
+static Kiln.MapArrowTint.operator !=(Kiln.MapArrowTint? left, Kiln.MapArrowTint? right) -> bool
+static Kiln.MapArrowTint.operator ==(Kiln.MapArrowTint? left, Kiln.MapArrowTint? right) -> bool
+static Kiln.Map.CanHideTerrain.get -> bool
+static Kiln.Map.CanTintPlayerArrows.get -> bool
+static Kiln.Map.CardAvailable.get -> bool
+static Kiln.Map.Card.get -> Kiln.MapCard?
+static Kiln.MapCard.operator !=(Kiln.MapCard? left, Kiln.MapCard? right) -> bool
+static Kiln.MapCard.operator ==(Kiln.MapCard? left, Kiln.MapCard? right) -> bool
+static Kiln.Map.ClearSelection() -> Kiln.MapSelectResult!
+static Kiln.Map.FiltersAvailable.get -> bool
+static Kiln.Map.Filters.get -> System.Collections.Generic.IReadOnlyList<Kiln.MapFilterState!>?
+static Kiln.MapFilterState.operator !=(Kiln.MapFilterState? left, Kiln.MapFilterState? right) -> bool
+static Kiln.MapFilterState.operator ==(Kiln.MapFilterState? left, Kiln.MapFilterState? right) -> bool
+static Kiln.MapFog.CanSetLook.get -> bool
+static Kiln.MapFog.GameLook.get -> Kiln.MapFogLook!
+static Kiln.MapFog.Look.get -> Kiln.MapFogLook?
+static Kiln.MapFogLook.operator !=(Kiln.MapFogLook? left, Kiln.MapFogLook? right) -> bool
+static Kiln.MapFogLook.operator ==(Kiln.MapFogLook? left, Kiln.MapFogLook? right) -> bool
+static Kiln.MapFog.LookUnavailableReason.get -> string!
+static Kiln.MapFog.SetLook(Kiln.MapFogLook! look) -> System.IDisposable!
+static Kiln.Map.HoldAvailable.get -> bool
+static Kiln.Map.Hold() -> Kiln.MapHold!
+static Kiln.Map.HoldUnavailableReason.get -> string!
+static Kiln.Map.IsHeld.get -> bool
+static Kiln.MapMarkerEntry.operator !=(Kiln.MapMarkerEntry? left, Kiln.MapMarkerEntry? right) -> bool
+static Kiln.MapMarkerEntry.operator ==(Kiln.MapMarkerEntry? left, Kiln.MapMarkerEntry? right) -> bool
+static Kiln.MapMarkerPick.Of(Kiln.MapGameMarker! marker) -> Kiln.MapMarkerPick!
+static Kiln.MapMarkerPick.Of(Kiln.MapMarkerEntry! marker) -> Kiln.MapMarkerPick!
+static Kiln.MapMarkerPick.operator !=(Kiln.MapMarkerPick? left, Kiln.MapMarkerPick? right) -> bool
+static Kiln.MapMarkerPick.operator ==(Kiln.MapMarkerPick? left, Kiln.MapMarkerPick? right) -> bool
+static Kiln.Map.MarkerSelectionAvailable.get -> bool
+static Kiln.Map.MarkerSelectionUnavailableReason.get -> string!
+static Kiln.MapPlayerArrow.operator !=(Kiln.MapPlayerArrow? left, Kiln.MapPlayerArrow? right) -> bool
+static Kiln.MapPlayerArrow.operator ==(Kiln.MapPlayerArrow? left, Kiln.MapPlayerArrow? right) -> bool
+static Kiln.Map.PlayerArrowsAvailable.get -> bool
+static Kiln.Map.PlayerArrows.get -> System.Collections.Generic.IReadOnlyList<Kiln.MapPlayerArrow!>?
+static Kiln.Map.PlayerArrowTint.get -> Kiln.MapArrowTint?
+static Kiln.Map.PointAt(Kiln.MapMarkerPick! marker) -> Kiln.MapHold!
+static Kiln.Map.Selection.get -> Kiln.MapSelection?
+static Kiln.MapSelection.operator !=(Kiln.MapSelection? left, Kiln.MapSelection? right) -> bool
+static Kiln.MapSelection.operator ==(Kiln.MapSelection? left, Kiln.MapSelection? right) -> bool
+static Kiln.Map.Select(Kiln.MapMarkerPick! marker) -> Kiln.MapSelectResult!
+static Kiln.MapSelectResult.operator !=(Kiln.MapSelectResult? left, Kiln.MapSelectResult? right) -> bool
+static Kiln.MapSelectResult.operator ==(Kiln.MapSelectResult? left, Kiln.MapSelectResult? right) -> bool
+static Kiln.Map.TintPlayerArrows(Kiln.MapArrowTint! tint) -> System.IDisposable!
