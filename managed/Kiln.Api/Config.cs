@@ -335,14 +335,17 @@ public abstract partial class ConfigFile
         {
             var condition = node.Conditions[i];
             var next = condition;
+            ConfigCondition? unmet = null;
             // ResolveConditions removes cycles. Bound the walk also for ambiguous dotted [ConfigKey] paths.
-            for (var left = _values.Count; first is null && left > 0; left--)
+            for (var left = _values.Count; unmet is null && left > 0; left--)
             {
-                if (!next.Holds(valueOf(next.Path))) first = next;
+                if (!next.Holds(valueOf(next.Path))) unmet = next;
                 else if (_byPath.TryGetValue(next.Path, out var other) && other.Node.Condition is { } sibling) next = sibling;
                 else break;
             }
-            if (first is not null && !condition.Greyed) return (first, true);
+            if (unmet is null) continue;
+            first ??= unmet;
+            if (!condition.Greyed) return (first, true);
         }
         return first is null ? null : (first, false);
     }
