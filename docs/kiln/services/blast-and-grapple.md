@@ -290,25 +290,26 @@ game's exit state.
 
 ### How fast a body can be
 
-The game winds up for 0.3 seconds, then pulls at about 30 m/s, on a curve for a while faster. It has no limit of time or
+The game winds up for 0.3 seconds, then pulls at about 30 m/s. It has no limit of time or
 distance. So a fast body takes a long way. The first two rows were measured on a dedicated server with a test player. The other rows
 come from a simulation of the game's program:
 
 | The body | The player arrives after | that far from where they stood |
 |---|---|---|
-| 24 m/s in a rising turn, coming, crossing or leaving (measured) | about 6, 6 or 5 s | 115, 140 or 125 m |
-| 24 m/s straight away (measured) | about 10 s | 250 m |
+| 24 m/s in a rising turn, coming, crossing or leaving (measured) | 2.4, 5.2 or 6.0 s | 46, 129 or 131 m |
+| 24 m/s straight away (measured) | 6.4 s | 173 m |
 | 28 m/s straight away (simulated) | 8 s | 260 m |
 | 32 m/s straight away (simulated) | never | |
 
-The simulation had said 2.5 to 4.2 seconds for the first row and 5 for the second. So plan about twice the time the simulated rows say. One of the two measured
-pulls to the coming body ended early with `Cancelled`. The point stays after that, and the player can throw again.
+All four measured pulls arrived, in two runs of the server with the same values. The simulation had said up to 4.2 seconds for the first
+row and 5 for the second. So plan up to half as much time again as the simulated rows say.
 
-The measured pulls went along the game's curve. That curve hangs between the place of the throw and the point, and a fast body can
+The game's own curve hangs between the place of the throw and the point, and a fast body can
 swing it round so quickly that the game lets go. So Kiln pulls straight as soon as the point is faster than 8 m/s, which is also
 where the game lets go of a moving target of its own. The pull then comes from above, so that the body is not in the way: it goes
 at a place 0.6 m over the point for each metre still to go, at most 4 m over it, and at the point itself for the last 2 m.
-In the simulation no straight pull was let go, and it took up to a second and a half longer. No server run has shown that yet.
+No straight pull was let go, neither in the simulation nor in the two server runs. Before, one of two pulls to the coming body ended early
+with `Cancelled`. If that ever happens the point stays, and the player can throw again.
 
 - A point that stands or moves slowly keeps the game's curve, which goes over edges. A straight pull does not go round
   anything.

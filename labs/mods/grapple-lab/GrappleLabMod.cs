@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Lab probe. A bot stands on open ground with the grappling hook in its slot. "gl CASE" gives it a point to pull to (or none), looks at
 // the point, presses the hook's button as a player does and writes down what the server says until it is over. It judges nothing: what a
-// case saw is one line "grapple-lab: PULL|RIDE|QUIET|AFTER {json}", then "DONE". "FAILED" is only said when the case could not be set up.
+// case saw is one line "grapple-lab: PULL|STOCK|GONE|RIDE|QUIET|AFTER {json}", then "DONE". "FAILED" is only said when the case could not be set up.
 // Seconds are the server's game clock, places are metres.
 using System.Globalization;
 using System.Numerics;
@@ -31,7 +31,14 @@ public sealed class GrappleLabMod : Mod
         public readonly Bot Bot = bot;
         public readonly string Label = label;
         public readonly JsonArray Changes = [], Hook = [], Way = [];
+        public readonly JsonArray Hits = [];            // what struck the player since the hook took hold: seconds, damage
+        public readonly System.Diagnostics.Stopwatch Pulled = new();
+        public int Steps;                               // of the server while it pulled
         public GrappleAnchor? Anchor;
+        public WorldPosition? Eyes;                     // looks there and not at the point
+        public Action? Pressed;                         // in the step in which the button goes down
+        public int? Stamina, Least;                     // before the throw, and the least after it
+        public uint Hangs;                              // what the game's hook hung on
         public Func<double, bool> Now = t => t >= 0.6;  // when the button may go down
         public (double Seconds, Action Do)? After;      // done so long after the hook took hold
         public Func<RideSeat>? Seat;                    // boarded in the step of the arrival
@@ -64,6 +71,7 @@ public sealed class GrappleLabMod : Mod
     private Shot? _shot;
     private Flight? _flight;
     private (GrappleAnchor Anchor, Vector3 Velocity)? _away;  // a free point that flies off
+    private (GrappleAnchor Anchor, Func<double, WorldPosition> Path)? _ring;  // a free point on a creature's way, without the creature
     private Bot? _presser;
     private ulong _held;
     private string? _busy;
@@ -73,12 +81,18 @@ public sealed class GrappleLabMod : Mod
     public override void OnLoad()
     {
         Context.Tick.Pre += Pre;
+        // A blow in the middle of a pull can end it, and then the end says nothing about the hook.
+        Events.On<EntityDamagedEvent>(e =>
+        {
+            if (_shot is { HeldAt: { } held } s && (e.Target == s.Bot.Entity || e.RootTarget == s.Bot.Entity) && s.Hits.Count < 50)
+                s.Hits.Add(new JsonArray(R(s.Clock - held), e.Amount));
+        });
         Commands.Register("gl", ctx =>
         {
             if (!ctx.Source.IsPlayer || ctx.Count == 0) { ctx.Reply("for a player"); return; }
             _ = Do(ctx.Source.Player, ctx.Args.ToArray());
             ctx.Reply("started");
-        }, CommandPermission.Everyone, "ready|none|free|moved|circle|coming|crossing|leaving|dispose|expire|kill|die|travel|again|drop|reload|after|catch sit/off/die/gone [NAME]",
+        }, CommandPermission.Everyone, "ready|none|free|moved|ring|straight|circle|coming|crossing|leaving|dispose|expire|kill|die|travel|again|drop|reload|stock|beside|gone|after|catch sit/off/die/gone [NAME]",
             "lab: points for a bot's grappling hook, and a seat that catches it");
     }
 
@@ -110,6 +124,8 @@ public sealed class GrappleLabMod : Mod
                     case "none": await Quiet(bot); break;
                     case "after": Say("AFTER", Left(bot)); break;
                     case "catch": await Catch(bot, a[1], string.Join(' ', a[1..])); break;
+                    case "stock" or "beside": await Stock(bot, a[0]); break;
+                    case "gone": await Gone(bot); break;
                     default: await Pull(bot, a[0]); break;
                 }
             }
@@ -127,7 +143,7 @@ public sealed class GrappleLabMod : Mod
 
         void Over()
         {
-            (_shot, _away, _busy) = (null, null, null);
+            (_shot, _away, _ring, _busy) = (null, null, null, null);
             Press(null, 0);
             Land();
         }
@@ -142,6 +158,7 @@ public sealed class GrappleLabMod : Mod
             if (World.Exists(b.Entity) && !Dead(b) && Combat.TryGetHealth(b.Entity, out var h) && h.Current > 0 && h.Current < h.Max)
                 _ = Combat.Heal(b.Entity, 100000);  // falls and wild animals are not what is asked here
         if (_away is { } away && away.Anchor.Active) away.Anchor.Move(By(away.Anchor.Position, away.Velocity * (float)dt));
+        if (_ring is { } ring && ring.Anchor.Active && _shot is { } turning) ring.Anchor.Move(ring.Path(turning.Clock));
         if (_flight is { Ours: true } f && World.Exists(f.Body))
         {
             var way = Way(f.Path(f.T), f.Path(f.T + 0.05));
@@ -165,16 +182,24 @@ public sealed class GrappleLabMod : Mod
             s.Hook.Add(new JsonArray(R(s.Clock), hook));
             s.LastHook = hook;
         }
-        if (s.Anchor is not { } point) return;  // "none" presses by itself
-        if (feet is not { } at) { Press(null, 0); return; }
-        if (point.Active) Look(s.Bot, at, point.Position);
+        if (hook is not ("Invalid" or "") && Anchored(s.Bot.Entity) is var on and not 0) s.Hangs = on;
+        if (s.Eyes is null && s.Anchor is null) return;  // "none" presses by itself
+        // a player whose connection is lost has a place for a while longer and is still on the list of bots, but has no controls
+        if (feet is not { } at || LabBots.Info(s.Bot.Id) is not { InGame: true }) { Press(null, 0); return; }
+        if (s.Eyes is { } eyes) Look(s.Bot, at, eyes);
+        else if (s.Anchor is { Active: true } point) Look(s.Bot, at, point.Position);
+        var stamina = PlayerStates.Read(s.Bot.Entity)?.Stamina;
+        if (s.Presses == 0) s.Stamina = s.Least = stamina;
+        else if (stamina < s.Least) s.Least = stamina;
         if (s.HeldAt is { } held)
         {
             Press(null, 0);
             if (s.EndedAt is null)
             {
-                s.Speeds.Add(point.Velocity.Length());
-                if (s.Way.Count < 200) s.Way.Add(new JsonArray(R(s.Clock - held), At(at), At(point.Position)));
+                s.Speeds.Add(s.Anchor!.Velocity.Length());
+                s.Pulled.Start();
+                s.Steps++;
+                if (s.Way.Count < 200) s.Way.Add(new JsonArray(R(s.Clock - held), At(at), At(s.Anchor!.Position)));
                 if (s.After is { } then && s.Clock - held >= then.Seconds)
                 {
                     s.After = null;
@@ -187,9 +212,10 @@ public sealed class GrappleLabMod : Mod
         if (s.Clock - s.Down < 0.12) return;
         Press(null, 0);
         if (!s.Now(s.Clock) || s.Clock - s.Down < 1.6 || s.Presses > 0 && !s.Again || s.Presses >= 4) return;
-        (s.Down, s.ThrownFrom) = (s.Clock, at.DistanceTo(point.Position));
+        (s.Down, s.ThrownFrom) = (s.Clock, at.DistanceTo(s.Eyes ?? s.Anchor!.Position));
         s.Presses++;
         Press(s.Bot, Bit("ContextualAction"));
+        s.Pressed?.Invoke();
     }
 
     private void Changed(Shot s, GrappleChange c)
@@ -207,6 +233,7 @@ public sealed class GrappleLabMod : Mod
             return;
         }
         s.EndedAt ??= s.Clock;
+        s.Pulled.Stop();
         if (c.Kind != GrappleChangeKind.Arrived || s.Seat is not { } seat || s.Ride != null) return;
         if (_flight is { } f) f.Ours = false;  // the seat steers from here on
         s.Ride = RideSeats.Board(seat(), c.Player);
@@ -220,9 +247,12 @@ public sealed class GrappleLabMod : Mod
         var side = _bots.Values.Count(b => b != bot && b.Home != default);
         var at = Open with { X = Open.X + 3 * side };
         await Build.Load(Build.BoxAround(at, 20, 30, 20));
+        Settings.Set("pacifyAllEnemies", true);  // those that come later than the ones killed below
         await Teleport.To(bot.Entity, at with { Y = await Floor(at) + 0.5 }, new TeleportOptions { FindGround = true });
         await Still(bot);
         bot.Home = Where(bot);
+        // Kiln offers a point to a player whose look it knows. A bot has one from the first order on.
+        LabBots.SetDriveInput(bot.Id, 0, 0);
         var wild = World.Find("Actor").Where(e => !Players.IsPlayer(e) && World.Position(e) is { } p && p.DistanceTo(bot.Home) < 80 &&
             Combat.TryGetHealth(e, out var h) && h.Current > 0).ToList();
         foreach (var e in wild) await Combat.Kill(e);
@@ -263,10 +293,21 @@ public sealed class GrappleLabMod : Mod
                     if (how == "moved") (s.Now, seconds) = (_ => false, 13);
                     break;
                 }
-                case "dispose" or "expire" or "die" or "travel" or "drop" or "reload":
+                case "ring":
+                {
+                    var ring = await Clear(bot, u => Course(bot, "circle", u, 1), 0, 7, u => Course(bot, "circle", u, -1));
+                    clear = ring.Clear;
+                    s.Anchor = GrappleAnchors.Add(ring.Path(0), c => Changed(s, c));
+                    _ring = (s.Anchor, ring.Path);
+                    s.Now = t => t >= 2;
+                    seconds = 14;
+                    break;
+                }
+                case "dispose" or "expire" or "die" or "travel" or "drop" or "reload" or "straight":
                 {
                     // flies off as fast as a point may, so that the pull lasts about four seconds
-                    var off = await Clear(bot, u => t => By(bot.Home, u * 19 + 12 * Vector3.UnitY + Off(u) * (float)Math.Max(0, t)), 0, 5);
+                    var off = await Clear(bot, u => t => By(bot.Home, u * 19 + 12 * Vector3.UnitY + Off(u) * (float)Math.Max(0, t)), 0, how == "straight" ? 12 : 5);
+                    if (how == "straight") seconds = 30;
                     clear = off.Clear;
                     s.Anchor = GrappleAnchors.Add(off.Path(0), c => Changed(s, c),
                         new() { Lifetime = how == "expire" ? TimeSpan.FromSeconds(2.3) : null });
@@ -295,7 +336,8 @@ public sealed class GrappleLabMod : Mod
                     var way = await Clear(bot, u => Course(bot, how, u, 1), how == "circle" ? 0 : -1.5, 7, u => Course(bot, how, u, -1));
                     clear = way.Clear;
                     var f = _flight = await Fly(way.Path, how == "circle" ? 0 : -1.5);
-                    s.Anchor = GrappleAnchors.Attach(EntityRef.Of(f.Body), c => Changed(s, c), new() { Offset = SeatAt });
+                    // From below the creature's own body is between the player and the seat on its back: there the point has to reach through it.
+                    s.Anchor = GrappleAnchors.Attach(EntityRef.Of(f.Body), c => Changed(s, c), new() { Offset = SeatAt, ArrivalDistance = how == "circle" ? 4.5 : 1 });
                     (s.Now, s.Again) = (_ => f.T >= (how == "circle" ? 2 : 0), how == "circle");
                     if (how == "kill") s.After = (0.6, () => _ = Combat.Kill(f.Body));
                     else s.Seat = () => Seat(f.Body);
@@ -305,7 +347,7 @@ public sealed class GrappleLabMod : Mod
                 }
             }
             // a throw from here on
-            if (how is "dispose" or "expire" or "die" or "travel" or "drop" or "reload") _away = null;
+            if (how is "dispose" or "expire" or "die" or "travel" or "drop" or "reload" or "straight") _away = null;
             _shot = s;
             double? taken = null;
             if (how == "moved")
@@ -323,16 +365,16 @@ public sealed class GrappleLabMod : Mod
             }
             var watched = await Until(() =>
             {
-                if (s.HeldAt != null && _away == null && s.EndedAt == null && how is "dispose" or "die" or "travel" or "drop" or "reload" or "expire" && s.Anchor!.Active)
+                if (s.HeldAt != null && _away == null && s.EndedAt == null && how is "dispose" or "die" or "travel" or "drop" or "reload" or "expire" or "straight" && s.Anchor!.Active)
                     _away = (s.Anchor, Off(Flat(Way(bot.Home, s.Anchor.Position))));
                 return s.EndedAt != null || !World.Exists(bot.Entity) || s.Clock > seconds;
             }, seconds + 20);
             if (s.HeldAt == null && round < (GrappleAnchors.CanUse(bot.Entity) ? 3 : 1) && World.Exists(bot.Entity))
             {
                 Say("MISSED", new() { ["case"] = how, ["round"] = round, ["can_use"] = GrappleAnchors.CanUse(bot.Entity), ["presses"] = s.Presses, ["thrown_from"] = R(s.ThrownFrom),
-                    ["flight"] = Told(_flight), ["targeting"] = Hex(bot, "HookShotTargeting"), ["selected"] = Hex(bot, "SelectedTargets"), ["hook"] = s.Hook.DeepClone() });
+                    ["flight"] = Told(_flight), ["offered"] = Offered(bot), ["stamina"] = new JsonArray(s.Stamina, s.Least), ["hook"] = s.Hook.DeepClone() });
                 s.Anchor!.Dispose();
-                _shot = null;
+                (_shot, _ring) = (null, null);
                 Land();
                 await Home(bot);
                 continue;
@@ -344,15 +386,16 @@ public sealed class GrappleLabMod : Mod
             await Until(() => s.Clock > over + 1, 5);
             var still = s.Anchor!.Active;
             s.Anchor.Dispose();
-            _away = null;
+            (_away, _ring) = (null, null);
             var gone = await Until(() => Installed() == false && HookState(bot.Entity) is "Invalid" or "", 3);
             var left = World.Exists(bot.Entity) ? Left(bot) : null;
             var result = new JsonObject
             {
-                ["case"] = how, ["round"] = round, ["clear"] = clear, ["taken"] = R(taken), ["ended"] = watched && s.EndedAt != null, ["presses"] = s.Presses, ["thrown_from"] = R(s.ThrownFrom),
+                ["case"] = how, ["round"] = round, ["clear"] = clear, ["taken"] = R(taken), ["ended"] = watched && s.EndedAt != null, ["presses"] = s.Presses, ["thrown_from"] = R(s.ThrownFrom), ["stamina"] = new JsonArray(s.Stamina, s.Least),
                 ["changes"] = s.Changes.DeepClone(), ["speed"] = R(s.Speeds.Order().ElementAtOrDefault(s.Speeds.Count / 2)), ["fastest"] = R(s.Speeds.DefaultIfEmpty().Max()), ["far"] = s.HeldAt != null && End(s) is { } e ? R(s.Stood.DistanceTo(e)) : null,
                 ["hook"] = s.Hook.DeepClone(), ["point_left"] = still, ["let_go"] = gone, ["flight"] = Told(_flight), ["ride"] = ride,
-                ["left"] = left, ["way"] = s.Way.DeepClone(),
+                ["left"] = left, ["way"] = s.Way.DeepClone(), ["hits"] = s.Hits.DeepClone(),
+                ["rate"] = s.Pulled.Elapsed.TotalSeconds > 0.2 ? R(s.Steps / s.Pulled.Elapsed.TotalSeconds) : null,
             };
             _shot = null;
             Land();
@@ -364,6 +407,60 @@ public sealed class GrappleLabMod : Mod
             }
             Say("PULL", result);
             return;
+        }
+    }
+
+    /// <summary>One of the game's own hook points, and in "beside" a point of this mod next to it. The player looks at the game's.</summary>
+    private async Task Stock(Bot bot, string how)
+    {
+        var at = By(bot.Home, new(9, 6, 0));
+        var own = await Put("Hookshot_Target01_front", at);
+        await Steps(60);
+        var s = new Shot(bot, how) { Eyes = Where(own), Again = false, Now = t => t >= 1.5 };
+        if (how == "beside") s.Anchor = GrappleAnchors.Add(By(at, 1.2f * Vector3.UnitZ), c => Changed(s, c));
+        _shot = s;
+        var offered = "";
+        var nearest = double.PositiveInfinity;
+        await Until(() =>
+        {
+            if (s.Clock < 1.4) offered = Offered(bot);
+            nearest = Math.Min(nearest, Where(bot).DistanceTo(at));
+            return s.Clock > 5;
+        }, 20);
+        s.Anchor?.Dispose();
+        Say("STOCK", new() { ["case"] = how, ["stock"] = own.Value, ["offered"] = offered, ["hung_on"] = s.Hangs, ["nearest"] = R(nearest), ["thrown_from"] = R(s.ThrownFrom),
+            ["told"] = s.Changes.DeepClone(), ["hook"] = s.Hook.DeepClone(), ["stamina"] = new JsonArray(s.Stamina, s.Least) });
+        _shot = null;
+        Land();
+        await Home(bot);
+    }
+
+    /// <summary>The point goes away around the step in which the button goes down: one step before it, in it, one and two steps after it.</summary>
+    private async Task Gone(Bot bot)
+    {
+        foreach (var steps in new[] { -1, 0, 1, 2 })
+        {
+            var up = await Clear(bot, u => _ => By(bot.Home, u * 11.5f + 8 * Vector3.UnitY), 0, 0.1);
+            var s = new Shot(bot, $"gone {steps}") { Again = false };
+            var point = s.Anchor = GrappleAnchors.Add(up.Path(0), c => Changed(s, c));
+            var (left, before) = (-1, "");
+            // looked at first: `before` is what was on offer while nothing was pressed
+            s.Now = t => t >= 1.5 && (steps >= 0 || !point.Active);
+            if (steps >= 0) s.Pressed = () => left = steps;
+            _shot = s;
+            await Until(() => s.Clock >= 1.4, 10);
+            before = Offered(bot);
+            // from here on step by step: this runs once in each, after the button's
+            await Until(() =>
+            {
+                if (steps < 0 ? s.Clock >= 1.5 : left >= 0 && left-- == 0) point.Dispose();
+                return s.Clock > 4;
+            }, 20);
+            point.Dispose();
+            Say("GONE", new() { ["case"] = s.Label, ["steps"] = steps, ["clear"] = up.Clear, ["offered"] = before, ["after"] = Offered(bot), ["presses"] = s.Presses,
+                ["told"] = s.Changes.DeepClone(), ["hook"] = s.Hook.DeepClone(), ["stamina"] = new JsonArray(s.Stamina, s.Least), ["left"] = Left(bot) });
+            _shot = null;
+            await Home(bot);
         }
     }
 
@@ -486,7 +583,18 @@ public sealed class GrappleLabMod : Mod
     private static List<string> Bag(Bot bot) => Items.Read(bot.Entity) is { } bag
         ? [.. bag.Slots.Where(x => !x.IsEmpty).Select(x => $"{x.Slot} {x.Item} {x.Count}")] : [];
 
-    private static string? Hex(Bot bot, string component) => World.ReadBytes(bot.Entity, component) is { } b ? Convert.ToHexString(b.AsSpan(0, Math.Min(b.Length, 160))) : null;
+    private static int At(string type, string field) => (GameTypes.Find("keen::ecs::" + type)?.Field(field) ?? throw new InvalidOperationException($"no {type}.{field}")).Offset;
+    private static uint Number(EntityId e, string component, int at) => World.ReadBytes(e, component) is { } b ? Unsafe.ReadUnaligned<uint>(ref b[at]) : 0;
+
+    /// <summary>What the player could throw at: the number in the game's best offer, and in its slot for the hook.</summary>
+    private static string Offered(Bot bot)
+    {
+        var slot = (int)GameTypes.Find("keen::ecs::TargetType")!.EnumValues.Single(v => v.Name == "Hook").Value * GameTypes.Find("keen::ecs::TargetInfo")!.Size;
+        return $"{Number(bot.Entity, "HookShotTargeting", At("HookShotTargeting", "bestInteractionOffer") + At("HookShotInteractionOffer", "hookEntityId"))} / " +
+            Number(bot.Entity, "SelectedTargets", At("SelectedTargets", "targets") + slot + At("TargetInfo", "targetEntityId"));
+    }
+
+    private static uint Anchored(EntityId bot) => Number(bot, "HookShot", At("HookShot", "anchorEntityId"));
 
     private static JsonObject? Told(Flight? f) => f is null ? null : new() { ["t"] = R(f.T), ["refused"] = f.Refused, ["why"] = f.Why };
 
@@ -502,8 +610,12 @@ public sealed class GrappleLabMod : Mod
             await Players.Revive(bot.Entity, 1);
             await Until(() => !Dead(bot), 10);
         }
-        if (Where(bot).DistanceTo(bot.Home) > 0.3) await Teleport.To(bot.Entity, bot.Home, new TeleportOptions { FindGround = true });
-        await Still(bot);
+        // A bot that comes from a pull may slide on for some metres where it is put down.
+        for (var n = 0; n < 4 && (n == 0 || Where(bot).DistanceTo(bot.Home) > 1); n++)
+        {
+            if (Where(bot).DistanceTo(bot.Home) > 0.3) await Teleport.To(bot.Entity, bot.Home, new TeleportOptions { FindGround = true });
+            await Still(bot);
+        }
         await Steps(60);  // the game's second between two throws, and stamina
         if (Dead(bot)) throw new InvalidOperationException("the bot is dead and does not get up");
         if (Where(bot).DistanceTo(bot.Home) > 3) throw new InvalidOperationException($"the bot does not stand where it should: {Where(bot)}, meant {bot.Home}");
