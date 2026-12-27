@@ -255,7 +255,6 @@
       "25": { "wrap": "method", "stubs": ["EntityId player", "EntityId station", "ItemId wood"] },
       "26": { "wrap": "method", "stubs": ["EntityId station"] }
     } },
-    "docs/kiln/modding/world-blocks.md": { "cover": "listed", "fences": { "8": { "wrap": "method", "method": "public override void OnLoad()" } } },
     "docs/kiln/modding/inventory.md": { "cover": "listed", "fences": {
       "2": { "wrap": "method", "method": "public override void OnLoad()" },
       "3": { "wrap": "method", "stubs": ["EntityId player", "ItemId freshMeat", "ItemId spoiledMeat"] },
@@ -266,7 +265,8 @@
       "14": { "wrap": "members" }
     } },
     "docs/kiln/modding/world-blocks.md": { "cover": "listed", "fences": {
-      "8": { "wrap": "method", "method": "public override void OnLoad()" }
+      "8": { "wrap": "method", "method": "public override void OnLoad()" },
+      "9": { "wrap": "method", "method": "public override void OnLoad()" }
     } },
     "docs/kiln/services/damage-numbers.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "method": "public override void OnLoad()" },
