@@ -522,11 +522,12 @@ internal static class BlockRuntime
     private static void OnTick(ulong step)
     {
         if (step % 6 != 2 || !Spawn.WorldRunning) return;
+        CheckProgramWorld(Lifecycle.ServerSession);
         Dictionary<uint, (Guid Program, string Name)> weapons;
         lock (Gate) weapons = new(Weapons);
-        if (weapons.Count == 0) return;
+        if (weapons.Count == 0 && Running.Count == 0) return;
         var seen = new HashSet<(uint, uint)>();
-        foreach (var actor in World.Find("Equipment"))
+        foreach (var actor in weapons.Count == 0 ? Array.Empty<EntityId>() : World.Find("Equipment"))
         {
             var eq = World.ReadBytes(actor, "Equipment");
             if (eq is null) continue;
@@ -541,7 +542,11 @@ internal static class BlockRuntime
                 if (!Running.ContainsKey(key) && Starting.Add(key)) _ = Start(actor, key, w.Program, w.Name);
             }
         }
-        Sweep(Running, seen, Alive, e => Spawn.DestroyIfAlive(e));
+        Sweep(Running, seen, Alive, e =>
+        {
+            // A missing incarnation may leave IsAlive true. Destruction requires a positive match.
+            if (RefOf(e.Id) == e) Spawn.Destroy(e.Id);
+        });
     }
 
     /// <summary>The programs of weapons no longer held go, the live ones destroyed (never an entity that has the id now);
@@ -555,8 +560,18 @@ internal static class BlockRuntime
             var live = alive(program);
             if (held && live) continue;
             running.Remove(key);
-            if (!held && live) destroy(program);
+            if (!held && live && program.HasSerial) destroy(program);
         }
+    }
+
+    private static long _programWorld;
+
+    internal static void CheckProgramWorld(long session)
+    {
+        if (_programWorld == session) return;
+        _programWorld = session;
+        Starting.Clear();
+        Running.Clear();
     }
 
     private static bool Alive(EntityRef r)
@@ -567,12 +582,13 @@ internal static class BlockRuntime
 
     private static async Task Start(EntityId actor, (uint, uint) key, Guid program, string name)
     {
+        var world = _programWorld;
         try
         {
             var at = World.Position(actor);
             if (at is null) return;
             var e = await Abilities.RunProgram(program, at.Value, new ImpactOptions { Root = actor, Tag = "blocks-onhit" });
-            Running[key] = RefOf(e);
+            if (world == Lifecycle.ServerSession) Running[key] = RefOf(e);
         }
         catch (Exception ex)
         {
@@ -580,7 +596,7 @@ internal static class BlockRuntime
         }
         finally
         {
-            Starting.Remove(key);
+            if (world == _programWorld) Starting.Remove(key);
         }
     }
 
