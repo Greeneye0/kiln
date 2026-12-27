@@ -241,17 +241,25 @@ bool Copy(void* out, const void* p, size_t n)
     }
 }
 
-// Where the hook jump at t leads, or null: jumppatch::Destination, with a "jmp [rip+x]"'s pointer read guarded. The
-// jump's own bytes were read already (KindOf), but its pointer cell is wherever the jump says, and a cell another engine
-// freed, or bytes that only look like such a jump, must not fault here.
-void* ReadDestination(const uint8_t* t)
+// Decode one guarded snapshot. Relative jumps count from the live address. Their pointer cell can change
+// independently of the instruction, so read it under the guard too and check it again at staging.
+void* ReadDestination(uint8_t* target, const uint8_t* saved)
 {
-    if (jumppatch::KindOf(t) != jumppatch::RipIndirect)
-        return jumppatch::Destination(t);
     int32_t d = 0;
-    memcpy(&d, t + 2, 4);
     void* p = nullptr;
-    return Copy(&p, t + 6 + d, sizeof(p)) ? p : nullptr;
+    switch (jumppatch::KindOf(saved)) {
+    case jumppatch::MovRax:
+        memcpy(&p, saved + 2, 8);
+        return p;
+    case jumppatch::Rel32:
+        memcpy(&d, saved + 1, 4);
+        return target + 5 + d;
+    case jumppatch::RipIndirect:
+        memcpy(&d, saved + 2, 4);
+        return Copy(&p, target + 6 + d, sizeof(p)) ? p : nullptr;
+    default:
+        return nullptr;
+    }
 }
 
 // The live bytes at p with every Greeneye slot's patch laid back; false when they cannot be read.
@@ -512,6 +520,9 @@ void* Place(std::unique_ptr<Slot> s)
     s->staged = true;
     if (s->writeLength && !Copy(s->beforeWrite, s->writeAt, s->writeLength))
         return Refuse(s.get());
+    if (s->writeLength && !s->call && jumppatch::KindOf(s->saved) == jumppatch::RipIndirect &&
+        memcmp(s->beforeWrite, &s->base, sizeof(s->base)))
+        return Refuse(s.get());  // the thunk would call a destination that the cell no longer holds
     void* base = s->base;
     AcquireSRWLockExclusive(&g_slotsLock);
     g_slots.push_back(std::move(s));
@@ -544,9 +555,9 @@ void* Hook(uint8_t* target, void* detour, size_t n, const uint8_t* code, size_t 
         if (!s->thunk)
             return Refuse(s.get());
         Retarget(*first, s->thunk);
-    } else if (jumppatch::Kind kind = jumppatch::KindOf(target); kind != jumppatch::None) {
+    } else if (jumppatch::Kind kind = jumppatch::KindOf(s->saved); kind != jumppatch::None) {
         // Another mod's (or another of our slots') jump: point it at our thunk, call on through it.
-        s->base = ReadDestination(target);
+        s->base = ReadDestination(target, s->saved);
         s->thunk = s->base ? NewThunk(s->base, nullptr) : nullptr;
         if (!s->thunk)
             return Refuse(s.get());
@@ -568,7 +579,7 @@ void* Hook(uint8_t* target, void* detour, size_t n, const uint8_t* code, size_t 
             s->leadsTo = s->stub + 6;
         } else { // jmp [rip+x]: the pointer it jumps through
             int32_t d;
-            memcpy(&d, target + 2, 4);
+            memcpy(&d, s->saved + 2, 4);
             s->writeAt = target + 6 + d;
             s->writeLength = 8;
             s->leadsTo = s->write;
@@ -580,7 +591,7 @@ void* Hook(uint8_t* target, void* detour, size_t n, const uint8_t* code, size_t 
         if (!t)
             return Refuse(s.get());
         s->trampoline = t;
-        if (!Copy(t, code ? code : target, code ? codeSize : n))
+        if (!Copy(t, code ? code : s->saved, code ? codeSize : n))
             return Refuse(s.get());
         size_t len = code ? codeSize : n;
         void* back = target + n;
@@ -622,7 +633,9 @@ void* RedirectCall(uint8_t* call, void* detour)
     if (!s) return Refuse(nullptr);
     s->call = true;
     Slot* first = StagedAt(call, true); // this generation redirects a new call twice
-    s->base = first ? first->lead : jumppatch::CallTarget(call);
+    int32_t displacement;
+    memcpy(&displacement, s->saved + 1, 4);
+    s->base = first ? first->lead : call + 5 + displacement;
     s->thunk = NewThunk(s->base, call); // the call's rel32 must reach it
     if (!s->thunk)
         return Refuse(s.get());

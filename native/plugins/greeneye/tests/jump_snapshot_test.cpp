@@ -37,9 +37,9 @@ int main() {
     void* other = site + 25;
     memcpy(site + 16, &first, sizeof first);
     unreadable = site + 16;
-    assert(ReadDestination(site) == nullptr);
+    assert(ReadDestination(site, s->saved) == nullptr);
     unreadable = nullptr;
-    assert(ReadDestination(site) == first);
+    assert(ReadDestination(site, s->saved) == first);
     s->base = first;
     memcpy(site + 16, &other, sizeof other);
     assert(Place(std::move(s)) == nullptr && g_slots.empty());
