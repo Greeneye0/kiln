@@ -263,7 +263,8 @@ def before_freeze(l, built, version, places):
         r = git("show", f"{commit}:{release.data_path(version)}")
         return release.parse_data(r.stdout, version)["accept"] if r.returncode == 0 else []
 
-    def lacks(run, brought, p, answer, red):
+    def lacks(run, brought, p, state, red):
+        answer = state["answer"]
         if p["dirty"]:
             return "it looked at a checkout with changes that are in no commit"
         if answer not in ("PASS", "ACCEPTED"):
@@ -276,6 +277,9 @@ def before_freeze(l, built, version, places):
             return refused(p, brought)
         if not p.get("door") and p.get("trust") != "release":
             return "it was no run for a release, so it may have used what any run on this machine left in its store (PIPE_TRUST=release, as the door sets it)"
+        for s in state["steps"]:
+            if s.get("kind") == "check" and s.get("from"):
+                return f"{s['step']} was taken from the store. Run this check with --again-checks"
         for x in red:
             if not x["reason"]:
                 return f"{x['step']} was {x['verdict']}, and nothing says who accepted that"
@@ -292,7 +296,7 @@ def before_freeze(l, built, version, places):
                 continue
             state = report.state(run)
             red = excused(run, state["steps"])
-            why = lacks(run, brought, p, state["answer"], red)
+            why = lacks(run, brought, p, state, red)
             if why:
                 near.setdefault(what, []).append(f"{run.name}: {why}")
             else:

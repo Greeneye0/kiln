@@ -35,8 +35,7 @@ from formats import PipeError, infra
 HERE = os.path.dirname(os.path.abspath(__file__))
 LAB_ENV = ("KILN_LAB_GAME",)   # where this machine has the game's server. It is in no key: a lab always runs, and its result names the game by its hash
 OVERSELL = 1.25          # so many times the cores are promised at most
-HOLD_OVER = 1.25         # so much more memory is held back for a step than its last passes took at their most (share)
-LEAST_GB, LEAST_CORES = 0.3, 0.5   # and never less than this
+LEAST_GB, LEAST_CORES = 0.5, 0.5   # minimum reservations, capped at the step limit
 AGE_S = 14 * 86400   # so long after a check was really run its green still answers for the same inputs
 SAMPLE = 3           # of a hundred green checks that could be taken, so many run all the same, picked by the run's name
 MORE_MEMORY = 1.5        # after a memory limit
@@ -115,7 +114,7 @@ def run_step(step, view, out, limits):
     below = scope_kind() == "slice"
     argv = [f"{view.src}/{step.run[0]}", *step.run[1:]]
     task = {"argv": argv, "cwd": view.src, "env": env, "log": limits.log, "limit_s": limits.limit_s, "ram_mb": ram_mb,
-            "scope": scope, "disks": [out, limits.tmp], "alive": limits.alive, "rather": slices.RATHER if below else 0}
+            "scope": scope, "disks": [out, limits.tmp], "alive": limits.alive, "rather": slices.step_score()}
     p = subprocess.Popen([*prefix, sys.executable, "-I", "-S", f"{HERE}/supervise.py"], stdin=subprocess.PIPE,
                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True, env=_scope_env())
     wrong = slices.take(p.pid, scope, most_mb, weight) if below else ""
@@ -336,6 +335,9 @@ def decide(kind, tries):
             return "again", last["view"], message
         return "end", *settle(tries, v, message)
     if v == "INFRA":
+        # A machine OOM is machinery. Only a second breach of the step's own (now increased) limit is a failure.
+        if last.get("why") == "memory" and any(t.get("why") == "memory" for t in tries[:-1]):
+            return "end", "FAIL", f"{message} after an earlier memory limit"
         if sum(t["verdict"] == "INFRA" for t in tries) < INFRA_TRIES and kind != "effect":
             return "again", last["view"], message
         return "end", *settle(tries, v, message)
@@ -384,17 +386,23 @@ def settle(tries, verdict, message):
 
 # ---------------------------------------------------------------- the engine
 
+def fits(free, growth, limit, held):
+    """After this reservation any single step, including this one, must be able to reach its limit.
+    free is the budget less existing reservations. growth is the largest existing limit minus its reservation."""
+    return held + max(growth, limit - held) <= free
+
+
 def share(step, ram_gb, seen, most, free):
-    """What a step gets on a machine whose engine has `most` cores, `free` of them not yet promised: (cores it may use, cores held back for it,
-    GB held back for it), or None if too few are free. ram_gb is its limit, which stays its limit whatever is held back. seen: (peak MB, cores
-    busy) of its last passes (plan.sizes). Without it, and for a step that measures time, a lab or an effect, all that the step names is held."""
+    """(cores available to the step, cores held for it, GB held for it), or None if too few cores are free.
+    seen is (peak MB, busy cores) from plan.sizes, absent for unknown steps and retries. Always check fits() as well."""
     want = min(step.cores, most)
     if seen is None or step.cls == "timing" or step.kind in ("lab", "effect"):
         cores = min(want, int(free))
         return (cores, cores, ram_gb) if cores >= (want + 1) // 2 else None
     peak_mb, busy = seen
     cores = min(want, max(LEAST_CORES, math.ceil(busy * 2 - 1e-6) / 2))   # up to the next half
-    return (want, cores, min(ram_gb, max(LEAST_GB, round(HOLD_OVER * peak_mb / 1024, 2)))) if cores <= free else None
+    held = min(ram_gb, max(LEAST_GB, 1.5 * peak_mb / 1024))
+    return (want, cores, held) if cores <= free else None
 
 
 def flaw(r):
@@ -555,6 +563,7 @@ class Engine:
         self._resume()
         while True:
             self._grown()
+            self.pressure = False
             self._start_ready()
             if not any(t.state == "running" for t in self.tasks.values()):
                 if self._grown():
@@ -646,6 +655,8 @@ class Engine:
         what it needs has come from the shared store."""
         e = self.before.pop(t.step.name, None)
         r = self.run.result(t.step.name) if e and e["key"] == t.key else None
+        if r and r["reused_from"] and t.step.kind == "check" and not self.answered(t.step):
+            return False
         if not r or r["key"] != t.key or r["verdict"] != e["verdict"] or not all(self.store.get(o["sha256"]) for o in r["outputs"]):
             return self._had_passed_earlier(t)
         t.state, t.result = "done", r
@@ -656,8 +667,10 @@ class Engine:
 
     def _had_passed_earlier(self, t):
         """Beside a build that goes on after an answer: a check of the run before, on the same files."""
+        if t.step.kind == "check" and self.again_checks:
+            return False
         r = self.run.earlier and t.step.kind in ("check", "lab") and self.run.earlier.result(t.step.name)
-        if not r or r["key"] != t.key or r["verdict"] != "PASS" or not all(self.store.get(o["sha256"]) for o in r["outputs"]):
+        if not r or r["reused_from"] or r["key"] != t.key or r["verdict"] != "PASS" or not all(self.store.get(o["sha256"]) for o in r["outputs"]):
             return False
         self.run.keep(r)
         self.run.journal.write("end", step=t.step.name, key=t.key, verdict="PASS", wall_s=0.0, message=f"as it was in {self.run.earlier.name}")
@@ -813,8 +826,15 @@ class Engine:
             return False  # what a step reads there is told by the files' read times: one at a time
         got = share(s, ram, self.seen(t), self.cores, int(self.cores * OVERSELL) - sum(x.grant[0] for x in running))
         cores, held_cores, held_gb = got or (0, 0, 0.0)
+        free = self.ram_gb - sum(x.grant[1] for x in running)
+        growth = max((x.step.ram_gb * x.next[1] - x.grant[1] for x in running), default=0)
         young = sum(x.grant[1] for x in running if time.monotonic() - x.since < GROWS_S)
-        if not got or ram > self.ram_gb or held_gb > self.ram_gb - sum(x.grant[1] for x in running) or (running and held_gb + young > self.machine.free_gb()):
+        room = got and fits(free, growth, ram, held_gb)
+        if room:
+            available, pressed = self.machine.memory()
+            self.pressure |= pressed   # even before the first step: wait for memory instead of closing an unfinished run
+            room = not pressed and (not running or held_gb + young <= available)
+        if not room:
             if self.far and self.far.give(t):
                 return True
             t.held = t.held or time.monotonic()
@@ -856,7 +876,8 @@ class Engine:
                                held=[held[0], round(held[1], 3)])
 
     def _waits_for_others(self):
-        return not self.halt and any(t.promised or (t.looked and t.lock is None) for t in self.tasks.values() if t.state in ("waiting", "again"))
+        return not self.halt and (self.pressure or any(t.promised or (t.looked and t.lock is None)
+                                                       for t in self.tasks.values() if t.state in ("waiting", "again")))
 
     def _take(self, t):
         r = self.store.result(t.step.name, t.key)
@@ -998,7 +1019,7 @@ class Engine:
             return {"verdict": verdict, "exit": e.exit, "began": began, "wall_s": e.wall_s, "cpu_s": e.cpu_s, "peak_mb": e.peak_mb,
                     "ram_gb": round(ram, 2), "view": view, "message": message, "log": f"sha256:{log}", "outputs": outputs,
                     "report": report, "why": e.why, "seen": seen,
-                    **({"checker": keys.checker(s.needs, os.environ.get("PATH", ""))} if keys.takeable(s) else {})}
+                    **({"checker": keys.checker(s.needs, os.environ.get("PATH", ""))} if keys.comparable(s) else {})}
         finally:
             make_away(work)
 
@@ -1187,7 +1208,7 @@ class Engine:
     def _finish(self, t, verdict, message, tried=None):
         s = t.step
         if verdict == "FAIL" and t.tries and t.tries[-1]["verdict"] != "FAIL":  # the red try is the answer, not the one after it
-            tried = next(x for x in t.tries if x["verdict"] == "FAIL")
+            tried = next((x for x in t.tries if x["verdict"] == "FAIL"), tried)   # two own memory limits can also give FAIL
         tried = tried or self._no_try(t, "declared", s.ram_gb, message, verdict)
         report = tried["report"]
         before = self.store.result(s.name, t.key) if t.key else None
@@ -1200,8 +1221,8 @@ class Engine:
                 findings.append(f)
         # whoever accepted these findings accepts nothing that was cut off before it could tell all, and no red try that says nothing
         told = list(findings) if all(x["why"] == "exit" and (x["exit"] or 0) < 128 and x["report"].get("findings") for x in red) else []
-        image = tried.get("checker", "unsealed") if keys.takeable(s) else keys.image_of(s, self.machine.name)
-        if keys.takeable(s) and verdict == "PASS":
+        image = tried.get("checker", "unsealed") if keys.comparable(s) else keys.image_of(s, self.machine.name)
+        if keys.comparable(s) and verdict == "PASS":
             less = fewer(before, {"image": image, "tests": report.get("tests")})
             if less:
                 verdict, message = "UNSURE", less

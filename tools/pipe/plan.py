@@ -9,7 +9,7 @@ import statistics
 import graph as graphs
 import keys
 import shards
-from execute import OVERSELL, PATIENCE_S, doubt, no_private, share
+from execute import OVERSELL, PATIENCE_S, doubt, fits, no_private, share
 from formats import EXIT, PipeError, outputs_digest
 from shared import shareable
 
@@ -208,8 +208,9 @@ def forecast(rows, machine, more=0):
     left = {r.step.name: set(r.step.deps) for r in rows if r.step not in impossible}
     done = {r.step.name for r in rows if r.action == "take"} | {s.name for s in impossible}
     left = {n: d - done for n, d in left.items() if n not in done}
-    rooms = [[int(machine.cores * OVERSELL), machine.ram_gb] for _ in range(1 + more)]
-    pc = [1 << 20, 1e9]
+    # Each room holds free cores, free GB and by step how much further it can grow.
+    rooms = [[int(machine.cores * OVERSELL), machine.ram_gb, {}] for _ in range(1 + more)]
+    pc = [1 << 20, 1e9, {}]
     now, running, held = 0.0, [], {}
     while left or running:
         full = False   # one waits too long for room here: nothing smaller goes past it, only to helpers
@@ -219,9 +220,10 @@ def forecast(rows, machine, more=0):
             s = by_name[n].step
             for room in [pc] if "pc" in s.needs and not machine.offers("pc") else rooms[full:1] if s.inputs else rooms[full:]:
                 got = share(s, s.ram_gb, by_name[n].seen, machine.cores, room[0])
-                if got and s.ram_gb <= (1e9 if room is pc else machine.ram_gb) and got[2] <= room[1]:
+                if got and fits(room[1], max(room[2].values(), default=0), s.ram_gb, got[2]):
                     _, cores, gb = got
                     room[0], room[1] = room[0] - cores, room[1] - gb
+                    room[2][n] = s.ram_gb - gb
                     heapq.heappush(running, (now + by_name[n].est_s, n, cores, gb, id(room), room))
                     del left[n]
                     break
@@ -238,6 +240,7 @@ def forecast(rows, machine, more=0):
             break
         now, n, grant, gb, _, room = heapq.heappop(running)
         room[0], room[1] = room[0] + grant, room[1] + gb
+        room[2].pop(n, None)
         for d in left.values():
             d.discard(n)
     return now, impossible

@@ -13,7 +13,7 @@ import time
 
 import formats
 import keys
-from execute import OVERSELL, flaw, share, unfit
+from execute import OVERSELL, fits, flaw, share, unfit
 from formats import PipeError
 from shared import shareable
 
@@ -32,6 +32,7 @@ class Helper:
         self.heard = time.monotonic()
         self.tasks = {}          # number -> (Task, cores and GB held back for it, since when)
         self.refused = 0
+        self.pressure = bool(about.get("pressure"))
 
     def free_cores(self, empty=False):
         return int(self.cores * OVERSELL) - (0 if empty else sum(x[1] for x in self.tasks.values()))
@@ -39,14 +40,16 @@ class Helper:
     def room(self, t, seen, empty=False):
         """What the step would get there, as execute.share says it, or None. empty: if nothing else ran there."""
         s = t.step
-        if s.kind not in self.kinds or not set(s.needs) <= self.offers:
+        if (self.pressure and not empty) or s.kind not in self.kinds or not set(s.needs) <= self.offers:
             return None
         used = [] if empty else list(self.tasks.values())
         if used and "timing" in (s.cls, *(x[0].step.cls for x in used)):
             return None   # one that measures time has nothing beside it
         ram = s.ram_gb * t.next[1]
         got = share(s, ram, seen, self.cores, self.free_cores(empty))
-        return got if got and ram <= self.ram_gb and got[2] <= self.ram_gb - sum(x[2] for x in used) else None
+        free = self.ram_gb - sum(x[2] for x in used)
+        growth = max((other.step.ram_gb * other.next[1] - held for other, _, held, _ in used), default=0)
+        return got if got and fits(free, growth, ram, got[2]) else None
 
 
 class Far:
@@ -206,6 +209,7 @@ class Far:
                         for t in self.engine.tasks.values():
                             t.waits = None
                 h.heard = time.monotonic()
+                h.pressure = bool(about.get("pressure"))
                 for n, (t, _, _, since) in list(h.tasks.items()):   # a message may be lost with a connection, on either way
                     if n not in about["has"] and time.monotonic() - since > SILENT_S / 2:
                         del h.tasks[n]

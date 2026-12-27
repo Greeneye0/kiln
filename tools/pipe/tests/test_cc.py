@@ -172,12 +172,15 @@ class WhatIsTaken(Folder):
         self.write("first/maybe.h", "")
         self.expect("compiled", *self.a)
 
+    def results(self):
+        return [n for _, _, names in os.walk(f"{self.home}/cache") for n in names if n.endswith((".json", ".o"))]
+
     def test_a_name_says_what_a_result_was_made_from(self):
         self.write("a.cpp", '#if __has_include("maybe.h")\nint f() { return 1; }\n#else\nint f() { return 2; }\n#endif\n')
         self.expect("compiled", *self.a)
         self.write("inc/maybe.h", "")
         self.expect("compiled", *self.a)  # the same files were read, with another answer
-        kept = sorted(n for _, _, names in os.walk(f"{self.home}/cache") for n in names)
+        kept = self.results()
         self.assertEqual([4, 2], [len(kept), len({n.partition(".")[0] for n in kept})])
         self.expect("taken", *self.a)
 
@@ -308,13 +311,20 @@ class WhatIsTaken(Folder):
         for n in range(cc.KEEP + 3):
             self.write("inc/a.h", f"#define A {n}\n")
             self.expect("compiled", *self.a)
-        kept = [n for _, _, ns in os.walk(f"{self.home}/cache") for n in ns]
+        kept = self.results()
         self.assertEqual(2 * cc.KEEP, len(kept), kept)
         self.expect("taken", *self.a)
         self.assertEqual(0, self.call("--trim", "1").returncode)
         self.expect("taken", *self.a)
-        self.assertEqual(0, self.call("--trim", "0").returncode)
-        self.assertEqual([], [n for _, _, ns in os.walk(f"{self.home}/cache") for n in ns])
+        import packs
+        cache = f"{self.home}/cache"
+        (lock,) = os.listdir(f"{cache}/.busy")
+        with contextlib.closing(cc.Once(cache, f"{cache}/{lock}").turn()) as held:
+            self.assertCountEqual(kept, [os.path.basename(p) for p, _ in packs.Packs._files(cache)])
+            self.assertFalse(packs._belongs(f".busy/{lock}"), "a pack cannot replace a lock either")
+            self.assertEqual(0, self.call("--trim", "0").returncode)
+            self.assertEqual([], self.results())
+            self.assertTrue(os.path.samefile(held.fd, held.path), "the next caller must meet the same lock")
 
     def test_the_sum(self):
         self.expect("compiled", *self.a)
@@ -444,6 +454,47 @@ exec {shutil.which("g++")} "$@"
         self.settle()
         self.call("g++", "-O1", f'-DWHERE="{self.home}/five/data"', "-c", "a.cpp", "-o", f"{self.home}/out/a.o", CC_CACHE=f"{self.home}/cache2")
         self.assertEqual([("compiled", "a.cpp")], self.rows(), "without CC_LOOSE every option counts")
+
+    def test_the_preprocessor_can_use_a_path_without_spelling_its_name(self):
+        for name, source, args in (
+            ("paste", "#define JOIN(a,b) a##b\nconst char *f() { return JOIN(WHE,RE); }\n", []),
+            ("alias", "const char *f() { return PLACE; }\n", ["-DPLACE=WHERE"]),
+            ("debug", "int f() { return 1; }\n", ["-g3"]),
+        ):
+            with self.subTest(name):
+                self.write("b.cpp", source)
+                for folder in ("one", "two"):
+                    path = f"{self.home}/{folder}"
+                    self.expect("compiled", "g++", *args, f'-DWHERE="{path}/data"', "-c", "b.cpp", "-o", "../out/b.o", CC_LOOSE=path)
+                    with open("../out/b.o", "rb") as f:
+                        self.assertIn(f"{path}/data".encode(), f.read())
+
+    def test_a_generated_header_found_through_an_indirect_query(self):
+        self.write("b.cpp", '#define JOIN(a,b) a##b\n#if JOIN(__has_,include)("made.h")\n#error stale\n#endif\nint f() { return 1; }\n')
+        args = ("g++", "-c", "b.cpp", "-o", "../out/b.o")
+        env = {"CC_LOOSE": f"{self.home}/out"}
+        self.expect("compiled", *args, **env)
+        self.write("made.h", "")
+        result = self.call(*args, **env)
+        self.assertNotEqual(0, result.returncode, self.did())
+        self.assertIn("stale", result.stderr)
+
+    def test_the_compilers_search_path_can_change_between_suites(self):
+        first = f"{self.home}/one"
+        second = f"{self.home}/two"
+        self.write(f"{first}/a.h", "#define A 1\n")
+        self.write(f"{second}/a.h", "#error new search path\n")
+        self.write("b.cpp", "#include <a.h>\nint f() { return A; }\n")
+        self.program("driver", f'#!/bin/sh\nexec g++ -isystem "$(cat {self.home}/search)" -isystem "{first}" "$@"\n')
+        args = ("driver", "-c", "b.cpp", "-o", "../out/b.o")
+        env = {"CC_MEMO": f"{self.home}/memo"}
+        self.write(f"{self.home}/search", first)
+        self.expect("compiled", *args, **env)
+        self.write(f"{self.home}/search", second)
+        os.mkdir(f"{self.home}/other")
+        result = self.call(*args, **env, TMPDIR=f"{self.home}/other")
+        self.assertNotEqual(0, result.returncode, self.did())
+        self.assertIn("new search path", result.stderr)
 
     def test_never_more_compilers_than_the_share(self):
         self.program("g++", f'''#!/bin/sh

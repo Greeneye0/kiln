@@ -128,7 +128,7 @@ entry of the same table and file that this one does not name itself: for a step 
 | `verify` | reads the outside world back; every `effect` has one | |
 | `cache` | names of folders that stay on this machine from run to run, writable; not in the key | `[]` |
 | `cores` | the most it can use: a hint. What is held back for it is less where its last passes used less, see "What is held back" | 1 |
-| `ram_gb` | hard limit: the step is ended when it uses more. It is also what is held back for a step of which nothing is known yet | 2 |
+| `ram_gb` | the step ends if it uses more. See What is held back for reservations | 2 |
 | `limit_s` | hard limit. Time in which the step stood still (a frozen scope, a machine asleep) does not count | 600; build, pack, fetch 3600 |
 | `est_s` | until results are known | 10 |
 | `tier` `class` `owner` `protects` | `edit merge full touched release nightly`; `pure timing network device release`; free text. Every entry of `pipeline/checks` has all four. A `timing` step measures time: it runs with nothing beside it, here or on a helper, once nothing else can start there | |
@@ -182,13 +182,23 @@ engine or one of the step's two watcher processes lives.
 
 ### What is held back
 
-The engine starts a step when there is room for it. How much room it takes is learned: 1.25 times the most memory that its last five passes used
-(`peak_mb`, at least 0.3 GB, at most `ram_gb`), and the cores they kept busy (`cpu_s / wall_s`, the most of them, up to the next half, at
-least 0.5, at most `cores`). From results of this machine's class in its store, else of any, and from what the door knows (`usage`), which is
-how a machine that was rented this morning knows them. What the step may use stays what it names: `PIPE_CORES` and its memory limit
-`ram_gb`, so a step that takes more than was held back is not ended for it. A step of which nothing is known, one that runs again (after
-too much memory: with 1.5 times the limit), one of `class = "timing"`, a `lab` and an `effect` get all they name. `plan` forecasts with the
-same figures. A `start` line of the journal says both: `cores ram_gb` and `held`.
+The engine and each helper reserve 1.5 times the greatest memory peak of the last five passes, at least 0.5 GB and at most
+the step's limit. Steps without history, retries, timing steps, labs and effects reserve their full limit. Keep enough extra
+room for any one step to grow to its limit. Count the greatest difference between a limit and a reservation, including the
+new step. Five 6 GB steps at 0.5 GB each need 8 GB together. The other 19 GB of a 27 GB share can go to a new job that
+reserves its full 19 GB.
+
+Before starting a step, wait while less than 10% of a cgroup limit is free, discounting reclaimable file cache.
+Without a group limit use the machine's available memory. Running steps continue. Several simultaneous spikes can still
+exhaust a share. The step gets a higher `oom_score_adj` than its watchers. When the machine or the whole job runs out of
+memory, a retry reserves the full unchanged step limit. Only a breach of the step's own limit raises it by half for one retry.
+A second breach is a failure.
+
+For cores, the engine takes the greatest `cpu_s / wall_s` of the last five passes and rounds up to the next half core, with a minimum
+of 0.5 and a maximum of `cores`. It uses results of this machine's class where available, otherwise any class, and includes the
+door's measurements (`usage`). The step still gets the requested `PIPE_CORES` up to the machine's share. Unknown steps, retries,
+timing steps, labs and effects keep their usual core reservations. The forecast uses the same rules. The journal's `start` line
+records the limits in `cores` and `ram_gb` and the reservations in `held`.
 
 ### Shards
 
@@ -243,7 +253,7 @@ before it ends, so every stop would be a kill. A lab is therefore never sealed.
 | `PASS` | 0 | it ran and held | |
 | `FAIL` | 1 | the thing under test is wrong: a red test, a crash, longer than `limit_s` | runs once more, alone |
 | `UNSURE` | 2 | no answer: not set up, or red and then green | a lab is played once more, beside the others; then `pipe accept` |
-| `INFRA` | 3 | machine, disk, memory limit, network | again by itself, at most twice; after a memory limit with 1.5 times the memory |
+| `INFRA` | 3 | machine, disk, memory limit, network | at most two retries. A step over its own memory limit gets one retry with 1.5 times the memory, then FAIL |
 | `BROKEN` | 4 | the step itself is wrong: bad file, unknown option, an undeclared input, an output that is not declared | no second try |
 | `STOPPED` | 5 | somebody stopped it | not a result |
 
@@ -279,8 +289,7 @@ made. Every other run may read those too, and writes beside them. The blobs are 
 (`trust`), and a folder that a run made outside this lane is not released.
 
 Everything is written under a temporary name, synced and renamed. A blob's hash is checked on every read; a damaged one is a
-miss. `build`, `pack` and `fetch` results are taken from the store, and a green check where it may answer again (below); every other
-`check`, a `lab` and an `effect` run each time, an old result is only shown. `--fresh` takes nothing from the store and gives each step
+miss. `build`, `pack` and `fetch` results are taken from the store. Checks, labs and effects run each time. `--fresh` takes nothing from the store and gives each step
 empty object caches, in the run's folder.
 The step with the longest way behind it starts first. One that does not fit lets smaller ones pass for 10 seconds; then what runs has to
 end for it. The same command again while a run is unfinished goes on with that run, and what ended in it stays ended.
@@ -303,29 +312,17 @@ Journal lines: `{"schema":1,"t":"2026-12-25T01:35:49.123Z","ev":"…", …}`. Th
 | `wait` | `step for` (an effect waits for the machine that runs them) |
 | `cold` | `step answer message` (`same` `alike` `different` `unknown`, against the release) |
 
-### Green checks that are taken
+### Checks run on the host
 
-A check that says `class = "pure"` and has no `private`, no input folder and no `net` is not run again when it was green with the same key.
-What its `needs` names must also be able to say which one it is (`keys.PROGRAMS`): a check that needs wine, a browser, a graphics card,
-docker, a device or a Windows SDK runs every time, as do all timing, network, device and release checks, labs and effects.
+Every check currently runs outside the build image, including checks marked `class = "pure"`. Its source folder contains only
+declared files, but its program can still read absolute paths, the network, the clock and tools outside `needs`. The same key
+and package versions cannot establish that these inputs stayed the same. The engine runs these checks on every new run and
+takes no check results from either store. It can still compare counts for pure checks with matching programs. Fewer tests
+or more skips than on a recorded pass make the answer `UNSURE`.
 
-A check runs outside the build image, so the key does not say what the machine had. Its result keeps that as `image`:
-`unsealed+<12 digits>`, a hash of the system's installed packages, its architecture and what each program in `needs` says of itself (not the
-machine's name). The answer is believed (`execute.doubt`) only if
-
-- this machine gives the same 12 digits,
-- it was a clean pass: the first try, nothing "left out", and not green after a red with the same inputs,
-- it was really run at most 14 days ago (a taken answer is kept by nobody, so it is never the start of the next one's days),
-- the step has no row in the quarantine file, and does not read that file while it has rows,
-- and the run did not draw it: 3 of a hundred that could be taken run all the same, picked by a hash of the run's and the step's name.
-
-Outside the image nothing stops a test from reading a file that no step names. So a check that runs for real where its last result of the
-same key and programs was green is `UNSURE` if it ran fewer tests than that one, or skipped more.
-
-The result comes from this machine's store, or from the shared store of the same trust lane (`PIPE_TRUST`), where only the record travels,
-not the log. `status` says how many checks were not run and which runs their answers come from; `status --json` has `from`
-(`commit`, `began`, `machine`) on each, and so does a receipt (`built` false, `reused_from`). `--again-checks` runs every check and still
-takes what was built; `--anew STEP` runs one; `--fresh` runs everything.
+Full checks and final checks use `--again-checks` automatically, including with an older door. They still take builds from
+the store. A release refuses a pre-freeze run whose journal shows a check taken from the store. Resuming an interrupted
+run keeps steps that already ran in that run. `--fresh` also rebuilds from scratch.
 
 ## A build that still runs
 

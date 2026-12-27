@@ -17,7 +17,7 @@ _front() { # NAME COMPILER
   [[ -n ${KILN_PLAIN_COMPILERS:-} ]] || by="python3 -IS $(printf %q "$PIPE_SRC/tools/pipe/cc.py") "
   # -g becomes -g1: the lines and functions that a sanitizer names, without the types and variables that only a debugger asks for. That is a
   # fifth of a large source's time, and half of its object. A script that wants more says -g2 or -g3
-  printf '#!/bin/sh\nfor a; do [ "$a" = -g ] && set -- "$@" -g1 && break; done\nexec %s%q "$@"\n' "$by" "$2" >"$TMPDIR/bin/$1"
+  printf '#!/bin/sh\nfor a; do shift; [ "$a" != -g ] || a=-g1; set -- "$@" "$a"; done\nexec %s%q "$@"\n' "$by" "$2" >"$TMPDIR/bin/$1"
   chmod +x "$TMPDIR/bin/$1"
 }
 _front g++ "$_gxx"; _front c++ "$_gxx"; _front gcc "$_gcc"; _front cc "$_gcc"

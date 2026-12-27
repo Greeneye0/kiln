@@ -69,15 +69,15 @@ class Faults(SmallBuild):
 
     def test_too_much_memory(self):
         self.one(self.EAT % 40, "ram_gb = 0.1")
-        res, out = self.run_one(3)
-        self.assertEqual(("INFRA", 2), (res["verdict"], len(res["tries"])))
+        res, out = self.run_one(1)
+        self.assertEqual(("FAIL", 1), (res["verdict"], len(res["tries"])))
         self.assertIn("used more than its ram_gb", res["findings"][0]["message"])
-        self.assertEqual([0.1, 0.15, 0.225], [e["ram_gb"] for e in events(self) if e["ev"] == "start"])
+        self.assertEqual([0.1, 0.15], [e["ram_gb"] for e in events(self) if e["ev"] == "start"])
 
     @unittest.skipUnless(os.environ.get("PIPE_TEST_KERNEL") == "1", "makes the kernel kill for memory; PIPE_TEST_KERNEL=1 on a machine of your own")
     def test_memory_that_grows_at_once(self):
         self.one("exec python3 -c 'x = bytearray(900 << 20); print(len(x))'", "ram_gb = 0.1")
-        res, _ = self.run_one(3)
+        res, _ = self.run_one(1)
         self.assertIn("used more than its ram_gb", res["findings"][0]["message"])
 
     def test_memory_that_is_enough_the_second_time(self):
@@ -322,7 +322,7 @@ class NothingStaysBehind(SmallBuild):
 
     def test_memory_without_systemd(self):
         self.one(Faults.EAT % 40, "ram_gb = 0.1")
-        self.pipe("run", "x", want=3, PIPE_SCOPES="none")
+        self.pipe("run", "x", want=1, PIPE_SCOPES="none")
         self.assertIn("used more than its ram_gb", self.result("x")["findings"][0]["message"])
 
     def kinds(self):

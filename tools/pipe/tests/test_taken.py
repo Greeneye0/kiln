@@ -22,7 +22,36 @@ printf '{"tests": {"run": %s, "skipped": 0}%s}' "$n" "$said" >"$PIPE_REPORT"
 '''
 
 
+class HostChecks(SmallBuild):
+    def test_a_host_read_can_turn_a_green_red_with_the_same_key(self):
+        self.one(SCRIPT.replace("HOME", self.home), PURE)
+        self.pipe("run", "x", want=0)
+        key = self.result("x")["key"]
+        with open(f"{self.home}/red", "w", encoding="utf-8"):
+            pass
+        self.pipe("run", "x", want=EXIT["FAIL"])
+        self.assertEqual(key, self.result("x")["key"])
+
+    def test_an_undeclared_program_is_not_covered_by_needs(self):
+        path = f"{self.home}/bin:{os.environ['PATH']}"
+        self.one("outside-tool", PURE)
+        os.mkdir(f"{self.home}/bin")
+        for rc in (0, 1):
+            with open(f"{self.home}/bin/outside-tool", "w", encoding="utf-8") as f:
+                f.write(f"#!/bin/sh\nexit {rc}\n")
+            os.chmod(f"{self.home}/bin/outside-tool", 0o755)
+            self.pipe("run", "x", PATH=path, want=rc)
+
+
 class Taken(SmallBuild):
+    """Simulate a runner that confines checks, to exercise the store protocol independently of the host prohibition."""
+
+    def pipe(self, *args, want=None, **env):
+        r = self.changed_pipe("import keys; keys.takeable = keys.comparable", *args, **env)
+        if want is not None:
+            self.assertEqual(want, r.returncode, r.stdout)
+        return r
+
     def check(self, fields=PURE):
         self.one(SCRIPT.replace("HOME", self.home), fields)
 
@@ -72,6 +101,24 @@ class Taken(SmallBuild):
         self.assertTrue(self.again())
         self.assertTrue(self.again("--again-checks"))
         self.assertEqual({"header", "prog"}, {e["step"] for e in events(self) if e["ev"] == "take"})
+
+    def test_full_and_final_checks_run_even_with_a_reusable_answer(self):
+        self.write("run/verdict.sh", "#!/bin/sh\nexit 0\n")
+        self.write("pipeline/checks/x.toml", """schema = 1
+[check.verdict]
+run = "run/verdict.sh"
+why = "a check"
+class = "pure"
+tier = "full"
+owner = "o"
+protects = "p"
+""")
+        for args, env in ((["--tier", "full"], {}), (["verdict"], {"PIPE_TRUST": "release"})):
+            self.pipe("run", "verdict", want=0, **env)
+            self.pipe("run", "verdict", want=0, **env)
+            self.assertIsNotNone(self.result("verdict")["reused_from"])
+            self.pipe("check", *args, want=0, **env)
+            self.assertIsNone(self.result("verdict")["reused_from"])
 
     def test_only_a_check_that_says_it_is_pure(self):
         for what, fields in (("says nothing", ""), ("measures time", 'class = "timing"\n'), ("uses the network", 'class = "network"\n'),
@@ -164,6 +211,9 @@ class OnAnotherMachine(SeveralMachines):
         with open(f"{self.repo}/pipeline/steps.toml", encoding="utf-8") as f:
             text = f.read()
         self.write("pipeline/steps.toml", text.replace('kind = "check"\n', 'kind = "check"\nclass = "pure"\n'))
+        # Same simulated confinement as Taken, in both machines' copies of the engine.
+        with open(f"{self.repo}/tools/pipe/keys.py", "a", encoding="utf-8") as f:
+            f.write("\ntakeable = comparable\n")
         self.commit("pure checks")
 
     def test_a_new_machine_runs_no_green_check(self):

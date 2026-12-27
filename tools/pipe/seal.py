@@ -29,6 +29,7 @@ import time
 
 import execute
 import runs
+import slices
 import supervise
 from formats import SEALED_HOME, PipeError, infra
 
@@ -182,6 +183,7 @@ class Seal:
                "--label", f"kiln.step={step.name}", "--label", f"kiln.run={run}", "--network", "none", "--hostname", "kiln",
                "--log-driver", "none", "--ulimit", "nofile=65536:65536", *self.parent,  # Docker's own number of open files differs between machines
                "--cpus", str(min(limits.cores, os.cpu_count())), "--memory", memory, "--memory-swap", memory,
+               "--oom-score-adj", str(slices.step_score()),
                "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--user", f"{uid}:{gid}", "--workdir", "/k/src"]
         for source, to, readonly in mounts:
             if "," in source:
