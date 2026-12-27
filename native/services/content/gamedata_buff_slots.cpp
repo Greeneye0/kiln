@@ -18,6 +18,7 @@
 #include "gamedata.h"
 #include "gamedata_buff_slots.h"
 #include "gamedata_template_room.h"
+#include "kiln_game_enum.hpp"
 #include "kiln_hook.hpp"
 #include "services/kiln_caps.h"
 #include "services/kiln_players.h"
@@ -29,9 +30,6 @@ namespace gf = kiln::gate::functions;
 
 constexpr char kCapRow[] = "gamedata.expanded_buff_slots";
 constexpr char kFeature[] = "gamedata.buff_slots_layout";
-
-// Step 4 installs all 9 hooks (including Capture) still asleep until Step 5 switches expansion on.
-constexpr bool kEnableRoom = false;
 
 struct RuntimeState {
     const KilnApi* api = nullptr;
@@ -114,7 +112,7 @@ uint32_t env_current_entity(uintptr_t program_ctx, void*) {
     if (!program_ctx || !gf::world::currentEntityId::is_resolved()) return 0;
     uint32_t id = 0;
     const auto r = gf::world::currentEntityId::call(rt().owner, reinterpret_cast<void*>(program_ctx), &id);
-    return (r.ok() && r.value) ? *static_cast<uint32_t*>(r.value) : 0;
+    return r.ok() ? id : 0;
 }
 
 uint32_t env_current_tid(void*) { return static_cast<uint32_t>(GetCurrentThreadId()); }
@@ -214,11 +212,30 @@ void on_capture_after_event(gf::characters::capture::AfterEvent& ev) {
 }
 
 // ---- Layout + reflection + original-code verification -------------------------------------------------------------
-bool enum_value_of(const TType* en_type, const char* name, int64_t* out) {
-    if (!en_type || !en_type->en || !out) return false;
-    for (const auto& [n, v] : en_type->en->values) {
-        if (n == name) {
-            *out = v;
+const KilnType* strip_typedefs(const KilnTypesApi* t, const KilnType* ty, KilnTypeInfo* out_info) {
+    if (!t || !ty || !out_info) return nullptr;
+    for (int i = 0; ty && i < 8; ++i) {
+        *out_info = KilnTypeInfo{};
+        out_info->size = sizeof *out_info;
+        if (t->type_info(ty, out_info) != KILN_OK) return nullptr;
+        if (out_info->kind != KILN_TYPE_TYPEDEF) return ty;
+        ty = out_info->inner;
+    }
+    return nullptr;
+}
+
+bool struct_field_info(const KilnTypesApi* t, const KilnType* st, std::string_view name, int64_t* off_out,
+                       const KilnType** type_out = nullptr) {
+    if (!t || !st || !t->type_field) return false;
+    KilnTypeInfo ti{};
+    st = strip_typedefs(t, st, &ti);
+    if (!st || ti.kind != KILN_TYPE_STRUCT) return false;
+    for (uint32_t i = 0; i < ti.field_count; ++i) {
+        KilnTypeField f{};
+        if (t->type_field(st, i, &f) == KILN_OK && f.name.ptr && f.name.len == name.size() &&
+            std::memcmp(f.name.ptr, name.data(), name.size()) == 0) {
+            if (off_out) *off_out = static_cast<int64_t>(f.offset);
+            if (type_out) *type_out = f.type;
             return true;
         }
     }
@@ -226,7 +243,8 @@ bool enum_value_of(const TType* en_type, const char* name, int64_t* out) {
 }
 
 bool read_layout_and_sites(const KilnApi* api, Layout* l, HookSites* s, uintptr_t* find_slot_out, uint32_t* hash_out,
-                           std::string* why) {
+                           bool* missing_types_svc, std::string* why) {
+    *missing_types_svc = false;
     if (!api || !api->feature || !api->feature(ks(kFeature))) {
         *why = "sigdb feature gamedata.buff_slots_layout did not resolve on this game build";
         return false;
@@ -281,84 +299,87 @@ bool read_layout_and_sites(const KilnApi* api, Layout* l, HookSites* s, uintptr_
     }
     s->canuse_ret_off = canuse_frame + 8;  // kiln-game-value: sigdb gamedata/BuffCanUse (sub rsp, frame + push rdi)
 
-    // Cross-check every reflected struct/field against sigdb.
-    const TType* t_cont = type_named("keen::ecs::BuffContainer");
-    const TType* t_inst = type_named("keen::ecs::BuffInstance");
-    const TType* t_bt = type_named("keen::BuffType");
-    const TType* t_slot = type_named("keen::BuffSlotType");
-    const TType* t_coll = type_named("keen::BuffTypeCollectionResource");
-    if (!t_cont || !t_inst || !t_bt || !t_slot || !t_coll) {
-        *why = "required Buff reflection types are absent on this build";
+    // Cross-check every reflected struct/field/enum against sigdb using kiln.types (static .rdata catalog, ready at on_ready).
+    const KilnTypesApi* types = kiln::game_enum::types(api);
+    if (!types || !types->type_field) {
+        *missing_types_svc = true;
+        *why = "kiln.types is unavailable";
         return false;
     }
 
-    const TField* f_food = t_cont->field("foodBuffs");
-    const TField* f_buffs = t_cont->field("genericBuffs");
-    const TField* f_debuffs = t_cont->field("genericDebuffs");
-    const TField* f_rested = t_cont->field("restedBuff");
-    const TField* f_terrain = t_cont->field("terrainDebuff");
-    const TField* f_ext_food = t_cont->field("extendedFoodBuffSlots");
-    const TField* f_ent = t_inst->field("buffEntityId");
-    const TField* f_type = t_inst->field("typeId");
-    const TField* f_clean = t_inst->field("cleansed");
-    if (!f_food || !f_buffs || !f_debuffs || !f_rested || !f_terrain || !f_ext_food || !f_ent || !f_type || !f_clean) {
+    KilnTypeInfo ti_cont{}, ti_inst{}, ti_bt{}, ti_coll{};
+    const KilnType* t_cont = strip_typedefs(types, types->type_by_name(ks("keen::ecs::BuffContainer")), &ti_cont);
+    const KilnType* t_inst = strip_typedefs(types, types->type_by_name(ks("keen::ecs::BuffInstance")), &ti_inst);
+    const KilnType* t_bt = strip_typedefs(types, types->type_by_name(ks("keen::BuffType")), &ti_bt);
+    const KilnType* t_coll = strip_typedefs(types, types->type_by_name(ks("keen::BuffTypeCollectionResource")), &ti_coll);
+    if (!t_cont || ti_cont.kind != KILN_TYPE_STRUCT || !ti_cont.hash ||
+        !t_inst || ti_inst.kind != KILN_TYPE_STRUCT ||
+        !t_bt || ti_bt.kind != KILN_TYPE_STRUCT ||
+        !t_coll || ti_coll.kind != KILN_TYPE_STRUCT) {
+        *why = "required Buff reflection types are absent from kiln.types on this build";
+        return false;
+    }
+
+    int64_t f_food = -1, f_buffs = -1, f_debuffs = -1, f_rested = -1, f_terrain = -1, f_ext_food = -1;
+    int64_t f_ent = -1, f_type = -1, f_clean = -1;
+    if (!struct_field_info(types, t_cont, "foodBuffs", &f_food) ||
+        !struct_field_info(types, t_cont, "genericBuffs", &f_buffs) ||
+        !struct_field_info(types, t_cont, "genericDebuffs", &f_debuffs) ||
+        !struct_field_info(types, t_cont, "restedBuff", &f_rested) ||
+        !struct_field_info(types, t_cont, "terrainDebuff", &f_terrain) ||
+        !struct_field_info(types, t_cont, "extendedFoodBuffSlots", &f_ext_food) ||
+        !struct_field_info(types, t_inst, "buffEntityId", &f_ent) ||
+        !struct_field_info(types, t_inst, "typeId", &f_type) ||
+        !struct_field_info(types, t_inst, "cleansed", &f_clean)) {
         *why = "required BuffContainer/BuffInstance reflection fields are absent";
         return false;
     }
-    l->container_size = t_cont->size;
-    l->food_off = f_food->offset;
-    if (f_buffs->offset != l->buffs_off || f_debuffs->offset != l->debuffs_off ||
-        f_rested->offset != l->rested_off || f_terrain->offset != l->terrain_off ||
-        f_ext_food->offset != l->extended_food_off || t_inst->size != l->row_stride ||
-        f_ent->offset != 0 || f_type->offset != l->row_type_off || f_clean->offset != l->row_cleansed_off) {
+    l->container_size = ti_cont.type_size;
+    l->food_off = f_food;
+    if (f_buffs != l->buffs_off || f_debuffs != l->debuffs_off ||
+        f_rested != l->rested_off || f_terrain != l->terrain_off ||
+        f_ext_food != l->extended_food_off || static_cast<int64_t>(ti_inst.type_size) != l->row_stride ||
+        f_ent != 0 || f_type != l->row_type_off || f_clean != l->row_cleansed_off) {
         *why = "reflected BuffContainer/BuffInstance offsets disagree with sigdb";
         return false;
     }
 
-    const TField* f_bt_id = t_bt->field("buffTypeId");
-    const TField* f_bt_slot = t_bt->field("slot");
-    const TField* f_bt_hide = t_bt->field("hideInUi");
-    const TField* f_bt_tag = t_bt->field("showAsTag");
-    const TField* f_bt_gem = t_bt->field("requiresSameGemForDisplay");
-    const TField* f_bt_color = t_bt->field("color");
-    const TField* f_bt_hdur = t_bt->field("hideDurationInUi");
-    const TField* f_bt_saved = t_bt->field("isSaved");
-    if (!f_bt_id || !f_bt_slot || !f_bt_hide || !f_bt_tag || !f_bt_gem || !f_bt_color || !f_bt_hdur || !f_bt_saved) {
+    if (!struct_field_info(types, t_bt, "buffTypeId", &l->bt_id_off) ||
+        !struct_field_info(types, t_bt, "slot", &l->bt_slot_off) ||
+        !struct_field_info(types, t_bt, "hideInUi", &l->bt_hide_ui_off) ||
+        !struct_field_info(types, t_bt, "showAsTag", &l->bt_show_tag_off) ||
+        !struct_field_info(types, t_bt, "requiresSameGemForDisplay", &l->bt_same_gem_off) ||
+        !struct_field_info(types, t_bt, "color", &l->bt_color_off) ||
+        !struct_field_info(types, t_bt, "hideDurationInUi", &l->bt_hide_dur_off) ||
+        !struct_field_info(types, t_bt, "isSaved", &l->bt_saved_off)) {
         *why = "required keen::BuffType reflection fields are absent";
         return false;
     }
-    l->buff_type_size = t_bt->size;
-    l->bt_id_off = f_bt_id->offset;
-    l->bt_slot_off = f_bt_slot->offset;
-    l->bt_hide_ui_off = f_bt_hide->offset;
-    l->bt_show_tag_off = f_bt_tag->offset;
-    l->bt_same_gem_off = f_bt_gem->offset;
-    l->bt_color_off = f_bt_color->offset;
-    l->bt_hide_dur_off = f_bt_hdur->offset;
-    l->bt_saved_off = f_bt_saved->offset;
+    l->buff_type_size = ti_bt.type_size;
     if (l->buff_type_size != sig_bt_size || l->bt_slot_off != sig_bt_slot || l->bt_saved_off != sig_bt_saved) {
         *why = "reflected keen::BuffType layout disagrees with sigdb";
         return false;
     }
-    if (!enum_value_of(t_slot, "Buff", &l->group_buff)) {
-        *why = "keen::BuffSlotType::Buff enum value not found in reflection";
+    l->group_buff = kiln::game_enum::value(types, "keen::BuffSlotType", "Buff");
+    if (l->group_buff < 0) {
+        *why = "keen::BuffSlotType::Buff enum value not found in kiln.types";
         return false;
     }
 
-    const TField* f_map = t_coll->field("buffMap");
-    const TField* f_cbuffs = t_coll->field("buffs");
-    const TType* t_map = f_map && f_map->type() ? f_map->type()->resolved() : nullptr;
-    const TField* f_entries = t_map ? t_map->field("entries") : nullptr;
-    const TField* f_keys = t_map ? t_map->field("keys") : nullptr;
-    const TField* f_values = t_map ? t_map->field("values") : nullptr;
-    if (!f_map || !f_cbuffs || !f_entries || !f_keys || !f_values) {
+    int64_t f_map = -1, f_cbuffs = -1, f_entries = -1, f_keys = -1, f_values = -1;
+    const KilnType* t_map = nullptr;
+    if (!struct_field_info(types, t_coll, "buffMap", &f_map, &t_map) ||
+        !struct_field_info(types, t_coll, "buffs", &f_cbuffs) ||
+        !struct_field_info(types, t_map, "entries", &f_entries) ||
+        !struct_field_info(types, t_map, "keys", &f_keys) ||
+        !struct_field_info(types, t_map, "values", &f_values)) {
         *why = "required keen::BuffTypeCollectionResource fields are absent";
         return false;
     }
-    l->coll_entries_off = static_cast<int64_t>(f_map->offset) + f_entries->offset;
-    l->coll_keys_off = static_cast<int64_t>(f_map->offset) + f_keys->offset;
-    l->coll_values_off = static_cast<int64_t>(f_map->offset) + f_values->offset;
-    l->coll_buffs_off = f_cbuffs->offset;
+    l->coll_entries_off = f_map + f_entries;
+    l->coll_keys_off = f_map + f_keys;
+    l->coll_values_off = f_map + f_values;
+    l->coll_buffs_off = f_cbuffs;
     if (l->coll_buffs_off != sig_coll_buffs) {
         *why = "reflected BuffTypeCollectionResource.buffs offset disagrees with sigdb";
         return false;
@@ -398,7 +419,7 @@ bool read_layout_and_sites(const KilnApi* api, Layout* l, HookSites* s, uintptr_
         return false;
     }
 
-    *hash_out = t_cont->hash;
+    *hash_out = ti_cont.hash;
     return true;
 }
 
@@ -931,9 +952,11 @@ void arm(const KilnApi* api, KilnOwner owner) {
     }
 
     uintptr_t find_slot = 0;
+    bool missing_types_svc = false;
     std::string why;
-    if (!read_layout_and_sites(api, &s.layout, &s.sites, &find_slot, &s.buff_container_hash, &why)) {
-        set_status(KILN_BUFF_ROOM_REASON_BUILD, KILN_CAP_REASON_SYMBOL_MISSING, why, true);
+    if (!read_layout_and_sites(api, &s.layout, &s.sites, &find_slot, &s.buff_container_hash, &missing_types_svc, &why)) {
+        set_status(KILN_BUFF_ROOM_REASON_BUILD,
+                   missing_types_svc ? KILN_CAP_REASON_SERVICE_MISSING : KILN_CAP_REASON_SYMBOL_MISSING, why, true);
         return;
     }
     if (!gf::items::jobStorage::is_resolved() || !gf::world::currentEntityId::is_resolved() ||
@@ -964,16 +987,14 @@ void arm(const KilnApi* api, KilnOwner owner) {
         return;
     }
 
-    if (!kEnableRoom) {
-        // Asleep until Step 5 switches expansion on.
-        set_status(KILN_BUFF_ROOM_REASON_NOT_READY, KILN_CAP_REASON_POLICY,
-                   "all 9 Buff room hooks verified and installed asleep (awaiting activation)", false);
-        return;
+    if (api->world) {
+        if (const uintptr_t w = api->world(KILN_WORLD_SERVER)) on_world_ready_impl(w, KILN_WORLD_SERVER);
     }
 
     if (!template_room::expanded_room()) {
         set_status(KILN_BUFF_ROOM_REASON_CONFIG, KILN_CAP_REASON_POLICY,
-                   "expandedRoom is false in kiln/config/content.json (keeping 16 Buff slots with diagnostics)", false);
+                   "\"expandedRoom\" is false in kiln/config/content.json (keeping 16 Buff slots with refusal diagnostics)",
+                   true);
         return;
     }
 

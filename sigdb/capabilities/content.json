@@ -1666,6 +1666,158 @@
       "confidence": "checked",
       "note": "BuffContainer layout, BuffType fields, CaptureOne isSaved check and the 9 mid-hook sites on server and hosted client builds: what Kiln needs for 128 player Buff slots (gamedata.expanded_buff_slots)"
     },
+    "gamedata.expanded_buff_slots": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.gamedata",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "gamedata.buff_slots_layout"
+        ],
+        "capabilities": [
+          "kiln.hooks",
+          "hooks.read_original",
+          "hooks.code_state",
+          "kiln.players",
+          "kiln.types",
+          "kiln.gamedata"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "gamedata/BuffApplyFindCall",
+          "mode": "steer",
+          "at": "native/services/content/gamedata_buff_slots.cpp#install_all_nine_hooks"
+        },
+        {
+          "symbol": "gamedata/BuffCanUseFindCall",
+          "mode": "steer",
+          "at": "native/services/content/gamedata_buff_slots.cpp#install_all_nine_hooks"
+        },
+        {
+          "symbol": "gamedata/BuffRemoveMid",
+          "mode": "steer",
+          "at": "native/services/content/gamedata_buff_slots.cpp#install_all_nine_hooks"
+        },
+        {
+          "symbol": "gamedata/BuffUpdateExit",
+          "mode": "steer",
+          "at": "native/services/content/gamedata_buff_slots.cpp#install_all_nine_hooks"
+        },
+        {
+          "symbol": "gamedata/BuffAppliedEvent",
+          "mode": "steer",
+          "at": "native/services/content/gamedata_buff_slots.cpp#install_all_nine_hooks"
+        },
+        {
+          "symbol": "gamedata/BuffHasMid",
+          "mode": "steer",
+          "at": "native/services/content/gamedata_buff_slots.cpp#install_all_nine_hooks"
+        },
+        {
+          "symbol": "gamedata/BuffLockMid",
+          "mode": "steer",
+          "at": "native/services/content/gamedata_buff_slots.cpp#install_all_nine_hooks"
+        },
+        {
+          "symbol": "gamedata/BuffAttemptMid",
+          "mode": "steer",
+          "at": "native/services/content/gamedata_buff_slots.cpp#install_all_nine_hooks"
+        },
+        {
+          "symbol": "gamedata/BuffCaptureMid",
+          "mode": "steer",
+          "at": "native/services/content/gamedata_buff_slots.cpp#install_all_nine_hooks"
+        },
+        {
+          "symbol": "characters/Capture",
+          "mode": "observe",
+          "at": "native/services/content/gamedata_buff_slots.cpp#install_all_nine_hooks"
+        }
+      ],
+      "writes": [
+        {
+          "what": "expands authoritative server-world player generic Buff capacity from 16 to 128 (16-row physical window in keen::ecs::BuffContainer plus 112-row Kiln per-owner bank): places selected window rows with dirty marks at BuffUpdateExit, redirects FindSlot on ApplyBuffCore/CanUseBuff, marks banked rows on Remove, seeds AppliedBuffEvent count, extends hasBuff/Lock/interaction_attempt checks, and redirects characters/Capture R13 to a 192-byte per-owner scratch of at most 16 saved rows without modifying live rows",
+          "via": [
+            "gamedata/BuffFindSlot",
+            "gamedata/BuffApplyFindCall",
+            "gamedata/BuffCanUseFindCall",
+            "gamedata/BuffRemoveMid",
+            "gamedata/BuffUpdateExit",
+            "gamedata/BuffUpdateBody",
+            "gamedata/BuffAppliedEvent",
+            "gamedata/BuffHasMid",
+            "gamedata/BuffHasHit",
+            "gamedata/BuffLockMid",
+            "gamedata/BuffLockHit",
+            "gamedata/BuffAttemptMid",
+            "gamedata/BuffAttemptHit",
+            "gamedata/BuffCaptureMid",
+            "gamedata/BuffCaptureOne",
+            "characters/Capture"
+          ],
+          "constants": [
+            "world.storage",
+            "storage.kind",
+            "gamedata/buffs.miss",
+            "gamedata/buffs.bt_slot_off",
+            "gamedata/buffs.off",
+            "gamedata/buffs.debuffs_off",
+            "gamedata/buffs.rested_off",
+            "gamedata/buffs.terrain_off",
+            "gamedata/buffs.extended_food_off",
+            "gamedata/buffs.count",
+            "gamedata/buffs.window_bytes",
+            "gamedata/buffs.stride",
+            "gamedata/buffs.type_off",
+            "gamedata/buffs.cleansed_off",
+            "gamedata/buffs.coll_buffs_off",
+            "gamedata/buffs.bt_size",
+            "gamedata/buffs.bt_saved_off",
+            "gamedata/buff_apply.ctx_off",
+            "gamedata/buff_canuse.frame",
+            "gamedata/buff_canuse.ctx_off",
+            "gamedata/buff_update.cont_off",
+            "gamedata/buff_update.ctx_off",
+            "gamedata/buff_event.count_off",
+            "gamedata/buff_has.vm_ctx_off",
+            "gamedata/buff_capture.cont_off",
+            "gamedata/buff_capture.status_off",
+            "gamedata/buff_capture.reg_off"
+          ],
+          "layouts": [
+            "keen::ecs::BuffContainer@size",
+            "keen::ecs::BuffContainer.foodBuffs",
+            "keen::ecs::BuffContainer.genericBuffs",
+            "keen::ecs::BuffContainer.genericDebuffs",
+            "keen::ecs::BuffContainer.restedBuff",
+            "keen::ecs::BuffContainer.terrainDebuff",
+            "keen::ecs::BuffContainer.extendedFoodBuffSlots",
+            "keen::ecs::BuffInstance@size",
+            "keen::ecs::BuffInstance.buffEntityId",
+            "keen::ecs::BuffInstance.typeId",
+            "keen::ecs::BuffInstance.cleansed",
+            "keen::ecs::InteractionLock.enableBuffLock",
+            "keen::ecs::InteractionLock.buffLock"
+          ],
+          "at": "native/services/content/gamedata_buff_slots.h#Manager::place_locked"
+        }
+      ],
+      "evidence": [
+        "native/services/content/gamedata_buff_slots.cpp#arm",
+        "native/services/content/gamedata_buff_slots.cpp#read_layout_and_sites",
+        "native/services/content/gamedata_buff_slots.cpp#verify_original_sites",
+        "native/services/content/gamedata_buff_slots.cpp#install_all_nine_hooks",
+        "native/services/content/gamedata_buff_slots.h#Manager::on_find_slot",
+        "native/services/content/gamedata_buff_slots.h#Manager::on_capture_buffs"
+      ],
+      "confidence": "checked",
+      "note": "Authoritative server worlds only (dedicated server or host); joined-client worlds are untouched and Debuff stays 16. Off (symbol-missing/service-missing/faulted) if sigdb, kiln.types, original-code or 5-byte CALL verification fails; off (policy) when expandedRoom is false in kiln/config/content.json or held by capability policy. Verified on host tests and static sigdb/exe probes; not yet seen in a real game."
+    },
     "gamedata.template_table_layout": {
       "kind": "sigdb-feature",
       "sides": [
@@ -1840,6 +1992,26 @@
         "native/services/content/gamedata_api.cpp#gd_boot"
       ],
       "confidence": "checked"
+    },
+    "kiln.internal.buff_room": {
+      "kind": "service",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.gamedata",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "gamedata.expanded_buff_slots"
+        ]
+      },
+      "evidence": [
+        "native/core/abi/services/kiln_buff_room.h#KILN_BUFF_ROOM_SERVICE",
+        "native/services/content/gamedata_buff_slots.cpp#boot"
+      ],
+      "confidence": "checked",
+      "note": "Internal C service v1 (rows, budget, contains, take_refusals) exposing the player Buff room state and refusal ring to kiln.playerstate and managed readers without exposing live game pointers."
     },
     "kiln.internal.registry": {
       "kind": "service",
