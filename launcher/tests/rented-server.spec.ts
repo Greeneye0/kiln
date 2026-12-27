@@ -55,6 +55,18 @@ test("a rented server is linked after its certificate is trusted, and its page s
   await expect(row.getByRole("button", { name: /^Start/ })).toHaveCount(0);
 });
 
+test("an http host panel link opens from the server's button (many LAN panels are http)", async ({ page }) => {
+  const d = await link(page, "sftp");
+  await d.getByTestId("rented-panel-url").fill("http://192.168.1.20:8080/");
+  await d.getByTestId("rented-link").click();
+  await d.getByTestId("rented-trust").click();
+  await d.getByTestId("rented-link").click();
+  await expect(page.getByTestId("rented-server")).toBeVisible();
+  await page.getByTestId("rented-panel").click();
+  const opened = () => page.evaluate(() => (window as unknown as { __kilnMock: { opened: () => string[] } }).__kilnMock.opened());
+  await expect.poll(opened).toContain("http://192.168.1.20:8080/");
+});
+
 test("plain FTP needs the player's yes", async ({ page }) => {
   const d = await link(page, "ftp");
   await expect(d.getByText("Plain FTP is not encrypted")).toBeVisible();

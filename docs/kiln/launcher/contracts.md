@@ -1683,6 +1683,7 @@ Shared types (TypeScript names, defined in `commands.ts`; Rust in kiln-manage un
 | server | `rented_add` | name, spec: RentedSpec, secret: string, remember: boolean | {server: ServerInstance (runner `rented`), secret: 'keyring'\|'memory'} |
 | server | `rented_update` | serverId, name?, spec, secret?: string (none: the kept one), remember | as `rented_add` (a changed host, port or protocol drops the pin) |
 | server | `rented_get` | serverId | {spec, hasSecret, keyring, pending: RentedPlan \| null} |
+| server | `rented_open_panel` | serverId | null (opens the panel link saved with the server in the browser, http or https; `not_found` when it has none) |
 | server | `rented_secret` | serverId, secret, remember | 'keyring'\|'memory' |
 | server | `rented_trust` | serverId, trust: TrustRequest | RentedSpec (pinned) |
 | server | `rented_status` | serverId | `TaskId` -> `RentedStatus` {id, connection, kiln: {version, components, installer?, updated?} \| null, loader, loaderVersion?, mods: ServerMod[], lastBoot?, kilnwarden?, kilnwardenUrl?, pulled, leftovers} (`auth_failed` with `detail.needSecret` without a password) |
