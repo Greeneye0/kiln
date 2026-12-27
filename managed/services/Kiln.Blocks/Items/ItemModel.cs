@@ -30,12 +30,13 @@ public sealed class PartRef<T> where T : class, IBlock
 /// <summary>What an item looks like. Empty: its starter's look.</summary>
 public sealed record VisualBlock : IBlock
 {
-    /// <summary>A game item, or an item of this mod, whose whole look this item takes: held or worn model, dropped model, collection model and icon.</summary>
+    /// <summary>A game item, or an item of this mod, whose whole look this item takes: held or worn model, dropped model, collection model and icon.
+    /// Since 1.0 a glider that is like another glider also has that glider's wing.</summary>
     public ItemRef? Like { get; init; }
     /// <summary>The model alone: <c>item:&lt;name&gt;</c>, or the GUID of a model your <c>assets/assets.json</c> serves (then <c>clients: mod</c>).</summary>
     /// <remarks>A consumable (a potion, food) has no held model: with a GUID here and a <see cref="Carry"/> this model is also what a player holds
     /// in the right hand (since 0.2.0-dev.33.28). Every other item keeps the held model of the game item it starts from, so a model alone shows on
-    /// the ground only.</remarks>
+    /// the ground only. So does a glider's: its wing is <see cref="Animated"/>.</remarks>
     [ClientsModWhen(WornLook.OwnModel)]
     public string? Model { get; init; }
     /// <summary>How the item is carried: the pose a player takes with it, as with the game's weapons of that family (<c>"carry": "GreatSword"</c>).
@@ -56,13 +57,15 @@ public sealed record VisualBlock : IBlock
     /// to zero for the origin, or omit it to keep the template's offset (0.8 m along local Y on a rigid item).
     /// Since 1.0 each lit model takes the effect's tint, size and named parameters. For worn armor use <c>look.vfx</c>.
     /// Armor loads without this held effect and warns once. On timed stations this ignores
-    /// the crafting toggle. Choose one of this effect, <see cref="PropBlock.Light"/> or <see cref="RunningBlock.Vfx"/>. A VFX of what happens goes on that: an on-hit, a status, an effect.</summary>
+    /// the crafting toggle. On a glider it is on the wing, at the model's origin, while the player glides (since 1.0). Choose one of this effect, <see cref="PropBlock.Light"/> or <see cref="RunningBlock.Vfx"/>. A VFX of what happens goes on that: an on-hit, a status, an effect.</summary>
     [ClientsModWhen(VfxRef.OwnName)]
     public VfxRef? Vfx { get; init; }
     /// <summary>A model with moving parts: a skinned model of the mod's own and the graph that moves it. Then <c>clients: mod</c>.
     /// <para>On an item for the hand (capability <c>blocks.animated_held</c>): the item holds it in the hand its class is held in, with <see cref="Vfx"/> on it;
     /// <see cref="Model"/> is set on the item as for any look and stands in where the moving model is not cooked; the icon and the dropped model are
     /// <see cref="Icon"/> and <see cref="Dropped"/>, as for any look.</para>
+    /// <para>On a glider (since 1.0, the same capability): its wing. Leave <see cref="AnimatedModel.Graph"/> out and the wing moves as the game's first glider does; the
+    /// model is then made on that glider's skeleton. Where the model is not cooked the game's wing shows.</para>
     /// <para>On a <see cref="ContainerBlock"/> or a <see cref="DoorBlock"/> (capability <c>blocks.animated_furniture</c>): its lid opens or it swings, when the game
     /// opens it. The graph is a <c>graph</c> step with <c>furniture</c>; <see cref="Model"/> is only the picture of the item and the ghost while it is placed. Where
     /// the model and the graph do not go together it looks and moves as the game's chest or door it starts from, and the log says why. Other placed things refuse it.</para></summary>
@@ -70,14 +73,14 @@ public sealed record VisualBlock : IBlock
     public AnimatedModel? Animated { get; init; }
 }
 
-/// <summary>A model that moves, for the hand, a chest or a door: the skinned model and the graph, each a GUID or the name of the <c>model</c> or <c>graph</c> step of <c>assets/cook.json</c> that makes
+/// <summary>A model that moves, for the hand, a glider's wing, a chest or a door: the skinned model and the graph, each a GUID or the name of the <c>model</c> or <c>graph</c> step of <c>assets/cook.json</c> that makes
 /// it (the cook derives the GUID from the mod and that name). Daggers are held in both hands: <see cref="LeftModel"/> and <see cref="LeftGraph"/> are the left one's.</summary>
 public sealed record AnimatedModel
 {
     /// <summary>The skinned model: a GUID, or the name of its <c>model</c> step.</summary>
     [ClientsModWhen(".")]
     public string? Model { get; init; }
-    /// <summary>The graph that plays its clip: a GUID, or the name of its <c>graph</c> step.</summary>
+    /// <summary>The graph that plays its clip: a GUID, or the name of its <c>graph</c> step. A glider's wing can leave it out: it then moves as the game's first glider.</summary>
     [ClientsModWhen(".")]
     public string? Graph { get; init; }
     /// <summary>Daggers only: the left hand's model. Null: the left hand holds <see cref="Model"/> too.</summary>

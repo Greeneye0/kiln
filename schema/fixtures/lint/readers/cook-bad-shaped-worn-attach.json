@@ -1,0 +1,1 @@
+{ "format": 1, "inputs": { "wing": { "guid": "c1d2e3f4-0000-4000-8000-000000000001", "type": "keen::ModelHierarchyResource" }, "cloth": { "guid": "c1d2e3f4-0000-4000-8000-000000000002", "type": "keen::RenderMaterialResource" } }, "steps": [ { "op": "worn", "model": "src/hood.glb", "attach": "Head", "shapedInPose": true } ] }

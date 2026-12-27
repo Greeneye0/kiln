@@ -436,11 +436,14 @@ void Store::rebuild_and_publish_locked() {
     };
     struct Group {
         Winner    slots[KILN_VISUAL_SLOT_COUNT];
+        Winner    server_glider;
         BodyStyle body[2];  // [0] hair, [1] beard
     };
     std::unordered_map<uint32_t, Group> grouped;
     for (const auto& [k, v] : entries_) {
         auto& g = grouped[k.entity_id];
+        if (k.slot == KILN_VISUAL_GLIDER && !(v.data.flags & KILN_VISUAL_FLAG_LOCAL_PREVIEW))
+            g.server_glider.offer(k.owner, v.data, v.colors);
         if (is_body_style_slot(k.slot)) {
             BodyStyle& b = g.body[k.slot == KILN_VISUAL_HAIR ? 0 : 1];
             if (v.data.mode == KILN_VISUAL_ITEM || v.data.mode == KILN_VISUAL_HIDE) b.style.offer(k.owner, v.data, v.colors);
@@ -473,6 +476,8 @@ void Store::rebuild_and_publish_locked() {
         const auto& arr = g.slots;
         EntityEffective eff{};
         eff.entity_id = entity_id;
+        if (g.server_glider.set && g.server_glider.ov.mode == KILN_VISUAL_ITEM)
+            eff.server_glider = g.server_glider.ov.item_id;
         for (uint32_t s = 0; s < KILN_VISUAL_SLOT_COUNT; ++s) {
             if (arr[s].set) {
                 eff.has_slot[s] = 1;
@@ -1159,9 +1164,14 @@ void Store::apply_glider_spawn(const VisualLayout& layout, const VisualMemOps& m
     uint32_t entity_id = 0;
     if (!mem.current_entity_id(ctx, &entity_id, mem.user) || entity_id == 0) return;
 
-    KilnVisualOverride ov{};
-    if (!copy_effective_slot(entity_id, KILN_VISUAL_GLIDER, &ov, nullptr)) return;
-    if (ov.mode != KILN_VISUAL_ITEM || ov.item_id == 0) return;
+    uint32_t item_id = 0;
+    {
+        ReadGuard rg(this);
+        const auto* snap = rg.get();
+        const auto* found = snap ? snap->find(entity_id) : nullptr;
+        if (!found || !found->server_glider) return;
+        item_id = found->server_glider;
+    }
 
     const void* item_registry = nullptr;
     if (!mem.copy_in(rsi_iter + layout.spawn_item_registry_off, &item_registry, sizeof(item_registry), mem.user) ||
@@ -1170,7 +1180,7 @@ void Store::apply_glider_spawn(const VisualLayout& layout, const VisualMemOps& m
     }
 
     const void* sub_info = nullptr;
-    if (!mem.item_registry_find(ov.item_id, item_registry, &sub_info, mem.user) || !sub_info) return;
+    if (!mem.item_registry_find(item_id, item_registry, &sub_info, mem.user) || !sub_info) return;
 
     uint64_t placed_guid[2]{};
     if (!mem.copy_in(reinterpret_cast<uintptr_t>(sub_info) + layout.item_placed_entity_off,

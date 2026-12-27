@@ -140,6 +140,7 @@ dev.26+ (pages in the repository's `docs/kiln/`):
 | Typed ECS reads (`Kiln.Ecs`), layout stamps | `typegen.md` §4, §6 |
 | Unit tests with no game (`Kiln.TestKit`) | `modding/unit-tests.md` |
 | Guided client checks (`[ClientCheck]`) | `modding/testing.md`; the pack: `client-pass.md` |
+| A glider with a wing model of your own (1.0+) | `modding/item-blocks.md` "A glider's wing"; `modding/models.md` "A glider's wing" |
 | The achievement guard (`Kiln.SteamGuard`) | `services/steamguard.md` |
 | Persistent per-player bags, quivers and spellbooks (dev.30.7+, mod API 0.2.16) | `modding/player-storage.md`, `services/player-storage.md` |
 | Data on one item (`InstanceData`) | `modding/inventory.md` "Data on one item"; `services/saves.md`, `services/items.md` |
@@ -309,6 +310,7 @@ The following pages cover dev.33.
 | Question | Page |
 |---|---|
 | Extra Character tab slots (`Items.RegisterEquipmentSlot`, `ExtraEquipmentChangedEvent`) | `modding/inventory.md` under Extra equipment slots, `services/player-storage.md`, [api-items.md](api-items.md) |
+| Cosmetic slots and a cosmetic glider (1.0+: `Visuals.SetSlotLook`, `Visuals.AddGliderSlot`, `CosmeticSlot.Glider`, `PlayerGlideEvent.ShownGlider`) | `services/visuals.md` under Show an extra slot's item, `modding/cosmetics.md` under A cosmetic glider |
 | Hover and momentum profiles (`kiln:movementProfiles`) | `modding/registries/declared.md`, `services/creature-control.md` |
 | Rigid models on animated creature and pet joints (`CreatureVisualBlock`, `CreatureVisuals.Points`) | `modding/creature-attachments.md`, `modding/creature-points.md` |
 | Controlled creatures, scripted ground/flight movement, named attachment points, visual bounds, gaits, and ride seats (`Attachments`, `RideSeats`, `ActorAnimations`, `OwnedEntityRecords`) | `modding/controlled-creatures.md`, `services/attachments.md`, `services/ride-seats.md`, `services/creature-control.md`, `services/playeranim.md`, `services/character-data.md` |

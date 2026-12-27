@@ -312,6 +312,7 @@ internal static unsafe partial class VisualsRuntime
 
     // Client synced server layer tracking (entities written under _syncOwner)
     private static readonly HashSet<uint> SyncedClientEntities = new();
+    private static readonly Dictionary<uint, uint> SyncedGliders = new();
     private static uint _syncClientSession;
 
     // Mod lifecycle & EffectiveChanged subscribers
@@ -323,6 +324,7 @@ internal static unsafe partial class VisualsRuntime
 
     internal static bool IsEquipmentAvailable() => _host.EquipmentAvailable;
     internal static bool IsGliderAvailable() => _host.GliderAvailable;
+    internal static bool JoinedClient => _host.IsClient && _host.InGame && !_host.IsHosting;
     internal static bool IsBodyAvailable() => _host.BodyAvailable;
     internal static bool IsBodyPartsAvailable() => _host.BodyPartsAvailable;
     internal static bool IsSyncAvailable() => _host.SyncAvailable;
@@ -380,6 +382,7 @@ internal static unsafe partial class VisualsRuntime
         {
             _serverTickSub?.Dispose();
             _serverTickSub = ServiceTick.Add("kiln visuals", OnServiceTick);
+            PlayerStateWatch.ShownGlider = ShownGlider;
 
             _serverStoppingSub?.Dispose();
             _serverStoppingSub = Events.On<ServerStoppingEvent>(_ => OnServerStopping());
@@ -499,6 +502,7 @@ internal static unsafe partial class VisualsRuntime
             PreviewOwnerMasks.Clear();
             PendingPreviews.Clear();
             SyncedClientEntities.Clear();
+            SyncedGliders.Clear();
             WatchedMods.Clear();
             _effectiveChanged = [];
 
@@ -521,6 +525,8 @@ internal static unsafe partial class VisualsRuntime
         PlayerModels.Reset();
         lock (TargetGate) _targetOwner = 0;
         VisualsItemColors.Reset();
+        SlotLooksRuntime.Reset();
+        GliderSlots.Reset();
         AppearanceRuntime.Reset();
         BoneRuntime.Reset();
         ResetGlows();
@@ -584,6 +590,31 @@ internal static unsafe partial class VisualsRuntime
     {
         EnsureStarted();
         SetCore(owner, null, entity, entry, api, extraFlags);
+    }
+
+    /// <summary>The glider a player is seen with in place of the worn one, or null: what kiln.visuals puts at the start of a
+    /// glide (Store::apply_glider_spawn): the winning entry of the glider slot, when its item has a wing. The try-on of this
+    /// client is left out, as the wing is the server's. For <c>PlayerGlideEvent.ShownGlider</c>.</summary>
+    private static uint? ShownGlider(EntityId player)
+    {
+        if (ServerGlider(player) is not { } item) return null;
+        return PlayerModels.HasWing(item) ? item.Value : null;
+    }
+
+    // The host's server shares the native table with its local previews. If a preview won the local
+    // read, use the server's winner underneath (on a remote client, the last one sent by that server).
+    internal static ItemId? ServerGlider(EntityId player)
+    {
+        if (!_host.GliderAvailable ||
+            _host.NativeGetEffective(player.Value, (uint)VisualSlot.Glider, out var entry, out _) != VisualsNative.Ok) return null;
+        if ((entry.Flags & VisualsNative.FlagLocalPreview) == 0)
+            return entry.Mode == VisualsNative.ModeItem && entry.ItemId != 0 ? new ItemId(entry.ItemId) : null;
+        lock (StateLock)
+        {
+            if (JoinedClient) return SyncedGliders.TryGetValue(player.Value, out var item) ? new ItemId(item) : null;
+            var winner = ServerEntities.GetValueOrDefault(player.Value)?.Slots[(int)VisualSlot.Glider];
+            return winner is { Mode: (byte)VisualsNative.ModeItem, ItemId: > 0 } w ? new ItemId(w.ItemId) : null;
+        }
     }
 
     /// <summary>Clears Kiln's own server entry (see <see cref="SetOwned"/>).</summary>
@@ -1250,6 +1281,14 @@ internal static unsafe partial class VisualsRuntime
     private static void OnRawNetworkMessage(NetContext ctx, ushort messageId, ReadOnlySpan<byte> body) =>
         OnWireMessage(ctx.Direction == NetDirection.ToServer || !ctx.Sender.IsServer, messageId, body);
 
+    private static void TrackSynced(in VisualsNative.OverrideEntry entry)
+    {
+        if (entry.Mode != VisualsNative.ModeNone) SyncedClientEntities.Add(entry.EntityId);
+        if (entry.Slot != (uint)VisualSlot.Glider) return;
+        if (entry.Mode == VisualsNative.ModeItem) SyncedGliders[entry.EntityId] = entry.ItemId;
+        else SyncedGliders.Remove(entry.EntityId);
+    }
+
     internal static bool OnWireMessage(bool toServer, ushort messageId, ReadOnlySpan<byte> body)
     {
         // kiln:visuals and kiln:visuals2..4 (v1..v4 frames) are strictly server -> client; drop any client -> server
@@ -1279,6 +1318,7 @@ internal static unsafe partial class VisualsRuntime
                         lock (StateLock)
                         {
                             SyncedClientEntities.Clear();
+                            SyncedGliders.Clear();
                             _syncClientSession = _host.InGame ? _host.ClientWorldSession : 0u;
                         }
                     }
@@ -1289,7 +1329,7 @@ internal static unsafe partial class VisualsRuntime
                         {
                             if (_host.InGame && _syncClientSession == 0) _syncClientSession = _host.ClientWorldSession;
                             for (var i = 0; i < snapEntries.Count; i++)
-                                SyncedClientEntities.Add(snapEntries[i].EntityId);
+                                TrackSynced(snapEntries[i]);
                         }
                     }
                     return true;
@@ -1307,10 +1347,7 @@ internal static unsafe partial class VisualsRuntime
                         {
                             if (_host.InGame && _syncClientSession == 0) _syncClientSession = _host.ClientWorldSession;
                             for (var i = 0; i < deltaEntries.Count; i++)
-                            {
-                                if (deltaEntries[i].Mode != VisualsNative.ModeNone)
-                                    SyncedClientEntities.Add(deltaEntries[i].EntityId);
-                            }
+                                TrackSynced(deltaEntries[i]);
                         }
                     }
                     return true;
@@ -1328,7 +1365,10 @@ internal static unsafe partial class VisualsRuntime
                         lock (StateLock)
                         {
                             for (var i = 0; i < entityIds.Length; i++)
+                            {
                                 SyncedClientEntities.Remove(entityIds[i]);
+                                SyncedGliders.Remove(entityIds[i]);
+                            }
                         }
                     }
                     return true;
@@ -1469,7 +1509,10 @@ internal static unsafe partial class VisualsRuntime
                 _host.NativeClearEntity(owner, entityId, VisualsNative.FlagNone);
         }
         if (actuallyPurged is { Count: > 0 })
+        {
             VisualsItemColors.Forget(actuallyPurged);
+            SlotLooksRuntime.Forget(actuallyPurged);
+        }
 
         if (broadcast && actuallyPurged is { Count: > 0 })
             BroadcastClearEntities(CollectionsMarshal.AsSpan(actuallyPurged));
@@ -1484,7 +1527,9 @@ internal static unsafe partial class VisualsRuntime
         ServerPump();
         if (!_host.IsClient || _host.IsHosting)
         {
+            if (Game.IsTickThread) GliderSlots.Pump();
             VisualsItemColors.Pump(_host.ServerWorldSession);
+            SlotLooksRuntime.Pump(_host.ServerWorldSession);
             HeldTints.Send();
         }
         // A joined client sees session zero. Retire a previous host even if the stop event was unavailable.
@@ -1669,6 +1714,7 @@ internal static unsafe partial class VisualsRuntime
         lock (StateLock)
         {
             SyncedClientEntities.Clear();
+            SyncedGliders.Clear();
             _syncClientSession = 0;
             syncOwner = _syncOwner;
         }

@@ -1413,23 +1413,23 @@
       "type": "object",
       "description": "What an item looks like. Empty: its starter's look.",
       "properties": {
-        "like": { "$ref": "#/$defs/itemRef", "description": "An item whose whole look this takes: held or worn model, dropped model, collection model and icon." },
-        "model": { "type": "string", "description": "The model alone: item:<name>, or the GUID of a model your assets/assets.json serves (then clients \"mod\"). A potion or food with a GUID here and a \"carry\" shows it in the right hand too (\"None\": held plainly); without \"carry\" the hand stays as it was. Every other item keeps its starter's held model." },
+        "like": { "$ref": "#/$defs/itemRef", "description": "An item whose whole look this takes: held or worn model, dropped model, collection model and icon. A glider like another glider has its wing too (since 1.0)." },
+        "model": { "type": "string", "description": "The model alone: item:<name>, or the GUID of a model your assets/assets.json serves (then clients \"mod\"). A potion or food with a GUID here and a \"carry\" shows it in the right hand too (\"None\": held plainly); without \"carry\" the hand stays as it was. Every other item keeps its starter's held model, and a glider its wing (that is animated)." },
         "carry": { "enum": ["None", "SingleAndShield", "SingleNoShield", "DualWield", "TwoHanded", "Bow", "Staff", "Wand", "GreatSword"], "description": "How the item is carried: the pose a player takes with it, as with the game's weapons of that family. Default: the starter's. On a potion or food with a model of your own, it also puts that model in the hand." },
         "icon": { "type": "string", "anyOf": [ { "$ref": "#/$defs/iconPng" }, { "not": { "pattern": "\\.[pP][nN][gG]$" } } ], "x-kiln-message": "item:<name>, an item's GUID, or a PNG in the mod's folder by a path relative to it (no full path, no '..')", "description": "The icon alone: item:<name>, or a PNG in the mod's folder. A PNG asks nothing more of players' games: with clients \"kiln\" a player without the mod sees like's icon, or the starter's." },
         "dropped": { "$ref": "#/$defs/itemRef", "description": "An item whose model this shows lying on the ground." },
         "tint": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "description": "The colour of the parts the game lets you tint." },
-        "vfx": { "$ref": "#/$defs/vfx", "description": "An effect on the held model or placed prop. Since 1.0 held models follow the starter's hand or arm. Both daggers light up unless slot is leftHand or rightHand. Set offset to [0, 0, 0] for the origin. Each lit hand takes tint, size and parameters. For worn armor use look.vfx. Armor loads without this effect and warns once." },
+        "vfx": { "$ref": "#/$defs/vfx", "description": "An effect on the held model or placed prop. Since 1.0 held models follow the starter's hand or arm. Both daggers light up unless slot is leftHand or rightHand. Set offset to [0, 0, 0] for the origin. Each lit hand takes tint, size and parameters. On a glider it is on the wing (since 1.0). For worn armor use look.vfx. Armor loads without this effect and warns once." },
         "animated": { "$ref": "#/$defs/animatedModel" }
       },
       "additionalProperties": false
     },
     "animatedModel": {
       "type": "object",
-      "description": "A model that moves: a skinned model of the mod's and the graph that moves it (then clients \"mod\"). On an item for the hand: held in the class's hand with the look's vfx on it. On a container or a door: a lid that opens or a door that swings when the game opens it; its graph step has furniture. Other placed things refuse it. Each is a GUID or the name of its model or graph step of assets/cook.json.",
+      "description": "A model that moves: a skinned model of the mod's and the graph that moves it (then clients \"mod\"). On an item for the hand: held in the class's hand with the look's vfx on it. On a glider: its wing (since 1.0). On a container or a door: a lid that opens or a door that swings when the game opens it; its graph step has furniture. Other placed things refuse it. Each is a GUID or the name of its model or graph step of assets/cook.json.",
       "properties": {
         "model": { "type": "string", "minLength": 1, "description": "The skinned model: a GUID or its model step's name." },
-        "graph": { "type": "string", "minLength": 1, "description": "The graph that moves it: a GUID or its graph step's name." },
+        "graph": { "type": "string", "minLength": 1, "description": "The graph that moves it: a GUID or its graph step's name. A glider's wing can leave it out and moves as the game's first glider." },
         "leftModel": { "type": "string", "minLength": 1, "description": "Daggers only: the left hand's model. Default: model." },
         "leftGraph": { "type": "string", "minLength": 1, "description": "Daggers only: the left hand's graph. Default: graph." }
       },
@@ -2038,10 +2038,11 @@
     "wornLook": {
       "type": "object",
       "description": "What something looks like on the body: a model of your own or a game item's, what it hides and how the rest of the character fits around it.",
-      "anyOf": [ { "required": ["model"] }, { "required": ["like"] } ],
+      "anyOf": [ { "required": ["model"] }, { "required": ["like"] }, { "required": ["animated"] } ],
       "properties": {
         "like": { "$ref": "#/$defs/itemRef", "description": "A game item, or an item of this mod, whose whole look this takes. What else the look says wins." },
-        "vfx": { "$ref": "#/$defs/vfx", "description": "An effect on the wearer while this armor or vanity piece is visible. By default it sits on the head, chest, both hands, both knees or both feet. Set slot for one attachment. Since 1.0." },
+        "vfx": { "$ref": "#/$defs/vfx", "description": "An effect on the wearer while this armor or vanity piece is visible. By default it sits on the head, chest, both hands, both knees or both feet. Set slot for one attachment. On a cosmetic glider it is on the wing while the player glides. Since 1.0." },
+        "animated": { "$ref": "#/$defs/animatedModel", "description": "Only for a cosmetic glider: the wing, a skinned model of the mod's own and the graph that moves it. For another glider's wing say like. Since 1.0." },
         "model": { "$ref": "#/$defs/wornModel", "description": "Skinned on the player's skeleton, or a plain mesh with attach. A morph target named Female is the shape on a female body." },
         "female": { "$ref": "#/$defs/wornModel", "description": "A second file for a female body, instead of a morph target." },
         "variants": {
@@ -2094,12 +2095,12 @@
     "cosmetic": {
       "type": "object",
       "required": ["name", "slot", "look"],
-      "description": "A piece for a vanity slot: it shows over what is worn there, with no stats of its own and none taken away.",
+      "description": "A piece for a vanity slot, or a glider that is only looked at: it shows over what is worn there, with no stats of its own and none taken away.",
       "properties": {
         "tweak": { "$ref": "#/$defs/tweak" },
         "name": { "type": "string", "minLength": 1 },
         "description": { "type": "string" },
-        "slot": { "enum": ["head", "upperBody", "arms", "lowerBody", "feet"], "description": "Which vanity slot it goes in." },
+        "slot": { "enum": ["head", "upperBody", "arms", "lowerBody", "feet", "glider"], "description": "Which vanity slot it goes in. glider (since 1.0): Kiln's own slot for a glider that is only looked at, which every player gets while a mod with one is loaded; its look says like (another glider) or animated (a wing of your own)." },
         "look": { "$ref": "#/$defs/wornLookRef" },
         "dyes": { "type": "boolean", "description": "Takes the game's dyes, where its material has a tint mask. Default false." },
         "recipe": { "$ref": "#/$defs/recipe" },

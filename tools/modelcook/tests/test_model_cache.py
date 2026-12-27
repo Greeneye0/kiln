@@ -248,6 +248,16 @@ class ModelCacheTests(Base):
         (mod / "assets/assets.json").unlink(missing_ok=True)
         self.assertEqual((rep_sk, snap_sk), self.cook_at(r, mod, cache_dir=False))
 
+        # "shapedInPose" changes what the vertices are, of that step alone
+        shutil.rmtree(mod / "assets/cooked")
+        doc = json.loads(r.read_text())
+        next(st for st in doc["steps"] if "g1" in (st.get("stem"), st.get("name")))["shapedInPose"] = True
+        r.write_text(json.dumps(doc, indent=1))
+        patch, cooked = self.count_models()
+        with patch:
+            self.cook_at(r, mod, cache_dir=self.cache_dir)
+        self.assertEqual(cooked, ["g1"])
+
         # 5. Tool version change invalidates all models
         shutil.rmtree(mod / "assets/cooked")
         patch, cooked = self.count_models()

@@ -271,3 +271,28 @@ private void Calm(EntityId horse)
 #line default
     }
 }
+
+namespace DocSnippets.docs_services_visuals_10
+{
+    using static DocSnippets.docs_services_visuals_10.Stubs;
+    internal static class Stubs
+    {
+        public static ItemId circletItem => default!;
+    }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 551 "docs/kiln/services/visuals.md"
+if (Capabilities.Is("items.storage"))
+{
+    var circlet = Items.RegisterEquipmentSlot("circlet", "Circlet", circletItem, StorageFilter.Items(circletItem), group: "Appearance");
+    Visuals.SetSlotLook(circlet, VisualSlot.Head);
+}
+
+// for a glider there is one slot for all mods, Kiln's own
+Visuals.AddGliderSlot();
+#line default
+        }
+    }
+}

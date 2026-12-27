@@ -157,6 +157,8 @@
             "description": "glTF (+ coarser LOD files) -> <out>/<stem>.bin (RenderModel) + <out>/<stem>.blob (GPU data). With skeleton, a skinned model.",
             "required": ["gltf"],
             "anyOf": [ { "required": ["base"] }, { "required": ["material"] }, { "required": ["materialMap"] }, { "required": ["materials"] } ],
+            "not": { "anyOf": [ { "required": ["shapedInPose", "attach"], "properties": { "shapedInPose": { "const": true } } }, { "required": ["shapedInPose"], "properties": { "shapedInPose": { "const": true } }, "not": { "anyOf": [ { "required": ["skeleton"] }, { "required": ["bones"] } ] } } ] },
+            "x-kiln-message": "\"shapedInPose\" is for a model weighted to the bones of a \"skeleton\": name the skeleton in the step, and leave \"attach\" out",
             "properties": {
               "op": {}, "tool": {}, "comment": {},
               "gltf": { "$ref": "#/$defs/path" },
@@ -166,6 +168,7 @@
               "skeleton": { "type": "string", "minLength": 1, "description": "The glTF's skin is bound to this skeleton: the name of a skeleton step of this recipe, @input of a game skeleton, or @player, the player's." },
               "attach": { "$ref": "#/$defs/attach" },
               "bones": { "type": "string", "minLength": 1, "description": "A bone set of this mod (\"boneSets\"): the model is skinned on the player's skeleton with the set's bones after it. Since 0.2.0-dev.33.34." },
+              "shapedInPose": { "type": "boolean", "description": "The model was shaped in the pose its file is bound in, not in the skeleton's rest pose, as a glider's wing on the file of `kiln skeleton glider`. The cook stores it in the rest pose, and the game shows it as modeled when its animation reaches that pose. Needs \"skeleton\"; not with \"attach\". Since 1.0." },
               "globalScale": { "type": "number", "exclusiveMinimum": 0, "description": "Stored in the model; only cloth uses it. Default: the base's or game skeleton's value, else 1. It doesn't resize the model." },
               "bounds": {
                 "type": "object",
@@ -175,7 +178,7 @@
                   "min": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
                   "max": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 }
                 },
-                "description": "A box in metres, in the glTF file's axes, that the model's box is widened to (it never shrinks): for a model whose animation or physics carries it past its bind pose."
+                "description": "A box in metres, in the glTF file's axes, that the model's box is widened to (it never shrinks): for a model whose animation or physics carries it past its bind pose. With shapedInPose too, both boxes are of the rest pose."
               },
               "guid": { "$ref": "#/$defs/guidOrInput" },
               "mode": { "enum": ["override", "new"] },
@@ -194,6 +197,8 @@
           "then": {
             "description": "A model worn on the player: the files of a look written in code. A look in blocks/*.json needs no step: the cook finds its files there. <out>/<path with _ for />.bin, .blob and .model.json.",
             "required": ["model"],
+            "not": { "required": ["shapedInPose", "attach"], "properties": { "shapedInPose": { "const": true } } },
+            "x-kiln-message": "\"shapedInPose\" is for a model weighted to the bones of a \"skeleton\": name the skeleton in the step, and leave \"attach\" out",
             "properties": {
               "op": {}, "tool": {}, "comment": {},
               "model": { "$ref": "#/$defs/modPath" },
@@ -203,6 +208,7 @@
               "materials": { "type": "object", "additionalProperties": { "$ref": "#/$defs/materialRef" }, "description": "glTF material name, or \"*\" for every one -> a game material, or a material block of this mod by name. One it leaves out becomes a block of its own." },
               "skeleton": { "type": "string", "minLength": 1, "description": "Default @player." },
               "bones": { "type": "string", "minLength": 1, "description": "A bone set of this mod (\"boneSets\"): the model is skinned on the player's skeleton with the set's bones after it. Since 0.2.0-dev.33.34." },
+              "shapedInPose": { "type": "boolean", "description": "The model was shaped in the pose its file is bound in, not in the player's rest pose: the cook stores it in the rest pose. Not with \"attach\". Since 1.0." },
               "globalScale": { "type": "number", "exclusiveMinimum": 0 }
             },
             "x-kiln-unknownKeys": "warning",

@@ -208,3 +208,26 @@ static Kiln.PropModels.TryGet(Kiln.EntityId piece, out Kiln.PropModelInfo info) 
 [KILNX037]static Kiln.CharacterEditorOpenResult.operator !=(Kiln.CharacterEditorOpenResult? left, Kiln.CharacterEditorOpenResult? right) -> bool
 [KILNX037]static Kiln.CharacterEditorOpenResult.operator ==(Kiln.CharacterEditorOpenResult? left, Kiln.CharacterEditorOpenResult? right) -> bool
 [KILNX037]Kiln.CharacterEditorOpenResult.<Clone>$() -> Kiln.CharacterEditorOpenResult!
+Kiln.SlotLook
+Kiln.SlotLook.<Clone>$() -> Kiln.SlotLook!
+Kiln.SlotLook.Deconstruct(out Kiln.ExtraEquipmentSlot! Slot, out Kiln.VisualSlot Shown, out Kiln.VisualOverrideFlags Flags) -> void
+Kiln.SlotLook.DisplayName.get -> string!
+Kiln.SlotLook.Equals(Kiln.SlotLook? other) -> bool
+Kiln.SlotLook.Flags.get -> Kiln.VisualOverrideFlags
+Kiln.SlotLook.Flags.init -> void
+Kiln.SlotLook.Shown.get -> Kiln.VisualSlot
+Kiln.SlotLook.Shown.init -> void
+Kiln.SlotLook.Slot.get -> Kiln.ExtraEquipmentSlot!
+Kiln.SlotLook.Slot.init -> void
+Kiln.SlotLook.SlotLook(Kiln.ExtraEquipmentSlot! Slot, Kiln.VisualSlot Shown, Kiln.VisualOverrideFlags Flags) -> void
+override Kiln.SlotLook.Equals(object? obj) -> bool
+override Kiln.SlotLook.GetHashCode() -> int
+override Kiln.SlotLook.ToString() -> string!
+static Kiln.SlotLook.operator !=(Kiln.SlotLook? left, Kiln.SlotLook? right) -> bool
+static Kiln.SlotLook.operator ==(Kiln.SlotLook? left, Kiln.SlotLook? right) -> bool
+static Kiln.Visuals.AddGliderSlot() -> Kiln.ExtraEquipmentSlot?
+static Kiln.Visuals.ClearSlotLook(Kiln.ExtraEquipmentSlot! slot) -> bool
+static Kiln.Visuals.GliderSlot.get -> Kiln.ExtraEquipmentSlot?
+static Kiln.Visuals.SetSlotLook(Kiln.ExtraEquipmentSlot! slot, Kiln.VisualSlot shown, Kiln.VisualOverrideFlags flags = Kiln.VisualOverrideFlags.None) -> void
+static Kiln.Visuals.SlotLookOf(Kiln.ExtraEquipmentSlot! slot) -> Kiln.SlotLook?
+static Kiln.Visuals.SlotLooks.get -> System.Collections.Generic.IReadOnlyList<Kiln.SlotLook!>!

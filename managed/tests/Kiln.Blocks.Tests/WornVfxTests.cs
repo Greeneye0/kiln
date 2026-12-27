@@ -160,7 +160,7 @@ public sealed class WornVfxTests
     {
         using var viewer = new Viewer();
         var mod = Mod();
-        foreach (var place in Enum.GetValues<CosmeticSlot>())
+        foreach (var place in Enum.GetValues<CosmeticSlot>().Where(p => p != CosmeticSlot.Glider))   // a glider's effect is on its wing (GliderWingTests)
             viewer.Visible[(Other, place)] = viewer.Commit(mod, $"gear_{(int)place}", Piece(place, "glow"));
         Assert.Equal(1, viewer.Watches);
         viewer.Tick!(1);

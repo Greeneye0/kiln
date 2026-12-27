@@ -607,3 +607,6 @@ override Kiln.ContainerUpgrade.GetHashCode() -> int
 override Kiln.ContainerUpgrade.ToString() -> string!
 static Kiln.ContainerUpgrade.operator !=(Kiln.ContainerUpgrade? left, Kiln.ContainerUpgrade? right) -> bool
 static Kiln.ContainerUpgrade.operator ==(Kiln.ContainerUpgrade? left, Kiln.ContainerUpgrade? right) -> bool
+Kiln.CosmeticSlot.Glider = 5 -> Kiln.CosmeticSlot
+Kiln.WornLook.Animated.get -> Kiln.AnimatedModel?
+Kiln.WornLook.Animated.init -> void

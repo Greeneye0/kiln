@@ -626,7 +626,7 @@ void test_glider_spawn_simulation() {
     worn_glider.placed_entity = {0x1111, 0x2222};
 
     xmog_glider.item_id = 501;
-    xmog_glider.equip_slot = 35;
+    xmog_glider.equip_slot = 0; // cosmetic: only the worn item has to be real equipment
     xmog_glider.placed_entity = {0xAAAA, 0xBBBB};
 
     broken_glider.item_id = 502;
@@ -657,6 +657,19 @@ void test_glider_spawn_simulation() {
     uintptr_t rax = reinterpret_cast<uintptr_t>(&worn_glider);
     store.apply_glider_spawn(layout, mem, reinterpret_cast<uintptr_t>(&iter), &rax);
     CHECK_EQ(rax, reinterpret_cast<uintptr_t>(&xmog_glider));
+
+    // The host's own try-on wins locally but must never become the wing replicated to the other players.
+    const auto preview = make_ov(entity, KILN_VISUAL_GLIDER, KILN_VISUAL_ITEM, worn_glider.item_id, 0,
+                                 KILN_VISUAL_FLAG_LOCAL_PREVIEW);
+    CHECK_EQ(store.set(owner, &preview), KILN_OK);
+    KilnVisualOverride local{};
+    local.size = sizeof local;
+    CHECK_EQ(store.get_effective(entity, KILN_VISUAL_GLIDER, &local), KILN_OK);
+    CHECK_EQ(local.item_id, worn_glider.item_id);
+    rax = reinterpret_cast<uintptr_t>(&worn_glider);
+    store.apply_glider_spawn(layout, mem, reinterpret_cast<uintptr_t>(&iter), &rax);
+    CHECK_EQ(rax, reinterpret_cast<uintptr_t>(&xmog_glider));
+    CHECK_EQ(store.clear_slot(owner, entity, KILN_VISUAL_GLIDER, KILN_VISUAL_FLAG_LOCAL_PREVIEW), KILN_OK);
 
     // 2. Non-glider item untouched even when glider override is active
     rax = reinterpret_cast<uintptr_t>(&non_glider);

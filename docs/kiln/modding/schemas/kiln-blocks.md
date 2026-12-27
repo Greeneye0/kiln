@@ -278,11 +278,11 @@ Type: string or object
 
 ## animatedModel
 
-A model that moves: a skinned model of the mod's and the graph that moves it (then clients "mod"). On an item for the hand: held in the class's hand with the look's vfx on it. On a container or a door: a lid that opens or a door that swings when the game opens it; its graph step has furniture. Other placed things refuse it. Each is a GUID or the name of its model or graph step of assets/cook.json.
+A model that moves: a skinned model of the mod's and the graph that moves it (then clients "mod"). On an item for the hand: held in the class's hand with the look's vfx on it. On a glider: its wing (since 1.0). On a container or a door: a lid that opens or a door that swings when the game opens it; its graph step has furniture. Other placed things refuse it. Each is a GUID or the name of its model or graph step of assets/cook.json.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `graph` | string |  | The graph that moves it: a GUID or its graph step's name. min length 1 |
+| `graph` | string |  | The graph that moves it: a GUID or its graph step's name. A glider's wing can leave it out and moves as the game's first glider. min length 1 |
 | `leftGraph` | string |  | Daggers only: the left hand's graph. Default: graph. min length 1 |
 | `leftModel` | string |  | Daggers only: the left hand's model. Default: model. min length 1 |
 | `model` | string |  | The skinned model: a GUID or its model step's name. min length 1 |
@@ -872,7 +872,7 @@ A model, and when it shows. Every condition written must be met; a look without 
 
 ## cosmetic
 
-A piece for a vanity slot: it shows over what is worn there, with no stats of its own and none taken away.
+A piece for a vanity slot, or a glider that is only looked at: it shows over what is worn there, with no stats of its own and none taken away.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
@@ -882,7 +882,7 @@ A piece for a vanity slot: it shows over what is worn there, with no stats of it
 | `loot` | [loot](#loot) |  |  |
 | `name` | string | yes | min length 1 |
 | `recipe` | [recipe](#recipe) |  |  |
-| `slot` | `"head"` \| `"upperBody"` \| `"arms"` \| `"lowerBody"` \| `"feet"` | yes | Which vanity slot it goes in. |
+| `slot` | `"head"` \| `"upperBody"` \| `"arms"` \| `"lowerBody"` \| `"feet"` \| `"glider"` | yes | Which vanity slot it goes in. glider (since 1.0): Kiln's own slot for a glider that is only looked at, which every player gets while a mod with one is loaded; its look says like (another glider) or animated (a wing of your own). |
 | `tweak` | [tweak](#tweak) |  |  |
 | `was` | [name](#name) |  |  |
 
@@ -2933,10 +2933,10 @@ What an item looks like. Empty: its starter's look.
 | `carry` | `"None"` \| `"SingleAndShield"` \| `"SingleNoShield"` \| `"DualWield"` \| `"TwoHanded"` \| `"Bow"` \| `"Staff"` \| `"Wand"` \| `"GreatSword"` |  | How the item is carried: the pose a player takes with it, as with the game's weapons of that family. Default: the starter's. On a potion or food with a model of your own, it also puts that model in the hand. |
 | `dropped` | [itemRef](#itemref) |  | An item whose model this shows lying on the ground. |
 | `icon` | string |  | The icon alone: item:<name>, or a PNG in the mod's folder. A PNG asks nothing more of players' games: with clients "kiln" a player without the mod sees like's icon, or the starter's. |
-| `like` | [itemRef](#itemref) |  | An item whose whole look this takes: held or worn model, dropped model, collection model and icon. |
-| `model` | string |  | The model alone: item:<name>, or the GUID of a model your assets/assets.json serves (then clients "mod"). A potion or food with a GUID here and a "carry" shows it in the right hand too ("None": held plainly); without "carry" the hand stays as it was. Every other item keeps its starter's held model. |
+| `like` | [itemRef](#itemref) |  | An item whose whole look this takes: held or worn model, dropped model, collection model and icon. A glider like another glider has its wing too (since 1.0). |
+| `model` | string |  | The model alone: item:<name>, or the GUID of a model your assets/assets.json serves (then clients "mod"). A potion or food with a GUID here and a "carry" shows it in the right hand too ("None": held plainly); without "carry" the hand stays as it was. Every other item keeps its starter's held model, and a glider its wing (that is animated). |
 | `tint` | string |  | The colour of the parts the game lets you tint. Pattern `^#[0-9a-fA-F]{6}$`. |
-| `vfx` | [vfx](#vfx) |  | An effect on the held model or placed prop. Since 1.0 held models follow the starter's hand or arm. Both daggers light up unless slot is leftHand or rightHand. Set offset to [0, 0, 0] for the origin. Each lit hand takes tint, size and parameters. For worn armor use look.vfx. Armor loads without this effect and warns once. |
+| `vfx` | [vfx](#vfx) |  | An effect on the held model or placed prop. Since 1.0 held models follow the starter's hand or arm. Both daggers light up unless slot is leftHand or rightHand. Set offset to [0, 0, 0] for the origin. Each lit hand takes tint, size and parameters. On a glider it is on the wing (since 1.0). For worn armor use look.vfx. Armor loads without this effect and warns once. |
 
 ## visualRef
 
@@ -3086,6 +3086,7 @@ What something looks like on the body: a model of your own or a game item's, wha
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
+| `animated` | [animatedModel](#animatedmodel) |  | Only for a cosmetic glider: the wing, a skinned model of the mod's own and the graph that moves it. For another glider's wing say like. Since 1.0. |
 | `attach` | string |  | A rigid model: a mesh with no skin, on this slot or j<index>; with bones, also one of the bone set's bones by name. Its origin is the joint. min length 1 |
 | `bones` | string |  | The bone set this model is weighted to, by its block name (boneSets). Without it: the player's bones only. Since 0.2.0-dev.33.34. |
 | `female` | [wornModel](#wornmodel) |  | A second file for a female body, instead of a morph target. |
@@ -3099,7 +3100,7 @@ What something looks like on the body: a model of your own or a game item's, wha
 | `model` | [wornModel](#wornmodel) |  | Skinned on the player's skeleton, or a plain mesh with attach. A morph target named Female is the shape on a female body. |
 | `pixelSizes` | array of number |  | When each level shows: one per level, 0 first, rising. |
 | `variants` | object |  | Whole models for what the character wears or is: "shield", "female+tight". The most specific that applies is drawn, and model otherwise. |
-| `vfx` | [vfx](#vfx) |  | An effect on the wearer while this armor or vanity piece is visible. By default it sits on the head, chest, both hands, both knees or both feet. Set slot for one attachment. Since 1.0. |
+| `vfx` | [vfx](#vfx) |  | An effect on the wearer while this armor or vanity piece is visible. By default it sits on the head, chest, both hands, both knees or both feet. Set slot for one attachment. On a cosmetic glider it is on the wing while the player glides. Since 1.0. |
 
 ## wornLookRef
 

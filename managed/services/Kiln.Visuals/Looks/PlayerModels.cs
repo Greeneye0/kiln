@@ -115,6 +115,18 @@ internal static partial class PlayerModels
         }
     }
 
+    /// <summary>Follow the spawn's check of the current placed template, even for a glider whose wing a mod removed.</summary>
+    internal static bool HasWing(ItemId item)
+    {
+        try
+        {
+            if (Content.GameDataAvailable)
+                return Content.ItemData.Get(item.Value) is { } row && row.Get("equipment.placedEntity").Guid != Guid.Empty;
+        }
+        catch (Exception ex) when (Unavailable(ex)) { }
+        return GliderSlots.IsGlider(item);
+    }
+
     private static Guid Model(in PlayerModelRow r)
     {
         if (r.Item == 0) return default;
@@ -160,7 +172,7 @@ internal static partial class PlayerModels
                     glider = new ItemId(1);
                     Models[(glider.Value, true)] = WingOverride(key.Player);
                 }
-                else glider = Visuals.Effective(key.Player, VisualSlot.Glider)?.Item ??
+                else glider = VisualsRuntime.ServerGlider(key.Player) ??
                     Items.Equipped(key.Player, EquipmentSlot.Glider).Item;
             }
             catch (Exception ex) when (Unavailable(ex)) { }

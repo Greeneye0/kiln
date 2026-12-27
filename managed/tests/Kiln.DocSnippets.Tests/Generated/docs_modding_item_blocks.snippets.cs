@@ -44,13 +44,32 @@ Blocks.Define("war-horn", new ItemBlock
     }
 }
 
-namespace DocSnippets.docs_modding_item_blocks_16
+namespace DocSnippets.docs_modding_item_blocks_6
 {
     public sealed partial class Snippet : Mod
     {
         public async Task Run()
         {
-#line 472 "docs/kiln/modding/item-blocks.md"
+#line 109 "docs/kiln/modding/item-blocks.md"
+Blocks.Define("drake-glider", new ItemBlock
+{
+    Name = "Drake Glider",
+    Tool = new ToolBlock { Harvests = ToolClass.Glider },
+    // "drake_wing": the model step of assets/cook.json; "item:" shows the game's own glider on the ground
+    Visual = new VisualBlock { Model = "item:Tool_Glider_T3", Animated = new AnimatedModel { Model = "drake_wing" } },
+});
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_modding_item_blocks_17
+{
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 511 "docs/kiln/modding/item-blocks.md"
 Blocks.Define("war-saddle", new ItemBlock { Name = "War Saddle" });
 Blocks.Define("make-war-saddle", new RecipeBlock
 {

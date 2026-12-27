@@ -124,7 +124,7 @@ One scan per tick, only while a handler subscribes to one of these. Details and 
 | `PlayerActionEndedEvent` | an action finished or was replaced: `Duration`, `Canceled` | - |
 | `PlayerClientActionEvent` | a client sent a versioned command, by the game's field name: `changeEquipmentAction`, `inventoryTransferAction`, `teleportAction` and 43 more. `Name`, `Payload`. Held one step before the game runs it | where `CanCancel`: it never runs |
 | `PlayerJumpEvent` | a jump: `Type`, `Count`, `IsDoubleJump` | - |
-| `PlayerGlideEvent` | a glide started or ended: `Started`, `Glider`, `Duration` | - |
+| `PlayerGlideEvent` | a glide started or ended: `Started`, `Glider` (worn), `ShownGlider` (seen, since 1.0), `Duration` | - |
 | `PlayerEquipmentChangedEvent` | a slot's item changed, within 4 steps: `Slot`, `Before`, `Now` | - |
 | `PlayerHotbarChangedEvent` | the bar selection or the item in hand changed, within 4 steps | - |
 

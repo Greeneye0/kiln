@@ -652,7 +652,8 @@ something else: a weapon, a wand, a tool, an arrow, a watering can, a water pouc
 the ground. In the hand a player sees the held model of the game item the block starts from, and nothing for a potion or food. Kiln makes a
 held template with your model when the look has a `vfx` (or `animated`), and for a potion or food also when the look has a `carry`
 (`"None"` holds it plainly). Your own template goes in with `"tweak": { "equipment.visualEntity": "<GUID>" }`. A material is never held,
-and gets no warning.
+and gets no warning. A glider gets the warning too: its model shows on the ground only, and the wing in flight is `animated`
+([A glider's wing](item-blocks.md#a-gliders-wing)); not when the tweak sets `equipment.placedEntity`.
 
 ```
 blocks/looks.json:8:69: warning KL316: block "club": its model shows lying on the ground only, not in the hand: a weapon keeps the held model of the game item it starts from. ...
