@@ -1001,6 +1001,41 @@ pub fn requests_during_a_long_turn_coalesce_to_the_latest() {
     run.stop();
 }
 
+/// A request an earlier run left on disk (nothing removes the file) is not done again at the next start: a leftover
+/// "unload" turned its mod off right after it loaded. The next one a tool writes is handed on.
+pub fn a_request_left_on_disk_by_an_earlier_run_is_not_done_again() {
+    let run = start_with(
+        |s| {
+            let old = json!({"requestId": "old", "operation": "unload", "modIds": ["a"]});
+            std::fs::write(s.dir.join(REQUEST_FILE), serde_json::to_vec(&old).unwrap()).unwrap();
+        },
+        &[("a", &recorder(""))],
+    );
+    run.wait_for("a:update");
+    run.settle_polls();
+    assert_eq!(run.delivered(), 0);
+    assert_eq!(count(run.owner, "a:unload"), 0, "{:?}", records(run.owner));
+    assert!(!run.result_path().exists());
+    run.request(&json!({"requestId": "new"}));
+    assert_eq!(run.answer("new")["status"], "reloaded");
+    run.stop();
+}
+
+/// A request written while the mods still load at the start is this run's: it is answered once they are up, not
+/// taken for one an earlier run left there.
+pub fn a_request_written_while_the_mods_load_is_answered() {
+    let run = start(&[(
+        "a",
+        "return { on_load = function() hold_until('go') record('load') end }",
+    )]);
+    run.wait_for("holding:go");
+    run.request(&json!({"requestId": "early"}));
+    run.flip("go");
+    assert_eq!(run.answer("early")["status"], "reloaded");
+    assert_eq!(count(run.owner, "a:load"), 2, "{:?}", records(run.owner));
+    run.stop();
+}
+
 /// sfi.json follows a reload and a restore: a package that failed at the start and runs after a reload is
 /// `active`, and after a refused reload the restored packages are still active and counted.
 pub fn sfi_json_is_updated_after_a_reload_and_a_restore() {
