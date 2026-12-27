@@ -12,7 +12,7 @@ namespace Kiln;
 
 /// <summary>When the game's own map menu opens (<see cref="MapGameMenu.Rebind"/>), or Kiln's in a server's players' games
 /// (<see cref="MapActions.SetMenuTrigger"/>, since 0.2.0-dev.32.17): the right mouse button with exactly these modifiers,
-/// or never. Since mod API 0.2.29 (dev.32).</summary>
+/// or never. Since mod API 0.2.33 (dev.32).</summary>
 /// <remarks>Kiln does not make clicks: it can only keep a right-click from the game or let it through, so a trigger is the
 /// right button with modifiers held (or <see cref="Never"/>). Whether the game opens its menu with a modifier held is the
 /// game's (Kiln lets the press through unchanged).</remarks>
@@ -57,7 +57,7 @@ public sealed record MapTrigger
 }
 
 /// <summary>A press the game's map menu is about to get (<see cref="MapGameMenu.Opening"/>): cancel it and the game never
-/// sees that press, so its menu does not open. Since mod API 0.2.29 (dev.32).</summary>
+/// sees that press, so its menu does not open. Since mod API 0.2.33 (dev.32).</summary>
 public sealed class MapGameMenuOpening
 {
     internal MapGameMenuOpening(MapClick click) => Click = click;
@@ -85,7 +85,7 @@ public sealed class MapGameMenuOpening
 
 /// <summary>A trigger a mod gave the game's map menu (<see cref="MapGameMenu.Rebind"/>). Dispose it to take it back: the
 /// newest trigger still held applies, or the game's own behaviour when none is. A mod's triggers also go when it unloads.
-/// Since mod API 0.2.29 (dev.32).</summary>
+/// Since mod API 0.2.33 (dev.32).</summary>
 public sealed class MapGameMenuBinding : IDisposable, IKilnResult
 {
     internal MapGameMenuBinding(MapTrigger trigger, bool ok, string? reason) => (Trigger, Ok, Reason) = (trigger, ok, reason);
@@ -114,7 +114,7 @@ public sealed class MapGameMenuBinding : IDisposable, IKilnResult
 /// (<see cref="Opening"/>) or move it to another trigger, such as Shift+right-click (<see cref="Rebind"/>); where the game
 /// does not get a plain right-click, Kiln's own menu (<see cref="MapMenu"/>) takes it. With no mod asking, every
 /// right-click is the game's, as without Kiln, also when mods have <see cref="MapMenu"/> entries. Game client only. Since
-/// mod API 0.2.29 (dev.32).</summary>
+/// mod API 0.2.33 (dev.32).</summary>
 /// <remarks>
 /// <para>Kiln picks nothing: a mod opts in. Two mods asking for different triggers: the newer
 /// <see cref="Rebind"/> wins while it is held, and kiln.log names the winner and whom it overrode

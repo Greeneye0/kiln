@@ -8,7 +8,7 @@ using System.Text;
 
 namespace Kiln;
 
-/// <summary>How a map action ended. Since mod API 0.2.29 (dev.32).</summary>
+/// <summary>How a map action ended. Since mod API 0.2.33 (dev.32).</summary>
 public enum MapActionStatus
 {
     /// <summary>It ran and did what it does.</summary>
@@ -21,7 +21,7 @@ public enum MapActionStatus
     Failed = 2,
 }
 
-/// <summary>A map action's answer. Since mod API 0.2.29 (dev.32).</summary>
+/// <summary>A map action's answer. Since mod API 0.2.33 (dev.32).</summary>
 /// <param name="Status">Ok, refused or failed.</param>
 /// <param name="Reason">Why it was refused or failed, in words for the player; null when ok.</param>
 public sealed record MapActionResult(MapActionStatus Status, string? Reason) : IKilnResult
@@ -44,7 +44,7 @@ public sealed record MapActionResult(MapActionStatus Status, string? Reason) : I
     public static MapActionResult Fail(string reason) => new(MapActionStatus.Failed, reason);
 }
 
-/// <summary>A map action as the server got it: who asked, and the click's context. Since mod API 0.2.29 (dev.32).</summary>
+/// <summary>A map action as the server got it: who asked, and the click's context. Since mod API 0.2.33 (dev.32).</summary>
 /// <param name="Action">The action's id.</param>
 /// <param name="Mod">The mod the action is of (the one that registered it, and whose entry asked).</param>
 /// <param name="Player">The player who asked: the sender's own player entity on the server world (from its connection,
@@ -78,7 +78,7 @@ public sealed record MapActionRequest(string Action, string Mod, EntityId Player
 
     /// <summary>How long the client still waits for the answer (its limit is 10 seconds from the request, less a second's
     /// margin for the network here); zero once it has given up, and then an answer only reaches nobody while the action's
-    /// effects still happen. Budget a handler that waits (loads, teleports) with it. Since mod API 0.2.29 (dev.32).</summary>
+    /// effects still happen. Budget a handler that waits (loads, teleports) with it. Since mod API 0.2.33 (dev.32).</summary>
     public TimeSpan TimeLeft => DeadlineMs == 0
         ? TimeSpan.FromMilliseconds(MapActionClient.TimeoutMs)
         : TimeSpan.FromMilliseconds(Math.Max(0, DeadlineMs - MapRuntime.Transport.NowMs));
@@ -114,7 +114,7 @@ public sealed record MapActionRequest(string Action, string Mod, EntityId Player
 
 /// <summary>Who may run a map action: the check runs on the server before the handler, on the tick thread. Kiln provides
 /// these; it never picks one for a mod (<see cref="MapActions.Handle(string, MapPermission, Func{MapActionRequest, MapActionResult})"/>
-/// takes one, without a default). Since mod API 0.2.29 (dev.32).</summary>
+/// takes one, without a default). Since mod API 0.2.33 (dev.32).</summary>
 public abstract record MapPermission
 {
     private protected MapPermission() { }
@@ -208,7 +208,7 @@ public abstract record MapPermission
 /// (<see cref="Run"/>, or <see cref="MapMenuEntry.Action"/>). The same mod registers both halves (a mod with side
 /// <c>both</c>), or a server mod offers the entry itself (<see cref="Offer"/>, since 0.2.0-dev.32.17): Kiln's game shows it
 /// to the players the action's permission lets through, without the mod installed there. Kiln carries the request and the
-/// answer: from a joined client over the channel <c>kiln:map</c>, in a hosted game directly. Since mod API 0.2.29
+/// answer: from a joined client over the channel <c>kiln:map</c>, in a hosted game directly. Since mod API 0.2.33
 /// (dev.32).</summary>
 /// <remarks>
 /// <para>The server knows the sender from its connection: <see cref="MapActionRequest.Player"/> is never taken from the
