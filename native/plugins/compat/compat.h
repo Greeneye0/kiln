@@ -404,8 +404,7 @@ public:
         auto bi = base.begin(), fi = full.begin();
         for (; bi != base.end(); ++bi, ++fi)
             if (fi == full.end() || _wcsicmp(bi->c_str(), fi->c_str())) return fail("path outside mod folder");
-        // Pin the whole path (ancestors included) rather than trusting a checked leaf folder after a queued worker
-        // has allowed its ancestors to change; only components from the root down are inspected.
+        // Keep readable ancestors pinned as well as the checked root and its descendants.
         std::vector<fs::path> paths{base.root_path()};
         fs::path current = base.root_path();
         for (const auto& part : base.relative_path()) {
@@ -422,25 +421,37 @@ public:
         }
         if (regular && paths.size() == root_index + 1) return fail("DLL is not inside mod folder");
         HANDLE root_handle = INVALID_HANDLE_VALUE;
+        bool denied_ancestor = false;
         for (size_t i = 0; i < paths.size(); ++i) {
             const bool last = i + 1 == paths.size();
             HANDLE h = CreateFileW(paths[i].c_str(), GENERIC_READ,
                                   FILE_SHARE_READ | ((!last || !regular) ? FILE_SHARE_WRITE : 0), nullptr,
                                   OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-            if (h == INVALID_HANDLE_VALUE && i < root_index && GetLastError() == ERROR_ACCESS_DENIED) {
-                // Ancestors above the root are only pinned, not judged: a process may traverse a folder it cannot list
-                // (bypass traverse). Try FILE_READ_ATTRIBUTES when GENERIC_READ is denied, and skip pinning if that is
-                // denied too. On NTFS, the root's own open handle already blocks renaming real ancestor folders above
-                // it (ERROR_ACCESS_DENIED); holding GENERIC_READ without delete sharing still pins a junction/symlink
-                // ancestor itself against rename or removal (ERROR_SHARING_VIOLATION), which FILE_READ_ATTRIBUTES does not.
-                h = CreateFileW(paths[i].c_str(), FILE_READ_ATTRIBUTES,
-                                FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
-                                OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-                if (h == INVALID_HANDLE_VALUE && GetLastError() == ERROR_ACCESS_DENIED) continue;
+            DWORD code = h == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
+            if (h == INVALID_HANDLE_VALUE && code == ERROR_ACCESS_DENIED && i < root_index &&
+                !GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version")) {
+                // NTFS keeps a plain ancestor in place while a descendant is open. A junction can
+                // still be renamed with an attributes-only handle, and denial of listing says
+                // nothing about delete rights. Keep requiring the original handle for links.
+                h = CreateFileW(paths[i].c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+                code = h == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
+                if (h != INVALID_HANDLE_VALUE || code == ERROR_ACCESS_DENIED) {
+                    BY_HANDLE_FILE_INFORMATION info{};
+                    const DWORD attrs = h == INVALID_HANDLE_VALUE ? GetFileAttributesW(paths[i].c_str()) :
+                        (GetFileInformationByHandle(h, &info) ? info.dwFileAttributes : INVALID_FILE_ATTRIBUTES);
+                    if ((attrs & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) == FILE_ATTRIBUTE_DIRECTORY) {
+                        denied_ancestor = true;
+                        if (h == INVALID_HANDLE_VALUE) continue;
+                    } else {
+                        if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+                        h = INVALID_HANDLE_VALUE;
+                        code = ERROR_ACCESS_DENIED;
+                    }
+                }
             }
             if (h == INVALID_HANDLE_VALUE) {
                 // Which part of the path and Windows' own reason: a missing folder, one another program holds, no rights.
-                const DWORD code = GetLastError();
                 return fail(("cannot open " + path_utf8(paths[i]) + " safely (missing or in use, error " + std::to_string(code) + ")").c_str());
             }
             handles.push_back(h);
@@ -478,8 +489,8 @@ public:
         // with ERROR_ACCESS_DENIED, fall back to FILE_NAME_OPENED for both handles together, never for only one.
         const bool root_denied = resolved_root.empty() && err_root == ERROR_ACCESS_DENIED;
         const bool file_denied = resolved_file.empty() && err_file == ERROR_ACCESS_DENIED;
-        if ((root_denied && (!resolved_file.empty() || file_denied)) ||
-            (file_denied && (!resolved_root.empty() || root_denied))) {
+        if (denied_ancestor && (root_denied || file_denied) &&
+            (root_denied || !resolved_root.empty()) && (file_denied || !resolved_file.empty())) {
             resolved_root = final_path(root_handle, FILE_NAME_OPENED, nullptr);
             resolved_file = final_path(handles.back(), FILE_NAME_OPENED, nullptr);
         }

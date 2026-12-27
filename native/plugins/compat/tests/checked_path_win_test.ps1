@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 $wt = (Resolve-Path (Join-Path $PSScriptRoot "..\..\..\..")).Path
 $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
 $tempBase = if (Test-Path 'C:\kiln-runner\jobs') { 'C:\kiln-runner\jobs' } else { $env:TEMP }
-$stage = Join-Path $tempBase "checked-path-win-$PID"
+$stage = Join-Path $tempBase "checked-path-win-$([guid]::NewGuid())"
 
 function Cleanup-Stage {
     param([string]$Dir)
@@ -15,12 +15,12 @@ function Cleanup-Stage {
         Get-ChildItem -LiteralPath $Dir -Recurse -Force -ErrorAction SilentlyContinue |
             Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint } |
             ForEach-Object { cmd /c rmdir "$($_.FullName)" 2>$null | Out-Null }
-        Remove-Item -LiteralPath $Dir -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $Dir -Recurse -Force -ErrorAction Stop
     }
 }
 
+New-Item -ItemType Directory -Path $stage | Out-Null
 try {
-    New-Item -ItemType Directory -Path $stage -Force | Out-Null
     $llvm = Get-ChildItem C:\kiln-runner\sdk -Directory -Filter 'llvm-*' -ErrorAction SilentlyContinue |
         Where-Object { Test-Path "$($_.FullName)\bin\clang-cl.exe" } | Sort-Object Name -Descending | Select-Object -First 1
     $xwin = Get-ChildItem C:\kiln-runner\sdk -Directory -Filter 'xwin-*' -ErrorAction SilentlyContinue |
@@ -41,7 +41,7 @@ try {
     & $clang /nologo /std:c++20 /EHsc /MT /W3 /WX -fuse-ld=lld `
         "/imsvc$xinc" "/imsvc$ucrt" "/imsvc$um" "/imsvc$shared" `
         "/I$wt\native\plugins\compat" "/I$wt\native\core\abi" "/I$wt\native\third_party" `
-        "$PSScriptRoot\checked_path_win_test.cpp" "/Fe:$exe" /link `
+        "$PSScriptRoot\checked_path_win_test.cpp" "/Fo:$stage\checked_path_win_test.obj" "/Fe:$exe" /link `
         "/LIBPATH:$clib" "/LIBPATH:$ucrtlib" "/LIBPATH:$umlib" kernel32.lib advapi32.lib
     if ($LASTEXITCODE -ne 0) { throw "compile failed ($LASTEXITCODE)" }
 

@@ -13,7 +13,22 @@
 #include <string>
 #include <vector>
 
+// Inject only the final-name query results local NTFS cannot generate on demand.
+// Every open, ACL, type check and containment comparison still runs in CheckedPath.
+static DWORD first_error, second_error;
+static unsigned normalized_calls, opened_calls;
+static DWORD WINAPI query_name(HANDLE h, LPWSTR buf, DWORD size, DWORD flags) {
+    if (flags == FILE_NAME_NORMALIZED) {
+        const DWORD code = normalized_calls++ == 0 ? first_error : second_error;
+        if (code) { SetLastError(code); return 0; }
+    } else if (flags == FILE_NAME_OPENED) {
+        ++opened_calls;
+    }
+    return GetFinalPathNameByHandleW(h, buf, size, flags);
+}
+#define GetFinalPathNameByHandleW query_name
 #include "compat.h"
+#undef GetFinalPathNameByHandleW
 
 namespace fs = std::filesystem;
 
@@ -110,13 +125,12 @@ struct ScopedCase {
             icacls(p, L"/grant \"" + account + L":(OI)(CI)F\"");
             icacls(p, L"/reset");
         }
-        icacls(dir, L"/grant \"" + account + L":(OI)(CI)F\" /T /C");
-        icacls(dir, L"/reset /T /C");
         for (auto it = junctions.rbegin(); it != junctions.rend(); ++it) {
             RemoveDirectoryW(it->c_str());
         }
         std::error_code ec;
         fs::remove_all(dir, ec);
+        check(!ec, "remove ACL fixture", ec.message());
     }
 };
 
@@ -145,6 +159,16 @@ Layout create_layout(ScopedCase& sc) {
     write_bytes(l.mod / L"real_sub" / L"inner.dll", "MZ");
     write_bytes(l.outside_dll, "MZ");
     return l;
+}
+
+void check_names(const Layout& l, DWORD root_error, DWORD file_error, bool retry, const char* label) {
+    first_error = root_error;
+    second_error = file_error;
+    normalized_calls = opened_calls = 0;
+    kcompat::CheckedPath cp;
+    const bool ok = cp.open(l.mod, l.dll, true);
+    check(ok == retry && normalized_calls == 2 && opened_calls == (retry ? 2u : 0u), label, cp.error);
+    first_error = second_error = 0;
 }
 
 void run_refusal_checks(const char* label, ScopedCase& sc, const Layout& l) {
@@ -215,6 +239,8 @@ void run_refusal_checks(const char* label, ScopedCase& sc, const Layout& l) {
         check(!cp.open(l.mod, file_link, true) && cp.error == "symlink, junction or wrong file type",
               (pfx + "file symlink out of root refused").c_str(), cp.error);
         DeleteFileW(file_link.c_str());
+    } else {
+        std::printf("SKIP: %sfile symlink creation unavailable (error %lu)\n", pfx.c_str(), GetLastError());
     }
 }
 
@@ -272,6 +298,10 @@ int wmain(int argc, wchar_t** argv) {
         kcompat::CheckedPath cp_root;
         check(cp_root.open(l.mod, l.mod, false), "(b) CheckedPath accepts mod folder with no FILE_READ_ATTRIBUTES on ancestor", cp_root.error);
 
+        check_names(l, ERROR_ACCESS_DENIED, 0, true, "(b) denied root name retries both");
+        check_names(l, 0, ERROR_ACCESS_DENIED, true, "(b) denied leaf name retries both");
+        check_names(l, ERROR_ACCESS_DENIED, ERROR_ACCESS_DENIED, true, "(b) two denied names retry both");
+        check_names(l, ERROR_ACCESS_DENIED, ERROR_INVALID_HANDLE, false, "(b) mixed errors refuse");
         // (c) Refusals still hold under unpinned ancestor (b)
         run_refusal_checks("(c-under-b)", sc, l);
     }
@@ -336,6 +366,11 @@ int wmain(int argc, wchar_t** argv) {
         ScopedCase sc(base, L"case_e_normal", account);
         const Layout l = create_layout(sc);
 
+        HANDLE busy = CreateFileW(l.user.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+        kcompat::CheckedPath cp_busy;
+        check(busy != INVALID_HANDLE_VALUE && !cp_busy.open(l.mod, l.dll, true) &&
+              cp_busy.error.find("error 32)") != std::string::npos, "(e) sharing violation above root refused", cp_busy.error);
+        if (busy != INVALID_HANDLE_VALUE) CloseHandle(busy);
         kcompat::CheckedPath cp_ok;
         check(cp_ok.open(l.mod, l.dll, true), "(e) normal file accepted", cp_ok.error);
         kcompat::CheckedPath cp_dir_ok;
@@ -347,6 +382,9 @@ int wmain(int argc, wchar_t** argv) {
         kcompat::CheckedPath cp_outside;
         check(!cp_outside.open(l.mod, l.outside_dll, true), "(e) path outside root refused", cp_outside.error);
 
+        check_names(l, 0, ERROR_ACCESS_DENIED, false, "(e) unrelated final name denial still refuses");
+        kcompat::CheckedPath cp_drive;
+        check(cp_drive.open(l.mod.root_path(), l.mod.root_path(), false), "(e) drive root scan", cp_drive.error);
         // Junction ancestor ABOVE the root is allowed (player layout)
         const fs::path anc_junc = sc.dir / L"anc_junc";
         if (make_junction(anc_junc, l.user)) {
@@ -356,6 +394,22 @@ int wmain(int argc, wchar_t** argv) {
             check(cp_junc_anc.open(jmod, jmod / L"mod.dll", true), "(e) junction ancestor above root accepted", cp_junc_anc.error);
         } else {
             check(false, "(e) create junction ancestor", "mklink /J failed");
+        }
+
+        // A denied junction is not a plain traversable folder. An attributes-only
+        // handle cannot substitute for the original read handle on the junction.
+        const fs::path link = sc.dir / L"denied_junction";
+        if (make_junction(link, l.user)) {
+            sc.junctions.push_back(link);
+            const fs::path jmod = link / L"steam" / L"game" / L"greeneye" / L"mod";
+            check(icacls(link, L"/L /deny \"" + account + L":(RD)\"") == 0 &&
+                  try_open_dir(link, GENERIC_READ) == ERROR_ACCESS_DENIED &&
+                  try_open_dir(link, FILE_READ_ATTRIBUTES) == ERROR_SUCCESS, "(e) denied junction precondition");
+            kcompat::CheckedPath cp;
+            check(!cp.open(jmod, jmod / L"mod.dll", true), "(e) denied junction ancestor still refused", cp.error);
+            check(icacls(link, L"/L /reset") == 0, "(e) restore junction ACL");
+        } else {
+            check(false, "(e) create denied junction ancestor");
         }
 
         // NTFS ancestor rename claim: with ONLY the descendant root open (no handles on solo_user or steam),
