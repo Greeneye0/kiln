@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include <string>
+#include <string_view>
+
 // A discovered EMF mod's switch before its ini is read (mods.cpp scan_folder_mod); pure, for the host tests.
 namespace kemf::mod_switch {
 
@@ -16,6 +19,16 @@ struct Start {
 // launcher switches it on (Beastmaster, Nexus 412, 12-06). An enabled=0 the ini already has still wins.
 constexpr Start at_scan(int profile, bool manifest) {
     return {profile >= 0 ? true : manifest, profile == 0};
+}
+
+// What load_mods logs for an EMF_MOD_DISABLED mod after "<id> <version>: ".
+// Reasons that already begin with "switched off" (e.g. "switched off (enabled=0)", "switched off in the profile")
+// stay as written rather than doubling into "switched off (switched off (...))"; other reasons keep
+// "switched off (<reason>)". m->reason itself is unchanged for emf.json, commands, and ModCatalog.
+inline std::string disabled_summary(std::string_view reason) {
+    if (reason.empty()) return "switched off";
+    if (reason.starts_with("switched off")) return std::string(reason);
+    return "switched off (" + std::string(reason) + ")";
 }
 
 }  // namespace kemf::mod_switch

@@ -1691,8 +1691,8 @@ struct LootPorts {
         out.resize(n);
         return true;
     }
-    bool positions(KilnWorldOriginRow* rows, uint32_t capacity, uint32_t* n) const {
-        return g_origin_rows && g_origin_rows->positions(kDestroyOnLootHash, rows, capacity, n) == KILN_OK;
+    KilnResult positions(KilnWorldOriginRow* rows, uint32_t capacity, uint32_t* n) const {
+        return g_origin_rows ? g_origin_rows->positions(kDestroyOnLootHash, rows, capacity, n) : KILN_ERR_UNAVAILABLE;
     }
     bool has_destroy_on_loot(uint32_t e) const { return component(w, kDestroyOnLootHash, e) != nullptr; }
     bool position_of(uint32_t e, KilnVec3* out) const { return loot_position_of(e, out); }
@@ -1717,7 +1717,8 @@ void scan_corpses(uintptr_t w, uint32_t interest, std::vector<KilnCombatEvent>& 
         LOGI("corpse drops: live position batch agrees with the full scan");
     } else if (!g_loot_tracker.is_synced() && !logged_full) {
         logged_full = true;
-        LOGI("corpse drops: using the full scan (feed or verified position batch unavailable)");
+        LOGI("corpse drops: using the full scan (%s)", !g_origin_rows ? "position service unavailable" :
+             !E.transform_ok ? "transform layout unavailable" : g_loot_tracker.reason());
     }
     std::lock_guard lock(g_mu);
     std::vector<uint32_t> nearby, report;

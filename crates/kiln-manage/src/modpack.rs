@@ -300,6 +300,10 @@ pub(crate) fn collect_client_mods(server_dir: &Path) -> Result<Vec<ClientMod>> {
                 if !mod_id_ok(&id) {
                     continue;
                 }
+                // EMF: switched off in kiln/config/emf/<id>.ini, legacy emf/config/<id>.ini, or mod.json's enabled: false
+                if kind == ModKind::Emf && !crate::emf_content::server_mod_enabled(server_dir, &dir, &id) {
+                    continue;
+                }
                 out.push(ClientMod { kind, id, version: version.unwrap_or_else(|| "0.0.0".into()), name, side, dir });
             }
         }
@@ -1666,5 +1670,125 @@ mod tests {
     fn fake_game(dir: &Path) -> GameInstall {
         std::fs::write(dir.join("enshrouded.exe"), b"MZ").unwrap();
         crate::game::inspect_with(dir, &[], &dir.join("data")).unwrap()
+    }
+
+    // Shared 32-case EMF switch table: exact parity with managed/tests/Kiln.Network.Tests/EngineAdvertiseTests.cs EmfSwitchCases.
+    #[test]
+    fn emf_switch_cases_match_kiln_network() {
+        let utf8 = |s: &str| s.as_bytes().to_vec();
+        let utf8_bom = |s: &str| [b"\xef\xbb\xbf".as_slice(), s.as_bytes()].concat();
+        let utf16le = |s: &str| [b"\xff\xfe".as_slice(), &s.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>()].concat();
+        let utf16be = |s: &str| [b"\xfe\xff".as_slice(), &s.encode_utf16().flat_map(u16::to_be_bytes).collect::<Vec<_>>()].concat();
+        let ansi = [b"; \xe9\n[probe]\nlabel=\x80\nenabled=0\n".as_slice()].concat();
+
+        struct Case {
+            name: &'static str,
+            folder: &'static str,
+            manifest_enabled: Option<&'static str>,
+            kiln_ini: Option<Vec<u8>>,
+            legacy_ini: Option<Vec<u8>>,
+            legacy_newer: Option<bool>,
+            expected: bool,
+        }
+        let cases = [
+            Case { name: "no_ini_manifest_default_on", folder: "probe", manifest_enabled: None, kiln_ini: None, legacy_ini: None, legacy_newer: None, expected: true },
+            Case { name: "no_ini_manifest_enabled_true", folder: "probe", manifest_enabled: Some("true"), kiln_ini: None, legacy_ini: None, legacy_newer: None, expected: true },
+            Case { name: "no_ini_manifest_enabled_false", folder: "probe", manifest_enabled: Some("false"), kiln_ini: None, legacy_ini: None, legacy_newer: None, expected: false },
+            Case { name: "no_ini_manifest_enabled_non_bool", folder: "probe", manifest_enabled: Some("\"false\""), kiln_ini: None, legacy_ini: None, legacy_newer: None, expected: true },
+            Case { name: "kiln_ini_off_0", folder: "probe", manifest_enabled: None, kiln_ini: Some(utf8("[probe]\nenabled=0\n")), legacy_ini: None, legacy_newer: None, expected: false },
+            Case { name: "kiln_ini_off_false", folder: "probe", manifest_enabled: None, kiln_ini: Some(utf8("[PROBE]\r\n  Enabled = FALSE \t\r\n")), legacy_ini: None, legacy_newer: None, expected: false },
+            Case { name: "kiln_ini_off_no", folder: "probe", manifest_enabled: None, kiln_ini: Some(utf8("[probe]\nENABLED=No\n")), legacy_ini: None, legacy_newer: None, expected: false },
+            Case { name: "kiln_ini_off_off", folder: "probe", manifest_enabled: None, kiln_ini: Some(utf8("; comment\n# comment\n[ probe ]\n enabled = off\n")), legacy_ini: None, legacy_newer: None, expected: false },
+            Case { name: "kiln_ini_on_1_over_manifest_false", folder: "probe", manifest_enabled: Some("false"), kiln_ini: Some(utf8("[probe]\nenabled=1\n")), legacy_ini: None, legacy_newer: None, expected: true },
+            Case { name: "kiln_ini_on_yes_over_manifest_false", folder: "probe", manifest_enabled: Some("false"), kiln_ini: Some(utf8("[probe]\nenabled=YES\n")), legacy_ini: None, legacy_newer: None, expected: true },
+            Case { name: "kiln_ini_utf8_bom_off", folder: "probe", manifest_enabled: None, kiln_ini: Some(utf8_bom("[probe]\r\nenabled=0\r\n")), legacy_ini: None, legacy_newer: None, expected: false },
+            Case { name: "kiln_ini_utf16le_bom_off", folder: "probe", manifest_enabled: None, kiln_ini: Some(utf16le("[probe]\r\nname=caf\u{e9}\r\nenabled=0\r\n")), legacy_ini: None, legacy_newer: None, expected: false },
+            Case { name: "kiln_ini_utf16be_ignored", folder: "probe", manifest_enabled: None, kiln_ini: Some(utf16be("[probe]\nenabled=0\n")), legacy_ini: None, legacy_newer: None, expected: true },
+            Case { name: "kiln_ini_ansi_bytes_off", folder: "probe", manifest_enabled: None, kiln_ini: Some(ansi), legacy_ini: None, legacy_newer: None, expected: false },
+            Case { name: "kiln_ini_unclosed_section_off", folder: "probe", manifest_enabled: None, kiln_ini: Some(utf8("[probe\nenabled=0\n")), legacy_ini: None, legacy_newer: None, expected: false },
+            Case { name: "kiln_ini_last_key_wins_on", folder: "probe", manifest_enabled: None, kiln_ini: Some(utf8("[probe]\nenabled=0\nenabled=1\n")), legacy_ini: None, legacy_newer: None, expected: true },
+            Case { name: "kiln_ini_last_key_wins_off", folder: "probe", manifest_enabled: None, kiln_ini: Some(utf8("[probe]\nenabled=1\nenabled=0\n")), legacy_ini: None, legacy_newer: None, expected: false },
+            Case { name: "kiln_ini_first_section_only", folder: "probe", manifest_enabled: None, kiln_ini: Some(utf8("[probe]\nx=1\n[PROBE]\nenabled=0\n")), legacy_ini: None, legacy_newer: None, expected: true },
+            Case { name: "kiln_ini_other_section_ignored", folder: "probe", manifest_enabled: None, kiln_ini: Some(utf8("[other]\nenabled=0\n[probe2]\nenabled=0\n")), legacy_ini: None, legacy_newer: None, expected: true },
+            Case { name: "kiln_ini_key_before_section_ignored", folder: "probe", manifest_enabled: None, kiln_ini: Some(utf8("enabled=0\n[probe]\n")), legacy_ini: None, legacy_newer: None, expected: true },
+            Case { name: "kiln_ini_inline_comment_invalid", folder: "probe", manifest_enabled: None, kiln_ini: Some(utf8("[probe]\nenabled=0 ;comment\n")), legacy_ini: None, legacy_newer: None, expected: true },
+            Case { name: "kiln_ini_invalid_falls_back_to_manifest_false", folder: "probe", manifest_enabled: Some("false"), kiln_ini: Some(utf8("[probe]\nenabled=maybe\n")), legacy_ini: None, legacy_newer: None, expected: false },
+            Case { name: "kiln_ini_commented_out_enabled", folder: "probe", manifest_enabled: None, kiln_ini: Some(utf8("[probe]\n;enabled=0\n#enabled=0\n")), legacy_ini: None, legacy_newer: None, expected: true },
+            Case { name: "legacy_ini_when_kiln_absent_off", folder: "probe", manifest_enabled: None, kiln_ini: None, legacy_ini: Some(utf8("[probe]\r\nenabled=0\r\n")), legacy_newer: None, expected: false },
+            Case { name: "legacy_ini_when_kiln_absent_on_over_manifest_false", folder: "probe", manifest_enabled: Some("false"), kiln_ini: None, legacy_ini: Some(utf8("[probe]\r\nenabled=1\r\n")), legacy_newer: None, expected: true },
+            Case { name: "legacy_newer_emf_crlf_overrides_kiln_off", folder: "probe", manifest_enabled: None, kiln_ini: Some(utf8("[probe]\nenabled=1\n")), legacy_ini: Some(utf8("[probe]\r\nenabled=0\r\n")), legacy_newer: Some(true), expected: false },
+            Case { name: "legacy_newer_emf_utf16le_overrides_kiln_on", folder: "probe", manifest_enabled: None, kiln_ini: Some(utf8("[probe]\nenabled=0\n")), legacy_ini: Some(utf16le("[probe]\r\nenabled=1\r\n")), legacy_newer: Some(true), expected: true },
+            Case { name: "legacy_older_does_not_override_kiln", folder: "probe", manifest_enabled: None, kiln_ini: Some(utf8("[probe]\nenabled=0\n")), legacy_ini: Some(utf8("[probe]\r\nenabled=1\r\n")), legacy_newer: Some(false), expected: false },
+            Case { name: "legacy_newer_lf_only_not_emf_ignored", folder: "probe", manifest_enabled: None, kiln_ini: Some(utf8("[probe]\nenabled=0\n")), legacy_ini: Some(utf8("[probe]\nenabled=1\n")), legacy_newer: Some(true), expected: false },
+            Case { name: "legacy_newer_ignored_after_imported_marker", folder: "probe", manifest_enabled: None, kiln_ini: Some(utf8("[probe]\nenabled=0\nkiln_imported_switch=1\n")), legacy_ini: Some(utf8("[probe]\r\nenabled=1\r\n")), legacy_newer: Some(true), expected: false },
+            Case { name: "legacy_newer_invalid_keeps_kiln", folder: "probe", manifest_enabled: None, kiln_ini: Some(utf8("[probe]\nenabled=0\n")), legacy_ini: Some(utf8("[probe]\r\nenabled=1\r\nenabled=maybe\r\n")), legacy_newer: Some(true), expected: false },
+            Case { name: "folder_name_differs_from_manifest_id", folder: "MyProbe", manifest_enabled: None, kiln_ini: Some(utf8("[probe]\nenabled=0\n")), legacy_ini: None, legacy_newer: None, expected: false },
+        ];
+
+        for c in cases {
+            let root = temp(&format!("emf-sw-{}", c.name));
+            let mod_dir = root.join("emf/mods").join(c.folder);
+            std::fs::create_dir_all(&mod_dir).unwrap();
+            let enabled_part = c.manifest_enabled.map_or_else(String::new, |v| format!(r#","enabled":{v}"#));
+            std::fs::write(mod_dir.join("mod.json"), format!(r#"{{"id":"probe","version":"1.0.0","clients":"mod"{enabled_part}}}"#)).unwrap();
+            let kiln_file = root.join("kiln/config/emf/probe.ini");
+            let legacy_file = root.join("emf/config/probe.ini");
+            if let Some(bytes) = &c.kiln_ini {
+                std::fs::create_dir_all(kiln_file.parent().unwrap()).unwrap();
+                std::fs::write(&kiln_file, bytes).unwrap();
+            }
+            if let Some(bytes) = &c.legacy_ini {
+                std::fs::create_dir_all(legacy_file.parent().unwrap()).unwrap();
+                std::fs::write(&legacy_file, bytes).unwrap();
+            }
+            if c.kiln_ini.is_some() && c.legacy_ini.is_some()
+                && let Some(newer) = c.legacy_newer
+            {
+                let earlier = std::time::SystemTime::now() - std::time::Duration::from_secs(120);
+                let later = earlier + std::time::Duration::from_secs(30);
+                std::fs::File::options().write(true).open(&kiln_file).unwrap().set_modified(if newer { earlier } else { later }).unwrap();
+                std::fs::File::options().write(true).open(&legacy_file).unwrap().set_modified(if newer { later } else { earlier }).unwrap();
+            }
+            let got = client_mods(&root).unwrap().iter().any(|m| m.kind == ModKind::Emf && m.id == "probe");
+            let _ = std::fs::remove_dir_all(&root);
+            assert_eq!(got, c.expected, "{}: expected {}, got {got}", c.name, c.expected);
+        }
+    }
+
+    #[test]
+    fn unreadable_emf_ini_counts_mod_as_on() {
+        let root = temp("emf-unreadable");
+        let mod_dir = root.join("emf/mods/probe");
+        std::fs::create_dir_all(&mod_dir).unwrap();
+        std::fs::write(mod_dir.join("mod.json"), r#"{"id":"probe","version":"1.0.0","clients":"mod","enabled":false}"#).unwrap();
+        let ini = root.join("kiln/config/emf/probe.ini");
+
+        // Directory in place of ini -> on
+        std::fs::create_dir_all(&ini).unwrap();
+        assert!(client_mods(&root).unwrap().iter().any(|m| m.kind == ModKind::Emf && m.id == "probe"));
+        std::fs::remove_dir(&ini).unwrap();
+
+        // Oversized (> 1 MiB) -> on
+        let mut big = b"[probe]\nenabled=0\n;".to_vec();
+        big.resize((crate::emf_content::MAX_BYTES as usize) + 64, b'x');
+        std::fs::write(&ini, &big).unwrap();
+        assert!(client_mods(&root).unwrap().iter().any(|m| m.kind == ModKind::Emf && m.id == "probe"));
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::write(&ini, b"[probe]\nenabled=0\n").unwrap();
+            std::fs::set_permissions(&ini, std::fs::Permissions::from_mode(0o000)).unwrap();
+            let got = client_mods(&root).unwrap().iter().any(|m| m.kind == ModKind::Emf && m.id == "probe");
+            std::fs::set_permissions(&ini, std::fs::Permissions::from_mode(0o644)).unwrap();
+            assert!(got, "unreadable permissions must count as on");
+
+            let target = root.join("real.ini");
+            std::fs::write(&target, b"[probe]\nenabled=0\n").unwrap();
+            std::fs::remove_file(&ini).unwrap();
+            std::os::unix::fs::symlink(&target, &ini).unwrap();
+            assert!(client_mods(&root).unwrap().iter().any(|m| m.kind == ModKind::Emf && m.id == "probe"), "symlinked ini must count as on");
+        }
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

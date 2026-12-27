@@ -47,16 +47,261 @@ internal static partial class NetAdvertise
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { continue; }
             Array.Sort(dirs, StringComparer.Ordinal);
             var skipped = kind == "shroudforge" ? SkippedThisStart(game) : null;
+            var emfState = kind == "emf" ? EmfThisStart(game) : null;
+            var emfConfig = kind == "emf" ? EmfConfigDir(game, emfState?.ConfigDir) : null;
             foreach (var dir in dirs)
             {
                 if (Path.GetFileName(dir).StartsWith('.') || (File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0) continue;
                 if (skipped != null && skipped.Contains(Path.GetFileName(dir))) continue;
                 if (EngineKindOf(kind, dir) is not true) continue;
                 var (id, version, name) = EngineIdentity(dir, kind);
-                if (id != null) list.Add(new Candidate(kind, id, version, name, dir));
+                if (id == null) continue;
+                if (kind == "emf" && !EmfRuns(game, dir, id, emfState, emfConfig!)) continue;
+                list.Add(new Candidate(kind, id, version, name, dir));
             }
         }
         return list;
+    }
+
+    private sealed record EmfState(string? ConfigDir, Dictionary<string, bool> ByFolder, Dictionary<string, bool> ById);
+    private enum IniStatus { Absent, Unreadable, Present }
+    private readonly record struct EmfIni(IniStatus Status, byte[]? Bytes, DateTime LastWriteUtc, bool? Enabled, bool ImportedSwitch);
+
+    /// <summary>What <c>kiln-emf</c> decided for each EMF mod this start (<c>kiln/state/emf.json</c>):
+    /// <c>loaded</c> and <c>script</c> run (<c>true</c>); <c>disabled</c>, <c>rejected</c> and <c>failed</c> do not
+    /// (<c>false</c>). Only this process's file counts (<c>pid</c>, a write time since this process started, and
+    /// <c>steppedAside</c> not true); otherwise null and <see cref="IsEmfEnabledOnDisk"/> reads the switch ini.</summary>
+    private static EmfState? EmfThisStart(string game)
+    {
+        try
+        {
+            var file = Path.Combine(game, "kiln", "state", "emf.json");
+            if (!File.Exists(file)) return null;
+            using var process = System.Diagnostics.Process.GetCurrentProcess();
+            if (File.GetLastWriteTimeUtc(file) < process.StartTime.ToUniversalTime()) return null;
+            using var doc = JsonDocument.Parse(File.ReadAllText(file));
+            var r = doc.RootElement;
+            if (r.ValueKind != JsonValueKind.Object || !r.TryGetProperty("pid", out var pid) || !pid.TryGetInt64(out var p) ||
+                p != Environment.ProcessId || !r.TryGetProperty("mods", out var mods) || mods.ValueKind != JsonValueKind.Array)
+                return null;
+            if (r.TryGetProperty("steppedAside", out var aside) && aside.ValueKind != JsonValueKind.False) return null;
+            var configDir = r.TryGetProperty("configDir", out var cd) && cd.ValueKind == JsonValueKind.String &&
+                !string.IsNullOrWhiteSpace(cd.GetString()) ? cd.GetString() : null;
+            var byFolder = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            var byId = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            foreach (var row in mods.EnumerateArray())
+            {
+                if (row.ValueKind != JsonValueKind.Object || !row.TryGetProperty("status", out var st) || st.ValueKind != JsonValueKind.String)
+                    continue;
+                bool? running = st.GetString() switch
+                {
+                    "loaded" or "script" => true,
+                    "disabled" or "rejected" or "failed" => false,
+                    _ => null,
+                };
+                if (running is null) continue;
+                var origin = row.TryGetProperty("origin", out var o) && o.ValueKind == JsonValueKind.String ? o.GetString() : null;
+                if (!string.Equals(origin, "profile", StringComparison.OrdinalIgnoreCase) &&
+                    row.TryGetProperty("folder", out var fp) && fp.ValueKind == JsonValueKind.String &&
+                    fp.GetString()!.TrimEnd('\\', '/').Split('\\', '/')[^1] is { Length: > 0 } leaf)
+                    byFolder[leaf] = running.Value;
+                if (row.TryGetProperty("id", out var idProp) && idProp.ValueKind == JsonValueKind.String &&
+                    idProp.GetString() is { Length: > 0 } rowId)
+                    byId[rowId] = running.Value;
+            }
+            return new EmfState(configDir, byFolder, byId);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return null;
+        }
+    }
+
+    private static string EmfConfigDir(string game, string? stateConfigDir)
+    {
+        if (!string.IsNullOrEmpty(stateConfigDir)) return stateConfigDir;
+        try
+        {
+            var normGame = Path.GetFullPath(game).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var normServer = Path.GetFullPath(KilnPaths.Server).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            if (string.Equals(normGame, normServer, cmp)) return KilnPaths.Config;
+        }
+        catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException) { }
+        return Path.Combine(game, "kiln", "config");
+    }
+
+    private static bool EmfRuns(string game, string dir, string id, EmfState? state, string configDir)
+    {
+        if (state is not null)
+        {
+            var leaf = Path.GetFileName(dir);
+            if (state.ByFolder.TryGetValue(leaf, out var folderRuns)) return folderRuns;
+            if (state.ById.TryGetValue(id, out var idRuns)) return idRuns;
+        }
+        return IsEmfEnabledOnDisk(game, dir, id, configDir);
+    }
+
+    private static bool IsEmfEnabledOnDisk(string game, string dir, string id, string configDir)
+    {
+        var defaultOn = EmfManifestEnabledDefault(dir);
+        var iniPath = Path.Combine(configDir, "emf", id + ".ini");
+        var legacyPath = Path.Combine(game, "emf", "config", id + ".ini");
+        var ini = ReadEmfIni(iniPath, id);
+        if (ini.Status == IniStatus.Unreadable) return true;
+        if (ini.Status == IniStatus.Absent)
+        {
+            var legacy = ReadEmfIni(legacyPath, id);
+            return legacy.Status switch
+            {
+                IniStatus.Unreadable => true,
+                IniStatus.Absent => defaultOn,
+                _ => legacy.Enabled ?? defaultOn,
+            };
+        }
+        if (!ini.ImportedSwitch)
+        {
+            var legacy = ReadEmfIni(legacyPath, id);
+            if (legacy.Status == IniStatus.Unreadable) return true;
+            if (legacy.Status == IniStatus.Present && WrittenByEmf(legacy.Bytes!) &&
+                legacy.LastWriteUtc > ini.LastWriteUtc && legacy.Enabled is { } imported)
+                return imported;
+        }
+        return ini.Enabled ?? defaultOn;
+    }
+
+    private static EmfIni ReadEmfIni(string path, string id)
+    {
+        try
+        {
+            var attrs = File.GetAttributes(path);
+            if ((attrs & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+                return new EmfIni(IniStatus.Unreadable, null, default, null, false);
+            var info = new FileInfo(path);
+            if (info.LinkTarget is not null || info.Length > MaxPackBytes)
+                return new EmfIni(IniStatus.Unreadable, null, default, null, false);
+            var lastWriteUtc = info.LastWriteTimeUtc;
+            using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            var buf = new byte[MaxPackBytes + 1];
+            var count = 0;
+            while (count < buf.Length)
+            {
+                var n = stream.Read(buf, count, buf.Length - count);
+                if (n == 0) break;
+                count += n;
+            }
+            if (count > MaxPackBytes) return new EmfIni(IniStatus.Unreadable, null, default, null, false);
+            var bytes = count == buf.Length ? buf : buf[..count];
+            var (enabled, imported) = ParseEmfIni(bytes, id);
+            return new EmfIni(IniStatus.Present, bytes, lastWriteUtc, enabled, imported);
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return new EmfIni(IniStatus.Absent, null, default, null, false);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return new EmfIni(IniStatus.Unreadable, null, default, null, false);
+        }
+    }
+
+    private static bool WrittenByEmf(byte[] bytes) =>
+        bytes.AsSpan().IndexOf((byte)'\r') >= 0 || (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE);
+
+    private static bool AsciiEquals(ReadOnlySpan<char> a, ReadOnlySpan<char> b)
+    {
+        if (a.Length != b.Length) return false;
+        for (var i = 0; i < a.Length; i++)
+        {
+            var ca = a[i];
+            var cb = b[i];
+            if (ca == cb) continue;
+            if (ca > 127 || cb > 127) return false;
+            var la = ca is >= 'A' and <= 'Z' ? (char)(ca | 0x20) : ca;
+            var lb = cb is >= 'A' and <= 'Z' ? (char)(cb | 0x20) : cb;
+            if (la != lb) return false;
+        }
+        return true;
+    }
+
+    // Matches native/plugins/emf/src/settings.cpp (ini_utf8, parse_ini, make_store, parse_bool) and kiln-manage emf_content.rs.
+    private static (bool? Enabled, bool ImportedSwitch) ParseEmfIni(byte[] bytes, string id)
+    {
+        if (bytes.Length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF) return (null, false);
+        string text;
+        if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE)
+        {
+            text = new System.Text.UnicodeEncoding(bigEndian: false, byteOrderMark: false, throwOnInvalidBytes: false)
+                .GetString(bytes, 2, (bytes.Length - 2) & ~1);
+            if (text.StartsWith('\uFEFF')) text = text[1..];
+        }
+        else
+        {
+            var start = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF ? 3 : 0;
+            text = System.Text.Encoding.Latin1.GetString(bytes, start, bytes.Length - start);
+        }
+
+        static ReadOnlySpan<char> TrimIni(ReadOnlySpan<char> s)
+        {
+            var a = 0;
+            var b = s.Length;
+            while (a < b && s[a] is ' ' or '\t' or '\r') a++;
+            while (b > a && s[b - 1] is ' ' or '\t' or '\r') b--;
+            return s[a..b];
+        }
+
+        var inside = false;
+        string? rawEnabled = null;
+        var imported = false;
+        var span = text.AsSpan();
+        var at = 0;
+        while (at < span.Length)
+        {
+            var nl = span[at..].IndexOf('\n');
+            var stop = nl < 0 ? span.Length : at + nl;
+            var line = TrimIni(span[at..stop]);
+            at = stop + 1;
+            if (line.IsEmpty || line[0] is ';' or '#') continue;
+            if (line[0] == '[')
+            {
+                if (inside) break;
+                var close = line.IndexOf(']');
+                var section = TrimIni(close < 0 ? line[1..] : line[1..close]);
+                inside = AsciiEquals(section, id.AsSpan());
+            }
+            else if (inside)
+            {
+                var eq = line.IndexOf('=');
+                if (eq < 0) continue;
+                var key = TrimIni(line[..eq]);
+                if (AsciiEquals(key, "enabled"))
+                    rawEnabled = TrimIni(line[(eq + 1)..]).ToString();
+                else if (AsciiEquals(key, "kiln_imported_switch"))
+                    imported = true;
+            }
+        }
+        return (ParseEmfBool(rawEnabled), imported);
+    }
+
+    private static bool? ParseEmfBool(string? value)
+    {
+        if (value is null) return null;
+        var s = value.AsSpan();
+        if (AsciiEquals(s, "1") || AsciiEquals(s, "true") || AsciiEquals(s, "yes") || AsciiEquals(s, "on")) return true;
+        if (AsciiEquals(s, "0") || AsciiEquals(s, "false") || AsciiEquals(s, "no") || AsciiEquals(s, "off")) return false;
+        return null;
+    }
+
+    private static bool EmfManifestEnabledDefault(string dir)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, "mod.json")),
+                new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+            return !(doc.RootElement.ValueKind == JsonValueKind.Object &&
+                doc.RootElement.TryGetProperty("enabled", out var en) && en.ValueKind == JsonValueKind.False);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return true; }
     }
 
     /// <summary>The ShroudForge folders (by folder name) the runtime skips this start because the profile has them off:

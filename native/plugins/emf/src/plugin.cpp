@@ -405,6 +405,7 @@ void write_status() {
         mods.push_back(j);
     }
     json doc = {{"format", 1},
+                {"pid", static_cast<uint64_t>(GetCurrentProcessId())},
                 {"plugin", kPluginId},
                 {"version", kPluginVersion},
                 {"emfApi", kEmfApiVersion},
