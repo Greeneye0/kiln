@@ -1274,7 +1274,7 @@ if (Content.Sequences.Get("Mine_Chop_Tree_Interaction3")?.Guid is { } chop)
 `PlaySequence` plays the animation and its effects; there is no used item, so it harvests nothing by itself
 (`Harvesting.Hit` does). The rule (which of the Primary entries) is `HarvestSwing.cs`; its tests are
 `managed/tests/Kiln.Abilities.Tests/HarvestSwingTests.cs` (the T1 axe, pickaxe and sword entries as the game has them).
-### Applying a buff with a catalog item (upcoming native-service pass)
+### Applying a buff with a catalog item (since 0.2.0-dev.32.23, mod API 0.2.47)
 
 `Abilities.ApplyBuffWithItem(target, buffGuid, itemId, duration?, source)` and the appended native
 `kiln.abilities.buff_apply_item(owner, target, buffGuid, itemId, durationNs, source, &impact)` connect the game's
@@ -1360,7 +1360,7 @@ foreach (var e in p.Applied)                                     // a burn, a sl
 | `ChargeTime`, `FireTime` | how long the cast charges and fires, in s: the larger of the staff's and the spell's time, times the caster's `RangedCombat_Spell_ChargeDurationMod` / `_FireDurationMod`, in the game's float steps |
 | `CastInterval`, `DamagePerSecond` | gaps (exact timing depends on simulation step rounding and input timing); for non-channelled spells, `CastInterval.Min` is the proven lower bound `ChargeTime + FireTime` (non-channelled spells skip `FireEaseOut` and re-enter `AimAndCharge` after `Fire`) and `DamagePerSecond.Max` is the proven upper bound `(ExpectedDamagePerCycle.Value ?? ExpectedDamagePerCycle.Max) / CastInterval.Min` |
 | `PreviewValue.Min`, `Max`, `HasBounds` | `[KILNX034]` optional exact proven bounds alongside a `NotMapped` gap (null when no bound is proven) |
-| `Applied` | `SpellAppliedEffect` per effect the hit puts on: `Kind` (`Periodic` damage, `Debuff`, `Buff` on the caster; since the next release from the effect's own program, see below), `Duration`, and for periodic damage `TickInterval` and `DamagePerTick` (gaps, with the reason read from the program); `Id`, `DisplayName`, `DisplayNameSource` |
+| `Applied` | `SpellAppliedEffect` per effect the hit puts on: `Kind` (`Periodic` damage, `Debuff`, `Buff` on the caster; since 0.2.0-dev.32.27 from the effect's own program, see below), `Duration`, and for periodic damage `TickInterval` and `DamagePerTick` (gaps, with the reason read from the program); `Id`, `DisplayName`, `DisplayNameSource` |
 
 How the numbers are made:
 - **The hit** follows the game's steps in float32: the hit's damage scaled by the attribute the spell scales with

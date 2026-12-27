@@ -4,7 +4,7 @@
 namespace Kiln.Registry;
 
 /// <summary>An entry of the lore registry. The game's lore notes: every page of its journal, and the note of every readable object in the world that the journal holds no page for. A mod replaces a note's title and text (SetTexts, or a data pack's gameTexts edit), per language, at the start or while the game runs.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/lore.md")]
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/registries/lore.md")]
 public sealed partial class LoreEntry : IRegistryEntry
 {
     private readonly IRegistryCells _c;

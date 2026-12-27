@@ -33,7 +33,7 @@ namespace Kiln.TestKit;
 /// Assert.Contains("Hello, world", r.Output);
 /// Assert.True(kit.HasLog("greeted world", mod.Id));
 /// </code></example>
-/// <seealso href="https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/unit-tests.md">Unit tests: the modder's guide</seealso>
+/// <seealso href="https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/unit-tests.md">Unit tests: the modder's guide</seealso>
 public sealed partial class KilnHarness : IDisposable
 {
     private static readonly SemaphoreSlim OneAtATime = new(1, 1);

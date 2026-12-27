@@ -21,7 +21,7 @@ Status:
 - **In game: an overridden weapon model renders**. Still to check: the handedness marker read
   upright, icons, and a crafted new item.
 - **Skinned models: proven offline, on a dedicated server, and drawn in a client as a held model with moving parts**
-  (2026-11-11, Kiln Equipment's Sunspire); a creature's body has not been seen drawn yet. See [Skinned models](#skinned-models). Blend shapes are written (morph targets,
+  (2026-11-11, Kiln Equipment's Sunspire). Players have also seen a mod's creature body in the game. See [Skinned models](#skinned-models). Blend shapes are written (morph targets,
   [cosmetics.md](cosmetics.md)). Cloth and bone chains are written since 0.2.0-dev.31 (on, not yet confirmed in a game client):
   [Physics](#physics).
 
@@ -360,7 +360,8 @@ To change a creature's size, scale the glTF, or its `ScaleComponent` per entity.
 - **Proven in a client:** a mod's own skinned held model with its own skeleton, clip and graph, drawn in a real client
   and seen by the owner on 2026-11-11: Kiln Equipment's Sunspire, a skinned model on a 2-joint skeleton with a looping
   clip and a one-state graph, in a copy of `Visuals_Staff_01_Magic_Basic01`.
-- **Not proven:** a creature's body drawn by a client (on the game's skeleton or its own), its far LOD and its shadow.
+- Since 2026-12-27, players have seen a custom creature model in a released mod.
+  Its far LOD and shadow still need a client check.
   See [Manual checks](#manual-checks).
 
 ### On a dedicated server
@@ -429,8 +430,8 @@ What a tool that generates creature bodies needs:
 
 ### Manual checks
 
-These need your eyes in the game client; neither creature has been seen drawn yet (a held model with moving parts has, see
-[Status](#status)). They deploy Kiln into your game folder and run on a local world, so the steps back up your saves first. They are
+These two sample creatures still need a client check (see [Status](#status)).
+The checks deploy Kiln into your game folder and run on a local world, so the steps back up your saves first. They are
 checks H3 and H4 of docs/re/npc-internals.md section 8.
 
 ```

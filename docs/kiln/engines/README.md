@@ -13,7 +13,7 @@ Players' guide: the frostdev.io wiki page "Mods for other frameworks" (`/kiln/wi
 | Greeneye Loader 1.2.2 (API 2) | `kiln-greeneye.dll` | `greeneye/<id>/` with `mod.json` and a DLL exporting `GreeneyeModStart` | [greeneye.md](greeneye.md) |
 | Flame (Creative Mode's loader) | `kiln-flame.dll` | `mods/<id>/` with `flame.json` and a DLL exporting `FlameStartRuntime` | [flame.md](flame.md) |
 | Shroudtopia 0.1.1 / 1.0 r1 | `kiln-shroudtopia.dll` | `mods/*.dll` and `mods/<name>/` exporting `CreateModInstance` | [shroudtopia.md](shroudtopia.md) |
-| EMF 0.3.3 through 0.6.20 (EmfApi v48: 93 full, 30 partial, 21 not yet of 144 C slots; client checks remain) | `kiln-emf.dll` (component `emf`, default on) | `emf/mods/<id>/`, `emf/mods/<name>.dll`; Lua mods through EMF's `lua` mod. API coverage does not guarantee every mod pairing | [../emf.md](../emf.md), [../emf-parity.md](../emf-parity.md) |
+| EMF 0.3.3 through 0.6.22 (EmfApi v49: 103 full, 41 partial, none of the 144 C slots left out; client checks remain) | `kiln-emf.dll` (component `emf`, default on) | `emf/mods/<id>/`, `emf/mods/<name>.dll`; Lua mods through EMF's `lua` mod. API coverage does not guarantee every mod pairing | [../emf.md](../emf.md), [../emf-parity.md](../emf-parity.md) |
 | Enshwick 1.0.0 | `kiln-enshwick.dll`, hosting Enshwick's own loader: the game's `mods/enshwick/enshwick.dll` when present, else the copy Kiln ships in `kiln/plugins/enshwick/` (built from Enshwick's MIT source; `"loader": "auto"`), so Enshwick need not be installed | `mods/<author.name>/`: DLL mods, `main.luau`, `pack.toml` data packs | [enshwick.md](enshwick.md) |
 | shroudlink 0.9.0 (SDK ABI 15), server | `kiln-shroudlink.dll` (shroudlink's own server core, built from source) | `shroudlink_mods/*.dll`; EML data mods go to kiln-eml | [shroudlink.md](shroudlink.md) |
 | Enshrouded ModLoader 0.6.12 (AndyPimms', ABI 1; CarryOn, Belt Lantern), client build 26430625 only | `kiln-dllmod.dll` | packages (a DLL with its `<file>.dll.mod` manifest) of the profile's `dllmod` list, run from Kiln's copy in `Mods/EnshroudedModLoader/<id>/` at a local world's start | [dllmod.md](dllmod.md) |
@@ -696,7 +696,7 @@ above):
 
 The support report's `off-but-runs` warning names every such mod of a folder of the player's own (`own-loader` rows
 with `state` or `status`, `chainProxy`), never Kiln's copy that is still there ("runs (Kiln's copy …"), which the next
-Play takes out. Left for a later release: an enabled native mod whose DLL is also chained loads twice (Kiln and the
+Play takes out. Known limit: an enabled native mod whose DLL is also chained loads twice (Kiln and the
 proxy).
 
 ## Status files and logs

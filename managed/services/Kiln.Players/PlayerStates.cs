@@ -1030,7 +1030,7 @@ public static unsafe partial class PlayerStates
 
         /// <summary>Test labs only (<c>KILN_PLAYERSTATE_LAB=1</c>): starts a sequence with a used item in the trigger
         /// context, as the game does for a real item use. Tick thread. False when off.</summary>
-        [System.Diagnostics.CodeAnalysis.Experimental("KILNX001", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
+        [System.Diagnostics.CodeAnalysis.Experimental("KILNX001", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
         [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
         public static bool LabUseItem(EntityId entity, uint sequence, PlayerStateId trigger, ulong slot, uint item)
         {

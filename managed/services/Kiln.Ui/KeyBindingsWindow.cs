@@ -13,7 +13,7 @@ public sealed partial class KeyBinding
     /// screens has the input (the top Kiln screen is its mod's, or no screen is open and one of its mod's interactive
     /// windows is), never during play or on the game's screens. Keyboard keys only: mouse and controller inputs navigate
     /// the window and cannot be bound to it. Since 0.2.0-dev.32.24.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public bool WindowOnly { get; internal set; }
 }
 
@@ -34,7 +34,7 @@ public static partial class KeyBindings
     /// if (ui.KeyPressed(_refresh)) Refresh();
     /// ui.HintBar([new UiHint(UiHintAction.Alt, "Refresh", KeyBindings.HintKey(_refresh)), ...]);
     /// </code></example>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public static KeyBinding RegisterWindowKey(string id, string defaultKey, string? description = null, string? category = null)
     {
         var key = KeyChord.Parse(defaultKey);
@@ -48,7 +48,7 @@ public static partial class KeyBindings
 
     /// <summary>The keyboard legend of <paramref name="binding"/>'s key for a <see cref="UiHint.Key"/> ("Ctrl+S": its caps),
     /// or null when it is unbound or on a controller (the hint then shows its action's own key).</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public static string? HintKey(KeyBinding binding)
     {
         ArgumentNullException.ThrowIfNull(binding);
@@ -62,7 +62,7 @@ public sealed unsafe partial class UiDraw
     /// <summary>True once for every press of <paramref name="binding"/>'s key since the last call (<see
     /// cref="KeyBinding.TakePresses"/>): a window key (<see cref="KeyBindings.RegisterWindowKey"/>) read in your draw
     /// callback. Since 0.2.0-dev.32.24.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public bool KeyPressed(KeyBinding binding)
     {
         ArgumentNullException.ThrowIfNull(binding);

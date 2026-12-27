@@ -1,7 +1,7 @@
 # Quiver sample
 
-Player storage (since 0.2.0-dev.30.7, mod API 0.2.16; GitHub [#128](https://github.com/frostdev-ops/kiln/issues/128) and
-[#127](https://github.com/frostdev-ops/kiln/issues/127)). Guide: `docs/kiln/modding/player-storage.md`; the rules:
+Player storage (since 0.2.0-dev.30.7, mod API 0.2.16; GitHub [#128](https://github.com/Kiln-Team/kiln/issues/128) and
+[#127](https://github.com/Kiln-Team/kiln/issues/127)). Guide: `docs/kiln/modding/player-storage.md`; the rules:
 `docs/kiln/services/player-storage.md`.
 
 Every player gets two storages that Kiln keeps with the character (world saves, rejoins, other worlds, the mod off):

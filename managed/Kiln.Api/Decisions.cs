@@ -97,7 +97,7 @@ public sealed record PickupReevaluationResult(bool Ok, string? Reason, int Expos
 /// carries a <see cref="DecisionId"/> and ends in one <see cref="DecisionCompletedEvent"/>. Since 0.2.0-dev.29.</summary>
 public static class Decisions
 {
-    private const string LabUrl = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001";
+    private const string LabUrl = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001";
 
     /// <summary>The capability row of a cancelable walk-over pickup.</summary>
     internal const string PickupRow = "events.pickup";

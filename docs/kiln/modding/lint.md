@@ -686,7 +686,7 @@ in C#. Not every parameter has a known name, because the game stores only their 
 ```text
 blocks/fx.json:7:80: error KL321: Explosion_Fixture_Frost has no parameter "radus", and Kiln refuses the block when it loads; it has radius, color, count; did you mean "radius"?
 blocks/fx.json:9:92: error KL321: "count" of Explosion_Fixture_Frost is an int, and this is a float: Kiln refuses it when the block loads; write it as {"int": n}
-blocks/fx.json:22:95: error KL321: an item's look cannot set a VFX's parameters: its template takes no parameter component (Kiln.Blocks refuses it). Put the VFX on an effect, a cast, a status, a delivery, a projectile or a prop, or leave them out
+blocks/fx.json:22:95: error KL321: an item's look cannot set a VFX's parameters, tint or size: its template takes no parameter component (Kiln.Blocks refuses it). Put the VFX on an effect, a cast, a status, a delivery, a projectile or a prop, or leave them out
 ```
 
 ### KL322 vfx-texture

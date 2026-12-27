@@ -1,7 +1,7 @@
 # Spanish (es): notes for reviewers
 
 Kiln's Spanish texts (Español) came in 0.2.0-dev.29.19 as a **machine translation** (made with Claude, an AI model),
-waiting for native speakers to check and improve them: [the review issue](https://github.com/frostdev-ops/kiln/issues/93). The files are
+waiting for native speakers to check and improve them: [the review issue](https://github.com/Kiln-Team/kiln/issues/93). The files are
 [`launcher/src/i18n/es.json`](../../../launcher/src/i18n/es.json) (the Kiln Launcher) and
 [`runtime/locales/es.json`](../../../runtime/locales/es.json) (Kiln's texts in the game);
 [translating.md](../translating.md) has the format and how to test a change without building anything.
@@ -9,7 +9,7 @@ waiting for native speakers to check and improve them: [the review issue](https:
 Below: the choices the translation made, its glossary, and what a native speaker should look at first.
 
 **Review 1 (0.2.0-dev.32):** SantiagoAgudelo369 (native speaker, Colombia) answered the questions below on
-[#93](https://github.com/frostdev-ops/kiln/issues/93) (2026-11-29), and the files follow his answers now: *banear*,
+[#93](https://github.com/Kiln-Team/kiln/issues/93) (2026-11-29), and the files follow his answers now: *banear*,
 *Quitar* for Unload, *En vivo*, *Configuración*, counts after a colon, the sides with their article, *reporte*. The game
 terms were matched to Enshrouded's own Spanish texts (es-ES), read from the game's loca tables with Kiln's readers
 (tools/kfc): *el Velo*, *Vigor*, *Diseños*, *espacio*, *mesa de trabajo*, and the world settings' names. "Answered"

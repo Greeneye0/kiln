@@ -98,7 +98,7 @@ pub fn all() -> Vec<ToolDef> {
           "Paste a kiln.log: what went wrong and the next step. The boot, .NET not starting, mods that did not load and why, faults, hooks, full limits (effect programs, a player's effects, the world save), things of missing mods, stalls, features off after the game ended. Home folders, player names, Steam ids and addresses are taken out of quotes. At most 256 KiB.",
           obj(json!({"log": st_max("The text of kiln.log (or its last boot).", 262144)}), &["log"])),
         k("kiln_request_api", "Draft a Kiln API request",
-          "Drafts a request for an API, event, field or block Kiln lacks, instead of a workaround: title, body and a prefilled issue link for https://github.com/frostdev-ops/kiln/issues (or Discord #mod-dev, https://frostdev.io/kiln/discord). It posts nothing: show the draft to the user, who files it.",
+          "Drafts a request for an API, event, field or block Kiln lacks, instead of a workaround: title, body and a prefilled issue link for https://github.com/Kiln-Team/kiln/issues (or Discord #mod-dev, https://frostdev.io/kiln/discord). It posts nothing: show the draft to the user, who files it.",
           obj(json!({"goal": st_max("What the mod is trying to do.", 4000), "looked_for": st_max("The APIs or docs you checked.", 4000),
                      "wanted_call": st_max("The call you would like to make (a short C# sketch).", 4000), "title": st_max("An issue title (default from the goal).", 200),
                      "mod_id": st_max("The mod's id.", 200), "kiln_version": st_max("The Kiln version in use.", 100), "side": en("Where it runs.", &["server", "client", "both"])}), &["goal"])),

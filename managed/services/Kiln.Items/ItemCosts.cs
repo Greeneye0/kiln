@@ -236,8 +236,8 @@ public sealed class ItemCostSettledEvent : KilnEvent
 /// <seealso cref="CostReceipt"/>
 /// <seealso cref="ItemSelection"/>
 /// <seealso cref="ItemCostSettledEvent"/>
-/// <seealso href="https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/item-costs.md">Item costs: the modder's guide</seealso>
-/// <seealso href="https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/services/item-costs.md">Item costs service</seealso>
+/// <seealso href="https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/item-costs.md">Item costs: the modder's guide</seealso>
+/// <seealso href="https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/services/item-costs.md">Item costs service</seealso>
 [ServerOnly]
 public static unsafe partial class ItemCosts
 {

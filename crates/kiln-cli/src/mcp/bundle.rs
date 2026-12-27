@@ -20,7 +20,7 @@ const MAX_FILE: u64 = 32 << 20;
 /// [`Bundle::note_list`] holds the bullets of this many releases, the newest.
 const NOTE_RELEASES: usize = 40;
 
-pub const REPO: &str = "https://github.com/frostdev-ops/kiln";
+pub const REPO: &str = "https://github.com/Kiln-Team/kiln";
 pub const SITE: &str = "https://frostdev.io";
 
 /// The raw files: bundle path -> bytes.

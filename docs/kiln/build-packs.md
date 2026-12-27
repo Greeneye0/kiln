@@ -85,7 +85,7 @@ start goes on. The requests go to frostdev.io only, over https with no redirect 
 version as the user agent, and send nothing else.
 
 **Every launcher build fetches.** The Nexus Mods build of the launcher (no self-update, `--no-default-features`)
-fetches build packs exactly as the direct builds do (owner, 12-03): a pack is game data, not a launcher update.
+fetches build packs exactly as the direct builds do: a pack is game data, not a launcher update.
 `nexus_build_fetches_build_packs_too` (launcher/src-tauri/src/buildpacks.rs) runs the whole sync in both builds.
 
 **When frostdev.io does not answer.** Nothing waits for the index: the launcher reads it in a thread of its own, and
@@ -238,7 +238,7 @@ The features the pack turns on:
 
 ## Security
 
-- Integrity is TLS to frostdev.io plus the sha256 and size in the index. There is no signature (owner, 12-01). The
+- Integrity is TLS to frostdev.io plus the sha256 and size in the index. There is no signature. The
   index itself is trusted because it came over TLS from frostdev.io and for no other reason: whoever can write
   `downloads/packs/` on that host (or holds its TLS key) can publish a pack every launcher accepts. A signed index would
   close that; it is the owner's call.

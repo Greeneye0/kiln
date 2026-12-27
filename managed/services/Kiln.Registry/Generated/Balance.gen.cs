@@ -4,7 +4,7 @@
 namespace Kiln.Registry;
 
 /// <summary>An entry of the balance registry. The game's balance table: experience and levels, the flame's altars and water sources, base fog resistance, durability, sockets and perk unlock costs. Kiln writes it at the start, so an edit applies after a restart (the game reads most of it at each use; Kiln has no live back-end for it yet).</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
 public sealed partial class BalanceEntry : IRegistryEntry
 {
     private readonly IRegistryCells _c;
@@ -93,7 +93,7 @@ public sealed partial class BalanceEntry : IRegistryEntry
 }
 
 /// <summary>The size of an altar's build zone at each altar level, in metres.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
 public sealed partial class BalanceZoneSize
 {
     private readonly IRegistryCells _c;
@@ -117,7 +117,7 @@ public sealed partial class BalanceZoneSize
 }
 
 /// <summary>The experience a level from 6 needs: base = min(start, end) + |end - start| * level / levelMax; need = round(base * seed * 1.5 + fromKnowledge).</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
 public sealed partial class BalanceXpCurve
 {
     private readonly IRegistryCells _c;
@@ -146,7 +146,7 @@ public sealed partial class BalanceXpCurve
 }
 
 /// <summary>A player's shroud time (also named shroudTime, the word the items registry uses: armor.shroud, damage.shroud).</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
 public sealed partial class BalanceFogResistance
 {
     private readonly IRegistryCells _c;
@@ -163,7 +163,7 @@ public sealed partial class BalanceFogResistance
 }
 
 /// <summary>An item's maximum durability: (start + growth * (level - 1)) * rarityDurability[rarity]. Each copy computes it when it is loaded.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
 public sealed partial class BalanceDurability
 {
     private readonly IRegistryCells _c;
@@ -180,7 +180,7 @@ public sealed partial class BalanceDurability
 }
 
 /// <summary>The durability factor of each rarity.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
 public sealed partial class BalanceRarityDurability
 {
     private readonly IRegistryCells _c;
@@ -209,7 +209,7 @@ public sealed partial class BalanceRarityDurability
 }
 
 /// <summary>The chance a new weapon of each rarity gets a gem socket (0 to 1).</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
 public sealed partial class BalanceSocketChance
 {
     private readonly IRegistryCells _c;
@@ -238,7 +238,7 @@ public sealed partial class BalanceSocketChance
 }
 
 /// <summary>What unlocking a perk costs.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
 public sealed partial class BalanceUnlockCost
 {
     private readonly IRegistryCells _c;
@@ -279,7 +279,7 @@ public sealed partial class BalanceUnlockCost
 }
 
 /// <summary>The constants of the power and armour formulas (items.power, items.armor). Read-only in this version: Kiln's solver follows them.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
 public sealed partial class BalanceGear
 {
     private readonly IRegistryCells _c;
@@ -304,7 +304,7 @@ public sealed partial class BalanceGear
 }
 
 /// <summary>What the game's salvage (an item's Trash) gives back for each unlocked upgrade, as a multiple of the upgrade's cost: start at level 0, end at level 100, in proportion between.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
 public sealed partial class BalanceSalvage
 {
     private readonly IRegistryCells _c;
@@ -321,7 +321,7 @@ public sealed partial class BalanceSalvage
 }
 
 /// <summary>The fishing fight at the difficulty very easy.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
 public sealed partial class BalanceFishingVeryEasy
 {
     private readonly IRegistryCells _c;
@@ -350,7 +350,7 @@ public sealed partial class BalanceFishingVeryEasy
 }
 
 /// <summary>The fishing fight at the difficulty easy.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
 public sealed partial class BalanceFishingEasy
 {
     private readonly IRegistryCells _c;
@@ -379,7 +379,7 @@ public sealed partial class BalanceFishingEasy
 }
 
 /// <summary>The fishing fight at the difficulty normal.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
 public sealed partial class BalanceFishingNormal
 {
     private readonly IRegistryCells _c;
@@ -408,7 +408,7 @@ public sealed partial class BalanceFishingNormal
 }
 
 /// <summary>The fishing fight at the difficulty hard.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
 public sealed partial class BalanceFishingHard
 {
     private readonly IRegistryCells _c;
@@ -437,7 +437,7 @@ public sealed partial class BalanceFishingHard
 }
 
 /// <summary>The fishing fight at the difficulty very hard.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
 public sealed partial class BalanceFishingVeryHard
 {
     private readonly IRegistryCells _c;
@@ -466,7 +466,7 @@ public sealed partial class BalanceFishingVeryHard
 }
 
 /// <summary>The fishing fight per difficulty: one set for each value of the world setting fishingDifficulty (very easy to very hard). Read at each bite, by the world's difficulty then.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
 public sealed partial class BalanceFishing
 {
     private readonly IRegistryCells _c;
@@ -490,7 +490,7 @@ public sealed partial class BalanceFishing
 }
 
 /// <summary>Startup skill-point rewards for roots and wells. Per-entry knowledge reward edits take precedence.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
 public sealed partial class BalanceSkillPoints
 {
     private readonly IRegistryCells _c;

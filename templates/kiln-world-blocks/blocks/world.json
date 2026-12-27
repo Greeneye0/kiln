@@ -1,6 +1,6 @@
 {
   // Blocks as data: the same fields as in C#, in camelCase. Blocks in data files are in the game's tables from the first start.
-  "$schema": "https://raw.githubusercontent.com/frostdev-ops/kiln/main/schema/kiln-blocks.schema.json",
+  "$schema": "https://raw.githubusercontent.com/Kiln-Team/kiln/main/schema/kiln-blocks.schema.json",
   "format": 1,
   "comforts": {
     "cosy": { "amount": 2, "category": "hearth", "range": 5, "warmth": 1 }

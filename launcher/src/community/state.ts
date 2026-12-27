@@ -12,6 +12,7 @@ import * as api from "../api/commands";
 import type { CommunitySettings, LogTarget, ProblemKind, ReportDraft, SendFrom } from "../api/commands";
 import { usePoll } from "../api/hooks";
 import { currentLocale, t } from "../i18n";
+import { REPOSITORY } from "../repository";
 import { toast } from "../ui";
 
 export const INVITE = "https://discord.gg/7pjr8SMTfU";
@@ -24,7 +25,7 @@ export const PRIVACY_URL = "https://frostdev.io/kiln/privacy";
 export const TERMS_URL = "https://frostdev.io/kiln/terms";
 export const LINKS = {
   docs: "https://frostdev.io/kiln/wiki",
-  issues: "https://github.com/frostdev-ops/kiln/issues",
+  issues: `${REPOSITORY}/issues`,
   nexus: "https://www.nexusmods.com/enshrouded/mods/301",
   download: "https://frostdev.io/kiln/download",
 };

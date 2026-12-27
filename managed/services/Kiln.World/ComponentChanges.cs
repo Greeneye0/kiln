@@ -741,7 +741,7 @@ public static unsafe class ComponentChanges
     /// the tick thread; every accepted call warns in kiln.log. <see cref="LabCounters"/> names the frozen batch. Not for
     /// mods.</summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="steps"/> is not 0..10.</exception>
-    [Experimental("KILNX001", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
+    [Experimental("KILNX001", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
     [EditorBrowsable(EditorBrowsableState.Never)]
     public static bool LabHoldDelivery(int steps)
     {
@@ -757,7 +757,7 @@ public static unsafe class ComponentChanges
     /// <summary>Lab only (mods/tests/component-watch-test): the service's counters as one line of <c>name=value</c>
     /// pairs (watches, pairs, present pairs, queued frames, overflows, tokens, the window calls' p50, p99 and maximum in
     /// nanoseconds over the last 1024 windows with pairs), or null without the service. Not for mods.</summary>
-    [Experimental("KILNX001", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
+    [Experimental("KILNX001", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
     [EditorBrowsable(EditorBrowsableState.Never)]
     [AnyThread]
     public static string? LabCounters()

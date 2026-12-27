@@ -595,7 +595,7 @@ docs/re/admin-protect.md 4).
   writes only where there is no membership or the one there is its own, and never replaces or takes away one another mod
   wrote (logged once per altar: `the mod <id> wrote that base's members`). A founder grants nothing there either. While `bases.members` is off Kiln.Admin waits; a refusal is
   logged once (`its owners were not given to Kiln's base members`) and tried again at the next check.
-- **Zone effects** (Ops.ZoneEffects.cs, 0.2.0-dev.32.1, AlphaNovaLight). Inside a zone is the PvP zones'
+- **Zone effects** (Ops.ZoneEffects.cs, 0.2.0-dev.32.1). Inside a zone is the PvP zones'
   test (the sphere, or a base zone's box). **Heal**: Kiln.Admin's own loop, as the heal aura: every 49 steps (2 s) each
   player inside a heal zone who is alive (not dead or dying) and below their maximum regains the zone's percent of their
   maximum (rounded up, at least 1) through `Combat.Heal`, up to the maximum (so a mod's `EntityHealEvent` handler may

@@ -389,7 +389,7 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
   clones beyond it. The table is only one limit. How many places are left, and who uses them:
   [room for creatures](#room-for-creatures).
 - **World load with creature packs (since 0.2.0-dev.33).** The game stores each template's component data in a shared 340,000-entry
-  span arena. On client build 27234833, [issue #272](https://github.com/frostdev-ops/kiln/issues/272) reported 331,176
+  span arena. On client build 27234833, [issue #272](https://github.com/Kiln-Team/kiln/issues/272) reported 331,176
   entries used without packs, 339,683 with 72 added templates, and a `No allocator set in BaseDynamicArray` world-load
   failure with 85. On verified client and server builds (`gamedata.template_span_overflow`), Kiln spills overflow spans
   into Kiln-owned memory slabs without moving earlier templates' spans. A storage that overflows needs about 5.19 MiB

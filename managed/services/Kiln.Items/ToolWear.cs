@@ -177,7 +177,7 @@ public static unsafe partial class Items
 
     /// <summary>Lab only: what the hooks have seen since the process started: the distinct threads they ran on (up to 8 are told
     /// apart), and per debit site the calls looked at and the debits a rule changed. Zeros where kiln.toolwear is older or not here.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX001", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX001", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
     [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     [ServerOnly, AnyThread]
     public static (uint HookThreads, ulong HitSeen, ulong HitApplied, ulong SpawnSeen, ulong SpawnApplied) LabToolWearCounters()

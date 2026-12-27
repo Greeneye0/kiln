@@ -113,7 +113,7 @@ else Log.Info($"replaced {result.ReplacedCount} x {result.ReplacedItem}");
   bait (eternal ones included) follow the backpack-cell rules above in the kit's fake backpack.
 
 Changelog: added atomic give-and-equip into empty or occupied equipment slots, with replacement policies and dry-run;
-thanks to **Fuzen777** for [#126](https://github.com/frostdev-ops/kiln/issues/126).
+thanks to **Fuzen777** for [#126](https://github.com/Kiln-Team/kiln/issues/126).
 
 ## C#
 
@@ -1414,7 +1414,7 @@ A player's worn gear **and** the player's own backpack and [PlayerStorage](playe
 **one inventory transaction**: a saved loadout swapped in one action, also with a full backpack, every removed piece
 going to an exact cell you name, the same item entities (gems, durability, level, perks) moving. Either every slot and
 cell is as the layout says, or nothing changed; the one exception is `Indeterminate` (below). Thanks **Enhok**
-([#168](https://github.com/frostdev-ops/kiln/issues/168), on top of #128's storage). Capability `items.equip_layouts`
+([#168](https://github.com/Kiln-Team/kiln/issues/168), on top of #128's storage). Capability `items.equip_layouts`
 (Kiln.Items' row: `items.equip_sets` plus the layout table; the game's selection removal and slot transfer, feature
 `items.give_equip`). C: `native/core/abi/services/kiln_items_layout.h` (`kiln.items.layout` v1, `apply`, `status`).
 

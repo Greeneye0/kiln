@@ -24,7 +24,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo_dir=$(cd "$here/../.." && pwd)
-dir="" gh_repo=frostdev-ops/kiln target="" dry=0 stage_only="" add=()
+dir="" gh_repo=Kiln-Team/kiln target="" dry=0 stage_only="" add=()
 while (($#)); do
   case $1 in
     --repo) gh_repo=$2; shift 2 ;;

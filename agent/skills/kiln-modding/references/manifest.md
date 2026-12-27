@@ -42,6 +42,10 @@ states it. A mod using anything new in dev.32.9 (`Combat.OnDamageCalculated`, Ac
 requests or `NoClip.SetQuietly`) declares `"apiVersion": "0.2.37"`, so an older Kiln refuses it at load rather than failing
 at the first call. [versions.md](versions.md) maps API additions to builds; `kiln_versions` checks ranges.
 
+Two more keys came in dev.33.7: `settingsFor` (`{ "engine": "greeneye", "id": "radiance" }`, SDK `KilnSettingsFor`) says
+the mod is the settings of another engine's mod; `libraries` says what a community library provides and uses
+(`docs/kiln/modding/community-libraries.md`). Both are optional.
+
 `icon` names a PNG within the mod folder; `mod-icon.png` at its root works without the key. See `docs/kiln/modding/mod-icons.md`.
 
 `updates` (dev.28+): `github` (`repository`, `tagPattern` default `v{version}`, `asset`, `channel` `stable` or
@@ -92,6 +96,8 @@ cannot read loads the mod with a warning and refuses only its tracked writes.
 A stated `kiln` or `mod` makes the server refuse vanilla clients, unless `network.json` has `modSync: off`. A value from the `side`
 default doesn't, so state it. A Kiln client without a stated `mod` mod is refused by default and told which; `modSync: warn` or `off` lets it in (passes on test servers, not yet in a real game).
 
+Since dev.33.17 a `side: client` mod that states no `clients` (a data pack for your own menu) is not listed as one players
+need to join; say `"clients": "mod"` when every player must have it.
 `side: both` mods load on server and client. A `client` mod is skipped on a dedicated server (not an error).
 
 ## Version ranges
