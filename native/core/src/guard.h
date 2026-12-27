@@ -12,7 +12,9 @@ bool log_line(KilnLogLineFn fn, int32_t level, KilnStr text, void* user, unsigne
 bool plugin_main(KilnPluginMainFn fn, const KilnApi* api, KilnOwner owner, KilnPluginInfo* info, KilnResult* result,
                  unsigned long* code);
 
-// memcpy from game memory that may be unmapped: false instead of a crash.
+// memcpy from game memory that may be unmapped: false instead of a crash (a guard page keeps its guard).
 bool copy(void* dst, uintptr_t src, size_t n);
+// The span is in one committed, readable region. No load or protection change.
+bool readable_span(uintptr_t start, size_t bytes);
 
 }  // namespace kiln::guard

@@ -108,9 +108,19 @@ GameSystems.TurnAllOn();                                   // release this calle
   kiln.types tells it through `external_runner()`.
 - `GameSystems.Hook` hooks the update function's code, so it runs for every world of the process that runs the
   program (on a host: the server world and the client world), and it runs inside any wrap of that program.
-- The profiler measures CPU time summed over every thread (not frame time). `ms / ProfileSeconds` is ms per second.
-- Idle runner cost: two atomic checks per program slice, with no clock reads or metadata lookup. Profiling adds
-  clock reads, guarded job reads and synchronization per timed slice; its measurements include that instrumentation.
+- The profiler sums elapsed slice time across threads, including time spent waiting. Concurrent slices overlap.
+  `ms / ProfileSeconds` gives milliseconds per second.
+- What it costs. With nothing switched off and the profiler off, no clock is read and no game memory. While a system
+  is switched off, each program slice reads which program it runs (two guarded reads, no system call). While the
+  profiler runs, each slice also takes two clock reads and a few atomic writes; its numbers include that. Through
+  0.2.0-dev.33.37 each of those reads first asked Windows how large the memory region around it was, which in a game
+  with several GB of memory takes milliseconds: `/systems profile on` could stand the game nearly still. The reads are
+  direct now (not yet seen in a real game).
+- The profiler samples its own callbacks once every 256 calls on each worker. It switches off if the estimated
+  overhead exceeds 3 ms per step over 3 seconds. After a sample above 3 ms it checks the next call too. Once the
+  profile has run for 3 seconds, eight consecutive slow calls stop timing even before the step ends.
+  The next world step removes the profiling subscriptions and records the reason in kiln.log and in the detail
+  shown by `/systems top`. A chat starter should also receive a reply on the server tick (not yet seen in a real game).
 
 ## Events
 ```csharp
@@ -132,6 +142,10 @@ What a call costs, so it can run every step:
 | `e["field.path"]` on an event copy | a dictionary lookup per path part (the fields of a type are worked out once) |
 | `GameTypes.Find`, `Events`, `Components`, `All` | a dictionary lookup, or the list built once |
 
+On Windows, `event_each` and `event_post` check access to the pages they use and copy the data under an exception
+guard. For resident pages this should avoid scanning a whole region of the game heap. A page outside the working
+set still gets the full region check (not yet seen in a real game).
+
 Before 0.2.0-dev.30.3 every `Each` and `Post` by name read the whole list of event types again to check one name:
 48-67 ms a step on a hosted world (issue #114). A mod for older Kilns can listen through `Events.On<T>` instead, or
 call `Each` only every few steps.
@@ -143,7 +157,7 @@ call `Each` only every few steps.
 | `/type <name>` | everyone | fields with offsets, base class, enum values |
 | `/systems`, `/systems find <words>`, `/systems off` | everyone | list systems; `x` marks off ones |
 | `/systems top [n]` | everyone | the profiler's costliest systems |
-| `/systems profile on\|off`, `/systems allon` | admin | start/stop the profiler; release developer tools' disable requests |
+| `/systems profile on\|off`, `/systems allon` | admin | start/stop the profiler (what it costs, and when it switches itself off: [Systems](#systems)); release developer tools' disable requests |
 | `/system <name> on\|off` | admin | request/release disabling an allowed system |
 | `/component <entity> <Component> [path]` | everyone | read a component (all scalar fields, or one) |
 | `/component <entity> <Component> <path> <value>` | admin | checked write |
@@ -202,8 +216,10 @@ refuses a ray or a path request from such a callback (`InsideProgram`).
 Credit: Shrouded Engine Tweaks (MIT) documented these structures; Kiln's implementation is its own.
 
 ## Tests
-- Host: `native/services/types/test-types.sh <server exe> <client exe>` (scanner over both exes);
-  `test-system-hooks.sh` (hook lifetime, a wrapped program's identity, the external runner's answer).
+- Host: `native/services/types/test-types.sh <server exe> <client exe>` (scanner over both exes, the profiler's cost
+  guard); `test-system-hooks.sh` (hook lifetime, a wrapped program's identity, the external runner's answer);
+  `test-types-win.sh` (the runner callbacks and the profiler in a Windows process under Wine);
+  `bench-types-profiler.sh` measures their cost.
 - Unit: `managed/tests/Kiln.Api.Tests/GameValueCodecTests.cs` (checked writes, fail soft).
 - Host: `native/services/types/test-types.sh <server exe> <client exe>` (scanner over both exes).
 - Unit: `managed/tests/Kiln.Api.Tests/GameValueCodecTests.cs` (checked writes, fail soft),

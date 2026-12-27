@@ -8,8 +8,9 @@
 <client folder>: an Enshrouded client's folder, read only (enshrouded.kfc, enshrouded.kfc_resources, its enshrouded_NNN.dat
 content files for the English texts, and enshrouded.exe, read as data through tools/kfc). One row per keen::ItemInfo: the
 item number, its debug name, its English name (markup removed, spaces collapsed; the debug name when the item has no text)
-and its ItemCategory. --base: the rows of an earlier file whose item numbers this build no longer has are kept as they are
-(items of older game builds, which servers and clients may still run). Rows are sorted by item number.
+and its ItemCategory. --base: the rows of an earlier file whose item numbers this build no longer has are kept and marked
+with a fifth column "older" (items of older game builds, which servers, clients or saves may still hold; live rows of this
+build have four columns). Rows are sorted by item number.
 
 The first catalog (0.2.0-dev.20) came from the Enshrouded Save Editor's data/items.json (MIT, see ITEMS-LICENSE.txt), made
 from the same game data; rows of builds before 0.2.0-dev.32.7 that only it had stay through --base.
@@ -20,8 +21,8 @@ import struct
 import sys
 from pathlib import Path
 
-HEADER = ("# id\tdebug name\tdisplay name\tcategory  (from the game's own item data and English texts, game data {build}; "
-          "rows of older builds kept; first made from the Enshrouded Save Editor's data/items.json, MIT, see ITEMS-LICENSE.txt)")
+HEADER = ("# id\tdebug name\tdisplay name\tcategory\t[older]  (from the game's own item data and English texts, game data {build}; "
+          "rows of older builds kept and marked older; first made from the Enshrouded Save Editor's data/items.json, MIT, see ITEMS-LICENSE.txt)")
 NULL_GUID = "00000000-0000-0000-0000-000000000000"
 TAG_RX = re.compile(r"<[^<>]*>")
 
@@ -87,21 +88,23 @@ def main():
     ap.add_argument("--base", help="an earlier items.tsv: rows of items this build no longer has are kept")
     a = ap.parse_args()
     rows, build = game_rows(a.game)
-    kept = 0
+    older = set()
     if a.base:
         for line in Path(a.base).read_text(encoding="utf-8").splitlines():
             if not line or line.startswith("#"):
                 continue
             f = line.split("\t")
             if len(f) >= 4 and f[0].isdigit() and int(f[0]) not in rows:
-                rows[int(f[0])] = (f[1], f[2], f[3])
-                kept += 1
+                item = int(f[0])
+                rows[item] = (f[1], f[2], f[3])
+                older.add(item)
     out = sys.stdout
     out.write(HEADER.format(build=build) + "\n")
     for item in sorted(rows):
         debug, name, category = rows[item]
-        out.write(f"{item}\t{debug}\t{name}\t{category}\n")
-    print(f"gen_items_tsv: {len(rows)} items ({kept} kept from --base), game data {build}", file=sys.stderr)
+        suffix = "\tolder" if item in older else ""
+        out.write(f"{item}\t{debug}\t{name}\t{category}{suffix}\n")
+    print(f"gen_items_tsv: {len(rows)} items ({len(older)} kept from --base, marked older), game data {build}", file=sys.stderr)
 
 
 if __name__ == "__main__":

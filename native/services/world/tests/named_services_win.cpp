@@ -116,13 +116,20 @@ void range_cases() {
     const std::size_t page = si.dwPageSize;
     auto* rw = static_cast<std::uint8_t*>(VirtualAlloc(nullptr, page * 4, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
     const auto a = reinterpret_cast<std::uintptr_t>(rw);
-    check(kw::region_writable(a, page * 4) && kw::region_writable(a + 8, 144), "committed private read-write pages");
+    for (int i = 0; i < 4; ++i) rw[page * i] = 1;  // in the working set: asked again, the page check answers
+    check(kw::region_writable(a, page * 4) && kw::region_writable(a + 8, 144) && kw::region_writable(a, page * 4),
+          "committed private read-write pages");
     DWORD old = 0;
     VirtualProtect(rw + page, page, PAGE_READONLY, &old);
     check(!kw::region_writable(a + page, 16) && !kw::region_writable(a + page - 8, 16) && kw::region_writable(a, page),
           "a read-only page, also when the range only reaches into it");
     VirtualProtect(rw + page, page, PAGE_READWRITE | PAGE_GUARD, &old);
-    check(!kw::region_writable(a + page, 16), "a guard page");
+    const auto is_guard = [&](void* p) {
+        MEMORY_BASIC_INFORMATION mbi{};
+        return VirtualQuery(p, &mbi, sizeof mbi) && (mbi.Protect & PAGE_GUARD) != 0;
+    };
+    check(!kw::region_writable(a + page, 16) && is_guard(rw + page) && !kw::region_writable(a + page, 16) && is_guard(rw + page),
+          "a guard page (guard stays, second check also refuses)");
     VirtualProtect(rw + page, page, PAGE_NOACCESS, &old);
     check(!kw::region_writable(a + page, 16), "a no-access page");
     VirtualProtect(rw + page, page, PAGE_READWRITE, &old);
@@ -130,6 +137,26 @@ void range_cases() {
     VirtualFree(rw + page * 2, page, MEM_DECOMMIT);
     check(!kw::region_writable(a + page * 2, 16) && !kw::region_writable(a, page * 4), "a decommitted page");
     VirtualFree(rw, 0, MEM_RELEASE);
+    // An unmapped page (never remembered) and an address in the middle of a freed region that was remembered first.
+    auto* unmapped = static_cast<std::uint8_t*>(VirtualAlloc(nullptr, page, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+    const auto u = reinterpret_cast<std::uintptr_t>(unmapped);
+    VirtualFree(unmapped, 0, MEM_RELEASE);
+    check(!kw::region_writable(u, 16), "an unmapped page");
+    auto* freed = static_cast<std::uint8_t*>(VirtualAlloc(nullptr, page * 16, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+    const auto fa = reinterpret_cast<std::uintptr_t>(freed);
+    for (int i = 0; i < 16; ++i) freed[page * i] = 1;
+    check(kw::region_writable(fa, page * 16) && kw::region_writable(fa + page * 8, 16), "16-page block remembered");
+    VirtualFree(freed, 0, MEM_RELEASE);
+    check(!kw::region_writable(fa + page * 8, 16), "middle of a freed remembered region");
+    HANDLE mapping = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, static_cast<DWORD>(page), nullptr);
+    auto* view = static_cast<std::uint8_t*>(MapViewOfFile(mapping, FILE_MAP_WRITE, 0, 0, page));
+    check(view != nullptr, "a view");
+    if (view) {
+        view[0] = 1;
+        check(!kw::region_writable(reinterpret_cast<std::uintptr_t>(view), 16), "a mapped view, not private memory");
+        UnmapViewOfFile(view);
+    }
+    CloseHandle(mapping);
     const auto code = reinterpret_cast<std::uintptr_t>(&range_cases);
     check(!kw::region_writable(code, 16), "the exe's own code (an image page)");
     check(!kw::region_writable(0, 16) && !kw::region_writable(UINTPTR_MAX - 4, 16), "null and an overflowing range");
@@ -221,6 +248,11 @@ int main() {
     const KilnResult snap = services.snapshot(kOwner, h, out.data(), C.size, nullptr);
     protect(reg.service(), C.size, old);
     check(snap == KILN_ECS_ERR_UNREADABLE, "a fault under a snapshot: unreadable");
+    g_action = [&] { old = protect(reg.service(), C.size, PAGE_READWRITE | PAGE_GUARD); };
+    const KilnResult guarded = services.snapshot(kOwner, h, out.data(), C.size, nullptr);
+    const DWORD after_guard = protect(reg.service(), C.size, old);
+    check(guarded == KILN_ECS_ERR_UNREADABLE && (after_guard & PAGE_GUARD),
+          "a guard set after the range check survives the fault under the engine gate");
     // read-only before the write: the SEH write faults, the rollback is proven
     g_at = HoldPoint::AfterCompare;
     g_action = [&] { old = protect(reg.service(), C.size, PAGE_READONLY); };

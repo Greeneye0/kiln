@@ -19,7 +19,7 @@
       "namespace td { // TypeMetadata"
     ],
     "native/services/types/types.cpp#event_post": [
-      "KilnResult KILN_CALL event_post("
+      "KilnResult event_post"
     ],
     "native/services/types/types.cpp#kImpactCap": [
       "constexpr const char"
