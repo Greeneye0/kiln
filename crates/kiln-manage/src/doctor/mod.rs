@@ -345,6 +345,9 @@ pub struct ScanInput<'a> {
 /// A retry is available in Mods, and Play tries again automatically. There is no file repair to apply.
 #[cfg(feature = "cooktools")]
 pub(crate) fn cook_finding(install: &GameInstall, file: &crate::profile::ProfileFile) -> Option<DoctorFinding> {
+    if install.kind != GameKind::Client {
+        return None;
+    }
     let failed = crate::cook::failed_mods(install, file);
     if failed.is_empty() {
         return None;

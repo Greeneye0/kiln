@@ -305,6 +305,9 @@ fn package_cook_failures_are_visible_only_for_the_current_enabled_copy() {
     }, &mut |_, _, _, _| {}, &|| false).unwrap();
     assert_eq!(run.failed().count(), 1);
     assert_eq!(cook::plan(&inst).unwrap()[0].reason, Some(CookReason::LastFailed));
+    // A server copy can still have the client's profile and cook record. There is no Play or Cook again there.
+    let server = install(&g, GameKind::Server, "enshrouded_server.exe");
+    assert!(scan(&server).is_none(), "server was asked to retry the client cook");
     let warning = scan(&inst).expect("failed cook must not be silent in Doctor");
     assert_eq!(warning.level, report::Level::Warning);
     assert_eq!(warning.args["mods"], "ledger");
