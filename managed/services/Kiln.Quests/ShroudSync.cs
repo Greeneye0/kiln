@@ -58,9 +58,7 @@ internal static class ShroudSync
             votes[i] = r.Byte();
             if (votes[i] > 2) throw new NetFormatException("invalid Shroud choice");
         }
-        // Same rule as Kiln.Network.TransportPadding (internal to that assembly).
-        var rest = r.Rest();
-        if (rest.Length > 3 || rest.IndexOfAnyExcept((byte)0) >= 0) throw new NetFormatException("invalid Shroud message length");
+        if (!TransportPadding.Is(r.Rest())) throw new NetFormatException("invalid Shroud message length");
         return votes;
     }
 }
