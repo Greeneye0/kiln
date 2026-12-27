@@ -10072,6 +10072,24 @@
           "kind": "fix"
         },
         {
+          "title": "Server backups can't get lost",
+          "text": "Removing a server keeps the backups of other servers in the same folder, and a backup or restore no longer guesses the save folder.",
+          "area": "servers",
+          "kind": "fix"
+        },
+        {
+          "title": "Launcher settings stay whole",
+          "text": "A kiln.json the launcher can't read is left alone, and importing map or picture folders no longer leaves files missing.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "Safer server updates",
+          "text": "kilnctl update says what failed, and starts the server again when nothing of the game was changed.",
+          "area": "servers",
+          "kind": "fix"
+        },
+        {
           "title": "Sooner in worlds with modded items",
           "text": "Kiln only looks at what mods added at a world's start, no longer at all of the game's data again.",
           "area": "core",
