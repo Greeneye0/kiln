@@ -33,7 +33,7 @@ DOCKER = """#!/bin/bash
 printf '%s\\n' "$*" >>"$T/asked"
 case "$*" in
   "run -d "*) for x in "$@"; do [[ $x != *:/src:ro ]] || cp -a "${x%:/src:ro}" "$T/src"; done ;;
-  *"buildctl build"*) cat "$T/build.log" >&2; cat "$T/made.tar" ;;
+  *"buildctl build"*) cat "$T/build.log" >&2; [[ ! -e $T/unavailable ]] || exit 1; cat "$T/made.tar" ;;
   load) cat >"$T/loaded.tar"; echo "Loaded image ID: sha256:abc" ;;
   *dpkg-query*) cat "$T/packages" ;;
   *"/bin/bash"*) echo "it was started" ;;
@@ -115,6 +115,27 @@ class ServerImage(unittest.TestCase):
         said = self.image(1, PIPE_AGAIN=f"{self.t}/list")
         self.assertIn("+package libc6:i386 2.39-0ubuntu8.10", said)
         self.assertEqual("INFRA", json.loads((self.t / "report.json").read_text())["verdict"], "Ubuntu went on: nobody's fault")
+
+    def test_a_base_that_can_no_longer_be_fetched_is_not_a_different_build(self):
+        self.image()
+        self.put("list", (self.out / "ingredients.txt").read_text())
+        self.put("unavailable", "")
+        self.put("build.log", f"ERROR: failed to resolve source metadata for {BASE}: not found\n")
+        self.image(1)
+        self.assertFalse((self.t / "report.json").exists(), "an ordinary build still fails as before")
+        self.image(1, PIPE_AGAIN=f"{self.t}/list")
+        self.assertTrue((self.t / "report.json").exists(), "a replay must report unavailable ingredients")
+        self.assertEqual("INFRA", json.loads((self.t / "report.json").read_text())["verdict"])
+
+    def test_changed_steamcmd_is_reported_before_the_start_check(self):
+        self.image()
+        self.put("list", (self.out / "ingredients.txt").read_text())
+        (self.t / "asked").unlink()
+        self.put("build.log", LOG.replace("5c" * 32, "7d" * 32))
+        said = self.image(1, PIPE_AGAIN=f"{self.t}/list")
+        self.assertIn("+steamcmd " + "7d" * 32, said)
+        self.assertEqual("INFRA", json.loads((self.t / "report.json").read_text())["verdict"])
+        self.assertNotIn("/bin/bash", (self.t / "asked").read_text())
 
     def test_a_build_that_does_not_say_what_went_in_is_red(self):
         for gone, line in ((BASE, "base"), ("/tmp/steamcmd.tar.gz", "steamcmd"), ("/tmp/ge-proton.tar.gz\n", "ge-proton")):
