@@ -5,7 +5,8 @@
 use kiln_manage::{data_folder::DataLock, library::TempDir};
 use std::fs;
 use std::path::Path;
-use std::process::Command;
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Command, Stdio};
 
 fn cli(root: &Path) -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_kilnctl"));
@@ -85,4 +86,49 @@ fn steam_folders_need_real_only_for_writes() {
     run(root, &["cook", "--dir", dir, "--check"], 0);
     assert!(run(root, &["cook", "--dir", dir], 1).contains("--real"));
     run(root, &["cook", "--dir", dir, "--real"], 0);
+}
+
+
+#[test]
+fn a_cook_waits_for_the_launcher_then_checks_for_a_recent_start() {
+    let tmp = TempDir::new(&std::env::temp_dir(), "ctl-wait").unwrap();
+    let root = tmp.path();
+    fs::create_dir_all(root.join("kiln")).unwrap();
+    fs::create_dir_all(root.join("data/installs")).unwrap();
+    fs::write(root.join("enshrouded.exe"), b"MZ").unwrap();
+    let _shared = DataLock::shared(&root.join("data")).unwrap().unwrap();
+    let held = kiln_manage::state::lock_game(root, std::time::Duration::ZERO, &|| false).unwrap().unwrap();
+    let mut child = cli(root).args(["cook", "--dir", "."]).stderr(Stdio::piped()).spawn().unwrap();
+    let line = BufReader::new(child.stderr.as_mut().unwrap()).lines().next().unwrap().unwrap();
+    let id = kiln_manage::game::inspect(root).unwrap().id;
+    fs::write(root.join(format!("data/installs/{id}.launch.json")), b"{}").unwrap();
+    drop(held);
+    let out = child.wait_with_output().unwrap();
+    assert!(line.contains("waiting"), "{line}");
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("just started"), "{out:?}");
+}
+
+#[test]
+fn workers_answer_only_the_single_flag_before_the_data_lock() {
+    let tmp = TempDir::new(&std::env::temp_dir(), "ctl-workers").unwrap();
+    let root = tmp.path();
+    fs::create_dir_all(root.join("data")).unwrap();
+    let _held = DataLock::exclusive(&root.join("data")).unwrap().unwrap();
+    // One root joint, two transforms, no clips. One empty model (fallback). One mono sample.
+    let mut clips = b"KCC1\x01\0\0\0".to_vec();
+    clips.extend([0; 12]); // empty path and hierarchy hash
+    clips.extend(b"\x01\0\0\0\xff\xff");
+    clips.extend([0; 80 + 4 + 80 + 2 + 4]);
+    let mut models = b"KMM2\x01\0\0\0".to_vec();
+    models.extend([0; 12]);
+    let mut sounds = b"KSC1\x01\0\0\0\x01\0\0\0\x01\0\0\0".to_vec();
+    sounds.extend([0; 10]);
+    for (flag, input, magic) in [("--cook-clips", clips, b"KCR1"), ("--cook-models", models, b"KMR2"), ("--cook-sounds", sounds, b"KSR1")] {
+        let mut child = cli(root).arg(flag).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        child.stdin.take().unwrap().write_all(&input).unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success() && out.stdout.starts_with(magic), "{flag}: {out:?}");
+        assert!(run(root, &["profile", "create", "--", flag], 1).contains("moving or recovering"));
+    }
 }

@@ -62,14 +62,30 @@ pub fn check(dir: Option<PathBuf>) -> Result<i32> {
 pub fn run(dir: Option<PathBuf>, only: Option<String>, real: bool) -> Result<i32> {
     let dirs = data_dirs()?;
     let g = client_at(dir.as_deref(), real)?;
-    cook::refuse_running(kiln_manage::game::status(&dirs, &g).km()?.running).km()?;
+    // Only a cook launches workers. Other commands, including server startup, need no helper lookup.
+    if let Ok(exe) = std::env::current_exe() {
+        kiln_manage::cookclips::set_helper(exe);
+    }
     // the tools: the copy this build carries, unpacked once under the data folder; this machine's Python runs them
     let locate = Locate::from_process(repo(), Some(dirs.root.join("cooktools")), None);
     let report = &mut |i: usize, n: usize, job: &cook::CookJob, line: Option<&str>| match line {
         None => println!("cooking   {} of {n}: {} ({})", i + 1, job.name, job.reason.map_or("you asked", |r| r.text())),
         Some(l) => println!("  {l}"),
     };
-    let r = cook::cook_due(&dirs, &g, only.as_deref(), &locate, report, &|| false).km()?;
+    // Another process can take longer than cook_due's ten-second lock wait. As in the launcher,
+    // wait for its turn, then plan again under the lock. cook_due checks for a running game on both sides.
+    let mut told = false;
+    let mut waiting = || {
+        if !told {
+            eprintln!("kilnctl: waiting for another cook or game operation to finish");
+            told = true;
+        }
+    };
+    kiln_manage::cook_turn::free(&g.path, &mut waiting, &|| false).km()?;
+    let r = kiln_manage::cook_turn::past_busy(
+        &mut || cook::cook_due(&dirs, &g, only.as_deref(), &locate, report, &|| false),
+        &mut waiting, &|| false, &|| false,
+    ).km()?;
     if let Some(a) = &r.activation {
         println!("profile   {} written again first (generation {})", a.profile_id, a.generation);
     }
