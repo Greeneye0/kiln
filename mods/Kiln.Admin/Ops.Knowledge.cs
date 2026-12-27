@@ -86,7 +86,7 @@ internal static partial class Ops
         {
             var target = KnowTarget(req);
             var id = KnowId(req);
-            var who = target.IsNone ? null : Players.Find(target);
+            var who = KnowledgePlayer(target);
             var guard = target.IsNone ? await SteamGuardRelay.LatchForAll("admin bridge knowledge_grant")
                                       : await SteamGuardRelay.LatchFor(target, "admin bridge knowledge_grant");
             await TickThread();  // the answer may come back off the tick thread: the writes below run on it
@@ -106,7 +106,7 @@ internal static partial class Ops
             var target = KnowTarget(req);
             var id = KnowId(req);
             if (req["value"] is null) throw new AdminError("value is required");
-            var who = target.IsNone ? null : Players.Find(target);
+            var who = KnowledgePlayer(target);
             var guard = target.IsNone ? await SteamGuardRelay.LatchForAll("admin bridge knowledge_set")
                                       : await SteamGuardRelay.LatchFor(target, "admin bridge knowledge_set");
             await TickThread();  // the answer may come back off the tick thread: the writes below run on it
@@ -170,6 +170,10 @@ internal static partial class Ops
 
     // ---- helpers (Know* to stay clear of the other Ops files) ----
     private static string Hex(uint v) => $"0x{v:x8}";
+
+    private static Player? KnowledgePlayer(EntityId target) =>
+        target.IsNone ? null : Players.Find(target) is { InGame: true } p ? p
+        : throw new AdminError("That player is no longer in the world.");
 
     private static EntityId KnowTarget(JsonObject req)
     {
@@ -311,6 +315,7 @@ internal sealed class KnowledgeCommands
                     return;
                 case "grant":
                     var asked = target.IsNone ? null : Players.Find(target);
+                    if (!target.IsNone && asked is not { InGame: true }) throw new CommandException("That player is no longer in the world.");
                     var guard = target.IsNone ? await SteamGuardRelay.LatchForAll("admin knowledge grant")
                                               : await SteamGuardRelay.LatchFor(target, "admin knowledge grant");
                     await Ops.TickThread();  // the answer may come back off the tick thread: the writes below run on it
