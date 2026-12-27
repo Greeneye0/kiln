@@ -4,18 +4,22 @@ use indexmap::IndexMap;
 use mlua::{AnyUserData, Function, MetaMethod, String, UserData, UserDataMethods};
 use ouroboros::self_referencing;
 
-use crate::lua::{FunctionArgs, LuaValue, MethodArgs};
+use crate::{lua::{FunctionArgs, LuaValue, MethodArgs}, util::Held};
 
 pub struct ReadOnlyMap {
-    table: Rc<IndexMap<String, LuaValue>>,
+    table: Rc<IndexMap<Vec<u8>, Held>>,
 }
 
 impl ReadOnlyMap {
 
-    pub fn new(table: IndexMap<String, LuaValue>) -> Self {
-        Self {
+    // kiln-eml: kept in the run's one table (util/held.rs): neither the keys nor the values hold a reference
+    pub fn new(lua: &mlua::Lua, table: IndexMap<String, LuaValue>) -> mlua::Result<Self> {
+        let table = table.into_iter()
+            .map(|(key, value)| Ok((key.as_bytes().to_vec(), Held::keep(lua, value)?)))
+            .collect::<mlua::Result<IndexMap<_, _>>>()?;
+        Ok(Self {
             table: Rc::new(table),
-        }
+        })
     }
 
 }
@@ -23,12 +27,11 @@ impl ReadOnlyMap {
 impl UserData for ReadOnlyMap {
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
-        methods.add_meta_function(MetaMethod::Index, |lua, args: MethodArgs| {
+        methods.add_meta_function(MetaMethod::Index, |_, args: MethodArgs| {
             let this = args.this::<&Self>()?;
             let key = args.get::<&[u8]>(0)?;
-            let key = lua.create_string(&key)?;
 
-            Ok(this.table.get(&key).cloned().unwrap_or(LuaValue::Nil))
+            Ok(this.table.get(&key[..]).map(Held::get).transpose()?.unwrap_or(LuaValue::Nil))
         });
 
         methods.add_meta_function(MetaMethod::Len, |_, args: MethodArgs| {
@@ -46,10 +49,10 @@ impl UserData for ReadOnlyMap {
 
 #[self_referencing]
 struct ReadOnlyMapIter {
-    table: Rc<IndexMap<String, LuaValue>>,
+    table: Rc<IndexMap<Vec<u8>, Held>>,
     #[borrows(table)]
     #[not_covariant]
-    iter: indexmap::map::Iter<'this, String, LuaValue>,
+    iter: indexmap::map::Iter<'this, Vec<u8>, Held>,
 }
 
 impl ReadOnlyMapIter {
@@ -85,7 +88,7 @@ impl ReadOnlyMapIter {
             None => return Ok((LuaValue::Nil, LuaValue::Nil)),
         };
 
-        Ok((LuaValue::String(lua.create_string(key.as_bytes())?), value.clone()))
+        Ok((LuaValue::String(lua.create_string(key)?), value.get()?))
     }
 
 }
@@ -93,15 +96,18 @@ impl ReadOnlyMapIter {
 impl UserData for ReadOnlyMapIter {}
 
 pub struct ReadOnlyArray {
-    array: Rc<Vec<LuaValue>>,
+    array: Rc<Vec<Held>>,
 }
 
 impl ReadOnlyArray {
 
-    pub fn new(array: Vec<LuaValue>) -> Self {
-        Self {
+    pub fn new(lua: &mlua::Lua, array: Vec<LuaValue>) -> mlua::Result<Self> {
+        let array = array.into_iter()
+            .map(|value| Held::keep(lua, value))
+            .collect::<mlua::Result<Vec<_>>>()?;
+        Ok(Self {
             array: Rc::new(array),
-        }
+        })
     }
 
 }
@@ -117,7 +123,7 @@ impl UserData for ReadOnlyArray {
                 return Ok(LuaValue::Nil);
             }
 
-            Ok(this.array.get(key - 1).cloned().unwrap_or(LuaValue::Nil))
+            Ok(this.array.get(key - 1).map(Held::get).transpose()?.unwrap_or(LuaValue::Nil))
         });
 
         methods.add_meta_function(MetaMethod::Len, |_, args: MethodArgs| {
@@ -134,7 +140,7 @@ impl UserData for ReadOnlyArray {
 }
 
 struct ReadOnlyArrayIter {
-    array: Rc<Vec<LuaValue>>,
+    array: Rc<Vec<Held>>,
     index: usize,
 }
 
@@ -166,7 +172,7 @@ impl ReadOnlyArrayIter {
         }
 
         let key = self.index;
-        let value = self.array[self.index].clone();
+        let value = self.array[self.index].get()?;
 
         self.index += 1;
 

@@ -5,7 +5,7 @@ use mod_loader::ModEnvironment;
 use once_cell::unsync::OnceCell;
 use kfc::{container::{KFCCursor, KFCFile, KFCReader}, guid::{ContentHash, ResourceId}, reflection::{LookupKey, TypeHandle, TypeIndex, TypeRegistry}, resource::value::Value};
 
-use crate::{RunArgs, alias::{MappedValue, PathBuf}, cache::CacheDiff, env::{Type, game::value::{graft, is_dirty_lua_value, walk_writes}, value::{convert_lua_to_value, convert_value_to_lua, validate_and_clone_lua_value}, writes}, log::warn, lua::{LuaError, LuaValue}};
+use crate::{RunArgs, alias::{MappedValue, PathBuf}, cache::CacheDiff, env::{Type, game::value::{graft, is_dirty_lua_value, walk_writes}, value::{convert_lua_to_value, convert_value_to_lua, validate_and_clone_lua_value}, writes}, log::warn, lua::{LuaError, LuaValue}, util::Held};
 
 pub struct AppState {
     env: ModEnvironment,
@@ -23,7 +23,7 @@ pub struct AppState {
     // NOTE: the `Vec<u8>` must always be treated as immutable
     new_contents: RefCell<HashMap<ContentHash, Vec<u8>>>,
     resources: RefCell<HashMap<ResourceId, Rc<ResourceInfo>>>,
-    types: RefCell<HashMap<TypeIndex, LuaValue>>,
+    types: RefCell<HashMap<TypeIndex, Held>>,
 
     // kiln-eml: who wrote which resource in this run (env/writes.rs), for the EML dialect's change journal
     writes: RefCell<writes::Record>,
@@ -217,7 +217,7 @@ impl AppState {
         for info in self.resources.borrow().values() {
             if let Some(value) = info.value.borrow().as_ref() {
                 let mut out = Vec::new();
-                walk_writes(value, &mut path, &mut out)?;
+                walk_writes(&value.get()?, &mut path, &mut out)?;
                 if !out.is_empty() {
                     trees.push((info.resource_id, out));
                 }
@@ -358,7 +358,7 @@ impl AppState {
         let info = Rc::new(ResourceInfo {
             resource_id: *guid,
             original_value: OnceCell::new(),
-            value: RefCell::new(Some(value)),
+            value: RefCell::new(Some(Held::keep(lua, value)?)),
             is_dirty: Cell::new(true),
         });
 
@@ -447,7 +447,7 @@ impl AppState {
         type_index: TypeIndex,
     ) -> mlua::Result<Option<LuaValue>> {
         match self.types.borrow_mut().entry(type_index) {
-            Entry::Occupied(entry) => Ok(Some(entry.get().clone())),
+            Entry::Occupied(entry) => entry.get().get().map(Some),
             Entry::Vacant(entry) => {
                 if self.type_registry.get(type_index).is_none() {
                     return Ok(None);
@@ -459,7 +459,7 @@ impl AppState {
                 ));
                 let value = LuaValue::UserData(lua.create_userdata(value)?);
 
-                entry.insert(value.clone());
+                entry.insert(Held::keep(lua, value.clone())?);
                 Ok(Some(value))
             }
         }
@@ -471,7 +471,7 @@ pub struct ResourceInfo {
     pub resource_id: ResourceId,
 
     original_value: OnceCell<Option<MappedValue>>,
-    value: RefCell<Option<LuaValue>>,
+    value: RefCell<Option<Held>>,
     is_dirty: Cell<bool>,
 }
 
@@ -482,7 +482,7 @@ impl ResourceInfo {
         lua: &mlua::Lua,
     ) -> mlua::Result<LuaValue> {
         if let Some(value) = self.value.borrow().as_ref() {
-            return Ok(value.clone());
+            return value.get();
         }
 
         let value = match self.get_mapped_value(lua)? {
@@ -490,7 +490,7 @@ impl ResourceInfo {
             None => LuaValue::Nil,
         };
 
-        self.value.replace(Some(value.clone()));
+        self.value.replace(Some(Held::keep(lua, value.clone())?));
 
         Ok(value)
     }
@@ -517,9 +517,10 @@ impl ResourceInfo {
         ).map_err(LuaError::external)?;
 
         // kiln-eml: the writes logged in the data replaced move onto the data put in its place (env/writes.rs)
-        let kept = graft(self.value.borrow().as_ref(), &lua_value, "")?;
+        let old = self.value.borrow().as_ref().map(Held::get).transpose()?;
+        let kept = graft(old.as_ref(), &lua_value, "")?;
         writes::Record::kept(&app_state.writes, self.resource_id, kept);
-        self.value.replace(Some(lua_value));
+        self.value.replace(Some(Held::keep(lua, lua_value)?));
         self.is_dirty.replace(true);
         writes::Record::replaced(&app_state.writes, self.resource_id); // kiln-eml
 
@@ -533,11 +534,11 @@ impl ResourceInfo {
         let app_state = lua.app_data_ref::<AppState>().unwrap();
         let type_registry = app_state.type_registry();
 
-        let lua_value = self.value.borrow();
-        let lua_value = match lua_value.as_ref() {
-            Some(value) => value,
+        let lua_value = match self.value.borrow().as_ref() {
+            Some(value) => value.get()?,
             None => return Ok(None),
         };
+        let lua_value = &lua_value;
 
         if !self.is_dirty.get() && !is_dirty_lua_value(lua_value)? {
             return Ok(None);

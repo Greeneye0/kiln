@@ -29,6 +29,9 @@ pub use progress::{Event, Progress, ProgressGuard, Sink, Stage, Timing};
 pub use progress::archive_work;
 
 mod runner;
+// kiln-eml: the launcher retries only failures attributed by the Lua runner.
+#[doc(hidden)]
+pub use runner::ModFailure;
 mod definition;
 mod env;
 mod util;
@@ -353,6 +356,9 @@ pub(crate) fn execute(
     match runner.setup(env.mod_registry()) {
         Ok(_) => {},
         Err(err) => {
+            if let Some(failure) = err.downcast_ref::<ModFailure>() {
+                return Err(failure.clone().into());
+            }
             anyhow::bail!("Failed to setup LuaModRunner: {}", err);
         }
     }
