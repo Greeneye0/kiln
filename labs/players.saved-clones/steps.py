@@ -1,0 +1,82 @@
+# SPDX-License-Identifier: MIT
+"""Verification helpers for players.saved-clones."""
+import re
+from lab import seen
+
+
+def _kiln_lines(record, start):
+    return [ln for ln in record.log(start).splitlines() if "[mod:saved-clones-lab]" not in ln]
+
+
+def _captures_for(record, entity, start):
+    rows = []
+    for ln in _kiln_lines(record, start):
+        m = re.search(r"labbot: captured definitions=(\d+) player=(\d+) records=(\d+) ids=([0-9a-f,]*)", ln)
+        if m and int(m.group(2)) == entity:
+            ids = [x for x in m.group(4).split(",") if x]
+            rows.append((int(m.group(1)), int(m.group(3)), ids))
+    return rows
+
+
+def captured_clones(record, before, start=1):
+    """Verify Capture wrote both explicit clones, skipped inherited/false/unsaved clones, and labbot kept Ada's character."""
+    rows = _captures_for(record, before["entity"], start)
+    lines = _kiln_lines(record, start)
+    kept = [ln for ln in lines if "labbot: bot " in ln and "'Lab Ada': kept character v" in ln]
+    rejoined = [ln for ln in lines if "labbot: bot " in ln and "'Lab Ada': joining with kept character (" in ln]
+    want = {before["debuff_exp_id"], before["buff_exp_id"]}
+    forbid = {before["buff_inh_id"], before["buff_false_id"], before["debuff_unsaved_id"]}
+    j = seen.Facts()
+    j.fact(f"start {start}: Ada captures={len(rows)}, kept={len(kept)}, rejoined={len(rejoined)}, rows={rows}",
+           bool(rows) and bool(kept) and bool(rejoined) and
+           all(want <= set(ids) and not (forbid & set(ids)) and len(ids) == n <= 38 for _, n, ids in rows))
+    return j
+
+
+def clones_rejoined(record, before, after):
+    """Compare explicit clone presence, slot, and remaining time before leave vs after kept-character rejoin."""
+    j = seen.Facts()
+    d_ok = (before["debuff_exp_present"] and after["debuff_exp_present"]
+            and after["debuff_exp_slot"] == "Debuff"
+            and 0 < after["debuff_exp_rem"] <= before["debuff_exp_rem"] + 2.0
+            and after["debuff_exp_rem"] >= before["debuff_exp_rem"] - 90.0)
+    b_ok = (before["buff_exp_present"] and after["buff_exp_present"]
+            and after["buff_exp_slot"] == "Buff"
+            and 0 < after["buff_exp_rem"] <= before["buff_exp_rem"] + 2.0
+            and after["buff_exp_rem"] >= before["buff_exp_rem"] - 90.0)
+    skipped_ok = (not after["buff_inh_present"]
+                  and not after["buff_false_present"]
+                  and not after["debuff_unsaved_present"])
+    j.fact(f"debuff_exp {before['debuff_exp_rem']}s->{after['debuff_exp_rem']}s ({after['debuff_exp_slot']}), "
+           f"buff_exp {before['buff_exp_rem']}s->{after['buff_exp_rem']}s ({after['buff_exp_slot']}), "
+           f"unsaved_absent={skipped_ok}",
+           d_ok and b_ok and skipped_ok)
+    return j
+
+
+def bank_rejoined(record, before, after, start=1):
+    """Compare the game's own 6 saved Buff effects before leave (from the 128-slot bank) vs after kept-character rejoin."""
+    lines = _kiln_lines(record, start)
+    kept = [ln for ln in lines if "labbot: bot " in ln and "'Lab Ben': kept character v" in ln]
+    rejoined = [ln for ln in lines if "labbot: bot " in ln and "'Lab Ben': joining with kept character (" in ln]
+    b_stock = before["stock"]
+    a_stock = after["stock"]
+    diffs = {}
+    all_ok = True
+    for bid, binfo in b_stock.items():
+        ainfo = a_stock.get(bid, {})
+        brem = binfo.get("rem", -1.0)
+        arem = ainfo.get("rem", -1.0)
+        ok = (binfo.get("present") and ainfo.get("present")
+              and brem > 60.0 and 0 < arem <= brem + 2.0 and arem >= brem - 90.0)
+        diffs[bid] = f"{brem}s->{arem}s"
+        if not ok:
+            all_ok = False
+    j = seen.Facts()
+    j.fact(f"bank_used={before['bank_used']}/{before['capacity']}, fill_after={after['fill_present']}, "
+           f"kept={len(kept)}, rejoined={len(rejoined)}, stock={diffs}",
+           before["expanded"] and before["capacity"] == 128 and before["used"] >= 26
+           and before["bank_used"] >= 10 and before["fill_present"] == 20
+           and after["fill_present"] == 0 and bool(kept) and bool(rejoined)
+           and len(b_stock) == 6 and all_ok)
+    return j

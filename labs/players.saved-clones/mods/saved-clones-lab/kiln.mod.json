@@ -1,0 +1,10 @@
+{
+  "id": "saved-clones-lab",
+  "name": "Saved Clones Lab",
+  "version": "0.1.0",
+  "apiVersion": "0.2.81",
+  "entryAssembly": "SavedClonesLab.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "Lab-only probe for players.saved-clones: proves explicitly-saved Debuff and Buff clones survive save, leave, and kept-character rejoin with remaining time, inherited clones do not save, and banked stock saved Buffs survive rejoin with the 128-slot room active."
+}
