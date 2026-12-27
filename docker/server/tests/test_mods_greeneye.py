@@ -624,6 +624,25 @@ class EmfServerReviewTests(unittest.TestCase):
             self.assertTrue(m.sync()["skipped"])
             self.assertFalse(list(outside.iterdir()))
 
+    def test_emf_respects_wine_paths_and_commented_manifests(self):
+        for alias in ("EMF/Mods/old", "emf/mods/old"):
+            with self.subTest(alias=alias), tempfile.TemporaryDirectory() as td:
+                m = _Mods(Path(td))
+                owner = self.files()
+                owner["mod.json"] = b"/* settings */" + owner["mod.json"]
+                write_tree(m.server / alias, owner)
+                write_tree(m.mods / "one", self.files())
+                self.assertTrue(m.sync()["skipped"])
+                self.assertFalse((m.server / "emf/mods/one").exists())
+        with tempfile.TemporaryDirectory() as td:
+            m = _Mods(Path(td))
+            for mid, side in [("one", "CLIENT"), ("two", "both")]:
+                files = self.files(mid, side=side, enabled=False, url="https://example.test/")
+                files["mod.json"] = b"// mod\n" + files["mod.json"]
+                write_tree(m.mods / mid, files)
+            self.assertEqual(m.sync()["synced"], ["emf/mods/two"])
+            self.assertEqual((m.server / "kiln/config/emf/two.ini").read_bytes(), b"[two]\nenabled=1\n")
+
 
 if __name__ == "__main__":
     unittest.main()

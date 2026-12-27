@@ -189,7 +189,13 @@ def _json_doc(data: bytes | None) -> dict[str, Any] | None:
     if data is None:
         return None
     try:
-        doc = json.loads(data.decode("utf-8-sig"))
+        text = data.decode("utf-8-sig")
+        try:
+            doc = json.loads(text)
+        except json.JSONDecodeError:
+            # kiln-emf accepts comments in mod.json. Preserve quoted strings, including URLs.
+            tokens = r'"(?:[^"\\]|\\.)*"|//[^\r\n]*|/\*.*?\*/'
+            doc = json.loads(re.sub(tokens, lambda m: " " if m[0].startswith("/") else m[0], text, flags=re.S))
     except Exception:
         return None
     return doc if isinstance(doc, dict) else None
@@ -846,6 +852,20 @@ def _ensure_emf_server_enabled_bytes(raw: bytes | None, mod_id: str) -> bytes | 
     return out
 
 
+def _check_emf_path(server: Path, path: Path) -> None:
+    """Refuse links and aliases that would give Wine a second spelling of the same path."""
+    parent = server
+    for part in path.relative_to(server).parts:
+        child = parent / part
+        if child.is_symlink():
+            raise ValueError(f"{child}: a linked EMF path")
+        if not child.exists():
+            if any(p.name.rstrip(". ").casefold() == part.casefold() for p in parent.iterdir()):
+                raise ValueError(f"{child}: another spelling exists on the server")
+            return
+        parent = child
+
+
 def _ensure_emf_server_enabled(server_dir: Path, mod_dir: Path) -> None:
     """Write `enabled=1` in `<server>/kiln/config/emf/<id>.ini` for a placed default-off EMF mod."""
     manifest = mod_dir / "mod.json"
@@ -868,11 +888,7 @@ def _ensure_emf_server_enabled(server_dir: Path, mod_dir: Path) -> None:
     # Leave a standalone switch for kiln-emf's one-time import. If only the old settings
     # exist, use them as the initial contents instead of masking them with a blank file.
     for file in (ini_path, server_dir / "emf/config" / ini_path.name):
-        cur = server_dir
-        for part in file.relative_to(server_dir).parts:
-            cur = cur / part
-            if cur.is_symlink():
-                raise ValueError(f"Refusing a link while enabling EMF mod {mod_id}: {cur}")
+        _check_emf_path(server_dir, file)
         try:
             meta = file.stat()
         except FileNotFoundError:
@@ -908,7 +924,8 @@ def _emf_digest(path: Path) -> str:
 
 def _emf_target(server: Path, unit: str, receipts: dict[str, str]) -> Path:
     target = server / _assert_allowed_mod_dest(unit)
-    if len(Path(unit).parts) != 3 or any(p.is_symlink() for p in (server / "emf", target.parent, target)):
+    _check_emf_path(server, target)
+    if len(Path(unit).parts) != 3:
         raise ValueError(f"{unit}: not a plain EMF destination")
     if target.exists() and (unit not in receipts or _emf_digest(target) != receipts[unit]):
         raise ValueError(f"{unit}: placed by hand or changed on the server")
@@ -921,8 +938,7 @@ def _emf_identity(path: Path) -> str:
     if path.is_file():
         return path.stem.casefold() if path.suffix.lower() == ".dll" else ""
     manifest = path / "mod.json"
-    if manifest.is_symlink():
-        raise ValueError(f"{manifest}: a link")
+    _check_emf_path(path, manifest)
     doc = _json_doc(_read_capped(manifest, MAX_MANIFEST_READ)) or {}
     return str(doc.get("id") or path.name).casefold()
 
@@ -938,9 +954,10 @@ def _place_emf(server: Path, src: Path, unit: str, inner: str, tree: bool, recei
         else:
             copy_tree_no_links(src / inner, new)
         mid = _emf_identity(new)
+        if mid == "emf_core":
+            raise ValueError(f"{unit}: reserved EMF settings name")
         for root in (target.parent, server / "kiln/disabled/emf"):
-            if any(p.is_symlink() for p in (root, root.parent, root.parent.parent)):
-                raise ValueError(f"{root}: a linked EMF folder")
+            _check_emf_path(server, root)
             if root.is_dir():
                 for other in root.iterdir():
                     if other != target and (other.name.casefold() == target.name.casefold() or (mid and _emf_identity(other) == mid)):
