@@ -153,7 +153,7 @@ Cast flow (server): unknown ability → cast lock ("busy casting") → cooldown 
 
 Since 1.0 the server keeps cooldowns and cast locks for the player's account across reconnects, using the Steam ID
 when the game account is unknown. Without either ID they last only for that login. Another player taking the slot
-starts with their own timers.
+starts with their own timers. This works with a 33.x client too. A 33.x server still keeps timers by slot.
 
 The cast lock does not stop the caster from moving. A `CastSequence` holds the character still only if the game's
 sequence itself does. In a game client, `GameInput.OnSample` can release `Dodge` and `Jump` for the cast, and

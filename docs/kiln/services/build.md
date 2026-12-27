@@ -626,7 +626,10 @@ if (freshLoot && Build.LootOf(chest) is { Node: 0 })
 Kiln.Build records the cells before and after an edit and the props placed and removed. Use `Build.JournalOwner(options)`
 to get the owner, the calling mod or the actor named in the options. Since 1.0, a player who rejoins the same world run
 keeps their own undo and redo history even in a different slot. Kiln uses the game account or, when only the log is
-available, the Steam ID. Without either ID, history belongs to the current login. `Undo` writes the
+available, the Steam ID. Without either ID, history belongs to the current login. An older `player:<entity>`
+filter selects the current occupant when you ask. Keep the value from `Build.JournalOwner` to follow the same
+person. The server handles history, so a 33.x client on a 1.0 server gets this behavior too. A 33.x server
+still keeps history by slot. `Undo` writes the
 old cells back **only where the world still holds what Kiln wrote** (a later change by a player or another edit wins;
 `UndoResult.CellsKept` counts those), removes the props it placed and puts removed ones back. Since 0.2.0-dev.32.16
 `CellsKept` counts only cells the edit actually changed: a cell the edit left as it was, changed later by someone else,

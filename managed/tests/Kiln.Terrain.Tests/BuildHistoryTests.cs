@@ -41,6 +41,27 @@ public sealed class BuildHistoryTests
     }
 
     [Fact]
+    public async Task Numeric_player_filters_still_mean_the_current_occupant()
+    {
+        using var kiln = Start();
+        var ada = kiln.Players.Join("Ada", 76561190000000991);
+        kiln.Step();
+        var slot = $"player:{ada.Entity.Value}";
+        var options = Options(ada.Entity.Value);
+        kiln.Run(() => Build.Write(Box, [Voxel.Of(2), Voxel.Of(2)], options));
+        Assert.Single(Build.History(slot));
+        await kiln.Run(() => Build.Undo(slot));
+        Assert.Single(Build.RedoHistory(slot));
+        Assert.True(ada.Leave());
+        kiln.Step();
+        var bob = kiln.Players.Join("Bob", 76561190000000992);
+        kiln.Step();
+        Assert.Equal(ada.Entity, bob.Entity);
+        Assert.Empty(Build.RedoHistory(slot));
+        Assert.Null(await kiln.Run(() => Build.Redo(slot)));
+    }
+
+    [Fact]
     public void An_owners_edits_do_not_evict_another_owners_history()
     {
         FakeBuildTable.Use();

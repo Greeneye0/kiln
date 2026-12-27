@@ -284,6 +284,19 @@ internal static class Journal
     }
     private static long _next = 1;
     public static string OwnerOf(BuildOptions o) => o.Actor.IsNone ? Build.Caller : ActorKey.Of(o.Actor).JournalOwner;
+
+    // Older mods and admin clients pass player:<entity>. Resolve it once at the call, before a reversal can
+    // queue behind another one. Never use a slot alias as the stored key of a known player.
+    public static string? ResolveOwner(string? owner)
+    {
+        const string prefix = "player:";
+        if (owner != null && owner.StartsWith(prefix, StringComparison.Ordinal) &&
+            uint.TryParse(owner.AsSpan(prefix.Length), System.Globalization.NumberStyles.None, null, out var id) &&
+            new EntityId(id) is { IsPlayer: true } player)
+            return ActorKey.Of(player).JournalOwner;
+        return owner;
+    }
+
     public static JournalEntry Begin(BuildEditKind kind, BuildOptions o, bool composeChangesOnly = false)
     {
         o.Transaction?.Validate(o);
@@ -995,14 +1008,14 @@ public static partial class Build
     };
 
     /// <summary>The session journal, newest first (all owners, or one owner from <see cref="JournalOwner"/>).</summary>
-    public static IReadOnlyList<JournalInfo> History(string? owner = null) => Journal.List(owner);
+    public static IReadOnlyList<JournalInfo> History(string? owner = null) => Journal.List(Journal.ResolveOwner(owner));
     /// <summary>The owner of edits with these options. Since 1.0 a known player account keeps its history across
     /// reconnects in this world run. With no account or Steam id a player's history lasts for that login.</summary>
     public static string JournalOwner(BuildOptions? options = null) => Journal.OwnerOf(options ?? BuildOptions.Default);
     /// <summary>Redo history in application order, next first. Since 0.2.0-dev.32.16.</summary>
-    public static IReadOnlyList<JournalInfo> RedoHistory(string? owner = null) => Journal.List(owner, true);
+    public static IReadOnlyList<JournalInfo> RedoHistory(string? owner = null) => Journal.List(Journal.ResolveOwner(owner), true);
     /// <summary>Gets an owner's combined undo/redo retention limits. Since 0.2.0-dev.32.16.</summary>
-    public static BuildHistoryDepth HistoryDepth(string? owner = null) => Journal.Depth(owner ?? Caller);
+    public static BuildHistoryDepth HistoryDepth(string? owner = null) => Journal.Depth(Journal.ResolveOwner(owner) ?? Caller);
     /// <summary>Sets one owner's combined retention bounds, evicting oldest entries immediately. Since 0.2.0-dev.32.16.</summary>
     /// <remarks>A late call (the calling mod has unloaded) changes nothing. Since 1.0.</remarks>
     [TickThreadOnly, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
@@ -1013,7 +1026,7 @@ public static partial class Build
         ArgumentNullException.ThrowIfNull(depth);
         Journal.Check(depth);
         if (ModContext.LateCall("Build.ConfigureHistory", mod)) return;  // the retired instance
-        Journal.Configure(owner ?? Caller, depth);
+        Journal.Configure(Journal.ResolveOwner(owner) ?? Caller, depth);
     }
     /// <summary>Reverts the newest entry of the calling mod, the supplied owner, or anyone ("*"). Loads tiles first.
     /// Since 0.2.0-dev.32.18 it goes at the job pace: at most <see cref="BuildJobSettings.CellsPerTick"/> cells a tick, in
@@ -1037,7 +1050,7 @@ public static partial class Build
         Ensure(api);
         gate?.CheckArguments();
         if (ModContext.LateCall(api, caller)) return null;  // the retired instance
-        var who = owner == "*" ? null : owner ?? Caller;
+        var who = owner == "*" ? null : Journal.ResolveOwner(owner) ?? Caller;
         return await ReverseEntry(only => only is null ? Journal.Last(who) : Journal.LastOf(only, who, false), false, timeout, caller, gate);
     }
     /// <summary>Reverts a journal entry by id. Paced and queued like <see cref="Undo"/> (since 0.2.0-dev.32.18).</summary>
@@ -1066,7 +1079,7 @@ public static partial class Build
         Ensure(api);
         gate?.CheckArguments();
         if (ModContext.LateCall(api, caller)) return null;
-        var who = owner == "*" ? null : owner ?? Caller;
+        var who = owner == "*" ? null : Journal.ResolveOwner(owner) ?? Caller;
         return await ReverseEntry(only => only is null ? Journal.Last(who, true) : Journal.LastOf(only, who, true), true, timeout, caller, gate);
     }
 
