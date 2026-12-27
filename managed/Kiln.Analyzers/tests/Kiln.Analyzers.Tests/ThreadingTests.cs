@@ -182,6 +182,7 @@ public sealed class TickThreadTests
             }
             """);
         Assert.Contains("Task.Run(() => Context.Scheduler.Post(() => Chat.Broadcast(\"a\")))", fixedSource);
+        Compile(fixedSource!);
     }
 
     // The fix wrapped what it found into Post(() => ...) whatever it was: an await went into a lambda that is not async
@@ -191,6 +192,9 @@ public sealed class TickThreadTests
     [InlineData("Task.Run(async () => { await Task.FromResult(Chat.Broadcast(\"a\")); });")]
     [InlineData("Task.Run(async () => { var n = await Task.Run(() => Chat.Broadcast(\"a\")); Log.Info(n.ToString()); });")]
     [InlineData("Task.Run(() => { var n = 0; n = Chat.Broadcast(\"a\"); Log.Info(n.ToString()); });")]
+    [InlineData("var n = 0; Task.Run(() => n = Chat.Broadcast(\"a\"));")]
+    [InlineData("Task.Run(() => { var n = 0; Log.Info((n = Chat.Broadcast(\"a\")).ToString()); });")]
+    [InlineData("Task.Run(() => { var n = 0; Chat.Broadcast((n++).ToString()); Log.Info(n.ToString()); });")]
     public async Task Fix_is_not_offered_where_the_wrapped_code_would_not_compile_or_would_change(string statement)
     {
         Assert.Empty(await Titles(A, new TickThreadCodeFix(), $$"""
@@ -291,6 +295,18 @@ public sealed class AsyncVoidTests
     }
 
     [Fact]
+    public async Task No_return_task_fix_for_a_constructed_method_group()
+    {
+        Assert.Empty(await Titles(A, new AsyncVoidCodeFix(), """
+            public sealed class M : Mod
+            {
+                public async void Later<T>() => await Task.Delay(1);
+                public Action Hook() => Later<int>;
+            }
+            """));
+    }
+
+    [Fact]
     public async Task Fix_returns_Task()
     {
         var s = await Fix(A, new AsyncVoidCodeFix(), """
@@ -300,6 +316,7 @@ public sealed class AsyncVoidTests
             }
             """);
         Assert.Contains("private async Task Helper()", s);
+        Compile(s!);
     }
 }
 
@@ -404,6 +421,45 @@ public sealed class BlockingTests
     }
 
     [Fact]
+    public async Task A_null_check_or_property_pattern_still_proves_completion()
+    {
+        var d = await Run(A, """
+            public sealed class M : Mod
+            {
+                private Task<int>? _job, _other;
+                public override void OnLoad()
+                {
+                    if (_job?.IsCompleted == true) Log.Info(_job.Result.ToString());
+                    if (_job is { IsCompletedSuccessfully: true }) Log.Info(_job.Result.ToString());
+                    if (_job is { Status: TaskStatus.RanToCompletion } done) Log.Info(done.Result.ToString());
+                    if (_other?.IsCompleted == true) Log.Info(_job!.Result.ToString());
+                }
+            }
+            """);
+        Ids(d, "KILN105");
+        Assert.Equal("_job!.Result", d[0].At());
+    }
+
+    [Fact]
+    public async Task A_field_on_another_object_is_a_different_task()
+    {
+        var d = await Run(A, """
+            public sealed class M : Mod
+            {
+                private sealed class State { public Task<int> Job = Task.Run(() => 1); }
+                private State a = new(), b = new();
+                public override void OnLoad()
+                {
+                    if (a.Job.IsCompleted) Log.Info(a.Job.Result.ToString());
+                    if (a.Job.IsCompleted) Log.Info(b.Job.Result.ToString());
+                }
+            }
+            """);
+        Ids(d, "KILN105");
+        Assert.Equal("b.Job.Result", d[0].At());
+    }
+
+    [Fact]
     public async Task Fix_result_to_await()
     {
         var s = await Fix(A, new BlockingCodeFix(), """
@@ -415,6 +471,7 @@ public sealed class BlockingTests
             }
             """);
         Assert.Contains("var v = await Compute();", s);
+        Compile(s!);
     }
 
     [Fact]
@@ -428,5 +485,6 @@ public sealed class BlockingTests
             }
             """);
         Assert.Contains("await Task.Delay(50);", s);
+        Compile(s!);
     }
 }

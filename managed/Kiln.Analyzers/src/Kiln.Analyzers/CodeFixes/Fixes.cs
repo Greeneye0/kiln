@@ -15,6 +15,19 @@ using static Microsoft.CodeAnalysis.CSharp.SyntaxFactory;
 
 namespace Kiln.Analyzers;
 
+// Run only when an editor asks for a fix. Check the result, including binding at call sites when
+// changing a signature. Counting errors in the original member can miss a different error elsewhere.
+internal static class FixChecks
+{
+    internal static async Task<bool> Compiles(Document changed, CancellationToken ct, bool signature = false)
+    {
+        var model = await changed.GetSemanticModelAsync(ct).ConfigureAwait(false);
+        if (model is null) return false;
+        var diagnostics = signature ? model.Compilation.GetDiagnostics(ct) : model.GetDiagnostics(cancellationToken: ct);
+        return !diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error);
+    }
+}
+
 /// <summary>KILN101: wrap the statement (or expression body) in Scheduler.Post(() => ...).</summary>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(TickThreadCodeFix)), Shared]
 public sealed class TickThreadCodeFix : CodeFixProvider
@@ -37,35 +50,18 @@ public sealed class TickThreadCodeFix : CodeFixProvider
         if (target is null) return;
         var model = await context.Document.GetSemanticModelAsync(context.CancellationToken).ConfigureAwait(false);
         if (model is null) return;
-        // an assignment to a local or a parameter would happen later, after the code that reads it: no fix
-        if (target is ExpressionStatementSyntax { Expression: AssignmentExpressionSyntax assign }
-            && model.GetSymbolInfo(assign.Left, context.CancellationToken).Symbol is ILocalSymbol or IParameterSymbol) return;
+        // Posting delays writes too, even inside an argument, an increment or an expression-bodied lambda.
+        var expression = target is ExpressionStatementSyntax statement ? statement.Expression : (ExpressionSyntax)target;
+        if (model.AnalyzeDataFlow(expression) is not { Succeeded: true } flow ||
+            flow.WrittenInside.Any(s => s is ILocalSymbol or IParameterSymbol)) return;
         SyntaxNode replacement = (target is ExpressionStatementSyntax es
             ? (SyntaxNode)ExpressionStatement(Post(scheduler, es.Expression.WithoutTrivia())).WithTriviaFrom(es)
             : Post(scheduler, ((ExpressionSyntax)target).WithoutTrivia()).WithTriviaFrom(target)).WithAdditionalAnnotations(Formatter.Annotation);
         var changed = context.Document.WithSyntaxRoot(root.ReplaceNode(target, replacement));
         // an await in a lambda that is not async, a lambda's value lost: the wrapped code must not add a compile error
-        if (!await NoNewErrors(context.Document, changed, fn ?? target, context.CancellationToken).ConfigureAwait(false)) return;
+        if (!await FixChecks.Compiles(changed, context.CancellationToken).ConfigureAwait(false)) return;
         context.RegisterCodeFix(CodeAction.Create($"Run it on the tick thread ({scheduler}.Post)", _ => Task.FromResult(changed),
             nameof(TickThreadCodeFix)), d);
-    }
-
-    // The errors in the member around the change, before and after it (a member's errors only: the rest of the file does
-    // not change).
-    private static async Task<bool> NoNewErrors(Document before, Document after, SyntaxNode near, CancellationToken ct)
-    {
-        var member = near.AncestorsAndSelf().OfType<MemberDeclarationSyntax>().FirstOrDefault();
-        if (member is null) return true;
-        var oldModel = await before.GetSemanticModelAsync(ct).ConfigureAwait(false);
-        var newRoot = await after.GetSyntaxRootAsync(ct).ConfigureAwait(false);
-        var newModel = await after.GetSemanticModelAsync(ct).ConfigureAwait(false);
-        if (oldModel is null || newRoot is null || newModel is null) return false;
-        // the member in the new tree: the one at the same start (the change is inside it, so its start stays)
-        var newMember = newRoot.FindToken(member.SpanStart).Parent?.AncestorsAndSelf().OfType<MemberDeclarationSyntax>()
-            .FirstOrDefault(m => m.SpanStart == member.SpanStart);
-        if (newMember is null) return false;
-        int Errors(SemanticModel m, SyntaxNode n) => m.GetDiagnostics(n.Span, ct).Count(x => x.Severity == DiagnosticSeverity.Error);
-        return Errors(newModel, newMember) <= Errors(oldModel, member);
     }
 
     private static InvocationExpressionSyntax Post(string scheduler, ExpressionSyntax body) =>
@@ -87,11 +83,10 @@ public sealed class AsyncVoidCodeFix : CodeFixProvider
         var root = await context.Document.GetSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
         var method = root?.FindToken(d.Location.SourceSpan.Start).Parent?.AncestorsAndSelf().OfType<MethodDeclarationSyntax>().FirstOrDefault();
         if (root is null || method is null) return;
-        context.RegisterCodeFix(CodeAction.Create("Return Task", ct =>
-        {
-            var task = ParseTypeName("System.Threading.Tasks.Task").WithTriviaFrom(method.ReturnType).WithAdditionalAnnotations(Simplifier.Annotation);
-            return Task.FromResult(context.Document.WithSyntaxRoot(root.ReplaceNode(method, method.WithReturnType(task))));
-        }, nameof(AsyncVoidCodeFix)), d);
+        var task = ParseTypeName("global::System.Threading.Tasks.Task").WithTriviaFrom(method.ReturnType).WithAdditionalAnnotations(Simplifier.Annotation);
+        var changed = context.Document.WithSyntaxRoot(root.ReplaceNode(method, method.WithReturnType(task)));
+        if (!await FixChecks.Compiles(changed, context.CancellationToken, signature: true).ConfigureAwait(false)) return;
+        context.RegisterCodeFix(CodeAction.Create("Return Task", _ => Task.FromResult(changed), nameof(AsyncVoidCodeFix)), d);
     }
 }
 
@@ -145,12 +140,11 @@ public sealed class BlockingCodeFix : CodeFixProvider
         };
         if (replacement is null) return;
         var title = fix == "delay" ? "Use await Task.Delay" : "Use await";
-        context.RegisterCodeFix(CodeAction.Create(title, ct =>
-        {
-            var r = (node.Parent is MemberAccessExpressionSyntax or ElementAccessExpressionSyntax ? ParenthesizedExpression(replacement) : replacement)
-                .WithTriviaFrom(node);
-            return Task.FromResult(context.Document.WithSyntaxRoot(root.ReplaceNode(node, r)));
-        }, nameof(BlockingCodeFix) + fix), d);
+        var r = (node.Parent is MemberAccessExpressionSyntax or ElementAccessExpressionSyntax or ConditionalAccessExpressionSyntax
+            ? ParenthesizedExpression(replacement) : replacement).WithTriviaFrom(node);
+        var changed = context.Document.WithSyntaxRoot(root.ReplaceNode(node, r));
+        if (!await FixChecks.Compiles(changed, context.CancellationToken).ConfigureAwait(false)) return;
+        context.RegisterCodeFix(CodeAction.Create(title, _ => Task.FromResult(changed), nameof(BlockingCodeFix) + fix), d);
     }
 
     private static ExpressionSyntax Await(ExpressionSyntax e) => AwaitExpression(e.WithoutTrivia());
@@ -173,7 +167,8 @@ public sealed class UnreleasedCodeFix : CodeFixProvider
         var root = await context.Document.GetSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
         var type = root?.FindNode(d.Location.SourceSpan).Ancestors().OfType<ClassDeclarationSyntax>().FirstOrDefault();
         if (root is null || type is null) return;
-        var stmt = ParseStatement($"{member}?.{call};");
+        var name = SyntaxFacts.GetKeywordKind(member) == SyntaxKind.None ? member : "@" + member;
+        var stmt = ParseStatement($"this.{name}?.{call};");
         if (await OnUnload.AppendAsync(context.Document, type, stmt, context.CancellationToken).ConfigureAwait(false) is not { } changed) return;
         context.RegisterCodeFix(CodeAction.Create($"{verb} '{member}' in OnUnload", _ => Task.FromResult(changed), nameof(UnreleasedCodeFix)), d);
     }
@@ -196,9 +191,13 @@ internal static class OnUnload
             if (own.DeclaringSyntaxReferences.FirstOrDefault() is not { } at || at.SyntaxTree != root.SyntaxTree) return null;
             if (at.GetSyntax(ct) is not MethodDeclarationSyntax existing) return null;
             var body = existing.Body ?? Block(existing.ExpressionBody is { } eb ? new StatementSyntax[] { ExpressionStatement(eb.Expression) } : new StatementSyntax[0]);
-            var updated = existing.WithBody(body.AddStatements(statement)).WithExpressionBody(null).WithSemicolonToken(default)
+            // A return in the old body must not skip the new cleanup.
+            body = body.DescendantNodes().OfType<ReturnStatementSyntax>().Any()
+                ? body.WithStatements(body.Statements.Insert(0, statement)) : body.AddStatements(statement);
+            var updated = existing.WithBody(body).WithExpressionBody(null).WithSemicolonToken(default)
                 .WithAdditionalAnnotations(Formatter.Annotation);
-            return document.WithSyntaxRoot(root.ReplaceNode(existing, updated));
+            var extended = document.WithSyntaxRoot(root.ReplaceNode(existing, updated));
+            return await FixChecks.Compiles(extended, ct).ConfigureAwait(false) ? extended : null;
         }
         var callBase = false;
         for (var b = symbol.BaseType; b is not null && !(b.Name == "Mod" && b.ContainingNamespace?.ToDisplayString() == "Kiln"); b = b.BaseType)
@@ -212,7 +211,8 @@ internal static class OnUnload
             .WithModifiers(TokenList(Token(SyntaxKind.PublicKeyword), Token(SyntaxKind.OverrideKeyword)))
             .WithBody(Block(statements))
             .WithAdditionalAnnotations(Formatter.Annotation);
-        return document.WithSyntaxRoot(root.ReplaceNode(type, type.AddMembers(method)));
+        var added = document.WithSyntaxRoot(root.ReplaceNode(type, type.AddMembers(method)));
+        return await FixChecks.Compiles(added, ct).ConfigureAwait(false) ? added : null;
     }
 
     private static IMethodSymbol? Override(INamedTypeSymbol type) =>

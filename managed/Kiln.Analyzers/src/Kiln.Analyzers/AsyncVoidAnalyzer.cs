@@ -105,7 +105,7 @@ public sealed class AsyncVoidAnalyzer : DiagnosticAnalyzer
             : ctx.Compilation.SyntaxTrees.Select(t => (Root: t.GetRoot(ctx.CancellationToken), Model: ctx.Compilation.GetSemanticModel(t)));
         foreach (var (root, model) in places)
         {
-            foreach (var id in root.DescendantNodes().OfType<IdentifierNameSyntax>())
+            foreach (var id in root.DescendantNodes().OfType<SimpleNameSyntax>())
             {
                 if (id.Identifier.ValueText != m.Name) continue;
                 ExpressionSyntax expr = id.Parent is MemberAccessExpressionSyntax ma && ma.Name == id ? ma : id;

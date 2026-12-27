@@ -95,7 +95,36 @@ public sealed class ProcessWideTests
             """));
     }
 
-    // A new OnUnload in a mod whose base class has its own must still run the base's.
+    [Fact]
+    public async Task No_fix_over_a_sealed_OnUnload()
+    {
+        Assert.Empty(await Titles(A, new ProcessWideEventCodeFix(), """
+            public class Base : Mod { public sealed override void OnUnload() { } }
+            public class M : Base
+            {
+                public override void OnLoad() => AppDomain.CurrentDomain.ProcessExit += OnExit;
+                private void OnExit(object? s, EventArgs e) { }
+            }
+            """));
+    }
+
+    [Fact]
+    public async Task OnUnload_cleanup_is_reachable_before_an_early_return()
+    {
+        var s = await Fix(A, new ProcessWideEventCodeFix(), """
+            public sealed class M : Mod
+            {
+                public override void OnLoad() => AppDomain.CurrentDomain.ProcessExit += OnExit;
+                private void OnExit(object? s, EventArgs e) { }
+                public override void OnUnload() { if (DateTime.Now.Day == 1) return; }
+            }
+            """);
+        Assert.NotNull(s);
+        Compile(s);
+        Assert.Contains("-= OnExit;", s);
+        Assert.True(s.IndexOf("-= OnExit;", StringComparison.Ordinal) < s.IndexOf("return;", StringComparison.Ordinal), s);
+    }
+
     [Fact]
     public async Task Fix_calls_the_base_class_OnUnload_in_a_new_one()
     {
@@ -267,7 +296,19 @@ public sealed class UnreleasedTests
         Assert.Contains("public override void OnUnload()", s);
     }
 
-    // A RegisteredWaitHandle has no Dispose (CS1061): it is released with Unregister.
+    [Fact]
+    public async Task No_fix_when_the_field_has_no_Unregister_method()
+    {
+        Assert.Empty(await Titles(A, new UnreleasedCodeFix(), """
+            public sealed class M : Mod
+            {
+                readonly AutoResetEvent _signal = new(false);
+                object? _wait;
+                public override void OnLoad() => _wait = ThreadPool.RegisterWaitForSingleObject(_signal, (_, _) => { }, null, -1, false);
+            }
+            """));
+    }
+
     [Fact]
     public async Task Fix_unregisters_a_registered_wait_in_OnUnload()
     {
@@ -280,6 +321,7 @@ public sealed class UnreleasedTests
             }
             """);
         Assert.Contains("_wait?.Unregister(null);", s);
+        Compile(s!);
         Assert.DoesNotContain("_wait?.Dispose();", s);
     }
 }
