@@ -782,6 +782,26 @@ public sealed class BuildPropJournalTests
     }
 
     [Fact]
+    public async Task A_replacement_after_undo_is_left_alone_even_with_identical_items()
+    {
+        using var kiln = Start();
+        var (items, template) = Containers();
+        var x = Chest(kiln, items, template);
+        items.Put(x, 0, Wood, 20);
+        Assert.True(kiln.Run(() => Build.RemoveProp(x, Options(95064))));
+        ulong serial = 0;
+        items.SerialOf = _ => serial;
+        items.AfterTick = () => serial = 7;
+        var undo = await kiln.Run(() => Build.Undo("player:95064"));
+        Assert.True(undo!.Complete, undo.Reason);
+        var back = FakeBuildTable.LastPlaced;
+        serial = 8;
+        var redo = await kiln.Run(() => Build.Redo("player:95064"));
+        Assert.Equal(0, redo!.PropsRemoved);
+        Assert.NotNull(kiln.Run(() => Build.Prop(back)));
+    }
+
+    [Fact]
     public async Task Losing_an_empty_chest_while_waiting_for_its_inventory_is_incomplete()
     {
         using var kiln = Start();

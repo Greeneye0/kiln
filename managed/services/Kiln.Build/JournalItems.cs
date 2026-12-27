@@ -83,7 +83,7 @@ internal static class JournalItems
     internal static IJournalItems IO = new GameJournalItems();
 
     /// <summary>What a restore did: the reasons it fell short, and what the container held right after (null: not known).</summary>
-    internal sealed record Outcome(IReadOnlyList<string> Why, string? After);
+    internal sealed record Outcome(IReadOnlyList<string> Why, string? After, ulong Serial = 0);
 
     /// <summary>The items <paramref name="prop"/> holds, read before it is removed; null when it has no inventory.</summary>
     internal static JournalInventory? Snapshot(PlacedProp prop)
@@ -127,8 +127,9 @@ internal static class JournalItems
 
     /// <summary>Why the container must be left alone (its items are not what <paramref name="expected"/> says any more, or
     /// cannot be checked); null when they are.</summary>
-    internal static string? Changed(EntityId container, string? expected)
+    internal static string? Changed(EntityId container, string? expected, ulong serial)
     {
+        if (serial != 0 && !IO.IsCurrent(container, serial)) return "a replacement container was left alone";
         string? now;
         try { now = Fingerprint(IO.Read(container)); }
         catch (Exception e) when (e is NotSupportedException or InvalidOperationException) { now = null; }
@@ -197,7 +198,7 @@ internal static class JournalItems
             if (DateTime.UtcNow >= until)
             {
                 if (items.Stacks.Count > 0) why.Add($"the inventory of {name} was not ready in time, so its items were not put back");
-                return new(why, items.Stacks.Count == 0 ? "" : null);
+                return new(why, items.Stacks.Count == 0 ? "" : null, serial);
             }
             await io.NextTick();
         }
@@ -263,7 +264,7 @@ internal static class JournalItems
         string? fingerprint;
         try { fingerprint = Fingerprint(io.Read(container)); }
         catch (Exception e) when (e is NotSupportedException or InvalidOperationException) { fingerprint = null; }
-        return new(why, fingerprint);
+        return new(why, fingerprint, serial);
     }
 
     // The slot the stack was in, as the container put back has it (same inventory position, same index); none when it has
