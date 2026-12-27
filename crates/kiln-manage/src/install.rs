@@ -988,9 +988,18 @@ fn steam_libraries_of(install: &GameInstall) -> Vec<PathBuf> {
 /// `kiln/.install.lock`: one install, upgrade or uninstall at a time per game folder. Two launchers (or a launcher and
 /// kilnctl) would otherwise clear each other's staging folder. An OS lock on the file, as `quick.lock`: it ends with its
 /// process, so there is no stale lock to take over, and the file stays when it is let go (unlinking a held lock would let
-/// another process lock a different inode). It holds `<pid> <unix time>` for whoever looks. An uninstall removes it as
+/// another process lock a different inode). It holds `<pid> <unix time>` for whoever looks while it is held, and is empty
+/// once let go. An uninstall removes it as
 /// its last step, after letting go of it ([`InstallLock::release_for_good`]).
 struct InstallLock(crate::util::LockedFile, PathBuf, #[allow(dead_code)] crate::give_way::Asked);
+
+impl Drop for InstallLock {
+    /// Empties the file before letting go of it: an older Kiln (0.2.0-dev.33.37 and before) reads a live pid in it as an
+    /// install that runs, and would refuse for up to an hour while the launcher that installed is still open.
+    fn drop(&mut self) {
+        let _ = self.0.0.set_len(0);
+    }
+}
 
 impl InstallLock {
     fn take(game_dir: &Path) -> Result<Self> {
@@ -1022,8 +1031,8 @@ impl InstallLock {
 
     /// Lets go of the lock, then removes its file and Kiln's folder when nothing else is left in it: an uninstall's last step.
     fn release_for_good(self) {
-        let InstallLock(file, path, _asked) = self;
-        drop(file);
+        let path = self.1.clone();
+        drop(self);
         let _ = std::fs::remove_file(&path);
         if let Some(kiln) = path.parent() {
             let _ = std::fs::remove_dir(kiln);
