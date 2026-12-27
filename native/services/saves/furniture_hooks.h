@@ -45,11 +45,14 @@ struct StoredPart {
     bool operator==(const StoredPart&) const = default;
 };
 
-// A piece a mod gives storage: what it gets when it comes out of a save filled. The slots go into parts[setup] at slots_at.
+// A piece a mod gives storage: what it gets when it comes out of a save filled. The slots go into parts[setup] at slots_at, and whether it holds
+// nothing into parts[state] at empty_at: the game writes that only when items move, and lets a piece that says it is empty be blown up.
 struct Rule {
     Piece piece;
     std::vector<StoredPart> parts;
-    uint32_t setup = 0, slots_at = 0;
+    uint32_t setup = 0, slots_at = 0, state = 0, empty_at = 0;
+
+    bool sound() const { return setup < parts.size() && slots_at < parts[setup].bytes.size() && state < parts.size() && empty_at < parts[state].bytes.size() && state != setup; }
 };
 
 // One state of the rules; never changed once it is in use.
@@ -68,7 +71,7 @@ struct Counts {
 struct NewParts {
     static constexpr uint32_t kRoom = 32;
     Part list[kRoom];
-    std::vector<uint8_t> setup;
+    std::vector<uint8_t> setup, state;
 };
 
 class Furniture {
@@ -138,8 +141,7 @@ public:
         if (!back) return false;
         const Rule& rule = r->rules[static_cast<size_t>(back->piece - r->pieces.data())];
         // The template has to be in this world, or the game would make nothing at all; and all its parts have to fit.
-        if (!place_of(load<const uint8_t*>(load_state, 0), back->piece->guid) || count + rule.parts.size() > NewParts::kRoom || rule.setup >= rule.parts.size() ||
-            rule.slots_at >= rule.parts[rule.setup].bytes.size()) {
+        if (!place_of(load<const uint8_t*>(load_state, 0), back->piece->guid) || count + rule.parts.size() > NewParts::kRoom || !rule.sound()) {
             counts.stayed.fetch_add(1, std::memory_order_relaxed);
             return false;
         }
@@ -153,6 +155,10 @@ public:
                 room.setup = p.bytes;
                 room.setup[rule.slots_at] = back->slots;
                 bytes = room.setup.data();
+            } else if (i == rule.state) {
+                room.state = p.bytes;
+                room.state[rule.empty_at] = load<uint32_t>(rec, record.r_pages + 8) == 0;
+                bytes = room.state.data();
             }
             room.list[n++] = {p.kind, 0, bytes, p.bytes.size()};
         }
@@ -255,7 +261,7 @@ private:
         const auto piece = [](const Piece& x, const Piece& y) { return x.item == y.item && x.guid == y.guid && x.slots == y.slots; };
         return a.kept == b.kept &&
                std::equal(a.rules.begin(), a.rules.end(), b.rules.begin(), b.rules.end(),
-                          [&](const Rule& x, const Rule& y) { return piece(x.piece, y.piece) && x.parts == y.parts && x.setup == y.setup && x.slots_at == y.slots_at; }) &&
+                          [&](const Rule& x, const Rule& y) { return piece(x.piece, y.piece) && x.parts == y.parts && x.setup == y.setup && x.slots_at == y.slots_at && x.state == y.state && x.empty_at == y.empty_at; }) &&
                std::equal(a.boxes.begin(), a.boxes.end(), b.boxes.begin(), b.boxes.end(),
                           [](const Box& x, const Box& y) { return x.guid == y.guid && x.slots == y.slots; });
     }

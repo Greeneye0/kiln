@@ -252,8 +252,7 @@ KilnResult KILN_CALL t_set(const KilnSavesFurniturePiece* pieces, uint32_t piece
         rules.reserve(piece_count);
         for (uint32_t i = 0; i < piece_count; ++i) {
             const auto& p = pieces[i];
-            if (!p.item || !p.parts || !p.part_count || p.part_count > NewParts::kRoom / 2 || p.slots < kPageSlots || p.slots > kMaxPages * kPageSlots || p.slots % kPageSlots ||
-                p.setup >= p.part_count || p.slots_at >= p.parts[p.setup].size)
+            if (!p.item || !p.parts || !p.part_count || p.part_count > NewParts::kRoom / 2 || p.slots < kPageSlots || p.slots > kMaxPages * kPageSlots || p.slots % kPageSlots)
                 return KILN_ERR_INVALID_ARGUMENT;
             Rule r;
             r.piece.item = p.item;
@@ -261,12 +260,15 @@ KilnResult KILN_CALL t_set(const KilnSavesFurniturePiece* pieces, uint32_t piece
             r.piece.slots = static_cast<uint8_t>(p.slots);
             r.setup = p.setup;
             r.slots_at = p.slots_at;
+            r.state = p.state;
+            r.empty_at = p.empty_at;
             for (uint32_t k = 0; k < p.part_count; ++k) {
                 const auto& part = p.parts[k];
                 if (!part.kind || !part.bytes || !part.size || part.size > 4096) return KILN_ERR_INVALID_ARGUMENT;
                 const auto* b = static_cast<const uint8_t*>(part.bytes);
                 r.parts.push_back({part.kind, {b, b + part.size}});
             }
+            if (!r.sound()) return KILN_ERR_INVALID_ARGUMENT;
             rules.push_back(std::move(r));
         }
         std::vector<Box> with;

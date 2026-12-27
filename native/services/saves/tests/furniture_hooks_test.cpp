@@ -31,6 +31,8 @@ Rule rule(const Guid& g, uint32_t item, uint8_t slots) {
     r.parts = {{0x37C4CFE7u, {1, 0}}, {kSetup, std::vector<uint8_t>(kSetupSize, 0x11)}, {0x78EE0F23u, std::vector<uint8_t>(56, 0x22)}};
     r.setup = 1;
     r.slots_at = kSlotsAt;
+    r.state = 0;
+    r.empty_at = 1;
     return r;
 }
 
@@ -314,7 +316,13 @@ void loading() {
         const auto& setup = r.list[Reading::kGameParts + 1];
         check(setup.kind == kSetup && setup.size == kSetupSize && static_cast<const uint8_t*>(setup.bytes)[kSlotsAt] == 48 &&
                   static_cast<const uint8_t*>(setup.bytes)[kSlotsAt - 1] == 0x11, "its inventory has 48 slots");
-        check(f.rules()->rules[0].parts[1].bytes[kSlotsAt] == 0x11, "the rule itself is not written to");
+        const auto* state = static_cast<const uint8_t*>(r.list[Reading::kGameParts].bytes);
+        check(r.list[Reading::kGameParts].kind == 0x37C4CFE7u && r.list[Reading::kGameParts].size == 2 && state[0] == 1 && state[1] == 0, "and it says that it holds something");
+        check(f.rules()->rules[0].parts[1].bytes[kSlotsAt] == 0x11 && f.rules()->rules[0].parts[0].bytes[1] == 0, "the rule itself is not written to");
+    }
+    {
+        Reading r(g_world, guid(56), kCabinetItem, 7, {});
+        check(r.back(f, room) && static_cast<const uint8_t*>(r.list[Reading::kGameParts].bytes)[1] == 1, "a box that was emptied without the mod: the cabinet, and it says it is empty");
     }
     {
         Reading r(g_world, guid(72), kCabinetItem, 9, {70});

@@ -38,6 +38,8 @@ typedef struct KilnSavesFurniturePiece {
     uint32_t slots_at; /* the byte of it that says how many slots; kiln.saves writes it */
     const KilnSavesFurniturePart* parts;
     uint32_t part_count;
+    uint32_t state;    /* which part is the InventoryEmptyState */
+    uint32_t empty_at; /* the byte of it that says it holds nothing; kiln.saves writes it, the game only when items move */
     uint32_t reserved;
 } KilnSavesFurniturePiece;
 
@@ -68,6 +70,6 @@ typedef struct KilnSavesFurnitureInternalApi {
 
 }  // extern "C"
 
-static_assert(sizeof(KilnSavesFurniturePart) == 16 && sizeof(KilnSavesFurniturePiece) == 48 && sizeof(KilnSavesFurnitureBox) == 20 &&
+static_assert(sizeof(KilnSavesFurniturePart) == 16 && sizeof(KilnSavesFurniturePiece) == 56 && sizeof(KilnSavesFurnitureBox) == 20 &&
                   sizeof(KilnSavesFurnitureStatus) == 48 && sizeof(KilnSavesFurnitureInternalApi) == 48,
               "kiln.internal.saves.furniture v1 (Kiln-internal; checked with layout_size, not an ABI promise)");
