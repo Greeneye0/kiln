@@ -1258,11 +1258,12 @@ pub fn stage(_: &Path, _: &Path) -> Result<crate::library::TempDir> {
 /// Import a single immutable mod package. Library updates select another package atomically through the profile;
 /// neither that selection nor replacing its game-side copy touches config/ or data/.
 pub(crate) fn import(dirs: &crate::paths::DataDirs, path: &Path, source: &crate::library::ImportSource,
-    report: &mut crate::library::ImportReport) -> Result<()> {
+    report: &mut crate::library::ImportReport, progress: &dyn crate::task::Progress) -> Result<()> {
     let tmp = stage(path, &dirs.library())?;
     let rec = staged_record(tmp.path(), source)?;
     let pkg = tmp.path().join(filename(&rec.id));
     let sha256 = crate::hash::sha256_file(&pkg).ok().map(|x| x.0);
+    if progress.canceled() { return Err(Error::new(ErrorCode::Canceled, "canceled")); }
     let before = report.order.len();
     crate::library::commit_folder(dirs, tmp.path(), rec, report)?;
     // Update checks: bind every imported/re-imported package to its .kiln SHA-256 (an enclosing release
@@ -1486,6 +1487,50 @@ mod reader_tests {
             z.write_all(data).unwrap();
         }
         z.finish().unwrap();
+    }
+
+    #[test]
+    fn mixed_import_keeps_the_good_items_before_and_after_a_full_drive_refusal() {
+        use crate::{library, paths::DataDirs, quick::with_free_space_for_tests, task::NoProgress};
+        let t = library::TempDir::new(&std::env::temp_dir(), "km-space-batch").unwrap();
+        let dirs = DataDirs::at(t.path().join("data"));
+        let package = |id: &str, n: usize| {
+            let path = t.path().join(format!("{id}.kiln"));
+            let manifest = format!(r#"{{"id":"{id}","name":"{id}","version":"1.0.0","apiVersion":"0.2","entryAssembly":"M.dll"}}"#);
+            let bytes: Vec<u8> = (0..n).map(|i| (i as u32).wrapping_mul(2654435761).rotate_left(i as u32 % 31) as u8).collect();
+            pack(&path, &[("kiln.mod.json", manifest.as_bytes()), ("M.dll", &bytes)]);
+            path
+        };
+        let first = package("small-a", 1);
+        let last = package("small-b", 1);
+        let big = package("too-big", 1 << 20);
+        let zip = t.path().join("too-big.zip");
+        pack(&zip, &[("too-big.kiln", &std::fs::read(&big).unwrap())]);
+        let free = std::fs::metadata(&big).unwrap().len() / 2;
+        assert!(free > 8192);
+        let one = with_free_space_for_tests(Some(free), || library::import(&dirs, std::slice::from_ref(&big), &mut NoProgress)).unwrap_err();
+        assert!(crate::quick::is_disk_space_error(&one));
+        let report = with_free_space_for_tests(Some(free), || library::import(&dirs, &[first, big, zip, last], &mut NoProgress)).unwrap();
+        assert_eq!(report.imported.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["small-a", "small-b"]);
+        assert_eq!(report.skipped.len(), 2);
+        assert!(report.skipped.iter().all(|s| s.reason.contains("free disk space")));
+        assert!(std::fs::read_dir(dirs.library()).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().starts_with('.')));
+    }
+
+    #[test]
+    fn mixed_import_canceled_at_item_start_does_not_publish_it() {
+        use crate::{library, paths::DataDirs, task::Progress};
+        struct Cancel(bool);
+        impl Progress for Cancel {
+            fn report(&mut self, _: Option<f32>, s: &str) { self.0 |= s.starts_with("importing "); }
+            fn canceled(&self) -> bool { self.0 }
+        }
+        let t = library::TempDir::new(&std::env::temp_dir(), "km-space-cancel").unwrap();
+        let dirs = DataDirs::at(t.path().join("data"));
+        let zip = t.path().join("mod.zip");
+        pack(&zip, &[("kiln.mod.json", br#"{"id":"canceled","name":"Canceled","version":"1.0.0","apiVersion":"0.2","entryAssembly":"M.dll"}"#), ("M.dll", b"x")]);
+        assert_eq!(library::import(&dirs, &[zip], &mut Cancel(false)).unwrap_err().code, ErrorCode::Canceled);
+        assert!(std::fs::read_dir(dirs.library()).unwrap().next().is_none());
     }
 
     /// An open file would keep an update, a removal or a cook of the mod waiting on Windows; a package replaced between two

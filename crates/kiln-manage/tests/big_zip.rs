@@ -424,3 +424,30 @@ fn damaged_directory_in_a_zip_is_refused_before_publishing_its_mod() {
     assert!(library::list(&dirs, None).unwrap().is_empty());
     assert!(std::fs::read_dir(dirs.library()).unwrap().next().is_none());
 }
+
+#[cfg(feature = "zip")]
+#[test]
+fn damaged_zip_in_a_batch_does_not_hide_successful_mods() {
+    let t = tmp("batch");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let game = game(&t.0);
+    let a = t.0.join("first.kiln");
+    let b = t.0.join("last.kiln");
+    write_small_kiln(&a, "first", "1.0.0");
+    write_small_kiln(&b, "last", "1.0.0");
+    let bad = t.0.join("bad.zip");
+    write_outer_zip(&a, "broken.kiln", &bad);
+    let mut bytes = std::fs::read(&bad).unwrap();
+    let cd = bytes.windows(4).rposition(|w| w == b"PK\x01\x02").unwrap();
+    bytes[cd + 16] ^= 1;
+    std::fs::write(&bad, bytes).unwrap();
+    let invalid = t.0.join("bad.kiln");
+    std::fs::write(&invalid, b"not a package").unwrap();
+    let broken = t.0.join("header.zip");
+    std::fs::write(&broken, b"not a zip").unwrap();
+    let r = quick::add_with(&dirs, &game, &[a, bad, invalid, broken, b], false, &mut NoProgress).unwrap();
+    assert_eq!(r.added.len(), 2, "{r:?}");
+    assert_eq!(r.import.skipped.len(), 3);
+    assert!(r.import.skipped.iter().any(|s| s.path.ends_with("bad.zip")));
+    assert!(std::fs::read_dir(dirs.library()).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().starts_with('.')));
+}

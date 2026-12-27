@@ -3432,11 +3432,12 @@ fn merge_emf_manifest(split: &EmfSplit, work: &Path, size: u64) -> Result<u64> {
 }
 
 /// Imports one detected item (folder or DLL) into the library.
-fn import_item(dirs: &DataDirs, d: &Detected, src: &Path, base_real: &Path, from: &ImportSource, report: &mut ImportReport) -> Result<()> {
+fn import_item(dirs: &DataDirs, d: &Detected, src: &Path, base_real: &Path, from: &ImportSource, report: &mut ImportReport,
+               progress: &dyn Progress) -> Result<()> {
     let staging_parent = dirs.library();
     std::fs::create_dir_all(&staging_parent).map_err(io(&staging_parent, "creating"))?;
     if d.kind == DetectKind::Kiln && src.is_file() && crate::mod_package::is_package(src) {
-        return crate::mod_package::import(dirs, src, from, report);
+        return crate::mod_package::import(dirs, src, from, report, progress);
     }
     let now = crate::util::now_rfc3339();
     let skip = |report: &mut ImportReport, why: String| report.skipped.push(Skipped { path: d.path.clone(), reason: why });
@@ -3690,7 +3691,7 @@ fn import_item(dirs: &DataDirs, d: &Detected, src: &Path, base_real: &Path, from
 }
 
 fn import_detected(dirs: &DataDirs, d: &Detected, base_label: &Path, base_real: &Path, from: &ImportSource, report: &mut ImportReport,
-                   progress: &mut dyn Progress) -> Result<()> {
+                   progress: &mut dyn Progress, refusal: &mut Option<Error>) -> Result<()> {
     if progress.canceled() {
         return Err(Error::new(ErrorCode::Canceled, "canceled"));
     }
@@ -3702,20 +3703,23 @@ fn import_detected(dirs: &DataDirs, d: &Detected, base_label: &Path, base_real: 
     };
     if !d.items.is_empty() {
         for i in &d.items {
-            import_detected(dirs, i, base_label, base_real, from, report, progress)?;
+            import_detected(dirs, i, base_label, base_real, from, report, progress, refusal)?;
         }
         return Ok(());
     }
     progress.report(None, &format!("importing {}", d.path));
+    if progress.canceled() { return Err(Error::new(ErrorCode::Canceled, "canceled")); }
     // a client/ or server/ folder between the drop's root and the mod: which side the drop packed this copy for. A dropped
     // folder's own name counts too (the player dropped server/); an archive's file name does not.
     let mut rel = PathBuf::new();
     if base_label == base_real && let Some(n) = base_real.file_name() { rel.push(n); }
     if let Ok(rest) = Path::new(&d.path).strip_prefix(base_label) { rel.push(rest); }
     let from = &ImportSource { packaged_for: packaged_for(&rel), ..from.clone() };
-    if let Err(e) = import_item(dirs, d, &real, base_real, from, report) {
-        if e.code == ErrorCode::Canceled || crate::quick::is_disk_space_error(&e) {
-            return Err(e);
+    if let Err(e) = import_item(dirs, d, &real, base_real, from, report, progress) {
+        if e.code == ErrorCode::Canceled { return Err(e); }
+        if crate::quick::is_disk_space_error(&e) {
+            if importing_exact() { return Err(e); }
+            refusal.get_or_insert_with(|| e.clone());
         }
         report.skipped.push(Skipped { path: d.path.clone(), reason: e.message });
     }
@@ -3801,10 +3805,19 @@ fn note_user_data(d: &Detected, report: &mut ImportReport) {
 
 fn import_inner(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress) -> Result<ImportReport> {
     let mut report = ImportReport::default();
+    // A bad item must not hide completed imports or keep a smaller sibling from fitting.
+    // Preserve the structured refusal when nothing went in, and keep exact installs strict.
+    let mut refusal = None;
+    let batch = paths.len() > 1 && !importing_exact();
     for p in paths {
+        if progress.canceled() { return Err(Error::new(ErrorCode::Canceled, "canceled")); }
         if is_archive(p) && p.is_file() {
+            if crate::quick::import_is_link(&std::fs::symlink_metadata(p)?) {
+                return Err(Error::new(ErrorCode::Refused, "Links are not mod imports."));
+            }
             std::fs::create_dir_all(dirs.library()).map_err(io(&dirs.library(), "creating"))?;
             progress.report(None, &format!("unpacking {}", file_name(p)));
+            if progress.canceled() { return Err(Error::new(ErrorCode::Canceled, "canceled")); }
             // the archive's digest, taken before it is unpacked: what update checks compare a release with
             let digest = crate::hash::sha256_file(p).ok().map(|x| x.0);
             // Check only the unpack here. Each mod selected for the Library checks its own copy.
@@ -3813,6 +3826,11 @@ fn import_inner(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress)
                 // an archive Kiln can't open (a rar without a tool, a password, a damaged file) is left out with
                 // its reason, and the other paths still go
                 Err(e) if matches!(e.code, ErrorCode::Unsupported | ErrorCode::Parse) => {
+                    report.skipped.push(Skipped { path: p.display().to_string(), reason: e.message });
+                    continue;
+                }
+                Err(e) if batch && !matches!(e.code, ErrorCode::Canceled | ErrorCode::ConsentRequired) => {
+                    refusal.get_or_insert_with(|| e.clone());
                     report.skipped.push(Skipped { path: p.display().to_string(), reason: e.message });
                     continue;
                 }
@@ -3827,7 +3845,7 @@ fn import_inner(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress)
                 continue;
             }
             let (imported, existing) = (report.imported.len(), report.existing.len());
-            import_detected(dirs, &d, p, tmp.path(), &from, &mut report, progress)?;
+            import_detected(dirs, &d, p, tmp.path(), &from, &mut report, progress, &mut refusal)?;
             // Update checks: every entry this archive gave is bound to the archive's digest (updates::receipt). A
             // modpack is not the archive a mod was released as. The import stands whether or not this can be written.
             if d.kind != DetectKind::Modpack
@@ -3839,16 +3857,25 @@ fn import_inner(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress)
         } else {
             // Note: .kiln packages are not unpacked as archives (archive_kind excludes .kiln) and
             // record their package SHA-256 receipt inside mod_package::import.
-            let d = detect(p)?;
+            let d = match detect(p) {
+                Ok(d) => d,
+                Err(e) if batch && crate::mod_package::is_package(p) && !matches!(e.code, ErrorCode::Canceled | ErrorCode::ConsentRequired) => {
+                    refusal.get_or_insert_with(|| e.clone());
+                    report.skipped.push(Skipped { path: p.display().to_string(), reason: e.message });
+                    continue;
+                }
+                Err(e) => return Err(e),
+            };
             note_user_data(&d, &mut report);
             let from = source_of(p, if p.is_dir() { "folder" } else { "file" });
             if d.kind == DetectKind::Unknown && d.items.is_empty() {
                 report.skipped.push(Skipped { path: d.path.clone(), reason: d.reason.clone() });
                 continue;
             }
-            import_detected(dirs, &d, p, p, &from, &mut report, progress)?;
+            import_detected(dirs, &d, p, p, &from, &mut report, progress, &mut refusal)?;
         }
     }
+    if report.imported.is_empty() && report.existing.is_empty() && let Some(e) = refusal { return Err(e); }
     let taken: Vec<LibraryRef> = report.imported.iter().chain(&report.existing).cloned().collect();
     report.outside = crate::outside_mods::among(dirs, &taken);
     progress.report(Some(1.0), &format!("{} imported, {} already there, {} skipped", report.imported.len(), report.existing.len(), report.skipped.len()));

@@ -121,6 +121,18 @@ pub(crate) fn validate_tree_headers(path: &Path, package: Option<&Path>) -> Resu
     validate_tree_inner(path, package, false, None)
 }
 
+/// Only independent file refusals can be skipped. A consent or filesystem check still stops the drop.
+pub(crate) fn check_drop_item(p: &Path, batch: bool, skipped: &mut Vec<Skipped>) -> Result<bool> {
+    match validate_tree_headers(p, crate::mod_package::is_package(p).then_some(p)) {
+        Ok(()) => Ok(true),
+        Err(e) if batch && p.is_file() && (e.code == ErrorCode::Parse || e.detail.as_ref().is_some_and(|d| d.get("importLimit").is_some())) => {
+            skipped.push(Skipped { path: p.display().to_string(), reason: e.message });
+            Ok(false)
+        }
+        Err(e) => Err(e),
+    }
+}
+
 /// Validate all entries, but charge only for files the copy includes.
 pub(crate) fn check_tree_copy(from: &Path, to: &Path, skip: Option<&Path>) -> Result<()> {
     validate_tree_inner(from, None, false, Some((to, skip)))
@@ -383,7 +395,10 @@ enum Ready {
 }
 
 fn ready_now(p: &Path, last: &mut Option<(u64, Option<std::time::SystemTime>)>) -> Ready {
-    let m = match std::fs::metadata(p) {
+    let m = match std::fs::symlink_metadata(p) {
+        Ok(m) if import_is_link(&m) || (!m.is_file() && !m.is_dir()) => {
+            return Ready::Fail(Error::new(ErrorCode::Refused, format!("{}: links and special files are not allowed in a mod", p.display())));
+        }
         Ok(m) => m,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ready::No("not there yet"),
         Err(e) if e.raw_os_error() == Some(32) && cfg!(windows) => return Ready::No("another program holds it"),
@@ -1149,7 +1164,7 @@ fn add_impl(dirs: &DataDirs, install: &GameInstall, paths: &[PathBuf], is_runnin
     let mut files = Vec::new();
     let mut skipped = Vec::new();
     for p in paths {
-        validate_tree_headers(p, crate::mod_package::is_package(p).then_some(p.as_path()))?;
+        if !check_drop_item(p, paths.len() > 1, &mut skipped)? { continue; }
         if p.is_dir() && !is_modpack(p) && contains_modpack(p)? {
             return Err(Error::new(ErrorCode::ConsentRequired, "This folder contains a modpack; install its zip through the consent flow."));
         }

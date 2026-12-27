@@ -227,7 +227,7 @@ pub fn plan_paths_with(dirs: &DataDirs, server: &Path, paths: &[PathBuf], runnin
     let mut skipped = Vec::new();
     let mut packs = Vec::new();
     for p in paths {
-        crate::quick::validate_tree_headers(p, crate::mod_package::is_package(p).then_some(p.as_path()))?;
+        if !crate::quick::check_drop_item(p, paths.len() > 1, &mut skipped)? { continue; }
         if p.is_dir() && crate::quick::is_modpack(p) {
             skipped.push(Skipped { path: p.display().to_string(), reason: "An unpacked modpack folder: drop the modpack's file itself (.kilnpack or \
                 .zip) to put its server-side mods on this server, or add its mods one by one.".into() });
