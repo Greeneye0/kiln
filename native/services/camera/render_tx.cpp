@@ -1003,7 +1003,13 @@ void LocalBackend::on_select(const Renderer& r, uint64_t selection, float* fov) 
         auto& l = ex.level;
         l.lease = shown->lease;
         l.detail = (req.parts & KILN_CAMERA_DETAIL_CENTRE) != 0;
-        l.cut = {bool(req.parts & KILN_CAMERA_CUT_ABOVE), req.cut_above, l.detail ? float(req.detail_centre[1]) : req.cut_above};
+        // A level cut retains its original float reference height. On a ramp
+        // use the actual floor point, or the cut's own anchor without a centre.
+        const bool leaning = req.cut_rise_x || req.cut_rise_z;
+        const double floor = leaning ? req.detail_centre[1] : double(float(req.detail_centre[1]));
+        l.cut = {bool(req.parts & KILN_CAMERA_CUT_ABOVE), req.cut_above, l.detail ? floor : req.cut_above,
+                 req.cut_point_x, req.cut_point_z, req.cut_rise_x, req.cut_rise_z,
+                 l.detail ? req.detail_centre[0] : req.cut_point_x, l.detail ? req.detail_centre[2] : req.cut_point_z};
         l.radius = req.detail_radius;
         if (l.detail) {
             // The mesher's own focus can be the eye on this frame. Prefer the player's

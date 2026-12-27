@@ -21,7 +21,12 @@ struct View {
 };
 struct Cut {
     bool enabled{};
-    float height{}, floor{};
+    float height{};
+    double floor{};
+    double point_x{}, point_z{};
+    float rise_x{}, rise_z{};
+    double floor_x{}, floor_z{};
+    bool operator==(const Cut&) const = default;
 };
 struct Draw {
     View view{};

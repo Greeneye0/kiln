@@ -285,6 +285,7 @@ struct Visit {
     }
 };
 thread_local Visit *named{}, *inside{};
+std::atomic<uint64_t> slope_warning{};
 
 void* primary_view(void* result, void* scene, void* context, void* input, void* target) {
     const auto next = primary.original<ViewFn>();
@@ -298,6 +299,8 @@ void* primary_view(void* result, void* scene, void* context, void* input, void* 
         !guarded_copy(&v.draw.view, v.eye(), view_bytes) ||
         !g_frames.selected_photo(Renderer(g_mem, g_frames.layout(), renderer), v.pin, v.draw))
         return next(result, scene, context, input, target);
+    if (v.draw.cut.enabled && std::hypot(v.draw.cut.rise_x, v.draw.cut.rise_z) > .5f)
+        slope_warning.store(v.settings.lease, std::memory_order_relaxed);
     named = &v;
     auto* answer = next(result, scene, context, input, target);
     named = nullptr;
@@ -343,7 +346,7 @@ void project(void* output, const void* description) {
     }
     level::Projection built{};
     if (!level::project(p, v->draw.view, v->draw.cut, built)) {
-        v->projected = fixed_to_metres(v->draw.view.position[1]) - v->draw.cut.height <= 1;
+        v->projected = level::plane(v->draw.view, v->draw.cut).above <= 1;
         return next(output, description);
     }
     v->projected = true;
@@ -407,7 +410,11 @@ void* bricks(void* object, void* tree, void* focus) {
 }
 
 void warnings() {
-    static uint64_t far_lease{}, large_lease{};
+    static uint64_t far_lease{}, large_lease{}, steep_lease{};
+    if (const auto id = slope_warning.load(std::memory_order_relaxed); id && id != steep_lease) {
+        steep_lease = id;
+        logf(KILN_LOG_WARN, "camera: a cut slope over 0.5 m per metre can hide part of a room.");
+    }
     if (const auto id = distant_warning.load(); id && id != far_lease) {
         far_lease = id;
         logf(KILN_LOG_WARN, "camera: the terrain detail centre is over 400 m from the player or terrain focus. The room may be outside loaded terrain.");
