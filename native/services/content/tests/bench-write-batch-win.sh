@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # kiln-suite: off (a measurement, not a test)
 # Real-Windows benchmark and safety test for kiln.content's write_batch (native/services/content/game.cpp):
-# started in win1's WSL, built and run with Windows' own clang-cl + Ninja (as types/bench-types-profiler-win.sh does).
+# started in WSL on a Windows machine, built and run with Windows' own clang-cl + Ninja (as types/bench-types-profiler-win.sh does).
 # Console programs only; no window opens.
-#   tools/run exec <worktree> --dirty --need wsl --avoid mac1 -- bash native/services/content/tests/bench-write-batch-win.sh [compare|current-only] [base]
+#   bash native/services/content/tests/bench-write-batch-win.sh [compare|current-only] [base]
 set -euo pipefail
-[[ $(uname -r) == *[Mm]icrosoft* ]] || { echo 'this measurement starts in win1 WSL'; exit 2; }
+[[ $(uname -r) == *[Mm]icrosoft* ]] || { echo 'this measurement starts in WSL on Windows'; exit 2; }
 repo=$(cd "$(dirname "$0")/../../../.." && pwd)
 mode=${1:-current-only}
 base=${2:-96dccf60cd6}
