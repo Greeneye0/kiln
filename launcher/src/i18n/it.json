@@ -7647,7 +7647,12 @@
       "removeItem": "Rimuovi {item}",
       "addItem": "Aggiungi {type}",
       "more": "Altro",
-      "less": "Meno"
+      "less": "Meno",
+      "needs": "Solo con {setting}: {value}",
+      "on": "Attivo",
+      "off": "Spento",
+      "changed": "Modificato",
+      "invalid": "Valore non valido"
     },
     "taskProgress": {
       "titleFailed": "{title} fallito",

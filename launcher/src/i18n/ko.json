@@ -7509,7 +7509,12 @@
       "removeItem": "{item} 삭제",
       "addItem": "{type} 추가",
       "more": "더 보기",
-      "less": "간단히"
+      "less": "간단히",
+      "needs": "{setting}: {value}일 때만",
+      "on": "켜짐",
+      "off": "꺼짐",
+      "changed": "변경됨",
+      "invalid": "잘못된 값"
     },
     "taskProgress": {
       "titleFailed": "{title} 실패",

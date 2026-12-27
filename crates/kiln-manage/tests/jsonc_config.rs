@@ -140,8 +140,9 @@ fn write_and_reset() {
     config::write(&t.0, "big-stacks.json", &text).unwrap();
     let d = config::reset(&t.0, "big-stacks.json", Some("limits.multiplier")).unwrap();
     assert!(d.text.contains("\"multiplier\": 2,") && d.text.contains("\"autosave\": \"10m\","));
+    // the snapshot's defaults, also those of a section the file did not have
     let d = config::reset(&t.0, "big-stacks.json", None).unwrap();
-    assert_eq!(d.text, KILN_FILE);
+    assert_eq!(d.text, KILN_FILE.replace("\"legacy\": 7\n", "\"legacy\": 7,\n  \"log\": {\n    \"lines\": 200\n  }\n"));
     // without a snapshot: the member goes (Kiln uses its default), a whole reset deletes the file
     std::fs::write(t.0.join("plain.json"), "{\n  \"a\": 1, // one\n  \"b\": 2\n}\n").unwrap();
     let d = config::reset(&t.0, "plain.json", Some("b")).unwrap();
@@ -329,7 +330,7 @@ fn a_snapshot_only_file_reads_as_its_defaults() {
     assert_eq!(d.text, "");
     assert_eq!(d.values, json!({}));
     assert!(d.errors.is_empty());
-    assert_eq!(d.schema.unwrap().entries.len(), 4);
+    assert_eq!(d.schema.unwrap().entries.len(), 5);
     assert_eq!(config::read(&t.0, "missing.json").unwrap_err().code, ErrorCode::NotFound);
     // an edit then makes the file, as for any other config
     let d = config::set(&t.0, "big-stacks.json", "limits.multiplier", &json!(3)).unwrap();
@@ -383,6 +384,59 @@ fn the_server_reads_flag_round_trips_and_is_absent_when_false() {
     assert_eq!(back["entries"][0]["serverReads"], json!(true));
     assert!(back["entries"][1].get("serverReads").is_none());
     assert!(back["entries"][2].get("serverReads").is_none());
+}
+
+/// `[ShowWhen]`, `[Collapsed]` and a slider's step: what a form needs stays in a snapshot the launcher reads, and is written
+/// back only where it is set.
+#[test]
+fn what_a_setting_needs_and_a_closed_section_round_trip_and_are_absent_when_unset() {
+    let s: SchemaSnapshot = serde_json::from_value(json!({
+        "format": 1, "source": "kiln", "file": "x-client.json", "id": "x-client", "mod": "x", "kind": "client",
+        "sections": [{"path": "look", "collapsed": true, "showWhen": {"path": "on", "values": [true]}}, {"path": "other"}],
+        "entries": [
+            {"path": "on", "type": "bool", "default": true},
+            {"path": "look.motion", "type": "enum", "default": "Still", "options": ["Still", "Fountain", "Cascade"]},
+            {"path": "look.height", "type": "float", "default": 3, "min": 1, "max": 9, "step": 0.5,
+             "showWhen": {"path": "look.motion", "values": ["Fountain", "Cascade"], "greyed": true}}
+        ]
+    }))
+    .unwrap();
+    let back = serde_json::to_value(&s).unwrap();
+    assert_eq!(back["entries"][2]["showWhen"], json!({"path": "look.motion", "values": ["Fountain", "Cascade"], "greyed": true}));
+    assert_eq!(back["entries"][2]["step"], json!(0.5));
+    assert_eq!(back["sections"][0]["showWhen"], json!({"path": "on", "values": [true]}));
+    assert_eq!(back["sections"][0]["collapsed"], json!(true));
+    for (part, i, key) in [("entries", 0, "showWhen"), ("entries", 0, "step"), ("sections", 1, "showWhen"), ("sections", 1, "collapsed")] {
+        assert!(back[part][i].get(key).is_none(), "{part} {i} {key}");
+    }
+}
+
+#[test]
+fn unknown_form_hints_do_not_prevent_reading_or_editing_older_values() {
+    let t = kiln_dir("future-hints");
+    let mut schema: serde_json::Value = serde_json::from_str(&example("config-schema.json")).unwrap();
+    schema["sections"][0]["collapsed"] = json!("sometimes");
+    schema["sections"][0]["showWhen"] = json!({"oneOf": []});
+    schema["entries"][0]["step"] = json!({"small": 2});
+    schema["entries"][0]["showWhen"] = json!({"path": "limits.mode", "values": [{}]});
+    schema["entries"][1]["showWhen"] = json!({"path": "limits.multiplier", "values": []});
+    let file = t.0.join(".schema/big-stacks.json");
+    std::fs::write(&file, schema.to_string()).unwrap();
+    let read = config::read(&t.0, "big-stacks.json").unwrap();
+    assert!(read.errors.is_empty(), "{:?}", read.errors);
+    let snapshot = read.schema.unwrap();
+    assert!(!snapshot.sections[0].collapsed);
+    assert!(snapshot.sections[0].show_when.is_none());
+    assert!(snapshot.entries[0].step.is_none());
+    assert!(snapshot.entries[0].show_when.is_none());
+    assert!(snapshot.entries[1].show_when.is_none());
+    // An older launcher's off-step value is still valid and is left alone by unrelated edits.
+    schema["entries"][0]["step"] = json!(4);
+    std::fs::write(&file, schema.to_string()).unwrap();
+    let edited = config::set(&t.0, "big-stacks.json", "autosave", &json!("4m")).unwrap();
+    assert!(edited.errors.is_empty(), "{:?}", edited.errors);
+    assert_eq!(edited.text, KILN_FILE.replace("\"autosave\": \"5m\"", "\"autosave\": \"4m\""));
+    assert_eq!(std::fs::read_to_string(file).unwrap(), schema.to_string());
 }
 
 /// "Use my settings": a config's values file and its snapshot go from one config folder to another, each atomically; an

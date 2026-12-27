@@ -200,6 +200,67 @@ internal static unsafe class PlatesSettings
         Scene(r, "unified-tweaks", "unified-tweaks/" + inspected, fixture: false);
     }
 
+    // ---- [ShowWhen] and sections that open and close (the shell scenes settings-needs, settings-sections, settings-section-focus) ----
+
+    public enum WaterMotion { Still, Fountain, Cascade }
+
+    public sealed class WaterSection
+    {
+        [Comment("Show this water.")]
+        public bool Enabled { get; set; } = true;
+
+        [Comment("How the water moves.")]
+        public WaterMotion Motion { get; set; } = WaterMotion.Still;
+
+        [Comment("How high the water rises.")]
+        [ShowWhen(nameof(Motion), WaterMotion.Fountain, WaterMotion.Cascade), Range(1, 12, 0.5, Unit = "m")]
+        public float Height { get; set; } = 3;
+
+        [Comment("Water drops around it.")]
+        [ShowWhen(nameof(Motion), WaterMotion.Fountain)]
+        public bool Spray { get; set; } = true;
+
+        [Comment("Make the water glow.")]
+        public bool SelfGlow { get; set; }
+
+        [Comment("How strongly the water glows.")]
+        [ShowWhen(nameof(SelfGlow)), Range(0, 100, 5, Unit = "%")]
+        public int Glow { get; set; } = 40;
+
+        [Comment("How far away it can be seen.")]
+        [Range(20, 200, 10, Unit = "m")]
+        public int ViewDistance { get; set; } = 80;
+    }
+
+    public sealed class WaterConfig
+    {
+        public WaterSection Garden { get; set; } = new();
+        [Collapsed] public WaterSection Harbour { get; set; } = new();
+        [Collapsed] public WaterSection MarketSquare { get; set; } = new();
+        [Collapsed] public WaterSection Courtyard { get; set; } = new();
+        [Collapsed] public WaterSection OldMill { get; set; } = new();
+    }
+
+    /// <summary>A form of five sections of one class, four closed, one of those with a changed setting; <paramref name="caption"/>:
+    /// the section whose caption has the focus (null: the inspected setting's row).</summary>
+    internal static void SectionsScene(PlateRun r, string inspected, string? caption = null, bool picked = false, string? search = null)
+    {
+        Fixture(r);
+        var water = Register<WaterConfig>("water-shows", "Water Shows", Path.Combine(r.Work, "session"));
+        water.TrySet("harbour.motion", "Fountain", out _);
+        if (picked)
+        {
+            water.TrySet("garden.motion", "Fountain", out _);
+            water.TrySet("garden.selfGlow", true, out _);
+        }
+        Scene(r, "water-shows", "water-shows/" + inspected, fixture: false, focus: caption is null ? null : "section:water-shows/" + caption);
+        if (search is not null && KilnShell.Provided(ShellSection.Settings) is PageSettings page)
+        {
+            page.FormTerm = search;
+            r.Settle(4);
+        }
+    }
+
     // ---- settings that hold items (the shell scenes settings-items*; mod API 1.0) ----
 
     public sealed class LootSettings
@@ -453,7 +514,7 @@ internal static unsafe class PlatesSettings
         if (r.MockDir.Length == 0) r.Notes.Add("the mock's folder is not here: the offerings' item slots are empty");
     }
 
-    internal static void Scene(PlateRun r, string? owner, string? inspected, bool fixture = true)
+    internal static void Scene(PlateRun r, string? owner, string? inspected, bool fixture = true, string? focus = null)
     {
         if (fixture) Fixture(r);
         var page = KilnShell.Provided(ShellSection.Settings) as PageSettings;
@@ -472,7 +533,7 @@ internal static unsafe class PlatesSettings
         if (owner is not null && inspected is not null)
         {
             KilnShell.Nav.Push("owner:" + owner);
-            KilnShell.Nav.Focused("field:" + inspected);
+            KilnShell.Nav.Focused(focus ?? "field:" + inspected);
             KilnShell.Nav.PopToRoot();
         }
         Plates.Mouse(-1000, -1000, 0);  // the pointer away: the inspector shows the field the plate inspects

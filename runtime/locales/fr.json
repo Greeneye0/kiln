@@ -2399,7 +2399,8 @@
     "form_none": "Aucun réglage ici ne correspond à « {term} ». Effacez la recherche pour tous les voir.",
     "marker": {
       "restart": "À relancer",
-      "modified": "Modifié"
+      "modified": "Modifié",
+      "error": "Valeur non valide"
     },
     "empty": {
       "title": "Aucun réglage correspondant",
@@ -2411,6 +2412,9 @@
     "general": "Général",
     "now": "Actuellement",
     "applies_next": "S'applique au prochain lancement",
+    "needs": {
+      "line": "Seulement avec {setting} : {value}"
+    },
     "actions": "Actions de {mod}",
     "actions_failed": "Un problème est survenu ici. Le journal du mod dit lequel.",
     "form_failed": "Impossible d'afficher ces réglages : un problème est survenu dans Kiln pendant leur affichage (kiln.log dit lequel). Revenez en arrière et rouvrez-les pour réessayer ; les réglages des autres mods fonctionnent comme avant.",

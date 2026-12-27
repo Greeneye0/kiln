@@ -755,6 +755,19 @@ fn locale_keys_allows_config_keys_without_english_entries() {
     assert_eq!(missing[0].0, Severity::Warning);
     assert!(missing[0].1.contains("config.enabled.name"), "{missing:?}");
 
+    // A star text (a setting in every section) stands for the sections' own keys, in both directions; a file part only for its file.
+    for (name, en, de, gaps) in [
+        ("star", r#"{"config": {"red.enabled": {"name": "Red on"}, "a.b.enabled": {"name": "On"}}}"#, r#"{"config": {"*.enabled": {"name": "An"}}}"#, 0),
+        ("star-en", r#"{"config": {"*.enabled": {"name": "On"}}}"#, r#"{"config": {"red.enabled": {"name": "Rot an"}}}"#, 0),
+        ("star-file", r#"{"config": {"server/red.enabled": {"name": "On"}, "client/red.enabled": {"name": "On"}}}"#, r#"{"config": {"server/*.enabled": {"name": "An"}}}"#, 1),
+        ("star-top", r#"{"config": {"enabled": {"name": "On"}, "red.disenabled": {"name": "Off"}}}"#, r#"{"config": {"*.enabled": {"name": "An"}}}"#, 2),
+        ("star-other", r#"{"config": {"red.enabled": {"description": "Turns it on."}}}"#, r#"{"config": {"*.enabled": {"name": "An"}}}"#, 1),
+    ] {
+        let found = run(name, &[("en.json", en), ("de.json", de)]);
+        assert_eq!(found.len(), usize::from(gaps > 0), "{name}: {found:?}");
+        assert!(gaps == 0 || found[0].1.contains(&format!("no text for {gaps} key(s)")), "{name}: {found:?}");
+    }
+
     // Non-config extra keys still get the typo hint.
     let typo = run("typo", &[
         ("en.json", r#"{"hi": "Hi"}"#),

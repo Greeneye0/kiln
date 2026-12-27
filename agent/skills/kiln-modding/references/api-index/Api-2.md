@@ -1,5 +1,12 @@
 # Api (Kiln.Api): part 2 of 4
 
+## Events.Diagnostics — Handler timings and counters.
+- `static HandlerCalls { get; } -> long` — Handler calls, since the start.
+- `static Handlers { get; } -> IReadOnlyList<EventHandlerInfo>` — Every active handler with its timing, slowest total first.
+- `static Posts { get; } -> long` — Posts that had at least one handler, since the start.
+- `static Queued { get; } -> int` — Events waiting in `Events.Enqueue`'s queue.
+- `static ResetStats() -> void` — Zeroes every handler's timing (not the fault counts).
+
 ## EventSubscription — One handler on the bus.
 - `Active { get; } -> bool` — False once the subscription was removed: disposed, its mod unloaded, or too many faults.
 - `Dispose() -> void` — Unsubscribes the handler.
