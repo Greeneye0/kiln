@@ -99,8 +99,8 @@
     }
   },
   "declared": {
-    "symbols": 3359,
-    "constants": 3244,
+    "symbols": 3361,
+    "constants": 3245,
     "features": 642
   },
   "features": {
@@ -5224,6 +5224,7 @@
     "stages/scene.view": "0xa8",
     "stages/view.aa": "0xf38",
     "stages/view.colour": "0x140",
+    "stages/view.features": "0x10",
     "stages/view.output": "0x180",
     "stages/view.post": "0x1120",
     "stations/action.amount": "0xc",
@@ -9485,6 +9486,7 @@
       "date": "2026-12-26",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
+        "@stages/FeatureWord": "static",
         "@stages/Final": "static",
         "@stages/Glow": "static",
         "@stages/GlowInput": "static",
@@ -9492,6 +9494,7 @@
         "@stages/Predicate": "static",
         "@stages/Primary": "static",
         "@stages/ViewState": "static",
+        "@stages/Visibility": "static",
         "stages/UsesOutput": "static"
       },
       "constants": {
@@ -9499,6 +9502,7 @@
         "stages/scene.view": "static",
         "stages/view.aa": "static",
         "stages/view.colour": "static",
+        "stages/view.features": "static",
         "stages/view.output": "static",
         "stages/view.post": "static"
       },
