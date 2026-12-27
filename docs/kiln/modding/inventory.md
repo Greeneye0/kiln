@@ -792,8 +792,32 @@ private void RegisterCharm(ItemId charm)
   `Unequip` answer `ItemsStatus.Unavailable` (the kit has no checked moves or character saves); test the
   declaration, the filter with `Accepts` and your change handler there, and the moves on a real server.
 
+**A cosmetic slot** (since 1.0; tests only, not yet seen in the game). One call shows the slot's item on the player in place of
+what they wear, which keeps its stats:
+
+```csharp
+var hat = Items.RegisterEquipmentSlot("hat", "Hat", hatItem, StorageFilter.Items(hatItem), group: "Appearance");
+Visuals.SetSlotLook(hat, VisualSlot.Head);
+```
+
+**A slot for a cosmetic glider** (since 1.0; tests only, not yet seen in the game). The wing everybody sees is the glider in this
+slot. Flight, stamina and stats stay those of the glider the player wears. This one line in `OnLoad` of a server mod gives it to
+every player:
+
+```csharp
+Visuals.AddGliderSlot();
+```
+
+All mods share the one slot, so there is never a second. A mod with a [cosmetic glider](cosmetics.md#a-cosmetic-glider) gets it without
+the call. When the last mod that asked for it is gone, the glider goes back to the backpack. Both need
+`<KilnServices>Visuals</KilnServices>` ([rules and what wins](../services/visuals.md#show-an-extra-slots-item-since-10)).
+
+Which event tells of a change: worn is `PlayerEquipmentChangedEvent`, cosmetic is `ExtraEquipmentChangedEvent`. The second comes for the
+glider's slot too, also when a player joins with something in it. It can also come once more with the same item, when Kiln renews the
+slot because a new mod glider arrived while the server runs.
+
 **Effects are up to your mod.** The game still has 20 built-in equipment slots. Extra slots grant no automatic
-stats, perks, appearance or set bonuses and are outside `Items.CaptureSet`. They stay equipped through death.
+stats, perks or set bonuses, show nothing without `Visuals.SetSlotLook`, and are outside `Items.CaptureSet`. They stay equipped through death.
 Each uses one player storage registration and one page. The character's paired save holds the actual item
 record. If the mod goes away or changes its filter, Kiln tries to return eligible items to the backpack,
 logs the return and keeps overflow parked until space is available.

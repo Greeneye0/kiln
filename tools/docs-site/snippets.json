@@ -2,7 +2,7 @@
   "about": "tools/docs-site/snippets.py: how each C# fence of these pages compiles in managed/tests/Kiln.DocSnippets.Tests. Fences count from 1, C# fences only.",
   "pages": {
     "docs/kiln/modding/blast-and-grapple.md": {"cover": "listed", "fences": {"7": {"wrap": "file"}, "8": {"wrap": "file"}}},
-    "docs/kiln/modding/cosmetics.md": {"cover": "listed", "fences": {"2": {"wrap": "method"}}},
+    "docs/kiln/modding/cosmetics.md": {"cover": "listed", "fences": {"2": {"wrap": "method"}, "3": {"wrap": "method"}}},
     "docs/kiln/modding/vfx.md": { "cover": "listed", "fences": {
       "2": { "wrap": "method", "stubs": ["EntityId player"] }
     } },
@@ -259,7 +259,9 @@
       "4": { "wrap": "method", "stubs": ["EntityId player", "EntityId chest", "ItemId flint"] },
       "5": { "wrap": "method", "stubs": ["Player actor", "EntityId chest", "SlotId coatSlot", "SlotId bagSlot"] },
       "6": { "wrap": "method", "stubs": ["EntityId player", "ItemId flint"] },
-      "13": { "wrap": "members" }
+      "13": { "wrap": "members" },
+      "16": { "wrap": "method", "stubs": ["ItemId hatItem"] },
+      "17": { "wrap": "method", "method": "public override void OnLoad()" }
     } },
     "docs/kiln/services/damage-numbers.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "method": "public override void OnLoad()" },
@@ -534,7 +536,8 @@
       "6": { "wrap": "file" },
       "7": { "wrap": "method", "stubs": ["EntityId player"] },
       "8": { "wrap": "members" },
-      "9": { "wrap": "members" }
+      "9": { "wrap": "members" },
+      "10": { "wrap": "method", "stubs": ["ItemId circletItem"] }
     } },
     "docs/kiln/modding/character-overlay.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["EntityId player"] },

@@ -135,6 +135,7 @@ What each part of the look does on a glider:
 - `tweak` wins, as everywhere: a block that sets `equipment.placedEntity` itself keeps that wing.
 - `GliderWing.Set` ([a player's body](player-body.md#turn-a-glider)) and `VisualOverride.Show(VisualSlot.Glider, item)` use the wing the item names, so they work with yours.
 - If the mod is removed, the item becomes a stand-in like any other item of a mod. The wing exists only in flight, so nothing of it is in the save.
+- For a wing that players show over the glider they wear, without stats of its own, make a [cosmetic glider](cosmetics.md#a-cosmetic-glider).
 - To read it back: `Content.ItemData.Get("<mod>.<item>")` has `equipment.placedEntity`, and `Content.Templates.Get("<mod>.<item>.wing")` has `ModelResource.model`. The `wing` entry in the block report says what was made.
 - Not possible yet: another trail, or none. The trail comes from a program on the wing's template, and the look has no field for it.
 - Not seen in a game yet: a mod's wing in flight.

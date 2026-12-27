@@ -370,8 +370,8 @@ public sealed class MyMod : Mod
 | `PlayerActionEndedEvent` | an action finished or was replaced: `Duration`, `Canceled` | no |
 | `PlayerClientActionEvent` | a client sent a versioned command: `Name`, `Payload`, `Version`. Held one step, so the game has not run it yet | **yes** where `CanCancel`: it never runs |
 | `PlayerJumpEvent` | `Type`, `Count`, `IsDoubleJump` | no |
-| `PlayerGlideEvent` | `Started`, `Ended`, `Glider`, `Duration` | no: cancel `ActionGlider` |
-| `PlayerEquipmentChangedEvent` | `Slot`, `Before`, `Now`, `Equipped`. Within 4 steps | no |
+| `PlayerGlideEvent` | `Started`, `Ended`, `Glider` (worn, it flies), `ShownGlider` (the one everybody sees, since 1.0: [worn or shown](visuals.md#worn-or-shown)), `Duration` | no: cancel `ActionGlider` |
+| `PlayerEquipmentChangedEvent` | `Slot`, `Before`, `Now`, `Equipped`. Within 4 steps. Worn only: a cosmetic glider's slot tells with `ExtraEquipmentChangedEvent` | no |
 | `PlayerHotbarChangedEvent` | `Before`, `Now`, `HeldBefore`, `Held`. Within 4 steps | no |
 | `PlayerSelectingAmmoEvent` (Kiln.Items, since 0.2.0-dev.33.23) | the player's game chose an arrow, a spell or bait: `Kind`, `Item` (the client's), `ItemName`, `Carried` (the server's count of it), `Previous`. Held one step, before the game equips it ([below](#choosing-ammunition-since-020-dev3323)) | **yes** where `CanCancel`: the slot keeps `Previous` |
 

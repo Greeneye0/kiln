@@ -193,10 +193,11 @@ From the top:
 1. a local try-on on that client (`SetLocalPreview`, with or without colours);
 2. any mod's override of the slot (`Set`: `Show`, `Hide`, `Recolor`), by priority, then owner id: whatever its priority,
    it wins over item colours;
-3. the item's colours (`SetItemColors`);
-4. the game: the worn piece with its dye.
+3. the item in an extra equipment slot that is shown there ([`SetSlotLook`](#show-an-extra-slots-item-since-10), since 1.0);
+4. the item's colours (`SetItemColors`);
+5. the game: the worn piece with its dye.
 
-Clearing a layer shows the next. Kiln's item-colour entries use the native base layer
+Clearing a layer shows the next. Kiln's entries for extra slots and item colours use the native base layer
 (`KILN_VISUAL_FLAG_BASE_LAYER`), which every entry without it beats.
 
 ### Kiln clients only
@@ -540,6 +541,52 @@ private void Calm(EntityId horse)
   hooked. A change goes over `kiln:visuals_colors` v1 (`required: false`), and a player who joins is sent every coloured
   creature.
 
+## Show an extra slot's item (since 1.0)
+
+Tests only; not yet seen in the game.
+
+An [extra equipment slot](../modding/inventory.md#extra-equipment-slots) of your mod can be a cosmetic slot. One call says where its
+item is shown, and Kiln follows the slot from then on: when a player joins, changes the item, empties the slot or leaves.
+
+```csharp
+var circlet = Items.RegisterEquipmentSlot("circlet", "Circlet", circletItem, StorageFilter.Items(circletItem), group: "Appearance");
+Visuals.SetSlotLook(circlet, VisualSlot.Head);
+
+// for a glider there is one slot for all mods, Kiln's own
+Visuals.AddGliderSlot();
+```
+
+- It works for the five armour slots, `Shield`, `MainHand` and `Glider`. The worn item keeps its stats, and only its look changes.
+- Every `Visuals.Set` of a mod wins over it, whatever its priority. It wins over the colours of the worn item ([precedence](#precedence)).
+  The shown item keeps its own dye and colours.
+- When several extra slots show in the same place, the first one with an item wins, in the order of the character sheet.
+- With nothing worn in that place nothing is shown, unless you pass `VisualOverrideFlags.ApplyWhenEmpty`. Without a worn glider
+  nobody glides, whatever a cosmetic slot holds.
+- A change shows within about half a second. A wing is made when a glide starts, so a new glider shows from the next glide on.
+- The link ends when your mod or the slot's mod unloads, or with `ClearSlotLook`. The item stays in its slot, and what happens to it
+  when a mod goes away is the [extra slots' own rule](player-storage.md#saving-travel-removal-and-trust).
+- Players without Kiln see swapped weapons, shields and gliders of the game too, because the server makes them. Armour shows on Kiln
+  clients only, like every armour override.
+
+`Visuals.AddGliderSlot()` gives every player Kiln's slot for a glider that is only looked at. Call it in `OnLoad` and don't check whether
+another mod did: there is never a second one. It takes any glider, the game's, a mod's or a
+[cosmetic one](../modding/cosmetics.md#a-cosmetic-glider). It stays while at least one mod that asked is loaded. After that the glider goes
+back to the backpack. When the call comes before the services are up it returns null, and Kiln adds the slot as soon as it can:
+read `Visuals.GliderSlot` later. Mods can't point this slot at another place.
+
+### Worn or shown
+
+| Ask | Answer |
+|---|---|
+| `Items.Equipped`, `player.Equipment`, `PlayerGlideEvent.Glider` | the **worn** glider: it flies, with its stats |
+| `PlayerGlideEvent.ShownGlider` | the glider everybody **sees**, whether from the cosmetic slot or a mod's `Visuals.Set`. Same as `Glider` when nothing else is shown |
+| `Visuals.Effective(entity, VisualSlot.Glider)` | the look that wins right now, or null for the worn one. A change in mid-air is here at once, but the open wing keeps its look |
+| `Visuals.GliderSlot?.Equipped(player)` | the glider in the cosmetic slot, shown or not |
+| `GliderWing.Of(entity)` | no item: the turn a mod gave the wing |
+
+Two events tell of a change. Worn: `PlayerEquipmentChangedEvent`. Cosmetic: `ExtraEquipmentChangedEvent`, also when a player joins with
+something in the slot.
+
 ## Replication (`kiln:visuals` v1, `kiln:visuals2`, `kiln:visuals3`, `kiln:visuals4`)
 
 - Opened automatically at startup by `VisualsStartup` as `Network.Channel("kiln:visuals", "1", required: false)`, and
@@ -598,3 +645,5 @@ What a mod sets here, it can read back by the same key (API contract, section 5;
 - `Visuals.SetOverlay` / `ClearOverlay` / `ClearOverlays` → `Visuals.OverlayOf(entity, key)`, `Visuals.OverlaysOf(entity)`.
 - `Visuals.SetLocalOverlayPreview` / `ClearLocalOverlayPreview` → `Visuals.LocalOverlayPreview(key)`.
 - `Visuals.SetModelColors` / `ClearModelColors` → `Visuals.ModelColorsOf(entity)`.
+- `Visuals.SetSlotLook` / `ClearSlotLook` → `Visuals.SlotLookOf(slot)`, `Visuals.SlotLooks`.
+- `Visuals.AddGliderSlot` → `Visuals.GliderSlot`.
