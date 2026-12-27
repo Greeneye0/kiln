@@ -18,6 +18,7 @@
 #include <thread>
 #include <unordered_map>
 
+#include "../../owner_retire.h"
 #include "../program_grow.h"
 #include "../program_ref.h"
 #include "../program_room.h"
@@ -105,6 +106,7 @@ void FakeReg::fresh() {
     map[kVanillaB] = kVanillaBlob;
     count = static_cast<uint32_t>(map.size());
 }
+size_t g_lookups = 0;
 namespace kab {
 Engine E;
 bool read_bytes(const void* p, void* out, size_t n) {
@@ -115,6 +117,7 @@ const uint8_t* get_program(uintptr_t reg, uint32_t id) {
     if (!reg) return nullptr;
     auto* r = reinterpret_cast<FakeReg*>(reg);
     std::lock_guard l(g_reg_mu);
+    ++g_lookups;
     auto it = r->map.find(id);
     return it == r->map.end() ? nullptr : static_cast<const uint8_t*>(it->second);
 }
@@ -678,6 +681,7 @@ int main() {
         report_left();
         CHECK(small.map.size() == 63 && g_left.size() == 19 && kiln_programs() == 61);
         const size_t reads = g_many_reads;
+        const size_t lookups = g_lookups;
         CHECK(reads == 160);  // size and bytes, once each
         for (int i = 0; i < 40; ++i) {
             g_step.fetch_add(3);
@@ -685,6 +689,8 @@ int main() {
             report_left();
         }
         CHECK(g_many_reads == reads && g_name_asks == 2);
+        // Each known entry is checked from the live map and again by the assets scan. No probes for missing ids.
+        CHECK(g_lookups - lookups == 40 * 61 * 2);
         CHECK(g_warnings.size() == warned + 1);
         const std::string line = g_warnings.back();
         for (const char* part : {"the game's list of effect programs is full: 63 of 63 places used", "19 program(s) of mods left out",
@@ -705,6 +711,10 @@ int main() {
         CHECK(g_warnings.size() == warned + 2 && g_warnings.back().find("20 program(s) of mods left out") != std::string::npos &&
               g_warnings.back().find("code-mod 1") != std::string::npos);
 
+        // The same GUID on a reload can name a different program. Never hide a verifier error behind an old refusal.
+        auto broken = extra;
+        broken.resize(sizeof(ProgramHeader));
+        CHECK(mod_register(broken, &w) == KILN_ERR_INVALID_ARGUMENT);
         // the next world, as small, at the same address: the ones Kiln has come back, the same number is left out, one line
         stop_world(0x1000);
         CHECK(g_left.empty() && g_left_n.load() == 0);
@@ -814,6 +824,63 @@ int main() {
         programs_pre();
         programs_pre();
         CHECK(g_left.empty() && live(outside) && live(g_many.back()));
+        // On a live reload the asset that triggered growth may change or disappear before the next Pre.
+        stop_world(0xA200);
+        g_programs.clear();
+        g_program_at.clear();
+        g_grow_fails = nullptr;
+        g_room_ready = true;
+        g_many = {program("first")};
+        static FakeReg reload;
+        reload.cap = 4;
+        g_lookups = 0;
+        start_world(reload, 0xA300, false);
+        programs_pre();
+        CHECK(g_lookups == 2);  // 33.39: the asset scan and add_program, without a third lookup to size a future map
+        const auto old = program("reloaded"), changed = program("reloaded", 42);
+        g_many.push_back(old);
+        CHECK(refresh_programs() == 0 && g_room_due.load());
+        g_many.back() = changed;
+        programs_pre();
+        CHECK(live(changed) && !live(old));
+        // Even if the old header is readable, a different registry must never free it.
+        const int freed = g_frees;
+        g_prog_registry.store(reinterpret_cast<uintptr_t>(&roomy));
+        programs_pre();
+        CHECK(g_frees == freed && g_replaced.empty());
+        g_prog_registry.store(reinterpret_cast<uintptr_t>(&reload));
+        while (reload.count + 1 < reload.cap) CHECK(mod_register(numbered("reload.", reload.count), &w) == KILN_OK && !w);
+        const auto removed = program("removed");
+        g_many.push_back(removed);
+        CHECK(refresh_programs() == 0 && g_room_due.load());
+        g_many.pop_back();
+        const int prior = g_grows;
+        programs_pre();
+        CHECK(!live(removed) && g_grows == prior);
+
+        // A code registration waits for growth once, even across repeated refreshes before that Pre.
+        while (reload.count + 1 < reload.cap) CHECK(mod_register(numbered("again.", reload.count), &w) == KILN_OK && !w);
+        const auto queued = program("queued");
+        CHECK(mod_register(queued, &w) == KILN_OK && w);
+        const size_t allocated = g_allocs->size();
+        for (int i = 0; i < 20; ++i) (void)refresh_programs();
+        CHECK(g_allocs->size() == allocated);
+        programs_pre();
+        CHECK(live(queued));
+
+        // A program that never went in cannot outlive its mod and take the reloaded mod's GUID next world.
+        stop_world(0xA300);
+        g_room_ready = false;
+        const auto gone = program("reload.owner");
+        const auto updated = program("reload.owner", 7);
+        CHECK(add_program(gone.data(), gone.size(), 91, kProgramRegisterSource, &id, err, &w) == KILN_OK && w);
+        start_world(full, 0xA400);
+        CHECK(!live(gone) && !g_left_bytes.empty());
+        kiln::retire::mark(91);
+        stop_world(0xA400);
+        start_world(roomy, 0xA500);
+        CHECK(!live(gone));
+        CHECK(mod_register(updated, &w) == KILN_OK && !w && live(updated));
         g_assets = &assets;
         std::printf("programs_test: a full list is said once, read once and tried again in the next world\n");
     }

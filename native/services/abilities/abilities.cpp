@@ -1619,7 +1619,7 @@ struct PendingProgram {
 std::vector<PendingProgram> g_waiting;  // valid, waiting for natives or for the registry (g_mu)
 
 // since 0.2.0-dev.33.40: the programs this world's list had no place for. Remembered for the registry and its size, so nothing
-// reads, verifies or logs them again until the world or the size changes (a mod can ask for a refresh every few steps). g_mu.
+// reads their assets or logs them again until space opens. A direct registration may supply different bytes. g_mu.
 struct LeftProgram {
     uint8_t guid[16];
     KilnOwner owner;
@@ -1732,6 +1732,7 @@ void left_check(uintptr_t reg) {
     uint64_t cap = 0;
     const bool readable = program_places(reg, &used, &cap);
     if (reg != g_left_reg || cap != g_left_cap || (readable && uint64_t{used} + 1 < cap)) {
+        if (reg != g_left_reg || cap != g_left_cap) g_room_failed.clear();
         left_forget();
         g_room_due.store(true, std::memory_order_relaxed);  // the next Pre tries them (programs_pre)
     }
@@ -1788,6 +1789,8 @@ void free_replaced() {
     std::lock_guard lock(g_mu);
     std::erase_if(g_replaced, [](ReplacedPrograms& o) {
         if (o.pre >= g_pre_seq) return false;
+        // The game can already have destroyed the registry by STOPPING. Never follow a previous registry's pointer.
+        if (o.reg != g_prog_registry.load()) return true;
         std::string why;
         if (program_free_replaced(o, &why)) logi("kiln.abilities: the replaced list of effect programs (%llu bytes) is freed", static_cast<unsigned long long>(o.bytes));
         else logw("kiln.abilities: the replaced list of effect programs (%llu bytes) stays allocated: %s", static_cast<unsigned long long>(o.bytes), why.c_str());
@@ -1933,17 +1936,6 @@ KilnResult add_program(const uint8_t* blob, size_t len, KilnOwner owner, const s
                        std::string& err, bool* waiting) {
     *waiting = false;
     VerifyResult r;
-    if (blob && len >= sizeof(ProgramHeader) && g_left_n.load(std::memory_order_relaxed)) {
-        std::lock_guard lock(g_mu);  // since 0.2.0-dev.33.40: no place for it in this world, known already
-        left_check(g_prog_registry.load());
-        uint32_t id = 0;
-        std::memcpy(&id, blob, 4);
-        if (const auto it = g_left.find(id); it != g_left.end() && std::memcmp(it->second.guid, blob + 4, 16) == 0) {
-            if (out_id) *out_id = id;
-            err = kListFull;
-            return KILN_ERR_INTERNAL;
-        }
-    }
     {
         std::lock_guard lock(g_mu);
         r = verify_program(blob, len, [](uint32_t h) { return argc_of(h); }, [](uint32_t h) { return typed_of(h); });
@@ -1999,6 +1991,13 @@ KilnResult add_program(const uint8_t* blob, size_t len, KilnOwner owner, const s
         *waiting = true;
         return KILN_OK;
     }
+    if (!g_left.empty()) {
+        left_check(reg);
+        if (const auto it = g_left.find(r.id); it != g_left.end() && std::memcmp(it->second.guid, r.guid, 16) == 0) {
+            err = kListFull;
+            return KILN_ERR_INTERNAL;
+        }
+    }
     uint8_t* mem = same ? known->blob : static_cast<uint8_t*>(VirtualAlloc(nullptr, len, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
     if (!mem) {
         err = "out of memory";
@@ -2019,8 +2018,9 @@ KilnResult add_program(const uint8_t* blob, size_t len, KilnOwner owner, const s
     const Put put = put_program(reg, r.id, mem);
     if (put != Put::In) {
         if (!same) VirtualFree(mem, 0, MEM_RELEASE);
-        if (put == Put::Later) {  // the list grows in the world's next Pre, which takes the queue
-            queue_waiting(PendingProgram{std::vector<uint8_t>(blob, blob + len), owner, source, {}});
+        if (put == Put::Later) {  // Pre lists assets anew: a mod can replace or remove one in the meantime
+            if (!source.starts_with("kiln.assets "))
+                queue_waiting(PendingProgram{std::vector<uint8_t>(blob, blob + len), owner, source, {}});
             *waiting = true;
             return KILN_OK;
         }
@@ -2059,6 +2059,7 @@ void declare_program_ref(KilnOwner owner, const void* blob, size_t len, const st
 
 // Retries programs that waited for natives. Tick thread.
 void retry_waiting() {
+    if (!g_in_pre && g_room_due.load(std::memory_order_relaxed)) return;  // still waiting for the same growth
     std::vector<PendingProgram> w;
     {
         std::lock_guard lock(g_mu);
@@ -2066,6 +2067,7 @@ void retry_waiting() {
         w.swap(g_waiting);
     }
     for (auto& p : w) {
+        if (kiln::retire::gone(p.owner)) continue;  // never insert a queued copy for a mod that has unloaded
         uint32_t id = 0;
         std::string err;
         bool waiting = false;
@@ -2079,7 +2081,7 @@ void retry_waiting() {
         // review of INT3a: a mod's program its reference called pending (asked before the world) says what became of it
         if (p.source == kProgramRegisterSource && !(rc == KILN_OK && waiting))
             declare_program_ref(p.owner, p.bytes.data(), p.bytes.size(), program_ref_state(rc == KILN_OK, waiting, g_programs_ready.load(), err));
-        if (left) {
+        if (left && !p.source.starts_with("kiln.assets ")) {
             std::lock_guard lock(g_mu);
             g_left_bytes.push_back(std::move(p));
         }
@@ -2093,6 +2095,12 @@ uint32_t refresh_programs() {  // tick thread
     {
         std::lock_guard lock(g_mu);
         left_check(reg);
+        if (!g_in_pre && g_room_due.load(std::memory_order_relaxed)) {
+            uint32_t used = 0;
+            uint64_t cap = 0;
+            if (program_places(reg, &used, &cap) && uint64_t{used} + 1 >= cap) return 0;
+            g_room_due.store(false, std::memory_order_relaxed);  // there is room already
+        }
     }
     std::vector<KilnAssetKey> keys;
     if (g_assets && g_assets->resource_list && g_assets->resource_read) {
@@ -2101,11 +2109,14 @@ uint32_t refresh_programs() {  // tick thread
         keys.resize(count + 16);
         if (g_assets->resource_list(kTypeImpactProgram, keys.data(), keys.size(), &got) != KILN_OK) got = 0;
         keys.resize(std::min(got, keys.size()));
+    }
+    if (g_in_pre && g_room_ready) {
+        // An upper bound from the lists we already have. A miss in the full map can walk all 2,048 slots.
         std::lock_guard lock(g_mu);
         g_room_need = g_waiting.size();
         for (const auto& k : keys) {
             const uint32_t id = fnv1a(k.guid, 16);
-            g_room_need += !g_vanilla_programs.count(id) && !g_program_at.count(id) && !get_program(reg, id);
+            g_room_need += !g_vanilla_programs.count(id) && !g_program_at.count(id);
         }
     }
     // first what waited for this registry: a program registered again while the world loaded (maybe with new bytes)
@@ -2115,13 +2126,13 @@ uint32_t refresh_programs() {  // tick thread
         std::lock_guard lock(g_mu);
         uint32_t back = 0;
         for (auto& p : g_programs) {
+            if (g_left.count(p.id)) continue;  // left_check retries these once there is room
             // #108: ask the registry, not p.inserted_in: the next world's registry may have the same address
             const uint8_t* live = get_program(reg, p.id);
             if (live == p.blob) {
                 p.inserted_in = reg;
                 continue;
             }
-            if (g_left.count(p.id)) continue;  // no place for it in this world (since 0.2.0-dev.33.40)
             if (live) {
                 if (g_not_back.insert(p.id).second)
                     logw("kiln.abilities: program 0x%08x not re-inserted: this world's ImpactRegistry holds another program with "
