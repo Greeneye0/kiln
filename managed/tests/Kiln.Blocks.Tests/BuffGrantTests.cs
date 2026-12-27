@@ -788,6 +788,23 @@ public sealed class BuffGrantTests
     }
 
     [Fact]
+    public async Task DelayedGrantCannotForgetTheNextDeparturesNote()
+    {
+        var (g, l, a, _) = Setup();
+        g.Stored = [new RejoinNote(Hero, Aura, 0, "old", DateTime.UtcNow)];
+        g.Ends[(Player, Aura)] = g.Now + 550_000;
+        g.PendingRenew = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pending = l.Grant(Player, Aura, S(60), Player, a, endAtRejoin: true);
+        Assert.False(pending.IsCompleted);
+        l.EndAll();
+        var next = Assert.Single(g.Stored);
+        Assert.Equal(a.Info.Id, next.Mod);
+        g.PendingRenew.SetResult(new EntityId(9001));
+        await pending;
+        Assert.Equal(next, Assert.Single(g.Stored));
+    }
+
+    [Fact]
     public void PlaceholderBuffCleanupRemovesOnlyPlaceholderBuffsIncludingPermanentOnes()
     {
         const uint GameBuff = 0x11000001u;

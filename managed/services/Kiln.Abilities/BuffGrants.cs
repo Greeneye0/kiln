@@ -569,8 +569,8 @@ internal sealed class BuffGrants
     };
 
     // A grant on a noted character's buff: the leftover the join brought back (Observe took it for a foreign share) is no share
-    // beyond what the note keeps. The note's key, to forget once the grant's write is staged; null: none
-    private (Guid, uint)? CapLeftover((EntityId Target, uint Id) key, Share s, long now)
+    // beyond what the note keeps. Keep the exact note until the grant's write completes.
+    private Rejoin? CapLeftover((EntityId Target, uint Id) key, Share s, long now)
     {
         ReadRejoins();
         if (_rejoins.Count == 0 || _game.CharacterOf(key.Target) is not { } c || c == Guid.Empty) return null;
@@ -581,12 +581,15 @@ internal sealed class BuffGrants
             throw new InvalidOperationException($"the previous rejoin removal of buff 0x{key.Id:x8} on {key.Target} is still running; retry after it completes");
         var cap = r.Note.KeepMs > 0 ? now + r.Note.KeepMs : -1;
         if (s.ForeignEndMs != Forever && s.ForeignEndMs > cap) s.ForeignEndMs = cap;
-        return r.Cleaning is null ? (c, key.Id) : null;
+        return r.Cleaning is null ? r : null;
     }
 
-    private void Forget((Guid, uint) key)
+    private void Forget(Rejoin expected)
     {
-        if (_rejoins.Remove(key)) SaveRejoins();
+        // A delayed write may finish after another departure created a note for this same character and buff.
+        var key = (expected.Note.Character, expected.Note.BuffId);
+        if (_rejoins.TryGetValue(key, out var current) && ReferenceEquals(current, expected) &&
+            current.Cleaning is null && _rejoins.Remove(key)) SaveRejoins();
     }
 
     // The target leaves (or the world ends) while grants that end at the next join still hold: the buff goes with the
