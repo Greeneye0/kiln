@@ -131,8 +131,65 @@ static void detail_parameters() {
     std::puts("terrain detail: defaults, larger game radii, invalid radii, unbounded request and preserved tail passed");
 }
 
+// XYZ before perspective divide is a ray whose Z is one. The depth used
+// in homogeneous W decides its orientation. Use float operations here as
+// in the shader. Compare with the geometric direction in double precision.
+static void rays() {
+    const auto direction = [](float x, float y, float w) {
+        x /= w;
+        y /= w;
+        const float z = 1.f/w;
+        const float r = 1.f/std::sqrt(x*x + y*y + z*z);
+        return Vec3{x*r,y*r,z*r};
+    };
+    unsigned ordinary{}, corrected{};
+    double max_ordinary{}, max_corrected{}, max_unguarded{};
+    for (float near : {.01f,.1f,2.f}) for (float far : {100.f,1000.f,100000.f})
+        for (float x : {-1.01f,0.f,.875f}) for (float y : {-.618f, .01f, .531f}) {
+            const float w0 = 1.f/far, wd = 1.f/near - w0;
+            const auto original = direction(x,y,w0);
+            for (float d : {0.f,1e-7f,.25f,.5f,.99f,1.f}) {
+                const auto substituted = direction(x,y,w0 + d*wd);
+                max_unguarded = std::max(max_unguarded, length(substituted - original));
+                const float operand = w0 < 0 && d > 0 ? d : 0;
+                max_ordinary = std::max(max_ordinary, length(direction(x,y,w0 + operand*wd) - original));
+                ++ordinary;
+            }
+        }
+    assert(max_ordinary == 0 && max_unguarded < 1e-6);
+    for (int height : {23,40}) for (float slope : {0.f, .25f, -.25f}) {
+        kphoto::View v{};
+        v.position[1] = height * int64_t(kFixedOne);
+        v.fov = float(kPi/3);
+        v.near_plane = .1f;
+        v.far_plane = 1000;
+        v.rotation[0] = v.rotation[3] = std::sqrt(.5f);
+        kphoto::Cut cut{true, 2.6f, 0, 0, 0, slope, -slope};
+        Perspective p{0, 16.f/9, v.near_plane, v.far_plane, v.fov, {}, 0, 1};
+        Projection built{};
+        assert(project(p,v,cut,built));
+        const auto& m = built.description.matrix;
+        const float d = 1 - m[10] - m[14]/height; // pixel at the floor
+        for (auto next : {Vec3{2./(1920*m[0]),0,1},Vec3{0,2./(1080*m[5]),1}}) {
+            const float x = float(next.x), y = float(next.y);
+            const float w0 = (1 - m[10] - x*m[2] - y*m[6])/m[14];
+            const auto original = direction(x,y,w0);
+            assert(original.z < 0 && d > 0 && d < 1);
+            const float operand = w0 < 0 && d > 0 ? d : 0;
+            const auto fixed = direction(x,y,w0 - operand/m[14]);
+            assert(fixed.z > 0);
+            max_corrected = std::max(max_corrected, length(fixed - next * (1/length(next))));
+            ++corrected;
+        }
+    }
+    assert(max_corrected < 1e-6);
+    std::printf("neighbour rays: %u ordinary (guarded %.8g, unguarded %.8g), %u reversed to forward at 23 and 40 m (error %.8g)\n",
+                ordinary,max_ordinary,max_unguarded,corrected,max_corrected);
+}
+
 int main() {
     projection();
     ramp();
     detail_parameters();
+    rays();
 }
