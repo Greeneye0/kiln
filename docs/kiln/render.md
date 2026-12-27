@@ -564,15 +564,15 @@ shader runs. There is no installer for the patch alone. The hooks are installed 
 `vk.cpp`, which a later change could call by itself.
 
 **Switch.** `"ui": {"fogPatch": false}` in `kiln.json`, or `KILN_FOG_PATCH=0` (`KILN_FOG_PATCH=1` turns it on over `kiln.json`; the
-variable wins). On by default, read once at start ([client.md](client.md)). With it off nothing is hooked for the patch and the game
-makes its shader as it always did.
+variable wins). On by default, read once at start ([client.md](client.md)). With it off the game keeps its own fog shader.
+The shared compute hooks still check for voxel shaders while the overlay is on.
 
 ### What it finds
 `native/services/ui/fog_patch.{h,cpp}` is plain C++ with no Windows or Vulkan headers and no data about any one game build. It reads
 a SPIR-V module's words and looks for the shape of that loop:
 - **Which module.** A compute shader with one entry point `cs_main`, a 3D storage image, and the int32 constants 52 (a light's size)
-  and 44 (the offset of `flags`). That test (`candidate`) reads the header and the part before the first function and is all that
-  runs for each of the game's other shaders.
+  and 44 (the offset of `flags`). That test (`candidate`) reads the header and the part before the first function.
+  The voxel matcher shares this pass and considers compute modules between 30,000 and 400,000 bytes.
 - **The flags word F.** An `OpLoad` of a `uint` from `lights[0][(i * 52 + 44) >> 2]`, a runtime array in a StorageBuffer.
 - **The sum S.** An `OpFAdd` of a float3 whose operands are a loop-header `OpPhi` and the radiance R, with S one of that phi's
   incoming values. The loop header must dominate F's block, F's block must dominate S's block (F earlier when in the same block),
