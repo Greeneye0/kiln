@@ -50,7 +50,7 @@ public sealed class SwBodiesMod : Mod
                 new SpawnOptions { Tag = "sw-bodies", Flags = SpawnFlags.Transient | SpawnFlags.NoTrack });
             for (var i = 0; i < 12; i++) await Context.Scheduler.NextTick();
 
-            var sphere = Queries.EntitiesInSphereWith("Enemy01BehaviorState", pos, 20.0);
+            var sphere = Queries.EntitiesInSphereWith("NetworkEnemy", pos, 20.0);
             _ = Queries.GroundBelow(new WorldPosition(pos.X, pos.Y + 4.0, pos.Z), 12.0);
             await Context.Scheduler.NextTick();
             var usage = Queries.RayUsage();
