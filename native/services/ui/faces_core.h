@@ -230,6 +230,89 @@ inline void depth_texel(float px, float py, uint32_t sw, uint32_t sh, uint32_t r
     *tx = static_cast<uint32_t>(std::clamp(fx, 0.0f, static_cast<float>(rw - 1)));
     *ty = static_cast<uint32_t>(std::clamp(fy, 0.0f, static_cast<float>(rh - 1)));
 }
+// Validates sub-pixel render jitter (render pixels, Halton in [-0.5, +0.5]). Unknown, non-finite or |J| > 0.5 -> (0, 0).
+inline void sanitize_jitter(float jx, float jy, float* out_x, float* out_y) {
+    if (std::isfinite(jx) && std::isfinite(jy) && std::fabs(jx) <= 0.5f && std::fabs(jy) <= 0.5f) {
+        *out_x = jx;
+        *out_y = jy;
+    } else {
+        *out_x = 0.0f;
+        *out_y = 0.0f;
+    }
+}
+// Packs jitter in [-0.5, +0.5] into GLSL snorm2x16 scaled by 2 (shader decodes `0.5 * unpackSnorm2x16(p.jitter)`).
+inline uint32_t pack_jitter(float jx, float jy) {
+    sanitize_jitter(jx, jy, &jx, &jy);
+    const auto enc = [](float v) -> uint16_t {
+        const long q = std::lround(static_cast<double>(v) * 2.0 * 32767.0);
+        return static_cast<uint16_t>(static_cast<int16_t>(std::clamp(q, -32767L, 32767L)));
+    };
+    return uint32_t{enc(jx)} | (uint32_t{enc(jy)} << 16);
+}
+inline void unpack_jitter(uint32_t packed, float* out_x, float* out_y) {
+    const auto dec = [](uint16_t bits) -> float {
+        const int16_t s = static_cast<int16_t>(bits);
+        return 0.5f * std::clamp(static_cast<float>(s) / 32767.0f, -1.0f, 1.0f);
+    };
+    *out_x = dec(static_cast<uint16_t>(packed & 0xFFFFu));
+    *out_y = dec(static_cast<uint16_t>(packed >> 16));
+}
+inline float face_alpha_cov(float alpha, float cov, float occluded_alpha) {
+    return alpha * (1.0f + (occluded_alpha - 1.0f) * std::clamp(cov, 0.0f, 1.0f));
+}
+// Covered share (0: free, 1: covered) of an overlay fragment at (px, py) on sw x sh against a rw x rh reverse-Z depth
+// copy captured with sub-pixel jitter (jx, jy). Mirrors faces.frag / scene_surface.frag:
+//  - Compensate the game's projection jitter (+2*jx/W, -2*jy/H -> +jx, +jy in top-down render texels): v = u + J.
+//  - Gather the 4x4 render texels {bx-1..bx+2} x {by-1..by+2} around b = floor(v - 0.5), clamped to the depth bounds.
+//  - Extrapolate the surface's own inverse depth 1/z linearly to each texel's unjittered coordinate (clamped to
+//    [0.5, 2.0] * inv_z so extreme/degenerate gradients stay bounded) and test each texel individually against scene depth.
+//  - Weigh the 16 binary results with the separable 4x4 soft-end box (Box(3)*Box(1): weights [(1-f)/3, 1/3, 1/3, f/3]).
+inline float depth_coverage(const float* depth, uint32_t rw, uint32_t rh, float px, float py, uint32_t sw, uint32_t sh,
+                            float jx, float jy, float inv_z, float d_inv_z_dx, float d_inv_z_dy,
+                            float plane_a, float plane_b, float bias, float bias_rel) {
+    if (!depth || !rw || !rh || !sw || !sh || !(inv_z > 0.0f) || !std::isfinite(inv_z)) return 0.0f;
+    sanitize_jitter(jx, jy, &jx, &jy);
+    const float sx = static_cast<float>(rw) / static_cast<float>(sw);
+    const float sy = static_cast<float>(rh) / static_cast<float>(sh);
+    const float vx = px * sx + jx;
+    const float vy = py * sy + jy;
+    const int bx = static_cast<int>(std::floor(vx - 0.5f));
+    const int by = static_cast<int>(std::floor(vy - 0.5f));
+    const float fx = vx - 0.5f - static_cast<float>(bx);
+    const float fy = vy - 0.5f - static_cast<float>(by);
+    const float gx = std::isfinite(d_inv_z_dx) ? d_inv_z_dx / sx : 0.0f;
+    const float gy = std::isfinite(d_inv_z_dy) ? d_inv_z_dy / sy : 0.0f;
+    const float n = std::min(plane_a, plane_b), f = std::max(plane_a, plane_b);
+    const float inv_lo = inv_z * 0.5f, inv_hi = inv_z * 2.0f;
+    const int max_x = static_cast<int>(rw) - 1, max_y = static_cast<int>(rh) - 1;
+
+    float rows[4] = {};
+    int total = 0;
+    for (int iy = 0; iy < 4; ++iy) {
+        const int ty = std::clamp(by - 1 + iy, 0, max_y);
+        const float du_y = static_cast<float>(ty) + 0.5f - vy;
+        float h[4];
+        for (int ix = 0; ix < 4; ++ix) {
+            const int tx = std::clamp(bx - 1 + ix, 0, max_x);
+            const float d = depth[size_t{static_cast<size_t>(ty)} * rw + static_cast<size_t>(tx)];
+            bool hit = false;
+            if (d > 0.0f) {
+                const float du_x = static_cast<float>(tx) + 0.5f - vx;
+                const float inv_zt = std::clamp(inv_z + gx * du_x + gy * du_y, inv_lo, inv_hi);
+                const float zt = 1.0f / inv_zt;
+                const float zs = n * f / (n + d * (f - n));
+                hit = zt > zs + bias + bias_rel * zt;
+            }
+            h[ix] = hit ? 1.0f : 0.0f;
+            total += hit ? 1 : 0;
+        }
+        rows[iy] = ((1.0f - fx) * h[0] + fx * h[3]) + (h[1] + h[2]);
+    }
+    if (total <= 0) return 0.0f;
+    if (total >= 16) return 1.0f;
+    const float sum = ((1.0f - fy) * rows[0] + fy * rows[3]) + (rows[1] + rows[2]);
+    return std::clamp(sum * (1.0f / 9.0f), 0.0f, 1.0f);
+}
 
 // ---- the depth tap (faces_depth.cpp) -------------------------------------------------------------------------------
 
@@ -253,9 +336,12 @@ inline constexpr size_t kTapHeader = 8;    // kiln-game-value: sigdb upscale/cli
 inline constexpr size_t kInMax = 0x100;    // kiln-game-value: not a game value: how far Kiln reads into the upscaler inputs at most
 inline constexpr uint64_t kTapMagic = 0x3145434146444B4CULL;  // "LKDFACE1" in memory order (Kiln's, not the swap's)
 
+inline constexpr size_t kInJitterBytes = 9;  // kiln-game-value: sigdb upscale/client.DlssFlushCall (jitter x/y floats at +0, +4 and valid byte at +8)
+
 // How many bytes of the upscaler inputs the tap reads (each field's end).
 inline size_t inputs_read(const TapLayout& l) {
-    const int64_t ends[] = {l.in_depth + 16, l.in_render + 8, l.in_near + 4, l.in_far + 4, l.in_color >= 0 ? l.in_color + 16 : 0};
+    const int64_t ends[] = {static_cast<int64_t>(kInJitterBytes), l.in_depth + 16, l.in_render + 8, l.in_near + 4, l.in_far + 4,
+                            l.in_color >= 0 ? l.in_color + 16 : 0};
     return static_cast<size_t>(*std::max_element(std::begin(ends), std::end(ends)));
 }
 inline bool small_offset(int64_t v, int64_t max) { return v >= 0 && v <= max; }
@@ -335,12 +421,15 @@ inline bool tap_room(uintptr_t write, uintptr_t end) { return end >= write && en
 // no use of the depth there, so the tap does nothing.
 inline bool upscaler_on(uint8_t state) { return state != 0; }
 
-// One frame's depth: the render size (the depth texture's used part), the planes, the texture's size and format.
+// One frame's depth: the render size (the depth texture's used part), the planes, the texture's size and format, and
+// the frame's validated sub-pixel render jitter (render pixels in [-0.5, +0.5], else 0).
 struct DepthFrame {
     uint32_t render_w = 0, render_h = 0, tex_w = 0, tex_h = 0;
     float near_plane = 0, far_plane = 0;
+    float jitter_x = 0, jitter_y = 0;
 };
-inline bool depth_frame(uint32_t rw, uint32_t rh, float plane_a, float plane_b, uint32_t tw, uint32_t th, uint32_t format, DepthFrame* out) {
+inline bool depth_frame(uint32_t rw, uint32_t rh, float plane_a, float plane_b, uint32_t tw, uint32_t th, uint32_t format, DepthFrame* out,
+                        float jx = 0.0f, float jy = 0.0f) {
     if (!rw || !rh || rw > tw || rh > th || tw > 16384 || th > 16384) return false;
     if (!std::isfinite(plane_a) || !std::isfinite(plane_b) || plane_a <= 0 || plane_b <= 0 || plane_a == plane_b) return false;
     if (format != VK_FORMAT_R32_SFLOAT) return false;  // D32 on the first frame after a set-up (B0): that frame is skipped
@@ -350,6 +439,7 @@ inline bool depth_frame(uint32_t rw, uint32_t rh, float plane_a, float plane_b, 
     out->tex_h = th;
     out->near_plane = std::min(plane_a, plane_b);
     out->far_plane = std::max(plane_a, plane_b);
+    sanitize_jitter(jx, jy, &out->jitter_x, &out->jitter_y);
     return true;
 }
 
