@@ -29,6 +29,7 @@ internal sealed class RenderFakeState
     public readonly List<Req> All = [];
     public readonly Dictionary<ulong, (ulong Owner, ulong Revision, ulong Submitted,
         uint Stage, uint Depth, uint Motion, int Priority)> Meshes = [];
+    public readonly Dictionary<ulong, FakeTerrain> Regions = [];
     public readonly HashSet<uint> GameHighlights = [];
     public readonly HashSet<uint> NoModel = [];
     public uint Setting;  // 0 game-first, 1 mods-first, 2 off
@@ -56,9 +57,9 @@ internal sealed unsafe class RenderFake : IKitFake
         if (_table == null)
         {
             // the whole 1.0 table; what the kit does not answer stays null, and Kiln.Ui and Kiln.Visuals say so
-            var v2 = (RenderNative.TableV2*)NativeMemory.AllocZeroed((nuint)sizeof(RenderNative.TablePhotos));
+            var v2 = (RenderNative.TableV2*)NativeMemory.AllocZeroed((nuint)sizeof(RenderNative.TableTerrain));
             var t = &v2->Base;
-            t->Header = new ServiceHeader { Size = (uint)sizeof(RenderNative.TablePhotos), Version = 6 };  // other v7-v9 features remain absent
+            t->Header = new ServiceHeader { Size = (uint)sizeof(RenderNative.TableTerrain), Version = 6 };  // other v7-v9 features remain absent
             t->GetStatus = &Status;
             t->AcquireFrames = &AcquireFrames;
             t->Release = &Release;
@@ -81,10 +82,12 @@ internal sealed unsafe class RenderFake : IKitFake
             ((RenderNative.TableMeshes*)v2)->MeshDraw = &DrawMesh;
             ((RenderNative.TableMeshes*)v2)->MeshRead = &ReadMesh;
             ((RenderNative.TableMaterials*)v2)->MeshMaterial = &Material;
+            ((RenderNative.TableTerrain*)v2)->TerrainWatch = &FakeTerrain.Watch;
+            ((RenderNative.TableTerrain*)v2)->TerrainRead = &FakeTerrain.Read;
             _table = v2;  // process lifetime
         }
         KitBackend.Instance.RegisterTable(Service, (nint)_table);
-        FakeTables.Features([OutlineRow, RenderTextureFake.Row]);
+        FakeTables.Features([OutlineRow, RenderTextureFake.Row, FakeTerrain.Observer, FakeTerrain.Refresh]);
         FakeTables.Offline(CameraRow, "the game's camera is not modelled by the test kit's fake of kiln.render");
     }
 
@@ -108,6 +111,7 @@ internal sealed unsafe class RenderFake : IKitFake
         lock (st.Lock)
         {
             st.Meshes.Clear();
+            st.Regions.Clear();
             foreach (var r in st.All)
                 if (r.State != Ended) EndReq(r, World);
         }
@@ -126,6 +130,8 @@ internal sealed unsafe class RenderFake : IKitFake
             "Offline: the game's highlight itself, RenderFrameEvent's drawing (the draw functions do nothing; Render.Available " +
             "is false without kiln.ui) and the camera (render.camera)."));
         rows.Add(RenderTextureFake.Coverage);
+        rows.Add(new CoverageRow("Terrain regions", CoverageKind.RecordingFake, [Service, FakeTerrain.Observer, FakeTerrain.Refresh],
+            "Render.WatchTerrain records the box, capacity and refresh. KilnHarness.SupplyTerrainChunk copies a grid into matching watches. No game workers or actual remeshing."));
         rows.Add(new CoverageRow("Scene meshes", CoverageKind.RecordingFake, [Service],
             "Render.DrawMesh records the owner and revision. The next step marks that revision drawn. No camera, pixels or GPU."));
     }
