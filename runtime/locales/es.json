@@ -1665,6 +1665,11 @@
       "hint": "Prueba con otro nombre de mod o de ajuste.",
       "clear": "Borrar búsqueda"
     },
+    "needs": {
+      "line": "Solo se usa mientras {setting} esté en {value}",
+      "or": "{first} o {last}",
+      "more": "{first}, {last}"
+    },
     "reset": {
       "button": "Restablecer valores",
       "ask": {

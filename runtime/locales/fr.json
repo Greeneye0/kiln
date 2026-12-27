@@ -1663,6 +1663,11 @@
       "hint": "Essayez un autre nom de mod ou de réglage.",
       "clear": "Effacer la recherche"
     },
+    "needs": {
+      "line": "Utilisé seulement quand {setting} est sur {value}",
+      "or": "{first} ou {last}",
+      "more": "{first}, {last}"
+    },
     "reset": {
       "button": "Valeurs par défaut",
       "ask": {

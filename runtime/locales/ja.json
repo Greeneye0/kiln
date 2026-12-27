@@ -1647,6 +1647,11 @@
       "hint": "別の Mod 名か設定名で試してください。",
       "clear": "検索を消す"
     },
+    "needs": {
+      "line": "{setting}が{value}のときだけ使われます",
+      "or": "{first}または{last}",
+      "more": "{first}、{last}"
+    },
     "reset": {
       "button": "既定値に戻す",
       "ask": {

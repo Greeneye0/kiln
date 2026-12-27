@@ -1663,6 +1663,11 @@
       "hint": "Tente outro nome de mod ou de ajuste.",
       "clear": "Limpar busca"
     },
+    "needs": {
+      "line": "Só é usado enquanto {setting} estiver em {value}",
+      "or": "{first} ou {last}",
+      "more": "{first}, {last}"
+    },
     "reset": {
       "button": "Restaurar padrões",
       "ask": {

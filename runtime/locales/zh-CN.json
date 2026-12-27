@@ -1647,6 +1647,11 @@
       "hint": "试试其他模组名或设置名。",
       "clear": "清除搜索"
     },
+    "needs": {
+      "line": "仅在{setting}为{value}时使用",
+      "or": "{first}或{last}",
+      "more": "{first}、{last}"
+    },
     "reset": {
       "button": "恢复默认",
       "ask": {

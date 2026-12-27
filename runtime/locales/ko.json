@@ -1647,6 +1647,11 @@
       "hint": "다른 모드 이름이나 설정 이름을 입력해 보세요.",
       "clear": "검색 지우기"
     },
+    "needs": {
+      "line": "{setting} 설정이 {value}일 때만 사용됩니다",
+      "or": "{first} 또는 {last}",
+      "more": "{first}, {last}"
+    },
     "reset": {
       "button": "기본값으로 재설정",
       "ask": {

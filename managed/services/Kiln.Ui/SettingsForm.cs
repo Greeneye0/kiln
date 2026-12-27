@@ -96,6 +96,19 @@ internal sealed record SettingField
     /// <summary>The caption of the group it starts or belongs to; null: the owner's first, uncaptioned group.</summary>
     public string? Section { get; init; }
 
+    /// <summary>The section's own name, the same in every language ("lights-client/fountain"); null: its caption is.</summary>
+    public string? SectionId { get; init; }
+
+    /// <summary>The section is closed until the player opens it ([Collapsed]).</summary>
+    public bool SectionStartsClosed { get; init; }
+
+    /// <summary>The config that answers whether the setting is used now ([ShowWhen]), and its path there; null: always used.</summary>
+    public (ConfigFile File, string Path)? Needs { get; init; }
+
+    /// <summary>It is not used now: <see cref="Locked"/> says what it needs. The page's own (PageSettings.Dressed), never an
+    /// owner's.</summary>
+    public bool Unused { get; init; }
+
     public SettingControl Kind { get; init; }
 
     public object? Value { get; init; }
@@ -663,6 +676,31 @@ internal static class SettingsText
         _ => v as string ?? "",
     };
 
+    /// <summary>What a setting that is not used now needs: "Only used while Motion is Fountain or Cascade", in the form's words.
+    /// <paramref name="by"/>: the setting it depends on; null: the form does not show it (its key in words).</summary>
+    public static string Needs(SettingField? by, ConfigCondition needs)
+    {
+        var words = needs.Values.Select(v => NeededValue(by, v)).Distinct(StringComparer.Ordinal).ToArray();
+        var value = words[0];
+        for (var i = 1; i < words.Length; i++)
+            value = KilnText.T(i == words.Length - 1 ? "settingspage.needs.or" : "settingspage.needs.more", ("first", value), ("last", words[i]));
+        return KilnText.T("settingspage.needs.line", ("setting", by?.Label ?? Humanize(needs.Path)), ("value", value));
+    }
+
+    private static string NeededValue(SettingField? by, object value)
+    {
+        object shown = value switch
+        {
+            bool or string => value,
+            Enum => value.ToString() ?? "",
+            TimeSpan t => ConfigScreens.FormatDuration(t),
+            _ when by is { Kind: SettingControl.Slider } => Convert.ToDouble(value, CultureInfo.InvariantCulture),
+            _ => Convert.ToString(value, CultureInfo.InvariantCulture) ?? "",
+        };
+        var words = by is not null ? Value(by, shown) : shown is bool on ? KilnText.T(on ? "settingspage.on" : "settingspage.off") : (string)shown;
+        return words.Length > 0 ? words : "\"\"";
+    }
+
     /// <summary>"40–240 m": the range with the unit once; a soft end says that values past it are allowed.</summary>
     public static string Range(SettingField f)
     {
@@ -763,11 +801,15 @@ internal static class ConfigFields
             var readOnly = ConfigScreens.ReadOnly(f);
             var words = SettingsWords.Of(f);
             var caption = files.Count > 1 || captionFiles ? words.File() ?? FileCaption(f) : null;
+            (string? Path, bool Closed) section = (null, false);
             foreach (var e in entries)
             {
                 var key = Key(f, e);
                 if (key == skip) continue;
-                fields.Add(Field(f, e, readOnly, caption, words));
+                var dot = e.Path.LastIndexOf('.');
+                if (dot > 0 && (section.Path is not { } p || p.Length != dot || !e.Path.StartsWith(p, StringComparison.Ordinal)))
+                    section = (e.Path[..dot], f.StartsClosed(e.Path[..dot]));
+                fields.Add(Field(f, e, readOnly, caption, words) with { SectionStartsClosed = dot > 0 && section.Closed });
             }
         }
         // an entry outside every section, among sectioned ones, would read as part of the section drawn before it
@@ -805,6 +847,8 @@ internal static class ConfigFields
             Description = words.Description(e),
             Note = ConfigScreens.ServerReads(e),
             Section = section,
+            SectionId = f.Id + "/" + (dot > 0 ? e.Path[..dot] : ""),
+            Needs = e.ShowWhen.Count > 0 ? (f, e.Path) : null,
             Kind = kind,
             Value = ToSetting(e, kind, shown),
             Default = e.Default is null ? null : ToSetting(e, kind, ConfigScreens.Display(e, e.Default)),

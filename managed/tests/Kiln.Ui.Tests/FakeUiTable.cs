@@ -64,7 +64,11 @@ internal static unsafe class FakeUiTable
     public static Action? OnEndChild;
     /// <summary>Optional observer for SetKeyboardFocusHere calls (focus-restore tests).</summary>
     public static Action<int>? OnFocusKeyboardHere;
-    private static bool _lastWasField;
+    /// <summary>Optional observer for Selectable calls: it gets the label and answers whether the row was pressed.</summary>
+    public static Func<string, bool>? OnSelectable;
+    /// <summary>The selectable with this label has the focus.</summary>
+    public static string? FocusedSelectable;
+    private static bool _lastWasField, _lastFocused;
 
     public sealed class Backend : IKilnBackend
     {
@@ -228,6 +232,7 @@ internal static unsafe class FakeUiTable
         var size = it->Size;
         *it = _lastWasField ? Item : default;
         it->Size = size;
+        if (_lastFocused) it->Focused = 1;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -253,7 +258,13 @@ internal static unsafe class FakeUiTable
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static byte SelectableEx(NativeStr label, byte selected, uint flags, float w, float h) { _lastWasField = false; return 0; }
+    private static byte SelectableEx(NativeStr label, byte selected, uint flags, float w, float h)
+    {
+        _lastWasField = false;
+        var id = label.ToString();
+        _lastFocused = FocusedSelectable is not null && FocusedSelectable == id;
+        return OnSelectable?.Invoke(id) == true ? (byte)1 : (byte)0;
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void Int(int n) => OnFocusKeyboardHere?.Invoke(n);
@@ -387,6 +398,9 @@ internal static unsafe class FakeUiTable
     public static void Free()
     {
         StatusError = "";
+        OnSelectable = null;
+        FocusedSelectable = null;
+        _lastFocused = false;
         // the tests free the tables they put here right after this: a backend still installed must not hand them out
         Other.Clear();
         var table = Table;

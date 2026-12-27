@@ -1665,6 +1665,11 @@
       "hint": "Versuche einen anderen Mod- oder Einstellungsnamen.",
       "clear": "Suche leeren"
     },
+    "needs": {
+      "line": "Gilt nur, solange {setting} auf {value} steht",
+      "or": "{first} oder {last}",
+      "more": "{first}, {last}"
+    },
     "reset": {
       "button": "Auf Standard zurücksetzen",
       "ask": {
