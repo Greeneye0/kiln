@@ -43,8 +43,6 @@ struct Row {
 
 struct StaticHint {
     uint32_t entity = 0;
-    bool pos_checked = false;
-    bool has_position = false;
     double position[3] = {};
 };
 
@@ -91,7 +89,7 @@ public:
     // window_begin with incremental static-drop hints: `static_hints` names non-player entities whose identity is
     // unchanged since the current published table (same world_epoch, neither retired nor reborn). Their cached Row is
     // reused without re-sampling unless they also appear in `wanted` or are absent from the published table; if
-    // `pos_checked` is set, the hint's position replaces the cached position. `reborn` names entities in `wanted` whose
+    // reused, the hint's live position replaces the cached position. `reborn` names entities in `wanted` whose
     // numeric id was freshly emplaced (forces a new life_serial even if SpawnTime matches). When every row is identical
     // to the published table for the same epoch, the existing Table is kept without allocating a new one.
     bool rebuild(uint64_t epoch, uint64_t step, std::vector<uint32_t>& wanted,
@@ -150,11 +148,8 @@ public:
             const Row* cached = prev ? prev->find(h.entity) : nullptr;
             if (cached && !is_player_id(h.entity)) {
                 Row r = *cached;
-                if (h.pos_checked) {
-                    r.has_position = h.has_position ? 1u : 0u;
-                    if (h.has_position) std::memcpy(r.position, h.position, sizeof r.position);
-                    else std::memset(r.position, 0, sizeof r.position);
-                }
+                r.has_position = 1;
+                std::memcpy(r.position, h.position, sizeof r.position);
                 scratch_.push_back(r);
                 return;
             }

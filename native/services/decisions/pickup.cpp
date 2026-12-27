@@ -251,35 +251,17 @@ void discover(uint64_t epoch, uint64_t step, std::vector<uint32_t>& wanted,
     // a full scan). Receivers: the live players; a spawned character as receiver is
     // named by the interest itself (decisions.cpp adds those ids).
     const KilnWorldApi* world = host::world();
-    static std::vector<pickup::PlayerLocation> player_locs;  // world thread only
-    player_locs.clear();
-    bool all_players_located = (g_players && g_players->list);
     if (g_players && g_players->list) {
-        KilnPlayer players[32];
+        KilnPlayer players[32]{};
         uint32_t n = 0;
         for (auto& pl : players) pl.size = sizeof pl;
-        if (g_players->list(0, players, 32, &n) == KILN_OK || n > 0) {
-            if (n > 32) all_players_located = false;
-            for (uint32_t i = 0; i < std::min<uint32_t>(n, 32); ++i) {
-                if (players[i].state != KILN_PLAYER_IN_GAME || !players[i].entity) continue;
-                wanted.push_back(players[i].entity);
-                if (players[i].flags & KILN_PLAYER_HAS_POSITION) {
-                    player_locs.push_back({players[i].position.x, players[i].position.y, players[i].position.z});
-                } else {
-                    KilnVec3 pos{};
-                    if (world->position(players[i].entity, &pos) == KILN_OK)
-                        player_locs.push_back({pos.x, pos.y, pos.z});
-                    else
-                        all_players_located = false;
-                }
-            }
-        }
+        g_players->list(0, players, 32, &n);  // even a partial list can name receivers
+        for (uint32_t i = 0; i < std::min<uint32_t>(n, 32); ++i)
+            if (players[i].state == KILN_PLAYER_IN_GAME && players[i].entity) wanted.push_back(players[i].entity);
     }
 
-    const bool any_exposures = g_exposures.size() != 0;
     struct LivePorts {
         const KilnWorldApi* world;
-        bool any_exposures;
         int32_t read_changes(uint64_t* ep, uint64_t* cur, KilnWorldEntityChange* out, uint32_t cap, uint32_t* n) const {
             if (!g_changes || !g_changes->read) {
                 if (n) *n = 0;
@@ -303,11 +285,9 @@ void discover(uint64_t epoch, uint64_t step, std::vector<uint32_t>& wanted,
             return true;
         }
         uint64_t exposure_misses() const { return g_exposures.stats.misses.load(std::memory_order_relaxed); }
-        bool has_exposure(uint32_t entity) const { return any_exposures && g_exposures.has_exposure(entity); }
     };
-    LivePorts ports{world, any_exposures};
-    const auto current = host::table();
-    g_discovery.update(epoch, step, *current, player_locs, all_players_located, ports, wanted, static_hints, reborn_ids);
+    LivePorts ports{world};
+    g_discovery.update(epoch, step, ports, wanted, static_hints, reborn_ids);
 }
 
 void window_begin(uint64_t epoch, uint64_t step) {

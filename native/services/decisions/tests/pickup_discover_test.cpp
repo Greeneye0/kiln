@@ -83,6 +83,7 @@ struct FakeWorld {
     kw::entity_changes::Log changes;
     bool use_change_feed = false;
     bool find_unavailable = false;
+    bool list_unavailable = false;
     uint64_t epoch = 1;
     uint64_t step = 1;
     uint32_t background_entities = 20000;  // entities without PickupItemZone
@@ -253,6 +254,7 @@ int32_t KILN_CALL ch_read(uint64_t* epoch, uint64_t* cursor, KilnWorldEntityChan
 }
 
 KilnResult KILN_CALL p_list(uint32_t, KilnPlayer* out, uint32_t cap, uint32_t* out_count) {
+    if (g_fw_ptr->list_unavailable) return KILN_ERR_UNAVAILABLE;
     const uint32_t n = static_cast<uint32_t>(g_fw_ptr->players.size());
     if (out_count) *out_count = n;
     for (uint32_t i = 0; i < std::min(n, cap); ++i) out[i] = g_fw_ptr->players[i];
@@ -408,7 +410,7 @@ void test_static_drops_and_dynamic_events(bool with_feed) {
     CHECK(t0->rows.size() == 501);  // 500 drops + 1 player
     CHECK(t0->find(2000) != nullptr && t0->find(2499) != nullptr);
 
-    // Let drops settle past the 60-step recent-move window
+    // Cross one audit before measuring.
     for (int i = 0; i < 65; ++i) run_step();
     fw.reset_counts();
 
@@ -422,7 +424,7 @@ void test_static_drops_and_dynamic_events(bool with_feed) {
                 (unsigned long long)fw.pos_reads, (unsigned long long)fw.table_publishes);
     CHECK(fw.find_calls == (with_feed ? 1u : 100u));
     CHECK(fw.spawn_reads == (with_feed ? 600u : 50100u));  // one audit plus the player, or full sampling
-    CHECK(fw.pos_reads <= (with_feed ? 2500u : 50100u));
+    CHECK(fw.pos_reads == 50100u);  // Position is the step-start position, even after an instant move.
     CHECK(fw.table_publishes == 0);                       // nothing changed (base: 100)
 
     // 1. Drop appears in THIS VERY STEP
@@ -559,6 +561,25 @@ void test_rescan() {
     CHECK(host::table()->find(2002) && !host::table()->find(2001));
 }
 
+void test_far_drop_moves_to_player(bool roster_fails) {
+    using namespace kiln::decisions;
+    FakeWorld fw;
+    setup_service(fw, true);
+    fw.add_player(1, 10, 1, 0, 0, 0);
+    for (uint32_t i = 0; i < 100; ++i) fw.add_drop(3000 + i, 100, 500 + i, 0, 0);
+    for (int i = 0; i < 130; ++i) run_step();
+    const auto old = host::table();
+    fw.list_unavailable = roster_fails;
+    for (auto& [id, e] : fw.entities)
+        if (e.has_zone) e.pos.x = 1;
+    run_step();
+    const auto table = host::table();
+    CHECK(std::all_of(table->rows.begin(), table->rows.end(), [](const Row& row) {
+        return row.key.entity == 1 || row.position[0] == 1;
+    }));
+    CHECK(old->find(3000) && old->find(3000)->position[0] == 500);
+}
+
 void test_budget_overflow_and_recovery() {
     FakeWorld fw;
     setup_service(fw, /*with_change_feed=*/true);
@@ -585,6 +606,8 @@ int main() {
     test_static_drops_and_dynamic_events(true);
     test_feed_resync_suspend_and_unsubscribe();
     test_rescan();
+    test_far_drop_moves_to_player(false);
+    test_far_drop_moves_to_player(true);
     test_budget_overflow_and_recovery();
     std::printf("pickup_discover_test: %d PASS, %d FAIL\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

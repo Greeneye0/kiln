@@ -423,10 +423,6 @@ public:
         std::lock_guard lock(m_);
         return map_.size();
     }
-    bool has_exposure(uint32_t drop) const {
-        std::lock_guard lock(m_);
-        return map_.find(drop) != map_.end();
-    }
     // A copy of one exposure (tests, diagnostics); false when the drop has none.
     bool get(uint32_t drop, Exposure* out) const {
         std::lock_guard lock(m_);

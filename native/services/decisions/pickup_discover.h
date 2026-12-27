@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.decisions: incremental walk-over drop discovery and bounded movement checks, with nothing of Windows in it.
+// kiln.decisions: incremental walk-over drop discovery and step-start position checks, with nothing of Windows in it.
 //
 // Why: calling world->find("PickupItemZone") at 60 Hz walks every entity in the world's entity map (~22,500 entities,
 // ~1 ms/step) even when zero drops exist or nothing changed. Instead:
@@ -9,15 +9,11 @@
 //   - Audit even a quiet feed: game programs can add or remove a zone on a live entity without going through
 //     kiln.world. With no observers use the original scan: an explicit id can replace another entity without
 //     changing either the entity count or next_id.
-//   - Known drops stay cached across steps. Every drop's Row remains in the published Table (so even an instant player
-//     teleport onto a far drop is held on step 0), while position checks run every step for near/recently-moved/exposed
-//     drops (and all drops when <= kAlwaysCheckMax or any player's position is unknown) and round-robin for stationary
-//     far drops (> 64 m from all players). Reborn IDs and post-rollback/post-resync drops are always full-sampled.
+//   - Only identity can be cached. A far drop can move onto a stationary player, and the pickup event
+//     promises its position at the start of this step, even when no player locations are available.
 #pragma once
 #include <algorithm>
-#include <cmath>
 #include <cstdint>
-#include <cstring>
 #include <vector>
 
 #include "../world/kiln_world_changes_internal.h"
@@ -25,18 +21,9 @@
 
 namespace kiln::decisions::pickup {
 
-struct PlayerLocation {
-    double x = 0, y = 0, z = 0;
-};
-
 class Discovery {
 public:
     static constexpr uint64_t kAuditSteps = 60;
-    static constexpr size_t kAlwaysCheckMax = 32;
-    static constexpr double kNearRadius = 64.0;
-    static constexpr double kNearRadiusSq = kNearRadius * kNearRadius;
-    static constexpr uint64_t kRecentMoveSteps = 60;
-    static constexpr size_t kFarChecksPerStep = 16;
 
     void reset() {
         synced_ = false;
@@ -45,7 +32,6 @@ public:
         change_epoch_ = 0;
         change_cursor_ = 0;
         last_misses_ = 0;
-        far_cursor_ = 0;
         zones_.clear();
     }
 
@@ -55,16 +41,12 @@ public:
     //   bool has_zone(uint32_t entity);
     //   bool position(uint32_t entity, double pos[3]);
     //   uint64_t exposure_misses();
-    //   bool has_exposure(uint32_t entity);
     template <class Ports>
-    void update(uint64_t epoch, uint64_t step, const Table& current_table,
-                const std::vector<PlayerLocation>& player_locs, bool all_players_located,
-                Ports& ports, std::vector<uint32_t>& wanted,
+    void update(uint64_t epoch, uint64_t step, Ports& ports, std::vector<uint32_t>& wanted,
                 std::vector<StaticHint>& static_hints, std::vector<uint32_t>& reborn_ids) {
         const uint64_t misses = ports.exposure_misses();
         bool need_full = !synced_ || world_epoch_ != epoch || misses != last_misses_ ||
                          step < last_full_ || step - last_full_ >= kAuditSteps;
-        bool using_feed = false;
 
         if (!need_full) {
             events_.clear();
@@ -77,8 +59,7 @@ public:
                 rc = ports.read_changes(&change_epoch_, &change_cursor_, buf, 256, &n);
             }
             if (rc == KILN_WORLD_CHANGES_OK) {
-                using_feed = true;
-                apply_events(step, ports);
+                apply_events(ports);
             } else {
                 need_full = true;
             }
@@ -89,7 +70,7 @@ public:
             change_epoch_ = 0;
             change_cursor_ = 0;
             uint32_t dummy = 0;
-            using_feed = ports.read_changes(&change_epoch_, &change_cursor_, nullptr, 0, &dummy) != KILN_WORLD_CHANGES_INACTIVE;
+            ports.read_changes(&change_epoch_, &change_cursor_, nullptr, 0, &dummy);
 
             if (found_.empty()) found_.resize(1024);
             uint32_t count = 0;
@@ -119,84 +100,23 @@ public:
                 zones_.reserve(uniq);
                 for (size_t i = 0; i < uniq; ++i) {
                     if (found_[i] == 0) continue;
-                    zones_.push_back(Zone{found_[i], true, false, 0});
+                    zones_.push_back(Zone{found_[i]});
                 }
             }
-            far_cursor_ = 0;
         }
         last_misses_ = misses;
 
-        if (zones_.empty()) return;
-
-        const bool table_valid = current_table.world_epoch == epoch;
-        const bool check_all = !all_players_located || zones_.size() <= kAlwaysCheckMax;
-        size_t far_budget = check_all ? 0 : kFarChecksPerStep;
-        const size_t total = zones_.size();
-        if (far_cursor_ >= total) far_cursor_ = 0;
-        const size_t rr_start = far_cursor_;
-        size_t rr_checked = 0;
-
-        for (size_t idx = 0; idx < total; ++idx) {
-            Zone& z = zones_[idx];
-            const Row* cached = table_valid ? current_table.find(z.entity) : nullptr;
-            if (z.dirty || !cached) {
+        for (Zone& z : zones_) {
+            StaticHint h{};
+            h.entity = z.entity;
+            if (z.dirty || !ports.position(z.entity, h.position)) {
                 wanted.push_back(z.entity);
                 if (z.reborn) reborn_ids.push_back(z.entity);
                 z.dirty = false;
                 z.reborn = false;
-                continue;
-            }
-
-            bool check_pos = check_all || !cached->has_position ||
-                             (step >= z.moved_step && step - z.moved_step < kRecentMoveSteps) ||
-                             ports.has_exposure(z.entity) ||
-                             near_any(cached->position, player_locs);
-            if (!check_pos && far_budget > 0) {
-                // Round-robin selection across stationary far drops: check the kFarChecksPerStep indices
-                // starting at rr_start (wrapping around total).
-                const size_t dist = idx >= rr_start ? idx - rr_start : (total - rr_start) + idx;
-                if (dist < kFarChecksPerStep) {
-                    check_pos = true;
-                    --far_budget;
-                    ++rr_checked;
-                }
-            }
-
-            if (check_pos) {
-                if (!using_feed) {
-                    // Without exact birth/retire hooks, full-sample checked drops so SpawnTime catches balanced ID reuse
-                    // even if entity_count and next_id happened not to move.
-                    wanted.push_back(z.entity);
-                } else {
-                    double pos[3]{};
-                    if (ports.position(z.entity, pos)) {
-                        if (!cached->has_position || pos[0] != cached->position[0] || pos[1] != cached->position[1] ||
-                            pos[2] != cached->position[2]) {
-                            z.moved_step = step;
-                        }
-                        StaticHint h{};
-                        h.entity = z.entity;
-                        h.pos_checked = true;
-                        h.has_position = true;
-                        std::memcpy(h.position, pos, sizeof pos);
-                        static_hints.push_back(h);
-                    } else {
-                        // Entity disappeared or lost CurrentTransform: full-sample it.
-                        wanted.push_back(z.entity);
-                        z.moved_step = step;
-                    }
-                }
             } else {
-                StaticHint h{};
-                h.entity = z.entity;
-                h.pos_checked = false;
-                h.has_position = cached->has_position != 0;
-                if (h.has_position) std::memcpy(h.position, cached->position, sizeof h.position);
                 static_hints.push_back(h);
             }
-        }
-        if (!check_all && total > 0) {
-            far_cursor_ = (rr_start + (rr_checked > 0 ? kFarChecksPerStep : 1)) % total;
         }
     }
 
@@ -205,18 +125,7 @@ private:
         uint32_t entity = 0;
         bool dirty = true;
         bool reborn = false;
-        uint64_t moved_step = 0;
     };
-
-    static bool near_any(const double pos[3], const std::vector<PlayerLocation>& players) {
-        for (const auto& p : players) {
-            const double dx = pos[0] - p.x;
-            const double dy = pos[1] - p.y;
-            const double dz = pos[2] - p.z;
-            if (dx * dx + dy * dy + dz * dz <= kNearRadiusSq) return true;
-        }
-        return false;
-    }
 
     void erase_zone(uint32_t entity) {
         if (zones_.empty()) return;
@@ -225,20 +134,19 @@ private:
         if (it != zones_.end() && it->entity == entity) zones_.erase(it);
     }
 
-    void upsert_zone(uint32_t entity, bool reborn, uint64_t step) {
+    void upsert_zone(uint32_t entity, bool reborn) {
         auto it = std::lower_bound(zones_.begin(), zones_.end(), entity,
                                    [](const Zone& z, uint32_t e) { return z.entity < e; });
         if (it != zones_.end() && it->entity == entity) {
             it->dirty = true;
             if (reborn) it->reborn = true;
-            it->moved_step = step;
         } else {
-            zones_.insert(it, Zone{entity, true, reborn, step});
+            zones_.insert(it, Zone{entity, true, reborn});
         }
     }
 
     template <class Ports>
-    void apply_events(uint64_t step, Ports& ports) {
+    void apply_events(Ports& ports) {
         if (events_.empty()) return;
         born_.clear();
         added_.clear();
@@ -256,7 +164,7 @@ private:
             std::sort(born_.begin(), born_.end());
             born_.erase(std::unique(born_.begin(), born_.end()), born_.end());
             for (uint32_t e : born_) {
-                if (ports.has_zone(e)) upsert_zone(e, /*reborn=*/true, step);
+                if (ports.has_zone(e)) upsert_zone(e, /*reborn=*/true);
                 else erase_zone(e);
             }
         }
@@ -265,7 +173,7 @@ private:
             added_.erase(std::unique(added_.begin(), added_.end()), added_.end());
             for (uint32_t e : added_) {
                 if (std::binary_search(born_.begin(), born_.end(), e)) continue;
-                if (ports.has_zone(e)) upsert_zone(e, /*reborn=*/false, step);
+                if (ports.has_zone(e)) upsert_zone(e, /*reborn=*/false);
             }
         }
     }
@@ -276,7 +184,6 @@ private:
     uint64_t change_epoch_ = 0;
     uint64_t change_cursor_ = 0;
     uint64_t last_misses_ = 0;
-    size_t far_cursor_ = 0;
     std::vector<Zone> zones_;
     std::vector<KilnEntity> found_;
     std::vector<KilnWorldEntityChange> events_;
