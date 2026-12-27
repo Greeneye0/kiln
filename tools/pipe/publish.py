@@ -80,7 +80,7 @@ def excuse(accepts, earlier=None):
             return {"reason": old["reason"], "by": old["by"]}
         if result["verdict"] != "FAIL" or not findings:
             return None
-        lines, reasons = [x for x in accepts if x["check"] == result["step"]], []
+        lines, reasons = [x for x in accepts if x["check"] == result["step"] and "file" in x], []
         for f in findings:
             line = next((x for x in lines if (x["file"], x["finding"]) == said(f)), None)
             if line is None:
@@ -96,18 +96,36 @@ def said(finding):
     return finding.get("file"), " ".join(finding["message"].split())
 
 
+def in_words(x):
+    """An [[accept]] table for a person to read."""
+    return f"{x['check']}: " + (f"{x['file']}: " if x.get("file") else "") + (f"{x['finding']}: " if x["finding"] else "") + x["reason"]
+
+
+FULL = ("check:full", "check:changed")
+
+
 def accept(pipe, a):
-    """`pipe accept STEP --release VERSION`: one [[accept]] line for each thing the check found."""
+    """`pipe accept STEP --release VERSION`: one [[accept]] line for each thing the check found. For a step of the full check it is one line with the step's
+    key: the run is not repeated for it, and with any other input the line says nothing."""
     if not is_version(a.release):
         raise PipeError(f"--release {a.release}: not a version")
-    all_ = runs_.Runs(pipe.places()[1])
-    run = all_.find(a.run) if a.run else next((r for r in all_.all() if r.result(a.step)), None)
+    runs = sorted((r for place in run_folders(pipe) for r in runs_.Runs(place).all()), key=lambda r: os.stat(f"{r.path}/plan.json").st_mtime_ns, reverse=True)
+    if a.run:   # by name; the start of one is enough when no other begins like it
+        runs = [r for r in runs if r.name == a.run] or [r for r in runs if r.name.startswith(a.run)]
+        if len(runs) != 1:
+            raise PipeError(f"{'several runs are' if runs else 'no run is'} called {a.run!r}")
+    run = next((r for r in runs if r.result(a.step)), None)
     r = run and run.result(a.step)
     if not r:
         raise PipeError(f"no run has a result of {a.step}: pipe run release:{a.release} first")
     if r["verdict"] != "FAIL":
-        raise PipeError(f"{a.step} is {r['verdict']} in run {run.name}: only a red check gets an [[accept]] line")
-    found = [said(f) for f in r["findings"] if f.get("file")]
+        raise PipeError(f"{a.step} is {r['verdict']} in run {run.name}: only a red check gets an [[accept]] line" +
+                        (f". An unsure one is accepted in its run: pipe accept {a.step} --run {run.name} --reason …" if r["verdict"] == "UNSURE" else ""))
+    if run.plan()["target"] in FULL:
+        first = min(r["findings"], key=lambda f: not f.get("file"), default={"message": f"exit {r['exit']}"})
+        found = [("key", r["key"], re.sub(r"(?<![\w./:])/(?:[^\s/:()]+/)+", "", said(first)[1]))]   # the line is public: no folder of a machine is in it
+    else:
+        found = [("file", *said(f)) for f in r["findings"] if f.get("file")]
     if not found:
         raise PipeError(f"{a.step} names no file in what it found, and an exception names one: mend what it found")
     with pipe.Loaded([]) as l:
@@ -117,16 +135,16 @@ def accept(pipe, a):
             text = f.read()
     except FileNotFoundError:
         raise PipeError(f"{release.data_path(a.release)} does not exist") from None
-    old, new = [(x["file"], x["finding"]) for x in release.parse_data(text, a.release)["accept"] if x["check"] == a.step], []
+    old, new = [(k, x[k], x["finding"]) for x in release.parse_data(text, a.release)["accept"] if x["check"] == a.step for k in ("file", "key") if k in x], []
     for f in found:
         old.remove(f) if f in old else new.append(f)
     quoted = lambda s: json.dumps(s, ensure_ascii=False)
-    text = text.rstrip("\n") + "\n" + "".join(f"\n[[accept]]\ncheck = {quoted(a.step)}\nfile = {quoted(f)}\nfinding = {quoted(words)}\nreason = {quoted(' '.join(a.reason.split()))}\n"
-                                              for f, words in new)
+    text = text.rstrip("\n") + "\n" + "".join(f"\n[[accept]]\ncheck = {quoted(a.step)}\n{k} = {quoted(f)}\nfinding = {quoted(words)}\nreason = {quoted(' '.join(a.reason.split()))}\n"
+                                              for k, f, words in new)
     release.parse_data(text, a.release)
     formats.write_atomic(path, text.encode())
     print(f"{len(new)} [[accept]] written into {release.data_path(a.release)} for {a.step}{'' if new else ': all were there already'}\n" +
-          "".join(f"  {f}: {words}\n" for f, words in new) +
+          "".join(f"  {f if k == 'file' else f'key {f[:12]} of run {run.name}'}: {words}\n" for k, f, words in new) +
           f"commit it, then pipe run release:{a.release} again")
     return 0
 
@@ -172,7 +190,7 @@ def worded(tree, version):
         raise PipeError(f"the words of the commits could not be looked at: {told.get('message') or r.stdout[-300:]}")
     found, text = [said(f) for f in told.get("findings", [])], read(release.data_path(version))
     for x in release.parse_data(text, version)["accept"] if found and text else ():
-        if x["check"] == step and (x["file"], x["finding"]) in found:
+        if x["check"] == step and (x.get("file"), x["finding"]) in found:
             found.remove((x["file"], x["finding"]))
     return found
 
@@ -201,7 +219,7 @@ def plan(pipe, a):
         if data.get("channels"):
             print(f"Kiln {version} for {', '.join(data['channels'])}, API {data['api']}: \"{data['headline']}\"")
         for x in data["accept"]:
-            print(f"accepted {x['check']}: {x['file']}: {x['finding']}: {x['reason']}")
+            print(f"accepted {in_words(x)}")
         if data.get("unchecked"):
             print(f"goes without its full check, if that is missing: {data['unchecked']}")
         code = EXIT["FAIL"] if faults or words else 0
@@ -439,7 +457,7 @@ def before_build(l, runs):
     d, tree = l.release, l.tree
     out = [f"FAULT    {path}: {text}" for path, text in faults_of(tree, d["version"])] or [f"{release.data_path(d['version'])}, the notes and every place that names the version are in order"]
     out.append(f"Kiln {d['version']} for {', '.join(d['channels'])}, API {d['api']}: \"{d['headline']}\"")
-    out += [f"accepted {x['check']}: {x['file']}: {x['finding']}: {x['reason']}" for x in d["accept"]]
+    out += [f"accepted {in_words(x)}" for x in d["accept"]]
     out += [f"goes without its full check, if that is missing: {d['unchecked']}"] if d["unchecked"] else []
     out += [f"sign-off {s['name']}: {s['file']}, asked for before go" for s in d["sign_off"]]
     out.append(holds(l)(None) or "nothing holds it")
@@ -836,7 +854,7 @@ def describe(state):
         (prepared and waits, "WAITS FOR A SIGN-OFF"),
         (prepared, "READY"),
         (True, "BEING PREPARED")) if true)
-    accepted = [{k: x[k] for k in ("check", "file", "finding", "reason")} for x in r["release"]["accept"]] if r else []
+    accepted = [{k: x.get(k, "") for k in ("check", "file", "finding", "reason")} for x in r["release"]["accept"]] if r else []
     accepted += [{"check": s["step"], "file": "", "finding": "", "reason": f"{s['accepted']['reason']} ({s['accepted']['by']})"} for s in (r or {"steps": []})["steps"]
                  if s["accepted"] and s["accepted"]["by"] != release.BY_DATA]
     return {"schema": release.SCHEMA, "version": state.version, "answer": answer, "receipt": n["receipt"], "made": r and r["made"], "commit": r and r["commit"],
@@ -861,7 +879,7 @@ def status(a):
     for x in d["sign_off"]:
         print(f"  sign-off  {x['name']}: {'OPEN: ' + x['open'] if x['open'] else x['file'] + ' is there'}")
     for x in d["accepted"]:
-        print(f"  accepted  {x['check']}: {x['file'] + ': ' + x['finding'] + ': ' if x['file'] else ''}{x['reason']}")
+        print(f"  accepted  {in_words(x)}")
     go = f"pipe go {v} --receipt {(d['receipt'] or '')[:12]}"
     following = {"NOT PREPARED": f"pipe run release:{v} --input release=DIR --input image=DIR --input symbols=DIR",
                  "BEING PREPARED": f"pipe run release:{v} …, the same command again goes on",

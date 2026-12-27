@@ -11,6 +11,7 @@ import unittest
 
 from tests.world import OLD, V, World, put, read, run
 
+import formats
 import known
 import release
 
@@ -194,6 +195,31 @@ exit 1
             put(f"{run_}/journal.jsonl", '{"schema":1,"t":"2026-12-25T00:00:00Z","ev":"done","verdict":"PASS","exit":0,"wall_s":1}\n')
         brought("check-full-1", "check:full", 3)
         self.assertIn("pipe check --full: check-full-1: its door ended it with 3", self.w.pipe("run", f"release:{V}", *self.w.inputs()).out)
+
+        def red(name, *steps):
+            """A full check of another machine in which these were red, with only "exit 1" to say about it."""
+            run_, t = f"{self.w.base}/runs-of-the-door/{name}", "2026-12-25T00:00:00Z"
+            brought(name, "check:full", 1, steps=[{"step": s, "kind": "check"} for s in ("fine", *steps)])
+            put(f"{run_}/journal.jsonl", "".join(json.dumps({"schema": 1, "t": t, **e}) + "\n" for e in (
+                *({"ev": "end", "step": s, "key": 64 * "a", "verdict": "FAIL" if s in steps else "PASS", "wall_s": 1, "message": ""} for s in ("fine", *steps)),
+                {"ev": "done", "verdict": "FAIL", "exit": 1, "wall_s": 1, "message": ""})))
+            for s in steps:
+                put(f"{run_}/steps/{s.replace('/', '~')}/result.json", json.dumps(formats.new_result(step=s, key=64 * "a", verdict="FAIL", exit=1, findings=[
+                    {"message": "stale (/home/runner/runs/one/docs/index):"}, *([{"file": "docs/a.md", "message": "docs/a.md:3: no\n such thing"}] if s == "tests/two" else [])])))
+        # one line in the data file for a red step of exactly that run, and the check is not repeated. All that is red needs its line
+        red("check-full-1", "tests/one", "tests/two")
+        for step, words, then in (("tests/one", "stale (index):", "check-full-1: tests/two was FAIL, and nothing says who accepted that"), ("tests/two", "docs/a.md:3: no such thing", "")):
+            r = self.w.pipe("accept", step, "--run", "check-full-1", "--release", V, "--reason", "a busy machine")
+            self.assertEqual(0, r.code, r.out)
+            self.assertIn("1 [[accept]] written", r.out)
+            self.assertIn(f'check = "{step}"\nkey = "{64 * "a"}"\nfinding = "{words}"\nreason = "a busy machine"\n', read(f"{self.w.kiln}/{release.data_path(V)}"))
+            self.w.commit(f"{step} is accepted")
+            r = self.w.pipe("run", f"release:{V}", *self.w.inputs())
+            self.assertIn(then or "not green there, and accepted: tests/two was FAIL: a busy machine", r.out)
+            self.assertEqual(1 if then else 0, r.code, r.out)
+        self.assertIn("accepted  tests/one: stale (index):: a busy machine", self.w.pipe("status", V).out)
+        self.assertIn("0 [[accept]] written", self.w.pipe("accept", "tests/one", "--release", V, "--reason", "again").out)
+        shutil.rmtree(f"{self.w.base}/runs-of-the-door/check-full-1")
         brought("check-full-2", "check:full", 0)
         r = self.w.pipe("run", f"release:{V}", *self.w.inputs())
         self.assertNotIn("nobody knows of these", r.out)
@@ -338,6 +364,30 @@ class Proved(unittest.TestCase):
         os.remove(f"{places[0]}/g-touched/plan.json")
         os.rmdir(f"{places[0]}/g-touched")
         self.assertEqual({full: "f-full", touched: "ef-gone"}, {r["asked"]: r["run"] for r in known.before_freeze(l, built, V, places)[0]})
+        # a line with the step's key: a red full run counts when the file has one for everything that is red in it, and nothing in it is left open
+        self.w.data(accept=f'\n[[accept]]\ncheck = "y"\nkey = "{64 * "a"}"\nfinding = "exit 1"\nreason = "known"\n')
+        self.w.commit("y is accepted by its key")
+        l.tree.commit = self.w.git("rev-parse", "HEAD")
+        shutil.rmtree(f"{places[1]}/f-full")
+        for n in ("a-red", "ee-red"):
+            shutil.rmtree(f"{places[0]}/{n}")
+
+        def ended(step, verdict="FAIL", key="a", state="ended"):
+            return {"step": step, "state": state, "verdict": verdict, "key": 64 * key}
+        door = {"trust": "release", "exit": 1}
+        for steps, more, why in (([ended("y", key="b")], {}, "its answer is FAIL"), ([ended("y"), ended("z")], {}, "z was FAIL, and nothing says who accepted that"),
+                                 ([ended("y"), ended("z", "UNSURE")], {}, "z was UNSURE, and nothing says who accepted that"),
+                                 ([ended("y"), ended("z", state="skipped"), ended("w", state="waiting")], {}, "z and 1 more never ran in it"),
+                                 ([ended("y")], {"door": {**door, "exit": 5}}, "its door ended it with 5"), ([ended("y")], {"answer": "STOPPED"}, "its answer is STOPPED"),
+                                 ([ended("y")], {"door": {**door, "trust": ""}}, "it was no run for a release"), ([ended("y")], {}, "")):
+            with self.subTest(why):
+                made("fa-red", "check:full", place=1, ended=[ended("x", "PASS"), *steps], **{"answer": "FAIL", "door": door, **more})
+                found, open_ = known.before_freeze(l, built, V, places)
+                rows = [r["excused"] for r in found if r["run"] == "fa-red"]
+                self.assertEqual([] if why else [[{"step": "y", "verdict": "FAIL", "reason": "known"}]], rows)
+                self.assertTrue(not why or [x for x in open_[full] if x.startswith(f"fa-red: {why}")], open_)
+        made("f-full", "check:full", place=1, door={"trust": "release", "exit": 0})
+        shutil.rmtree(f"{places[1]}/fa-red")
         # nobody ran the second one: the full run counts for it, if it has every check that was touched
         put(f"{self.w.kiln}/pipeline/checks/long.toml", '''schema = 1
 [check.long]

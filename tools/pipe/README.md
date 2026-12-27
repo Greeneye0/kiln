@@ -529,6 +529,9 @@ name this release. It says what it can't take back, and ends with 2 when the bui
 
 **Exceptions** name one check, one file, one finding in the check's own words, and a reason. Anything else that the check finds in that file is red as before, and so are the same words
 a second time. `pipe accept STEP --release VERSION --reason "…"` writes one for each thing that a red check found. Read them before you commit them.
+**A red step of the full check** (`pipe check --full`, or `--base vLAST`) gets one line with `key` in place of `file`: `pipe accept STEP --run RUN --release VERSION --reason "…"`. It stands for that step
+with exactly those inputs, whatever it found, so the run counts as it is and is not repeated. It counts only when every red step in it has such a line, whoever was unsure was accepted, and nothing was
+left out behind a red one. The checks of the finished folder never take a line with a key.
 What one red try found and the next one did not has to be in a line too. A check that was cut off, crashed, or was red once without a finding is never accepted this way.
 
 **In a step's script**, `publish-lib.sh` gives the release (`$V $API $BUILD $TOP $CHANNELS …`), the private values (`$P_host_root` for `host.root`) and `need host.root`, which ends
@@ -541,7 +544,7 @@ that a release asks for before it is built: `pipe check --full`, and `pipe check
 They run on other machines, whose runs are found in the folders of `build.runs` in the private file. Without a green one on the commit that was built, or on a later one of the release,
 `pipe run release:VERSION` ends red before anything is signed, and says what the newest runs lack and how to start one (`build.check`). A release that has to go without says why in its data file:
 `unchecked = "…"`; that line is in the receipt. A run on this machine counts only with `PIPE_TRUST=release`. What was red in such a run and accepted
-(by a person, the quarantine, or an `[[accept]]` that the data file still has) is said, and is in the receipt as `excused`. `checked` is `[{run, target, commit, steps}]`:
+(by a person, the quarantine, or an `[[accept]]` that the data file still has; for a red step, one with its key) is said, and is in the receipt as `excused`. `checked` is `[{run, target, commit, steps}]`:
 the runs that saw the folder whole, one for the checks and one for the labs, or one alone; if a run made the folder, its `steps` are the whole way there from the sources. `steps` are those of `publish-checks`. `commit` was built, `top` was checked and is pushed; `release` is
 the data file; `go` says who may say go; each row of `steps` has `step kind key digest takes verdict class image env began wall_s built reused_from accepted` (`takes`: the digest of the part, where a step takes only a part of
 another's outputs), each row of `files` and `inputs.NAME`
