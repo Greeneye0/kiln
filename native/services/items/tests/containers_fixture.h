@@ -42,7 +42,7 @@ Result12* __fastcall slot(Result12* out, void* tx, uint64_t dst, uint64_t src, i
     uint32_t dw[3], sw[3];
     std::memcpy(dw, d, 12), std::memcpy(sw, s, 12);
     if (!sw[1]) return out;
-    if (mode == 0 && dw[1] && dw[0] != sw[0]) {
+    if (mode == 0 && dw[1] && (dw[0] != sw[0] || dw[2] != sw[2])) {
         std::memcpy(d, sw, 12), std::memcpy(s, dw, 12);
         out->value = sw[1];
         return out;
@@ -50,7 +50,7 @@ Result12* __fastcall slot(Result12* out, void* tx, uint64_t dst, uint64_t src, i
     if (mode == 1) return fake_amount(out, tx, dst, src, static_cast<uint16_t>((sw[1] + 1) / 2));
     return fake_transfer(out, tx, dst, src, mode);
 }
-// A quick stack or move all that asks for stacks the hook did not hide: the slot transfer answers "nothing moved".
+// A whole transfer that asks for stacks the hook did not hide.
 uint64_t g_inside_src = 0, g_inside_dst = 0;
 uint8_t g_inside_error = 0xff;
 uint32_t g_inside_value = 0xff;
@@ -59,6 +59,12 @@ Result12* __fastcall whole_with_slot(Result12* out, void* tx, uint32_t, uint32_t
     fns::slotTransfer::invoke_for_test(&r[0], tx, g_inside_dst, g_inside_src, 0);
     g_inside_error = r[0].error, g_inside_value = r[0].value;
     std::memset(out, 0, 12);
+    return out;
+}
+
+Result12* __fastcall quick_with_slot(Result12* out, void* tx, uint32_t, uint32_t, void*) {
+    whole_with_slot(out, tx, 0, 0, 0, 0);
+    out->error = g_inside_error;
     return out;
 }
 
@@ -155,6 +161,9 @@ void slot_routes() {
           "containers: iron dragged out onto wood: the wood would go in, no swap");
     check(g.drag(s(B, 0), s(P, 3)) && count_at(P, 3) == 30 && told().empty(), "containers: iron out onto a free slot");
     check(count_world() == all, "containers: swaps lose nothing");
+    put(B, 3, SWORD, 1, 501), put(P, 5, SWORD, 1, 502);
+    check(!g.drag(s(B, 3), s(P, 5)) && pide_at(B, 3) == 501 && pide_at(P, 5) == 502 && told_once(B, SWORD),
+          "containers: swapping different swords of one kind also puts a sword in");
     put(B, 1, WOOD, 5), put(P, 4, IRON, 8), all = count_world();
     check(g.drag(s(B, 1), s(P, 4)) && item_at(P, 4) == WOOD && item_at(B, 1) == IRON && told().empty() && count_world() == all,
           "containers: wood that was already inside comes out against iron");
@@ -219,6 +228,11 @@ void whole_routes() {
     check(g.move_all(A, B) && !g_inside_error && !g_inside_value && count_at(P, 0) == 20 && !count_at(B, 0) && !c::t_whole,
           "containers: inside a whole transfer a refused stack is no error: it moves nothing");
     set_move_all(&fake_move_all);
+    set_quick_stack(&quick_with_slot);
+    check(!g.quick_stack(A, B) && g_inside_error == 0x11 && !g_inside_value && count_at(P, 0) == 20 && !count_at(B, 0) &&
+              told_once(B, WOOD) && !c::t_whole,
+          "containers: quick stack must stop before it could choose the same refused pair again");
+    set_quick_stack(&fake_quick_stack);
 }
 
 void not_a_players() {
@@ -264,9 +278,16 @@ void table() {
     check(c::t_set_placed(A, iron, 1) == KILN_OK && !g.drag(s(B, 0), s(A, 0)) && told_once(A, WOOD), "containers: a plain one placed, with a filter");
     check(c::t_set_placed(A, nullptr, 0) == KILN_OK && !g.drag(s(P, 1), s(A, 0)) && told_once(A, IRON), "containers: a filter of nothing takes nothing");
     check(c::t_drop_placed(A) == KILN_OK && c::t_drop_placed(A) == KILN_ERR_NOT_FOUND && g.drag(s(P, 1), s(A, 0)), "containers: cleared, it takes everything again");
+    ++kitems::chest_life;
+    check(c::t_accepts(B, WOOD, &yes) == KILN_OK && !yes && c::t_accepts(B, IRON, &yes) == KILN_OK && yes,
+          "containers: under a reused id only the kind's filter applies");
     c::world_closed();
     check(c::t_accepts(B, WOOD, &yes) == KILN_OK && !yes, "containers: with the world the placed filters go, the kinds' stay");
     check(c::t_drop_kind(chest_guid) == KILN_OK && !c::active() && c::t_status(nullptr, 0) == KILN_CONTAINERS_READY, "containers: no filter left: idle");
+    c::t_area = true;  // a missed after callback must not silence the next step's drag
+    c::set_step(8123);
+    c::note(B, P, WOOD, 1);
+    check(told_once(B, WOOD), "containers: an unwound deposit cannot suppress later refusal notices");
     fresh();
     put(P, 0, WOOD, 20);
     const int calls = g_slot_calls;

@@ -165,7 +165,29 @@ public sealed record SpotBlock
     public double Facing { get; init; }
 }
 
-/// <summary>Something that holds items, as the game's chests do. It starts from the game's small chest: its lid, its sounds, its upgrades.</summary>
+/// <summary>What a container is made into from its storage window, and what that costs (<see cref="ContainerBlock.Upgrade"/>,
+/// <see cref="ContainerBlock.StockUpgrade"/>).</summary>
+public sealed record ContainerUpgrade
+{
+    /// <summary>The <see cref="ContainerBlock"/> it becomes: one of this mod's by name, <c>"other-mod:name"</c>, or the handle <see cref="Blocks.Define{T}"/>
+    /// returned. For <see cref="ContainerBlock.Upgrade"/> only; <see cref="ContainerBlock.StockUpgrade"/> keeps the piece.</summary>
+    public ItemRef? To { get; init; }
+
+    /// <summary>What it costs. More than eight kinds of item is untested and says so. The game takes them from the player's bag and their base's crafting stock, and shows the button once the
+    /// player knows one of them.</summary>
+    public IDictionary<ItemRef, int> Needs { get; init; } = new Dictionary<ItemRef, int>();
+
+    /// <summary>Two are the same when they become the same for the same price.</summary>
+    /// <param name="other">The other one.</param>
+    public bool Equals(ContainerUpgrade? other) => other is not null && To == other.To && Needs.Count == other.Needs.Count && Needs.All(n => other.Needs.TryGetValue(n.Key, out var c) && c == n.Value);
+    /// <summary>The hash code that goes with <see cref="Equals(ContainerUpgrade)"/>.</summary>
+    public override int GetHashCode() => HashCode.Combine(To, Needs.Count);
+    /// <summary>The upgrade in a few words, for a log.</summary>
+    public override string ToString() => $"{(To is { } to ? $"{to} for " : "")}{string.Join(", ", Needs.Select(n => $"{n.Value} {n.Key}"))}";
+}
+
+/// <summary>Something that holds items, as the game's chests do. It starts from the game's small chest: its lid and its sounds. The game's own upgrades are
+/// not offered on it, they would turn it into one of the game's chests: <see cref="Upgrade"/> and <see cref="StockUpgrade"/> are its own.</summary>
 public sealed record ContainerBlock : PropBlock
 {
     /// <summary>Inventory slots, 1..120. Null: the starter's.</summary>
@@ -206,6 +228,19 @@ public sealed record ContainerBlock : PropBlock
     /// <see cref="PropModels.Set"/> for a placed one shows instead, for as long as it is set. The container's own model and these must go together: a container
     /// with a lid that moves takes only models with the same skeleton (<see cref="LidBlock.Moves"/>).</para></summary>
     public IReadOnlyList<ContainerLook>? Looks { get; init; }
+
+    /// <summary>Another container of a mod that players can make of this one, with the upgrade button of the game's storage window: it takes this one's place with its look and
+    /// its slots, and every item stays where it was. Null: no such button.
+    /// <para>A target with fewer slots is omitted with a warning. What was set on this one container (<see cref="Containers"/>) goes
+    /// over; it is a new entity, so what a mod keeps by <see cref="EntityId"/> does not (<see cref="ContainerUpgradedEvent"/> says both). A mod can refuse it:
+    /// <c>ContainerActionEvent</c> with the action <c>Upgrade</c>.</para></summary>
+    public ContainerUpgrade? Upgrade { get; init; }
+
+    /// <summary>What players pay, in the same window, to make this one container their base's crafting stock, as a Magic chest is. The piece stays what it is, with its look, its
+    /// slots and its items (<see cref="Containers.SetCraftingStock"/>, kept with the world). Null: no such button. Outside a base it is refused and nothing is paid.
+    /// <para>Taking it down returns its own item and spends the upgrade price permanently. To let the player move it with its upgrade,
+    /// use <see cref="Upgrade"/> to a second <see cref="ContainerBlock"/> with <see cref="CraftingStock"/> set to true.</para></summary>
+    public ContainerUpgrade? StockUpgrade { get; init; }
 
     /// <summary>How its lid moves. Null: the starter's.</summary>
     public LidBlock? Lid { get; init; }

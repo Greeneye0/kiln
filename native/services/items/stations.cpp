@@ -3759,7 +3759,7 @@ bool chest_takes_deposits(const Run& run, KilnEntity e) {
         d.override_on = dep[1] != 0;
     }
     d.template_known = template_deposit(e, &d.template_on);  // always: the override can only switch deposits off
-    return takes_deposits(d);
+    return takes_deposits(d, basestock_placed_deposit(e));
 }
 
 // A chest that already holds `item` with room, and whether it has a free slot. FindRoomFor's two questions.
@@ -7979,7 +7979,8 @@ bool deposit_accepts(KilnEntity player, KilnEntity chest) {
     if (!craft_source_access(player, chest)) return false;
     DepositRead d;
     d.template_known = template_deposit(chest, &d.template_on);
-    if (!d.template_known || !d.template_on) return false;
+    const int32_t own = basestock_placed_deposit(chest);
+    if (!takes_deposits(d, own)) return false;
     PtrSize setting{};
     const auto got = gf::world::getComponent::call(g_owner, &setting, reinterpret_cast<void*>(items_server_world()),
                                                   comp_hash("DynamicInventoryCraftingStock"), chest);
@@ -7992,7 +7993,22 @@ bool deposit_accepts(KilnEntity player, KilnEntity chest) {
         d.override_set = bytes[0] != 0;
         d.override_on = bytes[1] != 0;
     }
-    return takes_deposits(d);
+    return takes_deposits(d, own);
+}
+
+uint32_t stations_incarnation(KilnEntity entity) {
+    uint32_t stamp = 0;
+    return g_chest_lifetime && g_chest_lifetime->current(entity, &stamp) == KILN_OK ? stamp : 0;
+}
+
+bool stations_place(KilnEntity e, KilnVec3* at, int32_t* base) {
+    *base = -1;
+    uint8_t tr[kw::kTransformMinSize];
+    if (!G.read || !comp_read(items_server_world(), H_TRANSFORM, e, sizeof tr, tr) || !kw::transform_position(tr, sizeof tr, at)) return false;
+    bool known = false;
+    const int32_t index = base_index_at(g_srv_bases.load(std::memory_order_acquire), *at, &known);
+    if (known) *base = index >= 0 ? 1 : 0;
+    return true;
 }
 
 bool deposit_base(KilnEntity player, KilnEntity station, int32_t* index, uint32_t* session, std::vector<KilnEntity>* chests) {

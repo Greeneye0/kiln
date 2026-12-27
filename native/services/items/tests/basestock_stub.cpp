@@ -13,6 +13,7 @@ KilnResult basestock_server_lists(uint8_t*, uint32_t, uint32_t* add_n, uint8_t*,
 }
 
 KilnResult basestock_set_remote(const uint8_t*, uint32_t, const uint8_t*, uint32_t) { return KILN_ERR_UNAVAILABLE; }
+int32_t basestock_placed_deposit(uint32_t) { return -1; }
 
 bool gems_in_routed_pay() { return false; }
 

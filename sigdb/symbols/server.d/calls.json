@@ -43,6 +43,30 @@
         }
       ]
     },
+    "items/AreaDeposit.KindStockCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "items/AreaDeposit",
+            "size": 1536
+          },
+          "pattern": "49 8B 57 48 48 8B C8 E8 ?? ?? ?? ?? 80 38 00 0F 84",
+          "offset": 7
+        }
+      ]
+    },
+    "items/AreaDeposit.OwnSwitchCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "items/AreaDeposit",
+            "size": 1536
+          },
+          "pattern": "48 8D 8D ?? ?? ?? ?? 49 8B D5 E8 ?? ?? ?? ?? 48 8B 00 80 38 00 74 0A 80 78 01 00",
+          "offset": 10
+        }
+      ]
+    },
     "players/FallDetectionSystem.FirstRowCall": {
       "find": [
         {

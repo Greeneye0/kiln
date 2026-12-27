@@ -851,8 +851,10 @@ Something that holds items. Starts from the game's small chest; visual.like name
 | `provides` | boolean |  | A recipe elsewhere can ask for it nearby (needsProps). It takes one of the game's 13 free places for crafting props, in every game that has the mod; a prop of code is there from the second start. Needs "clients": "mod". |
 | `recipe` | [recipe](#recipe) |  | How the item that places it is made. |
 | `slots` | integer |  | Inventory slots. Default: the starter's. min 1 max 120 |
+| `stockUpgrade` | object |  | What players pay in the storage window to make this one container their base's crafting stock. The piece stays what it is. Not on a container that is crafting stock from the start. Default: no such button. |
 | `tweak` | [tweak](#tweak) |  |  |
 | `tweakPlaced` | [tweak](#tweak) |  | The same, set on the template it places (templates section paths). |
+| `upgrade` | object |  | Players can use the storage window to upgrade this container to another one with at least as many slots. It keeps the items. A smaller target is omitted with a warning. Omit for no button. |
 | `visual` | [visualRef](#visualref) |  | Its look: like (a game item that places something: model, collision and how it places), or model (item:<name>, or the GUID of a model your assets/assets.json serves). |
 | `was` | [name](#name) |  |  |
 | `windowTitle` | string |  | Opt-in title for the chest's screen, given as the container's name in place of "Storage Chest" (at most 48 characters and 64 UTF-8 bytes, no control characters other than tab); the block's own name is fine. Omitted or empty: no title, nothing renamed. Given on the server once per placed container (template and spot, kept in the world's data) and only to one without a name: player renames, Items.SetContainerName and a cleared name are never overwritten. max length 48 |
@@ -2885,6 +2887,12 @@ A rarity upgrade as what a use does (UpgradeAction): one step of a rarity upgrad
 | `range` | number |  | How far from it, in metres, a player may stand when they pick an item in the choose window (default 6). min 1 max 64 |
 | `rule` | string | yes | The rarity upgrade it runs: a rarityUpgrades block of this mod by name, or "other-mod:name". min length 1 Pattern `\S`. |
 | `target` | `"held"` \| `"choose"` |  | held (default): the item in the player's hand, for every player; choose: a window lists the player's gear with each next step's cost and chance (Kiln players; others get held). |
+
+## upgradeNeeds
+
+Item -> count: a game item, an item of this mod by its block name, or "other-mod:name". Taken from the player's bag and their base's crafting stock.
+
+Type: object
 
 ## upgradeStep
 

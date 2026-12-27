@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder inventoryState (the entity storage's own map, for the binders that include this)
 // kiln.items: which template an entity was made from, read from the entity storage's own map (server 0x650c50). Shared by
 // the crafting-stock overlay (basestock.cpp) and the containers' item filters (containers.cpp). Reads game memory without a
 // guard: the caller has one. No game code runs.

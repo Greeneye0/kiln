@@ -519,8 +519,10 @@ Kiln.ContainerSettings.Accepts.init -> void
 Kiln.ContainerSettings.<Clone>$() -> Kiln.ContainerSettings!
 Kiln.ContainerSettings.Container.get -> Kiln.EntityId
 Kiln.ContainerSettings.Container.init -> void
-Kiln.ContainerSettings.ContainerSettings(Kiln.EntityId Container, Kiln.ItemSelector? Accepts, bool OwnAccepts) -> void
-Kiln.ContainerSettings.Deconstruct(out Kiln.EntityId Container, out Kiln.ItemSelector? Accepts, out bool OwnAccepts) -> void
+Kiln.ContainerSettings.AreaDeposit.get -> bool?
+Kiln.ContainerSettings.AreaDeposit.init -> void
+Kiln.ContainerSettings.CraftingStock.get -> bool?
+Kiln.ContainerSettings.CraftingStock.init -> void
 Kiln.ContainerSettings.Equals(Kiln.ContainerSettings? other) -> bool
 Kiln.ContainerSettings.OwnAccepts.get -> bool
 Kiln.ContainerSettings.OwnAccepts.init -> void
@@ -538,6 +540,8 @@ static Kiln.ContainerSettings.operator !=(Kiln.ContainerSettings? left, Kiln.Con
 static Kiln.ContainerSettings.operator ==(Kiln.ContainerSettings? left, Kiln.ContainerSettings? right) -> bool
 static Kiln.Containers.FiltersAvailable.get -> bool
 static Kiln.Containers.Of(Kiln.EntityId container) -> Kiln.ContainerSettings?
+static Kiln.Containers.SetAreaDeposit(Kiln.EntityId container, bool? on) -> Kiln.ContainerChange!
+static Kiln.Containers.SetCraftingStock(Kiln.EntityId container, bool? on) -> Kiln.ContainerChange!
 static Kiln.Containers.SetAccepts(Kiln.EntityId container, Kiln.ItemSelector? accepts) -> Kiln.ContainerChange!
 Kiln.BlockHandle<T>.PlacedTemplate.get -> System.Guid
 Kiln.ContainerBlock.Looks.get -> System.Collections.Generic.IReadOnlyList<Kiln.ContainerLook!>?
@@ -559,3 +563,47 @@ override Kiln.ContainerLook.GetHashCode() -> int
 override Kiln.ContainerLook.ToString() -> string!
 static Kiln.ContainerLook.operator !=(Kiln.ContainerLook? left, Kiln.ContainerLook? right) -> bool
 static Kiln.ContainerLook.operator ==(Kiln.ContainerLook? left, Kiln.ContainerLook? right) -> bool
+Kiln.ContainerBlock.StockUpgrade.get -> Kiln.ContainerUpgrade?
+Kiln.ContainerBlock.StockUpgrade.init -> void
+Kiln.ContainerBlock.Upgrade.get -> Kiln.ContainerUpgrade?
+Kiln.ContainerBlock.Upgrade.init -> void
+Kiln.ContainerSettings.ContainerSettings(Kiln.EntityId Container, Kiln.ItemSelector? Accepts, bool OwnAccepts, bool? CraftingStock, bool? AreaDeposit, Kiln.ContainerUpgrade? Upgrade, Kiln.ContainerUpgrade? StockUpgrade) -> void
+Kiln.ContainerSettings.Deconstruct(out Kiln.EntityId Container, out Kiln.ItemSelector? Accepts, out bool OwnAccepts, out bool? CraftingStock, out bool? AreaDeposit, out Kiln.ContainerUpgrade? Upgrade, out Kiln.ContainerUpgrade? StockUpgrade) -> void
+Kiln.ContainerSettings.StockUpgrade.get -> Kiln.ContainerUpgrade?
+Kiln.ContainerSettings.StockUpgrade.init -> void
+Kiln.ContainerSettings.Upgrade.get -> Kiln.ContainerUpgrade?
+Kiln.ContainerSettings.Upgrade.init -> void
+Kiln.ContainerUpgrade
+Kiln.ContainerUpgrade.<Clone>$() -> Kiln.ContainerUpgrade!
+Kiln.ContainerUpgrade.ContainerUpgrade() -> void
+Kiln.ContainerUpgradedEvent
+Kiln.ContainerUpgradedEvent.Before.get -> Kiln.EntityId
+Kiln.ContainerUpgradedEvent.Container.get -> Kiln.EntityId
+Kiln.ContainerUpgradedEvent.CraftingStock.get -> bool
+Kiln.ContainerUpgradedEvent.Involves(Kiln.EntityId entity) -> bool
+Kiln.ContainerUpgradedEvent.Player.get -> Kiln.EntityId
+Kiln.ContainerUpgradeRefusal
+Kiln.ContainerUpgradeRefusal.Unknown = 0 -> Kiln.ContainerUpgradeRefusal
+Kiln.ContainerUpgradeRefusal.NotOffered = 1 -> Kiln.ContainerUpgradeRefusal
+Kiln.ContainerUpgradeRefusal.NoBase = 2 -> Kiln.ContainerUpgradeRefusal
+Kiln.ContainerUpgradeRefusal.AlreadyStock = 3 -> Kiln.ContainerUpgradeRefusal
+Kiln.ContainerUpgradeRefusal.Unavailable = 4 -> Kiln.ContainerUpgradeRefusal
+Kiln.ContainerUpgradeRefusal.UnsafePages = 5 -> Kiln.ContainerUpgradeRefusal
+Kiln.ContainerUpgradeRefusal.Busy = 6 -> Kiln.ContainerUpgradeRefusal
+Kiln.ContainerUpgradeRefusedEvent
+Kiln.ContainerUpgradeRefusedEvent.Container.get -> Kiln.EntityId
+Kiln.ContainerUpgradeRefusedEvent.Player.get -> Kiln.EntityId
+Kiln.ContainerUpgradeRefusedEvent.Reason.get -> Kiln.ContainerUpgradeRefusal
+Kiln.ContainerUpgradeRefusedEvent.Involves(Kiln.EntityId entity) -> bool
+override Kiln.ContainerUpgradeRefusedEvent.ToString() -> string!
+Kiln.ContainerUpgrade.Equals(Kiln.ContainerUpgrade? other) -> bool
+Kiln.ContainerUpgrade.Needs.get -> System.Collections.Generic.IDictionary<Kiln.ItemRef, int>!
+Kiln.ContainerUpgrade.Needs.init -> void
+Kiln.ContainerUpgrade.To.get -> Kiln.ItemRef?
+Kiln.ContainerUpgrade.To.init -> void
+override Kiln.ContainerUpgradedEvent.ToString() -> string!
+override Kiln.ContainerUpgrade.Equals(object? obj) -> bool
+override Kiln.ContainerUpgrade.GetHashCode() -> int
+override Kiln.ContainerUpgrade.ToString() -> string!
+static Kiln.ContainerUpgrade.operator !=(Kiln.ContainerUpgrade? left, Kiln.ContainerUpgrade? right) -> bool
+static Kiln.ContainerUpgrade.operator ==(Kiln.ContainerUpgrade? left, Kiln.ContainerUpgrade? right) -> bool

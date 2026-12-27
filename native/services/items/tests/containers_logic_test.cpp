@@ -47,6 +47,15 @@ void transfers() {
     check(!refused_item(st(2, 0, PET, 9), st(1, 3, HAY, 5), true, pets.get(), nullptr, false, &back), "a swap of two it takes: runs");
     check(refused_item(st(1, 3, WOOD, 5), st(2, 0, PET, 9), true, nullptr, pets.get(), false, &back) == WOOD && !back, "wood dropped onto pet food: refused");
     check(!refused_item(st(2, 0, WOOD, 5), st(2, 1, PET, 9), true, pets.get(), pets.get(), true, &back), "inside the chest everything moves");
+    auto old_sword = st(2, 0, SWORD, 1), other_sword = st(1, 3, SWORD, 1);
+    old_sword.pide = 501;
+    other_sword.pide = 502;
+    check(refused_item(old_sword, other_sword, true, pets.get(), nullptr, false, &back) == SWORD && back,
+          "two swords with the same item id but different item entities would swap");
+    check(!refused_item(old_sword, other_sword, false, pets.get(), nullptr, false, &back),
+          "an amount transfer never swaps item entities");
+    check(!refused_item(st(2, 0, WOOD, 5), st(1, 3, WOOD, 11), true, pets.get(), nullptr, false, &back),
+          "merging a stack out of the chest puts nothing back into it");
     check(!refused_item(st(1, 0, WOOD, 0), none, true, nullptr, pets.get(), false, &back), "an empty source: the game answers");
 }
 

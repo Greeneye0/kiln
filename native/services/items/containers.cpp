@@ -22,12 +22,15 @@
 #include <mutex>
 #include <string>
 
+#include "basestock.h"
+#include "container_upgrade.h"
 #include "containers_internal.h"
 #include "entity_template.h"
 #include "game_functions/items.g.h"
 #include "game_functions/world.g.h"
 #include "received.h"
 #include "sets.h"  // items_server_world
+#include "stations.h"
 #include "xfer.h"
 #include "xfer_logic.h"
 
@@ -52,7 +55,8 @@ bool g_ready = false;      // resolve(): the layout checks out
 bool g_installed = false;  // g_mu
 bool g_failed = false;     // g_mu
 std::string g_why = "not resolved";  // g_mu
-thread_local bool t_area = false;    // inside the game's area deposit
+thread_local uint32_t t_area = 0;  // notice suppression only, never used to decide a transfer
+thread_local uint64_t t_area_step = 0;
 
 uintptr_t template_guarded(uintptr_t storage, uint32_t entity, Guid16* out) {
     __try {
@@ -65,7 +69,7 @@ uintptr_t template_guarded(uintptr_t storage, uint32_t entity, Guid16* out) {
 }
 
 const Filter* find(const Table& t, uintptr_t storage, uint32_t entity) {
-    if (const Filter* own = t.placed(entity)) return own;
+    if (const Filter* own = t.placed(entity); own && (!own->incarnation || own->incarnation == stations_incarnation(entity))) return own;
     if (t.templates.empty()) return nullptr;
     Guid16 guid;
     return template_guarded(storage, entity, &guid) ? t.kind(guid) : nullptr;
@@ -133,7 +137,7 @@ bool refused(void* tx, uint64_t dst, uint64_t src, bool swap) {
 
 void answer(void* out) {
     Result12 r{};
-    if (!t_whole) r.error = kRefused;  // a quick stack or move all goes on with the next stack: "moved nothing"
+    if (!t_whole) r.error = kRefused;  // only move all goes on to the next slot after "nothing moved"
     std::memcpy(out, &r, sizeof r);
 }
 
@@ -153,8 +157,15 @@ void on_amount(gf::items::slotTransferAmount::OverrideEvent& ev) {
     answer(ev.resultOut);
     ev.set_result(ev.resultOut);
 }
-void area_before(gf::items::areaDeposit::BeforeEvent&) { t_area = true; }
-void area_after(gf::items::areaDeposit::AfterEvent&) { t_area = false; }
+void area_before(gf::items::areaDeposit::BeforeEvent&) {
+    const auto step = g_step.load(std::memory_order_relaxed);
+    if (step != t_area_step) t_area = 0;
+    t_area_step = step;
+    ++t_area;
+}
+void area_after(gf::items::areaDeposit::AfterEvent&) {
+    if (t_area) --t_area;  // also when Gate reports unwinding
+}
 
 // The first filter: all of the hooks, or no filter at all (g_mu held). They pass straight through while no filter is set and
 // are never taken out, so a pair that only went in halfway does nothing.
@@ -222,7 +233,7 @@ KilnResult KILN_CALL t_set_placed(uint32_t entity, const uint32_t* items, uint32
     if (!entity || !list_ok(items, n)) return KILN_ERR_INVALID_ARGUMENT;
     return change([&](Table& t) {
         if (t.entities.size() >= kMaxFilters && !t.placed(entity)) return KILN_ERR_BUFFER_TOO_SMALL;
-        t.entities[entity] = make_filter(items, n);
+        t.entities[entity] = make_filter(items, n, stations_incarnation(entity));
         return KILN_OK;
     });
 }
@@ -253,8 +264,7 @@ KilnResult KILN_CALL t_accepts(uint32_t entity, uint32_t item, uint32_t* yes) {
     Guid16 guid;
     if (!template_guarded(storage, entity, &guid)) return KILN_ERR_NOT_FOUND;
     const TableRef table = snapshot();
-    const Filter* f = table->placed(entity);
-    if (!f) f = table->kind(guid);
+    const Filter* f = find(*table, storage, entity);
     *yes = !f || f->takes(item) ? 1 : 0;
     return KILN_OK;
 }
@@ -287,9 +297,27 @@ uint32_t KILN_CALL t_status(char* why, uint32_t cap) {
     return g_installed && g_active.load() ? KILN_CONTAINERS_ACTIVE : KILN_CONTAINERS_READY;
 }
 
+KilnResult KILN_CALL t_set_stock(uint32_t entity, int32_t stock, int32_t deposit) { return basestock_set_placed(entity, stock, deposit); }
+KilnResult KILN_CALL t_stock_lists(uint32_t* add, uint32_t add_cap, uint32_t* add_n, uint32_t* remove, uint32_t remove_cap, uint32_t* remove_n) {
+    return basestock_placed_lists(add, add_cap, add_n, remove, remove_cap, remove_n);
+}
+KilnResult KILN_CALL t_set_remote_stock(const uint32_t* add, uint32_t add_n, const uint32_t* remove, uint32_t remove_n) {
+    return basestock_set_remote_placed(add, add_n, remove, remove_n);
+}
+uint32_t KILN_CALL t_stock_status(char* why, uint32_t cap, uint32_t* deposits) { return basestock_placed_status(why, cap, deposits); }
+
+KilnResult KILN_CALL t_set_upgrade(const uint8_t* guid, const KilnContainerOffer* bigger, const KilnContainerOffer* stock) {
+    return upgrades::set(guid, bigger, stock);
+}
+KilnResult KILN_CALL t_drop_upgrade(const uint8_t* guid) { return upgrades::drop(guid); }
+uint32_t KILN_CALL t_take_upgrades(KilnContainerUpgrade* out, uint32_t cap) { return upgrades::take(out, cap); }
+uint32_t KILN_CALL t_upgrade_status(char* why, uint32_t cap) { return upgrades::status(why, cap); }
+
 const KilnContainersInternalApi kContainersTable = {
     {sizeof(KilnContainersInternalApi), KILN_CONTAINERS_INTERNAL_VERSION},
-    &t_set_kind, &t_drop_kind, &t_set_placed, &t_drop_placed, &t_accepts, &t_take, &t_clear, &t_status};
+    &t_set_kind, &t_drop_kind, &t_set_placed, &t_drop_placed, &t_accepts, &t_take, &t_clear, &t_status,
+    &t_set_stock, &t_stock_lists, &t_set_remote_stock, &t_stock_status,
+    &t_set_upgrade, &t_drop_upgrade, &t_take_upgrades, &t_upgrade_status};
 
 }  // namespace
 
@@ -307,6 +335,9 @@ bool refuses(const Access& a, uint32_t container, uint32_t item) {
     return f && !f->takes(item);
 }
 
+bool template_of(uintptr_t storage, uint32_t entity, Guid16* out) { return template_guarded(storage, entity, out) != 0; }
+bool templates_known() { return g_layout.sane(); }
+
 uint32_t acting_player(const void* tx) {
     __try {
         uint32_t player;
@@ -318,7 +349,7 @@ uint32_t acting_player(const void* tx) {
 }
 
 void note(uint32_t container, uint32_t player, uint32_t item, uint32_t kinds) {
-    if (t_area) return;
+    if (t_area && t_area_step == g_step.load(std::memory_order_relaxed)) return;
     std::lock_guard lock(g_mu);
     add_refusal(g_refusals, {container, player, item, kinds, g_step.load(std::memory_order_relaxed)});
     g_waiting.store(true, std::memory_order_release);

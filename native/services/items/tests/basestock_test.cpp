@@ -372,6 +372,83 @@ void client_lists() {
     CHECK(kMaxListGuids == kMaxValues);
 }
 
+// ---- one placed container (since 1.0) ----
+void placed_values() {
+    PlacedValues v(2);
+    CHECK(v.set(0, 1, -1) == KILN_ERR_INVALID_ARGUMENT && v.set(5, 2, -1) == KILN_ERR_INVALID_ARGUMENT &&
+          v.set(5, 1, 2) == KILN_ERR_INVALID_ARGUMENT && v.version() == 0);
+    CHECK(v.set(5, 1, -1) == KILN_OK && v.version() == 1 && v.deposit(5) == -1);
+    CHECK(v.set(5, 1, -1) == KILN_OK && v.version() == 1);
+    CHECK(v.set(5, 1, 1) == KILN_OK && v.version() == 2 && v.deposit(5) == 1);
+    CHECK(v.set(6, -1, 0) == KILN_OK && v.deposit(6) == 0 && v.deposit(7) == -1);
+    CHECK(v.set(7, 1, 1) == KILN_ERR_BUFFER_TOO_SMALL && v.set(7, -1, -1) == KILN_OK && v.all().size() == 2);
+    CHECK(v.set(5, -1, -1) == KILN_OK && v.all().size() == 1 && v.deposit(5) == -1);
+    const uint64_t before = v.version();
+    v.clear();
+    CHECK(v.all().empty() && v.version() == before + 1);
+    v.clear();
+    CHECK(v.version() == before + 1);
+}
+
+void placed_pass() {
+    PlacedValues v;
+    v.set(300, 1, 1);    // ordinary chests: 300 with area deposits, 301 without, 302 its neighbour without a value
+    v.set(301, 1, -1);
+    v.set(101, 0, 1);    // a Magic chest taken out: no deposits either
+    v.set(102, -1, 0);   // a Magic chest that only takes no deposits: it stays in the list
+    v.set(303, 1, 1);    // outside every base
+    v.set(999, 1, 1);    // gone
+    Sets s;
+    plan_placed(v.all(), true, &s);
+    CHECK(s.add_entities == (std::vector<uint32_t>{300, 301, 303, 999}) && s.remove_entities == std::vector<uint32_t>{101});
+    CHECK(s.deposit_entities == (std::vector<uint32_t>{300, 303, 999}) && !s.empty() && s.add.empty());
+    const auto bases = [](FakeBases& f) {
+        f.base({100, 101, 102}, 0, 10);
+        f.templates = {{100, kMagic}, {101, kMagic}, {102, kMagic}, {299, kChest}, {300, kChest}, {301, kChest}, {302, kChest}, {303, kChest}};
+        f.positions = {{299, 2}, {300, 5}, {301, 6}, {302, 7}, {303, 50}};
+    };
+    FakeBases f;
+    bases(f);
+    Mark marks[kMaxBases];
+    uint32_t n = 0;
+    FakeEnv env{&f};
+    const std::vector<uint32_t> cache = s.add_entities;
+    const Pass p = run(env, s, cache, marks, &n, true, true);
+    // the neighbour 302 is not touched; the one with deposits stands right after the game's and is all the deposit sees more
+    CHECK(f.list(0) == (std::vector<uint32_t>{100, 102, 300, 301}) && p.removed == 1 && p.added == 2 && p.outside == 1 && p.stale == 1);
+    CHECK(marks[0].game == 3 && marks[0].total == 4 && guard_count(marks[0].list, 4, marks, n) == 3);
+    // the deposit's reads are not answered on this build: the deposit sees the game's entries only
+    FakeBases g;
+    bases(g);
+    FakeEnv genv{&g};
+    run(genv, s, cache, marks, &n, true, false);
+    CHECK(g.list(0) == (std::vector<uint32_t>{100, 102, 300, 301}) && marks[0].game == 2 && guard_count(marks[0].list, 4, marks, n) == 2);
+    // the guard is off: nothing is brought in, what is taken out still is
+    FakeBases h;
+    bases(h);
+    FakeEnv henv{&h};
+    run(henv, s, cache, marks, &n, false, false);
+    CHECK(h.list(0) == (std::vector<uint32_t>{100, 102}));
+    Sets off;
+    plan_placed(v.all(), false, &off);
+    CHECK(off.add_entities.empty() && off.deposit_entities.empty() && off.refused == 4 && off.remove_entities.size() == 1);
+
+    // over its template's value, both ways: every chest is crafting stock but 301, every Magic chest is out but 102; 299 took
+    // deposits without being switched itself (its template is stock)
+    PlacedValues w;
+    w.set(301, 0, -1);
+    w.set(102, 1, -1);
+    w.set(302, -1, 1);
+    Sets both = plan({{guid(1), 0}, {guid(2), 1}}, facts_of);
+    plan_placed(w.all(), true, &both);
+    FakeBases k;
+    bases(k);
+    FakeEnv kenv{&k};
+    const Pass q = run(kenv, both, {102, 299, 300, 301, 302}, marks, &n, true, true);
+    CHECK(k.list(0) == (std::vector<uint32_t>{102, 302, 299, 300}) && q.removed == 2 && q.duplicates == 1 && q.stale == 1);
+    CHECK(marks[0].game == 2 && marks[0].total == 4);
+}
+
 void cadence() {
     CHECK(cache_due(100, 0, false));    // never built
     CHECK(cache_due(100, 99, true));    // a set changed
@@ -508,7 +585,7 @@ int main() {
     const std::pair<const char*, void (*)()> tests[] = {
         {"values_table", values_table}, {"plan_entries", plan_entries}, {"compaction", compaction},
         {"pass_after_rebuild", pass_after_rebuild}, {"guard_cut", guard_cut}, {"list_limit", list_limit},
-        {"stand_down", stand_down}, {"guard_split", guard_split}, {"client_lists", client_lists}, {"cadence", cadence}, {"image_ranges", image_ranges}, {"internal_table", internal_table},
+        {"stand_down", stand_down}, {"guard_split", guard_split}, {"client_lists", client_lists}, {"placed_values", placed_values}, {"placed_pass", placed_pass}, {"cadence", cadence}, {"image_ranges", image_ranges}, {"internal_table", internal_table},
     };
     for (const auto& [name, fn] : tests) {
         const int before = fail;

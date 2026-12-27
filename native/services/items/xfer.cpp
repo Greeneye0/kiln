@@ -483,24 +483,25 @@ bool call_handler(const HandlerRec& h, const KilnItemsTransferEvent* ev, unsigne
 }
 
 // ---- the hook proper ----
-// The game's slot transfers inside the call may not fail (containers.h): marked until it ends, by a fault too.
+// Only move all advances when a refused stack doesn't change. Quick stack would select it again (items.md 33).
 template <class Event>
-void call_whole(Event* ev) {
-    ++containers::t_whole;
+void call_whole(Event* ev, bool move_all) {
+    const auto previous = containers::t_whole;
+    containers::t_whole = move_all;
     __try {
         ev->call_original();
     } __finally {
-        --containers::t_whole;
+        containers::t_whole = previous;
     }
 }
 Result12* vanilla_qs_ev(void* p) {
     auto* ev = static_cast<gf::items::quickStack::OverrideEvent*>(p);
-    call_whole(ev);
+    call_whole(ev, false);
     return static_cast<Result12*>(ev->result());
 }
 Result12* vanilla_ma_ev(void* p) {
     auto* ev = static_cast<gf::items::moveAll::OverrideEvent*>(p);
-    call_whole(ev);
+    call_whole(ev, true);
     return static_cast<Result12*>(ev->result());
 }
 

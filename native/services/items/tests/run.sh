@@ -139,6 +139,8 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-r
   "$here/basestock_test.cpp" -o "$KILN_OUT/basestock_test" && "$KILN_OUT/basestock_test" || fail=1
 echo "== basestock_runtime_test (host)"
 bash "$here/basestock_runtime_test.sh" || fail=1
+echo "== container_upgrade_test (host)"
+bash "$here/container_upgrade_test.sh" || fail=1
 echo "== basestock_sigdb_test.py"
 if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then
   python3 -I "$here/basestock_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE" || fail=1

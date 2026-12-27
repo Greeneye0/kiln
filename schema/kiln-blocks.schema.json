@@ -3351,6 +3351,23 @@
           "type": "array",
           "items": { "$ref": "#/$defs/containerLook" },
           "description": "What it looks like by what is in it, to every player: the first look whose conditions are met; when none is met, its own look. Only the picture changes."
+        },
+        "upgrade": {
+          "type": "object",
+          "required": ["to", "needs"],
+          "description": "Players can use the storage window to upgrade this container to another one with at least as many slots. It keeps the items. A smaller target is omitted with a warning. Omit for no button.",
+          "properties": {
+            "to": { "$ref": "#/$defs/itemRef", "description": "The container block it becomes: one of this mod's by name, or \"other-mod:name\"." },
+            "needs": { "$ref": "#/$defs/upgradeNeeds" }
+          },
+          "additionalProperties": false
+        },
+        "stockUpgrade": {
+          "type": "object",
+          "required": ["needs"],
+          "description": "What players pay in the storage window to make this one container their base's crafting stock. The piece stays what it is. Not on a container that is crafting stock from the start. Default: no such button.",
+          "properties": { "needs": { "$ref": "#/$defs/upgradeNeeds" } },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false
@@ -3366,6 +3383,12 @@
         "holds": { "$ref": "#/$defs/itemSelector", "description": "It holds at least one of these items." }
       },
       "additionalProperties": false
+    },
+    "upgradeNeeds": {
+      "type": "object",
+      "minProperties": 1,
+      "description": "Item -> count: a game item, an item of this mod by its block name, or \"other-mod:name\". Taken from the player's bag and their base's crafting stock.",
+      "additionalProperties": { "type": "integer", "minimum": 1, "maximum": 65535 }
     },
     "itemSelector": {
       "description": "Which items: an id or a glob (\"game:weapon_*\"; a name without a mod in front is one of the game's), an object as a registry edit's select, or a list of them (any member counts).",

@@ -749,6 +749,10 @@ inline constexpr TapDesc kTaps_Ui_PlayerUiUpdate[] = {
     {"playerNearDistanceExtra", "rules/client.PlayerNearDistanceExtra", "rules.player_near_extra", KILN_GF_TAP_MODIFY, false, 0ull, KILN_GF_REG_XMM0},
 };
 
+inline constexpr CallDesc kCalls_Ui_PlayerUiUpdate[] = {
+    {"storageUpgrade", "UI: Player: Storage Upgrade Read", "ui/PlayerUiUpdate.StorageUpgradeCall", "", 0x0036050du, KILN_GF_SIDE_CLIENT},
+};
+
 inline constexpr KilnSigArg kParams_Ui_PlayerUiUpdate[] = {
     {{"iterator", 8}, KILN_SIG_PTR, 8u},
 };
@@ -3521,6 +3525,11 @@ inline constexpr TapDesc kTaps_Items_AreaDeposit[] = {
     {"areaDepositStockRet", "stations/AreaDepositStockRet", "stations.stock_overlay_guard", KILN_GF_TAP_OBSERVE, false, KILN_GF_REG_RBP, 0ull},
 };
 
+inline constexpr CallDesc kCalls_Items_AreaDeposit[] = {
+    {"kindStock", "Items: Area Deposit: Container Kind", "items/AreaDeposit.KindStockCall", "", 0x0036050du, KILN_GF_SIDE_BOTH},
+    {"ownSwitch", "Items: Area Deposit: Container Switch", "items/AreaDeposit.OwnSwitchCall", "", 0x0036050eu, KILN_GF_SIDE_BOTH},
+};
+
 inline constexpr KilnSigArg kParams_Items_AreaDeposit[] = {
     {{"resultOut", 9}, KILN_SIG_PTR, 8u},
     {{"context", 7}, KILN_SIG_PTR, 8u},
@@ -5713,6 +5722,22 @@ inline constexpr CallDesc kCalls_Render_PrimaryFrame[] = {
     {"primaryView", "Primary Frame: Primary View", "render/PrimaryFrame.PrimaryViewCall", "", 0x00360314u, KILN_GF_SIDE_CLIENT},
 };
 
+inline constexpr KilnSigArg kParams_World_RecordTemplatePart[] = {
+    {{"record", 6}, KILN_SIG_PTR, 8u},
+    {{"accessor", 8}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_World_RecordPart[] = {
+    {{"resultOut", 9}, KILN_SIG_PTR, 8u},
+    {{"record", 6}, KILN_SIG_PTR, 8u},
+    {{"accessor", 8}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr TapDesc kTaps_Gameplay_InventoryActions[] = {
+    {"upgradeStorage", "items/UpgradeStorage", "items.container_upgrade", KILN_GF_TAP_MODIFY, true, KILN_GF_REG_RBP | KILN_GF_REG_RDI | KILN_GF_REG_R13 | KILN_GF_REG_RBX, KILN_GF_REG_RBX},
+    {"upgradePaid", "items/UpgradePaid", "items.container_upgrade", KILN_GF_TAP_MODIFY, true, KILN_GF_REG_RBP | KILN_GF_REG_RDI, KILN_GF_REG_RDI},
+};
+
 inline constexpr FuncDesc kFunctions[] = {
     {"ui.gameUiFrame", "Game UI Frame", "ui/GameUiFrame", "", 0x00360001u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_GameUiFrame, 3u},
     {"ui.recordFrame", "Render Frame Recording", "preview/RecordFrame", "", 0x00360002u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, 0u, 1u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_RecordFrame, 2u},
@@ -5827,7 +5852,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"ui.detailPerkRows", "Item Detail Perk Rows", "ui/DetailPerkRows", "ui.tooltip.perks", 0x0036025au, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_DetailPerkRows, 1u},
     {"ui.detailPerkShares", "Item Detail Perk Shares", "ui/DetailPerkShares", "ui.tooltip.perks", 0x0036025bu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_DetailPerkShares, 1u},
     {"ui.itemSlot", "Inventory Item Slot Draw", "ui/ItemSlot", "", 0x00360062u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 4u, 0u, KILN_SIG_PTR, 8u, false, kTaps_Ui_ItemSlot, 2u},
-    {"ui.playerUiUpdate", "Player UI Update", "ui/PlayerUiUpdate", "", 0x00360063u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 1u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_PlayerUiUpdate, 6u},
+    {"ui.playerUiUpdate", "Player UI Update", "ui/PlayerUiUpdate", "", 0x00360063u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 1u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_PlayerUiUpdate, 6u, nullptr, nullptr, 0, kCalls_Ui_PlayerUiUpdate, 1u},
     {"ui.gemForgeGrid", "Gem Forge Grid Draw", "ui/GemForgeGrid", "", 0x00360064u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 6u, 2u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"items.inventoryTxCtor", "Inventory Transaction Constructor", "items/InventoryTxCtor", "", 0x00360065u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL | KILN_GF_MODE_OVERRIDE, 1u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"items.inventoryTxInit", "Inventory Transaction Init", "items/InventoryTxInit", "", 0x00360066u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
@@ -6270,7 +6295,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"items.armorSlot", "Items: Armor Slot", "items/ArmorSlot", "items.gear.armor", 0x003601f2u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Items_ArmorSlot, 2u},
     {"gameplay.inventorySort", "Gameplay: Inventory Sort", "gameplay/InventorySort", "", 0x003601f3u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Gameplay_InventorySort, 3u},
     {"items.actorSpawnUpdate", "Items: Actor Spawn Update", "items/ActorSpawnUpdate", "items.tool_wear_debit", 0x003601f4u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Items_ActorSpawnUpdate, 4u},
-    {"items.areaDeposit", "Items: Area Deposit", "items/AreaDeposit", "", 0x003601f5u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_OVERRIDE, 5u, 1u, KILN_SIG_PTR, 8u, false, kTaps_Items_AreaDeposit, 1u},
+    {"items.areaDeposit", "Items: Area Deposit", "items/AreaDeposit", "", 0x003601f5u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_OVERRIDE, 5u, 1u, KILN_SIG_PTR, 8u, false, kTaps_Items_AreaDeposit, 1u, nullptr, nullptr, 0, kCalls_Items_AreaDeposit, 2u},
     {"stations.clientCraftingMenuOption", "Stations: Client Crafting Menu Option", "stations/client.AvailableOptionRet", "stations.stock_ui", 0x003601f6u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Stations_ClientCraftingMenuOption, 1u},
     {"locks.evalLock", "Locks: Eval Lock", "locks/LockCountRet", "items.lock_sources", 0x003601f7u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Locks_EvalLock, 1u},
     {"locks.interactionAttemptPay", "Locks: Interaction Attempt Pay", "locks/LockPaid", "items.lock_sources", 0x003601f8u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Locks_InteractionAttemptPay, 1u},
@@ -6670,6 +6695,9 @@ inline constexpr FuncDesc kFunctions[] = {
     {"world.shroudRootGone", "World Shroud Root Gone", "world/ShroudRootGone", "", 0x003604fau, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_World_ShroudRootGone, 1u},
     {"world.shroudClientRootGone", "Client Shroud Root Gone", "world/ShroudClientRootGone", "", 0x003604fbu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_World_ShroudClientRootGone, 1u},
     {"render.primaryFrame", "Primary Frame", "render/PrimaryFrame", "", 0x003604fcu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Render_PrimaryFrame, 1u},
+    {"world.recordTemplatePart", "Read a Record's Template Part", "world/RecordTemplatePart", "", 0x0036050du, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, 0u, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"world.recordPart", "Read a Record's Part", "world/RecordPart", "", 0x0036050eu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, 0u, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"gameplay.inventoryActions", "Gameplay: Inventory Actions", "gameplay/InventoryActions", "", 0x0036050fu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Gameplay_InventoryActions, 2u},
 };
 
 inline constexpr uint32_t kFunctionCount = static_cast<uint32_t>(sizeof(kFunctions) / sizeof(kFunctions[0]));
@@ -7630,6 +7658,9 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_World_RecordTemplatePart, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_World_RecordPart, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
 };
 

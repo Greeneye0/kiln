@@ -49,9 +49,9 @@
     }
   },
   "declared": {
-    "symbols": 1655,
-    "constants": 1653,
-    "features": 377
+    "symbols": 1663,
+    "constants": 1658,
+    "features": 379
   },
   "features": {
     "abilities.attributes": true,
@@ -194,6 +194,7 @@
     "impact.end": true,
     "impact.pool": true,
     "items.catalog": true,
+    "items.container_upgrade": true,
     "items.contents": true,
     "items.deposit": true,
     "items.equip": true,
@@ -218,6 +219,7 @@
     "items.move.pickup": true,
     "items.names": true,
     "items.pide_options": true,
+    "items.placed_deposit": true,
     "items.program": true,
     "items.read": true,
     "items.received": true,
@@ -800,6 +802,8 @@
     "items/ApplyConfigsFn": "0x99e560",
     "items/ApplyItemConfigs": "0x19511e",
     "items/AreaDeposit": "0x1b5cf0",
+    "items/AreaDeposit.KindStockCall": "0x1b617f",
+    "items/AreaDeposit.OwnSwitchCall": "0x1b619b",
     "items/AreaDepositTriggerSystem": "0x89990",
     "items/AreaDepositTriggerSystem.DepositEventsCall": "0x89aa8",
     "items/AreaDepositTriggerSystem.StationPropCall": "0x89b12",
@@ -905,6 +909,8 @@
     "items/TombstoneCheck": "0x958be0",
     "items/ToolWearUpdate": "0x57470",
     "items/UnequipItem": "0x1bcdf0",
+    "items/UpgradePaid": "0x1aa86c",
+    "items/UpgradeStorage": "0x1aa56e",
     "items/WeaponWearReturn": "0x576b4",
     "items/WearDelta": "0x163b10",
     "items/WearItem": "0x163a40",
@@ -1447,6 +1453,8 @@
     "world/PlayerSystem.UpdraftStartCall": "0xcd8af",
     "world/QueuePush": "0x5fdab0",
     "world/ReadOther": "0x652750",
+    "world/RecordPart": "0x65f070",
+    "world/RecordTemplatePart": "0x65f7d0",
     "world/RegisterAllPrograms": "0x249290",
     "world/RegisterProgram": "0x682ab0",
     "world/RelevanceAvx2": "0x6c4840",
@@ -2277,6 +2285,11 @@
     "items/tx.touched_capacity": "0x10",
     "items/tx.touched_count": "0x7148",
     "items/tx.touched_inline": "0x7168",
+    "items/upgrade.entity": "0x10c",
+    "items/upgrade.player": "0x1dc",
+    "items/upgrade.recipe": "0x120",
+    "items/upgrade.target": "0x110",
+    "items/upgrade.tx": "0xe790",
     "items/world.program_count": "0xe18b50",
     "items/world.program_stride": "0x1f30",
     "labbot/group.stride": "0x8",
@@ -3727,6 +3740,8 @@
         "build/TileReads.NextPollCall": "static",
         "items/ActionbarSetupSystem": "static",
         "items/ActionbarSetupSystem.RowsBeginCall": "static",
+        "items/AreaDeposit.KindStockCall": "static",
+        "items/AreaDeposit.OwnSwitchCall": "static",
         "items/AreaDepositTriggerSystem": "static",
         "items/AreaDepositTriggerSystem.DepositEventsCall": "static",
         "items/AreaDepositTriggerSystem.StationPropCall": "static",
@@ -5466,14 +5481,18 @@
       "date": "2026-12-26",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
+        "@items/AreaDeposit.chest": "static",
         "items/DepositCopy": "static",
         "items/DepositIterator": "static",
         "items/DepositPassSite": "static",
-        "items/DepositRecord": "static"
+        "items/DepositRecord": "static",
+        "world/RecordPart": "static",
+        "world/RecordTemplatePart": "static"
       },
       "constants": {},
       "features": {
-        "items.deposit": "static"
+        "items.deposit": "static",
+        "items.placed_deposit": "static"
       }
     },
     "items-loot": {
@@ -5527,6 +5546,26 @@
       },
       "features": {
         "items.tool_wear_debit": "static"
+      }
+    },
+    "items-upgrade": {
+      "level": "static",
+      "date": "2026-12-27",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@items/UpgradeStorage.fields": "static",
+        "items/UpgradePaid": "static",
+        "items/UpgradeStorage": "static"
+      },
+      "constants": {
+        "items/upgrade.entity": "static",
+        "items/upgrade.player": "static",
+        "items/upgrade.recipe": "static",
+        "items/upgrade.target": "static",
+        "items/upgrade.tx": "static"
+      },
+      "features": {
+        "items.container_upgrade": "static"
       }
     },
     "labbot": {

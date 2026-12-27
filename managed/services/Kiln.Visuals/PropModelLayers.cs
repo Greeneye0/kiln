@@ -479,7 +479,7 @@ internal static class PropModelLayers
                             if (!found.IsNone && found != piece) ambiguous = true;
                             found = piece;
                         }
-            if (ambiguous || found.IsNone || !store.Adopt(Scope, Key, record, found)) continue;
+            if (ambiguous || found.IsNone || !store.Adopt(found, Scope, Key, record)) continue;
             OnLoaded(found, new Dictionary<string, string> { [Key] = record.Json });
         }
         return true;

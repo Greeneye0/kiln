@@ -20,8 +20,8 @@ auto own_transfer(Call&& call) {
     return r;
 }
 
-// Inside the game's quick stack or move all (or one of a mod's): a slot transfer in there may not fail, it moves nothing.
-inline thread_local uint32_t t_whole = 0;
+// Inside move all only. Quick stack needs an error if it reaches an unmasked refused stack.
+inline thread_local bool t_whole = false;
 
 using TableRef = std::shared_ptr<const Table>;
 bool active();       // any filter is set (cheap: one load)
@@ -32,6 +32,9 @@ const Filter* filter_of(const Table& t, const Access& a, uint32_t container);
 bool refuses(const Access& a, uint32_t container, uint32_t item);
 // One refused try, told on the tick thread. Not told inside an area deposit: it passes by what does not take an item.
 void note(uint32_t container, uint32_t player, uint32_t item, uint32_t kinds);
+// The template an entity of this storage was made from (guarded). False: no such entity.
+bool template_of(uintptr_t storage, uint32_t entity, Guid16* out);
+bool templates_known();  // the entity map's layout checks out (resolve)
 uint32_t acting_player(const void* tx);  // the transaction's operator, 0 when it cannot be read
 
 void resolve();

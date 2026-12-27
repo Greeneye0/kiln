@@ -11,7 +11,7 @@ namespace Kiln;
 public sealed class ContainerRulesCollection;
 
 [Collection("container rules")]
-public sealed class ContainerRulesTests : IDisposable
+public sealed partial class ContainerRulesTests : IDisposable
 {
     private static readonly Guid Box = Guid.Parse("11111111-0000-4000-8000-000000000001"), Cabinet = Guid.Parse("11111111-0000-4000-8000-000000000002");
     private static readonly EntityId A = new(100), B = new(101), Table = new(102), Player = new(3);
@@ -29,12 +29,18 @@ public sealed class ContainerRulesTests : IDisposable
         public int Resolved;
         public bool NotReady;
         public object List = new();
+        public readonly HashSet<uint> InBases = [], InStocks = [];
 
         public bool Running { get; set; } = true;
         public bool ModLoaded(string mod) => Mods.Contains(mod);
         public string? NoContainer(EntityId entity) => Chests.ContainsKey(entity.Value) ? null : "it has no inventory";
         public bool Exists(EntityId entity) => Chests.ContainsKey(entity.Value);
+        public readonly Dictionary<uint, uint> Lives = [];
+        public uint Incarnation(EntityId entity) => Exists(entity) ? Lives.GetValueOrDefault(entity.Value, 1u) : 0;
+        public WorldPosition? Position(EntityId entity) => Chests.TryGetValue(entity.Value, out var c) ? c.At : null;
         public Guid? Template(EntityId entity) => Chests.TryGetValue(entity.Value, out var c) ? c.Template : null;
+        public bool? InBase(EntityId entity) => InBases.Contains(entity.Value);
+        public bool InStock(EntityId entity) => InStocks.Contains(entity.Value);
         public uint PlacedBy(EntityId entity) => Chests.TryGetValue(entity.Value, out var c) ? c.Item : 0;
         public EntityId At(uint item, WorldPosition place) => new(Chests.FirstOrDefault(c => c.Value.Item == item && c.Value.At == place).Key);
         public object? ItemList => List;
@@ -45,6 +51,8 @@ public sealed class ContainerRulesTests : IDisposable
             return NotReady ? new([], ["preparing"], false)
                 : Items.TryGetValue(selector, out var items) ? new(items, [], true) : new([], [$"{selector}: no item here has that"], true);
         }
+        public readonly List<(Guid Template, WorldPosition At)> Coming = [];
+        public void WillStand(Guid template, WorldPosition at) => Coming.Add((template, at));
         public void Tell(EntityId player, Func<string?, string> text) => Told.Add((player, text("de-de")));
         public void Post(KilnEvent e) => Posted.Add(e);
         public void Log(LogLevel level, string text) => Lines.Add(text);
@@ -72,6 +80,26 @@ public sealed class ContainerRulesTests : IDisposable
         public string? Off() => Why;
     }
 
+    private sealed class Shelf : IContainerStock
+    {
+        public readonly Dictionary<uint, (bool? Stock, bool? Deposit)> Set = [];
+        public string? AddsWhy, RemovesWhy, DepositsWhy;
+        public int Calls;
+        int IContainerStock.Set(uint entity, bool? stock, bool? deposit)
+        {
+            Calls++;
+            if (stock is { } on && (on ? AddsWhy : RemovesWhy) is not null) return 3;
+            if (stock is null && deposit is null) Set.Remove(entity);
+            else Set[entity] = (stock, deposit);
+            return 0;
+        }
+        public string? Off(bool adds) => adds ? AddsWhy : RemovesWhy;
+        public string? DepositsOff() => DepositsWhy;
+        public int ListReads;
+        public PlacedStockLists Lists() { ListReads++; return PlacedStockLists.None; }
+        public int SetRemote(PlacedStockLists lists) => 0;
+    }
+
     /// <summary>kiln.saves as the seam shows it: records by entity; those of a world being loaded wait.</summary>
     private sealed class Store : ServiceEntityData.IStore
     {
@@ -90,12 +118,16 @@ public sealed class ContainerRulesTests : IDisposable
         public IReadOnlyList<EntityId> Entities(string scope) => scope == ContainerRules.Scope ? [.. Records.Keys.Select(k => new EntityId(k))] : [];
         public IReadOnlyDictionary<string, string> Values(EntityId entity, string scope) => new Dictionary<string, string> { [ContainerRules.Key] = Records[entity.Value] };
         public bool Holds(EntityId entity, string scope, string key) => Records.ContainsKey(entity.Value);
-        public IReadOnlyList<ServiceEntityData.Replay> Replays(string scope, string key) => Wait;
+        public IReadOnlyList<ServiceEntityData.Replay> Replays(string scope, string key) => Wait.ToArray();
+        public bool Adopt(EntityId entity, string scope, string key, ServiceEntityData.Replay waiting) =>
+            Wait.Contains(waiting) && Set(entity, scope, key, waiting.Json) && Wait.Remove(waiting);
     }
 
     private readonly Game _game = new();
     private readonly Native _native;
+    private readonly Shelf _stock = new();
     private readonly Store _store = new();
+    private readonly Workshop _upgrades = new();
     private readonly ServiceEntityData.IStore? _before = ServiceEntityData.Store;
     private ulong _step;
 
@@ -103,7 +135,8 @@ public sealed class ContainerRulesTests : IDisposable
     {
         _native = new(_game);
         ServiceEntityData.Store = _store;
-        ContainerRules.ResetForTests(_game, _native);
+        ContainerRules.ResetForTests(_game, _native, _stock, _upgrades);
+        Compiler.TemplateSays = _ => default;
         _game.Chests[A.Value] = (Box, 77, new(1, 2, 3));
         _game.Chests[B.Value] = (Box, 77, new(5, 2, 3));
     }
@@ -111,6 +144,7 @@ public sealed class ContainerRulesTests : IDisposable
     public void Dispose()
     {
         ContainerRules.ResetForTests();
+        Compiler.TemplateSays = Compiler.ReadTemplate;
         ServiceEntityData.Store = _before;
     }
 
@@ -125,11 +159,48 @@ public sealed class ContainerRulesTests : IDisposable
     {
         _native.Kinds.Clear();
         _native.Placed.Clear();
-        ContainerRules.ResetForTests(_game, _native);
+        _stock.Set.Clear();
+        ContainerRules.ResetForTests(_game, _native, _stock, _upgrades);
         ContainerRules.Boot();
     }
 
     private static ContainerChange Set(EntityId chest, ItemSelector? accepts, string mod = "m") => ContainerRules.SetAccepts(chest, accepts, mod, keep: true);
+
+    [Fact]
+    public void No_native_placed_list_reads_until_stock_is_set()
+    {
+        try
+        {
+            BaseStockNet.ListsHook = () => (0, [], []);
+            BaseStockNet.PeersHook = () => [];
+            BaseStockNet.Pump(1);
+            Set(A, "a:iron");
+            Run();
+            BaseStockNet.Pump(40);
+            Assert.Equal(0, _stock.ListReads);
+            ContainerRules.SetStock(A, true, "m", keep: true);
+            Run();
+            BaseStockNet.Pump(80);
+            Assert.Equal(1, _stock.ListReads);
+        }
+        finally { BaseStockNet.ResetForTests(); }
+    }
+
+    [Fact]
+    public void Even_an_identical_container_under_a_reused_id_starts_plain()
+    {
+        Set(A, "a:iron");
+        ContainerRules.SetStock(A, true, "m", keep: true);
+        ContainerRules.SetDeposit(A, false, "m", keep: false);
+        Run();
+        _game.Lives[A.Value] = 2;
+        Assert.Null(ContainerRules.Of(A)!.Accepts);
+        ContainerRules.SetDeposit(A, true, "m", keep: true);
+        Run();
+        Assert.False(_native.Placed.ContainsKey(A.Value));
+        Assert.Equal(((bool?)null, (bool?)true), _stock.Set[A.Value]);
+        Assert.DoesNotContain("stock", _store.Records[A.Value]);
+    }
 
     // ---- the block ----
 
@@ -147,13 +218,46 @@ public sealed class ContainerRulesTests : IDisposable
     // ---- which setting counts ----
 
     [Fact]
+    public void A_retired_caller_neither_reads_nor_changes_the_next_loads_container()
+    {
+        var old = HostAccess.CreateContext(new ModInfo("m", "M", "1", Path.GetTempPath()), 9423, ".");
+        Assert.True(Set(A, "a:iron").Kept);
+        Run();
+        Kiln.TestKit.LateCalls.LateCall(old, () =>
+        {
+            Assert.False(Containers.FiltersAvailable);
+            Assert.Null(Containers.Of(A));
+            Assert.False(Containers.Accepts(A, new(Iron)));
+            Assert.False(Containers.SetAccepts(A, null).Done);
+            Assert.False(Containers.SetCraftingStock(A, true).Done);
+            Assert.False(Containers.SetAreaDeposit(A, true).Done);
+        }, () => (_store.Records[A.Value], _stock.Calls), refused: static _ => false);
+    }
+
+    [Fact]
+    public void A_reload_does_not_revive_a_removed_block_setting()
+    {
+        ContainerRules.SetStock(A, true, "m", keep: false);
+        ContainerRules.SetAccepts(A, "a:iron", "m", keep: false);
+        ContainerRules.SetDeposit(A, true, "m", keep: true);
+        Run();
+        ContainerRules.Forget("m");
+        Run(1);  // the mod is back, but it did not define stock or a filter this time
+        Assert.Null(ContainerRules.Of(A)!.CraftingStock);
+        Assert.Null(ContainerRules.Of(A)!.Accepts);
+        Assert.True(ContainerRules.Of(A)!.AreaDeposit);
+        Assert.Empty(_native.Placed);
+        Assert.Equal(((bool?)null, true), _stock.Set[A.Value]);
+    }
+
+    [Fact]
     public void A_block_s_filter_is_for_every_container_of_its_template_and_goes_with_its_mod()
     {
         ContainerRules.SetKind("m", Box, "crate", "a:iron");
         Run();
         Assert.Equal([Iron], _native.Kinds[Box]);
         Assert.Empty(_native.Placed);
-        Assert.Equal(new ContainerSettings(A, "a:iron", false), ContainerRules.Of(A));
+        Assert.Equal(new ContainerSettings(A, "a:iron", false, null, null, null, null), ContainerRules.Of(A));
         Assert.True(ContainerRules.Accepts(A, new(Iron)));
         Assert.False(ContainerRules.Accepts(A, new(Wood)));
         ContainerRules.Forget("m");
@@ -182,8 +286,8 @@ public sealed class ContainerRulesTests : IDisposable
         Run();
         Assert.Equal([Wood], _native.Placed[A.Value]);
         Assert.False(_native.Placed.ContainsKey(B.Value));
-        Assert.Equal(new ContainerSettings(A, "a:wood", true), ContainerRules.Of(A));
-        Assert.Equal(new ContainerSettings(B, "a:iron", false), ContainerRules.Of(B));
+        Assert.Equal(new ContainerSettings(A, "a:wood", true, null, null, null, null), ContainerRules.Of(A));
+        Assert.Equal(new ContainerSettings(B, "a:iron", false, null, null, null, null), ContainerRules.Of(B));
         Assert.True(Set(A, ItemSelector.All).Done);  // everything, though its block takes less
         Run();
         Assert.True(ContainerRules.Accepts(A, new(Iron)) && ContainerRules.Accepts(A, new(Wood)));
@@ -220,7 +324,7 @@ public sealed class ContainerRulesTests : IDisposable
         Assert.False(ContainerRules.SetAccepts(Table, "a:iron", "m", keep: false).Kept);
         Run();
         Assert.Equal([Iron], _native.Placed[Table.Value]);
-        Assert.Equal(new ContainerSettings(Table, "a:iron", false), ContainerRules.Of(Table));
+        Assert.Equal(new ContainerSettings(Table, "a:iron", false, null, null, null, null), ContainerRules.Of(Table));
         Assert.Empty(_store.Records);
         Set(Table, "a:wood", "other");
         ContainerRules.SetAccepts(Table, "a:iron", "m", keep: false);  // said again at a start, later than the mod's call
@@ -326,6 +430,22 @@ public sealed class ContainerRulesTests : IDisposable
         Run();
         Assert.Equal([Iron], _native.Placed[Table.Value]);
         Assert.Equal([Table.Value], _store.Records.Keys);
+        Assert.Equal(2, _store.Wait.Count);
+        Set(Table, null);
+        Run();
+        Assert.Empty(_store.Records);
+        Assert.Empty(_native.Placed);
+    }
+
+    [Fact]
+    public void The_same_template_at_the_same_place_but_another_placing_item_does_not_inherit_the_rules()
+    {
+        Set(A, "a:iron");
+        _game.Chests[A.Value] = (Box, 88, new(1, 2, 3));
+        Restart();
+        Run();
+        Assert.Empty(_native.Placed);
+        Assert.Null(ContainerRules.Of(A)!.Accepts);
     }
 
     [Fact]
@@ -357,6 +477,90 @@ public sealed class ContainerRulesTests : IDisposable
         Assert.Contains("cannot be read", Assert.Single(_game.Lines));
         Run();
         Assert.False(_native.Placed.ContainsKey(B.Value));
+    }
+
+    // ---- crafting stock ----
+
+    [Fact]
+    public void One_container_is_crafting_stock_and_its_neighbour_is_not()
+    {
+        _game.InBases.Add(A.Value);
+        var set = ContainerRules.SetStock(A, true, "m", keep: true);
+        Assert.Equal((true, true, "set"), (set.Done, set.Kept, set.Message));
+        Run();
+        Assert.Equal((true, (bool?)null), _stock.Set[A.Value]);
+        Assert.False(_stock.Set.ContainsKey(B.Value));
+        Assert.Equal(new ContainerSettings(A, null, false, true, null, null, null), ContainerRules.Of(A));
+        Assert.Equal(new ContainerSettings(B, null, false, null, null, null, null), ContainerRules.Of(B));
+        var calls = _stock.Calls;
+        Run();
+        Assert.Equal(calls, _stock.Calls);  // told once, not every second
+        Assert.True(ContainerRules.SetStock(A, null, "m", keep: true).Done);
+        Run();
+        Assert.Empty(_stock.Set);
+        Assert.Empty(_store.Records);
+    }
+
+    [Fact]
+    public void Crafting_stock_and_area_deposits_come_back_after_a_restart_and_rest_without_their_mod()
+    {
+        _game.InBases.Add(A.Value);
+        ContainerRules.SetStock(A, true, "m", keep: true);
+        ContainerRules.SetDeposit(A, true, "m", keep: true);
+        Set(A, "a:iron");
+        Restart();
+        Run();
+        Assert.Equal((true, true), _stock.Set[A.Value]);
+        Assert.Equal([Iron], _native.Placed[A.Value]);
+        Assert.True(ContainerRules.Deposit(A));
+        _game.Mods.Remove("m");
+        Restart();
+        Run();
+        Assert.Empty(_stock.Set);  // a plain container
+        Assert.Null(ContainerRules.Deposit(A));
+        Assert.Equal(new ContainerSettings(A, null, false, null, null, null, null), ContainerRules.Of(A));
+        _game.Mods.Add("m");
+        Run();
+        Assert.Equal((true, true), _stock.Set[A.Value]);
+        _game.Chests.Remove(A.Value);  // picked up
+        Run();
+        Assert.Empty(_stock.Set);
+    }
+
+    [Fact]
+    public void Each_setting_has_its_own_newest_mod()
+    {
+        ContainerRules.SetStock(A, true, "m", keep: true);
+        ContainerRules.SetStock(A, false, "other", keep: true);
+        Set(A, "a:iron", "other");
+        Set(A, "a:wood");  // newer than other's filter, older than nothing else
+        Run();
+        Assert.Equal((false, (bool?)null), _stock.Set[A.Value]);
+        Assert.Equal([Wood], _native.Placed[A.Value]);
+        Restart();
+        Run();
+        Assert.Equal((false, (bool?)null), _stock.Set[A.Value]);
+        Assert.Equal([Wood], _native.Placed[A.Value]);
+    }
+
+    [Fact]
+    public void The_answer_says_when_nothing_happens()
+    {
+        Assert.Contains("stands in no base", ContainerRules.SetStock(A, true, "m", keep: true).Message);
+        _game.InBases.Add(B.Value);
+        Assert.Contains("no crafting stock", ContainerRules.SetDeposit(B, true, "m", keep: true).Message);
+        _game.InStocks.Add(B.Value);  // a Magic chest
+        Assert.Equal("set", ContainerRules.SetDeposit(B, true, "m", keep: true).Message);
+        Assert.False(ContainerRules.SetStock(new EntityId(999), true, "m", keep: true).Done);
+        _stock.AddsWhy = "another module patched it";
+        var no = ContainerRules.SetStock(B, true, "m", keep: true);
+        Assert.False(no.Done);
+        Assert.Contains("another module", no.Message);
+        Assert.True(ContainerRules.SetStock(B, false, "m", keep: true).Done);  // taking out still works
+        _stock.DepositsWhy = "not on this game build";
+        Assert.False(ContainerRules.SetDeposit(B, true, "m", keep: true).Done);
+        Run();
+        Assert.Contains("another module patched it", Assert.Single(_game.Lines));  // A's own, said once
     }
 
     // ---- the player ----

@@ -32,14 +32,16 @@ constexpr uint32_t kMaxFilters = 65536;   // filters of either kind
 constexpr size_t kMaxRefusals = 256;      // rows waiting for the tick thread
 
 struct Filter {
+    uint32_t incarnation = 0;  // placed filters only
     std::vector<uint32_t> items;  // sorted, no duplicates, no 0
     bool takes(uint32_t item) const { return std::binary_search(items.begin(), items.end(), item); }
 };
 using FilterRef = std::shared_ptr<const Filter>;
 
-inline FilterRef make_filter(const uint32_t* items, uint32_t n) {
+inline FilterRef make_filter(const uint32_t* items, uint32_t n, uint32_t incarnation = 0) {
     auto f = std::make_shared<Filter>();
-    f->items.assign(items, items + n);
+    f->incarnation = incarnation;
+    if (n) f->items.assign(items, items + n);
     std::sort(f->items.begin(), f->items.end());
     f->items.erase(std::unique(f->items.begin(), f->items.end()), f->items.end());
     f->items.erase(std::remove(f->items.begin(), f->items.end(), 0u), f->items.end());
@@ -70,7 +72,8 @@ inline uint32_t refused_item(const Stack& src, const Stack& dst, bool swap, cons
     *into_from = false;
     if (same_owner || is_empty(src)) return 0;
     if (to && !to->takes(src.item)) return src.item;
-    if (swap && from && !is_empty(dst) && dst.item != src.item && !from->takes(dst.item)) {
+    // The game's stack key includes the item entity (server 0x1b78aa). Equal kinds of equipment can still swap.
+    if (swap && from && !is_empty(dst) && (dst.item != src.item || dst.pide != src.pide) && !from->takes(dst.item)) {
         *into_from = true;
         return dst.item;
     }
@@ -105,7 +108,7 @@ struct Refusal {
     uint32_t container = 0, player = 0, item = 0, kinds = 0;  // item: the first one refused; kinds: how many different ones
     uint64_t step = 0;
 };
-static_assert(sizeof(Refusal) == 24);
+static_assert(sizeof(Refusal) == 24);  // kiln-game-value: not a game value: Kiln's own row
 
 // The same player at the same container in the same step is one try (an action that runs several transfers).
 inline void add_refusal(std::vector<Refusal>& rows, const Refusal& r) {

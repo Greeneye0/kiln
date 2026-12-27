@@ -61,6 +61,14 @@ internal sealed class ServiceEntities(EntityTable? testTable = null) : ServiceEn
                SpawnLink.Inspect(entity) is { } info && info.Template is { } t && t == r.Template;
     }
 
+    public bool Adopt(EntityId entity, string scope, string key, ServiceEntityData.Replay waiting)
+    {
+        Check(scope, key);
+        if (scope == ServiceEntityData.PropScope) return AdoptProp(entity, scope, key, waiting);
+        return !entity.IsNone && !entity.IsPlayer && (testTable is not null || SavesRuntime.Ensure()) &&
+               SpawnLink.Available && Persistent(entity) && Table(scope).Adopt(entity, key, waiting);
+    }
+
     private bool Persistent(EntityId entity) => testTable is null ? EntityData.IsPersistent(entity) :
         SpawnLink.Inspect(entity)?.Template is { } g && SpawnLink.Template(g).canPersist;
 
@@ -78,10 +86,9 @@ internal sealed class ServiceEntities(EntityTable? testTable = null) : ServiceEn
                 r.WaitingReason is not null)).ToList();
     }
 
-    /// <inheritdoc />
-    public bool Adopt(string scope, string key, ServiceEntityData.Replay waiting, EntityId entity)
+    // Keep other model keys already attached to this piece when adopting a saved value.
+    private bool AdoptProp(EntityId entity, string scope, string key, ServiceEntityData.Replay waiting)
     {
-        Check(scope, key);
         if (waiting.Refused || !waiting.Entity.IsNone || SpawnLink.Inspect(entity) is not { Template: { } template } info ||
             template == waiting.Template || !EntityTable.LoadedProp(info) ||
             info.Position.DistanceTo(waiting.Position) > ServiceEntityData.PropRadius || Get(entity, scope, key) is not null) return false;
