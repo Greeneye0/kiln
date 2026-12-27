@@ -55,7 +55,8 @@ typedef struct KilnContainerOffer {
 #define KILN_UPGRADE_NO_BASE 2u       /* crafting stock needs a base */
 #define KILN_UPGRADE_ALREADY_STOCK 3u /* it is crafting stock already */
 #define KILN_UPGRADE_STOCK_OFF 4u     /* no container can be made crafting stock here (stock_status) */
-#define KILN_UPGRADE_OWN_PAGE 5u      /* its items lie in the container itself and would go with it */
+#define KILN_UPGRADE_OWN_PAGE 5u      /* unsafe self-link beyond the first page, or unreadable page links */
+#define KILN_UPGRADE_BUSY 6u          /* another request reserved this container for the step */
 
 typedef struct KilnContainerUpgrade {
     uint32_t container; /* the container that was upgraded (its entity; a bigger one gets a new entity) */

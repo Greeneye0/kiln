@@ -44,7 +44,7 @@ inline Ask asked(const Kind& k, uint32_t recipe, const Guid16& target) {
 }
 
 // Why a request is refused (KILN_UPGRADE_* of containers_internal.h).
-enum class Refuse : uint32_t { No = 0, NotOffered = 1, NoBase = 2, AlreadyStock = 3, StockOff = 4, OwnPage = 5 };
+enum class Refuse : uint32_t { No = 0, NotOffered = 1, NoBase = 2, AlreadyStock = 3, StockOff = 4, OwnPage = 5, Busy = 6 };
 
 struct Facts {
     int32_t base = -1;       // a base covers it: 1 yes, 0 no, -1 not known now

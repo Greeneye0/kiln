@@ -179,6 +179,9 @@ internal static class ContainerUpgrades
                     break;
                 default:
                     if (!row.Player.IsNone) ContainerRules.World.Tell(row.Player, language => UpgradeTexts.Of(row.Why).For(language is { Length: > 0 } ? language : "en"));
+                    var reason = (ContainerUpgradeRefusal)row.Why;
+                    ContainerRules.World.Post(new ContainerUpgradeRefusedEvent(row.Container, row.Player,
+                        Enum.IsDefined(reason) ? reason : ContainerUpgradeRefusal.Unknown));
                     break;
             }
         if (Paid.Count > 0)
@@ -343,6 +346,7 @@ internal static class UpgradeTexts
     {
         UpgradeWhy.NoBase => NoBase,
         UpgradeWhy.AlreadyStock => Already,
+        UpgradeWhy.Busy => Busy,
         _ => No,
     };
 

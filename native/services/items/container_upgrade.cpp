@@ -25,6 +25,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <unordered_set>
 
 #include "basestock.h"
 #include "container_upgrade_logic.h"
@@ -57,6 +58,8 @@ std::atomic<std::shared_ptr<const Table>> g_table{std::make_shared<const Table>(
 std::atomic<bool> g_any{false};
 std::atomic<uint64_t> g_step{0};
 std::vector<Row> g_rows;  // g_mu
+std::unordered_set<uint32_t> g_claimed;  // g_mu, independent of the tick thread draining the rows
+uint32_t g_claim_step = 0;
 std::atomic<bool> g_waiting{false};
 bool g_ready = false;
 bool g_installed = false, g_failed = false;  // g_mu
@@ -143,6 +146,23 @@ void note(const Row& row) {
     g_waiting.store(true, std::memory_order_release);
 }
 
+// A second button can replace the container before the tick thread records the first payment. Reserve it across
+// both kinds of request and all players, from before payment until the next step, unless payment fails.
+bool reserve(Row& row) {
+    std::lock_guard lock(g_mu);
+    row.step = static_cast<uint32_t>(g_step.load(std::memory_order_relaxed));
+    if (row.step != g_claim_step) {
+        g_claimed.clear();
+        g_claim_step = row.step;
+    }
+    return g_claimed.insert(row.container).second;
+}
+
+void unpaid(const Row& row) {
+    std::lock_guard lock(g_mu);
+    if (row.step == g_claim_step) g_claimed.erase(row.container);
+}
+
 // Before anything is paid. mayEdit 0 is the game's own refusal.
 void on_request(Actions::ModifyEvent& ev) {
     t_pending = {};
@@ -190,6 +210,7 @@ void on_request(Actions::ModifyEvent& ev) {
         facts.stock_now = basestock_is_stock(r.container, guid.b);
     }
     row.why = refuse(ask, facts);
+    if (row.why == Refuse::No && !reserve(row)) row.why = Refuse::Busy;
     if (row.why != Refuse::No) {
         ev.mayEdit = 0;
         note(row);
@@ -204,7 +225,7 @@ void on_paid(Paid::ModifyEvent& ev) {
     if (t_pending.ask == Ask::None) return;
     Pending p = t_pending;
     t_pending = {};
-    if (p.frame != ev.frameBase || !ev.paid) return;
+    if (p.frame != ev.frameBase || !ev.paid) return unpaid(p.row);
     if (p.ask == Ask::Bigger) return note(p.row);
     ev.paid = 0;  // no new container. The next call is InventoryRollback on this frame's transaction.
     p.payment = static_cast<uint8_t*>(ev.frameBase) + F.tx;
@@ -221,6 +242,7 @@ void on_rollback(gf::items::inventoryRollback::BeforeEvent& ev) {
         rolls_back(tx) || basestock_set_placed_stock(p.row.container, 1, &before) != KILN_OK || before == 1) {
         p.row.what = What::Refused;
         p.row.why = before == 1 ? Refuse::AlreadyStock : Refuse::StockOff;
+        unpaid(p.row);
         return note(p.row);
     }
     const auto done = gf::items::inventoryCommit::call(items_owner(), tx);
@@ -230,6 +252,7 @@ void on_rollback(gf::items::inventoryRollback::BeforeEvent& ev) {
         basestock_set_placed_stock(p.row.container, before, nullptr);
         p.row.what = What::Refused;
         p.row.why = Refuse::StockOff;
+        unpaid(p.row);
         return note(p.row);  // still open, let the game roll back
     }
     ev.cancel();
@@ -347,7 +370,8 @@ uint32_t take(KilnContainerUpgrade* out, uint32_t capacity) {
     static_assert(KILN_UPGRADE_BIGGER == uint32_t(What::Bigger) && KILN_UPGRADE_STOCK == uint32_t(What::Stock) &&
                   KILN_UPGRADE_REFUSED == uint32_t(What::Refused) && KILN_UPGRADE_NOT_OFFERED == uint32_t(Refuse::NotOffered) &&
                   KILN_UPGRADE_NO_BASE == uint32_t(Refuse::NoBase) && KILN_UPGRADE_ALREADY_STOCK == uint32_t(Refuse::AlreadyStock) &&
-                  KILN_UPGRADE_STOCK_OFF == uint32_t(Refuse::StockOff) && KILN_UPGRADE_OWN_PAGE == uint32_t(Refuse::OwnPage));
+                  KILN_UPGRADE_STOCK_OFF == uint32_t(Refuse::StockOff) && KILN_UPGRADE_OWN_PAGE == uint32_t(Refuse::OwnPage) &&
+                  KILN_UPGRADE_BUSY == uint32_t(Refuse::Busy));
     if (!out || !capacity || !g_waiting.load(std::memory_order_acquire)) return 0;
     std::lock_guard lock(g_mu);
     const uint32_t n = static_cast<uint32_t>(std::min<size_t>(capacity, g_rows.size()));
@@ -392,6 +416,7 @@ void resolve() {
 
 void world_closed() {
     std::lock_guard lock(g_mu);
+    g_claimed.clear();
     g_rows.clear();
     g_waiting.store(false, std::memory_order_release);
 }

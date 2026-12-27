@@ -1748,6 +1748,8 @@ Neither is checked for null. Kiln answers both for a placed container with a set
 - **The request** names the container (`PlayerInput+0x10c`), the target template (+4 from there) and the recipe (+0x14). The server
   compares neither with the container's template. The check for the edit right, `test bl,bl` at `0x1aa56e` (client `0x40b42e`), is before the
   recipe is looked up; its way out (`0x1ab2ee`) marks the request as done, and nothing is paid. Kiln's check sets `bl` to 0 there.
+  The two buttons share a reservation by container on the server. It starts here, before the price is taken, and expires
+  on a failed payment or the next step. Otherwise a replacement could take away the entity whose stock setting was just paid for.
 - **The payment** goes into the transaction in the frame (`+0xe790`); `test dil,dil` at `0x1aa86c` (client `0x40b72c`) asks whether it did,
   and its way out (`0x1aad4a`) rolls the transaction back. For crafting stock Kiln takes that path and substitutes a commit for
   that rollback only. Both exits share the array cleanup at `0x1aad56` and acknowledge the input version at `0x1ab37e`.
