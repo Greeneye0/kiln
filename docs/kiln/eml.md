@@ -97,10 +97,9 @@ mods/<folder or .zip>/
 ### ShroudForge and EMF
 - **ShroudForge** vendors kfc-parser, so its `dbghelp.dll` carries EML: it runs EML packages plus its own runtime
   services. Its `extended.mod.json` adds settings. A "legacy EML package" is one ShroudForge stamped with
-  `launcher: "EML"`. ShroudForge's runtime in Kiln is the `shroudforge` component (GPL-3, `third_party/shroudforge`,
-  agent `sf`). See section 6.
-- **EMF 0.5** builds EML content mods through a separate GPL-3.0 `emf_content.dll` that runs at start. Agent `emf26`.
+  `launcher: "EML"`. ShroudForge's runtime in Kiln is the `shroudforge` component (GPL-3, `third_party/shroudforge`).
   See section 6.
+- **EMF 0.5** builds EML content mods through a separate GPL-3.0 `emf_content.dll` that runs at start. See section 6.
 
 ## 2. kiln-eml: how Kiln runs EML
 
@@ -139,8 +138,7 @@ With an older kiln-core that has no early step, the run happens there instead, s
 ### Which mods
 The candidates, in this order (the first mod with an id wins; later ones are `duplicate`):
 1. **The Kiln profile's `mods.eml` list**: `[{ "id", "version", "path", "enabled" }]`, the same shape as `mods.emf`.
-   kiln-core logs `profile: unknown mod kind "mods.eml" ignored` until detect or the coordinator add the kind to the
-   schema; kiln-eml reads the list from the profile text (`kiln.profile` `json()`).
+   kiln-eml reads the list from the profile text (`kiln.profile` `json()`).
 2. Folders other engine plugins add through `kiln.eml` `add_mod` (source = the plugin's name).
 3. Drop-ins: `<game>/kiln/eml/mods/*`, then EML's own `<game>/mods/*`. These load without a profile (legacy), or when
    the profile has `"dropins": true` or lists `"eml"`. This is the same rule as every other Kiln kind. A drop-in
@@ -602,7 +600,7 @@ ShroudForge's runtime (`emlRuntime`) is on, whatever its entry's `enabled` says,
 
 When EML's `dbghelp.dll` only sits in the folder but is **not loaded** (Wine without the override), kiln-eml runs the
 mods, which is the Linux case EML can't handle by itself. The profile's entries then run from the Library and the
-launcher's copies in `mods/` are skipped as drop-ins. The installer (agent `detect`) may chain EML's `dinput8.dll`
+launcher's copies in `mods/` are skipped as drop-ins. The installer may chain EML's `dinput8.dll`
 in `kiln/chain/`. It then loads, and kiln-eml stands aside, as verified on a lab server (section 5).
 
 ### Modified EML loaders (a dbghelp.dll with code of its own)
@@ -1087,9 +1085,8 @@ The core loads every early DLL before calling exports, so a peer can use
 `GetModuleHandleW(L"kiln-eml.dll")` and `GetProcAddress("kiln_eml_service")` regardless of filename order.
 Later it can request `api->service("kiln.eml", version)`.
 
-## 7. Client checklist (for the user)
-The client has its own data files, so a client check must run on a copy. These are steps for the user, who does all
-client testing:
+## 7. Client checklist
+The client has its own data files, so a client check must run on a copy. These are the steps:
 1. Deploy Kiln with the `eml` component (or `tools/client/client.sh deploy --real` with a build that has
    `kiln/plugins/kiln-eml.dll`).
 2. Put one small EML mod into `<game>/mods/`, for example one that raises max stamina or stack sizes. A mod from
@@ -1120,20 +1117,11 @@ client testing:
     middle), the launcher's Play page says `Preparing the game data for EML mods: ...`, and `kiln/state/eml.json` says
     `"phase": "running"`. To see it on purpose: set `KILN_EML_FULL_HASH=1` and start (it reads all 48 GiB, a minute or
     more, with a line in kiln.log every five seconds). The window must not take the keyboard focus, and be gone when the game's
-    own window appears. Gamescope and a Steam Deck are not available to the agents.
+    own window appears. Not checked on gamescope or a Steam Deck.
 
-Mods we need from the user (Nexus downloads, which agents can't fetch):
-- 2-3 popular EML mods: one stat or balancing mod, one with `create_resource`/`create_content` (new items), one with
-  several Lua modules. They are for the lab regression set.
-- One mod that has both an EML package and EMF parts.
-
-## 8. Open points
-- The profile kind `eml` in `schema/profile.schema.json` and the launcher (detect / coordinator). kiln-eml already
-  reads `mods.eml`.
-- Library detection: `kiln-manage/src/engines.rs` treats a `mod.json` with `capabilities` as a ShroudForge package.
-  Real EML mods have `"capabilities": ["patch"]`, so they show as ShroudForge (for detect).
-- The launcher now reads `state/eml.json` on Logs > Engines. Its shared-backup notice is read-only: direct
-  `.kfc.bak` copies are unsafe. Updated kiln-eml restores only output proven by exact receipts, or once by the change
-  cache of dev.20 to dev.23, and otherwise says why it left the data (see "It fails soft").
-- `kiln/eml/mods` drop-ins are still not forwarded into SF when SF owns startup (profile EML mods are, by placement
-  since dev.22).
+## 8. Limits
+- `kiln/eml/mods` drop-ins are not forwarded into ShroudForge when ShroudForge owns startup (profile EML mods are, by
+  placement, since dev.22).
+- The launcher's notice about a shared backup on Logs > Engines is read-only: direct `.kfc.bak` copies are unsafe.
+  kiln-eml restores only output it can prove with exact receipts, or once by the change cache of dev.20 to dev.23, and
+  otherwise says why it left the data (see "It fails soft").
