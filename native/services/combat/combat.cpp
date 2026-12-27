@@ -50,6 +50,7 @@
 #include "reflected_hit.h"
 #include "inline_hit.h"
 #include "heal_math.h"
+#include "god_table.h"
 #include "fall_taps.h"
 #include "../owner_retire.h"
 #include "inline_hit_layout.h"
@@ -68,6 +69,7 @@
 #include "services/kiln_decisions.h"
 #include "services/kiln_hit_shapes_internal.h"
 #include "services/kiln_pets.h"
+#include "services/kiln_players.h"
 #include "services/kiln_spawn.h"
 #include "services/kiln_types.h"
 #include "services/kiln_villager_guard.h"
@@ -3352,6 +3354,22 @@ KilnResult t_set_invulnerable_gated(KilnOwner owner, KilnEntity e, bool on) {
 
 bool t_invulnerable(KilnEntity e) { return god_has(e); }
 
+// kiln.players (tick thread, Pre): a player who leaves, or another who joins the slot, ends the mods' god mode on that id
+// (god_table.h); as kiln.combat.hostility and .shelter end theirs
+void KILN_CALL god_on_player(const KilnPlayerEvent* ev, void*) {
+    if (!ev || (ev->kind != KILN_PLAYER_LEFT && ev->kind != KILN_PLAYER_JOINED) || !is_player_id(ev->player.entity)) return;
+    const uint32_t e = ev->player.entity;
+    std::vector<KilnOwner> gone;
+    {
+        std::lock_guard lock(g_mu);
+        gone = god_player_gone(g_god, g_god_floor, e, kGateGodHolder);
+        g_god_count.store(static_cast<uint32_t>(g_god.size()));
+    }
+    for (const KilnOwner o : gone) kc::gatebind::god_hold(o, e, false);  // their Gate pins, outside g_mu
+    if (!gone.empty())
+        LOGI("player %u %s: god mode held by %zu mod(s) on it ends", e, ev->kind == KILN_PLAYER_LEFT ? "left" : "joined", gone.size());
+}
+
 // release_owner's part after the drain (never waits): god mode, max-health raises, queued hits, the Gate's god pins
 void release_held(KilnOwner owner);
 KilnResult t_release_owner(KilnOwner owner) {
@@ -4162,6 +4180,10 @@ void KILN_CALL on_ready(void*) {
     kc::hostility::on_ready();
     kc::shelter::on_ready();
     kc::modattr::on_ready();
+    const auto* players = static_cast<const KilnPlayersApi*>(g_api->service(KilnStr{KILN_PLAYERS_SERVICE, std::strlen(KILN_PLAYERS_SERVICE)}, 1));
+    KilnHandle players_sub = 0;
+    if (!players || players->subscribe(g_owner, &god_on_player, nullptr, &players_sub) != KILN_OK)
+        LOGW("kiln.players is not here: god mode on a player id stays when the player leaves (mods end it at Players.Left)");
     char path[1024] = {};
     size_t len = 0;
     if (g_api->path(KILN_PATH_DATA, path, sizeof path - 32, &len) == KILN_OK) {
