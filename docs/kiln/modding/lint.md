@@ -643,6 +643,16 @@ and gets no warning.
 blocks/looks.json:8:69: warning KL316: block "club": its model shows lying on the ground only, not in the hand: a weapon keeps the held model of the game item it starts from. ...
 ```
 
+### KL317 container-slots
+
+Warning. A container's `slots` is a number the game can't use. It counts a chest's slots in rows of 8 and gives a chest at most 128. Kiln
+takes the next whole row (30 gives 32), and 128 for anything above. Before, a chest with a number between two rows had no slot at all in
+the game. Write the number the message names, and the warning is gone. A block defined in code gets the same warning in `kiln.log`.
+
+```
+blocks/chests.json:4:43: warning KL317: block "crate": slots is 30, but the game counts a chest's slots in rows of 8, so it gets 32
+```
+
 ### KL320 vfx-budget
 Error: more than the game's VFX system can hold, for this mod and the mods checked with it (`--profile`). Past a limit the game aborts, so at boot Kiln refuses the mod that reaches it, and none of its VFX load.
 Info: more than 437 new VFX and no more than 2,485. They fit on Kiln 0.2.0-dev.33.29 or newer, which makes the game's VFX table larger ([vfx.md](vfx.md#limits) says when it can't).

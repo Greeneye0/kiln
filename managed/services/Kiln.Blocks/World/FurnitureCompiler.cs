@@ -16,7 +16,8 @@ internal static partial class Compiler
 {
     // The game items each kind starts from: their templates have the parts that make the kind (docs/re/building.md 2.5).
     private const string ContainerStarter = "Prop_Storage_24_T1_Box", DoorStarter = "Prop_Decoration_T0_Door_Wooden", BedStarter = "Prop_Decoration_Comfort2_T1_Bed", SeatStarter = "Prop_Decoration_Comfort1_T1_Chair";
-    private const int MaxContainerSlots = 120;
+    // the game links at most 16 pages of 8 slots to a chest
+    private const int SlotRow = 8, MaxContainerSlots = 128;
 
     /// <summary>Furniture, interactions, shapes, hair and beards. Null: not one of them.</summary>
     private static BlockHandle? DefineFurnitureBlock<T>(BlockContext ctx, Lowered low, string name, T block) where T : class, IBlock => block switch
@@ -68,9 +69,13 @@ internal static partial class Compiler
         switch (b)
         {
             case ContainerBlock c:
-                if (c.Slots is { } slots)
+                if (c.Slots is { } asked)
                 {
-                    if (slots is < 1 or > MaxContainerSlots) throw new BlockError(ctx.Block, "slots", $"{slots} is outside 1..{MaxContainerSlots}");
+                    var slots = ContainerSlots(asked);
+                    if (slots != asked)
+                        ctx.Warn("slots", asked > MaxContainerSlots
+                            ? $"{asked}: the game gives a chest at most {MaxContainerSlots} slots, so it gets {slots}"
+                            : $"{asked}: the game counts a chest's slots in rows of {SlotRow}, so it gets {slots}");
                     // Vanilla chest templates also carry InventorySetupOverwrite.genericSlotCount, which overrides InventorySetup on placement.
                     // addComponents is idempotent: it preserves the component when the starter has it and adds it zeroed when the starter lacks it.
                     Components(p, "InventorySetupOverwrite");
@@ -316,6 +321,10 @@ internal static partial class Compiler
         try { return t.GetJson(component) != null; }
         catch (KeyNotFoundException) { return false; }
     }
+
+    /// <summary>The slots a chest gets for a number its author wrote: the next whole row, within what the game takes. With a number that is no whole row the
+    /// game never sets the chest up, and it has no slot at all.</summary>
+    private static int ContainerSlots(int asked) => (Math.Clamp(asked, 1, MaxContainerSlots) + SlotRow - 1) / SlotRow * SlotRow;
 
     // The guest's offset: in the thing's own axes, turned about its vertical.
     private static void Spot(Placed p, BlockContext ctx, SpotBlock s, string path)

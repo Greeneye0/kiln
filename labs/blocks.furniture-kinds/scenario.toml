@@ -1,6 +1,6 @@
 schema  = 1
 id      = "blocks.furniture-kinds"
-about   = "A container with a cabinet's look and a seat and a bed on looks nobody can use work and keep their contents, the game's storage upgrade is off a mod's chest, and a spawn bed counts in its own world"
+about   = "A container with a cabinet's look and a seat and a bed on looks nobody can use work and keep their contents, the game's storage upgrade is off a mod's chest, a chest gets whole rows of slots, and a spawn bed counts in its own world"
 level   = "server"
 gate    = false
 touches = [
@@ -39,7 +39,7 @@ ready = "intro_over"
 [[step]]
 who      = "Ada"
 do       = "command"
-line     = "fk inspect, place cabinet, place seat, place bed, place stool, place cot, place plain, place small, place large"
+line     = "fk inspect, place cabinet, place seat, place bed, place stool, place cot, place plain, place small, place large, place odd"
 mod      = "furniture-kinds-lab"
 within_s = 90
 as       = "placed"
@@ -47,7 +47,7 @@ as       = "placed"
 [[step]]
 who      = "Ada"
 do       = "command"
-line     = "fk look cabinet, use cabinet, use seat, use bed, use stool, use cot, fill plain, fill small, fill large, look plain, look small, look large"
+line     = "fk look cabinet, use cabinet, use seat, use bed, use stool, use cot, fill plain, fill small, fill large, look plain, look small, look large, look odd"
 mod      = "furniture-kinds-lab"
 within_s = 90
 as       = "old_run"
@@ -77,7 +77,7 @@ as       = "new_run"
 [[step]]
 who      = "Ada"
 do       = "command"
-line     = "fk place cabinet fresh, look fresh, use fresh, fill fresh, look fresh, place bed other"
+line     = "fk place cabinet fresh, look fresh, use fresh, fill fresh, look fresh, place bed other, look odd, use odd, fill odd, look odd, place huge, look huge, fill huge, look huge"
 mod      = "furniture-kinds-lab"
 within_s = 90
 as       = "fresh_run"
@@ -85,12 +85,12 @@ as       = "fresh_run"
 [[step]]
 who      = "Ada"
 do       = "command"
-line     = "fk slept bed, save, worlds"
+line     = "fk slept bed, save"
 mod      = "furniture-kinds-lab"
 within_s = 90
 as       = "beds"
 
-# Start 3: it is all still there.
+# Start 3: it is all still there. The second world comes last: it shows the same chests, so Kiln gives them their default loot once more there.
 [[step]]
 do  = "restart"
 end = "stop"
@@ -98,7 +98,7 @@ end = "stop"
 [[step]]
 who      = "Ada"
 do       = "command"
-line     = "fk look cabinet, use cabinet, look fresh, use seat, use bed, comes"
+line     = "fk look cabinet, use cabinet, look fresh, look odd, look huge, use seat, use bed, comes, worlds"
 mod      = "furniture-kinds-lab"
 within_s = 90
 as       = "after_run"
@@ -133,11 +133,23 @@ expect = '"UpgradeStorage" not in new_run.INSPECT.blocks.plain.has and "UpgradeS
 
 [[fact]]
 id     = "a spawn bed counts in its own world, and is back with it"
-expect = "beds.SLEPT.lab and beds.WORLDS.before and beds.WORLDS.two != beds.WORLDS.one and beds.WORLDS.fresh and beds.WORLDS.there and beds.WORLDS.again and after_run.COMES.lab"
+expect = "beds.SLEPT.lab and after_run.WORLDS.before and after_run.WORLDS.two != after_run.WORLDS.one and after_run.WORLDS.fresh and after_run.WORLDS.there and after_run.WORLDS.again and after_run.COMES.lab"
 
 [[fact]]
-id     = "no Kiln errors with this Kiln, and no warnings about these blocks"
-expect = "len(errors(2)) == 0 and len(errors(3)) == 0 and len(new_run.INSPECT.warnings) == 0"
+id     = "no Kiln errors with this Kiln, and it warns about the two numbers of slots only"
+expect = "len(errors(2)) == 0 and len(errors(3)) == 0 and len(new_run.INSPECT.warnings) == 2"
+
+[[fact]]
+id     = "a chest of 30 slots that had none under the last release has 32 now, gets its loot and keeps what is put in"
+expect = 'lines("furniture-kinds-lab", "LOOK_ODD", 2)[0].slots == 32 and fresh_run.USE_ODD.accepted and fresh_run.FILL_ODD.last == "done" and fresh_run.LOOK_ODD.used == 3 and after_run.LOOK_ODD.items == fresh_run.LOOK_ODD.items and after_run.LOOK_ODD.available == 32'
+
+[[fact]]
+id     = "a chest of 200 slots has the game's most, 128, and its last slot holds"
+expect = 'fresh_run.LOOK_HUGE.generic == 128 and fresh_run.LOOK_HUGE.slots == 128 and fresh_run.FILL_HUGE.last == "done" and after_run.LOOK_HUGE.items == fresh_run.LOOK_HUGE.items and after_run.LOOK_HUGE.used == 2'
+
+[[control]]
+id     = "under the last release the chest of 30 slots had none"
+expect = "old_run.LOOK_ODD.found and old_run.LOOK_ODD.slots == 0 and not old_run.LOOK_ODD.initialized"
 
 [[control]]
 id     = "under the last release the cabinet was no chest, and nobody could sit on the vase or lie on the cabinet"

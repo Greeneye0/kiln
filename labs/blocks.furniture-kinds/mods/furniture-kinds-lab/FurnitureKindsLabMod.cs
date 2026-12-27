@@ -13,7 +13,7 @@ public sealed class FurnitureKindsLabMod : Mod
 {
     private const string ModId = "furniture-kinds-lab";
     private const string Cabinet = "Prop_Decoration_T1_Cabinet_Carved_Wooden_Large", Vase = "Prop_Decoration_T2_Vase_Clay_01";
-    private static readonly string[] Names = ["cabinet", "seat", "bed", "stool", "cot", "plain", "small", "large"];
+    private static readonly string[] Names = ["cabinet", "seat", "bed", "stool", "cot", "plain", "small", "large", "odd", "huge"];
     private static readonly string[] Parts = ["InventorySetup", "InventorySetupOverwrite", "InteractionAttachment", "InteractionOfferRuntime", "NpcBed", "UpgradeStorage", "ToggleAnimation", "AttachToSurface"];
     private static readonly BuildOptions InBases = new() { Flags = BuildFlags.InBases };
 
@@ -33,6 +33,16 @@ public sealed class FurnitureKindsLabMod : Mod
         // the game's own chair and bed with the same spots, to compare
         Blocks.Define("stool", new SeatBlock { Name = "Stool", Sits = new SpotBlock { At = new Vector3(0, 0.4f, 0) } });
         Blocks.Define("cot", new BedBlock { Name = "Cot", Lies = new SpotBlock { At = new Vector3(0, 0.5f, 0) }, SpawnPoint = true });
+        // no whole row of 8, and more than the game takes
+        Blocks.Define("odd", new ContainerBlock { Name = "Odd", Slots = 30, DefaultLoot = new LootTableBlock { Entries = [new LootEntry { Item = "Material_T1_Twigs", CountMin = 5 }] } });
+        try
+        {
+            Blocks.Define("huge", new ContainerBlock { Name = "Huge", Slots = 200 });
+        }
+        catch (Exception e)
+        {
+            Log.Info($"the last release refuses 200 slots: {e.Message}");
+        }
         Commands.Register("fk", Run, CommandPermission.Everyone, "inspect|place|use|fill|look|upgrade|slept|comes|worlds|save", "lab: furniture that looks like something else");
         Context.Tick.Pre += OnPre;
     }

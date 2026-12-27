@@ -1,0 +1,38 @@
+{
+  "catalog": false,
+  "description": "A container whose slots are no whole rows of 8, or more than the 128 the game takes (KL317): a warning with both numbers, never an error. 8, 128 and a container that says nothing are fine.",
+  "diagnostics": [
+    {
+      "code": "KL317",
+      "col": 42,
+      "file": "blocks/chests.json",
+      "line": 4,
+      "message": "block \"crate\": slots is 30, but the game counts a chest's slots in rows of 8, so it gets 32",
+      "severity": "warning"
+    },
+    {
+      "code": "KL317",
+      "col": 38,
+      "file": "blocks/chests.json",
+      "line": 5,
+      "message": "block \"one\": slots is 1, but the game counts a chest's slots in rows of 8, so it gets 8",
+      "severity": "warning"
+    },
+    {
+      "code": "KL317",
+      "col": 40,
+      "file": "blocks/chests.json",
+      "line": 6,
+      "message": "block \"none\": slots is 0, but the game counts a chest's slots in rows of 8, so it gets 8",
+      "severity": "warning"
+    },
+    {
+      "code": "KL317",
+      "col": 42,
+      "file": "blocks/chests.json",
+      "line": 7,
+      "message": "block \"vault\": slots is 200, but the game gives a chest at most 128 slots, so it gets 128",
+      "severity": "warning"
+    }
+  ]
+}
