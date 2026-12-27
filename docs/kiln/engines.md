@@ -371,7 +371,7 @@ engines' mods") and 5.8.
   absolute path, started with an empty private working folder, stopped when its output passes the import limits, and its
   output is checked like a folder; without one the reason says "Extract this .rar first, then drop the folder".
   Imports allow 10,000 entries, 32 levels and 64 GiB per file. Links and `..` are refused. A folder may contain
-  128 GiB in all. An archive may expand to 128 times its packed size, with a minimum allowance of 4 GiB and
+  128 GiB in all. An archive may expand to 128 times its packed size, with a minimum allowance of 4,096 MiB and
   a maximum of 128 GiB. Kiln checks free space as well. A RAR extractor has ten minutes plus one second per
   8 MiB of the archive. A server modpack must be a `.zip`.
 - **Library.** `engines::builtin_loaders` registers `engine_mods::import_engine_mod` for every engine kind: `eml`,
@@ -402,8 +402,8 @@ engines' mods") and 5.8.
   place when Ember ships; `engine_mods::runs_yet` is false for `ember`, and the launcher says so on the Library,
   the profile's Engines tab and the Deck.
   Folder and archive imports refuse symlinks, including hidden links and Windows reparse points: Wine's plugins
-  cannot read file symlinks. The same import limits apply as above, including 512 MiB for a loose DLL or ASI
-  inspected in memory. ZIP64 is supported. An id that is no Kiln id gets a Kiln id and its own stays in the import
+  cannot read file symlinks. Loose DLLs, ASI files and manifests that Kiln reads into memory may use up to
+  512 MiB each. Kiln supports ZIP64 and checks the whole directory before extracting the first file. An id that is no Kiln id gets a Kiln id and its own stays in the import
   record (above); an empty id, or one with control characters, is refused; missing ids use the normalized name. Versions are canonical semantic versions, `0.0.0` when
   absent, or a `0.0.0` prerelease for engine versions that are not semantic versions (`0.0.0-beta`, with an
   `import-` prefix when needed to make the prerelease valid, such as `0.0.0-import-001`).

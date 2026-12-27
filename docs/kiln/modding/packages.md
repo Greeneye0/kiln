@@ -13,7 +13,11 @@ or verified mark. Install only mods whose authors you trust: mod code runs in th
 
 From Kiln 1.0, the launcher and command line accept ZIP64 packages up to 64 GiB and individual files up to
 64 GiB. The root manifest can use 4 MiB. The unpacked limit is 128 times the packed size, with a minimum
-allowance of 4 GiB and a maximum of 128 GiB. For example, a 4 MiB download can unpack to 700 MiB.
+allowance of 4,096 MiB and a maximum of 128 GiB. For example, a 4 MiB download can unpack to 700 MiB.
+
+You can also drop a folder, ZIP, 7z or RAR containing a package. The same file and expansion limits apply.
+A folder may hold up to 128 GiB. Kiln reads loose DLLs, ASI files and manifests into memory and limits
+each to 512 MiB. The smaller limit on the package’s root manifest still applies.
 
 When you add a package, Kiln checks each drive for the Library copy, any separate game copy, unpacked files
 and space for another unpacked copy if the mod needs cooking. It allows for rounding per file and keeps
