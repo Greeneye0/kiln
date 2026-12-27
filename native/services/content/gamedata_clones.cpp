@@ -415,8 +415,10 @@ void apply_fields(Def& d, const GEntry& e) {
     PhaseTimer pt(PH_GD_FIELDS);
     // Compare the effective fields, including ancestors, before removing any layer. Identical live redefinitions otherwise
     // restore the base in one flush and apply the same values in another: that dirties the export every time despite no change.
-    std::vector<const Def*> chain{&d};
-    while (chain.size() < 16)
+    // dress() has already disarmed a missing buff. Neither its base's layers nor its own may reactivate it.
+    std::vector<const Def*> chain;
+    if (d.section != KILN_GD_BUFFS || !d.placeholder) chain.push_back(&d);
+    while (!chain.empty() && chain.size() < 16)
         if (const Def* b = clone_base(*chain.back())) chain.push_back(b);
         else break;
     gjson inputs = gjson::array();

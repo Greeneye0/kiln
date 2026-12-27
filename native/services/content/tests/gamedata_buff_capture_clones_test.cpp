@@ -583,6 +583,16 @@ void test_end_to_end_clones_and_store() {
     check(!policy_saves(id_ph), "placeholder buff never saves");
     check(!bs::capture_type_is_saved(bc::global_swap().header(), id_ph, bs_lay, mem), "CaptureOne skips placeholder buff");
 
+    const char* g_child_ph = "aaaa0001-0000-4000-8000-000000000009";
+    check(clones_define(1, KILN_GD_BUFFS,
+                        std::string(R"({"guid":")") + g_child_ph + R"(","name":"MissingChild","base":"ExpDebuff","placeholder":{"mod":"gone","name":"MissingChild"}})",
+                        false, "placeholder", &rep) == KILN_OK,
+          "define a placeholder whose base is a mod's effect");
+    const auto* child_ph = greg(KILN_GD_BUFFS).get(id_of_guid(g_child_ph));
+    uint8_t ph_saved = 1;
+    check(child_ph && rdv(child_ph->addr + fake::kSavedOff, ph_saved) && ph_saved == 0,
+          "an ancestor cannot reapply its definition over the inert placeholder");
+
     // 7. Orphaned pack clone (clones_packs_end) drops out of capture table.
     clones_packs_begin();
     clones_packs_end();  // none of owner 10 ("pack mod_a") were seen -> ExpDebuff/ExpBuff/ChildExp become orphaned
