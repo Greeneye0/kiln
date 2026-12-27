@@ -952,7 +952,7 @@ fn one_install_at_a_time_per_game_folder() {
     let after = open();
     assert!(after.try_lock().is_ok(), "released after the install");
     drop(after);
-    // and empty: an older Kiln (0.2.0-dev.33.37 and before) reads a live pid in it as an install that runs, for an hour
+    // and empty: an older Kiln (0.2.0-dev.33.39 and before) reads a live pid in it as an install that runs, for an hour
     assert_eq!(std::fs::read(&lock).unwrap(), b"", "no pid left in it");
     install::uninstall(&dirs, &inst, &mut NoProgress).unwrap();
     assert!(!lock.exists(), "removed as the uninstall's last step, after letting go of it");
