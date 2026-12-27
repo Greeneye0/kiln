@@ -179,6 +179,19 @@ int main() {
         show("greeneye: API 3", v);
         EXPECT(v.found && !v.runs && has(v.reason, "Kiln cannot tell whether") && has(v.reason, "\"enabled\": false"));
 
+        // kiln: a mod.json saved in an ANSI code page (Greeneye's lenient reader takes any bytes): no exception out of
+        // on_ready (a path from invalid UTF-8 throws on Windows), the entry is still answered
+        write(gd / "ansi" / "mod.json", "{\"id\":\"ansi\",\"dll\":\"Caf\xE9.dll\"}");
+        {
+            bool threw = false;
+            try {
+                v = oo::off_entry(client, "ansi", {"ansi"});
+            } catch (...) {
+                threw = true;
+            }
+            EXPECT(!threw && v.found && !v.runs);
+        }
+
         write(gd / "no-dll" / "mod.json", R"({"id":"no-dll"})");
         v = oo::off_entry(client, "no-dll", {"no-dll"});
         EXPECT(v.found && !v.runs && has(v.reason, "missing"));
