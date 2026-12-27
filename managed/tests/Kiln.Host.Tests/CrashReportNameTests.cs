@@ -9,6 +9,37 @@ namespace Kiln.Host.Tests;
 public sealed class CrashReportNameTests
 {
     [Fact]
+    public void A_missing_log_and_broken_suppliers_do_not_lose_the_report()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var reports = new CrashReports(dir.FullName, dir.FullName, () => throw new IOException(),
+                () => throw new IOException(), (_, _) => throw new IOException());
+            var path = reports.Write("host-fault", "fault", "the details");
+            Assert.NotNull(path);
+            Assert.Contains("the details", File.ReadAllText(path));
+            var blocked = new CrashReports(path, null, () => "", () => "", (_, _) => throw new IOException());
+            Assert.Null(blocked.Write("host-fault", "fault", "the details"));
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Fact]
+    public void Collisions_do_not_reduce_the_report_budget()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var name = Path.Combine(dir.FullName, "crash-same-time-host-fault");
+            for (var i = 0; i < CrashReports.MaxPerRun; i++)
+                Assert.Equal($"details {i}", File.ReadAllText(CrashReports.Place(name, $"details {i}")));
+            Assert.Equal(CrashReports.MaxPerRun, dir.GetFiles("*.txt").Length);
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Fact]
     public void Reports_written_at_the_same_moment_on_several_threads_are_all_kept()
     {
         var dir = Path.Combine(Path.GetTempPath(), "kiln-crash-names-" + Guid.NewGuid().ToString("N"));

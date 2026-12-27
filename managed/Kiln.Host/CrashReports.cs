@@ -47,23 +47,22 @@ internal sealed class CrashReports(string directory, string? logFile, Func<strin
             }
             sb.Append("\n-- Last kiln.log lines --\n");
             foreach (var line in logFile is null ? [] : Tail(logFile, 60)) sb.Append(line).Append('\n');
-            // one .tmp per thread: reports that several threads write in the same millisecond have the same name
-            var tmp = $"{name}.{Environment.CurrentManagedThreadId}.tmp";
-            File.WriteAllText(tmp, sb.ToString());
-            var path = Place(tmp, name);
-            if (path is null)
-            {
-                log?.Invoke(LogLevel.Error, $"crash report ({kind}) could not be written: every name of its millisecond is taken");
-                return null;
-            }
-            Prune();
+            var path = Place(name, sb.ToString());
+            try { Prune(); }
+            catch (Exception e) { Warn($"could not remove old crash reports: {e.Message}"); }
             return path;
         }
         catch (Exception e)
         {
-            log?.Invoke(LogLevel.Error, $"crash report ({kind}) could not be written: {e.Message}");
+            Warn($"crash report ({kind}) could not be written: {e.Message}");
             return null;
         }
+    }
+
+    private void Warn(string message)
+    {
+        try { log?.Invoke(LogLevel.Error, message); }
+        catch (Exception) { }  // the logger itself may be what failed
     }
 
     /// <summary>"\n" line ends; the core's text-mode log turns a managed "\r\n" into "\r\r\n".</summary>
@@ -108,31 +107,37 @@ internal sealed class CrashReports(string directory, string? logFile, Func<strin
             if (lines.Count > 0 && lines[^1].Length == 0) lines.RemoveAt(lines.Count - 1);
             return lines.Skip(Math.Max(0, lines.Count - count)).ToList();
         }
-        catch (IOException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
             return [];
         }
     }
 
-    // Moves a written report to <name>.txt, or, when a report of the same millisecond holds that name, to <name>-2.txt
-    // ... <name>-9.txt, as the native writer does: never over another report. Null, with the .tmp removed, when every
-    // name is taken.
-    private static string? Place(string tmp, string name)
+    // Reserve the name before writing. On Linux two concurrent File.Move calls with overwrite off can both
+    // succeed at the same path. Only the writer that created this name's .tmp can publish its .txt.
+    internal static string Place(string name, string text)
     {
-        for (var i = 1; i <= 9; i++)
+        for (var i = 1; ; i++)
         {
             var path = i == 1 ? name + ".txt" : $"{name}-{i}.txt";
+            if (File.Exists(path)) continue;
+            var tmp = path + ".tmp";
+            FileStream stream;
+            try { stream = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None); }
+            catch (IOException) when (File.Exists(tmp) || File.Exists(path)) { continue; }
+            var published = false;
             try
             {
+                using (stream)
+                using (var writer = new StreamWriter(stream)) writer.Write(text);
+                // A writer may have finished between the first check and our reservation.
+                if (File.Exists(path)) continue;
                 File.Move(tmp, path, overwrite: false);
+                published = true;
                 return path;
             }
-            catch (IOException) when (File.Exists(path))
-            {
-            }
+            finally { if (!published) File.Delete(tmp); }
         }
-        File.Delete(tmp);
-        return null;
     }
 
     private void Prune()
