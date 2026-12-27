@@ -82,8 +82,8 @@ Write it down in `docs/re/<area>.md` (evidence the regmap rows cite) before any 
 A read time you have not traced is a finding, not a guess: the row ships `"read": "unknown"`, `"state": "unproven"` with a
 reason, and the schema field gets the cautious `applies` (worldLoad or restart, never now). That is how `items.block`,
 `items.comfort`, `items.fuel.burnTime` shipped in dev.31 (P7); 31.x traced them (docs/re/content.md section 11). A field the
-game never reads (`items.fuel.burnTime`: no reader in either exe) stays unproven with that as its reason: an edit of it
-would change nothing, so it is refused.
+game never reads (`items.fuel.burnTime`: no reader in either exe) is mapped `"read": "never"` (since 0.2.0-dev.33.36):
+an edit of it is taken and logged once, but changes nothing in the game.
 
 ### 2.2 Schema rows and registrygen
 
