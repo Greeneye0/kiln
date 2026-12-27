@@ -852,10 +852,22 @@ int main(int argc, char** argv) {
             draw::interrupt = true;
             frame(); pre(); // no result from the underlying draw
             draw::interrupt = false;
+            // An unmatched capture ends the lease. Confirm a clean stock
+            // draw and take a fresh lease before testing a thrown exception.
+            auto after_break = [&] {
+                info.size = sizeof info;
+                CHECK(camera->lease_info(id,&info,nullptr,0) == KILN_ERR_NOT_FOUND);
+                draw::x = draw::radius = 0;
+                frame(); pre();
+                draw::x = q.detail_centre[0];
+                draw::radius = 80;
+                start();
+            };
+            after_break();
             draw::unwind = true;
             frame(); pre();
             draw::unwind = false;
-            frame(); pre();
+            after_break();
             auto update = [&](const KilnCameraRequest& request) {
                 Done updated;
                 CHECK(camera->update(kAuthor,id,KILN_CAMERA_PRESERVE_TIMELINE,&request,&on_done,&updated) == KILN_OK);
