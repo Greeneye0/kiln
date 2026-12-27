@@ -51,6 +51,85 @@ public sealed unsafe class GameHudTests
     }
 
     [Fact]
+    public void CombosMouseButtonsControllerAndNoCapKeysReachNativeIntact()
+    {
+        var combo = new GameHint("Stack") { Key = KeyChord.Parse("Ctrl+Shift+G"), Pad = KeyChord.Parse("Pad:LT+RB+Y") };
+        var cn = GameHintsRuntime.ToNative(combo, combo.Key, combo.Pad, "en-us");
+        Assert.Equal((uint)'G', cn.Key);
+        Assert.Equal((uint)(KeyMods.Ctrl | KeyMods.Shift), cn.KeyMods);
+        Assert.Equal(0x20Fu, cn.Pad);
+        Assert.Equal((uint)(KeyMods.PadLT | KeyMods.PadRB), cn.PadMods);
+
+        var mouse = new GameHint("Ping") { Key = new KeyChord(0x05, KeyMods.None) };
+        var (mk, _) = GameHintsRuntime.Halves(mouse);
+        var mn = GameHintsRuntime.ToNative(mouse, mk, KeyChord.None, "en-us");
+        Assert.Equal(0x05u, mn.Key);
+        Assert.Equal(0u, mn.KeyMods);
+
+        // 0xAD (VK_VOLUME_MUTE) is not a wheel notch: Halves keeps it so native draws the label without a key cap.
+        var noCap = new GameHint("No key cap") { Key = new KeyChord(0xAD, KeyMods.None) };
+        var (nk, np) = GameHintsRuntime.Halves(noCap);
+        Assert.Equal(0xADu, nk.VirtualKey);
+        Assert.Equal(KeyChord.None, np);
+        var nn = GameHintsRuntime.ToNative(noCap, nk, np, "en-us");
+        Assert.Equal(0xADu, nn.Key);
+        Assert.Equal(0u, nn.Pad);
+        Assert.Equal(10u, nn.LabelLen);
+    }
+
+    [Fact]
+    public void BindingFollowsRebindAndTwoModsEntriesOrderTogether()
+    {
+        var modA = HostAccess.CreateContext(new ModInfo("hints-mod-a", "Hints A", "1.0.0", Path.GetTempPath()), 0, Path.GetTempPath());
+        var modB = HostAccess.CreateContext(new ModInfo("hints-mod-b", "Hints B", "1.0.0", Path.GetTempPath()), 0, Path.GetTempPath());
+        var hints = typeof(GameHintsRuntime);
+        var entries = (System.Collections.IList)hints.GetField("Entries", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+        var entryType = hints.GetNestedType("Entry", BindingFlags.NonPublic)!;
+        var screen = new GameScreen(GameUiState.Play, HudScreen.StorageChest, ScreenKind.None, 0, null, 0, 1);
+        KeyBinding? binding = null;
+        try
+        {
+            binding = KeyBindings.Register("gamehudtests.rebind", "H", null, "Hint rebind test", "Tests");
+            var hintA = new GameHint("Bound action") { Binding = binding, Screens = [HudScreen.StorageChest], Order = 1 };
+            var hintB = new GameHint("Key F9") { Key = KeyChord.Parse("F9"), Screens = [HudScreen.StorageChest], Order = 2 };
+            var hintNoCap = new GameHint("No key cap") { Key = new KeyChord(0xAD, KeyMods.None), Screens = [HudScreen.StorageChest], Order = 3 };
+            entries.Add(Activator.CreateInstance(entryType, [modA, "bound", hintA, 1L]));
+            entries.Add(Activator.CreateInstance(entryType, [modB, "f9", hintB, 2L]));
+            entries.Add(Activator.CreateInstance(entryType, [modB, "nocap", hintNoCap, 3L]));
+
+            var kbBefore = GameHintsRuntime.Pick(screen, gamepad: false);
+            Assert.Equal(3, kbBefore.Count);
+            Assert.Equal((uint)'H', kbBefore[0].Key.VirtualKey);
+            Assert.Equal(0x78u, kbBefore[1].Key.VirtualKey);
+            Assert.Equal(0xADu, kbBefore[2].Key.VirtualKey);
+
+            // Rebinding the KeyBinding updates the picked chord immediately (no re-registration needed).
+            Assert.True(KeyBindings.Rebind("gamehudtests.rebind", "Ctrl+J"));
+            var kbAfter = GameHintsRuntime.Pick(screen, gamepad: false);
+            Assert.Equal(3, kbAfter.Count);
+            Assert.Equal((uint)'J', kbAfter[0].Key.VirtualKey);
+            Assert.Equal(KeyMods.Ctrl, kbAfter[0].Key.Mods);
+            Assert.Equal(0x78u, kbAfter[1].Key.VirtualKey);
+
+            // Rebinding a controller slot makes the same Binding appear in controller mode.
+            Assert.True(KeyBindings.Rebind("gamehudtests.rebind", "Pad:LB+A"));
+            var padAfter = GameHintsRuntime.Pick(screen, gamepad: true);
+            var padOnly = Assert.Single(padAfter);
+            Assert.Equal("Bound action", padOnly.Hint.DisplayName);
+            Assert.Equal(0x20Cu, padOnly.Pad.VirtualKey);
+            Assert.Equal(KeyMods.PadLB, padOnly.Pad.Mods);
+        }
+        finally
+        {
+            GameHintsRuntime.RemoveOwnedBy(modA);
+            GameHintsRuntime.RemoveOwnedBy(modB);
+            binding?.Dispose();
+            modA.Retire();
+            modB.Retire();
+        }
+    }
+
+    [Fact]
     public void BearingsAreRelativeToTheHeadingRightPositive()
     {
         var at = new WorldPosition(0, 0, 0);

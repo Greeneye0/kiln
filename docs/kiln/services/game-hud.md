@@ -16,7 +16,7 @@ and their [MIT licence](../../../licenses/GreeneyeGameHud-LICENSE.txt), included
 | Managed | `managed/services/Kiln.Ui/GameHud.cs`, `GameHudParts.cs`, `GameHudPlayHide.cs` (`Ui.GameHints`, `Ui.GameCompass`, `Ui.GameHud`, `GameHudPart`, `PlayDisplayHoldOptions`, `PlayDisplayHolder`, `PlayDisplayState`) |
 | Native | kiln-core's `kiln.ui.gamehud` v1 (`native/core/abi/services/kiln_ui_gamehud.h`, `native/core/src/services/ui_native_gamehud.cpp`, rules in `ui_gamehud_core.h`, `ui_gamehud_parts_core.h`). Internal: mods use Kiln.Ui |
 | sigdb | `sigdb/symbols/client.d/ui-game-hud.json` (`ui.game_hints`, `ui.game_compass`); `ui-game-hud-parts.json` (`ui.game_hud_parts`, `ui.game_hud_scale`); `ui-game-hud-play-hide.json` (`ui.game_hud_play_hide`) |
-| Tests | `native/core/tests/test-ui-gamehud.sh` (`ui_gamehud_test.cpp`, `ui_gamehud_parts_test.cpp`, `ui_game_hud_parts_sigdb_test.py`); `managed/tests/Kiln.Ui.Tests/GameHudTests.cs`, `GameHudPartsTests.cs`, `GameHudPlayDisplayTests.cs` |
+| Tests | `native/core/tests/test-ui-gamehud.sh` (`ui_gamehud_test.cpp`, `ui_gamehud_parts_test.cpp`, `ui_game_hud_parts_sigdb_test.py`, `ui_game_hints_sigdb_test.py`); `managed/tests/Kiln.Ui.Tests/GameHudTests.cs`, `GameHudPartsTests.cs`, `GameHudPlayDisplayTests.cs` |
 | Capability | `ui.game_hints`, `ui.game_compass`, `ui.game_hud_parts`, `ui.game_hud_scale`, `ui.game_hud_play_hide` |
 
 ```csharp
@@ -61,14 +61,20 @@ if (Ui.GameCompass.Available)
   a label that is empty, over 128 bytes or holds a NUL in a language, no key, no button and no binding, a controller chord as
   `Key` or a key as `Pad`. A key the game has no key cap for shows without one; the wheel never shows.
 
-How kiln-core does it (`ui_native_gamehud.cpp`): three mid-function links in the game's hint drawing. At the bar's draw
+How kiln-core does it (`ui_native_gamehud.cpp`): four mid-function links in the game's hint drawing. At the bar's draw
 (`ui/ActionHints`) it points the call at a copy of the bar with Kiln's entries first, each a copy of a shown game entry with
 Kiln's label (the text view and its flag, `ui/hint.text`, `ui/hint.text_flag`). At one entry's draw (`ui/ActionHint`) it notes
-the entry. After that draw has copied the action's binding record onto its stack (`ui/ActionHintCopied`, `rbp + ui/hint.copy`),
-it writes Kiln's binding into that copy for one of Kiln's entries. The game's bar, its entries and its binding table are read and
-never written (Greeneye's mods swap the global record for the draw; Kiln writes only the draw's own copy). The record's inner
-layout (`ui/hintkey.*`, `ui/hintmouse.*`, `ui/hintpad.*`) is Greeneye's reading, kept in sigdb as fixed values that the link's
-guards check against the record's captured size.
+the entry. After `ActionHint` copies the action's binding record onto its stack (`ui/ActionHintCopied`, `rbp + ui/hint.copy`),
+it writes Kiln's binding into that copy so `ActionHint`'s non-empty check sees Kiln's half. `ActionHint` then calls
+`ui/ActionHintDraw`, which copies the binding record again from the game's table onto its own stack before calling
+`ui/ActionHintBindingDraw` (`doActionBindingInputHint`); Kiln's mid-function link at `ui/ActionHintDrawCall` overwrites that
+second stack copy with Kiln's binding while one of Kiln's entries is being drawn, and sets the hide-glyph byte
+(`params + ui/hint.hide_glyph`) when the active device's chosen combo (`rbp + ui/hint.chosen`) carries Kiln's no-cap marker so
+the label draws alone without a key cap. If a game build lacks `ui/ActionHintDrawCall`, `ui.game_hints` logs the reason once
+and keeps the prior behavior. The game's bar, its entries and its binding table are read and never written (Greeneye's mods
+swap the global record for the draw; Kiln writes only the draws' own stack copies). The record's inner layout (`ui/hintkey.*`,
+`ui/hintmouse.*`, `ui/hintpad.*`) is Greeneye's reading, kept in sigdb as fixed values that the link's guards check against
+the record's captured size. Not yet seen in a real game since the `ui/ActionHintDrawCall` fix.
 
 ## Marks on the game's compass (`ui.game_compass`)
 
@@ -209,7 +215,7 @@ Not verified (kiln-core's half; the managed half is in [ui.md](../ui.md#the-game
 | Client | `ui.game_hints` | `ui.game_compass` |
 |---|---|---|
 | 26430625 | off: the entry's text flag is tested in a vector shift there, so `@ui/ActionHint.text` has no capture | on |
-| 27054636, 27063612 | on | on |
+| 27054636, 27063612, 27093864, 27234833, 27410447 | on (`ui/ActionHintDrawCall` also resolves on all seven client builds) | on |
 
 | Client | `ui.game_hud_parts` | `ui.game_hud_scale` | `ui/UiScopeClose` | `ui/UiPushTransform` | `ui/UiPopTransform` |
 |---|---|---|---|---|---|
