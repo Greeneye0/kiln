@@ -248,13 +248,15 @@ bool make_dummy(Gpu* g) {
     auto& f = g->fn;
     VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     ci.imageType = VK_IMAGE_TYPE_2D;
-    ci.format = VK_FORMAT_R32_SFLOAT;
+    // Untested draws bind the linear picture sampler here. Vulkan guarantees linear filtering for RGBA8,
+    // while real R32 depth copies use the nearest sampler in faces.cpp. The stand-in is only cleared and sampled.
+    ci.format = VK_FORMAT_R8G8B8A8_UNORM;
     ci.extent = {1, 1, 1};
     ci.mipLevels = 1;
     ci.arrayLayers = 1;
     ci.samples = VK_SAMPLE_COUNT_1_BIT;
     ci.tiling = VK_IMAGE_TILING_OPTIMAL;
-    ci.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    ci.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     ci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     ci.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     if (f.vkCreateImage(g->device, &ci, nullptr, &g->dummy) != VK_SUCCESS) {
@@ -276,7 +278,7 @@ bool make_dummy(Gpu* g) {
     VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
     vi.image = g->dummy;
     vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
-    vi.format = VK_FORMAT_R32_SFLOAT;
+    vi.format = ci.format;
     vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     if (f.vkCreateImageView(g->device, &vi, nullptr, &g->dummy_view) != VK_SUCCESS) {
         g->dummy_view = VK_NULL_HANDLE;

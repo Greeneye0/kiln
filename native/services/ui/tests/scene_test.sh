@@ -43,6 +43,13 @@ block = lambda s: re.sub(r'//[^\n]*', '', s[s.index('uniform P {'):s.index('} p;
 check(block(frag) == block(vert), 'vertex and fragment push blocks differ')
 check('static_assert(sizeof(Push) == 128' in glue, 'the push block is not 128 bytes')
 check('(set = 0, binding = 0) uniform sampler2D scene' in frag, 'set 0 differs from faces draw_dsl')
+for source, binding in [(faces, 'draw_b'), (glue, 'depth_b')]:
+    check('VkDescriptorSetLayoutBinding ' + binding + '{0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}' in source,
+          'the depth set layout must match both pipelines')
+dummy = glue[glue.index('bool make_dummy('):glue.index('Gpu* make_gpu(')]
+check('ci.format = VK_FORMAT_R8G8B8A8_UNORM;' in dummy and 'vi.format = ci.format;' in dummy and
+      'VK_IMAGE_USAGE_SAMPLED_BIT' in dummy and 'VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER' in dummy,
+      'the stand-in bound with the linear picture sampler needs guaranteed linear filtering')
 # set 1 binds the overlay's external texture sets (ImGui_ImplVulkan_AddTexture): it must be ImGui's own texture set layout,
 # and the shader must read it as that descriptor type (a SAMPLED_IMAGE set read as a combined image sampler is undefined)
 imgui_tex = re.search(r'CreateDescriptorSetLayout\(&bd->DescriptorSetLayoutTexture, (VK_DESCRIPTOR_TYPE_\w+)\)', imgui)
