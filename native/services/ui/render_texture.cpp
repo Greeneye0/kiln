@@ -1221,7 +1221,20 @@ void frame_end(uint64_t serial, bool submitted) {
             exit.conflict();
             return false;
         }
-        if (through < e.number || !exit.valid(now_ms())) return false;
+        if (through < e.number) return false;
+        // Register the private slot and reserve room to retire the old
+        // picture before handing over the irreversible publication claim.
+        auto& slot = g->slots[g->writing];
+        size_t held = 1;
+        for (auto* old = g->held; old; old = old->held) ++held;
+        try { g_retired.reserve(g_retired.size() + held); }
+        catch (...) { return false; }
+        if (!slot.ext) slot.ext = register_image_locked(g, slot.image);
+        if (!slot.ext) {
+            exit.end(KILN_PHOTO_UNAVAILABLE, KILN_CAMERA_PHOTO_UNAVAILABLE, "The overlay could not register the new picture.");
+            return false;
+        }
+        if (!exit.valid(now_ms())) return false;
         if (!g_camera.api->valid(g_camera.pin, true)) {
             exit.end(KILN_PHOTO_CANCELLED, KILN_CAMERA_PHOTO_REVISION, "The camera was withdrawn before publication.");
             return false;

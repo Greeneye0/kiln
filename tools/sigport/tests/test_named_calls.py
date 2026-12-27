@@ -240,6 +240,17 @@ class ClientCalls(Exe, unittest.TestCase):
         self.assertEqual(bytes.fromhex("4C 8D 4D F0"), self.image.img[view - 60:view - 56])  # input in R9
         self.assertEqual(bytes.fromhex("48 89 44 24 20"), self.image.img[view - 19:view - 14])  # stack0
         self.assertEqual(bytes.fromhex("0F 10 30"), self.image.img[view + 5:view + 8])  # result in RAX
+        # The camera in that input starts at rbp+40 (R9+56). The scene
+        # consumes the same offset, initializes the perspective descriptor
+        # with reversed depth and passes it to the named matrix call.
+        code = self.image.img
+        self.assertIn(bytes.fromhex("0F 11 4D 28"), code[frame:view])
+        self.assertIn(bytes.fromhex("F2 0F 11 4D 68"), code[frame:view])
+        projection = self.rva("preview/SceneRender.SceneProjectionCall")
+        self.assertEqual(bytes.fromhex("49 8D 50 38"), code[projection - 59:projection - 55])
+        desc = rel_target(self.image, projection - 31)
+        self.assertEqual(bytes.fromhex("C6 43 48 01 0F B6 57 44"), code[desc + 29:desc + 37])
+        self.assertEqual(self.rva("render/ProjectionMatrix"), rel_target(self.image, projection))
 
     def test_map_picture_copy_has_the_three_copy_markers(self):
         # Deshrouded 1.1.0 (MIT, Copyright (c) 2026 Greeneye0). The adjacent poll

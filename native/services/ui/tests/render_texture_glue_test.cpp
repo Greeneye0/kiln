@@ -48,6 +48,7 @@ kphoto::Withdraw stop{};
 uint64_t id{}, selection{}, frame{};
 uint32_t player = 7;
 bool verdict = true, lost{};
+bool refuse_image{};
 int probes{};
 KilnClientApi client{};
 const kphoto::Api api{
@@ -510,6 +511,7 @@ void KILN_CALL owner_retiring(KilnOwner, void*) {}  // owner_retire.cpp's own ob
 namespace vk {
 ExternalTexture register_external_image(VkImage image, const VkImageViewCreateInfo& view, VkFormat format, VkExtent2D extent,
                                         VkImageLayout expected, VkDevice device, bool counted) {
+    if (std::exchange(witness::refuse_image, false)) return 0;
     vkext::Desc d;
     d.device = device, d.image = image, d.view_info = view, d.format = format, d.extent = extent, d.layout = expected, d.counted = counted;
     return host::reg.add(d);
@@ -1384,7 +1386,7 @@ static void photos() {
           good.picture.position[0] == 3 && !good.picture.hide_local && pixels(shown) && !witness::id && !p::links);
     kui::gpu_frames::submitted = 9999;
     gpu::world_color = kBlue;
-    for (int failure = 0; failure < 4; ++failure) {
+    for (int failure = 0; failure < 5; ++failure) {
         begin();
         cancel_request.generation = good.progress.generation;
         CHECK(reading(&cancel_request).progress.state == KILN_PHOTO_SETTLING);
@@ -1401,6 +1403,7 @@ static void photos() {
             kui::gpu_frames::submitted = 9999;
         }
         if (failure == 3) ++witness::player;
+        if (failure == 4) witness::refuse_image = true;
         o.frames(3);
         witness::lost = false; witness::player = 7;
         auto retained = reading();
