@@ -51,7 +51,7 @@ internal sealed record EquipmentSheet(uint View, uint Seq, ExtraEquipmentSlotVie
             pack[i] = p;
         }
         StorageMirrorUpdate.Padding(ref r);
-        return new(view, seq, slots, pack, result);
+        return new(view, seq, CosmeticGliderSlot.GroupSlots(slots), pack, result);
     }
 
     internal bool Allows(int slot, int choice) =>
@@ -132,8 +132,8 @@ internal sealed record EquipmentSnapshot((ExtraEquipmentSlot Slot, InventorySlot
         Sources.AsSpan().SequenceEqual(other.Sources) && Choices.AsSpan().SequenceEqual(other.Choices);
 
     internal EquipmentSheet Sheet(uint view, uint seq, ItemsStatus result) => new(view, seq,
-        [.. Slots.Select(s => new ExtraEquipmentSlotView(s.Slot.FullId, s.Slot.DisplayName, s.Slot.Group, s.Slot.Icon,
-            s.Cell.Item, s.Cell.Count, s.Cell.Level))], Choices, result);
+        CosmeticGliderSlot.GroupSlots([.. Slots.Select(s => new ExtraEquipmentSlotView(s.Slot.FullId, s.Slot.DisplayName, s.Slot.Group, s.Slot.Icon,
+            s.Cell.Item, s.Cell.Count, s.Cell.Level))]), Choices, result);
 }
 
 internal static partial class PlayerStorageMirror

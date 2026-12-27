@@ -52,8 +52,15 @@ internal static class CosmeticGliderSlot
     internal static string ShownName(string fullId, string sent) =>
         fullId == FullId ? KilnText.T("equipment_manager.cosmetic_glider") : sent;
 
-    // Every slot of this section, not only Kiln's: a section is one block of equal names on the page.
-    internal static string ShownGroup(string sent) => sent == Group ? KilnText.T("equipment_manager.appearance") : sent;
+    // Before publishing a fresh sheet, keep a shared section together in every language.
+    // An unrelated mod's own "Appearance" section keeps its name when Kiln has no glider slot.
+    internal static ExtraEquipmentSlotView[] GroupSlots(ExtraEquipmentSlotView[] slots)
+    {
+        if (Array.Exists(slots, static s => s.FullId == FullId && s.SentGroup == Group))
+            foreach (var s in slots)
+                if (s.SentGroup == Group) s.InGliderGroup = true;
+        return slots;
+    }
 }
 
 /// <summary>One mod-defined equipment slot. The server owns the actual items. Re-read after changes and joins.</summary>
@@ -232,6 +239,7 @@ public sealed class ExtraEquipmentSlotView
         FullId = fullId;
         SentName = displayName;
         SentGroup = group;
+        InGliderGroup = fullId == CosmeticGliderSlot.FullId && group == CosmeticGliderSlot.Group;
         Icon = icon;
         Item = item;
         Count = count;
@@ -243,11 +251,12 @@ public sealed class ExtraEquipmentSlotView
     // as the server sent them (EquipmentSheet writes these)
     internal string SentName { get; }
     internal string SentGroup { get; }
+    internal bool InGliderGroup { get; set; }
 
     /// <summary>The name of the slot, never null. Kiln's own glider slot is named in this player's language.</summary>
     public string DisplayName => CosmeticGliderSlot.ShownName(FullId, SentName);
     /// <summary>The section where the slot appears.</summary>
-    public string Group => CosmeticGliderSlot.ShownGroup(SentGroup);
+    public string Group => InGliderGroup ? KilnText.T("equipment_manager.appearance") : SentGroup;
     /// <summary>The item icon shown when empty.</summary>
     public ItemId Icon { get; }
     /// <summary>The equipped item, or ItemId.None.</summary>
