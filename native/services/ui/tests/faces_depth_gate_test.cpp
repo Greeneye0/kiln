@@ -322,6 +322,15 @@ void world_cases() {
     execute(picture);
     check(g_world.size() == 1 && g_world[0].src.photo == 56 && g_world[0].src.frame == 38,
           "photo carries generation and frame after leaving its primary view");
+    // The same ring slot now names unrelated colour. A delayed executor
+    // must consume the old command without recording the replacement.
+    Chunk* replacement{};
+    for (uint32_t i = 0; i < kRecords; ++i) replacement = record_frame();
+    g_world.clear();
+    execute(picture);
+    check(g_world.empty() && !ran(kfaces::kTapType), "overwritten photo command cannot spend the replacement slot");
+    execute(replacement);
+    check(g_world.size() == 1 && !g_world[0].src.photo, "the replacement's own command still works");
 
     // W2. Depth and colour in the same frame: both declared, one command, both copies.
     kui::faces_depth::wanted(true);

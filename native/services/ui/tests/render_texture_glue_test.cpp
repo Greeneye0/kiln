@@ -1084,9 +1084,15 @@ static void photos() {
     kui::g_api = &api::table;
     rt::ready(kui::g_api, 1);
     const auto t = make(8, 8), other = make(8, 8, kOther);
-    CHECK(set(t, 8, 8, kRed) == KILN_OK);
+    auto pixels = [&](uint32_t color) {
+        std::vector<uint8_t> bytes(8 * 8 * 4);
+        size_t n{};
+        return rt::read(t, bytes.data(), bytes.size(), &n) == KILN_OK && n == bytes.size() &&
+               !std::memcmp(bytes.data(), solid(8, 8, color).data(), n);
+    };
+    CHECK(set(t, 8, 8, kRed, kKeep) == KILN_OK);
     o.frames(2);
-    CHECK(o.look(t) == kRed && !p::links && !p::active());
+    CHECK(o.look(t) == kRed && pixels(kRed) && !p::links && !p::active());
     KilnRenderCapture req{}, stop{};
     req.size = stop.size = sizeof req;
     req.flags = KILN_RENDER_CAPTURE_READBACK;
@@ -1187,6 +1193,8 @@ static void photos() {
     for (int n = 28; n < 50; ++n) CHECK(!pass(n));
     CHECK(pass(50));
     CHECK(!copy() && o.game.run.empty() && photo().state == KILN_PHOTO_SETTLING);
+    src.frame = 49;
+    CHECK(!copy()); // in this run, but before both settling conditions held
     src.frame = 51;
     CHECK(!copy()); // no such pass yet
     src.frame = 50;
@@ -1195,10 +1203,12 @@ static void photos() {
     CHECK(!info(other).captures);
     o.frame({}, false);
     CHECK(photo().state == KILN_PHOTO_RECORDED);
+    CHECK(pixels(kRed) && holds(t).content == KILN_RENDER_TEXTURE_CONTENT_PIXELS);
     o.frame();
     CHECK(photo().state == KILN_PHOTO_READY && photo().frame == 50 && photo().frames == 25);
     CHECK(!p::links && !p::active() && o.look(t) == gpu::world_color);
     o.frames(2);
+    CHECK(pixels(gpu::world_color) && holds(t).content == KILN_RENDER_TEXTURE_CONTENT_WORLD);
     CHECK(info(other).captures == 1 && info(t).captures == 1);
     id = photo(&req).generation;
     auto at = host::ms.load();
@@ -1232,10 +1242,12 @@ static void photos() {
     CHECK(pass(24));
     src.photo = id;
     src.frame = 24;
+    const auto shown = std::exchange(gpu::world_color, kBlue);
     CHECK(copy() == 1);
     CHECK(photo(&stop).state == KILN_PHOTO_CANCELLED && !p::active());
     o.frames(3);
-    CHECK(o.look(t) == gpu::world_color && info(t).captures == 1);
+    CHECK(shown != kBlue && o.look(t) == shown && pixels(shown) && info(t).captures == 1);
+    gpu::world_color = shown;
     id = photo(&req).generation;
     rt::world_no_source("lost source", id);
     CHECK(photo().state == KILN_PHOTO_NO_SOURCE && !p::active());

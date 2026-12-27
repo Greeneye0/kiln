@@ -162,6 +162,10 @@ void frame() {
     assert(invoke(&result, &primary, &context, &eye, &target) == &result);
     assert(!current && !Recording::active);
 }
+// The stage link is outside the photo link, regardless of installation order.
+void* inside_view(void* out, void* v, void* c, void* i, void* t) {
+    return (borrowed ? borrowed : scene)(out, v, c, i, t);
+}
 KilnResult entry(KilnOwner owner, uint32_t id, const KilnHookOrder* order, void* fn, void** next_fn, KilnHandle* h) {
     assert(owner == 77 && order && order->size == sizeof *order);
     *next_fn = nullptr;
@@ -173,7 +177,8 @@ KilnResult entry(KilnOwner owner, uint32_t id, const KilnHookOrder* order, void*
     } else if (id == r::view::kStableId && order->priority == 50) {
         borrowed = reinterpret_cast<View>(fn); *next_fn = reinterpret_cast<void*>(&scene); *h = 22;
     } else if (id == r::view::kStableId) {
-        invoke = reinterpret_cast<View>(fn); *next_fn = reinterpret_cast<void*>(&scene); *h = 10;
+        assert(order->priority == 100);
+        invoke = reinterpret_cast<View>(fn); *next_fn = reinterpret_cast<void*>(&inside_view); *h = 10;
     } else if (id == r::passRecord::kStableId) {
         if (order->priority > 0) {
             aa = reinterpret_cast<Record>(fn); *next_fn = reinterpret_cast<void*>(&middle); *h = 11;
@@ -330,19 +335,19 @@ void run() {
     assert(threshold() == 0.6f && equipment(&eye, 17) == 7);
     kui::photo::workers.publish(1, 1);
     assert(threshold() == 1e30f && equipment(&eye, 17) == 1);
-    {
-        Frame f{};
-        f.scene = &primary; f.context = &context; f.input = &eye; f.target = &target;
-        ++number;
-        router.begin(f);
-        Scope scope(&f);
-        assert(borrowed(&result, &primary, &context, &eye, &target) == &result);
-        assert(photos == 1 && !photo_pass.frame && current == &f && !current->seen);
-    }
+    frame();
+    assert(photos == 1 && !photo_pass.frame && original_views == 1 && original_passes == 1);
+    // Another visit to the same recording cannot spend the photo twice.
+    assert(invoke(&result, &primary, &context, &eye, &target) == &result);
+    assert(photos == 1 && original_views == 2 && !photo_pass.frame);
+    auto late_photo = borrowed;
     retire_inside = true;
     assert(equipment(&eye, 17) == 7 && threshold() == 0.6f && bodies == 3 && weapons == 3);
     kui::photo::disconnect();
     const auto after = allocations;
+    const auto reads = sessions + samples;
+    assert(late_photo(&result, &primary, &context, &eye, &target) == &result);
+    assert(photos == 1 && !photo_pass.frame && sessions + samples == reads);
     assert(!active && !kui::photo::linked() && !kui::photo::active() && allocations == after);
     std::puts("photo: partial attach, both originals, primary recorder, self-retire and idle passed");
     const uint32_t early_bits = early & ~KILN_RENDER_BEFORE_AA;
