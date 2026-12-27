@@ -154,6 +154,9 @@ pub(crate) fn validate_tree_headers(path: &Path, package: Option<&Path>) -> Resu
 /// Only independent file refusals can be skipped. A consent or filesystem check still stops the drop.
 pub(crate) fn check_drop_item(p: &Path, batch: bool, skipped: &mut Vec<Skipped>) -> Result<bool> {
     match validate_tree_headers(p, crate::mod_package::is_package(p).then_some(p)) {
+        Ok(()) if p.is_dir() && !is_modpack(p) && contains_modpack(p)? => {
+            Err(Error::new(ErrorCode::ConsentRequired, "This folder contains a modpack; install its zip through the consent flow."))
+        }
         Ok(()) => Ok(true),
         Err(e) if batch && p.is_file() && (e.code == ErrorCode::Parse || e.detail.as_ref().is_some_and(|d| d.get("importLimit").is_some())) => {
             skipped.push(Skipped { path: p.display().to_string(), reason: e.message });
@@ -945,12 +948,11 @@ pub fn is_modpack(path: &Path) -> bool {
 fn contains_modpack(path: &Path) -> Result<bool> {
     let mut pending = vec![path.to_path_buf()];
     while let Some(dir) = pending.pop() {
-        if dir.join(MODPACK_MANIFEST).is_file() {
-            return Ok(true);
-        }
         for e in std::fs::read_dir(&dir)? {
             let e = e?;
-            if e.file_type()?.is_dir() { pending.push(e.path()); }
+            let ty = e.file_type()?;
+            if ty.is_file() && e.file_name().eq_ignore_ascii_case(MODPACK_MANIFEST) { return Ok(true); }
+            if ty.is_dir() { pending.push(e.path()); }
         }
     }
     Ok(false)
@@ -1191,9 +1193,6 @@ fn add_impl(dirs: &DataDirs, install: &GameInstall, paths: &[PathBuf], is_runnin
     let mut skipped = Vec::new();
     for p in paths {
         if !check_drop_item(p, paths.len() > 1, &mut skipped)? { continue; }
-        if p.is_dir() && !is_modpack(p) && contains_modpack(p)? {
-            return Err(Error::new(ErrorCode::ConsentRequired, "This folder contains a modpack; install its zip through the consent flow."));
-        }
         if !is_modpack(p) {
             files.push(p.clone());
         } else if p.is_dir() {
