@@ -30,8 +30,8 @@ namespace DocSnippets.docs_services_character_editor_2
 [Command("mirrors", Description = "makes the mirrors around you work as a barber")]
 void Mirrors(CommandContext c)
 {
-    if (c.Source.Player is not { } player) return;
-    foreach (var mirror in Spawn.FindByName("Mirror", player.Position, radius: 30))
+    if (!World.TryGetPosition(c.Source.Player, out var here)) return;
+    foreach (var mirror in Spawn.FindByName("Mirror", here, radius: 30))
         Offers.TryAdd(mirror, "Change your looks", 0, a => _ = OpenFor(a.Player), out _);
 }
 
