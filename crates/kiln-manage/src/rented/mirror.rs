@@ -405,20 +405,33 @@ pub fn fingerprint_of(listing: &Listing, places: &[RPath]) -> BTreeMap<String, (
     out
 }
 
+/// The host may distinguish case while the server running under Wine does not. A differently
+/// spelled entry, a link, or disagreement between LIST and stat cannot establish an empty slot.
+pub(super) fn check_emf_path(s: &mut Session, p: &RPath, leaf: Kind) -> Result<()> {
+    let mut parent = RPath::root();
+    for name in p.segments() {
+        let path = parent.child(name)?;
+        let entries = s.list(&parent)?.ok_or_else(|| Error::new(ErrorCode::Conflict, format!("Cannot list the folder containing {path}")))?;
+        let mut matches = entries.iter().filter(|e| e.name.trim_end_matches(['.', ' ']).eq_ignore_ascii_case(name));
+        let found = matches.next();
+        let actual = s.plain_stat(&path)?;
+        if found.is_none() && actual.is_none() { break; }
+        let expected = if &path == p { leaf } else { Kind::Dir };
+        if matches.next().is_some() || !found.is_some_and(|e| e.name == name && e.kind == expected)
+            || !actual.is_some_and(|e| e.kind == expected) {
+            return Err(Error::new(ErrorCode::Conflict, format!("Check the spelling and type of {path} on the server before changing EMF mods")));
+        }
+        parent = path;
+    }
+    Ok(())
+}
+
 /// The listing of the given places (for the check before a plan is written: did the host change since?).
 pub fn fingerprint(s: &mut Session, places: &[RPath]) -> Result<BTreeMap<String, (u64, Option<i64>)>> {
     let mut out = BTreeMap::new();
     for p in places {
         if matches!(p.as_str(), "emf/mods" | "kiln/disabled/emf") {
-            let mut dir = RPath::root();
-            for name in p.segments() {
-                dir = dir.child(name)?;
-                match s.plain_stat(&dir)? {
-                    None => break,
-                    Some(e) if e.kind == Kind::Dir => {}
-                    _ => return Err(Error::new(ErrorCode::Conflict, format!("{dir} is not a plain folder"))),
-                }
-            }
+            check_emf_path(s, p, Kind::Dir)?;
         }
         let l = list_path(s, p)?;
         check_emf_listing(&l)?;

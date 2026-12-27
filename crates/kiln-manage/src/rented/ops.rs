@@ -328,6 +328,7 @@ fn reconcile_rented_eml(dirs: &DataDirs, m: &Path, req: &Request, reconcile_note
 /// Never infer a missing settings file from a missing listing alone, or use a cached switch
 /// based on its size and the host's (sometimes minute-precision) timestamp.
 fn read_switch(s: &mut Session, p: &RPath) -> Result<Option<Vec<u8>>> {
+    mirror::check_emf_path(s, p, super::transport::Kind::File)?;
     let bytes = s.read(p, crate::emf_content::MAX_BYTES)?;
     if bytes.as_ref().map(|b| b.len() as u64) != s.stat(p)?.map(|e| e.size) {
         return Err(Error::new(ErrorCode::Conflict, format!("{p} could not be read completely")));

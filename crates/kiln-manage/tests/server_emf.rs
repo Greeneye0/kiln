@@ -274,7 +274,8 @@ fn emf_works_on_rented_servers_including_switch_on_ini_and_hand_placed_guard() {
     assert!(!transport::may_write(&RPath::new("emf").unwrap(), false));
     assert!(!transport::may_write(&RPath::new("emf/emf_core.ini").unwrap(), false));
     assert!(!transport::may_write(&RPath::new("emf/config/tamer.ini").unwrap(), false));
-    assert!(transport::may_delete(&RPath::new("emf/mods/.kiln-rm-1-tamer").unwrap()));
+    assert!(transport::may_delete(&RPath::new("emf/mods/.kiln-rm-0123abcd-tamer").unwrap()));
+    assert!(!transport::may_delete(&RPath::new("emf/mods/.kiln-rm-1-tamer").unwrap()));
     assert!(!transport::may_delete(&RPath::new("emf/.kiln-rm-1-x").unwrap()));
     assert!(!transport::may_delete(&RPath::new("emf/mods/tamer").unwrap()));
     assert!(transport::may_delete_stored(&RPath::new("emf/mods/tamer").unwrap()));
@@ -775,6 +776,13 @@ fn review_rented_skips_no_links_in_a_folder_it_replaces() {
     let layout = Layout::new(t.0.join("mirror"));
     let mut s = Session::new(Box::new(LocalFs::new(host.clone())), 0);
     let r = import_one(&dirs, &emf_lua_mod(&t.0, "one", "one", "1.0.0", ""), ModKind::Emf, "one");
+    put(&host, "EMF/Mods/Owner/mod.json", br#"{"id":"one","main":"main.lua"}"#);
+    let alias = ops::plan_at(&dirs, "r", layout.clone(), &mut s, &Request::Add { entries: vec![r.clone()] }, &mut NoProgress);
+    if let Ok(p) = alias {
+        assert!(ops::apply_at(&dirs, "r", &spec, layout.clone(), &mut s, &p.id, &mut NoProgress).is_err());
+    }
+    assert!(!host.join("emf/mods/one").exists());
+    std::fs::rename(host.join("EMF"), host.join("owner")).unwrap();
     let plan = ops::plan_at(&dirs, "r", layout.clone(), &mut s, &Request::Add { entries: vec![r] }, &mut NoProgress).unwrap();
     ops::apply_at(&dirs, "r", &spec, layout.clone(), &mut s, &plan.id, &mut NoProgress).unwrap();
     std::os::unix::fs::symlink(&dirs.root, host.join("emf/mods/one/extra")).unwrap();

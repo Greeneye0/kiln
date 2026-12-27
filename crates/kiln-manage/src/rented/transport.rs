@@ -146,9 +146,9 @@ pub(super) fn emf_ini(name: &str) -> bool {
     name.to_ascii_lowercase().strip_suffix(".ini").is_some_and(crate::emf_content::server_id)
 }
 
-fn emf_temp_ini(name: &str) -> bool {
+fn emf_temp(name: &str, valid: fn(&str) -> bool) -> bool {
     TEMP_PREFIXES.iter().any(|prefix| name.strip_prefix(prefix).and_then(|s| s.split_once('-'))
-        .is_some_and(|(token, file)| token.len() == 8 && token.bytes().all(|b| b.is_ascii_hexdigit()) && emf_ini(file)))
+        .is_some_and(|(token, file)| token.len() == 8 && token.bytes().all(|b| b.is_ascii_hexdigit()) && valid(file)))
 }
 
 fn emf_container(p: &RPath) -> bool {
@@ -160,10 +160,10 @@ fn emf_container(p: &RPath) -> bool {
 /// `proxy` (the Kiln install).
 pub fn may_write(p: &RPath, proxy: bool) -> bool {
     if under_emf_mods(p) {
-        return p.segments().nth(2).is_some_and(|s| is_temp_name(s) || crate::emf_content::server_id(&s.to_ascii_lowercase()));
+        return p.segments().nth(2).is_some_and(|s| emf_temp(s, crate::emf_content::server_id) || crate::emf_content::server_id(&s.to_ascii_lowercase()));
     }
     if emf_config(p) {
-        return p.depth() == 4 && (emf_ini(p.name()) || emf_temp_ini(p.name()));
+        return p.depth() == 4 && (emf_ini(p.name()) || emf_temp(p.name(), emf_ini));
     }
     match p.depth() {
         0 => false,
@@ -176,10 +176,10 @@ pub fn may_write(p: &RPath, proxy: bool) -> bool {
 /// launcher parked or staged), inside `kiln/`, `mods/` and `emf/mods/` below those folders.
 pub fn may_delete(p: &RPath) -> bool {
     if under_emf_mods(p) {
-        return p.segments().nth(2).is_some_and(is_temp_name);
+        return p.segments().nth(2).is_some_and(|s| emf_temp(s, crate::emf_content::server_id));
     }
     if emf_config(p) {
-        return p.depth() == 4 && emf_temp_ini(p.name());
+        return p.depth() == 4 && emf_temp(p.name(), emf_ini);
     }
     p.depth() >= 2 && top_is_ours(p) && (p.name() == ".disabled" || p.segments().skip(1).any(is_temp_name))
 }
@@ -714,7 +714,7 @@ mod tests {
     #[test]
     fn only_parked_trees_and_the_off_switch_can_be_deleted() {
         for ok in ["kiln/mods/.kiln-rm-ab12-x", "kiln/mods/.kiln-old-1-x/sub/a.dll", "mods/x/.disabled", "kiln/state/.kiln-up-2-server-library.json",
-                   "kiln/backups/.kiln-rm-r-20261129", "emf/mods/.kiln-rm-ab12-x", "emf/mods/.kiln-old-1-x/main.lua"] {
+                   "kiln/backups/.kiln-rm-r-20261129", "emf/mods/.kiln-rm-ab123456-x", "emf/mods/.kiln-old-12345678-x/main.lua"] {
             assert!(may_delete(&p(ok)), "{ok}");
         }
         for no in ["kiln/mods/x", "kiln/mods/x/x.dll", "kiln", "mods", "emf", "emf/mods", "emf/mods/x", "emf/.kiln-rm-x", "kiln/kiln-old-x","dinput8.dll", ".kiln-rm-x", "savegame/.kiln-rm-x",
