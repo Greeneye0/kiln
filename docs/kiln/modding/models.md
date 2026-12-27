@@ -302,7 +302,7 @@ A wing model for `Visual.Animated` on a glider block ([item-blocks.md](item-bloc
 5. Set the armature back to Rest Position. Delete everything named `reference_*`, the actions too: it is the game's, and `kiln pack` warns when a file still has it. Export the armature with your wing as glTF.
 6. Cook it with `"shapedInPose": true`, as in the step above. In flight the game bends the wing back to the shape you made.
 
-The pose in the file is the average of the whole flying loop, bone by bone, so the wing sways evenly around your shape. Each bone stays within 10 cm of it.
+The pose in the file is the average of the whole flying loop, bone by bone, so the wing sways evenly around your shape. Each bone stays within about 12 cm of it.
 
 | Glider | Skeleton | Its graph |
 |---|---|---|

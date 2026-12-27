@@ -13,6 +13,7 @@ public sealed class SlotLooksTests : IDisposable
 {
     private const string Key = "kiln:_e1.glider";
 
+    private readonly IKilnBackend _before = Backend.Current;  // the harness puts its own in, and the other tests here want theirs
     private readonly KilnHarness _kit = new();
     private readonly ModContext _a, _b;
     private readonly FakePlayer _player;
@@ -34,6 +35,7 @@ public sealed class SlotLooksTests : IDisposable
     {
         _kit.Dispose();
         VisualsRuntime.Reset();
+        Backend.Current = _before;
     }
 
     // ---- hands ----

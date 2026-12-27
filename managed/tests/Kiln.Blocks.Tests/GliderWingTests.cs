@@ -35,7 +35,7 @@ public sealed class GliderWingTests : IDisposable
     public void Dispose() => (Compiler.Served, FurnitureMotion.Draws, Compiler.ReadWing, Compiler.WingGraphOf, Compiler.WingSkeleton) = _was;
 
     private static ModBlocks Blocks(string clients = "mod") => new(Mod, 1) { ManifestClients = clients, ReadyHooked = true };
-    private static ItemBlock Glider(VisualBlock? look) => new() { Name = "Drake", Tool = new ToolBlock { Harvests = ToolClass.Glider }, Visual = look };
+    private static ItemBlock Glider(VisualBlock? look) => new() { Name = "Drake", Tool = new ToolBlock { Harvests = ToolClass.Glider }, Visual = look is null ? null : (PartRef<VisualBlock>)look };
     private static JsonObject Lower(ItemBlock b, string clients = "mod") => Compiler.Lower(Blocks(clients), "drake", b).Low.Json;
     private static JsonObject Template(JsonObject j) => Assert.Single(j["templates"]!.AsArray())!.AsObject();
     private static string? PlacedOf(JsonObject j) => (string?)j["items"]![0]!["refs"]![Placed];
