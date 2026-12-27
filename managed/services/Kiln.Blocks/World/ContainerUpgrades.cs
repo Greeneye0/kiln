@@ -137,6 +137,9 @@ internal static class ContainerUpgrades
         lock (Gate) return template is { } t ? Kinds.GetValueOrDefault(t) : null;
     }
 
+    /// <summary>Whether containers of this template have upgrades of their own on this server.</summary>
+    internal static bool HasOffers(Guid template) => Of(template) is { } k && (k.Bigger ?? k.Stock) is not null;
+
     /// <summary>What a placed container's window offers now.</summary>
     internal static (ContainerUpgrade? Bigger, ContainerUpgrade? Stock) Offers(EntityId entity)
     {

@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "containers": {
+    "crate": { "name": "Crate", "slots": 30 },
+    "one": { "name": "One", "slots": 1 },
+    "none": { "name": "None", "slots": 0 },
+    "vault": { "name": "Vault", "slots": 200 },
+    "small": { "name": "Small", "slots": 8 },
+    "most": { "name": "Most", "slots": 128 },
+    "plain": { "name": "Plain" },
+    "decimal": { "name": "Decimal", "slots": 30.0 },
+    "over": { "name": "Over", "slots": 2147483648 },
+    "under": { "name": "Under", "slots": -2147483649 }
+  }
+}

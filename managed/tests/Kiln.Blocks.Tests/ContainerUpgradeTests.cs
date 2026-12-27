@@ -134,6 +134,44 @@ public sealed partial class ContainerRulesTests
     }
 
     [Fact]
+    public void Slots_are_compared_in_the_whole_rows_the_game_gives()
+    {
+        // 27 and 25 are both 32 in the game: every item keeps its slot
+        var mod = UpgradeMod();
+        Define(mod, "big", new ContainerBlock { Name = "Big", Slots = 25 });
+        var (_, low) = Define(mod, "small", new ContainerBlock { Name = "Small", Slots = 27, Upgrade = Costs(1, "big") });
+        Ready(mod, low);
+        Assert.NotNull(_upgrades.Offers[Placed("small")].Bigger);
+    }
+
+    [Fact]
+    public void The_stop_of_the_games_upgrade_lets_a_containers_own_through()
+    {
+        var mod = UpgradeMod();
+        var big = Define(mod, "big", new ContainerBlock { Name = "Big", Slots = 48 });
+        var small = Define(mod, "small", new ContainerBlock { Name = "Small", Slots = 16, Upgrade = Costs(1, "big") });
+        var stock = Define(mod, "stock", new ContainerBlock { Name = "Stock", Slots = 16, StockUpgrade = Costs(1) });
+        static bool Stopped(string name)
+        {
+            var e = new ContainerActionEvent { Action = ContainerActionKind.Upgrade, Container = new EntityId(1) };
+            ContainerRuntime.CheckUpgrade(e, _ => Placed(name));
+            return e.Canceled;
+        }
+        try
+        {
+            Ready(mod, big.Low);
+            Ready(mod, small.Low);
+            Ready(mod, stock.Low);
+            Assert.True(Stopped("big"));     // it has none of its own: only the game's could be asked for
+            Assert.False(Stopped("small"));  // kiln-items checks which one it is
+            Assert.False(Stopped("stock"));
+            ContainerUpgrades.Forget("m");
+            Assert.True(Stopped("small"));
+        }
+        finally { ContainerRuntime.Forget("m"); }
+    }
+
+    [Fact]
     public void Slots_and_stock_come_from_the_template_when_the_block_does_not_say()
     {
         Compiler.TemplateSays = t => t == Placed("small") ? (16, true) : (32, false);

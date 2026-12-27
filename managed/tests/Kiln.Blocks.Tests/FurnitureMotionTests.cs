@@ -130,7 +130,7 @@ public sealed class FurnitureMotionTests
     {
         using var w = new FurnitureWorld();
         w.Define("chest", FurnitureWorld.Chest());
-        var (json, motion) = w.Define("small", new ContainerBlock { Name = "Small", Slots = 4, Visual = new VisualBlock { Like = "chest" } });
+        var (json, motion) = w.Define("small", new ContainerBlock { Name = "Small", Slots = 8, Visual = new VisualBlock { Like = "chest" } });
         Assert.Equal(w.Template("chest"), (string)json["templates"]![0]!["base"]!);
         Assert.Equal((FurnitureWorld.Id("model", "chestBox"), FurnitureWorld.Id("graph", "chestLid")), (motion!.Model.Guid, motion.Graph.Guid));
         w.Ready();
@@ -155,14 +155,14 @@ public sealed class FurnitureMotionTests
         using var w = new FurnitureWorld();
         w.Define("chest", FurnitureWorld.Chest());
         var mine = Guid.NewGuid();
-        var like = new ContainerBlock { Name = "Small", Slots = 4, Visual = new VisualBlock { Like = "chest" } };
+        var like = new ContainerBlock { Name = "Small", Slots = 8, Visual = new VisualBlock { Like = "chest" } };
         if (how == "clients") w.Blocks.ManifestClients = "kiln";
         var (json, motion) = w.Define("small", how switch
         {
             "still" => like with { Lid = new LidBlock { Moves = false } },
             "graph" => like with { Lid = new LidBlock { Graph = mine } },
             "states" => like with { Lid = new LidBlock { OpenState = mine } },
-            "tweak" => BlockJson.Parse<ContainerBlock>($$"""{ "name": "Small", "slots": 4, "visual": { "like": "chest" }, "tweakPlaced": { "{{GraphField}}": "{{mine}}" } }"""),
+            "tweak" => BlockJson.Parse<ContainerBlock>($$"""{ "name": "Small", "slots": 8, "visual": { "like": "chest" }, "tweakPlaced": { "{{GraphField}}": "{{mine}}" } }"""),
             "model" => like with { Visual = new VisualBlock { Like = "chest", Model = mine.ToString() } },
             _ => like,
         });

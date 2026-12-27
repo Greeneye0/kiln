@@ -137,7 +137,7 @@ public sealed class ContainerLooksTests : IDisposable
     [Fact]
     public void The_example_of_the_docs_works_as_it_is()
     {
-        var page = File.ReadAllText(Path.Combine(Root(), "docs", "kiln", "modding", "world-blocks.md"));
+        var page = File.ReadAllText(Path.Combine(BlockTests.BlockRangeTests.Repo(), "docs", "kiln", "modding", "world-blocks.md"));
         var from = page.IndexOf("```jsonc", page.IndexOf("### Looks by contents", StringComparison.Ordinal), StringComparison.Ordinal) + 8;
         var json = JsonNode.Parse(page[from..page.IndexOf("```", from, StringComparison.Ordinal)])!["containers"]!["bookshelf"]!;
         var block = System.Text.Json.JsonSerializer.Deserialize<ContainerBlock>(json, BlockJson.SharedOptions)!;
@@ -148,13 +148,6 @@ public sealed class ContainerLooksTests : IDisposable
         // three items the game has, and none with a skeleton
         foreach (var model in (string[])[.. block.Looks.Select(l => l.Model), (string)json["visual"]!["model"]!])
             Assert.True(FurnitureRigs.IsKnownRigid(model["item:".Length..]), model);
-
-        static string Root()
-        {
-            var dir = new DirectoryInfo(AppContext.BaseDirectory);
-            while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "docs", "kiln", "modding"))) dir = dir.Parent;
-            return dir!.FullName;
-        }
     }
 
     [Theory]

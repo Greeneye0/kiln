@@ -3,10 +3,11 @@
 //  - the checks of an interaction on the player (states, code): kiln.gameplay's InteractEvent is the game's AcceptOfferedInteractionEvent in the Pre of the step that
 //    handles it, and a cancel turns it into the game's own DeclinedInteraction, so the host never accepts and the guest's sequence ends (docs/re/gameplay.md 4).
 //  - effects once the game accepted: InteractionResultEvent, the next step's Pre; so is a rarity upgrade (UpgradeStations).
-//  - beds: the last spawn bed a player slept in is where a respawn's teleport goes (TeleportEvent), and a night ends when every player in the world sleeps in a bed that says so.
+//  - beds: the last spawn bed a player slept in (in this world) is where a respawn's teleport goes (TeleportEvent), and a night ends when every player in the world sleeps in a bed that says so.
 //  - doors that say Sides: a player on the other side of the door is declined as a failed check is.
 // Nothing subscribes until a block needs it, and only on the server world. A player's action events (Kiln.Players) see the interaction sequence start, but the accept event is
 // already sent by then, so they can't refuse it: the checks are on the accept itself.
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace Kiln;
@@ -22,9 +23,13 @@ internal static class InteractRuntime
     private static readonly Dictionary<Guid, Entry> Entries = new();
     private static readonly Dictionary<Guid, Bed> Beds = new();
     private static readonly Dictionary<Guid, Door> Doors = new();
-    private static IDisposable? _tick, _attempts, _results, _teleports;
-    private static Dictionary<string, JsonObject>? _spawns;
-    private static string? _spawnFile;
+    private static IDisposable? _tick, _attempts, _results, _teleports, _saved;
+    private static JsonObject? _spawns;
+    private static string? _spawnFile, _pending;
+    private static int _pendingSession;
+    // set by tests: the open world's name, and whether a bed of this template stands there
+    private static Func<string?>? _testWorld;
+    private static Func<Guid, WorldPosition, bool>? _testStands;
     private static ulong _nightSkipped;
 
     private static bool ServerSide => Client.IsDedicatedServer || Client.IsHosting;
@@ -44,7 +49,7 @@ internal static class InteractRuntime
         lock (Gate)
         {
             Beds[template] = new Bed(mod.Id, block, spawnPoint, skipsNight);
-            _spawnFile ??= SpawnFile(mod.Id);
+            if (spawnPoint) _spawnFile ??= SpawnFile(mod.Id);
             _tick ??= BlocksBridge.AddTick("kiln blocks interactions", OnTick);
         }
     }
@@ -82,6 +87,7 @@ internal static class InteractRuntime
     {
         if (!ServerSide) return;
         if (step % 10 == 4) Subscribe();
+        if (step % 50 == 29 && _pending != null) SettleNewWorld();
         if (step % 50 == 9) Night(step);
     }
 
@@ -92,7 +98,12 @@ internal static class InteractRuntime
         {
             if (Doors.Count > 0 || Entries.Values.Any(e => e.When != null || e.Unless != null || e.If != null)) _attempts ??= Events.On<InteractEvent>(OnAttempt);
             if (Entries.Values.Any(e => e.Effects != null || e.Upgrade != null) || Beds.Values.Any(b => b.SpawnPoint)) _results ??= Events.On<InteractionResultEvent>(OnResult);
-            if (Beds.Values.Any(b => b.SpawnPoint)) _teleports ??= Events.On<TeleportEvent>(OnTeleport);
+            if (Beds.Values.Any(b => b.SpawnPoint))
+            {
+                _teleports ??= Events.On<TeleportEvent>(OnTeleport);
+                // The first save may be the shutdown save. There need not be another tick before the next world opens.
+                _saved ??= Events.On<WorldSavedEvent>(e => { if (e.Success && _pending != null) SettleNewWorld(); });
+            }
         }
     }
 
@@ -183,22 +194,82 @@ internal static class InteractRuntime
         catch (InvalidOperationException) { return null; }
     }
 
-    // Per player: the bed, by its place and template, so a bed that is gone is no spawn point. Kept in kiln/data/blocks, across restarts.
-    private static Dictionary<string, JsonObject> Spawns()
+    // The top level stays a map of objects: older Kiln reads and rewrites those intact. Entries without a world
+    // belong to the first named world in which the player's saved template and position actually match.
+    private const string Worlds = "worlds", PendingPrefix = "new:";
+
+    // Under Gate. A read error must never turn into an empty cache and a later overwrite.
+    private static JsonObject? Spawns()
     {
         if (_spawns != null) return _spawns;
-        _spawns = new();
+        if (_spawnFile == null) return _spawns = new();
         try
         {
-            if (_spawnFile != null && File.Exists(_spawnFile) && JsonNode.Parse(File.ReadAllText(_spawnFile)) is JsonObject o)
-                foreach (var (k, v) in o)
-                    if (v is JsonObject x) _spawns[k] = x;
+            string text;
+            try { text = File.ReadAllText(_spawnFile); }
+            catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return _spawns = new(); }
+            JsonObject? all = null;
+            try
+            {
+                all = JsonNode.Parse(text, documentOptions: new JsonDocumentOptions { AllowDuplicateProperties = false }) as JsonObject;
+                if (all == null) throw new JsonException("expected a list of spawn beds");
+                if (all[Worlds] is JsonObject worlds)
+                {
+                    var damaged = worlds.Where(w => w.Value is not JsonObject).Select(w => w.Key).ToList();
+                    foreach (var world in damaged) worlds.Remove(world);
+                    if (damaged.Count > 0) throw new JsonException("missing list of beds for a world");
+                }
+                else if (all.Remove(Worlds)) throw new JsonException("missing list of worlds");
+                return _spawns = all;
+            }
+            catch (JsonException e)
+            {
+                // Do not replace any earlier recovery copy. If copying fails, the original is the only copy: leave it alone.
+                var aside = _spawnFile + ".unreadable." + Guid.NewGuid().ToString("N");
+                File.Copy(_spawnFile, aside);
+                BlocksBridge.Log(LogLevel.Warn, $"blocks: cannot read the spawn beds. The original is kept at {aside}. {e.Message}");
+                return _spawns = all ?? new();
+            }
         }
-        catch (Exception x) when (x is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            BlocksBridge.Log(LogLevel.Warn, $"blocks: spawn beds: {_spawnFile} is not readable: {x.Message}");
+            BlocksBridge.Log(LogLevel.Warn, $"blocks: cannot read or back up {_spawnFile}. Leaving it alone and trying again on the next use. {e.Message}");
+            return null;
         }
-        return _spawns;
+    }
+
+    private static string? WorldKey() => _testWorld != null ? _testWorld() :
+        SavesRuntime.Store.ProvisionalWorld != Guid.Empty ? null : Saves.WorldId;
+
+    private static JsonObject BedsOf(JsonObject all, string world)
+    {
+        var worlds = (all[Worlds] ??= new JsonObject()).AsObject();
+        return (worlds[world] ??= new JsonObject()).AsObject();
+    }
+
+    // Each unsaved world has its own provisional key. Adopt only this session's beds, even if they aren't
+    // visible during the save. A later session can recover an interrupted first save by matching a standing bed.
+    internal static void SettleNewWorld(bool persist = true)
+    {
+        lock (Gate)
+        {
+            if (_pending == null) return;
+            if (_pendingSession != SavesRuntime.Store.Session) { _pending = null; return; }
+            if (WorldKey() is not { } world || _spawns?[Worlds] is not JsonObject worlds || worlds[_pending] is not JsonObject early) return;
+            var name = _pending;
+            _pending = null;
+            // A world with saved beds already had an id. Never replace them with an unconfirmed set.
+            if (worlds.ContainsKey(world)) return;
+            worlds.Remove(name);
+            worlds[world] = early;
+            if (persist) Save();
+        }
+    }
+
+    /// <summary>Set by tests that run without a game: the file (read again), the open world's name and which beds stand in it. Null: the game's again.</summary>
+    internal static void UseForTests(string? file, Func<string?>? world, Func<Guid, WorldPosition, bool>? stands)
+    {
+        lock (Gate) (_spawnFile, _spawns, _pending, _testWorld, _testStands) = (file, null, null, world, stands);
     }
 
     private static string? PlayerKey(EntityId guest)
@@ -211,9 +282,23 @@ internal static class InteractRuntime
     internal static void SleptIn(EntityId guest, EntityId bed, string key)
     {
         if (World.Position(bed) is not { } at || TemplateOf(bed) is not { } template) return;
+        Remember(key, at, template, bed.Value);
+    }
+
+    internal static void Remember(string key, WorldPosition at, Guid template, uint entity)
+    {
         lock (Gate)
         {
-            Spawns()[key] = new JsonObject { ["x"] = at.X, ["y"] = at.Y, ["z"] = at.Z, ["template"] = template.ToString(), ["entity"] = bed.Value };
+            if (Spawns() is not { } all) return;
+            SettleNewWorld(persist: false);
+            var world = WorldKey();
+            if (world == null)
+            {
+                _pendingSession = SavesRuntime.Store.Session;
+                world = _pending ??= PendingPrefix + Guid.NewGuid().ToString("N");
+            }
+            else if (all[key] is JsonObject old && Standing(old, out _) != null) all.Remove(key);
+            BedsOf(all, world)[key] = new JsonObject { ["x"] = at.X, ["y"] = at.Y, ["z"] = at.Z, ["template"] = template.ToString(), ["entity"] = entity };
             Save();
         }
     }
@@ -225,32 +310,91 @@ internal static class InteractRuntime
 
     private static void Save()
     {
-        if (_spawnFile == null) return;
+        if (_spawnFile == null || _spawns == null) return;
+        var tmp = _spawnFile + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_spawnFile)!);
-            var o = new JsonObject();
-            foreach (var (k, v) in Spawns()) o[k] = v.DeepClone();
-            File.WriteAllText(_spawnFile + ".tmp", o.ToJsonString());
-            File.Move(_spawnFile + ".tmp", _spawnFile, overwrite: true);
+            using (var file = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                JsonSerializer.Serialize(file, _spawns);
+                file.Flush(flushToDisk: true);
+            }
+            File.Move(tmp, _spawnFile, overwrite: true);
         }
         catch (Exception x) when (x is IOException or UnauthorizedAccessException)
         {
+            try { File.Delete(tmp); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
             BlocksBridge.Log(LogLevel.Warn, $"blocks: spawn beds: cannot write {_spawnFile}: {x.Message}");
         }
     }
 
-    /// <summary>Where a player with this key comes back, if their bed still stands. For tests.</summary>
+    /// <summary>Where a player with this key comes back in the open world, if their bed still stands.</summary>
     internal static WorldPosition? SpawnOf(string key)
     {
-        JsonObject? s;
-        lock (Gate) s = Spawns().GetValueOrDefault(key);
-        if (s == null) return null;
-        var at = new WorldPosition((double)s["x"]!, (double)s["y"]!, (double)s["z"]!);
-        var template = Guid.Parse((string)s["template"]!);
-        // the bed must still stand there: one within a quarter metre, of the same template
-        foreach (var e in Spawn.Find(template, at, 0.25, 4))
-            if (World.Position(e) is { } p && Math.Abs(p.X - at.X) < 0.25 && Math.Abs(p.Z - at.Z) < 0.25) return new WorldPosition(at.X, at.Y + 0.6, at.Z);
+        lock (Gate)
+        {
+            if (Spawns() is not { } all) return null;
+            SettleNewWorld();
+            var world = WorldKey() ?? _pending;
+            if (world == null) return null;
+            if (all[Worlds]?[world] is JsonObject beds && beds[key] is JsonObject own)
+            {
+                var at = Standing(own, out var gone);
+                if (gone)
+                {
+                    beds.Remove(key);
+                    Save();
+                }
+                return at;
+            }
+            if (world == _pending) return null;
+            if (all[Worlds] is JsonObject worlds)
+                foreach (var (name, value) in worlds)
+                    if ((name == "new" || name.StartsWith(PendingPrefix, StringComparison.Ordinal)) && value is JsonObject pending &&
+                        Claim(pending) is { } at) return at;
+            return Claim(all);
+
+            WorldPosition? Claim(JsonObject source)
+            {
+                if (source[key] is not JsonObject bed || Standing(bed, out _) is not { } at) return null;
+                source.Remove(key);
+                BedsOf(all, world)[key] = bed;
+                Save();
+                return at;
+            }
+        }
+    }
+
+    private static bool Coordinate(JsonNode? node, out double value)
+    {
+        value = 0;
+        return node is JsonValue v && v.TryGetValue(out value) && double.IsFinite(value);
+    }
+
+    // A corrupt row, an unloaded mod and a world object whose area streamed out are not evidence of removal.
+    private static WorldPosition? Standing(JsonObject bed, out bool gone)
+    {
+        gone = false;
+        if (!Coordinate(bed["x"], out var x) || !Coordinate(bed["y"], out var y) || !Coordinate(bed["z"], out var z) ||
+            bed["template"] is not JsonValue id || !id.TryGetValue<string>(out var text) || !Guid.TryParse(text, out var template) || template == Guid.Empty)
+            return null;
+        var at = new WorldPosition(x, y, z);
+        var up = new WorldPosition(x, y + 0.6, z);
+        if (_testStands != null)
+        {
+            if (_testStands(template, at)) return up;
+        }
+        else
+        {
+            if (Beds.GetValueOrDefault(template) is not { SpawnPoint: true } || !Spawn.Available || !Spawn.WorldRunning) return null;
+            var found = Spawn.Find(template, at, 0.25, 4);
+            foreach (var e in found)
+                if (World.Position(e) is { } p && Math.Abs(p.X - x) < 0.25 && Math.Abs(p.Z - z) < 0.25) return up;
+            if (found.Count > 0) return null; // The position could not be confirmed.
+        }
+        // As in Kiln.Saves' entity attachments, only a normal placed entity stays loaded across the whole world.
+        gone = bed["entity"] is JsonValue entity && entity.TryGetValue<uint>(out var n) && n is > 0 and <= int.MaxValue;
         return null;
     }
 

@@ -28,9 +28,12 @@ public sealed class CreativeReviewTests
         Assert.NotNull(CreativeTools.ValidateGive(Item(true), 1, 56, null));
         Assert.NotNull(CreativeTools.ValidateGive(Item(true), 1, null, (ItemRarity)255));
         Assert.NotNull(CreativeTools.ValidateGive(Item(), 1, 1, ItemRarity.Common));
-        Assert.NotNull(CreativeTools.ValidateGive(Item() with { Name = "Item_Debug" }, 1, null, null));
+        var game = Item() with { Id = new ItemId(0x9b99eafeu) };  // any id of the game: the name decides
+        Assert.NotNull(CreativeTools.ValidateGive(game with { Name = "Item_Debug" }, 1, null, null));
         // the game's unfinished piece (a red X nobody can hit) is refused like the debug items, also when asked by id
-        Assert.NotNull(CreativeTools.ValidateGive(Item() with { Name = "Base_Stairs_Secret_Fake" }, 1, null, null));
+        Assert.NotNull(CreativeTools.ValidateGive(game with { Name = "Base_Stairs_Secret_Fake" }, 1, null, null));
+        // a mod's item is given whatever its name says
+        Assert.Null(CreativeTools.ValidateGive(Item() with { Name = "Item_Debug" }, 1, null, null));
         Assert.NotNull(CreativeTools.ValidateGive(Item(true) with { LevelMin = 300, LevelMax = 500 }, 1, 255, null));
     }
 
