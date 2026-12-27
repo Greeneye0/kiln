@@ -23,7 +23,7 @@ second, 2.7 ms updates in the first Proton run) every retry landed at the start 
 through, 118,824 were busy, and the run stopped with "the restore stayed busy after 5000 tries". Kit r2 writes the way
 Kiln tells mods to ("after the step"): a pair starts only between two updates (one due during an update waits for its
 Post), and a busy answer is retried after the next Post whose step is past it. The wait after that Post is learned:
-it grows when a try right after a Post finds the engine still in its update (`post_delay_ns` in `run.json`, the largest it was in `post_delay_max_ns`), and 1 to
+it grows when a try right after a Post finds the engine still in its update (`post_delay_ns` in `run.json`, the largest learned delay used in a completed wait in `post_delay_max_ns`), and 1 to
 3 ms more are added when the gate is busy several times in a row. Busy tries count in server steps: a change gets 4
 (at most 1 s), a restore 300 (about 5 s at 60 steps a second, at most 10 s). While no server step runs at all, the
 mod makes no try, since the latch would only answer busy again. Results of r1 are not comparable with r2's:

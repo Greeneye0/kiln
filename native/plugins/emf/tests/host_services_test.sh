@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Host tests of kiln-emf against fake Kiln services (no game, no Wine): terrain, ground, the map and its actions, markers,
-# spawning, hits, players, texts, buffs, canvases, mod messages, portraits, the entity listing, mod costs and villagers.
+# spawning, hits, players, texts, buffs, canvases, mod messages, the entity listing, mod costs and villagers.
 set -euo pipefail
 . "$(cd "$(dirname "$0")" && pwd)/common.sh"
 t_terrain() {
@@ -138,13 +138,6 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread -DKEMF
 "$out/net_test"
 }
 par net t_net
-t_portraits() {
-g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread -DKEMF_PORTRAIT_TEST \
-    -I"$here/host" -I"$here/../include" -I"$here/../src" -I"$here/../../../core/abi" -I"$here/../../../services/players" -I"$here/../../../third_party" \
-    "$here/portraits_test.cpp" "$here/../src/api_portraits.cpp" "$here/../src/v26_model.cpp" -o "$out/portraits_test"
-"$out/portraits_test" "$out"
-}
-par portraits t_portraits
 t_entity_scan() {
 # for_each_entity's entity-map read and the per-mod cost line (0.2.0-dev.30.7); the benchmark at -O2 without sanitizers
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../src" \

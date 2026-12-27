@@ -1124,6 +1124,12 @@ void many() {
     };
     int taken = 0;
     for (; taken < 3000 && !all_stand(); ++taken) step();
+    // Keep the original 60 steps even on a fast machine. Once the poses have stood, a later loss at step 60
+    // must fail the assertions below, without giving it another chance to settle.
+    if (taken < 60) {
+        steps(60 - taken);
+        taken = 60;
+    }
     std::printf("  many: stepped %d times\n", taken);
     for (auto& a : g_game->actors) assert(std::fabs(axis_length(g_game->matrices_of(a->pose) + 17 * 16, 1) - 1.5f) < 1e-3f);
     for (uint32_t i = 0; i < 100; ++i) {

@@ -7,7 +7,7 @@
 set -euo pipefail
 export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0
 threads=$(cd "$(dirname "$0")" && pwd)/rustc-threads.sh
-[[ ! -x $threads ]] || export RUSTC_WORKSPACE_WRAPPER=$threads
+[[ ! -x $threads ]] || export RUSTC_WORKSPACE_WRAPPER=$threads KILN_RUSTC_STABLE=1
 home=$(getent passwd "$(id -u)" | cut -d: -f6)  # the step's own HOME is empty
 export RUSTUP_HOME=${RUSTUP_HOME:-$home/.rustup}
 export CARGO_HOME=$PIPE_CACHE/cargo/home CARGO_TARGET_DIR=$PIPE_CACHE/cargo/target CARGO_TERM_COLOR=never

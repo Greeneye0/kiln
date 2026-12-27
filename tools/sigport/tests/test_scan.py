@@ -60,6 +60,13 @@ class ScanMatchesEveryPosition(unittest.TestCase):
                     for limit in (1, 2, 9):
                         self.agree(pattern, data, lo, hi, limit)
 
+    def test_overlapping_anchors_after_a_wildcard_at_the_section_end(self):
+        # Starts 1 and 2 share a fixed byte. The second match ends exactly at hi. Starts 0 and 3 cross a boundary.
+        rx, _, _ = parse('?? 41 41')
+        self.assertEqual([1, 2], scan(b'AAAAAA', rx, 1, 5, 3))
+        self.assertEqual([1], scan(b'AAAAAA', rx, 1, 5, 1))
+        self.assertEqual([], scan(b'AAAAAA', rx, 1, 3, 3))
+
     def test_the_jump_is_in_use(self):
         # without an anchor every test above would pass on the regex alone
         rx, _, n = parse('?? ?? 48 8B C1 E8 ??')
