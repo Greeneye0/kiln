@@ -443,6 +443,14 @@ void test_a_pivot_past_any_place() {
     ground_pivot_order(4, -1);  // a near one still moves it
     h.run();
     CHECK(body.x != 10);
+    body.x = 1.5e9, body.z = 0, body.heading = 0;
+    ground_pivot_order(4, -1);
+    h.run();
+    CHECK(body.x > 1.5e9);  // still inside signed 32.32
+    body.x = 1.5e9, body.z = 0, body.heading = 0;
+    ground_pivot_order(4, 4.5e10f);  // the destination fits but the displacement does not
+    h.run();
+    CHECK(body.x == 1.5e9 && body.z == 0);
 }
 
 void test_a_body_that_cannot_be_marked() {
