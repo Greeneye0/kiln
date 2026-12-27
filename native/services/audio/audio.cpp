@@ -106,7 +106,7 @@ struct Entry {
     uint32_t name_loca = 0, desc_loca = 0;
     uint64_t queued_ms = 0, started_ms = 0, ended_ms = 0;
     bool following = false;
-    bool world_gone = false;  // its client world was replaced without a STOPPING: ends at the next drain as at one
+    bool world_gone = false;  // the sound's client world ended before this drain
     bool pushed = false;      // voice-over: requested from the manager / narration: pushed into the lore queue
     bool seen_queued = false; // narration: seen in the lore queue after the push
     uint32_t frames = 0;      // voice-over: manager updates since the push
@@ -125,7 +125,6 @@ uint32_t g_live = 0;
 KilnSound g_music_slot = 0, g_vo_current = 0;
 uint64_t g_played = 0, g_failed = 0;
 int g_logged_plays = 0, g_logged_ends = 0, g_logged_fails = 0;
-bool g_world_ended = false;
 // Keep the initial queue before the first manager. Once a client world
 // stops, no line may queue for a future manager until its STARTED.
 constexpr uint64_t kBeforeFirstWorld = uint64_t{1} << 32;
@@ -454,7 +453,7 @@ void update_sound(Entry& e, bool client_tick, uintptr_t world) {
         finish(e, KILN_SOUND_STOPPED, KILN_AUDIO_END_STOPPED);
         return;
     }
-    if ((g_world_ended || e.world_gone) && (e.following || e.scene == KILN_AUDIO_SCENE_GAME || e.scene == KILN_AUDIO_SCENE_AMBIENCE)) {
+    if (e.world_gone) {
         g_sound_stop(e.instance, kFollowGoneFadeNs);
         finish(e, KILN_SOUND_STOPPED, KILN_AUDIO_END_WORLD_ENDED);
         return;
@@ -549,7 +548,6 @@ void drain(bool client_tick, uintptr_t world) {
     if (mix::active) drain_music(client_tick, world);
     if (g_entries.empty()) {
         if (mix::active) publish_music();
-        g_world_ended = false;
         return;
     }
     for (auto& [id, e] : g_entries) {
@@ -568,7 +566,7 @@ void drain(bool client_tick, uintptr_t world) {
                 finish(e, KILN_SOUND_STOPPED, KILN_AUDIO_END_STOPPED);
                 continue;
             }
-            if ((g_world_ended || e.world_gone) && (e.req_flags & KILN_AUDIO_FOLLOW)) {
+            if (e.world_gone) {
                 finish(e, KILN_SOUND_FAILED, KILN_AUDIO_END_WORLD_ENDED);
                 continue;
             }
@@ -578,7 +576,6 @@ void drain(bool client_tick, uintptr_t world) {
         }
     }
     if (mix::active) publish_music();
-    g_world_ended = false;
     cleanup_locked(now);
 }
 
@@ -594,22 +591,20 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     if (ev->event == KILN_WORLD_STARTED) {
         const auto previous = g_voice_session.exchange(ev->session);
         if (!previous || previous == kBeforeFirstWorld || previous == ev->session) return;
-        // begin_world can observe a replacement without seeing the destroy. The old world's sounds end at the next drain,
-        // as at a STOPPING; only those there now (not g_world_ended: a sound asked for in the new world before that drain
-        // is the new world's)
-        for (auto& [id, e] : g_entries)
-            if (e.kind == KILN_AUDIO_KIND_SOUND && !final_state(e.state)) e.world_gone = true;
     } else if (ev->event == KILN_WORLD_STOPPING) {
         g_voice_session = 0;
-        g_world_ended = true;  // the next drain stops world sounds
     } else return;
     // The manager may update before that drain, or a fresh line may be
     // queued first. End only the old manager's lines while holding its lock.
     if (mix::active) leave_music();
     g_vo_queue.clear();
-    for (auto& [id, e] : g_entries)
+    // Mark only sounds already here, including pending starts. Another world can start before the next drain.
+    for (auto& [id, e] : g_entries) {
         if (e.kind != KILN_AUDIO_KIND_SOUND) finish(e, KILN_SOUND_STOPPED, KILN_AUDIO_END_WORLD_ENDED);
         else if (e.group && !final_state(e.state)) e.stop_req = true;
+        else if ((e.req_flags & KILN_AUDIO_FOLLOW) || e.scene == KILN_AUDIO_SCENE_GAME || e.scene == KILN_AUDIO_SCENE_AMBIENCE)
+            e.world_gone = true;
+    }
     g_local_pos_ok = false;
     vibration_listener(false, {});
     KA_I("audio: client world ended: Kiln's voice-over lines ended with it");

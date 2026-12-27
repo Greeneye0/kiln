@@ -620,6 +620,23 @@ void world_replaced_without_stopping() {
     check(api_state(ui_sound) == KILN_SOUND_PLAYING, "a UI sound goes on, as at a STOPPING");
     check(g_entries[fresh].reason != KILN_AUDIO_END_WORLD_ENDED && api_state(fresh) == KILN_SOUND_PLAYING,
           "a following sound asked for in world 21 starts");
+    w.event = KILN_WORLD_STOPPING;
+    w.kind = KILN_WORLD_SERVER;
+    on_world(&w, nullptr);
+    step(t0 + 64 * kMs);
+    check(api_state(fresh) == KILN_SOUND_PLAYING, "the host's server stopping leaves the client alone");
+    const KilnSound pending = play(73, 1.f, 0, KILN_AUDIO_SCENE_AMBIENCE, KILN_AUDIO_AT);
+    w.kind = KILN_WORLD_CLIENT;
+    on_world(&w, nullptr);
+    w.event = KILN_WORLD_STARTED, w.session = 22;
+    on_world(&w, nullptr);  // no drain at the menu this time
+    const KilnSound next = api_play(kMod, &p);
+    step(t0 + 80 * kMs);
+    check(g_entries[fresh].reason == KILN_AUDIO_END_WORLD_ENDED && api_state(ui_sound) == KILN_SOUND_PLAYING,
+          "the old game sound stops and the UI sound continues");
+    check(g_entries[pending].reason == KILN_AUDIO_END_WORLD_ENDED && !g_start_volume.count(73),
+          "the old ambience never starts in the new world");
+    check(api_state(next) == KILN_SOUND_PLAYING, "the first sound after a quick restart belongs to the new world");
 }
 
 int main() {
