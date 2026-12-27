@@ -391,8 +391,8 @@ KilnResult scale_read(KilnEntity entity, uint32_t stamp, KilnItemsGearScale* out
     if (have == 0 || (stamp != 0 && have != stamp)) return KILN_ERR_NOT_FOUND;
     out->entity = entity;
     out->stamp = have;
-    out->power = g_table.power(entity);
-    out->armor = g_table.armor(entity);
+    out->power = g_table.power(entity, have);
+    out->armor = g_table.armor(entity, have);
     if (out->power != 1.0f) out->flags |= KILN_ITEMS_SCALE_POWER;
     if (out->armor != 1.0f) out->flags |= KILN_ITEMS_SCALE_ARMOR;
     return KILN_OK;
