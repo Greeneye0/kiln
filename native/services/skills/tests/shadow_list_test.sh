@@ -9,7 +9,7 @@ from pathlib import Path
 import sys
 source = Path(sys.argv[1]).read_text()
 parts = []
-for name in ['int list_level(', 'bool copy_list(']:
+for name in ['int list_level(', 'bool copy_list(', 'void record_locked(', 'KilnResult t_changes(']:
     start = source.index(name)
     end = source.index('\n}\n', start) + 3
     parts.append(source[start:end])
