@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// A container with the look of a game item that is none: it gets the parts its kind needs, the look keeps what shows it,
+// A container, a seat or a bed with the look of a game item that is none: it gets the parts its kind needs, the look keeps what shows it,
 // and a look that is one already comes out as it always did.
 using System.Text.Json.Nodes;
 using Xunit;
@@ -9,7 +9,7 @@ namespace Kiln.BlockTests;
 public sealed class FurnitureKindTests
 {
     private const string Cabinet = "Prop_Decoration_T1_Cabinet_Carved_Wooden_Large", Vase = "Prop_Decoration_T2_Vase_Clay_01";
-    private const string Box = "item:Prop_Storage_24_T1_Box";
+    private const string Box = "item:Prop_Storage_24_T1_Box", Chair = "item:Prop_Decoration_Comfort1_T1_Chair", Bed = "item:Prop_Decoration_Comfort2_T1_Bed";
     private const string Forge = "Prop_Production_T1_Forge";
 
     private readonly ModBlocks _mod = new("kinds", 1) { ManifestClients = "mod", OwnedByMod = true };
@@ -104,6 +104,52 @@ public sealed class FurnitureKindTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_seat_on_a_look_without_one_gets_the_games_seat(bool sits)
+    {
+        var j = Lower("vase-seat", new SeatBlock { Name = "Vase Seat", Visual = Like(Vase), Sits = sits ? new SpotBlock { At = new(0, 0.5f, 0) } : null });
+        Assert.Equal("item:" + Vase, Base(j));
+        foreach (var part in new[] { "InteractionAttachment", "InteractionOfferRuntime", "ClientInteractionOffer", "InteractionLock", "UiOffsets" })
+            Assert.Equal(Chair, Copied(j, part));
+        Assert.Null(Copied(j, "CheckPlayerInRange"));   // the vase has one: its distance stays
+        Assert.Null(Copied(j, "NpcBed"));
+        Assert.Null(Copied(j, "ModelResource"));
+        Assert.Equal(sits, Fields(j).ContainsKey("InteractionAttachment.guestOffset.localOffset.y"));
+        Assert.Empty(_mod.Warnings);
+    }
+
+    [Fact]
+    public void A_bed_on_a_look_without_one_gets_the_games_bed()
+    {
+        var j = Lower("table-bed", new BedBlock { Name = "Table Bed", Visual = Like(Cabinet), Lies = new SpotBlock { At = new(0, 1, 0) } });
+        Assert.Equal("item:" + Cabinet, Base(j));
+        foreach (var part in new[] { "InteractionAttachment", "InteractionOfferRuntime", "NpcBed", "ClientNpcBed", "ActiveNpcTarget" })
+            Assert.Equal(Bed, Copied(j, part));
+        Assert.Equal(1.0, (double)Fields(j)["InteractionAttachment.guestOffset.localOffset.y"]!);
+        Assert.Empty(_mod.Warnings);
+    }
+
+    [Fact]
+    public void A_seat_with_the_look_of_a_bed_is_sat_on_and_no_villagers_bed()
+    {
+        var j = Lower("day-bed", new SeatBlock { Name = "Day Bed", Visual = Like(Bed[5..]) });
+        Assert.Equal(Chair, Copied(j, "InteractionOfferRuntime"));
+        Assert.Contains("NpcBed", Names(j, "removeComponents"));
+        var bed = Lower("bench-bed", new BedBlock { Name = "Bench Bed", Visual = Like("Prop_Decoration_Comfort1_T0_Bench") });
+        Assert.Equal(Bed, Copied(bed, "InteractionAttachment"));
+    }
+
+    [Fact]
+    public void A_seat_of_the_mods_own_is_one_for_the_next_block()
+    {
+        Lower("vase-seat", new SeatBlock { Name = "Vase Seat", Visual = Like(Vase) });
+        var j = Lower("low-seat", new SeatBlock { Name = "Low Seat", Visual = Like("vase-seat"), Sits = new SpotBlock { At = new(0, 0.2f, 0) } });
+        Assert.Equal("kinds.vase-seat.prop", Base(j));
+        Assert.Null(Template(j)["copyComponents"]);
+    }
+
+    [Theory]
     [InlineData("Prop_Storage_24_T1_Box_Magic")]
     [InlineData("Prop_Storage_72_T6_Magic")]
     public void A_chest_as_the_look_of_a_container_comes_out_as_before(string chest)
@@ -111,6 +157,26 @@ public sealed class FurnitureKindTests
         var j = Lower("chest", new ContainerBlock { Name = "Chest", Visual = Like(chest) });
         Assert.Equal("item:" + chest, Base(j));
         Assert.Null(Template(j)["copyComponents"]);
+    }
+
+    [Theory]
+    [InlineData("Prop_Decoration_Comfort1_T0_Bench")]
+    [InlineData("Prop_Decoration_Comfort1_T1_Chair")]
+    public void A_seat_as_the_look_of_a_seat_comes_out_as_before(string seat)
+    {
+        var j = Lower("seat", new SeatBlock { Name = "Seat", Visual = Like(seat) });
+        Assert.Null(Template(j)["copyComponents"]);
+        Assert.Null(Template(j)["removeComponents"]);
+    }
+
+    [Theory]
+    [InlineData("Prop_Decoration_Comfort1_T0_Bed_Cot")]
+    [InlineData("Prop_Decoration_Comfort7_T5_Bed_Kingsize")]
+    public void A_bed_as_the_look_of_a_bed_comes_out_as_before(string bed)
+    {
+        var j = Lower("bed", new BedBlock { Name = "Bed", Visual = Like(bed) });
+        Assert.Null(Template(j)["copyComponents"]);
+        Assert.Null(Template(j)["removeComponents"]);
     }
 
     [Fact]

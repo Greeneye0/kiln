@@ -52,7 +52,7 @@ internal static partial class Compiler
             BlockHandle<PropBlock> or BlockHandle<ContainerBlock> or BlockHandle<DoorBlock> or BlockHandle<BedBlock> or BlockHandle<SeatBlock> => $"{placed.Mod}.{placed.Name}.prop",
             _ => "item:" + starter,
         };
-        // a look that is no chest has no slots: it gets the game's
+        // a look that isn't of its kind has no slots, no place to sit or lie: it gets the game's
         var has = look?.Like is { } worn ? LookParts(ctx, worn, starter) : FurnitureKinds.Of(starter);
         var change = look?.Like is { } shown ? ChangeToKind(ctx, b, look, PlacedSource(ctx, shown, starter), starter, has) : null;
         var p = new Placed(d, $"{mod}.{name}.prop", BlockIds.Derive(mod, "template", $"{key}.prop"), change?.Base ?? from);
@@ -128,9 +128,10 @@ internal static partial class Compiler
         };
     }
 
-    // What its look needs to be a chest. Null: it is one already, or another kind of block, or a look Kiln doesn't know.
+    // What its look needs to be a chest, a seat or a bed. Null: it is one already, or a door, or a look Kiln doesn't know.
     private static FurnitureChange? ChangeToKind(BlockContext ctx, PropBlock b, VisualBlock look, string from, string item, FurnitureKinds.Parts has)
     {
+        var toggle = b.OnInteract != null && ctx.Part(b.OnInteract, "onInteract").Toggle != null;
         switch (b)
         {
             case ContainerBlock c:
@@ -148,6 +149,10 @@ internal static partial class Compiler
                 if (ownLid && look.Model == null && !FurnitureRigs.MatchesGraph(ContainerStarter, c.Lid!.Graph, item))
                     ctx.Warn(c.Lid.Graph != null ? "lid.graph" : "lid", $"\"{item}\" has no lid; Kiln keeps the animation graph you name, so a look that isn't skinned for it most likely won't draw in a player's game (leave lid out for this look)");
                 return change;
+            case SeatBlock:
+                return FurnitureParts.SeatOf(from, has, toggle);
+            case BedBlock:
+                return FurnitureParts.BedOf(from, has, toggle);
             default:
                 return null;
         }
@@ -159,6 +164,8 @@ internal static partial class Compiler
         var (component, what) = b switch
         {
             ContainerBlock => ("InventorySetup", "a chest"),
+            SeatBlock => ("InteractionAttachment", "a seat"),
+            BedBlock => ("InteractionAttachment", "a bed"),
             _ => ("", ""),
         };
         if (component.Length == 0) return;

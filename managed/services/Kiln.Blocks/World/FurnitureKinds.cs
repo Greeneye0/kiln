@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// What makes a chest, as changes to a template: any template, not only the one a block starts from. FurnitureKinds says what a
+// What makes a chest, a seat or a bed, as changes to a template: any template, not only the one a block starts from. FurnitureKinds says what a
 // game item's placed thing is and which parts its look has (a table made from the game's archive, for a block is made before the game can be asked).
 using System.Text.Json.Nodes;
 
@@ -33,7 +33,7 @@ internal static partial class FurnitureKinds
         Enum.TryParse<Parts>(component, out var part) && part >= Parts.ModelResource ? part : Parts.None;
 }
 
-/// <summary>What a template needs to become another kind of thing, in the terms of a clone: its base, the components it does without, those it
+/// <summary>What a template needs to become a chest, a seat or a bed, in the terms of a clone: its base, the components it does without, those it
 /// takes whole from another template, and fields after that.</summary>
 /// <param name="Base">The template to clone.</param>
 /// <param name="Is">What the clone is then.</param>
@@ -47,7 +47,7 @@ internal sealed record FurnitureChange(string Base, FurnitureKinds.Parts Is)
 
 internal static class FurnitureParts
 {
-    internal const string Chest = "item:Prop_Storage_24_T1_Box";
+    internal const string Chest = "item:Prop_Storage_24_T1_Box", Seat = "item:Prop_Decoration_Comfort1_T1_Chair", Bed = "item:Prop_Decoration_Comfort2_T1_Bed";
 
     // What shows a thing and what a player runs into. Not what fixes it to a wall or lets it break: a thing that breaks takes its contents along.
     private static readonly string[] Look =
@@ -56,6 +56,10 @@ internal static class FurnitureParts
         "SubEntities", "ComfortProvider", "Comfort", "ScaleComponent", "AmbientHelper", "RequiredCraftingProp", "UiOffsets",
     ];
     private static readonly string[] Vfx = ["VfxComponent", "VfxComponentResource", "VfxParametersTemplateComponent"];
+    // What a seat and a bed have in common, whatever the look had there: the place, the offer, and what may use it.
+    private static readonly string[] Place = ["InteractionAttachment", "InteractionOfferRuntime", "InteractionLock", "IsInWaterCheck", "ActiveNpcTarget"];
+    private static readonly string[] Offer = ["ClientInteractionOffer", "CheckPlayerInRange", "UiOffsets"];
+    private static readonly string[] Sleeping = ["NpcBed", "ClientNpcBed"];
 
     /// <summary>A chest that looks like <paramref name="template"/>. Null: it is a chest already, or it has an inventory of another kind (a station's, a
     /// creature's), which the game keeps in its own way.
@@ -84,6 +88,44 @@ internal static class FurnitureParts
         }
         // the lid's skeleton is the chest's: a model without it would not be drawn
         if (!lid) change.Remove.AddRange(Compiler.StationAnimationComponents);
+        return change;
+    }
+
+    /// <summary><paramref name="template"/> as something to sit on. Null: it is already.</summary>
+    /// <param name="template">As in <see cref="ChestOf"/>.</param>
+    /// <param name="has">What it is and has.</param>
+    /// <param name="toggle">It keeps what switches it on and off.</param>
+    internal static FurnitureChange? SeatOf(string template, FurnitureKinds.Parts has, bool toggle = false)
+    {
+        if (has == FurnitureKinds.Parts.None || has.HasFlag(FurnitureKinds.Parts.Seat)) return null;
+        var change = PlaceOf(template, has, Seat, FurnitureKinds.Parts.Seat, toggle);
+        if (has.HasFlag(FurnitureKinds.Parts.Bed))
+            change.Remove.AddRange(has.HasFlag(FurnitureKinds.Parts.NpcBed) ? Sleeping : ["SubEntities"]);
+        return change;
+    }
+
+    /// <summary><paramref name="template"/> as something to sleep in, for villagers too. Null: it is already.</summary>
+    /// <param name="template">As in <see cref="ChestOf"/>.</param>
+    /// <param name="has">What it is and has.</param>
+    /// <param name="toggle">It keeps what switches it on and off.</param>
+    internal static FurnitureChange? BedOf(string template, FurnitureKinds.Parts has, bool toggle = false)
+    {
+        if (has == FurnitureKinds.Parts.None || has.HasFlag(FurnitureKinds.Parts.Bed)) return null;
+        var change = PlaceOf(template, has, Bed, FurnitureKinds.Parts.Bed, toggle);
+        foreach (var part in Sleeping) change.Copy[part] = Bed;
+        return change;
+    }
+
+    private static FurnitureChange PlaceOf(string template, FurnitureKinds.Parts has, string from, FurnitureKinds.Parts kind, bool toggle)
+    {
+        var change = new FurnitureChange(template, (has & ~(FurnitureKinds.Parts.Seat | FurnitureKinds.Parts.Bed)) | kind);
+        foreach (var part in Place) change.Copy[part] = from;
+        foreach (var part in Offer)
+            if (!has.HasFlag(FurnitureKinds.PartOf(part))) change.Copy[part] = from;
+        // a use that lights a lamp or opens a door would do so each time somebody sits down
+        if (!toggle)
+            foreach (var part in new[] { "InteractionToggle", "DirectionalInteraction" })
+                if (has.HasFlag(FurnitureKinds.PartOf(part))) change.Remove.Add(part);
         return change;
     }
 }
