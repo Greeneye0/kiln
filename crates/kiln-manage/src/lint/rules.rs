@@ -3408,7 +3408,8 @@ fn block_relations(out: &mut Out, file: &str, n: &Node, kind: &str, ptr: &str) {
                 check("hitAt", number("hitAt").unwrap_or(0.5) >= length, format!("hitAt must be at least 0 and less than length {length}"));
             }
         }
-        "colliders" if n.str_of("shape").unwrap_or("capsule") == "capsule" => {
+        // a body's colliders only: a ball or capsule for cloth and bone lines says its "type" and has no height
+        "colliders" if n.get("type").is_none() && n.str_of("shape").unwrap_or("capsule") == "capsule" => {
             check("height", number("height").unwrap_or(2.0) < 2.0 * number("radius").unwrap_or(0.5), "a capsule must be at least as high as it is wide (height >= 2 * radius)".into());
         }
         "hitShapes" => {
