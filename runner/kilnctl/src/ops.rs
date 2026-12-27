@@ -278,7 +278,26 @@ fn tail_file(path: &Path, lines: usize) -> String {
 #[cfg(unix)]
 enum Launch<'a> {
     Detached(&'a mut Child),
+    Gate(&'a mut Child),
     Systemd(&'a str),
+}
+
+/// Only this gate's unreaped `kilnctl run` child. It handles SIGTERM even while waiting
+/// for Wine to create the server process, when a prefix lookup would find nothing.
+#[cfg(unix)]
+fn stop_booting_copy(inst: &Instance, child: &mut Child) -> Result<()> {
+    procs::signal(child.id(), libc::SIGTERM).context("signalling the gate runner")?;
+    let since = Instant::now();
+    while child.try_wait()?.is_none() {
+        if since.elapsed() >= inst.stop_timeout {
+            bail!("runner pid {} is still running after {} s", child.id(), inst.stop_timeout.as_secs());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    if let Some(pid) = procs::find_server(&inst.prefix) {
+        bail!("server pid {pid} is still running in the copy's prefix");
+    }
+    Ok(())
 }
 
 #[cfg(unix)]
@@ -292,7 +311,7 @@ fn wait_ready(inst: &Instance, mut watch: LogWatch, timeout: Duration, mut launc
             return Ok(());
         }
         match &mut launch {
-            Launch::Detached(child) => {
+            Launch::Detached(child) | Launch::Gate(child) => {
                 if let Some(st) = child.try_wait()? {
                     bail!("{} exited during start ({st}); last lines of {}:\n{}", inst.name, inst.run_log().display(), tail_file(&inst.run_log(), 15));
                 }
@@ -305,6 +324,13 @@ fn wait_ready(inst: &Instance, mut watch: LogWatch, timeout: Duration, mut launc
             }
         }
         if t0.elapsed() >= timeout {
+            if let Launch::Gate(child) = launch {
+                let stop = match stop_booting_copy(inst, child) {
+                    Ok(()) => "the gate copy was stopped".to_string(),
+                    Err(e) => format!("stopping the gate copy failed: {e:#} (check kilnctl status {})", inst.name),
+                };
+                bail!("no \"{}\" in {} after {} s; {stop}", server::READY, watch.path().display(), timeout.as_secs());
+            }
             bail!("no \"{}\" in {} after {} s; the server keeps running (kilnctl logs {})", server::READY,
                 watch.path().display(), timeout.as_secs(), inst.name);
         }
@@ -312,9 +338,17 @@ fn wait_ready(inst: &Instance, mut watch: LogWatch, timeout: Duration, mut launc
     }
 }
 
+pub fn start(inst: &Instance, systemd: bool, timeout: Duration) -> Result<()> {
+    start_with(inst, systemd, timeout, false)
+}
+
+pub fn start_gate(inst: &Instance, timeout: Duration) -> Result<()> {
+    start_with(inst, false, timeout, true)
+}
+
 // Windows: kilnctl's instances are Wine servers on Linux (start/stop); a native Windows server runs in the launcher.
 #[cfg(not(unix))]
-pub fn start(_inst: &Instance, _systemd: bool, _timeout: Duration) -> Result<()> {
+fn start_with(_inst: &Instance, _systemd: bool, _timeout: Duration, _gate: bool) -> Result<()> {
     bail!("{}", util::UNIX_ONLY)
 }
 
@@ -324,8 +358,9 @@ pub fn stop(_inst: &Instance, _timeout: Option<Duration>) -> Result<Option<kiln_
 }
 
 #[cfg(unix)]
-pub fn start(inst: &Instance, systemd: bool, timeout: Duration) -> Result<()> {
+fn start_with(inst: &Instance, systemd: bool, timeout: Duration, gate: bool) -> Result<()> {
     if let Some(p) = procs::find_server(&inst.prefix) {
+        if gate { bail!("{} is already running (pid {p})", inst.name); }
         println!("{} is already running (pid {p})", inst.name);
         return Ok(());
     }
@@ -364,7 +399,7 @@ pub fn start(inst: &Instance, systemd: bool, timeout: Duration) -> Result<()> {
     }
     let mut child = cmd.spawn().context("starting kilnctl run")?;
     println!("started kilnctl run {} (pid {}, output {}); waiting for the world", inst.name, child.id(), run_log.display());
-    wait_ready(inst, watch, timeout, Launch::Detached(&mut child))
+    wait_ready(inst, watch, timeout, if gate { Launch::Gate(&mut child) } else { Launch::Detached(&mut child) })
 }
 
 #[cfg(unix)]
@@ -1240,4 +1275,33 @@ mod update_failure_tests {
         assert!(said.contains("the backup failed: disk full\nStarting the server again failed too: the port is taken"), "{said}");
         assert!(said.contains("disk full"), "{said}");
     }
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn gate_timeout_stops_its_runner_even_before_wine_starts() {
+    let root = std::env::temp_dir().join(format!("kilnctl-late-gate-{}", std::process::id()));
+    let inst = config::parse("test-gate", &root.join("copy.toml"), "dir = \"~/copy\"\n", &root).unwrap();
+    let mut child = Command::new("sleep").arg("30").spawn().unwrap();
+    let err = wait_ready(&inst, LogWatch::new(log_path(&inst)), Duration::ZERO, Launch::Gate(&mut child)).unwrap_err();
+    let stopped = child.try_wait().unwrap().is_some();
+    if !stopped { child.kill().unwrap(); child.wait().unwrap(); }
+    assert!(stopped && err.to_string().contains("copy was stopped"), "{err:#}");
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn gate_timeout_reports_a_runner_that_did_not_stop() {
+    let root = std::env::temp_dir().join(format!("kilnctl-hung-gate-{}", std::process::id()));
+    let mut inst = config::parse("test-gate", &root.join("copy.toml"), "dir = \"~/copy\"\n", &root).unwrap();
+    inst.stop_timeout = Duration::ZERO;
+    let mut cmd = Command::new("sleep");
+    // SAFETY: signal is async-signal-safe. Only this test child ignores SIGTERM.
+    unsafe { cmd.pre_exec(|| { libc::signal(libc::SIGTERM, libc::SIG_IGN); Ok(()) }); }
+    let mut child = cmd.arg("30").spawn().unwrap();
+    let err = wait_ready(&inst, LogWatch::new(log_path(&inst)), Duration::ZERO, Launch::Gate(&mut child)).unwrap_err();
+    child.kill().unwrap();
+    child.wait().unwrap();
+    let said = err.to_string();
+    assert!(said.contains(server::READY) && said.contains("stopping the gate copy failed") && said.contains("still running"), "{said}");
 }

@@ -112,3 +112,17 @@ fn gate_never_reuses_the_instances_own_prefix() {
     let out = host.command().args(["gate", "test"]).output().unwrap();
     assert!(!out.status.success() && host.0.join("game.gate.pfx/keep").exists(), "{out:?}");
 }
+
+#[test]
+fn gate_preflight_failure_does_not_stop_an_unrelated_unit() {
+    let host = Host::new("gate-preflight");
+    fs::write(host.0.join("kiln/instances/test.toml"), "dir = \"~/game\"\n[kiln]\nsource = \"~/absent\"\n").unwrap();
+    fs::create_dir(host.0.join("game/kiln")).unwrap();
+    fs::create_dir(host.0.join("game.pfx")).unwrap();
+    fs::write(host.0.join("game/kiln/kiln.json"), "{}").unwrap();
+    fs::write(host.0.join("game/enshrouded_server.json"), r#"{"queryPort":15637}"#).unwrap();
+    let out = host.command().args(["gate", "test", "--tests", "registry-proof-test"]).env("STATE", "active").output().unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("preflight failed"), "{out:?}");
+    assert!(!host.0.join("stops").exists(), "no copy was started: {err}");
+}
