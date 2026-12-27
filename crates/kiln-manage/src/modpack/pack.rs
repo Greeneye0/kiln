@@ -1389,7 +1389,8 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
     let mut index_bytes = serde_json::to_vec_pretty(&index)?;
     index_bytes.push(b'\n');
     let file = out_dir.join(format!("{}-{}.{EXTENSION}", index.id, index.version));
-    let tmp = crate::util::with_suffix(&file, ".tmp");
+    let scratch = crate::library::TempDir::new(out_dir, "kiln-pack")?;
+    let tmp = scratch.path().join(file.file_name().unwrap());
     let time = {
         let (y, mo, d, h, mi, s) = crate::util::utc_secs(newest);
         zip::DateTime::from_date_and_time(y.min(2107) as u16, mo as u8, d as u8, h as u8, mi as u8, s as u8).unwrap_or_else(|_| zip::DateTime::default_for_write())
@@ -1556,7 +1557,7 @@ fn archive_files(files: &[(String, PathBuf)], what: &str, out: &Path, progress: 
         return Err(e);
     }
     let (sha256, size) = crate::hash::sha256_file_with(&tmp, progress).inspect_err(|_| { let _ = std::fs::remove_file(&tmp); })?;
-    crate::util::rename_replace(&tmp, out)?;
+    crate::util::rename_replace(&tmp, out).inspect_err(|_| { let _ = std::fs::remove_file(&tmp); })?;
     Ok(StoredFile { sha256, size, url: None })
 }
 
@@ -1791,7 +1792,7 @@ pub(crate) fn assemble_with(dirs: &DataDirs, ix: &PackIndex, skip: &dyn Fn(&Pack
         let _ = std::fs::remove_file(&tmp);
         return Err(err(ErrorCode::Internal, "the assembled pack's index differs from the one given"));
     }
-    crate::util::rename_replace(&tmp, out)?;
+    crate::util::rename_replace(&tmp, out).inspect_err(|_| { let _ = std::fs::remove_file(&tmp); })?;
     done.sha256 = checked.sha256;
     done.size = checked.size;
     Ok(done)
