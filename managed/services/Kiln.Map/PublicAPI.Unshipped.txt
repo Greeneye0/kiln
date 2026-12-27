@@ -378,3 +378,190 @@ static Kiln.Map.Select(Kiln.MapMarkerPick! marker) -> Kiln.MapSelectResult!
 static Kiln.MapSelectResult.operator !=(Kiln.MapSelectResult? left, Kiln.MapSelectResult? right) -> bool
 static Kiln.MapSelectResult.operator ==(Kiln.MapSelectResult? left, Kiln.MapSelectResult? right) -> bool
 static Kiln.Map.TintPlayerArrows(Kiln.MapArrowTint! tint) -> System.IDisposable!
+[KILNX002]Kiln.MapMarkerKindFilterEvent
+[KILNX002]Kiln.MapMarkerKindFilterEvent.<Clone>$() -> Kiln.MapMarkerKindFilterEvent!
+[KILNX002]Kiln.MapMarkerKindFilterEvent.ByPlayer.get -> bool
+[KILNX002]Kiln.MapMarkerKindFilterEvent.ByPlayer.init -> void
+[KILNX002]Kiln.MapMarkerKindFilterEvent.Deconstruct(out Kiln.MapMarkerKindInfo! Kind, out bool On, out bool ByPlayer) -> void
+[KILNX002]Kiln.MapMarkerKindFilterEvent.Equals(Kiln.MapMarkerKindFilterEvent? other) -> bool
+[KILNX002]Kiln.MapMarkerKindFilterEvent.Kind.get -> Kiln.MapMarkerKindInfo!
+[KILNX002]Kiln.MapMarkerKindFilterEvent.Kind.init -> void
+[KILNX002]Kiln.MapMarkerKindFilterEvent.MapMarkerKindFilterEvent(Kiln.MapMarkerKindInfo! Kind, bool On, bool ByPlayer) -> void
+[KILNX002]Kiln.MapMarkerKindFilterEvent.On.get -> bool
+[KILNX002]Kiln.MapMarkerKindFilterEvent.On.init -> void
+[KILNX002]Kiln.MapMarkerKindHandle
+[KILNX002]Kiln.MapMarkerKindHandle.Dispose() -> void
+[KILNX002]Kiln.MapMarkerKindHandle.Icon.get -> Kiln.MarkerIcon
+[KILNX002]Kiln.MapMarkerKindHandle.Kind.get -> Kiln.MapMarkerKindInfo?
+[KILNX002]Kiln.MapMarkerKindInfo
+[KILNX002]Kiln.MapMarkerKindInfo.<Clone>$() -> Kiln.MapMarkerKindInfo!
+[KILNX002]Kiln.MapMarkerKindInfo.AboveFog.get -> bool
+[KILNX002]Kiln.MapMarkerKindInfo.AboveFog.init -> void
+[KILNX002]Kiln.MapMarkerKindInfo.Base.get -> Kiln.MarkerIcon
+[KILNX002]Kiln.MapMarkerKindInfo.Base.init -> void
+[KILNX002]Kiln.MapMarkerKindInfo.Deconstruct(out string! ModId, out string! Id, out string! DisplayName, out Kiln.MarkerIcon Icon, out Kiln.MarkerIcon Base, out System.Guid Texture, out float Size, out bool InFilter, out bool Listed, out int Section, out bool AboveFog, out uint? DotRgba, out bool On) -> void
+[KILNX002]Kiln.MapMarkerKindInfo.DisplayName.get -> string!
+[KILNX002]Kiln.MapMarkerKindInfo.DisplayName.init -> void
+[KILNX002]Kiln.MapMarkerKindInfo.DotRgba.get -> uint?
+[KILNX002]Kiln.MapMarkerKindInfo.DotRgba.init -> void
+[KILNX002]Kiln.MapMarkerKindInfo.Equals(Kiln.MapMarkerKindInfo? other) -> bool
+[KILNX002]Kiln.MapMarkerKindInfo.FullId.get -> string!
+[KILNX002]Kiln.MapMarkerKindInfo.Icon.get -> Kiln.MarkerIcon
+[KILNX002]Kiln.MapMarkerKindInfo.Icon.init -> void
+[KILNX002]Kiln.MapMarkerKindInfo.Id.get -> string!
+[KILNX002]Kiln.MapMarkerKindInfo.Id.init -> void
+[KILNX002]Kiln.MapMarkerKindInfo.InFilter.get -> bool
+[KILNX002]Kiln.MapMarkerKindInfo.InFilter.init -> void
+[KILNX002]Kiln.MapMarkerKindInfo.Listed.get -> bool
+[KILNX002]Kiln.MapMarkerKindInfo.Listed.init -> void
+[KILNX002]Kiln.MapMarkerKindInfo.MapMarkerKindInfo(string! ModId, string! Id, string! DisplayName, Kiln.MarkerIcon Icon, Kiln.MarkerIcon Base, System.Guid Texture, float Size, bool InFilter, bool Listed, int Section, bool AboveFog, uint? DotRgba, bool On) -> void
+[KILNX002]Kiln.MapMarkerKindInfo.ModId.get -> string!
+[KILNX002]Kiln.MapMarkerKindInfo.ModId.init -> void
+[KILNX002]Kiln.MapMarkerKindInfo.On.get -> bool
+[KILNX002]Kiln.MapMarkerKindInfo.On.init -> void
+[KILNX002]Kiln.MapMarkerKindInfo.Section.get -> int
+[KILNX002]Kiln.MapMarkerKindInfo.Section.init -> void
+[KILNX002]Kiln.MapMarkerKindInfo.Size.get -> float
+[KILNX002]Kiln.MapMarkerKindInfo.Size.init -> void
+[KILNX002]Kiln.MapMarkerKindInfo.Texture.get -> System.Guid
+[KILNX002]Kiln.MapMarkerKindInfo.Texture.init -> void
+[KILNX002]Kiln.MapMarkerKindSpec
+[KILNX002]Kiln.MapMarkerKindSpec.<Clone>$() -> Kiln.MapMarkerKindSpec!
+[KILNX002]Kiln.MapMarkerKindSpec.AboveFog.get -> bool
+[KILNX002]Kiln.MapMarkerKindSpec.AboveFog.init -> void
+[KILNX002]Kiln.MapMarkerKindSpec.Base.get -> Kiln.MarkerIcon
+[KILNX002]Kiln.MapMarkerKindSpec.Base.init -> void
+[KILNX002]Kiln.MapMarkerKindSpec.Deconstruct(out string! Id, out string! DisplayName, out Kiln.MarkerIcon Base) -> void
+[KILNX002]Kiln.MapMarkerKindSpec.DisplayName.get -> string!
+[KILNX002]Kiln.MapMarkerKindSpec.DisplayName.init -> void
+[KILNX002]Kiln.MapMarkerKindSpec.DotRgba.get -> uint?
+[KILNX002]Kiln.MapMarkerKindSpec.DotRgba.init -> void
+[KILNX002]Kiln.MapMarkerKindSpec.Equals(Kiln.MapMarkerKindSpec? other) -> bool
+[KILNX002]Kiln.MapMarkerKindSpec.Id.get -> string!
+[KILNX002]Kiln.MapMarkerKindSpec.Id.init -> void
+[KILNX002]Kiln.MapMarkerKindSpec.InFilter.get -> bool
+[KILNX002]Kiln.MapMarkerKindSpec.InFilter.init -> void
+[KILNX002]Kiln.MapMarkerKindSpec.MapMarkerKindSpec(string! Id, string! DisplayName, Kiln.MarkerIcon Base) -> void
+[KILNX002]Kiln.MapMarkerKindSpec.Section.get -> int
+[KILNX002]Kiln.MapMarkerKindSpec.Section.init -> void
+[KILNX002]Kiln.MapMarkerKindSpec.Size.get -> float
+[KILNX002]Kiln.MapMarkerKindSpec.Size.init -> void
+[KILNX002]Kiln.MapMarkerKindSpec.StartsOn.get -> bool
+[KILNX002]Kiln.MapMarkerKindSpec.StartsOn.init -> void
+[KILNX002]Kiln.MapMarkerKindSpec.Texture.get -> System.Guid
+[KILNX002]Kiln.MapMarkerKindSpec.Texture.init -> void
+[KILNX002]Kiln.MapMarkerKinds
+[KILNX002]Kiln.MapMarkerLook
+[KILNX002]Kiln.MapMarkerLook.Color = 16 -> Kiln.MapMarkerLook
+[KILNX002]Kiln.MapMarkerLook.Fade = 32 -> Kiln.MapMarkerLook
+[KILNX002]Kiln.MapMarkerLook.Hide = 1 -> Kiln.MapMarkerLook
+[KILNX002]Kiln.MapMarkerLook.Icon = 2 -> Kiln.MapMarkerLook
+[KILNX002]Kiln.MapMarkerLook.KeepIcon = 128 -> Kiln.MapMarkerLook
+[KILNX002]Kiln.MapMarkerLook.None = 0 -> Kiln.MapMarkerLook
+[KILNX002]Kiln.MapMarkerLook.Size = 64 -> Kiln.MapMarkerLook
+[KILNX002]Kiln.MapMarkerLook.Texture = 4 -> Kiln.MapMarkerLook
+[KILNX002]Kiln.MapMarkerLook.Title = 8 -> Kiln.MapMarkerLook
+[KILNX002]Kiln.MapMarkerRule
+[KILNX002]Kiln.MapMarkerRule.<Clone>$() -> Kiln.MapMarkerRule!
+[KILNX002]Kiln.MapMarkerRule.Changes.get -> Kiln.MapMarkerLook
+[KILNX002]Kiln.MapMarkerRule.Entity.get -> Kiln.EntityId
+[KILNX002]Kiln.MapMarkerRule.Entity.init -> void
+[KILNX002]Kiln.MapMarkerRule.Equals(Kiln.MapMarkerRule? other) -> bool
+[KILNX002]Kiln.MapMarkerRule.Hide.get -> bool
+[KILNX002]Kiln.MapMarkerRule.Hide.init -> void
+[KILNX002]Kiln.MapMarkerRule.Icon.get -> Kiln.MarkerIcon
+[KILNX002]Kiln.MapMarkerRule.Icon.init -> void
+[KILNX002]Kiln.MapMarkerRule.KeepIcon.get -> bool
+[KILNX002]Kiln.MapMarkerRule.KeepIcon.init -> void
+[KILNX002]Kiln.MapMarkerRule.LocaId.get -> uint
+[KILNX002]Kiln.MapMarkerRule.LocaId.init -> void
+[KILNX002]Kiln.MapMarkerRule.MapMarkerRule() -> void
+[KILNX002]Kiln.MapMarkerRule.Near.get -> Kiln.WorldPosition?
+[KILNX002]Kiln.MapMarkerRule.Near.init -> void
+[KILNX002]Kiln.MapMarkerRule.Opacity.get -> float?
+[KILNX002]Kiln.MapMarkerRule.Opacity.init -> void
+[KILNX002]Kiln.MapMarkerRule.Priority.get -> int
+[KILNX002]Kiln.MapMarkerRule.Priority.init -> void
+[KILNX002]Kiln.MapMarkerRule.Radius.get -> float
+[KILNX002]Kiln.MapMarkerRule.Radius.init -> void
+[KILNX002]Kiln.MapMarkerRule.Rgba.get -> uint?
+[KILNX002]Kiln.MapMarkerRule.Rgba.init -> void
+[KILNX002]Kiln.MapMarkerRule.Size.get -> float?
+[KILNX002]Kiln.MapMarkerRule.Size.init -> void
+[KILNX002]Kiln.MapMarkerRule.Texture.get -> System.Guid
+[KILNX002]Kiln.MapMarkerRule.Texture.init -> void
+[KILNX002]Kiln.MapMarkerRule.Title.get -> string?
+[KILNX002]Kiln.MapMarkerRule.Title.init -> void
+[KILNX002]Kiln.MapMarkerRule.Type.get -> Kiln.MarkerIcon
+[KILNX002]Kiln.MapMarkerRule.Type.init -> void
+[KILNX002]Kiln.MapMarkerRule.When.get -> System.Collections.Generic.IReadOnlyCollection<Kiln.MapGameMarkerVisibility>?
+[KILNX002]Kiln.MapMarkerRule.When.init -> void
+[KILNX002]Kiln.MapMarkerRuleHit
+[KILNX002]Kiln.MapMarkerRuleHit.<Clone>$() -> Kiln.MapMarkerRuleHit!
+[KILNX002]Kiln.MapMarkerRuleHit.Deconstruct(out string! ModId, out string! ModName, out string! Group, out int Index, out Kiln.MapMarkerLook Gives, out Kiln.EntityId Entity, out Kiln.MarkerIcon Type, out Kiln.WorldPosition Position, out uint LocaId) -> void
+[KILNX002]Kiln.MapMarkerRuleHit.DisplayName.get -> string!
+[KILNX002]Kiln.MapMarkerRuleHit.Entity.get -> Kiln.EntityId
+[KILNX002]Kiln.MapMarkerRuleHit.Entity.init -> void
+[KILNX002]Kiln.MapMarkerRuleHit.Equals(Kiln.MapMarkerRuleHit? other) -> bool
+[KILNX002]Kiln.MapMarkerRuleHit.Gives.get -> Kiln.MapMarkerLook
+[KILNX002]Kiln.MapMarkerRuleHit.Gives.init -> void
+[KILNX002]Kiln.MapMarkerRuleHit.Group.get -> string!
+[KILNX002]Kiln.MapMarkerRuleHit.Group.init -> void
+[KILNX002]Kiln.MapMarkerRuleHit.Index.get -> int
+[KILNX002]Kiln.MapMarkerRuleHit.Index.init -> void
+[KILNX002]Kiln.MapMarkerRuleHit.LocaId.get -> uint
+[KILNX002]Kiln.MapMarkerRuleHit.LocaId.init -> void
+[KILNX002]Kiln.MapMarkerRuleHit.MapMarkerRuleHit(string! ModId, string! ModName, string! Group, int Index, Kiln.MapMarkerLook Gives, Kiln.EntityId Entity, Kiln.MarkerIcon Type, Kiln.WorldPosition Position, uint LocaId) -> void
+[KILNX002]Kiln.MapMarkerRuleHit.ModId.get -> string!
+[KILNX002]Kiln.MapMarkerRuleHit.ModId.init -> void
+[KILNX002]Kiln.MapMarkerRuleHit.ModName.get -> string!
+[KILNX002]Kiln.MapMarkerRuleHit.ModName.init -> void
+[KILNX002]Kiln.MapMarkerRuleHit.Position.get -> Kiln.WorldPosition
+[KILNX002]Kiln.MapMarkerRuleHit.Position.init -> void
+[KILNX002]Kiln.MapMarkerRuleHit.Type.get -> Kiln.MarkerIcon
+[KILNX002]Kiln.MapMarkerRuleHit.Type.init -> void
+[KILNX002]const Kiln.MapGameMarkers.MaxMarkerRules = 4096 -> int
+[KILNX002]const Kiln.MapMarkerKinds.MaxKinds = 64 -> int
+[KILNX002]override Kiln.MapMarkerKindFilterEvent.Equals(object? obj) -> bool
+[KILNX002]override Kiln.MapMarkerKindFilterEvent.GetHashCode() -> int
+[KILNX002]override Kiln.MapMarkerKindFilterEvent.ToString() -> string!
+[KILNX002]override Kiln.MapMarkerKindInfo.Equals(object? obj) -> bool
+[KILNX002]override Kiln.MapMarkerKindInfo.GetHashCode() -> int
+[KILNX002]override Kiln.MapMarkerKindInfo.ToString() -> string!
+[KILNX002]override Kiln.MapMarkerKindSpec.Equals(object? obj) -> bool
+[KILNX002]override Kiln.MapMarkerKindSpec.GetHashCode() -> int
+[KILNX002]override Kiln.MapMarkerKindSpec.ToString() -> string!
+[KILNX002]override Kiln.MapMarkerRule.Equals(object? obj) -> bool
+[KILNX002]override Kiln.MapMarkerRule.GetHashCode() -> int
+[KILNX002]override Kiln.MapMarkerRule.ToString() -> string!
+[KILNX002]override Kiln.MapMarkerRuleHit.Equals(object? obj) -> bool
+[KILNX002]override Kiln.MapMarkerRuleHit.GetHashCode() -> int
+[KILNX002]override Kiln.MapMarkerRuleHit.ToString() -> string!
+[KILNX002]static Kiln.MapGameMarkers.CanWatchHidden.get -> bool
+[KILNX002]static Kiln.MapGameMarkers.ClearMarkerRules(string! group = "") -> void
+[KILNX002]static Kiln.MapGameMarkers.KnowledgeOf(Kiln.EntityId entity) -> Kiln.MapGameMarkerVisibility?
+[KILNX002]static Kiln.MapGameMarkers.MarkerLooksAvailable.get -> bool
+[KILNX002]static Kiln.MapGameMarkers.MarkerLooksUnavailableReason.get -> string!
+[KILNX002]static Kiln.MapGameMarkers.MarkerRulesAvailable.get -> bool
+[KILNX002]static Kiln.MapGameMarkers.MarkerRulesShowing.get -> System.Collections.Generic.IReadOnlyList<Kiln.MapMarkerRuleHit!>!
+[KILNX002]static Kiln.MapGameMarkers.MarkerRulesUnavailableReason.get -> string!
+[KILNX002]static Kiln.MapGameMarkers.SetMarkerRules(System.Collections.Generic.IEnumerable<Kiln.MapMarkerRule!>! rules, string! group = "") -> System.IDisposable!
+[KILNX002]static Kiln.MapGameMarkers.WatchHidden() -> System.IDisposable!
+[KILNX002]static Kiln.MapMarkerKindFilterEvent.operator !=(Kiln.MapMarkerKindFilterEvent? left, Kiln.MapMarkerKindFilterEvent? right) -> bool
+[KILNX002]static Kiln.MapMarkerKindFilterEvent.operator ==(Kiln.MapMarkerKindFilterEvent? left, Kiln.MapMarkerKindFilterEvent? right) -> bool
+[KILNX002]static Kiln.MapMarkerKindInfo.operator !=(Kiln.MapMarkerKindInfo? left, Kiln.MapMarkerKindInfo? right) -> bool
+[KILNX002]static Kiln.MapMarkerKindInfo.operator ==(Kiln.MapMarkerKindInfo? left, Kiln.MapMarkerKindInfo? right) -> bool
+[KILNX002]static Kiln.MapMarkerKindSpec.operator !=(Kiln.MapMarkerKindSpec? left, Kiln.MapMarkerKindSpec? right) -> bool
+[KILNX002]static Kiln.MapMarkerKindSpec.operator ==(Kiln.MapMarkerKindSpec? left, Kiln.MapMarkerKindSpec? right) -> bool
+[KILNX002]static Kiln.MapMarkerKinds.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.MapMarkerKindInfo!>!
+[KILNX002]static Kiln.MapMarkerKinds.Available.get -> bool
+[KILNX002]static Kiln.MapMarkerKinds.FilterChanged -> System.Action<Kiln.MapMarkerKindFilterEvent!>?
+[KILNX002]static Kiln.MapMarkerKinds.Find(Kiln.MarkerIcon icon) -> Kiln.MapMarkerKindInfo?
+[KILNX002]static Kiln.MapMarkerKinds.Find(string! modId, string! id) -> Kiln.MapMarkerKindInfo?
+[KILNX002]static Kiln.MapMarkerKinds.Register(Kiln.MapMarkerKindSpec! spec) -> Kiln.MapMarkerKindHandle!
+[KILNX002]static Kiln.MapMarkerKinds.SetOn(Kiln.MarkerIcon icon, bool on) -> bool
+[KILNX002]static Kiln.MapMarkerKinds.UnavailableReason.get -> string!
+[KILNX002]static Kiln.MapMarkerRule.operator !=(Kiln.MapMarkerRule? left, Kiln.MapMarkerRule? right) -> bool
+[KILNX002]static Kiln.MapMarkerRule.operator ==(Kiln.MapMarkerRule? left, Kiln.MapMarkerRule? right) -> bool
+[KILNX002]static Kiln.MapMarkerRuleHit.operator !=(Kiln.MapMarkerRuleHit? left, Kiln.MapMarkerRuleHit? right) -> bool
+[KILNX002]static Kiln.MapMarkerRuleHit.operator ==(Kiln.MapMarkerRuleHit? left, Kiln.MapMarkerRuleHit? right) -> bool

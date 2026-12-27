@@ -8,7 +8,7 @@ namespace DocSnippets.docs_services_map_1
     {
         public async Task Run()
         {
-#line 80 "docs/kiln/services/map.md"
+#line 81 "docs/kiln/services/map.md"
 Map.Clicked += click =>
 {
     if (click.Button == MapButton.Left && click.Mods.HasFlag(KeyMods.Alt) && click.View.GameMarker is { } pin)
@@ -30,7 +30,7 @@ namespace DocSnippets.docs_services_map_2
     {
         public async Task Run()
         {
-#line 106 "docs/kiln/services/map.md"
+#line 107 "docs/kiln/services/map.md"
 MapMenuRegistration[] entries =
 [
     MapMenu.Add(new MapMenuEntry("Teleport here") { Scope = MapScope.Ground, Action = "teleport-here" }),
@@ -49,7 +49,7 @@ namespace DocSnippets.docs_services_map_3
     {
         public async Task Run()
         {
-#line 146 "docs/kiln/services/map.md"
+#line 147 "docs/kiln/services/map.md"
 // the game's waypoint menu on Shift+right-click; a plain right-click opens Kiln's menu (this mod's entries)
 var binding = MapGameMenu.Rebind(MapTrigger.RightClickWith(KeyMods.Shift));
 if (!binding.Ok) Log.Warn($"the game's map menu stays on right-click: {binding.Reason}");
@@ -66,7 +66,7 @@ namespace DocSnippets.docs_services_map_4
     {
         public async Task Run()
         {
-#line 181 "docs/kiln/services/map.md"
+#line 182 "docs/kiln/services/map.md"
 // both halves in one mod (side "both")
 MapActions.Handle("remove-base", MapPermission.AnyOf(MapPermission.Admin, MapPermission.Node("mymod.remove")), r =>
 {
@@ -90,7 +90,7 @@ namespace DocSnippets.docs_services_map_5
     {
         public async Task Run()
         {
-#line 278 "docs/kiln/services/map.md"
+#line 279 "docs/kiln/services/map.md"
 // a server-only mod (side "server")
 MapActions.Handle("place-altar", MapPermission.AnyOf(MapPermission.Admin, MapPermission.Node("mymod.place")),
     r => MapActionResult.Done("A Flame Altar was placed"));
@@ -116,7 +116,7 @@ namespace DocSnippets.docs_services_map_6
     {
         public async Task Run()
         {
-#line 355 "docs/kiln/services/map.md"
+#line 356 "docs/kiln/services/map.md"
 var teleport = MapMenu.AddProvider(MapScope.Ground, click =>
 [
     new MapMenuEntry("Teleport here")
@@ -142,7 +142,7 @@ namespace DocSnippets.docs_services_map_7
     {
         public async Task Run()
         {
-#line 387 "docs/kiln/services/map.md"
+#line 388 "docs/kiln/services/map.md"
 var backpack = await Map.OpenMenu(MapMenuTab.Inventory);
 if (!backpack.Ok) Log.Info($"Could not open the backpack. {backpack.Reason}");
 #line default
@@ -161,7 +161,7 @@ namespace DocSnippets.docs_services_map_8
     {
         public async Task Run()
         {
-#line 414 "docs/kiln/services/map.md"
+#line 415 "docs/kiln/services/map.md"
 var opened = await Map.Open();
 if (opened.Ok)
 {
@@ -185,7 +185,7 @@ namespace DocSnippets.docs_services_map_9
     {
         public async Task Run()
         {
-#line 448 "docs/kiln/services/map.md"
+#line 449 "docs/kiln/services/map.md"
 if (MapFog.CanRead && MapFog.Read(here, 256) is { } near)   // on the game's main thread
     Log.Info($"explored round you: {near.ExploredFraction():P0}");
 
@@ -203,7 +203,7 @@ namespace DocSnippets.docs_services_map_10
     {
         public async Task Run()
         {
-#line 490 "docs/kiln/services/map.md"
+#line 491 "docs/kiln/services/map.md"
 if (!Map.CanSetZoomSteps) return;
 var steps = Map.SetZoomSteps(0.5f, 1f, 2f, 4f, 8f, 16f, 32f, 64f);   // farther out and closer in than the game's
 // keep it while the mod wants them: steps.Dispose() (or the mod's unload) gives the game's own steps back
@@ -225,7 +225,7 @@ namespace DocSnippets.docs_services_map_11
     {
         public async Task Run()
         {
-#line 515 "docs/kiln/services/map.md"
+#line 516 "docs/kiln/services/map.md"
 if (!MapGameMarkers.RulesAvailable) return; // MapGameMarkers.RulesUnavailableReason says why (also guards the rows)
 var rules = MapGameMarkers.SetRules(
     MapGameMarkerRule.Hide(chestType),                              // types of the game's icon catalog (Markers.Icons)
@@ -242,7 +242,7 @@ namespace DocSnippets.docs_services_map_12
 {
     public sealed partial class Snippet : Mod
     {
-#line 584 "docs/kiln/services/map.md"
+#line 585 "docs/kiln/services/map.md"
 IDisposable? _smallPins;
 
 void SetDotsVisible(bool on)
@@ -263,10 +263,95 @@ void SetDotsVisible(bool on)
 
 namespace DocSnippets.docs_services_map_13
 {
+    using static DocSnippets.docs_services_map_13.Stubs;
+    internal static class Stubs
+    {
+        public static EntityId root => default!;
+        public static MarkerIcon rootIcon => default!;
+        public static MarkerIcon spireType => default!;
+        public static WorldPosition camp => default!;
+    }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 622 "docs/kiln/services/map.md"
+if (!MapGameMarkers.MarkerRulesAvailable) return;  // MarkerRulesUnavailableReason says why
+var rules = MapGameMarkers.SetMarkerRules(
+[
+    // the marker of one entity, and the one at a place
+    new MapMarkerRule { Entity = root, Icon = rootIcon, Title = "Elixir root, used", Opacity = 0.5f },
+    new MapMarkerRule { Near = camp, Radius = 5, Hide = true },
+    // every marker of a type the player has finished
+    new MapMarkerRule { Type = spireType, When = [MapGameMarkerVisibility.Completed], Size = 0.6f },
+    // the marker's own picture, also while a quest or a rumour points at it
+    new MapMarkerRule { Type = spireType, KeepIcon = true, Priority = 10 },
+], group: "roots");
+foreach (var hit in MapGameMarkers.MarkerRulesShowing)
+    Log.Info($"{hit.DisplayName}: {hit.Gives} from {hit.ModName}");
+// rules.Dispose() (or the mod's unload) gives the game's own markers back
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_services_map_14
+{
+    using static DocSnippets.docs_services_map_14.Stubs;
+    internal static class Stubs
+    {
+        public static MarkerIcon spireType => default!;
+    }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 668 "docs/kiln/services/map.md"
+if (!MapGameMarkers.CanWatchHidden) return;
+using var watch = MapGameMarkers.WatchHidden();
+await Task.Delay(1000);  // the next client step fills the list
+var spires = MapGameMarkers.Details.Where(d => d.Marker.Type == spireType).ToList();
+Log.Info($"{spires.Count(d => d.Marker.Visibility == MapGameMarkerVisibility.Hidden)} of {spires.Count} spires left to find");
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_services_map_15
+{
+    using static DocSnippets.docs_services_map_15.Stubs;
+    internal static class Stubs
+    {
+        public static MarkerIcon spireType => default!;
+        public static Guid campPicture => default!;
+        public static WorldPosition camp => default!;
+    }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 681 "docs/kiln/services/map.md"
+if (!MapMarkerKinds.Available || !Capabilities.Is("markers.local") || !Capabilities.Is("markers.catalog")) return;
+if (!Markers.Icons.IsReady) return;  // Markers.CatalogChanged says when the icons are ready
+var camps = MapMarkerKinds.Register(new MapMarkerKindSpec("camp", "Bandit camp", spireType)
+{
+    Texture = campPicture,  // a UI texture of the game or of your mod's content
+    Size = 1.2f,
+});
+var set = Markers.Set(new MarkerSpec("camp-1", camp, "Old bandit camp", camps.Icon, MarkerSurface.Map));
+if (!set.Ok) Log.Warn($"no marker: {set.Reason}");
+Log.Info(camps.Kind is { On: true } ? "camps are shown" : "the player turned camps off");
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_services_map_16
+{
     public static class MyTiles { public static IEnumerable<(ulong Key, MapWorldBounds Bounds)> Visible(MapWorldBounds visible, double pixelsPerMetre) => []; public static void PaintLater(ulong generation, ulong key) { } }
     public sealed partial class Snippet : Mod
     {
-#line 703 "docs/kiln/services/map.md"
+#line 801 "docs/kiln/services/map.md"
 MapLayer? roads;
 public override void OnLoad()
 {
@@ -284,13 +369,13 @@ void Draw(MapLayerFrame f)
     }
 }
 
-namespace DocSnippets.docs_services_map_14
+namespace DocSnippets.docs_services_map_17
 {
     public sealed partial class Snippet : Mod
     {
         public async Task Run()
         {
-#line 815 "docs/kiln/services/map.md"
+#line 913 "docs/kiln/services/map.md"
 if (!MapTerrain.Available)
 {
     Log.Info($"no terrain heights here: {MapTerrain.UnavailableReason}");
@@ -304,13 +389,13 @@ float[]? relief = MapTerrain.ReadHeights(new MapWorldBounds(4000, 2600, 5200, 38
     }
 }
 
-namespace DocSnippets.docs_services_map_15
+namespace DocSnippets.docs_services_map_18
 {
     public sealed partial class Snippet : Mod
     {
         public async Task Run()
         {
-#line 984 "docs/kiln/services/map.md"
+#line 1082 "docs/kiln/services/map.md"
 #pragma warning disable KILNX002
 if (!MapCustomPins.Available || !Capabilities.Is("markers.catalog") || !Markers.Icons.IsReady) return;
 var resolved = Markers.Icons.Resolve("icon_chest");

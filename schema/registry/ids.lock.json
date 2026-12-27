@@ -38658,7 +38658,8 @@
           "stability": "internal",
           "symbol": "markers/TypeFilterSet",
           "modes": [
-            "call"
+            "call",
+            "override"
           ],
           "taps": [],
           "thread": "clientMain",
@@ -42331,6 +42332,57 @@
               "order": null
             }
           ]
+        },
+        "markers.typeFilterSolo": {
+          "id": 930,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "markers/TypeFilterSolo",
+          "modes": [
+            "call",
+            "after"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "markerTypes:opaquePtr@rcx",
+            "type:u32@edx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "markers.typeFilterReset": {
+          "id": 931,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "markers/TypeFilterReset",
+          "modes": [
+            "call",
+            "after"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "markerTypes:opaquePtr@rcx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
         },
         "ui.mapCardTexts": {
           "id": 938,

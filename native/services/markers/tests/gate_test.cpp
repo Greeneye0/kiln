@@ -67,6 +67,15 @@ void surfaces_apply_deletes() {
     picked_generation = 0;
 }
 KilnResult game_rules_set(KilnOwner, const KilnMarkerGameRule*, uint32_t) { return KILN_ERR_UNAVAILABLE; }
+KilnResult marker_rules_set(KilnOwner, uint32_t, const KilnMarkerRule*, uint32_t) { return KILN_ERR_UNAVAILABLE; }
+KilnResult marker_rule_hits_copy(KilnMarkerRuleHit*, uint32_t, uint32_t*, uint64_t*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult hidden_watch_set(KilnOwner, uint32_t) { return KILN_ERR_UNAVAILABLE; }
+KilnResult kind_add(KilnOwner, const KilnMarkerKind*, uint32_t*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult kind_remove(KilnOwner, uint32_t) { return KILN_ERR_UNAVAILABLE; }
+KilnResult kinds_copy(KilnMarkerKind*, uint32_t, uint32_t*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult kind_set_on(uint32_t, uint32_t) { return KILN_ERR_UNAVAILABLE; }
+KilnResult kind_subscribe(KilnOwner, KilnMarkerKindFilterFn, void*) { return KILN_ERR_UNAVAILABLE; }
+IconAnswer icon_answer(uint32_t id, void* ctx) { return CatalogHolder::check(id, ctx); }
 KilnResult game_rows_detail_copy(KilnMarkerGameRowDetail*, uint32_t, uint32_t* count, uint64_t*) {
     if (count) *count = 0;
     return KILN_ERR_UNAVAILABLE;
