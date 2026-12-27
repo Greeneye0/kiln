@@ -53,6 +53,8 @@ Other KILN codes:
   own models (a `.region`, a bone set's `.skeleton`; keep `assets/cooked/**` in `KilnPackExclude`), and **KILN048** (warning) a
   glTF that still holds what `kiln skeleton` puts in to model around: the game's body (`reference_body`), and since 1.0 a glider's wing and
   its animations (`reference_wing`, `reference_fly` and so on). Delete them from the file.
+  Since 0.2.0-dev.33.40 **KILN049** (warning) is a material's PNG that is nowhere in the project, and **KILN050** (warning) an effect's
+  ([packages.md](packages.md#which-files-are-packed)).
 - **KILN190** to **KILN193**, **KILN198** are the game-id generator's notes (catalogs.md).
 - **KILN170** to **KILN174** are the `[ImpactNative]` generator's (Kiln.ImpactNatives, [impact.md](impact.md), since
   0.2.0-dev.29): see [below](#kiln170). **KILN036** (error) and **KILN037** (warning) come from its build task, which

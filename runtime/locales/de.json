@@ -228,7 +228,10 @@
     "open_browser": "Im Browser öffnen",
     "copy": "Kopieren",
     "copied": "Kopiert.",
-    "copy_failed": "Der Link konnte nicht kopiert werden."
+    "copy_failed": "Der Link konnte nicht kopiert werden.",
+    "paused": "Das Spiel ist pausiert, deshalb muss dieses Fenster warten. Schließe dieses Menü und das Pausenmenü und drücke dann {key}, um es im laufenden Spiel zu öffnen.",
+    "paused_sent": "Das Spiel ist pausiert: Deine Eingabe wird einmal gesendet, sobald das Spiel weiterläuft.",
+    "no_answer": "Der Server hat noch nicht geantwortet. Sobald er antwortet, geht es hier von selbst weiter."
   },
   "serverpage": {
     "title": "Server",

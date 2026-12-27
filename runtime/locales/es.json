@@ -228,7 +228,10 @@
     "open_browser": "Abrir en el navegador",
     "copy": "Copiar",
     "copied": "Copiado.",
-    "copy_failed": "No se pudo copiar el enlace."
+    "copy_failed": "No se pudo copiar el enlace.",
+    "paused": "El juego está en pausa, así que esta ventana tiene que esperar. Cierra este menú y el menú de pausa y pulsa {key} para abrirla con el juego en marcha.",
+    "paused_sent": "El juego está en pausa: lo que has pulsado se enviará una sola vez cuando el juego continúe.",
+    "no_answer": "El servidor aún no ha respondido. Cuando responda, esta ventana continuará sola."
   },
   "serverpage": {
     "title": "Servidor",

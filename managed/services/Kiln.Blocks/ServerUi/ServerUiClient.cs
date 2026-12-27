@@ -49,6 +49,10 @@ internal sealed class ServerUiClient
     /// of a window it has open with the page again.</summary>
     internal long PageAgainMs = 2_000, PageAgainMaxMs = 30_000;
 
+    /// <summary>A window closed right after a button of it: its Close waits for the button's Reply, this long at most (the
+    /// server lets go of a closed window's waiting submits).</summary>
+    internal long CloseWaitMs = 10_000;
+
     internal sealed record WindowEntry(string Key, string Id, string Mod, string Title);
 
     /// <summary>One open window as the renderer sees it.</summary>
@@ -66,6 +70,11 @@ internal sealed class ServerUiClient
         public int Version;
         /// <summary>While no page came (Revision 0): when the Open goes again, and the wait before that.</summary>
         public long AskAt, AskEvery;
+        /// <summary>When the player opened it (or the Open first went out), and pressed its last button (or the Submit went
+        /// out): what "no answer yet" counts from. A pump late by a paused world does not count.</summary>
+        public long AskedAt, PressedAt;
+        /// <summary>An Open for it waits in the outbox; one went out.</summary>
+        public bool AskQueued, Asked;
         /// <summary>Row id → the Sensitive link's URL (UTF-8, pinned), cleared when the window closes or the page changes.</summary>
         public readonly Dictionary<string, byte[]> Links = new(StringComparer.Ordinal);
         /// <summary>Row id → the Sensitive link's host as the dialog shows it, read from its scheme and authority alone when
@@ -87,6 +96,7 @@ internal sealed class ServerUiClient
     private readonly Dictionary<string, Shown> _open = new(StringComparer.Ordinal);
     private readonly Dictionary<ulong, string> _pending = new();  // submit id → window key
     private readonly ConcurrentQueue<object> _outbox = new();
+    private readonly Dictionary<string, long> _lateCloses = new(StringComparer.Ordinal);  // window key → when its Close goes at the latest
     private readonly Dictionary<string, long> _hints = new(StringComparer.Ordinal);
     private int _listVersion;
 
@@ -277,7 +287,10 @@ internal sealed class ServerUiClient
                 _open[key] = shown = new Shown { Key = key, Title = w.Title };
             }
             shown.AskEvery = PageAgainMs;
-            shown.AskAt = Clock() + PageAgainMs;
+            shown.AskedAt = Clock();
+            shown.AskAt = shown.AskedAt + PageAgainMs;
+            shown.Asked = false;
+            shown.AskQueued = true;
             _outbox.Enqueue(new ServerUiWire.Open(_nonceHex, key));
         }
     }
@@ -338,6 +351,7 @@ internal sealed class ServerUiClient
                 sealedValues[row] = ServerUiWire.Seal(_serverKey!, ServerUiWire.SecretInfo(ModOf(key), IdOf(key), row), aad, bytes.Span);
             _pending[id] = key;
             shown.Waiting = true;
+            shown.PressedAt = Clock();
             shown.LastReply = null;
             shown.Version++;
             _outbox.Enqueue(new ServerUiWire.Submit(_nonceHex, ServerUiWire.IdText(id), key, ServerUiWire.IdText(shown.Revision), button, values, sealedValues));
@@ -369,6 +383,7 @@ internal sealed class ServerUiClient
                     ack = new ServerUiWire.HelloAck(_nonceHex, Convert.ToHexStringLower(_clientPublic!), true, ServerUiWire.Revision);
                     _sentOff = true;
                     foreach (var k in _open.Keys.ToList()) CloseLocked(k, null);
+                    _lateCloses.Clear();
                     _windows = [];
                     _listSeq = 0;
                     _listVersion++;
@@ -376,20 +391,75 @@ internal sealed class ServerUiClient
                 else if (_answerAgain && _acked)
                     ack = new ServerUiWire.HelloAck(_nonceHex, Convert.ToHexStringLower(_clientPublic!), _sentOff, ServerUiWire.Revision);  // the same answer
                 _answerAgain = false;
-                if (_acked && !_sentOff) AskAgainLocked();
+                if (_acked && !_sentOff)
+                {
+                    AskAgainLocked();
+                    CloseLateLocked();
+                }
             }
         }
         // an answer that did not go out is said again at the next pump (the state it set stays: it is what we answer)
         if (ack is not null && !Send(ack)) NotSent(nonce, ack);
         List<object>? again = null;
+        HashSet<string>? pressed = null;  // windows whose button goes out in this pump
         while (_outbox.TryDequeue(out var m))
         {
-            if (m is ServerUiWire.Close c && IsOpen(c.Window)) continue;  // opened here again since: the open goes, not the close
+            if (m is ServerUiWire.Close c && (IsOpen(c.Window) || pressed?.Contains(c.Window!) == true && CloseLater(c.Window!))) continue;  // opened here again since: the open goes, not the close
+            if (m is ServerUiWire.Open o && !TakeOpen(o.Window)) continue;
+            if (m is ServerUiWire.Submit { Window: { } key }) (pressed ??= new(StringComparer.Ordinal)).Add(Pressed(key));
             if (!Send(m) && NotSent(nonce, m)) (again ??= []).Add(m);
         }
         if (again is not null)
             lock (_gate)
                 if (nonce == _nonceHex) foreach (var m in again) _outbox.Enqueue(m);
+    }
+
+    // An Open goes out once however often it was asked for since the last pump (a paused world makes none: the pause menu of
+    // a world hosted offline), and not at all for a window that was closed again meanwhile.
+    private bool TakeOpen(string? key)
+    {
+        lock (_gate)
+        {
+            if (key is null || !_open.TryGetValue(key, out var s) || s.Closed is not null || !s.AskQueued) return false;
+            s.AskQueued = false;
+            if (s.Asked) return true;
+            s.Asked = true;
+            s.AskedAt = Clock();
+            s.AskAt = s.AskedAt + s.AskEvery;
+            return true;
+        }
+    }
+
+    private string Pressed(string key)
+    {
+        lock (_gate)
+            if (_open.TryGetValue(key, out var s)) s.PressedAt = Clock();
+        return key;
+    }
+
+    // A window closed before its button went out (pressed while the world was paused, then the menu closed): the server
+    // would let go of the submit with the window, so the Close goes after the Reply (CloseLateLocked).
+    private bool CloseLater(string key)
+    {
+        lock (_gate)
+        {
+            if (!_pending.ContainsValue(key)) return false;
+            _lateCloses[key] = Clock() + CloseWaitMs;
+            return true;
+        }
+    }
+
+    private void CloseLateLocked()
+    {
+        if (_lateCloses.Count == 0) return;
+        var now = Clock();
+        foreach (var (key, due) in _lateCloses.ToList())
+        {
+            var open = _open.ContainsKey(key);  // opened again: it stays
+            if (!open && _pending.ContainsValue(key) && now < due) continue;
+            _lateCloses.Remove(key);
+            if (!open) _outbox.Enqueue(new ServerUiWire.Close(_nonceHex, key));
+        }
     }
 
     // A window the player picked that still has no page: its page was lost on the way (a frame the game would not take for
@@ -402,7 +472,7 @@ internal sealed class ServerUiClient
         var now = Clock();
         foreach (var s in _open.Values)
         {
-            if (s.Revision != 0 || s.Closed is not null || now < s.AskAt) continue;
+            if (s.Revision != 0 || s.Closed is not null || s.AskQueued || now < s.AskAt) continue;
             if (!_askNoted)
             {
                 _askNoted = true;
@@ -410,6 +480,7 @@ internal sealed class ServerUiClient
             }
             s.AskEvery = Math.Min(s.AskEvery * 2, PageAgainMaxMs);
             s.AskAt = now + s.AskEvery;
+            s.AskQueued = true;
             _outbox.Enqueue(new ServerUiWire.Open(_nonceHex, s.Key));
         }
     }
@@ -486,6 +557,7 @@ internal sealed class ServerUiClient
         foreach (var s in _open.Values) ClearLinks(s);
         _open.Clear();
         _pending.Clear();
+        _lateCloses.Clear();
         _windows = [];
         _listVersion++;
         _hints.Clear();

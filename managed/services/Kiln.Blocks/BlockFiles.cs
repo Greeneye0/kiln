@@ -5,6 +5,10 @@ namespace Kiln;
 // package content keeps a strict no-links view of its host-owned cache.
 internal static class BlockFiles
 {
+    /// <summary>What a mod's package holds, after "x is not in the mod's folder. " (Kiln.Mod.targets: KilnModFolders, KilnNamedFiles).</summary>
+    internal const string NotPacked = "The build packs the files a JSON file of the mod names, the PNGs of textures/ and the folders content, assets, skills, quests, blocks, icons, " +
+        "impact, audio, vfx, models and registries (KilnModFolders): put a file that only code names there, or add a None item with CopyToOutputDirectory";
+
     internal static string InMod(BlockContext ctx, string? name, string field, string? directory = null)
     {
         var dir = directory ?? ctx.Mod.DirectoryOf(ctx.Mod.Id);
@@ -30,7 +34,7 @@ internal static class BlockFiles
                     throw new BlockError(ctx.Block, field, $"\"{name}\" is not in the package's content");
             }
             if (!File.Exists(file))
-                throw new BlockError(ctx.Block, field, $"\"{name}\" is not in the mod's folder ({file}). The build copies the mod's folders (KilnModFolders)");
+                throw new BlockError(ctx.Block, field, $"\"{name}\" is not in the mod's folder ({file}). {NotPacked}");
             return file;
         }
         catch (Exception e) when (e is not BlockError && e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
