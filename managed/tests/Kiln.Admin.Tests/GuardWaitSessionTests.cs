@@ -27,6 +27,7 @@ public sealed class GuardWaitSessionTests
         Assert.False(Ops.SameSession(alice, null));            // gone
         Assert.False(Ops.SameSession(alice, alice with { State = PlayerState.Joining }));
         Assert.False(Ops.SameSession(alice, alice with { Entity = new EntityId(4) }));
+        Assert.False(Ops.SameSession(alice with { SteamId = 101 }, alice with { SteamId = 102 }));
     }
 }
 
@@ -48,10 +49,20 @@ public static class GuardWaitScenario
         var admin = kit.Players.Join("Ada", 76561198000000001UL, PlayerPermissions.KickBan);
         var target = kit.Players.Join("Sam");
         kit.Step(2);
+        var requested = kit.Run(() => Players.Find(target.Entity)!);
         foreach (var command in new[] { "xp Sam 1", "level Sam 2", "skillpoints Sam 1", "skill Sam respec" })
             Assert.Null(kit.RunCommand(admin, command).Error);
         Assert.True(target.Leave());
         kit.Step(6);
         Assert.Equal(4, admin.Chat.Count(l => l.Text.Contains("Sam left", StringComparison.Ordinal)));
+        var next = kit.Players.Join("Jo");
+        kit.Step(2);
+        Assert.Equal(target.Entity, next.Entity);
+        kit.Run(() =>
+        {
+            Assert.Throws<AdminError>(() => Ops.StillThere(requested));
+            Assert.Throws<AdminError>(() => Ops.StillThere(requested, started: true));
+            Ops.StillThere(Players.Find(next.Entity)!);
+        });
     }
 }

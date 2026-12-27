@@ -150,7 +150,12 @@ internal static partial class Ops
     /// is another (its handle and join step), as is the same player rejoined. Pure.</summary>
     internal static bool SameSession(Player before, Player? now) =>
         before.InGame && now is { InGame: true } && now.Entity == before.Entity &&
-        now.Handle == before.Handle && now.JoinedStep == before.JoinedStep;
+        now.Handle == before.Handle && now.JoinedStep == before.JoinedStep &&
+        (before.SteamId == 0 || now.SteamId == 0 || before.SteamId == now.SteamId);
+
+    private static Player? WaitingPlayer(EntityId target) =>
+        target.IsNone ? null : Players.Find(target) is { InGame: true } p ? p
+        : throw new AdminError("That player is no longer in the world.");
 
     /// <summary>After a wait (the Steam guard's latch, up to 3 s): the change is for the player asked about, never for whoever
     /// has the slot by now.</summary>
