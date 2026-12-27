@@ -33,6 +33,7 @@
 #include "game_functions/creatures.g.h"
 #include "game_functions/spawn.g.h"
 #include "internal.h"
+#include "services/kiln_buff_room.h"
 #include "services/kiln_time.h"
 #include "../world/kiln_world_aitarget_internal.h"  // kiln.internal.world.aitarget: the frame ai.target binder's preferences
 #include "../owner_retire.h"
@@ -294,6 +295,16 @@ constexpr uint32_t kEnemyPhasesDyn = ecs_hash("DynamicEnemyPhases"), kBuffContai
 
 const KilnTimeApi* g_time = nullptr;
 bool g_time_warned = false;
+const KilnBuffRoomV1* g_buff_room = nullptr;
+
+const KilnBuffRoomV1* buff_room() {
+    if (g_buff_room || !g_api || !g_api->service) return g_buff_room;
+    const auto* s = static_cast<const KilnBuffRoomV1*>(
+        g_api->service(kstr(KILN_BUFF_ROOM_SERVICE), KILN_BUFF_ROOM_VERSION));
+    if (s && s->version == KILN_BUFF_ROOM_VERSION && s->size >= sizeof(KilnBuffRoomV1) && s->rows)
+        g_buff_room = s;
+    return g_buff_room;
+}
 
 // ---- hooks ----
 
@@ -348,8 +359,7 @@ inline KilnEntity ctx_entity(uint8_t* ctx) {
     return e;
 }
 
-inline const Row* row_of(KilnEntity e) {
-    const Snapshot* s = g_pub.load(std::memory_order_acquire);
+inline const Row* row_in(const Snapshot* s, KilnEntity e) {
     if (!s || !s->count || !e) return nullptr;
     uint32_t i = (e * 2654435761u) & s->mask;
     for (;;) {
@@ -358,6 +368,10 @@ inline const Row* row_of(KilnEntity e) {
         if (!r.e) return nullptr;
         i = (i + 1) & s->mask;
     }
+}
+
+inline const Row* row_of(KilnEntity e) {
+    return row_in(g_pub.load(std::memory_order_acquire), e);
 }
 
 void want(uint32_t kind, KilnEntity e, uint32_t id = 0, KilnEntity target = 0) {
@@ -399,7 +413,8 @@ bool eval_kiln(uint8_t* ctx, const RuleCond* c) {
         }
         case KILN_RC_BUFF: {
             const KilnEntity e = ctx_entity(ctx);
-            const Row* r = row_of(e);
+            const Snapshot* s = g_pub.load(std::memory_order_acquire);
+            const Row* r = row_in(s, e);
             if (!r) {
                 want(W_TRACK, e);
                 return false;
@@ -722,6 +737,15 @@ uint32_t read_buffs(KilnEntity e, std::vector<uint32_t>* out) {
             std::memcpy(&id, c + off, 4);
             std::memcpy(&cleansed, c + off + g_buff_cleansed, 1);
             if (id && !cleansed) out->push_back(id);
+        }
+    }
+    if (const KilnBuffRoomV1* br = buff_room()) {
+        KilnBuffRoomRow bank[KILN_BUFF_ROOM_BANK]{};
+        uint32_t bn = 0;
+        if (br->rows(e, bank, KILN_BUFF_ROOM_BANK, &bn) == KILN_OK && bn > 0) {
+            const uint32_t take = bn < KILN_BUFF_ROOM_BANK ? bn : KILN_BUFF_ROOM_BANK;
+            for (uint32_t i = 0; i < take; ++i)
+                if (bank[i].type && !(bank[i].state & 0xFFu)) out->push_back(bank[i].type);
         }
     }
     return static_cast<uint32_t>(out->size());

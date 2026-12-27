@@ -2576,3 +2576,27 @@ Kiln.RenderTextureReason.PhotoBusy = 16 -> Kiln.RenderTextureReason
 Kiln.RenderTexture.CapturePhoto(Kiln.RenderCaptureArea? area = null, bool readBack = false) -> Kiln.PhotoReading!
 Kiln.RenderTexture.ReadPhoto() -> Kiln.PhotoReading!
 Kiln.RenderTexture.CancelPhoto() -> Kiln.PhotoReading!
+Kiln.TerrainChunk
+Kiln.TerrainChunk.AgeMilliseconds.get -> ulong
+Kiln.TerrainChunk.Origin.get -> System.Numerics.Vector3
+Kiln.TerrainChunk.Samples.get -> System.ReadOnlyMemory<ushort>
+Kiln.TerrainChunk.SizeX.get -> int
+Kiln.TerrainChunk.SizeY.get -> int
+Kiln.TerrainChunk.SizeZ.get -> int
+Kiln.TerrainRegion
+Kiln.TerrainRegion.DisplayName.get -> string!
+Kiln.TerrainRegion.Dispose() -> void
+Kiln.TerrainRegion.Read() -> Kiln.TerrainSnapshot!
+Kiln.TerrainRegion.Update(System.Numerics.Vector3 minimum, System.Numerics.Vector3 maximum, bool refresh = true) -> bool
+Kiln.TerrainSnapshot
+Kiln.TerrainSnapshot.CapacityBytes.get -> int
+Kiln.TerrainSnapshot.Chunks.get -> System.Collections.Generic.IReadOnlyList<Kiln.TerrainChunk!>!
+Kiln.TerrainSnapshot.Detail.get -> string!
+Kiln.TerrainSnapshot.LastOmission.get -> string!
+Kiln.TerrainSnapshot.Maximum.get -> System.Numerics.Vector3
+Kiln.TerrainSnapshot.Minimum.get -> System.Numerics.Vector3
+Kiln.TerrainSnapshot.Omitted.get -> ulong
+Kiln.TerrainSnapshot.RefreshRequested.get -> bool
+Kiln.TerrainSnapshot.Refreshed.get -> bool
+Kiln.TerrainSnapshot.Revision.get -> ulong
+static Kiln.Render.WatchTerrain(System.Numerics.Vector3 minimum, System.Numerics.Vector3 maximum, bool refresh = true, int capacityBytes = 8388608, string? displayName = null) -> Kiln.TerrainRegion!

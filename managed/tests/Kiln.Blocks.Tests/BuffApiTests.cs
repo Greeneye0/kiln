@@ -902,4 +902,71 @@ public sealed class BuffApiTests
         // generous: the managed side of 128 entities x 24 slots is a few microseconds; a regression to lists or LINQ is not
         Assert.True(perStepUs < 2000, $"{perStepUs:F1} us per step");
     }
+
+    // --------------------------------------------------------------------------------------- expanded buff room ---
+
+    [Fact]
+    public void BuffWatch_handles_150_rows_and_window_bank_reordering_posts_no_events_and_allocates_nothing()
+    {
+        var (g, w, im, _) = Setup();
+        g.Players.Clear();
+        g.Players.Add(P1);
+        g.Slots.Clear();
+        g.Slots[P1] = [];
+        // 4 food + 128 buffs (16 window + 112 bank) + 16 debuffs + rested + terrain = 150 rows.
+        for (var i = 0; i < 4; i++) g.Give(P1, 0x1000u + (uint)i, BuffSlots.Food, g.Now + 600 * Sec, 100 + (uint)i);
+        for (var i = 0; i < 128; i++) g.Give(P1, 0x2000u + (uint)i, BuffSlots.Buff, g.Now + (600 + i) * Sec, 200 + (uint)i);
+        for (var i = 0; i < 16; i++) g.Give(P1, 0x3000u + (uint)i, BuffSlots.Debuff, g.Now + 600 * Sec, 400 + (uint)i);
+        g.Give(P1, Rested, BuffSlots.Rested, g.Now + 600 * Sec, 500);
+        g.Give(P1, 0x5000u, BuffSlots.TerrainDebuff, g.Now + 600 * Sec, 501);
+        Assert.Equal(BuffWatch.MaxSlots, g.Slots[P1].Count);
+
+        w.Step();
+        Assert.Empty(g.Posted);
+
+        // Warm scratch dictionaries with one swap before measuring allocations.
+        (g.Slots[P1][4], g.Slots[P1][131]) = (g.Slots[P1][131], g.Slots[P1][4]);
+        w.Step();
+        Assert.Empty(g.Posted);
+
+        // Reorder window <-> bank entries repeatedly: zero events, zero allocations.
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var k = 0; k < 100; k++)
+        {
+            (g.Slots[P1][4 + (k % 16)], g.Slots[P1][20 + (k % 112)]) = (g.Slots[P1][20 + (k % 112)], g.Slots[P1][4 + (k % 16)]);
+            w.Step();
+        }
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Empty(g.Posted);
+
+        // Remove the 128th buff (row past index 40) and verify BuffEndedEvent fires accurately.
+        var removedId = g.Slots[P1][131].Id;
+        g.Slots[P1].RemoveAt(131);
+        w.Step();
+        var ended = Only<BuffEndedEvent>(g);
+        Assert.Equal(removedId, ended.Buff.Value);
+        Assert.Equal(BuffSlots.Buff, ended.Slot);
+        Assert.Equal(BuffEndReason.Removed, ended.Reason);
+
+        // Grant immunity to a buff sitting in the bank (past row 40) and verify enforcement removes it.
+        g.Posted.Clear();
+        var bankId = g.Slots[P1][100].Id;
+        im.Grant(P1, bankId, null);
+        w.Step();
+        Assert.Equal([(P1, bankId)], g.Removed);
+    }
+
+    [Fact]
+    public async Task RemoveAll_removes_buffs_past_row_40()
+    {
+        var buffs = Enumerable.Range(0, 128).Select(i => new EntityBuff(0x2000u + (uint)i, "Buff")).ToArray();
+        var removed = new List<uint>();
+        var res = await Abilities.RemoveAll(P1, buffs, BuffSlots.Buff, (t, id) =>
+        {
+            removed.Add(id);
+            return Task.FromResult(new BuffRemoveResult(t, id, true, null));
+        });
+        Assert.Equal(128, res.Count);
+        Assert.Equal(0x2000u + 127u, removed[^1]);
+    }
 }

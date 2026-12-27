@@ -1011,7 +1011,7 @@ public static partial class Build
 
     /// <summary>The session journal, newest first (all owners, or one owner from <see cref="JournalOwner"/>).</summary>
     public static IReadOnlyList<JournalInfo> History(string? owner = null) => Journal.List(Journal.ResolveOwner(owner));
-    /// <summary>The owner of edits with these options. Since 1.0 a known player account keeps its history across
+    /// <summary>The owner of edits with these options. Since 0.2.0-dev.33.38 a known player account keeps its history across
     /// reconnects in this world run. With no account or Steam id a player's history lasts for that login.</summary>
     public static string JournalOwner(BuildOptions? options = null) => Journal.OwnerOf(options ?? BuildOptions.Default);
     /// <summary>Redo history in application order, next first. Since 0.2.0-dev.32.16.</summary>

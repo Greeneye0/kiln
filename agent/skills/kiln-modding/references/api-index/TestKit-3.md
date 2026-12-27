@@ -1,12 +1,5 @@
 # TestKit (Kiln.TestKit): part 3 of 3
 
-## TestKit.HarnessRoutines `0.2.17` — The fake kiln.routines of a harness (`KilnHarness.Routines`): Kiln.Blocks' own code (`Routines.Assign`, `Remove`, `Resume`, `Inspect`...
-- `Decide(uint npcId) -> string?` — The villager `npcId` reaches a decision.
-- `Finish(uint npcId, bool ok, string? reason = null) -> void` — The game ends the villager's current task state: done (`ok`) or failed (no seat, no path; `reason`, default...
-- `Queued { get; } -> int` — How many changes wait for the next step.
-- `SetClock(int hour, int minute = 0) -> void` — Sets the game time the villagers' decisions read.
-- `SetSleepAllowed(uint npcId, bool allowed) -> void` — What the game's own sleep check answers for the villager: whether its sleep window lets it go to bed now.
-
 ## TestKit.HarnessSide `0.2.10` — Which game process a `KilnHarness` stands for, for its mods' Kiln tasks (#82).
 enum: DedicatedServer, HostingClient, JoinedClient
 
@@ -310,6 +303,7 @@ enum: AddBackpackMaterials, Everything, NoTombstone
 - `Step(int steps = 1) -> void` — Runs `steps` server steps, each in the order of Kiln.Host's Pre: the first one loads the mods waiting in `kiln/mods`...
 - `StepUntil(Func<bool> condition, int maxSteps = 1000, TimeSpan pace = default(TimeSpan)) -> int` — Steps until `condition` (checked on the tick thread before each step) is true; returns the steps it took (0 when it...
 - `Stop(string reason = "SIGINT") -> void` — Stops the server at once, as a stop signal does: `ServerStoppingEvent` with `reason`, then every mod's `OnUnload` in...
+- `SupplyTerrainChunk(int x, int y, int z, int sizeX, int sizeY, int sizeZ, ReadOnlySpan<ushort> samples) -> void` `1.0.0` — Copies a level-six sample grid to each intersecting terrain watch.
 - `Taming { get; } -> TestKit.HarnessTaming` `0.2.33` — The fake of Kiln.Taming's world and item costs (created and installed on first use, gone with the harness).
 - `Tasks { get; } -> TestKit.HarnessTasks` `0.2.10` — Kiln tasks (`ModContext.Tasks`) of the mods under this harness: they run on the kit's task pool, whose workers are...
 - `Terrain { get; } -> TestKit.HarnessTerrain` `0.2.3` — The fake world behind Kiln.Terrain in this harness: its cells, bases and what overlays wrote.

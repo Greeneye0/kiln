@@ -4027,6 +4027,7 @@ void register_def(Def& d, uintptr_t world) {
 
 // ---- buffs: the mirror follows the game's records; buff GUIDs ----
 void buffs_sync() {
+    buff_slots_notify_content_changed();
     if (!BM.ok || !BM.header) return;  // no registry reads Kiln's copy yet: the first header syncs it (build_header)
     sync_game_records();
 }

@@ -31,6 +31,9 @@ public sealed partial class DeliveryChannelZoneTests
             source.Serial++;
             Assert.False(SummonLoot.Takes(id, table));
             SummonLoot.Died(id);
+            source.Serial = 0; // an entity exists here, but carries no stamp, unlike the tracked summon
+            Assert.False(SummonLoot.Takes(id, table));
+            source.Serial = 2;
             Assert.True(SummonLoot.Takes(id, table));
             Assert.False(SummonLoot.Takes(id, table));
         }

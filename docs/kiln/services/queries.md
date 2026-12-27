@@ -143,7 +143,7 @@ thickness on one side of a closed door does not hide everything on that same sid
 **Cost and snapshots.** Kiln discovers membership at first use and at most every 16 server steps. Discovery does not
 refuse large worlds, stop after a fixed number of doors, or abandon the index after a fixed elapsed time. A native
 `World.Find` cannot be interrupted; all callers share the completed discovery snapshot.
-Since 1.0, spawning or removing entities leaves the last completed index usable. Kiln skips doors that have gone.
+Since 0.2.0-dev.33.38, spawning or removing entities leaves the last completed index usable. Kiln skips doors that have gone.
 A newly placed door can take up to 16 steps to block sight, including for blink checks.
 
 Positions and water boxes are reindexed once per step into a 16 m grid, with at most 65,536 cell references; all queries

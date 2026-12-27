@@ -109,7 +109,7 @@ public static class CreatureVariants
 {
     internal sealed class Entry
     {
-        public readonly object Registration = new();
+        public object Registration = new();   // what its creatures are remembered by; kept when the owner registers it again
         public required CreatureVariant Variant;
         public required Creatures.OwnerKey Owner;
         public string Source = "";
@@ -206,6 +206,11 @@ public static class CreatureVariants
 
     // ---------------------------------------------------------------------------------------------- internals ----
 
+    // what a source's variants are known by, for applying the source again
+    internal static Dictionary<string, object> RegistrationsOf(Creatures.OwnerKey owner, string source) =>
+        ById.Where(kv => kv.Value.Owner.Native == owner.Native && kv.Value.Source == source)
+            .ToDictionary(kv => kv.Key, kv => kv.Value.Registration, StringComparer.OrdinalIgnoreCase);
+
     // Add's checks before it registers anything (also the retired instance's own Register, which then registers nothing): an
     // id and a base, an id no other owner holds, a base known now or later (not a typo).
     private static void CheckAdd(CreatureVariant v, ulong owner)
@@ -217,10 +222,12 @@ public static class CreatureVariants
         if (Resolve(v.Base) is null && !IsKnownLater(v.Base)) throw new ArgumentException($"variant {v.Id}: unknown base template '{v.Base}'");
     }
 
-    internal static Entry Add(CreatureVariant v, Creatures.OwnerKey owner, string source)
+    // registration: what its creatures are remembered by (null: that of the owner's own variant with this id, else a new one)
+    internal static Entry Add(CreatureVariant v, Creatures.OwnerKey owner, string source, object? registration = null)
     {
         CheckAdd(v, owner.Native);
         var e = new Entry { Variant = v, Owner = owner, Source = source };
+        if ((registration ?? EntryOf(v.Id)?.Registration) is { } known) e.Registration = known;
         // a kiln.content clone that is not in kiln.spawn's list yet: keep it and resolve on first use
         if (!TryResolveBase(e))
             Backend.Current.Log(0, LogLevel.Info, $"Kiln.Creatures: variant {v.Id}: base '{v.Base}' is not loaded yet; resolved when it appears");

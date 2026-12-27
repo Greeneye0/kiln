@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // What a player is doing right now (native/services/players/playerstate.cpp, kiln_playerstate.h). Usage:
 // docs/kiln/services/player-state.md, every state: docs/kiln/modding/player-states.md.
+using System.Buffers;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -683,24 +684,51 @@ public static unsafe partial class PlayerStates
         return Evaluate(in s, 0, 0, state);
     }
 
-    /// <summary>Every buff on the player, from the game's buff slots. Server world only (a joined client has no such
-    /// component: empty). World's thread.</summary>
+    /// <summary>Every buff on the player, from the game's buff slots (and Kiln's expanded buff bank when active).
+    /// Server world only (a joined client has no such component: empty). World's thread.</summary>
     public static IReadOnlyList<PlayerBuff> BuffsOf(EntityId player)
     {
         var t = T;
         if (t == null) return [];
-        var buf = stackalloc Native.Buff[40];
+        const int StackCap = 40;
+        var fast = stackalloc Native.Buff[StackCap];
         uint n = 0;
-        if (t->GetBuffs(player.Value, buf, 40, &n) != Native.Ok) return [];
-        var list = new List<PlayerBuff>((int)n);
+        var rc = t->GetBuffs(player.Value, fast, StackCap, &n);
+        if (rc == Native.Ok) return BuildBuffList(t, player, new ReadOnlySpan<Native.Buff>(fast, (int)Math.Min(n, (uint)StackCap)));
+        if (rc != Native.BufferTooSmall || n == 0) return [];
+        Native.Buff[]? rented = null;
+        try
+        {
+            var cap = Math.Clamp((int)n, StackCap, 4096);
+            rented = ArrayPool<Native.Buff>.Shared.Rent(cap);
+            fixed (Native.Buff* p = rented) rc = t->GetBuffs(player.Value, p, (uint)rented.Length, &n);
+            if (rc == Native.BufferTooSmall && n > (uint)rented.Length && n <= 4096)
+            {
+                ArrayPool<Native.Buff>.Shared.Return(rented);
+                rented = ArrayPool<Native.Buff>.Shared.Rent((int)n);
+                fixed (Native.Buff* p = rented) rc = t->GetBuffs(player.Value, p, (uint)rented.Length, &n);
+            }
+            if (rc != Native.Ok && rc != Native.BufferTooSmall) return [];
+            return BuildBuffList(t, player, rented.AsSpan(0, (int)Math.Min(n, (uint)rented.Length)));
+        }
+        finally
+        {
+            if (rented is not null) ArrayPool<Native.Buff>.Shared.Return(rented);
+        }
+    }
+
+    private static List<PlayerBuff> BuildBuffList(Native.Table* t, EntityId player, ReadOnlySpan<Native.Buff> rows)
+    {
+        var list = new List<PlayerBuff>(rows.Length);
+        if (rows.Length == 0) return list;
         long now = 0;
         Native.Snapshot s = default;
         s.Size = (uint)sizeof(Native.Snapshot);
         var e = player.Value;
         if (t->Scan(&e, 1, 0, &s) == Native.Ok) now = s.ServerTime;
-        for (var i = 0; i < n; i++)
+        for (var i = 0; i < rows.Length; i++)
         {
-            var b = buf[i];
+            var b = rows[i];
             TimeSpan? left = null;
             if (b.EndNs > 0 && now > 0 && b.EndNs != long.MaxValue) left = TimeSpan.FromTicks(Math.Max(0, b.EndNs - now) / 100);
             list.Add(new PlayerBuff(b.Id, SlotName(b.Slot), left, (int)b.Level));
@@ -709,20 +737,46 @@ public static unsafe partial class PlayerStates
     }
 
     /// <summary>The buff entity of <paramref name="buffId"/> on an entity (a player, a creature, an NPC), from its
-    /// BuffContainer slots; none when it has no such buff. World's thread. Since 0.2.0-dev.31.34
-    /// (Abilities.RenewBuff).</summary>
+    /// BuffContainer slots (and Kiln's expanded buff bank when active); none when it has no such buff. World's thread.
+    /// Since 0.2.0-dev.31.34 (Abilities.RenewBuff).</summary>
     internal static EntityId BuffEntityOf(EntityId entity, uint buffId)
     {
         var t = T;
         if (t == null) throw new KilnUnavailableException("abilities.buff_list", "kiln.playerstate is unavailable");
-        var buf = stackalloc Native.Buff[40];
+        const int StackCap = 40;
+        var fast = stackalloc Native.Buff[StackCap];
         uint n = 0;
-        var rc = t->GetBuffs(entity.Value, buf, 40, &n);
+        var rc = t->GetBuffs(entity.Value, fast, StackCap, &n);
         if (rc == Native.NotFound) return EntityId.None;
-        if (rc != Native.Ok) throw new InvalidOperationException($"RenewBuff: cannot read buff slots on entity {entity} (result {rc})");
-        for (var i = 0; i < Math.Min(n, 40u); i++)
-            if (buf[i].Id == buffId && buf[i].Entity != 0) return new EntityId(buf[i].Entity);
-        return EntityId.None;
+        if (rc == Native.Ok)
+        {
+            for (var i = 0; i < Math.Min(n, (uint)StackCap); i++)
+                if (fast[i].Id == buffId && fast[i].Entity != 0) return new EntityId(fast[i].Entity);
+            return EntityId.None;
+        }
+        if (rc != Native.BufferTooSmall)
+            throw new InvalidOperationException($"RenewBuff: cannot read buff slots on entity {entity} (result {rc})");
+        for (var i = 0; i < StackCap; i++)
+            if (fast[i].Id == buffId && fast[i].Entity != 0) return new EntityId(fast[i].Entity);
+        if (n <= StackCap) return EntityId.None;
+        Native.Buff[]? rented = null;
+        try
+        {
+            var cap = Math.Clamp((int)n, StackCap, 4096);
+            rented = ArrayPool<Native.Buff>.Shared.Rent(cap);
+            fixed (Native.Buff* p = rented) rc = t->GetBuffs(entity.Value, p, (uint)rented.Length, &n);
+            if (rc == Native.NotFound) return EntityId.None;
+            if (rc != Native.Ok && rc != Native.BufferTooSmall)
+                throw new InvalidOperationException($"RenewBuff: cannot read buff slots on entity {entity} (result {rc})");
+            var count = (int)Math.Min(n, (uint)rented.Length);
+            for (var i = 0; i < count; i++)
+                if (rented[i].Id == buffId && rented[i].Entity != 0) return new EntityId(rented[i].Entity);
+            return EntityId.None;
+        }
+        finally
+        {
+            if (rented is not null) ArrayPool<Native.Buff>.Shared.Return(rented);
+        }
     }
 
     /// <summary>An entity's buff slots into <paramref name="into"/>, with no allocation (Kiln.Abilities' buff watch,

@@ -3,12 +3,18 @@
   "area": "content",
   "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/content.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
+    "managed/services/Kiln.Content/BuffSlotBudget.cs#BuffSlotBudgetReader.Read": [
+      "internal static BuffSlotBudgetResult"
+    ],
     "managed/services/Kiln.Content/Content.cs#Content.Ready": [
       "public static bool Ready"
     ],
     "managed/services/Kiln.Content/Content.cs#ContentEntry": [
       "/// (<c>equipment.visualEntity",
       "public IReadOnlyList<string> SetRef("
+    ],
+    "managed/services/Kiln.Content/ContentCapabilities.cs#ContentCaps.BuffSlotBudget": [
+      "public const string BuffSlotBudget"
     ],
     "managed/services/Kiln.Content/ContentCapabilities.cs#ContentCaps.Gear": [
       "/// <summary>Kiln.Content's own row: typed"
@@ -41,6 +47,9 @@
     ],
     "native/core/abi/services/kiln_base_rules.h#KILN_BASE_RULES_SERVICE": [
       "#define KILN_BASE_RULES_SERVICE"
+    ],
+    "native/core/abi/services/kiln_buff_room.h#KILN_BUFF_ROOM_SERVICE": [
+      "#define KILN_BUFF_ROOM_SERVICE"
     ],
     "native/core/abi/services/kiln_content.h#KILN_CONTENT_SERVICE": [
       "#define KILN_CONTENT_SERVICE"
@@ -116,6 +125,30 @@
     ],
     "native/services/content/gamedata_bootpatch.cpp#kRow": [
       "constexpr char kRow[]"
+    ],
+    "native/services/content/gamedata_buff_slots.cpp#arm": [
+      "void arm(const KilnApi"
+    ],
+    "native/services/content/gamedata_buff_slots.cpp#boot": [
+      "void boot() {"
+    ],
+    "native/services/content/gamedata_buff_slots.cpp#install_all_nine_hooks": [
+      "bool install_all_nine_hooks"
+    ],
+    "native/services/content/gamedata_buff_slots.cpp#read_layout_and_sites": [
+      "bool read_layout_and_sites"
+    ],
+    "native/services/content/gamedata_buff_slots.cpp#verify_original_sites": [
+      "bool verify_original_sites"
+    ],
+    "native/services/content/gamedata_buff_slots.h#Manager::on_capture_buffs": [
+      "CaptureOutcome on_capture_buffs"
+    ],
+    "native/services/content/gamedata_buff_slots.h#Manager::on_find_slot": [
+      "LookupOutcome on_find_slot"
+    ],
+    "native/services/content/gamedata_buff_slots.h#Manager::place_locked": [
+      "void place_locked(OwnerSlot"
     ],
     "native/services/content/gamedata_clones.cpp#clones_boot": [
       "void clones_boot() {",
@@ -514,6 +547,9 @@
     ],
     "sigdb/symbols/client.d/gamedata.json#gamedata.template_table_layout": [
       "\"gamedata.template_table_layout"
+    ],
+    "sigdb/symbols/server.d/buff-slots.json#gamedata.buff_slots_layout": [
+      "\"gamedata.buff_slots_layout"
     ],
     "sigdb/symbols/server.d/gamedata.json#@gamedata/RegisterTemplateInfo.entry": [
       "\"pattern\": \"48 69 4B"

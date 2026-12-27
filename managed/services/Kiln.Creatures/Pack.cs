@@ -43,6 +43,7 @@ public static unsafe partial class Creatures
         var errors = new List<string>();
         var warnings = new List<string>();
         var applied = 0;
+        var held = CreatureVariants.RegistrationsOf(key, source);
         CreatureVariants.RemoveOwned(key, source);
         Arsenals.RemoveOwned(key, source);
         JsonDocument doc;
@@ -61,7 +62,8 @@ public static unsafe partial class Creatures
                 {
                     try
                     {
-                        CreatureVariants.Add(ParseVariant(v, warnings), key, source);
+                        var parsed = ParseVariant(v, warnings);
+                        CreatureVariants.Add(parsed, key, source, held.GetValueOrDefault(parsed.Id ?? ""));
                         applied++;
                     }
                     catch (Exception e) when (e is ArgumentException or FormatException or InvalidOperationException or KeyNotFoundException)

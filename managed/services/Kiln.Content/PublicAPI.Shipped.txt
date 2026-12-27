@@ -1,4 +1,97 @@
 #nullable enable
+Kiln.BuffSlotBudgetResult
+Kiln.BuffSlotBudgetResult.<Clone>$() -> Kiln.BuffSlotBudgetResult!
+Kiln.BuffSlotBudgetResult.Authoritative.get -> bool
+Kiln.BuffSlotBudgetResult.Authoritative.init -> void
+Kiln.BuffSlotBudgetResult.BankCapacity.get -> int
+Kiln.BuffSlotBudgetResult.BankCapacity.init -> void
+Kiln.BuffSlotBudgetResult.BankFree.get -> int
+Kiln.BuffSlotBudgetResult.BankUsed.get -> int
+Kiln.BuffSlotBudgetResult.BankUsed.init -> void
+Kiln.BuffSlotBudgetResult.BuffSlotBudgetResult() -> void
+Kiln.BuffSlotBudgetResult.Capacity.get -> int
+Kiln.BuffSlotBudgetResult.Capacity.init -> void
+Kiln.BuffSlotBudgetResult.Complete.get -> bool
+Kiln.BuffSlotBudgetResult.Complete.init -> void
+Kiln.BuffSlotBudgetResult.Equals(Kiln.BuffSlotBudgetResult? other) -> bool
+Kiln.BuffSlotBudgetResult.Expanded.get -> bool
+Kiln.BuffSlotBudgetResult.Expanded.init -> void
+Kiln.BuffSlotBudgetResult.ExpansionDetail.get -> string?
+Kiln.BuffSlotBudgetResult.ExpansionDetail.init -> void
+Kiln.BuffSlotBudgetResult.ExpansionReason.get -> Kiln.BuffSlotRoomReason
+Kiln.BuffSlotBudgetResult.ExpansionReason.init -> void
+Kiln.BuffSlotBudgetResult.Free.get -> int
+Kiln.BuffSlotBudgetResult.Holders.get -> System.Collections.Generic.IReadOnlyList<Kiln.BuffSlotHolder!>!
+Kiln.BuffSlotBudgetResult.Holders.init -> void
+Kiln.BuffSlotBudgetResult.Ok.get -> bool
+Kiln.BuffSlotBudgetResult.Ok.init -> void
+Kiln.BuffSlotBudgetResult.Reason.get -> string?
+Kiln.BuffSlotBudgetResult.Reason.init -> void
+Kiln.BuffSlotBudgetResult.SavedCapacity.get -> int
+Kiln.BuffSlotBudgetResult.SavedCapacity.init -> void
+Kiln.BuffSlotBudgetResult.SavedCount.get -> int
+Kiln.BuffSlotBudgetResult.SavedCount.init -> void
+Kiln.BuffSlotBudgetResult.SavedOver.get -> int
+Kiln.BuffSlotBudgetResult.Status.get -> Kiln.BuffSlotBudgetStatus
+Kiln.BuffSlotBudgetResult.Status.init -> void
+Kiln.BuffSlotBudgetResult.Target.get -> Kiln.EntityId
+Kiln.BuffSlotBudgetResult.Target.init -> void
+Kiln.BuffSlotBudgetResult.Used.get -> int
+Kiln.BuffSlotBudgetResult.Used.init -> void
+Kiln.BuffSlotBudgetResult.WindowCapacity.get -> int
+Kiln.BuffSlotBudgetResult.WindowCapacity.init -> void
+Kiln.BuffSlotBudgetResult.WindowFree.get -> int
+Kiln.BuffSlotBudgetResult.WindowSaturated.get -> bool
+Kiln.BuffSlotBudgetResult.WindowUsed.get -> int
+Kiln.BuffSlotBudgetResult.WindowUsed.init -> void
+Kiln.BuffSlotBudgetStatus
+Kiln.BuffSlotBudgetStatus.NotReady = 1 -> Kiln.BuffSlotBudgetStatus
+Kiln.BuffSlotBudgetStatus.Ready = 0 -> Kiln.BuffSlotBudgetStatus
+Kiln.BuffSlotBudgetStatus.RemoteIncomplete = 3 -> Kiln.BuffSlotBudgetStatus
+Kiln.BuffSlotBudgetStatus.TargetNotFound = 2 -> Kiln.BuffSlotBudgetStatus
+Kiln.BuffSlotBudgetStatus.Unavailable = 4 -> Kiln.BuffSlotBudgetStatus
+Kiln.BuffSlotHolder
+Kiln.BuffSlotHolder.<Clone>$() -> Kiln.BuffSlotHolder!
+Kiln.BuffSlotHolder.Buff.get -> Kiln.BuffId
+Kiln.BuffSlotHolder.Buff.init -> void
+Kiln.BuffSlotHolder.BuffEntity.get -> Kiln.EntityId
+Kiln.BuffSlotHolder.BuffEntity.init -> void
+Kiln.BuffSlotHolder.BuffSlotHolder(int Index, Kiln.BuffId Buff, string! Key, string! DisplayName, Kiln.EntityId BuffEntity, bool PendingCleanse, bool? HiddenInUi, bool? DurationHiddenInUi, bool? Saved, bool? ClientDependent, System.TimeSpan? Remaining, int Level) -> void
+Kiln.BuffSlotHolder.ClientDependent.get -> bool?
+Kiln.BuffSlotHolder.ClientDependent.init -> void
+Kiln.BuffSlotHolder.Deconstruct(out int Index, out Kiln.BuffId Buff, out string! Key, out string! DisplayName, out Kiln.EntityId BuffEntity, out bool PendingCleanse, out bool? HiddenInUi, out bool? DurationHiddenInUi, out bool? Saved, out bool? ClientDependent, out System.TimeSpan? Remaining, out int Level) -> void
+Kiln.BuffSlotHolder.DisplayName.get -> string!
+Kiln.BuffSlotHolder.DisplayName.init -> void
+Kiln.BuffSlotHolder.DurationHiddenInUi.get -> bool?
+Kiln.BuffSlotHolder.DurationHiddenInUi.init -> void
+Kiln.BuffSlotHolder.Equals(Kiln.BuffSlotHolder? other) -> bool
+Kiln.BuffSlotHolder.HiddenInUi.get -> bool?
+Kiln.BuffSlotHolder.HiddenInUi.init -> void
+Kiln.BuffSlotHolder.InBank.get -> bool
+Kiln.BuffSlotHolder.Index.get -> int
+Kiln.BuffSlotHolder.Index.init -> void
+Kiln.BuffSlotHolder.Key.get -> string!
+Kiln.BuffSlotHolder.Key.init -> void
+Kiln.BuffSlotHolder.Level.get -> int
+Kiln.BuffSlotHolder.Level.init -> void
+Kiln.BuffSlotHolder.PartialRow.get -> bool
+Kiln.BuffSlotHolder.PendingCleanse.get -> bool
+Kiln.BuffSlotHolder.PendingCleanse.init -> void
+Kiln.BuffSlotHolder.Remaining.get -> System.TimeSpan?
+Kiln.BuffSlotHolder.Remaining.init -> void
+Kiln.BuffSlotHolder.Saved.get -> bool?
+Kiln.BuffSlotHolder.Saved.init -> void
+Kiln.BuffSlotRoomReason
+Kiln.BuffSlotRoomReason.DefinitionsUnavailable = 5 -> Kiln.BuffSlotRoomReason
+Kiln.BuffSlotRoomReason.DisabledByConfig = 1 -> Kiln.BuffSlotRoomReason
+Kiln.BuffSlotRoomReason.HookUnavailable = 3 -> Kiln.BuffSlotRoomReason
+Kiln.BuffSlotRoomReason.MemoryUnavailable = 6 -> Kiln.BuffSlotRoomReason
+Kiln.BuffSlotRoomReason.None = 0 -> Kiln.BuffSlotRoomReason
+Kiln.BuffSlotRoomReason.NotPlayer = 9 -> Kiln.BuffSlotRoomReason
+Kiln.BuffSlotRoomReason.NotReady = 7 -> Kiln.BuffSlotRoomReason
+Kiln.BuffSlotRoomReason.RemoteWorld = 4 -> Kiln.BuffSlotRoomReason
+Kiln.BuffSlotRoomReason.ServiceMissing = 8 -> Kiln.BuffSlotRoomReason
+Kiln.BuffSlotRoomReason.UnsupportedBuild = 2 -> Kiln.BuffSlotRoomReason
 Kiln.Content
 Kiln.ContentChange
 Kiln.ContentChange.Applied = 3 -> Kiln.ContentChange
@@ -536,6 +629,7 @@ Kiln.GameDataRegistry.GetBudget() -> Kiln.CapacityQueryResult!
 Kiln.GameDataRegistry.GetCreatureBudget() -> Kiln.CapacityQueryResult!
 Kiln.GameDataRegistry.GetEnumerator() -> System.Collections.Generic.IEnumerator<Kiln.GameDataEntry!>!
 Kiln.GameDataRegistry.GetRegistration(System.Guid registrationId) -> Kiln.DefinitionRegistrationResult!
+Kiln.GameDataRegistry.GetSlotBudget(Kiln.EntityId target) -> Kiln.BuffSlotBudgetResult!
 Kiln.GameDataRegistry.IsClone(System.Guid guid) -> bool
 Kiln.GameDataRegistry.Section.get -> Kiln.GameDataSection
 Kiln.GameDataRegistry.this[int index].get -> Kiln.GameDataEntry!
@@ -1095,6 +1189,12 @@ const Kiln.CraftingGroups.Workbench.OtherFurniture = "0x4da88f73/a8419106-81c9-4
 const Kiln.CraftingGroups.Workbench.RoadBlocks = "0x4da88f73/fa99ee99-ad44-4ebd-83ef-316ea970f273" -> string!
 const Kiln.CraftingGroups.Workbench.RoofBlocks = "0x4da88f73/61c837d4-b10e-4361-9c66-156e1fae187d" -> string!
 const Kiln.CraftingGroups.Workbench.TerrainMaterial = "0x4da88f73/6c66ad67-1cc5-45f2-badc-f94971b1f120" -> string!
+override Kiln.BuffSlotBudgetResult.Equals(object? obj) -> bool
+override Kiln.BuffSlotBudgetResult.GetHashCode() -> int
+override Kiln.BuffSlotBudgetResult.ToString() -> string!
+override Kiln.BuffSlotHolder.Equals(object? obj) -> bool
+override Kiln.BuffSlotHolder.GetHashCode() -> int
+override Kiln.BuffSlotHolder.ToString() -> string!
 override Kiln.ContentChangedEvent.ToString() -> string!
 override Kiln.ContentConflict.Equals(object? obj) -> bool
 override Kiln.ContentConflict.GetHashCode() -> int
@@ -1181,6 +1281,10 @@ override Kiln.VoxelMaterial.Equals(object? obj) -> bool
 override Kiln.VoxelMaterial.GetHashCode() -> int
 override Kiln.VoxelMaterial.ToString() -> string!
 override Kiln.VoxelMaterialCatalog.ToString() -> string!
+static Kiln.BuffSlotBudgetResult.operator !=(Kiln.BuffSlotBudgetResult? left, Kiln.BuffSlotBudgetResult? right) -> bool
+static Kiln.BuffSlotBudgetResult.operator ==(Kiln.BuffSlotBudgetResult? left, Kiln.BuffSlotBudgetResult? right) -> bool
+static Kiln.BuffSlotHolder.operator !=(Kiln.BuffSlotHolder? left, Kiln.BuffSlotHolder? right) -> bool
+static Kiln.BuffSlotHolder.operator ==(Kiln.BuffSlotHolder? left, Kiln.BuffSlotHolder? right) -> bool
 static Kiln.Content.Apply(string! json, string? source = null) -> Kiln.ContentReport!
 static Kiln.Content.ApplyFile(string! path) -> Kiln.ContentReport!
 static Kiln.Content.Arsenals.get -> Kiln.GameDataRegistry!
