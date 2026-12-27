@@ -47,7 +47,8 @@ typedef uint64_t KilnCameraLease; /* 0 = none. Never reused in a process */
 enum { KILN_CAMERA_SERVER_MODE = 1, KILN_CAMERA_LOCAL_VISUAL = 2, KILN_CAMERA_REMOTE_VISUAL = 3 };
 /* KilnCameraRequest.parts. MODE stands alone; PATH and PROFILE exclude each other; LENS and SHAKE combine freely. */
 enum { KILN_CAMERA_MODE = 1, KILN_CAMERA_PATH = 2, KILN_CAMERA_PROFILE = 4, KILN_CAMERA_SHAKE = 8, KILN_CAMERA_LENS = 16, KILN_CAMERA_CLIP = 32,
-       KILN_CAMERA_CUT_ABOVE = 64, KILN_CAMERA_DETAIL_CENTRE = 128, KILN_CAMERA_DETAIL_RADIUS = 256 };
+       KILN_CAMERA_CUT_ABOVE = 64, KILN_CAMERA_DETAIL_CENTRE = 128, KILN_CAMERA_DETAIL_RADIUS = 256,
+       KILN_CAMERA_CUT_SLOPE = 512 };
 /* KilnCameraRequest.input_policy. MODE needs STOCK_MODE (AIM_TOO there is refused KILN_CAMERA_REASON_INPUT_POLICY: the
  * stock mode moves the game's own aim already). A visual request takes VISUAL_ONLY (the input camera stays the game's)
  * or AIM_TOO (since 1.0: the position and rotation a confirmed frame showed become the local player's input camera,
@@ -253,6 +254,10 @@ typedef struct KilnCameraRequest {
      * DETAIL_CENTRE moves both terrain foci. DETAIL_RADIUS requires a centre and positive metres. */
     float cut_above, detail_radius;
     double detail_centre[3];
+    /* CUT_SLOPE requires CUT_ABOVE. The cut passes through (cut_point_x, cut_above, cut_point_z)
+     * and rises cut_rise_x metres per metre east and cut_rise_z per metre south. Omit for a level cut. */
+    double cut_point_x, cut_point_z;
+    float cut_rise_x, cut_rise_z;
 } KilnCameraRequest;
 
 typedef struct KilnCameraResult {

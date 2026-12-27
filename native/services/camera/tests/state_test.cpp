@@ -497,10 +497,34 @@ void test_validation() {
         local.cut_above = INFINITY;
         CHECK(!valid(local));
         local.cut_above = -12;
+        local.parts |= KILN_CAMERA_CUT_SLOPE;
+        local.cut_point_x = 123456.789;
+        local.cut_point_z = -8.25;
+        local.cut_rise_x = -.375f;
+        local.cut_rise_z = 2;
+        CHECK(valid(local)); // steep slopes are advisory
+        local.size = sizeof(local) - 1;
+        CHECK(!valid(local));
+        local.size = sizeof(local);
+        local.parts &= ~KILN_CAMERA_CUT_ABOVE;
+        CHECK(!valid(local));
+        local.parts |= KILN_CAMERA_CUT_ABOVE;
+        for (double* coordinate : {&local.cut_point_x, &local.cut_point_z}) {
+            *coordinate = INFINITY;
+            CHECK(!valid(local));
+            *coordinate = 0;
+        }
+        for (float* rise : {&local.cut_rise_x, &local.cut_rise_z}) {
+            *rise = NAN;
+            CHECK(!valid(local));
+            *rise = 0;
+        }
+        CHECK(valid(local));
         local.player_entity = 1;
         local.endpoint = KILN_CAMERA_REMOTE_VISUAL;
         CHECK(!valid(local));
         local.endpoint = KILN_CAMERA_LOCAL_VISUAL;
+        local.parts &= ~KILN_CAMERA_CUT_SLOPE;
         local.parts &= ~KILN_CAMERA_DETAIL_CENTRE;
         CHECK(!valid(local));
         local.parts |= KILN_CAMERA_DETAIL_CENTRE;

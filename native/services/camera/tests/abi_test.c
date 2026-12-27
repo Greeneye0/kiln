@@ -26,7 +26,9 @@ int main(void) {
         KilnCameraLeaseInfo info = {0};
         info.size = sizeof info;
         info.request = lens;
-        if (sizeof info != 536 || offsetof(KilnCameraLeaseInfo, request) != 56 || info.request.fov_y_degrees != 40) return 1;
+        if (sizeof info != 560 || offsetof(KilnCameraLeaseInfo, request) != 56 || info.request.fov_y_degrees != 40) return 1;
+        if (sizeof info.request != 504 || offsetof(KilnCameraRequest, cut_point_x) != 480 ||
+            offsetof(KilnCameraRequest, cut_rise_z) != 500 || KILN_CAMERA_CUT_SLOPE != 512) return 1;
         if (offsetof(KilnCameraApi, lease_info) != 88 || offsetof(KilnCameraApi, leases_of) != 96 || sizeof(KilnCameraApi) != 112) return 1;
     }
     printf("camera abi: PASS (sizes, offsets, enum values, C callbacks, a lens-only request, the 1.0 lease read)\n");
