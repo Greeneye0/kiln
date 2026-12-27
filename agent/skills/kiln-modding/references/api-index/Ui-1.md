@@ -517,6 +517,9 @@ enum: None, Preload, PreGame, Load, LoreIntro, LoreOutro, Credits, Play
 - `static BeginArrangement() -> HudArrangement?` `0.2.57` — Start an exclusive layout preview as the calling mod.
 - `static Find(string id) -> HudLine?` `0.2.71` — The line `Hud.Show` made with `id`, or null when there is none (never shown, or removed).
 - `static IsArranging { get; } -> bool` `0.2.57` — Whether an editor currently has the exclusive arrangement lease.
+- `static MouseActive { get; } -> bool` `1.0.0` — True while the player has freed the mouse for the open `UiWindowOptions.HudMouse` panels, including in toggle mode.
+- `static MouseChanged -> Action<bool>?` `1.0.0` — True when the shared HUD key frees the mouse, false when the game gets it back.
+- `static MousePanels { get; } -> IReadOnlyList<HudMousePanel>` `1.0.0` — All open panels that use the shared HUD key, even between presses, in registration order.
 - `static Panel(string id, HudPanelOptions options) -> HudPanel` `0.2.57` — Register a self-drawn HUD panel from live mod code.
 - `static Panels { get; } -> IReadOnlyList<HudPanelSnapshot>` `0.2.57` — Detached snapshots of registered panels and measured shared HUD-line boxes, including hidden ones.
 - `static Remove(HudLine line) -> void` — Removes `line` from the screen.
@@ -550,6 +553,11 @@ enum: TopLeft, TopCenter, TopRight, MiddleLeft, Center, MiddleRight, BottomLeft,
 - `Provider { get; set; } -> Func<string>?` — When set, called every frame for the text instead of `HudLine.Text` (render thread).
 - `Text { get; set; } -> string` — Text shown (any thread).
 - `Value { get; set; } -> string?` `1.0.0` — A value drawn bold after the text and a dot ("Cinderwatch .
+
+## HudMousePanel `1.0.0` — An open window that takes part in the shared HUD key.
+- `HudMousePanel(string ModId, string DisplayName)`
+- `DisplayName { get; init; } -> string` — The window's visible title, or "Window" if it has none.
+- `ModId { get; init; } -> string` — The mod that opened it.
 
 ## HudPanel `0.2.57` — A panel the registering mod draws itself.
 - `Available { get; } -> bool` — False for an inert, removed or retired handle.

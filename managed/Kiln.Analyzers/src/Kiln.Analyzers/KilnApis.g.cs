@@ -1243,6 +1243,8 @@ internal static partial class KilnApis
         "M:Kiln.Sound.PlayMusic(Kiln.SoundId,System.Single,System.TimeSpan)", // Sound.PlayMusic(SoundId, float, TimeSpan): via AudioRelay.Play(byte, SoundId, SoundScene, WorldPosition, EntityId, float, float, long, EntityId)
         "M:Kiln.Sound.PlayOn(Kiln.SoundId,Kiln.EntityId,System.Single)", // Sound.PlayOn(SoundId, EntityId, float): Services.RequireTickThread
         "M:Kiln.Sound.Stop(Kiln.SoundHandle,System.TimeSpan)", // Sound.Stop(SoundHandle, TimeSpan): via AudioRelay.Stop(SoundHandle, TimeSpan)
+        "M:Kiln.SoundGroup.Dispose", // SoundGroup.Dispose(): via SoundGroup.Stop(TimeSpan)
+        "M:Kiln.SoundGroup.Stop(System.TimeSpan)", // SoundGroup.Stop(TimeSpan): via Sound.Stop(SoundHandle, TimeSpan)
         "M:Kiln.Spawn.CleanupTracked(System.String,System.String)", // Spawn.CleanupTracked(string?, string?): via Spawn.Require(string)
         "M:Kiln.Spawn.Destroy(Kiln.EntityId)", // Spawn.Destroy(EntityId): via Spawn.Require(string)
         "M:Kiln.Spawn.DestroyIfAlive(Kiln.EntityRef)", // Spawn.DestroyIfAlive(EntityRef): via Spawn.Require(string)

@@ -8,7 +8,7 @@
 - `static HoldGameMusicFor(EntityId player, float volume = 0, TimeSpan fadeOut = default(TimeSpan), TimeSpan fadeIn = default(TimeSpan), TimeSpan? timeout = null, string? reason = null) -> IDisposable` `1.0.0` — On the server tick, hold one player's game music until disposal, world exit or timeout.
 - `static OnGamepadVibration(Action<GamepadVibrationEvent> handler) -> IDisposable` — Calls `handler` for every sound the game sends to a controller's vibration output (a hit, a heavy landing, a...
 - `static OnGameSound(Action<GameSoundEvent> handler) -> IDisposable` `0.2.74` — Calls `handler` for every sound the game is about to start on this client, before it starts: footsteps and hooves...
-- `static PlayGroup(IReadOnlyList<SoundLayer> layers, TimeSpan? wait = null) -> SoundGroup` `1.0.0` — Start all layers together on this client.
+- `static PlayGroup(IReadOnlyList<SoundLayer> layers, TimeSpan? wait = null) -> SoundGroup` `1.0.0` — Start all layers together on this client, or none.
 - `static Preload(SoundId cue) -> SoundPreload` `1.0.0` — Ask the local mixer to keep a cue's takes loaded without playing them.
 
 ## AudioStatus — kiln.audio's state (client side), from `Sound.Status`.
@@ -124,12 +124,13 @@
 ## SoundEndReason — Why a sound is `SoundState.Stopped` or `SoundState.Failed`.
 enum: None, Finished, Stopped, EntityGone, StartFailed, NoSoundSystem, TimedOut, Replaced, Silent, Refused, WorldEnded, NotFound, Remote
 
-## SoundGroup `1.0.0` — A single mixer start.
+## SoundGroup `1.0.0` — Several sounds started in the same block of sound.
 - `DisplayName { get; } -> string` — The name to show.
-- `Dispose() -> void` — Same as `SoundGroup.Stop`.
+- `Dispose() -> void` — Stops all layers at once.
 - `Failure { get; } -> SoundInfo?` — The first layer that failed and its reason, while Kiln retains the finished handle.
 - `Layers { get; } -> IReadOnlyList<SoundHandle>` — Handles in request order, available immediately even while loading.
-- `Stop() -> void` — Cancel a pending start or stop every remaining layer.
+- `State { get; } -> SoundState` — The group as one sound.
+- `Stop(TimeSpan fade = default(TimeSpan)) -> void` — Cancel a pending start, or stop every layer that still plays.
 
 ## SoundHandle — A playing (or finished) sound.
 - `SoundHandle()`
@@ -187,7 +188,7 @@ enum: Missing, Loading, Loaded
 - `Cue { get; } -> SoundId` — The cue kept loaded.
 - `DisplayName { get; } -> string` — The name to show: the cue.
 - `Dispose() -> void` — Let the samples go.
-- `State { get; } -> SoundLoadState` — Missing after release or when a take could not be resolved.
+- `State { get; } -> SoundLoadState` — Loading until the mixer holds every take.
 
 ## SoundScene — The game's sound scenes (keen::SoundSceneType).
 enum: Music, Ui, Game, Ambience, LoreVoiceover

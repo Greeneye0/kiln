@@ -41,6 +41,7 @@ enum: Real, RecordingFake, Unavailable
 - `DisplayName { get; } -> string` — The name of this fake in messages.
 - `Dispose() -> void` — Put the previous audio table back and forget all holds.
 - `LastGroup { get; } -> IReadOnlyList<SoundId>` — Layers sent in the last start, in order.
+- `LastStopFade { get; } -> TimeSpan` — The fade of the last `Sound.Stop`, zero when it had none.
 - `LastWait { get; } -> TimeSpan` — How long the last group could wait for its sounds to load.
 - `LeaveWorld() -> void` — Return all holds except those kept through the menu.
 - `Missing { get; set; } -> SoundId` — The cue to report missing on load and play.

@@ -6,45 +6,53 @@ enum: None, RequireFullCoverage, IgnoreNoBuildZones, BuildInShroud, IgnoreEnemie
 ## AirColumn `1.0.0` — A vertical current in world metres.
 - `AirColumn(WorldPosition Foot, double Ceiling, double Radius, double Speed, double Duration)`
 - `Ceiling { get; init; } -> double` — Top Y in world metres, above Foot.Y.
-- `Delay { get; init; } -> double` — Seconds to wait after the network lead before starting.
+- `Delay { get; init; } -> double` — Seconds from the call to the start.
 - `Duration { get; init; } -> double` — Seconds from start to end, including the ramps.
 - `Foot { get; init; } -> WorldPosition` — Centre at ground level.
 - `HalfDepth { get; init; } -> double?` — Half the length along Z for a box.
 - `Radius { get; init; } -> double` — Radius in metres, or half the width along X for a box.
 - `RampIn { get; init; } -> double` — Seconds from zero to full speed.
 - `RampOut { get; init; } -> double` — Seconds from full speed to zero.
+- `SoftBottom { get; init; } -> double` — Metres above the foot over which the speed rises linearly from zero, up or down.
 - `SoftEdge { get; init; } -> double` — Metres inside the side wall over which the speed rises linearly from zero.
+- `SoftTop { get; init; } -> double` — Metres below the ceiling over which the speed falls linearly to zero, up or down.
 - `Speed { get; init; } -> double` — Metres per second of air, negative for a downdraft.
 
 ## AirCurrent `1.0.0` — Control of a scheduled current.
 - `Active { get; } -> bool` — True while scheduled, including before the start.
 - `Dispose() -> void` — Withdraw the order.
-- `Info { get; } -> AirCurrentInfo` — The most recent order, including its start and end clocks.
+- `Info { get; } -> AirCurrentInfo` — The most recent order.
 - `Update(AirColumn column) -> bool` — Replace the column on the same connections, with a new start and duration.
 
 ## AirCurrentInfo `1.0.0` — A current the server scheduled.
-- `Column { get; } -> AirColumn` — The latest order.
-- `EndClock { get; } -> long` — First clock after its duration.
+- `Column { get; } -> AirColumn` — Its shape, strength and times.
+- `EndClock { get; } -> long` — The first clock it no longer blows: after its duration, or sooner when it was withdrawn or a later version takes over.
 - `Id { get; } -> ulong` — Stable through updates and unique in this process.
 - `Owner { get; } -> string` — The mod that created the current.
 - `Players { get; } -> IReadOnlyList<EntityId>?` — The original players, limited to those connections.
-- `StartClock { get; } -> long` — First input clock of that order.
+- `StartClock { get; } -> long` — The first clock it blows.
+- `Withdrawn { get; } -> bool` — The current was called off, so `AirCurrentInfo.EndClock` can come before the end of its duration.
 
 ## AirCurrents `1.0.0` — World currents for open gliders.
 - `static All { get; } -> IReadOnlyList<AirCurrentInfo>` — All live orders, including those announced for a future step.
+- `static AnnouncedTo(EntityId player) -> IReadOnlyList<AirCurrentInfo>` — What a player's game was told and hasn't ended yet, first start first, for drawing it where it blows.
 - `const Capability = "rules.air_currents" -> string` — Availability of the local movement stage and its clock.
+- `static Clock { get; } -> long` — The clock now, in 60ths of a second, on the scale of `AirCurrentInfo.StartClock` and `AirCurrentInfo.EndClock`.
 - `static Create(AirColumn column, IEnumerable<EntityId>? players = null) -> AirCurrent` — Schedule on the server.
 - `static For(EntityId player) -> AirReading` — Read a player's support, current and contribution.
+- `static Notice { get; } -> double` — Seconds between a call and the moment it counts, which every player's game needs to hear of it in time.
 - `static Own { get; } -> IReadOnlyList<AirCurrentInfo>` — The calling mod's live orders.
 
 ## AirReading `1.0.0` — The last movement step and the checks for this connection.
-- `Clock { get; } -> long` — The step's input clock (60 Hz).
-- `CurrentId { get; } -> ulong` — The strongest current at this step, or zero outside the air or with the wing closed.
+- `Clock { get; } -> long` — The step's last input clock (60 Hz).
+- `CurrentId { get; } -> ulong` — The strongest current at the step's last clock with air, or zero outside the air.
 - `Disagreements { get; } -> long` — Matching input steps with different contributions, counted once per step since joining.
-- `Lift { get; } -> double` — Signed metres added before the game's collision check, limited at the ground or ceiling.
-- `PredictedLift { get; } -> double?` — The first prediction of that step's lift in metres, when a matching report has arrived.
-- `Speed { get; } -> double` — Signed speed of this current after the edge and ramps, in metres per second.
+- `Lift { get; } -> double` — Signed metres added over the whole step, all `AirReading.Ticks` of it, before the game's collision check and limited...
+- `LiftRate { get; } -> double` — `AirReading.Lift` as metres per second over the step, so Lift * 60 / Ticks.
+- `PredictedLift { get; } -> double?` — The first prediction of that same step's lift in metres, when a matching report has arrived.
+- `Speed { get; } -> double` — Signed speed of that current at that one clock, in metres per second, after the edges and ramps and before the limit...
 - `Support { get; } -> AirSupport` — Whether this player's game applies currents.
+- `Ticks { get; } -> int` — How long the step was, in 60ths of a second: one to three.
 
 ## AirSupport `1.0.0` — Whether a player's game can follow the server's air currents.
 enum: Pending, Unavailable, Ready

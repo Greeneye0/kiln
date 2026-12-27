@@ -201,6 +201,39 @@ enum: Diamond, Circle, Square, Triangle, Cross
 ## MenuLocation — Where an entry goes.
 enum: MainMenu, PauseMenu
 
+## MeshDepth `1.0.0` — How a mesh interacts with scene depth.
+enum: Off, Test, TestAndWrite
+
+## MeshReading `1.0.0` — A snapshot of one retained model in the calling mod's scene.
+- `Depth { get; } -> MeshDepth` — Requested interaction with scene depth.
+- `Detail { get; } -> string` — Why the triangles or a contribution were skipped or the request ended.
+- `Drawn { get; } -> bool` — True after recording the triangles.
+- `Effective { get; } -> MeshStage` — The stage that received the triangles, or None.
+- `EffectiveDepth { get; } -> MeshDepth` — The depth operation that actually ran.
+- `Frame { get; } -> ulong` — The game frame in which Kiln attempted this revision, or zero before an attempt.
+- `Generation { get; } -> ulong` — The accepted model revision, starting at one.
+- `HalfDepth { get; } -> bool` — Whether the second effects pass also received opaque half-resolution depth.
+- `Motion { get; } -> bool` — Whether this frame received motion from a continuous previous pose.
+- `MotionRequested { get; } -> bool` — Whether motion was requested.
+- `Priority { get; } -> int` — Lower priorities draw first within the same stage.
+- `Requested { get; } -> MeshStage` — The requested stage.
+
+## MeshRgbOp `1.0.0` — An operation on linear picture colour times vertex tint.
+enum: Multiply, Add, Invert, Grayscale, Mix, Cycle, DepthFade, CancelExposure
+
+## MeshStage `1.0.0` — Where an owned model joins the player's frame.
+enum: None, BeforeWater, BeforeEffects, BeforeGlow, BeforeAA, AfterScene, Auto
+
+## MeshUvOp `1.0.0` — An operation on the model's UV coordinates before interpolation.
+enum: Offset, Scale, Swap, FlipU, FlipV, QuarterTurn
+
+## MeshVertex `1.0.0` — A vertex of a model placed in the player's scene.
+- `MeshVertex()` — Makes a vertex.
+- `MeshVertex(Vector3 position, Vector2 uv, Vector4 tint)` — Makes a vertex.
+- `Position { get; } -> Vector3` — Local position in metres.
+- `Tint { get; } -> Vector4` — Per-vertex linear colour and opacity.
+- `Uv { get; } -> Vector2` — Texture coordinates, clamped at the edges.
+
 ## ModIcon `1.0.0` — The picture a mod shows in Kiln's menus and the launcher: its own icon, or the default emblem of its engine (`ModIcons`).
 - `Emblem { get; } -> string` — The emblem family of the mod's engine: `kiln`, `shroudforge`, `eml`, `xhl` or `other`.
 - `IsDefault { get; } -> bool` — True when the picture is the default emblem.
@@ -541,20 +574,3 @@ enum: None, Resistance, Weapon, Vibration
 - `IsHidden { get; init; } -> bool` — True while at least one live hold is hiding the game's play display.
 - `KilnOverlayHidden { get; init; } -> bool` — True while at least one live hold also asked for `PlayDisplayHoldOptions.HideKilnOverlay`.
 - `static readonly Visible -> PlayDisplayState` — Empty state: nothing is hiding the play display.
-
-## PlayerAmmo `0.2.71` — The list of ammunition the game shows for the local player's item in hand, in the game's own order: the arrows for a bow, the spells for a staff or wand, the bait for...
-- `Contains(ItemId item) -> bool` — Whether the list has a row of `item`.
-- `Count { get; } -> int` — The number of rows.
-- `GetEnumerator() -> IEnumerator<AmmoEntry>`
-- `Held { get; } -> ItemId` — The item in hand the list was built for (the bow, the staff); default when the hand is empty or not known.
-- `IndexOf(ItemId item) -> int` — The place of `item`'s row, or -1 when the list does not have it.
-- `Kind { get; } -> AmmoKinds` — Which list: one of `AmmoKinds`; `AmmoKinds.None` when the item in hand takes no list (a sword, empty hands) or the...
-- `Known { get; } -> bool` — False when Kiln has no list to give: the row `ui.ammo.list` is off (a dedicated server, an unmeasured game build...
-- `Revision { get; } -> ulong` — Changes whenever any list, the item in hand or the session changes; 0 when not `PlayerAmmo.Known`.
-- `Selected { get; } -> AmmoEntry?` — The row the game marks chosen (`PlayerAmmo.SelectedIndex`); null for none.
-- `SelectedIndex { get; } -> int` — The place of the row the game marks chosen, -1 for none: the item the weapon uses (the arrow on the string, the...
-- `this[int index] { get; } -> AmmoEntry` — The row at a place: what `play.SelectAmmo(index)` picks.
-- `Truncated { get; } -> bool` — The game lists more rows than the 128 here (every place `GameInputPlayer.SelectAmmo` reaches is here).
-
-## PlayerBar `0.2.56` — One of the local player's own HUD bars.
-enum: Health, Mana, Stamina, Focus
