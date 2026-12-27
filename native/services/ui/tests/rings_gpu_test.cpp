@@ -261,6 +261,10 @@ int main(int argc, char** argv) {
     sp.colorAttachmentCount = 1, sp.pColorAttachments = &ref;
     VkRenderPassCreateInfo rpi{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
     rpi.attachmentCount = 1, rpi.pAttachments = &ad, rpi.subpassCount = 1, rpi.pSubpasses = &sp;
+    // Make the attachment writes and final layout transition visible to the readback copy.
+    const VkSubpassDependency readback{0, VK_SUBPASS_EXTERNAL, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                                       VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT};
+    rpi.dependencyCount = 1, rpi.pDependencies = &readback;
     VkRenderPass pass = VK_NULL_HANDLE;
     CHECK(f.vkCreateRenderPass(g.device, &rpi, nullptr, &pass) == VK_SUCCESS);
     VkSamplerCreateInfo smpci{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
