@@ -67,7 +67,7 @@ Signatures are the common ones; the XML docs and the generated API reference ([d
 - Combat (dev.20+): `Attributes.Get(entity, GameAttribute.Stamina)` and `Set` / `Add` (also Mana, BodyHeat, Oxygen);
   check `Available`/read results. These use the game attribute path, on the tick thread.
 - Combat: `Combat.GetHealth`, `SetHealth`, `Heal`, `await Combat.Damage(target, n, attacker)`, `Kill`,
-  `SetInvulnerable`; `EntityHurtEvent` (cancel, change `Amount`), `EntityDamagedEvent`, `EntityHealEvent`, `EntityDeathEvent`,
+  `SetInvulnerable` (end it on `Players.Left` too: it stays with the player number, and another player can get it); `EntityHurtEvent` (cancel, change `Amount`), `EntityDamagedEvent`, `EntityHealEvent`, `EntityDeathEvent`,
   ... The parts of a hit, attack speed, player against player, sheltering, summon ownership, and hit cause:
   [Damage and attack speed](#damage-and-attack-speed-dev3130-dev329) and
   [Summon ownership, hit cause, and unheld combat events](#summon-ownership-hit-cause-and-unheld-combat-events-dev3230).
@@ -77,6 +77,60 @@ Signatures are the common ones; the XML docs and the generated API reference ([d
   it needs collision and cannot already have a game/other-mod offer. Check availability/status; pending is not visible proof.
 - Gameplay: `InteractEvent`, `CraftEvent`, `LootEvent`, `TeleportEvent`, `NaturalSpawnEvent`,
   protection zones (`Gameplay.Protect`).
+
+**Creative effects.** Tick-thread `Creative.SetEffect(player, name, on)` only for Creative's own active set; keep the
+caller's existing authorization. On restores the captured preset, off withdraws that group's grant, not another mod's.
+`Creative.Effects` tells requested, effective, locked and other-owner state apart; its display strings are not for parsing
+(`docs/kiln/services/rules.md`, "Modular Creative effects").
+
+## New in dev.33
+
+One line each; the generated API reference has every member. Server unless it says otherwise. Much of this was tried only
+in tests and on test servers: check [versions.md](versions.md) before you promise a player how it looks.
+
+```csharp
+// A downed player waits for a revive (dev.33.23+): PlayerDownedEvent, PlayerRevivedEvent, PlayerGaveUpEvent.
+if (Players.IsDowned(player)) await Players.Revive(player, 0.5f, reviver);
+// A hit of one element (33.23+). A creature's own health maximum (33.28+).
+await Combat.DamageOfKind(target, 40, DamageType.Fire, attacker);
+Combat.SetMaxHealth(creature, 500);
+// What is there (33.28+): check Ok first, a refusal is a value, not an exception.
+var ground = Queries.GroundHeight(WorldKind.Server, position);
+var cast = Queries.ShapeCast(WorldKind.Server, from, to, CastShape.Ball(0.5));
+var shroud = Queries.ShroudAt(position);   // InShroud, Deadly, Level
+// A sight only your mod's code creates (33.37+): a column of rising air.
+var air = AirCurrents.Create(new AirColumn(Foot: position, Ceiling: 40, Radius: 6, Speed: 8, Duration: 30));
+```
+
+Also new: `Offers.TryReplace` (33.31+) and `OfferOptions` `Reach` / `From`, `Offers.PickOf` (33.37+);
+`GrappleAnchors` (33.37+, a point of your mod the hook takes); `RideSeats` slots (`SetSlot`, 33.28+) and
+[flight](gameplay.md); `Factions.RelatePair` (33.2+, two creatures, not two kinds); `Players.LanguageOf` (33.23+),
+`Players.SetRespawnAltar` (33.3+); `Creatures.FootingOf` (33.37+); `Time.WeatherAt` / `KilnWindAt` and
+`NightLight.HoldFor` (33.34+, one player's night); `Attributes.RestoreShroudTime` (33.7+); `Build.PlanSite` /
+`ApplySite` and `Water.Lakes` / `SetLakeLevel` (33.7+). Effects a mod adds to a player are gone after the player
+leaves (give them again on join), except its own buffs that say `isSaved: true` (33.39+, [api-content.md](api-content.md)).
+
+### Ride a creature (dev.33.21+)
+Players ride a mod's mount on a seat: `KilnServices` `Gameplay;World`, `"clients": "mod"` (a joined rider needs the mod).
+The seat steers the mount by the rider's own movement. Flying on it is 33.28+, experimental `KILNX038`; pace clips
+(`StartGaits(ride)` on your creature's `CreatureHandle`),
+saddle motion and direct driving (`CreatureControl.DriveGround`) are in
+`docs/kiln/modding/controlled-creatures.md` and `docs/kiln/services/ride-seats.md`.
+```csharp
+// Server tick thread. `creature` is a live creature of your mod; `using System.Numerics;`.
+if (!Capabilities.Is("attachments.player")) return;
+Offers.Add(creature, "Ride", OfferVerbs.Sit, accepted =>
+{
+    if (Attachments.Capture(EntityRef.Of(creature)) is not { } body) return;
+    var saddle = new AttachmentOffset(new Vector3(0, 1.6f, 0), Quaternion.Identity);
+    var ride = RideSeats.Board(new RideSeat(body, saddle, BoardingRange: 3, InheritScale: true), accepted.Player);
+    if (ride.Status == RideStatus.Refused) Log.Info($"no ride: {ride.Reason}");   // a new body: try again a few steps later
+});
+```
+A rider gets off with one press; `RideSeats.End(ride.Id)` ends a ride from code.
+**A tamed pet as a mount** ([api-pets.md](api-pets.md)): its body is `Pets.Get(petId)?.Body` (an `EntityRef`: capture that
+one; `Offers.Add` takes its `Id`). The ride pauses the pet's following and fighting, which start again after it; an order
+given during the ride waits.
 
 ## Damage and attack speed (dev.31.30+, dev.32.9)
 Kiln.Combat. Server or host only; read the page `docs/kiln/services/combat.md` ("Damage calculation", "Usage costs and

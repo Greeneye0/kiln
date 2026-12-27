@@ -11,7 +11,7 @@ Wiki: [dev kit](https://frostdev.io/kiln/wiki/dev-kit), [kiln](https://frostdev.
 | `kiln build [-c CONFIG] [--no-cook] [-- args]` | cooks a stale recipe first (writes cook receipts into the game folder), then builds C# or native; `--no-cook` builds without cooking |
 | `kiln cook [PATH] [--check] [--force] [--game DIR]` | every `cook.json`; `--check` exits 1 when one is needed; `--force` cooks every recipe (after a game update). dev.27+: writes cook receipts into the game it read; the tools ship with `kiln` (no `KILN_REPO` or checkout), Python 3.10+ needed. A server: `kiln cook <server>/kiln/mods/<mod> --game <server>` |
 | `kiln deploy [--server S] [--reload]` | copies into the server; hot reloads |
-| `kiln pack` | `<id>-<version>.zip`, no cooked files |
+| `kiln pack` | `<id>-<version>.zip`, no cooked files. dev.33.31+: it stops when the game would leave blocks of the mod out (`--allow-left-out` packs all the same) |
 | `kiln publish --artifact ZIP \| --project P --to github --plan FILE`, then apply and publish | dev.28+: a GitHub release in steps you confirm: a plan (the zip checked for game data, cooked files, saves and secrets, then frozen), a draft, a public release. Token from the system's credential store (`kiln publish --store-token github`) or `KILN_PUBLISH_GITHUB_TOKEN`. Only tested against recorded answers: make the first release to a repository you can delete. `docs/kiln/modding/publishing.md` |
 | `kiln updates check [--offline] [--refresh]` | dev.28+: newer versions of installed mods, from their `updates` |
 | `kiln blocks list [--mod ID]`, `kiln blocks show NAME [--programs]` | what a server's blocks became, and what went wrong |
@@ -19,6 +19,7 @@ Wiki: [dev kit](https://frostdev.io/kiln/wiki/dev-kit), [kiln](https://frostdev.
 | `kiln vfx info <name\|guid>`, `kiln skeleton player OUT.glb` | one game VFX from the catalog; the player's skeleton to weight a worn model against |
 | `kiln run [--server S] [--stop\|--restart\|--status] [--wait N]` | starts a launcher or kilnctl server; follows the log until up |
 | `kiln reload [ID]`, `kiln test [ID] [FILTER] [--exact NAME]` | through the control folder |
+| `kiln refresh-metadata <ID>\|--all` | dev.33.7+: a server re-reads mods' names, texts and icons without reloading code |
 | `kiln logs [-f] [--mod ID] [--level D\|I\|W\|E] [-n N]` | kiln.log, filtered |
 | `kiln lint [PATH…]`, `kiln debug [--dap]`, `kiln catalog status\|build\|path\|search` | below |
 
@@ -71,7 +72,8 @@ KILN001-004 are manifest checks. Build steps: KILN020/021 the layout stamp (`Gam
 `OnBoot` that throws), dev.29+ KILN036 a `[Query]` struct the server cannot reserve or an `impact/natives.json` it cannot write, KILN037 a
 hand-written native entry replaced. A mod with a `libraries` contract may refer to the platform and every Kiln
 service: KILN042 names what it may not (another mod's DLL: use its contract), dev.33.27+ KILN044 warns that the `kiln` minimum still allows a
-Kiln that refuses the services used, and KILN045 that a block names a `.spv` the mod folder lacks. dev.33.40+ KILN049 (warning) a material's PNG that is nowhere in the project, KILN050 (warning) an effect's. KILN190: no catalog, so no game-id constants. Configure in `.editorconfig`
+Kiln that refuses the services used, and KILN045 that a block names a `.spv` the mod folder lacks. dev.33.40+ KILN049 (warning) a material's PNG that is nowhere in the project, KILN050 (warning) an effect's. dev.33.34+, at `kiln pack`: KILN047 (error) a file cooked from the game's
+own models is in the package, KILN048 (warning) a glTF still holds `reference_body`. KILN190: no catalog, so no game-id constants. Configure in `.editorconfig`
 (`dotnet_diagnostic.KILN105.severity`). Don't suppress one without saying why.
 
 ## Catalogs and game ids

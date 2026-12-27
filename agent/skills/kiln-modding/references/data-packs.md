@@ -118,6 +118,20 @@ into config values (`"impactValues.ManaCost": 30`).
   `BoxColliderData` on `BlobVariant` lists), then `fields`. In C#, set `GameDataClone.CopyComponents`,
   `GameDataClone.GrowArrays`, and `GameDataArrayGrow` (`docs/kiln/services/gamedata.md`).
 
+## A buff of your own that is saved (dev.33.39+)
+A buff of your own is a clone of a game buff. It stays with a character who leaves only when the clone itself says
+`isSaved`; taking it over from the base is not enough. Saved mod buffs were tried with test players only, not yet with a
+real player's character. Stated room and slot limits: [api-content.md](api-content.md).
+```json
+{ "format": 1,
+  "buffs": { "add": [ { "guid": "c7a1e5d2-49b6-4f80-a3d1-2e6b9f0c4a58", "name": "MyMod_Frostbite", "base": "0x5f425faf",
+                        "displayName": "Frostbite", "fields": { "defaultLifeTime": 600, "isSaved": true } } ] } }
+```
+From code (`KilnServices`: `Content;Abilities`; tick thread, a running world):
+`var id = Content.Buffs.Get("MyMod_Frostbite")!.Id;` then
+`await Abilities.GrantBuff(player.Entity, id, TimeSpan.FromMinutes(10), player.Entity);`. `Abilities.IsBuffSaved(id)`
+says whether it is saved. A new GUID for every buff, never changed after release.
+
 ## Creatures section
 ```json
 { "creatures": {
