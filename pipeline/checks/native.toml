@@ -62,7 +62,7 @@ discover = ["native/**/tests/**/*_test.sh", "native/**/tests/**/run.sh", "native
             "!native/services/content/tests/registry_live_gamedata_test.sh", "!native/services/content/tests/registry_live_spells_test.sh",
             "!native/services/content/tests/registry_live_test.sh", "!native/services/content/tests/registry_proof_test.sh",
             "!native/services/content/tests/registry_stage_review_test.sh", "!native/services/content/tests/registry_stage_test.sh",
-            "!native/services/assets/tests/run.sh",
+            "!native/core/tests/test-ui-map.sh", "!native/services/assets/tests/run.sh",
             "!native/services/world/tests/run.sh", "!native/services/world/tests/world_host_test.sh",
             "!native/services/world/tests/world_ecs_test.sh", "!native/services/world/tests/lifetime_test.sh",
             # they measure time: native-timing
@@ -93,6 +93,7 @@ why      = "native suite {name}"
 # holds up the end of a run. Their files are named here and taken out of native-suites above.
 [check.native-heavy]
 discover = [
+    "native/core/tests/test-ui-map.sh",                                        # kiln.map: its programs and exe checks side by side
     "native/plugins/emf/tests/host_model_test.sh",                             # kiln-emf: a part each of what was one suite of
     "native/plugins/emf/tests/host_services_test.sh",                          # 12 minutes; run.sh there starts them all
     "native/plugins/emf/tests/conformance_test.sh",
