@@ -664,9 +664,11 @@ std::vector<const Edit*> reaching(const std::vector<const Edit*>& all, const std
 
 // What else has to know that a field of the game's data changed, as after a rule's write.
 void tell(const Record& r, const std::map<uint32_t, uint32_t>& spans) {
-#if KC_GAMEDATA
     const TType* type = resource_type(r.key.type);
     if (!type) return;
+    if (g_running)  // the player Buff room (a world's start reads everything anyway)
+        store_buff_edited(type->name == "keen::BuffType", type->name == "keen::ItemInfo" || type->name == "keen::ecs::TemplateResource");
+#if KC_GAMEDATA
     if (type->name == "keen::ItemInfo") {
         for (const Edit& e : r.edits)
             if (spans.count(e.offset) && e.size <= kSlotBytes)
@@ -680,7 +682,7 @@ void tell(const Record& r, const std::map<uint32_t, uint32_t>& spans) {
                                                     active_kind() == KILN_WORLD_SERVER, &rd);
     }
 #else
-    (void)r, (void)spans;
+    (void)spans;
 #endif
 }
 

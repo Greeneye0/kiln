@@ -1800,6 +1800,31 @@ void ten_thousand_edits() {
 }
 
 // One value is one move where its address allows it (a game thread reads the old one or the new one), and no byte beside it changes.
+// The player Buff room reads the buffs, or the templates and items that name one, again after an edit of one, and only then.
+void the_buff_room_hears_of_an_edit() {
+    in_place();
+    const KilnAssetKey k = key_of(60);
+    game(k);
+    Edits e(k);
+    const std::string was = gd::creature.name;
+    const auto moved = [&](const char* type, const std::function<void()>& change) {
+        gd::creature.name = type;
+        const uint64_t defs = store_buff_revision(false), keys = store_buff_revision(true);
+        change();
+        gd::creature.name = was;
+        return std::string(store_buff_revision(false) != defs ? "defs " : "") + (store_buff_revision(true) != keys ? "keys" : "");
+    };
+    uint64_t id = 0;
+    check(moved("keen::BuffType", [&] { id = edit(e, 24, int32_t{150}); }) == "" && id, "before the world: its start reads everything");
+    world_start();
+    check(moved("keen::BuffType", [&] { id = edit_again(e, id, 24, int32_t{160}); }) == "defs ", "a buff's field");
+    check(moved("keen::BuffType", [&] { serve(e); }) == "", "the same edit put again changes nothing");
+    check(moved("keen::BuffType", [&] { give_back(e, id); }) == "defs ", "given back");
+    check(moved("keen::ItemInfo", [&] { id = edit(e, 24, int32_t{170}); }) == "keys", "an item's field");
+    check(moved("keen::ecs::TemplateResource", [&] { give_back(e, id); }) == "keys", "a template's field");
+    check(moved("Test::Creature", [&] { id = edit(e, 24, int32_t{180}); }) == "" && id, "another type's field");
+}
+
 void moves() {
     alignas(16) uint8_t block[48];
     uint8_t from[16];
@@ -1863,6 +1888,7 @@ const Case kCases[] = {
     {"in place: nothing left behind", nothing_left_behind, true},
     {"in place: a write that does not land", a_write_that_does_not_land, true},
     {"in place: 10,000 edits", ten_thousand_edits, true},
+    {"in place: the Buff room hears of an edit", the_buff_room_hears_of_an_edit, true},
     {"one value, one move", moves, true},
 };
 }  // namespace
