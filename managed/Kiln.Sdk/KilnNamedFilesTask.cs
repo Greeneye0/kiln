@@ -49,8 +49,12 @@ public sealed class KilnNamedFiles : Microsoft.Build.Utilities.Task
             {
                 // a path starts at the mod's folder; in assets/ it may start at the file's own (assets.json, cook.json)
                 var own = name.Contains('/') ? name[..name.LastIndexOf('/')] : "";
-                Named(doc.RootElement, path => { if (!Take("", path) && own.StartsWith("assets", StringComparison.OrdinalIgnoreCase)) Take(own, path); });
-                if (name.StartsWith("blocks/", StringComparison.OrdinalIgnoreCase)) Missing(doc.RootElement, name);
+                try
+                {
+                    Named(doc.RootElement, path => { if (!Take("", path) && own.StartsWith("assets", StringComparison.OrdinalIgnoreCase)) Take(own, path); });
+                    if (name.StartsWith("blocks/", StringComparison.OrdinalIgnoreCase)) Missing(doc.RootElement, name);
+                }
+                catch (InvalidOperationException) { }  // half of a Unicode pair ("\uD800") in a text: no reader takes the file, and it ships as it is
             }
         }
 

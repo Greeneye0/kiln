@@ -30,7 +30,7 @@
       "col": 57,
       "file": "blocks/vfx.json",
       "line": 16,
-      "message": "vfx/missing.png: no such file (<case>/vfx/missing.png)",
+      "message": "vfx/missing.png: no such file (<case>/vfx/missing.png): paths start at the mod's folder; put the file there or correct the name",
       "severity": "error"
     },
     {
