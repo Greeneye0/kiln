@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder raw (shared page classification for guarded reads and writes, using only Win32 allocation metadata)
 // Whether a range of heap memory is private, read-write memory now, asked about its own pages. VirtualQuery says how far
 // a region of equal pages reaches and walks every page of it to tell: milliseconds in the game's large heap (0.55 ms in
 // 344 MB, 5.3 ms in 2.5 GB; services/raw_read_path.h), too dear for a check made per step or per call.

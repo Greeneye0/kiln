@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder raw (fault path of guarded copies, restoring the protection Windows cleared on the faulting page)
 // SEH filter for leaf loads/stores. A protection change can race a prior check. Windows
 // clears PAGE_GUARD before raising the exception, so rearm the faulting page before returning.
 #pragma once
