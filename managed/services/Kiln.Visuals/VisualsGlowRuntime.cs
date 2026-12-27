@@ -332,6 +332,7 @@ internal static unsafe partial class VisualsRuntime
         {
             var current = _glowHost.Generation(entity);
             if (current != 0 && current != previous) PurgeGlowEntity(entity);
+            if (mod is { Alive: false }) throw new InvalidOperationException("the mod is unloading");
         }
         var hasBound = false;
         var boundItem = ItemInstanceRef.None;

@@ -596,6 +596,8 @@ internal static unsafe partial class VisualsRuntime
         RequireSlotCapability(entry.Slot, nativeEntry.Mode);
         if (NeedsColors(in nativeEntry)) RequireColors();
         PurgeReplacedOverride(entity);
+        // The purge calls EffectiveChanged handlers, which can retire this owner.
+        if (mod is { Alive: false }) throw new InvalidOperationException("the mod is unloading");
 
         var rc = _host.NativeSet(owner, in nativeEntry, in colors);
         CheckNativeResult(rc, entry.Slot, api);
@@ -652,6 +654,7 @@ internal static unsafe partial class VisualsRuntime
         needs.Require();
         if (needsColors) RequireColors();
         if (hasAnyNonClear) PurgeReplacedOverride(entity);
+        if (mod is { Alive: false }) throw new InvalidOperationException("the mod is unloading");
 
         if (hasAnyNonClear || _host.NativeAvailable)
         {

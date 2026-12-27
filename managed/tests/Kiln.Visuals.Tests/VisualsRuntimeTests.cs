@@ -527,6 +527,40 @@ public sealed class VisualsRuntimeTests : IDisposable
         Assert.Equal([npc.Value], despawnIds!);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_mod_retired_by_the_purge_cannot_set_a_new_override(bool batch)
+    {
+        var npc = new EntityId(20);
+        _host.Generations[npc.Value] = 5;
+        Visuals.Set(npc, VisualOverride.Hide(VisualSlot.Head));
+        _host.Generations[npc.Value]++;
+        var mod = HostAccess.CreateContext(new ModInfo("new", "new", "1.0.0", "."), 101, ".");
+        var previous = HostAccess.Current;
+        Action<EntityId, VisualSlot> retire = (_, _) => mod.Retire();
+        Visuals.EffectiveChanged += retire;
+        try
+        {
+            _currentOwner = 101;
+            HostAccess.Current = mod;
+            var entry = VisualOverride.Hide(VisualSlot.MainHand);
+            Assert.Throws<InvalidOperationException>(() =>
+            {
+                if (batch) Visuals.Set(npc, [entry]);
+                else Visuals.Set(npc, entry);
+            });
+            Assert.False(mod.Alive);
+            Assert.Null(Visuals.Effective(npc, VisualSlot.MainHand));
+        }
+        finally
+        {
+            HostAccess.Current = previous;
+            Visuals.EffectiveChanged -= retire;
+            mod.Retire();
+        }
+    }
+
     [Fact]
     public void An_override_for_the_new_entity_before_the_poll_survives_it()
     {
