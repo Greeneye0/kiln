@@ -1129,6 +1129,14 @@ size_t registry_entries_adopt(RegistryLive* target, const std::vector<FrontEndEn
         if (in.result.refused.size() >= in.pre_refused.size() &&
             std::equal(in.pre_refused.begin(), in.pre_refused.end(), in.result.refused.begin(), refusal_eq)) {
             pre_already_present = true;
+            // A failed boot or text write can have erased a composed field. Its refusal may be
+            // the only row, indistinguishable from a stage prefix by position alone.
+            for (const auto& pr : in.pre_refused)
+                if (std::any_of(in.mods.begin(), in.mods.end(), [&](const auto& m) { return m.id == pr.mod; })) {
+                    can_incremental = false;
+                    fallback_reason = "outside refusal for a composing mod";
+                    break;
+                }
         } else {
             for (const auto& pr : in.pre_refused)
                 if (std::any_of(in.result.refused.begin(), in.result.refused.end(), [&](const auto& r) { return refusal_eq(r, pr); })) {

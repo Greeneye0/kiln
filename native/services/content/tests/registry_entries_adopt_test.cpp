@@ -735,6 +735,23 @@ void test_targeted(const std::shared_ptr<const registry::Schema>& schema) {
                      {{false, KILN_CONTENT_ITEMS, mk_guid(0xf3, 1), "fe.copy", "wood", "fe", "NewContent.Register"}}, -1);
     }
 
+    // The boot writer drops a failed edit and records it outside compose. With no prior refusal the
+    // failure looks just like a prepended refusal, but the prior fields have changed.
+    {
+        RegistryLive in = make_base_live(schema);
+        ModInput m; m.id = "failed";
+        m.batches = {mk_batch(*schema, m.id, "alter", {
+            {{"registry", "items"}, {"select", "game:wood"}, {"field", "bootOnly"}, {"op", 12}},
+        })};
+        in.mods = {m};
+        init_stage_result(in);
+        check(in.result.fields.erase({"items", "game:wood", "bootOnly"}) == 1, "boot edit present before failed write");
+        in.pre_refused.push_back({m.id, m.batches.front().source, Stage::Alter, 0, "boot write failed", "", "items", "game:wood", "bootOnly"});
+        in.result.refused = in.pre_refused;
+        verify_adopt("prior boot failure", in,
+                     {{false, KILN_CONTENT_ITEMS, mk_guid(0xf5, 1), "fe.copy", "wood", "fe", "NewContent.Register"}}, -1);
+    }
+
     // T10: Verified fallback cases (must take fallback AND still equal full compose!)
     {
         // T10a: existing edit references adopted entry (check_references un-refuses it!)
