@@ -25,6 +25,11 @@ namespace kemf {
 namespace {
 using json = nlohmann::json;
 constexpr size_t kManifestLimit = 1u << 20, kAllManifests = 8u << 20, kRequestLimit = 256u << 10;
+// One request to the renderer holds at most 32 pictures and 32 million output pixels (gpl/kiln-eml portrait_export.rs
+// MAX_ITEMS, MAX_PIXELS): a longer list goes in several requests, one after another in the same start. The renderer's
+// cache holds 128 pictures (cache_budget): more are never asked for.
+constexpr size_t kRequestItems = 32, kMostPictures = 128;
+constexpr uint64_t kRequestPixels = 32ull * 1024 * 1024;
 #ifdef KEMF_PORTRAIT_TEST
 PortraitDrawFn g_draw = nullptr;
 #endif
@@ -137,16 +142,24 @@ PortraitDrawFn renderer() {
     return h ? reinterpret_cast<PortraitDrawFn>(GetProcAddress(h, "kiln_eml_portraits")) : nullptr;
 #endif
 }
-json wanted() {
+// The pictures the selected mods list, in order: at most kMostPictures from 4096 entries in 128 mod.json files of 8 MiB
+// in all. What a limit leaves out is counted for the log (entries; mods whose list was not read).
+struct Wanted {
     json items = json::array();
+    size_t left_out = 0, mods_left_out = 0;
+};
+Wanted wanted() {
+    Wanted w;
+    json &items = w.items;
     std::set<std::string> keys;
     size_t total = 0, manifests = 0, entries = 0;
-    uint64_t pixels = 0;
     for (const auto &m : g_mods) {
         if ((m->status != EMF_MOD_PENDING && m->status != EMF_MOD_SCRIPT) || !m->enabled)
             continue;
-        if (++manifests > 128 || total >= kAllManifests || items.size() == 32 || entries >= 4096)
-            break;
+        if (++manifests > 128 || total >= kAllManifests || entries >= 4096) {
+            ++w.mods_left_out;
+            continue;
+        }
         if (!regular(m->folder, true))
             continue;
         std::string text;
@@ -162,10 +175,10 @@ json wanted() {
         if (!manifest.is_object() || !manifest.contains("portraits") || !manifest["portraits"].is_array())
             continue;
         for (const auto &entry : manifest["portraits"]) {
-            if (++entries > 4096)
-                break;
-            if (items.size() == 32)
-                break;
+            if (++entries > 4096) {
+                ++w.left_out;
+                continue;
+            }
             try {
                 if (!entry.is_object())
                     continue;
@@ -191,20 +204,23 @@ json wanted() {
                 const int frames = integer("frames", 24), size = integer("size", 256);
                 if (frames < 1 || frames > 64 || size < 8 || size > 512)
                     continue;
-                const uint64_t cost = static_cast<uint64_t>(frames) * size * size;
-                if (pixels + cost > 32ull * 1024 * 1024)
+                if (items.size() == kMostPictures) {
+                    ++w.left_out;
                     continue;
+                }
                 json p = {{"key", key}, {"frames", frames}, {"size", size}};
                 p[t.empty() ? "model" : "template"] = t.empty() ? model : t;
                 items.push_back(std::move(p));
                 keys.insert(lower(key));
-                pixels += cost;
             } catch (...) {
                 continue;
             }
         }
     }
-    return items;
+    return w;
+}
+uint64_t pixels_of(const json &item) {
+    return static_cast<uint64_t>(item["frames"].get<int>()) * item["size"].get<int>() * item["size"].get<int>();
 }
 // The picture as the renderer left it: its index.json (size, time) and whether every frame file is there. Compared to
 // the facts saved after the last run; a picture changed or removed since then is handed to the renderer again.
@@ -250,9 +266,12 @@ std::string cache_token(const std::filesystem::path &cache) {
 struct Job {
     PortraitDrawFn draw;
     std::filesystem::path memory, cache;
-    std::string stamp, request;
-    json ask;
+    std::string stamp;
+    std::vector<std::string> requests; // in order, each within one request's limits
+    std::vector<json> asks;            // the pictures of each request
     std::set<std::string> failed;
+    json current;                      // key -> facts of the pictures that are up to date (kept, then drawn)
+    size_t kept = 0;                   // pictures current before any request
 };
 std::mutex g_work_mu;
 std::condition_variable g_work_cv;
@@ -268,13 +287,8 @@ constexpr int g_wait_ms = 120000;
 
 std::atomic<void (*)()> g_when_drawn{nullptr}; // portraits_when_drawn
 
-void finish_job() {
-    {
-        std::lock_guard lock(g_work_mu);
-        g_working = false;
-        g_pending.clear();
-    }
-    g_work_cv.notify_all();
+// The loader of the image handles handed out while their pictures were being drawn (portraits_when_drawn).
+void run_loader() {
     if (const auto fn = g_when_drawn.load()) {
         try {
             fn();
@@ -284,7 +298,39 @@ void finish_job() {
     }
 }
 
-void draw_job(Job &job) {
+// A request is over: its pictures are drawn (or not), so nobody waits for them any longer and their handles load now,
+// before the next request is drawn.
+void request_done(const json &ask) {
+    {
+        std::lock_guard lock(g_work_mu);
+        for (const auto &i : ask)
+            g_pending.erase(lower(i["key"].get<std::string>()));
+    }
+    g_work_cv.notify_all();
+    run_loader();
+}
+
+// The job is over. Pictures of requests a refusal left unsent are not drawn this start: their handles load too.
+void finish_job() {
+    bool unsent = false;
+    {
+        std::lock_guard lock(g_work_mu);
+        g_working = false;
+        unsent = !g_pending.empty();
+        g_pending.clear();
+    }
+    g_work_cv.notify_all();
+    if (unsent)
+        run_loader();
+}
+
+enum class Outcome { done, again, refused };
+
+// One request to the renderer. done: its answers are in job.failed and job.current; again: a refusal for this start
+// only (the cache busy or unreadable); refused: a lasting refusal of the whole request (said in the log, remembered).
+Outcome draw_request(Job &job, size_t index, size_t *drawn, size_t *current, size_t unsent) {
+    const std::string &request = job.requests[index];
+    const json &ask = job.asks[index];
     std::vector<char> reply(1u << 20);
     size_t written = 0;
     int32_t rc = -1;
@@ -294,7 +340,7 @@ void draw_job(Job &job) {
         std::vector<char> *reply;
         size_t *written;
         int32_t *result;
-    } call{job.draw, &job.request, &reply, &written, &rc};
+    } call{job.draw, &request, &reply, &written, &rc};
     unsigned long code = 0;
     uintptr_t address = 0;
     const bool ok = seh_call(
@@ -324,38 +370,30 @@ void draw_job(Job &job) {
     if (status == kCacheBusy ||
         (status == kBadRequest && message.rfind("another portrait generator", 0) == 0)) {
         logf(KILN_LOG_WARN, "EMF portraits: another generator holds the cache this start; retrying next time");
-        return;
+        return Outcome::again;
     }
     // An I/O error on the cache (a sharing violation, a drive briefly gone) is transient too: nothing is remembered. A
     // kiln-eml without code 7 reports it as code 2 with the OS error text ("... (os error N)").
     if (status == kCacheIo || (status == kBadRequest && message.find("(os error ") != std::string::npos)) {
         logf(KILN_LOG_WARN, "EMF portraits: could not read the picture cache this start (%s); retrying next time",
              message.c_str());
-        return;
+        return Outcome::again;
     }
     // A lasting refusal of the whole request (a full cache, an entry the renderer will not touch): said once here, and
     // remembered while the inputs and the cache's folders stay as they are. The user who cleans the cache gets a retry.
     if (status == kCacheFull || status == kBadRequest) {
         if (status == kCacheFull)
             logf(KILN_LOG_WARN,
-                 "EMF portraits: the picture cache is full (%s); delete unused folders in %s to draw new pictures",
-                 message.c_str(), path_utf8(job.cache).c_str());
+                 "EMF portraits: the picture cache is full (%s); delete unused folders in %s to draw new pictures; %zu "
+                 "picture(s) not drawn this start",
+                 message.c_str(), path_utf8(job.cache).c_str(), unsent);
         else
             logf(KILN_LOG_WARN, "EMF portraits: the renderer refused the request (%s); not asked again until the inputs or "
-                                "the folders in %s change",
-                 message.c_str(), path_utf8(job.cache).c_str());
-        const json blocked = {{"format", 1},
-                              {"stamp", job.stamp},
-                              {"failed", job.failed},
-                              {"current", json::object()},
-                              {"blocked", cache_token(job.cache)}};
-        if (!save_attempts(job.memory, blocked.dump() + "\n"))
-            logf(KILN_LOG_WARN, "EMF portraits: could not save attempt memory");
-        return;
+                                "the folders in %s change; %zu picture(s) not drawn this start",
+                 message.c_str(), path_utf8(job.cache).c_str(), unsent);
+        return Outcome::refused;
     }
-    size_t drawn = 0, current = 0;
-    json pictures = json::object();
-    for (const auto &i : job.ask) {
+    for (const auto &i : ask) {
         const auto key = i["key"].get<std::string>();
         bool good = false;
         if (valid)
@@ -363,8 +401,8 @@ void draw_job(Job &job) {
                 if (a.is_object() && a.value("key", std::string{}) == key) {
                     const auto st = a.value("status", std::string{});
                     good = st == "drawn" || st == "current";
-                    drawn += st == "drawn";
-                    current += st == "current";
+                    *drawn += st == "drawn";
+                    *current += st == "current";
                     break;
                 }
             }
@@ -372,15 +410,40 @@ void draw_job(Job &job) {
             job.failed.erase(key);
             json f = picture_fact(job.cache / to_wide(key), i["frames"].get<int>());
             if (!f.is_null())
-                pictures[key] = std::move(f);
+                job.current[key] = std::move(f);
         } else
             job.failed.insert(key);
     }
-    json next = {{"format", 1}, {"stamp", job.stamp}, {"failed", job.failed}, {"current", pictures}};
+    return Outcome::done;
+}
+
+// The requests one after another. A refusal ends the job: for a moment (the cache busy) nothing more is asked this start;
+// a lasting one (the cache full, an entry the renderer refuses) is remembered with the cache's folders, as before. What
+// the requests before it drew is kept either way, so the next start asks only for what is still missing.
+void draw_job(Job &job) {
+    size_t drawn = 0, current = 0, sent = 0, done = 0, unsent = 0;
+    Outcome outcome = Outcome::done;
+    for (const auto &ask : job.asks)
+        unsent += ask.size();
+    for (size_t r = 0; r < job.requests.size() && outcome == Outcome::done; ++r) {
+        outcome = draw_request(job, r, &drawn, &current, unsent);
+        ++sent;
+        if (outcome == Outcome::done) {
+            ++done;
+            unsent -= job.asks[r].size();
+        }
+        request_done(job.asks[r]);
+    }
+    if (outcome == Outcome::again && done == 0)
+        return; // nothing drawn: nothing to remember, the next start asks again
+    json next = {{"format", 1}, {"stamp", job.stamp}, {"failed", job.failed}, {"current", job.current}};
+    if (outcome == Outcome::refused)
+        next["blocked"] = cache_token(job.cache);
     if (!save_attempts(job.memory, next.dump() + "\n"))
         logf(KILN_LOG_WARN, "EMF portraits: could not save attempt memory");
-    logf(KILN_LOG_INFO, "EMF portraits: %zu drawn, %zu current, %zu unavailable (offline CPU renderer)", drawn, current,
-         job.failed.size());
+    if (outcome == Outcome::done)
+        logf(KILN_LOG_INFO, "EMF portraits: %zu drawn, %zu current, %zu unavailable in %zu request(s) (offline CPU renderer)",
+             drawn, current + job.kept, job.failed.size(), sent);
 }
 
 void run_job(Job &job) {
@@ -413,7 +476,13 @@ void prepare() {
             }
         }
     }
-    json items = wanted();
+    Wanted w = wanted();
+    if (w.left_out || w.mods_left_out)
+        logf(KILN_LOG_WARN,
+             "EMF portraits: %zu entries left out and %zu mod list(s) not read (at most %zu pictures from 4096 entries in "
+             "128 mod.json files, 8 MiB in all)",
+             w.left_out, w.mods_left_out, kMostPictures);
+    json items = std::move(w.items);
     if (items.empty())
         return;
     const auto draw = renderer();
@@ -472,28 +541,29 @@ void prepare() {
         if (old.contains("blocked") && old["blocked"].is_string())
             blocked = old["blocked"].get<std::string>();
     }
-    json ask = json::array();
-    for (const auto &i : items)
-        if (!failed.contains(i["key"].get<std::string>()))
-            ask.push_back(i);
-    if (ask.empty()) {
-        logf(KILN_LOG_INFO, "EMF portraits: remembered %zu unavailable picture(s); inputs unchanged", failed.size());
-        return;
-    }
-    // The cheap up-to-date check: same inputs (stamp) and every picture's index and frames as this planner last saw
-    // them. Then the renderer, which opens the game's archives, is not called at all.
-    bool all_current = true;
-    for (const auto &i : ask) {
+    // The cheap up-to-date check: same inputs (stamp) and a picture's index and frames as this planner last saw them.
+    // Only the other pictures go to the renderer, which opens the game's archives; with none it is not called at all.
+    json ask = json::array(), kept = json::object();
+    size_t remembered = 0;
+    for (const auto &i : items) {
         const auto key = i["key"].get<std::string>();
-        if (!current.contains(key) || current[key].is_null() ||
-            current[key] != picture_fact(cache / to_wide(key), i["frames"].get<int>())) {
-            all_current = false;
-            break;
+        if (failed.contains(key)) {
+            ++remembered;
+            continue;
         }
+        if (current.contains(key) && !current[key].is_null() &&
+            current[key] == picture_fact(cache / to_wide(key), i["frames"].get<int>())) {
+            kept[key] = current[key];
+            continue;
+        }
+        ask.push_back(i);
     }
-    if (all_current) {
-        logf(KILN_LOG_INFO, "EMF portraits: %zu picture(s) current, %zu remembered unavailable; inputs unchanged",
-             ask.size(), failed.size());
+    if (ask.empty()) {
+        if (kept.empty())
+            logf(KILN_LOG_INFO, "EMF portraits: remembered %zu unavailable picture(s); inputs unchanged", remembered);
+        else
+            logf(KILN_LOG_INFO, "EMF portraits: %zu picture(s) current, %zu remembered unavailable; inputs unchanged",
+                 kept.size(), remembered);
         return;
     }
     if (!blocked.empty() && blocked == cache_token(cache)) {
@@ -502,16 +572,35 @@ void prepare() {
              path_utf8(cache).c_str());
         return;
     }
-    const std::string request = json({{"game_dir", path_utf8(P.game)},
-                                      {"file_name", "enshrouded"},
-                                      {"cache_dir", path_utf8(cache)},
-                                      {"items", ask}})
-                                    .dump();
-    if (request.size() > kRequestLimit || stamp.size() > kRequestLimit / 2)
+    if (stamp.size() > kRequestLimit / 2)
         return;
+    // Requests in list order, each within the renderer's limits (a single picture always fits: 64 x 512 x 512 pixels).
+    std::vector<json> asks;
+    uint64_t pixels = 0;
+    for (auto &i : ask) {
+        if (asks.empty() || asks.back().size() == kRequestItems || pixels + pixels_of(i) > kRequestPixels) {
+            asks.push_back(json::array());
+            pixels = 0;
+        }
+        pixels += pixels_of(i);
+        asks.back().push_back(std::move(i));
+    }
+    std::vector<std::string> requests;
+    for (const auto &a : asks) {
+        requests.push_back(json({{"game_dir", path_utf8(P.game)},
+                                 {"file_name", "enshrouded"},
+                                 {"cache_dir", path_utf8(cache)},
+                                 {"items", a}})
+                               .dump());
+        if (requests.back().size() > kRequestLimit)
+            return;
+    }
     // Drawing reads the game's archives and can take seconds: it runs on its own thread so the game's start goes on.
-    // image_load("portrait:<key>") of a picture still being drawn waits for it (portraits_wait).
-    auto job = std::make_shared<Job>(Job{draw, memory, cache, stamp, request, std::move(ask), std::move(failed)});
+    // image_load("portrait:<key>") of a picture still being drawn waits for it (portraits_wait), until its request is
+    // done, within one deadline for all the requests together.
+    const size_t kept_count = kept.size();
+    auto job = std::make_shared<Job>(Job{draw, memory, cache, stamp, std::move(requests), std::move(asks),
+                                         std::move(failed), std::move(kept), kept_count});
     {
         std::lock_guard lock(g_work_mu);
         if (g_working)
@@ -520,8 +609,9 @@ void prepare() {
         g_boot_thread = std::this_thread::get_id();
         g_deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(g_wait_ms);
         g_pending.clear();
-        for (const auto &i : job->ask)
-            g_pending.insert(lower(i["key"].get<std::string>()));
+        for (const auto &a : job->asks)
+            for (const auto &i : a)
+                g_pending.insert(lower(i["key"].get<std::string>()));
     }
     try {
         std::thread([job] { run_job(*job); }).detach();
@@ -543,8 +633,9 @@ bool portraits_drawing(const std::string &key) {
 }
 void portraits_when_drawn(void (*fn)()) { g_when_drawn.store(fn); }
 bool portraits_wait(const std::string &key) {
+    const std::string k = lower(key);
     std::unique_lock lock(g_work_mu);
-    if (!g_working || !g_pending.contains(lower(key)))
+    if (!g_working || !g_pending.contains(k))
         return true;
     // Only the thread that started the drawing waits: it would have drawn the picture itself before, so a mod that loads
     // its pictures while it starts gets them. Any other thread (tick, render, a mod's own) is never held up: this
@@ -552,7 +643,7 @@ bool portraits_wait(const std::string &key) {
     if (std::this_thread::get_id() != g_boot_thread)
         return false;
     // bounded for all calls together: a renderer that hangs must not hold the start for 120 s per call
-    if (g_work_cv.wait_until(lock, g_deadline, [] { return !g_working; }))
+    if (g_work_cv.wait_until(lock, g_deadline, [&] { return !g_working || !g_pending.contains(k); }))
         return true;
     static bool said = false;
     if (!std::exchange(said, true))
