@@ -282,6 +282,7 @@ def _client_only(root: str, top: set[str], read: Any, inner: str) -> bool:
         "kiln/mods/": ("kiln.mod.json",),
         "kiln/native/": ("kiln.native.json", "native.json"),
         "greeneye/": ("mod.json",),
+        "emf/mods/": ("mod.json",),
     }.get(root, ())
     for name in names:
         if name not in top:
@@ -789,6 +790,11 @@ def _source_plan(src_path: Path, explicit_root: str | None) -> tuple[str, Any]:
                 if data is not None and is_greeneye_loader(data):
                     return ("skip", GREENEYE_LOADER_WHY)
                 return ("file", (_assert_allowed_mod_dest(f"kiln/plugins/{dest_name}"), strip_prefix))
+            if mode == "emf/mods":
+                mod_rel = f"{strip_prefix}/mod.json" if strip_prefix else "mod.json"
+                doc = _json_doc(_zip_reader(src_path)(mod_rel, MAX_MANIFEST_READ))
+                if doc is not None and str(doc.get("side") or "").strip().lower() == "client":
+                    return ("skip", CLIENT_ONLY_WHY)
             return ("zip", (_assert_allowed_mod_dest(f"{mode}/{dest_name}"), strip_prefix))
         return ("skip", "unsupported file extension")
     if src_path.is_dir():
@@ -801,6 +807,10 @@ def _source_plan(src_path: Path, explicit_root: str | None) -> tuple[str, Any]:
         root = _classify_folder(src_path, explicit_root)
         if root is None:
             return ("skip", "no recognized mod manifest")
+        if root == "emf/mods" and (src_path / "mod.json").is_file():
+            doc = _json_doc(_folder_reader(src_path)("mod.json", MAX_MANIFEST_READ))
+            if doc is not None and str(doc.get("side") or "").strip().lower() == "client":
+                return ("skip", CLIENT_ONLY_WHY)
         return ("dir", _assert_allowed_mod_dest(f"{root}/{name}"))
     return ("skip", "not a file or folder")
 

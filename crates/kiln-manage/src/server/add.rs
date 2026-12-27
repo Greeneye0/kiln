@@ -482,7 +482,16 @@ pub(super) fn plan_one(dirs: &DataDirs, server: &Path, copies: &control::EngineC
         };
         return refuse(item, why);
     }
-    if rec.side == Some(Side::Client) {
+    let side = rec.side.or_else(|| {
+        (r.kind == ModKind::Emf)
+            .then(|| crate::library::path_of(dirs, r).ok())
+            .flatten()
+            .and_then(|dir| crate::engine_mods::manifest_side(&dir).0)
+    });
+    if item.side.is_none() {
+        item.side = side;
+    }
+    if side == Some(Side::Client) {
         item.client_only = true;
         let why = if r.kind == ModKind::Native {
             "Made for the game client only (its native.json says side \"client\"; a DLL dropped without a native.json counts as one): a dedicated server does not run it."

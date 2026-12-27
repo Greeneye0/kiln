@@ -10,7 +10,7 @@
 //!    own root without changing where EML packs go.
 
 use kiln_manage::library::{self, LibraryRef};
-use kiln_manage::manifest::ModKind;
+use kiln_manage::manifest::{ModKind, Side};
 use kiln_manage::paths::DataDirs;
 use kiln_manage::pe::build_test_dll;
 use kiln_manage::server::add::{self, AddAction, AddOptions, LiveApply};
@@ -466,6 +466,53 @@ fn kilnpack_and_format1_modpack_include_emf_mods() {
     // Format-1 server modpack includes EMF mod with clients: "mod"
     let required = modpack::required(&server).unwrap();
     assert!(required.iter().any(|m| m.kind == Some(ModKind::Emf) && m.id == "tamer"), "{required:#?}");
+}
+
+// ----------------------------------------------------------------------------- Point 2
+
+#[test]
+fn client_only_emf_mods_stay_out_of_servers_fresh_and_legacy() {
+    let t = tmp("client-only");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let server = t.0.join("server");
+    let inst = instance(&server);
+
+    let hud = emf_lua_mod(&t.0, "hud-emf", "hud_emf", "1.0.0", r#""side":"client""#);
+    let hud_upper = emf_lua_mod(&t.0, "hud-upper", "hud_upper", "1.0.0", r#""side":"CLIENT""#);
+    let srv_only = emf_lua_mod(&t.0, "srv-emf", "srv_emf", "1.0.0", r#""side":"server""#);
+    let both = emf_lua_mod(&t.0, "both-emf", "both_emf", "1.0.0", r#""side":"both""#);
+    let omitted = emf_lua_mod(&t.0, "plain-emf", "plain_emf", "1.0.0", "");
+
+    let plan = add::plan_paths(&dirs, &inst, &[hud, hud_upper, srv_only, both, omitted], &mut NoProgress).unwrap();
+
+    for id in ["hud_emf", "hud_upper"] {
+        let item = plan.items.iter().find(|i| i.entry.kind == ModKind::Emf && i.entry.id == id).unwrap();
+        assert_eq!((item.action, item.client_only, item.side), (AddAction::Refused, true, Some(Side::Client)), "{item:#?}");
+        assert!(item.reason.as_deref().unwrap_or("").contains("game client only"), "{item:#?}");
+        assert_eq!(item.profile_entry.as_ref(), Some(&item.entry), "client-only EMF offered to profile");
+        // Verify Library record itself stored side: Client
+        let rec = library::record(&dirs, &item.entry).unwrap();
+        assert_eq!(rec.side, Some(Side::Client), "{id}");
+    }
+    for id in ["srv_emf", "both_emf", "plain_emf"] {
+        let item = plan.items.iter().find(|i| i.entry.kind == ModKind::Emf && i.entry.id == id).unwrap();
+        assert_eq!((item.action, item.client_only), (AddAction::New, false), "{item:#?}");
+    }
+
+    // Legacy Library record (imported before 33.40 with side: None) whose mod.json has "side": "client" is STILL refused
+    let hud_ref = plan.items.iter().find(|i| i.entry.id == "hud_emf").unwrap().entry.clone();
+    let lib_dir = library::path_of(&dirs, &hud_ref).unwrap();
+    let mut rec_path = lib_dir.into_os_string();
+    rec_path.push(".json");
+    let rec_path = PathBuf::from(rec_path);
+    let mut rec_json: serde_json::Value = serde_json::from_slice(&std::fs::read(&rec_path).unwrap()).unwrap();
+    rec_json.as_object_mut().unwrap().remove("side");
+    std::fs::write(&rec_path, serde_json::to_vec_pretty(&rec_json).unwrap()).unwrap();
+    assert_eq!(library::record(&dirs, &hud_ref).unwrap().side, None);
+
+    let legacy_plan = add::plan_refs(&dirs, &server, &[hud_ref], false).unwrap();
+    assert_eq!((legacy_plan[0].action, legacy_plan[0].client_only, legacy_plan[0].side), (AddAction::Refused, true, Some(Side::Client)), "{legacy_plan:#?}");
+    assert!(legacy_plan[0].reason.as_deref().unwrap_or("").contains("game client only"));
 }
 
 // ----------------------------------------------------------------------------- Point 5

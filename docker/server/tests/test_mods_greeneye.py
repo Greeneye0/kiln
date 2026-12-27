@@ -271,6 +271,30 @@ class UniversalPackageTests(unittest.TestCase):
             self.assertEqual((r["ok"], r["why"]), (False, "invalid"))
             self.assertIn(mods_sync.CLIENT_ONLY_WHY, r["error"])
 
+    def test_client_only_emf_mod_stays_out_of_server(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            m = _Mods(Path(td))
+            client_emf = {"mod.json": json.dumps({"id": "hud_emf", "version": "1.0.0", "emf": 14, "main": "main.lua", "side": "client"}).encode(),
+                          "main.lua": b"return {}\n"}
+            server_emf = {"mod.json": json.dumps({"id": "srv_emf", "version": "1.0.0", "emf": 14, "main": "main.lua", "side": "server"}).encode(),
+                          "main.lua": b"return {}\n"}
+            write_zip(m.mods / "hud_emf.zip", client_emf, top="hud_emf")
+            write_tree(m.mods / "hud_dir", client_emf)
+            write_zip(m.mods / "srv_emf.zip", server_emf, top="srv_emf")
+            res = m.sync()
+            self.assertEqual(res["synced"], ["emf/mods/srv_emf"])
+            self.assertTrue(any(s.startswith(f"hud_emf.zip: {mods_sync.CLIENT_ONLY_WHY}") for s in res["skipped"]), res["skipped"])
+            self.assertTrue(any(s.startswith(f"hud_dir: {mods_sync.CLIENT_ONLY_WHY}") for s in res["skipped"]), res["skipped"])
+            self.assertFalse((m.server / "emf" / "mods" / "hud_emf").exists())
+            self.assertFalse((m.server / "emf" / "mods" / "hud_dir").exists())
+            # Also skipped inside a game-folder layout package
+            bundle = universal_files("deshrouded", side="both")
+            bundle.update({f"emf/mods/hud_emf/{k}": v for k, v in client_emf.items()})
+            write_zip(m.mods / "bundle.zip", bundle)
+            res2 = m.sync()
+            self.assertFalse((m.server / "emf" / "mods" / "hud_emf").exists())
+            self.assertTrue(any("emf/mods/hud_emf" in n and mods_sync.CLIENT_ONLY_WHY in n for n in res2["leftOut"]), res2["leftOut"])
+
 
 class ControlPortUploadTests(unittest.TestCase):
     def test_the_launcher_s_library_upload_lands_in_greeneye(self) -> None:

@@ -255,6 +255,26 @@ pub fn manifest_json(folder: &Path) -> Option<serde_json::Value> {
     ["mod.json", "flame.json", "shroudtopia.json"].iter().find_map(|f| read_json(&folder.join(f)))
 }
 
+/// The explicit `side` and `clients` fields from a mod folder's `mod.json`, ASCII case-insensitive.
+pub(crate) fn manifest_side(folder: &Path) -> (Option<Side>, Option<Clients>) {
+    let Some(v) = read_json(&folder.join("mod.json")) else {
+        return (None, None);
+    };
+    let side = v.get("side").and_then(|s| s.as_str()).and_then(|s| match s.trim().to_ascii_lowercase().as_str() {
+        "client" => Some(Side::Client),
+        "server" => Some(Side::Server),
+        "both" => Some(Side::Both),
+        _ => None,
+    });
+    let clients = v.get("clients").and_then(|s| s.as_str()).and_then(|s| match s.trim().to_ascii_lowercase().as_str() {
+        "none" => Some(Clients::None),
+        "kiln" => Some(Clients::Kiln),
+        "mod" => Some(Clients::Mod),
+        _ => None,
+    });
+    (side, clients)
+}
+
 fn side_of(kind: ModKind, folder: &Path) -> (Side, Clients) {
     let (mut side, mut clients) = default_side(kind);
     if matches!(kind, ModKind::Shroudlink | ModKind::Ember | ModKind::Dllmod) {
@@ -280,19 +300,12 @@ fn side_of(kind: ModKind, folder: &Path) -> (Side, Clients) {
             clients = Clients::None;
         }
     }
-    if let Some(v) = read_json(&folder.join("mod.json")) {
-        match v.get("side").and_then(|s| s.as_str()) {
-            Some("client") => side = Side::Client,
-            Some("server") => side = Side::Server,
-            Some("both") => side = Side::Both,
-            _ => {}
-        }
-        match v.get("clients").and_then(|s| s.as_str()) {
-            Some("none") => clients = Clients::None,
-            Some("kiln") => clients = Clients::Kiln,
-            Some("mod") => clients = Clients::Mod,
-            _ => {}
-        }
+    let (m_side, m_clients) = manifest_side(folder);
+    if let Some(s) = m_side {
+        side = s;
+    }
+    if let Some(c) = m_clients {
+        clients = c;
     }
     (side, clients)
 }

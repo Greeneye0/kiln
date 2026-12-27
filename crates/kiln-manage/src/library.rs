@@ -3493,6 +3493,7 @@ fn import_item(dirs: &DataDirs, d: &Detected, src: &Path, base_real: &Path, from
                 ModKind::Native => crate::manifest::read_native(&work)
                     .map(|m| (Some(m.side), Some(m.clients.unwrap_or(Clients::default_for(m.side)))))
                     .unwrap_or((None, None)),
+                ModKind::Emf => crate::engine_mods::manifest_side(&work),
                 _ => (None, None),
             };
             let version = if semverish(&version) { version.trim().to_string() } else { fallback_version(&version) };
