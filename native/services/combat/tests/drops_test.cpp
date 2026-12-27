@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "../../world/entity_changes.h"
+#include "../../world/tests/placement_origins_fixture.h"
 #include "../drops_core.h"
 
 using namespace kc::drops;
@@ -150,15 +151,18 @@ struct SimWorld {
     };
 
     kw::entity_changes::Log feed;
-    std::map<uint32_t, Ent> ents;  // ascending ID order = deterministic full-scan truth
+    std::map<uint32_t, Ent> ents;  // slot order selected by reverse_map
 
     // Per-scan call counters for the tracker under test
+    bool reverse_map = false;
+    bool fail_batch = false, mismatch = false;
+    uint32_t batches = 0, batch_rows = 0;
     uint32_t find_calls = 0;
     uint32_t comp_calls = 0;
     uint32_t pos_calls = 0;
     uint32_t read_calls = 0;
 
-    void reset_counters() { find_calls = comp_calls = pos_calls = read_calls = 0; }
+    void reset_counters() { batches = batch_rows = find_calls = comp_calls = pos_calls = read_calls = 0; }
 
     void start_feed() { feed.start(); }
     void stop_feed() { feed.stop(); }
@@ -193,7 +197,40 @@ struct SimWorld {
         out.clear();
         for (const auto& [id, e] : ents)
             if (e.destroy_on_loot) out.push_back(id);
+        if (reverse_map) std::reverse(out.begin(), out.end());
         return true;
+    }
+    static KilnVec3 stored(KilnVec3 p) {
+        auto fixed = [](double x) { return static_cast<int64_t>(x * 4294967296.0) / 4294967296.0; };
+        return {fixed(p.x), fixed(p.y), fixed(p.z)};
+    }
+    // Drive the production column walker with a real bitmap, records, component bits and transform rows.
+    bool positions(KilnWorldOriginRow* rows, uint32_t capacity, uint32_t* count) {
+        ++batches;
+        using namespace origin_fixture;
+        BigWorld map(static_cast<uint32_t>(ents.size()));
+        constexpr uint32_t required = 89;
+        auto no_loot = map.with;
+        put<uint64_t>(map.with.data(), 8, uint64_t{1} << (required - 64));
+        put<uint64_t>(map.without.data(), 8, uint64_t{1} << (required - 64));
+        uint32_t next = 0;
+        for (const auto& [id, e] : ents) {
+            const uint32_t i = reverse_map ? map.count - 1 - next : next;
+            ++next;
+            map.keys[map.slot_of(i)] = id;
+            auto* rec = map.records.data() + size_t{i} * BigWorld::kRecord;
+            put<uint32_t>(rec, map.layout.entity_id, id);
+            put<uintptr_t>(rec, map.layout.entity_layout,
+                address_of(!e.destroy_on_loot ? no_loot : e.placed ? map.with : map.without));
+            map.position(i, e.pos.x, e.pos.y, e.pos.z);
+        }
+        using namespace kw::placement;
+        FilteredRows filter{required, rows, capacity};
+        auto a = kw::placement::scan<Timer, true>(map.world(), map.layout, {}, {}, Timer::time_point::max(), &filter);
+        batch_rows += a.rows;
+        *count = a.rows;
+        if (mismatch && a.rows) rows[0].entity = 42;
+        return !fail_batch && a.status == KILN_WORLD_ORIGIN_CLEAR;
     }
     bool has_destroy_on_loot(uint32_t id) {
         ++comp_calls;
@@ -204,7 +241,7 @@ struct SimWorld {
         ++pos_calls;
         auto it = ents.find(id);
         if (it == ents.end() || !it->second.placed) return false;
-        *out = it->second.pos;
+        *out = stored(it->second.pos);
         return true;
     }
     bool is_loot(uint32_t id) const {
@@ -227,8 +264,13 @@ struct SimWorld {
             if (!e.destroy_on_loot) continue;
             ++reads;
             if (!e.placed) continue;
-            if (LootTracker::near_any(e.pos, watched, 16.0)) out.emplace_back(id, e.pos);
+            for (const auto& [corpse, at] : watched)
+                if (within_4m(stored(e.pos), at)) {
+                    out.emplace_back(id, stored(e.pos));
+                    break;
+                }
         }
+        if (reverse_map) std::reverse(out.begin(), out.end());
         if (oracle_pos) *oracle_pos = reads;
     }
 };
@@ -324,15 +366,15 @@ static void tracker_matches_full_scan_and_skips_far_props() {
     step_and_compare(&ev, &or_finds, &or_pos);
     CHECK(w.find_calls == 1 && w.pos_calls == 8001 && w.comp_calls == 0 && ev.empty());
 
-    // Scan 2 (settle): 0 find, 8,001 pos reads; settles the 8,000 far static props into 16 m spatial cells
+    // Scan 2: one bounded live pass in slot order. No per-prop lookup even on this first follow-up.
     step_and_compare(&ev, &or_finds, &or_pos);
-    CHECK(w.find_calls == 0 && w.pos_calls == 8001 && tracker.unsettled_count() == 0 && ev.empty());
+    CHECK(w.find_calls == 0 && w.pos_calls == 1 && w.batches == 1 && w.batch_rows == 8001 && tracker.is_synced() && ev.empty());
 
     // Scan 3 (steady state): 0 find, 1 pos read (only kChest!), 1 comp check vs oracle's 1 find + 8,001 pos reads
     step_and_compare(&ev, &or_finds, &or_pos);
     CHECK(w.find_calls == 0 && w.pos_calls == 1 && w.comp_calls == 1 && ev.empty());
-    std::printf("drops_test steady-8000: before(full) find=%u pos=%u | after(feed) find=%u pos=%u comp=%u\n",
-                or_finds, or_pos, w.find_calls, w.pos_calls, w.comp_calls);
+    std::printf("drops_test steady-8000: before(full) find=%u pos=%u | after find=%u pos=%u comp=%u batches=%u live_rows=%u\n",
+                or_finds, or_pos, w.find_calls, w.pos_calls, w.comp_calls, w.batches, w.batch_rows);
 
     // --- Moving bags & deterministic order ---
     // Two bags spawn in reverse ID order (2805 born before 2800): one at (0,0,0) (unsettled, teleports next scan),
@@ -342,7 +384,7 @@ static void tracker_matches_full_scan_and_skips_far_props() {
     w.spawn(kRollingBag, KilnVec3{20.0, 0.0, 10.0}, true, true);
     w.spawn(kDelayedBag, KilnVec3{10.3, 0.0, 10.0}, true, true, /*placed=*/false);
     step_and_compare(&ev);
-    CHECK(w.find_calls == 0 && w.pos_calls == 4 && ev.empty());  // kChest + 3 new bags
+    CHECK(w.find_calls == 0 && w.pos_calls == 1 && w.batch_rows == 8003 && ev.empty());  // only kChest is near
 
     // Move kTeleportBag from (0,0,0) to corpse, roll kRollingBag to 2 m, and place kDelayedBag next to corpse
     w.ents[kTeleportBag].pos = KilnVec3{10.5, 0.0, 10.0};
@@ -356,18 +398,18 @@ static void tracker_matches_full_scan_and_skips_far_props() {
           ev[1] == DropEvent(kCorpse, kDelayedBag) &&
           ev[2] == DropEvent(kCorpse, kTeleportBag));
 
-    // Near settled prop rolls far away: settles into far cell and stops being read
+    // A rolling bag leaves the radius, but stays in the live column pass.
     w.ents[kRollingBag].pos = KilnVec3{500.0, 0.0, 500.0};
-    step_and_compare(&ev);  // notices move -> unsettled
-    step_and_compare(&ev);  // second read at (500,0,500) -> settles far
-    step_and_compare(&ev);  // steady: kRollingBag no longer read!
-    CHECK(w.find_calls == 0 && w.pos_calls == 3);  // kChest, kDelayedBag, kTeleportBag
+    step_and_compare(&ev);
+    step_and_compare(&ev);
+    step_and_compare(&ev);  // no per-entity lookup of the far bag
+    CHECK(w.find_calls == 0 && w.pos_calls == 3 && w.batch_rows == 8004);  // kChest, kDelayedBag, kTeleportBag
 
     // --- Reused IDs & chronological feed handling ---
-    // Far settled prop 10042 retired and ID reused in the same scan window right next to corpse
+    // Far prop 10042 retired and ID reused in the same scan window right next to corpse
     w.retire(10042);
     w.spawn(10042, KilnVec3{10.2, 0.0, 10.2}, true, true);
-    // Far settled prop 10043 retired and reused as a non-DestroyOnLoot entity
+    // Far prop 10043 retired and reused as a non-DestroyOnLoot entity
     w.retire(10043);
     w.spawn(10043, KilnVec3{10.4, 0.0, 10.2}, false, false);
     // Transient entity born and retired in the same scan window
@@ -426,7 +468,7 @@ static void tracker_matches_full_scan_and_skips_far_props() {
     const KilnVec3 c2_at = w.ents[10500].pos;  // (200, 0, 225), previously settled far prop
     constexpr uint32_t kCorpse2 = 3002, kCorpse3 = 3003;
     add_corpse(kCorpse2, c2_at, 200);
-    step_and_compare(&ev);  // baseline for corpse 2 picks up settled 10500 from spatial cell without full find!
+    step_and_compare(&ev);  // baseline for corpse 2 picks up settled 10500 without a full find
     CHECK(w.find_calls == 0 && w.pos_calls < 60 && ev.empty());
     CHECK(tr_corpses[kCorpse2].before.count(10500) && or_corpses[kCorpse2].before.count(10500));
 
@@ -467,7 +509,7 @@ static void tracker_matches_full_scan_and_skips_far_props() {
     w.spawn(kPostOverflowBag, KilnVec3{10.5, 0.0, 10.0}, true, true);
     step_and_compare(&ev);  // RESYNC -> full find (1 call), catches kPostOverflowBag!
     CHECK(w.find_calls == 1 && ev.empty());
-    step_and_compare(&ev);  // settles again, second sighting reports kPostOverflowBag!
+    step_and_compare(&ev);  // second sighting reports kPostOverflowBag!
     CHECK(w.find_calls == 0 && ev.size() == 1 && ev[0] == DropEvent(kCorpse4, kPostOverflowBag));
     step_and_compare(&ev);  // back to steady state (0 find, tiny pos reads)
     CHECK(w.find_calls == 0 && w.pos_calls < 20 && ev.empty());
@@ -489,7 +531,7 @@ static void tracker_matches_full_scan_and_skips_far_props() {
     tracker.clear();
     step_and_compare(&ev);
     CHECK(w.find_calls == 1 && ev.empty());
-    step_and_compare(&ev);  // settle
+    step_and_compare(&ev);  // verified batch
     CHECK(w.find_calls == 0 && ev.empty());
     step_and_compare(&ev);  // steady
     CHECK(w.find_calls == 0 && w.pos_calls == 1 && ev.empty());
@@ -499,13 +541,76 @@ static void tracker_matches_full_scan_and_skips_far_props() {
     constexpr uint32_t kFallbackBag = 2850;
     w.spawn(kFallbackBag, KilnVec3{10.2, 0.0, 10.0}, true, true);
     step_and_compare(&ev);  // first sighting via full scan
-    CHECK(w.find_calls == 1 && !tracker.is_synced() && tracker.tracked_count() == 0 && ev.empty());
+    CHECK(w.find_calls == 1 && !tracker.is_synced() && ev.empty());
     step_and_compare(&ev);  // second sighting via full scan
     CHECK(w.find_calls == 1 && !tracker.is_synced() && ev.size() == 1 &&
           ev[0] == DropEvent(kNewWorldCorpse, kFallbackBag));
 }
 
+static void silent_add_and_late_movement() {
+    SimWorld w;
+    w.start_feed();
+    w.spawn(5000, {-36, 0, -16}, true, true);
+    w.spawn(5001, {0, 0, 0}, true, true, false);
+    w.spawn(5002, {-12, 0, -16}, false, true);
+    w.spawn(5003, {-32, 0, -16}, true, true);
+    w.spawn(5004, {1000000016, 0, -16}, true, true);
+    LootTracker t;
+    const std::vector<std::pair<uint32_t, KilnVec3>> watched{{kCorpse, {-16, 0, -16}}, {kOther, {1000000000, 0, -16}}};
+    std::vector<std::pair<uint32_t, KilnVec3>> got, expected;
+    auto scan_now = [&] {
+        CHECK(t.collect_nearby(watched, w, got));
+        w.oracle_nearby(watched, expected);
+        CHECK(same_near(got, expected));
+    };
+    scan_now();
+    scan_now();
+    scan_now();
+    w.ents[5000].pos = {-20, 0, -16};  // rested outside 16 m, crosses into exactly 4 m
+    w.ents[5001].pos = {-16, -4, -16};
+    w.ents[5001].placed = true;  // no transform for three scans
+    w.ents[5002].destroy_on_loot = true;  // vanilla add, no queue hint
+    w.ents[5003].pos = {-16, 0, -20};
+    w.ents[5004].pos = {1000000004, 0, -16};
+    scan_now();
+    CHECK(got.size() == 5);
+    scan_now();
+    w.ents[5000].pos.x = -20.0001;
+    w.ents[5001].pos.y = -4.0001;
+    w.strip_destroy_on_loot(5002);
+    scan_now();
+    CHECK(got.size() == 2);
+    w.feed.record(5002, KILN_WORLD_CHANGE_COMPONENT_ADDED);
+    scan_now(); // queued, still absent
+    w.ents[5002].destroy_on_loot = true;
+    scan_now();
+    CHECK(got.size() == 3);
+    w.reverse_map = true; // world::find walks occupied map slots, not sorted IDs
+    w.stop_feed();
+    scan_now();
+    CHECK(got.size() == 3 && got.front().first == 5004);
+    w.start_feed();
+    scan_now();
+    scan_now();
+    CHECK(got.size() == 3 && got.front().first == 5004);
+    w.fail_batch = true;
+    w.reset_counters();
+    scan_now();
+    CHECK(w.find_calls == 1 && w.batches == 1 && !t.is_synced());
+    w.fail_batch = false;
+    w.mismatch = true;
+    scan_now();
+    CHECK(!t.is_synced()); // the full scan won, no unverified row can be used next time
+    w.mismatch = false;
+    scan_now();
+    CHECK(t.is_synced());
+    w.mismatch = true;
+    scan_now();
+    CHECK(!t.is_synced()); // malformed near row, including after a successful initial check
+}
+
 int main() {
+    silent_add_and_late_movement();
     baseline_and_second_sighting();
     corpse_with_an_inventory_at_death_still_counts();
     claim_before_the_first_report();

@@ -147,8 +147,62 @@ KilnResult KILN_CALL t_placement_origin_overlap(const KilnWorldPlacementOriginRe
     return KILN_OK;
 }
 
-const KilnWorldPlacementOriginApi table{
-    {sizeof(KilnWorldPlacementOriginApi), kWorldOriginScanVersion}, &t_placement_origin_overlap,
+struct RowScan {
+    uintptr_t world;
+    placement::Layout layout;
+    placement::FilteredRows filter;
+    Timer::time_point deadline;
+    placement::Answer answer{};
+};
+
+void rows_guarded(void* context) {
+    auto& run = *static_cast<RowScan*>(context);
+    run.answer = placement::scan<Timer, true>(run.world, run.layout, {}, {}, run.deadline, &run.filter);
+}
+
+// A separate consumer from placement: no overlap query is displaced by a death on the same step.
+// Like find(), visit occupied slots in map order. Like origin_overlap(), discard the entire read on a
+// clock, registration, layout, capacity or deadline failure. Combat then runs the ordinary find path.
+KilnResult KILN_CALL t_positions(uint32_t component, KilnWorldOriginRow* rows, uint32_t capacity, uint32_t* count) {
+    if (count) *count = 0;
+    if (!component || !rows || !capacity || !count) return KILN_ERR_INVALID_ARGUMENT;
+    if (!g_api->on_tick_thread() || in_program()) return KILN_ERR_WRONG_THREAD;
+    const auto deadline = Timer::now() + kOriginBudget;
+    KilnSessionInfo info{};
+    info.size = sizeof info;
+    if (!g_api->session || g_api->session(&info) != KILN_OK || !profile_has_origins()) return KILN_ERR_UNAVAILABLE;
+    const KilnWorldPlacementOriginRequest request{info.sessions[KILN_WORLD_SERVER], info.steps[KILN_WORLD_SERVER], {}, {}};
+    KilnWindowStateV1 state{};
+    const auto before = clock(request, state);
+    if (!before.world || before.phase != KILN_WINDOW_PRE) return KILN_ERR_UNAVAILABLE;
+    KilnEcsRegistrationDetail transform{}, required{};
+    transform.size = sizeof transform;
+    required.size = sizeof required;
+    placement::Layout layout{};
+    if (t_ecs_registration(KILN_WORLD_SERVER, kCurrentTransformHash, &transform) != KILN_OK ||
+        !checked_layout(layout, transform) ||
+        t_ecs_registration(KILN_WORLD_SERVER, component, &required) != KILN_OK ||
+        required.status != KILN_ECS_OK || required.component != component || required.storage_hash != component ||
+        required.index >= 1024 || !required.runtime_size || required.layout_stamp != transform.layout_stamp)
+        return KILN_ERR_UNAVAILABLE;
+    RowScan run{before.world, layout, {required.index, rows, capacity}, deadline};
+    unsigned long fault{};
+    if (!seh_call(&rows_guarded, &run, &fault) || run.answer.status != KILN_WORLD_ORIGIN_CLEAR ||
+        clock(request, state) != before) return KILN_ERR_UNAVAILABLE;
+    for (const auto& reg : {transform, required}) {
+        KilnEcsRegistrationDetail after{};
+        after.size = sizeof after;
+        if (t_ecs_registration(KILN_WORLD_SERVER, reg.component, &after) != KILN_OK || after.status != KILN_ECS_OK ||
+            after.component != reg.component || after.index != reg.index || after.layout_stamp != reg.layout_stamp ||
+            after.storage_hash != reg.storage_hash || after.runtime_size != reg.runtime_size) return KILN_ERR_UNAVAILABLE;
+    }
+    if (clock(request, state) != before || Timer::now() >= deadline) return KILN_ERR_UNAVAILABLE;
+    *count = run.answer.rows;
+    return KILN_OK;
+}
+
+const KilnWorldOriginRowsApi table{
+    {{sizeof(KilnWorldOriginRowsApi), kWorldOriginScanVersion}, &t_placement_origin_overlap}, &t_positions,
 };
 
 }  // namespace

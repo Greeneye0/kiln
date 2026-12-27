@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Real Pre scan scheduling, delivery decisions and claim against a world with a changing listener.
 #include "../drops_core.h"
+#include "../../world/entity_changes.h"
 #include "../hit_shape_damage.h"
 #include "../../play_clock.h"
 #include "services/kiln_spawn.h"
@@ -18,6 +19,8 @@ uint64_t g_next_id = 1;
 constexpr uint64_t kCorpseMs = 30000;
 constexpr uint32_t kDestroyOnLootHash = 1, kInventoryHash = 2;
 const KilnWorldChangesInternalApi* g_world_changes = nullptr;
+const KilnWorldOriginRowsApi* g_origin_rows = nullptr;
+struct { bool transform_ok = true; } E;
 KilnWorldApi fake_world{};
 const KilnWorldApi* g_world_api = &fake_world;
 KilnSpawnApi fake_spawn{};
@@ -34,6 +37,7 @@ KilnCombatEvent blank(uint32_t kind) {
     e.kind = kind;
     return e;
 }
+#define LOGI(...) ((void)0)
 #include "drop_watch_under_test.h"
 
 std::vector<KilnCombatEvent> pre(uint64_t step, uint32_t interest) {
@@ -94,6 +98,32 @@ int main() {
     pre(48, 0);
     check(pre(60, 0).empty() && pre(72, drops).empty() && c_drops == 3,
           "reports during a gap are consumed silently and never replayed");
+    // Real LootPorts and Pre, including the private batch callback. A death with two drops in the same
+    // step delivers in slot order even if the map was rehashed between sightings.
+    static kw::entity_changes::Log log;
+    log.start();
+    const KilnWorldChangesInternalApi feed{{sizeof(feed), 1},
+        [](uint64_t* epoch, uint64_t* cursor, KilnWorldEntityChange* out, uint32_t cap, uint32_t* n) {
+            return log.read(epoch, cursor, out, cap, n);
+        }};
+    static int batches = 0;
+    const KilnWorldOriginRowsApi rows{{{sizeof(rows), 1}, nullptr},
+        [](uint32_t component, KilnWorldOriginRow* out, uint32_t cap, uint32_t* n) -> KilnResult {
+            ++batches;
+            if (component != kDestroyOnLootHash || bags.size() > cap) return KILN_ERR_UNAVAILABLE;
+            *n = 0;
+            for (uint32_t e : bags) out[(*n)++] = {e, {1, 0, 0}};
+            return KILN_OK;
+        }};
+    g_world_changes = &feed;
+    g_origin_rows = &rows;
+    bags.push_back(2200);
+    bags.push_back(2201);
+    pre(84, drops);
+    std::reverse(bags.begin(), bags.end());
+    events = pre(96, drops);
+    check(batches == 2 && events.size() == 2 && events[0].part == 2201 && events[1].part == 2200,
+          "a pair of drops follows current map order through the real scan and delivery path");
     std::printf("drop_watch_test: %d failure(s)\n", failures);
     return failures != 0;
 }

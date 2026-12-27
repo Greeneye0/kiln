@@ -329,6 +329,7 @@ kc::drops::Corpses g_corpses;
 kc::drops::LootTracker g_loot_tracker;             // tick thread only (on_pre_impl / scan_corpses)
 std::atomic<uint64_t> g_loot_tracker_gen{0};       // bumped on reset_world
 const KilnWorldChangesInternalApi* g_world_changes = nullptr;
+const KilnWorldOriginRowsApi* g_origin_rows = nullptr;
 const KilnPlayersApi* g_god_players = nullptr;
 std::unordered_map<uint32_t, std::unordered_map<KilnOwner, GodHold>> g_god;
 using Floors = std::unordered_map<uint32_t, int32_t>;
@@ -1665,7 +1666,7 @@ struct LootPorts {
     uintptr_t w;
     int32_t read_changes(uint64_t* epoch, uint64_t* cursor, KilnWorldEntityChange* out, uint32_t cap,
                          uint32_t* out_count) const {
-        if (!g_world_changes) {
+        if (!g_world_changes || !g_origin_rows || !E.transform_ok) {
             if (epoch) *epoch = 0;
             if (cursor) *cursor = 0;
             if (out_count) *out_count = 0;
@@ -1690,6 +1691,9 @@ struct LootPorts {
         out.resize(n);
         return true;
     }
+    bool positions(KilnWorldOriginRow* rows, uint32_t capacity, uint32_t* n) const {
+        return g_origin_rows && g_origin_rows->positions(kDestroyOnLootHash, rows, capacity, n) == KILN_OK;
+    }
     bool has_destroy_on_loot(uint32_t e) const { return component(w, kDestroyOnLootHash, e) != nullptr; }
     bool position_of(uint32_t e, KilnVec3* out) const { return loot_position_of(e, out); }
 };
@@ -1707,6 +1711,14 @@ void scan_corpses(uintptr_t w, uint32_t interest, std::vector<KilnCombatEvent>& 
     LootPorts ports{w};
     std::vector<std::pair<uint32_t, KilnVec3>> loot;
     if (!g_loot_tracker.collect_nearby(watched, ports, loot)) return;
+    static bool logged_batch = false, logged_full = false;
+    if (g_loot_tracker.is_synced() && !logged_batch) {
+        logged_batch = true;
+        LOGI("corpse drops: live position batch agrees with the full scan");
+    } else if (!g_loot_tracker.is_synced() && !logged_full) {
+        logged_full = true;
+        LOGI("corpse drops: using the full scan (feed or verified position batch unavailable)");
+    }
     std::lock_guard lock(g_mu);
     std::vector<uint32_t> nearby, report;
     for (auto it = g_corpses.begin(); it != g_corpses.end();) {
@@ -2058,7 +2070,7 @@ void on_pre_impl(const KilnTickInfo* tick) {
         }
     }
 
-    // DROPS: loot containers that appear near a corpse (tracked incrementally via kiln.internal.world.changes every
+    // DROPS: loot containers that appear near a corpse (live membership and positions every
     // 12 steps while a corpse is watched; the corpse itself counts once it has an Inventory: transform_to_loot).
     static uint64_t last_loot_gen = 0;
     const uint64_t loot_gen = g_loot_tracker_gen.load(std::memory_order_acquire);
@@ -4316,6 +4328,11 @@ void KILN_CALL on_ready(void*) {
         ch && ch->header.version == KILN_WORLD_CHANGES_INTERNAL_VERSION &&
         ch->header.size >= sizeof(KilnWorldChangesInternalApi) && ch->read)
         g_world_changes = ch;
+    if (const auto* rows = static_cast<const KilnWorldOriginRowsApi*>(
+            g_api->service({kWorldOriginScan, sizeof kWorldOriginScan - 1}, kWorldOriginScanVersion));
+        rows && rows->base.header.version == kWorldOriginScanVersion &&
+        rows->base.header.size >= sizeof(KilnWorldOriginRowsApi) && rows->positions)
+        g_origin_rows = rows;
     g_types_api = static_cast<const KilnTypesApi*>(g_api->service(KilnStr{KILN_TYPES_SERVICE, std::strlen(KILN_TYPES_SERVICE)}, 1));
     if (g_types_api && g_types_api->header.size < offsetof(KilnTypesApi, type_enum) + sizeof(void*)) g_types_api = nullptr;
     resolve_reflected();  // before the game runs: transforms, damage record transforms, hit flag bits
