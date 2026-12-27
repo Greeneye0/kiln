@@ -734,6 +734,27 @@ fn review_player_pack_matches_advertise_engines_exact_policy() {
     assert_eq!(source.plan.mods.iter().filter(|m| m.needs == "both").map(|m| m.id.as_str()).collect::<Vec<_>>(), ["needed"]);
 }
 
+#[cfg(feature = "zip")]
+#[test]
+fn switched_off_emf_mod_is_left_out_of_required_and_modpack() {
+    use kiln_manage::modpack;
+    let t = tmp("emf-off-pack");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let server = t.0.join("server");
+    let inst = instance(&server);
+    for id in ["alpha", "beta"] {
+        let r = import_one(&dirs, &emf_lua_mod(&t.0, id, id, "1.0.0", r#""clients":"mod""#), ModKind::Emf, id);
+        add::add(&dirs, &inst, &[r], &mut NoProgress).unwrap();
+    }
+    put(&server, "kiln/config/emf/alpha.ini", b"[alpha]\nenabled=0\n");
+    let required = modpack::required(&server).unwrap();
+    assert_eq!(required.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["beta"]);
+    let pack = modpack::build(&server, &t.0.join("out"), "Pack", "1.0.0", &mut NoProgress).unwrap();
+    let manifest = modpack::verify(&pack.file, Some(&pack.sha256)).unwrap();
+    modpack::check_against(&manifest, &required).unwrap();
+    assert_eq!(manifest.mods.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["beta"]);
+}
+
 #[test]
 fn review_standalone_owner_switch_and_settings_win_on_first_add() {
     let t = tmp("standalone");

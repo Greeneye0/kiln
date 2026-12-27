@@ -313,4 +313,209 @@ public sealed class EngineAdvertiseTests
         }
         finally { Directory.Delete(game, true); }
     }
+
+    private static byte[] Utf8Bytes(string s) => System.Text.Encoding.UTF8.GetBytes(s);
+    private static byte[] Utf8BomBytes(string s) => [0xEF, 0xBB, 0xBF, .. System.Text.Encoding.UTF8.GetBytes(s)];
+    private static byte[] Utf16LeBytes(string s) => [0xFF, 0xFE, .. System.Text.Encoding.Unicode.GetBytes(s)];
+    private static byte[] Utf16BeBytes(string s) => [0xFE, 0xFF, .. System.Text.Encoding.BigEndianUnicode.GetBytes(s)];
+
+    // Shared 32-case EMF switch table: exact parity with crates/kiln-manage/src/modpack.rs emf_switch_cases_match_kiln_network.
+    public static IEnumerable<object?[]> EmfSwitchCases()
+    {
+        // (name, folder, manifestEnabledJson, kilnIni, legacyIni, legacyNewer, expectedAdvertised)
+        yield return ["no_ini_manifest_default_on", "probe", null, null, null, null, true];
+        yield return ["no_ini_manifest_enabled_true", "probe", "true", null, null, null, true];
+        yield return ["no_ini_manifest_enabled_false", "probe", "false", null, null, null, false];
+        yield return ["no_ini_manifest_enabled_non_bool", "probe", "\"false\"", null, null, null, true];
+        yield return ["kiln_ini_off_0", "probe", null, Utf8Bytes("[probe]\nenabled=0\n"), null, null, false];
+        yield return ["kiln_ini_off_false", "probe", null, Utf8Bytes("[PROBE]\r\n  Enabled = FALSE \t\r\n"), null, null, false];
+        yield return ["kiln_ini_off_no", "probe", null, Utf8Bytes("[probe]\nENABLED=No\n"), null, null, false];
+        yield return ["kiln_ini_off_off", "probe", null, Utf8Bytes("; comment\n# comment\n[ probe ]\n enabled = off\n"), null, null, false];
+        yield return ["kiln_ini_on_1_over_manifest_false", "probe", "false", Utf8Bytes("[probe]\nenabled=1\n"), null, null, true];
+        yield return ["kiln_ini_on_yes_over_manifest_false", "probe", "false", Utf8Bytes("[probe]\nenabled=YES\n"), null, null, true];
+        yield return ["kiln_ini_utf8_bom_off", "probe", null, Utf8BomBytes("[probe]\r\nenabled=0\r\n"), null, null, false];
+        yield return ["kiln_ini_utf16le_bom_off", "probe", null, Utf16LeBytes("[probe]\r\nname=caf\u00e9\r\nenabled=0\r\n"), null, null, false];
+        yield return ["kiln_ini_utf16be_ignored", "probe", null, Utf16BeBytes("[probe]\nenabled=0\n"), null, null, true];
+        yield return ["kiln_ini_ansi_bytes_off", "probe", null, (byte[])[(byte)';', (byte)' ', 0xE9, (byte)'\n', .. Utf8Bytes("[probe]\nlabel="), 0x80, (byte)'\n', .. Utf8Bytes("enabled=0\n")], null, null, false];
+        yield return ["kiln_ini_unclosed_section_off", "probe", null, Utf8Bytes("[probe\nenabled=0\n"), null, null, false];
+        yield return ["kiln_ini_last_key_wins_on", "probe", null, Utf8Bytes("[probe]\nenabled=0\nenabled=1\n"), null, null, true];
+        yield return ["kiln_ini_last_key_wins_off", "probe", null, Utf8Bytes("[probe]\nenabled=1\nenabled=0\n"), null, null, false];
+        yield return ["kiln_ini_first_section_only", "probe", null, Utf8Bytes("[probe]\nx=1\n[PROBE]\nenabled=0\n"), null, null, true];
+        yield return ["kiln_ini_other_section_ignored", "probe", null, Utf8Bytes("[other]\nenabled=0\n[probe2]\nenabled=0\n"), null, null, true];
+        yield return ["kiln_ini_key_before_section_ignored", "probe", null, Utf8Bytes("enabled=0\n[probe]\n"), null, null, true];
+        yield return ["kiln_ini_inline_comment_invalid", "probe", null, Utf8Bytes("[probe]\nenabled=0 ;comment\n"), null, null, true];
+        yield return ["kiln_ini_invalid_falls_back_to_manifest_false", "probe", "false", Utf8Bytes("[probe]\nenabled=maybe\n"), null, null, false];
+        yield return ["kiln_ini_commented_out_enabled", "probe", null, Utf8Bytes("[probe]\n;enabled=0\n#enabled=0\n"), null, null, true];
+        yield return ["legacy_ini_when_kiln_absent_off", "probe", null, null, Utf8Bytes("[probe]\r\nenabled=0\r\n"), null, false];
+        yield return ["legacy_ini_when_kiln_absent_on_over_manifest_false", "probe", "false", null, Utf8Bytes("[probe]\r\nenabled=1\r\n"), null, true];
+        yield return ["legacy_newer_emf_crlf_overrides_kiln_off", "probe", null, Utf8Bytes("[probe]\nenabled=1\n"), Utf8Bytes("[probe]\r\nenabled=0\r\n"), true, false];
+        yield return ["legacy_newer_emf_utf16le_overrides_kiln_on", "probe", null, Utf8Bytes("[probe]\nenabled=0\n"), Utf16LeBytes("[probe]\r\nenabled=1\r\n"), true, true];
+        yield return ["legacy_older_does_not_override_kiln", "probe", null, Utf8Bytes("[probe]\nenabled=0\n"), Utf8Bytes("[probe]\r\nenabled=1\r\n"), false, false];
+        yield return ["legacy_newer_lf_only_not_emf_ignored", "probe", null, Utf8Bytes("[probe]\nenabled=0\n"), Utf8Bytes("[probe]\nenabled=1\n"), true, false];
+        yield return ["legacy_newer_ignored_after_imported_marker", "probe", null, Utf8Bytes("[probe]\nenabled=0\nkiln_imported_switch=1\n"), Utf8Bytes("[probe]\r\nenabled=1\r\n"), true, false];
+        yield return ["legacy_newer_invalid_keeps_kiln", "probe", null, Utf8Bytes("[probe]\nenabled=0\n"), Utf8Bytes("[probe]\r\nenabled=1\r\nenabled=maybe\r\n"), true, false];
+        yield return ["folder_name_differs_from_manifest_id", "MyProbe", null, Utf8Bytes("[probe]\nenabled=0\n"), null, null, false];
+    }
+
+    [Theory]
+    [MemberData(nameof(EmfSwitchCases))]
+    public void Emf_switch_cases_decide_advertisement_as_kiln_emf_does(
+        string name, string folder, string? manifestEnabledJson, byte[]? kilnIni, byte[]? legacyIni, bool? legacyNewer, bool expected)
+    {
+        var game = Path.Combine(Path.GetTempPath(), "kiln-emf-sw-" + Guid.NewGuid());
+        try
+        {
+            var modDir = Path.Combine(game, "emf", "mods", folder);
+            Directory.CreateDirectory(modDir);
+            var enabledPart = manifestEnabledJson is null ? "" : $",\"enabled\":{manifestEnabledJson}";
+            File.WriteAllText(Path.Combine(modDir, "mod.json"),
+                $"{{\"id\":\"probe\",\"version\":\"1.0.0\",\"clients\":\"mod\"{enabledPart}}}");
+            var kilnFile = Path.Combine(game, "kiln", "config", "emf", "probe.ini");
+            var legacyFile = Path.Combine(game, "emf", "config", "probe.ini");
+            if (kilnIni is not null)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(kilnFile)!);
+                File.WriteAllBytes(kilnFile, kilnIni);
+            }
+            if (legacyIni is not null)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(legacyFile)!);
+                File.WriteAllBytes(legacyFile, legacyIni);
+            }
+            if (kilnIni is not null && legacyIni is not null && legacyNewer is not null)
+            {
+                var baseTime = DateTime.UtcNow.AddMinutes(-2);
+                File.SetLastWriteTimeUtc(kilnFile, legacyNewer.Value ? baseTime : baseTime.AddSeconds(30));
+                File.SetLastWriteTimeUtc(legacyFile, legacyNewer.Value ? baseTime.AddSeconds(30) : baseTime);
+            }
+            var ids = NetAdvertise.EngineMods(game, null).Select(c => c.Id).ToList();
+            Assert.True(ids.Contains("probe") == expected, $"{name}: expected advertised={expected}, got [{string.Join(", ", ids)}]");
+        }
+        finally { Directory.Delete(game, true); }
+    }
+
+    [Fact]
+    public void Unreadable_emf_ini_counts_mod_as_on()
+    {
+        var game = Path.Combine(Path.GetTempPath(), "kiln-emf-unreadable-" + Guid.NewGuid());
+        try
+        {
+            var modDir = Path.Combine(game, "emf", "mods", "probe");
+            Directory.CreateDirectory(modDir);
+            File.WriteAllText(Path.Combine(modDir, "mod.json"), "{\"id\":\"probe\",\"version\":\"1.0.0\",\"clients\":\"mod\",\"enabled\":false}");
+            var ini = Path.Combine(game, "kiln", "config", "emf", "probe.ini");
+
+            // Directory in place of ini: unreadable -> on
+            Directory.CreateDirectory(ini);
+            Assert.Contains("probe", NetAdvertise.EngineMods(game, null).Select(c => c.Id));
+            Directory.Delete(ini);
+
+            // Oversized (> 1 MiB): unreadable -> on
+            File.WriteAllText(ini, "[probe]\nenabled=0\n;" + new string('x', 1024 * 1024));
+            Assert.Contains("probe", NetAdvertise.EngineMods(game, null).Select(c => c.Id));
+
+            // Locked file (Windows) or chmod 000 (Unix): unreadable -> on
+            File.WriteAllText(ini, "[probe]\nenabled=0\n");
+            if (OperatingSystem.IsWindows())
+            {
+                using var lockStream = new FileStream(ini, FileMode.Open, FileAccess.Write, FileShare.None);
+                Assert.Contains("probe", NetAdvertise.EngineMods(game, null).Select(c => c.Id));
+            }
+            else
+            {
+                File.SetUnixFileMode(ini, UnixFileMode.None);
+                try { Assert.Contains("probe", NetAdvertise.EngineMods(game, null).Select(c => c.Id)); }
+                finally { File.SetUnixFileMode(ini, UnixFileMode.UserRead | UnixFileMode.UserWrite); }
+
+                // Symlinked ini: unreadable -> on
+                var target = Path.Combine(game, "real.ini");
+                File.WriteAllText(target, "[probe]\nenabled=0\n");
+                File.Delete(ini);
+                File.CreateSymbolicLink(ini, target);
+                Assert.Contains("probe", NetAdvertise.EngineMods(game, null).Select(c => c.Id));
+            }
+        }
+        finally { Directory.Delete(game, true); }
+    }
+
+    [Theory]
+    [InlineData("loaded", true)]
+    [InlineData("script", true)]
+    [InlineData("disabled", false)]
+    [InlineData("rejected", false)]
+    [InlineData("failed", false)]
+    public void Emf_state_this_start_decides_whether_mod_is_advertised(string status, bool advertised)
+    {
+        var game = Path.Combine(Path.GetTempPath(), "kiln-emf-state-" + Guid.NewGuid());
+        try
+        {
+            foreach (var id in new[] { "alpha", "beta" })
+            {
+                var dir = Path.Combine(game, "emf", "mods", id);
+                Directory.CreateDirectory(dir);
+                File.WriteAllText(Path.Combine(dir, "mod.json"), $"{{\"id\":\"{id}\",\"version\":\"1.0.0\",\"clients\":\"mod\"}}");
+            }
+            // Even if the INI on disk was toggled to enabled=0 mid-session (for next restart), a loaded/script
+            // mod in this process's emf.json is still running right now.
+            var ini = Path.Combine(game, "kiln", "config", "emf", "alpha.ini");
+            Directory.CreateDirectory(Path.GetDirectoryName(ini)!);
+            File.WriteAllText(ini, "[alpha]\nenabled=0\n");
+            Directory.CreateDirectory(Path.Combine(game, "kiln", "state"));
+            File.WriteAllText(Path.Combine(game, "kiln", "state", "emf.json"), System.Text.Json.JsonSerializer.Serialize(new
+            {
+                format = 1,
+                pid = Environment.ProcessId,
+                steppedAside = false,
+                mods = new[]
+                {
+                    new { id = "alpha", status, origin = "legacy", folder = @"\\?\Z:\server\emf\mods\alpha\" },
+                    new { id = "beta", status = "loaded", origin = "legacy", folder = @"\\?\Z:\server\emf\mods\beta" },
+                },
+            }), new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+
+            var ids = NetAdvertise.EngineMods(game, null).Select(c => c.Id).ToList();
+            Assert.Contains("beta", ids);
+            Assert.Equal(advertised, ids.Contains("alpha"));
+        }
+        finally { Directory.Delete(game, true); }
+    }
+
+    [Theory]
+    [InlineData("other-pid", true)]
+    [InlineData("no-pid", true)]
+    [InlineData("old-mtime", true)]
+    [InlineData("stepped-aside", true)]
+    [InlineData("malformed", true)]
+    [InlineData("profile-disabled", false)]
+    public void Stale_or_invalid_emf_state_falls_back_to_ini_while_profile_off_excludes(string mode, bool advertised)
+    {
+        var game = Path.Combine(Path.GetTempPath(), "kiln-emf-fallback-" + Guid.NewGuid());
+        try
+        {
+            var dir = Path.Combine(game, "emf", "mods", "alpha");
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, "mod.json"), "{\"id\":\"alpha\",\"version\":\"1.0.0\",\"clients\":\"mod\"}");
+            var state = Path.Combine(game, "kiln", "state", "emf.json");
+            Directory.CreateDirectory(Path.GetDirectoryName(state)!);
+            var json = mode switch
+            {
+                "other-pid" => $"{{\"pid\":{Environment.ProcessId + 1},\"steppedAside\":false,\"mods\":[{{\"id\":\"alpha\",\"status\":\"disabled\"}}]}}",
+                "no-pid" => "{\"steppedAside\":false,\"mods\":[{\"id\":\"alpha\",\"status\":\"disabled\"}]}",
+                "old-mtime" => $"{{\"pid\":{Environment.ProcessId},\"steppedAside\":false,\"mods\":[{{\"id\":\"alpha\",\"status\":\"disabled\"}}]}}",
+                "stepped-aside" => $"{{\"pid\":{Environment.ProcessId},\"steppedAside\":true,\"mods\":[{{\"id\":\"alpha\",\"status\":\"disabled\"}}]}}",
+                "malformed" => "{",
+                "profile-disabled" => $"{{\"pid\":{Environment.ProcessId},\"steppedAside\":false,\"mods\":[{{\"id\":\"alpha\",\"status\":\"disabled\",\"origin\":\"profile\",\"folder\":\"C:\\\\Data\\\\library\\\\emf\\\\alpha\\\\abc\"}}]}}",
+                _ => throw new ArgumentOutOfRangeException(nameof(mode)),
+            };
+            File.WriteAllText(state, json);
+            if (mode == "old-mtime")
+            {
+                using var process = System.Diagnostics.Process.GetCurrentProcess();
+                File.SetLastWriteTimeUtc(state, process.StartTime.ToUniversalTime().AddMinutes(-1));
+            }
+            var ids = NetAdvertise.EngineMods(game, null).Select(c => c.Id).ToList();
+            Assert.Equal(advertised, ids.Contains("alpha"));
+        }
+        finally { Directory.Delete(game, true); }
+    }
 }

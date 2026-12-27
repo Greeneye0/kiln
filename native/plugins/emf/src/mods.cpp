@@ -1139,7 +1139,8 @@ void load_mods(const EmfApi* table) {
     for (const auto& up : g_mods) {
         Mod* m = up.get();
         if (m->status == EMF_MOD_DISABLED)
-            mod_logf(m, KILN_LOG_INFO, "%s %s: switched off (%s)", m->id.c_str(), m->version.c_str(), m->reason.c_str());
+            mod_logf(m, KILN_LOG_INFO, "%s %s: %s", m->id.c_str(), m->version.c_str(),
+                     mod_switch::disabled_summary(m->reason).c_str());
         else if (m->status == EMF_MOD_REJECTED)
             mod_logf(m, KILN_LOG_WARN, "%s %s: not loaded: %s", m->id.c_str(), m->version.c_str(), m->reason.c_str());
         else if (m->status == EMF_MOD_SCRIPT)
