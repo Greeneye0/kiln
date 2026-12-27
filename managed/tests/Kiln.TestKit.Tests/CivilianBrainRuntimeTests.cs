@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: MIT
-#if KILN_PRODUCT_FIXTURE
-using Kiln.TestKit;
 using Xunit;
 
-namespace Kiln.BlockTests;
+namespace Kiln.TestKit.Tests;
 
-/// <summary>NpcRuntime with a villager's brain, on the test kit's kiln.creature_control.</summary>
+/// <summary>NpcRuntime (Kiln.Blocks) with a creature's or a villager's brain, on the test kit's kiln.creature_control.</summary>
 public sealed class CivilianBrainRuntimeTests
 {
     private sealed class Throws : NpcBrain
@@ -221,4 +219,3 @@ public sealed class CivilianBrainRuntimeTests
         Assert.Contains("add combat", e.Message, StringComparison.Ordinal);
     }
 }
-#endif

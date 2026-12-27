@@ -21,6 +21,8 @@
     <InternalsVisibleTo Include="Kiln.Sdk.Bake" />
     <InternalsVisibleTo Include="Kiln.Sdk.Tests" />
     <InternalsVisibleTo Include="Kiln.TestKit" />
+    <!-- creature brains on the kit's kiln.creature_control (CivilianBrainRuntimeTests) -->
+    <InternalsVisibleTo Include="Kiln.TestKit.Tests" />
     <InternalsVisibleTo Include="FurnitureTest" />
     <!-- the upgrade station's lab test stands a chest in for the player (UpgradeStations' seams) -->
     <InternalsVisibleTo Include="UpgradeStationTest" />
