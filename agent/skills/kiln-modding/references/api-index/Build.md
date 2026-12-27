@@ -129,7 +129,7 @@ enum: None, SymbolMissing, ServiceMissing, ServiceOlder, WrongSide, Offline, NoS
 - `static ForgetPlaced(string key) -> bool` — Forgets a PlaceOnce record (the next PlaceOnce with that key places again).
 - `static ForgetStructure(string id) -> bool` `0.2.44` — Forgets the once-per-world record of the data-pack structure `id` in this world (its mod's `Build.ForgetPlaced`): it...
 - `static Grid { get; } -> VoxelGrid?` — The voxel grid's geometry (tick thread; null before the world runs).
-- `static History(string? owner = null) -> IReadOnlyList<JournalInfo>` — The session journal, newest first (all owners, or one mod id/player:\<entity>).
+- `static History(string? owner = null) -> IReadOnlyList<JournalInfo>` — The session journal, newest first (all owners, or one owner from `Build.JournalOwner`).
 - `static HistoryDepth(string? owner = null) -> BuildHistoryDepth` `0.2.44` — Gets an owner's combined undo/redo retention limits.
 - `static IsLoaded(CellBox box) -> bool` — Whether every voxel tile under the box is loaded.
 - `static JobsAvailable { get; } -> bool` `0.2.44` — Whether sliced managed jobs can run.
@@ -494,7 +494,7 @@ enum: None, PlayerTerrain, Terrain
 - `Id { get; init; } -> long` — The entry's id.
 - `Kind { get; init; } -> BuildEditKind` — The edit kind.
 - `Label { get; init; } -> string` — The edit's label.
-- `Owner { get; init; } -> string` — The mod id or player:\<entity>.
+- `Owner { get; init; } -> string` — The mod id or the actor key returned by `Build.JournalOwner`.
 - `PropsPlaced { get; init; } -> int` — Placed props.
 - `PropsRemoved { get; init; } -> int` — Removed props.
 

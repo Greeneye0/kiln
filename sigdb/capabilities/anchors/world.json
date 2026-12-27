@@ -302,9 +302,7 @@
       "const auto tracker ="
     ],
     "native/services/world/relevance_range.cpp#ensure_hooked": [
-      "auto s_obs = gf::world",
-      "auto s_sc_b = gf::world",
-      "auto s_av_b = gf::world"
+      "auto s_obs = gf::world"
     ],
     "native/services/world/relevance_range.cpp#kRelevanceTable": [
       "const KilnWorldRelevanceApi"
