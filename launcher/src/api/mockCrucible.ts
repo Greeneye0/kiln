@@ -389,7 +389,7 @@ export function crucibleMockHandlers(d: CrucibleMockDeps): Record<string, Handle
       if (open.length) err("conflict", open.length + " setting(s) need your choice.", plan);
       if (held) {
         d.importPaths(v.mods.filter((x) => !inLibrary(x.kind, x.id, x.version)).map(fileName));
-        queuedUpdates.set(req.profile, { req, queued: { version: v.version, source: { path: "crucible/packs/" + v.id + ".update.kilnpack" }, versionId: v.id, queued: now() } });
+        queuedUpdates.set(req.profile, { req, queued: { version: v.version, source: { path: "crucible/packs/" + v.id + "." + req.profile + ".update.kilnpack" }, versionId: v.id, queued: now() } });
         return { waiting: { game: gameId, version: v.version, imported: [] }, activated: [], notActivated: [], downloaded: download, tookMs: 1800 };
       }
       queuedUpdates.delete(req.profile);

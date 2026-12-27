@@ -113,14 +113,19 @@ pub fn value_at(mode: OverrideMode, text: Option<&str>, key: &[String]) -> Optio
             let segs: Vec<PathSeg> = key.iter().map(|k| PathSeg::Key(k.clone())).collect();
             root.at(&segs).or_else(|| root.at_ci(&segs)).map(|n| n.to_value())
         }
-        OverrideMode::Ini => {
-            let v = crate::config::ini::values(text);
-            let mut at = &v;
-            for k in key {
-                at = at.get(k)?;
+        // as apply finds it: names in any letter case (Kiln reads settings so)
+        OverrideMode::Ini => match key {
+            [s, k] => crate::config::ini::get_in(text, Some(s), k).map(Value::String),
+            [k] => crate::config::ini::get_in(text, None, k).map(Value::String),
+            _ => {
+                let v = crate::config::ini::values(text);
+                let mut at = &v;
+                for k in key {
+                    at = at.get(k)?;
+                }
+                Some(at.clone())
             }
-            Some(at.clone())
-        }
+        },
         OverrideMode::Replace => Some(Value::String(text.to_string())),
     }
 }
@@ -129,30 +134,41 @@ pub fn value_at(mode: OverrideMode, text: Option<&str>, key: &[String]) -> Optio
 pub fn apply(mode: OverrideMode, file: &str, text: Option<&str>, edits: &[(Key, Option<Value>)]) -> Result<String> {
     match mode {
         OverrideMode::MergePatch => {
-            let mut t = match text {
+            let t = match text {
                 Some(t) if !t.trim().is_empty() => t.to_string(),
                 _ => "{\n}\n".to_string(),
             };
-            let root = jsonc::parse_tree(&t).map_err(|e| parse_err(file, e))?;
-            if !root.is_object() {
+            // names in any letter case, as Kiln.Api reads them and value_at falls back to: a pack's `range` changes the
+            // player's `Range`, no second member beside it
+            let mut doc = jsonc::ConfigDoc::parse_ci(t).map_err(|e| parse_err(file, e))?;
+            if !doc.root().is_object() {
                 return Err(Error::new(ErrorCode::Schema, format!("{file}: the file must hold one {{ ... }} object")));
             }
             for (k, v) in edits {
                 let segs: Vec<PathSeg> = k.iter().map(|k| PathSeg::Key(k.clone())).collect();
-                t = match v {
-                    Some(v) => jsonc::set_value(&t, &segs, v)?,
-                    None => jsonc::remove_value(&t, &segs)?,
-                };
+                match v {
+                    // RFC 7386: `{}` keeps an object that is there, with its members
+                    Some(Value::Object(m)) if m.is_empty() && doc.get(&segs).is_some_and(|n| n.is_object()) => {}
+                    Some(v) => doc.set(&segs, v)?,
+                    None => {
+                        doc.remove(&segs)?;
+                    }
+                }
             }
-            Ok(t)
+            Ok(doc.into_text())
         }
         OverrideMode::Ini => {
             let mut t = text.unwrap_or_default().to_string();
             for (k, v) in edits {
-                let path = k.join(".");
+                // [section, key] or [key]: the parts as they are (a dot can be part of a name)
+                let (sec, key) = match k.as_slice() {
+                    [s, key] => (Some(s.as_str()), key.as_str()),
+                    [key] => (None, key.as_str()),
+                    _ => return Err(Error::new(ErrorCode::Schema, format!("{file}: {} is no INI key", key_text(k)))),
+                };
                 t = match v {
-                    Some(v) => crate::config::ini::set(&t, &path, &crate::config::ini::text_of(v)),
-                    None => crate::config::ini::remove(&t, &path),
+                    Some(v) => crate::config::ini::set_in(&t, sec, key, &crate::config::ini::text_of(v)),
+                    None => crate::config::ini::remove_in(&t, sec, key),
                 };
             }
             Ok(t)
@@ -301,6 +317,52 @@ mod tests {
         assert!(out.contains("; comment") && out.contains("other = x"), "{out}");
         assert_eq!(value_at(OverrideMode::Ini, Some(&out), &["Loot".into(), "range".into()]), Some(json!("12")));
         assert_eq!(value_at(OverrideMode::Ini, Some(&out), &["top".into()]), Some(json!("1")));
+    }
+
+    /// A section or key with a dot in its name ([Better.Loot], a JSON member "a.b") is applied where it is, not split
+    /// at the dot into another section and key.
+    #[test]
+    fn dotted_names_are_applied_where_they_are() {
+        let p = l(OverrideMode::Ini, "[Better.Loot]\nrange = 12\n");
+        let live = "[Better]\nLoot.range = 1\n[Better.Loot]\nrange = 20\n";
+        let out = apply(OverrideMode::Ini, "f.ini", Some(live), &p.into_iter().collect::<Vec<_>>()).unwrap();
+        assert_eq!(out, "[Better]\nLoot.range = 1\n[Better.Loot]\nrange = 12\n");
+        let gone = apply(OverrideMode::Ini, "f.ini", Some(live), &[(vec!["Better.Loot".into(), "range".into()], None)]).unwrap();
+        assert_eq!(gone, "[Better]\nLoot.range = 1\n[Better.Loot]\n");
+        // a key before any section, with a dot in its name
+        let top = apply(OverrideMode::Ini, "f.ini", Some("a.b = 1\n[a]\nb = 2\n"), &[(vec!["a.b".into()], Some(json!("3")))]).unwrap();
+        assert_eq!(top, "a.b = 3\n[a]\nb = 2\n");
+
+        let p = l(OverrideMode::MergePatch, r#"{ "a.b": 3 }"#);
+        let out = apply(OverrideMode::MergePatch, "f.json", Some(r#"{ "a.b": 1, "a": { "b": 2 } }"#), &p.into_iter().collect::<Vec<_>>()).unwrap();
+        assert_eq!(jsonc::parse_tree(&out).unwrap().to_value(), json!({"a.b": 3, "a": {"b": 2}}));
+    }
+
+    /// Kiln reads settings with any letter case: a pack's `range` is the player's `Range`, when it is read (the merge
+    /// compares it) and when it is written (no second member or line beside it).
+    #[test]
+    fn a_key_in_other_letters_is_the_same_setting() {
+        let ini = "[loot]\nRange = 20\n";
+        assert_eq!(value_at(OverrideMode::Ini, Some(ini), &["Loot".into(), "range".into()]), Some(json!("20")));
+        let out = apply(OverrideMode::Ini, "f.ini", Some(ini), &[(vec!["Loot".into(), "range".into()], Some(json!("12")))]).unwrap();
+        assert_eq!(out, "[loot]\nRange = 12\n");
+
+        let live = r#"{ "Loot": { "Range": 20 } }"#;
+        assert_eq!(value_at(OverrideMode::MergePatch, Some(live), &["loot".into(), "range".into()]), Some(json!(20)));
+        let out = apply(OverrideMode::MergePatch, "f.json", Some(live), &[(vec!["loot".into(), "range".into()], Some(json!(12)))]).unwrap();
+        assert_eq!(jsonc::parse_tree(&out).unwrap().to_value(), json!({"Loot": {"Range": 12}}));
+        let out = apply(OverrideMode::MergePatch, "f.json", Some(live), &[(vec!["loot".into(), "range".into()], None)]).unwrap();
+        assert_eq!(jsonc::parse_tree(&out).unwrap().to_value(), json!({"Loot": {}}));
+    }
+
+    /// RFC 7386, as the pack format says: `{}` in a merge patch keeps an object that is there (the player's own members
+    /// stay) and makes one where there is none or another value.
+    #[test]
+    fn an_empty_object_in_a_patch_keeps_the_players_members() {
+        let p = l(OverrideMode::MergePatch, r#"{ "loot": {}, "x": {}, "new": {} }"#);
+        let live = r#"{ "Loot": { "b": 1 }, "x": 5 }"#;
+        let out = apply(OverrideMode::MergePatch, "f.json", Some(live), &p.into_iter().collect::<Vec<_>>()).unwrap();
+        assert_eq!(jsonc::parse_tree(&out).unwrap().to_value(), json!({"Loot": {"b": 1}, "x": {}, "new": {}}));
     }
 
     #[test]

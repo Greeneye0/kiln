@@ -986,9 +986,20 @@ fn steam_libraries_of(install: &GameInstall) -> Vec<PathBuf> {
 }
 
 /// `kiln/.install.lock`: one install, upgrade or uninstall at a time per game folder. Two launchers (or a launcher and
-/// kilnctl) would otherwise clear each other's staging folder. The file holds `<pid> <unix time>`; a lock whose
-/// process is gone, or that is older than an hour, is stale and taken over. Removed when dropped.
-struct InstallLock(PathBuf, #[allow(dead_code)] crate::give_way::Asked);
+/// kilnctl) would otherwise clear each other's staging folder. An OS lock on the file, as `quick.lock`: it ends with its
+/// process, so there is no stale lock to take over, and the file stays when it is let go (unlinking a held lock would let
+/// another process lock a different inode). It holds `<pid> <unix time>` for whoever looks while it is held, and is empty
+/// once let go. An uninstall removes it as
+/// its last step, after letting go of it ([`InstallLock::release_for_good`]).
+struct InstallLock(crate::util::LockedFile, PathBuf, #[allow(dead_code)] crate::give_way::Asked);
+
+impl Drop for InstallLock {
+    /// Empties the file before letting go of it: an older Kiln (0.2.0-dev.33.37 and before) reads a live pid in it as an
+    /// install that runs, and would refuse for up to an hour while the launcher that installed is still open.
+    fn drop(&mut self) {
+        let _ = self.0.0.set_len(0);
+    }
+}
 
 impl InstallLock {
     fn take(game_dir: &Path) -> Result<Self> {
@@ -997,40 +1008,35 @@ impl InstallLock {
         let kiln = game_dir.join(crate::paths::game::KILN);
         std::fs::create_dir_all(&kiln).map_err(io_at(&kiln, "creating"))?;
         let p = kiln.join(".install.lock");
-        for _ in 0..2 {
-            match std::fs::OpenOptions::new().write(true).create_new(true).open(&p) {
-                Ok(mut f) => {
-                    use std::io::Write;
-                    let _ = writeln!(f, "{} {}", std::process::id(), now_unix());
-                    return Ok(InstallLock(p, asked));
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                    let text = std::fs::read_to_string(&p).unwrap_or_default();
-                    let mut it = text.split_whitespace();
-                    let pid: Option<u32> = it.next().and_then(|s| s.parse().ok());
-                    let at: Option<i64> = it.next().and_then(|s| s.parse().ok());
-                    if let Some(pid) = pid
-                        && crate::proc::alive(pid)
-                        && at.is_some_and(|t| now_unix() - t < 3600)
-                    {
-                        return Err(Error::new(
-                            ErrorCode::Conflict,
-                            format!("another install or uninstall is running in this game folder (pid {pid}); wait for it to end, or delete {} if nothing runs", p.display()),
-                        )
-                        .with_detail(serde_json::json!({ "pid": pid, "lock": p.display().to_string() })));
-                    }
-                    let _ = std::fs::remove_file(&p); // stale: its process is gone
-                }
-                Err(e) => return Err(io_at(&p, "creating")(e)),
+        let mut f = std::fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(&p).map_err(io_at(&p, "opening"))?;
+        match f.try_lock() {
+            Ok(()) => {}
+            Err(std::fs::TryLockError::WouldBlock) => {
+                // the holder's pid where the system lets a held file be read (not on Windows)
+                let pid = std::fs::read_to_string(&p).ok().and_then(|t| t.split_whitespace().next()?.parse::<u32>().ok());
+                let who = pid.map(|pid| format!(" (pid {pid})")).unwrap_or_default();
+                return Err(Error::new(ErrorCode::Conflict, format!("another install or uninstall is running in this game folder{who}; wait for it to end"))
+                    .with_detail(serde_json::json!({ "pid": pid, "lock": p.display().to_string() })));
             }
+            Err(std::fs::TryLockError::Error(e)) => return Err(io_at(&p, "locking")(e)),
         }
-        Err(Error::new(ErrorCode::Conflict, format!("{} is held by another install", p.display())))
+        {
+            use std::io::{Seek, Write};
+            let _ = f.set_len(0);
+            let _ = f.seek(std::io::SeekFrom::Start(0));
+            let _ = writeln!(f, "{} {}", std::process::id(), now_unix());
+        }
+        Ok(InstallLock(crate::util::LockedFile(f), p, asked))
     }
-}
 
-impl Drop for InstallLock {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+    /// Lets go of the lock, then removes its file and Kiln's folder when nothing else is left in it: an uninstall's last step.
+    fn release_for_good(self) {
+        let path = self.1.clone();
+        drop(self);
+        let _ = std::fs::remove_file(&path);
+        if let Some(kiln) = path.parent() {
+            let _ = std::fs::remove_dir(kiln);
+        }
     }
 }
 
@@ -1038,11 +1044,23 @@ fn rand_suffix() -> Result<String> {
     Ok(crate::hash::hex(&crate::util::random_bytes::<6>()?))
 }
 
+/// Whether `staging/previous` holds an original: a file (or link) anywhere below it. The folders the placement made to
+/// move old files aside stay when an undo put every file back, and empty folders are no original to keep (they kept the
+/// whole staging folder, the new runtime's copy included, for good). A folder that cannot be read counts as holding one.
 fn has_previous(staging: &Path) -> bool {
-    match std::fs::read_dir(staging.join("previous")) {
-        Ok(mut entries) => entries.next().is_some(),
-        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+    fn holds_file(dir: &Path) -> bool {
+        match std::fs::read_dir(dir) {
+            Ok(entries) => entries.into_iter().any(|e| match e {
+                Ok(e) => match e.file_type() {
+                    Ok(t) if t.is_dir() => holds_file(&e.path()),
+                    _ => true,
+                },
+                Err(_) => true,
+            }),
+            Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+        }
     }
+    holds_file(&staging.join("previous"))
 }
 
 /// Removes abandoned extraction folders, but never the originals held by an interrupted install.
@@ -2428,7 +2446,7 @@ pub fn uninstall_report(dirs: &DataDirs, install: &GameInstall, progress: &mut d
     for p in receipt_paths(&receipt).chain(["kiln/.install.lock", "kiln/chain.ini", "kiln/backups"]) {
         refuse_symlinks(game_dir, p)?;
     }
-    let _lock = InstallLock::take(game_dir)?;
+    let lock = InstallLock::take(game_dir)?;
     // engine profiles a build pack landed go with Kiln (since 0.2.0-dev.32.15)
     for l in crate::buildpacks::unland_all(game_dir) { progress.report(None, &l); }
     // The oldest record per path is the original (an upgrade may add newer ones). Check every restore source first:
@@ -2609,6 +2627,7 @@ pub fn uninstall_report(dirs: &DataDirs, install: &GameInstall, progress: &mut d
         report.adopted.len(),
         report.kept.len()
     ));
+    lock.release_for_good();
     Ok(report)
 }
 

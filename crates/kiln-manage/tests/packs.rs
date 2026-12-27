@@ -456,6 +456,34 @@ fn an_update_that_fails_while_writing_is_rolled_back() {
     assert!(pack::undo(&dirs, &ip).is_ok());
 }
 
+/// "Manage it myself" pressed while a pack update downloads and checks the pack: the update writes the instance at its
+/// end and keeps the player's choice, not the managed set it read before its download.
+#[test]
+fn manage_it_myself_pressed_during_an_update_stays() {
+    struct Toggle<'a> {
+        dirs: &'a DataDirs,
+        ip: &'a str,
+        done: bool,
+    }
+    impl kiln_manage::task::Progress for Toggle<'_> {
+        fn report(&mut self, _: Option<f32>, _: &str) {}
+        fn stage(&mut self, id: &str) {
+            if id == "check" && !self.done {
+                self.done = true;
+                pack::set_managed(self.dirs, self.ip, kiln_manage::manifest::ModKind::Kiln, "alpha", true).unwrap();
+            }
+        }
+    }
+    let t = tmp("up-managed");
+    let (dirs, ip, v2) = installed_and_v2(&t);
+    let mut toggle = Toggle { dirs: &dirs, ip: &ip, done: false };
+    pack::update(&dirs, &update_of(&ip, &v2.file), &mut toggle).unwrap();
+    assert!(toggle.done, "the update has a check stage");
+    let inst = pack::instance(&dirs, &ip).unwrap().unwrap();
+    assert_eq!(inst.version, "1.1.0");
+    assert!(inst.managed.contains("kiln/alpha"), "{:?}", inst.managed);
+}
+
 #[test]
 fn per_mod_archives_are_the_same_bytes_on_every_pc() {
     use std::io::Read;
@@ -1206,7 +1234,7 @@ fn a_waiting_update_that_needs_a_newer_kiln_stops_waiting_and_leaves_the_pack() 
     let (dirs, ip, v2) = installed_and_v2(&t);
     let alpha = std::fs::read(dirs.profile(&ip).join("config/alpha.json")).unwrap();
     // put together by the launcher that queued it: gone with the queue. The player's own file stays.
-    let ours = dirs.root.join("crucible/packs/v2.update.kilnpack");
+    let ours = dirs.root.join(format!("crucible/packs/v2.{ip}.update.kilnpack"));
     std::fs::create_dir_all(ours.parent().unwrap()).unwrap();
     for (what, file, stays) in [("from Crucible", ours, false), ("from a file", t.0.join("newer.kilnpack"), true)] {
         let file = with_kiln(&v2.file, file, Some(">=999"));
