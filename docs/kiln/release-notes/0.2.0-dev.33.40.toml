@@ -1,0 +1,19 @@
+schema   = 1
+version  = "0.2.0-dev.33.40"
+api      = "0.2.81"
+channels = ["dev", "beta"]
+headline = "EMF mods can go onto a server, key hints from mods should show the right key, and loot and pickup mods should cost a server less."
+summary  = "Kiln, the framework for Enshrouded mods: EMF mods can go onto a server, all pictures of a portrait pack should be drawn, key hints from mods should show the right key, less work for servers, and bug fixes."
+hold     = ""
+
+[nexus]
+banner = "Kiln 0.2.0-dev.33.40 puts EMF mods onto servers, shows the right key in hints from mods, and makes loot and pickup mods cheaper for a server."
+files  = ["launcher-windows", "launcher-linux", "launcher-deb", "runtime", "server", "sdk"]
+
+[build]
+nexus = "off"
+
+[[sign_off]]
+name     = "all parts of this patch are in, reviewed, and the full check ran on this commit"
+file     = "all-in.txt"
+must_say = ["OK by", "{commit}"]
