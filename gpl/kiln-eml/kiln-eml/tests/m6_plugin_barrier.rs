@@ -1320,3 +1320,124 @@ mod loader_lock {
         }
     }
 }
+
+// A failed EML preparation owns no live bytes. Start over without the failing package or its required dependents.
+#[test]
+fn eml_retry_keeps_only_the_good_writes_and_reports_the_failure() {
+    in_child("eml_retry_keeps_only_the_good_writes_and_reports_the_failure", || {
+        let bad = format!("{}\nerror('broken data')", barrier::eml_edit(99));
+        let game = Game::new("eml-retry", &[
+            pkg("broken", &bad).eml(),
+            pkg("needs", &barrier::eml_edit(98)).needs("broken").eml(),
+            pkg("fine", &barrier::eml_edit(77)).eml(),
+        ]);
+        let (hash, profile) = game.freeze(&game.plan(|_| {}));
+        game.early(hash, &profile).unwrap();
+        let sfi = Sfi::attach(hash, 0).unwrap();
+        assert_eq!(sfi.terminal(&terminal(true, false, Ok(()), &[], &[])), KILN_OK);
+        let out = game.on_ready(hash);
+        assert_eq!(entry(&out, "broken").state, "failed", "{:?}", out.mods);
+        assert!(entry(&out, "broken").reason.as_deref().unwrap().contains("broken data"));
+        assert_eq!(entry(&out, "needs").state, "skipped");
+        assert_eq!(entry(&out, "fine").state, "loaded");
+        assert_eq!(game.extra(0), 77);
+        let (_, identity, record) = sfi.outcome();
+        published_matches(hash, Some(&identity));
+        let record = record.unwrap();
+        assert_eq!(record["state"], "committed");
+        assert_eq!(record["attempt"], "first"); // v1 reserves "retry" for the SF pass
+        assert_eq!(row(&record, "broken")["data"], "failed");
+        assert_eq!(row(&record, "broken")["archivePresent"], false);
+        assert_eq!(row(&record, "needs")["chain"], json!(["broken"]));
+        assert_eq!(row(&record, "fine")["data"], "committed");
+        let path = game.kiln().join(format!("eml/ownership/{}.change-journal.json", fixture::archive::STEM));
+        let journal: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        assert_eq!(journal["attempt"], "retry");
+        assert_eq!(journal["packages"].as_array().unwrap().len(), 1);
+        assert_eq!(journal["packages"][0]["id"], "fine");
+        assert_eq!(journal["notApplied"].as_array().unwrap().len(), 2);
+    });
+}
+
+#[test]
+fn eml_retry_separates_unlisted_contributors_without_adding_plan_rows() {
+    in_child("eml_retry_separates_unlisted_contributors_without_adding_plan_rows", || {
+        let game = Game::new("eml-unlisted", &[]);
+        for (id, body) in [("bad", "error('bad drop-in')".into()), ("fine", barrier::eml_edit(44))] {
+            let root = game.kiln().join("eml/mods").join(id);
+            std::fs::create_dir_all(root.join("src")).unwrap();
+            std::fs::write(root.join("mod.json"), json!({"id":id,"name":id,"version":"1.0.0","capabilities":["patch"]}).to_string()).unwrap();
+            std::fs::write(root.join("src/mod.lua"), body).unwrap();
+        }
+        let (hash, profile) = game.freeze(&game.plan(|_| {}));
+        game.early(hash, &profile).unwrap();
+        let sfi = Sfi::attach(hash, 0).unwrap();
+        assert_eq!(sfi.terminal(&terminal(true, false, Ok(()), &[], &[])), KILN_OK);
+        let out = game.on_ready(hash);
+        assert_eq!(entry(&out, "bad").state, "failed", "{:?}", out.mods);
+        assert!(entry(&out, "bad").reason.as_deref().unwrap().contains("bad drop-in"));
+        assert_eq!(entry(&out, "fine").state, "loaded");
+        assert_eq!(game.extra(0), 44);
+        let (_, _, record) = sfi.outcome();
+        assert_eq!(record.unwrap()["packages"], json!([]));
+    });
+}
+
+#[test]
+fn eml_retry_isolates_an_unreadable_manifest_then_a_reference_limit() {
+    in_child("eml_retry_isolates_an_unreadable_manifest_then_a_reference_limit", || {
+        let large = r#"
+for i = 1, 500 do require("m" .. i) end
+local many = {}
+for i = 1, 999900 do many[i] = "x" end
+print(table.unpack(many))
+"#;
+        let game = Game::new("eml-multi", &[
+            pkg("full", large).eml(),
+            pkg("malformed", "").eml(),
+            pkg("survivor", &barrier::eml_edit(56)).eml(),
+        ]);
+        for i in 1..=500 {
+            std::fs::write(game.game().join(format!("mods/full/src/m{i}.lua")), "return {}").unwrap();
+        }
+        std::fs::write(game.game().join("mods/malformed/mod.json"), "{").unwrap();
+        let (hash, profile) = game.freeze(&game.plan(|_| {}));
+        game.early(hash, &profile).unwrap();
+        let sfi = Sfi::attach(hash, 0).unwrap();
+        assert_eq!(sfi.terminal(&terminal(true, false, Ok(()), &[], &[])), KILN_OK);
+        let out = game.on_ready(hash);
+        assert_eq!(entry(&out, "survivor").state, "loaded", "{:?}", out.mods);
+        assert_eq!(entry(&out, "malformed").state, "failed");
+        assert_eq!(entry(&out, "full").state, "failed");
+        assert!(entry(&out, "full").reason.as_deref().unwrap().contains("references"));
+        assert_eq!(game.extra(0), 56);
+    });
+}
+
+#[test]
+fn eml_retry_never_publishes_a_changed_survivor() {
+    in_child("eml_retry_never_publishes_a_changed_survivor", || {
+        let game = Game::new("eml-changed", &[
+            pkg("broken", "error('broken')").eml(),
+            pkg("other", &barrier::eml_edit(77)).eml(),
+        ]);
+        let (hash, profile) = game.freeze(&game.plan(|_| {}));
+        game.early(hash, &profile).unwrap();
+        let sfi = Sfi::attach(hash, 0).unwrap();
+        assert_eq!(sfi.terminal(&terminal(true, false, Ok(()), &[], &[])), KILN_OK);
+        run_barrier(&game, &|point| {
+            use kiln_eml::startup::Point;
+            match point {
+                Point::Attempt(1) => std::fs::write(game.game().join("mods/other/src/mod.lua"), barrier::eml_edit(88)).unwrap(),
+                Point::Attempt(_) | Point::Published => panic!("ran changed files"),
+                _ => {}
+            }
+        });
+        let record = sfi.outcome().2.unwrap();
+        assert_eq!(record["state"], "unchanged", "{record}");
+        assert_eq!(row(&record, "broken")["data"], "failed");
+        assert_eq!(row(&record, "other")["data"], "excluded");
+        assert!(record["error"].as_str().unwrap().contains("changed before EML"));
+        assert_eq!(fixture::archive::validate(game.game(), fixture::archive::STEM).unwrap(), game.f.original);
+    });
+}

@@ -604,7 +604,9 @@ fn pass(
                 .filter(|p| p.kind == PackageKind::Eml)
                 .map(|p| game.join(&p.root))
                 .collect(),
-            EmlSelection::Unlisted => ports.unlisted.to_vec(),
+            EmlSelection::Unlisted(excluded) => ports.unlisted.iter()
+                .filter(|path| !excluded.contains_key(path.as_str()))
+                .cloned().collect(),
         };
         if paths.is_empty() {
             return Ok(None);
@@ -612,9 +614,14 @@ fn pass(
         match ModEnvironment::load_from(game, ports.cache_dir, paths) {
             Ok(env) => Ok(Some(env)),
             Err(report) => {
-                let mut why: Vec<String> = report.error.iter().map(|e| e.to_string()).collect();
-                why.extend(report.mods.iter().map(|m| format!("{}: {}", m.path, m.error)));
-                anyhow::bail!("{}", why.join("; "))
+                if let Some(shared) = report.error {
+                    return Err(shared.into());
+                }
+                // Keep the exact input path. A broken manifest can lack an id.
+                if let Some(first) = report.mods.into_iter().next() {
+                    return Err(first.into());
+                }
+                anyhow::bail!("could not load the EML environment")
             }
         }
     };
@@ -823,6 +830,11 @@ pub fn settle_entries(out: &mut Outcome, finished: &Finished, plan: &Plan, game:
         if !unlisted.iter().any(|u| u.as_str() == e.path) {
             e.state = "skipped".into();
             e.reason = Some(format!("kiln-eml's startup outcome has no row for it ({why})"));
+            continue;
+        }
+        if let Some(reason) = outcome.unlisted_failures.get(&e.path) {
+            e.state = "failed".into();
+            e.reason = Some(reason.clone());
             continue;
         }
         match outcome.state {

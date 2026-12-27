@@ -250,7 +250,7 @@ pub struct Refused {
 pub enum Point<'s> {
     /// The admission set is known.
     Admitted,
-    /// An attempt of the pass begins (1 or 2).
+    /// An attempt of the pass begins (1-based, saturated at 255).
     Attempt(u8),
     /// A step of the running attempt (`runner::Step`).
     Step(Step<'s>),
@@ -269,7 +269,7 @@ pub enum Point<'s> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EmlSelection<'s> {
     Admitted(&'s [String]),
-    Unlisted,
+    Unlisted(&'s BTreeMap<String, String>),
 }
 
 /// What `run` needs beyond the witness, the plan and the native facts.
@@ -460,6 +460,8 @@ pub struct StartupOutcome {
     pub error: Option<String>,
     pub retry_error: Option<String>,
     pub packages: Vec<Row>,
+    /// Failures by input path for eml.json only. Dialect none has no rows on the startup seam.
+    pub unlisted_failures: BTreeMap<String, String>,
     pub warnings: Vec<Warning>,
     pub native: NativeSummary,
     pub live: Option<LiveGeneration>,
@@ -985,6 +987,7 @@ pub fn run(w: &Witnessed, plan: &PlanFacts, native: &NativeFacts, guard: &File, 
         attempt: Attempt::None,
         error: None,
         retry_error: None,
+        unlisted_failures: BTreeMap::new(),
         packages: Vec::new(),
         warnings: Vec::new(),
         native: NativeSummary::of(native),
@@ -1023,6 +1026,7 @@ pub fn refused(plan: &PlanFacts, key: LaunchKey, native: &NativeFacts, refusal: 
         attempt: Attempt::None,
         error: None,
         retry_error: None,
+        unlisted_failures: BTreeMap::new(),
         packages: plan
             .participants()
             .iter()
@@ -1146,8 +1150,8 @@ impl<'g> Ctx<'_, 'g> {
         (self.observe)(Point::Admitted);
         match self.plan.dialect {
             StartupDialect::Shroudforge => self.shroudforge(out, admission, registry),
-            StartupDialect::Eml => self.eml_pass(out, &admission, true),
-            StartupDialect::None => self.eml_pass(out, &admission, false),
+            StartupDialect::Eml => self.eml_pass(out, admission, true),
+            StartupDialect::None => self.eml_pass(out, admission, false),
         }
     }
 
@@ -1158,6 +1162,11 @@ impl<'g> Ctx<'_, 'g> {
             .participants()
             .into_iter()
             .map(|p| match admission.excluded.get(&p.id) {
+                Some(refusal) if self.plan.dialect == StartupDialect::Eml && refusal.code == "startup-failed" => Row {
+                    data: Data::Failed,
+                    archive_present: Some(false),
+                    ..Row::excluded(&p.id, &p.version, refusal)
+                },
                 Some(refusal) => Row {
                     archive_present: Some(false),
                     ..Row::excluded(&p.id, &p.version, refusal)
@@ -1614,51 +1623,93 @@ impl<'g> Ctx<'_, 'g> {
         });
     }
 
-    /// The EML pass: dialect `eml` (`listed`: the plan's admitted EML packages), or `none` (the unlisted contributors
-    /// only, no rows). One attempt (EML's dialect has no retry); EML's change cache is its cache.
-    fn eml_pass(&self, out: &mut StartupOutcome, admission: &admission::Admission, listed: bool) {
+    /// EML retries only a named Lua failure, inside preparation. Every attempt
+    /// gets a new VM and staged writer over the original witness and install lock.
+    /// The seam's v1 `retry` means SF's second pass, so only the EML journal
+    /// marks a retry. The failed and excluded rows travel on the seam as usual.
+    fn eml_pass(&self, out: &mut StartupOutcome, mut admitted: admission::Admission, listed: bool) {
         let record: Option<Journal>;
-        let admitted = admission.order.clone();
-        let selection = if listed {
-            EmlSelection::Admitted(&admitted)
-        } else {
-            EmlSelection::Unlisted
-        };
-        let env = match (self.eml)(selection) {
-            Ok(Some(env)) => env,
-            Ok(None) => {
-                self.settle_base(out);
-                out.packages = self.rows(admission, |p| Self::committed(p, Data::Committed));
-                return;
+        let mut attempt = 0u8;
+        let mut retried = false;
+        let prepared = loop {
+            if retried && admitted.order.iter().any(|id| self.plan.package(id).is_none_or(|p|
+                (self.digest)(&self.game().join(&p.root)).ok() != Some(p.content_sha256))) {
+                return self.pass_failed(out, &admitted, Attempt::First,
+                    "a package changed before EML could try again".into(), None, Vec::new());
             }
-            Err(e) => {
-                return self.pass_failed(
-                    out,
-                    admission,
-                    Attempt::None,
-                    format!("the EML pass could not load its mods: {e:#}"),
-                    None,
-                    Vec::new(),
-                );
+            let selection = if listed {
+                EmlSelection::Admitted(&admitted.order)
+            } else {
+                EmlSelection::Unlisted(&out.unlisted_failures)
+            };
+            let env = match (self.eml)(selection) {
+                Ok(Some(env)) => env,
+                Ok(None) => {
+                    self.settle_base(out);
+                    out.packages = self.rows(&admitted, |p| Self::committed(p, Data::Committed));
+                    return;
+                }
+                Err(e) => {
+                    if let Some(bad) = e.downcast_ref::<mod_loader::ModErrorReport>() {
+                        let text = bad.error.to_string();
+                        if listed {
+                            if let Some(id) = admitted.order.iter().find(|id| self.plan.package(id)
+                                .is_some_and(|p| self.game().join(&p.root) == bad.path.as_std_path())).cloned()
+                            {
+                                (self.log)(&format!("EML mod {id} could not load: {text}"));
+                                admitted = admitted.without_eml(self.plan, &id, &text);
+                                retried = true;
+                                continue;
+                            }
+                        } else if out.unlisted_failures.insert(bad.path.to_string(), text).is_none() {
+                            retried = true;
+                            continue;
+                        }
+                    }
+                    return self.pass_failed(out, &admitted, Attempt::None,
+                        format!("the EML pass could not load its mods: {e:#}"), None, Vec::new());
+                }
+            };
+            let mut host = match self.host() {
+                Ok(host) => host,
+                Err(e) => return self.pass_failed(out, &admitted, Attempt::None, format!("{e:#}"), None, Vec::new()),
+            };
+            attempt = attempt.saturating_add(1);
+            (self.observe)(Point::Attempt(attempt));
+            let args = mod_loader::lua::RunArgs {
+                file_name: self.stem().into(),
+                options: mod_loader::lua::RunOptions {
+                    patch: true,
+                    // A cached subset would keep an old journal with different omissions.
+                    skip_cache: retried,
+                    ..Default::default()
+                },
+            };
+            let result = catch_unwind(AssertUnwindSafe(|| {
+                host.prepare_eml(&env, args, &mod_loader::lua::Progress::none())
+            }))
+            .unwrap_or_else(|panic| Err(anyhow::anyhow!("panic: {}", panic_text(panic))));
+            drop(host);
+            let Err(error) = &result else { break result };
+            let Some(failure) = error.downcast_ref::<mod_loader::lua::ModFailure>() else { break result };
+            let id = &failure.id;
+            let Some(failed) = env.mod_registry().get(id) else { break result };
+            let text = failure.to_string();
+            if listed {
+                if !admitted.order.contains(id) { break result; }
+                admitted = admitted.without_eml(self.plan, id, &text);
+            } else {
+                // Keep the original input spelling even for symlinks and Windows
+                // paths. The loader canonicalizes directory roots but not zips.
+                let root = failed.fs().root().to_owned();
+                let Some(path) = env.mod_paths().iter().find(|p| **p == root ||
+                    p.canonicalize_utf8().as_ref().ok() == Some(&root)) else { break result };
+                if out.unlisted_failures.insert(path.to_string(), text.clone()).is_some() { break result; }
             }
+            retried = true;
+            (self.log)(&format!("EML mod {id} failed, preparing the others without it: {}", crate::sf_pass::one_line(&text)));
         };
-        let mut host = match self.host() {
-            Ok(host) => host,
-            Err(e) => return self.pass_failed(out, admission, Attempt::None, format!("{e:#}"), None, Vec::new()),
-        };
-        (self.observe)(Point::Attempt(1));
-        let args = mod_loader::lua::RunArgs {
-            file_name: self.stem().into(),
-            options: mod_loader::lua::RunOptions {
-                patch: true,
-                ..Default::default()
-            },
-        };
-        let prepared = catch_unwind(AssertUnwindSafe(|| {
-            host.prepare_eml(&env, args, &mod_loader::lua::Progress::none())
-        }))
-        .unwrap_or_else(|panic| Err(anyhow::anyhow!("panic: {}", panic_text(panic))));
-        drop(host);
+        let admission = &admitted;
         let published = match prepared {
             Ok(mod_loader::lua::startup_host::PreparedEml::Cached(published)) => {
                 let live = published
@@ -1714,7 +1765,8 @@ impl<'g> Ctx<'_, 'g> {
                     && let Some(journal) = &record
                     && let Err(e) = StartupJournal::bind(self.game(), self.stem(), self.guard)
                         .map_err(|e| format!("{e:#}"))
-                        .and_then(|file| self.write_journal(&file, journal, &live, Attempt::First, &out.packages))
+                        .and_then(|file| self.write_journal(&file, journal, &live,
+                            if retried { Attempt::Retry } else { Attempt::First }, &out.packages))
                 {
                     out.warnings.push(Warning {
                         code: "startup-journal-not-saved".into(),

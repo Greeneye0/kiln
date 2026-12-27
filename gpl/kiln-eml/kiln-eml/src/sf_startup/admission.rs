@@ -19,7 +19,7 @@ use sfi_core::package::discover::Registry;
 
 use crate::{
     sf_pass::StartupDialect,
-    startup::{NativeFacts, PlanFacts, Refusal},
+    startup::{NativeFacts, PlanFacts, PlanPackage, Refusal},
 };
 
 /// What the pass may run.
@@ -107,6 +107,20 @@ pub fn admit(
             causes.insert(p.id.clone(), cause);
         }
     }
+    remaining(members, causes)
+}
+
+impl Admission {
+    /// Narrow the current selection. Nothing excluded by the witness, the
+    /// terminal, or an earlier attempt can reenter the pass.
+    pub(crate) fn without_eml(self, plan: &PlanFacts, failed: &str, text: &str) -> Self {
+        let mut causes = self.excluded;
+        causes.insert(failed.to_owned(), refusal("startup-failed", text));
+        remaining(plan.pass_members(), causes)
+    }
+}
+
+fn remaining(members: Vec<&PlanPackage>, mut causes: BTreeMap<String, Refusal>) -> Admission {
     // what needs a left-out package, through any number of others (required dependencies)
     loop {
         let mut added = false;
@@ -127,7 +141,11 @@ pub fn admit(
                 causes.insert(
                     p.id.clone(),
                     Refusal {
-                        code: cause.code.clone(),
+                        code: if cause.code == "startup-failed" {
+                            "dependency-skipped".into()
+                        } else {
+                            cause.code.clone()
+                        },
                         text: crate::startup::clamp(
                             &format!("needs {dependency}, which does not start this time: {}", cause.text),
                             4096,
