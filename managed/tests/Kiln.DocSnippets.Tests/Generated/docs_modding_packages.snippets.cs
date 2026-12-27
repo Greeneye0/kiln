@@ -8,7 +8,7 @@ namespace DocSnippets.docs_modding_packages_3
     {
         public async Task Run()
         {
-#line 194 "docs/kiln/modding/packages.md"
+#line 198 "docs/kiln/modding/packages.md"
 using var data = Context.Files.Open("assets/terrain.bin");
 var buffer = new byte[64 * 1024];
 long occupied = 0;
