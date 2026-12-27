@@ -779,7 +779,7 @@ public override void OnLoad()   // register early: the registries take them when
   a menu without that tab lists it where the rules below put it, with a warning on the definition), `TrackCrafted` (`"trackCrafted"`, since
   0.2.0-dev.30.5: keep the game's "crafted once" completion query, on the recipe's own id, instead of clearing it; the player knowledge object of
   that id comes from a Kiln.Blocks `KnowledgeBlock`, and since 0.2.0-dev.32.3 from Kiln itself for every registered recipe, see "New marks" below), `StationItem` (`"stationItem"`, with a `"workshop:<guid>"` only: the item that
-  places its station; a player's game names the workshop after it, as the title over the station's recipe list, and shows that item's picture beside the name in a recipe's requirements, the picture since 0.2.0-dev.33.41),
+  places the station and gives the workshop its title. Since 0.2.0-dev.33.41, verified clients should also show the item's picture under Requirements, using the first listed definition for a shared workshop id. This has not yet been seen in a real game),
   `Inputs` (1..32: item names, including new items, or
   `RecipeIngredient.OfCategory(id, n)`), `Outputs` (1..32 items), `Duration`, `DisplayName` (a recipe name; most
   recipes show their result's), `Fields` (other `RecipeInfo` paths), `Unlock`:

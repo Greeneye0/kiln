@@ -2327,7 +2327,9 @@ struct OwnWorkshopList {
     std::vector<std::vector<uint8_t>> records;  // WR.size bytes each
     uintptr_t src = 0;                         // what `view` was made of
     uint64_t src_count = 0;
-    std::vector<uint8_t>* view = nullptr;      // null: to be made. Never freed: the UI and a job may still read an earlier one
+    // A job can keep a span across the entire recipe walk. Share identical copies across reloads and rejoins, never move a published one.
+    std::set<std::vector<uint8_t>> views;
+    const std::vector<uint8_t>* view = nullptr;
     bool said = false;
 };
 OwnWorkshopList& own_workshops() {
@@ -2337,19 +2339,46 @@ OwnWorkshopList& own_workshops() {
 std::atomic<uintptr_t> g_own_workshops_reg{0};  // OwnWorkshopList::reg, for the calls that have nothing to add
 
 void own_workshops_clear() {
+    if (!g_own_workshops_reg.load(std::memory_order_acquire)) return;
     OwnWorkshopList& l = own_workshops();
     std::lock_guard lock(l.mu);
     g_own_workshops_reg.store(0, std::memory_order_release);
     l.reg = 0, l.records.clear(), l.src = 0, l.src_count = 0, l.view = nullptr;
 }
 
-void own_workshops_add(uintptr_t reg, const uint8_t* rec) {
+// Once per change of the client world's listings. Map entries stay for saved stations even after unload, so use the first
+// still-listed recipe of each workshop, in definition order. Its station item can change without another map insertion.
+void own_workshops_sync(WorldState& ws, const std::vector<DefPtr>& defs) {
+    if (!nc_subs().workshop_all.ok()) return;
+    std::lock_guard store_lock(store_mutex());  // through publication, in reset_ws's lock order
+    if (ws.wr_done.empty() || !WR.ok) return;
+    const uintptr_t reg = g_api->singleton(ws.world, KilnStr{"workshop::WorkshopRegistry", 26});
+    MapView m;
+    if (!wr_view(reg, &m)) return own_workshops_clear();
+    std::vector<std::vector<uint8_t>> records;
+    std::set<uint32_t> seen;
+    for (const auto& d : defs) {
+        if (d->kind != KILN_CONTENT_RECIPES || d->orphan || !d->menu_workshop || !d->station.starts_with("workshop:") ||
+            !ws.listed.count(d->id)) continue;
+        const auto it = ws.recipe_ws.find(d->id);
+        if (it == ws.recipe_ws.end() || !seen.insert(it->second).second) continue;
+        bool found = false;
+        const int64_t slot = map_slot(m, it->second, &found);
+        if (!found) continue;
+        std::vector<uint8_t> rec(WR.size);
+        if (!rd(reinterpret_cast<uintptr_t>(m.values) + static_cast<uintptr_t>(slot) * WR.size, rec.data(), rec.size())) continue;
+        NameRec item{};
+        if (!d->station_item.empty() && resolve_item(ws, d->station_item, &item) && item.info) {
+            std::memcpy(rec.data() + WR.item, &item.id, 4);
+            std::memcpy(rec.data() + WR.item_ref, item.guid, 16);
+        }
+        records.push_back(std::move(rec));
+    }
+    if (records.empty()) return own_workshops_clear();
     OwnWorkshopList& l = own_workshops();
     std::lock_guard lock(l.mu);
-    if (l.reg != reg) l.records.clear();
-    l.reg = reg;
-    l.records.emplace_back(rec, rec + WR.size);
-    l.view = nullptr;
+    if (l.reg == reg && l.records == records) return;
+    l.reg = reg, l.records = std::move(records), l.src = 0, l.view = nullptr;
     g_own_workshops_reg.store(reg, std::memory_order_release);
 }
 
@@ -2375,13 +2404,7 @@ void wr_add(WorldState& ws, uint32_t kind, uintptr_t world, uint32_t wid, const 
     bool found = false, menu_found = false;
     const int64_t s = map_slot(m, wid, &found);
     const int64_t ms = map_slot(m, d.menu_workshop, &menu_found);
-    if (found) {  // the game's, or put there before this world's state began anew: the list drops the game's
-        std::vector<uint8_t> had(WR.size);
-        if (kind == KILN_WORLD_CLIENT && rd(reinterpret_cast<uintptr_t>(m.values) + static_cast<uintptr_t>(s) * WR.size, had.data(), had.size()))
-            own_workshops_add(reg, had.data());
-        return;
-    }
-    if (s < 0) return;  // the map is full
+    if (s < 0 || found) return;  // the map is full, or the workshop is the game's
     if (ms < 0 || !menu_found) {
         LOGW("new content: workshop 0x%08x (%s): its menu's workshop 0x%08x is not in the %s world's workshop registry: no title", wid,
              d.station.c_str() + 9, d.menu_workshop, wname(kind));
@@ -2418,7 +2441,6 @@ void wr_add(WorldState& ws, uint32_t kind, uintptr_t world, uint32_t wid, const 
         LOGW("new content: workshop 0x%08x: the %s world's workshop registry write faulted", wid, wname(kind));
         return;
     }
-    if (kind == KILN_WORLD_CLIENT) own_workshops_add(reg, rec);
     LOGI("new content: workshop 0x%08x (%s) is new in the %s world's workshop registry (%u of %llu), named after %s", wid,
          d.station.c_str() + 9, wname(kind), m.count + 1, static_cast<unsigned long long>(m.cap), named.c_str());
 }
@@ -2751,6 +2773,7 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
         drops_sync();          // drop tables seen so far
     }
     if (kind == KILN_WORLD_CLIENT) {
+        if (!ws.wr_done.empty() && (listed || unlisted || added_items)) own_workshops_sync(ws, defs);
         // new hair styles and beards in the barber's lists (barber.cpp): each new item that starts from a listed style
         std::vector<BarberItem> barber;
         for (const DefPtr& dp : defs)
@@ -6447,7 +6470,7 @@ void on_all_after(gf::content::recipeAll::AfterEvent& ev) {
 // WorkshopRegistry -> {the game data's workshop records, count}. With workshops of mods' own in that registry: a copy with theirs behind
 // the game's (own_workshops), kept until something changes. The records hold no self-relative fields, so they copy as they are.
 void on_workshops_after(gf::content::workshopAll::AfterEvent& ev) {
-    if (ev.cancelled()) return;
+    if (ev.cancelled() || ev.unwinding() || ev.result() != ev.out) return;
     const uintptr_t reg = reinterpret_cast<uintptr_t>(ev.workshopRegistry);
     if (!reg || g_own_workshops_reg.load(std::memory_order_acquire) != reg) return;
     auto* r = static_cast<Span*>(ev.result());
@@ -6455,7 +6478,7 @@ void on_workshops_after(gf::content::workshopAll::AfterEvent& ev) {
     OwnWorkshopList& l = own_workshops();
     std::lock_guard lock(l.mu);
     if (l.reg != reg) return;
-    if (!l.view || l.src != r->data || l.src_count != r->count) {
+    if (l.src != r->data || l.src_count != r->count) {
         constexpr uint64_t kMost = 4096;  // the game has 51
         std::vector<uint8_t> all(r->count <= kMost ? r->count * WR.size : 0);
         if (all.empty() || !rd(r->data, all.data(), all.size())) {
@@ -6471,11 +6494,15 @@ void on_workshops_after(gf::content::workshopAll::AfterEvent& ev) {
         };
         std::set<uint32_t> ids;
         for (size_t at = 0; at < all.size(); at += WR.size) ids.insert(id_at(all.data() + at));
+        all.reserve(all.size() + l.records.size() * WR.size);
         for (const auto& rec : l.records)
             if (ids.insert(id_at(rec.data())).second) all.insert(all.end(), rec.begin(), rec.end());
-        l.view = new std::vector<uint8_t>(std::move(all));
+        l.view = all.size() == r->count * WR.size ? nullptr : &*l.views.insert(std::move(all)).first;
         l.src = r->data, l.src_count = r->count;
+        if (l.view) LOGI("new content: the client workshop list has %llu game and %zu added workshop(s)",
+                         static_cast<unsigned long long>(r->count), l.view->size() / WR.size - static_cast<size_t>(r->count));
     }
+    if (!l.view) return;  // every id was already in the game's list: keep its exact pointer
     r->data = reinterpret_cast<uintptr_t>(l.view->data());
     r->count = l.view->size() / WR.size;
 }
@@ -9086,6 +9113,18 @@ static void install_loca_hooks(NcSubs& s) {
     ra.reset();
 }
 
+static void install_workshop_list(NcSubs& s) {
+    if (g_api->side() != KILN_SIDE_CLIENT) return;
+    KilnBuildInfo build{};
+    build.size = sizeof build;
+    constexpr char feature[] = "content.workshop_list";
+    if (g_api->build_info && g_api->build_info(&build) == KILN_OK && build.verified && build.hooks_enabled &&
+        g_api->feature(KilnStr{feature, sizeof feature - 1}) && gf::content::workshopAll::is_resolved())
+        s.workshop_all = gf::content::workshopAll::after<&on_workshops_after>(g_owner, 0, KILN_GF_SUB_NO_CALLER, "content/WorkshopAll");
+    if (!s.workshop_all.ok())
+        LOGW("new content: a workshop of a mod's own has no picture in a recipe's requirements on this build (content.workshop_list)");
+}
+
 void nc_boot() {
     if (!gf::bound() && g_api) gf::bind_from(g_api);
     auto cst = [](const char* n, int64_t* out) { return g_api->constant(KilnStr{n, std::strlen(n)}, out) == KILN_OK; };
@@ -9191,10 +9230,7 @@ void nc_boot() {
         N.recipe_ui = s.recipe_all.ok();
     }
     // the picture of a mod's own workshop (own_workshops)
-    if (feat("content.workshop_list") && gf::content::workshopAll::is_resolved())
-        s.workshop_all = gf::content::workshopAll::after<&on_workshops_after>(g_owner, 0, KILN_GF_SUB_NO_CALLER, "content/WorkshopAll");
-    if (g_api->side() == KILN_SIDE_CLIENT && !s.workshop_all.ok())
-        LOGW("new content: a workshop of a mod's own has no picture in a recipe's requirements on this build (content.workshop_list)");
+    install_workshop_list(s);
     // random loot of new items: the candidate getter (server world; on a client it serves a hosted world)
     N.loot = E.loot && feat("content.loot_new") && gf::content::lootItems::is_resolved() &&
              cst("content/lootreg.data", &N.lootreg_data) && cst("content/loot.items", &N.loot_items) &&
