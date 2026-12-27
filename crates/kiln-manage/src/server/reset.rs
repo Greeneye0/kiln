@@ -88,7 +88,7 @@ pub fn reset_world(instance: &ServerInstance, progress: &mut dyn Progress) -> Re
     }
     progress.report(Some(0.05), &format!("backing up the world first ({} save files, {} files of Kiln's world records)",
                                          entries("savegame"), files.iter().filter(|(l, _)| l != "savegame").map(|(_, f)| f.len()).sum::<usize>()));
-    let backup = super::backup::tarball(instance, &save, true, progress)?;
+    let backup = super::backup::tarball(instance, &save, true, false, progress)?;
     let file = backups.join(&backup.name);
     check_backup(&file, &server, &save, &files)?;
     progress.report(Some(0.7), &format!("backup {} checked: it holds the whole world", backup.name));
