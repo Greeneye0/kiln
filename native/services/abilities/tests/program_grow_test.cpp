@@ -8,6 +8,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <setjmp.h>
+#include <signal.h>
+#include <sys/mman.h>
+#include <unistd.h>
 #include <set>
 #include <string>
 #include <vector>
@@ -18,10 +22,12 @@
 #include "game_functions/gamedata.g.h"
 #include "game_functions/items.g.h"
 #include "game_functions/world.g.h"
-// Windows' guarded blocks, after the library's own __try: no fault happens here
+// Stand in for Windows SEH when exercising the real writes to a read-only page below.
+// Only these leaf blocks run with a signal handler installed. They have no objects to unwind.
+static sigjmp_buf fault;
 #undef __try
-#define __try if (true)
-#define __except(x) else if (false)
+#define __try if (sigsetjmp(fault, 1) == 0)
+#define __except(x) else
 #include "../engine.cpp"
 #include "../program_grow.cpp"
 using namespace kab;
@@ -32,7 +38,7 @@ static int g_failed = 0, g_passed = 0;
         if (c) ++g_passed;                                           \
         else {                                                       \
             ++g_failed;                                              \
-            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); \
+            std::fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); \
         }                                                            \
     } while (0)
 
@@ -234,6 +240,40 @@ int main() {
         World w(572);
         CHECK(!program_grow(w.reg(), uint64_t{1} << 23, &old, &g, &why) && why.find("the most Kiln makes") != std::string::npos && w.whole());
         nothing(w);
+    }
+    CHECK(g_live.empty());
+    // A foreign count must not wrap on insertion and hide the whole table.
+    {
+        World w(572);
+        w.r.map.count = UINT32_MAX;
+        CHECK(!w.put(713) && w.r.map.count == UINT32_MAX);
+        w.r.map.count = 572;
+    }
+    // A foreign header can span two pages. If the first is read-only, a failed swap must not zero the count
+    // on the writable second page. If the count itself is read-only, never publish a pointer the caller will free.
+    {
+        const size_t page = sysconf(_SC_PAGESIZE);
+        auto* mem = static_cast<uint8_t*>(mmap(nullptr, 2 * page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+        if (mem == MAP_FAILED) return 1;
+        World w(572);
+        auto* split = reinterpret_cast<Registry*>(mem + page - offsetof(Registry, map) - 16);
+        auto* locked = reinterpret_cast<Registry*>(mem);
+        *split = *locked = w.r;
+        if (mprotect(mem, page, PROT_READ) != 0) return 1;
+        struct sigaction handler{}, saved{};
+        handler.sa_handler = [](int) { siglongjmp(fault, 1); };
+        sigemptyset(&handler.sa_mask);
+        if (sigaction(SIGSEGV, &handler, &saved) != 0) return 1;
+        const size_t live = g_live.size();
+        CHECK(!program_grow(reinterpret_cast<uintptr_t>(split), 2000, &old, &g, &why));
+        CHECK(split->map.count == w.r.map.count);
+        CHECK(std::memcmp(&split->map, &w.r.map, sizeof(Map)) == 0 && g_live.size() == live);
+        bool existed = false;
+        const uint32_t key = id_of(713);
+        CHECK(!program_map_insert(reinterpret_cast<uintptr_t>(locked), key, blob_of(key), &existed));
+        CHECK(!find(*locked, key) && w.whole());
+        if (sigaction(SIGSEGV, &saved, nullptr) != 0) return 1;
+        munmap(mem, 2 * page);
     }
     CHECK(g_live.empty());
     std::printf("program_grow_test: %d passed, %d failed\n", g_passed, g_failed);

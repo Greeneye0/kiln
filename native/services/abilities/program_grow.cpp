@@ -94,6 +94,20 @@ bool finds_all(const Table& old, const Table& n) {
         return false;
     }
 }
+// The header can cross a page boundary. Check both ends before allocating or clearing the live count.
+// No other thread may change the registry during this Pre.
+bool writable_header(uintptr_t map) {
+    __try {
+        auto* first = reinterpret_cast<volatile uint64_t*>(map);
+        auto* last = reinterpret_cast<volatile uint32_t*>(map + kCount);
+        *first = *first;
+        *last = *last;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 // The new header into the registry, the count 0 first (getProgram then finds nothing) and last; the slots after the arrays, so
 // a stray reader never indexes the small arrays with the big mask. The quiet point is what keeps readers out.
 bool swap_in(uintptr_t map, const uint8_t* header, uint32_t count) {
@@ -177,6 +191,7 @@ bool program_grow(uintptr_t registry, uint64_t need, ReplacedPrograms* old, Prog
     ReplacedPrograms was;  // the old header, whole, before anything is written
     was.reg = registry, was.bytes = t.cap * 12 + t.cap / 8;
     if (!read_bytes(reinterpret_cast<const void*>(map), was.header, kHeader)) return refuse("it can't be read");
+    if (!writable_header(map)) return refuse("its header cannot be written");
     alignas(8) uint64_t fresh[kHeader / 8] = {};
     const uintptr_t header = reinterpret_cast<uintptr_t>(fresh);
     if (!program_map_create(header, allocator, limit)) return refuse("the game could not allocate a longer one");
