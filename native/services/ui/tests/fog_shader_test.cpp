@@ -193,6 +193,8 @@ void case_shape() {
     put(b.operands[1]-4, 7);  // not a float3
     put(b.operands[1], 16);   // one, not zero
     put(b.operands[1], 96);   // out-of-bound id
+    put(b.operands[1]+10, 15); // a different W offset
+    put(b.operands[0]+1, (5u << 16) | 129); // no W dot product
     put(3, UINT32_MAX);
     put(0, 0);
     put(b.code.size()-1, (7u << 16) | 56);
@@ -206,6 +208,10 @@ void case_shape() {
     brick::Pair pair;
     EXPECT(brick::find(original.code.data(), original.code.size(), pair));
     EXPECT(pair.depth == 20 && pair.operand[0] == original.operands[0] && pair.operand[1] == original.operands[1]);
+    EXPECT(brick::patch(original.code.data(), original.code.size(), out) == brick::Verdict::patched);
+    EXPECT(out.size() > original.code.size());
+    std::vector<uint32_t> twice;
+    EXPECT(brick::patch(out.data(), out.size(), twice) != brick::Verdict::patched && twice.empty());
 }
 
 void case_brick() {

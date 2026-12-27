@@ -16,12 +16,13 @@ struct Brick {
     }
     explicit Brick(unsigned neighbours = 2, bool other_function = false) {
         op(17, {1}); // Shader
+        op(11, {79,0x4c534c47,0x6474732e,0x3035342e,0}); // GLSL.std.450
         op(14, {0,1});
         op(15, {5,1,0x6d5f7363,0x6e6961}); // GLCompute cs_main
         op(16, {1,17,1,1,1});
         op(71, {13,34,0});
         op(71, {13,33,0});
-        op(19, {2}); op(33, {3,2});
+        op(19, {2}); op(33, {3,2}); op(20,{75});
         op(22, {4,32}); // float, float2, float3, float4
         op(23, {5,4,2}); op(23, {6,4,3}); op(23, {7,4,4});
         op(21, {8,32,1}); op(23, {9,8,2}); // int, int2
@@ -38,12 +39,29 @@ struct Brick {
             op(54, {2,70,0,3}); op(248, {71});
         }
         op(80, {6,21,15,15,20}); // pixel
+        op(80, {7,72,15,15,16,16});
+        op(79, {6,73,72,72,0,1,2}); // XYZ of the homogeneous W row
+        op(81, {4,74,72,3});
+        op(148,{4,76,73,21});
+        op(129,{4,77,76,74});
+        op(136,{4,78,16,77});
         for (unsigned n = 0; n < neighbours; ++n) {
             const auto id = 24 + n*4;
             op(80, {5,id,n ? 15u : 16u,n ? 16u : 15u});
             op(81, {4,id+1,id,0}); op(81, {4,id+2,id,1});
             op(80, {6,id+3,id+1,id+2,15});
             operands.push_back(code.size()-1);
+            const auto r = 36 + n*12;
+            op(148,{4,r,73,id+3});
+            op(129,{4,r+1,r,74});
+            op(136,{4,r+2,16,r+1});
+            for (unsigned k : {3u,5u,7u}) {
+                op(148,{4,r+k,73,id+3});
+                op(129,{4,r+k+1,r+k,74});
+            }
+            op(80,{6,r+9,r+4,r+6,r+8});
+            op(142,{6,r+10,r+9,r+2});
+            op(12,{6,r+11,79,69,r+10}); // Normalize
         }
         while (code.size() < 7500) op(0, {}); // match the size range of a real compute pass
         op(253, {}); op(56, {});
