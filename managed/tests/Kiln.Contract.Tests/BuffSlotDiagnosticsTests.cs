@@ -189,8 +189,9 @@ public sealed unsafe class BuffSlotDiagnosticsTests : FakeTableTest
         Assert.Matches(new Regex("saved", RegexOptions.IgnoreCase), line0);
         Assert.Matches(new Regex(@"\b16\b"), line0);
         Assert.Contains("40/16", line0);
-        Assert.Contains("24 will end on leaving", line0);
-        Assert.Contains("first omitted Lab Saved 16", line0);
+        Assert.Contains("at least 24 will end on leaving", line0);
+        Assert.Contains("missing from the save table", line0);
+        Assert.Contains("first beyond 16 flagged Lab Saved 16", line0);
 
         // Same player later in the same session: suppressed.
         s_queue.Add(new BuffRoomNative.Refusal { Step = 5000, Player = 1, Item = 0, Type = 0x3012, What = BuffRoomNative.RefusedSaved });

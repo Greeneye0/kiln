@@ -150,9 +150,9 @@ internal static unsafe class BuffSlotDiagnostics
         var over = Math.Max(1, budget is { Ok: true, SavedOver: > 0 } ? budget.SavedOver : saved - savedCap);
         var sb = new StringBuilder(200);
         sb.Append("saved buffs over 16 (").Append(saved).Append('/').Append(savedCap)
-            .Append(", ").Append(over).Append(" will end on leaving), player ").Append(playerLabel)
-            .Append(": only 16 saved Buff effects carry over in the character file");
-        if (r.Type != 0) sb.Append("; first omitted ").Append(ResolveBuffLabel(r.Type));
+            .Append(", at least ").Append(over).Append(" will end on leaving), player ").Append(playerLabel)
+            .Append(": at most 16 carry over, types missing from the save table are skipped");
+        if (r.Type != 0) sb.Append("; first beyond 16 flagged ").Append(ResolveBuffLabel(r.Type));
         if (savedHolders.Count > 0) sb.Append("; saved holders: ");
 
         EmitSplitLines(LogLevel.Warn, sb.ToString(), FormatHolders(savedHolders));

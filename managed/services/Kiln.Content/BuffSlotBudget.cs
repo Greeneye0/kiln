@@ -151,10 +151,10 @@ public sealed record BuffSlotBudgetResult : IKilnResult
     /// <summary>Active Buff-group effects whose <c>BuffType.isSaved</c> is true.</summary>
     public int SavedCount { get; init; }
 
-    /// <summary>Saved Buff-group effects the character file keeps (16 when ready, 0 otherwise).</summary>
+    /// <summary>Maximum Buff-group effects the character file keeps (16 when ready, 0 otherwise).</summary>
     public int SavedCapacity { get; init; }
 
-    /// <summary>Saved Buff-group effects past 16: they stay active until the player leaves and do not carry over on reload.</summary>
+    /// <summary>Minimum flagged effects that cannot carry over. The game also skips types absent from its save table.</summary>
     public int SavedOver => Math.Max(0, SavedCount - SavedCapacity);
 
     /// <summary>Current Buff-group slot holders in index order (0..15 window, 16..127 bank).</summary>

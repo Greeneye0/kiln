@@ -245,7 +245,7 @@ internal static class BuffSlotCommand
         if (r.WindowSaturated && r.Free > 0)
             reply($"  note: replicated window is full ({r.WindowUsed}/{r.WindowCapacity}); a client may refuse a consumable even while the bank has {r.BankFree} free");
         if (r.SavedOver > 0)
-            reply($"  note: {r.SavedCount} saved Buff effects active ({r.SavedOver} over the 16-effect character save limit; excess effects end on leaving)");
+            reply($"  note: {r.SavedCount} Buff effects marked for saving ({r.SavedOver} over the 16-effect character save limit; the game also skips types absent from its save table)");
         if (r.Holders.Count == 0)
         {
             reply("  (no Buff-group effects active)");

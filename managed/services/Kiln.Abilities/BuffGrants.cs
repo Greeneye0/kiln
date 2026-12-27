@@ -984,10 +984,9 @@ public static partial class Abilities
         }
     }
 
-    /// <summary>Whether the game saves buffs of this type with the character (Living Legends, PR #47 review): the type's
-    /// <c>isSaved</c> in the game's buff table (45 of its 274; the registry field <c>buffs.saved</c> is the same fact), read
-    /// from kiln.gamedata (a buff clone has its base's unless its definition changed it). Such a buff goes back to the
-    /// player's own game with the character and comes back at the next join with the time it had left; a grant does not,
+    /// <summary>Reads the type's <c>isSaved</c> flag from kiln.gamedata (also exposed as <c>buffs.saved</c>).
+    /// A clone inherits its base's flag unless changed. The game can skip flagged effects when a group is full or
+    /// its character save table lacks the type. A saved effect can return at the next join with the time it had left,
     /// so a long grant of such a type wants <see cref="GrantOptions.EndAtRejoin"/> (<see cref="GrantBuffWith"/>). Throws
     /// <see cref="ArgumentException"/> for buff id 0 and for an id the game's buff table does not have, and
     /// <see cref="KilnUnavailableException"/> (<c>kiln.gamedata</c>) while the table cannot be read (not loaded, its world

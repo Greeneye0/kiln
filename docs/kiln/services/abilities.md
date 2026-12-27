@@ -410,10 +410,9 @@ local server simulation, so `Abilities.OwnerPlayerOf` returns `EntityId.None` an
     without Kiln: there the buff runs out as the game counts it. Only for a player's character: another target faults
     the task with an `ArgumentException` (`ParamName` `target`), and a player whose character kiln.characters cannot read
     with a `KilnUnavailableException` (`kiln.characters`). Null options fault it with an `ArgumentNullException`.
-  - **`IsBuffSaved(buffId)`** (since 0.2.0-dev.32.3): whether the game saves buffs of that type with the character, the
-    type's `isSaved` in the game's buff table through kiln.gamedata (the save path's check, BuffType `+0x4a`,
-    docs/re/gamedata.md; the registry field `buffs.saved` is the same fact; a clone has its base's unless its definition
-    changed it). `ArgumentException` for id 0 and for an id the table does not have, `KilnUnavailableException`
+  - **`IsBuffSaved(buffId)`** (since 0.2.0-dev.32.3): reads the type's `isSaved` flag through kiln.gamedata
+    (also exposed as `buffs.saved`). A clone inherits its base's flag unless changed. Persistence also requires a type
+    the game's character save table recognizes and space in the [saved group](gamedata.md#player-buff-slots-since-020-dev3338). `ArgumentException` for id 0 and for an id the table does not have, `KilnUnavailableException`
     (`kiln.gamedata`) while the table cannot be read. Tick thread; a server and a game client alike.
   ```csharp
   var aura = await Abilities.GrantBuff(player.Entity, AuraId, TimeSpan.FromMinutes(10), player.Entity);

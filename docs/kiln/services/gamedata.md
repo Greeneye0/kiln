@@ -128,7 +128,7 @@ The game keeps 16 simultaneous slots for a player's `Buff` slot group (`BuffCont
 hosted world, Kiln expands a player's `Buff` slot group to **128** simultaneous effects: the game's own **16-row
 replicated window** (indices `0..15`) plus a **112-row server-side bank** (indices `16..127`) in Kiln-owned memory.
 `Debuff` stays 16, `Food` stays 4, `Rested` and `TerrainDebuff` stay 1, and creatures and NPCs keep the game's 16
-`Buff` slots. **Not yet seen in a real game.**
+`Buff` slots. The dedicated server lab exercised this with bots. Hosted games and player clients still need verification.
 
 - **Window and bank.** Every active buff keeps its own effect entity whether its row sits in the window or in the bank,
   so its modifiers, lifetime, expiry, manual removal and death cleanup work the same way. Visible, saved and
@@ -136,12 +136,14 @@ replicated window** (indices `0..15`) plus a **112-row server-side bank** (indic
   possible so a player's own game still accepts consumables. When all 16 replicated rows hold protected effects,
   `BuffSlotBudgetResult.WindowSaturated` is true and a client can refuse a consumable even while the server bank still
   has room.
-- **Saves.** Only 16 saved Buff effects carry over. Additional saved effects stay active until you leave and are absent
-  on reload. Gear may grant effects again.
+- **Saves.** At most 16 Buff effects carry over. Saving leaves active effects alone. The game looks up each type in
+  its own save table and skips unknown types, including runtime clones absent from that table even if they have
+  `isSaved` set. Gear may grant effects again. The budget's `SavedCount` counts flagged effects. `SavedOver` is the
+  minimum number of those effects that the character file cannot keep.
 - **Switch.** `kiln/config/content.json` with `{"expandedRoom": false}` keeps the game's 16 `Buff` slots (the same
   switch as template room and sequence room). On an unverified build or with the switch off, `gamedata.expanded_buff_slots`
   is off and `Content.Buffs.GetSlotBudget` still answers with authoritative stock-16 counts and the reason.
-- **Reading the budget from code** (`Content.Buffs` only, tick thread, capability `gamedata.buff_slot_budget` — depends
+- **Reading the budget from code (Mod API 0.2.81)** (`Content.Buffs` only, tick thread, capability `gamedata.buff_slot_budget` — depends
   only on `kiln.playerstate` reflection, so it works at stock 16 even when expansion is off):
 
 ```csharp
