@@ -82,8 +82,8 @@ internal static class JournalItems
     /// <summary>The items service; tests replace it.</summary>
     internal static IJournalItems IO = new GameJournalItems();
 
-    /// <summary>What a restore did: the reasons it fell short, and what the container held right after (null: not known).</summary>
-    internal sealed record Outcome(IReadOnlyList<string> Why, string? After);
+    /// <summary>Why a restore fell short, what the container held right after (null when unknown) and its serial at restore.</summary>
+    internal sealed record Outcome(IReadOnlyList<string> Why, string? After, ulong Serial = 0);
 
     /// <summary>The items <paramref name="prop"/> holds, read before it is removed; null when it has no inventory.</summary>
     internal static JournalInventory? Snapshot(PlacedProp prop)
@@ -125,10 +125,15 @@ internal static class JournalItems
             .Select(s => $"{IndexOf(c, s.Slot.Inventory)}:{s.Slot.Index}:{s.Item.Value:x8}x{s.Count}"));
     }
 
+    // IsAlive can accept an unreadable incarnation. Redo needs to confirm the stamp it saved.
+    internal static string? IdentityConflict(EntityId container, ulong serial) =>
+        serial != 0 && IO.Serial(container) != serial ? "a container whose identity changed or could not be checked was left alone" : null;
+
     /// <summary>Why the container must be left alone (its items are not what <paramref name="expected"/> says any more, or
     /// cannot be checked); null when they are.</summary>
-    internal static string? Changed(EntityId container, string? expected)
+    internal static string? Changed(EntityId container, string? expected, ulong serial)
     {
+        if (IdentityConflict(container, serial) is { } conflict) return conflict;
         string? now;
         try { now = Fingerprint(IO.Read(container)); }
         catch (Exception e) when (e is NotSupportedException or InvalidOperationException) { now = null; }
@@ -207,7 +212,7 @@ internal static class JournalItems
             if (DateTime.UtcNow >= until)
             {
                 if (items.Stacks.Count > 0) why.Add($"the inventory of {name} was not ready in time, so its items were not put back");
-                return new(why, items.Stacks.Count == 0 ? "" : null);
+                return new(why, items.Stacks.Count == 0 ? "" : null, serial);
             }
             await io.NextTick();
         }
@@ -265,7 +270,7 @@ internal static class JournalItems
         string? fingerprint;
         try { fingerprint = Fingerprint(io.Read(container)); }
         catch (Exception e) when (e is NotSupportedException or InvalidOperationException) { fingerprint = null; }
-        return new(why, fingerprint);
+        return new(why, fingerprint, serial);
     }
 
     // The slot the stack was in, as the container put back has it (same inventory position, same index); none when it has

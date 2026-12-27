@@ -387,7 +387,7 @@ public sealed class QuestsLateCallTests : ContractTest
         book.Quests[quest.FullId] = record;
         var old = new EntityId(93601);
         var removed = new List<EntityId>();
-        QuestPlaces.RemovedForTests = removed;
+        QuestPlaces.RemoveForTests = id => { removed.Add(id); return true; };
         ulong serial = 7;
         QuestObjectives.SerialOverride = _ => serial;
         try
@@ -405,7 +405,7 @@ public sealed class QuestsLateCallTests : ContractTest
         finally
         {
             QuestObjectives.SerialOverride = null;
-            QuestPlaces.RemovedForTests = null;
+            QuestPlaces.RemoveForTests = null;
             book.Quests.Remove(quest.FullId);
             HostAccess.Current = null;
             QuestPlaces.SweepParked();
@@ -605,11 +605,12 @@ public sealed class QuestsLateCallTests : ContractTest
         var record = new QuestRecord { StepId = "only" };
         book.Quests[quest.FullId] = record;
         var old = new[] { new EntityId(93401), new EntityId(93402) };
-        QuestPlaces.AddEncounterForTests(quest, quest.Steps[0], 0, QuestHolder.World, record, old);
         var removed = new List<EntityId>();
-        QuestPlaces.RemovedForTests = removed;
+        QuestPlaces.RemoveForTests = id => { removed.Add(id); return true; };
+        QuestObjectives.SerialOverride = id => id.Value;
         try
         {
+            QuestPlaces.AddEncounterForTests(quest, quest.Steps[0], 0, QuestHolder.World, record, old);
             first.Retire();                                                  // parked, with its two creatures
             var second = NewMod("park-twice", 935);
             var again = Hunt("park-twice-hunt");
@@ -623,7 +624,8 @@ public sealed class QuestsLateCallTests : ContractTest
         }
         finally
         {
-            QuestPlaces.RemovedForTests = null;
+            QuestObjectives.SerialOverride = null;
+            QuestPlaces.RemoveForTests = null;
             book.Quests.Remove(quest.FullId);
             HostAccess.Current = null;
         }

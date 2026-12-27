@@ -20,7 +20,7 @@ internal static class PermissionStore
     private static readonly object Lock = new();
     private static volatile PermissionModel _model = PermissionModel.Default();
     private static (long, long) _stamp, _serverStamp;
-    private static string? _lastText, _badText;
+    private static string? _lastText, _badText, _displaced;
     private static IDisposable? _tick;
     private static OffTickPoller? _poller;
     private static bool _loaded, _readFailing, _serverReadFailing, _commentsLost;
@@ -34,6 +34,7 @@ internal static class PermissionStore
 
     /// <summary>Tests: how permissions.json is read (the real one reads the file).</summary>
     internal static Func<string, string> ReadTextOf = File.ReadAllText;
+    internal static Action<string, string, string> ReplaceFile = File.Replace;
 
     private static readonly JsonSerializerOptions Json = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
@@ -103,10 +104,11 @@ internal static class PermissionStore
             _model = PermissionModel.Default();
             _loaded = false;
             _stamp = _serverStamp = default;
-            _lastText = _badText = null;
+            _lastText = _badText = _displaced = null;
             _readFailing = _serverReadFailing = _commentsLost = false;
             StampOf = Stamp;
             ReadTextOf = File.ReadAllText;
+            ReplaceFile = File.Replace;
             PollerOffForTests = false;
         }
     }
@@ -121,20 +123,34 @@ internal static class PermissionStore
             var serverGroups = ReadServerGroups(out var serverChanged);
             var model = _model;
             var fileChanged = false;
-            _stamp = StampOf(FilePath);
-            if (!File.Exists(FilePath))
+            // A stranded original blocks creating or editing permissions.json, but the server
+            // can still revoke a group while the path is unavailable.
+            var ready = _displaced is not { } copy || RestoreOriginal(copy);
+            _stamp = ready ? StampOf(FilePath) : default;
+            if (ready && !File.Exists(FilePath))
             {
+                _readFailing = false;
                 if (first || _lastText is not null)
                 {
-                    model = PermissionModel.Default();
-                    model.ServerGroups = serverGroups;
-                    if (Write(model, null, null)) Backend.Current.Log(0, LogLevel.Info, $"permissions: wrote the default {FilePath}");
-                    fileChanged = !first;
+                    var defaults = PermissionModel.Default();
+                    if (Write(defaults, null, null))
+                    {
+                        Backend.Current.Log(0, LogLevel.Info, $"permissions: wrote the default {FilePath}");
+                        model = defaults;
+                        fileChanged = !first;
+                    }
+                    else
+                    {
+                        // Exists also returns false for an inaccessible folder. Keep the last good
+                        // rules and retry when the file reappears or on the next explicit edit.
+                        _readFailing = true;
+                        _stamp = (0, -1);
+                    }
                 }
             }
-            else
+            else if (ready)
             {
-                string text;
+                string? text = null;
                 try
                 {
                     text = ReadTextOf(FilePath);
@@ -147,10 +163,11 @@ internal static class PermissionStore
                     if (!_readFailing) Backend.Current.Log(0, LogLevel.Warn, $"permissions: cannot read {FilePath}: {e.Message} (retrying)");
                     _readFailing = true;
                     _stamp = default;
-                    return;
+                    // ReadServerGroups has already consumed its stamp. Publish any change to those
+                    // groups against the last good rules even while permissions.json is locked.
                 }
-                if (text == _lastText) _badText = null;
-                else if (text != _badText)
+                if (text is not null && text == _lastText) _badText = null;  // the editor put the last good file back
+                else if (text is not null && text != _badText)
                 {
                     if (Parse(text, out var parsed, out var error))
                     {
@@ -184,7 +201,7 @@ internal static class PermissionStore
     public static void Edit(Action<PermissionModel> edit, string what)
     {
         Game.AssertTickThread();
-        // Only explicit edits do the extra read. An editor can preserve both the length and the time.
+        // Read the text before every explicit edit. An editor can preserve both the length and the time.
         Load("file");
         PermissionModel before;
         lock (Lock) before = _model;
@@ -458,6 +475,27 @@ internal static class PermissionStore
         Backend.Current.Log(0, LogLevel.Warn, $"permissions: kept a separate copy of the previous file in {copy}. Check it for edits that could not be applied.");
     }
 
+    // ReplaceFile on Windows can move the original aside and then fail to install the new file.
+    // Never overwrite a later save or let a poll create default rules while the original is stranded.
+    private static bool RestoreOriginal(string copy)
+    {
+        try
+        {
+            File.Move(copy, FilePath);
+            _displaced = null;
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            if (_displaced is null)
+                Backend.Current.Log(0, LogLevel.Warn, $"permissions: could not restore {FilePath} from {copy}: {e.Message}");
+            _displaced = File.Exists(FilePath) ? null : copy;
+            _readFailing = true;
+            _stamp = default;
+            return _displaced is null;
+        }
+    }
+
     // `source`: the text the new one replaces, whose comments of an admin's stay at their keys (null: none).
     private static bool Write(PermissionModel m, string? source, string? broken)
     {
@@ -472,7 +510,6 @@ internal static class PermissionStore
         {
             Directory.CreateDirectory(KilnPaths.Config);
             File.WriteAllText(tmp, text, new UTF8Encoding(false));
-            var stamp = StampOf(tmp);
             if ((broken ?? source) is { } expected)
             {
                 // Leave a save made while the mod supplied its rules in place for the next poll.
@@ -482,14 +519,21 @@ internal static class PermissionStore
                     return false;
                 }
                 var copy = FilePath + ".broken." + Guid.NewGuid().ToString("N");
-                File.Replace(tmp, FilePath, copy);
+                try { ReplaceFile(tmp, FilePath, copy); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    if (File.Exists(copy) || (e.HResult & 0xffff) == 1177) RestoreOriginal(copy);
+                    throw;
+                }
                 KeepEdit(copy, problem is null && broken is null ? source : null);
             }
             else File.Move(tmp, FilePath);
             _lastText = text;
             _readFailing = false;
             _badText = null;  // the file holds this text now
-            _stamp = stamp;
+            // An editor can save immediately after publication with the same size and timestamp.
+            // Have the next off-thread poll check the text once, then resume stamp-only polling.
+            _stamp = default;
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)

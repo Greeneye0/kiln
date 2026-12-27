@@ -40,6 +40,9 @@ internal static class BlockRuntime
 {
     private static readonly object Gate = new();
     private static readonly Dictionary<uint, (Guid Program, string Name)> Weapons = new();
+    private static Dictionary<uint, (Guid Program, string Name)>? _weaponSnapshot;
+    private static uint[] _equippedActors = [];
+    private static readonly HashSet<(uint, uint)> SeenWeapons = [];
     // the OnHit program entity of each held weapon, with its serial: the program can die first (its area, its wielder) and
     // the game hands its id out again
     private static readonly Dictionary<(uint Actor, uint Item), EntityRef> Running = new();
@@ -81,6 +84,7 @@ internal static class BlockRuntime
         lock (Gate)
         {
             Weapons[itemId] = (program, name);
+            _weaponSnapshot = null;
             _tick ??= BlocksBridge.AddTick("kiln blocks", OnTick);
         }
     }
@@ -524,18 +528,25 @@ internal static class BlockRuntime
         if (step % 6 != 2 || !Spawn.WorldRunning) return;
         CheckProgramWorld(Lifecycle.ServerSession);
         Dictionary<uint, (Guid Program, string Name)> weapons;
-        lock (Gate) weapons = new(Weapons);
-        if (weapons.Count == 0 && Running.Count == 0) return;
-        var seen = new HashSet<(uint, uint)>();
-        foreach (var actor in weapons.Count == 0 ? Array.Empty<EntityId>() : World.Find("Equipment"))
+        lock (Gate)
         {
-            var eq = World.ReadBytes(actor, "Equipment");
-            if (eq is null) continue;
+            if (Weapons.Count == 0 && Running.Count == 0) return;
+            weapons = _weaponSnapshot ??= new(Weapons);
+        }
+        var seen = SeenWeapons;
+        seen.Clear();
+        var count = weapons.Count == 0 ? 0 : World.FindInto("Equipment", ref _equippedActors);
+        Span<byte> eq = stackalloc byte[16 + (EquipmentSlots - 1) * SlotStride + sizeof(uint)];
+        for (var i = 0; i < count; i++)
+        {
+            var actor = new EntityId(_equippedActors[i]);
+            var full = World.TryReadAt(actor, "Equipment", 0, eq);
             for (var slot = 0; slot < EquipmentSlots; slot++)
             {
                 var at = 8 + slot * SlotStride + 8;
-                if (at + 4 > eq.Length) break;
-                var item = BitConverter.ToUInt32(eq, at);
+                var bytes = eq.Slice(at, sizeof(uint));
+                if (!full && !World.TryReadAt(actor, "Equipment", at, bytes)) break;
+                var item = BitConverter.ToUInt32(bytes);
                 if (item == 0 || !weapons.TryGetValue(item, out var w)) continue;
                 var key = (actor.Value, item);
                 seen.Add(key);
@@ -554,13 +565,20 @@ internal static class BlockRuntime
     internal static void Sweep(Dictionary<(uint, uint), EntityRef> running, IReadOnlySet<(uint, uint)> seen, Func<EntityRef, bool> alive,
         Action<EntityRef> destroy)
     {
-        foreach (var (key, program) in running.ToArray())
+        // Dictionary permits removal during enumeration. Defer the destroy callbacks until
+        // afterwards, so they can start new programs without invalidating this pass.
+        List<EntityRef>? remove = null;
+        foreach (var (key, program) in running)
         {
             var held = seen.Contains(key);
             var live = alive(program);
             if (held && live) continue;
             running.Remove(key);
-            if (held || !live || !program.HasSerial) continue;
+            if (!held && live && program.HasSerial) (remove ??= []).Add(program);
+        }
+        if (remove is null) return;
+        foreach (var program in remove)
+        {
             try { destroy(program); }
             catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or SpawnException)
             {
