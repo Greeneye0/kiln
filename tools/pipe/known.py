@@ -44,7 +44,7 @@ def again(steps, tree, folders, rows, who):
                 untold.append(s.name)
             else:
                 part = {d: row["takes"][d] for d, _ in s.takes}
-                key = keys.key_of(keys.material(s, tree, folders, {**digests, **part}, image=row["image"], env=row["env"]))
+                key = keys.key_of(keys.material(s, tree, folders, {**digests, **part}, image=keys.keyed(row["image"]), env=row["env"]))
                 if key != row["key"]:
                     bad.append(f"{s.name}: its inputs give the key {key[:12]}, {who} says {row['key'][:12]}")
                 if any(row["env"].get(name) for name in release.TEST_KEYS):   # its data file may have lost them since: the folder is the same
@@ -58,7 +58,7 @@ def row(r, kind, env, accepted, takes):
     """One step as a receipt lists it. takes: {dep: digest} where it reads only a part of what that one left (deps = ["STEP:bin/*"])."""
     return {"step": r["step"], "kind": kind, "key": r["key"], "digest": r["digest"], "takes": takes, "verdict": r["verdict"], "class": r["class"], "image": r["image"],
             "env": env, "began": r["began"], "wall_s": r["wall_s"],
-            "built": r["reused_from"] is None, "reused_from": r["reused_from"] and {k: r["reused_from"][k] for k in ("commit", "began")},
+            "built": r["reused_from"] is None, "reused_from": r["reused_from"] and {k: r["reused_from"][k] for k in ("commit", "began", "machine")},
             "accepted": accepted and {"reason": accepted["reason"], "by": accepted["by"]}}
 
 

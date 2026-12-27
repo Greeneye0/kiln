@@ -5,8 +5,10 @@ Engine._runner() says what starts a step: the seal (seal.py) for what makes some
 """
 import collections
 import dataclasses
+import datetime
 import errno
 import fcntl
+import hashlib
 import json
 import math
 import os
@@ -35,6 +37,8 @@ LAB_ENV = ("KILN_LAB_GAME",)   # where this machine has the game's server. It is
 OVERSELL = 1.25          # so many times the cores are promised at most
 HOLD_OVER = 1.25         # so much more memory is held back for a step than its last passes took at their most (share)
 LEAST_GB, LEAST_CORES = 0.3, 0.5   # and never less than this
+AGE_S = 14 * 86400   # so long after a check was really run its green still answers for the same inputs
+SAMPLE = 3           # of a hundred green checks that could be taken, so many run all the same, picked by the run's name
 MORE_MEMORY = 1.5        # after a memory limit
 INFRA_TRIES = 3
 PATIENCE_S = 10          # so long smaller steps may pass one that does not fit; then what runs has to end for it
@@ -43,6 +47,7 @@ RED_BEFORE = "red before with the same inputs"
 NO_ANSWER_BEFORE = "no answer the first time"   # how the message of a lab begins that was played twice
 NO_TEST = "ran no test"
 LEFT_OUT = "left out"    # how the message of a check begins that is green and did not check everything
+TAKEN = "from the store"   # the message of a step that did not run
 GOING_S = 3              # after a step was ended by a signal from outside: so long the engine waits to hear whether it is to end too
 
 
@@ -392,6 +397,41 @@ def share(step, ram_gb, seen, most, free):
     return (want, cores, min(ram_gb, max(LEAST_GB, round(HOLD_OVER * peak_mb / 1024, 2)))) if cores <= free else None
 
 
+def flaw(r):
+    """Why this record of a check is no clean pass, or "": only the first try counts, with nothing left out."""
+    if r["verdict"] != "PASS":
+        return f"it was {r['verdict']}"
+    if r["tries"]:
+        return "it passed only when it ran again"
+    said = next((f["message"] for f in r["findings"] if f["message"].startswith((RED_BEFORE, NO_ANSWER_BEFORE, LEFT_OUT))), "")
+    return said
+
+
+def doubt(step, r):
+    """Why the green record of a takeable check (keys.takeable) is not believed here and today, or ""."""
+    if flaw(r):
+        return flaw(r)
+    if r["image"] == "unsealed" or r["image"] != keys.checker(step.needs, os.environ.get("PATH", "")):
+        return "it was checked with other programs"
+    try:   # of the run that really was one: a taken answer is never the start of the next one's days
+        began = datetime.datetime.fromisoformat((r["reused_from"] or r)["began"]).timestamp()
+    except (KeyError, TypeError, ValueError):
+        return "nobody knows when it was run"
+    return "it was really run more than 14 days ago" if time.time() - began > AGE_S else ""
+
+
+def fewer(before, now):
+    """What a check's counts of tests say against those of its last real run with the same inputs and programs, or "". Outside the build image
+    nothing stops a test from reading a file that no step names, so fewer tests from the same inputs is something for a person."""
+    if not before or before["verdict"] != "PASS" or before["image"] != now["image"] or not before["tests"] or not now["tests"]:
+        return ""
+    (ran, skipped), (ran_now, skipped_now) = ((t["run"], t.get("skipped", 0)) for t in (before["tests"], now["tests"]))
+    if ran_now >= ran and skipped_now <= skipped:
+        return ""
+    return (f"fewer tests than the same inputs gave before: {ran_now} run and {skipped_now} skipped now, {ran} and {skipped} on "
+            f"{before['machine']}, {before['began']}")
+
+
 def no_private(names):
     return f"{', '.join(names)} is not set: this step runs only where the private file is, on the machine that publishes"
 
@@ -426,7 +466,7 @@ class Task:
 
 class Engine:
     def __init__(self, run, tree, folders, store, machine, *, cores, ram_gb, fresh=False, anew=(), keep_going=False, say=print, estimate=None,
-                 sizes=None, far=None, given=None, grows=None, early_cores=None, before=None, after=None, excuse=None):
+                 far=None, given=None, grows=None, early_cores=None, before=None, after=None, excuse=None):
         self.run, self.tree, self.folders, self.store, self.machine = run, tree, folders, store, machine
         self.cores, self.ram_gb = cores, ram_gb
         self.fresh, self.anew, self.keep_going, self.say = fresh, set(anew), keep_going, say
@@ -439,7 +479,10 @@ class Engine:
         self.cores = early_cores or cores if grows else cores   # so many while it is at it
         self.asked = 0.0         # when it was last looked at
         self.estimate = estimate or (lambda name: None)
-        self.sizes = sizes or (lambda name: None)          # name -> (peak MB, cores busy) of its last passes (share)
+        self.sizes = lambda name: None          # name -> (peak MB, cores busy) of its last passes (share); who starts the engine sets it
+        self.again_checks = False      # --again-checks: every check runs; who starts the engine sets these three
+        self.doubted = frozenset()     # steps whose green is never taken: those in quarantine
+        self.sample = SAMPLE
         self.asks = before or (lambda step: "")            # asked right before a step starts: a text stops the run with it
         self.after = after or (lambda step, verdict: None)  # told how every step of this engine ended
         self.excuse = excuse or (lambda result, findings: None)  # FAIL or UNSURE -> {"reason", "by"} if somebody accepted it before
@@ -479,9 +522,14 @@ class Engine:
         """What its last passes took, for share(). A step that runs again gets all that it names: what was seen of it did not hold."""
         return None if t.tries else self.sizes(t.step.name)
 
+    def answered(self, step):
+        """May an earlier green of this check answer for it in this run?"""
+        return keys.takeable(step) and not (self.fresh or self.again_checks or step.name in self.anew or
+                                            {step.name, step.name.partition("@")[0]} & self.doubted)
+
     def reuses(self, t):
         """May its result come from a store?"""
-        return t.step.reused and not self.fresh and t.step.name not in self.anew
+        return (t.step.reused and not self.fresh and t.step.name not in self.anew) or self.answered(t.step)
 
     # ------------------------------------------------------------ the loop
 
@@ -717,7 +765,7 @@ class Engine:
     def mine(self, t):
         """Takes the lock on a result that others may make too. False while another engine of this machine makes it: look again
         soon. When it was made in the meantime, it is taken, and the step is done."""
-        if not self.reuses(t) or t.lock is not None:
+        if not (t.step.reused and self.reuses(t)) or t.lock is not None:   # two engines may run one check side by side: each asked
             return True
         if t.looked and time.monotonic() - t.looked < 0.4:
             return False
@@ -814,14 +862,19 @@ class Engine:
         r = self.store.result(t.step.name, t.key)
         if not r or unfit(t.step, r["outputs"]) or not self.store.usable(r):
             return False
+        if t.step.kind == "check":
+            drawn = int(hashlib.sha256(f"{self.run.name}/{t.step.name}".encode()).hexdigest()[:8], 16) % 100 < self.sample
+            if drawn or doubt(t.step, r):
+                return False
         origin = r["reused_from"] or {"commit": r["commit"], "began": r["began"], "machine": r["machine"]}
         r = {**r, "reused_from": origin, "commit": self.tree.commit, "tree": self.tree.tree, "dirty": self.tree.dirty, "tries": []}
         self.run.keep(r)
         t.state, t.result = "done", r
         self._unlock(t)
         self.run.journal.write("take", step=t.step.name, key=t.key, **{"from": origin})
-        self.run.journal.write("end", step=t.step.name, key=t.key, verdict="PASS", wall_s=0.0, message="from the store")
-        self.say(f"PASS    {t.step.name}  from the store ({origin['machine']}, {origin['began']})")
+        self.run.journal.write("end", step=t.step.name, key=t.key, verdict="PASS", wall_s=0.0, message=TAKEN)
+        self.say(f"PASS    {t.step.name}  from the store ({origin['machine']}, {origin['began']}" +
+                 (f", commit {origin['commit'][:7]})" if t.step.kind == "check" else ")"))
         if self.far:
             self.far.passed(t)
         return True
@@ -944,7 +997,8 @@ class Engine:
             seen = self._seen(s, v) if view == "whole" and verdict == "PASS" else None
             return {"verdict": verdict, "exit": e.exit, "began": began, "wall_s": e.wall_s, "cpu_s": e.cpu_s, "peak_mb": e.peak_mb,
                     "ram_gb": round(ram, 2), "view": view, "message": message, "log": f"sha256:{log}", "outputs": outputs,
-                    "report": report, "why": e.why, "seen": seen}
+                    "report": report, "why": e.why, "seen": seen,
+                    **({"checker": keys.checker(s.needs, os.environ.get("PATH", ""))} if keys.takeable(s) else {})}
         finally:
             make_away(work)
 
@@ -1146,11 +1200,15 @@ class Engine:
                 findings.append(f)
         # whoever accepted these findings accepts nothing that was cut off before it could tell all, and no red try that says nothing
         told = list(findings) if all(x["why"] == "exit" and (x["exit"] or 0) < 128 and x["report"].get("findings") for x in red) else []
-        tell = message and (verdict != "PASS" or message.startswith((RED_BEFORE, NO_ANSWER_BEFORE)))
+        image = tried.get("checker", "unsealed") if keys.takeable(s) else keys.image_of(s, self.machine.name)
+        if keys.takeable(s) and verdict == "PASS":
+            less = fewer(before, {"image": image, "tests": report.get("tests")})
+            if less:
+                verdict, message = "UNSURE", less
+        tell = message and (verdict != "PASS" or message.startswith((RED_BEFORE, NO_ANSWER_BEFORE, LEFT_OUT)))
         if tell and not any(f["message"] == message for f in findings):
             findings = [{"message": message}, *findings]
         fields = {k: report[k] for k in formats.LAB_FIELDS if k in report}
-        image = keys.image_of(s, self.machine.name)
         r = formats.new_result(
             step=s.name, key=t.key or "0" * 64, verdict=verdict, exit=tried["exit"], commit=self.tree.commit, tree=self.tree.tree,
             dirty=self.tree.dirty, machine=tried.get("machine", self.machine.name), image=image,

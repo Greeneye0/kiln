@@ -9,7 +9,7 @@ import statistics
 import graph as graphs
 import keys
 import shards
-from execute import OVERSELL, PATIENCE_S, no_private, share
+from execute import OVERSELL, PATIENCE_S, doubt, no_private, share
 from formats import EXIT, PipeError, outputs_digest
 from shared import shareable
 
@@ -119,9 +119,11 @@ def hash_inputs(steps, folders, threads):
             for name, paths in wanted.items()}
 
 
-def make(graph, target, steps, tree, folders, store, machine, fresh=False, *, anew=(), shared=None, times=None, later=(), seen=None):
+def make(graph, target, steps, tree, folders, store, machine, fresh=False, *, anew=(), shared=None, times=None, later=(), seen=None,
+         again_checks=False, doubted=frozenset()):
     """Call hash_inputs first. shared: the store behind the door (shared.Shared), whose door also brings the machine for effects. later: the
-    steps that read what this very run makes; nothing is known of their files yet."""
+    steps that read what this very run makes; nothing is known of their files yet. again_checks, doubted: as in execute.Engine; a green
+    check that only the shared store has is not looked for here, one by one that takes too long, and counts as to run."""
     nothing = {"digest": outputs_digest([]), "outputs": []}
     rows, made, missing = [], {}, []
     for s in steps:
@@ -134,6 +136,7 @@ def make(graph, target, steps, tree, folders, store, machine, fresh=False, *, an
                 problem = problem or str(e)
         old = store.result(s.name, key) if key else None
         again = fresh or s.name in anew
+        check = keys.takeable(s) and not (again_checks or {s.name, s.name.partition("@")[0]} & doubted)
         there = False
         if shared and key and not again and not (old and store.usable(old)) and shareable(s, keys.image_of(s, machine.name)):
             far = shared.look(s.name, key)
@@ -142,7 +145,7 @@ def make(graph, target, steps, tree, folders, store, machine, fresh=False, *, an
         if problem:
             missing.append((EXIT["BROKEN"], f"{s.name}: {problem}"))
         lacks = [n for n in s.needs if not machine.offers(n) and not (shared and n == "pc")]
-        if s.reused and old and not again and (there or store.usable(old)):
+        if (s.reused or check) and old and not again and (there or store.usable(old)) and not (check and doubt(s, old)):
             made[s.name] = old
             rows.append(Row(s, key, "take", f"stored: made on {old['machine']}, {old['began']}", 0.0, True))
             continue
@@ -160,6 +163,10 @@ def make(graph, target, steps, tree, folders, store, machine, fresh=False, *, an
             because = "--fresh" if fresh else "--anew"
         elif s.reused:
             because = what_changed(store, s, material)
+        elif check and old:
+            because = f"runs again: {doubt(s, old)}"
+        elif check:
+            because = "not green yet with these inputs on this machine"
         elif old:
             because = f"always runs; {'passed' if old['verdict'] == 'PASS' else old['verdict']} for these inputs on {old['machine']}, {old['began']}"
         else:

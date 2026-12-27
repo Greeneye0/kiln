@@ -6,19 +6,21 @@ A helper is `pipe work` on another machine with the same commit (work.py). It ge
 here, when this machine does not offer what the step needs, or when it is a lab. It works out the step's key itself and refuses a step whose key
 is another one there. A helper that is silent for SILENT_S is given up: its steps run here, and what it still says is ignored.
 """
+import concurrent.futures
 import os
 import threading
 import time
 
 import formats
 import keys
-from execute import OVERSELL, share, unfit
+from execute import OVERSELL, flaw, share, unfit
 from formats import PipeError
 from shared import shareable
 
 SILENT_S = float(os.environ.get("PIPE_HELPER_SILENT_S", 60))
 PC_WAIT_S = float(os.environ.get("PIPE_PC_WAIT_S", 7200))   # so long an effect waits for the machine that can run it
 BEAT_S = min(15.0, SILENT_S / 4)
+CHECKS_AT_ONCE = 4       # so many checks are asked for in the shared store at a time: the door answers eight questions at once
 LOST = {"effect": 3}     # so often a step may be lost with its helper before it is not given away any more; others: once
 
 
@@ -53,6 +55,8 @@ class Far:
         self.engine = None
         self.helpers = {}
         self._found = set()      # (step, key) that came from the shared store
+        # a thousand checks ask for their answers: a few at a time, so that the door's other questions get through
+        self._asking = concurrent.futures.ThreadPoolExecutor(CHECKS_AT_ONCE, thread_name_prefix="seek")
         self._mx = threading.RLock()
         self._over = threading.Event()
 
@@ -67,11 +71,19 @@ class Far:
 
     def seek(self, t):
         """Looks for the result there, beside the engine's loop. False if there is nothing to look for."""
-        if t.sought or not self.line.post.there() or not shareable(t.step, self.engine.image(t.step)):
+        if t.sought or not self.line.post.there():
+            return False
+        check = keys.takeable(t.step)
+        if check and self.engine.store.result(t.step.name, t.key):   # this machine knows this answer, and may know it is a red one
+            return False
+        if not (check or shareable(t.step, self.engine.image(t.step))):
             return False
         t.sought = True
         self._away(t, "the shared store")
-        threading.Thread(target=self._seek, args=(t,), daemon=True, name=f"seek {t.step.name}").start()
+        if check:
+            self._asking.submit(self._seek, t)
+        else:
+            threading.Thread(target=self._seek, args=(t,), daemon=True, name=f"seek {t.step.name}").start()
         return True
 
     def _seek(self, t):
@@ -87,6 +99,10 @@ class Far:
         """The engine has a PASS: others may take it, or need its outputs."""
         s, r = t.step, t.result
         if r["verdict"] != "PASS":
+            return
+        if keys.takeable(s):   # a clean pass that was really run: others may take it, and compare their counts with it
+            if r["reused_from"] is None and r["image"].startswith("unsealed+") and not flaw(r):
+                self.shared.offer(r, True)
             return
         record = shareable(s, self.engine.image(s)) and (s.name, t.key) not in self._found
         # what an effect made must outlive this machine: it is not simply done again (runs.learn_before)
@@ -270,6 +286,7 @@ class Far:
     def close(self, longest_s=900):
         """After the run: the helpers go, and what is still being sent is sent."""
         self._over.set()
+        self._asking.shutdown(wait=False, cancel_futures=True)
         for name in self.helpers:
             self.line.post.send(to=name, stop=1)
         if not self.shared.wait(longest_s):
