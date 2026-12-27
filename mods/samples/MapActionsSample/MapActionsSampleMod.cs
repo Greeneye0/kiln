@@ -65,6 +65,14 @@ public sealed class MapActionsSampleMod : Mod
         MapActions.Handle("teleport-here", MapPermission.Admin, TeleportHere);
         MapActions.Handle("remove-base", MapPermission.AnyOf(MapPermission.Admin, MapPermission.Node(RemoveNode)), RemoveBase);
         Context.Tick.Post += OnServerStep;
+        // what was sent is per player and per world: a player's id is their slot, which the next player in it gets (their
+        // markers ended with them), and a "both" mod stays loaded from one hosted world to the next (markers end with it)
+        Events.On<PlayerLeftEvent>(e =>
+        {
+            foreach (var key in _sent.Keys.Where(k => k.Item1 == e.Player.Entity).ToList()) _sent.Remove(key);
+        });
+        Events.On<ServerStoppingEvent>(_ => _sent.Clear());
+        Events.On<ServerStartedEvent>(_ => _sent.Clear());
     }
 
     // Close the map after a teleport (kiln#178): the click's screen handle makes it a no-op once that map is gone; a refusal

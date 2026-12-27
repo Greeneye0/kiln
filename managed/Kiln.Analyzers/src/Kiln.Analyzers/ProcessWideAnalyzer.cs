@@ -51,11 +51,17 @@ public sealed class ProcessWideAnalyzer : DiagnosticAnalyzer
         var type = ctx.ContainingSymbol.ContainingType;
         if (type is null || IsRemovedInType(ev, type, ctx.Compilation, ctx.CancellationToken)) return;
         var props = ImmutableDictionary<string, string?>.Empty;
-        if (Syntax.IsModType(type) && Unwrap(op.HandlerValue) is IDelegateCreationOperation { Target: IMethodReferenceOperation })
+        // the fix copies "Event -= Handler" into OnUnload: both must mean the same there (no local function, local or
+        // parameter of the method that subscribes)
+        if (Syntax.IsModType(type) && Unwrap(op.HandlerValue) is IDelegateCreationOperation { Target: IMethodReferenceOperation mr }
+            && mr.Method.MethodKind != MethodKind.LocalFunction && !UsesLocals(mr.Instance) && !UsesLocals(er.Instance))
             props = props.Add(FixKey, "unsubscribe");
         var name = ev.IsStatic ? $"{ev.ContainingType.Name}.{ev.Name}" : $"{er.Instance?.Syntax}.{ev.Name}";
         ctx.ReportDiagnostic(Diagnostic.Create(Descriptors.ProcessWideEvent, op.Syntax.GetLocation(), props, name));
     }
+
+    private static bool UsesLocals(IOperation? op) =>
+        op is not null && op.DescendantsAndSelf().Any(o => o is ILocalReferenceOperation or IParameterReferenceOperation);
 
     private static bool IsRemovedInType(IEventSymbol ev, INamedTypeSymbol type, Compilation compilation, CancellationToken ct)
     {

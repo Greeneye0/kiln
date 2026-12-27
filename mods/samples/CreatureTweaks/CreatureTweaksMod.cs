@@ -17,6 +17,8 @@ public sealed class CreatureTweaksMod : Mod
 
     public override void OnLoad()
     {
+        // A hosted game can keep this mod loaded across worlds. Even the spawn time can repeat.
+        Events.On<ServerStoppingEvent>(_ => _spawned.Clear());
         _command = Commands.Register("elitevukah", SpawnElite, CommandPermission.Admin, usage: "[ally|clear] [dx dz]",
             description: "spawn one Elite Vukah 8 m away (ally: on your side; clear: remove them)");
         // Content.OnReady needs kiln.content, the pack's data kiln.gamedata: two services, so two questions.
@@ -39,7 +41,8 @@ public sealed class CreatureTweaksMod : Mod
 
     public override void OnUnload() => _command?.Dispose();
 
-    private readonly List<EntityId> _spawned = [];
+    // Within a world the same id can name a different creature after an area loads again.
+    private readonly List<EntityRef> _spawned = [];
 
     // /elitevukah [ally|clear]: one Elite Vukah 8 m away (ally: faction PlayerAlly, it fights for you); clear: removes
     // the ones this command spawned.
@@ -48,7 +51,7 @@ public sealed class CreatureTweaksMod : Mod
         var arg = c.Count > 0 ? c.Args[0].ToLowerInvariant() : "";
         if (arg == "clear")
         {
-            var n = _spawned.Count(Spawn.Destroy);
+            var n = _spawned.Count(Spawn.DestroyIfAlive);
             _spawned.Clear();
             c.Reply($"{n} Elite Vukah(s) removed.");
             return;
@@ -77,7 +80,7 @@ public sealed class CreatureTweaksMod : Mod
                 Components = ally ? [SpawnComponent.Of("Faction", [11])] : null,  // keen::FactionType PlayerAlly = 11
             };
             var e = await Spawn.Entity(template, pos, 0, options);
-            _spawned.Add(e);
+            _spawned.Add(EntityRef.Of(e));
             Log.Info($"Elite Vukah {e} ({template}) at {pos}{(ally ? " (ally)" : "")}; exists {World.Exists(e)}");
         }
         catch (Exception ex)

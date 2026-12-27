@@ -25,6 +25,8 @@
     <InternalsVisibleTo Include="Kiln.Ui.Tests" />
     <!-- the offline chat (OfflineChat) end to end on the kit's fake kiln.chat (OfflineChatTests) -->
     <InternalsVisibleTo Include="Kiln.TestKit.Tests" />
+    <!-- the kit starts each harness as a fresh server: no mod has asked for players' lines yet (Chat.ModsAsked) -->
+    <InternalsVisibleTo Include="Kiln.TestKit" />
     <!-- the UI preview's Commands scenes (tools/ui-preview: a sample command index) -->
     <InternalsVisibleTo Include="Kiln.Ui.Preview" />
     <!-- Services whose command trees Kiln shares between mods (Commands.RegisterShared). -->

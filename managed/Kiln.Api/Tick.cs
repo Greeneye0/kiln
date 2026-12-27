@@ -56,16 +56,28 @@ public sealed class TickEvents
     /// <summary>Before the world's sim step. None of the world's jobs are running.</summary>
     public event TickHandler? Pre
     {
-        add => _pre += value;
-        remove => _pre -= value;
+        add => Change(ref _pre, value, add: true);
+        remove => Change(ref _pre, value, add: false);
     }
 
     /// <summary>After the sim step, once the world's jobs have finished. Costs the server a little parallelism, so
     /// Kiln only waits for the jobs while some mod listens here.</summary>
     public event TickHandler? Post
     {
-        add => _post += value;
-        remove => _post -= value;
+        add => Change(ref _post, value, add: true);
+        remove => Change(ref _post, value, add: false);
+    }
+
+    // As the compiler's own event accessors: a mod may subscribe from any thread (a continuation on the thread pool), and
+    // two changes at once must not lose one (a plain += read the list, then wrote it back over the other's change).
+    private static void Change(ref TickHandler? field, TickHandler? value, bool add)
+    {
+        TickHandler? seen, next;
+        do
+        {
+            seen = Volatile.Read(ref field);
+            next = (TickHandler?)(add ? Delegate.Combine(seen, value) : Delegate.Remove(seen, value));
+        } while (!ReferenceEquals(Interlocked.CompareExchange(ref field, next, seen), seen));
     }
 
     internal bool HasPost => _post is not null;
@@ -94,25 +106,19 @@ public sealed class TickEvents
 /// <summary>Lines of the game's own log.</summary>
 public sealed class GameLogEvents
 {
-    private Action<LogLevel, string>? _line;
-
     /// <summary>One game log line (without trailing newline), on the tick thread, a step or so after it was written.</summary>
-    public event Action<LogLevel, string>? Line
-    {
-        add => _line += value;
-        remove => _line -= value;
-    }
+    public event Action<LogLevel, string>? Line;
 
-    internal bool HasListeners => _line is not null;
-    internal void Raise(LogLevel level, string text) => _line?.Invoke(level, text);
+    internal bool HasListeners => Line is not null;
+    internal void Raise(LogLevel level, string text) => Line?.Invoke(level, text);
     internal void RaiseLibrary(LogLevel level, string text, ModLibraries owner)
     {
-        foreach (var handler in Delegate.EnumerateInvocationList(_line))
+        foreach (var handler in Delegate.EnumerateInvocationList(Line))
         {
             using var admission = new ModLibraries.EventAdmission(owner);
             if (admission.Refused) break;
             handler(level, text);
         }
     }
-    internal void Clear() => _line = null;
+    internal void Clear() => Line = null;
 }

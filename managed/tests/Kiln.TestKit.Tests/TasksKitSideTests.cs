@@ -73,6 +73,29 @@ public sealed class TasksKitSideTests
     }
 
     [Fact]
+    public void On_a_hosting_client_a_client_hop_reads_the_server_world_while_the_step_waits_for_it()
+    {
+        // the client world's hops run on the main thread inside the server step, which holds the world gate and waits for
+        // them: a read there must not wait for that gate (WorldConcurrentClientHopTests: Kiln allows it)
+        var kiln = new KilnHarness(new KilnHarnessOptions { Side = HarnessSide.HostingClient, CallTimeout = TimeSpan.FromSeconds(3) });
+        using var _ = kiln;
+        var mod = kiln.Load<TkEventsMod>(new ModManifest("tk-events"));
+        kiln.Step();
+        var chest = kiln.Entities.Create(new WorldPosition(10, 0, 10));
+        kiln.Items.AddContainer(chest);
+        kiln.Step();
+        KilnTask<ReadStatus>? task = null;
+        kiln.OnMainThread(() => task = mod.Context.Tasks.Run<ReadStatus>("client-read", async ctx =>
+        {
+            await ctx.ToTick();  // the client world's step, on the game's main thread
+            return WorldConcurrent.Open(chest).Status;
+        }));
+        kiln.Tasks.Settle();
+        Assert.Equal(KilnTaskState.Completed, task!.State);
+        Assert.Equal(ReadStatus.Ok, task.Result);
+    }
+
+    [Fact]
     public void Leaving_the_world_ends_its_tasks_hops_and_a_new_world_takes_none_of_them()
     {
         var (kiln, mod) = Start(HarnessSide.HostingClient);

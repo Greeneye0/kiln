@@ -369,6 +369,7 @@ public sealed partial class KilnHarness : IDisposable
         Lifecycle.StartedAtStep = 0;
         GameLanguageSource.ResetForTests();
         Build.ResetJobSettingsForTests();  // Build.ConfigureJobs outlives its harness: the next one starts at the default budget
+        global::Kiln.Chat.ModsAsked = false;  // set by the first mod that asked for players' lines; a fresh server has none
         ServiceTick.HostDriven = true;  // the harness runs Kiln's service tick itself, before the mods' Pre
         OffTickPoller.InlineForTests = true;  // Kiln's file polls (config, console, permissions) run in the harness's steps, not on a timer
         ReloadPermissionsIfLoaded();

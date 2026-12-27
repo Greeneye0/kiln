@@ -114,8 +114,12 @@ internal static unsafe class EcsReadsFake
         var taken = false;
         try
         {
-            Monitor.TryEnter(gate, h.Options.CallTimeout, ref taken);
-            if (!taken) return EcsReadsLogic.Unavailable;
+            // a hosting client's client hop inside the step: the tick thread holds the gate for it and waits for it
+            if (!h.MainActsForTick)
+            {
+                Monitor.TryEnter(gate, h.Options.CallTimeout, ref taken);
+                if (!taken) return EcsReadsLogic.Unavailable;
+            }
             Sync(fake.Reads);
             return read(fake.Reads);
         }

@@ -8,6 +8,10 @@
 // the task has handed over its plan. A fetch that is cancelled before then (a new /fetch of the same player, the mod
 // unloading) moves nothing. Items that fit neither the player nor, given back, their container wait in the mod and are
 // placed as soon as one of them has room. docs/kiln/modding/tasks.md walks through it.
+//
+// A player's entity id is their slot, and the next player in it gets the same id: the fetch keeps the player's EntityRef
+// (their session), so nothing of a player who left goes to, or blocks, whoever comes into the slot after them. What waited
+// for them goes back to its container.
 using System.Runtime.InteropServices;
 using Kiln;
 
@@ -23,9 +27,10 @@ public sealed class FetchNearbyMod : Mod
     // items taken that fit neither the player nor their container: tried again every step (tick thread only)
     private readonly List<Waiting> _waiting = [];
 
-    private sealed class Waiting(EntityId player, EntityId container, ItemId item, string name, int maxStack, int count)
+    private sealed class Waiting(EntityRef player, EntityId container, ItemId item, string name, int maxStack, int count)
     {
-        public readonly EntityId Player = player, Container = container;
+        public readonly EntityRef Player = player;
+        public readonly EntityId Container = container;
         public readonly ItemId Item = item;
         public readonly string Name = name;
         public readonly int MaxStack = maxStack;
@@ -65,20 +70,22 @@ public sealed class FetchNearbyMod : Mod
         var info = Items.Lookup(item) ?? throw new CommandException($"there is no item called {item}");
         var player = c.Source.Player;
         var at = World.Position(player) ?? throw new CommandException("you are not in the world yet");
+        // this player, not whoever has their slot later: the ref says when they left (IsAlive false)
+        var who = EntityRef.Of(player);
         // what waits for room is bounded: nothing more is fetched for a player until their waiting items are placed
-        if (_waiting.Find(w => w.Player == player) is { } held)
+        if (_waiting.Find(w => w.Player == who) is { } held)
             throw new CommandException($"{held.Count} {held.Name} are still waiting for room in your inventory or their container: make room first");
         // one fetch per player: a new one replaces the last
         if (_running.Remove(player, out var last)) last.Cancel();
-        var search = Context.Tasks.Run("fetch-search", ctx => SearchAsync(ctx, player, at, info.Id));
+        var search = Context.Tasks.Run("fetch-search", ctx => SearchAsync(ctx, who, at, info.Id));
         _running[player] = search;
-        _ = DeliverAsync(player, search, info, count);
+        _ = DeliverAsync(who, search, info, count);
         return $"looking for {count} x {info.Name} within {Reach:0} m";
     }
 
     // ---- the task: on a worker, then on the tick for the contents ----
 
-    private static async Task<IReadOnlyList<Source>> SearchAsync(KilnTaskContext ctx, EntityId player, WorldPosition at, ItemId item)
+    private static async Task<IReadOnlyList<Source>> SearchAsync(KilnTaskContext ctx, EntityRef player, WorldPosition at, ItemId item)
     {
         // The containers within reach, nearest first: from this worker where the reads work, else on the tick. A
         // search from the task that finds the reads gone after all says null, and the tick does it.
@@ -87,8 +94,13 @@ public sealed class FetchNearbyMod : Mod
         ctx.Cancellation.ThrowIfCancellationRequested();
         // a word for the player, on the tick when it comes; the task goes on at once
         var found = near.Count;
-        ctx.PostToTick(() => Chat.Tell(player, found == 0 ? $"no container within {Reach:0} m" : $"searching {found} container(s) within {Reach:0} m"));
+        ctx.PostToTick(() =>
+        {
+            if (player.IsAlive) Chat.Tell(player, found == 0 ? $"no container within {Reach:0} m" : $"searching {found} container(s) within {Reach:0} m");
+        });
         if (found == 0) return [];
+        // the player left during the search: nothing to bring
+        if (!await ctx.OnTick(() => player.IsAlive)) return [];
         // what a container holds is the tick's to read
         await ctx.ToTick();
         var sources = new List<Source>();
@@ -135,7 +147,7 @@ public sealed class FetchNearbyMod : Mod
 
     // ---- the mod's own tick code: it moves the items once the task has handed over its plan ----
 
-    private async Task DeliverAsync(EntityId player, KilnTask<IReadOnlyList<Source>> search, ItemInfo info, int count)
+    private async Task DeliverAsync(EntityRef player, KilnTask<IReadOnlyList<Source>> search, ItemInfo info, int count)
     {
         var (item, name) = (info.Id, info.Name);
         IReadOnlyList<Source> sources;
@@ -150,51 +162,54 @@ public sealed class FetchNearbyMod : Mod
         catch (Exception e)
         {
             Log.Warn($"fetch for {player} failed: {e.Message}");
-            if (Chat.Available) Chat.Tell(player, "the fetch failed (see the server log)");
+            if (Chat.Available && player.IsAlive) Chat.Tell(player, "the fetch failed (see the server log)");
             return;
         }
         finally
         {
             if (_running.TryGetValue(player, out var now) && now == search) _running.Remove(player);
         }
+        if (!player.IsAlive) return;  // they left before the plan came: nothing taken
         var moved = 0;
         foreach (var source in sources)
         {
-            if (moved >= count) break;
+            if (moved >= count || !player.IsAlive) break;  // done, or the player left: take nothing more
             // all or nothing: a container that changed since the task looked keeps what it has
             var taken = await Items.Take(source.Container, item, Math.Min(source.Has, count - moved));
             if (!taken.Succeeded) continue;
-            var given = await Items.Give(player, item, taken.Done);
-            moved += given.Done;
-            if (given.Done < taken.Done)
+            // a player who left during the take gets nothing: all of it goes back below
+            var given = player.IsAlive ? (await Items.Give(player, item, taken.Done)).Done : 0;
+            moved += given;
+            if (given < taken.Done)
             {
                 // no room: back where it came from; if the container filled up meanwhile, they wait for room
-                var rest = taken.Done - given.Done;
+                var rest = taken.Done - given;
                 var back = await Items.Give(source.Container, item, rest);
                 if (back.Done < rest)
                 {
                     var waiting = new Waiting(player, source.Container, item, name, info.MaxStack, rest - back.Done);
                     _waiting.Add(waiting);
-                    if (Chat.Available)
+                    if (Chat.Available && player.IsAlive)
                         Chat.Tell(player, $"{waiting.Count} {name} fit neither you nor the container; they go to whichever has room first");
                     _ = PlaceAsync(waiting);
                 }
                 break;
             }
         }
-        if (Chat.Available) Chat.Tell(player, moved == 0 ? $"no {name} found within {Reach:0} m" : $"fetched {moved} of {count} {name}");
+        if (Chat.Available && player.IsAlive) Chat.Tell(player, moved == 0 ? $"no {name} found within {Reach:0} m" : $"fetched {moved} of {count} {name}");
     }
 
     /// <summary>Items that fit nowhere: every step, into the player when the player has room, else back into the container
     /// when it has, until all are placed (or the mod unloads: OnUnload says what was left). A give is only asked for where
-    /// a read of the inventory shows room, so none waits in kiln.items while there is none.</summary>
+    /// a read of the inventory shows room, so none waits in kiln.items while there is none. Once the player has left,
+    /// only the container.</summary>
     private async Task PlaceAsync(Waiting w)
     {
         while (w.Count > 0)
         {
             await Context.Scheduler.NextTick();
             if (!_waiting.Contains(w)) return;  // the mod is unloading
-            if (HasRoom(w.Player, w))
+            if (w.Player.IsAlive && HasRoom(w.Player, w))
             {
                 var toPlayer = await Items.Give(w.Player, w.Item, w.Count);
                 w.Count -= toPlayer.Done;

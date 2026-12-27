@@ -30,6 +30,18 @@ public sealed class FieldPathAnalyzerTests
     private static void Ids(ImmutableArray<Diagnostic> diags, params string[] ids) =>
         Assert.True(diags.Select(d => d.Id).SequenceEqual(ids), $"expected [{string.Join(", ", ids)}], got:\n{string.Join("\n", diags.Select(d => d.ToString()))}");
 
+    // A mod's own extension method named Config with only its `this` parameter: the analyzer read its second parameter
+    // and threw (AD0001 in every build of the mod).
+    [Fact]
+    public async Task A_mods_own_Config_extension_without_a_path_is_left_alone()
+    {
+        var d = await Analyze("""
+            static class Own { public static int Config(this Mod m) => 0; }
+            class Mod { int M() => this.Config(); }
+            """);
+        Assert.Empty(d);
+    }
+
     [Fact]
     public async Task A_typo_is_an_error_with_the_field_it_meant()
     {

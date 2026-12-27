@@ -55,7 +55,8 @@ internal sealed class ExplosionsFake : IKitFake
         public KilnHarness Harness => harness;
 
         public string? Unavailable() => null;
-        public ulong OwnerSerial(EntityId owner) => owner.Value;  // the recording fake has no entity reuse
+        // Use the same session stamps and the same answer when the entity service is unavailable.
+        public ulong OwnerSerial(EntityId owner) => ExplosionWorld.Instance.OwnerSerial(owner);
         public ulong Step => harness.CurrentStep;
 
         public ExplosionBudget LocalBudget { get; } = new();

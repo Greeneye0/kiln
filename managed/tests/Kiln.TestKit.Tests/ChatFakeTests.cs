@@ -100,6 +100,21 @@ public sealed class ChatFakeTests
     }
 
     [Fact]
+    public void AHarnessWhereNoModAskedForPlayersLinesLeavesKilnsHelpToTheGame()
+    {
+        // an earlier harness whose mod registered commands asked for players' lines; a fresh server has not
+        var (first, ada, _) = Start();
+        first.Dispose();
+        using var kiln = new KilnHarness();
+        var bo = kiln.Players.Join("Bo", BoSteam);
+        kiln.Step(2);
+        bo.Say("/help");
+        kiln.Step();
+        Assert.False(kiln.Chat.Typed[^1].Consumed);
+        Assert.Equal(["Bo: /help"], Texts(bo));
+    }
+
+    [Fact]
     public void UnknownSlashLinesPassThroughUnlessTheServerAsksForKilnsReply()
     {
         var (kiln, ada, bo) = Start();

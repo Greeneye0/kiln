@@ -46,6 +46,41 @@ public sealed class SampleFakesTests
         Assert.Equal(2, kiln.Spawned.Calls[2].Code);  // Enemy_Nope; the ally never reached kiln.spawn
     }
 
+    // Entity ids are handed out again when a world is set up (and the game makes an entity again under its id when its
+    // area loads back): /elitevukah clear must remove the Vukah it spawned, never another entity that has its id by now.
+    [Fact]
+    public void CreatureTweaksClearLeavesAnEntityThatHasTheIdOfOneItSpawned()
+    {
+        using var kiln = new KilnHarness();
+        kiln.LoadFolder(TestMods.Folder("CreatureTweaks"));
+        kiln.Spawned.AddTemplate("Kiln_Elite_Vukah", TemplateKind.Creature, "Elite Vukah");
+        var admin = kiln.Players.Join("Ada", AdaSteam, PlayerPermissions.KickBan, position: new WorldPosition(100, 5, 50));
+        kiln.Step(2);
+        Said(kiln.RunCommand(admin, "elitevukah"));
+        var elite = Assert.Single(kiln.Spawned.All);
+        // the id names another entity now: the game made it later, so its SpawnTime (the stamp an EntityRef keeps) differs
+        kiln.Entities.SetBytes(elite.Entity, "SpawnTime", BitConverter.GetBytes(kiln.Run(() => Spawn.Inspect(elite.Entity)!.SpawnTime!.Value) + 1_000_000));
+        Assert.Equal("0 Elite Vukah(s) removed.", Said(kiln.RunCommand(admin, "elitevukah clear")));
+        Assert.Single(kiln.Spawned.All);  // the other entity stays
+    }
+
+    [Fact]
+    public void CreatureTweaksForgetsSpawnsBetweenHostedWorldsEvenWhenSpawnTimeRepeats()
+    {
+        using var kiln = new KilnHarness(new KilnHarnessOptions { Side = HarnessSide.HostingClient });
+        kiln.LoadFolder(TestMods.Folder("CreatureTweaks"));
+        kiln.Spawned.AddTemplate("Kiln_Elite_Vukah", TemplateKind.Creature, "Elite Vukah");
+        var admin = kiln.Players.Join("Ada", AdaSteam, PlayerPermissions.KickBan, position: new WorldPosition(100, 5, 50));
+        kiln.Step(2);
+        Said(kiln.RunCommand(admin, "elitevukah"));
+        Assert.Single(kiln.Spawned.All);
+        // The same id and SpawnTime in a different world. LeaveWorld models tasks only, so post the host event too.
+        kiln.Run(() => Events.Post((ServerStoppingEvent)Activator.CreateInstance(typeof(ServerStoppingEvent),
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic, null, new object[] { 2UL, "world-stopping" }, null)!));
+        Assert.Equal("0 Elite Vukah(s) removed.", Said(kiln.RunCommand(admin, "elitevukah clear")));
+        Assert.Single(kiln.Spawned.All);
+    }
+
     [Fact]
     public void AdminToolsWarnsAPlayerInChatAtTheFirstStrike()
     {

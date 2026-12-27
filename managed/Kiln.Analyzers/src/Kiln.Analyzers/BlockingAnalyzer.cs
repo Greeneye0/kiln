@@ -292,20 +292,51 @@ public sealed class BlockingAnalyzer : DiagnosticAnalyzer
         foreach (var aw in body.DescendantNodes().OfType<AwaitExpressionSyntax>())
         {
             if (aw.SpanStart >= at.SpanStart) break;
-            if (aw.Expression.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>()
-                .Any(id => SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(id).Symbol, sym)))
+            if (aw.Expression.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Any(id =>
+                id.Identifier.ValueText == sym.Name && SameReference(receiver, model.GetOperation(
+                    id.Parent is MemberAccessExpressionSyntax ma && ma.Name == id ? ma : id))))
                 return true;
         }
         foreach (var anc in at.Ancestors())
         {
             var cond = anc switch { IfStatementSyntax i => i.Condition, ConditionalExpressionSyntax c => c.Condition, _ => null };
-            if (cond is not null && cond.DescendantNodes().OfType<IdentifierNameSyntax>()
-                    .Any(id => id.Identifier.ValueText.StartsWith("IsCompleted") || id.Identifier.ValueText == "Status"))
-                return true;
+            if (cond is not null && ChecksCompletion(cond, receiver, sym, model)) return true;
             if (anc == body) break;
         }
         return false;
     }
+
+    // Include null-safe access and "job is { IsCompleted: true } done". The task is the object being
+    // checked, or the name the pattern gives that object.
+    private static bool ChecksCompletion(ExpressionSyntax condition, IOperation task, ISymbol symbol, SemanticModel model)
+    {
+        foreach (var id in condition.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>())
+        {
+            if (id.Identifier.ValueText is not ("IsCompleted" or "IsCompletedSuccessfully" or "Status")) continue;
+            if (id.Parent is MemberAccessExpressionSyntax ma && ma.Name == id && SameReference(task, model.GetOperation(ma.Expression)))
+                return true;
+            if (id.Parent is MemberBindingExpressionSyntax { Parent: ConditionalAccessExpressionSyntax access }
+                && SameReference(task, model.GetOperation(access.Expression))) return true;
+            if (id.Parent is NameColonSyntax { Parent.Parent.Parent: RecursivePatternSyntax pattern } &&
+                (pattern.Designation is SingleVariableDesignationSyntax name && SymbolEqualityComparer.Default.Equals(model.GetDeclaredSymbol(name), symbol)
+                 || pattern.Parent is IsPatternExpressionSyntax check && SameReference(task, model.GetOperation(check.Expression)))) return true;
+        }
+        return false;
+    }
+
+    // The field symbol alone is shared by a.Job and b.Job. Compare the path to the field too.
+    private static bool SameReference(IOperation? a, IOperation? b) =>
+        (ProcessWideAnalyzer.Unwrap(a), ProcessWideAnalyzer.Unwrap(b)) switch
+        {
+            (null, null) or (IInstanceReferenceOperation, IInstanceReferenceOperation) => true,
+            (ILocalReferenceOperation x, ILocalReferenceOperation y) => SymbolEqualityComparer.Default.Equals(x.Local, y.Local),
+            (IParameterReferenceOperation x, IParameterReferenceOperation y) => SymbolEqualityComparer.Default.Equals(x.Parameter, y.Parameter),
+            (IPropertyReferenceOperation { Property.IsIndexer: true } x, IPropertyReferenceOperation y) => x.Syntax.IsEquivalentTo(y.Syntax),
+            (IMemberReferenceOperation x, IMemberReferenceOperation y) =>
+                SymbolEqualityComparer.Default.Equals(x.Member, y.Member) && SameReference(x.Instance, y.Instance),
+            ({ } x, { } y) => x.Syntax.IsEquivalentTo(y.Syntax),
+            _ => false,
+        };
 
     /// <summary>The fix inserts an await: only inside an async function, outside lock, unsafe and query clauses.</summary>
     private static bool CanAwaitHere(SyntaxNode node)

@@ -79,6 +79,18 @@ public sealed class ChatCompletionServerTests : KilnTest
         Assert.Null(Ask(Admin, "/"));
     }
 
+    // Buckets were dropped only when empty, but a bucket empties only at its own peer's next request: one per peer that ever
+    // asked stayed, and past 128 every request walked them all.
+    [Fact]
+    public void The_buckets_of_peers_that_stopped_asking_go()
+    {
+        for (uint peer = 100; peer < 300; peer++) Ask(Admin, "/h", peer: peer, now: 1000);
+        Ask(Admin, "/h", peer: 7, now: 5000);
+        var rates = (System.Collections.IDictionary)typeof(ChatCompletionNetwork)
+            .GetField("Rates", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+        Assert.Equal(1, rates.Count);
+    }
+
     [Fact]
     public void Ten_requests_a_second_per_peer()
     {

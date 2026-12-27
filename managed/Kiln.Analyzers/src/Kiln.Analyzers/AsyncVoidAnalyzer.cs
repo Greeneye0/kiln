@@ -23,6 +23,19 @@ public sealed class AsyncVoidAnalyzer : DiagnosticAnalyzer
         context.EnableConcurrentExecution();
         context.RegisterSymbolAction(AnalyzeMethod, SymbolKind.Method);
         context.RegisterOperationAction(AnalyzeLambda, OperationKind.AnonymousFunction);
+        context.RegisterOperationAction(AnalyzeLocalFunction, OperationKind.LocalFunction);
+    }
+
+    // a local function is no symbol the method action sees; async void is the same trouble there (no fix: it is used in its
+    // method, often as a delegate)
+    private static void AnalyzeLocalFunction(OperationAnalysisContext ctx)
+    {
+        var m = ((ILocalFunctionOperation)ctx.Operation).Symbol;
+        if (!m.IsAsync || !m.ReturnsVoid) return;
+        var at = ctx.Operation.Syntax is LocalFunctionStatementSyntax lf ? lf.Identifier.GetLocation() : ctx.Operation.Syntax.GetLocation();
+        ctx.ReportDiagnostic(Diagnostic.Create(Descriptors.AsyncVoid, at,
+            $"'{m.Name}' is async void: it cannot be awaited, Kiln's tests and unload cannot wait for it, and an exception " +
+            "thrown after it leaves the tick thread takes the server down; return Task"));
     }
 
     private static void AnalyzeMethod(SymbolAnalysisContext ctx)
@@ -47,7 +60,9 @@ public sealed class AsyncVoidAnalyzer : DiagnosticAnalyzer
         {
             message = $"'{m.Name}' is async void: it cannot be awaited, Kiln's tests and unload cannot wait for it, and an exception " +
                       "thrown after it leaves the tick thread takes the server down; return Task";
-            fixable = m.MethodKind == MethodKind.Ordinary && !m.IsOverride && !ImplementsInterface(m) && !IsUsedAsDelegate(m, ctx);
+            // returning Task breaks every override of a virtual method and every method group of it
+            fixable = m.MethodKind == MethodKind.Ordinary && !m.IsOverride && !m.IsVirtual && !m.IsAbstract && !ImplementsInterface(m)
+                      && !IsUsedAsDelegate(m, ctx);
         }
         var props = fixable ? ImmutableDictionary<string, string?>.Empty.Add(FixKey, "task") : ImmutableDictionary<string, string?>.Empty;
         foreach (var loc in m.Locations.Where(l => l.IsInSource).Take(1))
@@ -81,12 +96,16 @@ public sealed class AsyncVoidAnalyzer : DiagnosticAnalyzer
         m.ContainingType.AllInterfaces.SelectMany(i => i.GetMembers().OfType<IMethodSymbol>())
             .Any(im => SymbolEqualityComparer.Default.Equals(m.ContainingType.FindImplementationForInterfaceMember(im), m));
 
-    /// <summary>Changing the return type breaks method-group uses (event handlers, Action parameters).</summary>
+    /// <summary>Changing the return type breaks method-group uses (event handlers, Action parameters): in its own type
+    /// for a private method, anywhere in the compilation otherwise.</summary>
     private static bool IsUsedAsDelegate(IMethodSymbol m, SymbolAnalysisContext ctx)
     {
-        foreach (var (root, model) in Syntax.Declarations(m.ContainingType, ctx.Compilation, ctx.CancellationToken))
+        var places = m.DeclaredAccessibility == Accessibility.Private
+            ? Syntax.Declarations(m.ContainingType, ctx.Compilation, ctx.CancellationToken)
+            : ctx.Compilation.SyntaxTrees.Select(t => (Root: t.GetRoot(ctx.CancellationToken), Model: ctx.Compilation.GetSemanticModel(t)));
+        foreach (var (root, model) in places)
         {
-            foreach (var id in root.DescendantNodes().OfType<IdentifierNameSyntax>())
+            foreach (var id in root.DescendantNodes().OfType<SimpleNameSyntax>())
             {
                 if (id.Identifier.ValueText != m.Name) continue;
                 ExpressionSyntax expr = id.Parent is MemberAccessExpressionSyntax ma && ma.Name == id ? ma : id;

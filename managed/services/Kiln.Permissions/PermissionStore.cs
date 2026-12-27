@@ -128,9 +128,8 @@ internal static class PermissionStore
                 {
                     model = PermissionModel.Default();
                     model.ServerGroups = serverGroups;
-                    Write(model, null, null);
+                    if (Write(model, null, null)) Backend.Current.Log(0, LogLevel.Info, $"permissions: wrote the default {FilePath}");
                     fileChanged = !first;
-                    Backend.Current.Log(0, LogLevel.Info, $"permissions: wrote the default {FilePath}");
                 }
             }
             else
@@ -437,6 +436,28 @@ internal static class PermissionStore
         return sb.ToString();
     }
 
+    // File.Replace kept the bytes it actually replaced. Remove the copy only if those are the rules
+    // we edited. Keep a mistake or a save that arrived during the edit, without overwriting an older copy.
+    private static void KeepEdit(string copy, string? source)
+    {
+        try
+        {
+            if (source is not null && File.ReadAllText(copy) == source)
+            {
+                File.Delete(copy);
+                return;
+            }
+            var first = FilePath + ".broken";
+            if (!File.Exists(first) && !Directory.Exists(first))
+            {
+                File.Move(copy, first);
+                copy = first;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // leave the unique copy in place
+        Backend.Current.Log(0, LogLevel.Warn, $"permissions: kept a separate copy of the previous file in {copy}. Check it for edits that could not be applied.");
+    }
+
     // `source`: the text the new one replaces, whose comments of an admin's stay at their keys (null: none).
     private static bool Write(PermissionModel m, string? source, string? broken)
     {
@@ -446,27 +467,29 @@ internal static class PermissionStore
             _commentsLost = true;
             Backend.Current.Log(0, LogLevel.Warn, $"permissions: comments added to {FilePath} could not be kept ({problem}); the file is written without them, its rules are not affected");
         }
-        var tmp = $"{FilePath}.{Guid.NewGuid():N}.tmp";
+        var tmp = FilePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
             Directory.CreateDirectory(KilnPaths.Config);
             File.WriteAllText(tmp, text, new UTF8Encoding(false));
-            if ((broken ?? source) is { } expected && ReadTextOf(FilePath) != expected)
+            var stamp = StampOf(tmp);
+            if ((broken ?? source) is { } expected)
             {
-                _stamp = default; // read the newer edit at the next look
-                return false;
+                // Leave a save made while the mod supplied its rules in place for the next poll.
+                if (ReadTextOf(FilePath) != expected)
+                {
+                    _stamp = default;
+                    return false;
+                }
+                var copy = FilePath + ".broken." + Guid.NewGuid().ToString("N");
+                File.Replace(tmp, FilePath, copy);
+                KeepEdit(copy, problem is null && broken is null ? source : null);
             }
-            if (broken != null)
-            {
-                // As before, repair a half-written file using the last good rules and comments. Keep the original too.
-                var kept = $"{FilePath}.{Guid.NewGuid():N}.bak";
-                File.Replace(tmp, FilePath, kept);
-                Backend.Current.Log(0, LogLevel.Warn, $"permissions: kept the unreadable rules at {kept}");
-            }
-            else File.Move(tmp, FilePath, overwrite: source != null);
+            else File.Move(tmp, FilePath);
             _lastText = text;
-            _badText = null;
-            _stamp = StampOf(FilePath);
+            _readFailing = false;
+            _badText = null;  // the file holds this text now
+            _stamp = stamp;
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -478,7 +501,7 @@ internal static class PermissionStore
         finally
         {
             try { File.Delete(tmp); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
         }
     }
 }

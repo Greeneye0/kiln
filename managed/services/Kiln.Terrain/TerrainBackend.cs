@@ -184,11 +184,23 @@ internal sealed class BuildTerrainBackend(ModContext mod, TerrainWorkBudget budg
 
     public void AfterNextSave(Action<string, uint> action)
     {
-        EventSubscription? sub = null;
-        sub = Events.On<WorldSavedEvent>(e =>
+        // The final save can follow ServerStopping. The next server start ends the wait even if that
+        // world, too, closes without saving. Both subscriptions also belong to the mod on unload.
+        EventSubscription? saved = null, starting = null;
+        void EndWait()
         {
-            if (!e.Success || e.WorldId is null || _session != Lifecycle.ServerSession) return;
-            sub?.Dispose();
+            saved?.Dispose();
+            starting?.Dispose();
+        }
+        starting = Events.On<ServerStartingEvent>(_ =>
+        {
+            if (_session != Lifecycle.ServerSession) EndWait();
+        });
+        saved = Events.On<WorldSavedEvent>(e =>
+        {
+            if (_session != Lifecycle.ServerSession) { EndWait(); return; }
+            if (!e.Success || e.WorldId is null) return;
+            EndWait();
             action(e.WorldId, e.Revision);
         });
     }

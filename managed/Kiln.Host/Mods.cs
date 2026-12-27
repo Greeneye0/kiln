@@ -2571,6 +2571,27 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         FlushDeferred();
     }
 
+    // Check the name and where it leads. The configured mods folder itself can be a link to another drive.
+    private bool InsideMods(string dir)
+    {
+        static bool Below(string root, string path)
+        {
+            var prefix = Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar;
+            return path.Length > prefix.Length && path.StartsWith(prefix,
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+        }
+        var root = Path.GetFullPath(_modsDirectory);
+        if (!Below(root, dir)) return false;
+        try
+        {
+            return Below(BootFingerprint.Resolved(root, required: true), BootFingerprint.Resolved(dir, required: true));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return false;
+        }
+    }
+
     public ModOperationResult Execute(ModOperation op, string arg)
     {
         switch (op)
@@ -2578,7 +2599,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             case ModOperation.Load:
             {
                 var dir = System.IO.Path.GetFullPath(System.IO.Path.Combine(_modsDirectory, arg));
-                if (!dir.StartsWith(System.IO.Path.GetFullPath(_modsDirectory), StringComparison.Ordinal))
+                if (!InsideMods(dir))
                     return new ModOperationResult(false, "load takes a folder name inside kiln/mods", []);
                 var ok = TryLoad(dir, out var error, out var affected);
                 return new ModOperationResult(ok, ok ? $"loaded {string.Join(", ", affected)}" : error, affected);

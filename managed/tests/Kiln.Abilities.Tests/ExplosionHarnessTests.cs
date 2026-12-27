@@ -103,6 +103,55 @@ public sealed class ExplosionHarnessTests
     }
 
     [Fact]
+    public async Task AQueuedBlastWithoutIdentityDataReturnsTheGamesRefusal()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Step();
+        var spec = new ExplosionSpec { Radius = 3f, Owner = new EntityId(0x9000) };
+        for (var i = 0; i < Explosions.ExplosionsPerTick; i++) Assert.True(Explode(kiln, spec).Exploded);
+        var old = IdentitySources.Entities;
+        try
+        {
+            IdentitySources.Entities = new MissingIdentity();
+            var queued = kiln.Run(() => Explosions.Explode(At, spec));
+            kiln.Step();
+            Assert.True(queued.IsCompleted);
+            var r = await queued;
+            Assert.False(r.Exploded);
+            Assert.Contains("original owner", r.Reason);
+        }
+        finally { IdentitySources.Entities = old; }
+    }
+
+    private sealed class MissingIdentity : IEntitySerialSource
+    {
+        public bool TryGetSerial(EntityId entity, out ulong serial) => throw new NotSupportedException();
+    }
+
+    [Fact]
+    public async Task AQueuedBlastOfAPlayerWhoLeftIsRefusedAsInTheGame()
+    {
+        // Explosions.OwnerSerial: a player's id is their slot, so a waiting blast must not go off for whoever has it next
+        using var kiln = new KilnHarness();
+        var ada = kiln.Players.Join("Ada", 76561198000000701);
+        kiln.Step();
+        var spec = new ExplosionSpec { Radius = 3f, Owner = ada.Entity };
+        for (int i = 0; i < Explosions.ExplosionsPerTick; i++) Assert.True(Explode(kiln, spec).Exploded);
+        var queued = kiln.Run(() => Explosions.Explode(At, spec));
+        Assert.False(queued.IsCompleted);
+        ada.Leave();
+        kiln.Step();
+        var bo = kiln.Players.Join("Bo", 76561198000000702);  // Ada's slot, so Ada's id
+        kiln.Step();
+        Assert.Equal(ada.Entity, bo.Entity);
+        Assert.True(queued.IsCompletedSuccessfully);
+        var r = await queued;
+        Assert.False(r.Exploded);
+        Assert.Contains("original owner", r.Reason);
+        Assert.Equal(Explosions.ExplosionsPerTick, kiln.Explosions.Blasts.Count);
+    }
+
+    [Fact]
     public void ANewHarnessStartsClean()
     {
         using (var first = new KilnHarness())

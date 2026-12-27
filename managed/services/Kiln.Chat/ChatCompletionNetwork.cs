@@ -219,9 +219,10 @@ internal static class ChatCompletionNetwork
             while (q.Count > 0 && now - q.Peek() >= 1000) q.Dequeue();
             if (q.Count >= 10) return null;
             q.Enqueue(now);
-            // Prune stale peer buckets occasionally (the queue is bounded).
+            // Prune stale peer buckets occasionally (the queue is bounded). A bucket whose newest request is a second old
+            // counts nothing any more: a peer that stopped asking (it left) never empties its own.
             if (Rates.Count > 128)
-                foreach (var old in Rates.Where(kv => kv.Value.Count == 0).Select(kv => kv.Key).ToArray())
+                foreach (var old in Rates.Where(kv => kv.Value.Count == 0 || now - kv.Value.Last() >= 1000).Select(kv => kv.Key).ToArray())
                     Rates.Remove(old);
         }
 
