@@ -12,7 +12,7 @@ namespace Kiln.BlockTests;
 [Collection("upgrade stations")]
 public sealed class UpgradePickAnswerTests : IDisposable
 {
-    private static readonly EntityId Player = new(7), Anvil = new(70);
+    private static readonly EntityId Player = new(7), StationEntity = new(70);
     private static readonly UpgradeStations.Station S = new("anvil-mod", "anvil", "anvil-mod:rule", UpgradeTarget.Choose, 4, "Anvil");
     private readonly List<UpgradeNotice> _told = [];
     private readonly List<UpgradeMenu> _menus = [];
@@ -33,11 +33,16 @@ public sealed class UpgradePickAnswerTests : IDisposable
         UpgradeStations.Reset();
     }
 
+    private uint Open()
+    {
+        UpgradeStations.OpenMenu(Player, StationEntity, S).GetAwaiter().GetResult();
+        return Assert.Single(_menus).Token;
+    }
+
     [Fact]
     public void A_pick_that_fails_is_logged_and_told_not_left_unanswered()
     {
-        UpgradeStations.OpenMenu(Player, Anvil, S).GetAwaiter().GetResult();
-        var token = Assert.Single(_menus).Token;
+        var token = Open();
         // the window offered item 500#9; reading where the station is now fails
         var sessions = (IDictionary)typeof(UpgradeStations).GetField("Sessions", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
         var offered = (HashSet<(uint, ulong)>)sessions[Player.Value]!.GetType().GetProperty("Offered")!.GetValue(sessions[Player.Value])!;
@@ -80,8 +85,7 @@ public sealed class UpgradePickAnswerTests : IDisposable
     public void A_pick_from_an_earlier_world_is_closed_even_when_the_station_and_slot_match()
     {
         using var phase = new ServerPhaseScope();
-        UpgradeStations.OpenMenu(Player, Anvil, S).GetAwaiter().GetResult();
-        var token = Assert.Single(_menus).Token;
+        var token = Open();
         Lifecycle.Phase = ServerPhase.Booting;
         Assert.Null(UpgradeStations.Pick(Player, new UpgradePick(token, 500, 9, 0x77)).GetAwaiter().GetResult());
         Assert.Contains("closed", Assert.Single(_told).Text);
