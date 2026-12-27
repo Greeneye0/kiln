@@ -371,7 +371,7 @@
       "11": { "wrap": "method", "stubs": ["MarkerIcon chestType", "MarkerIcon wellType", "MarkerIcon shrineType"] },
       "12": { "wrap": "members" },
       "13": { "wrap": "method" },
-      "14": { "wrap": "method", "stubs": ["IDisposable? _point", "MapGameMarker row"] },
+      "14": { "wrap": "method", "stubs": ["MapGameMarker row"], "types": ["public sealed partial class Snippet { private IDisposable? _point; }"] },
       "15": { "wrap": "method" },
       "16": { "wrap": "members", "types": ["public static class MyTiles { public static IEnumerable<(ulong Key, MapWorldBounds Bounds)> Visible(MapWorldBounds visible, double pixelsPerMetre) => []; public static void PaintLater(ulong generation, ulong key) { } }"] },
       "17": { "wrap": "method" },
