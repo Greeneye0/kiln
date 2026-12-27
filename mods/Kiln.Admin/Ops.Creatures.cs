@@ -264,8 +264,6 @@ internal static partial class Ops
 
     private static string? Str(JsonObject req, string key) => req[key] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
 
-    /// <summary>A JSON value as the console command's text: numbers invariant, booleans true/false, {x,y,z} and [a,b]
-    /// as space-separated numbers.</summary>
     /// <summary>creature_set's value as text: one line (it goes into kiln.log).</summary>
     internal static string CreatureValue(JsonNode? n)
     {
@@ -274,6 +272,8 @@ internal static partial class Ops
         return value;
     }
 
+    /// <summary>A JSON value as the console command's text: numbers invariant, booleans true/false, {x,y,z} and [a,b]
+    /// as space-separated numbers.</summary>
     private static string? ValueText(JsonNode? n) => n switch
     {
         null => null,

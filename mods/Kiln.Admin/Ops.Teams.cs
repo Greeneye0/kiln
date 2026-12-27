@@ -62,7 +62,14 @@ internal sealed partial class TeamStore(string file)
         if (steamId == 0 || string.IsNullOrWhiteSpace(name)) return;
         if (_names.TryGetValue(steamId, out var old) && old == name) return;
         _names[steamId] = name;
-        if (TeamOf(steamId) is not null) Save();
+        if (TeamOf(steamId) is null) return;
+        try { Save(); }
+        catch
+        {
+            if (old is null) _names.Remove(steamId);
+            else _names[steamId] = old;
+            throw;
+        }
     }
 
     /// <summary>The members of this team a leader means by <paramref name="who"/>: the one with that SteamID64, else every
@@ -113,9 +120,10 @@ internal sealed partial class TeamStore(string file)
         if (ByName(t.Name) is { } same && same != old) throw new AdminError($"there is a team named '{same.Name}' already");
         foreach (var m in t.Members)
             if (TeamOf(m) is { } other && other != old) throw new AdminError($"{NameOf(m)} is in team '{other.Name}'");
+        var undo = BeforeEdit();
         if (old is null) _teams.Add(t);
         else _teams[_teams.IndexOf(old)] = t;
-        Commit();
+        Commit(undo);
         return t;
     }
 
@@ -129,16 +137,18 @@ internal sealed partial class TeamStore(string file)
         var t = new Team { Id = NewId(), Name = name, Color = Palette[_teams.Count % Palette.Length], CreatedBy = founder };
         t.Members.Add(founder);
         t.Leaders.Add(founder);
+        var undo = BeforeEdit();
         _teams.Add(t);
-        Commit();
+        Commit(undo);
         return t;
     }
 
     public Team Remove(string? id)
     {
         var t = Get(id) ?? throw new AdminError($"no team '{id}'");
+        var undo = BeforeEdit();
         _teams.Remove(t);
-        Commit();
+        Commit(undo);
         return t;
     }
 
@@ -150,6 +160,7 @@ internal sealed partial class TeamStore(string file)
         var t = Find(CreatureDataFile.OptString(req, "team")) ?? throw new AdminError($"no team '{CreatureDataFile.OptString(req, "team")}'");
         var who = Ops.ParseSteamId(req["steamId"]);
         var op = CreatureDataFile.OptString(req, "action") ?? throw new AdminError("action: add, remove, lead or unlead");
+        var undo = BeforeEdit(t, TeamOf(who));
         switch (op)
         {
             case "add":
@@ -163,22 +174,22 @@ internal sealed partial class TeamStore(string file)
                     moved = $" (moved out of '{other.Name}')";
                 }
                 if (!t.Has(who)) t.Members.Add(who);
-                Commit();
+                Commit(undo);
                 return $"{NameOf(who)} added to team '{t.Name}'{moved}";
             }
             case "remove":
                 if (!t.Has(who)) throw new AdminError($"{NameOf(who)} is not in team '{t.Name}'");
                 Leave(t, who, keepEmpty: true);
-                Commit();
+                Commit(undo);
                 return $"{NameOf(who)} removed from team '{t.Name}'";
             case "lead":
                 if (!t.Has(who)) throw new AdminError($"{NameOf(who)} is not in team '{t.Name}'");
                 t.Leaders.Add(who);
-                Commit();
+                Commit(undo);
                 return $"{NameOf(who)} leads team '{t.Name}'";
             case "unlead":
                 if (!t.Leaders.Remove(who)) throw new AdminError($"{NameOf(who)} does not lead team '{t.Name}'");
-                Commit();
+                Commit(undo);
                 return $"{NameOf(who)} no longer leads team '{t.Name}'";
             default:
                 throw new AdminError("action: add, remove, lead or unlead");
@@ -191,8 +202,9 @@ internal sealed partial class TeamStore(string file)
         if (TeamOf(who) is { } other && other != t) throw new AdminError($"you are in team '{other.Name}': leave it first");
         if (t.Has(who)) return true;
         if (t.Members.Count >= MembersMax) return false;
+        var undo = BeforeEdit(t);
         t.Members.Add(who);
-        Commit();
+        Commit(undo);
         return true;
     }
 
@@ -201,19 +213,21 @@ internal sealed partial class TeamStore(string file)
     /// <paramref name="keepEmpty"/>). True when the team went.</summary>
     public bool Leave(Team t, ulong who, bool keepEmpty = false, bool commit = false)
     {
+        var undo = commit ? BeforeEdit(t) : null;
         t.Members.Remove(who);
         var wasLeader = t.Leaders.Remove(who);
         if (wasLeader && t.Leaders.Count == 0 && t.Members.Count > 0) t.Leaders.Add(t.Members[0]);
         var gone = t.Members.Count == 0 && t.CreatedBy != 0 && !keepEmpty;
         if (gone) _teams.Remove(t);
-        if (commit) Commit();
+        if (undo != null) Commit(undo);
         return gone;
     }
 
     public void Promote(Team t, ulong who)
     {
+        var undo = BeforeEdit(t);
         t.Leaders.Add(who);
-        Commit();
+        Commit(undo);
     }
 
     public JsonArray ToJson(Func<ulong, bool>? online = null) => [.. _teams.Select(t => (JsonNode)TeamJson(t, online))];
@@ -228,9 +242,34 @@ internal sealed partial class TeamStore(string file)
         ["createdBy"] = t.CreatedBy == 0 ? null : t.CreatedBy.ToString(CultureInfo.InvariantCulture),
     };
 
-    private void Commit()
+    // Callers keep Team references. Restore those objects and their order if the write fails,
+    // including the team a player left in the same move.
+    private Action BeforeEdit(params Team?[] touched)
     {
-        Save();
+        var order = _teams.ToArray();
+        var before = touched.OfType<Team>().Distinct().Select(t => (Team: t, Members: t.Members.ToArray(), Leaders: t.Leaders.ToArray())).ToArray();
+        return () =>
+        {
+            _teams.Clear();
+            _teams.AddRange(order);
+            foreach (var (team, members, leaders) in before)
+            {
+                team.Members.Clear();
+                team.Members.AddRange(members);
+                team.Leaders.Clear();
+                team.Leaders.UnionWith(leaders);
+            }
+        };
+    }
+
+    private void Commit(Action undo)
+    {
+        try { Save(); }
+        catch
+        {
+            undo();
+            throw;
+        }
         Changed?.Invoke();
     }
 
