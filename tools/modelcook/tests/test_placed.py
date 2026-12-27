@@ -79,7 +79,7 @@ class Placed(unittest.TestCase):
             }))
             steps = PL.steps_from_blocks(d, d / "assets")
             self.assertEqual([s["placed"] for s in steps], ["models/lamp.glb", "models/bench.gltf"], "each file once; a missing one is the block loader's to name")
-            self.assertEqual(steps[0]["gltf"], "../models/lamp.glb")
+            self.assertEqual(steps[0]["gltf"], str(Path("../models/lamp.glb")))
             self.assertEqual((steps[0]["op"], steps[0]["mode"], steps[0]["materials"], steps[0]["name"], steps[0]["stem"]), ("model", "new", "gltf", "models/lamp", "models_lamp"))
             self.assertEqual(steps[0]["tool"], "modelcook", "mixed recipes must dispatch these steps to modelcook")
 

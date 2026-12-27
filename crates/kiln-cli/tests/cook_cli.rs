@@ -509,10 +509,11 @@ fn kiln_cook_never_skips_when_dependencies_or_state_change() {
     }
     std::fs::write(&ext_recipe, serde_json::to_string_pretty(&ext_doc).unwrap()).unwrap();
     std::fs::remove_dir_all(ext_mod.join("assets/cooked")).unwrap();
-    // Cook by hand (no receipt written).
+    // Cook by hand (no receipt written). The recipe's relative source uses "..",
+    // which Windows won't resolve under the verbatim prefix from canonicalize().
     let mut by_hand = Command::new("python3");
     by_hand.arg("-I").arg(repo().join("tools/modelcook/modelcook.py")).arg("--game").arg(root.join("client"))
-        .arg("recipe").arg(&ext_recipe).arg("--update-manifest");
+        .arg("recipe").arg(kiln_manage::winpath::plain(ext_recipe.clone())).arg("--update-manifest");
     let o = scratch_env(&mut by_hand, &root).env_remove("KILN_COOK_RECEIPT").output().unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let (code, out, _) = run(&root, &["--check"], &ext_mod);
