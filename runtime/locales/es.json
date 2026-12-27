@@ -108,6 +108,11 @@
   "language": {
     "name": "Español"
   },
+  "server_windows": {
+    "paused": "El juego está en pausa, así que esta ventana tiene que esperar. Cierra este menú y el menú de pausa y pulsa {key} para abrirla con el juego en marcha.",
+    "paused_sent": "El juego está en pausa: lo que has pulsado se envía una vez cuando el juego continúe.",
+    "no_answer": "El servidor aún no ha respondido. Esta ventana sigue sola cuando responda."
+  },
   "menu": {
     "title": "Gestor de mods",
     "game_title": "MODS",
