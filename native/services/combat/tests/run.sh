@@ -81,6 +81,10 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -D__fastcall= \
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
     -I"$here/../../../core/abi" "$here/hold_test.cpp" -o "$out/hold-test"
 "$out/hold-test"
+# the HEAL correction for heals that change the Health attribute directly (heal_math.h): a handler's int.MaxValue
+# ("heal to full") never wraps
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/heal_math_test.cpp" -o "$out/heal-math-test"
+"$out/heal-math-test"
 # a blow over several steps and the one-step hold (since 0.2.0-dev.33.31): the real hold, put-back and "already hit?"
 # answer cut out of combat.cpp, in the game's step order
 python3 -I - "$here/../combat.cpp" "$out" <<'PYCODE'
