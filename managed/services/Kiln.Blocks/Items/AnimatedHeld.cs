@@ -131,7 +131,7 @@ internal static partial class Compiler
             }
         }
         json["cooked"] = cooked;
-        if (vfx != null) Merge(fields, VfxData.Component(ctx, VfxData.Lower(ctx, vfx, vfxPath, Slot.Root), template));
+        if (vfx != null) Merge(fields, VfxData.Component(ctx, VfxData.Lower(ctx, vfx, vfxPath, Slot.Root), template, replaceOffset: vfx.WrittenOffset.HasValue));
         else fields["VfxComponentResource.vfx"] = "none";
         return fields;
     }

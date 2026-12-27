@@ -213,7 +213,7 @@ internal static partial class Compiler
         var ctx = d.Ctx;
         var template = $"{d.Game}.held";
         var guid = BlockIds.Derive(ctx.Mod.Id, "template", $"{d.Key}.held");
-        var fields = VfxData.Component(ctx, VfxData.Lower(ctx, vfx, path, Slot.HandR), template);
+        var fields = VfxData.Component(ctx, VfxData.Lower(ctx, vfx, path, Slot.HandR), template, replaceOffset: vfx.WrittenOffset.HasValue);
         if (d.Model is { } m && Guid.TryParse(m, out _)) fields["ModelResource.model"] = m;
         d.Low.Clone("templates", guid, template, HeldVfxStarter, fields);
         if (!(d.Model is { } m2 && Guid.TryParse(m2, out _)))

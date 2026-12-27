@@ -142,8 +142,11 @@ public sealed record VfxRef
     /// <summary>Where on the body it shows. Leave it out for a cast's hand, a worn piece's own place
     /// (<see cref="WornLook.Vfx"/>, since 1.0), or the root elsewhere.</summary>
     public VfxSlot? Slot { get; init; }
-    /// <summary>Metres from the slot, in the slot's own axes.</summary>
-    public Vector3 Offset { get; init; }
+    /// <summary>Metres from the slot, in the slot's own axes. Since 1.0 a held effect uses all three coordinates, including zero.
+    /// Leave this unset to keep the template's offset (0.8 m along local Y on a rigid item).</summary>
+    public Vector3 Offset { get => WrittenOffset.GetValueOrDefault(); init => WrittenOffset = value; }
+    // The public getter has always returned zero when omitted. A clone must distinguish that from an explicit zero.
+    internal Vector3? WrittenOffset { get; init; }
     /// <summary>Follows the slot while it plays (true), or stays where it started (false). What an effect spawns stays where the effect happened.</summary>
     public bool Attach { get; init; } = true;
     /// <summary>On an effect, how long it plays. Null: the VFX's own length; the template's for a game VFX named after one, else 5 s.
@@ -675,7 +678,7 @@ internal sealed class VfxRefConverter : JsonConverter<VfxRef>
         using var doc = JsonDocument.ParseValue(ref r);
         string? name = null;
         VfxSlot? slot = null;
-        var offset = Vector3.Zero;
+        Vector3? offset = null;
         var attach = true;
         double? seconds = null;
         Dictionary<string, VfxValue>? parameters = null;
@@ -702,7 +705,7 @@ internal sealed class VfxRefConverter : JsonConverter<VfxRef>
                 default: throw new JsonException($"\"{p.Name}\" is not part of a vfx; it takes name, slot, offset, attach, seconds, loop, parameters, tint and size");
             }
         }
-        return new VfxRef(name ?? throw new JsonException("a vfx needs a name")) { Slot = slot, Offset = offset, Attach = attach, Seconds = seconds, Parameters = parameters, Tint = tint, Size = size, Loop = loop };
+        return new VfxRef(name ?? throw new JsonException("a vfx needs a name")) { Slot = slot, WrittenOffset = offset, Attach = attach, Seconds = seconds, Parameters = parameters, Tint = tint, Size = size, Loop = loop };
     }
 
     public override void Write(Utf8JsonWriter w, VfxRef v, JsonSerializerOptions o)
@@ -714,9 +717,12 @@ internal sealed class VfxRefConverter : JsonConverter<VfxRef>
             w.WritePropertyName("slot");
             JsonSerializer.Serialize(w, slot, o);
         }
-        w.WriteStartArray("offset");
-        w.WriteNumberValue(v.Offset.X); w.WriteNumberValue(v.Offset.Y); w.WriteNumberValue(v.Offset.Z);
-        w.WriteEndArray();
+        if (v.WrittenOffset is { } offset)
+        {
+            w.WriteStartArray("offset");
+            w.WriteNumberValue(offset.X); w.WriteNumberValue(offset.Y); w.WriteNumberValue(offset.Z);
+            w.WriteEndArray();
+        }
         w.WriteBoolean("attach", v.Attach);
         if (v.Seconds is { } seconds) w.WriteNumber("seconds", seconds);
         if (v.Loop) w.WriteBoolean("loop", true);
