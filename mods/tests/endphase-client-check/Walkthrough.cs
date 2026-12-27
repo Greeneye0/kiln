@@ -35,7 +35,7 @@ public sealed partial class EndphaseClientCheckMod
     ];
 
     private readonly Dictionary<string, int> _cursor = [];
-    private IDisposable? _scale, _placement, _decisions;
+    private IDisposable? _scale, _placement, _decisions, _catch, _fishRule, _leave;
     private readonly HashSet<DecisionId> _pending = [];
     private InstanceKey<TravelMark> _mark = null!;
     private readonly List<SoundHandle> _sounds = [];
@@ -51,7 +51,7 @@ public sealed partial class EndphaseClientCheckMod
     private void RegisterChecks()
     {
         _mark = InstanceData.Key<TravelMark>("travel", new InstanceKeyOptions { Persist = Persist.Carried });
-        Commands.Register("check", Check, usage: "next|start|join|read|mark|stop",
+        Commands.Register("check", Check, usage: "next|start|join|read|mark|fish|miss|stop",
             description: "Walk through the beta checks. Use only on a test character.");
     }
 
@@ -82,6 +82,9 @@ public sealed partial class EndphaseClientCheckMod
             case "mark": case "read":
                 Travel(c, me, word == "mark");
                 return;
+            case "fish": case "miss":
+                Fish(c, me, word == "miss");
+                return;
             case "join":
                 Invoke(c, "look spawn villager");
                 Invoke(c, "look spawn goat");
@@ -98,6 +101,7 @@ public sealed partial class EndphaseClientCheckMod
                 return;
             case "stop":
                 StopListening();
+                EndFishing();
                 _scale?.Dispose();
                 _scale = null;
                 if (Client.Available && Client.IsClient && Markers.Get(MapId) is not null)
@@ -112,7 +116,7 @@ public sealed partial class EndphaseClientCheckMod
                 Say(c, "Stopped. Your key choices, journal and travel mark stay on this test profile.");
                 return;
             default:
-                if (n < 0) { c.Reply("Try /check next, start, join, fade, mark, read, tone, move, loops or stop."); return; }
+                if (n < 0) { c.Reply("Try /check next, start, join, fade, mark, read, tone, move, loops, fish, miss or stop."); return; }
                 break;
         }
 
@@ -136,6 +140,33 @@ public sealed partial class EndphaseClientCheckMod
         _decisions?.Dispose();
         _decisions = null;
         _pending.Clear();
+    }
+
+    private void EndFishing()
+    {
+        _catch?.Dispose();
+        _fishRule?.Dispose();
+        _leave?.Dispose();
+        _catch = _fishRule = _leave = null;
+    }
+
+    private void Fish(CommandContext c, EntityId me, bool miss)
+    {
+        EndFishing();
+        var who = CharacterData.KeyOf(me);
+        if (who.IsNone) throw new CommandException("Wait for your character to load.");
+        _leave = Events.On<PlayerLeftEvent>(e => { if (e.Player.Entity == me) EndFishing(); });
+        _catch = Events.On<FishCaughtEvent>(e =>
+        {
+            if (e.Player != me || CharacterData.KeyOf(me) != who) return;
+            if (miss) e.Cancel();
+            var expected = miss ? 0 : e.Kind == FishingCatch.Fish ? 3 : 1;
+            Log.Info($"endcheck: catch={e.Kind} item={e.Item} base={e.BaseCount} count={e.Count} cancelled={miss} expectedInBag={expected}");
+            if (miss) EndFishing();
+        });
+        if (!miss) _fishRule = Fishing.SetCatchRule(new FishingRule(Factor: 3, Player: me));
+        Say(c, miss ? "Catch once. Your bag should gain nothing." :
+            "Look for three fish at a time. Boots and treasure stay single. /check miss cancels the next catch.");
     }
 
     private void Listen(EntityId me, bool cancel)
@@ -200,6 +231,7 @@ public sealed partial class EndphaseClientCheckMod
             Log.Info($"endcheck: mark={mark.Stamp} expected={mark.Item} actual={slot.Item.Value} same={same} slot={slot.Slot}");
             Say(c, $"Travel mark {mark.Stamp}. {(same ? "Same item type." : "Wrong item type!")}");
         }
+        Log.Info($"endcheck: travel marks={marked.Count}");
         if (marked.Count != 1) Say(c, $"Found {marked.Count} travel marks. Expected one after marking.");
     }
 
