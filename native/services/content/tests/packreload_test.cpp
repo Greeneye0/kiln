@@ -380,6 +380,7 @@ void pending_owner_loaded(KilnOwner, const std::string&) {}
 KilnResult clones_define(KilnOwner, uint32_t, const std::string&, bool, const std::string&, std::string*) { return KILN_ERR_UNAVAILABLE; }
 QuietPoint::QuietPoint(uintptr_t) : prev_(0) {}
 QuietPoint::~QuietPoint() {}
+void buffs_sync() {}  // the model has no copy of the effects' table
 }  // namespace gd
 // resource_rules.cpp (field edits composed with the data rules) has its own test, resource_rules_test.sh: here no resource is
 // edited, so content.cpp's world hooks into it do nothing and no table is published.
