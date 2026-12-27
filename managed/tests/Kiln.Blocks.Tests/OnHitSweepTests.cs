@@ -12,6 +12,21 @@ public sealed class OnHitSweepTests
     private static readonly (uint, uint) Held = (1, 0xabc), PutAway = (2, 0xabc), HeldGone = (3, 0xabc), PutAwayGone = (4, 0xabc);
 
     [Fact]
+    public void The_next_world_starts_without_the_last_worlds_programs()
+    {
+        var running = (Dictionary<(uint, uint), EntityRef>)typeof(BlockRuntime)
+            .GetField("Running", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.GetValue(null)!;
+        BlockRuntime.CheckProgramWorld(1);
+        try
+        {
+            running[Held] = new EntityRef(new EntityId(5001), 8);
+            BlockRuntime.CheckProgramWorld(2);
+            Assert.False(running.ContainsKey(Held));
+        }
+        finally { running.Remove(Held); }
+    }
+
+    [Fact]
     public void Only_live_programs_of_weapons_put_away_are_destroyed_and_gone_ones_are_forgotten()
     {
         var live = new EntityRef(new EntityId(5000), 7);
