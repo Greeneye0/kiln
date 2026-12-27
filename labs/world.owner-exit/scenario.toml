@@ -1,0 +1,36 @@
+schema = 1
+id = "world.owner-exit"
+about = "Two clock owners, movement rules, a reader on a worker and two calls after a real unload"
+level = "server"
+limit_s = 150
+touches = ["managed/services/Kiln.Time/**", "managed/services/Kiln.Rules/**", "managed/Kiln.Api/Mod*.cs", "native/services/net/**"]
+
+[server]
+new = true
+mods = ["exit-owner", "exit-watch"]
+rows = ["time.speed"]
+
+[[step]]
+do = "probe"
+mod = "exit-watch"
+within_s = 120
+
+[[control]]
+id = "both owners held the running clock before the unload"
+expect = "held()"
+
+[[fact]]
+id = "the rule values were registered even above the usual pitch multiplier"
+expect = "movement()"
+
+[[fact]]
+id = "the unload restored the earlier speed and retired every rule"
+expect = "cleanup()"
+
+[[fact]]
+id = "each late write did nothing twice and warned once"
+expect = "late()"
+
+[[fact]]
+id = "the dedicated Steam shutdown hook was installed"
+expect = 'len(said("GameServer exports found")) > 0 and len(said("Steam shutdown watched")) > 0'
