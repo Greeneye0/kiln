@@ -89,6 +89,23 @@ int main() {
     check(component_change(10, 42, kOfferComponents[1], big, 12, KILN_GAMEPLAY_COMPONENT_ADD) == KILN_OK,
           "a type kiln.types does not list falls back to the 1..256 bound");
     reset();
+    // a seat on a piece of the game's furniture: the guest's place is allowed too, nothing else is
+    check(component_change(10, 42, 0xB5E29B48u, big, 48, KILN_GAMEPLAY_COMPONENT_ADD) == KILN_OK, "a guest's place is queued");
+    check(component_change(10, 43, 0xC24DF82Au, big, 64, KILN_GAMEPLAY_COMPONENT_ADD) == KILN_ERR_INVALID_ARGUMENT,
+          "an inventory's setup is not a component this call changes");
+    reset();
+    // more pieces than the 4,096 records it had until 1.0 (a prompt takes three)
+    for (uint32_t e = 1; e <= 5000; ++e) {
+        if (component_change(10, e, hash, data, sizeof data, KILN_GAMEPLAY_COMPONENT_ADD) != KILN_OK) {
+            check(false, "5000 pieces have room");
+            break;
+        }
+        present = false;
+        apply();
+        present = false;  // the next piece has none yet
+    }
+    check(g_owned.size() == 5000, "every piece's component is on record");
+    reset();
     std::printf("gameplay component ownership: %s %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
     return failures ? 1 : 0;
 }

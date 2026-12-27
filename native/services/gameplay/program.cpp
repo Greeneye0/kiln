@@ -41,10 +41,13 @@ std::vector<Change> g_changes;  // under g_mu
 // that owner added through component_change (never the game's own offer, never another mod's). Under g_mu.
 struct Owned { KilnOwner owner; bool pending; };
 std::unordered_map<uint64_t, Owned> g_owned;
-constexpr size_t kMaxOwned = 4096;
-// component_change is limited to the three run-time components of an interaction offer (Kiln.Gameplay Offers).
+// One record per component on an entity. A block over the game's own furniture (Kiln.Blocks' GameFurnitureBlock) puts a
+// prompt on every such piece of every base, three or four components each.
+constexpr size_t kMaxOwned = 65536;
+// component_change is limited to the three run-time components of an interaction offer (Kiln.Gameplay Offers) and the
+// place a guest sits (Kiln.Blocks' GameFurnitureBlock).
 constexpr uint32_t kOfferComponents[] = {0x78EE0F23u /* InteractionOfferRuntime */, 0x8598AD86u /* ClientInteractionOffer */,
-                                         0x50311280u /* CheckPlayerInRange */};
+                                         0x50311280u /* CheckPlayerInRange */, 0xB5E29B48u /* InteractionAttachment */};
 uint32_t g_player_input = 0;  // hash of PlayerInput: players are refused
 
 // The component's size as kiln.types reflects it from the game's type table; 0 = unknown (no kiln.types, an older
