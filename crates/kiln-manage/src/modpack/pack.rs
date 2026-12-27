@@ -3162,6 +3162,15 @@ pub(crate) fn update_with(dirs: &DataDirs, req: &UpdateRequest, may_lack: &dyn F
     // a step fails (a profile changed meanwhile, a file that cannot be written), so a failed update changes nothing
     let pd = pack_dir(dirs, &profile.id);
     let staged = pd.join("undo.new");
+    // Undo, set_managed and Update replace the same record, base and snapshot. Keep downloads outside the lock.
+    let _held = crate::quick::hold(dirs)?;
+    // "Manage it myself" as it is now: a choice made while this update downloaded and checked the pack stays, and is no
+    // reason to start again. Anything else that changed is.
+    let now = crate::util::read_json::<Instance>(&pd.join(INSTANCE_FILE))?;
+    let managed = now.as_ref().map(|n| n.managed.clone()).unwrap_or_default();
+    if now != Some(Instance { managed: managed.clone(), ..inst.clone() }) {
+        return Err(Error::new(ErrorCode::Conflict, "This pack changed during the update. Reload it and try again."));
+    }
     snapshot_undo(dirs, &profile.id, &staged)?;
     let (mut mods_saved, mut config_written) = (false, false);
     let applied = (|| -> Result<(Profile, Instance)> {
@@ -3190,10 +3199,6 @@ pub(crate) fn update_with(dirs: &DataDirs, req: &UpdateRequest, may_lack: &dyn F
             optional.insert(m.id.clone(), on);
         }
         optional.retain(|id, _| r.index.mods.iter().any(|m| &m.id == id && m.dep == Dep::Optional));
-        // "Manage it myself" as it is now: a choice made while this update downloaded and checked the pack stays
-        // (set_managed writes the instance under the same lock)
-        let _held = crate::quick::hold(dirs)?;
-        let managed = instance(dirs, &profile.id)?.map_or_else(|| inst.managed.clone(), |now| now.managed);
         let new_inst = Instance {
             version: r.index.version.clone(),
             name: r.index.name.clone(),
@@ -3253,21 +3258,53 @@ fn snapshot_undo(dirs: &DataDirs, pid: &str, dest: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Puts an instance back as a copy holds it: its mods and late DLLs and the player layer's working copy (with mods),
+/// A pack instance record and its bytes, with the fields this version doesn't know.
+fn undo_record(path: &Path) -> Result<(Instance, Vec<u8>)> {
+    let raw = std::fs::read(path).map_err(crate::util::io_at(path, "reading"))?;
+    let json = raw.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&raw);
+    if json.iter().find(|b| !b.is_ascii_whitespace()) != Some(&b'{') {
+        return Err(Error::invalid(format!("{} is not a pack instance record", path.display())));
+    }
+    let inst: Instance = serde_json::from_slice(json)
+        .map_err(|e| Error::new(ErrorCode::Parse, format!("{}: {e}", path.display())))?;
+    if inst.format != 1 {
+        return Err(Error::new(ErrorCode::Unsupported, format!("{} has unknown pack instance format {}", path.display(), inst.format)));
+    }
+    Ok((inst, raw))
+}
+
+/// Under the caller's quick lock, puts an instance back as a copy holds it: its mods and late DLLs and the player layer's working copy (with mods),
 /// its config folder (with config; the live one comes back if the copy cannot be laid down), the base and instance.json.
 fn restore_from(dirs: &DataDirs, pid: &str, snap: &Path, mods: bool, config: bool) -> Result<Profile> {
     let pd = pack_dir(dirs, pid);
     let mut p = crate::profile::get(dirs, pid)?;
     // Validate the copy and the live record before touching any part of the profile.
     let record = pd.join(INSTANCE_FILE);
-    let mut previous: Value = crate::util::read_json(&snap.join(INSTANCE_FILE))?
-        .ok_or_else(|| Error::not_found(format!("{}: no instance copy", snap.display())))?;
-    let _: Instance = serde_json::from_value(previous.clone())?;
-    let fields = previous.as_object_mut().ok_or_else(|| Error::invalid("expected an instance record"))?;
-    crate::util::read_json::<Instance>(&record)?;
+    let (previous, mut bytes) = undo_record(&snap.join(INSTANCE_FILE))?;
+    let (live, _) = undo_record(&record)?;
+    let base: PackIndex = crate::util::read_json(&snap.join("base").join(super::MANIFEST))?
+        .ok_or_else(|| Error::not_found(format!("{}: no pack base copy", snap.display())))?;
+    same_pack(&live, &base)?;
+    same_pack(&previous, &base)?;
+    if previous.version != base.version {
+        return Err(Error::invalid("The undo record and its pack base have different versions."));
+    }
+    // The record goes back byte for byte, except for "Manage it myself": the player's choice as it is now stays.
+    if previous.managed != live.managed {
+        let mut fields: serde_json::Map<String, Value> = serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes))?;
+        if live.managed.is_empty() {
+            fields.remove("managed");
+        } else {
+            fields.insert("managed".into(), serde_json::to_value(&live.managed)?);
+        }
+        bytes = serde_json::to_vec_pretty(&fields)?;
+    }
     if mods {
         let before: Profile = crate::util::read_json(&snap.join(crate::profile::META))?
             .ok_or_else(|| Error::not_found(format!("{}: no profile copy", snap.display())))?;
+        if before.id != p.id || before.created != p.created {
+            return Err(Error::invalid("This undo copy belongs to a different profile."));
+        }
         p.mods = before.mods;
         p.late = before.late;
         p = crate::profile::save(dirs, &p)?;
@@ -3303,17 +3340,7 @@ fn restore_from(dirs: &DataDirs, pid: &str, snap: &Path, mods: bool, config: boo
     let _ = std::fs::remove_dir_all(&tmp);
     crate::util::copy_tree(&snap.join("base"), &tmp)?;
     swap_in(&tmp, &pd.join("base"))?;
-    // Re-read the player's choice under set_managed's lock. Publish only the
-    // final record so an interrupted undo cannot reinstate an old choice.
-    let _held = crate::quick::hold(dirs)?;
-    if let Some(live) = crate::util::read_json::<Instance>(&record)? {
-        if live.managed.is_empty() {
-            fields.remove("managed");
-        } else {
-            fields.insert("managed".into(), serde_json::to_value(&live.managed)?);
-        }
-    }
-    crate::util::write_json_atomic(&record, &previous)?;
+    crate::util::write_atomic(&record, &bytes)?;
     Ok(p)
 }
 
@@ -3326,6 +3353,7 @@ pub fn undo(dirs: &DataDirs, pid: &str) -> Result<Profile> {
         return Err(Error::not_found(format!("profile {pid} has no update to undo")));
     }
     backup_active(dirs, pid, "before undoing a pack update")?;
+    let _held = crate::quick::hold(dirs)?;
     let p = restore_from(dirs, pid, &undo, true, true)?;
     let _ = std::fs::remove_dir_all(&undo);
     Ok(p)
