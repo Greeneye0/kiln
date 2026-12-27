@@ -51,4 +51,37 @@ public sealed class TalentWorldSessionTests
             Skills.SerialOverride = null;
         }
     }
+
+    [Fact]
+    public void The_first_read_of_a_world_and_a_reused_holder_drop_the_previous_effects()
+    {
+        var active = (IDictionary)typeof(Skills).GetField("Active", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        var e = new Skills.Entry { Tree = new TalentTree { Id = "ephemeral.reused" } };
+        var holder = new TalentHolder(0, new EntityId(0x7788));
+        var key = (holder.Entity.Value, e.Tree.Id, "n");
+        ulong serial = 7;
+        lock (Skills.Gate)
+        {
+            Skills.SerialOverride = _ => serial;
+            try
+            {
+                Skills.NewWorld(Lifecycle.ServerSession + 1);
+                active[key] = new Skills.ActiveNode { Level = 1 };
+                var state = Skills.StateOf(e, holder);
+                Assert.False(active.Contains(key));
+                active[key] = new Skills.ActiveNode { Level = 1 };
+                Assert.Same(state, Skills.StateOf(e, holder));
+                Assert.True(active.Contains(key));
+                serial++;
+                Assert.NotSame(state, Skills.StateOf(e, holder));
+                Assert.False(active.Contains(key));
+            }
+            finally
+            {
+                Skills.SerialOverride = null;
+                active.Remove(key);
+                Skills.NewWorld(Lifecycle.ServerSession);
+            }
+        }
+    }
 }

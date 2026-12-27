@@ -98,6 +98,7 @@ public static partial class Skills
         Active.Clear();
         Ephemeral.Clear();
         SteamOf.Clear();
+        ForgetInGameHolders();
         BudgetPending.Clear();
         return true;
     }
@@ -208,8 +209,11 @@ public static partial class Skills
                 Registry.Remove(e.Tree.Id);
         TalentUi.Detach(e);
         if (Game.IsTickThread)
+        {
+            if (TalentNet.ServerSide) NewWorld(Lifecycle.ServerSession);
             foreach (var key in Active.Keys.Where(k => k.Tree == e.Tree.Id).ToArray())
                 RemoveNode(e, key);
+        }
         SkillsInternals.Info($"tree {e.Tree.Id} unregistered ({why})");
     }
 
@@ -407,14 +411,22 @@ public static partial class Skills
 
     internal static TalentTreeState StateOf(Entry e, TalentHolder h)
     {
+        // A read or a spend may precede the next maintenance pass.
+        if (TalentNet.ServerSide) NewWorld(Lifecycle.ServerSession);
         if (h.SteamId == 0 && h.Character.IsNone)
         {
             // no character and no Steam id (a lab entity, a player kiln.players does not know): session only, while the id
             // is that entity's
             var key = (e.Tree.Id, h.Entity.Value);
             var serial = SerialOf(h.Entity);
-            if (!Ephemeral.TryGetValue(key, out var en) || en.Serial != 0 && serial != 0 && en.Serial != serial)
+            if (!Ephemeral.TryGetValue(key, out var en))
                 Ephemeral[key] = en = (new TalentTreeState(), serial);
+            else if (serial != 0 && en.Serial != serial)
+            {
+                var replaced = en.Serial != 0;
+                Ephemeral[key] = en = (replaced ? new TalentTreeState() : en.State, serial);
+                if (replaced) DropHolderEffects(e, h.Entity.Value);
+            }
             return en.State;
         }
         return DataOf<TalentTreeState>(h, "talents:" + e.Tree.Id);
@@ -833,6 +845,12 @@ public static partial class Skills
         }
     }
 
+    private static void DropHolderEffects(Entry e, uint entity)
+    {
+        foreach (var key in Active.Keys.Where(k => k.Tree == e.Tree.Id && k.Entity == entity).ToArray())
+            RemoveNode(e, key);
+    }
+
     private static void RemoveNode(Entry e, (uint Entity, string Tree, string Node) key)
     {
         if (!Active.Remove(key, out var a)) return;
@@ -873,9 +891,10 @@ public static partial class Skills
         foreach (var (key, en) in Ephemeral.Where(kv => kv.Key.Tree == e.Tree.Id).ToArray())
         {
             var id = new EntityId(key.Entity);
+            if (!World.Available) break;
             if (World.Exists(id) && (en.Serial == 0 || SerialOf(id) is var serialNow && (serialNow == 0 || serialNow == en.Serial))) continue;
             Ephemeral.Remove(key);
-            foreach (var k in Active.Keys.Where(k => k.Tree == e.Tree.Id && k.Entity == key.Entity).ToArray()) RemoveNode(e, k);
+            DropHolderEffects(e, key.Entity);
         }
         BudgetPending.RemoveWhere(k => k.Tree == e.Tree.Id && !present.Contains(k.Entity));
         ForgetAbsentInGameHolders(present);
