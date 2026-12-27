@@ -53,7 +53,8 @@ the files into the output folder, so `KilnDeploy` and `KilnPack` ship them.
   now at a path an earlier bake wrote stays, and nothing is left when the build's bookkeeping is gone.
 - **A mod that does not load without the game** is not baked. A build line says so (`Kiln.Sdk.Bake: <id>: not baked:
   ...`). That is a limit of the bake, not a fault of the mod, and the build goes on.
-- **Warning `KILN030`:** a node whose icon cannot be baked, or an error the mod logs while it is baked.
+- **Warning `KILN030`:** a node whose icon cannot be baked, or an error the mod logs while it is baked: a mistake in a
+  `blocks/*.json`, with its place.
 - **Error `KILN032`:** a bake that crashes, or does not end within `KilnBakeTimeoutSeconds` (an `OnLoad` that never
   returns). The bake process is ended, and the build fails, naming `KilnBake=false`. Nothing of an earlier bake is left:
   the process removes it at its own deadline, and the build removes it again by marker after any failure.
@@ -115,6 +116,11 @@ Each refusal is a line in kiln.log (`vfx: <id>: blocks/<file>: not read: ...`), 
   kiln.content throws there: statuses, effects, items, spells and talent blocks. A talent block needs kiln.assets for its
   generated Impact program. The build says `not baked: the mod does not load without the game` and bakes nothing for that mod; set `KilnBake=false`
   to skip the try.
+- **Blocks in `blocks/*.json` that need the running game** (items, props, statuses, spells, containers and more, which ask
+  for kiln.content, kiln.gamedata or kiln.assets). Kiln makes them when the game starts. Since 0.2.0-dev.33.41 the build says so in
+  one plain line for all of them (`some of the mod's blocks are made when the game starts ...: nothing to repair`); before, each
+  was a warning `KILN030` with "(no Kiln core in this process)", which was no fault of the mod's either. The build checks
+  such a block only up to the point where it asks for the game: `kiln lint` checks the rest of what can be checked.
 - **What `OnBoot` stages (since 0.2.0-dev.28).** A boot mod's `OnBoot` runs first in the bake, through the test kit's boot
   phase (`KilnHarness.BootPhase`), as a start runs it: once, on an instance of its own, with the same staging and the same
   lowering. When it throws, or a definition it stages does not lower (one that names another mod's block, for example:
