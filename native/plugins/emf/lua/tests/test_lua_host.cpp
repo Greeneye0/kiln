@@ -78,6 +78,20 @@ TEST_CASE("lua host: sandbox: a __gc finalizer is refused (it would run outside 
     CHECK(host.status("fin") == "running");
 }
 
+TEST_CASE("lua host: sandbox: the file-handle metatable is protected so __gc cannot be replaced via getmetatable") {
+    Rig r(L"gcfile");
+    add_script(r.dir, "finfile",
+               "local mt = getmetatable(io.stdout)\n"
+               "emf.log('mt type', type(mt), tostring(mt))\n"
+               "local ok = pcall(function() mt.__gc = function() while true do end end end)\n"
+               "emf.log('mutate ok', tostring(ok))\n");
+    Host host(&r.api, r.dir);
+    host.load_all();
+    CHECK(logged("mt type boolean false"));
+    CHECK(logged("mutate ok false"));
+    CHECK(host.status("finfile") == "running");
+}
+
 TEST_CASE("lua host: a mod id that ends in a dot is refused (Windows has one folder for abc. and abc)") {
     Rig r(L"dotid");
     add_script(r.dir, "dot.", "emf.log('dot ran')\n");

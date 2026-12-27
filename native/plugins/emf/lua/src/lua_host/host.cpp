@@ -194,6 +194,9 @@ setmetatable = function(t, mt)
   end
   return raw_setmetatable(t, mt)
 end
+-- Lock the FILE* metatable so a script cannot mutate getmetatable(io.stdout).__gc on already-finalizable handles.
+local file_mt = io and io.stdout and getmetatable(io.stdout)
+if type(file_mt) == 'table' then file_mt.__metatable = false end
 local function after(...) deadline() return ... end
 pcall = function(...) return after(raw_pcall(...)) end
 xpcall = function(...) return after(raw_xpcall(...)) end
