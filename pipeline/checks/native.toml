@@ -128,7 +128,7 @@ needs    = ["g++-16", "clang++", "cmake", "ninja", "python3"]
 env      = ["KILN_PLAIN_COMPILERS"]
 cache    = ["cc-tests"]
 cores    = 4
-ram_gb   = 7   # measured: lifetime_test.sh 6.7 GB at its peak with its six programs side by side, the rest under 5.1
+ram_gb   = 7   # measured: lifetime_test.sh 6.7 GB at its peak with its six programs side by side, gear_frontend_test.sh at 5.5 GB
 limit_s  = 2700
 est_s    = 120
 tier     = "full"
@@ -188,7 +188,7 @@ why      = "native suite {name}"
 discover = [
     "native/core/tests/test-gate-net.sh",                                      # 50 ms of CPU for staging a big change
     "native/core/tests/test-gate-perf.sh",                                     # 1.5 ms of CPU for 2,000 writes
-    "native/plugins/emf/tests/timing_test.sh",                                 # a write returns within 150 ms while the disk takes 300; one scan against the other
+    "native/plugins/emf/tests/timing_test.sh",                                 # writer latency, portrait deadlines and one scan against the other
     "native/services/content/tests/gdundo_test.sh",                            # one look over every clone in 5 ms
     "native/services/content/tests/packundo_test.sh",                          # one look over every definition in 5 ms
     "native/services/content/tests/registry_live_transactions_test.sh",        # a commit over 20,000 entries in 1 s
