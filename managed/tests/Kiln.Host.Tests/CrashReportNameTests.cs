@@ -46,4 +46,25 @@ public sealed class CrashReportNameTests
             try { Directory.Delete(dir, true); } catch (IOException) { }
         }
     }
+
+    [Fact]
+    public void The_same_timestamp_can_hold_the_full_report_budget()
+    {
+        var dir = Directory.CreateTempSubdirectory("kiln-reports-");
+        try
+        {
+            var name = Path.Combine(dir.FullName, "crash-same-time");
+            var place = typeof(CrashReports).GetMethod("Place", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+            for (var i = 0; i < CrashReports.MaxPerRun; i++)
+            {
+                var tmp = name + ".tmp";
+                File.WriteAllText(tmp, $"report {i}");
+                var path = Assert.IsType<string>(place.Invoke(null, [tmp, name]));
+                Assert.Equal($"report {i}", File.ReadAllText(path));
+            }
+            Assert.Equal(CrashReports.MaxPerRun, dir.GetFiles("*.txt").Length);
+            Assert.Empty(dir.GetFiles("*.tmp"));
+        }
+        finally { dir.Delete(true); }
+    }
 }

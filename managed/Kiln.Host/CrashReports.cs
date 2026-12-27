@@ -47,10 +47,15 @@ internal sealed class CrashReports(string directory, string? logFile, Func<strin
             }
             sb.Append("\n-- Last kiln.log lines --\n");
             foreach (var line in logFile is null ? [] : Tail(logFile, 60)) sb.Append(line).Append('\n');
-            // one .tmp per thread: reports that several threads write in the same millisecond have the same name
-            var tmp = $"{name}.{Environment.CurrentManagedThreadId}.tmp";
-            File.WriteAllText(tmp, sb.ToString());
-            var path = Place(tmp, name);
+            // A second game process can share the directory and the same managed thread number.
+            var tmp = $"{name}.{Guid.NewGuid():N}.tmp";
+            string? path;
+            try
+            {
+                File.WriteAllText(tmp, sb.ToString());
+                path = Place(tmp, name);
+            }
+            finally { if (File.Exists(tmp)) File.Delete(tmp); }
             if (path is null)
             {
                 log?.Invoke(LogLevel.Error, $"crash report ({kind}) could not be written: every name of its millisecond is taken");
@@ -114,12 +119,10 @@ internal sealed class CrashReports(string directory, string? logFile, Func<strin
         }
     }
 
-    // Moves a written report to <name>.txt, or, when a report of the same millisecond holds that name, to <name>-2.txt
-    // ... <name>-9.txt, as the native writer does: never over another report. Null, with the .tmp removed, when every
-    // name is taken.
+    // Allow a whole run's report budget in one millisecond, keeping the original name for the first.
     private static string? Place(string tmp, string name)
     {
-        for (var i = 1; i <= 9; i++)
+        for (var i = 1; i <= MaxPerRun; i++)
         {
             var path = i == 1 ? name + ".txt" : $"{name}-{i}.txt";
             try
@@ -131,7 +134,6 @@ internal sealed class CrashReports(string directory, string? logFile, Func<strin
             {
             }
         }
-        File.Delete(tmp);
         return null;
     }
 
