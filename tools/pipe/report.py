@@ -140,7 +140,8 @@ def state(run):
     return {"schema": formats.PLAN_SCHEMA, "run": run.name, "target": p["target"], "only": p["only"], "commit": p["commit"], "tree": p["tree"], "dirty": p["dirty"],
             "version": p.get("version"),
             "machine": first.get("machine", "?"), "answer": answer, "alive": alive, "exit": done["exit"] if done else None, "wall_s": round(spent, 1),
-            "forecast_s": p["forecast_s"], "stages": p.get("stages", []), "helpers": list(helpers.values()), "cold": differ, "same_bytes": p.get("same_bytes", False), "steps": list(steps.values())}
+            "forecast_s": p["forecast_s"], "stages": p.get("stages", []), "helpers": list(helpers.values()), "cold": differ, "steps": list(steps.values()),
+            **({"same_bytes": True} if p.get("same_bytes") else {})}
 
 
 def _seconds(a, b):
@@ -188,7 +189,7 @@ def status(run):
     here = [h["name"] for h in d["helpers"] if h["state"] == "joined"]
     if here and d["alive"]:
         lines.append(cut("helpers: " + ", ".join(here)))
-    for c in [c for c in d["cold"] if c["answer"] == "different" or d["same_bytes"]][:SHOWN]:
+    for c in [c for c in d["cold"] if c["answer"] == "different" or d.get("same_bytes")][:SHOWN]:
         lines.append(cut(f"not {'as' if c['answer'] == 'different' else 'the same bytes as'} in the release: {c['step']}  {c['message']}"))
     others = {a: sum(c["answer"] == a for c in d["cold"]) for a in ("different", "alike", "unknown")}
     if any(others.values()):

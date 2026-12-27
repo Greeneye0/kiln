@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 """The proof from nothing: a released commit is built again with an empty store and held against the release."""
+import json
 import unittest
 
 from tests.made_up_door import EFFECT, Several
@@ -16,6 +17,8 @@ class Cold(Several):
         self.home_run("all", "--cold", machine="two")
         self.assertEqual({"header", "prog", "says", "unit"}, set(self.where("two")), "nothing came from a store")
         self.assertEqual({"same"}, {e["answer"] for e in self.lines("two") if e["ev"] == "cold"})
+        state = json.loads(self.pipe("status", "--json", want=0, PIPE_RUNS=f"{self.home}/two/runs").stdout)
+        self.assertNotIn("same_bytes", state)
 
     def test_a_wrong_stored_result_is_found(self):
         self.write("run/header.sh", f'#!/bin/sh -e\necho "#define VALUE 42 /* $(cat "{self.home}/undeclared") */" >"$PIPE_OUT/value.h"\n')
@@ -103,8 +106,9 @@ deps = ["image"]
 
     def test_the_same_bytes_or_nothing(self):
         self.archive()
-        self.assertEqual(("same", ""), self.proof("--same-bytes", machine="two", want=0)["image"])
-        self.assertEqual(("same", "the same answer"), self.proof("--same-bytes", machine="two", want=0)["table"], "its files go nowhere")
+        answers = self.proof("--same-bytes", machine="two", want=0)
+        self.assertEqual(("same", ""), answers["image"])
+        self.assertEqual(("same", "the same answer"), answers["table"], "its files go nowhere")
         self.door.cut("")
         self.offered(", and one byte more", "slip")
         self.assertEqual(("same", "the same answer"), self.proof(machine="three", want=0)["image"], "without the word it is asked as before")
@@ -119,6 +123,16 @@ deps = ["image"]
         next(o for o in r["outputs"] if o["path"] == "image.tar")["sha256"] = "0" * 64
         r["digest"] = formats.outputs_digest(r["outputs"])
         self.assertEqual(("different", "image.tar"), self.proof("--same-bytes", machine="two", want=1)["image"])
+
+    def test_without_the_releases_list_do_not_ask_for_todays_ingredients(self):
+        import formats
+        self.archive()
+        r = self.door.before["image"]
+        r["outputs"] = [o for o in r["outputs"] if o["path"] != "ingredients.txt"]
+        r["digest"] = formats.outputs_digest(r["outputs"])
+        self.home_run("all", "--cold", "--same-bytes", machine="two", want=3)
+        self.assertIn("ingredients.txt", self.said("two"))
+        self.assertNotIn("image", self.where("two"))
 
     def test_what_is_no_longer_offered_is_no_difference_and_no_proof(self):
         self.archive()

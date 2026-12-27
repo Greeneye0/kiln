@@ -27,11 +27,13 @@ def lists(steps, before, shared):
     """{step: the release's list of what it took in}: the step makes the same bytes only from the same things, and finds it as $PIPE_AGAIN."""
     out = {}
     for s in steps:
-        for o in before[s.name]["outputs"] if s.name in before and s.kind != "effect" else ():
-            if o["path"] == LIST:
-                if not shared.fetch({o["sha256"]: o["size"]}):
-                    raise formats.infra(f"the release's list of what went into {s.name} is no longer in the shared store: the same bytes cannot be asked for")
-                out[s.name] = shared.store.get(o["sha256"])
+        if s.kind == "effect" or LIST not in s.out:
+            continue
+        release = before.get(s.name)
+        item = release and next((o for o in release["outputs"] if o["path"] == LIST), None)
+        if not item or not shared.fetch({item["sha256"]: item["size"]}):
+            raise formats.infra(f"the release's {LIST} for {s.name} is missing: the same bytes cannot be asked for")
+        out[s.name] = shared.store.get(item["sha256"])
     return out
 
 
@@ -55,13 +57,13 @@ def compare(run, steps, before, store, shared, tool, scratch, products=None):
         elif s.kind in CHECKS and s.name not in (products or ()):   # what a check leaves (a table of times, for example) may differ, its answer may not
             answer, text = SAME, "the same answer"
         elif s.kind in CHECKS:
-            answer, text = DIFFERENT, _named(_unlike(old, now))
+            answer, text = _files(old, now)
         elif not shared.fetch({o["sha256"]: o["size"] for o in old["outputs"]}):
             answer, text = UNKNOWN, "the release's files are no longer in the shared store"
         else:
             execute.make_away(scratch)
             ok = store.lay_out(old, f"{scratch}/release") and store.lay_out(now, f"{scratch}/cold")
-            answer, text = _files(f"{scratch}/release", f"{scratch}/cold", tool, old, now) if ok else (UNKNOWN, "an output is gone from the store")
+            answer, text = _files(old, now, tool, scratch) if ok else (UNKNOWN, "an output is gone from the store")
             execute.make_away(scratch)
         run.journal.write("cold", step=s.name, answer=answer, message=text)
         if answer == DIFFERENT or products is not None and answer != SAME:
@@ -74,22 +76,14 @@ def products(graph):
     return {d for s in graph.steps.values() if s.kind not in CHECKS for d in s.deps if graph.steps[d].kind in CHECKS}
 
 
-def _unlike(old, now):
+def _files(old, now, tool=None, scratch=None):
     was, is_ = ({o["path"]: (o["mode"], o["sha256"]) for o in r["outputs"]} for r in (old, now))
-    return sorted(p for p in was.keys() | is_.keys() if was.get(p) != is_.get(p))
-
-
-def _named(names):
-    return ", ".join(names[:5]) + (f" and {len(names) - 5} more" if names[5:] else "")
-
-
-def _files(a, b, tool, old, now):
-    names = _unlike(old, now)
-    if {o["path"] for o in old["outputs"]} == {o["path"] for o in now["outputs"]} and os.path.exists(tool):   # signatures, time stamps and the like are not a difference
-        r = subprocess.run([sys.executable, tool, a, b, "--show=5"], stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace")
+    names = sorted(p for p in was.keys() | is_.keys() if was.get(p) != is_.get(p))
+    if tool and was.keys() == is_.keys() and os.path.exists(tool):   # signatures, time stamps and the like are not a difference
+        r = subprocess.run([sys.executable, tool, f"{scratch}/release", f"{scratch}/cold", "--show=5"], stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace")
         if r.returncode == 0:
             return ALIKE, f"{len(names)} files differ only in what differs in every build"
-    return DIFFERENT, _named(names)
+    return DIFFERENT, ", ".join(names[:5]) + (f" and {len(names) - 5} more" if names[5:] else "")
 
 
 def lighten(store, run, steps):
