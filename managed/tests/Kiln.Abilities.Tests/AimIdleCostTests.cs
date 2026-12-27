@@ -386,4 +386,14 @@ public sealed class AimIdleCostTests : IDisposable
         Assert.Equal((2, 1), (checkedSlots, rings));
         Assert.Null(AimCache.EntryOf(1)!.Ring);
     }
+
+    [Fact]
+    public void Spell_registrations_preserve_the_exact_floor_of_a_global_ability()
+    {
+        AimCache.Want(27.125f, ground: true);
+        for (uint i = 1; i <= AimCache.MaxRanges; ++i)
+            AimCache.WantForSpells([100 + i], [(40f + i, true)]);
+        AimCache.Refresh(1, true, WithSpell(0, 0));
+        Assert.True(AimCache.ZoneOf(new EntityId(1))?.Zone?.Floors.ContainsKey(27.125f));
+    }
 }

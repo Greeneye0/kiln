@@ -112,6 +112,7 @@ internal static class AimCache
     private static float[] _rangesLatest = [];
     private static float[] _blockRangesLatest = [];
     private static float[] _zoneRangesLatest = [];
+    private static float[] _blockFloors = [];
     private static float[] _spellAllRangesLatest = [];  // fallback when equipment reads are unavailable
     private static readonly Dictionary<uint, AimEntry> EmptyEntries = new();
     private static volatile Dictionary<uint, AimEntry> _entries = EmptyEntries;
@@ -162,6 +163,7 @@ internal static class AimCache
     {
         var key = ground ? ZoneKey(range) : Key(range);
         Remember(ref _rangesLatest, key);
+        if (ground) Remember(ref _blockFloors, key);
         Remember(ref _blockRangesLatest, key);
         _globalDemand = true;
         _demand = true;
@@ -721,7 +723,8 @@ internal static class AimCache
         var rays = 1;
         // A spell can outlive the shared list of the last twelve range requests.
         var shared = Volatile.Read(ref _zoneRangesLatest);
-        bool IsZone(float range) => shared.AsSpan().Contains(range) ||
+        var blocks = Volatile.Read(ref _blockFloors);
+        bool IsZone(float range) => shared.AsSpan().Contains(range) || blocks.AsSpan().Contains(range) ||
             (selected is not null && selected.Ground.AsSpan().Contains(range)) ||
             (held is not null && held.Ground.AsSpan().Contains(range));
         bool AnyZone(ReadOnlySpan<float> rs)
@@ -784,6 +787,7 @@ internal static class AimCache
         PrevLive.Clear();
         _rangesLatest = [];
         _zoneRangesLatest = [];
+        _blockFloors = [];
         _blockRangesLatest = [];
         _spellAllRangesLatest = [];
         _zoneEntries = null;
