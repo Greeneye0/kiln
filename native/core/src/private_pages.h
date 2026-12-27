@@ -2,10 +2,9 @@
 // Whether a range of heap memory is private, read-write memory now, asked about its own pages. VirtualQuery says how far
 // a region of equal pages reaches and walks every page of it to tell: milliseconds in the game's large heap (0.55 ms in
 // 344 MB, 5.3 ms in 2.5 GB; services/raw_read_path.h), too dear for a check made per step or per call.
-// QueryWorkingSetEx asks about the pages given, whatever lies around them. It does not tell private memory from mapped or
-// image memory, so that one answer is remembered, from the caller's own VirtualQuery. A guard, no-access, read-only,
-// decommitted, mapped or image page is never answered yes: it is not in the working set, has another protection or is
-// shared. "No" means "ask VirtualQuery", not "refused". One object per thread.
+// Remembered bounds are only hints. QueryWorkingSetEx tells the protection but a dirty copy-on-write page in an image
+// or mapping can also be RW and unshared. MemoryRegionInfo checks the allocation that owns the range now, even if a
+// different thread released and reused it. "No" means "ask VirtualQuery", not "refused". One object per thread.
 #pragma once
 #include <windows.h>
 #include <psapi.h>
@@ -16,6 +15,12 @@
 #include <cstdint>
 
 namespace kiln::pages {
+
+#ifdef _WIN32
+// Resolve outside the engine's write gate. Older systems and some Wine versions lack this query.
+inline const auto query_region = reinterpret_cast<decltype(&QueryVirtualMemoryInformation)>(
+    GetProcAddress(GetModuleHandleW(L"kernelbase.dll"), "QueryVirtualMemoryInformation"));
+#endif
 
 class PrivateRuns {
 public:
@@ -30,6 +35,15 @@ public:
     bool read_write_now(std::uintptr_t lo, std::uintptr_t hi) const noexcept {
         if (hi <= lo || std::none_of(runs_.begin(), runs_.end(), [&](const Run& r) { return lo >= r.lo && hi <= r.hi; }))
             return false;
+#ifdef _WIN32
+        WIN32_MEMORY_REGION_INFORMATION region{};
+        if (!query_region || !query_region(GetCurrentProcess(), reinterpret_cast<const void*>(lo), MemoryRegionInfo,
+                                           &region, sizeof region, nullptr) || !region.Private) return false;
+        const auto base = reinterpret_cast<std::uintptr_t>(region.AllocationBase);
+        if (lo < base || hi - base > region.RegionSize) return false;
+#else
+        return false;  // host conformance tests have only a VirtualQuery stand-in
+#endif
         constexpr std::uintptr_t kPage = 0x1000;  // kiln-game-value: not a game value: the OS page size
         std::array<PSAPI_WORKING_SET_EX_INFORMATION, 32> pages{};
         for (std::uintptr_t at = lo & ~(kPage - 1); at < hi;) {
