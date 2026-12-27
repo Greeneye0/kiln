@@ -65,7 +65,7 @@ public sealed class ContainerRefusedEvent : KilnEvent, IEntityEvent
 /// destroyed.</para>
 /// <para>A filter is for what players put in, by hand or with one of the game's buttons. It never takes anything out, and what
 /// is inside can always be taken out. A mod's own calls (<c>Items.Give</c>, <c>Items.Move</c>, <c>Items.MoveAll</c>) are not
-/// refused: ask <see cref="Accepts"/> first.</para>
+/// refused. The same goes for <see cref="ContainerBlock.DefaultLoot"/>. Ask <see cref="Accepts"/> before putting items in.</para>
 /// <para>Crafting stock is what a Magic chest is: the stations of its base and crafting at them take from it. It needs a base;
 /// outside one the setting does nothing.</para>
 /// </remarks>
@@ -78,7 +78,9 @@ public static class Containers
 {
     /// <summary>True when filters work here. False: this game build or this side has none, and every container takes everything;
     /// <see cref="SetAccepts"/>' message says why.</summary>
-    public static bool FiltersAvailable => ContainerRules.FiltersAvailable;
+    public static bool FiltersAvailable => ModContext.TryCaller("Containers.FiltersAvailable", out _) && ContainerRules.FiltersAvailable;
+
+    private static readonly ContainerChange Unloaded = new(false, false, "the calling mod has unloaded");
 
     /// <summary>Which items players may put into this one container. It counts instead of its block's
     /// <see cref="ContainerBlock.Accepts"/>.</summary>
@@ -89,8 +91,9 @@ public static class Containers
     [TickThreadOnly]
     public static ContainerChange SetAccepts(EntityId container, ItemSelector? accepts)
     {
+        if (!ModContext.TryCaller("Containers.SetAccepts", out var caller)) return Unloaded;
         Services.RequireTickThread("Containers.SetAccepts");
-        return ContainerRules.SetAccepts(container, accepts, BlocksBridge.CallerModId ?? "", keep: true);
+        return ContainerRules.SetAccepts(container, accepts, caller?.Info.Id ?? "", keep: true);
     }
 
     /// <summary>Whether players may put the item into the container: what a mod asks before it puts one in itself. True where
@@ -100,6 +103,7 @@ public static class Containers
     [TickThreadOnly]
     public static bool Accepts(EntityId container, ItemId item)
     {
+        if (!ModContext.TryCaller("Containers.Accepts", out _)) return false;
         Services.RequireTickThread("Containers.Accepts");
         return ContainerRules.Accepts(container, item);
     }
@@ -114,8 +118,9 @@ public static class Containers
     [TickThreadOnly]
     public static ContainerChange SetCraftingStock(EntityId container, bool? on)
     {
+        if (!ModContext.TryCaller("Containers.SetCraftingStock", out var caller)) return Unloaded;
         Services.RequireTickThread("Containers.SetCraftingStock");
-        return ContainerRules.SetStock(container, on, BlocksBridge.CallerModId ?? "", keep: true);
+        return ContainerRules.SetStock(container, on, caller?.Info.Id ?? "", keep: true);
     }
 
     /// <summary>Whether a Quick Stack Station's deposit into the base puts items into this one container. It reaches crafting stock
@@ -127,8 +132,9 @@ public static class Containers
     [TickThreadOnly]
     public static ContainerChange SetAreaDeposit(EntityId container, bool? on)
     {
+        if (!ModContext.TryCaller("Containers.SetAreaDeposit", out var caller)) return Unloaded;
         Services.RequireTickThread("Containers.SetAreaDeposit");
-        return ContainerRules.SetDeposit(container, on, BlocksBridge.CallerModId ?? "", keep: true);
+        return ContainerRules.SetDeposit(container, on, caller?.Info.Id ?? "", keep: true);
     }
 
     /// <summary>What the container is set to; null when it is no container in this world.</summary>
@@ -136,6 +142,7 @@ public static class Containers
     [TickThreadOnly]
     public static ContainerSettings? Of(EntityId container)
     {
+        if (!ModContext.TryCaller("Containers.Of", out _)) return null;
         Services.RequireTickThread("Containers.Of");
         return ContainerRules.Of(container);
     }

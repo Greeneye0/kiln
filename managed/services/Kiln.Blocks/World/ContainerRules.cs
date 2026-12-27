@@ -90,7 +90,8 @@ internal static class ContainerRules
     private static readonly Dictionary<uint, uint[]> PlacedSet = [];
     private static readonly Dictionary<uint, (bool? Stock, bool? Deposit)> StockSet = [];
     private static IDisposable? _tick;
-    private static bool _booted, _dirty, _running, _offTold, _stockTold;
+    private static bool _booted, _running, _offTold, _stockTold;
+    private static volatile bool _dirty;
     private static int _adoptLooks;
     private static long _seq;
 
@@ -145,6 +146,12 @@ internal static class ContainerRules
         {
             foreach (var t in Kinds.Where(x => x.Value.Mod == mod).Select(x => x.Key).ToList()) Kinds.Remove(t);
             _dirty = true;
+        }
+        // A block must supply its session settings again on reload. Only explicit, saved overrides can come back.
+        foreach (var (id, rules) in Placed.ToList())
+        {
+            rules.RemoveAll(r => r.Mod == mod && !r.Keep);
+            if (rules.Count == 0) Placed.Remove(id);
         }
     }
 
